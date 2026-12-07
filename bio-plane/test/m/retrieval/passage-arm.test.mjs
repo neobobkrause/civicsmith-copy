@@ -14,7 +14,7 @@ import { world, V, T0 } from "./fixture.mjs";
 import { MARK_OPEN, MARK_CLOSE } from "../../../src/query.mjs";
 /** @import { MeaningAnswer, MeaningRefused, ScopeUnknown, RoutesCrossed, SearchAnswer, SearchArgs, Viewer } from "../../../src/retrieval/index.mjs" */
 /** @import { Capture } from "./fixture.mjs" */
-/** @typedef {ReturnType<typeof world>} World */
+/** @typedef {import("./fixture.mjs").World} World */
 
 /** A meaning read answered, not refused. @param {MeaningAnswer | MeaningRefused | ScopeUnknown | RoutesCrossed} r */
 const meant = (r) => {

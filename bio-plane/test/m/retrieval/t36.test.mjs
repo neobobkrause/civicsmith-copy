@@ -16,7 +16,7 @@ import { peopleOf } from "../../../src/people/index.mjs";
 /** @import { SelectionMade, SelectionRefused, SelectionAnswer } from "../../../src/retrieval/index.mjs" */
 /** @import { Capture, TestStorage } from "./fixture.mjs" */
 /** @import { RetrievalDeps } from "../../../src/retrieval/index.mjs" */
-/** @typedef {ReturnType<typeof world>} World */
+/** @typedef {import("./fixture.mjs").World} World */
 /** A row a recording module holds, as `recorder` is handed it.
  *  @typedef {{capture: string, extent: unknown, record: string, kind: string, field: string, by: string, at: string, withdrawn?: boolean,
  *             sight?: string[]}} Recorded */

@@ -39,7 +39,12 @@ const ACTION_FACTS = Object.freeze([
   ["action_resolution", "resolution"], ["action_clock_next", "clock_next"], ["action_clock_overdue", "clock_overdue"],
 ]);
 
-const EMPTY = Object.freeze(Object.fromEntries(PROJECTION_COLS.map((c) => [c, null])));
+/** A projection of nulls, one per column. @returns {Projection} */
+const empty = () => {
+  /** @type {Projection} */ const o = {};
+  for (const c of PROJECTION_COLS) o[c] = null;
+  return o;
+};
 
 /** R2, R53: the projection derived from a bundle.md, using the CATALOGUE'S OWN parser so the store's view and the
  *  checker's view cannot disagree about what the document says. Returns nulls rather than guesses when frontmatter
@@ -57,11 +62,11 @@ const EMPTY = Object.freeze(Object.fromEntries(PROJECTION_COLS.map((c) => [c, nu
  *  @param {ActionFactsFn | null} [actionFacts] `actions`' registered provider, or none
  *  @returns {Projection} */
 export function projectionOf(bundleMdText, nowMs = Date.now(), actionFacts = null) {
-  if (typeof bundleMdText !== "string") return { ...EMPTY };
+  if (typeof bundleMdText !== "string") return empty();
   /** @type {FrontMap | null} */
   let parsed = null;
-  try { parsed = parseFrontmatter(bundleMdText).data; } catch { return { ...EMPTY }; }
-  if (!parsed || typeof parsed !== "object") return { ...EMPTY };
+  try { parsed = parseFrontmatter(bundleMdText).data; } catch { return empty(); }
+  if (!parsed || typeof parsed !== "object") return empty();
   const fm = parsed;
   /** @param {unknown} v @returns {string | null} */
   const s = (v) => (typeof v === "string" && v !== "" ? v : v === 0 ? "0" : v == null ? null : String(v));
@@ -86,13 +91,15 @@ export function projectionOf(bundleMdText, nowMs = Date.now(), actionFacts = nul
     try { got = actionFacts(bundleMdText, nowMs); } catch { got = null; }
     facts = isFacts(got) ? got : null;
   }
-  const action = Object.fromEntries(ACTION_FACTS.map(/** @returns {[string, string | number | null]} */ ([col, key]) => {
+  /** @type {Projection} */
+  const action = {};
+  for (const [col, key] of ACTION_FACTS) {
     const v = facts ? facts[key] : null;
-    if (col === "action_clock_overdue") return [col, v === true || v === 1 ? 1 : v === false || v === 0 ? 0 : null];
-    if (col === "action_risk_tier") return [col, num(v)];
-    return [col, s(v)];
-  }));
-  return {
+    action[col] = col === "action_clock_overdue" ? (v === true || v === 1 ? 1 : v === false || v === 0 ? 0 : null)
+      : col === "action_risk_tier" ? num(v) : s(v);
+  }
+  /** @type {Projection} */
+  const head = {
     schema_id: s(fm.schema),
     produced_mode: s(nested("produced_by", "mode")),
     capability_tier: s(nested("produced_by", "capability_tier")),
@@ -108,7 +115,8 @@ export function projectionOf(bundleMdText, nowMs = Date.now(), actionFacts = nul
     reeval_flag: rpObj ? bool(rpObj.flag) : bool(rp),
     reeval_since: rpObj ? s(rpObj.since) : null,
     reeval_source: rpObj ? s(rpObj.source) : null,
-    ...action,
-    fm_json: JSON.stringify(fm),
   };
+  /** @type {Projection} */
+  const tail = { fm_json: JSON.stringify(fm) };
+  return { ...head, ...action, ...tail };
 }

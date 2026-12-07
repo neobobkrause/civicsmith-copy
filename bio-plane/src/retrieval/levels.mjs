@@ -7,19 +7,21 @@ import { localize } from "../setup-words/index.mjs";
 
 /** R14 (K102): the captures with no extraction row, split by the missing-row cause. @typedef {{never_looked: number, undetermined: number}} NotRead */
 /** observation-log's content-axis vocabulary as a statement reads it: the states' words by state, and the fifth answer.
- *  @typedef {{readonly states: {readonly [state: string]: string}, readonly undetermined: string}} AxisVocabulary */
+ *  @typedef {{readonly states: typeof import("../observation-log/index.mjs").CONTENT_AXIS_STATES, readonly undetermined: string}} AxisVocabulary */
 /** A member of a content-axis tally: a count (one per state, keyed by the state), a flag, the captures not read, the partial readings, the states' words, or
  *  the fifth answer. @typedef {number | boolean | NotRead | PartialRead[] | {readonly [state: string]: string} | string} AxisMember */
 /** REC-92 (R14, R97): the content-axis tally of a passage read: the captures counted (at most `bound`, `truncated` when there were more), one count per
  *  content-axis state and the undetermined answer, each under its own key, the captures not read, the partial readings, and the vocabulary that travels with
  *  it.
- *  @typedef {{captures_counted: number, truncated: boolean, bound: number, not_read: NotRead, partial: number, partial_reads: PartialRead[], partial_truncated: boolean, vocabulary: {readonly [state: string]: string}, undetermined_value: string, [key: string]: AxisMember}} AxisTally */
+ *  @typedef {{captures_counted: number, truncated: boolean, bound: number, not_read: NotRead, partial: number, partial_reads: PartialRead[], partial_truncated: boolean, vocabulary: typeof import("../observation-log/index.mjs").CONTENT_AXIS_STATES, undetermined_value: string, [key: string]: AxisMember}} AxisTally */
 /** R89: a project the viewer's sight of is existence only, as `meaningRows` adds them to the statement's scope.
  *  @typedef {{project: string, name: string | null}} ExistenceOnly */
 /** One level of the four-level statement: its state (`COUNTED` or `UNDETERMINED`), why, and the counts it rests on.
  *  @typedef {{state: string, why: string, documents?: number, documents_with_rows?: number, rows_matched?: number, matched?: boolean}} LevelSaid */
 /** REC-90 (R13, R14): the four-level statement of a meaning-grain answer.
- *  @typedef {{level: string, scope: {documents: number, documents_with_rows: number, documents_without_rows: number, [key: string]: AxisMember | ExistenceOnly[]}, content_axis?: {vocabulary: {readonly [state: string]: string}, undetermined_value: string}, levels: {internet: LevelSaid, document: LevelSaid, content: LevelSaid, meaning: LevelSaid}, says: string}} MeaningLevels */
+ *  @typedef {{level: string, scope: LevelsScope, content_axis?: {vocabulary: typeof import("../observation-log/index.mjs").CONTENT_AXIS_STATES, undetermined_value: string}, levels: Levels, says: string}} MeaningLevels */
+/** The statement's scope: the documents in it, with and without rows, and the passage arm's tally members. @typedef {{documents: number, documents_with_rows: number, documents_without_rows: number, [key: string]: AxisMember | ExistenceOnly[]}} LevelsScope */
+/** The four levels, each said. @typedef {{internet: LevelSaid, document: LevelSaid, content: LevelSaid, meaning: LevelSaid}} Levels */
 
 /** REC-90 — WHICH LEVEL WAS EMPTY, SAID RATHER THAN LEFT TO BE INFERRED.
  *
@@ -66,15 +68,16 @@ export function meaningLevels(level, documents, withRows, total,
      `scope: { captures, <one key per content-axis state>, … }`, and REC-90 had already published
      `scope: { documents, documents_with_rows, documents_without_rows }` on every arm, so they are UNIONED — every
      field §4.4 names appears where §4.4 says it does, and nothing REC-90 published moves. */
-  const axisScope = axis ? { captures_counted: axis.captures_counted,
-                             captures_truncated: axis.truncated,
-                             captures_bound: axis.bound,
-                             ...Object.fromEntries(Object.entries(axis).filter(([k]) =>
-                               !["captures_counted", "truncated", "bound",
-                                 "vocabulary", "undetermined_value"].includes(k))) } : null;
+  /** @type {LevelsScope} */
+  const scope = { documents, documents_with_rows: withRows, documents_without_rows: without };
+  if (axis) {
+    scope.captures_counted = axis.captures_counted; scope.captures_truncated = axis.truncated; scope.captures_bound = axis.bound;
+    for (const [k, v] of Object.entries(axis))
+      if (!["captures_counted", "truncated", "bound", "vocabulary", "undetermined_value"].includes(k)) scope[k] = v;
+  }
   /* The observation log holds WHETHER ANYBODY EVER LOOKED, and this read does not reach it. Named, with the read that
      does. */
-  const NOBODY_LOOKED = {
+  /** @type {LevelSaid} */ const NOBODY_LOOKED = {
     state: "UNDETERMINED",
     why: say("retrieval.why.anybody_looked_all"),
   };
@@ -99,41 +102,35 @@ export function meaningLevels(level, documents, withRows, total,
     : null;
   /** @param {string} lvl */
   const at = (lvl) => level === lvl;
-  const out = {
-    level,
-    scope: { documents, documents_with_rows: withRows, documents_without_rows: without,
-             ...(axisScope || {}) },
-    ...(axis ? { content_axis: { vocabulary: axis.vocabulary,
-                                 undetermined_value: axis.undetermined_value } } : {}),
-    levels: {
-      internet: NOBODY_LOOKED,
-      document: { state: "COUNTED", documents,
-                  why: documents === 0
-                    ? say("retrieval.why.document_scope_all")
-                    : say("retrieval.why.document_scope_counted", { documents }) },
-      content: at("content")
-        ? (axis
-          /* REC-92 — THE TEXT-INDEX READING OF THE CONTENT LEVEL: the sentence names WHICH absence is true out of the
-             tally rather than letting one zero stand for four different facts. */
-          ? { state: "COUNTED", documents_with_rows: withRows, rows_matched: total,
-              matched,
-              why: !matched
-                ? say("retrieval.why.answer_lists_indexed", { coverage })
-                : say("retrieval.why.matching_unit_over", { total, with_rows: withRows, documents, coverage }) }
-          : { state: "COUNTED", documents_with_rows: withRows, rows_matched: total,
-              why: withRows === 0 && documents > 0
-                ? say("retrieval.why.document_scope_holds", { count: documents })
-                : say("retrieval.why.document_scope_hold", { with_rows: withRows, documents, without }) })
-        : { state: "UNDETERMINED",
-            /* REC-92: TWO reads answer the content level, and they answer different halves of it. Naming only one
-               would send a member asking "what do these documents say" to the arm that answers "what has anybody
-               cited". */
-            why: say("retrieval.why.arm_answers_meaning") },
-      meaning: at("meaning")
-        ? { state: "COUNTED", documents_with_rows: withRows, rows_matched: total,
-            why: say("retrieval.why.document_scope_hold_rows", { with_rows: withRows, documents, without }) }
-        : { state: "UNDETERMINED", why: localize("retrieval.levels.finding_rests_plain", "nobody has yet said whether a finding rests on what was found here; the Cited column beside each result says it for that result") },
-    },
+  /** @type {Levels} */
+  const levels = {
+    internet: NOBODY_LOOKED,
+    document: { state: "COUNTED", documents,
+                why: documents === 0
+                  ? say("retrieval.why.document_scope_all")
+                  : say("retrieval.why.document_scope_counted", { documents }) },
+    content: at("content")
+      ? (axis
+        /* REC-92 — THE TEXT-INDEX READING OF THE CONTENT LEVEL: the sentence names WHICH absence is true out of the
+           tally rather than letting one zero stand for four different facts. */
+        ? /** @type {LevelSaid} */ ({ state: "COUNTED", documents_with_rows: withRows, rows_matched: total,
+            matched,
+            why: !matched
+              ? say("retrieval.why.answer_lists_indexed", { coverage })
+              : say("retrieval.why.matching_unit_over", { total, with_rows: withRows, documents, coverage }) })
+        : /** @type {LevelSaid} */ ({ state: "COUNTED", documents_with_rows: withRows, rows_matched: total,
+            why: withRows === 0 && documents > 0
+              ? say("retrieval.why.document_scope_holds", { count: documents })
+              : say("retrieval.why.document_scope_hold", { with_rows: withRows, documents, without }) }))
+      : /** @type {LevelSaid} */ ({ state: "UNDETERMINED",
+          /* REC-92: TWO reads answer the content level, and they answer different halves of it. Naming only one
+             would send a member asking "what do these documents say" to the arm that answers "what has anybody
+             cited". */
+          why: say("retrieval.why.arm_answers_meaning") }),
+    meaning: at("meaning")
+      ? /** @type {LevelSaid} */ ({ state: "COUNTED", documents_with_rows: withRows, rows_matched: total,
+          why: say("retrieval.why.document_scope_hold_rows", { with_rows: withRows, documents, without }) })
+      : /** @type {LevelSaid} */ ({ state: "UNDETERMINED", why: localize("retrieval.levels.finding_rests_plain", "nobody has yet said whether a finding rests on what was found here; the Cited column beside each result says it for that result") }),
   };
   /* ONE SENTENCE a surface can render without composing it itself. The passage arm's own sentence LEADS WITH THE
      COVERAGE (R14): `withRows === 0` on a text index does NOT mean "these documents hold no passages"; it means not one
@@ -178,5 +175,6 @@ export function meaningLevels(level, documents, withRows, total,
       : withRows === 0
         ? say("retrieval.text.matched_over_document", { documents })
         : say("retrieval.text.matched_over_document_scope", { documents, with_rows: withRows });
-  return { ...out, says };
+  if (axis) return { level, scope, content_axis: { vocabulary: axis.vocabulary, undetermined_value: axis.undetermined_value }, levels, says };
+  return { level, scope, levels, says };
 }

@@ -16,7 +16,7 @@ import { PROJECTION_RELATION } from "../../../src/retrieval/index.mjs";
 import { MEANING, cachedNotes, compile } from "../../../src/query.mjs";
 /** @import { Cell, LegGradesFn, MeaningAnswer, MeaningRefused, RoutesCrossed, ScopeUnknown, SearchAnswer, Viewer } from "../../../src/retrieval/index.mjs" */
 /** @import { SqlValue } from "../../../src/record-core/index.mjs" */
-/** A world as the fixture makes it. @typedef {ReturnType<typeof world>} World */
+/** A world as the fixture makes it. @typedef {import("./fixture.mjs").World} World */
 /** A leg as the test writes it into `inquiry_basis`, as inquiry writes one.
  *  @typedef {{target: string, type?: string, role?: string, grade?: string, axis?: string, source?: string, ground?: string}} Leg */
 

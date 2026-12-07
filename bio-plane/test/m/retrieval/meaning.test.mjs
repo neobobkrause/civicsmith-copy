@@ -7,7 +7,7 @@ import { MEANING, MEANING_AXIS_CAP } from "../../../src/query.mjs";
 /** @import { MeaningAnswer, MeaningRefused, ScopeUnknown, RoutesCrossed, RegistrationRefused, Registered, LegGradesFn, OutRow } from "../../../src/retrieval/index.mjs" */
 /** @import { SqlValue } from "../../../src/record-core/index.mjs" */
 /** @import { Capture } from "./fixture.mjs" */
-/** @typedef {ReturnType<typeof world>} World */
+/** @typedef {import("./fixture.mjs").World} World */
 /** @typedef {MeaningAnswer | MeaningRefused | ScopeUnknown | RoutesCrossed} MeaningRead */
 
 /** A meaning read answered, not refused. @param {MeaningRead} r */

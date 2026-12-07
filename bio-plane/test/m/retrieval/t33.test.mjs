@@ -17,7 +17,7 @@ import { DUTIES_SCHEMA } from "../../../src/duties/index.mjs";
 /** @import { SavedForm, SavedQueryForm } from "../../../src/query.mjs" */
 /** @import { DeclaredTable } from "../../../src/record-core/index.mjs" */
 /** @import { Capture } from "./fixture.mjs" */
-/** A world as the fixture makes it. @typedef {ReturnType<typeof world>} World */
+/** A world as the fixture makes it. @typedef {import("./fixture.mjs").World} World */
 /** The corpus's three captures. @typedef {{c1: Capture, c2: Capture, c3: Capture}} Captures */
 
 /** A search's answer, which the test goes on to read. @param {SearchAnswer | ScopeUnknown | RoutesCrossed} s @returns {SearchAnswer} */

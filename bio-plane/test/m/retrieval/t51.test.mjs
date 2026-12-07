@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { world, V, MACHINE } from "./fixture.mjs";
 /** @import { SearchAnswer, MeaningAnswer, MeaningRefused, ScopeUnknown, RoutesCrossed, Viewer } from "../../../src/retrieval/index.mjs" */
 /** @import { Statement } from "../../../src/query.mjs" */
-/** @typedef {ReturnType<typeof world>} World */
+/** @typedef {import("./fixture.mjs").World} World */
 /** @typedef {SearchAnswer | MeaningAnswer | MeaningRefused | ScopeUnknown | RoutesCrossed} Answer */
 
 /** A search answered, not refused. @param {SearchAnswer | ScopeUnknown | RoutesCrossed} r */

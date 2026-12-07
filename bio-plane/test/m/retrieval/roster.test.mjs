@@ -12,7 +12,7 @@ import { hiddenBundles, viewerPredicate } from "../../../src/membership/index.mj
 /** @import { InlineFile, BlobFile, BundleImage, SqlValue, Refusal } from "../../../src/record-core/index.mjs" */
 /** @import { RouteFinding, RouteMark } from "../../../src/provenance-routes/index.mjs" */
 /** @import { SqlRow } from "../../../src/membership/index.mjs" */
-/** @typedef {ReturnType<typeof world>} World */
+/** @typedef {import("./fixture.mjs").World} World */
 /** A roster page. @typedef {{bundles: ListedBundle[], limit: number, cursor: Cell, total: SqlValue | undefined}} Page */
 
 /** The bare array a roster answers with no limit. @param {ListedBundle[] | Page} a */

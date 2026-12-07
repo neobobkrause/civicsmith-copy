@@ -22,11 +22,11 @@ import { localize } from "../setup-words/index.mjs";
 /** R35–R50: one level's frontier: whether the level exists and was read, the bound and whether a list was cut, the subjects looked at, those nobody looked at
  *  (and, at most levels, those a missing row cannot place), the level's tally, and the level's own members (its vocabulary, its candidates, its causes); a read
  *  that failed says so.
- *  @typedef {{level: string, found: boolean, built: boolean, limit: number, truncated: boolean, looked: FrontierEntry[], never_looked: FrontierEntry[], tally: {[state: string]: SqlValue | undefined}, note: string, [key: string]: Cell}} FrontierAnswer */
+ *  @typedef {{level: string, found: boolean, built: boolean, limit: number, truncated: boolean, looked: readonly FrontierEntry[], never_looked: readonly FrontierEntry[], tally: {[state: string]: SqlValue | undefined}, note: string, never_looked_count?: number, missing_unexplained?: readonly FrontierEntry[], missing_unexplained_count?: number, by_subject_kind?: {[kind: string]: {looked: number, ran_and_found_nothing: number}}, missing_causes?: typeof import("../observation-log/index.mjs").MISSING_ROW_CAUSES | typeof import("../observation-log/index.mjs").MEANING_MISSING_ROW_CAUSES, evidence_one_sided?: typeof import("../observation-log/index.mjs").CONTENT_EVIDENCE_IS_ONE_SIDED | typeof import("../observation-log/index.mjs").MEANING_EVIDENCE_IS_ONE_SIDED | typeof import("../observation-log/index.mjs").INTERNET_EVIDENCE_IS_ONE_SIDED, vocabulary?: typeof import("../observation-log/index.mjs").CONTENT_AXIS_STATES | typeof import("../observation-log/index.mjs").LEAD_VOCABULARY, empty_causes?: typeof import("../observation-log/index.mjs").INTERNET_FRONTIER_EMPTY_CAUSES, empty?: {level: string, partition: string, cause: string, says: string | undefined} | null, [key: string]: Cell}} FrontierAnswer */
 
 /* A member of the observation reads, read as `this.obs.<member>` reads it: a retrieval made without them throws the
    TypeError reading a member of null throws. */
-/** @param {ObservationReads | null} o @param {string} member @returns {ObservationReads} */
+/** @template T @param {T | null} o @param {string} member @returns {T} */
 const observed = (o, member) => {
   if (o === null) throw new TypeError(`Cannot read properties of null (reading '${member}')`);
   return o;
@@ -64,13 +64,12 @@ export class Frontier {
   #one(q, ...a) { return this.r.oneOf(q, ...a); }
 
   /** R41, R43, R46, R48: the two fields that put §5.1's undetermined set ON THE ROW, through observation-log's one
-   *  rule (R11). The subject kind is passed in and never guessed; an undeclared kind publishes `evidence_one_sided:
-   *  true`, the weaker statement, and `causesNotRuledOut` then names every cause (REC-107).
-   *  @param {{readonly [kind: string]: boolean}} sidedness @param {string} subjectKind @param {string} missingCause
+   *  rule (R11). The subject kind's sidedness is read from the level's map by its written-out kind and never guessed; an undeclared kind publishes
+   *  `evidence_one_sided: true`, the weaker statement, and `causesNotRuledOut` then names every cause (REC-107).
+   *  @param {boolean | undefined} declared the kind's sidedness, as the level's map declares it @param {string} missingCause
    *  @returns {{evidence_one_sided: boolean, not_ruled_out: string[]}} */
-  #causeSet(sidedness, subjectKind, missingCause) {
-    const oneSided = !(sidedness && Object.prototype.hasOwnProperty.call(sidedness, subjectKind)
-      && sidedness[subjectKind] === false);
+  #causeSet(declared, missingCause) {
+    const oneSided = !(declared === false);
     /* The sidedness published and the sidedness the causes are read under are one value, never two. */
     return { evidence_one_sided: oneSided,
              not_ruled_out: this.#o("causesNotRuledOut").causesNotRuledOut(missingCause, { evidenceOneSided: oneSided }) };
@@ -187,7 +186,7 @@ export class Frontier {
       const held = !!this.#one(`SELECT 1 x FROM captured_locators WHERE address_norm = ? LIMIT 1`, r.subject);
       const cause = this.#o("missingCause").missingCause({ hasArtifact: held, registeredAt: r.entered, firstRowAt: firstAt });
       return { subject: r.subject, from_document: r.from_document, missing_cause: cause,
-               ...this.#causeSet(sided, "address", cause) };
+               ...this.#causeSet(sided?.address, cause) };
     });
     const never = missing.filter((r) => r.missing_cause === "never_looked");
     const unexplained = missing.filter((r) => r.missing_cause !== "never_looked");
@@ -258,7 +257,7 @@ export class Frontier {
         ORDER BY o.seq DESC
         LIMIT ?`, n), cap, (cap + 1) * 2, (r) => seen(r.subject));
     /* ONE CALL, NOT ONE PER ROW: the drift join is bounded at birth and its result is a SET. */
-    const drift = this.r.extraction.driftFor(null);
+    const drift = observed(this.r.extraction, "driftFor").driftFor(null);
     /* REC-91 — THE INDEX STATE FOR THE PUBLISHED CUT IN ONE SET-BASED READ, never one per row; CHUNKED (D-390) under
        workerd's ~100-variable ceiling. The LATEST `derive` row per subject. */
     const pageCut = latest.page;
@@ -319,7 +318,7 @@ export class Frontier {
                              AND o.subject = g.capture_sha)
         ORDER BY g.capture_sha
         LIMIT ?`, n), (r) => visible(r.bundle_id));
-    const missing = missingFetch.rows.map(/** @returns {{readonly [column: string]: SqlValue | undefined, missing_cause: string}} */ (r) => ({ ...r,
+    const missing = missingFetch.rows.map((r) => ({ row: r,
       missing_cause: this.#o("missingCause").missingCause({
         hasArtifact: !!this.#one(`SELECT 1 x FROM readings WHERE capture_sha = ?`, r.subject),
         registeredAt: r.registered, firstRowAt: firstAt }) }));
@@ -334,12 +333,12 @@ export class Frontier {
          supply that came back full; the withheld count is not published. */
       truncated: never.length > cap || unexplained.length > cap || missingFetch.full || latest.truncated,
       looked,
-      never_looked: never.slice(0, cap).map((r) => ({ ...r, ...this.#causeSet(sided, "capture", r.missing_cause) })),
+      never_looked: never.slice(0, cap).map((r) => ({ ...r.row, missing_cause: r.missing_cause, ...this.#causeSet(sided?.capture, r.missing_cause) })),
       never_looked_count: never.slice(0, cap).length,
       missing_unexplained: unexplained.slice(0, cap).map((r) => ({
-        subject: r.subject, missing_cause: r.missing_cause,
+        subject: r.row.subject, missing_cause: r.missing_cause,
         why: wordOf(V.MISSING_ROW_CAUSES, r.missing_cause),
-        ...this.#causeSet(sided, "capture", r.missing_cause) })),
+        ...this.#causeSet(sided?.capture, r.missing_cause) })),
       missing_unexplained_count: unexplained.slice(0, cap).length,
       missing_causes: V.MISSING_ROW_CAUSES,
       evidence_one_sided: sided,
@@ -444,9 +443,9 @@ export class Frontier {
                              AND o.subject = e.entity_id)
         ORDER BY e.entity_id
         LIMIT ?`, n), () => recognised);
-    /** @type {{subject: SqlValue | undefined, subject_kind: string, missing_cause: string}[]} */
+    /** @type {{subject: SqlValue | undefined, subject_kind: "capture" | "reference" | "entity", missing_cause: string}[]} */
     const missing = [];
-    /** @type {[string, {rows: Row[]}][]} */
+    /** @type {["capture" | "reference" | "entity", {rows: Row[]}][]} */
     const fetches = [["capture", captureFetch], ["reference", referenceFetch], ["entity", entityFetch]];
     for (const [kind, f] of fetches)
       for (const r of f.rows)
@@ -472,12 +471,12 @@ export class Frontier {
       truncated: never.length > cap || unexplained.length > cap
               || captureFetch.full || referenceFetch.full || entityFetch.full || latest.truncated,
       looked,
-      never_looked: never.slice(0, cap).map((r) => ({ ...r, ...this.#causeSet(sided, r.subject_kind, r.missing_cause) })),
+      never_looked: never.slice(0, cap).map((r) => ({ ...r, ...this.#causeSet(sided?.[r.subject_kind], r.missing_cause) })),
       never_looked_count: never.slice(0, cap).length,
       missing_unexplained: unexplained.slice(0, cap).map((r) => ({
         subject: r.subject, subject_kind: r.subject_kind, missing_cause: r.missing_cause,
         why: wordOf(V.MEANING_MISSING_ROW_CAUSES, r.missing_cause),
-        ...this.#causeSet(sided, r.subject_kind, r.missing_cause) })),
+        ...this.#causeSet(sided?.[r.subject_kind], r.missing_cause) })),
       missing_unexplained_count: unexplained.slice(0, cap).length,
       missing_causes: V.MEANING_MISSING_ROW_CAUSES,
       evidence_one_sided: sided,
@@ -517,7 +516,9 @@ export class Frontier {
       { subject_kind: "address", authority_kind: "acquire",
         why: localize("retrieval.frontier.acquire_not_here", "an acquisition attempt at an address nothing is held for is written at the DOCUMENT level on this build (op=frontier&level=document), not here") },
     ];
-    const base = { level: "internet", found: true, built: true, limit: cap,
+    /** The level's answer, its own members first. @param {boolean} truncated @param {readonly FrontierEntry[]} looked @param {readonly FrontierEntry[]} never
+     *  @param {{[state: string]: SqlValue | undefined}} tally @param {"no_member" | "never_followed" | "no_leads_visible" | null} cause @returns {FrontierAnswer} */
+    const answer = (truncated, looked, never, tally, cause) => ({ level: "internet", found: true, built: true, limit: cap,
                    reads: { authority_kind: "lead", subject_kind: "description" }, not_read: notRead,
                    tally_scope: "visible_to_viewer",
                    evidence_one_sided: V.INTERNET_EVIDENCE_IS_ONE_SIDED,
@@ -525,13 +526,10 @@ export class Frontier {
                    empty_causes: V.INTERNET_FRONTIER_EMPTY_CAUSES,
                    /* R49 (D-682): what each state means, in a member's words, and which a look may record — on every
                       answer, the empty one included. */
-                   vocabulary: V.LEAD_VOCABULARY };
-    /** @param {string} cause */
-    const empty = (cause) => ({ level: "internet", partition: "description", cause,
-                                says: wordOf(V.INTERNET_FRONTIER_EMPTY_CAUSES, cause) });
-    if (!reach)
-      return { ...base, truncated: false, looked: [], never_looked: [], never_looked_count: 0, tally: {},
-               empty: empty("no_member"), note: FRONTIER_INTERNET_NOTE };
+                   vocabulary: V.LEAD_VOCABULARY, truncated, looked, never_looked: never, never_looked_count: never.length, tally,
+                   empty: cause ? { level: "internet", partition: "description", cause, says: V.INTERNET_FRONTIER_EMPTY_CAUSES[cause] } : null,
+                   note: FRONTIER_INTERNET_NOTE });
+    if (!reach) return answer(false, [], [], {}, "no_member");
     /* THE LOOKS THIS VIEWER MAY READ, and only those, as one CTE every later clause reads. */
     const W = `WITH v AS (
         SELECT o.seq, o.at, o.subject_kind, o.subject, o.state, o.governed, o.condition,
@@ -581,7 +579,7 @@ export class Frontier {
     const neverOut = never.slice(0, cap).map((r) => ({
       lead: r.lead, subject: r.subject, subject_kind: "description", at: r.at,
       missing_cause: "never_looked",
-      ...this.#causeSet(V.INTERNET_EVIDENCE_IS_ONE_SIDED, "description", "never_looked") }));
+      ...this.#causeSet(V.INTERNET_EVIDENCE_IS_ONE_SIDED?.description, "never_looked") }));
     /** @type {{[state: string]: SqlValue | undefined}} */
     const tally = {};
     for (const row of this.#rows(`${W} SELECT state, COUNT(*) AS n FROM v GROUP BY state`, ...reach.args))
@@ -589,10 +587,7 @@ export class Frontier {
     /* THE CAUSE LADDER, over the visible sets only: `no_leads_visible` reads the same whether or not leads exist beyond
        this viewer's reach. */
     const cause = looked.length ? null : neverOut.length ? "never_followed" : "no_leads_visible";
-    return { ...base,
-             /* Both lists are fetched ALREADY GATED at `cap + 1`, so the flag describes only rows this viewer may read. */
-             truncated: page.length > cap || never.length > cap,
-             looked, never_looked: neverOut, never_looked_count: neverOut.length, tally,
-             empty: cause ? empty(cause) : null, note: FRONTIER_INTERNET_NOTE };
+    /* Both lists are fetched ALREADY GATED at `cap + 1`, so the flag describes only rows this viewer may read. */
+    return answer(page.length > cap || never.length > cap, looked, neverOut, tally, cause);
   }
 }

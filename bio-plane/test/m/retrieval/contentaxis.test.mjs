@@ -5,7 +5,7 @@ import { world, V, MACHINE, VOCAB } from "./fixture.mjs";
 import { CAPTURE_TEXT_SKIPPED_RUNS_MAX, CAPTURE_TEXT_SKIPPED_SAYS } from "../../../src/retrieval/index.mjs";
 /** @import { ContentAxisAnswer, MeaningAnswer, MeaningRefused, ScopeUnknown, RoutesCrossed, SearchAnswer } from "../../../src/retrieval/index.mjs" */
 /** @import { Capture } from "./fixture.mjs" */
-/** @typedef {ReturnType<typeof world>} World */
+/** @typedef {import("./fixture.mjs").World} World */
 /** The further columns a test writes on an observation row: the fixture's `Observed`'s optional ones.
  *  @typedef {{at?: string, subject?: string | null, actor_class?: string, actor?: string | null, authority?: string | null, governed?: boolean, condition?: string | null,
  *             bound?: string | null, result_kind?: string | null, result_ref?: string | null, detail?: string | null}} Extra */

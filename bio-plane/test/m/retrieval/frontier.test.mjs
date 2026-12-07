@@ -8,7 +8,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { Cell, HiddenRunTailFn, Registered, RegistrationRefused } from "../../../src/retrieval/index.mjs" */
 /** @import { FrontierAnswer } from "../../../src/retrieval/frontier.mjs" */
 /** @import { Capture } from "./fixture.mjs" */
-/** A world as the fixture makes it. @typedef {ReturnType<typeof world>} World */
+/** A world as the fixture makes it. @typedef {import("./fixture.mjs").World} World */
 /** The further columns of an observation row a test names (`observe` writes the rest as it does).
  *  @typedef {{at?: string, actor_class?: string, actor?: string | null, authority?: string | null, subject?: string | null,
  *    governed?: boolean, condition?: string | null, bound?: string | null, result_kind?: string | null, result_ref?: string | null,

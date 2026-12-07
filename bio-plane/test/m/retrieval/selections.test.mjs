@@ -7,7 +7,7 @@ import { SELECTION_CHECKS, SELECTION_TTL_MS, SELECTION_MAX_ITEMS, SELECTION_MAX_
 import { listenerRefusal, MODULE_ORDER, hiddenBundles } from "../../../src/membership/index.mjs";
 /** @import { SelectionMade, SelectionRefused, SelectionAnswer, SelectionListener, Viewer } from "../../../src/retrieval/index.mjs" */
 /** @import { Subquery } from "../../../src/membership/index.mjs" */
-/** A world as the fixture makes it. @typedef {ReturnType<typeof world>} World */
+/** A world as the fixture makes it. @typedef {import("./fixture.mjs").World} World */
 
 /** A row that is there; none throws the TypeError reading a column of it threw. @template T @param {T | null} r @returns {T} */
 const present = (r) => {

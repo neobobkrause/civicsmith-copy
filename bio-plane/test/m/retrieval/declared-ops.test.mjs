@@ -41,7 +41,7 @@ const declared = (op) => {
   return declaration;
 };
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
-/** A world as the fixture makes it. @typedef {ReturnType<typeof world>} World */
+/** A world as the fixture makes it. @typedef {import("./fixture.mjs").World} World */
 /** @param {Op} op @param {Readonly<{[stamp: string]: string}>} [stamps] @param {(() => World | Promise<World>) | null} [setup]
  *  @param {((url: URL, fields: OpFields, env: World, op: Op) => unknown) | null} [invoke]
  *  @param {((given: OpFields, env: World) => OpFields) | null} [adapt] @returns {(given: OpFields) => Promise<unknown>} */

@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { world, V, infoMd } from "./fixture.mjs";
 /** @import { Cell } from "../../../src/retrieval/index.mjs" */
 /** @import { FrontierEntry } from "../../../src/retrieval/frontier.mjs" */
-/** A world as the fixture makes it. @typedef {ReturnType<typeof world>} World */
+/** A world as the fixture makes it. @typedef {import("./fixture.mjs").World} World */
 
 const MIB = 1024 * 1024;
 /** @param {string} s @returns {string} */

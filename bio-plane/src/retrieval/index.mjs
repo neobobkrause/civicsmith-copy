@@ -44,14 +44,13 @@ import { localize } from "../setup-words/index.mjs";
 /** @import { StepContext, PromotedFile } from "../promotion/index.mjs" */
 /** @import { ObservationLog } from "../observation-log/index.mjs" */
 /** @import { Plan, Statement, CompileArgs, FieldRelation, Relation, CachedNote, ArmVocabulary, TextColumns, SavedForm } from "../query.mjs" */
-/** @import { LocalFacts } from "../local-facts/index.mjs" */
 /** @import { Combination } from "../../../jurisdictions/types.mjs" */
 /** @import { RouteFinding } from "../provenance-routes/index.mjs" */
 /** @import { QueryNode, PlanSort, ArmUse, SavedQueryForm } from "../query.mjs" */
 /** @import { Projection, ActionFactsFn } from "./projection.mjs" */
-/** @import { AxisTally, MeaningLevels, NotRead } from "./levels.mjs" */
+/** @import { AxisTally, AxisMember, MeaningLevels, NotRead, LevelsScope } from "./levels.mjs" */
 /** @import { FrontierArgs, FrontierAnswer } from "./frontier.mjs" */
-/** @import { TermProviders, TermRow } from "./fields.mjs" */
+/** @import { TermRow } from "./fields.mjs" */ /** @typedef {import("./fields.mjs").TermProviders} TermProviders */
 /** @import { PartialRead, Progress, UnitRef, UnitAddress } from "./units.mjs" */
 
 /* ---- the kinds this module accepts and hands back (S4) ----
@@ -110,7 +109,7 @@ import { localize } from "../setup-words/index.mjs";
  *  @property {unknown} [scope]
  *  @property {unknown} [mode]
  *  @property {unknown} [facetMode]
- *  @property {unknown} [widen] */
+ *  @property {unknown} [widen] @property {unknown} [rowLimit] @property {unknown} [rowOffset] @property {unknown} [zone] */
 /** R87: an unknown scope, refused, naming the scopes.
  *  @typedef {{ok: false, reason: "SCOPE_UNKNOWN", code: "SCOPE_UNKNOWN", scopes: string[], detail: string}} ScopeUnknown */
 /** R87: the input as a scope narrows it: no scope (the input as given), or the scope's key with its ids intersected.
@@ -140,7 +139,8 @@ import { localize } from "../setup-words/index.mjs";
  *  @typedef {MeaningLevels & {ok: true, arm: string, table: string, grain: string, identity: ReadonlyArray<string>, query: {q: string, warnings: string[], meaningArms: ArmUse[]} & ScopeSaid, gate: {scope: string, applied: number}, cached: CachedNote[], rows: OutRow[], count: number, limit: number, offset: number, total: SqlValue, widen: Widen | null}} MeaningAnswer */
 /** R16: the fields the surface knows (each T33 field saying whether it is available here, and by which route), the text index's columns, the default facets,
  *  the ids bound, the scopes, the meaning arms and the syntax sentences.
- *  @typedef {{fields: {[field: string]: {type: string, freeText: boolean, column: string, available: boolean, route?: string | null | undefined}}, ftsColumns: ReadonlyArray<string>, defaultFacets: ReadonlyArray<string>, idsMax: number, scopes: {key: string, kinds: string[], only: string | null}[], meaning: {[arm: string]: ArmVocabulary}, syntax: string[]}} SearchFields */
+ *  @typedef {{fields: {[field: string]: SearchField}, ftsColumns: ReadonlyArray<string>, defaultFacets: ReadonlyArray<string>, idsMax: number, scopes: {key: string, kinds: string[], only: string | null}[], meaning: {[arm: string]: ArmVocabulary}, syntax: string[]}} SearchFields */
+/** R16: one field the surface knows: its type, whether it is free text, its column, and whether (and by which route) it is available. @typedef {{type: string, freeText: boolean, column: string, available: boolean, route?: string | null | undefined}} SearchField */
 /** R17: one finding of the index check, naming its bundle.
  *  @typedef {{bundleId: SqlValue | undefined, finding: "NO_FTS_ID", detail: string} | {bundleId: SqlValue | undefined, finding: "NO_INDEX_ROW", ftsId: SqlValue} | {bundleId: SqlValue | undefined, finding: "DIVERGED", columns: string[], chars: {[column: string]: number[]}}} IndexFinding */
 /** R17: `op=searchindexcheck`'s answer.
@@ -157,28 +157,13 @@ import { localize } from "../setup-words/index.mjs";
 /** R21: a selection as the owner's list gives it.
  *  @typedef {{handle: string, kind: string, q: string, n: number, created: string, touched: string, expires: string}} SelectionListed */
 /** R19: a revised item of an enumeration: its bundle, the sha selected and the sha now, and how the revision is classified.
- *  @typedef {{bundleId: SqlValue | undefined, was: SqlValue | undefined, now: SqlValue | undefined, class: string, operation?: SqlValue}} Revised */
+ *  @typedef {{bundleId: SqlValue | undefined, was: SqlValue | undefined, now: SqlValue | undefined, class: string, readonly operation?: SqlValue | undefined}} Revised */
 /** R19, R20: what moved since a selection was made.
  *  @typedef {{revised: Revised[], purged: (SqlValue | undefined)[], hidden: (SqlValue | undefined)[], added: number, removed: number, kind: string, digestChanged?: true, detail?: string}} Drift */
 /** R19, R20, R77: a selection resolved: its members now, with the drift; `SET_MOVED` at `weight: "refuse"` when the answer changed.
  *  @typedef {{ok: boolean, handle: string, kind: string, q: string, owner: string, n: number, snapshotN: number, weight: string, moved: boolean, reason?: "SET_MOVED", code?: "SET_MOVED", check?: string, translation?: string, detail?: string, drift: Drift, members: (SqlValue | undefined)[], expires: string, gate: {applied: number}}} SelectionAnswer */
 /** K61: the host a Retrieval is made for: the Durable Object's `ctx`, with its storage. @typedef {{storage: RetrievalStorage}} RetrievalHost */
-/** K61: `retrievalOf`'s dependencies, read on the first call only; each provider defaults to its factory on the host. @typedef {Object} RetrievalDeps
- *  @property {RecordCore} [record]
- *  @property {Membership} [membership]
- *  @property {RetrievalPromotion | null} [promotion]
- *  @property {RetrievalExtraction} [extraction]
- *  @property {RetrievalStorage} [storage]
- *  @property {ObservationReads | null} [observation]
- *  @property {(() => unknown) | null} [now]
- *  @property {(() => unknown) | null} [selectionNow]
- *  @property {readonly string[] | null} [order]
- *  @property {TermProviders | null} [terms]
- *  @property {LocalFacts | null} [localFacts]
- *  @property {CombineFn | null} [combine]
- *  @property {object | null} [money]
- *  @property {unknown} [entities]
- *  @property {unknown} [recorders] */
+/** K61: `retrievalOf`'s dependencies, read on the first call only; each provider defaults to its factory on the host. @typedef {{readonly record?: RecordCore, readonly membership?: Membership, readonly promotion?: RetrievalPromotion | null, readonly extraction?: RetrievalExtraction, readonly storage?: RetrievalStorage, readonly observation?: ObservationReads | null, readonly now?: (() => unknown) | null, readonly selectionNow?: (() => unknown) | null, readonly order?: readonly string[] | null, readonly terms?: TermProviders | null, readonly localFacts?: LocalFactsReads | null, readonly combine?: CombineFn | null, readonly money?: object | null, readonly entities?: unknown, readonly recorders?: unknown}} RetrievalDeps */
 /** R58, R91: one op this module serves that the screens send: who may send it, whether it writes, its weight, its description, and the fields it accepts and
  *  requires. @typedef {{classes: string[], mutating: boolean, weight: string, description: string, fields: {accepts: string[], requires: string[]}}} DeclaredOp */
 /** R70: a saved query's run: its ids in the compiler's order (at most `limit`), the gated total, whether more were held, the digest of the whole ordered set,
@@ -188,7 +173,7 @@ import { localize } from "../setup-words/index.mjs";
  *  @typedef {{says: string, from: SqlValue | undefined, to: SqlValue | undefined, units: SqlValue | undefined, side: SqlValue, first: {extent: unknown, seq: SqlValue | undefined}, last: {extent: unknown, seq: SqlValue | undefined}}} SkippedRun */
 /** REC-94 / IC-95 (R23–R27): one capture's content-axis state, or that it is not found (none asked, or not held, or in a bundle the viewer may not see,
  *  answered alike).
- *  @typedef {{found: false, capture_sha?: string, capture_held?: false, vocabulary: typeof import("../observation-log/index.mjs").CONTENT_AXIS_STATES, undetermined_value: string, note: string} | {found: true, capture_sha: string, capture_held: true, missing_cause: string | null, missing_causes: typeof import("../observation-log/index.mjs").MISSING_ROW_CAUSES, bundle_id: SqlValue | undefined, indexed: string, determined: boolean, why: string, extraction: {[column: string]: SqlValue | undefined} | null, index: {[key: string]: SqlValue | undefined | string | number | boolean | SkippedRun[]} | null, undetermined_value: string, vocabulary: typeof import("../observation-log/index.mjs").CONTENT_AXIS_STATES, states: string[]}} ContentAxisAnswer */
+ *  @typedef {{found: false, capture_sha?: string, capture_held?: false, vocabulary: typeof import("../observation-log/index.mjs").CONTENT_AXIS_STATES, undetermined_value: string, note: string} | {found: true, capture_sha: string, capture_held: true, missing_cause: string | null, missing_causes: typeof import("../observation-log/index.mjs").MISSING_ROW_CAUSES, bundle_id: SqlValue | undefined, indexed: string, determined: boolean, why: string, extraction: {state: SqlValue | undefined, condition: SqlValue | undefined, detail: SqlValue | undefined, authority_kind: SqlValue | undefined, authority: SqlValue | undefined, actor_class: SqlValue | undefined, actor: SqlValue | undefined, at: SqlValue | undefined, seq: SqlValue | undefined} | null, index: {state: SqlValue | undefined, bound: SqlValue | undefined, detail: SqlValue | undefined, authority_kind: string, actor_class: SqlValue | undefined, actor: SqlValue | undefined, at: SqlValue | undefined, seq: SqlValue | undefined, skipped: SkippedRun[], skipped_limit: number, skipped_truncated: boolean} | null, undetermined_value: string, vocabulary: typeof import("../observation-log/index.mjs").CONTENT_AXIS_STATES, states: string[]}} ContentAxisAnswer */
 /** The ops `retrievalRoutes` answers, each a call of its method (`findin` and `browse` answer as `retrieval-browse` does). @typedef {Object} RetrievalRouteMap
  *  @property {() => FrontierAnswer} frontier
  *  @property {() => ContentAxisAnswer} contentaxis
@@ -198,7 +183,7 @@ import { localize } from "../setup-words/index.mjs";
  *  @property {() => SearchFields} searchfields
  *  @property {() => Promise<SelectionMade | SelectionRefused>} select
  *  @property {() => SelectionAnswer | SelectionRefused} selection
- *  @property {() => {ok: false, reason: "NO_OWNER"} | {ok: true, ttlSeconds: number, selections: SelectionListed[], caps: {maxItems: number, maxPerOwner: number}, bytes: SqlValue | undefined}} selectionlist
+ *  @property {() => {ok: false, reason: "NO_OWNER"} | {ok: true, ttlSeconds: number, selections: readonly SelectionListed[], caps: {maxItems: number, maxPerOwner: number}, bytes: SqlValue | undefined}} selectionlist
  *  @property {() => {ok: false, reason: "NO_OWNER" | "SELECTION_NOT_YOURS"} | {ok: true, released: number}} selectionrelease
  *  @property {() => IndexCheck} searchindexcheck
  *  @property {() => {[column: string]: (SqlValue | undefined)[]}} projectionplan
@@ -219,28 +204,12 @@ import { localize } from "../setup-words/index.mjs";
 /** R52: a later module's listener, told of each selection made. @typedef {(created: {handle: string, expires: string}) => unknown} SelectionListener */
 /** R61, R62, R68, R72: the relations every compile names: the projection through this module's own relation, each registered or live T33 field through its
  *  relation, and money's words where handed.
- *  @typedef {Readonly<{projection: Readonly<Relation>, fields?: Readonly<{[field: string]: Readonly<FieldRelation>}>, money?: object}>} Relations */
+ *  @typedef {Readonly<RelationSet>} Relations @typedef {{projection: Readonly<Relation>, fields?: Readonly<{[field: string]: Readonly<FieldRelation>}>, money?: object}} RelationSet */
 /** R69: jurisdictions' combined view of the active profiles (`combine`), or a test's own. @typedef {(ids: unknown) => Combination | null | undefined} CombineFn */
 /** K61: what a Retrieval is made of. `storage`, `record` and `membership` are required; `promotion` is joined where it has `registerStep`; `extraction` and
  *  `observation` are read by the content reads and the frontier; `now` and `selectionNow` are the two clocks (milliseconds; the wall clock when not a
  *  function); `order` the modules' total order; `terms` R68's providers; `localFacts` (undefined: the host's, made when first asked; null: none), `combine` and
- *  `host` R69's sources; `money` query-language's money words; `entities` and `recorders` are handed to `retrieval-browse`. @typedef {Object} RetrievalParts
- *  @property {RetrievalStorage} storage
- *  @property {RecordCore} record
- *  @property {Membership} membership
- *  @property {RetrievalPromotion | null} [promotion]
- *  @property {RetrievalExtraction} extraction
- *  @property {ObservationReads | null} [observation]
- *  @property {(() => unknown) | null} [now]
- *  @property {(() => unknown) | null} [selectionNow]
- *  @property {readonly string[] | null} [order]
- *  @property {TermProviders | null} [terms]
- *  @property {LocalFacts | null} [localFacts]
- *  @property {CombineFn | null} [combine]
- *  @property {object | null} [host]
- *  @property {object | null} [money]
- *  @property {unknown} [entities]
- *  @property {unknown} [recorders] */
+ *  `host` R69's sources; `money` query-language's money words; `entities` and `recorders` are handed to `retrieval-browse`. @typedef {{readonly storage: RetrievalStorage, readonly record: RecordCore, readonly membership: Membership, readonly promotion?: RetrievalPromotion | null, readonly extraction: RetrievalExtraction | null, readonly observation?: ObservationReads | null, readonly now?: (() => unknown) | null, readonly selectionNow?: (() => unknown) | null, readonly order?: readonly string[] | null, readonly terms?: TermProviders | null, readonly localFacts?: LocalFactsReads | null, readonly combine?: CombineFn | null, readonly host?: object | null, readonly money?: object | null, readonly entities?: unknown, readonly recorders?: unknown}} RetrievalParts */
 
 /** @param {unknown} v @returns {v is Fields} any object, a list among them, as `v && typeof v === "object"` reads it */
 const isFields = (v) => !!v && typeof v === "object";
@@ -268,15 +237,15 @@ const unitOf = (r) => ({ capture_sha: sqlOf(r.capture_sha), extent_kind: sqlOf(r
    what `selectionCreate` wrote. */
 /** @param {Row | null} r @returns {SelectionRow | null} */
 const selectionRow = (r) => /** @type {SelectionRow | null} */ (r);
-/** @param {Row[]} rows @returns {SelectionItem[]} */
-const selectionItems = (rows) => /** @type {SelectionItem[]} */ (rows);
-/** @param {Row[]} rows @returns {SelectionListed[]} */
-const selectionsListed = (rows) => /** @type {SelectionListed[]} */ (rows);
+/** @param {readonly Row[]} rows @returns {readonly SelectionItem[]} */
+const selectionItems = (rows) => /** @type {readonly SelectionItem[]} */ (rows);
+/** @param {readonly Row[]} rows @returns {readonly SelectionListed[]} */
+const selectionsListed = (rows) => /** @type {readonly SelectionListed[]} */ (rows);
 /* The ids an op's body carries (this module's own door, R2): a list, as the request sent it, else none. */
 /** @param {unknown} body @returns {string[] | null} */
 const bodyIds = (body) => {
   const ids = isFields(body) ? body.ids : undefined;
-  return isList(ids) ? /** @type {string[]} */ (ids) : null;
+  return isList(ids) ? /** @type {string[]} */ ([...ids]) : null;
 };
 /* The last of a page's rows, which the caller holds to be non-empty. */
 /** @param {readonly Row[]} rows @returns {Row} */
@@ -299,16 +268,17 @@ const isHiddenRunTail = (v) => typeof v === "function";
 const isSelectionListener = (v) => typeof v === "function";
 /* A text-index row's columns by name, as `textOf` answers them (every one of `FTS_COLUMNS`). */
 /** @param {TextColumns} t @returns {Map<string, string>} */
-const textColumns = (t) => new Map(Object.entries(t));
+const textColumns = (t) => new Map([["title", t.title], ["body", t.body], ["meta", t.meta], ["locator", t.locator], ["authority", t.authority]]);
 /* A member of the observation reads, read as `this.observation.<member>` reads it: a retrieval made without them throws
    the TypeError reading a member of null throws. */
-/** @param {ObservationReads | null} o @param {string} member @returns {ObservationReads} */
+/** @template T @param {T | null} o @param {string} member @returns {T} */
 const observed = (o, member) => {
   if (o === null) throw new TypeError(`Cannot read properties of null (reading '${member}')`);
   return o;
 };
 /** The store this module reads and writes: the Durable Object's `ctx.storage` (or a test's stand-in), its SQL handle.
  *  @typedef {{sql: StoreSql}} RetrievalStorage */
+/** local-facts as the zone read asks it (its R2, R21): a fact's status by path, read for whether it governs and its value. @typedef {{readonly factStatus?: (ask: {path: string}) => {readonly ok?: unknown, readonly governs?: {readonly origin?: unknown, readonly value?: unknown} | null} | null | undefined}} LocalFactsReads */
 /** promotion as this module joins it (R1): its step registration, answering an object (`ok: false` on a refusal).
  *  @typedef {{readonly registerStep?: ((module: string, step: {project: (c: StepContext) => null}) => {readonly ok?: unknown} | null | undefined) | undefined}} RetrievalPromotion */
 /** extraction's drift obligations (its R38) as the frontier reads them: per capture, the calibration a worse measurement superseded;
@@ -496,7 +466,7 @@ export class Retrieval {
   /** @type {RecordCore} record-core's instance */ record;
   /** @type {Membership} membership's instance */ membership;
   /** @type {RetrievalPromotion | null | undefined} promotion, joined where it has `registerStep` */ promotion;
-  /** @type {RetrievalExtraction} extraction as this module reads it */ extraction;
+  /** @type {RetrievalExtraction | null} extraction as this module reads it, or none */ extraction;
   /** @type {ObservationReads | null} observation-log's services and vocabulary */ observation;
   /** @type {Frontier} the frontier's reader (`frontier.mjs`) */ frontierReader;
   /** @type {RetrievalStorage} */ #storage;
@@ -531,7 +501,7 @@ export class Retrieval {
   /** @type {TermProviders | null} */
   #terms = null;
   /* R69: where the governing time zone is read (local-facts R2; jurisdictions R41 as its fallback). */
-  /** @type {LocalFacts | null | undefined} */ #localFacts;
+  /** @type {LocalFactsReads | null | undefined} */ #localFacts;
   /** @type {CombineFn | null} */ #combine;
   /** @type {object | null} */ #host;
   /* query-language's money words (its R28), injected until it reads `money` itself (K1563 (1); its J2). */
@@ -554,7 +524,7 @@ export class Retrieval {
     /* The modules' total order listeners and decorations run in: membership's `MODULE_ORDER` (its R83), unless a test
        hands its own. */
     this.#order = isList(order) ? order : MODULE_ORDER;
-    this.#terms = terms && typeof terms === "object" ? Object.freeze({ ...terms }) : null;
+    this.#terms = terms && typeof terms === "object" ? Object.freeze(/** @type {TermProviders} */ ({ ...terms })) : null;
     /* `undefined`: the host's own local-facts, made when first asked (R69); `null`: none. */
     this.#localFacts = localFacts;
     this.#host = host;
@@ -743,7 +713,7 @@ export class Retrieval {
       v.forEach((o, i) => {
         if (!o) return;
         const keep = Object.keys(o).filter((k) => !own[i]?.has(k));
-        if (keep.length) { added[i] = { ...added[i], ...Object.fromEntries(keep.map((k) => [k, o[k]])) }; any = true; }
+        if (keep.length) { /** @type {{[key: string]: Cell}} */ const a = { ...added[i] }; for (const k of keep) a[k] = o[k]; added[i] = a; any = true; }
       });
     }
     return any ? hits.map((h, i) => { const a = added[i] ?? {}; return Object.keys(a).length ? { ...h, ...a } : h; }) : hits;
@@ -900,7 +870,7 @@ export class Retrieval {
      `teamOnly` it is made only where its table exists: a team's zone is stated into that table (local-facts R21), so a
      database without it has no stated zone to read, and the read writes nothing (R32). Not cached while the table is
      absent, so a zone stated later is read. */
-  /** @param {boolean} teamOnly @returns {LocalFacts | null} */
+  /** @param {boolean} teamOnly @returns {LocalFactsReads | null} */
   #localFactsFor(teamOnly) {
     if (this.#localFacts !== undefined) return this.#localFacts;
     if (!this.#host) { this.#localFacts = null; return null; }
@@ -1053,7 +1023,7 @@ export class Retrieval {
   #filesOf(bundleId) {
     /* record-core's `files.path` is text, never null (its R37). */
     return this.#rows(`SELECT path, content FROM files WHERE bundle_id=?`, bundleId)
-      .map((r) => ({ path: String(r.path), text: r.content }));
+      .map(/** @returns {PromotedFile} */ (r) => ({ path: String(r.path), text: r.content }));
   }
 
   /** R3: re-derive the projection and the text index for rows that lack one, at most `limit` (clamped 1–5,000, 500 by
@@ -1108,7 +1078,9 @@ export class Retrieval {
       const md = this.#filesOf(r.bundle_id).find((f) => f.path === "bundle.md");
       if (!md || md.text === null) continue;
       const p = this.projectionOf(md.text, this.nowMs());
-      out.push({ bundle_id: r.bundle_id, ...Object.fromEntries(PROJECTION_COLS.map((c) => [c, p[c]])), fts_id: r.fts_id ?? null });
+      /** @type {{[column: string]: SqlValue | undefined}} */ const row = { bundle_id: r.bundle_id };
+      for (const c of PROJECTION_COLS) row[c] = p[c];
+      row.fts_id = r.fts_id ?? null; out.push(row);
     }
     return out;
   }
@@ -1121,7 +1093,9 @@ export class Retrieval {
     for (const r of this.#rebuildScope(scope)) {
       if (r.fts_id === null || r.fts_id === undefined) continue;
       const t = textColumns(textOf(r.bundle_id, this.#filesOf(r.bundle_id)));
-      out.push({ rowid: r.fts_id, ...Object.fromEntries(FTS_COLUMNS.map((c) => [c, t.get(c)])), bundle_id: r.bundle_id });
+      /** @type {{[column: string]: SqlValue | undefined}} */ const row = { rowid: r.fts_id };
+      for (const c of FTS_COLUMNS) row[c] = t.get(c);
+      row.bundle_id = r.bundle_id; out.push(row);
     }
     return out;
   }
@@ -1271,8 +1245,10 @@ export class Retrieval {
      fact about the record. */
   /** @param {ScopedInput} sc @returns {ScopeSaid} */
   #scopeSaid(sc) {
-    return { scope: sc.key, ...(sc.truncated ? { scope_truncated: true } : {}),
-             ...(sc.undetermined ? { scope_undetermined: sc.undetermined } : {}) };
+    /** @type {ScopeSaid} */ const said = { scope: sc.key };
+    if (sc.truncated) said.scope_truncated = true;
+    if (sc.undetermined) said.scope_undetermined = sc.undetermined;
+    return said;
   }
 
   /* R92: the documents the rows name, `{bundle_id, title}` by id, and for `withConclusion` the frontmatter's conclusion
@@ -1324,7 +1300,7 @@ export class Retrieval {
      decorations, which therefore cannot replace any of it. */
   /** @param {Row[]} hits @param {Plan} plan @param {SearchArgs} input @returns {OutRow[]} */
   #namedHits(hits, plan, input) {
-    if (!hits.length) return hits;
+    if (!hits.length) return [];
     const asks = hits.some((h) => normalizeType(h.object_type) === "inquiry" && h.snippet_from === "text" && h.snippet != null);
     const docs = this.#documentsOf(hits.map((h) => h.bundle_id), asks);
     /* R95, R96 (`query-language` R34): the unit a passage snippet came from, read by the `rowid` the hit names. */
@@ -1334,9 +1310,9 @@ export class Retrieval {
       const d = docs.get(h.bundle_id) || { title: h.title ?? null, conclusion: null };
       const u = h.snippet_from === "passage" ? units.get(h.snippet_unit) : null;
       /** @type {{[key: string]: Cell}} */
-      const out = { ...h, document: { bundle_id: h.bundle_id, title: d.title },
+      const out = { ...h, .../** @type {OutRow} */ ({ document: { bundle_id: h.bundle_id, title: d.title },
                     kind: u ? u.kind : null, capture_sha: u ? u.capture_sha : null,
-                    extent_kind: u ? u.extent_kind : null, extent: u ? u.extent : null, ref: u ? u.ref : null };
+                    extent_kind: u ? u.extent_kind : null, extent: u ? u.extent : null, ref: u ? u.ref : null }) };
       if (normalizeType(h.object_type) === "inquiry" && h.snippet_from === "text" && h.snippet != null)
         out.snippet = Retrieval.#questionExcerpt(d.title, d.conclusion, plan.terms, input.snippetChars) ?? h.snippet;
       return out;
@@ -1398,7 +1374,8 @@ export class Retrieval {
   #facetCounts(plan, tally, mode) {
     const use = mode === "groupby" || mode === "scan" ? mode : FACET_MODE_DEFAULT;
     /** @type {Facets} */
-    const out = Object.fromEntries(plan.facetFields.map((f) => [f, []]));
+    const out = {};
+    for (const f of plan.facetFields) out[f] = [];
     if (!plan.facetFields.length) return out;
     if (use === "groupby") {
       for (const stmt of plan.statements.facets())
@@ -1451,6 +1428,7 @@ export class Retrieval {
     if (!known.includes(asked))
       return refuse("MEANING_ROWS_UNKNOWN_ARM",
         localize("retrieval.index.no_meaning_of_the_kind", "no meaning of the kind {stringify} is held. The kinds that are: {map}", { stringify: String(JSON.stringify(asked)), map: String(known.map((k) => `${k} (${MEANING[k]?.rowGrain})`).join("; ")) }));
+    /** @type {CompileArgs} */
     const compileArgs = {
       q: String(input.q ?? ""), viewer: input.viewer ?? null,
       ids: Array.isArray(input.ids) && input.ids.length ? input.ids : null,
@@ -1508,8 +1486,8 @@ export class Retrieval {
     if (arm !== "passage" || !Array.isArray(rows) || !rows.length) return rows;
     const docs = this.#documentsOf(rows.map((r) => r && r.bundle_id), false);
     const kinds = kindsOf((q, ...a) => this.#rows(q, ...a), rows.flatMap((r) => (r && r.capture_sha != null ? [unitOf(r)] : [])));
-    return rows.map((r) => (r ? { ...r, ...(docs.has(r.bundle_id) ? { document: { bundle_id: r.bundle_id, title: docs.get(r.bundle_id)?.title } } : {}),
-                                  kind: kinds.get(unitKey(unitOf(r))) ?? null } : r));
+    return rows.map((r) => (r ? { ...r, ...(docs.has(r.bundle_id) ? /** @type {OutRow} */ ({ document: { bundle_id: r.bundle_id, title: docs.get(r.bundle_id)?.title } }) : /** @type {OutRow} */ ({})),
+                                  .../** @type {OutRow} */ ({ kind: kinds.get(unitKey(unitOf(r))) ?? null }) } : r));
   }
 
   /* R89: R13's `scope` also names the projects the viewer's sight of is existence only (`membership` R44), each
@@ -1527,8 +1505,11 @@ export class Retrieval {
           const act = this.membership.existenceAct(id, viewer);
           if (act && act.project === id) seen.push({ project: act.project, name: act.name ?? null });
         }
-    } catch { seen.length = 0; }
-    return { ...levels, scope: { ...levels.scope, existence_only_projects: seen, existence_only_count: seen.length } };
+    } catch { seen.splice(0); }
+    /** @type {LevelsScope} */
+    const scope = { ...levels.scope };
+    scope.existence_only_projects = seen; scope.existence_only_count = seen.length;
+    return { ...levels, scope };
   }
 
   /** REC-114 / D-383 (R12) — A LEG LISTING'S CAPTURE LETTER, RESOLVED AGAINST WHAT THE RECORD CAN EARN FOR THAT LEG'S
@@ -1541,7 +1522,8 @@ export class Retrieval {
    *  ALWAYS PRESENT, as `rowColumns` publishes them. */
   /** @param {string} arm @param {Row[]} rows @returns {OutRow[]} */
   #legEarnedCapture(arm, rows) {
-    if (arm !== "leg" || !Array.isArray(rows) || !rows.length) return rows;
+    if (!Array.isArray(rows)) return rows;
+    if (arm !== "leg" || !rows.length) return [...rows];
     /** @param {Row} r */
     const bounded = (r) => !!r && r.grade_axis === "capture" && r.grade != null
       && typeof r.target_id === "string" && !!r.target_id
@@ -1580,7 +1562,8 @@ export class Retrieval {
     /* ONE read of the level's watermark for the whole set: it names no bundle, so it is not a gated read. */
     const firstAt = obs.firstRowAt("content");
     /** @type {{[state: string]: number}} */
-    const counts = Object.fromEntries([...Object.keys(V.CONTENT_AXIS_STATES), V.CONTENT_AXIS_UNDETERMINED].map((k) => [k, 0]));
+    const counts = {};
+    for (const k of [...Object.keys(V.CONTENT_AXIS_STATES), V.CONTENT_AXIS_UNDETERMINED]) counts[k] = 0;
     /** @type {NotRead} */
     const notRead = { never_looked: 0, undetermined: 0 };
     for (const r of page) {
@@ -1603,16 +1586,18 @@ export class Retrieval {
     }
     /* R97: the captures in scope whose reading is not whole are counted apart, with how far each had got. */
     const partial = partialReads((q, ...a) => this.#rows(q, ...a), page.map((r) => r.capture_sha),
-      typeof this.extraction.progressOf === "function" ? (shas) => this.extraction.progressOf?.(shas) : null);
-    return {
-      captures_counted: page.length, truncated, bound: MEANING_AXIS_CAP,
-      ...counts,
+      typeof observed(this.extraction, "progressOf").progressOf === "function" ? (shas) => this.extraction?.progressOf?.(shas) : null);
+    /** @type {{captures_counted: number, truncated: boolean, bound: number, [key: string]: AxisMember}} */
+    const head = { captures_counted: page.length, truncated, bound: MEANING_AXIS_CAP };
+    /** @type {{not_read: NotRead, partial: number, partial_reads: PartialRead[], partial_truncated: boolean, vocabulary: typeof import("../observation-log/index.mjs").CONTENT_AXIS_STATES, undetermined_value: string, [key: string]: AxisMember}} */
+    const tail = {
       not_read: notRead,
       partial: partial.length, partial_reads: partial.slice(0, PARTIAL_LISTED_MAX),
       partial_truncated: partial.length > PARTIAL_LISTED_MAX,
       /* THE VOCABULARY TRAVELS WITH THE TALLY, PL-17's rule. */
       vocabulary: V.CONTENT_AXIS_STATES, undetermined_value: V.CONTENT_AXIS_UNDETERMINED,
     };
+    return { ...head, ...counts, ...tail };
   }
 
   /** R16: the fields the surface knows, so a UI builds its own controls from the plane's vocabulary rather than a copy
@@ -1623,12 +1608,14 @@ export class Retrieval {
        `projected`); every other field is read where it stands and is always available. */
     const live = this.#relations().fields || {};
     const t33 = new Map(FIELD_VIEWS.map((v) => [v.field, v]));
+    /** @type {{[field: string]: SearchField}} */
+    const fields = {};
+    for (const [k, f] of Object.entries(FIELDS))
+      if (t33.has(k)) fields[k] = { type: f.type, freeText: !!f.fts, column: f.col, available: !!live[k],
+                                    route: this.#via.fields && this.#via.fields[k] ? "registered" : live[k] ? t33.get(k)?.route : null };
+      else fields[k] = { type: f.type, freeText: !!f.fts, column: f.col, available: true };
     return {
-      fields: Object.fromEntries(Object.entries(FIELDS).map(([k, f]) =>
-        [k, { type: f.type, freeText: !!f.fts, column: f.col,
-              ...(t33.has(k) ? { available: !!live[k],
-                                 route: this.#via.fields && this.#via.fields[k] ? "registered" : live[k] ? t33.get(k)?.route : null }
-                             : { available: true }) }])),
+      fields,
       ftsColumns: FTS_COLUMNS, defaultFacets: DEFAULT_FACETS, idsMax: IDS_MAX,
       /* R87: the scopes a search is narrowed to, `retrieval-browse`'s (its R13), named in no language. */
       scopes: BROWSE_SCOPES.map((s) => ({ key: s.key, kinds: [...s.kinds], only: s.only })),
@@ -1689,9 +1676,9 @@ export class Retrieval {
       }
       const want = textColumns(textOf(r.bundle_id, this.#filesOf(r.bundle_id)));
       const bad = FTS_COLUMNS.filter((c) => String(have[c] ?? "") !== String(want.get(c) ?? ""));
-      if (bad.length)
-        findings.push({ bundleId: r.bundle_id, finding: "DIVERGED", columns: bad,
-                        chars: Object.fromEntries(bad.map((c) => [c, [String(have[c] ?? "").length, String(want.get(c) ?? "").length]])) });
+      /** @type {{[column: string]: number[]}} */ const chars = {};
+      for (const c of bad) chars[c] = [String(have[c] ?? "").length, String(want.get(c) ?? "").length];
+      if (bad.length) findings.push({ bundleId: r.bundle_id, finding: "DIVERGED", columns: bad, chars });
     }
     /* Orphans: an index row no bundle claims. It matters because fts_id is allocated as MAX+1, so an orphan can be
        inherited by a later bundle and hand it a deleted document's text. A bundle claims a row through its projection's
@@ -1716,7 +1703,7 @@ export class Retrieval {
 
   /* R17, R60: the text index's rows less those a hidden bundle claims through its key (R1); an orphan (a row no bundle
      claims) names nothing and stays, so a reader's parity still sees it. The one spelling of R17's rule. */
-  /** @param {{sql: string, args: readonly unknown[]} | null} hid @returns {SqlValue | undefined} */
+  /** @param {{readonly sql: string, readonly args: readonly unknown[]} | null} hid @returns {SqlValue | undefined} */
   #indexedCount(hid) {
     if (!hid) return this.#agg(`SELECT count(*) c FROM bundles_fts`).c;
     return this.#agg(`SELECT count(*) c FROM bundles_fts WHERE rowid NOT IN
@@ -1730,7 +1717,7 @@ export class Retrieval {
    *  and a selection's existence is a fact about the bundles in it). With no `hid`, every row counts. Synchronous,
    *  writes nothing, never throws: a figure it cannot read is null, never a zero.
    *  @param {unknown} [hid] record-core's `Hid`, or none
-   *  @returns {{indexed: number | null, selections: number | null, selectionItems: number | null}} */
+   *  @returns {{indexed: number | null, selections: number | null, selectionItems: number | null, readonly [figure: string]: number | null}} */
   counts(hid = null) {
     const h = isFields(hid) && typeof hid.sql === "string"
       ? { sql: hid.sql, args: isList(hid.args) ? hid.args : [] } : null;
@@ -1766,7 +1753,8 @@ export class Retrieval {
       undetermined: r.route_undetermined, documents_n: r.route_documents_n,
     };
     /** @type {ListedBundle} */
-    const out = { ...r, route: routeFinding(r.object_type, mark) };
+    const out = { ...r };
+    out.route = routeFinding(r.object_type, mark);
     for (const k of ROUTE_MARK_COLUMNS) delete out[k];
     return out;
   }
@@ -1808,9 +1796,9 @@ export class Retrieval {
     if (!Number.isFinite(asked) || asked <= 0)
       return this.#rows(q, ...a).map(Retrieval.#withRoute);
     const cap = Math.min(PROJECTION_LIMIT_MAX, Math.floor(asked));
-    const rows = this.#rows(`${q} LIMIT ?`, ...a, cap).map(Retrieval.#withRoute);
+    const raw = this.#rows(`${q} LIMIT ?`, ...a, cap), rows = raw.map(Retrieval.#withRoute);
     return { bundles: rows, limit: cap,
-             cursor: rows.length === cap ? rows[rows.length - 1]?.bundle_id : null,
+             cursor: rows.length === cap ? raw[raw.length - 1]?.bundle_id : null,
              total: this.#agg(`SELECT COUNT(*) AS n FROM bundles b WHERE ${counted.where}`, ...counted.args).n };
   }
 
@@ -1941,12 +1929,13 @@ export class Retrieval {
   /* How a revision is classified, from the manifest's own record of who wrote it (record-core R41–R42 through the
      latest entry): "Latest" is `created DESC, rowid DESC` (D-171), because two revisions can tie on the document's time
      and a snap key's lexical order is not a clock. */
-  /** @param {SqlValue | undefined} bundleId @returns {{class: "unknown" | "authored"} | {class: "mechanical", operation: SqlValue}} */
+  /** @param {SqlValue | undefined} bundleId @returns {{class: "unknown" | "authored", operation?: undefined} | {class: "mechanical", operation: SqlValue}} */
   #revisionKind(bundleId) {
     const m = this.#one(
       `SELECT writer, operation FROM manifest WHERE bundle_id=? ORDER BY created DESC, rowid DESC LIMIT 1`, bundleId);
     if (!m) return { class: "unknown" };
-    return m.writer === "mechanical" ? { class: "mechanical", operation: m.operation || null } : { class: "authored" };
+    if (m.writer !== "mechanical") return { class: "authored" };
+    return { class: "mechanical", operation: m.operation || null };
   }
 
   /** R19, R20: resolve a selection to its current membership, with a drift report. `weight` is the ACTION's weight:
@@ -2002,13 +1991,13 @@ export class Retrieval {
     /* DEC-49 REGION is-selection-moved — C-33.32. THE REFUSE GATE ASKS THE ANSWER-CHANGED QUESTION, not the per-row
        one (REC-55); `moved` itself is PUBLISHED UNCHANGED and still means per-row movement. */
     const stopped = answerChanged(drift, moved) && weight === "refuse";
+    /** @returns {{reason?: "SET_MOVED", code?: "SET_MOVED", check?: string, translation?: string, detail?: string}} the refusal's members, when the gate stopped */
+    const refusal = () => { if (!stopped) return {}; return { reason: "SET_MOVED", code: "SET_MOVED", check: SELECTION_CHECKS.SET_MOVED.check,
+      translation: SELECTION_CHECKS.SET_MOVED.translation,
+      detail: localize("retrieval.index.this_action_changes_state_so", "this action changes state, so it will not run against a set that moved since it was selected. Look at the selection again and re-select.") }; };
     return {
       ok: !stopped, handle, kind: sel.kind, q: sel.q, owner: sel.owner,
-      n: members.length, snapshotN: sel.n, weight, moved,
-      ...(stopped ? { reason: "SET_MOVED", code: "SET_MOVED",
-                      check: SELECTION_CHECKS.SET_MOVED.check,
-                      translation: SELECTION_CHECKS.SET_MOVED.translation,
-                      detail: localize("retrieval.index.this_action_changes_state_so", "this action changes state, so it will not run against a set that moved since it was selected. Look at the selection again and re-select.") } : {}),
+      n: members.length, snapshotN: sel.n, weight, moved, ...refusal(),
       drift, members: stopped ? [] : members.map((m) => m.bundle_id),
       expires,
       gate: { applied: tally.applied },
@@ -2024,7 +2013,7 @@ export class Retrieval {
     const handle = sel.handle;
     /** @type {Drift} */
     const drift = { revised: [], purged: [], hidden: [], added: 0, removed: 0, kind: sel.kind };
-    /** @type {{readonly bundle_id?: SqlValue | undefined, readonly bundle_sha?: SqlValue | undefined}[]} */
+    /** @type {{readonly [column: string]: SqlValue | undefined}[]} */
     let members;
     if (sel.kind === "enumerated") {
       const stored = selectionItems(this.#rows(`SELECT ord, bundle_id, bundle_sha FROM selection_items WHERE handle=? ORDER BY ord`, handle));
@@ -2054,7 +2043,7 @@ export class Retrieval {
       /* Never added: the operator picked items, not a criterion. */
     } else {
       const plan = this.#compile({ q: sel.q, viewer, sort: sel.sort_field, dir: sel.sort_dir });
-      members = this.runQuery(plan.statements.snapshot(), tally);
+      members = [...this.runQuery(plan.statements.snapshot(), tally)];
       const digest = digestOf(members.map((m) => m.bundle_id));
       if (digest !== sel.digest) {
         drift.added = Math.max(0, members.length - sel.n);
@@ -2071,7 +2060,7 @@ export class Retrieval {
    *  bundle the caller cannot see is not in the bytes (the complement of the one gate, membership's `hiddenBundles`,
    *  its R88); `viewer === undefined` is a direct internal call and stays whole.
    *  @param {{owner?: string | null, viewer?: Viewer}} [args]
-   *  @returns {{ok: false, reason: "NO_OWNER"} | {ok: true, ttlSeconds: number, selections: SelectionListed[], caps: {maxItems: number, maxPerOwner: number}, bytes: SqlValue | undefined}} */
+   *  @returns {{ok: false, reason: "NO_OWNER"} | {ok: true, ttlSeconds: number, selections: readonly SelectionListed[], caps: {maxItems: number, maxPerOwner: number}, bytes: SqlValue | undefined}} */
   selectionList({ owner = null, viewer } = {}) {
     this.sweepSelections();
     if (!owner) return { ok: false, reason: "NO_OWNER" };
@@ -2190,7 +2179,7 @@ export class Retrieval {
                    sha, CAPTURE_TEXT_SKIPPED_RUNS_MAX + 1)
       : [];
     const skippedTruncated = skipped.length > CAPTURE_TEXT_SKIPPED_RUNS_MAX;
-    if (skippedTruncated) skipped.length = CAPTURE_TEXT_SKIPPED_RUNS_MAX;
+    if (skippedTruncated) skipped.splice(CAPTURE_TEXT_SKIPPED_RUNS_MAX);
     const hasReading = !!this.#one(`SELECT 1 x FROM readings WHERE capture_sha = ?`, sha);
     const axis = obs.contentAxisFor({
       observed: latest ? latest.state : null,
@@ -2330,7 +2319,7 @@ export function retrievalOf(host, deps) {
     r = new Retrieval({ ...d, storage, record, membership, promotion, extraction, observation, host });
     instances.set(host, r);
     const answer = typeof record.declareTable === "function"
-      ? record.declareTable("retrieval", retrievalTables(r))
+      ? record.declareTable("retrieval", [...retrievalTables(r)])
       : record.declarePurge("retrieval", RETRIEVAL_PURGE);
     if (answer && answer.ok === false)
       throw new Error(`retrieval: record-core refused its table declaration: ${answer.reason} (${answer.table})`);
@@ -2347,15 +2336,17 @@ export function retrievalOf(host, deps) {
  *  only by the whole-store purge. The classes R71 does not name are `declarePurge`'s defaults.
  *  @param {Retrieval} r @returns {TableEntry[]} */
 export function retrievalTables(r) {
-  const base = { purge: "clear", expunge: "none", export: "admin-only", version_chain: false };
   /** @param {string} name @param {(scope: unknown) => unknown[]} rebuild @param {string[]} key @returns {TableEntry} */
-  const derived = (name, rebuild, key) => ({ ...base, name, keys: ["bundle_id"], sight: "bundle",
-                                             derive: "derived-rebuildable", rebuild, key });
+  const derived = (name, rebuild, key) => ({ purge: "clear", expunge: "none", export: "admin-only", version_chain: false,
+                                             name, keys: ["bundle_id"], sight: "bundle", derive: "derived-rebuildable", rebuild, key });
+  /** @param {string} name @returns {TableEntry} */
+  const stored = (name) => ({ purge: "clear", expunge: "none", export: "admin-only", version_chain: false,
+                              name, keys: [], sight: "owner", derive: "stored" });
   return [
     derived(PROJECTION_TABLE, (scope) => r.rebuildProjection(scope), ["bundle_id"]),
     derived("bundles_fts", (scope) => r.rebuildText(scope), ["bundle_id"]),
-    { ...base, name: "selection_items", keys: [], sight: "owner", derive: "stored" },
-    { ...base, name: "selections", keys: [], sight: "owner", derive: "stored" },
+    stored("selection_items"),
+    stored("selections"),
     derived(TERMS_TABLE, (scope) => r.rebuildTerms(scope), ["bundle_id", "field", "value"]),
   ];
 }

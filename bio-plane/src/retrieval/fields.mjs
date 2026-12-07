@@ -68,7 +68,7 @@ const viaTerms = (field) => ({ field, route: "projected", owner: "retrieval",
 /** @param {string} field @param {string} owner @param {{readonly [table: string]: readonly string[]}} needs
  *  @param {string} select @returns {FieldView} */
 const viaCapture = (field, owner, needs, select) => ({ field, route: "read contract", owner,
-  needs: { register: ["capture_sha", "bundle_id"], ...needs }, sql: select });
+  needs: { .../** @type {{readonly [table: string]: readonly string[]}} */ ({ register: ["capture_sha", "bundle_id"] }), ...needs }, sql: select });
 /* An entity of one kind a bundle's captures resolve to (entities R35, K1563: `entities.kind`; the `concerns:` arm's
    relation). */
 /** @param {string} field @param {string} kind @returns {FieldView} */

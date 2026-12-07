@@ -45,7 +45,7 @@ export function kindsOf(rows, units) {
     const found = rows(`SELECT capture_sha, extent_kind, extent, kind FROM capture_text
                          WHERE (capture_sha, extent_kind, extent) IN (VALUES ${part.map(() => "(?,?,?)").join(",")})`,
       ...part.flatMap((u) => [u.capture_sha ?? null, u.extent_kind ?? null, u.extent ?? null]));
-    for (const r of found) out.set(unitKey(r), typeof r.kind === "string" && PART_KINDS.includes(r.kind) ? r.kind : null);
+    for (const r of found) out.set(unitKey({ capture_sha: r.capture_sha, extent_kind: r.extent_kind, extent: r.extent }), typeof r.kind === "string" && PART_KINDS.includes(r.kind) ? r.kind : null);
   }
   return out;
 }

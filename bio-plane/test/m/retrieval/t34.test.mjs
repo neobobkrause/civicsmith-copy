@@ -11,7 +11,7 @@ import { EVENTS_SCHEMA } from "../../../src/events/index.mjs";
 /** @import { Relations, RetrievalDeps, RoutesCrossed, ScopeUnknown, SearchAnswer, Viewer } from "../../../src/retrieval/index.mjs" */
 /** @import { SavedQueryForm } from "../../../src/query.mjs" */
 /** @import { Capture } from "./fixture.mjs" */
-/** A world as the fixture makes it. @typedef {ReturnType<typeof world>} World */
+/** A world as the fixture makes it. @typedef {import("./fixture.mjs").World} World */
 
 /** A search's answer, which the test goes on to read. @param {SearchAnswer | ScopeUnknown | RoutesCrossed} s @returns {SearchAnswer} */
 const answered = (s) => {

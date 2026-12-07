@@ -16,7 +16,7 @@ import { retrievalRoutes } from "../../../src/retrieval/index.mjs";
 import { MEANING, meaningVocabulary } from "../../../src/query.mjs";
 import { CONTENT_MINTED_BY_PLANE } from "../../../src/content/index.mjs";
 /** @import { MeaningAnswer, MeaningRefused, OutRow, RoutesCrossed, ScopeUnknown, SearchAnswer, Viewer } from "../../../src/retrieval/index.mjs" */
-/** A world as the fixture makes it. @typedef {ReturnType<typeof world>} World */
+/** A world as the fixture makes it. @typedef {import("./fixture.mjs").World} World */
 /** One step of a derivation chain, as content's mint writes it. @typedef {{readonly step: string, readonly [key: string]: unknown}} Step */
 /** One content row's parts, as content's mint takes them.
  *  @typedef {{bundle: string, capture: string, extent: {readonly kind: string, readonly [key: string]: unknown}, ref: string,

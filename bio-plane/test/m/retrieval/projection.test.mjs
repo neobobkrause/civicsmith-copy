@@ -8,7 +8,7 @@ import { textOf, FTS_COLUMNS } from "../../../src/query.mjs";
 /** @import { Row } from "../../../src/record-core/index.mjs" */
 /** @import { Cell, OutRow, ReturnOfProjection, SearchAnswer, ScopeUnknown, RoutesCrossed, ProjectionDecoration } from "../../../src/retrieval/index.mjs" */
 /** @import { SqlRow } from "../../../src/membership/index.mjs" */
-/** A world as the fixture makes it. @typedef {ReturnType<typeof world>} World */
+/** A world as the fixture makes it. @typedef {import("./fixture.mjs").World} World */
 
 /** A row that is there; none throws the TypeError reading a column of it threw. @template T @param {T | null} r @returns {T} */
 const held = (r) => {

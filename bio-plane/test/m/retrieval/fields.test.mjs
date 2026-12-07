@@ -10,7 +10,7 @@ import { world, V } from "./fixture.mjs";
 import { Retrieval } from "../../../src/retrieval/index.mjs";
 import { FIELDS } from "../../../src/query.mjs";
 /** @import { Registered, RegistrationRefused, RoutesCrossed, ScopeUnknown, SearchAnswer } from "../../../src/retrieval/index.mjs" */
-/** A world as the fixture makes it. @typedef {ReturnType<typeof world>} World */
+/** A world as the fixture makes it. @typedef {import("./fixture.mjs").World} World */
 
 /** A search's answer, which the test goes on to read. @param {SearchAnswer | ScopeUnknown | RoutesCrossed} s @returns {SearchAnswer} */
 const answered = (s) => {

@@ -14,7 +14,7 @@ import { world, V, MACHINE, VOCAB, T0 } from "./fixture.mjs";
 import { causesNotRuledOut, WATERMARK_BAND_CAUSE } from "../../../src/observation-log/index.mjs";
 /** @import { Viewer, Cell } from "../../../src/retrieval/index.mjs" */
 /** @import { FrontierAnswer } from "../../../src/retrieval/frontier.mjs" */
-/** @typedef {ReturnType<typeof world>} World */
+/** @typedef {import("./fixture.mjs").World} World */
 /** The further columns a test writes on a meaning row: the fixture's `Observed`, each optional here.
  *  @typedef {{authority_kind?: string, subject?: string | null, at?: string, actor_class?: string, actor?: string | null, authority?: string | null, governed?: boolean,
  *             condition?: string | null, bound?: string | null, result_kind?: string | null, result_ref?: string | null, detail?: string | null}} Extra */

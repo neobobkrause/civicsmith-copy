@@ -20,7 +20,7 @@ const BEFORE = "2026-09-27T02:59:59Z";          /* a registration more than the 
 /** @import { Capture } from "./fixture.mjs" */
 /** @import { Cell } from "../../../src/retrieval/index.mjs" */
 /** @import { FrontierEntry } from "../../../src/retrieval/frontier.mjs" */
-/** A world as the fixture makes it. @typedef {ReturnType<typeof world>} World */
+/** A world as the fixture makes it. @typedef {import("./fixture.mjs").World} World */
 
 /** The entries of a list the frontier answers beyond its stated members (`missing_unexplained`), each an entry as
  *  `never_looked`'s are; anything else throws the TypeError reading it as a list threw.

@@ -23,7 +23,13 @@ import * as OL from "../../../src/observation-log/index.mjs";
 import { retrievalOf, observationOf } from "../../../src/retrieval/index.mjs";
 /** @import { Extraction } from "../../../src/extraction/index.mjs" */
 /** @import { SqlHandle, SqlRow, SqlValue } from "../../../src/membership/index.mjs" */
-/** @import { RetrievalDeps, DriftEntries } from "../../../src/retrieval/index.mjs" */
+/** @import { RetrievalDeps, DriftEntries, Retrieval, ObservationReads } from "../../../src/retrieval/index.mjs" */
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+/** @import { Membership } from "../../../src/membership/index.mjs" */
+/** @import { PromoteAnswer, PromoteAccepted, PromoteIdempotent, StepCheck, StepProjection, Refusal, Registered } from "../../../src/promotion/index.mjs" */
+/** @import { ProvenanceService } from "../../../src/provenance/index.mjs" */
+/** @import { ProvenanceRoutes } from "../../../src/provenance-routes/index.mjs" */
+/** @import { ObservationLog } from "../../../src/observation-log/index.mjs" */
 
 /** A value the store double binds (a flag is bound as 0/1, an absent value as null). @typedef {string | number | bigint | null | Uint8Array} Binding */
 /** The store double: the database itself, its `sql` handle (answering a cursor, as workerd's does), and `transactionSync`.
@@ -157,9 +163,9 @@ export function md(fields, body = "\n## Summary\n\nA document.\n") {
 }
 
 /** @param {string} id @param {{readonly [field: string]: unknown}} [extra] @returns {string} */
-export const infoMd = (id, extra = {}) => md({ id, object_type: "information", schema: "information@1", title: `Document ${id}`,
-  current_state: "collected", prior_state: null, created: T0, last_updated: T0, group: "test-group",
-  criticality: "supporting", ...extra });
+export const infoMd = (id, extra = {}) => md({ .../** @type {{readonly [field: string]: unknown}} */ ({ id, object_type: "information",
+  schema: "information@1", title: `Document ${id}`, current_state: "collected", prior_state: null, created: T0, last_updated: T0,
+  group: "test-group", criticality: "supporting" }), ...extra });
 
 /** @param {{path: string, text: string, sha: string}} c */
 export function provDoc(c) {
@@ -170,11 +176,24 @@ export function provDoc(c) {
            origin: { kind: "named_request" } };
 }
 
+/** `world()`'s answer: its providers, its clocks and stand-ins, and the helpers a test writes rows through. promotion as the tests use it (its class is
+ *  not in its interface files): `promote` and `registerStep`.
+ *  @typedef {{st: TestStorage, host: {storage: TestStorage}, record: RecordCore, membership: Membership,
+ *    promotion: {promote: (pkg: unknown) => PromoteAnswer, registerStep: (module: string, step?: {check?: StepCheck | null, project?: StepProjection | null}) => Refusal | Registered},
+ *    prov: ProvenanceService, routes: ProvenanceRoutes, clock: {now: number, sel: number}, runs: {[run: string]: string[]}, drift: DriftEntries,
+ *    extraction: {driftFor: () => DriftEntries, progressOf: (shas: string[]) => {[sha: string]: {state: string, read_through: unknown, total: unknown, owed: number}}},
+ *    log: ObservationLog, observation: ObservationReads, retrieval: Retrieval, row: (q: string, ...a: unknown[]) => SqlRow | null,
+ *    rows: (q: string, ...a: unknown[]) => SqlRow[], count: (t: string) => SqlValue | undefined, cap: (name: string, text?: string) => Capture,
+ *    doc: (id: string, fields?: {readonly [field: string]: unknown}, options?: {files?: TestFile[], captures?: Capture[], body?: string, author?: string}) => PromoteAccepted | PromoteIdempotent,
+ *    project: (title: string, owner?: string, options?: {captures?: Capture[]}) => string, observe: (o: Observed) => SqlValue | undefined,
+ *    reading: (capSha: string, bundleId: string, body?: unknown) => void,
+ *    unit: (capSha: string, bundleId: string, seq: number, text: string, extent?: UnitExtent, kind?: string) => void, withKindColumn: () => void,
+ *    indexState: (capSha: string, bundleId: string, options?: {state?: string, more?: number, through?: number | null, total?: number | null}) => void}} World */
 /** A world: the storage, the real record-core, membership, promotion, provenance and provenance-routes (which owns
  *  `provenance_route_marks`, its R8, R12), the test's extraction and
  *  observation providers, and `retrieval` over them. `members` are enrolled active; `admins` too, as administrators.
  *  @param {{members?: string[], admins?: string[], now?: number, deps?: RetrievalDeps,
- *           before?: ((w: {readonly st: TestStorage, readonly [member: string]: unknown}) => void) | null}} [options] */
+ *           before?: ((w: {readonly st: TestStorage, readonly [member: string]: unknown}) => void) | null}} [options] @returns {World} */
 export function world({ members = ["ann", "vera"], admins = [], now = Date.parse("2026-09-27T03:00:00Z"), deps = {},
                          before = null } = {}) {
   const st = storage();
