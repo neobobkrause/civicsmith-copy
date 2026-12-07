@@ -29,9 +29,10 @@ import { word } from "../../../src/setup-words/index.mjs";
  * @property {{exec: (q: string, ...args: unknown[]) => Cursor}} sql
  * @property {(q: string, ...a: unknown[]) => FixtureRow[]} rows
  * @property {<T>(fn: () => T) => T} transactionSync
+ * @property {undefined} [storage] none: it is the storage itself
  */
 /** @typedef {Readonly<Record<string, unknown>>} Obj an object, read member by member */
-/** A leg as a test writes it. @typedef {{target: string, target_edition?: unknown, role?: string, ord?: unknown}} Leg */
+/** A leg as a test writes it. @typedef {{target: string, target_edition?: unknown, role?: string}} Leg */
 /** @param {unknown} v @returns {v is readonly unknown[]} */
 const isList = (v) => Array.isArray(v);
 
@@ -257,8 +258,8 @@ export function importer() {
 }
 
 /** A leg on an imported finding at an edition, as `inquiry-grammar` R11 spells it.
- *  @param {string} ref @param {unknown} edition @param {{role?: string}} [extra] @returns {Leg} */
-export const onRef = (ref, edition, extra = {}) => ({ target: ref, target_edition: edition, role: "supports", ...extra });
+ *  @param {string} ref @param {unknown} edition @returns {Leg} */
+export const onRef = (ref, edition) => ({ target: ref, target_edition: edition, role: "supports" });
 
 /** An inquiry document whose basis is `legs` ({target, target_edition?, role?}); a ref is never in `references[]`.
  *  @param {string} id @param {Leg[]} [legs] @param {string} [question] @returns {string} */
