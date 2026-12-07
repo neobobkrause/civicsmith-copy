@@ -13,16 +13,19 @@ import { WHAT_CHANGED_HEAD, WHAT_CHANGED_ORIGINS, whatChangedText, whatChangedBl
          caseDocumentRequiresTensionSection, signedCitations, SECTIONS, attributionFrontmatterLines,
          attributionBodyLines, SENTENCES } from "../../../src/case-grammar/index.mjs";
 import { doc, tensionLines, sha, NOW, V } from "./helpers.mjs";
+/** @import { WhatChangedGiven } from "../../../src/case-grammar/edition.mjs" */
 
 const V5 = "bio-case-document/5";
 const V7 = "bio-case-document/7";
 const OLDER = ["bio-case-document/4", "bio-case-document/3", "bio-case-document/2", "bio-case-document/1", null];
+/** @param {string} text */
 const read = (text) => { const p = parseFrontmatter(text); return { fm: p.data, body: p.body }; };
 const STATEMENT = "Two findings were added: the 2019 minutes and the vendor's reply.\n\nWe changed the scope because "
   + "\"the reply\" named a second contract.";
 
 /* ===== R8 ===== */
 
+/** @param {WhatChangedGiven} given @param {string | null} [format] @param {{block?: boolean, section?: boolean}} [parts] */
 const wcDoc = (given, format = V5, { block = true, section = true } = {}) =>
   doc(format, block ? whatChangedBlockLines(given) : [],
       ["", ...(section ? whatChangedSectionLines(given.statement) : []), "## Scope", "", "The question.", ""]);
@@ -32,8 +35,10 @@ test("R8 the what_changed block and its section round-trip: statement_sha is the
   assert.deepEqual([...WHAT_CHANGED_ORIGINS], ["member", "machine_draft"]);
   const member = wcDoc({ statement: STATEMENT, began_as: "member", draft: "DRAFT-1", adopted_as_drafted: true });
   const { fm, body } = read(member);
-  assert.deepEqual(Object.keys(fm.what_changed), ["statement_sha", "began_as", "draft", "adopted_as_drafted"]);
-  assert.equal(fm.what_changed.statement_sha, sha(STATEMENT), "the SHA-256 of the section's text");
+  const block = fm?.what_changed;
+  assert.ok(block !== null && typeof block === "object" && !Array.isArray(block));
+  assert.deepEqual(Object.keys(block), ["statement_sha", "began_as", "draft", "adopted_as_drafted"]);
+  assert.equal(block.statement_sha, sha(STATEMENT), "the SHA-256 of the section's text");
   assert.equal(body.includes(`${WHAT_CHANGED_HEAD}\n\n${STATEMENT}\n\n## Scope`), true, "the statement is the section's text");
   assert.deepEqual(whatChangedOf(fm, body), { statement: STATEMENT, began_as: "member", draft: null, adopted_as_drafted: null },
                    "a statement begun by the member names no draft and no adoption");
@@ -46,8 +51,10 @@ test("R8 the what_changed block and its section round-trip: statement_sha is the
   const ragged = "\r\n\r\nFirst line.   \r\n## not a heading\r\n  # nor this\r\nLast.\n\n";
   assert.equal(whatChangedText(ragged), "First line.\n\\## not a heading\n\\# nor this\nLast.");
   const r = read(wcDoc({ statement: ragged, began_as: "member" }));
-  assert.deepEqual(whatChangedOf(r.fm, r.body).statement, whatChangedText(ragged), "a heading-like line cannot end the section");
-  assert.equal(r.fm.what_changed.statement_sha, sha(whatChangedText(ragged)));
+  assert.deepEqual(whatChangedOf(r.fm, r.body)?.statement, whatChangedText(ragged), "a heading-like line cannot end the section");
+  const raggedBlock = r.fm?.what_changed;
+  assert.ok(raggedBlock !== null && typeof raggedBlock === "object" && !Array.isArray(raggedBlock));
+  assert.equal(raggedBlock.statement_sha, sha(whatChangedText(ragged)));
   /* the statement may be read from the whole text too */
   assert.deepEqual(editionStatementsOf(member).what_changed, whatChangedOf(fm, body));
 });
@@ -64,7 +71,7 @@ test("R8 R6 negative controls: no block and no section, a /4 or older document, 
   const e = read(edited);
   assert.deepEqual(whatChangedOf(e.fm, e.body), { statement: null, began_as: "member", draft: null, adopted_as_drafted: null });
   const noSection = read(wcDoc({ statement: STATEMENT, began_as: "member" }, V5, { section: false }));
-  assert.equal(whatChangedOf(noSection.fm, noSection.body).statement, null, "a block with no section states no statement");
+  assert.equal(whatChangedOf(noSection.fm, noSection.body)?.statement, null, "a block with no section states no statement");
   const noBlock = read(wcDoc({ statement: STATEMENT }, V5, { block: false }));
   assert.deepEqual(whatChangedOf(noBlock.fm, noBlock.body),
                    { statement: STATEMENT, began_as: null, draft: null, adopted_as_drafted: null }, "never filled");
@@ -93,6 +100,7 @@ const LENS = [
   { bundle: "BIAS-2026-0002-project", id: "s1", kind: "pattern", subject: "ENT-2026-0003", text: "The board defers late items.",
     justification: "Seen in six agendas.", citations: ["INFO-2026-0009-agenda"] },
 ];
+/** @param {unknown} statements @param {string | null} [format] */
 const lensDoc = (statements, format = V5) => doc(format, lensBlockLines(statements),
   ["", ...lensSectionLines({ acknowledgement: "We weighed this lens against the new findings.", statements }), "## Scope", ""]);
 
@@ -101,8 +109,9 @@ test("R9 the lens blocks round-trip in the document's order: each statement with
   assert.deepEqual([...LENS_CITATION_FIELDS], ["statement", "citation"]);
   const text = lensDoc(LENS);
   const { fm } = read(text);
-  assert.deepEqual(fm.lens_statements.map((r) => Object.keys(r)), LENS.map(() => [...LENS_STATEMENT_FIELDS]), "flat rows");
-  assert.deepEqual(fm.lens_citations.map((r) => Object.keys(r)), fm.lens_citations.map(() => [...LENS_CITATION_FIELDS]));
+  assert.ok(fm && Array.isArray(fm.lens_statements) && Array.isArray(fm.lens_citations));
+  assert.deepEqual(fm.lens_statements.map((r) => { assert.ok(r !== null); return Object.keys(r); }), LENS.map(() => [...LENS_STATEMENT_FIELDS]), "flat rows");
+  assert.deepEqual(fm.lens_citations.map((r) => { assert.ok(r !== null); return Object.keys(r); }), fm.lens_citations.map(() => [...LENS_CITATION_FIELDS]));
   const lens = lensOf(fm);
   assert.deepEqual(lens, { statements: [
     { bundle: "BIAS-2026-0001-instance", id: "s1", kind: "scrutiny", subject: "ENT-2026-0001",
@@ -114,11 +123,16 @@ test("R9 the lens blocks round-trip in the document's order: each statement with
       text: "The board defers late items.", justification: "Seen in six agendas.", withheld: 0,
       citations: ["INFO-2026-0009-agenda"] }] });
   /* a statement id is stable only within its bundle: two bundles' `s1` keep their own citations */
-  assert.deepEqual(fm.lens_citations.map((c) => c.statement), [lensStatementKey("BIAS-2026-0001-instance", "s1"),
+  assert.deepEqual(fm.lens_citations.map((c) => { assert.ok(c !== null && typeof c === "object" && !Array.isArray(c)); return c.statement; }), [lensStatementKey("BIAS-2026-0001-instance", "s1"),
     lensStatementKey("BIAS-2026-0001-instance", "s1"), lensStatementKey("BIAS-2026-0002-project", "s1")]);
   /* withheld is the number of unprinted citations, per statement, whatever else is handed */
-  for (const [i, s] of LENS.entries())
-    assert.equal(lens.statements[i].withheld + lens.statements[i].citations.length, s.citations.length);
+  assert.ok(lens);
+  const { statements } = lens;
+  for (const [i, s] of LENS.entries()) {
+    const statement = statements[i];
+    assert.ok(statement);
+    assert.equal(Number(statement.withheld) + statement.citations.length, s.citations.length);
+  }
   assert.deepEqual(editionStatementsOf(text).lens, lens);
 });
 
@@ -130,7 +144,7 @@ test("R9 a withheld citation is counted and never named: not in the bytes, not i
   /* negative control: printed, the same citation is named */
   const shown = lensDoc([{ ...LENS[0], citations: [{ citation: SECRET, printed: true }] }]);
   assert.equal(shown.includes(SECRET), true);
-  assert.equal(lensOf(read(shown).fm).statements[0].withheld, 0);
+  assert.equal(lensOf(read(shown).fm)?.statements[0]?.withheld, 0);
 });
 
 test("R9 N524 the section: the acknowledgement first, each statement's kind in plain words, its subject and text, then justification, printed citations and withheld count beneath, and the two sentences verbatim (the first Bob's, DEC-117), once", () => {
@@ -204,16 +218,18 @@ test("R1 a /5 document states every block at once, each read back by its own rea
   assert.equal(parseFrontmatter(text).findings.length, 0, "the grammar reads every line");
   assert.deepEqual([caseDocumentStatesMemberBlocks(fm), caseDocumentRequiresDisclosures(fm),
                     caseDocumentRequiresV4Disclosures(fm), caseDocumentRequiresTensionSection(fm)], [true, true, true, true]);
-  assert.equal(whatChangedOf(fm, body).statement, STATEMENT);
-  assert.equal(lensOf(fm).statements.length, 3);
+  assert.equal(whatChangedOf(fm, body)?.statement, STATEMENT);
+  assert.equal(lensOf(fm)?.statements.length, 3);
   const blocks = caseDocumentBlocks(text);
-  assert.deepEqual([blocks.detail, blocks.captures.length, blocks.captures[0].accounts[0].text, blocks.sources.length],
+  assert.ok(blocks.captures && blocks.sources);
+  assert.deepEqual([blocks.detail, blocks.captures.length, blocks.captures[0]?.accounts[0]?.text, blocks.sources.length],
                    [null, 1, "t", 1], "the earlier blocks unchanged");
   assert.deepEqual([caseTensionsOf(text).detail, caseTensionsOf(text).tensions], [null, []]);
   assert.deepEqual(signedCitations(text), { state: "signed", rows: [] });
   /* R3: the acknowledgement run starts at completeness's statement_sha, before and after the block is added */
   const lines = text.split("\n");
   const ack = SECTIONS.acknowledgements(lines);
+  assert.ok(ack);
   assert.equal(lines[ack.f0], "  statement_sha: abc");
   assert.equal(lines[ack.f1], "completeness_excluded:");
   /* negative control: with R8's block above completeness, the run still starts at completeness's own line */
@@ -241,10 +257,10 @@ test("R3 R8 a 'What changed' statement whose words begin a line as the acknowled
   const spliced = [...lines.slice(0, ack.f0), "  statement_sha: def", ...lines.slice(ack.f1, ack.b0), `${WHO} Two read it.`,
                    ...lines.slice(ack.b1)];
   const { fm, body } = read(spliced.join("\n"));
-  assert.equal(whatChangedOf(fm, body).statement, whatChangedText(statement));
+  assert.equal(whatChangedOf(fm, body)?.statement, whatChangedText(statement));
   /* negative control: without the acknowledgement's own line, the statement's line is not taken in its place */
   assert.equal(SECTIONS.acknowledgements(lines.filter((l) => l !== `${WHO} Nobody yet.`)), null);
   /* and the same words outside R8's section are the run, as before */
   const outside = lines.map((l) => (l === WHAT_CHANGED_HEAD ? "## Earlier Notes" : l));
-  assert.equal(SECTIONS.acknowledgements(outside).b0, outside.findIndex((l) => l.startsWith(WHO)));
+  assert.equal(SECTIONS.acknowledgements(outside)?.b0, outside.findIndex((l) => l.startsWith(WHO)));
 });

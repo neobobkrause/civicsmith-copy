@@ -16,13 +16,39 @@ import { resultKey } from "../../../src/calc-grammar/index.mjs";
 import { caseFileFixture, editionInput, caseDocument, A, B, C, MINUTES, OBS, MINUTES_SHA, REF, CALCS, RECIPE,
          INPUT_BYTES } from "./casefile-fixture.mjs";
 import { sha } from "./helpers.mjs";
+/** @import { FixtureManifest } from "./casefile-fixture.mjs" */
 
+/** @param {string} s @returns {string} */
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
   .replace(/'/g, "&#39;");
+/** @param {string} html @param {string} s @returns {boolean} */
 const has = (html, s) => html.includes(esc(s));
+/** @param {string} html @param {string} s @returns {number} */
 const at = (html, s) => html.indexOf(esc(s));
+/** @param {string} html @param {number} i @returns {string} */
 const sectionOf = (html, i) => html.slice(html.indexOf(`<h2>${i}. `), i < 9 ? html.indexOf(`<h2>${i + 1}. `) : undefined);
+/** @param {FixtureManifest} manifest @param {ReadonlyMap<string, string>} files @returns {string} */
 const render = (manifest, files) => completeEditionOf(editionInput(manifest, files));
+/** The case document's text in `files`; a case file without one fails the test, as reading it would.
+ *  @param {ReadonlyMap<string, string>} files @returns {string} */
+const caseMdOf = (files) => {
+  const text = files.get("case.md");
+  if (text === undefined) throw new TypeError("the case file carries no case.md");
+  return text;
+};
+/** A path the grammar spells for this test's own key; one it does not spell fails the test.
+ *  @param {string | null} path @returns {string} */
+const spelled = (path) => {
+  if (path === null) throw new TypeError("the grammar spells no path for the test's key");
+  return path;
+};
+/** Strength's grading method in plain words at `version`; a version strength never published fails the test, as reading
+ *  its text would. @param {string} version @param {string} product @returns {string} */
+const methodText = (version, product) => {
+  const text = gradingMethodText(version, product);
+  if (text === null) throw new TypeError(`strength holds no grading method text for ${version}`);
+  return text;
+};
 /* K1608: the grading version the case file states (its `method:` block), never strength's current constant: a case is
    rendered at the version it was graded by, so the edition is pinned to that version's words. */
 const STATED = "bio-grading/1";
@@ -103,8 +129,8 @@ test("R14 its order: the claims, the findings, the materials, what was searched,
   assert.equal(has(strength, `${C}: capture D, connection undetermined.`), true);
   /* 8. the grading method in plain words, at the document's grading version */
   const method = sectionOf(html, 8);
-  assert.match(files.get("case.md"), new RegExp(`\n  grading: "${STATED}"\n`), "the version the case file states");
-  for (const line of gradingMethodText(STATED, "Civicsmith").split("\n").filter((l) => l.trim()))
+  assert.match(caseMdOf(files), new RegExp(`\n  grading: "${STATED}"\n`), "the version the case file states");
+  for (const line of methodText(STATED, "Civicsmith").split("\n").filter((l) => l.trim()))
     assert.equal(has(method, line), true, line.slice(0, 40));
   assert.equal(has(method, "It was checked under catalogue version 1.61.0."), true);
   /* 9. how to check it, naming the checker's public read */
@@ -119,7 +145,7 @@ test("R14 the identifying notice: the case, edition, group, declared bias, both 
   const { manifest, files } = caseFileFixture();
   const html = render(manifest, files);
   const notice = html.slice(html.indexOf('<div class="notice">'), html.indexOf("</div>"));
-  const docSha = createHash("sha256").update(files.get("case.md")).digest("hex");
+  const docSha = createHash("sha256").update(caseMdOf(files)).digest("hex");
   for (const s of ["lakeshore-tenants · Case CASE-2026-0001 · Edition 2", "Declared bias: We expected the board to defer to the vendor.",
                    "Bar (floors): capture B, connection C.", `Case document SHA-256: ${docSha}.`, `public read ${CHECKER_READS.program}`])
     assert.equal(has(notice, s), true, s);
@@ -158,7 +184,7 @@ test("R14 the same case file always gives the same bytes, however its files are 
   const long = "word ".repeat(60000).trim();
   const unsigned = caseFileFixture({ blocks: false });
   const big = new Map(unsigned.files);
-  big.set(caseFilePath("passages", A), JSON.stringify([{ content_id: "c", capture_sha: MINUTES_SHA, extent: "p1", quoted: long }]));
+  big.set(spelled(caseFilePath("passages", A)), JSON.stringify([{ content_id: "c", capture_sha: MINUTES_SHA, extent: "p1", quoted: long }]));
   assert.equal(render(unsigned.manifest, big).includes(long), true, "nothing is left out for length");
 });
 
@@ -176,7 +202,7 @@ test("R14 DEC-96 item 4 a chain reaching another group's finding prints, at that
     assert.equal(has(part, s), true, s);
   /* negative control: with no acceptance stated, the leg says so */
   const bare = new Map(files);
-  bare.set("case.md", files.get("case.md").replace(/\naccepted_work:[\s\S]*?\naccepted_work_flags:/, "\naccepted_work: []\naccepted_work_flags:"));
+  bare.set("case.md", caseMdOf(files).replace(/\naccepted_work:[\s\S]*?\naccepted_work_flags:/, "\naccepted_work: []\naccepted_work_flags:"));
   assert.equal(has(render(manifest, bare), SENTENCES.noAcceptance), true);
 });
 
@@ -201,8 +227,8 @@ test("R14 R6 negative controls: no case document, an unreadable one, odd input, 
   assert.match(completeEditionOf({ get files() { throw new Error("boom"); } }), /could not be read whole/);
   const unsigned = caseFileFixture({ blocks: false });
   const odd = new Map(unsigned.files);
-  odd.set("case.md", unsigned.files.get("case.md").replace('grading: "bio-grading/1"', 'grading: "bio-grading/99"'));
-  odd.delete(caseFilePath("grading_facts", C));
+  odd.set("case.md", caseMdOf(unsigned.files).replace('grading: "bio-grading/1"', 'grading: "bio-grading/99"'));
+  odd.delete(spelled(caseFilePath("grading_facts", C)));
   const html = render(unsigned.manifest, odd);
   assert.equal(has(html, "This case was graded by method bio-grading/99, whose words this rendering does not hold."), true);
   assert.equal(has(html, SENTENCES.noGradingFacts(C)), true);
@@ -211,14 +237,26 @@ test("R14 R6 negative controls: no case document, an unreadable one, odd input, 
     assert.equal(has(bare, s), true, s);
 });
 
-const GOLDEN = JSON.parse(readFileSync(new URL("./complete-v6-golden.json", import.meta.url), "utf8"));
+/**
+ * A file of the recorded `/6` case file, as the golden holds it.
+ * @typedef {{path: string, content: string}} GoldenFile
+ */
+/**
+ * The recorded `/6` edition (`./complete-v6-golden.json`): its input, its HTML and that HTML's digest.
+ * @typedef {{sha256: string, html: string, input: {files: GoldenFile[]}}} Golden
+ */
+/* this module's own recorded edition, decoded (its own channel) */
+const GOLDEN = /** @type {Golden} */ (JSON.parse(readFileSync(new URL("./complete-v6-golden.json", import.meta.url), "utf8")));
+/** @param {string} html @param {string} s @returns {number} */
 const countOf = (html, s) => html.split(s).length - 1;
 
 test("R14 DEC-124 K1365 a complete edition rendered from a /6 case file before T31 re-renders byte-identical", () => {
   /* the pinned bytes: rendered on main @ d2b7451b80, before T31, from the case file beside them */
   assert.equal(createHash("sha256").update(GOLDEN.html).digest("hex"), GOLDEN.sha256);
   assert.equal(GOLDEN.sha256, "e86dfa0c1810f313c52471dcf08e4425a0ab0cceacfceebfe91b154511576e22");
-  assert.match(GOLDEN.input.files.find((f) => f.path === "case.md").content, /\nformat: bio-case-document\/6\n/);
+  const goldenDoc = GOLDEN.input.files.find((f) => f.path === "case.md");
+  if (goldenDoc === undefined) throw new TypeError("the /6 golden carries no case.md");
+  assert.match(goldenDoc.content, /\nformat: bio-case-document\/6\n/);
   const html = completeEditionOf(GOLDEN.input);
   assert.equal(html, GOLDEN.html, "byte for byte");
   assert.equal(createHash("sha256").update(html).digest("hex"), GOLDEN.sha256);
@@ -226,7 +264,9 @@ test("R14 DEC-124 K1365 a complete edition rendered from a /6 case file before T
   assert.equal(countOf(html, "CivicOS"), 3);
   assert.equal(html.includes(`<p class="foot">Made with CivicOS</p>`), true);
   assert.equal(html.includes("without CivicOS and without a network connection"), true);
-  assert.equal(has(sectionOf(html, 8), gradingMethodText(STATED, "CivicOS").split("\n")[0]), true);
+  const [methodFirst] = methodText(STATED, "CivicOS").split("\n");
+  if (methodFirst === undefined) throw new TypeError("the grading method's text has no first line");
+  assert.equal(has(sectionOf(html, 8), methodFirst), true);
   assert.equal(html.includes("Civicsmith"), false);
   /* a /6 case file built today renders the same way: the name is chosen by the format, not by when it is rendered */
   const v6 = caseFileFixture({ format: "bio-case-document/6" });
@@ -236,12 +276,12 @@ test("R14 DEC-124 K1365 a complete edition rendered from a /6 case file before T
 test("R14 DEC-124 a /7 case file renders Civicsmith in the foot, in the line on checking without the product and in the grading method's text, and never CivicOS; /6 and earlier render CivicOS", () => {
   assert.deepEqual({ ...PRODUCT_NAMES }, { before_v7: "CivicOS", current: "Civicsmith" });
   const { manifest, files } = caseFileFixture();
-  assert.match(files.get("case.md"), /\nformat: bio-case-document\/7\n/);
+  assert.match(caseMdOf(files), /\nformat: bio-case-document\/7\n/);
   const html = render(manifest, files);
   assert.equal(html.includes(`<p class="foot">Made with Civicsmith</p>`), true, "the foot");
   assert.equal(has(sectionOf(html, 9), "You can check this case yourself, without Civicsmith and without a network connection."), true);
   const method = sectionOf(html, 8);
-  const lines = gradingMethodText(STATED, "Civicsmith").split("\n").filter((l) => l.trim());
+  const lines = methodText(STATED, "Civicsmith").split("\n").filter((l) => l.trim());
   assert.equal(lines.some((l) => l.includes("Civicsmith")), true, "the method's text names the product");
   for (const line of lines) assert.equal(has(method, line), true, line.slice(0, 40));
   assert.equal(html.includes("CivicOS"), false, "never the old name");
@@ -249,8 +289,8 @@ test("R14 DEC-124 a /7 case file renders Civicsmith in the foot, in the line on 
   const v6 = caseFileFixture({ format: "bio-case-document/6" });
   const old = render(v6.manifest, v6.files);
   assert.equal(countOf(old, "CivicOS"), 3);
-  assert.equal(countOf(html, "Civicsmith"), countOf(old, "CivicOS") + countOf(gradingMethodText(STATED, "Civicsmith"), "Civicsmith")
-    - countOf(gradingMethodText(STATED, "CivicOS"), "CivicOS"));
+  assert.equal(countOf(html, "Civicsmith"), countOf(old, "CivicOS") + countOf(methodText(STATED, "Civicsmith"), "Civicsmith")
+    - countOf(methodText(STATED, "CivicOS"), "CivicOS"));
   /* the name, by format: /6 and every earlier accepted format CivicOS; /7, and anything else, Civicsmith */
   for (const v of [6, 5, 4, 3, 2, 1]) assert.equal(editionProductOf({ format: `bio-case-document/${v}` }), "CivicOS", `/${v}`);
   for (const fm of [{ format: "bio-case-document/7" }, { format: "bio-case-document/8" }, { format: null }, {}, null, 7,
@@ -297,8 +337,10 @@ test("R15 standingOf: the four meets arms, the bar per declared axis, and a line
     { role: "supporting", bar, meets: "not_asked", short: [],
       line: "Supporting · not asked to meet this project's bar (capture B, connection C)" });
   /* no bar: no axis declared, or the bar declared absent */
+  /** @type {readonly ("load_bearing" | "supporting")[]} */
+  const roles = ["load_bearing", "supporting"];
   for (const none of [null, {}, { capture: null, connection: null }, { declared: false, capture: "B", connection: "C" }])
-    for (const role of ["load_bearing", "supporting"])
+    for (const role of roles)
       assert.deepEqual(standingOf({ role, bar: none, pair: { capture: "A", connection: "A" } }),
         { role, bar: { capture: null, connection: null }, meets: "no_bar", short: [],
           line: `${STANDING_ROLE_WORDS[role]}${SENTENCES.noBar}` });
@@ -352,6 +394,7 @@ test("R14 C11 a case file whose document carries the timeline prints it right af
   /* the calculations: recipe, inputs, results, the recompute status in words and the disclosure */
   const calc = html.slice(html.indexOf(`<h2>5. ${CALCULATIONS_HEADING}`), html.indexOf("<h2>6. "));
   const c = CALCS[0];
+  if (c === undefined) throw new TypeError("the fixture carries no calculation");
   for (const s of [`Recipe: ${canonicalJson(RECIPE)}`, "Method version: bio-calc/1", `Input payments: SHA-256 ${sha(INPUT_BYTES)}`,
                    `Result total: ${canonicalJson(c.results.total)}`, `Result key: ${resultKey(c.recipe, c.inputs, { methodVersion: c.method_version })}`,
                    `It was ${RECOMPUTE_WORDS.differs}.`, SENTENCES.publisherDisclosure(c.disclosed)])
@@ -359,7 +402,7 @@ test("R14 C11 a case file whose document carries the timeline prints it right af
   assert.equal(render(manifest, files), html, "byte-identical twice");
   /* K1639: a workbook row not recomputed is stated so, in words */
   const wb = new Map(files);
-  wb.set("case.md", files.get("case.md").replace('recompute: \'"differs"\'', 'recompute: \'"not_recomputed"\''));
+  wb.set("case.md", caseMdOf(files).replace('recompute: \'"differs"\'', 'recompute: \'"not_recomputed"\''));
   assert.equal(has(render(manifest, wb), `It was ${RECOMPUTE_WORDS.not_recomputed}.`), true);
 });
 
@@ -370,7 +413,7 @@ test("R14 negative controls: a document without the blocks renders exactly as be
   assert.deepEqual([...html.matchAll(/<h2>(\d+)\. ([^<]+)<\/h2>/g)].map((m) => [Number(m[1]), m[2]]), COMPLETE_EDITION_HEADINGS.map((h, i) => [i + 1, h]));
   /* the /6 golden is unchanged (above); an empty block is carried, so its section says it holds nothing */
   const empty = new Map(before.files);
-  empty.set("case.md", before.files.get("case.md").replace("\nsearched:", "\ncalculations: []\ntimeline: []\nsearched:"));
+  empty.set("case.md", caseMdOf(before.files).replace("\nsearched:", "\ncalculations: []\ntimeline: []\nsearched:"));
   const e = render(before.manifest, empty);
   assert.equal(has(e, SENTENCES.noCalculation), true);
   assert.equal(countOf(e, esc(SENTENCES.laneEmpty)), 2, "both lanes, each stating it is empty");
@@ -383,7 +426,7 @@ test("R14 DEC-149 K1821 the complete edition, read with no credential, names the
   assert.equal(RECOMPUTE_WORDS.not_recomputed, "not recomputed here: a workbook this group's Civicsmith did not recompute");
   const { manifest, files } = caseFileFixture({ t33: true });
   const wb = new Map(files);
-  wb.set("case.md", files.get("case.md").replace('recompute: \'"differs"\'', 'recompute: \'"not_recomputed"\''));
+  wb.set("case.md", caseMdOf(files).replace('recompute: \'"differs"\'', 'recompute: \'"not_recomputed"\''));
   const html = render(manifest, wb);
   assert.equal(has(html, "It was not recomputed here: a workbook this group's Civicsmith did not recompute."), true);
   /* negative control: no rendered edition, nor any word of the edition, calls the group's software this instance, copy or plane */
