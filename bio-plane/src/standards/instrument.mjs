@@ -131,7 +131,7 @@ export function sourceCopy(view, source) {
 /** R31: a portion path as R18 admits it: a string, non-blank once trimmed, of at most 200 characters. Pure, never
  *  throws; the one statement of the form, which R18's check and later modules (`inquiry-grammar` R13) read. */
 export const PORTION_PATH_MAX = 200;
-/** @param {unknown} value @returns {boolean} */
+/** @param {unknown} value @returns {value is string} */
 export function isPortionPath(value) {
   return typeof value === "string" && value.trim() !== "" && [...value].length <= PORTION_PATH_MAX;
 }

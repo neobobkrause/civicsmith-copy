@@ -96,6 +96,7 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
 /** @import { View, StandardSource } from '../../../jurisdictions/types.mjs' */
 /** @import { StepContext } from '../promotion/index.mjs' */
 /** @import { SqlHandle, SqlRow } from './schema.mjs' */
+/** @import { SeriesCitation } from '../idspaces.mjs' */
 
 /** An object, read member by member. @typedef {{readonly [member: string]: unknown}} Obj */
 /** The storage this module reads its own tables through: the Durable Object's `ctx.storage`. @typedef {{readonly sql: SqlHandle}} StandardsStorage */
@@ -166,6 +167,26 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
  * @property {unknown} viewer
  * @property {CopyAnswer} copy
  */
+/** An override a declaration names (R38). @typedef {{target: string, portion: string, until: {event: string} | {revision: boolean}}} Override */
+/**
+ * A version read from two captures (R38): the digests, the address both were retrieved at and the band the period
+ * starts in, from provenance's receipts.
+ * @typedef {Object} VersionBasis
+ * @property {Array<string | undefined>} captures
+ * @property {unknown} address
+ * @property {unknown} after
+ * @property {unknown} through
+ * @property {string} says
+ */
+/**
+ * A designation or an edition as declared and as the cite reads it (R39).
+ * @typedef {Object} Designated
+ * @property {string | null} value
+ * @property {boolean} declared
+ * @property {string | null} read
+ * @property {string} [says]
+ * @property {string} [why]
+ */
 
 export { STANDARDS_CHECKS, REFUSAL_WORDS } from "./checks.mjs";
 export { STANDARDS_SCHEMA, STANDARDS_TABLES } from "./schema.mjs";
@@ -226,6 +247,8 @@ const THROUGH_KEYS = Object.freeze(["standard", "through", "source", "reason", "
 /** The `ok` of a private step's answer when nothing was refused, kept the literal `true` so a caller's `ok === false`
  *  test tells the answer from a refusal. @type {true} */
 const OK = true;
+/** The `ok` of a refusal this module builds whole, kept the literal `false`. @type {false} */
+const REFUSED = false;
 /** @param {unknown} v @returns {string} */
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 /** @param {unknown} v @returns {v is Obj} */
@@ -660,6 +683,7 @@ export class Standards {
     if (!rows.length) return null;
     /** @type {Map<unknown, "heard" | "own" | "other">} */
     const seen = new Map();
+    /** @param {unknown} sha */
     const of = (sha) => {
       if (!seen.has(sha)) {
         const heard = this.#authoredCapture(sha);
@@ -740,7 +764,7 @@ export class Standards {
     const ver = this.#versionFields(a, f);
     if (ver.ok === false) return ver;
     const des = this.#designationFields(a, f, fam.recognised);
-    if (des.ok === false) return des;
+    if (!("fields" in des)) return des;   /* `entities`' refusal states its `ok` as a boolean */
     const acc = this.#accessFields(a, f);
     if (acc.ok === false) return acc;
     const tgt = this.#targetField(a, f);
@@ -756,6 +780,7 @@ export class Standards {
   /** @param {Obj} a @param {string} cite */
   #familyField(a, cite) {
     const { view, why } = this.#view();
+    /** @type {SeriesCitation | null | undefined} */
     let recognised = null;
     try {
       const r = view ? recogniseSeries(view, cite) : null;
@@ -792,17 +817,18 @@ export class Standards {
   /* R19, R36: the copy as the member declares it, and what the copy says of itself, held apart, never merged. */
   /** @param {Obj} a @param {DeclareBase} f */
   #copyFields(a, f) {
+    /** @param {string} detail @param {{field: string}} extra */
     const bad = (detail, extra) => {
       /* DEC-49 REGION is-copy-known */
       return refusal("COPY_UNKNOWN", `${detail} is one of ${COPY_STATES.join(", ")}. Nothing was written.`,
                      { copies: [...COPY_STATES], ...extra });
       /* END DEC-49 REGION is-copy-known */
     };
-    if (a.copy != null && !COPY_STATES.includes(a.copy)) return bad("a copy", { field: "copy" });
+    if (a.copy != null && !(typeof a.copy === "string" && COPY_STATES.includes(a.copy))) return bad("a copy", { field: "copy" });
     let claimed = null;
     if (a.copy_claimed != null) {
       const c = a.copy_claimed;
-      if (!isObj(c) || !COPY_STATES.includes(c.says)) return bad("what a copy says of itself", { field: "copy_claimed" });
+      if (!isObj(c) || !(typeof c.says === "string" && COPY_STATES.includes(c.says))) return bad("what a copy says of itself", { field: "copy_claimed" });
       const ext = typeof c.extent === "string" ? c.extent.trim() : "";
       /* DEC-49 REGION is-copy-claim-cited */
       if (!ext || !f.texts.includes(ext) || Object.keys(c).some((k) => k !== "says" && k !== "extent"))
@@ -824,6 +850,7 @@ export class Standards {
   /* R38: a version read from two captures, overrides, and where the standard's force comes from. */
   /** @param {Obj} a @param {DeclareBase} f */
   #versionFields(a, f) {
+    /** @type {{version_basis: VersionBasis | null, overrides: Override[], force_source: {kind: string, citation: string} | null}} */
     const fields = { version_basis: null, overrides: [], force_source: null };
     if (a.version_basis != null) {
       const vb = this.#versionBasis(a.version_basis, f);
@@ -835,6 +862,7 @@ export class Standards {
     }
     if (a.overrides != null) {
       const list = Array.isArray(a.overrides) ? a.overrides : null;
+      /** @param {string} field @param {string} why */
       const bad = (field, why) => {
         /* DEC-49 REGION is-override-form */
         return refusal("OVERRIDE_INVALID", `an override's ${field} ${why}. Nothing was written.`, { field });
@@ -857,14 +885,15 @@ export class Standards {
     }
     if (a.force_source != null) {
       const fs = a.force_source;
-      const ok = isObj(fs) && Object.keys(fs).every((k) => k === "kind" || k === "citation") && FORCE_SOURCES.includes(fs.kind)
-        && typeof fs.citation === "string" && f.texts.includes(fs.citation.trim());
+      const named = isObj(fs) && Object.keys(fs).every((k) => k === "kind" || k === "citation") && typeof fs.kind === "string"
+        && FORCE_SOURCES.includes(fs.kind) && typeof fs.citation === "string" ? { kind: fs.kind, citation: fs.citation } : null;
+      const ok = named !== null && f.texts.includes(named.citation.trim());
       /* DEC-49 REGION is-force-source */
       if (!ok)
         return refusal("FORCE_SOURCE_INVALID", `force_source is {kind, citation}: kind one of ${FORCE_SOURCES.join(", ")}, `
                        + "citation one of the standard's text passages stating it. Nothing was written.", { kinds: [...FORCE_SOURCES] });
       /* END DEC-49 REGION is-force-source */
-      fields.force_source = { kind: fs.kind, citation: fs.citation.trim() };
+      fields.force_source = { kind: named.kind, citation: named.citation.trim() };
     }
     return { ok: OK, fields };
   }
@@ -873,12 +902,14 @@ export class Standards {
      start is the band after the earlier capture's retrieval and on or before the later's, never an enactment date. */
   /** @param {unknown} v @param {DeclareBase} f */
   #versionBasis(v, f) {
-    if (!isObj(v) || Object.keys(v).some((k) => k !== "captures") || !Array.isArray(v.captures) || v.captures.length !== 2
-        || !v.captures.every((c) => typeof c === "string" && /^[0-9a-f]{64}$/.test(c.trim().toLowerCase())))
-      return { ok: false, why: "version_basis is {captures: [earlier, later]}, two capture digests" };
-    if (!f.supersedes) return { ok: false, why: word("standards.why.version_read_two") };
-    const [e, l] = v.captures.map((c) => c.trim().toLowerCase());
-    if (e === l) return { ok: false, why: word("standards.why.two_captures_texts") };
+    /** @type {unknown[]} */
+    const captures = isObj(v) && Array.isArray(v.captures) ? v.captures : [];
+    if (!isObj(v) || Object.keys(v).some((k) => k !== "captures") || !Array.isArray(v.captures) || captures.length !== 2
+        || !captures.every((c) => typeof c === "string" && /^[0-9a-f]{64}$/.test(c.trim().toLowerCase())))
+      return { ok: REFUSED, why: "version_basis is {captures: [earlier, later]}, two capture digests" };
+    if (!f.supersedes) return { ok: REFUSED, why: word("standards.why.version_read_two") };
+    const [e, l] = captures.map((c) => String(c).trim().toLowerCase());
+    if (e === l) return { ok: REFUSED, why: word("standards.why.two_captures_texts") };
     /* T36 (N725): each named capture's own receipts (`provenance.receiptsOfCapture`, its R60), never every receipt */
     const rows = [e, l].flatMap((c) => this.#receiptsOf(c));
     const pairs = [];
@@ -886,7 +917,7 @@ export class Standards {
       for (const rl of rows.filter((r) => r.capture_sha === l && r.address_norm === re.address_norm))
         pairs.push({ address: re.address_norm, after: re.first_retrieved, through: rl.first_retrieved });
     const pair = pairs.find((p) => Date.parse(p.after) < Date.parse(p.through));
-    if (!pair) return { ok: false, why: pairs.length ? word("standards.why.earlier_capture_retrieved")
+    if (!pair) return { ok: REFUSED, why: pairs.length ? word("standards.why.earlier_capture_retrieved")
                                                      : word("standards.why.two_captures_held") };
     return { ok: OK, basis: { captures: [e, l], address: pair.address, after: pair.after, through: pair.through,
                                 says: localize("standards.index.period_starts_after_captures", "the period starts after the earlier capture and on or before the later one: it rests on the captures, never on an enactment date") } };
@@ -905,12 +936,15 @@ export class Standards {
 
   /* R39: designation and edition as the cite reads them, a declared one kept as declared with the difference stated;
      the issuer may be a registered entity. An edition is never defaulted. */
-  /** @param {Obj} a @param {DeclareBase} f @param {unknown} recognised */
+  /** @param {Obj} a @param {DeclareBase} f @param {SeriesCitation | null | undefined} recognised */
   #designationFields(a, f, recognised) {
     const read = { designation: recognised ? `${recognised.label ? `${recognised.label} ` : ""}${recognised.normal ?? recognised.number}` : null,
                    edition: recognised && typeof recognised.edition === "string" ? recognised.edition : null };
+    /** @type {{[field: string]: Designated}} */
     const out = {};
-    for (const [field, max] of [["designation", DESIGNATION_MAX], ["edition", EDITION_MAX]]) {
+    /** @type {Array<["designation" | "edition", number]>} */
+    const bounds = [["designation", DESIGNATION_MAX], ["edition", EDITION_MAX]];
+    for (const [field, max] of bounds) {
       const d = a[field];
       if (d != null && (typeof d !== "string" || !d.trim() || [...d].length > max))
         return refuseFieldInvalid(field, `is the ${field} as written, at most ${max} characters`);
@@ -942,7 +976,7 @@ export class Standards {
   /* R41: access; a reading-room or paywalled standard takes text only from a capture a member made by their own act. */
   /** @param {Obj} a @param {DeclareBase} f */
   #accessFields(a, f) {
-    if (a.access != null && !ACCESS_STATES.includes(a.access)) {
+    if (a.access != null && !(typeof a.access === "string" && ACCESS_STATES.includes(a.access))) {
       /* DEC-49 REGION is-access-known */
       return refusal("ACCESS_UNKNOWN", `access is one of ${ACCESS_STATES.join(", ")}. Nothing was written.`,
                      { access: [...ACCESS_STATES] });
@@ -3036,7 +3070,7 @@ export function noSuchStandard(standardId, extra = null) {
   } catch { own = []; }
   /* DEC-49 REGION is-standard-held */
   const row = STANDARDS_CHECKS.NO_SUCH_STANDARD;
-  return { ok: false, reason: "NO_SUCH_STANDARD", code: "NO_SUCH_STANDARD", check: row.check,
+  return { ok: REFUSED, reason: "NO_SUCH_STANDARD", code: "NO_SUCH_STANDARD", check: row.check,
            translation: row.translation, standard: standardId ?? null, ...Object.fromEntries(own),
            detail: NO_SUCH_STANDARD_DETAIL };
   /* END DEC-49 REGION is-standard-held */
