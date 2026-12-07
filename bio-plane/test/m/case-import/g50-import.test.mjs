@@ -17,25 +17,38 @@ import { buildCaseFile } from "../../../src/public-read/casefile.mjs";
 import { serialiseContainer } from "../../../src/container.mjs";
 import { caseFileManifestCheck, CASE_FILE_MANIFEST_PATH, CASE_FILE_FORMAT } from "../../../src/case-grammar/index.mjs";
 import { canonicalJson } from "../../../src/record-grammar/json.mjs";
+/** @import { World } from "./fixture.mjs" */
 
+/** @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** A list, as a test that read its length relied on. @param {unknown} v @returns {unknown[]} */
+const list = (v) => { assert.ok(isList(v), String(v)); return v; };
+/** One capture of the source, as this file writes it. @typedef {{sha: string, bytes_text: string, text: string}} Capture */
+
+/** @param {string} s */
 const sha = (s) => createHash("sha256").update(s).digest("hex");
+/** @param {string | undefined} s */
 const utf8 = (s) => new TextEncoder().encode(s);
 /* a signing key in the wire form the case file lists (any key will do: the checker's verdict is not under test here) */
 const KEY = "AAAAC3NzaC1lZDI1NTE5AAAAIKEY";
 const REF = "INFO-2026-0001-minutes";
 const DOC = "---\nformat: bio-case-document/7\ncase: CASE-2026-0001\n---\nthe case\n";
 /* two captures of one source, both held whole: the address re-fetched after it changed, both captures kept */
+/** @type {[Capture, Capture]} */
 const CAPTURES = [
   { sha: sha("minutes, as first captured"), bytes_text: "minutes, as first captured", text: "text of the first capture" },
   { sha: sha("minutes, as re-captured"), bytes_text: "minutes, as re-captured", text: "text of the second capture" },
 ];
+/** @param {Capture} c @param {boolean} several */
 const materialOf = (c, several) => ({ ref: REF, ...(several ? { capture: c.sha } : {}), kind: "document", sha: c.sha, bytes_text: c.bytes_text, text_sha: sha(c.text), extracted_text: c.text,
                              origin: "https://example.org/minutes", archived_copy: null, included: true, rests_under: "load_bearing", archives: [] });
+/** @param {Capture[]} captures */
 const factsOf = (captures) => ({ case: "CASE-2026-0001", edition: 1,
   document: { text: DOC, doc_sha: sha(DOC), sig_armored: null, key_b64: KEY },
   findings: [], grading: {}, passages: {}, materials: captures.map((c) => materialOf(c, captures.length > 1)), obscured: [], attestations: [], calculations: [] });
 
-/** The parts of a built case file as stored ZIPs: the manifest at the root and each file at its path, once. */
+/** The parts of a built case file as stored ZIPs: the manifest at the root and each file at its path, once.
+ *  @param {unknown} manifest @param {{path: string, content: ArrayLike<number>}[]} files */
 function zipOf(manifest, files) {
   const entries = [{ name: CASE_FILE_MANIFEST_PATH, bytes: utf8(canonicalJson(manifest)) }];
   const seen = new Set();
@@ -44,12 +57,15 @@ function zipOf(manifest, files) {
   assert.equal(z.ok, true, JSON.stringify(z).slice(0, 200));
   return [z.bytes];
 }
+/** @param {Capture[]} captures */
 const built = async (captures) => {
   const b = await buildCaseFile({ facts: factsOf(captures), group: "parks-group", read: async () => null });
   assert.equal(b.ok, true, JSON.stringify(b).slice(0, 300));
   return b;
 };
+/** @param {World} w @param {unknown} parts */
 const imp = (w, parts) => w.ci.importCaseFile({ parts, by: V("alice"), viewer: V("alice") });
+/** @param {World} w */
 const paths = (w) => w.rows(`SELECT path FROM case_import_files ORDER BY path`).map((r) => r.path);
 
 test("R1 R13 a /4 case file of two included captures of one ref imports, and the store holds both captures' files", async () => {
@@ -80,8 +96,9 @@ test("R1 the same case file with its format edited to /3 is refused IMPORT_NOT_A
   const old = { ...b.manifest, format: CASE_FILE_FORMAT };
   const r = await imp(w, zipOf(old, b.files));
   rowOk(r, "IMPORT_NOT_A_CASE_FILE");
+  assert.ok(r.ok === false);
   assert.deepEqual(r.departures, caseFileManifestCheck(old), "the departures are the case-grammar check's own");
-  assert.ok(r.departures.length > 0);
+  assert.ok(list(r.departures).length > 0);
   assert.deepEqual(paths(w), []);
   assert.equal(w.count("case_imports"), 0);
   /* control: the unedited /4 file is accepted */
@@ -95,8 +112,9 @@ test("R1 R13 a /3 case file whose manifest lists one path twice is refused at th
   const w = seeded({ realChecker: true });
   const r = await imp(w, zipOf(twice, b.files));
   rowOk(r, "IMPORT_NOT_A_CASE_FILE");
+  assert.ok(r.ok === false);
   assert.deepEqual(r.departures, caseFileManifestCheck(twice));
-  assert.ok(r.departures.length > 0, "the repeated path is a departure");
+  assert.ok(list(r.departures).length > 0, "the repeated path is a departure");
   assert.deepEqual(paths(w), [], "no file was stored");
   assert.equal(w.count("case_import_editions"), 0);
   /* control: the same case file listing each path once is imported, every file stored once */

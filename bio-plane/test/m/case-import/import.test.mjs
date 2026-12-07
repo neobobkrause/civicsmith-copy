@@ -11,7 +11,31 @@ import { CASE_IMPORT_CHECKS, CASE_IMPORT_TABLES, PART_MAX, importIdOf, caseImpor
   from "../../../src/case-import/index.mjs";
 import { canonicalJson } from "../../../src/record-grammar/json.mjs";
 
+/** @import { World } from "./fixture.mjs" */
+/** @import { ImportAnswer, Imported } from "../../../src/case-import/index.mjs" */
+
+/** @param {World} w @param {{parts: unknown}} file @param {unknown} by @param {unknown} [viewer] @returns {Promise<ImportAnswer>} */
 const as = async (w, file, by, viewer = by) => (await w.ci.importCaseFile({ parts: file.parts, by, viewer }));
+/** @param {unknown} v @returns {v is Readonly<Record<string, unknown>>} */
+const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** An import's answer, as the import it made (R1). @param {ImportAnswer} r @returns {Imported} */
+const imported = (r) => {
+  if (r.ok !== true || r.existed !== false) return assert.fail(JSON.stringify(r).slice(0, 300));
+  return r;
+};
+/** A refusal's named departures. @param {unknown} r @returns {unknown[]} */
+const departuresOf = (r) => {
+  assert.ok(isObj(r) && isList(r.departures), JSON.stringify(r).slice(0, 300));
+  return r.departures;
+};
+/** The SHA-256 of a value's canonical JSON. @param {unknown} v @returns {string} */
+const shaOfCanonical = (v) => {
+  const text = canonicalJson(v);
+  assert.ok(text !== undefined);
+  return sha(text);
+};
 
 test("R1 a machine, an AI credential, an operator token or nobody is MACHINE_CANNOT_IMPORT, first", async () => {
   const w = seeded();
@@ -37,19 +61,22 @@ test("R1 parts that are not a case file, or whose manifest fails the manifest ch
   const good = async () => (await imp(w, caseFile({ edition: 9 })));
   for (const parts of [null, [], ["@@not base64@@"], [{}], [bytes("plain text, not a zip")]]) {
     const r = (await refusedThenAccepted(w, async () => (await w.ci.importCaseFile({ parts, by: V("alice"), viewer: V("alice") })), good, "IMPORT_NOT_A_CASE_FILE"));
-    assert.ok(Array.isArray(r.departures) && r.departures.length, "each departure is named");
+    assert.ok(isObj(r));
+    assert.ok(isList(r.departures) && r.departures.length, "each departure is named");
   }
   /* no manifest at a part's root */
   const bare = zip([{ name: "case.md", bytes: bytes("x") }]);
   const r1 = (await refusedThenAccepted(w, async () => (await w.ci.importCaseFile({ parts: [bare], by: V("alice"), viewer: V("alice") })),
                                  async () => (await imp(w, caseFile({ edition: 10 }))), "IMPORT_NOT_A_CASE_FILE"));
-  assert.match(r1.departures.join(" "), /manifest/);
+  assert.match(departuresOf(r1).join(" "), /manifest/);
   /* the manifest check's departures, each named */
   const r2 = (await refusedThenAccepted(w, async () => (await imp(w, caseFile({ manifestExtra: { format: "bio-case-file/0", group: "" } }))),
                                  async () => (await imp(w, caseFile({ edition: 11 }))), "IMPORT_NOT_A_CASE_FILE"));
   /* case-grammar R13's own departures, each named: `{at, rule, detail}` */
-  assert.deepEqual(r2.departures.map((d) => d.rule).sort(), ["format", "group"]);
-  assert.ok(r2.departures.every((d) => typeof d.detail === "string" && d.detail));
+  const d2 = departuresOf(r2);
+  assert.ok(d2.every(isObj));
+  assert.deepEqual(d2.map((d) => d.rule).sort(), ["format", "group"]);
+  assert.ok(d2.every((d) => typeof d.detail === "string" && d.detail));
   /* a manifest that is not JSON */
   (await rowOk((await w.ci.importCaseFile({ parts: [zip([{ name: "manifest.json", bytes: bytes("{not json") }])], by: V("alice"), viewer: V("alice") })),
         "IMPORT_NOT_A_CASE_FILE"));
@@ -67,9 +94,11 @@ test("R1 a part over the part bound (64 MiB) is IMPORT_PART_TOO_LARGE, naming th
   const w = seeded();
   const f = caseFile();
   /* the same ZIP, padded past the bound before its first entry: still a readable case file */
-  const pad = PART_MAX + 1 - f.parts[0].length;
+  const part0 = f.parts[0];
+  assert.ok(part0);
+  const pad = PART_MAX + 1 - part0.length;
   const big = new Uint8Array(PART_MAX + 1);
-  big.set(f.parts[0], pad);
+  big.set(part0, pad);
   const v = new DataView(big.buffer);
   const end = big.length - 22;
   v.setUint32(end + 16, v.getUint32(end + 16, true) + pad, true);
@@ -80,6 +109,7 @@ test("R1 a part over the part bound (64 MiB) is IMPORT_PART_TOO_LARGE, naming th
   }
   const r = (await refusedThenAccepted(w, async () => (await w.ci.importCaseFile({ parts: [big], by: V("alice"), viewer: V("alice") })),
                                 async () => (await imp(w, f)), "IMPORT_PART_TOO_LARGE"));
+  assert.ok(isObj(r));
   assert.equal(r.part, 0);
   assert.equal(r.bytes, PART_MAX + 1);
   assert.equal(r.bound, PART_MAX);
@@ -101,6 +131,7 @@ test("R1 the same edition with the same bytes answers existed: true and writes n
   const tampered = caseFile({ note: "a changed sentence" });
   const r = (await refusedThenAccepted(w, async () => (await imp(w, tampered)), async () => (await imp(w, caseFile({ note: "a changed sentence", edition: 2 }))),
                                 "IMPORT_EDITION_DIFFERS"));
+  assert.ok(isObj(r));
   assert.equal(r.held, f.manifestSha);
   assert.equal(r.given, tampered.manifestSha);
   assert.notEqual(r.held, r.given);
@@ -118,13 +149,15 @@ test("R1 an import is one per source group, case and lens; its id is the SHA-256
   const n = (await imp(w, caseFile({ lens: null, case: "CASE-2026-0303" })));
   assert.equal(a.import, b.import, "a later edition lands in the same import");
   assert.equal(a.import, importIdOf({ group: SOURCE, case: CASE, lens: LENS }));
-  assert.equal(a.import, sha(canonicalJson({ group: SOURCE, case: CASE, lens: LENS })));
-  assert.equal(c.import, sha(canonicalJson({ group: SOURCE, case: CASE, lens: OTHER_LENS })));
-  assert.equal(n.import, sha(canonicalJson({ group: SOURCE, case: "CASE-2026-0303", lens: null })));
+  assert.equal(a.import, shaOfCanonical({ group: SOURCE, case: CASE, lens: LENS }));
+  assert.equal(c.import, shaOfCanonical({ group: SOURCE, case: CASE, lens: OTHER_LENS }));
+  assert.equal(n.import, shaOfCanonical({ group: SOURCE, case: "CASE-2026-0303", lens: null }));
   assert.equal(new Set([a.import, c.import, d.import, e.import, n.import]).size, 5);
   assert.equal(w.count("case_imports"), 5);
   const list = w.ci.importedCases({ viewer: V("bob") });
-  assert.deepEqual(list.imports.find((i) => i.import === a.import).editions.map((x) => x.edition), [1, 2], "side by side");
+  const listed = list.imports.find((i) => i.import === a.import);
+  assert.ok(listed);
+  assert.deepEqual(listed.editions.map((x) => x.edition), [1, 2], "side by side");
 });
 
 test("R1 the act records the edition with its source group, case, edition, lens, by and instant, and stores every file by its SHA-256", async () => {
@@ -132,8 +165,9 @@ test("R1 the act records the edition with its source group, case, edition, lens,
   const doc = { name: "letter.pdf", bytes: bytes("%PDF the letter") };
   const f = caseFile({ documents: [doc], split: true });
   w.clock.now = Date.parse("2026-10-03T13:14:15Z");
-  const r = (await imp(w, f, "bob"));
-  assert.equal(r.ok, true);
+  const answer = (await imp(w, f, "bob"));
+  assert.equal(answer.ok, true);
+  const r = imported(answer);
   assert.deepEqual({ group: r.group, case: r.case, edition: r.edition, lens: r.lens, by: r.imported_by, at: r.imported_at },
                    { group: SOURCE, case: CASE, edition: 1, lens: LENS, by: "bob", at: "2026-10-03T13:14:15Z" });
   for (const file of f.files) {
@@ -157,10 +191,13 @@ test("R1 R13 a file larger than one stored chunk is held whole and read back byt
   const r = (await imp(w, f));
   assert.equal(r.ok, true);
   const held = w.ci.fileOf({ import: r.import, edition: 1, path: "materials/scan.pdf/document" });
+  assert.ok(held);
   assert.equal(held.sha, sha(big));
   assert.equal(held.bytes.length, big.length);
   assert.ok(held.bytes.every((b, i) => b === big[i]));
-  assert.ok(w.rows(`SELECT COUNT(*) AS n FROM case_import_blobs`)[0].n >= 3, "held in chunks");
+  const [blobs] = /** @type {{n: number}[]} */ (w.rows(`SELECT COUNT(*) AS n FROM case_import_blobs`));
+  assert.ok(blobs);
+  assert.ok(blobs.n >= 3, "held in chunks");
 });
 
 test("R1 R3 the act runs checkCaseFile and records each finding's result: what is missing, what differs, the recomputed pair, the checker's versions", async () => {
@@ -171,22 +208,25 @@ test("R1 R3 the act runs checkCaseFile and records each finding's result: what i
                      pair: { capture: { state: "undetermined" }, connection: "D" } });
   w.script.set(F3, { role: "load_bearing", result: "did_not_recreate", differs: [{ axis: "capture", recorded: "A", recomputed: "C" }],
                      pair: { capture: "C", connection: "C" } });
-  const r = (await imp(w));
+  const r = imported(await imp(w));
+  const recreation = r.recreation;
+  assert.ok(recreation);
   assert.equal(w.checker.calls.length, 1);
-  assert.deepEqual(r.recreation.checker, { grading_versions: ["g1"], checks_version: "1.55.0" });
-  const byId = Object.fromEntries(r.recreation.findings.map((x) => [x.finding, x]));
+  assert.deepEqual(recreation.checker, { grading_versions: ["g1"], checks_version: "1.55.0" });
+  const byId = Object.fromEntries(recreation.findings.map((x) => [x.finding, x]));
   assert.deepEqual(byId[F1], { finding: F1, role: "load_bearing", result: "recreated", missing: [], differs: [],
                                pair: { capture: "B", connection: "C" } });
   assert.deepEqual(byId[F2], { finding: F2, role: "supporting", result: "recreated_in_part", missing: [{ sha: fp, words: "fetch the letter" }],
                                differs: [], pair: { capture: { state: "undetermined" }, connection: "D" } });
-  assert.deepEqual(byId[F3].differs, [{ axis: "capture", recorded: "A", recomputed: "C" }]);
-  assert.equal(byId[F3].result, "did_not_recreate");
+  assert.deepEqual(byId[F3]?.differs, [{ axis: "capture", recorded: "A", recomputed: "C" }]);
+  assert.equal(byId[F3]?.result, "did_not_recreate");
   /* recorded: the read answers the same, without running the checker again */
   const read = w.ci.importedCase({ import: r.import, viewer: V("bob") });
   assert.equal(w.checker.calls.length, 1, "a read never recomputes (R3: only R5 does)");
-  assert.deepEqual(read.edition.checker, r.recreation.checker);
+  if (read.ok !== true) assert.fail(JSON.stringify(read).slice(0, 300));
+  assert.deepEqual(read.edition.checker, recreation.checker);
   assert.deepEqual(read.edition.findings.map(({ finding, result, missing, differs, pair }) => ({ finding, result, missing, differs, pair })),
-                   r.recreation.findings.map(({ finding, result, missing, differs, pair }) => ({ finding, result, missing, differs, pair })));
+                   recreation.findings.map(({ finding, result, missing, differs, pair }) => ({ finding, result, missing, differs, pair })));
 });
 
 test("R3 recreation is recomputed only by completion (R5): accepting, withdrawing, flagging, clearing and reading run no check", async () => {
@@ -209,10 +249,13 @@ test("R3 recreation is recomputed only by completion (R5): accepting, withdrawin
 test("R3 a checker that throws or is absent records no finding as recreated: no result, and why it could not be read", async () => {
   const w = seeded();
   w.checker.throws = true;
-  const r = (await imp(w));
-  assert.equal(r.ok, true);
-  assert.deepEqual(r.recreation.findings, []);
-  assert.match(r.recreation.unread, /failed/);
+  const answer = (await imp(w));
+  assert.equal(answer.ok, true);
+  const recreation = imported(answer).recreation;
+  assert.ok(recreation);
+  assert.deepEqual(recreation.findings, []);
+  assert.ok(typeof recreation.unread === "string");
+  assert.match(recreation.unread, /failed/);
 });
 
 test("R2 nothing an import holds is a record bundle, and this module offers no act that changes an imported file", async () => {
@@ -233,7 +276,11 @@ test("R2 nothing an import holds is a record bundle, and this module offers no a
   w.ci.withdrawAcceptance({ import: r.import, edition: 1, reason: "r", by: V("alice"), viewer: V("alice") });
   assert.equal(JSON.stringify(w.rows(`SELECT * FROM case_import_files ORDER BY path`)), filesBefore);
   assert.equal(JSON.stringify(w.rows(`SELECT * FROM case_import_editions`)), editionBefore);
-  for (const file of f.files) assert.deepEqual([...w.ci.fileOf({ import: r.import, edition: 1, path: file.path }).bytes], [...file.bytes]);
+  for (const file of f.files) {
+    const held = w.ci.fileOf({ import: r.import, edition: 1, path: file.path });
+    assert.ok(held);
+    assert.deepEqual([...held.bytes], [...file.bytes]);
+  }
 });
 
 test("R12 every act is append-only: no row an act wrote is later edited or deleted", async () => {
@@ -241,12 +288,17 @@ test("R12 every act is append-only: no row an act wrote is later edited or delet
   const fp = sha(bytes("%PDF the fetched letter"));
   w.script.set(F2, { role: "supporting", result: "recreated_in_part", missing: [{ sha: fp }], pair: null });
   const r = (await imp(w));
+  /** @type {Record<string, string>[]} */
   const seen = [];
   const check = () => {
     const now = w.snapshot("case_import");
     for (const s of seen) for (const [t, rows] of Object.entries(s)) {
-      const after = JSON.parse(now[t]);
-      for (const row of JSON.parse(rows)) assert.ok(after.some((x) => JSON.stringify(x) === JSON.stringify(row)), `${t}: a row stayed`);
+      const nowRows = now[t];
+      assert.ok(nowRows !== undefined);
+      const after = JSON.parse(nowRows);
+      const before = JSON.parse(rows);
+      assert.ok(isList(after) && isList(before));
+      for (const row of before) assert.ok(after.some((x) => JSON.stringify(x) === JSON.stringify(row)), `${t}: a row stayed`);
     }
     seen.push(now);
   };
@@ -303,7 +355,7 @@ test("R1 bytes arrive as base64 text through the op, with by and viewer the cont
   const url = new URL("https://x/?op=caseimport&by=member:alice&viewer=member:alice");
   const r = (await caseImportOps(w.ci, url, { parts: b64, by: "member:carol", viewer: "member:carol" }).caseimport());
   assert.equal(r.ok, true);
-  assert.equal(r.imported_by, "alice");
+  assert.equal(imported(r).imported_by, "alice");
   const machine = (await caseImportOps(w.ci, new URL("https://x/?by=class:ai&viewer=class:ai"), { parts: b64, by: "member:alice" }).caseimport());
   (await rowOk(machine, "MACHINE_CANNOT_IMPORT"));
 });
@@ -311,5 +363,7 @@ test("R1 bytes arrive as base64 text through the op, with by and viewer the cont
 test("R1 an empty world: the module creates its tables and registers with accepted-work at start", async () => {
   const w = world();
   for (const t of CASE_IMPORT_TABLES) assert.equal(w.count(t), 0);
-  assert.equal(w.ci.registration.ok, true);
+  const registration = w.ci.registration;
+  assert.ok(isObj(registration));
+  assert.equal(registration.ok, true);
 });

@@ -9,17 +9,41 @@ import { DECLARED_OPS, CASE_IMPORT_OPS } from "../../../src/case-import/index.mj
 import { importedFindingRef } from "../../../src/inquiry-grammar/index.mjs";
 import { hasWord } from "../../../src/setup-words/index.mjs";
 import { seeded, imp, caseFile, door, V, F1 } from "./fixture.mjs";
+/** @import { OpFields } from "../../declared-ops.mjs" */
+
+/** A value as a test reads it, member by member. @typedef {Readonly<Record<string, unknown>>} Obj */
+/** @param {unknown} v @returns {v is Obj} */
+const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** A list, as a test that sorted it relied on. @param {unknown} v @returns {unknown[]} */
+const list = (v) => { assert.ok(isList(v), String(v)); return v; };
+/** The member at `keys`, each step an object (a test that read it so would have thrown otherwise).
+ *  @param {unknown} v @param {...string} keys @returns {unknown} */
+const at = (v, ...keys) => keys.reduce((o, k) => { assert.ok(isObj(o), k); return o[k]; }, v);
+/** An answer read member by member: nothing stays nothing; anything else that is no object has none of the members read.
+ *  @param {unknown} v @returns {Obj | null | undefined} */
+const obj = (v) => (v === null || v === undefined ? v : isObj(v) ? v : {});
+/** @param {string} k @returns {k is keyof typeof DECLARED_OPS} */
+const isOp = (k) => Object.hasOwn(DECLARED_OPS, k);
 
 const PROJECT = "PRJ-2026-0001-rerun", OWN = "INQ-2026-0101-own";
 /* a refusal names a field in its code or detail as a whole word, or as the list the act refuses in (`missing`, `findings`) */
+/** @param {unknown} answer @param {string} field @returns {boolean} */
 const names = (answer, field) => {
-  if (!answer || typeof answer !== "object" || answer.ok !== false) return false;
+  if (!isObj(answer) || answer.ok !== false) return false;
   const text = [answer.code, answer.detail].map((v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v))).join(" ");
   if (new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test(text)) return true;
-  if (Array.isArray(answer.missing) && answer.missing.includes(field)) return true;
-  return field === "findings" && Array.isArray(answer.findings);
+  if (isList(answer.missing) && answer.missing.includes(field)) return true;
+  return field === "findings" && isList(answer.findings);
 };
-const sameVerdict = (x, y) => x?.ok === y?.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
+/** @param {unknown} x @param {unknown} y @returns {boolean} */
+const sameVerdict = (x, y) => {
+  const a = obj(x), b = obj(y);
+  if (a?.ok !== b?.ok) return false;
+  assert.ok(a && b, "two answers");
+  return (a.code ?? a.reason) === (b.code ?? b.reason);
+};
 
 async function world() {
   const w = seeded();
@@ -29,6 +53,8 @@ async function world() {
   const as = { viewer: V("alice"), by: V("alice") };
   return { w, a, as };
 }
+/** @param {keyof typeof DECLARED_OPS} op @param {(fields: OpFields) => unknown} call @param {OpFields} values
+ *  @param {{same?: (x: unknown, y: unknown) => unknown}} [extra] */
 const hold = (op, call, values, extra = {}) =>
   declaredOpHolds({ op, declaration: DECLARED_OPS[op], call, values, refusedNaming: names, same: sameVerdict, ...extra });
 
@@ -37,7 +63,8 @@ test("R33 DECLARED_OPS declares the nine ops this module serves that a screen se
     "importwatch", "rerunpair", "rerunread", "rerunstart"]);
   for (const op of ["caseimport", "importaccept", "importacceptwithdraw", "importflag", "importwatch"]) assert.ok(CASE_IMPORT_OPS.includes(op), op);
   /* the hand rows (op-declarations, op-grades): classes admin and member, no machine class; the weights of op-grades */
-  const row = (op) => DECLARED_OPS[op];
+  /** @param {string} op */
+  const row = (op) => { assert.ok(isOp(op), op); return DECLARED_OPS[op]; };
   for (const op of Object.keys(DECLARED_OPS)) {
     assert.deepEqual(row(op).classes, ["admin", "member"], op);
     assert.deepEqual(row(op).machineClasses, [], op);
@@ -53,12 +80,12 @@ test("R33 DECLARED_OPS declares the nine ops this module serves that a screen se
   /* R32's table of the four new ops */
   assert.deepEqual(["importregrade", "rerunstart", "rerunpair", "rerunread"].map((op) => [row(op).mutating, row(op).weight]),
     [[false, "read"], [true, "reversible"], [true, "reversible"], [false, "read"]]);
-  for (const op of ["rerunstart", "rerunpair"]) assert.deepEqual([row(op).stamps, row(op).needs], [["viewer", "by"], "contribute"], op);
-  for (const op of ["importregrade", "rerunread"]) assert.deepEqual([row(op).stamps, row(op).needs], [["viewer"], null], op);
+  for (const op of ["rerunstart", "rerunpair"]) assert.deepEqual([at(row(op), "stamps"), at(row(op), "needs")], [["viewer", "by"], "contribute"], op);
+  for (const op of ["importregrade", "rerunread"]) assert.deepEqual([at(row(op), "stamps"), at(row(op), "needs")], [["viewer"], null], op);
   assert.deepEqual(row("rerunpair").fields, { accepts: ["project", "source_finding", "own_finding", "edition", "withdraw"],
                                               requires: ["project", "source_finding", "own_finding"] });
   /* the reasoned acts name the refusal an absent reason gets */
-  assert.deepEqual(["importaccept", "importacceptwithdraw", "importflag"].map((op) => row(op).refusal),
+  assert.deepEqual(["importaccept", "importacceptwithdraw", "importflag"].map((op) => at(row(op), "refusal")),
     ["IMPORT_ACCEPT_NO_REASON", "IMPORT_ACCEPT_NO_REASON", "IMPORT_FLAG_NO_ISSUE"]);
 });
 
@@ -84,7 +111,7 @@ test("R33 importacceptwithdraw declares its fields: its requires alone raise no 
 test("R33 importflag declares its fields: its requires alone raise no refusal naming a declared field, a call without each is refused naming it, and a field outside accepts is dropped", async () => {
   const { w, a, as } = await world();
   await hold("importflag", (f) => door(w, "importflag", { ...as, ...f }), { import: a.import, edition: 1, issue: "the date is off" },
-    { same: (x, y) => x?.ok === y?.ok });
+    { same: (x, y) => obj(x)?.ok === obj(y)?.ok });
 });
 
 test("R33 importwatch declares its fields: its requires alone raise no refusal naming a declared field, a call without each is refused naming it, and a field outside accepts is dropped", async () => {
@@ -128,11 +155,12 @@ test("R33 the declaration is accepted by op-declarations (R80, R81) and op-grade
       stamps: od.OP_STAMPS.rerunpair, mutating: od.OPS.rerunread.mutating, held: od.OPS.caseimport.mutating }));`;
   const run = spawnSync(process.execPath, ["--input-type=module", "-e", src], { encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr.slice(0, 400));
-  const out = JSON.parse(run.stdout.trim().split("\n").at(-1));
-  assert.deepEqual(out.registered.sort(), ["importregrade", "rerunpair", "rerunread", "rerunstart"]);
-  assert.deepEqual(out.agreed.sort(), ["caseimport", "importaccept", "importacceptwithdraw", "importflag", "importwatch"]);
+  const out = JSON.parse(String(run.stdout.trim().split("\n").at(-1)));
+  assert.ok(isObj(out), String(out));
+  assert.deepEqual(list(out.registered).sort(), ["importregrade", "rerunpair", "rerunread", "rerunstart"]);
+  assert.deepEqual(list(out.agreed).sort(), ["caseimport", "importaccept", "importacceptwithdraw", "importflag", "importwatch"]);
   assert.deepEqual([out.needs, out.stamps, out.mutating, out.held], ["contribute", ["viewer", "by"], false, true]);
-  assert.deepEqual(out.fields.requires, ["project", "source_finding", "own_finding"]);
+  assert.deepEqual(at(out, "fields", "requires"), ["project", "source_finding", "own_finding"]);
   /* control: a row that disagrees with a hand row is refused, naming the op */
   const bad = `
     import { DECLARED_OPS } from ${JSON.stringify(new URL("../../../src/case-import/index.mjs", import.meta.url).href)};
