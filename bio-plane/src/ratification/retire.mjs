@@ -35,14 +35,42 @@ import { RETIRE_CITED_DETAIL } from "../promotion/index.mjs";
 import { moveMember } from "./release.mjs";
 import { localize } from "../setup-words/index.mjs";
 
+/** @import { SqlHandle, Row } from "../record-core/index.mjs" */
+/** @import { PromoteAnswer } from "../promotion/index.mjs" */
+/** @import { SelectionRefused, SelectionAnswer, Drift } from "../retrieval/index.mjs" */
+/** @import { MemberId, Cell, PromoteServices, SelectionServices } from "./release.mjs" */
+
+/** What this module asks of `connections` (R29, R33): the live citations into one item. @typedef {{citesInto(id: string):
+ *  {confirmed: string[]}}} CitationServices */
+/** What `retire` is handed (R28–R31). @typedef {{sql: SqlHandle, promotion: PromoteServices, retrieval: SelectionServices,
+ *  connections: CitationServices}} RetireDeps */
+/** R28: the retirement's arguments; `author`, `viewer` and `owner` are the control plane's stamps.
+ *  @typedef {{handle?: string | null, reason?: string | null, viewer?: string | null, owner?: string | null,
+ *    author?: string | null}} RetireArgs */
+/** R29: an item that cannot move to retired, with the state it is in. @typedef {{id: MemberId, from: Cell}} IllegalOffender */
+/** R33: an item still cited, with its live citers. @typedef {{id: MemberId, citedBy: string[]}} CitedOffender */
+/** R28–R31: the retirement's answer. @typedef {{ok: false, reason: "NO_REASON" | "BAD_REASON", detail: string}
+ *  | SelectionRefused | SelectionAnswer
+ *  | {ok: false, reason: "EMPTY_SELECTION", handle: string | null | undefined, drift: Drift, detail: string}
+ *  | {ok: false, reason: "NOT_INFORMATION", offenders: MemberId[], detail: string}
+ *  | {ok: false, reason: "ILLEGAL_TRANSITION", to: "retired", offenders: IllegalOffender[], detail: string}
+ *  | {ok: false, reason: "CITED", offenders: CitedOffender[], detail: string}
+ *  | {ok: false, reason: "NO_DOCUMENT", bundleId: MemberId, retiredSoFar: MemberId[]}
+ *  | {ok: false, reason: "UNSPLICEABLE_STATE_HISTORY", bundleId: MemberId, retiredSoFar: MemberId[], detail: string}
+ *  | (PromoteAnswer & {bundleId: MemberId, retiredSoFar: MemberId[]})
+ *  | {ok: true, reason: string, handle: string | null | undefined, retired: MemberId[], weight: "refuse", drift: Drift}} RetireAnswer */
+
 /* R28: a retirement's reason is one line of a Session Log entry and a `state_history` blurb, bounded as an edge's
    reason is. */
+/** @type {number} */
 export const EDGE_REASON_MAX = 160;
 
+/** @param {SqlHandle} sql @param {string} q @param {...unknown} a @returns {Row | null} */
 const one = (sql, q, ...a) => [...sql.exec(q, ...a)][0] ?? null;
 
 /** R28–R31: retire the selection `handle` from verified: the whole set examined before anything moves, then written
- *  member by member (R30). `author`, `viewer` and `owner` are the control plane's stamps, never the caller's. */
+ *  member by member (R30). `author`, `viewer` and `owner` are the control plane's stamps, never the caller's.
+ *  @param {RetireDeps} deps @param {RetireArgs} [args] @returns {RetireAnswer} */
 export function retire({ sql, promotion, retrieval, connections },
                        { handle, reason = "", viewer = null, owner = null, author = null } = {}) {
   /* R28: the reason, trimmed, asked before anything else is read. */
@@ -62,7 +90,12 @@ export function retire({ sql, promotion, retrieval, connections },
              detail: localize("ratification.retire.this_selection_resolves_to_retire", "this selection resolves to no members, so there is nothing to retire") };
 
   /* R29, R33: every member examined before any document changes, each counted under the first class it fails. */
-  const notInfo = [], illegal = [], cited = [];
+  /** @type {MemberId[]} */
+  const notInfo = [];
+  /** @type {IllegalOffender[]} */
+  const illegal = [];
+  /** @type {CitedOffender[]} */
+  const cited = [];
   for (const id of sel.members) {
     const b = one(sql, `SELECT object_type, current_state FROM bundles WHERE bundle_id=?`, id);
     if (!b || b.object_type !== "information") { notInfo.push(id); continue; }
@@ -87,6 +120,7 @@ export function retire({ sql, promotion, retrieval, connections },
   /* R30: each member retired in the selection's order, at one instant for the call; the writes are per member. */
   const when = stampInstant("second");
   const who = author || "member";
+  /** @type {MemberId[]} */
   const retired = [];
   for (const id of sel.members) {
     const moved = moveMember({ sql, promotion }, {
