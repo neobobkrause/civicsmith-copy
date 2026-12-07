@@ -20,7 +20,7 @@ import assert from "node:assert/strict";
 import { world, inquiryMd, V } from "./fixture.mjs";
 import { checkInquiryEntry, deriveInquiryTitle, inquiryQuestionOf, INQUIRY_TABLES } from "../../../src/inquiry/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
-/** @import { Inquiry, ActRefusal } from "../../../src/inquiry/index.mjs" */
+/** @import { Inquiry, ActRefusal, RaisedDependent } from "../../../src/inquiry/index.mjs" */
 /** @import { FrontValue, FrontMap, FrontList } from "../../../src/record-grammar/frontmatter.mjs" */
 
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
@@ -195,19 +195,19 @@ test("R12 R49 a creation admitted as a migration replay records its capture and 
   assert.equal(before, 0);
   const x = w.promote(M, inquiryMd(M), null, { replay: true, migrationReplay: { capture: CAP, promotion: "20260707T010000Z_rec17300" } });
   assert.equal(x.ok, true, JSON.stringify(x).slice(0, 300));
-  assert.deepEqual({ ...x.migration_replay, at: typeof x.migration_replay.at },
+  assert.deepEqual({ ...present(x.migration_replay), at: typeof present(x.migration_replay).at },
     { capture: CAP, promotion: "20260707T010000Z_rec17300", at: "string" }, "the answer names the capture and the Drive promotion");
   assert.equal(Object.hasOwn(x, "surfaced_in"), false, "and carries no run");
   assert.equal(w.count("inquiry_migration_replays"), 1, "one migration-replay row");
   const m = present(w.k.migratedSurfacing(M));
   assert.deepEqual([m.recorded, m.stated, m.run, m.lens, m.migrated.capture, m.migrated.promotion, m.migrated.at],
-    [false, word("inquiry.stated.recorded_migrated_drive"), null, null, CAP, "20260707T010000Z_rec17300", x.migration_replay.at]);
+    [false, word("inquiry.stated.recorded_migrated_drive"), null, null, CAP, "20260707T010000Z_rec17300", present(x.migration_replay).at]);
   const p = await w.retrieval.projection({ bundleId: M, viewer: "admin" });
   assert.deepEqual([p.surfaced_in.recorded, p.surfaced_in.stated, p.surfaced_in.run, p.surfaced_in.lens, p.surfaced_in.migrated.capture],
     [false, word("inquiry.stated.recorded_migrated_drive"), null, null, CAP], "the read says it in words and names the capture");
   /* a replay whose promotion key is absent still records the capture, the key null */
   const K = "PROB-2026-9173-no-key";
-  assert.equal(w.promote(K, inquiryMd(K), null, { replay: true, migrationReplay: { capture: "d".repeat(64) } }).migration_replay.promotion, null);
+  assert.equal(present(w.promote(K, inquiryMd(K), null, { replay: true, migrationReplay: { capture: "d".repeat(64) } }).migration_replay).promotion, null);
   assert.equal(present(w.k.migratedSurfacing(K)).migrated.promotion, null);
   /* negative controls: none of these writes a row */
   const S = "INQ-2026-9173-surfaced";
@@ -356,7 +356,7 @@ test("R23 R20 a working dependent blocks division and dismissal alike, by name; 
   assert.deepEqual(calls, NO_CALLS);
   const def = accepted(disp(w, [BLOCKED], "deferred", "waiting on the delegation file"));
   assert.equal(def.ok, true);
-  assert.deepEqual(present(def.reevaluation).raised.map((/** @type {Dependent} */ x) => x.bundle_id), [WORKING]);
+  assert.deepEqual(present(def.reevaluation).raised.map((/** @type {RaisedDependent} */ x) => x.bundle_id), [WORKING]);
   assert.deepEqual(calls.map((c) => [c.target, c.cause]), [[BLOCKED, "deferred"]]);
 });
 
@@ -394,7 +394,7 @@ test("R42 a severed dependent still receives the obligation, marked severed; onl
   const def = accepted(disp(w, [T], "deferred", "later"));
   assert.equal(def.ok, true);
   assert.deepEqual(calls.map((c) => c.target), [T]);
-  assert.deepEqual(present(def.reevaluation).raised.map((/** @type {Dependent} */ x) => [x.bundle_id, x.ord, x.status]),
+  assert.deepEqual(present(def.reevaluation).raised.map((/** @type {RaisedDependent} */ x) => [x.bundle_id, x.ord, x.status]),
     [[DEP, 0, "confirmed"], [ODD, 0, "confirmed"], [SEV, 0, "severed"]],
     "severance discharges support, never connection: the severed leg is named, not filtered out; `Severed` is not the recorded word");
 });

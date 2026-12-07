@@ -33,7 +33,7 @@ import { captureOf } from "../../../src/capture/index.mjs";
 /** @import { Capture } from "../../../src/capture/index.mjs" */
 /** @import { Duties } from "../../../src/duties/index.mjs" */
 /** @import { Calculations } from "../../../src/calculations/index.mjs" */
-/** @import { Inquiry, InquiryPromotion, PersonWarning } from "../../../src/inquiry/index.mjs" */
+/** @import { Inquiry, InquiryPromotion, PersonWarning, MigrationReplay } from "../../../src/inquiry/index.mjs" */
 
 /** A value node:sqlite binds. @typedef {null | number | bigint | string | Uint8Array} SqlBinding */
 /** A value of the test's tables, none of which holds a blob. @typedef {null | number | bigint | string} ColumnValue */
@@ -67,10 +67,11 @@ import { captureOf } from "../../../src/capture/index.mjs";
 /** One finding as inquiry's check reports it on a refusal: its check row and what it says (a grammar's `message`, a held leg's `detail`). @typedef {{check: string, code?: string, message?: string, detail?: string, repairs?: string[], [member: string]: unknown}} CheckFinding */
 /**
  * A promotion's answer as these tests read it: promotion's own members, and those inquiry's registered check (a
- * refusal's `findings`, `current`, `revision`, a cycle's `path`, a list, where promotion's own refusal names one path) or projection (an acceptance's `content`, R39; its person `warning`, R59) joins to it.
+ * refusal's `findings`, `current`, `revision`, a cycle's `path`, a list, where promotion's own refusal names one path) or projection (an acceptance's `content`, R39; its person `warning`, R59; a migration replay's `migration_replay`, R12) joins to it.
  * @typedef {{ok: boolean, reason?: string, code?: string, check?: string, translation?: string, detail?: string,
  *            bundleId?: string, current?: unknown, revision?: unknown, findings?: CheckFinding[], content?: LegContent[], path?: string | string[],
- *            warning?: PersonWarning & {proposed_by_machine?: true, choice: string}, [member: string]: unknown}} Promoted
+ *            warning?: PersonWarning & {proposed_by_machine?: true, choice: string}, migration_replay?: MigrationReplay,
+ *            [member: string]: unknown}} Promoted
  */
 /**
  * The world `world` builds: the storage stand-in and its host, each real module over it (`bias`, `standards` and `held`,

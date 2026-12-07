@@ -6,12 +6,11 @@ import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { inquiryOps } from "../../../src/inquiry/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { Inquiry } from "../../../src/inquiry/index.mjs" */
+/** @import { Inquiry, ChangeGroup } from "../../../src/inquiry/index.mjs" */
 
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
 /** A strength pair as the stand-in answers it. @typedef {{capture: {state: string, grade: string}, connection: {state: string, grade: null}}} Pair */
-/** A group of a partition, as the test reads it. @typedef {{ground: string, statement: string | null, asserted_by: string, at: string, legs: number[]}} Group */
 /** `r`'s refusal code, where it is a refusal (reading it on an answer reads nothing). @template {object} T @param {T} r */
 const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
 
@@ -71,7 +70,7 @@ test("R65 an ungrouped question answers grouped false and every ordinal ungroupe
   const back = P(w); assert.ok("changes" in back, "a partition read");
   assert.equal(back.grouped, false); assert.deepEqual(back.ungrouped, [0, 1]); assert.deepEqual(back.groups, []);
   assert.equal(back.answered, true, "no ground is an answer, held as grounds: [] (R85)");
-  assert.deepEqual(back.changes.map((c) => [c.act, c.groups.map((/** @type {Group} */ x) => x.legs)]), [["authored", [[0]]], ["restructured", [[0], [1]]], ["restructured", []]]);
+  assert.deepEqual(back.changes.map((c) => [c.act, c.groups.map((/** @type {ChangeGroup} */ x) => x.legs)]), [["authored", [[0]]], ["restructured", [[0], [1]]], ["restructured", []]]);
 });
 
 test("R65 control: a question the viewer may not see, or that is no question, answers as an absent one; a divided or published question is read", () => {
@@ -120,8 +119,8 @@ test("R65 an act made before the table records it is read from the Session Log w
   const c1 = present(old.changes[0]), c2 = present(old.changes[1]);
   assert.deepEqual([c1.at, c1.by, c1.act, c1.reason], ["2026-09-28T01:00:00Z", V("alice"), "authored", null]);
   assert.deepEqual([c2.at, c2.by, c2.act, c2.reason], ["2026-09-28T02:00:00Z", V("bob"), "restructured", "swap them"]);
-  assert.deepEqual(c1.groups.map((/** @type {Group} */ x) => [x.ground, x.legs]), [["g1", [0]], ["g2", [1]]]);
-  assert.deepEqual(c2.groups.map((/** @type {Group} */ x) => [x.ground, x.legs]), [["g1", [1]], ["g2 b", [0]]]);
+  assert.deepEqual(c1.groups.map((/** @type {ChangeGroup} */ x) => [x.ground, x.legs]), [["g1", [0]], ["g2", [1]]]);
+  assert.deepEqual(c2.groups.map((/** @type {ChangeGroup} */ x) => [x.ground, x.legs]), [["g1", [1]], ["g2 b", [0]]]);
   assert.deepEqual([c1.strength_before, c2.strength_before], [pair("C"), pair("B")], "the pair before, as the log holds it");
   assert.deepEqual([c1.strength_after, c2.strength_after], [null, null]);
   assert.deepEqual([c1.strength_after_recorded, c2.strength_after_recorded], [false, false]);
