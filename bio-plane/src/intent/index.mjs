@@ -73,7 +73,7 @@ import { word, localize } from "../setup-words/index.mjs";
 
 /** A map read member by member: a caller's argument, a proposal a source answers, a front-matter map (R2's own
  *  channel). @typedef {{ readonly [key: string]: unknown }} Obj */
-/** A map this module builds member by member before handing it on (a package for promotion, a run for ai-runs).
+/** A map this module builds member by member before handing it on (a package for promotion).
  *  @typedef {{ [key: string]: unknown }} Fields */
 /** A provider handed whole, or a function answering it on first use (K61). @template T @typedef {T | (() => T)} Lazy */
 /** Anything other than the function a registration asks for, which it refuses.
@@ -2046,16 +2046,8 @@ export class Intent {
     /** @type {WorkInstructions} */
     const instructions = { objective: p.doc.fm.objective ?? null, condition: (g.ok === true ? g.condition : undefined) ?? null,
                            gaps: (g.ok === true ? g.gaps : undefined) || [], authority: { kind: "objective", ref: p.doc.id }, reason: why };
-    /* the caller's run fields, then this act's own, each replacing one of the same name, as spreading them reads */
-    /** @type {Fields} */
-    const args = Object.fromEntries(isObj(run) ? Object.entries(run) : []);
-    args.contextType = "project";
-    args.contextId = p.doc.id;
-    args.label = why;
-    args.state = { instructions };
-    args.actor = this.#memberOf(author);
-    args.viewer = viewer ?? author;
-    const opened = await present(this.#lazy(this.aiRunsRef), "aiRuns").open(args);
+    const opened = await present(this.#lazy(this.aiRunsRef), "aiRuns").open({ ...(isObj(run) ? run : {}), contextType: "project",
+      contextId: p.doc.id, label: why, state: { instructions }, actor: this.#memberOf(author), viewer: viewer ?? author });
     return { ...(isObj(opened) ? opened : {}), project: p.doc.id, reason: why, instructions };
   }
 }
