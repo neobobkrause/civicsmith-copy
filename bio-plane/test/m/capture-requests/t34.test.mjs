@@ -7,13 +7,24 @@ import assert from "node:assert/strict";
 import { world, V, filed, sha } from "./fixture.mjs";
 import { CAPTURE_REQUEST_CHECKS, MEMBER_ROUTE, CAPTURE_REQUESTS_MODULE } from "../../../src/capture-requests/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
+/** @import { CapturedForArgs, CapturedFor, CaptureRequestFields } from "../../../src/capture-requests/index.mjs" */
+/** @import { CaptureRequestCode } from "../../../src/capture-requests/checks.mjs" */
 
-/** The reader as `capture` holds it: the one registered in the `captured-for` slot, by this module. */
+/** A test world. @typedef {ReturnType<typeof world>} World */
+/** The reader this module registers in capture's `captured-for` slot. @typedef {(a: CapturedForArgs) => CapturedFor | null} CapturedForReader */
+/** One registration as capture's arm records it. @typedef {{slot: string, module: string, fn: CapturedForReader}} ReaderRegistration */
+
+/** The reader as `capture` holds it: the one registered in the `captured-for` slot, by this module.
+ *  @param {World} w @returns {CapturedForReader} */
 const readerOf = (w) => {
-  const regs = w.capture.readers.filter((r) => r.slot === "captured-for");
+  /** @type {ReaderRegistration[]} each registration capture's arm recorded */
+  const held = w.capture.readers;
+  const regs = held.filter((r) => r.slot === "captured-for");
   assert.equal(regs.length, 1, "exactly one registration in the captured-for slot");
-  assert.equal(regs[0].module, CAPTURE_REQUESTS_MODULE);
-  return regs[0].fn;
+  const reg = regs[0];
+  if (reg === undefined) assert.fail("no registration in the captured-for slot");
+  assert.equal(reg.module, CAPTURE_REQUESTS_MODULE);
+  return reg.fn;
 };
 
 /** A scene: INQ-1 open and seen by all; INQ-2 concluded; INQ-H open inside a project only `inner` sees. Requests are
@@ -31,6 +42,8 @@ async function scene() {
   w.run("R-H", { plane: "member:inner/tok3", claude: "instance" });
   return w;
 }
+/** A scripted answer of capture's arm: the address filed with `bytes`.
+ *  @param {string} bytes @returns {(_b: unknown, opts: {captureRequest: CaptureRequestFields}) => unknown} */
 const same = (bytes) => (_b, opts) => filed(opts.captureRequest.locator, opts, { bytes });
 
 test("R48 the captured-for reader: registered once at start in capture's slot; for a document's capture digests it answers one entry per (target, plane principal), question the target, asker the plane principal never the Claude one, title the target's, waiting when the target is open", async () => {
@@ -54,6 +67,7 @@ test("R48 the captured-for reader: registered once at start in capture's slot; f
     { question: "INQ-1", asker: "member:ann/tok1", title: "Who owns the lot?", visible: true, waiting: true },
     { question: "INQ-2", asker: "member:bea/tok2", title: "Closed one", visible: true, waiting: false },
   ] });
+  if (got === null) assert.fail("no answer");
   for (const q of got.questions) assert.notEqual(q.asker, "instance", "never the Claude principal");
   assert.equal(got.questions.some((q) => q.question === "INQ-2" && q.asker === "member:ann/tok1"), false,
     "lead_inquiry is not a question the document was captured for");
@@ -87,11 +101,12 @@ test("R48 a document no request was filed into answers questions: []; only captu
   /* a request still waiting names no capture */
   const A = "https://w.example.org/a.pdf";
   const waiting = w.ask({ address: A });
+  if (!waiting.ok) assert.fail(`refused: ${waiting.code}`);
   w.st.sql.exec(`UPDATE capture_requests SET capture_sha=? WHERE request=?`, sha("x"), waiting.request);
   assert.deepEqual(fn({ document: "D", captures: [sha("x")], viewer: V("ann") }), { questions: [] }, "not captured");
   /* R39: a second request for an address already held is recorded as that capture: both questions are named */
   w.st.sql.exec(`DELETE FROM capture_requests`);
-  w.capture.script.set(A, [same("v1"), (_b, opts) => filed(A, opts, { bytes: "v1", existed: true })]);
+  w.capture.script.set(A, [same("v1"), (/** @type {unknown} */ _b, /** @type {{captureRequest: CaptureRequestFields}} */ opts) => filed(A, opts, { bytes: "v1", existed: true })]);
   w.ask({ address: A });
   await w.cr.drain({});
   w.cr.captureRequest({ run: "R-2", address: A, target: "INQ-2", purpose: "investigate" },
@@ -99,18 +114,23 @@ test("R48 a document no request was filed into answers questions: []; only captu
   w.tick(); await w.cr.drain({});
   const before = w.rows(`SELECT * FROM capture_requests ORDER BY request`);
   const got = fn({ document: "D", captures: [sha("v1"), sha("v1")], viewer: V("ann") });
+  if (got === null) assert.fail("no answer");
   assert.deepEqual(got.questions.map((q) => [q.question, q.asker]), [["INQ-1", "member:ann/tok1"], ["INQ-2", "member:bea/tok2"]]);
   assert.deepEqual(w.rows(`SELECT * FROM capture_requests ORDER BY request`), before, "writes nothing");
   /* a target no longer held: not visible, not waiting */
   w.st.sql.exec(`DELETE FROM bundles WHERE bundle_id='INQ-2'`);
-  assert.deepEqual(fn({ document: "D", captures: [sha("v1")], viewer: V("ann") }).questions[1],
+  const notHeld = fn({ document: "D", captures: [sha("v1")], viewer: V("ann") });
+  if (notHeld === null) assert.fail("no answer");
+  assert.deepEqual(notHeld.questions[1],
     { question: "INQ-2", asker: null, title: null, visible: false, waiting: false });
   /* a failure inside it answers nothing: the table gone */
   w.st.sql.exec(`ALTER TABLE capture_requests RENAME TO gone`);
   assert.equal(fn({ document: "D", captures: [sha("v1")], viewer: V("ann") }), null);
   /* never a promise: the answer is synchronous */
   w.st.sql.exec(`ALTER TABLE gone RENAME TO capture_requests`);
-  assert.equal(typeof fn({ document: "D", captures: [], viewer: V("ann") }).then, "undefined");
+  const sync = fn({ document: "D", captures: [], viewer: V("ann") });
+  if (sync === null) assert.fail("no answer");
+  assert.equal(typeof ("then" in sync ? sync.then : undefined), "undefined");
 });
 
 test("R48 many digests: a document with more captures than one read binds is answered whole", async () => {
@@ -121,15 +141,19 @@ test("R48 many digests: a document with more captures than one read binds is ans
   w.ask({ address: A });
   await w.cr.drain({});
   const captures = [...Array.from({ length: 250 }, (_, i) => sha(`other ${i}`)), sha("many")];
-  assert.deepEqual(fn({ document: "D", captures, viewer: V("ann") }).questions.map((q) => q.question), ["INQ-1"]);
+  const got = fn({ document: "D", captures, viewer: V("ann") });
+  if (got === null) assert.fail("no answer");
+  assert.deepEqual(got.questions.map((q) => q.question), ["INQ-1"]);
 });
 
 /* DEC-149 (T34-86): the strings BOB's grep named (checks.mjs C-28.8, C-28.16, C-28.21; index.mjs's unconfigured drain)
    and the others this job found (C-28.1, C-28.4, C-28.6, C-28.17, C-28.20, MEMBER_ROUTE, the platform mark's two failures). */
 test("DEC-149 each changed member-facing string says your group's Civicsmith, or needs no name: C-28.1, C-28.4, C-28.6, C-28.8, C-28.16, C-28.17, C-28.20, C-28.21, MEMBER_ROUTE, the unconfigured drain, the platform mark's failures", async () => {
   const OLD = /\bthis (instance|copy|plane)\b/i;
+  /** @param {CaptureRequestCode} code @returns {string} */
   const tr = (code) => CAPTURE_REQUEST_CHECKS[code].translation;
   /* Each named refusal's translation is its words row (setup-words R13): compared by key, never by its sentence. */
+  /** @type {{[check: string]: CaptureRequestCode}} */
   const named = {
     "C-28.1": "CAPTURE_REQUEST_NO_RUN",
     "C-28.4": "CAPTURE_REQUEST_CARRIES_A_CAPTURE",

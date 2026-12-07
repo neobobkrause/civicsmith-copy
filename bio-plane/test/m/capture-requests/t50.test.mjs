@@ -5,12 +5,23 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, filed, sha } from "./fixture.mjs";
 import { CAPTURE_REQUESTS_MODULE } from "../../../src/capture-requests/index.mjs";
+/** @import { CapturedForArgs, CapturedFor, CaptureRequestFields } from "../../../src/capture-requests/index.mjs" */
 
+/** A test world. @typedef {ReturnType<typeof world>} World */
+/** The reader this module registers in capture's `captured-for` slot. @typedef {(a: CapturedForArgs) => CapturedFor | null} CapturedForReader */
+/** One registration as capture's arm records it. @typedef {{slot: string, module: string, fn: CapturedForReader}} ReaderRegistration */
+/** What the drain hands capture's arm, the part a scripted answer reads. @typedef {{captureRequest: CaptureRequestFields}} ArmOptions */
+
+/** @param {World} w @returns {CapturedForReader} */
 const readerOf = (w) => {
-  const regs = w.capture.readers.filter((r) => r.slot === "captured-for");
+  /** @type {ReaderRegistration[]} each registration capture's arm recorded */
+  const held = w.capture.readers;
+  const regs = held.filter((r) => r.slot === "captured-for");
   assert.equal(regs.length, 1, "exactly one registration in the captured-for slot");
-  assert.equal(regs[0].module, CAPTURE_REQUESTS_MODULE);
-  return regs[0].fn;
+  const reg = regs[0];
+  if (reg === undefined) assert.fail("no registration in the captured-for slot");
+  assert.equal(reg.module, CAPTURE_REQUESTS_MODULE);
+  return reg.fn;
 };
 async function scene() {
   const w = world().scene();
@@ -46,10 +57,11 @@ test("R48 control: with asks empty, absent or not a list the answer is as before
   const w = await scene();
   const fn = readerOf(w);
   const A = "https://a.example.org/doc.pdf";
-  w.capture.script.set(A, (_b, opts) => filed(opts.captureRequest.locator, opts, { bytes: "doc" }));
+  w.capture.script.set(A, (/** @type {unknown} */ _b, /** @type {ArmOptions} */ opts) => filed(opts.captureRequest.locator, opts, { bytes: "doc" }));
   assert.equal(w.ask({ address: A }).ok, true);
   await w.cr.drain({});
   const base = fn({ document: "D", captures: [sha("doc")], viewer: V("ann") });
+  if (base === null) assert.fail("no answer");
   assert.deepEqual(base.questions.map((q) => [q.question, q.asker]), [["INQ-1", "member:ann/tok1"]]);
   for (const asks of [[], undefined, null, "INQ-2", {}])
     assert.deepEqual(fn({ document: "D", captures: [sha("doc")], viewer: V("ann"), asks }), base, String(asks));
@@ -62,13 +74,14 @@ test("R48 a pair that is both a request's and an ask's is answered once; a reque
   const w = await scene();
   const fn = readerOf(w);
   const A = "https://a.example.org/doc.pdf";
-  w.capture.script.set(A, (_b, opts) => filed(opts.captureRequest.locator, opts, { bytes: "doc" }));
+  w.capture.script.set(A, (/** @type {unknown} */ _b, /** @type {ArmOptions} */ opts) => filed(opts.captureRequest.locator, opts, { bytes: "doc" }));
   w.ask({ address: A });
   await w.cr.drain({});
   const before = w.rows(`SELECT * FROM capture_requests ORDER BY request`);
   const got = fn({ document: "D", captures: [sha("doc")], viewer: V("ann"), asks: [
     { question: "INQ-1", asker: "member:ann/tok1" }, { question: "INQ-1", asker: "member:ann/tok1" },
     { question: "INQ-1", asker: "member:bea" }, { question: "INQ-2", asker: "member:ann" }] });
+  if (got === null) assert.fail("no answer");
   assert.deepEqual(got.questions.map((q) => [q.question, q.asker]),
     [["INQ-1", "member:ann/tok1"], ["INQ-1", "member:bea"], ["INQ-2", "member:ann"]]);
   assert.deepEqual(w.rows(`SELECT * FROM capture_requests ORDER BY request`), before, "writes nothing");
