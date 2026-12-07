@@ -29,9 +29,9 @@ import { word } from "../setup-words/index.mjs";
  * R22: what a pattern's run reads: the upstream modules' services (absent where not wired), the machine's stamp and
  * the instant of the run.
  * @typedef {Object} PatternDeps
- * @property {Duties | null} [duties]
- * @property {Events | null} [events]
- * @property {Progressions | null} [progressions]
+ * @property [duties]
+ * @property [events]
+ * @property [progressions]
  * @property {string} viewer
  * @property {string} now an ISO instant
  */

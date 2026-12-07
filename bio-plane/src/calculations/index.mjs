@@ -149,7 +149,7 @@ import { readAmount, fiscalKeyOf } from "./money-cells.mjs";
 /** The host this module is reached on (K61): a Durable Object state, as this module and the modules it makes on it (`content`, `provenance`) read it.
  *  @typedef {{ storage: CalcStorage } & ContentHost & { storage: ProvenanceStorage }} CalcHost */
 /** The modules this one uses directly, as the constructor takes them, beside the ones `deps` names (`Upstream`).
- *  @typedef {Upstream & { storage: CalcStorage, record: RecordCore, membership: Membership, content: Content, provenance: ProvenanceService,
+ *  @typedef {Upstream & { storage: CalcStorage, record: RecordCore, membership: Membership, content: Content, provenance,
  *    combine?: typeof combineProfiles, now?: (() => string) | null, clock?: (() => number) | null, host?: CalcHost | null,
  *    registry?: Readonly<Registry> }} CalculationsOpts */
 /** What `calculationsOf` takes beside the host: each module it uses, given or made on the same host.
@@ -299,12 +299,12 @@ const isTable = (v) => plain(v) && isList(v.fields);
 /** What `money.summable` answers (R12): money's refusal, or the facts summable, with any interfund transfers among them.
  *  @typedef {{ readonly ok: false, readonly reason: string, readonly code: string, readonly refused?: string, readonly detail?: string,
  *    readonly why?: string, readonly facts?: Given } | { readonly ok?: true, readonly interfund?: Given }} SummableAnswer */
-/** R4: what `create` takes. @typedef {{ question?: Given, terms?: GivenRecord | null, period?: Given, inputs?: Given, recipe?: unknown,
+/** R4: what `create` takes. @typedef {{ question?: Given, terms?: GivenRecord | null, period?: Given, inputs?: Given, recipe?,
  *    kind?: Given, threshold?: Given, methodNote?: Given, evidences?: Given, project?: Given, column?: Given, part?: Given, by?: Given }} CreateArgs */
 /** R4: what `create` answers: the calculation recorded with its results, or a refusal.
  *  @typedef {Refused | AppRefusal | MintExhausted | { ok: true, reason?: undefined, calc_id: string | null, kind: Given, result_key: string, results: Results, method_version: string,
  *    computed_at: string, recompute_status: "unchecked" }} CreateAnswer */
-/** R7: what `evaluate` takes. @typedef {{ recipe?: unknown, inputs?: Given, viewer?: Given, kind?: Given, threshold?: Given, period?: Given,
+/** R7: what `evaluate` takes. @typedef {{ recipe?, inputs?: Given, viewer?: Given, kind?: Given, threshold?: Given, period?: Given,
  *    terms?: GivenRecord | null, column?: Given, part?: Given }} EvaluateArgs */
 /** R7: what `evaluate` answers: what `create` would store, writing nothing; or a refusal (its sentence without "Nothing was written").
  *  @typedef {Refused | AppRefusal | { ok: true, writes: "nothing", result_key: string, results: Results, method_version: string, recipe: RecipeShape }} EvaluateAnswer */
@@ -803,7 +803,7 @@ function visitRecipe(name) {
 }
 
 /* R1, R45: where a typed cell sits: its row and column (1-based), from its address (`source.cell`, or `source`), else its own `row` and `col`. */
-/** @param {unknown} c @returns {{ r: number, col: number }} */
+/** @param {unknown} c @returns {{ r, col }} */
 function cellPosition(c) {
   const m = /^([A-Z]+)(\d+)$/.exec(String((plain(c) ? (plain(c.source) ? c.source.cell : c.source) : null) ?? "").replace(/\$/g, "").toUpperCase());
   return { r: m ? Number(m[2]) : (plain(c) ? c.row ?? 0 : 0), col: m ? [...String(m[1])].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) : (plain(c) ? c.col ?? 0 : 0) };
@@ -825,7 +825,7 @@ function extentBox(row) {
 
 /* G64: the head of a CSV source's text the delimiter is judged from: the BOM dropped, a source that ends without a line end given one (the
    signature counts complete lines only), a longer one cut at the window. */
-/** @param {string} text @returns {string} */
+/** @param text @returns {string} */
 function delimiterWindow(text) {
   const s = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   return s.length > DELIMITER_WINDOW_CHARS ? s.slice(0, DELIMITER_WINDOW_CHARS) : s.endsWith("\n") ? s : `${s}\n`;
@@ -907,7 +907,7 @@ export class Calculations {
   }
 
   /* May `viewer` see the bundle? A machine stamp sees every held bundle (membership R43); a null bundle is group-wide. */
-  /** @param {unknown} bundleId @param {Given} viewer @returns {boolean} */
+  /** @param bundleId @param {Given} viewer @returns {boolean} */
   #sees(bundleId, viewer) {
     if (bundleId === null || bundleId === undefined || bundleId === "") return stamped(viewer) && (isMachine(viewer) || memberOf(viewer) !== null);
     try { return this.content.sees(bundleId, viewer); } catch { return false; }
@@ -1080,7 +1080,7 @@ export class Calculations {
    * ===================================================================== */
 
   /* R44: whether a capture is a CSV file, as its provenance profile or its reading records (content's container format). */
-  /** @param {unknown} captureSha @returns {boolean} */
+  /** @param captureSha @returns {boolean} */
   #isCsv(captureSha) {
     try {
       const c = this.content.contentContextFor(captureSha);
@@ -1089,7 +1089,7 @@ export class Calculations {
   }
 
   /* R1: the source's rows: a sheet range's typed cells, a passage's text read as CSV, or a whole document's bytes. */
-  /** @param {ContentRowAnswer} row @param {readonly string[] | null} [names] @returns {Promise<SourceRead>} */
+  /** @param row @param {readonly string[] | null} [names] @returns {Promise<SourceRead>} */
   async #sourceRows(row, names = null) {
     if (row.extent_kind === "sheet-range" || row.extent_kind === "sheet-cell") {
       /* R1 (G123f): the range is read window after window to its end (`#readCells`); a range that cannot be finished is refused, never a short table.
@@ -1194,7 +1194,7 @@ export class Calculations {
     /** @param {unknown} size @returns {{ text: null, tooLarge: TooLarge } | null} */
     const over = (size) => (typeof size === "number" && Number.isFinite(size) && size > TABLE_MAX_BYTES * 2 ? { text: null, tooLarge: { bound: "bytes", max: TABLE_MAX_BYTES, got: size } } : null);
     try { const h = typeof ev.head === "function" ? await ev.head(captureSha) : null; const o = over(h && h.size); if (o) { log({ phase: "end", outcome: "too_large", bytes: h.size }); return o; } } catch { /* the head is asked again below when the read finds nothing */ }
-    /** @type {EvidenceObject | null} */
+    /** @type {(EvidenceObject & { size?, httpMetadata?, text? }) | null} */
     let obj = null;
     try { obj = await ev.get(captureSha); }
     catch (e) { log({ phase: "end", outcome: "thrown", error: String((e && e.name) || "Error").slice(0, 80) }); return { text: null, transient: true }; }
@@ -1439,6 +1439,7 @@ export class Calculations {
     /** @type {string | null} */
     let text = null;
     try {
+      /** @type {(EvidenceObject & { text? }) | null} */
       const obj = ev ? await ev.get(tableSha) : null;
       if (obj) text = typeof obj.text === "function" ? await obj.text() : new TextDecoder().decode(await obj.arrayBuffer());
     } catch { text = null; }
@@ -2344,7 +2345,7 @@ export class Calculations {
   }
 
   /* R10, R39: a draw `viewer` may see: its set, and every visit's testimony and exhibits. */
-  /** @param {DrawRow} d @param {Given} viewer @returns {boolean} */
+  /** @param {DrawRow} d @param viewer @returns {boolean} */
   #seesDraw(d, viewer) {
     if (!this.#seesDrawn(d, viewer)) return false;
     for (const v of /** @type {{ testimony: string, exhibits_json: string }[]} */ (this.#rows(`SELECT testimony, exhibits_json FROM calc_visits WHERE draw_key=?`, d.draw_key)))
