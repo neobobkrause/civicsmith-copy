@@ -13,20 +13,45 @@ import { hiddenBundles } from "../../../src/membership/index.mjs";
 import { recordCoreOps } from "../../../src/record-core/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 
+/** @import { Row, SqlValue } from "../../../src/record-core/index.mjs" */
+/** @import { World } from "./fixture.mjs" */
+/** A value node:sqlite binds. @typedef {null | number | bigint | string | Uint8Array} SqlInput */
+
+/** The bundles a caller may not see, as SQL with its bindings. @typedef {{readonly sql: string, readonly args: readonly unknown[]}} HidSql */
+/** A statement runner: one statement, its bindings, the rows it answers. @typedef {{exec: (query: string, ...bindings: unknown[]) => readonly Row[]}} TestSql */
+/** The two figures. @typedef {{basisVersions: number, basisVersionLegs: number}} Figures2 */
+
+/** A value that is there; a missing one fails the test here, as reading its member would.
+ *  @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => {
+  if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v}`);
+  return v;
+};
+/** @param {unknown} v @returns {v is SqlInput} */
+const isInput = (v) => v === null || typeof v === "number" || typeof v === "bigint" || typeof v === "string"
+  || v instanceof Uint8Array;
+
 const KEYS = ["basisVersions", "basisVersionLegs"];
+/** @param {{readonly [figure: string]: unknown}} o */
 const pick = (o) => Object.fromEntries(KEYS.map((k) => [k, o[k]]));
 
 /* R47's count, stated as its own SQL: what the source must answer exactly. */
+/** @param {TestSql} sql @param {HidSql | null} hid @returns {{basisVersions: SqlValue | undefined, basisVersionLegs: SqlValue | undefined}} */
 function stated(sql, hid) {
+  /** @param {string} t @param {string[]} keys */
   const nx = (t, keys) => {
-    const conds = [], args = [];
+    /** @type {string[]} */
+    const conds = [];
+    /** @type {unknown[]} */
+    const args = [];
     if (hid) for (const k of keys) { conds.push(`COALESCE(${k}, '') NOT IN ${hid.sql}`); args.push(...hid.args); }
-    return sql.exec(`SELECT count(*) c FROM ${t}${conds.length ? ` WHERE ${conds.join(" AND ")}` : ""}`, ...args)[0].c;
+    return present(sql.exec(`SELECT count(*) c FROM ${t}${conds.length ? ` WHERE ${conds.join(" AND ")}` : ""}`, ...args)[0]).c;
   };
   return { basisVersions: nx("inquiry_basis_versions", ["bundle_id"]),
            basisVersionLegs: nx("inquiry_basis_version_legs", ["bundle_id", "target_id"]) };
 }
 /* `hid` as R63 hands it: a viewer never sent is the direct internal call, counted whole. */
+/** @param {string | null | undefined} viewer */
 const hidOf = (viewer) => (viewer === undefined ? null : hiddenBundles(viewer));
 
 const OPEN = "INFO-2026-0001-open", HID = "INFO-2026-0002-in-project";
@@ -35,6 +60,7 @@ const INQ_A = "INQ-2026-0001-public", INQ_B = "INQ-2026-0002-in-project";
 /* A project ann owns (so joined); zed outside it; root an active administrator. INQ_A (outside any project) holds
    `plain` (one leg, on OPEN) and `wide` (two legs, on OPEN and on HID, a document inside the project); INQ_B, inside
    the project, holds `inner` (one leg, on OPEN). Every row is written by the module's own projection (R7). */
+/** @returns {{w: World, proj: string}} */
 function build() {
   const w = world();
   for (const id of ["ann", "zed"]) w.member(id);
@@ -56,6 +82,7 @@ const OUTSIDE = { basisVersions: 2, basisVersionLegs: 2 };
    membership R43, R44, R88): an administrator, the founder included, neither invited nor joined, sees a HIDDEN project
    only at EXISTENCE, so its contents are outside its count like any non-participant's; a discoverable project, and an
    invited administrator, are the negative controls in the first test. */
+/** @type {[string | undefined, Figures2, string][]} */
 const VIEWERS = [
   [undefined, WHOLE, "a viewer never sent: the direct internal call, counted whole"],
   ["admin", OUTSIDE, "the founder, neither invited nor joined, is outside a hidden project's contents (D54)"],
@@ -88,9 +115,10 @@ test("R47 the figure source: its key list, and counts(hid) — versions less tho
   assert.deepEqual(w.bv.counts(hiddenBundles(V("zed"))), stated(w.st.sql, hiddenBundles(V("zed"))));
   /* sight follows the record: inviting zed into the project moves zed's count at once */
   w.st.sql.exec(`UPDATE bundles SET project=? WHERE bundle_id=?`, proj, HID);
-  assert.deepEqual(w.bv.counts(hiddenBundles(V("zed"))), VIEWERS.find(([v]) => v === V("zed"))[1]);
+  assert.deepEqual(w.bv.counts(hiddenBundles(V("zed"))), present(VIEWERS.find(([v]) => v === V("zed")))[1]);
   /* D54's negative controls: the same project set DISCOVERABLE is counted whole for an administrator and the founder
      (unchanged by D54), still not for zed; set hidden again, they are outside it again */
+  /** @param {string} setting */
   const vis = (setting) => assert.equal(w.membership.projectVisibilitySet({ projectId: proj, setting, by: "ann",
                                                                              viewer: V("ann") }).ok, true, setting);
   vis("discoverable");
@@ -121,7 +149,11 @@ test("R47 a NULL key names no bundle, so hid never drops its row; it writes noth
   db.exec(`CREATE TABLE inquiry_basis_version_legs (bundle_id TEXT, name TEXT, ord INTEGER, target_id TEXT,
              target_type TEXT, role TEXT, grade TEXT, grade_axis TEXT, grade_source TEXT, note TEXT, at TEXT,
              ground TEXT)`);
-  const sql = { exec: (q, ...a) => { const st = db.prepare(q); return st.columns().length ? st.all(...a) : (st.run(...a), []); } };
+  /* each binding as node:sqlite takes one; any other it refuses, as node:sqlite would */
+  /** @param {unknown[]} a @returns {SqlInput[]} */
+  const bind = (a) => a.map((v) => { if (!isInput(v)) throw new TypeError("node:sqlite binds no such value"); return v; });
+  /** @type {TestSql} */
+  const sql = { exec: (q, ...a) => { const st = db.prepare(q); return st.columns().length ? st.all(...bind(a)) : (st.run(...bind(a)), []); } };
   const bv = new BasisVersions({ storage: { sql } });
   bv.migrate();
   db.exec(`INSERT INTO bundles VALUES ('INQ-1','inquiry','Q',NULL)`);
@@ -168,5 +200,5 @@ test("R47 registered through record-core R63 under basis-versions' name, it answ
   assert.deepEqual(pick(p.after), stated(w.st.sql, null), "after: R47's statement, whole");
   /* a second registration under its name is refused, naming the holder (R63) */
   const again = rc.registerCounts("basis-versions", [...BasisVersions.COUNT_KEYS], (hid) => w.bv.counts(hid));
-  assert.deepEqual([again.ok, again.reason, again.heldBy], [false, "COUNTS_DECLARED", "basis-versions"]);
+  assert.deepEqual([again.ok, "reason" in again ? again.reason : undefined, "heldBy" in again ? again.heldBy : undefined], [false, "COUNTS_DECLARED", "basis-versions"]);
 });
