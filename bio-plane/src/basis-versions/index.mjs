@@ -68,6 +68,7 @@ import { VERSION_REASON_MAX, drawsOn, EXTENT_FIELDS, LEG_COPY_KEYS, isFieldBag }
 /** @import { FrontMap, FrontValue, Finding } from "../record-grammar/frontmatter.mjs" */
 /** @import { ConclusionEntry, BiasEntry } from "./text.mjs" */
 /** @import { BiasApplication } from "../inquiry-grammar/grammar.mjs" */
+/** @import { Inquiry } from "../inquiry/index.mjs" */
 /** @import { ReadingPosition } from "../textchain.mjs" */
 /** @import { ConcludeArgs, WithdrawArgs, ConcludeAnswer } from "./conclude.mjs" */
 
@@ -2028,9 +2029,11 @@ export function basisVersionsOf(host, deps) {
       : inquiryOf(host, { record, membership, promotion, content });
     /** @type {InquiryReads} */
     const inquiry = {
-      earned: typeof given.earned === "function" ? given.earned : (s, t) => own.earned(s, t),
+      /* `own` is set whenever either arrow below is chosen (one of the three is not given), and is never reset to null;
+         the cast states that for the checker (inquiry's `inquiryOf` answers an Inquiry). */
+      earned: typeof given.earned === "function" ? given.earned : (s, t) => /** @type {Inquiry} */ (own).earned(s, t),
       legCapped: typeof given.legCapped === "function" ? given.legCapped : legCapped,
-      cyclePath: typeof given.cyclePath === "function" ? given.cyclePath : (id, t) => own.cyclePath(id, t),
+      cyclePath: typeof given.cyclePath === "function" ? given.cyclePath : (id, t) => /** @type {Inquiry} */ (own).cyclePath(id, t),
       basisFor: typeof given.basisFor === "function" ? given.basisFor
         : (id, o) => (own ||= inquiryOf(host, { record, membership, promotion, content })).basisFor(id, o),
     };

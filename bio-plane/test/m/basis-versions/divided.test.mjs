@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { world, block, version, merge, V, MACHINE, inqMd } from "./fixture.mjs";
 import { inquiryOf, dividedCannotRestructure } from "../../../src/inquiry/index.mjs";
 /** @import { World, BlockRow } from "./fixture.mjs" */
+/** @import { InquiryHost } from "../../../src/inquiry/index.mjs" */
 
 const DOC = "INFO-2026-0001-a", Q = "INQ-2026-0001-q", Q2 = "INQ-2026-0002-r";
 const T = "2026-09-27T00:00:00Z", ALICE = "member:alice";
@@ -99,7 +100,8 @@ test("R52: the refusal is inquiry's own — the answer equals what inquiry gives
   const w = setup();
   /* inquiry's real instance on the same host, for its own refusal of the revision; its tables replace the fixture's stand-in */
   w.st.db.exec("DROP TABLE inquiry_basis");
-  const inq = inquiryOf(w.host, { record: w.record, membership: w.membership, promotion: w.promotion, content: w.content });
+  /* the fixture host as inquiry states its host: the same storage, its rows as node:sqlite hands them */
+  const inq = inquiryOf(/** @type {InquiryHost} */ (/** @type {unknown} */ (w.host)), { record: w.record, membership: w.membership, promotion: w.promotion, content: w.content });
   inq.migrate();
   w.st.sql.exec(`UPDATE bundles SET current_state='divided' WHERE bundle_id=?`, Q);
   const held = w.text(Q);

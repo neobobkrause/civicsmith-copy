@@ -184,7 +184,7 @@ test("R48: a statement not in force (false) or undetermined (null) is refused BI
       "BIAS_APPLICATION_NOT_IN_FORCE", bad, P, Q], label);
     assert.equal(said(r, "in_force"), Object.hasOwn(lens, bad) ? lens[bad] : false, label);
     /* inquiry R61's one spelling, carried whole as the refusal's finding */
-    assert.deepEqual(said(r, "findings"), [biasNotInForce({ statement: bad, where: `the conclusion of ${P} on ${Q}`, inForce: said(r, "in_force"),
+    assert.deepEqual(said(r, "findings"), [biasNotInForce({ statement: bad, where: `the conclusion of ${P} on ${Q}`, inForce: /** @type {boolean | null} */ (said(r, "in_force")), /* inquiry R61 states its in-force reading so */
                                                    scope: { type: "project", id: P } })], label);
     const first = fieldsOf(at(listOf(said(r, "findings")), 0));
     assert.deepEqual([said(r, "check"), said(r, "translation"), said(r, "detail")], [first.check, first.translation, first.detail], label);
