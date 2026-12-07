@@ -4,9 +4,24 @@
 
 import { localize } from "../setup-words/index.mjs";
 
+/** @import { Answers } from "./index.mjs" */
+
+/** A record read member by member, each member unknown until it is checked. @typedef {{[key: string]: unknown}} OpBody */
+/** An op's arm: what its service answers. @typedef {() => unknown} OpArm */
+
+/** @param {unknown} v @returns {v is OpBody} */
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {URL | null | undefined} url @param {string} k @returns {string | null} */
 const q = (url, k) => (url && url.searchParams ? url.searchParams.get(k) : null);
 
+/**
+ * The ops map: each arm reads the control plane's stamps from `url`'s query and an act's arguments from the body (the
+ * op's own request, read here: ARCH's decision "Unknown values a module reads from its own channel", case 1).
+ * @param {Answers} a
+ * @param {URL | null | undefined} url
+ * @param {unknown} body
+ * @returns {{[op: string]: OpArm}}
+ */
 export function answersOps(a, url, body) {
   const b = plain(body) ? body : {};
   const viewer = q(url, "viewer");

@@ -45,6 +45,82 @@ import { ReadLog } from "./readlog.mjs";
 import { checkAnswer } from "./check.mjs";
 import { BUILT_IN_SERVICES, notHeld } from "./rules.mjs";
 import * as S from "./standing.mjs";
+import { thrownText } from "./sentences.mjs";
+
+/** @import { RecordCore, SqlHandle } from "../record-core/index.mjs" */
+/** @import { Membership } from "../membership/index.mjs" */
+/** @import { View } from "../../../jurisdictions/types.mjs" */
+/** @import { AnswersRefusal } from "./checks.mjs" */
+/** @import { Checked } from "./check.mjs" */
+/** @import { Malformed } from "./sentences.mjs" */
+/** @import { RuleService, RuleArgs, RuleContext, RuleDeps, NotHeldWhy, StandardsPort, ContentPort, EventsPort, EntitiesPort, LinesPort, PeoplePort, DutiesPort, CalculationsPort, OwnerAnswer } from "./rules.mjs" */
+/** @import { HeldRule } from "./readlog.mjs" */
+/** @import { RetrievalPort, QueryPort, AccountsPort, CredentialsPort, UseCheck, Answerer, StandingListener } from "./standing.mjs" */
+/** @import { ListenerRefused, NotAnAdmin } from "../member-roster/index.mjs" */
+/** @import { AiUseContext, AiUseStorage } from "../ai-use/index.mjs" */
+/** @import { NotFound } from "./scope.mjs" */
+
+/** A module `deps` names: the object, or a function answering it on first use. @template S @typedef {S | (() => S) | null | undefined} Dep */
+/** The storage a Durable Object hands its modules (`ctx.storage`), as ai-use states it. @typedef {AiUseStorage} AnswersStorage */
+/** What `answersOf` is handed: a Durable Object's context, its storage under `storage` (the host record-core,
+ *  membership, ai-accounts and ai-use are made on, as ai-use states it; ARCH's decision "A user states the host its
+ *  providers accept"). @typedef {AiUseContext} AnswersContext */
+/**
+ * The modules `deps` names, by name, as `dep` answers them: each the object `deps` names, or null where it is absent.
+ * Any other name answers what `deps` holds under it.
+ * @typedef {((name: "retrieval") => RetrievalPort | null) & ((name: "query") => QueryPort | null)
+ *   & ((name: "accounts") => AccountsPort | null) & ((name: "credentials") => CredentialsPort | null)
+ *   & ((name: "useCheck") => UseCheck | null) & RuleDeps} AnswersDepOf
+ */
+/** The active profiles combined, as `jurisdictions.combine` answers it. @typedef {{ok: boolean, view?: View}} Combined */
+/**
+ * The modules and values `answersOf` takes beside its host (each module an object, or a function answering one,
+ * reached lazily); a test passes its own.
+ * @typedef {Object} AnswersDeps
+ * @property {AnswersStorage} [storage]
+ * @property {RecordCore} [record]
+ * @property {Membership} [membership]
+ * @property {Dep<StandardsPort>} [standards]
+ * @property {Dep<ContentPort>} [content]
+ * @property {Dep<EventsPort>} [events]
+ * @property {Dep<EntitiesPort>} [entities]
+ * @property {Dep<LinesPort>} [lines]
+ * @property {Dep<PeoplePort>} [people]
+ * @property {Dep<DutiesPort>} [duties]
+ * @property {Dep<CalculationsPort>} [calculations]
+ * @property {Dep<RetrievalPort>} [retrieval]
+ * @property {QueryPort | null} [query] query-language's `savedForm`, the module's own import when absent
+ * @property {Dep<AccountsPort>} [accounts]
+ * @property {Dep<CredentialsPort>} [credentials]
+ * @property {UseCheck | null} [useCheck]
+ * @property {((list: unknown) => Combined | null) | null} [combine]
+ * @property {string | (() => unknown) | null} [now] the module's clock, an ISO instant, or a function answering one
+ * @property {(() => unknown) | null} [zone]
+ * @property {unknown} [relations] the relations a saved query compiles with, or a function answering them
+ */
+/** What the `Answers` constructor takes: the deps with the host's storage, record-core and membership in hand.
+ *  @typedef {AnswersDeps & {storage: AnswersStorage, record: RecordCore, membership: Membership}} AnswersMade */
+/**
+ * R13: one count, per local day, mode, kind and code.
+ * @typedef {{day: string, zone: string | null, mode: string, kind: string, code: string, n: number}} TallyRow
+ * @storedrows answers_tallies
+ */
+/** A refusal of a read made under a grant (R1). @typedef {{ok: false, reason: "GRANT_OP_REFUSED", code: "GRANT_OP_REFUSED", op: unknown, detail: string}} GrantOpRefused */
+/** R7: a rule service's answer as `ruleAnswer` gives it. @typedef {{ok: true, service: unknown, not_held: unknown}
+ *  | {ok: true, service: unknown, value: unknown, basis: unknown, grade: unknown, status: unknown, label: unknown, as_of: string,
+ *     quote_only?: unknown, limits?: unknown}} RuleAnswered */
+/** A refusal answered without a catalogue row. @typedef {{ok: false, reason: string, detail: string}} PlainRefusal */
+/**
+ * Rows of this module's own tables (R13), read by SQL: `tables` names each table the statement reads (its keys), and
+ * the store runs the statement with its bindings.
+ * @carriestable keys
+ * @param {{[table: string]: true}} tables
+ * @param {SqlHandle} store
+ * @param {string} query
+ * @param {...unknown} bindings
+ * @returns {unknown[]}
+ */
+function rowsOf(tables, store, query, ...bindings) { return [...store.exec(query, ...bindings)]; }
 
 export { ANSWERS_CHECKS, refusal } from "./checks.mjs";
 export { ASK_SCOPE, askAdmits, draftAdmits, scrubRead } from "./scope.mjs";
@@ -61,68 +137,92 @@ export { ANSWERS_SCHEMA, ANSWERS_TABLES } from "./schema.mjs";
 /** J1 (2), K1505 (14): the copy's switch for the rule services (off until M-Q9's bar is met). */
 export const RULE_SERVICES_SETTING = "answers_rule_services";
 /** R13: the modes a tally is kept per. */
+/** @type {readonly string[]} */
 export const ASK_MODES = Object.freeze(["ask", "standing"]);
 /** R30 (K2508): the kinds `askAccount` judges an account for: an ask, and a draft (store-door R10, plane R33). */
+/** @type {readonly string[]} */
 export const ASK_ACCOUNT_KINDS = Object.freeze(["ask", "draft"]);
 /** R30: the uses a grant reads under (ai-accounts' `USE_KINDS`, its R14, that mint an ask's or a standing question's
  *  grant). */
+/** @type {readonly string[]} */
 export const GRANT_USES = Object.freeze(["ask", "draft", "standing"]);
 /** R35 (K3089): the uses `ruleAnswer` and `op=rule` open a grant's read log with. */
+/** @type {readonly string[]} */
 export const RULE_USES = Object.freeze(["ask", "draft"]);
 /** The most read logs held at once (each lives at most a grant's life). */
 const LOGS_MAX = 512;
 
+/** @param {unknown} v @returns {v is {[key: string]: unknown}} */
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @returns {v is string} */
 const filled = (v) => typeof v === "string" && v.trim() !== "";
 
 export class Answers {
+  /** @param {AnswersMade} made */
   constructor({ storage, record, membership, ...deps }) {
+    /** @type {SqlHandle} */
     this.sql = storage.sql;
+    /** @type {RecordCore} */
     this.record = record;
+    /** @type {Membership} */
     this.membership = membership;
+    /** @type {AnswersDeps} */
     this.deps = deps;
+    /** @type {Map<string, unknown>} */
     this.resolved = new Map();
+    /** @type {Map<string | null, ReadLog>} */
     this.logs = new Map();
+    /** @type {Map<string, RuleService>} */
     this.services = new Map();
+    /** @type {{module: string, fn: Answerer} | null} */
     this.answerer = null;
+    /** @type {{module: string, fn: StandingListener}[]} */
     this.setListeners = [];
+    /** The modules `deps` names, by name, as `dep` answers them. @type {AnswersDepOf} */
+    this.depOf = /** @type {AnswersDepOf} what `deps` holds under each name, as AnswersDeps states it */ ((n) => this.dep(n));
     migrateAnswers(this.sql);
   }
 
-  rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
+  /** @param {string} q @param {...unknown} a @returns {unknown[]} */
+  rows(q, ...a) { return rowsOf({ answers_tallies: true, standing_questions: true, standing_runs: true }, this.sql, q, ...a); }
+  /** @param {string} q @param {...unknown} a @returns {unknown} */
   one(q, ...a) { const r = this.rows(q, ...a); return r.length ? r[0] : null; }
 
-  /** A dependency named in `deps`: an object, or a function answering one, read once. */
+  /** A dependency named in `deps`: an object, or a function answering one, read once.
+   *  @param {string} name @returns {unknown} */
   dep(name) {
     if (name === "query") return this.deps.query ?? { savedForm };
     if (name === "useCheck") return this.deps.useCheck ?? null;
     if (this.resolved.has(name)) return this.resolved.get(name);
-    const d = this.deps[name];
+    const d = /** @type {{[name: string]: unknown}} the deps by name */ (this.deps)[name];
+    /** @type {unknown} */
     let v = null;
     try { v = typeof d === "function" ? d() : d ?? null; } catch { v = null; }
     if (v) this.resolved.set(name, v);
     return v;
   }
 
+  /** @returns {string} */
   now() {
     const n = this.deps.now;
     const v = typeof n === "function" ? n() : n;
     return typeof v === "string" ? v : new Date().toISOString();
   }
 
-  /** The active profiles' combined view (`record-core` R26), or null. */
+  /** The active profiles' combined view (`record-core` R26), or null. @returns {View | null} */
   view() {
     const list = this.record.getSetting("jurisdiction_profiles");
     const comb = this.deps.combine || combineProfiles;
     const r = comb(Array.isArray(list) ? list : []);
-    return r && r.ok ? r.view : null;
+    return r && r.ok ? r.view ?? null : null;
   }
   /** The governing time zone, as retrieval answers it (its R69: local-facts' governing value first, then the active
    *  profiles'), so a question is set, checked, counted and run on the day boundary its saved query compiles on (N584).
    *  Without retrieval's, `deps.zone`, else the active profiles' `time_zone` (`jurisdictions` R41); or null. */
+  /** @returns {string | null} */
   zone() {
-    const own = (z) => (filled(z) ? z : null);
-    const r = this.dep("retrieval");
+    const own = (/** @type {unknown} */ z) => (filled(z) ? z : null);
+    const r = this.depOf("retrieval");
     if (r && typeof r.zone === "function") { try { return own(r.zone()); } catch { return null; } }
     if (typeof this.deps.zone === "function") { try { return own(this.deps.zone()); } catch { return null; } }
     const v = this.view();
@@ -130,32 +230,39 @@ export class Answers {
   }
   /** R15 (N584): the relations retrieval compiles a run with (its R72), so the saved-form check refuses no field a run
    *  reads; without retrieval's, `deps.relations`; or null. */
+  /** @returns {unknown} */
   relations() {
-    const r = this.dep("retrieval");
-    const fn = r && typeof r.relations === "function" ? () => r.relations() : this.deps.relations;
+    const r = this.depOf("retrieval");
+    const fn = r && typeof r.relations === "function" ? () => r.relations?.() : this.deps.relations;
     try { return typeof fn === "function" ? fn() ?? null : fn ?? null; } catch { return null; }
   }
-  dayStart(day, zone) { try { const r = dayRange(day, day, zone); return r && r.start ? r.start : null; } catch { return null; } }
+  /** @param {string} day @param {string} zone @returns {string | null} */
+  dayStart(day, zone) { try { const r = dayRange(day, day, zone); return r && "start" in r && r.start ? r.start : null; } catch { return null; } }
 
   /* ===================================================================== *
    * THE READ LOG (R1, R2; J1 (4))
    * ===================================================================== */
 
+  /** @param {unknown} grant @returns {string | null} */
   #key(grant) { return filled(grant) ? sha256HexSync(grant) : null; }
+  /** @param {number} nowMs @returns {void} */
   #sweepLogs(nowMs) {
     for (const [k, l] of this.logs) if (l.expires !== null && l.expires <= nowMs) this.logs.delete(k);
-    while (this.logs.size > LOGS_MAX) this.logs.delete(this.logs.keys().next().value);
+    while (this.logs.size > LOGS_MAX) { const first = this.logs.keys().next(); if (first.done) break; this.logs.delete(first.value); }
   }
+  /** @param {ReadLog} log @returns {void} */
   holdLog(log) { log.expires = null; this.logs.set(this.#key(log.grant), log); }
+  /** @param {unknown} grant @returns {void} */
   dropLog(grant) { const k = this.#key(grant); if (k) this.logs.delete(k); }
 
-  /** The read log of a grant (an empty one when it has read nothing). */
+  /** The read log of a grant (an empty one when it has read nothing). @param {unknown} grant @returns {ReadLog} */
   readLog(grant) {
     this.#sweepLogs(Date.parse(this.now()));
     const k = this.#key(grant);
-    return (k && this.logs.get(k)) || new ReadLog({ grant: grant ?? null });
+    return (k && this.logs.get(k)) || new ReadLog({ grant: /** @type {string | null} the grant as handed in */ (grant ?? null) });
   }
 
+  /** @param {unknown} grant @param {unknown} viewer @param {unknown} [use] @returns {ReadLog | null} */
   #logFor(grant, viewer, use = "ask") {
     const k = this.#key(grant);
     if (!k || !filled(viewer)) return null;
@@ -163,7 +270,8 @@ export class Answers {
     this.#sweepLogs(nowMs);
     let l = this.logs.get(k);
     if (!l) {
-      l = new ReadLog({ grant, viewer, at: this.now(), use: GRANT_USES.includes(use) ? use : "ask" });
+      l = new ReadLog({ grant: /** @type {string} keyed above */ (grant), viewer, at: this.now(),
+                        use: typeof use === "string" && GRANT_USES.includes(use) ? use : "ask" });
       l.expires = nowMs + AI_GRANT_TTL_SECONDS * 1000;
       this.logs.set(k, l);
     }
@@ -174,13 +282,15 @@ export class Answers {
    *  away from AI for `use` (`ai-accounts.projectsKeptAway`, its R22: the project's own bundle or one it holds). When
    *  the limits cannot be read (the read throws, answers no list, or ai-accounts cannot be reached), every project's
    *  bundle is dropped (fail closed). */
+  /** @param {unknown} viewer @param {string} [use] @returns {(id: string) => boolean} */
   hidden(viewer, use = "ask") {
-    const accounts = this.dep("accounts");
+    const accounts = this.depOf("accounts");
+    /** @type {unknown} */
     let away = null;
     try { away = accounts && typeof accounts.projectsKeptAway === "function" ? accounts.projectsKeptAway({ use }) : null; }
     catch { away = null; }
     const kept = Array.isArray(away) ? new Set(away) : null;
-    return (id) => {
+    return (/** @type {string} */ id) => {
       const info = typeof this.record.bundleInfo === "function" ? this.record.bundleInfo(id) : null;
       if (!info) return false;
       if (!this.membership.inSight(id, viewer)) return true;
@@ -194,6 +304,9 @@ export class Answers {
    *  links, hidden rows and the rows of projects kept away from AI for the grant's use (`ask` unless named: `draft`,
    *  or `standing` for R19's run, fixed when the grant's log opens), recorded in the grant's read log, and answered as
    *  recorded. Writes no row (R14). */
+  /** @template T
+   *  @param {{grant?: unknown, op?: unknown, args?: unknown, answer?: T | null, viewer?: unknown, use?: unknown}} [read]
+   *  @returns {GrantOpRefused | T | NotFound | null} */
   logRead({ grant = null, op = null, args = null, answer = null, viewer = null, use = "ask" } = {}) {
     if (!askAdmits(op)) return { ok: false, reason: "GRANT_OP_REFUSED", code: "GRANT_OP_REFUSED", op: op ?? null,
                                  detail: "an ask reads only the asking scope's reads" };
@@ -201,7 +314,7 @@ export class Answers {
     if (!log) return { ok: false, reason: "GRANT_OP_REFUSED", code: "GRANT_OP_REFUSED", op,
                        detail: "a read under a grant names the grant and its member" };
     const clean = scrubRead(answer, this.hidden(viewer, log.use));
-    log.add(op, args, clean, this.now());
+    log.add(/** @type {string} admitted above */ (op), args, clean, this.now());
     return clean;
   }
 
@@ -210,16 +323,20 @@ export class Answers {
    * ===================================================================== */
 
   /** R12: a later module's rule service, once per name, at start. */
+  /** @param {unknown} name @param {unknown} fn @returns {ListenerRefused | AnswersRefusal | {ok: true, service: string}} */
   registerRuleService(name, fn) {
     const bad = listenerRefusal(null, filled(name) ? name : "", fn);
     if (bad && bad.reason === "LISTENER_MALFORMED") return bad;
-    if (name in BUILT_IN_SERVICES || this.services.has(name))
-      return refusal("RULE_SERVICE_EXISTS", `a rule service named ${name} is already held; the first stays`, { service: name });
-    this.services.set(name, fn);
-    return { ok: true, service: name };
+    /* a well-formed registration: a named module's function (membership's check above) */
+    const named = /** @type {string} */ (name), service = /** @type {RuleService} */ (fn);
+    if (named in BUILT_IN_SERVICES || this.services.has(named))
+      return refusal("RULE_SERVICE_EXISTS", `a rule service named ${named} is already held; the first stays`, { service: named });
+    this.services.set(named, service);
+    return { ok: true, service: named };
   }
 
   /** J1 (2): the administrator's switch for the rule services. */
+  /** @param {{on?: unknown, by?: unknown}} [act] @returns {NotAnAdmin | {ok: true, on: boolean}} */
   ruleServicesSwitch({ on = null, by = null } = {}) {
     const m = S.memberOf(by);
     if (!m || !this.membership.isAdministrator(m)) return notAnAdmin(by ?? null, "switching the rule services");
@@ -230,6 +347,7 @@ export class Answers {
   /** R7 (K5131): whether the rule services are on, for any signed-in member (the control plane's class gate admits the
    *  caller), so a screen draws their control only while on. A read: writes nothing; the services stay off until the
    *  administrator's switch (K1505 (14)). */
+  /** @returns {{ok: true, on: boolean}} */
   ruleServicesState() {
     return { ok: true, on: this.record.getSetting(RULE_SERVICES_SETTING) === true };
   }
@@ -238,23 +356,30 @@ export class Answers {
    *  under. Non-mutating; never throws. (R35; K3089) `use` (`ask` or `draft`; absent or any other: `ask`) opens the
    *  grant's read log with it when this is the grant's first read, so a draft grant first read by `op=rule` is scrubbed
    *  as a draft (R30); a log already open keeps the use it opened with. */
+  /** @param {{service?: unknown, args?: unknown, viewer?: unknown, at?: unknown, grant?: unknown, use?: unknown}} [asked]
+   *  @returns {Promise<AnswersRefusal | RuleAnswered | HeldRule>} */
   async ruleAnswer({ service = null, args = null, viewer = null, at = null, grant = null, use = "ask" } = {}) {
     if (this.record.getSetting(RULE_SERVICES_SETTING) !== true)
       return refusal("RULE_SERVICES_OFF", localize("answers.index.the_rule_services_are_switched", "the rule services are switched off in your team's Civicsmith"));
-    const fn = BUILT_IN_SERVICES[service] || this.services.get(service);
-    if (typeof fn !== "function" || !Object.hasOwn(BUILT_IN_SERVICES, service) && !this.services.has(service))
+    const fn = BUILT_IN_SERVICES[String(service)] || (typeof service === "string" ? this.services.get(service) : undefined);
+    if (typeof fn !== "function" || !Object.hasOwn(BUILT_IN_SERVICES, String(service)) && !this.services.has(/** @type {string} */ (service)))
       return refusal("RULE_SERVICE_UNKNOWN", `no rule service is named ${service}`, { service: service ?? null });
     const asOf = filled(at) ? at : this.now();
-    const ctx = { viewer, at: asOf, dep: (n) => this.dep(n), view: () => this.view() };
+    /** @type {RuleContext} */
+    const ctx = { viewer: /** @type {string | null} the stamp as handed in */ (viewer), at: asOf, dep: this.depOf,
+                  view: () => this.view() };
+    /** @type {unknown} */
     let r;
     try { r = await fn(plain(args) ? args : {}, ctx); }
-    catch (e) { r = notHeld("meaning", `the service failed: ${String(e && e.message || e).slice(0, 200)}`); }
-    if (!plain(r)) r = notHeld("meaning", "the service gave no answer");
-    const answer = r.not_held ? { ok: true, service, not_held: r.not_held }
-      : { ok: true, service, value: r.value ?? null, basis: r.basis ?? null, grade: r.grade ?? null, status: r.status ?? null,
-          label: r.label ?? null, as_of: asOf,
-          ...(r.quote_only !== undefined ? { quote_only: r.quote_only } : {}), ...(r.limits ? { limits: r.limits } : {}) };
-    const log = grant ? this.#logFor(grant, viewer, RULE_USES.includes(use) ? use : "ask") : null;
+    catch (e) { r = notHeld("meaning", `the service failed: ${thrownText(e).slice(0, 200)}`); }
+    /** @type {{[key: string]: unknown}} */
+    const got = plain(r) ? r : notHeld("meaning", "the service gave no answer");
+    /** @type {RuleAnswered} */
+    const answer = got.not_held ? { ok: true, service, not_held: got.not_held }
+      : { ok: true, service, value: got.value ?? null, basis: got.basis ?? null, grade: got.grade ?? null, status: got.status ?? null,
+          label: got.label ?? null, as_of: asOf,
+          ...(got.quote_only !== undefined ? { quote_only: got.quote_only } : {}), ...(got.limits ? { limits: got.limits } : {}) };
+    const log = grant ? this.#logFor(grant, viewer, typeof use === "string" && RULE_USES.includes(use) ? use : "ask") : null;
     if (log) return log.addRule(scrubRead(answer, this.hidden(viewer, log.use)), asOf);
     return answer;
   }
@@ -270,17 +395,20 @@ export class Answers {
    *  (`AI_KEPT_AWAY`, `PROJECT_AI_KEPT_AWAY`, `AI_USE_SWITCHED_OFF`, `NO_ACCOUNT`, `AI_LIMIT_REACHED`, ...). A limit that
    *  cannot be judged, or an account that cannot be read, refuses with no row (`LIMITS_UNREADABLE`,
    *  `ACCOUNT_UNREADABLE`: the deployment's fault, fail closed). Writes nothing; never throws. */
+  /** @param {{member?: unknown, project?: unknown, at?: unknown, kind?: unknown}} [asked]
+   *  @returns {Promise<AnswersRefusal | PlainRefusal | OwnerAnswer | {ok: true, account: OwnerAnswer, owner: string}>} */
   async askAccount({ member = null, project = null, at = null, kind = null } = {}) {
     /* (K2508) `kind`: `ask` when absent, or `draft` for a draft; any other is refused as ai-accounts R3 refuses an act
        not the member's own (`NOT_YOUR_ACCOUNT`, its row, ai-accounts R33), before any account is read */
     const use = kind === null || kind === undefined ? "ask" : kind;
-    if (!ASK_ACCOUNT_KINDS.includes(use)) {
+    if (typeof use !== "string" || !ASK_ACCOUNT_KINDS.includes(use)) {
       const r = AI_ACCOUNT_CHECKS.NOT_YOUR_ACCOUNT;
       return { ok: false, reason: "NOT_YOUR_ACCOUNT", code: "NOT_YOUR_ACCOUNT", check: r.check, translation: r.translation,
                detail: `an ask's account is read for an ask or a draft only, not for '${String(use).slice(0, 40)}'. Nothing was used.` };
     }
-    const accounts = this.dep("accounts");
+    const accounts = this.depOf("accounts");
     const act = { kind: use, member, ...(project !== null && project !== undefined ? { project } : {}) };
+    /** @type {OwnerAnswer | null} */
     let account = null;
     try { account = accounts && typeof accounts.accountFor === "function" ? await accounts.accountFor({ member, act }) : null; }
     catch { account = null; }
@@ -288,7 +416,8 @@ export class Answers {
       return account && account.ok === false ? account
         : { ok: false, reason: "ACCOUNT_UNREADABLE", detail: "the account that would serve this ask could not be read; nothing was used" };
     const owner = S.ownerOf(account, member);
-    const check = this.dep("useCheck");
+    const check = this.depOf("useCheck");
+    /** @type {OwnerAnswer | null | undefined} */
     let limit;
     try { limit = typeof check === "function" ? await check({ owner, member: S.memberOf(member) ?? member, use,
                                                                 at: filled(at) ? at : this.now() }) : undefined; }
@@ -304,6 +433,7 @@ export class Answers {
    * ===================================================================== */
 
   /** R4 over the grant's own read log, counted (R13). */
+  /** @param {{answer?: unknown, grant?: unknown, viewer?: unknown, mode?: unknown}} [asked] @returns {Checked | Malformed} */
   check({ answer = null, grant = null, viewer = null, mode = "ask" } = {}) {
     const log = this.readLog(grant);
     const r = checkAnswer(answer, { readLog: log.viewer === viewer ? log : null, viewer });
@@ -314,15 +444,17 @@ export class Answers {
 
   /** R13: adds to the counts per local day of the group's jurisdiction and per mode. Carries no member, viewer,
    *  question, address or answer text. */
+  /** @param {{outcome?: unknown, codes?: unknown, mode?: unknown, at?: unknown}} [counted]
+   *  @returns {PlainRefusal | {ok: true, day: string, mode: string}} */
   countAsk({ outcome = null, codes = [], mode = "ask", at = null } = {}) {
-    if (!["answered", "refused"].includes(outcome) || !ASK_MODES.includes(mode)) return { ok: false, reason: "BAD_TALLY",
+    if (outcome !== "answered" && outcome !== "refused" || typeof mode !== "string" || !ASK_MODES.includes(mode)) return { ok: false, reason: "BAD_TALLY",
       detail: `outcome is answered or refused; mode is one of ${ASK_MODES.join(", ")}` };
     const when = filled(at) ? at : this.now();
     const zone = this.zone();
     const d = localDay(when.replace(/\.\d+Z$/, "Z"), zone || "UTC");
     const day = typeof d === "string" ? d : when.slice(0, 10);
     const list = (Array.isArray(codes) ? codes : []).filter(filled).map((c) => c.slice(0, 64));
-    const add = (kind, code) => this.sql.exec(`INSERT INTO answers_tallies (day, zone, mode, kind, code, n) VALUES (?,?,?,?,?,1)
+    const add = (/** @type {string} */ kind, /** @type {string} */ code) => this.sql.exec(`INSERT INTO answers_tallies (day, zone, mode, kind, code, n) VALUES (?,?,?,?,?,1)
       ON CONFLICT(day, mode, kind, code) DO UPDATE SET n = n + 1`, day, zone, mode, kind, code);
     this.record.transact(() => {
       if (outcome === "answered") { add("answered", ""); for (const c of list) add("withheld", c); }
@@ -333,12 +465,14 @@ export class Answers {
   }
 
   /** R13: the counts, to an administrator only. */
+  /** @param {{viewer?: unknown, from?: unknown, to?: unknown}} [asked]
+   *  @returns {NotAnAdmin | {ok: true, from: unknown, to: unknown, tallies: TallyRow[]}} */
   tallies({ viewer = null, from = null, to = null } = {}) {
     const m = S.memberOf(viewer);
     if (!m || !this.membership.isAdministrator(m)) return notAnAdmin(viewer ?? null, "reading the assistant's tallies");
     const lo = filled(from) ? from : "0000-00-00", hi = filled(to) ? to : "9999-99-99";
-    const rows = this.rows(`SELECT day, zone, mode, kind, code, n FROM answers_tallies WHERE day >= ? AND day <= ?
-                            ORDER BY day, mode, kind, code`, lo, hi);
+    const rows = /** @type {TallyRow[]} its own table */ (rowsOf({ answers_tallies: true }, this.sql, `SELECT day, zone, mode, kind, code, n FROM answers_tallies WHERE day >= ? AND day <= ?
+                            ORDER BY day, mode, kind, code`, lo, hi));
     return { ok: true, from: from ?? null, to: to ?? null, tallies: rows };
   }
 
@@ -347,6 +481,7 @@ export class Answers {
    * ===================================================================== */
 
   /** R19 (J1 (5)): the administrator's switch for the AI half of standing questions (off by default). */
+  /** @param {{on?: unknown, by?: unknown}} [act] @returns {NotAnAdmin | {ok: true, on: boolean}} */
   standingAiSwitch({ on = null, by = null } = {}) {
     const m = S.memberOf(by);
     if (!m || !this.membership.isAdministrator(m)) return notAnAdmin(by ?? null, "switching the standing questions' AI half");
@@ -355,59 +490,78 @@ export class Answers {
   }
 
   /** R19 (J1 (5)): the one module that calls the model for a standing question's new finds (K31's pattern). */
+  /** @param {unknown} module @param {unknown} fn @returns {ListenerRefused | {ok: true, module: unknown}} */
   registerStandingAnswerer(module, fn) {
     const bad = listenerRefusal(this.answerer, module, fn);
     if (bad) return bad;
-    this.answerer = { module, fn };
+    /* a well-formed registration: a named module's function (membership's check above) */
+    this.answerer = { module: /** @type {string} */ (module), fn: /** @type {Answerer} */ (fn) };
     return { ok: true, module };
   }
 
   /** R27 (N605; K1666): one listener per module, told `{question, due}` after a standing question is set or ended by
    *  its author, so `scheduler` re-arms R17's wake. Refused through `membership.listenerRefusal`. */
+  /** @param {unknown} module @param {unknown} fn @returns {ListenerRefused | {ok: true, module: unknown}} */
   onStandingSet(module, fn) {
     const bad = listenerRefusal(this.setListeners, module, fn);
     if (bad) return bad;
-    this.setListeners.push({ module, fn });
+    /* a well-formed registration: a named module's function (membership's check above) */
+    this.setListeners.push({ module: /** @type {string} */ (module), fn: /** @type {StandingListener} */ (fn) });
     return { ok: true, module };
   }
   /** R27: each listener once, after the act's transaction: at once outside one, or just after the outermost commits
    *  when the act runs inside another module's (`following` R25), never when that rolls back (`record-core` R66). One
    *  that throws never undoes the act, nor stops the others. Writes nothing. */
+  /** @param {string} question @param {string | null} due @returns {void} */
   tellStanding(question, due) {
     const tell = () => { for (const l of this.setListeners) { try { l.fn({ question, due }); } catch { /* the act stands (R27) */ } } };
     if (typeof this.record.afterCommit === "function") this.record.afterCommit(tell);
     else tell();
   }
 
+  /** @param {S.StandingSetArgs} [a] */
   standingQuestionSet(a) { return S.standingQuestionSet(this, a); }
+  /** @param {{id?: unknown, viewer?: unknown}} [a] */
   standingQuestionRead(a) { return S.standingQuestionRead(this, a); }
+  /** @param {{viewer?: unknown}} [a] */
   standingQuestionsOf(a) { return S.standingQuestionsOf(this, a); }
+  /** @param {{id?: unknown, author?: unknown}} [a] */
   standingQuestionEnd(a) { return S.standingQuestionEnd(this, a); }
+  /** @param {{id?: unknown, ends?: unknown, author?: unknown}} [a] */
   standingQuestionEndSet(a) { return S.standingQuestionEndSet(this, a); }
+  /** @param {string | null} [now] */
   standingDue(now) { return S.standingDue(this, now ?? this.now()); }
+  /** @param {string | null} [now] */
   standingWake(now) { return S.standingWake(this, now ?? this.now()); }
+  /** @param {unknown} [now] */
   standingTick(now) { return S.standingTick(this, now ?? this.now()); }
+  /** @param {{member?: unknown, after?: unknown, limit?: unknown}} [a] */
   standingAnswersFor(a) { return S.standingAnswersFor(this, a); }
 }
 
 /* One instance per host (R23: the tables are declared once). */
+/** @type {WeakMap<object, Answers>} */
 const instances = new WeakMap();
 
-/** The module's instance for a host: created on the first call with `deps`, its tables made and declared. */
+/** The module's instance for a host: created on the first call with `deps`, its tables made and declared.
+ *  @param {AnswersContext} host @param {AnswersDeps | null} [deps] @returns {Answers}
+ *  @throws {Error} when its tables cannot be declared */
 export function answersOf(host, deps) {
-  const storage = host && host.storage ? host.storage : host;
+  /* the host's storage; a bare storage handed in is its own (the code reads both; the domain stated is the context) */
+  const storage = /** @type {AnswersStorage} */ (host && host.storage ? host.storage : host);
   let a = instances.get(storage);
   if (!a) {
     const d = deps || {};
     const record = d.record || recordOf(host);
     const membership = d.membership || membershipOf(host, { record });
+    /** @type {UseCheck} */
     const useCheck = d.useCheck || ((x) => aiUseOf(host, { record, membership }).useCheck(x));
     /* T48-36: ai-accounts' one instance on this host, reached lazily (credentials' factory creates it first, with the
        seal secret, at the composition root) */
     const accounts = d.accounts || (() => aiAccountsOf(host, { record, membership }));
     a = new Answers({ ...d, storage: d.storage || storage, record, membership, useCheck, accounts });
     instances.set(storage, a);
-    const declared = record.declareTable("answers", ANSWERS_TABLES);
+    const declared = record.declareTable("answers", [...ANSWERS_TABLES]);
     if (!declared || declared.ok === false) throw new Error(`answers' tables could not be declared: ${JSON.stringify(declared)}`);
   }
   return a;

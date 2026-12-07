@@ -6,6 +6,15 @@
  * `scrubRead` is R2: a read made under a grant never answers, names or counts a member's declared tie (`MTI-`), the
  * link from a source to a person, or a row of a project hidden from the asking member. Pure over its predicate. */
 
+/** One entry of the asking scope: its op as the plane routes it, the module whose read it is, and its ruling.
+ *  @typedef {{readonly op: string, readonly owner: string, readonly ruling: string}} ScopeEntry */
+/** A record read member by member, each member unknown until it is checked. @typedef {{[key: string]: unknown}} ReadRecord */
+/** What a read answers when the whole answer is about something removed (R2). @typedef {{ok: true, found: false}} NotFound */
+/** Whether an id names a held bundle the asking member may not see. @typedef {(id: string) => unknown} HiddenTest */
+/** One node scrubbed: dropped whole, or kept with the rows removed from its lists counted.
+ *  @typedef {{drop: true} | {drop: false, value: unknown, removed: number}} Scrubbed */
+
+/** @param {string} op @param {string} owner @param {string} ruling @returns {ScopeEntry} */
 const e = (op, owner, ruling) => Object.freeze({ op, owner, ruling });
 
 /** R1: the asking scope, sorted by op, each op named as the plane routes it (N580; K1603, K1609), so the list equals
@@ -42,7 +51,7 @@ export const ASK_SCOPE = Object.freeze([
 
 const OPS = new Set(ASK_SCOPE.map((x) => x.op));
 
-/** R1: whether an op is in the asking scope. Pure; never throws. */
+/** R1: whether an op is in the asking scope. Pure; never throws. @param {unknown} op @returns {boolean} */
 export function askAdmits(op) {
   return typeof op === "string" && OPS.has(op);
 }
@@ -54,19 +63,24 @@ export function askAdmits(op) {
  *  N669, K2200, K2201) A translation draft is the exception: it reads nothing of the record, the asking scope included
  *  (`run-rules` R22). `kind` is the draft's kind as `run-rules`' `DRAFT_KINDS` names it, `own_words` when absent; any
  *  kind but `own_words` reads nothing (fail closed). Pure; never throws. */
+/** @param {unknown} op @param {unknown} [kind] @returns {boolean} */
 export function draftAdmits(op, kind = "own_words") {
   return kind === "own_words" && askAdmits(op);
 }
 
 const ID = /^[A-Z]{2,6}-\d{4}-[A-Za-z0-9-]+$/;
+/** @param {string} s @returns {boolean} */
 const isTie = (s) => /^MTI-\d{4}-/.test(s);
+/** @param {unknown} s @returns {boolean} */
 const isSource = (s) => typeof s === "string" && /^SRC-\d{4}-/.test(s);
 /** Keys whose number counts the rows of a list beside them (R2: a count counts none of the rows removed). */
 const COUNT_KEYS = ["count", "total", "n", "resolution_count", "defect_count", "never_looked_count", "recandidate_count",
                     "alias_count"];
+/** @param {unknown} v @returns {v is ReadRecord} */
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
-/** A row the scrub removes: it names a tie, is a source-to-person link, or names a hidden bundle. */
+/** A row the scrub removes: it names a tie, is a source-to-person link, or names a hidden bundle.
+ *  @param {ReadRecord} obj @param {(id: string) => boolean} hidden @returns {boolean} */
 function tainted(obj, hidden) {
   if (isSource(obj.source) && obj.person !== undefined) return true;
   for (const v of Object.values(obj)) {
@@ -75,24 +89,31 @@ function tainted(obj, hidden) {
   return false;
 }
 
-function scrubNode(node, hidden) {
-  if (Array.isArray(node)) {
-    let removed = 0;
-    const out = [];
-    for (const x of node) {
-      if (typeof x === "string") {
-        if (ID.test(x) && (isTie(x) || hidden(x))) { removed++; continue; }
-        out.push(x);
-      } else if (plain(x) || Array.isArray(x)) {
-        const r = scrubNode(x, hidden);
-        if (r.drop) { removed++; continue; }
-        out.push(r.value);
-      } else out.push(x);
-    }
-    return { drop: false, value: out, removed };
+/** A list scrubbed: never dropped whole, its removed rows counted.
+ *  @param {unknown[]} node @param {(id: string) => boolean} hidden @returns {{drop: false, value: unknown[], removed: number}} */
+function scrubList(node, hidden) {
+  let removed = 0;
+  /** @type {unknown[]} */
+  const out = [];
+  for (const x of node) {
+    if (typeof x === "string") {
+      if (ID.test(x) && (isTie(x) || hidden(x))) { removed++; continue; }
+      out.push(x);
+    } else if (plain(x) || Array.isArray(x)) {
+      const r = scrubNode(x, hidden);
+      if (r.drop) { removed++; continue; }
+      out.push(r.value);
+    } else out.push(x);
   }
+  return { drop: false, value: out, removed };
+}
+
+/** @param {unknown} node @param {(id: string) => boolean} hidden @returns {Scrubbed} */
+function scrubNode(node, hidden) {
+  if (Array.isArray(node)) return scrubList(node, hidden);
   if (!plain(node)) return { drop: false, value: node, removed: 0 };
   if (tainted(node, hidden)) return { drop: true };
+  /** @type {ReadRecord} */
   const out = {};
   let removed = 0;
   for (const [k, v] of Object.entries(node)) {
@@ -101,24 +122,26 @@ function scrubNode(node, hidden) {
       if (r.drop) return { drop: true };
       out[k] = r.value;
     } else if (Array.isArray(v)) {
-      const r = scrubNode(v, hidden);
+      const r = scrubList(v, hidden);
       removed = Math.max(removed, r.removed);   /* two lists beside one count list the same rows */
       out[k] = r.value;
     } else out[k] = v;
   }
-  if (removed) for (const k of COUNT_KEYS) if (typeof out[k] === "number") out[k] = Math.max(0, out[k] - removed);
+  if (removed) for (const k of COUNT_KEYS) { const c = out[k]; if (typeof c === "number") out[k] = Math.max(0, c - removed); }
   return { drop: false, value: out, removed: 0 };
 }
 
 /** R2: the read's answer with every tie, source link and hidden row removed, and each count beside a list counting
  *  none of them. `hidden(id)` answers whether an id names a held bundle the asking member may not see. A read whose
  *  answer is itself about such a thing answers `{ok: true, found: false}`, as for nothing held. Never throws. */
+/** @template T @param {T} answer @param {HiddenTest} [hidden] absent hides nothing @returns {T | NotFound} */
 export function scrubRead(answer, hidden = () => false) {
   try {
-    const h = (id) => { try { return !!hidden(id); } catch { return true; } };
+    const h = (/** @type {string} */ id) => { try { return !!hidden(id); } catch { return true; } };
     if (!plain(answer) && !Array.isArray(answer)) return answer;
     const r = scrubNode(answer, h);
-    return r.drop ? { ok: true, found: false } : r.value;
+    /* the answer handed in, with rows removed: its own kind (R2, case 4: a value handed in through this module's item) */
+    return r.drop ? { ok: true, found: false } : /** @type {T} */ (r.value);
   } catch {
     return { ok: true, found: false };
   }
