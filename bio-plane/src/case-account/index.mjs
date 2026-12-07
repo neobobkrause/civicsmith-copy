@@ -102,7 +102,7 @@ export { reviewCommentBodyLines } from "./document.mjs";
  *  @property {AccountChecker | null} [checker]
  *  @property {Clock | null} [now] absent: the wall clock */
 /** What the constructor is made with: the deps, the storage and record-core, and the host the rest are reached on.
- *  @typedef {CaseAccountDeps & {storage: CaseAccountStorage, record: RecordCore, host: CaseAccountHost}} CaseAccountParts */
+ *  @typedef {CaseAccountDeps & {storage: CaseAccountStorage, record: RecordCore, host?: CaseAccountHost | null}} CaseAccountParts */
 
 /** Any value's members, read by name: what each key holds, unknown until read. @typedef {{[key: string]: unknown}} Members */
 /** A list whose items are unknown until read. @typedef {ReadonlyArray<unknown>} List */
@@ -351,14 +351,17 @@ function refusal(family, key, extra = {}) {
 }
 
 export class CaseAccount {
-  /** @type {{host: CaseAccountHost, membership: Membership | null, inquiry: Inquiry | null, runs: RunsReader | null,
+  /** @type {{host: CaseAccountHost | null, membership: Membership | null, inquiry: Inquiry | null, runs: RunsReader | null,
    *          disclosures: CaseDisclosures | null, roster: ProjectRoster | null, versions: BasisVersions | null,
    *          checker: AccountChecker | null}} */
   #deps;
 
+  /* `host` may be null and the parts `{}` (their defaults): each factory below takes the host as given, so its getter
+     reads it as `CaseAccountHost`, and the absent parts as `CaseAccountParts` — casts kept as they are, with no run-time
+     change, until the purpose that takes flaws decides the defaults. */
   /** @param {CaseAccountParts} [parts] */
   constructor({ storage, record, membership = null, host = null, inquiry = null, runs = null, disclosures = null,
-                roster = null, versions = null, checker = null, now = null } = {}) {
+                roster = null, versions = null, checker = null, now = null } = /** @type {CaseAccountParts} */ ({})) {
     /** @type {SqlHandle} */
     this.sql = storage.sql;
     /** @type {CaseAccountStorage} */
@@ -372,22 +375,22 @@ export class CaseAccount {
 
   /* The modules reached lazily: each is created on the same host on first use, unless a test passed its own. */
   /** @returns {Membership} */
-  get membership() { return this.#deps.membership ||= membershipOf(this.#deps.host, { record: this.record }); }
+  get membership() { return this.#deps.membership ||= membershipOf(/** @type {CaseAccountHost} */ (this.#deps.host), { record: this.record }); }
   /** @returns {Inquiry} */
-  get inquiry() { return this.#deps.inquiry ||= inquiryOf(this.#deps.host); }
+  get inquiry() { return this.#deps.inquiry ||= inquiryOf(/** @type {CaseAccountHost} */ (this.#deps.host)); }
   /* R1: the runs a draft names (ai-runs' `runFor`, as the proposer may see them). */
   /** @returns {RunsReader} */
-  get runs() { return this.#deps.runs ||= aiRunsOf(this.#deps.host); }
+  get runs() { return this.#deps.runs ||= aiRunsOf(/** @type {CaseAccountHost} */ (this.#deps.host)); }
   /* R6: `case-disclosures`, the one instance on this host (its R30). */
   /* (Its kind is left unstated until case-disclosures states its own code: its `accountJudged`'s parameters read as
      their `null` defaults, so a stated `CaseDisclosures` here would refuse every call.) */
-  get disclosures() { return this.#deps.disclosures ||= caseDisclosuresOf(this.#deps.host); }
+  get disclosures() { return this.#deps.disclosures ||= caseDisclosuresOf(/** @type {CaseAccountHost} */ (this.#deps.host)); }
   /* R13, R14: `project-roster`, the one instance on this host (its R23's `projectScope`). */
   /** @returns {ProjectRoster} */
-  get roster() { return this.#deps.roster ||= projectRosterOf(this.#deps.host, { record: this.record }); }
+  get roster() { return this.#deps.roster ||= projectRosterOf(/** @type {CaseAccountHost} */ (this.#deps.host), { record: this.record }); }
   /* R13: `basis-versions`, the one instance on this host (its R23's `noProjectConclusionOf`). */
   /** @returns {BasisVersions} */
-  get versions() { return this.#deps.versions ||= basisVersionsOf(this.#deps.host, { record: this.record }); }
+  get versions() { return this.#deps.versions ||= basisVersionsOf(/** @type {CaseAccountHost} */ (this.#deps.host), { record: this.record }); }
   /* R13: case-checker's `checkAccount` (its R24, pure), imported unless a test passes its own. */
   /** @returns {AccountChecker} */
   get checker() { return this.#deps.checker ||= { checkAccount }; }
@@ -1060,7 +1063,7 @@ export function caseAccountOf(host, deps) {
     c = new CaseAccount({ ...d, host, storage, record });
     instances.set(host, c);
     c.migrate();
-    record.declarePurge("case-account", CASE_ACCOUNT_TABLES);
+    record.declarePurge("case-account", [...CASE_ACCOUNT_TABLES]);
   }
   return c;
 }
