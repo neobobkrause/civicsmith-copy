@@ -42,14 +42,15 @@ import { word, localize } from "../setup-words/index.mjs";
  * R7: a derived-rebuildable table's rule.
  * @typedef {{owner: string, key: string[] | null, from: string[] | null, rebuild: string}} Rule
  */
+/** R7: a table declared `export: "never"`, named with no row. @typedef {{owner: string, table: string, classes: Classes, carried: "named", rows: null, pages: never[], why: string}} NamedTable */
+/** R7: a derived-rebuildable table, carried as its rule. @typedef {{owner: string, table: string, classes: Classes, carried: "rule", rows: null, pages: never[], rule: Rule}} RuleTable */
 /**
- * R7–R9: one declared table's entry in the manifest: named (`export: "never"`), its rule (derived-rebuildable), or its rows
- * in pages.
- * @typedef {{owner: string, table: string, classes: Classes, carried: "named", rows: null, pages: never[], why: string}
- *   | {owner: string, table: string, classes: Classes, carried: "rule", rows: null, pages: never[], rule: Rule}
- *   | {owner: string, table: string, classes: Classes, carried: "rows", admin_only?: true, held: boolean, key: string[],
- *      page_bound: {rows: number, bytes: number}, rows: number, pages: PageStatement[], tombstones: CarriedTombstone[]}} ManifestTable
+ * R7–R9: a table whose rows travel, in pages, with its tombstones.
+ * @typedef {{owner: string, table: string, classes: Classes, carried: "rows", admin_only?: true, held: boolean, key: string[],
+ *   page_bound: {rows: number, bytes: number}, rows: number, pages: PageStatement[], tombstones: CarriedTombstone[]}} RowsTable
  */
+/** R7–R9: one declared table's entry in the manifest: named (`export: "never"`), its rule (derived-rebuildable), or its
+ *  rows in pages. @typedef {NamedTable | RuleTable | RowsTable} ManifestTable */
 
 /** R8: the page bound, set from the measured paging cost (job record, T33-61). */
 export const PAGE_ROWS = 1000;

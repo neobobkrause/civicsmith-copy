@@ -11,10 +11,10 @@ import { textOf, inlineText } from "./fixture.mjs";
 export { ANN, OUT, BOSS, doc };
 export const NOW = "2026-10-06T00:00:00Z";
 
-/** A capture as people's world answers it: its digest. @typedef {{readonly captureSha: string}} Capture */
-/** A money party as money takes it. @typedef {{entity: string, as_written?: string}} Party */
-/** What `factOn` is asked with. @typedef {{kind?: string, from?: Party, to?: Party, amount?: string, concerns?: string[]}} FactArgs */
-/** One participant of an event: the entity and its role. @typedef {{entity: string, role: string}} Participant */
+/** A capture as people's world answers it: its digest. @typedef {{readonly captureSha: unknown}} Capture */
+/** A money party as money takes it: the entity, as people's world names it. @typedef {{entity: unknown, as_written?: string}} Party */
+/** What `factOn` is asked with. @typedef {{kind?: string, from?: Party, to?: Party, amount?: string, concerns?: unknown[]}} FactArgs */
+/** One participant of an event: the entity, as people's world names it, and its role. @typedef {{entity: unknown, role: string}} Participant */
 
 export function rich() {
   const w = peopleWorld();
