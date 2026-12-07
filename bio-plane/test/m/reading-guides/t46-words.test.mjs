@@ -11,15 +11,34 @@ import { READING_GUIDES_CHECKS, READING_GUIDES_WORDS, PROCEDURE_GUIDE_LABEL, GUI
 import { canonicalJson, sha256HexSync } from "../../../src/record-grammar/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
-import { world, row, item, ITEMS, ANN, BOB, MACHINE } from "./fixture.mjs";
+import { world, row, done, item, ITEMS, ANN, BOB, MACHINE } from "./fixture.mjs";
+/** @import { MintExhausted } from "../../../src/record-core/index.mjs" */
+/** @import { GuideRefusal, GuideRefusalCode } from "../../../src/reading-guides/checks.mjs" */
 
-const WORDS = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
-  import.meta.url), "utf8")).words;
+/** A value read from JSON, an object: its fields, of no known kind. @typedef {{readonly [field: string]: unknown}} Fields */
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** One of READING_GUIDES_WORDS' keys. @param {string} k @returns {k is keyof typeof READING_GUIDES_WORDS} */
+const isWordKey = (k) => Object.hasOwn(READING_GUIDES_WORDS, k);
+/** A count of rows, as `w.count` answers it. @param {unknown} v @returns {number} */
+const num = (v) => (typeof v === "number" ? v : assert.fail(`a count, not ${String(v)}`));
+/** An act's answer where it refused: the test fails, showing what it answered, where it did not.
+ *  @param {{ok: true} | GuideRefusal | MintExhausted} r @returns {GuideRefusal} */
+const refusalOf = (r) => (r.ok || r.reason === "MINT_EXHAUSTED" ? assert.fail(JSON.stringify(r)) : r);
+
+const FILE = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
+  import.meta.url), "utf8"));
+/** words.json's words, each of no known kind until read. */
+const WORDS = isFields(FILE) && isList(FILE.words) ? FILE.words : assert.fail("words.json holds a list of words");
+/** @param {string} key @returns {Fields} */
 const word = (key) => {
-  const w = WORDS.find((x) => x.key === key);
+  const w = WORDS.find(/** @param {unknown} x @returns {x is Fields} */ (x) => isFields(x) && x.key === key);
   assert.ok(w, `words.json holds ${key}`);
   return w;
 };
+/** @param {string} key */
 const en = (key) => word(key).en;
 
 const LABEL_KEY = "guide.procedure.legalinfo";
@@ -38,7 +57,8 @@ test("R14 every refusal row reads words.json's refusal.<CODE> by key from READIN
     "no row's check or where moved");
   for (const [code, r] of rows) {
     assert.deepEqual(Object.keys(r).sort(), ["check", "translation", "where"], code);
-    assert.equal(r.translation, READING_GUIDES_WORDS[`refusal.${code}`], `${code} reads refusal.${code}`);
+    const key = `refusal.${code}`;
+    assert.equal(r.translation, isWordKey(key) ? READING_GUIDES_WORDS[key] : undefined, `${code} reads refusal.${code}`);
     assert.equal(r.translation, en(`refusal.${code}`), code);
     assert.match(r.translation, /Nothing was written\.$|Nothing was sent\.$/, `${code} still says nothing was written or sent`);
   }
@@ -47,7 +67,7 @@ test("R14 every refusal row reads words.json's refusal.<CODE> by key from READIN
 test("R14 the family's order and count unmoved; every row's words are the design's, none a copy kept beside them", () => {
   assert.deepEqual(Object.values(READING_GUIDES_CHECKS).map((r) => r.check),
     Array.from({ length: 19 }, (_, i) => `C-144.${i + 1}`));
-  for (const code of Object.keys(READING_GUIDES_CHECKS)) assert.ok(WORDS.some((w) => w.key === `refusal.${code}`), `words.json holds refusal.${code}`);
+  for (const code of Object.keys(READING_GUIDES_CHECKS)) assert.ok(WORDS.some((w) => isFields(w) && w.key === `refusal.${code}`), `words.json holds refusal.${code}`);
 });
 
 test("R14 R13's label carries guide.procedure.legalinfo's words, read by that key (protected), never a copy; the key unchanged", () => {
@@ -65,6 +85,7 @@ test("R14 R13's label carries guide.procedure.legalinfo's words, read by that ke
 });
 
 const STEPS = [{ route: "Write to the Town Clerk", citation: "P.E.B.L. § 9(1)" }];
+/** @param {{ok: boolean, reason?: unknown, code?: unknown, check?: unknown, translation?: unknown, detail?: unknown}} r @param {GuideRefusalCode} code */
 const answers = (r, code) => {
   row(r, code);
   assert.equal(r.translation, en(`refusal.${code}`), code);
@@ -73,18 +94,20 @@ const answers = (r, code) => {
 test("R14 GUIDE_KIND_UNKNOWN is answered by the acts with words.json's sentence, behaviour unmoved: refused, nothing written, beside its control", () => {
   const w = world();
   const a = world({ slug: "group-a" });
-  const offer = a.g.guideOffer({ guide: a.groupGuide(), by: ANN });
+  const offer = done(a.g.guideOffer({ guide: a.groupGuide(), by: ANN }));
   const o = JSON.parse(offer.bytes);
+  if (!isFields(o)) return assert.fail(offer.bytes);
   const before = ["reading_guides", "reading_guide_history", "reading_guide_proposals"].map((t) => w.count(t)).join();
   /* a reading guide's kind not a document kind; a procedure guide's not an action kind of the view; a purpose neither */
-  const reading = w.g.guideDraft({ kind: "court_order", items: ITEMS, by: ANN });
+  const reading = refusalOf(w.g.guideDraft({ kind: "court_order", items: ITEMS, by: ANN }));
   answers(reading, "GUIDE_KIND_UNKNOWN");
   assert.equal(reading.kind, "court_order");
   assert.equal(reading.detail, localize("reading-guides.index.a_reading_guide_is_for", "a reading guide is for one of these kinds of document: {kinds}. Nothing was written.", { kinds: GUIDE_KINDS.join(", ") }));
-  const proc = w.g.guideDraft({ kind: "staff_report", purpose: "procedure", items: STEPS, by: ANN });
+  const proc = refusalOf(w.g.guideDraft({ kind: "staff_report", purpose: "procedure", items: STEPS, by: ANN }));
   answers(proc, "GUIDE_KIND_UNKNOWN");
-  assert.ok(proc.detail.includes(combine(["test-port-ellery"]).view.action_kinds.map((x) => x.kind).join(", ")), "it names the view's action kinds");
-  const purpose = w.g.guideDraft({ kind: "bylaw_complaint", purpose: "rules", items: STEPS, by: ANN });
+  const actionKinds = combine(["test-port-ellery"]).view?.action_kinds ?? assert.fail("the view names its action kinds");
+  assert.ok(proc.detail.includes(actionKinds.map((x) => x.kind).join(", ")), "it names the view's action kinds");
+  const purpose = refusalOf(w.g.guideDraft({ kind: "bylaw_complaint", purpose: "rules", items: STEPS, by: ANN }));
   answers(purpose, "GUIDE_KIND_UNKNOWN");
   assert.deepEqual([purpose.kind, purpose.purpose], ["bylaw_complaint", "rules"]);
   answers(w.g.guidePropose({ kind: "nope", items: ITEMS, run: "R", by: MACHINE }), "GUIDE_KIND_UNKNOWN");
@@ -100,7 +123,7 @@ test("R14 GUIDE_KIND_UNKNOWN is answered by the acts with words.json's sentence,
 
 test("R14 GUIDE_ITEM_UNSOURCED is answered by the check and the acts with words.json's sentence, behaviour unmoved: refused naming the item, nothing written, beside its control", () => {
   const unsourced = [STEPS[0], { route: "Ask the Selectboard to hear it" }];
-  const c = checkGuide(unsourced, "procedure");
+  const c = refusalOf(checkGuide(unsourced, "procedure"));
   answers(c, "GUIDE_ITEM_UNSOURCED");
   assert.equal(c.item, 1);
   assert.equal(c.detail, localize("reading-guides.check.item_v1_of_a_procedure", "item {v1} of a procedure guide names no citation for its route. Nothing was written.", { v1: "2" }));
@@ -108,7 +131,7 @@ test("R14 GUIDE_ITEM_UNSOURCED is answered by the check and the acts with words.
   answers(w.g.guideDraft({ kind: "bylaw_complaint", purpose: "procedure", items: unsourced, by: ANN }), "GUIDE_ITEM_UNSOURCED");
   answers(w.g.guidePropose({ kind: "bylaw_complaint", purpose: "procedure", items: unsourced, run: "R", by: MACHINE }),
     "GUIDE_ITEM_UNSOURCED");
-  assert.equal(w.count("reading_guides") + w.count("reading_guide_proposals") + w.count("reading_guide_history"), 0, "nothing written");
+  assert.equal(num(w.count("reading_guides")) + num(w.count("reading_guide_proposals")) + num(w.count("reading_guide_history")), 0, "nothing written");
   /* the control: the same items, each route cited, land */
   const cited = [STEPS[0], { route: "Ask the Selectboard to hear it", citation: "P.E.B.L. § 9(2)" }];
   assert.equal(checkGuide(cited, "procedure").ok, true);
@@ -133,12 +156,12 @@ test("R14 R11 R12 DEC-221: every row, word, label and refusal this module answer
   assert.match(GUIDE_PROPOSAL_STATES.machine_proposed, /labeled as machine work/);
   /* each refusal as answered at the interface, its detail included */
   const n = world({ slug: null });
-  const slug = n.g.guideOffer({ guide: n.groupGuide(), by: ANN });
+  const slug = refusalOf(n.g.guideOffer({ guide: n.groupGuide(), by: ANN }));
   row(slug, "GUIDE_NO_GROUP_SLUG");
   assert.equal(slug.detail, localize("reading-guides.index.no_team_slug_is_recorded", "no team slug is recorded, so an offer cannot be labeled. Nothing was sent."));
   const w = world();
-  const kind = w.g.guideDraft({ kind: "court_order", items: ITEMS, by: ANN });
+  const kind = refusalOf(w.g.guideDraft({ kind: "court_order", items: ITEMS, by: ANN }));
   row(kind, "GUIDE_KIND_UNKNOWN");
   for (const r of [slug, kind]) assert.doesNotMatch(`${r.translation} ${r.detail}`, BRITISH);
-  assert.doesNotMatch(w.g.guidePropose({ kind: "policy", items: ITEMS, run: "R", by: MACHINE }).label.says, BRITISH);
+  assert.doesNotMatch(done(w.g.guidePropose({ kind: "policy", items: ITEMS, run: "R", by: MACHINE })).label.says, BRITISH);
 });
