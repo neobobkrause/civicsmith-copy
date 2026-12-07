@@ -19,7 +19,6 @@ import { biasOf } from "../../../src/bias/index.mjs";
 import { inquiryOf, inquiryFindings } from "../../../src/inquiry/index.mjs";
 import { standardsOf } from "../../../src/standards/index.mjs";
 import { captureOf } from "../../../src/capture/index.mjs";
-/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
 /** @import { Standards } from "../../../src/standards/index.mjs" */
 
@@ -44,14 +43,27 @@ import { captureOf } from "../../../src/capture/index.mjs";
  */
 /** A capture held as a file of an information bundle. @typedef {{path: string, text: string, sha: string}} Cap */
 /** A project's citation as `projMd` writes it: a target id, or the target with its status. @typedef {string | {target: string, status?: string | undefined}} ProjectCite */
-/** A dependent `onRaised`'s stand-in answers. @typedef {{bundle_id: string, ord: number, target: unknown}} Dependent */
+/**
+ * One leg's referent as inquiry's projection reports it on the promotion's answer (R12, R29): the leg, its content row,
+ * the extent's kind, whether the row was minted or carried, its standing and what was undetermined.
+ * @typedef {{ord: number, target: string, content_id: string, extent_kind: string, minted: boolean, carried: boolean,
+ *            stale?: boolean, undetermined?: unknown, [member: string]: unknown}} LegContent
+ */
+/** One finding as inquiry's check reports it on a refusal: its check row and what it says. @typedef {{check: string, code?: string, message?: string, [member: string]: unknown}} CheckFinding */
+/**
+ * A promotion's answer as these tests read it: promotion's own members, and those inquiry's registered check (a
+ * refusal's `findings`, `current`, `revision`) or projection (an acceptance's `content`, R39) joins to it.
+ * @typedef {{ok: boolean, reason?: string, code?: string, check?: string, translation?: string, detail?: string,
+ *            bundleId?: string, current?: unknown, revision?: unknown, findings?: CheckFinding[], content?: LegContent[],
+ *            [member: string]: unknown}} Promoted
+ */
 
 /** @param {string | Uint8Array} s @returns {string} */
 export const sha = (s) => createHash("sha256").update(typeof s === "string" ? Buffer.from(s, "utf8") : s).digest("hex");
 /* A value read where the code reads a member of it: absent (null or undefined), it throws the TypeError the read itself
    would throw; present, it is handed back narrowed. No runtime change. */
-/** @template T @param {T | null | undefined} v @param {string} member @returns {T} */
-const present = (v, member) => {
+/** @template T @param {T | null | undefined} v @param {string} member the member the read names @returns {T} */
+export const present = (v, member) => {
   if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v} (reading '${member}')`);
   return v;
 };
@@ -213,7 +225,7 @@ export function world({ caseMembers = new Set(), published = null, group = "test
       return caps.map((c) => c.sha);
     },
     /** An inquiry, created through promotion (so inquiry's check and projection run).
-     *  @param {string} id @param {InquiryOpts} [opts] @returns {PromoteAnswer} */
+     *  @param {string} id @param {InquiryOpts} [opts] @returns {Promoted} */
     inquiry(id, opts = {}) {
       const r = w.promote(id, inquiryMd(id, opts), null, opts.pkg);
       if (!r.ok) throw new Error(`fixture inquiry refused: ${JSON.stringify(r).slice(0, 600)}`);
@@ -221,7 +233,7 @@ export function world({ caseMembers = new Set(), published = null, group = "test
     },
     /** A promotion of `text` as `id`'s bundle.md over its head (or a creation); `extra` joins the package.
      *  @param {string} id @param {string} text @param {string | null} [base] @param {{[member: string]: unknown} | undefined} [extra]
-     *  @returns {PromoteAnswer} */
+     *  @returns {Promoted} */
     promote(id, text, base = undefined, extra = {}) {
       const head = record.head(id);
       const b = base === undefined ? (head ? head.bundleSha : null) : base;
