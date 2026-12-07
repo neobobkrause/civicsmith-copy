@@ -57,13 +57,45 @@ export { CASEFILE_SENTENCES } from "./casefile-words.mjs";
 import { delivererOf } from "../deliverer.mjs";
 import { PUBLIC_READ_NAME, PUBLIC_READ_PARAM, PUBLIC_READ_OWN_OPS, PUBLIC_READ_RESERVED_PARAMS,
          DOCKET_FEED_MEDIA_TYPE } from "./reads.mjs";
+/** @import { RecordCore, SqlHandle, JsonValue } from "../record-core/index.mjs" */
+/** @import { FrontMap } from "../record-grammar/frontmatter.mjs" */
+/** @import { Publication } from "../publication/index.mjs" */
+/** @import { Docket } from "../docket/index.mjs" */
+/** @import { ProjectRoster } from "../project-roster/index.mjs" */
+/** @import { Membership } from "../membership/index.mjs" */
+
+/**
+ * The Durable Object's storage, whose SQL reads `publication`'s tables under its R40.
+ * @typedef {{readonly sql: SqlHandle}} PublicReadStorage
+ */
+/**
+ * A host this module is reached on: its storage, which `publication`, `docket`, `record-core`, `project-roster` and
+ * `membership` are reached on too when they are not handed in.
+ * @typedef {{readonly storage: PublicReadStorage}} PublicReadHost
+ */
+/**
+ * What `publicReadOf` and `new PublicRead` take (see the module's head): each provider, or, for `record`, `roster` and
+ * `members`, a function that reaches it at the read (a throw there reads as the provider absent).
+ * @typedef {Object} PublicReadDeps
+ * @property {PublicReadStorage} [storage] default: the host's
+ * @property {Publication} [publication] default: `publicationOf(host)`
+ * @property {Docket} [docket] default: `docketOf(host)`
+ * @property {RecordCore | (() => RecordCore | null) | null} [record] default: `recordOf(host)`, reached at the read
+ * @property {ProjectRoster | (() => ProjectRoster | null) | null} [roster] default: `projectRosterOf(host)`, reached at the read
+ * @property {Membership | (() => Membership | null) | null} [members] default: `membershipOf(host)`, reached at the read
+ */
+/** R3, R19: a signed document's front matter and body. @typedef {{fm: FrontMap, body: string}} SignedParts */
+/** A refusal this module answers: its reason and the sentence that says why. @typedef {{ok: false, reason: string, detail: string}} PlainRefusal */
 
 /* CPDF-10: a column `publication` WROTE as JSON, read back; null rather than a throw on a malformed value. */
+/** @param {string | null | undefined} s @returns {unknown} */
 const safeJson = (s) => { try { return s == null ? null : JSON.parse(s); } catch { return null; } };
+/** @param {unknown} v @returns {string} */
 const str = (v) => (typeof v === "string" && v.trim() ? v.trim() : "");
 
 /* R3 (DEC-101, DEC-103), R19: a signed document's front matter and body, parsed once (record-grammar); null for no text
    or no front matter, so every reader below answers its own null. */
+/** @param {{readonly text?: unknown} | null | undefined} doc @returns {SignedParts | null} */
 const signedParts = (doc) => {
   if (!doc || typeof doc.text !== "string") return null;
   try { const p = parseFrontmatter(doc.text); return p.data ? { fm: p.data, body: p.body } : null; }
@@ -80,24 +112,29 @@ export const LABEL_KEY_MARKED = "photo.obscured.label";
 export const LABEL_KEY_UNMARKED = "photo.published.label";
 export const LABEL_KEY_CLEANED = "document.cleaned.label";
 export const CLEANED_LABEL_AT_MARKER = word("document.cleaned.label");
+/** @param {{readonly marked?: unknown}} obscured @returns {string} */
 const photoKeyOf = (obscured) => (obscured.marked === true ? LABEL_KEY_MARKED : LABEL_KEY_UNMARKED);
+/** @param {{readonly kind?: unknown, readonly label?: unknown, readonly marked?: unknown}} obscured @returns {string} */
 const labelKeyOf = (obscured) => (obscured.kind === "document" ? LABEL_KEY_CLEANED
   : obscured.kind === "photo" ? photoKeyOf(obscured)
   : obscured.label === CLEANED_LABEL_AT_MARKER ? LABEL_KEY_CLEANED : photoKeyOf(obscured));
 /* R3: the `materials` and `material_attestations` blocks as signed (`case-grammar` R11, R12), each row carried as its copy
    also answering its `label_key` beside its label; a row without `obscured` gains nothing. */
+/** @param {FrontMap} fm */
 const keyedMaterialsOf = (fm) => {
   const read = materialsOf(fm);
   if (!read || !Array.isArray(read.materials)) return read;
   return { ...read, materials: read.materials.map((r) => (r.obscured != null ? { ...r, label_key: labelKeyOf(r.obscured) } : r)) };
 };
 /* R3 (DEC-103): the lens section of a signed body, from its head to the next `## ` heading, whole and as signed. */
+/** @param {unknown} body @returns {string | null} */
 const lensSection = (body) => {
   const lines = String(body ?? "").split(/\r\n|\n/);
   const at = lines.indexOf(LENS_HEAD);
   if (at < 0) return null;
-  let end = at + 1;
-  while (end < lines.length && !lines[end].startsWith("## ")) end++;
+  /* to the first `## ` line after the head, or to the end */
+  const next = lines.slice(at + 1).findIndex((line) => line.startsWith("## "));
+  const end = next < 0 ? lines.length : at + 1 + next;
   return lines.slice(at, end).join("\n").replace(/\s+$/, "");
 };
 /* R3 (DEC-103): what a document without the lens blocks says instead (R13: stated, never filled). */
@@ -105,43 +142,71 @@ export const LENS_FINGERPRINT_SENTENCE = word("public-read.edition_carries_lens"
 export const LENS_NONE_IN_FORCE_SENTENCE = word("public-read.edition_carries_lens_fingerprint");
 export const LENS_FINGERPRINT_UNDETERMINED_SENTENCE = word("public-read.edition_carries_lens_fingerprint_bias");
 /* R22: a grade as the signed front matter writes it: the YAML word `null` (or nothing) is no grade. */
+/** @param {unknown} g @returns {string | null} */
 const gradeOf = (g) => (typeof g === "string" && g.trim() && g.trim() !== "null" ? g.trim() : null);
+/** One entry of a map, its key and its value. @template V @param {string} key @param {V} value @returns {[string, V]} */
+const entryOf = (key, value) => [key, value];
+/** A value read from an object a provider hands back or `publication` stored, each member unknown until checked.
+ *  @typedef {{readonly [key: string]: unknown}} Fields */
+/** Whether a value's members may be read as an object's (an object, a list or a function).
+ *  @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => !!v && (typeof v === "object" || typeof v === "function");
+/** Whether a value is a list. @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** R18: a registered read's answer that is a promise, or anything else with a `then` to call. @typedef {PromiseLike<unknown>} ReadPromise */
+/** Whether a registered read answered a promise: a value with a `then` function (R2: the read's own answer, from a
+ *  function handed in through this module's own item). @param {unknown} v @returns {v is ReadPromise} */
+const isReadPromise = (v) => isFields(v) && typeof v.then === "function";
 /* R22 (DEC-112 (4)(1)): each member's standing, from the signed document only: its role (`case_roles`), the bar the
    document records (`required_strength`, an undeclared bar is none) and its frozen pair (`case_strength`, per axis), handed
    to `case-grammar.standingOf`, the one spelling of the line. A document stating no member blocks answers null. */
+/**
+ * Answers a map from each member's finding id to `case-grammar`'s standing (its R15), in `case_roles:` order.
+ * @param {FrontMap | null | undefined} fm the signed case document's front matter
+ */
 export function standingsOf(fm) {
   if (!fm || !caseDocumentStatesMemberBlocks(fm)) return null;
-  const rs = fm.required_strength && typeof fm.required_strength === "object" ? fm.required_strength : null;
+  /* a list has no `declared`, so it reads as an undeclared bar, as before */
+  const rs = fm.required_strength && typeof fm.required_strength === "object" && !Array.isArray(fm.required_strength)
+    ? fm.required_strength : null;
   const declared = !!(rs && (rs.declared === true || rs.declared === "true"));
-  const bar = declared ? { capture: gradeOf(rs.capture), connection: gradeOf(rs.connection) } : null;
+  const bar = rs && declared ? { capture: gradeOf(rs.capture), connection: gradeOf(rs.connection) } : null;
   const rows = Array.isArray(fm.case_strength) ? fm.case_strength : [];
-  const out = new Map();
-  for (const r of Array.isArray(fm.case_roles) ? fm.case_roles : []) {
-    if (!r || typeof r !== "object" || typeof r.target !== "string") continue;
+  /* each role row naming a target, in order; a later row for the same target stands, as `Map.set` keeps it */
+  return new Map((Array.isArray(fm.case_roles) ? fm.case_roles : []).flatMap((r) => {
+    if (!r || typeof r !== "object" || Array.isArray(r) || typeof r.target !== "string") return [];
+    const target = r.target;
+    /** @type {{[axis: string]: string | null}} */
     const pair = {};
-    for (const s of rows) if (s && s.target === r.target && typeof s.axis === "string") pair[s.axis] = gradeOf(s.grade);
-    out.set(r.target, standingOf({ role: gradeOf(r.role), bar, pair }));
-  }
-  return out;
+    for (const s of rows)
+      if (s && typeof s === "object" && !Array.isArray(s) && s.target === target && typeof s.axis === "string") pair[s.axis] = gradeOf(s.grade);
+    return [entryOf(target, standingOf({ role: gradeOf(r.role), bar, pair }))];
+  }));
 }
+/** R39: the claim and falsifier the signed document states for one member. @typedef {{claim: string | null, falsifier: string | null}} CaseWords */
 /* R39 (C2): the words the signed case document states for each member's finding, `case_conclusions:` by target: its
    `claim` and its `falsifier`, a string with letters in it or null. Null for a document stating no member blocks. */
+/** @param {FrontMap | null | undefined} fm the signed case document's front matter @returns {Map<string, CaseWords> | null} */
 export function caseWordsOf(fm) {
   if (!fm || !caseDocumentStatesMemberBlocks(fm)) return null;
+  /** @param {unknown} v @returns {string | null} */
   const words = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
-  const out = new Map();
+  /** @type {Map<string, CaseWords>} */
+  const out = new Map([]);
   for (const r of Array.isArray(fm.case_conclusions) ? fm.case_conclusions : [])
-    if (r && typeof r === "object" && typeof r.target === "string")
+    if (r && typeof r === "object" && !Array.isArray(r) && typeof r.target === "string")
       out.set(r.target, { claim: words(r.claim), falsifier: words(r.falsifier) });
   return out;
 }
 /* R23: a text held by `publication`'s `publishedMaterialText` (its R57), whichever shape it answers in. */
-const heldText = (v) => (typeof v === "string" ? v : v && typeof v.text === "string" ? v.text : null);
+/** @param {unknown} v @returns {string | null} */
+const heldText = (v) => (typeof v === "string" ? v : isFields(v) && typeof v.text === "string" ? v.text : null);
 const HEX64 = /^[0-9a-f]{64}$/;
 /* R28 (K5148): the case-file kinds that are the grammar's scaffolding and hold no member material of their own: the criteria, and a finding's facts files (a finding's own bytes are its `finding` kind). */
 const SCAFFOLD_KINDS = new Set(["criteria", "grading_facts", "passages"]);
 /* R5 (T46; N906, K2832): a SHA-256 of 64 hexadecimal digits in upper or mixed case is read as its lowercase form, by
    the store as by the Worker, never refused for its case; anything else is answered as given. */
+/** @template V @param {V} v @returns {V | string} */
 const lowerSha = (v) => (typeof v === "string" && /^[0-9a-fA-F]{64}$/.test(v) ? v.toLowerCase() : v);
 /* R28 with R32 (K2145): a carried archive member's archives hold its bytes, so when an order withholds a material's
    `document` file, every `archive` and `container` file the case file carries under that material's ref (its record and
@@ -153,89 +218,138 @@ const lowerSha = (v) => (typeof v === "string" && /^[0-9a-fA-F]{64}$/.test(v) ? 
    falls back to the ref level (everything under `materials/<ref>/`), except another capture's own first-link record, which
    belongs to a document this order does not name. It may therefore over-withhold a sibling capture's outward chain and never
    under-withholds. A one-row `ref` and every `/1`-`/3` file keep the directory prefix rule as it was. */
+/** @param {unknown} manifest the case edition's manifest as `publication` holds it, read back */
 function withholdChains(withheld, manifest) {
-  const files = manifest && Array.isArray(manifest.files) ? manifest.files : [];
-  const entryOf = (f) => (f && typeof f.path === "string" ? caseFileEntryOf(f.path) : null);
+  const files = isFields(manifest) && isList(manifest.files) ? manifest.files : [];
+  /** @param {unknown} f */
+  const entryOf = (f) => (isFields(f) && typeof f.path === "string" ? caseFileEntryOf(f.path) : null);
   for (const d of files) {
-    if (!d || d.kind !== "document" || typeof d.path !== "string" || !withheld.has(d.sha256)) continue;
+    if (!isFields(d) || d.kind !== "document" || typeof d.path !== "string" || !withheld.has(d.sha256)) continue;
+    const path = d.path;
     const at = entryOf(d);
     const captured = at && at.kind === "document" && at.capture ? at : null;
-    const under = captured ? `materials/${captured.ref}/` : d.path.slice(0, d.path.lastIndexOf("/") + 1);
-    const siblings = captured ? new Set(files.map(entryOf).filter((e) => e && e.kind === "document" && e.ref === captured.ref && e.capture
-      && e.capture !== captured.capture).map((e) => e.capture)) : null;
+    const under = captured ? `materials/${captured.ref}/` : path.slice(0, path.lastIndexOf("/") + 1);
+    /* each other capture of the ref, in file order */
+    const siblings = captured ? new Set(files.map(entryOf).flatMap((e) => (e && e.kind === "document" && e.ref === captured.ref && e.capture
+      && e.capture !== captured.capture ? [e.capture] : []))) : null;
     const orders = withheld.get(d.sha256);
     for (const f of files) {
-      if (!f || (f.kind !== "archive" && f.kind !== "container") || typeof f.path !== "string" || !f.path.startsWith(under)) continue;
-      if (siblings && f.kind === "container") { const e = entryOf(f); if (e && siblings.has(e.member)) continue; }
+      if (!isFields(f) || (f.kind !== "archive" && f.kind !== "container") || typeof f.path !== "string" || !f.path.startsWith(under)) continue;
+      if (siblings && f.kind === "container") { const e = entryOf(f); if (e && e.member !== undefined && siblings.has(e.member)) continue; }
       const prev = withheld.get(f.sha256) || [];
       withheld.set(f.sha256, [...prev, ...orders.filter((o) => !prev.includes(o))]);
     }
   }
 }
 /* R21: the fixed address a case's docket is served at (its feed's is `op=docketfeed&case=`). */
+/** @param {string} caseId @returns {string} */
 export const docketAddress = (caseId) => `op=docketpublic&case=${encodeURIComponent(caseId)}`;
+/** @type {string} */
 export const LENS_NO_DOCUMENT_SENTENCE = word("public-read.signed_case_document");
 
+/**
+ * R28: a finding row withheld: its title not served, and the orders that withhold it, with the sentence saying so.
+ * @template R, O
+ * @typedef {R & {title: null, withheld: {orders: O[], detail: string}}} WithheldRow
+ */
 /* R28: a finding row whose bytes an order in force withholds: its id and hash stay (both public), its title, frozen
    from those bytes, is not served, and the withholding is stated with its orders. Unchanged when nothing withholds it. */
+/** @template {object} R @template O @param {R} row @param {O[] | null | undefined} orders @returns {R | WithheldRow<R, O>} */
 const withheldRow = (row, orders) => (orders && orders.length
   ? { ...row, title: null, withheld: { orders, detail: WITHHELD_SENTENCE } } : row);
 /* R28: a case edition row with its stamps, if any (`court_orders`); an edition withheld whole states no scope, bias
    acknowledgement (nor the other content keys named) and says why. Unchanged when the edition has no stamp. */
+/**
+ * @template {{readonly case_id?: unknown, readonly edition?: unknown}} R
+ * @template O
+ * @param {R} row
+ * @param {{readonly editions: {get(key: string): {readonly orders: O, readonly whole: unknown} | undefined}}} index what the orders in force withhold (`#withheldIndex`)
+ * @param {string[]} content the row's other content keys an edition withheld whole states as null
+ * @returns {R | (R & {court_orders: O}) | (R & {court_orders: O, withheld: {whole: true, detail: string}})}
+ */
 function withheldCase(row, index, content) {
   const w = index.editions.get(`${row.case_id}\u0000${Number(row.edition)}`);
   if (!w) return row;
   const out = { ...row, court_orders: w.orders };
   if (!w.whole) return out;
-  for (const k of ["scope", "bias_acknowledgement", ...content]) if (Object.hasOwn(out, k)) out[k] = null;
-  return { ...out, withheld: { whole: true, detail: WITHHELD_SENTENCE } };
+  /* each content key the row holds, stated null in its place */
+  const nulled = Object.fromEntries(["scope", "bias_acknowledgement", ...content].filter((k) => Object.hasOwn(out, k))
+    .map((k) => entryOf(k, null)));
+  return { ...out, ...nulled, withheld: { whole: true, detail: WITHHELD_SENTENCE } };
 }
 
 /* R31 (`publication` R72): what an edition answers of its criteria, as R53 froze them; never recomputed. */
+/** @type {string} */
 export const CRITERIA_NOT_RECORDED_SENTENCE = word("public-read.criteria_recorded_edition");
+/** @type {string} */
 export const CRITERIA_NOT_A_CASE_SENTENCE = word("public-read.case_states_criteria");
+/** R31: an edition's criteria, as frozen, or null and the sentence saying why. @typedef {{criteria: readonly unknown[]} | {criteria: null, criteria_detail: string}} EditionCriteria */
+/**
+ * @param {{readonly criteria?: unknown, readonly criteria_detail?: unknown}} state `publication`'s state of the edition (its R53)
+ * @param {unknown} theCase @param {boolean} whole @returns {EditionCriteria}
+ */
 function criteriaOf(state, theCase, whole) {
   if (!theCase) return { criteria: null, criteria_detail: CRITERIA_NOT_A_CASE_SENTENCE };
   if (whole) return { criteria: null, criteria_detail: WITHHELD_SENTENCE };
-  if (!Array.isArray(state.criteria))
+  if (!isList(state.criteria))
     return { criteria: null, criteria_detail: typeof state.criteria_detail === "string" && state.criteria_detail
       ? state.criteria_detail : CRITERIA_NOT_RECORDED_SENTENCE };
   return { criteria: state.criteria };
 }
 
 /* R26 (D275; `calc-grammar` R10): every calculation output is a computed fact, never a finding. */
+/** @type {"computed fact"} */
 export const COMPUTED_FACT = "computed fact";
+/** @type {string} */
 export const CALC_DISCLOSED_SENTENCE = word("public-read.calculation_agree_recomputed");
+/** @type {string} */
 export const CALC_UNDISCLOSED_SENTENCE = word("public-read.calculation_agree_recomputed_input");
+/** @type {string} */
 export const SHARE_NO_DENOMINATOR_SENTENCE = word("public-read.signed_document_states");
+/** @type {string} */
 export const TIMELINE_SENTENCE = word("public-read.timeline_case_document");
 /* R23: the SHA-256 of each input a `calculations:` row names (`case-grammar` R18: each input's name and hash), whether
    the row lists them as `[{name, sha256}]` or as `{name: sha256}`, in the row's order, each once. */
+/** @param {unknown} inputs @returns {string[]} */
 function inputHashes(inputs) {
-  const shas = Array.isArray(inputs) ? inputs.map((i) => (i && typeof i === "object" ? (i.sha256 ?? i.sha) : i))
-    : inputs && typeof inputs === "object" ? Object.values(inputs).map((i) => (i && typeof i === "object" ? (i.sha256 ?? i.sha) : i))
+  /** an input's hash: an object's `sha256` (else its `sha`), or the value itself @param {unknown} i */
+  const shaOf = (i) => (isFields(i) && typeof i === "object" ? (i.sha256 ?? i.sha) : i);
+  const shas = isList(inputs) ? inputs.map(shaOf)
+    : isFields(inputs) && typeof inputs === "object" ? Object.values(inputs).map(shaOf)
     : [];
   return [...new Set(shas.map((s) => String(s ?? "").toLowerCase()).filter((s) => HEX64.test(s)))];
 }
 /* R27: an item `case-grammar` R20 writes as placed nowhere. */
-const isNowhere = (when) => when === "nowhere" || !!(when && typeof when === "object" && when.nowhere === true);
+/** @param {unknown} when @returns {boolean} */
+const isNowhere = (when) => when === "nowhere" || !!(isFields(when) && typeof when === "object" && when.nowhere === true);
 /* R26: one output, as signed, with its denominator lifted beside it (`calc-grammar` R8: `ratio` and `share` carry
    `{numerator, denominator, value}`); a group's results are answered as signed, each element likewise. */
+/**
+ * R26: one output of a calculation as signed, a share's or ratio's numerator and denominator lifted beside it.
+ * @typedef {{result: unknown, numerator?: unknown, denominator?: unknown, denominator_detail?: string}} OutputValue
+ */
+/**
+ * R26: one output by its key, labeled a computed fact; a group's results each likewise.
+ * @typedef {{key: string, label: "computed fact"} & (OutputValue | {groups: (OutputValue & {label: "computed fact"})[]})} CalculationOutput
+ */
+/** @param {string} key @param {unknown} result @returns {CalculationOutput} */
 function outputOf(key, result) {
+  /** @param {unknown} v @returns {OutputValue} */
   const one = (v) => {
-    if (!v || typeof v !== "object" || Array.isArray(v)) return { result: v ?? null };
+    if (!isFields(v) || typeof v !== "object" || Array.isArray(v)) return { result: v ?? null };
     const share = Object.hasOwn(v, "numerator") || Object.hasOwn(v, "denominator") || v.op === "share" || v.op === "ratio";
     if (!share) return { result: v };
     return { result: v, numerator: v.numerator ?? null, denominator: v.denominator ?? null,
              ...(v.denominator == null ? { denominator_detail: SHARE_NO_DENOMINATOR_SENTENCE } : {}) };
   };
-  if (Array.isArray(result))
+  if (isList(result))
     return { key, groups: result.map((g) => ({ ...one(g), label: COMPUTED_FACT })), label: COMPUTED_FACT };
   return { key, ...one(result), label: COMPUTED_FACT };
 }
 
 /* R34 (T45; N883, N892 (d); Actions D16, D28d; v0.2 rule 21): the group's per-group fields, stated in words where they
    are undetermined or absent (R13): never a guess, never an unread stake read as none. */
+/** @type {"declared_stake"} */
 export const DECLARED_STAKE_SETTING = "declared_stake";
 export const GROUP_FIELDS_SENTENCE = word("public-read.group_public_identity");
 export const GROUP_IDENTITY_UNDETERMINED_SENTENCE = word("public-read.group_public_identity_undetermined");
@@ -243,25 +357,91 @@ export const STAKE_NONE_SENTENCE = word("public-read.group_declared_stake");
 export const STAKE_UNDETERMINED_SENTENCE = word("public-read.group_declared_stake_read");
 export const GROUP_FIELDS_CURRENT_SENTENCE = word("public-read.group_public_identity_declared");
 
+/**
+ * R8: the evidence-package block's function, handed the case edition answered and its findings' ids; what it answers is
+ * the registering module's own, carried as it is.
+ * @typedef {(args: {caseId: string | null, edition: unknown, findings: unknown[]}) => unknown} EvidenceBlockFn
+ */
+/** R8: the one evidence-package block registered. @typedef {{module: string, name: string, fn: EvidenceBlockFn}} EvidenceBlock */
+/**
+ * R8: the evidence package beside a published case: the registered block's answer under its name (or, when it threw,
+ * `{unavailable: true, detail}`), and the sentence saying where it comes from; no block when none is registered.
+ * @typedef {{blocks: {[name: string]: unknown}, detail: string}} EvidencePackage
+ */
+/** R18: the parameters a registered read is handed, each as the caller sent it. @typedef {Readonly<{[param: string]: string}>} PublicReadArgs */
+/** R18: a registered read; what it answers is the registering module's own, a promise or not. @typedef {(args: PublicReadArgs) => unknown} PublicReadFn */
+/** R18: one registered read. @typedef {{module: string, params: readonly string[], read: PublicReadFn}} RegisteredRead */
+/**
+ * R18: a registered read served: its answer as `result`, or its own refusal (`ok: false`) relayed with every field it
+ * carries, naming the read and its module.
+ * @typedef {{ok: true, read: string, module: string, result: unknown} | {readonly [field: string]: unknown, ok: false, read: string, module: string}} PublicReadAnswer
+ */
+/**
+ * R18 (C-98.10): no read of that name is registered; the row's `code`, `check` and `translation` from `./checks.mjs`.
+ * @typedef {{ok: false, reason: "PUBLIC_READ_NOT_REGISTERED", name: string, detail: string, readonly [field: string]: unknown}} PublicReadNotRegistered
+ */
+/** R34: the group's identity source, as registered. @typedef {{identity: () => unknown}} GroupIdentitySource */
+/**
+ * R34: the identity as the registered source answered it, each field exactly as answered (null where absent); `detail`
+ * its own sentence, when it states one.
+ * @typedef {{group: unknown, name: unknown, domain: unknown, domain_verified_at: unknown, detail: string | null}} GroupIdentity
+ */
+/**
+ * R36: the team's stake for one matter, `project-roster`'s (its R32), or undetermined where it cannot be read.
+ * @typedef {{stake: string, set_by: string | null, set_at: string | null, source: "project"}} MatterStake
+ */
+/**
+ * R34, R36: the group's per-group fields. The identity's four as its source answered them (all null when undetermined);
+ * `stake`, `record-core`'s setting `declared_stake` as held, `"undetermined"` where it cannot be read; `matter_stake`
+ * for the project asked, or null.
+ * @typedef {{group: unknown, name: unknown, domain: unknown, domain_verified_at: unknown,
+ *   stake: JsonValue | Readonly<{unreadable: true}>, detail: string, matter_stake: MatterStake | null}} GroupFields
+ */
+/** R8, R18, R34: a registration refused. @typedef {{ok: false, reason: "PROVIDER_MALFORMED" | "PROVIDER_DECLARED", detail: string, module?: string | null, problems?: string[], taken?: {name: string, module: string}[]}} RegistrationRefused */
+/**
+ * What `new PublicRead` takes: the storage whose SQL it reads, `publication` and `docket`, and, for `record`, `roster`
+ * and `members`, the provider or a function reaching it at the read (none: each read as absent).
+ * @typedef {Object} PublicReadParts
+ * @property {PublicReadStorage} storage
+ * @property {Publication} publication
+ * @property {Docket} docket
+ * @property {RecordCore | (() => RecordCore | null) | null} [record]
+ * @property {ProjectRoster | (() => ProjectRoster | null) | null} [roster]
+ * @property {Membership | (() => Membership | null) | null} [members]
+ */
+
 export class PublicRead {
+  /** @type {EvidenceBlock | null} */
   #evidenceBlock = null; // R8: {module, name, fn}, filled once
-  #publicReads = new Map(); // R18: name -> {module, params, read}, each name registered once
-  #originalsByEdition = new Map(); // R23 (T38): `case NUL edition` -> the originals of the material its signed document states as carried by copy
+  /** @type {Map<string, RegisteredRead>} */
+  #publicReads = new Map([]); // R18: name -> {module, params, read}, each name registered once
+  /** @type {Map<string, string[]>} */
+  #originalsByEdition = new Map([]); // R23 (T38): `case NUL edition` -> the originals of the material its signed document states as carried by copy
+  /** @type {GroupIdentitySource | null} */
   #groupIdentity = null; // R34: {identity}, filled once
+  /** @type {() => RecordCore | null} */
   #record; // R34: () => record-core, reached at the read
+  /** @type {() => ProjectRoster | null} */
   #roster; // R36: () => project-roster, reached at the read
+  /** @type {() => Membership | null} */
   #members; // R41: () => membership, reached at the read
 
-  constructor({ storage, publication, docket, record = null, roster = null, members = null } = {}) {
+  /** @param {PublicReadParts} parts */
+  constructor({ storage, publication, docket, record = null, roster = null, members = null }) {
+    /** @type {SqlHandle} the storage's SQL, over `publication`'s tables */
     this.sql = storage.sql;
+    /** @type {Publication} */
     this.publication = publication;
+    /** @type {Docket} */
     this.docket = docket;
     this.#record = typeof record === "function" ? record : () => record;
     this.#roster = typeof roster === "function" ? roster : () => roster;
     this.#members = typeof members === "function" ? members : () => members;
   }
 
+  /** The rows one statement reads from `publication`'s tables. @param {string} q @param {...unknown} a */
   #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
+  /** The first row one statement reads, or null. @param {string} q @param {...unknown} a */
   #one(q, ...a) { for (const r of this.sql.exec(q, ...a)) return r; return null; }
 
   /* ---------------------------------------------------------------- R36: the evidence-package block */
@@ -269,7 +449,11 @@ export class PublicRead {
   /** R8 (was `publication` R36): a later module fills, once at start, one evidence-package block: `fn({caseId, edition, findings})` answers
    *  the block `publishedCase` (R3) carries under `name` beside the case, computed at the read. `filings` fills the
    *  available-actions block (its R15). Nothing it answers enters the case's own bytes. A second registration is
-   *  refused `PROVIDER_DECLARED`, a malformed one `PROVIDER_MALFORMED`. */
+   *  refused `PROVIDER_DECLARED`, a malformed one `PROVIDER_MALFORMED`.
+   *  @param {unknown} module the registering module's name
+   *  @param {unknown} name the block's name: a lowercase letter, then up to 63 lowercase letters, digits or `_`
+   *  @param {unknown} fn the block's function, an `EvidenceBlockFn`
+   *  @returns {RegistrationRefused | {ok: true, module: string, name: string}} */
   registerEvidenceBlock(module, name, fn) {
     if (!str(module) || !/^[a-z][a-z0-9_]{0,63}$/.test(String(name ?? "")) || typeof fn !== "function")
       return { ok: false, reason: "PROVIDER_MALFORMED",
@@ -277,19 +461,26 @@ export class PublicRead {
     if (this.#evidenceBlock)
       return { ok: false, reason: "PROVIDER_DECLARED", module: this.#evidenceBlock.module,
                detail: `the evidence-package block is already registered by ${this.#evidenceBlock.module}` };
-    this.#evidenceBlock = { module: str(module), name: String(name), fn };
+    /* the module's own door (R2, a value handed in through its own item): a function, handed `EvidenceBlockFn`'s argument */
+    this.#evidenceBlock = { module: str(module), name: String(name), fn: /** @type {EvidenceBlockFn} */ (fn) };
     return { ok: true, module: this.#evidenceBlock.module, name: this.#evidenceBlock.name };
   }
 
   /* R8: the package's block for one answered case edition, computed at the read. A block that throws is stated as
      unavailable, never as absent; with none registered the package says it carries no such block. */
+  /**
+   * @param {string | null} caseId @param {unknown} edition
+   * @param {readonly {readonly bundle_id?: unknown}[]} findings the answered edition's findings
+   * @returns {EvidencePackage}
+   */
   #evidencePackage(caseId, edition, findings) {
     if (!this.#evidenceBlock)
       return { blocks: {}, detail: localize("public-read.index.no_module_provides_an_evidence", "no module provides an evidence-package block, so this package carries none; the evidence package is the published case edition itself") };
     const { name, module, fn } = this.#evidenceBlock;
+    /** @type {unknown} */
     let value;
     try { value = fn({ caseId, edition, findings: findings.map((f) => f.bundle_id) }); }
-    catch (e) { value = { unavailable: true, detail: localize("public-read.index.could_not_compute_this_block", "{module} could not compute this block: {error}", { module, error: String(e && e.message || e).slice(0, 200) }) }; }
+    catch (e) { value = { unavailable: true, detail: localize("public-read.index.could_not_compute_this_block", "{module} could not compute this block: {error}", { module, error: String((isFields(e) && e.message) || e).slice(0, 200) }) }; }
     return { blocks: { [name]: value ?? null },
              detail: localize("public-read.index.each_block_is_computed", "each block is computed at this read by the module that provides it ({module}); it is not in the case's signed bytes, and nothing of it is a claim the case makes", { module }) };
   }
@@ -300,7 +491,9 @@ export class PublicRead {
   /** R34: takes, once at start, the one source of the group's public identity: `identity()` answers it as
    *  `instance-setup`'s `groupIdentityPublic` does (its R10: `group`, `display_name`, `domain`, `domain_verified_at`).
    *  A second registration is refused `PROVIDER_DECLARED`, one without the door `PROVIDER_MALFORMED`; each registers
-   *  nothing (`publication` R77's pattern). */
+   *  nothing (`publication` R77's pattern).
+   *  @param {{readonly identity?: unknown}} [source] `identity`, a function answering the identity
+   *  @returns {{ok: true} | {ok: false, reason: "PROVIDER_MALFORMED" | "PROVIDER_DECLARED", detail: string}} */
   registerGroupIdentity({ identity } = {}) {
     if (typeof identity !== "function")
       return { ok: false, reason: "PROVIDER_MALFORMED",
@@ -308,7 +501,8 @@ export class PublicRead {
     if (this.#groupIdentity)
       return { ok: false, reason: "PROVIDER_DECLARED",
                detail: "the team's identity source is already registered; the first stands, and nothing was registered" };
-    this.#groupIdentity = { identity };
+    /* the module's own door (R2, a value handed in through its own item): a function, called with nothing */
+    this.#groupIdentity = { identity: /** @type {() => unknown} */ (identity) };
     return { ok: true };
   }
 
@@ -321,15 +515,20 @@ export class PublicRead {
    *  R36 (T50; N933): with a `project` given it also answers `matter_stake`, the team's own stake for that matter beside
    *  its team-wide `stake`, which it never replaces: `project-roster.projectStake(project)` (its R32) as `{stake, set_by,
    *  set_at, source: "project"}`; null with no project or a project whose latest entry is none; a stake that cannot be
-   *  read is `{stake: "undetermined", ...}`, never null. */
+   *  read is `{stake: "undetermined", ...}`, never null.
+   *  @param {{readonly project?: unknown}} [asked] `project`, the matter whose stake is answered beside the team's
+   *  @returns {GroupFields} */
   groupFields({ project = null } = {}) {
+    /** @type {string[]} */
     const said = [];
     /* The identity, copied out of the source's answer inside the guard, so an answer that throws when read is an
        undetermined identity too, never a throw. */
+    /** @type {GroupIdentity | null} */
     let id = null;
     try {
       const a = this.#groupIdentity ? this.#groupIdentity.identity() : null;
-      if (a && typeof a === "object" && !Array.isArray(a) && typeof a.then !== "function") {
+      if (isFields(a) && typeof a === "object" && !Array.isArray(a) && typeof a.then !== "function") {
+        /** @param {string} k */
         const f = (k) => (Object.hasOwn(a, k) ? a[k] ?? null : null);
         id = { group: f("group"), name: Object.hasOwn(a, "display_name") ? f("display_name") : f("name"),
                domain: f("domain"), domain_verified_at: f("domain_verified_at"),
@@ -338,6 +537,7 @@ export class PublicRead {
     } catch { id = null; }
     if (!id) said.push(GROUP_IDENTITY_UNDETERMINED_SENTENCE);
     else if (id.detail) said.push(id.detail);
+    /** @type {JsonValue | Readonly<{unreadable: true}>} */
     let stake;
     try {
       const record = this.#record();
@@ -358,8 +558,10 @@ export class PublicRead {
   }
 
   /* R36: the matter stake of one project, read through `project-roster`'s `projectStake` (its R32); never throws. */
+  /** @param {unknown} project @returns {MatterStake | null} */
   #matterStake(project) {
     if (typeof project !== "string" || !project) return null;
+    /** @type {MatterStake} */
     const unread = { stake: "undetermined", set_by: null, set_at: null, source: "project" };
     try {
       const roster = this.#roster();
@@ -381,18 +583,24 @@ export class PublicRead {
    *  checked whole and is all or nothing: a malformed one is refused `PROVIDER_MALFORMED` naming what is wrong (a name
    *  that is not an op's spelling or is this module's own op, a read that is no function, a parameter that is
    *  malformed or carries a credential or a stamp, R10); a name already registered, by any module, is refused
-   *  `PROVIDER_DECLARED` naming who holds it, and the first stands. */
+   *  `PROVIDER_DECLARED` naming who holds it, and the first stands.
+   *  @param {unknown} module the registering module's name
+   *  @param {unknown} reads each read's name to its `PublicReadFn`, or to `{params, read}` (`params` a list of names)
+   *  @returns {RegistrationRefused | {ok: true, module: string, names: string[]}} */
   registerPublicReads(module, reads) {
     const mod = str(module);
-    const entries = reads && typeof reads === "object" && !Array.isArray(reads) ? Object.entries(reads) : [];
+    const entries = isFields(reads) && typeof reads === "object" && !Array.isArray(reads) ? Object.entries(reads) : [];
+    /** @type {string[]} */
     const wrong = [];
     if (!mod) wrong.push("the registration names no module");
     if (!entries.length) wrong.push("it names no read");
+    /** @type {{name: string, read: unknown, params: unknown[]}[]} */
     const specs = [];
     for (const [name, spec] of entries) {
-      const read = typeof spec === "function" ? spec : spec && typeof spec.read === "function" ? spec.read : null;
-      const params = typeof spec === "function" || (spec && spec.params === undefined) ? []
-        : spec && Array.isArray(spec.params) ? spec.params : null;
+      const read = typeof spec === "function" ? spec : isFields(spec) && typeof spec.read === "function" ? spec.read : null;
+      /* a value that is no object (a string, a number) has no `params`: none, as a function's */
+      const params = typeof spec === "function" || (spec && (!isFields(spec) || spec.params === undefined)) ? []
+        : isFields(spec) && isList(spec.params) ? spec.params : null;
       if (!PUBLIC_READ_NAME.test(name)) wrong.push(`${JSON.stringify(name)} is not a read's name (lowercase letters and digits)`);
       else if (PUBLIC_READ_OWN_OPS.includes(name)) wrong.push(`${name} is this module's own op`);
       if (!read) wrong.push(`${name} has no read function`);
@@ -409,17 +617,24 @@ export class PublicRead {
       return { ok: false, reason: "PROVIDER_MALFORMED", module: mod || null, problems: wrong,
                detail: "a public-read registration names its module and each read's name, its function and the "
                      + "parameters it takes; nothing of this one was registered" };
-    const taken = specs.filter((s) => this.#publicReads.has(s.name))
-      .map((s) => ({ name: s.name, module: this.#publicReads.get(s.name).module }));
+    /* each name already registered, with who holds it, in this registration's order */
+    const taken = specs.flatMap((s) => {
+      const held = this.#publicReads.get(s.name);
+      return held ? [{ name: s.name, module: held.module }] : [];
+    });
     if (taken.length)
       return { ok: false, reason: "PROVIDER_DECLARED", module: mod, taken,
                detail: `${taken.map((t) => `${t.name} is already registered by ${t.module}`).join("; ")}; `
                      + "the first registration stands, and nothing of this one was registered" };
-    for (const s of specs) this.#publicReads.set(s.name, { module: mod, params: Object.freeze(s.params), read: s.read });
+    /* the module's own door (R2, values handed in through its own item), each checked above: every read a function
+       handed its `PublicReadArgs`, every parameter a name */
+    for (const s of specs) this.#publicReads.set(s.name, { module: mod, params: Object.freeze(/** @type {string[]} */ (s.params)),
+                                                           read: /** @type {PublicReadFn} */ (s.read) });
     return { ok: true, module: mod, names: specs.map((s) => s.name) };
   }
 
-  /** R18: every registered read, `{name, module, params}`, in name order. */
+  /** R18: every registered read, `{name, module, params}`, in name order.
+   *  @returns {{name: string, module: string, params: string[]}[]} */
   publicReads() {
     return [...this.#publicReads.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([name, r]) => ({ name, module: r.module, params: [...r.params] }));
@@ -430,7 +645,10 @@ export class PublicRead {
    *  `{ok: true, read, module, result}` with the read's answer as `result`; a read that refuses (`ok: false`) is
    *  relayed as its own refusal, naming the read. An unregistered name answers `PUBLIC_READ_NOT_REGISTERED` (C-98.10, its row), saying so.
    *  A read that answers a promise is answered as one; one that throws is not caught here, so the store's own internal
-   *  error answers it and nothing is dressed as an absence. */
+   *  error answers it and nothing is dressed as an absence.
+   *  @param {unknown} name the read's name
+   *  @param {Fields | null} [query] the caller's parameters, each a string to be handed on
+   *  @returns {PublicReadAnswer | PromiseLike<PublicReadAnswer> | PublicReadNotRegistered} */
   publicRead(name, query = {}) {
     const n = String(name ?? "");
     const r = this.#publicReads.get(n);
@@ -441,16 +659,19 @@ export class PublicRead {
                detail: localize("public-read.index.no_public_read_named_stringify", "no public read named {stringify} is registered on this team's Civicsmith, so there is nothing to serve under that name", { stringify: String(JSON.stringify(n)) }) };
       /* END DEC-49 REGION is-public-read-not-registered */
     }
+    /** @type {{[param: string]: string}} */
     const args = {};
     for (const p of r.params) {
       const v = query && Object.hasOwn(query, p) ? query[p] : undefined;
       if (typeof v === "string") args[p] = v;
     }
-    const shape = (v) => (v && typeof v === "object" && v.ok === false
+    /** @param {unknown} v @returns {PublicReadAnswer} */
+    const shape = (v) => (isFields(v) && typeof v === "object" && v.ok === false
       ? { ...v, ok: false, read: n, module: r.module }
       : { ok: true, read: n, module: r.module, result: v === undefined ? null : v });
     const out = r.read(Object.freeze(args));
-    return out && typeof out.then === "function" ? out.then(shape) : shape(out);
+    /* the read's own answer (R2, from a function handed in through this module's own item): a promise, when it has a `then` */
+    return isReadPromise(out) ? out.then(shape) : shape(out);
   }
 
 
@@ -461,7 +682,8 @@ export class PublicRead {
    *  (absent, or with no ratified edition) is `publishedCase`'s own `NOT_PUBLISHED` answer for an absent case, taken
    *  from `publishedCase` itself, so the two are the same bytes by construction and C-98.8 keeps its one site.
    *  R25 (DEC-101 (3); N534): `captures` exactly `"omit"` is handed on as `captures: "omit"` (`docket` R24: no
-   *  capture's bytes read or answered), for a citing copy's daily read; any other value, or none, hands on nothing. */
+   *  capture's bytes read or answered), for a citing copy's daily read; any other value, or none, hands on nothing.
+   *  @param {unknown} caseId @param {unknown} [captures] */
   async docketPublic(caseId, captures = null) {
     const c = str(caseId);
     const d = c ? await this.docket.docketPublic({ case: c, ...(captures === "omit" ? { captures: "omit" } : {}) }) : null;
@@ -472,7 +694,8 @@ export class PublicRead {
   /** R21 (DEC-116 item 8): a case's Atom feed, `docket.docketFeed` (its R15), one fixed address per case
    *  (`op=docketfeed&case=<case>`): `{ok: true, case, media_type, feed}`, the door serving `feed` as the response's
    *  bytes under `media_type`; a promise, as the docket's read is. Null from the docket is `NOT_PUBLISHED`, as
-   *  `docketPublic`. */
+   *  `docketPublic`.
+   *  @param {unknown} caseId */
   async docketFeed(caseId) {
     const c = str(caseId);
     const feed = c ? await this.docket.docketFeed({ case: c }) : null;
