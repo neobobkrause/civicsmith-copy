@@ -10,7 +10,7 @@
  * `remoteBindings(ns, opts)` is both, to be spread into an `env`. */
 export const REMOTE_VERSION = "remote-test-1";
 
-/** A stub's request, as the member sends it. @typedef {{method?: string, headers?: unknown, body?: string}} StubInit */
+/** A stub's request, as the member sends it. @typedef {{method?: string, headers?: {[name: string]: string}, body?: string}} StubInit */
 /** A socket upgrade, as a stub runner answers one. @typedef {{status: number, webSocket: unknown}} StubUpgrade */
 /** An instance of a stub namespace. @typedef {{fetch: (url: string | URL | Request, init?: StubInit) => Promise<Response | StubUpgrade>}} StubInstance */
 /** A namespace that names instances, as the suites record one. @typedef {{idFromName: (name: string) => unknown, get: (id: unknown) => StubInstance}} StubNamespace */
