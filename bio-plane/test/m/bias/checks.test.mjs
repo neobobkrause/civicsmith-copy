@@ -6,8 +6,18 @@ import { checkBiasSet, checkBiasImage, withBiasChecks, BIAS_CHECKS, BIAS_STATEME
 import { PROMOTION_ROW_CHECKS } from "../../../src/promotion/index.mjs";
 import { idPattern } from "../../../src/record-grammar/index.mjs";
 import { FM, S, biasMd, RESIDUE, world } from "./world.mjs";
+/** @import { Inhaled, BiasRefusal } from "../../../src/bias/index.mjs" */
+/** @import { TestFrontMatter } from "./world.mjs" */
+
+/** The inhale's proposal, where it answered one; a refusal fails the test here.
+ *  @param {Inhaled | BiasRefusal} r @returns {Inhaled} */
+const proposal = (r) => {
+  if (!r.ok) throw new Error(`expected the inhale's proposal, got ${JSON.stringify(r)}`);
+  return r;
+};
 
 const ID = "BIAS-2026-0001-house-lens";
+/** @param {TestFrontMatter} fm @param {string | null} [residue] */
 const errs = (fm, residue = RESIDUE) =>
   checkBiasSet(fm, new Map([["bundle.md", biasMd(fm, residue)]])).filter((x) => x.severity === "error").map((x) => x.check);
 const clean = (over = {}) => FM(ID, { current_state: "adopted", prior_state: "proposed", ...over });
@@ -44,6 +54,7 @@ test("R3: C-26.2 a subject that is not a registry key (an ENT- id as record-gram
     assert.ok(!errs(clean({ statements: [S("s1", { subject })] })).includes("C-26.2"), subject);
   /* the module holds no copy of the pattern: its verdict is idPattern("ENT")'s on every subject tried */
   const ent = idPattern("ENT");
+  if (!ent) throw new TypeError("Cannot read properties of null (reading 'test')");
   for (const subject of ["ENT-2026-0001", "ENT-2026-10000", "ENT-2026-999", "ENT-1-0001", "ENT-2026-", "ENT-2026-00001"])
     assert.equal(errs(clean({ statements: [S("s1", { subject })] })).includes("C-26.2"), !ent.test(subject), subject);
   for (const kind of BIAS_STATEMENT_KINDS)
@@ -120,6 +131,7 @@ test("R29: C-26.1–C-26.7 run in the audit (record-core R59) and at the ratific
   assert.deepEqual(checkBiasImage({ "bundle.md": { blobSha: "x" } }), [], "a blob-held document is not read");
   const gate = { gateVersion: "v", ok: true, findings: [], warnings: 0 };
   const g = withBiasChecks(img, gate);
+  if (!g) throw new TypeError("Cannot read properties of null (reading 'ok')");
   assert.equal(g.ok, false);
   assert.deepEqual(g.findings.map((x) => x.check), ["C-26.5"]);
   assert.equal(withBiasChecks({ "bundle.md": biasMd(clean()) }, gate), gate, "a clean set leaves the gate's answer as it was");
@@ -139,9 +151,9 @@ test("R31: one predicate, one place — the three predicates the checks use are 
   assert.ok(BIAS_VERDICT_WHOLESALE.test(verdict) && BIAS_BAR_PHRASING.some((re) => re.test(bar)));
   assert.ok(BIAS_VERDICT_SPEAKER.some((re) => re.test("The spokesman is a liar.")));
   assert.ok(errs(clean({ statements: [S("s1", { text: verdict })] })).includes("C-26.5"));
-  const inhaled = w.bias.biasInhale({ policy: `${verdict}\n\n${bar}` });
-  assert.equal(inhaled.residue[0].check, "C-26.5");
-  assert.equal(inhaled.bars[0].text, bar);
+  const inhaled = proposal(w.bias.biasInhale({ policy: `${verdict}\n\n${bar}` }));
+  assert.equal(inhaled.residue[0]?.check, "C-26.5");
+  assert.equal(inhaled.bars[0]?.text, bar);
 });
 
 test("R32: no place is named in this module's outward text", () => {
