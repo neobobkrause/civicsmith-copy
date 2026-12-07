@@ -2498,35 +2498,65 @@ export class Actions {
   }
 
   /* R9: add `entity_id` as the last line of the top-level `counterparty:` block; null for any other shape. */
+  /** @param {string} text the document @param {string} entityId the office entity's id
+   *  @returns {string | null} the document with it added, or null for a block of any other shape */
   static #fillEntityId(text, entityId) {
     const lines = text.split("\n");
     if (lines[0] !== "---") return null;
     const end = lines.indexOf("---", 1);
     if (end === -1) return null;
     let ci = -1;
-    for (let i = 1; i < end; i++) if (/^counterparty:\s*$/.test(lines[i])) { ci = i; break; }
+    /* Every line before the closing fence is held (`end` is an index of `lines`), so `?? ""` never answers. */
+    for (let i = 1; i < end; i++) if (/^counterparty:\s*$/.test(lines[i] ?? "")) { ci = i; break; }
     if (ci === -1) return null;
-    let last = ci, indent = null;
+    let last = ci;
+    /** @type {string | null} */
+    let indent = null;
     for (let i = ci + 1; i < end; i++) {
-      if (/^\s+\S/.test(lines[i])) { last = i; indent ??= lines[i].match(/^\s+/)[0]; continue; }
+      const line = lines[i] ?? "";
+      /* A line that matched `^\s+\S` begins with space, so its match is always there. */
+      if (/^\s+\S/.test(line)) { last = i; indent ??= (line.match(/^\s+/) ?? [""])[0]; continue; }
       break;
     }
     if (last === ci || /^\s+entity_id:/m.test(lines.slice(ci + 1, last + 1).join("\n"))) return null;
     return [...lines.slice(0, last + 1), `${indent}entity_id: ${entityId}`, ...lines.slice(last + 1)].join("\n");
   }
 
+  /* A held `bundle.md`'s `content` (record-core's `files`, its R37), as record-grammar's `parseFrontmatter` reads it: the
+     text itself, or, for a value that is none, the TypeError `parseFrontmatter` throws for it, thrown here at the same
+     step, before anything else is read or written. */
+  /** @param {SqlValue | undefined} content the column as the row hands it @returns {string}
+   *  @throws {TypeError} when it is no text, as `parseFrontmatter` would */
+  static #documentText(content) {
+    /** @copyof record-grammar:parseFrontmatter */
+    if (typeof content !== "string") throw new TypeError("parseFrontmatter: text must be a string");
+    return content;
+  }
+
+  /**
+   * R9: what the bridge answers for an office addressee: the entity it found (null with none), how it was filled
+   * (`bridge`, `none` or `ambiguous`; the act adds `unspliceable`) and the sentence that says so.
+   * @typedef {{ entity_id: string | null, filled: string, says: string }} OfficeBridge
+   */
   /** R9 (K1484 row 5; the bridge, `instance-setup` R50): the office entity held for `{role, body}`: the one entity of
    *  kind `office` holding the role as an alias with a live `post_in` line to an entity holding the body as an alias.
-   *  Answers `{entity_id, filled, says}`, `filled` `bridge`, `none` or `ambiguous` (never a guess between several). */
+   *  Answers `{entity_id, filled, says}`, `filled` `bridge`, `none` or `ambiguous` (never a guess between several).
+   *  @param {unknown} role the office's role, as the counterparty states it @param {unknown} body its body, likewise
+   *  @param {unknown} viewer whose `post_in` lines are read (none: the admin class) @returns {OfficeBridge} */
   #bridge(role, body, viewer) {
+    /** @param {string} filled @param {string} says @returns {OfficeBridge} */
     const none = (filled, says) => ({ entity_id: null, filled, says });
     if (!role || !body) return none("none", word("actions.office_found_role"));
-    let offices = [], bodies = new Set();
+    /** @type {string[]} */
+    let offices = [];
+    /** @type {Set<unknown>} the bodies' entity ids, asked of a line's `to` as lines hands it */
+    let bodies = new Set();
     try {
       offices = (this.entities.entitiesByAlias({ alias: role }).entities || []).filter((e) => e.kind === "office").map((e) => e.entity_id);
       bodies = new Set((this.entities.entitiesByAlias({ alias: body }).entities || []).map((e) => e.entity_id));
     } catch { return none("none", word("actions.subject_registry_read")); }
     const lines = this.lines;
+    /** @type {string[]} */
     const found = [];
     for (const o of offices) {
       let r = null;
@@ -2534,8 +2564,9 @@ export class Actions {
       catch { r = null; }
       if (r && r.ok && (r.lines || []).some((l) => !l.withdrawn && bodies.has(l.to))) found.push(o);
     }
+    /* One found: `found[0]` is held, so `?? null` never answers. */
     if (found.length === 1)
-      return { entity_id: found[0], filled: "bridge", says: word("actions.says.office_entity_record") };
+      return { entity_id: found[0] ?? null, filled: "bridge", says: word("actions.says.office_entity_record") };
     return found.length
       ? none("ambiguous", word("actions.office_entities_held", { found: String(found.length) }))
       : none("none", word("actions.office_entity_held"));
@@ -2561,6 +2592,11 @@ export class Actions {
    *
    * THE PLANE ENCODES NO LAW'S RULES. A citation is stored as the member wrote it and never parsed for a fee,
    * a clock or an appeal route, and nothing is inferred from the counterparty or the kind. */
+  /**
+   * @param {{ target?: unknown, laws?: unknown, viewer?: unknown, author?: unknown }} [args] each as the caller sends it:
+   *   `target` the action's id (none is refused), `laws` the list (`action-records.lawEntries` reads it), `viewer` and
+   *   `author` the control plane's stamps (no named member as author is refused)
+   */
   actionLaws({ target, laws = null, viewer = null, author = null } = {}) {
     const who = String(author ?? "").trim();
     /* DEC-49 REGION is-machine-set-laws — D-149/C-32.18. The fence alone. */
@@ -2571,6 +2607,7 @@ export class Actions {
     /* END DEC-49 REGION is-machine-set-laws */
     if (!target)
       return { ok: false, reason: "NO_TARGET", detail: "one action at a time: pass target=<action id>" };
+    const id = /** @type {string} the action's id as handed in, guarded above (ARCH: own argument, case 4) */ (target);
     /* R18 (T47; N961): the list's shape is `action-records.lawEntries` (its R7), the one site of C-73.2–C-73.5. */
     const read = this.records.lawEntries(laws);
     if (!read.ok) return read;
@@ -2588,7 +2625,9 @@ export class Actions {
     if (!liveMd || liveMd.content === null)
       return { ok: false, reason: "NO_DOCUMENT", target,
                detail: "this action has no readable bundle.md, so its governing laws cannot be set" };
-    const fm = parseFrontmatter(liveMd.content).data || {};
+    const md = Actions.#documentText(liveMd.content);
+    /** @type {FrontMap} */
+    const fm = parseFrontmatter(md).data || {};
     /* R64: each named standard is one the author may read (`action-records.standardSeen`, its R9). */
     for (const e of entries) {
       if (!e.standard) continue;
@@ -2597,7 +2636,7 @@ export class Actions {
     }
     const before = governingLawsOf(fm);
     const when = stampInstant("second", this.#nowMs(null));
-    let text = Actions.#replaceGoverningLaws(liveMd.content, entries);
+    let text = Actions.#replaceGoverningLaws(md, entries);
     if (!text)
       return { ok: false, reason: "UNSPLICEABLE_GOVERNING_LAWS", target,
                detail: "this action's governing_laws block is not in a shape this grammar can replace in place, "
@@ -2608,15 +2647,17 @@ export class Actions {
     text = Actions.#appendSessionLog(text,
       `### Session ${when} | Governing laws stated | ${who}\n`
       + `Trigger: op=actionlaws on ${target}\n`
-      + `Changes: governing_laws set to ${entries.map((e) => `${e.level} ${e.citation}`).join("; ")}.\n`
+      + `Changes: governing_laws set to ${entries.map(/** @param {{ readonly level?: unknown, readonly citation?: unknown }} e */
+          (e) => `${e.level} ${e.citation}`).join("; ")}.\n`
       + `Replaced: ${before.state === "stated"
-          ? before.laws.map((e) => `${e.level} ${e.citation}`).join("; ") + ` (stated by ${before.by ?? "nobody recorded"})`
+          ? before.laws.map(/** @param {{ readonly level?: unknown, readonly citation?: unknown }} e */
+              (e) => `${e.level} ${e.citation}`).join("; ") + ` (stated by ${before.by ?? "nobody recorded"})`
           : "nothing: the list was undetermined"}\n`);
 
-    const carried = this.#carried(target);
+    const carried = this.#carried(id);
     const bytes = new TextEncoder().encode(text);
     const promoted = this.promotion.promote({
-      bundleId: target, base: this.#baseOf(target), snapKey: `${when.replace(/[-:]/g, "")}_${Actions.#rand(4)}`,
+      bundleId: target, base: this.#baseOf(id), snapKey: `${when.replace(/[-:]/g, "")}_${Actions.#rand(4)}`,
       author: who, viewer: viewer ?? who, [LAWS_ACT]: true,
       files: [{ path: "bundle.md", text, bytes: bytes.length,
                 sha256: createSha256().update(bytes).hex() }, ...carried],
@@ -2633,6 +2674,10 @@ export class Actions {
      or open it before the closing fence when absent — `#spliceCorrespondence`'s grammar, whole-block. Returns
      null for a block it cannot read as that shape (an inline value other than `[]`), refusing rather than
      guessing: the grammar has no escapes and a wrong guess corrupts the document silently. */
+  /** @param {string} text the document
+   *  @param {readonly { readonly level?: unknown, readonly citation?: unknown, readonly standard?: unknown }[]} entries
+   *    the laws as `action-records.lawEntries` answered them
+   *  @returns {string | null} the document with the block replaced, or null for a block of any other shape */
   static #replaceGoverningLaws(text, entries) {
     const lines = text.split("\n");
     if (lines[0] !== "---") return null;
@@ -2644,15 +2689,17 @@ export class Actions {
       ...(e.standard ? [`    standard: ${e.standard}`] : []),
     ])];
     let gi = -1;
-    for (let i = 1; i < end; i++) if (/^governing_laws:/.test(lines[i])) { gi = i; break; }
+    /* Every line before the closing fence is held (`end` is an index of `lines`), so `?? ""` never answers. */
+    for (let i = 1; i < end; i++) if (/^governing_laws:/.test(lines[i] ?? "")) { gi = i; break; }
     if (gi === -1) return [...lines.slice(0, end), ...block, ...lines.slice(end)].join("\n");
-    const rest = lines[gi].slice("governing_laws:".length).trim();
+    const rest = (lines[gi] ?? "").slice("governing_laws:".length).trim();
     if (rest !== "" && rest !== "[]") return null;
     let last = gi;
     if (rest === "")
       for (let i = gi + 1; i < end; i++) {
-        if (lines[i].trim() === "") continue;
-        if (/^\s/.test(lines[i])) { last = i; continue; }
+        const line = lines[i] ?? "";
+        if (line.trim() === "") continue;
+        if (/^\s/.test(line)) { last = i; continue; }
         break;
       }
     return [...lines.slice(0, gi), ...block, ...lines.slice(last + 1)].join("\n");
@@ -2672,7 +2719,10 @@ export class Actions {
    *  A machine credential is refused by C-32.19's own code. The act states 1, 2 or 3: `undetermined` is what an
    *  action reads when nobody has assessed it, and a member does not "set" it — actionLaws' rule for an empty list.
    *  A revision to the tier already held is refused: it would append a change that is not one. What a machine may
-   *  PROPOSE is REC-215's, read beside this history and never written into it. */
+   *  PROPOSE is REC-215's, read beside this history and never written into it.
+   *  @param {{ target?: unknown, tier?: unknown, reason?: unknown, viewer?: unknown, author?: unknown }} [args] each as
+   *    the caller sends it: `target` the action's id (none is refused), `tier` 1, 2 or 3 (or its digit as text),
+   *    `reason` the member's reason (text), `viewer` and `author` the control plane's stamps */
   actionRiskTier({ target, tier = null, reason = null, viewer = null, author = null } = {}) {
     const who = String(author ?? "").trim();
     const machine = this.#machineRiskTierRefusal({ who, nextTier: riskTierState(tier), heldTier: null,
@@ -2680,6 +2730,7 @@ export class Actions {
     if (machine) return { ...machine, target };
     if (!target)
       return { ok: false, reason: "NO_TARGET", detail: "one action at a time: pass target=<action id>" };
+    const id = /** @type {string} the action's id as handed in, guarded above (ARCH: own argument, case 4) */ (target);
     const gate = viewerPredicate(viewer);
     const b = this.#one(
       `SELECT b.bundle_id, b.object_type, b.current_state FROM bundles b
@@ -2692,15 +2743,19 @@ export class Actions {
     if (!liveMd || liveMd.content === null)
       return { ok: false, reason: "NO_DOCUMENT", target,
                detail: "this action has no readable bundle.md, so its risk tier cannot be revised" };
-    const fm = parseFrontmatter(liveMd.content).data || {};
+    const md = Actions.#documentText(liveMd.content);
+    /** @type {FrontMap} */
+    const fm = parseFrontmatter(md).data || {};
+    /** @type {1 | 2 | 3 | "undetermined" | null} the held tier, as `riskTierState` answers (null: a value it holds none of) */
     const held = riskTierState(fm.risk_tier);
     const before = riskTierHistoryOf(fm);
     /* The query string carries every value as a string; the act's tier is a NUMBER in the bytes (a quoted "2" is
        refused by C-2.10), so the wire's "2" is read as 2 here and nowhere else. */
     const asked = typeof tier === "string" && /^[123]$/.test(tier.trim()) ? Number(tier.trim()) : tier;
+    /** @type {1 | 2 | 3 | "undetermined" | null} the tier asked, as `riskTierState` answers */
     const next = riskTierState(asked);
     const why = typeof reason === "string" ? reason.trim() : "";
-    const text0 = Actions.#appendRiskTierHistory(liveMd.content, null);
+    const text0 = Actions.#appendRiskTierHistory(md, null);
     /* R23 (T47; N961): C-90.2 is answered by `action-records.badRiskTier` (its R8), its one site. */
     if (next !== 1 && next !== 2 && next !== 3) return this.records.badRiskTier(target, tier, "the act");
     /* DEC-49 REGION is-risk-tier-act */
@@ -2720,20 +2775,26 @@ export class Actions {
     /* END DEC-49 REGION is-risk-tier-act */
 
     const when = stampInstant("second", this.#nowMs(null));
+    /** @type {RiskTierHistoryEntry} */
     const entry = { tier: next, prior: held, by: Actions.#fmSafe(who), at: when, reason: why };
-    let text = Actions.#appendRiskTierHistory(liveMd.content, entry);
-    text = Actions.#setOrAddScalar(text, "risk_tier", String(next));
+    const appended = Actions.#appendRiskTierHistory(md, entry);
+    /* Whether the block can be appended to depends on the document alone, and `text0` above was not null, so neither is
+       this; were it, the next step would fail reading it, as here. */
+    if (appended === null) throw new TypeError("Cannot read properties of null (reading 'split')");
+    let text = Actions.#setOrAddScalar(appended, "risk_tier", String(next));
     text = Actions.#setScalar(text, "last_updated", `"${when}"`);
+    /* A held tier `riskTierState` reads as none (null) has no words: RISK_TIERS holds no such key. */
+    const heldWords = held === null ? undefined : RISK_TIERS[held];
     text = Actions.#appendSessionLog(text,
       `### Session ${when} | Risk tier revised | ${who}\n`
       + `Trigger: op=actionrisktier on ${target}\n`
-      + `Changes: risk_tier ${held} (${RISK_TIERS[held]}) -> ${next} (${RISK_TIERS[next]}).\n`
+      + `Changes: risk_tier ${held} (${heldWords}) -> ${next} (${RISK_TIERS[next]}).\n`
       + `Reason: ${why}\n`);
 
-    const carried = this.#carried(target);
+    const carried = this.#carried(id);
     const bytes = new TextEncoder().encode(text);
     const promoted = this.promotion.promote({
-      bundleId: target, base: this.#baseOf(target), snapKey: `${when.replace(/[-:]/g, "")}_${Actions.#rand(4)}`,
+      bundleId: target, base: this.#baseOf(id), snapKey: `${when.replace(/[-:]/g, "")}_${Actions.#rand(4)}`,
       author: who, viewer: viewer ?? who, [RISK_TIER_ACT]: true,
       files: [{ path: "bundle.md", text, bytes: bytes.length,
                 sha256: createSha256().update(bytes).hex() }, ...carried],
@@ -2742,9 +2803,10 @@ export class Actions {
               created: fm.created, last_updated: when, criticality: fm.criticality ?? null },
     });
     if (!promoted.ok) return { ...promoted, target };
+    /** @type {FrontMap} */
     const after = parseFrontmatter(text).data || {};
     return { ok: true, target, risk_tier: next, risk_tier_words: RISK_TIERS[next], prior: held,
-             prior_words: RISK_TIERS[held] ?? null, by: who, at: when, reason: why,
+             prior_words: heldWords ?? null, by: who, at: when, reason: why,
              risk_tier_history: riskTierHistoryOf(after), weight: "single" };
   }
 
@@ -2753,6 +2815,13 @@ export class Actions {
      `entry` null it answers only whether the block can be appended to (the act asks before it refuses anything
      that would write). Returns null for a block it cannot read as that shape — an inline value other than `[]` —
      refusing rather than guessing: the grammar has no escapes, and a wrong guess rewrites history silently. */
+  /**
+   * REC-214: one revision as the act appends it: the tier set, the tier replaced (`riskTierState`'s reading of the held
+   * one), who (made safe for the grammar), when and the member's reason.
+   * @typedef {{ tier: 1 | 2 | 3, prior: 1 | 2 | 3 | "undetermined" | null, by: string, at: string, reason: string }} RiskTierHistoryEntry
+   */
+  /** @param {string} text the document @param {RiskTierHistoryEntry | null} entry the revision, or none to ask only
+   *  @returns {string | null} the document with it appended, or null for a block of any other shape */
   static #appendRiskTierHistory(text, entry) {
     const lines = text.split("\n");
     if (lines[0] !== "---") return null;
@@ -2766,15 +2835,17 @@ export class Actions {
       `    reason: "${entry.reason}"`,
     ] : [];
     let hi = -1;
-    for (let i = 1; i < end; i++) if (/^risk_tier_history:/.test(lines[i])) { hi = i; break; }
+    /* Every line before the closing fence is held (`end` is an index of `lines`), so `?? ""` never answers. */
+    for (let i = 1; i < end; i++) if (/^risk_tier_history:/.test(lines[i] ?? "")) { hi = i; break; }
     if (hi === -1) return [...lines.slice(0, end), "risk_tier_history:", ...rows, ...lines.slice(end)].join("\n");
-    const rest = lines[hi].slice("risk_tier_history:".length).trim();
+    const rest = (lines[hi] ?? "").slice("risk_tier_history:".length).trim();
     if (rest !== "" && rest !== "[]") return null;
     let last = hi;
     if (rest === "")
       for (let i = hi + 1; i < end; i++) {
-        if (lines[i].trim() === "") continue;
-        if (/^\s/.test(lines[i])) { last = i; continue; }
+        const line = lines[i] ?? "";
+        if (line.trim() === "") continue;
+        if (/^\s/.test(line)) { last = i; continue; }
         break;
       }
     return [...lines.slice(0, hi), "risk_tier_history:", ...lines.slice(hi + 1, last + 1), ...rows,
@@ -2792,6 +2863,14 @@ export class Actions {
      a bundle that has since been purged, and the ledger entry stands on its own
      hash either way. Idempotent by inspection, so re-recording does not
      duplicate an edge. */
+  /**
+   * REC-24 (g): what writing the `responds_to` edge answers: the reply's bundle (as record-core's `bundles` row holds
+   * its id), and whether the edge was already there, or why promotion refused the write.
+   * @typedef {{ bundle_id: SqlValue | undefined, already: boolean }
+   *         | { bundle_id: SqlValue | undefined, refused: unknown }} RespondsToWritten
+   */
+  /** @param {string} captureSha the received entry's capture @param {string} actionId the action it answers
+   *  @param {string} who the member recording it @returns {RespondsToWritten | null} */
   #respondsToInto(captureSha, actionId, who) {
     const reg = this.#one(`SELECT bundle_id FROM register WHERE capture_sha=?`, captureSha);
     if (!reg || !reg.bundle_id || reg.bundle_id === actionId) return null;
@@ -2800,12 +2879,17 @@ export class Actions {
          FROM bundles b JOIN files f ON f.bundle_id=b.bundle_id AND f.path='bundle.md'
         WHERE b.bundle_id=?`, reg.bundle_id);
     if (!doc || doc.content === null) return null;
-    const fm = parseFrontmatter(doc.content).data || {};
+    const md = Actions.#documentText(doc.content);
+    /* record-core's `bundles.bundle_id` is TEXT (its R37), so `String` hands back the id itself. */
+    const docId = String(doc.bundle_id);
+    /** @type {FrontMap} */
+    const fm = parseFrontmatter(md).data || {};
     const refs = Array.isArray(fm.references) ? fm.references : [];
-    if (refs.some((r) => r && typeof r === "object" && r.rel === "responds_to" && r.target === actionId))
+    /* A list (an array) holds no `rel`, so it answers false here as it did when read by member. */
+    if (refs.some((r) => r && typeof r === "object" && !Array.isArray(r) && r.rel === "responds_to" && r.target === actionId))
       return { bundle_id: doc.bundle_id, already: true };
     const when = stampInstant("second", this.#nowMs(null));
-    let text = Actions.#spliceReferences(doc.content,
+    let text = Actions.#spliceReferences(md,
       [{ rel: "responds_to", target: actionId, status: "confirmed", note: "" }]);
     if (!text) return null;
     text = Actions.#setScalar(text, "last_updated", `"${when}"`);
@@ -2813,10 +2897,10 @@ export class Actions {
       `### Session ${when} | Recorded as a response | ${who}\n`
       + `Trigger: op=actioncorrespond on ${actionId}\n`
       + `Changes: responds_to edge added to ${actionId}.\n`);
-    const carried = this.#carried(doc.bundle_id);
+    const carried = this.#carried(docId);
     const bytes = new TextEncoder().encode(text);
     const p = this.promotion.promote({
-      bundleId: doc.bundle_id, base: this.#baseOf(doc.bundle_id),
+      bundleId: doc.bundle_id, base: this.#baseOf(docId),
       snapKey: `${when.replace(/[-:]/g, "")}_${Actions.#rand(4)}`, author: who, viewer: who,
       files: [{ path: "bundle.md", text, bytes: bytes.length,
                 sha256: createSha256().update(bytes).hex() }, ...carried],
@@ -2846,10 +2930,42 @@ export class Actions {
    * sent and received entries the ledger holds, so "no quote" is distinguishable
    * from "no reply". By counterparty, it says an action whose counterparty is
    * stated undetermined is reachable only by its request. */
+  /**
+   * D-148: one quote as the read sets it beside the others: the action and the received entry it was quoted in, what was
+   * quoted, by whom, how it is held (the capture, or a member's account), the sent entry it answers, the quote it
+   * revises and the later quotes that revise it.
+   * @typedef {{ action: string, ord: number, at: string, amount: string, value: number | null, currency: string,
+   *             basis: string | null, counterparty: string | null, party: string | null, held_as: "capture" | "testimony",
+   *             artifact_sha?: string, artifact_bundle_id?: string | null, account?: string | null, author: string | null,
+   *             answers: { ord: number, at: string | null }, revises: number | null, revised_by: number[] }} QuoteRead
+   */
+  /**
+   * D-148: which level an empty read was empty at, with the ledger's counts by request, and the sentence that says so.
+   * @typedef {{ level: string, sent?: number, received?: number, says: string }} QuoteAbsence
+   */
+  /**
+   * D-148: the read's answer: the axis asked, the quotes (at most `QUOTES_MAX`), and where none, which level was empty.
+   * @typedef {{ ok: true, by: "request" | "counterparty", request?: string, counterparty?: string, answers?: number,
+   *             quotes: QuoteRead[], count: number, truncated: boolean, max: number, absence?: QuoteAbsence,
+   *             says: string }} QuotesAnswer
+   */
+  /** The entry a quote was received in, as this module's `correspondence` row holds it (none: no member).
+   *  @typedef {{ artifact_sha?: string | null, artifact_bundle_id?: string | null, account?: string | null,
+   *              author?: string | null, party?: string | null }} QuoteEntryRow */
+  /** The sent entry a quote answers, as this module's `correspondence` row holds it (none: no member).
+   *  @typedef {{ at?: string | null, artifact_sha?: string | null, account?: string | null }} QuoteSentRow */
+  /**
+   * @param {{ counterparty?: unknown, request?: unknown, answers?: unknown, viewer?: unknown }} [args] each as the
+   *   caller sends it, read as text: one of `counterparty` (the name as written) or `request` (an action's id), `answers`
+   *   (a sent entry's place, a whole number) with `request`, and `viewer`, the control plane's stamp
+   * @returns {QuotesAnswer | ActionRefusal}
+   */
   actionQuotes({ counterparty = null, request = null, answers = null, viewer = null } = {}) {
     const cp = String(counterparty ?? "").trim();
     const req = String(request ?? "").trim();
     const ans = String(answers ?? "").trim();
+    /** @param {"QUOTE_READ_UNASKED" | "QUOTE_ANSWERS_NOT_AN_ORD"} code @param {string} detail
+     *  @param {ActionRefusalExtra} [extra] @returns {ActionRefusal} */
     const refusal = (code, detail, extra) => {
       const row = QUOTE_CHECKS[code];
       return { ok: false, reason: code, code, check: row.check, translation: row.translation,
@@ -2869,7 +2985,9 @@ export class Actions {
     /* END DEC-49 REGION is-quote-read-axis */
     const gate = viewerPredicate(viewer);
     const max = QUOTES_MAX;
+    /** @type {ActionQuoteRow[]} */
     let rows;
+    /** @type {QuoteAbsence | null} */
     let absence = null;
     if (req) {
       const b = this.#one(
@@ -2878,12 +2996,13 @@ export class Actions {
       if (!b) return { ok: false, reason: "NO_SUCH_BUNDLE", target: req };
       if (normalizeType(b.object_type) !== "action")
         return { ok: false, reason: "NOT_AN_ACTION", target: req, object_type: b.object_type };
-      rows = this.#rows(
+      rows = /** @type {ActionQuoteRow[]} this module's own `action_quotes` rows */ (this.#rows(
         `SELECT q.* FROM action_quotes q WHERE q.bundle_id=?${ans ? " AND q.answers_ord=?" : ""}
-          ORDER BY q.ord LIMIT ?`, req, ...(ans ? [Number(ans)] : []), max + 1);
+          ORDER BY q.ord LIMIT ?`, req, ...(ans ? [Number(ans)] : []), max + 1));
       if (!rows.length) {
-        const n = (d) => this.#one(`SELECT COUNT(*) AS n FROM correspondence WHERE bundle_id=? AND direction=?`,
-          req, d).n;
+        /** @param {string} d a direction @returns {number} the entries of the ledger in it */
+        const n = (d) => /** @type {{ n: number }} the one row `COUNT(*)` over this module's own table answers */ (
+          this.#one(`SELECT COUNT(*) AS n FROM correspondence WHERE bundle_id=? AND direction=?`, req, d)).n;
         const sent = n("sent"), received = n("received");
         absence = { level: sent === 0 ? "no_request" : received === 0 ? "no_reply" : "no_quote",
                     sent, received,
@@ -2892,22 +3011,22 @@ export class Actions {
                       : word("actions.says.action_ledger_records_replies") };
       }
     } else {
-      rows = this.#rows(
+      rows = /** @type {ActionQuoteRow[]} this module's own `action_quotes` rows */ (this.#rows(
         `SELECT q.* FROM action_quotes q JOIN bundles b ON b.bundle_id=q.bundle_id
           WHERE q.counterparty=? AND (${gate.sql}) ORDER BY q.bundle_id, q.ord LIMIT ?`,
-        cp, ...gate.args, max + 1);
+        cp, ...gate.args, max + 1));
       if (!rows.length)
         absence = { level: "no_quote_by_name",
                     says: word("actions.says.action_read_names") };
     }
     const truncated = rows.length > max;
-    const quotes = rows.slice(0, max).map((q) => {
-      const entry = this.#one(
+    const quotes = rows.slice(0, max).map(/** @param {ActionQuoteRow} q @returns {QuoteRead} */ (q) => {
+      const entry = /** @type {QuoteEntryRow} this module's own `correspondence` row, or none */ (this.#one(
         `SELECT artifact_sha, artifact_bundle_id, account, author, party FROM correspondence
-          WHERE bundle_id=? AND ord=?`, q.bundle_id, q.ord) || {};
-      const sent = this.#one(
+          WHERE bundle_id=? AND ord=?`, q.bundle_id, q.ord) || {});
+      const sent = /** @type {QuoteSentRow} this module's own `correspondence` row, or none */ (this.#one(
         `SELECT at, artifact_sha, account FROM correspondence WHERE bundle_id=? AND ord=?`,
-        q.bundle_id, q.answers_ord) || {};
+        q.bundle_id, q.answers_ord) || {});
       return {
         action: q.bundle_id, ord: q.ord, at: q.at,
         amount: q.amount, value: q.value, currency: q.currency, basis: q.basis,
@@ -2918,8 +3037,9 @@ export class Actions {
         author: entry.author ?? null,
         answers: { ord: q.answers_ord, at: sent.at ?? null },
         revises: q.revises_ord,
-        revised_by: this.#rows(`SELECT ord FROM action_quotes WHERE bundle_id=? AND revises_ord=? ORDER BY ord`,
-          q.bundle_id, q.ord).map((r) => r.ord),
+        revised_by: /** @type {{ ord: number }[]} this module's own `action_quotes` rows */ (this.#rows(
+          `SELECT ord FROM action_quotes WHERE bundle_id=? AND revises_ord=? ORDER BY ord`, q.bundle_id, q.ord))
+          .map((r) => r.ord),
       };
     });
     return { ok: true, by: req ? "request" : "counterparty", ...(req ? { request: req } : { counterparty: cp }),
@@ -2939,6 +3059,13 @@ export class Actions {
      Values are emitted quoted where they are prose (account, medium, party) and
      bare where they are tokens, matching what the restricted grammar's parser
      reads back. */
+  /**
+   * REC-24 (d): an entry as `actionCorrespond` hands it to the splice: its flat keys (K2849), each the act's own value,
+   * read by name, the passage's extent fields by `minutes_extent_<field>`.
+   * @typedef {{ readonly [key: string]: unknown }} CorrespondenceEntryWrite
+   */
+  /** @param {string} text the document @param {CorrespondenceEntryWrite} e the entry
+   *  @returns {string | null} the document with it appended, or null for a block of any other shape */
   static #spliceCorrespondence(text, e) {
     const lines = text.split("\n");
     if (lines[0] !== "---") return null;
@@ -2990,56 +3117,87 @@ export class Actions {
       `    recorded_at: "${e.recorded_at}"`,
     ];
     let ci = -1;
-    for (let i = 1; i < end; i++) if (/^correspondence:/.test(lines[i])) { ci = i; break; }
+    /* Every line before the closing fence is held (`end` is an index of `lines`), so `?? ""` never answers. */
+    for (let i = 1; i < end; i++) if (/^correspondence:/.test(lines[i] ?? "")) { ci = i; break; }
     if (ci === -1)
       return [...lines.slice(0, end), "correspondence:", ...block, ...lines.slice(end)].join("\n");
-    const rest = lines[ci].slice("correspondence:".length).trim();
+    const rest = (lines[ci] ?? "").slice("correspondence:".length).trim();
     if (rest === "[]")
       return [...lines.slice(0, ci), "correspondence:", ...block, ...lines.slice(ci + 1)].join("\n");
     if (rest !== "") return null;
     let last = ci;
     for (let i = ci + 1; i < end; i++) {
-      if (lines[i].trim() === "") continue;
-      if (/^\s/.test(lines[i])) { last = i; continue; }
+      const line = lines[i] ?? "";
+      if (line.trim() === "") continue;
+      if (/^\s/.test(line)) { last = i; continue; }
       break;
     }
     return [...lines.slice(0, last + 1), ...block, ...lines.slice(last + 1)].join("\n");
   }
   /* ================================================================ the read (R25, R26, R29, R30) */
 
+  /** A ledger entry as R25 reads it from this module's own `correspondence` table (its row but the bundle's id).
+   *  @typedef {{ ord: number, direction: string, at: string, medium: string | null, party: string | null,
+   *              artifact_bundle_id: string | null, artifact_sha: string | null, account: string | null,
+   *              author: string | null, recorded_at: string | null }} LedgerRow */
+  /** A leg of the basis as R25 reads it from this module's own `action_basis` table (its row but the bundle's id).
+   *  @typedef {{ ord: number, target_id: string, target_type: string, kind: string, note: string | null,
+   *              at: string | null, extent_capture: string | null }} BasisLegRow */
+
   /** R25, REC-24 (f)/(g): everything about ONE action that is DERIVED rather than stored — the clock's verdict at a
    *  named instant, the action's own outcome (DEC-14), the ledger, the legs, and what responded. `row` is the
    *  projection row retrieval answers (`bundle_id`, `fm_json`, `action_*` columns); the cached flag is reported beside
-   *  the derivation, never in place of it (R35). */
+   *  the derivation, never in place of it (R35).
+   *  @param {Row | null | undefined} row the projection row as handed in (`actionRead` hands `{ bundle_id }` alone);
+   *    none has no `bundle_id` to read, and the read then throws the TypeError reading it throws
+   *  @param {unknown} [nowMs] the as-of, as `#nowMs` reads it (none: the instance clock)
+   *  @param {unknown} [viewer] whose read it is
+   *  @throws {TypeError} when `row` is null or undefined */
   derived(row, nowMs = null, viewer = null) {
+    /** @type {FrontMap} */
     let fm = {};
-    try { fm = row && row.fm_json ? (JSON.parse(row.fm_json) || {}) : {}; } catch { fm = {}; }
-    if ((!fm || !Object.keys(fm).length) && row && row.bundle_id) fm = this.#heldFm(row.bundle_id) || {};
+    try {
+      fm = row && row.fm_json
+        ? /** @type {FrontMap} the projection's front matter as handed in, read by member (ARCH: own argument, case 4) */ (
+          JSON.parse(String(row.fm_json)) || {})
+        : {};
+    } catch { fm = {}; }
+    if ((!fm || !Object.keys(fm).length) && row && row.bundle_id)
+      fm = this.#heldFm(/** @type {string} the action's id as handed in (ARCH: own argument, case 4) */ (row.bundle_id)) || {};
     const now = this.#nowMs(nowMs);
     /* R25, R100: the clock and the lifecycle day are read in the action's zone. */
     const view = this.governingView();
     /* R111: each row also carries, from the entry as the record holds it (the table keeps none of these), its stage,
        outcome, exemptions, due date and citation and quote, each null when the entry states none. */
     const held = Array.isArray(fm.correspondence) ? fm.correspondence : [];
-    const ledger = this.#rows(
+    /* With no row there is no `bundle_id` to read: the read throws here, where reading it threw. */
+    if (row === null || row === undefined) throw new TypeError(`Cannot read properties of ${row} (reading 'bundle_id')`);
+    const id = /** @type {string} the action's id as handed in (ARCH: own argument, case 4) */ (row.bundle_id);
+    const ledger = /** @type {LedgerRow[]} this module's own `correspondence` rows */ (this.#rows(
       `SELECT ord, direction, at, medium, party, artifact_bundle_id, artifact_sha, account, author, recorded_at
-         FROM correspondence WHERE bundle_id=? ORDER BY ord`, row.bundle_id).map((r) => {
-      const e = held[r.ord] && typeof held[r.ord] === "object" && !Array.isArray(held[r.ord]) ? held[r.ord] : {};
+         FROM correspondence WHERE bundle_id=? ORDER BY ord`, id)).map((r) => {
+      const h = held[r.ord];
+      /** @type {FrontMap} */
+      const e = h && typeof h === "object" && !Array.isArray(h) ? h : {};
+      /** @param {string} k @returns {string | null} */
       const of = (k) => (e[k] === undefined || e[k] === null || String(e[k]).trim() === "" ? null : String(e[k]).trim());
       return { ...r, stage: of("stage"), outcome: of("outcome"), exemptions: of("exemptions"),
                due_by: of("due_by"), due_cite: of("due_cite"), quote_amount: of("quote_amount"),
                quote_currency: of("quote_currency"), quote_basis: of("quote_basis") };
     });
-    const legs = this.#rows(
+    const legs = /** @type {BasisLegRow[]} this module's own `action_basis` rows */ (this.#rows(
       `SELECT ord, target_id, target_type, kind, note, at, extent_capture FROM action_basis WHERE bundle_id=? ORDER BY ord`,
-      row.bundle_id).map((l) => ({ ...l, extent_capture: l.extent_capture ?? null,
+      id)).map((l) => ({ ...l, extent_capture: l.extent_capture ?? null,
         ...(l.target_type === "information" && !l.extent_capture ? { version: "undetermined" } : {}) }));
+    /** @type {1 | 2 | 3 | "undetermined" | null} the tier, as `riskTierState` answers (null: a value it holds none of) */
     const tier = riskTierState(fm.risk_tier);
+    /** @type {FrontMap} */
     const cp = fm.counterparty && typeof fm.counterparty === "object" && !Array.isArray(fm.counterparty) ? fm.counterparty : {};
     return {
       kind: typeof fm.action_kind === "string" ? fm.action_kind : (row.action_kind ?? null),
-      /* D-182: read from the stored DOCUMENT, never defaulted; the words travel with the value. */
-      risk_tier: tier, risk_tier_words: RISK_TIERS[tier] ?? null,
+      /* D-182: read from the stored DOCUMENT, never defaulted; the words travel with the value. A tier `riskTierState`
+         reads as none (null) has no words: RISK_TIERS holds no such key. */
+      risk_tier: tier, risk_tier_words: (tier === null ? undefined : RISK_TIERS[tier]) ?? null,
       risk_tier_history: riskTierHistoryOf(fm),
       counterparty_state: typeof cp.state === "string" ? cp.state : (row.action_counterparty_state ?? null),
       resolution: typeof fm.resolution === "string" ? fm.resolution : (row.action_resolution ?? null),
@@ -3052,31 +3210,31 @@ export class Actions {
       correspondence: ledger,
       governing_laws: governingLawsOf(fm),
       /* R25 (T47; N961): the proposals stored apart are `action-records`' (its R1–R3), read through it. */
-      governing_laws_proposals: this.records.lawProposalsFor(row.bundle_id),
+      governing_laws_proposals: this.records.lawProposalsFor(id),
       /* R105 (T50; N933; `action-records` R17): the action's own stake, apart from its project's: `{stake, set_by, set_at,
          history}`, `stake: null` when it states none, `"undetermined"` when unreadable. */
-      own_stake: this.records.stakeOf(row.bundle_id),
-      risk_tier_proposals: this.records.riskProposalsFor(row.bundle_id),
+      own_stake: this.records.stakeOf(id),
+      risk_tier_proposals: this.records.riskProposalsFor(id),
       /* R70, R73: what a records request seeks, as a member stated it, and the proposals of it stored apart. */
       seeks: seeksOf(fm),
-      seeks_proposals: this.records.seeksProposalsFor(row.bundle_id),
-      records_law: fm.action_kind === "records_request" ? recordsLawOf(fm, this.#lawAuthor(row.bundle_id, fm)) : null,
+      seeks_proposals: this.records.seeksProposalsFor(id),
+      records_law: fm.action_kind === "records_request" ? recordsLawOf(fm, this.#lawAuthor(id, fm)) : null,
       lifecycle: requestLifecycleOf(fm, localToday(now, actionZone(fm, view)) ?? ""),
       /* R26, DEC-14: the ACTION'S OWN OUTCOME, never the breach's consequence (which `consequences` holds). */
       own_outcome: consequenceState(fm),
       responses: this.#rows(`SELECT bundle_id FROM refs WHERE target_id=? AND kind='responds_to' ORDER BY bundle_id`,
-        row.bundle_id).map((r) => r.bundle_id),
+        id).map((r) => r.bundle_id),
       /* R45: the group's contact, a member id; it grants nothing. */
       contact: typeof fm.contact === "string" && fm.contact.trim() ? fm.contact.trim() : null,
       /* R46: the plan and option the action was started from, as created. */
       plan: typeof fm.plan === "string" ? fm.plan : null,
       option: fm.option === undefined || fm.option === null ? null : fm.option,
       /* R8: the premise override, with who stated it and when. */
-      premise_override: this.#overrideRead(row.bundle_id, fm),
+      premise_override: this.#overrideRead(id, fm),
       /* T33-73: the action's date (R9, R64, R65), the office addressee's entity and holder on it (R9), each law's held
          standard with its in-force state on it (R64), and the proceeding with its status on it (R65). */
       ...this.#t33Read(fm, viewer),
-      ...this.#t45Read(row.bundle_id, fm, viewer, ledger),
+      ...this.#t45Read(id, fm, viewer, ledger),
     };
   }
 
