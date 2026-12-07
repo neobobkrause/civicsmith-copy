@@ -11,6 +11,8 @@ import { readFileSync } from "node:fs";
 import * as CC from "../../../src/case-checker/index.mjs";
 import * as CG from "../../../src/case-grammar/index.mjs";
 import { canonicalJson } from "../../../src/record-grammar/json.mjs";
+import { CATALOG_VERSION } from "../../../src/gate.mjs";
+import { word } from "../../../src/setup-words/index.mjs";
 import { caseFile, gradingFacts, extracted, sha, A, B, C, MINUTES, MINUTES_SHA, OBSCURED_LABEL } from "./fixture.mjs";
 import { buildG50, baseMaterials, u8 } from "./g50-build.mjs";
 
@@ -149,7 +151,15 @@ test("R2 R8 R19 (G50 control, R-OLD): the verdicts recorded at the G50 base over
     const parts = golden[g].parts_b64.map((b) => new Uint8Array(Buffer.from(b, "base64")));
     assert.equal(golden[g].format, "bio-case-file/3", g);
     const now = await CC.checkCaseFile({ parts });
-    assert.equal(canonicalJson(now), canonicalJson(golden[g].verdict), g);
+    /* R7: the three fields that follow the catalogue version are read at the current CATALOG_VERSION, beside the version
+     * the golden case states; every other byte is the verdict recorded at the G50 base (ARCH #66's named correction). */
+    const expected = structuredClone(golden[g].verdict);
+    const stated = expected.publication_checks.stated_version;
+    expected.checker.checks_version = CATALOG_VERSION;
+    expected.publication_checks.checker_version = CATALOG_VERSION;
+    expected.publication_checks.statement = stated === CATALOG_VERSION ? null
+      : word("case-checker.text.publication_checks_ran", { own: CATALOG_VERSION, stated: String(stated) });
+    assert.equal(canonicalJson(now), canonicalJson(expected), g);
     assert.equal(now.format, "bio-case-file/3");
   }
   /* g1 departs for the included row's document beside the copy (the departure is judged by ref in /3), g2 does not */
