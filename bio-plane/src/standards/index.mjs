@@ -222,6 +222,10 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
  * @property {InForceThrough} [in_force_through]
  * @property {KnownThrough} [known_through]
  */
+/** A reference a reading states (R21), as `extraction`'s `reading_refs` row reads it, and how it names the target.
+ *  @typedef {{ref: SqlValue | undefined, label: SqlValue, how: string}} ForReference */
+/** A document whose readings cite a standard or an instrument (R21). @typedef {{capture_sha: SqlValue | undefined, bundle_id: SqlValue | undefined, references: ForReference[]}} ForDocument */
+/** A standard a document's readings cite (R21). @typedef {{standard: string, references: ForReference[], cite: string}} ForStandard */
 /** `forceDeclare`'s and `forceConfirm`'s answer (R35). @typedef {Refused | {ok: true, force: ForceAnswer}} ForceDeclared */
 
 /** An object, read member by member. @typedef {{readonly [member: string]: unknown}} Obj */
@@ -1945,7 +1949,9 @@ export class Standards {
    *  the date excludes it in R7 too), then R7 (with its relations and event bounds) is asked of each row, reading on
    *  until the page and the row past it are found, so the page and its cut are exact.
    *  @param {{at?: string | null, kind?: string | null, source?: string | null, cite?: string | null,
-   *    family?: string | null, after?: string | null, limit?: number | string | null, viewer?: string | null}} [a] */
+   *    family?: string | null, after?: string | null, limit?: number | string | null, viewer?: string | null}} [a]
+   *  @returns {Refused | {ok: true, items: Array<StandardAnswer & {in_force?: {state: string, why: Why}}>, count: number,
+   *                       limit: number, truncated: boolean, cursor: string | null | undefined, at?: string, says?: string}} */
   standardsIn({ at = null, kind = null, source = null, cite = null, family = null, after = null, limit = null,
                 viewer = null } = {}) {
     const date = at == null || at === "" ? null : at;
@@ -1964,12 +1970,13 @@ export class Standards {
     if (family != null && family !== "") { where.push("s.family_key=?"); args.push(fk ?? ""); }
     if (date) { where.push("NOT ((s.period_from IS NOT NULL AND s.period_from > ?) OR (s.period_to IS NOT NULL AND s.period_to < ?))");
                 args.push(date, date); }
+    /** @type {Array<{r: StandardRow, f: VersionState | null}>} */
     const kept = [];
     let cursor = str(after) || null;
     for (;;) {
-      const page = this.#rows(`SELECT s.* FROM standards s JOIN bundles b ON b.bundle_id = s.standard_id
+      const page = /** @type {StandardRow[]} */ (this.#rows(`SELECT s.* FROM standards s JOIN bundles b ON b.bundle_id = s.standard_id
                                 WHERE ${[...where, ...(cursor ? ["s.standard_id > ?"] : [])].join(" AND ")}
-                                ORDER BY s.standard_id LIMIT ?`, ...args, ...(cursor ? [cursor] : []), n + 1);
+                                ORDER BY s.standard_id LIMIT ?`, ...args, ...(cursor ? [cursor] : []), n + 1));
       for (const r of page) {
         if (!this.#sightAdmits(r, viewer)) continue;
         const f = date ? this.#versionAt(r, date, viewer) : null;
@@ -2038,7 +2045,13 @@ export class Standards {
    *  matches, by R3's patterns); for a document (a bundle id or a capture digest), the held standards its readings
    *  cite. Each item says how it matched. A document the viewer may not see is neither answered nor counted. Reads
    *  `extraction`'s `reading_refs` under its read contract (R58 there). Writes nothing and never throws. */
-  /** @param {{target?: unknown, limit?: unknown, viewer?: unknown}} [args] */
+  /** @param {{target?: unknown, limit?: unknown, viewer?: unknown}} [args]
+   *  @returns {Refused
+   *    | {ok: true, target: string, of: "standard" | "instrument", key: string | null, items: ForDocument[], count: number,
+   *       limit: number, truncated: boolean, says: string}
+   *    | {ok: true, target: string, of: "document", items: ForStandard[], count: number, limit: number, truncated: boolean,
+   *       says: string}
+   *    | {ok: true, target: string, items: [], count: 0, limit: number, truncated: false, undetermined: {why: string}}} */
   standardsFor({ target = null, limit = null, viewer = null } = {}) {
     const n = Number.isInteger(Number(limit)) && limit !== null && limit !== ""
       ? Math.min(FOR_LIMIT_MAX, Math.max(1, Number(limit))) : FOR_LIMIT_DEFAULT;
@@ -2056,6 +2069,7 @@ export class Standards {
         const refs = this.#rows(`SELECT DISTINCT capture_sha, bundle_id, ref, ref_kind, ref_key, label FROM reading_refs
                                  WHERE instr(lower(coalesce(label,'') || ' ' || coalesce(ref_key,'') || ' ' || ref), lower(?)) > 0
                                  ORDER BY capture_sha, ref LIMIT ?`, probe, SCAN_FOR);
+        /** @type {Map<SqlValue | undefined, ForDocument>} */
         const docs = new Map();
         for (const r of refs) {
           const rk = key ? referenceKey(view, r) : null;
@@ -2078,14 +2092,17 @@ export class Standards {
       const refs = this.#rows(`SELECT DISTINCT capture_sha, bundle_id, ref, ref_kind, ref_key, label FROM reading_refs
                                WHERE ${byCapture ? "capture_sha" : "bundle_id"}=? ORDER BY ref LIMIT ?`, t, SCAN_FOR);
       const visible = refs.filter((r) => this.membership.inSight(r.bundle_id, viewer));
+      /** @type {Map<string, {standard: string, references: ForReference[]}>} */
       const found = new Map();
       for (const r of visible) {
         const rk = referenceKey(view, r);
-        const byKey = rk ? this.#rows(`SELECT standard_id FROM standards WHERE instrument=? ORDER BY standard_id LIMIT ?`,
-                                      rk.key, n + 1).map((x) => [x.standard_id, rk.how]) : [];
+        /** @type {Array<[string, string]>} */
+        const byKey = rk ? /** @type {Array<{standard_id: string}>} */ (this.#rows(`SELECT standard_id FROM standards WHERE instrument=? ORDER BY standard_id LIMIT ?`,
+                                      rk.key, n + 1)).map((x) => [x.standard_id, rk.how]) : [];
+        /** @type {Array<[string, string]>} */
         const byCite = [r.label, r.ref_key].filter((x) => typeof x === "string" && x.trim()).flatMap((x) =>
-          this.#rows(`SELECT standard_id FROM standards WHERE lower(cite)=? ORDER BY standard_id LIMIT ?`, foldCite(x), n + 1)
-            .map((y) => [y.standard_id, "cite"]));
+          /** @type {Array<{standard_id: string}>} */ (this.#rows(`SELECT standard_id FROM standards WHERE lower(cite)=? ORDER BY standard_id LIMIT ?`, foldCite(x), n + 1))
+            .map((y) => /** @type {[string, string]} */ ([y.standard_id, "cite"])));
         for (const [sid, how] of [...byKey, ...byCite]) {
           if (!found.has(sid)) found.set(sid, { standard: sid, references: [] });
           const e = found.get(sid);
