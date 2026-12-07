@@ -59,7 +59,7 @@ test("R7 R13 `completed` ends an action of any kind, at the move and at the writ
   w.action(A);
   assert.equal(w.a.actionMove({ target: A, to: "active", reason: "sent", viewer: M, author: M }).ok, true);
   const no = w.a.actionMove({ target: A, to: "resolved", resolution: "finished", reason: "done", viewer: M, author: M });
-  assert.equal(no.reason, "NO_RESOLUTION"); assert.ok(no.legal.includes("completed"));
+  assert.equal(no.reason, "NO_RESOLUTION"); assert.ok(no.legal); assert.ok(no.legal.includes("completed"));
   assert.match(no.translation, /completed/, "C-33.3 names it");
   const done = w.a.actionMove({ target: A, to: "resolved", resolution: "completed", reason: "held the meeting", viewer: M, author: M });
   assert.deepEqual([done.ok, done.resolution], [true, "completed"]);
@@ -152,16 +152,16 @@ test("R8 a member's premise override stands in for the determination, stamped wh
     reason: "the deadline will pass before a determination", by: M, at: "2026-09-28T12:00:00Z", says: r.premise_override.says });
   assert.match(r.premise_override.says, /Rests on an unestablished premise/);
   /* never edited or removed */
-  const edit = w.promote(A, w.text(A).replace("before a determination", "soon"));
+  const edit = w.promote(A, textOf(w.text(A)).replace("before a determination", "soon"));
   assert.deepEqual([edit.reason, edit.check], ["PREMISE_OVERRIDE_REWRITTEN", "C-117.9"]);
-  assert.equal(w.promote(A, w.text(A).replace(/premise_override:\n(  .*\n)+/, "")).reason, "PREMISE_OVERRIDE_REWRITTEN");
-  assert.equal(w.promote(A, w.text(A).replace("An action.", "Revised.")).ok, true, "carried forward lands");
+  assert.equal(w.promote(A, textOf(w.text(A)).replace(/premise_override:\n(  .*\n)+/, "")).reason, "PREMISE_OVERRIDE_REWRITTEN");
+  assert.equal(w.promote(A, textOf(w.text(A)).replace("An action.", "Revised.")).ok, true, "carried forward lands");
   w.clock.ms += 60000;
-  w.promote(A, w.text(A).replace("Revised.", "Revised again."));
+  w.promote(A, textOf(w.text(A)).replace("Revised.", "Revised again."));
   assert.equal(w.a.actionRead({ id: A, viewer: M }).premise_override.at, "2026-09-28T12:00:00Z", "stamped once");
   /* only on the write that first marks the action a breach */
   w.action(B, leg);
-  const late = w.promote(B, w.text(B).replace("action_kind: records_request", 'action_kind: records_request\npremise_override:\n  reason: "later"'));
+  const late = w.promote(B, textOf(w.text(B)).replace("action_kind: records_request", 'action_kind: records_request\npremise_override:\n  reason: "later"'));
   assert.equal(late.reason, "PREMISE_OVERRIDE_REWRITTEN", "not with no breach");
   /* an action that seeks evidence is never asked */
   assert.equal(w.a.actionRead({ id: B, viewer: M }).premise_override, null);
@@ -180,10 +180,10 @@ test("R45 contact: a member id, set or changed by a member only, naming a member
   assert.deepEqual([none.reason, none.check], ["CONTACT_NOT_A_MEMBER", "C-117.11"]);
   assert.equal(w.promote(A, md(A, [...CP, "contact: carol"])).ok, true);
   assert.equal(w.a.actionRead({ id: A, viewer: M }).contact, "carol");
-  assert.equal(w.promote(A, w.text(A).replace("contact: carol", "contact: member:alice"), { author: MACHINE }).reason,
+  assert.equal(w.promote(A, textOf(w.text(A)).replace("contact: carol", "contact: member:alice"), { author: MACHINE }).reason,
     "MACHINE_CANNOT_SET_CONTACT", "a change, by a machine");
-  assert.equal(w.promote(A, w.text(A).replace("contact: carol", "contact: member:alice")).ok, true, "the stamp form names a member too");
-  assert.equal(w.promote(A, w.text(A).replace("An action.", "Revised."), { author: MACHINE }).ok, true, "carried forward by a machine");
+  assert.equal(w.promote(A, textOf(w.text(A)).replace("contact: carol", "contact: member:alice")).ok, true, "the stamp form names a member too");
+  assert.equal(w.promote(A, textOf(w.text(A)).replace("An action.", "Revised."), { author: MACHINE }).ok, true, "carried forward by a machine");
   assert.equal(w.a.actionRead({ id: A, viewer: M }).contact, "member:alice");
 });
 
@@ -193,11 +193,11 @@ test("R46 plan and option: set on creation only, never changed or removed; shown
   assert.equal(w.promote(A, md(A, [...CP, ...link])).ok, true);
   const r = w.a.actionRead({ id: A, viewer: M });
   assert.deepEqual([r.plan, r.option], ["PLN-2026-0001", "opt-2"]);
-  const ch = w.promote(A, w.text(A).replace("option: opt-2", "option: opt-3"));
+  const ch = w.promote(A, textOf(w.text(A)).replace("option: opt-2", "option: opt-3"));
   assert.deepEqual([ch.reason, ch.check], ["PLAN_LINK_REWRITTEN", "C-117.12"]);
-  assert.equal(w.promote(A, w.text(A).replace("plan: PLN-2026-0001\n", "")).reason, "PLAN_LINK_REWRITTEN", "removed");
+  assert.equal(w.promote(A, textOf(w.text(A)).replace("plan: PLN-2026-0001\n", "")).reason, "PLAN_LINK_REWRITTEN", "removed");
   w.action(B);
-  assert.equal(w.promote(B, w.text(B).replace("action_kind: records_request", "action_kind: records_request\nplan: PLN-2026-0001\noption: o"))
+  assert.equal(w.promote(B, textOf(w.text(B)).replace("action_kind: records_request", "action_kind: records_request\nplan: PLN-2026-0001\noption: o"))
     .reason, "PLAN_LINK_REWRITTEN", "never added by a revision");
   for (const bad of [["plan: INQ-2026-0001", "option: o"], ["plan: PLN-2026-0001"], ["option: o"], ["plan: PLN-2026-0001", 'option: "two words"']]) {
     const x = w.promote("ACTN-2026-0005-e", md("ACTN-2026-0005-e", [...CP, ...bad]));
@@ -210,14 +210,16 @@ test("R47 actionCreate is a promotion of an action document, its id minted; op=a
   const w = world();
   const doc = actionMd("", [...CP, "action_kind: other"]).replace("id: \n", "");
   const c = w.a.actionCreate({ document: doc, viewer: M, author: M });
-  assert.equal(c.ok, true, JSON.stringify(c)); assert.match(c.id, /^ACTN-2026-\d{4}$/);
-  assert.equal(held(w.fm(c.id)).id, c.id, "the plane writes the minted id");
+  assert.equal(c.ok, true, JSON.stringify(c)); assert.ok("id" in c, JSON.stringify(c)); const cId = textOf(c.id); assert.match(cId, /^ACTN-2026-\d{4}$/);
+  assert.equal(held(w.fm(cId)).id, cId, "the plane writes the minted id");
   /* R9 (T33-73): an office addressee's answer says whether its entity was filled from the bridge; none is held here */
   assert.deepEqual(Object.keys(c).sort(), ["addressee", "id", "ok"]);
+  assert.ok(c.addressee, JSON.stringify(c));
   assert.deepEqual([c.addressee.entity_id, c.addressee.filled], [null, "none"]);
   const aud = w.a.actionCreate({ document: actionMd("", ["counterparty:", "  state: audience", '  description: "readers"',
     "action_kind: other"]).replace("id: \n", ""), viewer: M, author: M });
   assert.deepEqual(Object.keys(aud).sort(), ["id", "ok"], "another addressee: the answer is {ok, id}");
+  assert.ok("id" in aud, JSON.stringify(aud));
   /* its refusals are the promotion's (R1–R11 at the act) */
   const k = w.a.actionCreate({ document: doc.replace("action_kind: other", "action_kind: grand_jury"), viewer: M, author: M });
   assert.equal(k.reason, "ACTION_KIND_UNKNOWN");
@@ -228,10 +230,11 @@ test("R47 actionCreate is a promotion of an action document, its id minted; op=a
   /** @param {Record<string, string>} q @returns {URL} */
   const url = (q) => new URL(`https://x/?${new URLSearchParams(q)}`);
   const op = actions.actionsOps(w.a, url({ viewer: M, author: M }), { document: doc }).actioncreate();
-  assert.equal(op.ok, true);
-  const read = actions.actionsOps(w.a, url({ id: op.id, viewer: M }), null).action();
-  assert.deepEqual([read.ok, read.id, read.kind], [true, op.id, "other"]);
-  assert.equal(actions.actionsOps(w.a, url({ id: op.id, viewer: "nobody" }), null).action().reason, "NO_SUCH_ACTION", "R106: invisible answers as absent, through R43");
+  assert.equal(op.ok, true); assert.ok("id" in op, JSON.stringify(op)); const opId = textOf(op.id);
+  const read = actions.actionsOps(w.a, url({ id: opId, viewer: M }), null).action();
+  assert.ok("id" in read, JSON.stringify(read));
+  assert.deepEqual([read.ok, read.id, read.kind], [true, opId, "other"]);
+  assert.equal(actions.actionsOps(w.a, url({ id: opId, viewer: "nobody" }), null).action().reason, "NO_SUCH_ACTION", "R106: invisible answers as absent, through R43");
   const list = actions.actionsOps(w.a, url({ viewer: M, kind: "other" }), null).actions();
   assert.deepEqual(list.items.map((x) => x.id), [c.id, aud.id, op.id]);
 });
@@ -325,7 +328,7 @@ test("R9 an entity_id the subject registry holds as a person is refused COUNTERP
   /** @param {string} kind @param {string} label */
   const ent = (kind, label) => {
     const r = w.a.entities.createEntity({ kind, label, note: `registered to test the addressee: ${label}`, declaredBy: M });
-    assert.equal(r.ok, true, JSON.stringify(r)); return r.entity_id;
+    assert.equal(r.ok, true, JSON.stringify(r)); return textOf(r.entity_id);
   };
   const person = ent("person", "A private resident"), office = ent("office", "Town Clerk");
   /** @param {string} id @returns {string} */
