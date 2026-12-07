@@ -5,6 +5,12 @@ import assert from "node:assert/strict";
 import { world, V, actionMd, CP } from "./fixture.mjs";
 import { determinationRead } from "../conformance/fixtures.mjs";
 import * as conformance from "../../../src/conformance/index.mjs";
+/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
+
+/** The determination a DETERMINATION_SUPERSEDED refusal names and the one that superseded it (conformance R20), as the
+ *  answer holds them (undefined where it holds none).
+ *  @param {PromoteAnswer} r @returns {unknown[]} */
+const named = (r) => ["determination" in r ? r.determination : undefined, "superseded_by" in r ? r.superseded_by : undefined];
 
 const M = V("alice");
 const A = "ACTN-2026-0001-a";
@@ -20,7 +26,9 @@ function grounded() {
       { author: f.viewer, extra: { replay: true } }).ok, true);
   return { f, w };
 }
+/** @param {...string} ids @returns {string} */
 const md = (...ids) => mdFor(A, ...ids);
+/** @param {string} id @param {...string} ids @returns {string} */
 const mdFor = (id, ...ids) => actionMd(id, [...CP, "action_kind: other", "breach: true", "action_basis:",
   ...ids.flatMap((d) => [`  - target: ${d}`, "    kind: rests_on"])]);
 
@@ -28,10 +36,10 @@ test("R8 (N312) a breach action resting only on a superseded determination is re
   const { f, w } = grounded();
   const author = { author: f.viewer };
   const r = w.promote(A, md(f.superseded), author);
-  assert.deepEqual([r.ok, r.reason, r.code, r.determination, r.superseded_by], [false, "DETERMINATION_SUPERSEDED", "DETERMINATION_SUPERSEDED", f.superseded, f.supersededBy]);
+  assert.deepEqual([r.ok, r.reason, r.code, ...named(r)], [false, "DETERMINATION_SUPERSEDED", "DETERMINATION_SUPERSEDED", f.superseded, f.supersededBy]);
   assert.equal(typeof r.detail, "string");
   assert.equal(w.promote(A, md(f.superseded, f.live), author).ok, true, "a live leg beside a superseded one rests the action");
-  assert.equal(w.promote(A, md(f.superseded, f.superseded), author).determination, f.superseded, "the first superseded leg is named");
+  assert.equal(named(w.promote(A, md(f.superseded, f.superseded), author))[0], f.superseded, "the first superseded leg is named");
   assert.equal(w.record.head(A) !== null, true);
   assert.equal(w.promote("ACTN-2026-0002-b", mdFor("ACTN-2026-0002-b", f.superseded), author).detail, r.detail,
     "the same detail for every superseded determination: one fixed sentence (conformance R20)");

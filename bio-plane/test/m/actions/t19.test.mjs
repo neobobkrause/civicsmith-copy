@@ -8,6 +8,12 @@ import * as grammar from "../../../src/action-grammar/index.mjs";
 
 const A = "ACTN-2026-0001-a";
 const M = V("alice");
+/** A finding of the audit's action arm (R51), as it answers it: the check, and the message. @typedef {{check: string, message: string}} ArmFinding */
+/** @param {unknown} v @returns {v is ArmFinding[]} */
+const isFindings = (v) => Array.isArray(v);
+/** @param {unknown} v @returns {v is (...a: unknown[]) => unknown} */
+const callable = (v) => typeof v === "function";
+/** @param {string} id @param {string[]} lines @returns {string} */
 const md = (id, lines) => actionMd(id, ["action_kind: other", ...CP, ...lines]);
 
 test("R45 contactNotAMember is the one answer to a contact naming no member: fixed fields, its row C-117.11, one sentence; extra adds and never replaces; never throws", () => {
@@ -47,24 +53,40 @@ test("R45 the write answers CONTACT_NOT_A_MEMBER through contactNotAMember, aski
 });
 
 test("R51 the audit's action arm is registered with record-core's audit, with the instance's kinds", () => {
+  /** @type {{name: unknown, fn: unknown}[]} each registration through the spy, as it was handed */
   const regs = [];
+  /** @template {object} T @param {T} record @returns {T} */
   const spy = (record) => new Proxy(record, { get(t, k) {
-    if (k === "registerAuditCheck") return (name, fn) => { regs.push({ name, fn }); return t.registerAuditCheck(name, fn); };
-    const v = t[k]; return typeof v === "function" ? v.bind(t) : v;
+    if (k === "registerAuditCheck") return (/** @type {unknown} */ name, /** @type {unknown} */ fn) => {
+      regs.push({ name, fn });
+      /** @type {unknown} */
+      const register = Reflect.get(t, k);
+      return callable(register) ? register.call(t, name, fn) : assert.fail("record-core offers no registerAuditCheck");
+    };
+    /** @type {unknown} */
+    const v = Reflect.get(t, k); return callable(v) ? v.bind(t) : v;
   } });
   const w = world({ recordAs: spy });
   const mine = regs.filter((r) => r.name === "actions");
   assert.equal(mine.length, 1, "registered once, under this module's name");
+  /** @param {string} text */
   const image = (text) => ({ files: new Map([["bundle.md", text]]) });
+  /** The registered arm over `text` as a bundle image, called as `mine[0].fn(image)`; its answer read as findings (anything
+   *  else fails the test here). @param {string} text @returns {ArmFinding[]} */
+  const arm = (text) => {
+    const reg = mine[0] ?? assert.fail("nothing registered"), fn = reg.fn;
+    const found = callable(fn) ? fn.call(reg, image(text)) : assert.fail("the registered arm is not a function");
+    return isFindings(found) ? found : assert.fail(`not a list of findings: ${JSON.stringify(found)}`);
+  };
   /* the instance's kinds: the test profile's kind is no finding; a kind neither offered nor written before (R10) is. */
-  assert.deepEqual(mine[0].fn(image(md(A, []).replace("action_kind: other", "action_kind: bylaw_complaint"))), []);
-  assert.ok(mine[0].fn(image(md(A, []).replace("action_kind: other", "action_kind: harbour_petition")))
+  assert.deepEqual(arm(md(A, []).replace("action_kind: other", "action_kind: bylaw_complaint")), []);
+  assert.ok(arm(md(A, []).replace("action_kind: other", "action_kind: harbour_petition"))
     .some((f) => f.check === "C-2.10" && /harbour_petition/.test(f.message)));
   /* every C-2.10 and C-11.1 finding over an action's document, through the registered arm */
-  const f = mine[0].fn(image(actionMd(A, ["action_kind: other", "risk_tier: 9", "clock:", '  - text: "t"', '    description: "d"',
-    "    date: 2020-01-01", "    basis: s", "    status: pending"])));
+  const f = arm(actionMd(A, ["action_kind: other", "risk_tier: 9", "clock:", '  - text: "t"', '    description: "d"',
+    "    date: 2020-01-01", "    basis: s", "    status: pending"]));
   for (const re of [/counterparty block is missing/, /risk_tier/]) assert.ok(f.some((x) => x.check === "C-2.10" && re.test(x.message)), String(re));
   assert.ok(f.some((x) => x.check === "C-11.1" && /past-due/.test(x.message)));
-  assert.deepEqual(mine[0].fn(image(["---", "id: INFO-2026-0001-d", "object_type: information", "title: d", "---", ""].join("\n"))), [],
+  assert.deepEqual(arm(["---", "id: INFO-2026-0001-d", "object_type: information", "title: d", "---", ""].join("\n")), [],
     "another document: nothing");
 });

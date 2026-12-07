@@ -6,6 +6,17 @@ import assert from "node:assert/strict";
 import { world, V, actionMd, CP, sha } from "./fixture.mjs";
 import * as actions from "../../../src/actions/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
+
+/** A part of a passage or a reply as a test writes it, read member by member. @typedef {{[part: string]: unknown}} Parts */
+/** The front matter's list `key`, its entry `i`, as the record holds it.
+ *  @param {FrontMap | null | undefined} fm @param {string} key @param {number} i @returns {FrontMap} */
+const entryAt = (fm, key, i) => {
+  const list = fm ? fm[key] : undefined;
+  const e = Array.isArray(list) ? list[i] : undefined;
+  if (!e || typeof e !== "object" || Array.isArray(e)) assert.fail(`no ${key} entry ${i}`);
+  return e;
+};
 
 const PC = "ACTN-2026-0101-pc", RR = "ACTN-2026-0102-rr", INFO = "INFO-2026-0101-minutes";
 const M = V("alice");
@@ -13,15 +24,20 @@ const M = V("alice");
 const READ = { chain: [{ step: "layer", tier: 1 }], pageCount: 3, pageBoxes: null, container: {} };
 const OPEN = { profiles: ["oakland-alameda"], context: READ };
 
-/** A public comment with one sending, and a document holding the minutes' capture. */
+/** A public comment with one sending, and a document holding the minutes' capture.
+ *  @param w the fixture's world, its kind left unstated: what the helpers ask of it is actions' own instance (`a`), whose
+ *  kinds actions states, and the fixture's own world kind, which the fixture states
+ *  @param {string} [id] @returns {string} the capture's sha */
 function comment(w, id = PC) {
   const r = w.promote(id, actionMd(id, [...CP, "action_kind: public_comment"]));
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   assert.equal(w.a.actionCorrespond({ target: id, direction: "sent", at: "2026-09-02", account: "read out at the meeting", viewer: M, author: M }).ok, true);
   return w.doc(INFO, "Item 4: the council heard public comment and moved on.");
 }
+/** @param {string} captureSha @param {Parts | null} [extent] */
 const given = (captureSha, extent = { kind: "document" }) => ({ meeting: "Council regular meeting", date: "2026-09-16",
   passage: { captureSha, extent } });
+/** @param w the fixture's world, its kind left unstated as `comment`'s @param {unknown} minutes @param {Parts} [over] */
 const reply = (w, minutes, over = {}) => w.a.actionCorrespond({ target: PC, direction: "received", at: "2026-09-20",
   account: "the minutes were posted", minutes, viewer: M, author: M, ...over });
 
@@ -35,12 +51,12 @@ test("R108 a received entry of a public comment holds the minutes' passage, kept
   const kept = { meeting: "Council regular meeting", date: "2026-09-16",
     passage: { captureSha: s, extent: { kind: "pdf-page", page: 2, rect: [10, 20, 300, 400] }, content_id: id } };
   assert.deepEqual(r.minutes, kept);
-  const e = w.fm(PC).correspondence[1];
+  const e = entryAt(w.fm(PC), "correspondence", 1);
   assert.deepEqual([e.direction, e.account, e.author, e.minutes_meeting, e.minutes_date, e.minutes_capture, e.minutes_extent_kind],
     ["received", "the minutes were posted", M, "Council regular meeting", "2026-09-16", s, "pdf-page"]);
   const read = w.a.actionRead({ id: PC, viewer: M });
-  assert.deepEqual(read.entries.find((x) => x.ord === 1).minutes, kept);
-  assert.equal(read.entries.find((x) => x.ord === 0), undefined, "the sending holds none");
+  assert.deepEqual(read.entries.find((/** @type {{ord: unknown}} */ x) => x.ord === 1).minutes, kept);
+  assert.equal(read.entries.find((/** @type {{ord: unknown}} */ x) => x.ord === 0), undefined, "the sending holds none");
   /* the passage is recorded as content by the author's act: one row, minted by the author; a second reply at the same extent finds it */
   const row = w.row(`SELECT content_id, minted_by, capture_sha FROM content WHERE content_id=?`, id);
   assert.deepEqual([row.minted_by, row.capture_sha], [M, s]);
@@ -49,9 +65,9 @@ test("R108 a received entry of a public comment holds the minutes' passage, kept
   assert.equal(w.rows(`SELECT COUNT(*) AS n FROM content`)[0].n, 1);
   /* a reply without minutes writes exactly the bytes it wrote before */
   assert.equal(reply(w, null, { at: "2026-09-23" }).ok, true);
-  assert.equal(Object.keys(w.fm(PC).correspondence[3]).some((k) => k.startsWith("minutes_")), false);
+  assert.equal(Object.keys(entryAt(w.fm(PC), "correspondence", 3)).some((k) => k.startsWith("minutes_")), false);
   /* the decoration answers the same */
-  assert.deepEqual(w.decorate(PC, undefined, M).action.entries.find((x) => x.ord === 1).minutes, kept);
+  assert.deepEqual(w.decorate(PC, undefined, M).action.entries.find((/** @type {{ord: unknown}} */ x) => x.ord === 1).minutes, kept);
 });
 
 test("R108 a sent entry, or a received one of any other kind, is refused MINUTES_NOT_PUBLIC_COMMENT; nothing is written", () => {
@@ -68,7 +84,7 @@ test("R108 a sent entry, or a received one of any other kind, is refused MINUTES
   const other = reply(w, given(s), { target: RR });
   assert.equal(other.reason, "MINUTES_NOT_PUBLIC_COMMENT");
   assert.equal(w.text(PC), before);
-  assert.equal(Object.keys(w.fm(RR).correspondence ?? []).length, 0);
+  assert.equal(Object.keys((w.fm(RR) ?? assert.fail(`${RR} holds no front matter`)).correspondence ?? []).length, 0);
   /* the write refuses it too: an entry carrying minutes keys on a record's revision, whatever its direction */
   const sneaked = before.replace(/(  - direction: sent\n)/, "$1    minutes_meeting: \"Council regular meeting\"\n    minutes_date: 2026-09-16\n");
   assert.notEqual(sneaked, before);
@@ -119,6 +135,7 @@ test("R111 a recorded reply reads back in the correspondence ledger with its sta
   const s = w.doc("INFO-2026-0001-d");
   w.action("ACTN-2026-0104-fee");
   const A = "ACTN-2026-0104-fee";
+  /** @param {Parts} x */
   const c = (x) => w.a.actionCorrespond({ target: A, at: "2026-09-02", viewer: M, author: M, ...x });
   assert.equal(c({ direction: "sent", account: "asked", stage: "request" }).ok, true);
   const r = c({ direction: "received", artifactSha: s, quoteAmount: "12", quoteCurrency: "USD", quoteBasis: "copying", quoteAnswers: "0",

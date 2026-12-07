@@ -9,6 +9,30 @@ import { determinationRead } from "../conformance/fixtures.mjs";
 import * as actions from "../../../src/actions/index.mjs";
 import * as grammar from "../../../src/action-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
+/** @import { FrontList, FrontMap, FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
+
+/** A finding of this module's step refusal (R9), as promote relays it: the check, and the sentence that names the arm.
+ *  @typedef {{check: string, detail: string}} StepFinding */
+/** @param {unknown} v @returns {v is StepFinding[]} */
+const isFindings = (v) => Array.isArray(v);
+/** The findings this module's step refusal carries, as promote relays them; an answer with none fails the test here.
+ *  @param {PromoteAnswer} r @returns {StepFinding[]} */
+const findingsOf = (r) => {
+  const f = "findings" in r ? r.findings : undefined;
+  return isFindings(f) ? f : assert.fail(`no findings: ${JSON.stringify(r)}`);
+};
+/** A member read by name, as `o[name]` reads it, where the kind need not name it.
+ *  @template {object} T @param {T} o @param {string} name @returns {unknown} */
+const memberOf = (o, name) => Reflect.get(o, name);
+/** A value read as text; anything else fails the test here. @param {unknown} v @returns {string} */
+const textOf = (v) => (typeof v === "string" ? v : assert.fail(`not text: ${JSON.stringify(v)}`));
+/** The front matter the record holds for a bundle; none fails the test here. @param {FrontMap | null} fm @returns {FrontMap} */
+const held = (fm) => fm ?? assert.fail("no front matter is held");
+/** A front-matter value read as a list; anything else fails the test here. @param {FrontValue | undefined} v @returns {FrontList} */
+const listOf = (v) => (Array.isArray(v) ? v : assert.fail(`not a list: ${JSON.stringify(v)}`));
+/** A front-matter value read as a map; anything else fails the test here. @param {FrontValue | undefined} v @returns {FrontMap} */
+const mapOf = (v) => (typeof v === "object" && v !== null && !Array.isArray(v) ? v : assert.fail(`not a map: ${JSON.stringify(v)}`));
 
 const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b";
 const M = V("alice");
@@ -17,8 +41,12 @@ const F = determinationRead();
 const D1 = F.live;
 const conf = F.conformance;
 const P = { author: F.viewer };
+/** @param {string} id @param {string[]} lines @param {{state?: string}} [opts] @returns {string} */
 const md = (id, lines, opts) => actionMd(id, ["action_kind: other", ...lines], opts);
+/** @param {string} kind @param {string} role @param {string} org @returns {string[]} */
 const named = (kind, role, org) => ["counterparty:", "  state: named", `  kind: ${kind}`, `  role: ${role}`, `  organisation: ${org}`];
+/** conformance's live determination, held in the record as its document (a replay).
+ *  @param {{promote: (id: string, text: string, options: {author: string, extra: {replay: boolean}}) => PromoteAnswer}} w */
 function determination(w) {
   const r = w.promote(D1, ["---", `id: ${D1}`, "object_type: determination", `title: ${D1}`, "current_state: recorded",
     'created: "2026-09-01T00:00:00Z"', 'last_updated: "2026-09-01T00:00:00Z"', "---", "", "d", ""].join("\n"), { author: F.viewer, extra: { replay: true } });
@@ -35,16 +63,17 @@ test("R7 R13 `completed` ends an action of any kind, at the move and at the writ
   assert.match(no.translation, /completed/, "C-33.3 names it");
   const done = w.a.actionMove({ target: A, to: "resolved", resolution: "completed", reason: "held the meeting", viewer: M, author: M });
   assert.deepEqual([done.ok, done.resolution], [true, "completed"]);
-  assert.equal(w.fm(A).resolution, "completed");
+  assert.equal(held(w.fm(A)).resolution, "completed");
   /* at the write, on a kind no counterparty's answer decides */
   assert.equal(w.promote(B, md(B, [...CP, "resolution: completed"], { state: "resolved" })).ok, true);
   const bad = w.promote("ACTN-2026-0003-c", md("ACTN-2026-0003-c", [...CP, "resolution: done"], { state: "resolved" }));
-  assert.equal(bad.reason, "ACTION_RESOLUTION_REFUSED"); assert.match(bad.translation, /completed/, "C-101.4 names it");
+  assert.equal(bad.reason, "ACTION_RESOLUTION_REFUSED"); assert.match(textOf(bad.translation), /completed/, "C-101.4 names it");
   assert.deepEqual(w.a.audit({ files: new Map([["bundle.md", w.text(B)]]) }).filter((x) => /resolution/.test(x.message)), []);
 });
 
 test("R9 the addressee's arms: office, press, organisation, group, audience, undetermined; each refusal names its arm", () => {
   const w = world();
+  /** @param {string} id @param {string[]} lines */
   const ok = (id, lines) => assert.equal(w.promote(id, md(id, lines)).ok, true, JSON.stringify(lines));
   ok("ACTN-2026-0010-a", CP);
   ok("ACTN-2026-0011-a", ["counterparty:", "  state: named", "  kind: office", "  role: Town Clerk", "  body: Town of Port Ellery"]);
@@ -53,10 +82,11 @@ test("R9 the addressee's arms: office, press, organisation, group, audience, und
   ok("ACTN-2026-0014-a", named("group", "Coordinator", "Friends of the Library"));
   ok("ACTN-2026-0015-a", ["counterparty:", "  state: audience", '  description: "residents of the harbour ward"']);
   ok("ACTN-2026-0016-a", ["counterparty:", "  state: undetermined", '  basis: "the office is not yet known"']);
+  /** @param {string[]} lines @param {string} arm */
   const refused = (lines, arm) => {
     const r = w.promote(B, md(B, lines));
     assert.equal(r.reason, "COUNTERPARTY_REFUSED", JSON.stringify(lines)); assert.equal(r.check, "C-101.3");
-    assert.ok(r.findings.some((f) => f.detail.includes(`arm: ${arm}`)), `${arm}: ${JSON.stringify(r.findings)}`);
+    assert.ok(findingsOf(r).some((f) => f.detail.includes(`arm: ${arm}`)), `${arm}: ${JSON.stringify("findings" in r ? r.findings : undefined)}`);
   };
   refused(["counterparty:", "  state: named", "  kind: press", "  role: Reporter"], "press");
   refused(["counterparty:", "  state: named", "  kind: organisation", "  organisation: Union"], "organisation");
@@ -79,12 +109,14 @@ test("R9 the addressee's arms: office, press, organisation, group, audience, und
 test("R9 R8 a breach action addresses an office, else ADDRESSEE_NOT_AN_OFFICE; one stating no addressee lands", () => {
   const w = world({ conformance: conf });
   determination(w);
+  /** @param {string} id @param {string[]} cp @returns {string} */
   const breach = (id, cp) => md(id, [...cp, "breach: true", "action_basis:", `  - target: ${D1}`, "    kind: rests_on"]);
   for (const cp of [named("press", "Reporter", "Gazette"), ["counterparty:", "  state: audience", '  description: "voters"'],
                     ["counterparty:", "  state: undetermined", '  basis: "not known"']]) {
     const r = w.promote(B, breach(B, cp), P);
     assert.deepEqual([r.reason, r.check], ["ADDRESSEE_NOT_AN_OFFICE", "C-117.7"], JSON.stringify(cp));
-    assert.ok(r.translation.length > 40);
+    const translation = r.translation;
+    assert.ok(typeof translation === "string" && translation.length > 40);
   }
   assert.equal(w.record.head(B), null, "nothing was written");
   assert.equal(w.promote(A, breach(A, CP), P).ok, true, "an office");
@@ -99,6 +131,7 @@ test("R8 a member's premise override stands in for the determination, stamped wh
   const leg = ["action_basis:", "  - target: INFO-2026-0001-d", "    kind: rests_on"];
   /* R74 (T45): the override states a ground; its bytes hold it flat (J2's reading). */
   const GROUND = ["  ground_kind: legal_deadline", '  ground_citation: "Records Act s.6"', "  ground_date: 2026-10-30"];
+  /** @param {string} reason @returns {string[]} */
   const ov = (reason) => ["premise_override:", `  reason: "${reason}"`, ...GROUND];
   /* without one, a breach action resting on no determination is refused */
   assert.equal(w.promote(A, md(A, [...CP, "breach: true", ...leg])).reason, "ACTION_NO_DETERMINATION");
@@ -178,7 +211,7 @@ test("R47 actionCreate is a promotion of an action document, its id minted; op=a
   const doc = actionMd("", [...CP, "action_kind: other"]).replace("id: \n", "");
   const c = w.a.actionCreate({ document: doc, viewer: M, author: M });
   assert.equal(c.ok, true, JSON.stringify(c)); assert.match(c.id, /^ACTN-2026-\d{4}$/);
-  assert.equal(w.fm(c.id).id, c.id, "the plane writes the minted id");
+  assert.equal(held(w.fm(c.id)).id, c.id, "the plane writes the minted id");
   /* R9 (T33-73): an office addressee's answer says whether its entity was filled from the bridge; none is held here */
   assert.deepEqual(Object.keys(c).sort(), ["addressee", "id", "ok"]);
   assert.deepEqual([c.addressee.entity_id, c.addressee.filled], [null, "none"]);
@@ -192,6 +225,7 @@ test("R47 actionCreate is a promotion of an action document, its id minted; op=a
     "MACHINE_CANNOT_SET_RISK_TIER");
   assert.equal(w.a.actionCreate({ document: doc.replace("object_type: action", "object_type: information"), author: M }).reason, "NOT_AN_ACTION");
   /* the ops, with the stamps the control plane makes */
+  /** @param {Record<string, string>} q @returns {URL} */
   const url = (q) => new URL(`https://x/?${new URLSearchParams(q)}`);
   const op = actions.actionsOps(w.a, url({ viewer: M, author: M }), { document: doc }).actioncreate();
   assert.equal(op.ok, true);
@@ -207,24 +241,25 @@ test("R15 R34 (T45; action-holds R1) a pressure mark stated with a received entr
   const s = w.doc("INFO-2026-0001-d");
   w.action(A);
   const P = { kind: "legal", note: "a letter threatening a suit" };
+  /** @param {{pressure: {kind: string, note: string}}} x */
   const c = (x) => w.a.actionCorrespond({ target: A, direction: "received", at: "2026-09-03", artifactSha: s, viewer: M, author: M, ...x });
   assert.deepEqual([c({ pressure: { kind: "lawsuit", note: "x" } }).reason, c({ pressure: { kind: "legal", note: "" } }).reason,
     c({ pressure: { kind: "legal", note: 'a"b' } }).reason, c({ pressure: { kind: "legal", note: "x".repeat(501) } }).reason],
     ["PRESSURE_REFUSED", "PRESSURE_REFUSED", "PRESSURE_REFUSED", "PRESSURE_REFUSED"]);
   const sent = w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-02", account: "asked", pressure: P, viewer: M, author: M });
   assert.deepEqual([sent.reason, sent.check], ["PRESSURE_NOT_RECEIVED", "C-117.16"]);
-  assert.equal(w.fm(A).correspondence, undefined, "nothing was written");
+  assert.equal(held(w.fm(A)).correspondence, undefined, "nothing was written");
   w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-02", account: "asked", viewer: M, author: M });
   const at = c({ pressure: P });
   assert.deepEqual([at.ok, at.ord, at.pressure], [true, 1, P]);
-  assert.deepEqual([w.fm(A).correspondence[1].pressure_kind, w.fm(A).correspondence[1].pressure_note], ["legal", P.note], "on the entry, flat");
+  assert.deepEqual([mapOf(listOf(held(w.fm(A)).correspondence)[1]).pressure_kind, mapOf(listOf(held(w.fm(A)).correspondence)[1]).pressure_note], ["legal", P.note], "on the entry, flat");
   assert.deepEqual(w.a.actionRead({ id: A, viewer: M }).entries.find((e) => e.ord === 1).pressure, P);
   /* the op */
   const op = actions.actionsOps(w.a, new URL(`https://x/?target=${A}&direction=received&at=2026-09-04&artifact_sha=${s}&pressure_kind=other&pressure_note=n&viewer=${M}&author=${M}`), null)
     .actioncorrespond();
   assert.deepEqual(op.pressure, { kind: "other", note: "n" });
   /* the act and its table moved (R48 retired here): no op, no table of this module's */
-  assert.equal(actions.actionsOps(w.a, new URL("https://x/"), null).actionpressure, undefined);
+  assert.equal(memberOf(actions.actionsOps(w.a, new URL("https://x/"), null), "actionpressure"), undefined);
   assert.ok(!actions.ACTIONS_TABLES.includes("action_pressure"));
 });
 
@@ -261,6 +296,7 @@ test("R25 R12 a stated undetermined tier reads back undetermined, never defaulte
 
 test("R1 the D-505 union: an action is known by its document or its envelope, and the union only adds refusals", () => {
   const w = world();
+  /** @param {string} id @param {string} text @param {{object_type?: string}} meta @param {string} [author] */
   const env = (id, text, meta, author = MACHINE) => w.promotion.promote({ bundleId: id, base: null, snapKey: `u-${id}`, author,
     files: [{ path: "bundle.md", text }], meta });
   /* the document says action, the envelope says nothing: the machine's tier is refused */
@@ -286,15 +322,17 @@ test("R2 GOVERNING_LAWS_REWRITTEN with no envelope type: the document alone make
 /* B5 (K707): entities joined the uses, so R9's person arm is met through the subject registry (entities R5). */
 test("R9 an entity_id the subject registry holds as a person is refused COUNTERPARTY_REFUSED, its finding naming the arm; on an office arm one naming no office entity too; an office's lands", () => {
   const w = world();
+  /** @param {string} kind @param {string} label */
   const ent = (kind, label) => {
     const r = w.a.entities.createEntity({ kind, label, note: `registered to test the addressee: ${label}`, declaredBy: M });
     assert.equal(r.ok, true, JSON.stringify(r)); return r.entity_id;
   };
   const person = ent("person", "A private resident"), office = ent("office", "Town Clerk");
+  /** @param {string} id @returns {string} */
   const withId = (id) => md(B, [...CP, `  entity_id: ${id}`]);
   const r = w.promote(B, withId(person));
   assert.deepEqual([r.reason, r.check], ["COUNTERPARTY_REFUSED", "C-101.3"]);
-  assert.ok(r.findings.some((f) => /arm: person/.test(f.detail)), JSON.stringify(r.findings));
+  assert.ok(findingsOf(r).some((f) => /arm: person/.test(f.detail)), JSON.stringify("findings" in r ? r.findings : undefined));
   assert.equal(w.record.head(B), null, "nothing was written");
   assert.equal(w.promote(B, withId(office)).ok, true, "an office in the registry");
   /* T33-73 (R9 narrowed, K1484 row 5): an office arm's entity id names an office entity: an unheld id, or another kind,
@@ -302,7 +340,7 @@ test("R9 an entity_id the subject registry holds as a person is refused COUNTERP
   for (const id of ["ENT-2026-9999", ent("body", "Port Ellery Selectboard")]) {
     const x = w.promote(A, md(A, [...CP, `  entity_id: ${id}`]));
     assert.equal(x.reason, "COUNTERPARTY_REFUSED", id);
-    assert.ok(x.findings.some((f) => /arm: office/.test(f.detail)), JSON.stringify(x.findings));
+    assert.ok(findingsOf(x).some((f) => /arm: office/.test(f.detail)), JSON.stringify("findings" in x ? x.findings : undefined));
   }
   const press = w.promote("ACTN-2026-0003-c", md("ACTN-2026-0003-c", [...named("press", "Reporter", "Gazette"), `  entity_id: ${person}`]));
   assert.equal(press.reason, "COUNTERPARTY_REFUSED", "on every named arm");
