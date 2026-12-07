@@ -23,7 +23,7 @@ import { docketOf } from "../../../src/docket/index.mjs";
 import { networkNoticesOf } from "../../../src/network-notices/index.mjs";
 import { signSshsig, signerPublicLine } from "../../../scripts/sign-sshsig.mjs";
 import { NS_NOTICE } from "../../../src/sshsig.mjs";
-/** @import { NetworkNotices, NoticesPromotion, Prepared, Posted, PrepareArgs, NoticeRefusal, RequiredRefusal, MintExhausted } from "../../../src/network-notices/index.mjs" */
+/** @import { NetworkNotices, NoticesPromotion, Prepared, Posted, PrepareArgs, PrepareAnswer } from "../../../src/network-notices/index.mjs" */
 /** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
 /** @import { Credentials } from "../../../src/credentials/index.mjs" */
@@ -321,7 +321,7 @@ export function seeded(opts = {}) {
 
 export const BASE = { wording: "Tracing the budget transfers", since: "2026-02-01" };
 /** Prepares as `who` (alice by default) on P.
- * @type {(w: World, x?: PrepareArgs, who?: string) => Promise<Prepared | NoticeRefusal | RequiredRefusal | MintExhausted>} */
+ * @type {(w: World, x?: PrepareArgs, who?: string) => Promise<PrepareAnswer>} */
 export const prepare = (w, x = {}, who = "alice") =>
   w.nn.prepareNotice({ project: w.P, ...BASE, by: V(who), viewer: V(who), ...x });
 /** Signs a prepared answer's statement with `who`'s key, in the notice namespace.

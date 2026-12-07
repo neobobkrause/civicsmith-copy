@@ -6,32 +6,32 @@ import { seeded, prepare, post, sign, keyFor, V, MACHINE, NOW } from "./fixture.
 import { signSshsig } from "../../../scripts/sign-sshsig.mjs";
 import { rowOf } from "../../../src/network-notices/checks.mjs";
 /** @import { World } from "./fixture.mjs" */
-/** @import { AttestationJson, AttestationRow, NoticeRefusal, PostArgs, Posted, Prepared, RequiredRefusal, Revision, RevisionRow }
+/** @import { AttestationJson, AttestationRow, PostAnswer, PrepareAnswer, Refused, PostArgs, Posted, Prepared, RequiredRefusal, Revision, RevisionRow }
     from "../../../src/network-notices/index.mjs" */
 
 const A = V("alice");
-/** @param {Prepared | Posted | NoticeRefusal} r @param {string} code */
+/** @param {PrepareAnswer | PostAnswer} r @param {string} code */
 const rowOk = (r, code) => {
   assert.equal(r.ok, false, JSON.stringify(r).slice(0, 200));
   assert.equal(r.reason, code);
   const row = rowOf(code);
   assert.ok(row, code);   /* every code a test names is one of this module's rows */
-  assert.equal(r.check, row.check);
-  assert.equal(r.translation, row.translation);
+  assert.equal(("check" in r ? r.check : undefined), row.check);
+  assert.equal(("translation" in r ? r.translation : undefined), row.translation);
 };
-/** The answer, asserted refused. @param {Posted | NoticeRefusal} r @returns {NoticeRefusal} */
+/** The answer, asserted refused. @param {PostAnswer} r @returns {Refused} */
 function refused(r) {
   assert.equal(r.ok, false);
   return r;
 }
-/** The answer, asserted prepared. @param {Prepared | NoticeRefusal} r @returns {Prepared} */
+/** The answer, asserted prepared. @param {PrepareAnswer} r @returns {Prepared} */
 function accepted(r) {
   assert.equal(r.ok, true);
   return r;
 }
-/** @type {(w: World, p: Prepared, x?: PostArgs) => Promise<Posted | NoticeRefusal | RequiredRefusal>} */
+/** @type {(w: World, p: Prepared, x?: PostArgs) => Promise<PostAnswer>} */
 const postOf = (w, p, x = {}) => w.nn.postNotice({ digest: p.digest, signature: sign(p), acknowledged: true, by: A, viewer: A, ...x });
-/** @param {World} w @param {() => Promise<Posted | NoticeRefusal>} bad @param {() => Promise<Posted | NoticeRefusal>} good
+/** @param {World} w @param {() => Promise<PostAnswer>} bad @param {() => Promise<PostAnswer>} good
  *  @param {string} code */
 async function refusedThenAccepted(w, bad, good, code) {
   const before = w.snapshot();
@@ -97,12 +97,14 @@ test("R4 R24 a signature the verifier rejects is NOTICE_SIGNATURE_REFUSED with i
     const before = w.snapshot();
     const r = await postOf(w, p, { signature });
     rowOk(r, "NOTICE_SIGNATURE_REFUSED");
-    assert.equal(refused(r).verifier, reason);
+    const no = refused(r);
+    assert.equal("verifier" in no ? no.verifier : undefined, reason);
     assert.deepEqual(w.snapshot(), before);
   }
   /* a revoked key no longer attests */
   w.st.sql.exec(`UPDATE signers SET status='revoked' WHERE member_id='alice'`);
-  assert.equal(refused(await postOf(w, p)).verifier, "UNKNOWN_KEY");
+  const unknown = refused(await postOf(w, p));
+  assert.equal("verifier" in unknown ? unknown.verifier : undefined, "UNKNOWN_KEY");
   w.st.sql.exec(`UPDATE signers SET status='active' WHERE member_id='alice'`);
   assert.equal((await postOf(w, p)).ok, true);
 });
@@ -233,7 +235,7 @@ test("R4 R1 the post asks the instance key again through attestation.instanceKey
   w2.st.sql.exec(`DELETE FROM project_participants WHERE project_id=? AND member_id='alice'`, w2.Q);
   const before = w2.snapshot();
   const r = refused(await postOf(w2, q));
-  assert.deepEqual([r.reason, r.check], ["PROJECT_SEEN_NOT_A_PARTICIPANT", "C-70.1"]);
+  assert.deepEqual([r.reason, ("check" in r ? r.check : undefined)], ["PROJECT_SEEN_NOT_A_PARTICIPANT", "C-70.1"]);
   assert.deepEqual(w2.snapshot(), before);
   /* negative control: her part restored, the same prepared answer posts */
   w2.join(w2.Q, "alice", "joined", true);

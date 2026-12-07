@@ -11,7 +11,7 @@ import { noKeyInstanceSign } from "../attestation/fixtures.mjs";
 import { canonicalJson } from "../../../src/record-grammar/json.mjs";
 import { createHash } from "node:crypto";
 /** @import { World } from "./fixture.mjs" */
-/** @import { Activity, AttestationJson, AttestationRow, MemberNotice, MemberNotices, NoticeRefusal, Prepared }
+/** @import { Activity, AttestationJson, AttestationRow, MemberNotice, MemberNotices, NoticeRefusal, Prepared, PrepareAnswer, RequiredRefusal, Refused }
     from "../../../src/network-notices/index.mjs" */
 
 const A = V("alice");
@@ -30,7 +30,7 @@ function firstNotice(w, project, viewer) {
   assert.ok(n);
   return n;
 }
-/** The answer, asserted refused. @param {Prepared | MemberNotices | NoticeRefusal} r @returns {NoticeRefusal} */
+/** The answer, asserted refused. @param {PrepareAnswer | MemberNotices | NoticeRefusal | RequiredRefusal} r @returns {Refused} */
 function refused(r) {
   assert.equal(r.ok, false);
   return r;
@@ -196,7 +196,7 @@ test("R1 R12 R14 R22 (D54, K2442) a HIDDEN project's close is read as an interna
   assert.equal(refused(w.nn.noticesOf({ project: w.Q, viewer: A })).reason, "NO_SUCH_PROJECT", "alice takes no part in Q");
   assert.equal(refused(await prepare(w, { project: w.Q })).reason, "NO_SUCH_PROJECT");
   const founder = refused(w.nn.noticesOf({ project: w.P, viewer: "admin" }));
-  assert.deepEqual([founder.reason, founder.check], ["PROJECT_SEEN_NOT_A_PARTICIPANT", "C-70.1"], "the founder at EXISTENCE");
+  assert.deepEqual([founder.reason, ("check" in founder ? founder.check : undefined)], ["PROJECT_SEEN_NOT_A_PARTICIPANT", "C-70.1"], "the founder at EXISTENCE");
   assert.ok(!JSON.stringify(founder).includes("NOTE-"), "nothing of the notices");
 });
 

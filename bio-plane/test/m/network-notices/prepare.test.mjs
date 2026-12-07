@@ -9,32 +9,32 @@ import { noticeStatement } from "../../../src/sshsig.mjs";
 import { canonicalJson } from "../../../src/record-grammar/json.mjs";
 import { rowOf } from "../../../src/network-notices/checks.mjs";
 /** @import { World } from "./fixture.mjs" */
-/** @import { NoticeRefusal, Prepared, Revision } from "../../../src/network-notices/index.mjs" */
+/** @import { PrepareAnswer, Refused, Prepared, Revision } from "../../../src/network-notices/index.mjs" */
 
 const A = V("alice");
-/** @param {Prepared | NoticeRefusal} r @param {string} code */
+/** @param {PrepareAnswer} r @param {string} code */
 const rowOk = (r, code) => {
   assert.equal(r.ok, false);
   assert.equal(r.reason, code);
-  assert.equal(r.code, code);
+  assert.equal(("code" in r ? r.code : undefined), code);
   const row = rowOf(code);
   assert.ok(row, code);   /* every code a test names is one of this module's rows */
-  assert.equal(r.check, row.check);
-  assert.equal(r.translation, row.translation);
+  assert.equal(("check" in r ? r.check : undefined), row.check);
+  assert.equal(("translation" in r ? r.translation : undefined), row.translation);
 };
-/** The answer, asserted refused. @param {Prepared | NoticeRefusal} r @returns {NoticeRefusal} */
+/** The answer, asserted refused. @param {PrepareAnswer} r @returns {Refused} */
 function refused(r) {
   assert.equal(r.ok, false);
   return r;
 }
-/** The answer, asserted prepared. @param {Prepared | NoticeRefusal} r @returns {Prepared} */
+/** The answer, asserted prepared. @param {PrepareAnswer} r @returns {Prepared} */
 function accepted(r) {
   assert.equal(r.ok, true);
   return r;
 }
 /* Refused, nothing written; then the control, accepted. */
-/** @param {World} w @param {() => Promise<Prepared | NoticeRefusal>} bad @param {() => Promise<Prepared | NoticeRefusal>} good
- *  @param {string} code @returns {Promise<NoticeRefusal>} */
+/** @param {World} w @param {() => Promise<PrepareAnswer>} bad @param {() => Promise<PrepareAnswer>} good
+ *  @param {string} code @returns {Promise<Refused>} */
 async function refusedThenAccepted(w, bad, good, code) {
   const before = w.snapshot();
   const r = refused(await bad());
@@ -48,7 +48,7 @@ async function refusedThenAccepted(w, bad, good, code) {
 test("R1 no project is the required-argument refusal; naming one is accepted", async () => {
   const w = seeded();
   const r = await refusedThenAccepted(w, () => prepare(w, { project: null }), () => prepare(w), "REQUIRED_ARGUMENT_MISSING");
-  assert.equal(r.argument, "project");
+  assert.equal(("argument" in r ? r.argument : undefined), "project");
 });
 
 test("R1 a project absent or invisible to `by` is membership's noSuchProject, the same answer either way", async () => {
@@ -122,7 +122,7 @@ test("R1 R27 a `since` that is not a date, back-dated before the project, or in 
   for (const since of ["2026-02-30", "yesterday", "2026-2-1", null]) rowOk(await prepare(w, { since }), "NOTICE_SINCE_MALFORMED");
   const back = await refusedThenAccepted(w, () => prepare(w, { since: "2026-01-04" }), () => prepare(w, { since: "2026-01-05" }),
                                          "NOTICE_SINCE_BEFORE_PROJECT");
-  assert.equal(back.project_created, "2026-01-05");
+  assert.equal(("project_created" in back ? back.project_created : undefined), "2026-01-05");
   assert.match(back.detail ?? "", /2026-01-05/);   /* a refusal row always carries its detail */
   await refusedThenAccepted(w, () => prepare(w, { since: day(NOW + DAY) }), () => prepare(w, { since: day(NOW) }),
                             "NOTICE_SINCE_IN_FUTURE");
@@ -133,7 +133,7 @@ test("R1 a first revision while the project has an open notice is NOTICE_ALREADY
   const p = await post(w);
   const r = await refusedThenAccepted(w, () => prepare(w, { wording: "another" }),
                                       () => prepare(w, { notice: p.notice, wording: "another" }), "NOTICE_ALREADY_OPEN");
-  assert.equal(r.notice, p.notice);
+  assert.equal(("notice" in r ? r.notice : undefined), p.notice);
 });
 
 test("R1 refusals come in R1's order: a call breaking several conditions is answered by the earliest", async () => {

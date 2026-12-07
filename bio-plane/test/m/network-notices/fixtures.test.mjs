@@ -16,20 +16,21 @@ test("R1 noticePrepareRefusal answers, for each published code, the real refusal
     const r = await noticePrepareRefusal(code);
     assert.equal(r.ok, false, code);
     assert.equal(r.reason, code);
-    assert.equal(r.code, code);
+    assert.equal(("code" in r ? r.code : undefined), code);
     const row = CHECKS[code];
     assert.ok(row, code);
-    assert.equal(r.check, row.check, code);
-    assert.equal(r.translation, row.translation, code);
+    assert.equal(("check" in r ? r.check : undefined), row.check, code);
+    assert.equal(("translation" in r ? r.translation : undefined), row.translation, code);
   }
 });
 
 test("R1 noticePrepareRefusal carries the answer's own fields: the project's creation date and the open notice's id", async () => {
   const back = await noticePrepareRefusal("NOTICE_SINCE_BEFORE_PROJECT");
-  assert.equal(back.project_created, "2026-01-05");
+  assert.equal(("project_created" in back ? back.project_created : undefined), "2026-01-05");
   const open = await noticePrepareRefusal("NOTICE_ALREADY_OPEN");
-  assert.ok(typeof open.notice === "string");
-  assert.match(open.notice, /^NOTE-2026-\d{4}$/);
+  const notice = "notice" in open ? open.notice : undefined;
+  assert.ok(typeof notice === "string");
+  assert.match(notice, /^NOTE-2026-\d{4}$/);
 });
 
 test("R1 noticePrepareRefusal answers each call afresh, the same refusal every time, and refuses to invent one the module does not give", async () => {

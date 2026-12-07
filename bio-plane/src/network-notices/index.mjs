@@ -124,6 +124,9 @@ import { word, localize } from "../setup-words/index.mjs";
 /** R2: no notice id could be drawn. @typedef {{ok: false, reason: "MINT_EXHAUSTED", detail: string}} MintExhausted */
 /** R1–R6, R11: what `prepareNotice` is asked; any value may stand in each, R1 refusing one that is not as it says.
  * @typedef {{project?: unknown, notice?: unknown, wording?: unknown, body?: unknown, matter?: unknown, since?: unknown, collaborate?: unknown, handoff?: unknown, final?: unknown, viewer?: unknown, by?: unknown}} PrepareArgs */
+/** R1, R4: every refusal this module's acts answer. @typedef {NoticeRefusal | RequiredRefusal | MintExhausted} Refused */
+/** R1–R3: what `prepareNotice` answers. @typedef {Prepared | Refused} PrepareAnswer */
+/** R4, R5: what `postNotice` answers. @typedef {Posted | NoticeRefusal | RequiredRefusal} PostAnswer */
 /** R4: what `postNotice` is asked. @typedef {{digest?: unknown, signature?: unknown, acknowledged?: unknown, by?: unknown, viewer?: unknown}} PostArgs */
 /** The required-argument refusal. @typedef {{ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op: string, argument: string, shape: string, status: 400, detail: string}} RequiredRefusal */
 /** R2: the outward-act warning, as a code and its meaning. @typedef {{readonly code: string, readonly meaning: string}} OutwardWarning */
@@ -178,7 +181,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** R17: what `openSeals` answers. @typedef {{ok: true, case: string, edition: number, project: string, opened: string[], attestation: Issued | null}} Opened */
 /** R31: one op as this module declares it. @typedef {{classes: string[], machineClasses: string[], mutating: boolean, weight: string, description: string, fields: {accepts: string[], requires: string[]}}} DeclaredOp */
 /** K3: the member ops this module serves, each run with nothing.
- * @typedef {{noticeprepare: () => Promise<Prepared | NoticeRefusal | RequiredRefusal | MintExhausted>, noticepost: () => Promise<Posted | NoticeRefusal | RequiredRefusal>, notices: () => MemberNotices | NoticeRefusal | RequiredRefusal, directorysubmission: () => Submission | RequiredRefusal}} NoticesOps */
+ * @typedef {{noticeprepare: () => Promise<PrepareAnswer>, noticepost: () => Promise<PostAnswer>, notices: () => MemberNotices | NoticeRefusal | RequiredRefusal, directorysubmission: () => Submission | RequiredRefusal}} NoticesOps */
 /** public-read R18 (K1150): the credential-free reads, each with the parameters it declares.
  * @typedef {{activitymethod: {read: () => MethodAnswer, params: string[]}, noticespublic: {read: (a: {readonly after?: unknown, readonly limit?: unknown}) => PublicPage, params: string[]}, groupkeyspublic: {read: () => GroupKeys, params: string[]}}} NoticesPublicReads */
 /** scheduler R5: a consumer, `{due, wake, tick}`, each asked with the instant.
@@ -556,7 +559,7 @@ export class NetworkNotices {
   }
 
   /** R1, R2, R3, R6, R11: the revision that would be published, and nothing changed.
-   * @param {PrepareArgs} [args] @returns {Promise<Prepared | NoticeRefusal | RequiredRefusal | MintExhausted>} */
+   * @param {PrepareArgs} [args] @returns {Promise<PrepareAnswer>} */
   async prepareNotice({ project = null, notice = null, wording = null, body = null, matter = null, since = null,
                         collaborate = false, handoff = null, final = null, viewer = null, by = null } = {}) {
     const nowMs = this.#nowMs(), todayMs = Math.floor(nowMs / DAY_MS) * DAY_MS;
@@ -573,11 +576,11 @@ export class NetworkNotices {
     /** @type {Revision} */
     const revision = {
       format: NOTICE_FORMAT, group: c.slug, notice: nid, revision: s.n, previous: s.previous,
-      wording, ...(fields.body ? { body: fields.body } : {}), ...(fields.matter ? { matter: fields.matter } : {}),
+      wording, ...(fields.body ? { body: fields.body } : null), ...(fields.matter ? { matter: fields.matter } : null),
       since, posted: dateOf(todayMs), collaborate: fields.collaborate,
-      ...(fields.collaborate ? { doorbell: DOORBELL_PATH } : {}),
+      ...(fields.collaborate ? { doorbell: DOORBELL_PATH } : null),
       status: final === "stopped" ? "stopped" : "open",
-      ...(final === "stopped" && str(handoff) ? { handoff } : {}),
+      ...(final === "stopped" && str(handoff) ? { handoff } : null),
       others_welcome: OTHERS_WELCOME,
     };
     const text = canonicalJson(revision) ?? "";   /* a revision is a plain object, so always text */
@@ -596,7 +599,7 @@ export class NetworkNotices {
 
   /** R4, R5, R6, R11: publishes the revision `by` prepared, with its signature, and the `posted` attestation over it,
    *  in one transaction.
-   * @param {PostArgs} [args] @returns {Promise<Posted | NoticeRefusal | RequiredRefusal>} */
+   * @param {PostArgs} [args] @returns {Promise<PostAnswer>} */
   async postNotice({ digest = null, signature = null, acknowledged = null, by = null, viewer = null } = {}) {
     const nowMs = this.#nowMs();
     const member = this.#member(by);
