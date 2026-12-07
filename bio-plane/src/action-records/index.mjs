@@ -47,19 +47,268 @@ import { ACTION_RECORDS_TABLES, migrateActionRecords } from "./schema.mjs";
 
 export { ACTION_RECORDS_SCHEMA, ACTION_RECORDS_TABLES } from "./schema.mjs";
 
+/** @import { RecordCore, RecordContext, SqlHandle, SqlValue, Row } from "../record-core/index.mjs" */
+/** @import { Membership, StoreContext, NotTheOwnerRefusal, RowRefusal } from "../membership/index.mjs" */
+/** @import { Progressions, ProgressionsHost, ProgressionRead } from "../progressions/index.mjs" */
+/** @import { ProgressionRefusal, GenericRefusal } from "../progressions/checks.mjs" */
+/** @import { Standards, Refused as StandardRefused } from "../standards/index.mjs" */
+/** @import { PromoteAnswer, Refusal as PromotionRefusal, StepRefusal } from "../promotion/index.mjs" */
+/** @import { StakeRefusal } from "../project-roster/index.mjs" */
+/** @import { FrontMap, FrontValue } from "../record-grammar/frontmatter.mjs" */
+
+/**
+ * The host this module is reached on (R15): a Durable Object's state, whose storage every provider made on it reads. It
+ * is stated as the host its providers accept (`recordOf`, `membershipOf`, `progressionsOf`, `standardsOf`,
+ * `promotionOf`), which is what every caller hands.
+ * @typedef {ProgressionsHost & StoreContext} ActionRecordsHost
+ */
+/**
+ * The store's storage this module runs its SQL through: record-core's `SqlHandle`.
+ * @typedef {{readonly sql: SqlHandle}} ActionRecordsStorage
+ */
+/**
+ * What `actionRecordsOf` is handed beside the host (R15): each dependency a test may pass its own of; the others are
+ * reached on the same host. `now` is the instance clock in milliseconds; `env` the instance bindings.
+ * A `host` among them is not read: the host is the one `actionRecordsOf` is handed.
+ * @typedef {{readonly storage?: ActionRecordsStorage | null, readonly record?: RecordCore | null,
+ *            readonly host?: ActionRecordsHost | null, readonly membership?: Membership | null,
+ *            readonly progressions?: Progressions | null, readonly standards?: Standards | null,
+ *            readonly promotion?: PromotionWriter | null, readonly now?: (() => unknown) | null,
+ *            readonly env?: {readonly [binding: string]: unknown} | null}} ActionRecordsDeps
+ */
+/**
+ * What the instance is made over (R15): the store's storage and record-core, the host the other dependencies are
+ * reached on (null: none is reached), and the dependencies a caller passes.
+ * @typedef {{readonly storage: ActionRecordsStorage, readonly record: RecordCore,
+ *            readonly host?: ActionRecordsHost | null, readonly membership?: Membership | null,
+ *            readonly progressions?: Progressions | null, readonly standards?: Standards | null,
+ *            readonly promotion?: PromotionWriter | null, readonly now?: (() => unknown) | null,
+ *            readonly env?: {readonly [binding: string]: unknown} | null}} ActionRecordsParts
+ */
+/**
+ * What R19 asks of `promotion`: its `promote` (its R1 to R20), the one write path.
+ * @typedef {{promote: (pkg: unknown) => PromoteAnswer}} PromotionWriter
+ */
+/**
+ * A JSON value, as the door's body carries one.
+ * @typedef {string | number | boolean | null | JsonList | JsonRecord} Json
+ */
+/** A JSON list. @typedef {readonly Json[]} JsonList */
+/** A JSON object. @typedef {{readonly [key: string]: Json}} JsonRecord */
+/**
+ * A value as a caller hands it to an act or a judgment: a JSON value (text, a number, a list, an object read member by
+ * member), `null` (the door's absent query parameter), or left out.
+ * @typedef {Json | undefined} Given
+ */
+/**
+ * A catalogue row a refusal carries (action-grammar's R9): its check and its translation.
+ * @typedef {{check: string, where: string, translation: string | undefined}} CheckRow
+ */
+/**
+ * A refusal this module answers: `ok` false, its `reason` and a `detail`, with the fields `F` that name what was refused
+ * and what is legal. A catalogue-backed one also carries its `code`, `check` and translation (the Provides' "Terms",
+ * `withRow`), which these kinds leave unstated.
+ * @template F
+ * @typedef {{ok: false, reason: string, detail: string} & Rowed & F} Refused
+ */
+/**
+ * The row a catalogue-backed refusal carries once `withRow` has read it: its code, check and translation.
+ * @typedef {{code?: string, check?: string, translation?: string}} Rowed
+ */
+/** A refusal naming nothing more (`NO_AUTHOR`, `NO_TARGET`). @typedef {{ok: false, reason: string, detail: string}} Bare */
+/** A refusal naming its target (`BAD_SHA`, `BAD_HOW`, `BAD_PARTY`, `BAD_ACCOUNT`, `BAD_REASON`). @typedef {{ok: false, reason: string, target: string, detail: string}} AtTarget */
+/** R5's `BAD_SCOPE`. @typedef {{ok: false, reason: string, target: string, legal: boolean[], detail: string}} BadScope */
+/** R8's `BAD_RISK_TIER`. @typedef {Refused<{target: string | null | undefined, tier: Json, legal: number[]}>} BadRiskTier */
+/** R2's `RISK_PROPOSAL_BASIS_REFUSED`. @typedef {Refused<{target: string, max: number}>} BasisRefused */
+/** R10's `SEEKS_REFUSED`: every finding, and why the progressions could not be read where they could not. @typedef {Refused<{findings: SeeksFindingOut[]} | {findings: SeeksFindingOut[], cause: "PROGRESSIONS_UNREADABLE"}>} SeeksRefused */
+/** A refusal naming the target as asked. @typedef {Refused<{target: string | null | undefined}>} TargetAsked */
+/** R5's `SCOPE_UNCHANGED`. @typedef {Refused<{target: string, confidential: boolean}>} ScopeUnchanged */
+/** R6's `PROMISE_REFUSED`. @typedef {Refused<{target: string | null | undefined, legal: string[], max: number}>} PromiseRefused */
+/** R4's `RECEIPT_NOT_ON_SENT`. @typedef {Refused<{target: string, ord: Json, legal: string[]}>} ReceiptNotOnSent */
+/**
+ * R7's refusals of a list's shape: `NO_LAWS`, `TOO_MANY_LAWS`, `BAD_LAW_LEVEL`, `BAD_CITATION`.
+ * @typedef {Rowed & ({ok: false, reason: string, legal_levels: readonly string[], detail: string}
+ *   | {ok: false, reason: string, count: number, max: number, detail: string}
+ *   | {ok: false, reason: string, index: number, level: string, legal: readonly string[], detail: string}
+ *   | {ok: false, reason: string, index: number, detail: string})} LawsRefused
+ */
+/** R17, R19's refusals worded by key (`refusal.<CODE>`). @template F @typedef {{ok: false, reason: string, code: string, translation: string, detail: string} & F} Worded */
+/**
+ * A finding of action-grammar's `seeksFindings` (its R13), as this module reads it.
+ * @typedef {{check: string, severity: string, message: string, code: string, repairs?: string[]}} SeeksFinding
+ */
+/**
+ * One finding a `SEEKS_REFUSED` refusal carries (R10): its check and detail, its code and repairs where it has them.
+ * @typedef {{check: string, detail: string} | {check: string, detail: string, code: string}
+ *   | {check: string, detail: string, repairs: string[]} | {check: string, detail: string, code: string, repairs: string[]}} SeeksFindingOut
+ */
+/**
+ * R18's answer (`noSuchAction`): no action the caller may see answers to the id, with a caller's own fields beside its
+ * own (never replacing one).
+ * @typedef {{ok: false, reason: "NO_SUCH_ACTION", code: "NO_SUCH_ACTION", check: string, translation: string,
+ *            action: string | null, detail: string, readonly [field: string]: Given | ReceiptDetail}} NoSuchAction
+ */
+/**
+ * R16's `extra`: the caller's own fields beside a correspondence refusal's, `detail` a sentence or an object keyed by
+ * reason code.
+ * @typedef {{readonly [field: string]: Given | ReceiptDetail}} CorrespondExtra
+ */
+/**
+ * R16's refusal: one of the five conditions and its detail, naming the date (`BAD_DATE`) or the hash
+ * (`UNREGISTERED_ARTIFACT`); its row and the caller's own fields ride beside these, unstated.
+ * @typedef {Rowed & ({ok: false, reason: string, detail: string} | {ok: false, reason: string, at: string, detail: string}
+ *   | {ok: false, reason: string, artifact_sha: string, detail: string})} CorrespondRefusal
+ */
+/**
+ * R16's entry: the date as stated, its capture hash and its account; `dateTime` admits a local date-time.
+ * @typedef {{at?: Given, artifactSha?: Given, account?: Given, dateTime?: boolean}} CorrespondEntry
+ */
+/**
+ * A governing law as R7 parses it: its level, its citation, and the held standard it names, where it names one.
+ * @typedef {{level: string, citation: string} | {level: string, citation: string, standard: string}} LawEntry
+ */
+/** R7's answer: the parsed entries, or the first refusal. @typedef {{ok: true, entries: LawEntry[]} | LawsRefused} LawEntries */
+/**
+ * The label a proposal carries (R1 to R3): who proposed it, its state, whether it is machine work, and the sentence.
+ * @typedef {{by: string | null, state: string, machine_work: boolean, says: string}} ProposalLabel
+ */
+/** A governing-laws proposal (R1). @typedef {ProposalLabel & {at: string, laws: LawEntry[]}} LawProposal */
+/** A proposed risk tier (R2). @typedef {ProposalLabel & {tier: number, tier_words: string | null, basis: string, at: string}} RiskProposal */
+/** A seeks item (R3; action-grammar's `seeksOf`). @typedef {{progression: string, entity: string, stage: string}} SeeksItem */
+/** A proposal of what a request seeks (R3). @typedef {ProposalLabel & {at: string, seeks: SeeksItem[]}} SeeksProposal */
+/**
+ * The governing laws as action-grammar's `governingLawsOf` reads them.
+ * @typedef {{state: string, laws: {level: string, citation: string}[], by: string | null, at: string | null, stated: string}} GoverningLaws
+ */
+/**
+ * R1's answer.
+ * @typedef {{ok: true, target: string, weight: "single", proposal: LawProposal, governing_laws: GoverningLaws,
+ *            evidence: false, says: string} | Bare | LawsRefused | NoSuchAction
+ *   | (StandardRefused & {standard: unknown} & {target: string})} LawsProposed
+ */
+/**
+ * R2's answer.
+ * @typedef {{ok: true, target: string, weight: "single", evidence: false, proposal: RiskProposal,
+ *            risk_tier: number | string | null, risk_tier_words: string | null, says: string} | Bare | BadRiskTier
+ *   | BasisRefused | NoSuchAction} RiskProposed
+ */
+/**
+ * R3's answer.
+ * @typedef {{ok: true, target: string, weight: "single", evidence: false, proposal: SeeksProposal, seeks: SeeksItem[],
+ *            says: string} | Bare | NoSuchAction | (SeeksRefused & {target: string})} SeeksProposed
+ */
+/**
+ * A read of standing proposals (R1 to R3): newest first, at most `limit`, `truncated` when more stand, and a sentence.
+ * @template P
+ * @typedef {{proposals: P[], limit: number, truncated: boolean, says: string}} ProposalsRead
+ */
+/**
+ * R4's act: the sent entry at `ord`, received (`receipt`) or served (`service`, naming the `party`), how and when, held
+ * as a capture or an account; `author` and `viewer` the control plane's stamps.
+ * @typedef {{target?: string | null | undefined, ord?: Given, kind?: Given, at?: Given, how?: Given, party?: Given, artifactSha?: Given,
+ *            account?: Given, viewer?: string | null | undefined, author?: string | null | undefined}} ReceiptArgs
+ */
+/**
+ * A receipt record as R4 writes it.
+ * @typedef {{ok: true, target: string, ord: number, seq: number, kind: string, at: string, how: string, party?: string,
+ *            held_as: "capture" | "testimony", artifact_sha: string, author: string, recorded_at: string, weight: "single"}
+ *   | {ok: true, target: string, ord: number, seq: number, kind: string, at: string, how: string, party?: string,
+ *      held_as: "capture" | "testimony", account: string, author: string, recorded_at: string, weight: "single"}} ReceiptRecorded
+ */
+/** R4's answer. @typedef {ReceiptRecorded | Bare | AtTarget | CorrespondRefusal | ReceiptNotOnSent | NoSuchAction} ReceiptAnswer */
+/**
+ * A receipt record as R4 reads it.
+ * @typedef {{ord: number, seq: number, kind: string, at: string, how: string, party?: string,
+ *            held_as: "capture" | "testimony", artifact_sha: string, by: string, recorded_at: string}
+ *   | {ord: number, seq: number, kind: string, at: string, how: string, party?: string,
+ *      held_as: "capture" | "testimony", account: string | null, by: string, recorded_at: string}} Receipt
+ */
+/**
+ * R4's sentence for each of the five correspondence conditions, by code.
+ * @typedef {{readonly MACHINE_CANNOT_CORRESPOND: string, readonly BAD_DATE: string, readonly CAPTURE_AND_TESTIMONY: string,
+ *            readonly NEITHER_CAPTURE_NOR_TESTIMONY: string, readonly UNREGISTERED_ARTIFACT: string,
+ *            readonly [code: string]: string}} ReceiptDetail
+ */
+/** R5, R14: the sentence beside a changed scope, as its key and its words. @typedef {{readonly key: string, readonly says: string}} ScopePublished */
+/** One scope statement (R5). @typedef {{seq: number, confidential: boolean, reason: string, by: string, at: string}} ScopeStatement */
+/** The scope (R5). @typedef {{confidential: boolean, statements: ScopeStatement[]}} Scope */
+/**
+ * R5's answer.
+ * @typedef {{ok: true, target: string, confidential: boolean, reason: string, by: string, at: string, scope: Scope,
+ *            published: ScopePublished, weight: "single"} | Bare | AtTarget | BadScope | TargetAsked | ScopeUnchanged
+ *   | NoSuchAction} ScopeSet
+ */
+/** A promise (R6), with the position of the promise it ends where it ends one. @typedef {{seq: number, kind: string, text: string, by: string, at: string} | {seq: number, kind: string, text: string, ends: number, by: string, at: string}} Promise6 */
+/** The promises on an action (R6). @typedef {{standing: Promise6[], ended: (Promise6 & {ended_by: Promise6 | undefined})[]}} Promises */
+/**
+ * R6's answer.
+ * @typedef {{ok: true, target: string, seq: number, kind: string, text: string, ends: number, by: string, at: string,
+ *            promises: Promises, weight: "single"}
+ *   | {ok: true, target: string, seq: number, kind: string, text: string, by: string, at: string, promises: Promises,
+ *      weight: "single"} | Bare | TargetAsked | PromiseRefused | NoSuchAction} PromiseRecorded
+ */
+/** One stake statement (R17). @typedef {{stake: string | null, set_by: string | null, set_at: string}} StakeEntry */
+/** The action's own stake (R17). @typedef {{stake: string | null, set_by: string | null, set_at: string | null, history: StakeEntry[]}} Stake */
+/**
+ * R17's refusal of a stake: project-roster's, with the target in place of its project.
+ * @typedef {{ok: false, reason: "MACHINE_CANNOT_SET_STAKE" | "STAKE_MALFORMED", code: "MACHINE_CANNOT_SET_STAKE" | "STAKE_MALFORMED",
+ *            check: string, translation: string | null, detail: string, target: string | null}} StakeRefused
+ */
+/** R17's answer. @typedef {({ok: true, target: string, weight: "single"} & Stake) | StakeRefused | Bare | NoSuchAction} StakeSet */
+/**
+ * R19's answer.
+ * @typedef {{ok: true, inquiry: string, action: string, project: string} | Bare | Worded<{action: Given}>
+ *           | Worded<{action: string, max: number}> | NoSuchAction | NotTheOwnerRefusal
+ *           | (RowRefusal & {project: string, act: string, needs: string}) | PromotionRefusal | StepRefusal
+ *           | {ok: false, reason: "PROMOTION_FAILED"}} InquiryOpened
+ */
+/**
+ * R15's ops: one arm per act, each answering as its act does.
+ * @typedef {Object} ActionRecordsOpArms
+ * @property {() => LawsProposed} actionlawspropose
+ * @property {() => SeeksProposed} actionseekspropose
+ * @property {() => RiskProposed} actionriskpropose
+ * @property {() => ReceiptAnswer} actionreceipt
+ * @property {() => ScopeSet} actionscope
+ * @property {() => PromiseRecorded} actionpromise
+ * @property {() => StakeSet} actionstake
+ * @property {() => InquiryOpened} actioninquiry
+ */
+/**
+ * The door's body as an act reads it: JSON, its `target` and `action` an action's id.
+ * @typedef {{readonly target?: string, readonly action?: string, readonly [field: string]: Given}} OpBody
+ */
+/** What a proposal's label says in each state (R2, R3). @typedef {{readonly machine_proposed: string, readonly member_proposed: string, readonly unstated: string}} ProposalSays */
+/** A row of `action_law_proposals`. @typedef {{readonly proposed_by: string, readonly ord: number, readonly level: string, readonly citation: string, readonly standard: string | null, readonly proposed_at: string}} LawProposalRow */
+/** A row of `action_risk_proposals`. @typedef {{readonly proposed_by: string, readonly tier: number, readonly basis: string, readonly proposed_at: string}} RiskProposalRow */
+/** A row of `action_seeks_proposals`. @typedef {{readonly proposed_by: string, readonly ord: number, readonly progression: string, readonly entity: string, readonly stage: string, readonly proposed_at: string}} SeeksProposalRow */
+/** A row of `action_receipts`. @typedef {{readonly ord: number, readonly seq: number, readonly kind: string, readonly at: string, readonly how: string, readonly party: string | null, readonly artifact_sha: string | null, readonly account: string | null, readonly author: string, readonly recorded_at: string}} ReceiptRow */
+/** A row of `action_scopes`. @typedef {{readonly seq: number, readonly confidential: number, readonly reason: string, readonly by: string, readonly at: string}} ScopeRow */
+/** The latest `action_scopes` statement's flag. @typedef {{readonly confidential: number}} ConfidentialRow */
+/** A row of `action_promises`. @typedef {{readonly seq: number, readonly kind: string, readonly text: string, readonly ends: number | null, readonly by: string, readonly at: string}} PromiseRow */
+/** A row of `action_stakes`, its stake as stored (checked before it is read as text). @typedef {{readonly stake: SqlValue, readonly by: string, readonly at: string}} StakeRow */
+/** The next place in one of its own appended tables. @typedef {{readonly n: number}} NextRow */
+/**
+ * R20's declaration of one op the screens send.
+ * @typedef {{classes: string[], machineClasses?: string[], mutating: boolean, weight: string, description: string,
+ *            fields: {accepts: string[], requires: string[]}}} DeclaredOp
+ */
+
 /* REC-195: the most PROPOSALS one action's read returns (each at most GOVERNING_LAWS_MAX citations). A cut, published
    beside the answer — never a claim that no more exist. R28: the same bound for proposed tiers. (R1, R2) */
+/** @type {number} */
 export const LAW_PROPOSALS_READ_MAX = 12;
+/** @type {number} */
 export const RISK_PROPOSALS_READ_MAX = 12;
-/** R73: the most proposals of what a request seeks one action's read lists (R19's bound). (R3) */
+/** R73: the most proposals of what a request seeks one action's read lists (R19's bound). (R3) @type {number} */
 export const SEEKS_PROPOSALS_READ_MAX = 12;
-/** R28: the longest basis a proposed tier carries. (R2) */
+/** R28: the longest basis a proposed tier carries. (R2) @type {number} */
 export const RISK_PROPOSAL_BASIS_MAX = 500;
-/** R80 (T45): what a receipt record says happened to a sent entry. (R4) */
+/** R80 (T45): what a receipt record says happened to a sent entry. (R4) @type {readonly string[]} */
 export const RECEIPT_KINDS = Object.freeze(["receipt", "service"]);
-/** R80: the longest `how` and `party` of a receipt record. (R4) */
+/** R80: the longest `how` and `party` of a receipt record. (R4) @type {number} */
 export const RECEIPT_TEXT_MAX = 200;
-/** R88 (T45): the longest promise. (R6) */
+/** R88 (T45): the longest promise. (R6) @type {number} */
 export const PROMISE_TEXT_MAX = 500;
 /* R4's account and R5's reason: `actions`' text bound for a reason, account, medium or party (its `NOTE_MAX`, R14's
    text rule), the same value, held here because this module imports nothing of `actions`'. */
@@ -70,28 +319,51 @@ const LOCAL_DT_RE = /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):[0-5]\d$/;
 /* R14 (was `actions` R99; DEC-194, N913): the one word of `words.json` (`docs/development/ux-substrate/screens/words.json`)
    this module answers, its `en` verbatim, read by key, as `actions`' `ACTIONS_WORDS` holds its own. The design stream's
    words: re-worded there, then re-taken here by key, never a copy of a sentence of this module's own. */
-export const ACTION_RECORDS_WORDS = Object.freeze({
+/** @type {{readonly "actions.scope.published_stays": string}} */
+export const ACTION_RECORDS_WORDS = frozen({
   "actions.scope.published_stays": word("actions.scope.published_stays"),
 });
-/** R5, R14: the sentence answered beside a changed scope, as its key and the words `words.json` holds for it. */
-export const SCOPE_PUBLISHED_STAYS = Object.freeze({ key: "actions.scope.published_stays",
+/** R5, R14: the sentence answered beside a changed scope, as its key and the words `words.json` holds for it.
+ *  @type {ScopePublished} */
+export const SCOPE_PUBLISHED_STAYS = frozen({ key: "actions.scope.published_stays",
                                                      says: ACTION_RECORDS_WORDS["actions.scope.published_stays"] });
 
 /* The catalogue-backed refusals: each carries its code, check and translation (the Provides' "Terms"). The rows are
    action-grammar's (its R9, R28), over the same families `actions` reads its own from. */
-const ROWS = Object.assign({}, ACTION_FENCE_CHECKS, ACTION_ACT_CHECKS, GOVERNING_LAW_CHECKS, QUOTE_CHECKS,
-  LIFECYCLE_CHECKS, RISK_TIER_REVISION_CHECKS, RECORDS_LAW_FENCE_CHECKS, ACTION_CATALOGUE_CHECKS);
+/** A list, its items read one by one. @typedef {readonly unknown[]} List */
+/** @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
+/** `o`, frozen (`Object.freeze` freezes it in place). @template {object} T @param {T} o @returns {T} */
+function frozen(o) { Object.freeze(o); return o; }
+/** @type {{readonly [reason: string]: CheckRow | undefined}} */
+const ROWS = { ...ACTION_FENCE_CHECKS, ...ACTION_ACT_CHECKS, ...GOVERNING_LAW_CHECKS, ...QUOTE_CHECKS,
+  ...LIFECYCLE_CHECKS, ...RISK_TIER_REVISION_CHECKS, ...RECORDS_LAW_FENCE_CHECKS, ...ACTION_CATALOGUE_CHECKS };
+/**
+ * A refusal's fields as `withRow` reads them; anything else passes unchanged.
+ * @typedef {{readonly ok?: unknown, readonly reason?: unknown, readonly code?: unknown, readonly check?: unknown,
+ *            readonly translation?: unknown}} Coded
+ */
 /** A refusal with its row's code, check and translation, when action-grammar holds a row for its reason; anything else
- *  unchanged. Never replaces a field the refusal already carries. */
+ *  unchanged. Never replaces a field the refusal already carries.
+ *  @template {Coded | null | undefined} T
+ *  @param {T} r
+ *  @returns {T} */
 export function withRow(r) {
   if (!r || typeof r !== "object" || r.ok !== false || typeof r.reason !== "string") return r;
   const row = ROWS[r.reason];
   if (!row) return r;
   return { ...r, code: r.code ?? r.reason, check: r.check ?? row.check, translation: r.translation ?? row.translation };
 }
-const refuse = (code, detail, extra) => withRow({ ok: false, reason: code, detail, ...(extra || {}) });
+/** @template {object} F @param {string} code @param {string} detail @param {F} extra @returns {Refused<F>} */
+const refuse = (code, detail, extra) => withRow({ ok: /** @type {const} */ (false), reason: code, detail, ...(extra || {}) });
+/** A tier's words (`RISK_TIERS`), or null for a tier the vocabulary does not hold. @param {unknown} tier @returns {string | null} */
+const tierWords = (tier) => (tier === 1 ? RISK_TIERS[1] : tier === 2 ? RISK_TIERS[2] : tier === 3 ? RISK_TIERS[3]
+  : tier === "undetermined" ? RISK_TIERS.undetermined : undefined) ?? null;
+/** @param {SeeksFinding[]} list @returns {SeeksFindingOut[]} */
 const findingsOf = (list) => list.filter((x) => x.severity === "error")
-  .map((x) => ({ check: x.check, detail: x.message, ...(x.code ? { code: x.code } : {}), ...(x.repairs ? { repairs: x.repairs } : {}) }));
+  .map(/** @returns {SeeksFindingOut} */ (x) => x.code
+    ? (x.repairs ? { check: x.check, detail: x.message, code: x.code, repairs: x.repairs } : { check: x.check, detail: x.message, code: x.code })
+    : (x.repairs ? { check: x.check, detail: x.message, repairs: x.repairs } : { check: x.check, detail: x.message }));
 
 /* R18 (was `actions` R43; N217, K275, N1178). THE ONE ANSWER TO ONE CONDITION: no action the caller may see answers to
    `actionId` (absent, invisible, or a bundle that is not an action, answered alike). This module is earlier in the order
@@ -100,13 +372,21 @@ const findingsOf = (list) => list.filter((x) => x.severity === "error")
    for every caller, so an absent id and a hidden one can never be told apart by it. `extra` adds a caller's own fields
    beside these and never replaces one of them. Writes nothing and never throws. */
 export const NO_SUCH_ACTION_DETAIL = localize("action-records.index.no_action_answers_to_that", "no action answers to that id here. An action you may not see is answered exactly as one that does not exist, so this is not a hint either way.");
+/** @type {Set<string>} */
 const NO_SUCH_ACTION_FIXED = new Set(["ok", "reason", "code", "check", "translation", "action", "detail"]);
+/**
+ * @param {unknown} [actionId] the id as asked
+ * @param {CorrespondExtra | null} [extra] a caller's own fields
+ * @returns {NoSuchAction}
+ */
 export function noSuchAction(actionId, extra = null) {
+  /** @type {[string, Given | ReceiptDetail][]} */
   let own = [];
   try {
     if (extra && typeof extra === "object" && !Array.isArray(extra))
       own = Object.entries(extra).filter(([k]) => !NO_SUCH_ACTION_FIXED.has(k));
   } catch { own = []; }
+  /** @type {string | null} */
   let action = null;
   try { action = actionId === undefined || actionId === null ? null : String(actionId); } catch { action = null; }
   /* DEC-49 REGION is-no-such-action */
@@ -118,11 +398,14 @@ export function noSuchAction(actionId, extra = null) {
 
 /* R17, R19: a refusal this module mints whose row is not yet in action-grammar's list carries its code and its words by
    key (`refusal.<CODE>`, setup-words), never a sentence written here. */
-const worded = (code, detail, extra) => ({ ok: false, reason: code, code, translation: word(`refusal.${code}`), detail,
+/** @template {object} F @param {string} code @param {string} detail @param {F} extra @returns {Worded<F>} */
+const worded = (code, detail, extra) => ({ ok: /** @type {const} */ (false), reason: code, code, translation: word(`refusal.${code}`), detail,
                                            ...(extra || {}) });
-/** R19: a question, 500 characters at most. */
+/** R19: a question, 500 characters at most. @type {number} */
 export const ACTION_QUESTION_MAX = 500;
+/** @param {unknown} s @returns {string} */
 const quoted = (s) => `"${String(s ?? "").replace(/[\r\n]+/g, " ").replace(/["\\]/g, "'")}"`;
+/** @param {number} n @returns {string} */
 const rand = (n) => Math.random().toString(36).slice(2, 2 + n).padEnd(n, "0");
 
 /* ================================================================ the correspondence entry's one site (R16; T48-47)
@@ -131,25 +414,42 @@ const rand = (n) => Math.random().toString(36).slice(2, 2 + n).padEnd(n, "0");
    change to what an entry must be cannot reach one act and miss the other. Each function's region below is its row's
    `where` (`action-grammar` R29). The caller's own fields ride in `extra` and never replace `reason`, `code`, `check` or
    `translation`; its `detail` is a sentence, or an object keyed by reason code where one call can refuse in several. */
+/** @type {readonly string[]} */
 const RESERVED = ["ok", "reason", "code", "check", "translation"];
+/**
+ * @template {object} F
+ * @param {string} reason
+ * @param {F} fields
+ * @param {string} detail
+ * @param {CorrespondExtra | null | undefined} extra
+ * @returns {Refused<F>}
+ */
 function correspondRefusal(reason, fields, detail, extra) {
+  /** @type {{[field: string]: Given | ReceiptDetail}} */
   const own = {};
   for (const [k, v] of Object.entries(extra && typeof extra === "object" ? extra : {})) if (!RESERVED.includes(k)) own[k] = v;
-  const said = own.detail && typeof own.detail === "object" ? own.detail[reason] : own.detail;
+  const asked = own.detail;
+  const said = asked && typeof asked === "object" && !isList(asked) ? asked[reason] : asked;
   delete own.detail;
-  return withRow({ ok: false, reason, ...fields, ...own, detail: typeof said === "string" && said ? said : detail });
+  return withRow({ ok: /** @type {const} */ (false), reason, ...fields, ...own, detail: typeof said === "string" && said ? said : detail });
 }
 /* R4's sentences for the five conditions, field for field as `actionReceipt` answered them before R16. */
-export const RECEIPT_DETAIL = Object.freeze({
+/** @type {ReceiptDetail} */
+export const RECEIPT_DETAIL = {
   MACHINE_CANNOT_CORRESPOND: localize("action-records.index.receipt_machine_cannot_correspond", "a receipt is a named member's record that the team's sending reached its addressee. A machine credential may not record one. Sign in as a member."),
   BAD_DATE: localize("action-records.index.receipt_bad_date", "a receipt is dated YYYY-MM-DD, or YYYY-MM-DDTHH:MM in the office's local time, a day the calendar has"),
   CAPTURE_AND_TESTIMONY: localize("action-records.index.receipt_capture_and_testimony", "a receipt is held as the captured bytes OR a named member's account, never both."),
   NEITHER_CAPTURE_NOR_TESTIMONY: localize("action-records.index.receipt_neither_capture_nor", "a receipt is held as captured bytes the register holds, or as a named member's account."),
   UNREGISTERED_ARTIFACT: localize("action-records.index.receipt_unregistered_artifact", "this hash names no capture in this store. Capture it first, or record a named account instead."),
-});
+};
+Object.freeze(RECEIPT_DETAIL);
+/** @param {unknown} v @returns {string} */
 const shaOf = (v) => String(v ?? "").trim().replace(/^sha256:/, "").toLowerCase();
 
-/** R16: C-32.4 `MACHINE_CANNOT_CORRESPOND` for an empty or machine author stamp (`isMachineIdentity`), else null. Pure. */
+/** R16: C-32.4 `MACHINE_CANNOT_CORRESPOND` for an empty or machine author stamp (`isMachineIdentity`), else null. Pure.
+ *  @param {unknown} author the stamp
+ *  @param {CorrespondExtra | null} [extra] the caller's own fields
+ *  @returns {CorrespondRefusal | null} */
 export function correspondFence(author, extra) {
   const who = String(author ?? "").trim();
   /* DEC-49 REGION is-machine-correspond — REC-64/C-32.4. The fence alone. */
@@ -162,7 +462,10 @@ export function correspondFence(author, extra) {
 
 /** R16: the first of C-33.6 `BAD_DATE` (`at` not a real `YYYY-MM-DD`; with `dateTime`, `YYYY-MM-DDTHH:MM` on a real date is
  *  also one), C-33.7 `CAPTURE_AND_TESTIMONY` (a capture hash and an account both) and C-33.8 `NEITHER_CAPTURE_NOR_TESTIMONY`
- *  (neither), else null. Pure. */
+ *  (neither), else null. Pure.
+ *  @param {CorrespondEntry} [entry]
+ *  @param {CorrespondExtra | null} [extra] the caller's own fields
+ *  @returns {CorrespondRefusal | null} */
 export function correspondEntryRefusal({ at = "", artifactSha = "", account = "", dateTime = false } = {}, extra) {
   /* DEC-49 REGION is-correspond-entry — REC-64/C-33.6-8. The conditions on the ENTRY's own shape. The target guard and
      the hash checks around it refuse with codes minted at other sites, so they are outside this span: a `where` claims ONE
@@ -184,39 +487,71 @@ export function correspondEntryRefusal({ at = "", artifactSha = "", account = ""
   return null;
 }
 
-export class ActionRecords {
-  #deps;
+/**
+ * A dependency as the instance holds it (R15): absent (`undefined` or `null`) until reached, `false` where it could not
+ * be made on the host.
+ * @template T
+ * @typedef {{v: T | null | false | undefined}} Slot
+ */
 
+export class ActionRecords {
+  /** @type {ActionRecordsHost | null} */ #host;
+  /** @type {Slot<Membership>} */ #membership;
+  /** @type {Slot<Progressions>} */ #progressions;
+  /** @type {Slot<Standards>} */ #standards;
+  /** @type {Slot<PromotionWriter>} */ #promotion;
+
+  /* R15: what the instance is made over. A call with no parts fails at their storage, as it always has: the default `{}`
+     holds none, and is read as the parts it stands in for. */
+  /** @param {ActionRecordsParts} [parts] */
   constructor({ storage, record, host = null, membership = null, progressions = null, standards = null, promotion = null,
-                now = null, env = null } = {}) {
+                now = null, env = null } = /** @type {ActionRecordsParts} no parts given */ ({})) {
+    /** @type {SqlHandle} the store's SQL */
     this.sql = storage.sql;
+    /** @type {RecordCore} */
     this.record = record;
-    this.#deps = { host, membership, progressions, standards, promotion };
+    this.#host = host;
+    this.#membership = { v: membership };
+    this.#progressions = { v: progressions };
+    this.#standards = { v: standards };
+    this.#promotion = { v: promotion };
+    /** @type {{readonly [binding: string]: unknown}} the instance bindings */
     this.env = env && typeof env === "object" ? env : {};
+    /** @type {(() => unknown) | null} the instance clock, milliseconds */
     this.now = typeof now === "function" ? now : null;
   }
 
   /* R15: each dependency reached lazily on the same host unless a test passes its own; a host on which one cannot be
-     created answers null, and what it would have answered is answered as R9 and R10 state (not seen; not held). */
-  #reach(name, make) {
-    if (this.#deps[name] === undefined || this.#deps[name] === null) {
-      try { this.#deps[name] = make(this.#deps.host); } catch { this.#deps[name] = false; }
+     created answers null, and what it would have answered is answered as R9 and R10 state (not seen; not held). With no
+     host, none can be created. */
+  /** @template T @param {Slot<T>} slot @param {(h: ActionRecordsHost) => T} make @returns {T | null} */
+  #reach(slot, make) {
+    if (slot.v === undefined || slot.v === null) {
+      const h = this.#host;
+      try { slot.v = h ? make(h) : false; } catch { slot.v = false; }
     }
-    return this.#deps[name] || null;
+    return slot.v || null;
   }
-  get membership() { return this.#reach("membership", (h) => membershipOf(h, { record: this.record })); }
+  /** @returns {Membership | null} */
+  get membership() { return this.#reach(this.#membership, (h) => membershipOf(h, { record: this.record })); }
   /* R10: the progression definitions (`readProgression`, its R5). */
-  get progressions() { return this.#reach("progressions", (h) => progressionsOf(h)); }
+  /** @returns {Progressions | null} */
+  get progressions() { return this.#reach(this.#progressions, (h) => progressionsOf(h)); }
   /* R9: the held standards (`standardRead`, its R5). */
-  get standards() { return this.#reach("standards", (h) => standardsOf(h)); }
+  /** @returns {Standards | null} */
+  get standards() { return this.#reach(this.#standards, (h) => standardsOf(h, undefined)); }
   /* R19: the one write path (`promote`, its R1 to R20). */
-  get promotion() { return this.#reach("promotion", (h) => promotionOf(h, { record: this.record, membership: this.membership })); }
+  /** @returns {PromotionWriter | null} */
+  get promotion() { return this.#reach(this.#promotion, (h) => promotionOf(h, { record: this.record, membership: this.membership })); }
 
   /** R16: the correspondence entry's site, reached on the instance `actions` creates (its R101). The two pure judgments are
-   *  the module's own functions, answered unchanged; the third reads the register. */
+   *  the module's own functions, answered unchanged; the third reads the register.
+   *  @param {unknown} author @param {CorrespondExtra | null} [extra] @returns {CorrespondRefusal | null} */
   correspondFence(author, extra) { return correspondFence(author, extra); }
+  /** @param {CorrespondEntry} [entry] @param {CorrespondExtra | null} [extra] @returns {CorrespondRefusal | null} */
   correspondEntryRefusal(entry, extra) { return correspondEntryRefusal(entry, extra); }
-  /** R16: null when the register holds `sha`, else C-33.9 `UNREGISTERED_ARTIFACT` naming `artifact_sha`. Writes nothing. */
+  /** R16: null when the register holds `sha`, else C-33.9 `UNREGISTERED_ARTIFACT` naming `artifact_sha`. Writes nothing.
+   *  @param {unknown} sha @param {CorrespondExtra | null} [extra] @returns {CorrespondRefusal | null} */
   unregisteredArtifact(sha, extra) {
     const h = shaOf(sha);
     /* DEC-49 REGION is-correspond-artifact — REC-64/C-33.9. */
@@ -229,14 +564,18 @@ export class ActionRecords {
     return null;
   }
 
-  /** R15: creates the tables (idempotent), `action_law_proposals`' `standard` column added where absent. */
+  /** R15: creates the tables (idempotent), `action_law_proposals`' `standard` column added where absent.
+   *  @returns {void} */
   migrate() { migrateActionRecords(this.sql); }
 
+  /** @param {string} q @param {...SqlValue} a @returns {readonly Row[]} */
   #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
+  /** @param {string} q @param {...SqlValue} a @returns {Row | null} */
   #one(q, ...a) { for (const r of this.sql.exec(q, ...a)) return r; return null; }
 
   /* The instance clock: an explicit `now` (the caller's as-of), then the injected clock, then `env.BIO_NOW_MS`, then
      the wall. An ABSENT param is null or "" and falls through, never read as the epoch. */
+  /** @param {unknown} explicit @returns {number} */
   #nowMs(explicit) {
     if (explicit !== undefined && explicit !== null && explicit !== "") {
       const e = Number(explicit);
@@ -249,19 +588,29 @@ export class ActionRecords {
   }
 
   /* K57's small helpers, copied from `actions` (the map's §2). */
+  /** @param {string} id @returns {FrontMap | null} */
   #heldFm(id) {
     const f = this.record.readFile(id, "bundle.md");
-    if (!f || typeof f.text !== "string") return null;
-    const fm = parseFrontmatter(f.text).data;
+    const text = f && "text" in f ? f.text : undefined;
+    if (!f || typeof text !== "string") return null;
+    const fm = parseFrontmatter(text).data;
     return fm && typeof fm === "object" ? fm : null;
   }
+  /** The held front matter, or an empty one where none is held. @param {string} id @returns {FrontMap} */
+  #heldFmOrNone(id) {
+    /** @type {FrontMap} */
+    const none = {};
+    return this.#heldFm(id) || none;
+  }
   /* R11: an action the viewer may not see is answered as an absent one (membership R43, the one sight rule). */
+  /** @param {string} id @param {unknown} viewer @returns {Row | null} */
   #visibleAction(id, viewer) {
     const gate = viewerPredicate(viewer);
     return this.#one(`SELECT b.bundle_id, b.object_type, b.current_state, b.project FROM bundles b WHERE b.bundle_id=? AND (${gate.sql})`,
                      id, ...gate.args);
   }
   /* R18: the action the viewer may see, or null for an absent one, an invisible one and a bundle that is no action alike. */
+  /** @param {string} id @param {unknown} viewer @returns {Row | null} */
   #seenAction(id, viewer) {
     const b = this.#visibleAction(id, viewer);
     return b && normalizeType(b.object_type) === "action" ? b : null;
@@ -282,48 +631,56 @@ export class ActionRecords {
    *
    *  IT JUDGES THE SHAPE AND NEVER THE LAW. Whether a citation is the RIGHT law for the agency asked is a member's
    *  reading and the plane does not try (D-149: the plane encodes no law's rules). Returns the parsed entries or
-   *  the refusal (with its row), and writes nothing. It reads no instance state. */
+   *  the refusal (with its row), and writes nothing. It reads no instance state.
+   *  @param {unknown} laws the list, or its JSON text
+   *  @returns {LawEntries} */
   lawEntries(laws) {
     let list = laws;
     if (typeof list === "string") { try { list = JSON.parse(list); } catch { list = null; } }
+    /** @type {LawEntry[]} */
     const entries = [];
     /* DEC-49 REGION is-laws-entry — D-149/C-73.2-5. The conditions on the LIST's own shape. */
-    if (!Array.isArray(list) || !list.length)
-      return withRow({ ok: false, reason: "NO_LAWS", legal_levels: LAW_LEVELS,
+    if (!isList(list) || !list.length)
+      return withRow({ ok: /** @type {const} */ (false), reason: "NO_LAWS", legal_levels: LAW_LEVELS,
                detail: "the act names at least one law as {level, citation}. An action whose laws nobody has "
                      + "stated reads UNDETERMINED on its own; an empty list is not a statement." });
     if (list.length > GOVERNING_LAWS_MAX)
-      return withRow({ ok: false, reason: "TOO_MANY_LAWS", count: list.length, max: GOVERNING_LAWS_MAX,
+      return withRow({ ok: /** @type {const} */ (false), reason: "TOO_MANY_LAWS", count: list.length, max: GOVERNING_LAWS_MAX,
                detail: `one act states at most ${GOVERNING_LAWS_MAX} governing laws` });
+    /** @type {Set<string>} */
     const seen = new Set();
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
-      const level = e && typeof e === "object" ? String(e.level ?? "").trim() : "";
-      const citation = e && typeof e === "object" && typeof e.citation === "string" ? e.citation.trim() : "";
+      const o = e && typeof e === "object" ? e : null;
+      const level = o ? String(("level" in o ? o.level : undefined) ?? "").trim() : "";
+      const cited = o && "citation" in o ? o.citation : undefined;
+      const citation = o && typeof cited === "string" ? cited.trim() : "";
       if (!LAW_LEVELS.includes(level))
-        return withRow({ ok: false, reason: "BAD_LAW_LEVEL", index: i, level, legal: LAW_LEVELS,
+        return withRow({ ok: /** @type {const} */ (false), reason: "BAD_LAW_LEVEL", index: i, level, legal: LAW_LEVELS,
                  detail: `laws[${i}].level is one of ${LAW_LEVELS.join(", ")}` });
       if (!citation || citation.length > CITATION_MAX || /["\\\r\n]/.test(citation))
-        return withRow({ ok: false, reason: "BAD_CITATION", index: i,
+        return withRow({ ok: /** @type {const} */ (false), reason: "BAD_CITATION", index: i,
                  detail: `laws[${i}].citation is 1 to ${CITATION_MAX} characters with no quote, backslash or `
                        + "newline: the restricted frontmatter grammar has no escapes" });
       const key = `${level}\u0000${citation.toLowerCase()}`;
       if (seen.has(key))
-        return withRow({ ok: false, reason: "BAD_CITATION", index: i,
+        return withRow({ ok: /** @type {const} */ (false), reason: "BAD_CITATION", index: i,
                  detail: `laws[${i}] repeats an earlier entry: a law is named once at its level` });
       seen.add(key);
       /* R64 (K1446): an entry may name a held standard; the citation stays the member's own statement. Whether the
          standard is one the caller may read is asked by each act once the action is found (R9). */
-      const std = e.standard === undefined || e.standard === null || e.standard === "" ? null : String(e.standard).trim();
-      entries.push({ level, citation, ...(std ? { standard: std } : {}) });
+      const named = o && "standard" in o ? o.standard : undefined;
+      const std = named === undefined || named === null || named === "" ? null : String(named).trim();
+      entries.push(std ? { level, citation, standard: std } : { level, citation });
     }
     /* END DEC-49 REGION is-laws-entry */
-    return { ok: true, entries };
+    return { ok: /** @type {const} */ (true), entries };
   }
 
   /** R8 (was `actions` R23, its `BAD_RISK_TIER` site; C-90.2): the one site that answers a tier that is not 1, 2 or 3,
    *  for `actions.actionRiskTier` and for a proposal (R2) alike (one condition, one code). `who` names the stater ("the
-   *  act", "a proposal"). Writes nothing. */
+   *  act", "a proposal"). Writes nothing.
+   *  @param {string | null | undefined} target @param {Given} tier @param {string} who @returns {BadRiskTier} */
   badRiskTier(target, tier, who) {
     /* DEC-49 REGION is-bad-risk-tier */
     return refuse("BAD_RISK_TIER", `${who} states a tier of 1 (file freely), 2 (file with caution) or 3 (do not file `
@@ -334,10 +691,12 @@ export class ActionRecords {
 
   /** R9 (was `actions` R64, its "a standard the viewer may see" clause; K1446): null when `id` is a `STD-` id the viewer
    *  may read (`standards.standardRead`), else `standards.noSuchStandard`'s one answer, absent and invisible alike; a read
-   *  that throws, or a host with no standards, is not seen. Writes nothing. */
+   *  that throws, or a host with no standards, is not seen. Writes nothing.
+   *  @param {unknown} id @param {unknown} viewer @returns {(StandardRefused & {standard: unknown}) | null} */
   standardSeen(id, viewer) {
     const sid = typeof id === "string" ? id.trim() : "";
     const st = this.standards;
+    /** @type {{readonly ok?: unknown} | null} */
     let r = null;
     if (sid && BUNDLE_ID_RE.test(sid) && sid.startsWith("STD-") && st) {
       try { r = st.standardRead({ id: sid, viewer }); } catch { r = null; }
@@ -349,24 +708,33 @@ export class ActionRecords {
    *  here through `progressions.readProgression`, once per distinct progression an item names: its declared stage keys,
    *  or null for a progression the record does not hold. A definition that cannot be read is read as not held (fail
    *  closed), and the refusal says so (`cause: "PROGRESSIONS_UNREADABLE"`). The refusal is the grammar's own (C-117.29),
-   *  relayed with every finding; null when none. Writes nothing. */
+   *  relayed with every finding; null when none. Writes nothing.
+   *  @param {{readonly action_kind?: unknown, readonly seeks?: unknown} | null | undefined} fm
+   *  @returns {SeeksRefused | null} */
   seeksRefusal(fm) {
+    /** @type {{[progression: string]: string[] | null}} */
     const stages = {};
     let unreadable = false;
-    const items = fm && Array.isArray(fm.seeks) ? fm.seeks : [];
-    for (const p of new Set(items.map((x) => (x && typeof x === "object" ? x.progression : null))
+    const items = fm && isList(fm.seeks) ? fm.seeks : [];
+    for (const p of new Set(items.map((x) => (x && typeof x === "object" ? ("progression" in x ? x.progression : undefined) : null))
                               .filter((x) => typeof x === "string" && x.trim()))) {
+      if (typeof p !== "string") continue;   /* each is text: the filter above kept text alone */
+      /** @type {ProgressionRead | ProgressionRefusal | GenericRefusal | null} */
       let r = null;
       try { r = this.progressions ? this.progressions.readProgression({ progressionKey: p }) : null; } catch { r = null; }
       if (!r || r.ok === false) { unreadable = true; stages[p] = null; continue; }
       stages[p] = r.found ? (r.stages || []).map((st) => st.stage_key) : null;
     }
+    /** @type {SeeksFinding[]} */
     const found = [];
     seeksFindings(fm || {}, { stages }, found);
     const errors = found.filter((x) => x.severity === "error");
-    if (!errors.length) return null;
-    return refuse(errors[0].code, errors[0].message, { findings: findingsOf(errors),
-      ...(unreadable ? { cause: "PROGRESSIONS_UNREADABLE" } : {}) });
+    const first = errors[0];
+    if (!errors.length || first === undefined) return null;
+    const findings = findingsOf(errors);
+    /** @type {{findings: SeeksFindingOut[]} | {findings: SeeksFindingOut[], cause: "PROGRESSIONS_UNREADABLE"}} */
+    const said = unreadable ? { findings, cause: "PROGRESSIONS_UNREADABLE" } : { findings };
+    return refuse(first.code, first.message, said);
   }
 
   /* ================================================================ proposals stored apart (R1–R3) */
@@ -397,7 +765,9 @@ export class ActionRecords {
    *  member's authored statement of the laws and not an acceptance of anybody's suggestion. **NOTHING HERE OR
    *  IN THE READ DERIVES A RELATION BETWEEN A PROPOSAL AND THE LIST**, even when they hold the same citations:
    *  that a member's list came FROM a machine's proposal is a claim about why somebody acted, and the record
-   *  cannot support it. */
+   *  cannot support it.
+   *  @param {{target?: string | null | undefined, laws?: Given, proposer?: string | null, viewer?: string | null}} [args]
+   *  @returns {LawsProposed} */
   actionLawsPropose({ target, laws = null, proposer = null, viewer = null } = {}) {
     const who = String(proposer ?? "").trim();
     if (!who)
@@ -414,8 +784,9 @@ export class ActionRecords {
     if (!this.#seenAction(target, viewer)) return noSuchAction(target);
     /* R64, R19 (R9, R1 here): a proposal may name a held standard with a law; it is one the proposer may read. */
     for (const e of entries) {
-      if (!e.standard) continue;
-      const r = this.standardSeen(e.standard, viewer ?? who);
+      const named = "standard" in e ? e.standard : undefined;
+      if (!named) continue;
+      const r = this.standardSeen(named, viewer ?? who);
       if (r) return { ...r, target };
     }
     const at = stampInstant("second", this.#nowMs(null));
@@ -425,13 +796,15 @@ export class ActionRecords {
       this.sql.exec(`DELETE FROM action_law_proposals WHERE bundle_id=? AND proposed_by=?`, target, who);
       entries.forEach((e, i) => this.sql.exec(
         `INSERT INTO action_law_proposals (bundle_id, proposed_by, ord, level, citation, standard, proposed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`, target, who, i, e.level, e.citation, e.standard ?? null, at));
+         VALUES (?, ?, ?, ?, ?, ?, ?)`, target, who, i, e.level, e.citation, ("standard" in e ? e.standard : undefined) ?? null, at));
     });
 
     /* THE ACT'S OWN ANSWER SAYS WHAT IT DID NOT DO, read through the ONE reader of the list (`governingLawsOf`)
        so the act and the action's own read cannot disagree about whose the list is. */
     const liveMd = this.#one(`SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, target);
-    const fm = liveMd && liveMd.content !== null ? (parseFrontmatter(liveMd.content).data || {}) : null;
+    const fm = liveMd && liveMd.content !== null
+      ? (parseFrontmatter(/** @type {string} record-core's read contract (its R37): a held file's TEXT */ (liveMd.content)).data || {})
+      : null;
     const listed = governingLawsOf(fm);
     return { ok: true, target, weight: "single",
              proposal: { ...lawProposalLabel(who), at, laws: entries },
@@ -440,7 +813,9 @@ export class ActionRecords {
   }
 
   /** R2 (was `actions` R28; REC-215): a proposed tier, stored apart, labelled; it never touches `risk_tier` or its
-   *  history. A proposer's restatement replaces its own proposal only. */
+   *  history. A proposer's restatement replaces its own proposal only.
+   *  @param {{target?: string | null | undefined, tier?: Given, basis?: Given, proposer?: string | null, viewer?: string | null}} [args]
+   *  @returns {RiskProposed} */
   actionRiskPropose({ target, tier = null, basis = null, proposer = null, viewer = null } = {}) {
     const who = String(proposer ?? "").trim();
     if (!who) return { ok: false, reason: "NO_AUTHOR", detail: "this call carries nobody: the proposer is stamped from the credential that asked." };
@@ -458,23 +833,26 @@ export class ActionRecords {
     this.sql.exec(`INSERT INTO action_risk_proposals (bundle_id, proposed_by, tier, basis, proposed_at) VALUES (?,?,?,?,?)
       ON CONFLICT(bundle_id, proposed_by) DO UPDATE SET tier=excluded.tier, basis=excluded.basis, proposed_at=excluded.proposed_at`,
       target, who, asked, why, at);
-    const held = riskTierState((this.#heldFm(target) || {}).risk_tier);
+    const held = riskTierState(this.#heldFmOrNone(target).risk_tier);
     return { ok: true, target, weight: "single", evidence: false,
-             proposal: { ...proposalLabelFor(who, "risk_tier"), tier: asked, tier_words: RISK_TIERS[asked], basis: why, at },
-             risk_tier: held, risk_tier_words: RISK_TIERS[held] ?? null,
+             proposal: { ...proposalLabelFor(who, "risk_tier"), tier: asked, tier_words: tierWords(asked), basis: why, at },
+             risk_tier: held, risk_tier_words: tierWords(held),
              says: word("action-records.says.tier_proposed_action", { asked: String(asked), held: String(held === "undetermined" ? "undetermined" : held) }) };
   }
 
   /** R3 (was `actions` R73; K2561; R10): a proposal of what a records request seeks, as R1 is to `actions.actionLaws`:
    *  stored apart, labelled, replacing only its proposer's own standing proposal; it writes no file and never changes
    *  `seeks`. Its items are judged as R10 judges a statement (`SEEKS_REFUSED`, C-117.29, every finding carried), on the
-   *  target's own kind. */
+   *  target's own kind.
+   *  @param {{target?: string | null | undefined, seeks?: Given, proposer?: string | null, viewer?: string | null}} [args]
+   *  @returns {SeeksProposed} */
   actionSeeksPropose({ target, seeks = null, proposer = null, viewer = null } = {}) {
     const who = String(proposer ?? "").trim();
     if (!who) return { ok: false, reason: "NO_AUTHOR", detail: "this call carries nobody: the proposer is stamped from the credential that asked." };
     if (!target) return { ok: false, reason: "NO_TARGET", detail: localize("action-records.index.no_target_one_action", "one action at a time: pass target=<action id>") };
     if (!this.#seenAction(target, viewer)) return noSuchAction(target);
-    const held = this.#heldFm(target) || {};
+    const held = this.#heldFmOrNone(target);
+    /** @type {unknown} */
     let list = seeks;
     if (typeof list === "string") { try { list = JSON.parse(list); } catch { /* judged as given: not a list */ } }
     const asked = { action_kind: held.action_kind, seeks: list === undefined || list === null ? [] : list };
@@ -495,18 +873,20 @@ export class ActionRecords {
   }
 
   /** R1 (was `actions` R19, R25's share): the standing law proposals, newest first, at most `LAW_PROPOSALS_READ_MAX`
-   *  proposers, with `truncated` and a sentence also when empty. Writes nothing. */
+   *  proposers, with `truncated` and a sentence also when empty. Writes nothing.
+   *  @param {string} bundleId @returns {ProposalsRead<LawProposal>} */
   lawProposalsFor(bundleId) {
     const cap = LAW_PROPOSALS_READ_MAX;
     const rowCap = (cap + 1) * GOVERNING_LAWS_MAX;
-    const rows = this.#rows(
+    const rows = /** @type {readonly LawProposalRow[]} its own table's rows */ (this.#rows(
       `SELECT proposed_by, ord, level, citation, standard, proposed_at FROM action_law_proposals
-        WHERE bundle_id=? ORDER BY proposed_at DESC, proposed_by, ord LIMIT ?`, bundleId, rowCap + 1);
-    const byProposer = new Map();
+        WHERE bundle_id=? ORDER BY proposed_at DESC, proposed_by, ord LIMIT ?`, bundleId, rowCap + 1));
+    /** @type {Map<string, LawProposal>} */
+    const byProposer = new Map(/** @type {[string, LawProposal][]} */ ([]));
     for (const r of rows) {
-      if (!byProposer.has(r.proposed_by))
-        byProposer.set(r.proposed_by, { ...lawProposalLabel(r.proposed_by), at: r.proposed_at, laws: [] });
-      byProposer.get(r.proposed_by).laws.push({ level: r.level, citation: r.citation, ...(r.standard ? { standard: r.standard } : {}) });
+      let p = byProposer.get(r.proposed_by);
+      if (!p) { p = { ...lawProposalLabel(r.proposed_by), at: r.proposed_at, laws: [] }; byProposer.set(r.proposed_by, p); }
+      p.laws.push(r.standard ? { level: r.level, citation: r.citation, standard: r.standard } : { level: r.level, citation: r.citation });
     }
     const all = [...byProposer.values()];
     const proposals = all.slice(0, cap);
@@ -520,13 +900,14 @@ export class ActionRecords {
   }
 
   /** R2 (was `actions` R28): the standing tier proposals, newest first, at most `RISK_PROPOSALS_READ_MAX`, with
-   *  `truncated` and a sentence also when empty. Writes nothing. */
+   *  `truncated` and a sentence also when empty. Writes nothing.
+   *  @param {string} id @returns {ProposalsRead<RiskProposal>} */
   riskProposalsFor(id) {
     const cap = RISK_PROPOSALS_READ_MAX;
-    const rows = this.#rows(`SELECT proposed_by, tier, basis, proposed_at FROM action_risk_proposals WHERE bundle_id=?
-      ORDER BY proposed_at DESC, proposed_by LIMIT ?`, id, cap + 1);
+    const rows = /** @type {readonly RiskProposalRow[]} its own table's rows */ (this.#rows(`SELECT proposed_by, tier, basis, proposed_at FROM action_risk_proposals WHERE bundle_id=?
+      ORDER BY proposed_at DESC, proposed_by LIMIT ?`, id, cap + 1));
     const proposals = rows.slice(0, cap).map((r) => ({ ...proposalLabelFor(r.proposed_by, "risk_tier"), tier: r.tier,
-      tier_words: RISK_TIERS[r.tier] ?? null, basis: r.basis, at: r.proposed_at }));
+      tier_words: tierWords(r.tier), basis: r.basis, at: r.proposed_at }));
     return { proposals, limit: cap, truncated: rows.length > cap,
              says: proposals.length
                ? word("action-records.says.proposal_action_risk", { proposals: String(proposals.length), plural: String(proposals.length === 1 ? "" : "s") })
@@ -534,15 +915,18 @@ export class ActionRecords {
   }
 
   /** R3 (was `actions` R73): the standing proposals of what the request seeks, newest first, at most
-   *  `SEEKS_PROPOSALS_READ_MAX`, with `truncated` and a sentence also when empty. Writes nothing. */
+   *  `SEEKS_PROPOSALS_READ_MAX`, with `truncated` and a sentence also when empty. Writes nothing.
+   *  @param {string} id @returns {ProposalsRead<SeeksProposal>} */
   seeksProposalsFor(id) {
     const cap = SEEKS_PROPOSALS_READ_MAX;
-    const rows = this.#rows(`SELECT proposed_by, ord, progression, entity, stage, proposed_at FROM action_seeks_proposals
-      WHERE bundle_id=? ORDER BY proposed_at DESC, proposed_by, ord LIMIT ?`, id, (cap + 1) * SEEKS_MAX + 1);
-    const by = new Map();
+    const rows = /** @type {readonly SeeksProposalRow[]} its own table's rows */ (this.#rows(`SELECT proposed_by, ord, progression, entity, stage, proposed_at FROM action_seeks_proposals
+      WHERE bundle_id=? ORDER BY proposed_at DESC, proposed_by, ord LIMIT ?`, id, (cap + 1) * SEEKS_MAX + 1));
+    /** @type {Map<string, SeeksProposal>} */
+    const by = new Map(/** @type {[string, SeeksProposal][]} */ ([]));
     for (const r of rows) {
-      if (!by.has(r.proposed_by)) by.set(r.proposed_by, { ...proposalLabelFor(r.proposed_by, "seeks"), at: r.proposed_at, seeks: [] });
-      by.get(r.proposed_by).seeks.push({ progression: r.progression, entity: r.entity, stage: r.stage });
+      let p = by.get(r.proposed_by);
+      if (!p) { p = { ...proposalLabelFor(r.proposed_by, "seeks"), at: r.proposed_at, seeks: [] }; by.set(r.proposed_by, p); }
+      p.seeks.push({ progression: r.progression, entity: r.entity, stage: r.stage });
     }
     const all = [...by.values()];
     const proposals = all.slice(0, cap);
@@ -557,10 +941,13 @@ export class ActionRecords {
   /** R4 (was `actions` R80; T45; S1 §C 9; v0.2 rule 6): a member records that the `sent` entry at `ord` was received by
    *  the addressee (`receipt`) or that a party was served (`service`), how and when, held as a capture or her account
    *  (`actions` R34's rule). Its own table, appended; the ledger entry is never rewritten. `action-clocks` R2 reads it,
-   *  through `actions.actionRead`, as the start of a count from receipt or service. */
+   *  through `actions.actionRead`, as the start of a count from receipt or service.
+   *  @param {ReceiptArgs} [args]
+   *  @returns {ReceiptAnswer} */
   actionReceipt({ target, ord = null, kind = "receipt", at = "", how = "", party = "", artifactSha = "", account = "",
                   viewer = null, author = null } = {}) {
     const who = String(author ?? "").trim();
+    /** @type {CorrespondExtra} */
     const asked = { target: target ?? null, detail: RECEIPT_DETAIL };
     const fenced = correspondFence(who, asked);
     if (fenced) return fenced;
@@ -573,16 +960,18 @@ export class ActionRecords {
     if (sha && !/^[0-9a-f]{64}$/.test(sha)) return { ok: false, reason: "BAD_SHA", target, detail: "artifact_sha is a sha256 hash (64 hex characters)" };
     const k = String(kind ?? "").trim() || "receipt";
     const h = String(how ?? "").trim(), pty = String(party ?? "").trim();
-    for (const [name, v, need] of [["how", h, true], ["party", pty, k === "service"], ["account", acct, false]])
+    /** @type {[string, string, boolean][]} */
+    const lengths = [["how", h, true], ["party", pty, k === "service"], ["account", acct, false]];
+    for (const [name, v, need] of lengths)
       if ((need && !v) || v.length > (name === "account" ? NOTE_MAX : RECEIPT_TEXT_MAX))
         return { ok: false, reason: `BAD_${name.toUpperCase()}`, target,
                  detail: `${name} is ${need ? "1" : "0"} to ${name === "account" ? NOTE_MAX : RECEIPT_TEXT_MAX} characters` };
     if (!this.#seenAction(target, viewer)) return noSuchAction(target);
-    const ledger = (this.#heldFm(target) || {}).correspondence;
+    const ledger = this.#heldFmOrNone(target).correspondence;
     const n = typeof ord === "number" ? ord : /^\d+$/.test(String(ord ?? "").trim()) ? Number(String(ord).trim()) : NaN;
-    const entry = Array.isArray(ledger) && Number.isInteger(n) ? ledger[n] : undefined;
+    const entry = isList(ledger) && Number.isInteger(n) ? ledger[n] : undefined;
     /* DEC-49 REGION is-receipt-on-sent */
-    if (!entry || typeof entry !== "object" || entry.direction !== "sent" || !RECEIPT_KINDS.includes(k))
+    if (!entry || typeof entry !== "object" || isList(entry) || entry.direction !== "sent" || !RECEIPT_KINDS.includes(k))
       return refuse("RECEIPT_NOT_ON_SENT", `a receipt is recorded on a sent entry of this action, as ${RECEIPT_KINDS.join(" or ")}; `
         + "the entry named is not a sent one. Nothing was written.", { target, ord: ord ?? null, legal: [...RECEIPT_KINDS] });
     /* END DEC-49 REGION is-receipt-on-sent */
@@ -590,7 +979,7 @@ export class ActionRecords {
     if (unregistered) return unregistered;
     const recorded = stampInstant("second", this.#nowMs(null));
     const seq = this.record.transact(() => {
-      const next = this.#one(`SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM action_receipts WHERE bundle_id=? AND ord=?`, target, n).n;
+      const next = /** @type {NextRow} its own table's count */ (this.#one(`SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM action_receipts WHERE bundle_id=? AND ord=?`, target, n)).n;
       this.sql.exec(`INSERT INTO action_receipts (bundle_id, ord, seq, kind, at, how, party, artifact_sha, account, author,
         recorded_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`, target, n, next, k, when, h, pty || null, sha || null, acct || null,
         who, recorded);
@@ -600,10 +989,11 @@ export class ActionRecords {
              held_as: sha ? "capture" : "testimony", ...(sha ? { artifact_sha: sha } : { account: acct }),
              author: who, recorded_at: recorded, weight: "single" };
   }
-  /** R4 (`actions` R80, R25; K2845): every receipt record, oldest first, so an entry's latest is its last. */
+  /** R4 (`actions` R80, R25; K2845): every receipt record, oldest first, so an entry's latest is its last.
+   *  @param {string} id @returns {Receipt[]} */
   receiptsOf(id) {
-    return this.#rows(`SELECT ord, seq, kind, at, how, party, artifact_sha, account, author, recorded_at
-      FROM action_receipts WHERE bundle_id=? ORDER BY recorded_at, ord, seq`, id)
+    return /** @type {readonly ReceiptRow[]} its own table's rows */ (this.#rows(`SELECT ord, seq, kind, at, how, party, artifact_sha, account, author, recorded_at
+      FROM action_receipts WHERE bundle_id=? ORDER BY recorded_at, ord, seq`, id))
       .map((r) => ({ ord: r.ord, seq: r.seq, kind: r.kind, at: r.at, how: r.how, ...(r.party !== null ? { party: r.party } : {}),
         held_as: r.artifact_sha ? "capture" : "testimony", ...(r.artifact_sha ? { artifact_sha: r.artifact_sha } : { account: r.account }),
         by: r.author, recorded_at: r.recorded_at }));
@@ -612,7 +1002,9 @@ export class ActionRecords {
   /** R5 (was `actions` R87; T45; Actions D4; v0.2 rule 15): a member sets (`true`) or removes (`false`) the action's
    *  confidential scope, with a reason, each statement appended. A confidential action is seen inside the group as
    *  before and never answered by `actions` R66 or anything that feeds published output; the change never touches a
-   *  signed edition (`publication` R63), the answer saying so (R14). */
+   *  signed edition (`publication` R63), the answer saying so (R14).
+   *  @param {{target?: string | null | undefined, confidential?: Given, reason?: Given, viewer?: string | null, author?: string | null}} [args]
+   *  @returns {ScopeSet} */
   actionScope({ target, confidential = null, reason = "", viewer = null, author = null } = {}) {
     const who = String(author ?? "").trim();
     const why = String(reason ?? "").trim();
@@ -635,35 +1027,41 @@ export class ActionRecords {
     /* END DEC-49 REGION is-scope */
     const at = stampInstant("second", this.#nowMs(null));
     this.record.transact(() => {
-      const seq = this.#one(`SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM action_scopes WHERE bundle_id=?`, target).n;
+      const seq = /** @type {NextRow} its own table's count */ (this.#one(`SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM action_scopes WHERE bundle_id=?`, target)).n;
       this.sql.exec(`INSERT INTO action_scopes (bundle_id, seq, confidential, reason, by, at) VALUES (?,?,?,?,?,?)`,
         target, seq, want, why, who, at);
     });
     return { ok: true, target, confidential: !!want, reason: why, by: who, at, scope: this.scopeOf(target),
              published: SCOPE_PUBLISHED_STAYS, weight: "single" };
   }
-  /** R5 (`actions` R87, R66; K2850): whether the action's latest scope statement is confidential; false with none. */
+  /** R5 (`actions` R87, R66; K2850): whether the action's latest scope statement is confidential; false with none.
+   *  @param {string} id @returns {boolean} */
   confidential(id) {
-    const r = this.#one(`SELECT confidential FROM action_scopes WHERE bundle_id=? ORDER BY seq DESC LIMIT 1`, id);
+    const r = /** @type {ConfidentialRow | null} its own table's row */ (this.#one(`SELECT confidential FROM action_scopes WHERE bundle_id=? ORDER BY seq DESC LIMIT 1`, id));
     return !!(r && r.confidential);
   }
-  /** R5 (`actions` R87, R25): the scope and its statements, oldest first. */
+  /** R5 (`actions` R87, R25): the scope and its statements, oldest first.
+   *  @param {string} id @returns {Scope} */
   scopeOf(id) {
-    const statements = this.#rows(`SELECT seq, confidential, reason, by, at FROM action_scopes WHERE bundle_id=? ORDER BY seq`, id)
+    const statements = /** @type {readonly ScopeRow[]} its own table's rows */ (this.#rows(`SELECT seq, confidential, reason, by, at FROM action_scopes WHERE bundle_id=? ORDER BY seq`, id))
       .map((r) => ({ seq: r.seq, confidential: !!r.confidential, reason: r.reason, by: r.by, at: r.at }));
-    return { confidential: statements.length ? statements[statements.length - 1].confidential : false, statements };
+    const last = statements[statements.length - 1];
+    return { confidential: statements.length && last ? last.confidential : false, statements };
   }
 
   /** R6 (was `actions` R88; T45; Actions D4; v0.2 rule 15): a member records a promise the group made to a person
    *  (`PROMISE_KINDS`), or one ending an earlier promise (`ends`, its position, with `text` its reason). Appended, never
    *  edited; every viewer who may see the action reads every promise (through `actions.actionRead`); nothing published
-   *  carries one (`actions` R66). */
+   *  carries one (`actions` R66).
+   *  @param {{target?: string | null | undefined, kind?: Given, text?: Given, ends?: Given, viewer?: string | null, author?: string | null}} [args]
+   *  @returns {PromiseRecorded} */
   actionPromise({ target, kind = "", text = "", ends = null, viewer = null, author = null } = {}) {
     const who = String(author ?? "").trim();
     const k = String(kind ?? "").trim(), t = String(text ?? "").trim();
     const endsAt = ends === null || ends === undefined || ends === "" ? null
-      : Number.isInteger(ends) ? ends : /^\d+$/.test(String(ends).trim()) ? Number(String(ends).trim()) : NaN;
+      : typeof ends === "number" && Number.isInteger(ends) ? ends : /^\d+$/.test(String(ends).trim()) ? Number(String(ends).trim()) : NaN;
     const kinds = PROMISE_KINDS;
+    /** @param {string} why @returns {PromiseRefused} */
     const promiseRefused = (why) => refuse("PROMISE_REFUSED", `${why} Nothing was written.`,
       { target: target ?? null, legal: [...kinds], max: PROMISE_TEXT_MAX });
     /* DEC-49 REGION is-promise */
@@ -679,20 +1077,24 @@ export class ActionRecords {
     /* END DEC-49 REGION is-promise */
     const at = stampInstant("second", this.#nowMs(null));
     const seq = this.record.transact(() => {
-      const next = this.#one(`SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM action_promises WHERE bundle_id=?`, target).n;
+      const next = /** @type {NextRow} its own table's count */ (this.#one(`SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM action_promises WHERE bundle_id=?`, target)).n;
       this.sql.exec(`INSERT INTO action_promises (bundle_id, seq, kind, text, ends, by, at) VALUES (?,?,?,?,?,?,?)`,
         target, next, k, t, endsAt, who, at);
       return next;
     });
-    return { ok: true, target, seq, kind: k, text: t, ...(endsAt !== null ? { ends: endsAt } : {}), by: who, at,
-             promises: this.promisesOf(target), weight: "single" };
+    return endsAt !== null
+      ? { ok: true, target, seq, kind: k, text: t, ends: endsAt, by: who, at, promises: this.promisesOf(target), weight: "single" }
+      : { ok: true, target, seq, kind: k, text: t, by: who, at, promises: this.promisesOf(target), weight: "single" };
   }
-  /** R6 (`actions` R88, R25): every promise on the action, standing apart from ended (one a later statement ends). */
+  /** R6 (`actions` R88, R25): every promise on the action, standing apart from ended (one a later statement ends).
+   *  @param {string} id @returns {Promises} */
   promisesOf(id) {
-    const all = this.#rows(`SELECT seq, kind, text, ends, by, at FROM action_promises WHERE bundle_id=? ORDER BY seq`, id)
-      .map((r) => ({ seq: r.seq, kind: r.kind, text: r.text, ...(r.ends !== null ? { ends: r.ends } : {}), by: r.by, at: r.at }));
-    const ended = new Map(all.filter((p) => p.ends !== undefined).map((p) => [p.ends, p]));
-    const notes = all.filter((p) => p.ends === undefined);
+    const all = /** @type {readonly PromiseRow[]} its own table's rows */ (this.#rows(`SELECT seq, kind, text, ends, by, at FROM action_promises WHERE bundle_id=? ORDER BY seq`, id))
+      .map(/** @returns {Promise6} */ (r) => (r.ends !== null
+        ? { seq: r.seq, kind: r.kind, text: r.text, ends: r.ends, by: r.by, at: r.at }
+        : { seq: r.seq, kind: r.kind, text: r.text, by: r.by, at: r.at }));
+    const ended = new Map(all.filter((p) => "ends" in p).map(/** @returns {[number | undefined, Promise6]} */ (p) => ["ends" in p ? p.ends : undefined, p]));
+    const notes = all.filter((p) => !("ends" in p));
     return { standing: notes.filter((p) => !ended.has(p.seq)),
              ended: notes.filter((p) => ended.has(p.seq)).map((p) => ({ ...p, ended_by: ended.get(p.seq) })) };
   }
@@ -703,23 +1105,27 @@ export class ActionRecords {
    *  action states its own stake, apart from its project's: what this one action adds to the team's and the project's
    *  stakes, in the member's words. `stake: null` clears it and the action falls back to its project's (`filings` R60).
    *  Each statement is appended `{stake, by, at}`, never edited. Both stake codes are `project-roster`'s, asked through
-   *  its `stakeFault` and never copied (one code, one site). Refusals in order, each writing nothing. */
+   *  its `stakeFault` and never copied (one code, one site). Refusals in order, each writing nothing.
+   *  @param {{target?: string | null | undefined, stake?: Given, viewer?: string | null, author?: string | null}} [args]
+   *  @returns {StakeSet} */
   actionStake({ target, stake, viewer = null, author = null } = {}) {
     const who = String(author ?? "").trim();
     /* `stakeFault` takes a member's id: a machine stamp, an empty one and anything not a member's is no id at all. */
     const by = !who || isMachineIdentity(who) ? "" : who.replace(/^member:/, "");
     const fault = stakeFault({ by, stake, of: "action" });
-    const faulted = () => { const { project, ...rest } = fault; return { ...rest, target: target ?? null }; };
+    /** @param {StakeRefusal} f @returns {StakeRefused} */
+    const faulted = (f) => { const { project, ...rest } = f; return { ...rest, target: target ?? null }; };
     /* DEC-49 REGION is-action-stake */
-    if (fault && fault.reason === "MACHINE_CANNOT_SET_STAKE") return faulted();
+    if (fault && fault.reason === "MACHINE_CANNOT_SET_STAKE") return faulted(fault);
     if (!target) return { ok: false, reason: "NO_TARGET", detail: localize("action-records.index.no_target_one_action", "one action at a time: pass target=<action id>") };
-    if (fault) return faulted();
+    if (fault) return faulted(fault);
     if (!this.#seenAction(target, viewer)) return noSuchAction(target);
     /* END DEC-49 REGION is-action-stake */
-    const text = stake === null ? null : stake.trim();
+    /* With no fault the stake is null or text (`stakeFault`'s R31). */
+    const text = typeof stake === "string" ? stake.trim() : null;
     const at = stampInstant("second", this.#nowMs(null));
     this.record.transact(() => {
-      const seq = this.#one(`SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM action_stakes WHERE bundle_id=?`, target).n;
+      const seq = /** @type {NextRow} its own table's count */ (this.#one(`SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM action_stakes WHERE bundle_id=?`, target)).n;
       this.sql.exec(`INSERT INTO action_stakes (bundle_id, seq, stake, by, at) VALUES (?,?,?,?,?)`, target, seq, text, by, at);
     });
     return { ok: true, target, ...this.stakeOf(target), weight: "single" };
@@ -727,6 +1133,7 @@ export class ActionRecords {
 
   /* R17: a member's handle as a reader sees it, the founder's own as membership names her (its R144); the id itself where
      membership holds no handle for it, and null for a founder who holds none. */
+  /** @param {string} id @returns {string | null} */
   #handleOf(id) {
     const m = this.membership;
     try {
@@ -737,14 +1144,17 @@ export class ActionRecords {
   /** R17 (as `project-roster` R32 answers a project's): the action's own stake `{stake, set_by, set_at, history}`, history
    *  oldest first, each `{stake, set_by, set_at}`, `set_by` a handle (the founder as `membership.founderHandle()`); `stake:
    *  null` with none; `"undetermined"` for a record that cannot be read, never `null`. Asks no viewer (its callers gate by
-   *  sight, as R5's `scopeOf` does), writes nothing, never throws. */
+   *  sight, as R5's `scopeOf` does), writes nothing, never throws.
+   *  @param {unknown} id @returns {Stake} */
   stakeOf(id) {
+    /** @type {Stake} */
     const none = { stake: null, set_by: null, set_at: null, history: [] };
     try {
       if (typeof id !== "string" || !id) return none;
-      const rows = this.#rows(`SELECT stake, by, at FROM action_stakes WHERE bundle_id=? ORDER BY seq`, id);
+      const rows = /** @type {readonly StakeRow[]} its own table's rows */ (this.#rows(`SELECT stake, by, at FROM action_stakes WHERE bundle_id=? ORDER BY seq`, id));
       if (rows.some((r) => r.stake !== null && typeof r.stake !== "string")) return { ...none, stake: "undetermined" };
-      const history = rows.map((r) => ({ stake: r.stake, set_by: this.#handleOf(r.by), set_at: r.at }));
+      /* Each stake is now null or text, as the check above holds. */
+      const history = rows.map((r) => ({ stake: typeof r.stake === "string" ? r.stake : null, set_by: this.#handleOf(r.by), set_at: r.at }));
       const last = history.at(-1);
       return last ? { stake: last.stake, set_by: last.set_by, set_at: last.set_at, history } : none;
     } catch { return { ...none, stake: "undetermined" }; }
@@ -758,7 +1168,9 @@ export class ActionRecords {
    *  nothing is filled from the action, and the action's document, legs and state are untouched. The question is made
    *  through `promote` (state `open`, titled from the question), so the project's fence and every `promotion` refusal are
    *  promotion's, answered as its own; a caller who has not joined the project is refused before it, by membership's own
-   *  position check (`projectAuthority`). */
+   *  position check (`projectAuthority`).
+   *  @param {{action?: string | null | undefined, question?: Given, viewer?: string | null, author?: string | null}} [args]
+   *  @returns {InquiryOpened} */
   actionInquiry({ action, question = "", viewer = null, author = null } = {}) {
     const who = String(author ?? "").trim();
     const asked = typeof question === "string" ? question.trim() : "";
@@ -779,6 +1191,7 @@ export class ActionRecords {
     const denied = this.membership ? this.membership.projectAuthority(project, who, "joined", "actioninquiry") : null;
     if (denied) return denied;
     const at = stampInstant("second", this.#nowMs(null));
+    /** @type {string | null} */
     let id = null;
     const out = this.record.transact(() => {
       id = `${this.record.allocId("INQ", at.slice(0, 4)).id}-question`;
@@ -792,7 +1205,10 @@ export class ActionRecords {
         word("conformance.rests"), "", "## Conclusion", "", word("conformance.falsify"), "", "## Session Log", "",
         `### Session ${at} | Opened | ${who}`,
         localize("action-records.index.changes_opened_by_who_from", "Changes: opened by {who} from the action {action} in the project {project}.", { who: String(who), action: String(action), project: String(project) }), "", "## Review Notes", ""].join("\n");
-      return this.promotion.promote({ bundleId: id, base: null, snapKey: `${at.replace(/[-:]/g, "")}_${rand(4)}`, author: who,
+      const promotion = this.promotion;
+      /* No promotion on this host: the act fails as reading `promote` of none does. */
+      if (promotion === null) throw new TypeError("Cannot read properties of null (reading 'promote')");
+      return promotion.promote({ bundleId: id, base: null, snapKey: `${at.replace(/[-:]/g, "")}_${rand(4)}`, author: who,
         files: [{ path: "bundle.md", text: md }],
         meta: { object_type: "inquiry", current_state: "open", created: at, last_updated: at },
         actorIdentity: who, actorViewer: viewer });
@@ -803,13 +1219,23 @@ export class ActionRecords {
 }
 
 /* The acts answer their catalogue-backed refusals with code, check and translation (the Provides' "Terms"). */
-for (const m of ["actionLawsPropose", "actionRiskPropose", "actionSeeksPropose", "actionReceipt", "actionScope", "actionPromise"]) {
-  const fn = ActionRecords.prototype[m];
-  ActionRecords.prototype[m] = function (...a) { return withRow(fn.apply(this, a)); };
-}
+/**
+ * @template {unknown[]} A
+ * @template {Coded | null | undefined} R
+ * @param {(this: ActionRecords, ...a: A) => R} fn
+ * @returns {(this: ActionRecords, ...a: A) => R}
+ */
+function rowed(fn) { return function (...a) { return withRow(fn.apply(this, a)); }; }
+ActionRecords.prototype.actionLawsPropose = rowed(ActionRecords.prototype.actionLawsPropose);
+ActionRecords.prototype.actionRiskPropose = rowed(ActionRecords.prototype.actionRiskPropose);
+ActionRecords.prototype.actionSeeksPropose = rowed(ActionRecords.prototype.actionSeeksPropose);
+ActionRecords.prototype.actionReceipt = rowed(ActionRecords.prototype.actionReceipt);
+ActionRecords.prototype.actionScope = rowed(ActionRecords.prototype.actionScope);
+ActionRecords.prototype.actionPromise = rowed(ActionRecords.prototype.actionPromise);
 
 /* R1–R3 (`actions` R19, R28, R73): the label of a proposal stored apart. The governing-laws sentence is action-grammar's
    `lawProposalLabel` (REC-195); the tier's and the seeks' says, in each state, what the proposal is not. */
+/** @type {{readonly risk_tier: ProposalSays, readonly seeks: ProposalSays}} */
 const PROPOSAL_SAYS = {
   risk_tier: {
     machine_proposed: word("action-records.machine_credential_proposed"),
@@ -822,19 +1248,26 @@ const PROPOSAL_SAYS = {
     unstated: word("action-records.record_say_proposed_records"),
   },
 };
+/** @param {string} who @param {"risk_tier" | "seeks"} subject @returns {ProposalLabel} */
 function proposalLabelFor(who, subject) {
   const base = lawProposalLabel(who);
   return { by: base.by, state: base.state, machine_work: base.machine_work, says: PROPOSAL_SAYS[subject][base.state] };
 }
 
+/** @type {WeakMap<ActionRecordsHost, ActionRecords>} */
 const instances = new WeakMap();
 
 /** R15 (K61; the map's §1; `case-account` R12's form): the one instance per host. At its creation it creates its seven
  *  tables (R11) and declares them to record-core's purge; a refused declaration is thrown and no instance is kept.
- *  `actions`' factory creates it at its own creation, so its tables exist and are declared at every boot. */
+ *  `actions`' factory creates it at its own creation, so its tables exist and are declared at every boot.
+ *  @param {ActionRecordsHost} host
+ *  @param {ActionRecordsDeps} [deps]
+ *  @returns {ActionRecords}
+ *  @throws {Error} when record-core refuses the tables' declaration */
 export function actionRecordsOf(host, deps) {
   let r = instances.get(host);
   if (!r) {
+    /** @type {ActionRecordsDeps} */
     const d = deps || {};
     const storage = d.storage || host.storage;
     const record = d.record || recordOf(host);
@@ -849,19 +1282,29 @@ export function actionRecordsOf(host, deps) {
   return r;
 }
 
-/** R11: which purge declaration names one of this module's tables (record-core R21: each owner declares its own). */
+/** R11: which purge declaration names one of this module's tables (record-core R21: each owner declares its own).
+ *  @param {string | {readonly name?: unknown} | null | undefined} t a table's name, or a declaration naming it
+ *  @returns {boolean} */
 export function actionRecordsOwns(t) {
   const name = typeof t === "string" ? t : t && t.name;
-  return ACTION_RECORDS_TABLES.includes(name);
+  return typeof name === "string" && ACTION_RECORDS_TABLES.includes(name);
 }
 
 /** R15: the module's ops (K3), as entries of the plane's one route map (`plane` spreads them in, and control-plane's
  *  `dispatch` answers every store request over it), one arm per act, each argument read as `actions`' map read it: the
  *  target from the query, else the body; `viewer`, `author` and `proposer` the control plane's stamps, read from the
- *  query, so a caller's own copy never wins. The op names, their declarations, grades, help and stamps are unchanged. */
+ *  query, so a caller's own copy never wins. The op names, their declarations, grades, help and stamps are unchanged.
+ *  @param {ActionRecords} r the instance
+ *  @param {URL} url the request's address, its query read by name
+ *  @param {unknown} body the request's parsed body
+ *  @returns {ActionRecordsOpArms} */
 export function actionRecordsOps(r, url, body) {
+  /** @param {string} k @returns {string | null} */
   const q = (k) => url.searchParams.get(k);
-  const b = body && typeof body === "object" ? body : {};
+  /* The door's own request (its R2 channel): the body as JSON, an act's target and action read as their ids. */
+  /** @type {OpBody} */
+  const none = {};
+  const b = body && typeof body === "object" ? /** @type {OpBody} the door's own body, decoded */ (body) : none;
   return {
     actionlawspropose: () => r.actionLawsPropose({ target: q("target") || b.target, laws: b.laws, viewer: q("viewer"),
                                                    proposer: q("proposer") }),
@@ -892,6 +1335,7 @@ export function actionRecordsOps(r, url, body) {
 
 /* R20 (T51; K4168; op-declarations R80, op-grades R49): the ops this module serves that the screens send, declared by their owner beside
    the ops map: each row's class, weight and description are the op's existing rows', its fields are what the arm reads. */
+/** @type {Readonly<{actionlawspropose: DeclaredOp, actionscope: DeclaredOp, actionstake: DeclaredOp, actioninquiry: DeclaredOp}>} */
 export const DECLARED_OPS = Object.freeze({
   actionlawspropose: { classes: ["admin","member","probe"], mutating: true, weight: "reversible", description: localize("action-records.declared.actionlawspropose", "action-directed: a machine (or a member) proposes the laws governing an action's request, keyed by (action, proposer); writes `action_law_proposals` rows labeled machine work and never the action's own list"),
     fields: { accepts: ["target","laws"], requires: ["target","laws"] } },
