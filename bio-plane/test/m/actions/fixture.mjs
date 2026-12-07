@@ -20,7 +20,8 @@ import { actionRegistrar } from "../retrieval/fixtures.mjs";
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import * as grammar from "../../../src/action-grammar/index.mjs";
 import { DatabaseSync } from "node:sqlite";
-/** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
+import assert from "node:assert/strict";
+/** @import { FrontMap, FrontList, FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
 /** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 /** @import { Content } from "../../../src/content/index.mjs" */
 /** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
@@ -74,9 +75,26 @@ const unstated = (v) => v;
 /* A value read where the code reads a member of it: absent (null or undefined), it throws the TypeError the read itself
    would throw; present, it is handed back narrowed. No runtime change. */
 /** @template T @param {T | null | undefined} v @param {string} member the member the read names @returns {T} */
-const present = (v, member) => {
+export const present = (v, member) => {
   if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v} (reading '${member}')`);
   return v;
+};
+/* A list field of an action's front matter (its `state_history`, `clock`, `correspondence`, `references`,
+   `governing_laws`), as a test reads it: absent front matter throws as the plain read would; a field that is no list
+   fails here, where reading it as a list would fail the test anyway. */
+/** @param {FrontMap | null} fm @param {string} field @returns {FrontList} */
+export const listIn = (fm, field) => {
+  const v = present(fm, field)[field];
+  if (!Array.isArray(v)) assert.fail(`${field} is no list: ${JSON.stringify(v)}`);
+  return v;
+};
+/* An entry of such a list, as a test reads its members: absent, it throws as the plain read would; anything but a map
+   fails here, where reading its members would fail the test anyway. */
+/** @param {FrontValue | undefined} v @param {string} member the member the read names @returns {FrontMap} */
+export const mapOf = (v, member) => {
+  const m = present(v, member);
+  if (typeof m !== "object" || Array.isArray(m)) assert.fail(`not a map: ${JSON.stringify(m)}`);
+  return m;
 };
 /* A binding as node:sqlite takes it; anything else is handed on for SQLite to judge (an argument handed into this
    storage's own `exec`). */
