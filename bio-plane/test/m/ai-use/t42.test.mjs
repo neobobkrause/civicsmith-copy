@@ -6,7 +6,7 @@ import { world, standard } from "./fixture.mjs";
 import { AiUse } from "../../../src/ai-use/index.mjs";
 /** @import { World } from "./fixture.mjs" */
 /** @import { UseRefusal } from "../../../src/ai-use/index.mjs" */
-/** @import { UsesAnswer, Refusal as AccountsRefusal } from "../../../src/ai-accounts/index.mjs" */
+/** @import { Refusal as AccountsRefusal } from "../../../src/ai-accounts/index.mjs" */
 
 const AT = "2026-10-09T12:00:00Z";
 /** @param {UseRefusal | AccountsRefusal | {ok: true} | null} r @returns {UseRefusal | AccountsRefusal} */
@@ -47,7 +47,8 @@ test("R2 (T42) a store whose carry already ran but which still holds ai_ceilings
 /* ===== R3 (T42; N831) ===== */
 
 /* An AiUse over `w`'s store whose `accounts` (ai-accounts) records every call made to it and may answer `accountUsesOf` itself. */
-/** @param {World} w @param {((args?: {[field: string]: unknown, owner?: unknown}) => UsesAnswer) | null} [accountUsesOf] */
+/** `accountUsesOf` may answer what ai-accounts never states (R3's fail-closed reading), so its answer is any value.
+ *  @param {World} w @param {((args?: {[field: string]: unknown, owner?: unknown}) => unknown) | null} [accountUsesOf] */
 function spied(w, accountUsesOf = null) {
   /** @type {[string | symbol, unknown][]} */
   const calls = [];
