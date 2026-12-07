@@ -22,7 +22,7 @@ import { parseImportedFindingRef } from "../inquiry-grammar/index.mjs";
 import { ACCEPTED_WORK_CHECKS } from "./checks.mjs";
 import { localize } from "../setup-words/index.mjs";
 /** @import { RecordCore, RecordContext, JsonValue } from "../record-core/index.mjs" */
-/** @import { StepContext, StepCheck, StepProjection } from "../promotion/index.mjs" */
+/** @import { StepContext, StepCheck, StepProjection, PromotedFile } from "../promotion/index.mjs" */
 /** @import { ListenerRefused } from "../member-roster/index.mjs" */
 /** @import { FrontMap } from "../record-grammar/frontmatter.mjs" */
 /** @import { AcceptedWorkCheckRow } from "./checks.mjs" */
@@ -413,7 +413,7 @@ function basisOf(fm) {
   return isObj(fm) && isList(fm.basis) ? fm.basis : [];
 }
 
-/** @param {unknown} files @returns {FrontMap | null} */
+/** @param {readonly PromotedFile[]} files the promotion's files (promotion R39) @returns {FrontMap | null} */
 function fmOfFiles(files) {
   const md = isList(files) ? files.find((f) => isObj(f) && f.path === "bundle.md") : null;
   return isObj(md) && typeof md.text === "string" ? parseFrontmatter(md.text).data : null;
