@@ -62,6 +62,84 @@ import { word, localize } from "../setup-words/index.mjs";
 import { partitionOfDoc, loggedChanges } from "./partition.mjs";
 import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlock, setSection, appendSessionLog,
          spliceBasisGround, blockEntries, fmSafe, rand } from "./text.mjs";
+/** @import { RecordCore, SqlHandle, InlineFile, BlobFile } from "../record-core/index.mjs" */
+/** @import { StepContext, PromoteAnswer, FactAnswer } from "../promotion/index.mjs" */
+/** @import { ListenerRefused } from "../member-roster/index.mjs" */
+/** @import { Content } from "../content/index.mjs" */
+/** @import { Connections } from "../connections/index.mjs" */
+/** @import { Entities, EntitiesStorage } from "../entities/index.mjs" */
+/** @import { Retrieval } from "../retrieval/index.mjs" */
+/** @import { LegEarning } from "../leg-earning/index.mjs" */
+/** @import { Standards } from "../standards/index.mjs" */
+/** @import { Duties } from "../duties/index.mjs" */
+/** @import { Calculations } from "../calculations/index.mjs" */
+/** @import { Capture } from "../capture/index.mjs" */
+/** @import { BiasService } from "../bias/index.mjs" */
+/** @import { FrontMap, FrontValue, Finding } from "../record-grammar/frontmatter.mjs" */
+/** @import { DocPartition, LoggedChange } from "./partition.mjs" */
+/** @import { InquiryCheckRow } from "./checks.mjs" */
+
+/**
+ * The host an inquiry is reached on (K61): a Durable Object's state, whose storage holds the SQL handle, in the shape
+ * every module this one builds on the same host reads.
+ * @typedef {{ storage: EntitiesStorage }} InquiryHost
+ */
+/**
+ * What this module asks of promotion: a promotion (R12's acts), a fact a later module provides (N56, promotion R40),
+ * and the registration of its step (R11, R12; promotion R39).
+ * @typedef {Object} InquiryPromotion
+ * @property {(pkg: unknown) => PromoteAnswer} promote
+ * @property {(name: unknown, ...args: unknown[]) => FactAnswer} fact
+ * @property {(module: unknown, step?: { check?: ((c: StepContext) => unknown) | null, project?: ((c: StepContext) => unknown) | null }) => unknown} registerStep
+ */
+/**
+ * What `inquiryOf` is handed on its first call (K61): each module it uses, else that module's factory on the same host.
+ * `provenance` and `duties` are handed on to leg-earning unread; `view` answers the active jurisdiction view; `now` is
+ * the module's clock, an ISO instant at second precision.
+ * @typedef {Object} InquiryDeps
+ * @property {EntitiesStorage} [storage]
+ * @property {RecordCore} [record]
+ * @property {Membership} [membership]
+ * @property {InquiryPromotion} [promotion]
+ * @property {Content} [content]
+ * @property {Connections | null} [connections]
+ * @property {Entities | null} [entities]
+ * @property {Retrieval | null} [retrieval]
+ * @property {unknown} [provenance]
+ * @property {Standards | null} [standards]
+ * @property {Duties | null} [duties]
+ * @property {LegEarning | null} [legEarning]
+ * @property {Calculations | null} [calculations]
+ * @property {Capture | null} [capture]
+ * @property {BiasService | null} [bias]
+ * @property {(() => unknown) | null} [view]
+ * @property {() => unknown} [now]
+ */
+/**
+ * What the class is built from: `InquiryDeps` with the five modules every instance holds, and its host.
+ * @typedef {Object} InquiryParts
+ * @property {EntitiesStorage} storage
+ * @property {RecordCore} record
+ * @property {Membership} membership
+ * @property {InquiryPromotion} promotion
+ * @property {Content} content
+ * @property {Connections | null} [connections]
+ * @property {Entities | null} [entities]
+ * @property {Retrieval | null} [retrieval]
+ * @property {unknown} [provenance]
+ * @property {Standards | null} [standards]
+ * @property {Duties | null} [duties]
+ * @property {LegEarning | null} [legEarning]
+ * @property {Calculations | null} [calculations]
+ * @property {Capture | null} [capture]
+ * @property {BiasService | null} [bias]
+ * @property {InquiryHost | null} [host]
+ * @property {(() => unknown) | null} [view]
+ * @property {() => unknown} [now]
+ */
+/** A refusal or an act's answer, read by `withRow` for its code. @typedef {{ ok?: unknown, reason?: unknown, check?: unknown }} Coded */
+/** A row a refusal code has: its check id and canned translation, and its words' key where it has one. @typedef {{ check: string, translation: string, key?: string }} CodedRow */
+/** A row of the module's own tables, as SQLite hands it back. @typedef {Record<string, unknown>} OwnRow */
 
 export { INQUIRY_SCHEMA, INQUIRY_TABLES, INQUIRY_DECLARATIONS, BUNDLE_FACTS, LEGS_RELATION, SUBJECT_COLUMN, moveBundleFacts, moveSubjectEntity }
   from "./schema.mjs";
@@ -73,30 +151,38 @@ export { CONTRADICTION_COORDINATES, PLURALITY_DIFFERENCES, DISSOLVED_BY, NORM_CA
 
 /** R20, R27, R9: a reason's bound (the edge-reason bound, K57: each module holds its own copy) and the longer bound on a
  *  division's or a grouping's reason and a child's question, which are accounts rather than labels. */
+/** @type {number} */
 export const EDGE_REASON_MAX = 160;
+/** @type {number} */
 export const RELEASE_ACK_MAX = 500;
 /** R13–R17, R39's read (T33-45; K617, K1505): the earned registry's names moved to `leg-earning` (its R1–R7), re-exported
  *  here as the same bindings for importers not yet re-pointed (plan Rules (9) item 4); this module holds no copy. */
 export { legCapped, LEG_BACKFILL_MAX, EARNED_TARGETS_MAX, PROJECTS_DRAWING_MAX, AUTHORED_ROUTE_BASES }
   from "../leg-earning/index.mjs";
 /** R41, R18 (N183): the most legs, stale rows past a notice's bound, or exclusions one statement reads. */
+/** @type {number} */
 export const STALE_PAGE = 500;
 /** R44 (N149): the longest member-browser agent recorded; a longer or unprintable stamp is not an agent to present. */
+/** @type {number} */
 export const MEMBER_AGENT_MAX = 512;
+/** @param {unknown} v @returns {string | null} */
 const agentOf = (v) => {
   const t = typeof v === "string" ? v.trim() : "";
   return t && t.length <= MEMBER_AGENT_MAX && !/[\u0000-\u001f\u007f]/.test(t) ? t : null;
 };
 /** R54, R55: the states that end every wait on an inquiry (nothing is awaited on a question no longer worked). */
+/** @type {readonly string[]} */
 export const WAIT_ENDING_STATES = Object.freeze(["concluded", "divided", "dismissed"]);
 /** R58: the most questions one call reads the document waits of (a question's screen asks one, its project's list
  *  that list's ids), the page of capture R84 read per statement, and the most pages read for one question. */
+/** @type {number} */
 export const DOCUMENT_WAITS_MAX = 200;
 const HELD_ACTS_PAGE = 1000;
 const HELD_ACTS_PAGES_MAX = 50;
 /** R56: the longest note a look carries. */
+/** @type {number} */
 export const LOOK_NOTE_MAX = 500;
-/** R55: a member's own stamp, as the control plane writes it. */
+/** R55: a member's own stamp, as the control plane writes it. @param {unknown} m @returns {string | null} */
 const memberStamp = (m) => {
   const t = typeof m === "string" ? m.trim() : "";
   if (!t) return null;
@@ -104,6 +190,7 @@ const memberStamp = (m) => {
   return x ? `member:${x[1]}` : t.includes(":") ? null : `member:${t}`;
 };
 /** R54: who set a wait, as a member's own stamp; any other author (a machine) is kept as written. */
+/** @param {unknown} author @returns {string | null} */
 const setterOf = (author) => { const t = typeof author === "string" ? author.trim() : ""; return t ? (memberStamp(t) ?? t) : null; };
 
 /** R20 (N285): the two dispositions, `progressions`' one list (its R35), re-exported for `affordances` (K78 (3)); this
@@ -115,6 +202,7 @@ export { DISPOSITIONS };
  *  is retired, its number never reused (a different condition, T40-5). The translation is `words.json`'s
  *  `question.refused.drawnon`, read by key (`QUESTION_WORDS`); it names no project, which travel in the refusal as data.
  *  It awaits T41's stamp. */
+/** @type {Readonly<{ DRAWN_ON_BY_A_PROJECT: Readonly<InquiryCheckRow & { key: string }> }>} */
 export const INQUIRY_DISPOSE_CHECKS = {
   DRAWN_ON_BY_A_PROJECT: {
     check: 'C-106.2',
@@ -124,28 +212,35 @@ export const INQUIRY_DISPOSE_CHECKS = {
   },
 };
 
-const safeJson = (s) => { try { return s == null ? null : JSON.parse(s); } catch { return null; } };
+/** A JSON column of the module's own tables, read back (R2); null when absent or unreadable. @param {unknown} s @returns {unknown} */
+const safeJson = (s) => { try { return s == null ? null : JSON.parse(String(s)); } catch { return null; } };
 /** R4, R12 (N522): a leg's target that is an imported finding reference (`inquiry-grammar` R11), another group's finding
  *  rather than a bundle of this record: never in `references[]`, no content row, projected as spelled. */
+/** @param {unknown} t @returns {boolean} */
 const isImportedRef = (t) => typeof t === "string" && parseImportedFindingRef(t) !== null;
 /** R4 (T34-29; inquiry-grammar R17): a derived connection's id, 64 lowercase hex (`connection-grammar.derivedId`), the
  *  form inquiry-grammar's arm judges; whether it matches its derivation is that arm's, whether it re-derives hypotheses'. */
 const DERIVED_ID_RE = /^[0-9a-f]{64}$/;
 /** R4 (T33-45, T34-29; inquiry-grammar R11, R14, R15, R17): a target that is never a `references[]` entry: an imported
  *  finding, a calculation (a row, not a bundle), a duty occurrence or a derived connection. */
+/** @param {unknown} t @returns {boolean} */
 const unreferenced = (t) => isImportedRef(t) || (typeof t === "string"
   && (CALCULATION_REF_RE.test(t) || parseOccurrenceRef(t) !== null || DERIVED_ID_RE.test(t)));
 
 /** The catalogue row a refusal code has, if any: its check id and canned translation travel with it (DEC-49). */
+/** @type {ReadonlyArray<Readonly<Record<string, CodedRow>>>} */
 const ROW_FAMILIES = [INQUIRY_ROWS, SHARED_ACT_CHECKS, INQUIRY_DISPOSE_CHECKS, INQUIRY_CONTRADICTION_CHECKS,
                       INQUIRY_SURFACE_CHECKS, INQUIRY_BIAS_CHECKS, INQUIRY_PASSAGE_CHECKS];
+/** @template {Coded | null | undefined} T @param {T} answer @returns {T} */
 function withRow(answer) {
   if (!answer || answer.ok !== false || typeof answer.reason !== "string" || answer.check) return answer;
-  const row = ROW_FAMILIES.map((f) => f && f[answer.reason]).find((r) => r && r.check);
+  const reason = answer.reason;
+  const row = ROW_FAMILIES.map((f) => f && f[reason]).find((r) => r && r.check);
   return row ? { ...answer, check: row.check, translation: row.translation, ...(row.key ? { key: row.key } : {}) } : answer;
 }
 
 /** R16: the superseded-by column read back as a list; ONE parser, so no caller splits the string itself. */
+/** @param {{ inquiry_superseded_by?: unknown } | null | undefined} row @returns {string[]} */
 export function supersededByOf(row) {
   const v = row && typeof row.inquiry_superseded_by === "string" ? row.inquiry_superseded_by : "";
   return v ? v.split(",").filter((x) => x !== "") : [];
@@ -153,6 +248,16 @@ export function supersededByOf(row) {
 
 /** R45 (D-484 / C-33.40, N186): the one site at which the plane says a thing the record would stand behind rests on
  *  nothing; `basis-versions` answers through it too. `extra` adds the caller's fields and never replaces these. */
+/**
+ * @typedef {Object} NoBasisRefusal
+ * @property {false} ok
+ * @property {"NO_BASIS"} reason
+ * @property {"NO_BASIS"} code
+ * @property {string} check
+ * @property {string} translation
+ * @property {unknown} detail
+ */
+/** @param {unknown} detail @param {object} [extra] the caller's fields, beside these @returns {NoBasisRefusal} */
 export function actNoBasis(detail, extra = {}) {
   /* DEC-49 REGION is-act-no-basis */
   const row = SHARED_ACT_CHECKS.NO_BASIS;
@@ -166,14 +271,33 @@ export function actNoBasis(detail, extra = {}) {
  *  `basis[i]`, or a caller's own label: `basis-versions` R48 and `case-disclosures` R31 answer through it). `inForce` is
  *  what `bias.statementInForce` answered (`false`, or `null` for undetermined); `scope` the lens asked. Pure; never
  *  throws. */
+/**
+ * @typedef {Object} BiasNotInForceArgs
+ * @property {unknown} [statement]
+ * @property {unknown} [where]
+ * @property {boolean | null} [inForce]
+ * @property {unknown} [scope]
+ */
+/**
+ * @typedef {Object} BiasNotInForce
+ * @property {string} check
+ * @property {"BIAS_APPLICATION_NOT_IN_FORCE"} code
+ * @property {string} translation
+ * @property {string | null} statement
+ * @property {string | null} where
+ * @property {false | null} in_force
+ * @property {string} detail
+ */
+/** @param {BiasNotInForceArgs} [args] @returns {BiasNotInForce} */
 export function biasNotInForce(args = {}) {
   const { statement = null, where = null, inForce = false, scope = null } = args && typeof args === "object" ? args : {};
   /* DEC-49 REGION is-bias-application-in-force */
   const row = INQUIRY_BIAS_CHECKS.BIAS_APPLICATION_NOT_IN_FORCE;
   const id = typeof statement === "string" ? statement : null;
   const at = typeof where === "string" && where ? where : null;
-  const lens = scope && typeof scope === "object" && scope.type === "project" && typeof scope.id === "string" && scope.id
-    ? word("inquiry.text.lens_force", { id: scope.id }) : word("inquiry.text.group_lens_force");
+  const sc = isObj(scope) ? scope : null;
+  const lens = sc && sc.type === "project" && typeof sc.id === "string" && sc.id
+    ? word("inquiry.text.lens_force", { id: sc.id }) : word("inquiry.text.group_lens_force");
   return { check: row.check, code: "BIAS_APPLICATION_NOT_IN_FORCE", translation: row.translation,
            statement: id, where: at, in_force: inForce === null ? null : false,
            detail: localize("inquiry.index.v1_names_the_bias_statement", "{v1} names the bias statement {v2}, {v3}", { v1: String(at ?? "a bias application"), v2: String(id === null ? "(none)" : `'${fmSafe(id)}'`), v3: String(inForce === null
@@ -186,6 +310,16 @@ export function biasNotInForce(args = {}) {
  *  `onMachinePassage` threw or answered neither null nor a refusal, so whether each leg may stand as the member's own is
  *  not known and the act is refused (fail closed). `basis-versions` R49 answers through it. `extra` adds the caller's
  *  fields and never replaces these. Pure; never throws. */
+/**
+ * @typedef {Object} MachinePassageUnchecked
+ * @property {false} ok
+ * @property {"MACHINE_PASSAGE_UNCHECKED"} reason
+ * @property {"MACHINE_PASSAGE_UNCHECKED"} code
+ * @property {string} check
+ * @property {string} translation
+ * @property {string} detail
+ */
+/** @param {unknown} detail @param {object} [extra] the caller's fields, beside these @returns {MachinePassageUnchecked} */
 export function machinePassageUnchecked(detail, extra = {}) {
   /* DEC-49 REGION is-machine-passage-checked */
   const row = INQUIRY_PASSAGE_CHECKS.MACHINE_PASSAGE_UNCHECKED;
@@ -203,8 +337,18 @@ export function machinePassageUnchecked(detail, extra = {}) {
  *  `from: "divided"`; `detail` is the caller's, saying to work on the child that carries the part meant. `extra` adds the
  *  caller's fields and never replaces these. The code has no catalogue row, so no check or translation travels with it.
  *  Pure; never throws. */
+/**
+ * @typedef {Object} DividedCannotRestructure
+ * @property {false} ok
+ * @property {"DIVIDED_CANNOT_RESTRUCTURE"} reason
+ * @property {"DIVIDED_CANNOT_RESTRUCTURE"} code
+ * @property {string | null} target
+ * @property {"divided"} from
+ * @property {string} detail
+ */
+/** @param {unknown} detail @param {unknown} [extra] the caller's fields, beside these @returns {DividedCannotRestructure} */
 export function dividedCannotRestructure(detail, extra = {}) {
-  const x = extra && typeof extra === "object" && !Array.isArray(extra) ? extra : {};
+  const x = isObj(extra) && !Array.isArray(extra) ? extra : {};
   /* DEC-49 REGION is-divided-closed */
   return { ...x, ok: false, reason: "DIVIDED_CANNOT_RESTRUCTURE", code: "DIVIDED_CANNOT_RESTRUCTURE",
            target: typeof x.target === "string" && x.target ? x.target : null, from: "divided",
@@ -215,13 +359,17 @@ export function dividedCannotRestructure(detail, extra = {}) {
 
 /* R62: the fields of a leg that name the passage it cites (its target, its content row, the capture its part was made
    against, and its part), each as the leg states it; what the machine-passage read is asked about. */
+/** @typedef {{ ord: number, target: unknown } & Record<string, unknown>} Passage */
+/** @param {Record<string, unknown>} leg @param {number} ord @returns {Passage} */
 const passageOf = (leg, ord) => {
+  /** @type {Passage} */
   const out = { ord, target: typeof leg.target === "string" ? leg.target.trim() : leg.target };
   for (const k of Object.keys(leg).sort())
     if ((k === "content_id" || k === "extent_capture" || k.startsWith("extent_")) && leg[k] !== undefined && leg[k] !== null)
       out[k] = leg[k];
   return out;
 };
+/** @param {Passage} p @returns {string} */
 const passageKey = (p) => { const { ord, ...rest } = p; return JSON.stringify(rest); };
 
 /* ------------------------------------------------------------------ R59: a person in no public role (D13) */
@@ -229,14 +377,18 @@ const passageKey = (p) => { const { ord, ...rest } = p; return JSON.stringify(re
 /** R59 (K2479, K2480): the line kinds and the far end's kind that make a person's role public: an office the entity
  *  holds, is responsible for or acts (speaks) for; a government body it belongs to. Read from `lines` (its R17 read
  *  contract) and the far end's kind and sector from `entities`. */
+/** @type {Readonly<{ office: readonly string[], government_body: readonly string[] }>} */
 export const PUBLIC_ROLE_LINES = Object.freeze({ office: Object.freeze(["holds", "responsible_for", "acts_for"]),
                                                  government_body: Object.freeze(["belongs_to", "seat_on"]) });
 /** R59: the most words of a question read as a name's run, the longest run, and the cap on persons named. */
+/** @type {number} */
 export const PERSON_TEXT_WORDS_MAX = 120;
+/** @type {number} */
 export const PERSON_NAME_WORDS_MAX = 8;
 const ENTITY_ID_IN_TEXT = /\bENT-\d{4}-\d{4,}\b/g;
 /* A name's fold for matching inside a question: lower-cased, every run of characters that is no letter or digit one
    space, trimmed (so a name matches as whole words). */
+/** @param {unknown} t @returns {string} */
 const wordsFold = (t) => (typeof t === "string" ? t.toLowerCase().normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, " ").trim() : "");
 
 /** R59 (D13): the persons in no public role that `text` names, over `entities`, the facts a caller read from the record
@@ -244,17 +396,21 @@ const wordsFold = (t) => (typeof t === "string" ? t.toLowerCase().normalize("NFC
  *  `true`, and that is `named` (the caller found it named: a question's subject, or matched by alias), or whose id or
  *  label or an alias occurs in `text` as whole words. Answers `[{entity_id, label}]`, by id, each once. Pure; never
  *  throws. */
+/** @typedef {{ entity_id: string, label: string | null }} NamedPerson */
+/** @typedef {{ text?: unknown, entities?: unknown, viewer?: unknown }} PersonArgs */
+/** @param {PersonArgs} [args] @returns {NamedPerson[]} */
 export function personsInNoPublicRole(args = {}) {
   try {
-    const { text = "", entities = [] } = args && typeof args === "object" ? args : {};
+    const { text = "", entities = [] } = isObj(args) ? args : {};
     const hay = ` ${wordsFold(text)} `;
     const raw = typeof text === "string" ? text : "";
+    /** @type {Map<string, NamedPerson>} */
     const out = new Map();
-    for (const e of Array.isArray(entities) ? entities : []) {
-      if (!e || typeof e !== "object" || e.kind !== "person" || e.public_role === true) continue;
+    for (const e of isList(entities) ? entities : []) {
+      if (!isObj(e) || e.kind !== "person" || e.public_role === true) continue;
       const id = typeof e.entity_id === "string" ? e.entity_id : "";
       if (!id) continue;
-      const names = [e.label, ...(Array.isArray(e.aliases) ? e.aliases : [])].map(wordsFold).filter(Boolean);
+      const names = [e.label, ...(isList(e.aliases) ? e.aliases : [])].map(wordsFold).filter(Boolean);
       const named = e.named === true || raw.includes(id) || names.some((n) => hay.includes(` ${n} `));
       if (named && !out.has(id)) out.set(id, { entity_id: id, label: typeof e.label === "string" ? e.label : null });
     }
@@ -266,8 +422,17 @@ export function personsInNoPublicRole(args = {}) {
  *  export: null when `text` (over `entities`, as `personsInNoPublicRole`) names no person in no public role; else the
  *  warning `{code: "PERSON_IN_NO_PUBLIC_ROLE", key, translation, persons}`, never an error. `viewer` is the member the
  *  warning is for, carried as the caller's (the facts are the caller's read). Pure; never throws. */
+/**
+ * @typedef {Object} PersonWarning
+ * @property {"PERSON_IN_NO_PUBLIC_ROLE"} code
+ * @property {string} key
+ * @property {string} translation
+ * @property {NamedPerson[]} persons
+ * @property {string} [viewer]
+ */
+/** @param {PersonArgs} [args] @returns {PersonWarning | null} */
 export function personWarning(args = {}) {
-  const { text = "", entities = [], viewer = null } = args && typeof args === "object" ? args : {};
+  const { text = "", entities = [], viewer = null } = isObj(args) ? args : {};
   const persons = personsInNoPublicRole({ text, entities });
   if (!persons.length) return null;
   const row = INQUIRY_WARNINGS.PERSON_IN_NO_PUBLIC_ROLE;
@@ -276,7 +441,10 @@ export function personWarning(args = {}) {
 }
 
 /* The files of a bundle other than bundle.md, carried unchanged into its next promotion. */
+/** @typedef {{ path: unknown, text?: unknown, blobSha?: unknown, bytes: unknown, sha256: unknown }} CarriedFile */
+/** @param {SqlHandle} sql @param {string} bundleId @returns {CarriedFile[]} */
 function carriedFiles(sql, bundleId) {
+  /** @type {CarriedFile[]} */
   const carried = [];
   for (const r of sql.exec(
     `SELECT path, content, blob_sha, sha256, bytes FROM files WHERE bundle_id=? AND path<>'bundle.md'`, bundleId))
@@ -285,6 +453,7 @@ function carriedFiles(sql, bundleId) {
       : { path: r.path, blobSha: r.blob_sha, sha256: r.sha256, bytes: r.bytes });
   return carried;
 }
+/** @param {string} text */
 const mdFile = (text) => {
   const bytes = new TextEncoder().encode(text);
   return { path: "bundle.md", text, bytes: bytes.length, sha256: createSha256().update(bytes).hex() };
@@ -296,7 +465,9 @@ const mdFile = (text) => {
    connection's five `derivation_*` fields among them. A list is written inline. */
 const LEG_FIELDS = ["target", "role", "grade", "grade_axis", "grade_source", "target_edition", "target_portion", "author", "date",
                     "ground", "derivation_kind", "derivation_from", "derivation_to", "derivation_as_of", "derivation_method"];
+/** @param {Record<string, unknown>} l @returns {string[]} */
 function legRebuilt(l) {
+  /** @param {unknown} v @returns {string} */
   const val = (v) => (Array.isArray(v) ? `[${v.map((x) => fmSafe(x).replace(/[,[\]]/g, " ")).join(", ")}]`
     : typeof v === "string" && /[:#"'\[\]{},]|^\s|\s$|^$/.test(v) ? `"${fmSafe(v)}"` : String(v));
   const keys = [...LEG_FIELDS.filter((k) => k !== "target" && k !== "role"),
@@ -309,6 +480,7 @@ function legRebuilt(l) {
 /* R42 (N422): `base` with a `listeners_failed` key read through `failed()` whenever the object is read: present, as the
    list `failed()` answers, exactly while that list is not empty; every other key is `base`'s own. */
 const LISTENERS_FAILED = "listeners_failed";
+/** @template {object} T @param {T} base @param {() => unknown[]} failed @returns {T} */
 function liveFailures(base, failed) {
   const now = () => { const f = failed(); return f.length ? f : null; };
   return new Proxy(base, {
@@ -331,19 +503,84 @@ const MEMBER_AUTHOR = /^member:([A-Za-z0-9._:-]{1,128}?)(?:\/.*)?$/;
 const FINDING_KEY = "finding:";
 /** R53 (K2442, D54): the viewer an internal read takes, a machine credential's (membership R43: it sees every bundle),
  *  never the founder's `admin`, which is blind to a hidden project the founder neither was invited to nor joined. */
+/** @type {string} */
 export const INTERNAL_VIEWER = "class:daemon";
+
+/** An object of any kind, read member by member: a value the module's own caller hands in, its own row or document, or
+ *  a value it caught (R2). @param {unknown} v @returns {v is Record<string, unknown>} */
+const isObj = (v) => !!v && typeof v === "object";
+/** A list, read entry by entry (R2, as `isObj`). @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** content's extent rows (its R48), read by a finding's code. @type {Readonly<Record<string, Readonly<{ translation?: string }> | undefined>>} */
+const EXTENT_ROWS = CONTENT_EXTENT_CHECKS;
+/** A file's inline text as record-core's `readFile` answers it: its `text`, none for a blob or no file.
+ *  @param {InlineFile | BlobFile | null | undefined} f @returns {string | undefined} */
+const textOf = (f) => (f && "text" in f ? f.text : undefined);
+/** @param {unknown} v @returns {v is string} */
+const isString = (v) => typeof v === "string";
+/** Whether `v` is one of `list`'s entries (`includes`, over any value). @param {readonly unknown[]} list @param {unknown} v @returns {boolean} */
+const among = (list, v) => list.includes(v);
+/** The entries of a list in the module's own document that are maps: what `l && typeof l === "object"` keeps, decoded
+ *  as maps (R2: the inquiry's own document is its channel). @param {FrontValue[]} list @returns {FrontMap[]} */
+const mapEntries = (list) => /** @type {FrontMap[]} the document's own map entries */ (list.filter((l) => l && typeof l === "object"));
+/** @type {Array<"held" | "visible" | "accepted">} */
+const CALC_STATUS_KEYS = ["held", "visible", "accepted"];
+/** A caught value's `message`, read only for the words it carries (R2). @param {unknown} e @returns {unknown} */
+const messageOf = (e) => (isObj(e) ? e.message : undefined);
+/** One raise's record (R42). @typedef {{ raised: unknown[], failed: unknown[], answer: Record<string, unknown> | null }} Raise */
+/** R42: an act's `reevaluation` field, or its absence. @typedef {{ reevaluation_absent: string } | { reevaluation: { source: unknown, since: unknown, raised: unknown[] } }} ReevaluationField */
 
 /* ------------------------------------------------------------------ the module */
 
+/** R21, R25: what `reevaluation`'s obligation is asked. @typedef {{ target: unknown, cause: unknown, since: unknown, viewer: unknown }} RaiseArgs */
+/** R21, R25: `reevaluation`'s obligation: the dependents raised (a list), or `{raised, listeners_failed?}`. @typedef {(args: RaiseArgs) => unknown} RaisedListener */
+/** R28: `strength`'s pair for a question. @typedef {(inquiryId: string) => unknown} GroundedListener */
+/** R54: what `onWaitSet`'s listener is told. @typedef {{ inquiry: string, date: string, set_by: string | null }} WaitSetNotice */
+/** R54: scheduler's arming notice. @typedef {(notice: WaitSetNotice) => unknown} WaitSetListener */
+/** R62: what the machine-passage read is asked. @typedef {{ legs: Passage[], author: string | null, viewer: string | null }} MachinePassageArgs */
+/** R62: whether a member may cite as hers a passage a machine proposed: null, or a refusal. @typedef {(args: MachinePassageArgs) => unknown} MachinePassageListener */
+/** @template F @typedef {{ module: string, fn: F }} Registration */
+/** A registration's answer: recorded, or membership's refusal. @typedef {{ ok: true, module: string } | ListenerRefused} RegisterAnswer */
+/**
+ * The modules an instance reaches lazily, and its host.
+ * @typedef {Object} LazyDeps
+ * @property {Connections | null} connections
+ * @property {Entities | null} entities
+ * @property {Retrieval | null} retrieval
+ * @property {unknown} provenance
+ * @property {Standards | null} standards
+ * @property {Duties | null} duties
+ * @property {LegEarning | null} legEarning
+ * @property {Calculations | null} calculations
+ * @property {Capture | null} capture
+ * @property {InquiryHost | null} host
+ */
+/** @param {unknown} v @returns {v is RaisedListener} */
+const isRaisedListener = (v) => typeof v === "function";
+/** @param {unknown} v @returns {v is GroundedListener} */
+const isGroundedListener = (v) => typeof v === "function";
+/** @param {unknown} v @returns {v is WaitSetListener} */
+const isWaitSetListener = (v) => typeof v === "function";
+/** @param {unknown} v @returns {v is MachinePassageListener} */
+const isMachinePassageListener = (v) => typeof v === "function";
+
 export class Inquiry {
+  /** @type {Registration<RaisedListener> | null} */
   #onRaised = null;      // {module, fn}: reevaluation's obligation (R21, R25)
+  /** @type {Registration<GroundedListener> | null} */
   #onGrounded = null;    // {module, fn}: strength's pair (R28)
+  /** @type {BiasService | null} */
   #bias = null;          // R53: the lens a finding is made under is read here
+  /** @type {Registration<WaitSetListener> | null} */
   #onWaitSet = null;     // {module, fn}: scheduler's arming notice (R54; scheduler R9)
+  /** @type {Registration<MachinePassageListener> | null} */
   #onMachinePassage = null; // {module, fn}: whether a member may cite as hers a passage a machine proposed (R62)
+  /** @type {(() => unknown) | null} */
   #view;                 // R55, R57: the active jurisdiction view, whose time_zone is the profile's
+  /** @type {LazyDeps} */
   #deps;
 
+  /** @param {InquiryParts} parts */
   constructor({ storage, record, membership, promotion, content, connections = null, entities = null, retrieval = null,
                 provenance = null, standards = null, duties = null, legEarning = null, calculations = null, capture = null, bias = null, host = null, view = null, now } = {}) {
     this.storage = storage;
@@ -355,17 +592,22 @@ export class Inquiry {
     this.#deps = { connections, entities, retrieval, provenance, standards, duties, legEarning, calculations, capture, host };
     this.#bias = bias;
     this.#view = typeof view === "function" ? view : null;
+    /** @type {() => unknown} the module's clock */
     this.now = typeof now === "function" ? now : () => stampInstant("second");
   }
 
   /* The modules reached lazily: each is created on the same host on first use, unless a test passed its own. */
   /* connections is passed through to leg-earning, and reached by callers' fixtures through this instance */
+  /** @returns {Connections} */
   get connections() { return this.#deps.connections ||= connectionsOf(this.#deps.host); }
+  /** @returns {Entities} */
   get entities() { return this.#deps.entities ||= entitiesOf(this.#deps.host); }
 
+  /** @returns {Retrieval} */
   get retrieval() { return this.#deps.retrieval ||= retrievalOf(this.#deps.host); }
   /** R11, R12, R29, R39, R52 (T33-45): the earned registry, the resting-on reads and `inquiry_basis`'s one write, which
    *  are `leg-earning`'s (K1505). Built on the same host with this module's own deps unless a test passes its own. */
+  /** @returns {LegEarning} */
   get legEarning() {
     const d = this.#deps;
     return d.legEarning ||= legEarningOf(d.host, { record: this.record, membership: this.membership, promotion: this.promotion,
@@ -373,17 +615,27 @@ export class Inquiry {
       standards: d.standards, duties: d.duties, now: this.now });
   }
   /* R11: the held standards a leg may rest on (reached on first use; the host has built it at start). */
+  /** @returns {Standards | null} */
   get standards() { return this.#deps.standards ||= (this.#deps.host ? standardsOf(this.#deps.host) : null); }
   /* R11 (T34-29): whether a `CALC-` is held, visible and accepted (calculations R31), reached on first use. */
+  /** @returns {Calculations | null} */
   get calculations() { return this.#deps.calculations ||= (this.#deps.host ? calculationsOf(this.#deps.host) : null); }
   /* R58 (T34-29): the set-asides and restores recorded with a question (capture R84), reached on first use. */
+  /** @returns {Capture | null} */
   get capture() { return this.#deps.capture ||= (this.#deps.host ? captureOf(this.#deps.host) : null); }
   /** R53: the bias instance a finding's lens is read from, bound once (the first binding holds); null until bound. */
+  /** @param {BiasService | null | undefined} bias @returns {BiasService | null} */
   bindBias(bias) { if (!this.#bias && bias && typeof bias.biasManifest === "function") this.#bias = bias; return this.#bias; }
 
-  #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
-  #one(q, ...a) { for (const r of this.sql.exec(q, ...a)) return r; return null; }
+  /* The module's own tables, read back (R2): a row's columns are what this module's schema and writes put there, so a
+     read decodes them as the kind its caller names (`T`, a row of `OwnRow` by default). */
+  /** @template [T=OwnRow] @param {string} q @param {...unknown} a @returns {T[]} */
+  #rows(q, ...a) { return /** @type {T[]} the module's own rows */ ([...this.sql.exec(q, ...a)]); }
+  /** @template [T=OwnRow] @param {string} q @param {...unknown} a @returns {T | null} */
+  #one(q, ...a) { for (const r of this.sql.exec(q, ...a)) return /** @type {T} the module's own row */ (r); return null; }
+  /** @param {unknown} pkg */
   #promote(pkg) { return this.promotion.promote(pkg); }
+  /** @returns {string} */
   #when() { const w = this.now(); return typeof w === "string" && w ? w : stampInstant("second"); }
 
   /** The tables, their migrations (with N136's move of the leg count and the superseded-by index off `bundles`, R36)
@@ -399,15 +651,18 @@ export class Inquiry {
   /* ---------------------------------------------------------------- facts from later modules (N56, promotion R40) */
 
   /* A published case's member cannot be divided, re-grouped or set down (R35). Unprovided, it is refused, never false. */
+  /** @param {string} id @returns {{ member: boolean, unavailable?: undefined } | { unavailable: FactAnswer, member?: undefined }} */
   #caseMemberFact(id) {
     const f = this.promotion.fact("caseMember", id);
     return f.ok ? { member: !!f.value } : { unavailable: f };
   }
+  /** @param {string} id @returns {boolean} */
   #caseMember(id) {
     const f = this.#caseMemberFact(id);
     /* An unanswered fact counts as a member: the conservative arm, which refuses the act rather than moving a case. */
     return f.unavailable ? true : f.member;
   }
+  /** @param {string} bundleId @param {unknown[]} targets @returns {unknown} */
   #publishedRegistry(bundleId, targets) {
     const f = this.promotion.fact("publishedRegistry", bundleId, targets);
     return f.ok ? f.value : null;
@@ -416,26 +671,35 @@ export class Inquiry {
   /* ---------------------------------------------------------------- registrations this module offers (K31) */
 
   /** R21, R25: `reevaluation`'s obligation. `fn({target, cause, since, viewer})` answers the dependents raised. */
+  /** @param {unknown} module @param {unknown} fn @returns {RegisterAnswer} */
   onRaised(module, fn) {
     /* N202: membership's one site of LISTENER_MALFORMED and LISTENER_DECLARED (its R81); a one-registration slot. */
     const refused = listenerRefusal(this.#onRaised, module, fn);
     if (refused) return refused;
+    /* Unreachable: `listenerRefusal` answers null only for a non-empty string `module` and a function `fn`. */
+    if (typeof module !== "string" || !isRaisedListener(fn)) throw new TypeError("inquiry: a registration listenerRefusal passed is malformed");
     this.#onRaised = { module, fn };
     return { ok: true, module };
   }
   /** R28: `strength`'s pair. `fn(inquiryId)` answers `{capture, connection, testimony?}`, each `{state, grade}`. */
+  /** @param {unknown} module @param {unknown} fn @returns {RegisterAnswer} */
   onGrounded(module, fn) {
     const refused = listenerRefusal(this.#onGrounded, module, fn);
     if (refused) return refused;
+    /* Unreachable: `listenerRefusal` answers null only for a non-empty string `module` and a function `fn`. */
+    if (typeof module !== "string" || !isGroundedListener(fn)) throw new TypeError("inquiry: a registration listenerRefusal passed is malformed");
     this.#onGrounded = { module, fn };
     return { ok: true, module };
   }
   /** R62 (T42; N834; run-productions R25): the read that says whether a member may cite as hers a passage a machine
    *  proposed. One registration, by any module (membership's `listenerRefusal`, its R81). `fn({legs, author, viewer})`
    *  answers synchronously null (each leg stands) or a refusal. */
+  /** @param {unknown} module @param {unknown} fn @returns {RegisterAnswer} */
   onMachinePassage(module, fn) {
     const refused = listenerRefusal(this.#onMachinePassage, module, fn);
     if (refused) return refused;
+    /* Unreachable: `listenerRefusal` answers null only for a non-empty string `module` and a function `fn`. */
+    if (typeof module !== "string" || !isMachinePassageListener(fn)) throw new TypeError("inquiry: a registration listenerRefusal passed is malformed");
     this.#onMachinePassage = { module, fn };
     return { ok: true, module };
   }
@@ -444,35 +708,40 @@ export class Inquiry {
      adds or changes against the held document (a leg naming the same passage as a held leg, by target, content row,
      capture and part, whatever its position, is unchanged and never asked). Null when nothing is registered, nothing
      is asked, or `fn` answers null; a refusal from `fn` unchanged; anything else MACHINE_PASSAGE_UNCHECKED. */
+  /** @param {string} bundleId @param {Record<string, unknown>[]} legs @param {unknown} author @returns {unknown} */
   #machinePassageRefusal(bundleId, legs, author) {
     if (!this.#onMachinePassage) return null;
     if (typeof author === "string" && isMachineIdentity(author)) return null;
     const held = new Map();
     let heldText = null;
-    try { heldText = this.record.readFile(bundleId, "bundle.md")?.text ?? null; } catch { heldText = null; }
+    try { heldText = textOf(this.record.readFile(bundleId, "bundle.md")) ?? null; } catch { heldText = null; }
     const heldFm = typeof heldText === "string" ? parseFrontmatter(heldText).data : null;
     for (const [i, l] of (heldFm && Array.isArray(heldFm.basis) ? heldFm.basis : []).entries())
-      if (l && typeof l === "object") { const k = passageKey(passageOf(l, i)); held.set(k, (held.get(k) || 0) + 1); }
+      if (isObj(l)) { const k = passageKey(passageOf(l, i)); held.set(k, (held.get(k) || 0) + 1); }
+    /** @type {Passage[]} */
     const asked = [];
     legs.forEach((l, i) => {
       const p = passageOf(l, i), k = passageKey(p);
-      if (held.get(k)) held.set(k, held.get(k) - 1);
+      const n = held.get(k);
+      if (n) held.set(k, n - 1);
       else asked.push(p);
     });
     if (!asked.length) return null;
     const who = typeof author === "string" ? author : null;
     /* DEC-49 REGION is-machine-passage-taken-up */
+    const reg = this.#onMachinePassage;
     let r;
-    try { r = this.#onMachinePassage.fn({ legs: asked, author: who, viewer: who }); }
+    try { r = reg.fn({ legs: asked, author: who, viewer: who }); }
     catch (e) {
-      return machinePassageUnchecked(`the read of whether these passages were taken up (${this.#onMachinePassage.module}) `
-        + `failed: ${fmSafe(e && e.message ? e.message : e).slice(0, 200)}. Nothing was written.`,
+      const em = messageOf(e);
+      return machinePassageUnchecked(`the read of whether these passages were taken up (${reg.module}) `
+        + `failed: ${fmSafe(e && em ? em : e).slice(0, 200)}. Nothing was written.`,
         { legs: asked.map((p) => p.ord) });
     }
     if (r === null) return null;
-    if (r && typeof r === "object" && !Array.isArray(r) && typeof r.then !== "function" && r.ok === false
+    if (isObj(r) && !Array.isArray(r) && typeof r.then !== "function" && r.ok === false
         && typeof r.reason === "string" && r.reason) return r;
-    return machinePassageUnchecked(`the read of whether these passages were taken up (${this.#onMachinePassage.module}) `
+    return machinePassageUnchecked(`the read of whether these passages were taken up (${reg.module}) `
       + `answered neither null nor a refusal. Nothing was written.`, { legs: asked.map((p) => p.ord) });
     /* END DEC-49 REGION is-machine-passage-taken-up */
   }
@@ -482,40 +751,48 @@ export class Inquiry {
      kept itself as `answer` (N422): reevaluation writes the listeners that failed onto it after the outermost commit
      (its R8, record-core R66), so a copy taken here would miss them under a caller's transaction. A listener that
      throws is named in `failed` itself, and never undoes the act. */
+  /** @param {unknown} target @param {unknown} cause @param {unknown} since @param {unknown} viewer @returns {Raise | null} */
   #raise(target, cause, since, viewer) {
-    if (!this.#onRaised) return null;
+    const reg = this.#onRaised;
+    if (!reg) return null;
     try {
-      const r = this.#onRaised.fn({ target, cause, since, viewer });
-      if (Array.isArray(r)) return { raised: r, failed: [], answer: null };
-      if (r && typeof r === "object")
-        return { raised: Array.isArray(r.raised) ? r.raised : [], failed: [], answer: r };
+      const r = reg.fn({ target, cause, since, viewer });
+      if (isList(r)) return { raised: r, failed: [], answer: null };
+      if (isObj(r))
+        return { raised: isList(r.raised) ? r.raised : [], failed: [], answer: r };
       return { raised: [], failed: [], answer: null };
-    } catch { return { raised: [], failed: [this.#onRaised.module], answer: null }; }
+    } catch { return { raised: [], failed: [reg.module], answer: null }; }
   }
   /* R42: the `reevaluation` field of an act's answer, over what each raise answered (in order), or the absence. Its
      `listeners_failed` is read when the reply is read (N422), from each raise's own failure and from what each answer
      object names then, each module once; absent while none has failed. */
+  /** @param {unknown} cause @param {unknown} since @param {Raise[] | null} raises @returns {ReevaluationField} */
   static #reevaluation(cause, since, raises) {
     if (raises === null)
       return { reevaluation_absent: word("inquiry.reevaluation_absent") };
     return { reevaluation: liveFailures({ source: cause, since, raised: raises.flatMap((r) => r.raised) }, () => {
+      /** @type {unknown[]} */
       const failed = [];
       for (const r of raises)
-        for (const f of [...r.failed, ...(r.answer && Array.isArray(r.answer.listeners_failed) ? r.answer.listeners_failed : [])])
+        for (const f of [...r.failed, ...(r.answer && isList(r.answer.listeners_failed) ? r.answer.listeners_failed : [])])
           if (!failed.includes(f)) failed.push(f);
       return failed;
     }) };
   }
+  /** @param {unknown} target @param {unknown} cause @param {unknown} since @param {unknown} viewer @returns {ReevaluationField} */
   #reevaluationField(target, cause, since, viewer) {
     const r = this.#raise(target, cause, since, viewer);
     return Inquiry.#reevaluation(cause, since, r === null ? null : [r]);
   }
+  /** @param {string} id @returns {unknown} */
   #strength(id) {
-    if (!this.#onGrounded) return null;
-    try { return this.#onGrounded.fn(id) || null; } catch { return null; }
+    const reg = this.#onGrounded;
+    if (!reg) return null;
+    try { return reg.fn(id) || null; } catch { return null; }
   }
 
   /* D-436 / C-64.1: a creation this act would make cannot name the group that produced it. */
+  /** @param {string} act @param {string} detail */
   #groupUndetermined(act, detail) {
     /* DEC-49 REGION is-group-undetermined */
     const row = PROMOTION_ROW_CHECKS.GROUP_UNDETERMINED;
@@ -528,20 +805,21 @@ export class Inquiry {
 
   /** Refuses a promotion whose document breaks the leg grammar, names an unknown subject, carries a malformed or
    *  unresolved supersession, discloses a division its parent does not record, or would close a basis cycle. Asked
-   *  inside the promotion's transaction, before the write. */
+   *  inside the promotion's transaction, before the write.
+   *  @param {StepContext} c promotion's step context (its R39) @returns {unknown} a refusal, or null */
   check(c) {
     const { pkg, bundleId, files, promotedType } = stepContext(c);
     /* R59: the held document as it stands before this write, for the projection to tell a revised question from one
        left alone (by projection time the record holds the new bytes) */
     if (c && c.state && c.state.inquiry && c.head && promotedType === "inquiry") {
-      try { c.state.inquiry.priorText = this.record.readFile(bundleId, "bundle.md")?.text ?? null; }
+      try { c.state.inquiry.priorText = textOf(this.record.readFile(bundleId, "bundle.md")) ?? null; }
       catch { c.state.inquiry.priorText = null; }
     }
     const basisMd = Array.isArray(files) ? files.find((f) => f && f.path === "bundle.md") : null;
     const docFm = basisMd && typeof basisMd.text === "string" ? parseFrontmatter(basisMd.text).data : null;
     const isInquiry = promotedType === "inquiry";
     const basisFm = isInquiry ? docFm : null;
-    const basisLegs = basisFm && Array.isArray(basisFm.basis) ? basisFm.basis.filter((l) => l && typeof l === "object") : [];
+    const basisLegs = basisFm && Array.isArray(basisFm.basis) ? mapEntries(basisFm.basis) : [];
     const replay = !!(pkg && pkg.replay);
     /* R64 (T48; N1012; K3092, K3102): a divided question's document is closed. `divided` is terminal (R1), so every
        revision of an inquiry whose HELD state is `divided` is refused, whatever it changes and whichever door sends it
@@ -559,6 +837,7 @@ export class Inquiry {
        `basis-versions`' own check at the same write (its R6), not this arm's. Shape refusals honour the replay
        exemption: the record's history must be holdable verbatim. */
     if (basisFm && !replay) {
+      /** @type {Finding[]} */
       const bf = [];
       checkInquiryExtension({ fm: basisFm,
         publishedRegistry: this.#publishedRegistry(bundleId, basisLegs.map((l) => l.target).filter((t) => typeof t === "string")),
@@ -570,8 +849,8 @@ export class Inquiry {
                    /* a code with a catalogue row carries its translation (Terms); a sub-code of C-2.8 with none
                       (the testimony arms) carries its code alone, never an empty key */
                    ...(x.code ? { code: x.code } : {}),
-                   ...(x.code && CONTENT_EXTENT_CHECKS[x.code]?.translation
-                     ? { translation: CONTENT_EXTENT_CHECKS[x.code].translation } : {}),
+                   ...(x.code && EXTENT_ROWS[x.code]?.translation
+                     ? { translation: EXTENT_ROWS[x.code]?.translation } : {}),
                    ...(x.repairs ? { repairs: x.repairs } : {}) })) };
       /* REC-82 / REC-84: the content extent of each leg (content R27), after the grammar so a broken leg is told
          about the leg first. */
@@ -601,13 +880,15 @@ export class Inquiry {
     /* REC-16 / R4: the supersession edge (on any document: `supersedes` is in every type's vocabulary) and the
        division disclosure, whose sibling set only the record can complete against the parent's `division.into`. */
     if (docFm && !replay) {
+      /** @type {Finding[]} */
       const sf = [];
       supersedesEdgeFindings(docFm, sf);
       const serrs = sf.filter((x) => x.severity === "error");
       if (serrs.length)
         return { ok: false, reason: "SUPERSESSION_REFUSED", findings: serrs.map((x) => ({ check: x.check, detail: x.message })) };
       for (const r of (Array.isArray(docFm.references) ? docFm.references : [])) {
-        if (!r || typeof r !== "object" || r.rel !== "supersedes") continue;
+        /* a supersedes edge reached here names a string target: `supersedesEdgeFindings` refused any other above */
+        if (!isObj(r) || r.rel !== "supersedes" || typeof r.target !== "string") continue;
         if (r.target === bundleId)
           return { ok: false, reason: "SUPERSESSION_REFUSED", target: r.target,
                    findings: [{ check: "C-6.1", detail: localize("inquiry.index.bundleid_supersedes_itself_a_question", "{bundleId} supersedes itself: a question cannot be the thing it replaced", { bundleId: String(bundleId) }) }] };
@@ -616,6 +897,7 @@ export class Inquiry {
                    findings: [{ check: "C-6.1",
                      detail: localize("inquiry.index.supersedes_target_target_does_not", "supersedes target '{target}' does not resolve in this store: an edge that asserts a lineage must name a question that exists, or it points a reader at nothing while claiming a replacement happened", { target: String(r.target) }) }] };
       }
+      /** @type {Finding[]} */
       const df = [];
       divisionDisclosureFindings(docFm, df);
       const derrs = df.filter((x) => x.severity === "error");
@@ -623,15 +905,17 @@ export class Inquiry {
         return { ok: false, reason: "NO_SIBLING_DISCLOSURE", findings: derrs.map((x) => ({ check: x.check, detail: x.message })) };
       const parentId = typeof docFm.division_parent === "string" && docFm.division_parent !== "null" ? docFm.division_parent : null;
       if (parentId) {
-        const pmd = this.record.readFile(parentId, "bundle.md");
-        const pfm = pmd && typeof pmd.text === "string" ? (parseFrontmatter(pmd.text).data || {}) : null;
-        const into = pfm && pfm.division && Array.isArray(pfm.division.into) ? pfm.division.into.filter((x) => typeof x === "string") : null;
+        const pmd = textOf(this.record.readFile(parentId, "bundle.md"));
+        const pfm = typeof pmd === "string" ? (parseFrontmatter(pmd).data || {}) : null;
+        const pdiv = pfm && pfm.division;
+        const into = isObj(pdiv) && isList(pdiv.into) ? pdiv.into.filter(isString) : null;
         if (!into || !into.includes(bundleId))
           return { ok: false, reason: "NO_SIBLING_DISCLOSURE", parent: parentId,
                    detail: localize("inquiry.index.parentid_does_not_record_bundleid", "{parentId} does not record {bundleId} as one of the questions it was divided into, so the parent and the child disagree about whether this division happened. A child names a parent that names it back, or the disclosure is a claim nobody can check.", { parentId: String(parentId), bundleId: String(bundleId) }) };
+        /** @type {Set<unknown>} */
         const declared = new Set(Array.isArray(docFm.division_siblings) ? docFm.division_siblings : []);
         const missing = into.filter((x) => x !== bundleId && !declared.has(x));
-        const invented = [...declared].filter((x) => !into.includes(x));
+        const invented = [...declared].filter((x) => !among(into, x));
         if (missing.length || invented.length)
           return { ok: false, reason: "NO_SIBLING_DISCLOSURE", parent: parentId, missing, not_siblings: invented,
                    detail: (missing.length
@@ -678,12 +962,15 @@ export class Inquiry {
 
   /* R64: the refusal of a revision of a divided question, naming the children its held document records (its
      `division.into`) as where the work goes on. */
+  /** @param {string} bundleId @returns {DividedCannotRestructure} */
   #dividedClosed(bundleId) {
+    /** @type {string[]} */
     let into = [];
     try {
-      const md = this.record.readFile(bundleId, "bundle.md");
-      const fm = md && typeof md.text === "string" ? parseFrontmatter(md.text).data : null;
-      into = fm && fm.division && Array.isArray(fm.division.into) ? fm.division.into.filter((x) => typeof x === "string") : [];
+      const md = textOf(this.record.readFile(bundleId, "bundle.md"));
+      const fm = typeof md === "string" ? parseFrontmatter(md).data : null;
+      const div = fm && fm.division;
+      into = isObj(div) && isList(div.into) ? div.into.filter(isString) : [];
     } catch { into = []; }
     return dividedCannotRestructure(localize("inquiry.index.bundleid_was_divided_v1_and", "{bundleId} was divided{v1}, and its children carry the question on, so its document is closed: no revision of it lands, whatever it changes (a leg severed, reinstated or added, a conclusion, a grouping). Work on the child that carries the part you mean. Nothing was written.", { bundleId: String(bundleId), v1: String(into.length ? ` into ${into.join(", ")}` : "") }), { target: bundleId, ...(into.length ? { children: into } : {}) });
   }
@@ -695,12 +982,16 @@ export class Inquiry {
      `calculations.calcStatusOf` (its R31; T34-29): not held or not visible, NO_SUCH_CALCULATION, the two answered alike
      (DEC-36); held and visible but not accepted, CALCULATION_NOT_ACCEPTED; a read that throws, answers another shape or
      cannot be reached refuses the leg as CALCULATION_NOT_ACCEPTED, never passes it (fail closed, K1601). */
+  /** @typedef {{ check: string, code: string, target: string, detail: string, portion?: unknown }} HeldLegFinding */
+  /** @param {FrontMap[]} legs @param {unknown} viewer @returns {HeldLegFinding[]} */
   #heldLegFindings(legs, viewer) {
+    /** @type {HeldLegFinding[]} */
     const out = [];
     /* an occurrence leg: whether `duties` holds its duty and derives it, read through leg-earning's earned (its R9), once
        for every occurrence the basis names; an occurrence duties answers undetermined is held, and stands */
     const occ = [...new Set(legs.map((l) => (typeof l.target === "string" ? l.target.trim() : ""))
       .filter((t) => parseOccurrenceRef(t) !== null))];
+    /** @type {Record<string, { determined?: unknown, undetermined_because?: unknown, why?: unknown } | undefined>} */
     let derived = {};
     if (occ.length) {
       try { derived = this.legEarning.earned(null, occ)?.earned?.occurrence || {}; } catch { derived = {}; }
@@ -748,7 +1039,9 @@ export class Inquiry {
      A leg with no application asks nothing; a malformed one is inquiry-grammar R18's to refuse, so only a statement that
      is a non-empty string is asked here. Public, so an act that records a leg asks the same check before it writes; the
      promotion asks it over the document's legs. Answers the findings (empty: every statement in force); never throws. */
+  /** @param {{ legs?: FrontValue[] | null, project?: unknown, viewer?: unknown }} [args] @returns {BiasNotInForce[]} */
   biasAppliedFindings({ legs = [], project = null, viewer = null } = {}) {
+    /** @type {BiasNotInForce[]} */
     const out = [];
     if (!Array.isArray(legs)) return out;
     project = typeof project === "string" ? project.trim() : "";
@@ -774,12 +1067,13 @@ export class Inquiry {
 
   /* R11 (calculations R31): `{held, visible, accepted}`, each a boolean, or null when the read cannot be had (no
      calculations module, a throw, or any other shape): the caller fails closed on null. */
+  /** @param {string} calcId @param {unknown} viewer @returns {{ held: boolean, visible: boolean, accepted: boolean } | null} */
   #calcStatus(calcId, viewer) {
     try {
       const calc = this.calculations;
       if (!calc || typeof calc.calcStatusOf !== "function") return null;
       const s = calc.calcStatusOf({ calcId, viewer });
-      if (!s || typeof s !== "object" || ["held", "visible", "accepted"].some((k) => typeof s[k] !== "boolean")) return null;
+      if (!s || typeof s !== "object" || CALC_STATUS_KEYS.some((k) => typeof s[k] !== "boolean")) return null;
       return { held: s.held, visible: s.visible, accepted: s.accepted };
     } catch { return null; }
   }
@@ -793,9 +1087,11 @@ export class Inquiry {
      of the same value lands and a different value is refused in either direction. An absent field and an unreadable
      document are values too. `replay` is no exemption: it is a caller's assertion (only a creation is verified as a
      replay, REC-173). Moved from legacy-store's share of every promotion (T19 layer 6). */
+  /** @param {StepContext} c @returns {unknown} */
   #surfacedByCarried(c) {
     const { bundleId, base, files, head } = stepContext(c);
     if (!head || base === null || normalizeType(head.type) !== "inquiry") return null;
+    /** @param {unknown} text @returns {string} */
     const surfacedOf = (text) => {
       if (typeof text !== "string") return "unreadable";
       /* No catch: the parser does not throw on a string; a document it cannot read comes back `data: null`. */
@@ -805,7 +1101,7 @@ export class Inquiry {
     };
     const held = this.record.readFile(bundleId, "bundle.md");
     const next = Array.isArray(files) ? files.find((f) => f && f.path === "bundle.md") : null;
-    const was = surfacedOf(held ? held.text : null);
+    const was = surfacedOf(held ? textOf(held) : null);
     const now = surfacedOf(next ? next.text : null);
     /* DEC-49 REGION is-promote-surfaced-by */
     if (was !== now) {
