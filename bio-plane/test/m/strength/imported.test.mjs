@@ -11,6 +11,7 @@ import { world, MACHINE } from "./fixture.mjs";
 import { STRENGTH_AXES } from "../../../src/strength/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { AxisAnswer, NamedMember } from "../../../src/strength/arithmetic.mjs" */
+/** @import { LegInput, AcceptedOptions } from "./fixture.mjs" */
 
 /** @param {unknown} [axis] */
 const OTHER = (axis) => word("strength.text.leg_rests_group", { stated: "CASE-1", stated2: 2, group: "other-group" });
@@ -19,14 +20,14 @@ const INQ = "INQ-2026-0001-a";
 const REF = `imported:${"a".repeat(64)}/INQ-2026-0500-a`;
 const PAIR = { capture: { state: "graded", grade: "B" }, connection: { state: "graded", grade: "C" },
                testimony: { state: "unrated", grade: null } };
-/** @param {string} target @param {string} grade */
+/** @param {string} target @param {string} grade @returns {LegInput} */
 const conn = (target, grade) => ({ target, grade, axis: "connection", source: "resolution" });
 /** @param {AxisAnswer} axis @param {string} target @returns {NamedMember | undefined} */
 const memberOn = (axis, target) => [...(axis.weakest ? [axis.weakest] : []), ...axis.not_load_bearing,
                                     ...(axis.undetermined_at ?? [])].find((m) => m.target_id === target);
 
 /** A world holding another group's finding at edition 2, its pair as accepted-work answers it.
- *  @param {unknown} [pair] @param {{ readonly viewers?: string[] }} [opts] */
+ *  @param {unknown} [pair] @param {AcceptedOptions} [opts] */
 function accepted(pair = PAIR, opts = {}) {
   const w = world();
   w.acceptedFinding(REF, 2, { pair, ...opts });
@@ -92,7 +93,10 @@ test("R33: absent, unreadable, null, another edition, or no edition named: the l
   for (const [name, set, edition, why] of cases) {
     const w = accepted();
     set(w);
-    w.inquiry(INQ, [{ target: REF, ...(edition != null ? { edition } : {}) }]);
+    /** @type {LegInput} */
+    const leg = { target: REF };
+    if (edition != null) leg.edition = edition;
+    w.inquiry(INQ, [leg]);
     const p = w.s.strengthOf(INQ);
     assert.ok(p.ok);
     for (const axis of STRENGTH_AXES) {

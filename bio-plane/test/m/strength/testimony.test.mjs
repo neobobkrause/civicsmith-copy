@@ -7,6 +7,7 @@ import { world, MACHINE } from "./fixture.mjs";
 import { STRENGTH_AXES, ORIGIN_LIMIT, CREDIT_LEVELS, VERSION_STRENGTH_CHECKS } from "../../../src/strength/index.mjs";
 /** @import { StrengthAnswer, CandidateInput, FindingArgs } from "../../../src/strength/index.mjs" */
 /** @import { AxisAnswer, NamedMember } from "../../../src/strength/arithmetic.mjs" */
+/** @import { LegInput } from "./fixture.mjs" */
 
 const INQ = "INQ-2026-0001-a";
 const OBS = "INFO-2026-0001-observation", OBS2 = "INFO-2026-0002-observation", OBS3 = "INFO-2026-0003-observation";
@@ -14,9 +15,9 @@ const DOC = "INFO-2026-0004-a", DOC2 = "INFO-2026-0005-a";
 const ANN = "member-ann", BO = "member-bo";
 const UNCORROBORATED = /credited anonymously, and nothing independent in what this rests on bears it out/;
 
-/** @param {string} target */
+/** @param {string} target @returns {LegInput} */
 const said = (target) => ({ target, grade: "D", axis: "testimony", source: "testimony" });
-/** @param {string} target @param {string} [grade] */
+/** @param {string} target @param {string} [grade] @returns {LegInput} */
 const conn = (target, grade = "B") => ({ target, grade, axis: "connection", source: "resolution" });
 
 /* Two observations by ann, one by bo, and two documents with captures of their own. */
@@ -114,7 +115,7 @@ test("R29: a cover or name leg, a leg the levels are silent on, and every leg wi
 });
 
 test("R29, R30: what bears an anonymous leg out: a cover or name observation by another member does; by the same member, one the levels are silent on, a hunch, an ungraded leg, an inquiry leg and a leg on an observation do not", () => {
-  /** @type {Array<[string, Array<{ target: string, grade?: string, axis?: string, source?: string }>, { [id: string]: string }, boolean]>} */
+  /** @type {Array<[string, LegInput[], { [id: string]: string }, boolean]>} */
   const cases = [
     ["a cover observation by another member", [said(OBS2)], { [OBS2]: "cover" }, true],
     ["a name observation by another member", [said(OBS2)], { [OBS2]: "name" }, true],

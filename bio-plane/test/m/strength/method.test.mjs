@@ -11,7 +11,8 @@ import { GRADING_METHOD_VERSION, GRADING_METHOD_VERSIONS, gradingMethodText, rec
          DEPTH_BOUND, PRODUCT_NAME } from "../../../src/strength/index.mjs";
 /** @import { RecomputeArgs, RecomputedPair } from "../../../src/strength/method.mjs" */
 /** @import { GroundAnswer } from "../../../src/strength/arithmetic.mjs" */
-/** @import { FindingArgs } from "../../../src/strength/index.mjs" */
+/** @import { FindingArgs, Strength } from "../../../src/strength/index.mjs" */
+/** @import { FixtureLeg, Ceiling, LegInput } from "./fixture.mjs" */
 
 const V = GRADING_METHOD_VERSION;
 /* The version T28 published, before the calculation, standard and occurrence legs (R36–R38). */
@@ -174,6 +175,7 @@ test("R32: any version this module has not published is UNKNOWN_METHOD_VERSION, 
 
 /* The facts a case file states for one leg of a live basis, as the record holds them at the act: the resolved grade, the
    axis, the source, the ground, and for a question its recorded answer. */
+/** @param {{ readonly s: Strength, readonly ceilings: ReadonlyMap<string, Ceiling> }} w @param {readonly FixtureLeg[]} legs */
 function factsOf(w, legs) {
   return legs.map((l) => {
     const kind = l.target_id.startsWith("INQ-") ? "inquiry" : "document";
@@ -181,7 +183,7 @@ function factsOf(w, legs) {
                   grade_source: l.grade_source, ground: l.ground };
     if (kind !== "inquiry") {
       const c = l.grade_axis === "capture" && w.ceilings.get(l.target_id);
-      const g = c && c.grade && "ABCD".indexOf(l.grade) < "ABCD".indexOf(c.grade) ? c.grade : l.grade;
+      const g = c && c.grade && "ABCD".indexOf(String(l.grade)) < "ABCD".indexOf(c.grade) ? c.grade : l.grade;
       return { ...own, grade: c && c.grade === null ? null : g };
     }
     const s = w.s.strengthOf(l.target_id);
@@ -195,6 +197,7 @@ test("R32: from the facts a case file states, recomputePair gives the live pair'
   w.inquiry("INQ-2026-0002-a", [{ target: "INFO-2026-0009-a", grade: "B", axis: "connection", source: "resolution" }]);
   w.inquiry("INQ-2026-0008-a", [{ target: "INQ-2026-0007-a" }]);
   w.inquiry("INQ-2026-0007-a", [{ target: "INQ-2026-0008-a" }]);
+  /** @type {{ [name: string]: LegInput[] }} */
   const shapes = {
     "one part": [{ target: "INFO-2026-0003-a", grade: "B", axis: "connection", source: "resolution" }],
     "capped capture, testimony read at D, a hunch, an ungraded leg": [
@@ -220,7 +223,9 @@ test("R32: from the facts a case file states, recomputePair gives the live pair'
     w.inquiry(id, legs);
     const live = w.s.strengthOf(id);
     assert.ok(live.ok);
-    const facts = factsOf(w, w.basis.get(id));
+    const legsOf = w.basis.get(id);
+    assert.ok(legsOf);
+    const facts = factsOf(w, legsOf);
     const before = JSON.stringify(facts);
     const r = recomputePair({ legs: facts, version: V });
     assert.equal(r.ok, true, name);
@@ -254,7 +259,7 @@ test("R32, R33: a leg on another group's finding recomputes from the accepted_wo
   }
   /* The same as the live pair over the same leg. */
   const w = world();
-  w.acceptedFinding(ref, 2, { pair: { capture: "B", connection: "C" }, ...ag, caseId: ag.case });
+  w.acceptedFinding(ref, 2, { pair: { capture: "B", connection: "C" }, group: ag.group, finding: ag.finding, caseId: ag.case });
   w.inquiry("INQ-2026-0001-a", [{ target: ref, edition: 2 }]);
   const live = w.s.strengthOf("INQ-2026-0001-a");
   const rec = recomputePair({ version: V, legs: [{ target: ref, kind: "imported", answer: { capture: "B", connection: "C" }, another_groups: ag }] });

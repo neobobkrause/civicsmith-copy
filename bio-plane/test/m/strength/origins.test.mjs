@@ -23,7 +23,9 @@ const through = (r) => (r.shared[0] ? r.shared[0].through : []);
 /* Two documents, each with its own capture; each capture attests its own event unless told otherwise. */
 function docs() {
   const w = world();
-  for (const [d, sha] of [[A, "sa"], [B, "sb"], [C, "sc"]]) { w.bundle(d); w.capture(sha, d); }
+  /** @type {Array<[string, string]>} */
+  const held = [[A, "sa"], [B, "sb"], [C, "sc"]];
+  for (const [d, sha] of held) { w.bundle(d); w.capture(sha, d); }
   return w;
 }
 

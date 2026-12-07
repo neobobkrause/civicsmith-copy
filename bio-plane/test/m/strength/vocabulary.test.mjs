@@ -13,18 +13,25 @@ import { STRENGTH_AXES, VERSION_STRENGTH_CHECKS, PARTITION_INDEPENDENCE_CHECKS,
          STRENGTH_BAR_CHECKS } from "../../../src/strength/index.mjs";
 import { legCapped } from "../../../src/leg-earning/index.mjs";
 /** @import { GroundedPair, VersionStrengthOk, Bucket } from "../../../src/strength/index.mjs" */
+/** @import { AxisAnswer } from "../../../src/strength/arithmetic.mjs" */
+/** @import { WorldOptions, LegInput } from "./fixture.mjs" */
+/** A world as a case builds in it: its inquiries and their projected legs.
+ *  @typedef {{ inquiry(id: string, legs?: readonly LegInput[], subject?: string | null): void }} Inquiries */
 
 const PROSE_KEYS = ["detail", "why", "filter", "note"];
 
 /** Every sentence in an answer, with where it sits.
  *  @param {unknown} x @param {string} [where] @param {Array<[string, string]>} [out] @returns {Array<[string, string]>} */
 function sentences(x, where = "", out = []) {
-  if (Array.isArray(x)) x.forEach((v, i) => sentences(v, `${where}[${i}]`, out));
-  else if (x && typeof x === "object")
-    for (const [k, v] of Object.entries(x)) {
+  if (Array.isArray(x)) x.forEach((/** @type {unknown} */ v, i) => sentences(v, `${where}[${i}]`, out));
+  else if (x && typeof x === "object") {
+    /** @type {Array<[string, unknown]>} */
+    const entries = Object.entries(x);
+    for (const [k, v] of entries) {
       if (PROSE_KEYS.includes(k) && typeof v === "string") out.push([`${where}.${k}`, v]);
       else sentences(v, `${where}.${k}`, out);
     }
+  }
   return out;
 }
 /** The verdict over a corpus: no sentence carries a hit. @param {ReadonlyArray<readonly [string, string]>} corpus */
@@ -35,16 +42,18 @@ function clean(corpus) {
 /* A word-table sentence as a pattern that matches it exactly, for a whys listing. */
 /** @param {string} s */
 const literal = (s) => new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-/* A world whose capture bound is leg-earning's own `legCapped` (its R2), so its sentences are the ones a member reads. */
+/** A world whose capture bound is leg-earning's own `legCapped` (its R2), so its sentences are the ones a member reads.
+ *  @param {WorldOptions} [opts] */
 function real(opts) {
   const w = world(opts);
   w.s.inquiry = { ...w.s.inquiry, legCapped };
   return w;
 }
+/** @param {Inquiries} w @param {string} a @param {string} b */
 const cycle = (w, a, b) => { w.inquiry(a, [{ target: b }]); w.inquiry(b, [{ target: a }]); };
-/** @param {string} target @param {string} grade @param {string} [ground] */
+/** @param {string} target @param {string} grade @param {string} [ground] @returns {LegInput} */
 const conn = (target, grade, ground) => {
-  /** @type {{ target: string, grade: string, axis: string, source: string, ground?: string }} */
+  /** @type {LegInput} */
   const leg = { target, grade, axis: "connection", source: "resolution" };
   if (ground) leg.ground = ground;
   return leg;
@@ -73,44 +82,47 @@ test("R28: the vocabulary is DEC-32 clause 1's own, read from the ruling, and it
 });
 
 test("R28: every axis detail strengthOf answers, over every branch of the arithmetic (R3, R4), carries no analyst's word", () => {
+  /** @type {Array<[string, string]>} */
   const corpus = [];
+  /** @type {Set<string>} */
   const reached = new Set();
+  /** @type {Array<[string, (w: Inquiries) => void, (c: AxisAnswer) => unknown]>} */
   const cases = [
     ["graded, one part", (w) => w.inquiry("INQ-2026-0001-a", [conn("INFO-2026-0001-a", "B")]),
      (c) => c.state === "graded" && !c.grounds && !c.not_load_bearing.length],
     ["graded, through a sub-inquiry, with an inert leg", (w) => {
       w.inquiry("INQ-2026-0002-a", [conn("INFO-2026-0009-a", "C")]);
       w.inquiry("INQ-2026-0001-a", [{ target: "INQ-2026-0002-a" }, { target: "INFO-2026-0002-a" }]);
-    }, (c) => c.state === "graded" && c.weakest.through === "INFO-2026-0009-a" && c.not_load_bearing.length > 0],
+    }, (c) => c.state === "graded" && c.weakest?.through === "INFO-2026-0009-a" && c.not_load_bearing.length > 0],
     ["graded by the strongest set, one open set beside it, an inert leg", (w) => {
       cycle(w, "INQ-2026-0008-a", "INQ-2026-0009-a");
       w.inquiry("INQ-2026-0001-a", [conn("INFO-2026-0001-a", "B", "P1"), { target: "INFO-2026-0002-a", ground: "P1" },
                                     { target: "INQ-2026-0008-a", ground: "P2" }]);
-    }, (c) => c.state === "graded" && c.weakest.ground === "P1"
-         && c.grounds.filter((g) => g.state === "undetermined").length === 1 && c.not_load_bearing.length > 0],
+    }, (c) => c.state === "graded" && c.weakest?.ground === "P1"
+         && c.grounds?.filter((g) => g.state === "undetermined").length === 1 && c.not_load_bearing.length > 0],
     ["graded by the strongest set, two open sets beside it", (w) => {
       cycle(w, "INQ-2026-0008-a", "INQ-2026-0009-a");
       w.inquiry("INQ-2026-0001-a", [conn("INFO-2026-0001-a", "C", "P1"), conn("INFO-2026-0002-a", "B", "P2"),
                                     { target: "INQ-2026-0008-a", ground: "P3" }, { target: "INQ-2026-0009-a", ground: "P4" }]);
-    }, (c) => c.state === "graded" && c.grade === "B" && c.grounds.filter((g) => g.state === "undetermined").length === 2],
+    }, (c) => c.state === "graded" && c.grade === "B" && c.grounds?.filter((g) => g.state === "undetermined").length === 2],
     ["graded by a leg every set needs", (w) =>
       w.inquiry("INQ-2026-0001-a", [conn("INFO-2026-0001-a", "D"), conn("INFO-2026-0002-a", "A", "P1")]),
-     (c) => c.state === "graded" && c.grade === "D" && c.grounds && !c.weakest.ground],
+     (c) => c.state === "graded" && c.grade === "D" && c.grounds && !c.weakest?.ground],
     ["undetermined, one part", (w) => cycle(w, "INQ-2026-0001-a", "INQ-2026-0002-a"),
      (c) => c.state === "undetermined" && !c.grounds],
     ["undetermined, every set", (w) => {
       cycle(w, "INQ-2026-0008-a", "INQ-2026-0009-a");
       w.inquiry("INQ-2026-0001-a", [{ target: "INQ-2026-0008-a", ground: "P1" }, { target: "INQ-2026-0009-a", ground: "P2" }]);
-    }, (c) => c.state === "undetermined" && c.grounds.every((g) => g.ground !== null)],
+    }, (c) => c.state === "undetermined" && c.grounds?.every((g) => g.ground !== null)],
     ["undetermined, a leg every set needs", (w) => {
       cycle(w, "INQ-2026-0008-a", "INQ-2026-0009-a");
       w.inquiry("INQ-2026-0001-a", [conn("INFO-2026-0001-a", "B", "P1"), { target: "INQ-2026-0008-a" }]);
-    }, (c) => c.state === "undetermined" && c.grounds.some((g) => g.ground === null)],
+    }, (c) => c.state === "undetermined" && c.grounds?.some((g) => g.ground === null)],
     ["unrated, one part", (w) => w.inquiry("INQ-2026-0001-a", [{ target: "INFO-2026-0001-a" }]),
      (c) => c.state === "unrated" && c.population === 1 && !c.grounds],
     ["unrated, every set", (w) =>
       w.inquiry("INQ-2026-0001-a", [{ target: "INFO-2026-0001-a", ground: "P1" }, { target: "INFO-2026-0002-a", ground: "P2" }]),
-     (c) => c.state === "unrated" && c.grounds.length === 2],
+     (c) => c.state === "unrated" && c.grounds?.length === 2],
     ["unrated, resting on nothing", (w) => w.inquiry("INQ-2026-0001-a", []),
      (c) => c.state === "unrated" && c.population === 0],
   ];
@@ -276,6 +288,7 @@ test("R28: the sentences R29 and R5 added (an uncorroborated anonymous observati
   const w = real();
   w.observation("INFO-2026-0001-observation", "member-ann");
   w.testimony.set("INFO-2026-0001-observation", "D");
+  /** @type {LegInput} */
   const leg = { target: "INFO-2026-0001-observation", grade: "D", axis: "testimony", source: "testimony" };
   const levels = { "INFO-2026-0001-observation": "group" };
   w.inquiry("INQ-2026-0001-a", [leg], "ENT-1");
