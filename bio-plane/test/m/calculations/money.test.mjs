@@ -3,6 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, V, MACHINE, R } from "./fixture.mjs";
 import { INGEST_STAMP } from "../../../src/calculations/index.mjs";
+/** @import { Calculations, RecipeShape } from "../../../src/calculations/index.mjs" */
+/** @import { FactArgs } from "./fixture.mjs" */
 
 /** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
@@ -10,12 +12,14 @@ const code = (r) => (r && r.ok === false ? r.reason : "ok");
 const present = (v) => { assert.ok(v != null); return v; };
 const PERIOD = { from: "2025-07-01", to: "2026-06-30" };
 const SUM = R([{ op: "sum", from: "t", field: "amount", as: "total" }], "total");
+/** @param {{ c: Calculations }} w @param {string[]} ids @param {RecipeShape} [recipe] */
 const total = (w, ids, recipe = SUM) => w.c.create({ question: "How much?", period: PERIOD, kind: "total", inputs: [{ name: "t", money: ids }], recipe, by: V("bob") });
 
 test("R12 a total over money facts is refused by name across kind, phase or stage, basis, currency or period (money.summable, whose codes are calc-grammar's); a total across funds that includes interfund transfers is answered with the interfund flag", async () => {
   const w = seeded();
   const base = { amount: "100", kind: "payment", phase: "actual", stage: "paid", basis: "cash", currency: "USD", period: PERIOD };
   const a = w.fact(base);
+  /** @type {[string, FactArgs][]} each refusal, and the fact's fields that differ */
   const cases = [
     ["SUM_MIXED_KIND", { kind: "fee charged", stage: "collected" }],
     ["SUM_MIXED_STAGE", { phase: "adopted", stage: undefined }],
@@ -28,6 +32,7 @@ test("R12 a total over money facts is refused by name across kind, phase or stag
     const b = w.fact({ ...base, ...diff });
     const r = await total(w, [a, b]);
     assert.equal(code(r), want, JSON.stringify(diff));
+    if (r.ok) assert.fail("refused");
     assert.ok(r.detail);
   }
   assert.equal(w.count("calculations"), 0, "no refused total is written");
@@ -35,6 +40,7 @@ test("R12 a total over money facts is refused by name across kind, phase or stag
   const paid = w.fact(base), incurred = w.fact({ ...base, stage: "incurred", amount: "40" });
   const sel = await total(w, [paid, incurred], R([{ op: "select", from: "t", where: [{ field: "stage", test: "eq", value: "actual/paid" }], as: "p" },
     { op: "sum", from: "p", field: "amount", as: "total" }], "total"));
+  if (sel.ok === false) assert.fail("answered, not refused");
   assert.equal(sel.results.output.value, "100");
   /* the interfund flag */
   const tr = { ...base, kind: "transfer" };
@@ -48,6 +54,7 @@ test("R12 a total over money facts is refused by name across kind, phase or stag
   assert.deepEqual(r.results.interfund[0].transfers.map((t) => [t.fact_id, t.from_fund, t.to_fund]), [[x, general, parks]], "money's interfund flag, as it names it");
   assert.match(r.results.interfund[0].says, /net/);
   const plain = await total(w, [a, paid]);
+  if (plain.ok === false) assert.fail("answered, not refused");
   assert.equal(plain.results.interfund, undefined, "no transfer between funds, no flag");
 });
 

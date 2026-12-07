@@ -5,11 +5,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, V } from "./fixture.mjs";
+/** @import { Calculations, DeclareTableArgs, ReadTableAnswer } from "../../../src/calculations/index.mjs" */
+/** What `readTable` answers of a table found. @param {ReadTableAnswer} r */
+const foundTable = (r) => { if (!r.ok || !r.found) assert.fail("the table is read"); return r; };
+/** A value there, not null. @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v != null); return v; };
 
 const F = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }];
 const HEADER = F.map((f) => f.name);
 /** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
+/** @param {{ c: Calculations }} w @param {string} source @param {DeclareTableArgs} [extra] */
 const declare = (w, source, extra = {}) => w.c.declareTable({ source, schema: { fields: F }, header: HEADER, by: V("bob"), ...extra });
 /** @param {string} a @param {string} v */
 const cell = (a, v) => ({ source: { kind: "sheet-cell", cell: a }, value: v, type: "s" });
@@ -17,7 +23,8 @@ const COLS = ["A", "B", "C", "D", "E"];
 /* a block of rows from sheet row `first`; "" is a cell the reader lists none of */
 /** @param {string[][]} rows @param {number} [first] */
 const cellsOf = (rows, first = 1) => rows.flatMap((r, i) => r.flatMap((v, c) => (v === "" ? [] : [cell(`${COLS[c]}${first + i}`, v)])));
-const readRows = async (w, sha) => (await w.c.readTable({ sha, viewer: V("bob"), limit: 1000 })).page.rows;
+/** @param {{ c: Calculations }} w @param {string} sha */
+const readRows = async (w, sha) => foundTable(await w.c.readTable({ sha, viewer: V("bob"), limit: 1000 })).page.rows;
 
 /* sheet rows 1..6: column A empty throughout; row 1 the header; row 4 blank; row 3 has an empty mid cell */
 const SHEET = [["", "payer", "payee", "amount"], ["", "P100", "", "100"], ["", "P003", "P004", "7"], ["", "", "", ""], ["", "P005", "P006", "12"]];
@@ -27,6 +34,7 @@ test("R47 (G182) a range with an empty first column that includes its header row
   const w = seeded();
   const t = await declare(w, w.sheet(cellsOf(SHEET, 1), "A1:D5"));
   assert.equal(code(t), "ok", JSON.stringify(t).slice(0, 300));
+  if (t.ok === false) assert.fail("answered, not refused");
   assert.equal(t.rows, BODY.length, "the header row is not a row; the blank row is one");
   assert.deepEqual(await readRows(w, t.sha), BODY);
   const csv = await declare(w, w.csv(`${[HEADER, ...BODY].map((r) => r.join(",")).join("\n")}\n`));
@@ -38,9 +46,10 @@ test("R47 (G182) a title row and a blank row above the header are not data; the 
   const rows = [["Payments 2026", "", "", ""], ["", "", "", ""], ...SHEET];
   const t = await declare(w, w.sheet(cellsOf(rows, 1), "A1:D7"));
   assert.equal(code(t), "ok", JSON.stringify(t).slice(0, 300));
+  if (t.ok === false) assert.fail("answered, not refused");
   assert.deepEqual(await readRows(w, t.sha), BODY);
-  assert.equal(t.source.header_row, 3);
-  assert.equal(t.source.first_row, 4);
+  assert.equal(present(t.source).header_row, 3);
+  assert.equal(present(t.source).first_row, 4);
 });
 
 test("R47 (G182) a column of the range that no declared name covers and that holds a value refuses the declaration, never closing it up", async () => {
@@ -58,7 +67,7 @@ test("R47 (G182) each money fact cites the sheet's own row (source.row), the bla
   for (const id of ["P100", "P003", "P004", "P005", "P006"]) w.person(`Person ${id}`, id);
   const t = await w.c.declareTable({ source: w.sheet(cellsOf(SHEET.map((r) => [...r]), 1).concat([]), "A1:D5"), schema: { fields }, header: HEADER, roles, by: V("bob") });
   assert.equal(code(t), "ok", JSON.stringify(t).slice(0, 300));
-  if (!t.ok) assert.fail(t.detail);
+  if (t.ok === false) assert.fail("answered, not refused");
   const b = w.c.adoptBinding({ table: t.sha, roles: { amount: "amount", payer: "payer", payee: "payee", kind: { value: "payment" }, phase: { value: "actual" },
     stage: { value: "paid" }, basis: { value: "cash" }, currency: { value: "USD" }, period: { value: "FY2025-26" } }, by: V("bob") });
   /* table rows 1, 3 and 0 (P003, P005 and P100 with an empty payee, refused) are asked for */
