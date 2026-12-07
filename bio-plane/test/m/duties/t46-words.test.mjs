@@ -9,9 +9,26 @@ import { readFile } from "node:fs/promises";
 import { world, E, BOB, MACHINE } from "./fixture.mjs";
 import { DUTIES_CHECKS, DUTIES_WORDS } from "../../../src/duties/index.mjs";
 import { canonicalJson, sha256HexSync } from "../../../src/record-grammar/index.mjs";
+/** @import { FieldsIn, FieldsOut, AdoptAnswer, ProposeAnswer, Proposed, ExtentRefusal, ProposalRead, GivenRecord } from "../../../src/duties/index.mjs" */
+/** @import { CheckRow } from "../../../src/duties/checks.mjs" */
 
-const WORDS = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
-  import.meta.url), "utf8")).words;
+const WORDS = /** @type {{ words: { key: string, en: string }[] }} the words file, decoded */ (JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
+  import.meta.url), "utf8"))).words;
+/** What an answer says at `ok`, where it says it. @param {object} r @returns {unknown} */
+const okOf = (r) => ("ok" in r ? r.ok : undefined);
+/** The row a refusal's code has, where it has one. @param {string} code @returns {CheckRow | undefined} */
+const checkRow = (code) => Object.entries(DUTIES_CHECKS).find(([k]) => k === code)?.[1];
+/** The words DUTIES_WORDS holds under `key`, where it holds them. @param {string} key @returns {string | undefined} */
+const wordOf = (key) => Object.entries(DUTIES_WORDS).find(([k]) => k === key)?.[1];
+/** An answer, not none, or the test fails. @template T @param {T | null} r @returns {T} */
+const answered = (r) => { if (r === null) assert.fail("an answer, not none"); return r; };
+/** The proposal stored, or the test fails. @param {ProposeAnswer | ExtentRefusal | ProposalRead} r @returns {Proposed} */
+const proposed = (r) => { if (!("label" in r)) assert.fail(`proposed: ${JSON.stringify(r).slice(0, 300)}`); return r; };
+/** `fields` with `words` laid on top, as a spread lays them. @param {FieldsOut} fields @param {FieldsIn} words @returns {FieldsOut} */
+const plus = (fields, words) => { for (const [k, v] of Object.entries(words)) fields[k] = v; return fields; };
+/** The one count a query answers, or the test fails. @param {{ readonly [column: string]: string | number | bigint | null }[]} rows @returns {number} */
+const nOf = (rows) => { const [r] = rows; if (typeof r?.n !== "number") assert.fail("a count"); return r.n; };
+/** @param {string} key */
 const en = (key) => {
   const w = WORDS.find((x) => x.key === key);
   assert.ok(w, `words.json holds ${key}`);
@@ -19,7 +36,9 @@ const en = (key) => {
 };
 
 /* The three rows R32 re-words, with their numbers and `where`s, which it does not move. */
+/** @param {string} fn @param {string} region */
 const AT = (fn, region) => `src/duties/index.mjs ${fn} > ${region}`;
+/** @type {{ [code: string]: [string, string] }} */
 const TAKEN = {
   RESPONSE_KIND_UNKNOWN: ["C-133.41", AT("proposeFromResponse", "is-duty-response-kind")],
   RESPONSE_EXTENT_NOT_IN: ["C-133.42", AT("proposeFromResponse", "is-duty-response-extent")],
@@ -36,10 +55,11 @@ test("R32 C-133.41, .42 and .44 read words.json's refusal.<CODE> by key from DUT
     "the table holds exactly the three rows' keys");
   for (const [key, text] of Object.entries(DUTIES_WORDS)) assert.equal(text, en(key), `${key} verbatim`);
   for (const [code, [check, where]] of Object.entries(TAKEN)) {
-    const row = DUTIES_CHECKS[code];
+    const row = checkRow(code);
+    if (!row) assert.fail(`${code} has a row`);
     assert.deepEqual([row.check, row.where], [check, where], code);
     assert.deepEqual(Object.keys(row).sort(), ["check", "translation", "where"], code);
-    assert.equal(row.translation, DUTIES_WORDS[`refusal.${code}`], `${code} reads refusal.${code}`);
+    assert.equal(row.translation, wordOf(`refusal.${code}`), `${code} reads refusal.${code}`);
     assert.equal(row.translation, en(`refusal.${code}`), code);
   }
 });
@@ -59,21 +79,31 @@ test("R32 C-133.43 PROMISE_DATE_UNREAD keeps its present translation, not words.
 /* A reply, an unrelated report and a commitment held as a standard, over the real modules (R30's world). */
 function responseWorld() {
   const w = world();
-  const words = (name, text) => { const p = w.passage(name, { text }); return { ...p, cite: { captureSha: p.capSha, extent: { kind: "pdf-page", page: 0 } } }; };
+  /** @param {string} name @param {string} text */
+  const words = (name, text) => {
+    const p = w.passage(name, { text });
+    /** @type {GivenRecord} */
+    const cite = { captureSha: p.capSha, extent: { kind: "pdf-page", page: 0 } };
+    return { ...p, cite };
+  };
   const reply = words("reply", "We will publish the audit response by June 30, 2026.");
   const vague = words("vague-reply", "We will publish it by spring.");
   const report = words("report", "Recommendation R1: the Town Clerk shall respond within the period the law sets.");
   const commitment = w.sw.declare({ cite: "Clerk's letter of 3 March 2026", kind: "commitment", issuer: "Town Clerk", text: [reply.contentId] });
   assert.equal(commitment.ok, true, JSON.stringify(commitment).slice(0, 300));
-  const propose = (over = {}) => w.duties.proposeFromResponse({ kind: "promise", arisingIn: reply.capSha, quote: reply.cite, obligor: E.clerk,
-    performance: "publish the audit response", standard: commitment.id, by: MACHINE, ...over });
+  /** @param {FieldsIn} [over] */
+  const propose = (over = {}) => answered(w.duties.proposeFromResponse(plus(plus({}, { kind: "promise", arisingIn: reply.capSha, quote: reply.cite, obligor: E.clerk,
+    performance: "publish the audit response", standard: commitment.id, by: MACHINE }), over)));
   return { w, reply, vague, report, propose };
 }
-const written = (w) => ["duties", "duty_proposals", "duty_versions"].map((t) => w.sqlRows(`SELECT COUNT(*) AS n FROM ${t}`)[0].n).join();
+/** @param {{ sqlRows(q: string, ...a: (string | number | null)[]): { readonly [column: string]: string | number | bigint | null }[] }} w */
+const written = (w) => ["duties", "duty_proposals", "duty_versions"].map((t) => nOf(w.sqlRows(`SELECT COUNT(*) AS n FROM ${t}`))).join();
+/** @param {object} r @param {string} code */
 const answers = (r, code) => {
-  assert.equal(r.ok, false, `${code}: ${JSON.stringify(r).slice(0, 300)}`);
-  const row = DUTIES_CHECKS[code];
-  assert.deepEqual([r.reason, r.code, r.check, r.translation], [code, code, row.check, row.translation], code);
+  assert.equal(okOf(r), false, `${code}: ${JSON.stringify(r).slice(0, 300)}`);
+  const row = checkRow(code);
+  assert.deepEqual(["reason" in r ? r.reason : undefined, "code" in r ? r.code : undefined, "check" in r ? r.check : undefined, "translation" in r ? r.translation : undefined],
+    [code, code, row?.check, row?.translation], code);
 };
 
 test("R32 each re-worded refusal is answered by the acts with words.json's sentence, behaviour unmoved: refused, nothing written, beside its control", () => {
@@ -82,17 +112,17 @@ test("R32 each re-worded refusal is answered by the acts with words.json's sente
   /* C-133.41: the kind */
   const kind = propose({ kind: "rumour" });
   answers(kind, "RESPONSE_KIND_UNKNOWN");
-  assert.equal(kind.translation, en("refusal.RESPONSE_KIND_UNKNOWN"));
-  assert.deepEqual(kind.kinds, ["promise", "required_response"]);
+  assert.equal("translation" in kind ? kind.translation : undefined, en("refusal.RESPONSE_KIND_UNKNOWN"));
+  assert.deepEqual("kinds" in kind ? kind.kinds : undefined, ["promise", "required_response"]);
   /* C-133.42: a quote of another capture */
   const ext = propose({ quote: report.cite });
   answers(ext, "RESPONSE_EXTENT_NOT_IN");
-  assert.equal(ext.translation, en("refusal.RESPONSE_EXTENT_NOT_IN"));
-  assert.deepEqual([ext.quote, ext.arising_in], [report.capSha.slice(0, 80), reply.capSha]);
+  assert.equal("translation" in ext ? ext.translation : undefined, en("refusal.RESPONSE_EXTENT_NOT_IN"));
+  assert.deepEqual(["quote" in ext ? ext.quote : undefined, "arising_in" in ext ? ext.arising_in : undefined], [report.capSha.slice(0, 80), reply.capSha]);
   /* C-133.43: unchanged */
   const date = propose({ arisingIn: vague.capSha, quote: vague.cite });
   answers(date, "PROMISE_DATE_UNREAD");
-  assert.equal(date.translation, DUTIES_CHECKS.PROMISE_DATE_UNREAD.translation);
+  assert.equal("translation" in date ? date.translation : undefined, DUTIES_CHECKS.PROMISE_DATE_UNREAD.translation);
   assert.equal(written(w), before, "nothing written");
   /* the control: the same act without the refusing condition lands */
   const ok = propose();
@@ -104,14 +134,14 @@ test("R32 each re-worded refusal is answered by the acts with words.json's sente
   const p = propose({ standard: undefined, standardProposal: sp.proposal.id });
   assert.equal(p.ok, true, JSON.stringify(p).slice(0, 300));
   const mid = written(w);
-  const held = w.duties.adopt({ proposalId: p.proposal_id, clause: "the reply", by: BOB });
+  const held = w.duties.adopt({ proposalId: proposed(p).proposal_id, clause: "the reply", by: BOB });
   answers(held, "DUTY_SOURCE_NOT_HELD");
-  assert.equal(held.translation, en("refusal.DUTY_SOURCE_NOT_HELD"));
-  assert.equal(held.standard_proposal, sp.proposal.id);
+  assert.equal("translation" in held ? held.translation : undefined, en("refusal.DUTY_SOURCE_NOT_HELD"));
+  assert.equal("standard_proposal" in held ? held.standard_proposal : undefined, sp.proposal.id);
   answers(w.declare({ source: { kind: "standard", standard_proposal: sp.proposal.id }, time: { basis: "commitment" } }), "DUTY_SOURCE_NOT_HELD");
   assert.equal(written(w), mid, "nothing written");
   assert.equal(w.standards.standardAdopt({ proposal: sp.proposal.id, reason: "the written reply confirms it", period: { from: "2026-03-03", to: null },
     author: BOB, viewer: BOB }).ok, true);
-  assert.equal(w.duties.adopt({ proposalId: p.proposal_id, clause: "the reply", by: BOB }).ok, true, "the control: adopted once the commitment is");
+  assert.equal(okOf(w.duties.adopt({ proposalId: proposed(p).proposal_id, clause: "the reply", by: BOB })), true, "the control: adopted once the commitment is");
   /* no answer carries T45's words */
 });

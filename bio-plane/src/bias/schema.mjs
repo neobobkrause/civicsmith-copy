@@ -2,6 +2,8 @@
  * adoptions that put a set in force, and the bias debt (the debts, the sweep's place, the settlements). Moved from
  * `schema.mjs` at the module's extraction (T5-7; Bob's ruling 3, "each module owns its tables"). The plane's boot
  * creates them through this module's `migrate()` (R45), which runs this text. */
+/** The five tables this module owns, by name (R30).
+ *  @type {readonly string[]} */
 export const BIAS_TABLES = Object.freeze(["bias_statements", "bias_adoptions", "bias_debts", "bias_debt_sweeps",
                                           "bias_debt_settlements"]);
 
@@ -9,9 +11,16 @@ export const BIAS_TABLES = Object.freeze(["bias_statements", "bias_adoptions", "
    before the schema text runs. Never filled for a row already held: a debt settled before `settled_kind` was kept
    reads its kind as undetermined (R36), and an adoption made before its reason was required (R12, DEC-88) keeps
    none, NULL, rather than a reason nobody gave. */
-export const BIAS_ADDITIVE_COLUMNS = Object.freeze([Object.freeze(["bias_debts", "settled_kind", "TEXT"]),
-                                                   Object.freeze(["bias_adoptions", "reason", "TEXT"])]);
+/** One column `migrate()` adds where its table lacks it, frozen.
+ *  @typedef {readonly [table: string, column: string, declaration: string]} AdditiveColumn */
+/** @param {AdditiveColumn} c @returns {AdditiveColumn} */
+const frozenColumn = (c) => Object.freeze(c);
+/** @type {readonly AdditiveColumn[]} */
+export const BIAS_ADDITIVE_COLUMNS = Object.freeze([frozenColumn(["bias_debts", "settled_kind", "TEXT"]),
+                                                   frozenColumn(["bias_adoptions", "reason", "TEXT"])]);
 
+/** This module's schema text: every table and index of R30, created where absent (R45).
+ *  @type {string} */
 export const BIAS_SCHEMA = `-- PL-12 / D-84: THE BIAS SET'S STATEMENTS, a PROJECTION of the bundle's own
 -- statements[] frontmatter and never a second authority. Exactly the sense
 -- inquiry_basis is a projection of basis[] (D-21: one place to state a fact),
