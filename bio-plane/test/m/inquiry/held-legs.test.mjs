@@ -6,13 +6,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, inquiryMd, V } from "./fixture.mjs";
 import { occurrencesOf } from "../duties/fixtures.mjs";
-/** @import { World, Promoted, CheckFinding } from "./fixture.mjs" */
+/** @import { World, Promoted, CheckFinding, Leg } from "./fixture.mjs" */
+/** @import { InquiryCalculations } from "../../../src/inquiry/index.mjs" */
 /** @import { OccurrencesAnswer } from "../../../src/duties/index.mjs" */
 
 /** `v`, which reading a member of would throw on if missing; a missing one fails here.
  *  @template T @param {T | null | undefined} v @returns {T} */
 const present = (v) => { if (v === null || v === undefined) assert.fail("missing"); return v; };
-/** A leg as `inquiryMd` writes it. @typedef {{target: string, grade?: string, grade_axis?: string, grade_source?: string, author?: string, date?: string}} LegGiven */
 /** The findings of `r`, a refusal this module's own step made; none when it names none.
  *  @param {Promoted} r @returns {CheckFinding[]} */
 const findingsOf = (r) => r.findings || [];
@@ -21,7 +21,7 @@ const firstFinding = (r) => present(findingsOf(r)[0]);
 
 const Q = "INQ-2026-0801-q";
 const setup = () => { const w = world({ standards: true }); w.member("alice"); w.member("bob"); return w; };
-/** @param {World} w @param {LegGiven} l @param {object} [extra] */
+/** @param {World} w @param {Leg} l @param {object} [extra] */
 const leg = (w, l, extra = {}) => w.promote(Q, inquiryMd(Q, { legs: [l], ...extra }), null, { author: V("alice") });
 /** @param {Promoted} r */
 const codes = (r) => findingsOf(r).map((x) => x.code);
@@ -66,7 +66,7 @@ test("R4 a standard's leg is graded on the capture axis only: a connection axis 
 const CALC = "CALC-2026-0001", CALC2 = "CALC-2026-ab12cd34ef56ab12";
 /** What inquiry asks calculations' status read (its call at the leg check). @typedef {{calcId: string, viewer: unknown}} StatusAsk */
 /** A stand-in for calculations' status read, answering `table`'s entry for each calculation asked, and recording each ask in `asked`.
- *  @param {{readonly [calcId: string]: {readonly [member: string]: unknown} | ((a: StatusAsk) => unknown)}} table @param {StatusAsk[]} [asked] */
+ *  @param {{readonly [calcId: string]: {readonly [member: string]: unknown} | ((a: StatusAsk) => unknown)}} table @param {StatusAsk[]} [asked] @returns {InquiryCalculations} */
 const calcs = (table, asked = []) => ({ calcStatusOf: (/** @type {StatusAsk} */ a) => { asked.push(a); const f = table[a.calcId];
   return typeof f === "function" ? f(a) : f ?? { held: false, visible: false, accepted: false }; } });
 /** @param {{readonly [calcId: string]: {readonly [member: string]: unknown} | ((a: StatusAsk) => unknown)}} table @param {StatusAsk[]} [asked] */

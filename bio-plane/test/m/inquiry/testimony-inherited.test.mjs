@@ -19,10 +19,10 @@ import { world, inquiryMd, V } from "./fixture.mjs";
 import { checkInquiryBasis, checkInquiryEntry } from "../../../src/inquiry/index.mjs";
 import { EARNED_CAPTURE_CEILING, TESTIMONY_GRADE, BASIS_GRADES } from "../../../src/record-grammar/index.mjs";
 /** @import { Finding, FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
-/** @import { Promoted } from "./fixture.mjs" */
+/** @import { Promoted, World, WorldOptions } from "./fixture.mjs" */
 
 /** A leg as `legDoc` writes it. @typedef {{target: string, role?: string, grade?: string, axis?: string, source?: string, author?: string, date?: string, edition?: number}} TestLeg */
-/** What `leg` asks of a world: its promotion of a question's text. @typedef {{promote: (id: string, text: string, base: null) => Promoted}} Promoter */
+/** What a leg on a published case adds to its target. @typedef {{role?: string, grade?: string, axis?: string, source?: string, author?: string, date?: string, edition?: number}} LegFields */
 /** A member map as inquiry's step answers it through the promotion (R39), each member read by the test.
  *  @typedef {{[member: string]: unknown}} Fields */
 /** @param {unknown} v @returns {v is unknown[]} */
@@ -93,6 +93,7 @@ const errs = (fn) => {
 };
 
 /* ruth's observation, sam's in identical words (a second testimony), and an ordinary document fetched directly. */
+/** @param {WorldOptions} [opts] */
 function testimonyWorld(opts = {}) {
   const w = world(opts); w.member("ruth"); w.member("sam");
   const tx = w.prov.testify({ words: WORDS, observedAt: OBSERVED, title: "Stamped before the vote", author: V("ruth") });
@@ -103,7 +104,7 @@ function testimonyWorld(opts = {}) {
   w.doc(UP);
   return { w, OBS: tx.bundle_id, OBS2: tx2.bundle_id, capSha: tx.capture_sha };
 }
-/** @param {Promoter} w @param {string} id @param {TestLeg} l */
+/** @param {World} w @param {string} id @param {TestLeg} l */
 const leg = (w, id, l) => w.promote(id, legDoc(id, [l]), null);
 
 /* ------------------------------------------------------------------------------------------------ R13 the registry */
@@ -132,6 +133,7 @@ test("R4 R6 any testimony grade other than D (A, B, C) is refused by name, testi
 
 test("R4 R6 any capture grade on a leg citing the observation, every letter and every source (12 legs), is refused by name, testimony-leg-capture-graded", () => {
   const { w, OBS } = testimonyWorld();
+  /** @type {[string, string, unknown[]][]} */
   const cases = [];
   for (const g of BASIS_GRADES) for (const src of ["capture", "testimony", "hunch"])
     cases.push([g, src, refusedBy(leg(w, `INQ-2026-5302-c${g.toLowerCase()}-${src}`,
@@ -185,7 +187,9 @@ test("R4 R6 no registry is not a way through: the pure grammar cannot confirm an
   const OBS = "INFO-2026-0001-a";
   /** @param {FrontMap} fm @param {unknown} [pub] @param {unknown} [earned] */
   const judge = (fm, pub = null, earned = null) => errs((f) => checkInquiryBasis(fm, f, pub, earned)).map((x) => [x.check, x.code ?? null]);
+  /** @type {FrontMap} */
   const l = { target: OBS, role: "supports", grade: "D", grade_axis: "testimony", grade_source: "testimony" };
+  /** @type {FrontMap} */
   const fm = { references: [{ target: OBS, rel: "cites", status: "confirmed" }], basis: [l] };
   assert.deepEqual(judge(fm), [["C-2.8", "testimony-axis-unconfirmable"]]);
   const reg = { earned: { connection: {}, capture: {}, testimony: { [OBS]: { mode: "value", grade: TESTIMONY_GRADE, why: "x" } } } };
@@ -203,6 +207,7 @@ test("R7 an edition that froze no testimony axis gives nothing to inherit on it 
   const pubReg = (testimony, objectType = "inquiry") => ({ [PUBQ]: { object_type: objectType, latest: 1, editions: { "1": {
     edition: 1, capture: { state: "unrated", grade: null }, connection: { state: "unrated", grade: null },
     ...(testimony ? { testimony } : {}) } } } });
+  /** @type {FrontMap} */
   const fm = { references: [{ target: PUBQ, rel: "cites", status: "confirmed" }],
                basis: [{ target: PUBQ, role: "supports", grade: "D", grade_axis: "testimony", grade_source: "inherited", target_edition: 1 }] };
   /** @param {unknown} pub */
@@ -227,6 +232,7 @@ test("R7 D-598: a leg with its own grade on a document published as evidence lan
   published[F3] = { object_type: "inquiry", latest: 1, editions: { "1": { edition: 1,
     capture: { state: "unrated", grade: null }, connection: { state: "graded", grade: "D" } } } };
   published[PLAIN] = { object_type: "information", latest: 1, editions: { "1": { edition: 1, capture: null, connection: null } } };
+  /** @type {LegFields} */
   const own = { grade: "D", axis: "connection", source: "testimony" };
   const p4 = leg(w, F4, { target: PLAIN, ...own });
   assert.deepEqual([p4.ok, findingsIn(p4) ?? []], [true, []], JSON.stringify(p4).slice(0, 400));
@@ -271,7 +277,7 @@ test("R7 an inheritance read against the published record: a correct inherited l
     const basis = errs((f) => checkInquiryBasis(fm, f, pub, earned));
     return { entry, basis };
   };
-  /** @type {{[id: string]: {entry: {check: string, message: string}[], basis: Finding[]}}} */
+  /** @type {{[id: string]: {entry: Finding[], basis: Finding[]}}} */
   const all = {};
   for (const id of [INH, OWN, PLAIN]) all[id] = await read(id, published);
   assert.deepEqual(found(all[INH]).entry, [], "the inheriting inquiry reads clean");

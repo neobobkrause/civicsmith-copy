@@ -24,6 +24,7 @@ import { LEG_BACKFILL_MAX } from "../../../src/inquiry/index.mjs";
 /** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 /** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
 /** @import { Content } from "../../../src/content/index.mjs" */
+/** @import { Chain } from "../../../src/textchain.mjs" */
 /** The parts of the fixture's world these helpers use. @typedef {{record: RecordCore, promotion: {promote: (pkg: unknown) => PromoteAnswer}, content: Content}} World */
 /** A leg as these tests write it: its target, role, and its own fields as front-matter scalars. @typedef {{target: string, role?: string, f?: {[field: string]: string | number}}} TestLeg */
 /** A capture a revision holds: its path, its text, and the chain of its reading (absent: no reading). @typedef {{path: string, text: string, chain?: unknown}} HeldCapture */
@@ -51,7 +52,7 @@ const codeNames = (r) => [...new Set((r.findings || []).map((f) => f.code).filte
 const detail = (r) => (r.findings || []).map((f) => f.detail).join(" || ");
 
 /** A scoped chain: a document whose pages each name themselves, which is what gives the capture a page set. */
-/** @param {number[]} pages @param {string} [cap] */
+/** @param {number[]} pages @param {string} [cap] @returns {Chain} */
 const scoped = (pages, cap = "C") => [
   { step: /** @type {const} */ ("pixels"), extent: { kind: "pages", pages } },
   { step: /** @type {const} */ ("ocr"), engine: "tesseract", version: "5.3.4", cap, confidence: { basis: "none" }, extent: { kind: "pages", pages } }];
@@ -275,7 +276,7 @@ test("R12 a pinned leg keeps capture A after a preferred later B, fresh and re-p
   const w = world();
   const DOC = "INFO-2026-0901-doc", OTHER = "INFO-2026-0902-other";
   const [A] = w.doc(DOC, ["capture A"]); const [O] = w.doc(OTHER, ["capture O"]);
-  /** @param {string | undefined} cap */
+  /** @param {string | undefined} cap @returns {{[field: string]: string}} */
   const pin = (cap) => ({ extent_capture: q(cap) });
   const Q1 = "INQ-2026-0901-pinned", Q2 = "INQ-2026-0902-unpinned", Q3 = "INQ-2026-0903-question";
   const Q4 = "INQ-2026-0904-fresh", Q5 = "INQ-2026-0905-copy";

@@ -13,8 +13,7 @@ import { world, V, inquiryMd, present } from "./fixture.mjs";
 import { legCapped } from "../../../src/inquiry/index.mjs";
 import { EARNED_CAPTURE_CEILING, BASIS_GRADES } from "../../../src/record-grammar/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
-/** @import { Promoted } from "./fixture.mjs" */
-/** The part of the fixture's world these helpers use. @typedef {{promote: (id: string, text: string, base?: string | null) => Promoted}} World */
+/** @import { Promoted, World, Leg } from "./fixture.mjs" */
 
 /* THE CHAINS, each a shape and not an engine: `cap` is a measurement handed in, never a calibration held here. */
 /** @param {string} cap */
@@ -51,9 +50,13 @@ const legOn = (w, target, grade) => {
   const id = `INQ-2026-88${String(++n).padStart(2, "0")}-leg`;
   return w.promote(id, inquiryMdFor(id, target, grade), null);
 };
+/** @param {string} target @param {string | undefined} grade @returns {Leg} */
+const legFor = (target, grade) => {
+  if (grade === undefined) return { target };
+  return { target, grade, grade_axis: "capture", grade_source: "capture" };
+};
 /** @param {string} id @param {string} target @param {string | undefined} grade */
-const inquiryMdFor = (id, target, grade) => inquiryMd(id, { subject: SUBJECT,
-  legs: [grade === undefined ? { target } : { target, grade, grade_axis: "capture", grade_source: "capture" }] });
+const inquiryMdFor = (id, target, grade) => inquiryMd(id, { subject: SUBJECT, legs: [legFor(target, grade)] });
 
 /** @param {Promoted} r */
 const checks = (r) => [...new Set((r.findings || []).map((f) => f.check).filter(Boolean))].sort();

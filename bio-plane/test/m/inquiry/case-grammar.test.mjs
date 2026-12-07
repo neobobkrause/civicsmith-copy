@@ -37,7 +37,7 @@ const map = (v) => {
 /** One of this module's own findings (its R11 check's) as a refusal carries it. @typedef {{check: string, detail: string, repairs?: string[]}} RefusalFinding */
 /** This module's own findings on a refusal promotion hands back, read for their codes and words (ARCH: unknown values a
  *  module reads from its own channel, case 2); none on an answer that carries none. @param {Answer} r @returns {RefusalFinding[]} */
-const findingsOf = (r) => /** @type {RefusalFinding[]} */ (r.findings || []);
+const findingsOf = (r) => (r.findings ? findingsIn(r) : []);
 /** The same findings, which the test requires the answer to carry. @param {Answer} r @returns {RefusalFinding[]} */
 const findingsIn = (r) => /** @type {RefusalFinding[]} */ (present(r.findings));
 
@@ -58,7 +58,7 @@ const detailsOf = (/** @type {Answer} */ r) => findingsOf(r).map((f) => f.detail
 /** A leg as the tests write it. @typedef {{target: string, role?: string, grade?: string, grade_axis?: string,
  *  grade_source?: string, target_edition?: number, ground?: string}} Leg */
 /** What a leg on a published finding adds to its target. @typedef {{role?: string, grade?: string, grade_axis?: string,
- *  grade_source?: string, target_edition?: number}} LegExtra */
+ *  grade_source?: string, target_edition?: number, ground?: string}} LegExtra */
 /** A grounds row as the tests write it. @typedef {{ground: string, asserted_by: string, at: string, statement?: string | number}} GroundRow */
 
 /* ------------------------------------------------------------------ R2: a finding's bytes name no case (CASE-5b) */
@@ -89,8 +89,8 @@ const withKeys = (keys, extraLines = null) =>
 /* inquiry-grammar's sentence for a member's bytes carrying case facts: one finding per key, the key no longer named in it */
 const CASE_FACTS = localize("inquiry-grammar.grammar.a_finding_s_bytes_name_p", "this inquiry carries case facts of its own: since the case document took over, the case's identity, edition, producing project, scope, roster, load-bearing partition, bias acknowledgement and bar are signed once, in the case document a member reviews and ratifies, and not in each member's front matter. An inquiry is a member of a case because the case pinned its version, and that pin is inside the bytes the case's signer signed");
 /* The C-2.8 findings naming a case, one per key named. */
-const caseKeyFindings = (/** @type {Judged[]} */ found) => found.filter((x) => x.check === "C-2.8" && x.message === CASE_FACTS);
-const caseFactCount = (/** @type {Judged[]} */ found) => caseKeyFindings(found).length;
+const caseKeyFindings = (/** @type {readonly Judged[]} */ found) => found.filter((x) => x.check === "C-2.8" && x.message === CASE_FACTS);
+const caseFactCount = (/** @type {readonly Judged[]} */ found) => caseKeyFindings(found).length;
 
 test("R2 R38 a finding's bytes naming the case are refused C-2.8, every key named rather than the first (checkInquiryEntry and checkEntry)", async () => {
   const w = world();
@@ -162,8 +162,10 @@ function pubWorld() {
 }
 /* `target_edition` null writes no edition at all. */
 /** @param {string} grade @param {string} grade_axis @param {number | null} [target_edition] @returns {LegExtra} */
-const inh = (grade, grade_axis, target_edition = 1) =>
-  ({ grade, grade_axis, grade_source: "inherited", ...(target_edition === null ? {} : { target_edition }) });
+const inh = (grade, grade_axis, target_edition = 1) => {
+  if (target_edition === null) return { grade, grade_axis, grade_source: "inherited" };
+  return { grade, grade_axis, grade_source: "inherited", target_edition };
+};
 /* inquiry-grammar's sentence for leg `i` inheriting `grade` on `axis` from `target` edition `ed`, above its frozen `frozen`. */
 /** @param {string} i @param {string} axis @param {string} grade @param {string} target @param {string} ed @param {string} frozen */
 const overFrozen = (i, axis, grade, target, ed, frozen) => localize("inquiry-grammar.grammar.basis_i_inherits_axis_grade_2_p",
@@ -172,7 +174,7 @@ const overFrozen = (i, axis, grade, target, ed, frozen) => localize("inquiry-gra
 /* The pure arm over the same legs, with the same registry. */
 /** @param {Leg[]} legs @param {unknown} [pub] */
 const pureErrs = (legs, pub = PUBLISHED) => errs((f) => checkInquiryBasis({ id: "INQ-2026-2000-z", object_type: "inquiry",
-  references: [...new Set(legs.map((l) => l.target))].map((t) => ({ target: t, rel: "cites", status: "confirmed" })),
+  references: [...new Set(legs.map((l) => l.target))].map(/** @returns {FrontValue} */ (t) => ({ target: t, rel: "cites", status: "confirmed" })),
   basis: legs.map((l) => ({ role: "supports", ...l })) }, f, pub, null));
 
 test("R7 C-21.2 per axis, the four probes: capture A over B and connection B over C refused; each axis's own frozen grade accepted", () => {
@@ -295,7 +297,7 @@ const row = (ground, extra = {}) => ({ ground, asserted_by: "member:carol", at: 
 const ROWS = [row("charter"), row("code")];
 /** @param {Leg[]} legs @param {GroundRow[]} [grounds] @returns {FrontMap} */
 const fmWith = (legs, grounds) => ({ id: "INQ-2026-1005-z", object_type: "inquiry",
-  references: [...new Set(legs.map((l) => l.target))].map((t) => ({ target: t, rel: "cites", status: "confirmed" })),
+  references: [...new Set(legs.map((l) => l.target))].map(/** @returns {FrontValue} */ (t) => ({ target: t, rel: "cites", status: "confirmed" })),
   basis: legs.map((l) => ({ role: "supports", ...l })), ...(grounds === undefined ? {} : { grounds }) });
 /* inquiry-grammar's sentence for grounds row `i` declaring `label`, which no basis leg belongs to. */
 /** @param {string} i @param {string} label */

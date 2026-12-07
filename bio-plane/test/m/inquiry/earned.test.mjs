@@ -65,7 +65,6 @@ test("R11 K783 the earned registry is this module's audit context (record-core R
   assert.equal(seen.get("INQ-2026-0001-q").earned.connection["INFO-2026-0001-a"].grade, "B");
   assert.equal(seen.get("INQ-2026-0002-e"), null, "an inquiry resting on nothing has no registry");
   assert.equal(seen.get("INFO-2026-0001-a"), null, "nor a document");
-  /** @type {{ok: boolean, reason?: string}} */
   const again = w.record.registerAuditContext("inquiry", () => ({}));
-  assert.deepEqual([again.ok, again.reason], [false, "AUDIT_CHECK_DECLARED"]);
+  assert.deepEqual([again.ok, "reason" in again ? again.reason : undefined], [false, "AUDIT_CHECK_DECLARED"]);
 });

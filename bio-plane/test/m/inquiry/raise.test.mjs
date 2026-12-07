@@ -51,6 +51,7 @@ test("R42 R21 N422 dispose under a caller's transaction: listeners_failed writte
   const w = world(); w.inquiry(Q1); w.inquiry(Q2);
   const answers = lateFailures(w);
   w.select("h", [Q1, Q2]);
+  /** @type {{has: boolean, keys: string[]} | undefined} */
   let during;
   const r = underTransaction(w.record, () => {
     const r = w.k.dispose({ handle: "h", to: "deferred", reason: "later", viewer: "admin", owner: "o", author: V("alice") });

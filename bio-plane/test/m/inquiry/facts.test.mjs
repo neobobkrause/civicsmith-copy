@@ -9,9 +9,8 @@ import { world, inquiryMd, V, LEGACY_BUNDLE_COLUMNS } from "./fixture.mjs";
 import { INQUIRY_GRAMMARS } from "../../../src/inquiry-grammar/index.mjs";
 import { BUNDLE_FACTS, LEGS_RELATION, INQUIRY_TABLES, SUBJECT_COLUMN, moveBundleFacts, moveSubjectEntity, checkInquiryEntry }
   from "../../../src/inquiry/index.mjs";
-/** @import { Row } from "../../../src/record-core/index.mjs" */
 /** @import { Finding } from "../../../src/record-grammar/frontmatter.mjs" */
-/** @import { Row as StandInRow } from "./fixture.mjs" */
+/** @import { Row as StandInRow, World } from "./fixture.mjs" */
 
 /** `v`, which reading a member of would throw on if missing; a missing one fails here.
  *  @template T @param {T | null | undefined} v @returns {T} */
@@ -20,7 +19,7 @@ const present = (v) => { if (v === null || v === undefined) assert.fail("missing
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b";
 const Q = "INQ-2026-0001-q", R = "INQ-2026-0002-r", E = "INQ-2026-0003-e", P = "INQ-2026-0004-p";
 const C1 = "INQ-2026-0005-a", C2 = "INQ-2026-0006-b";
-/** This module's own facts row for `id`. @param {{row: (q: string, ...a: string[]) => Row | null}} w @param {string} id */
+/** This module's own facts row for `id`. @param {World} w @param {string} id */
 const facts = (w, id) => w.row(`SELECT inquiry_basis_count AS n, inquiry_superseded_by AS by FROM ${BUNDLE_FACTS} WHERE bundle_id=?`, id);
 
 test("R36 R12 the leg count and the superseded-by index are held in this module's own table, one row per bundle, declared to purge; never on bundles", () => {

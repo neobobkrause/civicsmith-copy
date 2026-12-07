@@ -22,6 +22,7 @@ import { checkInquiryEntry, deriveInquiryTitle, inquiryQuestionOf, INQUIRY_TABLE
 import { word, localize } from "../../../src/setup-words/index.mjs";
 /** @import { Inquiry, ActRefusal, RaisedDependent } from "../../../src/inquiry/index.mjs" */
 /** @import { FrontValue, FrontMap, FrontList } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { World, Leg, GroundEntry } from "./fixture.mjs" */
 
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
@@ -41,8 +42,6 @@ const refused = (r) => { if (r.ok) assert.fail(`expected a refusal: ${JSON.strin
 /** A value the test reads as text: a string, or the test fails here. @param {unknown} v @returns {string} */
 const str = (v) => { if (typeof v !== "string") assert.fail(`not a string: ${typeof v}`); return v; };
 /** What `onRaised`'s listener is told. @typedef {{target: string, cause: string, since: string}} RaisedNotice */
-/** A leg as the fixture's documents state it. @typedef {{target: string, role?: string, grade?: string, grade_axis?: string,
- *  grade_source?: string, ground?: string, author?: string, date?: string}} Leg */
 /** A leg resting on a target, as the reads answer it. @typedef {{bundle_id: string, ord: number, status: string}} Dependent */
 /** No listener call: what a refused act leaves (typed as the calls are, so the comparison keeps their type). @type {RaisedNotice[]} */
 const NO_CALLS = [];
@@ -81,10 +80,11 @@ const focusMd = (id, { type = "focus", schema = "focus@1", state = "surfaced", r
   "It decides the remediation options.", "", "## Open Questions", "", "## Session Log", "",
   "### Session 2026-07-02T00:00:00Z | Formation | agent", "Trigger: surfacing", "Changes: created.", "", "## Review Notes", ""].join("\n");
 
-const checks = (/** @type {{check: string}[]} */ findings) => findings.map((f) => f.check);
+const checks = (/** @type {readonly {check: string}[]} */ findings) => findings.map((f) => f.check);
 
 test("R2 the entry requirements judge inquiry@1 and the legacy PROB/focus spellings each by the vocabulary it was written under", async () => {
   const w = world();
+  /** @type {{[id: string]: string}} */
   const docs = {
     "INQ-2026-0700-canon": fullInquiryMd("INQ-2026-0700-canon"),
     /* the immutable-id case: a PROB- id whose frontmatter modernised to focus */
@@ -238,6 +238,7 @@ test("R12 R40 legs written by a real promotion are what `leg:` finds, as a parti
   const w = world({ realRetrieval: true }); w.doc(A); w.doc(B);
   const HUNCH_1 = "INQ-2026-0900-transfer", HUNCH_2 = "INQ-2026-0900-vendor";
   const CLEAN_1 = "INQ-2026-0900-earned", CLEAN_2 = "INQ-2026-0900-testimony", LEGLESS = "INQ-2026-0900-legless";
+  /** @type {{id: string, legs: Leg[], grounds?: GroundEntry[]}[]} */
   const FIXTURE = [
     { id: HUNCH_1, legs: [{ target: A, grade: "B", grade_axis: "connection", grade_source: "hunch", author: "member:casey", date: "2026-08-03" },
                           { target: B }] },
@@ -315,7 +316,7 @@ function obligationWorld() {
   const calls = listenLikeReevaluation(w);
   return { w, calls, caseMembers };
 }
-/** @param {{k: Inquiry, select(name: string, members: string[]): void}} w @param {string[]} ids @param {string} to @param {string} reason */
+/** @param {World} w @param {string[]} ids @param {string} to @param {string} reason */
 const disp = (w, ids, to, reason) => { w.select(`h-${ids.join()}-${to}`, ids);
   return w.k.dispose({ handle: `h-${ids.join()}-${to}`, to, reason, viewer: "admin", owner: "o", author: V("pilar") }); };
 

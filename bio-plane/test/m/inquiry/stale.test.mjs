@@ -83,6 +83,7 @@ test("R41 the legs are read page by page, at most 500 per statement, until every
 test("R41 the capture's stale rows past the notice's bound are read page by page too, every one of them", () => {
   const w = world(); const [cap] = w.doc(A);
   w.inquiry("INQ-2026-0001-q", { legs: [{ target: A }] });
+  /** @type {string[]} */
   const ids = [];
   for (let i = 0; i < 1100; i++) {
     const id = `f${String(i).padStart(63, "0")}`;

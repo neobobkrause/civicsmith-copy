@@ -3,12 +3,12 @@
    sets a question aside for itself, H10, H38). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, V, MACHINE, present } from "./fixture.mjs";
+import { world, V, MACHINE, present, listIn } from "./fixture.mjs";
 import { DISPOSITIONS, PROJECTS_DRAWING_MAX, INQUIRY_MACHINE, INQUIRY_DISPOSE_CHECKS, QUESTION_WORDS } from "../../../src/inquiry/index.mjs";
 import { readFileSync } from "node:fs";
 import { notADisposition, DISPOSITIONS as PROGRESSION_DISPOSITIONS, PROGRESSION_CHECKS } from "../../../src/progressions/index.mjs";
 import { listenerRefusal } from "../../../src/membership/index.mjs";
-/** @import { Inquiry, ActRefusal, RegisterAnswer } from "../../../src/inquiry/index.mjs" */
+/** @import { Inquiry, ActRefusal, RegisterAnswer, DisposeArgs } from "../../../src/inquiry/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
 /** The parts of the fixture's world these helpers use. @typedef {{k: Inquiry, membership: Membership}} World */
@@ -16,7 +16,7 @@ import { listenerRefusal } from "../../../src/membership/index.mjs";
 /* The last entry of a question's state history. `state_history` is this module's own document's list of entries (its
    grammar), decoded as such; absent, the read throws as the plain read would. */
 /** @param {FrontMap | null} fm @returns {FrontMap} */
-const lastEntry = (fm) => present(/** @type {FrontMap[]} */ (present(fm, "state_history").state_history).at(-1), "author");
+const lastEntry = (fm) => present(listIn(fm, "state_history").at(-1), "author");
 /** An act's answer the test requires to be accepted: its accepted arm, or the test fails here.
  *  @template {{ok: true}} T @param {T | ActRefusal} r @returns {T} */
 const accepted = (r) => { if (!r.ok) assert.fail(`refused: ${JSON.stringify(r).slice(0, 300)}`); return r; };
@@ -30,11 +30,12 @@ const str = (v) => { if (typeof v !== "string") assert.fail(`not a string: ${typ
 
 const A = "INFO-2026-0001-a";
 const Q1 = "INQ-2026-0001-q", Q2 = "INQ-2026-0002-r";
-/** @param {World} w @param {string} handle @param {string} to @param {string} [reason] @param {{[member: string]: unknown}} [extra] */
+/** @param {World} w @param {string} handle @param {string} to @param {string} [reason] @param {DisposeArgs} [extra] */
 const go = (w, handle, to, reason = "later", extra = {}) =>
   w.k.dispose({ handle, to, reason, viewer: "admin", owner: "o", author: V("alice"), ...extra });
 
 test("R20 refusals in order, each moving nothing and naming every offender", () => {
+  /** @type {Set<unknown>} */
   const caseMembers = new Set();
   const w = world({ caseMembers }); w.doc(A);
   w.inquiry(Q1); w.inquiry(Q2);
@@ -143,6 +144,7 @@ const discoverable = (w, P, by) => {
 };
 
 test("R39 a member a project shown to the caller draws on is refused DRAWN_ON_BY_A_PROJECT, the shown projects as data and never a hidden one; the words by key", () => {
+  /** @type {Set<unknown>} */
   const caseMembers = new Set();
   const w = world({ caseMembers }); w.member("alice"); w.member("bob");
   const Q3 = "INQ-2026-0003-s";
@@ -183,6 +185,7 @@ test("R39 a member a project shown to the caller draws on is refused DRAWN_ON_BY
 });
 
 test("R39 a question drawn on only by hidden projects is moved on its own state, answered exactly as one no project draws on; each hidden project's own relationship stands", () => {
+  /** @type {string[]} */
   const answers = [];
   for (const hiddenDraws of [true, false]) {
     const w = world(); w.member("alice"); w.member("bob");
@@ -245,6 +248,7 @@ test("R39 leg-earning R7 re-exported: the projects drawing on a member are read 
   const two = [w.project("One", "alice", [Q2]), w.project("Two", "bob", [Q2])];
   const d2 = w.k.projectsDrawingOn(Q2);
   assert.deepEqual([[...d2], d2.truncated], [two.sort(), false]);
+  /** @type {string[]} */
   const all = [];
   for (let i = 0; i < 34; i++) all.push(w.project(`P${i}`, i % 2 ? "bob" : "alice", [Q1]));
   const d1 = w.k.projectsDrawingOn(Q1);
