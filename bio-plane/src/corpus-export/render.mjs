@@ -43,13 +43,8 @@ import { word, localize } from "../setup-words/index.mjs";
 /** R10: money's service, an instance or a function answering it on first use. @typedef {Money | (() => Money) | null | undefined} MoneyDep */
 /**
  * R10: what a rendering reads through: the store's SQL, record-core's declarations and the owners' services.
- * @typedef {Object} RenderDeps
- * @property {SqlHandle} sql
- * @property {RecordCore | null | undefined} record
- * @property {EntitiesDep} [entities]
- * @property {EventsDep} [events]
- * @property {LinesDep} [lines]
- * @property {MoneyDep} [money]
+ * @typedef {{readonly sql: SqlHandle, readonly record: RecordCore | null | undefined, readonly entities?: EntitiesDep,
+ *   readonly events?: EventsDep, readonly lines?: LinesDep, readonly money?: MoneyDep}} RenderDeps
  */
 /** A list, read element by element. @typedef {ReadonlyArray<unknown>} List */
 /** A standard's properties: each name with the values held, as text. @typedef {{[name: string]: string[]}} Props */
@@ -70,9 +65,10 @@ import { word, localize } from "../setup-words/index.mjs";
 /** An item a standard's envelope lists, its fields only those held. @typedef {{[field: string]: unknown}} HeldItem */
 /** One FollowTheMoney entity. @typedef {{id: SqlValue | undefined, schema: string, record_id: SqlValue | undefined, citation: unknown, properties: Props, person_facts?: string[]}} FtmItem */
 
-/** @type {ReadonlyArray<string>} */
+/** A rendering's standard, by name. @typedef {"ftm-event" | "ocel2" | "popolo" | "ftm-people" | "ftm" | "ocds" | "fdp"} Format */
+/** @type {ReadonlyArray<Format>} */
 export const FORMATS = Object.freeze(["ftm-event", "ocel2", "popolo", "ftm-people", "ftm", "ocds", "fdp"]);
-/** @type {Readonly<{[format: string]: string}>} */
+/** @type {Readonly<Record<Format, string>>} */
 export const STANDARDS = Object.freeze({
   "ftm-event": "FollowTheMoney 3.x (Event)", ocel2: "OCEL 2.0 JSON", popolo: "Popolo JSON",
   "ftm-people": word("corpus-export.ftm_people"), ftm: "FollowTheMoney 3.x (Payment)",
