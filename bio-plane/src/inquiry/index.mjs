@@ -484,8 +484,10 @@ export function personWarning(args = {}) {
   const persons = personsInNoPublicRole({ text, entities });
   if (!persons.length) return null;
   const row = INQUIRY_WARNINGS.PERSON_IN_NO_PUBLIC_ROLE;
-  return { code: "PERSON_IN_NO_PUBLIC_ROLE", key: row.key, translation: row.translation, persons,
-           ...(typeof viewer === "string" && viewer ? { viewer } : {}) };
+  /** @type {PersonWarning} */
+  const warning = { code: "PERSON_IN_NO_PUBLIC_ROLE", key: row.key, translation: row.translation, persons };
+  if (typeof viewer === "string" && viewer) warning.viewer = viewer;   /* no viewer named: no member at all */
+  return warning;
 }
 
 /* The files of a bundle other than bundle.md, carried unchanged into its next promotion. */
@@ -2483,8 +2485,12 @@ export class Inquiry {
     for (const id of sel.members) {
       const shown = this.#projectsShown(id, viewer);
       if (shown === null) { unread.push(id); continue; }
-      if (shown.projects.length)
-        drawn.push({ id, projects: shown.projects, ...(shown.truncated ? { truncated: true } : {}) });
+      if (shown.projects.length) {
+        /** @type {{ id: string, projects: ShownProject[], truncated?: true }} */
+        const entry = { id, projects: shown.projects };
+        if (shown.truncated) entry.truncated = true;   /* a whole list: no member at all */
+        drawn.push(entry);
+      }
     }
     if (unread.length)
       return { ok: false, reason: "PROJECTS_UNDETERMINED", to, offenders: unread.sort(),
@@ -3459,7 +3465,11 @@ export class Inquiry {
     const errs = bf.filter((x) => x.severity === "error");
     if (errs.length)
       return { ok: false, reason: "BASIS_REFUSED", target,
-               findings: errs.map((x) => ({ check: x.check, ...(x.code ? { code: x.code } : {}), detail: x.message, repairs: x.repairs ?? [] })),
+               findings: errs.map((x) => {
+                 /* `code` where the finding has one, in its place before `detail` */
+                 if (!x.code) return { check: x.check, detail: x.message, repairs: x.repairs ?? [] };
+                 return { check: x.check, code: x.code, detail: x.message, repairs: x.repairs ?? [] };
+               }),
                detail: localize("inquiry.index.the_structure_this_would_author", "the structure this would author is refused by the SAME catalog function op=promote runs at the write, so nothing was written. Every group is a claim that its legs are enough on their own, and that claim carries a name and a date.") };
 
     /* ---------------------------------------------------- and now the bytes */
