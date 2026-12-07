@@ -2,6 +2,7 @@
  * with their comments (K4). Working data: each is declared to record-core's purge as a whole-store table (K23, R24), so
  * only a whole-store purge clears it. */
 
+/** @type {string} */
 export const REVIEW_SCHEMA = `
 -- REC-126 / DEC-31 / IC-146: THE REVIEW COPY, BIO_Publication_v0_1.md section 6A.
 -- An addressed act BESIDE publish that NEVER LEAVES THE INSTANCE. Three tables,
@@ -105,7 +106,10 @@ CREATE TABLE IF NOT EXISTS case_approvals (
 );
 `;
 
-/** R24: whole-store tables (no bundle key); T41's approval tables (R30, R31) are declared the same way. */
+/** A table declared to record-core's purge: its name and its bundle keys (none: whole-store).
+ *  @typedef {{readonly name: string, readonly keys: readonly string[]}} ReviewTable */
+/** R24: whole-store tables (no bundle key); T41's approval tables (R30, R31) are declared the same way.
+ *  @type {readonly ReviewTable[]} */
 export const REVIEW_TABLES = Object.freeze([
   { name: "case_approvals", keys: [] },
   { name: "approval_rules", keys: [] },
@@ -118,10 +122,14 @@ export const REVIEW_TABLES = Object.freeze([
    the column; it is added, never back-filled (NULL reads back as UNDETERMINED, R4). So are `review_comments`' identity
    columns (T41, R33): a comment made before them has edition NULL and belongs to no case edition. So is
    `review_grants.until` (T48, R34): a grant made before it has none, and stays live until revoked. */
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+
+/** @type {readonly (readonly [string, string, string])[]} */
 const ADDED_COLUMNS = [["case_drafts", "statement_by", "TEXT"], ["review_comments", "case_id", "TEXT"],
                        ["review_comments", "edition", "INTEGER"], ["review_grants", "until", "TEXT"]];
 
-/** Creates the tables and the columns added since; idempotent. */
+/** Creates the tables and the columns added since; idempotent.
+ *  @param {SqlHandle} sql @returns {void} */
 export function migrateReview(sql) {
   const bare = REVIEW_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);
