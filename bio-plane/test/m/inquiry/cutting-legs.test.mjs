@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
-/** @import { Inquiry, ActRefusal } from "../../../src/inquiry/index.mjs" */
+/** @import { Inquiry, ActRefusal, GroundArgs } from "../../../src/inquiry/index.mjs" */
 /** @import { CheckFinding } from "./fixture.mjs" */
 /** @import { FrontValue, FrontMap, FrontList } from "../../../src/record-grammar/frontmatter.mjs" */
 
@@ -30,7 +30,8 @@ const partitionOf = (w, viewer) => {
 /** The findings a refusal of this module's own basis check carries (its own step's refusal, decoded here).
  *  @param {ActRefusal} r @returns {CheckFinding[]} */
 const findingsOf = (r) => /** @type {CheckFinding[]} decodes this module's own step refusal */ (r.findings);
-const ground = (/** @type {{k: Inquiry}} */ w, /** @type {{ground: string, legs: number[]}[]} */ grounds, extra = {}) => w.k.ground({ target: Q, grounds, viewer: "admin", author: V("alice"), ...extra });
+/** @param {{k: Inquiry}} w @param {FrontValue} grounds @param {GroundArgs} [extra] */
+const ground = (w, grounds, extra = {}) => w.k.ground({ target: Q, grounds, viewer: "admin", author: V("alice"), ...extra });
 function oneAgainst() {
   const w = world(); w.doc(A); w.doc(B);
   w.inquiry(Q, { legs: [{ target: A }, { target: B, role: "cuts_against" }] });

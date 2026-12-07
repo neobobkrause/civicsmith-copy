@@ -6,6 +6,7 @@ import { world, V, MACHINE, inquiryMd } from "./fixture.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 /** @import { Inquiry, ActRefusal } from "../../../src/inquiry/index.mjs" */
 /** @import { FrontValue, FrontList } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { WorldOptions } from "./fixture.mjs" */
 
 /** `v`, which reading a member of would throw on if missing; a missing one fails here.
  *  @template T @param {T | null | undefined} v @returns {T} */
@@ -26,6 +27,7 @@ const refused = (r) => { if (r.ok === true) assert.fail("accepted, not refused")
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b";
 const P = "INQ-2026-0001-p", C1 = "INQ-2026-0002-a", C2 = "INQ-2026-0003-b";
 const kids = (a = [0], b = [1]) => [{ id: C1, question: "First half?", legs: a }, { id: C2, question: "Second half?", legs: b }];
+/** @param {WorldOptions} [opts] */
 function setup(opts = {}) {
   const w = world(opts); w.doc(A); w.doc(B);
   w.inquiry(P, { legs: [{ target: A }, { target: B, role: "cuts_against" }] });
@@ -35,6 +37,7 @@ function setup(opts = {}) {
 const div = (w, extra = {}) => w.k.divide({ target: P, reason: "two questions", children: kids(), viewer: "admin", author: V("alice"), ...extra });
 
 test("R23 R30 refusals in order, each writing nothing: a machine or empty author first (C-32.7)", () => {
+  /** @type {Set<unknown>} */
   const caseMembers = new Set();
   const w = setup({ caseMembers });
   const sha = present(w.record.head(P)).bundleSha;
