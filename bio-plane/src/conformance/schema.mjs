@@ -223,7 +223,10 @@ const ADDITIVE = Object.freeze([
   ["determination_findings", "accepted_by", "TEXT"], ["determination_findings", "accepted_at", "TEXT"],
 ]);
 
-/** Creates the tables, and the columns a store made before T33 or T35 lacks; idempotent. */
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+
+/** Creates the tables, and the columns a store made before T33 or T35 lacks; idempotent.
+ *  @param {SqlHandle} sql the store's SQL handle @returns {void} */
 export function migrateConformance(sql) {
   const bare = CONFORMANCE_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);

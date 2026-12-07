@@ -8,12 +8,19 @@ import { CONFORMANCE_CHECKS, NONCONFORMING_WORDS, BELOW_BENCHMARK, BINDS_NOT_REA
   from "../../../src/conformance/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 
+/** What these tests read of an act's answer: whether it landed and, refused, its code and its row.
+ *  @typedef {{ ok: boolean, reason?: unknown, check?: unknown }} Answered */
+/** The answer is the refusal `code`, with its row where the module has one. @param {Answered} r @param {string} code */
 const refused = (r, code) => {
   assert.equal(r.ok, false, `expected ${code}, got ${JSON.stringify(r).slice(0, 300)}`);
   assert.equal(r.reason, code);
   if (CONFORMANCE_CHECKS[code]) assert.equal(r.check, CONFORMANCE_CHECKS[code].check);
 };
+/** The act's answer, the scene's tables unchanged by it.
+ *  @template T @param {{ snapshot(): unknown }} w @param {() => T} fn @returns {T} */
 const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
+/** The act's answer, awaited, the scene's tables unchanged by it.
+ *  @template T @param {{ snapshot(): unknown }} w @param {() => T | PromiseLike<T>} fn @returns {Promise<T>} */
 const nothingAsync = async (w, fn) => { const before = w.snapshot(); const r = await fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
 
 /* A scene with a benchmark: a policy another body issued, which nothing puts in force on the Parks Department. */
@@ -21,6 +28,8 @@ function benchScene() {
   const s = scene();
   const bench = s.w.standard("State Parks Board Guideline 4", { kind: "policy", issuer: "State Parks Board",
                                                                period: { from: "2020-01-01", to: "2030-12-31" } });
+  /** A row of the benchmark, with `over`'s members in place of its own.
+   *  @param {{ requires?: string, did?: string, reading?: string, binds?: boolean }} [over] */
   const row = (over = {}) => ({ standard: bench, requires: "notice thirty days ahead", did: "no notice given", reading: "diverges",
                                 content: [s.ev.content], ...over });
   return { ...s, bench, row };
@@ -143,6 +152,7 @@ test("R27 R12: a comparison holds each standard's bindingness as read, never as 
 test("R28: a comparison may compare the act of an office or an organisation of any sector, named by entity_id; a person is ACTOR_IS_A_PERSON (C-113.34), any other kind or an entity not held ACTOR_NOT_AN_OFFICE_OR_ORGANISATION (C-113.35), each writing nothing", () => {
   const { w, proj, std, input } = scene();
   assert.deepEqual(ACTOR_KINDS, ["office", "institution", "body", "movement"]);
+  /** A comparison of the scene's act by `actor`. @param {{ entity_id?: string, role?: string, body?: string }} actor */
   const cmp = (actor) => ({ project: proj, act: { ...input().act, actor }, standards: [std], rows: input().rows,
                             proposer: V("pat"), viewer: V("pat") });
   for (const [kind, sector] of [["office", null], ["institution", "company"], ["institution", "nonprofit"], ["body", "government"],
@@ -183,6 +193,7 @@ test("R28 R25: a comparison takes the act as determine does: ACT_NO_EVENT for no
 
 /* A calculation of what the office does, as calculations' read answers it: a share with its denominator and its frozen
    uses' population (R32, R36). */
+/** @param {{ [member: string]: unknown }} [over] */
 const measured = (over = {}) => ({
   calculation: { calc_id: "CALC-2026-0001", recipe: { output: "share" }, method_version: "bio-calc/1", result_key: "rk1",
                  inputs: [{ name: "uses", kind: "table", sha: "ab".repeat(32) }], results: {} },
@@ -240,7 +251,9 @@ test("R29: a calculation absent or one the viewer may not see is answered as cal
   w.calcs.set("CALC-2026-0004", { answer: measured({ results: { output: "41", application: { population: measured().results.application.population } } }) });
   w.calcs.set("CALC-2026-0005", { answer: measured({ results: { output: { numerator: "1", denominator: "2", value: "0.5" } },
                                                      calculation: { recipe: {}, inputs: [] } }) });
+  /** The scene's row, its act's doing measured by `calc`. @param {string} calc */
   const row = (calc) => ({ ...input().rows[0], did: { calc, result_key: "rk1" } });
+  /** @type {unknown[]} */
   const answers = [];
   for (const calc of ["CALC-2026-0099", "CALC-2026-0003"]) {
     const r = await nothingAsync(w, () => w.c.determine(input({ rows: [row(calc)] })));

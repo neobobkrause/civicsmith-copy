@@ -38,11 +38,73 @@ import { word } from "../../../src/setup-words/index.mjs";
 import { noSelection } from "../retrieval/fixtures.mjs";
 import { importedWorld } from "../case-import/fixtures.mjs";
 import { concludeAct } from "../basis-versions/fixtures.mjs";
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+/** @import { Membership } from "../../../src/membership/index.mjs" */
+/** @import { Content } from "../../../src/content/index.mjs" */
+/** @import { Inquiry } from "../../../src/inquiry/index.mjs" */
+/** @import { Strength } from "../../../src/strength/index.mjs" */
+/** @import { Standards } from "../../../src/standards/index.mjs" */
+/** @import { Contradiction } from "../../../src/contradiction/index.mjs" */
+/** @import { Events } from "../../../src/events/index.mjs" */
+/** @import { Entities } from "../../../src/entities/index.mjs" */
+/** @import { AcceptedWorkService } from "../../../src/accepted-work/index.mjs" */
+/** @import { Conformance } from "../../../src/conformance/index.mjs" */
+
+/* ---- the fixture's kinds ---- */
+
+/** A value as node:sqlite binds it. @typedef {null | number | bigint | string | Uint8Array} Bindable */
+/** A row of the fixture's own database, column by column: none of its tables holds a blob.
+ *  @typedef {{ readonly [column: string]: string | number | bigint | null }} Row */
+/** The storage's cursor over the rows a statement read, as workerd's `sql.exec` answers one (iterable once).
+ *  @typedef {{ next(): IteratorResult<Row, undefined>, [Symbol.iterator](): Cursor, toArray(): Row[], one(): Row }} Cursor */
+/** The SQL handle: `exec` runs a statement over the bindings and answers a cursor. @typedef {{ exec(q: string, ...args: unknown[]): Cursor }} Sql */
+/** A Durable Object storage stand-in over node:sqlite: its database, its SQL handle, and transactions nesting as savepoints.
+ *  @typedef {{ db: DatabaseSync, sql: Sql, transactionSync<T>(fn: () => T): T }} Storage */
+/** A step of a capture's chain, as extraction's readings hold it.
+ *  @typedef {{ step: string, tier: number, container: string, cap: number | null, measured_by: string | null, calibration: string | null }} ChainStep */
+/** A text unit, as extraction's index holds it. @typedef {{ extent: string | undefined, ref: string, text: string, truncated: boolean }} Unit */
+/** A text unit as a test hands it to `read` (`ref` and `truncated` defaulted).
+ *  @typedef {{ extent: string | undefined, ref?: string | undefined, text: string, truncated?: boolean | undefined }} GivenUnit */
+/** A capture's reading as the test sets it. @typedef {{ chain: ChainStep[], pageCount: number, reading?: { page_boxes: null, date?: string } }} ReadingSet */
+/** A capture's units as the test sets them. @typedef {{ units: Unit[], state: string }} UnitsSet */
+/** extraction's readings, standing in: what the test set per capture, and the reads conformance's providers make of it.
+ *  @typedef {{ readings: { [captureSha: string]: ReadingSet }, units: { [captureSha: string]: UnitsSet },
+ *    readFor: { [bundleId: string]: string[] }, provider: ExtractionStandIn }} Readings */
+/** The reads extraction's stand-in answers.
+ *  @typedef {{ readingOf(s: string): ({ reading: { page_boxes: null, date?: string }, chain: ChainStep[] | null, pageCount: number | null,
+ *    textContainer: null, captureFormat: null } | null), unitsOf(s: string): UnitsSet | { units: never[], state: null },
+ *    capturesReadFor(b: string): { capture_sha: string, at: null }[], onReading(): { ok: boolean } }} ExtractionStandIn */
+/** A capture as `cap` makes it: its path in the bundle, its text and that text's sha. @typedef {{ path: string, text: string, sha: string }} Cap */
+/** A document with one read capture and one minted passage: its id, its capture, the passage's content id, and its dated
+ *  fact when it was given a date. @typedef {{ doc: string, cap: Cap, content: string, dated?: string }} Evidence */
+/** A participant of an event as `event` takes one. @typedef {{ entityId: string, role: string }} Participant */
+/** A case document's role, as `caseDoc` writes it. @typedef {{ target: string, version_sha: string | null, edition?: number, role?: string }} CaseRole */
+/** A case document's strength row, as `caseDoc` writes it. @typedef {{ target: string, axis: string, grade: string, state?: string }} CaseStrength */
+/** A leg of an inquiry as `inquiryMd` writes it (inquiry's grammar).
+ *  @typedef {{ target: string, role?: string, grade?: string, grade_axis?: string, grade_source?: string, content_id?: string }} Leg */
+/** What `inquiryMd` takes: the question, the legs, the states, the disposition and lines added to the frontmatter.
+ *  @typedef {{ question?: string, legs?: Leg[], state?: string, prior?: string, disposition?: string, extra?: string[] }} InquiryOpts */
+/** A calculation the stand-in holds: its answer as read answers it, and the viewers it is withheld from.
+ *  @typedef {{ answer: { [member: string]: unknown }, hiddenFrom?: string[] }} HeldCalc */
+/** The stand-in's lapse reads, as the test sets them. @typedef {{ sources: { source: string }[], accepted: unknown, marks: unknown[], fail: boolean }} Lapse */
+/** A finding the case-import stand-in holds under "ref|edition". @typedef {{ [member: string]: unknown }} HeldFinding */
+/** A publisher move as the stand-in records it (accepted-work R8's shape).
+ *  @typedef {{ move: string, import: string, group: string, case: string, kind: string, edition: number, seq: number, date: string,
+ *    at: string, what_changed: string | null, reason: string | null, key_listed: boolean, taken_back: string | null }} Move */
+/** An import's edition facts as the stand-in holds them under "import|edition". @typedef {{ group_fields?: { [member: string]: unknown } | null }} HeldEdition */
+/** The imports the case-import stand-in holds, and how it fails.
+ *  @typedef {{ findings: Map<string, HeldFinding>, moves: Move[], editions: Map<string, HeldEdition>, hiddenFrom: string[], fail: boolean,
+ *    caseFail: boolean, caseReads: (string | null)[] }} Imports */
+/** A world: the host, the real modules over it, the stand-ins the test controls, and the test's ways to record what a
+ *  test needs. @typedef {ReturnType<typeof world>} World */
 
 /* case-import's real answer for an import it does not hold (its R4), from its published fixture: a store with no import. */
 const noImport = (await importedWorld({ imports: [] })).ci;
 
+/** The SHA-256 of `s` (a text read as UTF-8, or bytes), lowercase hex. @param {string | Uint8Array} s @returns {string} */
 export const sha = (s) => createHash("sha256").update(typeof s === "string" ? Buffer.from(s, "utf8") : s).digest("hex");
+/** A value bound to a statement's `?`: a boolean as 1 or 0, undefined as null, any other as handed (SQLite judges it).
+ *  @param {unknown} v @returns {unknown} */
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
 
 /* The plane's shape (K316, K313): workerd's `sql.exec` answers a cursor (iterable once, `toArray()`, `one()`), not an
@@ -50,34 +112,46 @@ const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 
    pattern too complex"), which node:sqlite does not. This storage answers as workerd does, so code that indexes a
    cursor or writes a long pattern fails here as it would in the Durable Object. */
 export const WORKERD_PATTERN_CAP = 50;
+/** A cursor over `rows`, as workerd's `sql.exec` answers one: iterable once, `toArray()` the rest, `one()` the only row.
+ *  @param {Row[]} rows @returns {Cursor} */
 export function cursor(rows) {
   let i = 0;
+  /** @type {Cursor} */
   const c = {
-    next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; },
+    next() {
+      const value = i < rows.length ? rows[i++] : undefined;
+      return value !== undefined ? { done: false, value } : { done: true, value: undefined };
+    },
     [Symbol.iterator]() { return c; },
     toArray() { const out = rows.slice(i); i = rows.length; return out; },
     one() {
       const rest = c.toArray();
-      if (rest.length !== 1) throw new Error(`Expected exactly one result from SQL query, but got ${rest.length}`);
-      return rest[0];
+      const [only] = rest;
+      if (rest.length !== 1 || only === undefined) throw new Error(`Expected exactly one result from SQL query, but got ${rest.length}`);
+      return only;
     },
   };
   return c;
 }
 
+/** A Durable Object's storage over a fresh in-memory node:sqlite database, answering as workerd's does. @returns {Storage} */
 export function storage() {
   const db = new DatabaseSync(":memory:");
   let n = 0;
+  /** @type {Sql} */
   const sql = {
     exec(q, ...args) {
       const literal = [...q.matchAll(/\b(?:GLOB|LIKE)\s+'((?:[^']|'')*)'/gi)].map((m) => m[1].replace(/''/g, "'"));
       if (literal.some((p) => Buffer.byteLength(p) > WORKERD_PATTERN_CAP)) throw new Error("LIKE or GLOB pattern too complex");
       const st = db.prepare(q);
-      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []));
+      /* SQLite judges each binding itself, refusing one it cannot store; the fixture's own tables hold no blob */
+      const bound = /** @type {Bindable[]} each binding as handed, for SQLite to judge */ (args.map(bind));
+      return cursor(st.columns().length ? /** @type {Row[]} the fixture's own rows, which hold no blob */ (st.all(...bound).map((r) => ({ ...r }))) : (st.run(...bound), []));
     },
   };
   return {
     db, sql,
+    /** @template T @param {() => T} fn @returns {T} */
     transactionSync(fn) {
       const sp = `sp${n++}`;
       db.exec(`SAVEPOINT ${sp}`);

@@ -9,6 +9,10 @@ import { Conformance, CONFORMANCE_CHECKS, CAUSE_MAX, CAUSE_NOT_ESTABLISHED, RECO
          OUTCOMES_DIFFER_SAYS, LIMITS } from "../../../src/conformance/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
+/** What these tests read of an act's answer: whether it landed and, refused, its code and its row.
+ *  @typedef {{ ok: boolean, reason?: unknown, code?: unknown, check?: unknown, translation?: unknown }} Answered */
+/** One of this module's own rows, by its code. @typedef {keyof typeof CONFORMANCE_CHECKS} CheckCode */
+/** The answer is the refusal `code`, with its row. @param {Answered} r @param {CheckCode} code */
 const refused = (r, code) => {
   assert.equal(r.ok, false, `expected ${code}, got ${JSON.stringify(r).slice(0, 300)}`);
   assert.equal(r.reason, code, JSON.stringify(r).slice(0, 300));
@@ -16,8 +20,10 @@ const refused = (r, code) => {
     assert.deepEqual([r.code, r.check, r.translation], [code, CONFORMANCE_CHECKS[code].check,
       CONFORMANCE_CHECKS[code].translation]);
 };
+/** The act's answer, the scene's tables unchanged by it.
+ *  @template T @param {{ snapshot(): unknown }} w @param {() => T} fn @returns {T} */
 const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
-/* Every key of an answer, at any depth. */
+/** Every key of an answer, at any depth. @param {unknown} v @param {Set<string>} [out] @returns {Set<string>} */
 const keysOf = (v, out = new Set()) => {
   if (Array.isArray(v)) v.forEach((x) => keysOf(x, out));
   else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { out.add(k.toLowerCase()); keysOf(x, out); }
@@ -30,6 +36,7 @@ const over = (w, deps) => new Conformance({ storage: w.st, record: w.record, mem
   promotion: w.promotion, host: w.host, content: w.content, inquiry: w.k, strength: w.strength,
   reevaluation: w.reevaluation, publication: w.publication, standards: w.standards, contradiction: w.contradiction,
   now: () => w.clock.now, ...deps });
+/** @param {(id: unknown, viewer: unknown) => boolean} hidden */
 const withholding = (w, hidden) => new Proxy(w.membership, { get: (t, p) => (p === "inSight"
   ? (id, viewer) => (hidden(id, viewer) ? false : t.inSight(id, viewer))
   : typeof t[p] === "function" ? t[p].bind(t) : t[p]) });
@@ -55,8 +62,9 @@ test("R1 R22: R22's refusals follow SIGNIFICANCE_IS_A_MEMBERS_JUDGMENT in R1's o
   /* a cause is optional: absent or null is no cause, and no refusal (the negative control) */
   for (const cause of [undefined, null]) assert.equal(w.c.determine(input({ cause })).ok, true);
   /* the rows are this module's (C-113.24–C-113.27), each its own number */
-  assert.deepEqual(["NO_SUCH_CONTRADICTION_INQUIRY", "CAUSE_NOT_EVIDENCED", "CAUSE_UNSTATED", "RECOMMENDATION_IS_AN_ACTION"]
-    .map((k) => CONFORMANCE_CHECKS[k].check), ["C-113.24", "C-113.25", "C-113.26", "C-113.27"]);
+  /** @type {CheckCode[]} */
+  const own = ["NO_SUCH_CONTRADICTION_INQUIRY", "CAUSE_NOT_EVIDENCED", "CAUSE_UNSTATED", "RECOMMENDATION_IS_AN_ACTION"];
+  assert.deepEqual(own.map((k) => CONFORMANCE_CHECKS[k].check), ["C-113.24", "C-113.25", "C-113.26", "C-113.27"]);
 });
 
 test("R22: CAUSE_UNSTATED for a statement blank, not text, absent or over 2,000 characters; at the bound it is accepted", () => {
@@ -285,6 +293,7 @@ test("R21 (N362): each side's text is the passage's words as content.passageText
   const x = w.contradicted();
   const words = { [x.rule.doc]: "thirty days' public notice is required before a closure",
                   [x.act.doc]: "the playground was closed on 2 March with no notice" };
+  /** The facts of the scene's contradiction. @param {string} [side] @param {Conformance} [c] @param {string} [viewer] */
   const facts = (side = "a", c = w.c, viewer = V("pat")) =>
     c.comparisonFacts({ contradiction: x.inquiry, standardSide: side, viewer });
   for (const side of ["a", "b"]) {
@@ -308,8 +317,9 @@ test("R21 (N362): each side's text is the passage's words as content.passageText
   assert.deepEqual([w.content.passageText(x.rule.content), byDoc(x.rule.doc).text, byDoc(x.act.doc).text], [null, null, null]);
   for (const f of [row.requires, row.did]) assert.ok(f.content_id && f.source.bundle, "the side is still answered whole");
   /* only on a side R21 already answers: a refused read never asks for a passage's words */
+  /** @type {unknown[]} */
   const asked = [];
-  const counting = new Proxy(w.content, { get: (t, p) => (p === "passageText" ? (id) => { asked.push(id); return t.passageText(id); }
+  const counting = new Proxy(w.content, { get: (t, p) => (p === "passageText" ? (/** @type {unknown} */ id) => { asked.push(id); return t.passageText(id); }
     : typeof t[p] === "function" ? t[p].bind(t) : t[p]) });
   const halfSeen = over(w, { content: counting, contradiction: new Proxy(w.contradiction, { get: (t, p) => (p === "candidatesFor"
     ? (a) => (a.viewer === V("quinn") ? { ok: true, candidates: [] } : t.candidatesFor(a))
@@ -323,6 +333,7 @@ test("R21 (N362): each side's text is the passage's words as content.passageText
   assert.deepEqual(asked.sort(), [x.act.content, x.rule.content].sort());
   /* a claim or stance side names no passage: its text is its claim as contradiction shows it, and no passage is asked */
   asked.length = 0;
+  /** A claim side as contradiction shows it. @param {string} s @param {string} claimText */
   const claim = (s, claimText) => ({ kind: "claim", inquiry: `INQ-2026-0800-${s}`, version: "v1", claim: claimText,
                                      text: claimText, source: { inquiry: `INQ-2026-0800-${s}`, title: null },
                                      date: null, doctype: null, capture_sha: null });

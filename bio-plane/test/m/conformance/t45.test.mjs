@@ -13,12 +13,16 @@ import { ACCEPTED_WORK_CHECKS } from "../../../src/accepted-work/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { caseCheckOfNoSuchCase } from "../case-check/fixtures.mjs";
 
+/** An answer as the assertions below read it, member by member.
+ *  @typedef {{ok?: unknown, reason?: unknown, code?: unknown, check?: unknown, translation?: unknown}} Answer */
+/** @param {Answer} r @param {string} code */
 const refused = (r, code) => {
   assert.equal(r.ok, false, `expected ${code}, got ${JSON.stringify(r).slice(0, 300)}`);
   assert.equal(r.reason, code, JSON.stringify(r).slice(0, 300));
   const row = CONFORMANCE_CHECKS[code] || ACCEPTED_WORK_CHECKS[code];
   if (row) assert.deepEqual([r.code, r.check, r.translation], [code, row.check, row.translation]);
 };
+/** `fn`'s answer, asserting it wrote nothing. @template T @param {{snapshot: () => unknown}} w @param {() => T} fn @returns {T} */
 const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
 const IMP = "a".repeat(64);
 const H = "INQ-2026-0201-held";
@@ -61,10 +65,10 @@ test("R2 R31 R14: a finding checked for publication and held unsigned by the pro
   w.lapse.sources = [];
   assert.equal(w.c.determine(input({ findings: [H] })).ok, true);
   /* R14: every determination recorded rests on findings of the three kinds and a standard */
-  for (const r of w.rows(`SELECT determination_id FROM determinations`)) {
-    const kinds = w.rows(`SELECT basis FROM determination_findings WHERE determination_id=?`, r.determination_id).map((x) => x.basis);
+  for (const r of /** @type {Array<{determination_id: string}>} */ (w.rows(`SELECT determination_id FROM determinations`))) {
+    const kinds = /** @type {Array<{basis: string}>} */ (w.rows(`SELECT basis FROM determination_findings WHERE determination_id=?`, r.determination_id)).map((x) => x.basis);
     assert.ok(kinds.length && kinds.every((k) => FINDING_KINDS.includes(k)), JSON.stringify(kinds));
-    assert.ok(w.row(`SELECT COUNT(*) AS n FROM determination_standards WHERE determination_id=?`, r.determination_id).n >= 1);
+    assert.ok(/** @type {{n: number}} */ (w.row(`SELECT COUNT(*) AS n FROM determination_standards WHERE determination_id=?`, r.determination_id)).n >= 1);
   }
   /* R2: published still pins first (the scene's finding) */
   assert.equal(w.c.determine(input()).findings[0].basis.kind, "published");
@@ -327,8 +331,8 @@ test("R36: cureLink's refusals in order, each writing nothing: a machine, either
   assert.equal(twice.link, ok.link);
   /* a reason given that is not text or too long is R7's malformed code */
   refused(nothing(w, () => w.c.cureLink(link({ determination: t3.id, reason: "x".repeat(REASON_MAX + 1) }))), "CONFORMANCE_BAD_REASON");
-  for (const [code, n] of [["MACHINE_CANNOT_LINK_CURE", 39], ["CURE_TARGET_NOT_NONCOMPLIANT", 40], ["CURE_NOT_COMPLIANT", 41],
-                           ["CURE_OTHER_OFFICE", 42], ["CURE_NOT_LATER", 43], ["CURE_LINKED", 44]])
+  for (const [code, n] of /** @satisfies {Array<[keyof typeof CONFORMANCE_CHECKS, number]>} */ ([["MACHINE_CANNOT_LINK_CURE", 39], ["CURE_TARGET_NOT_NONCOMPLIANT", 40], ["CURE_NOT_COMPLIANT", 41],
+                           ["CURE_OTHER_OFFICE", 42], ["CURE_NOT_LATER", 43], ["CURE_LINKED", 44]]))
     assert.equal(CONFORMANCE_CHECKS[code].check, `C-113.${n}`);
   assert.equal(target.ok && std.length > 0, true);
 });
@@ -369,7 +373,7 @@ test("R36 R37 R9: the link is appended and read per standard (cured_by, curesOf)
   const next = w.c.determinationsFor({ live: true, viewer: V("pat") }).items.find((i) => i.supersedes === cure.id);
   assert.equal(w.c.cureLink(link({ cure: next.id })).ok, true);
   /* the tables are append-only: the first link's row is as written */
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM determination_cures`).n, 2);
+  assert.equal(/** @type {{n: number}} */ (w.row(`SELECT COUNT(*) AS n FROM determination_cures`)).n, 2);
 });
 
 test("R37 R24: a cure the viewer may not see is withheld whole and the read states out_of_view: true; a viewer who sees it reads it (control)", () => {

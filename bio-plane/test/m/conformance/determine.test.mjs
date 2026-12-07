@@ -11,15 +11,24 @@ import { STANDARDS_CHECKS } from "../../../src/standards/checks.mjs";
 import { noSuchStandard } from "../../../src/standards/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
+/** An answer of this module as these tests read a refusal: whether it holds, its code, and its row's code, check and
+ *  translation. @typedef {{ok?: unknown, reason?: unknown, code?: unknown, check?: unknown, translation?: unknown}} Answer */
+/** @param {string} code @returns {code is keyof typeof CONFORMANCE_CHECKS} */
+const isCheck = (code) => code in CONFORMANCE_CHECKS;
+/** @param {Answer} r @param {string} code */
 const refused = (r, code) => {
   assert.equal(r.ok, false, `expected ${code}, got ${JSON.stringify(r).slice(0, 300)}`);
   assert.equal(r.reason, code, JSON.stringify(r).slice(0, 300));
-  if (CONFORMANCE_CHECKS[code])
+  if (isCheck(code))
     assert.deepEqual([r.code, r.check, r.translation], [code, CONFORMANCE_CHECKS[code].check,
       CONFORMANCE_CHECKS[code].translation]);
 };
 /* Every refusal writes nothing: the tables are byte-identical across it. */
+/** @template T @param {{snapshot: () => unknown}} w @param {() => T} fn @returns {T} */
 const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
+
+/** Each part's cap, by the part's name. */
+const LIMIT = new Map(Object.entries(LIMITS));
 
 test("R1 R13: a machine or empty author is refused first; a member who has joined determines (negative control)", () => {
   const { w, input } = scene();
@@ -39,6 +48,7 @@ test("R1 R25: refusals in R1's order, each asked only once the ones before it pa
   /* every part wrong at once; each step mends the one refused, so the next in R1's order answers */
   const bad = { author: MACHINE, viewer: V("olive"), project: "PROJ-2026-9999-none", act: {}, findings: [],
                 standards: [], rows: [], score: 3 };
+  /** Each refusal in R1's order, and the parts that mend it. @type {Array<[string, {[part: string]: unknown}]>} */
   const steps = [
     ["MACHINE_CANNOT_DETERMINE", { author: V("olive") }],
     ["NO_SUCH_PROJECT", { project: proj }],
@@ -55,6 +65,7 @@ test("R1 R25: refusals in R1's order, each asked only once the ones before it pa
     ["UNCLEAR_NO_QUESTION", { questions: [{ question: "Was notice posted elsewhere?" }] }],
     ["SIGNIFICANCE_IS_A_MEMBERS_JUDGMENT", { score: undefined }],
   ];
+  /** @type {{[part: string]: unknown}} */
   let cur = { ...bad };
   for (const [code, mend] of steps) {
     refused(nothing(w, () => w.c.determine(cur)), code);
@@ -306,6 +317,7 @@ test("R5: a compliant determination carries exactly a noncompliant one's obligat
   const c = w.c.determine(input({ standards: [{ standard: std, outcome: "compliant" }],
                                   rows: [{ ...input().rows[0], reading: "aligns" }] }));
   assert.equal(c.ok, true);
+  /** @param {object} x @returns {string} */
   const shape = (x) => JSON.stringify(Object.keys(x).sort());
   assert.equal(shape(c), shape(nc));
   assert.equal(shape(c.act), shape(nc.act));
@@ -327,6 +339,7 @@ test("R5: a compliant determination carries exactly a noncompliant one's obligat
 
 test("R6: an unclear outcome names at least one question, each an inquiry the author may see or a new one opened in the same act, in the project", () => {
   const { w, proj, std, input } = scene();
+  /** @param {unknown} questions */
   const unclear = (questions) => input({ standards: [{ standard: std, outcome: "unclear" }], questions,
                                          rows: [{ ...input().rows[0], reading: "open" }] });
   for (const questions of [undefined, [], [{ question: "" }], [{ inquiry: F }], [{ question: "Q?", inquiry: "INQ-2026-0099-none" }],
@@ -487,8 +500,9 @@ test("R8: no input carries a significance, severity, priority, urgency, rank or 
   const ok = w.c.determine(input());
   const answers = [ok, w.c.determinationRead({ id: ok.id, viewer: V("olive") }),
                    w.c.determinationsFor({ viewer: V("olive") })];
+  /** @param {unknown} v @returns {void | null} */
   const walk = (v) => Array.isArray(v) ? v.forEach(walk) : v && typeof v === "object"
-    ? Object.entries(v).forEach(([k, x]) => { assert.equal(SIGNIFICANCE_KEYS.includes(k.toLowerCase()), false, k); walk(x); }) : null;
+    ? Object.entries(v).forEach(/** @param {[string, unknown]} e */ ([k, x]) => { assert.equal(SIGNIFICANCE_KEYS.includes(k.toLowerCase()), false, k); walk(x); }) : null;
   answers.forEach(walk);
 });
 
@@ -503,7 +517,7 @@ test("R1 R18: a determination carries at most the bounded number of findings, st
   for (const [part, v] of Object.entries(over)) {
     const r = nothing(w, () => w.c.determine(input({ [part]: v })));
     refused(r, "DETERMINATION_TOO_LARGE");
-    assert.deepEqual([r.part, r.max], [part, LIMITS[part]]);
+    assert.deepEqual([r.part, r.max], [part, LIMIT.get(part)]);
   }
   const r = w.c.determine(input({ act: { ...input().act, evidence: Array(LIMITS.evidence + 1).fill(ev.content) } }));
   refused(r, "DETERMINATION_TOO_LARGE");
@@ -536,7 +550,7 @@ test("R13: nothing a machine writes is a determination or an outcome: the act re
   refused(rev, "DETERMINATION_ONLY_BY_ITS_ACT");
   assert.equal(w.c.determinationRead({ id: ok.id, viewer: V("olive") }).standards[0].outcome, "noncompliant");
   /* nothing in the record of determinations was written by a machine */
-  assert.deepEqual(w.rows(`SELECT author FROM determinations`).filter((r) => /^class:/.test(r.author)), []);
+  assert.deepEqual(w.rows(`SELECT author FROM determinations`).filter((r) => /^class:/.test(String(r.author))), []);
 });
 
 test("R23: a supersession with no reason is CONFORMANCE_NO_REASON (C-113.22), one over 500 characters or not text CONFORMANCE_BAD_REASON (C-113.17), each row's number and translation unchanged; it never answers progressions' NO_REASON or BAD_REASON", () => {
@@ -556,7 +570,7 @@ test("R23: a supersession with no reason is CONFORMANCE_NO_REASON (C-113.22), on
   /* every absent reason answers the one code with its row, and writes nothing; every malformed one the other */
   const absent = [undefined, null, "", "   ", "\n\t"];
   const malformed = ["x".repeat(REASON_MAX + 1), 42, 0, true, false, ["why"], { why: "x" }];
-  for (const [reasons, code] of [[absent, "CONFORMANCE_NO_REASON"], [malformed, "CONFORMANCE_BAD_REASON"]])
+  for (const [reasons, code] of /** @satisfies {Array<[unknown[], string]>} */ ([[absent, "CONFORMANCE_NO_REASON"], [malformed, "CONFORMANCE_BAD_REASON"]]))
     for (const reason of reasons) {
       const r = nothing(w, () => w.c.determine(input({ supersedes: first.id, reason })));
       refused(r, code);
@@ -578,7 +592,7 @@ test("R30: determine and comparisonPropose ask every refusal that needs no measu
   const measure = { ...input().rows[0], did: { calc: "CALC-2026-0099", result_key: "rk" } };
   const words = input().rows[0];
   /* each refusal R30 names, with a measure row; and the same input with the row's `did` in words */
-  const cases = [
+  const cases = /** @satisfies {Array<[string, (rows: unknown[]) => unknown]>} */ ([
     ["MACHINE_CANNOT_DETERMINE", (rows) => input({ rows, author: MACHINE })],
     ["MACHINE_CANNOT_DETERMINE", (rows) => input({ rows, author: "" })],
     ["NO_SUCH_PROJECT", (rows) => input({ rows, project: "PROJ-2026-9999-none" })],
@@ -588,7 +602,7 @@ test("R30: determine and comparisonPropose ask every refusal that needs no measu
     ["DETERMINATION_TOO_LARGE", (rows) => input({ rows: Array(LIMITS.rows + 1).fill(rows[0]) })],
     ["DETERMINATION_TOO_LARGE", (rows) => input({ rows, standards: Array(LIMITS.standards + 1).fill({ standard: std, outcome: "noncompliant" }) })],
     ["DETERMINATION_TOO_LARGE", (rows) => input({ rows, cause: { statement: "a cause", evidence: Array(LIMITS.evidence + 1).fill("x") } })],
-  ];
+  ]);
   for (const [code, make] of cases) {
     const before = w.calcReads.n;
     const snap = w.snapshot();
@@ -599,12 +613,13 @@ test("R30: determine and comparisonPropose ask every refusal that needs no measu
     assert.deepEqual(r, w.c.determine(make([words])), `${code}: the same answer as with no measure`);
   }
   /* a comparison: the project unseen and the cap */
+  /** @param {object} over */
   const cmp = (over) => ({ project: proj, act: input().act, standards: [std], rows: [measure], proposer: V("olive"),
                            viewer: V("olive"), ...over });
-  for (const [code, over] of [["NO_SUCH_PROJECT", { project: hidden, proposer: V("quinn"), viewer: V("quinn") }],
+  for (const [code, over] of /** @satisfies {Array<[string, object]>} */ ([["NO_SUCH_PROJECT", { project: hidden, proposer: V("quinn"), viewer: V("quinn") }],
                               ["NO_SUCH_PROJECT", { project: "PROJ-2026-9999-none" }],
                               ["DETERMINATION_TOO_LARGE", { rows: Array(LIMITS.rows + 1).fill(measure) }],
-                              ["DETERMINATION_TOO_LARGE", { standards: Array(LIMITS.standards + 1).fill(std) }]]) {
+                              ["DETERMINATION_TOO_LARGE", { standards: Array(LIMITS.standards + 1).fill(std) }]])) {
     const before = w.calcReads.n;
     const r = await w.c.comparisonPropose(cmp(over));
     refused(r, code);

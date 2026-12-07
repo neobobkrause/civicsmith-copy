@@ -15,6 +15,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 
 const WORDS = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
   import.meta.url), "utf8")).words;
+/** words.json's English sentence for `key`, which it must hold. @param {string} key */
 const en = (key) => {
   const w = WORDS.find((x) => x.key === key);
   assert.ok(w, `words.json holds ${key}`);
@@ -22,6 +23,7 @@ const en = (key) => {
 };
 
 /* The six rows R38 re-words, with their numbers and `where`s, which it does not move. */
+/** A row's `where`: the function of index.mjs that holds the region. @param {string} fn @param {string} region @returns {string} */
 const AT = (fn, region) => `src/conformance/index.mjs ${fn} > ${region}`;
 const TAKEN = {
   DETERMINATION_NOT_ADOPTABLE: ["C-113.38", AT("#refuseAdoption", "is-own-determination")],
@@ -100,7 +102,11 @@ test("R38 C-113.7 FINDING_NOT_PUBLISHED, C-113.37 DETERMINATION_VOID and C-113.4
   assert.deepEqual([v.code, v.check, v.translation], ["DETERMINATION_VOID", "C-113.37", CONFORMANCE_CHECKS.DETERMINATION_VOID.translation]);
 });
 
-/* The answer of a re-worded refusal: its code, its row and words.json's sentence, never T45's. */
+/** One of this module's own rows, by its code. @typedef {keyof typeof CONFORMANCE_CHECKS} CheckCode */
+/** What these tests read of an act's answer: whether it landed and, refused, its code and its row.
+ *  @typedef {{ ok: boolean, reason?: unknown, code?: unknown, check?: unknown, translation?: unknown }} Answered */
+/** The answer of a re-worded refusal: its code, its row and words.json's sentence, never T45's.
+ *  @param {Answered} r @param {CheckCode} code */
 const answers = (r, code) => {
   assert.equal(r.ok, false, `${code}: ${JSON.stringify(r).slice(0, 300)}`);
   const row = CONFORMANCE_CHECKS[code];
@@ -110,6 +116,8 @@ const answers = (r, code) => {
     assert.ok(!JSON.stringify(r).includes(T45[code]), `${code}: T45's words not answered`);
   }
 };
+/** The act's answer, the scene's tables unchanged by it.
+ *  @template T @param {{ snapshot(): unknown }} w @param {() => T} fn @returns {T} */
 const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
 
 test("R38 C-113.38: determine naming another group's determination is answered with words.json's refusal.DETERMINATION_NOT_ADOPTABLE, writing nothing; the same call without it lands (control)", () => {

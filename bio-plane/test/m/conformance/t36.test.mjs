@@ -8,11 +8,17 @@ import { scene, V } from "./fixture.mjs";
 import { CONFORMANCE_CHECKS } from "../../../src/conformance/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
+/** This module's rows, by code. @type {Map<string, {check: string}>} */
+const ROWS = new Map(Object.entries(CONFORMANCE_CHECKS));
+/** Asserts `r` is the refusal `code`, with its row's number where `code` is this module's.
+ *  @param {{ok: boolean, reason?: unknown, check?: unknown}} r @param {string} code */
 const refused = (r, code) => {
   assert.equal(r.ok, false, `expected ${code}, got ${JSON.stringify(r).slice(0, 300)}`);
   assert.equal(r.reason, code);
-  if (CONFORMANCE_CHECKS[code]) assert.equal(r.check, CONFORMANCE_CHECKS[code].check);
+  const row = ROWS.get(code);
+  if (row) assert.equal(r.check, row.check);
 };
+/** `fn`'s answer, asserting it wrote nothing. @template T @param {{snapshot(): unknown}} w @param {() => T} fn @returns {T} */
 const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
 
 const D = "2026-03-02";
@@ -30,11 +36,13 @@ function throughScene() {
     source: { captureSha: portal.cap.sha, extent: { kind: "pdf-page", page: 1 } },
     reason: "The city's code portal shows this section current through 2 March.", author: V("olive"), viewer: V("olive") });
   assert.equal(rec.ok, true, JSON.stringify(rec).slice(0, 300));
+  /** @param {string} day */
   const actAt = (day) => w.event(s.ev, { date: day });
   const det = (outcome, over = {}) => s.input({
     standards: [{ standard: open, outcome }],
     rows: [{ ...s.input().rows[0], standard: open, reading: outcome === "compliant" ? "aligns" : "diverges" }],
     ...over });
+  /** @param {string} day @param {string} outcome */
   const at = (day, outcome) => det(outcome, { act: { ...s.input().act, event: day === D ? s.act : actAt(day) } });
   return { ...s, open, portal, rec: rec.record, det, at, actAt };
 }

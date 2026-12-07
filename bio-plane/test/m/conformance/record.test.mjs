@@ -8,12 +8,20 @@ import { CONFORMANCE_CHECKS, CONFORMANCE_TABLES, PROPOSAL_SAYS, FLAG_SAYS, SIGNI
 import { proposalLabel } from "../../../src/record-grammar/index.mjs";
 import { corpusExportOf } from "../../../src/corpus-export/index.mjs";
 
+/** An answer of this module as these tests read a refusal: whether it holds, its code and its row's check.
+ *  @typedef {{ok?: unknown, reason?: unknown, check?: unknown}} Answer */
+/** @param {string} code @returns {code is keyof typeof CONFORMANCE_CHECKS} */
+const isCheck = (code) => code in CONFORMANCE_CHECKS;
+/** @param {Answer} r @param {string} code */
 const refused = (r, code) => {
   assert.equal(r.ok, false, `expected ${code}, got ${JSON.stringify(r).slice(0, 300)}`);
   assert.equal(r.reason, code);
-  if (CONFORMANCE_CHECKS[code]) assert.equal(r.check, CONFORMANCE_CHECKS[code].check);
+  if (isCheck(code)) assert.equal(r.check, CONFORMANCE_CHECKS[code].check);
 };
+/** @template T @param {{snapshot: () => unknown}} w @param {() => T} fn @returns {T} */
 const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
+/** Each part's cap, by the part's name. */
+const LIMIT = new Map(Object.entries(LIMITS));
 
 test("R12: a comparison a machine prepared or a member suggested is stored apart, labelled with who made it and whether it is machine work, and answered with the sentence that it is not a determination", () => {
   const { w, proj, std, input } = scene();
@@ -57,7 +65,7 @@ test("R12 R18: a proposal naming an outcome anywhere is refused PROPOSAL_CANNOT_
     const r = nothing(w, () => w.c.comparisonPropose({ ...base, [part]: v }));
     refused(r, "DETERMINATION_TOO_LARGE");
     const named = part === "act" ? "evidence" : part;
-    assert.deepEqual([r.part, r.max, r.count], [named, LIMITS[named], LIMITS[named] + 1]);
+    assert.deepEqual([r.part, r.max, r.count], [named, LIMIT.get(named), Number(LIMIT.get(named)) + 1]);
   }
   const at = { standards: Array(LIMITS.standards).fill(std), rows: Array(LIMITS.rows).fill(input().rows[0]),
                questions: Array(LIMITS.questions).fill({ question: "Q?" }),
@@ -70,8 +78,9 @@ test("R8 R12: no comparison answer carries a significance, severity, priority, u
   const p = w.c.comparisonPropose({ project: proj, act: input().act, standards: [std], rows: input().rows,
                                     questions: [{ question: "Q?" }], proposer: MACHINE, viewer: MACHINE });
   const d = w.c.determine(input({ proposal: p.proposal.id }));
+  /** @param {unknown} v @returns {void | null} */
   const walk = (v) => Array.isArray(v) ? v.forEach(walk) : v && typeof v === "object"
-    ? Object.entries(v).forEach(([k, x]) => {
+    ? Object.entries(v).forEach(/** @param {[string, unknown]} e */ ([k, x]) => {
       assert.equal(SIGNIFICANCE_KEYS.includes(k.toLowerCase()), false, k);
       assert.equal(["outcome", "outcomes", "verdict"].includes(k.toLowerCase()), false, k);
       walk(x);
@@ -114,7 +123,8 @@ test("R16: determinations, supersessions, flags and proposals are append-only (n
   const snap2 = w.snapshot(tables);
   /* every row present before is present after, byte for byte */
   for (const t of tables) {
-    const before = JSON.parse(snap1[t]), after = JSON.parse(snap2[t]);
+    /* the snapshot is this module's own JSON text of each table's rows */
+    const before = /** @type {unknown[]} */ (JSON.parse(snap1[t])), after = /** @type {unknown[]} */ (JSON.parse(snap2[t]));
     for (const row of before) assert.ok(after.some((x) => JSON.stringify(x) === JSON.stringify(row)), `${t} keeps ${JSON.stringify(row)}`);
   }
   assert.equal(w.c.determinationRead({ id: a.id, viewer: V("olive") }).superseded_by, b.id);

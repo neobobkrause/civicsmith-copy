@@ -9,10 +9,15 @@ import assert from "node:assert/strict";
 import { scene, V, MACHINE, F, DOC } from "./fixture.mjs";
 import { OUTCOMES } from "../../../src/conformance/index.mjs";
 
+/** What these tests read of an act's answer: whether it landed and, refused, its code.
+ *  @typedef {{ ok: boolean, reason?: unknown }} Answered */
+/** The answer is the refusal `code`. @param {Answered} r @param {string} code */
 const refused = (r, code) => {
   assert.equal(r.ok, false, `expected ${code}, got ${JSON.stringify(r).slice(0, 300)}`);
   assert.equal(r.reason, code, JSON.stringify(r).slice(0, 300));
 };
+/** The act's answer, the scene's tables unchanged by it.
+ *  @template T @param {{ snapshot(): unknown }} w @param {() => T} fn @returns {T} */
 const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
 
 test("Purpose (D55) R1 R12 R13 R18: a machine may prepare the structured comparison and never determines: its comparison carries no outcome, and a determination drawing on it is a member's, with the member's own outcome for each standard", () => {
@@ -22,6 +27,7 @@ test("Purpose (D55) R1 R12 R13 R18: a machine may prepare the structured compari
                                     questions: [{ question: "Was notice posted elsewhere?" }], proposer: MACHINE, viewer: MACHINE });
   assert.equal(p.ok, true, JSON.stringify(p).slice(0, 300));
   assert.deepEqual([p.proposal.proposer, p.proposal.label.machine_work], [MACHINE, true]);
+  /** Every key of `v`, at any depth, is neither outcome nor outcomes. @param {unknown} v @returns {void | null} */
   const walk = (v) => Array.isArray(v) ? v.forEach(walk) : v && typeof v === "object"
     ? Object.entries(v).forEach(([k, x]) => { assert.equal(["outcome", "outcomes"].includes(k), false, k); walk(x); }) : null;
   walk(p);
@@ -142,6 +148,7 @@ test("Purpose (D55) R2 R5 R9 R10 R11 R17: a compliant determination is recorded 
   /* the same notice when the basis changes: a later edition of the pinned finding flags both alike */
   w.inquiry(F, { legs: [{ target: DOC }], question: "Revised?" });
   w.publish(F, proj, { edition: 2 });
+  /** @param {{ id: string }} d */
   const causes = (d) => w.c.determinationRead({ id: d.id, viewer: V("pat") }).basis_changed.causes
     .map((x) => `${x.kind}:${x.subject}:${x.source}`);
   assert.deepEqual(causes(c), causes(nc));
