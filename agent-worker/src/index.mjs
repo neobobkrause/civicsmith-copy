@@ -169,6 +169,58 @@ import { word, localize } from "../../bio-plane/src/setup-words/index.mjs";
 import {
   resolveClaudeCascade, cascadeToken, CASCADE_NO_ACCOUNT, ACCOUNT_KINDS, CASCADE_ORDER, LEVEL_KINDS,
 } from "./cascade.mjs";
+/** @import { CascadeAvailable, CascadeToken, Kind, Level, LevelJudged } from "./cascade.mjs" */
+
+/* ------------------------------------------------------------ THE SHELL'S OWN KINDS
+ *
+ * What the Worker is bound with, and what this shell hands itself between its pieces. A binding is judged where it is
+ * used (R1, R91, R109), so each is stated as the shell reads it. */
+/** A request to the plane, as this shell builds it (R60). @typedef {{method?: string, headers: {[name: string]: string}, body?: string}} PlaneInit */
+/** The plane's service binding (R35, R47). @typedef {{fetch: (url: string, init: PlaneInit) => Promise<Response>}} PlaneBinding */
+/** A run's segment driver, as its namespace hands it out (R91). @typedef {{fetch: (url: string, init: PlaneInit) => Promise<Response>}} SegmentStub */
+/** The segment drivers' namespace (R91). @typedef {{idFromName: (name: string) => unknown, get: (id: unknown) => SegmentStub}} SegmentNamespace */
+/**
+ * The Worker's bindings and vars this shell reads; a var arrives as the platform binds it and is read as a number.
+ * @typedef {Object} Env
+ * @property {PlaneBinding} [PLANE] the plane's service binding (R1, R35)
+ * @property {unknown} [REMOTE] the remote session's namespace (R109), read by `remote.mjs`
+ * @property {unknown} [CHECKS] the members' check records (R110), read by `remote.mjs`
+ * @property {SegmentNamespace} [SEGMENTS] the segment drivers (R91)
+ * @property {unknown} [MAX_TURNS_PER_SEGMENT] R7's bound, when a positive number
+ * @property {unknown} [MAX_SEGMENT_BYTES] the segment's bytes bound, when a positive number
+ * @property {unknown} [MAX_SEGMENT_MS] the segment's wall bound, when a positive number (R91)
+ * @property {string} [VERSION] the build's version (R30)
+ */
+/** What the plane answered one call: silent, or its status and body (REC-52). @typedef {{reached: false, detail: string} | {reached: true, status: number, body: unknown}} PlaneAsked */
+/** A query's arguments as this shell names them to the plane. @typedef {{[name: string]: unknown}} PlaneQuery */
+/**
+ * The account a call carries (R6), as the plane sends it and `accountOf` admitted it.
+ * @typedef {Object} Account
+ * @property {Kind} kind
+ * @property {Level} level
+ * @property {string} member the member whose act it serves
+ * @property {unknown} [secret] the secret, read only for the call it serves (R36)
+ * @property {unknown} [project] a project's id, at the project level only (R71)
+ * @property {unknown} [suggestions] the account's own switch (R56)
+ */
+/** A body as it arrived, its fields not yet judged. @typedef {{[field: string]: unknown}} Arrived */
+/** `accountOf`'s answer (R6). @typedef {{refusal: Response} | {account: Account, cascade: CascadeAvailable}} AccountOf */
+/**
+ * R2–R7: a run's segment inputs, past its checks.
+ * @typedef {Object} Checked
+ * @property {string} runId
+ * @property {string} store
+ * @property {string} credential
+ * @property {Account} account
+ * @property {CascadeAvailable} cascade
+ * @property {number} bound
+ * @property {number} requested
+ */
+/** The door's trace and member reference (R87), as `doorTrace` reads them. @typedef {{trace?: string, memberRef?: string}} Traced */
+/** A segment that ran, and how it ended (R91). @typedef {{response: Response, end: SegmentEnd | null}} SegmentRan */
+/** A Durable Object's storage, as the shell's two classes use it. @typedef {{setAlarm: (at: number) => Promise<void>, get: (key: string) => Promise<unknown>, put: (key: string, value: unknown) => Promise<void>}} DurableStorage */
+/** A Durable Object's state. @typedef {{storage: DurableStorage}} DurableState */
+/** R91: a segment's end, as the `segment_end` tick carries it. @typedef {{by?: unknown, done?: unknown, refusals: string[], error?: string}} SegmentEnd */
 
 /* THE MODEL HALF (`agent-model`, T33-55; R58). It runs a judgement's turns inside a step, under the account that serves
  * the member's act and the model its mode names (`MODEL_FOR_MODE`), and decides no step; the table still decides every one. */
@@ -229,6 +281,7 @@ const AI_TOKEN_SHAPE = /^aik-[0-9a-f]{64}$/;
  * NAMING ONE is a different condition and keeps its old code, BAD_STORE: the plane defaults an ABSENT `store=`, and
  * this member deliberately does not (see the refusal below). */
 
+/** @param {unknown} obj @param {number} [status] @returns {Response} */
 const json = (obj, status = 200) =>
   new Response(JSON.stringify(obj), {
     status,
@@ -255,6 +308,7 @@ const json = (obj, status = 200) =>
    renders one of these verbatim to a member — which FL-3/FL-4 could do while
    composing a run's failure — a family is owed, and so is a check that reads
    these codes. */
+/** @param {string} code @param {string} detail @param {number} status @param {object} [extra] @returns {Response} */
 const refusal = (code, detail, status, extra) =>
   json({ ok: false, reason: code, code, detail, worker: "agent-worker", ...(extra || {}) }, status);
 
@@ -294,38 +348,57 @@ export const SURFACE = {
  * plane could not be reached, this member says the plane was silent — it does not
  * convert its own failure into a statement about the record or about who the
  * caller is. */
+/** What a thrown value says of itself, as `(e && e.message) || e` read it: its `message` when it has a truthy one, else
+ *  itself. @param {unknown} e @returns {string} */
+const thrownSays = (e) => String((e !== null && (typeof e === "object" || typeof e === "function") && "message" in e
+  && e.message) || e);
+
+/**
+ * @param {Env} env @param {string} op @param {string | null | undefined} credential
+ * @param {string | null | undefined} store @param {PlaneQuery | null} [query] @param {unknown} [body]
+ * @returns {Promise<PlaneAsked>}
+ */
 async function askPlane(env, op, credential, store, query = null, body = null) {
   /* An ask that names no namespace sends none, and the plane's default applies (K1601 (5)); a run always names one (R4). */
   let url = `${PLANE_ORIGIN}/?op=${op}${store == null ? "" : `&store=${encodeURIComponent(store)}`}`;
   for (const [k, v] of Object.entries(query || {}))
     if (v != null && v !== "") url += `&${k}=${encodeURIComponent(String(v))}`;
+  /** @type {{[name: string]: string}} */
   const headers = credential ? { authorization: `Bearer ${credential}` } : {};
+  const plane = env.PLANE;
   let res;
   try {
-    res = await env.PLANE.fetch(url, body == null ? { headers } : {
+    /* With no binding, the read of its `fetch` throws as it always did, and that is a silence (REC-52). */
+    if (plane === undefined) throw new TypeError("Cannot read properties of undefined (reading 'fetch')");
+    res = await plane.fetch(url, body == null ? { headers } : {
       method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body),
     });
   } catch (e) {
-    return { reached: false, detail: String((e && e.message) || e).slice(0, 200) };
+    return { reached: false, detail: thrownSays(e).slice(0, 200) };
   }
+  /** @type {unknown} */
   let parsed = null;
   try { parsed = await res.json(); } catch { parsed = null; }
   if (parsed == null) return { reached: false, detail: localize("agent-worker.index.the_plane_answered_status_with", "the plane answered {status} with a body this member could not read as JSON", { status: String(res.status) }) };
   return { reached: true, status: res.status, body: parsed };
 }
 
+/** @param {{detail?: unknown} | null | undefined} silent @param {string} runId @returns {Response} */
 const modelSilent = (silent, runId) => refusal("MODEL_SILENT",
   localize("agent-worker.index.the_model_api_could_not", "the model API could not be reached, so no judgement was made at this step and the segment stopped. The run is resumable; nothing the table did before this step is lost."), 502,
   { run_id: runId, detail_from_model: silent?.detail ?? null });
 
+/** @param {{status?: unknown, type?: unknown, message?: unknown} | null | undefined} refused @param {string} runId @returns {Response} */
 const modelRefused = (refused, runId) => refusal("MODEL_REFUSED",
   localize("agent-worker.index.the_model_api_refused_the", "the model API refused the call, or the model declined, so no judgement was made at this step and the segment stopped. The API's own error type and status are beside this, unchanged."), 502,
   { run_id: runId, model_status: refused?.status ?? null, model_error: refused?.type ?? null,
     model_message: refused?.message ?? null });
 
+/** @param {{detail: string}} asked @returns {Response} */
 const planeSilent = (asked) => refusal("PLANE_SILENT",
   localize("agent-worker.index.the_plane_could_not_be", "the plane could not be reached, so this member knows nothing about the record and says so. A failure to answer is not an answer, and reporting one as the other would make this member's own fault read as a fact about the record."), 502, { detail_from_binding: asked.detail });
 
+/** @param {string} runId @param {string} store @param {{status: number, body: unknown}} asked @returns {Response} */
 const planeRefused = (runId, store, asked) =>
   json({ ok: false, reason: "PLANE_REFUSED", worker: "agent-worker", run_id: runId, store,
          detail: localize("agent-worker.index.the_plane_refused_this_members", "the plane refused this member's call under the credential it was handed. Its refusal is passed through exactly as the plane worded it."),
@@ -354,6 +427,27 @@ const STEPS_HOST = { askPlane, refusal, planeSilent, planeRefused, modelSilent, 
  *  `credentials`' (its R32, R55, the sign-in's `standing` use): this module refuses nothing of its own for a sign-in. */
 /** R71: a project's id as the account carries it, a short name and never a secret. */
 const PROJECT_ID_MAX = 200;
+/** @param {unknown} v @returns {v is Arrived} */
+const isArrived = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @returns {v is Level} */
+const isLevel = (v) => CASCADE_ORDER.some((l) => l === v);
+/** @param {unknown} v @returns {v is Kind} */
+const isKind = (v) => ACCOUNT_KINDS.some((k) => k === v);
+/** A list as it arrived, its entries not yet judged. @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** A field of a value as it arrived: `v?.[name]` for an object, else nothing. @param {unknown} v @param {string} name @returns {unknown} */
+const fieldOf = (v, name) => (isArrived(v) ? v[name] : undefined);
+/** R6's shape, judged field by field in this order: `account` as R6 admits it.
+ *  @param {Arrived} a @returns {a is Arrived & Account} */
+const isAccount = (a) => isKind(a.kind)
+      && isLevel(a.level) && LEVEL_KINDS[a.level].some((k) => k === a.kind)
+      && typeof a.member === "string" && !!a.member
+      && (a.level === "project"
+        ? !!(typeof a.project === "string" && a.project && a.project.length <= PROJECT_ID_MAX)
+        : a.project === undefined)
+      && !(a.kind === "signin" && ((a.secret !== undefined && a.secret !== null && typeof a.secret !== "string")
+        || (a.suggestions !== undefined && typeof a.suggestions !== "boolean")));
+/** @param {Arrived} body @returns {Promise<AccountOf>} */
 async function accountOf(body) {
   if (body.claude_accounts !== undefined)
     return { refusal: refusal("BAD_ACCOUNT",
@@ -361,14 +455,7 @@ async function accountOf(body) {
   const a = body.account;
   if (a === undefined || a === null)
     return { refusal: refusal("NO_ACCOUNT", word("refusal.NO_ACCOUNT"), 409, { capability: "unavailable" }) };
-  if (typeof a !== "object" || Array.isArray(a) || !ACCOUNT_KINDS.includes(a.kind)
-      || !CASCADE_ORDER.includes(a.level) || !LEVEL_KINDS[a.level].includes(a.kind)
-      || typeof a.member !== "string" || !a.member
-      || (a.level === "project"
-        ? !(typeof a.project === "string" && a.project && a.project.length <= PROJECT_ID_MAX)
-        : a.project !== undefined)
-      || (a.kind === "signin" && ((a.secret !== undefined && a.secret !== null && typeof a.secret !== "string")
-        || (a.suggestions !== undefined && typeof a.suggestions !== "boolean"))))
+  if (!isArrived(a) || !isAccount(a))
     return { refusal: refusal("BAD_ACCOUNT",
       localize("agent-worker.index.account_is_the_account_that", "account is the account that serves the member's act: {shape}, kind one of {kinds}, level one of {levels} (the team's account an API key only), and member the member whose act it serves; a project's account names its project, and no other does; a signin account is the member's own, its secret the token held for that member, and its suggestions switch, when sent, is true or false. What arrived is not one, and this member judges only what it is handed.", { shape: "{kind, level, secret, member}", kinds: ACCOUNT_KINDS.join(", "), levels: CASCADE_ORDER.join(", ") }),
       400, { field: "account" }) };
@@ -377,23 +464,35 @@ async function accountOf(body) {
   if (a.kind === "signin" && !(typeof a.secret === "string" && a.secret.length > 0))
     return { refusal: refusal("SIGNIN_NOT_HELD", word("refusal.SIGNIN_NOT_HELD"), 409, { capability: "unavailable" }) };
   const cascade = await resolveClaudeCascade(a);
-  if (!cascade.available)
+  if (cascade.available === false)
     return { refusal: refusal(CASCADE_NO_ACCOUNT, cascade.detail, 409,
       { capability: "unavailable", levels: cascade.levels }) };
   return { account: a, cascade };
 }
 
+/** R33, for a call past R6: the token of the account `accountOf` admitted, which R32 judged available; it reads a
+ *  null token's `reference` as it always did, so a call it never serves throws as before.
+ *  @param {unknown} account @returns {Promise<CascadeToken>} */
+async function admittedToken(account) {
+  const token = await cascadeToken(account);
+  if (token === null) throw new TypeError("Cannot read properties of null (reading 'reference')");
+  return token;
+}
+
+/** @param {Request} req @param {Env} env @returns {Promise<Response>} */
 async function handleRun(req, env) {
   if (typeof env.PLANE?.fetch !== "function")
     return refusal("PLANE_NOT_CONFIGURED",
       localize("agent-worker.index.this_member_reaches_the_record", "this member reaches the record only through the plane service binding, and the binding is absent. It holds no store binding and no credential of its own, so with no plane there is nothing it can do and nothing it could pretend to have done."), 503);
 
-  const body = await req.json().catch(() => null);
-  if (body == null)
+  const got = await req.json().catch(() => null);
+  if (got == null)
     return refusal("BAD_BODY", localize("agent-worker.index.the_request_body_could_not", "the request body could not be read as JSON."), 400);
+  /* A body that is no object names no run: its fields read as absent, and R3 refuses it, as reading them always did. */
+  const body = isArrived(got) ? got : {};
 
   const checked = await checkRun(body, env);
-  if (checked.refusal) return checked.refusal;
+  if ("refusal" in checked) return checked.refusal;
   const { runId, store, credential } = checked;
 
   /* THE ROUND TRIP. One op, non-mutating, under the credential we were handed.
@@ -409,7 +508,7 @@ async function handleRun(req, env) {
   /* A plane REFUSAL is passed through UNCHANGED — its code, its check number and
      its canned translation are the plane's, and re-wording them here is the
      thirteen-surfaces drift DEC-49's guard exists to close. */
-  if (asked.status !== 200 || asked.body?.ok !== true)
+  if (asked.status !== 200 || fieldOf(asked.body, "ok") !== true)
     return json({ ok: false, reason: "PLANE_REFUSED", worker: "agent-worker",
                   run_id: runId, store,
                   detail: localize("agent-worker.index.the_plane_refused_this_members_2", "the plane refused this member's call under the credential it was handed. Its refusal is passed through exactly as the plane worded it."),
@@ -418,7 +517,7 @@ async function handleRun(req, env) {
   /* R110: past R1–R8's checks and before any segment, write or model call (the run stays as it was). A segment whose
      caller supplies the judgements (the stubbed path) takes no model turn and reaches no runner (R28, R58), so there is
      nothing for the gate to hold back. */
-  const blocked = Array.isArray(body.judgements) ? null : await assistantReady(env, checked.account);
+  const blocked = isList(body.judgements) ? null : await assistantReady(env, checked.account);
   if (blocked) return blocked;
 
   /* R91 — THE SEGMENT OUTLIVES ITS CALLER. With the segment driver bound, the segment is handed to the run's own
@@ -432,9 +531,9 @@ async function handleRun(req, env) {
     } catch (e) {
       /* Before any step: no segment started, so nothing is written for it (R10, R57). */
       return refusal("SEGMENT_THREW", localize("agent-worker.index.the_segment_could_not_be", "the segment could not be started for an error of this member's own; the run stays as it was and is resumable."), 500,
-        { run_id: runId, detail_from_worker: String((e && e.message) || e).slice(0, 200) });
+        { run_id: runId, detail_from_worker: thrownSays(e).slice(0, 200) });
     }
-    if (!before.ready) return before.response;
+    if (!("ready" in before)) return before.response;
     let res;
     try {
       const stub = env.SEGMENTS.get(env.SEGMENTS.idFromName(runId));
@@ -446,7 +545,7 @@ async function handleRun(req, env) {
         body: JSON.stringify({ body, whoami: asked.body }) });
     } catch (e) {
       return refusal("SEGMENT_NOT_ACCEPTED",
-        localize("agent-worker.index.the_segment_driver_could_not", "the segment driver could not be reached, so no segment was started and the run stays as it was; it is resumable."), 502, { run_id: runId, detail_from_binding: String((e && e.message) || e).slice(0, 200) });
+        localize("agent-worker.index.the_segment_driver_could_not", "the segment driver could not be reached, so no segment was started and the run stays as it was; it is resumable."), 502, { run_id: runId, detail_from_binding: thrownSays(e).slice(0, 200) });
     }
     if (res.status === 202) return json({ accepted: true, run_id: runId }, 202);
     return res;
@@ -456,6 +555,7 @@ async function handleRun(req, env) {
 
 /** R2–R7 — the body's own checks, before any plane call: `{refusal}` or the segment's inputs. Pure but for the
  *  account's judgement (R32). */
+/** @param {Arrived} body @param {Env} env @returns {Promise<{refusal: Response} | Checked>} */
 async function checkRun(body, env) {
   const runId = typeof body.run_id === "string" ? body.run_id : "";
   const store = typeof body.store === "string" ? body.store : "";
@@ -487,7 +587,7 @@ async function checkRun(body, env) {
 
   /* R6, R32, R57 (K1502, K1503) — THE MEMBER'S OWN ACCOUNT, JUDGED BEFORE ANY PLANE CALL IS SPENT ON THIS RUN. */
   const acct = await accountOf(body);
-  if (acct.refusal) return { refusal: acct.refusal };
+  if ("refusal" in acct) return { refusal: acct.refusal };
   const { account, cascade } = acct;
 
   /* R7: a positive number, else 120 — `Number(x) || 120` let a negative setting become the bound. */
@@ -512,16 +612,24 @@ async function checkRun(body, env) {
  *  end even when nobody is left to read the answer. `deadline` is the segment's wall bound, when it has one. `beforeEnd` (R93)
  *  is called once the segment's end is known and before that tick is sent: the driver marks the segment not running there,
  *  so the next segment the plane dispatches from inside the tick (ai-runs R84) is accepted. */
+/**
+ * @param {Env} env @param {Checked} checked @param {Arrived} body @param {unknown} whoami @param {Traced} traced
+ * @param {number | null} [deadline] @param {(() => void) | null} [beforeEnd] @returns {Promise<Response>}
+ */
 async function runSegment(env, checked, body, whoami, traced, deadline = null, beforeEnd = null) {
   const { runId, store, credential } = checked;
+  /** @type {SegmentRan} */
   let answer;
   try {
-    answer = await segmentAnswer(env, checked, body, whoami, traced, deadline);
+    const ran = await segmentAnswer(env, checked, body, whoami, traced, deadline);
+    /* Not a preflight, so the segment ran and answered (R91). */
+    if ("ready" in ran) throw new TypeError("a segment answered as a preflight");
+    answer = ran;
   } catch (e) {
     /* An error is a segment's end whenever it came, the run having been handed to this segment. */
     answer = { response: refusal("SEGMENT_THREW",
       localize("agent-worker.index.the_segment_stopped_on_an", "the segment stopped on an error of this member's own, so it ended where it stood; what it already logged and wrote stays, and the plane is told the segment ended."), 500,
-      { run_id: runId, detail_from_worker: String((e && e.message) || e).slice(0, 200) }),
+      { run_id: runId, detail_from_worker: thrownSays(e).slice(0, 200) }),
       end: { by: SEGMENT_END_BY.error, done: false, refusals: [], error: "SEGMENT_THREW" } };
   }
   if (beforeEnd) await beforeEnd();
@@ -533,9 +641,17 @@ async function runSegment(env, checked, body, whoami, traced, deadline = null, b
 }
 
 /** R91: the codes of R28's `refusals`, each named once, in order. */
-const refusalCodes = (list) => [...new Set((list || []).map((r) => r && (r.code ?? r.reason))
-  .filter((c) => typeof c === "string" && c))];
+/** @param {unknown} c @returns {c is string} */
+const isCode = (c) => typeof c === "string" && c !== "";
+/** @param {unknown} list @returns {string[]} */
+const refusalCodes = (list) => [...new Set((isList(list) ? list : []).map((r) => (isArrived(r) ? (r.code ?? r.reason) : undefined))
+  .filter(isCode))];
 
+/**
+ * @param {Env} env @param {Checked} checked @param {Arrived} body @param {unknown} whoami @param {Traced} traced
+ * @param {number | null} deadline @param {boolean} [preflight] the segment's checks only, before it is handed on (R91)
+ * @returns {Promise<SegmentRan | {ready: true}>}
+ */
 async function segmentAnswer(env, checked, body, whoami, traced, deadline, preflight = false) {
   const { runId, store, credential, account, cascade, bound, requested } = checked;
   const progress = { started: false };
@@ -553,15 +669,15 @@ async function segmentAnswer(env, checked, body, whoami, traced, deadline, prefl
      turns reach `agent-runner` through the Container Durable Object binding (R35), passed as it is bound. */
   const bytesBound = Number(env.MAX_SEGMENT_BYTES) > 0 ? Number(env.MAX_SEGMENT_BYTES) : DEFAULT_MAX_SEGMENT_BYTES;
   const meter = segmentMeter({ turnsBound: requested, bytesBound });
-  const modelMode = !Array.isArray(body.judgements);
+  const modelMode = !isList(body.judgements);
   const model = modelMode
-    ? modelHalf({ reference: (await cascadeToken(account)).reference, runner: remoteOf(env), meter,
+    ? modelHalf({ reference: (await admittedToken(account)).reference, runner: remoteOf(env), meter,
                   suggestions: account.suggestions, traced })
     : null;
 
   const drive = await driveHarness(STEPS_HOST, env, {
     runId, store, credential, account, model, preflight,
-    judgements: Array.isArray(body.judgements) ? body.judgements : [],
+    judgements: isList(body.judgements) ? body.judgements : [],
     maxSteps: Number(body.max_steps) > 0 ? Math.min(Number(body.max_steps), MAX_STEPS) : MAX_STEPS,
     deadline, progress,
   });
@@ -642,9 +758,9 @@ async function segmentAnswer(env, checked, body, whoami, traced, deadline, prefl
        and the namespace it confined the call to. Both are facts the plane
        decided; this member re-derives neither. */
     plane_says: {
-      token_class: whoami?.result?.tokenClass ?? whoami?.tokenClass ?? null,
-      store: whoami?.store ?? null,
-      session: whoami?.result?.session ?? null,
+      token_class: fieldOf(fieldOf(whoami, "result"), "tokenClass") ?? fieldOf(whoami, "tokenClass") ?? null,
+      store: fieldOf(whoami, "store") ?? null,
+      session: fieldOf(fieldOf(whoami, "result"), "session") ?? null,
     },
 
     /* AND THE PART THAT IS UNDETERMINED, STATED RATHER THAN GUESSED OR OMITTED.
@@ -660,7 +776,7 @@ async function segmentAnswer(env, checked, body, whoami, traced, deadline, prefl
     principal: null,
     principal_source: "UNPUBLISHED — no read op an ai credential may call states its own principal (D-199 (4))",
 
-    plane: { version: whoami?.version ?? null, op: "whoami" },
+    plane: { version: fieldOf(whoami, "version") ?? null, op: "whoami" },
     worker: { name: "agent-worker", version: env.VERSION || "0.0.0" },
   }) };
 }
@@ -670,6 +786,7 @@ async function segmentAnswer(env, checked, body, whoami, traced, deadline, prefl
    current while the sibling it calls is still serving the previous build, and
    that window is invisible to both. A verification must establish which build
    ANSWERED. This is how this member answers that question about itself. */
+/** @param {Env} env @returns {Promise<Response>} */
 async function handleVersion(env) {
   return json({ ok: true, name: "agent-worker", version: env.VERSION || "0.0.0", model_turns: MODEL_TURNS,
                 runner: (await remoteVersion(env)).answered });
@@ -681,6 +798,7 @@ async function handleVersion(env) {
  *  its `detail` the record's word (DEC-301; R64), `why` naming `absent`, `silent` or `unchecked`. An API-key account
  *  is unchanged (it never reaches `REMOTE`; K3347). Null when the call may go on. Made after R1–R8's shape checks and
  *  before any plane write, model call or segment, so a refused `/run` leaves its run as it was (R57). */
+/** @param {Env} env @param {{kind?: unknown, member?: unknown} | null | undefined} account @returns {Promise<Response | null>} */
 async function assistantReady(env, account) {
   if (account?.kind !== "signin") return null;
   const got = await remoteReady(env, account.member);
@@ -700,26 +818,38 @@ async function assistantReady(env, account) {
    segment bound and the plane dispatches the next (ai-runs R84), never as a killed handler. A second segment of a run
    whose segment is still held or running is refused `SEGMENT_RUNNING`: two would race the run's published state. */
 const DEFAULT_SEGMENT_WALL_MS = 10 * 60 * 1000;
+/** @param {Env} env @returns {env is Env & {SEGMENTS: SegmentNamespace}} */
 const segmentsBound = (env) => typeof env.SEGMENTS?.idFromName === "function" && typeof env.SEGMENTS?.get === "function";
+/** @param {Env} env @returns {number} */
 const segmentWallMs = (env) => (Number(env.MAX_SEGMENT_MS) > 0 ? Number(env.MAX_SEGMENT_MS) : DEFAULT_SEGMENT_WALL_MS);
 
 export class SegmentDriver {
-  constructor(state, env) { this.state = state; this.env = env; this.pending = null; this.running = false; }
+  /** @param {DurableState} state @param {Env} env */
+  constructor(state, env) {
+    this.state = state; this.env = env;
+    /** @type {{checked: Checked, body: Arrived, whoami: unknown, traced: Traced} | null} */
+    this.pending = null;
+    this.running = false;
+  }
 
+  /** @param {Request} req @returns {Promise<Response>} */
   async fetch(req) {
     if (this.pending || this.running)
       return refusal("SEGMENT_RUNNING",
         localize("agent-worker.index.a_segment_of_this_run", "a segment of this run is still running, so no second one was started; the plane is told when it ends."), 409);
     const got = await req.json().catch(() => null);
-    if (!got || typeof got.body !== "object" || got.body === null)
+    if (!isArrived(got) || typeof got.body !== "object" || got.body === null)
       return refusal("BAD_BODY", localize("agent-worker.index.the_request_body_could_not_2", "the request body could not be read as JSON."), 400);
-    const checked = await checkRun(got.body, this.env);
-    if (checked.refusal) return checked.refusal;
-    this.pending = { checked, body: got.body, whoami: got.whoami ?? null, traced: doorTrace(req) };
+    /* A body that is no object names no run: R3 refuses it, as reading its fields always did. */
+    const body = isArrived(got.body) ? got.body : {};
+    const checked = await checkRun(body, this.env);
+    if ("refusal" in checked) return checked.refusal;
+    this.pending = { checked, body, whoami: got.whoami ?? null, traced: doorTrace(req) };
     await this.state.storage.setAlarm(Date.now());
     return json({ accepted: true, run_id: checked.runId }, 202);
   }
 
+  /** @returns {Promise<void>} */
   async alarm() {
     const p = this.pending;
     this.pending = null;
@@ -742,17 +872,19 @@ export class SegmentDriver {
    answers `{ok: true, checked, version}`; `POST /check` with `{version}` records a pass (R111's `check` step makes it).
    Only the gate reads it (`remoteReady`); it is not a store of the record and writes nothing of it. */
 export class CheckRecord {
+  /** @param {DurableState} state */
   constructor(state) { this.state = state; }
 
+  /** @param {Request} req @returns {Promise<Response>} */
   async fetch(req) {
     if (new URL(req.url).pathname !== "/check") return refusal("UNKNOWN", localize("agent-worker.index.get_or_post_check_only", "GET or POST /check only."), 404);
     if (req.method === "GET") {
       const held = await this.state.storage.get("check");
-      return json({ ok: true, checked: !!held, version: held?.version ?? null });
+      return json({ ok: true, checked: !!held, version: fieldOf(held, "version") ?? null });
     }
     if (req.method === "POST") {
       const got = await req.json().catch(() => null);
-      if (!(got && typeof got.version === "string" && got.version && got.version.length <= 200))
+      if (!(isArrived(got) && typeof got.version === "string" && got.version && got.version.length <= 200))
         return refusal("BAD_BODY", localize("agent-worker.index.a_check_is_recorded_with", "a check is recorded with the version it passed at: a non-empty string."), 400);
       await this.state.storage.put("check", { version: got.version, at: Date.now() });
       return json({ ok: true });
@@ -763,7 +895,7 @@ export class CheckRecord {
 
 /* R54, R59 — what `/ask` (ask.mjs) and `/draft` (draft.mjs) use of this shell: one route to the plane, one refusal
    helper, one account judgement. */
-const ASK_DEPS = { refusal, json, askPlane, planeAnswer, publishedPack, accountOf, cascadeToken, modelHalf,
+const ASK_DEPS = { refusal, json, askPlane, planeAnswer, publishedPack, accountOf, cascadeToken: admittedToken, modelHalf,
                    loadableLayers, loadLayer, converse, segmentMeter, NAMESPACES, DEFAULT_MAX_SEGMENT_BYTES,
                    assistantReady };
 
@@ -774,6 +906,7 @@ const MODEL_TURNS = "run through agent-model exactly when the Claude account tha
   + "draft (/draft) or transcription (/transcribe) has turns to run; a segment whose caller supplies the judgements runs none";
 
 export default {
+  /** @param {Request} req @param {Env} env @returns {Promise<Response>} */
   async fetch(req, env) {
     const url = new URL(req.url);
     const path = url.pathname.replace(/^\/+/, "");
