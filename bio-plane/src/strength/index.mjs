@@ -124,7 +124,9 @@ export { STRENGTH_SCHEMA, STRENGTH_EXEMPT_TABLES, STRENGTH_PURGED_TABLES, STRENG
    name this module's callers use. */
 export { BASIS_VERSION_LEGS_MAX as VERSION_LEGS_MAX } from "../basis-versions/index.mjs";
 
-/** @import { Grade, AxisAnswer, NamedMember, GroundAnswer, AnotherGroups } from "./arithmetic.mjs" */
+/** @import { AxisAnswer, NamedMember, GroundAnswer, AnotherGroups } from "./arithmetic.mjs" */
+/** @import { Inherited, Stopped, Derived, Anonymous } from "./method.mjs" */
+/** @import { TargetKind } from "./legs.mjs" */
 /** @import { RecordCore, HeldRow, TableEntry } from "../record-core/index.mjs" */
 /** @import { Membership, ViewerGate, NoSuchProjectRefusal, NotTheOwnerRefusal, RowRefusal } from "../membership/index.mjs" */
 /** @import { LegEarning, LegEarningHost, LegCap } from "../leg-earning/index.mjs" */
@@ -200,25 +202,14 @@ export { BASIS_VERSION_LEGS_MAX as VERSION_LEGS_MAX } from "../basis-versions/in
 /* The walk's kinds. */
 /** @typedef {{ readonly [id: string]: string }} Levels R29, R34: the credit level stated for each observation or capture */
 /** @typedef {Readonly<Record<string, AxisAnswer>>} Pair R1–R5: one answer per axis of `STRENGTH_AXES`, never composed (`method.mjs`'s `levelPair`) */
-/**
- * What an inheriting leg contributes (R2, R33): its target's pair (`another_groups` naming another group's finding), or
- * why the walk could not finish it.
- * @typedef {{ pair: object, from: unknown, another_groups?: AnotherGroups, stopped?: undefined }
- *   | { stopped: string, unknown?: boolean, pair?: undefined, from?: undefined, another_groups?: undefined }} Inherited
- */
-/** @typedef {{ grade: unknown, why: string, stopped?: undefined } | { stopped: string, grade?: undefined, why?: undefined }} Derived R36, R38: a derived leg's capture grade and why, or why it is unknown */
+/** @typedef {(Derived & { why: string }) | Stopped} DerivedGrade R36, R38: a derived leg's capture grade and why, or why it is unknown (`method.mjs`'s `Derived`, `Stopped`) */
 /**
  * One walk's context: the capture ceilings (R1), the levels (R29, R34), the edition of each ref read (R33), whether the
  * top level is the inquiry's own basis, and the derived legs' grades, memoised.
  * @typedef {{ captureBounds: CaptureBounds | null, levels: Levels | null, refs: Map<unknown, number | null>,
- *   ownTop: boolean, derived?: Map<unknown, Derived> }} WalkCtx
+ *   ownTop: boolean, derived?: Map<unknown, DerivedGrade> }} WalkCtx
  */
 /** @typedef {{ observation: boolean, author: string | null }} Observation R29: whether a target is an authored observation, and its author (never answered) */
-/**
- * R29, R30, R34: the method's judgement of one leg credited anonymously.
- * @typedef {{ kind: string, level: string, capture?: string, corroborated: boolean,
- *   by: Array<{ ord: unknown, target_id: unknown }> }} Anonymity
- */
 /** @typedef {{ set: ReadonlySet<string>, complete: boolean }} ProvenanceRead R30, R34: a bundle's own provenance, as R12's reading answers it */
 
 /* The pair over a version's kinds (R7–R10). */
@@ -309,7 +300,7 @@ export { BASIS_VERSION_LEGS_MAX as VERSION_LEGS_MAX } from "../basis-versions/in
  * R35: one leg as `recomputePair` reads it.
  * @typedef {{ target: unknown, kind: string, role: unknown, grade: unknown, grade_axis: unknown, grade_source: unknown,
  *   ground: unknown, origins: string[], origins_complete: boolean, captures: Array<SqlValue | undefined>,
- *   author_key?: string, undetermined?: string, answer?: object | undefined, target_edition?: number,
+ *   author_key?: string, undetermined?: string, answer?: object | null | undefined, target_edition?: number,
  *   another_groups?: AnotherGroups | undefined }} GradingFact
  */
 /** @typedef {FindingHead & { method: string, levels?: Levels, legs: GradingFact[], wrote: false, out_of_view?: true }} GradingFactsOk R35 */
@@ -371,13 +362,13 @@ export { BASIS_VERSION_LEGS_MAX as VERSION_LEGS_MAX } from "../basis-versions/in
 /** @typedef {StrengthPair | Refused} StrengthAnswer `strengthOf`'s answer */
 /**
  * R6: a ground's answer with every member the viewer may not see withheld whole, the counts gone when anything was.
- * @typedef {{ ground?: unknown, state: string, grade: Grade | null, weakest?: NamedMember | null | undefined, load_bearing?: number,
+ * @typedef {{ ground?: unknown, state: string, grade: unknown, weakest?: NamedMember | null | undefined, load_bearing?: number,
  *   population?: number, not_load_bearing: NamedMember[], undetermined_at?: NamedMember[] }} RedactedGround
  */
 /**
  * R6: an axis's answer with every member the viewer may not see withheld whole, in the members and the prose, the
  * counts gone when anything was, and `out_of_view` saying only that something was (DEC-36).
- * @typedef {{ axis: string, state: string, grade: Grade | null, determined: boolean, weakest?: NamedMember | null | undefined,
+ * @typedef {{ axis: string, state: string, grade: unknown, determined: boolean, weakest?: NamedMember | null | undefined,
  *   load_bearing?: number, population?: number, not_load_bearing: NamedMember[], depth_bound: number, detail: string,
  *   undetermined_at?: NamedMember[], grounds?: RedactedGround[], cutting?: NamedMember[],
  *   out_of_view?: boolean }} RedactedAxis
@@ -393,10 +384,10 @@ export { BASIS_VERSION_LEGS_MAX as VERSION_LEGS_MAX } from "../basis-versions/in
 /** @typedef {GatedPair | Refused | NoSuchBundle | NotAnInquiry} InquiryStrengthAnswer */
 /** @typedef {{ ok: false, reason: string, limit: number, detail: string }} BadIds R44: ids that are not a list of record ids */
 /** @typedef {{ ok: true, results: { [id: string]: InquiryStrengthAnswer } } | BadIds | Refused} InquiryStrengthManyAnswer R44 */
-/** @typedef {{ grade: Grade | null, state: string }} CachedAxis R13: one axis as the cache holds it */
+/** @typedef {{ grade: unknown, state: string }} CachedAxis R13: one axis as the cache holds it */
 /** @typedef {{ capture: CachedAxis, connection: CachedAxis, pair: StrengthPair }} CacheEntry R13: the pair the cache holds for an inquiry, beside the pair it was taken from */
 /** @typedef {{ capture: { grade: SqlValue | undefined, state: SqlValue | undefined }, connection: { grade: SqlValue | undefined, state: SqlValue | undefined } }} CachedPair R13: the row the cache wrote */
-/** @typedef {{ bundle_id: string, capture_grade: Grade | null, capture_state: string, connection_grade: Grade | null, connection_state: string }} CacheRow R39: one row of `strength_cache`, as its rebuild computes it */
+/** @typedef {{ bundle_id: string, capture_grade: unknown, capture_state: string, connection_grade: unknown, connection_state: string }} CacheRow R39: one row of `strength_cache`, as its rebuild computes it */
 
 /* The providers this module reads, each as the reads it makes of it (a test may hand in its own). */
 /** @typedef {{ readonly version?: string } | null | undefined} CurrentRead basis-versions R11: the reading a project stands on */
@@ -971,7 +962,7 @@ export class Strength {
 
   /* A leg's kind as the walk reads it (R2, R33, R36–R38): another group's finding by its reference, an occurrence by
      its reference, a question by its type, a calculation or a held standard by its id, else a document. */
-  /** @param {Leg | Row} leg @returns {string} */
+  /** @param {Leg | Row} leg @returns {TargetKind} */
   static #kindOf(leg) { return legKind(leg); }
 
   /* R33: the edition a leg on another group's finding names: the leg's own `target_edition` when it carries one, else,
@@ -1006,7 +997,7 @@ export class Strength {
      it, read as an inquiry leg's target answer with nothing walked past it, or why it cannot be read. An acceptance
      withdrawn since changes nothing: the edition's grades stand as published. The read is a record fact, so no viewer
      narrows it (R6 withholds afterwards). */
-  /** @param {string} bundleId @param {Leg} leg @param {WalkCtx | null} ctx @param {boolean} authored @returns {Inherited} */
+  /** @param {string} bundleId @param {Leg} leg @param {WalkCtx | null} ctx @param {boolean} authored @returns {Inherited | Stopped} */
   #importedAnswer(bundleId, leg, ctx, authored) {
     const edition = this.#editionOf(bundleId, leg, authored);
     if (ctx && ctx.refs) ctx.refs.set(leg.target_id, edition);
@@ -1019,7 +1010,7 @@ export class Strength {
       return { stopped: word("strength.stopped.leg_rests_group_finding_read"), unknown: true };
     if (!f || typeof f !== "object")
       return { stopped: word("strength.stopped.leg_rests_group_finding_group", { edition }), unknown: true };
-    return { pair: f.pair && typeof f.pair === "object" ? f.pair : {}, from: leg.target_id,
+    return { pair: isObject(f.pair) ? f.pair : {}, from: leg.target_id,
              another_groups: { group: f.group ?? null, case: f.case ?? null, edition: f.edition ?? edition,
                                finding: f.finding ?? null } };
   }
@@ -1079,10 +1070,10 @@ export class Strength {
   }
 
   /* R36, R38: a derived leg's capture grade, `{grade, why}`, or `{stopped: why}`; memoised for one walk. */
-  /** @param {Leg | Row} leg @param {WalkCtx | null} [ctx] @returns {Derived} */
+  /** @param {Leg | Row} leg @param {WalkCtx | null} [ctx] @returns {DerivedGrade} */
   #derive(leg, ctx = null) {
-    /** @type {Map<unknown, Derived>} */
-    const memo = ctx ? (ctx.derived ||= new Map(/** @type {Array<[unknown, Derived]>} */ ([]))) : new Map(/** @type {Array<[unknown, Derived]>} */ ([]));
+    /** @type {Map<unknown, DerivedGrade>} */
+    const memo = ctx ? (ctx.derived ||= new Map(/** @type {Array<[unknown, DerivedGrade]>} */ ([]))) : new Map(/** @type {Array<[unknown, DerivedGrade]>} */ ([]));
     let d = memo.get(leg.target_id);
     if (!d) {
       d = Strength.#kindOf(leg) === "calculation" ? this.#deriveCalculation(leg.target_id)
@@ -1108,7 +1099,7 @@ export class Strength {
      facts, calculations R9); recipe arithmetic weakens nothing; a value another program computed is unknown until its
      agreement is measured; the method is named beside the grade, never graded. Not accepted, an input that cannot be
      read, or no facts at all: unknown, with why. */
-  /** @param {unknown} id @returns {Derived} */
+  /** @param {unknown} id @returns {DerivedGrade} */
   #deriveCalculation(id) {
     const f = this.#calcFacts(id);
     if (!f) return { stopped: word("strength.stopped.grade_facts_read", { id }) };
@@ -1138,10 +1129,10 @@ export class Strength {
   /* R38 (K1447 (i); leg-earning R9): an occurrence's derivation (the source in force, the trigger date, the due date
      and the level searched, `duties` R9), graded at the weaker of the source's text at its version (its capture ceiling,
      leg-earning R8) and the trigger date's attestation (`events`); the state is named beside it, never grading it. */
-  /** @param {unknown} ref @returns {Derived} */
+  /** @param {unknown} ref @returns {DerivedGrade} */
   #deriveOccurrence(ref) {
     const parts = parseOccurrenceRef(ref);
-    /** @param {string} why @returns {Derived} */
+    /** @param {string} why @returns {DerivedGrade} */
     const unknown = (why) => ({ stopped: word("strength.stopped.leg_rests_unknown", { ref, why }) });
     const d = this.duties;
     if (!parts || !d) return unknown(word("strength.unknown.obligation_read"));
@@ -1231,12 +1222,12 @@ export class Strength {
      withholds a leg the viewer may not see from bearing anything out. Empty when no levels were given. Writes nothing;
      names no author. */
   /** @param {ReadonlyArray<Leg>} legs @param {Levels | null} levels @param {CaptureBounds | null} captureBounds
-   *  @param {(id: unknown) => boolean} [seen] @returns {Map<number, Anonymity>} */
+   *  @param {(id: unknown) => boolean} [seen] @returns {Map<number, Anonymous>} */
   #anonymousOf(legs, levels, captureBounds, seen = () => true) {
-    if (!levels) return new Map(/** @type {Array<[number, Anonymity]>} */ ([]));
+    if (!levels) return new Map(/** @type {Array<[number, Anonymous]>} */ ([]));
     const observed = this.#observationReader();
     const origins = new Map(/** @type {Array<[unknown, ProvenanceRead]>} */ ([]));
-    const captures = new Map(/** @type {Array<[unknown, Array<SqlValue | undefined>]>} */ ([]));
+    const captures = new Map(/** @type {Array<[unknown, string[]]>} */ ([]));
     return anonymityOf(legs, levels, {
       kindOf: (/** @type {Leg} */ l) => {
         const k = Strength.#kindOf(l);
@@ -1252,7 +1243,7 @@ export class Strength {
       capturesOf: (/** @type {Leg} */ l) => {
         if (!captures.has(l.target_id))
           captures.set(l.target_id, this.#rows(`SELECT capture_sha FROM register WHERE bundle_id=? ORDER BY capture_sha`,
-                                               l.target_id).map((r) => r.capture_sha));
+                                               l.target_id).flatMap((r) => (typeof r.capture_sha === "string" ? [r.capture_sha] : [])));
         return captures.get(l.target_id);
       },
       seen: (/** @type {Leg} */ l) => seen(l.target_id),
