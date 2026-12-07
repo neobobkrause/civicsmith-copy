@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 5330,
+      "bytes": 5434,
       "header": null,
-      "lines": 50,
+      "lines": 51,
       "last_section": null,
       "homes": [
         {
@@ -302,78 +302,83 @@
           "key": "process/decisions/arch.md§host facilities that modules tests use arch host"
         },
         {
-          "subject": "The declared-operations checks in op-grades' tests — arch/the-declared-operations-checks-in-op-grades-tests.md",
+          "subject": "test-support's helpers reach out as tests do —",
           "line": 36,
+          "key": "process/decisions/arch.md§test support s helpers reach out as tests"
+        },
+        {
+          "subject": "The declared-operations checks in op-grades' tests — arch/the-declared-operations-checks-in-op-grades-tests.md",
+          "line": 37,
           "key": "process/decisions/arch.md§the declared operations checks in op grades tests"
         },
         {
           "subject": "Language facilities the tool leaves unclassified — arch/language-facilities-the-tool-leaves-unclassified.md",
-          "line": 37,
+          "line": 38,
           "key": "process/decisions/arch.md§language facilities the tool leaves unclassified arch language"
         },
         {
           "subject": "The fleet workers are boundary modules; build and",
-          "line": 38,
+          "line": 39,
           "key": "process/decisions/arch.md§the fleet workers are boundary modules build and"
         },
         {
           "subject": "The OCR engine's vendor glue — arch/the-ocr-engine-s-vendor-glue.md",
-          "line": 39,
+          "line": 40,
           "key": "process/decisions/arch.md§the ocr engine s vendor glue arch the"
         },
         {
           "subject": "The clock, randomness, fetch and locale data in",
-          "line": 40,
+          "line": 41,
           "key": "process/decisions/arch.md§the clock randomness fetch and locale data in"
         },
         {
           "subject": "Formats a module reads by its own requirements",
-          "line": 41,
+          "line": 42,
           "key": "process/decisions/arch.md§formats a module reads by its own requirements"
         },
         {
           "subject": "The test sandbox's temporary folder — arch/the-test-sandbox-s-temporary-folder.md",
-          "line": 42,
+          "line": 43,
           "key": "process/decisions/arch.md§the test sandbox s temporary folder arch the"
         },
         {
           "subject": "docprofile states its callers' own kinds — arch/docprofile-states-its-callers-own-kinds.md",
-          "line": 43,
+          "line": 44,
           "key": "process/decisions/arch.md§docprofile states its callers own kinds arch docprofile"
         },
         {
           "subject": "membership states record-core's own kinds — arch/membership-states-record-core-s-own-kinds.md",
-          "line": 44,
+          "line": 45,
           "key": "process/decisions/arch.md§membership states record core s own kinds arch"
         },
         {
           "subject": "acquisition states its callers' own kinds (ownHosts, renderAdmit.cap,",
-          "line": 45,
+          "line": 46,
           "key": "process/decisions/arch.md§acquisition states its callers own kinds ownhosts renderadmit"
         },
         {
           "subject": "Further providers state their own code (civil-time, id-spaces,",
-          "line": 46,
+          "line": 47,
           "key": "process/decisions/arch.md§further providers state their own code civil time"
         },
         {
           "subject": "Unknown values a module reads from its own",
-          "line": 47,
+          "line": 48,
           "key": "process/decisions/arch.md§unknown values a module reads from its own"
         },
         {
           "subject": "A user states the host its providers accept",
-          "line": 48,
+          "line": 49,
           "key": "process/decisions/arch.md§a user states the host its providers accept"
         },
         {
           "subject": "A conversion leaves unstated what a provider cannot",
-          "line": 49,
+          "line": 50,
           "key": "process/decisions/arch.md§a conversion leaves unstated what a provider cannot"
         },
         {
           "subject": "inquiry's tests pinned to inquiry-grammar's old wording —",
-          "line": 50,
+          "line": 51,
           "key": "process/decisions/arch.md§inquiry s tests pinned to inquiry grammar s"
         }
       ]
@@ -775,6 +780,22 @@
           "subject": "Test helpers other modules import",
           "line": 1,
           "key": "Test helpers other modules import"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/test-support-s-helpers-reach-out-as-tests-do.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 972,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "test-support's helpers reach out as tests do",
+          "line": 1,
+          "key": "test-support's helpers reach out as tests do"
         }
       ]
     },
