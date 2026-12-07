@@ -22,6 +22,7 @@ import { basisVersionFindings, BASIS_VERSION_CHECKS, SUFFICIENCY_UNCLAIMED, SUFF
          isSufficiencyUnclaimed } from "../../../src/basis-versions/index.mjs";
 import { MACHINE_STAMP_PREFIXES, ACTOR_CLASSES, NON_MEMBER_AUTHORS, isMachineIdentity } from "../../../src/record-grammar/index.mjs";
 /** @import { BlockInput } from "./fixture.mjs" */
+/** @import { StepRefusal } from "../../../src/promotion/index.mjs" */
 /** @import { FrontMap, FrontValue, Finding } from "../../../src/record-grammar/frontmatter.mjs" */
 
 const T = "2026-09-27T00:00:00Z";
@@ -87,7 +88,11 @@ test("R6: at a promotion, a refused asserter (two-part SUFFICIENCY_UNCLAIMED, a 
     const r = w.inquiry(Q, block(b));
     assert.equal(r.ok, false, label);
     assert.equal(r.reason, "BASIS_VERSION_REFUSED", label);
-    assert.deepEqual(r.findings.map((f) => [f.check, f.code, f.translation]), Array(n).fill([...UNASSERTED, tr]), label);
+    /* promotion states the step's refusal it relays as a StepRefusal (members unknown); it is this module's
+       BASIS_VERSION_REFUSED, whose findings each carry a check, a code and a translation */
+    const findings = /** @type {{check: string, code: string | undefined, translation: string | undefined}[]} */ (
+      /** @type {StepRefusal} */ (r).findings);
+    assert.deepEqual(findings.map((f) => [f.check, f.code, f.translation]), Array(n).fill([...UNASSERTED, tr]), label);
     assert.ok(typeof tr === "string" && tr.length > 20);
     assert.equal(w.record.head(Q), null, `${label}: nothing written`);
     assert.equal(w.row(`SELECT COUNT(*) AS n FROM inquiry_basis_versions WHERE bundle_id=?`, Q)?.n, 0, `${label}: nothing projected`);

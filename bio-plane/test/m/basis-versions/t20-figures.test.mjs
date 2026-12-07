@@ -13,8 +13,9 @@ import { hiddenBundles } from "../../../src/membership/index.mjs";
 import { recordCoreOps } from "../../../src/record-core/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 
-/** @import { Row, SqlValue } from "../../../src/record-core/index.mjs" */
+/** @import { Row, SqlValue, SqlHandle } from "../../../src/record-core/index.mjs" */
 /** @import { World } from "./fixture.mjs" */
+/** @import { BasisVersionsDeps } from "../../../src/basis-versions/index.mjs" */
 /** A value node:sqlite binds. @typedef {null | number | bigint | string | Uint8Array} SqlInput */
 
 /** The bundles a caller may not see, as SQL with its bindings. @typedef {{readonly sql: string, readonly args: readonly unknown[]}} HidSql */
@@ -154,7 +155,11 @@ test("R47 a NULL key names no bundle, so hid never drops its row; it writes noth
   const bind = (a) => a.map((v) => { if (!isInput(v)) throw new TypeError("node:sqlite binds no such value"); return v; });
   /** @type {TestSql} */
   const sql = { exec: (q, ...a) => { const st = db.prepare(q); return st.columns().length ? st.all(...bind(a)) : (st.run(...bind(a)), []); } };
-  const bv = new BasisVersions({ storage: { sql } });
+  /* this test's path (migrate, counts) reads only the storage: the other modules BasisVersionsDeps states are left out
+     on purpose, so the storage alone, unchanged, is stated as the deps */
+  /** @type {{readonly sql: SqlHandle}} */
+  const storage = { sql };
+  const bv = new BasisVersions(/** @type {BasisVersionsDeps} */ ({ storage }));
   bv.migrate();
   db.exec(`INSERT INTO bundles VALUES ('INQ-1','inquiry','Q',NULL)`);
   for (const id of ["INQ-1", null]) {
