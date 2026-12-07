@@ -142,6 +142,30 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
  * @property {string | null} target_json
  * @property {string | null} question
  */
+/** A stated period, each bound a calendar date or null (R1). @typedef {{from: string | null, to: string | null}} Period */
+/**
+ * The copy as a declaration holds it (R19, R36): the declared or the source's copy status, the source's, whether one
+ * was declared, and what the copy says of itself.
+ * @typedef {Object} CopyAnswer
+ * @property {unknown} copy
+ * @property {string} source_copy
+ * @property {boolean} declared
+ * @property {string} [says]
+ * @property {{says: unknown, extent: string}} [claimed]
+ * @property {string} [claim_differs]
+ */
+/**
+ * What R1's checks have settled when T35's fields are asked (R33, R36–R42, R47).
+ * @typedef {Object} DeclareBase
+ * @property {string} cite
+ * @property {string} kind
+ * @property {string} issuer
+ * @property {string[]} texts
+ * @property {Period} period
+ * @property {string | null} supersedes
+ * @property {unknown} viewer
+ * @property {CopyAnswer} copy
+ */
 
 export { STANDARDS_CHECKS, REFUSAL_WORDS } from "./checks.mjs";
 export { STANDARDS_SCHEMA, STANDARDS_TABLES } from "./schema.mjs";
@@ -199,6 +223,9 @@ const ADOPT_KEYS = Object.freeze([...DECLARE_KEYS, "proposal"]);
 /* R50: the fields of `inForceThroughRecord`. */
 const THROUGH_KEYS = Object.freeze(["standard", "through", "source", "reason", "author", "viewer"]);
 
+/** The `ok` of a private step's answer when nothing was refused, kept the literal `true` so a caller's `ok === false`
+ *  test tells the answer from a refusal. @type {true} */
+const OK = true;
 /** @param {unknown} v @returns {string} */
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 /** @param {unknown} v @returns {v is Obj} */
@@ -227,7 +254,7 @@ const reasonFault = (reason) =>
   : [...reason].length > REASON_MAX ? `carries a reason of ${[...reason].length} characters, over the ${REASON_MAX} kept`
   : null;
 
-/** R1, R7: a calendar date, `YYYY-MM-DD`, that exists. @param {unknown} v @returns {boolean} */
+/** R1, R7: a calendar date, `YYYY-MM-DD`, that exists. @param {unknown} v @returns {v is string} */
 export function isDate(v) {
   if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
   const d = new Date(`${v}T00:00:00Z`);
@@ -461,7 +488,8 @@ export class Standards {
   #declareRefusal(a) {
     const cite = str(a.cite);
     if (!cite || cite.length > CITE_MAX) return refuseNoCite(cite.length);
-    if (!STANDARD_KINDS.includes(a.kind)) return refuseKindUnknown(a.kind);
+    const kind = typeof a.kind === "string" ? a.kind : "";
+    if (!STANDARD_KINDS.includes(kind)) return refuseKindUnknown(a.kind);
     const issuer = str(a.issuer);
     /* DEC-49 REGION is-standard-issuer */
     if (!issuer)
@@ -499,12 +527,12 @@ export class Standards {
     const viewer = a.viewer ?? null;
     const law = this.#lawFields(a, cite, texts, period, viewer);
     if (law.ok === false) return law;
-    const t35 = this.#t35Fields(a, { cite, kind: a.kind, issuer, texts, period, supersedes, viewer, copy: law.fields.copy });
+    const t35 = this.#t35Fields(a, { cite, kind, issuer, texts, period, supersedes, viewer, copy: law.fields.copy });
     if (t35.ok === false) return t35;
     /* R52, R53: after every refusal R1 lists, before anything is written */
-    const heard = this.#commitmentRefusal(a.kind, heldAs.held, texts, heldAs.detail);
+    const heard = this.#commitmentRefusal(kind, heldAs.held, texts, heldAs.detail);
     if (heard) return heard;
-    return { ok: true, fields: { cite, kind: a.kind, issuer, reason: a.reason, texts, period, supersedes, held: heldAs.held,
+    return { ok: OK, fields: { cite, kind, issuer, reason: a.reason, texts, period, supersedes, held: heldAs.held,
                                  held_detail: heldAs.detail, ...law.fields, ...t35.fields } };
   }
 
@@ -514,7 +542,7 @@ export class Standards {
   /** @param {Obj} a */
   #heldFields(a) {
     const viewer = a.viewer ?? null;
-    const held = a.held == null || a.held === "" ? "text" : a.held;
+    const held = a.held == null || a.held === "" ? "text" : typeof a.held === "string" ? a.held : "";
     if (!HELD_STATES.includes(held))
       return refuseFieldInvalid("held", `is one of ${HELD_STATES.join(", ")}`);
     if (held === "text") {
@@ -529,7 +557,7 @@ export class Standards {
       /* END DEC-49 REGION is-standard-text */
       const unresolved = this.#unresolvedText(texts.ids, viewer);
       if (unresolved) return refuseTextUnresolved(unresolved);
-      return { ok: true, held, texts: texts.ids, detail: null };
+      return { ok: OK, held, texts: texts.ids, detail: null };
     }
     const named = a.text != null && !(Array.isArray(a.text) && !a.text.length) && a.text !== "";
     /* DEC-49 REGION is-held-text */
@@ -538,24 +566,29 @@ export class Standards {
     /* END DEC-49 REGION is-held-text */
     if (held === "cited") {
       const c = a.cited_by;
-      const ok = isObj(c) && Object.keys(c).every((k) => k === "captureSha" || k === "extent") && typeof c.captureSha === "string"
-        && isObj(c.extent) ? this.#extentRow(c.captureSha, c.extent, viewer) : null;
+      const cited = isObj(c) && Object.keys(c).every((k) => k === "captureSha" || k === "extent") && typeof c.captureSha === "string"
+        && isObj(c.extent) ? { captureSha: c.captureSha, extent: c.extent } : null;
+      const ok = cited ? this.#extentRow(cited.captureSha, cited.extent, viewer) : null;
       /* DEC-49 REGION is-cited-by-held */
-      if (!ok)
+      if (!ok || !cited)
         return refusal("STANDARD_CITED_BY_MISSING", localize("standards.index.cited_by_names_where_cited", "a standard held cited names where it is cited: cited_by {captureSha, extent}, a passage of a held capture you may see. Nothing was written."));
       /* END DEC-49 REGION is-cited-by-held */
-      return { ok: true, held, texts: [], detail: { captureSha: c.captureSha.trim().toLowerCase(), extent: c.extent,
+      return { ok: OK, held, texts: [], detail: { captureSha: cited.captureSha.trim().toLowerCase(), extent: cited.extent,
                                                     content_id: ok.content_id, bundle_id: ok.bundle_id } };
     }
     const sr = a.search;
+    /** @param {unknown} p */
     const placeOk = (p) => (typeof p === "string" && p.trim() && [...p].length <= PLACE_MAX)
       || (isObj(p) && Object.keys(p).every((k) => k === "captureSha" || k === "extent") && typeof p.captureSha === "string"
           && isObj(p.extent) && !!this.#extentRow(p.captureSha, p.extent, viewer));
-    const searchOk = isObj(sr) && Object.keys(sr).every((k) => ["places", "request", "answer"].includes(k))
-      && Array.isArray(sr.places) && sr.places.length > 0 && sr.places.length <= PLACES_MAX && sr.places.every(placeOk)
-      && (sr.request == null || (typeof sr.request === "string" && sr.request.trim() && sr.request.length <= ACT_MAX))
-      && (sr.answer == null || (isObj(sr.answer) && typeof sr.answer.captureSha === "string" && isObj(sr.answer.extent)
-                                && !!this.#extentRow(sr.answer.captureSha, sr.answer.extent, viewer)));
+    const search = isObj(sr) ? sr : null;
+    /** @type {unknown[] | null} */
+    const places = search && Array.isArray(search.places) ? search.places : null;
+    const searchOk = !!search && Object.keys(search).every((k) => ["places", "request", "answer"].includes(k))
+      && !!places && places.length > 0 && places.length <= PLACES_MAX && places.every(placeOk)
+      && (search.request == null || (typeof search.request === "string" && search.request.trim() && search.request.length <= ACT_MAX))
+      && (search.answer == null || (isObj(search.answer) && typeof search.answer.captureSha === "string" && isObj(search.answer.extent)
+                                && !!this.#extentRow(search.answer.captureSha, search.answer.extent, viewer)));
     /* DEC-49 REGION is-search-stated */
     if (!searchOk)
       return refusal("STANDARD_SEARCH_MISSING", "a standard looked for and not found names the searches made: search "
@@ -563,11 +596,17 @@ export class Standards {
                      + `${PLACE_MAX} characters) or held captures of the page searched, request a records request's reference, `
                      + "answer a held passage of its reply. Nothing was written.", { max_places: PLACES_MAX });
     /* END DEC-49 REGION is-search-stated */
-    return { ok: true, held, texts: [], detail: {
-      places: sr.places.map((p) => (typeof p === "string" ? p.trim()
-                                     : { captureSha: p.captureSha.trim().toLowerCase(), extent: p.extent })),
-      request: sr.request == null ? null : sr.request.trim(),
-      answer: sr.answer == null ? null : { captureSha: sr.answer.captureSha.trim().toLowerCase(), extent: sr.answer.extent } } };
+    /* each is as `searchOk` found it: a place a string or a held capture's extent, a request null or a string, an
+       answer null or a held capture's extent */
+    const request = search && typeof search.request === "string" ? search.request : null;
+    const answer = search && isObj(search.answer) && typeof search.answer.captureSha === "string"
+      ? { captureSha: search.answer.captureSha, extent: search.answer.extent } : null;
+    return { ok: OK, held, texts: [], detail: {
+      places: (places || []).map((p) => (typeof p === "string" ? p.trim()
+                                     : isObj(p) && typeof p.captureSha === "string"
+                                       ? { captureSha: p.captureSha.trim().toLowerCase(), extent: p.extent } : null)),
+      request: request === null ? null : request.trim(),
+      answer: answer === null ? null : { captureSha: answer.captureSha.trim().toLowerCase(), extent: answer.extent } } };
   }
 
   /* ===================================================================== *
@@ -692,7 +731,7 @@ export class Standards {
 
   /* R33, R36–R42, R47: the fields T35 adds, each asked in R1's order (family, copy, versions, designation and issuer,
      access, target, the question); `{ok: true, fields}` when none is refused. Each refusal writes nothing. */
-  /** @param {Obj} a @param {unknown} f */
+  /** @param {Obj} a @param {DeclareBase} f */
   #t35Fields(a, f) {
     const fam = this.#familyField(a, f.cite);
     if (fam.ok === false) return fam;
@@ -708,13 +747,13 @@ export class Standards {
     if (tgt.ok === false) return tgt;
     const qn = this.#questionField(a);
     if (qn.ok === false) return qn;
-    return { ok: true, fields: { family: fam.family, copy: copy.copy, ...ver.fields, ...des.fields, access: acc.access,
+    return { ok: OK, fields: { family: fam.family, copy: copy.copy, ...ver.fields, ...des.fields, access: acc.access,
                                  target: tgt.target, question: qn.question, sight: this.#sightOf(f.kind, f.texts) } };
   }
 
   /* R33: the family, from the cite's series reading (`id-spaces.recogniseSeries` over the active view), a declared one
      kept as declared with the difference stated; a declared key/series pair no active profile holds is refused. */
-  /** @param {Obj} a @param {unknown} cite */
+  /** @param {Obj} a @param {string} cite */
   #familyField(a, cite) {
     const { view, why } = this.#view();
     let recognised = null;
@@ -725,9 +764,9 @@ export class Standards {
     const read = recognised ? { key: recognised.key, series: recognised.series,
                                 number: recognised.normal ?? recognised.number } : null;
     if (a.family == null) {
-      if (read) return { ok: true, recognised, family: { state: "matched", ...read, family_key: familyKey(read),
+      if (read) return { ok: OK, recognised, family: { state: "matched", ...read, family_key: familyKey(read),
                                                          label: recognised.label ?? null } };
-      return { ok: true, recognised, family: { state: "undetermined", key: null, family_key: null,
+      return { ok: OK, recognised, family: { state: "undetermined", key: null, family_key: null,
         why: view ? word("standards.why.citation_matches_series")
                   : why } };
     }
@@ -746,12 +785,12 @@ export class Standards {
     const fam = { key: d.key.trim(), series: d.series.trim(), number: d.number.trim() };
     const differs = read && (read.key !== fam.key || read.series !== fam.series || read.number !== fam.number)
       ? { differs: { read, says: word("standards.says.recorded_declared_citation", { key: String(read.key), series: String(read.series), number: String(read.number) }) } } : {};
-    return { ok: true, recognised, family: { state: "declared", ...fam, family_key: familyKey(fam),
+    return { ok: OK, recognised, family: { state: "declared", ...fam, family_key: familyKey(fam),
                                              label: held.series.label ?? null, ...differs } };
   }
 
   /* R19, R36: the copy as the member declares it, and what the copy says of itself, held apart, never merged. */
-  /** @param {Obj} a @param {unknown} f */
+  /** @param {Obj} a @param {DeclareBase} f */
   #copyFields(a, f) {
     const bad = (detail, extra) => {
       /* DEC-49 REGION is-copy-known */
@@ -772,17 +811,18 @@ export class Standards {
       /* END DEC-49 REGION is-copy-claim-cited */
       claimed = { says: c.says, extent: ext };
     }
+    /** @type {CopyAnswer} */
     const copy = { ...f.copy };
     if (claimed) {
       copy.claimed = claimed;
       if (claimed.says !== copy.copy)
         copy.claim_differs = word("standards.copy_says_recorded", { says: String(claimed.says), copy: String(copy.copy) });
     }
-    return { ok: true, copy };
+    return { ok: OK, copy };
   }
 
   /* R38: a version read from two captures, overrides, and where the standard's force comes from. */
-  /** @param {Obj} a @param {unknown} f */
+  /** @param {Obj} a @param {DeclareBase} f */
   #versionFields(a, f) {
     const fields = { version_basis: null, overrides: [], force_source: null };
     if (a.version_basis != null) {
@@ -826,12 +866,12 @@ export class Standards {
       /* END DEC-49 REGION is-force-source */
       fields.force_source = { kind: fs.kind, citation: fs.citation.trim() };
     }
-    return { ok: true, fields };
+    return { ok: OK, fields };
   }
 
   /* R38: two held captures of one address whose texts differ, the version they bound named by `supersedes`. The period's
      start is the band after the earlier capture's retrieval and on or before the later's, never an enactment date. */
-  /** @param {unknown} v @param {unknown} f */
+  /** @param {unknown} v @param {DeclareBase} f */
   #versionBasis(v, f) {
     if (!isObj(v) || Object.keys(v).some((k) => k !== "captures") || !Array.isArray(v.captures) || v.captures.length !== 2
         || !v.captures.every((c) => typeof c === "string" && /^[0-9a-f]{64}$/.test(c.trim().toLowerCase())))
@@ -848,7 +888,7 @@ export class Standards {
     const pair = pairs.find((p) => Date.parse(p.after) < Date.parse(p.through));
     if (!pair) return { ok: false, why: pairs.length ? word("standards.why.earlier_capture_retrieved")
                                                      : word("standards.why.two_captures_held") };
-    return { ok: true, basis: { captures: [e, l], address: pair.address, after: pair.after, through: pair.through,
+    return { ok: OK, basis: { captures: [e, l], address: pair.address, after: pair.after, through: pair.through,
                                 says: localize("standards.index.period_starts_after_captures", "the period starts after the earlier capture and on or before the later one: it rests on the captures, never on an enactment date") } };
   }
 
@@ -865,7 +905,7 @@ export class Standards {
 
   /* R39: designation and edition as the cite reads them, a declared one kept as declared with the difference stated;
      the issuer may be a registered entity. An edition is never defaulted. */
-  /** @param {Obj} a @param {unknown} f @param {unknown} recognised */
+  /** @param {Obj} a @param {DeclareBase} f @param {unknown} recognised */
   #designationFields(a, f, recognised) {
     const read = { designation: recognised ? `${recognised.label ? `${recognised.label} ` : ""}${recognised.normal ?? recognised.number}` : null,
                    edition: recognised && typeof recognised.edition === "string" ? recognised.edition : null };
@@ -887,7 +927,7 @@ export class Standards {
       if (!e) return noSuchEntity(f.issuer, { field: "issuer" });
       issuerEntity = f.issuer;
     }
-    return { ok: true, fields: { designation: out.designation, edition: out.edition, issuer_entity: issuerEntity } };
+    return { ok: OK, fields: { designation: out.designation, edition: out.edition, issuer_entity: issuerEntity } };
   }
 
   /* An entity the viewer may read (`entities.readEntity`), or null. */
@@ -900,7 +940,7 @@ export class Standards {
   }
 
   /* R41: access; a reading-room or paywalled standard takes text only from a capture a member made by their own act. */
-  /** @param {Obj} a @param {unknown} f */
+  /** @param {Obj} a @param {DeclareBase} f */
   #accessFields(a, f) {
     if (a.access != null && !ACCESS_STATES.includes(a.access)) {
       /* DEC-49 REGION is-access-known */
@@ -919,7 +959,7 @@ export class Standards {
                          + "their own act. Nothing was written.", { content_id: String(id).slice(0, 80) });
         /* END DEC-49 REGION is-text-member-captured */
       }
-    return { ok: true, access };
+    return { ok: OK, access };
   }
 
   /* R41: whether a member (never a machine credential) captured these bytes by their own act (`capture`'s actors). */
@@ -936,9 +976,9 @@ export class Standards {
   }
 
   /* R42: a target of a commitment, policy or standard: metric, threshold, period and definition. */
-  /** @param {Obj} a @param {unknown} f */
+  /** @param {Obj} a @param {DeclareBase} f */
   #targetField(a, f) {
-    if (a.target == null) return { ok: true, target: null };
+    if (a.target == null) return { ok: OK, target: null };
     const bad = (field, why) => {
       /* DEC-49 REGION is-target-form */
       return refusal("TARGET_INVALID", `a target's ${field} ${why}. Nothing was written.`, { field });
@@ -973,7 +1013,7 @@ export class Standards {
     const d = t.definition;
     if (d !== "none" && !(typeof d === "string" && this.#heldFor(d, f.viewer)))
       return bad("definition", "is the passage of the body's own definition of the metric, or \"none\"");
-    return { ok: true, target: { metric: { words: m.words.trim(), content_id: m.content_id.trim() },
+    return { ok: OK, target: { metric: { words: m.words.trim(), content_id: m.content_id.trim() },
                                  threshold: { comparator: th.comparator, value: `${fig.sign === "-" ? "-" : ""}${fig.value}`, unit: th.unit.trim(),
                                               as_read: th.value },
                                  period, definition: d === "none" ? "none" : d.trim(),
@@ -983,14 +1023,14 @@ export class Standards {
   /* R47: the question beside a declaration, an inquiry's bundle the author may see. */
   /** @param {Obj} a */
   #questionField(a) {
-    if (a.question == null || a.question === "") return { ok: true, question: null };
+    if (a.question == null || a.question === "") return { ok: OK, question: null };
     const q = typeof a.question === "string" ? a.question.trim() : "";
     const b = q ? this.#one(`SELECT object_type FROM bundles WHERE bundle_id=?`, q) : null;
     /* DEC-49 REGION is-question-held */
     if (!b || b.object_type !== "inquiry" || !this.membership.inSight(q, str(a.author)))
       return refusal("QUESTION_NOT_HELD", localize("standards.index.no_question_your_teams_record", "no question your team's record holds that you may see answers to that id. Nothing was written."), { question: q.slice(0, 80) || null });
     /* END DEC-49 REGION is-question-held */
-    return { ok: true, question: q };
+    return { ok: OK, question: q };
   }
 
   /* R37: a policy whose text is filed in a project's bundle is held with that bundle's sight; any other, group. */
@@ -1025,7 +1065,7 @@ export class Standards {
   /* R18, R19: where the standard sits in its law, each field checked, in the order R18–R19 name them; `{ok: true,
      fields}` when none is malformed. The instrument key is composed, never typed: a declared one must be the key the
      profiles compose. */
-  /** @param {Obj} a @param {unknown} cite @param {string[]} texts @param {unknown} period @param {unknown} viewer */
+  /** @param {Obj} a @param {string} cite @param {string[]} texts @param {Period} period @param {unknown} viewer */
   #lawFields(a, cite, texts, period, viewer) {
     const { view } = this.#view();
     const key = instrumentKey({ cite, view });
@@ -1060,6 +1100,7 @@ export class Standards {
     const sourceCopyIs = m ? sourceCopy(view, m.entry) : "undetermined";
     /* R36: the declared copy's form is asked in R36's place (#copyFields), after the family (R1's order) */
     const copy = a.copy ?? sourceCopyIs;
+    /** @type {CopyAnswer} */
     const copyAnswer = { copy, source_copy: sourceCopyIs, declared: a.copy != null,
                          ...(a.copy != null && a.copy !== sourceCopyIs
                            ? { says: word("standards.says.recorded_declared_matched_source", { source_copy_is: String(sourceCopyIs) }) } : {}) };
@@ -1091,7 +1132,7 @@ export class Standards {
         } else return bad("period_basis", localize("standards.index.side_is_held_passage", "'s {side} is a held passage {passage: content id} or an enactment event {event: EVT-…, edge: start or end}", { side }));
       }
     }
-    return { ok: true, fields: { instrument: key, portion, requires, copy: copyAnswer, current_through: currentThrough,
+    return { ok: OK, fields: { instrument: key, portion, requires, copy: copyAnswer, current_through: currentThrough,
                                  period_basis: periodBasis } };
   }
 
@@ -2830,7 +2871,7 @@ function textIds(v) {
 }
 
 /* R1: `{from, to}`, each a date or null (absent is null); the period with nulls, or null when invalid. */
-/** @param {unknown} p */
+/** @param {unknown} p @returns {Period | null} */
 function periodOf(p) {
   if (p === undefined || p === null) return { from: null, to: null };
   if (!isObj(p) || Object.keys(p).some((k) => k !== "from" && k !== "to")) return null;
