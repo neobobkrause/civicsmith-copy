@@ -531,7 +531,7 @@ section("R72 (T46) · a sign-in transcribes: the picture relayed to the member's
 
 section("R79 (T46) · the test-instance label: on /ask's last answer event, and beside every /draft task's draft");
 {
-  const ASK_LABEL = untestedLabel("ask");
+  const ASK_LABEL = must(untestedLabel("ask"));
   const DRAFT_LABEL = untestedLabel("draft:own_words");
   /** @param {{[field: string]: unknown}} extra */
   const ask = (extra) => drive("ask", { question: "Who held the seat?", grant: GRANT, account: KEY, ...extra });
@@ -541,6 +541,7 @@ section("R79 (T46) · the test-instance label: on /ask's last answer event, and 
   t("R79: and on no other event", must(a.lines).slice(0, -1).some((l) => "untested" in l), false);
   const plain = await ask({});
   t("R79 (control): without it, the answer event carries no untested", [last(plain)?.event, "untested" in (last(plain) || {})], ["answer", false]);
+  /** @type {[string, {task: unknown, told?: string}][]} */
   const drafts = [
     ["writinghelp", { task: { op: "writinghelp", act: "noteadd", field: "text" }, told: "the clerk said no" }],
     ["translationdraft", { task: { op: "translationdraft", direction: "to_english", language: "es",

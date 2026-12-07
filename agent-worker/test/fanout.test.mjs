@@ -104,6 +104,9 @@ const field = (v, k) => (v !== null && typeof v === "object" && !Array.isArray(v
 
 /** The ops this member declares, by name. */
 const OPS_BY_NAME = new Map(Object.entries(PLANE_OPS));
+/* Left unstated: agent-harness states takeReports' answer as JSON and citedAddresses' argument as reports, and its own
+   promise that a malformed collection is no crash takes any value; these reads wait on agent-harness. */
+const unstated = (v) => v;
 
 let pass = 0, fail = 0;
 /** @param {string} label @param {unknown} got @param {unknown} want */
@@ -435,7 +438,7 @@ console.log("\n--- A4 · THE FAN-IN: a refused return is NAMED, and never become
     emptyLevelCandidates({ reports: returns, scope: SCOPE }, "INQ-1").map((k) => k.level).includes("content"), true);
 
   console.log("\n  -- the addresses the parent will re-read --");
-  t("they come off the reports, in order", citedAddresses(taken), ["bundle:b1"]);
+  t("they come off the reports, in order", citedAddresses(unstated(taken)), ["bundle:b1"]);
   t("deduplicated, because re-reading one address twice buys nothing",
     citedAddresses([{ citations: [{ address: "a" }, { address: "a" }, { address: "b" }] }]), ["a", "b"]);
   t("and bounded, so a report cannot spend the parent's context on re-reads",
@@ -444,7 +447,7 @@ console.log("\n--- A4 · THE FAN-IN: a refused return is NAMED, and never become
   /** @type {WideReport[]} */
   const uncited = [{ level: "meaning" }];
   t("nothing cited means nothing re-read", citedAddresses(uncited), []);
-  t("and a malformed collection is not a crash", [citedAddresses(null), citedAddresses("x")], [[], []]);
+  t("and a malformed collection is not a crash", [citedAddresses(null), citedAddresses(unstated("x"))], [[], []]);
   t("takeReports over nothing is empty rather than an error",
     [takeReports(null).taken, takeReports(null).refused], [[], []]);
 }

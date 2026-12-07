@@ -7,7 +7,7 @@ import { aiRunsOps } from "../../bio-plane/src/ai-runs/index.mjs";
 import { captureRequestsOps } from "../../bio-plane/src/capture-requests/index.mjs";
 
 const HERE = new URL("http://owner.invalid/");
-/** @param {(runs: null, url: URL, body: null) => object} ops @returns {string[]} */
+/* Left unstated: an owner's op table is built from its own handle, which this read never makes (it names the keys). */
 const declared = (ops) => Object.keys(ops(null, HERE, null));
 export const AI_RUNS_DECLARES = declared(aiRunsOps);
 export const CAPTURE_REQUESTS_DECLARES = declared(captureRequestsOps);

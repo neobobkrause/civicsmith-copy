@@ -179,7 +179,8 @@ import {
 /** A request this shell sends with a body. @typedef {{method: string, headers: HeaderList, body: string}} PostInit */
 /** A request to the plane, as this shell builds it (R60): a read with its headers only, or a write with its body.
  *  @typedef {{headers: HeaderList} | PostInit} PlaneInit */
-/** The plane's service binding (R35, R47). @typedef {{fetch: (url: string, init: PlaneInit) => Promise<Response>}} PlaneBinding */
+/** What the shell reads of the plane's answer: its status and its body as JSON (REC-52). @typedef {{status: number, json: () => Promise<unknown>}} PlaneResponse */
+/** The plane's service binding (R35, R47). @typedef {{fetch: (url: string, init: PlaneInit) => Promise<PlaneResponse>}} PlaneBinding */
 /** A run's segment driver, as its namespace hands it out (R91). @typedef {{fetch: (url: string, init: PostInit) => Promise<Response>}} SegmentStub */
 /** The segment drivers' namespace (R91). @typedef {{idFromName: (name: string) => unknown, get: (id: unknown) => SegmentStub}} SegmentNamespace */
 /**

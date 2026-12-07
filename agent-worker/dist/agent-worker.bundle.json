@@ -914,8 +914,8 @@
     },
     {
       "path": "src/index.mjs",
-      "bytes": 64879,
-      "sha256": "0d9d6b72bf1a213a9fefad254c6a58e7a75e9ea04ff8c9fd504161593374500d"
+      "bytes": 65049,
+      "sha256": "c58a026aa0f1b7a6901f38de0fe4201b2c2366f3414bca3bb17d420c1582cef4"
     },
     {
       "path": "src/ops.mjs",

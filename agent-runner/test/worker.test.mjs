@@ -11,7 +11,9 @@ import { parseJsonc } from '../../bio-plane/scripts/jsonc.mjs';
 const SUSPENDED = { skip: 'suspended while R35 holds: the class answers 410 and passes nothing to its container' };
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-const wrangler = () => parseJsonc(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8'), 'wrangler.jsonc');
+/* Left unstated: agent-runner's wrangler.jsonc is read by path (S5) until agent-runner offers a reader of it. */
+const unstated = (v) => v;
+const wrangler = () => unstated(parseJsonc(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8'), 'wrangler.jsonc'));
 
 /** A binding of agent-worker's wrangler.jsonc. @typedef {{name?: string, class_name?: string}} DoBinding */
 /** agent-worker's own wrangler.jsonc, as this test reads it. @typedef {{durable_objects: {bindings: DoBinding[]}}} AwWrangler */

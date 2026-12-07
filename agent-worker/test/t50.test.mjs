@@ -55,7 +55,7 @@ import { discoverMembers, buildMember } from "../../bio-plane/scripts/fleet-bund
 /** The env a drive binds. @typedef {Env & {RUNNER?: Hostile}} DriveEnv */
 /** How a drive is made. @typedef {Object} DriveOpts
  *  @property {PlaneCfg} [planeCfg] @property {ModelCfg} [modelCfg] @property {RemoteCfg} [remoteCfg] @property {RemoteOpts} [remoteGate]
- *  @property {Env} [env] @property {boolean} [noRemote] @property {string} [method] */
+ *  @property {DriveEnv} [env] @property {boolean} [noRemote] @property {string} [method] */
 /** A holding's document. @typedef {{record_id?: unknown, capture_sha?: unknown}} HeldDocument */
 /** A run's holdings. @typedef {{documents?: unknown, by_document?: HeldDocument[], undetermined?: unknown, undetermined_items?: {citation?: unknown}[], unchained_items?: unknown[]}} Holdings */
 /** The member's JSON answer, the fields this test reads. @typedef {Object} Answered
@@ -349,7 +349,9 @@ section("R109 · every path reaches a runner through REMOTE and never RUNNER");
   t("R109 (control): an apikey account is unchanged: the ask answers from the model API, with no REMOTE and no RUNNER",
     [api.status, last(api)?.event, api.model.length > 0, api.local], [200, "answer", true, []]);
   const member = discoverMembers().find((m) => m.name === "agent-worker");
-  const fresh = await buildMember(member);
+  const bundle = member?.bundle;
+  if (!member || !bundle) throw new TypeError("agent-worker declares a fleet-member.json with a bundle block");
+  const fresh = await buildMember({ ...member, bundle });
   const bundled = Buffer.from(fresh.bytes).toString("utf8");
   t("R109: a fresh build of the bundle names no RUNNER binding (env.RUNNER, a RUNNER key or declaration)",
     [/\.RUNNER\b(?!_)/.test(bundled), /["'`]RUNNER["'`]/.test(bundled), /\bREMOTE\b/.test(bundled)], [false, false, true]);
