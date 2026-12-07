@@ -47,6 +47,409 @@ import { CAPTURE_REQUEST_CHECKS, CAPTURE_SOURCE_CHECKS, CAPTURE_PURPOSES, CAPTUR
          uaModeOf, userAgentIsLegible } from "./checks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
+/** @import { RecordCore, Hid, JsonValue, OpsUrl } from "../record-core/index.mjs" */
+/** @import { ListenerRefused } from "../member-roster/index.mjs" */
+/** @import { ObservationLog } from "../observation-log/index.mjs" */
+/** @import { HostGovernor, GovernorEnv, GovernorOfOptions } from "../host-governor/index.mjs" */
+/** @import { CaptureCredentials, FetchCredential } from "../capture-sources/credentials.mjs" */
+/** @import { Steps } from "../steps/index.mjs" */
+/** @import { Standards, Refused as StandardsRefused } from "../standards/index.mjs" */
+/** @import { CheckRow, CaptureRequestCode } from "./checks.mjs" */
+
+/* ------------------------------------------------------------------ the kinds this module reads and answers */
+
+/** A column's value as SQL hands it back. @typedef {string | number | bigint | null} CrValue */
+/** A row as SQL answers it, before this module decodes its own tables. @typedef {{readonly [column: string]: CrValue}} Columns */
+/** The host's SQL handle, the part this module calls. @typedef {{readonly exec: (query: string, ...bindings: unknown[]) => Iterable<Columns, undefined, undefined>}} CrSql */
+/** The host's storage, the part this module reads (its SQL). @typedef {{readonly sql: CrSql}} CrStorage */
+/** What `captureRequestsOf` is handed: a Durable Object's state, whose `storage` holds the SQL handle. @typedef {{readonly storage: CrStorage}} CaptureRequestsHost */
+/** The instance's bindings, each by its name. @typedef {{readonly [binding: string]: unknown}} CaptureRequestsEnv */
+/** A caller's arguments, each read and judged here. @typedef {{readonly [name: string]: unknown}} Args */
+/** The promotion instance `promotionOf` answers. @typedef {ReturnType<typeof promotionOf>} Promotion */
+
+/**
+ * A row of `capture_requests` as this module's own table holds it (./schema.mjs).
+ * @typedef {Object} RequestRow
+ * @property {string} request
+ * @property {string | null} run
+ * @property {string | null} target
+ * @property {string} address
+ * @property {string} host
+ * @property {string} purpose
+ * @property {string} ua_mode
+ * @property {string} principal_plane
+ * @property {string | null} principal_claude
+ * @property {string} state requested | draining | captured | refused | expired
+ * @property {string | null} code
+ * @property {string | null} detail
+ * @property {string | null} capture_sha
+ * @property {number} attempts
+ * @property {string} requested_at
+ * @property {string} updated
+ * @property {string} expires
+ * @property {string | null} captured_at
+ * @property {string | null} lead_inquiry
+ * @property {string | null} run_woken_at
+ * @property {number} render 0 or 1
+ * @property {string | null} source_reason
+ * @property {string | null} sweep
+ * @property {number | null} co_archive 0, 1 or null
+ * @property {string | null} step
+ */
+/**
+ * A row of `records_requests` as this module's own table holds it.
+ * @typedef {Object} RecordsRow
+ * @property {string} request
+ * @property {string} standard
+ * @property {string} citation JSON
+ * @property {string} addressee JSON
+ * @property {string} opened_by
+ * @property {string} opened_at
+ * @property {string} state open | answered
+ * @property {string | null} answer
+ * @property {string | null} answer_capture
+ * @property {string | null} answer_note
+ * @property {string | null} answered_by
+ * @property {string | null} answered_at
+ */
+/**
+ * A row of `capture_request_platforms` as this module's own table holds it.
+ * @typedef {Object} PlatformRow
+ * @property {string} mark
+ * @property {string} host
+ * @property {string} kind
+ * @property {string} scope
+ * @property {string} marked_by
+ * @property {string} marked_at
+ * @property {string | null} withdrawn_at
+ * @property {string | null} withdrawn_by
+ */
+
+/**
+ * The fields of a request the attribution is composed from (R10): a stored row, or any part of one.
+ * @typedef {Object} AttributionFields
+ * @property {string | null} [run]
+ * @property {string | null} [target]
+ * @property {string | null} [principal_plane]
+ * @property {string | null} [principal_claude]
+ */
+/**
+ * R10, R56: the daemon's act at a member's own request: her stamp is its one principal.
+ * @typedef {{ok: true, actor: string, machine_attributed: true,
+ *            at_the_request_of: {member: string, inquiry: string | null, run?: undefined},
+ *            principals: {plane: string, claude?: undefined}, statement: string}} MemberAttribution
+ */
+/**
+ * R10: the daemon's act at a run's request: the run and both its principals.
+ * @typedef {{ok: true, actor: string, machine_attributed: true,
+ *            at_the_request_of: {run: string | null | undefined, inquiry: string | null | undefined, member?: undefined},
+ *            principals: {plane: string, claude: string}, statement: string}} RunAttribution
+ */
+/** R10: an attribution composed. @typedef {MemberAttribution | RunAttribution} Attributed */
+/**
+ * R10's attribution, or its refusal when it cannot state both principals.
+ * @typedef {Attributed | {ok: false, code: "CAPTURE_ATTRIBUTION_ONE_PRINCIPAL", plane: string | null, claude: string | null}} Attribution
+ */
+/**
+ * R6–R8, R56: a request written, or the standing one answered for the same key.
+ * @typedef {Object} CaptureRequestAnswer
+ * @property {true} ok
+ * @property {string} request
+ * @property {string | null} run
+ * @property {string | null} target
+ * @property {string} address
+ * @property {string} host
+ * @property {string} purpose
+ * @property {string} ua_mode
+ * @property {string | null} lead_inquiry
+ * @property {boolean} render
+ * @property {string | null} sweep
+ * @property {boolean | null} co_archive
+ * @property {string | null} step
+ * @property {string} state
+ * @property {boolean} requested
+ * @property {boolean} already
+ * @property {string} [requested_at]
+ * @property {string} [expires]
+ * @property {{plane: string, claude: string | null}} principals
+ * @property {string} [detail]
+ * @property {boolean | null} [drains] R56: whether a member's request will be drained
+ */
+/**
+ * One request as every read answers it (R24, R25, R40): its fields less the principals, and the attribution.
+ * @typedef {Object} RequestView
+ * @property {string} request
+ * @property {string | null} run
+ * @property {string | null} target
+ * @property {string} address
+ * @property {string} host
+ * @property {string} purpose
+ * @property {string} ua_mode
+ * @property {string} state
+ * @property {string | null} code
+ * @property {string | null} detail
+ * @property {string | null} capture_sha
+ * @property {number} attempts
+ * @property {string} requested_at
+ * @property {string} updated
+ * @property {string} expires
+ * @property {string | null} captured_at
+ * @property {string | null} lead_inquiry
+ * @property {string | null} run_woken_at
+ * @property {boolean} render
+ * @property {string | null} source_reason
+ * @property {string | null} sweep
+ * @property {boolean | null} co_archive
+ * @property {string | null} step
+ * @property {{state: string, content: string, code: string | null, check: string | null, translation: string | null} | null} render_deferral
+ * @property {Attribution} attribution
+ */
+/** R23, R26: a bounded read's page. @typedef {{count: number, limit: number, truncated: boolean, requests: RequestView[]}} RequestPage */
+/**
+ * R29: a run's outstanding requests and its completions not yet told to it, each bounded.
+ * @typedef {{run: string | null, outstanding: RequestView[], outstanding_truncated: boolean, completions: RequestView[],
+ *            completions_truncated: boolean}} RunWaits
+ */
+/**
+ * R51–R53: a records request as every answer gives it.
+ * @typedef {Object} RecordsEntry
+ * @property {string} request
+ * @property {string} standard
+ * @property {JsonValue} citation the JSON stored, parsed; null when it does not parse
+ * @property {JsonValue} addressee the JSON stored, parsed; null when it does not parse
+ * @property {string} opened_by
+ * @property {string} opened_at
+ * @property {string} state
+ * @property {string | null} answer
+ * @property {string | null} answer_capture
+ * @property {string | null} answer_note
+ * @property {string | null} answered_by
+ * @property {string | null} answered_at
+ */
+/**
+ * standards' R17 answer for a standard that answered nothing here, in its shape (no row of this module's).
+ * @typedef {{ok: false, reason: "NO_SUCH_STANDARD", code: "NO_SUCH_STANDARD", check: null, translation: null,
+ *            standard: string | null, detail: string}} StandardRefusal
+ */
+/**
+ * R46: a platform mark as every answer gives it.
+ * @typedef {{mark: string, host: string, kind: string, scope: string, marked_by: string, marked_at: string,
+ *            withdrawn_at: string | null, withdrawn_by: string | null}} MarkEntry
+ */
+/**
+ * R42: a request back in the queue, or its refusal (C-28.18, or R46's MEMBER_CAPTURE_ONLY).
+ * @typedef {(RowRefusal & Extra) | {ok: true, request: string, state: "requested", attempts: number, code: string | null,
+ *            source_reason: string | null, expires: string, detail: string}} ReturnOfRetry
+ */
+/** R51: a records request opened (or the open one), or why not. @typedef {(RowRefusal & Extra) | StandardsRefused | StandardRefusal | ({ok: true, already: boolean} & RecordsEntry)} ReturnOfOpen */
+/** R52: a records request's answer recorded, or why not. @typedef {(RowRefusal & Extra) | ({ok: true} & RecordsEntry)} ReturnOfAnswer */
+/** R46: a host marked (or its standing mark), or why not. @typedef {(RowRefusal & Extra) | {ok: true, already: boolean, mark: MarkEntry}} ReturnOfMark */
+/** R46: a mark withdrawn, none standing, or why not. @typedef {(RowRefusal & Extra) | {ok: true, already: true, host: string} | {ok: true, already: false, mark: MarkEntry}} ReturnOfUnmark */
+/** R40: the source's reason and whether it ends the request. @typedef {{reason: string, terminal: boolean}} SourceReason */
+/**
+ * R25: the reason a render was held, read off the family that minted its code.
+ * @typedef {{code: string | null, family: "C-83" | "C-28" | "C-108" | null, check: string | null, translation: string | null}} HoldReason
+ */
+/**
+ * A refusal this module answers: its code and row, its detail, and the fields its site carries beside them.
+ * @typedef {{ok: false, reason: string, code: string, check: string | null, translation: string | null, detail: string,
+ *            readonly [field: string]: unknown}} Refusal
+ */
+/**
+ * One of this module's own refusal rows, as its one site for the code answers it (DEC-49).
+ * @typedef {{ok: false, reason: CaptureRequestCode, code: CaptureRequestCode, check: string, translation: string, detail: string}} RowRefusal
+ */
+/** Fields a refusal's site carries beside its row. @typedef {{readonly [field: string]: unknown}} Extra */
+/**
+ * A drain verdict's refusal, terminal or holding (R13, R14): its code, detail, and whether the look is governed.
+ * @typedef {Object} DrainRefusal
+ * @property {false} ok
+ * @property {boolean} terminal
+ * @property {CaptureRequestCode} code
+ * @property {string} detail
+ * @property {string} [check]
+ * @property {string} [translation]
+ * @property {boolean} [governed]
+ * @property {string | null} [condition]
+ */
+/**
+ * The drain's conduct verdict that a request may be fetched (R14): the agent it carries, the attribution, and the sweep
+ * that admitted it with the sweep's scope.
+ * @typedef {Object} ConductPass
+ * @property {true} ok
+ * @property {string} ua
+ * @property {Attributed} attribution
+ * @property {string | null} [sweep]
+ * @property {string[]} [scope]
+ */
+/**
+ * R45: the sweep's answer, admitted with its scope or refused.
+ * @typedef {{ok: true, scope: string[]} | DrainRefusal} SweepAnswer
+ */
+/**
+ * What `settle` writes for a refusal or hold (R13).
+ * @typedef {Object} Settlement
+ * @property {boolean} terminal
+ * @property {string} code
+ * @property {string | null | undefined} check
+ * @property {string | null | undefined} translation
+ * @property {string} detail
+ * @property {boolean | undefined} governed
+ * @property {string | null | undefined} condition
+ * @property {string | null} [sourceReason]
+ * @property {{state: string, content: string} | null} [render]
+ * @property {string | null} [route]
+ * @property {boolean} [countAttempt]
+ * @property {SettledEntry[]} [into]
+ */
+/** A render's state as the drain and the reads answer it (R17, R18, R25). @typedef {{state: string, content: string}} RenderState */
+/**
+ * One refused or held row as the drain answers it (R13).
+ * @typedef {Object} SettledEntry
+ * @property {string} request
+ * @property {string} address
+ * @property {string} host
+ * @property {string} code
+ * @property {string | null} check
+ * @property {string | null} translation
+ * @property {string | null} source_reason
+ * @property {string} detail
+ * @property {RenderState} [render]
+ * @property {string} [route]
+ */
+/** @typedef {SettledEntry} DrainEntry */
+/**
+ * One row the drain released at its expiry (R20).
+ * @typedef {Object} ExpiredEntry
+ * @property {string} request
+ * @property {string} address
+ * @property {string} host
+ * @property {string | null} code
+ * @property {string | null} check
+ * @property {string | null} translation
+ * @property {string | null} source_reason
+ * @property {RenderState | null} render
+ * @property {string} expires
+ * @property {string} detail
+ */
+/**
+ * R38: a requested capture's promotion, or the promotion's refusal relayed.
+ * @typedef {{ok: true, bundle_id: string} | {ok: false, reason?: unknown, detail: string}} PromoteResult
+ */
+/**
+ * R55: a requested capture tied to its step, or why not.
+ * @typedef {{ok: true, step: string | null} | {ok: false, step: string | null, reason?: unknown, detail: string}} StepTie
+ */
+/**
+ * One row the drain captured (R15, R38, R39, R55).
+ * @typedef {Object} CapturedEntry
+ * @property {string} request
+ * @property {string} address
+ * @property {string | null} sha
+ * @property {string | null} grade
+ * @property {Attributed} attribution
+ * @property {boolean} already_held
+ * @property {PromoteResult} [promoted]
+ * @property {StepTie} [step_product]
+ */
+/**
+ * One tick's answer (R11–R22).
+ * @typedef {Object} DrainAnswer
+ * @property {boolean} configured
+ * @property {true} [busy]
+ * @property {unknown} actor
+ * @property {string} at
+ * @property {number} drained
+ * @property {CapturedEntry[]} captured
+ * @property {SettledEntry[]} refused
+ * @property {SettledEntry[]} held
+ * @property {ExpiredEntry[]} expired
+ * @property {number} remaining
+ * @property {string} [detail]
+ */
+/** R12 (N224): the scheduler's rank, answering the items reordered. @typedef {(items: object[], now: number) => unknown} RankFn */
+/**
+ * R15–R19: what one fire came back with: a filed capture, or why not.
+ * @typedef {{ok: true, sha: string | null | undefined, grade: string | null | undefined, existed: boolean, document: CapturedDocument | null,
+ *            sweepRefused?: undefined, renderCode?: undefined}
+ *   | {ok: false, reason: unknown, status: number | null, sweepRefused?: true, renderCode?: string | null, platform?: boolean,
+ *      renderState?: string | null, detail?: string | null}} Fired
+ */
+
+/**
+ * The register document `capture` files for a capture, the parts this module reads (capture R15, R38).
+ * @typedef {Object} CapturedDocument
+ * @property {string} [file]
+ * @property {string} [retrieved]
+ * @property {{sha256?: string, grade?: string, bytes?: number} | null} [capture]
+ * @property {BlobRef | null} [shell]
+ * @property {BlobRef[]} [parts]
+ */
+/** A file of a capture's register document (its primary, a render's shell, a streamed capture's parts). @typedef {{file?: unknown, sha256?: unknown, bytes?: unknown}} BlobRef */
+/**
+ * `capture`'s answer to the drain's fire, the parts this module reads.
+ * @typedef {Object} CaptureArmBody
+ * @property {unknown} [ok]
+ * @property {CapturedDocument | null} [document]
+ * @property {unknown} [existed]
+ * @property {unknown} [held]
+ * @property {unknown} [unchanged]
+ * @property {{sha256?: string} | null} [capture]
+ * @property {unknown} [reason]
+ * @property {unknown} [error]
+ * @property {unknown} [detail]
+ * @property {unknown} [status]
+ * @property {{state?: unknown} | null} [render]
+ */
+/**
+ * `capture`'s trusted in-process arm (K58) and its `captured-for` seam (its R83), as this module calls them.
+ * @typedef {Object} CaptureArm
+ * @property {(body: {}, opts: {cls: string, member: boolean, storeName: string, captureRequest: {readonly [field: string]: unknown}}) => Promise<{body?: CaptureArmBody | null, status?: unknown} | null | undefined>} acquire
+ * @property {(kind: string, module: string, read: (a: CapturedForArgs) => CapturedFor | null) => unknown} [registerReader]
+ */
+/**
+ * ai-runs' run sight (its R28): the run's facts a producer gates on, or null.
+ * @typedef {{runFor: (run: string, viewer: unknown) => {status?: unknown, principal_plane?: unknown, principal_claude?: unknown} | null | undefined}} RunSight
+ */
+/**
+ * R29's wait source, which ai-runs' wake reads (its R16, R17).
+ * @typedef {Object} WaitSource
+ * @property {() => number} tickMs
+ * @property {(iso: unknown, limit: unknown) => Array<{run: string, outstanding: number}>} holds
+ * @property {(limit: unknown) => string[]} woken
+ * @property {(run: unknown, limit: unknown) => Array<{request: string, state: string}>} completions
+ * @property {(requests: unknown, iso: string | null) => number} markWoken
+ */
+/** ai-runs' registration of a wait source (its R41). @typedef {{registerWaitSource: (module: string, source: WaitSource) => unknown}} WaitRegistry */
+/** inquiry's R44 read of the member agent recorded on an inquiry. @typedef {{memberUserAgent: (id: unknown) => unknown}} MemberAgents */
+/** R45: link-sweep's scope check, answered at once or as a promise. @typedef {(a: {sweep: string, locators: string[], run: string | null, target: string | null}) => unknown} SweepCheck */
+/** R44: a listener told after each request written. @typedef {(a: {request: string, run: string | null, expires: string}) => unknown} FiledListener */
+/** R48: what capture's `captured-for` reader is handed. @typedef {{captures?: unknown, viewer?: unknown, asks?: unknown, document?: unknown}} CapturedForArgs */
+/** R48: one question a document was captured for. @typedef {{question: string, asker: string | null, title: CrValue | null, visible: boolean, waiting: boolean}} CapturedForQuestion */
+/** R48: the questions a document was captured for. @typedef {{questions: CapturedForQuestion[]}} CapturedFor */
+
+/**
+ * What `captureRequestsOf` and the class are handed (see the class). Each module's instance on this storage, or a
+ * test's own.
+ * @typedef {Object} CaptureRequestsDeps
+ * @property {RecordCore} [record]
+ * @property {ObservationLog} [observations]
+ * @property {HostGovernor} [governor]
+ * @property {CaptureArm} [capture]
+ * @property {CaptureCredentials | null} [credentials]
+ * @property {RunSight} [runs]
+ * @property {CaptureRequestsEnv} [env]
+ * @property {(() => unknown) | null} [now]
+ * @property {string | (() => unknown) | null} [storeName]
+ * @property {(() => unknown) | null} [configured]
+ * @property {Promotion} [promotion]
+ * @property {readonly string[] | null} [order]
+ * @property {MemberAgents} [inquiry]
+ * @property {Standards | (() => Standards)} [standards]
+ * @property {Steps | (() => Steps) | null} [steps]
+ * @property {WaitRegistry | null} [aiRuns]
+ */
+
 export { CAPTURE_REQUEST_CHECKS, CAPTURE_SOURCE_CHECKS, CAPTURE_PURPOSES, CAPTURE_UA_MODES, CAPTURE_UA_MODE_ALIASES,
          uaModeOf, userAgentIsLegible };
 
@@ -96,12 +499,22 @@ export const RECORDS_GROUND_MAX = 1000;
 export const CAPTURE_REQUEST_ARRIVAL_KIND = "capture_request";
 /** R4: the fields that would make a request a capture. */
 export const CAPTURE_FIELDS = Object.freeze(["capture_sha", "sha256", "bytes", "content", "provenance_chain", "via", "retrieved"]);
+/* The three families' rows by code, for the reads that name a row by a code they were handed (R25, R17, R18). */
+/** @type {ReadonlyMap<string, CheckRow>} */
+const RENDER_ROWS = new Map(Object.entries(RENDER_CAPTURE_CHECKS));
+/** C-83's row for `code`, or null when C-83 has none. @param {string} code @returns {CheckRow | null} */
+const renderRowOf = (code) => (Object.prototype.hasOwnProperty.call(RENDER_CAPTURE_CHECKS, code) ? RENDER_ROWS.get(code) ?? null : null);
+/** @type {ReadonlyMap<string, CheckRow>} */
+const REQUEST_ROWS = new Map(Object.entries(CAPTURE_REQUEST_CHECKS));
+/** @type {ReadonlyMap<string, CheckRow>} */
+const SOURCE_ROWS = new Map(Object.entries(CAPTURE_SOURCE_CHECKS));
 
 /** R40: the source's HTTP answer as its reason, and whether it ends the request. A login is asked by 401 (and a proxy's
  *  407); a payment by 402; an agent the source refuses by 403 and 406 (D-94 measured a 403 as the answer to an agent a
  *  source will not admit); 451 and every other refusal are `other`. The five named statuses are TERMINAL (`refused`,
  *  which a member can retry with what the source asked for, R42); every other answer from the source (a 404, a 429, a
  *  5xx) holds the row, reason `other`, until it expires. */
+/** @param {unknown} status @returns {SourceReason} */
 export function sourceReasonOf(status) {
   const s = Number(status);
   if (s === 401 || s === 407) return { reason: "login", terminal: true };
@@ -114,11 +527,14 @@ export function sourceReasonOf(status) {
 /** R25: THE REASON A RENDER WAS HELD, in DEC-49 words, read off the family that MINTED the code: C-83 for a render
  *  `capture` could not do, C-28 for the drain's own holds, C-108 for the source's refusal. A code in none, or no code,
  *  answers `check` and `translation` null, stated as such rather than given a sentence nobody minted. */
+/** @param {string | null | undefined} code @returns {HoldReason} */
 export function renderHoldReason(code) {
-  const own = (fam) => (code && Object.prototype.hasOwnProperty.call(fam, code) ? fam[code] : null);
-  const family = own(RENDER_CAPTURE_CHECKS) ? "C-83" : own(CAPTURE_REQUEST_CHECKS) ? "C-28"
-    : own(CAPTURE_SOURCE_CHECKS) ? "C-108" : null;
-  const row = own(RENDER_CAPTURE_CHECKS) || own(CAPTURE_REQUEST_CHECKS) || own(CAPTURE_SOURCE_CHECKS);
+  /** @param {object} fam @param {ReadonlyMap<string, CheckRow>} rows @returns {CheckRow | null} */
+  const own = (fam, rows) => (code && Object.prototype.hasOwnProperty.call(fam, code) ? rows.get(code) ?? null : null);
+  const family = own(RENDER_CAPTURE_CHECKS, RENDER_ROWS) ? "C-83" : own(CAPTURE_REQUEST_CHECKS, REQUEST_ROWS) ? "C-28"
+    : own(CAPTURE_SOURCE_CHECKS, SOURCE_ROWS) ? "C-108" : null;
+  const row = own(RENDER_CAPTURE_CHECKS, RENDER_ROWS) || own(CAPTURE_REQUEST_CHECKS, REQUEST_ROWS)
+    || own(CAPTURE_SOURCE_CHECKS, SOURCE_ROWS);
   return { code: code ?? null, family, check: row ? row.check : null, translation: row ? row.translation : null };
 }
 
@@ -132,13 +548,14 @@ export function renderHoldReason(code) {
  *  direction of the two. THE ACT IS VISIBLY THE MACHINE'S BY CONSTRUCTION, and there is deliberately NO REFUSAL FOR
  *  IT: `actor` is `MACHINE_AUTHOR_PREFIX` concatenated with a literal, so it cannot be a person's name, and a branch
  *  refusing one would be a gate for a condition this code cannot produce (C-28.12 stays unallocated). */
+/** @param {AttributionFields | null | undefined} row @returns {Attribution} */
 export function captureRequestAttribution(row) {
   const actor = `${MACHINE_AUTHOR_PREFIX}daemon`;
   const plane = String((row && row.principal_plane) || "").trim();
   const claude = String((row && row.principal_claude) || "").trim();
   /* R56 (T47): A MEMBER'S OWN REQUEST, made by her act with no run, has one principal and it is the whole of it: no
      session asked and no cascade paid, so the one-principal refusal is asked only of a run's request. */
-  if (isMemberRequest(row))
+  if (row && isMemberRequest(row))
     return {
       ok: true, actor, machine_attributed: true,
       at_the_request_of: { member: plane.slice("member:".length), inquiry: row.target || null },
@@ -159,16 +576,44 @@ export function captureRequestAttribution(row) {
 /** R56 (T47): a member's session stamp, `member:<id>` and nothing after it (membership R43's id): the control plane
  *  stamps a session so, and a member's minted credential `member:<id>/<tokenId>`, which is not her own act. */
 const MEMBER_SESSION = /^member:[A-Za-z0-9._:-]{1,128}$/;
+/** @param {unknown} stamp @returns {string | null} */
 export function memberSession(stamp) {
   const s = typeof stamp === "string" ? stamp.trim() : "";
   return MEMBER_SESSION.test(s) ? s : null;
 }
 
 /** R56: whether a row is a member's own request: no run, its plane principal a member's session. */
+/** @param {AttributionFields | null | undefined} row @returns {boolean} */
 export function isMemberRequest(row) {
   return !!row && (row.run === null || row.run === undefined || String(row.run).trim() === "")
     && memberSession(row.principal_plane) !== null;
 }
+
+/** A row just written and read back by its key; one not found is read as `null`'s members are.
+ *  @template T @param {T | null} r @returns {T} */
+const written = (r) => {
+  if (r === null) throw new TypeError(`Cannot read properties of ${r} (reading 'request')`);
+  return r;
+};
+/** A mark just written and read back by its key; one not found is read as `null`'s members are.
+ *  @param {PlatformRow | null} r @returns {PlatformRow} */
+const markRead = (r) => {
+  if (r === null) throw new TypeError(`Cannot read properties of ${r} (reading 'mark')`);
+  return r;
+};
+/** A caller's arguments: any object, its members read one by one. @param {unknown} v @returns {v is Args} */
+const isArgs = (v) => !!v && typeof v === "object";
+/** A promise, or anything else with a `then` to call. @typedef {{then: (onFulfilled: null, onRejected: () => void) => unknown}} Thenable */
+/** Whether a listener's answer has a `then` to call (R44: its rejection is swallowed where it lands).
+ *  @param {unknown} v @returns {v is Thenable} */
+const isThenable = (v) => !!v && (typeof v === "object" || typeof v === "function") && "then" in v
+  && typeof v.then === "function";
+/** A count's row (`SELECT count(*) AS c`), its figure read as every count here reads it.
+ *  @param {Columns | null} r @returns {CrValue | undefined} */
+const countOf = (r) => {
+  if (!r) throw new TypeError(`Cannot read properties of ${r} (reading 'c')`);
+  return r.c;
+};
 
 /** R56: the sentence a member's request carries while unattended capture is not configured (R11). */
 export const MEMBER_REQUEST_WAITS = word("capture-requests.request_kept_waits");
@@ -177,6 +622,7 @@ export const MEMBER_REQUEST_DRAINS = word("capture-requests.requested_group_civi
 /** R11, R37: whether the instance's unattended capture is configured: a daemon or administrator credential is bound
  *  (runtime-limits R26's `bound`: presence only). With the arm in process (K58) the drain no longer needs `env.SELF`
  *  and spends no credential; the bound credential is the unattended act's standing. */
+/** @param {CaptureRequestsEnv | null | undefined} env @returns {boolean} */
 export function unattendedBound(env) {
   return !!(env && ((typeof env.DAEMON_TOKEN === "string" && env.DAEMON_TOKEN !== "")
                  || (typeof env.ADMIN_TOKEN === "string" && env.ADMIN_TOKEN !== "")));
@@ -184,24 +630,35 @@ export function unattendedBound(env) {
 
 /** A body field as text: a string as it is, a number or boolean spelled, anything else empty — so no value a caller
  *  sends can make the door throw (R7). */
+/** @param {unknown} v @returns {string} */
 const text = (v) => (typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : "");
+/** @param {unknown} v @returns {string} */
 const shown = (v) => { try { return String(JSON.stringify(v) ?? typeof v).slice(0, 40); } catch { return typeof v; } };
+/** @param {unknown} limit @param {number} dflt @param {number} max @returns {number} */
 const clamp = (limit, dflt, max) => {
   const n = Math.floor(Number(limit));
   return Math.max(1, Math.min(Number.isFinite(n) && n > 0 ? n : dflt, max));
 };
 /** An instant as milliseconds: a finite number, or a parseable date string; else null. */
+/** @param {unknown} v @returns {number | null} */
 const instantMs = (v) => {
   if (typeof v === "number") return Number.isFinite(v) ? v : null;
   if (typeof v === "string" && v.trim()) { const t = Date.parse(v); return Number.isFinite(t) ? t : null; }
   return null;
 };
+/** @param {number} bytes @returns {string} */
 const randomHex = (bytes) => [...crypto.getRandomValues(new Uint8Array(bytes))]
   .map((b) => b.toString(16).padStart(2, "0")).join("");
 
 export class CaptureRequests {
-  #sql; #deps; #draining = false;
+  /** @type {CrSql} */
+  #sql;
+  /** @type {CaptureRequestsDeps} */
+  #deps;
+  #draining = false;
+  /** @type {Array<{module: string, fn: FiledListener, seq: number}>} */
   #filed = [];     // R44: {module, fn, seq}
+  /** @type {{module: string, fn: SweepCheck} | null} */
   #sweepScope = null;   // R45: {module, fn}, link-sweep's scope check
 
   /** `deps`: `record`, `observations`, `governor`, `capture`, `credentials` (each module's instance on this storage),
@@ -209,24 +666,50 @@ export class CaptureRequests {
    *  `principal_plane` and `principal_claude`, or null), `env`, `now()` (milliseconds; a test may inject its clock),
    *  `storeName`, `configured()` (R11; `unattendedBound(env)` by default), `promotion` (R38), `order` (R44: the
    *  modules' total order, membership's `MODULE_ORDER` unless a test passes its own), `inquiry` (R14: its R44
-   *  `memberUserAgent(id)`), `steps` (R55: its R2 read by key, R9's `recordProduct`, R11's arrival registration). */
+   *  `memberUserAgent(id)`), `steps` (R55: its R2 read by key, R9's `recordProduct`, R11's arrival registration).
+   *  @param {CrStorage} storage @param {CaptureRequestsDeps} [deps] */
   constructor(storage, deps = {}) {
     this.#sql = storage.sql;
     this.#deps = deps;
   }
 
+  /** @returns {void} */
   migrate() { migrateCaptureRequests(this.#sql); }
 
+  /** @param {string} q @param {unknown[]} a @returns {Columns[]} */
   #rows(q, ...a) { return [...this.#sql.exec(q, ...a)]; }
-  #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
+  /** @param {string} q @param {unknown[]} a @returns {Columns | null} */
+  #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] ?? null : null; }
+  /* This module's own tables, decoded where read (R2, R16: its own channel). */
+  /** @param {string} q @param {unknown[]} a @returns {RequestRow[]} */
+  #requests(q, ...a) { return /** @type {RequestRow[]} */ (/** @type {unknown} */ (this.#rows(q, ...a))); }
+  /** @param {string} q @param {unknown[]} a @returns {RequestRow | null} */
+  #request(q, ...a) { return /** @type {RequestRow | null} */ (/** @type {unknown} */ (this.#one(q, ...a))); }
+  /** @param {string} q @param {unknown[]} a @returns {RecordsRow[]} */
+  #recordsRows(q, ...a) { return /** @type {RecordsRow[]} */ (/** @type {unknown} */ (this.#rows(q, ...a))); }
+  /** @param {string} q @param {unknown[]} a @returns {RecordsRow | null} */
+  #recordsRow(q, ...a) { return /** @type {RecordsRow | null} */ (/** @type {unknown} */ (this.#one(q, ...a))); }
+  /** @param {string} q @param {unknown[]} a @returns {PlatformRow[]} */
+  #platformRows(q, ...a) { return /** @type {PlatformRow[]} */ (/** @type {unknown} */ (this.#rows(q, ...a))); }
+  /** @param {string} q @param {unknown[]} a @returns {PlatformRow | null} */
+  #platformRow(q, ...a) { return /** @type {PlatformRow | null} */ (/** @type {unknown} */ (this.#one(q, ...a))); }
+  /** @returns {number} */
   #nowMs() { const n = this.#deps.now ? Number(this.#deps.now()) : Date.now(); return Number.isFinite(n) ? n : Date.now(); }
+  /** @returns {CaptureRequestsEnv} */
   #env() { return this.#deps.env || {}; }
+  /** @returns {string} */
   #storeName() {
     const n = typeof this.#deps.storeName === "function" ? this.#deps.storeName() : this.#deps.storeName;
     return typeof n === "string" && n ? n : "bio";
   }
-  #observe(entry, at) { return this.#deps.observations.observe(entry, at, 0); }
-  #rank(m) { const o = Array.isArray(this.#deps.order) ? this.#deps.order : MODULE_ORDER; const i = o.indexOf(m); return i === -1 ? Infinity : i; }
+  /** @param {Record<string, unknown>} entry @param {string} at @returns {unknown} */
+  #observe(entry, at) {
+    const o = this.#deps.observations;
+    if (!o) throw new TypeError(`Cannot read properties of ${o} (reading 'observe')`);
+    return o.observe(entry, at, 0);
+  }
+  /** @param {string} m @returns {number} */
+  #rank(m) { const order = this.#deps.order; const o = Array.isArray(order) ? order : MODULE_ORDER; const i = o.indexOf(m); return i === -1 ? Infinity : i; }
 
   /* ==================================================================== *
    * R1–R9 — THE DOOR. It writes a row. It fetches NOTHING.
@@ -234,8 +717,14 @@ export class CaptureRequests {
    * Read this function looking for an outbound call and there is none, which is the module's whole claim expressed as
    * an absence: R9's test drives the door with a capture, a governor and credentials that fail the test when touched.
    * ==================================================================== */
+  /** @param {unknown} [a] the request's fields, as the caller sent them
+   *  @param {{viewer?: unknown, caller?: unknown, at?: unknown}} [stamps] the control plane's stamps, and an in-process
+   *  caller's stated instant
+   *  @returns {Refusal | CaptureRequestAnswer} */
   captureRequest(a = {}, { viewer = null, caller = null, at = null } = {}) {
-    const args = a && typeof a === "object" ? a : {};
+    /** @type {Args} */
+    const args = isArgs(a) ? a : {};
+    /** @param {CaptureRequestCode} code @param {string} detail @param {{readonly [field: string]: unknown}} [extra] @returns {Refusal} */
     const refusal = (code, detail, extra) => {
       const row = CAPTURE_REQUEST_CHECKS[code];
       return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...(extra || {}) };
@@ -255,13 +744,15 @@ export class CaptureRequests {
     /* R56 (T47; N969): A MEMBER'S OWN REQUEST, "Ask for this later": no run, under her own session's stamp (never a
        machine's, an AI credential's or none, which R1 refuses as before). R1 is not asked; she is the asker. */
     const mine = run ? null : memberSession(caller);
-    const runRow = run ? this.#deps.runs.runFor(run, viewer) : null;
+    const runs = this.#deps.runs;
+    if (run && !runs) throw new TypeError(`Cannot read properties of ${runs} (reading 'runFor')`);
+    const runRow = run && runs ? runs.runFor(run, viewer) : null;
     if (!runRow && !mine)
       return refusal("CAPTURE_REQUEST_NO_RUN",
         run ? localize("capture-requests.index.no_run_named_run_is", "no run named '{run}' is running in this store. DEC-47 makes the SESSION LAUNCH the authorisation for reaching a public source, so a request that cannot name a live session is a fetch nothing authorised.", { run: String(run.slice(0, 60)) })
             : localize("capture-requests.index.pass_run_the_run_asking", "pass run=<the run asking>: the inquiry and the session launch ARE the authorisation (DEC-47), and a request naming no session names no authorisation."),
         { run: run || null });
-    const notPrincipal = mine ? null : runPrincipalGate({ caller, principal: runRow.principal_plane,
+    const notPrincipal = mine || !runRow ? null : runPrincipalGate({ caller, principal: runRow.principal_plane,
                                                           act: "requesting a capture under a run" });
     /* RELAYED FIELD BY FIELD AND NEVER SPREAD (REC-165's relay: a spread is a return whose VERDICT the DEC-49 guard
        cannot read). The code, check and translation are the gate's own (C-22.12's literal stays there). */
@@ -269,7 +760,7 @@ export class CaptureRequests {
       return { ok: false, reason: notPrincipal.code, code: notPrincipal.code, check: notPrincipal.check,
                translation: notPrincipal.translation, detail: notPrincipal.detail, run,
                note: word("capture-requests.note.capture_request_names") };
-    if (!mine && runRow.status !== "running")
+    if (!mine && runRow && runRow.status !== "running")
       return refusal("CAPTURE_REQUEST_NO_RUN",
         localize("capture-requests.index.no_run_named_run_is_2", "no run named '{run}' is running in this store. DEC-47 makes the SESSION LAUNCH the authorisation for reaching a public source, so a request that cannot name a live session is a fetch nothing authorised.", { run: String(run.slice(0, 60)) }),
         { run });
@@ -327,7 +818,7 @@ export class CaptureRequests {
        a value that is not text and a step nobody here can read are answered alike, before anything is written. */
     const stepRaw = args.step ?? null;
     const step = typeof stepRaw === "string" ? stepRaw.trim() : stepRaw === null ? "" : null;
-    const asker = mine || runPrincipalOf(runRow.principal_plane);
+    const asker = mine || runPrincipalOf(runRow ? runRow.principal_plane : undefined);
     if (step === null || (step && !this.#stepSeen(step, asker)))
       return refusal("CAPTURE_REQUEST_NO_STEP",
         `${step ? step.slice(0, 60) : shown(stepRaw)} is not a step this request's asker can see here. A request made `
@@ -360,7 +851,7 @@ export class CaptureRequests {
     const siteRaw = args.site_kind ?? null;
     const siteKind = typeof siteRaw === "string" ? siteRaw.trim() : siteRaw;
     if (siteKind !== null && siteKind !== "") {
-      if (!SITE_KINDS.includes(siteKind))
+      if (!(typeof siteKind === "string" && SITE_KINDS.includes(siteKind)))
         return refusal("CAPTURE_REQUEST_SITE_KIND_UNKNOWN",
           `site_kind=${shown(siteRaw)} is not a kind this door reads. Send site_kind: "personal" for a private `
           + `person's own site, "platform" for a page on a platform that asks for a login, or nothing for an `
@@ -404,13 +895,14 @@ export class CaptureRequests {
        the served document are not the same document (D-64). */
     /* R56: a member's request is idempotent on (her stamp, address, render) over her requests with no run. */
     const standing = mine
-      ? this.#one(`SELECT * FROM capture_requests WHERE run IS NULL AND principal_plane=? AND address=? AND render=?
+      ? this.#request(`SELECT * FROM capture_requests WHERE run IS NULL AND principal_plane=? AND address=? AND render=?
                      AND state IN ('requested','draining','captured')`, callerPlane, address, render)
-      : this.#one(
+      : this.#request(
         `SELECT * FROM capture_requests WHERE run=? AND address=? AND render=? AND state IN ('requested','draining','captured')`,
         run, address, render);
     /* R56: whether the request will be drained, said to the member so it is never silently parked. */
     const drains = mine ? this.configured() : null;
+    /** @type {{drains?: boolean | null, detail?: string}} */
     const told = mine ? { drains, detail: drains ? MEMBER_REQUEST_DRAINS : MEMBER_REQUEST_WAITS } : {};
     if (standing)
       return { ok: true, request: standing.request, run: standing.run ?? null, target: standing.target ?? null, address,
@@ -428,6 +920,7 @@ export class CaptureRequests {
     const nowMs = instantMs(at) ?? this.#nowMs();
     const now = stampInstant("second", nowMs);
     const expires = stampInstant("second", nowMs + CAPTURE_REQUEST_TTL_MS);
+    /** @type {string | null} */
     let request = null;
     for (let i = 0; i < 8 && !request; i++) {
       const id = `CR-${now.replace(/[-:TZ]/g, "")}-${randomHex(6)}`;
@@ -439,18 +932,20 @@ export class CaptureRequests {
          co_archive, step)
        VALUES (?,?,?,?,?,?,?,?,?,'requested',0,?,?,?,?,?,?,?,?)`,
       request, run || null, target || null, address, host, purpose, uaMode, callerPlane,
-      mine ? null : String(runRow.principal_claude ?? ""),
+      mine || !runRow ? null : String(runRow.principal_claude ?? ""),
       now, now, expires, lead || null, render, sweep, coArchive, step || null);
-    const written = this.#one(`SELECT * FROM capture_requests WHERE request=?`, request);
+    const written = this.#request(`SELECT * FROM capture_requests WHERE request=?`, request);
     /* R44 (N223): every listener told once, after the write, in the modules' total order; none can change the row or
        the answer. A rejection is swallowed where it lands. */
     for (const l of this.#filed) {
       try {
-        const r = l.fn({ request, run: written.run, expires: written.expires });
-        if (r && typeof r.then === "function") r.then(null, () => {});
+        if (!written) throw new TypeError(`Cannot read properties of ${written} (reading 'run')`);
+        const r = l.fn({ request: written.request, run: written.run, expires: written.expires });
+        if (isThenable(r)) r.then(null, () => {});
       } catch { /* isolated */ }
     }
-    return { ok: true, request, run: written.run, target: written.target, address: written.address,
+    if (!written) throw new TypeError(`Cannot read properties of ${written} (reading 'run')`);
+    return { ok: true, request: written.request, run: written.run, target: written.target, address: written.address,
              host: written.host, purpose: written.purpose, ua_mode: written.ua_mode,
              lead_inquiry: written.lead_inquiry ?? null, render: written.render === 1,
              sweep: written.sweep ?? null, co_archive: coArchiveOf(written.co_archive),
@@ -463,6 +958,7 @@ export class CaptureRequests {
 
   /** Is `id` an inquiry this viewer can see (membership's predicate over record-core's `bundles` read contract)? A
    *  legacy `focus` or `problem` spelling reads as an inquiry (`normalizeType`). An unseen and an absent id alike. */
+  /** @param {string | null} id @param {unknown} viewer @returns {boolean} */
   #inquiryInSight(id, viewer) {
     if (!id) return false;
     const gate = viewerPredicate(viewer);
@@ -472,6 +968,7 @@ export class CaptureRequests {
   }
 
   /** `steps`' instance (K61), or null when none is reachable here. */
+  /** @returns {Steps | null} */
   #steps() {
     const s = this.#deps.steps;
     try { return typeof s === "function" ? s() : s || null; } catch { return null; }
@@ -479,6 +976,7 @@ export class CaptureRequests {
 
   /** R55: whether `viewer` sees the step `id`, as `steps` answers its read by key (its R2, R4): an answer naming that
    *  step. No steps reachable, a refusal, null or a throw see none (fail closed). */
+  /** @param {string} id @param {string} viewer @returns {boolean} */
   #stepSeen(id, viewer) {
     try {
       const steps = this.#steps();
@@ -491,6 +989,7 @@ export class CaptureRequests {
   /** R55: the capture a request for a step filed, tied to that step through `steps`' in-process door (its R9,
    *  `recordProduct({step, record: {kind: "capture", id}, by})`, `by` the row's plane principal). Its answer is relayed
    *  and changes nothing of the row; never throws. */
+  /** @param {RequestRow} q @param {string} sha @returns {Promise<{ok: true, step: string | null} | {ok: false, step: string | null, reason?: string | null, detail: string}>} */
   async #tieToStep(q, sha) {
     try {
       const steps = this.#steps();
@@ -509,6 +1008,7 @@ export class CaptureRequests {
    *  read, "capture-requests")`): `true` when the request is captured, `false` while it is not (waiting, refused or
    *  expired: nothing arrived), and null for a blank or unknown id, which steps reads as undetermined. Synchronous;
    *  writes nothing; never throws. */
+  /** @param {unknown} id @returns {boolean | null} */
   arrived(id) {
     try {
       const key = text(id).trim();
@@ -523,6 +1023,7 @@ export class CaptureRequests {
    *  capture's outbound link with its fragment (capture's `links`, its R27, R57), of a capture the viewer may see
    *  (membership R43 through the register's bundle; a capture filed in no bundle is visible). Candidates are sought on
    *  the indexed `address_norm`, then compared exactly. A read that fails holds nothing (fail closed). Never throws. */
+  /** @param {string} address @param {unknown} viewer @returns {(RowRefusal & Extra) | null} */
   #addressRefused(address, viewer) {
     const a = String(address ?? "");
     if (a.length > CAPTURE_REQUEST_ADDRESS_MAX)
@@ -536,12 +1037,15 @@ export class CaptureRequests {
       { address: a.slice(0, 300) });
   }
 
+  /** @param {string} address @param {unknown} viewer @returns {boolean} */
   #addressHeld(address, viewer) {
     try {
       const want = schemeHostLower(address);
       if (!want || viewerPredicate(viewer).scope === "DENY") return false;
       const key = normalizeAddress(want);
+      /** @param {CrValue | undefined} sha */
       const seen = (sha) => this.#captureSeen(sha, viewer);
+      /** @param {string} q @param {unknown[]} args @returns {Columns[]} */
       const has = (q, ...args) => { try { return this.#rows(q, ...args); } catch { return []; } };
       for (const r of has(`SELECT address, retrieval_locator, capture_sha FROM captured_locators WHERE address_norm = ?`, key))
         if ((schemeHostLower(r.address) === want || schemeHostLower(r.retrieval_locator) === want) && seen(r.capture_sha))
@@ -561,8 +1065,10 @@ export class CaptureRequests {
 
   /** Whether `viewer` may see the capture `sha`: filed in no bundle, or in a bundle the viewer sees (membership R43,
    *  through provenance's `register`, its R48). */
+  /** @param {unknown} sha @param {unknown} viewer @returns {boolean} */
   #captureSeen(sha, viewer) {
     if (typeof sha !== "string" || !sha) return false;
+    /** @type {Columns[]} */
     let filed = [];
     try { filed = this.#rows(`SELECT bundle_id FROM register WHERE capture_sha = ?`, sha); } catch { filed = []; }
     if (!filed.length) return true;
@@ -574,10 +1080,12 @@ export class CaptureRequests {
   }
 
   /** R10's composer, as a method for the reads' callers. */
+  /** @param {AttributionFields | null | undefined} row @returns {Attribution} */
   attribution(row) { return captureRequestAttribution(row); }
 
   /** R44 (N223, K259): a later module registers once at start for the notice after each request written (R6). Its
    *  refusals are membership's `listenerRefusal` (R81); listeners run in the modules' total order (R83). */
+  /** @param {string} module @param {FiledListener} fn @returns {ListenerRefused | {ok: true, module: string}} */
   onRequestFiled(module, fn) {
     const refused = listenerRefusal(this.#filed, module, fn);
     if (refused) return refused;
@@ -595,6 +1103,7 @@ export class CaptureRequests {
    *  sweep's `sources`, link-sweep R1), which ride the fetch so `acquisition` judges each redirect against them (its
    *  R31); anything else, a throw included, refuses the request (`reason`, one of `unknown`, `unratified`, `held` or
    *  `out-of-scope`, and `detail` are carried into the refusal when given). */
+  /** @param {string} module @param {SweepCheck} fn @returns {ListenerRefused | {ok: true, module: string}} */
   registerSweepScope(module, fn) {
     const refused = listenerRefusal(this.#sweepScope, module, fn);
     if (refused) return refused;
@@ -607,6 +1116,7 @@ export class CaptureRequests {
    * ==================================================================== */
 
   /** R11, R37: whether unattended capture is configured here. Never throws. */
+  /** @returns {boolean} */
   configured() {
     try { return this.#deps.configured ? !!this.#deps.configured() : unattendedBound(this.#env()); }
     catch { return false; }
@@ -614,15 +1124,17 @@ export class CaptureRequests {
 
   /** R37: the number of `requested` rows, and 0 whenever unattended capture is not configured, so an idle or
    *  unconfigured instance holds no alarm. Synchronous; writes nothing; never throws. */
+  /** @returns {number} */
   drainPending() {
     try {
       if (!this.configured()) return 0;
-      return Number(this.#one(`SELECT count(*) AS c FROM capture_requests WHERE state='requested'`).c) || 0;
+      return Number(countOf(this.#one(`SELECT count(*) AS c FROM capture_requests WHERE state='requested'`))) || 0;
     } catch { return 0; }
   }
 
   /** R37: the cadence between drain ticks while work waits: the binding `CAPTURE_REQUEST_TICK_MS` when it reads as a
    *  number ≥ 0, else 60,000. An absent or empty binding is not a number. Synchronous; never throws. */
+  /** @returns {number} */
   drainIntervalMs() {
     try {
       const raw = this.#env().CAPTURE_REQUEST_TICK_MS;
@@ -632,12 +1144,15 @@ export class CaptureRequests {
     } catch { return CAPTURE_REQUEST_TICK_MS; }
   }
 
-  #remaining() { return Number(this.#one(`SELECT count(*) AS c FROM capture_requests WHERE state='requested'`).c) || 0; }
+  /** @returns {number} */
+  #remaining() { return Number(countOf(this.#one(`SELECT count(*) AS c FROM capture_requests WHERE state='requested'`))) || 0; }
 
   /** op=capturerequestdrain, and the scheduler's `capture-request-drain` consumer, which passes its rank (R12, N224:
-   *  scheduler R10, `rank(items, now)` answering the items reordered). */
+   *  scheduler R10, `rank(items, now)` answering the items reordered).
+   *  @param {{limit?: unknown, actor?: unknown, now?: unknown, rank?: RankFn | null}} [args]
+   *  @returns {Promise<DrainAnswer>} */
   async drain({ limit = null, actor = "consumer", now = null, rank = null } = {}) {
-    const nowMs = Number.isFinite(now) ? now : this.#nowMs();
+    const nowMs = typeof now === "number" && Number.isFinite(now) ? now : this.#nowMs();
     const at = stampInstant("second", nowMs);
     if (!this.configured())
       return { configured: false, actor, at, drained: 0, captured: [], refused: [], held: [], expired: [], remaining: 0,
@@ -661,8 +1176,9 @@ export class CaptureRequests {
          `expired` is a state of its own: not `refused` (nothing refused the ask; the time it was valid for ran out)
          and not `captured` (nothing was filed). Its last code is KEPT, so the record says what it was held under.
          Bounded by the tick's batch and BEFORE the batch is selected, so an expired row never takes a slot. */
+      /** @type {ExpiredEntry[]} */
       const expired = [];
-      for (const q of this.#rows(
+      for (const q of this.#requests(
         `SELECT * FROM capture_requests WHERE state='requested' AND expires <= ? ORDER BY expires, request LIMIT ?`, at, cap)) {
         const renderRow = q.render === 1;
         const reason = renderHoldReason(q.code);
@@ -691,21 +1207,31 @@ export class CaptureRequests {
          at most ten times its batch, oldest first, and takes its batch in the rank's order; without one, or when the
          rank fails, oldest first. */
       const ranking = typeof rank === "function";
-      const read = this.#rows(
+      const read = this.#requests(
         `SELECT * FROM capture_requests WHERE state='requested' AND expires > ? ORDER BY requested_at, request LIMIT ?`,
         at, ranking ? cap * CAPTURE_REQUEST_RANK_READ : cap);
+      /** @type {Array<RequestRow | undefined>} */
       const queued = ranking ? this.#ranked(read, rank, nowMs).slice(0, cap) : read;
-      const captured = [], refused = [], held = [];
+      /** @type {CapturedEntry[]} */
+      const captured = [];
+      /** @type {SettledEntry[]} */
+      const refused = [];
+      /** @type {SettledEntry[]} */
+      const held = [];
+      /** @type {Map<string, number>} */
       const hostsThisTick = new Map();
       /* R13: a refusal or hold writes code, detail (and R40's reason), `attempts + 1` when judged by conduct, and moves
          the row to `refused` when terminal or leaves it `requested`; the observation log is told every time, in its
          own vocabulary: LOOKED_INDETERMINATE, `governed` exactly when the reason is this instance's own pacing or
          renderer (D-104's split). */
+      /** @param {RequestRow | undefined} q @param {Settlement} settlement */
       const settle = (q, { terminal, code, check, translation, detail, governed, condition, sourceReason = null,
                            render = null, route = null, countAttempt = true, into }) => {
+        const said = String(detail || "").slice(0, 600);
+        if (!q) throw new TypeError(`Cannot read properties of ${q} (reading 'request')`);
         this.#sql.exec(
           `UPDATE capture_requests SET state=?, code=?, detail=?, source_reason=?, attempts=attempts+?, updated=? WHERE request=?`,
-          terminal ? "refused" : "requested", code, String(detail || "").slice(0, 600), sourceReason,
+          terminal ? "refused" : "requested", code, said, sourceReason,
           countAttempt ? 1 : 0, at, q.request);
         this.#observe({
           ...lookAuthority(q), level: "document", subjectKind: "address", subject: q.address,
@@ -721,26 +1247,31 @@ export class CaptureRequests {
       /* R40, K103 (3): THE SOURCE TURNED THE REQUEST AWAY, and it says why: a login, a payment, an agent it will not
          admit, or another reason it gave. Terminal, so a member can supply what it asked for and retry (R41, R42); the
          source's own answer is the detail. */
+      /** @param {RequestRow} q @param {{status: unknown}} r @returns {Settlement} */
       const sourceRefused = (q, r) => {
         /* DEC-49 REGION is-capture-source-refused */
         const why = sourceReasonOf(r.status);
         const row = CAPTURE_SOURCE_CHECKS.CAPTURE_SOURCE_REFUSED;
-        return { ok: false, terminal: true, code: "CAPTURE_SOURCE_REFUSED", check: row.check, translation: row.translation,
+        return { terminal: true, code: "CAPTURE_SOURCE_REFUSED", check: row.check, translation: row.translation,
                  sourceReason: why.reason,
-                 detail: `the source answered HTTP ${r.status} for ${q.address} (${why.reason}); nothing was captured` };
+                 detail: `the source answered HTTP ${r.status} for ${q.address} (${why.reason}); nothing was captured`,
+                 governed: false, condition: null, countAttempt: false };
         /* END DEC-49 REGION is-capture-source-refused */
       };
       /* R19, D-584: ANY OTHER FAILURE HOLDS THE ROW under C-28.17. When the source answered (a status), its reason is
          `other` (R40) and its answer is the detail; a fetch that never got an answer states no source reason, because
          nothing the source said decided it. */
+      /** @param {RequestRow} q @param {{reason: unknown, status: unknown}} r @returns {Settlement} */
       const fetchFailed = (q, r) => {
         /* DEC-49 REGION is-capture-fetch-failed */
         const row = CAPTURE_REQUEST_CHECKS.CAPTURE_FETCH_FAILED;
         const fromSource = r.reason === "SOURCE_REFUSED";
-        return { ok: false, terminal: false, code: "CAPTURE_FETCH_FAILED", check: row.check, translation: row.translation,
+        const ours = r.reason === "HOST_COOLING_OFF";
+        return { terminal: false, code: "CAPTURE_FETCH_FAILED", check: row.check, translation: row.translation,
                  sourceReason: fromSource ? "other" : null,
                  detail: fromSource ? `the source answered HTTP ${r.status} for ${q.address}; nothing was captured`
-                                    : `the fetch did not land: ${String(r.reason || "").slice(0, 200)}` };
+                                    : `the fetch did not land: ${String(r.reason || "").slice(0, 200)}`,
+                 governed: ours, condition: ours ? "governor-holding-host" : null, countAttempt: false };
         /* END DEC-49 REGION is-capture-fetch-failed */
       };
 
@@ -752,6 +1283,8 @@ export class CaptureRequests {
                       detail: verdict.detail, governed: verdict.governed, condition: verdict.condition });
           continue;
         }
+        /* A passing verdict names a row (the attribution refuses none). */
+        if (!q) continue;
 
         /* R15: `draining` IS SET HERE, by the drain, in the tick that then fetches; one fetch is counted for the
            host; the fire carries the row's address, purpose, agent (member-browser only) and render, and nothing
@@ -760,6 +1293,8 @@ export class CaptureRequests {
                        at, q.request);
         hostsThisTick.set(q.host, (hostsThisTick.get(q.host) || 0) + 1);
         const r = await this.#fire(q, verdict);
+        /* The C-83 row of a render `capture` refused (R17, R18), read off `acquisition`'s rows by its code. */
+        const renderRow = !r.ok && r.renderCode ? renderRowOf(r.renderCode) : null;
 
         if (r.ok) {
           /* R15, R39: captured, the detail the attribution statement; the digest `capture` filed. A capture whose
@@ -784,10 +1319,10 @@ export class CaptureRequests {
         } else if (r.sweepRefused) {
           /* R45: the fetch met a locator outside the sweep: refused, nothing filed; the redirect was fetched, so the
              host's slot stays spent. */
-          settle(q, { ...sweepOutOfScope(`${q.sweep} does not reach every locator of this request: ${r.detail}`),
+          const out = sweepOutOfScope(`${q.sweep} does not reach every locator of this request: ${r.detail}`);
+          settle(q, { terminal: out.terminal, code: out.code, check: out.check, translation: out.translation, detail: out.detail,
                       governed: false, condition: null, countAttempt: false });
-        } else if (r.renderCode) {
-          const renderRow = RENDER_CAPTURE_CHECKS[r.renderCode];
+        } else if (r.renderCode && renderRow) {
           const why = String(r.detail || r.reason || "").slice(0, 400);
           if (renderRow.check === RENDER_NOT_A_PAGE_CHECK) {
             /* R18, D-582: decided AFTER the page was fetched, so the host's slot stays spent; the address serves no
@@ -821,12 +1356,10 @@ export class CaptureRequests {
           settle(q, { terminal: true, code: m.code, check: m.check, translation: m.translation, detail: m.detail,
                       sourceReason: "login", route: m.route, governed: false, condition: null, countAttempt: false });
         } else if (r.reason === "SOURCE_REFUSED" && sourceReasonOf(r.status).terminal) {
-          settle(q, { ...sourceRefused(q, r), governed: false, condition: null, countAttempt: false });
+          settle(q, sourceRefused(q, r));
         } else {
           /* Our own governor holding the host between conduct and the fire is our pacing: governed. */
-          const ours = r.reason === "HOST_COOLING_OFF";
-          settle(q, { ...fetchFailed(q, r), governed: ours, condition: ours ? "governor-holding-host" : null,
-                      countAttempt: false });
+          settle(q, fetchFailed(q, r));
         }
       }
       return { configured: true, actor, at, drained: captured.length + refused.length + held.length,
@@ -838,19 +1371,24 @@ export class CaptureRequests {
    *  (`waitingSince` its `requested_at` in milliseconds; `cadenceMs` R37's, by which the rank puts work waiting longer
    *  than one cadence first) and carries its place under a symbol the rank's copies keep; a row the rank drops or
    *  cannot place follows in oldest-first order. A rank that throws or answers no list leaves the order as read. */
+  /** @param {RequestRow[]} read @param {RankFn} rank @param {number} now @returns {Array<RequestRow | undefined>} */
   #ranked(read, rank, now) {
     if (read.length < 2) return read;
     const PLACE = Symbol("place");
     const cadenceMs = this.drainIntervalMs();
     const items = read.map((r, i) => ({ kind: "request", id: r.request, waitingSince: instantMs(r.requested_at),
                                         cadenceMs, [PLACE]: i }));
+    /** @type {unknown} */
     let answer;
     try { answer = rank(items, now); } catch { return read; }
     if (!Array.isArray(answer)) return read;
-    const order = [], taken = new Set();
-    for (const x of answer) {
-      const i = x && typeof x === "object" ? x[PLACE] : undefined;
-      if (Number.isInteger(i) && !taken.has(i)) { taken.add(i); order.push(read[i]); }
+    /** @type {Array<RequestRow | undefined>} */
+    const order = [];
+    /** @type {Set<number>} */
+    const taken = new Set();
+    for (const x of /** @type {unknown[]} */ (answer)) {
+      const i = x && typeof x === "object" && PLACE in x ? x[PLACE] : undefined;
+      if (typeof i === "number" && Number.isInteger(i) && !taken.has(i)) { taken.add(i); order.push(read[i]); }
     }
     for (let i = 0; i < read.length; i++) if (!taken.has(i)) order.push(read[i]);
     return order;
@@ -858,6 +1396,8 @@ export class CaptureRequests {
 
   /** R14: DEC-47's CONDUCT, and this is the ONE place it is applied; R45's sweep scope is judged here too, among the
    *  rules about what the request says and before rate. */
+  /** @param {RequestRow | undefined} q @param {number} nowMs @param {Map<string, number>} hostsThisTick
+   *  @returns {Promise<ConductPass | DrainRefusal>} */
   async #conduct(q, nowMs, hostsThisTick) {
     /* DEC-49 REGION is-capture-conduct
      *
@@ -869,6 +1409,8 @@ export class CaptureRequests {
     if (!attribution.ok)
       return { ok: false, terminal: true, code: "CAPTURE_ATTRIBUTION_ONE_PRINCIPAL",
                detail: localize("capture-requests.index.this_request_names_v1_v2", "this request names {v1}{v2}{v3}, and DEC-27(b) requires the record to state BOTH: whose plane scope the writes ran under, and WHICH LEVEL of the Claude-account cascade paid. No fetch is made for an act the record could not attribute.", { v1: String(attribution.plane && !attribution.claude ? "only the plane principal" : ""), v2: String(!attribution.plane && attribution.claude ? "only the Claude-account principal" : ""), v3: String(!attribution.plane && !attribution.claude ? "neither principal" : "") }) };
+    /* The attribution refuses an absent row, so a row is named from here on. */
+    if (!q) throw new TypeError(`Cannot read properties of ${q} (reading 'principal_plane')`);
     /* R49 (T35; K1880), DIRECTLY AFTER ATTRIBUTION: the address judged again, so a row filed before R49 held, or returned
        by R42, is never fetched for an address the record does not hold. Terminal. Sight is the asking member's (the
        row's plane principal), as the door judged it with that member's viewer. */
@@ -916,7 +1458,7 @@ export class CaptureRequests {
     if (q.sweep != null && mine)
       return sweepOutOfScope(`a member's own request is filed under no sweep, and this one names ${String(q.sweep).slice(0, 80)}; `
                              + `${q.address} was not fetched under it`);
-    const sweep = q.sweep == null ? null : await this.#sweepAdmits(q);
+    const sweep = q.sweep == null ? null : await this.#sweepAdmits(q, q.sweep);
     if (sweep && !sweep.ok) return sweep;
     /* CONDUCT 3 — RATE, and BOTH halves are NON-TERMINAL: a held request is still queued. The governor's read is
        NON-CONSUMING (host-governor R14): `capture`'s governed fetch spends the token on the way out. */
@@ -931,40 +1473,50 @@ export class CaptureRequests {
                      + `and then reads; a loop opens forty, so the drain spreads requests across ticks `
                      + `rather than emptying the queue at one host's expense.` };
     /* END DEC-49 REGION is-capture-conduct */
-    return { ok: true, ua, attribution, ...(sweep ? { sweep: q.sweep, scope: sweep.scope } : {}) };
+    return sweep ? { ok: true, ua, attribution, sweep: q.sweep, scope: sweep.scope } : { ok: true, ua, attribution };
   }
 
   /** R45: whether the sweep the row names admits it, as `link-sweep`'s registered scope check answers: `{ok: true,
    *  scope}`, or R45's refusal. A name not of the shape `"<bundle>#<id>"` names no sweep and is refused without asking;
    *  with no check registered nothing can say the sweep admits the request, so it is refused; a check that throws, or
    *  answers anything but `ok: true` with a non-empty list of prefixes, refuses it. Never throws. */
-  async #sweepAdmits(q) {
-    const name = String(q.sweep);
+  /** @param {RequestRow} q @param {string} named the sweep the row names @returns {Promise<SweepAnswer>} */
+  async #sweepAdmits(q, named) {
+    const name = String(named);
     if (!SWEEP_NAME.test(name))
       return sweepOutOfScope(localize("capture-requests.index.not_a_sweep_name", "'{name}' is not a sweep's name (\"<bundle>#<id>\"), so no sweep admits this request", { name: String(name.slice(0, 80)) }));
     const check = this.#sweepScope;
     if (!check)
       return sweepOutOfScope(localize("capture-requests.index.no_scope_check_is_registered", "no scope check is registered in your team's Civicsmith, so nothing can say that {name} is ratified, not held and reaches {address}", { name: String(name), address: String(q.address) }));
-    let a = null;
-    try { a = await check.fn({ sweep: name, locators: [q.address], run: q.run, target: q.target }); } catch { a = null; }
-    const scope = a && a.ok === true && Array.isArray(a.scope) ? a.scope.filter((p) => typeof p === "string" && p !== "") : [];
-    if (a && a.ok === true && scope.length && scope.length === a.scope.length) return { ok: true, scope };
-    const why = a && SWEEP_REFUSALS[a.reason] ? SWEEP_REFUSALS[a.reason] : "does not admit this request";
+    /** @type {unknown} */
+    let answered = null;
+    try { answered = await check.fn({ sweep: name, locators: [q.address], run: q.run, target: q.target }); } catch { answered = null; }
+    const a = answered && (typeof answered === "object" || typeof answered === "function") ? sweepVerdictOf(answered)
+      : answered ? {} : null;
+    /** @type {readonly unknown[]} */
+    const given = a && a.ok === true && Array.isArray(a.scope) ? a.scope : [];
+    /** @type {string[]} */
+    const scope = [];
+    for (const p of given) if (typeof p === "string" && p !== "") scope.push(p);
+    if (a && a.ok === true && scope.length && scope.length === given.length) return { ok: true, scope };
+    const why = a && SWEEP_REFUSALS[String(a.reason)] ? SWEEP_REFUSALS[String(a.reason)] : "does not admit this request";
     const said = a && typeof a.detail === "string" && a.detail.trim() ? ` (${a.detail.trim().slice(0, 200)})` : "";
     return sweepOutOfScope(`${name} ${why}${said}; ${q.address} was not fetched under it`);
   }
 
+  /** @param {string} host @param {number} nowMs @returns {boolean} */
   #hostHeld(host, nowMs) {
-    try { return !!this.#deps.governor.isHeld(host, nowMs); } catch { return false; }
+    try { return !!this.#deps.governor?.isHeld(host, nowMs); } catch { return false; }
   }
 
   /** R14 (N295, K342): the member agent RECORDED on the inquiry, as inquiry answers it (its R44 `memberUserAgent`: the
    *  control plane's stamp at the inquiry's creation, else its document's `member_user_agent`), or null: answered
    *  honestly rather than defaulted, because a default here is the invented client BOB-3 does not license. Inquiry
    *  is the one reader of that record (K231); this module never reads the document's line itself. */
+  /** @param {string | null} target @returns {string | null} */
   #memberAgent(target) {
     try {
-      const ua = this.#deps.inquiry.memberUserAgent(target);
+      const ua = this.#deps.inquiry?.memberUserAgent(target);
       return typeof ua === "string" && ua.trim() !== "" ? ua.trim() : null;
     } catch { return null; }
   }
@@ -978,11 +1530,14 @@ export class CaptureRequests {
    *  `capture` refused, named by its C-83 code (read off `acquisition`'s rows, never a spelling invented here) and its own
    *  word for the hold (D-520); otherwise the reason and, for a source's answer, its status. D-205: a thrown error's
    *  message is never carried, because it can carry a query string and a query string can carry a credential. */
+  /** @param {RequestRow} q @param {ConductPass} verdict @returns {Promise<Fired>} */
   async #fire(q, verdict) {
     try {
+      /** @type {FetchCredential | null | undefined} */
       let credential = null;
-      if (this.#deps.credentials && typeof this.#deps.credentials.credentialsForFetch === "function") {
-        const c = await this.#deps.credentials.credentialsForFetch({ host: q.host, principalPlane: q.principal_plane,
+      const credentials = this.#deps.credentials;
+      if (credentials && typeof credentials.credentialsForFetch === "function") {
+        const c = await credentials.credentialsForFetch({ host: q.host, principalPlane: q.principal_plane,
                                                                      target: q.target });
         credential = c && Array.isArray(c.credentials) && c.credentials.length ? c.credentials[0] : null;
       }
@@ -992,10 +1547,12 @@ export class CaptureRequests {
       if (platform && credential && credential.kind === "login") credential = null;
       /* R39 (N262): the capture this module's own record holds of the same address and render; R38: the sweep origin,
          the target inquiry the matched scope and the run with both principals the deeming actor (capture R60, R61). */
-      const held = this.#one(
+      const held = this.#request(
         `SELECT capture_sha FROM capture_requests WHERE address=? AND render=? AND state='captured' AND capture_sha IS NOT NULL
           AND request<>? ORDER BY captured_at DESC, request DESC LIMIT 1`, q.address, q.render, q.request);
-      const res = await this.#deps.capture.acquire({}, {
+      const capture = this.#deps.capture;
+      if (!capture) throw new TypeError(`Cannot read properties of ${capture} (reading 'acquire')`);
+      const res = await capture.acquire({}, {
         cls: "daemon", member: false, storeName: this.#storeName(),
         captureRequest: { locator: q.address, purpose: q.purpose,
                           agent: q.ua_mode === "member-browser" ? verdict.ua : null, render: q.render === 1,
@@ -1011,8 +1568,9 @@ export class CaptureRequests {
                                 scope: verdict.scope }
                             : { origin: { matched_sweep: q.target ?? null, deeming_actor: deemingActor(verdict.attribution) } }) } });
       const out = res && res.body;
-      const doc = out && out.ok && out.document;
-      if (doc) return { ok: true, sha: doc.capture && doc.capture.sha256, grade: doc.capture && doc.capture.grade,
+      /* Read only for whether it names a document. */
+      const doc = out && out.ok ? out.document : null;
+      if (out && doc) return { ok: true, sha: doc.capture && doc.capture.sha256, grade: doc.capture && doc.capture.grade,
                         existed: out.existed === true || out.held === true, document: doc };
       /* R39, capture R61: the source answered that the held capture is still what it serves; no document, no bytes. */
       if (out && out.ok && out.unchanged === true && out.capture && out.capture.sha256)
@@ -1042,21 +1600,27 @@ export class CaptureRequests {
    *  register document as `capture` answered it, the primary (and a render's shell, a streamed capture's parts) as
    *  blobs, and one register row. No `group`: `promote` writes the instance's recorded one or refuses (C-64.1). Answers
    *  `{ok: true, bundle_id}`, or `{ok: false, reason?, detail}` (the promotion's own refusal relayed); never throws. */
+  /** @param {RequestRow} q @param {CapturedDocument} doc @param {Attribution & {ok: true}} attribution @param {string} at
+   *  @returns {PromoteResult} */
   #promoteCapture(q, doc, attribution, at) {
     try {
       const promotion = this.#deps.promotion;
       if (!promotion || typeof promotion.promote !== "function")
         return { ok: false, detail: "no promotion is reachable here, so the capture was filed and not promoted" };
+      /** @type {{sha256?: string, grade?: string, bytes?: number}} */
       const cap = doc.capture || {};
       if (typeof doc.file !== "string" || !/^[0-9a-f]{64}$/.test(String(cap.sha256 || "")) || !Number.isSafeInteger(cap.bytes))
         return { ok: false, detail: "capture's answer named no primary file, digest and size to promote" };
       const retrieved = typeof doc.retrieved === "string" && doc.retrieved ? doc.retrieved : at;
+      /** @param {string} t */
       const enc = (t) => {
         const b = new TextEncoder().encode(t);
         return { text: t, bytes: b.length, sha256: createSha256().update(b).hex() };
       };
-      return this.#deps.record.transact(() => {
-        const id = `${this.#deps.record.allocId("INFO", at.slice(0, 4)).id}-${CAPTURE_REQUEST_BUNDLE_SLUG}`;
+      const record = this.#deps.record;
+      if (!record) throw new TypeError(`Cannot read properties of ${record} (reading 'transact')`);
+      return record.transact(() => {
+        const id = `${record.allocId("INFO", at.slice(0, 4)).id}-${CAPTURE_REQUEST_BUNDLE_SLUG}`;
         const title = word("capture-requests.requested_capture", { address: String(q.address) }).replace(/[\p{Cc}]+/gu, " ").slice(0, 200);
         const md = ["---",
           `id: ${id}`, "object_type: information", "schema: information@2",
@@ -1080,10 +1644,12 @@ export class CaptureRequests {
           word("capture-requests.trigger_capture_request", { request: String(q.request), run: String(q.run ? `run ${q.run}` : `asked by ${q.principal_plane}`) }),
           word("capture-requests.changes_created_daemon"), "",
           "## Review Notes", ""].join("\n");
+        /** @param {BlobRef | null | undefined} f */
         const blob = (f) => (f && typeof f.file === "string" && /^[0-9a-f]{64}$/.test(String(f.sha256 || ""))
           && Number.isSafeInteger(f.bytes) ? { path: f.file, blobSha: f.sha256, sha256: f.sha256, bytes: f.bytes } : null);
         const blobs = [blob({ file: doc.file, sha256: cap.sha256, bytes: cap.bytes }), blob(doc.shell),
-                       ...(Array.isArray(doc.parts) ? doc.parts.map(blob) : [])].filter(Boolean);
+                       ...(Array.isArray(doc.parts) ? doc.parts.map(blob) : [])].filter((f) => f !== null);
+        /** @type {Set<unknown>} */
         const seen = new Set();
         const files = [{ path: "bundle.md", ...enc(md) },
                        { path: "data/provenance.json", ...enc(JSON.stringify({ documents: [doc] }, null, 2)) },
@@ -1112,6 +1678,7 @@ export class CaptureRequests {
   /** One row as every read answers it (R24, R25, R40): the request's fields less the principals, `ua_mode` the mode it
    *  names (R14: a stored `civicos` answers `civicsmith`, in every read and so in every feed item built on R26), `render`
    *  a boolean, the render deferral, the source's reason and the attribution composed by R10. */
+  /** @param {RequestRow} r @returns {RequestView} */
   static project(r) {
     return {
       request: r.request, run: r.run, target: r.target, address: r.address, host: r.host,
@@ -1133,6 +1700,7 @@ export class CaptureRequests {
   /** The gate over a bundle-id column: membership's predicate (R43) over record-core's `bundles` read contract. A row
    *  whose bundle the viewer cannot see, or which no longer exists, is withheld; an absent or unrecognised stamp sees
    *  none; a machine credential sees every row. */
+  /** @param {string} col @param {unknown} viewer @returns {{sql: string, args: unknown[]}} */
   static #gate(col, viewer) {
     const gate = viewerPredicate(viewer);
     if (gate.scope === "member") return { sql: "1=1", args: [] };
@@ -1142,6 +1710,7 @@ export class CaptureRequests {
 
   /** R23 as R56 amends it: a request row is seen by the viewers who see `col`'s bundle (its target, or for R26's leads
    *  its lead); a member's own request with no target by her alone (her session's viewer stamp), never a machine's. */
+  /** @param {string} col @param {unknown} viewer @returns {{sql: string, args: unknown[]}} */
   static #rowGate(col, viewer) {
     const base = CaptureRequests.#gate(col, viewer);
     const her = viewerPredicate(viewer).member;
@@ -1150,6 +1719,7 @@ export class CaptureRequests {
   }
 
   /** R42, R56: whether `viewer` sees a request row: its target's sight, or for a member's request with no target, hers. */
+  /** @param {RequestRow | null} row @param {unknown} viewer @returns {boolean} */
   #rowSeen(row, viewer) {
     if (!row) return false;
     if (row.target) return this.#inquiryInSight(row.target, viewer);
@@ -1159,19 +1729,25 @@ export class CaptureRequests {
 
   /** observation-log R13's `sweep` resolution for a look this module wrote (R28): the request's target and lead, or for
    *  a member's request with no target, whether the viewer is she (R56). Null for an unknown id. */
+  /** @param {unknown} request @param {unknown} viewer @returns {string[] | boolean | null} */
   lookSight(request, viewer) {
-    const r = request ? this.#one(`SELECT run, target, lead_inquiry, principal_plane FROM capture_requests WHERE request = ? LIMIT 1`,
+    const r = request ? this.#request(`SELECT run, target, lead_inquiry, principal_plane FROM capture_requests WHERE request = ? LIMIT 1`,
                                   String(request)) : null;
     if (!r) return null;
     if (!r.target && isMemberRequest(r)) return this.#rowSeen(r, viewer);
-    return [r.target, r.lead_inquiry].filter(Boolean);
+    /** @type {string[]} */
+    const named = [];
+    for (const b of [r.target, r.lead_inquiry]) if (b) named.push(b);
+    return named;
   }
 
+  /** @param {string[]} where @param {unknown[]} args @param {string} order @param {unknown} limit @param {string} gateCol
+   *  @param {unknown} viewer @returns {RequestPage} */
   #bounded(where, args, order, limit, gateCol, viewer) {
     const cap = clamp(limit, CAPTURE_REQUEST_READ_LIMIT, CAPTURE_REQUEST_READ_MAX);
     const seen = CaptureRequests.#rowGate(gateCol, viewer);
     /* CAP + 1 SO THE ANSWER CAN SAY IT WAS CUT (REC-57), and nothing says how many the gate withheld. */
-    const found = this.#rows(
+    const found = this.#requests(
       `SELECT cr.* FROM capture_requests cr WHERE ${[...where, `(${seen.sql})`].join(" AND ")} ORDER BY ${order} LIMIT ?`,
       ...args, ...seen.args, cap + 1);
     const rows = found.slice(0, cap);
@@ -1180,8 +1756,13 @@ export class CaptureRequests {
 
   /** R23–R25, op=capturerequests: rows whose target the viewer can see, filtered by run, target and state, oldest
    *  first. */
+  /** @param {{run?: unknown, target?: unknown, state?: unknown, limit?: unknown, viewer?: unknown}} [filters]
+   *  @returns {RequestPage} */
   captureRequests({ run = null, target = null, state = null, limit = null, viewer = null } = {}) {
-    const where = [], args = [];
+    /** @type {string[]} */
+    const where = [];
+    /** @type {string[]} */
+    const args = [];
     if (run) { where.push("cr.run=?"); args.push(String(run)); }
     if (target) { where.push("cr.target=?"); args.push(String(target)); }
     if (state) { where.push("cr.state=?"); args.push(String(state)); }
@@ -1191,13 +1772,16 @@ export class CaptureRequests {
   /** R26, R27: the queue's producers' reads, each bounded in SQL on an index (D-581: no walk over every terminal row).
    *  `completed`: captured rows by target; `leads`: captured rows with a lead, by the lead; `rendersHeld`: render rows
    *  expired, or requested with a code, by target. */
+  /** @param {{viewer?: unknown, limit?: unknown}} [page] @returns {RequestPage} */
   completed({ viewer = null, limit = null } = {}) {
     return this.#bounded(["cr.state='captured'"], [], "cr.captured_at, cr.request", limit, "cr.target", viewer);
   }
+  /** @param {{viewer?: unknown, limit?: unknown}} [page] @returns {RequestPage} */
   leads({ viewer = null, limit = null } = {}) {
     return this.#bounded(["cr.state='captured'", "cr.lead_inquiry IS NOT NULL", "cr.lead_inquiry <> ''"], [],
                          "cr.captured_at, cr.request", limit, "cr.lead_inquiry", viewer);
   }
+  /** @param {{viewer?: unknown, limit?: unknown}} [page] @returns {RequestPage} */
   rendersHeld({ viewer = null, limit = null } = {}) {
     return this.#bounded(["cr.render = 1", "(cr.state = 'expired' OR (cr.state = 'requested' AND cr.code IS NOT NULL))"], [],
                          "cr.updated, cr.request", limit, "cr.target", viewer);
@@ -1206,13 +1790,16 @@ export class CaptureRequests {
   /** R43 (N169): one request by id, as R24 answers a row (with R25's `render_deferral`), when its target is one the
    *  viewer can see; null for a blank id, an unknown one or an unseen one alike. One read by key; writes nothing; never
    *  throws. */
+  /** @param {unknown} [a] `{request, viewer}` @returns {RequestView | null} */
   requestById(a = {}) {
     try {
-      const { request = null, viewer = null } = a && typeof a === "object" ? a : {};
+      /** @type {{request?: unknown, viewer?: unknown}} */
+      const given = isArgs(a) ? a : {};
+      const { request = null, viewer = null } = given;
       const id = text(request).trim();
       if (!id) return null;
       const seen = CaptureRequests.#rowGate("cr.target", viewer);
-      const r = this.#one(`SELECT cr.* FROM capture_requests cr WHERE cr.request = ? AND (${seen.sql}) LIMIT 1`,
+      const r = this.#request(`SELECT cr.* FROM capture_requests cr WHERE cr.request = ? AND (${seen.sql}) LIMIT 1`,
                           id, ...seen.args);
       return r ? CaptureRequests.project(r) : null;
     } catch { return null; }
@@ -1220,8 +1807,9 @@ export class CaptureRequests {
 
   /** R28: a request's target and lead inquiry, either absent when not set, or null for an unknown id
    *  (observation-log's `sweep` authority resolution, R13 of observation-log). */
+  /** @param {unknown} request @returns {{target?: string, lead_inquiry?: string} | null} */
   bundlesOf(request) {
-    const r = request ? this.#one(`SELECT target, lead_inquiry FROM capture_requests WHERE request = ? LIMIT 1`, String(request)) : null;
+    const r = request ? this.#request(`SELECT target, lead_inquiry FROM capture_requests WHERE request = ? LIMIT 1`, String(request)) : null;
     if (!r) return null;
     return { ...(r.target ? { target: r.target } : {}), ...(r.lead_inquiry ? { lead_inquiry: r.lead_inquiry } : {}) };
   }
@@ -1229,13 +1817,14 @@ export class CaptureRequests {
   /** R29, D-583: a run's outstanding requests (`requested` or `draining`, not past `expires`) and its completions not
    *  yet told to it (`captured`, `refused` and `expired` with `run_woken_at` null), each bounded by 25 and saying when
    *  it was cut. A run's wait is bounded by its requests' own expiry. */
+  /** @param {{run?: string | null, now?: unknown}} [args] @returns {RunWaits} */
   waits({ run, now = null } = {}) {
-    const iso = stampInstant("second", Number.isFinite(now) ? now : this.#nowMs());
+    const iso = stampInstant("second", typeof now === "number" && Number.isFinite(now) ? now : this.#nowMs());
     const n = CAPTURE_REQUEST_WAIT_BATCH;
-    const out = this.#rows(
+    const out = this.#requests(
       `SELECT * FROM capture_requests WHERE run = ? AND state IN ('requested','draining') AND expires > ?
         ORDER BY requested_at, request LIMIT ?`, String(run ?? ""), iso, n + 1);
-    const done = this.#rows(
+    const done = this.#requests(
       `SELECT * FROM capture_requests WHERE run = ? AND state IN ('captured','refused','expired') AND run_woken_at IS NULL
         ORDER BY updated, request LIMIT ?`, String(run ?? ""), n + 1);
     return { run: run ?? null, outstanding: out.slice(0, n).map(CaptureRequests.project), outstanding_truncated: out.length > n,
@@ -1243,12 +1832,15 @@ export class CaptureRequests {
   }
 
   /** R29: stamps `run_woken_at` on each named completion of a run not yet woken; answers how many were stamped. */
+  /** @param {{requests?: unknown, at?: string | null}} [args] @returns {{marked: number, at: string}} */
   markWoken({ requests = [], at = null } = {}) {
     const iso = at || stampInstant("second", this.#nowMs());
     let marked = 0;
-    for (const id of Array.isArray(requests) ? requests : []) {
+    /** @type {readonly unknown[]} */
+    const named = Array.isArray(requests) ? requests : [];
+    for (const id of named) {
       /* R56: a member's request has no run to wake, so it is never stamped as one's completion. */
-      const r = this.#one(`SELECT request FROM capture_requests WHERE request = ? AND run_woken_at IS NULL AND run IS NOT NULL
+      const r = this.#request(`SELECT request FROM capture_requests WHERE request = ? AND run_woken_at IS NULL AND run IS NOT NULL
                              AND state IN ('captured','refused','expired')`, String(id));
       if (!r) continue;
       this.#sql.exec(`UPDATE capture_requests SET run_woken_at = ? WHERE request = ?`, iso, r.request);
@@ -1262,48 +1854,61 @@ export class CaptureRequests {
    *  completions (`captured`, `refused`, `expired`: D-583) not yet told to them; `completions` one run's; `markWoken`
    *  stamps them. Nothing is held while unattended capture is not configured, because nothing will complete. Whether a
    *  run is running is ai-runs' own answer (`runFor`, read with a machine viewer). */
+  /** @returns {WaitSource} */
   waitSource() {
     /* N188 (1): each walk reads in keyset pages of the answer's bound, and at most `CAPTURE_REQUEST_READ_MAX` rows in
        all, so a table of finished runs' leftovers never makes one call unbounded. */
+    /** @param {string} q @param {unknown[]} args @param {(r: Columns) => CrValue | undefined} keyOf
+     *  @param {(r: Columns) => boolean} take */
     const walk = (q, args, keyOf, take) => {
-      let after = "", scanned = 0;
+      /** @type {CrValue | undefined} */
+      let after = "";
+      let scanned = 0;
       for (;;) {
         const page = this.#rows(q, ...args, after, CAPTURE_REQUEST_WAIT_BATCH);
         for (const r of page) { if (take(r) === false) return; }
         scanned += page.length;
         if (page.length < CAPTURE_REQUEST_WAIT_BATCH || scanned >= CAPTURE_REQUEST_READ_MAX) return;
-        after = keyOf(page[page.length - 1]);
+        const last = page[page.length - 1];
+        if (!last) throw new TypeError(`Cannot read properties of ${last} (reading 'run')`);
+        after = keyOf(last);
       }
     };
+    /** @param {CrValue | undefined} run */
     const running = (run) => {
-      try { const r = this.#deps.runs.runFor(run, "class:daemon"); return !!r && r.status === "running"; }
+      try { const r = this.#deps.runs?.runFor(String(run), "class:daemon"); return !!r && r.status === "running"; }
       catch { return false; }
     };
+    /** @param {unknown} limit */
     const bound = (limit) => clamp(limit, CAPTURE_REQUEST_WAIT_BATCH, CAPTURE_REQUEST_READ_MAX);
     return {
       tickMs: () => this.drainIntervalMs(),
       holds: (iso, limit) => {
         if (!this.configured()) return [];
-        const out = [], n = bound(limit);
+        /** @type {Array<{run: string, outstanding: number}>} */
+        const out = [];
+        const n = bound(limit);
         walk(`SELECT run, count(*) AS outstanding FROM capture_requests
                WHERE state IN ('requested','draining') AND expires > ? AND run > ? GROUP BY run ORDER BY run LIMIT ?`,
              [String(iso)], (r) => r.run, (r) => {
-               if (running(r.run)) out.push({ run: r.run, outstanding: Number(r.outstanding) });
+               if (running(r.run)) out.push({ run: String(r.run), outstanding: Number(r.outstanding) });
                return out.length < n;
              });
         return out;
       },
       woken: (limit) => {
-        const out = [], n = bound(limit);
+        /** @type {string[]} */
+        const out = [];
+        const n = bound(limit);
         walk(`SELECT DISTINCT run FROM capture_requests
                WHERE state IN ('captured','refused','expired') AND run_woken_at IS NULL AND run > ? ORDER BY run LIMIT ?`,
              [], (r) => r.run, (r) => {
-               if (running(r.run)) out.push(r.run);
+               if (running(r.run)) out.push(String(r.run));
                return out.length < n;
              });
         return out;
       },
-      completions: (run, limit) => this.#rows(
+      completions: (run, limit) => this.#requests(
         `SELECT request, state FROM capture_requests
           WHERE run = ? AND state IN ('captured','refused','expired') AND run_woken_at IS NULL
           ORDER BY updated, request LIMIT ?`, String(run ?? ""), bound(limit)).map((r) => ({ request: r.request, state: r.state })),
@@ -1323,27 +1928,44 @@ export class CaptureRequests {
    *  entry for each of its pairs, by the same sight, title, `asker` and `waiting` rules; a pair that is both a request's
    *  and an ask's is answered once, and an ask that names no question is skipped. It writes nothing, and a failure inside
    *  it answers nothing (null), never a partial list. */
+  /** @param {CapturedForArgs} [a] @returns {CapturedFor | null} */
   capturedFor(a = {}) {
     try {
-      const { captures = [], viewer = null, asks = [] } = a && typeof a === "object" ? a : {};
-      const shas = [...new Set((Array.isArray(captures) ? captures : []).filter((x) => typeof x === "string" && x))];
+      /** @type {CapturedForArgs} */
+      const given = isArgs(a) ? a : {};
+      const { captures = [], viewer = null, asks = [] } = given;
+      /** @type {readonly unknown[]} */
+      const listed = Array.isArray(captures) ? captures : [];
+      /** @type {string[]} */
+      const named = [];
+      for (const x of listed) if (typeof x === "string" && x) named.push(x);
+      const shas = [...new Set(named)];
+      /** @type {Map<string, {target: string, principal_plane: string | null}>} */
       const pairs = new Map();
       for (let i = 0; i < shas.length; i += CAPTURED_FOR_CHUNK) {
         const part = shas.slice(i, i + CAPTURED_FOR_CHUNK);
-        for (const r of this.#rows(
+        /* Its own table's rows, each naming a target (R2, R16). */
+        const found = /** @type {Array<{target: string, principal_plane: string}>} */ (/** @type {unknown} */ (this.#rows(
           `SELECT DISTINCT target, principal_plane FROM capture_requests
-            WHERE state='captured' AND target IS NOT NULL AND capture_sha IN (${part.map(() => "?").join(",")})`, ...part)) {
+            WHERE state='captured' AND target IS NOT NULL AND capture_sha IN (${part.map(() => "?").join(",")})`, ...part)));
+        for (const r of found) {
           const key = JSON.stringify([r.target, r.principal_plane]);
           if (!pairs.has(key)) pairs.set(key, r);
         }
       }
-      for (const k of Array.isArray(asks) ? asks : []) {
-        if (!k || typeof k !== "object" || typeof k.question !== "string" || !k.question) continue;
-        const asker = typeof k.asker === "string" && k.asker ? k.asker : null;
-        const key = JSON.stringify([k.question, asker]);
-        if (!pairs.has(key)) pairs.set(key, { target: k.question, principal_plane: asker });
+      /** @type {readonly unknown[]} */
+      const asked = Array.isArray(asks) ? asks : [];
+      for (const k of asked) {
+        if (!k || typeof k !== "object") continue;
+        const question = "question" in k ? k.question : undefined;
+        if (typeof question !== "string" || !question) continue;
+        const askerGiven = "asker" in k ? k.asker : undefined;
+        const asker = typeof askerGiven === "string" && askerGiven ? askerGiven : null;
+        const key = JSON.stringify([question, asker]);
+        if (!pairs.has(key)) pairs.set(key, { target: question, principal_plane: asker });
       }
       const seen = CaptureRequests.#gate("q.bundle_id", viewer);
+      /** @type {CapturedForQuestion[]} */
       const questions = [];
       for (const r of [...pairs.values()].sort((x, y) => (x.target < y.target ? -1 : x.target > y.target ? 1
                                                          : String(x.principal_plane) < String(y.principal_plane) ? -1 : 1))) {
@@ -1352,7 +1974,7 @@ export class CaptureRequests {
         const visible = !!b && !!b.seen;
         questions.push({ question: r.target, asker: visible ? (r.principal_plane || null) : null,
                          title: visible ? (b.title ?? null) : null, visible,
-                         waiting: !!b && OPEN_INQUIRY_STATES.includes(b.current_state) });
+                         waiting: !!b && typeof b.current_state === "string" && OPEN_INQUIRY_STATES.includes(b.current_state) });
       }
       return { questions };
     } catch { return null; }
@@ -1364,12 +1986,14 @@ export class CaptureRequests {
    *  a leftover visible from OUTSIDE the instance. A COUNT AND NOTHING ELSE. `hid` (the bundles the caller may not see,
    *  `{sql, args}`, or null for a direct internal call) drops the rows whose lead names one, as the store's counter
    *  did; `COALESCE`, because a NULL lead names no bundle and `NULL NOT IN (…)` would drop the row. */
+  /** @param {Hid | null} [hid] @returns {{captureRequests: number}} */
   counts(hid = null) {
     const hidden = hid !== null && typeof hid === "object" && typeof hid.sql === "string";
+    /** @type {readonly unknown[]} */
     const args = hidden && Array.isArray(hid.args) ? hid.args : [];
-    return { captureRequests: Number(this.#one(
+    return { captureRequests: Number(countOf(this.#one(
       `SELECT count(*) AS c FROM capture_requests${hidden ? ` WHERE COALESCE(lead_inquiry, '') NOT IN ${hid.sql}` : ""}`,
-      ...args).c) || 0 };
+      ...args))) || 0 };
   }
 
   /* ==================================================================== *
@@ -1380,12 +2004,15 @@ export class CaptureRequests {
    *  can see, returns to `requested` with `attempts`, its last code and reason kept and `expires` now + 24 h; the drain
    *  judges it again under R14, fetching with what R41 holds for its scope. Any other request is refused
    *  C-28.18 and nothing is written. Never throws. */
+  /** @param {unknown} [a] `{request}` @param {{viewer?: unknown, caller?: unknown}} [stamps]
+   *  @returns {ReturnOfRetry} */
   captureRequestRetry(a = {}, { viewer = null } = {}) {
-    const args = a && typeof a === "object" ? a : {};
+    /** @type {Args} */
+    const args = isArgs(a) ? a : {};
     const request = text(args.request).trim();
     /* DEC-49 REGION is-capture-request-retry */
-    const row = request ? this.#one(`SELECT * FROM capture_requests WHERE request=?`, request) : null;
-    if (!row || row.state !== "refused" || !SOURCE_REASONS.includes(row.source_reason)
+    const row = request ? this.#request(`SELECT * FROM capture_requests WHERE request=?`, request) : null;
+    if (!row || row.state !== "refused" || row.source_reason === null || !SOURCE_REASONS.includes(row.source_reason)
         || !this.#rowSeen(row, viewer)) {
       const c = CAPTURE_REQUEST_CHECKS.CAPTURE_REQUEST_NOT_RETRYABLE;
       return { ok: false, reason: "CAPTURE_REQUEST_NOT_RETRYABLE", code: "CAPTURE_REQUEST_NOT_RETRYABLE",
@@ -1421,6 +2048,7 @@ export class CaptureRequests {
    * ==================================================================== */
 
   /** `standards`' instance (K61): the read of a standard's sight, issuer, `held` and citation (its R5). */
+  /** @returns {Standards | undefined} */
   #standards() {
     const s = this.#deps.standards;
     return typeof s === "function" ? s() : s;
@@ -1428,15 +2056,21 @@ export class CaptureRequests {
 
   /** R5 of standards as this viewer reads it: `{ok: true, …}` or its refusal (NO_SUCH_STANDARD for an absent or unseen
    *  one alike, standards R17, relayed whole), never a throw. */
+  /** @param {string} id @param {unknown} viewer */
   #standardFor(id, viewer) {
     try {
-      const a = this.#standards().standardRead({ id, viewer });
+      const standards = this.#standards();
+      if (!standards) throw new TypeError(`Cannot read properties of ${standards} (reading 'standardRead')`);
+      const a = standards.standardRead({ id, viewer });
       return a && typeof a === "object" ? a : null;
     } catch { return null; }
   }
 
+  /** @param {RecordsRow} r @returns {RecordsEntry} */
   static #recordsEntry(r) {
-    const parse = (t) => { try { return JSON.parse(t); } catch { return null; } };
+    /* Its own stored JSON, written by `recordsRequestOpen` (R2, R16). */
+    /** @param {string} t @returns {JsonValue} */
+    const parse = (t) => { try { return /** @type {JsonValue} */ (JSON.parse(t)); } catch { return null; } };
     return { request: r.request, standard: r.standard, citation: parse(r.citation), addressee: parse(r.addressee),
              opened_by: r.opened_by, opened_at: r.opened_at, state: r.state, answer: r.answer ?? null,
              answer_capture: r.answer_capture ?? null, answer_note: r.answer_note ?? null,
@@ -1446,9 +2080,12 @@ export class CaptureRequests {
   /** R51 (op=recordsrequestopen): a member opens the group's records request for a standard held `cited`. Refusals in
    *  order, each writing nothing: a machine or empty `by`; a standard absent or unseen (standards' own answer); one not
    *  held `cited`. An `open` request for the standard answers with `already: true`. Never throws. */
+  /** @param {unknown} [a] `{standard, by}` @param {{viewer?: unknown}} [stamps]
+   *  @returns {ReturnOfOpen} */
   recordsRequestOpen(a = {}, { viewer = null } = {}) {
     try {
-      const args = a && typeof a === "object" ? a : {};
+      /** @type {Args} */
+      const args = isArgs(a) ? a : {};
       const by = runPrincipalOf(args.by);
       if (!by.startsWith("member:"))
         return recordsRefusal("machine", "a records request is opened by a member's own act. Nothing was written.");
@@ -1459,11 +2096,12 @@ export class CaptureRequests {
         return recordsRefusal("not-cited", `${standard.slice(0, 80)} is held '${String(st.held ?? "text")}', not 'cited': `
           + `a records request is opened for a policy known only by a citation. Nothing was written.`,
           { standard, held: st.held ?? "text" });
-      const standing = this.#one(`SELECT * FROM records_requests WHERE standard=? AND state='open' ORDER BY opened_at LIMIT 1`,
+      const standing = this.#recordsRow(`SELECT * FROM records_requests WHERE standard=? AND state='open' ORDER BY opened_at LIMIT 1`,
                                  standard);
       if (standing) return { ok: true, already: true, ...CaptureRequests.#recordsEntry(standing) };
       const nowMs = this.#nowMs();
       const at = stampInstant("second", nowMs);
+      /** @type {string | null} */
       let request = null;
       for (let i = 0; i < 8 && !request; i++) {
         const id = `RR-${at.replace(/[-:TZ]/g, "")}-${randomHex(6)}`;
@@ -1475,7 +2113,7 @@ export class CaptureRequests {
                       VALUES (?, ?, ?, ?, ?, ?, 'open')`,
                      request, standard, JSON.stringify(citation), JSON.stringify(addressee), by, at);
       return { ok: true, already: false,
-               ...CaptureRequests.#recordsEntry(this.#one(`SELECT * FROM records_requests WHERE request=?`, request)) };
+               ...CaptureRequests.#recordsEntry(written(this.#recordsRow(`SELECT * FROM records_requests WHERE request=?`, request))) };
     } catch {
       return recordsRefusal("unknown-request", "the records request could not be opened, and the reason was not "
         + "recorded. Nothing was written.", { request: null });
@@ -1484,6 +2122,7 @@ export class CaptureRequests {
 
   /** standards' answer for a standard it did not answer at all (no instance reachable): as absent, through its R17's
    *  shape, so this module mints nothing of its own for that condition. */
+  /** @param {string} standard @returns {StandardRefusal} */
   #standardsUnreadable(standard) {
     return { ok: false, reason: "NO_SUCH_STANDARD", code: "NO_SUCH_STANDARD", check: null, translation: null,
              standard: standard || null, detail: "no standard answers to that id here." };
@@ -1493,15 +2132,18 @@ export class CaptureRequests {
    *  nothing: a machine `by`; no request the viewer can see; one already answered; an answer outside the four; a
    *  `produced` naming no capture the viewer may see; a `withheld` with no ground. Moves the row to `answered` and
    *  changes nothing else. Never throws. */
+  /** @param {unknown} [a] `{request, answer, capture, note, by}` @param {{viewer?: unknown}} [stamps]
+   *  @returns {ReturnOfAnswer} */
   recordsRequestAnswer(a = {}, { viewer = null } = {}) {
     try {
-      const args = a && typeof a === "object" ? a : {};
+      /** @type {Args} */
+      const args = isArgs(a) ? a : {};
       const by = runPrincipalOf(args.by);
       const request = text(args.request).trim();
       if (!by.startsWith("member:"))
         return recordsRefusal("machine", "the answer to a records request is recorded by a member's own act. Nothing "
           + "was written.");
-      const row = request ? this.#one(`SELECT * FROM records_requests WHERE request=?`, request) : null;
+      const row = request ? this.#recordsRow(`SELECT * FROM records_requests WHERE request=?`, request) : null;
       if (!row || !this.#standardSeen(row.standard, viewer))
         return recordsRefusal("unknown-request", "no records request you can see answers to that id. Nothing was "
           + "written.", { request: request || null });
@@ -1509,7 +2151,7 @@ export class CaptureRequests {
         return recordsRefusal("answered", `${request} already holds its answer (${row.answer}), and an answer is never `
           + `replaced. Nothing was written.`, { request });
       const answer = typeof args.answer === "string" ? args.answer.trim() : args.answer;
-      if (!RECORDS_ANSWERS.includes(answer))
+      if (!(typeof answer === "string" && RECORDS_ANSWERS.includes(answer)))
         return recordsRefusal("unknown-answer", localize("capture-requests.index.answer_shown_is_not_one", "answer={shown} is not one of {RECORDS_ANSWERS}. Nothing was written.", { shown: String(shown(args.answer)), RECORDS_ANSWERS: String(RECORDS_ANSWERS.join(", ")) }), { request });
       const capture = answer === "produced" ? text(args.capture).trim() : "";
       if (answer === "produced" && !(/^[0-9a-f]{64}$/.test(capture) && this.#captureHeld(capture, viewer)))
@@ -1525,14 +2167,16 @@ export class CaptureRequests {
       this.#sql.exec(`UPDATE records_requests SET state='answered', answer=?, answer_capture=?, answer_note=?, answered_by=?,
                         answered_at=? WHERE request=? AND state='open'`,
                      answer, capture || null, note || null, by, at, request);
-      return { ok: true, ...CaptureRequests.#recordsEntry(this.#one(`SELECT * FROM records_requests WHERE request=?`, request)) };
+      return { ok: true, ...CaptureRequests.#recordsEntry(written(this.#recordsRow(`SELECT * FROM records_requests WHERE request=?`, request))) };
     } catch {
       return recordsRefusal("unknown-request", localize("capture-requests.index.the_answer_could_not_be", "the answer could not be recorded, and the reason was not recorded. Nothing was written."), { request: null });
     }
   }
 
   /** Whether the record holds the capture `sha` (a receipt or a register entry) and the viewer may see it. */
+  /** @param {string} sha @param {unknown} viewer @returns {boolean} */
   #captureHeld(sha, viewer) {
+    /** @param {string} q */
     const held = (q) => { try { return !!this.#one(q, sha); } catch { return false; } };
     return (held(`SELECT 1 AS x FROM captured_locators WHERE capture_sha = ? LIMIT 1`)
             || held(`SELECT 1 AS x FROM register WHERE capture_sha = ? LIMIT 1`))
@@ -1541,6 +2185,7 @@ export class CaptureRequests {
 
   /** R53: whether `viewer` may read the standard (standards' own sight, which keeps a policy from confidential material
    *  at that material's sight, K1740). */
+  /** @param {string} standard @param {unknown} viewer @returns {boolean} */
   #standardSeen(standard, viewer) {
     const st = this.#standardFor(standard, viewer);
     return !!st && st.ok === true;
@@ -1549,6 +2194,8 @@ export class CaptureRequests {
   /** R53 (op=recordsrequests): the records requests whose standard the viewer may read, filtered by `standard` and
    *  `state`, in id order after `after`; `limit` 200 by default, clamped 1…1,000, with `truncated` and `next`. An unseen
    *  row is absent and counted nowhere. Writes nothing; never throws. */
+  /** @param {{standard?: unknown, state?: unknown, after?: unknown, limit?: unknown, viewer?: unknown}} [filters]
+   *  @returns {{count: number, limit: number, truncated: boolean, next: string | null, requests: RecordsEntry[]}} */
   recordsRequests({ standard = null, state = null, after = null, limit = null, viewer = null } = {}) {
     const cap = clamp(limit, CAPTURE_REQUEST_READ_LIMIT, CAPTURE_REQUEST_READ_MAX);
     try {
@@ -1556,10 +2203,13 @@ export class CaptureRequests {
       const where = ["request > ?"], base = [text(after)];
       if (standard) { where.push("standard = ?"); base.push(text(standard)); }
       if (state) { where.push("state = ?"); base.push(text(state)); }
-      const out = [], seen = new Map();
+      /** @type {RecordsRow[]} */
+      const out = [];
+      /** @type {Map<string, boolean>} */
+      const seen = new Map();
       let cursor = text(after), more = true;
       while (out.length <= cap && more) {
-        const page = this.#rows(`SELECT * FROM records_requests WHERE ${where.join(" AND ")} ORDER BY request LIMIT ?`,
+        const page = this.#recordsRows(`SELECT * FROM records_requests WHERE ${where.join(" AND ")} ORDER BY request LIMIT ?`,
                                 cursor, ...base.slice(1), CAPTURE_REQUEST_READ_LIMIT);
         more = page.length === CAPTURE_REQUEST_READ_LIMIT;
         for (const r of page) {
@@ -1571,19 +2221,24 @@ export class CaptureRequests {
       }
       const rows = out.slice(0, cap);
       const truncated = out.length > cap;
-      return { count: rows.length, limit: cap, truncated, next: truncated ? rows[rows.length - 1].request : null,
+      const last = rows[rows.length - 1];
+      if (truncated && !last) throw new TypeError(`Cannot read properties of ${last} (reading 'request')`);
+      return { count: rows.length, limit: cap, truncated, next: truncated && last ? last.request : null,
                requests: rows.map(CaptureRequests.#recordsEntry) };
     } catch { return { count: 0, limit: cap, truncated: false, next: null, requests: [] }; }
   }
 
   /** R53: one records request by id when its standard is one the viewer may read; null for a blank, unknown or unseen
    *  id alike. Writes nothing; never throws. */
+  /** @param {unknown} [a] `{request, viewer}` @returns {RecordsEntry | null} */
   recordsRequestById(a = {}) {
     try {
-      const { request = null, viewer = null } = a && typeof a === "object" ? a : {};
+      /** @type {Args} */
+      const given = isArgs(a) ? a : {};
+      const { request = null, viewer = null } = given;
       const id = text(request).trim();
       if (!id) return null;
-      const r = this.#one(`SELECT * FROM records_requests WHERE request=?`, id);
+      const r = this.#recordsRow(`SELECT * FROM records_requests WHERE request=?`, id);
       return r && this.#standardSeen(r.standard, viewer) ? CaptureRequests.#recordsEntry(r) : null;
     } catch { return null; }
   }
@@ -1594,6 +2249,7 @@ export class CaptureRequests {
 
   /** R46: whether a standing mark names `host` (exact, lower-cased). A read that fails answers true: a host this
    *  module cannot say is unmarked is not signed in to. Never throws. */
+  /** @param {unknown} host @returns {boolean} */
   #platformMarked(host) {
     try {
       const h = String(host || "").toLowerCase();
@@ -1603,6 +2259,7 @@ export class CaptureRequests {
 
   /** The person a mark is made or withdrawn by: a member's viewer stamp (`member:<id>`) or the administrator (`admin`,
    *  or the admin class), never a machine class; else null. */
+  /** @param {unknown} viewer @returns {string | null} */
   static #marker(viewer) {
     const gate = viewerPredicate(viewer);
     if (gate.scope === "DENY") return null;
@@ -1610,6 +2267,7 @@ export class CaptureRequests {
     return viewer === "admin" || viewer === "class:admin" ? "admin" : null;
   }
 
+  /** @param {string} detail @param {Extra} [extra] @returns {RowRefusal & Extra} */
   #platformRefused(detail, extra = {}) {
     /* DEC-49 REGION is-capture-platform-mark */
     const row = CAPTURE_REQUEST_CHECKS.CAPTURE_PLATFORM_MARK_REFUSED;
@@ -1622,19 +2280,23 @@ export class CaptureRequests {
    *  already marked answers its standing mark with `already: true` and writes nothing. Refused
    *  CAPTURE_PLATFORM_MARK_REFUSED for a viewer who is not a member or the administrator, or a host that is not a bare
    *  host name. Never throws. */
+  /** @param {unknown} [a] `{host}` @param {{viewer?: unknown}} [stamps]
+   *  @returns {ReturnOfMark} */
   markPlatform(a = {}, { viewer = null } = {}) {
     try {
-      const args = a && typeof a === "object" ? a : {};
+      /** @type {Args} */
+      const args = isArgs(a) ? a : {};
       const by = CaptureRequests.#marker(viewer);
       if (!by) return this.#platformRefused("only a member, or the administrator, marks a host a platform. Nothing was written.");
       const host = platformHost(args.host);
       if (!host)
         return this.#platformRefused(`'${text(args.host).slice(0, 80) || "(none)"}' is not a host name (no scheme, path, port `
                                      + "or user part). Nothing was written.", { host: null });
-      const standing = this.#one(`SELECT * FROM capture_request_platforms WHERE host=? AND withdrawn_at IS NULL LIMIT 1`, host);
+      const standing = this.#platformRow(`SELECT * FROM capture_request_platforms WHERE host=? AND withdrawn_at IS NULL LIMIT 1`, host);
       if (standing) return { ok: true, already: true, mark: CaptureRequests.#markEntry(standing) };
       const nowMs = this.#nowMs();
       const at = stampInstant("second", nowMs);
+      /** @type {string | null} */
       let mark = null;
       for (let i = 0; i < 8 && !mark; i++) {
         const id = `PLM-${at.replace(/[-:TZ]/g, "")}-${randomHex(6)}`;
@@ -1643,7 +2305,7 @@ export class CaptureRequests {
       this.#sql.exec(`INSERT INTO capture_request_platforms (mark, host, kind, scope, marked_by, marked_at)
                       VALUES (?, ?, ?, 'group', ?, ?)`, mark, host, PLATFORM_KIND, by, at);
       return { ok: true, already: false,
-               mark: CaptureRequests.#markEntry(this.#one(`SELECT * FROM capture_request_platforms WHERE mark=?`, mark)) };
+               mark: CaptureRequests.#markEntry(markRead(this.#platformRow(`SELECT * FROM capture_request_platforms WHERE mark=?`, mark))) };
     } catch {
       return this.#platformRefused("the mark could not be written, and the reason was not recorded. Nothing was written.");
     }
@@ -1651,21 +2313,24 @@ export class CaptureRequests {
 
   /** R46: withdraws the standing mark on `host`; the row stays with who withdrew it and when. A host with no standing
    *  mark answers `already: true` and writes nothing. Refused as `markPlatform` refuses. Never throws. */
+  /** @param {unknown} [a] `{host}` @param {{viewer?: unknown}} [stamps]
+   *  @returns {ReturnOfUnmark} */
   unmarkPlatform(a = {}, { viewer = null } = {}) {
     try {
-      const args = a && typeof a === "object" ? a : {};
+      /** @type {Args} */
+      const args = isArgs(a) ? a : {};
       const by = CaptureRequests.#marker(viewer);
       if (!by) return this.#platformRefused("only a member, or the administrator, withdraws a platform mark. Nothing was written.");
       const host = platformHost(args.host);
       if (!host)
         return this.#platformRefused(`'${text(args.host).slice(0, 80) || "(none)"}' is not a host name (no scheme, path, port `
                                      + "or user part). Nothing was written.", { host: null });
-      const standing = this.#one(`SELECT * FROM capture_request_platforms WHERE host=? AND withdrawn_at IS NULL LIMIT 1`, host);
+      const standing = this.#platformRow(`SELECT * FROM capture_request_platforms WHERE host=? AND withdrawn_at IS NULL LIMIT 1`, host);
       if (!standing) return { ok: true, already: true, host };
       const at = stampInstant("second", this.#nowMs());
       this.#sql.exec(`UPDATE capture_request_platforms SET withdrawn_at=?, withdrawn_by=? WHERE mark=?`, at, by, standing.mark);
       return { ok: true, already: false,
-               mark: CaptureRequests.#markEntry(this.#one(`SELECT * FROM capture_request_platforms WHERE mark=?`, standing.mark)) };
+               mark: CaptureRequests.#markEntry(markRead(this.#platformRow(`SELECT * FROM capture_request_platforms WHERE mark=?`, standing.mark))) };
     } catch {
       return this.#platformRefused("the withdrawal could not be written, and the reason was not recorded. Nothing was written.");
     }
@@ -1673,16 +2338,19 @@ export class CaptureRequests {
 
   /** R46: the marks, standing and withdrawn, oldest first, for any recognised viewer (they are group-wide and hold no
    *  secret); an absent or unrecognised stamp sees none. Bounded as R23. Never throws. */
+  /** @param {{viewer?: unknown, limit?: unknown}} [page]
+   *  @returns {{count: number, limit: number, truncated: boolean, marks: MarkEntry[]}} */
   platformHosts({ viewer = null, limit = null } = {}) {
     const cap = clamp(limit, CAPTURE_REQUEST_READ_LIMIT, CAPTURE_REQUEST_READ_MAX);
     try {
       if (viewerPredicate(viewer).scope === "DENY") return { count: 0, limit: cap, truncated: false, marks: [] };
-      const found = this.#rows(`SELECT * FROM capture_request_platforms ORDER BY marked_at, rowid LIMIT ?`, cap + 1);
+      const found = this.#platformRows(`SELECT * FROM capture_request_platforms ORDER BY marked_at, rowid LIMIT ?`, cap + 1);
       const marks = found.slice(0, cap).map(CaptureRequests.#markEntry);
       return { count: marks.length, limit: cap, truncated: found.length > cap, marks };
     } catch { return { count: 0, limit: cap, truncated: false, marks: [] }; }
   }
 
+  /** @param {PlatformRow} r @returns {MarkEntry} */
   static #markEntry(r) {
     return { mark: r.mark, host: r.host, kind: r.kind, scope: r.scope, marked_by: r.marked_by, marked_at: r.marked_at,
              withdrawn_at: r.withdrawn_at ?? null, withdrawn_by: r.withdrawn_by ?? null };
@@ -1697,13 +2365,21 @@ const CAPTURED_FOR_CHUNK = 100;
 /** R45: a sweep's full name, `"<bundle>#<id>"` (link-sweep R1: the id `^[a-z0-9][a-z0-9-]{0,39}$`). */
 const SWEEP_NAME = /^[^\s#]{1,200}#[a-z0-9][a-z0-9-]{0,39}$/;
 /** R45: what the scope check's `reason` says, in the refusal's words. */
+/** @type {Readonly<{[reason: string]: string}>} */
 const SWEEP_REFUSALS = Object.freeze({
   unknown: localize("capture-requests.index.is_not_a_sweep_your_team", "is not a sweep your team's Civicsmith holds"), unratified: "is not ratified", held: "is held",
   "out-of-scope": "does not reach this address",
 });
 
+/** R45: the members of the scope check's answer this module reads. @typedef {{ok?: unknown, scope?: unknown, reason?: unknown, detail?: unknown}} SweepVerdict */
+/** @param {object} v the scope check's answer @returns {SweepVerdict} */
+const sweepVerdictOf = (v) => ({ ok: "ok" in v ? v.ok : undefined, scope: "scope" in v ? v.scope : undefined,
+                                 reason: "reason" in v ? v.reason : undefined, detail: "detail" in v ? v.detail : undefined });
+
 /** R45: the one site of CAPTURE_SWEEP_OUT_OF_SCOPE (C-28.19), terminal; the drain's conduct and its fire both answer
  *  through it. */
+/** @param {string} detail
+ *  @returns {{ok: false, terminal: true, code: "CAPTURE_SWEEP_OUT_OF_SCOPE", check: string, translation: string, detail: string}} */
 function sweepOutOfScope(detail) {
   /* DEC-49 REGION is-capture-sweep-scope */
   const row = CAPTURE_REQUEST_CHECKS.CAPTURE_SWEEP_OUT_OF_SCOPE;
@@ -1715,6 +2391,7 @@ function sweepOutOfScope(detail) {
 
 /** R46: the one site of MEMBER_CAPTURE_ONLY (C-28.20), terminal, routing the page to the members (`route: "member"`);
  *  the door, the drain and the retry each answer through it. `extra` rides beside the refusal's fields. */
+/** @param {Extra} [extra] @returns {RowRefusal & {route: string} & Extra} */
 function memberCaptureOnly(extra = {}) {
   /* DEC-49 REGION is-capture-member-only */
   const row = CAPTURE_REQUEST_CHECKS.MEMBER_CAPTURE_ONLY;
@@ -1726,6 +2403,7 @@ function memberCaptureOnly(extra = {}) {
 
 /** R49 (T35): the one site of C-28.23 and C-28.24, terminal; the door and the drain's conduct both answer through it.
  *  `extra` rides beside the refusal's fields. */
+/** @param {"too-long" | "not-held"} kind @param {string} detail @param {Extra} [extra] @returns {RowRefusal & Extra} */
 function addressRefusal(kind, detail, extra = {}) {
   /* DEC-49 REGION is-capture-address-held */
   const code = kind === "too-long" ? "CAPTURE_REQUEST_ADDRESS_TOO_LONG" : "CAPTURE_REQUEST_ADDRESS_NOT_HELD";
@@ -1735,6 +2413,7 @@ function addressRefusal(kind, detail, extra = {}) {
 }
 
 /** R50 (T35): the one site of C-28.25 and C-28.26, the door's refusals of a co-archive choice. */
+/** @param {"malformed" | "not-a-members"} kind @param {string} detail @returns {RowRefusal & {co_archive: null}} */
 function coArchiveRefusal(kind, detail) {
   /* DEC-49 REGION is-capture-co-archive */
   const code = kind === "malformed" ? "CAPTURE_REQUEST_CO_ARCHIVE_MALFORMED" : "CAPTURE_REQUEST_CO_ARCHIVE_NOT_A_MEMBERS";
@@ -1744,6 +2423,8 @@ function coArchiveRefusal(kind, detail) {
 }
 
 /** R51, R52 (T35): the one site of C-28.27–C-28.33, the records requests' refusals, each code a literal. */
+/** @param {"machine" | "not-cited" | "no-capture" | "no-ground" | "answered" | "unknown-answer" | "unknown-request"} kind
+ *  @param {string} detail @param {Extra} [extra] @returns {RowRefusal & Extra} */
 function recordsRefusal(kind, detail, extra = {}) {
   /* DEC-49 REGION is-records-request */
   const code = kind === "machine" ? "MACHINE_CANNOT_REQUEST_RECORDS"
@@ -1759,28 +2440,36 @@ function recordsRefusal(kind, detail, extra = {}) {
 }
 
 /** R50: a stored co-archive choice as every answer gives it: `true`, `false`, or null (the group's setting decides). */
+/** @param {unknown} v @returns {boolean | null} */
 function coArchiveOf(v) { return v === 1 || v === true ? true : v === 0 || v === false ? false : null; }
 
 /** R49: an address with its scheme and host lower-cased and nothing else touched (no parsing that re-encodes), or null
  *  when it has no `scheme://authority`. A user part or port keeps its case; only the host name is lowered. */
+/** @param {unknown} v @returns {string | null} */
 function schemeHostLower(v) {
   if (typeof v !== "string") return null;
   const m = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/?#]*)([\s\S]*)$/.exec(v);
   if (!m) return null;
-  const at = m[2].lastIndexOf("@");
-  const user = at === -1 ? "" : m[2].slice(0, at + 1);
-  const hostPort = at === -1 ? m[2] : m[2].slice(at + 1);
+  /* The pattern's three groups always take part in a match, so each is a string. */
+  const [, scheme = "", authority = "", rest = ""] = m;
+  const at = authority.lastIndexOf("@");
+  const user = at === -1 ? "" : authority.slice(0, at + 1);
+  const hostPort = at === -1 ? authority : authority.slice(at + 1);
   const hp = /^(\[[^\]]*\]|[^:]*)(.*)$/.exec(hostPort);
-  return `${m[1].toLowerCase()}://${user}${hp[1].toLowerCase()}${hp[2]}${m[3]}`;
+  if (!hp) throw new TypeError(`Cannot read properties of ${hp} (reading '1')`);
+  const [, hostName = "", port = ""] = hp;
+  return `${scheme.toLowerCase()}://${user}${hostName.toLowerCase()}${port}${rest}`;
 }
 
 /** A host as a mark names it: a bare host name, lower-cased, no scheme, path, port or user part; else null. */
+/** @param {unknown} v @returns {string | null} */
 function platformHost(v) {
   const h = typeof v === "string" ? v.trim().toLowerCase() : "";
   return /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(h) ? h : null;
 }
 
 /** R38: the deeming actor of a requested capture's sweep origin: the run and both principals (R10), never a token. */
+/** @param {Attribution} attribution @returns {string | null} */
 function deemingActor(attribution) {
   const a = attribution && attribution.ok ? attribution : null;
   if (a && a.at_the_request_of.member !== undefined) return a.principals.plane;   /* R56: hers, never a run's */
@@ -1789,13 +2478,21 @@ function deemingActor(attribution) {
 
 /** The look's authority for a request: the run that asked (the door requires one, so the `sweep` arm is reached only
  *  by a row that names none). */
+/** @param {RequestRow} q @returns {{authorityKind: string, authority: string | null, actorClass: string}} */
 function lookAuthority(q) {
   return q && q.run
     ? { authorityKind: "run", authority: String(q.run), actorClass: "machine" }
     : { authorityKind: "sweep", authority: q && q.request ? String(q.request) : null, actorClass: "plane" };
 }
 
+/**
+ * One of this module's tables with its classes (record-core R21, R46).
+ * @typedef {{readonly name: string, readonly keys?: readonly string[], readonly clears?: readonly string[],
+ *            readonly purge: string, readonly expunge: string, readonly export: string, readonly sight: string,
+ *            readonly derive: string, readonly version_chain: boolean}} TableDeclaration
+ */
 /** R47 (plan T33, Rules (6); record-core R21): this module's tables with their classes, as declared at creation. */
+/** @type {readonly TableDeclaration[]} */
 export const CAPTURE_REQUESTS_TABLES = Object.freeze([
   Object.freeze({ name: "capture_requests", keys: Object.freeze(["target"]), clears: Object.freeze(["lead_inquiry"]),
                   purge: "clear", expunge: "none", export: "admin-only", sight: "bundle", derive: "stored",
@@ -1808,42 +2505,51 @@ export const CAPTURE_REQUESTS_TABLES = Object.freeze([
                   export: "yes", sight: "bundle", derive: "stored", version_chain: false }),
 ]);
 
+/** @type {WeakMap<object, CaptureRequests>} */
 const instances = new WeakMap();
+
+/** A host's storage; a storage handed in bare is its own.
+ *  @param {CaptureRequestsHost | (CrStorage & {readonly storage?: undefined})} host @returns {CrStorage} */
+const storageOf = (host) => (host && host.storage ? host.storage : host);
 
 /** K61: the one capture-requests instance for `host` (the Durable Object's `ctx`, with its `storage`); `deps` are read
  *  on the first call only (see the class). At creation it declares its tables to record-core with their classes (R47),
- *  `capture_requests` keyed to a bundle by `target` with `lead_inquiry` cleared (R35), registers its figure with record-core's counts (R35), and registers R28 as observation-log's `sweep` resolver (its R13, N39). */
+ *  `capture_requests` keyed to a bundle by `target` with `lead_inquiry` cleared (R35), registers its figure with record-core's counts (R35), and registers R28 as observation-log's `sweep` resolver (its R13, N39).
+ *  @param {CaptureRequestsHost} host @param {CaptureRequestsDeps} [deps] @returns {CaptureRequests}
+ *  @throws {Error} when record-core refuses its table declaration or its figures (a defect of the wiring) */
 export function captureRequestsOf(host, deps = {}) {
-  const storage = host && host.storage ? host.storage : host;
+  const storage = storageOf(host);
   let c = instances.get(storage);
   if (!c) {
     const env = deps.env || {};
     const record = deps.record || recordOf(host);
     /* `env` is handed to capture and the governor only when a caller supplied it: capture refuses a second, different
        `env` rather than run against either silently (capture R58), and an empty one would differ from the plane's. */
+    /** @type {GovernorOfOptions} */
     const withEnv = deps.env ? { env } : {};
-    const d = {
-      ...deps, env, record,
-      observations: deps.observations || observationLogOf(host),
-      governor: deps.governor || governorOf(host, withEnv),
-      capture: deps.capture || captureOf(host, withEnv),
-      /* CAPTURE-SOURCES #2's note: the key rides the first `credentialsOf` call. */
-      credentials: deps.credentials === undefined ? credentialsOf(host, { key: env.CAPTURE_CREDENTIALS_KEY ?? null })
-                                                  : deps.credentials,
-      /* R38 (N141): the one promotion on this storage, through which a requested capture enters the record. */
-      promotion: deps.promotion || promotionOf(host, { record }),
-      /* R14 (N295): the member-browser agent is inquiry's R44 answer. Reached when the drain asks, not at creation, so
-         the one inquiry on this host is the one the plane built with its own deps. */
-      inquiry: deps.inquiry || { memberUserAgent: (id) => inquiryOf(host).memberUserAgent(id) },
-      /* R51–R53 (T35): standards' read of a standard (its R5), reached when first asked, so the one standards instance
-         on this host is the one the plane built with its own deps. */
-      standards: deps.standards || (() => standardsOf(host)),
-    };
+    const observations = deps.observations || observationLogOf(host);
+    const governor = deps.governor || governorOf(host, withEnv);
+    /** @type {CaptureArm} */
+    const capture = deps.capture || captureOf(host, withEnv);
+    /* CAPTURE-SOURCES #2's note: the key rides the first `credentialsOf` call. */
+    const credentials = deps.credentials === undefined ? credentialsOf(host, { key: env.CAPTURE_CREDENTIALS_KEY ?? null })
+                                                       : deps.credentials;
+    /* R38 (N141): the one promotion on this storage, through which a requested capture enters the record. */
+    const promotion = deps.promotion || promotionOf(host, { record });
+    /* R14 (N295): the member-browser agent is inquiry's R44 answer. Reached when the drain asks, not at creation, so
+       the one inquiry on this host is the one the plane built with its own deps. */
+    const inquiry = deps.inquiry || { memberUserAgent: (/** @type {unknown} */ id) => inquiryOf(host).memberUserAgent(id) };
+    /* R51–R53 (T35): standards' read of a standard (its R5), reached when first asked, so the one standards instance
+       on this host is the one the plane built with its own deps. */
+    const standards = deps.standards || (() => standardsOf(host, undefined));
     /* R55 (T41-25): `steps`' instance (its R2, R9, R11), the one on this host, built on the record this module uses. */
-    d.steps = deps.steps === undefined
-      ? stepsOf(host, { record, observationLog: d.observations, promotion: d.promotion }) : deps.steps;
-    c = new CaptureRequests(storage, d);
-    instances.set(storage, c);
+    const steps = deps.steps === undefined
+      ? stepsOf(host, { record, observationLog: observations, promotion }) : deps.steps;
+    /** @type {CaptureRequestsDeps} */
+    const d = { ...deps, env, record, observations, governor, capture, credentials, promotion, inquiry, standards, steps };
+    const made = new CaptureRequests(storage, d);
+    c = made;
+    instances.set(storage, made);
     /* R47, R35 (plan T33, Rules (6)): both tables declared explicitly through record-core's `declareTable` (its R21).
        `capture_requests` keyed to a bundle by `target` (a bundle's purge deletes its requests), with the sight of the
        inquiry it names, and `lead_inquiry` a pointer a bundle's purge clears where it names the bundle, on rows that stay
@@ -1857,21 +2563,22 @@ export function captureRequestsOf(host, deps = {}) {
     }
     /* R35: the census counts it (record-core R63). A record with no seam (a test's stand-in) is not asked. */
     if (typeof record.registerCounts === "function") {
-      const counted = record.registerCounts(CAPTURE_REQUESTS_MODULE, [...CAPTURE_REQUESTS_COUNT_KEYS], (hid) => c.counts(hid));
+      const counted = record.registerCounts(CAPTURE_REQUESTS_MODULE, [...CAPTURE_REQUESTS_COUNT_KEYS], (hid) => made.counts(hid));
       if (counted && counted.ok === false)
         throw new Error(`capture-requests: record-core refused its figures: ${counted.reason}`);
     }
-    d.observations.registerAuthority("sweep", (request, viewer) => c.lookSight(request, viewer));
+    observations.registerAuthority("sweep", (request, viewer) => made.lookSight(request, viewer));
     /* R48 (N587; DEC-141): the seam by which a held document's questions and askers reach `capture`, earlier in the
        order (its R83). A capture with no seam (a test's stand-in) is not asked. */
-    if (d.capture && typeof d.capture.registerReader === "function")
-      d.capture.registerReader("captured-for", CAPTURE_REQUESTS_MODULE, (a) => c.capturedFor(a));
+    if (capture && typeof capture.registerReader === "function")
+      capture.registerReader("captured-for", CAPTURE_REQUESTS_MODULE, (a) => made.capturedFor(a));
     /* R55, steps R11: a step's wait on a capture request is answered by this module's rows. */
-    if (d.steps && typeof d.steps.registerArrivalSource === "function")
-      d.steps.registerArrivalSource(CAPTURE_REQUEST_ARRIVAL_KIND, (id) => c.arrived(id), CAPTURE_REQUESTS_MODULE);
+    if (steps && typeof steps !== "function" && typeof steps.registerArrivalSource === "function")
+      steps.registerArrivalSource(CAPTURE_REQUEST_ARRIVAL_KIND, (id) => made.arrived(id), CAPTURE_REQUESTS_MODULE);
     /* R29, ai-runs R41 (K182): the wake reads this module's rows through the wait source, when ai-runs is given. */
-    if (d.aiRuns && typeof d.aiRuns.registerWaitSource === "function")
-      d.aiRuns.registerWaitSource(CAPTURE_REQUESTS_MODULE, c.waitSource());
+    const aiRuns = deps.aiRuns;
+    if (aiRuns && typeof aiRuns.registerWaitSource === "function")
+      aiRuns.registerWaitSource(CAPTURE_REQUESTS_MODULE, made.waitSource());
   }
   return c;
 }
@@ -1915,9 +2622,26 @@ export const DECLARED_OPS = Object.freeze({
 /** The op handlers the control plane routes to (K3): `capturerequest`, `capturerequestdrain`, `capturerequests`,
  *  `capturerequestretry`. The viewer and the caller's principal come from the QUERY STRING, where the control plane
  *  stamped them, and never from the body. */
+/**
+ * The op handlers' table, each a function of no arguments answering its method's answer.
+ * @typedef {Object} CaptureRequestsOps
+ * @property {() => Refusal | CaptureRequestAnswer} capturerequest
+ * @property {() => Promise<DrainAnswer>} capturerequestdrain
+ * @property {() => RequestPage} capturerequests
+ * @property {() => ReturnOfRetry} capturerequestretry
+ * @property {() => ReturnOfMark} capturerequestplatformmark
+ * @property {() => ReturnOfUnmark} capturerequestplatformunmark
+ * @property {() => {count: number, limit: number, truncated: boolean, marks: MarkEntry[]}} capturerequestplatformhosts
+ * @property {() => ReturnOfOpen} recordsrequestopen
+ * @property {() => ReturnOfAnswer} recordsrequestanswer
+ * @property {() => {count: number, limit: number, truncated: boolean, next: string | null, requests: RecordsEntry[]}} recordsrequests
+ */
+/** @param {CaptureRequests} c @param {OpsUrl} url @param {unknown} body @returns {CaptureRequestsOps} */
 export function captureRequestsOps(c, url, body) {
+  /** @param {string} k */
   const q = (k) => url.searchParams.get(k);
-  const b = body && typeof body === "object" ? body : {};
+  /** @type {Args} */
+  const b = isArgs(body) ? body : {};
   return {
     capturerequest: () => c.captureRequest(b, { viewer: q("viewer"), caller: q("principal") }),
     /* R12, R20: the tick's clock is this module's, never a body's (as R6's door reads no `at`): a caller stating one
