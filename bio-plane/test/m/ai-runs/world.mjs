@@ -19,7 +19,7 @@ import { aiRunsOf, aiRunsOps } from "../../../src/ai-runs/index.mjs";
 /** @import { Membership } from "../../../src/membership/index.mjs" */
 /** @import { Credentials, MovedServices } from "../../../src/credentials/index.mjs" */
 /** @import { AiAccounts, ReferenceSet } from "../../../src/ai-accounts/index.mjs" */
-/** @import { PromoteAnswer, FactFn, FactRegistered, Refusal as PromotionRefusal } from "../../../src/promotion/index.mjs" */
+/** @import { PromoteAnswer, FactFn, FactRegistered, Refusal as PromotionRefusal, StepCheck, StepProjection, Registered as StepRegistered } from "../../../src/promotion/index.mjs" */
 /** @import { BiasService, Adopted } from "../../../src/bias/index.mjs" */
 /** @import { AiRuns } from "../../../src/ai-runs/index.mjs" */
 
@@ -58,7 +58,7 @@ import { aiRunsOf, aiRunsOps } from "../../../src/ai-runs/index.mjs";
  * @typedef {{storage: WorldStorage, id?: WorldId}} WorldCtx
  */
 /**
- * The instance bindings a test hands the world (`env`), by name.
+ * The instance bindings a test hands the world (`env`), by name; each module over the world reads its own.
  * @typedef {{readonly [binding: string]: unknown}} WorldEnv
  */
 /**
@@ -81,10 +81,11 @@ import { aiRunsOf, aiRunsOps } from "../../../src/ai-runs/index.mjs";
  * @property {readonly string[]} [bars]
  */
 /**
- * promotion's instance, as the world uses it: a package promoted, and a fact registered.
+ * promotion's instance, as the world and its tests use it: a package promoted, a fact and a step registered.
  * @typedef {Object} WorldPromotion
  * @property {(pkg: unknown) => PromoteAnswer} promote
  * @property {(name: unknown, module: unknown, fn: FactFn) => PromotionRefusal | FactRegistered} registerFact
+ * @property {(module: unknown, step?: {check?: StepCheck | null, project?: StepProjection | null}) => PromotionRefusal | StepRegistered} registerStep
  */
 /**
  * `w.group`'s options, its last argument where given: the members who connect no account of their own.
@@ -159,12 +160,22 @@ import { aiRunsOf, aiRunsOps } from "../../../src/ai-runs/index.mjs";
  * @typedef {{status: number, body: unknown} | "hang" | "throw"} AgentAnswer
  */
 /**
- * One call the `agent-worker` binding took: its address, its body as JSON read, and its headers.
- * @typedef {{url: string, body: unknown, headers: {[name: string]: string}}} AgentCall
+ * The account a member run's dispatch carries (ai-runs R18, R79): its kind and level, the secret where one rides, the
+ * run's account member and its `suggestions` switch.
+ * @typedef {{kind: string, level: string, secret?: string, member: string, suggestions: boolean}} AgentRunAccount
  */
 /**
- * What the `agent-worker` binding is called with beside the address.
- * @typedef {{readonly body: string, readonly headers?: {readonly [name: string]: string}}} AgentInit
+ * The body ai-runs' dispatch sends `agent-worker`'s `/run` (R18): the run, its store, the segment's credential and the
+ * account.
+ * @typedef {{run_id: string, store: string, credential: string, account: AgentRunAccount}} AgentRunBody
+ */
+/**
+ * One call the `agent-worker` binding took: its address, its body as JSON read, and its headers.
+ * @typedef {{url: string, body: AgentRunBody, headers: {[name: string]: string}}} AgentCall
+ */
+/**
+ * What the `agent-worker` binding is called with beside the address: ai-runs' dispatch, its body as JSON text.
+ * @typedef {{readonly method?: string, readonly body: string, readonly headers?: {readonly [name: string]: string}}} AgentInit
  */
 /**
  * An `agent-worker` binding that counts its calls.
@@ -441,7 +452,7 @@ export function agentWorker(answer = { status: 200, body: { ok: true } }) {
   /** @type {AgentCall[]} */
   const calls = [];
   return { calls, fetch: async (url, init) => {
-    calls.push({ url, body: JSON.parse(init.body), headers: { ...(init.headers || {}) } });
+    calls.push({ url, body: /** @type {AgentRunBody} ai-runs' own dispatch, read back */ (JSON.parse(init.body)), headers: { ...(init.headers || {}) } });
     if (answer === "hang") return new Promise(() => {});
     if (answer === "throw") throw new Error("network down");
     return new Response(JSON.stringify(answer.body), { status: answer.status });
