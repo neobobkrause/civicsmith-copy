@@ -7,7 +7,6 @@ import { STALE_PAGE } from "../../../src/inquiry/index.mjs";
 
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
-/** A leg citing a staled row, as the test reads it. @typedef {{bundle_id: string, ord: number}} CitingLeg */
 
 const A = "INFO-2026-0001-a";
 const OLD = [{ step: "layer", tier: 1, container: "pdf", cap: null, measured_by: null, calibration: null }];
@@ -23,7 +22,7 @@ test("R41 the legs resting on each affected or undetermined row are found, and e
   assert.equal(n, 1);
   assert.deepEqual(w.raisedCalls.map((c) => [c.target, c.cause]), [["INQ-2026-0001-q", "restaled"], ["INQ-2026-0002-r", "restaled"]],
                    "once per citing inquiry, never per leg or per row");
-  assert.ok(w.raisedCalls.every((c) => c.since === w.raisedCalls[0].since));
+  assert.ok(w.raisedCalls.every((c) => c.since === present(w.raisedCalls[0]).since));
   assert.equal(present(w.fm("INQ-2026-0001-q")).current_state, "open", "nothing moves by itself");
   assert.equal(present(w.row(`SELECT content_id FROM inquiry_basis WHERE bundle_id='INQ-2026-0001-q'`)).content_id, cid, "the leg keeps its row");
 });
@@ -34,7 +33,7 @@ test("R41 the rows past the notice's bound are told too; a notice naming no row 
   const cid = present(w.row(`SELECT content_id FROM inquiry_basis`)).content_id;
   w.st.sql.exec(`UPDATE content SET stale=1 WHERE content_id=?`, cid);
   const unregistered = w.k.staled({ capture_sha: cap, rows: [], ungraded: 1, ungraded_after: "0" });
-  assert.deepEqual(unregistered.citing.map((/** @type {CitingLeg} */ l) => l.bundle_id), ["INQ-2026-0001-q"], "past the bound, found by the capture's stale rows");
+  assert.deepEqual(unregistered.citing.map((l) => l.bundle_id), ["INQ-2026-0001-q"], "past the bound, found by the capture's stale rows");
   assert.deepEqual(unregistered.told, [], "nothing registered: nothing is told and nothing written");
   assert.deepEqual(w.k.staled({ capture_sha: cap, rows: [], ungraded: 0 }).citing, []);
   assert.deepEqual(w.k.staled(null).citing, [], "never throws into content's transaction");
@@ -50,7 +49,7 @@ test("R41 R42 a re-read carries the listener's own failures; a listener that thr
     return { raised: [{ bundle_id: "DEP", ord: 0 }], listeners_failed: ["intent"] };
   });
   const r = w.k.staled({ capture_sha: cap, rows: [{ content_id: cid }] });
-  assert.deepEqual(r.told.map((/** @type {{inquiry: string}} */ t) => t.inquiry), ["INQ-2026-0001-q", "INQ-2026-0002-r"]);
+  assert.deepEqual(present(r.told).map((t) => t.inquiry), ["INQ-2026-0001-q", "INQ-2026-0002-r"]);
   assert.deepEqual(r.reevaluation, { source: "restaled", since: r.since, raised: [{ bundle_id: "DEP", ord: 0 }],
                                      listeners_failed: ["intent", "reevaluation"] });
 });
@@ -70,12 +69,12 @@ test("R41 the legs are read page by page, at most 500 per statement, until every
   /** @type {number[]} */
   const seen = [];
   const sql = w.st.sql, exec = sql.exec;
-  sql.exec = (q, ...a) => { const r = exec.call(sql, q, ...a); if (/FROM inquiry_basis/.test(q) && /json_each/.test(q)) seen.push(r.length); return r; };
+  sql.exec = (/** @type {string} */ q, /** @type {unknown[]} */ ...a) => { const r = exec.call(sql, q, ...a); if (/FROM inquiry_basis/.test(q) && /json_each/.test(q)) seen.push(r.length); return r; };
   const r = w.k.staled({ capture_sha: cap, rows: [{ content_id: cid }] });
   sql.exec = exec;
   assert.equal(r.citing.length, 1201);
   assert.ok(seen.length >= 3 && seen.every((n) => n <= 500), `pages ${seen}`);
-  const keys = r.citing.map((/** @type {CitingLeg} */ l) => `${l.bundle_id}#${String(l.ord).padStart(4, "0")}`);
+  const keys = r.citing.map((l) => `${l.bundle_id}#${String(l.ord).padStart(4, "0")}`);
   assert.deepEqual(keys, [...keys].sort(), "in (bundle, ord) order, each once");
   assert.equal(new Set(keys).size, 1201);
   assert.deepEqual(w.raisedCalls.map((c) => c.target), ["INQ-2026-0001-q", "INQ-2026-0002-r", "INQ-2026-0003-s"], "each inquiry told once");
@@ -96,9 +95,9 @@ test("R41 the capture's stale rows past the notice's bound are read page by page
   /** @type {number[]} */
   const seen = [];
   const sql = w.st.sql, exec = sql.exec;
-  sql.exec = (q, ...a) => { const r = exec.call(sql, q, ...a); if (/FROM content WHERE capture_sha/.test(q)) seen.push(r.length); return r; };
+  sql.exec = (/** @type {string} */ q, /** @type {unknown[]} */ ...a) => { const r = exec.call(sql, q, ...a); if (/FROM content WHERE capture_sha/.test(q)) seen.push(r.length); return r; };
   const r = w.k.staled({ capture_sha: cap, rows: [], ungraded: 1, ungraded_after: "e" });
   sql.exec = exec;
-  assert.deepEqual(r.citing.map((/** @type {CitingLeg} */ l) => l.bundle_id), ["INQ-2026-0001-q"]);
+  assert.deepEqual(r.citing.map((l) => l.bundle_id), ["INQ-2026-0001-q"]);
   assert.ok(seen.length >= 3 && seen.every((n) => n <= 500), `pages ${seen}`);
 });

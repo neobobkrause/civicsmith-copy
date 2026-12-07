@@ -40,8 +40,9 @@ import { captureOf } from "../../../src/capture/index.mjs";
 /** A row the stand-in's SQL answers, column to value. @typedef {{readonly [column: string]: ColumnValue}} Row */
 /**
  * The storage stand-in: the node:sqlite database, its SQL (answering an array of rows, a statement with no columns an
- * empty one) and its transactions (savepoints, rolled back when `fn` throws).
- * @typedef {{readonly db: DatabaseSync, readonly sql: {readonly exec: (q: string, ...args: unknown[]) => Row[]}, readonly transactionSync: <T>(fn: () => T) => T}} Storage
+ * empty one; a test may wrap `exec` to watch the statements and put it back) and its transactions (savepoints, rolled
+ * back when `fn` throws).
+ * @typedef {{readonly db: DatabaseSync, readonly sql: {exec: (q: string, ...args: unknown[]) => Row[]}, readonly transactionSync: <T>(fn: () => T) => T}} Storage
  */
 /** A basis leg as `inquiryMd` writes it; every member but `target` absent is not written. @typedef {{target: string, role?: string | undefined, grade?: string | undefined, grade_axis?: string | undefined, grade_source?: string | undefined, ground?: string | undefined, author?: string | undefined, date?: string | undefined, note?: string | undefined, content_id?: string | undefined}} Leg */
 /** A reference as `inquiryMd` writes it (`rel` absent is `cites`, `status` absent is `confirmed`). @typedef {{target: string, rel?: string | undefined, status?: string | undefined, reason?: string | undefined}} Ref */
