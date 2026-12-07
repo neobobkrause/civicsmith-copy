@@ -911,13 +911,22 @@ export function advance(state, decision) {
   const to = String((decision && decision.step) || "close");
   /* R19: the pairs the step just stated are settled once leaving `compose`, the named list spent with them. */
   /** @type {RunState} */
-  const settled = s.step === "compose"
-    ? { disagreed: [...list(s.disagreed), ...disagreementsToSettle(s).map(disagreementKey)], disagreements: [] } : {};
-  if (to === "close") return { ...s, ...settled, step: "close" };
+  const settled = {};
+  if (s.step === "compose") {
+    settled.disagreed = [...list(s.disagreed), ...disagreementsToSettle(s).map(disagreementKey)];
+    settled.disagreements = [];
+  }
+  if (to === "close") {
+    /** @type {RunState} */
+    const closed = { ...s };
+    Object.assign(closed, settled);
+    closed.step = "close";
+    return closed;
+  }
   /** @type {RunState} */
-  const next = to === "adjust"
-    ? { ...s, step: "adjust", refusedSubmission: s.submission ?? null, adjusted: false }
-    : { ...s, step: to, refusal: null, adjusted: false, refusedSubmission: null };
+  const next = { ...s };
+  if (to === "adjust") { next.step = "adjust"; next.refusedSubmission = s.submission ?? null; next.adjusted = false; }
+  else { next.step = to; next.refusal = null; next.adjusted = false; next.refusedSubmission = null; }
   Object.assign(next, settled);
   /* The resume point is spent once `resume` has moved on from it. */
   if (s.step === "resume") { next.resumeAt = null; next.resumeBasis = null; }

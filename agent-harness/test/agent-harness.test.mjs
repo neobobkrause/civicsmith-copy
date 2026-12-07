@@ -14,7 +14,7 @@ import * as SUBSESSION from "../src/subsession.mjs";
 import { DEPLOYED_MODES, RUN_MODES, checkCondition } from "../../bio-plane/src/run-rules/index.mjs";
 import { CONDITION_KINDS } from "../../bio-plane/src/observation-log/vocabulary.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
-/** @import { Json, JsonObject, RunState, JudgementResult, FlowTable } from '../src/harness.mjs' */
+/** @import { Json, JsonList, JsonObject, RunState, JudgementResult, FlowTable } from '../src/harness.mjs' */
 /** @import { Refusal, SpawnContract, SpawnPayload } from '../src/subsession.mjs' */
 
 const {
@@ -45,7 +45,7 @@ function walk(start, judgements = [], { flow = CONTROL_FLOW, limit = 200, newEac
   const move = flow === PLAN_FLOW ? planAdvance : advance;
   const queue = [...judgements];
   /** @type {RunState} */
-  let state = { step: FIRST_STEP, pass: 0, ...start };
+  let state = merged({ step: FIRST_STEP, pass: 0 }, start);
   /** @type {string[]} */
   const trace = [];
   let used = 0;
@@ -62,7 +62,7 @@ function walk(start, judgements = [], { flow = CONTROL_FLOW, limit = 200, newEac
     if (d.step === "close") return { trace, bound: d.bound, why: d.why, used, state: move(state, d) };
     state = move(state, d);
     /* newEachPass: stands for a pass that submitted a candidate (R15), so only the pass limit ends the run */
-    if (newEachPass && state.step === "plan") state = { ...state, passAdded: true };
+    if (newEachPass && state.step === "plan") state = merged(state, { passAdded: true });
   }
   throw new Error("walk did not close");
 }
@@ -70,6 +70,12 @@ function walk(start, judgements = [], { flow = CONTROL_FLOW, limit = 200, newEac
 /** @param {string} bound @returns {JsonObject} */
 const spent = (bound) => ({ [bound]: { allowed: 1, consumed: 1 } });
 
+/** A row of plain data, as an element of a list. @param {JsonObject} o @returns {Json} */
+const row = (o) => o;
+/** A copy of a report or payload with some fields set. @param {JsonObject} base @param {JsonObject} more @returns {JsonObject} */
+const withFields = (base, more) => { /** @type {JsonObject} */ const o = { ...base }; Object.assign(o, more); return o; };
+/** A copy of a run state with some fields set. @param {RunState} base @param {RunState} more @returns {RunState} */
+const merged = (base, more) => { /** @type {RunState} */ const o = { ...base }; Object.assign(o, more); return o; };
 /** The refusal a check answered; the test fails where it answered none. @param {Refusal | null} r @returns {Refusal} */
 const refusalIn = (r) => { if (!r) assert.fail("no refusal"); return r; };
 /** A contract that was made, or the test fails. @param {{ok: true, contract: SpawnContract} | Refusal} m @returns {SpawnContract} */
@@ -97,8 +103,8 @@ test("R1: the rows are exactly gate-mode, resume, plan, fanout, collect, compose
 test("R1: nextStep never returns a step outside its row's declared steps, over every combination of what it reads", () => {
   /** @type {string[]} */
   const escapes = [];
-  /** @param {number} n */
-  const queue = (n) => Array.from({ length: n }, (_, i) => ({ name: `c${i}` }));
+  /** @param {number} n @returns {JsonList} */
+  const queue = (n) => Array.from({ length: n }, (_, i) => row({ name: `c${i}` }));
   for (const step of [...Object.keys(CONTROL_FLOW), undefined])
     for (const mode of ["check", "investigate", "extract", "plan", "", "wat", undefined])
       for (const pass of [0, 1, 3])
@@ -120,7 +126,9 @@ test("R1: nextStep never returns a step outside its row's declared steps, over e
 
 test("R1: there is no edge from compose to submit, and none from submit back to itself on a refusal", () => {
   assert.equal(CONTROL_FLOW.compose.to.includes("submit"), false);
-  for (const q of [[], [{ name: "a" }], [{ name: "a" }, { name: "b" }]])
+  /** @type {JsonList[]} */
+  const queues = [[], [{ name: "a" }], [{ name: "a" }, { name: "b" }]];
+  for (const q of queues)
     for (const adjusted of [false, true])
       assert.equal(nextStep({ step: "submit", mode: "check", pass: 0, maxPasses: 3, refusal: { code: "X" }, adjusted, queue: q }).step,
         "adjust");
@@ -179,10 +187,10 @@ test("R2: a mode that is not deployed closes mode-not-deployed at its first step
     const states = [{}, { budget: { ...spent("fetches"), ...spent("subsessions"), ...spent("wallclock") }, pass: 9, maxPasses: 1 }];
     for (const state of states) {
       for (const flow of [CONTROL_FLOW, PLAN_FLOW]) {
-        const r = walk({ mode, ...state }, [], { flow });
+        const r = walk(merged(state, { mode }), [], { flow });
         assert.deepEqual([r.trace, r.bound], [["gate-mode>close"], "mode-not-deployed"], `${String(mode)}`);
       }
-      assert.deepEqual(gateStep({ mode, ...state }).bound, "mode-not-deployed");
+      assert.deepEqual(gateStep(merged(state, { mode })).bound, "mode-not-deployed");
     }
   }
   /* a deployed mode with a spent budget passes the gate and stops on the bound after it */
@@ -213,7 +221,7 @@ test("R3: above every row after the gate, stopBecause asks fetches, subsessions,
   /** @type {JsonObject} */
   const all = { ...spent("fetches"), ...spent("subsessions"), ...spent("wallclock") };
   assert.equal(stopBecause({ budget: all, pass: 0, maxPasses: 3 }), "fetches");
-  assert.equal(stopBecause({ budget: { ...all, fetches: { allowed: 2, consumed: 1 } }, pass: 0, maxPasses: 3 }), "subsessions");
+  assert.equal(stopBecause({ budget: withFields(all, { fetches: { allowed: 2, consumed: 1 } }), pass: 0, maxPasses: 3 }), "subsessions");
   assert.equal(stopBecause({ budget: { wallclock: { allowed: 5, consumed: 9 } }, pass: 0, maxPasses: 3 }), "wallclock");
   /* consumed >= allowed: equal stops, one under does not */
   assert.equal(stopBecause({ budget: { fetches: { allowed: 4, consumed: 4 } }, pass: 0, maxPasses: 3 }), "fetches");
@@ -315,8 +323,9 @@ test("R4: only targets, reports, candidates, queue, adjusted, submission, level,
   assert.deepEqual(JUDGEABLE, ["targets", "reports", "candidates", "queue", "adjusted", "submission", "level", "observed",
     "governed", "condition", "disagreements"]);
   /** @type {JsonObject} */
-  const all = Object.fromEntries(JUDGEABLE.filter((k) => k !== "disagreements").map((k, i) => [k, `v${i}`]));
-  const a = applyJudgement({ step: "plan", pass: 1 }, { ...all, whimsy: 2, bytes: "doc" });
+  const all = {};
+  JUDGEABLE.filter((k) => k !== "disagreements").forEach((k, i) => { all[k] = `v${i}`; });
+  const a = applyJudgement({ step: "plan", pass: 1 }, withFields(all, { whimsy: 2, bytes: "doc" }));
   assert.equal(a.ok, true);
   assert.deepEqual(a.state, { step: "plan", pass: 1, ...all });
   /* the state handed in is not changed */
@@ -327,6 +336,9 @@ test("R4: only targets, reports, candidates, queue, adjusted, submission, level,
 });
 
 /* ============================================================ R5: the report contract */
+/** `k` citations, the i-th addressed `i` padded with "x" to `len` characters.
+ *  @param {number} k @param {number} [len] @returns {JsonList} */
+const citationsOf = (k, len = 1) => Array.from({ length: k }, (_, i) => row({ address: String(i).padEnd(len, "x") }));
 /** @type {JsonObject} */
 const good = { level: "document", state: "PRESENT", observed_at: "log:7", summary: "s", citations: [{ address: "a" }] };
 
@@ -335,9 +347,9 @@ test("R5: a report has only level, state, observed_at, summary, citations, gover
   assert.deepEqual(Object.keys(REPORT_KEYS).filter((k) => REPORT_KEYS[k]), ["level", "state"]);
   assert.deepEqual(Object.keys(CITATION_KEYS), ["address"]);
   assert.equal(checkReport(good), null);
-  assert.equal(checkReport({ ...good, governed: true, condition: "host-held" }), null);
+  assert.equal(checkReport(withFields(good, { governed: true, condition: "host-held" })), null);
   for (const extra of ["bytes", "body", "raw", "text", "description", "documents"]) {
-    const r = refusalIn(checkReport({ ...good, [extra]: "x" }));
+    const r = refusalIn(checkReport(withFields(good, { [extra]: "x" })));
     assert.deepEqual([r.code, r.fields], ["REPORT_UNKNOWN_FIELD", [extra]]);
   }
   assert.deepEqual(refusalIn(checkReport({ level: "meaning" })).fields, ["state"]);
@@ -348,10 +360,10 @@ test("R5: a report has only level, state, observed_at, summary, citations, gover
 test("R5: level is one of the four, state one of the five", () => {
   assert.deepEqual(LEVELS, ["meaning", "content", "document", "internet"]);
   assert.deepEqual(Object.keys(REPORT_STATES), ["NEVER_LOOKED", "LOOKED_ABSENT", "LOOKED_INDETERMINATE", "PRESENT", "partial"]);
-  for (const level of LEVELS) assert.equal(checkReport({ ...good, level }), null);
-  for (const state of Object.keys(REPORT_STATES)) assert.equal(checkReport({ ...good, state }), null);
-  for (const level of ["documents", "Meaning", "gossip"]) assert.equal(refusalIn(checkReport({ ...good, level })).code, "REPORT_LEVEL_UNKNOWN");
-  for (const state of ["FOUND", "present", "ABSENT"]) assert.equal(refusalIn(checkReport({ ...good, state })).code, "REPORT_STATE_UNKNOWN");
+  for (const level of LEVELS) assert.equal(checkReport(withFields(good, { level })), null);
+  for (const state of Object.keys(REPORT_STATES)) assert.equal(checkReport(withFields(good, { state })), null);
+  for (const level of ["documents", "Meaning", "gossip"]) assert.equal(refusalIn(checkReport(withFields(good, { level }))).code, "REPORT_LEVEL_UNKNOWN");
+  for (const state of ["FOUND", "present", "ABSENT"]) assert.equal(refusalIn(checkReport(withFields(good, { state }))).code, "REPORT_STATE_UNKNOWN");
 });
 
 test("R5: every state but NEVER_LOOKED needs observed_at; PRESENT and partial need a citation", () => {
@@ -367,48 +379,50 @@ test("R5: every state but NEVER_LOOKED needs observed_at; PRESENT and partial ne
 });
 
 test("R5: at most 20 citations, each exactly {address}, non-empty, at most 200 characters", () => {
-  /** @param {number} k @param {number} [len] */
-  const n = (k, len = 1) => Array.from({ length: k }, (_, i) => ({ address: String(i).padEnd(len, "x") }));
-  assert.equal(checkReport({ ...good, citations: n(CITATIONS_MAX, ADDRESS_MAX) }), null);
+  const n = citationsOf;
+  assert.equal(checkReport(withFields(good, { citations: n(CITATIONS_MAX, ADDRESS_MAX) })), null);
   assert.equal(CITATIONS_MAX, 20);
   assert.equal(ADDRESS_MAX, 200);
-  const over = refusalIn(checkReport({ ...good, citations: n(21) }));
+  const over = refusalIn(checkReport(withFields(good, { citations: n(21) })));
   assert.deepEqual([over.code, over.bound, over.limit, over.got], ["REPORT_OVER_BOUND", "citations", 20, 21]);
-  const long = refusalIn(checkReport({ ...good, citations: [{ address: "a".repeat(201) }] }));
+  const long = refusalIn(checkReport(withFields(good, { citations: [{ address: "a".repeat(201) }] })));
   assert.deepEqual([long.code, long.bound], ["REPORT_OVER_BOUND", "address"]);
-  for (const c of [{ address: "a", text: "x" }, { address: "" }, { address: "   " }, { address: 7 }, {}, "a", null, ["a"]])
-    assert.equal(refusalIn(checkReport({ ...good, citations: [c] })).code, "REPORT_CITATION_NOT_AN_ADDRESS", JSON.stringify(c));
-  assert.equal(refusalIn(checkReport({ ...good, citations: "a" })).code, "REPORT_CITATIONS_NOT_A_LIST");
+  /** @type {Json[]} */
+  const citationsSeen = [{ address: "a", text: "x" }, { address: "" }, { address: "   " }, { address: 7 }, {}, "a", null, ["a"]];
+  for (const c of citationsSeen)
+    assert.equal(refusalIn(checkReport(withFields(good, { citations: [c] }))).code, "REPORT_CITATION_NOT_AN_ADDRESS", JSON.stringify(c));
+  assert.equal(refusalIn(checkReport(withFields(good, { citations: "a" }))).code, "REPORT_CITATIONS_NOT_A_LIST");
 });
 
 test("R5: summary a string of at most 500; the whole at most REPORT_MAX_BYTES", () => {
   assert.equal(SUMMARY_MAX, 500);
-  assert.equal(checkReport({ ...good, summary: "s".repeat(500) }), null);
-  const over = refusalIn(checkReport({ ...good, summary: "s".repeat(501) }));
+  assert.equal(checkReport(withFields(good, { summary: "s".repeat(500) })), null);
+  const over = refusalIn(checkReport(withFields(good, { summary: "s".repeat(501) })));
   assert.deepEqual([over.code, over.bound], ["REPORT_OVER_BOUND", "summary"]);
-  for (const summary of [{ pages: [] }, ["a"], 7]) assert.equal(refusalIn(checkReport({ ...good, summary })).code, "REPORT_SUMMARY_NOT_PROSE");
+  for (const summary of [{ pages: [] }, ["a"], 7]) assert.equal(refusalIn(checkReport(withFields(good, { summary }))).code, "REPORT_SUMMARY_NOT_PROSE");
   /* the whole-report ceiling, reached through a field the per-field bounds do not cover */
   assert.equal(REPORT_MAX_BYTES, SUMMARY_MAX + CITATIONS_MAX * (ADDRESS_MAX + 20) + 400);
-  const big = refusalIn(checkReport({ ...good, condition: "c".repeat(REPORT_MAX_BYTES) }));
+  const big = refusalIn(checkReport(withFields(good, { condition: "c".repeat(REPORT_MAX_BYTES) })));
   assert.deepEqual([big.code, big.bound, big.limit], ["REPORT_OVER_BOUND", "report", REPORT_MAX_BYTES]);
   /* the largest report the field bounds allow still fits */
-  assert.equal(checkReport({ ...good, summary: "s".repeat(500), citations: Array.from({ length: 20 }, (_, i) => ({ address: String(i).padEnd(200, "x") })),
-                             governed: false, condition: "runtime-ceiling-reached" }), null);
+  assert.equal(checkReport(withFields(good, { summary: "s".repeat(500), citations: citationsOf(20, 200),
+                             governed: false, condition: "runtime-ceiling-reached" })), null);
 });
 
 test("R5: each breach is refused by its own code, as a refusal {ok:false, reason, code, detail}", () => {
+  /** @type {Array<[Json, string]>} */
   const cases = [
     [null, "REPORT_NOT_AN_OBJECT"], [[good], "REPORT_NOT_AN_OBJECT"], ["report", "REPORT_NOT_AN_OBJECT"],
-    [{ ...good, bytes: "x" }, "REPORT_UNKNOWN_FIELD"],
+    [withFields(good, { bytes: "x" }), "REPORT_UNKNOWN_FIELD"],
     [{ state: "PRESENT" }, "REPORT_INCOMPLETE"],
-    [{ ...good, level: "gossip" }, "REPORT_LEVEL_UNKNOWN"],
-    [{ ...good, state: "FOUND" }, "REPORT_STATE_UNKNOWN"],
-    [{ ...good, observed_at: undefined }, "REPORT_UNLOCATED"],
-    [{ ...good, citations: [] }, "REPORT_NO_CITATION"],
-    [{ ...good, citations: {} }, "REPORT_CITATIONS_NOT_A_LIST"],
-    [{ ...good, citations: [{ address: "a", bytes: "x" }] }, "REPORT_CITATION_NOT_AN_ADDRESS"],
-    [{ ...good, summary: "s".repeat(501) }, "REPORT_OVER_BOUND"],
-    [{ ...good, summary: {} }, "REPORT_SUMMARY_NOT_PROSE"],
+    [withFields(good, { level: "gossip" }), "REPORT_LEVEL_UNKNOWN"],
+    [withFields(good, { state: "FOUND" }), "REPORT_STATE_UNKNOWN"],
+    [withFields(good, { observed_at: undefined }), "REPORT_UNLOCATED"],
+    [withFields(good, { citations: [] }), "REPORT_NO_CITATION"],
+    [withFields(good, { citations: {} }), "REPORT_CITATIONS_NOT_A_LIST"],
+    [withFields(good, { citations: [{ address: "a", bytes: "x" }] }), "REPORT_CITATION_NOT_AN_ADDRESS"],
+    [withFields(good, { summary: "s".repeat(501) }), "REPORT_OVER_BOUND"],
+    [withFields(good, { summary: {} }), "REPORT_SUMMARY_NOT_PROSE"],
   ];
   for (const [report, code] of cases) {
     const r = refusalIn(checkReport(report));
@@ -446,12 +460,15 @@ test("R6: it has no fanout: no row and no edge names fanout, collect or next-pas
     assert.ok(!["airunspawn", "capturerequest", "suggest"].includes(op), op);
 });
 
+/** @type {JsonList[]} */
+const planQueues = [[], [{ summary: "a" }], [{ summary: "a" }, { summary: "b" }]];
+
 test("R6: nextPlanStep never leaves a row's declared steps, and a refusal goes to adjust, never back to submit", () => {
   /** @type {string[]} */
   const escapes = [];
   for (const step of [...Object.keys(PLAN_FLOW), undefined])
     for (const mode of ["plan", "check", "nosuch"])
-      for (const q of [[], [{ summary: "a" }], [{ summary: "a" }, { summary: "b" }]])
+      for (const q of planQueues)
         for (const refusal of [null, { code: "R" }])
           for (const adjusted of [false, true])
             for (const pass of [0, 1])
@@ -591,8 +608,8 @@ const CALLS = {
   stepLog: () => HARNESS.stepLog({ step: "collect", observed: "PRESENT", level: "meaning" }, { step: "compose", why: "w" }),
   stopBecause: () => stopBecause({ pass: 3 }),
   whyWithUndetermined: () => HARNESS.whyWithUndetermined("because", [{ op: "standard", id: "S", code: "X" }]),
-  checkReport: () => checkReport({ ...structuredClone(good), bytes: "x" }),
-  citedAddresses: () => SUBSESSION.citedAddresses([structuredClone(good), structuredClone(good)]),
+  checkReport: () => checkReport(withFields(structuredClone(good), { bytes: "x" })),
+  citedAddresses: () => SUBSESSION.citedAddresses([{ citations: [{ address: "a" }] }, { citations: [{ address: "a" }] }]),
   documentHoldings: () => SUBSESSION.documentHoldings([{ citation: "c", bundle: "b1", chain: { address_norm: "a", total: 2, versions: [{ bundle_id: "b1" }] } },
                                                        { citation: "d", refused: { code: "X" } }]),
   holdingsNote: () => SUBSESSION.holdingsNote({ documents: 1, citations: 2, versions_cited: 1, versions_held: 2, unchained: 0, undetermined: 1,
@@ -751,7 +768,7 @@ test("R13: control: the name stays level-empty-<level> for every empty level, an
 test("R14: an empty-level candidate's description holds neither a record id nor the sub-session's summary", () => {
   const summary = "nothing in INQ-2026-0002 or INFO-2026-0006-council-minutes";
   /** @type {RunState} */
-  const state = { reports: LEVELS.map((level) => ({ level, state: "LOOKED_ABSENT", observed_at: `log:${level}`, summary })),
+  const state = { reports: LEVELS.map((level) => row({ level, state: "LOOKED_ABSENT", observed_at: `log:${level}`, summary })),
                   scope: scopeOf(LEVELS) };
   const made = HARNESS.emptyLevelCandidates(state, "INQ-2026-0002");
   assert.equal(made.length, LEVELS.length);
@@ -794,7 +811,7 @@ test("R15: control: a pass that submits a new candidate goes on to the next pass
   assert.equal(d.step, "submit");
   s = advance(s, d);
   assert.equal(s.passAdded, true);
-  s = { ...s, queue: [] };
+  s = merged(s, { queue: [] });
   d = nextStep(s);
   assert.equal(d.step, "next-pass");
   s = advance(s, d);
@@ -810,7 +827,7 @@ test("R15: control: passAdded survives a segment break and a restart under the s
   assert.equal(HARNESS.resumableState(s).passAdded, true);
   assert.equal(HARNESS.resumeFrom(HARNESS.resumableState(s)).state?.passAdded, true);
   /** @type {RunState} */
-  const big = { ...s, queue: ["x".repeat(500)] };
+  const big = merged(s, { queue: ["x".repeat(500)] });
   const pub = HARNESS.publishableState(big, 100);
   assert.deepEqual([pub.restarted?.at, pub.state.passAdded], ["next-pass", true]);
 });
@@ -830,46 +847,46 @@ test("R16: composed 1, written 0, at the last pass: the close is not completed a
   /** @type {RunState} */
   let w = { step: "compose", pass: 0, maxPasses: 1, mode: "check", candidates: [{ name: "c" }] };
   w = advance(w, nextStep(w));
-  w = advance({ ...w, queue: [{ name: "c" }] }, nextStep({ ...w, queue: [{ name: "c" }] }));
-  w = advance({ ...w, queue: [], refusal: { code: "X" }, submission: { name: "c" } }, { step: "adjust" });
-  w = advance({ ...w, adjusted: false }, nextStep({ ...w, adjusted: false, queue: [] }));
+  w = advance(merged(w, { queue: [{ name: "c" }] }), nextStep(merged(w, { queue: [{ name: "c" }] })));
+  w = advance(merged(w, { queue: [], refusal: { code: "X" }, submission: { name: "c" } }), { step: "adjust" });
+  w = advance(merged(w, { adjusted: false }), nextStep(merged(w, { adjusted: false, queue: [] })));
   const last = nextStep(w);
   assert.deepEqual([w.step, last.step, last.bound, w.composed, w.kept, w.wrote ?? 0], ["next-pass", "close", "nothing-written", 1, 1, 0]);
   /* the shell's own list of what it wrote, empty, says the same */
-  assert.equal(nextStep({ ...s, wrote: undefined, written: [] }).bound, "nothing-written");
+  assert.equal(nextStep(merged(s, { wrote: undefined, written: [] })).bound, "nothing-written");
 });
 
 test("R16: control: a run that wrote something, or whose candidates were all held already, still closes completed", () => {
   /** @type {RunState} */
   const base = { step: "next-pass", pass: 1, maxPasses: 1, mode: "check", passAdded: true };
   /* one written */
-  assert.equal(nextStep({ ...base, composed: 1, kept: 1, wrote: 1 }).bound, "completed");
-  assert.equal(nextStep({ ...base, composed: 1, kept: 1, written: [{ name: "c" }] }).bound, "completed");
+  assert.equal(nextStep(merged(base, { composed: 1, kept: 1, wrote: 1 })).bound, "completed");
+  assert.equal(nextStep(merged(base, { composed: 1, kept: 1, written: [{ name: "c" }] })).bound, "completed");
   /* composed and every one dropped by dedup as already held: nothing was lost */
-  assert.equal(nextStep({ ...base, composed: 2, kept: 0, wrote: 0 }).bound, "completed");
+  assert.equal(nextStep(merged(base, { composed: 2, kept: 0, wrote: 0 })).bound, "completed");
   /* composed none */
-  assert.equal(nextStep({ ...base, composed: 0 }).bound, "completed");
+  assert.equal(nextStep(merged(base, { composed: 0 })).bound, "completed");
   /* a budget bound is not rewritten */
-  assert.equal(nextStep({ ...base, composed: 1, kept: 1, budget: spent("fetches") }).bound, "fetches");
+  assert.equal(nextStep(merged(base, { composed: 1, kept: 1, budget: spent("fetches") })).bound, "fetches");
 });
 
 test("R16: control: advance counts composed, kept and written, and the counts survive a segment break", () => {
   /** @type {RunState} */
   let s = { step: "compose", pass: 0, candidates: [{ name: "a" }, { name: "b" }] };
   s = advance(s, nextStep(s));
-  s = { ...s, queue: [{ name: "a" }] };
+  s = merged(s, { queue: [{ name: "a" }] });
   s = advance(s, { step: "submit" });
   assert.deepEqual([s.composed, s.kept, s.wrote ?? 0], [2, 1, 0]);
-  s = { ...s, step: "submit", queue: [], submission: { name: "a" }, refusal: null };
+  s = merged(s, { step: "submit", queue: [], submission: { name: "a" }, refusal: null });
   s = advance(s, { step: "next-pass" });
   assert.equal(s.wrote, 1);
-  const back = HARNESS.resumeFrom(HARNESS.resumableState({ ...s, step: "next-pass" })).state;
+  const back = HARNESS.resumeFrom(HARNESS.resumableState(merged(s, { step: "next-pass" }))).state;
   assert.ok(back);
   assert.deepEqual([back.composed, back.kept, back.wrote], [2, 1, 1]);
 });
 
 /* ============================================================ R18: no absence for a level with nothing in scope */
-/** @param {string} level */
+/** @param {string} level @returns {Json} */
 const absent = (level) => ({ level, state: "LOOKED_ABSENT", observed_at: `log:${level}`, summary: "" });
 
 test("R18: content reported empty with documents 0 and document reported empty with documents 3 give the one level-empty-documents candidate", () => {
@@ -919,18 +936,18 @@ test("R18: scope is in RESUMABLE and survives a segment break and a restart unde
   const s = { step: "compose", pass: 1, scope };
   assert.deepEqual(HARNESS.resumableState(s).scope, scope);
   assert.deepEqual(HARNESS.resumeFrom(HARNESS.resumableState(s)).state?.scope, scope);
-  assert.deepEqual(HARNESS.publishableState({ ...s, queue: ["x".repeat(500)] }, 300).state.scope, scope);
+  assert.deepEqual(HARNESS.publishableState(merged(s, { queue: ["x".repeat(500)] }), 300).state.scope, scope);
   assert.equal(JUDGEABLE.includes("scope"), false);
   const a = applyJudgement({ step: "compose", scope }, { scope: { document: { reads: 9, documents: 9 } }, candidates: [] });
   assert.deepEqual(judged(a).scope, scope, "a judgement naming scope leaves it as the shell set it");
 });
 
 /* ============================================================ R19: a level disagreement named once */
-/** @param {string} record @param {string} [a] @param {string} [b] @returns {{record: string, levels: string[]}} */
+/** @param {string} record @param {string} [a] @param {string} [b] @returns {Json} */
 const pair = (record, a = "meaning", b = "content") => ({ record, levels: [a, b] });
 
 test("R19: a judgement naming two pairs lists both; after the step, the same two named in the next pass list none and no pass is entered because of them", () => {
-  /** @type {JsonObject[]} */
+  /** @type {JsonList} */
   const two = [pair("REC-1"), pair("REC-2", "content", "document")];
   /** @type {RunState} */
   let s = { step: "compose", pass: 0, maxPasses: 3, mode: "check", candidates: [] };
@@ -969,7 +986,7 @@ test("R19: it is applied at compose only, resumable as disagreed, and at most 10
   let s = { step: "compose", pass: 0, disagreements: Array.from({ length: 10 }, (_, i) => pair(`REC-${i}`)) };
   assert.equal(HARNESS.disagreementsToSettle(s).length, 10);
   s = advance(s, { step: "dedup" });
-  assert.deepEqual(HARNESS.disagreementsToSettle({ ...s, disagreements: [pair("REC-10")] }), []);
+  assert.deepEqual(HARNESS.disagreementsToSettle(merged(s, { disagreements: [pair("REC-10")] })), []);
   /* a duplicate within one list is listed once; a close from compose settles them too */
   /** @type {RunState} */
   const dup = { step: "compose", disagreements: [pair("R"), pair("R", "content", "meaning")] };
@@ -978,7 +995,7 @@ test("R19: it is applied at compose only, resumable as disagreed, and at most 10
 });
 
 test("R19: control: an eleventh pair, a pair naming one level twice and a pair with an empty record are refused, naming the key", () => {
-  /** @type {JsonObject[]} */
+  /** @type {JsonList} */
   const eleven = Array.from({ length: 11 }, (_, i) => pair(`REC-${i}`));
   /** @param {Json} d */
   const refused = (d) => applyJudgement({ step: "compose" }, { disagreements: d });
