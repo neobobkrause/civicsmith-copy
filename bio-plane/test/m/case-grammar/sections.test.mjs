@@ -10,6 +10,12 @@ import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 const WHY = "WHY";
 const OBS = "INFO-2026-0099-observation";
 const OBS2 = "INFO-2026-0098-observation";
+/** The sentence line of an attribution body: its third line, which is there. @param {readonly string[]} lines @returns {string} */
+const sentenceLine = (lines) => {
+  const line = lines[2];
+  assert.ok(line !== undefined);
+  return line;
+};
 
 test("R2 the attribution levels, most protective first, and the prose head", () => {
   assert.deepEqual([...ATTRIBUTION_LEVELS], ["group", "project", "cover", "name"]);
@@ -52,8 +58,8 @@ test("R2 attributionBodyLines: the head, the count of firsthand observations, th
   const lines = attributionBodyLines(rows, "bio-case-document/7");
   assert.equal(lines[0], ATTRIBUTION_PROSE_HEAD);
   assert.equal(lines[1], "");
-  assert.match(lines[2], /^This case rests, directly or through another finding, on 6 firsthand observations recorded by a member of this group\./);
-  assert.match(lines[2], /What it shows of who SAID each one is that member's own choice, made for this edition and never filled in for them/);
+  assert.match(sentenceLine(lines), /^This case rests, directly or through another finding, on 6 firsthand observations recorded by a member of this group\./);
+  assert.match(sentenceLine(lines), /What it shows of who SAID each one is that member's own choice, made for this edition and never filled in for them/);
   assert.equal(lines[3], "");
   assert.deepEqual(lines.slice(4), [
     `- **${OBS}** — attributed to the group that publishes this case: test-group — level \`group\`, chosen at edition 1.`,
@@ -64,9 +70,9 @@ test("R2 attributionBodyLines: the head, the count of firsthand observations, th
       + "is printed) — level `group`, chosen at edition 1.",
     SENTENCES.noLevel(OBS2, WHY),
     ""]);
-  assert.match(attributionBodyLines([rows[0]])[2], / on 1 firsthand observation recorded /, "singular for one");
+  assert.match(sentenceLine(attributionBodyLines([rows[0]])), / on 1 firsthand observation recorded /, "singular for one");
   for (const odd of [null, undefined, 7, {}, [null]])
-    assert.match(attributionBodyLines(odd)[2], / on 0 firsthand observations /, "never throws");
+    assert.match(sentenceLine(attributionBodyLines(odd)), / on 0 firsthand observations /, "never throws");
 });
 
 /* A document with both sections, as case-authoring writes it (publication's fixture `caseDoc` with `ack` and
@@ -76,6 +82,7 @@ const DOC = ["---", "format: bio-case-document/5", "case_id: CASE-2026-0001", "c
   "case_citations: []", "---", "", "## Scope", "", "The question.", "", "**Who else read this statement.** Nobody yet.", "",
   ...attributionBodyLines([{ observation: OBS, level: null, why: "none" }]), "## What This Excludes", "", "Nothing.", "",
   "## What Was Searched", "", "Everything.", ""];
+/** @param {string} s */
 const at = (s) => DOC.indexOf(s);
 
 test("R3 the re-authorable sections are attribution, acknowledgements and attestations, each located as a front-matter run and a prose run", () => {
@@ -90,15 +97,20 @@ test("R3 the re-authorable sections are attribution, acknowledgements and attest
      line before `## What Was Searched` */
   assert.deepEqual(SECTIONS.acknowledgements(DOC), { f0: at("  statement_sha: abc"), f1: at("completeness_excluded:"),
     b0: at("**Who else read this statement.** Nobody yet."), b1: at("## What Was Searched") - 1 });
-  assert.equal(DOC[SECTIONS.acknowledgements(DOC).b1], "");
+  const acknowledgements = SECTIONS.acknowledgements(DOC);
+  assert.ok(acknowledgements);
+  assert.equal(DOC[acknowledgements.b1], "");
   /* splicing each run leaves the rest of the document as it was */
-  const { f0, f1, b0, b1 } = SECTIONS.attribution(DOC);
+  const attribution = SECTIONS.attribution(DOC);
+  assert.ok(attribution);
+  const { f0, f1, b0, b1 } = attribution;
   const spliced = [...DOC.slice(0, f0), "observation_attributions:", "  - observation: X", ...DOC.slice(f1, b0),
                    ATTRIBUTION_PROSE_HEAD, "", "new", "", ...DOC.slice(b1)];
   assert.deepEqual(SECTIONS.attribution(spliced), { f0, f1: f0 + 2, b0: b0 - 3, b1: b0 + 1 });
 });
 
 test("R3 a document carrying no such run answers null for it, and a locator never throws", () => {
+  /** @param {readonly string[]} drop */
   const without = (drop) => DOC.filter((l) => !drop.some((d) => l.startsWith(d)));
   assert.equal(SECTIONS.attribution(without(["observation_attributions:"])), null, "no front-matter run");
   assert.equal(SECTIONS.attribution(without([ATTRIBUTION_PROSE_HEAD])), null, "no prose run");
@@ -108,7 +120,7 @@ test("R3 a document carrying no such run answers null for it, and a locator neve
   assert.equal(SECTIONS.acknowledgements(without([SENTENCES.whoElse])), null);
   assert.equal(SECTIONS.acknowledgements(without(["## What Was Searched"])), null);
   for (const odd of [null, undefined, 7, "text", {}, [], [null, 7]])
-    for (const s of REAUTHORABLE_SECTIONS) assert.equal(SECTIONS[s](odd), null);
+    for (const locate of [SECTIONS.attribution, SECTIONS.acknowledgements, SECTIONS.attestations]) assert.equal(locate(odd), null);
 });
 
 test("R2 K1315 an off-the-record capture's attesting member is a row keyed capture, the capture's SHA-256, in place of observation, in both renderings", () => {
@@ -119,6 +131,7 @@ test("R2 K1315 an off-the-record capture's attesting member is a row keyed captu
      `  - observation: ${OBS}`, "    level: null", "    shown: null", "    chosen_at_edition: null"],
     "an observation keeps its key; a capture takes it only in the observation's place");
   const fm = parseFrontmatter(["---", "format: bio-case-document/6", ...attributionFrontmatterLines([{ capture: CAP, level: "name", shown: "olive", chosen_at_edition: 1 }]), "---", ""].join("\n"));
+  assert.ok(fm.data);
   assert.deepEqual([fm.findings, fm.data.observation_attributions], [[], [{ capture: CAP, level: "name", shown: "olive", chosen_at_edition: 1 }]]);
   const body = attributionBodyLines([{ capture: CAP, level: "name", shown: "olive", chosen_at_edition: 1 }, { capture: CAP, level: null, why: "not chosen" }]);
   assert.equal(body[4], `- **${CAP}** — attributed to the name its author chose to appear under: olive — level \`name\`, chosen at edition 1.`);
@@ -133,12 +146,17 @@ test("R3 K1317 attestations: from material_attestations: to the next top-level k
   const f0 = lines.indexOf("material_attestations:");
   const at = SECTIONS.attestations(lines);
   assert.deepEqual(at, { f0, f1: lines.indexOf("case_citations: []"), b0: lines.length, b1: lines.length });
+  assert.ok(at);
   /* the member chooses name: the run is re-written whole by the one writer, and nothing else moves */
   const chosen = materialAttestationLines([{ ...rows[0], level: "name", by: "member:olive", signature: "SIG" }, rows[1]]);
   const spliced = [...lines.slice(0, at.f0), ...chosen, ...lines.slice(at.f1, at.b0), ...lines.slice(at.b1)];
   assert.deepEqual(spliced.filter((l, i) => i < at.f0 || i >= at.f0 + chosen.length),
                    lines.filter((l, i) => i < at.f0 || i >= at.f1));
-  assert.deepEqual(parseFrontmatter(spliced.join("\n")).data.material_attestations[0],
+  const splicedFm = parseFrontmatter(spliced.join("\n")).data;
+  assert.ok(splicedFm);
+  const attestations = splicedFm.material_attestations;
+  assert.ok(Array.isArray(attestations));
+  assert.deepEqual(attestations[0],
                    { ref: "INFO-2026-0001-m", by_kind: "member", by: "member:olive", level: "name", at: "2026-10-01T00:00:00Z",
                      signature: "SIG", recorded_in: null });
   /* an empty block is located too, and a document without it answers null */

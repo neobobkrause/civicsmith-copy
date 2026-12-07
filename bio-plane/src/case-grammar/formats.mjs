@@ -33,6 +33,8 @@
    wrong verdict on such a document; it answers "no specification" for a format it does not hold, so a document that
    carries any attestation `sha` declares `/9` (`caseDocumentFormatFor`) and one that carries none keeps `/8` and its
    bytes. `/9` states what `/8` states, plus that field, and speaks the same words. */
+import { isList, isObject } from "./kinds.mjs";
+
 export const CASE_DOCUMENT_FORMAT = "bio-case-document/8";
 export const CASE_DOCUMENT_FORMAT_V9 = "bio-case-document/9";
 /* DEC-124: /7 is identical in fields to /6, and /8 (K3820, R33) identical to /7: the formats differ in the words only. */
@@ -50,44 +52,59 @@ export const CASE_DOCUMENT_FORMAT_V2 = "bio-case-document/2";
 export const CASE_DOCUMENT_FORMAT_LEGACY = "bio-case-document/1";
 export const CASE_DOCUMENT_FORMATS_ACCEPTED = Object.freeze([CASE_DOCUMENT_FORMAT_V9, CASE_DOCUMENT_FORMAT, CASE_DOCUMENT_FORMAT_V7, CASE_DOCUMENT_FORMAT_V6, CASE_DOCUMENT_FORMAT_V5,
   CASE_DOCUMENT_FORMAT_V4, CASE_DOCUMENT_FORMAT_V3, CASE_DOCUMENT_FORMAT_V2, CASE_DOCUMENT_FORMAT_LEGACY]);
-const formatOf = (fm) => { try { return fm && typeof fm === "object" ? fm.format : undefined; } catch { return undefined; } };
+/** The format a front matter states: its `format` member, or undefined for anything else, or one that cannot be read.
+ *  @param {unknown} fm
+ *  @returns {unknown} */
+const formatOf = (fm) => { try { return isObject(fm) ? fm.format : undefined; } catch { return undefined; } };
+/** Whether the front matter `fm` states one of `formats`.
+ *  @param {unknown} fm
+ *  @param {readonly string[]} formats
+ *  @returns {boolean} */
+const statesOneOf = (fm, formats) => { const f = formatOf(fm); return typeof f === "string" && formats.includes(f); };
 /* Does the document state its members' frozen blocks itself (rule 12: /2 and later), or were they in the members' own
    bytes (/1)? ONE predicate for the gate, the committer and every per-case reader. Pure; never throws. */
+/** @param {unknown} fm a case document's front matter @returns {boolean} */
 export const caseDocumentStatesMemberBlocks = (fm) =>
-  [CASE_DOCUMENT_FORMAT_V9, CASE_DOCUMENT_FORMAT, CASE_DOCUMENT_FORMAT_V7, CASE_DOCUMENT_FORMAT_V6, CASE_DOCUMENT_FORMAT_V5,
-    CASE_DOCUMENT_FORMAT_V4, CASE_DOCUMENT_FORMAT_V3, CASE_DOCUMENT_FORMAT_V2].includes(formatOf(fm));
+  statesOneOf(fm, [CASE_DOCUMENT_FORMAT_V9, CASE_DOCUMENT_FORMAT, CASE_DOCUMENT_FORMAT_V7, CASE_DOCUMENT_FORMAT_V6, CASE_DOCUMENT_FORMAT_V5,
+    CASE_DOCUMENT_FORMAT_V4, CASE_DOCUMENT_FORMAT_V3, CASE_DOCUMENT_FORMAT_V2]);
 /* REC-188: obliged to carry the bias manifest and the statement's acknowledgement list (C-41.13): /3 and later. */
+/** @param {unknown} fm a case document's front matter @returns {boolean} */
 export const caseDocumentRequiresDisclosures = (fm) =>
-  [CASE_DOCUMENT_FORMAT_V9, CASE_DOCUMENT_FORMAT, CASE_DOCUMENT_FORMAT_V7, CASE_DOCUMENT_FORMAT_V6, CASE_DOCUMENT_FORMAT_V5,
-    CASE_DOCUMENT_FORMAT_V4, CASE_DOCUMENT_FORMAT_V3].includes(formatOf(fm));
+  statesOneOf(fm, [CASE_DOCUMENT_FORMAT_V9, CASE_DOCUMENT_FORMAT, CASE_DOCUMENT_FORMAT_V7, CASE_DOCUMENT_FORMAT_V6, CASE_DOCUMENT_FORMAT_V5,
+    CASE_DOCUMENT_FORMAT_V4, CASE_DOCUMENT_FORMAT_V3]);
 /* REC-219: obliged to state the pending adoptions (C-41.14) and the citation edges with their versions (C-41.15): /4
    and later. */
+/** @param {unknown} fm a case document's front matter @returns {boolean} */
 export const caseDocumentRequiresV4Disclosures = (fm) =>
-  [CASE_DOCUMENT_FORMAT_V9, CASE_DOCUMENT_FORMAT, CASE_DOCUMENT_FORMAT_V7, CASE_DOCUMENT_FORMAT_V6, CASE_DOCUMENT_FORMAT_V5,
-    CASE_DOCUMENT_FORMAT_V4].includes(formatOf(fm));
+  statesOneOf(fm, [CASE_DOCUMENT_FORMAT_V9, CASE_DOCUMENT_FORMAT, CASE_DOCUMENT_FORMAT_V7, CASE_DOCUMENT_FORMAT_V6, CASE_DOCUMENT_FORMAT_V5,
+    CASE_DOCUMENT_FORMAT_V4]);
 /* N345: obliged to carry the tension section (`case_tensions`, `case_tension_sentences`), and the one gate of every `/5`
    block's reader: /5, /6, /7, /8 and /9. */
+/** @param {unknown} fm a case document's front matter @returns {boolean} */
 export const caseDocumentRequiresTensionSection = (fm) =>
-  [CASE_DOCUMENT_FORMAT_V9, CASE_DOCUMENT_FORMAT, CASE_DOCUMENT_FORMAT_V7, CASE_DOCUMENT_FORMAT_V6, CASE_DOCUMENT_FORMAT_V5]
-    .includes(formatOf(fm));
+  statesOneOf(fm, [CASE_DOCUMENT_FORMAT_V9, CASE_DOCUMENT_FORMAT, CASE_DOCUMENT_FORMAT_V7, CASE_DOCUMENT_FORMAT_V6, CASE_DOCUMENT_FORMAT_V5]);
 /* DEC-112 (3): obliged to carry R11's `method:` block and R12's `materials:` and `material_attestations:` blocks: /6
    /7, /8 and /9. */
+/** @param {unknown} fm a case document's front matter @returns {boolean} */
 export const caseDocumentRequiresMaterials = (fm) =>
-  [CASE_DOCUMENT_FORMAT_V9, CASE_DOCUMENT_FORMAT, CASE_DOCUMENT_FORMAT_V7, CASE_DOCUMENT_FORMAT_V6].includes(formatOf(fm));
+  statesOneOf(fm, [CASE_DOCUMENT_FORMAT_V9, CASE_DOCUMENT_FORMAT, CASE_DOCUMENT_FORMAT_V7, CASE_DOCUMENT_FORMAT_V6]);
 
 /* G47 (R12): the `sha` an attestation row is written with, one spelling for the writer (`./materials.mjs`) and for the
    format a document declares: a non-empty sentence; anything else (absent, null, a number, blank) is no `sha`. Never
    throws. */
+/** @param {unknown} row a `material_attestations:` row @returns {string | null} */
 export const attestationShaOf = (row) => {
-  try { const v = row && typeof row === "object" ? row.sha : null; return typeof v === "string" && v.trim() ? v : null; }
+  try { const v = isObject(row) ? row.sha : null; return typeof v === "string" && v.trim() ? v : null; }
   catch { return null; }
 };
 /** G47 (R1, R12): the format a case document declares, given the rows of its `material_attestations:` block: `/9` when
  *  any row carries a `sha`, else `CASE_DOCUMENT_FORMAT` (`/8`), so a document with none keeps today's bytes and a checker
- *  pinned before the field answers "no specification" for the one that needs it. Pure; never throws. */
+ *  pinned before the field answers "no specification" for the one that needs it. Pure; never throws.
+ *  @param {unknown} attestationRows
+ *  @returns {string} */
 export const caseDocumentFormatFor = (attestationRows) => {
   try {
-    return Array.isArray(attestationRows) && attestationRows.some((r) => attestationShaOf(r) !== null)
+    return isList(attestationRows) && attestationRows.some((r) => attestationShaOf(r) !== null)
       ? CASE_DOCUMENT_FORMAT_V9 : CASE_DOCUMENT_FORMAT;
   } catch { return CASE_DOCUMENT_FORMAT; }
 };

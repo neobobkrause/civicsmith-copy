@@ -26,6 +26,9 @@ import { fmSafe } from "./blocks.mjs";
 import { WHAT_CHANGED_HEAD } from "./edition.mjs";
 import { wordsOfFormat } from "./words.mjs";
 import { SENTENCES } from "./sentences.mjs";
+import { isList, isObject, objectsOrLists } from "./kinds.mjs";
+/** @import { FrontList } from "../record-grammar/frontmatter.mjs" */
+/** @import { Row } from "./kinds.mjs" */
 
 export { CASE_DOCUMENT_FORMAT, CASE_DOCUMENT_FORMAT_V9, CASE_DOCUMENT_FORMAT_V7, CASE_DOCUMENT_FORMAT_V6, CASE_DOCUMENT_FORMAT_V5, CASE_DOCUMENT_FORMAT_V4, CASE_DOCUMENT_FORMAT_V3,
          CASE_DOCUMENT_FORMAT_V2, CASE_DOCUMENT_FORMAT_LEGACY, CASE_DOCUMENT_FORMATS_ACCEPTED,
@@ -78,6 +81,7 @@ export { COMPLETE_EDITION_HEADINGS, TIMELINE_HEADING, CALCULATIONS_HEADING, ACCO
  *  publishes the member's HANDLE — §4.6's reading of "to the member by name", which is a PROVISIONAL
  *  carried to Bob (the record holds no legal name and must not start to). The member id is never
  *  published at any level. */
+/** @type {readonly string[]} */
 export const ATTRIBUTION_LEVELS = Object.freeze(["group", "project", "cover", "name"]);
 
 /* MK-7 — THE TWO RENDERINGS OF THE STATEMENTS, ONE SPELLING EACH (R2): written when op=publish authors a document
@@ -87,7 +91,10 @@ export const ATTRIBUTION_LEVELS = Object.freeze(["group", "project", "cover", "n
    carries neither, so every other case document's bytes are exactly what they were. */
 export const ATTRIBUTION_PROSE_HEAD = "## Whose Words These Are";
 /* The rows a renderer writes: each object of an array; anything else writes none, so neither renderer throws. */
-const rowsOf = (rows) => (Array.isArray(rows) ? rows.filter((r) => r && typeof r === "object") : []);
+const rowsOf = objectsOrLists;
+/** R2: the front matter run, `observation_attributions:` and its rows.
+ *  @param {unknown} rows the attribution rows; each object of a list is a row, anything else writes none
+ *  @returns {string[]} */
 export function attributionFrontmatterLines(rows) {
   return ["observation_attributions:",
     ...rowsOf(rows).flatMap((r) => [
@@ -99,20 +106,32 @@ export function attributionFrontmatterLines(rows) {
 }
 /* R33: the section is spelled in the words of the version `format` names (the format in force when none is given), so a
    prepared `/7` document re-authored later keeps its `/7` words and a `/8` one says "team". */
+/** R2, R33: the prose run, `ATTRIBUTION_PROSE_HEAD` and a line for each row.
+ *  @param {unknown} given the attribution rows, as `attributionFrontmatterLines` reads them
+ *  @param {unknown} [format] the format whose words are spoken; absent is the format in force
+ *  @returns {string[]} */
 export function attributionBodyLines(given, format) {
   const rows = rowsOf(given);
   const words = wordsOfFormat(format);
-  const said = words.attributionSaid;
+  const { group, project, cover, name } = words.attributionSaid;
+  /** @type {{readonly [level: string]: string}} each level's words (the four `attributionSaid` holds), read by the row's
+   *  level as a member name */
+  const said = { group, project, cover, name };
   return [ATTRIBUTION_PROSE_HEAD, "",
     `This case rests, directly or through another finding, on ${rows.length} firsthand observation`
     + `${rows.length === 1 ? "" : "s"} recorded by ${words.attributionMember}. What it shows of who SAID each one is `
     + "that member's own choice, made for this edition and never filled in for them (MEMBER-KNOWLEDGE-DESIGN.md "
     + "§4). An observation names no person in its own bytes; the words below are the whole of the attribution.",
     "",
-    ...rows.map((r) => ({ ...r, observation: r.observation == null && r.capture != null ? r.capture : r.observation }))
-      .map((r) => !r.level
+    ...rows.map((r) => {
+      /* the row's own members, its observation (or, when it names none, its capture) in its place */
+      /** @type {[string, unknown][]} */
+      const members = Object.entries(r);
+      members.push(["observation", r.observation == null && r.capture != null ? r.capture : r.observation]);
+      return Object.fromEntries(members);
+    }).map((r) => !r.level
       ? SENTENCES.noLevel(r.observation, r.why)
-      : `- **${r.observation}** — attributed to ${said[r.level]}${r.shown == null ? " (this record names no "
+      : `- **${r.observation}** — attributed to ${said[String(r.level)]}${r.shown == null ? " (this record names no "
         + "producing group, so none is printed)" : `: ${r.shown}`} — level \`${r.level}\`, chosen at edition `
         + `${r.chosen_at_edition}.`),
     ""];
@@ -122,18 +141,38 @@ export function attributionBodyLines(given, format) {
    re-author, each a front matter run and a prose run. Each locator takes the document's lines and answers the run's
    half-open line range `{f0, f1, b0, b1}`, or null when the document carries no such run (it was authored before the
    section existed, or `lines` is not an array of lines); `reauthorSection` then leaves the document as it is. */
+/**
+ * R3: a section's half-open line ranges, its front matter run `[f0, f1)` and its prose run `[b0, b1)`.
+ * @typedef {{f0: number, f1: number, b0: number, b1: number}} SectionRange
+ */
+/** R3: a section's locator: the document's lines in, its runs out, or null. @typedef {(lines: unknown) => SectionRange | null} SectionLocator */
+/** R3: the sections a later act re-authors, each by its locator.
+ *  @typedef {{attribution: SectionLocator, acknowledgements: SectionLocator, attestations: SectionLocator}} Sections */
+/** A locator over the document's lines, read as text; anything but a list, or a locate that throws, is null.
+ *  @param {(lines: string[]) => SectionRange | null} locate
+ *  @returns {SectionLocator} */
 const located = (locate) => (lines) => {
-  try { return Array.isArray(lines) ? locate(lines.map((l) => String(l))) : null; } catch { return null; }
+  try { return isList(lines) ? locate(lines.map((l) => String(l))) : null; } catch { return null; }
 };
+/** The line at `i`. A hole (a sparse list's) throws, as reading its member did; the locator then answers null.
+ *  @param {readonly string[]} lines
+ *  @param {number} i
+ *  @returns {string} */
+const lineAt = (lines, i) => {
+  const l = lines[i];
+  if (l === undefined) throw new TypeError("no line at " + i);
+  return l;
+};
+/** @type {Readonly<Sections>} */
 export const SECTIONS = Object.freeze({
   /* MK-7: `observation_attributions:` to the next top-level key; `## Whose Words These Are` to the next `## `. */
   attribution: located((lines) => {
     const f0 = lines.indexOf("observation_attributions:");
     let f1 = f0 + 1;
-    while (f0 >= 0 && f1 < lines.length && lines[f1].startsWith("  ")) f1++;
+    while (f0 >= 0 && f1 < lines.length && lineAt(lines, f1).startsWith("  ")) f1++;
     const b0 = lines.indexOf(ATTRIBUTION_PROSE_HEAD);
     let b1 = b0 + 1;
-    while (b0 >= 0 && b1 < lines.length && !lines[b1].startsWith("## ")) b1++;
+    while (b0 >= 0 && b1 < lines.length && !lineAt(lines, b1).startsWith("## ")) b1++;
     return f0 < 0 || b0 < 0 || b1 >= lines.length ? null : { f0, f1, b0, b1 };
   }),
   /* D-150 / REC-212: the statement's acknowledgement list — from `  statement_sha: ` to `completeness_excluded:`,
@@ -142,14 +181,16 @@ export const SECTIONS = Object.freeze({
      words, which may begin a line `**Who else read this statement.**`; lines inside either are skipped, so a document
      without them locates exactly as before. */
   acknowledgements: located((lines) => {
+    /** @type {(head: string, inside: (l: string) => boolean) => [number, number]} */
     const runOf = (head, inside) => {
       const a = lines.indexOf(head);
       let b = a + 1;
-      while (a >= 0 && b < lines.length && inside(lines[b])) b++;
+      while (a >= 0 && b < lines.length && inside(lineAt(lines, b))) b++;
       return [a, b];
     };
     const runs = [runOf("what_changed:", (l) => l.startsWith("  ")),
                   runOf(WHAT_CHANGED_HEAD, (l) => !l.startsWith("## "))];
+    /** @type {(i: number) => boolean} */
     const ours = (i) => runs.every(([a, b]) => a < 0 || i < a || i >= b);
     const f0 = lines.findIndex((l, i) => l.startsWith("  statement_sha: ") && ours(i));
     const f1 = lines.indexOf("completeness_excluded:");
@@ -165,16 +206,23 @@ export const SECTIONS = Object.freeze({
     const f0 = lines.indexOf("material_attestations:") >= 0 ? lines.indexOf("material_attestations:")
       : lines.indexOf("material_attestations: []");
     let f1 = f0 + 1;
-    while (f0 >= 0 && f1 < lines.length && lines[f1].startsWith("  ")) f1++;
+    while (f0 >= 0 && f1 < lines.length && lineAt(lines, f1).startsWith("  ")) f1++;
     return f0 < 0 ? null : { f0, f1, b0: lines.length, b1: lines.length };
   }),
 });
+/** R3: the names of `SECTIONS`. @type {readonly string[]} */
 export const REAUTHORABLE_SECTIONS = Object.freeze(Object.keys(SECTIONS));
 
 /* R4, R6: the citations a signed case document carries. A `/4`, `/5` or `/6` document carrying `case_citations` answers them
    as signed; every other document states that its citation versions are undetermined, never filled. */
 export const CITATIONS_UNDETERMINED_SENTENCE = "version undetermined (signed before capture pins): this document was "
   + "signed before a case's citation edges were pinned to the capture they were made against, and it carries neither";
+/**
+ * R4, R6: a document's citations: signed, with the rows its `case_citations` carries, or undetermined, with the sentence.
+ * @typedef {{state: "signed", rows: FrontList} | {state: "undetermined", rows: null, stated: string}} SignedCitations
+ */
+/** @param {unknown} text a case document's text; anything unreadable is undetermined
+ *  @returns {SignedCitations} */
 export function signedCitations(text) {
   try {
     const fm = parseFrontmatter(String(text || "")).data || {};
@@ -196,19 +244,32 @@ export function signedCitations(text) {
    `publication`'s `ratifiedFindingsRestingOn` asks it of each pinned finding's bytes — one function, two readers,
    so the refusal and the serving cannot come to read different quantities. A second spelling of this list
    anywhere is the defect it exists to prevent. */
+/**
+ * R5: an edge a finding's front matter states: its target, its kind, and whether the published graph serves it
+ * (`serve`) or names it only (`name`).
+ * @typedef {{to: string, kind: string, disclosure: "serve" | "name"}} GraphEdge
+ */
+/** @type {(to: string, kind: string, disclosure: "serve" | "name") => GraphEdge} */
+const edge = (to, kind, disclosure) => ({ to, kind, disclosure });
+/** @param {unknown} fm a finding's front matter; anything but an object states no edge
+ *  @returns {GraphEdge[]} */
 export function publishedGraphEdges(fm) {
   try {
-    const d = fm && typeof fm === "object" ? fm : {};
-    const refs = Array.isArray(d.references) ? d.references : [];
+    /** @type {Row} */
+    const d = isObject(fm) ? fm : {};
+    const refs = isList(d.references) ? d.references : [];
     return [
-      ...refs.filter((r) => r && typeof r.target === "string")
-        .map((r) => ({ to: r.target, kind: typeof r.rel === "string" && r.rel ? r.rel : "cites",
-                       disclosure: "serve" })),
+      ...refs.flatMap((r) => {
+        if (!isObject(r)) return [];
+        const to = r.target;
+        if (typeof to !== "string") return [];
+        const rel = r.rel;
+        return [edge(to, typeof rel === "string" && rel ? rel : "cites", "serve")];
+      }),
       ...(typeof d.division_parent === "string" && d.division_parent !== "null"
-        ? [{ to: d.division_parent, kind: "division_parent", disclosure: "name" }] : []),
-      ...(Array.isArray(d.division_siblings) ? d.division_siblings : [])
-        .filter((s) => typeof s === "string" && s)
-        .map((s) => ({ to: s, kind: "division_sibling", disclosure: "name" })),
+        ? [edge(d.division_parent, "division_parent", "name")] : []),
+      ...(isList(d.division_siblings) ? d.division_siblings : [])
+        .flatMap((s) => (typeof s === "string" && s ? [edge(s, "division_sibling", "name")] : [])),
     ];
   } catch {
     return [];
