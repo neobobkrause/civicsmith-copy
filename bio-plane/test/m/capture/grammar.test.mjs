@@ -14,7 +14,7 @@ import { localize } from "../../../src/setup-words/index.mjs";
 import { checkBundle, canonicalJson } from "../../../src/record-grammar/index.mjs";
 
 /** @import { Finding } from '../../../src/record-grammar/frontmatter.mjs' */
-/** @import { BundleGrammar } from '../../../src/record-core/index.mjs' */
+/** @import { BundleGrammar, CommitFile } from '../../../src/record-core/index.mjs' */
 /** @template T @param {T | undefined} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined); return v; };
 /** @param {string | Uint8Array} v */
@@ -189,7 +189,7 @@ test("R89 (C-2.7): record-core's audit over the same bundles tallies exactly the
     for (const [id, image] of Object.entries(CASES))
       record.transact(() => record.commit({ bundleId: id, type: id.startsWith("PROJ") ? "project" : "information", title: "t",
         snapKey: "k1", kind: "creation", author: "member:ann", state: "collected", group: "test-group", created: T0, lastUpdated: T0, at: T0,
-        files: Object.entries(image).map(([path, text]) => ({ path, text, sha256: hex(text) })) }));
+        files: Object.entries(image).map(/** @returns {CommitFile} */ ([path, text]) => ({ path, text, sha256: hex(text) })) }));
     assert.equal(record.grammars().length, register ? 1 : 0);
     return record.auditPass({ limit: 50 });
   };
