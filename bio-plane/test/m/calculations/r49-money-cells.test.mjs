@@ -5,6 +5,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, V } from "./fixture.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
+/** @import { Calculations, DeclareTableArgs } from "../../../src/calculations/index.mjs" */
+/** @import { DocumentOpts, FieldSpec, TableDeclared } from "./fixture.mjs" */
+/** The part of a world `ingest` reads. @typedef {{ c: Calculations, money: { calls: unknown[] }, person(label: string, id?: string | null): string,
+ *    table(text: string, fields: readonly FieldSpec[], extra?: DeclareTableArgs, opts?: DocumentOpts): Promise<TableDeclared> }} IngestWorld */
 
 /** @param {{ locale?: string }} [extra] */
 const AMOUNT = (extra = {}) => ({ name: "amount", type: "string", ...extra });
@@ -19,6 +23,7 @@ const BIND = { kind: { value: "payment" }, phase: { value: "actual" }, stage: { 
   period: { value: "2025-07-01/2026-06-30" } };
 
 /* the cells run through ingestMoney as rows of one table; answers `{facts, notWritten}` by the cell's position */
+/** @param {IngestWorld} w @param {string[]} cells @param {{ amountField?: { locale?: string }, bind?: { [role: string]: { value: string } } }} [opts] */
 async function ingest(w, cells, { amountField = {}, bind = {} } = {}) {
   w.person("Pat", "P001");
   w.person("Lee", "P002");
@@ -67,7 +72,7 @@ test("R49 (G182) with no locale stated by the source or the team, 1.234,56 and 1
   const r = await ingest(w, ["1.234,56", "1 234,56", "1 234,56", "1,5", "1,234", "1.234", "1,234.56", "1.234.567"]);
   assert.deepEqual(r.facts.map((f) => f.amount), ["1234.56", "1234.56", "1234.56", "1.5", "1234.56", "1234567"]);
   assert.deepEqual(Object.entries(r.notWritten).map(([i, n]) => [Number(i), n.reason]), [[4, "AMOUNT_LOCALE_UNDETERMINED"], [5, "AMOUNT_LOCALE_UNDETERMINED"]]);
-  assert.deepEqual(r.notWritten[4].readings, undefined, "the reasons are the rows' own; the readings are in the detail");
+  assert.deepEqual(at(r.notWritten, "4").readings, undefined, "the reasons are the rows' own; the readings are in the detail");
 });
 
 test("R49 (G182) a fiscal-year label as a period value names the year: FY 2025-26 reaches money as the fiscal key FY2025-26", async () => {
