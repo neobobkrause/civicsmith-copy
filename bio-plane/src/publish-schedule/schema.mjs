@@ -63,7 +63,10 @@ export const PUBLISH_SCHEDULE_ADDITIVE_COLUMNS = Object.freeze([
   Object.freeze(["scheduled_editions", "case_file", "TEXT"]),
 ]);
 
-/** Creates the table and its indexes, and adds the columns an older store lacks; idempotent, every boot. */
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+/** Creates the table and its indexes, and adds the columns an older store lacks; idempotent, every boot.
+ *  @param {SqlHandle} sql the host's storage.sql
+ *  @returns {void} */
 export function migratePublishSchedule(sql) {
   const bare = PUBLISH_SCHEDULE_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);

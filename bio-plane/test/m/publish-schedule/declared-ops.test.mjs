@@ -6,9 +6,15 @@ import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, publishScheduleOps } from "../../../src/publish-schedule/index.mjs";
 import { world, V, SIG } from "./fixture.mjs";
+/** @import { ScheduleWorld } from "./fixture.mjs" */
+/** @import { OpFields } from "../../declared-ops.mjs" */
 const CASE = "CASE-2026-0001";
 const AT = { date: "2026-10-01", time: "09:00" };
-const sameCode = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
+/** An answer's fields, read for the test's comparison. @param {unknown} v @returns {{readonly [k: string]: unknown}} */
+const fieldsOf = (v) => (v && typeof v === "object" ? /** @type {{readonly [k: string]: unknown}} */ (v) : {});
+/** @param {unknown} x @param {unknown} y */
+const sameCode = (x, y) => x && y && fieldsOf(x).ok === fieldsOf(y).ok
+  && (fieldsOf(x).code ?? fieldsOf(x).reason) === (fieldsOf(y).code ?? fieldsOf(y).reason);
 /* olive's project with one case edition prepared and its publishing time set, so that it waits */
 const mkWaiting = () => {
   const w = world();
@@ -26,14 +32,22 @@ const mkWaiting = () => {
 };
 
 /* a refusal names a field by its code (the table) or, as the default does, by the field as a whole word of its code or detail */
+/** @param {unknown} v @returns {string} */
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
-const named = (codes, strict = false) => (answer, field) => {
-  if (!answer || typeof answer !== "object") return false;
+/** @param {{[field: string]: string[]}} codes @param {boolean} [strict] */
+const named = (codes, strict = false) => (/** @type {unknown} */ given, /** @type {string} */ field) => {
+  if (!given || typeof given !== "object") return false;
+  const answer = fieldsOf(given);
   if ((codes[field] || []).some((c) => answer.code === c || answer.reason === c || answer.error === c)) return true;
   return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([answer.code, answer.detail].map(words).join(" "));
 };
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
-const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (given) => {
+/** @typedef {ScheduleWorld} OpEnv */
+/** @param {"publishatmove" | "publishatcancel" | "publishschedule"} op @param {{[key: string]: string}} [stamps]
+ *  @param {(() => OpEnv | Promise<OpEnv>) | null} [setup]
+ *  @param {((url: URL, fields: OpFields, env: OpEnv, op: string) => unknown) | null} [invoke]
+ *  @param {((given: OpFields, env: OpEnv) => OpFields) | null} [adapt] */
+const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (/** @type {OpFields} */ given) => {
   const env = setup ? await setup() : await (mkWaiting());
   const fields = adapt ? adapt(given, env) : given;
   const q = new URLSearchParams({ op, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });
