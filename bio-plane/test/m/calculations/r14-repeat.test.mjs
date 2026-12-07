@@ -7,6 +7,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, V } from "./fixture.mjs";
 import { INGEST_INLINE_ROWS } from "../../../src/calculations/index.mjs";
+/** @import { Calculations } from "../../../src/calculations/index.mjs" */
+/** @import { PlainRow } from "./fixture.mjs" */
 
 const FIELDS = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }];
 const ROLES = { payer: { role: "payer", scheme: "ellery_person" }, payee: { role: "payee", scheme: "ellery_person" }, amount: { role: "amount" } };
@@ -29,9 +31,12 @@ async function setup(rows) {
   if (!b.ok) assert.fail("the binding is adopted");
   return { w, t, b };
 }
-const facts = (w) => w.rows(`SELECT COUNT(*) AS n FROM money_facts`)[0].n;
+/** A list's member at `i`, there. @template T @param {readonly T[]} list @param {number} i @returns {T} */
+const at = (list, i) => { const v = list.at(i); assert.ok(v !== undefined); return v; };
+/** @param {{ rows(q: string, ...a: unknown[]): PlainRow[] }} w */
+const facts = (w) => at(w.rows(`SELECT COUNT(*) AS n FROM money_facts`), 0).n;
 /* the act's lists, whole: the answer of an inline act, the record of a background one once its slices have run */
-/** @param {string} binding @param {"all" | number[]} [rows] */
+/** @param {{ c: Calculations, clock: { now: string } }} w @param {string} binding @param {"all" | number[]} [rows] */
 async function ingest(w, binding, rows = "all") {
   w.clock.now = new Date(Date.parse(w.clock.now) + 60000).toISOString();   /* an act's key names its instant: each act is its own */
   const r = await w.c.ingestMoney({ binding, rows, ...(rows === "all" ? { reason: "the whole ledger is the request's subject" } : {}), by: V("bob") });
