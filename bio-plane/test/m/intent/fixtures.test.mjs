@@ -59,6 +59,7 @@ test("R3 R6 R7 R15: watchSetOf is the real intent whose projects' conditions rea
   /* the real progress and gaps of a project holding digests: one instance, whose grade one stage leaves undetermined */
   const held = f.intent.progress({ project: f.projects.p, viewer: f.viewer });
   assert.ok("matched" in held && "undetermined" in held, "progress is computed");
+  assert.ok(held.ok && held.computable === true, "progress is computed");
   assert.deepEqual([held.computable, held.matched, held.undetermined.length, held.satisfied], [true, 1, 1, null]);
   assert.deepEqual(held, f.world.i.progress({ project: f.projects.p, viewer: f.viewer }));
   assert.deepEqual(f.intent.gaps({ project: f.projects.p, viewer: f.viewer }), f.world.i.gaps({ project: f.projects.p, viewer: f.viewer }));
@@ -93,5 +94,6 @@ test("R11 R12 R37: retiredWorld is the real intent holding a project's retired a
   }
   const inForce = f.intent.aspirationsFor({ project: f.project, member: "bob", viewer: f.viewer });
   assert.ok("aspirations" in inForce, "the aspirations are read");
+  assert.ok(inForce.ok, "the aspirations are read");
   assert.deepEqual(inForce.aspirations.map((a) => a.id), [f.held]);
 });
