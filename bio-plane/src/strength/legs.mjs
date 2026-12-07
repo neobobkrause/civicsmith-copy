@@ -10,14 +10,34 @@ import { parseImportedFindingRef, parseOccurrenceRef } from "../inquiry-grammar/
 
 export { OCCURRENCE_REF_RE, parseOccurrenceRef } from "../inquiry-grammar/index.mjs";
 
+/**
+ * A leg's kind as `legKind` reads it from its target.
+ * @typedef {"imported" | "occurrence" | "inquiry" | "calculation" | "standard" | "document"} TargetKind
+ */
+/**
+ * A leg's kind as the walk resolves it: a `TargetKind`, or `observation`, a document a member authored (R29).
+ * @typedef {TargetKind | "observation"} LegKind
+ */
+/**
+ * What `legKind` reads of a leg: its target and, for a question, the target's type. Any other member is ignored.
+ * @typedef {Object} LegTarget
+ * @property {unknown} [target_id] the leg's target
+ * @property {unknown} [target_type] the target's type, as the basis states it
+ */
+
 /** The kinds a leg resolves as. `calculation` and `occurrence` are DERIVED: they carry no grade of their own, the walk
  *  derives one on the capture axis. `standard` carries a capture grade, bounded by its text's ceiling. */
+/** @type {readonly LegKind[]} */
 export const DERIVED_KINDS = Object.freeze(["calculation", "occurrence"]);
+/** @type {readonly LegKind[]} */
 export const CAPTURE_ONLY_KINDS = Object.freeze(["calculation", "occurrence", "standard"]);
 
-const typeOf = (id) => normalizeType(OBJECT_TYPES[String(id ?? "").split("-")[0]]) ?? "";
+/** @param {unknown} id @returns {string} */
+const typeOf = (id) => normalizeType(OBJECT_TYPES[String(id ?? "").split("-")[0] ?? ""]) ?? "";
 
-/** A leg's kind as the walk reads it: `imported`, `occurrence`, `inquiry`, `calculation`, `standard`, else `document`. */
+/** A leg's kind as the walk reads it: `imported`, `occurrence`, `inquiry`, `calculation`, `standard`, else `document`.
+ * @param {LegTarget | null | undefined} leg the leg; absent is a document
+ * @returns {TargetKind} */
 export function legKind(leg) {
   const t = leg ? leg.target_id : null;
   if (typeof t === "string" && parseImportedFindingRef(t) !== null) return "imported";
