@@ -15,9 +15,169 @@ import { observationLogOf } from "../../../src/observation-log/index.mjs";
 import { connectionsOf } from "../../../src/connections/index.mjs";
 import { retrievalOf } from "../../../src/retrieval/index.mjs";
 import { aiRunsOf, aiRunsOps } from "../../../src/ai-runs/index.mjs";
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+/** @import { Membership } from "../../../src/membership/index.mjs" */
+/** @import { Credentials, MovedServices } from "../../../src/credentials/index.mjs" */
+/** @import { AiAccounts, ReferenceSet } from "../../../src/ai-accounts/index.mjs" */
+/** @import { PromoteAnswer, FactFn, FactRegistered, Refusal as PromotionRefusal } from "../../../src/promotion/index.mjs" */
+/** @import { BiasService, Adopted } from "../../../src/bias/index.mjs" */
+/** @import { AiRuns } from "../../../src/ai-runs/index.mjs" */
 
+/**
+ * A value a row of the world's store holds: text, a number or null (no table here holds bytes).
+ * @typedef {string | number | bigint | null} WorldValue
+ */
+/**
+ * A value the world's store binds: text, a number, bytes or null.
+ * @typedef {string | number | bigint | Uint8Array | null} WorldBindValue
+ */
+/**
+ * A row the world's store answers, its columns by name.
+ * @typedef {{readonly [column: string]: WorldValue}} WorldRow
+ */
+/**
+ * workerd's cursor as the world answers it: rows read by iterating it, or by `toArray()` (the rows not yet read) or
+ * `one()` (the one row left; it throws unless exactly one is).
+ * @typedef {{next(): IteratorResult<WorldRow, undefined>, [Symbol.iterator](): WorldCursor, toArray(): WorldRow[], one(): WorldRow | undefined}} WorldCursor
+ */
+/**
+ * The world's SQL handle, at the Durable Object's shape: `exec` answers a cursor, never an array, and refuses a LIKE or
+ * GLOB pattern over `WORKERD_PATTERN_CAP` bytes.
+ * @typedef {{exec(q: string, ...args: unknown[]): WorldCursor}} WorldSql
+ */
+/**
+ * The world's storage: its SQL handle and a transaction as a savepoint.
+ * @typedef {{sql: WorldSql, transactionSync: <T>(fn: () => T) => T}} WorldStorage
+ */
+/**
+ * The Durable Object's id as a test sets it (`w.ctx.id`): whether it is the id of a named store.
+ * @typedef {{equals: (id: unknown) => boolean}} WorldId
+ */
+/**
+ * The world's Durable Object state: its storage, and the id a test may set.
+ * @typedef {{storage: WorldStorage, id?: WorldId}} WorldCtx
+ */
+/**
+ * The instance bindings a test hands the world (`env`), by name.
+ * @typedef {{readonly [binding: string]: unknown}} WorldEnv
+ */
+/**
+ * A test set as the deploy gate reads it (run-rules R19): its id, version and matters.
+ * @typedef {{readonly id: string, readonly version: number, readonly matters: readonly {readonly id: string}[]}} WorldTestSet
+ */
+/**
+ * `world`'s options: `env` the instance bindings; `inquiry`, `steps` and `aiUse` a stand-in at that module's interface
+ * where a test passes one (absent: the real module); `deployedModes` in place of run-rules' `DEPLOYED_MODES`; `zone`
+ * the group's governing time zone (null: none); `testSet` the test set the deploy gate reads, and `bars` the parts
+ * holding a passing record on it.
+ * @typedef {Object} WorldOptions
+ * @property {WorldEnv} [env]
+ * @property {unknown} [inquiry]
+ * @property {string[] | undefined} [deployedModes]
+ * @property {string | null} [zone]
+ * @property {unknown} [steps]
+ * @property {unknown} [aiUse]
+ * @property {WorldTestSet} [testSet]
+ * @property {readonly string[]} [bars]
+ */
+/**
+ * promotion's instance, as the world uses it: a package promoted, and a fact registered.
+ * @typedef {Object} WorldPromotion
+ * @property {(pkg: unknown) => PromoteAnswer} promote
+ * @property {(name: unknown, module: unknown, fn: FactFn) => PromotionRefusal | FactRegistered} registerFact
+ */
+/**
+ * `w.group`'s options, its last argument where given: the members who connect no account of their own.
+ * @typedef {{noAccount?: readonly string[]}} GroupOptions
+ */
+/**
+ * `w.project`'s options: members joined, members only invited, and whether the project is discoverable.
+ * @typedef {{joined?: readonly string[], invited?: readonly string[], discoverable?: boolean}} ProjectOptions
+ */
+/**
+ * `w.lens`'s options: the scope it is adopted for and the statement's id.
+ * @typedef {{scope?: string, scopeId?: string, statement?: string}} LensOptions
+ */
+/**
+ * `w.surface`'s options: the run the creation is made under, the caller's principal and the viewer.
+ * @typedef {{run?: string, caller?: string, viewer?: string}} SurfaceOptions
+ */
+/**
+ * The ops `w.op` dispatches (`aiRunsOps`'s), by name.
+ * @typedef {"airunopen" | "airuntick" | "airunclose" | "airun" | "airunlog" | "airuns" | "airunspawn" | "airunverify"} WorldOpName
+ */
+/**
+ * The stamps the control plane puts in an op's query, by name.
+ * @typedef {{readonly [stamp: string]: string}} WorldQuery
+ */
+/**
+ * An op's body, or an open's or a usage's fields over the well-formed ones, as a caller sends them.
+ * @typedef {{readonly [field: string]: unknown}} WorldBody
+ */
+/**
+ * An op's answer, read field by field (ai-runs states no kind for its ops' answers yet).
+ * @typedef {{readonly [field: string]: unknown}} WorldOpAnswer
+ */
+/**
+ * A world: the store, the modules ai-runs uses over it, ai-runs itself (`runs`), and the steps tests take.
+ * @typedef {Object} World
+ * @property {DatabaseSync} db
+ * @property {WorldSql} sql
+ * @property {WorldCtx} ctx
+ * @property {RecordCore} record
+ * @property {Membership} membership
+ * @property {Credentials & MovedServices} credentials
+ * @property {AiAccounts} aiAccounts
+ * @property {WorldPromotion} promotion
+ * @property {BiasService} bias
+ * @property {AiRuns} runs
+ * @property {(q: string, ...a: unknown[]) => WorldRow | null} row the first row read, or null
+ * @property {(q: string, ...a: unknown[]) => WorldRow[]} rows
+ * @property {(t: string) => WorldValue | undefined} count a table's row count
+ * @property {() => string} dump every row of this module's tables and of the observation log
+ * @property {(id: string, type?: string, text?: string | null, project?: string | null) => string} bundle
+ * @property {(...members: (string | GroupOptions)[]) => Promise<World>} group
+ * @property {(id: string, kind?: string, secret?: string) => Promise<ReferenceSet>} account
+ * @property {(id: string, token?: string) => Promise<string>} signin
+ * @property {(id: string, owner: string, opts?: ProjectOptions) => string} project
+ * @property {(from: string, to: string) => void} cites
+ * @property {(id: string, opts?: LensOptions) => Adopted} lens
+ * @property {(args?: {bundleId?: string | null}) => {ok: true, scope: string, removed: {[table: string]: number}}} purge
+ * @property {(id: string, opts?: SurfaceOptions) => PromoteAnswer} surface
+ * @property {(name: WorldOpName, query?: WorldQuery, body?: WorldBody | null) => WorldOpAnswer | Promise<WorldOpAnswer>} op
+ */
+/**
+ * A bias statement, in the catalogue's grammar.
+ * @typedef {{id: string, kind: string, subject: string, text: string, justification: string, citations: string[], locked: boolean}} WorldStatement
+ */
+/**
+ * A bias set's front matter, in the catalogue's grammar.
+ * @typedef {{id: string, object_type: string, title: string, current_state: string, prior_state: string | null, created: string, last_updated: string, group: string, statements: WorldStatement[]}} WorldBiasFm
+ */
+/**
+ * An answer `agentWorker` gives: a status and a body, or "hang" (never answers) or "throw" (the network fails).
+ * @typedef {{status: number, body: unknown} | "hang" | "throw"} AgentAnswer
+ */
+/**
+ * One call the `agent-worker` binding took: its address, its body as JSON read, and its headers.
+ * @typedef {{url: string, body: unknown, headers: {[name: string]: string}}} AgentCall
+ */
+/**
+ * What the `agent-worker` binding is called with beside the address.
+ * @typedef {{readonly body: string, readonly headers?: {readonly [name: string]: string}}} AgentInit
+ */
+/**
+ * An `agent-worker` binding that counts its calls.
+ * @typedef {{calls: AgentCall[], fetch: (url: string, init: AgentInit) => Promise<Response>}} AgentWorker
+ */
+
+/** @param {unknown} s @returns {string} */
 export const sha = (s) => createHash("sha256").update(Buffer.from(String(s), "utf8")).digest("hex");
-const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/* A value bound as the store binds it: a boolean as 1 or 0, none as null; anything else as given (a value the store
+   takes, as the modules over it bind them). */
+/** @param {unknown} v @returns {WorldBindValue} */
+const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : /** @type {WorldBindValue} as given */ (v));
+/** @param {WorldSql} sql @param {string} text */
 const run = (sql, text) => {
   const bare = text.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const st of bare.split(";")) if (st.trim()) sql.exec(st);
@@ -30,11 +190,14 @@ export const ANN = "member:ann", BOB = "member:bob", ORG = "class:ai/tok-org";
 export const TABLES = ["ai_runs", "ai_run_bounds", "inquiry_run_surfacings"];
 
 /** A bias statement and set, in the catalogue's grammar (bias's own test world's shape). */
+/** @param {string} id @returns {WorldStatement} */
 const S = (id) => ({ id, kind: "scrutiny", subject: "ENT-2026-0007",
   text: `Statement ${id}: claims from this office need a second, independent record before they bear load.`,
   justification: `Why ${id} is held: the office is a party to matters this group examines.`, citations: [], locked: false });
+/** @param {unknown} v @returns {string} */
 const scalar = (v) => v === null ? "null" : typeof v === "string" ? JSON.stringify(v)
   : typeof v === "boolean" || typeof v === "number" ? String(v) : JSON.stringify(v);
+/** @param {WorldBiasFm} fm @returns {string} */
 function yaml(fm) {
   const lines = ["---"];
   for (const [k, v] of Object.entries(fm)) {
@@ -42,7 +205,8 @@ function yaml(fm) {
       lines.push(`${k}:`);
       for (const row of v) {
         const keys = Object.entries(row);
-        lines.push(`  - ${keys[0][0]}: ${scalar(keys[0][1])}`);
+        const first = /** @type {[string, unknown]} a statement has members */ (keys[0]);
+        lines.push(`  - ${first[0]}: ${scalar(first[1])}`);
         for (const [rk, rv] of keys.slice(1)) lines.push(`    ${rk}: ${Array.isArray(rv) ? JSON.stringify(rv) : scalar(rv)}`);
       }
     } else lines.push(`${k}: ${scalar(v)}`);
@@ -50,19 +214,23 @@ function yaml(fm) {
   lines.push("---");
   return lines.join("\n");
 }
+/** @param {WorldBiasFm} fm @returns {string} */
 const biasMd = (fm) => [yaml(fm), "", "## Statements", "", "The lens.", "", "## Adoption", "", "Adopted.", "",
   "## What This Does Not Enforce", "", "It does NOT check whether a second source was independent.", "",
   "## Session Log", "", "## Review Notes", ""].join("\n");
 /** An inquiry's bundle.md, as an assistant would create one. */
+/** @param {string} id @returns {string} */
 export const inquiryMd = (id) => `---\nid: ${id}\nobject_type: inquiry\ntitle: Q\ncurrent_state: open\nsurfaced_by: agent\n`
   + `created: ${T0}\nlast_updated: ${T0}\ngroup: test-group\n---\n\n## Question\n\nWhy did the fee rise?\n`;
 
 /* workerd's cursor: rows are read by iterating it (or its `toArray()`/`one()`); `[0]` and `.length` of it are undefined. */
 export const WORKERD_PATTERN_CAP = 50;
+/** @param {WorldRow[]} rows @returns {WorldCursor} */
 function cursor(rows) {
   let i = 0;
+  /** @type {WorldCursor} */
   const c = {
-    next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; },
+    next() { return i < rows.length ? { done: false, value: /** @type {WorldRow} below the length */ (rows[i++]) } : { done: true, value: undefined }; },
     [Symbol.iterator]() { return c; },
     toArray() { const out = rows.slice(i); i = rows.length; return out; },
     one() {
@@ -76,6 +244,7 @@ function cursor(rows) {
 
 export const SEAL = "test-seal-secret-for-ai-runs";
 /** A sentinel sign-in token held for a member (ai-accounts R19: 20 to 2,000 characters). */
+/** @param {string} id @returns {string} */
 export const SIGNIN_TOKEN = (id) => `sk-ant-oat01-sentinel-signin-token-of-${id}`;
 
 /** A test set standing in for Civicsmith's (run-rules R19's `CIVICSMITH_TEST_SET`, v1 empty until N829), with one
@@ -87,17 +256,20 @@ export const BAR_PARTS = Object.freeze(["check", "investigate", "extract", "plan
 /* `steps` and `aiUse`: a stand-in at the module's interface where a test passes one; else the real module through its
    factory on this world's storage. `testSet` and `bars`: the test set the deploy gate reads and the parts holding a
    passing record on it (B6: run-rules R19's test bar); `bars: []` holds none. */
+/** @param {WorldOptions} [opts] @returns {World} */
 export function world({ env = {}, inquiry = undefined, deployedModes = undefined, zone = null, steps = undefined,
                         aiUse = undefined, testSet = TEST_SET, bars = BAR_PARTS } = {}) {
   const db = new DatabaseSync(":memory:");
+  /** @type {WorldSql} */
   const sql = { exec(q, ...args) {
-    const literal = [...q.matchAll(/\b(?:GLOB|LIKE)\s+'((?:[^']|'')*)'/gi)].map((m) => m[1].replace(/''/g, "'"));
+    const literal = [...q.matchAll(/\b(?:GLOB|LIKE)\s+'((?:[^']|'')*)'/gi)].map((m) => /** @type {string} group 1 always takes part */ (m[1]).replace(/''/g, "'"));
     const bound = /\b(?:GLOB|LIKE)\s+\?|\b(?:glob|like)\s*\(/i.test(q) ? args.filter((a) => typeof a === "string") : [];
     if ([...literal, ...bound].some((p) => Buffer.byteLength(p) > WORKERD_PATTERN_CAP)) throw new Error("LIKE or GLOB pattern too complex");
     const st = db.prepare(q);
-    return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []));
+    return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => /** @type {WorldRow} no table here holds bytes */ ({ ...r })) : (st.run(...args.map(bind)), []));
   } };
   let n = 0;
+  /** @type {WorldStorage} */
   const storage = { sql, transactionSync(fn) {
     const sp = `sp${n++}`;
     db.exec(`SAVEPOINT ${sp}`);
@@ -106,6 +278,7 @@ export function world({ env = {}, inquiry = undefined, deployedModes = undefined
   } };
   run(sql, RECORD_SCHEMA);
   run(sql, BIAS_SCHEMA);
+  /** @type {WorldCtx} */
   const ctx = { storage };
   const record = recordOf(ctx); record.migrate();
   const membership = membershipOf(ctx, { record }); membership.migrate();
@@ -139,10 +312,11 @@ export function world({ env = {}, inquiry = undefined, deployedModes = undefined
     runs.testBarRecord({ part, set: testSet.id, set_version: testSet.version, false_alarm_rate: 0, passed: true,
                          graded_by: "harness", at: T0 });
   let k = 0;
+  /** @type {World} */
   const w = {
     db, sql, ctx, record, membership, credentials, aiAccounts, promotion, bias, runs,
     row: (q, ...a) => [...sql.exec(q, ...a)][0] ?? null, rows: (q, ...a) => [...sql.exec(q, ...a)],
-    count: (t) => [...sql.exec(`SELECT count(*) AS n FROM ${t}`)][0].n,
+    count: (t) => /** @type {WorldRow} count(*) answers one row */ ([...sql.exec(`SELECT count(*) AS n FROM ${t}`)][0]).n,
     /** Every row of this module's tables and of the observation log, for "nothing was written". */
     dump: () => [...TABLES, "observation_log"].map((t) => JSON.stringify([...sql.exec(`SELECT * FROM ${t} ORDER BY rowid`)])).join("\n"),
     /** A bundle of a type, committed through record-core (a context for a run). */
@@ -158,9 +332,14 @@ export function world({ env = {}, inquiry = undefined, deployedModes = undefined
     /* Members: the founder claims (viewer `admin`), a second administrator, then members enrolled to active, each
        connecting their own account by their own act (ai-accounts R1), unless listed in `noAccount`. */
     async group(...members) {
-      const opts = members.length && typeof members[members.length - 1] === "object" ? members.pop() : {};
+      const last = members[members.length - 1];
+      /** @type {GroupOptions} */
+      const opts = members.length && typeof last === "object" ? (members.pop(), last) : {};
+      const names = /** @type {string[]} the options taken off, names remain */ (members);
       await credentials.claim({ password: "founder-passphrase-1", tokenFp: "fp-1" });
-      for (const [id, role] of [["second", "admin"], ...members.map((m) => [m, "member"])]) {
+      /** @type {[string, string][]} */
+      const roles = [["second", "admin"], ...names.map(/** @returns {[string, string]} */ (m) => [m, "member"])];
+      for (const [id, role] of roles) {
         const a = await membership.memberAdd({ memberId: id, cover: `cover of ${id}`, role, capabilities: null, by: "admin" });
         if (!a.ok) throw new Error(`memberAdd ${id}: ${JSON.stringify(a)}`);
         await membership.enroll({ invite: a.invite, handle: id, password: `${id}-passphrase-x` });
@@ -196,7 +375,10 @@ export function world({ env = {}, inquiry = undefined, deployedModes = undefined
     cites(from, to) { sql.exec(`INSERT OR REPLACE INTO refs (bundle_id, target_id, kind) VALUES (?, ?, 'cites')`, from, to); },
     /** A bias set promoted to `adopted` and adopted for `scope` by the founder, putting a lens in force. */
     lens(id, { scope = "instance", scopeId = "", statement = "s1" } = {}) {
-      let prior = null, r;
+      /** @type {string | null} */
+      let prior = null;
+      /** @type {PromoteAnswer} */
+      let r;
       for (const st of ["draft", "proposed", "adopted"]) {
         const head = record.head(id);
         const fm = { id, object_type: "bias", title: `Lens ${id}`, current_state: st, prior_state: prior, created: T0,
@@ -217,12 +399,13 @@ export function world({ env = {}, inquiry = undefined, deployedModes = undefined
      *  the purge runs over every declaration as it would in the store. */
     purge(args = {}) {
       for (let i = 0; i < 200; i++) {
-        try { return record.purge(args); } catch (e) {
+        try { return record.purge(args); } catch (caught) {
+          const e = /** @type {{message?: unknown} | null | undefined} the error as thrown, read as given */ (caught);
           const t = /no such table: (\w+)/.exec(String(e && e.message));
           const c = /no such column: (\w+)/.exec(String(e && e.message));
           if (t) sql.exec(`CREATE TABLE ${t[1]} (bundle_id TEXT)`);
-          else if (c) { const holder = /FROM (\w+)/.exec(String(e.message)); throw new Error(`purge: ${e.message} ${holder || ""}`); }
-          else throw e;
+          else if (c) { const holder = /FROM (\w+)/.exec(String(e?.message)); throw new Error(`purge: ${e?.message} ${holder || ""}`); }
+          else throw caught;
         }
       }
       throw new Error("purge: too many absent tables");
@@ -243,15 +426,19 @@ export function world({ env = {}, inquiry = undefined, deployedModes = undefined
 
 /** An open's arguments, well formed unless overridden: an organisation credential's run over `INQ`, started by ann's
  *  act and carried by her account (R52). */
+/** @param {WorldBody} [over] */
 export const OPEN = (over = {}) => ({ run: "R1", contextType: "inquiry", contextId: INQ, principalPlane: ORG,
   principalClaude: ANN, skillVersion: "bio@1", viewer: "admin", at: T0, ...over });
 
 /** One model call's figures, as `agent-model` R5 states them. */
+/** @param {WorldBody} [over] */
 export const USAGE = (over = {}) => ({ input_tokens: 1000, output_tokens: 200, cache_read_input_tokens: 0,
   cache_creation_input_tokens: 0, total_cost_usd: 0.012, ...over });
 
 /** An `agent-worker` binding that counts its calls and answers as told. */
+/** @param {AgentAnswer} [answer] @returns {AgentWorker} */
 export function agentWorker(answer = { status: 200, body: { ok: true } }) {
+  /** @type {AgentCall[]} */
   const calls = [];
   return { calls, fetch: async (url, init) => {
     calls.push({ url, body: JSON.parse(init.body), headers: { ...(init.headers || {}) } });
