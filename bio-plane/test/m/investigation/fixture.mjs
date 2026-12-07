@@ -22,7 +22,9 @@ import { investigationOf, INVESTIGATION_TABLES } from "../../../src/investigatio
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { PersonWarningFn, BasisVersionsPart, InquiryPart, CaptureRequestsPart } from "../../../src/investigation/index.mjs" */
 /** @import { ConclusionRecordEntry } from "../../../src/basis-versions/index.mjs" */
-/** @import { QuestionWait, DocumentWait } from "../../../src/inquiry/index.mjs" */
+/** @import { QuestionWait, DocumentWait, PersonWarning } from "../../../src/inquiry/index.mjs" */
+/** @import { StepCreateArgs } from "../../../src/steps/index.mjs" */
+/** @import { ProjectQuestion } from "../../../src/basis-versions/index.mjs" */
 /** @import { RequestView } from "../../../src/capture-requests/index.mjs" */
 
 /** A value SQLite stores, as node:sqlite binds it. @typedef {null | number | bigint | string | Uint8Array} Bound */
@@ -32,13 +34,14 @@ import { word } from "../../../src/setup-words/index.mjs";
  * The cursor `sql.exec` answers, as the plane's storage hands one: its rows, read once.
  * @typedef {{next(): IteratorResult<Row, undefined>, [Symbol.iterator](): TestCursor, toArray(): Row[]}} TestCursor
  */
-/** The test's SQL handle; a test may replace `exec` to make storage fail. @typedef {{exec: (q: string, ...args: unknown[]) => TestCursor}} TestSql */
+/** The test's SQL handle; a test may replace `exec` to make storage fail. @typedef {{exec: (q: string, ...args: unknown[]) => TestCursor, readonly databaseSize?: number}} TestSql */
 /**
  * The test's storage: a real SQLite database at the plane's shape.
  * @typedef {Object} TestStorage
  * @property {DatabaseSync} db
  * @property {TestSql} sql
  * @property {<T>(fn: () => T) => T} transactionSync
+ * @property {undefined} [storage] it holds no further storage
  */
 /** A question a project draws on, as the `basis-versions` stand-in answers it. @typedef {{inquiry: string, stance?: string}} Drawn */
 /** An entry of a project's conclusion record on a question, as a test sets it: a conclusion. @typedef {{act: "concluded", state: "concluded", claim: string, at: string}} ConclusionEntry */
@@ -79,7 +82,7 @@ import { word } from "../../../src/setup-words/index.mjs";
  * @property {(args: {project: string}) => {ok: true, project: string, gaps: Gap[]}} gaps
  * @property {(args: {project: string, after: string | null}) => WatchSet} watchSet
  */
-/** What a test may give a step it makes. @typedef {{place?: {questions: string[]} | {project: string}, work?: string, by?: string, project?: string}} StepArgs */
+/** What a test may give a step it makes: what steps R1's `stepCreate` is handed. @typedef {StepCreateArgs} StepArgs */
 
 /** A conclusion a test sets, as basis-versions R22 answers an entry of the record (the parts these tests do not read
  *  held at their plainest). @param {string} project @param {string} inquiry @param {ConclusionEntry} e @returns {ConclusionRecordEntry} */
@@ -88,7 +91,8 @@ const conclusionEntry = (project, inquiry, e) => ({ project, inquiry, relationsh
 /** A dated wait a test sets, as inquiry R55 answers one. @param {DatedWait} d @returns {QuestionWait} */
 const questionWait = (d) => ({ index: d.index, text: d.text, description: "", date: d.date, state: d.state, set_by_handle: null, set_at: NOW });
 /** A question's document waits a test sets, as inquiry R58 answers them. @param {string} question @param {DocWait[]} waits @returns {DocumentWait & {projects: unknown}} */
-const documentWait = (question, waits) => ({ question, inquiry_state: "open", state: waits.length ? "waiting" : "none", waits, history: [], projects: [] });
+const documentWait = (question, waits) => ({ question, inquiry_state: "open", state: waits.length ? "waiting" : "none",
+  waits: waits.map((w) => ({ document: w.document, by: w.by, reason: w.reason, at: w.at })), history: [], projects: [] });
 /** An open capture request a test sets, as capture-requests R23 answers one. @param {RequestRow} r @param {string} target @param {string} state @returns {RequestView} */
 const requestView = (r, target, state) => ({ request: r.request, run: null, target, address: "https://example.org/", host: "example.org", purpose: "",
   ua_mode: "", state, code: null, detail: null, capture_sha: null, attempts: 0, requested_at: NOW, updated: NOW, expires: NOW, captured_at: null,
@@ -196,26 +200,33 @@ export function world(opts = {}) {
   const rows = (q, ...a) => [...st.sql.exec(q, ...a)];
 
   /* the stand-ins' tables */
-  /** project → the questions it draws on @type {Map<string, Drawn[]>} */
-  const drawn = new Map();
-  /** `${project}|${q}` → its conclusion record @type {Map<string, ConclusionEntry[]>} */
-  const conclusions = new Map();
-  /** project → progress answer @type {Map<string, Progress>} */
-  const progress = new Map();
-  /** project → its gaps @type {Map<string, Gap[]>} */
-  const gapsOf = new Map();
-  /** question → its dated waits @type {Map<string, DatedWait[]>} */
-  const dated = new Map();
-  /** question → the documents it waits on @type {Map<string, DocWait[]>} */
-  const docWaits = new Map();
-  /** `${question}|${state}` → its requests @type {Map<string, RequestRow[]>} */
-  const requests = new Map();
+  /** project → the questions it draws on @type {[string, Drawn[]][]} */
+  const drawnNone = [];
+  const drawn = new Map(drawnNone);
+  /** `${project}|${q}` → its conclusion record @type {[string, ConclusionEntry[]][]} */
+  const conclusionsNone = [];
+  const conclusions = new Map(conclusionsNone);
+  /** project → progress answer @type {[string, Progress][]} */
+  const progressNone = [];
+  const progress = new Map(progressNone);
+  /** project → its gaps @type {[string, Gap[]][]} */
+  const gapsOfNone = [];
+  const gapsOf = new Map(gapsOfNone);
+  /** question → its dated waits @type {[string, DatedWait[]][]} */
+  const datedNone = [];
+  const dated = new Map(datedNone);
+  /** question → the documents it waits on @type {[string, DocWait[]][]} */
+  const docWaitsNone = [];
+  const docWaits = new Map(docWaitsNone);
+  /** `${question}|${state}` → its requests @type {[string, RequestRow[]][]} */
+  const requestsNone = [];
+  const requests = new Map(requestsNone);
   /** @param {string} q @param {unknown} viewer @returns {boolean} */
   const seesQ = (q, viewer) => { try { return membership.inSight(q, viewer) === true; } catch { return false; } };
   /** @type {BasisVersionsPart} */
   const basisVersions = {
     projectQuestions: ({ project, after }) => ({ items: (drawn.get(String(project)) ?? []).filter((x) => !after || x.inquiry > String(after))
-      .map((x) => ({ inquiry: x.inquiry, legs: false, stance: x.stance ?? "none" })), cursor: null }),
+      .map(/** @returns {ProjectQuestion} */ (x) => ({ inquiry: x.inquiry, legs: false, stance: x.stance ?? "none" })), cursor: null }),
     conclusionRecordOf: (project, q, viewer) => {
       if (!membership.inSight(project, viewer)) return { history: [], stance: null };
       const h = (conclusions.get(`${project}|${q}`) ?? []).map((e) => conclusionEntry(String(project), String(q), e));
@@ -239,9 +250,13 @@ export function world(opts = {}) {
     captureRequests: ({ target, state }) => { const held = requests.get(`${target}|${state}`) ?? []; return { count: held.length, limit: 1, truncated: false, requests: held.map((r) => requestView(r, String(target), String(state))) }; },
   };
   /** @type {PersonWarningFn} */
-  const personWarning = ({ text, viewer }) => (live.personNamed && String(text).includes(live.personNamed)
-    ? { code: "PERSON_IN_NO_PUBLIC_ROLE", key: "k", translation: "t", persons: [{ entity_id: "ENT-2026-0009", label: live.personNamed }],
-        ...(typeof viewer === "string" ? { viewer } : {}) } : null);
+  const personWarning = ({ text, viewer }) => {
+    if (!live.personNamed || !String(text).includes(live.personNamed)) return null;
+    /** @type {PersonWarning} */
+    const warning = { code: "PERSON_IN_NO_PUBLIC_ROLE", key: "k", translation: "t", persons: [{ entity_id: "ENT-2026-0009", label: live.personNamed }] };
+    if (typeof viewer === "string") warning.viewer = viewer;
+    return warning;
+  };
   const inv = investigationOf(host, { record, membership, promotion, steps, legEarning, basisVersions, intent, inquiry, captureRequests,
                                       provenance: prov, view, now, personWarning });
   for (const [m, role] of [["ann", "member"], ["bob", "member"], ["cat", "member"], ["dan", "member"], ["out", "member"], ["boss", "admin"]])

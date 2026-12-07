@@ -44,7 +44,7 @@ import { INVESTIGATION_SCHEMA, INVESTIGATION_TABLES } from "./schema.mjs";
 import { INVESTIGATION_CHECKS } from "./checks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
-/** @import { RecordCore, SqlValue, Row, MintExhausted } from "../record-core/index.mjs" */
+/** @import { RecordCore, SqlValue, Row, MintExhausted, TableEntry } from "../record-core/index.mjs" */
 /** @import { Acceptance } from "../record-grammar/acceptance.mjs" */
 /** @import { PromoteAnswer } from "../promotion/index.mjs" */
 /** @import { ProposalState } from "../record-grammar/labels.mjs" */
@@ -266,7 +266,7 @@ export { INVESTIGATION_SCHEMA, INVESTIGATION_TABLES, INVESTIGATION_CHECKS };
 /** R20: `ai-runs`' read of a run a machine credential holds: `{principal}` (the member viewer it acts for) or null; `by` is the act's stamp as the act was handed it. @typedef {(by: Viewer, run: string) => unknown} RunHolderFn */
 /** R2: a later module's read of a project's own deferral or dismissal of a question. @typedef {(args: {project: string, question: string}) => unknown} DispositionFn */
 /** An act's actor, read from its stamp. @typedef {{machine: boolean, by: string, member: string | null, viewer: string}} Actor */
-/** An act's gate: its actor, or the refusal it answers. @typedef {{refusal: Refusal, actor?: undefined} | {actor: Actor, refusal?: undefined}} Gate */
+/** An act's gate: its actor, or the refusal it answers. @typedef {{readonly refusal: Refusal, readonly actor: null} | {readonly actor: Actor, readonly refusal: null}} Gate */
 
 /** R1: one item a milestone waits on, as an act names it (or its id alone, a string). @typedef {{kind?: unknown, ref?: unknown, question?: unknown, step?: unknown}} ItemArg */
 /** R1: one item a milestone waits on. @typedef {{kind: string, ref: string}} Item */
@@ -338,6 +338,7 @@ export { INVESTIGATION_SCHEMA, INVESTIGATION_TABLES, INVESTIGATION_CHECKS };
  * @typedef {{ok: true, project: string, objective: unknown, condition: unknown, progress: unknown, questions: StandingQuestion[], questions_undetermined?: string, gaps: unknown}} Standing
  */
 /** R19: intent's refusal of the project's progress, handed on as intent gives it (intent states no type for it yet). @typedef {{readonly ok: false, readonly [key: string]: unknown}} IntentRefusal */
+/** R24: a file of the project's bundle carried into the close's revision: inline text, or a blob by its digest. @typedef {{path: string, text: string, sha256: string} | {path: string, blobSha: string | null, sha256: string, bytes: number}} CarriedFile */
 /** R12 (promotion R39): one finding as `BASIS_REFUSED` carries it. @typedef {{check: string, code: "INTERVIEW_NOT_A_LEG", severity: "error", translation: string, detail: string, ord: number, target: string}} LegFinding */
 /** R12: a leg resting on an interview, refused. @typedef {{ok: false, reason: "BASIS_REFUSED", findings: LegFinding[], detail: string}} BasisRefused */
 
@@ -521,7 +522,7 @@ export class Investigation {
     /* R10: working material, never carried in any export to the public; the group's own administrators may export it;
        every row goes with its project. */
     const base = { purge: "clear", expunge: "none", export: "admin-only", sight: "bundle", derive: "stored", version_chain: false };
-    const d = this.#record.declareTable(OWNER, INVESTIGATION_TABLES.map((t) => ({ ...base, name: t.name, keys: [...t.keys] })));
+    const d = this.#record.declareTable(OWNER, INVESTIGATION_TABLES.map(/** @returns {string | TableEntry} */ (t) => ({ ...base, name: t.name, keys: [...t.keys] })));
     if (d && d.ok === false) throw new Error(`investigation: declareTable refused: ${d.reason}`);
     this.#declared = true;
     return { ok: true };
@@ -588,13 +589,13 @@ export class Investigation {
   /** @param {unknown} project @param {Viewer} by @param {string} act @returns {Gate} */
   #memberGate(project, by, act) {
     const a = this.#actor(by);
-    if (a && a.machine) return { refusal: refuse("INVESTIGATION_MEMBER_ONLY", `${act} is a member's act`) };
-    if (!a) return { refusal: noSuchProject(filled(project) ? project : null) };
+    if (a && a.machine) return { refusal: refuse("INVESTIGATION_MEMBER_ONLY", `${act} is a member's act`), actor: null };
+    if (!a) return { refusal: noSuchProject(filled(project) ? project : null), actor: null };
     const seen = this.#projectSeen(project, a.viewer);
-    if (seen) return { refusal: seen };
-    if (!filled(project)) return { refusal: noSuchProject(null) }; /* never: a project not filled is not seen */
+    if (seen) return { refusal: seen, actor: null };
+    if (!filled(project)) return { refusal: noSuchProject(null), actor: null }; /* never: a project not filled is not seen */
     const bad = this.#membership.projectAuthority(project, a.viewer, "joined", act);
-    return bad ? { refusal: bad } : { actor: a };
+    return bad ? { refusal: bad, actor: null } : { actor: a, refusal: null };
   }
 
   /* ---- the local day ---- */
@@ -684,8 +685,9 @@ export class Investigation {
      fails. `question` narrows to one question's. */
   /** @param {string} project @param {Viewer} viewer @param {ProjectQuestion[]} questions @param {string | null} [question] @returns {StepView[] | null} */
   #workSteps(project, viewer, questions, question = null) {
-    /** @type {Map<string, StepView>} */
-    const by = new Map();
+    /** @type {[string, StepView][]} */
+    const none = [];
+    const by = new Map(none);
     const own = question ? [] : this.#allSteps("stepsIn", { project, viewer });
     if (own === null) return null;
     for (const s of own) by.set(s.step, s);
@@ -701,12 +703,12 @@ export class Investigation {
 
   /* R1: a `waitsOn` list read for an actor: `[{kind, ref}]`, or a refusal. An item not of this project, or not seen, is
      `MILESTONE_ITEM_UNKNOWN`, answered as absent. */
-  /** @param {string} project @param {unknown} waitsOn @param {Viewer} viewer @returns {{refusal: InvestigationRefusal, items?: undefined} | {items: Item[], refusal?: undefined}} */
+  /** @param {string} project @param {unknown} waitsOn @param {Viewer} viewer @returns {{readonly refusal: InvestigationRefusal, readonly items: null} | {readonly items: Item[], readonly refusal: null}} */
   #items(project, waitsOn, viewer) {
     if (!isList(waitsOn) || waitsOn.length === 0)
-      return { refusal: refuse("MILESTONE_WAITS_ON_NOTHING", "a milestone names at least one question or step it waits on") };
+      return { refusal: refuse("MILESTONE_WAITS_ON_NOTHING", "a milestone names at least one question or step it waits on"), items: null };
     const qs = this.#questionsSeen(project, viewer);
-    if (qs === null) return { refusal: refuse("MILESTONE_ITEM_UNKNOWN", word("investigation.questions_project_draws")) };
+    if (qs === null) return { refusal: refuse("MILESTONE_ITEM_UNKNOWN", word("investigation.questions_project_draws")), items: null };
     const qids = new Set(qs.map((q) => q.inquiry));
     /** @type {Item[]} */
     const out = [];
@@ -715,14 +717,14 @@ export class Investigation {
         : isObj(raw) ? { kind: raw.kind, ref: typeof raw.ref === "string" ? raw.ref.trim() : (raw.question ?? raw.step ?? "") } : null;
       if (it && !filled(it.kind) && isObj(raw)) it.kind = raw.question ? "question" : raw.step ? "step" : "";
       if (!it || typeof it.kind !== "string" || !ITEM_KINDS.includes(it.kind) || !filled(it.ref))
-        return { refusal: refuse("MILESTONE_ITEM_UNKNOWN", "an item is a question or a step, by id", { item: raw ?? null }) };
+        return { refusal: refuse("MILESTONE_ITEM_UNKNOWN", "an item is a question or a step, by id", { item: raw ?? null }), items: null };
       if (it.kind === "question" && !qids.has(it.ref))
-        return { refusal: refuse("MILESTONE_ITEM_UNKNOWN", "no question this project draws on by that id that you can see", { item: it.ref }) };
+        return { refusal: refuse("MILESTONE_ITEM_UNKNOWN", "no question this project draws on by that id that you can see", { item: it.ref }), items: null };
       if (it.kind === "step" && !this.#stepOfProject(it.ref, project, qids, viewer))
-        return { refusal: refuse("MILESTONE_ITEM_UNKNOWN", "no step of this project by that id that you can see", { item: it.ref }) };
+        return { refusal: refuse("MILESTONE_ITEM_UNKNOWN", "no step of this project by that id that you can see", { item: it.ref }), items: null };
       if (!out.some((o) => o.kind === it.kind && o.ref === it.ref)) out.push({ kind: it.kind, ref: it.ref });
     }
-    return { items: out };
+    return { items: out, refusal: null };
   }
   /* A step the viewer sees, placed in this project or on a question it draws on. */
   /** @param {string} stepId @param {string} project @param {Set<string>} qids @param {Viewer} viewer @returns {boolean} */
@@ -766,16 +768,16 @@ export class Investigation {
 
   /* A milestone held and not removed, and the act's gate on its project. */
   /** @param {number | string | null} milestone @param {Viewer} by @param {string} act
-   *  @returns {{refusal: Refusal, m?: undefined, actor?: undefined} | {m: MilestoneRow, actor: Actor, refusal?: undefined}} */
+   *  @returns {{readonly refusal: Refusal, readonly m: null, readonly actor: null} | {readonly m: MilestoneRow, readonly actor: Actor, readonly refusal: null}} */
   #milestoneGate(milestone, by, act) {
     const m = Number.isSafeInteger(Number(milestone)) && milestone !== null && milestone !== ""
       ? /** @type {MilestoneRow | null | undefined} decodes its own table */ (this.#one(`SELECT * FROM inv_milestones WHERE milestone_id = ? AND removed_at IS NULL`, Number(milestone))) : null;
     const noSuch = refuse("NO_SUCH_MILESTONE", "no milestone by that number is held that you can see", { milestone: milestone ?? null });
-    if (!m) return { refusal: noSuch };
+    if (!m) return { refusal: noSuch, m: null, actor: null };
     const a = this.#actor(by);
-    if (!a || a.machine || this.#projectSeen(m.project_id, a.viewer)) return { refusal: a && a.machine ? refuse("INVESTIGATION_MEMBER_ONLY", `${act} is a member's act`) : noSuch };
+    if (!a || a.machine || this.#projectSeen(m.project_id, a.viewer)) return { refusal: a && a.machine ? refuse("INVESTIGATION_MEMBER_ONLY", `${act} is a member's act`) : noSuch, m: null, actor: null };
     const bad = this.#membership.projectAuthority(m.project_id, a.viewer, "joined", act);
-    return bad ? { refusal: bad } : { m, actor: a };
+    return bad ? { refusal: bad, m: null, actor: null } : { m, actor: a, refusal: null };
   }
 
   /** R1: `milestoneRevise({milestone, name?, date?, waitsOn?, by})`: a new name, date or added items, with history.
@@ -865,7 +867,10 @@ export class Investigation {
       if (stance === "concluded") return { state: "done", why: word("investigation.why.project_concluded") };
       const d = this.#disposed(project, item.ref);
       if (d) return { state: "stuck", why: d };
-      return { state: "open", ...(stance === undefined ? { why: word("investigation.why.project_longer_draws") } : {}) };
+      /** @type {ItemState} */
+      const open = { state: "open" };
+      if (stance === undefined) open.why = word("investigation.why.project_longer_draws");
+      return open;
     }
     /** @type {({ok: true} & StepView) | StepsRefusal | null} */
     let s = null;
@@ -889,16 +894,18 @@ export class Investigation {
     const stuck = live.filter((i) => i.state === "stuck");
     const state = stuck.length ? "stuck" : live.length && live.every((i) => i.state === "done") ? "met" : "open";
     const delta = today ? dayNumber(m.date) - dayNumber(today) : null;
-    return {
+    /** @type {MilestoneView} */
+    const view = {
       milestone: Number(m.milestone_id), project: m.project_id, name: m.name, date: m.date, state,
-      ...(stuck.length ? { stuck_on: stuck.map((i) => ({ kind: i.kind, ref: i.ref, why: i.why })) } : {}),
       nearing: delta === null ? null : state !== "met" && delta >= 0 && delta <= NEARING_DAYS,
       overdue: delta === null ? null : state !== "met" && delta < 0,
-      ...(today ? {} : { why: word("steps.why.time_zone_held") }),
       items, by: this.#shown(m.by_actor), at: m.at,
       history: /** @type {HistoryRow[]} decodes its own table */ (this.#rows(`SELECT act, detail_json, by_actor, at FROM inv_milestone_history WHERE milestone_id = ? ORDER BY seq`, m.milestone_id))
         .map((h) => ({ act: h.act, detail: parse(h.detail_json), by: this.#shown(h.by_actor), at: h.at })),
     };
+    if (stuck.length) view.stuck_on = stuck.map((i) => ({ kind: i.kind, ref: i.ref, why: i.why }));
+    if (!today) view.why = word("steps.why.time_zone_held");
+    return view;
   }
   /** @param {string} project @returns {Map<string, string>} */
   #stances(project) {
@@ -1017,7 +1024,9 @@ export class Investigation {
   #draft(project, question, qs, viewer) {
     const last = this.#lastReport(project, question);
     const since = last ? last.at : null;
-    const before = /** @type {{readonly [step: string]: unknown}} decodes its own column, the steps' states it was kept against */ (last ? parse(last.steps_json) ?? {} : {});
+    /** @type {unknown} */
+    const kept = last ? parse(last.steps_json) ?? {} : {};
+    const before = /** @type {{readonly [step: string]: unknown}} decodes its own column, the steps' states it was kept against */ (kept);
     /** @param {string | null} t @returns {boolean} */
     const after = (t) => filled(t) && (since === null || t > since);
     const steps = this.#workSteps(project, viewer, qs, question);
@@ -1097,8 +1106,9 @@ export class Investigation {
         if (v.state !== "met") line("waiting", word("investigation.milestone", { name: String(v.name), date: String(v.date), state: String(v.state) }), { kind: "milestone", id: v.milestone });
       }
     }
-    const heads = { taken: "Steps taken", ended: "Steps ended", found: word("investigation.found"), waiting: word("investigation.waiting") };
-    const text = Object.entries(heads).map(([k, h]) => {
+    /** @type {[string, string][]} */
+    const heads = [["taken", "Steps taken"], ["ended", "Steps ended"], ["found", word("investigation.found")], ["waiting", word("investigation.waiting")]];
+    const text = heads.map(([k, h]) => {
       const ls = lines.filter((l) => l.section === k);
       return ls.length ? `${h}\n${ls.map((l) => `- ${l.text} [${l.source.kind} ${l.source.id}]`).join("\n")}` : null;
     }).filter(Boolean).join("\n\n");
@@ -1154,8 +1164,12 @@ export class Investigation {
     /** @type {ReportView[]} */
     const reports = /** @type {ReportRow[]} decodes its own table */ (this.#rows(`SELECT * FROM inv_reports WHERE project_id = ? ORDER BY report_id DESC LIMIT 500`, project))
       .filter((r) => !r.question_id || this.#seenBundle(r.question_id, viewer))
-      .map((r) => ({ report: Number(r.report_id), question: r.question_id ?? null, text: r.text, since: r.since,
-                     ...(r.corrects ? { corrects: Number(r.corrects) } : {}), author: this.#handle(r.author), at: r.at }));
+      .map((r) => {
+        /** @type {ReportView} */
+        const v = { report: Number(r.report_id), question: r.question_id ?? null, text: r.text, since: r.since, author: this.#handle(r.author), at: r.at };
+        if (r.corrects) v.corrects = Number(r.corrects);
+        return v;
+      });
     return { ok: true, project, reports };
   }
 
@@ -1253,11 +1267,13 @@ export class Investigation {
     /** @type {InterviewView[]} */
     const interviews = /** @type {InterviewRow[]} decodes its own table */ (this.#rows(`SELECT * FROM inv_interviews WHERE project_id = ? ORDER BY interview_id`, project)).map((r) => {
       const handle = this.#handle(r.author);
-      return { interview: Number(r.interview_id), step: r.step_id, author: handle,
+      /** @type {InterviewView} */
+      const v = { interview: Number(r.interview_id), step: r.step_id, author: handle,
                label: word("investigation.label.account_words_narrative", { handle: String(handle ?? "a member") }),
                evidence: false, answers: /** @type {KeptAnswer[] | null} decodes its own column */ (parse(r.answers_json)) ?? [],
-               acceptance: /** @type {Readonly<Acceptance> | null} decodes its own column */ (parse(r.acceptance_json)),
-               ...(r.warning_json ? { warning: /** @type {PersonWarning | null} decodes its own column, inquiry's warning as kept */ (parse(r.warning_json)) } : {}), at: r.at };
+               acceptance: /** @type {Readonly<Acceptance> | null} decodes its own column */ (parse(r.acceptance_json)), at: r.at };
+      if (r.warning_json) v.warning = /** @type {PersonWarning | null} decodes its own column, inquiry's warning as kept */ (parse(r.warning_json));
+      return v;
     });
     return { ok: true, project, interviews };
   }
@@ -1281,7 +1297,9 @@ export class Investigation {
     else if (isObj(source) && source.interview !== undefined && typeof source.answer === "number" && Number.isInteger(source.answer)) {
       const iv = /** @type {InterviewRow | null | undefined} decodes its own table */ (this.#one(`SELECT * FROM inv_interviews WHERE interview_id = ? AND project_id = ?`, Number(source.interview), project));
       if (!iv) return refuse("NO_SUCH_INTERVIEW", "no interview of this project by that number", { interview: source.interview });
-      const a = /** @type {KeptAnswer[]} decodes its own column */ (parse(iv.answers_json) ?? [])[source.answer];
+      /** @type {unknown} */
+      const held = parse(iv.answers_json) ?? [];
+      const a = /** @type {KeptAnswer[]} decodes its own column */ (held)[source.answer];
       if (!a || typeof a.answer !== "string" || !a.answer.includes(text.trim()))
         return refuse("CLAIM_BAD_SOURCE", "the claim is not a quoted span of that answer");
       src = { interview: Number(iv.interview_id), answer: source.answer };
@@ -1292,7 +1310,10 @@ export class Investigation {
       this.#sql.exec(`INSERT INTO inv_claims (project_id, source_json, text, about, warning_json, author, at) VALUES (?,?,?,?,?,?,?)`,
         project, json(src), text.trim(), filled(about) ? about.trim() : null, warning ? json(warning) : null, g.actor.member, at);
       const id = Number(/** @type {MaxRow} decodes its own table, the row just written */ (this.#one(`SELECT MAX(claim_id) AS id FROM inv_claims`)).id);
-      return { ok: true, claim: id, project, stated_as: "as_recalled", ...(warning ? { warning } : {}), at };
+      /** @type {ClaimKept} */
+      const kept = { ok: true, claim: id, project, stated_as: "as_recalled", at };
+      if (warning) kept.warning = warning;
+      return kept;
     });
   }
 
@@ -1446,10 +1467,18 @@ export class Investigation {
 
   /** @param {PlanRow} p @returns {PlanView} */
   #planView(p) {
-    return { proposal: Number(p.proposal_id), project: p.project_id, kind: p.kind, text: p.text, question: p.question_id ?? null,
-             label: { by: p.by_actor, state: p.label_state, machine_work: p.label_state === "machine_proposed" }, status: p.status, at: p.at,
-             ...(p.status !== "proposed" ? { form: p.form, made: p.made, reason: p.reason, acceptance: /** @type {Readonly<Acceptance> | null} decodes its own column */ (parse(p.acceptance_json)),
-                                              decided_by: this.#handle(p.decided_by), decided_at: p.decided_at } : {}) };
+    /** @type {PlanView} */
+    const v = { proposal: Number(p.proposal_id), project: p.project_id, kind: p.kind, text: p.text, question: p.question_id ?? null,
+             label: { by: p.by_actor, state: p.label_state, machine_work: p.label_state === "machine_proposed" }, status: p.status, at: p.at };
+    if (p.status !== "proposed") {
+      v.form = p.form;
+      v.made = p.made;
+      v.reason = p.reason;
+      v.acceptance = /** @type {Readonly<Acceptance> | null} decodes its own column */ (parse(p.acceptance_json));
+      v.decided_by = this.#handle(p.decided_by);
+      v.decided_at = p.decided_at;
+    }
+    return v;
   }
 
   /** R20: `planProposals({project, viewer})`: the project's proposals, a set-aside one with her reason.
@@ -1574,8 +1603,11 @@ export class Investigation {
     if (!filled(project)) return noSuchProject(null); /* never: a project not filled is not seen */
     const q = this.#quiet(project);
     this.#spell(project, q.quiet);
-    return { ok: true, project, quiet: q.quiet, display: q.quiet ? "quiet" : null, stage: null,
-             ...(q.undetermined ? { undetermined: q.undetermined } : {}), ...(q.why ? { why: q.why } : {}) };
+    /** @type {QuietState} */
+    const state = { ok: true, project, quiet: q.quiet, display: q.quiet ? "quiet" : null, stage: null };
+    if (q.undetermined) state.undetermined = q.undetermined;
+    if (q.why) state.why = q.why;
+    return state;
   }
 
   /** R18: `quietPrompts({viewer, at})`, for `notice-producers`: once per quiet spell, to each joined participant, the
@@ -1617,10 +1649,10 @@ export class Investigation {
   #doorGate(project, by, act) {
     const g = this.#memberGate(project, by, act);
     if (g.refusal) return g;
-    if (!filled(project)) return { refusal: noSuchProject(null) }; /* never: the gate lets only a project it sees through */
+    if (!filled(project)) return { refusal: noSuchProject(null), actor: null }; /* never: the gate lets only a project it sees through */
     const q = this.#quiet(project);
-    if (!q.quiet) return { refusal: refuse("QUIET_NOT_QUIET", q.undetermined ?? q.why ?? "the work has not gone quiet", { project }) };
-    return { actor: g.actor };
+    if (!q.quiet) return { refusal: refuse("QUIET_NOT_QUIET", q.undetermined ?? q.why ?? "the work has not gone quiet", { project }), actor: null };
+    return { actor: g.actor, refusal: null };
   }
 
   /** R18: `projectWatch({project, by})`: keep watching the sources `intent` R7 names (`monitoring` reads
@@ -1648,7 +1680,10 @@ export class Investigation {
     for (const r of /** @type {{project_id: string, at: string}[]} decodes its own table */ (this.#rows(`SELECT project_id, MAX(at) AS at FROM inv_quiet_acts WHERE act = 'watch' GROUP BY project_id ORDER BY project_id`))) {
       if (!this.#watched(r.project_id)) continue;
       const w = this.#watchSetWhole(r.project_id);
-      out.push({ project: r.project_id, since: r.at, watch: w.watch, ...(w.unread ? { watch_unread: w.unread } : {}) });
+      /** @type {WatchedProject} */
+      const watched = { project: r.project_id, since: r.at, watch: w.watch };
+      if (w.unread) watched.watch_unread = w.unread;
+      out.push(watched);
     }
     return { ok: true, projects: out };
   }
@@ -1764,9 +1799,9 @@ export class Investigation {
     if (typeof reason !== "string" || !CLOSED_REASONS.includes(reason)) return refuse("CLOSE_BAD_REASON", `the reason is one of ${CLOSED_REASONS.join(", ")}`);
     if (note !== null && note !== undefined && (!filled(note) || chars(note) > REASON_MAX)) return refuse("INVESTIGATION_NO_REASON", `1–${REASON_MAX} characters`);
     const gaps = needed(this.#intent, "intent").gaps({ project, viewer: actor.viewer });
-    /** @type {{gaps: unknown, why?: unknown}} */
-    const kept = isObj(gaps) && gaps.ok !== false ? { gaps: gaps.gaps ?? [] } : { gaps: null, why: word("investigation.why.gaps_read") };
-    if (isObj(gaps) && gaps.ok !== false && gaps.why) kept.why = gaps.why;
+    /* kept as JSON, where a `why` intent did not give is left out */
+    /** @type {{gaps: unknown, why: unknown}} */
+    const kept = isObj(gaps) && gaps.ok !== false ? { gaps: gaps.gaps ?? [], why: gaps.why ? gaps.why : undefined } : { gaps: null, why: word("investigation.why.gaps_read") };
     const at = this.#at();
     return this.#record.transact(() => {
       const w = this.#closeProject(project, reason, note, by, actor.viewer, at);
@@ -1806,7 +1841,7 @@ export class Investigation {
     else if (ls[at0]?.slice("state_history:".length).trim() === "[]") ls.splice(at0, 1, "state_history:", ...entry);
     else { let last = at0; for (let i = at0 + 1; i < e && /^\s/.test(ls[i] ?? "") && ls[i]?.trim() !== ""; i++) last = i; ls.splice(last + 1, 0, ...entry); }
     text = ls.join("\n");
-    const carried = (typeof this.#record.livePaths === "function" ? needed(this.#record.livePaths(project), "record's paths") : []).filter((p) => p !== "bundle.md").map((path) => {
+    const carried = (typeof this.#record.livePaths === "function" ? needed(this.#record.livePaths(project), "record's paths") : []).filter((p) => p !== "bundle.md").map(/** @returns {CarriedFile} */ (path) => {
       const x = needed(this.#record.readFile(project, path), "record's file");
       return "text" in x ? { path, text: x.text, sha256: x.sha256 } : { path, blobSha: x.blobSha, sha256: x.sha256, bytes: x.bytes };
     });
