@@ -13,7 +13,7 @@ import { fmSafe } from "./text.mjs";
 import { localize } from "../setup-words/index.mjs";
 /** @import { InquiryCheckRow } from "./checks.mjs" */
 
-/** @param {Iterable<string>} a @returns {readonly string[]} */
+/** @param {readonly string[]} a @returns {readonly string[]} */
 const freeze = (a) => Object.freeze([...a]);
 /** Whether `v` is one of `list`'s entries (`includes`, over any value). @param {readonly unknown[]} list @param {unknown} v @returns {boolean} */
 const among = (list, v) => list.includes(v);
@@ -135,7 +135,14 @@ export function readResolution(block) {
   if (present(block.kind)) out.kind = block.kind;
   if (present(block.coordinates)) out.coordinates = block.coordinates;
   const a = block.qualifier_a, b = block.qualifier_b;
-  if (present(a) || present(b)) out.qualifiers = { ...(present(a) ? { a } : {}), ...(present(b) ? { b } : {}) };
+  if (present(a) || present(b)) {
+    /* each qualifier the block carries, `a` before `b`; one it does not carry is no member at all */
+    /** @type {{ a?: unknown, b?: unknown }} */
+    const qualifiers = {};
+    if (present(a)) qualifiers.a = a;
+    if (present(b)) qualifiers.b = b;
+    out.qualifiers = qualifiers;
+  }
   for (const k of RESOLUTION_TAIL) if (present(block[k])) out[k] = block[k];
   return out;
 }
@@ -175,7 +182,10 @@ export function contradictionFindings(fm) {
   /** @param {keyof typeof ROWS} code @param {string} detail @param {string} [field] */
   const find = (code, detail, field) => {
     const row = ROWS[code];
-    out.push({ check: row.check, code, detail, translation: row.translation, ...(field ? { field } : {}) });
+    /** @type {ContradictionFinding} */
+    const finding = { check: row.check, code, detail, translation: row.translation };
+    if (field) finding.field = field;   /* a finding naming no field has no `field` member */
+    out.push(finding);
   };
   try {
     if (!isMap(fm)) return out;

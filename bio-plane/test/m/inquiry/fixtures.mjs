@@ -4,6 +4,7 @@
    ids the real code was given. */
 import { world, inquiryMd, V, MACHINE, present } from "./fixture.mjs";
 /** @import { DivideArgs, GroundArgs } from "../../../src/inquiry/index.mjs" */
+/** @import { FrontList } from "../../../src/record-grammar/frontmatter.mjs" */
 
 const A = "INFO-2026-9001-a", B = "INFO-2026-9002-b";
 const Q = "INQ-2026-9001-q", R = "INQ-2026-9002-r", S = "INQ-2026-9003-s", MIGRATED = "INQ-2026-9004-m";
@@ -168,12 +169,12 @@ export function groundAnswers() {
   const w = world(); w.member("alice"); w.doc(A); w.doc(B);
   w.inquiry(G, { legs: [{ target: A }, { target: B, role: "cuts_against" }] });
   /* the partition, where one is given: absent, the act is asked with no `grounds` member at all */
-  /** @param {{ground: string, legs: number[]}[] | undefined} grounds @returns {GroundArgs} */
+  /** @param {FrontList | undefined} grounds the groups, each `{ground, legs}` @returns {GroundArgs} */
   const partitionGiven = (grounds) => {
     if (grounds === undefined) return {};
     return { grounds };
   };
-  /** @param {{ground: string, legs: number[]}[] | undefined} grounds @param {GroundArgs} [extra] the members that replace the act's own */
+  /** @param {FrontList | undefined} grounds the groups, each `{ground, legs}` @param {GroundArgs} [extra] the members that replace the act's own */
   const ground = (grounds, extra = {}) =>
  w.k.ground({ target: G, ...partitionGiven(grounds), viewer: "admin", author: V("alice"), ...extra });
   const noPartition = ground(undefined);

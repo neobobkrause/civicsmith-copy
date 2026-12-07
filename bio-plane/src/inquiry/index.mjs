@@ -570,6 +570,8 @@ export const INTERNAL_VIEWER = "class:daemon";
 const isObj = (v) => !!v && typeof v === "object";
 /** A list, read entry by entry (R2, as `isObj`). @param {unknown} v @returns {v is unknown[]} */
 const isList = (v) => Array.isArray(v);
+/** A list only read, as `isList` tells one; a list of a stated kind keeps its kind. @param {unknown} v @returns {v is readonly unknown[]} */
+const isReadList = (v) => Array.isArray(v);
 /** content's extent rows (its R48), read by a finding's code. @type {{ readonly [key: string]: Readonly<{ translation?: string }> | undefined }} */
 const EXTENT_ROWS = CONTENT_EXTENT_CHECKS;
 /** A file's inline text as record-core's `readFile` answers it: its `text`, none for a blob or no file.
@@ -1040,7 +1042,7 @@ export class Inquiry {
       try { c.state.inquiry.priorText = textOf(this.record.readFile(bundleId, "bundle.md")) ?? null; }
       catch { c.state.inquiry.priorText = null; }
     }
-    const basisMd = isList(files) ? files.find((f) => f && f.path === "bundle.md") : null;
+    const basisMd = isReadList(files) ? files.find((f) => f && f.path === "bundle.md") : null;
     const docFm = basisMd && typeof basisMd.text === "string" ? parseFrontmatter(basisMd.text).data : null;
     const isInquiry = promotedType === "inquiry";
     const basisFm = isInquiry ? docFm : null;
@@ -1324,7 +1326,7 @@ export class Inquiry {
       return Object.prototype.hasOwnProperty.call(fm, "surfaced_by") ? JSON.stringify(fm.surfaced_by) : "absent";
     };
     const held = this.record.readFile(bundleId, "bundle.md");
-    const next = isList(files) ? files.find((f) => f && f.path === "bundle.md") : null;
+    const next = isReadList(files) ? files.find((f) => f && f.path === "bundle.md") : null;
     const was = surfacedOf(held ? textOf(held) : null);
     const now = surfacedOf(next ? next.text : null);
     /* DEC-49 REGION is-promote-surfaced-by */
@@ -1521,7 +1523,7 @@ export class Inquiry {
         const f = parseFrontmatter(text).data;
         return f && typeof f.title === "string" ? f.title : "";
       };
-      const next = isList(c.files) ? c.files.find((f) => f && f.path === "bundle.md") : null;
+      const next = isReadList(c.files) ? c.files.find((f) => f && f.path === "bundle.md") : null;
       const nextQ = questionOf(next && next.text);
       const subject = typeof fm.subject_entity === "string" && fm.subject_entity.trim() ? fm.subject_entity.trim() : null;
       let asked = !cur;
@@ -2257,7 +2259,7 @@ export class Inquiry {
     try {
       const rows = notice && notice.rows;
       /** @type {Set<string>} */
-      const ids = new Set((isList(rows) ? rows : [])
+      const ids = new Set((isReadList(rows) ? rows : [])
         .map((r) => r && r.content_id).filter(isString).filter((x) => x));
       /* N183: the capture's stale rows past the bound, and then the legs, each read a page at a time (at most
          STALE_PAGE rows per statement) until every one is read. */

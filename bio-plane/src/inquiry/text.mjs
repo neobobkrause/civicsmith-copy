@@ -139,6 +139,7 @@ export function spliceBasisGround(text, byOrd) {
   const segs = [];
   for (const [s, from] of starts.entries()) {
     const to = (starts[s + 1] ?? blockEnd + 1) - 1;
+    /** @type {string[]} */
     const kept = [];
     for (let i = from; i <= to; i++) if (!/^\s+ground:/.test(lines[i] ?? "")) kept.push(lines[i] ?? "");
     if (byOrd[s] !== null) kept.push(`    ground: ${byOrd[s]}`);
@@ -159,6 +160,7 @@ export function blockEntries(text, key) {
   let at = -1;
   for (let i = 1; i < end; i++) if ((lines[i] ?? "").startsWith(key + ":")) { at = i; break; }
   if (at === -1 || (lines[at] ?? "").slice(key.length + 1).trim() !== "") return null;
+  /** @type {string[][]} */
   const out = [];
   for (let i = at + 1; i < end; i++) {
     if ((lines[i] ?? "").trim() === "") continue;
