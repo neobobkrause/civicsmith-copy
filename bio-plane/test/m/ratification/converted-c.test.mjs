@@ -25,6 +25,10 @@ import { CASE_AUTHORITY_CHECKS, PROJECT_AUTHORITY_CHECKS } from "../../../src/me
 import { word, localize } from "../../../src/setup-words/index.mjs";
 import { recordReuseVerdicts } from "../capture/fixtures.mjs";
 
+/* inquiry-grammar's sentence for a member's bytes carrying case facts (C-2.8, its R69), by its key: the key is no
+   longer named in it. */
+const CASE_FACTS = localize("inquiry-grammar.grammar.a_finding_s_bytes_name_p", "this inquiry carries case facts of its own: since the case document took over, the case's identity, edition, producing project, scope, roster, load-bearing partition, bias acknowledgement and bar are signed once, in the case document a member reviews and ratifies, and not in each member's front matter. An inquiry is a member of a case because the case pinned its version, and that pin is inside the bytes the case's signer signed");
+
 /* ================================================================ a /6 case document, in op=publish's shape */
 
 const SCOPE = "Whether the FY2024 transfer was authorised and whether notice was given, on the documents in hand.";
@@ -242,7 +246,7 @@ test("R4, R9 (casesign §4): a finding whose own bytes name a case is GATE_REFUS
   };
   const refused = await ratifyAs(w, keys, { signer: "alice", deliverer: "alice", id: Q, image: lie });
   assert.deepEqual([refused.status, refused.body.reason], [409, "GATE_REFUSED"]);
-  assert.ok(refused.body.findings.some((x) => x.check === "C-2.8" && /a finding's bytes name a case \(case_id\)/.test(x.detail)),
+  assert.ok(refused.body.findings.some((x) => x.check === "C-2.8" && x.detail === CASE_FACTS),
     JSON.stringify(refused.body.findings).slice(0, 600));
   assert.equal(w.count("published_bundles"), 0, "nothing crossed");
   delete w.ops.image;

@@ -19,7 +19,10 @@ import { world, plane, newKey, signBundle, signCase, cleanInfoMd, cleanCase, cas
 import { ratifyOp, caseRatifyOp } from "../../../src/ratification/ops.mjs";
 import { caseConclusionRowLines, checkCaseDocument } from "../../../src/ratification/index.mjs";
 import { GATE_VERSION, CATALOG_VERSION } from "../../../src/promotion/index.mjs";
-import { word } from "../../../src/setup-words/index.mjs";
+import { word, localize } from "../../../src/setup-words/index.mjs";
+
+/* inquiry-grammar's sentence for a member's bytes carrying case facts (C-2.8), by its key. */
+const CASE_FACTS = localize("inquiry-grammar.grammar.a_finding_s_bytes_name_p", "this inquiry carries case facts of its own: since the case document took over, the case's identity, edition, producing project, scope, roster, load-bearing partition, bias acknowledgement and bar are signed once, in the case document a member reviews and ratifies, and not in each member's front matter. An inquiry is a member of a case because the case pinned its version, and that pin is inside the bytes the case's signer signed");
 
 const CASE = "CASE-2026-0001";
 const OWN = { version: "first", claim: "the transfer was authorised", falsifier: "an adopted resolution forbidding it",
@@ -486,10 +489,11 @@ test("R4, R9 (multifinding): a finding whose own bytes name a case — its id, e
   revise(w, FIND_A, lie);
   const r = await ratifyAs(FIND_A);
   assert.deepEqual([r.status, r.body.reason], [409, "GATE_REFUSED"]);
-  const named = r.body.findings.filter((x) => x.check === "C-2.8" && /a finding's bytes name a case/.test(x.detail));
-  assert.deepEqual(named.map((x) => /name a case \((\w+)\)/.exec(x.detail)[1]).sort(),
-    ["bias_acknowledgement", "case_edition", "case_findings", "case_id", "case_scope"]);
-  assert.match(named[0].detail, /CASE DOCUMENT a member reviews and ratifies/);
+  /* inquiry-grammar's sentence (its R69) for a member's bytes carrying case facts: one finding for each key, the key
+     no longer named in it, so the five keys are counted, and the sentence says where those facts live. */
+  const named = r.body.findings.filter((x) => x.check === "C-2.8" && x.detail === CASE_FACTS);
+  assert.equal(named.length, 5, "one C-2.8 finding for each of the five case keys the bytes name");
+  assert.match(CASE_FACTS, /case document a member reviews and ratifies/);
   assert.equal(w.count("published_bundles"), 0);
   assert.deepEqual(w.publication.pinnedCaseEditionsOf(FIND_A, members[0].pin).map((x) => x.case_id), [CASE],
     "the case still pins the version it froze");
