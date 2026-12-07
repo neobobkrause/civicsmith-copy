@@ -27,22 +27,96 @@ import { caseDocumentStatesMemberBlocks } from "../case-grammar/index.mjs";
 import { legReaderOf } from "../public-read/legs.mjs";
 import { rowOf } from "../public-read/checks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
+/** @import { DoorAnswer, DoorUnanswered } from "../public-read/door.mjs" */
+/** @import { ServedOrder } from "../public-read/courtorders.mjs" */
 
+/**
+ * The control plane's helpers, bound once at its load (`control-plane`'s, later in the order): its `json()`, the Durable
+ * Object envelope reader, the silence and required-argument refusals, the silence's code and sentence, the published
+ * store's namespace and, optionally, the store's own refusal relayed.
+ * @typedef {Object} PublishedPlane
+ * @property {(body: object, status: number) => Response} json
+ * @property {(reply: Promise<Response>) => Promise<DoorAnswer>} doAnswer
+ * @property {(op: string, correlation?: string) => Response} storeSilent
+ * @property {(op: string, argument: string, shape: string, error?: string) => object} requiredArgument
+ * @property {string} STORE_SILENT_REASON
+ * @property {string} STORE_SILENT_DETAIL
+ * @property {string} PUBLISHED_STORE
+ * @property {(out: DoorAnswer) => Response} [storeRefusal]
+ */
+/** One of the plane's helpers that every binding must carry.
+ *  @typedef {"json" | "doAnswer" | "storeSilent" | "requiredArgument" | "STORE_SILENT_REASON" | "STORE_SILENT_DETAIL"
+ *    | "PUBLISHED_STORE"} PlaneKey */
+/**
+ * The refusal C-68.5 names: no published store is bound.
+ * @typedef {{ok: false, reason: "NO_PUBLISHED_STORE", code: string, check: string, translation: string}} NoPublishedStore
+ */
+/**
+ * The refusal C-98.2 names: a published hash whose bytes the bound store does not hold.
+ * @typedef {{ok: false, reason: "OBJECT_MISSING", code: string, check: string, translation: string, detail: string}} ObjectMissing
+ */
+/** What `op=withheld` answers, decoded: each withheld hash asked, with the orders that withhold it.
+ *  @typedef {{[sha256: string]: ServedOrder[]}} WithheldShas */
+/**
+ * What `op=verify` answers (`PublicRead.verifySha`), decoded: whether the hash is published, and each row of the published
+ * projection for it.
+ * @typedef {Object} VerifyRead
+ * @property {unknown} published
+ * @property {{kind: string | null, path: string | null}[]} matches
+ */
+/** What `op=publishedcasedoctext` answers, decoded. @typedef {{found?: unknown, text?: unknown, case_id?: unknown, path?: unknown}} CaseDocTextRead */
+/**
+ * One finding of what `op=publishedcase` answers, decoded: the members this route reads, every other carried as it stands.
+ * @typedef {Object} PublishedFindingRead
+ * @property {string} bundle_id
+ * @property {string} bundle_sha
+ * @property {object | null} [withheld] the court orders that withhold its bytes, where any does
+ * @property {{claim?: unknown, falsifier?: unknown} | null} [case_words] the signed case document's own words for it
+ * @property {unknown} [frozen_from]
+ * @property {unknown} [case_excludes]
+ */
+/**
+ * What `op=publishedcase` answers (`PublicRead.publishedCase`), decoded: the members this route reads.
+ * @typedef {Object} PublishedCaseRead
+ * @property {unknown} [ok]
+ * @property {{text?: unknown} | null} [document]
+ * @property {PublishedFindingRead[] | null} [findings]
+ * @property {unknown} [manifest_sha]
+ * @property {{state?: unknown} | null} [case_file]
+ */
+/** One edition a leg may cite, as `op=publishedtargets` answers it. @typedef {{edition: unknown, title: unknown,
+ *  bundle_sha: unknown, ratified_at: unknown, case_id?: unknown, capture: unknown, connection: unknown, testimony?: unknown}} CitedEdition */
+/** One target's published editions, as `op=publishedtargets` answers it. @typedef {{latest: unknown,
+ *  editions: {[edition: string]: CitedEdition}}} TargetRead */
+/** @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
+
+/** @type {Readonly<PublishedPlane> | null} */
 let PLANE = null;
+/** @type {readonly PlaneKey[]} */
 const PLANE_KEYS = ["json", "doAnswer", "storeSilent", "requiredArgument", "STORE_SILENT_REASON", "STORE_SILENT_DETAIL",
                     "PUBLISHED_STORE"];
 /* R9: bound when the plane hands it; absent, a refusal is answered as it answers one (below). */
 const PLANE_OPTIONAL = ["storeRefusal"];
 
 /** Binds the control plane's helpers, once, at the control plane's load. A second binding replaces the first (a test
- *  binds its own); one missing a helper throws, loudly, since every public read depends on them. */
+ *  binds its own); one missing a helper throws, loudly, since every public read depends on them.
+ *  @param {PublishedPlane} helpers
+ *  @returns {Readonly<PublishedPlane>}
+ *  @throws {Error} when a helper every binding must carry is missing */
 export function bindPublishedPlane(helpers) {
   const missing = PLANE_KEYS.filter((k) => !helpers || helpers[k] === undefined);
   if (missing.length) throw new Error(`bindPublishedPlane: missing ${missing.join(", ")}`);
-  PLANE = Object.freeze(Object.fromEntries([...PLANE_KEYS, ...PLANE_OPTIONAL]
-    .filter((k) => helpers[k] !== undefined).map((k) => [k, helpers[k]])));
+  /* the keys in `PLANE_KEYS`' order, then each of `PLANE_OPTIONAL` the plane hands */
+  /** @type {PublishedPlane} */
+  const bound = { json: helpers.json, doAnswer: helpers.doAnswer, storeSilent: helpers.storeSilent,
+                  requiredArgument: helpers.requiredArgument, STORE_SILENT_REASON: helpers.STORE_SILENT_REASON,
+                  STORE_SILENT_DETAIL: helpers.STORE_SILENT_DETAIL, PUBLISHED_STORE: helpers.PUBLISHED_STORE };
+  if (helpers.storeRefusal !== undefined) bound.storeRefusal = helpers.storeRefusal;
+  PLANE = Object.freeze(bound);
   return PLANE;
 }
+/** @returns {Readonly<PublishedPlane>} */
 function plane() {
   if (!PLANE) throw new Error("publication/worker.mjs: the control plane has not bound its helpers (bindPublishedPlane)");
   return PLANE;
@@ -52,6 +126,7 @@ function plane() {
    and sentence, through the plane's `storeRefusal` when bound, else as the same answer composed here
    (`json(reply.body, reply.status)`, which is what `storeRefusal` answers); anything else is the silence, carrying the
    store's correlation id when `doAnswer` read one. */
+/** @param {DoorAnswer} out @param {string} op @returns {Response} */
 function relayUnanswered(out, op) {
   const P = plane();
   if (out && out.refused && out.reply)
@@ -62,16 +137,25 @@ function relayUnanswered(out, op) {
 /* R9: a relay inside the per-finding renderer, thrown so the whole read answers it (a case rendered from a registry
    never consulted asserts what nobody checked). Carries the unanswered reply, refusal or silence. */
 class Unanswered extends Error {
-  constructor(op, out) { super(word("publication.super.store_did_answer", { op: String(op) })); this.op = op; this.out = out; }
+  /** @param {string} op @param {DoorAnswer} out */
+  constructor(op, out) {
+    super(word("publication.super.store_did_answer", { op: String(op) }));
+    /** @type {string} */
+    this.op = op;
+    /** @type {DoorAnswer} */
+    this.out = out;
+  }
 }
 
 /* R39 (C2): the words of one section of a finding's bytes, its heading removed (`sectionText` keeps the heading, by
    record-grammar R36); null when the section is absent or holds nothing but its heading. */
+/** @param {string} text @param {string} heading @returns {string | null} */
 function sectionWords(text, heading) {
   const s = sectionText(text, heading);
   const words = s === null ? "" : s.slice(heading.length).trim();
   return words || null;
 }
+/** @param {unknown} v @returns {string | null} */
 const wordsOf = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
 
 /* THE PUBLISHED-STORE COMPLAINT (C-68.5, D-549). A copy installed with no store
@@ -87,6 +171,8 @@ const wordsOf = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
  * that hash) is the other condition and stays its own code at its own site.
  * Minted here rather than at two sites for the reason `storageAbsent` is: a
  * DEC-49 row holds one `where`. */
+/** @param env the Worker's environment, a host value (unstated: no product type)
+ * @returns {NoPublishedStore | null} */
 export function publishedStoreAbsent(env) {
   /* DEC-49 REGION is-published-store-absent
    * THE SPAN C-68.5 names: its one condition and its one mint, the code a STRING LITERAL at its site. */
@@ -102,6 +188,8 @@ export function publishedStoreAbsent(env) {
  * a hash that was never ratified and a hash that never existed stay ONE answer, and the translation keeps that.
  * Returns the refusal OBJECT, as `publishedObjectMissing` does, and its one site wraps it (404): the region then holds
  * the refusal itself, so the verdict reader judges it rather than a `json(` call it cannot see into (N242, N297). */
+/** @param {string} sha256
+ * @returns {{ok: false, reason: "NO_PUBLISHED_PART", code: string, check: string, translation: string, sha256: string, detail: string}} */
 export function noPublishedPart(sha256) {
   /* DEC-49 REGION is-no-published-part */
   return { ok: false, reason: "NO_PUBLISHED_PART", ...rowOf("NO_PUBLISHED_PART"), sha256,
@@ -115,6 +203,7 @@ export function noPublishedPart(sha256) {
  * sentence "no published part answers to that hash" — FALSE of a hash the line above had just verified published.
  * Returns the refusal OBJECT so each site chooses its envelope; `NO_PUBLISHED_STORE` is the other condition and
  * is never this one. */
+/** @returns {ObjectMissing} */
 export function publishedObjectMissing() {
   /* DEC-49 REGION is-published-object-missing
    * THE SPAN C-98.2 names: its one mint, the code a STRING LITERAL at its site, the row's fields beside it. */
@@ -128,6 +217,10 @@ export function publishedObjectMissing() {
  * and the answer says so, naming each order and the docket entry that names it, with HTTP 451 (unavailable for legal
  * reasons). `withheld` maps each withheld hash asked to its orders (`PublicRead.withheldOf`). Returns the refusal OBJECT,
  * as `noPublishedPart` does, and its one site wraps it. */
+/** @param {string} sha256
+ * @param {WithheldShas} withheld
+ * @returns {{ok: false, reason: "WITHHELD_BY_COURT_ORDER", code: string, check: string, translation: string, sha256: string,
+ *   withheld: WithheldShas, detail: string}} */
 export function withheldByCourtOrder(sha256, withheld) {
   /* DEC-49 REGION is-withheld-by-court-order */
   return { ok: false, reason: "WITHHELD_BY_COURT_ORDER", ...rowOf("WITHHELD_BY_COURT_ORDER"), sha256,
@@ -138,11 +231,19 @@ export function withheldByCourtOrder(sha256, withheld) {
 
 /* R28: of `shas`, the ones a court order in force withholds, asked of the store (`op=withheld`): `{answered: true,
    withheld}` with `withheld` an object of hash to orders, empty for none; or the unanswered reply, relayed by the caller. */
+/**
+ * @param stub the published store's Durable Object stub, a host value (unstated: no product type)
+ * @param {string[]} shas
+ * @param {string | null} [zip]
+ * @returns {Promise<DoorUnanswered | {answered: true, withheld: WithheldShas}>}
+ */
 async function withheldOf(stub, shas, zip = null) {
   const P = plane();
   const out = await P.doAnswer(stub.fetch(`http://do/withheld?sha256=${shas.map(encodeURIComponent).join(",")}${zip ? `&zip=${encodeURIComponent(zip)}` : ""}`));
   if (!out.answered) return out;
-  const w = out.result && out.result.withheld && typeof out.result.withheld === "object" ? out.result.withheld : {};
+  /* R2 (1): this module's own op, answered by its own store side (`PublicRead.withheldOf`), read as it answers */
+  const result = /** @type {{withheld?: WithheldShas | null} | null | undefined} */ (out.result);
+  const w = result && result.withheld && typeof result.withheld === "object" ? result.withheld : {};
   return { answered: true, withheld: w };
 }
 
@@ -159,23 +260,53 @@ const OVER_CASE_FILE = "this case edition's case file manifest (MANIFEST.json, a
    memory at once (an edition over it is `TOO_LARGE`, stated and not attempted), and the cut an error message is logged and
    stored under. `publishedcase` answers the state and the code only (`../public-read/index.mjs`). */
 export { CASEFILE_CODES };
+/** @type {number} */
 export const CASEFILE_FILES_MAX = 4000;
 const ERROR_CUT = 160;
+/** @param {unknown} v @returns {string} */
 const cut = (v) => String(v ?? "").slice(0, ERROR_CUT);
-const errorText = (e) => (e == null ? null : cut(`${(e && e.name) || "Error"}: ${(e && e.message) || e}`));
+/** An error's name and message, cut; null for none. R2 (2): a value this module or its caller caught, read for its name
+ *  and message only. @param {unknown} error @returns {string | null} */
+const errorText = (error) => {
+  const e = /** @type {{name?: unknown, message?: unknown} | null | undefined} */ (error);
+  return e == null ? null : cut(`${(e && e.name) || "Error"}: ${(e && e.message) || e}`);
+};
+/**
+ * What the caller's own copy met before the assembly (`assembleCaseContainer`'s `prior`).
+ * @typedef {Object} CaseFilePrior
+ * @property {unknown} [materials_missing] a list of the materials it found missing
+ * @property {unknown} [copy_error] what its copy threw
+ * @property {unknown} [copy_code] a code of `CASEFILE_CODES` for that
+ * @property {unknown} [absent] true when a missing material is confirmed gone from the evidence store
+ */
+/** The value whose members `v.<name>` reads: `v` itself when it is an object or a function, null for any other value
+ *  (none of whose members, the built-in prototypes', this module reads); for null or undefined a TypeError, as reading
+ *  a member of either is. @param {unknown} v @returns {object | null} */
+const membersOf = (v) => {
+  if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v}`);
+  return typeof v === "object" || typeof v === "function" ? v : null;
+};
 /* fix round 10 (cause 27a; K5084): the case files whose record wrote `built` with their manifest, so the assembly writes it no second time */
 const CASE_FILE_BUILT = new WeakSet();
 /* A step and what went wrong at it, to one code of the closed set. */
+/** @param {string} step @param {unknown} out what the assembly answered, or null @param {unknown} err what it threw
+ *  @returns {string} */
 function casefileCodeOf(step, out, err) {
   if (err) return step === "facts" || step === "record" ? "STORE_SILENT" : step === "bucket_put" || step === "manifest_put" || step === "materials" ? "BUCKET_FAILED" : "UNKNOWN";
-  if (out && CASEFILE_CODES.includes(out.code)) return out.code;
-  if (out && out.reason === plane().STORE_SILENT_REASON) return "STORE_SILENT";
-  if (out && out.reason === "CASE_FILE_NOT_ASSEMBLED") return out.finding != null ? "FINDING_MISSING" : "UNKNOWN";
-  if (out && (out.reason === "MANIFEST_NOT_RECORDED" || out.reason === "MANIFEST_EXISTS" || step === "record")) return "NOT_RECORDED";
+  const o = out ? membersOf(out) : null;
+  const code = o && "code" in o ? o.code : undefined;
+  const reason = o && "reason" in o ? o.reason : undefined;
+  if (out && typeof code === "string" && CASEFILE_CODES.includes(code)) return code;
+  if (out && reason === plane().STORE_SILENT_REASON) return "STORE_SILENT";
+  if (out && reason === "CASE_FILE_NOT_ASSEMBLED") return (o && "finding" in o ? o.finding : undefined) != null ? "FINDING_MISSING" : "UNKNOWN";
+  if (out && (reason === "MANIFEST_NOT_RECORDED" || reason === "MANIFEST_EXISTS" || step === "record")) return "NOT_RECORDED";
   return "UNKNOWN";
 }
 /* The ledger's one writer is `publication`'s (`recordCaseFileAttempt`, reached by the store-internal hop `recordcasefile`);
    a store that does not answer it leaves the edition owed by its own rule, so this never throws. */
+/** @param stub the store's Durable Object stub, a host value (unstated: no product type)
+ *  @param {object} body
+ *  @returns {Promise<unknown>} `publication`'s answer, as it answers */
 async function ledger(stub, body) {
   try {
     const out = await plane().doAnswer(stub.fetch(new Request("http://do/recordcasefile", { method: "POST", body: JSON.stringify(body) })));
@@ -183,6 +314,7 @@ async function ledger(stub, body) {
   } catch { return null; }
 }
 /* One structured line per attempt (event `casefile_attempt`): no secret and no text of a document, the error cut. */
+/** @param {boolean} ok @param {object} fields */
 function attemptLog(ok, fields) {
   try { (ok ? console.log : console.error)(JSON.stringify({ event: "casefile_attempt", ok, ...fields })); } catch { /* a log that cannot be written changes nothing */ }
 }
@@ -193,15 +325,19 @@ function attemptLog(ok, fields) {
  *  line, and the edition owed. `absent` is the caller's confirmation that a missing material is gone from the evidence store
  *  (`publication` stops an edition only then). Answers `{ok, state, code, step}`; never throws.
  *  Signature: `recordCaseFileFailure({ stub, cs, via, step = "copy", error = null, code = null, absent = false })`. */
-export async function recordCaseFileFailure({ stub, cs, via = null, step = "copy", error = null, code = null, absent = false } = {}) {
+export async function recordCaseFileFailure({ stub, cs, via = null, step = "copy", error = /** @type {unknown} */ (null), code = /** @type {unknown} */ (null), absent = false } = {}) {
   try {
     const at = step === "copy" || step === "facts" || step === "materials" || step === "build" || step === "bucket_put" || step === "quartet"
       || step === "record" || step === "manifest_put" ? step : "copy";
-    const c = CASEFILE_CODES.includes(code) ? code : at === "copy" ? "BUCKET_FAILED" : "UNKNOWN";
+    const c = typeof code === "string" && CASEFILE_CODES.includes(code) ? code : at === "copy" ? "BUCKET_FAILED" : "UNKNOWN";
     const out = await ledger(stub, { caseId: cs.caseId, edition: cs.edition, state: "failed", absent: absent === true,
                                      why: { code: c, step: at, ...(error != null ? { error: errorText(error) } : {}) } });
-    attemptLog(false, { case: cs.caseId, edition: cs.edition, via, step: at, code: c, error: errorText(error), recorded: !!(out && out.ok) });
-    return { ok: !!(out && out.ok), state: out && out.state ? out.state : null, code: c, step: at };
+    /* `publication`'s answer, read by hand (R2: it waits on `publication`'s reader of its ledger's answer) */
+    const om = out ? membersOf(out) : null;
+    const recorded = om && "ok" in om ? om.ok : undefined;
+    const state = om && "state" in om ? om.state : undefined;
+    attemptLog(false, { case: cs.caseId, edition: cs.edition, via, step: at, code: c, error: errorText(error), recorded: !!(out && recorded) });
+    return { ok: !!(out && recorded), state: out && state ? state : null, code: c, step: at };
   } catch { return { ok: false, state: null, code: "UNKNOWN", step: "copy" }; }
 }
 
@@ -212,34 +348,48 @@ export async function recordCaseFileFailure({ stub, cs, via = null, step = "copy
  *  records `built` only after the manifest's own bytes are in the bucket, and records no manifest while a material is
  *  missing or the bucket is not bound. Answers what `op=ratify` carries as `container`: the manifest's hash, its parts and
  *  their addresses (plus `case_file: "built"`), or `{ok: false, reason, code, step}`. */
-export async function assembleCaseContainer({ env, stub, storeName, cs, via, maxBytes = undefined, prior = null }) {
+export async function assembleCaseContainer({ env, stub, storeName, cs, via, maxBytes = undefined, prior = /** @type {CaseFilePrior | null} */ (null) }) {
   let step = "facts";
+  /** @param {string} s */
   const mark = (s) => { step = s; };
   const base = { case: cs && cs.caseId, edition: cs && cs.edition, via };
   try {
     if (prior && prior.copy_error != null) {
       await recordCaseFileFailure({ stub, cs, via, step: "copy", error: prior.copy_error, code: prior.copy_code ?? null, absent: false });
-      return { ok: false, reason: "CASE_FILE_NOT_BUILT", code: CASEFILE_CODES.includes(prior.copy_code) ? prior.copy_code : "BUCKET_FAILED", step: "copy" };
+      const copyCode = prior.copy_code;
+      return { ok: false, reason: "CASE_FILE_NOT_BUILT", code: typeof copyCode === "string" && CASEFILE_CODES.includes(copyCode) ? copyCode : "BUCKET_FAILED", step: "copy" };
     }
     /* G121b: `building` is asked of the store while the assembly reads its facts; every later ledger write waits for it, since a
        `building` after a `failed` or `built` would be the last word. */
     const building = ledger(stub, { caseId: cs.caseId, edition: cs.edition, state: "building" });
-    let out = null, err = null;
+    /** @type {unknown} what the assembly answered */
+    let out = null;
+    /** @type {unknown} what it threw */
+    let err = null;
     try { out = await assembleOnce({ env, stub, storeName, cs, via, maxBytes, mark, prior }); } catch (e) { err = e; }
     await building;
-    if (!err && out && out.manifest_sha) {
+    /* the assembly's own answer, read member by member */
+    const o = out ? membersOf(out) : null;
+    if (!err && out && o && "manifest_sha" in o && o.manifest_sha) {
       /* fix round 10 (cause 27a; K5084): the case file's own record already wrote `built`, in the call that recorded its manifest */
-      const done = CASE_FILE_BUILT.has(out) ? { ok: true } : await ledger(stub, { caseId: cs.caseId, edition: cs.edition, state: "built" });
-      attemptLog(true, { ...base, step: "manifest_put", code: null, files: out.files ?? null, bytes: out.bytes ?? null, recorded: !!(done && done.ok) });
-      return { ...out, case_file: "built" };
+      const done = CASE_FILE_BUILT.has(o) ? { ok: true } : await ledger(stub, { caseId: cs.caseId, edition: cs.edition, state: "built" });
+      /* `publication`'s answer (or the one above), read by hand (R2: it waits on `publication`'s reader of its ledger's answer) */
+      const dm = done ? membersOf(done) : null;
+      attemptLog(true, { ...base, step: "manifest_put", code: null, files: ("files" in o ? o.files : undefined) ?? null,
+                         bytes: ("bytes" in o ? o.bytes : undefined) ?? null, recorded: !!(done && (dm && "ok" in dm ? dm.ok : undefined)) });
+      return { ...o, case_file: "built" };
     }
     const code = casefileCodeOf(step, out, err);
-    const failedStep = out && typeof out.step === "string" ? out.step : step;
-    const files = out && Number.isInteger(out.files) ? out.files : null;
+    const outStep = o && "step" in o ? o.step : undefined;
+    const failedStep = out && typeof outStep === "string" ? outStep : step;
+    const outFiles = o && "files" in o ? o.files : undefined;
+    const files = out && Number.isInteger(outFiles) ? outFiles : null;
     const rec = await ledger(stub, { caseId: cs.caseId, edition: cs.edition, state: "failed", absent: prior && prior.absent === true,
       why: { code, step: failedStep, ...(err ? { error: errorText(err) } : {}), ...(files != null ? { files } : {}) } });
-    attemptLog(false, { ...base, step: failedStep, code, error: errorText(err), files, recorded: !!(rec && rec.ok) });
-    return out && out.ok === false ? { ...out, code, step: failedStep } : { ok: false, reason: "CASE_FILE_NOT_BUILT", code, step: failedStep };
+    /* `publication`'s answer, read by hand (R2: it waits on `publication`'s reader of its ledger's answer) */
+    const rm = rec ? membersOf(rec) : null;
+    attemptLog(false, { ...base, step: failedStep, code, error: errorText(err), files, recorded: !!(rec && (rm && "ok" in rm ? rm.ok : undefined)) });
+    return out && o && ("ok" in o ? o.ok : undefined) === false ? { ...o, code, step: failedStep } : { ok: false, reason: "CASE_FILE_NOT_BUILT", code, step: failedStep };
   } catch (e) {
     attemptLog(false, { ...base, step, code: "UNKNOWN", error: errorText(e), recorded: false });
     return { ok: false, reason: "CASE_FILE_NOT_BUILT", code: "UNKNOWN", step };
@@ -250,7 +400,8 @@ export async function assembleCaseContainer({ env, stub, storeName, cs, via, max
    finding ratified at the version the case pinned. D-442 moved it out of the op=ratify block VERBATIM
    so op=caseratify can call it too (see the call sites). `cs` is `#caseEditionState`'s answer. Returns
    what op=ratify always answered as `container`. */
-async function assembleOnce({ env, stub, storeName, cs, via, maxBytes = undefined, mark = () => {}, prior = null }) {
+async function assembleOnce({ env, stub, storeName, cs, via, maxBytes = undefined, mark = /** @type {(step: string) => void} */ (() => {}),
+                              prior = /** @type {CaseFilePrior | null} */ (null) }) {
   mark("facts");
   /* R6, R23 (DEC-112 (3)): AN EDITION WHOSE SIGNED DOCUMENT IS `/6` IS PACKAGED AS ITS CASE FILE (`case-grammar` R13),
      and a `/7` one, read as `/6` (N538), likewise,
@@ -261,7 +412,9 @@ async function assembleOnce({ env, stub, storeName, cs, via, maxBytes = undefine
     `http://do/casefilefacts?${new URLSearchParams({ caseId: cs.caseId, edition: String(cs.edition) })}`));
   if (!fOut.answered)
     return { ok: false, reason: plane().STORE_SILENT_REASON, op: `${via}/casefilefacts`, detail: plane().STORE_SILENT_DETAIL };
-  if (fOut.result && fOut.result.ok) return assembleCaseFile({ env, stub, storeName, cs, via, facts: fOut.result, maxBytes, mark, prior });
+  /* R2 (1): this module's own op, answered by its own store side (`PublicRead.caseFileFacts`), read as it answers */
+  const factsOut = fOut.result ? membersOf(fOut.result) : null;
+  if (fOut.result && factsOut && "ok" in factsOut && factsOut.ok) return assembleCaseFile({ env, stub, storeName, cs, via, facts: fOut.result, maxBytes, mark, prior });
         const manifest = {
           /* REC-47 bumps 2 -> 3, and the bump is deliberate rather than
              bookkeeping. The container gains `bias_acknowledgement`, which is a
@@ -489,15 +642,18 @@ async function assembleOnce({ env, stub, storeName, cs, via, maxBytes = undefine
           method: "POST", body: JSON.stringify({ caseId: cs.caseId, edition: cs.edition,
                                                  manifest, manifestSha: mSha, bytes: mBytes.length }) })));
         const rec = recOut.result;
+        /* `publication`'s answer, read by hand (R2: it waits on `publication`'s reader of `recordcasemanifest`'s answer) */
+        const rm = rec ? membersOf(rec) : null;
+        const recorded = rm && "ok" in rm ? rm.ok : undefined;
         mark("manifest_put");
-        if (recOut.answered && rec && rec.ok && typeof env.PUBLISHED?.put === "function") {
+        if (recOut.answered && rec && recorded && typeof env.PUBLISHED?.put === "function") {
           const key = `${storeName}/published/${mSha}`;
           if (!(await env.PUBLISHED.head(key))) await env.PUBLISHED.put(key, mBytes);
         }
         return !recOut.answered
           ? { ok: false, reason: plane().STORE_SILENT_REASON, op: `${via}/recordcasemanifest`,
               detail: plane().STORE_SILENT_DETAIL }
-          : rec && rec.ok
+          : rec && recorded
             ? { manifest_sha: mSha, parts: manifest.parts.length, findings: manifest.findings.length,
                 zip: `op=publishedbytes&sha256=${mSha}&format=zip`, inband }
             : { ok: false, ...(rec || { reason: "MANIFEST_NOT_RECORDED" }) };
@@ -509,8 +665,11 @@ async function assembleOnce({ env, stub, storeName, cs, via, maxBytes = undefine
    each is served by hash (R5, R24); the manifest's own bytes go to the bucket once it is recorded, as the container's
    always did. The manifest's hash is the in-band quartet's (R7), the one hasher. Answers what `op=ratify` carries as
    `container`: the manifest's hash, its parts and their addresses, or the statement of what was not built. */
-async function assembleCaseFile({ env, storeName, cs, stub, via, facts, maxBytes, mark = () => {}, prior = null }) {
+async function assembleCaseFile({ env, storeName, cs, stub, via, facts, maxBytes, mark = /** @type {(step: string) => void} */ (() => {}),
+                                  prior = /** @type {CaseFilePrior | null} */ (null) }) {
+  /** @param {string} sha */
   const key = (sha) => `${storeName}/published/${sha}`;
+  /** @param {string} code @param {string} step @param {object} [extra] */
   const statement = (code, step, extra = {}) => ({ ok: false, reason: "CASE_FILE_NOT_BUILT", code, step, ...extra });
   /* G54 (ii): a missing bucket binding is a stated failure and nothing is recorded; it was skipped in silence, with the
      manifest recorded over files never stored. */
@@ -524,7 +683,9 @@ async function assembleCaseFile({ env, storeName, cs, stub, via, facts, maxBytes
     + (facts.attestations || []).length + (facts.findings || []).length * 4 + (facts.calculations || []).reduce((n, c) => n + 1 + (c.inputs || []).length, 0);
   if (estimate > CASEFILE_FILES_MAX) return statement("TOO_LARGE", "build", { files: estimate });
   /* G121b: a sha read from the bucket at its own key is held there; a file of that hash needs neither a `head` nor a `put`. */
+  /** @type {Set<string>} */
   const held = new Set();
+  /** @param {string} sha */
   const read = async (sha) => {
     const o = await b.get(key(sha));
     if (!o) return null;
@@ -558,11 +719,25 @@ async function assembleCaseFile({ env, storeName, cs, stub, via, facts, maxBytes
     if (w.content.length > CASEFILE_BLIND_PUT_MAX && (await b.head(key(w.sha)))) return;
     await b.put(key(w.sha), w.content);
   });
-  const failure = done.findIndex((r, i) => r && r.status === "rejected" && !writes[i].manifest);
-  if (failure >= 0) throw done[failure].reason;
+  const failure = done.findIndex((r, i) => {
+    if (!(r && r.status === "rejected")) return false;
+    const w = writes[i];
+    /* each result has its write; as reading a member of nothing, a TypeError where one has none */
+    if (w === undefined) throw new TypeError("Cannot read properties of undefined (reading 'manifest')");
+    return !w.manifest;
+  });
+  if (failure >= 0) {
+    const failed = done[failure];
+    /* found rejected just above; as reading a member of nothing, a TypeError where it is not there */
+    if (failed === undefined || failed.status !== "rejected") throw new TypeError("Cannot read properties of undefined (reading 'reason')");
+    throw failed.reason;
+  }
   mark("record");
   /* G54: `built` only once the manifest's own bytes are stored */
-  const manifestStored = done[writes.length - 1].status === "fulfilled";
+  const last = done[writes.length - 1];
+  /* the manifest's write, started last; as reading a member of nothing, a TypeError where it has no result */
+  if (last === undefined) throw new TypeError("Cannot read properties of undefined (reading 'status')");
+  const manifestStored = last.status === "fulfilled";
   const recOut = await plane().doAnswer(stub.fetch(new Request("http://do/recordcasemanifest", {
     method: "POST", body: JSON.stringify({ caseId: cs.caseId, edition: cs.edition,
                                            manifest: built.manifest, manifestSha: mSha, bytes: mBytes.length,
@@ -570,16 +745,24 @@ async function assembleCaseFile({ env, storeName, cs, stub, via, facts, maxBytes
   const rec = recOut.result;
   if (!recOut.answered)
     return { ok: false, reason: plane().STORE_SILENT_REASON, op: `${via}/recordcasemanifest`, detail: plane().STORE_SILENT_DETAIL };
-  if (!(rec && rec.ok)) return { ok: false, ...(rec || { reason: "MANIFEST_NOT_RECORDED" }) };
+  /* `publication`'s answer, read by hand (R2: it waits on `publication`'s reader of `recordcasemanifest`'s answer) */
+  const rm = rec ? membersOf(rec) : null;
+  if (!(rec && (rm && "ok" in rm ? rm.ok : undefined))) return { ok: false, ...(rec || { reason: "MANIFEST_NOT_RECORDED" }) };
   /* its own bytes went with the files; a put that failed is stated here, after the record, as it always was: recorded, bytes not stored */
   mark("manifest_put");
-  if (done[writes.length - 1].status !== "fulfilled") throw done[writes.length - 1].reason;
+  if (last.status !== "fulfilled") throw last.reason;
   const parts = built.manifest.parts.map((p) => ({ index: p.index, sha256: p.sha256, bytes: p.bytes,
     zip: `op=publishedbytes&sha256=${mSha}&format=zip&part=${p.index}` }));
+  /* the first part's address: a case file has one part at least; as reading a member of nothing, a TypeError where it has none */
+  const firstZip = () => {
+    const first = parts[0];
+    if (first === undefined) throw new TypeError("Cannot read properties of undefined (reading 'zip')");
+    return first.zip;
+  };
   const answer = { manifest_sha: mSha, format: built.manifest.format, parts: parts.length, part_addresses: parts,
            files: built.files.length, findings: facts.findings.length, bytes: built.files.reduce((n, f) => n + f.bytes, 0),
            complete_edition: built.files.find((f) => f.kind === "complete_edition")?.sha256 ?? null,
-           unheld: built.unheld, zip: parts[0].zip, inband };
+           unheld: built.unheld, zip: firstZip(), inband };
   if (manifestStored) CASE_FILE_BUILT.add(answer);
   return answer;
 }
@@ -587,10 +770,23 @@ async function assembleCaseFile({ env, storeName, cs, stub, via, facts, maxBytes
 /* REC-22 / DEC-34 / R3, R5: the public read path's control-plane side, `op=publishedcase` and `op=publishedbytes`,
    for a caller holding no credential. `stub` is the published store's Durable Object (PUBLISHED_STORE). Answers the
    Response. */
-export async function publishedRoutes({ op, url, env, stub }) {
+/**
+ * @param given `{op, url, env, stub}`: the op asked, the caller's address, and the Worker's environment and the published
+ *   store's Durable Object stub, host values (unstated: no product type)
+ * @returns {Promise<Response>}
+ */
+export async function publishedRoutes(given) {
+  /* R2 (1): the op and the address of the request this Worker serves, its own door */
+  /** @type {string} */
+  const op = given.op;
+  /** @type {URL} */
+  const url = given.url;
+  const { env, stub } = given;
   const P = plane();
   const shaParam = (url.searchParams.get("sha256") || "").toLowerCase();
+  /** @param {string} sha */
   const pubKey = (sha) => `${P.PUBLISHED_STORE}/published/${sha}`;
+  /** @param {string} sha */
   const pubBytes = async (sha) => {
     if (typeof env.PUBLISHED?.get !== "function") return null;
     const o = await env.PUBLISHED.get(pubKey(sha));
@@ -624,7 +820,8 @@ export async function publishedRoutes({ op, url, env, stub }) {
        keeps its whole meaning for the answers that reach it. */
     const vOut = await P.doAnswer(stub.fetch(`http://do/verify?sha256=${shaParam}`));
     if (!vOut.answered) return relayUnanswered(vOut, "publishedbytes");
-    const v = vOut.result;
+    /* R2 (1): this module's own op, answered by its own store side, read as it answers */
+    const v = /** @type {VerifyRead | null | undefined} */ (vOut.result);
     /* D-561: NO_PUBLISHED_PART (C-98.1) from its one governed site; it was `NOT_FOUND`. */
     if (!v || !v.published) return P.json(noPublishedPart(shaParam), 404);
     /* R28: bytes a court order in force withholds are not served, by any route below; the zip's own files are checked
@@ -642,7 +839,8 @@ export async function publishedRoutes({ op, url, env, stub }) {
     if (v.matches.some((m) => m.kind === "case_document") && (url.searchParams.get("format") || "") !== "zip") {
       const dOut = await P.doAnswer(stub.fetch(`http://do/publishedcasedoctext?sha256=${shaParam}`));
       if (!dOut.answered) return relayUnanswered(dOut, "publishedbytes");
-      const d = dOut.result || {};
+      /* R2 (1): this module's own op, answered by its own store side, read as it answers */
+      const d = /** @type {CaseDocTextRead} */ (dOut.result || {});
       const docBytes = d.found && typeof d.text === "string" ? new TextEncoder().encode(d.text) : null;
       const docSha = docBytes ? [...new Uint8Array(await crypto.subtle.digest("SHA-256", docBytes))]
         .map((x) => x.toString(16).padStart(2, "0")).join("") : null;
@@ -661,8 +859,9 @@ export async function publishedRoutes({ op, url, env, stub }) {
     /* D-549: the code, its check and its canned translation come from the ONE governed site;
        `detail` is this site's own sentence, byte-identical to what it said before. */
     const storeAbsent = publishedStoreAbsent(env);
+    /* `storeAbsent` leads with its own `ok: false`, so the answer is as it was: `ok` first, then the rest */
     if (storeAbsent)
-      return P.json({ ok: false, ...storeAbsent,
+      return P.json({ ...storeAbsent,
         detail: localize("public-read.worker.this_teams_civicsmith_has_no", "this team's Civicsmith has no published object store configured, so its published bytes are not servable. The hash is genuine and this team's Civicsmith cannot hand over the bytes.") }, 503);
 
     /* DEC-34, THE CONTAINER. The manifest's own hash IS the container's
@@ -682,18 +881,23 @@ export async function publishedRoutes({ op, url, env, stub }) {
     const raw = await pubBytes(shaParam);
     /* D-561: VERIFIED published above and absent from a bound store — OBJECT_MISSING (C-98.2), never the
        "no published part answers" sentence, which is false of this hash. */
-    if (!raw) return P.json({ ok: false, ...publishedObjectMissing(), sha256: shaParam }, 404);
+    /* `publishedObjectMissing()` leads with its own `ok: false`, so the answer is as it was */
+    if (!raw) return P.json({ ...publishedObjectMissing(), sha256: shaParam }, 404);
     if (!wantZip) {
-      const m = v.matches[0] || {};
+      const m = v.matches[0];
+      const leaf = ((m ? m.path : undefined) || shaParam).split("/").pop();
+      /* a split answers one piece at least; as reading a member of nothing, a TypeError where it answers none */
+      if (leaf === undefined) throw new TypeError("Cannot read properties of undefined (reading 'replace')");
       return new Response(raw, { status: 200, headers: {
         "content-type": "application/octet-stream", "access-control-allow-origin": "*",
-        "x-published-sha256": shaParam, "x-published-kind": m.kind || "",
+        "x-published-sha256": shaParam, "x-published-kind": (m ? m.kind : undefined) || "",
         /* The PATH is disclosed on the way OUT and is never accepted on the
            way IN: a reader saving the file deserves its name; a caller
            asking by path would be walking the corpus. */
-        "content-disposition": `attachment; filename="${(m.path || shaParam).split("/").pop().replace(/[^\w.\-]/g, "_")}"`,
+        "content-disposition": `attachment; filename="${leaf.replace(/[^\w.\-]/g, "_")}"`,
       } });
     }
+    /** @type {unknown} R2: the bytes this module published at that hash, parsed */
     let manifest = null;
     try { manifest = JSON.parse(new TextDecoder().decode(raw)); } catch { manifest = null; }
     if (!manifest || typeof manifest !== "object") {
@@ -707,7 +911,11 @@ export async function publishedRoutes({ op, url, env, stub }) {
        the manifest at its root; a part the manifest does not list is the required-argument refusal naming the parts it
        does. Its files are read at their hashes: bytes the bucket holds at another hash count as missing (C-98.5). A
        container from before T28 is served as stored. */
-    let source = manifest, read = pubBytes, part = null;
+    /** @type {object | null} */
+    let source = manifest;
+    let read = pubBytes;
+    /** @type {number | null} */
+    let part = null;
     if (isCaseFileManifest(manifest)) {
       const asked = url.searchParams.get("part");
       part = asked == null || asked === "" ? 1 : /^[1-9][0-9]{0,5}$/.test(asked) ? Number(asked) : NaN;
@@ -716,12 +924,14 @@ export async function publishedRoutes({ op, url, env, stub }) {
         return P.json({ ok: false, ...P.requiredArgument("publishedbytes", "part", `one of ${caseFileParts(manifest).join(", ")}`,
           localize("public-read.worker.this_case_file_has_parts", "this case file has {count} part(s); ask for one by part=<index>, one of {parts} (1 by default)",
                    { count: String(caseFileParts(manifest).length), parts: caseFileParts(manifest).join(", ") })) }, 400);
-      read = async (sha) => { const b = await pubBytes(sha); return b && (await sha256Hex(b)) === sha ? b : null; };
+      read = /** @param {string} sha */ async (sha) => { const b = await pubBytes(sha); return b && (await sha256Hex(b)) === sha ? b : null; };
     }
     /* R28: a zip carrying any file a court order withholds is not served: one with a piece missing is never handed over
        (C-98.5's rule), and the withheld files are named with their orders; every other file is still served by hash. */
-    const listedShas = [...new Set((Array.isArray(source.parts) ? source.parts : [])
-      .map((p) => p && p.sha256).filter((x) => typeof x === "string" && /^[0-9a-f]{64}$/.test(x)))];
+    const sourceParts = "parts" in source ? source.parts : undefined;
+    const listedShas = [...new Set((isList(sourceParts) ? sourceParts : [])
+      .map((p) => { if (!p) return p; const pm = membersOf(p); return pm && "sha256" in pm ? pm.sha256 : undefined; })
+      .flatMap((x) => (typeof x === "string" && /^[0-9a-f]{64}$/.test(x) ? [x] : [])))];
     if (listedShas.length) {
       const zOut = await withheldOf(stub, listedShas, shaParam);
       if (!zOut.answered) return relayUnanswered(zOut, "publishedbytes");
@@ -733,9 +943,10 @@ export async function publishedRoutes({ op, url, env, stub }) {
        path are conflicts in what is published (409); only a container over the bound is too large (413). Every
        `serialiseContainer` refusal used to answer 413, telling a stranger a request was too large when it named a
        path twice. */
-    if (!built.ok) return P.json({ ok: false, ...built, ...rowOf(built.reason) }, 409);
+    /* each refusal leads with its own `ok: false`, so each answer is as it was: `ok` first, then the rest */
+    if (!built.ok) return P.json({ ...built, ...rowOf(built.reason) }, 409);
     const zip = serialiseContainer(built.entries);
-    if (!zip.ok) return P.json({ ok: false, ...zip, ...rowOf(zip.reason) }, zip.reason === "CONTAINER_TOO_LARGE" ? 413 : 409);
+    if (!zip.ok) return P.json({ ...zip, ...rowOf(zip.reason) }, zip.reason === "CONTAINER_TOO_LARGE" ? 413 : 409);
     const zipSha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", zip.bytes))]
       .map((x) => x.toString(16).padStart(2, "0")).join("");
     return new Response(zip.bytes, { status: 200, headers: {
@@ -743,8 +954,8 @@ export async function publishedRoutes({ op, url, env, stub }) {
       "x-manifest-sha256": shaParam, "x-container-sha256": zipSha,
       "x-container-parts": String(built.entries.length),
       ...(part != null ? { "x-case-file-part": String(part), "x-case-file-parts": String(caseFileParts(manifest).length) } : {}),
-      "content-disposition": `attachment; filename="${String(manifest.case || "case").replace(/[^\w.\-]/g, "_")}`
-                           + `-edition-${Number(manifest.edition) || 1}`
+      "content-disposition": `attachment; filename="${String(("case" in manifest ? manifest.case : undefined) || "case").replace(/[^\w.\-]/g, "_")}`
+                           + `-edition-${Number("edition" in manifest ? manifest.edition : undefined) || 1}`
                            + `${part != null ? `-part-${part}` : ""}.zip"`,
     } });
   }
@@ -758,7 +969,8 @@ export async function publishedRoutes({ op, url, env, stub }) {
                 + "&edition=N, latest by default) or sha256=<the record sha of an edition>") }, 400);
   const q = new URLSearchParams();
   if (id) q.set("id", id);
-  if (url.searchParams.get("edition")) q.set("edition", url.searchParams.get("edition"));
+  const edition = url.searchParams.get("edition");
+  if (edition) q.set("edition", edition);
   /* D-309 / IC-74: a finding may serve many cases (DEC-72 clause 6), so a
      finding id alone can be an ambiguous question and the store refuses it
      `FINDING_IN_SEVERAL_CASES` naming every candidate. This forwards the
@@ -766,7 +978,8 @@ export async function publishedRoutes({ op, url, env, stub }) {
      assertion: the store still resolves the case from the RECORD and only
      uses this to pick among memberships the record already holds, so a
      caseId a caller invents reaches nothing. */
-  if (url.searchParams.get("caseId")) q.set("caseId", url.searchParams.get("caseId"));
+  const caseId = url.searchParams.get("caseId");
+  if (caseId) q.set("caseId", caseId);
   if (/^[0-9a-f]{64}$/.test(shaParam)) q.set("sha256", shaParam);
   /* REC-52, SITE (b). This read used to be
        `if (!c || !c.ok) return json({ ok: false, ...(c || { reason: "NOT_PUBLISHED" }) }, 404);`
@@ -782,7 +995,8 @@ export async function publishedRoutes({ op, url, env, stub }) {
      either direction, and both directions have their own arm. */
   const cOut = await P.doAnswer(stub.fetch(`http://do/publishedcase?${q}`));
   if (!cOut.answered) return relayUnanswered(cOut, "publishedcase");
-  const c = cOut.result;
+  /* R2 (1): this module's own op, answered by its own store side, read as it answers */
+  const c = /** @type {PublishedCaseRead | null | undefined} */ (cOut.result);
   /* MEASURED, not assumed: `Store.publishedCase` returns an object on
      every path — its own `{ok:false, reason:"NOT_PUBLISHED", detail}`
      when nothing answers. So `!c` is a store that answered with nothing
@@ -805,6 +1019,7 @@ export async function publishedRoutes({ op, url, env, stub }) {
      withheld or states none, and every entry then states `document: null`. */
   const signedFm = c.document && typeof c.document.text === "string" ? parseFrontmatter(c.document.text).data || null : null;
   const legReader = signedFm ? legReaderOf(signedFm) : null;
+  /** @param {PublishedFindingRead} fnd */
   const renderFinding = async (fnd) => {
     /* D-1: THE BODY COMES FROM THE SAME BYTES AS THE FROZEN STRENGTH. The
        document is fetched from the published bucket by the finding's own
@@ -885,7 +1100,11 @@ export async function publishedRoutes({ op, url, env, stub }) {
        frozen pair travels with it (DEC-12: a leg names an edition and does
        not silently follow a newer one). A leg rests on a FINDING, never on a
        case — C-21.2's altitude, which DEC-44 leaves exactly where it was. */
-    const legs = Array.isArray(fm?.basis) ? fm.basis.filter((l) => l && typeof l.target === "string") : [];
+    /* each leg a map with a written target: any other value has no `target` that is text */
+    const legs = Array.isArray(fm?.basis)
+      ? fm.basis.flatMap((l) => (l && typeof l === "object" && !Array.isArray(l) && typeof l.target === "string" ? [l] : []))
+      : [];
+    /** @type {{[id: string]: TargetRead}} */
     let registry = {};
     if (legs.length) {
       const ids = [...new Set(legs.map((l) => l.target))];
@@ -903,12 +1122,16 @@ export async function publishedRoutes({ op, url, env, stub }) {
       const rtOut = await P.doAnswer(stub.fetch(
         `http://do/publishedtargets?ids=${encodeURIComponent(ids.join(","))}`));
       if (!rtOut.answered) throw new Unanswered("publishedcase/publishedtargets", rtOut);
-      const rt = rtOut.result;
+      /* R2 (1): this module's own op, answered by its own store side, read as it answers */
+      const rt = /** @type {{registry?: {[id: string]: TargetRead} | null} | null | undefined} */ (rtOut.result);
       registry = (rt && rt.registry) || {};
     }
     const ofLeg = legReader ? legReader.forFinding(fnd.bundle_id) : null;
     const basis = legs.map((l) => {
-      const reg = registry[l.target] || null;
+      const target = l.target;
+      /* kept above only with a written target; as indexing by nothing, a TypeError where it has none */
+      if (typeof target !== "string") throw new TypeError("a leg kept for its target has none");
+      const reg = registry[target] || null;
       const named = l.target_edition != null ? String(l.target_edition) : null;
       const cited = reg ? (named ? reg.editions[named] : reg.editions[String(reg.latest)]) : null;
       return {
