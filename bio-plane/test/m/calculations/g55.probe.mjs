@@ -14,8 +14,8 @@ ent.entityByIdentifier = (a) => { calls.lookups++; return lookup(a); };
 const fields = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }];
 let payerRole = { role: "payer", scheme: "ellery_person" };
 if (mode === "crosswalk") {
-  const vendors = Array.from({ length: 50 }, (_, k) => w.entity(`Vendor ${k}`, "institution"));
-  const cwText = ["vendor_no,entity\n", ...Array.from({ length: 2000 }, (_, k) => `V${String(k).padStart(4, "0")},${k < 50 ? vendors[k] : vendors[k % 50]}\n`)].join("");
+  const vendors = Array.from({ length: 50 }, (/** @type {unknown} */ _, k) => w.entity(`Vendor ${k}`, "institution"));
+  const cwText = ["vendor_no,entity\n", ...Array.from({ length: 2000 }, (/** @type {unknown} */ _, k) => `V${String(k).padStart(4, "0")},${k < 50 ? vendors[k] : vendors[k % 50]}\n`)].join("");
   const cw = await w.table(cwText, [{ name: "vendor_no", type: "string" }, { name: "entity", type: "string" }], { roles: { vendor_no: { role: "crosswalk_from" }, entity: { role: "crosswalk_to" } } });
   payerRole = { role: "payer", crosswalk: { table: cw.sha, from: "vendor_no", to: "entity" } };
 }

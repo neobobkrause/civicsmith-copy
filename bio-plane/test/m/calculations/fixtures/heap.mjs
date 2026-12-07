@@ -7,11 +7,11 @@ import { seeded, V, R } from "../fixture.mjs";
 
 const ROWS = 100_000;
 export const FIELDS = [{ name: "id", type: "string" }, { name: "dept", type: "string" }, { name: "amount", type: "number" },
-  ...Array.from({ length: 7 }, (_, k) => ({ name: `c${k}`, type: "integer" }))];
+  ...Array.from({ length: 7 }, (/** @type {unknown} */ _, k) => ({ name: `c${k}`, type: "integer" }))];
 const dept = (i) => `d${i % 20}`;
 export function csv() {
   const lines = [FIELDS.map((f) => f.name).join(",")];
-  for (let i = 0; i < ROWS; i++) lines.push([`r${i}`, dept(i), String(i % 1000), ...Array.from({ length: 7 }, (_, k) => String((i + k) % 97))].join(","));
+  for (let i = 0; i < ROWS; i++) lines.push([`r${i}`, dept(i), String(i % 1000), ...Array.from({ length: 7 }, (/** @type {unknown} */ _, k) => String((i + k) % 97))].join(","));
   return `${lines.join("\n")}\n`;
 }
 export const RECIPES = {

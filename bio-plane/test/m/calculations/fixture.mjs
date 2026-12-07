@@ -407,8 +407,8 @@ function makeWorld({ now = NOW, construct = true, profiles = [PROFILE], evidence
     money, entities, standards, retrieval, duties, people, events, progressions, lines,
     /** @param {string} q @param {...unknown} a @returns {PlainRow[]} */
     rows: (q, ...a) => st.rows(q, ...a),
-    /** @param {string} t @returns {string | number | bigint | null | undefined} */
-    count: (t) => st.rows(`SELECT COUNT(*) AS n FROM ${t}`)[0]?.n,
+    /** The rows of table `t`. @param {string} t @returns {number} */
+    count: (t) => /** @type {[{ n: number }]} COUNT answers one row, its count a whole number (the fixture's own database) */ (st.rows(`SELECT COUNT(*) AS n FROM ${t}`))[0].n,
     /** @returns {{ [table: string]: PlainRow[] }} */
     snapshot() {
       /** @type {{ [table: string]: PlainRow[] }} */

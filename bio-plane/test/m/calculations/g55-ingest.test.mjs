@@ -130,9 +130,9 @@ test("R14 (G55 b) 18,098 rows naming 50 distinct unidentified payers ask entitie
 test("R14 (G55 b) the same through a crosswalk-column payer: the captured crosswalk is scanned at most once for each of 50 distinct payers", async () => {
   const w = seeded();
   w.person("Lee Quill", "P002");
-  const vendors = Array.from({ length: 50 }, (_, k) => w.entity(`Vendor ${k}`, "institution"));
+  const vendors = Array.from({ length: 50 }, (/** @type {unknown} */ _, k) => w.entity(`Vendor ${k}`, "institution"));
   const cwRows = 1000;
-  const cwText = `vendor_no,entity\n${Array.from({ length: cwRows }, (_, k) => `V${String(k).padStart(4, "0")},${vendors[k % 50]}\n`).join("")}`;
+  const cwText = `vendor_no,entity\n${Array.from({ length: cwRows }, (/** @type {unknown} */ _, k) => `V${String(k).padStart(4, "0")},${vendors[k % 50]}\n`).join("")}`;
   const cw = await w.table(cwText, [{ name: "vendor_no", type: "string" }, { name: "entity", type: "string" }],
     { roles: { vendor_no: { role: "crosswalk_from" }, entity: { role: "crosswalk_to" } } });
   const payerRole = { role: "payer", crosswalk: { table: cw.sha, from: "vendor_no", to: "entity" } };
@@ -295,7 +295,7 @@ test("R14 (G55 e) slices: a tick writes exactly INGEST_SLICE_FACTS facts, furthe
   assert.equal(ticks, Math.ceil(rows / INGEST_SLICE_FACTS));
   assert.equal(w.money.calls.length, rows);
   const have = factRows(w);
-  assert.deepEqual(have, Array.from({ length: rows }, (_, i) => i), "every row once, none twice");
+  assert.deepEqual(have, Array.from({ length: rows }, (/** @type {unknown} */ _, i) => i), "every row once, none twice");
   assert.deepEqual(marks, [[r.ingest, true], [r.ingest, false]], "the last slice closes the marker");
   assert.ok(w.money.calls.slice(0, 5).every((f) => f.source.ingest === r.ingest), "each fact names its ingest in its source");
   const end = read(w, r.ingest);
@@ -323,7 +323,7 @@ test("R14 (G55 e) slices: a slice judges at most INGEST_SLICE_ROWS rows; rows no
   assert.equal(t2.state, "done");
   const k = w.c.ingestOf(r.ingest);
   if (!k) assert.fail("the ingest is recorded");
-  assert.deepEqual(k.not_written.map((x) => x.row), Array.from({ length: rows }, (_, i) => i));
+  assert.deepEqual(k.not_written.map((x) => x.row), Array.from({ length: rows }, (/** @type {unknown} */ _, i) => i));
   assert.equal(w.money.calls.length, 0);
 });
 
@@ -350,7 +350,7 @@ test("R14 (G55 e) failure: a throw in the 3rd slice leaves the first two slices'
   boom = false;
   let n = 0;
   while (w.c.ingestDue()) { assert.equal((await w.c.ingestTick()).ok, true); assert.ok(++n < 20); }
-  assert.deepEqual(factRows(w), Array.from({ length: rows }, (_, i) => i), "no duplicate and no gap");
+  assert.deepEqual(factRows(w), Array.from({ length: rows }, (/** @type {unknown} */ _, i) => i), "no duplicate and no gap");
   assert.equal(head(w, r.ingest).state, "done");
   assert.deepEqual(marks.at(-1), [r.ingest, false]);
   /* three consecutive failures stop it */
