@@ -151,7 +151,8 @@ export const ORIGINAL_NOT_CARRIED = word("public-read.bytes_material_case");
 export const ARCHIVE_HOLDS_ORIGINAL = word("public-read.archive_holds_material");
 
 /* R6: the assembly's one statement that it built nothing, naming what it could not read. */
-/** @template {object} W @param {string} cause @param {W} what */
+/** @template {object} W @param {string} cause @param {W} what
+ *  @returns {{ok: false, reason: "CASE_FILE_NOT_ASSEMBLED", cause: string, detail: string} & W} */
 const notAssembled = (cause, what) => ({ ok: false, reason: "CASE_FILE_NOT_ASSEMBLED", cause, ...what,
   detail: localize("public-read.casefile.the_case_edition_is_published", "the case edition is published and its findings answer by hash; its case file was not built, because it would have left out something it must carry. Nothing was recorded for it.") });
 

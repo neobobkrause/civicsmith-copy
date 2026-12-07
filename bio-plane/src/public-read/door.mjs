@@ -27,15 +27,26 @@ import { PUBLIC_READ_NAME, PUBLIC_READ_RESERVED_PARAMS, PUBLIC_READ_NOT_REGISTER
 import { creditPage } from "./credit.mjs";
 
 /**
- * A Durable Object's reply as the door's `doAnswer` opens it: `answered` only for an answer, `refused` for the store's
- * own refusal, `correlation` naming a silence's logged stack, `reply` the store's status and envelope.
- * @typedef {Object} DoorAnswer
- * @property {boolean} answered
+ * A Durable Object's reply that is an answer, as the door's `doAnswer` opens it: the store's `result`, and its status and
+ * envelope.
+ * @typedef {Object} DoorAnswered
+ * @property {true} answered
+ * @property {false} [refused] never set on an answer
+ * @property {undefined} [correlation] never set on an answer
+ * @property {unknown} result the store's answer, as the store sent it
+ * @property {{status: number, body: object}} [reply]
+ */
+/**
+ * A Durable Object's reply that is no answer: `refused` for the store's own refusal (with its `reply`), `correlation`
+ * naming a silence's logged stack.
+ * @typedef {Object} DoorUnanswered
+ * @property {false} answered
  * @property {boolean} [refused]
- * @property {unknown} [result] the store's answer, as the store sent it
+ * @property {undefined} [result]
  * @property {string} [correlation]
  * @property {{status: number, body: object}} [reply]
  */
+/** A Durable Object's reply as the door's `doAnswer` opens it. @typedef {DoorAnswered | DoorUnanswered} DoorAnswer */
 /**
  * The door's own helpers, handed in by the door that asks this module (`control-plane`'s, later in the order).
  * @typedef {Object} DoorHelpers
