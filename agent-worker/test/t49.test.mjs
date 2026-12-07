@@ -28,6 +28,8 @@ const decodePlaneBody = (text) => /** @type {PlaneBody} */ (JSON.parse(text));
 const decodeLine = (text) => /** @type {AskLine} */ (JSON.parse(text));
 /** @template T @param {T} v @returns {T & {}} */
 function must(v) { if (v == null) throw new Error("a value is present"); return v; }
+/** A JSON object's fields as read here, or none. @param {unknown} v @returns {{[field: string]: unknown}} */
+function fieldsOf(v) { return v !== null && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v)) : {}; }
 /** @param {unknown} v @returns {string} */
 function str(v) { if (typeof v !== "string") throw new Error("a string"); return v; }
 
@@ -113,10 +115,12 @@ section("R89 · a field added to the contract appears in both (test double)");
 {
   const double = { fields: Object.freeze([...ANSWER_FIELDS, "added_by_a_double"]), label: "double label" };
   const answerTool = askTools(["ask"], double).composing.find((x) => x.name === "answer");
-  const schema = must(answerTool).input_schema;
-  t("R89: the double's added field is in required and in properties, last", [schema.required.at(-1), Object.keys(schema.properties).at(-1)],
+  /* The tool's schema is stated `object` by agent-worker-routes; read here as the plain JSON the model receives. */
+  const schema = fieldsOf(JSON.parse(JSON.stringify(must(answerTool).input_schema)));
+  const required = schema.required, properties = fieldsOf(schema.properties);
+  t("R89: the double's added field is in required and in properties, last", [Array.isArray(required) ? required.at(-1) : undefined, Object.keys(properties).at(-1)],
     ["added_by_a_double", "added_by_a_double"]);
-  t("R89: the double's label is the label's enum", schema.properties.label.enum, ["double label"]);
+  t("R89: the double's label is the label's enum", fieldsOf(properties.label).enum, ["double label"]);
 }
 
 section("R89 (control) · a model answer missing one field is refused by the plane's check, nothing of it reaches the member");

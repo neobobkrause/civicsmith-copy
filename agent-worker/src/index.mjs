@@ -170,6 +170,7 @@ import {
   resolveClaudeCascade, cascadeToken, CASCADE_NO_ACCOUNT, ACCOUNT_KINDS, CASCADE_ORDER, LEVEL_KINDS,
 } from "./cascade.mjs";
 /** @import { CascadeAvailable, CascadeToken, Kind, Level, LevelJudged } from "./cascade.mjs" */
+/** @import { Json } from "../../agent-harness/src/harness.mjs" */
 
 /* ------------------------------------------------------------ THE SHELL'S OWN KINDS
  *
@@ -206,7 +207,7 @@ import {
  * @property {string} member the member whose act it serves
  * @property {unknown} [secret] the secret, read only for the call it serves (R36)
  * @property {unknown} [project] a project's id, at the project level only (R71)
- * @property {unknown} [suggestions] the account's own switch (R56)
+ * @property {Json} [suggestions] the account's own switch (R56), as it arrived in the body
  */
 /** A body as it arrived, its fields not yet judged. @typedef {{[field: string]: unknown}} Arrived */
 /** `accountOf`'s answer (R6). @typedef {{refusal: Response} | {account: Account, cascade: CascadeAvailable}} AccountOf */
@@ -832,7 +833,7 @@ async function handleVersion(env) {
  *  its `detail` the record's word (DEC-301; R64), `why` naming `absent`, `silent` or `unchecked`. An API-key account
  *  is unchanged (it never reaches `REMOTE`; K3347). Null when the call may go on. Made after R1–R8's shape checks and
  *  before any plane write, model call or segment, so a refused `/run` leaves its run as it was (R57). */
-/** @param {Env} env @param {{kind?: unknown, member?: unknown} | null | undefined} account @returns {Promise<Response | null>} */
+/** @param {Env} env @param {Account | null | undefined} account @returns {Promise<Response | null>} */
 async function assistantReady(env, account) {
   if (account?.kind !== "signin") return null;
   const got = await remoteReady(env, account.member);
