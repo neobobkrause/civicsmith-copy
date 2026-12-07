@@ -10,6 +10,7 @@ import { STANDARDS_CHECKS, REFUSAL_WORDS } from "../../../src/standards/index.mj
 
 const PAGE0 = { kind: "pdf-page", page: 0 };
 const LAYER = [{ step: "layer", tier: 1, container: "pdf", cap: null, measured_by: null, calibration: null }];
+/** @type {("COMMITMENT_AS_HEARD" | "COMMITMENT_OWN_LETTER")[]} */
 const RE_WORDED = ["COMMITMENT_AS_HEARD", "COMMITMENT_OWN_LETTER"];
 const commitment = (w, extra = {}) => w.declare({ cite: "MCBC 2024-7", kind: "commitment", issuer: "Marlow County Commission", ...extra });
 
@@ -37,11 +38,12 @@ test("R55 C-112.63 COMMITMENT_AS_HEARD and C-112.64 COMMITMENT_OWN_LETTER transl
 });
 
 test("R55 the control: every other row of the module keeps its own translation (the rest of the refusals' words are the generic fold's, N1116), none of them the two words", () => {
-  const others = Object.keys(STANDARDS_CHECKS).filter((c) => !RE_WORDED.includes(c));
+  const others = Object.entries(STANDARDS_CHECKS).filter(([c]) => !RE_WORDED.some((r) => r === c));
   assert.ok(others.length > 50, "the family's other rows");
-  for (const code of others) {
-    assert.ok(!Object.values(REFUSAL_WORDS).includes(STANDARDS_CHECKS[code].translation), code);
-    assert.match(STANDARDS_CHECKS[code].translation, /\S/, code);
+  for (const [code, row] of others) {
+    assert.ok(row.translation !== undefined, code);
+    assert.ok(!Object.values(REFUSAL_WORDS).includes(row.translation), code);
+    assert.match(row.translation, /\S/, code);
   }
   assert.throws(() => WORD("refusal.NO_SUCH_STANDARD_ROW_NOBODY_REGISTERED"), /UNKNOWN_WORD/);
 });

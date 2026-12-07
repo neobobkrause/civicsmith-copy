@@ -13,7 +13,9 @@ function world() {
   w.member("dave");
   const P = w.project("Harbour permits", "bob");
   const Q = w.project("Another project", "bob");
-  for (const [proj, who] of [[P, "carol"]]) {
+  /** @type {[string, string][]} */
+  const joins = [[P, "carol"]];
+  for (const [proj, who] of joins) {
     const inv = w.membership.projectInvite({ projectId: proj, handle: `h_${who}`, by: "bob", viewer: V("bob") });
     assert.equal(inv.ok, true, JSON.stringify(inv).slice(0, 300));
     assert.equal(w.membership.projectJoin({ projectId: proj, by: who, viewer: V(who) }).ok, true);
@@ -21,14 +23,16 @@ function world() {
   return { w, P, Q };
 }
 
+/** @param {{readonly [field: string]: unknown}} extra */
 const propose = (w, extra) => w.s.standardPropose({ cite: BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", why: "It governs permits.", proposer: V("carol"),
                                                     viewer: V("carol"), ...extra });
 
 /* the refusal membership answers a read naming a project the viewer does not see whole */
+/** @param {{readonly ok: boolean, readonly reason?: unknown, readonly check?: unknown, readonly project?: unknown}} r @param {"NO_SUCH_PROJECT" | "PROJECT_SEEN_NOT_A_PARTICIPANT"} code @param {string | null} project */
 function unseenProject(r, code, project) {
   assert.equal(r.ok, false);
   assert.equal(r.reason, code, JSON.stringify(r).slice(0, 300));
-  assert.equal(r.check, (MEMBERSHIP_CHECKS[code] || PROJECT_VISIBILITY_CHECKS[code]).check);
+  assert.equal(r.check, (code === "PROJECT_SEEN_NOT_A_PARTICIPANT" ? PROJECT_VISIBILITY_CHECKS[code] : MEMBERSHIP_CHECKS[code]).check);
   assert.equal(r.project, project);
 }
 
@@ -168,6 +172,7 @@ test("R57 an adoption whose standard the viewer may not read (R37) is answered a
 
 test("R57 a page is at most limit (default 50, clamped 1 to 200), truncated by reading one past, after an id continuing it; an after naming no proposal of the project is the required-argument refusal naming after", () => {
   const { w, P } = world();
+  /** @type {unknown[]} */
   const ids = [];
   for (let i = 0; i < 5; i++) {
     w.clock.now = `2026-10-0${i + 1}T10:00:00.000Z`;
