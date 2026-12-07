@@ -23,10 +23,11 @@ import { inquiryOf } from "../inquiry/index.mjs";
 import { basisVersionsOf, PROJECT_QUESTIONS_MAX } from "../basis-versions/index.mjs";
 import { parseFrontmatter } from "../record-grammar/index.mjs";
 import { word, localize } from "../setup-words/index.mjs";
-/** @import { RecordCore, Row, SqlHandle, SqlValue } from "../record-core/index.mjs" */
+/** @import { RecordCore, Row, SqlHandle, SqlValue, InlineFile, BlobFile } from "../record-core/index.mjs" */
 /** @import { Membership, NoSuchProjectRefusal, ExistenceRefusal } from "../membership/index.mjs" */
 /** @import { Inquiry, InquiryHost } from "../inquiry/index.mjs" */
-/** @import { BasisVersions, BasisVersionsHost } from "../basis-versions/index.mjs" */
+/** @import { BasisVersions, BasisVersionsHost, ConcludedRecordEntry } from "../basis-versions/index.mjs" */
+/** @import { BasisAnswer } from "../leg-earning/index.mjs" */
 /** @import { FrontMap } from "../record-grammar/frontmatter.mjs" */
 
 /** The host this module is reached on (K61): what each provider it reaches through its factory accepts.
@@ -49,9 +50,10 @@ import { word, localize } from "../setup-words/index.mjs";
  *  @typedef {{question: string} | {case: CaseId, edition: number} | {closed_reason: string}} StageEarned */
 /** R4: what a computed stage not reached needs, each condition with how much of it the record has now.
  *  @typedef {{any_of: Array<{condition: string, have: number}>}} StageNeeds */
-/** R4: one stage of `stages`. `recorded` only on `closed`, when a close is recorded without a recognised reason.
- *  @typedef {{stage: string, reached: boolean | null, earned: StageEarned | null, since: string | null,
- *            needs: StageNeeds | null, why: string, recorded?: string | null}} StageEntry */
+/** R4: one stage of `stages`. @typedef {{stage: string, reached: boolean | null, earned: StageEarned | null,
+ *  since: string | null, needs: StageNeeds | null, why: string}} StageParts */
+/** R4: one stage of `stages`; `recorded` only on `closed`, when a close is recorded without a recognised reason.
+ *  @typedef {StageParts | (StageParts & {recorded: string | null})} StageEntry */
 /** R2: the held questions read. @typedef {{read: number, with_legs: number, concluded: number, truncated: boolean}} QuestionCounts */
 /** R2: the rule that decided and the question or case edition that met it.
  *  @typedef {{rule: string, question: string | null, case: CaseId | null, edition: number | null}} StageBasis */
@@ -60,12 +62,15 @@ import { word, localize } from "../setup-words/index.mjs";
  *  distributed: Rung}} Rungs */
 /** R3: one work product: a case the project owns (its `case` as publication's `cases` holds it).
  *  @typedef {{case: CaseId, readiness: string, editions: number, latest_edition: number | null, rungs: Rungs}} WorkProduct */
-/** R1–R4: the answer for a project at FULL sight. `at_least` and `detail` only when `stage` is `undetermined`
- *  (`detail` alone when the project's document or its cases could not be read).
+/** R1–R4: the parts of every answer at FULL sight.
  *  @typedef {{ok: true, project: string, stage: string, closed_reason: string | null, questions: QuestionCounts,
  *            published_editions: number | null, work_products: WorkProduct[], work_products_limit: number,
- *            work_products_truncated: boolean, readiness: string, basis: StageBasis | null, at_least?: string,
- *            detail?: string, stages: StageEntry[]}} ProjectStageAnswer */
+ *            work_products_truncated: boolean, readiness: string, basis: StageBasis | null,
+ *            stages: StageEntry[]}} StageAnswerParts */
+/** R1–R4: the answer for a project at FULL sight: decided; undetermined with what was established (`at_least`) and why
+ *  (`detail`); or, where the project's document or its cases could not be read, undetermined with `detail` alone.
+ *  @typedef {StageAnswerParts | (StageAnswerParts & {detail: string})
+ *          | (StageAnswerParts & {at_least: string, detail: string})} ProjectStageAnswer */
 /** R1–R3: the answer at FULL sight before its stage is decided; `stage` is set by every answer made from it.
  *  @typedef {{ok: true, project: string, stage: null, closed_reason: null, questions: QuestionCounts,
  *            published_editions: number, work_products: WorkProduct[], work_products_limit: number,
@@ -118,7 +123,7 @@ export const STAGE_SENTENCES = Object.freeze({
 });
 /** R4: one of STAGE_SENTENCES' fixed sentences, its counts filled from `n`.
  *  @param {StageSentenceName} name @param {StageCounts | {}} [n] @returns {string} */
-export const stageSentence = (name, n = {}) => word(STAGE_SENTENCES[name], n);
+export const stageSentence = (name, n = {}) => word(STAGE_SENTENCES[name], { ...n });
 /* R4: a stage's fixed sentence, by whether it is reached and what earned it. */
 /** @param {ComputedStage} stage @param {boolean} reached @param {StageEarned | null} earned @param {StageCounts} n
  *  @returns {string} */
@@ -178,8 +183,11 @@ export class ProjectStage {
 
   /** @param {ProjectStageParts} parts */
   constructor({ storage, record, membership, host, inquiry = null, basisVersions = null }) {
+    /** @type {SqlHandle} */
     this.sql = storage.sql;
+    /** @type {RecordCore} */
     this.record = record;
+    /** @type {Membership} */
     this.membership = membership;
     this.#deps = { host, inquiry, basisVersions };
   }
@@ -198,6 +206,7 @@ export class ProjectStage {
   /* A live file's inline text as `{content}` (record-core R13), or null when it is not held inline. */
   /** @param {string} bundleId @param {string} path @returns {{content: string} | null} */
   #fileText(bundleId, path) {
+    /** @type {InlineFile | BlobFile | null} */
     let f = null;
     try { f = this.record.readFile(bundleId, path); } catch { f = null; }
     return f && "text" in f && typeof f.text === "string" ? { content: f.text } : null;
@@ -215,12 +224,14 @@ export class ProjectStage {
     const pid = str(project);
     if (!pid) return { ok: false, reason: "NO_ID",
                        detail: localize("project-stage.index.names_a_project", "projectStage names a project") };
+    /** @type {Row | null} */
     let row = null;
     try { row = this.#one(`SELECT object_type FROM bundles WHERE bundle_id=?`, pid); } catch { row = null; }
     if (!row || row.object_type !== "project") return noSuchProject(pid);
     let sight = "none";
     try { sight = this.membership.sight(pid, viewer); } catch { sight = "none"; }
     if (sight === "existence") {
+      /** @type {ExistenceRefusal<string> | null} */
       let seen = null;
       try { seen = this.membership.existenceAct(pid, viewer); } catch { seen = null; }
       return seen || noSuchProject(pid);
@@ -356,7 +367,7 @@ export class ProjectStage {
       return { stage, reached, earned: null, since: null, needs: stage === "forming" ? null : stageNeeds(stage, n),
                why: stageWhy(stage, false, null, n) };
     });
-    /** @type {StageEntry} */
+    /** @type {StageParts} */
     let closedStage;
     if (closedReason !== null)
       closedStage = { stage: "closed", reached: true, earned: { closed_reason: closedReason },
@@ -366,9 +377,13 @@ export class ProjectStage {
     else
       closedStage = { stage: "closed", reached: false, earned: null, since: null, needs: null,
                       why: stageSentence(closeRecorded ? "closed_unrecognised" : "closed_not_recorded") };
+    /** @type {StageEntry[]} */
+    const all = [...computedStages];
     if (closeRecorded && !closed)
-      closedStage.recorded = fm.closed_reason == null ? null : String(fm.closed_reason).slice(0, CLOSED_RECORDED_MAX);
-    return [...computedStages, closedStage];
+      all.push({ ...closedStage,
+                 recorded: fm.closed_reason == null ? null : String(fm.closed_reason).slice(0, CLOSED_RECORDED_MAX) });
+    else all.push(closedStage);
+    return all;
   }
 
   /* R4: the four stages when the project's own document, or the cases it owns, could not be read: every stage is then
@@ -385,6 +400,7 @@ export class ProjectStage {
     /** @type {unknown[]} */
     const at = [];
     for (const id of ids) {
+      /** @type {BasisAnswer | null} */
       let b = null;
       try { b = this.inquiry.basisFor(id); } catch { b = null; }
       if (b && b.ok && Array.isArray(b.legs)) for (const l of b.legs) at.push(l && l.at);
@@ -395,6 +411,7 @@ export class ProjectStage {
   /* R4: the instant of the project's current conclusion of one held question (basis-versions R22 `conclusionOf`). */
   /** @param {string} pid @param {string} id @param {unknown} viewer @returns {string | null} */
   #conclusionInstant(pid, id, viewer) {
+    /** @type {ConcludedRecordEntry | null} */
     let c = null;
     try { c = this.basisVersions.conclusionOf(pid, id, viewer); } catch { c = null; }
     return c ? earliestInstant([c.at]) : null;

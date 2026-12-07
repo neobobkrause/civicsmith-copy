@@ -18,6 +18,10 @@ const CONCLUDED = { state: "concluded", extra: ['conclusion: "It is so."', 'fals
 
 /* A project's document: its own title and state, the questions it cites (`severed` marks a severed citation) and its
    conclusion record (`conclusions` rows as basis-versions reads them). */
+/** @typedef {{state?: string, closedReason?: string | null, cites?: string[], severed?: string[],
+ *            conclusions?: Array<{inquiry: string, act?: string, at?: string}>,
+ *            history?: Array<{at: string, from: string, to: string}>}} ProjDocOpts */
+/** @param {string} title @param {ProjDocOpts} [opts] @returns {string} */
 function projDoc(title, { state = "forming", closedReason = null, cites = [], severed = [], conclusions = [], history = [] } = {}) {
   const refs = [...cites.map((t) => ({ t, s: "confirmed" })), ...severed.map((t) => ({ t, s: "severed" }))];
   return ["---", "object_type: project", "schema: project@1", `title: "${title}"`, `current_state: ${state}`,
@@ -41,6 +45,7 @@ function setup() {
   w.member("bob");
   const proj = w.project("Parks", "olive");
   /* written by its owner, as a reopening must be (K362) */
+  /** @param {ProjDocOpts} [opts] */
   const write = (opts) => {
     const r = w.promotion.promote({ bundleId: proj, base: w.head(proj), snapKey: `s${++n}`, author: V("olive"), actorMemberId: "olive",
       files: [{ path: "bundle.md", text: projDoc("Parks", opts) }], meta: { object_type: "project" } });
@@ -50,6 +55,7 @@ function setup() {
   /* A legacy state word (`investigating`, `matured`) held in the project's stored document, as a record written before
      record-grammar R35's form (b) holds it: no act writes one now (only `forming → closed`, `closed → forming` and a
      legacy word's `→ closed` are declared), so it is set in the rows, beside whatever the last write recorded. */
+  /** @param {string} state */
   const legacy = (state) => {
     const f = w.rows(`SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, proj)[0];
     assert.match(f.content, /\ncurrent_state: \w+\n/);
@@ -459,7 +465,7 @@ test("R4 R2 R7 a failed question read still asks rule 2's ratified half: a ratif
   const real = w.basisVersions.projectQuestions.bind(w.basisVersions);
   let calls = 0;
   /* the first page reads, the second throws */
-  const held = mock.method(w.basisVersions, "projectQuestions", (a) => {
+  const held = mock.method(w.basisVersions, "projectQuestions", /** @param {{project?: unknown, after?: unknown, limit?: unknown}} [a] */ (a) => {
     if (calls++ % 2) throw new Error(word("case-disclosures.why.read_failed"));
     return { ...real(a), cursor: Q1 };
   });
@@ -530,6 +536,7 @@ test("R4 R9 fixed text: every `why` is one of the module's fixed sentences with 
     const text = stageSentence(name, { read: "#", with_legs: "#", concluded: "#", editions: "#" });
     return new RegExp(`^${text.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/#/g, "\\d+")}$`);
   });
+  /** @type {Array<[string, string]>} */
   const whys = [];
   const take = () => { const s = stage(); for (const x of s.stages) whys.push([x.why, s.detail]); };
   take();
