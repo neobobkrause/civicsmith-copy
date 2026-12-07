@@ -100,6 +100,7 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
 /** @import { InstrumentKeyAnswer } from './instrument.mjs' */
 /** @import { HeldDetail, ReleaseBy, ForceSaid } from './words.mjs' */
 /** @import { StandardsRefusal } from './checks.mjs' */
+/** @import { OwnerRegistration, NeighboursArgs } from '../connection-grammar/index.mjs' */
 
 /** A refusal this module answers from its own catalogue (`./checks.mjs` `refusal`, DEC-49): `ok` false, its code, the
  *  row's check and translation, and a detail; a caller's own fields beside them are not stated.
@@ -265,13 +266,15 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
  * The copy as a declaration holds it (R19, R36): the declared or the source's copy status, the source's, whether one
  * was declared, and what the copy says of itself.
  * @typedef {Object} CopyAnswer
- * @property {unknown} copy
+ * @property {string} copy
  * @property {string} source_copy
  * @property {boolean} declared
  * @property {string} [says]
- * @property {{says: unknown, extent: string}} [claimed]
+ * @property {{says: string, extent: string}} [claimed]
  * @property {string} [claim_differs]
  */
+/** The copy as R19 reads it, before R36's check of the declared form (`#copyFields`): the declared copy as given.
+ *  @typedef {{copy: unknown, source_copy: string, declared: boolean, says?: string}} DeclaredCopy */
 /**
  * What R1's checks have settled when T35's fields are asked (R33, R36–R42, R47).
  * @typedef {Object} DeclareBase
@@ -282,7 +285,7 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
  * @property {Period} period
  * @property {string | null} supersedes
  * @property {unknown} viewer
- * @property {CopyAnswer} copy
+ * @property {DeclaredCopy} copy
  */
 /** An override a declaration names (R38). @typedef {{target: string, portion: string, until: OverrideUntil}} Override */
 /**
@@ -1129,8 +1132,9 @@ export class Standards {
       /* END DEC-49 REGION is-copy-claim-cited */
       claimed = { says: c.says, extent: ext };
     }
+    /* R36's check above leaves the declared copy one of COPY_STATES, or none declared and so the source's */
     /** @type {CopyAnswer} */
-    const copy = { ...f.copy };
+    const copy = { ...f.copy, copy: typeof a.copy === "string" ? a.copy : f.copy.source_copy };
     if (claimed) {
       copy.claimed = claimed;
       if (claimed.says !== copy.copy)
@@ -1430,7 +1434,7 @@ export class Standards {
     const sourceCopyIs = m ? sourceCopy(view, m.entry) : "undetermined";
     /* R36: the declared copy's form is asked in R36's place (#copyFields), after the family (R1's order) */
     const copy = a.copy ?? sourceCopyIs;
-    /** @type {CopyAnswer} */
+    /** @type {DeclaredCopy} */
     const copyAnswer = { copy, source_copy: sourceCopyIs, declared: a.copy != null,
                          ...(a.copy != null && a.copy !== sourceCopyIs
                            ? { says: word("standards.says.recorded_declared_matched_source", { source_copy_is: String(sourceCopyIs) }) } : {}) };
@@ -3593,9 +3597,9 @@ function ownerRead(a) {
     : { refused: "OWNER_HOST_AMBIGUOUS", why: word("standards.why.standards_instances_held", { constructed: String(constructed) }) };
 }
 /** R48: the owner's registration (`connection-grammar` R2), over an instance, for a registry a caller holds. */
-/** @param {unknown} s */
+/** @param {Standards} s @returns {OwnerRegistration} */
 export const connectionOwnerOf = (s) => ({ owner: CONNECTION_OWNER, kinds: CONNECTION_KINDS.map((k) => ({ ...k })),
-                                          neighbours: (a) => s.neighbours(a) });
+                                          neighbours: (/** @type {NeighboursArgs} */ a) => s.neighbours(a) });
 /* R48: registered once at load as the connection owner `standards` of law-relations' kinds. */
 registerOwner({ owner: CONNECTION_OWNER, kinds: CONNECTION_KINDS.map((k) => ({ ...k })),
   neighbours: ownerRead });
