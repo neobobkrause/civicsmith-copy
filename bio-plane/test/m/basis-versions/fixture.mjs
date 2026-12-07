@@ -17,7 +17,14 @@ import { connectionsOf } from "../../../src/connections/index.mjs";
 import { retrievalOf } from "../../../src/retrieval/index.mjs";
 import { basisVersionsOf } from "../../../src/basis-versions/index.mjs";
 import { readingSourceJson, readingOccurrenceKey } from "../../../src/textchain.mjs";
-/** @import { RecordCore, Row, SqlValue } from "../../../src/record-core/index.mjs" */
+/** @import { RecordCore, Row, SqlValue, InlineFile, BlobFile, BundleHead } from "../../../src/record-core/index.mjs" */
+/** @import { Storage as ProvenanceStorage } from "../../../src/provenance/index.mjs" */
+/** @import { ContentHost } from "../../../src/content/index.mjs" */
+/** @import { EntitiesHost } from "../../../src/entities/index.mjs" */
+/** @import { Deps as ConnectionsDeps } from "../../../src/connections/index.mjs" */
+/** @import { ExtractionContext } from "../../../src/extraction/index.mjs" */
+/** @import { RetrievalHost, ObservationReads } from "../../../src/retrieval/index.mjs" */
+/** @import { BasisVersionsHost } from "../../../src/basis-versions/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
 /** @import { PromoteAnswer, ReopenArgs, ReopenAnswer, FactAnswer } from "../../../src/promotion/index.mjs" */
 /** @import { ProvenanceService } from "../../../src/provenance/index.mjs" */
@@ -34,7 +41,7 @@ import { readingSourceJson, readingOccurrenceKey } from "../../../src/textchain.
  *  It is not a Durable Object's state: it holds no `storage`.
  *  @typedef {{db: DatabaseSync, sql: FixtureSql, transactionSync: <T>(fn: () => T) => T, storage?: undefined}} FixtureStorage */
 /** The Durable Object's state the world's modules are made for: its storage, and no other facility of a Durable Object's.
- *  @typedef {{storage: FixtureStorage, blockConcurrencyWhile?: undefined, waitUntil?: undefined}} FixtureHost */
+ *  @typedef {{storage: FixtureStorage, blockConcurrencyWhile?: undefined}} FixtureHost */
 /** The one step of `LAYER`, a chain read from a text layer. @typedef {{readonly step: "layer", readonly tier: number, readonly container: string,
  *  readonly cap: null, readonly measured_by: null, readonly calibration: null}} LayerStep */
 /** What a test states of a capture's reading (extraction R30's answer, member by member), over the fixture's defaults.
@@ -153,22 +160,30 @@ export function world({ now = "2026-09-28T01:00:00Z", caseMemberFact = true, wit
   const facts = { caseMember: new Set() };
   promotion.registerFact("producingGroup", "instance-setup", () => "test-group");
   if (caseMemberFact) promotion.registerFact("caseMember", "publication", (id) => typeof id === "string" && facts.caseMember.has(id));
-  const prov = provenanceOf(host, { record, membership, promotion, now: () => clock.now });
+  /* The fixture's one host is each provider's host at once: its SQL answers node:sqlite's rows (record-core's Row, whose
+     SqlValue holds a BLOB's Uint8Array), which each provider below states with its own, narrower host kind; the same
+     object is handed to every factory, so it is stated as the kind each one names. */
+  const prov = provenanceOf(/** @type {{storage: ProvenanceStorage}} */ (host), { record, membership, promotion, now: () => clock.now });
   prov.migrate();
-  const realEx = extractionOf(host, { record, membership, calibration: { onCalibration() { return { ok: true }; } } });
+  const realEx = extractionOf(/** @type {ExtractionContext} */ (host), { record, membership, calibration: { onCalibration() { return { ok: true }; } } });
   realEx.migrate();
   /** @type {{[captureSha: string]: ReadingFacts}} */
   const readings = {};
-  const content = contentOf(host, { record, membership, provenance: prov, now: () => clock.now,
+  const content = contentOf(/** @type {ContentHost} */ (host), { record, membership, provenance: prov, now: () => clock.now,
     extraction: { readingOf: (s) => (readings[s] ? { reading: {}, chain: LAYER, pageCount: 50, containerExtent: undefined,
                                                    textContainer: null, captureFormat: null, ...readings[s] } : null),
                   unitsOf: () => ({ units: [], state: null }), capturesReadFor: () => [], onReading: () => ({ ok: true }) } });
   content.migrate();
   const capture = {};   /* connections' link projection is not driven here */
-  const entities = entitiesOf(host, { record, membership, provenance: prov, now: () => clock.now });
+  const entities = entitiesOf(/** @type {EntitiesHost} */ (host), { record, membership, provenance: prov, now: () => clock.now });
   entities.migrate();
-  const k = connectionsOf(host, { record, membership, promotion, content, capture, entities, now: () => clock.now,
-    extraction: { onReading: () => ({ ok: true }), pdfStructure: async () => ({ status: 404, body: {} }) } });
+  /* connections' Deps states its own narrower kinds for the real record, promotion, content and entities (each the real
+     module, as the plane hands it; promotion's registerStep is stated differently there, so no direct statement
+     overlaps), and a capture with `resolveLinks`; the capture here is deliberately empty (the link projection is not
+     driven). The deps, unchanged, are stated as connections' Deps. */
+  const k = connectionsOf(host, /** @type {ConnectionsDeps} */ (/** @type {unknown} */ ({ record, membership, promotion,
+    content, capture, entities, now: () => clock.now,
+    extraction: { onReading: () => ({ ok: true }), pdfStructure: async () => ({ status: 404, body: {} }) } })));
   k.migrate();
   /* inquiry's table and services, as the test controls them */
   st.db.exec(`CREATE TABLE IF NOT EXISTS inquiry_basis (bundle_id TEXT NOT NULL, ord INTEGER NOT NULL, target_id TEXT NOT NULL)`);
@@ -199,7 +214,8 @@ export function world({ now = "2026-09-28T01:00:00Z", caseMemberFact = true, wit
   /* With `withRetrieval`, the real retrieval, handed to the factory as the plane's host hands it (R42); the observation
      log's rows are not read by the single-bundle projection, so its reader is an empty one. */
   const retrieval = withRetrieval
-    ? retrievalOf(host, { record, membership, promotion, extraction: realEx, observation: {}, now: () => Date.parse(clock.now) })
+    ? retrievalOf(/** @type {RetrievalHost} */ (host), { record, membership, promotion, extraction: realEx, /* retrieval's ObservationReads: deliberately empty, as the single-bundle projection reads none of it */
+                     observation: /** @type {ObservationReads} */ ({}), now: () => Date.parse(clock.now) })
     : null;
   if (retrieval) retrieval.migrate();
   /* `acceptedWork`: accepted-work's leg check (its R3) as the test controls it; absent, accepted-work's own. `bias`:
@@ -209,7 +225,8 @@ export function world({ now = "2026-09-28T01:00:00Z", caseMemberFact = true, wit
   /* each present one added after `now`, in this order, as spreading it there did */
   if (acceptedWork) deps.acceptedWork = acceptedWork;
   if (bias) deps.bias = bias;
-  const bv = basisVersionsOf(host, deps);
+  /* the fixture's host stated as this module's BasisVersionsHost (content's and bias's host kinds; see above) */
+  const bv = basisVersionsOf(/** @type {BasisVersionsHost} */ (host), deps);
   bv.migrate();
   let n = 0;
   /** @type {World} */
@@ -246,11 +263,12 @@ export function world({ now = "2026-09-28T01:00:00Z", caseMemberFact = true, wit
     revise(id, text, { author = V("alice"), type = "inquiry" } = {}) {
       /** @type {RevisedFile[]} */
       const files = [{ path: "bundle.md", text }];
-      for (const p of record.livePaths(id)) if (p !== "bundle.md") {
-        const f = record.readFile(id, p);
+      /* a revision is of a held bundle: record-core answers its paths, each file and its head (null only when not held) */
+      for (const p of /** @type {string[]} */ (record.livePaths(id))) if (p !== "bundle.md") {
+        const f = /** @type {InlineFile | BlobFile} */ (record.readFile(id, p));
         files.push("text" in f ? { path: p, text: f.text } : { path: p, blobSha: f.blobSha, bytes: f.bytes });
       }
-      return promotion.promote({ bundleId: id, base: record.head(id).bundleSha, snapKey: `k${++n}`, author, files,
+      return promotion.promote({ bundleId: id, base: /** @type {BundleHead} */ (record.head(id)).bundleSha, snapKey: `k${++n}`, author, files,
                                  meta: { object_type: type } });
     },
     /** A project, owned (and so joined) by `owner`, citing `cites` (inquiry ids); `severed` ones marked so. */
