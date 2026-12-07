@@ -440,6 +440,7 @@ const isTable = (v) => plain(v) && isList(v.fields);
  *  @typedef {{ withheld: true, evidence: null, says: string } | (EvidenceItem & { evidence: EvidenceItem, when?: { value: string, precision: string, zone: string } })} OccurrenceEvidence */
 /** R20: a roster row, by person key, with the table it is read from. @typedef {{ person_key: string, post?: string, period?: string, table: string, row: number }} RosterRow */
 /** R20: what `rosterRows` answers. @typedef {{ rows: RosterRow[], tables: string[], not_read: GivenRecord[], why?: string, level?: string, says?: string }} RosterAnswer */
+/** R33: what `applicationRecipes` answers: the recipes of application, as data. @typedef {{ ok: true, recipes: typeof APPLICATION_RECIPES, says: string }} ApplicationRecipesAnswer */
 /** R22: a shipped pattern (`./patterns.mjs`): its name, version, label, denominator and method. @typedef {{ readonly pattern: string, readonly version: number,
  *    readonly label: string, readonly denominator: string, readonly method: string }} PatternDecl */
 /** R22: one result a pattern found (`./patterns.mjs`). @typedef {{ subject?: Given, value: Given, rests_on?: Given, denominator?: Given, derivation: Given }} PatternFinding */
@@ -468,7 +469,7 @@ const isTable = (v) => plain(v) && isList(v.fields);
  *    calculationcreate: () => Promise<CreateAnswer>, calculationevaluate: () => Promise<EvaluateAnswer>, calculationaccept: () => Promise<AcceptAnswer>,
  *    calculation: () => Promise<ReadAnswer>, calculationdraw: () => DrawActAnswer, spotcheckvisit: () => RecordVisitAnswer, spotcheck: () => SpotCheckAnswer,
  *    recordset: () => Promise<FreezeSetAnswer>, usesfreeze: () => Promise<FreezeUsesAnswer>,
- *    applicationrecipes: () => { ok: true, recipes: typeof APPLICATION_RECIPES, says: string }, patterns: () => Promise<PatternResultsAnswer>,
+ *    applicationrecipes: () => ApplicationRecipesAnswer, patterns: () => Promise<PatternResultsAnswer>,
  *    patterngate: () => Promise<PatternGateAnswer>, patternswitch: () => SwitchPatternAnswer }} CalculationsOps */
 /** R42: an op this module declares beside its ops map: who may send it, whether it writes, its weight, its words and the fields its arm reads.
  *  @typedef {{ readonly classes: readonly string[], readonly machineClasses?: readonly string[], readonly mutating: boolean, readonly weight: string,
@@ -483,16 +484,21 @@ export { PATTERNS, GATE_MAX_RATE } from "./patterns.mjs";
 export { USES_FIELDS, USES_HEADER, TIES, NONE_HELD, APPLICATION_RECIPES, APPLICATION_KINDS, foldReason } from "./application.mjs";
 
 /** R4: the kinds of calculation. */
+/** @type {readonly string[]} */
 export const CALCULATION_KINDS = Object.freeze(["count", "total", "share", "ratio", "difference", "comparison", "span",
   "unit_cost", "budget_against_actuals", "ranking", "estimate", ...APPLICATION_KINDS]);
 /** R8: a calculation's recompute status. */
+/** @type {readonly string[]} */
 export const RECOMPUTE_STATES = Object.freeze(["unchecked", "agrees", "differs", "stale"]);
 /** R14: the machine's stamp on the money facts the ingest writer records at a member's request (DEC-52). */
+/** @type {string} */
 export const INGEST_STAMP = "class:daemon";
 /** R14 (K1573): the method a machine-written money fact names, money R3's "a figure read by a machine carries that method". */
+/** @type {string} */
 export const INGEST_METHOD = "table_binding";
 /** R9 (N676, K1799): the engine named for a value a spreadsheet file computed, when the file records none (office-readers
  *  reads no application), and the engines whose agreement is recorded as measured: none yet. */
+/** @type {string} */
 export const FILE_ENGINE = word("calculations.file_spreadsheet_program");
 /** @type {readonly string[]} */
 export const MEASURED_ENGINES = Object.freeze([]);
@@ -500,18 +506,25 @@ export const MEASURED_ENGINES = Object.freeze([]);
  *  `content.cellsAt`): an explicit undetermined engine, never null. */
 const UNDETERMINED_ENGINE = Object.freeze({ name: "undetermined", version: null });
 /** R9: the derivation step a third-party engine's value takes (K1447 (ii); strength R36). */
+/** @type {string} */
 export const ENGINE_STEP = "third-party engine";
 /** R32: the most uses one frozen table holds (R1's cell bound over its sixteen columns). */
+/** @type {number} */
 export const USES_MAX = Math.floor(TABLE_MAX_CELLS / USES_FIELDS.length);
 /** R11: the cause each listener is told. */
+/** @type {string} */
 export const INPUT_CHANGED = "calculation_input_changed";
 /** R18 (T36): the most characters a draw's question holds. */
+/** @type {number} */
 export const QUESTION_MAX = 2000;
 /** R38: a visit's finding against its draw's question. */
+/** @type {readonly string[]} */
 export const VISIT_FINDINGS = Object.freeze(["yes", "no", "could_not_tell"]);
 /** R39: a drawn item's standing over its visits. */
+/** @type {readonly Standing[]} */
 export const STANDINGS = Object.freeze(["yes", "no", "disagree", "could_not_tell", "not_visited"]);
 /** R40: what the interval over visits assumes, stated with every estimate over a draw that carries a question. */
+/** @type {string} */
 export const VISIT_ASSUMPTION = word("calculations.interval_treats_judged");
 /** R40: the canonical table an estimate over visits is computed over, one row per drawn item (R9: its bytes). */
 /** @type {readonly { readonly name: string, readonly type: string }[]} */
@@ -534,23 +547,32 @@ const TABLE_CACHE_CHARS = 24 * 1024 * 1024;   /* the held tables' text kept at h
 /** R14 (G45): a value of an ingest's record (`rows`, `written`, `not_written`) stays in `calc_ingests` while its UTF-8 length is at most
  *  this; above it the column holds the marker `{parts, bytes, count}` and the text is in `calc_ingest_parts`, in chunks of at most
  *  `INGEST_CHUNK` characters (768 KiB of UTF-8), so no bound value passes the platform's single-value limit. */
+/** @type {number} */
 export const INGEST_INLINE_MAX = 524288;
+/** @type {number} */
 export const INGEST_CHUNK = 256 * 1024;
 /** R14: the most characters of an ingest's stated reason (a protective bound; the statement's sum stays under the platform's). */
+/** @type {number} */
 export const INGEST_REASON_MAX = 2000;
 /** R14 (G45): the most rows one act reads, set by measure (the largest count whose act survives the object's memory at the real shape:
  *  100,000 rows survive, 150,000 do not; a protective bound, K1881). Above it the act is refused INGEST_TOO_LARGE before any fact is written. */
+/** @type {number} */
 export const INGEST_ROWS_MAX = 100000;
 /** R14 (G55): the most party resolutions one ingest act keeps (the cache dies with the act; a protective bound on its memory, the act's
  *  heap being the platform's: a payer past it is looked up each time, as before). */
+/** @type {number} */
 export const INGEST_CACHE_MAX = 10000;
 /** R14 (G55, K4562): an act over this many rows is ingested in the background, in slices; at or under it the act runs whole and answers whole. */
+/** @type {number} */
 export const INGEST_INLINE_ROWS = 10000;
 /** R14 (G55): one slice judges at most this many rows, or writes at most INGEST_SLICE_FACTS facts, whichever comes first (counts, never time:
  *  the object's clock is frozen). A slice is one transaction. */
+/** @type {number} */
 export const INGEST_SLICE_ROWS = 20000;
+/** @type {number} */
 export const INGEST_SLICE_FACTS = 2000;
 /** R14 (G55): consecutive failed slices after which the ingest is stopped. */
+/** @type {number} */
 export const INGEST_MAX_ATTEMPTS = 3;
 const INGEST_PART_ITEMS = 1000;   /* items in one stored piece of a background ingest's lists */
 const DELIMITER_WINDOW_CHARS = 1 << 20;   /* G64: the head of a CSV source its delimiter is judged from, as the document's own reader judges (csv-reader's window) */
@@ -2563,7 +2585,7 @@ export class Calculations {
   }
 
   /** R11: money's change notice (`money.onFactChanged`), registered at start. */
-  /** @param {MoneyNotice} [notice] */
+  /** @param {MoneyNotice} [notice] @returns {void} */
   moneyChanged({ factId = null, change = null } = {}) {
     if (typeof factId === "string" && factId) this.#stale(factId, change ? `money_${change}` : "money_changed");
   }
@@ -3442,7 +3464,7 @@ export class Calculations {
   }
 
   /** R33: `applicationRecipes()`: the recipes of application, as data, each with its inputs and parameters. */
-  /** @returns {{ ok: true, recipes: typeof APPLICATION_RECIPES, says: string }} */
+  /** @returns {ApplicationRecipesAnswer} */
   applicationRecipes() {
     return { ok: true, recipes: APPLICATION_RECIPES, says: word("calculations.says.instantiated_through_create") };
   }
