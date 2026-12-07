@@ -10,14 +10,14 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { BlockRow, World } from "./fixture.mjs" */
 
 /** A finding of this module's step refusal (`BASIS_VERSION_REFUSED`, R6), as its `check` writes it.
- *  @typedef {{check: string, detail: string, code: string, translation: string | undefined, repairs?: string[]}} StepFinding */
+ *  @typedef {{check: string, detail: string, code: string | undefined, translation: string | undefined, repairs?: string[]}} StepFinding */
 
 const DOC = "INFO-2026-0001-a", Q = "INQ-2026-0001-q";
 /** The findings this module's step refusal carries, as promote relays them; none on any other answer.
  *  @param {PromoteAnswer} r @returns {StepFinding[] | undefined} */
 const findingsOf = (r) => /** @type {StepFinding[] | undefined} */ ("findings" in r ? r.findings : undefined);
-/** @param {PromoteAnswer} r @returns {string[]} */
-const codesOf = (r) => (findingsOf(r) ?? []).map((f) => f.code).filter((c) => c.startsWith("VERSION_NAME"));
+/** @param {PromoteAnswer} r @returns {(string | undefined)[]} */
+const codesOf = (r) => (findingsOf(r) ?? []).map((f) => f.code).filter((c) => (c ?? assert.fail("a finding without a code")).startsWith("VERSION_NAME"));
 
 /** @param {string} name @param {{versions?: BlockRow[]}} [extra] @returns {{w: World, r: PromoteAnswer}} */
 function offer(name, extra = {}) {

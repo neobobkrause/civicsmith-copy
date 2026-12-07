@@ -12,7 +12,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { World, BlockRow } from "./fixture.mjs" */
 
 /** A finding of this module's step refusal (`BASIS_VERSION_REFUSED`, R6), as its `check` writes it.
- *  @typedef {{check: string, detail: string, code: string, translation: string | undefined, repairs?: string[]}} StepFinding */
+ *  @typedef {{check: string, detail: string, code: string | undefined, translation: string | undefined, repairs?: string[]}} StepFinding */
 /** A version's fields `ver` writes over its defaults, and its legs and grounds.
  *  @typedef {{legs?: BlockRow[], grounds?: BlockRow[], claim?: string, relationship?: string, derived_from?: string,
  *             author?: string, regroup_by?: string, regroup_at?: string, regroup_note?: string}} VerFields */
