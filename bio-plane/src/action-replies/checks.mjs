@@ -10,6 +10,14 @@ import { word } from "../setup-words/index.mjs";
    its sentence. `BEARING_REFUSED` keeps its `{item}` for the screen (R9): the row carries the sentence unfilled, and the
    refusal fills it (`#bearingShape`). */
 
+/** One catalogue row: its check number, where it is minted, and its sentence. @typedef {{check: string, where: string, translation: string}} ReplyCheckRow */
+/** This module's rows, by code (family C-150).
+ *  @typedef {{MACHINE_CANNOT_RECORD_BEARING: ReplyCheckRow, BEARING_NOT_RFC: ReplyCheckRow, BEARING_REFUSED: ReplyCheckRow,
+ *    MACHINE_CANNOT_LINK: ReplyCheckRow, AROSE_FROM_NOT_A_RESPONSE: ReplyCheckRow, AROSE_FROM_LINKED: ReplyCheckRow,
+ *    AROSE_FROM_REFUSED: ReplyCheckRow, MACHINE_CANNOT_RECORD_QUOTING: ReplyCheckRow, QUOTING_NOT_RFC: ReplyCheckRow,
+ *    QUOTING_REFUSED: ReplyCheckRow}} ReplyChecks */
+
+/** @type {ReplyChecks} */
 export const ACTION_REPLY_CHECKS = {
   /* R1, R4 (v0.2 rule 1): laying out a reply claim by claim is a member's act; a machine may only propose one. */
   MACHINE_CANNOT_RECORD_BEARING: {

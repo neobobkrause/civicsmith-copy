@@ -2,6 +2,7 @@
  * action's `bundle_id`, append-only but for a proposer's restatement of its own proposal (R1), and declared to
  * record-core's purge at creation. */
 
+/** The tables' DDL, one statement after another. @type {string} */
 export const ACTION_REPLIES_SCHEMA = `
 -- R1: A MEMBER'S LAYOUT OF A REPLY CLAIM BY CLAIM, one row per layout of the
 -- received entry at ord. A later layout appends; none is edited or removed.
@@ -56,10 +57,13 @@ CREATE TABLE IF NOT EXISTS action_reply_quoting (
 CREATE INDEX IF NOT EXISTS action_reply_quoting_entry ON action_reply_quoting(bundle_id, ord, seq);
 `;
 
-/** The tables, each keyed to the action by `bundle_id` (R4; record-core R21). */
+/** The tables, each keyed to the action by `bundle_id` (R4; record-core R21). @type {readonly string[]} */
 export const ACTION_REPLIES_TABLES = Object.freeze(["action_reply_bearings", "action_bearing_proposals", "action_arose_from", "action_reply_quoting"]);
 
-/** Creates the tables; idempotent. */
+/** @import { SqlHandle } from '../record-core/index.mjs' */
+/** Creates the tables; idempotent.
+ *  @param {SqlHandle} sql
+ *  @returns {void} */
 export function migrateActionReplies(sql) {
   const bare = ACTION_REPLIES_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--"))
     .map((l) => l.replace(/\s--.*$/, "")).join("\n");
