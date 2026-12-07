@@ -4,14 +4,14 @@
    change of the list's English reaches an answer with no edit here. Each test names its ids. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import WORDS_READS from "../../../../docs/development/ux-substrate/screens/words-reads.json" with { type: "json" };
 import { hasWord, word as WORD, localize } from "../../../src/setup-words/index.mjs";
 import { WORD_KEYS, say, keysRead } from "../../../src/retrieval/words.mjs";
 import { MEANING_READ_CHECKS, SELECTION_CHECKS, CAPTURE_TEXT_SKIPPED_SAYS } from "../../../src/retrieval/index.mjs";
 import { world, V } from "./fixture.mjs";
 
-const READS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8"))
-  .modules.retrieval.reads;
+/* The design stream's declaration, imported as JSON. */
+const READS = WORDS_READS.modules.retrieval.reads;
 
 test("R10, R16, R19, R20 (plan rule 6): the module's keys are the owner's declared list for retrieval, every one held by the word list; a key outside it is refused, a placeholder with no value is refused", () => {
   assert.deepEqual([...WORD_KEYS].sort(), [...READS].sort());
@@ -41,8 +41,11 @@ test("R16, R27, R13 (plan rule 6): the sentences the module answers are the list
                    "content_cap_undetermined", "content_chain_apply", "content_cap_apply", "leg_asks_record", "sort_field_sort"])
     assert.ok(syntax.includes(WORD(`retrieval.syntax.${k}`)), k);
   assert.ok(syntax.includes(localize("retrieval.index.content_searches_citations", "content: does NOT search the text of the documents -- it searches what has been cited or marked citable in them, so an empty answer is a fact about citation and never about what a document says")), "R13, R14: a sentence no key holds is read through localize");
-  assert.equal(w.retrieval.contentAxis({}).note, WORD("retrieval.note.content_axis_read"));
+  const unasked = w.retrieval.contentAxis({});
+  assert.ok(!unasked.found, "no capture asked is none found");
+  assert.equal(unasked.note, WORD("retrieval.note.content_axis_read"));
   const held = w.retrieval.contentAxis({ captureSha: "f".repeat(64), viewer: V("ann") });
+  assert.ok(!held.found, "a capture the record does not hold is none found");
   assert.equal(held.note, WORD("retrieval.note.record_holds_capture", { content_axis_states: Object.keys(held.vocabulary)[3] }));
   assert.equal(CAPTURE_TEXT_SKIPPED_SAYS, WORD("retrieval.capture_text_skipped_says"));
   const f = w.retrieval.frontier({ level: "document" });
@@ -56,6 +59,7 @@ test("R13, R14 (plan rule 6): the four-level statement's sentences are the list'
   const c = w.cap("a.pdf", "a bytes");
   w.doc("INFO-A", {}, { captures: [c] });
   const ans = w.retrieval.meaningRows({ rows: "passage", q: "passage:zzz", viewer: V("ann") });
+  assert.ok(ans.ok, "the passage arm answers");
   const sc = ans.scope;
   const coverage = WORD("retrieval.text.capture_counted_scope", { captures_counted: sc.captures_counted, searchable: 0, full: 0, part: 0, none: 0,
     never: 0, unread_undet: 1, index_undet: 0, over: "" });
