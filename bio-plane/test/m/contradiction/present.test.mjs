@@ -170,7 +170,7 @@ test("R25: exactly one subject, else C-60.2; each of the six subjects answers th
   w.project("PROJ-2026-0001-a", ["m1"]); w.draws(IQ.a, "PROJ-2026-0001-a");
   const k2 = cand(w, "K2", "record"), k4 = cand(w, "K4", "world");
   for (const on of [null, undefined, {}, { inquiry: "" }, { inquiry: IQ.a, content: CID.a }, "INQ", [IQ.a]])
-    refusedWith(assert, ROWS, w.c.candidatesFor({ on, viewer: M1 }), "CANDIDATES_NO_SUBJECT");
+    refusedWith(assert, ROWS["CANDIDATES_NO_SUBJECT"], w.c.candidatesFor({ on, viewer: M1 }), "CANDIDATES_NO_SUBJECT");
   /* N458: the member reads "record", and the argument keeps its name `bundle` (N71). */
   assert.match(must(w.c.candidatesFor({ on: {}, viewer: M1 }).detail), /a record \(bundle\)/);
   /** @param {unknown} on */
@@ -444,7 +444,7 @@ test("R27, R45: not_shown candidates put no mark; more than 200 referents is C-6
   assert.deepEqual(marks(w, claimRef(IQ.a, "the fee rose")), []);
   assert.equal(TENSIONS_REFERENTS_MAX, 200);
   const many = Array.from({ length: 201 }, (_, i) => ({ ref: `r${i}`, version: "v" }));
-  refusedWith(assert, ROWS, w.c.tensionsOn({ referents: many, viewer: M1 }), "TENSIONS_TOO_MANY");
+  refusedWith(assert, ROWS["TENSIONS_TOO_MANY"], w.c.tensionsOn({ referents: many, viewer: M1 }), "TENSIONS_TOO_MANY");
   assert.equal(referentsOf(w.c.tensionsOn({ referents: many.slice(0, 200), viewer: M1 })).length, 200);
   assert.doesNotThrow(() => w.c.tensionsOn({ referents: [null, 3, {}, "x"], viewer: M1 }));
   assert.deepEqual(w.c.tensionsOn({ referents: "x", viewer: M1 }).referents, []);
@@ -525,8 +525,8 @@ test("R28: the facts on each coordinate, each the record's and never machine wor
   assert.match(must("why" in date ? date.why : undefined), /states no document date/);
   assert.deepEqual(must(k2.facts.find((x) => x.fact === "resolved_entities")).a, ["E1"]);
   for (const candidate of [null, "", "nope", sha("x")])
-    refusedWith(assert, ROWS, w.c.contextFacts({ candidate, viewer: M1 }), "NO_SUCH_CANDIDATE");
-  refusedWith(assert, ROWS, w.c.contextFacts({ candidate: cand(w, "K1", "world"), viewer: null }), "NO_SUCH_CANDIDATE");
+    refusedWith(assert, ROWS["NO_SUCH_CANDIDATE"], w.c.contextFacts({ candidate, viewer: M1 }), "NO_SUCH_CANDIDATE");
+  refusedWith(assert, ROWS["NO_SUCH_CANDIDATE"], w.c.contextFacts({ candidate: cand(w, "K1", "world"), viewer: null }), "NO_SUCH_CANDIDATE");
 });
 
 test("R29: a case pinning a finding at its bytes discloses each standing duty on what it holds one level deep, with depth 1; resolved ones but irreconcilable are not", () => {
@@ -615,7 +615,7 @@ test("R42: state, weight and marks are derived at the read; the tables hold only
 test("R43: a duty is never dismissed and leaves only by resolution; a lead becomes no duty without a member's act", () => {
   const w = seeded();
   const duty = cand(w, "K2", "record");
-  refusedWith(assert, ROWS, w.c.dismiss({ candidate: duty, reason: "not_same_matter", viewer: M1, author: M1 }), "RECORD_CANNOT_BE_DISMISSED");
+  refusedWith(assert, ROWS["RECORD_CANNOT_BE_DISMISSED"], w.c.dismiss({ candidate: duty, reason: "not_same_matter", viewer: M1, author: M1 }), "RECORD_CANNOT_BE_DISMISSED");
   w.c.clarify({ candidate: duty, choice: "differs", coordinates: ["scope"], explanation: "x", viewer: M1, author: M1 });
   assert.equal(shown(w, duty).weight, "duty");               /* explained: the duty stays */
   const lead = cand(w, "K4", "world");

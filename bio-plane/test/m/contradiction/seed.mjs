@@ -3,13 +3,9 @@
    inquiry's grammar at promotion. */
 import { world, sha, MACHINE } from "./fixture.mjs";
 /** @import { World, WorldOpts } from "./fixture.mjs" */
-/** What `refusedWith` asserts with: `assert.equal` (node:assert's, strict or not).
- *  @typedef {{ equal(actual: unknown, expected: unknown, message?: string | Error): void }} Asserter */
-/** A catalogue of refusals, by code: each row's check and words (`CONTRADICTION_CANDIDATE_CHECKS` and its kin).
- *  @typedef {{ readonly [code: string]: { readonly check: string, readonly translation: string } }} CheckRows */
-/** An answer `refusedWith` reads: whatever the module answered, read for its refusal's members.
- *  @typedef {{ readonly ok?: unknown, readonly code?: unknown, readonly reason?: unknown, readonly check?: unknown,
- *    readonly translation?: unknown }} Answered */
+/** @import assertStrict from "node:assert/strict" */
+/** What `refusedWith` asserts with: node:assert's own `assert` (the strict one every caller imports).
+ *  @typedef {typeof assertStrict} Asserter */
 /** A coordinate the machine recommends, with its reason (R37). @typedef {{ coordinate?: unknown, reason?: unknown }} Coordinate */
 
 export const RUN = "RUN-2026-0001";
@@ -70,14 +66,16 @@ export function recommend(w, candidate, coordinates, extra = {}) {
 }
 
 /** Assert a refusal carries its code and its row.
- *  @param {Asserter} assert @param {CheckRows} rows @param {Answered} r @param {string} code @returns {void} */
-export function refusedWith(assert, rows, r, code) {
-  assert.equal(r.ok, false, JSON.stringify(r).slice(0, 400));
-  assert.equal(r.code, code, JSON.stringify(r).slice(0, 400));
-  assert.equal(r.reason, code);
-  const row = rows[code];
+ *  @template {object} T
+ *  @param {Asserter} assert @param {{ readonly check: string, readonly translation: string } | undefined} row the
+ *    code's row in its catalogue (`CONTRADICTION_CANDIDATE_CHECKS[code]` and its kin) @param {T} r whatever the module
+ *    answered, read for its refusal's members @param {string} code @returns {void} */
+export function refusedWith(assert, row, r, code) {
+  assert.equal("ok" in r ? r.ok : undefined, false, JSON.stringify(r).slice(0, 400));
+  assert.equal("code" in r ? r.code : undefined, code, JSON.stringify(r).slice(0, 400));
+  assert.equal("reason" in r ? r.reason : undefined, code);
   /* a code the catalogue does not hold fails here, as reading its row always did */
   if (!row) throw new TypeError(`Cannot read properties of undefined (reading 'check')`);
-  assert.equal(r.check, row.check);
-  assert.equal(r.translation, row.translation);
+  assert.equal("check" in r ? r.check : undefined, row.check);
+  assert.equal("translation" in r ? r.translation : undefined, row.translation);
 }

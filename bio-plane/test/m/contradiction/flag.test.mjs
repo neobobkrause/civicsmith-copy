@@ -141,7 +141,7 @@ test("R61 control: an empty reason is refused, writing nothing (FLAG_NO_REASON)"
   const w = flagWorld();
   for (const reason of [undefined, "", "   ", null, 7]) {
     const r = flag(w, { reason });
-    refusedWith(assert, ROWS, r, "FLAG_NO_REASON");
+    refusedWith(assert, ROWS["FLAG_NO_REASON"], r, "FLAG_NO_REASON");
     assert.match(String("detail" in r ? r.detail : undefined), /reason/);
   }
   assert.deepEqual(rowsWritten(w), { candidates: 0, acts: 0 });
@@ -150,7 +150,7 @@ test("R61 control: an empty reason is refused, writing nothing (FLAG_NO_REASON)"
 test("R61 control: a reason over its cap is refused naming the field, writing nothing (WORDS_MALFORMED)", () => {
   const w = flagWorld();
   const r = flag(w, { reason: "x".repeat(TEXT_CAPS.reason + 1) });
-  refusedWith(assert, ROWS, r, "WORDS_MALFORMED");
+  refusedWith(assert, ROWS["WORDS_MALFORMED"], r, "WORDS_MALFORMED");
   assert.equal("field" in r ? r.field : undefined, "reason");
   assert.equal(flag(w, { reason: "x".repeat(TEXT_CAPS.reason) }).ok, true, "at the cap it is held");
   assert.equal(w.count("contradiction_candidates"), 1);
@@ -159,9 +159,9 @@ test("R61 control: a reason over its cap is refused naming the field, writing no
 test("R61 control: the same document twice is refused, writing nothing (FLAG_SAME_DOCUMENT)", () => {
   const w = flagWorld();
   const r = flag(w, { other: { capture: "capN", extent: P.notice4 } });
-  refusedWith(assert, ROWS, r, "FLAG_SAME_DOCUMENT");
+  refusedWith(assert, ROWS["FLAG_SAME_DOCUMENT"], r, "FLAG_SAME_DOCUMENT");
   /* the very same passage twice is the same document too */
-  refusedWith(assert, ROWS, flag(w, { other: HERE }), "FLAG_SAME_DOCUMENT");
+  refusedWith(assert, ROWS["FLAG_SAME_DOCUMENT"], flag(w, { other: HERE }), "FLAG_SAME_DOCUMENT");
   assert.deepEqual(rowsWritten(w), { candidates: 0, acts: 0 });
 });
 
@@ -175,7 +175,7 @@ test("R61 control: a passage that is missing, unheld or not visible to the membe
     flag(w, { other: unheld }), flag(w, { here: { capture: "capZ", extent: P.notice3 } }),
     flag(w, { other: hidden }),
   ];
-  for (const r of answers) refusedWith(assert, ROWS, r, "FLAG_NO_PASSAGE");
+  for (const r of answers) refusedWith(assert, ROWS["FLAG_NO_PASSAGE"], r, "FLAG_NO_PASSAGE");
   /* a hidden passage is answered exactly as one that does not exist: nothing of it is told */
   assert.deepEqual(answers[8], flag(w, { other: unheld }));
   assert.equal(JSON.stringify(answers[8]).includes("capS"), false);
@@ -187,8 +187,8 @@ test("R61 control: a passage that is missing, unheld or not visible to the membe
 
 test("R61 control: a machine credential cannot flag, an empty author is the same refusal, writing nothing (MACHINE_CANNOT_ACT_ON_CANDIDATE)", () => {
   const w = flagWorld();
-  refusedWith(assert, ROWS, flag(w, {}, { viewer: MACHINE, author: "class:ai/tok1" }), "MACHINE_CANNOT_ACT_ON_CANDIDATE");
-  refusedWith(assert, ROWS, flag(w, {}, { viewer: M1, author: "" }), "MACHINE_CANNOT_ACT_ON_CANDIDATE");
+  refusedWith(assert, ROWS["MACHINE_CANNOT_ACT_ON_CANDIDATE"], flag(w, {}, { viewer: MACHINE, author: "class:ai/tok1" }), "MACHINE_CANNOT_ACT_ON_CANDIDATE");
+  refusedWith(assert, ROWS["MACHINE_CANNOT_ACT_ON_CANDIDATE"], flag(w, {}, { viewer: M1, author: "" }), "MACHINE_CANNOT_ACT_ON_CANDIDATE");
   assert.deepEqual(rowsWritten(w), { candidates: 0, acts: 0 });
 });
 
@@ -225,11 +225,11 @@ test("R61 a passage of a reading the viewer may see that no content row holds is
     flag(w, { here: { capture: "capS", extent: P.lease1 } }),
     flag(w, { other: { capture: "capZ", extent: P.lease1 } }),
   ];
-  for (const r of answers) refusedWith(assert, ROWS, r, "FLAG_NO_PASSAGE");
+  for (const r of answers) refusedWith(assert, ROWS["FLAG_NO_PASSAGE"], r, "FLAG_NO_PASSAGE");
   assert.deepEqual(rowsWritten(w), { candidates: 0, acts: 0 });
   assert.equal(w.count("content"), 0, "a refusal mints nothing");
   /* a refusal later in the order (no reason) mints nothing either */
-  refusedWith(assert, ROWS, flag(w, { reason: "" }), "FLAG_NO_REASON");
+  refusedWith(assert, ROWS["FLAG_NO_REASON"], flag(w, { reason: "" }), "FLAG_NO_REASON");
   assert.equal(w.count("content"), 0);
   /* the act itself */
   const r = flag(w);
