@@ -124,7 +124,7 @@ test("M-X1a R20 R5 a council member holding 4,000 votes in the window (the vote'
   assert.ok(!a.fanout_truncated.some((f) => f.kind === "event_voted"));
   assert.ok(log.some((c) => c.node === w.MEMBER && found(c.kinds).includes("event_voted")));
   assert.ok(a.elapsed_ms < a.budget_ms, "within the time budget");
-  if (a.truncated) assert.match(a.why, /visited its bound of 5000 nodes/, "a bound met is the node bound, never the time");
+  if (a.truncated) assert.match(String(a.why), /visited its bound of 5000 nodes/, "a bound met is the node bound, never the time");
   else assert.deepEqual(a.paths.map((p) => p.hops.map((h) => h.id).join(">")), ["chain-1>chain-2>chain-3>chain-4>chain-5>chain-6>chain-7"]);
 });
 

@@ -81,7 +81,7 @@ test("R13 timelineOver composes the real events.timeline over the set with the p
   const fact = found("fact" in read ? read.fact : null);
   assert.deepEqual(listOf(r.money)[0], { event: award, facts: [{ fact_id: paid, payer: fact.from, payee: fact.to, kind: fact.kind, phase: fact.phase, stage: fact.stage,
     source: fact.source, citation: fact.citation, grade: fact.grade }] });
-  assert.match(membersOf(listOf(membersOf(listOf(r.money)[0]).facts)[0]).citation, /capture/, "each fact cited");
+  assert.match(String(membersOf(listOf(membersOf(listOf(r.money)[0]).facts)[0]).citation), /capture/, "each fact cited");
   // The host's defaults reach the same instances.
   const viaHost = membersOf(exploreOf(s.host).timelineOver({ set: [s.contract], viewer }));
   assert.deepEqual(viaHost.timeline, direct);

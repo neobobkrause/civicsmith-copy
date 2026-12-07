@@ -92,7 +92,7 @@ test("R21 refusals in R1's order with the centre in from's place, then BAD_RINGS
   assert.equal(refusedOf(x.neighbourhood({ centre: A, at: { value: "2026-02-31", precision: "day", zone: ZONE }, viewer: V })), "BAD_DATE");
   const k = membersOf(x.neighbourhood({ centre: A, at: AT, viewer: V, kinds: ["nope"], rings: 9 }));
   assert.equal(k.refused, "UNKNOWN_KIND");
-  assert.match(k.why, /nope/);
+  assert.match(String(k.why), /nope/);
   for (const rings of [0, 3, "2", 1.5, -1]) assert.equal(refusedOf(x.neighbourhood({ centre: A, at: AT, viewer: V, rings })), "BAD_RINGS", String(rings));
   for (const rings of [1, 2, null, undefined]) assert.equal(membersOf(x.neighbourhood({ centre: A, at: AT, viewer: V, rings })).ok, true, String(rings));
   for (const r of [no, k]) assert.ok(String(r.why).length > 10);
@@ -178,7 +178,7 @@ test("R21 R5 R20 every place the walk stopped short is named: a hub with its kin
   const t = answered(exploreOf(null, { registry, now: () => (clock += 10), budget_ms: 25 }).neighbourhood({ centre: A, at: AT, viewer: V }));
   assert.deepEqual(t.stopped.filter((s) => s.why === "time").length, 1);
   assert.equal(t.budget_ms, 25);
-  assert.match(t.why, /time budget/);
+  assert.match(String(t.why), /time budget/);
 });
 
 test("R21 R9 the graph's read writes nothing", () => {

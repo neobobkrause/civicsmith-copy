@@ -94,7 +94,7 @@ test("M-X1a R20 R5 R2 through events' real owner: a member holding 4,000 votes i
   assert.ok(!a.fanout_truncated.some((f) => f.kind === "event_voted" || f.node === b.MEMBER));
   const votesAsked = b.log.filter((c) => c.node === b.MEMBER && found(c.kinds).includes("event_voted"));
   assert.ok(votesAsked.length >= 4, "the member's votes are read page by page, four pages of 1,000");
-  if (a.truncated) assert.match(a.why, /visited its bound of 5000 nodes/, "a bound met is the node bound, never the time");
+  if (a.truncated) assert.match(String(a.why), /visited its bound of 5000 nodes/, "a bound met is the node bound, never the time");
   else {
     assert.equal(a.visited >= 4000, true, "every vote reached");
     assert.deepEqual(a.paths.map((p) => p.hops.map((h) => h.kind).join(">")),

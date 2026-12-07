@@ -58,7 +58,7 @@ test("R1 refusals in order: no node, bad node, no date, bad date, unknown kind, 
   assert.equal(refusedOf(x.explore({ from: A, at: 42, viewer: V })), "BAD_DATE");
   const k = ask(x, { kinds: ["line:part_of", "no_such_kind"], depth: 11 });
   assert.equal(refusedOf(k), "UNKNOWN_KIND");
-  assert.match(k.why, /no_such_kind/);
+  assert.match(String(k.why), /no_such_kind/);
   assert.equal(refusedOf(ask(x, { depth: 11 })), "DEPTH_OVER_MAX");
   assert.equal(refusedOf(ask(x, { depth: 0 })), "DEPTH_INVALID");
   assert.equal(refusedOf(ask(x, { sortBy: "votes" })), "UNKNOWN_QUANTITY");
@@ -201,14 +201,14 @@ test("R5 bounds: an owner's answer is read page by page to its end within each k
   assert.equal(n.visited, BOUNDS.nodes);
   assert.equal(n.truncated, true);
   assert.equal(n.undetermined, true);
-  assert.match(n.why, /5000 nodes/);
+  assert.match(String(n.why), /5000 nodes/);
   assert.ok(n.paths.every((p) => p.hops.every((hop) => hop.id)), "every path shown is whole");
   // The time budget: a clock that moves 10 ms per read, a budget of 25 ms.
   let clock = 0;
   const slow = exploreOf(null, { registry: make(base()).registry, now: () => (clock += 10), budget_ms: 25 });
   const s = answered(ask(slow));
   assert.equal(s.truncated, true);
-  assert.match(s.why, /time budget/);
+  assert.match(String(s.why), /time budget/);
   assert.equal(s.budget_ms, 25);
   // A budget may be lowered, never raised.
   assert.equal(answered(exploreOf(null, { registry: createRegistry(), budget_ms: 10 ** 9 }).explore({ from: A, at: AT, viewer: V })).budget_ms, BOUNDS.time_budget_ms);
@@ -245,7 +245,7 @@ test("R20 a hub is judged per kind: a hub answer to a call naming several kinds 
   const slow = answered(exploreOf(null, { registry: make(conns).registry, now: () => (clock += 10), budget_ms: 25 })
     .explore({ from: M, at: AT, viewer: V, depth: 1, kinds: ["event_voted", "event_decider"] }));
   assert.equal(slow.truncated, true);
-  assert.match(slow.why, /time budget/);
+  assert.match(String(slow.why), /time budget/);
   // Sight: votes the viewer may not see neither make the member a hub nor show in the re-asks.
   const fenced = [...conns.slice(0, 4002), ...Array.from({ length: 5 }, (_, i) => conn("event_voted", M, evt(9000 + i), { id: `hidden-${i}`, seen_by: ["carol"] }))];
   const alice = make(fenced).x.explore({ from: M, at: AT, viewer: V, depth: 1 });
