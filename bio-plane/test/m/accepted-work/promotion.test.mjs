@@ -1,9 +1,11 @@
 /* accepted-work: the check at an inquiry's promotion (R4), through `promotion` (its R39). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, findingsOf, onRef, REF, REF2 } from "./fixture.mjs";
+/** @import { Leg } from "./fixture.mjs" */
+import { world, obj, findingsOf, onRef, REF, REF2 } from "./fixture.mjs";
 
 const ID = "INQ-2026-0001-q";
+/** @type {Leg} */
 const local = { target: "INF-2026-0001-doc", role: "supports" };
 
 test("R4 a promotion of an inquiry with a leg on an accepted finding is written; one on a finding not accepted at the named edition, or naming another edition than the one accepted, is refused BASIS_REFUSED with R3's findings, and nothing is written", () => {
@@ -65,7 +67,7 @@ test("R4 an unchanged leg is not asked again: after a withdrawal, an unrelated r
   assert.equal(w.source.calls.length, calls, "the unchanged leg was not asked");
   /* a new leg on accepted work is asked and passes; the withdrawn one stays and is not asked */
   assert.equal(w.promote(ID, [local, onRef(REF, 1), onRef(REF2, 3)]).ok, true);
-  assert.deepEqual(w.source.calls.slice(calls).map(([, a]) => [a.ref, a.edition]), [[REF2, 3]]);
+  assert.deepEqual(w.source.calls.slice(calls).map(([, a]) => [obj(a).ref, obj(a).edition]), [[REF2, 3]]);
   /* re-pointing the withdrawn leg at another edition is asked, and refused while that edition is not accepted */
   const moved = w.promote(ID, [local, onRef(REF, 2), onRef(REF2, 3)]);
   assert.equal(moved.reason, "BASIS_REFUSED");

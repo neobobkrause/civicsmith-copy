@@ -92,5 +92,7 @@ test("R8 when the registered moves throws, or answers a promise, publisherMoves 
     assert.doesNotThrow(() => w.aw.publisherMoves(args));
   assert.equal(obj(w.aw.publisherMoves(hostile)).unreadable, true);
   assert.equal(dump(), before, "nothing was written");
-  await new Promise((r) => setImmediate(r));   // no unhandled rejection is left behind
+  /** @type {Promise<void>} */
+  const tick = new Promise((r) => setImmediate(r));
+  await tick;   // no unhandled rejection is left behind
 });

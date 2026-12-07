@@ -31,7 +31,9 @@ import { word } from "../../../src/setup-words/index.mjs";
  * @property {<T>(fn: () => T) => T} transactionSync
  */
 /** @typedef {Readonly<Record<string, unknown>>} Obj an object, read member by member */
-/** A leg as a test writes it. @typedef {{target: string, target_edition?: unknown, role?: string, [field: string]: unknown}} Leg */
+/** A leg as a test writes it. @typedef {{target: string, target_edition?: unknown, role?: string, ord?: unknown}} Leg */
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
 
 /** @param {unknown} v @returns {Bindable} */
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : /** @type {Bindable} node:sqlite judges it */ (v));
@@ -102,8 +104,8 @@ export function obj(v) {
 export const findingsOf = (r) => list(r.findings).map(obj);
 /** A list a test reads: it must be an array. @param {unknown} v @returns {readonly unknown[]} */
 export function list(v) {
-  assert.ok(Array.isArray(v), `a list: ${String(v)}`);
-  return v;
+  if (isList(v)) return v;
+  return assert.fail(`a list: ${String(v)}`);
 }
 export const ALICE = "member:alice";
 export const NOW = "2026-10-03T01:00:00.000Z";
@@ -181,8 +183,8 @@ export function world({ register = true } = {}) {
 export function importer() {
   /** @type {Importer} */
   const s = {
-    held: new Map(), accepted: new Set(), flags: [], withdrawn: [], moved: [], flagged: [], calls: [], throws: null,
-    hidden: new Set(),
+    held: new Map(/** @type {[string, Obj][]} */ ([])), accepted: new Set(/** @type {string[]} */ ([])), flags: [],
+    withdrawn: [], moved: [], flagged: [], calls: [], throws: null, hidden: new Set(/** @type {unknown[]} */ ([])),
     publish(ref, edition, extra = {}) {
       s.held.set(`${ref}\u0000${edition}`, { ref, import: ref.slice(9, 73), group: "other-group", case: "CASE-1", edition,
         finding: ref.slice(74), manifest_sha: "c".repeat(64), result: "recreated", pair: { evidence: "B", inference: "B" },
@@ -255,7 +257,7 @@ export function importer() {
 }
 
 /** A leg on an imported finding at an edition, as `inquiry-grammar` R11 spells it.
- *  @param {string} ref @param {unknown} edition @param {Obj} [extra] @returns {Leg} */
+ *  @param {string} ref @param {unknown} edition @param {{role?: string}} [extra] @returns {Leg} */
 export const onRef = (ref, edition, extra = {}) => ({ target: ref, target_edition: edition, role: "supports", ...extra });
 
 /** An inquiry document whose basis is `legs` ({target, target_edition?, role?}); a ref is never in `references[]`.

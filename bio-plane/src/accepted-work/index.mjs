@@ -296,7 +296,7 @@ class AcceptedWork {
       const { legs, viewer } = argsOf(args);
       const list = isList(legs) ? legs : [];
       /** @type {Map<string, LegRefusalCode | null>} */
-      const asked = new Map();   // one read per (ref, edition) in one call
+      const asked = new Map(/** @type {[string, LegRefusalCode | null][]} */ ([]));   // one read per (ref, edition) in one call
       list.forEach((leg, i) => {
         if (!isObj(leg)) return;
         const ref = refOf(leg.target);
@@ -342,7 +342,7 @@ class AcceptedWork {
     if (!isObj(c) || c.replay || c.promotedType !== "inquiry") return null;
     /* `ord` as `inquiry` numbers its legs (its R12): the position among the basis entries that are objects */
     const legs = basisOf(isObj(c.docFm) ? c.docFm : fmOfFiles(c.files)).filter(isObj);
-    const held = c.head ? this.#heldPairs(c.bundleId) : new Set();
+    const held = c.head ? this.#heldPairs(c.bundleId) : new Set(/** @type {string[]} */ ([]));
     /** @type {Obj[]} */
     const asked = [];
     legs.forEach((leg, ord) => {
@@ -363,7 +363,7 @@ class AcceptedWork {
      @param {string} bundleId @returns {Set<string>} */
   #heldPairs(bundleId) {
     /** @type {Set<string>} */
-    const out = new Set();
+    const out = new Set(/** @type {string[]} */ ([]));
     try {
       const f = this.#record.readFile(bundleId, "bundle.md");
       const text = f && "text" in f && typeof f.text === "string" ? f.text : null;

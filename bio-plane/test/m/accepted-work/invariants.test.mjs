@@ -25,7 +25,7 @@ test("R5 no table, and nothing regrades: making the module adds no table; the pa
   const text = String(obj(w.record.readFile("INQ-2026-0001-q", "bundle.md")).text);
   assert.ok(!/grade|strength|trust/i.test(text), "nothing graded into the document");
   /* its interface: the registration, the reads, the leg check; no grading, composing or scoring function */
-  const methods = Object.getOwnPropertyNames(Object.getPrototypeOf(w.aw)).filter((m) => m !== "constructor").sort();
+  const methods = Object.getOwnPropertyNames(Reflect.getPrototypeOf(w.aw) ?? {}).filter((m) => m !== "constructor").sort();
   assert.deepEqual(methods, ["acceptanceWithdrawals", "acceptedFinding", "acceptedLegRefusals", "check", "flagHistoryOn",
                              "openFlagsOn", "publisherMoves", "registerAcceptedWork"]);
   assert.deepEqual(Object.keys(accepted).sort(),
@@ -55,6 +55,7 @@ test("R6 rows C-21.4 IMPORTED_NOT_ACCEPTED and C-21.5 ACCEPTED_WORK_UNREADABLE a
 test("R7 no place is named in the module's behaviour or outward text: every row, refusal and stated answer is free of the place names the held profiles cover, and the check answers alike whatever the instance's profiles", () => {
   /* the places the instance's own profile and the test profile cover (the jurisdictions module is not this one's to use) */
   const places = new Set(["Oakland", "Alameda", "California", "Port Ellery", "Ellery", "county", "city of"]);
+  /** @type {string[]} */
   const outward = [];
   for (const row of [ROWS_FILE.IMPORTED_NOT_ACCEPTED, ROWS_FILE.ACCEPTED_WORK_UNREADABLE]) outward.push(row.translation, row.where);   // every row (R6 holds the keys)
   const w = world();

@@ -44,6 +44,7 @@ test("R9 flagHistoryOn answers the registered flagHistory's answer unchanged: ev
   w.source.flag(REF, 1, "SPANS", T(2), T(7));                   // open at since, cleared after it
   w.source.flag(REF, 2, "OTHER-EDITION", T(4));
   w.source.flag(REF2, 1, "OTHER-REF", T(4));
+  /** @type {Readonly<Record<string, unknown>>} */
   const args = { ref: REF, edition: 1, since: T(3), viewer: ALICE };
   const a = obj(w.aw.flagHistoryOn(args));
   assert.deepEqual(a, w.source.fns.flagHistory(args), "the registered answer, as given");
@@ -126,5 +127,7 @@ test("R9 when the registered flagHistory throws, or answers a promise, flagHisto
   assert.equal(obj(w.aw.flagHistoryOn(hostile)).unreadable, true);
   assert.equal(obj(world({ register: false }).aw.flagHistoryOn(hostile)).absent, true);
   assert.equal(dump(), before, "nothing was written");
-  await new Promise((r) => setImmediate(r));   // no unhandled rejection is left behind
+  /** @type {Promise<void>} */
+  const tick = new Promise((r) => setImmediate(r));
+  await tick;   // no unhandled rejection is left behind
 });

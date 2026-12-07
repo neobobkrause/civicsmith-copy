@@ -86,7 +86,9 @@ test("R2 when the registered function throws (or answers a promise, which no syn
   const later = () => Promise.reject(new Error("later"));
   w3.aw.registerAcceptedWork("case-import", { finding: later, openFlags: later, withdrawals: later, moves: later });
   for (const [name, args] of READS) assert.equal(obj(w3.aw[name](args)).unreadable, true, name);
-  await new Promise((r) => setImmediate(r));   // no unhandled rejection is left behind
+  /** @type {Promise<void>} */
+  const tick = new Promise((r) => setImmediate(r));
+  await tick;   // no unhandled rejection is left behind
 });
 
 test("R2 none of the reads writes: the database is byte-for-byte the same after every read, registered or not", () => {
