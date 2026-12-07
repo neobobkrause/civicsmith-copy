@@ -12,29 +12,105 @@ import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { aiAccountsOf } from "../../../src/ai-accounts/index.mjs";
 import { aiUseOf } from "../../../src/ai-use/index.mjs";
+/** @import { DatabaseSync as Database } from "node:sqlite" */
+/** @import { AiUse, Counted, UseRefusal } from "../../../src/ai-use/index.mjs" */
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+/** @import { Membership, SqlRow } from "../../../src/membership/index.mjs" */
+/** @import { AiAccounts } from "../../../src/ai-accounts/index.mjs" */
 
-const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/** A value bound to a statement: a test's `undefined` is null and a boolean 1 or 0, as the store binds them.
+ *  @param {unknown} v @returns {null | number | bigint | string | Uint8Array} */
+const bind = (v) => {
+  if (v === undefined) return null;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (v === null || typeof v === "string" || typeof v === "number" || typeof v === "bigint" || v instanceof Uint8Array) return v;
+  throw new TypeError(`a test bound a value the store cannot hold: ${typeof v}`);
+};
+/** A row as the store answers it, each column copied; the tables these tests read hold no blob.
+ *  @param {{[column: string]: null | number | bigint | string | Uint8Array}} r @returns {SqlRow} */
+const rowOf = (r) => {
+  /** @type {{[column: string]: string | number | bigint | null}} */
+  const out = {};
+  for (const [k, v] of Object.entries(r)) {
+    if (v instanceof Uint8Array) throw new TypeError(`column ${k} holds a blob, which these tests never store`);
+    out[k] = v;
+  }
+  return out;
+};
+/**
+ * The store's SQL handle over the test's database: a statement's rows, or none for one that answers none.
+ * @typedef {{exec: (q: string, ...args: unknown[]) => SqlRow[]}} TestSql
+ */
+/** @param {Database} db @returns {TestSql} */
 export function sqlOver(db) {
   return {
     exec(q, ...args) {
       const st = db.prepare(q);
-      return st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []);
+      return st.columns().length ? st.all(...args.map(bind)).map(rowOf) : (st.run(...args.map(bind)), []);
     },
   };
 }
 
 export const SEAL = "test-seal-secret-0123456789";
-export const WORDS = Object.fromEntries(JSON.parse(readFileSync(new URL(
-  "../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")).words.map((w) => [w.key, w.en]));
+/** R13: `words.json`'s sentences, by key, read from the file itself. @type {{[key: string]: string}} */
+export const WORDS = Object.fromEntries((/** @type {{words: {key: string, en: string}[]}} */ (JSON.parse(readFileSync(new URL(
+  "../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")))).words.map((w) => [w.key, w.en]));
 
-/** One call's figures, as agent-model answers them: `tokens` split as input, `cost` the estimate (null: not stated). */
+/**
+ * One call's figures, as agent-model answers them.
+ * @typedef {{input_tokens: number, output_tokens: number, cache_read_input_tokens: number, cache_creation_input_tokens: number,
+ *   total_cost_usd: number | null, estimated_cost_usd: number | null}} Usage
+ */
+/** One call's figures, as agent-model answers them: `tokens` split as input, `cost` the estimate (null: not stated).
+ *  `extra` replaces or adds figures, a malformed one among them.
+ *  @param {number} [input] @param {number} [output] @param {number | null} [cost] @param {{[figure: string]: unknown}} [extra]
+ *  @returns {Usage & {[figure: string]: unknown}} */
 export const usage = (input = 0, output = 0, cost = null, extra = {}) => ({ input_tokens: input, output_tokens: output,
   cache_read_input_tokens: 0, cache_creation_input_tokens: 0, total_cost_usd: null, estimated_cost_usd: cost, ...extra });
 
-/** A world. `zone` the group's; `before` runs on the bare database before ai-use is first made (a pre-T40 store). */
+/**
+ * The storage a test world hands its modules: its SQL handle and its transaction.
+ * @typedef {{sql: TestSql, transactionSync: <T>(fn: () => T) => T}} TestStorage
+ */
+/**
+ * What a test answers from a module's act: whether it was done.
+ * @typedef {{ok: boolean}} Answer
+ */
+/**
+ * A test world: the database, the modules over it, and the acts tests make through them.
+ * @typedef {Object} World
+ * @property {Database} db
+ * @property {TestSql} sql
+ * @property {{storage: TestStorage}} ctx
+ * @property {RecordCore} rc
+ * @property {Membership} m
+ * @property {AiAccounts} a
+ * @property {AiAccounts} c `a` under the name notice-producers' tests read the accounts by
+ * @property {AiUse} u
+ * @property {{claimed: boolean}} fact
+ * @property {(next: string) => void} setZone
+ * @property {(q: string, ...a: unknown[]) => SqlRow | null} row
+ * @property {(q: string, ...a: unknown[]) => SqlRow[]} rows
+ * @property {(id: string, role?: string, by?: string) => Promise<Answer>} enrol
+ * @property {(...members: string[]) => Promise<World>} group
+ * @property {(id: string, type: string, title?: string) => string} bundle
+ * @property {(id: string, owner: string, visibility?: string) => string} project
+ * @property {(id: string, owner: string, member: string) => Answer} join
+ * @property {(citer: string, target: string) => void} cite
+ * @property {() => string} snapshot
+ * @property {(owner: string, member: string, use: string, opts?: CountOptions) => Counted | UseRefusal} count
+ */
+/**
+ * What `count` counts beside its owner, member and use.
+ * @typedef {{input?: number, output?: number, cost?: number | null, calls?: number | null, at?: string, mode?: string,
+ *   act?: string | null}} CountOptions
+ */
+/** A world. `zone` the group's; `before` runs on the bare database before ai-use is first made (a pre-T40 store).
+ *  @param {{zone?: string, before?: ((db: Database, sql: TestSql) => void) | null}} [opts] @returns {Promise<World>} */
 export async function world({ zone = "UTC", before = null } = {}) {
   const db = new DatabaseSync(":memory:");
   const sql = sqlOver(db);
+  /** @type {TestStorage} */
   const storage = { sql, transactionSync(fn) {
     db.exec("SAVEPOINT t");
     try { const r = fn(); db.exec("RELEASE t"); return r; } catch (e) { db.exec("ROLLBACK TO t"); db.exec("RELEASE t"); throw e; }
@@ -52,13 +128,14 @@ export async function world({ zone = "UTC", before = null } = {}) {
   const a = aiAccountsOf(ctx, { record: rc, membership: m, sealSecret: SEAL });
   a.migrate();
   db.exec(`CREATE TABLE test_cites (citer TEXT NOT NULL, target TEXT NOT NULL)`);
-  const connections = { citesInto: (id) => ({ confirmed: sql.exec(`SELECT citer FROM test_cites WHERE target=? ORDER BY citer`, id)
-    .map((r) => r.citer), severed: [] }) };
+  const connections = { citesInto: (/** @type {string} */ id) => ({ confirmed: sql.exec(`SELECT citer FROM test_cites WHERE target=? ORDER BY citer`, id)
+    .map((r) => String(r.citer)), severed: [] }) };
   if (before) before(db, sql);
   let z = zone;
   const u = aiUseOf(ctx, { record: rc, membership: m, accounts: a, connections, zone: () => z });
   /* `c` is `a` under the name notice-producers' tests, which build on this world, read the accounts by (T48: what
      they read of credentials is ai-accounts' since the split; N996 §5). */
+  /** @type {World} */
   const w = {
     db, sql, ctx, rc, m, a, c: a, u, fact,
     setZone(next) { z = next; },
@@ -107,7 +184,8 @@ export async function world({ zone = "UTC", before = null } = {}) {
 }
 
 /** The standard world: ann and bob members, P owned by ann with bob joined; second an administrator. ann holds her own
- *  API key; the group key is held and on; P holds an API key. */
+ *  API key; the group key is held and on; P holds an API key.
+ *  @param {{zone?: string, before?: ((db: Database, sql: TestSql) => void) | null}} [opts] @returns {Promise<World>} */
 export async function standard(opts) {
   const w = await (await world(opts)).group("ann", "bob", "cy");
   w.project("P", "ann");
