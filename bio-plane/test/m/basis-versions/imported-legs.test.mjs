@@ -9,7 +9,7 @@ import { basisVersionFindings, versionsIn, versionAsWritten } from "../../../src
 import { acceptedWorkOf } from "../../../src/accepted-work/index.mjs";
 /** @import { ImportedLeg } from "../../../src/basis-versions/index.mjs" */
 /** @import { FindingArgs, LegFinding } from "../../../src/accepted-work/index.mjs" */
-/** @import { BlockRow, VersionBlock } from "./fixture.mjs" */
+/** @import { BlockRow, LegRow, VersionBlock } from "./fixture.mjs" */
 
 const DOC = "INFO-2026-0001-a", Q = "INQ-2026-0001-q";
 const IMP = "a".repeat(64);
@@ -55,8 +55,11 @@ function acceptance(accepted = new Set()) {
  *  @param {string} name @param {[string, number, BlockRow?][]} refs @param {BlockRow} [extra] @returns {VersionBlock} */
 function withRefs(name, refs, extra = {}) {
   const b = version(name, [DOC], extra);
-  for (const [ref, edition, more] of refs)
-    b.legs.push({ version: name, target: ref, target_edition: edition, role: "supports", ground: "main", ...(more || {}) });
+  for (const [ref, edition, more] of refs) {
+    /** @type {LegRow} */
+    const leg = { version: name, target: ref, target_edition: edition, role: "supports", ground: "main", ...(more || {}) };
+    b.legs.push(leg);
+  }
   return b;
 }
 
