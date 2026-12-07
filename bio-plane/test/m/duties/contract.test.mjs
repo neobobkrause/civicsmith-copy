@@ -7,7 +7,7 @@ import { DUTIES_CHECKS, DUTIES_TABLES, CONNECTION_KINDS, MODALITIES, SOURCE_KIND
 import { ownerConformance, derivedId, BOUNDS, defaultRegistry } from "../../../src/connection-grammar/index.mjs";
 import { list as profiles, get as profile } from "../../../../jurisdictions/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { Duties, FieldsIn, FieldsOut, AdoptAnswer, Adopted, ProposeAnswer, Proposed, ExtentRefusal, ProposalRead, ReadDutyAnswer, DutyView, OccurrencesAnswer, Occurrence, DutiesOfAnswer } from "../../../src/duties/index.mjs" */
+/** @import { Duties, FieldsIn, FieldsOut, AdoptAnswer, Adopted, ProposeAnswer, Proposed, ExtentRefusal, ProposalRead, ReadDutyAnswer, DutyView, OccurrencesAnswer, Occurrence, DutiesOfAnswer, DutiesOpts } from "../../../src/duties/index.mjs" */
 /** @import { CheckRow } from "../../../src/duties/checks.mjs" */
 /** @import { NeighboursAnswer, Nonconforming } from "../../../src/connection-grammar/index.mjs" */
 /** @import { Deadline } from "../../../../jurisdictions/types.mjs" */
@@ -124,6 +124,7 @@ test("R18 the read registered at load takes an optional host, else the isolate's
 });
 
 test("R19 with no service injected, duties reaches the real modules through their factories on its host (K1563 (1))", () => {
+  /** @type {DutiesOpts} every used service left to the host's own factory */
   const none = { entities: undefined, standards: undefined, events: undefined, lines: undefined, money: undefined, provenance: undefined, content: undefined };
   const w = world({ deps: none });
   for (const k of Object.keys(none)) assert.equal(typeof service(w.duties, k), "object", k);
