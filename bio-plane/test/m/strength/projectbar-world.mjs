@@ -85,12 +85,14 @@ export function world() {
         group: "grp-one", created: clock.now, lastUpdated: clock.now, criticality: null, at: clock.now }));
       return id;
     },
-    /** A bundle's bundle.md as the record holds it: its text, or none when it is held as a blob.
-     *  @param {string} id @returns {string | undefined} */
+    /** A bundle's bundle.md as the record holds it: its text, which this world always holds inline (a promoted
+     *  bundle.md is never a blob), so every caller reads a string.
+     *  @param {string} id @returns {string} */
     doc: (id) => {
       const f = record.readFile(id, "bundle.md");
       if (!f) throw new TypeError("Cannot read properties of null (reading 'text')");
-      return "text" in f ? f.text : undefined;
+      if (!("text" in f)) throw new TypeError(`${id}'s bundle.md is held as a blob, not as text`);
+      return f.text;
     },
     /** What a refused act must leave as it was: the document, the head, the manifest and the group's default.
      *  @param {string} id @returns {string} */
