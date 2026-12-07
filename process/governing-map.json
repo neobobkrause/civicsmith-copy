@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 4927,
+      "bytes": 5053,
       "header": null,
-      "lines": 47,
+      "lines": 48,
       "last_section": null,
       "homes": [
         {
@@ -360,6 +360,11 @@
           "subject": "A user states the host its providers accept",
           "line": 47,
           "key": "process/decisions/arch.md§a user states the host its providers accept"
+        },
+        {
+          "subject": "inquiry's tests pinned to inquiry-grammar's old wording —",
+          "line": 48,
+          "key": "process/decisions/arch.md§inquiry s tests pinned to inquiry grammar s"
         }
       ]
     },
@@ -536,6 +541,22 @@
           "subject": "Inquiry R31: refusing an opinion case element",
           "line": 1,
           "key": "Inquiry R31: refusing an opinion case element"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/inquiry-s-tests-pinned-to-inquiry-grammar-s-old-wording.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1461,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "inquiry's tests pinned to inquiry-grammar's old wording",
+          "line": 1,
+          "key": "inquiry's tests pinned to inquiry-grammar's old wording"
         }
       ]
     },
