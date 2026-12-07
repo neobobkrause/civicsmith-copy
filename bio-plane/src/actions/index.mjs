@@ -928,7 +928,8 @@ export class Actions {
    *  @param {string} id @returns {FrontMap | null} */
   #heldFm(id) {
     const f = this.record.readFile(id, "bundle.md");
-    if (!f || typeof f.text !== "string") return null;
+    /* An inline file holds its `text` (record-core R13); a blob holds none. */
+    if (!f || !("text" in f) || typeof f.text !== "string") return null;
     const fm = parseFrontmatter(f.text).data;
     return fm && typeof fm === "object" ? fm : null;
   }
