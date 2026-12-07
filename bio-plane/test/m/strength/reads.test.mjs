@@ -7,6 +7,7 @@ import { strengthOps, STRENGTH_BAR_CHECKS, STRENGTH_AXES, barAxisWords } from ".
 import { noSuchProject } from "../../../src/membership/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 import { migrateStrength } from "../../../src/strength/schema.mjs";
+/** @import { RedactedAxis, GroupBarArgs, StrengthOpsTable } from "../../../src/strength/index.mjs" */
 
 const INQ = "INQ-2026-0001-a";
 const PROJ = "PROJ-2026-0042-abc";
@@ -29,6 +30,7 @@ function projected() {
 test("R6: NO_ID; an absent or invisible id is NO_SUCH_BUNDLE, one answer; NOT_AN_INQUIRY after sight", () => {
   const w = projected();
   const noId = w.s.inquiryStrength({ viewer: MACHINE });
+  assert.ok(!noId.ok && "detail" in noId);
   assert.equal(noId.reason, "NO_ID");
   assert.equal(noId.detail, localize("strength.index.the_derived_pair_is_asked", "the derived pair is asked of one inquiry: pass id=<record id>"));
   const absent = w.s.inquiryStrength({ id: "INQ-2026-0099-a", viewer: MACHINE });
@@ -36,6 +38,7 @@ test("R6: NO_ID; an absent or invisible id is NO_SUCH_BUNDLE, one answer; NOT_AN
   assert.deepEqual(absent, { ok: false, reason: "NO_SUCH_BUNDLE", target: "INQ-2026-0099-a" });
   assert.deepEqual(unseen, { ok: false, reason: "NO_SUCH_BUNDLE", target: INQ });
   const doc = w.s.inquiryStrength({ id: "INFO-2026-0001-a", viewer: MACHINE });
+  assert.ok(!doc.ok && "object_type" in doc);
   assert.equal(doc.reason, "NOT_AN_INQUIRY");
   assert.equal(doc.object_type, "information");
   /* N458: members read "record", never "bundle", in a refusal's sentence. */
@@ -43,7 +46,9 @@ test("R6: NO_ID; an absent or invisible id is NO_SUCH_BUNDLE, one answer; NOT_AN
 });
 
 /* Every id field a named member may carry, and every list of named members an axis or a ground holds. */
+/** @type {Array<"bundle_id" | "target_id" | "inherited_from" | "through">} */
 const ID_FIELDS = ["bundle_id", "target_id", "inherited_from", "through"];
+/** @param {RedactedAxis} axis an axis as a viewer reads it */
 const membersOf = (axis) => [axis, ...(axis.grounds ?? [])].flatMap((p) =>
   [...(p.weakest !== undefined ? [p.weakest] : []), ...(p.not_load_bearing ?? []), ...(p.undetermined_at ?? [])]);
 
@@ -51,6 +56,7 @@ test("R6, R22: a member the viewer may not see is withheld whole, fields and pro
   const w = projected();
   const machine = w.s.inquiryStrength({ id: INQ, viewer: MACHINE });
   assert.equal(machine.ok, true);
+  assert.ok(machine.ok);
   assert.equal(machine.out_of_view, undefined);
   for (const axis of STRENGTH_AXES) {
     assert.equal(machine[axis].out_of_view, undefined, "a viewer who sees everything gets the derivation verbatim");
@@ -58,6 +64,7 @@ test("R6, R22: a member the viewer may not see is withheld whole, fields and pro
   }
   const carol = w.s.inquiryStrength({ id: INQ, viewer: "member:carol" });
   assert.equal(carol.ok, true);
+  assert.ok(carol.ok);
   assert.equal(carol.out_of_view, true);
   const c = carol.connection;
   assert.equal(c.out_of_view, true);
@@ -67,6 +74,7 @@ test("R6, R22: a member the viewer may not see is withheld whole, fields and pro
   assert.ok(!all.includes(PROJ), "the project is named nowhere, fields or prose");
   assert.doesNotMatch(all, /may not see|withheld|\bhidden\b/, "no placeholder stands where it was");
   /* The seen leg through which the unseen one was reached stays, with no `through` key at all. */
+  assert.ok(c.weakest && machine.connection.weakest);
   assert.equal(c.weakest.target_id, "INQ-2026-0002-a");
   assert.ok(!("through" in c.weakest));
   assert.equal(machine.connection.weakest.through, PROJ);
@@ -75,6 +83,7 @@ test("R6, R22: a member the viewer may not see is withheld whole, fields and pro
   assert.ok(c.detail.endsWith(word("strength.out_of_view_words")));
   for (const m of membersOf(c)) for (const f of ID_FIELDS) assert.notEqual(m?.[f], null, `no null ${f}`);
   const alice = w.s.inquiryStrength({ id: INQ, viewer: "member:alice" });
+  assert.ok(alice.ok);
   assert.ok(JSON.stringify(alice.connection).includes(PROJ), "a participant sees the project");
   assert.equal(alice.out_of_view, undefined);
   for (const axis of STRENGTH_AXES) assert.ok(axis in carol);
@@ -82,15 +91,18 @@ test("R6, R22: a member the viewer may not see is withheld whole, fields and pro
 
 /* Legs to projects carol may not see, in every place a member is named: the weakest, a ground's weakest, the not
    load-bearing list, and a load-bearing member no list names. `n` copies of each unseen leg. */
+/** @param {number} n how many copies of each unseen leg */
 function hiddenWorld(n) {
   const w = world();
   w.member("alice");
   w.member("carol");
   w.bundle("INFO-2026-0001-a");
   w.bundle("INFO-2026-0002-a");
+  /** @type {Array<{ target: string, grade?: string, axis?: string, source?: string, ground?: string }>} */
   const legs = [{ target: "INFO-2026-0001-a", grade: "C", axis: "connection", source: "resolution" },
                 { target: "INFO-2026-0002-a", grade: "B", axis: "connection", source: "resolution", ground: "seen" }];
   for (let k = 0; k < n; k++) {
+    /** @param {number} i */
     const p = (i) => `PROJ-2026-00${i}${k}-hid`;
     for (const i of [1, 2, 3, 4]) w.project(p(i), ["alice"]);
     legs.push({ target: p(1), grade: "D", axis: "connection", source: "resolution" },
@@ -105,10 +117,12 @@ function hiddenWorld(n) {
 test("R6: no count of what is withheld can be read from the answer: one unseen leg of each kind and three answer alike", () => {
   const one = hiddenWorld(1), three = hiddenWorld(3);
   const all1 = one.s.strengthOf(INQ), all3 = three.s.strengthOf(INQ);
+  assert.ok(all1.ok && all3.ok);
   assert.notEqual(all1.connection.population, all3.connection.population, "the record's own counts differ");
   const a = one.s.inquiryStrength({ id: INQ, viewer: "member:carol" });
   const b = three.s.inquiryStrength({ id: INQ, viewer: "member:carol" });
   assert.deepEqual(a, b, "the same answer, byte for byte, whatever the number withheld");
+  assert.ok(a.ok);
   assert.equal(a.out_of_view, true);
   for (const axis of STRENGTH_AXES) {
     const x = a[axis];
@@ -122,7 +136,11 @@ test("R6: no count of what is withheld can be read from the answer: one unseen l
     }
     for (const m of membersOf(x)) {
       if (m == null) continue;
-      for (const f of ID_FIELDS) if (f in m) assert.ok(m[f] && !m[f].startsWith("PROJ-"), `${f} is seen`);
+      for (const f of ID_FIELDS) if (f in m) {
+        const id = m[f];
+        assert.ok(typeof id === "string");
+        assert.ok(id && !id.startsWith("PROJ-"), `${f} is seen`);
+      }
     }
   }
   const text = JSON.stringify(a);
@@ -135,21 +153,27 @@ test("R6: no count of what is withheld can be read from the answer: one unseen l
     "{axis} {grade} — no stronger than the weakest {axis} it rests on, which is {leg}{via}.",
     { axis: "connection", grade: "D", leg: "@", via: "" }).split(", which is")[0];
   assert.ok(a.connection.detail.startsWith(`${derived}. `), "the sentence still says what it derived");
+  assert.ok(a.connection.grounds);
   const g = Object.fromEntries(a.connection.grounds.map((x) => [x.ground, x]));
   assert.equal(g.seen.weakest.target_id, "INFO-2026-0002-a");
   assert.ok(!("weakest" in g.unseen));
   assert.deepEqual(a.connection.grounds.flatMap((x) => x.not_load_bearing), [], "the ungraded unseen leg is in no list");
   /* A participant sees every member and every count. */
   const alice = three.s.inquiryStrength({ id: INQ, viewer: "member:alice" });
+  assert.ok(alice.ok);
   assert.equal(alice.out_of_view, undefined);
   assert.deepEqual(alice.connection, all3.connection);
 });
 
 test("R6: computed on read, never from a cache: a raised leg below shows at once", () => {
   const w = projected();
-  const before = w.s.inquiryStrength({ id: INQ, viewer: MACHINE }).connection.grade;
+  const beforeAnswer = w.s.inquiryStrength({ id: INQ, viewer: MACHINE });
+  assert.ok(beforeAnswer.ok);
+  const before = beforeAnswer.connection.grade;
   w.basis.get("INQ-2026-0002-a")[0].grade = "A";
-  const after = w.s.inquiryStrength({ id: INQ, viewer: MACHINE }).connection.grade;
+  const afterAnswer = w.s.inquiryStrength({ id: INQ, viewer: MACHINE });
+  assert.ok(afterAnswer.ok);
+  const after = afterAnswer.connection.grade;
   assert.equal(before, "C");
   assert.equal(after, "B");
 });
@@ -158,6 +182,7 @@ test("R13: the cache's pair is the capture and connection grade and state of R1�
   const w = projected();
   const s = w.s.strengthOf(INQ);
   const c = w.s.cacheOf(INQ, true);
+  assert.ok(s.ok && c);
   assert.deepEqual(c.capture, { grade: s.capture.grade, state: s.capture.state });
   assert.deepEqual(c.connection, { grade: s.connection.grade, state: s.connection.state });
   assert.equal(w.s.cacheOf("INFO-2026-0001-a", false), null);
@@ -191,16 +216,20 @@ test("R15, R24: a machine is refused C-32.9; a member who is not an active admin
   for (const who of ["", "class:member", "token:daemon"]) {
     const r = w.s.strengthBarSet({ reason: REASON, capture: "B", author: who });
     assert.equal(r.reason, "MACHINE_CANNOT_DECLARE", who);
+    assert.ok(!r.ok && "check" in r);
     assert.equal(r.check, "C-32.9");
     assert.equal(r.translation, STRENGTH_BAR_CHECKS.MACHINE_CANNOT_DECLARE.translation);
   }
   for (const who of [MEMBER, "admin-gone", "nobody"]) {
     const r = w.s.strengthBarSet({ reason: REASON, capture: "B", author: who });
     assert.equal(r.reason, "STRENGTH_BAR_NOT_ADMIN", who);
+    assert.ok(!r.ok && "check" in r);
     assert.equal(r.check, "C-107.1");
     assert.equal(r.translation, STRENGTH_BAR_CHECKS.STRENGTH_BAR_NOT_ADMIN.translation);
   }
-  assert.equal(w.rows(`SELECT COUNT(*) AS n FROM group_strength_bar`)[0].n, 0, "nothing was written");
+  const written = w.rows(`SELECT COUNT(*) AS n FROM group_strength_bar`)[0];
+  assert.ok(written);
+  assert.equal(written.n, 0, "nothing was written");
   assert.equal(w.s.strengthBarSet({ reason: REASON, capture: "B", author: ADMIN }).ok, true);
 });
 
@@ -208,10 +237,13 @@ test("R15: the group named or the producing group; BAD_GRADE; NO_BAR; the answer
   const w = projected();
   w.member(ADMIN, "admin");
   /* N208: BAD_GRADE is strength's own condition with its own row in C-107, for either axis, and writes nothing. */
-  for (const [bar, axis] of [[{ capture: "E" }, "capture"], [{ capture: "B", connection: "AA" }, "connection"],
-                             [{ connection: 3 }, "connection"]]) {
+  /** @type {Array<[GroupBarArgs, string]>} */
+  const bars = [[{ capture: "E" }, "capture"], [{ capture: "B", connection: "AA" }, "connection"],
+                [{ connection: 3 }, "connection"]];
+  for (const [bar, axis] of bars) {
     const bad = w.s.strengthBarSet({ ...bar, author: ADMIN });
     assert.equal(bad.ok, false);
+    assert.ok(!bad.ok && "axis" in bad);
     assert.equal(bad.reason, "BAD_GRADE");
     assert.equal(bad.code, "BAD_GRADE");
     assert.equal(bad.axis, axis);
@@ -221,14 +253,18 @@ test("R15: the group named or the producing group; BAD_GRADE; NO_BAR; the answer
     assert.equal(bad.detail, localize("strength.index.axis_must_be_one_of_or_null",
       "{axis} must be one of {grades}, or null", { axis, grades: "A, B, C, D" }));
   }
-  assert.equal(w.rows(`SELECT COUNT(*) AS n FROM group_strength_bar`)[0].n, 0, "a refused grade writes nothing");
+  const written = w.rows(`SELECT COUNT(*) AS n FROM group_strength_bar`)[0];
+  assert.ok(written);
+  assert.equal(written.n, 0, "a refused grade writes nothing");
   assert.equal(w.s.strengthBarSet({ author: ADMIN }).reason, "NO_BAR");
   const r = w.s.strengthBarSet({ reason: REASON, capture: "B", author: ADMIN });
+  assert.ok(r.ok);
   assert.equal(r.group, "grp-one");
   assert.equal(r.author, ADMIN);
   assert.equal(r.at, w.clock.now);
   assert.equal(r.note, word("strength.note.default_project_starts", { bar_honest_note: HONEST_NOTE }));
   const named = w.s.strengthBarSet({ reason: REASON, group: "grp-two", connection: "C", author: ADMIN });
+  assert.ok(named.ok);
   assert.equal(named.group, "grp-two");
   assert.deepEqual(w.rows(`SELECT group_id, capture, connection, author FROM group_strength_bar ORDER BY group_id`),
     [{ group_id: "grp-one", capture: "B", connection: null, author: ADMIN },
@@ -237,12 +273,14 @@ test("R15: the group named or the producing group; BAD_GRADE; NO_BAR; the answer
   u.member(ADMIN, "admin");
   const und = u.s.strengthBarSet({ reason: REASON, capture: "B", author: ADMIN });
   assert.equal(und.reason, "GROUP_UNDETERMINED");
+  assert.ok(!und.ok && "check" in und);
   assert.ok(und.check);
 });
 
 /* R15 (DEC-105, H12; DEC-124): the bar's honest note, in the ruling's words with the product named Civicsmith, as a
    reader checks for it. */
 const HONEST_NOTE = word("strength.bar_honest_note");
+/** @param {{ readonly note: unknown }} answer an answer of the bar, or one stripped of its note */
 const noteHolds = (answer) => assert.ok(typeof answer.note === "string" && answer.note.includes(HONEST_NOTE),
                                         "the answer's note carries DEC-105's words");
 
@@ -251,6 +289,7 @@ test("R15 (DEC-105): the answer's note carries the bar's honest note in DEC-105'
   w.member(ADMIN, "admin");
   const r = w.s.strengthBarSet({ reason: REASON, capture: "B", author: ADMIN });
   assert.equal(r.ok, true);
+  assert.ok(r.ok);
   noteHolds(r);
   assert.equal(r.note, word("strength.note.default_project_starts", { bar_honest_note: HONEST_NOTE }));
   assert.ok(!r.note.includes("CivicOS"), "the product is named as DEC-124 names it");
@@ -273,6 +312,7 @@ test("R15, C-107.3 (DEC-88): a reason absent, not a string, blank or of 2,001 ch
                         ` ${"y".repeat(2001)} `]) {
     const r = w.s.strengthBarSet({ reason, capture: "A", connection: "B", author: ADMIN });
     assert.equal(r.ok, false, String(reason).slice(0, 20));
+    assert.ok(!r.ok && "limit" in r);
     assert.equal(r.reason, "BAR_NO_REASON");
     assert.equal(r.code, "BAR_NO_REASON");
     assert.equal(r.check, "C-107.3");
@@ -280,11 +320,17 @@ test("R15, C-107.3 (DEC-88): a reason absent, not a string, blank or of 2,001 ch
     assert.equal(r.limit, 2000);
     assert.deepEqual(held(), before, "nothing written: the earlier default and its reason stand");
   }
-  assert.equal(w.s.strengthBarSet({ capture: "A", author: ADMIN }).detail, localize("strength.index.give_the_reason_the_team_sets_this_bar",
+  const absentReason = w.s.strengthBarSet({ capture: "A", author: ADMIN });
+  assert.ok(!absentReason.ok);
+  assert.equal(absentReason.detail, localize("strength.index.give_the_reason_the_team_sets_this_bar",
     "give the reason the team sets this bar, as text in your own words (reason=…). Nothing was declared."));
-  assert.equal(w.s.strengthBarSet({ reason: " ", capture: "A", author: ADMIN }).detail, localize("strength.index.the_reason_given_is_blank_why_the_team",
+  const blankReason = w.s.strengthBarSet({ reason: " ", capture: "A", author: ADMIN });
+  assert.ok(!blankReason.ok);
+  assert.equal(blankReason.detail, localize("strength.index.the_reason_given_is_blank_why_the_team",
     "the reason given is blank; say in your own words why the team sets this bar. Nothing was declared."));
-  assert.equal(w.s.strengthBarSet({ reason: "z".repeat(2001), capture: "A", author: ADMIN }).detail,
+  const longReason = w.s.strengthBarSet({ reason: "z".repeat(2001), capture: "A", author: ADMIN });
+  assert.ok(!longReason.ok);
+  assert.equal(longReason.detail,
     localize("strength.index.the_reason_given_is_characters_team",
       "the reason given is {length} characters, and a reason is at most {max}. Nothing was declared.", { length: 2001, max: 2000 }));
   /* Order: every earlier refusal is asked first. */
@@ -304,15 +350,19 @@ test("R15, R16 (DEC-88): a reasoned bar is read back by strengthBarOf with the d
   w.member(ADMIN, "admin");
   w.s.strengthBarSet({ reason: REASON, capture: "B", connection: "C", author: ADMIN });
   const read = w.s.strengthBarOf({ viewer: MACHINE });
+  assert.ok(read.ok && "seeds_new_projects" in read);
   assert.deepEqual(read.bar, { group_id: "grp-one", capture: "B", connection: "C", author: ADMIN, at: w.clock.now,
                                reason: REASON });
   assert.equal(read.seeds_new_projects, true);
   /* The dispatch: the body whole, the stamped author. */
+  /** @param {string} qs @param {unknown} body */
   const op = (qs, body) => strengthOps(w.s, new URL(`http://x/?${qs}`), body).strengthbar();
   assert.equal(op(`author=${ADMIN}`, { group: "grp-two", connection: "A" }).reason, "BAR_NO_REASON");
   const viaOp = op(`author=${ADMIN}`, { group: "grp-two", connection: "A", reason: "Set through the op." });
   assert.equal(viaOp.ok, true);
-  assert.equal(w.s.strengthBarOf({ group: "grp-two", viewer: MACHINE }).bar.reason, "Set through the op.");
+  const viaOpRead = w.s.strengthBarOf({ group: "grp-two", viewer: MACHINE });
+  assert.ok(viaOpRead.ok && "seeds_new_projects" in viaOpRead && viaOpRead.bar);
+  assert.equal(viaOpRead.bar.reason, "Set through the op.");
   /* A store whose table predates the reason gains the column, its rows' reason null. */
   const old = world();
   old.st.db.exec(`DROP TABLE group_strength_bar`);
@@ -321,7 +371,9 @@ test("R15, R16 (DEC-88): a reasoned bar is read back by strengthBarOf with the d
   old.st.db.exec(`INSERT INTO group_strength_bar VALUES ('grp-one', 'B', NULL, 'admin-ann', '2026-01-01T00:00:00.000Z')`);
   migrateStrength(old.st.sql);
   migrateStrength(old.st.sql);
-  assert.deepEqual(old.s.strengthBarOf({ viewer: MACHINE }).bar,
+  const oldRead = old.s.strengthBarOf({ viewer: MACHINE });
+  assert.ok(oldRead.ok);
+  assert.deepEqual(oldRead.bar,
     { group_id: "grp-one", capture: "B", connection: null, author: "admin-ann", at: "2026-01-01T00:00:00.000Z", reason: null });
 });
 
@@ -337,7 +389,9 @@ test("C-107.3, R24: BAR_NO_REASON is this module's row, after C-107.2, its where
 test("R16: target= is refused by name; an unseen project is NO_SUCH_PROJECT; NOT_A_PROJECT; else R14; no project, the group default", () => {
   const w = projected();
   w.member(ADMIN, "admin");
-  assert.equal(w.s.strengthBarOf({ target: "INFO-2026-0001-a", viewer: MACHINE }).reason, "BAR_IS_A_PROJECT_PROPERTY");
+  const onTarget = w.s.strengthBarOf({ target: "INFO-2026-0001-a", viewer: MACHINE });
+  assert.ok(!onTarget.ok);
+  assert.equal(onTarget.reason, "BAR_IS_A_PROJECT_PROPERTY");
   /* N208: an unseen and an absent project are both membership's one answer (its R78), minted there. */
   const unseen = w.s.strengthBarOf({ project: PROJ, viewer: "member:carol" });
   const absent = w.s.strengthBarOf({ project: "PROJ-2026-0044-zzz", viewer: "member:carol" });
@@ -347,17 +401,22 @@ test("R16: target= is refused by name; an unseen project is NO_SUCH_PROJECT; NOT
   assert.ok(unseen.check && unseen.translation);
   assert.equal(unseen.detail, absent.detail, "one fixed sentence, whatever the id");
   assert.deepEqual(w.s.strengthBarOf({ project: ` ${PROJ} `, viewer: "nobody" }), noSuchProject(PROJ));
-  assert.equal(w.s.strengthBarOf({ project: INQ, viewer: MACHINE }).reason, "NOT_A_PROJECT");
+  const notAProject = w.s.strengthBarOf({ project: INQ, viewer: MACHINE });
+  assert.ok(!notAProject.ok);
+  assert.equal(notAProject.reason, "NOT_A_PROJECT");
   const seen = w.s.strengthBarOf({ project: PROJ, viewer: "member:alice" });
   assert.equal(seen.ok, true);
+  assert.ok(seen.ok);
   assert.deepEqual(seen.bar, w.s.projectBar(PROJ));
   const none = w.s.strengthBarOf({ viewer: MACHINE });
+  assert.ok(none.ok && "seeds_new_projects" in none);
   assert.equal(none.bar, null);
   assert.equal(none.seeds_new_projects, true);
   assert.equal(none.detail, localize("strength.index.no_team_default_is_declared",
     "no team default is declared. An absent bar gates nothing and is not a bar of zero."));
   w.s.strengthBarSet({ reason: REASON, capture: "A", author: ADMIN });
   const def = w.s.strengthBarOf({ viewer: MACHINE });
+  assert.ok(def.ok && "seeds_new_projects" in def && def.bar);
   assert.equal(def.group, "grp-one");
   assert.equal(def.bar.capture, "A");
   assert.equal(def.seeds_new_projects, true);
@@ -381,21 +440,32 @@ test("R23: group_strength_bar is keyed by group and survives a whole-store purge
   assert.deepEqual(cols.filter((c) => c.pk).map((c) => c.name), ["group_id"]);
   assert.ok(!cols.some((c) => c.name === "bundle_id"));
   w.record.purge({});
-  assert.equal(w.rows(`SELECT COUNT(*) AS n FROM group_strength_bar`)[0].n, 1);
+  const afterWhole = w.rows(`SELECT COUNT(*) AS n FROM group_strength_bar`)[0];
+  assert.ok(afterWhole);
+  assert.equal(afterWhole.n, 1);
   w.record.purge({ bundleId: PROJ });
-  assert.equal(w.rows(`SELECT COUNT(*) AS n FROM group_strength_bar`)[0].n, 1);
+  const afterOne = w.rows(`SELECT COUNT(*) AS n FROM group_strength_bar`)[0];
+  assert.ok(afterOne);
+  assert.equal(afterOne.n, 1);
 });
 
 test("R6, R16: the ops route to the services with the control plane's stamps (K3)", () => {
   const w = projected();
+  /** @param {keyof StrengthOpsTable} name @param {string} qs @param {unknown} [body] */
   const op = (name, qs, body = null) => strengthOps(w.s, new URL(`http://x/?${qs}`), body)[name]();
   assert.deepEqual(op("strength", `id=${INQ}`), w.s.strengthOf(INQ));
   assert.deepEqual(op("inquirystrength", `id=${INQ}&viewer=member:carol`), w.s.inquiryStrength({ id: INQ, viewer: "member:carol" }));
-  assert.equal(op("versionstrength", `id=${INQ}&viewer=${MACHINE}`).reason, "VERSION_STRENGTH_NO_VERSION");
+  const noVersion = op("versionstrength", `id=${INQ}&viewer=${MACHINE}`);
+  assert.ok(!noVersion.ok);
+  assert.equal(noVersion.reason, "VERSION_STRENGTH_NO_VERSION");
   assert.equal(op("partitionindependence", `id=${INQ}&viewer=${MACHINE}`, { partition: [[0], [1]] }).ok, true);
-  assert.equal(op("strengthbar", `author=${MEMBER}`, { capture: "B", reason: REASON, author: ADMIN }).reason, "STRENGTH_BAR_NOT_ADMIN",
+  const notAdmin = op("strengthbar", `author=${MEMBER}`, { capture: "B", reason: REASON, author: ADMIN });
+  assert.ok(!notAdmin.ok);
+  assert.equal(notAdmin.reason, "STRENGTH_BAR_NOT_ADMIN",
                "the stamped author wins over a body's");
-  assert.equal(op("strengthbarof", `target=${INQ}`).reason, "BAR_IS_A_PROJECT_PROPERTY");
+  const ofTarget = op("strengthbarof", `target=${INQ}`);
+  assert.ok(!ofTarget.ok);
+  assert.equal(ofTarget.reason, "BAR_IS_A_PROJECT_PROPERTY");
 });
 
 test("R25: no place is named in this module's answers", () => {
