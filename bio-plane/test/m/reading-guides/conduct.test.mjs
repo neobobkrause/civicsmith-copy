@@ -5,15 +5,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { registerConductCheck, conductCheckHolder, checkGuide } from "../../../src/reading-guides/index.mjs";
-import { world, row, item, ITEMS, ANN, BOB } from "./fixture.mjs";
+import { world, row, done, item, ITEMS, ANN, BOB } from "./fixture.mjs";
+/** @import { GuideRefusal } from "../../../src/reading-guides/checks.mjs" */
+
+/** The check's answer where it refused: the test fails, showing the answer, where it passed.
+ *  @param {GuideRefusal | {ok: true}} r @returns {GuideRefusal} */
+const refusalOf = (r) => (r.ok ? assert.fail(JSON.stringify(r)) : r);
 
 /* The stand-in: a pass budget ("at most 3 passes") or a stopping rule ("until"). `throwOn` makes it fail. */
+/** @type {string[]} */
 const asked = [];
 let mode = "normal";
+/** @param {string} text */
 const flow = (text) => {
   asked.push(text);
   if (mode === "throw") throw new Error("broken check");
   if (mode === "junk") return "not a list";
+  /** @type {string[]} */
   const out = [];
   if (/\b\d+ passes\b/i.test(text)) out.push("pass_budget");
   if (/\buntil\b/i.test(text)) out.push("termination_condition");
@@ -36,9 +44,9 @@ test("R4 the registration: malformed refused, the first stands, a second refused
 
 test("R4 with the check registered, an item carrying a control-flow pattern is refused, in any field, naming it", () => {
   for (const field of ["label", "look_for", "where"]) {
-    const it = { label: "L", look_for: "Look for the totals", where: "page 1" };
-    it[field] = field === "look_for" ? "Look for totals until none are left" : "read it until none are left";
-    const r = checkGuide([item(), it]);
+    const it = { label: "L", look_for: "Look for the totals", where: "page 1",
+                 [field]: field === "look_for" ? "Look for totals until none are left" : "read it until none are left" };
+    const r = refusalOf(checkGuide([item(), it]));
     row(r, "GUIDE_CARRIES_CONDUCT");
     assert.deepEqual([r.item, r.field, r.found], [1, field, { list: "registered", patterns: ["termination_condition"] }]);
     assert.match(r.detail, /termination_condition/);
@@ -52,14 +60,14 @@ test("R4 with the check registered, an item carrying a control-flow pattern is r
 });
 
 test("R4 the closed lists are asked first: a listed word is named as such, not as the registered check's", () => {
-  const r = checkGuide([item("L", "Look for the assistant's totals until done")]);
+  const r = refusalOf(checkGuide([item("L", "Look for the assistant's totals until done")]));
   assert.deepEqual(r.found, { list: "party", word: "assistant" });
 });
 
 test("R4 fail closed: a registered check that throws or answers no list refuses the item", () => {
   for (const m of ["throw", "junk"]) {
     mode = m;
-    const r = checkGuide(ITEMS);
+    const r = refusalOf(checkGuide(ITEMS));
     row(r, "GUIDE_CARRIES_CONDUCT");
     assert.deepEqual(r.found, { list: "registered", patterns: null, unreadable: true });
     assert.equal(r.item, 0);
@@ -82,7 +90,7 @@ test("R4 every draft, review, adoption and offer runs it (and R5's reads pass ov
   assert.equal(f.guide, null, "nothing in force passes now");
   assert.deepEqual(f.withheld.map((x) => x.guide).sort(), [id, offered].sort());
   mode = "normal";
-  const bytes = w.g.guideOffer({ guide: offered, by: ANN }).bytes;
+  const bytes = done(w.g.guideOffer({ guide: offered, by: ANN })).bytes;
   mode = "throw";
   row(w.g.guideAdopt({ bytes, by: BOB }), "GUIDE_CARRIES_CONDUCT");
   mode = "normal";
