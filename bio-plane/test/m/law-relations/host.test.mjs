@@ -2,7 +2,7 @@
    Driven over the test's host, with no `standards` table held. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, seeded, V, MACHINE, REASON, codeOf } from "./fixture.mjs";
+import { world, seeded, V, MACHINE, REASON, codeOf, answered, refused } from "./fixture.mjs";
 import { LawRecords, HOST_READS, LAW_TABLES, LAW_RELATIONS_CHECKS, LAW_CODES, MODULE } from "../../../src/law-relations/index.mjs";
 
 const NAMES = ["law_relations", "court_links", "court_treatments", "law_withdrawals", "law_proposals"];
@@ -15,14 +15,14 @@ test("R13 new LawRecords(host) constructs the module over its host's reads; cons
   const w = world({ construct: false });
   const before = w.snapshot();
   for (const host of [undefined, null, 7, "host", []])
-    assert.throws(() => new LawRecords(host), (e) => e instanceof TypeError && HOST_READS.every((k) => e.message.includes(k)), String(host));
+    assert.throws(() => new LawRecords(host), /** @param {unknown} e */ (e) => e instanceof TypeError && HOST_READS.every((k) => e.message.includes(k)), String(host));
   for (const k of HOST_READS) {
     const host = { ...w.reads };
     delete host[k];
-    assert.throws(() => new LawRecords(host), (e) => e instanceof TypeError && new RegExp(`\\b${k}\\b`).test(e.message), k);
+    assert.throws(() => new LawRecords(host), /** @param {unknown} e */ (e) => e instanceof TypeError && new RegExp(`\\b${k}\\b`).test(e.message), k);
   }
   const host = { ...w.reads, row: undefined, texts: null, idsCovering: undefined };
-  assert.throws(() => new LawRecords(host), (e) => e instanceof TypeError && /row, texts, .*idsCovering/.test(e.message), "every one named");
+  assert.throws(() => new LawRecords(host), /** @param {unknown} e */ (e) => e instanceof TypeError && /row, texts, .*idsCovering/.test(e.message), "every one named");
   assert.deepEqual(w.snapshot(), before, "a refused construction writes nothing");
   assert.deepEqual(w.record.declaredTables().filter((d) => d.module === MODULE), [], "and declares nothing");
   /* over a complete host, with no standards table held, every service answers */
@@ -36,7 +36,7 @@ test("R13 new LawRecords(host) constructs the module over its host's reads; cons
   assert.equal(s.law.courtTreat({ decision: court.id, treatment: "affirmed", by_decision: later.id, citation: later.t, reason: REASON, author: V("bob") }).ok, true);
   assert.equal(s.law.lawPropose({ what: "relation", why: "w", proposer: MACHINE }).ok, true);
   assert.equal(s.law.lawRelationsOf({ standard: a.id, viewer: V("bob") }).ok, true);
-  assert.equal(s.law.addressesOf({ key: "/eli/x/1", viewer: V("bob") }).addresses.length, 1);
+  assert.equal(answered(s.law.addressesOf({ key: "/eli/x/1", viewer: V("bob") })).addresses.length, 1);
   assert.equal(s.law.stillStanding({ decision: court.id, date: "2025-01-01", viewer: V("bob") }).ok, true);
   assert.equal((await s.law.resolveCourtCitation({ citation: "5 Cal. 4th 100", viewer: V("bob") })).ok, true);
   assert.ok(s.law.neighbours({ node: ev, at: "2022-01-01T12:00:00Z", viewer: V("bob") }).items.length > 0);
@@ -48,7 +48,7 @@ test("R13 new LawRecords(host) constructs the module over its host's reads; cons
   assert.equal(codeOf(s.law.lawRelationsOf({ standard: b.id, viewer: V("bob") })), "NO_SUCH_STANDARD");
   /* the host's refusals are answered exactly as the host gives them */
   const mine = { ok: false, reason: "NO_SUCH_STANDARD", code: "NO_SUCH_STANDARD", mark: Symbol("host") };
-  s.reads.noSuchStandard = () => mine;
+  Object.assign(s.reads, { noSuchStandard: () => mine });
   assert.equal(s.law.lawRelationsOf({ standard: b.id, viewer: V("bob") }), mine);
 });
 
@@ -81,7 +81,7 @@ test("R15 R16 the five tables are declared explicitly through record-core.declar
   const snap = () => Object.fromEntries(NAMES.map((t) => [t, w.rows(`SELECT * FROM ${t}`)]));
   const r = law.lawRelate({ type: "amends", from: b.id, to: a.id, citation: b.t, effective: "2020-01-01", reason: REASON, author: V("bob") });
   const one = snap();
-  law.lawWithdraw({ relation: r.relation.id, reason: "wrong", author: V("bob") });
+  law.lawWithdraw({ relation: answered(r).relation.id, reason: "wrong", author: V("bob") });
   law.courtTreat({ decision: c.id, treatment: "affirmed", by_decision: d.id, citation: d.t, reason: REASON, author: V("bob") });
   law.lawPropose({ what: "relation", why: "w", proposer: MACHINE });
   const two = snap();
@@ -106,21 +106,21 @@ test("R16 a store created before the split, its five tables already held, is rea
   w.st.sql.exec(`INSERT INTO law_relations VALUES ('lrel-000000000000000000000001','refers_to','referential',?,NULL,?,NULL,?,NULL,NULL,NULL,NULL,'r','member:bob','2026-01-01T00:00:00Z')`,
                 a.id, b.id, a.t);
   const law = w.build();
-  const read = law.lawRelationsOf({ standard: b.id, viewer: V("bob") });
+  const read = answered(law.lawRelationsOf({ standard: b.id, viewer: V("bob") }));
   assert.deepEqual(read.referential.map((r) => [r.id, r.type, r.direction]), [["lrel-000000000000000000000001", "refers_to", "in"]]);
   assert.equal(w.rows(`SELECT edition FROM law_relations`)[0].edition, null);
-  assert.equal(law.lawRelate({ type: "incorporates", from: a.id, to: b.id, citation: a.t, edition: "2020", reason: REASON, author: V("bob") }).relation.edition, "2020");
+  assert.equal(answered(law.lawRelate({ type: "incorporates", from: a.id, to: b.id, citation: a.t, edition: "2020", reason: REASON, author: V("bob") })).relation.edition, "2020");
 });
 
 test("R17 a fact the record does not supply is answered undetermined, never a default; no place is named in the module's behaviour or outward text (its rows, refusals and answers), and its tests run against no place's profile", async () => {
   const w = seeded();
   const lower = w.standard({ kind: "court", from: null, to: null }), later = w.standard({ kind: "court", from: null, to: null });
-  const s = w.law.stillStanding({ decision: lower.id, date: "2020-01-01", viewer: V("bob") });
+  const s = answered(w.law.stillStanding({ decision: lower.id, date: "2020-01-01", viewer: V("bob") }));
   assert.equal(s.state, "undetermined", "no later history: never standing by default");
   w.law.courtTreat({ decision: lower.id, treatment: "reversed", by_decision: later.id, citation: later.t, reason: REASON, author: V("bob") });
-  assert.equal(w.law.stillStanding({ decision: lower.id, date: "2020-01-01", viewer: V("bob") }).state, "undetermined", "no date stated: never ended by default");
+  assert.equal(answered(w.law.stillStanding({ decision: lower.id, date: "2020-01-01", viewer: V("bob") })).state, "undetermined", "no date stated: never ended by default");
   const open = w.standard({ from: null, to: null }), x = w.standard();
-  const rid = w.law.lawRelate({ type: "refers_to", from: open.id, to: x.id, citation: open.t, reason: REASON, author: V("bob") }).relation.id;
+  const rid = answered(w.law.lawRelate({ type: "refers_to", from: open.id, to: x.id, citation: open.t, reason: REASON, author: V("bob") })).relation.id;
   const item = w.law.neighbours({ node: x.id, at: "2020-01-01T00:00:00Z", viewer: V("bob") }).items.find((i) => i.id === rid);
   assert.ok(item.undetermined && item.undetermined.why, "a period the record does not state: undetermined, marked");
   assert.match((await w.law.resolveCourtCitation({ citation: "1 U.S. 1", viewer: V("bob") })).why, /not decided here/, "unverified is never 'no such case'");
@@ -147,8 +147,8 @@ test("R18 no service accepts or answers a judgment of a law's merit or desirabil
   ];
   const before = w.snapshot();
   for (const act of acts) for (const [k, v] of Object.entries(merit)) {
-    const r = act({ [k]: v });
-    assert.deepEqual([codeOf(r), r.rejected], ["STANDARD_FIELD_UNKNOWN", [k]], k);
+    const r = refused(act({ [k]: v }));
+    assert.deepEqual([codeOf(r), "rejected" in r ? r.rejected : undefined], ["STANDARD_FIELD_UNKNOWN", [k]], k);
   }
   assert.deepEqual(w.snapshot(), before, "nothing written");
   const answers = acts.map((act) => act({}));
