@@ -1635,7 +1635,9 @@ export class Inquiry {
   #recordFinding(bundleId, fm, author, replay) {
     const project = typeof fm.project === "string" ? fm.project.trim() : "";
     if (!project) return;
-    let state = "unreadable", sha = null;
+    let state = "unreadable";
+    /** @type {string | null} */
+    let sha = null;
     if (!replay && this.#bias)
       try {
         const m = this.#bias.biasManifest({ scope: "project", scopeId: project, viewer: INTERNAL_VIEWER, limit: 1 });
@@ -2240,7 +2242,7 @@ export class Inquiry {
                 message: word("inquiry.message.registered_grammars_read",
                   { e: fmSafe(e && em ? em : e).slice(0, 200) }) }];
     }
-    const claimed = new Set(grammars.flatMap((g) => (Array.isArray(g.ids) ? g.ids : [])));
+    const claimed = new Set(grammars.flatMap((g) => (isList(g.ids) ? g.ids : [])));
     grammars = [...grammars, ...INQUIRY_GRAMMARS.filter((g) => !g.ids.some((id) => claimed.has(id)))];
     return checkInquiryEntry(bundleMd, { ...(opts && typeof opts === "object" ? opts : {}), grammars });
   }
@@ -2255,7 +2257,7 @@ export class Inquiry {
     try {
       const rows = notice && notice.rows;
       /** @type {Set<string>} */
-      const ids = new Set((Array.isArray(rows) ? rows : [])
+      const ids = new Set((isList(rows) ? rows : [])
         .map((r) => r && r.content_id).filter(isString).filter((x) => x));
       /* N183: the capture's stale rows past the bound, and then the legs, each read a page at a time (at most
          STALE_PAGE rows per statement) until every one is read. */
@@ -3314,7 +3316,7 @@ export class Inquiry {
       return { ok: false, reason: "BAD_PARTITION", target,
                detail: "grounds must be an ARRAY of groups, each { ground, legs: [ord, ...] }" };
     /** @type {Array<FrontValue | null | undefined>} */
-    const nextLabel = new Array(legs.length).fill(null);
+    const nextLabel = Array.from({ length: legs.length }, () => null);
     /** @type {Map<number, FrontValue | undefined>} */
     const claimed = new Map([]);          // ord -> the label that claimed it
     /** @type {Array<{ label: FrontValue | undefined, ords: number[], statement: string | null }>} */
