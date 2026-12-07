@@ -10,6 +10,14 @@ import assert from "node:assert/strict";
 import { world, V, inquiryMd } from "./fixture.mjs";
 import { Inquiry, inquiryLegGrades, legCapped } from "../../../src/inquiry/index.mjs";
 import { hiddenBundles } from "../../../src/membership/index.mjs";
+/** @import { Subquery } from "../../../src/membership/index.mjs" */
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+
+/** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
+const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
+/** The world's one-row reader. @typedef {{row(q: string, ...a: unknown[]): {readonly [column: string]: unknown} | null}} RowReader */
+/** An answer's `reason`, read as it is (none on an answer that carries none). @param {object} r */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
 
 const CAP = "c".repeat(64);
 const OPEN = "INQ-2026-0601-open", CLOSED = "INQ-2026-0602-closed", PLAIN = "INQ-2026-0603-plain";
@@ -28,10 +36,10 @@ function replays() {
   return { w, P };
 }
 /* The pinned count, stated here as its SQL: the table less the rows naming a hidden bundle, a NULL key naming none. */
-const pinnedCount = (w, hid) => w.row(hid
+const pinnedCount = (/** @type {RowReader} */ w, /** @type {Subquery | null} */ hid) => present(w.row(hid
   ? `SELECT count(*) AS c FROM inquiry_migration_replays WHERE COALESCE(bundle_id, '') NOT IN ${hid.sql}`
-  : `SELECT count(*) AS c FROM inquiry_migration_replays`, ...(hid ? hid.args : [])).c;
-const register = (w) => w.record.registerCounts("inquiry", [...Inquiry.COUNT_KEYS], (hid) => w.k.counts(hid));
+  : `SELECT count(*) AS c FROM inquiry_migration_replays`, ...(hid ? hid.args : []))).c;
+const register = (/** @type {{record: RecordCore, k: Inquiry}} */ w) => w.record.registerCounts("inquiry", [...Inquiry.COUNT_KEYS], (hid) => w.k.counts(hid));
 
 test("R52 (1) the figure source: its key list is `inquiryMigrationReplays`, it registers through record-core R63 under this module's name, and the module registers it nowhere itself", () => {
   const { w } = replays();
@@ -39,7 +47,7 @@ test("R52 (1) the figure source: its key list is `inquiryMigrationReplays`, it r
   assert.ok(Object.isFrozen(Inquiry.COUNT_KEYS));
   assert.equal(Object.hasOwn(w.record.counts(null), "inquiryMigrationReplays"), false, "nothing is registered by the module itself");
   assert.deepEqual(register(w), { ok: true, module: "inquiry", keys: ["inquiryMigrationReplays"] });
-  assert.equal(register(w).reason, "COUNTS_DECLARED", "registered once, under one name");
+  assert.equal(reasonOf(register(w)), "COUNTS_DECLARED", "registered once, under one name");
   assert.deepEqual(Object.keys(w.k.counts(null)), [...Inquiry.COUNT_KEYS], "counts(hid) answers exactly its keys");
 });
 
@@ -66,7 +74,7 @@ test("R52 (1) R63: the registered figure counts the table as its SQL states, who
     assert.equal(w.record.counts(hid).inquiryMigrationReplays, pinnedCount(w, hid), `${viewer}, discoverable`);
   }
   /* the plain inquiry wrote no row, and a revision writes none */
-  assert.equal(w.row(`SELECT count(*) AS c FROM inquiry_migration_replays WHERE bundle_id=?`, PLAIN).c, 0);
+  assert.equal(present(w.row(`SELECT count(*) AS c FROM inquiry_migration_replays WHERE bundle_id=?`, PLAIN)).c, 0);
 });
 
 test("R52 (1) R63: a figure whose table cannot be read is answered null by R63, never zero, and counts(hid) never throws", () => {
@@ -117,12 +125,12 @@ test("R52 (2) leg-earning R2: the resolver caps each leg's capture letter as leg
   const cap = w.k.earned(null, [DC, DB, DU, NONE]).earned.capture;
   const got = resolve(legs);
   assert.deepEqual(got, legs.map((l) => legCapped(l.grade, cap[l.target_id], l.target_id)), "legCapped's answer over the earned ceiling, leg for leg");
-  assert.equal(got[0].grade, "C", "B above the archive replay's C is read at C");
+  assert.equal(present(got[0]).grade, "C", "B above the archive replay's C is read at C");
   assert.equal(got[1], null, "B within the ceiling stands");
-  assert.equal(got[2].grade, null, "an undetermined ceiling answers a null grade");
-  assert.match(got[2].why, /no ruling grades/);
+  assert.equal(present(got[2]).grade, null, "an undetermined ceiling answers a null grade");
+  assert.match(present(got[2]).why, /no ruling grades/);
   assert.equal(got[3], null, "a target the record holds no capture of has no ceiling");
-  assert.equal(got[4].grade, "B");
+  assert.equal(present(got[4]).grade, "B");
   assert.equal(got[5], null);
   assert.deepEqual(resolve([]), []);
   assert.deepEqual(w.k.legGrades([]), []);
@@ -131,10 +139,11 @@ test("R52 (2) leg-earning R2: the resolver caps each leg's capture letter as leg
 
 test("R52 (2) leg-earning R1: the resolver asks leg-earning's earned once per list, with no subject entity, over the list's distinct targets; an empty list asks nothing", () => {
   const w = legCorpus();
+  /** @type {unknown[][]} */
   const asked = [];
   const le = w.k.legEarning;
   const earned = le.earned.bind(le);
-  le.earned = (s, t, c) => { asked.push([s, t, c]); return earned(s, t, c); };
+  le.earned = (/** @type {unknown} */ s, /** @type {unknown} */ t, /** @type {unknown} */ c) => { asked.push([s, t, c]); return earned(s, t, c); };
   try {
     inquiryLegGrades(w.host)([{ grade: "B", target_id: DC }, { grade: "A", target_id: DC }, { grade: "B", target_id: DB }]);
     assert.deepEqual(asked, [[null, [DC, DB], undefined]]);
@@ -155,8 +164,8 @@ test("R52 (2) retrieval R55, R12: registered through registerLegGrades as `inqui
   assert.equal(w.promote(Q, inquiryMd(Q, { legs }), null, { replay: true }).ok, true);
   assert.deepEqual(w.retrieval.registerLegGrades("inquiry", inquiryLegGrades(w.host)), { ok: true, module: "inquiry" });
   assert.equal(w.retrieval.registerLegGrades("plane", () => []).declaredBy, "inquiry", "one resolver, registered as inquiry");
-  const rows = w.retrieval.meaningRows({ q: "", rows: "leg", viewer: "admin", limit: 500 }).rows.filter((r) => r.bundle_id === Q);
-  const at = (t) => rows.find((r) => r.target_id === t);
+  const rows = w.retrieval.meaningRows({ q: "", rows: "leg", viewer: "admin", limit: 500 }).rows.filter((/** @type {{bundle_id: string}} */ r) => r.bundle_id === Q);
+  const at = (/** @type {string} */ t) => rows.find((/** @type {{target_id: string}} */ r) => r.target_id === t);
   const cap = w.k.earned(null, [DC, DB, DU]).earned.capture;
   for (const t of [DC, DB, DU]) {
     const want = legCapped("B", cap[t], t);
@@ -176,14 +185,15 @@ import * as INQ from "../../../src/inquiry/index.mjs";
 
 test("R12 R29 R40 the projection writes inquiry_basis only through leg-earning's writeBasis, once per promotion, the legs whole and in order", () => {
   const w = legCorpus();
+  /** @type {unknown[]} */
   const calls = [];
   const le = w.k.legEarning, write = le.writeBasis.bind(le);
-  le.writeBasis = (id, rows) => { calls.push([id, rows.map((r) => [r.ord, r.target, r.role])]); return write(id, rows); };
+  le.writeBasis = (/** @type {string} */ id, /** @type {{ord: number, target: string, role: string}[]} */ rows) => { calls.push([id, rows.map((r) => [r.ord, r.target, r.role])]); return write(id, rows); };
   try {
     const Q = "INQ-2026-0630-q";
     assert.equal(w.inquiry(Q, { legs: [{ target: DB }, { target: DC, role: "cuts_against" }] }).ok, true);
     assert.deepEqual(calls, [[Q, [[0, DB, "supports"], [1, DC, "cuts_against"]]]]);
-    assert.equal(w.row(`SELECT inquiry_basis_count AS n FROM inquiry_bundle_facts WHERE bundle_id=?`, Q).n, 2);
+    assert.equal(present(w.row(`SELECT inquiry_basis_count AS n FROM inquiry_bundle_facts WHERE bundle_id=?`, Q)).n, 2);
     /* a promotion of anything else writes none */
     calls.length = 0;
     w.doc("INFO-2026-0631-z");
@@ -192,7 +202,7 @@ test("R12 R29 R40 the projection writes inquiry_basis only through leg-earning's
 });
 
 test("R11 R29 R39 R52 Rules (9): the moved names are leg-earning's own bindings, and the instance's reads answer exactly what leg-earning's answer", () => {
-  for (const n of ["legCapped", "LEG_BACKFILL_MAX", "EARNED_TARGETS_MAX", "PROJECTS_DRAWING_MAX", "AUTHORED_ROUTE_BASES"])
+  for (const n of /** @type {const} */ (["legCapped", "LEG_BACKFILL_MAX", "EARNED_TARGETS_MAX", "PROJECTS_DRAWING_MAX", "AUTHORED_ROUTE_BASES"]))
     assert.equal(INQ[n], LE[n], n);
   const w = legCorpus();
   const Q = "INQ-2026-0640-q", R = "INQ-2026-0641-r";

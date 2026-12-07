@@ -7,13 +7,24 @@ import assert from "node:assert/strict";
 import { world, inquiryMd, V, MACHINE } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { WAIT_ENDING_STATES, inquiryOps } from "../../../src/inquiry/index.mjs";
+/** @import { Membership } from "../../../src/membership/index.mjs" */
+
+/** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
+const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
+/** A recheck trigger as the document writes it. @typedef {{text: string, description?: string, date?: string}} Trigger */
+/** The world's row reader. @typedef {{rows(q: string, id: string): {readonly [column: string]: unknown}[]}} RowsReader */
+/** A wait as the reads answer it, the members the test reads.
+ *  @typedef {{inquiry: string, index: number, text: string, description: string, date: string, state: string,
+ *             set_in?: unknown, looked_at?: unknown, note?: unknown, inquiry_state?: string}} Wait */
+/** A wait a tick marked. @typedef {{inquiry: string, index: number, date: string, set_by: string}} Marked */
 
 const Q = "INQ-2026-0701-q", R = "INQ-2026-0702-r";
 const LA = () => ({ time_zone: { value: "America/Los_Angeles" } });
-const trig = (list) => ["recheck_triggers:", ...list.flatMap((t) => [`  - text: "${t.text}"`,
+const trig = (/** @type {Trigger[]} */ list) => ["recheck_triggers:", ...list.flatMap((t) => [`  - text: "${t.text}"`,
   `    description: "${t.description ?? "from the clerk"}"`, ...(t.date ? [`    date: "${t.date}"`] : [])])];
+/** @param {string} id @param {Trigger[]} list @param {{extra?: string[]}} [opts] */
 const doc = (id, list, opts = {}) => inquiryMd(id, { ...opts, extra: [...trig(list), ...(opts.extra || [])] });
-const waitRows = (w, id) => w.rows(`SELECT idx, text, description, date, set_by, set_at, ended, ended_by FROM inquiry_dated_waits
+const waitRows = (/** @type {RowsReader} */ w, /** @type {string} */ id) => w.rows(`SELECT idx, text, description, date, set_by, set_at, ended, ended_by FROM inquiry_dated_waits
                                     WHERE bundle_id=? ORDER BY wait_id`, id);
 
 function setup(opts = {}) {
@@ -28,7 +39,7 @@ test("R54 a recheck trigger with a date is a wait, set by the promotion's author
     { author: V("alice") }).ok, true);
   assert.deepEqual(waitRows(w, Q).map((r) => [r.idx, r.text, r.date, r.set_by, r.ended]),
     [[1, "records reply", "2026-10-10", V("alice"), null]]);
-  const setAt = waitRows(w, Q)[0].set_at;
+  const setAt = present(waitRows(w, Q)[0]).set_at;
   w.clock.now = "2026-09-29T00:00:00Z";
   /* bob's revision reorders the triggers and re-words the description: the wait stays alice's, at its new position */
   assert.equal(w.promote(Q, doc(Q, [{ text: "records reply", date: "2026-10-10", description: "from the city clerk" },
@@ -54,8 +65,9 @@ test("R54 a re-dated trigger ends the wait it was (redated, with who and when) a
 
 test("R54 scheduler R9: onWaitSet tells one registered module of each wait set or re-dated; a second registration is refused; a throwing listener never undoes the promotion", () => {
   const w = setup();
+  /** @type {unknown[]} */
   const told = [];
-  assert.deepEqual(w.k.onWaitSet("scheduler", (n) => told.push(n)), { ok: true, module: "scheduler" });
+  assert.deepEqual(w.k.onWaitSet("scheduler", (/** @type {unknown} */ n) => told.push(n)), { ok: true, module: "scheduler" });
   assert.equal(w.k.onWaitSet("other", () => {}).reason, "LISTENER_DECLARED");
   assert.equal(w.k.onWaitSet("", () => {}).reason, "LISTENER_MALFORMED");
   w.promote(Q, doc(Q, [{ text: "a", date: "2026-10-10" }]), null, { author: V("alice") });
@@ -71,9 +83,9 @@ test("R54 scheduler R9: onWaitSet tells one registered module of each wait set o
 test("R55 the setter's waits with text and description as written, waiting before the date and due from the start of its local day in the profile's zone, never the UTC day", () => {
   const w = setup();
   w.promote(Q, doc(Q, [{ text: "records reply", description: "from the city clerk", date: "2026-10-10" }]), null, { author: V("alice") });
-  const at = (asOf) => w.k.datedWaits({ member: "alice", asOf, viewer: V("alice") });
+  const at = (/** @type {string} */ asOf) => w.k.datedWaits({ member: "alice", asOf, viewer: V("alice") });
   const before = at("2026-10-10T06:59:59Z");          /* 23:59:59 on the 9th, local: the UTC day is already the 10th */
-  assert.deepEqual(before.waits.map((x) => [x.inquiry, x.index, x.text, x.description, x.date, x.state]),
+  assert.deepEqual(before.waits.map((/** @type {Wait} */ x) => [x.inquiry, x.index, x.text, x.description, x.date, x.state]),
     [[Q, 0, "records reply", "from the city clerk", "2026-10-10", "waiting"]]);
   assert.equal(before.zone, "America/Los_Angeles");
   assert.equal(at("2026-10-10T07:00:00Z").waits[0].state, "due", "from the local day's first instant");
@@ -99,16 +111,16 @@ test("R55 looked once its setter records a look; ended when the inquiry is concl
   w.promote(R, doc(R, [{ text: "agenda", date: "2026-10-10" }]), null, { author: V("alice") });
   assert.equal(w.k.waitLook({ inquiry: Q, index: 0, by: V("alice"), note: "nothing yet" }).ok, true);
   const states = () => Object.fromEntries(w.k.datedWaits({ member: "alice", asOf: "2026-10-11T00:00:00Z", viewer: V("alice") })
-    .waits.map((x) => [x.inquiry, x]));
-  assert.equal(states()[Q].state, "looked"); assert.equal(states()[Q].note, "nothing yet");
+    .waits.map((/** @type {Wait} */ x) => [x.inquiry, x]));
+  assert.equal(present(states()[Q]).state, "looked"); assert.equal(present(states()[Q]).note, "nothing yet");
   assert.deepEqual(WAIT_ENDING_STATES, ["concluded", "divided", "dismissed"]);
   for (const s of WAIT_ENDING_STATES) {
     w.st.sql.exec(`UPDATE bundles SET current_state=? WHERE bundle_id=?`, s, R);
-    assert.deepEqual([states()[R].state, states()[R].inquiry_state], ["ended", s], s);
+    assert.deepEqual([present(states()[R]).state, present(states()[R]).inquiry_state], ["ended", s], s);
   }
   for (const s of ["open", "deferred"]) {
     w.st.sql.exec(`UPDATE bundles SET current_state=? WHERE bundle_id=?`, s, R);
-    assert.equal(states()[R].state, "due", s);
+    assert.equal(present(states()[R]).state, "due", s);
   }
   const nz = setup({ view: () => ({}) });
   nz.promote(Q, doc(Q, [{ text: "records reply", date: "2026-10-10" }]), null, { author: V("alice") });
@@ -138,10 +150,10 @@ test("R56 waitLook: MACHINE_CANNOT_LOOK, NO_SUCH_WAIT (absent or out of sight, o
   assert.equal(w.k.waitLook({ inquiry: R, index: 0, by: V("alice") }).reason, "NO_SUCH_WAIT");
   assert.equal(w.k.waitLook({ inquiry: Q, index: 0, by: V("bob") }).reason, "NOT_YOUR_WAIT");
   assert.equal(w.k.waitLook({ inquiry: Q, index: 0, by: V("alice"), note: "x".repeat(501) }).reason, "BAD_NOTE");
-  const sha = w.record.head(Q).bundleSha, doc0 = w.text(Q);
+  const sha = present(w.record.head(Q)).bundleSha, doc0 = w.text(Q);
   const r = w.k.waitLook({ inquiry: Q, index: 0, by: V("alice") });
   assert.deepEqual([r.ok, r.state, r.looked_at], [true, "looked", w.clock.now]);
-  assert.equal(w.record.head(Q).bundleSha, sha, "nothing in the inquiry moves");
+  assert.equal(present(w.record.head(Q)).bundleSha, sha, "nothing in the inquiry moves");
   assert.equal(w.text(Q), doc0);
   /* out of sight answers as absent, even to the setter */
   const P = w.project("Bob's own", "bob");
@@ -157,7 +169,7 @@ test("R56 a look holds until a later revision sets a new date: the new wait read
   w.promote(Q, doc(Q, [{ text: "records reply", date: "2026-10-10", description: "re-worded" }]), undefined, { author: V("alice") });
   assert.equal(read()[0].state, "looked", "an unchanged date keeps the look");
   w.promote(Q, doc(Q, [{ text: "records reply", date: "2026-10-20" }]), undefined, { author: V("alice") });
-  assert.deepEqual(read().map((x) => [x.date, x.state]), [["2026-10-20", "waiting"]]);
+  assert.deepEqual(read().map((/** @type {Wait} */ x) => [x.date, x.state]), [["2026-10-20", "waiting"]]);
 });
 
 test("R57 datedWaitsDue, datedWaitsWake and datedWaitsTick on the local day: each due wait marked once, idempotently; looked, ended and marked waits are not due", () => {
@@ -170,7 +182,7 @@ test("R57 datedWaitsDue, datedWaitsWake and datedWaitsTick on the local day: eac
   assert.deepEqual(w.k.datedWaitsTick(EVE).marked, []);
   assert.equal(w.k.datedWaitsDue(DAY), true);
   const first = w.k.datedWaitsTick(DAY).marked;
-  assert.deepEqual(first.map((m) => [m.inquiry, m.index, m.date, m.set_by]).sort(),
+  assert.deepEqual(first.map((/** @type {Marked} */ m) => [m.inquiry, m.index, m.date, m.set_by]).sort(),
     [[Q, 0, "2026-10-10", V("alice")], [R, 0, "2026-10-10", V("bob")]]);
   assert.deepEqual(w.k.datedWaitsTick(DAY).marked, [], "a second tick the same day marks nothing");
   assert.equal(w.k.datedWaitsDue(DAY), false);
@@ -185,7 +197,7 @@ test("R57 datedWaitsDue, datedWaitsWake and datedWaitsTick on the local day: eac
   assert.equal(w.k.datedWaitsWake(DAY), null);
   /* a re-dated wait is a new wait, marked anew on its own day */
   w.promote(Q, doc(Q, [{ text: "a", date: "2026-10-18" }, { text: "b", date: "2026-10-14" }]), undefined, { author: V("alice") });
-  assert.deepEqual(w.k.datedWaitsTick("2026-10-18T08:00:00Z").marked.map((m) => m.date), ["2026-10-18"]);
+  assert.deepEqual(w.k.datedWaitsTick("2026-10-18T08:00:00Z").marked.map((/** @type {Marked} */ m) => m.date), ["2026-10-18"]);
 });
 
 test("R57 with no zone held nothing is due, no wake is named and a tick marks nothing; none of the three throws", () => {
@@ -203,7 +215,7 @@ test("R57 with no zone held nothing is due, no wake is named and a tick marks no
 test("R36 R54 the dated waits carry bundle_id, are declared sight owner, and are purged with their inquiry", () => {
   const w = setup();
   w.promote(Q, doc(Q, [{ text: "a", date: "2026-10-10" }]), null, { author: V("alice") });
-  const d = w.record.declaredTables().find((t) => t.name === "inquiry_dated_waits");
+  const d = present(w.record.declaredTables().find((t) => t.name === "inquiry_dated_waits"));
   assert.deepEqual([d.module, d.sight, d.purge], ["inquiry", "owner", "clear"]);
   w.record.transact(() => w.record.purge({ bundleId: Q }));
   assert.equal(w.count("inquiry_dated_waits"), 0);
@@ -219,11 +231,11 @@ test("R55 T34-86 DEC-149 the undetermined wait's why is the words' key, the team
 
 /* ---- T41 (T41-15; D17, H38; K2436, K2480): R54's `set_in`, R55's `questionWaits` ---- */
 
-const discoverable = (w, P, by) => {
+const discoverable = (/** @type {{membership: Membership}} */ w, /** @type {string} */ P, /** @type {string} */ by) => {
   const r = w.membership.projectVisibilitySet({ projectId: P, setting: "discoverable", reason: "open", by, viewer: V(by) });
   assert.equal(r.ok, true, JSON.stringify(r));
 };
-const setInOf = (w, id) => w.rows(`SELECT text, date, set_in, ended FROM inquiry_dated_waits WHERE bundle_id=? ORDER BY wait_id`, id)
+const setInOf = (/** @type {RowsReader} */ w, /** @type {string} */ id) => w.rows(`SELECT text, date, set_in, ended FROM inquiry_dated_waits WHERE bundle_id=? ORDER BY wait_id`, id)
   .map((r) => [r.text, r.date, r.set_in, r.ended]);
 
 test("R54 set_in: the project the promoting act named, kept only when it is a project the author may see; none when it named none; kept while text and date are unchanged", () => {
@@ -240,15 +252,17 @@ test("R54 set_in: the project the promoting act named, kept only when it is a pr
     { author: V("alice") }).ok, true);
   assert.deepEqual(setInOf(w, Q).at(-1), ["a", "2026-10-11", null, null]);
   /* negative controls: a project the author may not see, a bundle that is no project, and junk are recorded as none */
-  for (const [i, [setIn, label]] of [[B, "bob's hidden project, named by alice"], [Q, "not a project"], ["  ", "blank"],
-                                      [7, "not a string"]].entries()) {
+  /** @type {Array<[unknown, string]>} */
+  const junk = [[B, "bob's hidden project, named by alice"], [Q, "not a project"], ["  ", "blank"],
+                [7, "not a string"]];
+  for (const [i, [setIn, label]] of junk.entries()) {
     const id = `INQ-2026-071${i}-x`;
     assert.equal(w.promote(id, doc(id, [{ text: "c", date: "2026-10-13" }]), null, { author: V("alice"), setIn }).ok, true);
-    assert.equal(setInOf(w, id)[0][2], null, label);
+    assert.equal(present(setInOf(w, id)[0])[2], null, label);
   }
   /* R55: the setter's own read answers it */
   assert.deepEqual(w.k.datedWaits({ member: "alice", viewer: V("alice"), asOf: "2026-10-01T12:00:00Z" }).waits
-    .filter((x) => x.inquiry === Q).map((x) => [x.text, x.set_in]), [["a", null]]);
+    .filter((/** @type {Wait} */ x) => x.inquiry === Q).map((/** @type {Wait} */ x) => [x.text, x.set_in]), [["a", null]]);
 });
 
 test("R54 migration: a dated-waits table written before T41 gains set_in once, idempotently, its rows reading none", () => {
@@ -269,7 +283,7 @@ test("R55 questionWaits: every wait on a question to any viewer who may see it, 
     null, { author: V("alice"), setIn: P });
   w.promote(Q, doc(Q, [{ text: "records reply", description: "from the clerk", date: "2026-10-10" }, { text: "undated" },
     { text: "agenda", date: "2026-10-20" }]), undefined, { author: V("bob") });
-  const read = (viewer, asOf = "2026-10-12T12:00:00Z") => w.k.questionWaits({ question: Q, viewer, asOf });
+  const read = (/** @type {string} */ viewer, asOf = "2026-10-12T12:00:00Z") => w.k.questionWaits({ question: Q, viewer, asOf });
   /* P is hidden: no set_in, exactly as bob's wait set in none */
   const hidden = read(V("carol"));
   assert.deepEqual(hidden.waits, [
@@ -284,15 +298,15 @@ test("R55 questionWaits: every wait on a question to any viewer who may see it, 
   /* P discoverable: named, to anyone whose sight of it is not NONE */
   discoverable(w, P, "alice");
   for (const v of [V("carol"), V("alice"), V("bob")])
-    assert.deepEqual(read(v).waits.map((x) => x.set_in ?? null), [{ id: P, name: "Records" }, null], v);
+    assert.deepEqual(read(v).waits.map((/** @type {Wait} */ x) => x.set_in ?? null), [{ id: P, name: "Records" }, null], v);
   /* the setter's look is her own: never answered here, the state is the day's */
   assert.equal(w.k.waitLook({ inquiry: Q, index: 0, by: V("alice") }).ok, true);
-  assert.deepEqual(read(V("carol")).waits.map((x) => [x.state, x.looked_at, x.note]), [["due", undefined, undefined], ["waiting", undefined, undefined]]);
+  assert.deepEqual(read(V("carol")).waits.map((/** @type {Wait} */ x) => [x.state, x.looked_at, x.note]), [["due", undefined, undefined], ["waiting", undefined, undefined]]);
   assert.equal(w.k.datedWaits({ member: "alice", viewer: V("alice"), asOf: "2026-10-12T12:00:00Z" }).waits[0].state, "looked",
     "the setter's own read still says looked (negative control)");
   /* the question ended: every wait ended */
   w.st.sql.exec(`UPDATE bundles SET current_state='concluded' WHERE bundle_id=?`, Q);
-  assert.deepEqual(read(V("carol")).waits.map((x) => [x.state, x.inquiry_state]), [["ended", "concluded"], ["ended", "concluded"]]);
+  assert.deepEqual(read(V("carol")).waits.map((/** @type {Wait} */ x) => [x.state, x.inquiry_state]), [["ended", "concluded"], ["ended", "concluded"]]);
   /* no zone held: undetermined */
   const nz = setup({ view: () => ({}) });
   nz.promote(Q, doc(Q, [{ text: "r", date: "2026-10-10" }]), null, { author: V("alice") });
@@ -304,7 +318,7 @@ test("R55 R33 questionWaits: a question the viewer may not see, no viewer, an ab
   const B = w.project("Bob's", "bob");
   w.promote(Q, doc(Q, [{ text: "r", date: "2026-10-10" }]), null, { author: V("bob") });
   w.st.sql.exec(`UPDATE bundles SET project=? WHERE bundle_id=?`, B, Q);
-  const none = (question) => ({ ok: true, question, waits: [] });
+  const none = (/** @type {string} */ question) => ({ ok: true, question, waits: [] });
   assert.deepEqual(w.k.questionWaits({ question: Q, viewer: V("alice") }), none(Q), "out of alice's sight");
   assert.deepEqual(w.k.questionWaits({ question: "INQ-2026-0799-none", viewer: V("alice") }), none("INQ-2026-0799-none"));
   assert.deepEqual(w.k.questionWaits({ question: Q, viewer: null }), none(Q));

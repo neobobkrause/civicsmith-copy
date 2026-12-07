@@ -10,6 +10,11 @@ import { world, inquiryMd, V, MACHINE } from "./fixture.mjs";
 import { linesOf } from "../../../src/lines/index.mjs";
 import { personWarning, personsInNoPublicRole, PUBLIC_ROLE_LINES, INQUIRY_WARNINGS } from "../../../src/inquiry/index.mjs";
 
+/** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
+const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
+/** A person as the facts name her. @typedef {{entity_id: string, kind: string, label: string, aliases: string[], public_role: boolean}} PersonFact */
+/** The world's row reader. @typedef {{rows(q: string, id: string): {readonly [column: string]: unknown}[]}} RowsReader */
+
 const ROW = INQUIRY_WARNINGS.PERSON_IN_NO_PUBLIC_ROLE;
 const VALID = { from: null, to: null, zone: "America/Los_Angeles" };
 
@@ -18,21 +23,23 @@ function setup() {
   w.member("alice");
   const lines = linesOf(w.host, { record: w.record, provenance: w.prov, content: w.content, entities: w.entities });
   lines.migrate();
-  const ent = (kind, label, extra = {}) => {
+  const ent = (/** @type {string} */ kind, /** @type {string} */ label, extra = {}) => {
     const r = w.entities.createEntity({ kind, label, note: `${label}, registered for the test`, declaredBy: V("alice"), ...extra });
-    assert.equal(r.ok, true, JSON.stringify(r)); return r.entity_id;
+    assert.equal(r.ok, true, JSON.stringify(r)); return present(r.entity_id);
   };
-  const line = (kind, from, to, extra = {}) => {
+  const line = (/** @type {string} */ kind, /** @type {string} */ from, /** @type {string} */ to, extra = {}) => {
     const r = lines.recordLine({ kind, from, to, valid: VALID, basis: { statement: "as the clerk's roster says" }, by: V("alice"), ...extra });
     assert.equal(r.ok, true, JSON.stringify(r)); return r.line_id;
   };
   return { w, lines, ent, line };
 }
-const question = (w, id, q, opts = {}) => inquiryMd(id, { question: q, ...opts });
-const rows = (w, id) => w.rows(`SELECT by, persons, choice FROM inquiry_person_warnings WHERE bundle_id=? ORDER BY warning_id`, id)
-  .map((r) => [r.by, JSON.parse(r.persons).map((p) => p.label), r.choice]);
+const question = (/** @type {unknown} */ w, /** @type {string} */ id, /** @type {string} */ q, opts = {}) => inquiryMd(id, { question: q, ...opts });
+/* the module's own table, its `persons` column the JSON list it writes */
+const rows = (/** @type {RowsReader} */ w, /** @type {string} */ id) => w.rows(`SELECT by, persons, choice FROM inquiry_person_warnings WHERE bundle_id=? ORDER BY warning_id`, id)
+  .map((r) => [r.by, /** @type {{label: string}[]} */ (JSON.parse(/** @type {string} */ (r.persons))).map((p) => p.label), r.choice]);
 
 test("R59 the pure test: a person in no public role the text names (by label or alias as whole words, by id, or found named) warns; anything else answers null", () => {
+  /** @type {PersonFact} */
   const roe = { entity_id: "ENT-2026-0001", kind: "person", label: "Jane Roe", aliases: ["J. Roe"], public_role: false };
   const w = personWarning({ text: "Did Jane Roe sign the contract?", entities: [roe], viewer: V("alice") });
   assert.deepEqual(w, { code: "PERSON_IN_NO_PUBLIC_ROLE", key: "question.warning.person", translation: ROW.translation,
@@ -41,12 +48,14 @@ test("R59 the pure test: a person in no public role the text names (by label or 
     assert.deepEqual(personsInNoPublicRole({ text, entities: [roe] }).map((p) => p.entity_id), ["ENT-2026-0001"], text);
   assert.deepEqual(personsInNoPublicRole({ text: "Was the budget cut?", entities: [{ ...roe, named: true }] }).length, 1, "named by the caller");
   /* negative controls */
-  for (const [text, entities, why] of [
+  /** @type {Array<[string, PersonFact[], string]>} */
+  const negatives = [
     ["Did Janet Roesler sign?", [roe], "not the name as whole words"],
     ["Did Jane Roe sign?", [{ ...roe, public_role: true }], "the public_role flag set"],
     ["Did Jane Roe sign?", [{ ...roe, kind: "body" }], "not a person"],
     ["Was the budget cut?", [roe], "named nowhere"],
-    ["Did Jane Roe sign?", [], "no facts"]])
+    ["Did Jane Roe sign?", [], "no facts"]];
+  for (const [text, entities, why] of negatives)
     assert.equal(personWarning({ text, entities }), null, why);
   for (const a of [undefined, null, {}, { text: 7, entities: "x" }, { entities: [null, 7, { kind: "person" }] }])
     assert.doesNotThrow(() => personWarning(a));
@@ -58,13 +67,14 @@ test("R59 the public role is read from lines: an office held, responsible for or
   assert.deepEqual(PUBLIC_ROLE_LINES, { office: ["holds", "responsible_for", "acts_for"], government_body: ["belongs_to", "seat_on"] });
   const office = ent("office", "City Clerk"), council = ent("body", "City Council", { sector: "government" }),
         firm = ent("body", "Acme Paving", { sector: "company" });
+  /** @type {Array<[string, (p: string) => unknown, boolean]>} */
   const cases = [
-    ["Ann Held", (p) => line("holds", p, office, { capacity: "elected" }), true],
-    ["Ben Responsible", (p) => line("responsible_for", p, office), true],
-    ["Cy Acting", (p) => line("acts_for", p, office), true],
-    ["Di Member", (p) => line("belongs_to", p, council), true],
-    ["Ed Employee", (p) => line("belongs_to", p, firm), false],
-    ["Flo Withdrawn", (p) => { const id = line("holds", p, office, { capacity: "appointed" });
+    ["Ann Held", (/** @type {string} */ p) => line("holds", p, office, { capacity: "elected" }), true],
+    ["Ben Responsible", (/** @type {string} */ p) => line("responsible_for", p, office), true],
+    ["Cy Acting", (/** @type {string} */ p) => line("acts_for", p, office), true],
+    ["Di Member", (/** @type {string} */ p) => line("belongs_to", p, council), true],
+    ["Ed Employee", (/** @type {string} */ p) => line("belongs_to", p, firm), false],
+    ["Flo Withdrawn", (/** @type {string} */ p) => { const id = line("holds", p, office, { capacity: "appointed" });
                                assert.equal(lines.withdrawLine({ lineId: id, reason: "entered in error", by: V("alice") }).ok, true); }, false],
     ["Gus Nobody", () => {}, false]];
   for (const [label, make, expected] of cases) {
@@ -77,8 +87,8 @@ test("R59 the public role is read from lines: an office held, responsible for or
   /* an entity that is no person is never a fact here; the subject and an id written in the text are found too */
   assert.deepEqual(w.k.personFacts({ text: "What did the City Clerk decide?" }), []);
   const p = ent("person", "Hal Subject");
-  assert.deepEqual(w.k.personFacts({ text: "Was it signed?", subject: p }).map((f) => f.entity_id), [p]);
-  assert.deepEqual(w.k.personFacts({ text: `Did ${p} sign?` }).map((f) => f.entity_id), [p]);
+  assert.deepEqual(w.k.personFacts({ text: "Was it signed?", subject: p }).map((/** @type {{entity_id: string}} */ f) => f.entity_id), [p]);
+  assert.deepEqual(w.k.personFacts({ text: `Did ${p} sign?` }).map((/** @type {{entity_id: string}} */ f) => f.entity_id), [p]);
 });
 
 test("R59 at the promotion: a creation or a revision of the question naming a person in no public role carries the warning, recorded with her choice; nothing is refused", () => {
@@ -99,13 +109,15 @@ test("R59 at the promotion: a creation or a revision of the question naming a pe
   assert.equal(seen.warning.choice, "went_on");
   assert.deepEqual(rows(w, Q), [[V("alice"), ["Jane Roe"], "warned_at_act"], [V("alice"), ["Jane Roe"], "went_on"]]);
   /* negative controls: a person in a public role, and a question naming nobody, carry none */
-  for (const [id, q] of [[R, "Did Kim Clerk sign the paving contract?"], ["INQ-2026-5903-s", "Was the paving contract signed?"]]) {
+  /** @type {Array<[string, string]>} */
+  const nobody = [[R, "Did Kim Clerk sign the paving contract?"], ["INQ-2026-5903-s", "Was the paving contract signed?"]];
+  for (const [id, q] of nobody) {
     const r = w.promote(id, question(w, id, q), null, { author: V("alice") });
     assert.equal(r.ok, true); assert.equal(r.warning, undefined, q); assert.deepEqual(rows(w, id), []);
   }
   /* the subject entity is a named entity: a revision naming her as subject warns */
   const subj = w.promote(R, question(w, R, "Did Kim Clerk sign the paving contract?", { subject: roe }));
-  assert.deepEqual(subj.warning.persons.map((p) => p.label), ["Jane Roe"]);
+  assert.deepEqual(subj.warning.persons.map((/** @type {{label: string}} */ p) => p.label), ["Jane Roe"]);
   assert.deepEqual(subj.findings ?? [], [], "a warning, never a finding");
   /* purged with its question */
   w.record.purge({ bundleId: Q });
@@ -141,8 +153,10 @@ test("R63 personFacts: the persons the subject, an ENT- id in the text and a liv
   const text = `Did ${byId} meet the old harbor master's deputy and Opal Official, and did ${byId} sign?`;
   const before = w.count("entities");
   const facts = w.k.personFacts({ text, subject: subj, viewer: V("alice") });
-  const want = [[subj, "Sal Subject", false], [byId, "Ida Written", false], [byAlias, "Al Alias", false],
-                [official, "Opal Official", true]]
+  /** @type {Array<[string, string, boolean]>} */
+  const sources = [[subj, "Sal Subject", false], [byId, "Ida Written", false], [byAlias, "Al Alias", false],
+                [official, "Opal Official", true]];
+  const want = sources
     .map(([entity_id, label, public_role]) => ({ entity_id, kind: "person", label, public_role, named: true }))
     .sort((a, b) => (a.entity_id < b.entity_id ? -1 : 1));
   assert.deepEqual(facts, want, "each source, each once, by id");
@@ -159,10 +173,10 @@ test("R63 the run bounds: an alias is a run of at most PERSON_NAME_WORDS_MAX (8)
   const eight = "one two three four five six seven eight", nine = "alpha beta gamma delta epsilon zeta eta theta iota";
   const p8 = ent("person", "Ezra Eight", { aliases: [eight] }), p9 = ent("person", "Nina Nine", { aliases: [nine] });
   const late = ent("person", "Lola Late", { aliases: ["lola late"] });
-  assert.deepEqual(w.k.personFacts({ text: `Did ${eight} sign?` }).map((f) => f.entity_id), [p8], "an 8-word alias is read");
+  assert.deepEqual(w.k.personFacts({ text: `Did ${eight} sign?` }).map((/** @type {{entity_id: string}} */ f) => f.entity_id), [p8], "an 8-word alias is read");
   assert.deepEqual(w.k.personFacts({ text: `Did ${nine} sign?` }), [], "a 9-word alias is past the run");
-  const pad = (n) => Array.from({ length: n }, () => "word").join(" ");
-  assert.deepEqual(w.k.personFacts({ text: `${pad(118)} lola late` }).map((f) => f.entity_id), [late], "words 119–120 are read");
+  const pad = (/** @type {number} */ n) => Array.from({ length: n }, () => "word").join(" ");
+  assert.deepEqual(w.k.personFacts({ text: `${pad(118)} lola late` }).map((/** @type {{entity_id: string}} */ f) => f.entity_id), [late], "words 119–120 are read");
   assert.deepEqual(w.k.personFacts({ text: `${pad(119)} lola late` }), [], "an alias past word 120 is not read");
   assert.ok(p9);
 });
@@ -177,7 +191,7 @@ test("R63 an id the record does not hold, or not a person, is left out; a read t
   const real = w.entities.entitiesByAlias;
   w.entities.entitiesByAlias = () => { throw new Error("boom"); };
   try {
-    assert.deepEqual(w.k.personFacts({ text: `Did ${p} or rex alias act?`, subject: p }).map((f) => f.entity_id), [p]);
+    assert.deepEqual(w.k.personFacts({ text: `Did ${p} or rex alias act?`, subject: p }).map((/** @type {{entity_id: string}} */ f) => f.entity_id), [p]);
   } finally { w.entities.entitiesByAlias = real; }
   /* negative control: with the read restored the alias is found */
   assert.equal(w.k.personFacts({ text: "Did rex alias act?" }).length, 1);
