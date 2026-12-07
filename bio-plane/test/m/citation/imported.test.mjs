@@ -105,7 +105,9 @@ test("R16: an accepted edition is cited as one leg of the question's basis (targ
   /* read back through the record's own reads: the leg is there at that edition, stating no grade, axis or source */
   const inq = w.inquiryModule;
   assert.ok(inq, "inquiry is booted");
-  const leg = inq.basisFor(Q).legs.find((l) => l.target_id === REF);
+  const basis = inq.basisFor(Q);
+  if (!("legs" in basis)) assert.fail(JSON.stringify(basis));
+  const leg = basis.legs.find((l) => l.target_id === REF);
   assert.ok(leg, JSON.stringify(inq.basisFor(Q)).slice(0, 400));
   assert.deepEqual([leg.role, leg.grade, leg.grade_axis, leg.grade_source], ["supports", null, null, null]);
   /* the Session Log entry names the author, the ref, the edition, the role and the note */
@@ -259,7 +261,9 @@ test("R17: cite then withdraw leaves basisFor without the leg and the Session Lo
   assert.deepEqual([gone.withdrawn, gone.editions, gone.why, gone.citingObjectType], [[REF], [ED], "the case was re-opened", "inquiry"]);
   const inq = w.inquiryModule;
   assert.ok(inq, "inquiry is booted");
-  assert.equal(inq.basisFor(Q).legs.some((l) => l.target_id === REF), false);
+  const after = inq.basisFor(Q);
+  if (!("legs" in after)) assert.fail(JSON.stringify(after));
+  assert.equal(after.legs.some((l) => l.target_id === REF), false);
   assert.deepEqual(frontOf(w.fm(Q)).basis, [], "an empty block, not a missing one");
   const log = w.md(Q).slice(w.md(Q).indexOf("## Session Log"));
   for (const part of [V("ann"), REF, `edition ${ED}`, "the case was re-opened"]) assert.ok(log.includes(String(part)), String(part));

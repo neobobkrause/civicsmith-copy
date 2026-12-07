@@ -119,7 +119,9 @@ test("R24: a grade at the ceiling is written on the cited leg (capture axis) and
   assert.ok(leg, "the question has a leg");
   assert.deepEqual([leg.target, leg.role, leg.grade, leg.grade_axis, leg.grade_source], [DOC, "supports", "B", "capture", "capture"]);
   assert.equal(leg.note, "it says so", "the leg keeps everything else it had");
-  const read = inquiryOf(w).basisFor(Q).legs.find((l) => l.target_id === DOC);
+  const basis = inquiryOf(w).basisFor(Q);
+  if (!("legs" in basis)) assert.fail(JSON.stringify(basis));
+  const read = basis.legs.find((l) => l.target_id === DOC);
   assert.deepEqual([read.grade, read.grade_axis, read.grade_source], ["B", "capture", "capture"]);
   assert.deepEqual([r.target, r.grade, r.ceiling, r.role], [DOC, "B", "B", "supports"]);
   assert.equal(r.bundleSha, headOf(w, Q).bundleSha);

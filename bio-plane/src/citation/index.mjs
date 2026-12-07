@@ -73,6 +73,7 @@ export { RECORDED_LIMIT_DEFAULT, RECORDED_LIMIT_MAX } from "./recorded.mjs";
 /** @import { RecordCore, BundleHead, SqlHandle, SqlValue, RecordContext } from "../record-core/index.mjs" */
 /** @import { Membership, RowRefusal, NotTheOwnerRefusal, ExistenceRefusal, NoSuchProjectRefusal, StoreContext } from "../membership/index.mjs" */
 /** @import { PromoteAnswer, Refusal as PromotionRefusal, StepRefusal } from "../promotion/index.mjs" */
+/** @import { RestingOnAnswer } from "../leg-earning/index.mjs" */
 /** @import { Content, ContentHost } from "../content/index.mjs" */
 /** @import { Home, PromotionPort } from "../provenance/index.mjs" */
 /** @import { Retrieval, RetrievalHost, RetrievalPromotion, SelectionAnswer, SelectionRefused, Drift } from "../retrieval/index.mjs" */
@@ -89,7 +90,7 @@ export { RECORDED_LIMIT_DEFAULT, RECORDED_LIMIT_MAX } from "./recorded.mjs";
 /** R8, R24: what `inquiry.earned` answers for a target: on the connection axis a grade and its why; on the capture axis
  *  its ceiling. @typedef {{grade?: string | null, why?: string | null, mode?: string | null}} EarnedGrade */
 /** R8, R24: `inquiry.earned`'s registry, per axis, per target. @typedef {{subject_entity?: string | null, earned?: {connection?: {readonly [target: string]: EarnedGrade | undefined} | null, capture?: {readonly [target: string]: EarnedGrade | undefined} | null} | null}} EarnedRegistry */
-/** R13: the inquiries `inquiry.restingOn` answers resting on a document. @typedef {{dependents?: readonly {bundle_id: string}[] | null}} RestingOn */
+/** R13: the inquiries `inquiry.restingOn` answers resting on a document, as leg-earning states its answer (R5). @typedef {RestingOnAnswer} RestingOn */
 /** inquiry's services (inquiry R13, R5, R4, R12): the earned registry, the leg-part grammar, the roles, and the leg
  *  projection read back. One lacking any of the first three refuses citing onto a question `INQUIRY_UNAVAILABLE`.
  *  @typedef {Object} InquiryServices

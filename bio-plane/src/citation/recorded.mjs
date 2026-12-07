@@ -208,7 +208,7 @@ export function recordedBy(c, memo, args) {
        module writes; K2132), the inquiries holding a leg on the document; a project's `cites` edges, whose pin no
        projection holds, by listing the projects. Each one's citations are then read from its current bytes. */
     const resting = c.inquiry.restingOn(doc);
-    const inquiries = [...new Set(((resting && resting.dependents) || []).map((d) => d.bundle_id))].sort();
+    const inquiries = [...new Set(((resting && "dependents" in resting && resting.dependents) || []).map((d) => d.bundle_id))].sort();
     const projects = projectHeads(c);
     const addressed = c.content.captureFor(doc);
     const unpinned = typeof addressed === "string" && addressed.trim() !== "" ? addressed.toLowerCase() : null;
