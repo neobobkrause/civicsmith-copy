@@ -20,13 +20,49 @@
 
 import { localize } from "./setup-words/index.mjs";
 
+/**
+ * The two strength floors a rendering carries in-band, each a grade or null (undetermined), with words saying whether
+ * any was declared.
+ * @typedef {Object} Floors
+ * @property {string | null} capture
+ * @property {string | null} connection
+ * @property {boolean} declared
+ * @property {string} detail
+ */
+/**
+ * The in-band quartet (DEC-31): the hash of the subject's canonical bytes, its date, its author, both floors, and the
+ * group's fields as handed in.
+ * @template G
+ * @typedef {Object} InbandQuartet
+ * @property {"bio-inband/1"} format
+ * @property {{algorithm: "sha256", sha256: string, over: string, bytes: number, canonical: string}} hash
+ * @property {string | null} date
+ * @property {string | null} author
+ * @property {Floors} floors
+ * @property {G | null} group
+ */
+/**
+ * What the quartet is computed from.
+ * @template G
+ * @typedef {Object} InbandArgs
+ * @property {unknown} subject the JSON value whose canonical bytes are hashed
+ * @property {string} over names the subject in words, so a reader knows what to re-hash
+ * @property {string | null} [date] absent is null
+ * @property {string | null} [author] absent is null
+ * @property {unknown} [bar] a bar in `#projectBar`'s shape; anything else is no floor
+ * @property {G | null} [group] the group's per-group fields, answered unchanged; absent is null
+ */
+
+/** @type {"bio-inband/1"} */
 export const INBAND_FORMAT = "bio-inband/1";
 
 /* THE CANONICAL BYTES of a JSON value. */
+/** @param {unknown} value @returns {Uint8Array} */
 export function canonicalBytes(value) {
   return new TextEncoder().encode(JSON.stringify(value, null, 1));
 }
 
+/** @param {Uint8Array} bytes @returns {Promise<string>} */
 async function sha256HexOf(bytes) {
   const d = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -35,12 +71,14 @@ async function sha256HexOf(bytes) {
 /* THE TWO FLOORS, read off a bar in the shape `#projectBar` returns and the case document freezes
    (`required_strength`: declared, capture, connection). Undetermined is first-class: an absent bar is
    NOT a bar of zero, so an axis nobody declared reads null and `declared` says false in words. */
+/** @param {unknown} bar a bar as its caller holds it; anything but an object is no bar @returns {Floors} */
 export function floorsOf(bar) {
   /* A frozen case document writes an unset axis as the YAML word `null`; it is an absent floor either way. */
+  /** @param {unknown} g @returns {string | null} */
   const grade = (g) => (typeof g === "string" && g.trim() && g.trim() !== "null" ? g.trim() : null);
-  const capture = bar && typeof bar === "object" ? grade(bar.capture) : null;
-  const connection = bar && typeof bar === "object" ? grade(bar.connection) : null;
-  const declared = !!(bar && typeof bar === "object" && (bar.declared === true || bar.declared === "true")
+  const capture = bar && typeof bar === "object" ? grade("capture" in bar ? bar.capture : undefined) : null;
+  const connection = bar && typeof bar === "object" ? grade("connection" in bar ? bar.connection : undefined) : null;
+  const declared = !!(bar && typeof bar === "object" && ("declared" in bar && (bar.declared === true || bar.declared === "true"))
                       && (capture || connection));
   return {
     capture, connection, declared,
@@ -56,6 +94,11 @@ export function floorsOf(bar) {
    read them, answered unchanged as `group` (null with none given). They sit BESIDE `hash` and never inside what it
    covers, which is the subject's bytes only: two groups stamping the same bytes carry the same `hash.sha256`, so a
    joint text's body fingerprint is computed without them. The format stays `bio-inband/1`: the field is additive. */
+/**
+ * @template G
+ * @param {InbandArgs<G>} args
+ * @returns {Promise<{bytes: Uint8Array, quartet: InbandQuartet<G>}>}
+ */
 export async function inbandQuartet({ subject, over, date = null, author = null, bar = null, group = null }) {
   const bytes = canonicalBytes(subject);
   const sha256 = await sha256HexOf(bytes);
