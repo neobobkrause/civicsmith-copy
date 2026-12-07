@@ -6,11 +6,11 @@ import assert from "node:assert/strict";
 import * as IG from "../../../src/inquiry-grammar/index.mjs";
 import * as Grammar from "../../../src/inquiry-grammar/grammar.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
-import { BUNDLE_CASES, REGISTRY_VARIANTS, INFO } from "./corpus.mjs";
+import { BUNDLE_CASES, REGISTRY_VARIANTS, INFO, frontMap, merge } from "./corpus.mjs";
 import { GOLDEN, run, plain, recorded } from "./fixture.mjs";
-/** @import { Finding } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { Finding, FrontList, FrontMap, FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { Fields } from "./corpus.mjs" */
 
-/** A value read member by member: a leg's fields as a test writes them. @typedef {{readonly [key: string]: unknown}} Members */
 /** The item at `i`, which the test has already shown is there. @template T @param {readonly T[]} xs @param {number} i @returns {T} */
 const nth = (xs, i) => {
   const x = xs[i];
@@ -24,12 +24,11 @@ const repairsOf = (x) => {
 };
 
 const STD = "STD-2026-0001-law";
-/** @type {{readonly [key: string]: string}} */
-const STD_LEG = { target: STD, role: "supports" };
-/** @param {Members} o */
-const leg = (o) => ({ ...STD_LEG, ...o });
+/** @param {Fields} o @returns {FrontMap} */
+const leg = (o) => frontMap(merge({ target: STD, role: "supports" }, o));
+/** @type {FrontList} */
 const refs = [{ target: STD }];
-/** @param {unknown} l @param {string} [label] */
+/** @param {FrontMap} l @param {string} [label] */
 const basisOf = (l, label = "basis leg 0") => plain(run((f) => IG.checkInquiryBasis({ object_type: "inquiry", references: refs, basis: [l] }, f, null, null)).findings);
 
 test("R13 standardLegFindings is exported by name from the module and from its grammar file, the same binding, and is the checker R4's standard arm calls: same findings, same answer", () => {
@@ -95,14 +94,15 @@ test("R19 control: a valid unique name raises neither, and no other corpus case 
 
 /* R68 (K4194): a leg that cuts against is never in a ground; the totality counts the supporting legs only. */
 const AT68 = "2026-07-01T00:00:00Z";
+/** @type {FrontMap} */
 const G_A = { ground: "a", asserted_by: "member:a", at: AT68 };
-/** @param {{ground?: string}} o */
-const SUP = (o) => ({ target: INFO, role: "supports", ...o });
-/** @param {{ground?: string}} o */
-const CUT = (o) => ({ target: INFO, role: "cuts_against", ...o });
-/** @param {unknown[]} basis @param {unknown[] | undefined} grounds */
+/** @param {Fields} o @returns {FrontMap} */
+const SUP = (o) => frontMap(merge({ target: INFO, role: "supports" }, o));
+/** @param {Fields} o @returns {FrontMap} */
+const CUT = (o) => frontMap(merge({ target: INFO, role: "cuts_against" }, o));
+/** @param {FrontList} basis @param {FrontList | undefined} grounds */
 const grounded = (basis, grounds) => plain(run((f) => IG.checkInquiryBasis(
-  { id: "INQ-2026-0001-q", object_type: "inquiry", references: [{ target: INFO, rel: "cites" }], basis, grounds }, f, null, null)).findings);
+  frontMap({ id: "INQ-2026-0001-q", object_type: "inquiry", references: [{ target: INFO, rel: "cites" }], basis, grounds }), f, null, null)).findings);
 
 test("R68 one supporting leg in a declared ground and one cutting leg with none is clean: the partition is the supporting leg alone", () => {
   assert.deepEqual(grounded([SUP({ ground: "a" }), CUT({})], [G_A]), []);
@@ -111,9 +111,12 @@ test("R68 one supporting leg in a declared ground and one cutting leg with none 
 });
 
 test("R68 (fix round 10, cause 30b) one unlabelled supporting leg beside one labelled ground is clean: it is a necessary leg, and the basis is no longer grouped whole or not at all", () => {
-  for (const basis of [[SUP({ ground: "a" }), SUP({})], [SUP({}), SUP({ ground: "a" })], [SUP({ ground: "a" }), SUP({}), CUT({})],
-                       [SUP({ ground: "a" }), SUP({}), SUP({}), SUP({ ground: "b" })]]) {
-    const grounds = basis.some((l) => l.ground === "b") ? [G_A, { ...G_A, ground: "b" }] : [G_A];
+  /** The legs, as one basis list. @param {...FrontValue} legs @returns {FrontList} */
+  const listOf = (...legs) => legs;
+  const bases = [listOf(SUP({ ground: "a" }), SUP({})), listOf(SUP({}), SUP({ ground: "a" })), listOf(SUP({ ground: "a" }), SUP({}), CUT({})),
+                 listOf(SUP({ ground: "a" }), SUP({}), SUP({}), SUP({ ground: "b" }))];
+  for (const basis of bases) {
+    const grounds = basis.some((l) => l !== null && typeof l === "object" && !Array.isArray(l) && l.ground === "b") ? listOf(G_A, merge(G_A, { ground: "b" })) : listOf(G_A);
     assert.deepEqual(grounded(basis, grounds), [], JSON.stringify(basis));
   }
 });
@@ -135,7 +138,7 @@ test("R68 a cutting leg that names a ground is refused with its own finding nami
   assert.equal(first.check, "C-2.8");
   assert.equal(first.severity, "error");
   assert.ok(first.message.includes("basis leg 1") && first.message.includes("'a'"), first.message);
-  const alone = grounded([SUP({}), CUT({ ground: "b" })], [{ ...G_A, ground: "b" }]);
+  const alone = grounded([SUP({}), CUT({ ground: "b" })], [merge(G_A, { ground: "b" })]);
   assert.ok(alone.some((x) => x.message.includes("basis leg 1")), "the cutting leg is named");
   assert.equal(alone.length, 2, "the cutting leg's own finding, and the row whose label no supporting leg carries");
 });
@@ -170,10 +173,10 @@ test("R70 control: the same leg with no ground is clean, a supporting leg in a g
 });
 
 /* R4 (fix round 9, G167; K4985): the leg's extent is judged by content's ten kinds, `doc-part` among them. */
-/** @param {unknown} l */
+/** @param {FrontValue | undefined} l */
 const extentOf = (l) => plain(run((f) => IG.checkLegExtentGrammar(l, "basis leg 0", "C-2.8", f)).findings);
-/** @param {Members} o */
-const partLeg = (o) => ({ target: "INF-2026-0001-doc", role: "supports", extent_kind: "doc-part", ...o });
+/** @param {Fields} o @returns {FrontMap} */
+const partLeg = (o) => frontMap(merge({ target: "INF-2026-0001-doc", role: "supports", extent_kind: "doc-part" }, o));
 
 test("R4 a citation of a footnote, header, comment or other part found by a search passes checkLegExtentGrammar (control-plane seam §10)", () => {
   for (const l of [partLeg({ extent_part: "word/footnotes.xml", extent_ref: "footnote 2" }), partLeg({ extent_part: "word/header1.xml" }),

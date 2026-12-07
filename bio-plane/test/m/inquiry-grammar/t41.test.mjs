@@ -11,9 +11,10 @@ import { createHash } from "node:crypto";
 import * as IG from "../../../src/inquiry-grammar/index.mjs";
 import { BASIS_GRADES, parseFrontmatter, checkBundle } from "../../../src/record-grammar/index.mjs";
 import { derivedId } from "../../../src/connection-grammar/index.mjs";
-import { INFO, INQ, REF, LEG_CASES, REGISTRY_VARIANTS, PUBLISHED, EARNED, legFm, inquiryDoc } from "./corpus.mjs";
+import { INFO, INQ, REF, LEG_CASES, REGISTRY_VARIANTS, PUBLISHED, EARNED, legFm, inquiryDoc, frontMap, merge } from "./corpus.mjs";
 import { GOLDEN, NOW, run, plain, recorded } from "./fixture.mjs";
-/** @import { Finding, FrontList, FrontValue, ParsedFrontmatter } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { Finding, FrontList, FrontMap, FrontValue, ParsedFrontmatter } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { BiasAppliedOptions } from "../../../src/inquiry-grammar/grammar.mjs" */
 /** @param {string} m */
 const fieldKey = (m) => (m.replace(/'[^']*'/g, "").split(/ is | names | must | has | states | carries | cannot | lowers | requires | rests | holds | applies | are |[(:,]/)[0] ?? "").trim();
 /** A value read member by member: a leg's fields as a test writes them. @typedef {{readonly [key: string]: unknown}} Members */
@@ -37,26 +38,36 @@ const { checkInquiryBasis, INQUIRY_GRAMMARS, INQUIRY_GRAMMAR_CHECKS, BIAS_EFFECT
 const CODE = "BIAS_APPLICATION_MALFORMED";
 const STD = "STD-2026-0007-meetings-law", CALC = "CALC-2026-0003", OCC = `occurrence:DUT-2026-0004/OCC-${"0123456789abcdef".repeat(2)}`;
 const FIVE = { kind: "acts-for", from: "ENT-2026-0001", to: "ENT-2026-0002", as_of: "2026-10-01", method: "line-walk/1" };
+/** @type {FrontMap} */
 const DER_LEG = { target: derivedId(FIVE), derivation_kind: FIVE.kind, derivation_from: FIVE.from, derivation_to: FIVE.to,
                  derivation_as_of: FIVE.as_of, derivation_method: FIVE.method };
-const GOOD = [{ statement: "funder-tilt", effect: "grade_lowered", from: "B", to: "C" }, { statement: "s2", effect: "leg_excluded" },
-              { statement: "S 3", effect: "inference_refused" }];
-/** @type {{readonly [key: string]: string}} */
+/** @type {FrontMap} */
+const G1 = { statement: "funder-tilt", effect: "grade_lowered", from: "B", to: "C" };
+/** @type {FrontMap} */
+const G2 = { statement: "s2", effect: "leg_excluded" };
+/** @type {FrontMap} */
+const G3 = { statement: "S 3", effect: "inference_refused" };
+/** @type {FrontList} */
+const GOOD = [G1, G2, G3];
+/** @type {FrontMap} */
 const FLAT = { bias_1_statement: "funder-tilt", bias_1_effect: "grade_lowered", bias_1_from: "B", bias_1_to: "C",
                bias_2_statement: "s2", bias_2_effect: "leg_excluded", bias_3_statement: "S 3", bias_3_effect: "inference_refused" };
 /** @param {readonly Finding[]} xs */
 const shape = (xs) => xs.map((x) => [x.check, x.code ?? null, fieldKey(x.message)]);
 /* the findings biasAppliedFindings pushes for a value (a row or a list), and its answer, which must be their number */
-/** @param {unknown} value @param {string} [label] @param {{effects?: readonly string[], checkId?: string}} [opts] */
+/** @param {FrontValue | undefined} value @param {string} [label] @param {BiasAppliedOptions} [opts] */
 const judgeValue = (value, label = "basis leg 2", opts) => {
   const r = run((f) => biasAppliedFindings(label, value, f, opts));
   assert.equal(r.answer, r.findings.length, "answers the number of departures");
   return plain(r.findings);
 };
 /* a leg row carrying `list` in the encoding */
-/** @param {unknown} list @param {object} [over] */
-const leg = (list, over = {}) => ({ target: INFO, role: "supports", ...flattenBiasApplied(list), ...over });
-/** @param {unknown} value @param {string} first @returns {Finding} */
+/** flattenBiasApplied's keys for `list`, none where it is unwritable (as a spread of its null adds none).
+ *  @param {FrontValue | undefined} list @returns {FrontMap} */
+const flatOf = (list) => flattenBiasApplied(list) ?? {};
+/** @param {FrontValue | undefined} list @param {FrontMap} [over] @returns {FrontMap} */
+const leg = (list, over = {}) => merge({ target: INFO, role: "supports" }, flatOf(list), over);
+/** @param {FrontValue | undefined} value @param {string} first @returns {Finding} */
 const one = (value, first) => {
   const got = judgeValue(value);
   assert.deepEqual(got.map((x) => [x.check, x.severity, x.code]), [["C-2.8", "error", CODE]], JSON.stringify(value));
@@ -66,11 +77,11 @@ const one = (value, first) => {
   return x;
 };
 /* one departure, the same, whether the application is handed in as a list or written on a leg row */
-/** @param {unknown} list @param {string} listFirst @param {string} rowFirst */
+/** @param {FrontValue | undefined} list @param {string} listFirst @param {string} rowFirst */
 const oneBoth = (list, listFirst, rowFirst) => { one(list, listFirst); one(leg(list), rowFirst); };
-/** @param {unknown[]} legs @param {string[]} refs @param {unknown} [pub] @param {unknown} [earned] */
+/** @param {FrontList} legs @param {string[]} refs @param {unknown} [pub] @param {unknown} [earned] */
 const ofLegs = (legs, refs, pub = PUBLISHED, earned = EARNED) => plain(run((f) => checkInquiryBasis(
-  { object_type: "inquiry", references: refs.map((target) => ({ target, rel: "cites" })), basis: legs }, f, pub, earned)).findings);
+  { object_type: "inquiry", references: refs.map(/** @param {string} target @returns {FrontValue} */ (target) => ({ target, rel: "cites" })), basis: legs }, f, pub, earned)).findings);
 
 test("R18 BIAS_EFFECTS is grade_lowered, leg_excluded, inference_refused, frozen; a well-formed application of each effect is clean, as a list and written on a leg; none, an empty list or a row with no key of the encoding applies nothing", () => {
   assert.deepEqual([...BIAS_EFFECTS], ["grade_lowered", "leg_excluded", "inference_refused"]);
@@ -78,9 +89,11 @@ test("R18 BIAS_EFFECTS is grade_lowered, leg_excluded, inference_refused, frozen
   assert.deepEqual(judgeValue(GOOD), []);
   assert.deepEqual(judgeValue(leg(GOOD)), []);
   for (const a of GOOD) { assert.deepEqual(judgeValue([a]), [], JSON.stringify(a)); assert.deepEqual(judgeValue(leg([a])), [], JSON.stringify(a)); }
-  for (const v of [undefined, null, "", [], {}, { target: INFO, role: "supports" }]) assert.deepEqual(judgeValue(v), [], JSON.stringify(v));
+  /** @type {(FrontValue | undefined)[]} */
+  const nothing = [undefined, null, "", [], {}, { target: INFO, role: "supports" }];
+  for (const v of nothing) assert.deepEqual(judgeValue(v), [], JSON.stringify(v));
   /* negative control: one item broken is no longer clean, and only that item is named */
-  assert.deepEqual(shape(judgeValue([GOOD[0], { ...GOOD[1], effect: "leg_dropped" }, GOOD[2]])), [["C-2.8", CODE, "the effect on application 2 of the bias applications on basis leg 2"]]);
+  assert.deepEqual(shape(judgeValue([G1, merge(G2, { effect: "leg_dropped" }), G3])), [["C-2.8", CODE, "the effect on application 2 of the bias applications on basis leg 2"]]);
   assert.deepEqual(shape(judgeValue(leg(GOOD, { bias_2_effect: "leg_dropped" }))), [["C-2.8", CODE, "the effect on application 2 of basis leg 2"]]);
 });
 
@@ -91,12 +104,18 @@ test("R18 the one encoding (K2479): flattenBiasApplied writes numbered scalar ke
   assert.deepEqual(Object.keys(flat), Object.keys(FLAT), "statement, effect, from, to, item by item");
   assert.deepEqual(readBiasApplied(FLAT), GOOD);
   assert.deepEqual(readBiasApplied(leg(GOOD)), GOOD, "beside the leg's own fields");
-  for (const v of [undefined, null, "", []]) assert.deepEqual(flattenBiasApplied(v), {}, JSON.stringify(v));
-  for (const v of ["s", 5, { statement: "s" }, [GOOD[0], "s"], [null], [["s"]], [{ statement: "s", effect: "leg_excluded", note: "x" }]])
+  /** @type {(FrontValue | undefined)[]} */
+  const absent = [undefined, null, "", []];
+  for (const v of absent) assert.deepEqual(flattenBiasApplied(v), {}, JSON.stringify(v));
+  /** @type {FrontValue[]} */
+  const unwritable = ["s", 5, { statement: "s" }, [G1, "s"], [null], [["s"]], [{ statement: "s", effect: "leg_excluded", note: "x" }]];
+  for (const v of unwritable)
     assert.equal(flattenBiasApplied(v), null, JSON.stringify(v));
   /* a field as handed in is written as it is, so the grammar judges what was handed in */
   assert.deepEqual(flattenBiasApplied([{ effect: "x", from: null }]), { bias_1_effect: "x", bias_1_from: null });
-  for (const v of [undefined, null, "row", 5, [FLAT]]) assert.deepEqual(readBiasApplied(v), [], JSON.stringify(v));
+  /** @type {(FrontValue | undefined)[]} */
+  const nonRows = [undefined, null, "row", 5, [FLAT]];
+  for (const v of nonRows) assert.deepEqual(readBiasApplied(v), [], JSON.stringify(v));
   /* the reader reads the encoding's keys only, in number order, and never other keys */
   assert.deepEqual(readBiasApplied({ bias_10_statement: "t", bias_10_effect: "leg_excluded", bias_2_statement: "s", bias_01_statement: "z",
     bias_0_statement: "z", bias_3_reason: "z", bias_statements_sha: "f".repeat(64), bias_applied: GOOD, statement: "z" }),
@@ -106,10 +125,11 @@ test("R18 the one encoding (K2479): flattenBiasApplied writes numbered scalar ke
 test("R18 the encoding is storable: a leg written with flattenBiasApplied's keys in a bundle's front matter is parsed by record-grammar back to the same applications, and checkBundle with this module's grammar answers no finding; a list on the leg cannot be written so (negative control)", async () => {
   const first = "funder-tilt";
   const statements = [first, "S 3", "null", "123", " padded ", "a:b", "[x]", "Déclaration № 2", "\u{1F4DC}".repeat(200)];
+  /** @type {FrontList} */
   const list = [{ statement: first, effect: "grade_lowered", from: "A", to: "D" },
-    ...statements.slice(1).map((statement, i) => ({ statement, effect: (i + 1) % 2 ? "leg_excluded" : "inference_refused" }))];
+    ...statements.slice(1).map(/** @param {string} statement @param {number} i @returns {FrontValue} */ (statement, i) => ({ statement, effect: (i + 1) % 2 ? "leg_excluded" : "inference_refused" }))];
   const id = "INQ-2026-0300-bias";
-  const text = inquiryDoc(id, { basis: [{ target: INFO, role: "supports", ...flattenBiasApplied(list) }] });
+  const text = inquiryDoc(id, { basis: [merge({ target: INFO, role: "supports" }, flatOf(list))] });
   const parsed = parseFrontmatter(text);
   assert.deepEqual(parsed.findings, []);
   assert.deepEqual(readBiasApplied(firstLegOf(parsed)), list, "every value round-trips, padding, digits and null-like words included");
@@ -138,9 +158,11 @@ test("R18 statement: any non-empty string a scalar can carry is the statement's 
     assert.deepEqual(judgeValue([{ statement: s, effect: "leg_excluded" }]), [], s);
     assert.deepEqual(judgeValue(leg([{ statement: s, effect: "leg_excluded" }])), [], s);
   }
-  for (const s of [undefined, null, "", "   ", "\t", 5, true, ["s"], { id: "s" }]) {
-    oneBoth([{ statement: s, effect: "leg_excluded" }], "the statement on application 1 of the bias applications on basis leg 2", "the statement on application 1 of basis leg 2");
-    assert.match(nth(judgeValue([{ statement: s, effect: "leg_excluded" }]), 0).message, /is missing or empty/);
+  /** @type {(FrontValue | undefined)[]} */
+  const missing = [undefined, null, "", "   ", "\t", 5, true, ["s"], { id: "s" }];
+  for (const s of missing) {
+    oneBoth([frontMap({ statement: s, effect: "leg_excluded" })], "the statement on application 1 of the bias applications on basis leg 2", "the statement on application 1 of basis leg 2");
+    assert.match(nth(judgeValue([frontMap({ statement: s, effect: "leg_excluded" })]), 0).message, /is missing or empty/);
   }
   one([{ effect: "leg_excluded" }], "the statement on application 1 of the bias applications on basis leg 2");
   one({ bias_1_effect: "leg_excluded" }, "the statement on application 1 of basis leg 2");
@@ -152,18 +174,23 @@ test("R18 statement: any non-empty string a scalar can carry is the statement's 
 
 test("R18 effect: exactly one of the three; anything else (another lens's effect, a case variant, blank, absent, not a string) is one error, and from and to are then not asked", () => {
   for (const e of BIAS_EFFECTS) {
-    const a = e === "grade_lowered" ? { statement: "s", effect: e, from: "A", to: "D" } : { statement: "s", effect: e };
+    /** @type {FrontMap} */
+    const a = { statement: "s", effect: e };
+    if (e === "grade_lowered") { a.from = "A"; a.to = "D"; }
     assert.deepEqual(judgeValue(leg([a])), [], e);
   }
-  for (const e of ["scrutiny_raised", "GRADE_LOWERED", "grade-lowered", " leg_excluded", "", undefined, null, 3, ["leg_excluded"]]) {
-    oneBoth([{ statement: "s", effect: e, from: "Z" }], "the effect on application 1 of the bias applications on basis leg 2", "the effect on application 1 of basis leg 2");
-    assert.match(nth(judgeValue([{ statement: "s", effect: e }]), 0).message, /is not one of: grade lowered, leg excluded, inference refused$/);
+  /** @type {(FrontValue | undefined)[]} */
+  const others = ["scrutiny_raised", "GRADE_LOWERED", "grade-lowered", " leg_excluded", "", undefined, null, 3, ["leg_excluded"]];
+  for (const e of others) {
+    oneBoth([frontMap({ statement: "s", effect: e, from: "Z" })], "the effect on application 1 of the bias applications on basis leg 2", "the effect on application 1 of basis leg 2");
+    assert.match(nth(judgeValue([frontMap({ statement: "s", effect: e })]), 0).message, /is not one of: grade lowered, leg excluded, inference refused$/);
   }
 });
 
 test("R18 grade_lowered names from and to, each a grade letter, to weaker than from: of every pair of letters exactly the lowerings are clean; an unknown or absent letter is one error naming it", () => {
   let clean = 0;
   for (const from of BASIS_GRADES) for (const to of BASIS_GRADES) {
+    /** @type {FrontList} */
     const list = [{ statement: "s", effect: "grade_lowered", from, to }];
     if (BASIS_GRADES.indexOf(to) > BASIS_GRADES.indexOf(from)) {
       assert.deepEqual(judgeValue(list), [], `${from}->${to}`); assert.deepEqual(judgeValue(leg(list)), [], `${from}->${to}`); clean++;
@@ -173,9 +200,11 @@ test("R18 grade_lowered names from and to, each a grade letter, to weaker than f
     }
   }
   assert.equal(clean, 6, "A>B, A>C, A>D, B>C, B>D, C>D");
-  for (const bad of [undefined, null, "", "E", "b", "A+", 1]) {
-    oneBoth([{ statement: "s", effect: "grade_lowered", from: bad, to: "D" }], "the grade it started from on application 1 of the bias applications on basis leg 2", "the grade it started from on application 1 of basis leg 2");
-    oneBoth([{ statement: "s", effect: "grade_lowered", from: "A", to: bad }], "the grade it moved to on application 1 of the bias applications on basis leg 2", "the grade it moved to on application 1 of basis leg 2");
+  /** @type {(FrontValue | undefined)[]} */
+  const letters = [undefined, null, "", "E", "b", "A+", 1];
+  for (const bad of letters) {
+    oneBoth([frontMap({ statement: "s", effect: "grade_lowered", from: bad, to: "D" })], "the grade it started from on application 1 of the bias applications on basis leg 2", "the grade it started from on application 1 of basis leg 2");
+    oneBoth([frontMap({ statement: "s", effect: "grade_lowered", from: "A", to: bad })], "the grade it moved to on application 1 of the bias applications on basis leg 2", "the grade it moved to on application 1 of basis leg 2");
   }
   assert.deepEqual(shape(judgeValue(leg([{ statement: "s", effect: "grade_lowered" }]))),
     [["C-2.8", CODE, "the grade it started from on application 1 of basis leg 2"], ["C-2.8", CODE, "the grade it moved to on application 1 of basis leg 2"]]);
@@ -192,18 +221,19 @@ test("R18 from or to on leg_excluded or inference_refused is one error each nami
 });
 
 test("R18 the encoding's own departures on a row: a bias_applied key, a number not written 1, 2, … plainly, a field outside the four, and numbers not contiguous from 1 are one error each; a bias_ key outside the encoding's form is not this arm's", () => {
-  one({ ...FLAT, bias_applied: GOOD }, "the bias applications on basis leg 2");
+  one(merge(FLAT, { bias_applied: GOOD }), "the bias applications on basis leg 2");
   one({ target: INFO, bias_applied: "[s, leg_excluded]" }, "the bias applications on basis leg 2");
   assert.match(nth(judgeValue({ bias_applied: GOOD }), 0).message, /are not written the way the record holds them: each one is recorded beside the leg/);
   for (const k of ["bias_0_statement", "bias_01_statement", "bias_00_effect"]) {
-    const x = one({ ...FLAT, [k]: "s" }, "a numbered entry on basis leg 2");
+    const x = one(merge(FLAT, { [k]: "s" }), "a numbered entry on basis leg 2");
     assert.match(x.message, /its number is written as 1, 2, 3/);
   }
   for (const k of ["bias_1_reason", "bias_2_Statement", "bias_1_", "bias_3_statement_x"]) {
-    const x = one({ ...FLAT, [k]: "s" }, "an entry on basis leg 2");
+    const x = one(merge(FLAT, { [k]: "s" }), "an entry on basis leg 2");
     assert.match(x.message, /which records statement, effect, from, to only$/);
   }
   /* a gap: one error naming the missing numbers, and the applications present still judged by their own numbers */
+  /** @type {FrontMap} */
   const gap = { bias_1_statement: "a", bias_1_effect: "leg_excluded", bias_3_statement: "c", bias_3_effect: "leg_excluded",
                 bias_5_statement: "", bias_5_effect: "leg_excluded" };
   const got = judgeValue(gap);
@@ -212,31 +242,34 @@ test("R18 the encoding's own departures on a row: a bias_applied key, a number n
   one({ bias_2_statement: "b", bias_2_effect: "leg_excluded" }, "basis leg 2's bias applications");
   /* not the encoding's: other bias_ keys (a conclusion row's bias_statements_sha), and keys with no number */
   for (const k of ["bias_statements_sha", "bias_note", "bias_x_statement", "biased", "bias__statement"])
-    assert.deepEqual(judgeValue({ ...FLAT, [k]: "z" }), [], k);
+    assert.deepEqual(judgeValue(merge(FLAT, { [k]: "z" })), [], k);
 });
 
 test("R18 the caps: at most 32 applications, one error beyond; a statement applied with the same effect twice is one error naming the second, the same statement with another effect is not", () => {
   /** @param {number} k */
-  const many = (k) => Array.from({ length: k }, /** @param {unknown} _ @param {number} j */ (_, j) => ({ statement: `s${j}`, effect: "leg_excluded" }));
+  const many = (k) => Array.from({ length: k }, /** @param {unknown} _ @param {number} j @returns {FrontValue} */ (_, j) => ({ statement: `s${j}`, effect: "leg_excluded" }));
   assert.deepEqual(judgeValue(many(32)), []);
   assert.deepEqual(judgeValue(leg(many(32))), []);
   for (const v of [many(33), leg(many(33)), many(40)]) {
     const x = one(v, "basis leg 2");
     assert.match(x.message, /carries (33|40) bias applications: at most 32/);
   }
-  const twice = [GOOD[1], GOOD[2], { ...GOOD[1] }];
+  /** @type {FrontList} */
+  const twice = [G2, G3, { ...G2 }];
   oneBoth(twice, "application 3 of the bias applications on basis leg 2", "application 3 of basis leg 2");
   assert.match(nth(judgeValue(leg(twice)), 0).message, /applies the statement s2 as leg excluded a second time \(application 1 of basis leg 2 already does\)/);
-  assert.deepEqual(judgeValue(leg([GOOD[1], { statement: "s2", effect: "inference_refused" }])), [], "another effect of the same statement");
-  assert.deepEqual(judgeValue(leg([GOOD[1], { statement: "S2", effect: "leg_excluded" }])), [], "statements are compared as stated");
+  assert.deepEqual(judgeValue(leg([G2, { statement: "s2", effect: "inference_refused" }])), [], "another effect of the same statement");
+  assert.deepEqual(judgeValue(leg([G2, { statement: "S2", effect: "leg_excluded" }])), [], "statements are compared as stated");
   oneBoth([{ statement: "s", effect: "grade_lowered", from: "A", to: "B" }, { statement: "s", effect: "grade_lowered", from: "C", to: "D" }],
     "application 2 of the bias applications on basis leg 2", "application 2 of basis leg 2");
 });
 
 test("R18 a list handed in (flattenBiasApplied's input) is judged as such: not a list, an item not an object, a field outside the four are one error each, the rest of the list still judged", () => {
   for (const v of ["funder-tilt", 5, true]) one(v, "the bias applications on basis leg 2");
-  for (const item of ["s", 5, null, ["s", "leg_excluded"], true])
-    assert.deepEqual(shape(judgeValue([GOOD[1], item, { statement: "", effect: "leg_excluded" }])),
+  /** @type {FrontValue[]} */
+  const items = ["s", 5, null, ["s", "leg_excluded"], true];
+  for (const item of items)
+    assert.deepEqual(shape(judgeValue([G2, item, { statement: "", effect: "leg_excluded" }])),
       [["C-2.8", CODE, "application 2 of the bias applications on basis leg 2"], ["C-2.8", CODE, "the statement on application 3 of the bias applications on basis leg 2"]], JSON.stringify(item));
   one([{ statement: "s", effect: "leg_excluded", reason: "x" }], "application 1 of the bias applications on basis leg 2");
   assert.deepEqual(shape(judgeValue([{ statement: " ", effect: "grade_lowered", from: "C", to: "B", note: 1 }])), [
@@ -246,7 +279,7 @@ test("R18 a list handed in (flattenBiasApplied's input) is judged as such: not a
 
 test("R18 in checkInquiryBasis: a leg carrying well-formed applications is judged exactly as the same leg without them, for every leg case of the corpus under every registry variant (it moves no grade, and every other finding is the catalogue's)", () => {
   /** @param {FrontList} legs @returns {FrontList} */
-  const withBias = (legs) => legs.map((l) => (l !== null && typeof l === "object" && !Array.isArray(l) ? { ...l, ...FLAT } : l));
+  const withBias = (legs) => legs.map((l) => (l !== null && typeof l === "object" && !Array.isArray(l) ? merge(l, FLAT) : l));
   let legs = 0;
   for (const [name, cases] of Object.entries(LEG_CASES)) for (const [v, [pub, earned]] of Object.entries(REGISTRY_VARIANTS)) {
     assert.deepEqual(plain(run((f) => checkInquiryBasis(legFm(name, withBias(cases)), f, pub, earned)).findings), recorded(recorded(GOLDEN.legs[name], name)[v], `${name} (${v})`), `${name} (${v})`);
@@ -254,24 +287,27 @@ test("R18 in checkInquiryBasis: a leg carrying well-formed applications is judge
   }
   assert.ok(legs > 50);
   /* a grade_lowered whose letters disagree with the leg's own grade is not compared with it: the leg's grade is the member's */
+  /** @type {FrontMap} */
   const graded = { target: INFO, role: "supports", grade: "B", grade_axis: "connection", grade_source: "resolution" };
-  assert.deepEqual(ofLegs([{ ...graded, ...flattenBiasApplied([{ statement: "s", effect: "grade_lowered", from: "A", to: "D" }]) }], [INFO]), []);
+  assert.deepEqual(ofLegs([merge(graded, flatOf([{ statement: "s", effect: "grade_lowered", from: "A", to: "D" }]))], [INFO]), []);
   assert.deepEqual(ofLegs([graded], [INFO]), [], "the same leg without it");
   /* negative control: the earned rule still judges the leg's stated grade with applications beside it */
-  assert.match(nth(ofLegs([{ ...graded, grade: "A", ...FLAT }], [INFO]), 0).message, /the record earns B/);
+  assert.match(nth(ofLegs([merge(graded, { grade: "A" }, FLAT)], [INFO]), 0).message, /the record earns B/);
 });
 
 test("R18 in checkInquiryBasis a malformed application is one C-2.8 BIAS_APPLICATION_MALFORMED error per departure, naming basis[i] and the key, on every kind of leg (information, inquiry, standard, calculation, occurrence, derived connection, imported finding); a lead or a theme is refused first and alone", () => {
+  /** @type {FrontMap} */
   const bad = { bias_1_statement: "", bias_1_effect: "scrutiny_raised" };
+  /** @type {{l: FrontMap, refs: string[]}[]} */
   const kinds = [{ l: { target: INFO, role: "supports" }, refs: [INFO] }, { l: { target: INQ, role: "supports" }, refs: [INQ] },
                  { l: { target: STD, role: "supports" }, refs: [STD] }, { l: { target: CALC, role: "supports" }, refs: [] },
-                 { l: { target: OCC, role: "supports" }, refs: [] }, { l: { ...DER_LEG, role: "supports" }, refs: [] },
+                 { l: { target: OCC, role: "supports" }, refs: [] }, { l: merge(DER_LEG, { role: "supports" }), refs: [] },
                  { l: { target: REF, role: "supports", target_edition: 1 }, refs: [] }];
   const rows = new Map(Object.entries(INQUIRY_GRAMMAR_CHECKS));
   for (const [v, [pub, earned]] of Object.entries(REGISTRY_VARIANTS)) {
     for (const { l, refs } of kinds) {
-      assert.deepEqual(ofLegs([{ target: INFO, role: "supports" }, { ...l, ...FLAT }], [INFO, ...refs], pub, earned), [], `${v} ${l.target}: clean`);
-      const got = ofLegs([{ target: INFO, role: "supports" }, { ...l, ...bad }], [INFO, ...refs], pub, earned);
+      assert.deepEqual(ofLegs([{ target: INFO, role: "supports" }, merge(l, FLAT)], [INFO, ...refs], pub, earned), [], `${v} ${l.target}: clean`);
+      const got = ofLegs([{ target: INFO, role: "supports" }, merge(l, bad)], [INFO, ...refs], pub, earned);
       assert.deepEqual(shape(got), [["C-2.8", CODE, "the statement on application 1 of basis leg 1"], ["C-2.8", CODE, "the effect on application 1 of basis leg 1"]], `${v} ${l.target}: ${JSON.stringify(got)}`);
       assert.ok(got.every((x) => x.check === rows.get(x.code ?? "")?.check));
     }
@@ -283,29 +319,30 @@ test("R18 in checkInquiryBasis a malformed application is one C-2.8 BIAS_APPLICA
   assert.deepEqual(shape(ofLegs([{ target: CALC, role: "maybe", grade: "B", bias_1_statement: "s" }], [])), [
     ["C-2.8", "CALCULATION_LEG_MALFORMED", "the grade on basis leg 0"], ["C-2.8", null, "the role of basis leg 0"], ["C-2.8", CODE, "the effect on application 1 of basis leg 0"]]);
   /* a lead or a theme is refused by name before any other complaint, the applications included */
-  assert.deepEqual(shape(ofLegs([{ target: "LEAD-2026-0101-abc", role: "supports", ...bad }], [])), [["C-54.1", "LEAD_NOT_EVIDENCE", "the target on basis leg 0"]]);
-  assert.deepEqual(ofLegs([{ target: INFO, role: "supports", theme: "x", ...bad }], [INFO]).map((x) => x.check), ["C-81.1"]);
+  assert.deepEqual(shape(ofLegs([merge({ target: "LEAD-2026-0101-abc", role: "supports" }, bad)], [])), [["C-54.1", "LEAD_NOT_EVIDENCE", "the target on basis leg 0"]]);
+  assert.deepEqual(ofLegs([merge({ target: INFO, role: "supports", theme: "x" }, bad)], [INFO]).map((x) => x.check), ["C-81.1"]);
   /* negative control: the same keys at the document's top level are not a leg's, and are not judged here */
-  assert.deepEqual(plain(run((f) => checkInquiryBasis({ object_type: "inquiry", references: [{ target: INFO }], basis: [{ target: INFO, role: "supports" }],
-    ...bad, bias_applied: "s" }, f, PUBLISHED, EARNED)).findings), []);
+  assert.deepEqual(plain(run((f) => checkInquiryBasis(merge({ object_type: "inquiry", references: [{ target: INFO }], basis: [{ target: INFO, role: "supports" }] },
+    bad, { bias_applied: "s" }), f, PUBLISHED, EARNED)).findings), []);
 });
 
 test("R18 through this module's three slot arms (INQUIRY_GRAMMARS): a concluded inquiry whose legs carry applications has no finding; a malformed one answers exactly its code", () => {
-  /** @param {unknown[]} basis */
+  /** @param {FrontList} basis @returns {FrontMap} */
   const doc = (basis) => ({ object_type: "inquiry", current_state: "concluded", conclusion: "it is", falsifier: "a ledger", surfaced_by: "human",
     recheck_triggers: [{ text: "x", description: "y", date: "2026-10-09" }], references: [{ target: INFO, rel: "cites", status: "confirmed" }], basis });
-  /** @param {unknown} fm */
+  /** @param {FrontMap} fm */
   const mine = (fm) => shape(plain(run((f) => { for (const g of INQUIRY_GRAMMARS) g.arm({ fm, publishedRegistry: PUBLISHED, earnedRegistry: EARNED }, f); }).findings));
-  assert.deepEqual(mine(doc([leg(GOOD), { target: CALC, role: "cuts_against", ...flattenBiasApplied([GOOD[1]]) }])), []);
+  assert.deepEqual(mine(doc([leg(GOOD), merge({ target: CALC, role: "cuts_against" }, flatOf([G2]))])), []);
   assert.deepEqual(mine(doc([leg([{ statement: "s", effect: "grade_lowered", from: "D", to: "A" }])])), [["C-2.8", CODE, "application 1 of basis leg 0"]]);
 });
 
 test("R18 the shape at another grain: effects and checkId are the caller's (basis-versions R48's conclusion row: inference_refused, scrutiny_raised, beside its bias_statements_sha), the code and its row this module's", () => {
+  /** @type {BiasAppliedOptions} */
   const R48 = { effects: ["inference_refused", "scrutiny_raised"], checkId: "C-25.15" };
-  const row = { conclusion: "it is", bias_statements_sha: "f".repeat(64),
-    ...flattenBiasApplied([{ statement: "s", effect: "scrutiny_raised" }, { statement: "t", effect: "inference_refused" }]) };
+  const row = merge({ conclusion: "it is", bias_statements_sha: "f".repeat(64) },
+    flatOf([{ statement: "s", effect: "scrutiny_raised" }, { statement: "t", effect: "inference_refused" }]));
   assert.deepEqual(judgeValue(row, "conclusion", R48), []);
-  const got = judgeValue({ ...row, bias_3_statement: "u", bias_3_effect: "grade_lowered", bias_3_from: "A", bias_3_to: "B" }, "conclusion", R48);
+  const got = judgeValue(merge(row, { bias_3_statement: "u", bias_3_effect: "grade_lowered", bias_3_from: "A", bias_3_to: "B" }), "conclusion", R48);
   assert.deepEqual(shape(got), [["C-25.15", CODE, "the effect on application 3 of conclusion"]]);
   assert.match(nth(got, 0).message, /is not one of: inference refused, scrutiny raised$/);
   /* negative control: at a leg, with the defaults, scrutiny_raised is no effect */
@@ -332,8 +369,10 @@ test("R18 R9 the arm is pure: it reads no record, lens, clock or network, change
   try {
     /** @template T @param {T} o @returns {T} */
     const freeze = (o) => { if (isMembers(o)) { for (const v of Object.values(o)) freeze(v); Object.freeze(o); } return o; };
-    const fm = freeze({ object_type: "inquiry", references: [{ target: INFO }],
-      basis: [leg([...GOOD, { statement: "", effect: "grade_lowered", from: "C", to: "C" }])] });
+    /** @type {FrontMap} */
+    const fm = { object_type: "inquiry", references: [{ target: INFO }],
+      basis: [leg([...GOOD, { statement: "", effect: "grade_lowered", from: "C", to: "C" }])] };
+    freeze(fm);
     const a = plain(run((f) => checkInquiryBasis(fm, f, null, null)).findings);
     assert.deepEqual(a, plain(run((f) => checkInquiryBasis(fm, f, null, null)).findings));
     assert.deepEqual(shape(a), [["C-2.8", CODE, "the statement on application 4 of basis leg 0"], ["C-2.8", CODE, "application 4 of basis leg 0"]]);
