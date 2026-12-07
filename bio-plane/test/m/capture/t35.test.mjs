@@ -11,15 +11,19 @@ import { acquireOp } from "../../../src/capture/ops.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { TSA_ENDPOINTS, ARCHIVE_SAVE_BASE } from "../../../src/tsa.mjs";
 
-/** @import { Stub } from '../../../src/capture/ops.mjs' */
+/** @import { Stub, Answered } from '../../../src/capture/ops.mjs' */
 /** @param {unknown} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 // fixtures-contract: answer-envelope door-helpers
 /** @param {string} op */
 const storeSilent = (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502);
-/** @param {Promise<Response>} res */
+/** @param {Promise<Response>} res @returns {Promise<Answered>} */
 const doAnswer = async (res) => { /** @type {unknown} */ let out = null; try { out = await (await res).json(); } catch { out = null; }
-  return out && typeof out === "object" && "ok" in out && out.ok === true ? { answered: true, result: "result" in out ? out.result : undefined } : { answered: false, result: undefined }; };
+  if (!(out && typeof out === "object" && "ok" in out && out.ok === true)) return { answered: false };
+  /* the envelope this module's own Durable Object answered: decoded here, as the control plane's reader decodes it */
+  const result = /** @type {{status?: number, body?: unknown} & {[k: string]: unknown} | undefined} */ ("result" in out ? out.result : undefined);
+  if (result === undefined) return { answered: true };
+  return { answered: true, result }; };
 
 /* ---- DEC-149 rows (plan rule 4; `build/plan/draft-T35-dec149-l1-l7.md` rows 178–188) ---- */
 

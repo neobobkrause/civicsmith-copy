@@ -10,6 +10,7 @@ import { PROJECT_AUTHORITY_CHECKS } from "../../../src/membership/checks.mjs";
 
 const NOW = "2026-03-11T00:00:00Z";
 /** @import { Capture, OpsFields } from '../../../src/capture/index.mjs' */
+/** @import { FreshWorld } from "./fixture.mjs" */
 /** @template T @param {T | undefined} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined); return v; };
 /** The rows of a list `heldCaptures` answered (a refusal has none: the test fails there).
@@ -37,7 +38,7 @@ function world() {
   doc("INFO-B1", "PROJ-B", 3);
   return f;
 }
-/** @param {{rows(q: string, ...a: unknown[]): Iterable<{readonly [k: string]: unknown}>}} f */
+/** @param {FreshWorld} f */
 const seen = (f) => [...f.rows(`SELECT capture_sha, project, by, at FROM seen_in ORDER BY capture_sha, project`)].map((r) => ({ ...r }));
 /* the call as the door runs it: the stamps in the address, `captureSha` and `project` as the body */
 /** @param {{readonly c: Capture}} f @param {{readonly by?: string, readonly viewer?: string}} stamps @param {OpsFields | null} body */
@@ -154,7 +155,9 @@ test("R101 R97 (C9): `captureseenin` is declared, a member act that requires `ca
     call: async (given) => { const f = await setup(); return call(f, as("m1"), given); },
     values: { captureSha: H("1"), project: "PROJ-B" },
     refusedNaming: (answer, field) => !!answer && typeof answer === "object" && "reason" in answer && answer.reason === "REQUIRED_ARGUMENT_MISSING" && "argument" in answer && answer.argument === field,
-    same: (x, y) => x.ok === y.ok && x.recorded === y.recorded && x.home === y.home });
+    same: (x, y) => typeof x === "object" && x !== null && typeof y === "object" && y !== null
+      && ("ok" in x ? x.ok : undefined) === ("ok" in y ? y.ok : undefined) && ("recorded" in x ? x.recorded : undefined) === ("recorded" in y ? y.recorded : undefined)
+      && ("home" in x ? x.home : undefined) === ("home" in y ? y.home : undefined) });
 });
 
 test("R101 (C9): a write the record cannot make is a refusal, never `recorded: false` read as a repeat; control: the same call with the table present records", async () => {

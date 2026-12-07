@@ -6,7 +6,6 @@
    Attestation is never stood in for: R68 reaches its real `attest` (attestation R1–R3), whose authorities and archive
    answer through a scripted network (`network`, `granted`). */
 import { DatabaseSync } from "node:sqlite";
-import { mock } from "node:test";
 import { createHash } from "node:crypto";
 import { RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
@@ -302,16 +301,16 @@ export function register(s, captureSha, bundleId, { type = "information", projec
 export function network(routes) {
   /** @type {{url: string, init: FetchInit}[]} */
   const seen = [];
-  /* the host's fetch replaced by a mock that names it (S12), restored as it was */
-  const replaced = mock.property(globalThis, "fetch", async (u, init = {}) => {
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (u, init = {}) => {
     const url = String(u !== null && typeof u === "object" && "url" in u && u.url ? u.url : u);
     seen.push({ url, init });
     const r = typeof routes === "function" ? routes(url, init) : routes[url];
     if (r instanceof Error) throw r;
     if (!r) return new Response("not found", { status: 404 });
     return typeof r === "function" ? r(url, init) : r.clone();
-  });
-  return { seen, restore() { replaced.mock.restore(); } };
+  };
+  return { seen, restore() { globalThis.fetch = orig; } };
 }
 
 /** @type {(hex: string) => string} `hex` padded with zeros (or cut) to 64 characters */

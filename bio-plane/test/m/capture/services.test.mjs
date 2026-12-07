@@ -641,7 +641,7 @@ test("R74 (N418): a writer's statements land or roll back as one, a listener's a
   c.recordReuseVerdicts({ bundleId: "INFO-1", verdicts: [v(1), v(2), v(3)], at: "2026-01-01T00:00:00Z" });
   assert.deepEqual(seen, [3, 3, 3], "each held call ran after all three verdicts were committed, in order");
   /* inside a caller's transaction that refuses: nothing of the write stands and nothing held runs */
-  seen.length = 0;
+  seen.splice(0);
   const before = rows(`SELECT count(*) n FROM reuse_verdicts`)[0]?.n;
   const out = core.transact(() => {
     c.recordReuseVerdicts({ bundleId: "INFO-2", verdicts: [v(4)], at: "2026-01-02T00:00:00Z" });
