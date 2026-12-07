@@ -301,7 +301,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** R28, R30: an extent's words, as `content.passageText` reads them, and its citation; or the refusal.
  *  @typedef {{ ok: true, words: unknown, cite: ExtentCite } | DutiesRefusal | NoShaRefusal | ExtentRefusal} ExtentWords */
 
-/** A service, or a function answering it on first use (K1563 (1)). @template S @typedef {S | (() => S) | null} Dep */
+/** A service, or a function answering it on first use (K1563 (1)). @template S @typedef {S | (() => S) | null | undefined} Dep */
 /** What `local-facts.governingView` answers (its R12): `combine`'s `{ok, view, conflicts}`, or a stand-in's view itself.
  *  @typedef {ViewRead & { ok?: boolean, view?: ViewRead }} GoverningAnswer */
 /** The local-facts services this module reads. @typedef {{ governingView?: () => (GoverningAnswer | null | undefined) }} LocalFactsServices */
