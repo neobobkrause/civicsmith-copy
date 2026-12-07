@@ -7,11 +7,21 @@ import { MACHINE, sha } from "./fixture.mjs";
 import { seeded, cand, recommend, RUN, PRINCIPAL, IQ, INFO, CID, M1 } from "./seed.mjs";
 import { contradictionOps, CONTRADICTION_TABLES, ACCEPTANCE_REVIEW, RECOMMEND_PROMPT, RECOMMEND_PROMPT_SHA256,
          CONTRADICTION_ABSENCE, CONTRADICTION_PAIR_CHECKS, CONTRADICTION_CANDIDATE_CHECKS, NOTICE_SENTENCE, NOTICE_NAMED_SENTENCE } from "../../../src/contradiction/index.mjs";
+/** @import { Refused } from "../../../src/contradiction/index.mjs" */
+
+/** An answer the test expects to be no refusal: a refusal fails the test here, as reading what it lacks would.
+ *  @template {object} T @param {T | Refused} r @returns {T} */
+const done = (r) => { if (!("code" in r)) return r; throw new Error(`refused: ${String(r.code)}`); };
+/** A value the test reads a member of: absent, the test fails here, as reading the member would.
+ *  @template T @param {T | null | undefined} x @param {string} what @returns {T} */
+const held = (x, what) => { if (x === null || x === undefined) throw new TypeError(`${what} is ${x}`); return x; };
+/** An answer's code, or undefined for one that holds none (an answer that is no refusal). @param {object} r @returns {unknown} */
+const codeOf = (r) => ("code" in r ? r.code : undefined);
 
 test("R39: acceptance per coordinate — offered, accepted, chosen unaided, chose otherwise — counts only; review due at 95% over at least 30 offered, PROVISIONAL", () => {
   const w = seeded();
   const duty = cand(w, "K2", "record");
-  const [scope, time] = recommend(w, duty, [{ coordinate: "scope", reason: "r" }, { coordinate: "time_or_occasion", reason: "r" }])
+  const [scope, time] = done(recommend(w, duty, [{ coordinate: "scope", reason: "r" }, { coordinate: "time_or_occasion", reason: "r" }]))
     .recommendations.map((r) => r.recommendation);
   w.clock.now = "2026-09-28T01:00:00Z";
   w.c.clarify({ candidate: duty, choice: "differs", coordinates: ["scope", "meaning"], accepted: [scope], explanation: "x", viewer: M1, author: M1 });
@@ -27,20 +37,20 @@ test("R39: acceptance per coordinate — offered, accepted, chosen unaided, chos
   assert.deepEqual(ACCEPTANCE_REVIEW, r.threshold);
   assert.ok(!JSON.stringify(r).includes("%"));
   assert.deepEqual(w.c.acceptanceRates({ coordinate: "scope" }).coordinates.map((c) => c.coordinate), ["scope"]);
-  assert.equal(w.c.acceptanceRates({ since: "2026-09-28T01:30:00Z" }).coordinates.find((c) => c.coordinate === "scope").offered, 1);
+  assert.equal(held(w.c.acceptanceRates({ since: "2026-09-28T01:30:00Z" }).coordinates.find((c) => c.coordinate === "scope"), "scope").offered, 1);
   /* review due: 30 offered, all accepted */
   const m = seeded();
   for (let i = 0; i < 30; i++) {
     m.version(IQ.b, `v${i + 2}`, { claim: `the fee fell ${i}` });
   }
-  const pairs = m.c.pairs({ key: "K2", viewer: MACHINE }).pairs;
+  const pairs = done(m.c.pairs({ key: "K2", viewer: MACHINE })).pairs;
   for (const p of pairs.slice(0, 30)) {
-    const id = m.c.propose({ run: RUN, proposedBy: "class:ai/t", viewer: MACHINE, caller: PRINCIPAL,
-                             proposals: [{ key: "K2", a: p.a, b: p.b, label: "record", reason: "r" }] }).candidates[0].candidate;
-    const rec = recommend(m, id, [{ coordinate: "scope", reason: "r" }]).recommendations[0].recommendation;
+    const id = held(held(done(m.c.propose({ run: RUN, proposedBy: "class:ai/t", viewer: MACHINE, caller: PRINCIPAL,
+                             proposals: [{ key: "K2", a: p.a, b: p.b, label: "record", reason: "r" }] })).candidates[0], "the candidate").candidate, "the candidate's id");
+    const rec = held(done(recommend(m, id, [{ coordinate: "scope", reason: "r" }])).recommendations[0], "the recommendation").recommendation;
     assert.equal(m.c.clarify({ candidate: id, choice: "differs", coordinates: ["scope"], accepted: [rec], viewer: M1, author: M1 }).ok, true);
   }
-  const due = m.c.acceptanceRates({ coordinate: "scope" }).coordinates[0];
+  const due = held(m.c.acceptanceRates({ coordinate: "scope" }).coordinates[0], "scope's count");
   assert.deepEqual([due.offered, due.accepted, due.review_due], [30, 30, true]);
   assert.doesNotThrow(() => w.c.acceptanceRates({ coordinate: {}, since: 3 }));
 });
@@ -70,6 +80,7 @@ test("R17, R42: append-only — acts, recommendations, opt-ins and responses are
   const duty = cand(w, "K2", "record");
   recommend(w, duty, [{ coordinate: "scope", reason: "r" }]);
   w.c.clarify({ candidate: duty, choice: "differs", coordinates: ["scope"], explanation: "first", viewer: M1, author: M1 });
+  /** @param {string} t */
   const snap = (t) => JSON.stringify(w.rows(`SELECT * FROM ${t} ORDER BY seq`));
   const before = { acts: snap("contradiction_acts"), recs: snap("contradiction_recommendations"), cands: snap("contradiction_candidates") };
   w.c.clarify({ candidate: duty, choice: "differs", coordinates: ["scope"], explanation: "second", viewer: M1, author: M1 });
@@ -98,11 +109,14 @@ test("R47, R22: every table is declared to record-core's purge by both sides' bu
   w.record.purge({ bundleId: P });
   assert.deepEqual([w.count("contradiction_optins"), w.count("contradiction_responses")], [0, 0]);
   /* either side's bundle takes every row of the candidate */
-  w.record.purge({ bundleId: row.b_bundle_id });
+  const b = held(row, "the candidate's row").b_bundle_id;
+  /* a bundle column holds text, or null */
+  if (typeof b !== "string" && b !== null) throw new TypeError(`b_bundle_id is ${String(b)}`);
+  w.record.purge({ bundleId: b });
   for (const t of ["contradiction_candidates", "contradiction_acts", "contradiction_recommendations"]) assert.equal(w.count(t), 0, t);
   const report = w.record.purge({});
   for (const t of CONTRADICTION_TABLES) assert.ok(JSON.stringify(report).includes(t), t);
-  void row.a_bundle_id;
+  void held(row, "the candidate's row").a_bundle_id;
 });
 
 test("R48: no key pairs an aspiration: a side living in one forms no pair", () => {
@@ -145,28 +159,32 @@ test("R23: no place is named in the module's behaviour or outward text, the N345
 test("the N345 routes: each op reads its own fields from the body or query and the control plane's stamps only from the query", () => {
   const w = seeded();
   const duty = cand(w, "K2", "record");
+  /** @param {Record<string, string>} q */
   const url = (q) => new URL(`https://plane/?${new URLSearchParams(q)}`);
+  /** @param {Record<string, string>} q @param {unknown} body */
   const ops = (q, body) => contradictionOps(w.c, url(q), body);
   const forged = { author: "member:forged", viewer: "class:admin", proposedBy: "forged", principal: "forged" };
-  assert.equal(ops({ viewer: M1, candidate: duty }, forged).contradictioncandidates().candidates[0].candidate, duty);
-  assert.equal(ops({ viewer: M1 }, { on: { inquiry: IQ.a } }).contradictioncandidates().candidates.length, 1);
-  assert.equal(ops({ viewer: M1 }, { referents: [{ ref: `${IQ.a}|v1`, version: sha("the fee rose") }] }).contradictiontensions().referents[0].marks[0].mark, "in_tension");
+  assert.equal(held(held(ops({ viewer: M1, candidate: duty }, forged).contradictioncandidates().candidates, "candidates")[0], "the candidate").candidate, duty);
+  assert.equal(held(ops({ viewer: M1 }, { on: { inquiry: IQ.a } }).contradictioncandidates().candidates, "candidates").length, 1);
+  assert.equal(held(held(held(ops({ viewer: M1 }, { referents: [{ ref: `${IQ.a}|v1`, version: sha("the fee rose") }] }).contradictiontensions().referents, "referents")[0], "the referent").marks[0], "the mark").mark, "in_tension");
   assert.equal(ops({ viewer: M1 }, { candidate: duty }).contradictionfacts().ok, true);
   /* a stamp in the body is never read: no author stamped, the act is a machine's */
-  assert.equal(ops({ viewer: M1 }, { candidate: duty, ...forged, choice: "one_wrong", wrongSide: "a", reason: "r" }).contradictionclarify().code, "MACHINE_CANNOT_ACT_ON_CANDIDATE");
-  const rec = ops({ viewer: MACHINE, proposedBy: "class:ai/t", principal: PRINCIPAL },
-                  { run: RUN, candidate: duty, coordinates: [{ coordinate: "scope", reason: "r" }], ...forged }).contradictionrecommend();
-  assert.deepEqual([rec.ok, rec.recommendations[0].proposed_by], [true, "class:ai/t"]);
+  assert.equal(codeOf(ops({ viewer: M1 }, { candidate: duty, ...forged, choice: "one_wrong", wrongSide: "a", reason: "r" }).contradictionclarify()), "MACHINE_CANNOT_ACT_ON_CANDIDATE");
+  const rec = done(ops({ viewer: MACHINE, proposedBy: "class:ai/t", principal: PRINCIPAL },
+                  { run: RUN, candidate: duty, coordinates: [{ coordinate: "scope", reason: "r" }], ...forged }).contradictionrecommend());
+  assert.deepEqual([rec.ok, held(rec.recommendations[0], "the recommendation").proposed_by], [true, "class:ai/t"]);
   const cl = ops({ viewer: M1, author: M1 }, { candidate: duty, choice: "differs", coordinates: ["scope"], explanation: "x" }).contradictionclarify();
   assert.equal(cl.ok, true);
   const up = ops({ viewer: M1, author: M1 }, { candidate: duty, question: "Q?", frame: "a" }).contradictiontakeup();
   assert.equal(up.ok, true, JSON.stringify(up).slice(0, 300));
-  const res = ops({ viewer: M1, author: M1 }, { inquiry: up.inquiry, resolution: { kind: "irreconcilable" }, conclusion: "both conclusions stand" }).contradictionresolve();
+  const res = ops({ viewer: M1, author: M1 }, { inquiry: "inquiry" in up ? up.inquiry : undefined, resolution: { kind: "irreconcilable" }, conclusion: "both conclusions stand" }).contradictionresolve();
   assert.equal(res.ok, true, JSON.stringify(res).slice(0, 300));
   const lead = cand(w, "K4", "world");
   assert.equal(ops({ viewer: M1, author: M1 }, { candidate: lead, reason: "not_same_matter" }).contradictiondismiss().ok, true);
-  for (const op of ["contradictionnotices", "contradictionoptin", "contradictionrespond", "contradictionresponses"])
-    assert.equal(ops({ viewer: M1, author: M1, project: "PROJ-2026-0404-x" }, { candidate: duty, text: "t" })[op]().code, "NO_SUCH_PROJECT", op);
+  /** @type {("contradictionnotices" | "contradictionoptin" | "contradictionrespond" | "contradictionresponses")[]} */
+  const projectOps = ["contradictionnotices", "contradictionoptin", "contradictionrespond", "contradictionresponses"];
+  for (const op of projectOps)
+    assert.equal(codeOf(ops({ viewer: M1, author: M1, project: "PROJ-2026-0404-x" }, { candidate: duty, text: "t" })[op]()), "NO_SUCH_PROJECT", op);
   /* the module's own route map: fifteen ops (R61's `contradictionflag` among them), each a contradiction op and a function (their names are op-declarations', not listed here) */
   const routes = ops({}, null);
   assert.equal(Object.keys(routes).length, 15);
