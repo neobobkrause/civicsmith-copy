@@ -220,13 +220,13 @@ import { readAmount, fiscalKeyOf } from "./money-cells.mjs";
  *    declared_by: string, declared_at: string }} TableAnswer */
 /** R1–R3, R51: what `declareTable` takes. @typedef {{ source?: Given, schema?: Given, header?: Given, roles?: Given, vintage?: Given, by?: Given }} DeclareTableArgs */
 /** R1–R3, R51: what `declareTable` answers: the table declared (or already held, or its roles or schema replaced), or a refusal.
- *  @typedef {Refused | (TableAnswer & { ok: true, already?: true, replaced?: string[] })} DeclareTableAnswer */
+ *  @typedef {Refused | (TableAnswer & { ok: true, reason?: undefined, already?: true, replaced?: string[] })} DeclareTableAnswer */
 /** R9: a table's grade facts as `readTable` answers them. @typedef {{ capture_grade: Grade | null, derivation: Grade | null, grade: Grade | null,
  *    why: string, engine: string | null, engine_measured: boolean | null, derivation_step?: string }} TableGradeFacts */
 /** R1, R48: what `readTable` takes. @typedef {{ sha?: Given, viewer?: Given, limit?: Given, after?: Given, rows?: Given }} ReadTableArgs */
 /** R1, R48: what `readTable` answers: the table's declaration, its fields, the page's rows as objects and as arrays, and its grade facts; a
  *  table the viewer may not see answers as an absent one.
- *  @typedef {Refused | { ok: true, found: false, sha: string } | (TableAnswer & { ok: true, found: true,
+ *  @typedef {Refused | { ok: true, found: false, sha: string, page?: undefined } | (TableAnswer & { ok: true, found: true,
  *    table: { sha: string, fields: readonly TableField[], rows: { [column: string]: string | undefined }[] | null, grade_facts: TableGradeFacts },
  *    page: { after: number, limit: number, rows: string[][], truncated: boolean } | { rows: null, why: string } })} ReadTableAnswer */
 /** R3: what `tablesAt` takes. @typedef {{ key?: Given, at?: Given, viewer?: Given }} TablesAtArgs */
@@ -300,7 +300,7 @@ const isTable = (v) => plain(v) && isList(v.fields);
 /** R4: what `create` takes. @typedef {{ question?: Given, terms?: GivenRecord | null, period?: Given, inputs?: Given, recipe?: RecipeShape | null,
  *    kind?: Given, threshold?: Given, methodNote?: Given, evidences?: Given, project?: Given, column?: Given, part?: Given, by?: Given }} CreateArgs */
 /** R4: what `create` answers: the calculation recorded with its results, or a refusal.
- *  @typedef {Refused | AppRefusal | MintExhausted | { ok: true, calc_id: string | null, kind: Given, result_key: string, results: Results, method_version: string,
+ *  @typedef {Refused | AppRefusal | MintExhausted | { ok: true, reason?: undefined, calc_id: string | null, kind: Given, result_key: string, results: Results, method_version: string,
  *    computed_at: string, recompute_status: "unchecked" }} CreateAnswer */
 /** R7: what `evaluate` takes. @typedef {{ recipe?: RecipeShape | null, inputs?: Given, viewer?: Given, kind?: Given, threshold?: Given, period?: Given,
  *    terms?: GivenRecord | null, column?: Given, part?: Given }} EvaluateArgs */
@@ -398,10 +398,10 @@ const isTable = (v) => plain(v) && isList(v.fields);
 /** R18: what `draw` takes. @typedef {{ set?: Given, n?: Given, seed?: Given, question?: Given, by?: Given, project?: Given }} DrawArgs */
 /** R18: a recorded draw, as it is answered. @typedef {{ ok: true, draw: string, set: string, set_kind: string, seed: string, n: number, frame_size: number,
  *    frame_hash: string, method: string, sample: string[] | null, question: string | null, drawn_by: string, drawn_at: string, says: string }} DrawAnswer */
-/** R18: what `draw` answers: the draw recorded (or already held), or a refusal. @typedef {Refused | DrawAnswer | (DrawAnswer & { already: true })} DrawActAnswer */
+/** R18: what `draw` answers: the draw recorded (or already held), or a refusal. @typedef {Refused | (DrawAnswer & { already?: true })} DrawActAnswer */
 /** R18: a draw drawn again from its set, seed and method. @typedef {{ reproduced: boolean, sample: string[] | null }} Reproduced */
 /** R18: what `reproduceDraw` and `spotCheck` take. @typedef {{ draw?: Given, viewer?: Given }} DrawReadArgs */
-/** R18: what `reproduceDraw` answers. @typedef {{ ok: true, found: false } | { ok: true, found: true, draw: string, reproduced: boolean, sample: string[] | null }} ReproduceAnswer */
+/** R18: what `reproduceDraw` answers. @typedef {{ ok: true, found: false, reproduced?: undefined } | { ok: true, found: true, draw: string, reproduced: boolean, sample: string[] | null }} ReproduceAnswer */
 /** R38: what `recordVisit` takes. @typedef {{ draw?: Given, item?: Given, testimony?: Given, finding?: Given, exhibits?: Given, by?: Given }} RecordVisitArgs */
 /** R38: what `recordVisit` answers: the visit recorded with the item's standing, or a refusal.
  *  @typedef {Refused | (VisitAnswer & { ok: true, draw: string, standing: Standing, says: string })} RecordVisitAnswer */
@@ -409,7 +409,7 @@ const isTable = (v) => plain(v) && isList(v.fields);
 /** R39: an estimate held over a draw, as `spotCheck` lists it. @typedef {{ calc_id: string, recompute_status: string, computed_at: string, accepted: boolean }} HeldEstimate */
 /** R39: what `spotCheck` answers: the draw, its question, each drawn item with its visits and standing, the counts and the estimates held;
  *  a draw the viewer may not wholly see answers as an absent one.
- *  @typedef {{ ok: true, found: false } | { ok: true, found: true, draw: { draw: string, set: string, set_kind: string, set_size: number, n: number,
+ *  @typedef {{ ok: true, found: false, estimates?: undefined } | { ok: true, found: true, draw: { draw: string, set: string, set_kind: string, set_size: number, n: number,
  *    seed: string, method: string, frame_hash: string, reproduced: boolean, drawn_by: string, drawn_at: string }, question: string | null,
  *    items: DrawnItem[], counts: StandingCounts, estimates: HeldEstimate[], says: string }} SpotCheckAnswer */
 /** R21: what `freezeSet` takes. @typedef {{ query?: Given, by?: Given, project?: Given }} FreezeSetArgs */
