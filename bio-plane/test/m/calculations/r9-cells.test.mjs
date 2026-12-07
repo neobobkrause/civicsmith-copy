@@ -6,17 +6,25 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, V } from "./fixture.mjs";
 import { FILE_ENGINE } from "../../../src/calculations/index.mjs";
+/** @import { ReadTableAnswer } from "../../../src/calculations/index.mjs" */
 
 const F = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }];
 const HEADER = F.map((f) => f.name);
 /** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
 const declare = (w, source, extra = {}) => w.c.declareTable({ source, schema: { fields: F }, header: HEADER, by: V("bob"), ...extra });
+/** What `readTable` answers of a table found. @param {ReadTableAnswer} r */
+const foundTable = (r) => { if (!r.ok || !r.found) assert.fail("the table is read"); return r; };
+/** A value there, not null. @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v != null); return v; };
+/** @param {string} a @param {string | undefined} v */
 const cell = (a, v) => ({ source: { kind: "sheet-cell", cell: a }, value: v, type: "s" });
 const COLS = ["A", "B", "C"];
 /* the cells of a block of rows, row 1 the header; an empty value is a cell the reader does not list (a spreadsheet lists none) */
+/** @param {(string | undefined)[][]} rows @param {number} [first] */
 const cellsOf = (rows, first = 1) => rows.flatMap((r, i) => r.flatMap((v, c) => (v === "" ? [] : [cell(`${COLS[c]}${first + i}`, v)])));
 const readRows = async (w, sha, limit = 1000) => (await w.c.readTable({ sha, viewer: V("bob"), limit })).page.rows;
+/** @param {(string | undefined)[][]} rows @param {string} [sep] */
 const csvText = (rows, sep = ",") => `${rows.map((r) => r.join(sep)).join("\n")}\n`;
 
 /* the data of SHEET C17: an empty first column, a middle one, a last one, a whole empty row, all inside a small file */
@@ -27,9 +35,11 @@ test("R45 (G131d): a range whose first column is empty in every row keeps that c
   const body = BODY.map((r) => ["", r[1], r[2]]);
   const range = await declare(w, w.sheet(cellsOf(body, 2), "A2:C6"));
   assert.equal(code(range), "ok", JSON.stringify(range).slice(0, 300));
+  if (range.ok === false) assert.fail("answered, not refused");
   assert.deepEqual(await readRows(w, range.sha), body, "payer empty, payee and amount in their columns");
   const file = await declare(w, w.csv(csvText([HEADER, ...body])));
   assert.equal(code(file), "ok");
+  if (file.ok === false) assert.fail("answered, not refused");
   assert.equal(file.sha, range.sha, "one table has one sha whichever route made it");
 });
 
@@ -38,6 +48,7 @@ test("R45 (G131d): a column empty in the middle of a range, and a whole empty ro
   const body = BODY.map((r) => [r[0], "", r[2]]);
   const mid = await declare(w, w.sheet(cellsOf(body, 2), "A2:C6"));
   assert.equal(code(mid), "ok");
+  if (mid.ok === false) assert.fail("answered, not refused");
   assert.deepEqual(await readRows(w, mid.sha), body, "the empty second column stays the second column, the empty row stays a row");
   const file = await declare(w, w.csv(csvText([HEADER, ...body])));
   assert.equal(file.sha, mid.sha);
@@ -53,6 +64,7 @@ test("R45 (G131d): a range that includes the declared header row, with the empty
   const all = [HEADER, ...BODY];
   const range = await declare(w, w.sheet(cellsOf(all, 1), "A1:C6"));
   assert.equal(code(range), "ok");
+  if (range.ok === false) assert.fail("answered, not refused");
   assert.deepEqual(await readRows(w, range.sha), BODY);
   const comma = await declare(w, w.csv(csvText(all)));
   const tab = await declare(w, w.csv(csvText(all, "\t")));
@@ -77,6 +89,7 @@ test("R45 (G131d): a document extent whose text is lines keeps the empty cells o
   for (const sep of [",", "\t"]) {
     const t = await declare(w, lined(w, all, sep));
     assert.equal(code(t), "ok", sep);
+    if (t.ok === false) assert.fail("answered, not refused");
     assert.deepEqual(await readRows(w, t.sha), [BODY[0], BODY[1], BODY[2], ["P009", "P010", ""]], JSON.stringify(sep));
     assert.ok(t.undetermined.count >= 4, "the empty cells are counted, the padded one too");
   }
@@ -91,12 +104,13 @@ test("R45 (G131d): a document extent whose text is lines keeps the empty cells o
 
 const WINDOW = 4;   /* rows of a window of the provider under test */
 function provider(w, { rows, honours = true, noNext = false, fail = null }) {
+  /** @type {(number | null)[]} the row each call asked from, null for the range */
   const calls = [];
   const content = new Proxy(w.content, { get: (t, k) => (k === "cellsAt"
-    ? async (id, opts = {}) => {
+    ? async (/** @type {string} */ id, /** @type {{ fromRow?: number }} */ opts = {}) => {
       calls.push(opts && opts.fromRow !== undefined ? opts.fromRow : null);
       if (fail !== null && calls.length === fail) throw new Error("the held bytes could not be read");
-      const from = honours && opts && Number.isInteger(opts.fromRow) ? opts.fromRow : 2;
+      const from = honours && opts && typeof opts.fromRow === "number" && Number.isInteger(opts.fromRow) ? opts.fromRow : 2;
       const lines = rows.slice(from - 2, from - 2 + WINDOW);
       const next = from - 2 + WINDOW < rows.length ? from + WINDOW : null;
       return { content_id: id, cells: cellsOf(lines, from), ...(next !== null ? { cells_truncated: true, ...(noNext ? {} : { next_row: next }) } : {}) };
@@ -105,7 +119,8 @@ function provider(w, { rows, honours = true, noNext = false, fail = null }) {
   const c = w.build({ content });
   return { c, calls };
 }
-const data = (n) => Array.from({ length: n }, (_, i) => [`P${String(i).padStart(3, "0")}`, "P002", String(1 + (i % 97))]);
+/** @param {number} n */
+const data = (n) => Array.from({ length: n }, (/** @type {unknown} */ _, /** @type {number} */ i) => [`P${String(i).padStart(3, "0")}`, "P002", String(1 + (i % 97))]);
 
 test("R1 (G123f): a range the provider answers in windows (cells_truncated with next_row) is read on from next_row to the provider's last answer, the table made from all of it and equal to the CSV file's", async () => {
   const w = seeded({ construct: false });
@@ -114,12 +129,13 @@ test("R1 (G123f): a range the provider answers in windows (cells_truncated with 
   const id = w.sheet([], "A2:C11");
   const r = await c.declareTable({ source: id, schema: { fields: F }, header: HEADER, by: V("bob") });
   assert.equal(code(r), "ok", JSON.stringify(r).slice(0, 300));
+  if (r.ok === false) assert.fail("answered, not refused");
   assert.equal(r.rows, 10, "every row of the range, none lost at a window's edge, none read twice");
   assert.deepEqual(calls, [null, 6, 10], "the first call asks the range, each next asks from the row the last named");
   const ref = seeded();
   const file = await declare(ref, ref.csv(csvText([HEADER, ...rows])));
   assert.equal(r.sha, file.sha);
-  assert.deepEqual((await c.readTable({ sha: r.sha, viewer: V("bob"), limit: 100 })).page.rows, rows);
+  assert.deepEqual(foundTable(await c.readTable({ sha: r.sha, viewer: V("bob"), limit: 100 })).page.rows, rows);
 });
 
 test("R1 (G123f): a range ending exactly on a window's last row (no next_row) is whole, and a range of one window is read by one call", async () => {
@@ -127,17 +143,21 @@ test("R1 (G123f): a range ending exactly on a window's last row (no next_row) is
   const edge = provider(w, { rows: data(WINDOW) });
   const r = await edge.c.declareTable({ source: w.sheet([], `A2:C${WINDOW + 1}`), schema: { fields: F }, header: HEADER, by: V("bob") });
   assert.equal(code(r), "ok");
+  if (r.ok === false) assert.fail("answered, not refused");
   assert.equal(r.rows, WINDOW);
   assert.deepEqual(edge.calls, [null], "one call");
 });
 
 test("R1 (G123f): a provider that cannot continue (it ignores fromRow, or names no next_row, or fails in a later call) is refused SOURCE_NOT_READ naming the range, nothing written, never a short table and never a loop", async () => {
-  for (const [label, behave] of [["ignores fromRow", { honours: false }], ["no next_row", { noNext: true }], ["fails on the second call", { fail: 2 }]]) {
+  /** @type {[string, { honours?: boolean, noNext?: boolean, fail?: number }][]} each provider that cannot continue, and how */
+  const behaviours = [["ignores fromRow", { honours: false }], ["no next_row", { noNext: true }], ["fails on the second call", { fail: 2 }]];
+  for (const [label, behave] of behaviours) {
     const w = seeded({ construct: false });
     const { c, calls } = provider(w, { rows: data(10), ...behave });
     const before = w.count("calc_tables");
     const r = await c.declareTable({ source: w.sheet([], "A2:C11"), schema: { fields: F }, header: HEADER, by: V("bob") });
     assert.equal(code(r), "SOURCE_NOT_READ", label);
+    if (r.ok) assert.fail("refused");
     assert.equal(typeof r.detail, "string", label);
     assert.ok(r.detail.length > 0, label);
     assert.equal(w.count("calc_tables"), before, `${label}: nothing written`);
@@ -149,8 +169,8 @@ test("R9 (G123f): a formula in a later window of a range makes the table's engin
   const w = seeded({ construct: false });
   const rows = data(10);
   const content = new Proxy(w.content, { get: (t, k) => (k === "cellsAt"
-    ? async (id, opts = {}) => {
-      const from = opts && Number.isInteger(opts.fromRow) ? opts.fromRow : 2;
+    ? async (/** @type {string} */ id, /** @type {{ fromRow?: number }} */ opts = {}) => {
+      const from = opts && typeof opts.fromRow === "number" && Number.isInteger(opts.fromRow) ? opts.fromRow : 2;
       const lines = rows.slice(from - 2, from - 2 + WINDOW);
       const next = from - 2 + WINDOW < rows.length ? from + WINDOW : null;
       const cells = cellsOf(lines, from);
@@ -161,8 +181,9 @@ test("R9 (G123f): a formula in a later window of a range makes the table's engin
   const c = w.build({ content });
   const r = await c.declareTable({ source: w.sheet([], "A2:C11"), schema: { fields: F }, header: HEADER, by: V("bob") });
   assert.equal(code(r), "ok", JSON.stringify(r).slice(0, 300));
-  assert.equal(r.source.engine.name, FILE_ENGINE, "the formula of window two is seen");
-  const read = await c.readTable({ sha: r.sha, viewer: V("bob") });
+  if (r.ok === false) assert.fail("answered, not refused");
+  assert.equal(present(present(r.source).engine).name, FILE_ENGINE, "the formula of window two is seen");
+  const read = foundTable(await c.readTable({ sha: r.sha, viewer: V("bob") }));
   assert.equal(read.table.grade_facts.engine, FILE_ENGINE);
   assert.equal(read.table.grade_facts.grade, null, "a third-party engine's value is undetermined until measured (R9)");
 });
@@ -184,6 +205,7 @@ test("R1 (G123f, seam: waits for CONTENT's cellsAt fromRow): the real content ov
   assert.equal(m.ok, true, JSON.stringify(m).slice(0, 300));
   const r = await declare(w, m.content_id);
   assert.equal(code(r), "ok", JSON.stringify(r).slice(0, 300));
+  if (r.ok === false) assert.fail("answered, not refused");
   assert.equal(r.rows, 10);
   const file = await declare(w, w.csv(csvText([HEADER, ...rows])));
   assert.equal(r.sha, file.sha);
