@@ -6,9 +6,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { world, inquiryMd, V } from "./fixture.mjs";
+import { world, inquiryMd, V, present } from "./fixture.mjs";
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
-/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
+/** @import { Promoted } from "./fixture.mjs" */
 
 /** A derived connection's five fields, as a leg on it spells them. @typedef {{kind: string, from: string, to: string, as_of: string, method: string}} Derivation */
 /** A member map as inquiry's step answers it through the promotion (R39), each member read by the test.
@@ -20,7 +20,7 @@ const isFields = (v) => typeof v === "object" && v !== null;
 /** @param {unknown} v @returns {v is FrontMap} */
 const isFrontMap = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 /** The findings inquiry's refusal names, as the refused promotion hands them back, each read member by member; none
- *  fails as reading them would. @param {PromoteAnswer} r @returns {Fields[]} */
+ *  fails as reading them would. @param {Promoted} r @returns {Fields[]} */
 const findingsOf = (r) => {
   const list = "findings" in r ? r.findings : undefined;
   if (!isList(list)) throw new TypeError("Cannot read properties of undefined (reading 'findings')");
@@ -62,7 +62,7 @@ test("R4 T34-29 a leg on a derived connection's id with its five derivation_* fi
   const md = withDerivation(inquiryMd(Q, { legs: [{ target: D }], refs: [] }), D);
   const r = w.promote(Q, md, null, { author: V("alice") });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 500));
-  assert.deepEqual(w.k.basisFor(Q).legs.map((l) => [l.target_id, l.content_id ?? null]), [[D, null]]);
+  assert.deepEqual(present(w.k.basisFor(Q).legs, "map").map((l) => [l.target_id, l.content_id ?? null]), [[D, null]]);
   assert.deepEqual(found(w.fm(Q)).references ?? [], []);
 });
 
