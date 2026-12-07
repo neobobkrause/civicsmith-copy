@@ -47,7 +47,7 @@ import { ACCOUNT } from "./account.mjs";
  *  @property {WorldLogEntry[]} log
  *  @property {unknown[]} wrote
  *  @property {Array<WorldBody | null>} [suggested]
- *  @property {WorldBody[]} proposals
+ *  @property {Array<WorldBody | null>} proposals
  *  @property {unknown} closed
  *  @property {number} seq
  *  @property {WorldBody[]} ticks
@@ -77,6 +77,13 @@ import { ACCOUNT } from "./account.mjs";
  *  @property {WorldRefusal | undefined} [closeRefuse]
  *  @property {((op: string, q: {[name: string]: string}, body: unknown, ok: WorldOk, refuse: WorldRefuse) => Response) | undefined} [other]
  */
+
+/** The value, present; reading a member of null or undefined throws, as reading it off the value did.
+ *  @template T @param {T | null | undefined} x @returns {T} */
+const must = (x) => {
+  if (x === null || x === undefined) throw new TypeError(`Cannot read properties of ${x}`);
+  return x;
+};
 
 export const AIK = "aik-" + "c".repeat(64);
 export const PACK_VERSION = "investigative-session@world+0000000000000000";
@@ -156,7 +163,7 @@ export function world(cfg = {}) {
       case "capturerequest": return ok({ queued: true });
       case "airuntick": {
         /* A tick always carries a body; reading a member of a missing one throws, as it always has. */
-        const tick = /** @type {WorldBody} */ (body);
+        const tick = must(body);
         rec.ticks.push(tick);
         for (const e of tick.log || []) rec.log.push({ seq: ++rec.seq, ...e });
         const extra = cfg.tick ? cfg.tick(tick) : {};
@@ -164,7 +171,7 @@ export function world(cfg = {}) {
       }
       // fixtures-contract: control-plane ask-wire (a refused close, as the door gives it)
       case "airunclose": rec.closed = body?.bound ?? null; return cfg.closeRefuse ? refusal403(cfg.closeRefuse) : ok({ terminated: true, bound: rec.closed });
-      case "optionpropose": rec.proposals.push(/** @type {WorldBody} */ (body)); return ok({ wrote: true });
+      case "optionpropose": rec.proposals.push(body); return ok({ wrote: true });
       // fixtures-contract: control-plane ask-wire (UNKNOWN_OP: an op with no spec is 400)
       default: return cfg.other ? cfg.other(op, q, body, ok, refusal403) : Response.json({ ok: false, error: "unknown op: " + op }, { status: 400 });
     }

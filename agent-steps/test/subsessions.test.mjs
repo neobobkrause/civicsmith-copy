@@ -55,7 +55,8 @@ const section = (/** @type {string} */ s) => console.log(`\n--- ${s} ---`);
 /** @param {ModelMessage | undefined} m @returns {string} */
 const text = (m) => {
   /* A missing message has no content to read; reading it throws, as reading `content` off it did. */
-  const { content } = /** @type {ModelMessage} */ (m);
+  if (m === undefined) throw new TypeError("Cannot read properties of undefined (reading 'content')");
+  const { content } = m;
   return typeof content === "string" ? content : (Array.isArray(content) ? content.map((c) => c.text ?? "").join("") : "");
 };
 /** spec: reads {level: [input, ...]} (each a meaningrows tool input, in order), reports {level: [input, ...]} (the attempts, the
@@ -77,6 +78,7 @@ function scripted(spec = {}) {
       const reads = uses.filter((u) => u.name === "meaningrows").length, reports = uses.filter((u) => u.name === "report").length;
       const plan = spec.reads?.[String(level)] || [];
       if (reads < plan.length) return [{ type: "tool_use", id: `q${reads}`, name: "meaningrows", input: plan[reads] }];
+      /** @type {JsonList} */
       const attempts = spec.reports?.[String(level)] || [{ state: "LOOKED_ABSENT", summary: "nothing here" }];
       return [{ type: "tool_use", id: `r${reports}`, name: "report", input: attempts[Math.min(reports, attempts.length - 1)] }];
     }

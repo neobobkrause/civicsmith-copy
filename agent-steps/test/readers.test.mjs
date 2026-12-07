@@ -61,13 +61,9 @@ section("R44 · a plane answer is read as one of three outcomes, by one function
 section("R45 · what a read hands the model of a file is the text the readers extracted, never its bytes");
 {
   const b64 = "QUJD".repeat(80);
-  /** @type {JsonList} */
-  const intBytes = Array.from({ length: 64 }, (_, i) => i % 256);
-  /** @type {JsonList} */
-  const shortBytes = Array.from({ length: 63 }, (_, i) => i);
   /** @type {JsonObject} */
   const answer = { text: "the extracted text", blob: b64, url: "data:application/pdf;base64,AAAA", raw: "\u0000\u0001binary\u0002", bytes: 1234,
-                   active: ["a", "b"], ints: intBytes, list: ["keep", b64], short: shortBytes };
+                   active: ["a", "b"], ints: Array.from({ length: 64 }, (_, i) => i % 256), list: ["keep", b64], short: Array.from({ length: 63 }, (_, i) => i) };
   const frozen = JSON.stringify(answer);
   const { content, dropped } = textOnly(answer);
   t("R45: a base64 run of 256 characters or more, a data URL, a binary string and a byte array of 64+ are each removed and named by path",
