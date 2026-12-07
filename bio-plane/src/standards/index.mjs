@@ -755,7 +755,7 @@ export class Standards {
     const refused = listenerRefusal(this.#ownSending, module, fn);
     if (refused) return refused;
     this.#ownSending = { module, fn };
-    return { ok: true, module };
+    return { ok: OK, module };
   }
 
   /* R52: whether a capture is a member's authored observation (`provenance` R28: the register entry its testimony path
@@ -1354,7 +1354,7 @@ export class Standards {
       if (proposalId)
         this.sql.exec(`INSERT INTO standard_adoptions (proposal_id, standard_id, adopted_by, adopted_at) VALUES (?,?,?,?)`,
                       proposalId, id, author, at);
-      return { ok: true, ...this.#answer(this.#row(id), viewer ?? author), bundleSha: r.bundleSha };
+      return { ok: OK, ...this.#answer(this.#row(id), viewer ?? author), bundleSha: r.bundleSha };
     });
   }
 
@@ -1492,7 +1492,7 @@ export class Standards {
                                                     text: withheld ? null : this.content.passageText(contentId) }));
     /* R50: the standing records of the version known in force through a date */
     const through = this.#throughRecords(sid).filter((x) => !x.withdrawn);
-    return { ok: true, ...a, texts, requires_quoted: quoted, in_force_through: through, bindings: this.#bindingsOf(sid, viewer),
+    return { ok: OK, ...a, texts, requires_quoted: quoted, in_force_through: through, bindings: this.#bindingsOf(sid, viewer),
              ...(withheld ? { text_withheld: textWithheldWords() } : {}),
              says: { ...a.says, note: noteWords() } };
   }
@@ -1559,7 +1559,7 @@ export class Standards {
     if (!isDate(date)) return refuseDateInvalid(date);
     const r = this.inForceAt({ standard: str(id), date });
     if (r.ok === false) return r;
-    return { ok: true, id: str(id), date, state: r.state, why: r.why, ...(r.known_through ? { known_through: r.known_through } : {}) };
+    return { ok: OK, id: str(id), date, state: r.state, why: r.why, ...(r.known_through ? { known_through: r.known_through } : {}) };
   }
 
   /* ===================================================================== *
@@ -1774,7 +1774,7 @@ export class Standards {
         const row = this.#row(str(standard));
         if (!row || (viewer !== null && !this.#readable(row.standard_id, viewer))) return refuseNoSuchStandard(str(standard));
         const v = this.#versionAt(row, date, viewer);
-        return { ok: true, date, state: v.state, why: v.why, standard: row.standard_id,
+        return { ok: OK, date, state: v.state, why: v.why, standard: row.standard_id,
                  version: { standard: row.standard_id, ...v.period, bound_by: v.bound_by },
                  ...(v.overridden_by ? { overridden_by: v.overridden_by } : {}),
                  ...(v.in_force_through ? { in_force_through: v.in_force_through } : {}),
@@ -1784,7 +1784,7 @@ export class Standards {
       const rows = this.#rows(`SELECT * FROM standards WHERE instrument=? ${p !== null ? "AND portion_path=?" : ""}
                                ORDER BY standard_id LIMIT ?`, ...(p !== null ? [str(key), p] : [str(key)]), PAGE_MAX + 1)
         .filter((r) => viewer === null || this.#readable(r.standard_id, viewer));
-      const base = { ok: true, date, key: str(key), portion: p };
+      const base = { ok: OK, date, key: str(key), portion: p };
       if (!rows.length)
         return { ...base, state: "undetermined", standard: null, version: null,
                  why: word("standards.why.version_held_whether", { key: String(str(key)), item: String(p !== null ? ` at ${p}` : "") }) };
@@ -1805,7 +1805,7 @@ export class Standards {
                why: word("standards.why.held_version_period", { date: String(date), vs: String(vs.map((v) => `${v.id}: ${v.why}`).join("; ")) }),
                ...(rows.length > PAGE_MAX ? { truncated: true } : {}) };
     } catch {
-      return { ok: true, date, state: "undetermined", standard: null, version: null, why: word("standards.why.versions_read") };
+      return { ok: OK, date, state: "undetermined", standard: null, version: null, why: word("standards.why.versions_read") };
     }
   }
 
@@ -1850,7 +1850,7 @@ export class Standards {
     const truncated = kept.length > n;
     const page = kept.slice(0, n);
     const items = page.map(({ r, f }) => ({ ...this.#answer(r, viewer), ...(f ? { in_force: { state: f.state, why: f.why } } : {}) }));
-    return { ok: true, items, count: items.length, limit: n, truncated,
+    return { ok: OK, items, count: items.length, limit: n, truncated,
              cursor: truncated ? page[page.length - 1].r.standard_id : null,
              ...(date ? { at: date, says: word("standards.says.standards_force_period", { date: String(date) }) }
                       : {}) };
@@ -1866,7 +1866,7 @@ export class Standards {
   /** @param {{key?: unknown, portion?: unknown, viewer?: unknown}} [args] */
   standardsAt({ key = null, portion = null, viewer = null } = {}) {
     const k = str(key);
-    if (!k) return { ok: true, items: [], truncated: false };
+    if (!k) return { ok: OK, items: [], truncated: false };
     const p = portion == null || portion === "" ? null : String(portion);
     return this.#versionsWhere(p === null ? "s.instrument=?" : "s.instrument=? AND s.portion_path=?",
                                p === null ? [k] : [k, p], viewer);
@@ -1876,7 +1876,7 @@ export class Standards {
   /** @param {{contentId?: unknown, viewer?: unknown}} [args] */
   standardsWithPortion({ contentId = null, viewer = null } = {}) {
     const c = str(contentId);
-    if (!c) return { ok: true, items: [], truncated: false };
+    if (!c) return { ok: OK, items: [], truncated: false };
     return this.#versionsWhere("s.portion_content=?", [c], viewer);
   }
 
@@ -1893,7 +1893,7 @@ export class Standards {
       period: { from: r.period_from ?? null, to: r.period_to ?? null },
       supersedes: r.supersedes ?? null, superseded_by: this.#successorOf(r.standard_id),
       family: safeJson(r.family_json), says: this.#t35Answer(r, viewer).says }));
-    return { ok: true, items, truncated: rows.length > PAGE_MAX };
+    return { ok: OK, items, truncated: rows.length > PAGE_MAX };
   }
 
   /* ===================================================================== *
@@ -1937,7 +1937,7 @@ export class Standards {
           docs.get(r.capture_sha).references.push({ ref: r.ref, label: r.label ?? null, how });
         }
         const items = [...docs.values()].slice(0, n);
-        return { ok: true, target: t, of: row ? "standard" : "instrument", key, items, count: items.length, limit: n,
+        return { ok: OK, target: t, of: row ? "standard" : "instrument", key, items, count: items.length, limit: n,
                  truncated: docs.size > n || refs.length >= SCAN_FOR,
                  says: localize("standards.index.documents_cite_it_as_stated", "documents whose readings cite it, as the readings state their references; a document you may not see is neither answered nor counted") };
       }
@@ -1961,12 +1961,12 @@ export class Standards {
       }
       const all = [...found.values()].sort((a, b) => (a.standard < b.standard ? -1 : 1));
       const items = all.slice(0, n).map((e) => ({ ...e, cite: this.#row(e.standard).cite }));
-      return { ok: true, target: t, of: "document", items, count: items.length, limit: n,
+      return { ok: OK, target: t, of: "document", items, count: items.length, limit: n,
                truncated: all.length > n || refs.length >= SCAN_FOR,
                says: visible.length || !refs.length ? word("standards.says.held_standards_document")
                  : word("standards.says.document_see_answers") };
     } catch {
-      return { ok: true, target: t, items: [], count: 0, limit: n, truncated: false,
+      return { ok: OK, target: t, items: [], count: 0, limit: n, truncated: false,
                undetermined: { why: word("standards.why.readings_references_read") } };
     }
   }
@@ -2053,7 +2053,7 @@ export class Standards {
     /* END DEC-49 REGION is-force-cited */
     if (!this.#texts(sid).includes(citation))
       return refusal("STANDARD_PORTION_NOT_IN_TEXT", localize("standards.index.citation_is_not_one_of", "{citation} is not one of this standard's text passages. Nothing was written.", { citation: String(citation.slice(0, 80)) }), { content_id: citation.slice(0, 80) });
-    return { ok: true, fields: { standard: sid, portion, force: a.force, holder, criteria, citation } };
+    return { ok: OK, fields: { standard: sid, portion, force: a.force, holder, criteria, citation } };
   }
 
   /* R35: a confirmed force held on the provision, not withdrawn, or null. */
@@ -2096,7 +2096,7 @@ export class Standards {
       this.sql.exec(`INSERT INTO standard_forces (force_id, standard_id, portion, force, holder, criteria, citation, proposal_id,
                        reason, author, at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`, id, f.standard, f.portion, f.force, f.holder,
                     f.criteria, f.citation, proposalId, a.reason, str(a.author), at);
-      return { ok: true, force: this.#forceAnswer(this.#one(`SELECT * FROM standard_forces WHERE force_id=?`, id), a.viewer ?? null) };
+      return { ok: OK, force: this.#forceAnswer(this.#one(`SELECT * FROM standard_forces WHERE force_id=?`, id), a.viewer ?? null) };
     });
   }
 
@@ -2133,7 +2133,7 @@ export class Standards {
       const id = `fprop-${rand(12)}`;
       this.sql.exec(`INSERT INTO standard_force_proposals (proposal_id, standard_id, fields_json, why, proposed_by, proposed_at)
                      VALUES (?,?,?,?,?,?)`, id, r.fields.standard, JSON.stringify(r.fields), why, who, at);
-      return { ok: true, proposal: this.#forceProposalAnswer(this.#one(`SELECT * FROM standard_force_proposals WHERE proposal_id=?`, id)),
+      return { ok: OK, proposal: this.#forceProposalAnswer(this.#one(`SELECT * FROM standard_force_proposals WHERE proposal_id=?`, id)),
                force: false, says: localize("standards.index.proposed_force_moves_no_answer", "this is a proposed force and not a force: it moves no answer until a member confirms it naming this proposal") };
     });
   }
@@ -2176,12 +2176,12 @@ export class Standards {
     const fault = reasonFault(reason);
     if (fault) return refuseReason(fault);
     const w = this.#one(`SELECT * FROM standard_force_withdrawals WHERE force_id=?`, f.force_id);
-    if (w) return { ok: true, already: true, force: f.force_id, withdrawn: { by: w.withdrawn_by, at: w.withdrawn_at, reason: w.reason } };
+    if (w) return { ok: OK, already: true, force: f.force_id, withdrawn: { by: w.withdrawn_by, at: w.withdrawn_at, reason: w.reason } };
     return this.record.transact(() => {
       const at = this.#when();
       this.sql.exec(`INSERT INTO standard_force_withdrawals (force_id, standard_id, reason, withdrawn_by, withdrawn_at)
                      VALUES (?,?,?,?,?)`, f.force_id, f.standard_id, reason, str(author), at);
-      return { ok: true, force: f.force_id, withdrawn: { by: str(author), at, reason },
+      return { ok: OK, force: f.force_id, withdrawn: { by: str(author), at, reason },
                says: word("standards.says.withdrawn_deleted_row") };
     });
   }
@@ -2194,7 +2194,7 @@ export class Standards {
     if (!this.#row(sid) || !this.#readable(sid, viewer)) return refuseNoSuchStandard(sid);
     const all = this.#rows(`SELECT * FROM standard_forces WHERE standard_id=? ORDER BY portion, at, force_id`, sid)
       .map((f) => this.#forceAnswer(f, viewer));
-    return { ok: true, standard: sid, forces: all.filter((f) => !f.withdrawn), withdrawn: all.filter((f) => f.withdrawn),
+    return { ok: OK, standard: sid, forces: all.filter((f) => !f.withdrawn), withdrawn: all.filter((f) => f.withdrawn),
              proposals: this.#rows(`SELECT * FROM standard_force_proposals WHERE standard_id=? ORDER BY proposal_id`, sid)
                .map((p) => this.#forceProposalAnswer(p)),
              says: { ...this.#t35Answer(this.#row(sid), viewer).says,
@@ -2227,7 +2227,7 @@ export class Standards {
       const at = this.#when();
       this.sql.exec(`INSERT INTO standard_releases (standard_id, reason, released_by, released_at) VALUES (?,?,?,?)`,
                     sid, reason, str(author), at);
-      return { ok: true, standard: sid, released: { by: str(author), at, reason },
+      return { ok: OK, standard: sid, released: { by: str(author), at, reason },
                says: word("standards.says.released_member_group") };
     });
   }
@@ -2243,7 +2243,7 @@ export class Standards {
                                ORDER BY standard_id, ord`, sid)
       .filter((o) => this.#readable(o.standard_id, viewer))
       .map((o) => ({ by: o.standard_id, portion: o.portion, until: /** @type {OverrideUntil | null} */ (safeJson(o.until_json)) }));
-    return { ok: true, standard: sid, makes: made, overridden_by: naming };
+    return { ok: OK, standard: sid, makes: made, overridden_by: naming };
   }
 
   /** R40: `adoptionRecord` (`op=standardadoption`): by a member's act, that a body adopted an edition of a held standard,
@@ -2297,7 +2297,7 @@ export class Standards {
                        amendments_json, mode, citation, reason, author, at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
                     id, sid, act, body, edition, JSON.stringify(from), JSON.stringify(amendments), a.mode, citation,
                     a.reason, str(a.author), at);
-      return { ok: true, adoption: this.#adoptionAnswer(this.#one(`SELECT * FROM standard_body_adoptions WHERE adoption_id=?`, id)) };
+      return { ok: OK, adoption: this.#adoptionAnswer(this.#one(`SELECT * FROM standard_body_adoptions WHERE adoption_id=?`, id)) };
     });
   }
 
@@ -2350,7 +2350,7 @@ export class Standards {
                                             AND body=? ORDER BY adoption_id`, ...ids, b) : [];
       const dated = rows.map((r) => ({ r, from: this.#adoptionFrom(r, viewer) }));
       const unread = dated.filter((d) => !d.from.day);
-      const base = { ok: true, body: b, date, designation: str(designation) || null, standard: str(standard) || null };
+      const base = { ok: OK, body: b, date, designation: str(designation) || null, standard: str(standard) || null };
       if (unread.length)
         return { ...base, state: "undetermined", adoptions: unread.map((d) => d.r.adoption_id),
                  why: word("standards.why.took_effect_read", { unread: String(unread.map((d) => d.r.adoption_id).join(", ")), unread_2: String(unread.map((d) => d.from.why).join("; ")) }) };
@@ -2373,7 +2373,7 @@ export class Standards {
                                  : { days: lag, edition_from: editionDate, adopted_from: d.from.day },
                why: word("standards.why.adopted_edition_effective", { second: String(b), edition: String(d.r.edition), day: String(d.from.day), adoption_id: String(d.r.adoption_id), date: String(date) }) };
     } catch {
-      return { ok: true, state: "undetermined", why: word("filings.why.adoptions_read") };
+      return { ok: OK, state: "undetermined", why: word("filings.why.adoptions_read") };
     }
   }
 
@@ -2400,7 +2400,7 @@ export class Standards {
       const id = `impose-${rand(12)}`;
       this.sql.exec(`INSERT INTO standard_impositions (imposition_id, standard_id, body, law, citation, reason, author, at)
                      VALUES (?,?,?,?,?,?,?,?)`, id, sid, body, law, citation, a.reason, str(a.author), at);
-      return { ok: true, imposition: { id, standard: sid, body, law, citation, reason: a.reason, by: str(a.author), at } };
+      return { ok: OK, imposition: { id, standard: sid, body, law, citation, reason: a.reason, by: str(a.author), at } };
     });
   }
 
@@ -2422,7 +2422,7 @@ export class Standards {
       const id = `bench-${rand(12)}`;
       this.sql.exec(`INSERT INTO standard_benchmarks (benchmark_id, standard_id, body, reason, author, at) VALUES (?,?,?,?,?,?)`,
                     id, sid, body, a.reason, str(a.author), at);
-      return { ok: true, benchmark: { id, standard: sid, body, reason: a.reason, by: str(a.author), at },
+      return { ok: OK, benchmark: { id, standard: sid, body, reason: a.reason, by: str(a.author), at },
                says: word("standards.says.declared_benchmark_comparison") };
     });
   }
@@ -2441,7 +2441,7 @@ export class Standards {
       if (!row || (viewer !== null && !this.#readable(sid, viewer))) return refuseNoSuchStandard(sid);
       const ent = this.#entity(b, viewer);
       const bodyLabel = ent ? ent.label : b || word("standard.binding.body.none");
-      const answer = (state, why, rests_on) => ({ ok: true, standard: sid, body: b || null, date, state, why, rests_on,
+      const answer = (state, why, rests_on) => ({ ok: OK, standard: sid, body: b || null, date, state, why, rests_on,
                                                   says: { binding: bindingWords(state, bodyLabel),
                                                           ...this.#t35Answer(row, viewer).says } });
       const r = this.#bindingOf(row, b, date, viewer, new Set());
@@ -2451,7 +2451,7 @@ export class Standards {
         return answer("benchmark", word("standards.nothing_held_puts", { sid: String(sid), body_label: String(bodyLabel), date: String(date) }), r.rests_on);
       return answer("undetermined", word("standards.whether_law_binds"), r.rests_on);
     } catch {
-      return { ok: true, standard: str(standard), body: str(body) || null, date, state: "undetermined",
+      return { ok: OK, standard: str(standard), body: str(body) || null, date, state: "undetermined",
                why: word("standards.why.binds_body_read"), rests_on: [] };
     }
   }
@@ -2580,7 +2580,7 @@ export class Standards {
                        checked, checked_day, reason, author, at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
                     id, sid, a.through, captureSha, JSON.stringify(src.extent), srcRow.content_id, last ? "retrieved" : "stated",
                     checkedDay, a.reason, str(a.author), at);
-      return { ok: true, record: this.#throughAnswer(this.#one(`SELECT * FROM standard_in_force_through WHERE record_id=?`, id)) };
+      return { ok: OK, record: this.#throughAnswer(this.#one(`SELECT * FROM standard_in_force_through WHERE record_id=?`, id)) };
     });
   }
 
@@ -2608,13 +2608,13 @@ export class Standards {
     const fault = reasonFault(reason);
     if (fault) return refuseReason(fault);
     const w = this.#one(`SELECT * FROM standard_in_force_through_withdrawals WHERE record_id=?`, r.record_id);
-    if (w) return { ok: true, already: true, record: r.record_id,
+    if (w) return { ok: OK, already: true, record: r.record_id,
                     withdrawn: { by: w.withdrawn_by, at: w.withdrawn_at, reason: w.reason } };
     return this.record.transact(() => {
       const at = this.#when();
       this.sql.exec(`INSERT INTO standard_in_force_through_withdrawals (record_id, standard_id, reason, withdrawn_by, withdrawn_at)
                      VALUES (?,?,?,?,?)`, r.record_id, r.standard_id, reason, str(author), at);
-      return { ok: true, record: r.record_id, withdrawn: { by: str(author), at, reason },
+      return { ok: OK, record: r.record_id, withdrawn: { by: str(author), at, reason },
                says: word("standards.says.withdrawn_deleted_record") };
     });
   }
@@ -2626,7 +2626,7 @@ export class Standards {
     if (!sid) return refuseNoId("inforcethroughof");
     if (!this.#row(sid) || !this.#readable(sid, viewer)) return refuseNoSuchStandard(sid);
     const all = this.#throughRecords(sid);
-    return { ok: true, standard: sid, records: all.filter((x) => !x.withdrawn), withdrawn: all.filter((x) => x.withdrawn) };
+    return { ok: OK, standard: sid, records: all.filter((x) => !x.withdrawn), withdrawn: all.filter((x) => x.withdrawn) };
   }
 
   /** @param {string} sid */
@@ -2657,7 +2657,7 @@ export class Standards {
       const n = Number.isInteger(Number(limit)) && limit !== null && limit !== ""
         ? Math.min(FOR_LIMIT_MAX, Math.max(1, Number(limit))) : FOR_LIMIT_DEFAULT;
       const sha = captureSha.trim().replace(/^sha256:/i, "").toLowerCase();
-      const base = { ok: true, module: CONNECTION_OWNER, capture_sha: sha };
+      const base = { ok: OK, module: CONNECTION_OWNER, capture_sha: sha };
       /* a viewer membership refuses (K2114) sees nothing, as a capture not held or not visible */
       if (typeof viewer !== "string" || !/^[0-9a-f]{64}$/.test(sha) || !this.#captureVisible(sha, viewer))
         return { ...base, items: [], truncated: false };
@@ -2709,7 +2709,7 @@ export class Standards {
         .map((x) => x.item);
       return { ...base, items: all.slice(0, n), truncated: all.length > n };
     } catch {
-      return { ok: true, module: CONNECTION_OWNER, capture_sha: typeof captureSha === "string" ? captureSha.trim().toLowerCase() : null,
+      return { ok: OK, module: CONNECTION_OWNER, capture_sha: typeof captureSha === "string" ? captureSha.trim().toLowerCase() : null,
                items: [], truncated: false, undetermined: { why: word("standards.why.rows_citing_capture") } };
     }
   }
@@ -2828,7 +2828,7 @@ export class Standards {
       this.sql.exec(`INSERT INTO standard_proposals (proposal_id, cite, kind, issuer, text_json, why, act, proposed_by,
                        proposed_at, project) VALUES (?,?,?,?,?,?,?,?,?,?)`,
                     id, cite, kind, issuer, JSON.stringify(texts), why, act === null ? null : act.trim(), who, at, project);
-      return { ok: true, proposal: this.#proposalAnswer(this.#proposal(id)), standard: false,
+      return { ok: OK, proposal: this.#proposalAnswer(this.#proposal(id)), standard: false,
                says: PROPOSAL_SAYS
                    + (texts.length ? "" : localize("standards.index.proposal_stored_no_text", " It is stored with no captured text, and cannot be adopted until a member names the captured passages that hold the standard's words (R9).")),
                ...(texts.length ? {} : { text_held: false }) };
@@ -2864,7 +2864,7 @@ export class Standards {
       if (!visible || (a && !this.#readable(a.standard, viewer))) return refuseNoSuchProposal(str(proposal) || null);
       /* R56: the project it was made for, named only to a viewer who sees that project whole */
       const project = p.project && this.#projectUnseen(p.project, viewer) === null ? p.project : null;
-      return { ok: true, proposal: { id: p.proposal_id, kind: p.kind ?? null, project, adoption: a } };
+      return { ok: OK, proposal: { id: p.proposal_id, kind: p.kind ?? null, project, adoption: a } };
     } catch {
       return refuseNoSuchProposal(typeof proposal === "string" ? proposal.trim().slice(0, 80) || null : null);
     }
@@ -2933,10 +2933,10 @@ export class Standards {
                  project: p.project, proposed_by: p.proposed_by, proposed_at: p.proposed_at, has_text: (safeJson(p.text_json) || []).length > 0,
                  adoption, standard: false, says: PROPOSAL_SAYS };
       });
-      return { ok: true, project: pid, state: st, items, count: items.length, limit: n, truncated,
+      return { ok: OK, project: pid, state: st, items, count: items.length, limit: n, truncated,
                cursor: truncated ? items[items.length - 1].id : null };
     } catch {
-      return { ok: true, project: typeof project === "string" ? project.trim() : null, items: [], count: 0, truncated: false,
+      return { ok: OK, project: typeof project === "string" ? project.trim() : null, items: [], count: 0, truncated: false,
                cursor: null, undetermined: { why: word("standards.why.proposals_read") } };
     }
   }
