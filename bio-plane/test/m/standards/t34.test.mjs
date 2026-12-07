@@ -6,8 +6,8 @@ import { seeded, V, MACHINE, REASON } from "./fixture.mjs";
 import { isPortionPath, PORTION_PATH_MAX } from "../../../src/standards/index.mjs";
 import { proposalLabel } from "../../../src/record-grammar/labels.mjs";
 
-/** An answer's refusal code, or "ok". @param {unknown} r @returns {unknown} */
-const codeOf = (r) => (typeof r === "object" && r !== null && "ok" in r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
+/** An answer's refusal code, or "ok". @param {object | null | undefined} r @returns {unknown} */
+const codeOf = (r) => (r && "ok" in r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
 const KEY = "/eli/xx-port-ellery/selectboard/12";
 
 test("R48 lawPropose, delegated to law-relations (its R2): a proposed law relation, court link or treatment is labelled through record-grammar's proposalLabel(proposer, \"law_relation\") (its R49), never the standard subject, for a machine and a member proposer alike", () => {
@@ -58,7 +58,8 @@ test("R31 isPortionPath answers true exactly for a string non-blank once trimmed
 
 /* Versions of one instrument, at two portions, with a supersession, and one standard at another key. */
 /** @param {{readonly passage: (name?: string, options?: {page?: number, address?: string | null, retrieved?: string, text?: string | null}) => {readonly contentId: unknown},
- *   readonly declare: (fields?: {readonly [field: string]: unknown}) => {readonly id: unknown}}} w */
+ *   readonly declare: (fields?: {readonly [field: string]: unknown}) => {readonly id: T}}} w
+ *  @template T */
 function versions(w) {
   const t = Array.from({ length: 5 }, () => w.passage().contentId);
   const v1 = w.declare({ text: [t[0]], portion: { path: "12(a)", content_id: t[0] }, period: { from: "2010-01-01", to: "2019-12-31" } }).id;

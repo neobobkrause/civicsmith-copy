@@ -15,13 +15,13 @@ import { canonicalExtent } from "../../../src/content/index.mjs";
  *  @typedef {"MACHINE_CANNOT_DECLARE_STANDARD" | "STANDARD_FIELD_UNKNOWN" | "NO_SUCH_STANDARD" | "FORCE_TEXT_NOT_HELD" | "THROUGH_INVALID"
  *    | "THROUGH_NO_SOURCE" | "THROUGH_AFTER_CHECK" | "STANDARD_NO_REASON" | "NO_SUCH_RECORD" | "VERSION_BASIS_INVALID"} Code */
 
-/** An answer's refusal code, or "ok". @param {unknown} r @returns {unknown} */
-const codeOf = (r) => (typeof r === "object" && r !== null && "ok" in r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
-/** @param {unknown} r @param {Code} code */
+/** An answer's refusal code, or "ok". @param {object | null | undefined} r @returns {unknown} */
+const codeOf = (r) => (r && "ok" in r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
+/** @param {object | null | undefined} r @param {Code} code */
 const refusalRow = (r, code) => {
   assert.equal(codeOf(r), code, JSON.stringify(r).slice(0, 300));
   const row = STANDARDS_CHECKS[code];
-  const o = typeof r === "object" && r !== null ? r : {};
+  const o = r ?? {};
   assert.deepEqual(["check" in o ? o.check : undefined, "translation" in o ? o.translation : undefined], [row.check, row.translation], code);
 };
 const PAGE0 = { kind: "pdf-page", page: 0 };

@@ -28,7 +28,7 @@ test("R9 a proposal is stored apart from standards, labelled by proposalLabel(pr
   assert.equal(w.s.standardRead({ id: m.proposal.id, viewer: V("carol") }).reason, "NO_SUCH_STANDARD", "never read as one");
   /* its refusals, each with its row */
   const good = { cite: BYLAW, why: "Because.", proposer: V("carol") };
-  /** @type {[{readonly [field: string]: unknown}, "STANDARD_WHY_INVALID" | "STANDARD_PROPOSER_UNNAMED" | "STANDARD_NO_CITE" | "STANDARD_KIND_UNKNOWN" | "STANDARD_TEXT_UNRESOLVED" | "STANDARD_ACT_INVALID" | "STANDARD_FIELD_UNKNOWN"][]} */
+  /** @type {[object, "STANDARD_WHY_INVALID" | "STANDARD_PROPOSER_UNNAMED" | "STANDARD_NO_CITE" | "STANDARD_KIND_UNKNOWN" | "STANDARD_TEXT_UNRESOLVED" | "STANDARD_ACT_INVALID" | "STANDARD_FIELD_UNKNOWN"][]} */
   const cases = [
     [{ ...good, why: "x".repeat(WHY_MAX + 1) }, "STANDARD_WHY_INVALID"], [{ ...good, why: " " }, "STANDARD_WHY_INVALID"],
     [{ ...good, proposer: "" }, "STANDARD_PROPOSER_UNNAMED"], [{ ...good, cite: "" }, "STANDARD_NO_CITE"],

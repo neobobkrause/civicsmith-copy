@@ -6,8 +6,8 @@ import { seeded, world, V, MACHINE, BYLAW, REASON } from "./fixture.mjs";
 import { STANDARDS_CHECKS, REASON_MAX, standardsOps } from "../../../src/standards/index.mjs";
 import { STANDARDS_SCHEMA } from "../../../src/standards/schema.mjs";
 
-/** An answer's refusal code, or "ok". @param {unknown} r @returns {unknown} */
-const codeOf = (r) => (typeof r === "object" && r !== null && "ok" in r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
+/** An answer's refusal code, or "ok". @param {object | null | undefined} r @returns {unknown} */
+const codeOf = (r) => (r && "ok" in r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
 const ROW = STANDARDS_CHECKS.STANDARD_NO_REASON;
 /* A reason R1 refuses, each a negative control of the next test's admitted ones. */
 /** @type {[string, unknown][]} */
@@ -22,7 +22,7 @@ test("R1 STANDARD_NO_REASON (C-112.20): a reason absent, not a string, blank or 
                  author: V("bob"), viewer: V("bob") };
   const before = w.snapshot();
   for (const [what, reason] of REFUSED) {
-    /** @type {{[field: string]: unknown}} */
+    /** @type {{cite: string, kind: string, issuer: string, reason?: unknown, text: unknown[], author: string, viewer: string}} */
     const call = { ...good, reason };
     if (reason === undefined) delete call.reason;
     const r = w.s.standardDeclare(call);
@@ -114,7 +114,7 @@ test("R10 standardAdopt takes the adopting member's own reason as R1's: an adopt
     assert.equal(p.why, WHY);
     const snap = w.snapshot();
     for (const [what, reason] of REFUSED) {
-      /** @type {{[field: string]: unknown}} */
+      /** @type {{proposal: unknown, author: string, viewer: string, reason?: unknown}} */
       const call = { proposal: p.id, author: V("bob"), viewer: V("bob"), reason };
       if (reason === undefined) delete call.reason;
       const r = w.s.standardAdopt(call);

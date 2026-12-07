@@ -7,8 +7,8 @@ import { STANDARDS_CHECKS, instrumentKey, COPY_STATES } from "../../../src/stand
 import { get as profileOf, combine } from "../../../../jurisdictions/index.mjs";
 /** @import { InstrumentKeyAnswer } from "../../../src/standards/instrument.mjs" */
 
-/** An answer's refusal code, or "ok". @param {unknown} r @returns {unknown} */
-const codeOf = (r) => (typeof r === "object" && r !== null && "ok" in r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
+/** An answer's refusal code, or "ok". @param {object | null | undefined} r @returns {unknown} */
+const codeOf = (r) => (r && "ok" in r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
 const testView = () => combine(["test-port-ellery"]).view ?? null;
 /** An instrument key's why, where it states one. @param {InstrumentKeyAnswer} a @returns {string | undefined} */
 const whyOf = (a) => (a.state === "undetermined" ? a.why : undefined);
