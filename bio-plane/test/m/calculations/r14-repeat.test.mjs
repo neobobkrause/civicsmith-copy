@@ -19,7 +19,6 @@ const present = (v) => { assert.ok(v != null); return v; };
 /** @param {number} rows */
 async function setup(rows) {
   const w = seeded();
-  assert.ok(w.c);
   w.person("Pat Quill", "P001");
   w.person("Lee Quill", "P002");
   let text = "payer,payee,amount\n";

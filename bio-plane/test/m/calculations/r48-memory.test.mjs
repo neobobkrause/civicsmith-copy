@@ -19,7 +19,6 @@ const declare = (w, source) => w.c.declareTable({ source, schema: { fields: F },
 
 test("R48 (G182; S-29) a windows-1252 raw document is decoded by its own encoding: its accents are read, not replacement characters; UTF-8 and UTF-16 files are read as before", async () => {
   const w = seeded();
-  assert.ok(w.c);
   const rows = [["Café", "Ñandú", "5"], ["Señor", "Ángel", "6"]];
   const text = `${[HEADER, ...rows].map((r) => r.join(",")).join("\n")}\n`;
   const id = w.csv(text);
@@ -72,7 +71,6 @@ test("R48 (G182; S-28) a declaration of a table at the bytes bound survives the 
 
 test("R48 (G182; S-28) one act reads each bound table's bytes once, and the sight checks (read, gradeFactsOf, calcStatusOf) read none: with two tables the held-table cache cannot keep together, create loads each once", async () => {
   const w = seeded();
-  assert.ok(w.c);
   const one = [{ name: "v", type: "number" }];
   const big = (tag) => `v\n${Array.from({ length: 130000 }, (_, i) => `${tag}${i % 10}`.padEnd(98, "0")).join("\n")}\n`;
   const mk = async (tag) => { const r = await w.c.declareTable({ source: w.csv(big(tag)), schema: { fields: [{ name: "v", type: "string" }] }, header: ["v"], by: V("bob") }); assert.equal(r.ok, true, JSON.stringify(r).slice(0, 200)); return r.sha; };
@@ -98,7 +96,6 @@ test("R48 (G182; S-28) one act reads each bound table's bytes once, and the sigh
 
 test("R48 (G182; S-28) readTable reads only the page asked: limit 1 over a 150,000-row table answers one row in table.rows and in the page, the next page continues, rows: all answers every row, and the cap holds", async () => {
   const w = seeded();
-  assert.ok(w.c);
   const n = 150000;
   const text = `payer,payee,amount\n${Array.from({ length: n }, (_, i) => `P${i},Q${i},${i}`).join("\n")}\n`;
   const t = await declare(w, w.csv(text));

@@ -12,17 +12,14 @@ const code = (r) => (r && r.ok === false ? r.reason : "ok");
 
 async function world() {
   const w = seeded();
-  assert.ok(w.c);
-  const c = w.c;
   const t = await w.table(CSV, FIELDS);
   /** @param {string} kind @param {{ column?: string, part?: string }} [extra] */
-  const send = (kind, extra = {}) => c.create({ question: "How many?", period: PERIOD, kind, inputs: [{ name: "input", table: t.sha }], by: V("bob"), ...extra });
+  const send = (kind, extra = {}) => w.c.create({ question: "How many?", period: PERIOD, kind, inputs: [{ name: "input", table: t.sha }], by: V("bob"), ...extra });
   return { w, t, send };
 }
 
 test("R4 with no recipe, count is the table's row count and total is the sum of the stated column, over a table made by real acts", async () => {
   const { w, send } = await world();
-  assert.ok(w.c);
   const c = await send("count");
   assert.equal(c.ok, true, JSON.stringify(c).slice(0, 300));
   assert.equal(c.results.output.value, "5");
@@ -71,7 +68,6 @@ test("R4 with no recipe, share, ratio and difference are over the rows whose col
 
 test("R4 a recipe given is run as before, and a kind that composes none with a non-table input is refused KIND_INPUTS", async () => {
   const { w, t } = await world();
-  assert.ok(w.c);
   const given = await w.c.create({ question: "q", period: PERIOD, kind: "count", inputs: [{ name: "t", table: t.sha }],
     recipe: { method: "bio-calc/1", inputs: [{ name: "t", kind: "table" }], steps: [{ op: "count", from: "t", as: "n" }], output: "n" }, by: V("bob") });
   assert.equal(given.ok, true);

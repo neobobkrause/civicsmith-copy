@@ -53,7 +53,6 @@ test("R47 (G182) a column of the range that no declared name covers and that hol
 
 test("R47 (G182) each money fact cites the sheet's own row (source.row), the blank row skipped over, never a position after blanks were dropped", async () => {
   const w = seeded();
-  assert.ok(w.c);
   const fields = F;
   const roles = { payer: { role: "payer", scheme: "ellery_person" }, payee: { role: "payee", scheme: "ellery_person" }, amount: { role: "amount" } };
   for (const id of ["P100", "P003", "P004", "P005", "P006"]) w.person(`Person ${id}`, id);

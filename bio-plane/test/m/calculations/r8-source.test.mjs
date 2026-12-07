@@ -47,7 +47,6 @@ function captured(w, rows, { per = 7318, format = "csv", bytes = true, tag = "" 
 
 test("R44 (G101): the comma CSV of the walker's size (18,098 rows, three index blocks that repeat the header) declares 18,098 rows, none undetermined, and the sha of its tab twin", async () => {
   const w = seeded();
-  assert.ok(w.c);
   const rows = data(18098);
   const comma = await declare(w, captured(w, rows));
   assert.equal(code(comma), "ok");

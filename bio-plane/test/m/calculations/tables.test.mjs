@@ -16,7 +16,6 @@ const CSV = "vendor,amount,paid\r\nAcme,\"1,200.50\",2025-08-01\nBeta,n/a,2025-0
 
 test("R1 declareTable's refusals in order, each with a negative control: NO_SOURCE, the extent's refusal (NO_SUCH_CONTENT, a hidden source answered alike), NO_HEADER, BAD_SCHEMA naming the field, TABLE_TOO_LARGE naming the bound; a refusal writes nothing", async () => {
   const w = seeded();
-  assert.ok(w.c);
   const source = w.csv(CSV);
   const good = { source, schema: { fields: F }, header: HEADER, by: V("bob") };
   const before = w.snapshot();
@@ -96,7 +95,6 @@ function pick(now, before) {
 
 test("R1 a table is held as canonical RFC 4180 UTF-8 CSV plus its schema, keyed by the canonical bytes' sha256, its bytes in the evidence store; a value that does not parse as its column's type is held undetermined, never coerced", async () => {
   const w = seeded();
-  assert.ok(w.c);
   const r = await w.c.declareTable({ source: w.csv(CSV), schema: { fields: F }, header: HEADER, by: V("bob") });
   assert.equal(r.ok, true);
   const rows = parseCsv(CSV).rows.slice(1);
@@ -131,14 +129,12 @@ test("R1 a table is held as canonical RFC 4180 UTF-8 CSV plus its schema, keyed 
   assert.equal(new TextDecoder().decode(w.ev.m.get(range.sha)), "vendor,amount,paid\r\nAcme,\"1,200.50\",2025-08-01\r\n");
   /* no evidence store bound: refused, nothing written */
   const bare = seeded({ evidence: false });
-  assert.ok(bare.c);
   const src = bare.csv(CSV);
   assert.equal(code(await bare.c.declareTable({ source: src, schema: { fields: F }, header: HEADER, by: V("bob") })), "SOURCE_NOT_READ");
 });
 
 test("R1 with no evidence store bound a table's bytes cannot be held: refused NO_EVIDENCE_STORE, nothing written, its why naming the group's Civicsmith as your group's Civicsmith, never this instance, and says the store is not set up (DEC-149; CONTENT #14 J2)", async () => {
   const w = seeded({ evidence: false });
-  assert.ok(w.c);
   const cells = [["A1", "vendor"], ["B1", "amount"], ["C1", "paid"], ["A2", "Acme"], ["B2", "12"], ["C2", "2025-08-01"]].map(([cell, value]) => ({ source: { cell }, value, type: "s" }));
   const r = await w.c.declareTable({ source: w.sheet(cells, "A1:C2"), schema: { fields: F }, header: HEADER, by: V("bob") });
   assert.equal(code(r), "NO_EVIDENCE_STORE");
@@ -149,7 +145,6 @@ test("R1 with no evidence store bound a table's bytes cannot be held: refused NO
 
 test("R2 a column may carry a role from the closed lists (money roles, person and entity keys naming how they resolve, roster roles); a declaration is the member's and a machine may not declare one (K1468)", async () => {
   const w = seeded();
-  assert.ok(w.c);
   assert.deepEqual(MONEY_ROLES, ["amount", "payer", "payee", "fund", "account", "period", "kind", "phase", "stage", "basis", "currency"]);
   assert.deepEqual(KEY_ROLES, ["person_key", "entity_key"]);
   assert.deepEqual(ROSTER_ROLES, ["roster_person", "roster_organisation", "roster_post", "roster_period"]);
@@ -187,7 +182,6 @@ test("R2 a column may carry a role from the closed lists (money roles, person an
 
 test("R3 a table may carry a vintage under a key the member names; tablesAt answers the vintage valid at the date through civil-time.validAt, or undetermined with the reason, never the latest by default", async () => {
   const w = seeded();
-  assert.ok(w.c);
   const fields = [{ name: "x", type: "integer" }];
   const vint = (n, valid, extra = {}) => w.table(`x\n${n}\n`, fields, { vintage: { key: "rates", valid, basis: "the schedule's own dates", ...extra } });
   const a = await vint(1, { from: "2023-01-01", to: "2023-12-31" });
@@ -222,7 +216,6 @@ test("R3 a table may carry a vintage under a key the member names; tablesAt answ
 
 test("R1 (K5148) a declaration of held bytes with other roles or schema replaces them and answers replaced: [field], never a bare already; the key stays the bytes; the next ingest sees the corrected roles and writes only the rows not yet held (R14)", async () => {
   const w = seeded();
-  assert.ok(w.c);
   w.person("Pat Quill", "P001");
   const acme = w.entity("Acme Paving", "institution");
   const FIELDS = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }];

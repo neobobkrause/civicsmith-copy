@@ -61,7 +61,6 @@ const head = ["dept", "amount", "x", "y"];
 
 test("R1 R9 (G41): a formula range of a held workbook of 5,000 rows x 4 cells, its cells made by an asynchronous cellsAt, is declared and graded with its engine named exactly as a small workbook's is, never with engine null", async () => {
   const w = world();
-  assert.ok(w.c);
   w.behave.cellsAt = () => ({ content_id: "big", cells: cellList(5001, { formula: true }) });
   const big = await w.c.declareTable({ source: w.sheet([], "A1:D5001"), schema: { fields: FOUR }, header: head, by: V("bob") });
   assert.equal(big.ok, true, JSON.stringify(big).slice(0, 300));
@@ -88,7 +87,6 @@ test("R1 R9 (G41): a formula range of a held workbook of 5,000 rows x 4 cells, i
 
 test("R9 (G41): a figure citing a formula cell of a held sheet is graded with its engine (the await reaches the grade), and a sheet with no formula carries engine null (control)", async () => {
   const w = world();
-  assert.ok(w.c);
   w.behave.cellsAt = () => ({ cells: [{ source: { kind: "sheet-cell", cell: "B3" }, value: "30", type: "n", formula: "B2+18", cached: "30" }] });
   const a = await w.c.create({ question: "Q", period: PERIOD, kind: "difference", inputs: [{ name: "x", figure: cellRow(w, "B3") }, { name: "y", value: "2" }], recipe: DIFF, by: V("bob") });
   assert.equal(a.ok, true, JSON.stringify(a).slice(0, 300));
@@ -104,7 +102,6 @@ test("R9 (G41): a figure citing a formula cell of a held sheet is graded with it
 
 test("R9 (G41): a cellsAt that answers cells_truncated, or that fails, when a figure is bound gives an explicit undetermined engine (never null), read and gradeFactsOf alike; a later read with cells available makes the mark and writes it", async () => {
   const w = world();
-  assert.ok(w.c);
   const tbl = await w.c.declareTable({ source: w.sheet([], "A1:B3"), schema: { fields: F }, header: ["dept", "amount"], by: V("bob") });
   w.behave.cellsAt = () => ({ cells: [{ source: { kind: "sheet-cell", cell: "B3" }, value: "31", type: "n" }] });
   assert.equal(tbl.ok, true);
@@ -132,7 +129,6 @@ test("R9 (G41): a cellsAt that answers cells_truncated, or that fails, when a fi
 
 test("R9 (G41): the mark of a figure whose engine read failed at create is undetermined, then one read with the cells available makes it (null for a sheet with no formula) and the synchronous answer follows", async () => {
   const w = world();
-  assert.ok(w.c);
   w.behave.cellsAt = () => ({ cells: [{ source: { kind: "sheet-cell", cell: "B3" }, value: "31", type: "n" }] });
   const row = cellRow(w, "B3");
   const a = await w.c.create({ question: "Q", period: PERIOD, kind: "difference", inputs: [{ name: "x", figure: row }, { name: "y", value: "2" }], recipe: DIFF, by: V("bob") });
@@ -145,9 +141,7 @@ test("R9 (G41): the mark of a figure whose engine read failed at create is undet
 
 test("R9 (G41, K4650): a figure input's engine mark is stored with the calculation's inputs at create, so after a restart (a fresh instance over the same database) the synchronous gradeFactsOf answers the stored mark; a row stored before holds none and answers the explicit undetermined engine until one read makes and writes it", async () => {
   const w = world();
-  assert.ok(w.c);
-  const c0 = w.c;
-  const fresh2 = () => new Calculations({ storage: w.st, host: Object.create(w.host), record: w.record, membership: w.membership, content: c0.content,
+  const fresh2 = () => new Calculations({ storage: w.st, host: Object.create(w.host), record: w.record, membership: w.membership, content: w.c.content,
     provenance: w.prov, money: w.money, now: () => w.clock.now });
   w.behave.cellsAt = () => ({ cells: [{ source: { kind: "sheet-cell", cell: "B3" }, value: "30", type: "n", formula: "B2+18", cached: "30" }] });
   const withF = await w.c.create({ question: "Q", period: PERIOD, kind: "difference", inputs: [{ name: "x", figure: cellRow(w, "B3") }, { name: "y", value: "2" }], recipe: DIFF, by: V("bob") });
@@ -174,7 +168,6 @@ test("R9 (G41, K4650): a figure input's engine mark is stored with the calculati
 
 test("R1 (G41): a range over the cells limit, answered cells_truncated, is a stated fault of the table (SOURCE_NOT_READ naming it), nothing written, never a short table", async () => {
   const w = world();
-  assert.ok(w.c);
   w.behave.cellsAt = () => ({ cells: null, cells_truncated: true, reason: "cells_truncated", cells_range_max: 20000 });
   const before = w.count("calc_tables");
   const r = await w.c.declareTable({ source: w.sheet([], "A1:D9999"), schema: { fields: FOUR }, header: head, by: V("bob") });
@@ -190,7 +183,6 @@ test("R1 (G41): a range over the cells limit, answered cells_truncated, is a sta
 
 test("R1 (G41): a small sheet's table and grading are unchanged by the asynchronous cellsAt (control)", async () => {
   const w = world();
-  assert.ok(w.c);
   const cells = [["A1", "dept"], ["B1", "amount"], ["A2", "parks"], ["B2", "12"], ["A3", "roads"], ["B3", "30"]]
     .map(([cell, value]) => ({ source: { cell }, value, type: "s" }));
   w.behave.cellsAt = null;   /* the real content, over the fixture's reading */
@@ -239,7 +231,6 @@ async function csvWorld() {
 
 test("R1 (G41, seam: waits for CSV-READER, OFFICE-READERS, READING-PIPELINE, EXTRACTION, CONTENT): declareTable from a cited sheet-range of the last 100 rows of a 1 MB CSV yields a table whose rows equal the generator's (red today under the platform's value limit: the read fails)", async () => {
   const { w, t, lines, d } = await csvWorld();
-  assert.ok(w.c);
   const from = lines - 99;
   const m = w.content.mint({ bundleId: doc1Bundle(w, d), captureSha: d,
     extent: { kind: "sheet-range", sheet: "csv", range: `A${from}:D${lines}` }, mintedBy: V("bob") });
@@ -257,7 +248,6 @@ test("R1 (G41, seam: waits for CSV-READER, OFFICE-READERS, READING-PIPELINE, EXT
 
 test("R1 (G41, seam): the ranged cells are numbered as a spreadsheet numbers them (K4647): row 1 of the 1 MB CSV is its header row, column 1 is A; the last row is row `lines`", async () => {
   const { w, t, lines, d } = await csvWorld();
-  assert.ok(w.c);
   const first = w.content.mint({ bundleId: doc1Bundle(w, d), captureSha: d, extent: { kind: "sheet-range", sheet: "csv", range: "A1:D3" }, mintedBy: V("bob") });
   assert.equal(first.ok, true, JSON.stringify(first).slice(0, 300));
   const F4 = [{ name: "c1", type: "string" }, { name: "c2", type: "string" }, { name: "c3", type: "string" }, { name: "c4", type: "string" }];
@@ -278,7 +268,6 @@ test("R1 (G41, seam): the ranged cells are numbered as a spreadsheet numbers the
 
 test("R1 R52 (G41, seam): a sheet-cell figure of the last row of the 1 MB CSV is read as its value (parseFigure)", async () => {
   const { w, lines, d } = await csvWorld();
-  assert.ok(w.c);
   const m = w.content.mint({ bundleId: doc1Bundle(w, d), captureSha: d, extent: { kind: "sheet-cell", sheet: "csv", cell: `C${lines}` }, mintedBy: V("bob") });
   assert.equal(m.ok, true, JSON.stringify(m).slice(0, 300));
   const a = await w.c.evaluate({ recipe: DIFF, inputs: [{ name: "x", figure: m.content_id }, { name: "y", value: "0.25" }], viewer: V("bob") });

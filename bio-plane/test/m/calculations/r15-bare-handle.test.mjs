@@ -11,7 +11,6 @@ const CSV = `site\n${Array.from({ length: 20 }, (/** @type {unknown} */ _, /** @
 
 test("R41 a testimony stamped with the bare handle is its member's own: testify as bob, then the visit as bob (member:bob) is recorded, as alice it is refused NOT_YOUR_TESTIMONY, writing nothing", async () => {
   const w = seeded();
-  assert.ok(w.c);
   const t = await w.table(CSV, FIELDS);
   const d = w.c.draw({ set: t.sha, n: 6, seed: "bare", question: "Is the bench usable?", by: V("bob") });
   assert.equal(d.ok, true, JSON.stringify(d).slice(0, 300));

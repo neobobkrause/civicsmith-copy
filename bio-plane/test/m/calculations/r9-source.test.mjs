@@ -138,13 +138,11 @@ function oneColumn(total) {
 test("R46 (G124): a table of the bytes bound is declared, one byte over is refused TABLE_TOO_LARGE stating the size and the bound, nothing written; the cells bound's refusal names the cells", async () => {
   const bound = boundOf("table", "bytes");
   const w = seeded();
-  assert.ok(w.c);
   const sch = { fields: [{ name: "v", type: "string" }] };
   const at = await w.c.declareTable({ source: w.csv(oneColumn(bound)), schema: sch, header: ["v"], by: V("bob") });
   assert.equal(code(at), "ok", JSON.stringify(at).slice(0, 300));
   assert.equal(at.bytes, bound, "the canonical table is exactly the bound");
   const w2 = seeded();
-  assert.ok(w2.c);
   const before = w2.count("calc_tables");
   const over = await w2.c.declareTable({ source: w2.csv(oneColumn(bound + 1)), schema: sch, header: ["v"], by: V("bob") });
   assert.equal(code(over), "TABLE_TOO_LARGE");
@@ -158,7 +156,6 @@ test("R46 (G124): a table of the bytes bound is declared, one byte over is refus
   const cells = boundOf("table", "cells");
   const wide = Array.from({ length: 10 }, (_, i) => `c${i}`);
   const w3 = seeded();
-  assert.ok(w3.c);
   const row = Array.from({ length: 10 }, () => "1").join(",");
   const text = `${wide.join(",")}\n${Array.from({ length: cells / 10 + 1 }, () => row).join("\n")}\n`;
   const tooMany = await w3.c.declareTable({ source: w3.csv(text), schema: { fields: wide.map((name) => ({ name, type: "integer" })) }, header: wide, by: V("bob") });

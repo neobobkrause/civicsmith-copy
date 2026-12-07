@@ -21,7 +21,6 @@ const ingest = (w, binding, body) => calculationsOps(w.c, url, { binding, reason
 /** @param {number} rows */
 async function setup(rows) {
   const w = seeded();
-  assert.ok(w.c);
   w.person("Pat Quill", "P001"); w.person("Lee Quill", "P002");
   let text = "payer,payee,amount\n";
   for (let i = 0; i < rows; i++) text += `U${String(i).padStart(6, "0")},P002,${(i % 97) + 1}\n`;
@@ -54,7 +53,6 @@ async function drain(w, key) {
 test("R14 G63: an act of rows \"all\" over INGEST_INLINE_ROWS answers started having read and hashed none of the table's bytes; its slices then read them and finish with the whole record", async () => {
   const total = INGEST_INLINE_ROWS + 2000;
   const { w, b } = await setup(total);
-  assert.ok(w.c);
   const reads = countTableReads(w);
   const r = await ingest(w, b.binding, { rows: "all" });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));

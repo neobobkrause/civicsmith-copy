@@ -26,7 +26,6 @@ const mkCalc = async () => {
 const SPOT_CSV = `site\n${Array.from({ length: 20 }, (_, i) => `bench-${i}`).join("\n")}\n`;
 const mkVisit = async () => {
   const w = seeded();
-  assert.ok(w.c);
   const t = await w.table(SPOT_CSV, [{ name: "site", type: "string" }]);
   const d = w.c.draw({ set: t.sha, n: 6, seed: "spot", question: "Is the bench at this site repaired and usable?", by: V("bob") });
   assert.equal(d.ok, true, JSON.stringify(d).slice(0, 300));

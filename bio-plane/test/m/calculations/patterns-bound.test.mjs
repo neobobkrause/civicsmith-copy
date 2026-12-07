@@ -9,7 +9,6 @@ const UNITS_MAX = 2000;   /* the bound the requirement figure names (G24) */
 /** @param {number} count */
 async function decided(count) {
   const w = seeded();
-  assert.ok(w.c);
   const office = w.entity("Town Clerk", "office");
   for (let i = 0; i < count; i++) {
     const d = w.duty({ obligor: office, trigger: "2026-01-05", due: "2026-01-10" });
@@ -48,7 +47,6 @@ test("R22 R43 past the bound: 2,500 open flow instances give the flow pattern's 
   const counts = [[UNITS_MAX + 500, true], [1500, false]];
   for (const [count, capped] of counts) {
     const w = seeded();
-    assert.ok(w.c);
     w.progressions.feed.instances = Array.from({ length: count }, (/** @type {unknown} */ _, /** @type {number} */ i) => ({ progression_key: "contracting", entity_id: `ENT-2026-${String(i).padStart(4, "0")}`, findings: [] }));
     await w.c.runPatterns({ budgetMs: 100000 });
     const d = /** @type {Denominator} the module's own stored denominator */ (JSON.parse(w.rows(`SELECT denominator_json FROM calc_pattern_runs WHERE pattern='flow_out_of_order'`)[0].denominator_json));

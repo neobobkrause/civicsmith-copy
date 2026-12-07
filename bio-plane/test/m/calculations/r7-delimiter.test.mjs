@@ -33,7 +33,6 @@ test("R1 G64 control: a comma file whose first line is the declared header holds
 
 test("R1 G64: a tab-delimited source (the walker's shape, 18,098 data rows) is the 3-column table, its header dropped, the same sha as the comma file of the same rows", async () => {
   const w = seeded();
-  assert.ok(w.c);
   const rows = data(18098);
   const tab = await declare(w, joined("\t", [HEADER, ...rows]));
   assert.equal(code(tab), "ok");
@@ -57,14 +56,12 @@ test("R1 G64: a tab-delimited source (the walker's shape, 18,098 data rows) is t
 test("R1 G64: a semicolon- and a pipe-delimited source likewise; a quoted delimiter inside a cell stays in its cell", async () => {
   for (const sep of [";", "|"]) {
     const w = seeded();
-    assert.ok(w.c);
     const r = await declare(w, joined(sep, [HEADER, ...data(40)]));
     assert.equal(code(r), "ok", sep);
     if (r.ok === false) assert.fail("answered, not refused");
     assert.equal(r.rows, 40, sep);
   }
   const w = seeded();
-  assert.ok(w.c);
   const r = await declare(w, `payer\tpayee\tamount\n"Smith, J\tx"\tP002\t5\nAda\tP002\t6\n`);
   assert.equal(code(r), "ok");
   if (r.ok === false) assert.fail("answered, not refused");

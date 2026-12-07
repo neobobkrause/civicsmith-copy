@@ -25,7 +25,6 @@ async function held() {
 
 test("R52 a held selection is a set input: create with {name: 'held', set: <handle>} counts the two held documents and read names the frozen set's sha, the one freezeSet gives the same ids", async () => {
   const { w, docs, handle } = await held();
-  assert.ok(w.c);
   const c = await ask(w, handle);
   assert.equal(c.ok, true, JSON.stringify(c).slice(0, 300));
   assert.equal(c.results.output.value, "2");
@@ -45,7 +44,6 @@ test("R52 a held selection is a set input: create with {name: 'held', set: <hand
 
 test("R52 evaluate resolves a held selection and writes nothing: no record set is frozen", async () => {
   const { w, handle } = await held();
-  assert.ok(w.c);
   const e = await w.c.evaluate({ inputs: [{ name: "held", set: handle }], recipe: COUNT, viewer: V("bob") });
   assert.equal(e.ok, true);
   assert.equal(e.results.output.value, "2");
@@ -54,7 +52,6 @@ test("R52 evaluate resolves a held selection and writes nothing: no record set i
 
 test("R52 a handle that does not resolve is refused as retrieval R19 answers it, naming the input: another member's SELECTION_NOT_YOURS, a released or unknown one NO_SUCH_SELECTION; nothing is written", async () => {
   const { w, handle } = await held();
-  assert.ok(w.c);
   const notYours = await ask(w, handle, V("carol"));
   assert.equal(code(notYours), "SELECTION_NOT_YOURS");
   if (notYours.ok) assert.fail("refused");

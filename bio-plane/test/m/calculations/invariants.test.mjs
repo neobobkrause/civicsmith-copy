@@ -23,11 +23,9 @@ const url = (params) => new URL(`https://plane.test/?${new URLSearchParams(param
 
 test("R24 calculationsOps publishes route arms for the ops (tabledeclare, table, calculationcreate, calculationevaluate, calculationaccept, calculation, calculationdraw and the rest), each answering what its service answers, its stamps read from the url, never the body", async () => {
   const w = seeded();
-  assert.ok(w.c);
-  const wc = w.c;
   const source = w.csv("dept,amount\nparks,10\nroads,20\n");
   /** @param {{ [name: string]: string }} params @param {unknown} body */
-  const ops = (params, body) => calculationsOps(wc, url(params), body);
+  const ops = (params, body) => calculationsOps(w.c, url(params), body);
   /** @type {(keyof CalculationsOps)[]} the ops the map publishes */
   const published = ["tabledeclare", "table", "tablesat", "bindingadopt", "moneyingest", "calculationcreate", "calculationevaluate", "calculationaccept",
     "calculation", "calculationdraw", "recordset", "usesfreeze", "applicationrecipes", "patterns", "patterngate", "patternswitch"];
@@ -57,7 +55,6 @@ test("R24 calculationsOps publishes route arms for the ops (tabledeclare, table,
 
 test("R25 only the evaluator computes: every stored number is calc-grammar's result over held inputs; no number is taken from a caller's field", async () => {
   const w = seeded();
-  assert.ok(w.c);
   const t = await w.table("dept,amount\nparks,10\nroads,20\n", F);
   /* the caller's own results, key and computed value, which the act never reads */
   const forged = { question: "Total?", period: PERIOD, kind: "total", inputs: [{ name: "t", table: t.sha }], recipe: SUM, by: V("bob"),
@@ -77,7 +74,6 @@ test("R25 only the evaluator computes: every stored number is calc-grammar's res
 
 test("R26 no eval and no user code is run: a recipe outside the closed grammar is refused by calc-grammar", async () => {
   const w = seeded();
-  assert.ok(w.c);
   const t = await w.table("dept,amount\nparks,10\n", F);
   let ran = false;
   globalThis.__calcRan = () => { ran = true; };
@@ -99,7 +95,6 @@ test("R26 no eval and no user code is run: a recipe outside the closed grammar i
 
 test("R27 no outward text uses breach, violation, diverted, misused, a score's word, or (R37) nonconforming or violated: every answer, refusal and result of a full run is free of them", async () => {
   const w = seeded();
-  assert.ok(w.c);
   /** @type {unknown[]} */
   const out = [];
   /** @template T @param {T | Promise<T>} p @returns {Promise<T>} */
@@ -157,8 +152,6 @@ test("R28 no place is named in this module's behaviour, defaults or outward text
 
 test("R29 the table declarations (record-core): tables, bindings, calculations, draws and results export yes; pattern definitions and results export admin-only; each keyed to its project for purge", async () => {
   const w = seeded();
-  assert.ok(w.c);
-  const wc = w.c;
   const declared = w.record.declaredTables().filter((d) => d.module === "calculations");
   assert.deepEqual(declared.map((d) => d.name), CALCULATIONS_TABLES.map((t) => t.name));
   const cls = Object.fromEntries(declared.map((d) => [d.name, d]));
@@ -174,7 +167,7 @@ test("R29 the table declarations (record-core): tables, bindings, calculations, 
   const P = w.project("Purged", "bob"), Q = w.project("Kept", "bob");
   const t = await w.table("dept,amount\nparks,10\n", F);
   /** @param {string} project */
-  const mk = (project) => wc.create({ question: "Q", period: PERIOD, kind: "total", inputs: [{ name: "t", table: t.sha }], recipe: SUM, project, by: V("bob") });
+  const mk = (project) => w.c.create({ question: "Q", period: PERIOD, kind: "total", inputs: [{ name: "t", table: t.sha }], recipe: SUM, project, by: V("bob") });
   const p = await mk(P), q = await mk(Q);
   w.record.purge({ bundleId: P });
   assert.deepEqual(w.rows(`SELECT calc_id FROM calculations ORDER BY calc_id`).map((r) => r.calc_id), [q.calc_id]);

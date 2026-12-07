@@ -53,7 +53,6 @@ test("R12 a total over money facts is refused by name across kind, phase or stag
 
 test("R13 no act of this module records a money fact whose source is a CALC-, and no result is ever written as a money fact", async () => {
   const w = seeded();
-  assert.ok(w.c);
   const f = w.fact({ amount: "10" }), g = w.fact({ amount: "20" });
   const c = await total(w, [f, g]);
   await w.c.accept({ calcId: c.calc_id, by: V("carol") });
@@ -77,7 +76,6 @@ test("R13 no act of this module records a money fact whose source is a CALC-, an
 
 test("R14 adoptBinding records a member's adoption of a table's money roles; ingestMoney writes money facts through money.recordFact, machine-attributed, only at a member's request, only from an adopted binding, only for rows whose payer and payee each resolve through an identifier, each citing its canonical row; rows not written are listed with their reason; all rows only with rows: all and a reason", async () => {
   const w = seeded();
-  assert.ok(w.c);
   const fields = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }, { name: "fund", type: "string" }];
   /** @type {{ [column: string]: { role: string, scheme?: string, crosswalk?: { table: string, from: string, to: string } | null } }} the table's roles, the payee's crosswalk set below */
   const roles = { payer: { role: "payer", scheme: "ellery_person" }, payee: { role: "payee", crosswalk: null }, amount: { role: "amount" }, fund: { role: "fund" } };
@@ -136,7 +134,6 @@ test("R14 adoptBinding records a member's adoption of a table's money roles; ing
 
 test("R15 a join from a table to registered entities, persons included, runs only through an id space or a captured crosswalk declared as one; a join on a name alone is refused JOIN_NOT_BY_IDENTIFIER; rows may be grouped by person", async () => {
   const w = seeded();
-  assert.ok(w.c);
   const pay = await w.table("person,amount\np001,10\nP 001,5\np002,7\n", [{ name: "person", type: "string" }, { name: "amount", type: "number" }],
     { roles: { person: { role: "person_key", space: "person" } } });
   const reg = await w.table("person,name\nP001,A. Clerk\nP002,B. Clerk\n", [{ name: "person", type: "string" }, { name: "name", type: "string" }],
@@ -171,7 +168,6 @@ test("R15 a join from a table to registered entities, persons included, runs onl
 
 test("R14 (K5148) adoptBinding asks money's checkConstant for each constant role: a value money cannot read is refused BINDING_UNREADABLE with the role and money's code as the reason, nothing written; a readable one adopts", async () => {
   const w = seeded();
-  assert.ok(w.c);
   const fields = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }];
   const scheme = { role: "payer", scheme: "ellery_person" };
   const t = await w.table("payer,payee,amount\nP001,P002,5\n", fields, { roles: { payer: scheme, payee: { ...scheme, role: "payee" }, amount: { role: "amount" } } });
