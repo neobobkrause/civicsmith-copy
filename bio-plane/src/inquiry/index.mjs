@@ -65,7 +65,7 @@ import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlo
 /** @import { RecordCore, SqlHandle, InlineFile, BlobFile } from "../record-core/index.mjs" */
 /** @import { StepContext, PromoteAnswer, FactAnswer } from "../promotion/index.mjs" */
 /** @import { ListenerRefused } from "../member-roster/index.mjs" */
-/** @import { Content } from "../content/index.mjs" */
+/** @import { Content, StaleNotice } from "../content/index.mjs" */
 /** @import { Connections } from "../connections/index.mjs" */
 /** @import { Entities, EntitiesStorage } from "../entities/index.mjs" */
 /** @import { Retrieval } from "../retrieval/index.mjs" */
@@ -76,6 +76,7 @@ import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlo
 /** @import { Capture } from "../capture/index.mjs" */
 /** @import { BiasService } from "../bias/index.mjs" */
 /** @import { FrontMap, FrontValue, Finding } from "../record-grammar/frontmatter.mjs" */
+/** @import { BundleGrammar, BundleContext } from "../record-grammar/bundle.mjs" */
 /** @import { DocPartition, LoggedChange } from "./partition.mjs" */
 /** @import { InquiryCheckRow } from "./checks.mjs" */
 
@@ -140,6 +141,43 @@ import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlo
 /** A refusal or an act's answer, read by `withRow` for its code. @typedef {{ ok?: unknown, reason?: unknown, check?: unknown }} Coded */
 /** A row a refusal code has: its check id and canned translation, and its words' key where it has one. @typedef {{ check: string, translation: string, key?: string }} CodedRow */
 /** A row of the module's own tables, as SQLite hands it back. @typedef {Record<string, unknown>} OwnRow */
+/**
+ * R54: a row of `inquiry_dated_waits`, with its inquiry's state where the read joins it.
+ * @typedef {Object} DatedWaitRow
+ * @property {number} wait_id
+ * @property {string} bundle_id
+ * @property {number | null} idx
+ * @property {string} text
+ * @property {string} description
+ * @property {string} date
+ * @property {string | null} set_by
+ * @property {string} set_at
+ * @property {string | null} set_in
+ * @property {string | null} ended
+ * @property {string | null} looked_by
+ * @property {string | null} looked_at
+ * @property {string | null} look_note
+ * @property {string | null} marked_day
+ * @property {string} current_state
+ */
+/** R55: a dated wait's state, to its setter. @typedef {"ended" | "looked" | "undetermined" | "due" | "waiting"} WaitState */
+/** R55: a dated wait's state, on its question. @typedef {"ended" | "undetermined" | "due" | "waiting"} QuestionWaitState */
+/** R58: one set-aside or restore recorded with a question (capture R84). @typedef {{ document: unknown, act: unknown, reason: unknown, by: unknown, at: unknown }} DocumentAct */
+/** R58: one document a question waits on. @typedef {{ document: unknown, by: unknown, reason: unknown, at: unknown }} DocumentWaitEntry */
+/**
+ * R58: one question's wait on the documents set aside with it, and its history.
+ * @typedef {Object} DocumentWait
+ * @property {string} question
+ * @property {string} inquiry_state
+ * @property {"undetermined" | "ended" | "waiting" | "none"} state
+ * @property {DocumentWaitEntry[] | null} waits
+ * @property {DocumentAct[] | null} history
+ * @property {string} [why]
+ */
+/**
+ * R60 (H38): the projects a read of a question answers to its viewer (leg-earning R14), or why they are undetermined.
+ * @typedef {{ projects: unknown, projects_truncated?: true } | { projects: null, projects_undetermined: string }} ProjectsField
+ */
 
 export { INQUIRY_SCHEMA, INQUIRY_TABLES, INQUIRY_DECLARATIONS, BUNDLE_FACTS, LEGS_RELATION, SUBJECT_COLUMN, moveBundleFacts, moveSubjectEntity }
   from "./schema.mjs";
@@ -1119,7 +1157,8 @@ export class Inquiry {
   /** In the promotion's transaction: the superseded-by index, `inquiry_basis` whole from `basis[]` with each document
    *  leg's content row, `inquiry_exclusions` from `completeness_excluded[]`, the leg count and subject entity, and a
    *  migration replay's row. The answer's keys join the promotion's. A leg on an imported finding reference (N522) is
-   *  projected with its ref as `target_id`, as spelled, and no content row: content's plan reads it as no document. */
+   *  projected with its ref as `target_id`, as spelled, and no content row: content's plan reads it as no document.
+   *  @param {StepContext} c promotion's step context (its R39) @returns {unknown} the keys that join the promotion's answer */
   project(c) {
     const { pkg, bundleId, meta, promotedType } = stepContext(c);
     const cur = c.head, docFm = c.docFm, isInquiry = promotedType === "inquiry";
@@ -1128,7 +1167,7 @@ export class Inquiry {
     /* REC-17: the supersedes targets this revision REPLACED (connections R19), the ones it holds now, and this
        bundle's own row (a bundle created after something already superseded it). */
     for (const t of new Set([...refsReplacedOf(c, "supersedes"),
-                             ...this.#rows(`SELECT target_id FROM refs WHERE bundle_id=? AND kind='supersedes'`, bundleId)
+                             .../** @type {Array<{ target_id: string }>} */ (this.#rows(`SELECT target_id FROM refs WHERE bundle_id=? AND kind='supersedes'`, bundleId))
                                .map((r) => r.target_id),
                              bundleId]))
       this.writeSupersededBy(t);
@@ -1266,10 +1305,13 @@ export class Inquiry {
      `warned_at_act`; a machine's promotion records `pending`, and the next promotion of the question by a member (her
      taking it up) carries that warning to her and records her choice, even when it does not revise the question. Never
      throws into the promotion: a test that cannot be read warns of nothing. */
+  /** @param {string} bundleId @param {unknown} cur @param {FrontMap} fm @param {StepContext} c @param {Readonly<Record<string, unknown>>} pkg
+   *  @returns {(PersonWarning & { proposed_by_machine?: true, choice: string }) | null} */
   #personWarningAt(bundleId, cur, fm, c, pkg) {
     try {
       const author = typeof c.author === "string" ? c.author.trim() : "";
       const machine = !author || isMachineIdentity(author);
+      /** @param {unknown} text @returns {string} */
       const questionOf = (text) => {
         if (typeof text !== "string") return "";
         const q = inquiryQuestionOf(text);
@@ -1284,17 +1326,20 @@ export class Inquiry {
       if (cur) {
         const held = c.state && c.state.inquiry ? c.state.inquiry.priorText : undefined;
         const was = typeof held === "string" ? held : null;
+        /** @type {FrontMap} */
         const wasFm = was ? parseFrontmatter(was).data || {} : {};
         const wasSubject = typeof wasFm.subject_entity === "string" && wasFm.subject_entity.trim() ? wasFm.subject_entity.trim() : null;
         asked = questionOf(was) !== nextQ || wasSubject !== subject;
       }
+      /** @type {(PersonWarning & { proposed_by_machine?: true }) | null} */
       let warning = asked ? personWarning({ text: nextQ, entities: this.personFacts({ text: nextQ, subject, viewer: author }),
                                             viewer: machine ? null : author }) : null;
       if (!warning && !machine) {
         /* a machine's proposal not yet taken up: the latest row of the question is a pending one */
         const last = this.#one(`SELECT persons, choice FROM inquiry_person_warnings WHERE bundle_id=? ORDER BY warning_id DESC LIMIT 1`, bundleId);
         if (last && last.choice === "pending") {
-          const persons = safeJson(last.persons);
+          /* the persons this module wrote to its own row (R2) */
+          const persons = /** @type {NamedPerson[] | null} */ (safeJson(last.persons));
           const row = INQUIRY_WARNINGS.PERSON_IN_NO_PUBLIC_ROLE;
           if (Array.isArray(persons) && persons.length)
             warning = { code: "PERSON_IN_NO_PUBLIC_ROLE", key: row.key, translation: row.translation, persons, viewer: author,
@@ -1316,8 +1361,11 @@ export class Inquiry {
    *  `public_role` true when `lines` holds, not withdrawn, a line of `PUBLIC_ROLE_LINES` from it (an office it holds,
    *  is responsible for or acts for; a government body it belongs to or sits on). An id the record does not hold, or not
    *  a person, is left out; a read that fails leaves what was found standing. Writes nothing; never throws. */
+  /** @typedef {{ entity_id: string, kind: string, label: string, public_role: boolean, named: true }} PersonFact */
+  /** @param {{ text?: unknown, subject?: unknown, viewer?: unknown }} [args] @returns {PersonFact[]} */
   personFacts(args = {}) {
-    const { text = "", subject = null, viewer = null } = args && typeof args === "object" ? args : {};
+    const { text = "", subject = null, viewer = null } = isObj(args) ? args : {};
+    /** @type {Set<string>} */
     const ids = new Set();
     try {
       if (typeof subject === "string" && subject.trim()) ids.add(subject.trim());
@@ -1329,6 +1377,7 @@ export class Inquiry {
         .slice(0, PERSON_TEXT_WORDS_MAX);
       const trimmed = words.map((x) => x.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""));
       const ents = this.entities;
+      /** @type {Set<string>} */
       const tried = new Set();
       if (ents && typeof ents.entitiesByAlias === "function")
         for (let i = 0; i < words.length; i++)
@@ -1343,8 +1392,10 @@ export class Inquiry {
                 if (e && e.kind === "person" && typeof e.entity_id === "string") ids.add(e.entity_id);
             }
     } catch { /* what was found stands */ }
+    /** @type {PersonFact[]} */
     const out = [];
     for (const id of [...ids].sort()) {
+      /** @type {{ entity_id: string, kind: string, label: string } | null} entities' row, read as R59 reads it */
       let e = null;
       try { e = this.#one(`SELECT entity_id, kind, label FROM entities WHERE entity_id=?`, id); } catch { e = null; }
       if (!e || e.kind !== "person") continue;
@@ -1355,8 +1406,10 @@ export class Inquiry {
 
   /* R59: whether `lines` holds, not withdrawn, a public-role line from the person (PUBLIC_ROLE_LINES); false when the
      record holds no such line (a store with no lines table holds none). */
+  /** @param {string} id @returns {boolean} */
   #publicRole(id) {
     try {
+      /** @type {Array<{ kind: string, to_kind: string, to_id: string }>} */
       const rows = this.#rows(`SELECT l.kind, e.kind AS to_kind, e.entity_id AS to_id FROM lines l
                                  JOIN entities e ON e.entity_id = l.to_entity
                                 WHERE l.from_entity=? AND l.withdrawn=0`, id);
@@ -1364,7 +1417,7 @@ export class Inquiry {
         if (r.to_kind === "office" && PUBLIC_ROLE_LINES.office.includes(r.kind)) return true;
         if (r.to_kind === "body" && PUBLIC_ROLE_LINES.government_body.includes(r.kind)) {
           let sector = null;
-          try { sector = this.entities.readEntity({ entityId: r.to_id })?.entity?.sector ?? null; } catch { sector = null; }
+          try { const re = this.entities.readEntity({ entityId: r.to_id }); sector = ("entity" in re ? re.entity?.sector : undefined) ?? null; } catch { sector = null; }
           if (sector === "government") return true;
         }
       }
@@ -1376,6 +1429,7 @@ export class Inquiry {
      viewer, `INTERNAL_VIEWER`), never as the founder's: the founder is blind to a hidden project it is neither invited
      nor joined to (membership R43, D54; K2442), and the lens of a finding is the project's whatever any member sees. A lens that cannot be read (no bias bound, or its read fails) and a replayed
      conclusion (not made now) record no lens; none in force records that none was. Never throws into the promotion. */
+  /** @param {string} bundleId @param {FrontMap} fm @param {unknown} author @param {boolean} replay @returns {void} */
   #recordFinding(bundleId, fm, author, replay) {
     const project = typeof fm.project === "string" ? fm.project.trim() : "";
     if (!project) return;
@@ -1401,18 +1455,36 @@ export class Inquiry {
    *  lens recorded in force, under which a lens since withdrawn has moved too), or null where no project lens was
    *  recorded (undetermined, never filled in), no re-run link, and `registered` (when it was made, null when not
    *  recorded); `visible` is the question's own sight (R33). */
+  /**
+   * @typedef {Object} FindingRead
+   * @property {{ type: "project", id: string }} context
+   * @property {string | null} principal
+   * @property {{ basis: "at_open", statements_sha: string } | null} lens
+   * @property {null} ranUnder
+   * @property {null} rerunOf
+   * @property {string | null} registered
+   */
+  /**
+   * @typedef {Object} FindingWorkProducts
+   * @property {(after: unknown, limit: unknown) => string[]} list
+   * @property {(key: unknown) => Promise<FindingRead | null>} read
+   * @property {(key: unknown, viewer: unknown) => Promise<boolean>} visible
+   */
+  /** @returns {FindingWorkProducts} */
   workProducts() {
+    /** @param {unknown} key @returns {string} */
     const idOf = (key) => (typeof key === "string" && key.startsWith(FINDING_KEY) ? key.slice(FINDING_KEY.length) : "");
     return {
-      list: (after, limit) => this.#rows(
+      list: (after, limit) => /** @type {Array<{ bundle_id: string }>} */ (this.#rows(
         `SELECT bundle_id FROM (SELECT bundle_id FROM inquiry_findings UNION SELECT bundle_id FROM bundles
            WHERE object_type='inquiry' AND current_state='concluded' AND COALESCE(project, '') <> '')
           WHERE bundle_id > ? ORDER BY bundle_id LIMIT ?`,
-        idOf(String(after ?? "")) || "", Math.max(1, Math.floor(Number(limit) || 50))).map((r) => FINDING_KEY + r.bundle_id),
+        idOf(String(after ?? "")) || "", Math.max(1, Math.floor(Number(limit) || 50)))).map((r) => FINDING_KEY + r.bundle_id),
       read: async (key) => {
         const id = idOf(key);
         const info = id ? this.record.bundleInfo(id) : null;
         if (!info) return null;
+        /** @type {{ project_id: string, principal: string | null, lens_state: string, lens_sha: string | null, at: string } | null} */
         const f = this.#one(`SELECT * FROM inquiry_findings WHERE bundle_id=?`, id);
         const project = f ? f.project_id : info.project;
         if (!project) return null;
@@ -1427,9 +1499,10 @@ export class Inquiry {
   /** R12, R16: ONE bundle's superseded-by index from the `supersedes` edges pointing at it (connections' `refs`), the
    *  ids comma-joined and sorted, NULL when nothing supersedes it, held in this module's table (R36). An id with no
    *  bundle is a no-op. */
+  /** @param {string} targetId @returns {string[] | null} */
   writeSupersededBy(targetId) {
     if (!targetId) return null;
-    const ids = this.#rows(`SELECT bundle_id FROM refs WHERE target_id=? AND kind='supersedes' ORDER BY bundle_id`, targetId)
+    const ids = /** @type {Array<{ bundle_id: string }>} */ (this.#rows(`SELECT bundle_id FROM refs WHERE target_id=? AND kind='supersedes' ORDER BY bundle_id`, targetId))
       .map((r) => r.bundle_id);
     const v = ids.length ? ids.join(",") : null;
     if (v === null) this.sql.exec(`UPDATE ${BUNDLE_FACTS} SET inquiry_superseded_by=NULL WHERE bundle_id=?`, targetId);
@@ -1440,6 +1513,7 @@ export class Inquiry {
   }
 
   /** R16: the ids that supersede `id`, from the index. */
+  /** @param {string} id @returns {string[]} */
   supersededBy(id) {
     return supersededByOf(this.#one(`SELECT inquiry_superseded_by FROM ${BUNDLE_FACTS} WHERE bundle_id=?`, id));
   }
@@ -1447,34 +1521,56 @@ export class Inquiry {
   /** R18 (publication R12 reads it): the exclusions naming `targetId` the viewer may see, each with its inquiry, edition,
    *  description, reason, author and date, in (inquiry, ord) order. Every one is answered; they are read a page at a
    *  time, at most `STALE_PAGE` rows per statement (N183). An absent viewer fails closed. */
+  /**
+   * @typedef {Object} Exclusion
+   * @property {string} bundle_id
+   * @property {number} ord
+   * @property {number | null} edition
+   * @property {string} description
+   * @property {string} reason
+   * @property {string} author
+   * @property {string} at
+   * @property {string} current_state
+   * @property {string | null} title
+   */
+  /** @param {string} targetId @param {unknown} [viewer] @returns {Exclusion[]} */
   exclusionsNaming(targetId, viewer = null) {
     if (!targetId) return [];
     const gate = viewerPredicate(viewer);
+    /** @type {Exclusion[]} */
     const out = [];
     for (let bid = "", ord = -1; ;) {
+      /** @type {Exclusion[]} */
       const page = this.#rows(
         `SELECT x.bundle_id, x.ord, x.edition, x.description, x.reason, x.author, x.at, b.current_state, b.title
            FROM inquiry_exclusions x JOIN bundles b ON b.bundle_id = x.bundle_id
           WHERE x.target_id=? AND (${gate.sql}) AND (x.bundle_id > ? OR (x.bundle_id = ? AND x.ord > ?))
           ORDER BY x.bundle_id, x.ord LIMIT ?`, targetId, ...gate.args, bid, bid, ord, STALE_PAGE);
       out.push(...page);
-      if (page.length < STALE_PAGE) return out;
-      ({ bundle_id: bid, ord } = page[page.length - 1]);
+      const lastRow = page[page.length - 1];
+      if (page.length < STALE_PAGE || !lastRow) return out;
+      ({ bundle_id: bid, ord } = lastRow);
     }
   }
 
   /** R19 (D-592): the inquiry's state transitions from its own `state_history`, each with who took it and when (a
    *  reopening is written there by promotion's `reopen`). */
+  /**
+   * @typedef {{ at: FrontValue, from: FrontValue, to: FrontValue, by: FrontValue, reason: FrontValue }} Transition
+   * @typedef {{ ok: false, reason: string, target?: string }} ReadRefusal
+   * @typedef {{ ok: true, id: string, transitions: Transition[], projects?: unknown, projects_truncated?: true, projects_undetermined?: string }} StateHistory
+   */
+  /** @param {string} id @param {unknown} [viewer] @returns {ReadRefusal | StateHistory} */
   stateHistory(id, viewer = undefined) {
     if (!id) return { ok: false, reason: "NO_ID" };
     if (viewer !== undefined && !this.membership.inSight(id, viewer)) return { ok: false, reason: "NO_SUCH_BUNDLE", target: id };
     const info = this.record.bundleInfo(id);
     if (!info) return { ok: false, reason: "NO_SUCH_BUNDLE", target: id };
     if (normalizeType(info.type) !== "inquiry") return { ok: false, reason: "NOT_AN_INQUIRY", target: id };
-    const md = this.record.readFile(id, "bundle.md");
-    const fm = md && typeof md.text === "string" ? parseFrontmatter(md.text).data : null;
+    const md = textOf(this.record.readFile(id, "bundle.md"));
+    const fm = typeof md === "string" ? parseFrontmatter(md).data : null;
     if (!fm || typeof fm !== "object") return { ok: false, reason: "NO_DOCUMENT", target: id };
-    const rows = Array.isArray(fm.state_history) ? fm.state_history.filter((r) => r && typeof r === "object") : [];
+    const rows = Array.isArray(fm.state_history) ? mapEntries(fm.state_history) : [];
     return { ok: true, id, transitions: rows.map((r) => ({
       at: r.timestamp ?? null, from: r.from_state ?? null, to: r.to_state ?? null,
       by: r.author ?? null, reason: r.blurb ?? null })),
@@ -1485,9 +1581,12 @@ export class Inquiry {
   /** R48 (N345): the inquiry's recorded `{candidate, resolution, explores}` as its latest promotion projected them, with
    *  `resolution` null unless the document was concluded; null for a plain inquiry. Not gated; for in-process callers
    *  (`contradiction`). Never throws. */
+  /** @typedef {{ candidate: string | null, resolution: unknown, explores: unknown }} ContradictionLink */
+  /** @param {unknown} id @returns {ContradictionLink | null} */
   contradictionLink(id) {
     try {
       if (!id || typeof id !== "string") return null;
+      /** @type {{ candidate: string | null, resolution: string | null, explores: string | null } | null} */
       const r = this.#one(`SELECT candidate, resolution, explores FROM inquiry_contradiction_links WHERE bundle_id=?`, id);
       if (!r) return null;
       return { candidate: r.candidate ?? null, resolution: safeJson(r.resolution), explores: safeJson(r.explores) };
@@ -1496,9 +1595,11 @@ export class Inquiry {
 
   /** R48 (N345): the one inquiry whose document names `candidate`, or null (`except` leaves one inquiry out: R11's
    *  one-candidate rule asks it of every inquiry but the one being written). Not gated; never throws. */
+  /** @param {unknown} candidate @param {string | null} [except] @returns {string | null} */
   inquiryOfCandidate(candidate, except = null) {
     try {
       if (typeof candidate !== "string" || !CANDIDATE_RE.test(candidate)) return null;
+      /** @type {{ bundle_id: string } | null} */
       const r = this.#one(`SELECT bundle_id FROM inquiry_contradiction_links WHERE candidate=? AND bundle_id IS NOT ?
                             ORDER BY bundle_id LIMIT 1`, candidate, except);
       return r ? r.bundle_id : null;
@@ -1508,13 +1609,15 @@ export class Inquiry {
   /** R44: the member-browser agent recorded when the inquiry was created (the control plane's stamp, N149; a division's
    *  children carry their parent's), else the one its own document records (`member_user_agent`, trimmed), or null:
    *  never a default, which would be an invented client (capture-requests reads it, its R3, R14). */
+  /** @param {unknown} id @returns {string | null} */
   memberUserAgent(id) {
     try {
       if (!id || typeof id !== "string") return null;
+      /** @type {{ user_agent: string | null } | null} */
       const rec = this.#one(`SELECT user_agent FROM inquiry_member_agents WHERE bundle_id=?`, id);
       if (rec && rec.user_agent) return rec.user_agent;
-      const md = this.record.readFile(id, "bundle.md");
-      const fm = md && typeof md.text === "string" ? parseFrontmatter(md.text).data : null;
+      const md = textOf(this.record.readFile(id, "bundle.md"));
+      const fm = typeof md === "string" ? parseFrontmatter(md).data : null;
       const ua = fm && typeof fm === "object" ? fm.member_user_agent : null;
       return typeof ua === "string" && ua.trim() !== "" ? ua.trim() : null;
     } catch { return null; }
@@ -1525,9 +1628,19 @@ export class Inquiry {
    *  words, with the capture and promotion the replay named. Null for any other bundle; the rest of `surfaced_in` is
    *  ai-runs' (its R27). Registered as this module's decoration of retrieval's single-bundle answer (its R56). Not gated
    *  (the answer it decorates is); never throws. */
+  /**
+   * @typedef {Object} MigratedSurfacing
+   * @property {false} recorded
+   * @property {string} stated
+   * @property {null} run
+   * @property {null} lens
+   * @property {{ capture: string, promotion: string | null, at: string }} migrated
+   */
+  /** @param {unknown} id @returns {MigratedSurfacing | null} */
   migratedSurfacing(id) {
     try {
       if (!id || typeof id !== "string") return null;
+      /** @type {{ capture_sha: string, promotion_key: string | null, at: string } | null} */
       const mig = this.#one(`SELECT capture_sha, promotion_key, at FROM inquiry_migration_replays WHERE bundle_id=?`, id);
       return mig ? { recorded: false, stated: word("inquiry.stated.recorded_migrated_drive"), run: null, lens: null,
                      migrated: { capture: mig.capture_sha, promotion: mig.promotion_key ?? null, at: mig.at } } : null;
@@ -1538,9 +1651,12 @@ export class Inquiry {
 
   /** R54 (scheduler R9): the notice a dated wait's setting raises, for `scheduler` to arm its alarm by; one registration
    *  (membership's `listenerRefusal`). `fn({inquiry, date, set_by})` is told after a promotion sets or re-dates a wait. */
+  /** @param {unknown} module @param {unknown} fn @returns {RegisterAnswer} */
   onWaitSet(module, fn) {
     const refused = listenerRefusal(this.#onWaitSet, module, fn);
     if (refused) return refused;
+    /* Unreachable: `listenerRefusal` answers null only for a non-empty string `module` and a function `fn`. */
+    if (typeof module !== "string" || !isWaitSetListener(fn)) throw new TypeError("inquiry: a registration listenerRefusal passed is malformed");
     this.#onWaitSet = { module, fn };
     return { ok: true, module };
   }
@@ -1549,19 +1665,25 @@ export class Inquiry {
      text and date the document still states keeps who set it and when (its position and description follow the
      document); one whose text is still stated under another date ends `redated`, and the new date is a new wait set by
      this promotion's author; one no longer stated ends `removed`. Ended waits are kept, with who and when. */
+  /** @param {string} bundleId @param {FrontMap} fm @param {unknown} author @param {string | null} [setIn] @returns {void} */
   #projectWaits(bundleId, fm, author, setIn = null) {
     const triggers = Array.isArray(fm.recheck_triggers) ? fm.recheck_triggers : [];
+    /** @type {Array<{ idx: number, text: string, description: string, date: string }>} */
     const stated = [];
     triggers.forEach((t, i) => {
-      if (!t || typeof t !== "object" || Array.isArray(t)) return;
+      if (!isObj(t) || Array.isArray(t)) return;
       const date = typeof t.date === "string" ? t.date.trim() : "";
       if (!isCalendarDate(date) || typeof t.text !== "string" || !t.text.trim()) return;
       stated.push({ idx: i, text: t.text, description: typeof t.description === "string" ? t.description : "", date });
     });
+    /** @type {Array<{ wait_id: number, text: string, date: string }>} */
     const held = this.#rows(`SELECT wait_id, text, date FROM inquiry_dated_waits WHERE bundle_id=? AND ended IS NULL
                              ORDER BY wait_id`, bundleId);
     const when = this.#when(), who = setterOf(author);
-    const kept = new Set(), set = [];
+    /** @type {Set<number>} */
+    const kept = new Set();
+    /** @type {WaitSetNotice[]} */
+    const set = [];
     for (const w of stated) {
       const same = held.find((h) => !kept.has(h.wait_id) && h.text === w.text && h.date === w.date);
       if (same) {
@@ -1584,15 +1706,18 @@ export class Inquiry {
       if (!kept.has(h.wait_id))
         this.sql.exec(`UPDATE inquiry_dated_waits SET ended='removed', ended_by=?, ended_at=?, idx=NULL WHERE wait_id=?`,
           who, when, h.wait_id);
-    if (this.#onWaitSet) for (const n of set) { try { this.#onWaitSet.fn(n); } catch { /* never undoes the promotion */ } }
+    const told = this.#onWaitSet;
+    if (told) for (const n of set) { try { told.fn(n); } catch { /* never undoes the promotion */ } }
   }
 
   /* R54 (T41; K2480): the project the promoting act named (the package's `setIn`, which the control plane stamps from
      the request's project context), kept only when it names a project the author may see; else none. Never throws. */
+  /** @param {unknown} named @param {unknown} author @returns {string | null} */
   #setIn(named, author) {
     try {
       const p = typeof named === "string" ? named.trim() : "";
       if (!p) return null;
+      /** @type {{ object_type: string } | null} */
       const b = this.#one(`SELECT object_type FROM bundles WHERE bundle_id=?`, p);
       return b && b.object_type === "project" && this.membership.inSight(p, author) === true ? p : null;
     } catch { return null; }
@@ -1600,7 +1725,9 @@ export class Inquiry {
 
   /* R55, R57: the profile's time zone (the active jurisdiction view's `time_zone`), or null when none is held: a wait's
      day is never read as the UTC day. */
+  /** @returns {string | null} */
   #zone() {
+    /** @type {unknown} the active jurisdiction view */
     let view = null;
     try {
       if (this.#view) view = this.#view();
@@ -1612,17 +1739,20 @@ export class Inquiry {
     } catch { view = null; }
     let g = null; /* K5292 (jurisdictions R98): the team's governing zone first */
     try { g = governingZone(this.record.getSetting("jurisdiction_profiles"), this.record.getSetting("team_time_zone")); } catch { g = null; }
-    const z = g || (view && view.time_zone && typeof view.time_zone.value === "string" ? view.time_zone.value : null);
+    const tz = isObj(view) ? view.time_zone : null;
+    const z = g || (isObj(tz) && typeof tz.value === "string" ? tz.value : null);
     if (!z) return null;
     const probe = localDay("2026-01-01T00:00:00Z", z);
     return typeof probe === "string" ? z : null;
   }
+  /** @param {unknown} instant @param {string | null} zone @returns {string | null} */
   #day(instant, zone) {
     if (!zone || typeof instant !== "string") return null;
     try { const d = localDay(instant, zone); return typeof d === "string" ? d : null; } catch { return null; }
   }
 
   /* The open waits, each with its inquiry's state, set by `setBy` (or every setter), read whole. */
+  /** @param {string | null} [setBy] @returns {DatedWaitRow[]} */
   #openWaits(setBy = null) {
     return this.#rows(`SELECT w.*, b.current_state FROM inquiry_dated_waits w JOIN bundles b ON b.bundle_id = w.bundle_id
                         WHERE w.ended IS NULL ${setBy ? "AND w.set_by=?" : ""} ORDER BY w.date, w.bundle_id, w.idx`,
@@ -1634,6 +1764,24 @@ export class Inquiry {
    *  `looked` once its setter recorded a look, `ended` when the inquiry is concluded, divided or dismissed, and
    *  `undetermined` (with why) while no zone is held. Only the member who set a wait is answered it. Writes nothing;
    *  never throws. */
+  /**
+   * @typedef {Object} DatedWait
+   * @property {string} inquiry
+   * @property {number | null} index
+   * @property {string} text
+   * @property {string} description
+   * @property {string} date
+   * @property {string | null} set_by
+   * @property {string} set_at
+   * @property {string | null} set_in
+   * @property {WaitState} state
+   * @property {string | null} [looked_at]
+   * @property {string} [note]
+   * @property {string} [inquiry_state]
+   * @property {string} [why]
+   */
+  /** @typedef {{ ok: true, member: string | null, as_of?: string, zone?: string | null, waits: DatedWait[] }} DatedWaits */
+  /** @param {{ member?: unknown, asOf?: unknown, viewer?: unknown }} [args] @returns {DatedWaits} */
   datedWaits({ member = null, asOf = null, viewer = null } = {}) {
     try {
       const m = memberStamp(member);
@@ -1641,9 +1789,11 @@ export class Inquiry {
       const zone = this.#zone();
       const at = typeof asOf === "string" && asOf ? asOf : this.#when();
       const today = this.#day(at, zone);
+      /** @type {DatedWait[]} */
       const waits = [];
       for (const w of this.#openWaits(m)) {
         if (!this.membership.inSight(w.bundle_id, viewer)) continue;
+        /** @type {WaitState} */
         const state = WAIT_ENDING_STATES.includes(w.current_state) ? "ended"
           : w.looked_at ? "looked"
           : today === null ? "undetermined"
@@ -1668,28 +1818,50 @@ export class Inquiry {
    *  carries R58's for that question, `document_waits` and `history`, as `documentWaits` gives them (`null` both, with
    *  `document_waits_why`, when capture's read cannot be read), and `projects` (R60, leg-earning R14). R55's due notice and R56's look stay the setter's alone. Writes nothing; never
    *  throws. */
+  /**
+   * @typedef {Object} QuestionWait
+   * @property {number | null} index
+   * @property {string} text
+   * @property {string} description
+   * @property {string} date
+   * @property {QuestionWaitState} state
+   * @property {string | null} set_by_handle
+   * @property {string} set_at
+   * @property {{ id: string, name: string | null }} [set_in]
+   * @property {string} [inquiry_state]
+   */
+  /**
+   * @typedef {{ ok: true, question: string | null, waits: QuestionWait[] }
+   *   | ({ ok: true, question: string, zone: string | null, waits: QuestionWait[], document_waits: DocumentWaitEntry[] | null,
+   *        history: DocumentAct[] | null, document_waits_why?: string } & ProjectsField)} QuestionWaits
+   */
+  /** @param {{ question?: unknown, viewer?: unknown, asOf?: unknown }} [args] @returns {QuestionWaits} */
   questionWaits(args = {}) {
-    const { question = null, viewer = null, asOf = null } = args && typeof args === "object" ? args : {};
+    const { question = null, viewer = null, asOf = null } = isObj(args) ? args : {};
+    /** @type {QuestionWaits} */
     const absent = { ok: true, question: typeof question === "string" ? question : null, waits: [] };
     try {
       if (typeof question !== "string" || !question || typeof viewer !== "string" || !viewer.trim()) return absent;
+      /** @type {{ object_type: string, current_state: string } | null} */
       const b = this.#one(`SELECT object_type, current_state FROM bundles WHERE bundle_id=?`, question);
       if (!b || normalizeType(b.object_type) !== "inquiry" || this.membership.inSight(question, viewer) !== true) return absent;
       const zone = this.#zone();
       const today = this.#day(typeof asOf === "string" && asOf ? asOf : this.#when(), zone);
       const ended = WAIT_ENDING_STATES.includes(b.current_state);
-      const waits = this.#rows(`SELECT w.idx, w.text, w.description, w.date, w.set_by, w.set_at, w.set_in, m.handle
+      const waits = /** @type {Array<DatedWaitRow & { handle: string | null }>} */ (this.#rows(`SELECT w.idx, w.text, w.description, w.date, w.set_by, w.set_at, w.set_in, m.handle
                                   FROM inquiry_dated_waits w LEFT JOIN members m
                                     ON 'member:' || m.member_id = w.set_by
-                                 WHERE w.bundle_id=? AND w.ended IS NULL ORDER BY w.idx, w.wait_id`, question)
+                                 WHERE w.bundle_id=? AND w.ended IS NULL ORDER BY w.idx, w.wait_id`, question))
         .map((w) => {
+          /** @type {QuestionWaitState} */
           const state = ended ? "ended" : today === null ? "undetermined" : today >= w.date ? "due" : "waiting";
           const shown = this.#projectShownByName(w.set_in, viewer);
           return { index: w.idx, text: w.text, description: w.description, date: w.date, state,
                    set_by_handle: typeof w.handle === "string" && w.handle ? w.handle : null, set_at: w.set_at,
                    ...(shown ? { set_in: shown } : {}), ...(ended ? { inquiry_state: b.current_state } : {}) };
         });
-      const set = this.documentWaits({ questions: [question], viewer }).questions?.[0] ?? null;
+      const dw = this.documentWaits({ questions: [question], viewer });
+      const set = ("questions" in dw ? dw.questions[0] : undefined) ?? null;
       return { ok: true, question, zone, waits,
                document_waits: set ? set.waits : [], history: set ? set.history : [],
                ...(set && set.state === "undetermined" ? { document_waits_why: set.why } : {}),
@@ -1698,11 +1870,13 @@ export class Inquiry {
   }
 
   /* R55 (D17): a project as `{id, name}` while it is discoverable and the viewer's sight of it is not NONE, else null. */
+  /** @param {unknown} projectId @param {unknown} viewer @returns {{ id: string, name: string | null } | null} */
   #projectShownByName(projectId, viewer) {
     if (typeof projectId !== "string" || !projectId) return null;
     try {
       if (this.membership.visibilityOf(projectId) !== "discoverable") return null;
       if (this.membership.sight(projectId, viewer) === Membership.SIGHT_NONE) return null;
+      /** @type {{ title: string | null } | null} */
       const r = this.#one(`SELECT title FROM bundles WHERE bundle_id=?`, projectId);
       return r ? { id: projectId, name: r.title ?? null } : null;
     } catch { return null; }
@@ -1710,11 +1884,13 @@ export class Inquiry {
 
   /** R60 (H38): `{projects}` for question `id` read by `viewer` (leg-earning R14's answer for her), as every read of a
    *  question here answers it; `{projects: null, projects_undetermined}` when it cannot be read. Never throws. */
+  /** @param {string} id @param {unknown} viewer @returns {ProjectsField} */
   projectsOf(id, viewer) { return this.#projectsField(id, viewer); }
 
   /* R60 (H38): the `projects` field of a read answering a question to `viewer`: leg-earning R14's answer for that viewer,
      `{projects, projects_truncated?}`, or `{projects: null, projects_undetermined}` when it cannot be read (never an
      empty list in its place). */
+  /** @param {string} question @param {unknown} viewer @returns {ProjectsField} */
   #projectsField(question, viewer) {
     const r = this.#projectsShown(question, viewer);
     if (r === null)
@@ -1725,12 +1901,18 @@ export class Inquiry {
   /** R56: the wait's setter records that they looked, with the instant; it reads `looked` until a later revision sets a
    *  new date. Refusals: `MACHINE_CANNOT_LOOK`, `NO_SUCH_WAIT` (absent, or on an inquiry `by` may not see, one answer),
    *  `NOT_YOUR_WAIT`, `BAD_NOTE`. It writes the look and nothing else, and moves nothing in the inquiry. */
+  /**
+   * @typedef {{ ok: true, inquiry: string, index: number | null, date: string, looked_at: string, state: "looked" }} WaitLooked
+   * @typedef {{ ok: false, reason: "MACHINE_CANNOT_LOOK" | "NO_SUCH_WAIT" | "NOT_YOUR_WAIT" | "BAD_NOTE", detail: string, inquiry?: unknown, index?: unknown }} WaitLookRefused
+   */
+  /** @param {{ inquiry?: unknown, index?: unknown, note?: unknown, by?: unknown }} [args] @returns {WaitLooked | WaitLookRefused} */
   waitLook({ inquiry = null, index = null, note = null, by = null } = {}) {
     const who = typeof by === "string" ? by.trim() : "";
     if (!who || isMachineIdentity(who))
       return { ok: false, reason: "MACHINE_CANNOT_LOOK",
                detail: localize("inquiry.index.a_look_at_a_dated", "a look at a dated wait is the setter's own act: a member signed in, never a machine credential.") };
     const idx = Number(index);
+    /** @type {DatedWaitRow | null} */
     const w = typeof inquiry === "string" && inquiry && Number.isInteger(idx)
       ? this.#one(`SELECT * FROM inquiry_dated_waits WHERE bundle_id=? AND idx=? AND ended IS NULL`, inquiry, idx) : null;
     if (!w || !this.membership.inSight(w.bundle_id, who))
@@ -1748,11 +1930,13 @@ export class Inquiry {
   }
 
   /* R57: the waits the scheduler's consumer may mark: open, on an inquiry still worked, not looked at, not yet marked. */
+  /** @returns {DatedWaitRow[]} */
   #markable() {
     return this.#openWaits().filter((w) => !WAIT_ENDING_STATES.includes(w.current_state) && !w.looked_at && !w.marked_day);
   }
 
   /** R57 (scheduler R21): whether any wait reaches `due` on or before `now`'s local day and is not yet marked. */
+  /** @param {unknown} now @returns {boolean} */
   datedWaitsDue(now) {
     try {
       const today = this.#day(now, this.#zone());
@@ -1761,23 +1945,28 @@ export class Inquiry {
   }
 
   /** R57: the start of the next local day after `now`'s holding an unmarked wait, or null. */
+  /** @param {unknown} now @returns {string | null} */
   datedWaitsWake(now) {
     try {
       const zone = this.#zone(), today = this.#day(now, zone);
       if (today === null) return null;
       const next = this.#markable().map((w) => w.date).filter((d) => d > today).sort()[0];
       if (!next) return null;
-      const r = dayRange(next, next, zone);
-      return r && typeof r.start === "string" ? r.start : null;
+      const r = zone === null ? null : dayRange(next, next, zone);
+      return r && "start" in r && typeof r.start === "string" ? r.start : null;
     } catch { return null; }
   }
 
   /** R57: marks each newly due wait once (a second tick on the same day marks nothing) and answers those it marked. */
+  /** @typedef {{ inquiry: string, index: number | null, date: string, set_by: string | null }} MarkedWait */
+  /** @param {unknown} now @returns {{ marked: MarkedWait[] }} */
   datedWaitsTick(now) {
     try {
       const today = this.#day(now, this.#zone());
       if (today === null) return { marked: [] };
-      const at = this.#when(), marked = [];
+      const at = this.#when();
+      /** @type {MarkedWait[]} */
+      const marked = [];
       for (const w of this.#markable().filter((x) => x.date <= today)) {
         this.sql.exec(`UPDATE inquiry_dated_waits SET marked_day=?, marked_at=? WHERE wait_id=? AND marked_day IS NULL`,
           today, at, w.wait_id);
@@ -1798,16 +1987,23 @@ export class Inquiry {
    *  no viewer answers nothing (R33). A read of capture's that fails answers the question `undetermined`, with why, never
    *  as no wait. It is never a queue item, a notification, a scheduler's or a notice-producer's (DEC-94, K1618). Writes
    *  nothing; never throws. */
+  /**
+   * @typedef {{ ok: true, questions: Array<DocumentWait & ProjectsField> }
+   *   | { ok: false, reason: "TOO_MANY_QUESTIONS", bound: number, asked: number, detail: string }} DocumentWaits
+   */
+  /** @param {{ questions?: unknown, viewer?: unknown }} [args] @returns {DocumentWaits} */
   documentWaits(args = {}) {
     try {
-      const { questions = null, viewer = null } = args && typeof args === "object" ? args : {};
+      const { questions = null, viewer = null } = isObj(args) ? args : {};
       if (typeof viewer !== "string" || !viewer.trim()) return { ok: true, questions: [] };
-      const ids = [...new Set((Array.isArray(questions) ? questions : []).filter((q) => typeof q === "string" && q))];
+      const ids = [...new Set((isList(questions) ? questions : []).filter(isString).filter((q) => q))];
       if (ids.length > DOCUMENT_WAITS_MAX)
         return { ok: false, reason: "TOO_MANY_QUESTIONS", bound: DOCUMENT_WAITS_MAX, asked: ids.length,
                  detail: localize("inquiry.index.a_call_reads_the_waits", "a call reads the waits of at most {DOCUMENT_WAITS_MAX} questions; ask the list in parts. Nothing was read.", { DOCUMENT_WAITS_MAX: String(DOCUMENT_WAITS_MAX) }) };
+      /** @type {Array<DocumentWait & ProjectsField>} */
       const out = [];
       for (const id of ids) {
+        /** @type {{ bundle_id: string, object_type: string, current_state: string } | null} */
         const b = this.#one(`SELECT bundle_id, object_type, current_state FROM bundles WHERE bundle_id=?`, id);
         if (!b || normalizeType(b.object_type) !== "inquiry" || this.membership.inSight(id, viewer) !== true) continue;
         out.push({ ...this.#documentWait(id, b.current_state, viewer), ...this.#projectsField(id, viewer) });
@@ -1817,21 +2013,26 @@ export class Inquiry {
   }
 
   /* R58: one question's wait and history, read whole from capture page by page (its R84's bound). */
+  /** @param {string} id @param {string} inquiryState @param {string} viewer @returns {DocumentWait} */
   #documentWait(id, inquiryState, viewer) {
+    /** @param {string} why @returns {DocumentWait} */
     const undetermined = (why) => ({ question: id, inquiry_state: inquiryState, state: "undetermined", waits: null,
                                      history: null, why });
     let capture = null;
     try { capture = this.capture; } catch { capture = null; }
     if (!capture || typeof capture.heldActsOf !== "function")
       return undetermined(word("inquiry.undetermined.documents_set_aside"));
-    const acts = [], setAside = new Map();
+    /** @type {Record<string, unknown>[]} */
+    const acts = [];
+    /** @type {Map<unknown, boolean>} */
+    const setAside = new Map();
     for (let after = null, pages = 0; ; pages++) {
       let r;
       try { r = capture.heldActsOf({ question: id, viewer, limit: HELD_ACTS_PAGE, after }); } catch { r = null; }
       if (!r || r.ok !== true || !Array.isArray(r.acts))
         return undetermined(word("inquiry.undetermined.documents_set_aside_question",
           { r: r && typeof r.reason === "string" ? ` (${r.reason})` : "" }));
-      acts.push(...r.acts.filter((a) => a && typeof a === "object"));
+      acts.push(...r.acts.filter(isObj));
       for (const d of (Array.isArray(r.documents) ? r.documents : []))
         if (d && typeof d.document === "string") setAside.set(d.document, d.set_aside === true);
       if (!r.truncated || typeof r.next !== "string" || !r.next) break;
@@ -1841,6 +2042,7 @@ export class Inquiry {
     }
     const history = acts.map((a) => ({ document: a.document, act: a.act, reason: a.reason ?? null, by: a.author ?? null,
                                        at: a.at ?? null }));
+    /** @type {Map<unknown, DocumentAct>} */
     const latest = new Map();
     for (const h of history) latest.set(h.document, h);
     if (WAIT_ENDING_STATES.includes(inquiryState))
@@ -1854,6 +2056,7 @@ export class Inquiry {
   /** R52 (1) (K861, plane R10): this module's share of the instance's figures, exported for `plane` to register under
    *  this module's name through `record-core` R63 (`registerCounts("inquiry", Inquiry.COUNT_KEYS, (hid) =>
    *  k.counts(hid))`); plane registers it under this module's name, and the module registers nothing itself. */
+  /** @type {readonly string[]} */
   static COUNT_KEYS = Object.freeze(["inquiryMigrationReplays"]);
 
   /** R52 (1), D-464 (A COUNT IS TAKEN THROUGH THE CALLER'S OWN SIGHT): `record-core` R63's `counts(hid)` for this
@@ -1863,13 +2066,16 @@ export class Inquiry {
    *  `COALESCE(k, '')`: a NULL key names no bundle, and `NULL NOT IN (…)` is NULL, which would drop the row. A figure
    *  whose table cannot be read is left out, and R63 answers it null, never zero. Synchronous; writes nothing; never
    *  throws. */
+  /** @param {{ sql: string, args: unknown[] } | null} [hid] @returns {{ inquiryMigrationReplays?: number }} */
   counts(hid = null) {
+    /** @type {{ inquiryMigrationReplays?: number }} */
     const out = {};
     try {
+      /* a count's one row (R2): `count(*)` always answers one */
       out.inquiryMigrationReplays = hid
-        ? this.#one(`SELECT count(*) AS c FROM inquiry_migration_replays WHERE COALESCE(bundle_id, '') NOT IN ${hid.sql}`,
-            ...hid.args).c
-        : this.#one(`SELECT count(*) AS c FROM inquiry_migration_replays`).c;
+        ? /** @type {{ c: number }} */ (this.#one(`SELECT count(*) AS c FROM inquiry_migration_replays WHERE COALESCE(bundle_id, '') NOT IN ${hid.sql}`,
+            ...hid.args)).c
+        : /** @type {{ c: number }} */ (this.#one(`SELECT count(*) AS c FROM inquiry_migration_replays`)).c;
     } catch { /* unread: R63 answers it null */ }
     return out;
   }
@@ -1879,6 +2085,7 @@ export class Inquiry {
    *  once, with no subject entity, over the list's distinct targets, and each leg, in order, answers R14's `legCapped`
    *  of its grade against its target's earned capture ceiling (null for a target with none). An empty list, or anything
    *  that is not a list, answers an empty list without asking. */
+  /** @param {unknown} legs @returns {unknown[]} */
   legGrades(legs) {
     if (!Array.isArray(legs) || !legs.length) return [];
     const cap = this.legEarning.earned(null, [...new Set(legs.map((l) => l && l.target_id))])?.earned?.capture || {};
@@ -1891,21 +2098,27 @@ export class Inquiry {
    *  `inquiry-grammar`'s that no registration claims (a record nothing registered it with) is filled by its own arm
    *  (`INQUIRY_GRAMMARS`), so the inquiry is never left unjudged. A grammar whose arm throws is one error of its own,
    *  naming its module; a record that cannot answer its registrations is an error, never read as none. Never throws. */
+  /** @param {unknown} bundleMd @param {{ publishedRegistry?: object | null, earnedRegistry?: object | null }} [opts] @returns {Promise<Finding[]>} */
   async checkEntry(bundleMd, opts = {}) {
+    /** @type {BundleGrammar[]} */
     let grammars;
     try {
-      grammars = this.record.grammars().map((g) => ({ module: g.module, ids: g.ids, arm: async (ctx, found) => {
+      grammars = this.record.grammars().map((g) => ({ module: g.module, ids: g.ids,
+        /** @param {BundleContext} ctx @param {Finding[]} found */
+        arm: async (ctx, found) => {
         try { await g.arm(ctx, found); }
         catch (e) {
+          const em = messageOf(e);
           found.push({ check: g.module, severity: "error",
                        message: word("inquiry.message.grammar_threw_judged",
-                         { module: g.module, e: fmSafe(e && e.message ? e.message : e).slice(0, 200) }) });
+                         { module: g.module, e: fmSafe(e && em ? em : e).slice(0, 200) }) });
         }
       } }));
     } catch (e) {
+      const em = messageOf(e);
       return [{ check: "C-2.8", severity: "error",
                 message: word("inquiry.message.registered_grammars_read",
-                  { e: fmSafe(e && e.message ? e.message : e).slice(0, 200) }) }];
+                  { e: fmSafe(e && em ? em : e).slice(0, 200) }) }];
     }
     const claimed = new Set(grammars.flatMap((g) => (Array.isArray(g.ids) ? g.ids : [])));
     grammars = [...grammars, ...INQUIRY_GRAMMARS.filter((g) => !g.ids.some((id) => claimed.has(id)))];
@@ -1917,34 +2130,48 @@ export class Inquiry {
   /** Registered on content's `onStale`: the legs resting on each affected or undetermined row (and, past the notice's
    *  bound, on the capture's stale rows after `ungraded_after`) are told through `onRaised`, cause `restaled`; with
    *  none registered, the answer names them and nothing is written. Runs in content's transaction, so it never throws. */
+  /**
+   * @typedef {{ bundle_id: string, ord: number, target_id: string, content_id: string }} CitingLeg
+   * @typedef {{ citing: CitingLeg[], told?: Array<{ inquiry: string, raised: unknown[] }>, since?: string, failed?: true, reevaluation_absent?: string, reevaluation?: { source: unknown, since: unknown, raised: unknown[] } }} Staled
+   */
+  /** @param {StaleNotice | null | undefined} notice content's stale notice (its R41) @returns {Staled} */
   staled(notice) {
     try {
-      const ids = new Set((Array.isArray(notice && notice.rows) ? notice.rows : [])
-        .map((r) => r && r.content_id).filter((x) => typeof x === "string" && x));
+      const rows = notice && notice.rows;
+      /** @type {Set<string>} */
+      const ids = new Set((Array.isArray(rows) ? rows : [])
+        .map((r) => r && r.content_id).filter(isString).filter((x) => x));
       /* N183: the capture's stale rows past the bound, and then the legs, each read a page at a time (at most
          STALE_PAGE rows per statement) until every one is read. */
       if (notice && notice.ungraded && notice.ungraded_after)
         for (let after = String(notice.ungraded_after); ;) {
+          /** @type {Array<{ content_id: string }>} content's rows, read as R41's notice names them */
           const page = this.#rows(`SELECT content_id FROM content WHERE capture_sha=? AND stale=1 AND content_id > ?
                                     ORDER BY content_id LIMIT ?`, notice.capture_sha, after, STALE_PAGE);
           for (const r of page) ids.add(r.content_id);
-          if (page.length < STALE_PAGE) break;
-          after = page[page.length - 1].content_id;
+          const lastRow = page[page.length - 1];
+          if (page.length < STALE_PAGE || !lastRow) break;
+          after = lastRow.content_id;
         }
       if (!ids.size) return { citing: [] };
+      /** @type {CitingLeg[]} */
       const citing = [];
       const list = JSON.stringify([...ids]);
       for (let bid = "", ord = -1; ;) {
+        /** @type {CitingLeg[]} */
         const page = this.#rows(
           `SELECT bundle_id, ord, target_id, content_id FROM inquiry_basis
             WHERE content_id IN (SELECT value FROM json_each(?)) AND (bundle_id > ? OR (bundle_id = ? AND ord > ?))
             ORDER BY bundle_id, ord LIMIT ?`, list, bid, bid, ord, STALE_PAGE);
         citing.push(...page);
-        if (page.length < STALE_PAGE) break;
-        ({ bundle_id: bid, ord } = page[page.length - 1]);
+        const lastRow = page[page.length - 1];
+        if (page.length < STALE_PAGE || !lastRow) break;
+        ({ bundle_id: bid, ord } = lastRow);
       }
       const since = this.#when();
+      /** @type {Array<{ inquiry: string, raised: unknown[] }>} */
       const told = [];
+      /** @type {Raise[] | null} */
       let raises = [];
       for (const id of [...new Set(citing.map((l) => l.bundle_id))]) {
         const r = this.#raise(id, "restaled", since, null);
