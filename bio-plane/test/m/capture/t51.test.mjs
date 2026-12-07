@@ -356,7 +356,9 @@ function heldAtWorld({ gov = governor() } = {}) {
   const f = fresh({ gov });
   member(f.s, "m1"); member(f.s, "m2");
   project(f.s, "PROJ-1", "m1");
-  f.c.provenance = Object.assign(provenance(f.s), {
+  /** the stand-in, as a grade is laid on it @type {object} */
+  const stand = provenance(f.s);
+  f.c.provenance = Object.assign(stand, {
     captureGrade: /** @param {unknown} d */ (d) => ({ grade: "B", route: "direct", determined: true, basis: "measured", why: `fetched ${String(d).slice(0, 4)}` }),
   });
   return { ...f, gov };

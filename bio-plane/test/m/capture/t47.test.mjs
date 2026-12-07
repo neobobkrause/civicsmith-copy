@@ -64,7 +64,9 @@ function heldWorld() {
   /* provenance's grade: one answer per digest, recorded so the row can be compared with it whole */
   /** @type {string[]} */
   const graded = [];
-  f.c.provenance = Object.assign(provenance(s), {
+  /** the stand-in, as a grade is laid on it @type {object} */
+  const stand = provenance(s);
+  f.c.provenance = Object.assign(stand, {
     /** @param {string} d */
     captureGrade(d) {
       graded.push(d);

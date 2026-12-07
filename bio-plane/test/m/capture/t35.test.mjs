@@ -18,7 +18,7 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), { status, head
 /** @param {string} op */
 const storeSilent = (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502);
 /** @param {Promise<Response>} res @returns {Promise<Answered>} */
-const doAnswer = async (res) => { /** @type {unknown} */ let out = null; try { out = JSON.parse(await (await res).text()); } catch { out = null; }
+const doAnswer = async (res) => { /** @type {unknown} */ let out = null; try { out = await (await res).json(); } catch { out = null; }
   if (!(out && typeof out === "object" && "ok" in out && out.ok === true)) return { answered: false };
   /* the envelope this module's own Durable Object answered: decoded here, as the control plane's reader decodes it */
   const result = /** @type {{status?: number, body?: unknown} & {[k: string]: unknown} | undefined} */ ("result" in out ? out.result : undefined);

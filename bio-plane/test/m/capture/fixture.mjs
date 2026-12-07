@@ -187,9 +187,10 @@ export function unreachedGovernor() {
  * @property {(r: unknown) => Promise<{ok: true, signed: true}>} signReceipt
  * @property {(q: {readonly captureSha?: unknown}) => FixtureReceiptsOfCapture} receiptsOfCapture
  * @property {(a: HoldsAsk) => Holds} registerHolds
- * @property {undefined} [captureGrade] never present: the stand-in grades nothing (capture then reads no grade)
- * @property {undefined} [captureGrades] never present
- * @property {undefined} [capturesOf] never present
+ * @property {undefined} [captureGrade] not on the stand-in as made: it grades nothing (capture then reads no grade); a test
+ *   that lays one on states the object it lays it on
+ * @property {undefined} [captureGrades] not on the stand-in as made
+ * @property {undefined} [capturesOf] not on the stand-in as made
  */
 /** What a test sets of the provenance stand-in. @typedef {{readonly registered?: readonly string[] | undefined, readonly acquired?: readonly string[] | undefined}} ProvenanceOptions */
 /** @param {FixtureStorage} s @param {ProvenanceOptions} [options] @returns {FixtureProvenance} */
