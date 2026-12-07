@@ -8,6 +8,7 @@
  *
  * Every arm that admits has its refusing counterpart beside it (K874).
  */
+import { mock } from "node:test";
 import worker from "../src/index.mjs";
 import { READ_TEXT_MAX } from "../src/draft.mjs";
 import { untestedLabel } from "../../bio-plane/src/run-rules/index.mjs";
@@ -163,7 +164,7 @@ function convRunner() {
     /** @type {{[event: string]: Listener[]}} */
     const on = {};
     /** @param {unknown} m */
-    const emit = (m) => setTimeout(() => (on.message || []).forEach((f) => f({ data: JSON.stringify(m) })), 0);
+    const emit = (m) => queueMicrotask(() => (on.message || []).forEach((f) => f({ data: JSON.stringify(m) })));
     /** @type {Frame | null} */
     let first = null;
     let step = 0;
@@ -196,8 +197,9 @@ async function drive(path, body, headers = {}, model = null) {
   const p = plane(), r = convRunner();
   /** @type {ApiCall[]} */
   const api = [];
-  const saved = globalThis.fetch;
-  globalThis.fetch = /** @param {string | URL | Request} url @param {{body?: unknown, headers?: Headers | HeaderList}} [init] */ async (url, init) => {
+  /** The model API's stand-in, recording each call.
+   *  @param {string | URL | Request} url @param {{body?: unknown, headers?: Headers | HeaderList}} [init] @returns {Promise<Response>} */
+  const modelApi = async (url, init) => {
     api.push({ url: String(url), headers: headerListOf(init?.headers), body: String(init?.body ?? "") });
     const b = apiBodyOf(bodyText(init));
     const [name, input] = model ? model(b, api.length)
@@ -207,6 +209,7 @@ async function drive(path, body, headers = {}, model = null) {
     return Response.json({ id: "m", type: "message", role: "assistant", stop_reason: "tool_use",
       content: [{ type: "tool_use", id: `u${api.length}`, name: out[0], input: out[1] }], usage: { input_tokens: 3, output_tokens: 2 } });
   };
+  mock.method(globalThis, "fetch", modelApi);
   /** @type {string[]} */
   const lines = [];
   /** @type {[ConsoleName, typeof console.log][]} */
@@ -220,7 +223,7 @@ async function drive(path, body, headers = {}, model = null) {
     const parsed = text.trim().split("\n").map((l) => { try { return answerOf(l); } catch { return null; } });
     return { status: res.status, text, out: parsed[parsed.length - 1], plane: p.calls, runner: r, api, lines };
   } finally {
-    globalThis.fetch = saved;
+    mock.restoreAll();
     for (const [k, f] of kept) console[k] = f;
   }
 }

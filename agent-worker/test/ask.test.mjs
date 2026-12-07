@@ -6,6 +6,7 @@
  * The plane's own lists are imported from their modules: `answers`' `ASK_SCOPE` (its R1) and `credentials'
  * `AI_GRANT_OPS` (its R28), equal since N580 (K1603, K1609), `rule` included. */
 import { readFileSync } from "node:fs";
+import { mock } from "node:test";
 import worker from "../src/index.mjs";
 import { ASK_OPS, ASK_PLANE_OPS, PLANE_OPS } from "../src/ops.mjs";
 import { AI_GRANT_OPS } from "../../bio-plane/src/credentials/index.mjs";
@@ -215,8 +216,7 @@ function model(script = {}) {
 /** @param {string} path @param {unknown} body @param {{planeCfg?: PlaneCfg, modelScript?: ModelScript, env?: Env}} [opts] @returns {Promise<Drive>} */
 async function drive(path, body, { planeCfg = {}, modelScript = {}, env = {} } = {}) {
   const p = plane(planeCfg), m = model(modelScript);
-  const saved = globalThis.fetch;
-  globalThis.fetch = m.fn;
+  mock.method(globalThis, "fetch", m.fn);
   try {
     const res = await worker.fetch(new Request(`http://agent-worker/${path}`, { method: "POST",
       body: typeof body === "string" ? body : JSON.stringify(body) }), { VERSION: "ask", PLANE: p.binding, ...env });
@@ -226,7 +226,7 @@ async function drive(path, body, { planeCfg = {}, modelScript = {}, env = {} } =
     /** @type {Answer | null} */
     let out = null; if (!lines) try { out = decodeAnswer(text); } catch { out = null; }
     return { status: res.status, type: res.headers.get("content-type"), text, lines, out, plane: p.calls, model: m.calls };
-  } finally { globalThis.fetch = saved; }
+  } finally { mock.restoreAll(); }
 }
 /** @param {{[field: string]: unknown}} [extra] @param {{planeCfg?: PlaneCfg, modelScript?: ModelScript, env?: Env}} [opts] */
 const ask = (extra = {}, opts) => drive("ask", { question: "Who held the seat in March?", grant: GRANT, account: ACCOUNT, ...extra }, opts);
@@ -293,7 +293,7 @@ section("R54 · interpret, read through the grant, compose, check, and return on
     r.plane.map((x) => x.op), ["askceiling", "agentpack", "eventsfor", "askusage", "askusage", "askcheck"]);
   t("R54: every plane call went under the grant and nothing else", [...new Set(r.plane.map((x) => x.token))], [GRANT]);
   t("R54: it writes no run row and no observation: no run op was called",
-    r.plane.filter((x) => PLANE_OPS_BY_NAME[String(x.op)] && !holds(["agentpack", "search", "meaningrows", "standard", "profiles"], x.op)).map((x) => x.op), []);
+    r.plane.filter((x) => PLANE_OPS_BY_NAME[String(x.op)] &&!holds(["agentpack", "search", "meaningrows", "standard", "profiles"], x.op)).map((x) => x.op), []);
   const usage = r.plane.filter((x) => x.op === "askusage").map((x) => x.body);
   /* agent-model R6: on the API-key path each request answered counts one call, so each conversation's `calls` is the
      number of requests the model API received for it (reading's offer `done_reading`, composing's `answer`). */
@@ -427,7 +427,7 @@ section("R58, R36 · a run's model half: turns through agent-model, usage report
       /** @type {{message?: Listener[], close?: Listener[], error?: Listener[]}} */
       const on = {};
       /** @param {unknown} m */
-      const emit = (m) => setTimeout(() => (on.message || []).forEach((f) => f({ data: JSON.stringify(m) })), 0);
+      const emit = (m) => queueMicrotask(() => (on.message || []).forEach((f) => f({ data: JSON.stringify(m) })));
       const ws = {
         accept() {}, close() {},
         /** @param {"message" | "close" | "error"} type @param {Listener} fn */
@@ -457,8 +457,9 @@ section("R58, R36 · a run's model half: turns through agent-model, usage report
   /** @param {number | null} numTurns */
   const subRun = async (numTurns) => {
     const runner = fakeRunner(numTurns);
+    const { REMOTE, CHECKS } = remoteBindings(runner);
     const d = await drive("run", { run_id: "RUN-A", store: "scratch", credential: AIK, account: SIGNIN },
-                          { env: { ...remoteBindings(runner) } });
+                          { env: { REMOTE, CHECKS } });
     TRANSCRIPTS.push(d);
     return { d, runner, entries: d.plane.filter((x) => x.op === "airuntick").flatMap((x) => tickUsage(x.body)) };
   };

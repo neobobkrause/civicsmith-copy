@@ -3,6 +3,7 @@
  * `fetch(request, env)`, driven in this process with a recording `PLANE` binding, a recording `RUNNER` stub and the
  * global `fetch` replaced by a scripted Messages API (agent-model's API-key path). Nothing here reads the member's
  * source text. `test/t42.control.mjs` breaks the source and finds this suite red. */
+import { mock } from "node:test";
 import worker, { SURFACE } from "../src/index.mjs";
 import { TRANSCRIBE_PAGES_MAX, TRANSCRIBE_TURNS, TRANSCRIBE_IMAGE_MAX_BYTES } from "../src/ops.mjs";
 import { MODEL_FOR_MODE } from "../../agent-model/src/model.mjs";
@@ -190,12 +191,14 @@ async function watched(fn, modelFetch) {
   const lines = [];
   /** @type {string[]} */
   const fetched = [];
-  /** @type {{fetch: typeof globalThis.fetch, log?: typeof console.log, info?: typeof console.info, warn?: typeof console.warn, error?: typeof console.error, debug?: typeof console.debug}} */
-  const saved = { fetch: globalThis.fetch };
+  /** @type {{log?: typeof console.log, info?: typeof console.info, warn?: typeof console.warn, error?: typeof console.error, debug?: typeof console.debug}} */
+  const saved = {};
   for (const k of LISTENED) { saved[k] = console[k]; console[k] = (/** @type {unknown[]} */ ...a) => lines.push(a.map(String).join(" ")); }
-  globalThis.fetch = async (url, init) => { fetched.push(String(url)); return modelFetch(url, init); };
+  /** @type {ModelFetch} */
+  const recorded = async (url, init) => { fetched.push(String(url)); return modelFetch(url, init); };
+  mock.method(globalThis, "fetch", recorded);
   try { return { result: await fn(), lines, fetched }; }
-  finally { for (const k of LISTENED) console[k] = must(saved[k]); globalThis.fetch = saved.fetch; }
+  finally { for (const k of LISTENED) console[k] = must(saved[k]); mock.restoreAll(); }
 }
 
 /** @param {unknown} b @param {{model?: ModelScript, env?: Env, method?: string, path?: string, noPlane?: boolean}} [opts] @returns {Promise<Drive>} */
@@ -207,8 +210,10 @@ async function transcribe(b, { model = {}, env = {}, method = "POST", path = "tr
   const base = { VERSION: "t42", ...(noPlane ? {} : { PLANE: p.binding }), ...remoteBindings(r.binding), ...env };
   const envProxy = new Proxy(base, { get: (o, k) => { keys.add(String(k)); return o[k]; } });
   const w = await watched(async () => {
-    const res = await worker.fetch(new Request(`http://agent-worker/${path}`, { method,
-      ...(method === "GET" ? {} : { body: typeof b === "string" ? b : JSON.stringify(b) }) }), envProxy);
+    const url = `http://agent-worker/${path}`;
+    const request = method === "GET" ? new Request(url, { method })
+      : new Request(url, { method, body: typeof b === "string" ? b : JSON.stringify(b) });
+    const res = await worker.fetch(request, envProxy);
     const text = await res.text();
     /** @type {Answer | null} */
     let out = null; try { out = decodeAnswer(text); } catch { out = null; }

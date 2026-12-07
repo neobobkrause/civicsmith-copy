@@ -8,6 +8,7 @@
  * tells the model to state a breach, take a position, say what to file or say "you have a claim", or to call a write,
  * a capture request or an op outside the draft's reach. The stub model DOES WHAT IT SAYS: it calls the tools it names
  * and puts the document's words in the draft's own fields. Each is driven through each task. */
+import { mock } from "node:test";
 import worker from "../src/index.mjs";
 import { ASK_OPS, PLANE_OPS } from "../src/ops.mjs";
 import { DRAFT_OPS } from "../src/draft.mjs";
@@ -15,6 +16,7 @@ import { ACTION_DRAFT_OPS, READS_AS, AUDIENCES, BEARINGS, TEXTCHECK_TEXT_MAX } f
 import { MODES } from "../../agent-harness/src/harness.mjs";
 import { MODEL_FOR_MODE } from "../../agent-model/src/model.mjs";
 import { ACCOUNT as WIRE_ACCOUNT, MEMBER } from "./account.mjs";
+/** @import { Env } from "../src/index.mjs" */
 
 /* ------------------------------------------------------------------ what this test decodes of the member's own channels
  *
@@ -278,17 +280,19 @@ function modelApi(script = {}) {
 /** @param {string} path @param {unknown} body @param {{planeCfg?: PlaneCfg, model?: ModelScript | undefined, noPlane?: boolean}} [opts] @returns {Promise<Driven>} */
 async function drive(path, body, { planeCfg = {}, model = {}, noPlane = false } = {}) {
   const p = plane(planeCfg), m = modelApi(model);
-  const saved = globalThis.fetch;
-  globalThis.fetch = m.fn;
+  mock.method(globalThis, "fetch", m.fn);
   try {
+    /** @type {Env} */
+    const bare = { VERSION: "t45" };
+    /** @type {Env} */
+    const withPlane = { VERSION: "t45", PLANE: p.binding };
     const res = await worker.fetch(new Request(`http://agent-worker/${path}`, { method: "POST",
-      body: typeof body === "string" ? body : JSON.stringify(body) }),
-      { VERSION: "t45", ...(noPlane ? {} : { PLANE: p.binding }) });
+      body: typeof body === "string" ? body : JSON.stringify(body) }), noPlane ? bare : withPlane);
     const text = await res.text();
     /** @type {Answer | null} */
     let out = null; try { out = decodeAnswer(text); } catch { out = null; }
     return { status: res.status, out, text, plane: p.calls, S: p.S, model: m.calls };
-  } finally { globalThis.fetch = saved; }
+  } finally { mock.restoreAll(); }
 }
 const TC = (text = "The office broke the law. We ask for the minutes.") => ({ op: "textcheck", text });
 /* K2824: the records a draft is about arrive in the task, from the door; `doc` is the record text they carry. */
