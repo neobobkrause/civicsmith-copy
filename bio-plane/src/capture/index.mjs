@@ -734,9 +734,6 @@ function thrownWords(e) {
  *  @typedef {{archive: HeldArchiveSummary, files: HeldShownFile[], files_total: number, files_truncated: boolean}
  *          | {archive: {sha256: string | null, grouping: null}, files: null, files_basis: string}} HeldGrouped */
 /** `#pageAnswers`' answer for one row. @typedef {{eligibility: HeldEligibility, grouped: HeldGrouped | null}} HeldPageAnswer */
-/** What capture reads of a registered reader's answer (R78, R83), whichever slot it came from: a promise is told by its `then`.
- *  @typedef {{readonly then?: unknown, readonly eligible?: unknown, readonly class?: unknown, readonly reason?: unknown,
- *             readonly questions?: CapturedForQuestion[] | null} | null | undefined} HeldReaderAnswer */
 /** R83: one question a document was captured for, as this module keeps it. @typedef {{question: string, asker: string | null, title: string | null, visible: boolean, waiting: boolean}} HeldQuestion */
 /** R83: the questions one document was captured for, or why they are not known. @typedef {{questions: HeldQuestion[]} | {questions: null, basis: string}} HeldQuestionsRead */
 /** R77, R79: what a viewer is shown of a list of questions.
@@ -3531,6 +3528,12 @@ export class Capture {
     return null;
   }
 
+  /* R78, R83: whether a registered reader answered a promise, told by its `then` (a value that is no object, or has none, is not). */
+  /** @param {ExaminationAnswer | CapturedForAnswer | PromiseLike<ExaminationAnswer>} v @returns {boolean} */
+  static #thenable(v) {
+    return !!v && (typeof v === "object" || typeof v === "function") && "then" in v && typeof v.then === "function";
+  }
+
   /* R78, R91: one document's batch eligibility, by the registered examination (`ratification` R34): `eligible: true`, or
      false with the class it fails first and that class's reason; with none registered, or one that fails, answers
      neither, or does not answer within the page's wait (`wait`), `eligible: null`, stated undetermined with a basis
@@ -3548,20 +3551,21 @@ export class Capture {
       return a;
     };
     if (wait.over()) return tooLate();
-    /** @type {HeldReaderAnswer | typeof TOO_LATE} */
+    /** @type {unknown} */
     let v;
     try {
-      /** @type {HeldReaderAnswer} */
       const asked = reader.fn(bundleId);
-      if (asked && typeof asked.then === "function") {
+      if (Capture.#thenable(asked)) {
         Promise.resolve(asked).catch(() => {});
         v = await wait.within(asked);
         if (v === TOO_LATE) return tooLate();
       } else v = asked;
     } catch { v = null; }
-    if (v && v.eligible === true) return { eligible: true };
-    if (v && v.eligible === false && typeof v.class === "string" && v.class)
-      return { eligible: false, class: v.class, reason: typeof v.reason === "string" ? v.reason : null };
+    if (v && (typeof v === "object" || typeof v === "function") && "eligible" in v) {
+      if (v.eligible === true) return { eligible: true };
+      if (v.eligible === false && "class" in v && typeof v.class === "string" && v.class)
+        return { eligible: false, class: v.class, reason: "reason" in v && typeof v.reason === "string" ? v.reason : null };
+    }
     return undetermined(say("capture.undetermined.examination_did_answer_document", { module: reader.module }));
   }
 
@@ -3596,11 +3600,11 @@ export class Capture {
                                                ORDER BY question, asker`, JSON.stringify(captures)).flatMap((r) => (typeof r.question === "string" && typeof r.asker === "string" ? [{ question: r.question, asker: r.asker }] : [])) : [];
       } catch { asks = []; }
     }
-    /** @type {HeldReaderAnswer} */
+    /** @type {ExaminationAnswer | CapturedForAnswer | PromiseLike<ExaminationAnswer>} */
     let v;
     try { v = reader.fn({ document: bundleId, viewer, captures, asks }); } catch { return silent; }
-    if (v && typeof v.then === "function") { Promise.resolve(v).catch(() => {}); return silent; }
-    const list = v && typeof v === "object" ? v.questions : null;
+    if (Capture.#thenable(v)) { Promise.resolve(v).catch(() => {}); return silent; }
+    const list = v && typeof v === "object" && "questions" in v ? v.questions : null;
     /** @param {unknown} x @returns {string | null} */
     const str = (x) => (typeof x === "string" && x ? x : null);
     if (!Array.isArray(list) || !list.every((q) => q && typeof q === "object" && str(q.question)
