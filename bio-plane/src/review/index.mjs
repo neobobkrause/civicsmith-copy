@@ -521,8 +521,7 @@ function sectionOf(text, heading) {
  *  @returns {{text: string, statement: string | null, falsifier: string | null, concluded: boolean}} */
 function findingWords(content) {
   const raw = String(content ?? "");
-  let parsed = null;
-  try { parsed = parseFrontmatter(raw); } catch { parsed = null; }
+  const parsed = (() => { try { return parseFrontmatter(raw); } catch { return null; } })();
   /** @param {string} t */
   const laid = (t) => /^## /m.test(t);
   const data = parsed ? parsed.data : null;
@@ -631,18 +630,18 @@ export class Review {
         if (z) return z;
       }
     } catch { /* fall through to the profiles */ }
-    let ids = null;
-    try { ids = this.record.getSetting("jurisdiction_profiles"); } catch { ids = null; }
+    const ids = (() => { try { return this.record.getSetting("jurisdiction_profiles"); } catch { return null; } })();
     if (!Array.isArray(ids) || !ids.length) return null;
     try {
       if (lf && typeof lf.factStatus === "function") {
-        const zones = new Set();
+        /** @type {Set<string>} */
+        const zones = new Set([]);
         for (const id of ids) {
           const r = typeof id === "string" ? lf.factStatus({ path: `${id}/time_zone` }) : null;
           const z = r && r.ok !== false && r.governs ? ok(r.governs.value) : null;
           if (z) zones.add(z);
         }
-        if (zones.size === 1) return [...zones][0];
+        if (zones.size === 1) return [...zones][0] ?? null;
         if (zones.size > 1) return null;
       }
     } catch { /* fall through to the profiles */ }
@@ -663,6 +662,7 @@ export class Review {
    *  @returns {{statement: string, falsifier: string | null} | null} */
   #recorded(id, state, project, viewer) {
     if (!project) return null;
+    /** @type {CaseConclusion | null | undefined} */
     let c = null;
     try { c = this.ratification.caseConclusionFor(project, id, viewer, state); } catch { return null; }
     if (!c || c.state !== "concluded" || c.relationship !== "project") return null;
@@ -914,7 +914,8 @@ export class Review {
       const held = this.#params(existing.params);
       for (const k of REVIEW_DRAFT_FIELDS) if (k in held) { const v = held[k]; if (v !== undefined) params[k] = v; }
     }
-    const sent = new Set();
+    /** @type {Set<string>} */
+    const sent = new Set([]);
     for (const k of REVIEW_DRAFT_FIELDS) {
       if (rest[k] === undefined) continue;
       sent.add(k);
@@ -1389,14 +1390,14 @@ export class Review {
                                  WHERE g.revoked_at IS NULL AND d.project_id IN (${q})`, ...part));
       const cases = [...new Set(grants.map((g) => g.draft_case).filter(Boolean))];
       /** @type {Map<Cell, number>} */
-      const top = new Map();
+      const top = new Map([]);
       for (let j = 0; j < cases.length; j += CHUNK) {
         const cq = cases.slice(j, j + CHUNK).map(() => "?").join(",");
         for (const r of this.#rows(`SELECT case_id, MAX(edition) AS m FROM published_cases WHERE case_id IN (${cq}) GROUP BY case_id`,
                                    ...cases.slice(j, j + CHUNK))) top.set(r.case_id, Number(r.m));
       }
       /** @type {Map<string, {issued_at: string, project: string}>} */
-      const drafts = new Map();
+      const drafts = new Map([]);
       for (const g of grants) {
         if (this.#lapsed(g.until, now)) continue;
         /* R8's identity: the draft's case now (highest published edition plus one; edition 1 for none) against the bound one */

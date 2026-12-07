@@ -277,7 +277,7 @@ export function world({ now = NOW, injectClock = true, localFacts = undefined, c
     },
     /** A project: `owners` joined with the owner flag (in order), `joined`, `invited` and `leaving` participants. */
     /** @param {string} id @param {{owners?: string[], joined?: string[], invited?: string[], leaving?: string[],
-     *    bar?: {capture: number, connection: number} | null}} [opts] */
+     *    bar?: {capture: string | null, connection: string | null} | null}} [opts] */
     project(id, { owners = [], joined = [], invited = [], leaving = [], bar = null } = {}) {
       const md = ["---", "object_type: project", `title: "${id}"`,
                   ...(bar ? ["required_strength:", `  capture: ${bar.capture}`, `  connection: ${bar.connection}`] : []),
