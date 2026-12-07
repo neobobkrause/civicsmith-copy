@@ -17,6 +17,9 @@ import { okOf, resultOf } from "./fixture.mjs";
 /** @import { Bucket } from "./fixture.mjs" */
 /** @import { DoorHelpers } from "../../../src/public-read/door.mjs" */
 /** @import { PublishedPlane } from "../../../src/publication/worker.mjs" */
+/** A value past its stated kind, read as it is: a stand-in's reply whose status is the store's body's own, not the number
+ *  `DoorUnanswered` states, its kind left unstated (ARCH: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 /** A test world (publication's, with this module on it). @typedef {ReturnType<typeof world>} World */
 /** The Worker's environment as these tests hand it. @typedef {{PUBLISHED?: Bucket}} Env */
 /** A route's query, each parameter set on its address. @typedef {{[param: string]: unknown}} Query */
@@ -40,7 +43,7 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), { status, head
 /** @type {PublishedPlane & DoorHelpers} */
 const HELPERS = {
   json, STORE_SILENT_REASON: "STORE_DID_NOT_ANSWER", STORE_SILENT_DETAIL: "silent", PUBLISHED_STORE: "bio",
-  doAnswer: async (res) => {
+  doAnswer: unstated(async (res) => {
     /** @type {unknown} */
     let out = null;
     try { out = await (await res).json(); } catch { out = null; }
@@ -49,7 +52,7 @@ const HELPERS = {
     const status = body && "status" in body ? body.status : undefined;
     return body && okOf(body) === false && status && Number(status) < 500
       ? { answered: false, refused: true, reply: { body, status } } : { answered: false };
-  },
+  }),
   storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502),
   storeRefusal: (out) => {
     /* as reading a member of nothing, a TypeError where the refusal carries no reply */
@@ -435,7 +438,9 @@ test("R30 (T46) the credit page is the same bytes for every group's Civicsmith a
   /** @type {string[]} */
   const noBodies = [];
   const bodies = new Set(noBodies);
-  for (const w of worlds) for (const q of [{}, { token: "t" }, { viewer: "olive" }, { case: CASE }]) {
+  /** @type {{[param: string]: string}[]} */
+  const queries = [{}, { token: "t" }, { viewer: "olive" }, { case: CASE }];
+  for (const w of worlds) for (const q of queries) {
     const r = await creditOf(w, q);
     assert.equal(r.status, 200);
     bodies.add(r.text);

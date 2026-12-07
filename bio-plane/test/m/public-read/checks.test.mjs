@@ -16,6 +16,9 @@ import { CONTAINER_MAX_BYTES } from "../../../src/container.mjs";
 
 /** @import { CheckRow } from "../../../src/public-read/checks.mjs" */
 /** @import { Bucket, Query } from "./fixture.mjs" */
+/** A value past its stated kind, read as it is: a test's deliberately malformed value (a broken stand-in, a null where a
+ *  kind is stated), its kind left unstated (ARCH: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** A refusal this module answers, decoded from its own bytes (R2), as `seen` reads it.
  *  @typedef {{ok: unknown, reason: string, code: unknown, check: unknown, translation: unknown}} RefusalRead */
@@ -192,7 +195,7 @@ test("R17 every refusal the module answers with one of these codes, at every sit
   /* C-98.10: an unregistered public read, at the store op and through the door (R18) */
   seen(w.read("publicread", { name: "nosuchread" }), "publicread PUBLIC_READ_NOT_REGISTERED");
   const nr = await publicReadDoorOp("publicread", new URL("https://plane/?op=publicread&name=nosuchread"), env, stubOf(w),
-    { json, storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502), storeRefusal: () => null,
+    { json, storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502), storeRefusal: unstated(() => null),
       requiredArgument: () => ({}), doAnswer: async (res) => {
         const out = await (await res).json();
         /* as reading `.result` of nothing: a TypeError where the reply's body is null */

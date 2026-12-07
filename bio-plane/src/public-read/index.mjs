@@ -80,10 +80,13 @@ import { PUBLIC_READ_NAME, PUBLIC_READ_PARAM, PUBLIC_READ_OWN_OPS, PUBLIC_READ_R
  * @property {PublicReadStorage} [storage] default: the host's
  * @property {Publication} [publication] default: `publicationOf(host)`
  * @property {Docket} [docket] default: `docketOf(host)`
- * @property {RecordCore | (() => RecordCore | null) | null} [record] default: `recordOf(host)`, reached at the read
- * @property {ProjectRoster | (() => ProjectRoster | null) | null} [roster] default: `projectRosterOf(host)`, reached at the read
- * @property {Membership | (() => Membership | null) | null} [members] default: `membershipOf(host)`, reached at the read
+ * @property {RecordSource | (() => RecordSource | null) | null} [record] default: `recordOf(host)`, reached at the read
+ * @property {RosterSource | (() => RosterSource | null) | null} [roster] default: `projectRosterOf(host)`, reached at the read
+ * @property {MembersSource | (() => MembersSource | null) | null} [members] default: `membershipOf(host)`, reached at the read
  */
+/** R34: what this module reads of `record-core`: its `getSetting` alone (a caller may hand a stand-in). @typedef {Pick<RecordCore, "getSetting">} RecordSource */
+/** R36: what this module reads of `project-roster`: its `projectStake` alone. @typedef {Pick<ProjectRoster, "projectStake">} RosterSource */
+/** R41: what this module reads of `membership`: its `memberFacts` alone. @typedef {Pick<Membership, "memberFacts">} MembersSource */
 /** R3, R19: a signed document's front matter and body. @typedef {{fm: FrontMap, body: string}} SignedParts */
 /**
  * R28: what `#editionItems` reads of `publication`'s state of an edition (its R53): the signed document and each
@@ -355,8 +358,8 @@ function withholdChains(withheld, manifest) {
   }
 }
 /* R21: the fixed address a case's docket is served at (its feed's is `op=docketfeed&case=`). */
-/** @param {string} caseId @returns {string} */
-export const docketAddress = (caseId) => `op=docketpublic&case=${encodeURIComponent(caseId)}`;
+/** @param {SqlValue} caseId a case's id as its row holds it @returns {string} */
+export const docketAddress = (caseId) => `op=docketpublic&case=${encodeURIComponent(`${caseId}`)}`;
 /** @type {string} */
 export const LENS_NO_DOCUMENT_SENTENCE = word("public-read.signed_case_document");
 
@@ -521,9 +524,9 @@ export const GROUP_FIELDS_CURRENT_SENTENCE = word("public-read.group_public_iden
  * @property {PublicReadStorage} storage
  * @property {Publication} publication
  * @property {Docket} docket
- * @property {RecordCore | (() => RecordCore | null) | null} [record]
- * @property {ProjectRoster | (() => ProjectRoster | null) | null} [roster]
- * @property {Membership | (() => Membership | null) | null} [members]
+ * @property {RecordSource | (() => RecordSource | null) | null} [record]
+ * @property {RosterSource | (() => RosterSource | null) | null} [roster]
+ * @property {MembersSource | (() => MembersSource | null) | null} [members]
  */
 
 export class PublicRead {
@@ -535,14 +538,16 @@ export class PublicRead {
   #originalsByEdition = new Map([]); // R23 (T38): `case NUL edition` -> the originals of the material its signed document states as carried by copy
   /** @type {GroupIdentitySource | null} */
   #groupIdentity = null; // R34: {identity}, filled once
-  /** @type {() => RecordCore | null} */
+  /** @type {() => RecordSource | null} */
   #record; // R34: () => record-core, reached at the read
-  /** @type {() => ProjectRoster | null} */
+  /** @type {() => RosterSource | null} */
   #roster; // R36: () => project-roster, reached at the read
-  /** @type {() => Membership | null} */
+  /** @type {() => MembersSource | null} */
   #members; // R41: () => membership, reached at the read
 
-  /** @param {PublicReadParts} parts */
+  /* `parts`, what `PublicReadParts` names, stays unstated under ARCH's "A conversion leaves unstated what a provider cannot
+     yet take": its `= {}` default (no parts: a TypeError at `storage.sql`) is behaviour, which that kind does not take, and
+     a test hands stand-ins for `publication` and `docket` that are not their classes. */
   constructor({ storage, publication, docket, record = null, roster = null, members = null } = {}) {
     /** @type {SqlHandle} the storage's SQL, over `publication`'s tables */
     this.sql = storage.sql;

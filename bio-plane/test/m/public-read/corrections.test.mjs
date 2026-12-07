@@ -5,6 +5,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { publishedSix, docketOn } from "./fixture.mjs";
 /** @import { PlacedEntry, DocketStandIn, DocketPublicArg } from "./fixture.mjs" */
+/** A value past its stated kind, read as it is: a test's deliberately malformed value (a broken stand-in, a null where a
+ *  kind is stated), its kind left unstated (ARCH: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 const CASE = "CASE-2026-0001";
 /* the edition is published 2026-09-28 (the fixture's instant) */
@@ -62,7 +65,7 @@ test("R37 a docket that cannot be read answers undetermined: true and never coun
                              ["null", async () => null], ["not ok", async () => ({ ok: false })],
                              ["no entries", async () => ({ ok: true, entries: "x" })]];
   for (const [label, fn] of answers) {
-    const { w } = worldWith([], { docket: broken(fn) });
+    const { w } = worldWith([], { docket: unstated(broken(fn)) });
     const op = await w.readOp("publishedcase", { id: CASE });
     assert.equal(op.ok, true, label);
     assert.deepEqual(op.corrections, unread, label);

@@ -27,6 +27,7 @@ import { CASE_FILE_FORMAT, CASE_FILE_FORMATS_ACCEPTED, CASE_FILE_MANIFEST_PATH, 
          calculationFileText, provOf } from "../case-grammar/index.mjs";
 import * as grammar from "../case-grammar/index.mjs";
 import { CONTAINER_MAX_BYTES } from "../container.mjs";
+/** @import { SqlValue } from "../record-core/index.mjs" */
 
 /**
  * One call's outcome in a window (`inWindow`): its answer, or what it threw.
@@ -80,7 +81,7 @@ import { CONTAINER_MAX_BYTES } from "../container.mjs";
  * @typedef {Object} CaseFileState
  * @property {string} state one of `CASEFILE_PUBLIC_STATES`
  * @property {string | null} code one of `CASEFILE_CODES`, or null
- * @property {string | null} attempted_at
+ * @property {SqlValue} attempted_at as the ledger holds it
  * @property {number} attempts
  */
 /**
@@ -90,7 +91,7 @@ import { CONTAINER_MAX_BYTES } from "../container.mjs";
  * @property {unknown} [manifest_sha] the manifest's hash it records, if any
  * @property {unknown} [state] `casefile_state`
  * @property {unknown} [attempts] `casefile_attempts`; anything that is no number is none
- * @property {string | null} [attempted_at] `casefile_attempted_at`
+ * @property {SqlValue} [attempted_at] `casefile_attempted_at`, as its row holds it
  * @property {unknown} [why] `casefile_why`, as JSON text or as read
  */
 
@@ -498,7 +499,7 @@ export function caseFileStateOf({ complete, manifest_sha = null, state = null, a
   if (state === "stopped") return out("stopped", codeOf(parsed));
   if (state === "failed") return out("retrying", codeOf(parsed));
   if (state === "building") {
-    const t = Date.parse(attempted_at ?? "");
+    const t = Date.parse(`${attempted_at ?? ""}`);
     return out("being_prepared", Number.isFinite(t) && now - t > CASEFILE_BUILDING_STALE_MS ? "INTERRUPTED" : null);
   }
   if (state === "built" || (state == null && manifest_sha)) return out("built", null);

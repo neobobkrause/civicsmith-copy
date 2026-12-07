@@ -16,6 +16,7 @@
  * SHA-256. */
 
 import { word } from "../setup-words/index.mjs";
+/** @import { SqlValue } from "../record-core/index.mjs" */
 
 /**
  * One stamp as served (R28): its effect, the parts it names, when it was stamped, and its docket entry. `stamped_at`,
@@ -36,7 +37,7 @@ import { word } from "../setup-words/index.mjs";
  * @property {boolean} whole true when the edition as a whole is withheld
  * @property {Map<string, ServedOrder[]>} withheld each item's hash withheld, with the orders that withhold it
  */
-/** The fixed address a case's docket is served at (R21). @typedef {(caseId: string) => string} DocketAddress */
+/** The fixed address a case's docket is served at (R21). @typedef {(caseId: SqlValue) => string} DocketAddress */
 
 /* R28: the sentence stated wherever withheld bytes would have appeared. */
 /** @type {string} */
@@ -61,7 +62,7 @@ const membersOf = (v) => {
  *  linked as `docket`'s withdrawal entry is (R20): its `seq`, the docket's id for it (`<case>#<seq>`), its digest where
  *  the stamp carries one, and the fixed address the case's docket is served at (R21). `entry` may be the entry's seq,
  *  its id, or an object carrying either.
- *  @param {string} caseId
+ *  @param {SqlValue} caseId the case's id as its row holds it
  *  @param {unknown} stamp a stamp as `publication.stampsOf` answers it; anything else names nothing
  *  @param {DocketAddress} docketAddress
  *  @returns {ServedOrder} */
@@ -93,7 +94,7 @@ export function orderOf(caseId, stamp, docketAddress) {
 /** R28: what an edition's stamps withhold, over its `items` (`[{sha256, paths: [...]}]`). Answers
  *  `{orders, whole, withheld: Map<sha256, order[]>}`: `orders` every stamp as served (`orderOf`), `whole` true when the
  *  edition as a whole is withheld, `withheld` each item's hash withheld, with the orders that withhold it.
- *  @param {string} caseId
+ *  @param {SqlValue} caseId the case's id as its row holds it
  *  @param {unknown} stamps the edition's stamps in order; anything but a list is none
  *  @param {unknown} items the edition's items; anything but a list is none, and an item with no string `sha256` is skipped
  *  @param {DocketAddress} docketAddress
