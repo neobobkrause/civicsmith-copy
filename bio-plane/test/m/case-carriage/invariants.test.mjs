@@ -9,6 +9,7 @@ import { caseCarriageOf, CASE_CARRIAGE_EXEMPT, CASE_CARRIAGE_CHECKS, CASE_CARRIA
 
 const DOC = "INFO-2026-0001-minutes", CASE = "CASE-2026-0001";
 const KEPT = ["published_material_texts", "published_case_materials"];
+/** A `materials:` row. @param {string} ref @param {unknown} s its digest, as the test holds it @param {string} [kind] */
 const row = (ref, s, kind = "document") => ({ ref, kind, sha: s, text_sha: null, origin: null, archived_copy: null,
                                               included: true, rests_under: "load_bearing" });
 
@@ -22,10 +23,11 @@ test("R6 published_material_texts and published_case_materials are declared exem
      refusal's shape with its row (record-core R80, C-102.27; N554), naming this module as the holder */
   for (const t of KEPT) {
     const r = w.record.declarePurge(`probe-${t}`, [t]);
-    assert.deepEqual({ ok: r.ok, reason: r.reason, code: r.code, check: r.check, table: r.table, module: r.module, declaredBy: r.declaredBy },
+    /* a pass has none of a refusal's fields: it fails on `ok` as before */
+    assert.deepEqual(r.ok ? { ok: r.ok } : { ok: r.ok, reason: r.reason, code: r.code, check: r.check, table: r.table, module: r.module, declaredBy: r.declaredBy },
                      { ok: false, reason: "TABLE_DECLARED", code: "TABLE_DECLARED", check: "C-102.27", table: t, module: `probe-${t}`,
                        declaredBy: "case-carriage" });
-    assert.ok(typeof r.translation === "string" && r.translation && typeof r.detail === "string" && r.detail.includes(t), JSON.stringify(r));
+    assert.ok(!r.ok && typeof r.translation === "string" && r.translation && typeof r.detail === "string" && r.detail.includes(t), JSON.stringify(r));
   }
   const docSha = w.doc(DOC);
   const obs = w.observe("ann");
@@ -57,9 +59,13 @@ test("R6 content-addressed and append-only: a held text or an edition's list is 
                                           [1, "2026-10-01T00:00:00Z", []], [2, "2026-10-02T00:00:00Z", [row(DOC, docSha)]]])
     w.cc.holdMaterials(caseFm({ materials }), { caseId: CASE, edition, at });
   const now = w.snapshot();
-  const texts = JSON.parse(now.published_material_texts), lists = JSON.parse(now.published_case_materials);
-  for (const r of JSON.parse(kept.published_material_texts)) assert.deepEqual(texts.find((x) => x.sha256 === r.sha256), r, "not rewritten");
-  for (const r of JSON.parse(kept.published_case_materials))
+  /* this module's own two tables, read back as the snapshot wrote them (a table missing throws, as before) */
+  const texts = /** @type {{sha256?: unknown}[]} */ (JSON.parse(now.published_material_texts ?? ""));
+  const lists = /** @type {{case_id?: unknown, edition?: unknown, ord?: unknown}[]} */ (JSON.parse(now.published_case_materials ?? ""));
+  const keptTexts = /** @type {{sha256?: unknown}[]} */ (JSON.parse(kept.published_material_texts ?? ""));
+  const keptLists = /** @type {{case_id?: unknown, edition?: unknown, ord?: unknown}[]} */ (JSON.parse(kept.published_case_materials ?? ""));
+  for (const r of keptTexts) assert.deepEqual(texts.find((x) => x.sha256 === r.sha256), r, "not rewritten");
+  for (const r of keptLists)
     assert.deepEqual(lists.find((x) => x.case_id === r.case_id && x.edition === r.edition && x.ord === r.ord), r, "not rewritten");
   assert.deepEqual(w.cc.heldMaterialsOf(CASE, 1), [{ sha: docSha, held: "inline" }]);
 });
