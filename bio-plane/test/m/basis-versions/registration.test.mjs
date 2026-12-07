@@ -5,7 +5,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { registerBasisVersionGrammar, basisVersionsOf } from "../../../src/basis-versions/index.mjs";
 import { world } from "./fixture.mjs";
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 
+/** Each registered grammar as `[module, ids]`. @param {RecordCore} record @returns {[string, string[]][]} */
 const slots = (record) => record.grammars().map((g) => [g.module, [...g.ids]]);
 
 test("R6: the module's factory registers the version grammar once at start, as `basis-versions`, after inquiry-grammar's", () => {
