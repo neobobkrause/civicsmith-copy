@@ -6,27 +6,24 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, inquiryMd, V } from "./fixture.mjs";
 import { occurrencesOf } from "../duties/fixtures.mjs";
-/** @import { World } from "./fixture.mjs" */
-/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
+/** @import { World, Promoted, CheckFinding } from "./fixture.mjs" */
 /** @import { OccurrencesAnswer } from "../../../src/duties/index.mjs" */
 
 /** `v`, which reading a member of would throw on if missing; a missing one fails here.
  *  @template T @param {T | null | undefined} v @returns {T} */
 const present = (v) => { if (v === null || v === undefined) assert.fail("missing"); return v; };
 /** A leg as `inquiryMd` writes it. @typedef {{target: string, grade?: string, grade_axis?: string, grade_source?: string, author?: string, date?: string}} LegGiven */
-/** A finding of this module's own basis check, as its refusal carries it back through the promotion.
- *  @typedef {{code?: string, check?: string, detail?: string}} BasisFinding */
-/** The findings of `r`, a refusal this module's own step made (its own channel, decoded here); none when it names none.
- *  @param {PromoteAnswer} r @returns {BasisFinding[]} */
-const findingsOf = (r) => /** @type {BasisFinding[]} decodes this module's own step refusal */ (("findings" in r ? r.findings : undefined) || []);
-/** The first finding of `r`; none fails here, where reading it would throw. @param {PromoteAnswer} r */
+/** The findings of `r`, a refusal this module's own step made; none when it names none.
+ *  @param {Promoted} r @returns {CheckFinding[]} */
+const findingsOf = (r) => r.findings || [];
+/** The first finding of `r`; none fails here, where reading it would throw. @param {Promoted} r */
 const firstFinding = (r) => present(findingsOf(r)[0]);
 
 const Q = "INQ-2026-0801-q";
 const setup = () => { const w = world({ standards: true }); w.member("alice"); w.member("bob"); return w; };
 /** @param {World} w @param {LegGiven} l @param {object} [extra] */
 const leg = (w, l, extra = {}) => w.promote(Q, inquiryMd(Q, { legs: [l], ...extra }), null, { author: V("alice") });
-/** @param {PromoteAnswer} r */
+/** @param {Promoted} r */
 const codes = (r) => findingsOf(r).map((x) => x.code);
 
 test("R4 R11 a held standard is a leg target, listed in references[]; one the record does not hold is refused as an unknown target (a standard is outside every project, so every member reads it, standards R5)", () => {
@@ -34,7 +31,7 @@ test("R4 R11 a held standard is a leg target, listed in references[]; one the re
   const S = w.standard();
   const ok = leg(w, { target: S });
   assert.equal(ok.ok, true, JSON.stringify(ok).slice(0, 400));
-  assert.deepEqual(w.k.basisFor(Q).legs.map((/** @type {{target_id: unknown}} */ l) => l.target_id), [S]);
+  assert.deepEqual(present(w.k.basisFor(Q).legs).map((l) => l.target_id), [S]);
   const w2 = setup();
   const absent = leg(w2, { target: "STD-2026-0099-none" });
   assert.deepEqual([absent.reason, codes(absent)], ["BASIS_REFUSED", ["NO_SUCH_STANDARD"]]);
@@ -67,21 +64,23 @@ test("R4 a standard's leg is graded on the capture axis only: a connection axis 
 /* R11 (T34-29; N576, N596, K1601, K1639): a calculation's leg is read through calculations' synchronous status read (its
    R31), as the promotion's author sees it. A stand-in answers it here, so the test controls what the record holds. */
 const CALC = "CALC-2026-0001", CALC2 = "CALC-2026-ab12cd34ef56ab12";
+/** What inquiry asks calculations' status read (its call at the leg check). @typedef {{calcId: string, viewer: unknown}} StatusAsk */
 /** A stand-in for calculations' status read, answering `table`'s entry for each calculation asked, and recording each ask in `asked`.
- *  @param {{readonly [calcId: string]: object | ((...args: unknown[]) => unknown)}} table @param {unknown[]} [asked] */
-const calcs = (table, asked = []) => ({ calcStatusOf: (a) => { asked.push(a); const f = table[a.calcId];
+ *  @param {{readonly [calcId: string]: {readonly [member: string]: unknown} | ((a: StatusAsk) => unknown)}} table @param {StatusAsk[]} [asked] */
+const calcs = (table, asked = []) => ({ calcStatusOf: (/** @type {StatusAsk} */ a) => { asked.push(a); const f = table[a.calcId];
   return typeof f === "function" ? f(a) : f ?? { held: false, visible: false, accepted: false }; } });
-/** @param {{readonly [calcId: string]: object | ((...args: unknown[]) => unknown)}} table @param {unknown[]} [asked] */
+/** @param {{readonly [calcId: string]: {readonly [member: string]: unknown} | ((a: StatusAsk) => unknown)}} table @param {StatusAsk[]} [asked] */
 const calcWorld = (table, asked) => { const w = world({ standards: true, calculations: calcs(table, asked) }); w.member("alice"); return w; };
 /** @param {World} w @param {string} [target] @param {object} [extra] */
 const calcLeg = (w, target = CALC, extra = {}) => leg(w, { target }, { refs: [], ...extra });
 
 test("R11 T34-29 a held, visible, accepted calculation is a leg (either id form record-grammar reads), asked of calcStatusOf with the promotion's author as viewer; never in references[]", () => {
+  /** @type {StatusAsk[]} */
   const asked = [];
   const w = calcWorld({ [CALC]: { held: true, visible: true, accepted: true }, [CALC2]: { held: true, visible: true, accepted: true } }, asked);
   const r = w.promote(Q, inquiryMd(Q, { legs: [{ target: CALC }, { target: CALC2 }], refs: [] }), null, { author: V("alice") });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
-  assert.deepEqual(w.k.basisFor(Q).legs.map((/** @type {{target_id: unknown}} */ l) => l.target_id), [CALC, CALC2]);
+  assert.deepEqual(present(w.k.basisFor(Q).legs).map((l) => l.target_id), [CALC, CALC2]);
   assert.deepEqual(asked.map((a) => [a.calcId, a.viewer]), [[CALC, V("alice")], [CALC2, V("alice")]]);
 });
 
@@ -156,5 +155,5 @@ test("R11 an occurrence leg whose duty duties does not hold, or which the duty d
   const w2 = world({ duties: occDuties }); w2.member("alice");
   const ok = w2.promote(Q, inquiryMd(Q, { legs: [{ target: `occurrence:${DUTY}/${KEY}` }], refs: [] }), null, { author: V("alice") });
   assert.equal(ok.ok, true, JSON.stringify(ok).slice(0, 300));
-  assert.deepEqual(w2.k.basisFor(Q).legs.map((/** @type {{target_id: unknown}} */ l) => l.target_id), [`occurrence:${DUTY}/${KEY}`]);
+  assert.deepEqual(present(w2.k.basisFor(Q).legs).map((l) => l.target_id), [`occurrence:${DUTY}/${KEY}`]);
 });

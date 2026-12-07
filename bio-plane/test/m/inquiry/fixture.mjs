@@ -63,7 +63,7 @@ import { captureOf } from "../../../src/capture/index.mjs";
  *            stale?: boolean, undetermined?: unknown, [member: string]: unknown}} LegContent
  */
 /** What inquiry hands `onRaised`'s listener for one member (R21, R25): the target, the cause, since when, the viewer. @typedef {{target: unknown, cause?: unknown, since?: unknown, viewer?: unknown, [member: string]: unknown}} RaisedCall */
-/** One finding as inquiry's check reports it on a refusal: its check row and what it says. @typedef {{check: string, code?: string, message?: string, repairs?: string[], [member: string]: unknown}} CheckFinding */
+/** One finding as inquiry's check reports it on a refusal: its check row and what it says (a grammar's `message`, a held leg's `detail`). @typedef {{check: string, code?: string, message?: string, detail?: string, repairs?: string[], [member: string]: unknown}} CheckFinding */
 /**
  * A promotion's answer as these tests read it: promotion's own members, and those inquiry's registered check (a
  * refusal's `findings`, `current`, `revision`, a cycle's `path`, a list, where promotion's own refusal names one path) or projection (an acceptance's `content`, R39) joins to it.
