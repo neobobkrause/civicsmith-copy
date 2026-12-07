@@ -17,7 +17,7 @@ import { word, localize } from "../setup-words/index.mjs";
  *    reviewDue?: JsonValue, review_due?: JsonValue, proposal_id?: JsonValue, duty_id?: JsonValue,
  *    occurrence_key?: JsonValue, states?: JsonValue, entity_id?: JsonValue, kind?: JsonValue, modality?: JsonValue,
  *    obligor?: JsonValue, issuer?: JsonValue, words?: JsonValue, quote?: JsonValue, standard?: JsonValue,
- *    standard_proposal?: JsonValue, response_to?: JsonValue }} RefusalExtra */
+ *    standard_proposal?: JsonValue, response_to?: JsonValue, bases?: JsonValue, statuses?: JsonValue }} RefusalExtra */
 /** A refusal this module answers: a false `ok`, its code (`reason` and `code` alike), its row's check and translation,
  *  a detail sentence, and the extras beside them.
  *  @typedef {{ ok: false, reason: string, code: string, check: string, translation: string, detail: string } & RefusalExtra} DutiesRefusal */
