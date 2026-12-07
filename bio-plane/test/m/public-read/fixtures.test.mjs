@@ -20,9 +20,10 @@ test("R6 R23 assembleCaseContainerRefusal answers the real build refusals: MATER
   const out = await assembleCaseContainerRefusal();
   assert.deepEqual([out.materialMissing.ok, out.materialMissing.code, out.materialMissing.step], [false, "MATERIAL_MISSING", "materials"]);
   assert.deepEqual([out.bucketFailed.ok, out.bucketFailed.code, out.bucketFailed.step], [false, "BUCKET_FAILED", "bucket_put"]);
-  assert.deepEqual([out.notAssembled.ok, out.notAssembled.reason, out.notAssembled.finding], [false, "CASE_FILE_NOT_ASSEMBLED", "INQ-2026-0001"]);
+  const na = out.notAssembled;
+  assert.deepEqual([na.ok, na.reason, "finding" in na ? na.finding : undefined], [false, "CASE_FILE_NOT_ASSEMBLED", "INQ-2026-0001"]);
   /* negative control: a refusal is not a built case file, so none of the three carries a manifest */
-  for (const r of [out.materialMissing, out.bucketFailed, out.notAssembled]) assert.equal(r.manifest_sha, undefined);
+  for (const r of [out.materialMissing, out.bucketFailed, out.notAssembled]) assert.equal("manifest_sha" in r ? r.manifest_sha : undefined, undefined);
 });
 
 test("R39 publishedCaseSeveralCases answers the real publishedcase: by the finding's id alone FINDING_IN_SEVERAL_CASES naming both cases, and by caseId that case's edition 1", async () => {
