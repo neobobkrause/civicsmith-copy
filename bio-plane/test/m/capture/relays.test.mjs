@@ -35,7 +35,8 @@ const doAnswer = async (res) => {
   if ("ok" in out && out.ok === false && reply.status < 500) return { answered: false, refused: true, reply };
   const correlation = "reason" in out && out.reason === "STORE_INTERNAL_ERROR" && "correlation" in out && typeof out.correlation === "string" && UUID.test(out.correlation)
     ? out.correlation : undefined;
-  return correlation ? { answered: false, correlation } : { answered: false };
+  if (correlation) return { answered: false, correlation };
+  return { answered: false };
 };
 /* control-plane R25, R30: the silence names the op and never echoes the store's envelope (its `error` is a stack). */
 /** @param {string} op @param {string | null | undefined} [correlation] */

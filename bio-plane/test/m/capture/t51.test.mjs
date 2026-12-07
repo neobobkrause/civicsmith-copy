@@ -40,9 +40,14 @@ const ADMIN = "class:admin";
 /** The store these cases write into, as this module's fixture builds it. @typedef {FixtureStorage} TestStore */
 /** The fixture's reader of rows. @typedef {(q: string, ...args: SqlValue[]) => readonly Row[]} TestRows */
 /** Every table's rows, by table name, but the tables `except` names.
- *  @param {TestRows} rows @param {string[]} [except] */
-const everything = (rows, except = []) => Object.fromEntries(rows(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`).map((t) => String(t.name))
-  .filter((name) => !except.includes(name)).map((name) => [name, rows(`SELECT * FROM "${name}"`).map((r) => ({ ...r }))]));
+ *  @param {TestRows} rows @param {string[]} [except] @returns {{[table: string]: {[column: string]: SqlValue}[]}} */
+const everything = (rows, except = []) => {
+  /** @type {{[table: string]: {[column: string]: SqlValue}[]}} */
+  const all = {};
+  for (const name of rows(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`).map((t) => String(t.name)).filter((name) => !except.includes(name)))
+    all[name] = rows(`SELECT * FROM "${name}"`).map((r) => ({ ...r }));
+  return all;
+};
 
 /** @param {TestStore} s @param {string} id */
 const member = (s, id) => s.sql.exec(`INSERT OR IGNORE INTO members (member_id, cover, role, status, created, updated) VALUES (?, 'c', 'member', 'active', '2026-01-01', '2026-01-01')`, id);

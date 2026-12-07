@@ -45,7 +45,7 @@ const slowBucket = () => {
   const put = b.put.bind(b), get = b.get.bind(b);
   /* the length the bytes carry (a buffer and a stream carry none, which costs NaN as before) */
   /** @param {string} k @param {BucketBytes} bytes @param {BucketPutOptions} [o] */
-  b.put = async (k, bytes, o) => { clock.ms += cost(typeof bytes === "string" || bytes instanceof Uint8Array ? bytes.length : Number.NaN); return put(k, bytes, o); };
+  b.put = async (k, bytes, o) => { clock.ms += cost(typeof bytes === "string" ? bytes.length : bytes instanceof Uint8Array ? bytes.length : Number.NaN); return put(k, bytes, o); };
   /** @param {string} k @param {{readonly range?: ByteRange | null | undefined} | null} [o] */
   b.get = async (k, o) => { const r = await get(k, o); if (r) clock.ms += cost(o && o.range ? Math.min(o.range.length, r.size) : r.size); return r; };
   return Object.assign(b, { clock });

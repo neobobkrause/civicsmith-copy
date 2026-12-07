@@ -14,7 +14,7 @@ const ADDR = "https://nps.example/files/plan.pdf";
 const ADMIN = "class:admin";
 /** @import { Capture, OpsFields } from '../../../src/capture/index.mjs' */
 /** @import { AcquireOpts } from '../../../src/acquisition/index.mjs' */
-/** @import { FetchInit } from "./fixture.mjs" */
+/** @import { FetchInit, Routes } from "./fixture.mjs" */
 /** @template T @param {T | undefined} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined); return v; };
 /** @param {Capture} c @param {string} qs @param {OpsFields} body */
@@ -47,7 +47,9 @@ function upstream({ etag = '"v1"' } = {}) {
     if (etag) return new Response(stream, { status: 200, headers: { "content-type": "text/plain", "content-length": String(BODY.length), etag } });
     return new Response(stream, { status: 200, headers: { "content-type": "text/plain", "content-length": String(BODY.length) } });
   };
-  return { t, routes: { [ADDR]: serve } };
+  /** @type {Routes} */
+  const routes = { [ADDR]: serve };
+  return { t, routes };
 }
 
 /* The first acquire, and the promotion the plane makes of its document: the register row, the bundle and the register document. */
