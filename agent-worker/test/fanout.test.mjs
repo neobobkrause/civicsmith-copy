@@ -56,7 +56,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { LEVELS, emptyLevelCandidates } from "../../agent-harness/src/harness.mjs";
 /* agent-harness R18 (T50): an absence is written only for a level the shell shows was read over a document, so these
    direct calls state it the way the shell does: one read of each level, three documents in scope. */
-const SCOPE = Object.fromEntries(LEVELS.map((l) => [l, { reads: 1, documents: 3 }]));
+/** @type {JsonObject} */
+const SCOPE = {};
+for (const l of LEVELS) SCOPE[l] = { reads: 1, documents: 3 };
 import { PLANE_OPS } from "../src/ops.mjs";
 import {
   REPORT_STATES, REPORT_KEYS, CITATION_KEYS, SPAWN_KEYS, SUBSESSION_OPS,
@@ -81,7 +83,7 @@ import { captureRequestBranch } from "../../agent-steps/test/plane-capturereques
 import { REPORTING_LEVEL } from "../../agent-harness/src/harness.mjs";
 import { MEANING_ARM } from "../../agent-steps/src/index.mjs";
 import { OBSERVATION_STATES } from "../../bio-plane/src/run-rules/index.mjs";
-/** @import { SpawnPayload, SpawnContract, Refusal, CitingReport } from "../../agent-harness/src/subsession.mjs" */
+/** @import { SpawnPayload, SpawnContract, Refusal, CitingReport, CitationSeen } from "../../agent-harness/src/subsession.mjs" */
 /** @import { Json, JsonObject, JsonList } from "../../agent-harness/src/harness.mjs" */
 
 /* ------------------------------------------------------------------ reading what the contracts answer */
@@ -104,6 +106,30 @@ const field = (v, k) => (v !== null && typeof v === "object" && !Array.isArray(v
 
 /** The ops this member declares, by name. */
 const OPS_BY_NAME = new Map(Object.entries(PLANE_OPS));
+/** `{...base, ...extra}`, built as the JSON object it is. @param {JsonObject | null | undefined} base @param {JsonObject} extra @returns {JsonObject} */
+const merged = (base, extra) => {
+  /** @type {JsonObject} */
+  const out = {};
+  for (const [k, v] of Object.entries(base ?? {})) out[k] = v;
+  for (const [k, v] of Object.entries(extra)) out[k] = v;
+  return out;
+};
+/** A JSON value as a payload's field holds it. @param {Json | undefined} v @returns {Json | undefined} */
+const asField = (v) => v;
+/** `n` citations, the i-th at `address(i)`, as a report carries them. @param {number} n @param {(i: number) => string} address @returns {JsonList} */
+const citationList = (n, address) => {
+  /** @type {JsonList} */
+  const out = [];
+  for (let i = 0; i < n; i++) out.push({ address: address(i) });
+  return out;
+};
+/** The same, as `citedAddresses` reads them. @param {number} n @param {(i: number) => string} address @returns {Array<CitationSeen | null>} */
+const citationsSeen = (n, address) => {
+  /** @type {Array<CitationSeen | null>} */
+  const out = [];
+  for (let i = 0; i < n; i++) out.push({ address: address(i) });
+  return out;
+};
 /* Left unstated: agent-harness states takeReports' answer as JSON and citedAddresses' argument as reports, and its own
    promise that a malformed collection is no crash takes any value; these reads wait on agent-harness. */
 const unstated = (v) => v;
@@ -128,11 +154,19 @@ const WORKER_SRC = readFileSync(WORKER_SRC_PATH, "utf8");
    that it has no field for a manifest to arrive in UNDER ANY SPELLING, so the
    assertion has to be about the complete set of keys and not about the absence of
    one name — a denylist of one name is exactly the shape §14 warns about. */
-/** @param {unknown} value @param {Set<string>} [into] @returns {Set<string>} */
+/** @param {Json | undefined} value @param {Set<string>} [into] @returns {Set<string>} */
 function keyTree(value, into = new Set()) {
   if (value === null || typeof value !== "object") return into;
   if (Array.isArray(value)) { for (const v of value) keyTree(v, into); return into; }
   for (const [k, v] of Object.entries(value)) { into.add(k); keyTree(v, into); }
+  return into;
+}
+/** The whole key tree of a spawn contract, or of none. @param {SpawnContract | undefined} c @returns {Set<string>} */
+function contractKeyTree(c) {
+  /** @type {Set<string>} */
+  const into = new Set();
+  if (c === undefined) return into;
+  for (const k of Object.keys(c)) { into.add(k); keyTree(c[k], into); }
   return into;
 }
 
@@ -171,7 +205,7 @@ console.log("\n--- A1 · THE SPAWN CONTRACT: four levels, no write scope, NO FIE
   /* AND THE ASSERTION IS OVER THE WHOLE KEY TREE, not the top level: a manifest
      nested one deep would pass a top-level check. Pinned as an exact set so a key
      GAINED here is as visible as one lost. */
-  const tree = [...keyTree(cs[0] ?? {})].sort();
+  const tree = [...contractKeyTree(cs[0])].sort();
   t("the contract's complete key tree is pinned, at every depth", tree,
     ["address_max", "arms", "basis", "citation_keys", "citations_max", "conditions", "context", "id", "in_force", "keys",
      "level", "mode", "pair", "required", "returns", "rule", "run", "scope", "skill", "stated",
@@ -187,10 +221,10 @@ console.log("\n--- A1 · THE SPAWN CONTRACT: four levels, no write scope, NO FIE
      whole key tree is still exactly the pinned one — which is what "never spread" protects, whatever the code says. */
   /** @type {WidePayload} */
   const widenedPayload = { ...PAYLOAD, unnamed_top: 1,
-    context: { ...PAYLOAD.context, unnamed_context: 1 }, standard: { ...PAYLOAD.standard, unnamed_standard: 1 } };
+    context: merged(PAYLOAD.context, { unnamed_context: 1 }), standard: merged(PAYLOAD.standard, { unnamed_standard: 1 }) };
   const widened = spawnContract({ level: "meaning", payload: widenedPayload });
   t("nothing in the contract is built by spreading the plane's payload: unnamed keys at every depth ride nowhere",
-    [widened.ok, [...keyTree(contractOf(widened) ?? {})].sort()], [true, tree]);
+    [widened.ok, [...contractKeyTree(contractOf(widened))].sort()], [true, tree]);
 
   /* NO WRITE SCOPE, R17, R37 (N402, K575): held against the op declaration this member EXPORTS (`PLANE_OPS`), which
      control-plane pins op by op to its own table, `mutating` flag included (layer 11). This suite no longer parses the
@@ -211,7 +245,7 @@ console.log("\n--- A1 · THE SPAWN CONTRACT: four levels, no write scope, NO FIE
 
   /* NO CREDENTIAL TRAVELS. A sub-session that held one could act on its own. */
   t("no credential is anywhere in a contract", /aik-/.test(JSON.stringify(cs)), false);
-  t("and no key that would carry one", [...keyTree(cs[0] ?? {})].filter((k) => /token|credential|secret/i.test(k)), []);
+  t("and no key that would carry one", [...contractKeyTree(cs[0])].filter((k) => /token|credential|secret/i.test(k)), []);
 
   console.log("\n  -- SUB-SESSIONS SHARE NO STATE, and it is a property of the objects handed out --");
   t("the four contracts are four distinct objects", new Set(cs).size, 4);
@@ -231,7 +265,7 @@ console.log("\n--- A1 · THE SPAWN CONTRACT: four levels, no write scope, NO FIE
   const withoutLevel = cs.map((c) => JSON.stringify({ ...c, level: null }));
   t("the four contracts differ ONLY in their level", new Set(withoutLevel).size, 1);
   t("the parent's own working set is in none of them",
-    [...keyTree(cs[0] ?? {})].filter((k) => ["reports", "candidates", "queue", "submission", "budget"].includes(k)), []);
+    [...contractKeyTree(cs[0])].filter((k) => ["reports", "candidates", "queue", "submission", "budget"].includes(k)), []);
 
   console.log("\n  -- THE RETURN CONTRACT TRAVELS WITH THE BRIEF --");
   t("each contract states what it must return", cs.map((c) => c.returns?.keys?.length ?? 0),
@@ -247,7 +281,7 @@ console.log("\n--- A2 · THE SECOND WITNESS: a search payload carrying the lens 
      be harmed by it failing, and a fence proved only at its own site is a fence
      with one witness. */
   /** @type {SpawnPayload} */
-  const leaked = { ...PAYLOAD, bias: { in_force: true, manifest: { statements_sha: "LENS-SHA-1" } } };
+  const leaked = { ...PAYLOAD, bias: asField({ in_force: true, manifest: { statements_sha: "LENS-SHA-1" } }) };
   const r = spawnContract({ level: "meaning", payload: leaked });
   t("refused", r.ok, false);
   t("by name", codeOf(r), "SPAWN_PAYLOAD_CARRIES_LENS");
@@ -260,7 +294,7 @@ console.log("\n--- A2 · THE SECOND WITNESS: a search payload carrying the lens 
      explicitly declined to build: a null field is a field, and a field acquires a
      value the first time somebody thinks they are being helpful. */
   t("a `bias: null` payload is refused too — a null field is still a field",
-    codeOf(spawnContract({ level: "meaning", payload: { ...PAYLOAD, bias: null } })),
+    codeOf(spawnContract({ level: "meaning", payload: { ...PAYLOAD, bias: asField(null) } })),
     "SPAWN_PAYLOAD_CARRIES_LENS");
 
   console.log("\n  -- and the other two spawn refusals --");
@@ -308,50 +342,50 @@ console.log("\n--- A3 · THE RETURN CONTRACT: a REPORT with a citation, NEVER do
   t("the corpus is non-empty", documentSpellings.length > 5, true);
   for (const [label, extra] of documentSpellings)
     t(`a return carrying \`${label}\` is REFUSED and the field is NAMED`,
-      [checkReport({ ...good, ...extra })?.code ?? null,
-       (checkReport({ ...good, ...extra })?.fields ?? [null])[0]],
+      [checkReport(merged(good, extra))?.code ?? null,
+       (checkReport(merged(good, extra))?.fields ?? [null])[0]],
       ["REPORT_UNKNOWN_FIELD", Object.keys(extra)[0]]);
   t("the refusal says why the rule is a key set rather than a list of names",
-    /goes stale the moment a fourth is written/.test(checkReport({ ...good, bytes: "x" })?.detail ?? ""), true);
+    /goes stale the moment a fourth is written/.test(checkReport(merged(good, { bytes: "x" }))?.detail ?? ""), true);
 
   console.log("\n  -- and the key set alone does not close it: a document fits inside `summary` --");
-  t("a summary at the ceiling is accepted", checkReport({ ...good, summary: "x".repeat(SUMMARY_MAX) }), null);
-  t("one character over is REFUSED", checkReport({ ...good, summary: "x".repeat(SUMMARY_MAX + 1) })?.code ?? null,
+  t("a summary at the ceiling is accepted", checkReport(merged(good, { summary: "x".repeat(SUMMARY_MAX) })), null);
+  t("one character over is REFUSED", checkReport(merged(good, { summary: "x".repeat(SUMMARY_MAX + 1) }))?.code ?? null,
     "REPORT_OVER_BOUND");
-  t("a whole document in the summary is REFUSED", checkReport({ ...good, summary: "x".repeat(50000) })?.code ?? null,
+  t("a whole document in the summary is REFUSED", checkReport(merged(good, { summary: "x".repeat(50000) }))?.code ?? null,
     "REPORT_OVER_BOUND");
   t("and the refusal names the bound it broke",
-    checkReport({ ...good, summary: "x".repeat(50000) })?.bound ?? null, "summary");
+    checkReport(merged(good, { summary: "x".repeat(50000) }))?.bound ?? null, "summary");
   t("a structure where prose belongs is refused",
-    checkReport({ ...good, summary: { pages: ["…"] } })?.code ?? null, "REPORT_SUMMARY_NOT_PROSE");
+    checkReport(merged(good, { summary: { pages: ["…"] } }))?.code ?? null, "REPORT_SUMMARY_NOT_PROSE");
   t("the whole-report ceiling is COMPUTED from the parts, never typed",
     REPORT_MAX_BYTES, SUMMARY_MAX + (CITATIONS_MAX * (ADDRESS_MAX + 20)) + 400);
 
   console.log("\n  -- A CITATION IS AN ADDRESS. The parent re-reads by it; it never carries the bytes --");
   t("a citation carrying the document is REFUSED",
-    checkReport({ ...good, citations: [{ address: "b1", bytes: "%PDF" }] })?.code ?? null,
+    checkReport(merged(good, { citations: [{ address: "b1", bytes: "%PDF" }] }))?.code ?? null,
     "REPORT_CITATION_NOT_AN_ADDRESS");
   t("so is one carrying the extracted text",
-    checkReport({ ...good, citations: [{ address: "b1", text: "…" }] })?.code ?? null,
+    checkReport(merged(good, { citations: [{ address: "b1", text: "…" }] }))?.code ?? null,
     "REPORT_CITATION_NOT_AN_ADDRESS");
   t("and one carrying an extent — D-164 has not landed and a field for it would overclaim",
-    checkReport({ ...good, citations: [{ address: "b1", extent: { page: 12 } }] })?.code ?? null,
+    checkReport(merged(good, { citations: [{ address: "b1", extent: { page: 12 } }] }))?.code ?? null,
     "REPORT_CITATION_NOT_AN_ADDRESS");
-  t("a bare string is not a citation", checkReport({ ...good, citations: ["b1"] })?.code ?? null,
+  t("a bare string is not a citation", checkReport(merged(good, { citations: ["b1"] }))?.code ?? null,
     "REPORT_CITATION_NOT_AN_ADDRESS");
-  t("an empty address is not one either", checkReport({ ...good, citations: [{ address: "" }] })?.code ?? null,
+  t("an empty address is not one either", checkReport(merged(good, { citations: [{ address: "" }] }))?.code ?? null,
     "REPORT_CITATION_NOT_AN_ADDRESS");
   t("an address at the bound is accepted",
-    checkReport({ ...good, citations: [{ address: "b".repeat(ADDRESS_MAX) }] }), null);
+    checkReport(merged(good, { citations: [{ address: "b".repeat(ADDRESS_MAX) }] })), null);
   t("one character over is content wearing an address's field",
-    checkReport({ ...good, citations: [{ address: "b".repeat(ADDRESS_MAX + 1) }] })?.code ?? null, "REPORT_OVER_BOUND");
+    checkReport(merged(good, { citations: [{ address: "b".repeat(ADDRESS_MAX + 1) }] }))?.code ?? null, "REPORT_OVER_BOUND");
   t(`${CITATIONS_MAX} citations are accepted`,
-    checkReport({ ...good, citations: Array.from({ length: CITATIONS_MAX }, (_, i) => ({ address: `b${i}` })) }), null);
+    checkReport(merged(good, { citations: citationList(CITATIONS_MAX, (i) => `b${i}`) })), null);
   t("one more is the reading arriving as a list of addresses",
-    checkReport({ ...good, citations: Array.from({ length: CITATIONS_MAX + 1 }, (_, i) => ({ address: `b${i}` })) })?.code ?? null,
+    checkReport(merged(good, { citations: citationList(CITATIONS_MAX + 1, (i) => `b${i}`) }))?.code ?? null,
     "REPORT_OVER_BOUND");
   t("citations that are not a list are refused",
-    checkReport({ ...good, citations: { address: "b1" } })?.code ?? null, "REPORT_CITATIONS_NOT_A_LIST");
+    checkReport(merged(good, { citations: { address: "b1" } }))?.code ?? null, "REPORT_CITATIONS_NOT_A_LIST");
   t("a citation carries exactly one field, and it is the address", Object.keys(CITATION_KEYS), ["address"]);
 
   console.log("\n  -- WHO OWES A CITATION, and the absence that owes none --");
@@ -442,10 +476,12 @@ console.log("\n--- A4 · THE FAN-IN: a refused return is NAMED, and never become
   t("deduplicated, because re-reading one address twice buys nothing",
     citedAddresses([{ citations: [{ address: "a" }, { address: "a" }, { address: "b" }] }]), ["a", "b"]);
   t("and bounded, so a report cannot spend the parent's context on re-reads",
-    citedAddresses([{ citations: Array.from({ length: 500 }, (_, i) => ({ address: `a${i}` })) }]).length,
+    citedAddresses([{ citations: citationsSeen(500, (i) => `a${i}`) }]).length,
     CITATIONS_MAX);
-  /** @type {WideReport[]} */
-  const uncited = [{ level: "meaning" }];
+  /** @type {WideReport} */
+  const levelOnly = { level: "meaning" };
+  /** @type {Array<CitingReport | null>} */
+  const uncited = [levelOnly];
   t("nothing cited means nothing re-read", citedAddresses(uncited), []);
   t("and a malformed collection is not a crash", [citedAddresses(null), citedAddresses(unstated("x"))], [[], []]);
   t("takeReports over nothing is empty rather than an error",
@@ -471,7 +507,7 @@ console.log("\n--- A5 · OVER-STRICTNESS: correct work in a spelling the contrac
       observed_at: null, summary: null, citations: null, governed: null, condition: null }],
     ["a report just inside the whole-report ceiling", { level: "document", state: "PRESENT", observed_at: "log:6",
       summary: "s".repeat(SUMMARY_MAX),
-      citations: Array.from({ length: CITATIONS_MAX }, (_, i) => ({ address: `bundle:${"c".repeat(150)}${i}` })) }],
+      citations: citationList(CITATIONS_MAX, (i) => `bundle:${"c".repeat(150)}${i}`) }],
   ];
   for (const [label, report] of ok) t(`${label} -> accepted`, checkReport(report), null);
   t("the over-strictness corpus is non-empty", ok.length > 5, true);
@@ -495,7 +531,7 @@ console.log("\n--- A5 · OVER-STRICTNESS: correct work in a spelling the contrac
   const wide = spawnContract({ level: "meaning",
     payload: widePayload });
   t("a payload with new plane-side fields still composes", wide.ok, true);
-  t("and NONE of them rode through", [...keyTree(contractOf(wide))].filter((k) => /some_new_column|another|deep/.test(k)), []);
+  t("and NONE of them rode through", [...contractKeyTree(contractOf(wide))].filter((k) => /some_new_column|another|deep/.test(k)), []);
 }
 
 console.log(`\nfanout: ${pass} passed, ${fail} failed`);
