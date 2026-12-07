@@ -3,17 +3,36 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { seeded, prepare, post, sign, keyFor, V, MACHINE, NOW } from "./fixture.mjs";
-import { NETWORK_NOTICE_CHECKS } from "../../../src/network-notices/index.mjs";
 import { signSshsig } from "../../../scripts/sign-sshsig.mjs";
+import { rowOf } from "../../../src/network-notices/checks.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { AttestationJson, AttestationRow, NoticeRefusal, PostArgs, Posted, Prepared, RequiredRefusal, Revision, RevisionRow }
+    from "../../../src/network-notices/index.mjs" */
 
 const A = V("alice");
+/** @param {Prepared | Posted | NoticeRefusal} r @param {string} code */
 const rowOk = (r, code) => {
   assert.equal(r.ok, false, JSON.stringify(r).slice(0, 200));
   assert.equal(r.reason, code);
-  assert.equal(r.check, NETWORK_NOTICE_CHECKS[code].check);
-  assert.equal(r.translation, NETWORK_NOTICE_CHECKS[code].translation);
+  const row = rowOf(code);
+  assert.ok(row, code);   /* every code a test names is one of this module's rows */
+  assert.equal(r.check, row.check);
+  assert.equal(r.translation, row.translation);
 };
+/** The answer, asserted refused. @param {Posted | NoticeRefusal} r @returns {NoticeRefusal} */
+function refused(r) {
+  assert.equal(r.ok, false);
+  return r;
+}
+/** The answer, asserted prepared. @param {Prepared | NoticeRefusal} r @returns {Prepared} */
+function accepted(r) {
+  assert.equal(r.ok, true);
+  return r;
+}
+/** @type {(w: World, p: Prepared, x?: PostArgs) => Promise<Posted | NoticeRefusal | RequiredRefusal>} */
 const postOf = (w, p, x = {}) => w.nn.postNotice({ digest: p.digest, signature: sign(p), acknowledged: true, by: A, viewer: A, ...x });
+/** @param {World} w @param {() => Promise<Posted | NoticeRefusal>} bad @param {() => Promise<Posted | NoticeRefusal>} good
+ *  @param {string} code */
 async function refusedThenAccepted(w, bad, good, code) {
   const before = w.snapshot();
   rowOk(await bad(), code);
@@ -24,24 +43,24 @@ async function refusedThenAccepted(w, bad, good, code) {
 
 test("R4 R1's caller refusals are asked again at the instant of posting", async () => {
   const w = seeded();
-  const p = await prepare(w);
+  const p = accepted(await prepare(w));
   w.st.sql.exec(`UPDATE project_participants SET owner=0 WHERE project_id=? AND member_id='alice'`, w.P);
   await refusedThenAccepted(w, () => postOf(w, p),
     () => { w.st.sql.exec(`UPDATE project_participants SET owner=1 WHERE project_id=? AND member_id='alice'`, w.P); return postOf(w, p); },
     "NOTICE_NOT_THE_OWNER");
-  const q = await prepare(w, { project: w.Q }, "dave");
+  const q = accepted(await prepare(w, { project: w.Q }, "dave"));
   rowOk(await w.nn.postNotice({ digest: q.digest, signature: sign(q, "dave"), acknowledged: true, by: MACHINE, viewer: MACHINE }),
         "MACHINE_CANNOT_POST_NOTICE");
   /* a notice opened between prepare and post: the first revision is refused, as R1 would refuse it now */
   const w2 = seeded();
-  const first = await prepare(w2, { wording: "first" });
+  const first = accepted(await prepare(w2, { wording: "first" }));
   await post(w2, { wording: "second" });
   rowOk(await postOf(w2, first), "NOTICE_ALREADY_OPEN");
 });
 
 test("R4 `acknowledged` other than exactly true is NOTICE_WARNING_NOT_ACKNOWLEDGED", async () => {
   const w = seeded();
-  const p = await prepare(w);
+  const p = accepted(await prepare(w));
   for (const acknowledged of [false, "true", 1, null, undefined])
     rowOk(await postOf(w, p, { acknowledged }), "NOTICE_WARNING_NOT_ACKNOWLEDGED");
   assert.equal((await postOf(w, p)).ok, true);
@@ -49,10 +68,10 @@ test("R4 `acknowledged` other than exactly true is NOTICE_WARNING_NOT_ACKNOWLEDG
 
 test("R4 no prepared answer from `by` with this digest, or one past `expires`, is NOTICE_STALE", async () => {
   const w = seeded();
-  const p = await prepare(w);
+  const p = accepted(await prepare(w));
   rowOk(await postOf(w, p, { digest: "0".repeat(64) }), "NOTICE_STALE");
   /* prepared by bob, posted by alice: not alice's prepared answer */
-  const b = await prepare(w, { wording: "bob's" }, "bob");
+  const b = accepted(await prepare(w, { wording: "bob's" }, "bob"));
   rowOk(await w.nn.postNotice({ digest: b.digest, signature: sign(b), acknowledged: true, by: A, viewer: A }), "NOTICE_STALE");
   /* past expires */
   w.clock.now = NOW + 3600000 + 1000;
@@ -60,13 +79,13 @@ test("R4 no prepared answer from `by` with this digest, or one past `expires`, i
   rowOk(await postOf(w, p), "NOTICE_STALE");
   assert.deepEqual(w.snapshot(), before);
   /* control: prepared again, posted within the hour */
-  const again = await prepare(w);
+  const again = accepted(await prepare(w));
   assert.equal((await postOf(w, again)).ok, true);
 });
 
 test("R4 R24 a signature the verifier rejects is NOTICE_SIGNATURE_REFUSED with its reason: only the owner's own registered key, in NS_NOTICE, over exactly the statement", async () => {
   const w = seeded();
-  const p = await prepare(w);
+  const p = accepted(await prepare(w));
   const cases = [
     [sign(p, "bob"), "UNKNOWN_KEY"],                                                   /* another owner's key */
     [signSshsig(keyFor("alice").env, Buffer.from(p.statement), "bio-ratify"), "NAMESPACE"],   /* a ratification namespace */
@@ -78,35 +97,37 @@ test("R4 R24 a signature the verifier rejects is NOTICE_SIGNATURE_REFUSED with i
     const before = w.snapshot();
     const r = await postOf(w, p, { signature });
     rowOk(r, "NOTICE_SIGNATURE_REFUSED");
-    assert.equal(r.verifier, reason);
+    assert.equal(refused(r).verifier, reason);
     assert.deepEqual(w.snapshot(), before);
   }
   /* a revoked key no longer attests */
   w.st.sql.exec(`UPDATE signers SET status='revoked' WHERE member_id='alice'`);
-  assert.equal((await postOf(w, p)).verifier, "UNKNOWN_KEY");
+  assert.equal(refused(await postOf(w, p)).verifier, "UNKNOWN_KEY");
   w.st.sql.exec(`UPDATE signers SET status='active' WHERE member_id='alice'`);
   assert.equal((await postOf(w, p)).ok, true);
 });
 
 test("R5 the revision is stored with its armored signature and first-published instant, and its posted attestation is issued in the same transaction, served from that instant", async () => {
   const w = seeded();
-  const p = await prepare(w);
+  const p = accepted(await prepare(w));
   const signature = sign(p);
   const r = await w.nn.postNotice({ digest: p.digest, signature, acknowledged: true, by: A, viewer: A });
   assert.equal(r.ok, true);
-  const rev = JSON.parse(p.revision);
+  const rev = /** @type {Revision} the module's own revision JSON */ (JSON.parse(p.revision));
   assert.equal(r.notice, rev.notice);
   assert.equal(r.revision, 1);
   assert.equal(r.published_at, "2026-10-01T12:00:00Z");
-  const row = w.rows(`SELECT * FROM nn_revisions`)[0];
+  const row = /** @type {RevisionRow[]} the module's own table */ (w.rows(`SELECT * FROM nn_revisions`))[0];
+  assert.ok(row);
   assert.equal(row.json, p.revision);
   assert.equal(row.signature, signature);
   assert.equal(row.published_at, r.published_at);
-  const att = w.rows(`SELECT * FROM nn_attestations`);
+  const att = /** @type {AttestationRow[]} the module's own table */ (w.rows(`SELECT * FROM nn_attestations`));
   assert.equal(att.length, 1);
+  assert.ok(att[0]);
   assert.equal(att[0].kind, "posted");
   assert.equal(att[0].published_at, r.published_at);
-  assert.equal(JSON.parse(att[0].json).revision, p.digest);
+  assert.equal(/** @type {AttestationJson} the module's own stored JSON */ (JSON.parse(att[0].json)).revision, p.digest);
   assert.equal(r.attestation.digest, att[0].digest);
   const pub = w.nn.noticesPublic({});
   assert.deepEqual(pub.items.map((i) => [i.type, i.published_at]), [["revision", r.published_at], ["attestation", r.published_at]]);
@@ -122,13 +143,13 @@ test("R6 a change is a new revision naming the prior one, which stays served; it
   const two = await post(w, { notice: one.notice, wording: "Now tracing the reserve transfers", collaborate: true });
   assert.equal(two.notice, one.notice);
   assert.equal(two.revision, 2);
-  const j2 = JSON.parse(two.prepared.revision);
+  const j2 = /** @type {Revision} the module's own revision JSON */ (JSON.parse(two.prepared.revision));
   assert.equal(j2.previous, one.prepared.digest);
   assert.equal(j2.group, "test-group");
   assert.equal(j2.notice, one.notice);
   const revs = w.nn.noticesPublic({}).items.filter((i) => i.type === "revision");
   assert.deepEqual(revs.map((i) => i.revision), [1, 2]);
-  assert.equal(revs[0].json.wording, "Tracing the budget transfers");
+  assert.equal(/** @type {Revision} the module's own revision JSON */ (revs[0]?.json).wording, "Tracing the budget transfers");
   /* each kind of change is accepted: body, matter, collaborate, a later since */
   const three = await post(w, { notice: one.notice, wording: j2.wording, collaborate: true, since: "2026-03-01" });
   assert.equal(three.revision, 3);
@@ -147,30 +168,37 @@ test("R11 a final revision stops the notice, with its handoff; a stopped notice 
   const one = await post(w);
   rowOk(await prepare(w, { final: "stopped" }), "NOTICE_NOT_OPEN");    /* a stop names its notice */
   const stop = await post(w, { notice: one.notice, final: "stopped", handoff: "Continued by the harbour group" });
-  const j = JSON.parse(stop.prepared.revision);
+  const j = /** @type {Revision} the module's own revision JSON */ (JSON.parse(stop.prepared.revision));
   assert.equal(j.status, "stopped");
   assert.equal(j.handoff, "Continued by the harbour group");
-  assert.equal(JSON.parse(w.rows(`SELECT json FROM nn_attestations ORDER BY seq DESC LIMIT 1`)[0].json).status, "stopped");
+  const last = /** @type {{json: string}[]} the module's own table */ (w.rows(`SELECT json FROM nn_attestations ORDER BY seq DESC LIMIT 1`))[0]?.json;
+  assert.ok(last);
+  assert.equal(/** @type {AttestationJson} the module's own stored JSON */ (JSON.parse(last)).status, "stopped");
   rowOk(await prepare(w, { notice: one.notice, wording: "again" }), "NOTICE_NOT_OPEN");
   rowOk(await prepare(w, { notice: one.notice, final: "stopped" }), "NOTICE_NOT_OPEN");
   /* a new notice may follow */
   assert.equal((await post(w, { wording: "A new effort" })).revision, 1);
-  assert.equal(w.nn.noticesOf({ project: w.P, viewer: A }).notices[0].status, "stopped");
+  const read = w.nn.noticesOf({ project: w.P, viewer: A });
+  assert.equal(read.ok, true);
+  assert.equal(read.notices[0]?.status, "stopped");
 });
 
 test("R4 the post records its notice id through record-core.recordOpaqueId in its own transaction; a first revision whose id is spent is NOTICE_STALE, and nothing is written", async () => {
   const w = seeded();
+  /** @type {(id: string) => unknown[]} */
   const ledger = (id) => w.rows(`SELECT source FROM minted_ids WHERE id=?`, id).map((r) => r.source);
   /* recorded from the post's instant, as a chosen id (record-core R75), never only from a boot seed */
   const one = await post(w);
   assert.deepEqual(ledger(one.notice), ["chosen"]);
-  assert.equal(w.record.transact(() => w.record.recordOpaqueId(one.notice)).reason, "OPAQUE_ID_SPENT");
+  const spent = w.record.transact(() => w.record.recordOpaqueId(one.notice));
+  assert.equal(spent.ok, false);
+  assert.equal(spent.reason, "OPAQUE_ID_SPENT");
   /* a change is a revision of a recorded notice: nothing more recorded */
   await post(w, { notice: one.notice, wording: "changed" });
   assert.deepEqual(ledger(one.notice), ["chosen"]);
   /* spent between prepare and post (another act recorded it): NOTICE_STALE, nothing written, the ledger as it was */
-  const p = await prepare(w, { project: w.Q }, "dave");
-  const nid = JSON.parse(p.revision).notice;
+  const p = accepted(await prepare(w, { project: w.Q }, "dave"));
+  const nid = /** @type {Revision} the module's own revision JSON */ (JSON.parse(p.revision)).notice;
   assert.equal(w.record.transact(() => w.record.recordOpaqueId(nid)).ok, true);
   const before = w.snapshot(), minted = w.count("minted_ids");
   const r = await w.nn.postNotice({ digest: p.digest, signature: sign(p, "dave"), acknowledged: true, by: V("dave"), viewer: V("dave") });
@@ -178,21 +206,21 @@ test("R4 the post records its notice id through record-core.recordOpaqueId in it
   assert.deepEqual(w.snapshot(), before);
   assert.equal(w.count("minted_ids"), minted);
   /* negative control: prepared again, a fresh id is drawn and the post publishes it */
-  const again = await prepare(w, { project: w.Q }, "dave");
-  assert.notEqual(JSON.parse(again.revision).notice, nid, "the spent id is never offered again");
+  const again = accepted(await prepare(w, { project: w.Q }, "dave"));
+  assert.notEqual(/** @type {Revision} the module's own revision JSON */ (JSON.parse(again.revision)).notice, nid, "the spent id is never offered again");
   const ok = await w.nn.postNotice({ digest: again.digest, signature: sign(again, "dave"), acknowledged: true, by: V("dave"), viewer: V("dave") });
   assert.equal(ok.ok, true);
   assert.deepEqual(ledger(ok.notice), ["chosen"]);
   /* a post that is refused after the id is recorded takes it back with it: none is recorded by a failed post */
   const w2 = seeded();
-  const p2 = await prepare(w2);
+  const p2 = accepted(await prepare(w2));
   rowOk(await w2.nn.postNotice({ digest: p2.digest, signature: "not a signature", acknowledged: true, by: A, viewer: A }), "NOTICE_SIGNATURE_REFUSED");
-  assert.deepEqual(w2.rows(`SELECT 1 FROM minted_ids WHERE id=?`, JSON.parse(p2.revision).notice), []);
+  assert.deepEqual(w2.rows(`SELECT 1 FROM minted_ids WHERE id=?`, /** @type {Revision} the module's own revision JSON */ (JSON.parse(p2.revision)).notice), []);
 });
 
 test("R4 R1 the post asks the instance key again through attestation.instanceKeyBound, and answers C-70.1 to a caller now at existence", async () => {
   const w = seeded();
-  const p = await prepare(w);
+  const p = accepted(await prepare(w));
   const bound = w.attestation.instanceKeyBound.bind(w.attestation);
   w.attestation.instanceKeyBound = async () => false;
   await refusedThenAccepted(w, () => postOf(w, p), () => { w.attestation.instanceKeyBound = bound; return postOf(w, p); },
@@ -200,11 +228,11 @@ test("R4 R1 the post asks the instance key again through attestation.instanceKey
   /* alice prepares on Q as its owner; Q set discoverable and alice's part in it ended before she posts */
   const w2 = seeded();
   w2.join(w2.Q, "alice", "joined", true);
-  const q = await prepare(w2, { project: w2.Q });
+  const q = accepted(await prepare(w2, { project: w2.Q }));
   assert.equal(w2.membership.projectVisibilitySet({ projectId: w2.Q, setting: "discoverable", by: "dave", viewer: V("dave") }).ok, true);
   w2.st.sql.exec(`DELETE FROM project_participants WHERE project_id=? AND member_id='alice'`, w2.Q);
   const before = w2.snapshot();
-  const r = await postOf(w2, q);
+  const r = refused(await postOf(w2, q));
   assert.deepEqual([r.reason, r.check], ["PROJECT_SEEN_NOT_A_PARTICIPANT", "C-70.1"]);
   assert.deepEqual(w2.snapshot(), before);
   /* negative control: her part restored, the same prepared answer posts */
