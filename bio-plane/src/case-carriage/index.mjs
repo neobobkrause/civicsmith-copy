@@ -106,7 +106,7 @@ export { CASE_CARRIAGE_CHECKS, CASE_CARRIAGE_WORDS, OBSCURED_LABEL, PUBLISHED_LA
  *  @typedef {{readonly ok?: unknown, readonly entries?: unknown, readonly since_invalid?: unknown, readonly changes?: unknown,
  *    readonly truncated?: unknown, readonly next?: unknown}} SourcesAnswer */
 /** sources R8, R20, as R5 and R21 ask them.
- *  @typedef {{readonly publishableAt: (args?: unknown) => SourcesAnswer, readonly sourceChangesSince: (args?: unknown) => SourcesAnswer}} CarriageSources */
+ *  @typedef {{readonly publishableAt: (args?: unknown) => SourcesAnswer | null, readonly sourceChangesSince: (args?: unknown) => SourcesAnswer}} CarriageSources */
 /** promotion, as this module hands it to accepted-work and provenance. @typedef {AcceptedWorkPromotion & PromotionPort} CarriagePromotion */
 /** provenance's answer to a registration of a receipt listener (its R47).
  *  @typedef {ListenerRefused | {ok: true, module: string} | null} ReceiptRegistration */
