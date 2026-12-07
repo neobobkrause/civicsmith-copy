@@ -31,16 +31,16 @@ import { createSha256 } from "../record-grammar/index.mjs";
 /** @typedef {(op: string, detail: string) => Response} StorageAbsentFn */
 /** @typedef {(op: string, name: string, form: string, detail: string) => {[k: string]: unknown}} RequiredArgumentFn */
 /** The Durable Object stub an op is scoped to.
- *  @typedef {{fetch: (url: string, init?: {method?: string, headers?: {[k: string]: string}, body?: string}) => Promise<Response>}} Stub */
+ *  @typedef {{readonly fetch: (url: string, init?: {method?: string, headers?: {[k: string]: string}, body?: string}) => Promise<Response>}} Stub */
 /** An object the evidence store (R2's bucket) holds under a digest key. @typedef {{size: number, body: ReadableStream<Uint8Array>}} CaptureObject */
 /** The evidence store by digest (the R2 bucket) this instance's `env` binds.
- *  @typedef {Object} CapturesBucket
- *  @property {(key: string, opts?: {range: Headers}) => Promise<CaptureObject | null>} get
- *  @property {(key: string) => Promise<{size: number} | null>} head
- *  @property {(key: string, body: Uint8Array, opts?: {sha256: string}) => Promise<unknown>} put */
-/** The bindings an op reads of the instance's environment. @typedef {{CAPTURES?: CapturesBucket}} OpEnv */
+ *  (`get` is handed the request's headers as the range, when it asks one.)
+ *  @typedef {{readonly get: (key: string, opts?: {readonly range: Headers}) => Promise<CaptureObject | null>,
+ *             readonly head: (key: string) => Promise<{size: number} | null>,
+ *             readonly put: (key: string, body: Uint8Array, opts?: {readonly sha256: string}) => Promise<unknown>}} CapturesBucket */
+/** The bindings an op reads of the instance's environment. @typedef {{readonly CAPTURES?: CapturesBucket}} OpEnv */
 /** R111: the byte ledger (`runtime-limits`), which counts bytes held while a put streams; none handed counts nothing.
- *  @typedef {{hold?: (n: number, label: string) => void, release?: (n: number, label: string) => void}} Ledger */
+ *  @typedef {{readonly hold?: (n: number, label: string) => void, readonly release?: (n: number, label: string) => void}} Ledger */
 /** R111: ceilings a test may only lower (a scaled figure). @typedef {{capture?: number, request?: number}} Bounds */
 /** The relayed acquisition answer, decoded of capture's own Durable Object envelope (R2), read minimally (`acquisition` R1–R23).
  *  @typedef {Object} AcquiredDoc

@@ -79,14 +79,12 @@ export { MONITOR_FREQ, INFORMATION_GRAMMAR, checkInformationExtension } from "./
    registered reader) is capture's own, since the later module is never imported (the design part 2, §8). */
 /** @import { RecordCore, SqlHandle, Row, SqlValue, Hid, CountsAnswer, EvidenceBucket, DeclaredTable, TableEntry } from '../record-core/index.mjs' */
 /** @import { ResumableSha256Stream, Sha256Stream } from '../record-grammar/sha256.mjs' */
-/** @import { HostGovernor } from '../host-governor/index.mjs' */
-/** @import { ProvenanceService } from '../provenance/index.mjs' */
-/** @import { Attestation } from '../attestation/index.mjs' */
-/** @import { Credentials } from '../credentials/index.mjs' */
+/** @import { Holds, CaptureGrade as RegisterGrade, Receipt as RegisterReceipt, ReceiptArgs, ReceiptRecorded, Home, HeldCapture } from '../provenance/index.mjs' */
+/** @import { AttestingKey } from '../credentials/index.mjs' */
 /** @import { Membership } from '../membership/index.mjs' */
-/** @import { Acquisition, CaptureEnv, KeepLater, OwedLater, JobEntry, JobAnswer, ReputationScanner, ReputationTool, CaptureStore, AcquireBodyIn, AcquireOpts, AcquireAnswer, Answer as AcquisitionAnswer, UnpackArgs, UnpackAnswer, ArchiveListArgs, ArchiveListAnswer, OpenCapture } from '../acquisition/index.mjs' */
+/** @import { CaptureGovernor, ReceiptSignature, Acquisition, CaptureEnv, KeepLater, OwedLater, JobEntry, JobAnswer, ReputationScanner, ReputationTool, CaptureStore, AcquireBodyIn, AcquireOpts, AcquireAnswer, Answer as AcquisitionAnswer, UnpackArgs, UnpackAnswer, ArchiveListArgs, ArchiveListAnswer, OpenCapture } from '../acquisition/index.mjs' */
 /** The storage this module keeps its tables in: the Durable Object's SQL handle and its synchronous transaction.
- *  @typedef {{sql: SqlHandle, transactionSync: <T>(fn: () => T) => T}} CaptureStorage */
+ *  @typedef {{readonly sql: SqlHandle, readonly transactionSync: <T>(fn: () => T) => T}} CaptureStorage */
 /** What `captureOf` is handed: a Durable Object's state (`{storage}`) or the storage itself. @typedef {{storage: CaptureStorage} | CaptureStorage} CaptureContext */
 /** The evidence bucket binding when it offers R2's own multipart upload (R113), as this module asks it.
  *  @typedef {Object} PartedBucket
@@ -101,14 +99,30 @@ export { MONITOR_FREQ, INFORMATION_GRAMMAR, checkInformationExtension } from "./
 /** The instance's settings this module reads: acquisition's (handed on whole, R73) and the evidence bucket (R113).
  *  @typedef {CaptureEnv & {CAPTURES?: PartedBucket | {[member: string]: unknown} | null | undefined}} CaptureInstanceEnv */
 /** The registrar of the plane's job rows (R109), and the arming of its alarm, as the composition root hands them. @typedef {(e: JobEntry) => JobAnswer | null} Registrar */
-/** What `captureOf` and the constructor read of their options (R58, R73, R90).
+/** What this module asks of provenance's register (its R5, R13, R48, R60, R71), each member but `homeOf` checked before it is called,
+ *  and what it hands on with it: `homeOf` to attestation's seam (when `captureOf` makes attestation's instance) and, with
+ *  `capturesOf`, to acquisition's archive records; each as provenance states it.
+ *  @typedef {{homeOf(captureSha: unknown): Home | null,
+ *             registerHolds?(args?: {sha?: unknown, bundle?: unknown}): Holds,
+ *             captureGrade?(captureSha: unknown): RegisterGrade,
+ *             captureGrades?(captureShas: unknown): RegisterGrade[],
+ *             capturesOf?(bundleId: unknown): HeldCapture[],
+ *             receiptsOfCapture?(args?: {captureSha?: unknown}): {capture_sha: string | null, rows: RegisterReceipt[], observations: number},
+ *             recordReceipt?(args?: ReceiptArgs): ReceiptRecorded}} CaptureRegister */
+/** What the acquisition act asks of attestation's instance through this module's (`cap.attestation`, its R4): the receipt's signature.
+ *  This module reads none of it.
+ *  @typedef {{signReceipt?: ((q: {captureSha: string, retrievalLocator: string, retrieved: string}) => ReceiptSignature | null | undefined | Promise<ReceiptSignature | null | undefined>) | null | undefined}} CaptureAttestation */
+/** What this module asks of credentials' instance (R69): the attesting keys, none when it answers none. @typedef {{attestingKeys(): AttestingKey[] | null | undefined}} CaptureCredentials */
+/** What `captureOf` and the constructor read of their options (R58, R73, R90). `record` is handed on whole (to attestation's,
+ *  credentials', membership's and acquisition's instances), so it is record-core's own kind; the governor is only held and handed on to
+ *  the acquisition act (`cap.governor`), so it is the kind that act reads.
  *  @typedef {Object} CaptureOptions
  *  @property {RecordCore | null} [record]
  *  @property {CaptureInstanceEnv | null} [env]
- *  @property {HostGovernor | null} [governor]
- *  @property {ProvenanceService | null} [provenance]
- *  @property {Attestation | null} [attestation]
- *  @property {Credentials | null} [credentials]
+ *  @property {CaptureGovernor | null} [governor]
+ *  @property {CaptureRegister | null} [provenance]
+ *  @property {CaptureAttestation | null} [attestation]
+ *  @property {CaptureCredentials | null} [credentials]
  *  @property {Acquisition | null} [acquisition]
  *  @property {CaptureContext | null} [acquisitionHost]
  *  @property {readonly string[] | null} [ownHosts]
@@ -391,7 +405,7 @@ const sameEnv = (a, b) => {
  *  differs from what an earlier caller supplied throws, naming the option. A test may pass its own.
  *  @param {CaptureContext} ctx @param {CaptureOptions} [opts] @returns {Capture} */
 export function captureOf(ctx, opts = {}) {
-  const storage = ctx && "storage" in ctx && ctx.storage ? ctx.storage : /** @type {CaptureStorage} the storage itself */ (ctx);
+  const storage = !ctx || !("storage" in ctx) ? ctx : ctx.storage || ctx;
   let c = instances.get(storage);
   if (!c) {
     const record = opts.record ?? recordOf(ctx), provenance = opts.provenance ?? provenanceOf(ctx);
@@ -459,7 +473,11 @@ function registerGrammar(record) {
 function registerFigures(c) {
   const record = c.core;
   if (!record || typeof record.registerCounts !== "function") return;
-  const answer = record.registerCounts("capture", [...Capture.COUNT_KEYS], (hid) => c.counts(hid));
+  /* the two figures handed back as written, in their order */
+  const answer = record.registerCounts("capture", [...Capture.COUNT_KEYS], (hid) => {
+    const n = c.counts(hid);
+    return { taskQueue: n.taskQueue, sourceReachability: n.sourceReachability };
+  });
   if (answer && answer.ok === false)
     throw new Error(`capture: record-core refused its figures: ${answer.reason}${answer.heldBy ? ` (held by ${answer.heldBy})` : ""}`);
 }
@@ -734,14 +752,11 @@ function thrownWords(e) {
  *  @typedef {{archive: HeldArchiveSummary, files: HeldShownFile[], files_total: number, files_truncated: boolean}
  *          | {archive: {sha256: string | null, grouping: null}, files: null, files_basis: string}} HeldGrouped */
 /** `#pageAnswers`' answer for one row. @typedef {{eligibility: HeldEligibility, grouped: HeldGrouped | null}} HeldPageAnswer */
-/** What capture reads of a registered reader's answer (R78, R83), whichever slot it came from: a promise is told by its `then`.
- *  @typedef {{readonly then?: unknown, readonly eligible?: unknown, readonly class?: unknown, readonly reason?: unknown,
- *             readonly questions?: CapturedForQuestion[] | null} | null | undefined} HeldReaderAnswer */
 /** R83: one question a document was captured for, as this module keeps it. @typedef {{question: string, asker: string | null, title: string | null, visible: boolean, waiting: boolean}} HeldQuestion */
 /** R83: the questions one document was captured for, or why they are not known. @typedef {{questions: HeldQuestion[]} | {questions: null, basis: string}} HeldQuestionsRead */
 /** R77, R79: what a viewer is shown of a list of questions.
  *  @typedef {{questions: {question: string, title: string | null, asker: string | null}[], withheld: string | null}} HeldShown */
-/** A row's source as provenance records it. @typedef {{address: SqlValue, via: HeldCell, retrieved: HeldCell}} HeldSource */
+/** A row's source as provenance records it. @typedef {{readonly address: SqlValue, readonly via: HeldCell, readonly retrieved: HeldCell}} HeldSource */
 /** R77: the capture's own facts a held row answers. @typedef {{actor: string | null, retrieved: string | null, bytes: number | null}} HeldCaptureFacts */
 /** R77 (T51; C14): a `picker` row.
  *  @typedef {Object} HeldPickerRow
@@ -892,8 +907,10 @@ function thrownWords(e) {
  *  @typedef {{host: null, documents: 0, documents_undetermined: 0, assets: SiteChromeAsset[]}
  *    | {host: string, documents: SqlValue, documents_undetermined: SqlValue, threshold: number, assets: SiteChromeAsset[], total: number, limit: number,
  *       truncated: boolean, note: string}} SiteChromeAnswer */
-/** R23: `captureLimit`'s answer: the ceiling's row, or none observed.
- *  @typedef {{readonly [column: string]: SqlValue | boolean | undefined, probeDue: boolean, probeEvery: number}
+/** R23: `captureLimit`'s answer: the ceiling's row (the columns of `capture_limits`, in its order), or none observed.
+ *  @typedef {{runtime: SqlValue | undefined, observed: SqlValue | undefined, observed_at: SqlValue | undefined, first_seen: SqlValue | undefined,
+ *             samples: SqlValue | undefined, since_probe: SqlValue | undefined, previous: SqlValue | undefined, moved_at: SqlValue | undefined,
+ *             probeDue: boolean, probeEvery: number}
  *    | {runtime: string, observed: null, probeDue: true, probeEvery: number}} SiteCeiling */
 /** R23: what `recordCaptureLimit` is asked. @typedef {{readonly runtime?: string, readonly observed?: SqlValue, readonly at?: string | null}} SiteCeilingAsk */
 /** R23: `recordCaptureLimit`'s answer.
@@ -953,7 +970,7 @@ export class Capture {
     this.core = record ?? null;
     /** @type {CaptureInstanceEnv} */
     this.env = env || {};
-    /** @type {HostGovernor | null} */
+    /** @type {CaptureGovernor | null} */
     this.governor = governor;
     /* R90 (N983): this module's clock, a function answering epoch milliseconds, `Date.now` by default; `captureOf` adopts a
        later caller's (R58). An act that must be judged at the server's instant (`op=sourcereach`) reads it, never a
@@ -965,13 +982,13 @@ export class Capture {
     /* R115: the store's environment as the ops map was handed it, the source of `BIO_NOW_MS` when no clock was handed. */
     /** @type {{readonly [binding: string]: unknown} | null} */
     this.clockEnv = null;
-    /** @type {ProvenanceService | null} */
+    /** @type {CaptureRegister | null} */
     this.provenance = provenance;
     /* R73 (K1224): attestation's instance, which the acquisition act reaches as `cap.attestation` (its R4's
        `signReceipt`). */
-    /** @type {Attestation | null} */
+    /** @type {CaptureAttestation | null} */
     this.attestation = attestation;
-    /** @type {Credentials | null} */
+    /** @type {CaptureCredentials | null} */
     this.credentials = credentials;
     /* R73 (T35; B3, K1953): acquisition's instance for this storage, which keeps its archive records (`acquisition`
        R38–R41) and which the acquisition act reaches as `cap.acquisition`, as it reaches `cap.attestation`. */
@@ -1045,7 +1062,7 @@ export class Capture {
   }
 
   /* credentials' instance for this storage (R69's attesting keys, its R11), reached when first needed. */
-  /** @returns {Credentials} */
+  /** @returns {CaptureCredentials} */
   #credentials() {
     if (!this.credentials) this.credentials = credentialsOf({ storage: this.#storage }, { record: this.core ?? null });
     return this.credentials;
@@ -2227,9 +2244,9 @@ export class Capture {
   recordFetchDone(args) {
     try {
       const { session, document, opener, project = null, at = null } = args ?? {};
-      /** @param {unknown} x @returns {x is string} */
-      const text = (x) => typeof x === "string" && x.trim() !== "" && x.length <= 300;
-      if (!text(session) || !text(document)) return { recorded: false };
+      /** @param {string} x @returns {boolean} */
+      const text = (x) => x.trim() !== "" && x.length <= 300;
+      if (typeof session !== "string" || !text(session) || typeof document !== "string" || !text(document)) return { recorded: false };
       if (typeof opener !== "string" || !memberIdOf(opener).trim() || isMachineIdentity(opener)) return { recorded: false };
       if (project !== null && typeof project !== "string") return { recorded: false };
       return this.#tx(() => {
@@ -2771,7 +2788,7 @@ export class Capture {
         total += value.length;
         if (total > HELD_AT_CHECK_MAX) { try { await reader.cancel(); } catch { /* gone */ } return tooLarge(); }
         h.update(value);
-        if (keeping && total <= PROFILE_TEXT_MAX) kept.push(value); else { keeping = false; kept.length = 0; }
+        if (keeping && total <= PROFILE_TEXT_MAX) kept.push(value); else { keeping = false; kept.splice(0); }
       }
     } catch { await outcome("fetch_failed"); return no(localize("capture.index.heldat_not_whole", "the document did not arrive whole, so the source was not looked at")); }
     await outcome("success", res.status);
@@ -3531,6 +3548,12 @@ export class Capture {
     return null;
   }
 
+  /* R78, R83: whether a registered reader answered a promise, told by its `then` (a value that is no object, or has none, is not). */
+  /** @param {ExaminationAnswer | CapturedForAnswer | PromiseLike<ExaminationAnswer>} v @returns {boolean} */
+  static #thenable(v) {
+    return !!v && (typeof v === "object" || typeof v === "function") && "then" in v && typeof v.then === "function";
+  }
+
   /* R78, R91: one document's batch eligibility, by the registered examination (`ratification` R34): `eligible: true`, or
      false with the class it fails first and that class's reason; with none registered, or one that fails, answers
      neither, or does not answer within the page's wait (`wait`), `eligible: null`, stated undetermined with a basis
@@ -3548,20 +3571,21 @@ export class Capture {
       return a;
     };
     if (wait.over()) return tooLate();
-    /** @type {HeldReaderAnswer | typeof TOO_LATE} */
+    /** @type {unknown} */
     let v;
     try {
-      /** @type {HeldReaderAnswer} */
       const asked = reader.fn(bundleId);
-      if (asked && typeof asked.then === "function") {
+      if (Capture.#thenable(asked)) {
         Promise.resolve(asked).catch(() => {});
         v = await wait.within(asked);
         if (v === TOO_LATE) return tooLate();
       } else v = asked;
     } catch { v = null; }
-    if (v && v.eligible === true) return { eligible: true };
-    if (v && v.eligible === false && typeof v.class === "string" && v.class)
-      return { eligible: false, class: v.class, reason: typeof v.reason === "string" ? v.reason : null };
+    if (v && (typeof v === "object" || typeof v === "function") && "eligible" in v) {
+      if (v.eligible === true) return { eligible: true };
+      if (v.eligible === false && "class" in v && typeof v.class === "string" && v.class)
+        return { eligible: false, class: v.class, reason: "reason" in v && typeof v.reason === "string" ? v.reason : null };
+    }
     return undetermined(say("capture.undetermined.examination_did_answer_document", { module: reader.module }));
   }
 
@@ -3596,11 +3620,11 @@ export class Capture {
                                                ORDER BY question, asker`, JSON.stringify(captures)).flatMap((r) => (typeof r.question === "string" && typeof r.asker === "string" ? [{ question: r.question, asker: r.asker }] : [])) : [];
       } catch { asks = []; }
     }
-    /** @type {HeldReaderAnswer} */
+    /** @type {ExaminationAnswer | CapturedForAnswer | PromiseLike<ExaminationAnswer>} */
     let v;
     try { v = reader.fn({ document: bundleId, viewer, captures, asks }); } catch { return silent; }
-    if (v && typeof v.then === "function") { Promise.resolve(v).catch(() => {}); return silent; }
-    const list = v && typeof v === "object" ? v.questions : null;
+    if (Capture.#thenable(v)) { Promise.resolve(v).catch(() => {}); return silent; }
+    const list = v && typeof v === "object" && "questions" in v ? v.questions : null;
     /** @param {unknown} x @returns {string | null} */
     const str = (x) => (typeof x === "string" && x ? x : null);
     if (!Array.isArray(list) || !list.every((q) => q && typeof q === "object" && str(q.question)
@@ -4148,7 +4172,8 @@ export class Capture {
     /** @type {Map<string, ChromeTouched>} */
     const touched = new Map(/** @type {[string, ChromeTouched][]} */ ([]));
     /** @type {Set<SqlValue>} */
-    const hosts = new Set(pages.map((p) => p.host));
+    const hosts = new Set(/** @type {SqlValue[]} */ ([]));
+    for (const p of pages) hosts.add(p.host);
     for (const old of this.#rows(`SELECT host, fingerprint FROM site_chrome_refs WHERE source_capture = ?`, sourceCapture)) {
       /* the two columns selected, each there (`?? null` reads nothing absent) */
       touched.set(`${old.host}\u0000${old.fingerprint}`, { host: old.host ?? null, fingerprint: old.fingerprint ?? null }); hosts.add(old.host ?? null);
@@ -4396,11 +4421,11 @@ export class Capture {
   }
 
   /** R46: every live session, for `queue`'s partial-capture condition. Writes nothing, never throws.
-   *  @param {string | number | null | undefined} now an instant, or epoch milliseconds @returns {SessionListed[]} */
+   *  @param {string | number | null} [now] an instant, or epoch milliseconds (none: this instance's clock) @returns {SessionListed[]} */
   liveCaptureSessions(now) {
     try {
       const at = typeof now === "string" ? now : stampSecond(now != null && Number.isFinite(Number(now)) ? Number(now) : this.#instant());
-      return this.#rows(`SELECT * FROM capture_sessions WHERE expires > ? ORDER BY session`, at).map((r) => {
+      return this.#rows(`SELECT * FROM capture_sessions WHERE expires > ? ORDER BY session`, at).map(/** @returns {SessionListed} */ (r) => {
         /** @type {SessionStateKind | null} */
         let state = null;
         try { state = /** @type {SessionStateKind} decodes this module's own `capture_sessions.state` (R2, R16) */ (JSON.parse(String(r.state))); } catch { state = null; }
@@ -4640,7 +4665,10 @@ export class Capture {
    *  @param {string} [runtime] @returns {SiteCeiling} */
   captureLimit(runtime = "subrequests") {
     const r = this.#one(`SELECT * FROM capture_limits WHERE runtime = ?`, runtime);
-    return r ? { ...r, probeDue: Number(r.since_probe) >= PROBE_EVERY, probeEvery: PROBE_EVERY }
+    /* the row's columns, as `capture_limits` holds them (schema.mjs), then the two this read adds */
+    return r ? { runtime: r.runtime, observed: r.observed, observed_at: r.observed_at, first_seen: r.first_seen, samples: r.samples,
+                 since_probe: r.since_probe, previous: r.previous, moved_at: r.moved_at,
+                 probeDue: Number(r.since_probe) >= PROBE_EVERY, probeEvery: PROBE_EVERY }
              : { runtime, observed: null, probeDue: true, probeEvery: PROBE_EVERY };
   }
 
@@ -4981,11 +5009,13 @@ export function captureOps(c, url, body, env, h = {}) {
                                      viewer: q("viewer") ?? "" }),
     heldrestore: () => c.restoreHeld({ ids: body && body.ids, reason: body && body.reason, author: q("by") ?? q("author"),
                                        viewer: q("viewer") ?? "" }),
-    reattest: () => c.reattest({ ...(body || {}), by: q("by") ?? (body && body.by) ?? null }),
+    /* the three fields `reattest` reads, each as the body holds it (an absent one reads as it did) */
+    reattest: () => c.reattest({ captureSha: body?.captureSha, locator: body?.locator, by: q("by") ?? (body && body.by) ?? null }),
     lateattestations: () => c.lateAttestationsOf(q("capture") ?? (body && body.captureSha)),
     /* R98 (K4206): the account's instant is this instance's clock, as `op=sourcereach` takes its own (R90): a body's `at` is
        not read, so a member cannot date an account the signature does not cover. In-process callers may still pass `at`. */
-    captureaccount: () => c.recordCaptureAccount({ ...(body || {}), at: undefined, by: q("by") ?? (body && body.by) }),
+    captureaccount: () => c.recordCaptureAccount({ captureSha: body?.captureSha, text: body?.text, signature: body?.signature,
+                                                    at: undefined, by: q("by") ?? (body && body.by) }),
     /* N388: the accounts answer by the caller's sight; an unstamped call sees nothing (REC-30's fail-closed posture). */
     captureaccounts: () => c.captureAccountsOf(q("capture") ?? (body && body.captureSha), { viewer: q("viewer") ?? "" }),
     /* R113 (fix round 9; G127f): a file past the request-body ceiling sent in parts. `by` is the control plane's stamp, never the body's; `captureuploadpart`'s body is the
