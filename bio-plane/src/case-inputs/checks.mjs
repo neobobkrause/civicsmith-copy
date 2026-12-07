@@ -10,10 +10,12 @@
 
 import { word, localize } from '../setup-words/index.mjs';
 
+/** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/case-inputs/index.mjs ${fn} > ${region}`;
 
 /* A word read by key with its `{placeholders}` kept as they stand, for the caller (`fillWords`) or the screen to fill: the
    list's sentence is `word`'s, never a copy, and a placeholder is passed as itself. */
+/** @param {string} key @param {...string} names @returns {string} */
 const keep = (key, ...names) => word(key, Object.fromEntries(names.map((n) => [n, `{${n}}`])));
 /* The facts of one open-request row (R8) a sign-step sentence may name. */
 const ROW_FACTS = ['whom', 'asked_at', 'window_closes', 'answered', 'claims'];
@@ -43,11 +45,16 @@ export const CASE_INPUTS_WORDS = Object.freeze({
 /* R10: a word read by key, with its `{placeholders}` filled from `fill`; a throw for a key the list lacks, because a
    missing sentence is silent and reaches a person while a throw is loud in a test (DEC-49's rule). A placeholder not in
    `fill` is left for the screen. */
+/** @param {string} key a key of `CASE_INPUTS_WORDS`; any other throws
+ *  @param {{readonly [name: string]: unknown}} [fill] absent is no values
+ *  @returns {string}
+ *  @throws {Error} when `key` is not one of this module's words */
 export function fillWords(key, fill = {}) {
-  const en = CASE_INPUTS_WORDS[key];
+  const en = /** @type {{readonly [key: string]: string}} */ (CASE_INPUTS_WORDS)[key];
   if (typeof en !== 'string' || !en) throw new Error(`fillWords: ${key} is not one of this module's words (words.json)`);
-  return en.replace(/\{([a-z_]+)\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(fill, k) ? String(fill[k]) : m));
+  return en.replace(/\{([a-z_]+)\}/g, (/** @type {string} */ m, /** @type {string} */ k) => (Object.prototype.hasOwnProperty.call(fill, k) ? String(fill[k]) : m));
 }
+/** @param {string} key @returns {string} */
 const words = (key) => fillWords(key);
 
 /* C-136.3–C-136.8 — R9 (T45; N855 (6c); Actions D5, D6c; v0.2 §3 Success record, rule 17): an outcome carried into a
