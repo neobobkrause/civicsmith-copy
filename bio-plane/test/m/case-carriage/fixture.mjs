@@ -90,7 +90,9 @@ export function world(extra = {}) {
   /** @type {PulledKnock[]} */
   const knocks = [];
   const src = sourcesOf(host, { record, membership, now: () => Date.parse(w.clock.now),
-    doorbell: { pulledKnocksOf: (/** @type {unknown} */ captureSha) => knocks.filter((k) => k.sha256 === captureSha) } });
+    /* left unstated under ARCH's "A conversion leaves unstated what a provider cannot yet take": waits on sources stating
+       the one read it takes (pulledKnocksOf) instead of the Doorbell class */
+    doorbell: /** @type {any} */ ({ pulledKnocksOf: (/** @type {unknown} */ captureSha) => knocks.filter((k) => k.sha256 === captureSha) }) });
   const acceptedWork = acceptedWorkOf(host, { record, promotion });
   const units = new Map(/** @type {[string, UnitsGiven][]} */ ([]));
   /** @type {string[]} */
