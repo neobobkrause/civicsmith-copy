@@ -423,12 +423,22 @@ export class Docket {
   /** record-core R70: the mint seed's registration. @type {RecordRefusal | {ok: true, module: string, sources: string[][]} | undefined} */
   mintSeedRegistration = undefined;
 
+  /** The host's SQL, the module's own tables in it. @type {SqlHandle} */
+  sql;
+  /** @type {RecordCore} */
+  record;
+  /** @type {Membership} */
+  membership;
+  /** The host's settings the clock reads. @type {DocketEnv} */
+  env;
+  /** The clock, milliseconds, where one is given. @type {(() => unknown) | null} */
+  now;
+
   /** @param {DocketDeps} deps */
   constructor({ storage, record, membership, host = null, env = null, now = null, ...deps }) {
     this.sql = storage.sql;
     this.record = record;
     this.membership = membership;
-    /** @type {DocketEnv} */
     this.env = env && typeof env === "object" ? env : {};
     this.now = typeof now === "function" ? now : null;
     this.#deps = { host, ...deps };

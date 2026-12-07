@@ -10,13 +10,14 @@ import { DOCKET_CHECKS, DOCKET_WORDS } from "../../../src/docket/index.mjs";
 /** @import { DocketPublic, FileAnswer, MarksAnswer, Posted, PrepareAnswer, PressureAnswer } from "../../../src/docket/index.mjs" */
 /** @import { Seeded } from "./fixture.mjs" */
 
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+function isList(v) { return Array.isArray(v); }
 /** A value's fields when it is an object; anything else has none. @param {unknown} v @returns {{readonly [field: string]: unknown}} */
 const fieldsOf = (v) => (typeof v === "object" && v !== null && !Array.isArray(v) ? { ...v } : {});
 /** words.json's rows, each as its fields. @param {unknown} doc @returns {{readonly [field: string]: unknown}[]} */
 function wordRows(doc) {
   const words = fieldsOf(doc).words;
-  if (!Array.isArray(words)) assert.fail("words.json holds a list of words");
-  /** @type {readonly unknown[]} */
+  if (!isList(words)) assert.fail("words.json holds a list of words");
   const list = words;
   return list.map(fieldsOf);
 }

@@ -33,9 +33,10 @@ import { canonicalJson } from "../../../src/record-grammar/json.mjs";
 /** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
 /** @import { Events } from "../../../src/events/index.mjs" */
+/** @import { Attestation } from "../../../src/attestation/index.mjs" */
 /** @import { State } from "../../../src/contradiction/index.mjs" */
 /** @import { CaseTensions } from "../../../src/case-tensions/index.mjs" */
-/** @import { Docket, DocketCredentials, DocketPromotion, DocketProvenance, DocketAttestation, DocketRegistration, DocketAct, DocketInquiry, DocketEntities,
+/** @import { Docket, DocketCredentials, DocketPromotion, DocketProvenance, DocketRegistration, DocketAct, DocketInquiry, DocketEntities,
  *    StampArgs, OrderSource, Registered, FileArgs, PrepareArgs, Prepared, Posted, Filed, FileAnswer, PressureAnswer, PrepareAnswer,
  *    PostAnswer, DeclineAnswer, InvitationAnswer, ReadAnswer, MarksAnswer, PressureOfAnswer, DocketRead, Refused } from "../../../src/docket/index.mjs" */
 
@@ -121,7 +122,7 @@ export function keyFor(label) {
 /** @returns {Bucket} */
 function bucket() {
   /** @type {Map<unknown, Uint8Array>} */
-  const m = new Map();
+  const m = new Map([]);
   /** @type {unknown[]} */
   const gets = [];
   return { m, gets,
@@ -137,7 +138,7 @@ function bucket() {
 /** The test's world.
  *  @typedef {{st: Store, host: {storage: Store, env: {}}, roster: Roster, caseTensions: CaseTensions, publication: PublicationReads,
  *    record: RecordCore, membership: Membership, credentials: DocketCredentials, promotion: DocketPromotion, provenance: DocketProvenance,
- *    attestation: DocketAttestation, clock: {now: number}, evidence: Bucket, subjects: Map<unknown, string>, names: Map<unknown, string>,
+ *    attestation: Attestation, clock: {now: number}, evidence: Bucket, subjects: Map<unknown, string>, names: Map<unknown, string>,
  *    tensions: {list: TensionSeed[], asked: unknown[], edition?: number}, reeval: Reeval, stamps: Stamps,
  *    rows: (q: string, ...a: unknown[]) => FixtureRow[], count: (t: string) => unknown, snapshot: (prefix?: string) => Snapshot,
  *    member: (id: string, opts?: {role?: string, status?: string, key?: boolean}) => void,
@@ -202,7 +203,7 @@ export function world({ slug = SLUG, before = null } = {}) {
       return realPublication.stampEdition(q);
     } };
   /** @type {Map<unknown, string>} */
-  const subjects = new Map();
+  const subjects = new Map([]);
   /** @type {Map<unknown, string>} */
   const names = new Map([[SUBJECT, SUBJECT_NAME], [OTHER_SUBJECT, "City Clerk"]]);
   /** @type {DocketInquiry} */
@@ -218,7 +219,7 @@ export function world({ slug = SLUG, before = null } = {}) {
     docketActed(q) { reeval.acted.push(q); if (reeval.throws) throw new Error("listener down"); return { ok: true, told: true }; } };
   /* project-roster R23 (T45): each project's scope, `none` unless a test sets one; `roster.throws` makes the read throw. */
   /** @type {Roster} */
-  const roster = { scopes: new Map(), asked: [], throws: false,
+  const roster = { scopes: new Map([]), asked: [], throws: false,
     projectScope(id) { roster.asked.push(id); if (roster.throws) throw new Error("roster down");
       const scope = roster.scopes.get(id);
       return scope ? { scope, since: "2026-10-01T00:00:00Z", by: "member:alice" } : { scope: "none", since: null, by: null }; } };
