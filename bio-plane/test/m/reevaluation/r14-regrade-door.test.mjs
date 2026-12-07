@@ -16,14 +16,22 @@ import { word } from "../../../src/setup-words/index.mjs";
 const SRC = fileURLToPath(new URL("../../../src/plane/index.mjs", import.meta.url));
 const MB = 1024 * 1024;
 const ADM = "adm-r7seam-0123456789abcdef", PASSWORD = "the founder's long password, round seven", ORIGIN = "https://group.example";
+/** The headers a member's calls carry. @typedef {{[header: string]: string}} Auth */
+/** A file the network serves. @typedef {{bytes: Uint8Array, rate: number | null, length: boolean, type: string}} Served */
+/** @param {string} b @returns {string} */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
+/** @param {number} ms @returns {Promise<void>} */
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
+/** @param {string} t @returns {Uint8Array} */
 const te = (t) => new TextEncoder().encode(t);
 
 
 /* the network: a file by its last path segment, served at once or throttled, with its Content-Length or without */
-const upstream = new Map();
+/** @type {Map<string, Served>} */
+const upstream = new Map(/** @type {[string, Served][]} */ ([]));
+/** @param {string} name @param {Uint8Array} bytes @param {{rate?: number | null, length?: boolean, type?: string}} [options] */
 function serve(name, bytes, { rate = null, length = true, type = "application/pdf" } = {}) { upstream.set(name, { bytes, rate, length, type }); }
+/** @param {Uint8Array} bytes @param {number} rate @returns {ReadableStream<Uint8Array>} */
 function slowBody(bytes, rate) {
   const chunk = 64 * 1024;
   let at = 0;
@@ -44,9 +52,10 @@ const OPTIONS = {
   durableObjects: { STORE: { className: "Store", useSQLite: true } }, r2Buckets: ["CAPTURES", "PUBLISHED"],
   bindings: { ADMIN_TOKEN: ADM, MEMBER_TOKEN: "mem-r7seam-0123456789abcdef", PROBE_TOKEN: "prb-r7seam-0123456789abcdef", VERSION: "4.7.6",
               INSTANCE_NAME: "r7seam-town", GOVERNOR_APPETITE_PER_MIN: "600000", GOVERNOR_SUBRESOURCE_STAGGER_MS: "0" },
+  /** @param {Request} req */
   outboundService: (req) => {
     const name = new URL(req.url).pathname.split("/").pop();
-    const f = upstream.get(name);
+    const f = name === undefined ? undefined : upstream.get(name);
     if (!f) return new Response("not scripted", { status: 404 });
     const headers = { "content-type": f.type, ...(f.length ? { "content-length": String(f.bytes.length) } : {}) };
     return new Response(f.rate ? slowBody(f.bytes, f.rate) : f.bytes, { headers });
@@ -54,9 +63,12 @@ const OPTIONS = {
 };
 const mf = new Miniflare(OPTIONS);
 after(() => mf.dispose());
+/** @param {string} url @param {{method?: string, headers?: Auth, body?: string}} [init] */
 const plane = (url, init = {}) => mf.dispatchFetch(new URL(url, ORIGIN).href, init);
 
+/** @type {Auth | null} */
 let founderOnce = null;
+/** @returns {Promise<Auth>} */
 async function founder() {
   if (founderOnce) return founderOnce;
   await (await plane("/api/?op=claim", { method: "POST", body: JSON.stringify({ bootstrapToken: ADM, password: PASSWORD }) })).arrayBuffer();
@@ -66,9 +78,12 @@ async function founder() {
   return (founderOnce = { authorization: `Bearer ${signed.result.token}` });
 }
 /* a member made as the screens make one: the founder invites (`memberadd`), the person enrols with the invitation, then signs in */
-const people = new Map();
+/** @type {Map<string, Auth>} */
+const people = new Map(/** @type {[string, Auth][]} */ ([]));
+/** @param {string} handle @param {string} [role] @param {unknown} [capabilities] @returns {Promise<Auth>} */
 async function person(handle, role = "member", capabilities = null) {
-  if (people.has(handle)) return people.get(handle);
+  const known = people.get(handle);
+  if (known) return known;
   const adm = await founder();
   /* making an administrator is "changing administrators", which asks for the password again (C-29.42): the founder
      gives it first, as the screens do (`reauth`) */
@@ -89,14 +104,20 @@ async function person(handle, role = "member", capabilities = null) {
   people.set(handle, auth);
   return auth;
 }
-const screenCall = (auth) => ({ now: () => Date.now(), digest: async (s) => createHash("sha256").update(s).digest("hex"),
+/** A screen's call helper over the door. @typedef {{query?: {[name: string]: string}, body?: unknown}} CallOptions */
+/** @param {Auth} auth */
+const screenCall = (auth) => ({ now: () => Date.now(), digest: async (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex"),
+  /** @param {string} op @param {CallOptions} [options] */
   call: async (op, { query = {}, body } = {}) => (await plane(`/api/?${new URLSearchParams({ op, ...query })}`, { method: body === undefined ? "GET" : "POST",
     headers: { ...auth, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })).json() });
+/** @param {Auth} auth @param {{[name: string]: string}} query */
 const get = async (auth, query) => (await plane(`/api/?${new URLSearchParams(query)}`, { headers: auth })).json();
+/** @param {Auth} auth @param {string} op @param {unknown} body @param {{[name: string]: string}} [query] */
 const post = async (auth, op, body, query = {}) => {
   const res = await plane(`/api/?${new URLSearchParams({ op, ...query })}`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) });
   return { status: res.status, body: await res.json() };
 };
+/** @template T @param {() => Promise<T>} fn @param {number} ms @param {number} [every] @returns {Promise<T>} */
 async function until(fn, ms, every = 3000) {
   const end = Date.now() + ms;
   let v = await fn();
@@ -104,8 +125,10 @@ async function until(fn, ms, every = 3000) {
   return v;
 }
 const WATCHDOG = ["last_run", "alarm_at", "stale", "oldest_overdue", "watchdog_seen"];
+/** @param {object} o @param {string} k @returns {boolean} */
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
+/** @param {Auth} auth @param {string} title */
 async function projectOf(auth, title) {
   const cs = screenCall(auth);
   const iso = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -116,13 +139,16 @@ async function projectOf(auth, title) {
   return id;
 }
 
+/** @param {Auth} auth @param {unknown} body */
 const acquire = async (auth, body) => {
   const t = Date.now();
   const res = await plane("/api/?op=acquire", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) });
   return { ms: Date.now() - t, status: res.status, body: await res.json() };
 };
+/** @param {string} first @returns {Uint8Array} */
 const pageOf = (first) => te(`<html><head><title>Zoning notice</title></head><body><p>${first}</p><p>The commission also reviewed the harbor lease and the parking study for the east district.</p><p>Public comment closes at noon on the last day of the month.</p></body></html>`);
 /* a question as the project screen's "ask" press writes it (allocid, promote of the inquiry, then drawquestion) */
+/** @param {Auth} auth @param {string} project @param {string} text */
 async function askQuestion(auth, project, text) {
   const cs = screenCall(auth);
   const now = new Date().toISOString().split(".")[0] + "Z";
@@ -144,6 +170,7 @@ async function askQuestion(auth, project, text) {
 }
 /* the Add screen's acquire press, then the filing step for a document that came in the answer: an information bundle at `collected`
    naming the capture in its register, as the screen's `promoteDocument` sends it (this file does not import the screen) */
+/** @param {Auth} auth @param {string} address @param {string} project */
 async function captureAndFile(auth, address, project) {
   const r = await acquire(auth, { locator: address, project });
   assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 400));
@@ -162,6 +189,7 @@ async function captureAndFile(auth, address, project) {
     "  locator: " + JSON.stringify(address), "  authority: member-entered", "  retrieved: " + now, "monitoring:", "  enabled: false",
     "  frequency: none", "---", "", "## Summary", "", title, "", "## Provenance Notes", "", "## Session Log", "", "## Review Notes", ""].join("\n");
   const prov = JSON.stringify({ documents: [doc] }, null, 1);
+  /** @param {string} path @param {string} t */
   const file = (path, t) => ({ path, text: t, bytes: Buffer.byteLength(t), sha256: sha(t) });
   const made = await cs.call("promote", { body: { bundleId: id, base: null, snapKey: now.replace(/[-:]/g, "") + "_" + Math.floor(Math.random() * 0xffffffff).toString(16).padStart(8, "0"),
     meta: { object_type: "information", title, current_state: "collected", created: now, last_updated: now },
@@ -172,7 +200,13 @@ async function captureAndFile(auth, address, project) {
   return { r, made, digest: doc.capture.sha256 };
 }
 
-const rowsOfKind = (feed, kind) => { const rows = []; (function walk(v) { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === "object") { if (v.kind === kind) rows.push(v); Object.values(v).forEach(walk); } })(feed); return rows; };
+/** Every object in the feed whose `kind` is `kind`. @param {unknown} feed @param {string} kind @returns {object[]} */
+const rowsOfKind = (feed, kind) => {
+  /** @type {object[]} */
+  const rows = [];
+  (/** @param {unknown} v */ function walk(v) { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === "object") { if ("kind" in v && v.kind === kind) rows.push(v); Object.values(v).forEach(walk); } })(feed);
+  return rows;
+};
 
 test("R41 R14 (G89): after a cited page is captured again with its paragraph changed, the member's notice (`op=reevaluationnotices`) says what the pull read (`op=versionnotice`) says of the same question once the record has read the copy, and stays one open notice", { timeout: 600000 }, async () => {
   const adm = await founder();
@@ -206,7 +240,10 @@ test("R41 R14 (G89): after a cited page is captured again with its paragraph cha
   }, 240000, 5000);
   assert.ok(item, "the notice reached the owner's Queue");
   /* the notice and the pull read agree once the record has read the copy */
-  let notice = null, pull = null;
+  /** @type {unknown} */
+  let notice = null;
+  /** @type {unknown} */
+  let pull = null;
   const agreed = await until(async () => {
     const n = ((await get(eve, { op: "reevaluationnotices", holder: question })).result || {}).notices || [];
     notice = n.find((x) => x.holder === question) || null;

@@ -8,7 +8,10 @@ import { checkReevalPending, REEVAL_SOURCES, REEVAL_POLICY_AGE_DAYS, VERSION_NOT
 import { checkBundle } from "../../../src/record-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { VERSION_NOTICE_CHECKS } from "../../../src/content/index.mjs";
+/** @import { AdoptAnswer } from "../../../src/reevaluation/index.mjs" */
 
+/** An adoption refused with its catalogue row. @param {AdoptAnswer} a */
+const adoptRefused = (a) => { assert.ok("translation" in a, "the adoption is refused with its row"); return a; };
 const NOW = Date.parse("2026-09-28T00:00:00Z");
 /** @param {unknown} rp the `reeval_pending` value, or undefined for none */
 const arm = (rp) => checkReevalPending(rp === undefined ? {} : { reeval_pending: rp }, { nowMs: NOW })
@@ -115,7 +118,7 @@ test("R15 (DEC-88): C-110.29, VERSION_ADOPT_NO_REASON, is a new row after C-110.
   const used = rows.map(([, v]) => v.check);
   for (let k = 10; k <= 28; k++) assert.ok(!used.includes(`C-110.${k}`), `C-110.${k} is not reused`);
   const w = world();
-  const r = w.r.adoptVersion({ notice: "RN-any", author: "alice", viewer: "class:admin" });
+  const r = adoptRefused(w.r.adoptVersion({ notice: "RN-any", author: "alice", viewer: "class:admin" }));
   assert.deepEqual([r.ok, r.code, r.check, r.translation], [false, "VERSION_ADOPT_NO_REASON", "C-110.29", row.translation]);
 });
 
@@ -126,6 +129,6 @@ test("R15 R24 (DEC-149, T35-52): C-110.1's translation says \"the record's own m
   for (const r of [...Object.values(VERSION_NOTICE_SUBJECT_CHECKS), ...Object.values(REEVALUATION_ACT_CHECKS)])
     assert.doesNotMatch(r.translation, /\bthe plane\b|\bthe instance\b/i, r.check);
   /* the refusal an adoption by a machine answers carries it */
-  const r = world().r.adoptVersion({ notice: "RN-any", why: "a reason", author: MACHINE, viewer: "class:admin" });
+  const r = adoptRefused(world().r.adoptVersion({ notice: "RN-any", why: "a reason", author: MACHINE, viewer: "class:admin" }));
   assert.deepEqual([r.code, r.check, r.translation], ["MACHINE_CANNOT_ADOPT_VERSION", "C-110.1", row.translation]);
 });
