@@ -62,6 +62,7 @@ export const INTENT_TABLES = Object.freeze([
   { name: "intent_person_warnings", keys: ["project_id"] },
 ]);
 
+/** @param {{ exec: (query: string) => unknown }} sql the storage's SQL @returns {void} */
 export function migrateIntent(sql) {
   const bare = INTENT_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);
