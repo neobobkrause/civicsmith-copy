@@ -106,10 +106,10 @@ export { CASE_CARRIAGE_CHECKS, CASE_CARRIAGE_WORDS, OBSCURED_LABEL, PUBLISHED_LA
  *  @typedef {{readonly ok?: unknown, readonly entries?: unknown, readonly since_invalid?: unknown, readonly changes?: unknown,
  *    readonly truncated?: unknown, readonly next?: unknown}} SourcesAnswer */
 /** sources R8, R20, as R5 and R21 ask them.
- *  @typedef {{readonly publishableAt: (args?: unknown) => SourcesAnswer | null, readonly sourceChangesSince: (args?: unknown) => SourcesAnswer}} CarriageSources */
+ *  @typedef {{readonly publishableAt?: ((args?: unknown) => SourcesAnswer | null) | undefined, readonly sourceChangesSince?: ((args?: unknown) => SourcesAnswer | null) | undefined}} CarriageSources */
 /** promotion, as this module hands it to accepted-work and provenance. @typedef {AcceptedWorkPromotion & PromotionPort} CarriagePromotion */
 /** provenance's answer to a registration of a receipt listener (its R47).
- *  @typedef {ListenerRefused | {ok: true, module: string} | null} ReceiptRegistration */
+ *  @typedef {ListenerRefused | {ok: false, reason?: string, detail?: string} | {ok: true, module: string} | null | undefined} ReceiptRegistration */
 /** provenance R47, R62, as R15 and R16 ask them; a test may pass either alone.
  *  @typedef {{readonly fetchedByThisCopy?: ((captureSha: unknown) => Fetched) | undefined,
  *    readonly onReceipt?: ((module: unknown, fn: unknown) => ReceiptRegistration) | undefined}} CarriageProvenance */
@@ -846,7 +846,8 @@ export class CaseCarriage {
         for (const s of [...new Set(knocks.map((k) => k.source_id))]) {
           /** @type {SourcesAnswer | null} */
           let r = null;
-          try { r = this.sources.publishableAt({ source: s, audience: "public", at }); } catch { r = null; }
+          /* a stand-in with no such read answers nothing, as a call that throws does (fail closed) */
+          try { r = this.sources.publishableAt?.({ source: s, audience: "public", at }) ?? null; } catch { r = null; }
           const read = r;
           if (!read || read.ok !== true || !isList(read.entries)) { answer = null; break; }
           entries.push(...read.entries);
@@ -1082,8 +1083,9 @@ export class CaseCarriage {
       for (let page = 0; page < CHANGE_PAGES_MAX; page++) {
         /** @type {SourcesAnswer | null} */
         let read = null;
-        try { read = this.sources.sourceChangesSince({ source, since, ...(after === null ? {} : { after }), limit: CHANGE_PAGE }); }
+        try { read = this.sources.sourceChangesSince?.({ source, since, ...(after === null ? {} : { after }), limit: CHANGE_PAGE }) ?? null; }
         catch { read = null; }
+        /** @type {SourcesAnswer | null} */
         const p = read;
         if (!p || typeof p !== "object" || p.ok !== true || p.since_invalid || !isList(p.changes)) return null;
         for (const c of p.changes) {
@@ -1699,7 +1701,7 @@ export class CaseCarriage {
       r = { ok: false, reason: "REGISTRATION_THREW", detail: String((e && membersOf(e).message) || e) };
     }
     if (!(r && typeof r === "object" && r.ok === true)) {
-      /** @type {ListenerRefused | RegistrationFault} */
+      /** @type {ListenerRefused | RegistrationFault | {ok: false, reason?: string, detail?: string}} */
       const refused = r && typeof r === "object" ? r : { ok: false, reason: "REGISTRATION_UNANSWERED", detail: localize("case-carriage.index.the_registration_answered_string", "the registration answered {String}", { String: String(String(r)) }) };
       this.#fault("onReceipt", refused);
       return refused;
