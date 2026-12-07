@@ -92,7 +92,7 @@ import { localize } from "../setup-words/index.mjs";
 /** @import { BasisVersionsHost, BasisVersions } from "../basis-versions/index.mjs" */
 /** @import { BiasHost } from "../bias/index.mjs" */
 /** @import { BarOfAnswer, StrengthAnswer } from "../strength/index.mjs" */
-/** @import { StatementInForceArgs, StatementInForce, ManifestArgs, Manifest } from "../bias/index.mjs" */
+/** @import { StatementInForceArgs, StatementInForce, ManifestArgs } from "../bias/index.mjs" */
 /** @import { ProjectQuestionsPage } from "../basis-versions/index.mjs" */
 /** @import { SshsigVerdict } from "../sshsig.mjs" */
 
@@ -237,8 +237,9 @@ const { checkCaseFile, readCaseFile } = caseChecker;
    unless the caller hands its own. */
 /** `strength`'s bar and pair (its R16; R4, R31).
  *  @typedef {{strengthBarOf: (args?: {group?: unknown, target?: unknown, project?: unknown}) => BarOfAnswer, strengthOf: (bundleId: string | null | undefined) => StrengthAnswer}} StrengthPart */
-/** `bias`'s statement in force (its R49; R23) and a scope's manifest (its R15; R31).
- *  @typedef {{statementInForce: (args?: StatementInForceArgs) => StatementInForce, biasManifest: (args?: ManifestArgs) => Manifest}} BiasPart */
+/** `bias`'s statement in force (its R49; R23) and a scope's manifest (its R15; R31), whose answer is read member by member
+ *  and never trusted to be one (an answer of another shape reads as a lens that cannot be read).
+ *  @typedef {{statementInForce: (args?: StatementInForceArgs) => StatementInForce, biasManifest: (args?: ManifestArgs) => unknown}} BiasPart */
 /** `basis-versions`' questions a project draws on (its R41; R30).
  *  @typedef {{projectQuestions: (args?: {project?: unknown, after?: unknown, limit?: unknown}) => ProjectQuestionsPage}} BasisVersionsPart */
 /** `accepted-work`'s registration (its R1; R16). @typedef {{registerAcceptedWork: (module: unknown, fns: unknown) => unknown}} AcceptedWorkPart */
