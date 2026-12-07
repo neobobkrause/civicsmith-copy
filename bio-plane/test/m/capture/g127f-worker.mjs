@@ -44,9 +44,11 @@ export class Probe extends DurableObject {
     credentials.migrate();
     const provenance = provenanceOf(ctx, { record: core, membership: membershipOf(ctx, { record: core }) });
     provenance.migrate();
+    /** @type {Capture} */
     this.c = new Capture(ctx.storage, { record: core, env: { ...env, INSTANCE_NAME: "probe", VERSION: "0" }, governor: {}, provenance, credentials });
     this.c.migrate();
     this.c.evidenceKey = KEY;
+    /** @type {string} */
     this.inst = crypto.randomUUID();   /* which in-memory object answered: it changes when workerd took the object out of memory */
   }
 
