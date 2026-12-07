@@ -4,10 +4,17 @@
  * real answers together with the ids the real code minted, so a user's test names no id of its own. */
 import { seeded, V, REASON } from "./fixture.mjs";
 /** @import { World } from "./fixture.mjs" */
+/** @import { StandardDeclared, StandardRecorded } from "../../../src/standards/index.mjs" */
 
 /** @template {{readonly ok?: unknown} | null | undefined} A @param {A} r @param {string} what @returns {A} */
 const must = (r, what) => {
   if (!r || r.ok !== true) throw new Error(`fixture ${what} refused: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+};
+/** A declaration the fixture needs held: the standard recorded, or the refusal thrown.
+ *  @param {StandardDeclared} r @param {string} what @returns {StandardRecorded} */
+const held = (r, what) => {
+  if (!r.ok) throw new Error(`fixture ${what} refused: ${JSON.stringify(r).slice(0, 300)}`);
   return r;
 };
 /** The viewer that is a member of the world, and one that names no member (R5). */
@@ -19,22 +26,22 @@ export const MEMBER = V("carol"), STRANGER = "nobody";
 export function bindsAt({ date = "2025-01-01" } = {}) {
   const w = seeded();
   const body = w.entity("Port Ellery Selectboard"), elsewhere = w.entity("Marlow Schools Board");
-  const standard = must(w.declare({ issuer: body, period: { from: "2020-01-01", to: "2040-12-31" } }), "bindsAt standard").id;
+  const standard = held(w.declare({ issuer: body, period: { from: "2020-01-01", to: "2040-12-31" } }), "bindsAt standard").id;
   /** @param {string} b */
   const ask = (b) => w.s.bindsAt({ standard, body: b, date, viewer: MEMBER });
   return { standard, body, elsewhere, date, binds: ask(body), other: ask(elsewhere) };
 }
 
 /** A world with a policy that has every field R5 answers: cite, issuer, designation, edition, access, requires and texts. */
-/** @template I @param {World<{readonly ok?: unknown, readonly id: I}>} w @param {{readonly [field: string]: unknown}} [over] */
+/** @param {World<StandardDeclared>} w @param {{readonly [field: string]: unknown}} [over] */
 function heldPolicy(w, over = {}) {
   const passage = w.passage();
   /** @type {{readonly [field: string]: unknown}} */
   const fields = { cite: "Administrative Instruction 9.1, §2", kind: "policy", issuer: "Public Works", designation: "AI 9.1",
                    edition: "2023", access: "free", text: [passage.contentId], requires: [passage.contentId],
                    period: { from: "2023-01-01", to: null } };
-  const held = must(w.declare({ ...fields, ...over }), "policy");
-  return { id: held.id, contentId: passage.contentId };
+  const policy = held(w.declare({ ...fields, ...over }), "policy");
+  return { id: policy.id, contentId: passage.contentId };
 }
 
 /** `standardRead` (R5, R17) over a seeded world: the read of a held policy, and the one answer (`NO_SUCH_STANDARD`) for
@@ -67,7 +74,7 @@ export function standardReadWorld() {
  *  the `standardsIn` list of both; `std` and `cnt` are the policy's id and its text passage's content id. */
 export function standardRow() {
   const w = seeded();
-  const ord = must(w.declare({ cite: "Municipal Code §12.04", kind: "ordinance", issuer: "City Council" }), "ordinance");
+  const ord = held(w.declare({ cite: "Municipal Code §12.04", kind: "ordinance", issuer: "City Council" }), "ordinance");
   const { id: std, contentId: cnt } = heldPolicy(w);
   return { std, cnt, ordinance: ord.id,
            row: w.s.standardRead({ id: std, viewer: MEMBER }),
@@ -96,7 +103,7 @@ export function inForceKnown() {
   const w = seeded();
   const src = w.passage("portal", { address: "https://ex.org/portal", retrieved: "2026-09-01T18:00:00Z" });
   const extent = { kind: "pdf-page", page: 0 };
-  const standard = must(w.declare({ period: { from: "2020-01-01", to: null } }), "inForceKnown standard").id;
+  const standard = held(w.declare({ period: { from: "2020-01-01", to: null } }), "inForceKnown standard").id;
   const member = V("bob");
   must(w.s.inForceThroughRecord({ standard, through: "2026-09-01", source: { captureSha: src.capSha, extent }, reason: REASON,
                                   author: member, viewer: member }), "inForceKnown record");
