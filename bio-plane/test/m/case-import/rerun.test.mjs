@@ -241,7 +241,7 @@ test("R31 control: equal lens statements leave lens_difference empty, and an unr
   assert.deepEqual(run.lens_difference, { only_source: [], only_own: [], shared: 2 });
   assert.equal(pairs({ reruns: [run] }, F1).pairings[0]?.agree, "undetermined");
   /* and equal pairs agree true: own finding graded C, C like the source's F1 */
-  w.pairs.set(OWN2, { ok: true, bundleId: OWN2, ...own("C", "C") });
+  w.setPair(OWN2, { ok: true, bundleId: OWN2, ...own("C", "C") });
   await pair({ own_finding: OWN2 });
   const agree = pairs(await read(), F1).pairings.find((x) => x.own_finding === OWN2);
   assert.equal(agree?.agree, true);

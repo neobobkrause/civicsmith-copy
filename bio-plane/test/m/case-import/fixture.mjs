@@ -31,7 +31,9 @@ import { parseFrontmatter } from "../../../src/record-grammar/frontmatter.mjs";
 /** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
 /** @import { BarOfAnswer, StrengthAnswer } from "../../../src/strength/index.mjs" */
-/** @import { StatementInForce, Manifest } from "../../../src/bias/index.mjs" */
+/** @import { StatementInForce } from "../../../src/bias/index.mjs" */
+/** @import { AcceptedWorkService } from "../../../src/accepted-work/index.mjs" */
+/** @import { CaseImportHost } from "../../../src/case-import/index.mjs" */
 
 /** A value as a test reads it, member by member. @typedef {Readonly<Record<string, unknown>>} Obj */
 /** @param {unknown} v @returns {v is Obj} */
@@ -235,11 +237,11 @@ export function caseFile({ group = SOURCE, case: caseId = CASE, edition = 1, len
  * The world a test drives case-import in.
  * @typedef {Object} World
  * @property {Storage} st
- * @property {{storage: unknown, env: Obj}} host
+ * @property {CaseImportHost} host the host every real module of the world is reached on
  * @property {RecordCore} record
  * @property {Membership} membership
  * @property {{strengthBarOf: (args?: {group?: unknown, target?: unknown, project?: unknown}) => BarOfAnswer, strengthOf: (bundleId: string | null | undefined) => StrengthAnswer}} strength
- * @property {{registerAcceptedWork: (module: unknown, fns: unknown) => unknown}} acceptedWork
+ * @property {AcceptedWorkService | {registerAcceptedWork: (module: unknown, fns: unknown) => unknown}} acceptedWork accepted-work itself, or with `minimal` a stand-in for its registration
  * @property {{now: number}} clock
  * @property {Map<string, Scripted>} script
  * @property {Checker} checker
@@ -253,6 +255,7 @@ export function caseFile({ group = SOURCE, case: caseId = CASE, edition = 1, len
  * @property {(id: string, opts?: {role?: string, status?: string}) => void} member
  * @property {(id: string, opts?: {owner?: string | null, joined?: string[], invited?: string[]}) => string} project
  * @property {(project: string, id: string, pair?: Obj | null) => string} ownFinding
+ * @property {(id: string, pair: Obj) => void} setPair scripts the pair `strength.strengthOf` answers for a finding
  * @property {(bar?: {capture?: string | null, connection?: string | null}) => void} bar
  * @property {CaseImport} ci
  */
@@ -426,12 +429,20 @@ export function world({ minimal = false, realChecker = false } = {}) {
       if (pair) pairs.set(id, /** @type {StrengthAnswer} */ ({ ok: true, bundleId: id, ...pair }));
       return id;
     },
+    setPair(id, pair) { pairs.set(id, /** @type {StrengthAnswer} */ ({ ...pair })); },
     /** This group's default bar, as `strengthBarSet` leaves it. */
     bar({ capture = null, connection = null } = {}) {
       st.sql.exec(`INSERT OR REPLACE INTO group_strength_bar (group_id, capture, connection, author, at, reason) VALUES (?,?,?,?,?,?)`,
                   SLUG, capture, connection, "member:alice", "2026-10-01T00:00:00Z", "the team's standard");
     },
   };
+}
+
+/** The world's accepted-work, its own (not `minimal`'s stand-in). @param {World} w @returns {AcceptedWorkService} */
+export function acceptedWorkIn(w) {
+  const aw = w.acceptedWork;
+  assert.ok("acceptedFinding" in aw, "a world made with accepted-work, not minimal");
+  return aw;
 }
 
 /** The common world: alice and bob active members, carol revoked, dave invited (not yet active).

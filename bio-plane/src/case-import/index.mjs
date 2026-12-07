@@ -2554,8 +2554,12 @@ export class CaseImport {
    *  a viewer who may not see the import, null. A clear is stamped to the second, so it is compared with `since` at the
    *  second: a flag cleared in the second `since` falls in is answered, never dropped. Read as the plane; writes nothing
    *  and never throws.
-   *  @param {{ref?: unknown, edition?: unknown, since?: unknown, viewer?: unknown}} [args] @returns {{flags: FlagSpanView[], complete: boolean} | null} */
-  flagHistoryFacts({ ref = null, edition = null, since = null, viewer = null } = {}) {
+   *  @param {unknown} [args] `{ref, edition, since, viewer}`; anything else names none of them
+   *  @returns {{flags: FlagSpanView[], complete: boolean} | null} */
+  flagHistoryFacts(args = {}) {
+    /** @type {{ref?: unknown, edition?: unknown, since?: unknown, viewer?: unknown}} */
+    const given = isObj(args) ? args : {};
+    const { ref = null, edition = null, since = null, viewer = null } = given;
     try {
       if (!this.#sees(viewer)) return null;
       const ms = typeof since === "string" ? Date.parse(since) : NaN;

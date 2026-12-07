@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { rowOk, refusedThenAccepted, seeded, world, imp, caseFile, V, MACHINE, SOURCE, CASE, F1, F2, F3 } from "./fixture.mjs";
+import { acceptedWorkIn, rowOk, refusedThenAccepted, seeded, world, imp, caseFile, V, MACHINE, SOURCE, CASE, F1, F2, F3 } from "./fixture.mjs";
 import { CASE_IMPORT_CHECKS, caseImportOf, caseImportOps, withRow } from "../../../src/case-import/index.mjs";
 import { importedFindingRef } from "../../../src/inquiry-grammar/index.mjs";
 import { acceptedWorkOf } from "../../../src/accepted-work/index.mjs";
@@ -148,7 +148,7 @@ test("R16 `finding` answers R4's facts for one finding at one edition with R9's 
   const a = held(await imp(w, file));
   const ref = importedFindingRef(a.import, F1);
   /** @param {unknown} [edition] @param {unknown} [viewer] */
-  const read = (edition = 1, viewer = V("bob")) => w.acceptedWork.acceptedFinding({ ref, edition, viewer });
+  const read = (edition = 1, viewer = V("bob")) => acceptedWorkIn(w).acceptedFinding({ ref, edition, viewer });
   const got = read();
   assert.ok(!(got instanceof Promise));
   assert.deepEqual(got, { ref, import: a.import, group: SOURCE, case: CASE, edition: 1, finding: F1, manifest_sha: file.manifestSha,
@@ -162,12 +162,12 @@ test("R16 `finding` answers R4's facts for one finding at one edition with R9's 
   /* null: not held at that edition, an unknown ref, a non-member viewer; a viewer never sent is the plane reading */
   assert.equal(read(2), null);
   assert.equal(read("1"), null);
-  assert.equal(w.acceptedWork.acceptedFinding({ ref: importedFindingRef(a.import, "INQ-2026-0999-none"), edition: 1, viewer: V("bob") }), null);
+  assert.equal(acceptedWorkIn(w).acceptedFinding({ ref: importedFindingRef(a.import, "INQ-2026-0999-none"), edition: 1, viewer: V("bob") }), null);
   for (const v of [V("carol"), V("dave"), "class:ai"]) assert.equal(read(1, v), null);
   assert.equal(read(1, null).finding, F1);
   /* accepted-work's leg check reads it: a leg on the accepted edition passes, on another edition refuses */
-  assert.deepEqual(w.acceptedWork.acceptedLegRefusals({ legs: [{ ord: 0, target: ref, target_edition: 1 }], viewer: V("bob") }), []);
-  assert.equal(w.acceptedWork.acceptedLegRefusals({ legs: [{ ord: 0, target: ref, target_edition: 2 }], viewer: V("bob") })[0].code,
+  assert.deepEqual(acceptedWorkIn(w).acceptedLegRefusals({ legs: [{ ord: 0, target: ref, target_edition: 1 }], viewer: V("bob") }), []);
+  assert.equal(acceptedWorkIn(w).acceptedLegRefusals({ legs: [{ ord: 0, target: ref, target_edition: 2 }], viewer: V("bob") })[0].code,
                "IMPORTED_NOT_ACCEPTED");
 });
 
@@ -179,11 +179,11 @@ test("R16 `openFlags` answers the edition's own open flags and the named finding
   flag(w, a, { finding: F2 });
   const done = flag(w, a, { finding: F1 });
   clear(w, done.flag);
-  const got = w.acceptedWork.openFlagsOn({ ref: importedFindingRef(a.import, F1), edition: 1, viewer: V("alice") });
+  const got = acceptedWorkIn(w).openFlagsOn({ ref: importedFindingRef(a.import, F1), edition: 1, viewer: V("alice") });
   assert.equal(got.complete, true);
   assert.deepEqual(got.flags.map((x) => x.flag), [e.flag, f1.flag]);
   assert.deepEqual(Object.keys(got.flags[1]).sort(), ["at", "finding", "flag", "issue"]);
-  assert.equal(w.acceptedWork.openFlagsOn({ ref: importedFindingRef(a.import, F1), edition: 1, viewer: V("carol") }), null);
+  assert.equal(acceptedWorkIn(w).openFlagsOn({ ref: importedFindingRef(a.import, F1), edition: 1, viewer: V("carol") }), null);
 });
 
 test("R16 `withdrawals` answers R7's records in withdrawal order, paged by cursor", async () => {
@@ -195,7 +195,7 @@ test("R16 `withdrawals` answers R7's records in withdrawal order, paged by curso
     ids.push(w.ci.withdrawAcceptance({ import: a.import, edition: 1, reason: `w${i}`, by: V("alice"), viewer: V("alice") }).withdrawal);
   }
   /** @param {unknown} after @param {unknown} limit */
-  const page = (after, limit) => w.acceptedWork.acceptanceWithdrawals({ after, limit });
+  const page = (after, limit) => acceptedWorkIn(w).acceptanceWithdrawals({ after, limit });
   const p1 = page(null, 2);
   assert.deepEqual(p1.withdrawals.map((x) => x.withdrawal), ids.slice(0, 2));
   assert.equal(p1.cursor, ids[1]);
@@ -218,9 +218,9 @@ test("R16 (T48) the reads that take a viewer answer null to one who is not an ac
   const since = "2026-09-01T00:00:00Z";
   /** @param {unknown} viewer */
   const reads = (viewer) => ({
-    finding: w.acceptedWork.acceptedFinding({ ref, edition: 1, viewer }),
-    openFlags: w.acceptedWork.openFlagsOn({ ref, edition: 1, viewer }),
-    flagHistory: w.acceptedWork.flagHistoryOn({ ref, edition: 1, since, viewer }),
+    finding: acceptedWorkIn(w).acceptedFinding({ ref, edition: 1, viewer }),
+    openFlags: acceptedWorkIn(w).openFlagsOn({ ref, edition: 1, viewer }),
+    flagHistory: acceptedWorkIn(w).flagHistoryOn({ ref, edition: 1, since, viewer }),
   });
   /* controls: an active member is answered each of the three */
   const member = reads(V("bob"));
@@ -231,15 +231,15 @@ test("R16 (T48) the reads that take a viewer answer null to one who is not an ac
   for (const v of [V("carol"), V("dave"), "class:ai", ""])
     assert.deepEqual(reads(v), { finding: null, openFlags: null, flagHistory: null }, JSON.stringify(v));
   /* the other two take no viewer: a viewer handed on is never read, and the answer is the plane's, the same for each */
-  const plane = { withdrawals: w.acceptedWork.acceptanceWithdrawals({ after: null, limit: null }),
-                  moves: w.acceptedWork.publisherMoves({ after: null, limit: null }) };
+  const plane = { withdrawals: acceptedWorkIn(w).acceptanceWithdrawals({ after: null, limit: null }),
+                  moves: acceptedWorkIn(w).publisherMoves({ after: null, limit: null }) };
   assert.equal(plane.withdrawals.withdrawals.length, 1);
   assert.deepEqual(plane.moves, { moves: [], cursor: null });
   /** a page's arguments with a viewer handed on, which the reads do not declare @param {unknown} viewer */
   const pageWith = (viewer) => ({ after: null, limit: null, viewer });
   for (const viewer of [V("carol"), V("bob"), "class:ai", null]) {
-    assert.deepEqual(w.acceptedWork.acceptanceWithdrawals({ after: null, limit: null, viewer }), plane.withdrawals);
-    assert.deepEqual(w.acceptedWork.publisherMoves({ after: null, limit: null, viewer }), plane.moves);
+    assert.deepEqual(acceptedWorkIn(w).acceptanceWithdrawals({ after: null, limit: null, viewer }), plane.withdrawals);
+    assert.deepEqual(acceptedWorkIn(w).publisherMoves({ after: null, limit: null, viewer }), plane.moves);
     assert.deepEqual(w.ci.withdrawals(pageWith(viewer)), plane.withdrawals);
     assert.deepEqual(w.ci.moves(pageWith(viewer)), plane.moves);
   }
@@ -249,12 +249,12 @@ test("R16 before the module starts, accepted-work answers absent; once it starts
   const w = world();
   const ref = importedFindingRef("a".repeat(64), F1);
   /* a fresh accepted-work, as the plane makes it before case-import's factory runs */
-  const awHost = { storage: w.st, env: {} };
+  const awHost = { storage: w.host.storage, env: {} };
   const aw = acceptedWorkOf(awHost, { record: w.record });
   const unstarted = aw.acceptedFinding({ ref, edition: 1 });
   assert.ok(unstarted !== null && "absent" in unstarted);
   assert.equal(unstarted.absent, true);
-  const ciHost = { storage: w.st, env: {} };
+  const ciHost = { storage: w.host.storage, env: {} };
   const ci = caseImportOf(ciHost, { record: w.record, membership: w.membership, strength: w.strength,
                                                          acceptedWork: aw, reevaluation: w.reeval, checkCaseFile: async () => ({}) });
   const registration = ci.registration;
@@ -315,7 +315,7 @@ async function history(specs) {
     if (cleared) { w.clock.now = Date.parse(cleared); clear(w, f.flag); }
   }
   /** @param {unknown} since @param {Readonly<Record<string, unknown>>} [x] */
-  const read = (since, x = {}) => w.acceptedWork.flagHistoryOn({ ref: importedFindingRef(a.import, F1), edition: 1, since,
+  const read = (since, x = {}) => acceptedWorkIn(w).flagHistoryOn({ ref: importedFindingRef(a.import, F1), edition: 1, since,
                                                                    viewer: V("alice"), ...x });
   return { w, a, ids, read };
 }
@@ -341,7 +341,7 @@ test("R24 the registration carries flagHistory: every flag open at any instant f
   ] });
   /* a since before every flag answers each of them; R16's openFlags still answers only the open ones */
   assert.deepEqual(read("2026-09-01T00:00:00Z").flags.map((f) => f.flag), [ids[0], ids[1], ids[2], ids[4], ids[5]]);
-  assert.deepEqual(w.acceptedWork.openFlagsOn({ ref: importedFindingRef(must(w.ci.importedCases({ viewer: V("alice") }).imports[0]).import, F1),
+  assert.deepEqual(acceptedWorkIn(w).openFlagsOn({ ref: importedFindingRef(must(w.ci.importedCases({ viewer: V("alice") }).imports[0]).import, F1),
                                                edition: 1, viewer: V("alice") }).flags.map((f) => f.flag), [ids[1], ids[5]]);
   /* a since after every clear answers only the flags open now */
   assert.deepEqual(read("2026-10-12T00:00:00Z").flags.map((f) => f.flag), [ids[1], ids[5]]);
@@ -380,5 +380,5 @@ test("R24 a since that is not an instant record-core stamps answers complete: fa
                    { flags: [], complete: true });
   /* never throws, whatever it is given */
   for (const q of [undefined, null, 7, { ref: {}, edition: {}, since: [] }]) assert.doesNotThrow(() => w.ci.flagHistoryFacts(q ?? undefined));
-  assert.equal(w.acceptedWork.flagHistoryOn({}).absent, undefined, "registered: never absent");
+  assert.equal(acceptedWorkIn(w).flagHistoryOn({}).absent, undefined, "registered: never absent");
 });
