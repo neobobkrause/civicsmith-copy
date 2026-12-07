@@ -93,23 +93,24 @@ export { checkReevalPending, REEVAL_SOURCES, REEVAL_POLICY_AGE_DAYS, VERSION_NOT
          REEVALUATION_ACT_CHECKS } from "./checks.mjs";
 export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
 
-/** @import { RecordCore, RecordContext, Row, SqlValue, SqlHandle, AuditImage, JsonRecord } from "../record-core/index.mjs" */
+/** @import { RecordCore, RecordContext, Row, SqlValue, SqlHandle, AuditImage, JsonRecord, InlineFile, BlobFile, BundleHead } from "../record-core/index.mjs" */
 /** @import { Membership, ViewerGate } from "../membership/index.mjs" */
 /** @import { ListenerRefused } from "../member-roster/index.mjs" */
 /** @import { FactAnswer, ReopenedNotice, StepCheck, StepProjection, StepContext } from "../promotion/index.mjs" */
 /** @import { Storage as ProvenanceStorage, ProvenanceService } from "../provenance/index.mjs" */
 /** @import { Content, ContentHost } from "../content/index.mjs" */
 /** @import { Inquiry, InquiryHost } from "../inquiry/index.mjs" */
-/** @import { LegEarningHost, LiveLeg, Dependent as RestingDependent, CaptureEntry } from "../leg-earning/index.mjs" */
+/** @import { LegEarningHost, LiveLeg, LiveLegs, Dependent as RestingDependent, CaptureEntry } from "../leg-earning/index.mjs" */
 /** @import { BasisVersions, BasisVersionsHost, AppendVersionAnswer } from "../basis-versions/index.mjs" */
-/** @import { Strength } from "../strength/index.mjs" */
+/** @import { Strength, StrengthAnswer } from "../strength/index.mjs" */
 /** @import { AxisAnswer } from "../strength/arithmetic.mjs" */
 /** @import { Contradiction, ContradictionHost, Mark } from "../contradiction/index.mjs" */
 /** @import { Sources, SourcesStorage } from "../sources/index.mjs" */
-/** @import { AcceptedWorkService, PublisherMove } from "../accepted-work/index.mjs" */
+/** @import { AcceptedWorkService, PublisherMove, WithdrawalsPage, MovesPage, AcceptedFinding, AcceptedWorkAbsent, AcceptedWorkUnreadable } from "../accepted-work/index.mjs" */
 /** @import { Events } from "../events/index.mjs" */
 /** @import { Calculations, CalcHost } from "../calculations/index.mjs" */
 /** @import { Standards, VersionsAnswer } from "../standards/index.mjs" */
+/** @import { Address, EffectiveAnswer } from "../law-relations/index.mjs" */
 /** @import { Connections } from "../connections/index.mjs" */
 /** @import { FrontMap, FrontValue } from "../record-grammar/frontmatter.mjs" */
 /** @import { ReevalFinding, SubjectCode, ActCode } from "./checks.mjs" */
@@ -267,7 +268,7 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
 /** R36: what links a notice raised across addresses to the newer version: the two standards, the key and portion, the
  *  relation, and content's comparison. @typedef {{from_standard: string, standard: string, key: string, portion: string,
  *  via: AcrossVia, compared: boolean, reason: string | null, why: string | null}} Across */
-/** R36: the relation between the two addresses. @typedef {{type: string | null, relation: string | null, effective: string | null}} AcrossVia */
+/** R36: the relation between the two addresses. @typedef {{type: string | null, relation: string | null, effective: EffectiveAnswer | null}} AcrossVia */
 /** R33: one publisher move, checked (`moveOf`). @typedef {{move: string, import: string, group: string | null,
  *  case: string | null, kind: "edition" | "withdrawal", edition: number | "all", seq: number | null, date: string | null,
  *  at: string | null, what_changed: string | null, reason: string | null, key_listed: boolean | null,
@@ -637,6 +638,9 @@ const DOCUMENT_EXTENT = canonicalExtent({ kind: "document" });
 /** @type {readonly ("capture" | "connection" | "testimony")[]} */
 const PAIR_AXES = Object.freeze(["capture", "connection", "testimony"]);
 
+/** Whether `v` is a list (`Array.isArray`), stated as a yes or no, so that a value of a stated kind keeps it.
+ *  @param {unknown} v @returns {boolean} */
+const isList = (v) => Array.isArray(v);
 /** @param {unknown} v @returns {string | null} */
 const str = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
 /** @param {SweepLogLine} line @returns {void} */
@@ -647,7 +651,7 @@ const UNSTORABLE = /["\\\n\r]/;
 const SHA256_HEX = /^[0-9a-fA-F]{64}$/;
 /** @param {unknown} v @returns {string[]} */
 const asList = (v) => {
-  if (Array.isArray(v)) return v.map((x) => String(x ?? "").trim()).filter(Boolean);
+  if (isList(v)) return /** @type {readonly unknown[]} a list, as its caller handed it */ (v).map((x) => String(x ?? "").trim()).filter(Boolean);
   if (typeof v === "string") return v.split(",").map((x) => x.trim()).filter(Boolean);
   return [];
 };
@@ -727,6 +731,12 @@ function attributionDetail(m) {
 /** @param {{readonly ok?: boolean}} a @returns {boolean} */
 function refused(a) {
   return a.ok === false;
+}
+
+/* What `fn` answers, or `otherwise` when it throws: a read that may fail, taken as one answer. */
+/** @template T, U @param {() => T} fn @param {U} otherwise @returns {T | U} */
+function attempt(fn, otherwise) {
+  try { return fn(); } catch { return otherwise; }
 }
 
 /* R16: a `<dependent>\0<target>` key's two ids. */
@@ -881,7 +891,7 @@ export class Reevaluation {
     if (g.scope === "member") return (id) => id ?? null;          /* a machine credential: not filtered */
     if (g.scope === "DENY") return (id) => (id ? null : id ?? null);
     /** @type {Map<string, boolean>} */
-    const memo = new Map();
+    const memo = new Map(/** @type {[string, boolean][]} */ ([]));
     return (id) => {
       if (!id) return id ?? null;
       if (!memo.has(id))
@@ -893,6 +903,7 @@ export class Reevaluation {
   /* A bundle's live frontmatter, parsed from its bundle.md (record-core R13), or null. */
   /** @param {string} bundleId @returns {FrontMap | null} */
   #frontmatterOf(bundleId) {
+    /** @type {InlineFile | BlobFile | null} */
     let md = null;
     try { md = this.record.readFile(bundleId, "bundle.md"); } catch { md = null; }
     if (!md || !("text" in md) || typeof md.text !== "string") return null;
@@ -936,6 +947,7 @@ export class Reevaluation {
     /** @type {BundleRow | null} */
     const row = this.#one(`SELECT bundle_id, object_type, current_state, title, last_updated FROM bundles WHERE bundle_id=?`, id);
     if (!row) return null;
+    /** @type {BundleHead | null} */
     let head = null;
     try { head = this.record.head(id); } catch { head = null; }
     return { ...row, prior_state: head ? head.priorState ?? null : null };
@@ -944,6 +956,7 @@ export class Reevaluation {
   /* R16, the `annotation` cascade event: the latest annotation on the target addressed with a substantive change. */
   /** @param {string} id @returns {{id: unknown, at: string | null} | null} */
   #addressedAnnotation(id) {
+    /** @type {string[] | null} */
     let paths = null;
     try { paths = this.record.livePaths(id); } catch { paths = null; }
     /** @type {{id: unknown, at: string | null} | null} */
@@ -1064,18 +1077,20 @@ export class Reevaluation {
   /** @returns {WorkProducts} */
   #workProducts() {
     /** @type {{asked: boolean, absent: boolean, read: boolean, owned: Map<string, string[]> | null, causes: Map<string, Cause[]>}} */
-    const state = { asked: false, absent: false, read: true, owned: null, causes: new Map() };
+    const state = { asked: false, absent: false, read: true, owned: null, causes: new Map(/** @type {[string, Cause[]][]} */ ([])) };
     /** @param {CasePartsRegistration} reg @returns {Map<string, string[]>} */
     const owned = (reg) => {
       /** @type {Map<string, string[]>} */
-      const byProject = new Map();
+      const byProject = new Map(/** @type {[string, string[]][]} */ ([]));
       let after = "";
       for (;;) {
+        /** @type {CasesPage | null | undefined} */
         let page = null;
         try { page = reg.cases({ after, limit: WORK_PRODUCT_CASES_PAGE }); } catch { page = null; }
         if (!page || !Array.isArray(page.cases)) { state.read = false; break; }
         const ids = page.cases.filter((c) => typeof c === "string" && c);
         for (const id of ids) {
+          /** @type {CaseParts | null | undefined} */
           let a = null;
           try { a = reg.parts({ case: id }); } catch { a = null; }
           if (!a) { state.read = false; continue; }
@@ -1149,7 +1164,10 @@ export class Reevaluation {
       if (read) return read;
       const reg = this.#docketReg;
       /** @type {DocketRead} */
-      const d = { absent: !reg, ok: true, byProject: new Map(), pinned: new Map(), contested: new Map(), entries: new Map() };
+      const d = { absent: !reg, ok: true, byProject: new Map(/** @type {[string, DocketWithdrawal[]][]} */ ([])),
+                  pinned: new Map(/** @type {[string, {w: DocketWithdrawal, f: DocketPin}[]][]} */ ([])),
+                  contested: new Map(/** @type {[string, DocketContest[]][]} */ ([])),
+                  entries: new Map(/** @type {[string, DocketWithdrawal | DocketContest][]} */ ([])) };
       read = d;
       if (!reg) return read;
       /** @param {DocketPageFn} fn @param {"withdrawals" | "contested"} key @returns {DocketEntryRead[]} */
@@ -1160,6 +1178,7 @@ export class Reevaluation {
         const seen = new Set();
         let after = "";
         for (;;) {
+          /** @type {DocketPage | null | undefined} */
           let page = null;
           try { page = fn({ after, limit: DOCKET_PAGE }); } catch { page = null; }
           const list = page ? page[key] : undefined;
@@ -1235,7 +1254,7 @@ export class Reevaluation {
    *  @returns {{byPair: Map<string, (Cause & {ord: number, entry: string})[]>}} */
   #withdrawn(legs, visible, dk, only = null) {
     /** @type {Map<string, (Cause & {ord: number, entry: string})[]>} */
-    const byPair = new Map();
+    const byPair = new Map(/** @type {[string, (Cause & {ord: number, entry: string})[]][]} */ ([]));
     const pinned = dk.get().pinned;
     if (!pinned.size) return { byPair };
     const rows = legs.filter((l) => l && l.bundle_id && pinned.has(l.target_id) && visible(l.bundle_id) !== null);
@@ -1243,14 +1262,14 @@ export class Reevaluation {
     const targets = [...new Set(rows.map((l) => l.target_id))];
     const reg = this.#registry(targets) || {};
     /** @type {Map<string, string | null>} */
-    const heads = new Map();
+    const heads = new Map(/** @type {[string, string | null][]} */ ([]));
     /** @param {string} id @returns {string | null | undefined} */
     const headOf = (id) => {
-      if (!heads.has(id)) { let h = null; try { h = this.record.head(id); } catch { h = null; } heads.set(id, h ? h.bundleSha ?? null : null); }
+      if (!heads.has(id)) { const h = attempt(() => this.record.head(id), null); heads.set(id, h ? h.bundleSha ?? null : null); }
       return heads.get(id);
     };
     /** @type {Map<string, FrontMap[]>} */
-    const fms = new Map();
+    const fms = new Map(/** @type {[string, FrontMap[]][]} */ ([]));
     /** @param {BasisLeg} l @returns {number | null} */
     const citedOf = (l) => {
       if (!fms.has(l.bundle_id)) fms.set(l.bundle_id, this.#basisFrontmatter(this.#frontmatterOf(l.bundle_id)));
@@ -1315,12 +1334,14 @@ export class Reevaluation {
     const get = () => {
       if (read) return read;
       /** @type {AcceptedRead} */
-      const r = { absent: false, ok: true, byRefEdition: new Map(), entries: new Map() };
+      const r = { absent: false, ok: true, byRefEdition: new Map(/** @type {[string, AcceptanceWithdrawal[]][]} */ ([])),
+                  entries: new Map(/** @type {[string, AcceptanceWithdrawal][]} */ ([])) };
       read = r;
       /** @type {Set<string>} */
       const seen = new Set();
       let after = "";
       for (;;) {
+        /** @type {WithdrawalsPage | AcceptedWorkAbsent | AcceptedWorkUnreadable | null} */
         let page = null;
         try { page = this.acceptedWork.acceptanceWithdrawals({ after, limit: ACCEPTANCE_PAGE }); } catch { page = null; }
         if (page && typeof page === "object" && "absent" in page && page.absent === true) { r.absent = true; break; }
@@ -1359,9 +1380,9 @@ export class Reevaluation {
   /** @param {BasisLeg[]} legs @returns {Map<string, number | null>} */
   #citedEditions(legs) {
     /** @type {Map<string, FrontMap[]>} */
-    const fms = new Map();
+    const fms = new Map(/** @type {[string, FrontMap[]][]} */ ([]));
     /** @type {Map<string, number | null>} */
-    const out = new Map();
+    const out = new Map(/** @type {[string, number | null][]} */ ([]));
     for (const l of legs) {
       if (!fms.has(l.bundle_id)) fms.set(l.bundle_id, this.#basisFrontmatter(this.#frontmatterOf(l.bundle_id)));
       const leg = held(fms, l.bundle_id)[l.ord];
@@ -1380,7 +1401,7 @@ export class Reevaluation {
   #refSeer(viewer) {
     const g = viewerPredicate(viewer);
     /** @type {Map<unknown, boolean>} */
-    const memo = new Map();
+    const memo = new Map(/** @type {[unknown, boolean][]} */ ([]));
     const state = { absent: false };
     /** @param {unknown} ref @returns {boolean} */
     const seen = (ref) => {
@@ -1393,6 +1414,7 @@ export class Reevaluation {
       const editions = [...new Set([...this.#citedEditions(legs).values()].filter((e) => e !== null))].sort((a, b) => a - b);
       let ok = false;
       for (const edition of editions) {
+        /** @type {AcceptedWorkAbsent | AcceptedWorkUnreadable | AcceptedFinding | {unreadable: true} | null} */
         let a = null;
         try { a = this.acceptedWork.acceptedFinding({ ref, edition, viewer }); } catch { a = { unreadable: true }; }
         if (a && typeof a === "object" && "absent" in a && a.absent === true) { state.absent = true; break; }
@@ -1420,7 +1442,7 @@ export class Reevaluation {
   #acceptanceOn(legs, visible, aw, viewer, only = null, { plane = false } = {}) {
     const asking = plane ? null : (viewer ?? "");
     /** @type {Map<string, (Cause & {ord: number, withdrawal: string})[]>} */
-    const byPair = new Map();
+    const byPair = new Map(/** @type {[string, (Cause & {ord: number, withdrawal: string})[]][]} */ ([]));
     const index = aw.get().byRefEdition;
     if (!index.size) return { byPair };
     const rows = legs.filter((l) => l && l.bundle_id && isRef(l.target_id) && visible(l.bundle_id) !== null);
@@ -1437,11 +1459,12 @@ export class Reevaluation {
     if (!hits.length) return { byPair };
     const live = this.#liveOn(hits.map((h) => h.l.target_id));
     /** @type {Map<string, {group: string | null, case: string | null}>} */
-    const source = new Map();
+    const source = new Map(/** @type {[string, {group: string | null, case: string | null}][]} */ ([]));
     /** @param {string} ref @param {number} edition @returns {{group: string | null, case: string | null}} */
     const sourceOf = (ref, edition) => {
       const k = `${ref}\u0000${edition}`;
       if (!source.has(k)) {
+        /** @type {AcceptedWorkAbsent | AcceptedWorkUnreadable | AcceptedFinding | null} */
         let a = null;
         try { a = this.acceptedWork.acceptedFinding({ ref, edition, viewer: asking }); } catch { a = null; }
         source.set(k, a && typeof a === "object" && !("absent" in a && a.absent) && !("unreadable" in a && a.unreadable)
@@ -1481,12 +1504,14 @@ export class Reevaluation {
     const get = () => {
       if (read) return read;
       /** @type {MovesRead} */
-      const r = { absent: false, ok: true, byImport: new Map(), entries: new Map(), order: new Map() };
+      const r = { absent: false, ok: true, byImport: new Map(/** @type {[string, Move[]][]} */ ([])),
+                  entries: new Map(/** @type {[string, Move][]} */ ([])), order: new Map(/** @type {[string, number][]} */ ([])) };
       read = r;
       /** @type {Set<string>} */
       const seen = new Set();
       let after = "";
       for (;;) {
+        /** @type {AcceptedWorkAbsent | AcceptedWorkUnreadable | MovesPage | null} */
         let page = null;
         try { page = this.acceptedWork.publisherMoves({ after, limit: MOVES_PAGE }); } catch { page = null; }
         if (page && typeof page === "object" && "absent" in page && page.absent === true) { r.absent = true; break; }
@@ -1529,7 +1554,7 @@ export class Reevaluation {
    *  @param {string | null} [only] @returns {{byPair: Map<string, (Cause & {ord: number, move: string})[]>}} */
   #citedMovedOn(legs, visible, mv, named, only = null) {
     /** @type {Map<string, (Cause & {ord: number, move: string})[]>} */
-    const byPair = new Map();
+    const byPair = new Map(/** @type {[string, (Cause & {ord: number, move: string})[]][]} */ ([]));
     const { byImport, order } = mv.get();
     if (!byImport.size) return { byPair };
     const rows = legs.filter((l) => l && l.bundle_id && isRef(l.target_id) && visible(l.bundle_id) !== null);
@@ -1575,7 +1600,7 @@ export class Reevaluation {
   /** @param {[string, string][]} pairs @returns {Map<string, RecordRow>} */
   #records(pairs) {
     const keys = [...new Map(pairs.map(([d, t]) => [`${d}\u0000${t}`, { d, t }])).values()];
-    if (!keys.length) return new Map();
+    if (!keys.length) return new Map(/** @type {[string, RecordRow][]} */ ([]));
     /** @type {RecordRow[]} */
     const rows = this.#rows(
       `SELECT dependent, target, source, since, note, author, at FROM reevaluation_records
@@ -1607,6 +1632,7 @@ export class Reevaluation {
   /* R4: the dependent's pair per axis with its depth bound (`strength.strengthOf`), unaltered. */
   /** @param {string} bundleId @returns {DerivedPair | null} */
   #strengthOf(bundleId) {
+    /** @type {StrengthAnswer | null} */
     let s = null;
     try { s = this.strength.strengthOf(bundleId); } catch { s = null; }
     if (!s || s.ok === false) return null;
@@ -1651,7 +1677,7 @@ export class Reevaluation {
   /** @param {BasisLeg[]} legs @param {unknown} viewer @param {Visible} visible @returns {ArmCauses & {read: boolean}} */
   #corrected(legs, viewer, visible) {
     /** @type {Map<string, (Cause & {ord: number, candidate: string})[]>} */
-    const byPair = new Map();
+    const byPair = new Map(/** @type {[string, (Cause & {ord: number, candidate: string})[]][]} */ ([]));
     const rows = legs.filter((l) => l && l.bundle_id && l.target_id && visible(l.bundle_id) !== null);
     if (!rows.length) return { byPair, read: true };
     const cids = [...new Set(rows.map((l) => l.content_id).filter(Boolean))];
@@ -1663,7 +1689,7 @@ export class Reevaluation {
     const caps = new Map(capRows.flatMap(/** @returns {[string, string][]} */ (r) => (r.capture_sha ? [[r.content_id, r.capture_sha]] : [])));
     const tids = [...new Set(rows.map((l) => l.target_id))];
     /** @type {Map<string, {name: string, ref: string, version: string}[]>} */
-    const claims = new Map();
+    const claims = new Map(/** @type {[string, {name: string, ref: string, version: string}[]][]} */ ([]));
     for (const v of /** @type {ClaimRow[]} */ (this.#rows(
       `SELECT bundle_id, name, claim FROM inquiry_basis_versions
         WHERE bundle_id IN (SELECT value FROM json_each(?)) AND claim IS NOT NULL AND claim <> ''
@@ -1674,17 +1700,16 @@ export class Reevaluation {
     /** @param {string} ref @param {string} version @returns {string} */
     const key = (ref, version) => `${ref}\u0000${version}`;
     /** @type {Map<string, {ref: string, version: string}>} */
-    const asked = new Map();
+    const asked = new Map(/** @type {[string, {ref: string, version: string}][]} */ ([]));
     for (const [cid, cap] of caps) asked.set(key(cid, cap), { ref: cid, version: cap });
     for (const list of claims.values()) for (const c of list) asked.set(key(c.ref, c.version), { ref: c.ref, version: c.version });
     /** @type {Map<string, Mark[]>} */
-    const stale = new Map();
+    const stale = new Map(/** @type {[string, Mark[]][]} */ ([]));
     let read = true;
     const all = [...asked.entries()];
     for (let i = 0; i < all.length; i += TENSIONS_REFERENTS_MAX) {
       const chunk = all.slice(i, i + TENSIONS_REFERENTS_MAX);
-      let t = null;
-      try { t = this.contradiction.tensionsOn({ referents: chunk.map(([, r]) => r), viewer }); } catch { t = null; }
+      const t = attempt(() => this.contradiction.tensionsOn({ referents: chunk.map(([, r]) => r), viewer }), null);
       if (!t || t.ok !== true || t.undetermined || !Array.isArray(t.referents) || t.referents.length !== chunk.length) {
         read = false; continue;
       }
@@ -1714,8 +1739,9 @@ export class Reevaluation {
     };
     const hits = rows.map((l) => ({ l, found: hitOn(l) })).filter((h) => h.found.length);
     /** @type {Map<string, Set<string>>} */
-    const live = new Map();
+    const live = new Map(/** @type {[string, Set<string>][]} */ ([]));
     for (const t of new Set(hits.map((h) => h.l.target_id))) {
+      /** @type {LiveLegs | null} */
       let r = null;
       try { r = this.inquiry.restsOnLive(t); } catch { r = null; }
       live.set(t, new Set((r && Array.isArray(r.all) ? r.all : []).map((x) => `${x.bundle_id}\u0000${x.ord}`)));
@@ -1752,7 +1778,7 @@ export class Reevaluation {
   /** @param {BasisLeg[]} legs @returns {Map<string, string[]>} */
   #legCaptures(legs) {
     /** @type {Map<string, string[]>} */
-    const out = new Map();
+    const out = new Map(/** @type {[string, string[]][]} */ ([]));
     const cids = [...new Set(legs.map((l) => l.content_id).filter(Boolean))];
     /** @type {CaptureRow[]} */
     const capRows = cids.length
@@ -1761,7 +1787,7 @@ export class Reevaluation {
     const byCid = new Map(capRows.flatMap(/** @returns {[string, string][]} */ (r) => (r.capture_sha ? [[r.content_id, r.capture_sha]] : [])));
     const whole = [...new Set(legs.filter((l) => !l.content_id).map((l) => l.target_id))];
     /** @type {Map<string, string[]>} */
-    const byTarget = new Map();
+    const byTarget = new Map(/** @type {[string, string[]][]} */ ([]));
     for (const r of whole.length
       ? /** @type {RegisterRow[]} */ (this.#rows(`SELECT DISTINCT bundle_id, capture_sha FROM register WHERE bundle_id IN (SELECT value FROM json_each(?))
                      ORDER BY bundle_id, capture_sha`, JSON.stringify(whole))) : []) {
@@ -1777,8 +1803,9 @@ export class Reevaluation {
   /** @param {string[]} targets @returns {Map<string, Map<string, LiveLeg>>} */
   #liveOn(targets) {
     /** @type {Map<string, Map<string, LiveLeg>>} */
-    const live = new Map();
+    const live = new Map(/** @type {[string, Map<string, LiveLeg>][]} */ ([]));
     for (const t of new Set(targets)) {
+      /** @type {LiveLegs | null} */
       let r = null;
       try { r = this.inquiry.restsOnLive(t); } catch { r = null; }
       live.set(t, new Map((r && Array.isArray(r.all) ? r.all : []).map((x) => [`${x.bundle_id}\u0000${x.ord}`, x])));
@@ -1793,7 +1820,7 @@ export class Reevaluation {
   /** @param {BasisLeg[]} legs @param {Visible} visible @returns {ArmCauses} */
   #sourceMoves(legs, visible) {
     /** @type {Map<string, (Cause & {ord: number, since: string})[]>} */
-    const byPair = new Map();
+    const byPair = new Map(/** @type {[string, (Cause & {ord: number, since: string})[]][]} */ ([]));
     if (!this.#one(`SELECT 1 AS x FROM reevaluation_source_moves LIMIT 1`)) return { byPair };
     const rows = legs.filter((l) => l && l.bundle_id && l.target_id && visible(l.bundle_id) !== null);
     if (!rows.length) return { byPair };
@@ -1801,7 +1828,7 @@ export class Reevaluation {
     const allCaps = [...new Set([...caps.values()].flat())];
     if (!allCaps.length) return { byPair };
     /** @type {Map<string, string[]>} */
-    const sourcesOn = new Map();
+    const sourcesOn = new Map(/** @type {[string, string[]][]} */ ([]));
     for (const k of /** @type {KnockRow[]} */ (this.#rows(`SELECT DISTINCT capture_sha, source_id FROM source_knocks
                                  WHERE capture_sha IN (SELECT value FROM json_each(?)) ORDER BY capture_sha, source_id`,
                                JSON.stringify(allCaps)))) {
@@ -1810,7 +1837,7 @@ export class Reevaluation {
     const srcs = [...new Set([...sourcesOn.values()].flat())];
     if (!srcs.length) return { byPair };
     /** @type {Map<string, SourceMoveRow[]>} */
-    const movesOf = new Map();
+    const movesOf = new Map(/** @type {[string, SourceMoveRow[]][]} */ ([]));
     for (const m of /** @type {SourceMoveRow[]} */ (this.#rows(`SELECT move_id, source_id, entry_id, rung_before, rung_after, at FROM reevaluation_source_moves
                                  WHERE source_id IN (SELECT value FROM json_each(?)) ORDER BY source_id, move_id`,
                                JSON.stringify(srcs)))) {
@@ -1912,7 +1939,7 @@ export class Reevaluation {
   /** @param {BasisLeg[]} legs @param {Visible} visible @returns {ArmCauses} */
   #levelMoves(legs, visible) {
     /** @type {Map<string, (Cause & {ord: number, since: string})[]>} */
-    const byPair = new Map();
+    const byPair = new Map(/** @type {[string, (Cause & {ord: number, since: string})[]][]} */ ([]));
     const anyObs = !!this.#one(`SELECT 1 AS x FROM reevaluation_level_moves LIMIT 1`);
     const anyCap = !!this.#one(`SELECT 1 AS x FROM reevaluation_capture_level_moves LIMIT 1`);
     if (!anyObs && !anyCap) return { byPair };
@@ -1920,7 +1947,7 @@ export class Reevaluation {
     if (!rows.length) return { byPair };
     const obs = [...new Set(rows.map((l) => l.target_id))];
     /** @type {Map<string, LevelMove[]>} */
-    const movesOf = new Map();
+    const movesOf = new Map(/** @type {[string, LevelMove[]][]} */ ([]));
     for (const m of /** @type {(LevelMove & {observation: string})[]} */ (this.#rows(`SELECT move_id, observation, level_before, level_after, case_id, edition, at
                                   FROM reevaluation_level_moves WHERE observation IN (SELECT value FROM json_each(?))
                                  ORDER BY observation, move_id`, JSON.stringify(obs)))) {
@@ -1928,9 +1955,9 @@ export class Reevaluation {
     }
     /* R32: a capture's attesting member's moves, on the legs targeting a document whose capture it is (R28's captures). */
     /** @type {Map<string, LevelMove[]>} */
-    const capMoves = new Map();
+    const capMoves = new Map(/** @type {[string, LevelMove[]][]} */ ([]));
     /** @type {Map<string, string[]>} */
-    const caps = anyCap ? this.#legCaptures(rows) : new Map();
+    const caps = anyCap ? this.#legCaptures(rows) : new Map(/** @type {[string, string[]][]} */ ([]));
     const allCaps = [...new Set([...caps.values()].flat())];
     for (const m of allCaps.length ? /** @type {(LevelMove & {capture_sha: string})[]} */ (this.#rows(`SELECT move_id, capture_sha, level_before, level_after, case_id, edition, at
                                                    FROM reevaluation_capture_level_moves
@@ -1993,6 +2020,7 @@ export class Reevaluation {
     const m = { observation: id, level_before: before, level_after: after, case_id: str(caseId), edition: ed, at: when };
     this.sql.exec(`INSERT INTO reevaluation_level_moves (observation, level_before, level_after, case_id, edition, at)
                    VALUES (?,?,?,?,?,?)`, id, before, after, m.case_id, ed, when);
+    /** @type {LiveLegs | null} */
     let live = null;
     try { live = this.inquiry.restsOnLive(id); } catch { live = null; }
     /** @type {LegDependent[]} */
@@ -2036,14 +2064,13 @@ export class Reevaluation {
   /* R34: the event an id a leg names stands for: an `EVT-` id itself, or the event `events.eventForAct` answers for an
      `ACT-` id (its R21); null for any other id, or when events cannot say. Memoised in `memo` for one answer. */
   /** @param {string} id @param {Map<string, string | null>} [memo] @returns {string | null} */
-  #eventOf(id, memo = new Map()) {
+  #eventOf(id, memo = new Map(/** @type {[string, string | null][]} */ ([]))) {
     if (memo.has(id)) return held(memo, id);
     /** @type {string | null} */
     let e = null;
     if (EVENT_REF.test(id)) e = id;
     else if (ACT_REF.test(id)) {
-      let a = null;
-      try { a = this.events.eventForAct(id); } catch { a = null; }
+      const a = attempt(() => this.events.eventForAct(id), null);
       e = a && a.found === true && typeof a.event_id === "string" && a.event_id ? a.event_id : null;
     }
     memo.set(id, e);
@@ -2056,7 +2083,7 @@ export class Reevaluation {
     const acts = /** @type {{target_id: string}[]} */ (this.#rows(`SELECT DISTINCT target_id FROM inquiry_basis WHERE target_id LIKE 'ACT-%' ORDER BY target_id`))
       .map((r) => r.target_id);
     /** @type {Map<string, string | null>} */
-    const memo = new Map();
+    const memo = new Map(/** @type {[string, string | null][]} */ ([]));
     return [eventId, ...acts.filter((a) => this.#eventOf(a, memo) === eventId)];
   }
 
@@ -2144,7 +2171,7 @@ export class Reevaluation {
   /** @param {BasisLeg[]} legs @param {Visible} visible @returns {ArmCauses} */
   #heardChanges(legs, visible) {
     /** @type {Map<string, (Cause & {ord: number, since: string})[]>} */
-    const byPair = new Map();
+    const byPair = new Map(/** @type {[string, (Cause & {ord: number, since: string})[]][]} */ ([]));
     const anyEvent = !!this.#one(`SELECT 1 AS x FROM reevaluation_event_changes LIMIT 1`);
     const anyInput = !!this.#one(`SELECT 1 AS x FROM reevaluation_input_changes LIMIT 1`);
     if (!anyEvent && !anyInput) return { byPair };
@@ -2152,9 +2179,9 @@ export class Reevaluation {
       && (EVENT_REF.test(l.target_id) || ACT_REF.test(l.target_id) || CALC_REF.test(l.target_id)));
     if (!rows.length) return { byPair };
     /** @type {Map<string, string | null>} */
-    const memo = new Map();
+    const memo = new Map(/** @type {[string, string | null][]} */ ([]));
     /** @type {Map<string, string>} */
-    const eventOf = new Map();
+    const eventOf = new Map(/** @type {[string, string][]} */ ([]));
     if (anyEvent)
       for (const t of new Set(rows.map((l) => l.target_id).filter((t) => !CALC_REF.test(t)))) {
         const e = this.#eventOf(t, memo);
@@ -2163,7 +2190,7 @@ export class Reevaluation {
     /** @param {HeardRow[]} list @param {"event_id" | "calc_id"} key @returns {Map<string | undefined, HeardRow[]>} */
     const group = (list, key) => {
       /** @type {Map<string | undefined, HeardRow[]>} */
-      const m = new Map();
+      const m = new Map(/** @type {[string | undefined, HeardRow[]][]} */ ([]));
       for (const x of list) listOf(m, x[key]).push(x);
       return m;
     };
@@ -2215,12 +2242,11 @@ export class Reevaluation {
   /* R20 (R34): whether a viewer may see an event a leg names (itself, or an `ACT-` id aliasing it), by events' own read
      (its R26): an event it does not answer for this viewer is not seen. A machine credential is not filtered. */
   /** @param {string} id @param {unknown} viewer @param {Map<string, string | null>} [memo] @returns {boolean} */
-  #eventSeen(id, viewer, memo = new Map()) {
+  #eventSeen(id, viewer, memo = new Map(/** @type {[string, string | null][]} */ ([]))) {
     if (viewerPredicate(viewer).scope === "member") return true;
     const e = this.#eventOf(id, memo);
     if (!e) return false;
-    let r = null;
-    try { r = this.events.readEvent({ eventId: e, viewer }); } catch { r = null; }
+    const r = attempt(() => this.events.readEvent({ eventId: e, viewer }), null);
     return !!r && typeof r === "object" && !("ok" in r && r.ok === false) && "found" in r && r.found === true;
   }
 
@@ -2231,7 +2257,7 @@ export class Reevaluation {
   #targetSeer(viewer, refs = this.#refSeer(viewer)) {
     const visible = this.#redactor(viewer);
     /** @type {Map<string, string | null>} */
-    const memo = new Map();
+    const memo = new Map(/** @type {[string, string | null][]} */ ([]));
     return (t) => (isRef(t) ? refs.seen(t) : EVENT_REF.test(t) || ACT_REF.test(t) ? this.#eventSeen(t, viewer, memo)
       : visible(t) !== null);
   }
@@ -2312,7 +2338,7 @@ export class Reevaluation {
       const rest = this.inquiry.restingOn(t);
       const legs = rest && rest.ok !== false && Array.isArray(rest.dependents) ? rest.dependents : [];
       /** @type {Map<string, RestingLeg[]>} */
-      const byBundle = new Map();
+      const byBundle = new Map(/** @type {[string, RestingLeg[]][]} */ ([]));
       for (const l of legs) {
         /* The row IS about this dependent, so an invisible one is withheld whole and no count of the withheld is
            reported, because that count is the leak (R3). */
@@ -2526,6 +2552,7 @@ export class Reevaluation {
   raise({ target = null, source = null, since = null, edition = null, viewer = null } = {}) {
     const t = str(target);
     const visible = this.#redactor(viewer);
+    /** @type {LiveLegs | null} */
     let live = null;
     try { live = t ? this.inquiry.restsOnLive(t) : null; } catch { live = null; }
     const all = live && Array.isArray(live.all) ? live.all : [];
@@ -2582,8 +2609,7 @@ export class Reevaluation {
                ...(moved && moved.withheld ? { out_of_view: true } : {}) };
     });
     const outC = cl.map(/** @returns {PassageChange} */ (cid) => {
-      let n = null;
-      try { n = this.content.passageNotice({ contentId: cid, viewer }); } catch { n = null; }
+      const n = attempt(() => this.content.passageNotice({ contentId: cid, viewer }), null);
       if (!n || !n.ok) return { id: cid, absent: true };
       return { id: cid, state: "state" in n ? n.state : undefined, newer: "newer" in n ? n.newer : undefined,
                affects: "affects" in n ? n.affects : undefined,
@@ -2611,7 +2637,7 @@ export class Reevaluation {
    *  @returns {{byDependent: Map<string, TargetedCause[]>, read: boolean}} */
   #standingCorrected(dependents, viewer, visible, { withSource = false, dk = null, aw = null, mv = null } = {}) {
     /** @type {Map<string, TargetedCause[]>} */
-    const byDependent = new Map();
+    const byDependent = new Map(/** @type {[string, TargetedCause[]][]} */ ([]));
     if (!dependents.length) return { byDependent, read: true };
     /** @type {BasisLeg[]} */
     const legs = this.#rows(`SELECT bundle_id, ord, target_id, content_id FROM inquiry_basis
@@ -2671,7 +2697,7 @@ export class Reevaluation {
       if (!corr.read) read = false;
       for (const d of [...corr.byDependent.keys()].sort()) {
         /** @type {Map<string | undefined, TargetedCause[]>} */
-        const byCand = new Map();
+        const byCand = new Map(/** @type {[string | undefined, TargetedCause[]][]} */ ([]));
         for (const c of held(corr.byDependent, d)) {
           listOf(byCand, c.candidate).push(c);
         }
@@ -2723,7 +2749,7 @@ export class Reevaluation {
     const pairs = [...byPair.keys()].map(pairOf);
     const records = this.#records(pairs);
     /** @type {Map<string, DocketEntryListed>} */
-    const byKey = new Map();
+    const byKey = new Map(/** @type {[string, DocketEntryListed][]} */ ([]));
     for (const [dep, t] of pairs) {
       for (const c of this.#split(dep, t, held(byPair, `${dep}\u0000${t}`), records).open) {
         const k = `${dep}\u0000${c.entry}`;
@@ -2858,7 +2884,7 @@ export class Reevaluation {
     const pairs = [...byPair.keys()].map(pairOf);
     const records = this.#records(pairs);
     /** @type {Map<string, CitedEntryListed>} */
-    const byKey = new Map();
+    const byKey = new Map(/** @type {[string, CitedEntryListed][]} */ ([]));
     for (const [dep, t] of pairs) {
       for (const c of this.#split(dep, t, held(byPair, `${dep}\u0000${t}`), records).open) {
         const k = `${dep}\u0000${c.move}`;
@@ -2984,7 +3010,7 @@ export class Reevaluation {
                        WHERE content_id IN (SELECT value FROM json_each(?)) LIMIT ?`, JSON.stringify(ids), ids.length)
         : [];
     }
-    const memo = new Map();
+    const memo = new Map(/** @type {[unknown, unknown][]} */ ([]));
     const byId = new Map(rows.map((r) => ["content_id" in r ? r.content_id : undefined, inquiry ? this.content.noticeForRow(r, viewer, memo) : r]));
     const notices = inquiry
       ? legs.map((l) => l.content_id && byId.has(l.content_id)
@@ -3102,9 +3128,9 @@ export class Reevaluation {
                      WHERE content_id IN (SELECT value FROM json_each(?)) LIMIT ?`, JSON.stringify(ids), ids.length))
       : []).map((r) => [r.content_id, r]));
     /** @type {Map<unknown, unknown>} */
-    const memo = new Map();
+    const memo = new Map(/** @type {[unknown, unknown][]} */ ([]));
     /** @type {Map<string, NoticeRead | null>} */
-    const noticeMemo = new Map();
+    const noticeMemo = new Map(/** @type {[string, NoticeRead | null][]} */ ([]));
     /* R36: the held standards' portions, read once for the batch and only when it holds a leg; each leg's newer versions
        at other addresses read once per passage. */
     const across = this.#acrossReader(legs.length > 0, memo);
@@ -3245,7 +3271,7 @@ export class Reevaluation {
    *  no answer (R21), never A or B by default. `enabled` false reads nothing. Answers `{of(row), read()}`: `of` the
    *  candidates for one content row, each `{capture_sha, bundle_id, content_id, grade, affects, across}`. Reads only. */
   /** @param {boolean} enabled @param {Map<unknown, unknown>} [memo] @returns {AcrossReader} */
-  #acrossReader(enabled, memo = new Map()) {
+  #acrossReader(enabled, memo = new Map(/** @type {[unknown, unknown][]} */ ([]))) {
     let ok = true;
     /** @param {VersionsAnswer | null} a @returns {HeldStandard[]} */
     const asStandards = (a) => {
@@ -3262,11 +3288,12 @@ export class Reevaluation {
       return out;
     };
     /** @type {Map<string, HeldStandard[]>} */
-    const atMemo = new Map();
+    const atMemo = new Map(/** @type {[string, HeldStandard[]][]} */ ([]));
     /** @param {string} key @param {string} portion @returns {HeldStandard[]} */
     const at = (key, portion) => {
       const k = `${key}\u0000${portion}`;
       if (!atMemo.has(k)) {
+        /** @type {VersionsAnswer | null} */
         let a = null;
         try { a = this.standards.standardsAt({ key, portion, viewer: MACHINE_ADMIN }); } catch { a = null; }
         atMemo.set(k, asStandards(a));
@@ -3282,7 +3309,7 @@ export class Reevaluation {
       return { addresses: new Set(rows.map((r) => r.address_norm).filter(Boolean)), first: firsts[0] ?? null };
     };
     /** @type {Map<string, AcrossCandidate[]>} */
-    const seen = new Map();
+    const seen = new Map(/** @type {[string, AcrossCandidate[]][]} */ ([]));
     /** @param {ContentRow | null | undefined} row @returns {AcrossCandidate[]} */
     const of = (row) => {
       if (!enabled || !row || !row.content_id) return [];
@@ -3290,21 +3317,22 @@ export class Reevaluation {
       /** @type {AcrossCandidate[]} */
       const out = [];
       seen.set(row.content_id, out);
+      /** @type {VersionsAnswer | null} */
       let w = null;
       try { w = this.standards.standardsWithPortion({ contentId: row.content_id, viewer: MACHINE_ADMIN }); } catch { w = null; }
       const own = asStandards(w);
       if (!own.length) return out;
       /** @type {Map<string, {from: HeldStandard, to: HeldStandard, via: AcrossVia}>} */
-      const cands = new Map();
+      const cands = new Map(/** @type {[string, {from: HeldStandard, to: HeldStandard, via: AcrossVia}][]} */ ([]));
       /** @param {HeldStandard} from @param {HeldStandard} to @param {AcrossVia} via @returns {void} */
       const add = (from, to, via) => { if (to.id !== from.id && !cands.has(to.content)) cands.set(to.content, { from, to, via }); };
       for (const sd of own) {
         for (const o of at(sd.key, sd.portion)) add(sd, o, { type: "same_instrument", relation: null, effective: null });
-        let a = null;
-        try { a = this.standards.addressesOf({ key: sd.key, portion: sd.portion }); } catch { a = null; }
-        if (!a || !(typeof a === "object" && "addresses" in a) || !Array.isArray(a.addresses)) { ok = false; continue; }
+        const a = attempt(() => this.standards.addressesOf({ key: sd.key, portion: sd.portion }), null);
+        const list = a ? /** @type {readonly Address[] | null | undefined} the addresses `standards` answers (law-relations R3) */ (a.addresses) : null;
+        if (!a || !isList(list) || !list) { ok = false; continue; }
         if (a.truncated) ok = false;
-        for (const x of a.addresses) {
+        for (const x of list) {
           const via = { type: x.via ? x.via.type ?? null : null, relation: x.via ? x.via.relation ?? null : null,
                         effective: x.via ? x.via.effective ?? null : null };
           /* the standard the relation names, and every other held at its key and portion */
@@ -3322,8 +3350,7 @@ export class Reevaluation {
         const there = placed(r.capture_sha);
         if (!there.addresses.size || [...there.addresses].some((x) => pinned.addresses.has(x))) continue;
         if (!there.first || !pinned.first || !laterThan(there.first, pinned.first)) continue;
-        let c = null;
-        try { c = this.content.passageAcross(row, r.capture_sha, memo); } catch { c = null; }
+        const c = attempt(() => this.content.passageAcross(row, r.capture_sha, memo), null);
         const graded = !!c && typeof c === "object" && typeof c.grade === "string" && typeof c.affects === "string";
         out.push({ capture_sha: r.capture_sha, bundle_id: r.bundle_id, content_id: content,
                    grade: graded && c ? c.grade : "UNDETERMINED", affects: graded && c && typeof c.affects === "string" ? c.affects : "undetermined",
@@ -3344,6 +3371,7 @@ export class Reevaluation {
     const reg = this.#caseParts;
     if (!reg) return { absent: true, parts: [], cursor: null };
     if (budget <= 0) return { parts: [], cursor: afterCase };
+    /** @type {CasesPage | null | undefined} */
     let list = null;
     try { list = reg.cases({ after: afterCase, limit: budget }); } catch { list = null; }
     const ids = (list && Array.isArray(list.cases) ? list.cases : []).filter((c) => typeof c === "string" && c)
@@ -3351,6 +3379,7 @@ export class Reevaluation {
     /** @type {CasePart[]} */
     const parts = [];
     for (const caseId of ids) {
+      /** @type {CaseParts | null | undefined} */
       let a = null;
       try { a = reg.parts({ case: caseId }); } catch { a = null; }
       if (!a || a.ok === false || !Array.isArray(a.parts)) continue;
@@ -3421,7 +3450,7 @@ export class Reevaluation {
     if (g.scope === "member") return () => true;          /* a machine credential: not filtered */
     if (g.scope === "DENY") return () => false;
     /** @type {Map<string, boolean>} */
-    const memo = new Map();
+    const memo = new Map(/** @type {[string, boolean][]} */ ([]));
     return (sha) => {
       if (!sha) return false;
       if (!memo.has(sha))
@@ -3513,9 +3542,9 @@ export class Reevaluation {
                                       WHERE content_id IN (SELECT value FROM json_each(?)) LIMIT ?`, JSON.stringify(ids), ids.length))
       .map((r) => [r.content_id, r]));
     /** @type {Map<unknown, unknown>} */
-    const memo = new Map();
+    const memo = new Map(/** @type {[unknown, unknown][]} */ ([]));
     /** @type {Map<string, NoticeRead | null>} */
-    const noticeMemo = new Map();
+    const noticeMemo = new Map(/** @type {[string, NoticeRead | null][]} */ ([]));
     for (const o of open) {
       const row = rows.get(o.content_id);
       if (!row) continue;
@@ -3823,8 +3852,9 @@ export class Reevaluation {
   /** @param {StepContext | null | undefined} c @returns {PendingRefused | null} */
   check(c) {
     if (!c || c.replay || (c.pkg && c.pkg.replay)) return null;
-    const md = Array.isArray(c.files) ? c.files.find((f) => f && f.path === "bundle.md") : null;
+    const md = isList(c.files) ? c.files.find((f) => f && f.path === "bundle.md") : null;
     if (!md || typeof md.text !== "string") return null;
+    /** @type {FrontMap | null} */
     let fm = null;
     try { fm = parseFrontmatter(md.text).data; } catch { fm = null; }
     if (!fm) return null;
@@ -3843,6 +3873,7 @@ export class Reevaluation {
     const md = /** @type {string | Uint8Array | null | undefined} a file's text, or its bytes */ (files ? files.get("bundle.md") : null);
     const text = typeof md === "string" ? md : md instanceof Uint8Array ? new TextDecoder().decode(md) : null;
     if (text === null) return [];
+    /** @type {FrontMap | null} */
     let fm = null;
     try { fm = parseFrontmatter(text).data; } catch { fm = null; }
     return fm ? checkReevalPending(fm) : [];
