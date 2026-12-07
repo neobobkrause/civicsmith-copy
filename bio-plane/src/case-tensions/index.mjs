@@ -56,6 +56,108 @@ import { word, localize } from "../setup-words/index.mjs";
 export { ATTRIBUTION_ACT_CHECKS, rowOf } from "./checks.mjs";
 export { CASE_TENSIONS_SCHEMA, CASE_TENSIONS_TABLES, migrateCaseTensions } from "./schema.mjs";
 
+/** @import { RecordCore, SqlHandle, Row, SqlValue, Refusal as RecordRefusal } from "../record-core/index.mjs" */
+/** @import { Membership } from "../membership/index.mjs" */
+/** @import { FactAnswer, StepProjection } from "../promotion/index.mjs" */
+/** @import { BasisVersionsHost } from "../basis-versions/index.mjs" */
+/** @import { ContradictionHost, Shown, State } from "../contradiction/index.mjs" */
+/** @import { FrontValue, FrontMap } from "../record-grammar/frontmatter.mjs" */
+/** @import { AttributionCode } from "./checks.mjs" */
+
+/* ---- the kinds this module reads, holds and answers ---- */
+
+/** A column's value as a row read answers it: undefined for a column the row does not hold. @typedef {SqlValue | undefined} Cell */
+/** The storage this module keeps its tables in: its SQL, as record-core states it. @typedef {{sql: SqlHandle}} CaseTensionsStorage */
+/** The host one instance is made for (K61): its storage, and what the modules reached on the same host take.
+ *  @typedef {BasisVersionsHost & ContradictionHost & {storage: CaseTensionsStorage}} CaseTensionsHost */
+/** What this module asks of `promotion` (R1's fact, R2's step, the fact `producingGroup`).
+ *  @typedef {{fact(name: string): FactAnswer, registerFact(name: string, module: string, fn: (id: string) => boolean): object,
+ *    registerStep(module: string, step: {project: StepProjection}): object}} PromotionServices */
+/** What this module asks of `basis-versions` (R5's reach): the observations findings reach, themselves and through another.
+ *  @typedef {{testimonyReach(ids: string[]): {self: string[], via: {observation: string}[]}}} ReachServices */
+/** R4: one candidate `contradiction` R29 answers over a member.
+ *  @typedef {{candidate: string, state: State, unseen_other_side?: boolean, side?: Shown | null, a?: Shown | null,
+ *    b?: Shown | null, kind?: string, explanation?: string | null}} CandidateRead */
+/** R4: `contradiction` R29's read over one member at its pinned sha, for one viewer.
+ *  @typedef {{undetermined?: boolean, undetermined_legs?: number, truncated?: boolean, candidates?: CandidateRead[]}} RecordOnRead */
+/** What this module asks of `contradiction` (R4). @typedef {{unresolvedRecordOn(args: {finding: string, sha: string, viewer: string}): RecordOnRead}} ContradictionServices */
+/** R7: a capture's attesting actors and their accounts, as `capture` answers them.
+ *  @typedef {{actors?: {actor?: string | null}[], accounts?: {by?: string | null, signature?: string | null}[]}} CaptureAccounts */
+/** What this module asks of `capture` (R7). @typedef {{captureAccountsOf(captureSha: string): CaptureAccounts}} CaptureServices */
+
+/** R1, R2: a roster row pinning a sha. @typedef {{case_id: string, edition: number, version_sha: string, role?: string | null, project_id?: string | null}} PinRow */
+/** R1: an unsigned case document naming a bundle. @typedef {{case_id: string, edition: number, text: string, ratified: boolean}} PreparationRow */
+/** R4–R7: one case edition's document, as the plane holds it.
+ *  @typedef {{case_id: string, edition: number, doc_sha: string, text: string, signed: boolean, project_id?: string | null}} CaseDocument */
+/** R4: one member of an edition's roster. @typedef {{bundle_id: string, version_sha: string | null}} RosterRow */
+/** R4: a case's latest ratified edition. @typedef {{case_id: string, edition: number, project_id?: string | null}} LatestRow */
+/** R7: the members of an attestation row the chooser's re-authoring reads (case-grammar R12's row).
+ *  @typedef {{by_kind?: unknown, ref?: unknown, sha?: unknown, by?: unknown, level?: unknown}} AttestationFields */
+/** R5, R7: the lines one re-authored section takes. @typedef {{frontmatter: string[], body: string[]}} SectionLines */
+/** R5, R7: `publication` R21's splice of one section of an unsigned document still at `docSha`.
+ *  @typedef {{caseId: string, edition: number, docSha: string, section: "attribution" | "attestations", lines: SectionLines}} SpliceArgs */
+/** R5, R7: what a re-authoring answers. @typedef {{case_id?: string, edition?: number, doc_sha?: string | null, reauthored: boolean, why?: string}} SpliceOutcome */
+/** R5, R7: the splice's answer, with its `ok`. @typedef {SpliceOutcome & {ok?: boolean}} SpliceAnswer */
+/** K1505 (3), `publication` R61: the doors `publication` registers, through which this module reads its tables and splice.
+ *  @typedef {{module?: unknown, pins(bundleId: string, sha: string): PinRow[], preparations(bundleId: string): PreparationRow[],
+ *    caseDocument(caseId: string, edition: number): CaseDocument | null, members(caseId: string, edition: number): RosterRow[],
+ *    latestRatified(query: {project: string | null, after: string, limit: number}): LatestRow[],
+ *    signedDocumentsNaming(text: string, limit: number): {text: string}[], reauthorSection(args: SpliceArgs): SpliceAnswer | null}} PublicationProvider */
+/** The registered provider, with the module that registered it. @typedef {PublicationProvider & {module: string}} HeldProvider */
+
+/** What a `CaseTensions` is made with: its storage and layer-2 services, and the modules it reaches lazily unless given.
+ *  @typedef {{storage: CaseTensionsStorage, record: RecordCore, membership: Membership, promotion: PromotionServices,
+ *    host?: CaseTensionsHost | null, basisVersions?: ReachServices | null, contradiction?: ContradictionServices | null,
+ *    capture?: CaptureServices | null, now?: (() => string) | null}} CaseTensionsDeps */
+/** What `caseTensionsOf` is handed: each service, else reached on the host.
+ *  @typedef {{storage?: CaseTensionsStorage, record?: RecordCore, membership?: Membership, promotion?: PromotionServices,
+ *    basisVersions?: ReachServices | null, contradiction?: ContradictionServices | null, capture?: CaptureServices | null,
+ *    now?: (() => string) | null}} CaseTensionsFactoryDeps */
+
+/** R2: one flag raised. @typedef {{case_id: string, edition: number, bundle_id: string, pinned_sha: string, revised_sha: string,
+ *  project_id: string | null, since: string}} RaisedFlag */
+/** R3: one flag as `caseFlags` answers it. @typedef {{case_id: Cell, edition: Cell, bundle_id: Cell, pinned_sha: Cell,
+ *  revised_sha: Cell, project_id: SqlValue, since: Cell, outstanding: boolean,
+ *  acted: {at: SqlValue, by: SqlValue, edition: SqlValue} | null}} CaseFlag */
+/** R3: `caseFlags`' answer. @typedef {{ok: true, caseId?: string, target?: string, flags: CaseFlag[], count: number, limit: number,
+ *  truncated: boolean, outstanding: number, projects_owing: SqlValue[], doctrine: string}} CaseFlagsAnswer */
+/** R5, R7: one statement of an edition's attribution. `shown` is what the level publishes; at `group`, `promotion`'s fact
+ *  `producingGroup` as it answers it. @typedef {{capture?: string, observation?: string, level: Cell | null, shown: unknown,
+ *  chosen_at_edition: number | null, why: string | null}} AttributionStatement */
+/** R5, R7: a refusal of the attribution act. @typedef {{ok: false, reason: AttributionCode, code: AttributionCode, check: string,
+ *  translation: string, detail: string, allowed?: readonly string[], limit?: number, capture?: string,
+ *  observation?: string | null, caseId?: string | null, edition?: number | null}} AttributionRefusal */
+/** R5, R7: the attribution act's answer. @typedef {AttributionRefusal | {ok: true, existed: boolean, capture?: string,
+ *  observation: string | null, caseId: string, edition: number, level: string, shown: unknown, reason: SqlValue,
+ *  previous: {level: Cell, edition: number} | null, case_document: SpliceOutcome, attestations?: SpliceOutcome,
+ *  stated: string}} AttributeAnswer */
+/** R4: a tension found after publication. @typedef {{case: string, edition: number, member: string, candidate: string,
+ *  state: State | null, unseen_other_side?: boolean, side?: Shown | null, a?: Shown | null, b?: Shown | null, kind?: string,
+ *  explanation?: string | null, depth: number}} Tension */
+/** R4: a member whose read was not made whole. @typedef {{member: string, undetermined?: boolean, truncated?: boolean, why?: string}} UnreadMember */
+/** R4: one case edition's tensions since publication.
+ *  @typedef {{case: string, edition: number, project: string | null, tensions: Tension[],
+ *    resolved_since: {case: string, edition: number, candidate: string, resolved_since: boolean}[], unread?: UnreadMember[]}} CaseTensionsOfCase */
+/** The module's op arms (K1122's pattern). @typedef {{caseflags: () => CaseFlagsAnswer, attribute: () => AttributeAnswer}} CaseTensionsArms */
+
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** A front-matter value that is a map. @param {FrontValue | undefined} v @returns {v is FrontMap} */
+const isMap = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+/* The members of a provenance document R5 reads, each undefined where the value holds none (a value that is not an
+   object holds none). */
+/** @param {unknown} v @returns {unknown} */
+const documentsOf = (v) => (v !== null && typeof v === "object" && "documents" in v ? v.documents : undefined);
+/** @param {unknown} v @returns {unknown} */
+const authorOf = (v) => (v !== null && typeof v === "object" && "author" in v ? v.author : undefined);
+/** @param {unknown} v @returns {unknown} */
+const chainOf = (v) => (v !== null && typeof v === "object" && "provenance_chain" in v ? v.provenance_chain : undefined);
+/** @param {unknown} v @returns {unknown} */
+const whoOf = (v) => (v !== null && typeof v === "object" && "who" in v ? v.who : undefined);
+/* A thrown value's `message`, where it has one, else undefined (a value this module's own code caught). */
+/** @param {unknown} e @returns {unknown} */
+const messageOf = (e) => (e && typeof e === "object" && "message" in e ? e.message : undefined);
+
 /* CASE-4 / DEC-72 / REC-60: the page size for `op=caseflags` (R3). A CHOSEN CONSTANT and never a finding — the flag
    table grows with every revision of every published member and has no natural ceiling, so the read publishes `limit`
    and `truncated` beside its answer rather than scanning whatever is there. */
@@ -68,41 +170,70 @@ export const CASE_TENSIONS_MAX = 200;
 export const STATED_FOR_DOCS = 50;
 
 /* The provider's doors (`publication` R61, K1505 (3)). */
+/** @type {readonly ("pins" | "preparations" | "caseDocument" | "members" | "latestRatified" | "signedDocumentsNaming" | "reauthorSection")[]} */
 export const PUBLICATION_DOORS = Object.freeze(["pins", "preparations", "caseDocument", "members", "latestRatified",
                                                 "signedDocumentsNaming", "reauthorSection"]);
 
 /* A caller's page size: a whole number of rows, floored, clamped to 1–max, the default when absent or not a number. */
+/** @param {unknown} limit @param {number} max @returns {number} */
 const pageOf = (limit, max) => Math.max(1, Math.min(Math.floor(Number(limit)) || max, max));
 const HEX64 = /^[0-9a-f]{64}$/;
+/** @param {unknown} v @returns {string} */
 const str = (v) => (typeof v === "string" && v.trim() ? v.trim() : "");
+/** A provider handed to `registerPublicationProvider`: an object with every door a function. It is read here as this
+ *  module's own door (ARCH: unknown values a module reads from its own channel, case 4).
+ *  @param {unknown} v @returns {v is PublicationProvider} */
+const isProvider = (v) => !!v && typeof v === "object"
+  && PUBLICATION_DOORS.every((d) => typeof (/** @type {{readonly [door: string]: unknown}} */ (v))[d] === "function");
 const NO_PROVIDER = localize("case-tensions.index.no_module_has_registered", "no module has registered the publication provider, so this module reads no case");
 
 export class CaseTensions {
+  /** @type {{host: CaseTensionsHost | null, basisVersions: ReachServices | null, contradiction: ContradictionServices | null,
+   *    capture: CaptureServices | null}} */
   #deps;
+  /** @type {HeldProvider | null} */
   #provider = null;   // {module, ...doors}, filled once (K1505 (3))
+  /** @type {{ok: true} | RecordRefusal | null} */
   purgeDeclaration = null;   // R10: record-core's answer to this module's declaration, set at creation
 
+  /** @param {CaseTensionsDeps} deps */
   constructor({ storage, record, membership, promotion, host = null, basisVersions = null, contradiction = null,
-                capture = null, now = null } = {}) {
+                capture = null, now = null } = /** @type {CaseTensionsDeps} none given: the storage is read below */ ({})) {
+    /** @type {SqlHandle} */
     this.sql = storage.sql;
+    /** @type {RecordCore} */
     this.record = record;
+    /** @type {Membership} */
     this.membership = membership;
+    /** @type {PromotionServices} */
     this.promotion = promotion;
     this.#deps = { host, basisVersions, contradiction, capture };
+    /** @type {() => string} */
     this.now = typeof now === "function" ? now : () => new Date().toISOString();
   }
 
+  /* The host the lazily reached modules are made on; a test that passes its own modules passes no host. */
+  /** @returns {CaseTensionsHost} */
+  #onHost() { return /** @type {CaseTensionsHost} its null left unstated: reached only when no module was given */ (this.#deps.host); }
+
   /* The modules reached lazily: each is created on the same host on first use, unless a test passed its own. */
-  get basisVersions() { return this.#deps.basisVersions ||= basisVersionsOf(this.#deps.host); }
-  get contradiction() { return this.#deps.contradiction ||= contradictionOf(this.#deps.host); }
+  /** @returns {ReachServices} */
+  get basisVersions() { return this.#deps.basisVersions ||= basisVersionsOf(this.#onHost()); }
+  /** @returns {ContradictionServices} */
+  get contradiction() { return this.#deps.contradiction ||= contradictionOf(this.#onHost()); }
+  /** @returns {CaptureServices} */
   get capture() { return this.#deps.capture ||= captureOf(this.#deps.host, { record: this.record }); }
 
+  /** @returns {void} */
   migrate() { migrateCaseTensions(this.sql); }
 
+  /** @param {string} q @param {...unknown} a @returns {Row[]} */
   #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
+  /** @param {string} q @param {...unknown} a @returns {Row | null} */
   #one(q, ...a) { for (const r of this.sql.exec(q, ...a)) return r; return null; }
 
   /* A held bundle's current `bundle_sha`, from record-core, or null. */
+  /** @param {string} bundleId @returns {string | null} */
   #headSha(bundleId) {
     let h = null;
     try { h = this.record.head(bundleId); } catch { h = null; }
@@ -110,14 +241,16 @@ export class CaseTensions {
   }
 
   /* A live file's inline text as `{content}` (record-core R13), or null when it is not held inline. */
+  /** @param {string} bundleId @param {string} path @returns {{content: string} | null} */
   #fileText(bundleId, path) {
     let f = null;
     try { f = this.record.readFile(bundleId, path); } catch { f = null; }
-    return f && typeof f.text === "string" ? { content: f.text } : null;
+    return f && "text" in f && typeof f.text === "string" ? { content: f.text } : null;
   }
 
   /* The instance's producing group, promotion's fact (instance-setup provides it); null when
      no module provides it, which the attribution prose states rather than filling. */
+  /** @returns {unknown} the fact's value as `promotion` answers it, or null */
   #producingGroup() {
     const f = this.promotion.fact("producingGroup");
     return f && f.ok ? f.value ?? null : null;
@@ -128,32 +261,40 @@ export class CaseTensions {
   /** K1505 (3), `publication` R61: `publication` fills, once at start, the doors this module reads its tables and splice
    *  through (`PUBLICATION_DOORS`). Called as `registerPublicationProvider(provider)` or
    *  `registerPublicationProvider(module, provider)`. A second registration is refused `PROVIDER_DECLARED`; one missing
-   *  a door `PROVIDER_MALFORMED`. */
+   *  a door `PROVIDER_MALFORMED`.
+   *  @param {unknown} moduleOrProvider the registering module's name, or the provider
+   *  @param {unknown} [maybeProvider] the provider, after a name
+   *  @returns {{ok: false, reason: "PROVIDER_MALFORMED", detail: string} | {ok: false, reason: "PROVIDER_DECLARED", module: string, detail: string} | {ok: true, module: string}} */
   registerPublicationProvider(moduleOrProvider, maybeProvider = undefined) {
     const provider = typeof moduleOrProvider === "string" ? maybeProvider : moduleOrProvider;
-    const module = typeof moduleOrProvider === "string" ? str(moduleOrProvider)
-                 : str(provider && provider.module) || "unnamed";
-    if (!provider || typeof provider !== "object" || !PUBLICATION_DOORS.every((d) => typeof provider[d] === "function"))
+    if (!isProvider(provider))
       return { ok: false, reason: "PROVIDER_MALFORMED",
                detail: localize("case-tensions.index.the_publication_provider_gives_the", "the publication provider gives the doors {PUBLICATION_DOORS}", { PUBLICATION_DOORS: String(PUBLICATION_DOORS.join(", ")) }) };
+    const module = typeof moduleOrProvider === "string" ? str(moduleOrProvider)
+                 : str(provider.module) || "unnamed";
     if (this.#provider)
       return { ok: false, reason: "PROVIDER_DECLARED", module: this.#provider.module,
                detail: localize("case-tensions.index.the_publication_provider_is_already", "the publication provider is already registered by {module}", { module: String(this.#provider.module) }) };
-    this.#provider = { module, ...Object.fromEntries(PUBLICATION_DOORS.map((d) => [d, provider[d]])) };
+    this.#provider = { module, pins: provider.pins, preparations: provider.preparations, caseDocument: provider.caseDocument,
+                       members: provider.members, latestRatified: provider.latestRatified,
+                       signedDocumentsNaming: provider.signedDocumentsNaming, reauthorSection: provider.reauthorSection };
     return { ok: true, module };
   }
 
-  /** Whether a provider is registered, and by whom. */
+  /** Whether a provider is registered, and by whom. @returns {{registered: true, module: string} | {registered: false, module: null}} */
   publicationProvider() { return this.#provider ? { registered: true, module: this.#provider.module } : { registered: false, module: null }; }
 
   /* One door's answer, or `fallback` when no provider is registered or the door throws. */
-  #ask(door, fallback, ...args) {
+  /** @template T @param {T} fallback @param {(p: HeldProvider) => T | undefined} door @returns {T} */
+  #ask(fallback, door) {
     if (!this.#provider) return fallback;
-    try { const r = this.#provider[door](...args); return r === undefined ? fallback : r; } catch { return fallback; }
+    try { const r = door(this.#provider); return r === undefined ? fallback : r; } catch { return fallback; }
   }
-  #list(door, ...args) { const r = this.#ask(door, [], ...args); return Array.isArray(r) ? r : []; }
+  /** @template T @param {(p: HeldProvider) => T[]} door @returns {T[]} */
+  #list(door) { const r = this.#ask(/** @type {T[]} */ ([]), door); return Array.isArray(r) ? r : []; }
+  /** @param {string} caseId @param {unknown} edition @returns {CaseDocument | null} */
   #doc(caseId, edition) {
-    const d = this.#ask("caseDocument", null, caseId, Number(edition));
+    const d = this.#ask(null, (p) => p.caseDocument(caseId, Number(edition)));
     return d && typeof d === "object" && typeof d.text === "string" ? d : null;
   }
 
@@ -168,44 +309,54 @@ export class CaseTensions {
    *  answered as the read answers it for that owner, `unseen_other_side: true` with nothing of that side (DEC-85); a
    *  case whose project has no owner is read by nobody, every side withheld. A member whose read fails or is cut is
    *  stated `undetermined` or `truncated`, never dropped. Read as the plane, for `queue`: it writes nothing, never
-   *  throws and composes no strength (R8); the signed edition never changes (publication R24). */
+   *  throws and composes no strength (R8); the signed edition never changes (publication R24).
+   *  @param {{project?: unknown, after?: unknown, limit?: unknown}} [query]
+   *  @returns {{ok: true, wrote: false, project: string | null, cases: CaseTensionsOfCase[], limit: number, cursor: string | null,
+   *    undetermined?: true, why?: string, says?: string}} */
   caseTensions({ project = null, after = null, limit = null } = {}) {
     try {
       const cap = pageOf(limit, CASE_TENSIONS_MAX);
       const pid = str(project);
-      if (!this.#provider)
+      const prov = this.#provider;
+      if (!prov)
         return { ok: true, wrote: false, project: pid || null, cases: [], limit: cap, cursor: null, undetermined: true,
                  why: NO_PROVIDER };
-      const rows = this.#provider.latestRatified({ project: pid || null, after: typeof after === "string" ? after : "",
-                                                   limit: cap + 1 });
+      const rows = prov.latestRatified({ project: pid || null, after: typeof after === "string" ? after : "",
+                                         limit: cap + 1 });
       if (!Array.isArray(rows)) throw new Error("the provider answered no cases");
       const more = rows.length > cap;
-      if (more) rows.length = cap;
-      const cases = rows.map((r) => this.#caseTensionsOne(r.case_id, Number(r.edition), r.project_id ?? null));
+      if (more) rows.splice(cap);
+      const cases = rows.map((r) => this.#caseTensionsOne(prov, r.case_id, Number(r.edition), r.project_id ?? null));
       return { ok: true, wrote: false, project: pid || null, cases, limit: cap,
-               cursor: more ? rows[rows.length - 1].case_id : null,
+               cursor: more ? rows[rows.length - 1]?.case_id ?? null : null,
                says: word("case-tensions.says.contradiction_found_published") };
     } catch (e) {
       return { ok: true, wrote: false, project: str(project) || null, cases: [], limit: pageOf(limit, CASE_TENSIONS_MAX),
-               cursor: null, undetermined: true, why: String(e && e.message || e).slice(0, 160) };
+               cursor: null, undetermined: true, why: String(messageOf(e) || e).slice(0, 160) };
     }
   }
 
   /* R4: one case edition's tensions since publication, read under its owners' sight. */
-  #caseTensionsOne(caseId, edition, projectId) {
-    const d = this.#provider.caseDocument(caseId, edition);
+  /** @param {HeldProvider} prov @param {string} caseId @param {number} edition @param {string | null} projectId
+   *  @returns {CaseTensionsOfCase} */
+  #caseTensionsOne(prov, caseId, edition, projectId) {
+    const d = prov.caseDocument(caseId, edition);
     const doc = d && d.signed && typeof d.text === "string" ? d : null;
     const disclosed = doc ? disclosedCandidates(doc.text) : new Set();
+    /** @type {(SqlValue | undefined)[]} */
     let owners = [];
     try { owners = projectId ? this.membership.projectOwners(projectId) || [] : []; } catch { owners = []; }
     /* No owner reads as nobody: a viewer that sees nothing, so every side is withheld (fail closed, DEC-85). */
     const viewers = owners.length ? owners.map((m) => `member:${m}`) : [""];
-    const members = this.#provider.members(caseId, edition);
+    const members = prov.members(caseId, edition);
     if (!Array.isArray(members)) throw new Error("the provider answered no roster");
-    const tensions = [], resolvedSince = [], unread = [];
+    /** @type {Tension[]} */ const tensions = [];
+    /** @type {CaseTensionsOfCase["resolved_since"]} */ const resolvedSince = [];
+    /** @type {UnreadMember[]} */ const unread = [];
     const answered = new Set();
     for (const m of members) {
       if (!m.version_sha) { unread.push({ member: m.bundle_id, undetermined: true, why: word("case-tensions.why.version_pinned") }); continue; }
+      /** @type {Map<string, CandidateRead>} */
       const byCandidate = new Map();
       let undetermined = false, truncated = false;
       for (const viewer of viewers) {
@@ -264,11 +415,14 @@ export class CaseTensions {
    *
    * Returns the pinned rows themselves rather than a bare boolean, because the revision flag below needs to know WHICH
    * case editions froze WHICH hash. With no provider the relation cannot be read: `undetermined`, never a quiet "no". */
+  /** @param {string} bundleId
+   *  @returns {{member: boolean, pinned: {case_id: string, edition: number, version_sha: string, role: string | null}[],
+   *    prepared: {case_id: string, edition: number} | null, undetermined?: true, why?: string}} */
   caseRelation(bundleId) {
     const sha = this.#headSha(bundleId);
     if (!sha) return { member: false, pinned: [], prepared: null };
     if (!this.#provider) return { member: false, pinned: [], prepared: null, undetermined: true, why: NO_PROVIDER };
-    const pinned = this.#list("pins", bundleId, sha)
+    const pinned = this.#list((p) => p.pins(bundleId, sha))
       .map((r) => ({ case_id: r.case_id, edition: Number(r.edition), version_sha: r.version_sha, role: r.role ?? null }));
     const claim = this.#caseClaimInBytes(bundleId, sha);
     const prepared = claim && !claim.ratified ? { case_id: claim.case_id, edition: claim.edition } : null;
@@ -279,12 +433,14 @@ export class CaseTensions {
    * SHA it just promoted them to. Only an unsigned document whose text names this bundle as a list entry can claim it
    * (the provider's index, as `attributionStatedFor`'s); the parse is the authority. It is a refusal input only, and
    * every refusal it feeds names the TARGET and never the case. Null when no claim is made. */
+  /** @param {string} bundleId @param {string} sha @returns {{case_id: string, edition: number, ratified: boolean} | null} */
   #caseClaimInBytes(bundleId, sha) {
-    for (const d of this.#list("preparations", bundleId)) {
+    for (const d of this.#list((p) => p.preparations(bundleId))) {
       if (!d || typeof d.text !== "string") continue;
+      /** @type {FrontMap} */
       const fm = parseFrontmatter(d.text).data || {};
       const rows = Array.isArray(fm.case_roles) ? fm.case_roles : [];
-      if (rows.some((r) => r && r.target === bundleId && r.version_sha === sha))
+      if (rows.some((r) => isMap(r) && r.target === bundleId && r.version_sha === sha))
         return { case_id: d.case_id, edition: Number(d.edition), ratified: !!d.ratified };
     }
     return null;
@@ -304,13 +460,15 @@ export class CaseTensions {
    * module deletes one. ONE ROW PER (case edition, member, revised version); `ON CONFLICT DO NOTHING` because the key is
    * exactly the event's own identity. THE FLAG IS NOT AN ASSERTION ABOUT THE CASE: both halves are hashes this plane
    * holds, so the record says "these two hashes differ", a measurement and not an attribution. */
+  /** @param {string} bundleId @param {string | null} replacedSha @param {string} when @returns {RaisedFlag[]} */
   flagCasesOnRevision(bundleId, replacedSha, when) {
     if (!bundleId || !replacedSha) return [];
-    const frozen = this.#list("pins", bundleId, replacedSha);
+    const frozen = this.#list((p) => p.pins(bundleId, replacedSha));
     if (!frozen.length) return [];
     const revised = this.#headSha(bundleId);
     /* A revision that did not actually move the hash is not a revision. */
     if (!revised || revised === replacedSha) return [];
+    /** @type {RaisedFlag[]} */
     const raised = [];
     for (const fz of frozen) {
       /* THE OWNING PROJECT, the case IDENTITY's (a case does not change hands between editions). NULL for a case
@@ -335,6 +493,8 @@ export class CaseTensions {
    * case-level assertion from an unsigned request. SCOPED TO case_id AND NOTHING WIDER (D-266): there is no statement
    * that could clear a flag carrying a different case_id. IT IS A DISCHARGE AND NOT A CLEAR: the ACT is added to the
    * row. ONLY OUTSTANDING ROWS ARE STAMPED, so a second edition never re-describes what the first discharged. */
+  /** @param {string} caseId @param {number | null | undefined} edition @param {string | null | undefined} by
+   *  @param {string} when @returns {number} */
   dischargeCaseFlags(caseId, edition, by, when) {
     if (!caseId) return 0;
     const outstanding = this.#rows(
@@ -352,8 +512,11 @@ export class CaseTensions {
    *  fact in a row is already public (the published case, its pins, the revised version's own hash). THE SCAN IS
    *  BOUNDED AND THE BOUND IS PUBLISHED, `limit` beside `truncated`, one more row asked for than may be used; the cap is
    *  the caller's to lower and not to raise, a whole number of rows. */
+  /** @param {{caseId?: unknown, target?: unknown, outstandingOnly?: unknown, limit?: unknown}} [query]
+   *  @returns {CaseFlagsAnswer} */
   caseFlags({ caseId = null, target = null, outstandingOnly = false, limit = null } = {}) {
-    const where = [], args = [];
+    /** @type {string[]} */ const where = [];
+    /** @type {unknown[]} */ const args = [];
     if (caseId) { where.push(`case_id=?`); args.push(String(caseId).trim()); }
     if (target) { where.push(`bundle_id=?`); args.push(String(target).trim()); }
     if (outstandingOnly) where.push(`acted_at IS NULL`);
@@ -397,19 +560,23 @@ export class CaseTensions {
    *  it FENCED. Asked STRUCTURALLY of the fields MK-6 moved — every provenance document's `author`, every chain hop's
    *  `who`, every `| Authored |` Session Log line — each must be `observerRef(<id>)`. A file that cannot be read or
    *  parsed is NOT in reference form: undetermined is fenced, never let through. */
+  /** @param {unknown} ids @returns {string[]} */
   observationsNamingAuthor(ids) {
+    /** @type {string[]} */
     const out = [];
-    for (const id of [...new Set((Array.isArray(ids) ? ids : []).filter((x) => typeof x === "string" && x))].slice(0, 200)) {
+    for (const id of [...new Set((isList(ids) ? ids : []).filter(/** @returns {x is string} */ (x) => typeof x === "string" && x !== ""))].slice(0, 200)) {
       const ref = observerRef(id);
       const prov = this.#fileText(id, "data/provenance.json");
       const md = this.#fileText(id, "bundle.md");
       let form = false;
       try {
-        const docs = JSON.parse(String(prov && prov.content || "")).documents;
+        /* The observation's own files, read as this module reads them (ARCH: unknown values a module reads from its own
+           channel); a shape they do not hold is not reference form. */
+        const docs = documentsOf(JSON.parse(String(prov && prov.content || "")));
         const authored = String(md && md.content || "").split("\n").filter((l) => /^### Session \S+ \| Authored \| /.test(l));
-        form = Array.isArray(docs) && docs.length > 0 && authored.length > 0
-          && docs.every((d) => d && d.author === ref
-               && (Array.isArray(d.provenance_chain) ? d.provenance_chain : []).every((h) => h && h.who === ref))
+        form = isList(docs) && docs.length > 0 && authored.length > 0
+          && docs.every((d) => authorOf(d) === ref
+               && ((c) => (isList(c) ? c : []).every((h) => whoOf(h) === ref))(chainOf(d)))
           && authored.every((l) => l.endsWith(`| Authored | ${ref}`));
       } catch { form = false; }
       if (!form) out.push(id);
@@ -421,6 +588,7 @@ export class CaseTensions {
    *  reason its author gave (null before DEC-88; K1076): the author's act at this edition, or else the latest earlier
    *  edition's (a later edition INHERITS the prior choice until the author changes it). None is none: nothing is ever
    *  prefilled. R7: a capture's SHA-256 (never a bundle id) reads its attesting member's choice, on the same rule. */
+  /** @param {string} caseId @param {number} edition @param {string} observation @returns {Row | null} */
   attributionInForce(caseId, edition, observation) {
     if (typeof observation === "string" && HEX64.test(observation))
       return this.#one(`SELECT level, edition, chosen_by, chosen_at, reason FROM capture_attributions
@@ -433,24 +601,29 @@ export class CaseTensions {
 
   /* R5 — EVERY OBSERVATION ONE CASE DOCUMENT REACHES, at any depth, in first-reached order (§4.3: one level per
      observation per edition however many findings reach it, a `via` observation included). */
+  /** @param {unknown} docText @returns {string[]} */
   #observationsReachedBy(docText) {
-    const cf = (parseFrontmatter(String(docText || "")).data || {}).case_findings;
+    /** @type {FrontMap} */
+    const fm = parseFrontmatter(String(docText || "")).data || {};
+    const cf = fm.case_findings;
     const reach = this.basisVersions.testimonyReach((Array.isArray(cf) ? cf : []).map((x) => String(x ?? "").trim()));
     return [...new Set([...reach.self, ...reach.via.map((v) => v.observation)])];
   }
 
   /* R7 (DEC-119 (3)): THE OFF-THE-RECORD CAPTURES ONE CASE DOCUMENT REACHES: each capture its `sources:` block
      (case-grammar R1) states with no basis, the Withheld statement, in the document's order, once each. */
+  /** @param {unknown} docText @returns {string[]} */
   #capturesReachedBy(docText) {
     let rows = null;
     try { rows = caseDocumentBlocks(String(docText || "")).sources; } catch { rows = null; }
     return [...new Set((Array.isArray(rows) ? rows : [])
-      .filter((r) => r && typeof r.capture === "string" && HEX64.test(r.capture) && (r.basis == null || r.basis === "null"))
-      .map((r) => r.capture))];
+      .flatMap((r) => (r && typeof r.capture === "string" && HEX64.test(r.capture) && (r.basis == null || r.basis === "null")
+        ? [r.capture] : [])))];
   }
 
   /* R5, R7: everything an edition's attribution statements are about: its observations, then its off-the-record
      captures, keyed by their SHA-256. */
+  /** @param {unknown} docText @returns {string[]} */
   #attributedReachedBy(docText) {
     return [...this.#observationsReachedBy(docText), ...this.#capturesReachedBy(docText)];
   }
@@ -461,12 +634,14 @@ export class CaseTensions {
    *  project, `cover` the administrator's cover for the author, `name` the author's handle. The author's member id is
    *  never a value here. A level whose published value cannot be produced is UNCHOSEN with its reason. With no
    *  observations named, those the edition's own document reaches. */
+  /** @param {string} caseId @param {number} edition @param {unknown} project the publishing project, what `project` publishes
+   *  @param {string[]} [observations] @returns {AttributionStatement[]} */
   attributionStatements(caseId, edition, project, observations = undefined) {
     const obsList = Array.isArray(observations) ? observations : (() => {
       const d = this.#doc(caseId, edition);
       return d ? this.#attributedReachedBy(d.text) : [];
     })();
-    return obsList.map((obs) => {
+    return obsList.map(/** @returns {AttributionStatement} */ (obs) => {
       /* R7 (K1315): an off-the-record capture's row carries `capture`, its SHA-256, in `observation`'s place. */
       const key = HEX64.test(String(obs)) ? { capture: obs } : { observation: obs };
       const act = this.attributionInForce(caseId, edition, obs);
@@ -493,10 +668,12 @@ export class CaseTensions {
      R21): only the two runs change, only while unsigned and only over the hash read, so the new hash is what the owner
      signs and a signature over the old bytes is refused as stale. A document carrying no run is left as it is and says
      so. */
+  /** @param {CaseDocument} doc @returns {SpliceOutcome} */
   #reauthorAttributions(doc) {
     if (!SECTIONS.attribution(doc.text.split("\n")))
       return { case_id: doc.case_id, edition: doc.edition, reauthored: false,
                why: word("case-tensions.why.case_document_carries") };
+    /** @type {FrontMap} */
     const fm = parseFrontmatter(doc.text).data || {};
     const rows = this.attributionStatements(doc.case_id, Number(doc.edition), String(fm.case_project ?? "").trim(),
                                             this.#attributedReachedBy(doc.text));
@@ -505,8 +682,9 @@ export class CaseTensions {
   }
 
   /* publication R21's splice through the provider, its answer without `ok`; a splice that cannot be made says so. */
+  /** @param {SpliceArgs} args @returns {SpliceOutcome} */
   #splice(args) {
-    const r = this.#ask("reauthorSection", null, args);
+    const r = this.#ask(null, (p) => p.reauthorSection(args));
     if (!r || typeof r !== "object") return { case_id: args.caseId, edition: args.edition, reauthored: false,
                                                why: word("case-tensions.why.case_document_re") };
     const { ok: _ok, ...out } = r;
@@ -516,15 +694,20 @@ export class CaseTensions {
   /** R5 — WHAT op=caseratify NEEDS TO JUDGE ONE CASE DOCUMENT'S ATTRIBUTION (§4.4): every observation it reaches (and,
    *  R7, every off-the-record capture), those still naming their author in their own bytes (§4.1, fenced), what the
    *  signed-for-review bytes STATE, and what the acts say NOW. `publication`'s `caseDocumentFacts` reads it. */
+  /** @param {{case_id: string, edition: unknown, text?: string | null}} doc
+   *  @returns {{reached: string[], legacy: string[], stated: {capture?: string, observation?: string, level: string | null,
+   *    shown: string | null}[], current: AttributionStatement[]}} */
   attributionFacts(doc) {
+    /** @type {FrontMap} */
     const fm = parseFrontmatter(String(doc && doc.text || "")).data || {};
     const observations = this.#observationsReachedBy(doc && doc.text);
     const reached = [...observations, ...this.#capturesReachedBy(doc && doc.text)];
     const stated = (Array.isArray(fm.observation_attributions) ? fm.observation_attributions : [])
-      .map((r) => ({ ...(r && r.capture != null && r.observation == null ? { capture: String(r.capture) }
-                                                                         : { observation: String(r && r.observation != null ? r.observation : "") }),
-                     level: r && typeof r.level === "string" && r.level !== "null" ? r.level : null,
-                     shown: r && r.shown != null && r.shown !== "null" ? String(r.shown) : null }));
+      .map((v) => { const r = isMap(v) ? v : null;
+        return { ...(r && r.capture != null && r.observation == null ? { capture: String(r.capture) }
+                                                                     : { observation: String(r && r.observation != null ? r.observation : "") }),
+                 level: r && typeof r.level === "string" && r.level !== "null" ? r.level : null,
+                 shown: r && r.shown != null && r.shown !== "null" ? String(r.shown) : null }; });
     const current = this.attributionStatements(doc.case_id, Number(doc.edition), String(fm.case_project ?? "").trim(), reached);
     return { reached, legacy: this.observationsNamingAuthor(observations), stated, current };
   }
@@ -532,15 +715,18 @@ export class CaseTensions {
   /** R5 — DOES ANY RATIFIED CASE DOCUMENT STATE A CHOSEN LEVEL FOR THIS OBSERVATION (or capture, R7)? op=ratify asks it
    *  before an observation's own bytes cross as a case's evidence. Bounded; the text match is the index, the parse the
    *  authority. With no provider, none is known to: false. */
+  /** @param {unknown} observation @returns {boolean} */
   attributionStatedFor(observation) {
     const id = String(observation ?? "");
     if (!id) return false;
     const field = HEX64.test(id) ? "capture" : "observation";
-    const docs = this.#list("signedDocumentsNaming", `  - ${field}: ${id}`, STATED_FOR_DOCS);
+    const docs = this.#list((p) => p.signedDocumentsNaming(`  - ${field}: ${id}`, STATED_FOR_DOCS));
     return docs.some((d) => {
-      const rows = (parseFrontmatter(String(d && d.text || "")).data || {}).observation_attributions;
-      return Array.isArray(rows) && rows.some((r) => r && String(r[field]) === id
-        && ATTRIBUTION_LEVELS.includes(r.level));
+      /** @type {FrontMap} */
+      const fm = parseFrontmatter(String(d && d.text || "")).data || {};
+      const rows = fm.observation_attributions;
+      return Array.isArray(rows) && rows.some((r) => isMap(r) && String(r[field]) === id
+        && typeof r.level === "string" && ATTRIBUTION_LEVELS.includes(r.level));
     });
   }
 
@@ -550,9 +736,15 @@ export class CaseTensions {
    *  document's attribution runs, so the level is in the bytes its owner signs. `by` is the control plane's stamp and
    *  nothing else. DEC-88: `reason`, the author's words on why this level, is recorded with the choice (C-92.13). R7
    *  (DEC-119 (3)): `capture` in place of `observation` names a capture the edition's document states as Withheld, and
-   *  its attesting member chooses, by this same act, how the edition credits their attestation. */
+   *  its attesting member chooses, by this same act, how the edition credits their attestation.
+   *  @param {{caseId?: unknown, edition?: unknown, observation?: unknown, capture?: unknown, level?: unknown,
+   *    reason?: unknown, by?: unknown}} [act] each as the caller sends it; `by` the plane's stamp
+   *  @returns {AttributeAnswer} */
   attributeObservation({ caseId = null, edition = null, observation = null, capture = null, level = null, reason = null,
                          by = null } = {}) {
+    /** @param {AttributionCode} code @param {string} detail
+     *  @param {{allowed?: readonly string[], limit?: number, capture?: string, observation?: string | null,
+     *    caseId?: string | null, edition?: number | null}} [extra] @returns {AttributionRefusal} */
     const refusal = (code, detail, extra) => {
       const row = ATTRIBUTION_ACT_CHECKS[code];
       return { ok: false, reason: code, code, check: row.check, translation: row.translation,
@@ -601,6 +793,7 @@ export class CaseTensions {
       if (!HEX64.test(cap) || !doc || !this.#capturesReachedBy(doc.text).includes(cap))
         return refusal("ATTRIBUTION_NOT_AN_OBSERVATION",
           localize("case-tensions.index.cap_is_not_material_from", "{cap} is not material from a source the named case edition shows as Withheld, so it has no attesting member to choose how they are credited", { cap: String(cap.slice(0, 80)) }), named);
+      /** @type {string[]} */
       let actors = [];
       try { actors = (this.capture.captureAccountsOf(cap).actors || []).map((r) => String(r.actor || "").replace(/^member:/, "")); }
       catch { actors = []; }
@@ -656,8 +849,8 @@ export class CaseTensions {
     /* R7 (K1317): the capture's attesting member row in the attestations section follows the choice. */
     const attested = cap ? this.#reauthorCaptureAttestation(cid, ed, cap, who, lv, me) : null;
     const fm = parseFrontmatter(doc.text).data || {};
-    const stmt = this.attributionStatements(cid, ed, String(fm.case_project ?? "").trim(), [subject])[0];
-    return { ok: true, existed: same, ...(cap ? { capture: cap, observation: null } : { observation: obs }), caseId: cid, edition: ed, level: lv, shown: stmt.shown,
+    const [stmt] = this.attributionStatements(cid, ed, String(fm.case_project ?? "").trim(), [subject]);
+    return { ok: true, existed: same, ...(cap ? { capture: cap, observation: null } : { observation: obs }), caseId: cid, edition: ed, level: lv, shown: stmt?.shown,
              reason: held ? held.reason ?? null : null,
              previous: prior ? { level: prior.level, edition: Number(prior.edition) } : null,
              case_document: reauthored, ...(attested ? { attestations: attested } : {}),
@@ -669,25 +862,30 @@ export class CaseTensions {
      material whose SHA-256 is the capture is replaced by one stating the chosen level, carrying the member's handle (or
      cover) and the account's signature only at `cover` or `name`, never at `group` or `project`. Every other row is kept
      as written. A document with no such section or row is left as it is and the answer says so. */
+  /** @param {string} caseId @param {number} edition @param {string} cap @param {string} who @param {string} level
+   *  @param {{handle: string | null, cover: string | null}} me @returns {SpliceOutcome} */
   #reauthorCaptureAttestation(caseId, edition, cap, who, level, me) {
     const doc = this.#doc(caseId, edition);
     if (!doc || doc.signed) return { reauthored: false, why: word("case-tensions.why.unsigned_case_document") };
     let m = null;
     try { m = materialsOf(parseFrontmatter(doc.text).data || {}); } catch { m = null; }
     const rows = m && Array.isArray(m.attestations) ? m.attestations : null;
+    /** @type {Set<unknown>} */
     const refs = new Set((m && Array.isArray(m.materials) ? m.materials : [])
       .filter((x) => x && String(x.sha || "").toLowerCase() === cap).map((x) => x.ref));
+    /** @param {unknown} v @returns {string} */
     const bare = (v) => String(v ?? "").replace(/^member:/, "");
+    /** @param {AttestationFields | null | undefined} r */
     const mine = (r) => r && r.by_kind === "member" && refs.has(r.ref)
       && (!r.sha || String(r.sha).toLowerCase() === cap)
-      && (r.by == null || r.by === "null" || ["group", "project"].includes(r.level)
+      && (r.by == null || r.by === "null" || r.level === "group" || r.level === "project"
           || [bare(who), me.handle, me.cover].filter(Boolean).includes(bare(r.by)));
     if (!rows || !rows.some(mine))
       return { reauthored: false, why: word("case-tensions.why.case_document_states") };
     let signature = null;
     try {
       const accounts = (this.capture.captureAccountsOf(cap).accounts || []).filter((a) => bare(a.by) === bare(who));
-      signature = accounts.length ? accounts[accounts.length - 1].signature ?? null : null;
+      signature = accounts.length ? accounts[accounts.length - 1]?.signature ?? null : null;
     } catch { signature = null; }
     const named = level === "cover" || level === "name";
     const next = rows.map((r) => (!mine(r) ? r : { ...r, level,
@@ -698,13 +896,15 @@ export class CaseTensions {
   }
 }
 
+/** @type {WeakMap<object, CaseTensions>} */
 const instances = new WeakMap();
 
 /** The one instance for a host (K61, K1563 (1)). The first call creates it with `deps` (a test passes its own),
  *  creates its tables and declares them to record-core (R10), and registers with promotion what this module provides:
  *  the fact `caseMember` (R1; an undetermined relation throws, so promotion answers FACT_FAILED and never false) and,
  *  as its step's projection, the revision flag (R2), raised in the promotion's transaction after the new version is
- *  written. */
+ *  written.
+ *  @param {CaseTensionsHost} host @param {CaseTensionsFactoryDeps} [deps] @returns {CaseTensions} */
 export function caseTensionsOf(host, deps) {
   let c = instances.get(host);
   if (!c) {
@@ -713,34 +913,40 @@ export function caseTensionsOf(host, deps) {
     const record = d.record || recordOf(host);
     const membership = d.membership || membershipOf(host, { record });
     const promotion = d.promotion || promotionOf(host, { record, membership });
-    c = new CaseTensions({ ...d, host, storage, record, membership, promotion });
-    instances.set(host, c);
-    c.migrate();
+    const made = new CaseTensions({ ...d, host, storage, record, membership, promotion });
+    c = made;
+    instances.set(host, made);
+    made.migrate();
     /* R10: the declaration's answer is kept, so a refused one (TABLE_DECLARED: nothing declared) is seen. */
-    c.purgeDeclaration = record.declareTable("case-tensions", CASE_TENSIONS_TABLES.map((t) => ({ ...t, keys: [...t.keys] })));
+    made.purgeDeclaration = record.declareTable("case-tensions", CASE_TENSIONS_TABLES.map((t) => ({ ...t, keys: [...t.keys] })));
     promotion.registerFact("caseMember", "case-tensions", (id) => {
-      const r = c.caseRelation(id);
+      const r = made.caseRelation(id);
       if (r.undetermined) throw new Error(r.why);
       return !!r.member;
     });
     /* R2: `base` is the sha this promotion REPLACES; a case edition that froze it is flagged. A pure INSERT that
        refuses nothing, so no promotion fails on it. */
     promotion.registerStep("case-tensions", {
-      project: (x) => { c.flagCasesOnRevision(x.bundleId, x.base ?? null, stampInstant("second")); return null; } });
+      project: (x) => { made.flagCasesOnRevision(x.bundleId, /** @type {string | null} promotion states `base` as unknown: the sha it replaces, or null */ (x.base ?? null), stampInstant("second")); return null; } });
   }
   return c;
 }
 
-/** Which declaration names one of this module's tables (record-core R21: each owner declares its own). */
+/** Which declaration names one of this module's tables (record-core R21: each owner declares its own).
+ *  @param {string | {name?: unknown} | null | undefined} t @returns {boolean} */
 export function caseTensionsOwns(t) {
   const name = typeof t === "string" ? t : t && t.name;
   return CASE_TENSIONS_TABLES.some((x) => x.name === name);
 }
 
 /** The module's ops (K1122's pattern), as entries of the plane's op map: `by` is the control plane's stamp, read from
- *  the query, so a caller's own copy in a body never wins. */
+ *  the query, so a caller's own copy in a body never wins. The body is the op's own request (ARCH: unknown values a
+ *  module reads from its own channel, case 1).
+ *  @param {CaseTensions} c @param {URL} url @param {unknown} body @returns {CaseTensionsArms} */
 export function caseTensionsOps(c, url, body) {
+  /** @param {string} k */
   const q = (k) => url.searchParams.get(k);
+  /** @type {{caseId?: unknown, edition?: unknown, observation?: unknown, capture?: unknown, level?: unknown, reason?: unknown}} */
   const b = body && typeof body === "object" ? body : {};
   return {
     /* CASE-4 / DEC-72: unstamped; every field is already served to a stranger (R3). */
