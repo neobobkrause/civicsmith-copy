@@ -141,7 +141,7 @@ import { readAmount, fiscalKeyOf } from "./money-cells.mjs";
 /** The modules `deps` names beside the ones this module uses directly, each an object or a function answering one.
  *  @typedef {{ money?: Dep<MoneyPort>, duties?: Dep<DutiesPort>, people?: Dep<PeoplePort>, events?: Dep<EventsPort>,
  *    progressions?: Dep<ProgressionsPort>, standards?: Dep<StandardsPort>, entities?: Dep<EntitiesPort>, retrieval?: Dep<RetrievalPort> }} Upstream */
-/** The progressions services the machine's patterns read (`./patterns.mjs`), handed on unread here. @typedef {object} ProgressionsPort */
+/** The progressions services the machine's patterns read (`./patterns.mjs`), handed on unread here but for the feed it holds. @typedef {{ readonly proposalsFeed?: unknown }} ProgressionsPort */
 /** The name of a module `deps` names. @typedef {"money" | "duties" | "people" | "events" | "progressions" | "standards" | "entities" | "retrieval"} UpstreamName */
 /** A module `deps` names, as `dep` answers it. @typedef {MoneyPort | DutiesPort | PeoplePort | EventsPort | ProgressionsPort | StandardsPort | EntitiesPort | RetrievalPort} UpstreamService */
 
