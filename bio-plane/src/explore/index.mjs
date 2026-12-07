@@ -15,6 +15,7 @@ import { neighbourhood } from './graph.mjs';
 import { eventsOf } from '../events/index.mjs';
 import { moneyOf } from '../money/index.mjs';
 import { entitiesOf } from '../entities/index.mjs';
+import { membersOf } from './answer.mjs';
 
 export { exploreOps } from './ops.mjs';
 export { PRESET_RULES, OVERLAP_SENTENCE } from './presets.mjs';
@@ -23,6 +24,42 @@ export { STOPPED_SENTENCE, RINGS } from './graph.mjs';
 export { HUB_WORDS } from './reader.mjs';
 export { LEAD_SENTENCE } from './answer.mjs';
 export { INPUT_NOT_READ, CHAIN_MAX } from './rederive.mjs';
+/** @import { Registry } from '../connection-grammar/index.mjs' */
+/** @import { EntitiesHost } from '../entities/index.mjs' */
+/** @import { Ctx, Refusal, Documents, EventReads, MoneyReads, EntityLabels } from './answer.mjs' */
+/** @import { Events } from '../events/index.mjs' */
+/** @import { Money } from '../money/index.mjs' */
+/** @import { Entities } from '../entities/index.mjs' */
+/** @import { WalkAnswer } from './walk.mjs' */
+/** @import { GraphAnswer } from './graph.mjs' */
+/** @import { PresetEntry, PresetAnswer, OverlapsAnswer } from './presets.mjs' */
+/** @import { Rederived, NoMatch, ChainAnswer } from './rederive.mjs' */
+
+/**
+ * What `exploreOf` is handed beside the host (K1563 (1)).
+ * @typedef {Object} ExploreDeps
+ * @property {Registry} [registry] the owner registry; the plane's default when absent
+ * @property {Events | EventReads | (() => Events | EventReads)} [events] `events`' instance, whose `timeline` R13 composes and whose `readEvent` names R29's event nodes
+ * @property {Money | MoneyReads | (() => Money | MoneyReads)} [money] `money`'s instance, whose `moneyOf` R13 composes
+ * @property {Entities | EntityLabels | (() => Entities | EntityLabels)} [entities] `entities`' instance, whose `labelsOf` names R25's nodes
+ * @property {Documents | (() => Documents)} [documents] the reader whose `titlesOf` names R29's document nodes
+ * @property {() => number} [now] a clock in milliseconds
+ * @property {number} [budget_ms] lowers the budget, never raises it
+ */
+/**
+ * An explore instance (R1–R29): every read it offers. Each writes nothing (R9).
+ * @typedef {Object} Explore
+ * @property {(arg: unknown) => WalkAnswer | Refusal} explore explore({from, to?, kinds?, at, depth?, sortBy?, scope?, viewer}) (R1–R9)
+ * @property {(arg: unknown) => GraphAnswer | Refusal} neighbourhood neighbourhood({centre, at, rings?, kinds?, scope?, viewer}) (R21)
+ * @property {() => PresetEntry[]} presets presets() (R10)
+ * @property {(arg: unknown) => PresetAnswer | Refusal} chain chain({from, at, viewer}) (R10)
+ * @property {(arg: unknown) => PresetAnswer | Refusal} flowsFrom flowsFrom({from, at, period?, viewer}) (R10)
+ * @property {(arg: unknown) => PresetAnswer | Refusal} relationsOf relationsOf({event, at, viewer}) (R10)
+ * @property {(arg: unknown) => PresetAnswer | Refusal} pathBetween pathBetween({from, to, at, depth?, viewer}) (R10)
+ * @property {(arg: unknown) => OverlapsAnswer | Refusal} overlaps overlaps({a, b, at | period, kinds?, viewer}) (R11)
+ * @property {(arg: unknown) => Rederived | NoMatch | ChainAnswer | Refusal} rederive rederive({kind, from, to, as_of, method, id, scope?, viewer} | {chain, scope?, viewer}) (R12, R19, R23)
+ * @property {(arg: unknown) => unknown} timelineOver timelineOver({set, from?, to?, viewer}) (R13): `events`' answer whole, with the money facts concerning its events, or `events`' own refusal as it answers it
+ */
 
 /** The time budget every exploration answers with (R5): connection-grammar's default, provisional until M-X1b. */
 export const TIME_BUDGET_MS = BOUNDS.time_budget_ms;
@@ -31,32 +68,49 @@ export const TIME_BUDGET_MS = BOUNDS.time_budget_ms;
  * The explore instance for one host (K1563 (1)): `host` is passed to every owner's `neighbours` unchanged. `deps`:
  * `registry` the owner registry (the plane's default when absent); `events` and `money` the instances whose
  * `timeline` and `moneyOf` R13 composes (by default `eventsOf(host)` and `moneyOf(host)`, reached on first use), `entities` the instance whose `labelsOf` names R25's nodes (by default `entitiesOf(host)`), `documents` the reader whose `titlesOf({ids, viewer})` names R29's document nodes (none by default: they stay unnamed); `now` a clock in milliseconds; `budget_ms` lowers the budget, never raises it.
- * @param {any} [host]
- * @param {{registry?: any, events?: any, money?: any, entities?: any, documents?: any, now?: () => number, budget_ms?: number}} [deps]
+ * @param {unknown} [host] the host every owner is handed unchanged; the plane's is a Durable Object's state or its storage
+ * @param {ExploreDeps} [deps]
+ * @returns {Explore}
  */
 export function exploreOf(host, deps = {}) {
   const budget = typeof deps.budget_ms === 'number' && deps.budget_ms > 0 ? Math.min(deps.budget_ms, TIME_BUDGET_MS) : TIME_BUDGET_MS;
-  const c = { host, registry: deps.registry ?? defaultRegistry, now: deps.now ?? (() => performance.now()), budget_ms: budget,
-    events: deps.events ?? (host ? () => eventsOf(host) : undefined), money: deps.money ?? (host ? () => moneyOf(host) : undefined),
-    entities: deps.entities ?? (host ? () => entitiesOf(host) : undefined), documents: deps.documents };
-  return Object.freeze({
-    /** explore({from, to?, kinds?, at, depth?, sortBy?, scope?, viewer}) (R1–R9). */
+  /** @type {Ctx} */
+  const c = { host, registry: deps.registry ?? defaultRegistry, now: deps.now ?? (() => performance.now()), budget_ms: budget };
+  // The instances made on first use read the host as the store the plane wires (K1563 (1)).
+  const store = /** @type {EntitiesHost} a host the plane wires is a Durable Object's state or its storage */ (host);
+  const events = deps.events ?? (host ? () => eventsOf(store) : undefined);
+  const money = deps.money ?? (host ? () => moneyOf(store) : undefined);
+  const entities = deps.entities ?? (host ? () => entitiesOf(store) : undefined);
+  if (events) c.events = events;
+  if (money) c.money = money;
+  if (entities) c.entities = entities;
+  if (deps.documents) c.documents = deps.documents;
+  const instance = {
+    /** explore({from, to?, kinds?, at, depth?, sortBy?, scope?, viewer}) (R1–R9). @param {unknown} arg */
     explore(arg) {
       const k = checkWalkArgs(c.registry, arg);
       if (k.refusal) return k.refusal;
-      const { from, to, at, sortBy, scope, viewer } = arg;
-      return walk(c, { from, to: to ?? undefined, at, sortBy: sortBy ?? undefined, scope: scope ?? null, viewer,
-        kinds: /** @type {string[]} */ (k.kinds), depth: /** @type {number} */ (k.depth) });
+      const x = membersOf(arg);
+      return walk(c, { from: k.from, to: k.to ?? null, at: x.at, sortBy: k.sortBy ?? null, scope: k.scope, viewer: x.viewer, kinds: k.kinds, depth: k.depth, direction: null });
     },
-    /** neighbourhood({centre, at, rings?, kinds?, scope?, viewer}) (R21): the connection graph's read. */
+    /** neighbourhood({centre, at, rings?, kinds?, scope?, viewer}) (R21): the connection graph's read. @param {unknown} a */
     neighbourhood: (a) => neighbourhood(c, a),
     presets: () => presets(c.registry),
+    /** @param {unknown} a */
     chain: (a) => chain(c, a),
+    /** @param {unknown} a */
     flowsFrom: (a) => flowsFrom(c, a),
+    /** @param {unknown} a */
     relationsOf: (a) => relationsOf(c, a),
+    /** @param {unknown} a */
     pathBetween: (a) => pathBetween(c, a),
+    /** @param {unknown} a */
     overlaps: (a) => overlaps(c, a),
+    /** @param {unknown} a */
     rederive: (a) => rederive(c, a),
+    /** @param {unknown} a */
     timelineOver: (a) => timelineOver(c, a),
-  });
+  };
+  Object.freeze(instance);
+  return instance;
 }
