@@ -68,8 +68,8 @@ import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlo
 /** @import { Content } from "../content/index.mjs" */
 /** @import { Connections } from "../connections/index.mjs" */
 /** @import { Entities, EntitiesStorage, SqlHandle as EntitiesSql } from "../entities/index.mjs" */
-/** @import { Retrieval } from "../retrieval/index.mjs" */
-/** @import { LegEarning } from "../leg-earning/index.mjs" */
+/** @import { Retrieval, SelectionAnswer } from "../retrieval/index.mjs" */
+/** @import { LegEarning, ProvenanceDep } from "../leg-earning/index.mjs" */
 /** @import { Standards } from "../standards/index.mjs" */
 /** @import { Duties } from "../duties/index.mjs" */
 /** @import { Calculations } from "../calculations/index.mjs" */
@@ -106,7 +106,7 @@ import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlo
  * @property {Connections | null} [connections]
  * @property {Entities | null} [entities]
  * @property {Retrieval | null} [retrieval]
- * @property {unknown} [provenance]
+ * @property {ProvenanceDep | null} [provenance]
  * @property {Standards | null} [standards]
  * @property {Duties | null} [duties]
  * @property {LegEarning | null} [legEarning]
@@ -114,7 +114,7 @@ import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlo
  * @property {Capture | null} [capture]
  * @property {BiasService | null} [bias]
  * @property {(() => unknown) | null} [view]
- * @property {() => unknown} [now]
+ * @property {() => string} [now]
  */
 /** R11 (calculations R31): what the leg check asks calculations' status read. @typedef {{ calcId: string, viewer: unknown }} CalcStatusAsk */
 /**
@@ -134,16 +134,16 @@ import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlo
  * @property {Connections | null} [connections]
  * @property {Entities | null} [entities]
  * @property {Retrieval | null} [retrieval]
- * @property {unknown} [provenance]
+ * @property {ProvenanceDep | null} [provenance]
  * @property {Standards | null} [standards]
  * @property {Duties | null} [duties]
  * @property {LegEarning | null} [legEarning]
  * @property {InquiryCalculations | null} [calculations]
  * @property {Capture | null} [capture]
  * @property {BiasService | null} [bias]
- * @property {InquiryHost | null} [host]
+ * @property {InquiryHost} host
  * @property {(() => unknown) | null} [view]
- * @property {() => unknown} [now]
+ * @property {() => string} [now]
  */
 /**
  * An act's refusal: `ok` false, its code, and the fields that refusal names (what it refused and why), with its
@@ -642,13 +642,13 @@ const messageOf = (e) => (isObj(e) ? e.message : undefined);
  * @property {Connections | null} connections
  * @property {Entities | null} entities
  * @property {Retrieval | null} retrieval
- * @property {unknown} provenance
+ * @property {ProvenanceDep | null} provenance
  * @property {Standards | null} standards
  * @property {Duties | null} duties
  * @property {LegEarning | null} legEarning
  * @property {InquiryCalculations | null} calculations
  * @property {Capture | null} capture
- * @property {InquiryHost | null} host
+ * @property {InquiryHost} host
  */
 /** @param {unknown} v @returns {v is RaisedListener} */
 const isRaisedListener = (v) => typeof v === "function";
@@ -758,7 +758,7 @@ const isMachinePassageListener = (v) => typeof v === "function";
  *   ungraded_after?: unknown }} StaleAsk
  */
 /**
- * @typedef {{ handle?: unknown, to?: unknown, reason?: unknown, viewer?: unknown, owner?: unknown, author?: unknown }} DisposeArgs
+ * @typedef {{ handle?: string | null, to?: unknown, reason?: unknown, viewer?: string | null, owner?: string | null, author?: unknown }} DisposeArgs
  * @typedef {{ ok: true, to: string, reason: string, handle: unknown, disposed: string[], weight: "refuse", drift: unknown,
  *   reevaluation_absent?: string, reevaluation?: Reevaluation<RaisedDependent> }} Disposed
  */
@@ -800,9 +800,11 @@ export class Inquiry {
   /** @type {LazyDeps} */
   #deps;
 
-  /** @param {InquiryParts} parts */
-  constructor({ storage, record, membership, promotion, content, connections = null, entities = null, retrieval = null,
-                provenance = null, standards = null, duties = null, legEarning = null, calculations = null, capture = null, bias = null, host = null, view = null, now } = {}) {
+  /** @param {InquiryParts} [parts] */
+  constructor(parts) {
+    const { storage, record, membership, promotion, content, connections = null, entities = null, retrieval = null,
+            provenance = null, standards = null, duties = null, legEarning = null, calculations = null, capture = null,
+            bias = null, host = null, view = null, now } = parts === undefined ? /** @type {InquiryParts} none handed: the class's own empty parts */ ({}) : parts;
     /** @type {EntitiesStorage} */
     this.storage = storage;
     /** @type {EntitiesSql} */
@@ -815,10 +817,12 @@ export class Inquiry {
     this.promotion = promotion;
     /** @type {Content} */
     this.content = content;
-    this.#deps = { connections, entities, retrieval, provenance, standards, duties, legEarning, calculations, capture, host };
+    /* The stated parts always carry the host (`inquiryOf` hands its own); the `null` default is kept as it was. */
+    this.#deps = { connections, entities, retrieval, provenance, standards, duties, legEarning, calculations, capture,
+                   host: /** @type {InquiryHost} the host the stated parts carry */ (host) };
     this.#bias = bias;
     this.#view = typeof view === "function" ? view : null;
-    /** @type {() => unknown} the module's clock */
+    /** @type {() => string} the module's clock */
     this.now = typeof now === "function" ? now : () => stampInstant("second");
   }
 
@@ -1166,8 +1170,9 @@ export class Inquiry {
           return withRow({ ok: false, reason: "SELF_BASIS", path: [bundleId, bundleId],
                            detail: localize("inquiry.index.bundleid_cannot_rest_on_itself", "{bundleId} cannot rest on itself: a question is not evidence for its own answer", { bundleId: String(bundleId) }) });
       const inqTargets = [...new Set(basisLegs
-        .filter((l) => typeof l.target === "string" && normalizeType(OBJECT_TYPES[l.target.split("-")[0] ?? ""]) === "inquiry")
-        .map((l) => l.target))];
+        .map((l) => l.target)
+        .filter(/** @param {FrontValue | undefined} t @returns {t is string} */
+                (t) => typeof t === "string" && normalizeType(OBJECT_TYPES[t.split("-")[0] ?? ""]) === "inquiry"))];
       /* R29: leg-earning's one cycle walk (its R6) */
       const cycle = this.legEarning.cyclePath(bundleId, inqTargets);
       if (cycle)
@@ -2348,9 +2353,9 @@ export class Inquiry {
    * `disposition_reason` for both target states, so a disposition without one
    * produces a bundle the catalog rejects. Refusing here is the difference
    * between refusing a write and writing something that fails its own checks. */
-  /** @param {DisposeArgs} [args] @returns {Disposed | ActRefusal} */
+  /** @param {DisposeArgs} [args] @returns {Disposed | ActRefusal | SelectionAnswer} */
   dispose(args = {}) { return withRow(this.#dispose(args || {})); }
-  /** @param {DisposeArgs} args @returns {Disposed | ActRefusal} */
+  /** @param {DisposeArgs} args @returns {Disposed | ActRefusal | SelectionAnswer} */
   #dispose({ handle, to, reason = "", viewer = null, owner = null, author = null } = {}) {
     /* DISPOSITIONS is progressions' one list (its R35), and a word outside it is answered by progressions'
        `notADisposition`, the one site that mints NOT_A_DISPOSITION with its row, C-100.20 (N285, K275): this act
@@ -2578,7 +2583,7 @@ export class Inquiry {
       const le = this.legEarning;
       if (!le || typeof le.projectsShownOn !== "function") return null;
       const r = le.projectsShownOn({ id, viewer });
-      const list = Array.isArray(r) ? r : r && typeof r === "object" && Array.isArray(r.projects) ? r.projects : null;
+      const list = Array.isArray(r) ? r : r && typeof r === "object" && "projects" in r && Array.isArray(r.projects) ? r.projects : null;
       if (!list) return null;
       /** @type {ShownProject[]} */
       const projects = [];
@@ -2588,30 +2593,31 @@ export class Inquiry {
           : null;
         if (shown) projects.push(shown);
       }
-      return { projects, truncated: !!(r && r.truncated) };
+      return { projects, truncated: !!(r && "truncated" in r && r.truncated) };
     } catch { return null; }
   }
 
   /** R39, R11, R23 (T33-45; K617, K1505): the earned registry and the resting-on reads moved by copy to `leg-earning`
    *  (its R1–R7); each name below answers exactly what leg-earning's does, so importers not yet re-pointed read through
    *  them (plan Rules (9) item 4). This module asks leg-earning directly. */
-  /** @param {unknown} id */
+  /** @param {string | null | undefined} id */
   projectsDrawingOn(id) { return this.legEarning.projectsDrawingOn(id); }
-  /** @param {unknown} id */
+  /** @param {string} id */
   restsOnLive(id) { return this.legEarning.restsOnLive(id); }
-  /** @param {unknown} bundleId @param {unknown} ord */
+  /** @param {string} bundleId @param {number} ord */
   ensureLegContent(bundleId, ord) { return this.legEarning.ensureLegContent(bundleId, ord); }
-  /** @param {unknown} subjectEntity @param {unknown[]} [targetIds] @param {unknown[]} [contentIds] */
+  /** @param {string | null | undefined} subjectEntity @param {string[]} [targetIds] @param {Array<string | null>} [contentIds] */
   earned(subjectEntity, targetIds = [], contentIds = []) { return this.legEarning.earned(subjectEntity, targetIds, contentIds); }
-  /** @param {unknown} fm @param {unknown} legs */
+  /** @param {{ readonly subject_entity?: unknown } | null | undefined} fm
+   *  @param {Array<{ readonly target?: unknown } | null | undefined> | null | undefined} legs */
   earnedForDoc(fm, legs) { return this.legEarning.earnedForDoc(fm, legs); }
-  /** @param {unknown} bundleId @param {unknown} targets */
+  /** @param {string} bundleId @param {ReadonlyArray<string>} targets */
   cyclePath(bundleId, targets) { return this.legEarning.cyclePath(bundleId, targets); }
-  /** @param {unknown} bundleId @param {unknown} [opts] */
+  /** @param {string | null | undefined} bundleId @param {{ limit?: unknown }} [opts] */
   basisFor(bundleId, opts = {}) { return this.legEarning.basisFor(bundleId, opts); }
-  /** @param {unknown} targetId */
+  /** @param {string | null | undefined} targetId */
   restingOn(targetId) { return this.legEarning.restingOn(targetId); }
-  /** @param {unknown} [args] */
+  /** @param {{ id?: string | null, targets?: unknown, viewer?: unknown }} [args] */
   earnedBasis(args = {}) { return this.legEarning.earnedBasis(args); }
 
   /* REC-16: DIVIDING an inquiry. open|surfaced|concluded -> `divided`, which is
@@ -3448,11 +3454,13 @@ export class Inquiry {
     const grouped = nextLabel.some((g) => g !== null);
     /* the candidate document: the standing one with the caller's labels as given (R2: the act's own request), which
        the grammar judges below */
+    /** @type {Array<{ readonly [key: string]: FrontValue | undefined }>} */
+    const candidateLegs = legs.map((l, i) => {
+      if (nextLabel[i] === null) { const { ground, ...rest } = l; return rest; }
+      return { ...l, ground: nextLabel[i] };
+    });
     const candidate = /** @type {FrontMap} */ ({ ...fm,
-      basis: legs.map((l, i) => {
-        if (nextLabel[i] === null) { const { ground, ...rest } = l; return rest; }
-        return { ...l, ground: nextLabel[i] };
-      }),
+      basis: candidateLegs,
       /* R85: no ground is still an answer (DEC-32 clause 4): every supporting leg is necessary, and the document holds it
          as `grounds: []`, distinct from a question never partitioned */
       grounds: rowsOut.map((r) => ({ ground: r.ground,
@@ -3461,7 +3469,7 @@ export class Inquiry {
     const bf = [];
     checkInquiryBasis(candidate, bf, this.#publishedRegistry(target,
       legs.map((l) => l.target).filter((t) => typeof t === "string")),
-      this.legEarning.earnedForDoc(candidate, candidate.basis));
+      this.legEarning.earnedForDoc(candidate, candidateLegs));
     const errs = bf.filter((x) => x.severity === "error");
     if (errs.length)
       return { ok: false, reason: "BASIS_REFUSED", target,
@@ -3645,7 +3653,9 @@ export function inquiryOf(host, deps) {
        basis projects (R13), null for a bundle resting on nothing. */
     if (typeof record.registerAuditContext === "function")
       record.registerAuditContext("inquiry", (id) => {
-        const targets = [...made.sql.exec(`SELECT target_id FROM inquiry_basis WHERE bundle_id=?`, id)].map((r) => r.target_id);
+        /* the basis rows as this module's reads decode them (`#rows`) */
+        const targets = /** @type {Array<{ target_id: string }>} the module's own basis rows */ (
+          [...made.sql.exec(`SELECT target_id FROM inquiry_basis WHERE bundle_id=?`, id)]).map((r) => r.target_id);
         return { earnedRegistry: targets.length ? made.legEarning.earned(made.subjectEntityOf(id), targets) : null };
       });
     promotion.registerStep("inquiry", { check: (c) => made.check(c), project: (c) => made.project(c) });
@@ -3722,7 +3732,7 @@ export const DECLARED_OPS = Object.freeze({
  * @property {() => unknown} basis
  * @property {() => unknown} restson
  * @property {() => unknown} earnedbasis
- * @property {() => Disposed | ActRefusal} dispose
+ * @property {() => Disposed | ActRefusal | SelectionAnswer} dispose
  * @property {() => Divided | ActRefusal} inquirydivide
  * @property {() => Grounded | ActRefusal} inquiryground
  * @property {() => Partition | ReadRefusal} inquirypartition
