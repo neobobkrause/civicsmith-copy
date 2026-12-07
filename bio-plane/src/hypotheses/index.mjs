@@ -47,7 +47,7 @@ import { word, localize } from "../setup-words/index.mjs";
 
 /** @typedef {{readonly [key: string]: unknown}} Obj an object, read member by member */
 /** A row of this module's own tables, column by column, as SQLite hands it back. @typedef {{readonly [column: string]: string | number | bigint | null | Uint8Array | ArrayBuffer}} Row */
-/** The storage's SQL: `exec` runs one statement and answers its rows. @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<Row>}} SqlHandle */
+/** The storage's SQL: `exec` runs one statement and answers its rows. @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<Row, void, undefined>}} SqlHandle */
 /**
  * A Durable Object's storage, as this module reads it: its SQL, and the transaction record-core runs.
  * @typedef {{sql: SqlHandle, transactionSync?: <T>(fn: () => T) => T, storage?: undefined}} HypothesesStorage
