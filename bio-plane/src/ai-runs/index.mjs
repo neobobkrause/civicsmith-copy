@@ -984,9 +984,9 @@ export class AiRuns {
     const refused = listenerRefusal(this.#openChecks, module, m ? fn : null)
       || listenerRefusal(this.#openChecks.find((c) => c.mode === m) || null, module, fn);
     if (refused) return refused;
-    const name = /** @type {string} `listenerRefusal` passes only a non-empty name */ (module);
-    this.#openChecks.push({ module: name, mode: m, fn: /** @type {OpenCheck} `listenerRefusal` passes only a function */ (fn) });
-    return { ok: true, module: name, mode: m };
+    this.#openChecks.push({ module: /** @type {string} `listenerRefusal` passes only a non-empty name */ (module), mode: m,
+                            fn: /** @type {OpenCheck} `listenerRefusal` passes only a function */ (fn) });
+    return { ok: true, module: /** @type {string} as above */ (module), mode: m };
   }
   /** @returns {readonly string[]} */
   #deployedModes() { return Array.isArray(this.#deps.deployedModes) ? this.#deps.deployedModes : DEPLOYED_MODES; }
