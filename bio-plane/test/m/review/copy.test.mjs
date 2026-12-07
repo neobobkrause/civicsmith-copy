@@ -29,7 +29,7 @@ const AUTHORED = { scope: "the scope", statement: "the statement", excluded: [{ 
 test("R11: the answer's parts", () => {
   const w = standard();
   w.project("PROJ-2026-0003-b", { owners: ["ann"],
-    bar: /** @type {{capture: number, connection: number}} the bar's letters, which fixture.mjs states as numbers */ (/** @type {unknown} */ ({ capture: "B", connection: "C" })) });
+    bar: { capture: "B", connection: "C" } });
   w.publishedCase("CASE-2026-0001", "PROJ-2026-0003-b", 1);
   const d = drafted(w.r.act({ act: "draft", author: "ann", project: "PROJ-2026-0003-b", caseId: "CASE-2026-0001", ...AUTHORED,
                       targets: [], roles: {} }));

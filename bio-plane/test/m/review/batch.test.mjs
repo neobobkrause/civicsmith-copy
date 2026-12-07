@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, REVIEW_COPY_CHECKS, REVIEW_BATCH_LISTS_MAX, REVIEW_BATCH_COPIES_MAX, noReviewCopy, reviewOps } from "../../../src/review/index.mjs";
-import { standard, P, Q, V, SECRET, drafted, granted, copied } from "./fixture.mjs";
+import { standard, P, Q, V, SECRET, drafted, granted, copied, declarationOf } from "./fixture.mjs";
 /** @import { Review, DraftList, DraftLists, ReviewCopy, ReviewCopies, ReviewRefusal } from "../../../src/review/index.mjs" */
 /** What a batched read answers, or one of its entries. @typedef {DraftList | DraftLists | ReviewCopy | ReviewCopies | ReviewRefusal | undefined} Answer */
 
@@ -163,8 +163,8 @@ test("R42 (G12c, K4208): casedrafts and reviewcopy are declared, each with the k
   const { w, mine } = world();
   /** @param {"casedrafts" | "reviewcopy"} op @param {string} [extra] */
   const run = (op, extra = "") => (/** @type {{[field: string]: unknown}} */ f) => ask(w, op, `${as(w, "ann")}${extra}`, f);
-  await declaredOpHolds({ op: "casedrafts", declaration: DECLARED_OPS.casedrafts, call: run("casedrafts"), values: {}, refusedNaming: () => false });
-  await declaredOpHolds({ op: "reviewcopy", declaration: DECLARED_OPS.reviewcopy, call: run("reviewcopy", `&draft=${mine.draftId}`), values: {}, refusedNaming: () => false });
+  await declaredOpHolds({ op: "casedrafts", declaration: declarationOf(DECLARED_OPS.casedrafts), call: run("casedrafts"), values: {}, refusedNaming: () => false });
+  await declaredOpHolds({ op: "reviewcopy", declaration: declarationOf(DECLARED_OPS.reviewcopy), call: run("reviewcopy", `&draft=${mine.draftId}`), values: {}, refusedNaming: () => false });
   /* control: every accepted key is read: a project, a list of them, a draft, a list of them */
   assert.equal(list(lists(ask(w, "casedrafts", `${as(w, "ann")}&limit=1&projects=${P}`)).lists[P]).limit, 1);
   assert.equal(copied(single(copies(ask(w, "reviewcopy", `${as(w, "ann")}&drafts=${mine.draftId}`)).copies[mine.draftId])).draft, mine.draftId);

@@ -14,7 +14,7 @@ import { reviewOf } from "../../../src/review/index.mjs";
 import { localFactsOf } from "../../../src/local-facts/index.mjs";
 import { reviewCommentsRegistrar } from "../case-account/fixtures.mjs";
 import { approvalSubjectSha, reviewCommentsOf } from "../../../src/case-grammar/index.mjs";
-/** @import { ReviewHost, ActAnswer, DraftAnswer, GrantAnswer, RevokeAnswer, ReviewCopy, ReviewRefusal, ZoneFacts, ZoneCombine, PublishArgs,
+/** @import { DeclaredOp, ReviewHost, ActAnswer, DraftAnswer, GrantAnswer, RevokeAnswer, ReviewCopy, ReviewRefusal, ZoneFacts, ZoneCombine, PublishArgs,
  *    PublishAnswer, AckRow, ReviewCommentsArgs, ReviewCommentsAnswer, ApprovalReader, DraftRow, ReviewProvider } from "../../../src/review/index.mjs" */
 
 /** @import { Row, SqlHandle } from "../../../src/record-core/index.mjs" */
@@ -336,6 +336,14 @@ export function standard(opts = {}) {
 export const P = "PROJ-2026-0001-p", Q = "PROJ-2026-0002-q";
 /** @param {number | string} n @returns {string} */
 export const SECRET = (n) => sha(`secret-${n}`);
+
+/** R42: an op's declaration as test-support's `declaredOpHolds` reads it: the same fields, in lists of its own
+ *  (the module's are frozen).
+ *  @param {DeclaredOp} op @returns {{fields: {accepts: string[], requires: (string | string[])[]}}} */
+export function declarationOf(op) {
+  return { ...op, fields: { accepts: [...op.fields.accepts],
+                            requires: op.fields.requires.map((r) => (typeof r === "string" ? r : [...r])) } };
+}
 
 /* The answers the module hands back are unions; a test that has written one reads it as the kind it expects, or fails. */
 /** @param {ActAnswer} a @returns {DraftAnswer} */

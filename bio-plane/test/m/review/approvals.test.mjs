@@ -8,7 +8,7 @@ import { caseAccountOf } from "../../../src/case-account/index.mjs";
 import { MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
 import { reviewCommentsLines, CASE_DOCUMENT_FORMAT } from "../../../src/case-grammar/index.mjs";
 import { approvalsRead } from "../../../src/ratification/refusals.mjs";
-/** @import { RuleSetAnswer, ApproveAnswer, CommentAnswer, ReviewCommentsAnswer, ReviewRefusal } from "../../../src/review/index.mjs" */
+/** @import { RuleSetAnswer, ApproveAnswer, CommentAnswer, ReviewCommentsAnswer, ReviewRefusal, RatificationServices } from "../../../src/review/index.mjs" */
 /** @import { ReviewCheckCode } from "../../../src/review/checks.mjs" */
 /** @import { NotAnAdmin } from "../../../src/member-roster/index.mjs" */
 
@@ -235,7 +235,7 @@ test("R33: on a host that hands it no case-account, reviewOf registers with the 
   const host = { storage: w.host.storage };
   const r = reviewOf(host, { record: w.record, membership: w.membership, strength: w.strength,
                              publication: { registerReviewProvider: () => ({ ok: true }) },
-                             ratification: { registerApprovalReader: () => ({ ok: true }) } });
+                             ratification: /** @type {RatificationServices} a partial stub on purpose: R33 reaches no conclusion */ (/** @type {unknown} */ ({ registerApprovalReader: () => ({ ok: true }) })) });
   const ca = caseAccountOf(host);
   assert.equal(r.caseAccount, ca, "the one instance for the host");
   /* the slot is taken: case-account refuses a second reader, changing nothing (its R7) */
