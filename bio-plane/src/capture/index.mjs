@@ -79,7 +79,7 @@ export { MONITOR_FREQ, INFORMATION_GRAMMAR, checkInformationExtension } from "./
    registered reader) is capture's own, since the later module is never imported (the design part 2, §8). */
 /** @import { RecordCore, SqlHandle, Row, SqlValue, Hid, CountsAnswer, EvidenceBucket, DeclaredTable, TableEntry } from '../record-core/index.mjs' */
 /** @import { ResumableSha256Stream, Sha256Stream } from '../record-grammar/sha256.mjs' */
-/** @import { Holds, CaptureGrade as RegisterGrade, Receipt as RegisterReceipt, ReceiptArgs, ReceiptRecorded, Home, HeldCapture } from '../provenance/index.mjs' */
+/** @import { CaptureGrade as RegisterGrade, ReceiptArgs, HeldCapture, Observation as UploadObservation } from '../provenance/index.mjs' */
 /** @import { AttestingKey } from '../credentials/index.mjs' */
 /** @import { Membership } from '../membership/index.mjs' */
 /** @import { CaptureGovernor, ReceiptSignature, Acquisition, CaptureEnv, KeepLater, OwedLater, JobEntry, JobAnswer, ReputationScanner, ReputationTool, CaptureStore, AcquireBodyIn, AcquireOpts, AcquireAnswer, Answer as AcquisitionAnswer, UnpackArgs, UnpackAnswer, ArchiveListArgs, ArchiveListAnswer, OpenCapture } from '../acquisition/index.mjs' */
@@ -99,16 +99,25 @@ export { MONITOR_FREQ, INFORMATION_GRAMMAR, checkInformationExtension } from "./
 /** The instance's settings this module reads: acquisition's (handed on whole, R73) and the evidence bucket (R113).
  *  @typedef {CaptureEnv & {CAPTURES?: PartedBucket | {[member: string]: unknown} | null | undefined}} CaptureInstanceEnv */
 /** The registrar of the plane's job rows (R109), and the arming of its alarm, as the composition root hands them. @typedef {(e: JobEntry) => JobAnswer | null} Registrar */
-/** What this module asks of provenance's register (its R5, R13, R48, R60, R71), each member but `homeOf` checked before it is called,
+/** What this module asks of provenance's register (its R5, R13, R48, R60, R71), each member checked before it is called,
  *  and what it hands on with it: `homeOf` to attestation's seam (when `captureOf` makes attestation's instance) and, with
- *  `capturesOf`, to acquisition's archive records; each as provenance states it.
- *  @typedef {{homeOf(captureSha: unknown): Home | null,
- *             registerHolds?(args?: {sha?: unknown, bundle?: unknown}): Holds,
+ *  `capturesOf`, to acquisition's archive records. This module never calls `homeOf` and hands on a register without one
+ *  (attestation's instance then has no home to read); what those who call it read of its answer is the home's bundle.
+ *  @typedef {{homeOf?(captureSha: unknown): {readonly bundleId: string} | null,
+ *             registerHolds?(args: {readonly sha: string}): CaptureHolds | null | Promise<CaptureHolds | null>,
  *             captureGrade?(captureSha: unknown): RegisterGrade,
  *             captureGrades?(captureShas: unknown): RegisterGrade[],
  *             capturesOf?(bundleId: unknown): HeldCapture[],
- *             receiptsOfCapture?(args?: {captureSha?: unknown}): {capture_sha: string | null, rows: RegisterReceipt[], observations: number},
- *             recordReceipt?(args?: ReceiptArgs): ReceiptRecorded}} CaptureRegister */
+ *             receiptsOfCapture?(args?: {captureSha?: unknown}): CaptureReceipts | null,
+ *             recordReceipt?(args?: ReceiptArgs): CaptureReceiptRecorded}} CaptureRegister */
+/** provenance R5's `registerHolds` answer as this module reads it (and hands it to attestation's `holds`): whether a receipt
+ *  names the digest (`acquired`) or the register files it (`registered`), each read only for being `true`. Provenance's
+ *  `Holds` is one. @typedef {{readonly registered?: unknown, readonly acquired?: unknown}} CaptureHolds */
+/** provenance R60's `receiptsOfCapture` answer as this module reads it: its rows (anything else is none), each read only
+ *  for its route (`via`). @typedef {{readonly rows?: ({readonly via?: SqlValue | undefined} | null)[] | null}} CaptureReceipts */
+/** provenance R13's `recordReceipt` answer as this module reads it: written or not, and the observation a written one
+ *  carries (none read as null). Provenance's `ReceiptRecorded` is one.
+ *  @typedef {{recorded: false} | {recorded: true, observation?: UploadObservation | null}} CaptureReceiptRecorded */
 /** What the acquisition act asks of attestation's instance through this module's (`cap.attestation`, its R4): the receipt's signature.
  *  This module reads none of it.
  *  @typedef {{signReceipt?: ((q: {captureSha: string, retrievalLocator: string, retrieved: string}) => ReceiptSignature | null | undefined | Promise<ReceiptSignature | null | undefined>) | null | undefined}} CaptureAttestation */
@@ -164,6 +173,7 @@ const NOT_YET_DECLARED = Object.freeze({ ok: true, module: "capture", declared: 
 const NO_DECLARATION_SEAM = Object.freeze({ ok: false, module: "capture", declared: false, reason: "NO_DECLARATION_SEAM" });
 
 /* R76 (K2455): the routes by which a capture is received, never fetched (provenance R51, R63). */
+/** @type {readonly (SqlValue | undefined)[]} */
 const RECEIVED_VIAS = Object.freeze([DOORBELL_VIA, UPLOAD_VIA]);
 /* R86: the parts an upload is held in, `acquisition` R10's form. */
 const UPLOAD_PART = 8 * 1024 * 1024;
@@ -546,7 +556,7 @@ function thrownWords(e) {
 /** R109: a job row the registrar would not take. @typedef {{ok: false, reason: "JOB_NOT_REGISTERED", status: number, job: {kind: string, reason: string}, detail: string}} UploadJobRefusal */
 /** R86, R113: the refusals made before any byte is looked at. @typedef {UploadRefusal | UploadNoStatement | RequiredArgumentRefusal} UploadFenceRefusal */
 /** R86: the receipt an upload names in its answer. @typedef {{address: string, via: string, retrieved: string, observation: UploadObservation | null}} UploadReceipt */
-/** R86: the receipt provenance answered written (its `recordReceipt`), as this module reads it. @typedef {{recorded: true, observation: UploadObservation}} UploadReceiptWritten */
+/** R86: the receipt provenance answered written (its `recordReceipt`), as this module reads it. @typedef {{recorded: true, observation?: UploadObservation | null}} UploadReceiptWritten */
 /** R103: the keep handed over. @typedef {{keep_pending?: true}} UploadPending */
 /** R109: the job rows the upload could not register, with none to register them. @typedef {{kind: string, reason: string}} UploadJobNote */
 /** R109: the answer's note on its job rows. @typedef {{reading_stated?: true, jobs?: {not_registered: UploadJobNote[]}}} UploadJobsNote */
@@ -1314,7 +1324,6 @@ export class Capture {
 
   /* The kinds of a member's upload (R86) and of a file sent in parts (R113): capture's own, and the providers' it names. */
   /** @import { EvidenceStore as UploadEvidence, EvidenceObject as UploadEvidenceObject } from '../record-core/index.mjs' */
-  /** @import { Holds as UploadHolds, Observation as UploadObservation, ReceiptRecorded as UploadReceiptRecorded } from '../provenance/index.mjs' */
   /** @import { CaptureProfile as UploadCaptureProfile } from '../acquisition/index.mjs' */
   /** R111: the byte ledger as an upload counts by it (`ops.mjs`' kind: `runtime-limits`' ledger is one). @import { Ledger as UploadLedger } from './ops.mjs' */
 
@@ -1692,7 +1701,7 @@ export class Capture {
       else if (ct) profile.source_content_type = null;
       return profile;
     };
-    /** @type {UploadHolds | null | undefined} */
+    /** @type {CaptureHolds | null | undefined} */
     let holds = null;
     try { holds = await this.provenance?.registerHolds?.({ sha }); } catch { holds = null; }
     /* The record holds the bytes when its register files them or a receipt names them (provenance R5). Bytes merely in
@@ -1704,7 +1713,7 @@ export class Capture {
     const address = `upload:${sha}`;
     /** @returns {UploadReceiptWritten | null} */
     const writeReceipt = () => {
-      /** @type {UploadReceiptRecorded | null | undefined} */
+      /** @type {CaptureReceiptRecorded | null | undefined} */
       let r;
       try { r = this.provenance?.recordReceipt?.({ address, addressNorm: address, captureSha: sha, retrieved: when,
                                                     via: UPLOAD_VIA, retrievalLocator: null, by, statement }); }
@@ -2199,7 +2208,7 @@ export class Capture {
    * ==================================================================== */
 
   /* The kinds of the capturing member's records, late co-attestation and R96's `heldAt` (S4); the providers' kinds they name. */
-  /** @import { CaptureGrade as ProvenanceCaptureGrade, Receipt as ProvenanceReceipt } from '../provenance/index.mjs' */
+  /** @import { CaptureGrade as ProvenanceCaptureGrade } from '../provenance/index.mjs' */
   /** @import { AttestAnswer as LateAttestAnswer, AttestAttempt as LateAttestAttempt, AttestToken as LateAttestToken } from '../attestation/index.mjs' */
   /** @import { Attestation as AcquisitionAttestation, AnswerValue as LateAnswerValue, GovernedAnswer as HeldAtGoverned } from '../acquisition/index.mjs' */
   /** @import { NotTheOwnerRefusal as SeenInNotTheOwner, RowRefusal as SeenInRowRefusal } from '../membership/index.mjs' */
@@ -2591,7 +2600,7 @@ export class Capture {
       /* K2455: a capture whose every receipt is a received route was not fetched, which the acquire note says it was;
          it answers null. Its receipts are read through provenance R60; a capture with none, or a read that fails,
          answers the note as before. */
-      /** @type {ProvenanceReceipt[]} */
+      /** @type {({readonly via?: SqlValue | undefined} | null)[]} */
       let rows = [];
       try { rows = this.provenance?.receiptsOfCapture?.({ captureSha: sha })?.rows ?? []; } catch { rows = []; }
       if (Array.isArray(rows) && rows.length && rows.every((r) => RECEIVED_VIAS.includes(r && r.via))) return none;

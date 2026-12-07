@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { captureOp } from "../../../src/capture/ops.mjs";
+import { unreached } from "./fixture.mjs";
 
 /** @import { OpEnv, Answered } from '../../../src/capture/ops.mjs' */
 /** @param {unknown} o @param {number} [status] */
@@ -50,7 +51,7 @@ const recordingStore = () => {
 };
 /** @param {{trace?: unknown}} [extra] */
 const handlerParts = (extra = {}) => ({ json, storeSilent, doAnswer, storageAbsent, cls: "member", member: true, sessMember: "member:ann",
-                                        storeName: "bio", readAcquired: null, ...extra });
+                                        storeName: "bio", requiredArgument: unreached("requiredArgument"), key: unreached("key"), readAcquired: unreached("readAcquired"), ...extra });
 const acquireReq = () => new Request("https://p/?op=acquire", { method: "POST", body: JSON.stringify({ locator: "https://t.example/d" }) });
 const url = new URL("https://p/?op=acquire");
 

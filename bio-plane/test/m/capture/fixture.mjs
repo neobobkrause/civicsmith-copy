@@ -70,7 +70,7 @@ export function storage() {
 /** A ranged read's bytes (R2's `range` option). @typedef {{readonly offset: number, readonly length: number}} ByteRange */
 /** What a `put` was handed beside its key and bytes. @typedef {{readonly sha256?: unknown}} BucketPutOptions */
 /** One call of the bucket: its name, its key, and the range a `get` asked (null for none) or the options a `put` was
- *  handed. @typedef {[op: string, key: string, detail?: ByteRange | BucketPutOptions | null | undefined]} BucketCall */
+ *  handed. @typedef {[op: string, key: string, detail?: ByteRange | Headers | BucketPutOptions | null | undefined]} BucketCall */
 /**
  * An object the bucket holds, as `get` answers it: the whole object's size, and the bytes read (a range's alone).
  * @typedef {Object} BucketObject
@@ -88,7 +88,8 @@ export function storage() {
  * @property {Map<string, Uint8Array>} held by key
  * @property {boolean} failPut a test sets it to make every `put` throw
  * @property {(k: string) => Promise<{key: string, size: number} | null>} head
- * @property {(k: string, o?: {readonly range?: ByteRange | null | undefined} | null) => Promise<BucketObject | null>} get
+ * @property {(k: string, o?: {readonly range?: ByteRange | Headers | null | undefined} | null) => Promise<BucketObject | null>} get
+ *   a range is R2's offset and length, or the request's headers (capture's op=capture hands those)
  * @property {(k: string, bytes: BucketBytes, opts?: BucketPutOptions) => Promise<{key: string}>} put
  * @property {(k: string) => Promise<void>} delete
  */
@@ -98,10 +99,11 @@ export function bucket() {
   const held = new Map([]);
   /** @type {BucketCall[]} */
   const calls = [];
-  /* a ranged read (`{range: {offset, length}}`, R2's option) answers those bytes alone, with the object's own size; none, the whole object */
-  /** @param {string} k a key held @param {ByteRange | null} [range] @returns {BucketObject} */
+  /* a ranged read (`{range: {offset, length}}`, R2's option) answers those bytes alone, with the object's own size; none, the whole object;
+     a range handed as the request's headers names no offset or length, so it reads none of the bytes */
+  /** @param {string} k a key held @param {ByteRange | Headers | null} [range] @returns {BucketObject} */
   const obj = (k, range = null) => { const all = held.get(k); if (all === undefined) throw new Error(`bucket: ${k} is not held`);
-    const b = range ? all.subarray(range.offset, range.offset + range.length) : all;
+    const b = range instanceof Headers ? all.subarray(0, 0) : range ? all.subarray(range.offset, range.offset + range.length) : all;
     return { key: k, size: all.length, body: b, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) }; };
   /* the bytes held for what `put` was handed, as `new Uint8Array` makes them (a string read as a length, a stream as none) */
   /** @param {BucketBytes} bytes @returns {Uint8Array} */
@@ -147,6 +149,13 @@ export function governor({ refuse = [], held = [] } = {}) {
     governorConfig(c) { this.configured.push(c); return { configured: true, ...c }; },
     isHeld(host) { calls.push(["isHeld", host]); return held.includes(host); },
   };
+}
+
+/* A member of a stand-in that the test never reaches (op=capture's `requiredArgument` and `key` handed to a door that is asked
+   only to acquire, a reader of an acquire the store refuses): it throws, naming itself. */
+/** @param {string} name @returns {() => never} */
+export function unreached(name) {
+  return () => { throw new Error(`unreached: ${name} was reached`); };
 }
 
 /* A governor a test hands capture only to be held and handed on (`captureOf`'s option, an instance's `governor`), which

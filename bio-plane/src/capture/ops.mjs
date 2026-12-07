@@ -32,7 +32,8 @@ import { createSha256 } from "../record-grammar/index.mjs";
 /** @typedef {(op: string, name: string, form: string, detail: string) => {[k: string]: unknown}} RequiredArgumentFn */
 /** The Durable Object stub an op is scoped to.
  *  @typedef {{readonly fetch: (url: string, init?: {method?: string, headers?: {[k: string]: string}, body?: string}) => Promise<Response>}} Stub */
-/** An object the evidence store (R2's bucket) holds under a digest key. @typedef {{size: number, body: ReadableStream<Uint8Array>}} CaptureObject */
+/** An object the evidence store (R2's bucket) holds under a digest key, its body handed to the Response as it is (R2's stream, or bytes).
+ *  @typedef {{size: number, body: ReadableStream<Uint8Array> | Uint8Array}} CaptureObject */
 /** The evidence store by digest (the R2 bucket) this instance's `env` binds.
  *  (`get` is handed the request's headers as the range, when it asks one.)
  *  @typedef {{readonly get: (key: string, opts?: {readonly range: Headers}) => Promise<CaptureObject | null>,
@@ -55,7 +56,7 @@ import { createSha256 } from "../record-grammar/index.mjs";
  *  @typedef {Object} Handlers
  *  @property {JsonFn} json
  *  @property {StoreSilentFn} storeSilent
- *  @property {StoreRefusalFn} storeRefusal
+ *  @property {StoreRefusalFn | undefined} [storeRefusal] checked before it is called (`relayUnanswered`)
  *  @property {DoAnswerFn} doAnswer
  *  @property {StorageAbsentFn} storageAbsent
  *  @property {RequiredArgumentFn} requiredArgument
@@ -65,7 +66,7 @@ import { createSha256 } from "../record-grammar/index.mjs";
  *  @property {boolean | undefined} [member]
  *  @property {string | undefined} [sessMember]
  *  @property {string | null | undefined} [viewer]
- *  @property {string | null | undefined} [trace]
+ *  @property {unknown} [trace] read only when it is a printable string (`acquireOp`)
  *  @property {Ledger | null | undefined} [ledger]
  *  @property {Bounds | null | undefined} [bounds]
  *  @property {(answer: AcquireAnswer, store: Stub) => Promise<ReadResult>} readAcquired */
@@ -297,7 +298,7 @@ const TRACE_VALUE = /^[\x21-\x7e]{1,200}$/;
  *  (a refusal, a silence) or `{answer}`, the filed capture's answer, which `extraction` reads from the stored primary
  *  itself (`acquisition` R8, K49; N103: no second read of the primary here).
  *  @param {Request} req @param {OpEnv} env @param {Stub} store
- *  @param {{json: JsonFn, storeSilent: StoreSilentFn, storeRefusal?: StoreRefusalFn | undefined, storageAbsent: StorageAbsentFn, doAnswer: DoAnswerFn, cls: string, member?: boolean | undefined, sessMember?: string | undefined, storeName: string, trace?: string | null | undefined, viewer?: string | null | undefined}} h
+ *  @param {{json: JsonFn, storeSilent: StoreSilentFn, storeRefusal?: StoreRefusalFn | undefined, storageAbsent: StorageAbsentFn, doAnswer: DoAnswerFn, cls: string, member?: boolean | undefined, sessMember?: string | undefined, storeName: string, trace?: unknown, viewer?: string | null | undefined}} h
  *  @returns {Promise<{response: Response} | {answer: AcquireAnswer}>} */
 export async function acquireOp(req, env, store, { json, storeSilent, storeRefusal, storageAbsent, doAnswer, cls, member, sessMember,
                                                     storeName, trace = null, viewer = null }) {

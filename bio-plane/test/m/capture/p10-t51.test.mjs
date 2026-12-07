@@ -43,7 +43,7 @@ function world({ latency = 0, exam = 0 } = {}) {
   const head = b.head.bind(b);
   b.head = /** @param {string} k */ async (k) => { calls.head++; calls.touched.add(k); if (latency) await sleep(latency); return head(k); };
   const get = b.get.bind(b);
-  b.get = /** @param {string} k @param {{readonly range?: ByteRange | null | undefined} | null} [o] */ async (k, o) => { calls.get++; calls.touched.add(k); if (latency) await sleep(latency); return get(k, o); };
+  b.get = /** @param {string} k @param {{readonly range?: ByteRange | Headers | null | undefined} | null} [o] */ async (k, o) => { calls.get++; calls.touched.add(k); if (latency) await sleep(latency); return get(k, o); };
   const f = fresh({ evidence: b, env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
   for (const t of PROVENANCE_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").split(";")) if (t.trim()) f.s.db.exec(t);
   /** @type {string[]} */
