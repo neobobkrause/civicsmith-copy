@@ -71,7 +71,7 @@ export const usage = (input = 0, output = 0, cost = null, extra = {}) => ({ inpu
 
 /**
  * The storage a test world hands its modules: its SQL handle and its transaction.
- * @typedef {{sql: TestSql, transactionSync: <T>(fn: () => T) => T}} TestStorage
+ * @typedef {{sql: TestSql, transactionSync: <T>(fn: () => T) => T, storage?: undefined}} TestStorage
  */
 /**
  * What a test answers from a module's act: whether it was done.
