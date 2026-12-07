@@ -58,12 +58,13 @@ export const WORDS = Object.fromEntries((/** @type {{words: {key: string, en: st
 
 /**
  * One call's figures, as agent-model answers them.
- * @typedef {{input_tokens: number, output_tokens: number, cache_read_input_tokens: number, cache_creation_input_tokens: number,
+ * @typedef {{input_tokens: number | null, output_tokens: number | null, cache_read_input_tokens: number, cache_creation_input_tokens: number,
  *   total_cost_usd: number | null, estimated_cost_usd: number | null}} Usage
  */
 /** One call's figures, as agent-model answers them: `tokens` split as input, `cost` the estimate (null: not stated).
  *  `extra` replaces or adds figures, a malformed one among them.
- *  @param {number} [input] @param {number} [output] @param {number | null} [cost] @param {{[figure: string]: unknown}} [extra]
+ *  @param {number | null} [input] @param {number | null} [output] @param {number | null} [cost]
+ *  @param {{[figure: string]: unknown}} [extra]
  *  @returns {Usage & {[figure: string]: unknown}} */
 export const usage = (input = 0, output = 0, cost = null, extra = {}) => ({ input_tokens: input, output_tokens: output,
   cache_read_input_tokens: 0, cache_creation_input_tokens: 0, total_cost_usd: null, estimated_cost_usd: cost, ...extra });
