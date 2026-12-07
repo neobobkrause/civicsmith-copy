@@ -33,6 +33,7 @@ import { captureOf } from "../../../src/capture/index.mjs";
 /** @import { Capture } from "../../../src/capture/index.mjs" */
 /** @import { Duties } from "../../../src/duties/index.mjs" */
 /** @import { Calculations } from "../../../src/calculations/index.mjs" */
+/** @import { InquiryCalculations } from "../../../src/inquiry/index.mjs" */
 /** @import { Inquiry, InquiryPromotion, PersonWarning, MigrationReplay } from "../../../src/inquiry/index.mjs" */
 
 /** A value node:sqlite binds. @typedef {null | number | bigint | string | Uint8Array} SqlBinding */
@@ -187,7 +188,7 @@ const STRENGTH_COLUMNS = ["inquiry_capture_strength TEXT", "inquiry_capture_stat
  *  module (R11); `duties` is handed to inquiry as given. The answer is the world as built here.
  *  @param {{caseMembers?: Set<unknown>, published?: unknown, group?: string, realRetrieval?: boolean, legacyColumns?: boolean,
  *           bias?: boolean, view?: (() => unknown) | null, standards?: boolean, duties?: Duties | null,
- *           calculations?: Calculations | null, capture?: boolean}} [options]
+ *           calculations?: InquiryCalculations | null, capture?: boolean}} [options]
  *  @returns {World} */
 export function world({ caseMembers = new Set(), published = null, group = "test-group", realRetrieval = false,
                         legacyColumns = false, bias: withBias = false, view = undefined, standards: withStandards = false,
