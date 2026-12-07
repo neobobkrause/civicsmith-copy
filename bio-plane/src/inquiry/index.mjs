@@ -68,7 +68,7 @@ import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlo
 /** @import { Content } from "../content/index.mjs" */
 /** @import { Connections } from "../connections/index.mjs" */
 /** @import { Entities, EntitiesStorage, SqlHandle as EntitiesSql } from "../entities/index.mjs" */
-/** @import { Retrieval, SelectionAnswer } from "../retrieval/index.mjs" */
+/** @import { Retrieval } from "../retrieval/index.mjs" */
 /** @import { LegEarning, ProvenanceDep } from "../leg-earning/index.mjs" */
 /** @import { Standards } from "../standards/index.mjs" */
 /** @import { Duties } from "../duties/index.mjs" */
@@ -2353,9 +2353,9 @@ export class Inquiry {
    * `disposition_reason` for both target states, so a disposition without one
    * produces a bundle the catalog rejects. Refusing here is the difference
    * between refusing a write and writing something that fails its own checks. */
-  /** @param {DisposeArgs} [args] @returns {Disposed | ActRefusal | SelectionAnswer} */
+  /** @param {DisposeArgs} [args] @returns {Disposed | ActRefusal} */
   dispose(args = {}) { return withRow(this.#dispose(args || {})); }
-  /** @param {DisposeArgs} args @returns {Disposed | ActRefusal | SelectionAnswer} */
+  /** @param {DisposeArgs} args @returns {Disposed | ActRefusal} */
   #dispose({ handle, to, reason = "", viewer = null, owner = null, author = null } = {}) {
     /* DISPOSITIONS is progressions' one list (its R35), and a word outside it is answered by progressions'
        `notADisposition`, the one site that mints NOT_A_DISPOSITION with its row, C-100.20 (N285, K275): this act
@@ -3732,7 +3732,7 @@ export const DECLARED_OPS = Object.freeze({
  * @property {() => unknown} basis
  * @property {() => unknown} restson
  * @property {() => unknown} earnedbasis
- * @property {() => Disposed | ActRefusal | SelectionAnswer} dispose
+ * @property {() => Disposed | ActRefusal} dispose
  * @property {() => Divided | ActRefusal} inquirydivide
  * @property {() => Grounded | ActRefusal} inquiryground
  * @property {() => Partition | ReadRefusal} inquirypartition
