@@ -14,6 +14,7 @@ function adopter(w) {
   const body = w.entity("Port Ellery Selectboard");
   const at = w.passage().contentId;
   const act = w.declare({ cite: "PEBL § 80", text: [at], issuer: body }).id;
+  /** @param {string} standard @param {string | {event: string, edge: string}} from @param {string} [edition] */
   const adopt = (standard, from, edition = "2020") =>
     w.s.adoptionRecord({ standard, act, edition, from, mode: "by_reference", citation: at, reason: REASON, author: V("bob"),
                          viewer: V("bob") });
@@ -26,7 +27,7 @@ test("R43 R20 an adopted standard binds the body only while its version is in fo
   const std = w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: "2025-12-31" } }).id;
   const a = adopt(std, "2022-01-01");
   assert.equal(a.ok, true, JSON.stringify(a).slice(0, 300));
-  const b = (date) => w.s.bindsAt({ standard: std, body, date, viewer: V("carol") });
+  const b = (/** @type {string} */ date) => w.s.bindsAt({ standard: std, body, date, viewer: V("carol") });
   assert.equal(b("2021-06-01").state, "benchmark", "before the adoption");
   const on = b("2024-06-01");
   assert.equal(on.state, "binds");
@@ -42,7 +43,7 @@ test("R43 R20 an adopted standard binds the body only while its version is in fo
   /* an adopted ordinance (a law kind) that has ended is undetermined as to binding, never a benchmark and never binds */
   const law = w.declare({ cite: "PEBL § 90", issuer: "State", period: { from: "2020-01-01", to: "2023-12-31" } }).id;
   assert.equal(adopt(law, "2021-01-01").ok, true);
-  const lb = (date) => w.s.bindsAt({ standard: law, body, date, viewer: V("carol") }).state;
+  const lb = (/** @type {string} */ date) => w.s.bindsAt({ standard: law, body, date, viewer: V("carol") }).state;
   assert.deepEqual([lb("2022-01-01"), lb("2024-01-01")], ["binds", "undetermined"]);
   /* an adoption whose start is not read: undetermined, never binds */
   const nowhen = w.event();
@@ -60,7 +61,7 @@ test("R43 R51 adopted with a recorded through, the standard binds up to through 
   const rec = w.s.inForceThroughRecord({ standard: std, through: "2026-09-01", source: { captureSha: src.capSha, extent: PAGE0 },
                                          reason: REASON, author: V("bob"), viewer: V("bob") });
   assert.equal(rec.ok, true, JSON.stringify(rec).slice(0, 300));
-  const b = (date) => w.s.bindsAt({ standard: std, body, date, viewer: V("carol") });
+  const b = (/** @type {string} */ date) => w.s.bindsAt({ standard: std, body, date, viewer: V("carol") });
   const on = b("2026-09-01");
   assert.equal(on.state, "binds");
   assert.ok(on.why.includes(WORD("standard.inforce.known", { through: "2026-09-01", author: "bob",
@@ -95,9 +96,10 @@ test("R43 R20 an imposition binds only while both the imposing law and the impos
   const body = w.entity("Port Ellery Selectboard");
   const lawText = w.passage().contentId;
   const law = w.declare({ cite: "PEBL § 70", text: [lawText], issuer: "State", period: { from: "2020-01-01", to: "2040-12-31" } }).id;
-  const impose = (standard) => w.s.impositionRecord({ standard, body, law, citation: lawText, reason: REASON, author: V("bob"), viewer: V("bob") });
+  const impose = (/** @type {string} */ standard) => w.s.impositionRecord({ standard, body, law, citation: lawText, reason: REASON, author: V("bob"), viewer: V("bob") });
   const ended = w.declare({ cite: "Some Code § 4", kind: "statute", issuer: "State", period: { from: "2020-01-01", to: "2024-12-31" } }).id;
   assert.equal(impose(ended).ok, true);
+  /** @param {string} standard @param {string} date */
   const b = (standard, date) => w.s.bindsAt({ standard, body, date, viewer: V("carol") });
   const on = b(ended, "2024-06-01");
   assert.equal(on.state, "binds");
@@ -122,6 +124,7 @@ test("R43 R20 an incorporated standard binds only while its own version is in fo
   const open = w.declare({ cite: "MHS 404", kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: null } }).id;
   for (const to of [ended, open])
     assert.equal(w.s.lawRelate({ type: "incorporates", from: own, to, citation: bt, edition: "2020", reason: REASON, author: V("bob") }).ok, true);
+  /** @param {string} standard @param {string} date */
   const b = (standard, date) => w.s.bindsAt({ standard, body, date, viewer: V("carol") });
   const on = b(ended, "2024-06-01");
   assert.equal(on.state, "binds");
@@ -136,18 +139,18 @@ test("R40 R43 an adoption whose act is an event stores the body: the one entity 
   const w = seeded();
   const body = w.entity("Port Ellery Selectboard"), other = w.entity("Marlow Schools Board");
   const p = w.passage();
-  const meeting = (concerns) => {
+  const meeting = (/** @type {string[]} */ concerns) => {
     const e = w.events.createEvent({ kind: "meeting", concerns, attestations: [{ testimony: "I was there.", value: "2022-01-01" }], by: V("bob") });
     assert.equal(e.ok, true, JSON.stringify(e).slice(0, 300));
     return e.event_id;
   };
   const std = w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: "2025-12-31" } }).id;
-  const adopt = (act) => w.s.adoptionRecord({ standard: std, act, edition: "2020", from: "2022-01-01", mode: "by_reference",
+  const adopt = (/** @type {string} */ act) => w.s.adoptionRecord({ standard: std, act, edition: "2020", from: "2022-01-01", mode: "by_reference",
                                               citation: p.contentId, reason: REASON, author: V("bob"), viewer: V("bob") });
   const a = adopt(meeting([body]));
   assert.equal(a.ok, true, JSON.stringify(a).slice(0, 300));
   assert.equal(a.adoption.body, body);
-  const b = (date) => w.s.bindsAt({ standard: std, body, date, viewer: V("carol") }).state;
+  const b = (/** @type {string} */ date) => w.s.bindsAt({ standard: std, body, date, viewer: V("carol") }).state;
   assert.deepEqual([b("2021-06-01"), b("2024-06-01"), b("2026-06-01")], ["benchmark", "binds", "benchmark"]);
   assert.deepEqual([w.s.editionInForce({ standard: std, body, date: "2024-06-01" }).state,
                     w.s.editionInForce({ standard: std, body, date: "2024-06-01" }).adoption.id], ["in_force", a.adoption.id]);
