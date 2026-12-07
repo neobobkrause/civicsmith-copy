@@ -85,6 +85,61 @@ import { PUBLIC_READ_NAME, PUBLIC_READ_PARAM, PUBLIC_READ_OWN_OPS, PUBLIC_READ_R
  * @property {Membership | (() => Membership | null) | null} [members] default: `membershipOf(host)`, reached at the read
  */
 /** R3, R19: a signed document's front matter and body. @typedef {{fm: FrontMap, body: string}} SignedParts */
+/**
+ * C-98.8: no published edition answers what was asked (an absent case, edition or id alike); the row's `code`, `check`
+ * and `translation` from `./checks.mjs`.
+ * @typedef {{ok: false, reason: "NOT_PUBLISHED", detail: string, readonly [field: string]: unknown}} NotPublished
+ */
+/**
+ * R32: what the commit registered under an edition's materials' refs: each archive's hash, each `container` record by
+ * the member it names, and the reader of a held text by its hash.
+ * @typedef {{archives: Set<SqlValue | undefined>, records: Map<string, ContainerRecord>, text: (sha: unknown) => string | null}} ArchivePool
+ */
+/**
+ * R32, R23: one link of a material's chain, in walk order: a `container` record, or an archive, unregistered (or
+ * holding a copy-carried original) where the commit did not carry it.
+ * @typedef {{kind: "container" | "archive", sha: unknown, text: string | null | undefined, member: string, registered?: false,
+ *   holds_original?: true}} ArchiveLink
+ */
+/**
+ * R23: a finding a member's chain reaches, with its published row at the edition its leg names (else its latest), or
+ * `published: null` where nothing published answers it.
+ * @typedef {{bundle_id: string, member: false, role: null, published: {edition: number, bundle_sha: SqlValue | undefined,
+ *   sig_armored: SqlValue | undefined, key_b64: SqlValue | undefined, parts: unknown} | null}} CaseFileFinding
+ */
+/** CASE-5, D-309: a case edition that froze a finding's bytes. @typedef {{case_id: SqlValue | undefined, edition: number}} CaseMembership */
+/**
+ * R40: an op this module serves that the screens send, declared beside the ops map (`op-declarations` R80, `op-grades`
+ * R49): its class, weight and description, and the fields its arm reads.
+ * @typedef {{classes: null, mutating: boolean, weight: string, description: string,
+ *   fields: {accepts: string[], requires: string[]}}} PublicReadDeclaredOp
+ */
+/**
+ * D-309 (C-44.2): a finding several cases froze, asked with no case named: each case and membership, so the reader picks;
+ * the row's `code`, `check` and `translation` from `./checks.mjs`.
+ * @typedef {{ok: false, reason: "FINDING_IN_SEVERAL_CASES", target: unknown, cases: unknown[],
+ *   memberships: {case_id: unknown, edition: unknown}[], detail: string, readonly [field: string]: unknown}} FindingInSeveralCases
+ */
+/** R37: one later public entry of a case's docket that corrects it. @typedef {{seq: number, kind: unknown, date: string}} Correction */
+/**
+ * R37: the corrections to a published case edition: how many later entries correct it, and the newest; or, where the
+ * docket cannot be read, undetermined, never none.
+ * @typedef {{count: number, last: Correction | null} | {count: null, last: null, undetermined: true}} Corrections
+ */
+/** REC-22: an edge a finding's graph only names, or one with nothing published behind it. @typedef {{to: SqlValue | undefined, kind: SqlValue | undefined}} NamedLeg */
+/**
+ * REC-22, D-309: an edge a finding's graph serves: the published edition it names, and every case that froze those
+ * bytes, each with its container's hash; the sole case, or null.
+ * @typedef {NamedLeg & {edition: SqlValue | undefined, title: SqlValue | undefined, bundle_sha: SqlValue | undefined,
+ *   ratified_at: SqlValue | undefined, case_id: unknown, case_edition: unknown,
+ *   cases: {case_id: unknown, edition: unknown, manifest_sha: SqlValue | null}[], manifest_sha: SqlValue | null}} ServedLeg
+ */
+/**
+ * REC-22, R3: one finding of a published case as answered: `publication`'s member row (its R53) with its graph, its
+ * division, and what the signed document states of it (tensions, standing, words); or, withheld, its identity only.
+ * @typedef {{[field: string]: unknown, bundle_id?: unknown, attestor?: unknown, delivered_by?: unknown, withheld?: unknown,
+ *   tensions?: unknown, standing?: unknown, case_words?: unknown}} PublishedFinding
+ */
 /** R38: the published finding edition a case's pin names, and its bytes' hash. @typedef {{edition: number, bundle_sha: unknown}} FrozenFinding */
 /**
  * R38: what one published case edition froze for a question: the case and its dates (R29) and withdrawal (R20); the
@@ -177,13 +232,24 @@ export const LENS_FINGERPRINT_UNDETERMINED_SENTENCE = word("public-read.edition_
 /* R22: a grade as the signed front matter writes it: the YAML word `null` (or nothing) is no grade. */
 /** @param {unknown} g @returns {string | null} */
 const gradeOf = (g) => (typeof g === "string" && g.trim() && g.trim() !== "null" ? g.trim() : null);
-/** One entry of a map, its key and its value. @template V @param {string} key @param {V} value @returns {[string, V]} */
+/** One entry of a map, its key and its value. @template K, V @param {K} key @param {V} value @returns {[K, V]} */
 const entryOf = (key, value) => [key, value];
+/** One entry of an object, its key (read as a property key) and its value. @template V @param {PropertyKey} key @param {V} value @returns {[PropertyKey, V]} */
+const keyedOf = (key, value) => [key, value];
 /** A value read from an object a provider hands back or `publication` stored, each member unknown until checked.
  *  @typedef {{readonly [key: string]: unknown}} Fields */
 /** Whether a value's members may be read as an object's (an object, a list or a function).
  *  @param {unknown} v @returns {v is Fields} */
 const isFields = (v) => !!v && (typeof v === "object" || typeof v === "function");
+/**
+ * A value's members, read as a property read reads them: a TypeError for null or undefined, as reading `key` of either
+ * throws; a value that is no object (a number, a string) has none of the members read here.
+ * @param {unknown} v @param {string} key the first member the caller reads @returns {Fields}
+ */
+const membersOf = (v, key) => {
+  if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v} (reading '${key}')`);
+  return isFields(v) ? v : {};
+};
 /** Whether a value is a list. @param {unknown} v @returns {v is readonly unknown[]} */
 const isList = (v) => Array.isArray(v);
 /** R18: a registered read's answer that is a promise, or anything else with a `then` to call. @typedef {PromiseLike<unknown>} ReadPromise */
@@ -391,7 +457,7 @@ export const GROUP_FIELDS_CURRENT_SENTENCE = word("public-read.group_public_iden
 /**
  * R8: the evidence-package block's function, handed the case edition answered and its findings' ids; what it answers is
  * the registering module's own, carried as it is.
- * @typedef {(args: {caseId: string | null, edition: unknown, findings: unknown[]}) => unknown} EvidenceBlockFn
+ * @typedef {(args: {caseId: unknown, edition: unknown, findings: unknown[]}) => unknown} EvidenceBlockFn
  */
 /** R8: the one evidence-package block registered. @typedef {{module: string, name: string, fn: EvidenceBlockFn}} EvidenceBlock */
 /**
@@ -500,7 +566,7 @@ export class PublicRead {
   /* R8: the package's block for one answered case edition, computed at the read. A block that throws is stated as
      unavailable, never as absent; with none registered the package says it carries no such block. */
   /**
-   * @param {string | null} caseId @param {unknown} edition
+   * @param {unknown} caseId @param {unknown} edition
    * @param {readonly {readonly bundle_id?: unknown}[]} findings the answered edition's findings
    * @returns {EvidencePackage}
    */
@@ -1294,12 +1360,19 @@ export class PublicRead {
      forbidden composition arriving at case altitude, and its ABSENCE from this
      answer is asserted by `published.test.mjs`' R3 and R11 arms rather than
      left to review. */
+  /** @param {{readonly id?: unknown, readonly edition?: unknown, readonly sha256?: unknown, readonly caseId?: unknown}} [asked] */
   publishedCase({ id = null, edition = null, sha256 = null, caseId = null } = {}) {
-    let theCase = caseId ? String(caseId).trim() : null, ed = null, asked = null;
+    /** @type {unknown} the case resolved */
+    let theCase = caseId ? String(caseId).trim() : null;
+    /** @type {unknown} the case's edition resolved */
+    let ed = null;
+    /** @type {unknown} the finding reached for, when the route named one */
+    let asked = null;
     /* CASE-5: the FINDING's own edition, kept apart from `ed` (the CASE's) from
        here on. The two used to be one variable on this method as well, and the
        loose-bundle fallback below reads `published_bundles` — which is keyed on
        the finding's number and would have been handed the case's. */
+    /** @type {number | null} */
     let askedEdition = null;
     sha256 = lowerSha(sha256);
     if (sha256) {
@@ -1405,8 +1478,10 @@ export class PublicRead {
        decorates by code from the catalogue only, and the row moved with this read. */
     if (!state) {
       /* DEC-49 REGION is-not-published */
-      return { ok: false, reason: "NOT_PUBLISHED", ...rowOf("NOT_PUBLISHED"),
+      /** @type {NotPublished} */
+      const notPublished = { ok: false, reason: "NOT_PUBLISHED", ...rowOf("NOT_PUBLISHED"),
                detail: localize("public-read.index.no_published_edition_answers", "no published edition answers to that. A case that was never published, an edition that does not exist and an id that never existed are one answer here, because the published projection is the only thing this read can see.") };
+      return notPublished;
       /* END DEC-49 REGION is-not-published */
     }
 
@@ -1415,11 +1490,14 @@ export class PublicRead {
        new one supersedes what they read (DEC-12: the supersession is SURFACED,
        never followed -- REC-17 renders the obligation from exactly this).
        Editions are over the CONTAINER, which DEC-44 makes their natural home. */
+    /* a loose bundle's first (only) finding, read as a member is read: a TypeError when there is none */
+    const firstFinding = theCase ? null : state.findings[0];
+    if (!theCase && firstFinding == null) throw new TypeError(`Cannot read properties of ${firstFinding} (reading 'bundle_id')`);
     const editions = theCase
       ? this.#rows(`SELECT edition, ratified_at, manifest_sha, signed_at, published_at FROM published_cases
                     WHERE case_id=? ORDER BY edition`, theCase)
       : this.#rows(`SELECT edition, ratified_at FROM published_bundles WHERE bundle_id=? ORDER BY edition`,
-                   state.findings[0].bundle_id);
+                   firstFinding?.bundle_id);
 
     /* R28 (K1480, K1493; `publication` R62): the court orders in force, read at this call. This edition's own stamps are
        served beside it; bytes any order in force withholds (`#withheldIndex`) are not served, and their withholding is
@@ -1434,6 +1512,7 @@ export class PublicRead {
     const index = this.#withheldIndex();
     const mine = theCase ? index.editions.get(`${theCase}\u0000${Number(ed)}`) : null;
     const whole = !!(mine && mine.whole);
+    /** @param {unknown} sha */
     const withheldBy = (sha) => (typeof sha === "string" && index.bySha.get(sha)) || null;
     const docWithheld = !!(state.document && (whole || withheldBy(state.document.doc_sha)));
     const manifestWithheld = whole || !!withheldBy(state.manifest_sha);
@@ -1444,8 +1523,13 @@ export class PublicRead {
        merging them would attribute one finding's citations to the other, and
        R4's division disclosure is a statement about a particular finding's
        question rather than about the case. */
-    const findings = state.findings.map((fnd) => {
-      const serves = [], names = [], unresolved = [];
+    const findings = state.findings.map(/** @returns {PublishedFinding} */ (fnd) => {
+      /** @type {ServedLeg[]} */
+      const serves = [];
+      /** @type {NamedLeg[]} */
+      const names = [];
+      /** @type {NamedLeg[]} */
+      const unresolved = [];
       for (const e of this.#rows(
         `SELECT to_bundle, kind, disclosure FROM published_edges WHERE from_bundle=? ORDER BY kind, to_bundle`,
         fnd.bundle_id)) {
@@ -1479,6 +1563,7 @@ export class PublicRead {
            edition, so the reader can verify whichever one they hold. The scalar
            pair is the sole membership or null, as everywhere else. */
         const tms = this.#casesOfSha(e.to_bundle, t.bundle_sha, t.edition);
+        /** @param {unknown} cid @param {unknown} ced */
         const manifestOf = (cid, ced) =>
           this.#one(`SELECT manifest_sha FROM published_cases WHERE case_id=? AND edition=?`,
                     cid, ced)?.manifest_sha ?? null;
@@ -1520,7 +1605,8 @@ export class PublicRead {
           detail: docWithheld ? WITHHELD_SENTENCE
             : theCase ? localize("public-read.index.no_signed_case_document_disclosure", "no signed case document is held for this edition, so it states no disclosure here")
                       : localize("public-read.index.not_a_case_discloses", "this is not a case, so it discloses no contradiction") };
-    for (const f of findings) f.tensions = disclosed.tensions === null ? null : disclosed.members[f.bundle_id] || [];
+    /* (a member key is read as its text, as indexing reads it) */
+    for (const f of findings) f.tensions = disclosed.tensions === null ? null : disclosed.members[String(f.bundle_id)] || [];
     /* R3 (N364; `case-grammar` R1): the `captures:` and `sources:` blocks as signed, from the same bytes and never live: what
        the document states of a source is what `publishableAt` answered at the commit (`publication` R51), and nothing is added. */
     const blocks = heldDocument && typeof heldDocument.text === "string"
@@ -1539,9 +1625,9 @@ export class PublicRead {
       : { they_did: [], we_did: [], placed_nowhere: { they_did: [], we_did: [] }, detail: TIMELINE_SENTENCE };
     /* R28: the files the manifest lists, each marked where an order withholds it. A case file's manifest lists its
        files (`files`, `case-grammar` R13); a container from before T28 lists its parts. */
-    const listed = manifestHeld && Array.isArray(manifestHeld.files) ? manifestHeld.files
-      : manifestHeld && Array.isArray(manifestHeld.parts) ? manifestHeld.parts : [];
-    const files = listed.map((p) => ({ path: p.path, sha256: p.sha256, kind: p.kind, bytes: p.bytes ?? null,
+    const listed = isFields(manifestHeld) && isList(manifestHeld.files) ? manifestHeld.files
+      : isFields(manifestHeld) && isList(manifestHeld.parts) ? manifestHeld.parts : [];
+    const files = listed.map((given) => membersOf(given, "path")).map((p) => ({ path: p.path, sha256: p.sha256, kind: p.kind, bytes: p.bytes ?? null,
                                        finding: p.finding ?? null,
                                        ...(Number.isInteger(p.part) ? { part: p.part } : {}),
                                        ...(withheldBy(p.sha256) ? { withheld: true } : {}) }));
@@ -1555,18 +1641,21 @@ export class PublicRead {
        all three read from the signed document only; null where the document states no member blocks (or there is
        none). It composes no case-level strength (R11): one line per member, never one for the case. */
     const standings = signed ? standingsOf(signed.fm) : null;
-    for (const f of findings) f.standing = standings ? (standings.get(f.bundle_id) ?? null) : null;
+    /* (every key is a finding id, a string, so an id that is none finds none) */
+    for (const f of findings) f.standing = standings ? ((typeof f.bundle_id === "string" ? standings.get(f.bundle_id) : undefined) ?? null) : null;
     /* R39 (C2): the claim and falsifier the signed document states for each member, for the Worker's `body.conclusion` and
        `body.falsifies` to carry before the finding's own bytes' words; null where the document states none. */
     const stated = signed ? caseWordsOf(signed.fm) : null;
-    for (const f of findings) f.case_words = stated ? (stated.get(f.bundle_id) ?? null) : null;
+    for (const f of findings) f.case_words = stated ? ((typeof f.bundle_id === "string" ? stated.get(f.bundle_id) : undefined) ?? null) : null;
     /* R3 (DEC-112): a `/6` document's `method` and `materials` blocks, as signed, each copy's row with its `label_key`
        (T41; DEC-185 (1)); null for any other document. */
     const six = !!(signed && caseDocumentRequiresMaterials(signed.fm));
     /* R20 (DEC-116 items 7, 8): each edition a docket withdrawal names carries its stamp; the edition is answered whole
        as before. The docket's last date is `docket` R14's `last_entry`, read synchronously and without any capture's
        bytes through its `lastEntryOf` (K1276), null when the case has no public entry. */
-    const withdrawn = theCase ? new Map(editions.map((e) => [Number(e.edition), this.#withdrawnStamp(theCase, e.edition)]))
+    /* the latest edition's row, or none for no editions (`editions[-1]` is undefined) */
+    const lastEdition = editions[editions.length - 1];
+    const withdrawn = theCase ? new Map(editions.map((e) => entryOf(Number(e.edition), this.#withdrawnStamp(theCase, e.edition))))
                               : new Map();
     const answer = { ok: true, caseId: theCase, edition: ed,
              /* R20: the withdrawal stamp at the top of the answer, linked to its entry; null when no withdrawal names
@@ -1598,7 +1687,7 @@ export class PublicRead {
              bar: state.bar ?? null,
              /* D-M6 (K5265): the standard is named only when the case DECLARES one; a bar object that declares none
                 (`declared: false`) answers the no-bar words, as a null bar does. */
-             bar_detail: state.bar && (state.bar.declared === true || state.bar.declared === "true")
+             bar_detail: isFields(state.bar) && (state.bar.declared === true || state.bar.declared === "true")
                ? localize("public-read.index.the_standard_of_evidence_this", "the standard of evidence this case was held to, read from its publishing project at the moment of publication and frozen here (DEC-72). It is the CASE's property: no bar attaches to any finding, and nothing composed it across projects. Each member's own derived pair is printed beside it inside findings[], and a member may exceed it.")
                : word("public-read.bar_recorded_case"),
              bias_acknowledgement: whole ? null : (state.bias_acknowledgement ?? null),
@@ -1609,7 +1698,8 @@ export class PublicRead {
                 name (IC-22), so it names it. NULL UNTIL RATIFIED, never a partial; null on the loose branch. */
              /* R13 (T46; N906): beside the signed text, the versions its citations rest on as signed
                 (`case-grammar.signedCitations`): a document older than `/4` signed none, and says so, never filled. */
-             document: docWithheld ? { withheld: true, doc_sha: state.document.doc_sha ?? null, detail: WITHHELD_SENTENCE }
+             /* (a document withheld is one held: `docWithheld` is true only for one) */
+             document: docWithheld && state.document ? { withheld: true, doc_sha: state.document.doc_sha ?? null, detail: WITHHELD_SENTENCE }
                                    : state.document ? { ...state.document, citations: signedCitations(state.document.text) }
                                    : null,
              /* IC-22, 2026-08-05 (UI-40): `opened` IS NOT PUBLISHED HERE. It was
@@ -1706,7 +1796,7 @@ export class PublicRead {
                 stand withdrawn; a loose bundle's rows are not a case's editions and are unchanged. */
              edition_index: theCase ? editions.map((e) => ({ ...e, withdrawn: withdrawn.get(Number(e.edition)) ?? null }))
                                     : editions,
-             latest_edition: editions.length ? editions[editions.length - 1].edition : ed,
+             latest_edition: lastEdition !== undefined ? lastEdition.edition : ed,
              /* R34: the group's identity and declared stake as they stand now, labeled current; never read from or
                 written into the signed document or the case file (R23). */
              group_fields: { ...this.groupFields({ project: state.project ?? null }), current: true }, group_fields_detail: GROUP_FIELDS_CURRENT_SENTENCE,
@@ -1722,7 +1812,8 @@ export class PublicRead {
    *  `{count, last}`: the public entries of the case dated after the answered edition's `published_at` (by day) whose
    *  kind is `edition`, `withdrawal` or `court-order`, and the newest of them by (date, seq) as `{seq, kind, date}`;
    *  `{count: null, last: null, undetermined: true}` when the docket cannot be read, never `count: 0`. Never throws, writes
-   *  nothing, and is the same bytes for every caller. */
+   *  nothing, and is the same bytes for every caller.
+   *  @param {{readonly id?: unknown, readonly edition?: unknown, readonly sha256?: unknown, readonly caseId?: unknown}} [query] as `publishedCase` takes it */
   async publishedCaseWithCorrections(query = {}) {
     const a = this.publishedCase(query);
     if (!a || a.ok !== true) return a;
@@ -1731,13 +1822,16 @@ export class PublicRead {
     return { ...a, corrections: await this.#corrections(a.caseId, a.published_at) };
   }
 
+  /** @param {unknown} caseId @param {unknown} publishedAt @returns {Promise<Corrections>} */
   async #corrections(caseId, publishedAt) {
+    /** @type {Corrections} */
     const unread = { count: null, last: null, undetermined: true };
     try {
       const day = /^\d{4}-\d{2}-\d{2}/.exec(typeof publishedAt === "string" ? publishedAt : "");
       if (!day) return unread;
       const d = await this.docket.docketPublic({ case: caseId, captures: "omit" });
       if (!d || d.ok !== true || !Array.isArray(d.entries)) return unread;
+      /** @type {Correction[]} */
       const later = [];
       for (const e of d.entries) {
         const f = (e && e.fields && typeof e.fields === "object" ? e.fields : safeJson(e && e.json)) || {};
@@ -1746,7 +1840,9 @@ export class PublicRead {
         later.push({ seq: Number(e.seq), kind: f.kind, date: f.date });
       }
       later.sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : x.seq - y.seq));
-      return { count: later.length, last: later.length ? later[later.length - 1] : null };
+      /* the newest, or none when there is none (`later[-1]` is undefined) */
+      const newest = later[later.length - 1];
+      return { count: later.length, last: newest !== undefined ? newest : null };
     } catch { return unread; }
   }
 
@@ -1775,14 +1871,17 @@ export class PublicRead {
    *    from the document (when the row may name one), a `co_attestation` row with each token `publication` held for
    *    that material (its R57: by hash, with its text where held inline).
    *  Anything else (no such edition, not complete, no signed document, a document before `/6`) answers
-   *  `{ok: false, reason}`, so the Worker keeps the container form for an edition prepared before T28. Writes nothing. */
+   *  `{ok: false, reason}`, so the Worker keeps the container form for an edition prepared before T28. Writes nothing.
+   *  @param {unknown} caseId @param {unknown} edition */
   caseFileFacts(caseId, edition) {
     const c = str(caseId), ed = Number(edition);
     const state = c && Number.isInteger(ed) ? this.publication.caseEditionState(c, ed) : null;
     if (!state) return { ok: false, reason: "NO_SUCH_CASE_EDITION" };
     if (!state.complete) return { ok: false, reason: "INCOMPLETE" };
-    const doc = signedParts(state.document);
-    if (!doc || !caseDocumentRequiresMaterials(doc.fm)) return { ok: false, reason: "NOT_A_CASE_FILE_DOCUMENT" };
+    const signedDoc = state.document;
+    const doc = signedParts(signedDoc);
+    /* (no document parses to no parts, so `signedDoc` is held wherever `doc` is) */
+    if (!signedDoc || !doc || !caseDocumentRequiresMaterials(doc.fm)) return { ok: false, reason: "NOT_A_CASE_FILE_DOCUMENT" };
     /* `case-grammar` R17's readers: each finding's rows, keyed by finding, in `ord` order. */
     const grading = new Map(Object.entries(gradingFactsOf(doc.fm) || {}));
     const passages = new Map(Object.entries(passagesOf(doc.fm) || {}));
@@ -1790,7 +1889,9 @@ export class PublicRead {
       published: { edition: f.edition, bundle_sha: f.bundle_sha, sig_armored: f.sig_armored,
                    key_b64: f.attestor ? f.attestor.key_b64 : null, parts: f.parts || [] } }));
     const seen = new Set(members.map((m) => m.bundle_id));
+    /** @type {CaseFileFinding[]} */
     const reached = [];
+    /** @param {string} id */
     const legsTo = (id) => [...grading.values()].flat().filter((l) => l && l.target === id && l.target_edition != null);
     for (const id of [...grading.keys(), ...passages.keys()]) {
       if (seen.has(id)) continue;
@@ -1806,13 +1907,18 @@ export class PublicRead {
                          key_b64: r.attestor_key, parts: safeJson(r.parts) || [] } : null });
     }
     const findings = [...members, ...reached];
-    const mats = materialsOf(doc.fm) || {};
-    const rows = Array.isArray(mats.materials) ? mats.materials : [];
+    const mats = materialsOf(doc.fm);
+    const rows = mats && Array.isArray(mats.materials) ? mats.materials : [];
+    /** @param {unknown} sha */
     const text = (sha) => (HEX64.test(String(sha ?? "")) ? heldText(this.publication.publishedMaterialText(sha)) : null);
     /* R23 (T37; N757; DEC-180 (4)): a row stating `obscured` (`case-grammar` R12) travels as its copy and never whole,
        whatever its `included` says: it is no included material here, and its original is carried for no row. */
     const copied = rows.filter((m) => m && m.obscured != null);
-    const included = rows.filter((m) => m && m.obscured == null && (m.included === true || m.included === "true"));
+    const included = rows.filter((m) => {
+      /** @type {unknown} a row's `included`, as written (`case-grammar` reads it a boolean) */
+      const inc = m && m.included;
+      return m && m.obscured == null && (inc === true || inc === "true");
+    });
     /* R32 with R23 (K2223): the pool keeps only what this edition's commit held (`publication.heldMaterialsOf`, its R57),
        so no other edition's registration under a shared ref lends this one an archive or a record. */
     const heldList = this.publication.heldMaterialsOf(c, ed);
@@ -1824,7 +1930,10 @@ export class PublicRead {
        counts) names each of its files by the row's capture (`case-grammar` R13's `/4`): the entry carries `capture`, the
        row's `sha` lower-cased (a copied row's is its original's), or `capture: null` with `capture_invalid: true` for a sha
        that is not 64 hex, which `buildCaseFile` never spells plain. A `ref` on one row adds no key. */
-    const several = new Set(rows.filter((r, i) => r && typeof r.ref === "string" && rows.findIndex((x) => x && x.ref === r.ref) !== i).map((r) => r.ref));
+    /** @type {readonly unknown[]} */
+    const severalRefs = rows.filter((r, i) => r && typeof r.ref === "string" && rows.findIndex((x) => x && x.ref === r.ref) !== i).map((r) => r.ref);
+    const several = new Set(severalRefs);
+    /** @param {{readonly ref: unknown, readonly sha: unknown}} m */
     const captureFields = (m) => {
       if (!several.has(m.ref)) return {};
       const c = String(m.sha ?? "").toLowerCase();
@@ -1849,18 +1958,22 @@ export class PublicRead {
                ...captureFields(m) };
     });
     const refs = new Set(included.map((m) => m.ref));
-    const accounts = (caseDocumentBlocks(state.document.text).captures || [])
+    const accounts = (caseDocumentBlocks(signedDoc.text).captures || [])
       .flatMap((cap) => (cap.accounts || []).map((a) => ({ capture: cap.capture, ...a })));
     /* R23 (fix round 6, G47): a row states the capture it attests (`sha`, `case-grammar` R12) only where its `ref` has two
        or more captures in the document; it then joins that capture's material and is listed only if that capture is
        included, so an excluded capture of an included `ref` is excluded. A row stating none joins by `ref`, as every
        document written before does. */
+    /** @param {unknown} s */
     const lower = (s) => String(s ?? "").toLowerCase();
+    /** @param {{readonly sha: unknown}} a */
     const captureOf = (a) => (HEX64.test(lower(a.sha)) ? lower(a.sha) : null);
+    /** @param {{readonly ref: unknown, readonly sha: unknown}} a */
     const materialOf = (a) => included.find((m) => m.ref === a.ref && (captureOf(a) === null || lower(m.sha) === captureOf(a)));
-    const attestations = (Array.isArray(mats.attestations) ? mats.attestations : [])
+    const attestations = (mats && Array.isArray(mats.attestations) ? mats.attestations : [])
       .filter((a) => a && refs.has(a.ref) && materialOf(a)).map((a) => {
-        const named = a.by_kind === "member" && !["group", "project"].includes(a.level);
+        /* (a level that is no text is neither) */
+        const named = a.by_kind === "member" && !(typeof a.level === "string" && ["group", "project"].includes(a.level));
         const material = materialOf(a);
         const account = named ? accounts.find((x) => x.by === a.by && material && x.capture === material.sha) ?? null : null;
         /* K1315: each timestamp token or co-archive record `publication` held for this material (its R57), by its own
@@ -1885,13 +1998,13 @@ export class PublicRead {
       inputs: inputHashes(row.inputs).map((sha) => ({ sha, text: text(sha) })) }));
     return { ok: true, case: c, edition: ed, format: doc.fm.format ?? null, ratified_at: state.ratified_at,
              bar: state.bar ?? null,
-             document: { doc_sha: state.document.doc_sha, text: state.document.text,
-                         sig_armored: state.document.sig_armored,
-                         key_b64: state.document.attestor ? state.document.attestor.key_b64 : null,
-                         attestor: state.document.attestor ?? null },
+             document: { doc_sha: signedDoc.doc_sha, text: signedDoc.text,
+                         sig_armored: signedDoc.sig_armored,
+                         key_b64: signedDoc.attestor ? signedDoc.attestor.key_b64 : null,
+                         attestor: signedDoc.attestor ?? null },
              findings,
-             grading: Object.fromEntries(findings.map((f) => [f.bundle_id, grading.get(f.bundle_id) || []])),
-             passages: Object.fromEntries(findings.map((f) => [f.bundle_id, passages.get(f.bundle_id) || []])),
+             grading: Object.fromEntries(findings.map((f) => keyedOf(f.bundle_id, grading.get(f.bundle_id) || []))),
+             passages: Object.fromEntries(findings.map((f) => keyedOf(f.bundle_id, passages.get(f.bundle_id) || []))),
              materials, obscured, attestations, calculations,
              /* R33 (K2129): the criteria exactly as R31 answers them, as `publication`'s R53 state froze them (its R72);
                 null for an edition committed before T35, which carries no criteria file. */
@@ -1904,18 +2017,26 @@ export class PublicRead {
      `archive`), outward to the outermost; a record or archive two of the edition's materials share is registered once,
      under the first, so the pool is read over every included ref of the edition. `heldHere` (K2223), when given, keeps
      only the records and archives this edition's commit held. */
+  /**
+   * @param {readonly unknown[]} refs the materials' refs @param {(sha: unknown) => string | null} text a held text by its hash
+   * @param {Set<string> | null} [heldHere] what this edition's commit held, by hash @returns {ArchivePool}
+   */
   #archivePool(refs, text, heldHere = null) {
-    const archives = new Set(), records = new Map();
+    /** @type {Set<SqlValue | undefined>} */
+    const archives = new Set([]);
+    /** @type {Map<string, ContainerRecord>} */
+    const records = new Map([]);
     for (const ref of [...new Set(refs.filter((r) => typeof r === "string" && r))]) {
       for (const r of this.#rows(`SELECT sha256, kind FROM published_shas WHERE bundle_id=? AND kind IN ('container','archive')
                                    AND path=('materials/' || sha256) ORDER BY sha256`, ref)) {
-        if (heldHere && !heldHere.has(r.sha256)) continue;
+        /* (what was held is hashes, strings, so a hash that is none was not held) */
+        if (heldHere && !(typeof r.sha256 === "string" && heldHere.has(r.sha256))) continue;
         if (r.kind === "archive") { archives.add(r.sha256); continue; }
         const t = text(r.sha256);
         const c = safeJson(t);
-        const member = c && typeof c.member_sha256 === "string" ? c.member_sha256.toLowerCase() : null;
-        const archive = c && typeof c.archive_sha256 === "string" ? c.archive_sha256.toLowerCase() : null;
-        if (member && HEX64.test(archive ?? "") && !records.has(member)) records.set(member, { sha: r.sha256, text: t, archive });
+        const member = isFields(c) && typeof c.member_sha256 === "string" ? c.member_sha256.toLowerCase() : null;
+        const archive = isFields(c) && typeof c.archive_sha256 === "string" ? c.archive_sha256.toLowerCase() : null;
+        if (member && archive !== null && HEX64.test(archive) && !records.has(member)) records.set(member, { sha: r.sha256, text: t, archive });
       }
     }
     return { archives, records, text };
@@ -1926,12 +2047,16 @@ export class PublicRead {
      lends this one a link. Answers `[{kind, sha, text, member}]` in walk order (`member` the digest the link is about);
      an archive a record names that the commit did not register is answered `registered: false`, so the case file names
      it unheld. A material that is no member answers `[]`. An archive already walked ends the walk (a cycle). */
-  #archiveChain(sha, { archives, records, text }, holdsOriginal = new Set()) {
+  /** @param {unknown} sha @param {ArchivePool} pool @param {Set<string>} [holdsOriginal] @returns {ArchiveLink[]} */
+  #archiveChain(sha, { archives, records, text }, holdsOriginal = new Set([])) {
     const s = String(sha ?? "").toLowerCase();
     if (!HEX64.test(s)) return [];
-    const chain = [], walked = new Set([s]);
-    for (let cur = s; records.has(cur);) {
-      const rec = records.get(cur);
+    /** @type {ArchiveLink[]} */
+    const chain = [];
+    const walked = new Set([s]);
+    /* each record naming the current digest as its member (a record is an object, so one is held exactly when found) */
+    let cur = s;
+    for (let rec = records.get(cur); rec !== undefined; rec = records.get(cur)) {
       chain.push({ kind: "container", sha: rec.sha, text: rec.text, member: cur });
       if (walked.has(rec.archive)) break;
       walked.add(rec.archive);
@@ -1950,10 +2075,12 @@ export class PublicRead {
      or through an archive it holds, outward: the records naming each original as a member, then their archives, and so
      on. An original whose record the published projection does not hold is found by no walk here; `case-carriage` R8
      registers no such archive for the edition at the commit. */
+  /** @param {Iterable<string>} originals @param {{readonly records: Map<string, ContainerRecord>}} pool @returns {Set<string>} */
   #archivesHolding(originals, { records }) {
-    const out = new Set();
-    for (const o of originals) for (let cur = o; records.has(cur);) {
-      const a = records.get(cur).archive;
+    /** @type {Set<string>} */
+    const out = new Set([]);
+    for (const o of originals) for (let cur = o, rec = records.get(cur); rec !== undefined; rec = records.get(cur)) {
+      const a = rec.archive;
       if (out.has(a)) break;
       out.add(a);
       cur = a;
@@ -1969,25 +2096,35 @@ export class PublicRead {
      and its parts: the acknowledgement, each statement with its justification, printed citations and withheld count
      in the document's order, and the closing sentences the document prints. A withheld citation is a count; nothing
      names it. Without the blocks, `lens` is null and `lens_fingerprint` is the frozen manifest's `statements_sha`. */
+  /**
+   * @param {SignedParts | null} doc the edition's signed document, read
+   * @param {unknown} theCase @param {unknown} ed
+   * @param {readonly {readonly edition?: unknown}[]} editions the case's editions
+   * @param {{docWithheld?: boolean, index?: {readonly bySha: {has(sha: unknown): boolean},
+   *   readonly editions: {get(key: string): {readonly whole?: unknown} | undefined}} | null}} [withheld] what the orders in force withhold
+   */
   #editionStatements(doc, theCase, ed, editions, { docWithheld = false, index = null } = {}) {
     const wc = doc && Number(ed) > 1 ? whatChangedOf(doc.fm, doc.body) : null;
     const what_changed = wc ? { statement: wc.statement, began_as: wc.began_as, draft: wc.draft,
                                 adopted_as_drafted: wc.adopted_as_drafted } : null;
+    /** @type {{edition: number, statement: string | null, withheld?: true, detail?: string} | null} */
     let successor = null;
     const next = theCase ? editions.map((e) => Number(e.edition)).filter((n) => n > Number(ed)).sort((a, b) => a - b)[0]
                          : undefined;
     if (next !== undefined) {
-      const ndoc = (this.publication.caseEditionState(theCase, next) || {}).document;
+      const nstate = this.publication.caseEditionState(theCase, next);
+      const ndoc = nstate ? nstate.document : undefined;
       /* R28: a successor whose document an order withholds is pointed to, and its statement is not quoted. */
       const held = !(ndoc && index && (index.bySha.has(ndoc.doc_sha)
-        || (index.editions.get(`${theCase}\u0000${next}`) || {}).whole));
+        || index.editions.get(`${theCase}\u0000${next}`)?.whole));
       const nd = held ? signedParts(ndoc) : null;
       const nwc = nd ? whatChangedOf(nd.fm, nd.body) : null;
       successor = { edition: next, statement: nwc ? nwc.statement : null,
                     ...(held ? {} : { withheld: true, detail: WITHHELD_SENTENCE }) };
     }
     const l = doc ? lensOf(doc.fm) : null;
-    if (l) {
+    /* (a lens is read only from a document) */
+    if (doc && l) {
       const print = lensSection(doc.body);
       const ack = doc.fm.bias_acknowledgement;
       return { what_changed, successor, lens_fingerprint: null, lens_detail: null,
@@ -2000,7 +2137,9 @@ export class PublicRead {
     }
     if (!doc) return { what_changed, successor, lens: null, lens_fingerprint: null,
                        lens_detail: docWithheld ? WITHHELD_SENTENCE : LENS_NO_DOCUMENT_SENTENCE };
-    const bm = doc.fm.bias_manifest && typeof doc.fm.bias_manifest === "object" ? doc.fm.bias_manifest : null;
+    /* a list states no manifest's fields: none, as before */
+    const bm = doc.fm.bias_manifest && typeof doc.fm.bias_manifest === "object" && !Array.isArray(doc.fm.bias_manifest)
+      ? doc.fm.bias_manifest : null;
     const sha = bm && typeof bm.statements_sha === "string" && /^[0-9a-f]{64}$/.test(bm.statements_sha)
       ? bm.statements_sha : null;
     const noneInForce = bm && (bm.in_force === false || bm.in_force === "false");
@@ -2131,19 +2270,24 @@ export class PublicRead {
      alone), its method version, its recompute status, the publisher's disclosure beside a differing or unbound one, and
      every output labeled a computed fact. `[]` for a document without the block. */
   /* R23, R26: the document's `calculations:` rows as `case-grammar` reads them (its R18); `[]` without the block. */
+  /** @param {FrontMap} fm */
   #calculationRows(fm) {
     return calculationsOf(fm).filter((r) => r && typeof r === "object");
   }
 
+  /** @param {FrontMap} fm */
   #calculationsOf(fm) {
     return this.#calculationRows(fm).map((r) => {
       const recipe = typeof r.recipe === "string" ? safeJson(r.recipe) : r.recipe && typeof r.recipe === "object" ? r.recipe : null;
+      /** @type {Fields} */
       const results = r.results && typeof r.results === "object" ? r.results : {};
       const outputs = Object.keys(results).sort().map((key) => outputOf(key, results[key]));
       const flagged = r.recompute === "differs" || r.recompute === "unbound";
+      /* a row's own question, where it states one (`case-grammar`'s row kind names none) */
+      const question = "question" in r ? r.question : undefined;
       return { calc: r.calc ?? null,
-               question: typeof r.question === "string" ? r.question
-                 : recipe && typeof recipe.question === "string" ? recipe.question : null,
+               question: typeof question === "string" ? question
+                 : isFields(recipe) && typeof recipe.question === "string" ? recipe.question : null,
                outputs, result_key: r.result_key ?? null, method_version: r.method_version ?? null,
                recompute: r.recompute ?? null,
                disclosed: r.disclosed ?? null,
@@ -2155,12 +2299,16 @@ export class PublicRead {
   /* R27 (C11; `publication` R63): the edition's timeline as signed (`case-grammar.timelineOf`, its R20), never read from
      `events`: the two lanes apart, each in its own order, each item with its `when` as held and its source; an item placed
      nowhere listed apart, in its lane. Both lanes empty for a document without the block. */
+  /** @param {FrontMap} fm */
   #timelineOf(fm) {
     const t = timelineOf(fm);
+    /** @param {"they_did" | "we_did"} name */
     const lane = (name) => (t && Array.isArray(t[name]) ? t[name] : []).filter((i) => i && typeof i === "object")
       .map((i) => ({ ord: i.ord ?? null, when: i.when ?? null, label: i.label ?? null, ref: i.ref ?? null,
                      source: i.source ?? null }));
+    /** @template {{readonly when: unknown}} I @param {I[]} items @returns {I[]} */
     const placed = (items) => items.filter((i) => !isNowhere(i.when));
+    /** @template {{readonly when: unknown}} I @param {I[]} items @returns {I[]} */
     const nowhere = (items) => items.filter((i) => isNowhere(i.when));
     const they = lane("they_did"), we = lane("we_did");
     return { they_did: placed(they), we_did: placed(we),
@@ -2175,6 +2323,7 @@ export class PublicRead {
      never from `attestor_member`, so a row written before the column existed
      reads UNDETERMINED, stated, rather than back-filled from its signer.
      `published.test.mjs`' R12 and R13 arms hold that. */
+  /** @param {{readonly delivered_by?: unknown} | null} row */
   #deliveredBy(row) { return delivererOf(row ? row.delivered_by : null); }
 
   /* A ratified bundle that belongs to NO case, in the same shape as a case
@@ -2182,6 +2331,7 @@ export class PublicRead {
      completeness, because it is not a case and saying otherwise is the exact
      claim DEC-44 corrects. This is what an information bundle's ratification
      is: verifiable bytes with a signature and no case-level assertion. */
+  /** @param {unknown} bundleId @param {unknown} ed */
   #looseEditionState(bundleId, ed) {
     const r = this.#one(
       `SELECT bundle_id, title, bundle_sha, ratified_at, attestor_key, attestor_member, delivered_by, gate_version,
@@ -2220,9 +2370,9 @@ export class PublicRead {
                           ratified_at: r.ratified_at, gate_version: r.gate_version, sig_armored: r.sig_armored,
                           attestor: { member: r.attestor_member, key_b64: r.attestor_key },
                           delivered_by: this.#deliveredBy(r),
-                          strength: r.strength ? JSON.parse(r.strength) : null,
-                          required: r.required ? JSON.parse(r.required) : null,
-                          parts: r.parts ? JSON.parse(r.parts) : [] }],
+                          strength: r.strength ? JSON.parse(String(r.strength)) : null,
+                          required: r.required ? JSON.parse(String(r.required)) : null,
+                          parts: r.parts ? JSON.parse(String(r.parts)) : [] }],
              detail: localize("public-read.index.a_ratified_record_that_is", "this is a RATIFIED RECORD that is not a member of any published case: it was never published as a finding, so it carries no case identity, no scope statement, no completeness assertion and no bias acknowledgement — those are claims a CASE makes, and this is not one. Its bytes are verifiable by hash exactly as any other ratified bytes are.") };
   }
 
@@ -2245,6 +2395,12 @@ export class PublicRead {
      IT NEVER REFUSES AN EMPTY LIST. A finding in no case at all is not ambiguous,
      it is loose, and the loose arm further down is what answers it — refusing
      here would break the doorbell's promise that ratified bytes answer. */
+  /**
+   * @param {unknown} bundleId
+   * @param {readonly {readonly case_id: unknown, readonly edition: unknown}[] | null} list the case editions that froze its bytes
+   * @param {unknown} [namedCase] the case the caller named, if any
+   * @returns {{ok: true, pick: {readonly case_id: unknown, readonly edition: unknown} | null} | FindingInSeveralCases}
+   */
   #resolveOneCase(bundleId, list, namedCase = null) {
     const rows = list || [];
     if (!rows.length) return { ok: true, pick: null };
@@ -2340,6 +2496,7 @@ export class PublicRead {
      other D-309 site takes, so "how many cases is this member in" has one answer
      across the file. The JOIN on `published_cases` is unchanged and still does its
      job: only case editions that exist are membership. */
+  /** @param {unknown} bundleId @param {unknown} bundleSha @param {unknown} [fallbackEdition] @returns {CaseMembership[]} */
   #casesOfSha(bundleId, bundleSha, fallbackEdition = null) {
     const rows = bundleSha
       ? this.#rows(`SELECT case_id, edition FROM published_case_members
@@ -2356,10 +2513,14 @@ export class PublicRead {
 
 }
 
-const instances = new WeakMap();
+/** @type {WeakMap<PublicReadHost, PublicRead>} */
+const instances = new WeakMap([]);
 
 /** The one instance for a host (K61). The first call creates it with `deps` (a test passes its own). It owns no table,
- *  so it creates and declares none (R16). */
+ *  so it creates and declares none (R16).
+ *  @param {PublicReadHost} host
+ *  @param {PublicReadDeps} [deps]
+ *  @returns {PublicRead} */
 export function publicReadOf(host, deps) {
   let r = instances.get(host);
   if (!r) {
@@ -2382,7 +2543,12 @@ export function publicReadOf(host, deps) {
 /** The module's ops (K3), as entries of `plane`'s store op map (`../plane/store.mjs`), every one unstamped: each reads the published
  *  projection only (R10), so it answers without a credential; `publicread` serves a registered read under the same terms
  *  (R18). */
+/**
+ * @param {PublicRead} r the module's instance
+ * @param {{readonly searchParams: URLSearchParams}} url the request's URL, whose query each arm reads
+ */
 export function publicReadOps(r, url) {
+  /** @param {string} k */
   const q = (k) => url.searchParams.get(k);
   return {
     publishededitions: () => r.publishedEditions(q("id")),
@@ -2408,6 +2574,7 @@ export function publicReadOps(r, url) {
 
 /* R40 (T51; K4168; op-declarations R80, op-grades R49): the ops this module serves that the screens send, declared by their owner beside
    the ops map: each row's class, weight and description are the op's existing rows', its fields are what the arm reads. */
+/** @type {Readonly<{verify: PublicReadDeclaredOp, publishedcase: PublicReadDeclaredOp}>} */
 export const DECLARED_OPS = Object.freeze({
   verify: { classes: null, mutating: false, weight: "read", description: "act.verify.label.published",
     fields: { accepts: ["sha256"], requires: [] } },
