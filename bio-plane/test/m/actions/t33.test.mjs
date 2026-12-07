@@ -16,6 +16,8 @@ import { word } from "../../../src/setup-words/index.mjs";
 
 /** The front matter the record holds for a bundle; none fails the test here. @param {FrontMap | null} fm @returns {FrontMap} */
 const held = (fm) => fm ?? assert.fail("no front matter is held");
+/** The bundle.md the record holds for a bundle; none fails the test here. @param {string | null} t @returns {string} */
+const textOf = (t) => t ?? assert.fail("no bundle.md is held");
 /** A front-matter value read as a list; anything else fails the test here. @param {FrontValue | undefined} v @returns {FrontList} */
 const listOf = (v) => (Array.isArray(v) ? v : assert.fail(`not a list: ${JSON.stringify(v)}`));
 /** A front-matter value read as a map; anything else fails the test here. @param {FrontValue | undefined} v @returns {FrontMap} */
@@ -85,10 +87,12 @@ test("R15 BAD_DATE refuses a YYYY-MM-DD that names no calendar day (civil-time R
 test("R9 R47 actionCreate fills an office arm's entity id from the one office entity held for its role and body; none or several, written without and said so", () => {
   const w = world();
   const none = w.a.actionCreate({ document: doc([...CP, "action_kind: other"]), viewer: M, author: M });
+  assert.ok(none.ok === true && "addressee" in none && none.addressee && typeof none.id === "string", JSON.stringify(none));
   assert.deepEqual([none.ok, none.addressee.entity_id, none.addressee.filled], [true, null, "none"]);
   assert.equal(mapOf(held(w.fm(none.id)).counterparty).entity_id, undefined, "written without one");
   const { office } = seeded(w);
   const c = w.a.actionCreate({ document: doc([...CP, "action_kind: other"]), viewer: M, author: M });
+  assert.ok(c.ok === true && "addressee" in c && c.addressee && typeof c.id === "string", JSON.stringify(c));
   assert.deepEqual([c.addressee.entity_id, c.addressee.filled], [office, "bridge"]);
   assert.equal(mapOf(held(w.fm(c.id)).counterparty).entity_id, office, "filled at the write");
   assert.equal(mapOf(held(w.fm(c.id)).counterparty).role, "Town Clerk", "addressed by role and body");
@@ -100,6 +104,7 @@ test("R9 R47 actionCreate fills an office arm's entity id from the one office en
   const twin = ent(w, "office", "Town Clerk", MACHINE);
   line(w, "post_in", twin, w.a.entities.entitiesByAlias({ alias: "Town of Port Ellery" }).entities[0].entity_id);
   const amb = w.a.actionCreate({ document: doc([...CP, "action_kind: other"]), viewer: M, author: M });
+  assert.ok(amb.ok === true && "addressee" in amb && amb.addressee && typeof amb.id === "string", JSON.stringify(amb));
   assert.deepEqual([amb.addressee.entity_id, amb.addressee.filled], [null, "ambiguous"]);
   assert.equal(mapOf(held(w.fm(amb.id)).counterparty).entity_id, undefined);
 });
@@ -142,6 +147,7 @@ test("R63 (C-8's plane half) a new bare-name counterparty is refused COUNTERPART
     actions.actionsOps(w.a, new URL(`https://x/?viewer=${M}&author=${M}`), { document: doc(bare) }).actioncreate(),
     w.promote(A, actionMd(A, bare))];
   for (const r of via) {
+    assert.ok(r.ok === false && "code" in r && "findings" in r && "translation" in r && typeof r.translation === "string", JSON.stringify(r));
     assert.deepEqual([r.ok, r.reason, r.code, r.check], [false, "COUNTERPARTY_REFUSED", "COUNTERPARTY_REFUSED", "C-101.3"]);
     assert.ok(Array.isArray(r.findings) && r.findings.length, JSON.stringify(r));
     assert.ok(r.translation.length > 20);
@@ -149,11 +155,11 @@ test("R63 (C-8's plane half) a new bare-name counterparty is refused COUNTERPART
   assert.equal(w.rows(`SELECT COUNT(*) AS n FROM bundles WHERE object_type='action'`)[0].n, 0, "never stored");
   /* a revision introducing it is refused too; a held one carried forward lands (R9 reads it as written) */
   w.action(B);
-  assert.equal(w.promote(B, w.text(B).replace(/counterparty:\n  state: named\n  role: Town Clerk\n  body: Town of Port Ellery/,
+  assert.equal(w.promote(B, textOf(w.text(B)).replace(/counterparty:\n  state: named\n  role: Town Clerk\n  body: Town of Port Ellery/,
     "counterparty:\n  state: named\n  name: City Clerk")).reason, "COUNTERPARTY_REFUSED");
   const old = "ACTN-2026-0005-o";
   assert.equal(w.promote(old, actionMd(old, bare), { extra: { replay: true } }).ok, true);
-  assert.equal(w.promote(old, w.text(old).replace("An action.", "Revised.")).ok, true, "a revision of a held bare-name action lands");
+  assert.equal(w.promote(old, textOf(w.text(old)).replace("An action.", "Revised.")).ok, true, "a revision of a held bare-name action lands");
   /* negative control: role and body land */
   assert.equal(w.a.actionCreate({ document: doc([...CP, "action_kind: other"]), viewer: M, author: M }).ok, true);
 });
@@ -211,7 +217,10 @@ test("R64 (T47) whether a standard is one the viewer may see is action-records.s
   /* the records law's held standard, at the write */
   /** @param {string} std @returns {string} */
   const rr = (std) => actionMd(B, [...CP, "action_kind: records_request", "law: Records Act s.3", `law_standard: ${std}`]);
-  assert.deepEqual(w.promote(B, rr("STD-2026-0404-none")).reason, w.a.records.standardSeen("STD-2026-0404-none", M).reason);
+  const refused = w.promote(B, rr("STD-2026-0404-none"));
+  const seen = w.a.records.standardSeen("STD-2026-0404-none", M);
+  assert.ok(seen, "an unheld standard is refused");
+  assert.deepEqual(refused.reason, seen.reason);
   /* the control: a standard the viewer may see is null there, and lands at both acts */
   assert.equal(w.a.records.standardSeen(S1, M), null);
   assert.equal(w.promote(B, rr(S1)).ok, true);
@@ -235,8 +244,8 @@ test("R64 R5 a records-request law may name a held standard as `law_standard`: a
   const r = w.a.actionRead({ id: A, viewer: M });
   assert.deepEqual([r.records_law.law, r.law_standards[0].law, r.law_standards[0].standard, r.law_standards[0].in_force.state],
     ["Records Act s.3", "records", S1, "in_force"]);
-  assert.equal(w.promote(A, w.text(A).replace(S1, S2), { author: MACHINE }).reason, "MACHINE_CANNOT_STATE_RECORDS_LAW", "nor changes one");
-  assert.equal(w.promote(A, w.text(A).replace("An action.", "Revised."), { author: MACHINE }).ok, true, "carried forward");
+  assert.equal(w.promote(A, textOf(w.text(A)).replace(S1, S2), { author: MACHINE }).reason, "MACHINE_CANNOT_STATE_RECORDS_LAW", "nor changes one");
+  assert.equal(w.promote(A, textOf(w.text(A)).replace("An action.", "Revised."), { author: MACHINE }).ok, true, "carried forward");
   /* the real standards module answers an unheld standard through its own refusal */
   const real = world();
   real.action(A);
@@ -271,9 +280,9 @@ test("R65 an action may state its proceeding: set and changed by a member, an en
   assert.deepEqual(w.a.actionsFor({ viewer: M, proceeding: P }).items.map((x) => x.id), [A]);
   assert.deepEqual(actions.actionsOps(w.a, new URL(`https://x/?viewer=${M}&proceeding=${P}`), null).actions().items.map((x) => x.id), [A]);
   /* changed and removed only by a member */
-  assert.equal(w.promote(A, w.text(A).replace(`proceeding: ${P}\n`, ""), { author: MACHINE }).reason, "MACHINE_CANNOT_SET_PROCEEDING");
-  assert.equal(w.promote(A, w.text(A).replace("An action.", "Revised."), { author: MACHINE }).ok, true, "carried forward");
-  assert.equal(w.promote(A, w.text(A).replace(`proceeding: ${P}\n`, "")).ok, true, "a member removes it");
+  assert.equal(w.promote(A, textOf(w.text(A)).replace(`proceeding: ${P}\n`, ""), { author: MACHINE }).reason, "MACHINE_CANNOT_SET_PROCEEDING");
+  assert.equal(w.promote(A, textOf(w.text(A)).replace("An action.", "Revised."), { author: MACHINE }).ok, true, "carried forward");
+  assert.equal(w.promote(A, textOf(w.text(A)).replace(`proceeding: ${P}\n`, "")).ok, true, "a member removes it");
 });
 
 test("R62 addresseeSuggest answers the offices held as custodian_of or responsible_for a subject, as R9's office arm, with the line and its grades on the date; a suggestion that writes nothing", () => {
@@ -307,6 +316,7 @@ test("R62 addresseeSuggest answers the offices held as custodian_of or responsib
   assert.deepEqual(w.a.addresseeSuggest({ subject: "INFO-2026-0001-d", viewer: M }).offices.map((o) => o.addressee.entity_id), [office]);
   /* refusals */
   const ns = w.a.addresseeSuggest({ viewer: M });
+  assert.ok("code" in ns, JSON.stringify(ns));
   assert.deepEqual([ns.code, ns.check, ns.translation], ["NO_SUBJECT", "C-117.26", grammar.ACTION_CATALOGUE_CHECKS.NO_SUBJECT.translation]);
   assert.equal(grammar.ACTION_CATALOGUE_CHECKS.NO_SUBJECT.where, "src/actions/index.mjs addresseeSuggest > is-addressee-subject");
   assert.deepEqual(reasons([w.a.addresseeSuggest({ viewer: M }), w.a.addresseeSuggest({ subject: "ENT-2026-0404", viewer: M }),
@@ -356,6 +366,7 @@ test("R66 the 'what we did' source: the group's correspondence and moves on visi
   assert.deepEqual([src({ set: [office], viewer: "nobody" }), src({ set: [office], viewer: null }), src({ set: [] })], [[], [], []],
     "an invisible action, or no viewer, contributes nothing");
   /* registered once with the real events module: its "what we did" lane names this source; a second is refused */
+  assert.ok(w.a.events, "the events module is on the host");
   const ours = w.a.events.timeline({ set: [office], viewer: M }).ours;
   assert.deepEqual(ours.sources.map((x) => x.source), ["actions"]);
   assert.equal(w.a.events.registerEventSource("actions", () => []).ok, false);
@@ -385,6 +396,7 @@ test("R67 the trigger source: each sent entry of a records request addressed to 
   assert.deepEqual(src({ duty: { ...duty, obligor: "ENT-2026-0404" } }), [], "another obligor");
   assert.deepEqual([src({ viewer: "nobody" }), src({ viewer: null })], [[], []], "an action the viewer may not see contributes nothing");
   /* registered once with the real duties module */
+  assert.ok(w.a.duties, "the duties module is on the host");
   const again = w.a.duties.registerTriggerSource("actions", () => []);
   assert.equal(again.ok, false);
 });
@@ -397,15 +409,15 @@ test("R33 R25 the mechanical recheck and the lifecycle read on the office's loca
   w.action(A, clock("2026-09-28"));
   /* 23:00 on the 28th in Halifax is 02:00 UTC on the 29th: the UTC day would say the 28th has passed */
   w.clock.ms = Date.parse("2026-09-29T02:00:00Z");
-  assert.equal(w.promote(A, w.text(A).replace("status: pending", "status: overdue"), { author: MACHINE, extra: recheck }).reason,
+  assert.equal(w.promote(A, textOf(w.text(A)).replace("status: pending", "status: overdue"), { author: MACHINE, extra: recheck }).reason,
     "CLOCK_STATUS_NOT_MECHANICAL");
   w.clock.ms = Date.parse("2026-09-29T03:00:00Z");
-  assert.equal(w.promote(A, w.text(A).replace("status: pending", "status: overdue"), { author: MACHINE, extra: recheck }).ok, true,
+  assert.equal(w.promote(A, textOf(w.text(A)).replace("status: pending", "status: overdue"), { author: MACHINE, extra: recheck }).ok, true,
     "the local day after");
   /* no zone held: no entry has passed, so the machine moves nothing */
   const nz = world({ profiles: null });
   nz.action(B, clock("2020-01-01"));
-  assert.equal(nz.promote(B, nz.text(B).replace("status: pending", "status: overdue"), { author: MACHINE, extra: recheck }).reason,
+  assert.equal(nz.promote(B, textOf(nz.text(B)).replace("status: pending", "status: overdue"), { author: MACHINE, extra: recheck }).reason,
     "CLOCK_STATUS_NOT_MECHANICAL");
   assert.equal(nz.a.actionRead({ id: B, viewer: M }).clock_overdue, null, "R25: undetermined with no zone");
 });
