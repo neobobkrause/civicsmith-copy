@@ -199,9 +199,9 @@ export function world({ caseMembers = new Set(), published = null, group = "test
     row: (q, ...a) => st.sql.exec(q, ...a)[0] ?? null,
     /** Every row `q` answers. @param {string} q @param {...unknown} a @returns {Row[]} */
     rows: (q, ...a) => st.sql.exec(q, ...a),
-    /* COUNT(*) answers one row always: the stand-in's own statement, read as it answers. */
-    /** The rows table `t` holds. @param {string} t @returns {ColumnValue | undefined} */
-    count: (t) => /** @type {Row} */ (st.sql.exec(`SELECT COUNT(*) AS n FROM ${t}`)[0]).n,
+    /* COUNT(*) answers one row always: the stand-in's own statement, its one INTEGER column decoded as such. */
+    /** The rows table `t` holds. @param {string} t @returns {number} */
+    count: (t) => /** @type {{n: number}} */ (st.sql.exec(`SELECT COUNT(*) AS n FROM ${t}`)[0]).n,
     /** An information bundle registering one capture per text, fetched directly from an address. `chain`, when given
      *  (a text-source chain, null for a reading with none, or a function of the capture's index answering either or
      *  undefined for no reading), gives each capture a reading carrying it, which extraction projects through the
