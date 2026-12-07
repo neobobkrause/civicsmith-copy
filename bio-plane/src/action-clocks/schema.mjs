@@ -4,6 +4,9 @@
  * keyed by the action's `bundle_id` and declared to record-core with its classes (`declareTable`, its R21; plan T33
  * Rules (6)). T33-74 adds the proposal's trace and its adoption (R2, R13), as columns a held table gains in place. */
 
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+
+/** The tables' DDL: each statement ends `;`, a comment is a `--` line or a trailing `--` remark. @type {string} */
 export const ACTION_CLOCKS_SCHEMA = `
 -- R2: A CLOCK ENTRY COMPUTED FROM A PROFILE DEADLINE, STORED APART FROM
 -- clock[]. A proposer's restatement of the same rule replaces its own row.
@@ -44,19 +47,29 @@ CREATE INDEX IF NOT EXISTS action_reminders_due ON action_reminders(day, bundle_
 CREATE INDEX IF NOT EXISTS action_reminders_action ON action_reminders(bundle_id, entry, day, set_by);
 `;
 
-/** The tables, each keyed to the action by `bundle_id` (record-core R21, R46). */
+/** The tables, each keyed to the action by `bundle_id` (record-core R21, R46). @type {readonly string[]} */
 export const ACTION_CLOCKS_TABLES = Object.freeze(["action_clock_proposals", "action_reminders"]);
 
+/**
+ * One table's declaration as `record-core.declareTable` takes it (its R21): its name and its classes.
+ * @typedef {Readonly<{name: string, purge: string, expunge: string, export: string, sight: string, derive: string,
+ *   version_chain: boolean}>} ActionClocksTableClass
+ */
 /** R9 (plan T33 Rules (6)): each table's classes as `record-core.declareTable` takes them (its R21): cleared by a purge,
- *  never expunged row by row, exported to an administrator only, seen as the action is, stored, never a version chain. */
+ *  never expunged row by row, exported to an administrator only, seen as the action is, stored, never a version chain.
+ *  @type {readonly ActionClocksTableClass[]} */
 export const ACTION_CLOCKS_TABLE_CLASSES = Object.freeze(ACTION_CLOCKS_TABLES.map((name) => Object.freeze({
   name, purge: "clear", expunge: "none", export: "admin-only", sight: "bundle", derive: "stored", version_chain: false })));
 
 /* The columns a table created before T33-74 gains in place (CREATE TABLE IF NOT EXISTS leaves a held table as it was). */
+/** @type {ReadonlyArray<readonly [string, string, string]>} table, column, type */
 const ADDED_COLUMNS = [["action_clock_proposals", "trace_json", "TEXT"], ["action_clock_proposals", "adopted_by", "TEXT"],
                        ["action_clock_proposals", "adopted_at", "TEXT"], ["action_clock_proposals", "adopted_ord", "INTEGER"]];
 
-/** Creates the tables, and adds the columns a held table lacks; idempotent. */
+/** Creates the tables, and adds the columns a held table lacks; idempotent.
+ *  @param {SqlHandle} sql the store's SQL handle
+ *  @returns {void}
+ *  @throws {Error} as `sql.exec` throws, when a statement fails */
 export function migrateActionClocks(sql) {
   const bare = ACTION_CLOCKS_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--"))
     .map((l) => l.replace(/\s--.*$/, "")).join("\n");
