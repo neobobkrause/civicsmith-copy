@@ -9,6 +9,10 @@ import { recordCoreOps } from "../../../src/record-core/index.mjs";
 import { hiddenBundles } from "../../../src/membership/index.mjs";
 import { world, Q, DOC, HIDDEN_PROJ, RUN, ALICE, BOB, MACHINE, sha } from "./fixture.mjs";
 
+/** @import { World } from "./fixture.mjs" */
+/** @import { PurgeAnswer } from "../../../src/record-core/index.mjs" */
+/** @import { ProductionRefusal, ExtractProposed } from "../../../src/run-productions/index.mjs" */
+
 const AK = "class:ai/k1";
 const CAROL = "member:carol";
 const HIDDEN_DOC = "INFO-2026-0007-h", HIDDEN_Q = "INQ-2026-0007-h", GONE = "INFO-2099-0000-gone";
@@ -16,6 +20,7 @@ const HIDDEN_DOC = "INFO-2026-0007-h", HIDDEN_Q = "INQ-2026-0007-h", GONE = "INF
 /* Rows in and out of a project only carol may see: proposals and stored refusals made through the module's own ops on
    a visible document and question, and rows of the same tables naming the hidden project, a document and a question
    inside it, and a bundle the record no longer holds. */
+/** @returns {World} */
 function figuresWorld() {
   const w = world();
   w.inquiry(Q);
@@ -26,15 +31,20 @@ function figuresWorld() {
   w.doc(HIDDEN_DOC, "hidden bytes"); w.inquiry(HIDDEN_Q);
   w.st.sql.exec(`UPDATE bundles SET project=? WHERE bundle_id IN (?, ?)`, HIDDEN_PROJ, HIDDEN_DOC, HIDDEN_Q);
   for (const id of [HIDDEN_DOC, HIDDEN_Q]) w.membership.reindexProjectSight(id);
+  /** @param {string} ref @returns {ProductionRefusal | ExtractProposed} */
   const propose = (ref) => w.p.extractPropose({ run: "RUN-E", bundleId: DOC, fn: "propose-reading", version: "0.1.0",
     refs: [{ ref, refKind: "k", refKey: ref }], proposedBy: AK, viewer: ALICE, caller: AK });
   assert.equal(propose("k:1").ok, true); assert.equal(propose("k:2").ok, true);
-  assert.equal(w.suggest({ name: "b1", description: "tbd" }).code, "SUGGEST_BOILERPLATE");
-  assert.equal(w.suggest({ name: "b2", description: "n/a" }).code, "SUGGEST_BOILERPLATE");
-  const pr = (bundle, ref) => w.st.sql.exec(`INSERT INTO proposed_readings (run, capture_sha, bundle_id, ref, fn, fn_version,
+  const b1 = w.suggest({ name: "b1", description: "tbd" });
+  assert.equal("code" in b1 ? b1.code : undefined, "SUGGEST_BOILERPLATE");
+  const b2 = w.suggest({ name: "b2", description: "n/a" });
+  assert.equal("code" in b2 ? b2.code : undefined, "SUGGEST_BOILERPLATE");
+  /** @param {string} bundle @param {string} ref @returns {void} */
+  const pr = (bundle, ref) => void w.st.sql.exec(`INSERT INTO proposed_readings (run, capture_sha, bundle_id, ref, fn, fn_version,
     chain, earned, proposed_by, at) VALUES ('RUN-H', ?, ?, ?, 'propose-reading', '0.1.0', '[]', 'B', ?, 't')`, sha(bundle), bundle, ref, AK);
   pr(HIDDEN_DOC, "h:1"); pr(HIDDEN_DOC, "h:2"); pr(HIDDEN_PROJ, "h:3"); pr(GONE, "g:1");
-  const sr = (target, n) => w.st.sql.exec(`INSERT INTO suggest_refusals (target, submission, base_sha, code, payload,
+  /** @param {string} target @param {number} n @returns {void} */
+  const sr = (target, n) => void w.st.sql.exec(`INSERT INTO suggest_refusals (target, submission, base_sha, code, payload,
     first_at, last_at, repeats) VALUES (?, ?, 'sha', 'SUGGEST_BOILERPLATE', '{}', 't', 't', 0)`, target, `s${n}`);
   sr(HIDDEN_Q, 1); sr(HIDDEN_Q, 2); sr(HIDDEN_Q, 3); sr(GONE, 4);
   return w;
@@ -42,12 +52,16 @@ function figuresWorld() {
 
 /* The two figures as R20 defines them, computed from the rows in JS: a row is dropped when the column
    that names its bundle names one the viewer cannot see (the gate's own answer, read row by row). */
+/** @param {World} w @param {string | undefined} viewer @returns {{proposedReadings: number, suggestRefusals: number}} */
 function expectedFigures(w, viewer) {
+  /** @type {Set<unknown>} */
   const hidden = viewer === undefined ? new Set()
     : new Set(w.rows(`SELECT bundle_id FROM bundles`).map((r) => r.bundle_id).filter((id) => !w.membership.inSight(id, viewer)));
+  /** @param {string} t @param {string} k @returns {number} */
   const n = (t, k) => w.rows(`SELECT ${k} AS k FROM ${t}`).filter((r) => !(r.k !== null && hidden.has(r.k))).length;
   return { proposedReadings: n("proposed_readings", "bundle_id"), suggestRefusals: n("suggest_refusals", "target") };
 }
+/** The figures R20 names, as `o` holds them. @param {{readonly [figure: string]: unknown}} o @returns {{[figure: string]: unknown}} */
 const pick = (o) => Object.fromEntries(RunProductions.COUNT_KEYS.map((k) => [k, o[k]]));
 
 test("R20: the exported figure source answers exactly its listed keys — proposedReadings by bundle_id, suggestRefusals by target — whole for a null hid and, through the caller's sight, less every row naming a bundle the caller cannot see", () => {
@@ -102,6 +116,7 @@ test("R20 R17 R64: in purge's proof, through a stats source reading R63's figure
   const rc = w.record;
   rc.registerCounts(RUN_PRODUCTIONS_MODULE, [...RunProductions.COUNT_KEYS], (hid) => w.p.counts(hid));
   /* plane's source: membership's hiddenBundles for a viewer sent, whole for one never sent (purge asks with none) */
+  /** @type {Array<[string | null | undefined, boolean]>} */
   const asked = [];
   rc.registerStatsSource("plane", ({ viewer, proof }) => {
     asked.push([viewer, proof]);
@@ -111,6 +126,7 @@ test("R20 R17 R64: in purge's proof, through a stats source reading R63's figure
   assert.deepEqual(pick(rc.stats({ viewer: BOB })), { proposedReadings: 3, suggestRefusals: 3 });
   assert.deepEqual(pick(rc.stats({})), expectedFigures(w, undefined), "a viewer never sent counts whole");
   const whole = expectedFigures(w, undefined);
+  /** @param {{[k: string]: string}} p @returns {PurgeAnswer} */
   const ops = (p) => { const u = new URL("https://plane.invalid/?op=purge"); for (const [k, v] of Object.entries(p)) u.searchParams.set(k, v); return recordCoreOps(rc, u, null).purge(); };
   const one = ops({ bundleId: HIDDEN_DOC });
   assert.deepEqual(asked.slice(-2), [[undefined, true], [undefined, true]], "the proof is asked whole, before and after");

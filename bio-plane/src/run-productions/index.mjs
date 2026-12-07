@@ -41,6 +41,212 @@ import { CONNECTION_TARGET_KINDS, CONNECTION_HOW, READ_PAGES_AT_A_TIME, READING_
          BEARING_SENTENCE_MAX_CHARS, ACCEPT_WORDS_MAX, unitContaining, pagesOf, connectionLink } from "./reading.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
+/** @import { RecordCore, RecordStorage, SqlHandle, Row, SqlValue } from "../record-core/index.mjs" */
+/** @import { Membership, ViewerGate } from "../membership/index.mjs" */
+/** @import { Content, MintLabel } from "../content/index.mjs" */
+/** @import { Citation, CitationHost } from "../citation/index.mjs" */
+/** @import { AiAccounts } from "../ai-accounts/index.mjs" */
+/** @import { Steps, StepsHost } from "../steps/index.mjs" */
+/** @import { LegEarningHost } from "../leg-earning/index.mjs" */
+/** @import { InquiryHost } from "../inquiry/index.mjs" */
+/** @import { AiRuns } from "../ai-runs/index.mjs" */
+/** @import { Strength } from "../strength/index.mjs" */
+/** @import { AppendVersionArgs, AppendVersionAnswer, BasisVersionsAnswer, BasisVersionsRefusal, CandidateRead, MachinePassageRead, SlotRegistered } from "../basis-versions/index.mjs" */
+/** @import { ListenerRefused } from "../member-roster/index.mjs" */
+/** @import { ReadingPosition } from "../textchain.mjs" */
+/** @import { FrontValue } from "../record-grammar/frontmatter.mjs" */
+/** @import { QuoteFigure, MintRatio, ProposedRef } from "../extractrun.mjs" */
+/** @import { ConnectionLink } from "./reading.mjs" */
+/** @import { CheckRows } from "./checks.mjs" */
+/** @import { ReadingPage, TextUnit } from "./reading.mjs" */
+/** @import { CheckRow } from "./checks.mjs" */
+
+/** What this module asks of `connections`: the live-cites predicate (its R1 context rule).
+ *  @typedef {{citesInto: (id: string) => {confirmed: string[], severed: string[]}}} ConnectionsUsed */
+/** What this module asks of `extraction`: a capture's text units and its index state (its R36), each read guarded.
+ *  @typedef {{unitsOf: (captureSha: unknown) => {readonly units?: ReadonlyArray<TextUnit | null | undefined> | null, readonly state?: unknown} | null | undefined}} ExtractionUsed */
+/** What this module asks of `leg-earning`: a capture's earned ceiling in the earned registry (its R1; K2496), read guarded.
+ *  @typedef {{earned: (subjectEntity: string | null | undefined, targetIds: string[]) => {readonly earned?: {readonly capture?: {readonly [id: string]: {readonly grade?: unknown} | undefined}}} | null | undefined}} LegEarningUsed */
+/** What this module asks of `basis-versions`: the write of a suggested version (its R28; R4), the read-back of a
+ *  question's versions (R5), and the two registration slots it fills (its R40, R14; its R49, R25).
+ *  @typedef {{appendVersion(args?: AppendVersionArgs): AppendVersionAnswer,
+ *    basisVersions(args?: {id?: unknown, limit?: unknown, offset?: unknown, viewer?: unknown, project?: unknown}): BasisVersionsAnswer | BasisVersionsRefusal,
+ *    onCandidates(module: string | null, fn: CandidateRead | string | null): SlotRegistered | ListenerRefused,
+ *    onMachinePassage(module: string | null, fn: MachinePassageRead | string | null): SlotRegistered | ListenerRefused}} BasisVersionsUsed */
+/** The Durable Object's state as this module reads it and hands it to the factories of the modules it uses (K61): its
+ *  storage, whose SQL holds the tables, in the shape every one of those factories accepts.
+ *  @typedef {CitationHost & LegEarningHost & InquiryHost & StepsHost} RunProductionsHost */
+/**
+ * The instance's providers (K61): each module this one reaches, as its factory answers it. `extraction`, `steps`,
+ * `aiAccounts` and `legEarning` may be absent (null) where a caller builds an instance without them; an act that needs
+ * one then fails as calling it does. `now` is the clock in milliseconds since the epoch; absent is the system clock.
+ * @typedef {Object} RunProductionsDeps
+ * @property {RecordStorage} storage the storage whose SQL (`storage.sql`) holds this module's tables
+ * @property {RecordCore} record
+ * @property {Membership} membership
+ * @property {Content} content
+ * @property {ConnectionsUsed} connections
+ * @property {AiRuns} aiRuns
+ * @property {Strength} strength
+ * @property {Citation} citation
+ * @property {BasisVersionsUsed} basisVersions
+ * @property {ExtractionUsed | null} [extraction]
+ * @property {Steps | null} [steps]
+ * @property {AiAccounts | null} [aiAccounts]
+ * @property {LegEarningUsed | null} [legEarning]
+ * @property {(() => number) | null} [now]
+ */
+/**
+ * `runProductionsOf`'s deps, as a caller may hand them: each provider optional (the factory reaches the rest through
+ * their factories), and `inquiry`, the slot R25 registers with.
+ * @typedef {Object} RunProductionsDepsInput
+ * @property {RecordStorage | undefined} [storage]
+ * @property {RecordCore | undefined} [record]
+ * @property {Membership | undefined} [membership]
+ * @property {Content | undefined} [content]
+ * @property {ConnectionsUsed | undefined} [connections]
+ * @property {AiRuns | undefined} [aiRuns]
+ * @property {Strength | undefined} [strength]
+ * @property {Citation | undefined} [citation]
+ * @property {BasisVersionsUsed | undefined} [basisVersions]
+ * @property {ExtractionUsed | null | undefined} [extraction]
+ * @property {Steps | null | undefined} [steps]
+ * @property {AiAccounts | null | undefined} [aiAccounts]
+ * @property {LegEarningUsed | null | undefined} [legEarning]
+ * @property {{onMachinePassage: (module: unknown, fn: unknown) => unknown} | undefined} [inquiry]
+ * @property {(() => number) | null | undefined} [now]
+ */
+/**
+ * A refusal this module answers or relays (R1, R3, R10, R13, R21-R25): `ok` false, its wire `code` (also `reason`), its
+ * row's `check` and `translation` where the code has a row (R13), the sentence `detail`, and the fields it names.
+ * A provider's refusal relayed unchanged keeps its own fields (R3, R11, R21, R22, R26).
+ * @typedef {{ok: false, reason?: unknown, code?: unknown, check?: unknown, translation?: unknown, detail?: unknown, readonly [field: string]: unknown}} ProductionRefusal
+ */
+/** A refusal a verbatim resubmit answers (R2): the stored refusal and the call's own fields.
+ *  @typedef {ProductionRefusal & {repeated: boolean, evaluated: boolean, wrote: false, repeats?: number, first_refused_at?: unknown}} SuggestRefused */
+/** A leg as a suggestion submits it (R3, R9): every member read guarded.
+ *  @typedef {{readonly target?: unknown, readonly role?: unknown, readonly ground?: unknown, readonly grade?: unknown, readonly grade_axis?: unknown, readonly grade_source?: unknown, readonly note?: unknown, readonly date?: unknown, readonly extent_capture?: unknown, readonly [field: string]: unknown}} SubmittedLeg */
+/** A ground as a suggestion submits it (R3): every member read guarded; `asserted_by` is stamped, never believed.
+ *  @typedef {{readonly ground?: unknown, readonly statement?: unknown, readonly asserted_by?: unknown, readonly [field: string]: unknown}} SubmittedGround */
+/**
+ * A suggestion's arguments (R1-R9): the body's fields and the control plane's stamps (`author`, `viewer`, `caller`;
+ * R8). Every member is read guarded; the member-only fields (`SUGGEST_UNWRITABLE_FIELDS`) are refused when set (R3).
+ * `grounds` and `legs` are lists; anything else is none.
+ * @typedef {{readonly target?: unknown, readonly kind?: unknown, readonly run?: unknown, readonly name?: unknown,
+ *   readonly description?: unknown, readonly claim?: unknown, readonly relationship?: unknown, readonly derived_from?: unknown,
+ *   readonly level?: unknown, readonly observed_at?: unknown, readonly grounds?: Array<SubmittedGround | null | undefined> | null | undefined,
+ *   readonly legs?: Array<SubmittedLeg | null | undefined> | null | undefined, readonly author?: unknown, readonly viewer?: unknown,
+ *   readonly caller?: unknown, readonly [field: string]: unknown}} SuggestArgs
+ */
+/**
+ * A suggestion written (R4, R5): the version read back from the record (`record`), the pair and the trace computed
+ * over this submission (`derived`) and what is true of this call (`call`), each field labelled by its group in
+ * `fields_of`. What the read-back holds is basis-versions' (its R38).
+ * @typedef {Object} SuggestWritten
+ * @property {true} ok @property {SqlValue | undefined} target @property {unknown} version @property {unknown} kind @property {unknown} run
+ * @property {unknown} state @property {unknown} author @property {unknown} at @property {unknown} legs @property {unknown} count
+ * @property {unknown} grounds @property {number | null} ground_count @property {unknown} composition
+ * @property {unknown} bundleSha @property {unknown} rowVersion
+ * @property {{[axis: string]: unknown}} pair the strength pair per axis (DEC-21, DEC-44)
+ * @property {unknown[]} shared_origins @property {boolean} origins_complete
+ * @property {"single"} weight @property {number} limit @property {boolean} truncated @property {number} origin_limit
+ * @property {true} evaluated @property {false} repeated @property {true} wrote @property {boolean} read_back
+ * @property {{[field: string]: string}} fields_of @property {"record" | "unread"} composition_of
+ * @property {unknown} composition_grades
+ */
+/** `op=suggest`'s answer (R1-R5). @typedef {ProductionRefusal | SuggestRefused | SuggestWritten} SuggestAnswer */
+/** The held document a production reads, or the refusal (R10, R24). @typedef {{bundle: Row, sha: string, refusal?: undefined} | {refusal: ProductionRefusal}} HeldDocument */
+/** The text a quote is checked against and the record's own ceiling for its capture (R21; extraction R42).
+ *  @typedef {{text: unknown, ceiling: string | null | undefined}} QuoteText */
+/** A run's bound after a production (R11, R24). @typedef {{bound: string, allowed: number, consumed: number}} BoundAfter */
+/** A mint `content` refused, carried whole (R11). @typedef {{code: unknown, check: unknown, detail: unknown}} MintRefused */
+/** One proposed reading as `extractPropose` answers it (R11).
+ *  @typedef {{id: string, ref: string, earned: string | null, earned_because: string, content_id: string | null, position: ReadingPosition | null, quote: string | null, verified_quote: boolean, check: QuoteFigure[], mint_refused?: MintRefused}} ProposedOut */
+/** One proposed connection as `extractPropose` answers it (R21).
+ *  @typedef {{id: string, to_kind: string, to: string, role: string | null, how: unknown, grounds: string, quote: string, position: ReadingPosition, verified_quote: boolean, check: QuoteFigure[], earned: string | null, earned_because: string, says: string}} ConnectionOut */
+/**
+ * `op=extractpropose`'s arguments (R10, R11, R21): the body's, with the control plane's stamps (`proposedBy`, `viewer`,
+ * `caller`; R8). Every member is read guarded.
+ * @typedef {Object} ExtractProposeArgs
+ * @property {unknown} [run] @property {unknown} [bundleId] @property {unknown} [fn] @property {unknown} [version]
+ * @property {unknown} [cap] @property {Array<ProposedRef | null | undefined> | null | undefined} [refs] the proposed references
+ * @property {Array<ProposedConnection | null | undefined> | null | undefined} [connections] the proposed connections (R21) @property {unknown} [step]
+ * @property {unknown} [proposedBy] @property {unknown} [viewer] @property {unknown} [caller]
+ * @property {string | null} [at] the instant the proposals are recorded at; absent is now (content R12's mint instant)
+ */
+/**
+ * `op=extractpropose`'s answer when written (R11, R21).
+ * @typedef {{ok: true, run: string, bundle_id: string, capture_sha: string, fn: unknown, fn_version: string, chain: unknown, cap: string | null, mint: MintLabel, proposed: ProposedOut[], connections: ConnectionOut[], step: string | null, minted: number, bound: BoundAfter | null, says: string}} ExtractProposed
+ */
+/** A proposed connection as a run hands it (R21): every member read guarded; `grade` and `earned` are refused.
+ *  @typedef {{readonly to_kind?: unknown, readonly to?: unknown, readonly role?: unknown, readonly how?: unknown, readonly quote?: unknown, readonly source?: unknown, readonly ref?: unknown, readonly key?: unknown, readonly name?: unknown, readonly date?: unknown, readonly grade?: unknown, readonly earned?: unknown}} ProposedConnection */
+/** A proposed connection that passed R21's checks: its kind and target, its quote, its place and how its link is
+ *  established. @typedef {{kind: string, to: string, quote: string, pos: ReadingPosition, link: ConnectionLink, source: unknown, how: unknown, role: unknown}} CheckedConnection */
+/** A proposed reading checked and graded, before it is written (R11).
+ *  @typedef {{ref: string, refKind: string | null, refKey: string | null, label: string | null, grade: string | null, why: string, pos: ReadingPosition | null, quote: string | null, verified: boolean, figures: QuoteFigure[], mint_refused?: MintRefused}} PassageRow */
+/** A proposed connection checked and graded, before it is written (R21).
+ *  @typedef {{id: string, kind: string, to: string, role: string | null, how: unknown, grounds: string, quote: string, pos: ReadingPosition, verified: boolean, figures: QuoteFigure[], earned: string | null, why: string}} LinkRow */
+/** `op=extractproposals`' arguments (R12). @typedef {{run?: unknown, bundleId?: unknown, viewer?: unknown, limit?: unknown}} ExtractProposalsArgs */
+/**
+ * `op=extractproposals`' answer (R12): the proposals and connections in scope the viewer may see, and the ratio.
+ * @typedef {{ok: true, scope: {run: string | null, bundle_id: string | null, documents: number, documents_capped: boolean}, count: number, limit: number, truncated: boolean, proposals: ProposalListed[], connections: ConnectionListed[], connections_truncated: boolean, instrument: MintRatio}} ExtractProposalsListed
+ */
+/** One proposal as R12 lists it; its columns are this module's own rows.
+ *  @typedef {{id: SqlValue | undefined, run: SqlValue | undefined, bundle_id: SqlValue | undefined, capture_sha: SqlValue | undefined, ref: SqlValue | undefined, ref_kind: SqlValue | undefined, ref_key: SqlValue | undefined, label: SqlValue | undefined, basis: {fn: SqlValue | undefined, version: SqlValue | undefined, chain: unknown, says: string}, cap: SqlValue | undefined, earned: SqlValue | undefined, earned_because: SqlValue, position: ReadingPosition | null, quote: SqlValue, verified_quote: boolean, check: unknown, step: SqlValue, content_id: SqlValue | undefined, mint: MintLabel, at: SqlValue | undefined, says: string}} ProposalListed */
+/** One proposed connection as R12 lists it (R21).
+ *  @typedef {{id: SqlValue | undefined, run: SqlValue | undefined, bundle_id: SqlValue | undefined, capture_sha: SqlValue | undefined, to_kind: SqlValue | undefined, to: SqlValue | undefined, role: SqlValue | undefined, how: SqlValue | undefined, grounds: SqlValue | undefined, quote: SqlValue | undefined, position: ReadingPosition | null, verified_quote: boolean, check: unknown, earned: SqlValue | undefined, earned_because: SqlValue | undefined, step: SqlValue | undefined, mint: MintLabel, at: SqlValue | undefined, says: string}} ConnectionListed */
+/** `op=readpages`' arguments (R24). @typedef {{run?: unknown, bundleId?: unknown, from?: unknown, viewer?: unknown, caller?: unknown, at?: unknown}} ReadPagesArgs */
+/** One page of a slice (R24): the page and whether reading it was charged to the bound.
+ *  @typedef {ReadingPage & {charged: boolean}} SlicePage */
+/**
+ * `op=readpages`' answer when read (R24).
+ * @typedef {{ok: true, run: string, bundle_id: string, capture_sha: string, from: number, pages: SlicePage[], read_to: number, page_count: number, index_state: unknown, next_from: number | null, stopped: string | null, charged: number, read_in_run: {pages: number, as_far_as: number}, bound: BoundAfter | null, says: string}} PagesRead
+ */
+/** `op=proposalaccept`'s arguments (R22). @typedef {{proposal?: unknown, form?: unknown, edit?: unknown, by?: unknown, viewer?: unknown, at?: unknown}} ProposalAcceptArgs */
+/** The record of an accepting act (record-grammar R52). @typedef {Readonly<{proposal: string, form: string, by: string, at: string, kind: string}>} AcceptanceRecord */
+/**
+ * `op=proposalaccept`'s answer when recorded (R22).
+ * @typedef {{ok: true, acceptance: AcceptanceRecord, meaning: string, meaning_of: "proposal" | "member", content_id?: SqlValue, to_kind?: SqlValue | undefined, to?: SqlValue | undefined, set_aside: boolean, says: string}} ProposalAccepted
+ */
+/** Whether a member took a proposal up (R22). @typedef {{accepted: boolean, form: SqlValue | null | undefined, at: SqlValue | null | undefined}} AcceptedFor */
+/** How often each kind of proposal was taken up in each form (R22). @typedef {{ok: true, scope: "group", counts: {[kind: string]: {[form: string]: number}}}} AcceptanceCounts */
+/** One leg R25's read refuses. @typedef {{ord: unknown, target: string | null, content_id: SqlValue | null | undefined, proposals: Array<SqlValue | undefined>, unread?: true}} LegRefused */
+/** A leg R25's read judges: every member read guarded (content's `legContentId` and `citationExtent` read it whole).
+ *  @typedef {{readonly ord?: unknown, readonly target?: unknown, readonly extent_capture?: unknown, readonly [field: string]: unknown}} PassageLeg */
+/** A sentence of a bearing note as a run hands it (R23): every member read guarded.
+ *  @typedef {{readonly text?: unknown, readonly quote?: unknown, readonly source?: unknown}} SentenceGiven */
+/** `bearingNote`'s arguments (R23). @typedef {{capture?: unknown, question?: unknown, run?: unknown, sentences?: Array<SentenceGiven | null | undefined> | null | undefined, viewer?: unknown, caller?: unknown, at?: unknown}} BearingNoteArgs */
+/** One sentence a note keeps (R23). @typedef {{text: string, quote: unknown, position: ReadingPosition | null, check: QuoteFigure[]}} KeptSentence */
+/** One sentence a note leaves out, and why (R23). @typedef {{index: number, why: string}} LeftOut */
+/**
+ * `op=bearingnote`'s answer when kept (R23).
+ * @typedef {{ok: true, note: {id: string, capture_sha: string, bundle_id: SqlValue | undefined, question: string, run: string | null, sentences: KeptSentence[], at: unknown}, kept: number, left_out: LeftOut[], says: string}} BearingNoteKept
+ */
+/** `op=bearingnotes`' arguments (R23). @typedef {{bundleId?: unknown, question?: unknown, viewer?: unknown}} BearingNotesArgs */
+/** One note as `bearingNotes` reads it (R23).
+ *  @typedef {{id: SqlValue | undefined, capture_sha: SqlValue | undefined, question: SqlValue | undefined, run: SqlValue | undefined, sentences: unknown, left_out: SqlValue | undefined, mint: MintLabel, at: SqlValue | undefined, says: string}} NoteRead */
+/** `op=bearingnotes`' answer (R23). @typedef {{ok: true, bundle_id: string, truncated: boolean, notes: NoteRead[]}} BearingNotesRead */
+/** One candidate as R14 lists it.
+ *  @typedef {{run: string | null, ref: string | null, label: string | null, position: ReadingPosition | null, content_id: string | null, proposed_by: string | null, mint: MintLabel}} Candidate */
+/** R14's answer. @typedef {{truncated: boolean, rows: Candidate[]}} Candidates */
+/** membership's `hiddenBundles` (`{sql, args}`), the bundles a count leaves out (R20). @typedef {{readonly sql: string, readonly args: readonly unknown[]}} HiddenBundles */
+/** The op handlers the control plane routes to (K3). @typedef {{[op: string]: () => unknown}} RunProductionsOps */
+/**
+ * What a suggestion will hold, as basis-versions' `versionAsWritten` composes it (its R5): the version, its grounds and
+ * its legs, each member as composed.
+ * @typedef {{version: SuggestedVersion, grounds: ReadonlyArray<SuggestedGround>, legs: ReadonlyArray<SuggestedLeg>}} SuggestionParts
+ */
+/** A version row as the document will hold it. @typedef {{readonly name: FrontValue, readonly kind: FrontValue, readonly description: FrontValue, readonly claim: FrontValue, readonly relationship: FrontValue, readonly derived_from: FrontValue, readonly run: FrontValue, readonly author: FrontValue, readonly at: FrontValue}} SuggestedVersion */
+/** A ground row as the document will hold it. @typedef {{readonly ground: FrontValue, readonly asserted_by: FrontValue, readonly at: FrontValue, readonly statement: FrontValue}} SuggestedGround */
+/** A leg row as the document will hold it; `extent_kind` absent on a leg that carries its edition instead.
+ *  @typedef {{readonly target: FrontValue, readonly role: FrontValue, readonly ground: FrontValue, readonly grade: FrontValue, readonly grade_axis: FrontValue, readonly grade_source: FrontValue, readonly note: FrontValue, readonly date: FrontValue, readonly extent_kind?: FrontValue, readonly extent_capture?: FrontValue}} SuggestedLeg */
+/**
+ * The candidate as a question's frontmatter holds its versions (basis-versions' R5 shape): each row's fields as the
+ * parts give them, a leg's `extent_kind` undefined where the part has none.
+ * @typedef {{id: string, basis_versions: Array<{[field: string]: FrontValue}>, basis_version_grounds: Array<{[field: string]: FrontValue}>, basis_version_legs: Array<{[field: string]: FrontValue | undefined}>}} SuggestionFrontmatter
+ */
+
+
 export { SUGGEST_CHECKS, EXTRACT_PROPOSE_CHECKS, SUGGEST_KINDS, SUGGEST_LEVELS, SUGGEST_CHECK_KEYS,
          EXTRACT_PROPOSE_CHECK_KEYS, ROWLESS_CODES } from "./checks.mjs";
 export { RUN_PRODUCTIONS_SCHEMA, RUN_PRODUCTIONS_TABLES, runProductionsOwns, migrateRunProductions, passageProposalId }
@@ -56,14 +262,17 @@ export const RUN_PRODUCTIONS_MODULE = "run-productions";
 export const SUGGEST_LEGS_MAX = 120;
 /** The independence trace's origin limit (strength R12, R27): `strength`'s, re-exported as R5's `origin_limit`; the
  *  trace's own `limit` wins where it gives one. */
+/** @type {number} */
 export const SUGGEST_ORIGIN_MAX = ORIGIN_LIMIT;
 /** C-27.16's second bound: basis-versions' read maximum (its R9). A question holding more versions than a comparison
  *  reads cannot be said to hold none the same in substance. */
 export const SUGGEST_VERSIONS_MAX = 1000;
 /** The fields only a member's act writes (R3, C-27.13; D-271 adds the two affirmations). */
+/** @type {readonly string[]} */
 export const SUGGEST_UNWRITABLE_FIELDS = Object.freeze(["state", "hidden", "state_by", "state_at", "state_reason", "at",
                                                         "affirmed_parts", "affirmed"]);
 /** The three axes strength answers (strength's Terms), never composed into one value (DEC-21, DEC-44). */
+/** @type {readonly string[]} */
 export const PAIR_AXES = Object.freeze([...STRENGTH_AXES]);
 
 /** R12's bounds. */
@@ -82,20 +291,41 @@ export const BEARING_NOTE_SAYS = localize("run-productions.index.bearing_note_sa
 /** R24: on every slice a run reads. */
 export const READ_PAGES_SAYS = localize("run-productions.index.read_pages_says", "the text the record holds for these pages, read by a run a few pages at a time within its pages bound");
 
-const safeJson = (s) => { try { return s == null ? null : JSON.parse(s); } catch { return null; } };
+/** A family's row for a code this module mints; a code with no row fails as reading its row does (R13).
+ *  @param {CheckRows} family @param {string} code @returns {CheckRow} */
+const rowOf = (family, code) => {
+  const row = family[code];
+  if (!row) throw new TypeError(`Cannot read properties of undefined (reading 'check')`);
+  return row;
+};
+/** A TEXT column of this module's own tables, decoded where it is read back (R2): SQLite hands its text, or null.
+ *  @param {SqlValue | undefined} v @returns {string | null | undefined} */
+const textColumn = (v) => /** @type {string | null | undefined} */ (v);
+/** @param {unknown} s @returns {unknown} */
+const safeJson = (s) => { try { return s == null ? null : JSON.parse(String(s)); } catch { return null; } };
 const HEX64 = /^[0-9a-f]{64}$/;
 const ENTITY_ID = idPattern("ENT");
+/** The record's entity id pattern; read as the module reads it at every use. @returns {RegExp} */
+const entityIdPattern = () => {
+  if (!ENTITY_ID) throw new TypeError(`Cannot read properties of null (reading 'test')`);
+  return ENTITY_ID;
+};
 /** R21 (K2502): the mode of an exploring run (question-explorer R13), which proposes while reading for its step. */
 const EXPLORING_RUN_MODE = "investigate";
 /** R24: the run's reading bound, run-rules' (its R26), read by key. */
 const PAGES_BOUND = Object.prototype.hasOwnProperty.call(RUN_BOUNDS, "pages") ? "pages" : null;
+/** @param {unknown} v @returns {string | null} */
 const nonBlank = (v) => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
-/** R21: a proposed connection's name, 'prc:' and the SHA-256 of what makes it one connection under a run. */
+/** R21: a proposed connection's name, 'prc:' and the SHA-256 of what makes it one connection under a run.
+ *  @param {unknown} run @param {unknown} captureSha @param {unknown} kind @param {unknown} to @param {unknown} quote
+ *  @param {unknown} pos @returns {string} */
 const connectionProposalId = (run, captureSha, kind, to, quote, pos) =>
   `prc:${sha256HexSync(canonicalJson(["connection", run, captureSha, kind, to, quote, pos]))}`;
 
 /** The per-arm fields of a reading position without kind and ref, which is exactly the shape a content extent takes:
  *  one function, because the two are one vocabulary (IC-1) seen from two tables. */
+/* Its kinds are left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"): stated, a pdf
+   page's `rect: null` would not stand in for content's `Extent` (`rect?: unknown[]`) at the mint, which accepts it. */
 export function posFields(pos) {
   const { kind, ref, ...rest } = pos;
   return rest;
@@ -106,6 +336,9 @@ export function posFields(pos) {
  *
  *  The candidate as a frontmatter object, so its canonical composition is basis-versions' one composer's (its R5)
  *  over exactly the shape the document will hold, never a second composer. */
+/* Its kinds are left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"): stated, a leg's
+   absent `extent_kind` (undefined in the row) would not stand in for basis-version-grammar's `versionsIn` domain
+   (`FrontValue`), which reads it. */
 export function suggestionFrontmatter(id, p) {
   const name = p.version.name;
   return {
@@ -127,6 +360,7 @@ export function suggestionFrontmatter(id, p) {
  *  A name is how a reading is addressed and `derived_from` where it came from; when it was recorded (field 3 of a
  *  ground row, D-231) is not a thing it says. The composition escapes tabs inside values, so a real tab splits
  *  fields exactly. */
+/** @param {unknown} composition a canonical composition, read as its text @returns {string} */
 export function substanceOf(composition) {
   return String(composition).split("\n")
     .filter((ln) => !/^name\t/.test(ln) && !/^derived_from\t/.test(ln))
@@ -134,11 +368,34 @@ export function substanceOf(composition) {
     .join("\n");
 }
 
+/** R20's tables and the column naming the bundle each row is about, by figure. Frozen.
+ *  @type {{readonly [key: string]: readonly [string, string]}} */
+const COUNTED = { proposedReadings: ["proposed_readings", "bundle_id"], suggestRefusals: ["suggest_refusals", "target"] };
+Object.freeze(COUNTED);
+
 export class RunProductions {
+  /** @type {RecordStorage} */ storage;
+  /** @type {SqlHandle} */ sql;
+  /** @type {RecordCore} */ record;
+  /** @type {Membership} */ membership;
+  /** @type {Content} */ content;
+  /** @type {ConnectionsUsed} */ connections;
+  /** @type {AiRuns} */ aiRuns;
+  /** @type {Strength} */ strength;
+  /** @type {Citation} */ citation;
+  /** @type {BasisVersionsUsed} */ basisVersions;
+  /** @type {ExtractionUsed | null} */ extraction;
+  /** @type {Steps | null} */ steps;
+  /** @type {AiAccounts | null} */ aiAccounts;
+  /** @type {LegEarningUsed | null} */ legEarning;
+  /** @type {() => number} */ now;
+
+  /** @param {RunProductionsDeps} deps */
   constructor({ storage, record, membership, content, connections, aiRuns, strength, citation, basisVersions,
                 extraction = null, steps = null, aiAccounts = null, legEarning = null, now = null }) {
     this.storage = storage;
-    this.sql = storage.sql;
+    /* The storage's SQL (record-core R39), whose tables this module's are: its own channel, read as the handle it is. */
+    this.sql = /** @type {SqlHandle} */ (storage.sql);
     this.record = record;
     this.membership = membership;
     this.content = content;
@@ -157,10 +414,19 @@ export class RunProductions {
     this.now = typeof now === "function" ? now : () => Date.now();
   }
 
+  /** @param {string} q @param {...unknown} a @returns {Row[]} */
   #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
-  #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
+  /** @param {string} q @param {...unknown} a @returns {Row | null} */
+  #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] ?? null : null; }
 
-  /** The module's tables (R2, R11, R17). */
+  /** A provider an act needs that this instance was built without fails the act as calling it does.
+   *  @template T @param {T | null} dep @param {string} name @returns {T} */
+  #held(dep, name) {
+    if (dep === null) throw new TypeError(`Cannot read properties of null (reading '${name}')`);
+    return dep;
+  }
+
+  /** The module's tables (R2, R11, R17). @returns {void} */
   migrate() { migrateRunProductions(this.sql); }
 
   /* ==================================================================== *
@@ -175,13 +441,17 @@ export class RunProductions {
    * ==================================================================== */
 
   /** op=suggest — the investigative session's ONE write (R1–R9). `author`, `viewer` and `caller` are the control
-   *  plane's stamps (R8). */
+   *  plane's stamps (R8).
+   *  @param {SuggestArgs | null} [a] @returns {SuggestAnswer} */
   suggest(a = {}) {
+    /** @type {SuggestArgs} */
     const args = a || {};
+    /** @param {string} code @param {string} detail @param {{readonly [field: string]: unknown}} [extra] @returns {ProductionRefusal} */
     const refusal = (code, detail, extra) => {
-      const row = SUGGEST_CHECKS[code];
+      const row = rowOf(SUGGEST_CHECKS, code);
       return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...(extra || {}) };
     };
+    /** @param {unknown} x @returns {string | null} */
     const str = (x) => (typeof x === "string" && x.trim() !== "" ? x.trim() : null);
     const viewer = args.viewer ?? null;
 
@@ -194,7 +464,7 @@ export class RunProductions {
       return refusal("SUGGEST_NO_TARGET",
         "a suggestion is a reading of ONE question's evidence: pass target=<INQ-…>. There is no "
         + "default question and there must not be one.");
-    if (normalizeType(OBJECT_TYPES[target.split("-")[0]]) !== "inquiry")
+    if (normalizeType(OBJECT_TYPES[target.split("-")[0] ?? ""]) !== "inquiry")
       return refusal("SUGGEST_NOT_AN_INQUIRY",
         `${target.slice(0, 60)} is not an inquiry, so there is nothing under it for a version to be a `
         + `version of.`, { target });
@@ -261,19 +531,22 @@ export class RunProductions {
     if (!liveMd || liveMd.content === null)
       return refusal("SUGGEST_NO_DOCUMENT",
         "this question has no readable file, so no reading can be added to it.", { target });
-    const fm0 = parseFrontmatter(liveMd.content).data || {};
+    const fm0 = parseFrontmatter(String(liveMd.content)).data || {};
+    /** @type {ReadonlyArray<unknown>} */
     const existing = Array.isArray(fm0.basis_versions) ? fm0.basis_versions : [];
+    /** A held version's name, as the frontmatter holds it. @param {unknown} r @returns {string} */
+    const heldName = (r) => (r && typeof r === "object" && "name" in r ? String(r.name ?? "").trim() : "");
 
     /* §6 rule 2, COMPARED AS WRITTEN (REC-75, D-234): the held names went through the grammar's escape at their
        write, so the caller's name is compared after it too, or a name the escape folds would pass here and be
        refused at the promotion in another family's words. */
     const name = String(args.name ?? "").trim();
     const nameWritten = versionAsWritten({ name }).version.name;
-    if (existing.some((r) => r && typeof r === "object" && String(r.name ?? "").trim() === nameWritten))
+    if (existing.some((r) => r && typeof r === "object" && heldName(r) === nameWritten))
       return refusal("SUGGEST_NAME_TAKEN",
         `'${name.slice(0, 60)}' already names a reading of ${target}. §6 rule 2: a version name is `
         + `unique WITHIN its inquiry, and derived_from reads by name.`,
-        { target, name, known: existing.map((r) => String(r?.name ?? "").trim()).filter(Boolean).slice(0, 20) });
+        { target, name, known: existing.map((r) => heldName(r)).filter(Boolean).slice(0, 20) });
 
     const legsIn = Array.isArray(args.legs) ? args.legs : [];
     if (legsIn.length > SUGGEST_LEGS_MAX)
@@ -327,11 +600,13 @@ export class RunProductions {
       this.sql.exec(
         `UPDATE suggest_refusals SET repeats = repeats + 1, last_at = ? WHERE target=? AND base_sha=? AND submission=?`,
         nowIso, target, b.bundle_sha, submission);
-      const stored = JSON.parse(prior.payload);
+      /* R2's memo, this module's own row, decoded where it is read back. */
+      const stored = /** @type {ProductionRefusal} */ (JSON.parse(String(prior.payload)));
       return { ...stored, repeated: true, evaluated: false, wrote: false,
-               repeats: prior.repeats + 1, first_refused_at: prior.first_at };
+               repeats: Number(prior.repeats) + 1, first_refused_at: prior.first_at };
     }
     /* One helper, so every refusal below is stored by the SAME path it is returned by (R3's last sentence). */
+    /** @param {ProductionRefusal} r @returns {SuggestRefused} */
     const remember = (r) => {
       this.sql.exec(
         `INSERT INTO suggest_refusals (target, submission, base_sha, code, payload, first_at, last_at, repeats)
@@ -379,18 +654,22 @@ export class RunProductions {
         { target, name, legs: legsIn.length, branches: declared.length }));
 
     /* C-27.12 — NO BOILERPLATE: the placeholder defect at machine scale, held to basis-versions' one predicate. */
+    /** @type {string[]} */
     const filler = [];
+    const descriptionGiven = str(args.description), claimGiven = str(args.claim);
     if (isBoilerplate(args.description)) filler.push("description");
     if (args.claim !== undefined && args.claim !== null && args.claim !== ""
         && isBoilerplate(args.claim)) filler.push("claim");
-    if (str(args.description) && str(args.claim)
-        && str(args.description).toLowerCase() === str(args.claim).toLowerCase()) filler.push(word("run-productions.claim_repeats_description"));
+    if (descriptionGiven && claimGiven
+        && descriptionGiven.toLowerCase() === claimGiven.toLowerCase()) filler.push(word("run-productions.claim_repeats_description"));
     for (const g of groundsIn)
       if (g && g.statement !== undefined && g.statement !== null && g.statement !== ""
           && isBoilerplate(g.statement)) filler.push(word("run-productions.statement", { ground: String(String(g.ground).slice(0, 40)) }));
-    for (let i = 0; i < legsIn.length; i++)
-      if (legsIn[i] && legsIn[i].note !== undefined && legsIn[i].note !== null && legsIn[i].note !== ""
-          && isBoilerplate(legsIn[i].note)) filler.push(word("run-productions.note_leg", { n: String(i) }));
+    for (let i = 0; i < legsIn.length; i++) {
+      const leg = legsIn[i];
+      if (leg && leg.note !== undefined && leg.note !== null && leg.note !== ""
+          && isBoilerplate(leg.note)) filler.push(word("run-productions.note_leg", { n: String(i) }));
+    }
     if (filler.length)
       return remember(refusal("SUGGEST_BOILERPLATE",
         `${filler.join(", ")} carries filler rather than an account of anything. §6 rule 1 holds a `
@@ -404,7 +683,9 @@ export class RunProductions {
        R9 (D-595) adds a fourth for a document leg: the capture it rests on. A capture the leg names must be one the
        record holds for that document (`content.captureFor`'s authored arm); a leg naming none rests on the capture the
        record presents for it now, and a leg on a question rests on none. */
+    /** @type {Array<{ord: number, target: string | null, why: string}>} */
     const unreachable = [];
+    /** @type {Array<string | null>} */
     const pins = [];
     for (let i = 0; i < legsIn.length; i++) {
       const t = str(legsIn[i]?.target);
@@ -439,7 +720,9 @@ export class RunProductions {
       grade: l?.grade ?? null, grade_axis: l?.grade_axis ?? null, grade_source: l?.grade_source ?? null,
       ground: str(l?.ground) ?? null }));
     const { pair, error: pairError } = this.strength.candidatePair({ inquiry: target, legs: candidateLegs });
+    /** @type {readonly unknown[]} */
     const legal = ["graded", "unrated", "undetermined"];
+    /** @param {{state?: unknown, grade?: unknown, weakest?: unknown} | null | undefined} x @returns {boolean} */
     const axisBad = (x) => !x || !legal.includes(x.state) || (x.state === "graded" && (x.grade == null || !x.weakest));
     const usedLabels = [...new Set(candidateLegs.map((l) => l.ground).filter(Boolean))].sort();
     const declaredLabels = [...new Set(declared)].sort();
@@ -558,7 +841,7 @@ export class RunProductions {
      * a reader finds the recomputed trace). `call`: true of this act. `fields_of` is computed from the groups, never
      * typed, so no field reaches the answer without saying where its bytes came from. */
     const readBack = this.basisVersions.basisVersions({ id: target, limit: SUGGEST_VERSIONS_MAX, viewer });
-    const recorded = (readBack && Array.isArray(readBack.versions)
+    const recorded = (readBack && "versions" in readBack && Array.isArray(readBack.versions)
       ? readBack.versions.find((v) => v && v.name === persisted.version.name) : null) || null;
     const fromRecord = {
       target: b.bundle_id,
@@ -576,17 +859,21 @@ export class RunProductions {
       bundleSha: promoted.bundleSha, rowVersion: promoted.rowVersion,
     };
     const derived = {
-      pair: Object.fromEntries(PAIR_AXES.map((x) => [x, pair[x]])),
+      pair: Object.fromEntries(PAIR_AXES.map((x) => [x, pair?.[x]])),
       shared_origins: shared, origins_complete: originsComplete,
     };
+    /** @type {{ok: true, weight: "single", limit: number, truncated: boolean, origin_limit: number, evaluated: true, repeated: false, wrote: true, read_back: boolean}} */
     const call = {
       ok: true, weight: "single",
       limit: SUGGEST_LEGS_MAX, truncated: recorded ? recorded.legs_complete === false : false,
       origin_limit: originLimit,
       evaluated: true, repeated: false, wrote: true, read_back: !!recorded,
     };
+    /** @type {{[field: string]: string}} */
     const fields_of = { fields_of: "label", composition_of: "label", composition_grades: "label" };
-    for (const [src, group] of [["record", fromRecord], ["derived", derived], ["call", call]])
+    /** @type {Array<[string, object]>} */
+    const groups = [["record", fromRecord], ["derived", derived], ["call", call]];
+    for (const [src, group] of groups)
       for (const k of Object.keys(group)) fields_of[k] = src;
     return {
       ...fromRecord, ...derived, ...call, fields_of,
@@ -603,21 +890,19 @@ export class RunProductions {
    * thing is the proposed reading itself. It does not start a run: a run begins on a member's act (DEC-24 rule 2).
    * ==================================================================== */
 
-  /** C-104's refusal with its row (R13). */
+  /** C-104's refusal with its row (R13).
+   *  @param {string} code @param {string} [detail] @param {{readonly [field: string]: unknown}} [extra] @returns {ProductionRefusal} */
   #refuse(code, detail, extra) {
-    const row = EXTRACT_PROPOSE_CHECKS[code];
+    const row = rowOf(EXTRACT_PROPOSE_CHECKS, code);
     return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...(extra || {}) };
   }
 
   /** THE RUN EVERY PRODUCTION NAMES (R10, R15, R23, R24): sight, then position, then status (REC-165), asked here once
    *  for every op that produces under a run, so each code has one site. An invisible run answers the SAME NO_SUCH_RUN a
-   *  never-minted id gets, but for the id (§7.9). Answers `{run, runId}` or `{refusal}`. */
-  #productionRun({ run, viewer = null, caller = null, act, note, memberMay = false }) {
-    /* R23 (K2482): a note drafted interactively (run-rules R25's draft kind) names no run, and is then a member's own
-       act: `{run: null}` for a member caller, never for a machine or an unstamped one. */
-    const who = nonBlank(caller);
-    if (memberMay && (run === null || run === undefined || run === "") && who && !isMachineIdentity(who))
-      return { run: null, runId: null };
+   *  never-minted id gets, but for the id (§7.9). Answers `{run, runId}` or `{refusal}`.
+   *  A note a member drafts with no run is `bearingNote`'s own arm (R23), asked there before this.
+   *  @param {{run: unknown, viewer?: unknown, caller?: unknown, act: string, note: string}} asked */
+  #productionRun({ run, viewer = null, caller = null, act, note }) {
     /* DEC-49 REGION is-production-run */
     if (typeof run !== "string" || !run.trim())
       return { refusal: this.#refuse("NO_RUN",
@@ -629,9 +914,12 @@ export class RunProductions {
         localize("run-productions.index.no_such_run_is_open", "no run is open under {runId}. A run begins on a MEMBER's act (op=airunopen), naming the subject and the objective — both of which stay the member's (DEC-24 rule 2). The assistant may propose that a run would help; it may not start one", { runId }), { run: runId }) };
     /* END DEC-49 REGION is-production-run */
     const notPrincipal = runPrincipalGate({ caller, principal: r.principal_plane, act });
-    if (notPrincipal)
-      return { refusal: { ok: false, reason: notPrincipal.code, code: notPrincipal.code, check: notPrincipal.check,
-                          translation: notPrincipal.translation, detail: notPrincipal.detail, run: runId, note } };
+    if (notPrincipal) {
+      /** @type {ProductionRefusal} */
+      const relayed = { ok: false, reason: notPrincipal.code, code: notPrincipal.code, check: notPrincipal.check,
+                        translation: notPrincipal.translation, detail: notPrincipal.detail, run: runId, note };
+      return { refusal: relayed };
+    }
     /* DEC-49 REGION is-production-live */
     if (r.status !== "running")
       return { refusal: this.#refuse("RUN_NOT_RUNNING",
@@ -644,7 +932,8 @@ export class RunProductions {
 
   /** THE HELD DOCUMENT A PRODUCTION READS (R10, R24), asked once in content's mint door's words (its R15): NO_TARGET and
    *  NO_SUCH_BUNDLE carry no row (R13, K163) and an absent and an invisible document answer alike. Answers
-   *  `{bundle, sha}` (`bundle` its `bundles` row) or `{refusal}`. */
+   *  `{bundle, sha}` (`bundle` its `bundles` row) or `{refusal}`.
+   *  @param {unknown} bundleId @param {unknown} viewer @returns {HeldDocument} */
   #heldDocument(bundleId, viewer) {
     if (typeof bundleId !== "string" || !bundleId.trim())
       return { refusal: { ok: false, reason: "NO_TARGET", code: "NO_TARGET",
@@ -671,13 +960,17 @@ export class RunProductions {
    *  viewer gate, which `unitsOf` does not ask) and the record's own capture ceiling for the document, ROUTE INCLUDED
    *  (`leg-earning`'s earned capture ceiling: the bytes' route, provenance R25/R26, and the transcription's measured
    *  fidelity, at most B). A ceiling that cannot be read is undetermined (null), never B. No unit holds the place: null,
-   *  and the quote reads unverified. */
+   *  and the quote reads unverified.
+   *  @param {string} sha @param {string} bundleId @returns {(source: unknown) => QuoteText | null} */
   #quoteTextFor(sha, bundleId) {
-    let units = null, ceiling;
+    /** @type {ReadonlyArray<TextUnit | null | undefined> | null} */
+    let units = null;
+    /** @type {string | null | undefined} */
+    let ceiling;
     return (source) => {
       if (ceiling === undefined) {
         try {
-          const e = this.legEarning.earned(null, [bundleId]);
+          const e = this.#held(this.legEarning, "earned").earned(null, [bundleId]);
           const g = e?.earned?.capture?.[bundleId]?.grade;
           ceiling = typeof g === "string" ? g : null;
         } catch { ceiling = null; }
@@ -700,6 +993,7 @@ export class RunProductions {
    *  nothing. A proposal carrying its `quote` is checked byte-exact against the record's text at its place (extraction
    *  R42, D4); a connection is graded by how its link is established. `step`, when named, is the step the run's work
    *  serves: the capture read and each passage minted are tied to it (steps R9's `recordProduct`). */
+  /** @param {ExtractProposeArgs} args @returns {ProductionRefusal | ExtractProposed} */
   extractPropose({ run, bundleId, fn, version, cap = null, refs, connections = null, step = null, proposedBy,
                    viewer = null, at = null, caller = null }) {
     /* DEC-49 REGION is-extract-run */
@@ -764,48 +1058,56 @@ export class RunProductions {
         + `serves, and that is not a step's name, so nothing `
         + `was tied to it`, { step: typeof stepId === "string" ? stepId.slice(0, 80) : null });
     /* END DEC-49 REGION is-extract-step */
-    const textAt = this.#quoteTextFor(sha, bundleId);
+    /* A step that passed `isStepId` is a string; `bundleId` is the held document's name, a string (`#heldDocument`). */
+    const stepName = typeof stepId === "string" ? stepId : null;
+    const documentId = String(bundleId);
+    const textAt = this.#quoteTextFor(sha, documentId);
     /* EVERY PROPOSAL CHECKED BEFORE ANYTHING IS WRITTEN, the batch refused WHOLE on the first bad entry, naming its
        ordinal (extraction R42's own refusal): a partly-written batch would spend the bound on work the caller does not
        know it did. A quote is checked against the record's own text at its place (R21's caller duty, K2463). */
+    /** @type {PassageRow[]} */
     const rows = [];
     for (const [i, e] of list.entries()) {
       const capture = e && typeof e === "object" && typeof e.quote === "string" ? textAt(e.source) : null;
       const bad = checkProposedRef(e, capture);
       if (bad) return { ...bad, at_index: i };
+      /* `checkProposedRef` refuses an entry that is not an object, so `e` is one here. */
       const graded = proposedReadingGrade(e, capture);
-      rows.push({ ref: String(e.ref).trim().slice(0, 400),
-                  refKind: e.refKind == null ? null : String(e.refKind).slice(0, 100),
-                  refKey: e.refKey == null ? null : String(e.refKey).slice(0, 200),
-                  label: e.label == null ? null : String(e.label).slice(0, 400),
-                  grade: graded.grade, why: graded.why, pos: e.source == null ? null : readingSource(e.source),
-                  quote: typeof e.quote === "string" && e.quote !== "" ? e.quote : null,
+      rows.push({ ref: String(e?.ref).trim().slice(0, 400),
+                  refKind: e?.refKind == null ? null : String(e.refKind).slice(0, 100),
+                  refKey: e?.refKey == null ? null : String(e.refKey).slice(0, 200),
+                  label: e?.label == null ? null : String(e.label).slice(0, 400),
+                  grade: graded.grade, why: graded.why, pos: e?.source == null ? null : readingSource(e.source),
+                  quote: typeof e?.quote === "string" && e.quote !== "" ? e.quote : null,
                   verified: graded.verified_quote === true, figures: graded.check || [] });
     }
+    /** @type {LinkRow[]} */
     const linkRows = [];
     if (links.length) {
+      /** @type {ReadonlySet<unknown>} */
       const readerRefs = new Set(this.#rows(`SELECT DISTINCT ref FROM reading_refs WHERE capture_sha=?`, sha)
         .map((x) => x.ref));
       const gate = viewerPredicate(viewer);
-      for (const [i, c] of links.entries()) {
-        const bad = this.#checkConnection(c, i, gate, readerRefs);
-        if (bad) return bad;
-        const pos = readingSource(c.source);
-        const link = connectionLink(c, readerRefs);
+      for (const [i, given] of links.entries()) {
+        const checked = this.#checkConnection(given, i, gate, readerRefs);
+        if (checked.refusal) return checked.refusal;
+        const c = checked.connection;
+        const { pos, link } = c;
         /* THE QUOTE IS CHECKED BY EXTRACTION R42'S ONE BYTE-EXACT RULE, the connection's grounds standing in for what
            the entry names; a quote that is not the capture's text at its place leaves the link UNDETERMINED, stated,
            and never a letter on the machine's say-so. */
         const q = proposedReadingGrade({ ref: "connection", label: link.grounds, quote: c.quote, source: c.source },
                                        textAt(c.source));
         const verified = q.verified_quote === true;
+        /** @type {{A: string, B: string, C: string}} */
         const linkWhy = { A: localize("run-productions.index.link_source_own", "the source's own link"),
           B: localize("run-productions.index.link_shared_identifier", "an identifier the two share"),
           C: c.how === "date" ? localize("run-productions.index.link_date_alone", "a date alone") : localize("run-productions.index.link_name_alone", "a name alone") };
         const why = verified
           ? word("run-productions.earned_link_rests", { letter: String(link.letter), first: String(linkWhy[link.letter]), grounds: String(String(link.grounds).slice(0, 80)) })
           : localize("run-productions.index.earned_undetermined_quote", "earned undetermined: the quote is not the capture's own text at the place given, so how the link is established cannot be read from the record. A letter would be the machine's say-so");
-        linkRows.push({ id: connectionProposalId(runId, sha, c.to_kind, c.to.trim(), c.quote, pos), kind: c.to_kind,
-                        to: c.to.trim(), role: c.to_kind === "person" ? String(c.role).trim().slice(0, 200) : null,
+        linkRows.push({ id: connectionProposalId(runId, sha, c.kind, c.to, c.quote, pos), kind: c.kind,
+                        to: c.to, role: c.kind === "person" ? String(c.role).trim().slice(0, 200) : null,
                         how: c.how, grounds: String(link.grounds).slice(0, 400), quote: c.quote, pos,
                         verified, figures: verified ? q.check : [], earned: verified ? link.letter : null, why });
       }
@@ -825,9 +1127,13 @@ export class RunProductions {
     const when = at || new Date(this.now()).toISOString();
     const by = proposedBy.trim();
     const fnVersion = String(version).trim();
-    const out = [], outLinks = [];
+    /** @type {ProposedOut[]} */
+    const out = [];
+    /** @type {ConnectionOut[]} */
+    const outLinks = [];
     let minted = 0;
-    const done = this.record.transact(() => {
+    const done = this.record.transact(/** @returns {ProductionRefusal | {ok: true}} */ () => {
+      /** @type {string[]} */
       const newlyMinted = [];
       for (const x of rows) {
         let contentId = null;
@@ -835,7 +1141,7 @@ export class RunProductions {
           /* A REFUSED MINT DOES NOT REFUSE THE PROPOSAL: the reading was still read, and "we could not make this
              citable" and "this was never proposed" are different facts. The refusal is carried whole (code, check,
              detail) and never dropped. */
-          const m = this.content.mint({ bundleId, captureSha: sha, extent: { kind: x.pos.kind, ...posFields(x.pos) },
+          const m = this.content.mint({ bundleId: documentId, captureSha: sha, extent: { kind: x.pos.kind, ...posFields(x.pos) },
                                         mintedBy: by, at: when, context: ctx });
           if (m.ok) { contentId = m.content_id; if (m.minted) { minted += 1; newlyMinted.push(contentId); } }
           else x.mint_refused = { code: m.code || m.reason || null, check: m.check || null, detail: m.detail || null };
@@ -871,11 +1177,11 @@ export class RunProductions {
       }
       /* R21: THE STEP THE WORK SERVED (steps R9): the capture read, and each passage this batch made citable. A refusal
          rolls the whole batch back and is relayed as steps answered it. */
-      if (stepId !== null)
+      if (stepName !== null)
         for (const record of [{ kind: "capture", id: sha }, ...newlyMinted.map((id) => ({ kind: "content", id }))]) {
-          const tied = this.steps.recordProduct({ step: stepId, record, by });
+          const tied = this.#held(this.steps, "recordProduct").recordProduct({ step: stepName, record, by });
           if (tied && tied.ok === false)
-            return { ...tied, ok: false, reason: tied.reason ?? tied.code, code: tied.code ?? tied.reason, step: stepId };
+            return { ...tied, ok: false, reason: tied.reason ?? tied.code, code: tied.code ?? tied.reason, step: stepName };
         }
       /* CONSUMED BY WHAT WAS ACTUALLY MINTED, inside the same transaction and only through ai-runs (R18): a batch
          that minted nothing spends nothing. */
@@ -885,55 +1191,61 @@ export class RunProductions {
     });
     if (done && done.ok === false) return done;
     const after = this.aiRuns.boundOf(runId, "mints");
-    return { ok: true, run: runId, bundle_id: bundleId, capture_sha: sha,
+    return { ok: true, run: runId, bundle_id: documentId, capture_sha: sha,
              fn, fn_version: fnVersion, chain: built.chain, cap: built.cap,
              /* THE LABEL IS CONTENT'S OWN SENTENCE (its R16), never composed here. */
              mint: mintLabel(by),
-             proposed: out, connections: outLinks, step: stepId, minted,
+             proposed: out, connections: outLinks, step: stepName, minted,
              bound: after ? { bound: "mints", allowed: Number(after.allowed), consumed: Number(after.consumed) } : null,
              says: EXTRACT_PROPOSALS_SAYS };
   }
 
-  /** R21: one proposed connection, checked; a refusal naming its ordinal, or null. `gate` is the viewer's predicate. */
+  /** R21: one proposed connection, checked; a refusal naming its ordinal, or the connection as checked: its kind and
+   *  target (trimmed), its quote, its place and how its link is established. `gate` is the viewer's predicate.
+   *  @param {ProposedConnection | null | undefined} c @param {number} i @param {ViewerGate} gate
+   *  @param {ReadonlySet<unknown>} readerRefs
+   *  @returns {{refusal: ProductionRefusal, connection?: undefined} | {refusal?: undefined, connection: CheckedConnection}} */
   #checkConnection(c, i, gate, readerRefs) {
     const at_index = i;
     /* DEC-49 REGION is-extract-connection */
     if (!c || typeof c !== "object" || Array.isArray(c))
-      return this.#refuse("CONNECTION_NO_TARGET", `a proposed connection is an object naming what it connects to`, { at_index });
+      return { refusal: this.#refuse("CONNECTION_NO_TARGET", `a proposed connection is an object naming what it connects to`, { at_index }) };
     if (c.grade !== undefined || c.earned !== undefined)
-      return this.#refuse("CONNECTION_GRADE_OFFERED",
+      return { refusal: this.#refuse("CONNECTION_GRADE_OFFERED",
         `this connection offers its own grade. A connection's grade is COMPOSED from how its link is established and `
-        + `never minted by the thing that proposed it (DEC-24 rule 3; AI Roles §3 rule 3)`, { at_index });
+        + `never minted by the thing that proposed it (DEC-24 rule 3; AI Roles §3 rule 3)`, { at_index }) };
     const kind = typeof c.to_kind === "string" ? c.to_kind : "";
     const to = nonBlank(c.to);
     if (!CONNECTION_TARGET_KINDS.includes(kind) || !to)
-      return this.#refuse("CONNECTION_NO_TARGET",
+      return { refusal: this.#refuse("CONNECTION_NO_TARGET",
         `a proposed connection names what it connects to: to_kind one of ${CONNECTION_TARGET_KINDS.join(", ")}, and to`,
-        { at_index, to_kinds: [...CONNECTION_TARGET_KINDS] });
+        { at_index, to_kinds: [...CONNECTION_TARGET_KINDS] }) };
     if (kind === "document" || kind === "question") {
       /* An absent, an invisible and a wrongly typed target answer alike: the viewer's gate is in the statement. */
       const row = this.#one(`SELECT b.object_type FROM bundles b WHERE b.bundle_id=? AND (${gate.sql})`, to, ...gate.args);
       if (!row || normalizeType(row.object_type) !== (kind === "document" ? "information" : "inquiry"))
-        return this.#refuse("CONNECTION_NO_TARGET", `${to.slice(0, 80)} is not a ${kind} that can be read here`,
-                            { at_index, to: to.slice(0, 80) });
-    } else if (!ENTITY_ID.test(to))
-      return this.#refuse("CONNECTION_NO_TARGET",
-        `a ${kind} is named by the record's entity id (ENT-…), and ${to.slice(0, 80)} is not one`, { at_index, to: to.slice(0, 80) });
+        return { refusal: this.#refuse("CONNECTION_NO_TARGET", `${to.slice(0, 80)} is not a ${kind} that can be read here`,
+                            { at_index, to: to.slice(0, 80) }) };
+    } else if (!entityIdPattern().test(to))
+      return { refusal: this.#refuse("CONNECTION_NO_TARGET",
+        `a ${kind} is named by the record's entity id (ENT-…), and ${to.slice(0, 80)} is not one`, { at_index, to: to.slice(0, 80) }) };
     if (kind === "person" && !nonBlank(c.role))
-      return this.#refuse("CONNECTION_PERSON_NO_ROLE",
-        localize("run-productions.index.connection_person_no_role", "a connection to a person is to their part in a public matter (D13), so it names the public role its quote shows"), { at_index });
-    if (typeof c.quote !== "string" || c.quote === "" || readingSource(c.source) == null)
-      return this.#refuse("CONNECTION_NO_QUOTE",
+      return { refusal: this.#refuse("CONNECTION_PERSON_NO_ROLE",
+        localize("run-productions.index.connection_person_no_role", "a connection to a person is to their part in a public matter (D13), so it names the public role its quote shows"), { at_index }) };
+    const pos = readingSource(c.source);
+    if (typeof c.quote !== "string" || c.quote === "" || pos == null)
+      return { refusal: this.#refuse("CONNECTION_NO_QUOTE",
         `a proposed connection carries its exact quote and the readable place it stands (IC-1's element-reference `
-        + `vocabulary)`, { at_index });
-    if (!connectionLink(c, readerRefs))
-      return this.#refuse("CONNECTION_NOT_ESTABLISHED",
+        + `vocabulary)`, { at_index }) };
+    const link = connectionLink(c, readerRefs);
+    if (!link)
+      return { refusal: this.#refuse("CONNECTION_NOT_ESTABLISHED",
         `how: '${String(c.how ?? "").slice(0, 40)}' does not establish this link: source_link names a reference the `
         + `registered readers found in this capture (ref); shared_identifier names an identifier standing in the quote `
         + `(key); name and date name a name or a date standing in the quote. Nothing else grades a connection, and the `
-        + `machine never mints D`, { at_index, hows: Object.keys(CONNECTION_HOW) });
+        + `machine never mints D`, { at_index, hows: Object.keys(CONNECTION_HOW) }) };
     /* END DEC-49 REGION is-extract-connection */
-    return null;
+    return { connection: { kind, to, quote: c.quote, pos, link, source: c.source, how: c.how, role: c.role } };
   }
 
   /** op=extractproposals — WHAT AN EXTRACT RUN PROPOSED, AND THE RATIO (R12; §7.3 (6)). The proposals are listed
@@ -941,17 +1253,21 @@ export class RunProductions {
    *  catches manufacturing. The ratio is over machine-minted CONTENT rows (content's R45 read contract), not over
    *  proposals: §7.3 asks whether the passages a machine marked citable are ever cited. Its documents are the ones this
    *  scope names that the viewer may see, each asked once, so a document the viewer may not see moves neither the list
-   *  nor the ratio (an instrument that moved with them would report their existence). */
+   *  nor the ratio (an instrument that moved with them would report their existence).
+   *  @param {ExtractProposalsArgs} [args] @returns {ProductionRefusal | ExtractProposalsListed} */
   extractProposals({ run = null, bundleId = null, viewer = null, limit = EXTRACT_PROPOSALS_LIMIT_DEFAULT } = {}) {
     const n = Math.max(1, Math.min(EXTRACT_PROPOSALS_LIMIT_MAX, Math.floor(Number(limit)) || EXTRACT_PROPOSALS_LIMIT_DEFAULT));
-    const where = [], args = [];
+    /** @type {string[]} */
+    const where = [];
+    /** @type {string[]} */
+    const args = [];
     const runId = run != null && String(run).trim() ? String(run).trim() : null;
     const bundleArm = bundleId != null && String(bundleId).trim() ? String(bundleId).trim() : null;
     if (runId) { where.push("run = ?"); args.push(runId); }
     if (bundleArm) { where.push("bundle_id = ?"); args.push(bundleArm); }
     /* DEC-49 REGION is-extract-scope */
     if (where.length === 0) {
-      const row = EXTRACT_PROPOSE_CHECKS.EXTRACT_NO_SCOPE;
+      const row = rowOf(EXTRACT_PROPOSE_CHECKS, "EXTRACT_NO_SCOPE");
       return { ok: false, reason: "EXTRACT_NO_SCOPE", code: "EXTRACT_NO_SCOPE", check: row.check,
                translation: row.translation,
                detail: `this read answers about a RUN or about a DOCUMENT. An unscoped listing of every proposal in the `
@@ -983,7 +1299,7 @@ export class RunProductions {
       cap: x.cap, earned: x.earned, earned_because: x.why ?? null,
       position: readingSourceFromColumns(x.pos_kind, x.pos, x.pos_ref),
       quote: x.quote ?? null, verified_quote: !!x.verified, check: safeJson(x.figures) ?? [], step: x.step ?? null,
-      content_id: x.content_id, mint: mintLabel(x.proposed_by), at: x.at,
+      content_id: x.content_id, mint: mintLabel(textColumn(x.proposed_by)), at: x.at,
       /* On every row, not only the machine ones: a key present in one case makes absence carry the meaning. */
       says: EXTRACT_PROPOSAL_ROW_SAYS,
     }));
@@ -998,7 +1314,7 @@ export class RunProductions {
       role: x.role, how: x.how, grounds: x.grounds, quote: x.quote,
       position: readingSourceFromColumns(x.pos_kind, x.pos, x.pos_ref), verified_quote: !!x.verified,
       check: safeJson(x.figures) ?? [], earned: x.earned, earned_because: x.why, step: x.step,
-      mint: mintLabel(x.proposed_by), at: x.at, says: PROPOSED_CONNECTION_SAYS,
+      mint: mintLabel(textColumn(x.proposed_by)), at: x.at, says: PROPOSED_CONNECTION_SAYS,
     }));
     const scopeDocs = docs.slice(0, EXTRACT_RATIO_DOCUMENTS_MAX);
     const marks = scopeDocs.map(() => "?").join(",");
@@ -1031,6 +1347,7 @@ export class RunProductions {
    *  A slice the bound cuts says so and says how far the run read; a run whose bound is spent is refused, saying how
    *  far it read in this document. The text is the record's own (extraction R36's units), asked after the viewer's
    *  gate. A document under a "no AI" material limit is refused whatever the bound (ai-accounts R21, R22). */
+  /** @param {ReadPagesArgs} [args] @returns {ProductionRefusal | PagesRead} */
   readPages({ run, bundleId, from = 0, viewer = null, caller = null, at = null } = {}) {
     const held = this.#productionRun({ run, viewer, caller, act: "reading a document under a run",
                                       note: "a reading names a run its caller holds. Nothing was read" });
@@ -1044,23 +1361,30 @@ export class RunProductions {
     const doc = this.#heldDocument(bundleId, viewer);
     if (doc.refusal) return doc.refusal;
     const { bundle, sha } = doc;
+    /* `bundleId` is the held document's name, a string (`#heldDocument`). */
+    const documentId = String(bundleId);
     /* "NO AI" IS ASKED BEFORE THE BOUND, so a document kept from the AI is refused however much the run may read. The
        refusal is run-rules', relayed whole. */
     /* THE JUDGEMENT IS run-rules' (`checkPagesRead`, R26; B3): the material limits held for this document, the group's
        (ai-accounts R21 `aiKeepAwayState`) and its project's (its R22 `projectsKeptAway`), each read here; one that
        cannot be read, or a read that throws, is held as on, so the read fails closed. */
+    /** @type {Array<{on: boolean | null, uses: string[] | null}>} */
     const limits = [];
-    try { const g = this.aiAccounts.aiKeepAwayState(); limits.push({ on: g.on, uses: g.uses }); }
+    try { const g = this.#held(this.aiAccounts, "aiKeepAwayState").aiKeepAwayState(); limits.push({ on: g.on, uses: g.uses }); }
     catch { limits.push({ on: null, uses: null }); }
     if (bundle.project) {
+      /** @type {readonly unknown[] | null} */
       let kept = null;
-      try { kept = this.aiAccounts.projectsKeptAway({ use: "read" }); } catch { kept = null; }
+      try { kept = this.#held(this.aiAccounts, "projectsKeptAway").projectsKeptAway({ use: "read" }); } catch { kept = null; }
       if (!Array.isArray(kept)) limits.push({ on: null, uses: null });
       else if (kept.includes(bundle.project)) limits.push({ on: true, uses: ["read"] });
     }
     const noAi = checkPagesRead({ limits });
-    if (noAi) return { ...noAi, run: runId, bundle_id: bundleId };
-    let units = [], state = null;
+    if (noAi) return { ...noAi, run: runId, bundle_id: documentId };
+    /** @type {ReadonlyArray<TextUnit | null | undefined>} */
+    let units = [];
+    /** @type {unknown} */
+    let state = null;
     try {
       const u = this.extraction ? this.extraction.unitsOf(sha) : null;
       units = Array.isArray(u?.units) ? u.units : [];
@@ -1085,7 +1409,11 @@ export class RunProductions {
     /* END DEC-49 REGION is-read-door */
     const start = Math.max(0, Math.floor(Number(from)) || 0);
     let left = Number(bound.allowed) - Number(bound.consumed);
-    const slice = [], fresh = [];
+    /** @type {SlicePage[]} */
+    const slice = [];
+    /** @type {number[]} */
+    const fresh = [];
+    /** @type {string | null} */
     let stopped = null;
     for (const p of pages.slice(start, start + READ_PAGES_AT_A_TIME)) {
       const charged = !already.has(p.page);
@@ -1094,7 +1422,7 @@ export class RunProductions {
       slice.push({ ...p, charged });
     }
     const when = at || stampInstant("second", this.now());
-    const done = this.record.transact(() => {
+    const done = this.record.transact(/** @returns {ProductionRefusal | {ok: true}} */ () => {
       for (const page of fresh)
         this.sql.exec(`INSERT OR IGNORE INTO run_pages_read (run, capture_sha, bundle_id, page, at) VALUES (?,?,?,?,?)`,
                       runId, sha, bundleId, page, when);
@@ -1106,7 +1434,7 @@ export class RunProductions {
     for (const page of fresh) already.add(page);
     const after = this.aiRuns.boundOf(runId, PAGES_BOUND);
     const readTo = start + slice.length;
-    return { ok: true, run: runId, bundle_id: bundleId, capture_sha: sha, from: start,
+    return { ok: true, run: runId, bundle_id: documentId, capture_sha: sha, from: start,
              pages: slice, read_to: Math.min(readTo, pages.length), page_count: pages.length, index_state: state,
              next_from: readTo < pages.length ? readTo : null, stopped, charged: fresh.length,
              read_in_run: { pages: already.size, as_far_as: howFar() },
@@ -1116,7 +1444,8 @@ export class RunProductions {
                : READ_PAGES_SAYS };
   }
 
-  /** A proposal by its name, through the viewer's gate on the document it was read from: `{kind, row}` or null. */
+  /** A proposal by its name, through the viewer's gate on the document it was read from: `{kind, row}` or null.
+   *  @param {string} id @param {unknown} viewer @returns {{kind: "passage" | "connection", row: Row} | null} */
   #proposalSeen(id, viewer) {
     const gate = viewerPredicate(viewer);
     const kind = id.startsWith("prp:") ? "passage" : id.startsWith("prc:") ? "connection" : null;
@@ -1132,6 +1461,7 @@ export class RunProductions {
    *  reading, the machine's set aside). One per member per proposal; only then may a leg cite it as hers
    *  (`acceptedFor`). `by` and `viewer` are the control plane's stamps. Who may: a member who may see the document
    *  and the run's context, and, for a run over a project, a joined participant of it (membership R55). */
+  /** @param {ProposalAcceptArgs} [args] @returns {ProductionRefusal | ProposalAccepted} */
   proposalAccept({ proposal, form, edit = null, by, viewer = null, at = null } = {}) {
     const who = nonBlank(by);
     const id = nonBlank(proposal) ?? "";
@@ -1144,7 +1474,7 @@ export class RunProductions {
     if (!seen || !runRow)
       return this.#refuse("READING_PROPOSAL_ABSENT", `no proposal you can see is named ${id.slice(0, 80) || "(none)"}`,
                           { proposal: id.slice(0, 80) || null });
-    if (!ACCEPTANCE_FORMS.includes(form))
+    if (!/** @type {readonly unknown[]} */ (ACCEPTANCE_FORMS).includes(form))
       return this.#refuse("ACCEPT_FORM_UNKNOWN",
         `form is one of ${ACCEPTANCE_FORMS.join(", ")}`, { forms: [...ACCEPTANCE_FORMS] });
     const words = typeof edit === "string" ? edit.trim() : "";
@@ -1184,25 +1514,36 @@ export class RunProductions {
 
   /** R22: whether a member has taken up a proposal (by its name) or the machine-proposed passage a content row is
    *  (by its id), so a leg may cite it as hers: `{accepted, form, at}`, `accepted` false and the rest null otherwise. */
+  /** @param {{proposal?: unknown, content_id?: unknown, by?: unknown}} [args] @returns {AcceptedFor} */
   acceptedFor({ proposal = null, content_id = null, by } = {}) {
     const who = nonBlank(by);
+    const named = nonBlank(proposal), minted = nonBlank(content_id);
     const row = !who ? null
-      : nonBlank(proposal) ? this.#one(`SELECT form, at FROM proposal_acceptances WHERE proposal=? AND accepted_by=?`,
-                                       proposal.trim(), who)
-      : nonBlank(content_id) ? this.#one(
+      : named ? this.#one(`SELECT form, at FROM proposal_acceptances WHERE proposal=? AND accepted_by=?`,
+                          named, who)
+      : minted ? this.#one(
           `SELECT pa.form, pa.at FROM proposal_acceptances pa JOIN proposed_readings pr ON pr.id = pa.proposal
-            WHERE pr.content_id=? AND pa.accepted_by=? ORDER BY pa.at LIMIT 1`, content_id.trim(), who)
+            WHERE pr.content_id=? AND pa.accepted_by=? ORDER BY pa.at LIMIT 1`, minted, who)
       : null;
     return row ? { accepted: true, form: row.form, at: row.at } : { accepted: false, form: null, at: null };
   }
 
   /** R22 (D3): how often each kind of proposal was taken up in each form, group-wide only, naming no member, project
    *  or proposal. */
+  /** @returns {AcceptanceCounts} */
   acceptanceCounts() {
+    /** @type {{[kind: string]: {[form: string]: number}}} */
     const out = {};
-    for (const kind of ["passage", "connection"]) out[kind] = Object.fromEntries(ACCEPTANCE_FORMS.map((f) => [f, 0]));
-    for (const r of this.#rows(`SELECT kind, form, COUNT(*) AS n FROM proposal_acceptances GROUP BY kind, form`))
-      if (out[r.kind] && r.form in out[r.kind]) out[r.kind][r.form] = Number(r.n);
+    for (const kind of ["passage", "connection"]) {
+      /** @type {{[form: string]: number}} */
+      const zero = {};
+      for (const f of ACCEPTANCE_FORMS) zero[f] = 0;
+      out[kind] = zero;
+    }
+    for (const r of this.#rows(`SELECT kind, form, COUNT(*) AS n FROM proposal_acceptances GROUP BY kind, form`)) {
+      const forms = out[String(r.kind)], form = String(r.form);
+      if (forms && form in forms) forms[form] = Number(r.n);
+    }
     return { ok: true, scope: "group", counts: out };
   }
 
@@ -1214,21 +1555,28 @@ export class RunProductions {
    *  remedy. A leg resting on nothing a run proposed stands. Answers null or the refusal. An acceptance that cannot be
    *  read refuses the leg (fail closed); a read that fails whole refuses every leg it was given. Synchronous, writes
    *  nothing, never throws. */
+  /** @param {{legs?: Array<PassageLeg | string | number | boolean | null | undefined> | null, author?: unknown, viewer?: unknown} | null} [a] @returns {ProductionRefusal | null} */
   machinePassage(a = {}) {
     const { legs, author } = a && typeof a === "object" ? a : {};
     const list = Array.isArray(legs) ? legs : [];
     const who = nonBlank(author);
+    /** @type {LegRefused[]} */
     const refused = [];
     for (const [i, leg] of list.entries()) {
-      const ord = leg && Number.isInteger(leg.ord) ? leg.ord : i;
-      const target = leg && typeof leg.target === "string" ? leg.target : null;
-      let contentIds = [], proposals = [];
+      /* A leg that is not an object holds no member: each read below answers as reading one off it does. */
+      const shaped = leg && typeof leg === "object" ? leg : null;
+      const ord = shaped && Number.isInteger(shaped.ord) ? shaped.ord : i;
+      const target = shaped && typeof shaped.target === "string" ? shaped.target : null;
+      /** @type {unknown[]} */
+      let contentIds = [];
+      /** @type {Row[]} */
+      let proposals = [];
       try {
         const named = legContentId(leg);
         if (named) contentIds = [named];
-        else if (target && normalizeType(OBJECT_TYPES[target.split("-")[0]]) === "information") {
+        else if (target && normalizeType(OBJECT_TYPES[target.split("-")[0] ?? ""]) === "information") {
           const capture = this.content.captureFor(target,
-            typeof leg.extent_capture === "string" && leg.extent_capture ? leg.extent_capture : null);
+            typeof shaped?.extent_capture === "string" && shaped.extent_capture ? shaped.extent_capture : null);
           if (capture)
             contentIds = this.#rows(`SELECT content_id FROM content WHERE bundle_id=? AND capture_sha=? AND extent=?`,
                                     target, capture, canonicalExtent(citationExtent(leg))).map((r) => r.content_id);
@@ -1248,7 +1596,7 @@ export class RunProductions {
         catch { unread = true; }
       }
       if (!taken)
-        refused.push({ ord, target, content_id: proposals[0].content_id, proposals: proposals.map((x) => x.id),
+        refused.push({ ord, target, content_id: proposals[0]?.content_id, proposals: proposals.map((x) => x.id),
                        ...(unread ? { unread: true } : {}) });
     }
     if (!refused.length) return null;
@@ -1269,9 +1617,16 @@ export class RunProductions {
    *  byte-exact check against the record's text at its place, as R21 hands it; a sentence that cannot be tied is left
    *  out and said so. It is stored apart (never a content row, never a proposal, with no id a leg accepts) and read
    *  only beside its source (`bearingNotes`). */
+  /** @param {BearingNoteArgs} [args] @returns {ProductionRefusal | BearingNoteKept} */
   bearingNote({ capture, question, run = null, sentences, viewer = null, caller = null, at = null } = {}) {
-    const held = this.#productionRun({ run, viewer, caller, act: "writing a note on a document under a run",
-                                      note: "a note names a run its caller holds. Nothing was kept", memberMay: true });
+    /* R23 (K2482): a note drafted interactively (run-rules R25's draft kind) names no run, and is then a member's own
+       act: `{run: null}` for a member caller, never for a machine or an unstamped one. */
+    const drafter = nonBlank(caller);
+    /** @type {{run?: unknown, runId: string | null, refusal?: undefined} | {refusal: ProductionRefusal, runId?: undefined}} */
+    const held = (run === null || run === undefined || run === "") && drafter && !isMachineIdentity(drafter)
+      ? { run: null, runId: null }
+      : this.#productionRun({ run, viewer, caller, act: "writing a note on a document under a run",
+                              note: "a note names a run its caller holds. Nothing was kept" });
     if (held.refusal) return held.refusal;
     const { runId } = held;
     const gate = viewerPredicate(viewer);
@@ -1287,7 +1642,7 @@ export class RunProductions {
     const read = HEX64.test(sha) ? this.#one(`SELECT bundle_id FROM readings WHERE capture_sha=?`, sha) : null;
     const doc = read ? this.#one(`SELECT b.bundle_id, b.object_type FROM bundles b WHERE b.bundle_id=? AND (${gate.sql})`,
                                  read.bundle_id, ...gate.args) : null;
-    if (!doc || normalizeType(doc.object_type) !== "information" || this.content.captureFor(doc.bundle_id, sha) !== sha)
+    if (!doc || normalizeType(doc.object_type) !== "information" || this.content.captureFor(String(doc.bundle_id), sha) !== sha)
       return this.#refuse("BEARING_NO_CAPTURE",
         `no capture you can see of a document this record holds is ${sha ? sha.slice(0, 64) : "(none)"}`,
         { capture: sha.slice(0, 64) || null });
@@ -1295,19 +1650,23 @@ export class RunProductions {
       return this.#refuse("BEARING_NO_SENTENCES",
         `a note holds 1 to ${BEARING_SENTENCES_MAX} sentences, each {text, quote, source}; this held ${list.length}`,
         { limit: BEARING_SENTENCES_MAX });
-    const textAt = this.#quoteTextFor(sha, doc.bundle_id);
-    const kept = [], leftOut = [];
+    const textAt = this.#quoteTextFor(sha, String(doc.bundle_id));
+    /** @type {KeptSentence[]} */
+    const kept = [];
+    /** @type {LeftOut[]} */
+    const leftOut = [];
     for (const [i, s] of list.entries()) {
       const text = s && typeof s.text === "string" ? s.text.trim() : "";
       if (!text || text.length > BEARING_SENTENCE_MAX_CHARS) {
         leftOut.push({ index: i, why: word("run-productions.why.sentence_characters", { bearing_sentence_max_chars: String(BEARING_SENTENCE_MAX_CHARS) }) }); continue;
       }
-      const v = proposedReadingGrade({ ref: "bearing", label: text, quote: s.quote, source: s.source },
-                                     typeof s.quote === "string" ? textAt(s.source) : null);
+      /* A sentence with text is an object: `s` is one here. */
+      const v = proposedReadingGrade({ ref: "bearing", label: text, quote: s?.quote, source: s?.source },
+                                     typeof s?.quote === "string" ? textAt(s.source) : null);
       if (v.verified_quote !== true) {
         leftOut.push({ index: i, why: word("run-productions.why.quote_document_words") }); continue;
       }
-      kept.push({ text, quote: s.quote, position: readingSource(s.source), check: v.check });
+      kept.push({ text, quote: s?.quote, position: readingSource(s?.source), check: v.check });
     }
     if (kept.length === 0)
       return this.#refuse("BEARING_NOTHING_TIED",
@@ -1326,6 +1685,7 @@ export class RunProductions {
 
   /** op=bearingnotes — R23: the notes on a document, read beside it: newest first, at most 100, each about a question
    *  the viewer may see (the rest left out, uncounted), the document itself through the viewer's gate. */
+  /** @param {BearingNotesArgs} [args] @returns {ProductionRefusal | BearingNotesRead} */
   bearingNotes({ bundleId, question = null, viewer = null } = {}) {
     const gate = viewerPredicate(viewer);
     const id = nonBlank(bundleId) ?? "";
@@ -1341,12 +1701,13 @@ export class RunProductions {
     return { ok: true, bundle_id: id, truncated: rows.length > 100,
              notes: rows.slice(0, 100).map((n) => ({ id: n.id, capture_sha: n.capture_sha, question: n.question, run: n.run,
                                                      sentences: safeJson(n.sentences) ?? [], left_out: n.left_out,
-                                                     mint: mintLabel(n.written_by), at: n.at, says: BEARING_NOTE_SAYS })) };
+                                                     mint: mintLabel(textColumn(n.written_by)), at: n.at, says: BEARING_NOTE_SAYS })) };
   }
 
   /** R14 — THE NARROW CANDIDATE SOURCE, registered with basis-versions (its R25, R40 `onCandidates`): for a capture,
    *  the proposals with a position, newest first, at most `max` of them, read one past it so `truncated` is measured,
    *  each labelled machine work (content's mint label beside the proposer stamp). */
+  /** @param {{captureSha?: unknown, max?: unknown}} [args] @returns {Candidates} */
   candidates({ captureSha, max } = {}) {
     const cap = Math.max(1, Math.floor(Number(max)) || 1);
     const rows = this.#rows(
@@ -1354,9 +1715,10 @@ export class RunProductions {
         WHERE capture_sha=? AND pos_kind IS NOT NULL ORDER BY at DESC, ref LIMIT ?`, String(captureSha ?? ""), cap + 1);
     return { truncated: rows.length > cap,
              rows: rows.slice(0, cap).map((r) => ({
-               run: r.run, ref: r.ref, label: r.label ?? null,
+               run: textColumn(r.run) ?? null, ref: textColumn(r.ref) ?? null, label: textColumn(r.label) ?? null,
                position: readingSourceFromColumns(r.pos_kind, r.pos, r.pos_ref),
-               content_id: r.content_id ?? null, proposed_by: r.proposed_by, mint: mintLabel(r.proposed_by) })) };
+               content_id: textColumn(r.content_id) ?? null, proposed_by: textColumn(r.proposed_by) ?? null,
+               mint: mintLabel(textColumn(r.proposed_by)) })) };
   }
 
   /** R20 (K861, plane R10): this module's figure source, exported with its key list; `plane` registers it under this
@@ -1364,33 +1726,41 @@ export class RunProductions {
    *  (ctx, hid) => runProductionsOf(ctx).counts(hid)]`), and the module registers nothing itself. Each figure is the
    *  table's rows less those naming a bundle in `hid` by the column named here: a proposal by its document, a stored
    *  refusal by its question. */
+  /** @type {readonly string[]} */
   static COUNT_KEYS = Object.freeze(["proposedReadings", "suggestRefusals"]);
-  static #COUNTED = Object.freeze({ proposedReadings: ["proposed_readings", "bundle_id"],
-                                    suggestRefusals: ["suggest_refusals", "target"] });
+  static #COUNTED = COUNTED;
 
   /** R20, R17, D-464 (A COUNT IS TAKEN THROUGH THE CALLER'S OWN SIGHT): R63's `counts(hid)` for this module's tables,
    *  answering exactly `COUNT_KEYS`. `hid` is membership's `hiddenBundles` (`{sql, args}`), or null for a viewer that
    *  sees every bundle and for the direct internal call (purge's proof), which count whole. `COALESCE(k, '')`: a NULL
    *  key names no bundle, and `NULL NOT IN (…)` is NULL, which would drop the row. A figure whose table cannot be read
    *  is left out, and R63 answers it null, never zero. Synchronous; writes nothing; never throws. */
+  /** @param {HiddenBundles | null} [hid] @returns {{[key: string]: number}} */
   counts(hid = null) {
+    /** @type {{[key: string]: number}} */
     const out = {};
     for (const key of RunProductions.COUNT_KEYS) {
-      const [table, col] = RunProductions.#COUNTED[key];
+      const counted = RunProductions.#COUNTED[key];
+      if (!counted) throw new TypeError(`${key} is not iterable`);
+      const [table, col] = counted;
       try {
-        out[key] = Number(this.#one(`SELECT count(*) c FROM ${table}${hid ? ` WHERE COALESCE(${col}, '') NOT IN ${hid.sql}` : ""}`,
-                                    ...(hid ? hid.args : [])).c);
+        const row = this.#one(`SELECT count(*) c FROM ${table}${hid ? ` WHERE COALESCE(${col}, '') NOT IN ${hid.sql}` : ""}`,
+                              ...(hid ? hid.args : []));
+        if (!row) throw new TypeError(`Cannot read properties of null (reading 'c')`);
+        out[key] = Number(row.c);
       } catch { /* unread: R63 answers it null, never zero */ }
     }
     return out;
   }
 }
 
+/** @type {WeakMap<object, RunProductions>} */
 const instances = new WeakMap();
 
 /** The one run-productions instance for `host` (the Durable Object's `ctx`, with its `storage`); `deps` are read on the
  *  first call only; a provider not given is reached through its factory. At creation it declares its tables to purge
- *  (R17). */
+ *  (R17).
+ *  @param {RunProductionsHost} host @param {RunProductionsDepsInput | null} [deps] @returns {RunProductions} */
 export function runProductionsOf(host, deps) {
   let p = instances.get(host);
   if (!p) {
@@ -1399,7 +1769,7 @@ export function runProductionsOf(host, deps) {
     const membership = d.membership || membershipOf(host, { record });
     const content = d.content || contentOf(host);
     const connections = d.connections || connectionsOf(host);
-    p = new RunProductions({ storage: d.storage || host.storage, record, membership, content, connections,
+    const made = new RunProductions({ storage: d.storage || host.storage, record, membership, content, connections,
                              aiRuns: d.aiRuns || aiRunsOf(host), strength: d.strength || strengthOf(host, { record, membership }),
                              citation: d.citation || citationOf(host, { record, membership, content }),
                              basisVersions: d.basisVersions || basisVersionsOf(host, { record, membership, content }),
@@ -1411,13 +1781,18 @@ export function runProductionsOf(host, deps) {
                              steps: d.steps || stepsOf(host, { record, membership }),
                              legEarning: d.legEarning || legEarningOf(host, { record, membership, content }),
                              now: d.now || null });
-    instances.set(host, p);
-    record.declarePurge(RUN_PRODUCTIONS_MODULE, RUN_PRODUCTIONS_TABLES);
+    p = made;
+    instances.set(host, made);
+    /* A copy of the list: `declarePurge` reads it once, in order (record-core states its `tables` a writable array). */
+    record.declarePurge(RUN_PRODUCTIONS_MODULE, [...RUN_PRODUCTIONS_TABLES]);
     /* R14: the extract arm of basis-versions' narrow candidates (its R40). */
-    p.basisVersions.onCandidates(RUN_PRODUCTIONS_MODULE, (a) => p.candidates(a));
+    made.basisVersions.onCandidates(RUN_PRODUCTIONS_MODULE,
+      /** @param {{captureSha?: unknown, max?: unknown}} a */ (a) => made.candidates(a));
     /* R25 (T42; N834): the one read of inquiry's R62 and basis-versions' R49 slots, `onMachinePassage`. */
     const inquiry = d.inquiry || inquiryOf(host, { record, membership, content });
-    for (const slot of [inquiry, p.basisVersions]) slot.onMachinePassage(RUN_PRODUCTIONS_MODULE, (a) => p.machinePassage(a));
+    for (const slot of [inquiry, made.basisVersions])
+      slot.onMachinePassage(RUN_PRODUCTIONS_MODULE,
+        /** @param {{legs?: Array<PassageLeg | string | number | boolean | null | undefined> | null, author?: unknown, viewer?: unknown} | null} a */ (a) => made.machinePassage(a));
   }
   return p;
 }
@@ -1426,7 +1801,10 @@ export function runProductionsOf(host, deps) {
  *  `readpages`, `proposalaccept`, `acceptancecounts`, `bearingnote`, `bearingnotes`. The author, viewer, proposer, `by`
  *  and caller come from the QUERY STRING, where the control plane stamped them, and never from the body
  *  (R8): `suggest`'s stamps are set AFTER the body's spread, so a body's are overwritten rather than believed. */
+/** @param {RunProductions} p @param {URL} url @param {{readonly [field: string]: unknown} | null} [body] the request's body, this module's own channel
+ *  @returns {RunProductionsOps} */
 export function runProductionsOps(p, url, body) {
+  /** @param {string} k @returns {string | null} */
   const q = (k) => url.searchParams.get(k);
   const bd = body || {};
   return {
@@ -1436,9 +1814,11 @@ export function runProductionsOps(p, url, body) {
       author: q("author"), viewer: q("viewer"), caller: q("principal"),
     }),
     extractpropose: () => p.extractPropose({
-      run: bd.run, bundleId: bd.bundleId, fn: bd.fn, version: bd.version, cap: bd.cap ?? null, refs: bd.refs,
-      connections: bd.connections ?? null, step: bd.step ?? null,
-      at: bd.at || null, proposedBy: q("proposedBy"), viewer: q("viewer"), caller: q("principal") }),
+      run: bd.run, bundleId: bd.bundleId, fn: bd.fn, version: bd.version, cap: bd.cap ?? null,
+      /* The request's body is this op's own channel (R2), decoded here as the production reads it, every member guarded. */
+      refs: /** @type {Array<ProposedRef | null | undefined> | null | undefined} */ (bd.refs),
+      connections: /** @type {Array<ProposedConnection | null | undefined> | null} */ (bd.connections ?? null), step: bd.step ?? null,
+      at: /** @type {string | null} */ (bd.at || null), proposedBy: q("proposedBy"), viewer: q("viewer"), caller: q("principal") }),
     extractproposals: () => p.extractProposals({ run: q("run"), bundleId: q("bundle"), limit: q("limit"), viewer: q("viewer") }),
     /* T41-24 (R21–R24). */
     readpages: () => p.readPages({ run: bd.run ?? q("run"), bundleId: bd.bundleId ?? q("bundle"), from: bd.from ?? q("from"),
@@ -1446,7 +1826,8 @@ export function runProductionsOps(p, url, body) {
     proposalaccept: () => p.proposalAccept({ proposal: bd.proposal, form: bd.form, edit: bd.edit ?? null,
                                              by: q("by"), viewer: q("viewer") }),
     acceptancecounts: () => p.acceptanceCounts(),
-    bearingnote: () => p.bearingNote({ capture: bd.capture, question: bd.question, run: bd.run, sentences: bd.sentences,
+    bearingnote: () => p.bearingNote({ capture: bd.capture, question: bd.question, run: bd.run,
+                                       sentences: /** @type {Array<SentenceGiven | null | undefined> | null | undefined} */ (bd.sentences),
                                        viewer: q("viewer"), caller: q("principal") }),
     bearingnotes: () => p.bearingNotes({ bundleId: q("bundle"), question: q("question"), viewer: q("viewer") }),
   };
@@ -1456,11 +1837,15 @@ export function runProductionsOps(p, url, body) {
  *  (R27). `classes`, `mutating` and `weight` agree with the hand rows that still hold `suggest`, and `description` is the
  *  sentence op-grades' non-act row holds, so registration finds no disagreement. `requires` names only what a refusal
  *  names: `name` is not one, because basis-versions' BASIS_VERSION_REFUSED, relayed unchanged (R3), names no field. */
-export const DECLARED_OPS = Object.freeze({
+/** @type {{readonly [op: string]: {classes: string[], mutating: boolean, weight: string, description: string, fields: {accepts: string[], requires: string[]}}}} */
+const DECLARED = {
   suggest: {
     classes: ["admin", "member", "probe"], mutating: true, weight: "reversible",
     description: localize("run-productions.declared.suggest", "the investigative session's ONE write (§4 group 2), keyed by inquiry and run: proposes a reading of the evidence in state suggested. Not object-directed — no member takes it; the six acts ON the proposal are the member-facing ones and they are ACTS rows"),
     fields: { accepts: ["target", "kind", "run", "name", "description", "claim", "relationship", "derived_from", "level", "observed_at", "grounds", "legs"],
               requires: ["target", "kind", "run", "description"] },
   },
-});
+};
+Object.freeze(DECLARED);
+/** @type {{readonly [op: string]: {classes: string[], mutating: boolean, weight: string, description: string, fields: {accepts: string[], requires: string[]}}}} */
+export const DECLARED_OPS = DECLARED;
