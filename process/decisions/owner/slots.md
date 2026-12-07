@@ -1,5 +1,5 @@
 ### Subject: Slots
-Rule now: the slot number is 2 — up to two jobs run at once. The owner set it in the coordinator's session (6 Dec 2026, about 21:39 UTC) and in the same message lifted the stop (see "Halting development"); the slot-number note was set to 2 first, then the stop record was cleared, both confirmed by read-back. The stop at the end of round 1 still stands.
+Rule now: the slot number is 5 — up to five jobs run at once. The owner set it in the coordinator's session (6 Dec 2026, about 23:32 UTC); the slot-number note was set to 5, confirmed by read-back. The stop at the end of round 1 still stands.
 - 22 Nov 2026: "Instruction: set the slot number to zero until PROCESS reports back"
 - 22 Nov 2026: "Instruction: set the slot number to 8"
 - 27 Nov 2026: "Instruction: reduce job slots to 4 for now"
@@ -14,5 +14,6 @@ Rule now: the slot number is 2 — up to two jobs run at once. The owner set it 
 - 4 Dec 2026: "Instruction: allow the ai-accounts correction job to start (even though the slots value is currently 1) so that reading-pipeline and entities can drain." (typed in the coordinator's session about 21:42 UTC; the slot number stays 1 — ARCH places the ai-accounts correction directly, a second job over the limit, to unblock reading-pipeline and then entities; subresources stays held)
 - 4 Dec 2026: "Instruction: set the slots value to 0" (typed in the coordinator's session about 22:36 UTC; the slot-number note was set to 0, confirmed by read-back, superseding the 21:22Z slots-1 note — no new job is handed out. The two correction jobs the owner had authorized over the limit, acquisition PR 1989 (since merged) and ai-accounts PR 1990, keep their job-specific authorization pending his word on whether they too should halt)
 - 6 Dec 2026: "Instruction: set civicsmith job slots to 2, the lift the stop on civicsmith development." (typed in coordinator #37's session about 21:39 UTC; the slot-number note was set to 2, confirmed by read-back, before the stop was lifted)
+- 6 Dec 2026: "Instruction: change the slots maximum to 5" (typed in coordinator #38's session about 23:32 UTC; the slot-number note was set to 5, confirmed by read-back, superseding the 21:39Z slots-2 note)
 Shown to the owner: not yet.
 
