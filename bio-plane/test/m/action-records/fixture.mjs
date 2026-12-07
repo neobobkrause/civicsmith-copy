@@ -142,8 +142,9 @@ export const ledger = (...dirs) => ["correspondence:", ...dirs.flatMap((d, i) =>
    `profiles` names the active jurisdiction profiles: the test profile by default (layers.md, rule 3). */
 /**
  * Further dependencies a test hands: a real one, or a stand-in in the provider's shape that the test controls.
- * @typedef {Omit<ActionRecordsDeps, "progressions" | "standards"> & {progressions?: Progressions | ProgressionsStandIn | null,
- *   standards?: Standards | StandardsStandIn | null}} FixtureDeps
+ * `false` stands for a host with no such provider (null reaches the real one on the host).
+ * @typedef {Omit<ActionRecordsDeps, "progressions" | "standards"> & {progressions?: Progressions | ProgressionsStandIn | false | null,
+ *   standards?: Standards | StandardsStandIn | false | null}} FixtureDeps
  */
 /** A stand-in handed where its provider's instance is read: `action-records` calls only the one read it holds.
  *  @param {FixtureDeps} deps @returns {ActionRecordsDeps} */
