@@ -312,7 +312,7 @@ const isTable = (v) => plain(v) && isList(v.fields);
 /** R8: a recompute under the machine's view: agreeing or not, its results, and where it differs; or refused, with why.
  *  @typedef {{ agrees: false, results: null, refused: { reason: string, detail: string }, differing: Differing, result_key?: undefined }
  *    | { agrees: boolean, results: Results, result_key: string, differing: Difference | null, refused?: undefined }} RecomputeRow */
-/** R8: what `recompute` and `accept` take. @typedef {{ calcId?: Given, by?: Given }} CalcIdArgs */
+/** R8: what `recompute` and `accept` take. @typedef {{ calcId?, by?: Given }} CalcIdArgs */
 /** R8: what `recompute` answers. @typedef {Refused | { ok: true, calc_id: string, agrees: boolean, results: Results | null, differing?: Differing,
  *    refused?: { reason: string, detail: string }, recomputed_at: string }} RecomputeAnswer */
 /** R8: what `accept` answers: accepted (or already), or refused CALC_RECOMPUTE_DIFFERS naming where. @typedef {Refused
@@ -327,7 +327,7 @@ const isTable = (v) => plain(v) && isList(v.fields);
  *    engine: string | null, engine_measured: boolean | null, derivation_step?: string }} InputGrade */
 /** R9 (K1447 (ii)): a calculation's grade facts: each input's, the capture axis (the weakest input's), and its method, disclosed and never graded.
  *  @typedef {{ inputs: InputGrade[], capture: GradeWhy, method: GradeFacts_method }} GradeFacts */
-/** R8–R10: what `read` takes, and `gradeFactsOf` and `calcStatusOf`. @typedef {{ calcId?: Given, viewer?: Given }} ReadArgs */
+/** R8–R10: what `read` takes, and `gradeFactsOf` and `calcStatusOf`. @typedef {{ calcId?, viewer?: Given }} ReadArgs */
 /** R9: an input as `read` answers it, with the sha256 of its canonical bytes (null where none was recorded): a table; a figure (cited, or
  *  typed: `as_read`) with the figure bound; another kind, by its name (`money`, `calculation`, `set` or `draw`) holding its reference; the threshold.
  *  @typedef {{ name: Given, kind: "table", sha: Given } | { name: Given, kind: "figure", figure: BoundValue | null, content_id?: Given, as_read?: Given, sha: Given }
@@ -399,7 +399,7 @@ const isTable = (v) => plain(v) && isList(v.fields);
 /** R14 (G55): what `ingestNotices` answers. @typedef {{ ok: true, items: IngestNotice14[], next: number | null }} IngestNoticesAnswer */
 /** R18: what `draw` takes. @typedef {{ set?: Given, n?: Given, seed?: Given, question?: Given, by?: Given, project?: Given }} DrawArgs */
 /** R18: a recorded draw, as it is answered. @typedef {{ ok: true, draw: string, set: string, set_kind: string, seed: string, n: number, frame_size: number,
- *    frame_hash: string, method: string, sample: string[] | null, question: string | null, drawn_by: string, drawn_at: string, says: string }} DrawAnswer */
+ *    frame_hash: string, method: string, sample, question: string | null, drawn_by: string, drawn_at: string, says: string }} DrawAnswer */
 /** R18: what `draw` answers: the draw recorded (or already held), or a refusal. @typedef {Refused | (DrawAnswer & { already?: true })} DrawActAnswer */
 /** R18: a draw drawn again from its set, seed and method. @typedef {{ reproduced: boolean, sample: string[] | null }} Reproduced */
 /** R18: what `reproduceDraw` and `spotCheck` take. @typedef {{ draw?: Given, viewer?: Given }} DrawReadArgs */

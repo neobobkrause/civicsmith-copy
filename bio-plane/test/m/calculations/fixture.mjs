@@ -592,7 +592,7 @@ export function seeded(opts) {
 export const saved = (word) => ({ v: 1, q: `title:${word}` });
 
 /** A recipe in calc-grammar's grammar over one table input `t`. */
-/** @param {readonly GivenRecord[]} steps @param {string} output @param {readonly GivenRecord[]} [inputs]
+/** @param steps @param {string} output @param {readonly GivenRecord[]} [inputs]
  *  @returns {{ method: string, inputs: readonly GivenRecord[], steps: readonly GivenRecord[], output: string }} */
 export const R = (steps, output, inputs = [{ name: "t", kind: "table" }]) => ({ method: "bio-calc/1", inputs, steps, output });
 

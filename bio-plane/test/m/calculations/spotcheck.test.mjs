@@ -30,7 +30,7 @@ async function spot({ question = Q } = {}) {
     assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
     return r;
   };
-  /** @param {string | undefined} item @param {string} member @param {string} finding @param {GivenRecord} [extra] */
+  /** @param {string | undefined} item @param {string} member @param finding @param {GivenRecord} [extra] */
   const visit = (item, member, finding, extra = {}) => w.c.recordVisit({ draw: d.draw, item, testimony: testify(member).capture_sha, finding, by: V(member), ...extra });
   return { w, t, d, testify, visit };
 }
