@@ -1,3 +1,4 @@
+/** @import { SqlHandle } from "../record-core/index.mjs" */
 /* publication's tables (requirements: `build/requirements/publication.md`; R3, R5, R7–R22, R24, R31). Moved from the
  * store's schema text and its boot migrations with their comments (K4), which state each column's meaning; where a
  * comment names `Store.publish` or `op=ratify` it names the act as it stands today (ratification's), not this module.
@@ -574,11 +575,15 @@ export const ATTESTATION_SHA_UPSERT = `INSERT INTO published_shas (sha256,bundle
   WHERE capture_sha IS NOT NULL AND capture_sha IS NOT excluded.capture_sha`;
 
 /* D-734 (BOB #36, D-731 (b)): the path a ratified case document's hash is registered under in `published_shas`. */
+/** @param {unknown} edition @returns {string} */
 export const caseDocumentPath = (edition) => `case-document-edition-${Number(edition)}.md`;
 
-/** Creates the tables and runs their migrations; idempotent, every boot. */
+/** Creates the tables and runs their migrations; idempotent, every boot. @param {SqlHandle} sql @returns {void} */
 export function migratePublication(sql) {
-  const rows = (q, ...a) => [...sql.exec(q, ...a)];
+  /* The module's own tables, read back (R2): `PRAGMA table_info` names each column, and the case documents' rows hold
+     what this module wrote. */
+  /** @template [T={ readonly [column: string]: unknown }] @param {string} q @param {...unknown} a @returns {T[]} */
+  const rows = (q, ...a) => /** @type {T[]} the module's own rows */ ([...sql.exec(q, ...a)]);
   const addColumns = () => {
     for (const [table, column, decl] of ADDITIVE_COLUMNS) {
       const have = rows(`PRAGMA table_info(${table})`).map((r) => r.name);
@@ -621,15 +626,17 @@ export function migratePublication(sql) {
      ratified. The rows are written here from what the record already holds — the signed doc_sha, the text it was
      computed over, the ratification's own time — only where no row exists, so every boot after the first finds
      nothing to do. */
-  for (const d of rows(
+  for (const d of /** @type {Array<{ case_id: string, edition: number, doc_sha: string, text: string, ratified_at: string }>} the module's own rows */ (rows(
     `SELECT d.case_id, d.edition, d.doc_sha, d.text, d.ratified_at FROM case_documents d
       WHERE d.ratified_at IS NOT NULL AND d.doc_sha IS NOT NULL AND NOT EXISTS (SELECT 1 FROM published_shas p
-        WHERE p.sha256 = d.doc_sha AND p.bundle_id = d.case_id AND p.kind = 'case_document')`))
+        WHERE p.sha256 = d.doc_sha AND p.bundle_id = d.case_id AND p.kind = 'case_document')`)))
     registerCaseDocumentSha(sql, d.case_id, d.edition, d.doc_sha, d.text, d.ratified_at);
 }
 
 /* D-734: A RATIFIED CASE DOCUMENT'S HASH IS A PUBLISHED HASH, kind `case_document`, `bundle_id` the case, `published`
    the ratification's own time; `bytes` the UTF-8 length of the text the sha was computed over. Append-only. */
+/** @param {SqlHandle} sql @param {string} caseId @param {number} edition @param {string} docSha @param {unknown} text
+ *  @param {string} at @returns {void} */
 export function registerCaseDocumentSha(sql, caseId, edition, docSha, text, at) {
   sql.exec(
     `INSERT INTO published_shas (sha256,bundle_id,path,kind,bytes,published) VALUES (?,?,?,?,?,?)

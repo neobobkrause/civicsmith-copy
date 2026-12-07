@@ -29,21 +29,33 @@ export { CASE_DOCUMENT_FORMAT, CASE_DOCUMENT_FORMAT_V7, CASE_DOCUMENT_FORMAT_V6,
          caseDocumentRequiresTensionSection } from "../case-grammar/index.mjs";
 
 /* A key's English with its placeholders left as written: `word` fills each `{name}` with `{name}` itself. */
+/** @param {string} key @returns {string} */
 function wordAsWritten(key) {
-  const en = WORD_ROWS.find((r) => r[0] === key)[1];
+  const row = WORD_ROWS.find((r) => r[0] === key);
+  if (!row) throw new TypeError(`publication: setup-words holds no row ${key}`);
+  const en = row[1];
   return word(key, Object.fromEntries([...en.matchAll(/\{([A-Za-z0-9_]+)\}/g)].map(([, name]) => [name, `{${name}}`])));
 }
 
 /* R33 (DEC-187 (4), DEC-188 (7); K2483): the words of `words.json` (`docs/development/ux-substrate/screens/words.json`)
    this module's rows answer, each read by key from `setup-words`' list (protected); `{photo}` is left for the screen,
    the answer naming the photos. */
-export const PUBLICATION_WORDS = Object.freeze(Object.fromEntries(
-  ["photo.refused.changed.signed", "document.refused.changed"].map((key) => [key, wordAsWritten(key)])));
+export const PUBLICATION_WORDS = Object.freeze({
+  "photo.refused.changed.signed": wordAsWritten("photo.refused.changed.signed"),
+  "document.refused.changed": wordAsWritten("document.refused.changed"),
+});
 
 /* C-122 — A CASE'S SOURCES (R51; N364, DEC-78 item 5(d)), a new family held here: the one refusal of the commit that
    re-reads, at the signature, what the public may be told of each source the case document states. A consent withdrawn
    binds only later publications, and a commit is one: what the document states is re-read at it, and a statement no
    longer publishable stops the commit with nothing written. The remedy is a new preparation, which leaves it out. */
+/**
+ * A row of this module's catalogue: its check, where it is raised, and the member's translation (DEC-49).
+ * @typedef {{ check: string, where: string, translation: string }} CheckRow
+ */
+/** @typedef {"SOURCE_CONSENT_WITHDRAWN" | "CASE_FORMAT_SUPERSEDED" | "ACCEPTANCE_WITHDRAWN_SINCE" | "FLAG_OPENED_SINCE"
+ *    | "PHOTO_MARKS_CHANGED_SINCE" | "DOCUMENT_COPY_CHANGED_SINCE" | "COUNSEL_MATTER_NOT_PUBLISHED"} PublicationCode */
+/** @type {Readonly<Record<PublicationCode, CheckRow>>} */
 export const CASE_SOURCES_CHECKS = {
   SOURCE_CONSENT_WITHDRAWN: {
     check: 'C-122.1',
@@ -104,8 +116,12 @@ export const CASE_SOURCES_CHECKS = {
 
 /** A refusal from one of this module's rows: `reason` and `code` one literal, with its check and translation. The
  *  code is a string literal at every call site (DEC-49); a code with no row here is a defect and throws, loudly. */
+/** @typedef {{ code: string, check: string, translation: string }} PublicationRow */
+/** @param {string} code a code of this module's rows @returns {PublicationRow}
+ *  @throws {Error} when the code has no row with a canned translation */
 export function rowOf(code) {
-  const row = CASE_SOURCES_CHECKS[code];
+  const row = Object.prototype.hasOwnProperty.call(CASE_SOURCES_CHECKS, code)
+    ? CASE_SOURCES_CHECKS[/** @type {PublicationCode} a code the table holds, as just asked */ (code)] : undefined;
   if (!row || typeof row.translation !== "string" || !row.translation)
     throw new Error(`publication: ${code} has no row with a canned translation (DEC-49)`);
   return { code, check: row.check, translation: row.translation };

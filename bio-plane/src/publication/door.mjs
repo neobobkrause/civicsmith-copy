@@ -16,14 +16,58 @@ import { localize } from "../setup-words/index.mjs";
 /* R73: the request body's `secret`, a non-empty string, or null: a body that is absent, unreadable or not an object
    carries none. The address is never read for it: a request naming `secret` or `token` there is refused
    `CREDENTIAL_IN_ADDRESS` before this door runs (admission's gate, its R20, which the control plane runs first). */
+/** @param {DoorBody} body @returns {Promise<string | null>} */
 async function bodySecret(body) {
+  /** @type {unknown} the request's own body (R2: the module's own door) */
   let b = null;
   try { b = typeof body === "function" ? await body() : await body; } catch { b = null; }
-  return b && typeof b === "object" && !Array.isArray(b) && typeof b.secret === "string" && b.secret ? b.secret : null;
+  return b && typeof b === "object" && !Array.isArray(b) && "secret" in b && typeof b.secret === "string" && b.secret
+    ? b.secret : null;
 }
 
 export const PUBLICATION_DOOR_OPS = Object.freeze(["caseflags", "casedocument"]);
 
+/**
+ * The Durable Object stub the door asks: a GET of the store op's address, or a POST of its JSON body (R73).
+ * @typedef {{ readonly fetch: (url: string, init?: { method: string, headers: { [name: string]: string }, body: string })
+ *   => Promise<Response> }} DoorStub
+ */
+/**
+ * What the control plane's envelope reader (`doAnswer`) answers: whether the store refused or answered, the
+ * correlation of a silence, and the store's answer under `result`.
+ * @typedef {{ readonly refused?: unknown, readonly answered?: unknown, readonly correlation?: unknown,
+ *   readonly result?: DoorResult | null }} DoorStoreAnswer
+ */
+/**
+ * The store's answer, as the door reads it: its verdict and the case edition and hash the statement to sign names.
+ * @typedef {{ readonly ok?: unknown, readonly case_id: string, readonly edition: number, readonly doc_sha: string,
+ *   readonly [field: string]: unknown }} DoorResult
+ */
+/**
+ * The request's body (R73): the parsed JSON object, or a function answering it (or a Promise of it); absent, null.
+ * @typedef {{ readonly secret?: unknown } | Promise<unknown> | (() => unknown) | null} DoorBody
+ */
+/**
+ * The control plane's parts the door is handed (later in the order): its envelope helpers, the reader's stamp, the
+ * secret's hash and the statement a member signs (signatures'), and the request's body.
+ * @typedef {{
+ *   readonly json: (body: object, status?: number) => Response,
+ *   readonly storeSilent: (op: string, correlation: unknown) => Response,
+ *   readonly storeRefusal: (answer: DoorStoreAnswer) => Response,
+ *   readonly doAnswer: (answer: Promise<Response>) => Promise<DoorStoreAnswer>,
+ *   readonly readerOf: () => Promise<{ readonly silent?: string | null, readonly correlation?: unknown,
+ *     readonly viewer: string }>,
+ *   readonly sha256Hex: (text: string) => Promise<string>,
+ *   readonly NS_RATIFY: string,
+ *   readonly caseRatifyStatement: (caseId: string, edition: string | number, docSha: string) => Uint8Array,
+ *   readonly body?: DoorBody
+ * }} DoorHelpers
+ */
+/**
+ * R1, R73: the door's half of `op=caseflags` and `op=casedocument`; null for any other op.
+ * @param {string} op @param {URL} url @param {DoorStub} stub @param {DoorHelpers} helpers
+ * @returns {Promise<Response | null>}
+ */
 export async function publicationDoorOp(op, url, stub, { json, storeSilent, storeRefusal, doAnswer, readerOf, sha256Hex,
                                                        NS_RATIFY, caseRatifyStatement, body = null }) {
   /* ---- CASE-4 / DEC-72: op=caseflags ----
@@ -44,7 +88,8 @@ export async function publicationDoorOp(op, url, stub, { json, storeSilent, stor
     if (cid) q.set("case", cid);
     if (tgt) q.set("target", tgt);
     if (url.searchParams.get("outstanding") === "1") q.set("outstanding", "1");
-    if (url.searchParams.get("limit")) q.set("limit", url.searchParams.get("limit"));
+    const limit = url.searchParams.get("limit");
+    if (limit) q.set("limit", limit);
     const fOut = await doAnswer(stub.fetch(`http://do/caseflags?${q}`));
     if (fOut.refused) return storeRefusal(fOut);
     if (!fOut.answered) return storeSilent("caseflags", fOut.correlation);
