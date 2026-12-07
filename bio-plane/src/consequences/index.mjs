@@ -355,6 +355,7 @@ export const SUCCESS_LIMITS = Object.freeze({ evidence: 50, figures: 20, sequenc
 export const SUCCESS_PAGE_MAX = 200;
 /** R22 (T45): what an outcome carried into a case's next edition is (case-inputs R9's kinds, `case-grammar`'s `OUTCOME_KINDS`).
  *  @type {Readonly<{ success: "success", addressed: "harm_addressed", cure: "cure" }>} */
+/** @copyof case-grammar:OUTCOME_KINDS */
 export const CARRY_KINDS = Object.freeze({ success: "success", addressed: "harm_addressed", cure: "cure" });
 /** R19 (T45), R25 (T46): the keys of the sentences a success record's read answers beside its sequence and its absent
  *  cause; their words are `words.json`'s, read by key (`CONSEQUENCES_WORDS`). @type {string} */
