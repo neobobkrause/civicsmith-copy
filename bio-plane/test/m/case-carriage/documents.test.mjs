@@ -14,17 +14,37 @@ import { DOCUMENT_COPY_BATCH_MAX, DOCUMENT_COPY_RETRY_MS, COPY_NOW_MAX_BYTES, CO
          CASE_CARRIAGE_DOCUMENT_TABLES, MEMBER_DOCUMENT_ONLY_AS_COPY, ARCHIVE_SUPPLIED_BY_MEMBER, obscuredKey }
   from "../../../src/case-carriage/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
+/** @import { CarriageRefusal, CopyBatchAnswer, CopyNowAnswer, CarriageProvenance, Fault } from "../../../src/case-carriage/index.mjs" */
+/** @import { CleanAnswer } from "../../../src/doc-clean/index.mjs" */
+/** @import { ChunkEntry } from "../../make-zip.mjs" */
+
+/** A test world. @typedef {ReturnType<typeof world>} World */
+/** A batch's counts as the tests read them.
+ *  @typedef {{copied?: number, clean?: number, refused?: number, failed?: number, skipped?: number | undefined, remaining?: number | null}} Counted */
+/** A refusal's row as the tests read it. @typedef {{code?: string, check?: string, translation?: string}} RefusalRead */
+/** `copyBatch`'s or `copyNow`'s counts; a refusal carries none, each read as undefined (as reading it on the refusal was).
+ *  @param {CopyBatchAnswer | CopyNowAnswer | CarriageRefusal} r @returns {Counted} */
+const counted = (r) => (r.ok ? { copied: r.copied, clean: r.clean, refused: r.refused, failed: r.failed,
+                                  skipped: "skipped" in r ? r.skipped : undefined, remaining: r.remaining } : {});
+/** The refusal's row of `copyBatch`'s or `copyNow`'s answer; counts carry none, each read as undefined (as before).
+ *  @param {CopyBatchAnswer | CopyNowAnswer | CarriageRefusal} r @returns {RefusalRead} */
+const refusalOf = (r) => (r.ok ? {} : { code: r.code, check: r.check, translation: r.translation });
 
 const CASE = "CASE-2026-0001";
 const KNOCKED = pdf();                                                    // EXIF with GPS in its image, /Info, XMP
 const REFUSED = pdf({ ops: "q 8 0 0 8 0 0 cm BI /W 8 /H 8 /CS /G /BPC 8 /F /DCT ID \xff\xd8\xff EI Q" });   // an inline JPEG
 const CSV = Buffer.from("street,count\nMain,3\n");                         // carries nothing to remove
+/** A `materials:` row of a document. @param {string} ref @param {unknown} s @param {object} [over] */
 const docRow = (ref, s, over = {}) => ({ ref, kind: "document", sha: s, text_sha: null, origin: null, archived_copy: null,
                                          included: true, rests_under: "load_bearing", ...over });
+/** @param {string} ref @param {unknown} s @param {unknown} copy */
 const copyRow = (ref, s, copy) => docRow(ref, s, { included: false, obscured: { copy, label: COPY_CLEANED_LABEL } });
+/** @param {number} ms */
 const LATER = (ms) => new Date(Date.parse(NOW) + ms).toISOString().replace(".000Z", "Z");
 
+/** @param {World} w */
 const queue = (w) => w.rows(`SELECT capture, queued, tried FROM document_copy_queue ORDER BY queued, capture`);
+/** @param {World} w */
 const copies = (w) => w.rows(`SELECT capture, state, sha256, refused_code FROM document_copies ORDER BY seq`);
 
 /* ---------------------------------------------------------------- R15 */
@@ -63,18 +83,18 @@ test("R15 copyBatch: a knock PDF whose image carries EXIF is cleaned by doc-clea
   assert.deepEqual(r, { ok: true, copied: 1, clean: 1, public: 0, refused: 1, failed: 0, remaining: 0 });
   const k = w.cc.documentCopy(knock);
   assert.equal(k.state, "copy");
-  const held = w.bucket.held.get(obscuredKey("bio", k.copy));
+  const held = w.bucket.held.get(obscuredKey("bio", String(k.copy)));
   assert.ok(held, "held beside a photo's copy");
   assert.equal(sha(held.bytes), k.copy);
   assert.deepEqual(held.opts.customMetadata, { derived: "cleaned", original: knock, label: COPY_CLEANED_LABEL });
   for (const secret of SECRETS) assert.equal(has(held.bytes, secret), false, `${secret} is not in the copy`);
   assert.ok(has(KNOCKED, "GPSSECRET") && has(KNOCKED, "AUTHORSECRET"), "negative control: the original carries them");
-  assert.equal(sha(w.evidence.held.get(knock)), knock, "original digest unchanged");
+  assert.equal(sha(w.evidence.held.get(knock) ?? ""), knock, "original digest unchanged");
   assert.equal(w.count("register"), register, "the copy is never registered");
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM register WHERE capture_sha=?`, k.copy).n, 0);
+  assert.equal(w.row(`SELECT COUNT(*) AS n FROM register WHERE capture_sha=?`, k.copy)?.n, 0);
   assert.deepEqual(w.cc.documentCopy(refused), { state: "refused", copy: null,
-    refused: { code: "IMAGE_NOT_CLEANABLE", detail: w.row(`SELECT refused_detail FROM document_copies WHERE capture=?`, refused).refused_detail } });
-  assert.match(w.cc.documentCopy(refused).refused.detail, /inline JPEG/);
+    refused: { code: "IMAGE_NOT_CLEANABLE", detail: w.row(`SELECT refused_detail FROM document_copies WHERE capture=?`, refused)?.refused_detail } });
+  assert.match(w.cc.documentCopy(refused).refused?.detail ?? "", /inline JPEG/);
   assert.deepEqual(w.cc.documentCopy(csv), { state: "clean", copy: null, refused: null });
   assert.deepEqual(queue(w), [], "each outcome recorded, the queue emptied");
 });
@@ -101,11 +121,11 @@ test("R15 copyBatch asks R62 again (fetched since: public, no copy); a register 
     return supplied(w2, `INFO-2026-${String(200 + i)}-n`, Buffer.from(`row,${i}\n`), { name: "n.csv", type: "text/csv" });
   });
   const two = await w2.cc.copyBatch({ limit: 2 });
-  assert.deepEqual([two.clean, two.remaining], [2, many.length - 2]);
+  assert.deepEqual([counted(two).clean, counted(two).remaining], [2, many.length - 2]);
   assert.deepEqual(copies(w2).map((c) => c.capture), many.slice(0, 2), "the oldest first");
   const rest = await w2.cc.copyBatch({ limit: 1000 });
-  assert.deepEqual([rest.clean, rest.remaining], [DOCUMENT_COPY_BATCH_MAX, 1], "bounded by DOCUMENT_COPY_BATCH_MAX");
-  assert.equal((await w2.cc.copyBatch()).remaining, 0, "default limit");
+  assert.deepEqual([counted(rest).clean, counted(rest).remaining], [DOCUMENT_COPY_BATCH_MAX, 1], "bounded by DOCUMENT_COPY_BATCH_MAX");
+  assert.equal(counted(await w2.cc.copyBatch()).remaining, 0, "default limit");
 });
 
 test("R15 a read of the evidence store that fails leaves the document queued, tried no sooner than DOCUMENT_COPY_RETRY_MS after; with no evidence store bound copyBatch answers DOCUMENT_COPY_NO_STORE (C-141.11) and derives nothing", async () => {
@@ -119,21 +139,22 @@ test("R15 a read of the evidence store that fails leaves the document queued, tr
   assert.equal(w.cc.documentCopy(knock).state, "pending");
   w.evidence.held.set(knock, Buffer.from(KNOCKED));
   w.clock.now = LATER(DOCUMENT_COPY_RETRY_MS - 1000);
-  assert.equal((await w.cc.copyBatch({})).failed + copies(w).length, 0, "not retried before its time");
+  assert.equal(Number(counted(await w.cc.copyBatch({})).failed) + copies(w).length, 0, "not retried before its time");
   w.clock.now = LATER(DOCUMENT_COPY_RETRY_MS);
-  assert.equal((await w.cc.copyBatch({})).copied, 1, "retried at its time");
+  assert.equal(counted(await w.cc.copyBatch({})).copied, 1, "retried at its time");
   /* bytes at another digest are not read as the document */
   const w3 = world();
   const s3 = supplied(w3, "INFO-2026-0101-knock", KNOCKED);
   w3.evidence.held.set(s3, Buffer.from("other bytes"));
-  assert.equal((await w3.cc.copyBatch({})).failed, 1);
+  assert.equal(counted(await w3.cc.copyBatch({})).failed, 1);
   /* no store bound */
   const w2 = world();
   const s = supplied(w2, "INFO-2026-0101-knock", KNOCKED);
   w2.record.evidenceStore = () => null;
   const before = w2.snapshot();
   const no = await w2.cc.copyBatch({});
-  assert.deepEqual({ ok: no.ok, code: no.code, check: no.check, translation: no.translation },
+  const { code, check, translation } = refusalOf(no);
+  assert.deepEqual({ ok: no.ok, code, check, translation },
                    { ok: false, code: "DOCUMENT_COPY_NO_STORE", check: "C-141.11", translation: CASE_CARRIAGE_CHECKS.DOCUMENT_COPY_NO_STORE.translation });
   assert.equal(CASE_CARRIAGE_CHECKS.DOCUMENT_COPY_NO_STORE.translation,
                word("refusal.DOCUMENT_COPY_NO_STORE"));
@@ -184,11 +205,12 @@ test("R16 documentCopy answers synchronously each state: public, clean, copy, re
   assert.deepEqual(Object.keys(after).filter((t) => after[t] !== before[t]), ["document_copy_queue"], "the one write");
   assert.deepEqual(w.cc.documentCopy(member), { state: "pending", copy: null, refused: null });
   assert.equal(queue(w).length, 1, "queued once");
-  assert.equal(typeof w.cc.documentCopy(member).then, "undefined", "synchronous");
+  const answered = w.cc.documentCopy(member);
+  assert.equal(typeof ("then" in answered ? answered.then : undefined), "undefined", "synchronous");
   await w.cc.copyBatch({});
   const c = w.cc.documentCopy(member);
   assert.equal(c.state, "copy");
-  assert.match(c.copy, /^[0-9a-f]{64}$/);
+  assert.match(c.copy ?? "", /^[0-9a-f]{64}$/);
   assert.deepEqual(w.bucket.calls.filter(([op]) => op === "get"), [], "documentCopy reads no bucket");
   /* undetermined: its tables, or R62, cannot be read */
   const other = supplied(w, "INFO-2026-0103-other", REFUSED, { via: null });
@@ -207,14 +229,15 @@ test("R16 documentCopy answers synchronously each state: public, clean, copy, re
 
 test("R17 onCopyWork: a listener registers once and is called once with {at} (copyWake as it then stands) after an act that queues a member document commits; never inside a rolled-back act; one that throws or rejects changes nothing; no call names a member or a file", () => {
   const w = world();
+  /** @type {{at: number | string | null}[]} */
   const calls = [];
-  assert.deepEqual(w.cc.onCopyWork("scheduler", (a) => calls.push(a)), { ok: true, module: "scheduler" });
+  assert.deepEqual(w.cc.onCopyWork("scheduler", (/** @type {{at: number | string | null}} */ a) => calls.push(a)), { ok: true, module: "scheduler" });
   const twice = w.cc.onCopyWork("scheduler", () => {});
-  assert.deepEqual([twice.ok, twice.code], [false, "LISTENER_DECLARED"]);
+  assert.deepEqual([twice?.ok, twice && "code" in twice ? twice.code : undefined], [false, "LISTENER_DECLARED"]);
   const bad = w.cc.onCopyWork("other", "not a function");
-  assert.deepEqual([bad.ok, bad.code], [false, "LISTENER_MALFORMED"]);
-  assert.equal(w.cc.onCopyWork("thrower", () => { throw new Error("boom"); }).ok, true);
-  assert.equal(w.cc.onCopyWork("rejecter", () => Promise.reject(new Error("boom"))).ok, true);
+  assert.deepEqual([bad?.ok, bad && "code" in bad ? bad.code : undefined], [false, "LISTENER_MALFORMED"]);
+  assert.equal(w.cc.onCopyWork("thrower", () => { throw new Error("boom"); })?.ok, true);
+  assert.equal(w.cc.onCopyWork("rejecter", () => Promise.reject(new Error("boom")))?.ok, true);
   /* a receipt that queues */
   const knock = supplied(w, "INFO-2026-0101-knock", KNOCKED);
   assert.deepEqual(calls, [{ at: Date.parse(NOW) }]);
@@ -245,7 +268,9 @@ test("R1 a knock PDF with EXIF is carried as its copy only: the copy held derive
   const fetched = supplied(w, "INFO-2026-0102-fetched", KNOCKED.slice().reverse(), { via: "direct" });
   await w.cc.copyBatch({});
   const { copy } = w.cc.documentCopy(knock);
-  const bytes = w.bucket.held.get(obscuredKey("bio", copy)).bytes.length;
+  const held = w.bucket.held.get(obscuredKey("bio", String(copy)));
+  if (!held) throw new TypeError("Cannot read properties of undefined (reading 'bytes')");
+  const bytes = held.bytes.length;
   w.units.set(knock, { units: [{ seq: 0, extent: null, ref: "¶1", text: "Hello", truncated: false }], state: "whole" });
   const r = w.cc.holdMaterials(caseFm({ materials: [copyRow("INFO-2026-0101-knock", knock, copy), docRow("INFO-2026-0102-fetched", fetched)] }),
                                { caseId: CASE, edition: 1, at: NOW });
@@ -287,7 +312,7 @@ test("R8 a member document carries none of R8's files, carried whole (clean) or 
                 archiveSha, zip.length, archiveSha);
   w.listing(archiveSha, [{ name: "notes.txt" }]);
   w.receipt(archiveSha, "doorbell");   // a member's archive
-  const member = (id, fetched) => {
+  const member = (/** @type {string} */ id, /** @type {boolean} */ fetched) => {
     const s = w.doc(id, { text: "the notes", fetched });
     w.st.sql.exec(`UPDATE files SET content=? WHERE bundle_id=? AND path='data/provenance.json'`, JSON.stringify({ documents: [{
       file: `snapshots/${id}.txt`, capture: { method: "unpacked", sha256: s },
@@ -380,9 +405,11 @@ test("R15 (T40; N816, K2380) copyWake answers null while no evidence store or bu
   const a = supplied(w, "INFO-2026-0101-knock", KNOCKED);
   assert.equal(w.cc.copyWake(now), now, "negative control: bound, a queued untried document wakes now");
   const store = w.record.evidenceStore, bucket = w.cc.bucket;
-  for (const [label, spoil] of [["no evidence store", () => { w.record.evidenceStore = () => null; }],
-                                ["an evidence store that throws", () => { w.record.evidenceStore = () => { throw new Error("unbound"); }; }],
-                                ["no bucket", () => { w.cc.bucket = null; }]]) {
+  /** @type {[string, () => void][]} */
+  const spoils = [["no evidence store", () => { w.record.evidenceStore = () => null; }],
+                  ["an evidence store that throws", () => { w.record.evidenceStore = () => { throw new Error("unbound"); }; }],
+                  ["no bucket", () => { w.cc.bucket = null; }]];
+  for (const [label, spoil] of spoils) {
     spoil();
     const before = w.snapshot();
     assert.equal(w.cc.copyWake(now), null, label);
@@ -390,8 +417,8 @@ test("R15 (T40; N816, K2380) copyWake answers null while no evidence store or bu
     assert.deepEqual(w.snapshot(), before, `${label}: writes nothing`);
     assert.deepEqual(queue(w).map((q) => q.capture), [a], `${label}: still queued`);
     /* copyBatch, unbound, refuses before stamping a try, so nothing would re-arm it (K2380) */
-    assert.equal((await w.cc.copyBatch({})).code, "DOCUMENT_COPY_NO_STORE", label);
-    assert.equal(queue(w)[0].tried, null, `${label}: no try stamped`);
+    assert.equal(refusalOf(await w.cc.copyBatch({})).code, "DOCUMENT_COPY_NO_STORE", label);
+    assert.equal(queue(w)[0]?.tried, null, `${label}: no try stamped`);
     w.record.evidenceStore = store;
     w.cc.bucket = bucket;
     assert.equal(w.cc.copyWake(now), now, `${label}: bound again, it wakes now`);
@@ -404,20 +431,25 @@ test("R15 (T40; N816, K2380) copyWake answers null while no evidence store or bu
   assert.equal(w.cc.copyWake(now), null, "unbound, null even with a retry pending");
 });
 
-test("R18 (T40; N818, K2383) a refused onReceipt registration ({ok: false}, a throw, or none to ask) is a start-up fault: kept, answered by faults() as {notice: \"onReceipt\", reason, detail}, and logged; a registration that stands leaves no fault (negative control); faults() writes nothing and never throws", async () => {
+test("R18 (T40; N818, K2383) a refused onReceipt registration ({ok: false}, a throw, or none to ask) is a start-up fault: kept, answered by faults() as {notice: \"onReceipt\", reason, detail}, and logged; a registration that stands leaves no fault (negative control); faults() writes nothing and never throws", async (t) => {
   const { CaseCarriage } = await import("../../../src/case-carriage/index.mjs");
   const w = world();
   /* negative control: the fixture's instance registered with the real provenance at creation, and a receipt queues */
   assert.deepEqual(w.cc.faults(), []);
   supplied(w, "INFO-2026-0101-knock", KNOCKED);
   assert.equal(queue(w).length, 1, "the listener stands");
-  const logged = [], error = console.error;
-  console.error = (...a) => logged.push(a.join(" "));
+  /** @type {string[]} */
+  const logged = [];
+  t.mock.method(console, "error", (/** @type {unknown[]} */ ...a) => logged.push(a.join(" ")));
   try {
     /* the real provenance refuses a second registration by this module (membership R81's LISTENER_DECLARED) */
     const second = w.cc.start();
-    assert.deepEqual([second.ok, second.code], [false, "LISTENER_DECLARED"]);
-    assert.deepEqual(w.cc.faults(), [{ notice: "onReceipt", reason: second.reason ?? second.code, detail: second.detail ?? null }]);
+    /* a registration that stands has none of a refusal's fields: each read as undefined, as before */
+    const refused = second && !second.ok ? second : null;
+    assert.deepEqual([second?.ok, refused && "code" in refused ? refused.code : undefined], [false, "LISTENER_DECLARED"]);
+    assert.deepEqual(w.cc.faults(), [{ notice: "onReceipt", reason: refused?.reason ?? (refused && "code" in refused ? refused.code : undefined),
+                                       detail: refused?.detail ?? null }]);
+    /** @type {[string, CarriageProvenance, Fault][]} */
     const cases = [
       ["an answer {ok: false}", { onReceipt: () => ({ ok: false, reason: "LISTENER_MALFORMED", detail: "refused here" }) },
        { notice: "onReceipt", reason: "LISTENER_MALFORMED", detail: "refused here" }],
@@ -431,20 +463,22 @@ test("R18 (T40; N818, K2383) a refused onReceipt registration ({ok: false}, a th
       const cc = new CaseCarriage({ storage: w.st, record: w.record, provenance });
       assert.deepEqual(cc.faults(), [], `${label}: none before start`);
       const r = cc.start();
-      assert.equal(r.ok, false, label);
+      assert.equal(r?.ok, false, label);
       assert.deepEqual(cc.faults(), [fault], label);
       const f = cc.faults();
-      f[0].reason = "changed by the caller";
+      const [first] = f;
+      if (!first) throw new TypeError("Cannot set properties of undefined (setting 'reason')");
+      first.reason = "changed by the caller";
       assert.deepEqual(cc.faults(), [fault], `${label}: answered as a copy`);
     }
     assert.equal(logged.length, 5, "each fault logged");
     assert.ok(logged.every((l) => l.startsWith("case-carriage: the onReceipt notice refused its registration")), logged.join("\n"));
     /* negative control: a registration that stands keeps no fault and logs nothing */
-    const ok = new CaseCarriage({ storage: w.st, record: w.record, provenance: { onReceipt: (m) => ({ ok: true, module: m }) } });
+    const ok = new CaseCarriage({ storage: w.st, record: w.record, provenance: { onReceipt: (m) => ({ ok: true, module: String(m) }) } });
     assert.deepEqual(ok.start(), { ok: true, module: "case-carriage" });
     assert.deepEqual(ok.faults(), []);
     assert.equal(logged.length, 5);
-  } finally { console.error = error; }
+  } finally { t.mock.restoreAll(); }
   const before = w.snapshot();
   assert.doesNotThrow(() => w.cc.faults());
   assert.deepEqual(w.snapshot(), before, "faults() writes nothing");
@@ -467,7 +501,7 @@ test("R15 (T51; G9) copyNow: a queued 356-byte text document is made in the act,
   assert.deepEqual(queue(w).map((q) => q.capture), [big]);
   assert.equal(w.evidence.calls.some(([op, k]) => op === "get" && k === big), false, "a document over the bound is not read");
   const alarm = await w.cc.copyBatch({});
-  assert.deepEqual([alarm.clean, alarm.remaining], [1, 0], "the alarm path makes it");
+  assert.deepEqual([counted(alarm).clean, counted(alarm).remaining], [1, 0], "the alarm path makes it");
   assert.equal(w.cc.documentCopy(big).state, "clean");
 });
 
@@ -482,26 +516,26 @@ test("R15 (T51; G9) copyNow keeps copyBatch's rules: only documents named and qu
   assert.deepEqual(queue(w).map((q) => q.capture), [other], "a document not named stays queued");
   const k = w.cc.documentCopy(a);
   assert.equal(k.state, "copy");
-  assert.ok(w.bucket.held.get(obscuredKey("bio", k.copy)), "held as copyBatch holds it");
-  assert.equal(w.cc.documentCopy(refused).refused.code, "IMAGE_NOT_CLEANABLE");
+  assert.ok(w.bucket.held.get(obscuredKey("bio", String(k.copy))), "held as copyBatch holds it");
+  assert.equal(w.cc.documentCopy(refused).refused?.code, "IMAGE_NOT_CLEANABLE");
   /* the bound is held whatever maxBytes says */
   const w2 = world();
   const huge = supplied(w2, "INFO-2026-0105-huge", REFUSED, { stated: COPY_NOW_MAX_BYTES + 1 });
-  assert.equal((await w2.cc.copyNow({ shas: [huge], maxBytes: 1e12 })).skipped, 1);
+  assert.equal(counted(await w2.cc.copyNow({ shas: [huge], maxBytes: 1e12 })).skipped, 1);
   assert.equal(w2.evidence.calls.some(([op]) => op === "get"), false);
   /* a read that fails leaves it queued */
   const w3 = world();
   const s3 = supplied(w3, "INFO-2026-0101-knock", KNOCKED);
   w3.evidence.held.delete(s3);
   const f = await w3.cc.copyNow({ shas: [s3] });
-  assert.deepEqual([f.failed, f.remaining], [1, 1]);
+  assert.deepEqual([counted(f).failed, counted(f).remaining], [1, 1]);
   assert.equal(w3.cc.documentCopy(s3).state, "pending");
   /* no store bound: nothing derived */
   const w4 = world();
   const s4 = supplied(w4, "INFO-2026-0101-knock", KNOCKED);
   w4.record.evidenceStore = () => null;
   const before = w4.snapshot();
-  assert.equal((await w4.cc.copyNow({ shas: [s4] })).code, "DOCUMENT_COPY_NO_STORE");
+  assert.equal(refusalOf(await w4.cc.copyNow({ shas: [s4] })).code, "DOCUMENT_COPY_NO_STORE");
   assert.deepEqual(w4.snapshot(), before);
   /* never rejects on bad input */
   for (const bad of [undefined, null, {}, { shas: "x" }, { shas: [] }]) assert.equal((await w.cc.copyNow(bad)).ok, true);
@@ -512,11 +546,12 @@ test("R15 (T51; G136c) the attempt is stamped (tried) before the clean runs, so 
   const w = world();
   const knock = supplied(w, "INFO-2026-0101-knock", KNOCKED);
   const real = w.cc.clean;
+  /** @type {unknown} */
   let seen = null;
   w.cc.clean = async (bytes) => { seen = queue(w); return real(bytes); };
   const ok = await w.cc.copyBatch({});
   assert.deepEqual(seen, [{ capture: knock, queued: NOW, tried: NOW }], "tried is stamped before the clean is called");
-  assert.deepEqual([ok.copied, ok.failed, ok.remaining], [1, 0, 0], "a clean that succeeds stores as before");
+  assert.deepEqual([counted(ok).copied, counted(ok).failed, counted(ok).remaining], [1, 0, 0], "a clean that succeeds stores as before");
   assert.equal(w.cc.documentCopy(knock).state, "copy");
   assert.deepEqual(queue(w), []);
   /* a clean that throws: attempted once; the next wake does not call it until its back-off */
@@ -525,11 +560,11 @@ test("R15 (T51; G136c) the attempt is stamped (tried) before the clean runs, so 
   let calls = 0;
   t.cc.clean = async () => { calls++; throw new Error("the cleaner crashed mid-clean"); };
   const first = await t.cc.copyBatch({});
-  assert.deepEqual([calls, first.failed, first.remaining], [1, 1, 1]);
+  assert.deepEqual([calls, counted(first).failed, counted(first).remaining], [1, 1, 1]);
   const now = Date.parse(NOW);
   assert.equal(t.cc.copyWake(now), now + DOCUMENT_COPY_RETRY_MS, "the wake waits for the back-off");
   t.clock.now = LATER(1000);
-  assert.equal((await t.cc.copyBatch({})).failed, 0);
+  assert.equal(counted(await t.cc.copyBatch({})).failed, 0);
   assert.equal(calls, 1, "the next wake does not call the cleaner again");
   t.clock.now = LATER(DOCUMENT_COPY_RETRY_MS);
   await t.cc.copyBatch({});
@@ -539,13 +574,15 @@ test("R15 (T51; G136c) the attempt is stamped (tried) before the clean runs, so 
   const n = world();
   const named = supplied(n, "INFO-2026-0101-named", KNOCKED);
   const realN = n.cc.clean;
+  /** @type {unknown} */
   let sawNow = null;
-  n.cc.clean = async (bytes) => { sawNow = queue(n)[0].tried; return realN(bytes); };
+  n.cc.clean = async (bytes) => { sawNow = queue(n)[0]?.tried; return realN(bytes); };
   await n.cc.copyNow({ shas: [named] });
   assert.equal(sawNow, NOW, "copyNow stamps before the clean");
 });
 
 /* The entry count a ZIP's end record states: the 16-bit field, or ZIP64's 64-bit one when that is 0xffff. */
+/** @param {Uint8Array} z */
 function endCount(z) {
   const b = Buffer.from(z), e = b.length - 22;
   assert.equal(b.readUInt32LE(e), 0x06054b50, "an end record at the end");
@@ -556,8 +593,10 @@ function endCount(z) {
 }
 
 test("R15 (T51; G136c, DOCS C1) a 70,009-entry DOCX through the real doc-clean: a cleaner that crashes after its work is attempted once and not re-run on the next wake; after the back-off the copy is made with its written count equal to the read count", async () => {
+  /** @type {ChunkEntry[]} */
   const entries = unzipCopy(docx({ meta: false })).parts.map((p) => ({ name: p.name, data: p.data, method: p.method }));
   for (let i = 0; i < 70000; i++) entries.push({ name: `x/${i}`, data: enc("p"), method: 0, zip64: false });
+  /** @type {Uint8Array[]} */
   const chunks = [];
   for await (const c of zipChunks64(entries)) chunks.push(c);
   const big = new Uint8Array(Buffer.concat(chunks));
@@ -566,23 +605,28 @@ test("R15 (T51; G136c, DOCS C1) a 70,009-entry DOCX through the real doc-clean: 
   const w = world();
   const s = supplied(w, "INFO-2026-0101-big", big, { name: "file.docx", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
   const real = w.cc.clean;
-  let calls = 0, made = null;
+  let calls = 0;
+  /** @type {{made: CleanAnswer | null}} the last clean's answer */
+  const last = { made: null };
   w.cc.clean = async (bytes) => {
     calls++;
-    made = await real(bytes);
+    const made = last.made = await real(bytes);
     if (calls === 1) throw new Error("the cleaner died after its work");
     return made;
   };
   const first = await w.cc.copyBatch({});
-  assert.deepEqual([calls, first.failed, first.remaining], [1, 1, 1]);
+  assert.deepEqual([calls, counted(first).failed, counted(first).remaining], [1, 1, 1]);
   w.clock.now = LATER(1000);
   await w.cc.copyBatch({});
   assert.equal(calls, 1, "the next wake does not loop");
   w.clock.now = LATER(DOCUMENT_COPY_RETRY_MS);
   const again = await w.cc.copyBatch({});
   assert.equal(calls, 2);
-  assert.equal(made.ok, true, made.detail);
-  assert.equal(again.copied + again.clean, 1, "the copy is made after the back-off");
-  assert.equal(again.remaining, 0);
-  if (made.bytes) assert.equal(endCount(made.bytes), read, "written count == read count");
+  /* no answer reads as before: its members throw */
+  const { made } = last;
+  if (!made) throw new TypeError("Cannot read properties of null (reading 'ok')");
+  assert.equal(made.ok, true, "detail" in made ? made.detail : undefined);
+  assert.equal(Number(counted(again).copied) + Number(counted(again).clean), 1, "the copy is made after the back-off");
+  assert.equal(counted(again).remaining, 0);
+  if ("bytes" in made && made.bytes) assert.equal(endCount(made.bytes), read, "written count == read count");
 });

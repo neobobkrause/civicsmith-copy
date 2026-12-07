@@ -3,7 +3,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rich, ANN, OUT, BOSS, NOW } from "./rich.mjs";
+import { must, at, fields, bodyOf, ftmBody, ocel2Body, popoloBody, ocdsBody, fdpBody } from "./expect.mjs";
 import { FORMATS, STANDARDS } from "../../../src/corpus-export/index.mjs";
+/** @import { Body, FtmItem, HeldItem, Ocel2Event, Ocel2Object } from '../../../src/corpus-export/render.mjs' */
+/** @import { Capture } from './rich.mjs' */
 
 /* A world with an open and a fenced half: the fenced capture's event, line and money fact are seen by ann (a participant
    of the project) and not by out. Every item a rendering could hold has one row of each kind. */
@@ -16,6 +19,7 @@ function scene() {
   const master = w.entity("office", "Harbour Master");
   const contract = w.entity("contract", "Dredging contract");
   const open = w.capture("minutes"), fenced = w.capture("memo", { fenced: true });
+  /** @param {string} kind @param {string} value @param {Capture} c */
   const fact = (kind, value, c) => {
     const r = w.p.recordPersonFact({ person: ada, kind, value, valid: { valid: { from: null, to: null, precision: "day", zone: "UTC" }, basis: "a cv" },
                                      citation: { captureSha: c.captureSha, extent: { kind: "pdf-page", page: 0 } }, by: ANN });
@@ -43,14 +47,16 @@ function scene() {
   return { w, ...ids };
 }
 /* Every id string anywhere in a rendering. */
+/** @param {unknown} r @returns {string} */
 const text = (r) => JSON.stringify(r);
 /* The items of a rendering, whatever its shape. */
+/** @param {string} format @param {Body} body @returns {ReadonlyArray<Ocel2Event | Ocel2Object | HeldItem | FtmItem>} */
 function items(format, body) {
-  if (format === "ocel2") return [...body.events, ...body.objects];
-  if (format === "popolo") return [...body.persons, ...body.organizations, ...body.posts, ...body.memberships];
-  if (format === "ocds") return body.releases;
-  if (format === "fdp") return body.resources[0].data;
-  return body.entities;
+  if (format === "ocel2") { const b = ocel2Body(body); return [...b.events, ...b.objects]; }
+  if (format === "popolo") { const b = popoloBody(body); return [...b.persons, ...b.organizations, ...b.posts, ...b.memberships]; }
+  if (format === "ocds") return ocdsBody(body).releases;
+  if (format === "fdp") return fdpBody(body).resources[0].data;
+  return ftmBody(body).entities;
 }
 
 test("R10 each format answers one rendering in its pinned standard, every item carrying the record id it renders and its citation", () => {
@@ -58,40 +64,41 @@ test("R10 each format answers one rendering in its pinned standard, every item c
   assert.deepEqual([...FORMATS], ["ftm-event", "ocel2", "popolo", "ftm-people", "ftm", "ocds", "fdp"]);
   for (const format of FORMATS) {
     const r = s.w.ce.exportRendering({ format, viewer: ANN });
-    assert.equal(r.ok, true, format);
+    assert.ok(r.ok, format);
     assert.deepEqual([r.format, r.standard, r.at], [format, STANDARDS[format], NOW]);
     const list = items(format, r.rendering);
     assert.ok(list.length > 0, `${format} renders something`);
     assert.equal(r.items, list.length);
     for (const it of list) {
       assert.match(String(it.record_id), /^(EVT|LIN|MNY|ENT)-/, `${format}: ${text(it).slice(0, 80)}`);
-      assert.ok(it.citation && (typeof it.citation === "string" ? it.citation.length : Object.keys(it.citation).length || it.citation.length),
+      assert.ok(it.citation && (typeof it.citation === "string" ? it.citation.length : Object.keys(it.citation).length || fields(it.citation).length),
                 `${format}: a citation on ${it.record_id}`);
     }
   }
-  const ev = s.w.ce.exportRendering({ format: "ftm-event", viewer: ANN }).rendering.entities;
-  const meet = ev.find((e) => e.id === s.meet);
+  const ev = ftmBody(bodyOf(s.w.ce.exportRendering({ format: "ftm-event", viewer: ANN }))).entities;
+  const meet = must(ev.find((e) => e.id === s.meet), "the meeting");
   assert.deepEqual([meet.schema, meet.properties.organizer, meet.properties.involved], ["Event", [s.board], [s.ada]]);
   assert.ok(ev.find((e) => e.id === s.ada && e.schema === "Person") && ev.find((e) => e.id === s.board && e.schema === "PublicBody"));
-  const oc = s.w.ce.exportRendering({ format: "ocel2", viewer: ANN }).rendering;
+  const oc = ocel2Body(bodyOf(s.w.ce.exportRendering({ format: "ocel2", viewer: ANN })));
   assert.deepEqual(Object.keys(oc).sort(), ["eventTypes", "events", "objectTypes", "objects"]);
-  assert.deepEqual(oc.events.find((e) => e.id === s.meet).relationships, [{ objectId: s.ada, qualifier: "speaker" }, { objectId: s.board, qualifier: "organizer" }]);
-  const po = s.w.ce.exportRendering({ format: "popolo", viewer: ANN }).rendering;
-  const m = po.memberships.find((x) => x.id === s.holds);
+  assert.deepEqual(must(oc.events.find((e) => e.id === s.meet), "the meeting").relationships, [{ objectId: s.ada, qualifier: "speaker" }, { objectId: s.board, qualifier: "organizer" }]);
+  const po = popoloBody(bodyOf(s.w.ce.exportRendering({ format: "popolo", viewer: ANN })));
+  const m = must(po.memberships.find((x) => x.id === s.holds), "the membership");
   assert.deepEqual([m.person_id, m.post_id, m.organization_id, m.role, m.start_date], [s.ada, s.master, s.board, "appointed", "2020-01-01"]);
-  assert.deepEqual(po.persons.find((p) => p.id === s.ada).birth_date, "1970-05-01");
-  assert.equal(po.organizations.find((o) => o.id === s.board).classification, "government");
-  const fp = s.w.ce.exportRendering({ format: "ftm-people", viewer: ANN }).rendering.entities;
-  assert.deepEqual(fp.find((e) => e.id === s.holds).properties, { holder: [s.ada], post: [s.master], startDate: ["2020-01-01"], role: ["appointed"] });
-  const ftm = s.w.ce.exportRendering({ format: "ftm", viewer: ANN }).rendering.entities;
-  assert.deepEqual(ftm.find((e) => e.id === s.pay).properties.amount, ["250.00"]);
-  assert.deepEqual([ftm.find((e) => e.id === s.pay).properties.payer, ftm.find((e) => e.id === s.pay).properties.beneficiary], [[s.board], [s.vendor]]);
-  const ocds = s.w.ce.exportRendering({ format: "ocds", viewer: ANN }).rendering;
-  const rel = ocds.releases.find((x) => x.id === s.pay);
-  assert.deepEqual([ocds.version, rel.ocid, rel.contracts[0].implementation.transactions[0].value], ["1.1", `bio-${s.contract}`, { amount: 250, currency: "USD" }]);
-  const fdp = s.w.ce.exportRendering({ format: "fdp", viewer: ANN }).rendering;
+  assert.deepEqual(must(po.persons.find((p) => p.id === s.ada), "ada").birth_date, "1970-05-01");
+  assert.equal(must(po.organizations.find((o) => o.id === s.board), "the board").classification, "government");
+  const fp = ftmBody(bodyOf(s.w.ce.exportRendering({ format: "ftm-people", viewer: ANN }))).entities;
+  assert.deepEqual(must(fp.find((e) => e.id === s.holds), "the holding").properties, { holder: [s.ada], post: [s.master], startDate: ["2020-01-01"], role: ["appointed"] });
+  const ftm = ftmBody(bodyOf(s.w.ce.exportRendering({ format: "ftm", viewer: ANN }))).entities;
+  const pay = must(ftm.find((e) => e.id === s.pay), "the payment");
+  assert.deepEqual(pay.properties.amount, ["250.00"]);
+  assert.deepEqual([pay.properties.payer, pay.properties.beneficiary], [[s.board], [s.vendor]]);
+  const ocds = ocdsBody(bodyOf(s.w.ce.exportRendering({ format: "ocds", viewer: ANN })));
+  const rel = must(ocds.releases.find((x) => x.id === s.pay), "the release");
+  assert.deepEqual([ocds.version, rel.ocid, at(rel, "contracts", 0, "implementation", "transactions", 0, "value")], ["1.1", `bio-${s.contract}`, { amount: 250, currency: "USD" }]);
+  const fdp = fdpBody(bodyOf(s.w.ce.exportRendering({ format: "fdp", viewer: ANN })));
   assert.equal(fdp.profile, "fiscal-data-package");
-  assert.equal(fdp.resources[0].data.find((x) => x.fact_id === s.pay).amount, "250.00");
+  assert.equal(must(fdp.resources[0].data.find((x) => x.fact_id === s.pay), "the payment's row").amount, "250.00");
   assert.equal(fdp.model.measures.amount.currency, "USD");
 });
 
@@ -119,31 +126,31 @@ test("R10 never a home address, a phone number, a never table, a withdrawn row o
     for (const v of ["12 Elm Row", "555-0100", s.home, s.phone, s.gone]) assert.equal(t.includes(v), false, `${format}: ${v}`);
   }
   /* the undated vote holds no date, and its rendering states none */
-  const ev = s.w.ce.exportRendering({ format: "ftm-event", viewer: ANN }).rendering.entities.find((e) => e.id === s.undated);
+  const ev = must(ftmBody(bodyOf(s.w.ce.exportRendering({ format: "ftm-event", viewer: ANN }))).entities.find((e) => e.id === s.undated), "the vote");
   for (const k of ["date", "startDate", "endDate", "location", "organizer", "involved"]) assert.equal(k in ev.properties, false, k);
-  const oc = s.w.ce.exportRendering({ format: "ocel2", viewer: ANN }).rendering.events.find((e) => e.id === s.undated);
+  const oc = must(ocel2Body(bodyOf(s.w.ce.exportRendering({ format: "ocel2", viewer: ANN }))).events.find((e) => e.id === s.undated), "the vote");
   assert.equal("time" in oc, false);
   /* a person with no birth fact has no birth date; a membership with no stated end has none */
-  const po = s.w.ce.exportRendering({ format: "popolo", viewer: ANN }).rendering;
-  assert.equal("birth_date" in po.persons.find((p) => p.id === s.ben), false);
-  assert.equal("end_date" in po.memberships.find((m) => m.id === s.holds), false);
+  const po = popoloBody(bodyOf(s.w.ce.exportRendering({ format: "popolo", viewer: ANN })));
+  assert.equal("birth_date" in must(po.persons.find((p) => p.id === s.ben), "ben"), false);
+  assert.equal("end_date" in must(po.memberships.find((m) => m.id === s.holds), "the membership"), false);
 });
 
 test("R10 an unknown format is refused EXPORT_FORMAT_UNKNOWN; a rendering writes nothing but one export_log row naming its format", () => {
   const s = scene();
-  const before = s.w.rows(`SELECT COUNT(*) AS n FROM export_log`)[0].n;
+  const before = must(s.w.rows(`SELECT COUNT(*) AS n FROM export_log`)[0]).n;
   for (const format of [null, "csv", "FTM", "popolo "]) {
     const r = s.w.ce.exportRendering({ format, viewer: ANN });
     assert.deepEqual([r.ok, r.reason], [false, "EXPORT_FORMAT_UNKNOWN"], String(format));
   }
-  assert.equal(s.w.rows(`SELECT COUNT(*) AS n FROM export_log`)[0].n, before, "a refusal logs nothing");
+  assert.equal(must(s.w.rows(`SELECT COUNT(*) AS n FROM export_log`)[0]).n, before, "a refusal logs nothing");
   const tables = s.w.rows(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT IN ('export_log', 'sqlite_sequence') ORDER BY name`).map((r) => r.name);
   const snap = () => tables.map((t) => JSON.stringify(s.w.rows(`SELECT * FROM "${t}"`)));
   const held = snap();
   const r = s.w.ce.exportRendering({ format: "ftm", viewer: ANN });
   assert.deepEqual(snap(), held, "no other table changes");
-  const log = s.w.rows(`SELECT * FROM export_log ORDER BY seq DESC LIMIT 1`)[0];
+  const log = must(s.w.rows(`SELECT * FROM export_log ORDER BY seq DESC LIMIT 1`)[0]);
   assert.deepEqual([log.scope, log.format, log.rows, log.at], ["rendering", "ftm", r.items, NOW]);
-  assert.equal(s.w.rows(`SELECT COUNT(*) AS n FROM export_log`)[0].n, before + 1);
-  assert.match(r.recorded, /append-only export log/);
+  assert.equal(must(s.w.rows(`SELECT COUNT(*) AS n FROM export_log`)[0]).n, Number(before) + 1);
+  assert.match(must(r.recorded), /append-only export log/);
 });

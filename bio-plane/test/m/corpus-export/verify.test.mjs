@@ -3,8 +3,11 @@
    asserts trusted. Each tamper alone is refused by name beside a negative control. Driven at the module's interface. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, sha } from "./fixture.mjs";
+import { world, sha, textOf } from "./fixture.mjs";
+import { must, named, editAt } from "./expect.mjs";
 import { verifyCorpusExport } from "../../../src/corpus-export/index.mjs";
+/** @import { ExportManifest, ManifestBundle, Verified } from '../../../src/corpus-export/index.mjs' */
+/** @import { HeldBytes } from './fixture.mjs' */
 
 const A = "INFO-2026-0001-minutes", B = "INQ-2026-0001";
 
@@ -18,12 +21,15 @@ function exported() {
   const manifest = w.ce.exportManifest({});
   return { w, manifest, bytes: w.bytesFor(manifest) };
 }
-const clone = (m) => JSON.parse(JSON.stringify(m));
-const bundleOf = (m, id) => m.bundles.find((b) => b.bundle_id === id);
+/** @param {ExportManifest} m @param {unknown} id @returns {ManifestBundle} */
+const bundleOf = (m, id) => must(m.bundles.find((b) => b.bundle_id === id), `the record ${id}`);
+/* A copy of the export with one record's entry edited, the rest as exported. */
+/** @param {ExportManifest} m @param {unknown} id @param {(b: ManifestBundle) => unknown} edit */
+const withBundle = (m, id, edit) => ({ ...m, bundles: m.bundles.map((b) => (b.bundle_id === id ? edit(b) : b)) });
+/** @param {HeldBytes} bytes @param {unknown} key @param {string} [text] @returns {HeldBytes} */
 const swapped = (bytes, key, text = "tampered bytes") => new Map([...bytes, [key, new TextEncoder().encode(text)]]);
+/** @param {HeldBytes} bytes @param {unknown} key @returns {HeldBytes} */
 const without = (bytes, key) => new Map([...bytes].filter(([k]) => k !== key));
-/* A failure's name and place, without what it expected and found. */
-const named = (r) => (r.failures || []).map(({ expected, found, ...at }) => at);
 
 test("R3 negative control: an untampered export, two records, a base link, a snapshot and a registered capture, verifies whole, and the import writes nothing", () => {
   const { w, manifest, bytes } = exported();
@@ -38,28 +44,30 @@ test("R3 negative control: an untampered export, two records, a base link, a sna
   assert.deepEqual(w.snapshot(), before, "it writes nothing");
   assert.deepEqual(w.ce.verifyCorpusExport({ manifest, bytes }), r, "the instance answers the same service");
   /* the bytes may come as a plain object, keyed in any case, as text */
-  const plain = Object.fromEntries([...bytes].map(([k, v]) => [k.toUpperCase(), new TextDecoder().decode(v)]));
+  const plain = Object.fromEntries([...bytes].map(([k, v]) => [textOf(k).toUpperCase(), new TextDecoder().decode(v)]));
   assert.equal(verifyCorpusExport({ manifest, bytes: plain }).verified, true);
 });
 
 test("R3 each tamper alone is refused by name, with what was expected and found, and nothing else fails", () => {
   const { manifest, bytes } = exported();
   const a = bundleOf(manifest, A), b = bundleOf(manifest, B);
-  const bmd = b.files.find((f) => f.path === "bundle.md");
-  const snap = b.snapshots[0];
-  const cap = manifest.register[0];
-  const prov = a.files.find((f) => f.path === "data/provenance.json");
+  const bmd = must(b.files.find((f) => f.path === "bundle.md"), "bundle.md");
+  const snap = must(b.snapshots[0], "the snapshot");
+  const cap = must(manifest.register[0], "the registered capture");
+  const prov = must(a.files.find((f) => f.path === "data/provenance.json"), "data/provenance.json");
+  const second = must(b.promotions[1], "the second promotion");
   const nowhere = sha("no snapshot holds this");
+  /** @type {Array<[string, {manifest?: unknown, bytes?: unknown}, unknown[]]>} */
   const cases = [
     ["a file's bytes changed", { bytes: swapped(bytes, bmd.sha256) },
      [{ reason: "FILE_HASH_MISMATCH", bundle: B, path: "bundle.md", expected: bmd.sha256, found: sha("tampered bytes") }]],
-    ["a promotion's base naming a sha no snapshot holds", { manifest: ((m) => { bundleOf(m, B).promotions[1].base = nowhere; return m; })(clone(manifest)) },
-     [{ reason: "BASE_UNLINKED", bundle: B, snap_key: b.promotions[1].snap_key, expected: snap.sha256, found: nowhere }]],
+    ["a promotion's base naming a sha no snapshot holds", { manifest: withBundle(manifest, B, (x) => ({ ...x, promotions: editAt(x.promotions, 1, (p) => ({ ...p, base: nowhere })) })) },
+     [{ reason: "BASE_UNLINKED", bundle: B, snap_key: second.snap_key, expected: snap.sha256, found: nowhere }]],
     ["a snapshot's bytes changed", { bytes: swapped(bytes, snap.sha256) },
      [{ reason: "SNAPSHOT_HASH_MISMATCH", bundle: B, snap_key: snap.snap_key, path: "bundle.md", expected: snap.sha256,
         found: sha("tampered bytes") }]],
-    ["a registered capture's bytes differing from the register's size", { manifest: ((m) => { m.register[0].bytes += 1; return m; })(clone(manifest)) },
-     [{ reason: "CAPTURE_SIZE_MISMATCH", bundle: A, path: cap.path, capture: cap.capture_sha, expected: cap.bytes + 1, found: cap.bytes }]],
+    ["a registered capture's bytes differing from the register's size", { manifest: { ...manifest, register: editAt(manifest.register, 0, (r) => ({ ...r, bytes: Number(r.bytes) + 1 })) } },
+     [{ reason: "CAPTURE_SIZE_MISMATCH", bundle: A, path: cap.path, capture: cap.capture_sha, expected: Number(cap.bytes) + 1, found: cap.bytes }]],
     /* the capture is also A's live file, so the bytes they share are named at both places, and at nothing else */
     ["a registered capture's bytes differing from the register's digest", { bytes: swapped(bytes, cap.capture_sha) },
      [{ reason: "FILE_HASH_MISMATCH", bundle: A, path: cap.path, expected: cap.capture_sha, found: sha("tampered bytes") },
@@ -85,7 +93,7 @@ test("R3 every file, snapshot, base link and registered capture is re-derived, n
       const r = verifyCorpusExport({ manifest, bytes: swapped(bytes, f.sha256) });
       assert.ok(named(r).some((x) => x.reason === "FILE_HASH_MISMATCH" && x.bundle === b.bundle_id && x.path === f.path),
                 `${b.bundle_id} ${f.path}`);
-      assert.ok(r.failures.every((x) => x.expected === f.sha256), "every failure is the tamper's");
+      assert.ok(must(r.failures).every((x) => x.expected === f.sha256), "every failure is the tamper's");
       sites++;
     }
     for (const s of b.snapshots) {
@@ -94,8 +102,7 @@ test("R3 every file, snapshot, base link and registered capture is re-derived, n
       sites++;
     }
     b.promotions.forEach((p, i) => {
-      const m = clone(manifest);
-      bundleOf(m, b.bundle_id).promotions[i].base = sha(`not the base ${i}`);
+      const m = withBundle(manifest, b.bundle_id, (x) => ({ ...x, promotions: editAt(x.promotions, i, (q) => ({ ...q, base: sha(`not the base ${i}`) })) }));
       const r = verifyCorpusExport({ manifest: m, bytes });
       assert.deepEqual(named(r), [{ reason: i ? "BASE_UNLINKED" : "CHAIN_START_UNANCHORED", bundle: b.bundle_id, snap_key: p.snap_key }],
                        `${b.bundle_id} promotion ${i}`);
@@ -113,22 +120,24 @@ test("R3 every file, snapshot, base link and registered capture is re-derived, n
 test("R3 nothing the manifest asserts is trusted: sizes, bundle digests, counts, the chain's start and a snapshot's key are each checked", () => {
   const { manifest, bytes } = exported();
   const b = bundleOf(manifest, B);
-  const edit = (fn) => { const m = clone(manifest); fn(m); return verifyCorpusExport({ manifest: m, bytes }); };
-  assert.deepEqual(named(edit((m) => { bundleOf(m, B).files[0].bytes += 3; })),
+  const second = must(b.promotions[1], "the second promotion");
+  /** @param {unknown} m @returns {Verified} */
+  const check = (m) => verifyCorpusExport({ manifest: m, bytes });
+  assert.deepEqual(named(check(withBundle(manifest, B, (x) => ({ ...x, files: editAt(x.files, 0, (f) => ({ ...f, bytes: Number(f.bytes) + 3 })) })))),
                    [{ reason: "FILE_SIZE_MISMATCH", bundle: B, path: "bundle.md" }]);
-  assert.deepEqual(named(edit((m) => { bundleOf(m, B).bundle_sha = sha("another"); })),
+  assert.deepEqual(named(check(withBundle(manifest, B, (x) => ({ ...x, bundle_sha: sha("another") })))),
                    [{ reason: "BUNDLE_SHA_MISMATCH", bundle: B, path: "bundle.md" }]);
-  assert.deepEqual(named(edit((m) => { m.counts.files += 1; })), [{ reason: "COUNTS_MISMATCH", path: "counts.files" }]);
-  assert.deepEqual(named(edit((m) => { m.counts.bundles = "2"; })), [{ reason: "COUNTS_MISMATCH", path: "counts.bundles" }]);
+  assert.deepEqual(named(check({ ...manifest, counts: { ...manifest.counts, files: manifest.counts.files + 1 } })), [{ reason: "COUNTS_MISMATCH", path: "counts.files" }]);
+  assert.deepEqual(named(check({ ...manifest, counts: { ...manifest.counts, bundles: "2" } })), [{ reason: "COUNTS_MISMATCH", path: "counts.bundles" }]);
   /* a promotion dropped from the front: the chain starts at a promotion that replaced something */
-  assert.deepEqual(named(edit((m) => { bundleOf(m, B).promotions.shift(); })),
-                   [{ reason: "CHAIN_START_UNANCHORED", bundle: B, snap_key: b.promotions[1].snap_key }]);
+  assert.deepEqual(named(check(withBundle(manifest, B, (x) => ({ ...x, promotions: x.promotions.slice(1) })))),
+                   [{ reason: "CHAIN_START_UNANCHORED", bundle: B, snap_key: second.snap_key }]);
   /* a snapshot re-filed under a key no promotion names: unlinked, and the promotion it belonged to loses its base */
-  assert.deepEqual(named(edit((m) => { bundleOf(m, B).snapshots[0].snap_key = "elsewhere"; })),
-                   [{ reason: "BASE_UNLINKED", bundle: B, snap_key: b.promotions[1].snap_key },
+  assert.deepEqual(named(check(withBundle(manifest, B, (x) => ({ ...x, snapshots: editAt(x.snapshots, 0, (s) => ({ ...s, snap_key: "elsewhere" })) })))),
+                   [{ reason: "BASE_UNLINKED", bundle: B, snap_key: second.snap_key },
                     { reason: "SNAPSHOT_UNLINKED", bundle: B, snap_key: "elsewhere", path: "bundle.md" }]);
   /* a digest that is not one */
-  assert.deepEqual(named(edit((m) => { bundleOf(m, A).files[0].sha256 = "not-a-digest"; })).map((x) => x.reason),
+  assert.deepEqual(named(check(withBundle(manifest, A, (x) => ({ ...x, files: editAt(x.files, 0, (f) => ({ ...f, sha256: "not-a-digest" })) })))).map((x) => x.reason),
                    ["FILE_HASH_MISMATCH", "BUNDLE_SHA_MISMATCH"]);
 });
 
@@ -137,13 +146,15 @@ test("R3 it never throws: an unreadable export or bytes are answered not verifie
   const odd = [undefined, null, {}, { manifest: null }, { manifest: "x" }, { manifest: { bundles: "x" } },
                { manifest: { bundles: [null, 7, { files: [null], promotions: [null], snapshots: [null] }], register: [null] } },
                { manifest: { ...manifest, register: "x" }, bytes }, { manifest, bytes: null }, { manifest, bytes: "x" },
-               { manifest, bytes: new Map([[Object.keys(Object.fromEntries(bytes))[0], 42]]) }];
+               { manifest, bytes: new Map([[Object.keys(Object.fromEntries([...bytes].map(([k, v]) => [textOf(k), v])))[0], 42]]) }];
   for (const input of odd) {
+    /** @type {Verified | undefined} */
     let r;
     assert.doesNotThrow(() => { r = verifyCorpusExport(input); });
-    assert.equal(r.ok, false, JSON.stringify(input)?.slice(0, 60));
-    assert.equal(r.verified, false);
-    assert.ok(r.failures.length > 0 && r.failures.every((f) => typeof f.reason === "string"));
+    const v = must(r, "the answer");
+    assert.equal(v.ok, false, JSON.stringify(input)?.slice(0, 60));
+    assert.equal(v.verified, false);
+    assert.ok(must(v.failures).length > 0 && must(v.failures).every((f) => typeof f.reason === "string"));
   }
   assert.deepEqual(named(verifyCorpusExport({ manifest: null })), [{ reason: "MANIFEST_MALFORMED" }]);
   const getter = { get bundles() { throw new Error("boom"); } };

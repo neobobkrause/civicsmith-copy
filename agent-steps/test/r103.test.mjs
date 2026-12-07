@@ -13,8 +13,61 @@ import { ACCOUNT } from "./account.mjs";
 import { MEANING } from "../../bio-plane/src/query.mjs";
 import { MODEL_FOR_MODE, SUBSESSION_MODEL } from "../../agent-model/src/model.mjs";
 import { LEVELS } from "../../agent-harness/src/harness.mjs";
+/** @import { Json, JsonList, JsonObject } from '../../agent-harness/src/harness.mjs' */
+/** @import { PlaneInit } from './shell.mjs' */
+
+/**
+ * @typedef {Object} LogSeen a log entry a tick carries, as this suite reads it
+ * @property {Json} [subject]
+ * @property {Json} [level]
+ * @property {Json} [state]
+ * @property {Json} [governed]
+ * @property {Json} [condition]
+ * @property {string} detail
+ */
+/** @typedef {{model?: Json, mode?: Json}} UsageSeen a usage entry a tick carries, as this suite reads it */
+/**
+ * @typedef {Object} PlaneCallBody a body the module posts to the stub plane, as this suite reads it
+ * @property {Json} [run]
+ * @property {Json} [bound]
+ * @property {Json} [name]
+ * @property {LogSeen[]} [log]
+ * @property {UsageSeen[]} [usage]
+ * @property {{wallclock: number}} [consume]
+ */
+/** @typedef {{op: string, body: PlaneCallBody | null, query: {[name: string]: string}}} PlaneCallSeen one call the stub plane saw */
+/**
+ * @typedef {Object} ModelBlock one block of a message's content, as this suite reads it
+ * @property {string} type
+ * @property {Json} [tool_use_id]
+ * @property {string} [text]
+ */
+/** @typedef {{role: string, content: string | ModelBlock[]}} ModelMessage one message of a model request */
+/** @typedef {{tools?: Array<{name: string}>, messages: ModelMessage[]}} ModelRequest a request the model API is sent */
+/**
+ * @typedef {Object} PlaneRec what the stub plane and the model keep, and how the plane answers
+ * @property {PlaneCallSeen[]} calls
+ * @property {ModelRequest[]} requests
+ * @property {Array<Json | undefined>} held
+ * @property {string} rows
+ * @property {number} passes
+ */
+/**
+ * @typedef {Object} RunOut the test shell's answer to `POST /run`, as this suite reads it
+ * @property {Json} [ok]
+ * @property {Json} [judgement_source]
+ * @property {Json} [passes]
+ */
+
+/** The value, present; reading a member of null or undefined throws, as reading it off the value did.
+ *  @template T @param {T | null | undefined} x @returns {T} */
+const must = (x) => {
+  if (x === null || x === undefined) throw new TypeError(`Cannot read properties of ${x}`);
+  return x;
+};
 
 let pass = 0, fail = 0;
+/** @param {string} name @param {unknown} got @param {unknown} want */
 const t = (name, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   if (ok) pass += 1; else fail += 1;
@@ -25,23 +78,35 @@ const AIK = "aik-" + "d".repeat(64);
 const PACK_VERSION = "investigative-session@r103+0000000000000000";
 const PACK = { id: "investigative-session", edition: "r103", version: PACK_VERSION,
                resident: { objective: { text: "find what the record holds" }, disclosable: [] }, disclosed: {} };
+/** @type {JsonObject[]} */
 const WIDE = [{ bound: "fetches", allowed: 50 }, { bound: "subsessions", allowed: 50 },
               { bound: "wallclock", allowed: 5000000 }, { bound: "runtime", allowed: 5000 }];
 const READ_LIMIT = 7; /* the limit every sub-session read asks for, to tell them from the parent's own reads */
 
+/** @param {PlaneRec} rec @returns {{fetch: (url: string, init: PlaneInit) => Promise<Response>}} */
 function planeStub(rec) {
-  const ok = (result) => Response.json({ ok: true, result, store: "scratch", tokenClass: "ai", version: "r103" });
+  const ok = (/** @type {Json} */ result) => Response.json({ ok: true, result, store: "scratch", tokenClass: "ai", version: "r103" });
   return { fetch: async (url, init) => {
     const u = new URL(url);
     const op = u.searchParams.get("op") || "";
-    const body = init && typeof init.body === "string" ? JSON.parse(init.body) : null;
-    rec.calls.push({ op, body, query: Object.fromEntries(u.searchParams.entries()) });
+    /** @type {PlaneCallBody | null} */
+    const body = init && typeof init.body === "string" ? /** @type {PlaneCallBody} */ (JSON.parse(init.body)) : null;
+    /** @type {{[name: string]: string}} each parameter an own member, built as `Object.fromEntries` builds one */
+    const query = {};
+    for (const [k, v] of u.searchParams) Object.defineProperty(query, k, { value: v, writable: true, enumerable: true, configurable: true });
+    rec.calls.push({ op, body, query });
     switch (op) {
       case "whoami": return ok({ tokenClass: "ai", session: false, member: null });
       case "airun": return ok({ run: u.searchParams.get("run"), found: true, session: {
         id: u.searchParams.get("run"), mode: "check", status: "running", context: { type: "inquiry", id: "INQ-096" },
         max_passes: rec.passes || 1, principal: { plane: "member:ruth", claude: ACCOUNT.member, ref: ACCOUNT.member, skill: PACK_VERSION },
-        state: null, budget: WIDE.map((b) => ({ ...b, consumed: 0, unit: null })) } });
+        state: null, budget: WIDE.map(/** @returns {Json} */ (b) => {
+          /** @type {JsonObject} */
+          const entry = { ...b };
+          entry.consumed = 0;
+          entry.unit = null;
+          return entry;
+        }) } });
       case "airunlog": return ok({ run: u.searchParams.get("run"), found: true, entries: [], limit: 200, truncated: false });
       case "agentpack": return Response.json({ ok: true, fences: [], pack: PACK, store: "scratch", tokenClass: "ai" });
       case "airunspawn": return ok({ found: true, half: "search", payload: { run: u.searchParams.get("run"),
@@ -56,19 +121,24 @@ function planeStub(rec) {
           : parent && rec.rows === "other" ? [{ bundle_id: "INQ-OTHER", ord: 1, target_id: "INFO-1" }] : [];
         return ok({ ok: true, arm: "leg", rows, scope: { documents: 3, documents_with_rows: 0, documents_without_rows: 3 }, count: rows.length });
       }
-      case "basisversions": return ok({ id: u.searchParams.get("id"), versions: (rec.held || []).map((name) => ({ name })), limit: 50, truncated: false });
+      case "basisversions": return ok({ id: u.searchParams.get("id"), versions: (rec.held || []).map(/** @returns {Json} */ (name) => ({ name })), limit: 50, truncated: false });
       case "search": {
         const held = /^id:"INFO-1"$/.test(u.searchParams.get("q") || "");
-        return ok({ hits: held ? [{ bundle_id: "INFO-1", source_locator: "upload:abc" }] : [] });
+        /** @type {JsonList} */
+        const hits = [];
+        if (held) hits.push({ bundle_id: "INFO-1", source_locator: "upload:abc" });
+        return ok({ hits });
       }
       case "versionchain": {
         const held = u.searchParams.get("address") === "upload:abc";
-        return ok({ address_norm: held ? "upload:abc" : null, total: held ? 1 : 0, truncated: false,
-                    versions: held ? [{ bundle_id: "INFO-1", capture_sha: "s".repeat(8) }] : [] });
+        /** @type {JsonList} */
+        const versions = [];
+        if (held) versions.push({ bundle_id: "INFO-1", capture_sha: "s".repeat(8) });
+        return ok({ address_norm: held ? "upload:abc" : null, total: held ? 1 : 0, truncated: false, versions });
       }
-      case "suggest": (rec.held ||= []).push(body.name); return ok({ wrote: true });
-      case "airuntick": return ok({ run: body.run, found: true, ticked: true, status: "running",
-                                    appended: (body.log || []).length, refused: [] });
+      case "suggest": (rec.held ||= []).push(must(body).name); return ok({ wrote: true });
+      case "airuntick": return ok({ run: must(body).run, found: true, ticked: true, status: "running",
+                                    appended: (must(body).log || []).length, refused: [] });
       case "airunclose": return ok({ terminated: true, bound: body?.bound ?? null });
       default: return Response.json({ ok: false, error: "unknown op: " + op }, { status: 400 });
     }
@@ -76,8 +146,10 @@ function planeStub(rec) {
 }
 
 const CITES = ["INFO-1 ¶1", "INFO-1¶1", "INFO-1#p1", "nothing-held¶x"];
+/** @param {PlaneRec} rec @param {boolean} cites */
 function modelAnswer(rec, cites) {
   let sub = 0;
+  /** @param {ModelRequest} body @returns {JsonObject[]} */
   return (body) => {
     const names = (body.tools || []).map((x) => x.name);
     const last = body.messages[body.messages.length - 1];
@@ -88,9 +160,11 @@ function modelAnswer(rec, cites) {
     if (names.includes("report")) {
       sub += 1;
       const address = cites ? CITES[sub - 1] : null;
-      return [{ type: "tool_use", id: "r", name: "report", input: address
-        ? { state: "PRESENT", summary: "found it", citations: [{ address }] }
-        : { state: "LOOKED_ABSENT", summary: "nothing here" } }];
+      /** @type {JsonObject} */
+      let input;
+      if (address) input = { state: "PRESENT", summary: "found it", citations: [{ address }] };
+      else input = { state: "LOOKED_ABSENT", summary: "nothing here" };
+      return [{ type: "tool_use", id: "r", name: "report", input }];
     }
     const prompt = [...body.messages].reverse().map((m) => (m.role !== "user" ? "" : typeof m.content === "string"
       ? m.content : (Array.isArray(m.content) ? m.content.filter((c) => c.type === "text").map((c) => c.text).join("") : "")))
@@ -100,12 +174,15 @@ function modelAnswer(rec, cites) {
   };
 }
 
+/** @param {string[]} held @param {boolean} [cites] @param {{rows?: string, passes?: number}} [opts] */
 async function run(held, cites = false, opts = {}) {
+  /** @type {PlaneRec} */
   const rec = { calls: [], requests: [], held: [...held], rows: opts.rows || "none", passes: opts.passes || 1 };
   const answer = modelAnswer(rec, cites);
   const saved = globalThis.fetch;
-  globalThis.fetch = async (url, init) => {
-    const sent = JSON.parse(init.body);
+  globalThis.fetch = async (/** @type {unknown} */ url, /** @type {{body: string}} */ init) => {
+    /** @type {ModelRequest} */
+    const sent = /** @type {ModelRequest} */ (JSON.parse(init.body));
     rec.requests.push(sent);
     return Response.json({ id: "msg", type: "message", role: "assistant", content: answer(sent), stop_reason: "tool_use",
       usage: { input_tokens: 1, output_tokens: 1 } });
@@ -114,12 +191,14 @@ async function run(held, cites = false, opts = {}) {
     const res = await worker.fetch(new Request("http://agent-worker/run", { method: "POST", body: JSON.stringify({
       run_id: "RUN-r103", store: "scratch", credential: AIK, account: ACCOUNT }) }),
       { VERSION: "r103", PLANE: planeStub(rec) });
-    return { status: res.status, out: await res.json(), rec };
+    /** @type {RunOut} */
+    const out = /** @type {RunOut} */ (await res.json());
+    return { status: res.status, out, rec };
   } finally { globalThis.fetch = saved; }
 }
-const logged = (rec) => rec.calls.filter((c) => c.op === "airuntick").flatMap((c) => c.body.log || []);
+const logged = (/** @type {PlaneRec} */ rec) => rec.calls.filter((c) => c.op === "airuntick").flatMap((c) => must(c.body).log || []);
 
-const suggested = (rec) => rec.calls.filter((c) => c.op === "suggest").map((c) => c.body.name).sort();
+const suggested = (/** @type {PlaneRec} */ rec) => rec.calls.filter((c) => c.op === "suggest").map((c) => must(c.body).name).sort();
 const ALL4 = ["level-empty-content", "level-empty-documents", "level-empty-internet", "level-empty-meaning"];
 
 console.log("\n--- R31 · a meaning read asks for the longest snippet, and nothing else of the call changes ---");
@@ -140,7 +219,7 @@ t("R32 (control): a read holding no row keeps every absence", suggested(base.rec
 const contradicted = await run([], false, { rows: "target" });
 t("R32: a read holding a row for the target composes no meaning candidate; the other levels' are kept",
   suggested(contradicted.rec), ["level-empty-content", "level-empty-documents", "level-empty-internet"]);
-const dropEntries = (rec) => logged(rec).filter((e) => e.subject === "compose -> level-empty candidate dropped");
+const dropEntries = (/** @type {PlaneRec} */ rec) => logged(rec).filter((e) => e.subject === "compose -> level-empty candidate dropped");
 t("R32: the tick logs it, at the meaning level, saying the report is contradicted by the read",
   dropEntries(contradicted.rec).map((e) => [e.level, e.state, /contradicted by the read/.test(e.detail), e.detail.includes("level-empty-meaning")]),
   [["meaning", "LOOKED_INDETERMINATE", true, true]]);
@@ -151,7 +230,7 @@ t("R32: a read the plane refused cannot confirm, so the meaning candidate is not
 t("R32 (control): no entry when nothing is dropped", dropEntries(base.rec).length, 0);
 
 console.log("\n--- R33 · a write is logged, and a later drop names it ---");
-const written = (rec) => logged(rec).filter((e) => e.subject === "submit -> candidate written");
+const written = (/** @type {PlaneRec} */ rec) => logged(rec).filter((e) => e.subject === "submit -> candidate written");
 t("R33: pass 1 logs each write with its name, its level and its pass",
   written(base.rec).map((e) => [e.level, e.state, e.detail]).sort(),
   [["content", "LOOKED_INDETERMINATE", "wrote 'level-empty-content' at level content in pass 1"],
@@ -159,7 +238,7 @@ t("R33: pass 1 logs each write with its name, its level and its pass",
    ["internet", "LOOKED_INDETERMINATE", "wrote 'level-empty-internet' at level internet in pass 1"],
    ["meaning", "LOOKED_INDETERMINATE", "wrote 'level-empty-meaning' at level meaning in pass 1"]]);
 const twice = await run([], false, { passes: 2 });
-const drops = (rec) => logged(rec).filter((e) => e.subject === "dedup -> candidate dropped");
+const drops = (/** @type {PlaneRec} */ rec) => logged(rec).filter((e) => e.subject === "dedup -> candidate dropped");
 t("R33: pass 2's drop names the write of pass 1 as this run's",
   [twice.out.passes, drops(twice.rec).length, drops(twice.rec).every((e) => /'level-empty-[a-z]+' \(written by this run in pass 1\)/.test(e.detail))],
   [2, 4, true]);

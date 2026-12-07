@@ -15,6 +15,45 @@ import { MEANING_ARMS, meaningRowsBranch } from "./plane-meaning.mjs";
 import { versionReadBranches } from "./plane-versions.mjs";
 import { suggestBranch, WIRE_CHECKS } from "./plane-suggest.mjs";
 import { captureRequestBranch } from "./plane-capturerequest.mjs";
+import { field, member, record } from "../src/kinds.mjs";
+/** @import { Json, JsonList, JsonObject } from '../../agent-harness/src/harness.mjs' */
+/** @import { PlaneInit } from './shell.mjs' */
+
+/* Reading the answers. The shell's answer and the mock's state are plain JSON, read through the module's readers
+   (`member` for `v.k`, `field` for `v?.k`) and the ones below, each answering for any JSON value what the expression it
+   stands for answers. */
+/** The shell's answer and the mock's state, decoded as the plain JSON they are.
+ *  @param {unknown} v @returns {Json} */
+const asJson = (v) => /** @type {Json} */ (v);
+/** `v.length`: a list's or a text's length, a plain object's own member, none of any other value, of null a TypeError.
+ *  @param {Json | undefined} v @returns {Json | undefined} */
+const lengthOf = (v) => (typeof v === "string" ? v.length : Array.isArray(v) ? v.length : member(v, "length"));
+/** A list a list method is called on: the list itself, and of any other value a TypeError, as calling it there throws.
+ *  @param {Json | undefined} v @returns {JsonList} */
+const listOf = (v) => {
+  if (Array.isArray(v)) return v;
+  throw new TypeError(`${JSON.stringify(v)} is not a list`);
+};
+/** `v?.[i]`: a list's or a text's element, a plain object's member of that name, and none of any other value.
+ *  @param {Json | undefined} v @param {number} i @returns {Json | undefined} */
+const itemOf = (v, i) => (Array.isArray(v) ? v[i] : typeof v === "string" ? (i < v.length ? v.charAt(i) : undefined) : field(v, String(i)));
+/** `k in v`: whether a plain object or a list holds the member, and of any other value a TypeError.
+ *  @param {Json | undefined} v @param {string} k @returns {boolean} */
+const has = (v, k) => {
+  if (v !== null && typeof v === "object") return k in v;
+  throw new TypeError(`Cannot use 'in' operator to search for '${k}' in ${v}`);
+};
+/** `v?.find(pred)`: none of null or none, a list's first element `pred` holds for, of any other value a TypeError.
+ *  @param {Json | undefined} v @param {(x: Json) => boolean} pred @returns {Json | undefined} */
+const findIn = (v, pred) => (v === null || v === undefined ? undefined : listOf(v).find(pred));
+/** `{...o, [k]: v}`, member by member. @param {JsonObject} o @param {string} k @param {Json} v @returns {JsonObject} */
+const withField = (o, k, v) => {
+  /** @type {JsonObject} */
+  const next = {};
+  for (const [m, x] of Object.entries(o)) next[m] = x;
+  next[k] = v;
+  return next;
+};
 
 /* The ops a run's plane calls may name, by what they do: the shell declares them (`agent-worker`'s `PLANE_OPS`, which that
    module's suite holds); here only the writes matter, to show the parent holds the only write. */
@@ -22,6 +61,7 @@ const WRITES = ["airuntick", "airunclose", "suggest", "capturerequest", "airunsp
 const DECLARED = [...WRITES, "whoami", "airun", "airunlog", "meaningrows", "basisversions", "search", "versionchain", "agentpack"];
 
 let pass = 0, fail = 0;
+/** @param {string} label @param {unknown} got @param {unknown} want */
 const t = (label, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `\n         want ${JSON.stringify(want)}\n         got  ${JSON.stringify(got)}`}`);
@@ -32,6 +72,7 @@ const t = (label, got, want) => {
    that it has no field for a manifest to arrive in UNDER ANY SPELLING, so the
    assertion has to be about the complete set of keys and not about the absence of
    one name — a denylist of one name is exactly the shape §14 warns about. */
+/** @param {Json | undefined} value @param {Set<string>} [into] @returns {Set<string>} */
 function keyTree(value, into = new Set()) {
   if (value === null || typeof value !== "object") return into;
   if (Array.isArray(value)) { for (const v of value) keyTree(v, into); return into; }
@@ -126,25 +167,65 @@ export default {
 
 /* The plane mock is a module of its own (`export default {fetch}`), run in this process: `newMf` answers what a Miniflare
    did for the suite that stayed in `agent-worker` (`dispatchFetch`, `getWorker`, `dispose`), over the test shell. */
+/**
+ * The plane mock module's default export: a Worker's `fetch(request, env)`.
+ * @typedef {Object} MockModule
+ * @property {(req: Request, env: {MOCK: string}) => Promise<Response>} fetch
+ */
+/**
+ * A request to the mock as a service binding takes it.
+ * @typedef {Object} MockInit
+ * @property {string} [method]
+ * @property {{[name: string]: string}} [headers]
+ * @property {string} [body]
+ * @property {never} [redirect] never sent: the mock follows no redirect
+ * @property {never} [signal] never sent: no request to the mock is aborted
+ */
+/**
+ * What a Miniflare did for the suite that stayed in `agent-worker`.
+ * @typedef {Object} Mf
+ * @property {(url: string, init: MockInit) => Promise<Response>} dispatchFetch
+ * @property {(name: string) => Promise<{fetch: (url: string, init?: MockInit) => Promise<Response>}>} getWorker
+ * @property {() => Promise<void>} dispose
+ */
+/** @param {JsonObject} [cfg] @returns {Promise<Mf>} */
 const newMf = async (cfg = {}) => {
   globalThis.__S = undefined;
+  /** @type {MockModule} */
   const mock = (await import(`data:text/javascript;base64,${Buffer.from(PLANE_MOCK).toString("base64")}`)).default;
   const mockEnv = { MOCK: JSON.stringify(cfg) };
-  const PLANE = { fetch: (url, init) => mock.fetch(new Request(url, init), mockEnv) };
+  /** @type {{fetch: (url: string, init: PlaneInit) => Promise<Response>}} */
+  const PLANE = { fetch: (url, init) => {
+    /* the shell's request, member by member: a member it leaves out is left out here too */
+    /** @type {{[name: string]: string}} */
+    const headers = {};
+    for (const [name, value] of Object.entries(init.headers)) headers[name] = value;
+    /** @type {MockInit} */
+    const sent = { headers };
+    if (init.method !== undefined) sent.method = init.method;
+    if (init.body !== undefined) sent.body = init.body;
+    return mock.fetch(new Request(url, sent), mockEnv);
+  } };
   return {
     dispatchFetch: (url, init) => shell.fetch(new Request(url, init), { PLANE, VERSION: "test" }),
-    getWorker: async () => ({ fetch: (url, init) => mock.fetch(new Request(url, init), mockEnv) }),
+    /* `name`: the worker asked for; the one mock answers for it */
+    getWorker: async (name) => ({ fetch: (url, init) => mock.fetch(new Request(url, init), mockEnv) }),
     dispose: async () => { globalThis.__S = undefined; },
   };
 };
-const runOp = (mf, body) =>
-  mf.dispatchFetch("http://agent-worker/run", { method: "POST", body: JSON.stringify(withAccount(body)) });
+/** A run over `base` with the stubbed path's judgements: the body `{...base, judgements}`, member by member.
+ *  @param {Mf} mf @param {JsonList} judgements @returns {Promise<Response>} */
+const runOp = (mf, judgements) =>
+  mf.dispatchFetch("http://agent-worker/run", { method: "POST", body: JSON.stringify(withAccount({
+    run_id: base.run_id, store: base.store, credential: base.credential, judgements })) });
+/** @param {Mf} mf @returns {Promise<Json>} */
 const mockState = async (mf) =>
-  (await (await (await mf.getWorker("plane-mock")).fetch("http://plane/__mock/state")).json());
+  asJson(await (await (await mf.getWorker("plane-mock")).fetch("http://plane/__mock/state")).json());
 const base = { run_id: "run-1", store: "scratch", credential: AIK };
 
 /* The four returns a well-behaved fan-out produces: one per level, each a REPORT
    with a citation where it found something and none where it did not. */
+/** @type {JsonList} */
 const goodReturns = [
   { level: "meaning", state: "PRESENT", observed_at: "log:1", summary: "a leg already reaches this",
     citations: [{ address: "bundle:m1" }] },
@@ -157,27 +238,25 @@ const goodReturns = [
 console.log("\n--- R6 · B1 · a run fans out to four sub-sessions and takes four REPORTS ---");
 {
   const mf = await newMf();
-  const res = await runOp(mf, { ...base,
-    judgements: [{ targets: [] }, { reports: goodReturns }, { candidates: [] }, {}] });
-  const out = await res.json();
-  t("R6: 200 and ok", [res.status, out.ok], [200, true]);
+  const res = await runOp(mf, [{ targets: [] }, { reports: goodReturns }, { candidates: [] }, {}]);
+  const out = asJson(await res.json());
+  t("R6: 200 and ok", [res.status, member(out, "ok")], [200, true]);
   t("R6: four contracts were composed, one per level, in LEVELS order",
-    (out.fanout?.contracts || []).map((c) => c.level), LEVELS);
+    listOf(field(member(out, "fanout"), "contracts") || []).map((c) => member(c, "level")), LEVELS);
   t("R6: four sub-session payloads were taken from the plane",
-    (await mockState(mf)).spawns.filter((h) => h === "search").length, 4);
-  t("R6: all four REPORTS were taken", out.reports_taken, 4);
-  t("R6: none was refused", out.reports_refused, []);
-  t("R6: the contracts on the wire declare a read-only scope", out.fanout?.scope ?? null, SUBSESSION_OPS);
+    listOf(member(await mockState(mf), "spawns")).filter((h) => h === "search").length, 4);
+  t("R6: all four REPORTS were taken", member(out, "reports_taken"), 4);
+  t("R6: none was refused", member(out, "reports_refused"), []);
+  t("R6: the contracts on the wire declare a read-only scope", field(member(out, "fanout"), "scope") ?? null, SUBSESSION_OPS);
   t("R6: and carry no `bias` field to read",
-    (out.fanout?.contracts || []).filter((c) => Object.prototype.hasOwnProperty.call(c, "bias")), []);
+    listOf(field(member(out, "fanout"), "contracts") || []).filter((c) => Object.prototype.hasOwnProperty.call(c, "bias")), []);
   await mf.dispose();
 }
 
 console.log("\n--- R8 · B2 · THE PARENT RE-READS BY ADDRESS (§14b.1), observed at the plane ---");
 {
   const mf = await newMf();
-  const out = await (await runOp(mf, { ...base,
-    judgements: [{ targets: [] }, { reports: goodReturns }, { candidates: [] }, {}] })).json();
+  const out = asJson(await (await runOp(mf, [{ targets: [] }, { reports: goodReturns }, { candidates: [] }, {}])).json());
   /* D-276 SHARPENED THIS ARM RATHER THAN ADDING ONE BESIDE IT. `citations_reread`
      used to climb once per address REGARDLESS of what the plane answered, so it
      counted CALLS MADE and was published as READS DONE — and every one of those
@@ -185,20 +264,20 @@ console.log("\n--- R8 · B2 · THE PARENT RE-READS BY ADDRESS (§14b.1), observe
      asked for an arm the record does not hold. This assertion was passing over
      three refusals. It counts answered reads now, and the mock can refuse
      (`plane-meaning.mjs`), so a wrong arm takes it to 0. */
-  t("R8: three distinct addresses were cited and three were re-read", out.citations_reread, 3);
+  t("R8: three distinct addresses were cited and three were re-read", member(out, "citations_reread"), 3);
   t("R8: D-276: those three were ANSWERED, not merely attempted — no re-read was refused",
-    (out.refusals || []).filter((r) => r && r.at === "meaningrows"), []);
+    listOf(member(out, "refusals") || []).filter((r) => r && member(r, "at") === "meaningrows"), []);
   t("R8: ...and the observation entry says so in the record's own words, all three of three",
     /3 of 3 citation\(s\) re-read BY ADDRESS/.test(
-      out.trace?.find((x) => x.step === "collect")?.note ?? ""), true);
+      String(field(findIn(member(out, "trace"), (x) => member(x, "step") === "collect"), "note") ?? "")), true);
   t("R8: ...and the arm it asked at is one the PLANE's compiler holds",
     MEANING_ARMS.includes(String(MEANING_ARM).trim().toLowerCase()), true);
   const st = await mockState(mf);
-  const reads = st.log.filter((l) => l.op === "meaningrows" && Array.isArray(l.body?.ids));
+  const reads = listOf(member(st, "log")).filter((l) => member(l, "op") === "meaningrows" && Array.isArray(field(member(l, "body"), "ids")));
   t("R8: each re-read reached the plane as an `ids` restriction on PL-9's own read",
-    reads.map((l) => l.body.ids[0]), ["bundle:m1", "bundle:d1", "bundle:d2"]);
+    reads.map((l) => listOf(member(member(l, "body"), "ids"))[0]), ["bundle:m1", "bundle:d1", "bundle:d2"]);
   t("R8: and the run did NOT ask for document bytes on the way",
-    [...new Set(st.log.map((l) => l.op))].filter((op) => !DECLARED.includes(op)), []);
+    [...new Set(listOf(member(st, "log")).map((l) => member(l, "op")))].filter((op) => !(typeof op === "string" && DECLARED.includes(op))), []);
   /* THE TRADE THE MEMORY MODEL MAKES, made visible: the sub-session handed back
      an ADDRESS and the parent resolved it. What arrived from the sub-session was
      a conclusion; what the parent asked the record for was the rest. */
@@ -210,7 +289,7 @@ console.log("\n--- R8 · B2 · THE PARENT RE-READS BY ADDRESS (§14b.1), observe
 console.log("\n--- R8 · B3 · IS-9(a): A DOCUMENT-RETURNING SUB-SESSION IS REFUSED, AND ITS LEVEL IS UNDETERMINED ---");
 {
   const mf = await newMf();
-  const out = await (await runOp(mf, { ...base, judgements: [
+  const out = asJson(await (await runOp(mf, [
     { targets: [] },
     { reports: [
       { level: "meaning", state: "LOOKED_ABSENT", observed_at: "log:1" },
@@ -222,13 +301,13 @@ console.log("\n--- R8 · B3 · IS-9(a): A DOCUMENT-RETURNING SUB-SESSION IS REFU
       { level: "internet", state: "LOOKED_ABSENT", observed_at: "log:4" },
     ] },
     { candidates: [] }, {},
-  ] })).json();
+  ])).json());
 
-  t("R8: the run still completed — one broken return is not a crash", out.ok, true);
-  t("R8: three REPORTS were taken", out.reports_taken, 3);
-  t("R8: the fourth was REFUSED and its level is named", (out.reports_refused || []).map((r) => r.level), ["content"]);
-  t("R8: with the code and the offending field", [(out.reports_refused || [])[0]?.code ?? null,
-    ((out.reports_refused || [])[0]?.fields ?? [null])[0]], ["REPORT_UNKNOWN_FIELD", "bytes"]);
+  t("R8: the run still completed — one broken return is not a crash", member(out, "ok"), true);
+  t("R8: three REPORTS were taken", member(out, "reports_taken"), 3);
+  t("R8: the fourth was REFUSED and its level is named", listOf(member(out, "reports_refused") || []).map((r) => member(r, "level")), ["content"]);
+  t("R8: with the code and the offending field", [field(listOf(member(out, "reports_refused") || [])[0], "code") ?? null,
+    itemOf(field(listOf(member(out, "reports_refused") || [])[0], "fields") ?? [null], 0)], ["REPORT_UNKNOWN_FIELD", "bytes"]);
 
   const st = await mockState(mf);
   /* THE ARM THAT MAKES IT MATTER. The refused return CLAIMED `LOOKED_ABSENT`. Had
@@ -245,24 +324,23 @@ console.log("\n--- R8 · B3 · IS-9(a): A DOCUMENT-RETURNING SUB-SESSION IS REFU
      SUGGEST_EMPTY_LEVEL_UNSTATED / C-27.6. Derived from `REPORTING_LEVEL` rather
      than re-typed, so a respelling fails here instead of landing. */
   t("R8: §9's empty-level kind was written for the three levels that honoured the contract",
-    st.suggested.map((s) => s.name).sort(),
+    listOf(member(st, "suggested")).map((s) => member(s, "name")).sort(),
     ["document", "internet", "meaning"].map((l) => `level-empty-${REPORTING_LEVEL[l]}`).sort());
   t("R8: and NOT for the refused level — undetermined is not an absence",
-    st.suggested.some((s) => s.name === `level-empty-${REPORTING_LEVEL.content}`), false);
+    listOf(member(st, "suggested")).some((s) => member(s, "name") === `level-empty-${REPORTING_LEVEL.content}`), false);
   t("R8: and nothing was written under the OLD colon form, which the wire refuses",
-    st.suggested.some((s) => String(s.name).includes(":")), false);
+    listOf(member(st, "suggested")).some((s) => String(member(s, "name")).includes(":")), false);
   t("R8: nothing the refused return carried reached the plane",
-    st.log.filter((l) => /%PDF/.test(JSON.stringify(l.body ?? null))).length, 0);
+    listOf(member(st, "log")).filter((l) => /%PDF/.test(JSON.stringify(member(l, "body") ?? null))).length, 0);
   await mf.dispose();
 }
 
 console.log("\n--- R6 · B4 · THE BIAS FENCE, BEHAVIOURALLY: the lens reaches the composing half and NO sub-session ---");
 {
   const mf = await newMf();
-  const out = await (await runOp(mf, { ...base,
-    judgements: [{ targets: [] }, { reports: goodReturns }, { candidates: [] }, {}] })).json();
-  const contracts = out.fanout?.contracts || [];
-  t("R6: four contracts were handed out", contracts.length, 4);
+  const out = asJson(await (await runOp(mf, [{ targets: [] }, { reports: goodReturns }, { candidates: [] }, {}])).json());
+  const contracts = field(member(out, "fanout"), "contracts") || [];
+  t("R6: four contracts were handed out", lengthOf(contracts), 4);
 
   /* THE VALUE-LEVEL ARM, AND IT IS THE ONE NO SPELLING CAN DODGE. The mock's
      COMPOSING half carries a real manifest whose `statements_sha` is distinctive.
@@ -279,34 +357,33 @@ console.log("\n--- R6 · B4 · THE BIAS FENCE, BEHAVIOURALLY: the lens reaches t
 
   const st = await mockState(mf);
   t("R6: this member never asked for the composing half at all — it has no use for the lens",
-    st.spawns.filter((h) => h === "compose").length, 0);
+    listOf(member(st, "spawns")).filter((h) => h === "compose").length, 0);
   t("R6: and no request it sent carried the manifest",
-    st.log.filter((l) => JSON.stringify(l.body ?? null).includes(LENS_SHA)).length, 0);
+    listOf(member(st, "log")).filter((l) => JSON.stringify(member(l, "body") ?? null).includes(LENS_SHA)).length, 0);
   t("R6: no key in any contract is `bias`, at any depth",
-    contracts.flatMap((c) => [...keyTree(c)]).filter((k) => k === "bias"), []);
+    listOf(contracts).flatMap((c) => [...keyTree(c)]).filter((k) => k === "bias"), []);
   await mf.dispose();
 }
 
 console.log("\n--- R6 · B5 · THE SECOND WITNESS THROUGH THE OP: a leaked lens STOPS the run ---");
 {
   const mf = await newMf({ leakBias: true });
-  const res = await runOp(mf, { ...base,
-    judgements: [{ targets: [] }, { reports: goodReturns }, { candidates: [] }, {}] });
-  const out = await res.json();
-  t("R6: 502 SPAWN_PAYLOAD_CARRIES_LENS", [res.status, out.reason], [502, "SPAWN_PAYLOAD_CARRIES_LENS"]);
-  t("R6: the level it was composing for is named", out.level, LEVELS[0]);
-  t("R6: it does not convert the plane's defect into a claim about the run", out.reason === "NO_SUCH_RUN", false);
+  const res = await runOp(mf, [{ targets: [] }, { reports: goodReturns }, { candidates: [] }, {}]);
+  const out = asJson(await res.json());
+  t("R6: 502 SPAWN_PAYLOAD_CARRIES_LENS", [res.status, member(out, "reason")], [502, "SPAWN_PAYLOAD_CARRIES_LENS"]);
+  t("R6: the level it was composing for is named", member(out, "level"), LEVELS[0]);
+  t("R6: it does not convert the plane's defect into a claim about the run", member(out, "reason") === "NO_SUCH_RUN", false);
   const st = await mockState(mf);
-  t("R6: the run wrote nothing", st.suggested, []);
+  t("R6: the run wrote nothing", member(st, "suggested"), []);
   t("R6: and it stopped at the FIRST level rather than fanning out anyway",
-    st.spawns.filter((h) => h === "search").length, 1);
+    listOf(member(st, "spawns")).filter((h) => h === "search").length, 1);
   await mf.dispose();
 }
 
 console.log("\n--- R12 · B6 · THE PARENT HOLDS THE ONLY WRITE ---");
 {
   const mf = await newMf();
-  const out = await (await runOp(mf, { ...base, judgements: [
+  const out = asJson(await (await runOp(mf, [
     { targets: [] }, { reports: goodReturns },
     /* D-324: the kind read `new-version` until 2026-09-13 and the spelling was
        WRONG, not merely old. §9 holds five kinds and `new-version` is none of
@@ -316,22 +393,25 @@ console.log("\n--- R12 · B6 · THE PARENT HOLDS THE ONLY WRITE ---");
        kind the endpoint would take. `basis-version` is §9's main output and is
        what a composing run actually proposes. */
     { candidates: [{ kind: "basis-version", name: "v1", description: "what the reports support" }] }, {},
-  ] })).json();
+  ])).json());
   const st = await mockState(mf);
-  const mutating = st.log.filter((l) => WRITES.includes(l.op));
+  const mutating = listOf(member(st, "log")).filter((l) => {
+    const op = member(l, "op");
+    return typeof op === "string" && WRITES.includes(op);
+  });
   t("R12: the record moved, so the arm has something to be about", mutating.length > 0, true);
   t("R12: every mutating call was made under the PARENT's one credential",
-    [...new Set(mutating.map((l) => l.token))], [AIK]);
+    [...new Set(mutating.map((l) => member(l, "token")))], [AIK]);
   t("R12: and every mutating op is one no sub-session may name",
-    [...new Set(mutating.map((l) => l.op))].filter((op) => SUBSESSION_OPS.includes(op)), []);
+    [...new Set(mutating.map((l) => member(l, "op")))].filter((op) => typeof op === "string" && SUBSESSION_OPS.includes(op)), []);
   /* The composed version AND the one level that reported an absence — §9's kind
      rides the same write path, which is the point of it being a kind. */
   /* Same correction as B3's, one arm over: the colon form is the wire's refusal,
      not a name. D-323. */
-  t("R12: the version landed, written by the parent", st.suggested.map((s) => s.name),
+  t("R12: the version landed, written by the parent", listOf(member(st, "suggested")).map((s) => member(s, "name")),
     ["v1", `level-empty-${REPORTING_LEVEL.content}`]);
   t("R12: no contract handed out carried a credential to write with",
-    JSON.stringify(out.fanout?.contracts ?? []).includes("aik-"), false);
+    JSON.stringify(field(member(out, "fanout"), "contracts") ?? []).includes("aik-"), false);
   await mf.dispose();
 }
 
@@ -348,7 +428,7 @@ console.log("\n--- R12 · B6b · D-324: THE MOCK REFUSES A KIND THE RECORD DOES 
    catalogue can do. */
 {
   const mf = await newMf();
-  const out = await (await runOp(mf, { ...base, judgements: [
+  const out = asJson(await (await runOp(mf, [
     { targets: [] }, { reports: goodReturns },
     /* THE LEGAL ONE FIRST, DELIBERATELY. A refused candidate routes to `adjust`
        and, unanswered, is DROPPED. Until D-452 (2026-09-24) the run then closed
@@ -362,16 +442,19 @@ console.log("\n--- R12 · B6b · D-324: THE MOCK REFUSES A KIND THE RECORD DOES 
        candidate is DROPPED — F10's other half, over a REAL refusal rather than
        a staged one. */
     {},
-  ] })).json();
+  ])).json());
   const st = await mockState(mf);
-  t("R12: the run still completed — a refused candidate is not a crash", out.ok, true);
-  t("R12: the refusal is on the wire in the PLANE's words", out.refusals?.[0]?.code ?? null, "SUGGEST_UNKNOWN_KIND");
-  t("R12: carrying the catalogue's own C-number", out.refusals?.[0]?.plane?.check ?? null,
-    WIRE_CHECKS.SUGGEST_UNKNOWN_KIND.check);
-  t("R12: and the catalogue's canned translation, to the byte", out.refusals?.[0]?.plane?.translation ?? null,
-    WIRE_CHECKS.SUGGEST_UNKNOWN_KIND.translation);
+  t("R12: the run still completed — a refused candidate is not a crash", member(out, "ok"), true);
+  t("R12: the refusal is on the wire in the PLANE's words", field(itemOf(member(out, "refusals"), 0), "code") ?? null, "SUGGEST_UNKNOWN_KIND");
+  /* The catalogue's row this arm reads; `plane-suggest.mjs` holds it (reading a member of none throws, as before). */
+  const unknownKind = WIRE_CHECKS.SUGGEST_UNKNOWN_KIND;
+  if (!unknownKind) throw new TypeError("Cannot read properties of undefined (reading 'check')");
+  t("R12: carrying the catalogue's own C-number", field(field(itemOf(member(out, "refusals"), 0), "plane"), "check") ?? null,
+    unknownKind.check);
+  t("R12: and the catalogue's canned translation, to the byte", field(field(itemOf(member(out, "refusals"), 0), "plane"), "translation") ?? null,
+    unknownKind.translation);
   t("R12: the illegal candidate did NOT land",
-    st.suggested.some((s) => s.name === "v1"), false);
+    listOf(member(st, "suggested")).some((s) => member(s, "name") === "v1"), false);
   /* AND THE LEGAL SIBLING SUBMITTED BEFORE IT DID, so this is the mock refusing
      the right thing rather than refusing everything — the arm that stops a mock
      being "corrected" into a fixture that says no to everything, which is the
@@ -382,19 +465,19 @@ console.log("\n--- R12 · B6b · D-324: THE MOCK REFUSES A KIND THE RECORD DOES 
      silently never written — and this assertion pinned that loss as correct. It now lands too, exactly once. */
   t("R12: while the legal candidate ahead of it in the queue LANDED — and the level-empty one BEHIND the dropped "
     + "candidate landed too (D-452: a drop drops one candidate, not the pass)",
-    st.suggested.map((s) => s.name), ["v0", `level-empty-${REPORTING_LEVEL.content}`]);
+    listOf(member(st, "suggested")).map((s) => member(s, "name")), ["v0", `level-empty-${REPORTING_LEVEL.content}`]);
   await mf.dispose();
 }
 
 console.log("\n--- R14 · B7 · LOG-ALWAYS holds across FL-5's row, and the observation log says what happened ---");
 {
   const mf = await newMf();
-  const out = await (await runOp(mf, { ...base, judgements: [
+  const out = asJson(await (await runOp(mf, [
     { targets: [] },
     { reports: [{ level: "meaning", state: "LOOKED_ABSENT", observed_at: "log:1", raw: "the document" },
                 ...goodReturns.slice(1)] },
     { candidates: [] }, {},
-  ] })).json();
+  ])).json());
   const st = await mockState(mf);
   /* ONE ENTRY PER STEP, and the relation here is `==` rather than `+1` because
      THIS mock does not append a terminal entry of its own on `airunclose` —
@@ -407,49 +490,53 @@ console.log("\n--- R14 · B7 · LOG-ALWAYS holds across FL-5's row, and the obse
      none here, so the run's log holds none, and not one NEVER_LOOKED. */
   /* R91 (R085): a segment also sends one closing tick, `segment_end`, beside its step ticks; this counts step ticks. */
   /* R114 (T50) adds a tick of its own for each re-read `collect` makes, sent as it is made; those are counted below. */
-  const rereadTick = (l) => (l.body?.log || []).some((e) => e.subject === "collect -> re-read");
-  t("R14: every step still ticked", (out.trace || []).length,
-    st.log.filter((l) => l.op === "airuntick" && !("segment_end" in (l.body || {})) && !rereadTick(l)).length);
+  /** @param {Json} l */
+  const rereadTick = (l) => listOf(field(member(l, "body"), "log") || []).some((e) => member(e, "subject") === "collect -> re-read");
+  t("R14: every step still ticked", lengthOf(member(out, "trace") || []),
+    listOf(member(st, "log")).filter((l) => member(l, "op") === "airuntick" && !has(member(l, "body") || {}, "segment_end") && !rereadTick(l)).length);
   t("R36: and each citation `collect` re-read was ticked as it was read, `read` carrying its place as data",
-    st.runlog.filter((e) => e.subject === "collect -> re-read").map((e) => [e.read?.n, e.read?.total, e.read?.outcome]),
+    listOf(member(st, "runlog")).filter((e) => member(e, "subject") === "collect -> re-read").map((e) => [field(member(e, "read"), "n"), field(member(e, "read"), "total"), field(member(e, "read"), "outcome")]),
     [[1, 2, "answered"], [2, 2, "answered"]]);
   /* R105 (R085) adds the one entry a step may send beside its look: the write of a candidate, logged with its name,
      level and pass. So the log holds exactly that entry for the one candidate written (`level-empty-content`), and
      every other step, having looked at nothing, still sent none. */
   t("R14: and no step that looked at nothing sent an entry; the one candidate written is logged as written (R33)",
-    st.runlog.filter((e) => e.subject !== "collect -> re-read")
-      .map((e) => [e.subject, e.state, /^wrote 'level-empty-content' at level content in pass 1$/.test(e.detail)]),
+    listOf(member(st, "runlog")).filter((e) => member(e, "subject") !== "collect -> re-read")
+      .map((e) => [member(e, "subject"), member(e, "state"), /^wrote 'level-empty-content' at level content in pass 1$/.test(String(member(e, "detail")))]),
     [["submit -> candidate written", "LOOKED_INDETERMINATE", true]]);
-  t("R14: and the run actually took some steps", (out.trace || []).length > 5, true);
-  const collect = (out.trace || []).find((x) => x.step === "collect");
-  t("R14: the collect step's note names both numbers", /3 REPORT\(s\) taken, 1 REFUSED/.test(collect?.note ?? ""), true);
-  t("R14: and says the citations were re-read BY ADDRESS", /re-read BY ADDRESS/.test(collect?.note ?? ""), true);
+  t("R14: and the run actually took some steps", listOf(member(out, "trace") || []).length > 5, true);
+  const collect = listOf(member(out, "trace") || []).find((x) => member(x, "step") === "collect");
+  t("R14: the collect step's note names both numbers", /3 REPORT\(s\) taken, 1 REFUSED/.test(String(field(collect, "note") ?? "")), true);
+  t("R14: and says the citations were re-read BY ADDRESS", /re-read BY ADDRESS/.test(String(field(collect, "note") ?? "")), true);
   t("R14: the transition's own reason names the architecture's rule",
-    /defeated the architecture/.test(collect?.why ?? ""), true);
+    /defeated the architecture/.test(String(field(collect, "why") ?? "")), true);
   t("R14: and calls the refused level UNDETERMINED rather than empty",
-    /UNDETERMINED, not empty/.test(collect?.why ?? ""), true);
+    /UNDETERMINED, not empty/.test(String(field(collect, "why") ?? "")), true);
   await mf.dispose();
 }
 
 console.log("\n--- R8 · B8 · OVER-STRICTNESS through the op: legal fan-outs must run ---");
 {
+  /* The first good return, the one level reporting; it is an object (reading it as one only re-checks that). */
+  const meaningReturn = record(goodReturns[0]);
+  if (!meaningReturn) throw new TypeError("goodReturns[0] is not a report");
+  /** @type {[string, JsonObject][]} */
   const cases = [
     ["no returns at all — an unrun fan-out is not a broken one", { reports: [] }],
-    ["one level reporting, three silent", { reports: [goodReturns[0]] }],
-    ["every level NEVER_LOOKED", { reports: LEVELS.map((l) => ({ level: l, state: "NEVER_LOOKED" })) }],
-    ["all four citing the same address", { reports: LEVELS.map((l, i) => ({ level: l, state: "PRESENT",
+    ["one level reporting, three silent", { reports: [meaningReturn] }],
+    ["every level NEVER_LOOKED", { reports: LEVELS.map(/** @param {string} l @returns {Json} */ (l) => ({ level: l, state: "NEVER_LOOKED" })) }],
+    ["all four citing the same address", { reports: LEVELS.map(/** @param {string} l @param {number} i @returns {Json} */ (l, i) => ({ level: l, state: "PRESENT",
       observed_at: `log:${i}`, citations: [{ address: "bundle:same" }] })) }],
     ["a report with every optional field", { reports: [{ level: "meaning", state: "partial", observed_at: "log:1",
       summary: "s", citations: [{ address: "b1" }], governed: false, condition: null }] }],
     ["two levels reporting the same level twice (the parent judges, not the shape)",
-      { reports: [goodReturns[0], { ...goodReturns[0], observed_at: "log:9" }] }],
+      { reports: [meaningReturn, withField(meaningReturn, "observed_at", "log:9")] }],
   ];
   for (const [label, collectJudgement] of cases) {
     const mf = await newMf();
-    const res = await runOp(mf, { ...base,
-      judgements: [{ targets: [] }, collectJudgement, { candidates: [] }, {}] });
-    const out = await res.json();
-    t(`${label} -> accepted`, [res.status, out.ok, out.reports_refused], [200, true, []]);
+    const res = await runOp(mf, [{ targets: [] }, collectJudgement, { candidates: [] }, {}]);
+    const out = asJson(await res.json());
+    t(`${label} -> accepted`, [res.status, member(out, "ok"), member(out, "reports_refused")], [200, true, []]);
     await mf.dispose();
   }
 }
@@ -462,26 +549,26 @@ console.log("\n--- R7 · FL-12 · the fan-out's internet level files its request
      NEGATIVE CONTROL: `test/harness.control.mjs` T2 (send `url` again) — this arm fails by name. */
   const mf = await newMf({});
   const mock = await mf.getWorker("plane-mock");
-  const direct = (await (await mock.fetch(`http://plane/?op=capturerequest&store=scratch`,
-    { method: "POST", headers: { authorization: `Bearer ${AIK}` }, body: JSON.stringify({ run: "run-1", target: "INQ-1", url: "https://example.org/a" }) })).json()).result ?? {};
+  const direct = member(asJson(await (await mock.fetch(`http://plane/?op=capturerequest&store=scratch`,
+    { method: "POST", headers: { authorization: `Bearer ${AIK}` }, body: JSON.stringify({ run: "run-1", target: "INQ-1", url: "https://example.org/a" }) })).json()), "result") ?? {};
   t("R7: FL-12a: a request carrying its locator only as `url` is refused CAPTURE_REQUEST_NOT_PUBLIC (C-28.2) by the mock, as by the plane",
-    [direct.code, direct.check], ["CAPTURE_REQUEST_NOT_PUBLIC", "C-28.2"]);
+    [member(direct, "code"), member(direct, "check")], ["CAPTURE_REQUEST_NOT_PUBLIC", "C-28.2"]);
   /* capture-requests R49 (T35; F2, K1880): the mock refuses, as the plane does, an address the record does not
      already hold (query included) and one over 2,048 characters, so a run's request is never accepted on a mock's word. */
   /* Aimed at no question, so a held address passes R49 and stops at the next rule, and nothing is queued here. */
-  const direct49 = async (address) => (await (await mock.fetch(`http://plane/?op=capturerequest&store=scratch`,
+  /** @param {string} address @returns {Promise<Json>} */
+  const direct49 = async (address) => member(asJson(await (await mock.fetch(`http://plane/?op=capturerequest&store=scratch`,
     { method: "POST", headers: { authorization: `Bearer ${AIK}` },
-      body: JSON.stringify({ run: "run-1", target: "PROJ-1", address }) })).json()).result ?? {};
+      body: JSON.stringify({ run: "run-1", target: "PROJ-1", address }) })).json()), "result") ?? {};
   t("R7: capture-requests R49: the mock refuses an address the record does not hold, query included, and an over-long one, by name; a held one (host case aside) passes to the next rule",
-    [(await direct49("https://example.org/a?d=leaked")).code, (await direct49("https://elsewhere.example/a")).code,
-     (await direct49("https://example.org/a?" + "x".repeat(2048))).code, (await direct49("https://EXAMPLE.org/a")).code],
+    [member(await direct49("https://example.org/a?d=leaked"), "code"), member(await direct49("https://elsewhere.example/a"), "code"),
+     member(await direct49("https://example.org/a?" + "x".repeat(2048)), "code"), member(await direct49("https://EXAMPLE.org/a"), "code")],
     ["CAPTURE_REQUEST_ADDRESS_NOT_HELD", "CAPTURE_REQUEST_ADDRESS_NOT_HELD", "CAPTURE_REQUEST_ADDRESS_TOO_LONG",
      "CAPTURE_REQUEST_NOT_AN_INQUIRY"]);
-  const out = await (await runOp(mf, { ...base,
-    judgements: [{ targets: [{ level: "internet", url: "https://example.org/a" }] }, { reports: goodReturns }, {}, {}] })).json();
+  const out = asJson(await (await runOp(mf, [{ targets: [{ level: "internet", url: "https://example.org/a" }] }, { reports: goodReturns }, {}, {}])).json());
   const st = await mockState(mf);
   t("R7: FL-12b (the ADDRESS arm): the run's internet-level target was QUEUED, named by `address`, under the run's question",
-    [st.requests, (out.refusals || []).filter((r) => r.at === "capturerequest")],
+    [member(st, "requests"), listOf(member(out, "refusals") || []).filter((r) => member(r, "at") === "capturerequest")],
     [[{ run: base.run_id, target: "INQ-1", address: "https://example.org/a" }], []]);
   await mf.dispose();
 }
