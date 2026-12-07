@@ -7,42 +7,58 @@ import { seeded, V, MACHINE, R, usesProvider, standardsProvider, sha } from "./f
 import { USES_HEADER, APPLICATION_KINDS, APPLICATION_RECIPES, NONE_HELD, FILE_ENGINE, calculationsOps, foldReason }
   from "../../../src/calculations/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { World, UsesStandIn, StandardsStandIn } from "./fixture.mjs" */
+/** @import { Calculations, CreateArgs, Given, GivenRecord } from "../../../src/calculations/index.mjs" */
 
+/** A world whose calculations reads the providers' stand-ins. @typedef {World & { uses: UsesStandIn, std: StandardsStandIn }} AppWorld */
+
+/** An answer's refusal reason, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
 const PERIOD = { from: "2025-01-01", to: "2026-12-31" };
+/** @param {{ [name: string]: string }} params */
 const url = (params) => new URL(`https://plane.test/?${new URLSearchParams(params)}`);
 const num = (f) => (f && typeof f.value === "string" ? f.value : f);
 
 /* A world whose calculations reads the providers. */
+/** @returns {AppWorld} */
 function world() {
+  /** @type {World & { uses?: UsesStandIn, std?: StandardsStandIn }} */
   const w = seeded({ construct: false });
   w.uses = usesProvider(w);
   w.std = standardsProvider(w);
   w.c = w.build({ events: w.uses, standards: w.std });
-  return w;
+  return /** @type {AppWorld} both stand-ins set just above */ (w);
 }
 
 /* The uses table's rows, from its canonical bytes. */
+/** @param {{ c: Calculations }} w @param {Given} tableSha */
 async function rows(w, tableSha) {
   const t = await w.c.readTable({ sha: tableSha, viewer: V("bob"), limit: 1000 });
+  if (!t.ok || !t.found) assert.fail("found");
   return t.table.rows;
 }
 
+/** @param {{ c: Calculations }} w @param {string} kind @param {Given} uses @param {GivenRecord} [terms] @param {CreateArgs} [extra] */
 const app = (w, kind, uses, terms = {}, extra = {}) => w.c.create({ question: `${kind}?`, period: PERIOD, kind, terms,
   inputs: [{ name: "uses", table: uses }], by: V("bob"), ...extra });
 
 test("R9 an input a third-party engine computed (a table from a workbook range holding a formula cell, a figure citing a formula cell) carries engine, the file's spreadsheet program, and engine_measured false, its grade undetermined with why and the derivation step third-party engine, so strength stops on it; every other input carries engine: null; gradeFactsOf answers the same two fields", async () => {
   const w = world();
   const F = [{ name: "dept", type: "string" }, { name: "amount", type: "number" }];
+  /** @param {boolean} formula */
   const cells = (formula) => [["A1", "dept"], ["B1", "amount"], ["A2", "parks"], ["B2", "12"], ["A3", "roads"], ["B3", "30"]]
     .map(([cell, value]) => ({ source: { cell }, value, type: "s", ...(formula && cell === "B3" ? { formula: "B2+18", cached: "30" } : {}) }));
   const withF = await w.c.declareTable({ source: w.sheet(cells(true), "A1:B3"), schema: { fields: F }, header: ["dept", "amount"], by: V("bob") });
   const without = await w.c.declareTable({ source: w.csv("dept,amount\nparks,12\nroads,31\n"), schema: { fields: F }, header: ["dept", "amount"], by: V("bob") });
   assert.equal(withF.ok, true);
+  if (!withF.ok) assert.fail("declared");
+  if (!without.ok) assert.fail("declared");
   const SUM = R([{ op: "sum", from: "t", field: "amount", as: "s" }], "s");
   const a = await w.c.create({ question: "Q", period: PERIOD, kind: "total", inputs: [{ name: "t", table: withF.sha }], recipe: SUM, by: V("bob") });
   const b = await w.c.create({ question: "Q", period: PERIOD, kind: "total", inputs: [{ name: "t", table: without.sha }], recipe: SUM, by: V("bob") });
+  if (!a.ok || !b.ok) assert.fail("created");
   const ga = w.c.gradeFactsOf({ calcId: a.calc_id, viewer: V("carol") });
+  if (!ga.found) assert.fail("found");
   const [ia] = ga.inputs;
   assert.equal(ia.engine, FILE_ENGINE);
   assert.equal(FILE_ENGINE, word("calculations.file_spreadsheet_program"), "no engine is recorded by the reader, so the file's program is named");
@@ -53,8 +69,11 @@ test("R9 an input a third-party engine computed (a table from a workbook range h
   assert.equal(ga.capture.grade, null, "the capture axis is undetermined, so strength stops on it (its R36)");
   assert.match(ga.capture.why, /undetermined/);
   const read = await w.c.read({ calcId: a.calc_id, viewer: V("carol") });
+  if (!read.ok || !read.found) assert.fail("found");
   assert.deepEqual(read.grade.inputs, ga.inputs, "read answers the same");
-  const [ib] = w.c.gradeFactsOf({ calcId: b.calc_id, viewer: V("carol") }).inputs;
+  const gb = w.c.gradeFactsOf({ calcId: b.calc_id, viewer: V("carol") });
+  if (!gb.found) assert.fail("found");
+  const [ib] = gb.inputs;
   assert.equal(ib.engine, null, "a table with no formula cell: engine null");
   assert.equal(ib.grade, "B");
   /* a figure citing one formula cell, and a typed value, beside each other */
@@ -66,7 +85,10 @@ test("R9 an input a third-party engine computed (a table from a workbook range h
   const f = await w.c.create({ question: "Q", period: PERIOD, kind: "difference", inputs: [{ name: "x", figure: cell.content_id }, { name: "y", value: "2" }],
     recipe: R([{ op: "difference", a: "x", b: "y", as: "d" }], "d", [{ name: "x", kind: "figure" }, { name: "y", kind: "figure" }]), by: V("bob") });
   assert.equal(f.ok, true, JSON.stringify(f).slice(0, 300));
-  const gf = w.c.gradeFactsOf({ calcId: f.calc_id, viewer: V("bob") }).inputs;
+  if (!f.ok) assert.fail("created");
+  const gff = w.c.gradeFactsOf({ calcId: f.calc_id, viewer: V("bob") });
+  if (!gff.found) assert.fail("found");
+  const gf = gff.inputs;
   assert.deepEqual(gf.map((i) => [i.name, i.engine, i.engine_measured]), [["x", FILE_ENGINE, false], ["y", null, null]]);
 });
 
@@ -90,15 +112,16 @@ test("R32 freezeUses freezes the held uses a member may see as a table input: ca
   const P = w.project("Uses", "bob");
   const f = await w.c.freezeUses({ by: V("bob"), project: P, kinds: ["discretion", "waiver"] });
   assert.equal(f.ok, true, JSON.stringify(f).slice(0, 300));
+  if (!f.ok) assert.fail("frozen");
   assert.deepEqual(f.header, USES_HEADER);
   assert.deepEqual(USES_HEADER, ["event_id", "kind", "provision_standard", "provision_portion", "decider", "decider_kind", "subject", "subject_kind",
     "subject_sector", "when_start", "when_end", "when_precision", "reason_stated", "reason_fold", "outcome", "relationships"]);
-  const bytes = new TextDecoder().decode(w.ev.m.get(f.sha));
+  const bytes = new TextDecoder().decode(w.ev?.m.get(f.sha));
   assert.equal(sha(bytes), f.sha, "keyed by the sha256 of its canonical bytes, held in the evidence store");
   assert.ok(bytes.endsWith("\r\n") && bytes.startsWith(`${USES_HEADER.join(",")}\r\n`), "canonical RFC 4180 CSV");
-  assert.deepEqual(f.source.filter, { kinds: ["discretion", "waiver"] });
-  assert.equal(f.source.frozen_by, V("bob"));
-  assert.equal(f.source.frozen_at, "2026-10-06T01:00:00.000Z");
+  assert.deepEqual(f.source?.filter, { kinds: ["discretion", "waiver"] });
+  assert.equal(f.source?.frozen_by, V("bob"));
+  assert.equal(f.source?.frozen_at, "2026-10-06T01:00:00.000Z");
   assert.match(f.says, /a population, not a census/);
   const [r1, r2, r3] = await rows(w, f.sha);
   assert.deepEqual([r1.event_id, r2.event_id, r3.event_id], [e1, e2, e3]);
@@ -115,6 +138,7 @@ test("R32 freezeUses freezes the held uses a member may see as a table input: ca
   /* through the ops map */
   const op = await calculationsOps(w.c, url({ viewer: V("carol") }), { kinds: ["waiver"], by: V("bob") }).usesfreeze();
   assert.equal(op.ok, true);
+  if (!op.ok) assert.fail("frozen");
   assert.equal(op.frozen_by, V("carol"), "the stamp is the url's");
 });
 
@@ -125,10 +149,13 @@ test("R32 a frozen uses table is an input like any table: its grade each row's g
   w.uses.use({ decider: p, subject: o, when: "2026-02-05", grade: "C" });
   const P = w.project("Uses", "bob");
   const f = await w.c.freezeUses({ by: V("bob"), project: P });
+  if (!f.ok) assert.fail("frozen");
   const c = await app(w, "reasons_missing", f.sha);
   assert.equal(c.ok, true, JSON.stringify(c).slice(0, 300));
+  if (!c.ok) assert.fail("created");
   const g = w.c.gradeFactsOf({ calcId: c.calc_id, viewer: V("bob") });
-  assert.deepEqual([g.inputs[0].grade, g.capture.grade], ["C", "C"], "the weakest governing attestation");
+  if (!g.found) assert.fail("found");
+  assert.deepEqual([g.inputs[0]?.grade, g.capture.grade], ["C", "C"], "the weakest governing attestation");
   w.uses.hide(e1, V("carol"));
   w.st.sql.exec(`UPDATE members SET role='member' WHERE member_id='carol'`);
   assert.equal((await w.c.readTable({ sha: f.sha, viewer: V("carol") })).found, false);
@@ -138,10 +165,14 @@ test("R32 a frozen uses table is an input like any table: its grade each row's g
   /* a placed-nowhere event has no governing attestation: the grade is undetermined, said so */
   w.uses.use({ decider: p, subject: o, when: null });
   const f2 = await w.c.freezeUses({ by: V("bob") });
+  if (!f2.ok) assert.fail("frozen");
   const c2 = await app(w, "reasons_missing", f2.sha);
-  assert.equal(w.c.gradeFactsOf({ calcId: c2.calc_id, viewer: V("bob") }).capture.grade, null);
+  if (!c2.ok) assert.fail("created");
+  const g2 = w.c.gradeFactsOf({ calcId: c2.calc_id, viewer: V("bob") });
+  if (!g2.found) assert.fail("found");
+  assert.equal(g2.capture.grade, null);
   w.record.purge({ bundleId: P });
-  assert.equal(w.rows(`SELECT COUNT(*) AS n FROM calc_uses WHERE sha=?`, f.sha)[0].n, 0, "purged with its project");
+  assert.equal(w.rows(`SELECT COUNT(*) AS n FROM calc_uses WHERE sha=?`, f.sha)[0]?.n, 0, "purged with its project");
 });
 
 test("R33 applicationRecipes lists the recipes of application as data; outcome_rate_by, reasons_missing, reasons_repeated and waiver_share each state their denominator, population and derivation, with rows that could not be counted counted apart; a result is the member's calculation, never Noticed, never gated; a recipe not the template's is refused", async () => {
@@ -154,6 +185,7 @@ test("R33 applicationRecipes lists the recipes of application as data; outcome_r
   w.uses.use({ kind: "waiver", decider: b, subject: o, when: ["2025-12-01", "2026-01-31"], reason: "The site is constrained.", outcome: "granted" });
   w.uses.use({ decider: b, subject: o, when: null, reason: "none", outcome: "other" });
   const f = await w.c.freezeUses({ by: V("bob") });
+  if (!f.ok) assert.fail("frozen");
   const list = w.c.applicationRecipes();
   assert.deepEqual(list.recipes.map((r) => r.recipe), APPLICATION_KINDS);
   assert.deepEqual(APPLICATION_KINDS, ["outcome_rate_by", "reasons_missing", "reasons_repeated", "waiver_share", "consistency", "before_after", "target_met", "policy_against_practice"]);
@@ -162,6 +194,7 @@ test("R33 applicationRecipes lists the recipes of application as data; outcome_r
   /* outcome_rate_by decider */
   const byD = await app(w, "outcome_rate_by", f.sha, { by: "decider" });
   assert.equal(byD.ok, true, JSON.stringify(byD).slice(0, 400));
+  if (!byD.ok) assert.fail("created");
   const A = byD.results.application;
   assert.equal(num(A.denominator.rows), "5");
   assert.equal(A.population[0].table, f.sha);
@@ -210,6 +243,7 @@ test("R34 consistency answers, for each group of two or more like cases, the sha
     w.uses.use({ decider: a, subject, outcome, when });
   w.uses.use({ decider: a, subject: o, outcome: "granted", when: ["2025-06-20", "2025-07-10"] });
   const f = await w.c.freezeUses({ by: V("bob") });
+  if (!f.ok) assert.fail("frozen");
   assert.equal(code(await app(w, "consistency", f.sha, {})), "NO_LIKE_CASE_KEYS");
   assert.equal(code(await app(w, "consistency", f.sha, { keys: ["outcome"] })), "NO_LIKE_CASE_KEYS");
   const c = (await app(w, "consistency", f.sha, { keys: ["subject"] })).results.application;
@@ -237,14 +271,17 @@ test("R34 consistency answers, for each group of two or more like cases, the sha
 test("R35 target_met: per period of the target, the measured value beside the threshold; where the target binds the body met or not met; where it is a benchmark the comparison only (below, at or above, faster than, slower than), labelled Benchmark · not binding on the body, never met or not met; where bindsAt is undetermined the comparison with why; the target read at its version in force (THRESHOLD_NOT_IN_FORCE); a measure whose definition differs says so beside", async () => {
   const w = world();
   const body = w.entity("Permit Office", "office");
+  /** @param {string} comparator @param {string} value @param {string} unit @param {string | null} binds */
   const target = (comparator, value, unit, binds) => w.std.add({ period: { from: "2020-01-01", to: "2030-12-31" }, binds: binds ? { [body]: binds } : {},
     target: { metric: "permits decided in time", threshold: { comparator, value, unit }, period: "each year", definition: "none" } });
   const measure = await w.table("from,to,value\n2024-01-01,2024-12-31,82\n2025-01-01,2025-12-31,95\n",
     [{ name: "from", type: "date" }, { name: "to", type: "date" }, { name: "value", type: "number" }]);
+  /** @param {string} std @param {GivenRecord} [extra] */
   const run = (std, extra = {}) => w.c.create({ question: "Met?", period: PERIOD, kind: "target_met", terms: { target: std, body, ...extra },
     inputs: [{ name: "measure", table: measure.sha }], by: V("bob") });
   const binding = await run(target("at_least", "90", "percent", "binds"));
   assert.equal(binding.ok, true, JSON.stringify(binding).slice(0, 400));
+  if (!binding.ok) assert.fail("created");
   const bp = binding.results.application.periods;
   assert.deepEqual(bp.map((p) => [p.to, num(p.measured), p.met]), [["2024-12-31", "82", "not met"], ["2025-12-31", "95", "met"]]);
   assert.equal(bp[0].comparison.label, "computed fact");
@@ -275,23 +312,27 @@ test("R36 policy_against_practice answers the divergence (the measured rate of a
   const a = w.person("Dana Reyes"), o = w.entity("Harbour Builders", "institution");
   for (const reason of ["none", "none", "The plan allows it.", "none"]) w.uses.use({ decider: a, subject: o, when: "2025-05-01", reason });
   const f = await w.c.freezeUses({ by: V("bob") });
+  if (!f.ok) assert.fail("frozen");
   const policy = w.std.add({ period: { from: "2020-01-01", to: "2030-12-31" }, force: { portion: "s2", force: "mandatory" } });
   const cited = w.std.add({ period: { from: "2020-01-01", to: "2030-12-31" }, held: "cited" });
+  /** @param {string} standard */
   const run = (standard) => w.c.create({ question: "Departs?", period: PERIOD, kind: "policy_against_practice",
     terms: { provision: { standard, portion: "s2" }, departure: [{ field: "reason_stated", test: "eq", value: 0 }] },
     inputs: [{ name: "practice", table: f.sha }], by: V("bob") });
   const refused = await run(cited);
   assert.equal(code(refused), "PROVISION_NOT_A_MEASURE");
+  if (refused.ok !== false) assert.fail("refused");
   assert.equal(refused.held, "cited", "naming its held state");
-  const standardsBefore = w.rows(`SELECT COUNT(*) AS n FROM sqlite_master WHERE name LIKE 'standard%'`)[0].n;
+  const standardsBefore = w.rows(`SELECT COUNT(*) AS n FROM sqlite_master WHERE name LIKE 'standard%'`)[0]?.n;
   const r = await run(policy);
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
+  if (!r.ok) assert.fail("created");
   const A = r.results.application;
   assert.deepEqual([A.practice.divergence.numerator, A.practice.divergence.denominator].map(num), ["3", "4"]);
   assert.equal(num(A.denominator.rows), "4");
   assert.deepEqual([A.provision.standard, A.provision.portion, A.provision.standing.state, A.provision.force.force], [policy, "s2", "in_force", "mandatory"]);
   assert.match(A.practice.says, /never the rule/);
-  assert.equal(w.rows(`SELECT COUNT(*) AS n FROM sqlite_master WHERE name LIKE 'standard%'`)[0].n, standardsBefore);
+  assert.equal(w.rows(`SELECT COUNT(*) AS n FROM sqlite_master WHERE name LIKE 'standard%'`)[0]?.n, standardsBefore);
   assert.equal(w.std.held.size, 2, "nothing stored as a standard");
   assert.equal(code(await w.c.create({ question: "Q", period: PERIOD, kind: "policy_against_practice", terms: { provision: { standard: policy } },
     inputs: [{ name: "practice", table: f.sha }], by: V("bob") })), "BAD_TERMS", "the member defines departure");
@@ -303,7 +344,10 @@ test("R37 no result, label or sentence says nonconforming, violated, breach or n
   const a = w.person("Dana Reyes");
   for (const outcome of ["granted", "denied", "granted"]) w.uses.use({ decider: a, subject: body, when: "2025-05-01", outcome });
   const f = await w.c.freezeUses({ by: V("bob") });
+  if (!f.ok) assert.fail("frozen");
+  /** @type {{ readonly ok?: unknown, readonly calc_id?: unknown }[]} every answer, written out as JSON below */
   const out = [];
+  /** @template {{ readonly ok?: unknown, readonly calc_id?: unknown }} T @param {Promise<T>} p @returns {Promise<T>} */
   const keep = async (p) => { const r = await p; out.push(r); return r; };
   for (const kind of ["outcome_rate_by", "reasons_missing", "reasons_repeated", "waiver_share"]) await keep(app(w, kind, f.sha, kind === "outcome_rate_by" ? { by: "subject" } : {}));
   await keep(app(w, "consistency", f.sha, { keys: ["subject"] }));
@@ -343,6 +387,7 @@ test("R32, R36 over events' and standards' real services: a discretion events re
   assert.equal(minted.ok, true, JSON.stringify(minted).slice(0, 300));
   const row = { capture_sha: doc.capSha };
   const policy = w.standard({ from: "2020-01-01", to: "2030-12-31" });
+  /** @param {Given} statedReason @param {string} outcome */
   const record = (statedReason, outcome) => {
     const fact = w.events.recordDatedFact({ captureSha: row.capture_sha, extent, kind: "signed", value: "2026-03-04", method: "read by a member", by: V("bob") });
     assert.equal(fact.ok, true, JSON.stringify(fact).slice(0, 300));
@@ -357,17 +402,20 @@ test("R32, R36 over events' and standards' real services: a discretion events re
   const b = record("none", "denied");
   const f = await w.c.freezeUses({ by: V("bob"), provision: { standard: policy } });
   assert.equal(f.ok, true, JSON.stringify(f).slice(0, 300));
-  const rows = await (async () => (await w.c.readTable({ sha: f.sha, viewer: V("bob"), limit: 10 })).table.rows)();
+  if (!f.ok) assert.fail("frozen");
+  const rows = await (async () => { const t = await w.c.readTable({ sha: f.sha, viewer: V("bob"), limit: 10 }); if (!t.ok || !t.found) assert.fail("found"); return t.table.rows; })();
   const byId = Object.fromEntries(rows.map((r) => [r.event_id, r]));
   assert.deepEqual([byId[a].provision_standard, byId[a].provision_portion, byId[a].reason_stated, byId[a].reason_fold, byId[a].outcome, byId[a].when_start],
     [policy, "s2", "1", "granted in the interest of the public", "granted", "2026-03-04"]);
   assert.deepEqual([byId[b].reason_stated, byId[b].reason_fold, byId[b].outcome], ["0", "", "denied"]);
   assert.equal(w.standards.isMeasure(policy, V("bob")), true, "standards' real service, called as its R34 states");
+  /** @param {string} standard */
   const run = (standard) => w.c.create({ question: "Departs?", period: { from: "2026-01-01", to: "2026-12-31" }, kind: "policy_against_practice",
     terms: { provision: { standard, portion: "s2" }, departure: [{ field: "reason_stated", test: "eq", value: 0 }] },
     inputs: [{ name: "practice", table: f.sha }], by: V("bob") });
   const r = await run(policy);
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
+  if (!r.ok) assert.fail("created");
   const A = r.results.application;
   assert.deepEqual([A.practice.divergence.numerator, A.practice.divergence.denominator].map(num), ["1", "2"]);
   assert.equal(A.provision.standing.state, "in_force", "standards' real inForceAt");
@@ -379,5 +427,6 @@ test("R32, R36 over events' and standards' real services: a discretion events re
   assert.equal(w.standards.isMeasure(cited.id, V("bob")), false);
   const refused = await run(cited.id);
   assert.equal(code(refused), "PROVISION_NOT_A_MEASURE");
+  if (refused.ok !== false) assert.fail("refused");
   assert.equal(refused.held, "cited", "naming its held state");
 });

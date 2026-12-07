@@ -28,7 +28,7 @@ import * as eventsFixtures from "../events/fixtures.mjs";
 /** @import { Events } from "../../../src/events/index.mjs" */
 /** @import { Standards } from "../../../src/standards/index.mjs" */
 /** @import { HeldCells } from "../../../src/extraction/index.mjs" */
-/** @import { Calculations, Given, GivenRecord, CalculationsDeps, DeclareTableArgs, TableAnswer } from "../../../src/calculations/index.mjs" */
+/** @import { Calculations, Given, GivenRecord, CalculationsDeps, DeclareTableArgs, IngestFact, TableAnswer } from "../../../src/calculations/index.mjs" */
 
 /* ---- the fixture's kinds ---- */
 
@@ -92,6 +92,11 @@ import * as eventsFixtures from "../events/fixtures.mjs";
 /** A field of a table a test declares. @typedef {{ readonly name: string, readonly [member: string]: Given }} FieldSpec */
 /** A member's role and status. @typedef {{ role?: string, status?: string }} MemberArgs */
 /** A table declared. @typedef {TableAnswer & { ok: true, already?: true, replaced?: string[] }} TableDeclared */
+/** A world: the host, the real modules over it, calculations, and the test's ways to record what a test needs. @typedef {ReturnType<typeof makeWorld>} World */
+/** events' T35 reads as the test holds them: the held uses, a use hidden from a viewer, a use recorded, the reads calculations
+ *  makes, and every other read the real module's. @typedef {ReturnType<typeof makeUses>} UsesStandIn */
+/** standards' T35 reads as the test holds them: the held standards, one added, the reads calculations makes, and every other
+ *  read the real module's. @typedef {ReturnType<typeof makeStandards>} StandardsStandIn */
 
 /** The SHA-256 of `s` (a text read as UTF-8), lowercase hex. @param {string | Uint8Array} s @returns {string} */
 export const sha = (s) => createHash("sha256").update(s).digest("hex");
@@ -180,8 +185,11 @@ export function progressionsProvider() {
 /** events' T35 reads (its R43–R46, built in the same layer, P10): the held uses of powers the test records, each as
  *  R45's event view with its participants, answered by `usesOf` (R46: filtered, paged, in sight) and `readEvent`;
  *  every other read is the real module's. `hide(eventId, viewer)` keeps a use from one viewer (R40's sight). */
-/** @param {UsesWorld} w */
-export function usesProvider(w) {
+/** @param {UsesWorld} w @returns {UsesStandIn} */
+export function usesProvider(w) { return makeUses(w); }
+
+/** The stand-in `usesProvider` answers: its own reads and acts, every other read the real module's. @param {UsesWorld} w */
+function makeUses(w) {
   /** @type {HeldUse[]} */
   const uses = [];
   let kindRefusal = null;
@@ -249,8 +257,11 @@ export function usesProvider(w) {
 /** standards' T35 reads (its R34, R35, R42, R43, built in the same layer, P10): standards the test holds, each
  *  `{period, held?, target?, binds?: {body: state}, force?}`, answered by `standardRead`, `inForceAt`, `isMeasure`,
  *  `bindsAt` and `forcesOf`; every other id and read is the real module's. */
-/** @param {StandardsWorld} w */
-export function standardsProvider(w) {
+/** @param {StandardsWorld} w @returns {StandardsStandIn} */
+export function standardsProvider(w) { return makeStandards(w); }
+
+/** The stand-in `standardsProvider` answers: its own reads and acts, every other id and read the real module's. @param {StandardsWorld} w */
+function makeStandards(w) {
   /** @type {Map<string | null, StandardSpec & { held: string }>} */
   const held = new Map();
   let n = 0;
@@ -292,8 +303,11 @@ export function standardsProvider(w) {
 
 /* ---- the world ---- */
 
-/** A world: calculations over the real modules it uses, on one host. @param {WorldOpts} [opts] */
-export function world({ now = NOW, construct = true, profiles = [PROFILE], evidence = true } = {}) {
+/** A world: calculations over the real modules it uses, on one host. @param {WorldOpts} [opts] @returns {World} */
+export function world(opts) { return makeWorld(opts); }
+
+/** The world `world` answers. @param {WorldOpts} [opts] */
+function makeWorld({ now = NOW, construct = true, profiles = [PROFILE], evidence = true } = {}) {
   const st = storage();
   const host = { storage: st };
   const bare = RECORD_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
@@ -341,11 +355,11 @@ export function world({ now = NOW, construct = true, profiles = [PROFILE], evide
   const realMoney = moneyOf(host, { record, membership, entities, provenance: prov, events, now: () => clock.now,
     calculations: { bindingOf: (k) => (c ? c.bindingOf(k) : null) } });
   if (typeof realMoney.migrate === "function") realMoney.migrate();
-  /** @type {unknown[]} the facts calculations asked money to write */
+  /** @type {IngestFact[]} the facts calculations asked money to write (its R14) */
   const calls = [];
   const money = {
     real: realMoney, calls,
-    /** @param {unknown} f */
+    /** @param {IngestFact} f */
     recordFact: (f) => { calls.push(f); return realMoney.recordFact(f); },
     /** @param {{ factId?: unknown, viewer?: unknown }} a */
     readFact: (a) => realMoney.readFact(a),
@@ -393,8 +407,8 @@ export function world({ now = NOW, construct = true, profiles = [PROFILE], evide
     money, entities, standards, retrieval, duties, people, events, progressions, lines,
     /** @param {string} q @param {...unknown} a @returns {PlainRow[]} */
     rows: (q, ...a) => st.rows(q, ...a),
-    /** @param {string} t @returns {string | number | bigint | null | undefined} */
-    count: (t) => st.rows(`SELECT COUNT(*) AS n FROM ${t}`)[0]?.n,
+    /** The rows of table `t`. @param {string} t @returns {number} */
+    count: (t) => /** @type {[{ n: number }]} COUNT answers one row, its count a whole number (the fixture's own database) */ (st.rows(`SELECT COUNT(*) AS n FROM ${t}`))[0].n,
     /** @returns {{ [table: string]: PlainRow[] }} */
     snapshot() {
       /** @type {{ [table: string]: PlainRow[] }} */
@@ -560,7 +574,7 @@ export function world({ now = NOW, construct = true, profiles = [PROFILE], evide
   return w;
 }
 
-/** bob and carol members, alice an administrator. @param {WorldOpts} [opts] */
+/** bob and carol members, alice an administrator. @param {WorldOpts} [opts] @returns {World} */
 export function seeded(opts) {
   const w = world(opts);
   w.member("alice", { role: "admin" });
