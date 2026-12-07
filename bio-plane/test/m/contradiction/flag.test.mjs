@@ -240,7 +240,7 @@ test("R61 a passage of a reading the viewer may see that no content row holds is
   assert.deepEqual(rows.map((x) => [x.capture_sha, x.bundle_id, x.minted_by]), [["capL", DOC.lease, M1], ["capN", DOC.notice, M1]]);
   /* flagged again, the same pair is answered and nothing more is written */
   const again = flag(w);
-  assert.equal(again.already, true);
+  assert.equal(answered(again).already, true);
   assert.equal(w.count("content"), 2);
   assert.equal(w.count("contradiction_candidates"), 1);
   /* the member who may see the hidden bundle may flag its passage */

@@ -127,9 +127,9 @@ test("R48: no key pairs an aspiration: a side living in one forms no pair", () =
   w.leg("ASP-2026-0001-hope", 1, "cuts_against", { content: CID.b, target: INFO.b });
   w.versionLeg("ASP-2026-0001-hope", "v1", 0, { content: CID.a, target: INFO.a });
   w.versionLeg(IQ.a, "v1", 0, { content: CID.a, target: INFO.a });
-  const all = JSON.stringify(w.c.pairs({ viewer: MACHINE }).pairs);
+  const all = JSON.stringify(done(w.c.pairs({ viewer: MACHINE })).pairs);
   assert.ok(!all.includes("ASP-2026-0001-hope"));
-  assert.equal(w.c.pairs({ key: "K2", viewer: MACHINE }).pairs_formed, 1);     /* the two inquiries still pair */
+  assert.equal(done(w.c.pairs({ key: "K2", viewer: MACHINE })).pairs_formed, 1);     /* the two inquiries still pair */
 });
 
 test("R19: no act edits, grades or deletes a side; only a member's act says what a candidate was; nothing is shown but through R25–R29 and R50", () => {

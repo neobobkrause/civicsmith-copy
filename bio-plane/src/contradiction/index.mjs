@@ -112,13 +112,80 @@ const messageOf = (e) => (e && (typeof e === "object" || typeof e === "function"
  *  transfer the key paired it over. @typedef {{why: string, inquiry?: Cell, subject_entity?: Cell, content_id?: Cell,
  *    document?: Cell, referent_grain?: string, entity_id?: Cell, discriminator?: string, order?: string,
  *    payer?: Cell, payee?: Cell, differs?: Differs[] | undefined}} PairContext */
-/** R8, R14: one side of a pair, as the pairing forms it and a candidate keeps it: `kind` is `leg`, `claim`, `extent`,
- *  `stance` or `money`, and the other members are those its kind carries; `context` is the pair's, on a kept side.
- *  @typedef {{kind: string, inquiry?: Cell, ord?: Cell, role?: string, target?: Cell, content_id?: Cell,
- *    note?: Cell, capture_sha?: Cell, ref?: Cell, extent_kind?: Cell, stale?: boolean | null,
- *    title?: Cell, version?: Cell, claim?: Cell, project?: string | undefined, doctype?: string | null,
- *    date?: string | null, date_precision?: string | null, date_zone?: string | null | undefined, read?: boolean, fact?: Cell,
- *    amount?: Amount | null, period?: Period | null, stage?: Cell, context?: PairContext}} Side */
+/** R8: a K2 side: an accepted reading's claim, on its inquiry, with the inquiry's title; `context` is the pair's, on a
+ *  kept side (R15). @typedef {{kind: "claim", inquiry: Cell, title: Cell, version: Cell, claim: Cell,
+ *    context?: PairContext,
+ *    ord?: never, role?: never, target?: never, content_id?: never, note?: never,
+ *    capture_sha?: never, ref?: never, extent_kind?: never, stale?: never, project?: never,
+ *    doctype?: never, date?: never, date_precision?: never, date_zone?: never, read?: never,
+ *    fact?: never, amount?: never, period?: never, stage?: never}} SubjectClaimSide */
+/** R8: a K3 side: an accepted reading's claim, on its inquiry, with the ord of its version leg on the shared passage.
+ *  @typedef {{kind: "claim", inquiry: Cell, version: Cell, claim: Cell, ord: Cell, context?: PairContext,
+ *    role?: never, target?: never, content_id?: never, note?: never, capture_sha?: never,
+ *    ref?: never, extent_kind?: never, stale?: never, title?: never, project?: never,
+ *    doctype?: never, date?: never, date_precision?: never, date_zone?: never, read?: never,
+ *    fact?: never, amount?: never, period?: never, stage?: never}} PassageClaimSide */
+/** R8: a K5 side: one project's concluded stance on an inquiry, at the version it adopted, with the adopted claim.
+ *  @typedef {{kind: "stance", inquiry: Cell, project: string, version: Cell, claim: string, context?: PairContext,
+ *    ord?: never, role?: never, target?: never, content_id?: never, note?: never,
+ *    capture_sha?: never, ref?: never, extent_kind?: never, stale?: never, title?: never,
+ *    doctype?: never, date?: never, date_precision?: never, date_zone?: never, read?: never,
+ *    fact?: never, amount?: never, period?: never, stage?: never}} StanceSide */
+/** R8: a K1 side: one leg of an inquiry, with the passage it rests on resolved (its capture, ref, kind and staleness;
+ *  null when the content row is not held). @typedef {{kind: "leg", inquiry: Cell, ord: Cell, role: string, target: Cell,
+ *    content_id: Cell, note: Cell, capture_sha: Cell, ref: Cell, extent_kind: Cell, stale: boolean | null,
+ *    context?: PairContext,
+ *    title?: never, version?: never, claim?: never, project?: never, doctype?: never,
+ *    date?: never, date_precision?: never, date_zone?: never, read?: never, fact?: never,
+ *    amount?: never, period?: never, stage?: never}} LegSide */
+/** R8, R9: a K4 (or flagged, R61) side whose document states a date: the passage, its document's doctype and own date
+ *  with the date's precision and zone, and whether any reading of it is held.
+ *  @typedef {{kind: "extent", content_id: Cell, capture_sha: Cell, ref: Cell, extent_kind: Cell, doctype: string | null,
+ *    date: string | null, date_precision: string, date_zone: string | null | undefined, read: boolean,
+ *    context?: PairContext,
+ *    inquiry?: never, ord?: never, role?: never, target?: never, note?: never, stale?: never,
+ *    title?: never, version?: never, claim?: never, project?: never, fact?: never,
+ *    amount?: never, period?: never, stage?: never}} DatedExtentSide */
+/** R8, R9: a K4 (or flagged, R61) side whose document states no date it can be placed by.
+ *  @typedef {{kind: "extent", content_id: Cell, capture_sha: Cell, ref: Cell, extent_kind: Cell, doctype: string | null,
+ *    date: string | null, read: boolean, context?: PairContext,
+ *    inquiry?: never, ord?: never, role?: never, target?: never, note?: never, stale?: never,
+ *    title?: never, version?: never, claim?: never, project?: never, date_precision?: never,
+ *    date_zone?: never, fact?: never, amount?: never, period?: never, stage?: never}} UndatedExtentSide */
+/** R8: a K6 side: a money fact (null members when it is no longer held), its source's capture and reference, its figure,
+ *  period and stage. @typedef {{kind: "money", fact: Cell, capture_sha: Cell, ref: Cell, amount: Amount | null,
+ *    period: Period | null, stage: Cell, context?: PairContext,
+ *    inquiry?: never, ord?: never, role?: never, target?: never, content_id?: never,
+ *    note?: never, extent_kind?: never, stale?: never, title?: never, version?: never,
+ *    claim?: never, project?: never, doctype?: never, date?: never, date_precision?: never,
+ *    date_zone?: never, read?: never}} MoneySide */
+/** R8, R14: one side of a pair, as the pairing forms it and a candidate keeps it, by its `kind`; `context` is the
+ *  pair's, on a kept side. Each kind declares the members of the others absent, so a reader may ask any side for one.
+ *  @typedef {SubjectClaimSide | PassageClaimSide | StanceSide | LegSide | DatedExtentSide
+ *    | UndatedExtentSide | MoneySide} Side */
+/** The kinds of side a candidate row names (R14). @typedef {"claim" | "stance" | "leg" | "extent" | "money"} SideKind */
+/** A claim side read back from a row written before sides were kept: its referent's inquiry and version alone.
+ *  @typedef {{kind: "claim", inquiry: string | undefined, version: string | undefined,
+ *    ord?: never, role?: never, target?: never, content_id?: never, note?: never,
+ *    capture_sha?: never, ref?: never, extent_kind?: never, stale?: never, title?: never,
+ *    claim?: never, project?: never, doctype?: never, date?: never, date_precision?: never,
+ *    date_zone?: never, read?: never, fact?: never, amount?: never, period?: never,
+ *    stage?: never, context?: never}} ReferentClaimSide */
+/** A stance side read back from a row written before sides were kept: its referent's inquiry, project and version.
+ *  @typedef {{kind: "stance", inquiry: string | undefined, project: string | undefined, version: string | undefined,
+ *    ord?: never, role?: never, target?: never, content_id?: never, note?: never,
+ *    capture_sha?: never, ref?: never, extent_kind?: never, stale?: never, title?: never,
+ *    claim?: never, doctype?: never, date?: never, date_precision?: never, date_zone?: never,
+ *    read?: never, fact?: never, amount?: never, period?: never, stage?: never, context?: never}} ReferentStanceSide */
+/** A leg, extent or money side read back from a row written before sides were kept: its referent alone.
+ *  @typedef {{kind: "leg" | "extent" | "money", content_id: string,
+ *    inquiry?: never, ord?: never, role?: never, target?: never, note?: never,
+ *    capture_sha?: never, ref?: never, extent_kind?: never, stale?: never, title?: never,
+ *    version?: never, claim?: never, project?: never, doctype?: never, date?: never,
+ *    date_precision?: never, date_zone?: never, read?: never, fact?: never, amount?: never,
+ *    period?: never, stage?: never, context?: never}} ReferentPartSide */
+/** R15, R25: a candidate's side as it is read back: as the plane formed and kept it, or, for a row written before sides
+ *  were kept, as its referent names it. @typedef {Side | ReferentClaimSide | ReferentStanceSide | ReferentPartSide} KeptSide */
 /** R8: a formed pair, `key` the key that formed it. @typedef {PairContext & {key: string, a: Side, b: Side}} Pair */
 /** R8: a K1 leg's fields, as its row names them. @typedef {{inquiry: Cell, ord: Cell, role: string, target: Cell,
  *    content_id: Cell, note: Cell}} LegFields */
@@ -140,16 +207,16 @@ const messageOf = (e) => (e && (typeof e === "object" || typeof e === "function"
  *    arms?: {passage: Arm, document: Arm}, undetermined?: number | undefined, indistinct?: number | undefined,
  *    undetermined_detail?: Missing | undefined, consistent?: number}} KeyAnswer */
 /** A viewer gate compiled to SQL and its bound values. @typedef {{sql: string, args: readonly SqlValue[]}} Gate */
-/** R14: a side as a referent at a version, and the bundle it lives in. @typedef {{kind: string, ref: string, version: string, bundle: Cell}} Referent */
+/** R14: a side as a referent at a version, and the bundle it lives in. @typedef {{kind: SideKind, ref: string, version: string, bundle: Cell}} Referent */
 /** R27: a referent as asked. @typedef {{ref: string, version: string}} RefAt */
 
 /** R15: a candidate's stored row (`contradiction_candidates`), as `#append` wrote it.
- *  @typedef {{candidate: string, key: string, a_kind: string, a_ref: string, a_version: string, a_bundle_id: string | null,
- *    b_kind: string, b_ref: string, b_version: string, b_bundle_id: string | null, run: string, proposed_by: string,
+ *  @typedef {{candidate: string, key: string, a_kind: SideKind, a_ref: string, a_version: string, a_bundle_id: string | null,
+ *    b_kind: SideKind, b_ref: string, b_version: string, b_bundle_id: string | null, run: string, proposed_by: string,
  *    label: string, reason: string, state: string, origin: string, at: string, a_side: string | null, b_side: string | null}} CandidateRow
  *  @storedrows contradiction_candidates */
 /** A candidate read back (`#candidate`): its row, its rank, and its sides as the plane formed them.
- *  @typedef {CandidateRow & {seq: number | null, a: Side, b: Side}} Candidate */
+ *  @typedef {CandidateRow & {seq: number | null, a: KeptSide, b: KeptSide}} Candidate */
 /** R15: a candidate row as it is about to be written. @typedef {{candidate: string, key: string, a: Referent, b: Referent,
  *    run: string, proposed_by: string, label: string, reason: string, origin?: string, at: string, a_side: Side, b_side: Side}} NewCandidate */
 /** R30: an act's stored row (`contradiction_acts`), as `#appendAct` wrote it, its JSON columns as text.
@@ -189,8 +256,16 @@ const messageOf = (e) => (e && (typeof e === "object" || typeof e === "function"
  *  a part's bundle and reference. @typedef {{fact: Cell | null, bundle: Cell | null, ref: Cell | null, content_id: Cell | null}
  *    | {inquiry: Cell | null, title: Cell | null, project: string | null} | {inquiry: Cell | null, title: Cell | null}
  *    | {bundle: Cell | null, ref: Cell | null}} ShownSource */
+/** R25, R50: the members a side shows a member: those its kind carries, and the date and doctype read now.
+ *  @typedef {{readonly kind: SideKind, readonly inquiry?: Cell, readonly ord?: Cell,
+ *    readonly role?: string, readonly target?: Cell, readonly content_id?: Cell, readonly note?: Cell,
+ *    readonly capture_sha?: Cell, readonly ref?: Cell, readonly extent_kind?: Cell, readonly stale?: boolean | null,
+ *    readonly title?: Cell, readonly version?: Cell, readonly claim?: Cell, readonly project?: string | undefined,
+ *    readonly doctype?: string | null, readonly date?: string | null, readonly date_precision?: string | null,
+ *    readonly date_zone?: string | null | undefined, readonly read?: boolean, readonly fact?: Cell,
+ *    readonly amount?: Amount | null, readonly period?: Period | null, readonly stage?: Cell}} ShownMembers */
 /** R25, R50: a side as a member reads it: verbatim, with its text, its source, its stated date and doctype.
- *  @typedef {Side & {text?: Cell | null, source: ShownSource}} Shown */
+ *  @typedef {ShownMembers & {readonly text?: Cell | null, readonly source: ShownSource}} Shown */
 /** R37: a recommendation standing for a candidate, labelled machine work. @typedef {RecommendationRow & {machine_work: true, says: string}} StandingRecommendation */
 /** R25: the one thing a read is about: its kind and id. @typedef {{kind: string, id: string}} Subject */
 /** R25: a candidate a read lists, with what it is now. @typedef {{row: Candidate, view: View}} Listed */
@@ -229,13 +304,43 @@ const messageOf = (e) => (e && (typeof e === "object" || typeof e === "function"
 /** R50: a project refused, as membership answers it. @typedef {ExistenceRefusal<string> | NoSuchProjectRefusal<string | null>
  *    | NotAParticipantRefusal<string | null>} ProjectRefusal */
 /** R24, R49: a candidate's parties, side by side. @typedef {{a: Reach, b: Reach, all: string[], truncated: boolean}} Parties */
+/** R29: one candidate a case pinning a finding must disclose: whole, when the viewer sees both sides; else the side
+ *  they see alone, marked that the other is withheld (DEC-85).
+ *  @typedef {{candidate: string, key: string, a: Shown | null, b: Shown | null, state: State, kind?: string,
+ *    explanation: string | null, inquiry: string | null, depth: number}
+ *    | {candidate: string, unseen_other_side: true, state: State, depth: number, side?: Shown | null}} UnresolvedItem */
+/** R54: one response as relayed: what its responder chose to share, its project and its instant.
+ *  @typedef {{response: string, text: string, cover?: string, email?: string, email_says?: string,
+ *    project: {id: string, name: Cell | null}, at: string}} Relayed */
+/** R50–R54: a conflict between projects as one party's members see it: their opt-in, whether another party asked,
+ *  the reveal and, after it, the other parties and their relayed responses.
+ *  @typedef {{opted_in: {member: string | null, at: string, words: string | null} | null, asked_by_another: boolean,
+ *    revealed: boolean, parties?: {id: string | null, name: Cell | null}[] | null, responses: Relayed[],
+ *    responses_truncated: boolean}} PartyView */
+/** R50: a notice to a project's members, on their own side.
+ *  @typedef {PartyView & {candidate: string, project: string, weight: Weight, state: State, side: Shown | null,
+ *    named: {id: string, name: Cell | null}[], says: string, reveal_undetermined?: true, reveal_why?: string}} Notice */
 
 /** What a refusal names beside its code (R20): the run, the index, the field, the list it allows, and their kin.
  *  @typedef {string | number | boolean | null | undefined | readonly string[]} RefusalField */
-/** What a refusal names beside its catalogue fields. @typedef {{readonly [field: string]: RefusalField}} RefusalExtra */
+/** What a refusal names beside its catalogue fields: the run, the proposal's index and the keys a read was cut on;
+ *  the field over its cap and the cap; the keys, labels, reasons, choices or coordinates it allows; the recommendation
+ *  or coordinate named; the default question; the candidate's state, who closed it and its inquiry; the candidate,
+ *  project, weight, part or passage named; and a note.
+ *  @typedef {{run?: RefusalField, index?: RefusalField, cut_keys?: RefusalField, field?: RefusalField,
+ *    limit?: RefusalField, max?: RefusalField, keys?: RefusalField, labels?: RefusalField, reasons?: RefusalField,
+ *    choices?: RefusalField, coordinate?: RefusalField, coordinates?: RefusalField, recommendation?: RefusalField,
+ *    default_question?: RefusalField, state?: RefusalField, by?: RefusalField, inquiry?: RefusalField,
+ *    candidate?: RefusalField, project?: RefusalField, weight?: RefusalField, part?: RefusalField,
+ *    passage?: RefusalField, note?: RefusalField}} RefusalExtra */
 /** A refusal from this module's catalogue (R20): its code, its row's check and words, and what it names.
  *  @typedef {{ok: false, reason: string, code: string, check: string, translation: string, detail: string,
- *    [field: string]: RefusalField}} Refused */
+ *    run?: RefusalField, index?: RefusalField, cut_keys?: RefusalField, field?: RefusalField,
+ *    limit?: RefusalField, max?: RefusalField, keys?: RefusalField, labels?: RefusalField, reasons?: RefusalField,
+ *    choices?: RefusalField, coordinate?: RefusalField, coordinates?: RefusalField, recommendation?: RefusalField,
+ *    default_question?: RefusalField, state?: RefusalField, by?: RefusalField, inquiry?: RefusalField,
+ *    candidate?: RefusalField, project?: RefusalField, weight?: RefusalField, part?: RefusalField,
+ *    passage?: RefusalField, note?: RefusalField}} Refused */
 /** R21: what the run gate answers for a run. @typedef {{found?: boolean, running?: boolean,
  *    refusal?: {code: string, check: string, translation: string, detail: string} | null}} RunGateAnswer */
 /** R21: the run gate `ai-runs` registers. @typedef {(run: string, viewer: unknown, caller: unknown) => RunGateAnswer | null | undefined} RunGate */
@@ -766,7 +871,7 @@ export class Contradiction {
   /** R8: one leg's side of a pair, with the passage it rests on RESOLVED — the ref a member reads and the capture it
    *  is a part of (content R45). The leg alone names a content id, which is a hash and tells a reader nothing about
    *  what was cited. Section 5 requires both sides to travel with their referents; null when the row is not held.
-   *  @param {string} kind @param {LegFields} side @returns {Side} */
+   *  @param {"leg"} kind @param {LegFields} side @returns {LegSide} */
   #extent(kind, side) {
     const row = side.content_id
       ? this.#one(`SELECT capture_sha, ref, extent_kind, stale FROM content WHERE content_id=? LIMIT 1`, side.content_id)
@@ -842,7 +947,7 @@ export class Contradiction {
         ORDER BY f1.inquiry_subject_entity, v1.bundle_id, v1.name, v2.bundle_id, v2.name
         LIMIT ?`, ...ga.args, ...gb.args, cap + 1);
     const truncated = rows.length > cap;
-    const pairs = (truncated ? rows.slice(0, cap) : rows).map((r) => ({
+    const pairs = (truncated ? rows.slice(0, cap) : rows).map(/** @param {SqlRow} r @returns {Pair} */ (r) => ({
       key: "K2", subject_entity: r.entity_id,
       a: { kind: "claim", inquiry: r.a_inquiry, title: r.a_title ?? null, version: r.a_version, claim: r.a_claim },
       b: { kind: "claim", inquiry: r.b_inquiry, title: r.b_title ?? null, version: r.b_version, claim: r.b_claim },
@@ -983,13 +1088,15 @@ export class Contradiction {
     /** @type {Pair[]} */
     const pairs = []; let undetermined = 0, indistinct = 0;
     const missing = { never_read: 0, no_doctype: 0, no_date: 0, order_undetermined: 0 };
-    /** @param {SqlRow} r @param {string} s @param {DocFacts} d @returns {Side} */
-    const side = (r, s, d) => (d.dated
-      ? { kind: "extent", content_id: r[`${s}_content`], capture_sha: r[`${s}_capture`], ref: r[`${s}_ref`],
-          extent_kind: r[`${s}_kind`], doctype: d.doctype, date: d.date,
-          date_precision: d.dated.precision, date_zone: d.dated.zone, read: d.read }
-      : { kind: "extent", content_id: r[`${s}_content`], capture_sha: r[`${s}_capture`], ref: r[`${s}_ref`],
-          extent_kind: r[`${s}_kind`], doctype: d.doctype, date: d.date, read: d.read });
+    /** @param {SqlRow} r @param {string} s @param {DocFacts} d @returns {DatedExtentSide | UndatedExtentSide} */
+    const side = (r, s, d) => {
+      if (d.dated)
+        return { kind: "extent", content_id: r[`${s}_content`], capture_sha: r[`${s}_capture`], ref: r[`${s}_ref`],
+                 extent_kind: r[`${s}_kind`], doctype: d.doctype, date: d.date,
+                 date_precision: d.dated.precision, date_zone: d.dated.zone, read: d.read };
+      return { kind: "extent", content_id: r[`${s}_content`], capture_sha: r[`${s}_capture`], ref: r[`${s}_ref`],
+               extent_kind: r[`${s}_kind`], doctype: d.doctype, date: d.date, read: d.read };
+    };
     for (const r of truncated ? rows.slice(0, cap) : rows) {
       const da = this.#doc(r.a_capture, memo, viewer);
       const db = this.#doc(r.b_capture, memo, viewer);
@@ -1153,7 +1260,7 @@ export class Contradiction {
   /** R8: a K6 side, `{kind: "money", fact, capture_sha, ref, amount, period, stage}`, from money's read contract (its
    *  R19): the capture its source extent is in (through the facts it cites, at most 32 deep), the reference a member
    *  reads, the figure as stated with its currency and precision, its accounting period and its stage.
-   *  @param {SqlValue | undefined} factId @returns {Side} */
+   *  @param {SqlValue | undefined} factId @returns {MoneySide} */
   #moneySide(factId) {
     const f = this.#one(`SELECT * FROM money_facts WHERE fact_id=?`, factId);
     if (!f) return { kind: "money", fact: factId, capture_sha: null, ref: null, amount: null, period: null, stage: null };
@@ -1449,7 +1556,7 @@ export class Contradiction {
     const refusal = (code, detail, extra) => {
       const row = CONTRADICTION_CANDIDATE_CHECKS[code];
       return { ok: false, reason: code, code, check: row.check, translation: row.translation,
-               detail, ...(extra || {}) };
+               detail, ...extra };
     };
     /* R13's first four: proposer, run (sight), principal, running, asked of the registered run gate (R21). */
     const gate = this.#runRefusals({ run, proposedBy, viewer, caller });
@@ -1560,7 +1667,7 @@ export class Contradiction {
 
   /** Where a side lives (R10): a claim in its inquiry; a leg in its inquiry and its content row's bundle; an extent in
    *  its content row's bundle; a stance in its inquiry and its project.
-   *  @param {Side | null | undefined} side @returns {(Cell | typeof MISSING)[]} */
+   *  @param {KeptSide | null | undefined} side @returns {(Cell | typeof MISSING)[]} */
   #homes(side) {
     if (!side) return [];
     if (side.kind === "claim") return [side.inquiry];
@@ -1574,7 +1681,7 @@ export class Contradiction {
     return [this.#contentHome(side.content_id)];
   }
 
-  /** R10: a viewer may see a side when they may see every bundle it lives in. @param {Side | null | undefined} side @param {unknown} viewer @returns {boolean} */
+  /** R10: a viewer may see a side when they may see every bundle it lives in. @param {KeptSide | null | undefined} side @param {unknown} viewer @returns {boolean} */
   #sideSeen(side, viewer) {
     return this.#homes(side).every((b) => this.#sees(b, viewer));
   }
@@ -1587,7 +1694,7 @@ export class Contradiction {
     const r = /** @type {(CandidateRow & {seq: number | null}) | undefined} contradiction_candidates as #append wrote it */
       (storedRows("contradiction_candidates", this.#sql, `SELECT ${STORED_ROW}, seq FROM contradiction_candidates WHERE candidate=?`, id.trim())[0]);
     if (!r) return null;
-    /** @param {string | null} json @param {string} kind @param {string} ref @returns {Side} */
+    /** @param {string | null} json @param {SideKind} kind @param {string} ref @returns {KeptSide} */
     const side = (json, kind, ref) => {
       try { if (json) return /** @type {Side} a side as #append kept it */ (JSON.parse(json)); } catch { /* read from the referent below */ }
       if (kind === "claim") { const [inquiry, version] = String(ref).split("|"); return { kind, inquiry, version }; }
@@ -1649,7 +1756,7 @@ export class Contradiction {
    *  so the notice, the opt-in, the reveal and the marks read it as `INTERNAL`, the default. What a viewer is SHOWN as a
    *  duty's reach is read under that viewer: only projects they see (membership R43, R80), through only the inquiries
    *  they see, so neither a hidden project's id nor a bound it fills reaches them (R19, R55).
-   *  @param {Side | null | undefined} side @param {unknown} [viewer] @returns {Reach} */
+   *  @param {KeptSide | null | undefined} side @param {unknown} [viewer] @returns {Reach} */
   #reachOf(side, viewer = INTERNAL) {
     /** @type {Reach} */
     const out = { projects: [], truncated: false };
@@ -1700,7 +1807,7 @@ export class Contradiction {
 
   /** A side as a member reads it (R25, R50): verbatim, with its source, stated date, doctype and capture, from what
    *  the record holds now.
-   *  @param {Side | null | undefined} side @returns {Shown | null} */
+   *  @param {KeptSide | null | undefined} side @returns {Shown | null} */
   #shown(side) {
     if (!side) return null;
     const { context: _c, ...s } = side;
@@ -1742,7 +1849,7 @@ export class Contradiction {
    *  shown, never sent for them.
    *  @param {Candidate} row @returns {string} */
   #defaultQuestion(row) {
-    /** @param {Side} s */
+    /** @param {KeptSide} s */
     const t = (s) => { const v = this.#shown(s); return String(v?.text ?? v?.ref ?? v?.content_id ?? "").replace(/\s+/g, " ").trim(); };
     const q = word("contradiction.q", { a: t(row.a).slice(0, 180), b: t(row.b).slice(0, 180) });
     return q.slice(0, TEXT_CAPS.question);
@@ -1925,7 +2032,7 @@ export class Contradiction {
    *  in candidate id order. Answers the ordered items then the rest, and both counts.
    *  @param {Listed[]} items @returns {{items: Listed[], undated: number, unordered: number}} */
   #byOwnDate(items) {
-    /** @param {Side} side @returns {Dated | null} */
+    /** @param {KeptSide} side @returns {Dated | null} */
     const dt = (side) => { const v = this.#shown(side);
       return v && typeof v.date === "string" && v.date_precision ? { value: v.date, precision: v.date_precision, zone: v.date_zone } : null; };
     /** @type {(Listed & {d: Dated, lo: string, hi: string})[]} */
@@ -2022,7 +2129,8 @@ export class Contradiction {
       const unmeasured = unmeasuredBy.K5 + unmeasuredBy.K6;
       const whys = [unmeasuredBy.K5 ? K5_UNSHOWN_WHY : null, unmeasuredBy.K6 ? K6_UNSHOWN_WHY : null].filter(Boolean);
       const held = unmeasured ? { unmeasured, unmeasured_why: whys.length === 1 ? whys[0] : whys,
-                                  unmeasured_by_key: Object.fromEntries(Object.entries(/** @type {Readonly<Record<string, number>>} */ (unmeasuredBy)).filter(([, n]) => n)) } : {};
+                                  unmeasured_by_key: { ...(unmeasuredBy.K5 ? { K5: unmeasuredBy.K5 } : {}),
+                                                      ...(unmeasuredBy.K6 ? { K6: unmeasuredBy.K6 } : {}) } } : {};
       /* {entity}: in the own date of the earlier-dated side (R9), undated last and counted, never placed by guess. */
       let undated = 0, unordered = 0;
       if (subject.kind === "entity") {
@@ -2239,7 +2347,7 @@ export class Contradiction {
    *  no longer held is undetermined, with why.
    *  @param {Candidate} row @returns {Fact[]} */
   #moneyFacts(row) {
-    /** @param {Side} side @returns {SqlRow | null} */
+    /** @param {KeptSide} side @returns {SqlRow | null} */
     const read = (side) => (this.#moneyHeld() ? this.#one(`SELECT * FROM money_facts WHERE fact_id=?`, String(side?.fact ?? "")) : null);
     const fa = read(row.a), fb = read(row.b);
     /** @param {string} coordinate @param {string} name @param {FactValue | undefined} a @param {FactValue | undefined} b @returns {Fact} */
@@ -2343,6 +2451,7 @@ export class Contradiction {
                                WHERE (a_ref || '@' || a_version) IN (SELECT value FROM json_each(?))
                                   OR (b_ref || '@' || b_version) IN (SELECT value FROM json_each(?))
                                ORDER BY seq`, refs, refs).map((r) => r.candidate);
+      /** @type {UnresolvedItem[]} */
       const out = [];
       let truncated = false;
       for (const id of ids) {
@@ -2382,7 +2491,7 @@ export class Contradiction {
 
   /** R58: the node a side is presented at: a claim at its inquiry, a stance at its project, a leg or an extent at the
    *  document its passage is filed in (a leg naming no held passage, at its target), a money side at its fact.
-   *  @param {Side | null | undefined} side @returns {Cell | null} */
+   *  @param {KeptSide | null | undefined} side @returns {Cell | null} */
   #nodeOf(side) {
     if (!side) return null;
     if (side.kind === "claim") return side.inquiry ?? null;
@@ -2532,13 +2641,16 @@ export class Contradiction {
   /** R31's closed-state refusals, asked after R30's by every act but R37. `takeUp` asks only the first. @param {View} view @param {{takenUp?: boolean}} [opts] @returns {Refused | null} */
   static #closed(view, { takenUp = true } = {}) {
     /* DEC-49 REGION is-candidate-closed */
-    if (isClosed(view.state))
-      return Contradiction.#refuse("CANDIDATE_CLOSED",
-        view.act
-          ? localize("contradiction.index.closed_by_detail", "this contradiction was {state} by {author}, and it stays as they left it",
-                     { state: view.state, author: view.act.author })
-          : localize("contradiction.index.closed_detail", "this contradiction was {state}, and it stays as they left it", { state: view.state }),
-        { state: view.state, by: view.act ? view.act.author : null, ...(view.inquiry ? { inquiry: view.inquiry } : {}) });
+    if (isClosed(view.state)) {
+      const detail = view.act
+        ? localize("contradiction.index.closed_by_detail", "this contradiction was {state} by {author}, and it stays as they left it",
+                   { state: view.state, author: view.act.author })
+        : localize("contradiction.index.closed_detail", "this contradiction was {state}, and it stays as they left it", { state: view.state });
+      if (view.inquiry)
+        return Contradiction.#refuse("CANDIDATE_CLOSED", detail,
+          { state: view.state, by: view.act ? view.act.author : null, inquiry: view.inquiry });
+      return Contradiction.#refuse("CANDIDATE_CLOSED", detail, { state: view.state, by: view.act ? view.act.author : null });
+    }
     /* END DEC-49 REGION is-candidate-closed */
     /* DEC-49 REGION is-candidate-taken-up */
     if (takenUp && view.state === "taken_up")
@@ -2792,7 +2904,7 @@ export class Contradiction {
   #takeUpDocument(id, row, question, frame, who, at) {
     const i = this.#i();
     const title = typeof i.deriveInquiryTitle === "function" ? i.deriveInquiryTitle(question) : null;
-    /** @param {Side} side @param {string} name */
+    /** @param {KeptSide} side @param {string} name */
     const leg = (side, name) => {
       /* K6: a money side is a leg on the document its figure was read from, naming the passage when one is held. */
       const fact = side.kind === "money" && this.#moneyHeld()
@@ -2993,10 +3105,12 @@ export class Contradiction {
     const filed = this.#one(`SELECT bundle_id FROM readings WHERE capture_sha=?`, capture);
     const x = this.#x();
     if (!filed || !this.#sees(filed.bundle_id, viewer) || !x || typeof x.unitsOf !== "function") return null;
+    /** A page of the units, from the first or after `from`. @param {number | null | undefined} from */
+    const pageAfter = (from) => (from === null ? x.unitsOf(capture, {}) : x.unitsOf(capture, { after: from }));
     /** @type {number | null | undefined} */
     let after = null;
     for (let pages = 0; pages < FLAG_UNIT_PAGES_MAX; pages++) {
-      const page = x.unitsOf(capture, after === null ? {} : { after });
+      const page = pageAfter(after);
       for (const u of page && Array.isArray(page.units) ? page.units : []) {
         /** @type {string | null | undefined} */
         let at = null;
@@ -3057,14 +3171,14 @@ export class Contradiction {
   /** @param {{x: PassageRow, y: PassageRow, reason: string, who: string, stamp: string, viewer: unknown}} args */
   #flagWritten({ x, y, reason, who, stamp, viewer }) {
     const memo = new Map(/** @type {[string, DocFacts][]} */ ([]));
-    /** @param {PassageRow} r */
+    /** @param {PassageRow} r @returns {DatedExtentSide | UndatedExtentSide} */
     const side = (r) => {
       const d = this.#doc(r.capture_sha, memo, viewer);
-      return d.dated
-        ? { kind: "extent", content_id: r.content_id, capture_sha: r.capture_sha, ref: r.ref, extent_kind: r.extent_kind,
-            doctype: d.doctype, date: d.date, date_precision: d.dated.precision, date_zone: d.dated.zone, read: d.read }
-        : { kind: "extent", content_id: r.content_id, capture_sha: r.capture_sha, ref: r.ref, extent_kind: r.extent_kind,
-            doctype: d.doctype, date: d.date, read: d.read };
+      if (d.dated)
+        return { kind: "extent", content_id: r.content_id, capture_sha: r.capture_sha, ref: r.ref, extent_kind: r.extent_kind,
+                 doctype: d.doctype, date: d.date, date_precision: d.dated.precision, date_zone: d.dated.zone, read: d.read };
+      return { kind: "extent", content_id: r.content_id, capture_sha: r.capture_sha, ref: r.ref, extent_kind: r.extent_kind,
+               doctype: d.doctype, date: d.date, read: d.read };
     };
     /** @param {Referent} q */
     const handle = (q) => `${q.kind}|${q.ref}@${q.version}`;
@@ -3372,6 +3486,7 @@ export class Contradiction {
       const n = Number(limit);
       const cap = limit === null || limit === undefined || limit === "" || !Number.isFinite(n) || n < 1
         ? PAGE_MAX : Math.min(Math.floor(n), PAGE_MAX);
+      /** @type {Notice[]} */
       const notices = [];
       let truncated = false;
       for (const id of this.#partyCandidates(g.project)) {
@@ -3558,9 +3673,13 @@ export class Contradiction {
       this.#sql.exec(`INSERT INTO contradiction_responses (response, candidate, project_id, author, at, seq, text, cover,
           email, a_bundle_id, b_bundle_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
         id, row.candidate, g.project, who, when, seq, text.trim(), d.cover, d.email, row.a_bundle_id, row.b_bundle_id);
+      if (d.email)
+        return { ok: true, candidate: row.candidate, project: g.project, response: id, at: when,
+                 shared: { cover: d.cover !== null, email: d.email !== null },
+                 email_says: word("contradiction.email_says.stated_verified"),
+                 says: word("contradiction.says.response_held_reaches") };
       return { ok: true, candidate: row.candidate, project: g.project, response: id, at: when,
                shared: { cover: d.cover !== null, email: d.email !== null },
-               ...(d.email ? { email_says: word("contradiction.email_says.stated_verified") } : {}),
                says: word("contradiction.says.response_held_reaches") };
     });
   }
