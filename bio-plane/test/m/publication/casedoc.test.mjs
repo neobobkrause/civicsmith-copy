@@ -5,8 +5,19 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { planeWorld as world, caseDoc, V, SIG, NOW, sha } from "./fixture.mjs";
 import { CASE_DOCUMENT_FORMAT, REAUTHORABLE_SECTIONS, PUBLICATION_TABLES } from "../../../src/publication/index.mjs";
+/** @import { Publication, OwnRow } from "../../../src/publication/index.mjs" */
+/** @import { Exclusion } from "../../../src/inquiry/index.mjs" */
+/** @import { FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { FixtureRow, RosterRow, CaseDocOptions } from "./fixture.mjs" */
+/** A member of a front-matter map, else undefined. @param {FrontValue | undefined} v @param {string} key @returns {FrontValue | undefined} */
+const get = (v, key) => (v !== null && typeof v === "object" && !Array.isArray(v) ? v[key] : undefined);
+/** The case, case edition, member and source an exclusion row names; a member it lacks reads undefined.
+ *  @param {Exclusion | OwnRow} c */
+const excludedRow = (c) => ["case_id" in c ? c.case_id : undefined, "case_edition" in c ? c.case_edition : undefined,
+                            "bundle_id" in c ? c.bundle_id : undefined, "from" in c ? c.from : undefined];
 
 /* One project owned by olive, one finding prepared into CASE-2026-0001 edition 1 (unsigned). */
+/** @param {CaseDocOptions} [opts] */
 function prepared(opts = {}) {
   const w = world();
   w.member("olive"); w.member("bo");
@@ -18,14 +29,16 @@ function prepared(opts = {}) {
   w.prepare("CASE-2026-0001", 1, { project: proj, roles, excluded: [{ target: "INFO-2026-0009-old" }], ...opts });
   return { w, proj, pin, roles };
 }
+/** @param {{target: string, version_sha: string | null}[]} roles @returns {RosterRow[]} */
 const roster = (roles) => roles.map((r) => ({ bundle_id: r.target, version_sha: r.version_sha, role: "load_bearing" }));
 
 test("R1 an unsigned case document answers a viewer with standing in its project, and everyone else exactly as one never authored", () => {
   const { w } = prepared();
   const owner = w.p.caseDocument("CASE-2026-0001", 1, V("olive"));
   assert.equal(owner.ok, true);
+  assert.ok("ratified" in owner, "the document is answered");
   assert.equal(owner.ratified, false);
-  assert.equal(owner.text, w.row(`SELECT text FROM case_documents`).text);
+  assert.equal(owner.text, w.row(`SELECT text FROM case_documents`)?.text);
   assert.equal(owner.doc_sha, sha(owner.text));
   assert.equal(owner.authored_by, V("olive"));
   assert.equal(owner.delivered_by, null, "no delivery yet: unsigned");
@@ -33,7 +46,7 @@ test("R1 an unsigned case document answers a viewer with standing in its project
   const never = fresh.p.caseDocument("CASE-2026-0001", 1, V("bo"));
   for (const viewer of [V("bo"), null, "garbage", "member:"])
     assert.deepEqual(w.p.caseDocument("CASE-2026-0001", 1, viewer), never, `viewer ${viewer}`);
-  assert.equal(never.reason, "NO_CASE_DOCUMENT");
+  assert.equal("reason" in never ? never.reason : undefined, "NO_CASE_DOCUMENT");
   assert.deepEqual(w.p.caseDocument("CASE-2026-0001", 2, V("olive")), fresh.p.caseDocument("CASE-2026-0001", 2, V("olive")),
                    "an edition never authored answers the same");
   /* the machine credential's unfiltered scope has standing (viewerPredicate's member scope) */
@@ -42,7 +55,12 @@ test("R1 an unsigned case document answers a viewer with standing in its project
 
 test("R1 hasCaseStanding is the standing test, exported, and a live review grant bound to exactly that edition admits", () => {
   const { w } = prepared();
-  const doc = w.row(`SELECT * FROM case_documents`);
+  const row = w.row(`SELECT * FROM case_documents`);
+  assert.ok(row);
+  /* this module's own stored row, read back as hasCaseStanding takes it */
+  const { text, case_id } = row;
+  assert.ok(typeof text === "string" && typeof case_id === "string");
+  const doc = { ...row, text, case_id };
   assert.equal(w.p.hasCaseStanding(doc, V("olive")), true);
   assert.equal(w.p.hasCaseStanding(doc, V("bo")), false);
   assert.equal(w.p.hasCaseStanding(doc, "nobody"), false);
@@ -51,7 +69,7 @@ test("R1 hasCaseStanding is the standing test, exported, and a live review grant
   w.p.registerReviewProvider("review", {
     draftForMember: () => null, draftIdentity: () => null, caseIdentitySentence: () => null, statedEdition: () => null,
     liveGrant: () => null, deadAnswer: () => null,
-    grantAdmitsCaseEdition: (s, c, e) => s === secret && c === "CASE-2026-0001" && e === 1 });
+    grantAdmitsCaseEdition: (/** @type {string} */ s, /** @type {string} */ c, /** @type {number} */ e) => s === secret && c === "CASE-2026-0001" && e === 1 });
   assert.equal(w.p.caseDocument("CASE-2026-0001", 1, V("bo"), secret).ok, true);
   assert.equal(w.p.caseDocument("CASE-2026-0001", 1, V("bo"), "b".repeat(64)).ok, false);
 });
@@ -61,6 +79,7 @@ test("R1 a signed document answers anybody, with its signature, deliverer and th
   assert.equal(w.signCase("CASE-2026-0001", 1, { project: proj, roster: roster(roles) }).ok, true);
   const any = w.p.caseDocument("CASE-2026-0001", 1, null);
   assert.equal(any.ok, true);
+  assert.ok("ratified" in any, "the document is answered");
   assert.equal(any.ratified, true);
   assert.equal(any.sig_armored, SIG(1));
   assert.equal(any.attestor_member, "olive");
@@ -71,9 +90,10 @@ test("R1 a signed document answers anybody, with its signature, deliverer and th
   const { w: w3, proj: p3, roles: r3 } = prepared({ format: "bio-case-document/3", citations: [{ target: "X", version: "pinned" }] });
   w3.signLegacy("CASE-2026-0001", 1, { project: p3, roster: roster(r3) });
   const old = w3.p.caseDocument("CASE-2026-0001", 1, null);
+  assert.ok("citations" in old, "the document is answered");
   assert.equal(old.citations.state, "undetermined");
   assert.equal(old.citations.rows, null);
-  assert.match(old.citations.stated, /version undetermined/);
+  assert.match(String("stated" in old.citations ? old.citations.stated : undefined), /version undetermined/);
 });
 
 test("R79 caseDocumentFacts' memberBasis for a member whose pinned bytes hold references is that member's {basis, references}, the severed row included", () => {
@@ -89,9 +109,11 @@ test("R79 caseDocumentFacts' memberBasis for a member whose pinned bytes hold re
   w.prepare("CASE-2026-0001", 1, { project: proj, roles: [{ target: "INQ-2026-0001", version_sha: pin }] });
   const f = w.p.caseDocumentFacts("CASE-2026-0001", 1, V("olive"));
   assert.equal(f.ok, true);
+  assert.ok("memberBasis" in f, "the facts are answered");
   const member = f.memberBasis["INQ-2026-0001"];
-  assert.deepEqual(member.basis.map((l) => l.target), ["INFO-2026-0001-minutes", "INFO-2026-0002-notes"]);
-  assert.deepEqual(member.references.map((r) => [r.target, r.status]),
+  assert.ok(member, "the member's basis is held");
+  assert.deepEqual(member.basis.map((l) => get(l, "target")), ["INFO-2026-0001-minutes", "INFO-2026-0002-notes"]);
+  assert.deepEqual(member.references.map((r) => [get(r, "target"), get(r, "status")]),
                    [["INFO-2026-0001-minutes", "confirmed"], ["INFO-2026-0002-notes", "severed"]],
                    "the references are read at the pin, so the severed citation reaches the case document's member arm");
 });
@@ -99,28 +121,32 @@ test("R79 caseDocumentFacts' memberBasis for a member whose pinned bytes hold re
 test("R2 caseDocumentFacts is fenced as R1 and answers the document, the previous edition's assertions, each member's basis at its pin, attribution and testimony", () => {
   const { w, proj, roles } = prepared();
   assert.deepEqual(w.p.caseDocumentFacts("CASE-2026-0001", 1, V("bo")), world().p.caseDocumentFacts("CASE-2026-0001", 1, V("bo")));
-  assert.equal(w.p.caseDocumentFacts("", 1, V("olive")).reason, "MALFORMED");
-  assert.equal(w.p.caseDocumentFacts("CASE-2026-0001", 0, V("olive")).reason, "MALFORMED");
+  const noId = w.p.caseDocumentFacts("", 1, V("olive")), noEdition = w.p.caseDocumentFacts("CASE-2026-0001", 0, V("olive"));
+  assert.equal("reason" in noId ? noId.reason : undefined, "MALFORMED");
+  assert.equal("reason" in noEdition ? noEdition.reason : undefined, "MALFORMED");
   const f = w.p.caseDocumentFacts("CASE-2026-0001", 1, V("olive"));
   assert.equal(f.ok, true);
+  assert.ok("doc" in f, "the facts are answered");
   assert.equal(f.doc.case_id, "CASE-2026-0001");
   assert.equal(f.priorCase, null, "no earlier ratified edition");
   assert.ok(Array.isArray(f.signers));
-  assert.deepEqual(f.memberBasis["INQ-2026-0001"].basis.map((l) => l.target), ["INFO-2026-0001-minutes"]);
+  assert.deepEqual(f.memberBasis["INQ-2026-0001"]?.basis.map((l) => get(l, "target")), ["INFO-2026-0001-minutes"]);
   assert.deepEqual(f.testimony, { self: [], via: [] });
   assert.deepEqual(Object.keys(f.attribution).sort(), ["current", "legacy", "reached", "stated"]);
   /* ratified and published, then the finding moves on: the basis is still read at the PIN */
   w.signCase("CASE-2026-0001", 1, { project: proj, roster: roster(roles) });
   assert.equal(w.signFinding("INQ-2026-0001").ok, true, "the edition completes when its last member is published");
   w.inquiry("INQ-2026-0001", { question: "Is it answered, revised?", legs: [] });
-  assert.deepEqual(w.p.caseDocumentFacts("CASE-2026-0001", 1, V("bo")).memberBasis["INQ-2026-0001"].basis.map((l) => l.target),
+  const atPin = w.p.caseDocumentFacts("CASE-2026-0001", 1, V("bo"));
+  assert.deepEqual("memberBasis" in atPin ? atPin.memberBasis["INQ-2026-0001"]?.basis.map((l) => get(l, "target")) : undefined,
                    ["INFO-2026-0001-minutes"], "read at the pin, never at the working version; a ratified document to anybody");
   /* the previous RATIFIED edition's assertions */
   w.prepare("CASE-2026-0001", 2, { project: proj, roles });
   const f2 = w.p.caseDocumentFacts("CASE-2026-0001", 2, V("olive"));
-  assert.equal(f2.priorCase.edition, 1);
-  assert.equal(f2.priorCase.bias_acknowledgement, "none declared");
-  assert.deepEqual(JSON.parse(f2.priorCase.completeness), { statement: "It leaves out the minutes.", author: V("olive") });
+  assert.ok("priorCase" in f2, "the facts are answered");
+  assert.equal(f2.priorCase?.edition, 1);
+  assert.equal(f2.priorCase?.bias_acknowledgement, "none declared");
+  assert.deepEqual(JSON.parse(String(f2.priorCase?.completeness)), { statement: "It leaves out the minutes.", author: V("olive") });
 });
 
 test("R3 a document's exclusions are projected whole when it is stored or re-authored, and excludedBy reads them", () => {
@@ -134,7 +160,7 @@ test("R3 a document's exclusions are projected whole when it is stored or re-aut
   assert.deepEqual(rows(), [{ target_id: "INFO-2026-0010-annex", description: "the annex" }]);
   const by = w.p.excludedBy("INFO-2026-0010-annex", V("olive"));
   assert.equal(by.ok, true);
-  assert.deepEqual(by.cases.map((c) => [c.case_id, c.case_edition, c.bundle_id, c.from]),
+  assert.deepEqual(by.cases?.map(excludedRow),
                    [["CASE-2026-0001", 1, "INQ-2026-0001", "case_document"]]);
 });
 
@@ -142,15 +168,18 @@ test("K651 the case document's grammar is case-grammar's, re-exported here uncha
   const pub = await import("../../../src/publication/index.mjs");
   const chk = await import("../../../src/publication/checks.mjs");
   const cg = await import("../../../src/case-grammar/index.mjs");
-  for (const name of ["CASE_DOCUMENT_FORMAT", "CASE_DOCUMENT_FORMAT_V6", "CASE_DOCUMENT_FORMATS_ACCEPTED", "caseDocumentStatesMemberBlocks",
+  /* the fixed set of re-exported names (S3: a namespace member named from a written-out set) */
+  const names = /** @type {const} */ (["CASE_DOCUMENT_FORMAT", "CASE_DOCUMENT_FORMAT_V6", "CASE_DOCUMENT_FORMATS_ACCEPTED", "caseDocumentStatesMemberBlocks",
                       "caseDocumentRequiresDisclosures", "caseDocumentRequiresV4Disclosures", "caseDocumentRequiresTensionSection",
                       "caseTensionsOf", "caseDocumentBlocks", "captureBlockLines", "sourceBlockLines", "sourceStatement",
                       "unnamedSourceStatement", "REAUTHORABLE_SECTIONS", "ATTRIBUTION_LEVELS", "ATTRIBUTION_PROSE_HEAD",
                       "attributionFrontmatterLines", "attributionBodyLines", "publishedGraphEdges",
-                      "CASE_DOCUMENT_FORMAT_V7", "WORDS", "caseWordsOf", "lensClosingSentencesOf"])
+                      "CASE_DOCUMENT_FORMAT_V7", "WORDS", "caseWordsOf", "lensClosingSentencesOf"]);
+  for (const name of names)
     assert.equal(pub[name], cg[name], name);
-  for (const name of ["CASE_DOCUMENT_FORMAT", "CASE_DOCUMENT_FORMAT_V6", "caseDocumentStatesMemberBlocks",
-                      "caseDocumentRequiresTensionSection"])
+  const checked = /** @type {const} */ (["CASE_DOCUMENT_FORMAT", "CASE_DOCUMENT_FORMAT_V6", "caseDocumentStatesMemberBlocks",
+                      "caseDocumentRequiresTensionSection"]);
+  for (const name of checked)
     assert.equal(chk[name], cg[name], `checks.mjs ${name}`);
   assert.equal(CASE_DOCUMENT_FORMAT, "bio-case-document/8");
 });
@@ -186,36 +215,38 @@ test("R21 reauthorSection splices one named section only while unsigned and at d
   const lines = { frontmatter: ["observation_attributions:", `  - observation: ${obs}`, "    level: group",
                                 '    shown: "g"', "    chosen_at_edition: 1"], body: ["## Whose Words These Are", "", "new words", ""] };
   const moved = w.p.reauthorSection({ case: "CASE-2026-0001", edition: 1, docSha: "0".repeat(64), section: "attribution", lines });
-  assert.deepEqual([moved.reauthored, moved.doc_sha], [false, held.doc_sha]);
-  assert.match(moved.why, /moved/);
-  const done = w.p.reauthorSection({ case: "CASE-2026-0001", edition: 1, docSha: held.doc_sha, section: "attribution", lines });
+  assert.deepEqual([moved.reauthored, moved.doc_sha], [false, held?.doc_sha]);
+  assert.match(String("why" in moved ? moved.why : undefined), /moved/);
+  const done = w.p.reauthorSection({ case: "CASE-2026-0001", edition: 1, docSha: held?.doc_sha, section: "attribution", lines });
   assert.equal(done.reauthored, true);
   const now = w.row(`SELECT doc_sha, text FROM case_documents`);
+  assert.ok(now);
   assert.equal(done.doc_sha, now.doc_sha);
-  assert.equal(now.doc_sha, sha(now.text));
-  assert.match(now.text, /level: group[\s\S]*new words/);
-  assert.equal(now.text.replace(/observation_attributions:[\s\S]*?(?=case_citations)/, "")
+  assert.equal(now.doc_sha, sha(String(now.text)));
+  assert.match(String(now.text), /level: group[\s\S]*new words/);
+  assert.equal(String(now.text).replace(/observation_attributions:[\s\S]*?(?=case_citations)/, "")
                  .replace(/## Whose Words These Are[\s\S]*?(?=## What This Excludes)/, ""),
-               held.text.replace(/observation_attributions:[\s\S]*?(?=case_citations)/, "")
+               String(held?.text).replace(/observation_attributions:[\s\S]*?(?=case_citations)/, "")
                  .replace(/## Whose Words These Are[\s\S]*?(?=## What This Excludes)/, ""),
                "only the two runs changed");
   /* the acknowledgement list is the other section */
   const ack = w.p.reauthorSection({ case: "CASE-2026-0001", edition: 1, docSha: now.doc_sha, section: "acknowledgements",
     lines: { frontmatter: ["  statement_sha: abc", "  acknowledged: 1"], body: ["**Who else read this statement.** Bo did."] } });
   assert.equal(ack.reauthored, true);
-  assert.match(w.row(`SELECT text FROM case_documents`).text, /acknowledged: 1[\s\S]*Bo did\.\n\n## What Was Searched/);
+  assert.match(String(w.row(`SELECT text FROM case_documents`)?.text), /acknowledged: 1[\s\S]*Bo did\.\n\n## What Was Searched/);
   /* signed: left as it is */
-  const cur = w.row(`SELECT doc_sha FROM case_documents`).doc_sha;
+  const cur = w.row(`SELECT doc_sha FROM case_documents`)?.doc_sha;
   w.signCase("CASE-2026-0001", 1, { project: proj, roster: roster(roles) });
   const signed = w.p.reauthorSection({ case: "CASE-2026-0001", edition: 1, docSha: cur, section: "attribution", lines });
   assert.deepEqual([signed.reauthored, signed.doc_sha], [false, cur]);
-  assert.match(signed.why, /signed/);
+  assert.match(String("why" in signed ? signed.why : undefined), /signed/);
   /* a document carrying no such section, an unknown section, and an absent document */
   const { w: w2 } = prepared();
-  const d2 = w2.row(`SELECT doc_sha FROM case_documents`).doc_sha;
+  const d2 = w2.row(`SELECT doc_sha FROM case_documents`)?.doc_sha;
   const none = w2.p.reauthorSection({ case: "CASE-2026-0001", edition: 1, docSha: d2, section: "attribution", lines });
   assert.deepEqual([none.reauthored, none.doc_sha], [false, d2]);
-  assert.equal(w2.p.reauthorSection({ case: "CASE-2026-0001", edition: 1, section: "scope", lines }).reason, "MALFORMED");
+  const scope = w2.p.reauthorSection({ case: "CASE-2026-0001", edition: 1, section: "scope", lines });
+  assert.equal("reason" in scope ? scope.reason : undefined, "MALFORMED");
   assert.equal(w2.p.reauthorSection({ case: "CASE-2026-0001", edition: 5, section: "attribution", lines }).doc_sha, null);
 });
 
@@ -233,11 +264,13 @@ test("R23 one review provider, once; with none, no grant admits and every door r
   assert.deepEqual(dead, { ok: false, reason: "NO_REVIEW_COPY", code: "NO_REVIEW_COPY" }, "a bare refusal: C-87 is review's");
   const doors = { draftForMember: () => "d", draftIdentity: () => "i", caseIdentitySentence: () => "s",
                   statedEdition: () => 2, liveGrant: () => "g", grantAdmitsCaseEdition: () => true, deadAnswer: () => "x" };
-  assert.equal(w.p.registerReviewProvider("review", { ...doors, deadAnswer: 3 }).reason, "PROVIDER_MALFORMED");
+  const malformed = w.p.registerReviewProvider("review", { ...doors, deadAnswer: 3 });
+  assert.equal("reason" in malformed ? malformed.reason : undefined, "PROVIDER_MALFORMED");
   assert.deepEqual(w.p.registerReviewProvider("review", doors), { ok: true, module: "review" });
-  assert.equal(w.p.registerReviewProvider("review", doors).reason, "PROVIDER_DECLARED");
+  const second = w.p.registerReviewProvider("review", doors);
+  assert.equal("reason" in second ? second.reason : undefined, "PROVIDER_DECLARED");
   const got = w.p.reviewProvider();
-  assert.deepEqual([got.registered, got.module, got.draftForMember(), got.statedEdition()], [true, "review", "d", 2]);
+  assert.deepEqual([got.registered, got.module, got.draftForMember("DRAFT-1", V("olive")), got.statedEdition({}, false)], [true, "review", "d", 2]);
 });
 
 test("R29 working material answers an outsider exactly as something that does not exist: the unsigned document, its facts and its exclusions", () => {
@@ -248,12 +281,13 @@ test("R29 working material answers an outsider exactly as something that does no
     assert.deepEqual(w.p.caseDocumentFacts("CASE-2026-0001", 1, viewer), fresh.p.caseDocumentFacts("CASE-2026-0001", 1, viewer));
   }
   assert.deepEqual(w.p.excludedBy("INFO-2026-0009-old", V("bo")).cases, [], "an unsigned document's exclusion is not shown");
-  assert.equal(w.p.excludedBy("INFO-2026-0009-old", V("olive")).cases.length, 1);
+  assert.equal(w.p.excludedBy("INFO-2026-0009-old", V("olive")).cases?.length, 1);
   assert.equal(w.p.excludedBy("", V("olive")).reason, "NO_ID");
 });
 
 test("R40 the seven tables and their named columns are the stated read contract, and a later module's SQL reads them as named", () => {
   const w = world();
+  /** @param {string} t */
   const cols = (t) => w.rows(`PRAGMA table_info(${t})`).map((c) => c.name);
   const contract = { cases: ["case_id", "project_id"],
     published_cases: ["case_id", "edition", "completeness", "bias_acknowledgement", "ratified_at", "bar", "scope", "manifest",
@@ -290,20 +324,25 @@ const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/;
 /* Every row's four contract columns read with plain SQL, each held against what this module's own read answers of that
    edition (R1, through a viewer with standing): the case and edition it names, the instant it was authored, and the
    signature that null means absent. Answers the rows that break the contract, by column; none is the contract kept. */
+/** @param {{rows: (q: string, ...a: unknown[]) => FixtureRow[], p: Publication}} w @returns {string[]} */
 function r56Broken(w) {
+  /** @type {FixtureRow[]} */
   let rows;
   try { rows = w.rows(`SELECT case_id, edition, authored_at, sig_armored FROM case_documents ORDER BY case_id, edition`); }
-  catch (e) { return [`unreadable: ${e.message}`]; }
+  catch (e) { return [`unreadable: ${e instanceof Error ? e.message : undefined}`]; }
+  /** @type {string[]} */
   const out = [];
   for (const r of rows) {
     const d = w.p.caseDocument(r.case_id, r.edition, "class:daemon");
     const at = `${r.case_id}#${r.edition}`;
     if (!d.ok) { out.push(`${at}: case_id/edition name no case document`); continue; }
+    const authoredAt = "authored_at" in d ? d.authored_at : undefined, ratified = "ratified" in d ? d.ratified : undefined,
+          sigArmored = "sig_armored" in d ? d.sig_armored : undefined;
     if (typeof r.case_id !== "string" || !Number.isInteger(r.edition)) out.push(`${at}: case_id/edition types`);
-    if (typeof r.authored_at !== "string" || !INSTANT.test(r.authored_at) || r.authored_at !== d.authored_at)
+    if (typeof r.authored_at !== "string" || !INSTANT.test(r.authored_at) || r.authored_at !== authoredAt)
       out.push(`${at}: authored_at`);
-    if (r.sig_armored === null ? d.ratified !== false || d.sig_armored !== null
-                               : typeof r.sig_armored !== "string" || !r.sig_armored || r.sig_armored !== d.sig_armored)
+    if (r.sig_armored === null ? ratified !== false || sigArmored !== null
+                               : typeof r.sig_armored !== "string" || !r.sig_armored || r.sig_armored !== sigArmored)
       out.push(`${at}: sig_armored`);
   }
   return out;
@@ -311,6 +350,7 @@ function r56Broken(w) {
 
 test("R56 case_documents' case_id, edition, authored_at and sig_armored hold what they state, read with plain SQL as queue-producers R23 reads them: sig_armored null while authored and unsigned, set once signed, never moved after", () => {
   const { w, proj, roles } = prepared();
+  /** @param {number} ed */
   const row = (ed) => w.row(`SELECT case_id, edition, authored_at, sig_armored FROM case_documents WHERE case_id=? AND edition=?`,
                             "CASE-2026-0001", ed);
   /* authored, unsigned: listed, with the instant its preparation was stored */
@@ -332,8 +372,8 @@ test("R56 case_documents' case_id, edition, authored_at and sig_armored hold wha
   const held = row(1);
   w.p.storeCaseDocument({ case: "CASE-2026-0001", edition: 1, text: "---\nx: 1\n---\n", author: V("bo"), at: "2026-09-29T00:00:00Z" });
   w.p.reauthorSection({ case: "CASE-2026-0001", edition: 1, section: "attribution", lines: { frontmatter: [], body: [] } });
-  assert.equal(w.signCase("CASE-2026-0001", 1, { project: proj, roster: roster(roles), sig: SIG(8) }).reason,
-               "CASE_EDITION_ALREADY_RATIFIED");
+  const again = w.signCase("CASE-2026-0001", 1, { project: proj, roster: roster(roles), sig: SIG(8) });
+  assert.equal("reason" in again ? again.reason : undefined, "CASE_EDITION_ALREADY_RATIFIED");
   assert.deepEqual(row(1), held);
   /* a later edition prepared, and another case: each case's latest unsigned edition is listed, in case order */
   w.p.storeCaseDocument({ case: "CASE-2026-0001", edition: 2, author: V("olive"), at: "2026-09-30T00:00:00Z",
@@ -347,7 +387,7 @@ test("R56 case_documents' case_id, edition, authored_at and sig_armored hold wha
   /* with no instant given, the act's own clock stamps authored_at, an instant */
   w.clock.now = "2026-10-01T00:00:00Z";
   w.p.storeCaseDocument({ case: "CASE-2026-0002", edition: 1, author: V("olive"), text: caseDoc("CASE-2026-0002", 1, { project: proj, roles }) });
-  assert.equal(w.row(`SELECT authored_at FROM case_documents WHERE case_id='CASE-2026-0002'`).authored_at, "2026-10-01T00:00:00Z");
+  assert.equal(w.row(`SELECT authored_at FROM case_documents WHERE case_id='CASE-2026-0002'`)?.authored_at, "2026-10-01T00:00:00Z");
   assert.deepEqual(r56Broken(w), []);
 });
 
@@ -371,5 +411,5 @@ test("R56 negative control: the contract check fails by name when a column's mea
   const d = prepared().w;
   d.st.db.exec(`ALTER TABLE case_documents RENAME COLUMN sig_armored TO signature`);
   assert.throws(() => d.rows(PREPARED_EDITIONS), /sig_armored/);
-  assert.match(r56Broken(d)[0], /^unreadable: /);
+  assert.match(String(r56Broken(d)[0]), /^unreadable: /);
 });

@@ -39,6 +39,8 @@ test("R40 R-OLD in a real Durable Object: the old published_cases takes the four
                              durableObjects: { D: { className: "D", useSQLite: true } }, compatibilityDate: "2025-01-01" });
   try {
     const out = await (await mf.dispatchFetch("http://x/")).json();
+    assert.ok(typeof out === "object" && out !== null && "cols" in out && "old" in out && "again" in out && "written" in out
+              && "owedRows" in out);
     const four = ["casefile_state", "casefile_attempts", "casefile_attempted_at", "casefile_why"];
     assert.deepEqual(out.cols, four);
     assert.deepEqual(out.old, [{ casefile_state: null, casefile_attempts: null, casefile_attempted_at: null, casefile_why: null, manifest_sha: null }]);
