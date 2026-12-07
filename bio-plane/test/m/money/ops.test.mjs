@@ -6,10 +6,17 @@ import { makeRecord, makeMembership, promotionOver, registeredSteps } from "../p
 import { moneyOps, MONEY_KINDS, PHASES, STAGES, BASES, PRECISIONS, SET_PURPOSES, FUND_TYPES, BALANCE_FAMILIES,
   CONNECTION_WORD } from "../../../src/money/index.mjs";
 
+/** The name of one of moneyOps' route arms (R18).
+ *  @typedef {"moneyrecord" | "moneywithdraw" | "money" | "moneyof" | "moneysummable" | "moneyreconcile" | "moneysetcreate" | "moneyset"
+ *    | "moneysets" | "moneysetinclude" | "moneysetexclude" | "moneysetpropose" | "moneyfundtype" | "committedagainstpaid"
+ *    | "authoritychain"} OpName */
+
 const OPS = ["moneyrecord", "moneywithdraw", "money", "moneyof", "moneysummable", "moneyreconcile", "moneysetcreate", "moneyset", "moneysets",
   "moneysetinclude", "moneysetexclude", "moneysetpropose", "moneyfundtype", "committedagainstpaid", "authoritychain"];
+/** @param {Record<string, string>} q */
 const url = (q) => new URL(`https://do.invalid/?${new URLSearchParams(q)}`);
-const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (k === "fact_id" || k === "at" ? undefined : v)));
+/** @param {unknown} x @returns {unknown} */
+const strip = (x) => JSON.parse(JSON.stringify(x, /** @param {string} k @param {unknown} v */ (k, v) => (k === "fact_id" || k === "at" ? undefined : v)));
 
 test("R18 moneyOps holds one route arm per act and read, each a function of no arguments", () => {
   const s = seeded();
@@ -21,6 +28,7 @@ test("R18 moneyOps holds one route arm per act and read, each a function of no a
 test("R18 each arm answers what its named service answers: reads from the query (the viewer stamp among them), acts from the body", () => {
   const s = seeded();
   const a = s.rec(), b = s.rec({ basis: "cash" });
+  /** @param {OpName} op @param {Record<string, string>} q @param {unknown} [body] */
   const run = (op, q, body) => moneyOps(s.m, url(q), body)[op]();
   assert.deepEqual(run("money", { id: a, viewer: ANN }), s.m.readFact({ factId: a, viewer: ANN }));
   assert.deepEqual(run("moneyof", { entity: s.vendor, kinds: "expenditure", limit: "5", viewer: ANN }),
@@ -31,14 +39,18 @@ test("R18 each arm answers what its named service answers: reads from the query 
   assert.deepEqual(run("authoritychain", { id: a, viewer: ANN }), s.m.authorityChain({ factId: a, viewer: ANN }));
   const made = run("moneyrecord", {}, s.fact());
   assert.equal(made.ok, true);
-  assert.deepEqual(strip(s.m.readFact({ factId: made.fact_id, viewer: ANN }).fact), strip(s.m.readFact({ factId: a, viewer: ANN }).fact));
-  assert.equal(run("moneyrecord", {}, null).reason, "NO_AMOUNT");
+  const madeRead = s.m.readFact({ factId: "fact_id" in made ? made.fact_id : undefined, viewer: ANN });
+  const aRead = s.m.readFact({ factId: a, viewer: ANN });
+  assert.deepEqual(strip("fact" in madeRead ? madeRead.fact : undefined), strip("fact" in aRead ? aRead.fact : undefined));
+  const none = run("moneyrecord", {}, null);
+  assert.equal("reason" in none ? none.reason : undefined, "NO_AMOUNT");
   const set = run("moneysetcreate", {}, { purpose: "trail", label: "t", by: ANN });
   assert.equal(set.ok, true);
-  assert.equal(run("moneysetpropose", {}, { setId: set.set_id, factId: a, method: "m", by: MACHINE }).ok, true);
-  assert.equal(run("moneysetinclude", {}, { setId: set.set_id, factId: a, reason: "r", by: ANN }).ok, true);
-  assert.equal(run("moneysetexclude", {}, { setId: set.set_id, factId: b, reason: "r", by: ANN }).ok, true);
-  assert.deepEqual(run("moneyset", { id: set.set_id, viewer: ANN }), s.m.readSet({ setId: set.set_id, viewer: ANN }));
+  const setId = "set_id" in set ? set.set_id : undefined;
+  assert.equal(run("moneysetpropose", {}, { setId, factId: a, method: "m", by: MACHINE }).ok, true);
+  assert.equal(run("moneysetinclude", {}, { setId, factId: a, reason: "r", by: ANN }).ok, true);
+  assert.equal(run("moneysetexclude", {}, { setId, factId: b, reason: "r", by: ANN }).ok, true);
+  assert.deepEqual(run("moneyset", { id: String(setId), viewer: ANN }), s.m.readSet({ setId, viewer: ANN }));
   assert.equal(run("moneyfundtype", {}, { fund: s.general, type: "governmental", basis: "b", by: ANN }).ok, true);
   assert.equal(run("moneywithdraw", {}, { factId: b, reason: "r", by: ANN }).ok, true);
 });
@@ -50,6 +62,7 @@ test("R5 facts projected from a promoted bundle's reading ride promotion's step,
   assert.equal(s.m.joinPromotion(p), false, "joined once");
   const [{ check, project }] = registeredSteps(p);
   const { by: _by, ...good } = s.fact();
+  /** @param {unknown[]} facts */
   const ctx = (facts) => ({ bundleId: "INFO-1", author: ANN, files: [{ path: "data/money.json", text: JSON.stringify({ facts }) }] });
   const bad = check(ctx([good, { ...good, kind: "spending" }]));
   assert.deepEqual([bad.ok, bad.reason, bad.fact_index], [false, "UNKNOWN_MONEY_KIND", 1]);
@@ -57,13 +70,15 @@ test("R5 facts projected from a promoted bundle's reading ride promotion's step,
   const out = project(ctx([good]));
   assert.equal(out.money_facts.length, 1);
   assert.equal(project(ctx([good])), null, "a re-promotion writes nothing again");
-  assert.equal(s.one(`SELECT count(*) AS n FROM money_facts`).n, 1);
+  assert.equal(s.one(`SELECT count(*) AS n FROM money_facts`)?.n, 1);
   assert.equal(check({ files: [] }), null);
 });
 
 test("R22 Civicsmith's own words in money never say ledger, diverted, misused, unauthorised or conflict, rank payees, or name a place", () => {
   const s = seeded();
+  /** @type {string[]} */
   const texts = [];
+  /** @param {unknown} x */
   const keep = (x) => texts.push(JSON.stringify(x));
   for (const over of [{ amount: undefined }, { amount: 1 }, { as_read: "" }, { currency: "" }, { sign: "x" }, { precision: "x" },
     { precision: "range" }, { kind: "x" }, { phase: "x" }, { basis: "x" }, { stage: undefined }, { phase: "adopted" }, { stage: "collected" },
