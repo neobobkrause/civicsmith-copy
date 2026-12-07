@@ -5,6 +5,11 @@ import assert from "node:assert/strict";
 import { checkGuide, conductCheckHolder, LOOK_FOR_OPENERS, CONDUCT_LISTS, ITEMS_MAX, LABEL_MAX, LOOK_FOR_MAX, WHERE_MAX,
          ITEM_FIELDS } from "../../../src/reading-guides/index.mjs";
 import { row, item, ITEMS } from "./fixture.mjs";
+/** @import { GuideRefusal } from "../../../src/reading-guides/checks.mjs" */
+
+/** The check's answer where it refused: the test fails, showing the answer, where it passed.
+ *  @param {GuideRefusal | {ok: true}} r @returns {GuideRefusal} */
+const refusalOf = (r) => (r.ok ? assert.fail(JSON.stringify(r)) : r);
 
 test("R4 the closed lists are exactly BOB's (K2472), frozen", () => {
   assert.deepEqual([...LOOK_FOR_OPENERS], ["Look for", "Note whether", "Note where", "Check whether", "Check that", "Watch for", "Compare"]);
@@ -23,7 +28,7 @@ test("R4 the closed lists are exactly BOB's (K2472), frozen", () => {
 test("R4 `may` is not on the list (K2482): a month's name passes, and a stated permission is still refused by `allowed`", () => {
   assert.equal(checkGuide([item("Budget", "Look for the May budget amendment")]).ok, true);
   assert.equal(checkGuide([item("L", "Look for what the clerk may file", "the May packet")]).ok, true);
-  assert.equal(checkGuide([item("L", "Look for what is allowed")]).found.word, "allowed");
+  assert.equal(refusalOf(checkGuide([item("L", "Look for what is allowed")])).found?.word, "allowed");
 });
 
 test("R4 every opener makes a look-for statement, any case; anything else is refused (negative control)", () => {
@@ -33,7 +38,7 @@ test("R4 every opener makes a look-for statement, any case; anything else is ref
   }
   for (const s of ["The date of the hearing", "Looking for the date", "Lookfor the date", "Comparing the totals",
                    "Compared totals", "Find the date of the hearing", "Summarise the hearing", "Note the date"]) {
-    const r = checkGuide([item("Label", s)]);
+    const r = refusalOf(checkGuide([item("Label", s)]));
     row(r, "GUIDE_CARRIES_CONDUCT");
     assert.deepEqual(r.found, { list: "not_look_for" }, s);
     assert.equal(r.field, "look_for");
@@ -43,18 +48,18 @@ test("R4 every opener makes a look-for statement, any case; anything else is ref
 test("R4 every word of every conduct list is refused in every field, whole-word and any case, naming the item", () => {
   for (const [list, words] of Object.entries(CONDUCT_LISTS)) for (const word of words) for (const field of ITEM_FIELDS)
     for (const spelled of [word, word.toUpperCase(), word.toLowerCase()]) {
-      const it = { label: "Label", look_for: "Look for the date", where: "the cover page" };
-      it[field] = field === "look_for" ? `Look for ${spelled}x and ${spelled}` : `${spelled} here`;
-      const r = checkGuide([item(), it]);
+      const it = { label: "Label", look_for: "Look for the date", where: "the cover page",
+                   [field]: field === "look_for" ? `Look for ${spelled}x and ${spelled}` : `${spelled} here` };
+      const r = refusalOf(checkGuide([item(), it]));
       row(r, "GUIDE_CARRIES_CONDUCT");
       assert.equal(r.item, 1, `${word} in ${field}`);
       assert.equal(r.label, it.label.trim());
       assert.equal(r.field, field, `${word} in ${field}`);
-      assert.equal(r.found.list, list);
+      assert.equal(r.found?.list, list);
       assert.match(r.detail, /item 2/);
     }
   /* op= is matched at its start as a form: op=frontier, OP=x */
-  for (const t of ["op=frontier", "the OP=x form", "(op=read)"]) assert.equal(checkGuide([item("L", `Look for ${t}`)]).found.list, "op_form", t);
+  for (const t of ["op=frontier", "the OP=x form", "(op=read)"]) assert.equal(refusalOf(checkGuide([item("L", `Look for ${t}`)])).found?.list, "op_form", t);
 });
 
 test("R4 whole words only: a conduct word inside a longer word passes (negative control for every word)", () => {
@@ -81,7 +86,7 @@ test("R4 the items' shape: 1 to 50 items of a label, a look-for and an optional 
                      [item("x".repeat(LABEL_MAX + 1))], [item("L", `Look for ${"x".repeat(LOOK_FOR_MAX)}`)],
                      [item("L", "Look for x", "w".repeat(WHERE_MAX + 1))], [item("L", "Look for x\nthen y")], [item("L\u0000", "Look for x")]])
     row(checkGuide(bad), "GUIDE_ITEMS_REFUSED");
-  assert.equal(checkGuide([item(), {}]).item, 1, "the bad item is named");
+  assert.equal(refusalOf(checkGuide([item(), {}])).item, 1, "the bad item is named");
 });
 
 test("R4 pure: it writes nothing to the items it is given and never throws", () => {
