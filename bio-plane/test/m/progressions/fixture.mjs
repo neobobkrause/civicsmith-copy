@@ -16,7 +16,7 @@ export { noSuchDatedFact } from "../../../src/events/index.mjs";
 export { portionUnknown } from "../../../src/standards/index.mjs";
 /** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 /** @import { Home } from "../../../src/provenance/index.mjs" */
-/** @import { Progressions, EntityFacts, Resolution, StageArgs, DefineArgs, Declared, ProviderRefusal } from "../../../src/progressions/index.mjs" */
+/** @import { Progressions, EntityFacts, Resolution, StageArgs, DefineArgs, Declared, ProviderRefusal, ExtractionDep } from "../../../src/progressions/index.mjs" */
 /** @import { ProgressionRefusal, GenericRefusal } from "../../../src/progressions/checks.mjs" */
 
 /** A value node:sqlite binds to a statement's parameter. @typedef {null | number | bigint | string | Uint8Array} Bindable */
@@ -289,7 +289,7 @@ export function world({ now = "2026-09-01T00:00:00.000Z", nowMs = null, zone = Z
   const ev = eventsWorld(), std = standardsWorld();
   /** @type {GoverningZone} */
   const tz = { zone };
-  const p = progressionsOf(host, { record, extraction, provenance, entities: mean.entities_,
+  const p = progressionsOf(host, { record, extraction: /** @type {ExtractionDep} */ (/** @type {unknown} a stand-in answering only a reading's date */ (extraction)), provenance, entities: mean.entities_,
                                    events: ev.provider, standards: std.provider, zoneOf: () => tz.zone,
                                    now: () => clock.now, nowMs: clock.nowMs == null ? null : () => clock.nowMs, env });
   p.migrate();

@@ -64,13 +64,13 @@ export { PROGRESSIONS_SCHEMA, PROGRESSIONS_TABLES } from "./schema.mjs";
 export { PROGRESSION_CHECKS, GENERIC_CODES, DISPOSITIONS, notADisposition } from "./checks.mjs";
 
 /** @import { RecordContext } from "../record-core/index.mjs" */
-/** @import { SqlHandle, Row, Hid, Refusal as RecordRefusal, CountsSource, TableEntry } from "../record-core/index.mjs" */
+/** @import { SqlHandle, Row, Hid, Refusal as RecordRefusal, CountsSource, TableEntry, JsonValue } from "../record-core/index.mjs" */
 /** @import { PerItemApplied, PerItemRefusal } from "../record-core/index.mjs" */
 /** @import { Home, Storage as ProvenanceStorage } from "../provenance/index.mjs" */
 /** @typedef {{ storage: ProvenanceStorage }} ProvenanceHost */
 /** @import { HeldReading, ExtractionContext } from "../extraction/index.mjs" */
 /** @import { NoShaRefusal } from "../extraction/checks.mjs" */
-/** @import { LocalFacts } from "../local-facts/index.mjs" */
+/** @import { LocalFacts, Governs } from "../local-facts/index.mjs" */
 /** @import { DateTime, Reason, Due, Undetermined, Refusal as TimeRefusal } from "../civil-time/kinds.mjs" */
 /** @import { ProgressionRefusal, GenericRefusal, NotADisposition, RefusalExtra } from "./checks.mjs" */
 /** @import { ProgressionTable } from "./schema.mjs" */
@@ -125,7 +125,7 @@ export { PROGRESSION_CHECKS, GENERIC_CODES, DISPOSITIONS, notADisposition } from
  * @property {(args: { id: string, viewer: unknown }) => (StandardRead | null)} standardRead
  * @property {(args: { standard: string, portion: string | null, date: string, viewer: unknown }) => (InForceRead | null)} inForceAt
  */
-/** @typedef {{ ok: false, reason: string, code: string, detail: string }} ProviderRefusal a refusal another module mints and this one hands on */
+/** @typedef {{ ok: boolean, reason: string, code: string, detail: string }} ProviderRefusal a refusal another module mints and this one hands on */
 /** @typedef {(standardId: string, portion: string, extra: { portion_held: string | null }) => ProviderRefusal} PortionUnknown standards' `portionUnknown` */
 /** @typedef {(datedFactId: string, extra: { stage_key: string, capture_sha: string }) => ProviderRefusal} NoSuchDatedFact events' `noSuchDatedFact` */
 /** @typedef {string | { zone: string | null, why?: string | null } | null} ZoneAnswer the governing time zone, or none with why */
@@ -980,11 +980,13 @@ export class Progressions {
           `INSERT INTO progression_stages (progression_key,stage_key,stage_no,label,after_stage,cardinality,within_interval,required)
            VALUES (?,?,?,?,?,?,?,?)`,
           key, s.stage_key, s.stage_no, s.label, s.after_stage, s.cardinality, s.within_interval, s.required);
-      this.#writeVersion(key, version, { label: lbl, note: nt, declared_by: by, at }, norm, stmt, cite, std);
+      this.#writeVersion(key, version, { label: lbl, note: nt, declared_by: by, at }, norm, stmt, cite,
+        /** @type {BasisStandard | null} a refusal (ok: false) was returned above */ (std));
     });
     return { ok: true, progression_key: key, label: lbl, stage_count: norm.length,
              stages: norm, declared_by: by, at, version, unchanged: false,
-             basis: basisView(stmt, cite, std && std.standard, std && std.portion), prior_version: cur ? cur.version : null };
+             basis: basisView(stmt, cite, std && /** @type {BasisStandard} a refusal was returned above */ (std).standard,
+                       std && /** @type {BasisStandard} a refusal was returned above */ (std).portion), prior_version: cur ? cur.version : null };
   }
 
   /* R39 (K1446): a basis naming a held standard, `{standard, portion?}`: `standards`' one answers, `noSuchStandard`
@@ -1154,7 +1156,8 @@ export class Progressions {
     let grade = null;
     for (let i = 1; i < placedInOrder.length; i++) {
       const a = placedInOrder[i - 1], b = placedInOrder[i];
-      const ga = repGrade.get(a.stage_key), gb = repGrade.get(b.stage_key);
+      const ga = /** @type {string} every placed stage's grade is set above */ (repGrade.get(a.stage_key)),
+        gb = /** @type {string} every placed stage's grade is set above */ (repGrade.get(b.stage_key));
       const g = this.connections.weakerGrade(ga, gb);
       chain.push({ from_stage: a.stage_key, to_stage: b.stage_key, a_grade: ga, b_grade: gb, grade: g });
       if (grade === null || this.#rank(g) < this.#rank(grade)) grade = g;
@@ -1178,7 +1181,7 @@ export class Progressions {
       const discharged = !present && exceptions.length > 0;
       stages.push({ stage_key: s.stage_key, label: s.label, after_stage: s.after_stage,
                     cardinality: s.cardinality, required: s.required, present, document_count: docs.length,
-                    grade: present ? repGrade.get(s.stage_key) : null,
+                    grade: present ? /** @type {string} a present stage's grade is set above */ (repGrade.get(s.stage_key)) : null,
                     discharged, exception_count: exceptions.length, exceptions, documents: docs });
       if (!present && REQUIRED_FIRES.has(s.required)) {
         if (discharged)
@@ -1269,21 +1272,21 @@ export class Progressions {
       /* after the term: the document's whole span lies at or past the first instant after the term's last day; within
          it: wholly before the end of the earliest reading of that day; anything between is undetermined */
       /** @type {{ refused?: string, why?: string, earliest?: string | null, latest?: string | null }} the refusal or the bounds */
-      const db = bounds(d.own_date);
+      const db = bounds(/** @type {DateTime} an undated document was passed over above */ (d.own_date));
       const lo = db && db.earliest ? Date.parse(db.earliest) : NaN, hi = db && db.latest ? Date.parse(db.latest) : NaN;
-      const endE = endMs(term.earliest), endL = endMs(term.latest);
-      if (Number.isFinite(lo) && lo >= endL)
+      const endE = endMs(/** @type {Deadline} determined: an undetermined term continued above */ (term).earliest), endL = endMs(/** @type {Deadline} determined: an undetermined term continued above */ (term).latest);
+      if (Number.isFinite(lo) && lo >= /** @type {number} a due civil-time counted is a day or minute in a zone it read: its span closes */ (endL))
         findings.push({ kind: "placed_after_term", ...base, dischargeable: false, ...carried, placements: pair,
-                        within_interval: s.within_interval, term_ends: term.latest.value,
+                        within_interval: s.within_interval, term_ends: /** @type {Deadline} determined: an undetermined term continued above */ (term).latest.value,
                         detail: `the '${s.stage_key}' document ${d.capture_sha} is dated ${dateText(d.own_date)}, after its term`
-                              + ` of ${s.within_interval} from '${s.after_stage}' ended (${term.latest.value})`
+                              + ` of ${s.within_interval} from '${s.after_stage}' ended (${/** @type {Deadline} determined: an undetermined term continued above */ (term).latest.value})`
                               + ` -- placed after the term (framework 8.2, junction checks); a finding, which decides nothing` });
-      else if (!(Number.isFinite(hi) && hi <= endE))
+      else if (!(Number.isFinite(hi) && hi <= /** @type {number} a due civil-time counted closes, as above */ (endE)))
         undetermined.push({ kind: "term_undetermined", ...base, within_interval: s.within_interval, placements: pair,
                             why: !Number.isFinite(lo) || !Number.isFinite(hi) ? word("progressions.why.open_end", { own_date: dateText(d.own_date) })
-                              : term.earliest.value !== term.latest.value
-                                ? word("progressions.why.term_ends_between", { value: term.earliest.value, value_2: term.latest.value, own_date: dateText(d.own_date) })
-                                : word("progressions.why.overlaps_term_last", { own_date: dateText(d.own_date), value: term.latest.value }) });
+                              : /** @type {Deadline} determined: an undetermined term continued above */ (term).earliest.value !== /** @type {Deadline} determined: an undetermined term continued above */ (term).latest.value
+                                ? word("progressions.why.term_ends_between", { value: /** @type {Deadline} determined: an undetermined term continued above */ (term).earliest.value, value_2: /** @type {Deadline} determined: an undetermined term continued above */ (term).latest.value, own_date: dateText(d.own_date) })
+                                : word("progressions.why.overlaps_term_last", { own_date: dateText(d.own_date), value: /** @type {Deadline} determined: an undetermined term continued above */ (term).latest.value }) });
     }
   }
 
@@ -1391,7 +1394,8 @@ export class Progressions {
       /* R37: the event or dated fact named for the document's own date, each checked against what events holds */
       const named = this.#ownDateNamed(p, sk, cs);
       if (named.ok === false) return named;
-      norm.push({ stage_key: sk, capture_sha: cs, bundle_id: res.bundle_id, grade: res.grade, ...named });
+      norm.push({ stage_key: sk, capture_sha: cs, bundle_id: res.bundle_id, grade: res.grade,
+                  .../** @type {OwnDateNamed} a refusal (ok: false) was returned above */ (named) });
     }
     const at = this.now();
     const by = threadedBy == null ? null : String(threadedBy).slice(0, 200);
@@ -1739,7 +1743,7 @@ export class Progressions {
         const w = ev.when;
         if (w == null) return none(word("progressions.event_placed_nowhere", { event_id: p.event_id }), "event", p.event_id);
         if (typeof w !== "object" || w.undetermined)
-          return none(word("progressions.event_date_undetermined", { event_id: p.event_id, words: (typeof w === "object" && w.why) || ev.why || word("progressions.given") }), "event", p.event_id);
+          return none(word("progressions.event_date_undetermined", { event_id: p.event_id, words: (typeof w === "object" && w.why) || /** @type {HeldEvent} e is held (checked above), so ev is e's event or e */ (ev).why || word("progressions.given") }), "event", p.event_id);
         if (!/** @type {ReadonlyArray<string | undefined>} */ (["day", "minute", "second", "edtf"]).includes(w.precision))
           return none(word("progressions.event_date_held", { event_id: p.event_id, precision: w.precision === "upper_bound" ? word("progressions.upper_bound") : `'${w.precision}'` }), "event", p.event_id);
         const value = typeof w.value === "string" ? w.value : w.start;
@@ -1799,14 +1803,18 @@ export class Progressions {
     let latest = null;
     for (const d of predDocs) {
       /** @type {{ refused?: string, undetermined?: true, due?: Due, why?: string | Reason }} the refusal, the undetermined answer or the due */
-      const r = evaluateRule({ rule, anchor: d.own_date, view: { time_zone: { value: d.own_date.zone } } });
+      const r = evaluateRule({ rule, anchor: /** @type {DateTime} no document is undated here (returned above) */ (d.own_date),
+                               view: { time_zone: { value: /** @type {DateTime} no document is undated here */ (d.own_date).zone } } });
       if (!r || r.refused || r.undetermined || !r.due)
         return { undetermined: true, bounds: [], why: word("progressions.why.deadline_undetermined", { capture_sha: d.capture_sha, own_date: dateText(d.own_date), row: r && r.why || word("progressions.why.the_deadline_is_undetermined") }) };
-      const [e, l] = r.due.candidates ? r.due.candidates : [r.due, r.due];
+      const [e, l] = /** @type {[DateTime, DateTime]} a due is a date-time or its two candidates (civil-time R17) */
+        (/** @type {{ candidates?: DateTime[] }} a date-time has no candidates */ (r.due).candidates
+          ? /** @type {{ candidates: DateTime[] }} candidates checked */ (r.due).candidates : [r.due, r.due]);
       earliest = later(earliest, e);
       latest = later(latest, l);
     }
-    return { earliest, latest };
+    return { earliest: /** @type {DateTime} every caller passes at least one document, so the loop set it */ (earliest),
+             latest: /** @type {DateTime} every caller passes at least one document, so the loop set it */ (latest) };
   }
 
   /* R16: the clock of every missing-required-undischarged stage with a parsable interval and a placed predecessor:
@@ -1844,7 +1852,7 @@ export class Progressions {
     if (d.undetermined) return { state: "undetermined", why: d.why, wakes: [] };
     const due = d.earliest.value === d.latest.value && d.earliest.precision === d.latest.precision ? d.latest : { candidates: [d.earliest, d.latest] };
     const o = overdueOn({ due, at: instantOf(nowMs), side: "body" });
-    const wakes = [endMs(d.earliest), endMs(d.latest)].filter((t) => Number.isFinite(t));
+    const wakes = /** @type {number[]} only finite numbers pass the filter */ ([endMs(d.earliest), endMs(d.latest)].filter((t) => Number.isFinite(t)));
     if (o === "overdue" || o === "not_overdue") return { state: o, why: null, wakes };
     return { state: "undetermined", why: o && o.why ? o.why : word("progressions.why.the_deadline_is_undetermined"), wakes };
   }
@@ -1896,16 +1904,20 @@ export class Progressions {
                          + ` is undetermined: ${j.why}` });
         continue;
       }
-      const L = d.latest;
+      const L = /** @type {Deadline} judged overdue, so the deadline is determined (#judge) */ (d).latest;
       const today = localDay(instantOf(nowMs), L.zone);
       /* how late, in the interval's own units, counted on local days (a day rule's due is a day, civil-time R9) */
       /** @type {{ max?: number, undetermined?: true, refused?: string } | null} the span, or why it is not one */
       const sp = typeof today === "string"
         ? span(L, { value: today, precision: "day", zone: L.zone }, { unit: c.interval.unit === "weeks" ? "days" : c.interval.unit })
         : null;
-      const amount = sp && Number.isFinite(sp.max) ? (c.interval.unit === "weeks" ? Math.floor(sp.max / 7) : sp.max) : null;
-      out.push({ ...head, overdue: true, deadline: L.value, deadline_earliest: d.earliest.value, deadline_zone: L.zone,
-                 predecessor_at: c.documents.map((x) => x.own_date).reduce(later, null).value,
+      const amount = sp && Number.isFinite(sp.max)
+        ? (c.interval.unit === "weeks" ? Math.floor(/** @type {number} finite, checked */ (sp.max) / 7) : /** @type {number} finite, checked */ (sp.max))
+        : null;
+      out.push({ ...head, overdue: true, deadline: L.value,
+                 deadline_earliest: /** @type {Deadline} judged overdue, so determined */ (d).earliest.value, deadline_zone: L.zone,
+                 predecessor_at: /** @type {DateTime} a determined deadline's documents are all dated */
+                   (c.documents.map((x) => x.own_date).reduce(later, null)).value,
                  overdue_by: { amount, unit: c.interval.unit },
                  overdue_by_ms: nowMs - Number(endMs(L)), says: this.#says(c, L.value),
                  detail: localize("progressions.index.the_stage_key_stage_is", "the '{stage_key}' stage is {required} required and still absent past its '{within_interval}' deadline after '{predecessor_stage}' ({value}, the local day in {zone}) -- an overdue successor (framework 8.2, temporal), carrying the instance's grade", { stage_key: String(f.stage_key), required: String(f.required), within_interval: String(c.within_interval), predecessor_stage: String(c.predecessor_stage), value: String(L.value), zone: String(L.zone) }) });
@@ -2008,7 +2020,7 @@ export class Progressions {
       g.n = g.instances.length;
       const anyUndetermined = g.instances.some((i) => !i.grade_determined || !i.grade);
       g.grade_determined = !anyUndetermined;
-      g.grade = anyUndetermined ? null : g.instances.map((i) => i.grade).reduce((a, b) => this.connections.weakerGrade(a, b));
+      g.grade = anyUndetermined ? null : g.instances.map((i) => /** @type {string} every grade is determined here (checked above) */ (i.grade)).reduce((a, b) => this.connections.weakerGrade(a, b));
       g.overdue = g.overdue_count > 0;
       g.kinds = g.overdue ? ["missing_predecessor", "overdue_successor"] : ["missing_predecessor"];
       proposals.push(g);
@@ -2112,7 +2124,8 @@ export class Progressions {
       /** @type {TimeRefusal | Undetermined | "in" | "out"} */
       let v;
       try { v = validAt({ valid }, at); } catch (e) { return { refused: "AT_INVALID", why: String(e && /** @type {{ message?: unknown }} */ (e).message || e).slice(0, 200) }; }
-      if (v && v.refused) return { refused: "AT_INVALID", why: v.why };
+      if (v && /** @type {{ refused?: string }} only a refusal carries refused */ (v).refused)
+        return { refused: "AT_INVALID", why: /** @type {TimeRefusal} refused, checked */ (v).why };
       if (v === "out") continue;
       const from = r.event_id || r.bundle_id;
       items.push({ id: `placed:${r.progression_key}:${r.stage_key}:${r.capture_sha}:${r.entity_id}${r.event_id ? `:${r.event_id}` : ""}`,
@@ -2290,7 +2303,7 @@ export function progressionsOf(host, deps) {
                            zoneOf: d.zoneOf || (() => governingZone(localFactsOf(host, { record }))) });
     /* R42: every table declared explicitly, with its classes; a refusal is a defect of the wiring and throws. The
        instance is held only once declared, so a later call never answers one whose tables were refused. */
-    const declared = record.declareTable("progressions", PROGRESSIONS_TABLES);
+    const declared = record.declareTable("progressions", /** @type {TableEntry[]} frozen; declareTable only reads its entries */ (PROGRESSIONS_TABLES));
     if (declared && declared.ok === false)
       throw new Error(`progressions: record-core refused its tables: ${declared.reason} ${declared.table || ""}`.trim());
     registerFigures(p);
@@ -2307,9 +2320,11 @@ function governingZone(lf) {
   const all = lf.factStatus({});
   const zones = new Set((all && Array.isArray(all.facts) ? all.facts : [])
     .filter((f) => f && f.fact && f.fact.fact === "time_zone" && f.status !== "absent" && f.governs)
-    .map((f) => (typeof f.governs.value === "string" ? f.governs.value : f.governs.value && f.governs.value.value))
+    .map((f) => (typeof /** @type {Governs} kept by the filter above */ (f.governs).value === "string" ? /** @type {Governs} kept by the filter above */ (f.governs).value
+      : /** @type {Governs} kept by the filter above */ (f.governs).value
+        && /** @type {{ value?: JsonValue }} a governing record's own value; any other value has none */ (/** @type {Governs} kept by the filter above */ (f.governs).value).value))
     .filter((z) => typeof z === "string" && z));
-  if (zones.size === 1) return [...zones][0];
+  if (zones.size === 1) return /** @type {string} the one zone, kept only if a string (filtered above) */ ([...zones][0]);
   return { zone: null, why: zones.size ? word("progressions.why.active_profiles_governing", { zones: [...zones].join(", ") })
                                        : word("progressions.why.time_zone_governs") };
 }

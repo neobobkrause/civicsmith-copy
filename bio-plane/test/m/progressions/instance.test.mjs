@@ -256,8 +256,8 @@ test("R33: listeners registered once through membership's refusal, told after ea
   assert.equal(/** @type {ListenerRefused} */ (w.p.onThreaded("scheduler", g)).reason, "LISTENER_DECLARED");
   assert.deepEqual(w.p.onThreaded("", g), listenerRefusal([], "", g));
   assert.equal(/** @type {ListenerRefused} */ (w.p.onThreaded("", g)).reason, "LISTENER_MALFORMED");
-  assert.equal(/** @type {ListenerRefused} */ (w.p.onThreaded("intent", "not a function")).reason, "LISTENER_MALFORMED");
-  assert.equal(/** @type {ListenerRefused} */ (w.p.onThreaded(null, g)).reason, "LISTENER_MALFORMED");
+  assert.equal(/** @type {ListenerRefused} */ (w.p.onThreaded("intent", /** @type {(e: ThreadedEvent) => unknown} */ (/** @type {unknown} not a function, on purpose */ ("not a function")))).reason, "LISTENER_MALFORMED");
+  assert.equal(/** @type {ListenerRefused} */ (w.p.onThreaded(/** @type {string} */ (/** @type {unknown} no module name, on purpose */ (null)), g)).reason, "LISTENER_MALFORMED");
   // a module outside the total order runs after every one in it, in registration order
   w.p.onThreaded("zz-later", async (e) => { told.push(["zz-later", e]); throw new Error("boom"); });
   w.p.onThreaded("intent", (e) => { told.push(["intent", e]); return Promise.reject(new Error("no")); });

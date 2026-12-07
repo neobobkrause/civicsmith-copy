@@ -7,7 +7,8 @@ import { ownerConformance, owners, kindOf, neighbours as registryNeighbours, che
 import { PLACED_KIND, PLACED_KINDS, OWNER_REGISTRATION } from "../../../src/progressions/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { PlacementArgs, Placed, NeighboursPage, NeighboursRefused } from "../../../src/progressions/index.mjs" */
-/** @import { NeighboursAnswer } from "../../../src/connection-grammar/index.mjs" */
+/** @import { NeighboursAnswer, NeighboursCall } from "../../../src/connection-grammar/index.mjs" */
+/** @import { Refusal as GrammarRefusal } from "../../../src/connection-grammar/shape.mjs" */
 /** @import { DateTime, Reason } from "../../../src/civil-time/kinds.mjs" */
 
 const ENT = "ENT-2026-0001", ENT2 = "ENT-2026-0002";
@@ -82,11 +83,11 @@ test("R40: for an entity its placements, for an event or a document the instance
   assert.equal(/** @type {NeighboursRefused} */ (w.p.neighbours({ node: ENT, at: AT })).refused, "VIEWER_MISSING");
   // through the default registry the plane wires (K1563 (1)): the host passed through answers, judged conforming; with
   // several instances in the isolate and no host, the read is refused rather than guessed
-  const viaRegistry = registryNeighbours({ owner: "progressions", host: w.host, node: ENT, kinds: [PLACED_KIND], at: AT, viewer: MEMBER, scope: null });
+  const viaRegistry = registryNeighbours(/** @type {NeighboursCall} */ (/** @type {unknown} the host passed through beside the call (K1563 (1)) */ ({ owner: "progressions", host: w.host, node: ENT, kinds: [PLACED_KIND], at: AT, viewer: MEMBER, scope: null })));
   assert.deepEqual(/** @type {NeighboursAnswer} */ (viaRegistry).items.map((x) => x.id).sort(), ent.items.map((x) => x.id).sort());
-  assert.equal(registryNeighbours({ owner: "progressions", host: w.host, node: ENT, at: AT }).refused, "VIEWER_MISSING");
-  assert.equal(registryNeighbours({ owner: "progressions", node: ENT, at: AT, viewer: MEMBER }).refused, "OWNER_HOST_AMBIGUOUS");
-  assert.equal(registryNeighbours({ owner: "progressions", host: {}, node: ENT, at: AT, viewer: MEMBER }).refused, "OWNER_HOST_AMBIGUOUS");
+  assert.equal(/** @type {GrammarRefusal} refused, as asserted */ (registryNeighbours(/** @type {NeighboursCall} */ (/** @type {unknown} the host passed through beside the call (K1563 (1)) */ ({ owner: "progressions", host: w.host, node: ENT, at: AT })))).refused, "VIEWER_MISSING");
+  assert.equal(/** @type {GrammarRefusal} refused, as asserted */ (registryNeighbours({ owner: "progressions", node: ENT, at: AT, viewer: MEMBER })).refused, "OWNER_HOST_AMBIGUOUS");
+  assert.equal(/** @type {GrammarRefusal} refused, as asserted */ (registryNeighbours(/** @type {NeighboursCall} */ (/** @type {unknown} the host passed through beside the call (K1563 (1)) */ ({ owner: "progressions", host: {}, node: ENT, at: AT, viewer: MEMBER })))).refused, "OWNER_HOST_AMBIGUOUS");
   // it writes nothing
   const before = w.snapshot();
   ask(ENT); ask(EVT);

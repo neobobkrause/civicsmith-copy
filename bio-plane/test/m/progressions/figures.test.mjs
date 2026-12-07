@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { seeded, MEMBER } from "./fixture.mjs";
 import { progressionsOf, Progressions } from "../../../src/progressions/index.mjs";
 /** @import { FixtureValue } from './fixture.mjs' */
-/** @import { Refusal } from '../../../src/record-core/index.mjs' */
+/** @import { Refusal, Hid } from '../../../src/record-core/index.mjs' */
 
 const KEYS = ["progressionDefs", "progressionStages", "progressionDefVersions", "progressionStageVersions",
               "progressionInstances", "progressionExceptions", "proposalDispositions"];
@@ -67,7 +67,7 @@ test("R36: with no hid each figure is its table's whole row count; with hid a bu
   assert.deepEqual(whole, { progressionDefs: 2, progressionStages: 5, progressionDefVersions: 3, progressionStageVersions: 8,
                             progressionInstances: 4, progressionExceptions: 2, proposalDispositions: 2 });
   for (const hid of [null, undefined, "not a predicate", { args: [] }]) {
-    assert.deepEqual(w.p.counts(hid), whole, JSON.stringify(hid));
+    assert.deepEqual(w.p.counts(/** @type {Hid | null | undefined} */ (/** @type {unknown} a hid that is no predicate, on purpose */ (hid))), whole, JSON.stringify(hid));
   }
   assert.deepEqual(pick(w.record.counts(null)), whole);
   // the caller's hidden bundles, as the store's sight hands them: `{sql, args}`

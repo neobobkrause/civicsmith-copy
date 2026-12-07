@@ -15,7 +15,7 @@ import { Entities } from "../../../src/entities/index.mjs";
 import { eventsOf, noSuchDatedFact } from "../../../src/events/index.mjs";
 import { standardsOf, noSuchStandard } from "../../../src/standards/index.mjs";
 import { progressionsOf } from "../../../src/progressions/index.mjs";
-/** @import { PlacementArgs, Threaded, StageView, PlacedDocument, Finding, OverdueFinding, CaptureFinding, CaptureProgressions, CaptureInstance } from "../../../src/progressions/index.mjs" */
+/** @import { EntitiesDep, PlacementArgs, Threaded, StageView, PlacedDocument, Finding, OverdueFinding, CaptureFinding, CaptureProgressions, CaptureInstance } from "../../../src/progressions/index.mjs" */
 /** @import { ProgressionRefusal } from "../../../src/progressions/checks.mjs" */
 /** @import { DateTime } from "../../../src/civil-time/kinds.mjs" */
 
@@ -48,7 +48,9 @@ function realWorld() {
   const view = { time_zone: { value: ev.zone() } };
   const std = standardsOf(host, { record, membership, promotion });
   st.sql.exec(`INSERT OR IGNORE INTO members (member_id, cover, role, status, created, updated) VALUES ('alice', 'c', 'member', 'active', '2026-01-01', '2026-01-01')`);
-  const p = progressionsOf(host, { record, extraction: x, provenance: prov, entities: ents, now: () => "2026-10-01T12:00:00.000Z" });
+  const p = progressionsOf(host, { record, extraction: x, provenance: prov,
+    entities: /** @type {EntitiesDep} */ (/** @type {unknown} the real entities: its readEntity, stated without entityId, takes it */ (ents)),
+    now: () => "2026-10-01T12:00:00.000Z" });
   p.migrate();
   const w = {
     st, record, ev, std, p, ents, view,
