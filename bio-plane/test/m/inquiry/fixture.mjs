@@ -68,6 +68,11 @@ export const present = (v, member) => {
   if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v} (reading '${member}')`);
   return v;
 };
+/* A list field of a question's front matter (its `basis`, `references`, `state_history`, `division_apportionment`), as
+   this module's documents write it: a list of maps, decoded as such. Absent front matter throws as the plain read
+   would; an absent field answers undefined, as the plain read does. */
+/** @param {FrontMap | null} fm @param {string} field @returns {FrontMap[]} */
+export const listIn = (fm, field) => /** @type {FrontMap[]} */ (present(fm, field)[field]);
 /* A binding as node:sqlite takes it; anything else is handed on for SQLite to judge. */
 /** @param {unknown} v @returns {SqlBinding} */
 const bind = (v) => /** @type {SqlBinding} */ (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
