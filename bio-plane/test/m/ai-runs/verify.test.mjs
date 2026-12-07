@@ -6,10 +6,20 @@ import assert from "node:assert/strict";
 import { world, OPEN, INQ, ORG, T0 } from "./world.mjs";
 import { AI_RUNS_CHECKS, RUN_MODES } from "../../../src/run-rules/index.mjs";
 
+/**
+ * A refusal of this module's acts as these checks read it: its code and its row, each perhaps absent.
+ * @typedef {{readonly code?: unknown, readonly check?: unknown, readonly translation?: unknown}} RefusalRead
+ */
+/**
+ * A code of run-rules' table of this module's checks.
+ * @typedef {keyof typeof AI_RUNS_CHECKS} CheckCode
+ */
+/** @param {RefusalRead} r @param {CheckCode} code */
 function refused(r, code) {
   assert.deepEqual([r.code, r.check, r.translation], [code, AI_RUNS_CHECKS[code].check, AI_RUNS_CHECKS[code].translation],
     JSON.stringify(r).slice(0, 300));
 }
+/** @param {string[] | undefined} deployedModes */
 async function vWorld(deployedModes) {
   const w = world({ deployedModes });
   await w.group("ann", "bob");
@@ -30,6 +40,7 @@ test("R40 (K1606): an open refuses `ask` (deployed apart, and no run) by C-109.1
   /* check's first live run, verified by a member: investigate becomes deployable, and opens */
   assert.equal((await w.runs.open(OPEN({ run: "C1" }))).started, true);
   const v = w.runs.verificationRecord({ mode: "check", run: "C1", evidence: EVIDENCE, by: "member:ann", at: T0 });
+  assert.ok("existed" in v, JSON.stringify(v));
   assert.deepEqual([v.ok, v.existed, v.verified_by, v.next], [true, false, "member:ann", { mode: "investigate", deployable: true }]);
   const inv = await w.runs.open(OPEN({ run: "I1", mode: "investigate" }));
   assert.equal(inv.started, true, JSON.stringify(inv));
@@ -50,6 +61,7 @@ test("R40 (K1606; run-rules R19): verificationRecord writes verification_recorde
   const w = await vWorld(["check", "investigate"]);
   await w.runs.open(OPEN({ run: "C1" }));
   const before = w.dump() + JSON.stringify(w.rows(`SELECT * FROM ai_mode_verifications`));
+  /** @param {{mode?: string, run?: string, by?: string | null, evidence?: string[] | string}} o @param {string} field */
   const unfit = (o, field) => { const r = w.runs.verificationRecord({ mode: "check", run: "C1", evidence: EVIDENCE, by: "member:ann", at: T0, ...o });
     refused(r, "AI_RUN_VERIFICATION_UNFIT"); assert.equal(r.field, field, JSON.stringify(o)); };
   unfit({ mode: "ask" }, "mode");
@@ -65,8 +77,10 @@ test("R40 (K1606; run-rules R19): verificationRecord writes verification_recorde
   const first = await w.op("airunverify", { by: "member:bob" }, { mode: "check", run: "C1", evidence: EVIDENCE, by: "member:ann", at: T0 });
   assert.deepEqual([first.ok, first.verified_by], [true, "member:bob"], "the stamp, never the body's word");
   const again = w.runs.verificationRecord({ mode: "check", run: "C1", evidence: ["later"], by: "member:ann", at: "2026-07-02T00:00:00Z" });
+  assert.ok("existed" in again, JSON.stringify(again));
   assert.deepEqual([again.ok, again.existed, again.at, again.verified_by], [true, true, T0, "member:ann"]);
   assert.deepEqual(w.runs.verifications(), [{ mode: "check", run: "C1", verified_by: "member:bob", at: T0, evidence: EVIDENCE }]);
   const d = w.record.declaredTables().find((t) => t.name === "ai_mode_verifications");
+  assert.ok(d, "ai_mode_verifications is declared");
   assert.deepEqual([d.module, d.export, d.sight], ["ai-runs", "admin-only", "group"]);
 });
