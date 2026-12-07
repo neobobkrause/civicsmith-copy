@@ -8,18 +8,24 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { world, V } from "./fixture.mjs";
 import { OPEN_REQUEST_KEYS, openRequestLine, OPEN_REQUESTS_UNREAD_SENTENCE, OPEN_REQUEST_NOQUOTE_KEY } from "../../../src/case-inputs/index.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { KeyedLine, OpenRequestLine, OpenRequestRow, OpenRequestsProvider, SourceAsk, SourceQuery, SourceRefused, SourceUnread } from "../../../src/case-inputs/index.mjs" */
+/** @import { WordVars } from "../../../src/setup-words/index.mjs" */
 
 const WORDS = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
   import.meta.url), "utf8")).words;
+/** @param {string} key @returns {string} */
 const en = (key) => {
   const w = WORDS.find((x) => x.key === key);
   assert.ok(w, `words.json holds ${key}`);
   return w.en;
 };
-const fill = (key, f) => en(key).replace(/\{([a-z_]+)\}/g, (m, k) => (k in f ? String(f[k]) : m));
+/** @param {string} key @param {WordVars} f @returns {string} */
+const fill = (key, f) => en(key).replace(/\{([a-z_]+)\}/g, (/** @type {string} */ m, /** @type {string} */ k) => (k in f ? String(f[k]) : m));
 
 const Q = "INQ-2026-0001-q";
 const CLERK = "the City Clerk, City of Example";
+/** @type {[OpenRequestRow, OpenRequestRow, OpenRequestRow]} */
 const ROWS = [
   { whom: CLERK, asked_at: "2026-09-01", window_closes: "2026-09-30", answers: { answered: 2, claims: 3 } },
   { whom: "the Planning Director, City of Example", asked_at: "2026-09-05", window_closes: null, answers: null },
@@ -32,23 +38,24 @@ function setup() {
   return { w };
 }
 /* R8's open requests as the sign step reads them: each row with its line */
+/** @param {World} w @param {SourceAsk} [a] @returns {(OpenRequestRow & OpenRequestLine)[]} */
 const lines = (w, a = { case: "CASE-2026-0001", members: [], viewer: V("alice") }) => {
   const r = w.ci.openRequestsOn(a);
-  return r.ok ? r.rows.map((row) => ({ ...row, ...openRequestLine(row) })) : r;
+  return /** @type {(OpenRequestRow & OpenRequestLine)[]} */ (r.ok ? r.rows.map((row) => ({ ...row, ...openRequestLine(/** @type {OpenRequestRow} */ (row)) })) : r);
 };
 
 test("R8: registerOpenRequests takes the one source once; a second registration is refused PROVIDER_DECLARED and one without the door PROVIDER_MALFORMED, each registering nothing; openRequestsSource answers whether one is registered and by whom", () => {
   const { w } = setup();
   assert.deepEqual(w.ci.openRequestsSource(), { registered: false, module: null });
   for (const bad of [null, {}, { openRequestsOn: "not a door" }, "action-replies"]) {
-    const r = w.ci.registerOpenRequests("action-replies", bad);
+    const r = /** @type {SourceRefused} */ (w.ci.registerOpenRequests("action-replies", /** @type {OpenRequestsProvider} */ (bad)));
     assert.deepEqual([r.ok, r.reason], [false, "PROVIDER_MALFORMED"]);
     assert.match(r.detail, /Nothing was registered\.$/);
   }
   assert.deepEqual(w.ci.openRequestsSource(), { registered: false, module: null }, "a malformed one registers nothing");
   const first = { openRequestsOn: () => [] };
   assert.deepEqual(w.ci.registerOpenRequests("action-replies", first), { ok: true, module: "action-replies" });
-  const second = w.ci.registerOpenRequests("other", { openRequestsOn: () => ROWS });
+  const second = /** @type {{ok: false, reason: "PROVIDER_DECLARED", module: string, detail: string}} */ (w.ci.registerOpenRequests("other", { openRequestsOn: () => ROWS }));
   assert.deepEqual([second.ok, second.reason, second.module], [false, "PROVIDER_DECLARED", "action-replies"]);
   assert.deepEqual(w.ci.openRequestsSource(), { registered: true, module: "action-replies" });
   assert.deepEqual(w.ci.openRequestsOn({ case: "CASE-X", members: [], viewer: V("alice") }), { ok: true, rows: [] },
@@ -65,7 +72,9 @@ test("R8: with no source the list is []; the source is called synchronously with
   const { w } = setup();
   assert.deepEqual(w.ci.openRequestsOn({ case: "CASE-X", members: [], viewer: null }), { ok: true, rows: [] });
   assert.deepEqual(w.ci.openRequestsOn(), { ok: true, rows: [] }, "no argument, no source");
+  /** @type {SourceQuery[]} */
   const calls = [];
+  /** @type {(() => unknown) | Error | readonly unknown[] | {readonly rows: unknown} | Promise<unknown> | null} */
   let answer = ROWS;
   w.ci.registerOpenRequests("action-replies", { openRequestsOn: (a) => { calls.push(a); if (answer instanceof Error) throw answer;
                                                                          return typeof answer === "function" ? answer() : answer; } });
@@ -76,7 +85,7 @@ test("R8: with no source the list is []; the source is called synchronously with
   /* a row is read as R8 shapes it: whom and asked_at trimmed, replied stated only where the source states it */
   answer = [{ whom: `  ${CLERK} `, asked_at: " 2026-09-01 ", window_closes: " 2026-09-30 ", answers: null, replied: true, extra: 1 },
             { ...ROWS[1], replied: null }];
-  assert.deepEqual(w.ci.openRequestsOn({ case: "CASE-X", members, viewer: null }).rows, [
+  assert.deepEqual(/** @type {{ok: true, rows: OpenRequestRow[]}} */ (w.ci.openRequestsOn({ case: "CASE-X", members, viewer: null })).rows, [
     { whom: CLERK, asked_at: "2026-09-01", window_closes: "2026-09-30", answers: null, replied: true }, ROWS[1]]);
   for (const bad of [new Error("cannot read"), { rows: ROWS }, null, [null], [[]], [{ ...ROWS[0], whom: "" }],
                      [{ ...ROWS[0], asked_at: 3 }], [{ ...ROWS[0], window_closes: undefined }], [{ ...ROWS[0], window_closes: " " }],
@@ -85,7 +94,7 @@ test("R8: with no source the list is []; the source is called synchronously with
                      [{ ...ROWS[0], answers: 2 }], [{ ...ROWS[0], replied: "yes" }], [{ ...ROWS[0], replied: false }],
                      Promise.resolve(ROWS)]) {
     answer = bad;
-    const r = w.ci.openRequestsOn({ case: "CASE-X", members, viewer: V("alice") });
+    const r = /** @type {SourceUnread} */ (w.ci.openRequestsOn({ case: "CASE-X", members, viewer: V("alice") }));
     assert.deepEqual([r.ok, r.undetermined], [false, true], JSON.stringify(bad));
     assert.equal(typeof r.why, "string");
   }
@@ -124,7 +133,8 @@ test("R17: a row with no window reads signing.openrequest.nowindow.line, .nowind
   ];
   w.ci.registerOpenRequests("action-replies", { openRequestsOn: () => rows });
   const o = lines(w);
-  const at = (i) => ({ whom: CLERK, asked_at: rows[i].asked_at });
+  /** @param {number} i @returns {WordVars} */
+  const at = (i) => ({ whom: CLERK, asked_at: /** @type {OpenRequestRow} */ (rows[i]).asked_at });
   assert.deepEqual(o.map((l) => [l.key, l.says]), [
     ["signing.openrequest.nowindow.line", fill("signing.openrequest.nowindow.line", { ...at(0), answered: 1, claims: 2 })],
     ["signing.openrequest.nowindow.noreply", fill("signing.openrequest.nowindow.noreply", at(1))],
@@ -144,7 +154,7 @@ test("R17: a row with no window reads signing.openrequest.nowindow.line, .nowind
     "nowindow.noreply": "signing.openrequest.nowindow.noreply", "nowindow.notlaidout": "signing.openrequest.nowindow.notlaidout",
     unread: "signing.openrequest.unread" });
   /* control: the same row with its reply stated absent reads noreply, with a window */
-  assert.equal(openRequestLine({ ...rows[4], replied: false }).key, "signing.openrequest.noreply");
+  assert.equal(openRequestLine(/** @type {OpenRequestRow} */ ({ ...rows[4], replied: false })).key, "signing.openrequest.noreply");
 });
 
 test("R17: when R8 reads undetermined the step's one sentence is signing.openrequest.unread's words, naming your team's Civicsmith (DEC-198 (7)); a readable source never answers it", () => {
@@ -152,7 +162,7 @@ test("R17: when R8 reads undetermined the step's one sentence is signing.openreq
   assert.equal(OPEN_REQUESTS_UNREAD_SENTENCE, en("signing.openrequest.unread"));
   assert.match(OPEN_REQUESTS_UNREAD_SENTENCE, /Your team's Civicsmith/);
   w.ci.registerOpenRequests("action-replies", { openRequestsOn: () => { throw new Error("down"); } });
-  const r = w.ci.openRequestsOn({ case: "CASE-2026-0001", members: [], viewer: V("alice") });
+  const r = /** @type {SourceUnread} */ (w.ci.openRequestsOn({ case: "CASE-2026-0001", members: [], viewer: V("alice") }));
   assert.deepEqual([r.ok, r.undetermined], [false, true]);
   /* control: a source that reads answers rows, never the unread sentence */
   const { w: ok } = setup();
@@ -164,6 +174,7 @@ test("R18: a row answering quotable: false also answers quoting, {key: signing.o
   const { w } = setup();
   assert.equal(OPEN_REQUEST_NOQUOTE_KEY, "signing.openrequest.noquote");
   assert.ok(WORDS.some((x) => x.key === OPEN_REQUEST_NOQUOTE_KEY), "words.json holds the key (DEC-232)");
+  /** @type {OpenRequestRow[]} */
   const rows = [
     { ...ROWS[0], quotable: false },
     { ...ROWS[1], quotable: false },
@@ -173,35 +184,36 @@ test("R18: a row answering quotable: false also answers quoting, {key: signing.o
   const before = w.snapshot();
   const read = w.ci.openRequestsOn({ case: "CASE-X", members: [], viewer: V("alice") });
   assert.equal(read.ok, true);
-  assert.deepEqual(read.rows.map((r) => r.quotable), [false, false, false, false], "the row keeps what it stated");
+  assert.deepEqual(read.rows.map((r) => /** @type {OpenRequestRow} */ (r).quotable), [false, false, false, false], "the row keeps what it stated");
   const o = lines(w);
   for (const [i, l] of o.entries()) {
-    const plain = openRequestLine({ ...rows[i], quotable: undefined });
+    const plain = openRequestLine(/** @type {OpenRequestRow} */ (/** @type {unknown} */ ({ ...rows[i], quotable: undefined })));
     assert.deepEqual([l.key, l.says], [plain.key, plain.says], "the row's own line is unchanged");
-    assert.deepEqual(l.quoting, { key: OPEN_REQUEST_NOQUOTE_KEY, says: fill(OPEN_REQUEST_NOQUOTE_KEY, { whom: rows[i].whom }) });
-    assert.deepEqual(Object.keys(l.quoting), ["key", "says"], "one line, shown once");
-    assert.ok(!/\{[a-z_]+\}/.test(l.quoting.says), "filled");
+    assert.deepEqual(l.quoting, { key: OPEN_REQUEST_NOQUOTE_KEY, says: fill(OPEN_REQUEST_NOQUOTE_KEY, { whom: /** @type {OpenRequestRow} */ (rows[i]).whom }) });
+    assert.deepEqual(Object.keys(/** @type {KeyedLine} */ (l.quoting)), ["key", "says"], "one line, shown once");
+    assert.ok(!/\{[a-z_]+\}/.test(/** @type {KeyedLine} */ (l.quoting).says), "filled");
   }
   /* a whom holding a $ pattern is filled as written */
-  assert.equal(openRequestLine({ ...rows[0], whom: "the $& Office" }).quoting.says,
+  assert.equal(/** @type {KeyedLine} */ (openRequestLine({ .../** @type {OpenRequestRow} */ (rows[0]), whom: "the $& Office" }).quoting).says,
     "the $& Office's reply asks not to be quoted, so the case says what it says without quoting its words.");
   assert.deepEqual(w.snapshot(), before, "nothing written");
 });
 
 test("R18: a row answering quotable: true, or not answering it, carries no quoting and reads as quotable; a quotable that is not a boolean makes the row malformed, so R8 reads the source undetermined", () => {
   const { w } = setup();
+  /** @type {unknown} */
   let answer = [{ ...ROWS[0], quotable: true }, ROWS[1], { ...ROWS[2], quotable: true }];
   w.ci.registerOpenRequests("action-replies", { openRequestsOn: () => answer });
   const o = lines(w);
   assert.equal(o.length, 3);
   for (const l of o) assert.equal("quoting" in l, false, JSON.stringify(l));
-  assert.deepEqual(w.ci.openRequestsOn({ case: "CASE-X", members: [], viewer: null }).rows.map((r) => r.quotable),
+  assert.deepEqual(/** @type {{ok: true, rows: OpenRequestRow[]}} */ (w.ci.openRequestsOn({ case: "CASE-X", members: [], viewer: null })).rows.map((r) => r.quotable),
     [true, undefined, true], "stated only where the source states it");
   assert.equal("quoting" in openRequestLine(ROWS[0]), false);
   /* controls: each non-boolean value is malformed */
   for (const bad of ["no", "false", 0, 1, null, [], {}]) {
     answer = [ROWS[0], { ...ROWS[1], quotable: bad }];
-    const r = w.ci.openRequestsOn({ case: "CASE-X", members: [], viewer: V("alice") });
+    const r = /** @type {SourceUnread} */ (w.ci.openRequestsOn({ case: "CASE-X", members: [], viewer: V("alice") }));
     assert.deepEqual([r.ok, r.undetermined], [false, true], JSON.stringify(bad));
   }
 });
