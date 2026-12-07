@@ -21,8 +21,10 @@
 import { MODEL_FOR_MODE, sumUsage } from "../../agent-model/src/model.mjs";
 import { TRANSCRIBE_PAGES_MAX, TRANSCRIBE_TURNS, TRANSCRIBE_IMAGE_MAX_BYTES } from "./ops.mjs";
 import { doorTrace } from "./signin.mjs";
-import { remoteOf } from "./remote.mjs";
+import { remoteOf, isObject } from "./remote.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
+/** @import { Env, Obj, Message, Conversation, TurnDeps } from "./remote.mjs" */
+/** @import { Usage } from "../../agent-model/src/outcome.mjs" */
 
 /** R72 — the one picture kind the plane sends: a PNG it rendered itself (R63). */
 export const TRANSCRIBE_MEDIA_TYPE = "image/png";
@@ -36,12 +38,14 @@ const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 /* A PNG's eight-byte signature: a picture that does not open with it is not the PNG R63 admits, whatever its
    `media_type` says. Read from the first twelve base64 characters (nine bytes), never the whole picture. */
 const PNG_SIGNATURE = "\x89PNG\r\n\x1a\n";
+/** @param {string} data @returns {boolean} */
 const isPng = (data) => data.length >= 12 && atob(data.slice(0, 12)).startsWith(PNG_SIGNATURE);
 const PAGE_MAX = 1_000_000;
-const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {Obj} o @param {ReadonlyArray<string>} keys @returns {boolean} */
 const sameKeys = (o, keys) => Object.keys(o).length === keys.length && keys.every((k) => k in o);
 
-/** Bytes a base64 string decodes to (its padding counted off), or -1 when it is not base64. */
+/** Bytes a base64 string decodes to (its padding counted off), or -1 when it is not base64.
+ *  @param {unknown} data @returns {number} */
 function decodedBytes(data) {
   if (typeof data !== "string" || data.length === 0 || data.length % 4 !== 0 || !BASE64.test(data)) return -1;
   const pad = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
@@ -49,29 +53,36 @@ function decodedBytes(data) {
 }
 
 /** R72 — the pages as the transcriber sends them, in ascending page order, or `{fault}` naming the first one. The
- *  fault's words never quote a page's `data`. */
+ *  fault's words never quote a page's `data`.
+ *  @typedef {{page: number, data: string}} TranscribePage
+ *  @param {unknown} pages
+ *  @returns {{fault: string, pages?: never} | {pages: TranscribePage[], fault?: never}} */
 export function pagesOf(pages) {
   if (!Array.isArray(pages)) return { fault: localize("agent-worker.transcribe.pages_is_absent_or_not", "pages is absent or not a list") };
   if (pages.length === 0) return { fault: localize("agent-worker.transcribe.pages_is_empty", "pages is empty") };
   if (pages.length > TRANSCRIBE_PAGES_MAX)
     return { fault: localize("agent-worker.transcribe.pages_holds_length_entries_over", "pages holds {length} entries, over the {TRANSCRIBE_PAGES_MAX} one act may send", { length: String(pages.length), TRANSCRIBE_PAGES_MAX: String(TRANSCRIBE_PAGES_MAX) }) };
+  /** @type {Set<number>} */
   const seen = new Set();
+  /** @type {TranscribePage[]} */
   const out = [];
   for (const [i, p] of pages.entries()) {
     if (!isObject(p) || !sameKeys(p, ["page", "media_type", "data"]))
       return { fault: localize("agent-worker.transcribe.pages_i_is_not_page", "pages[{i}] is not {shape}", { i: String(i), shape: "{page, media_type, data}" }) };
-    if (!(Number.isInteger(p.page) && p.page >= 0 && p.page <= PAGE_MAX))
+    const page = p.page;
+    if (!(typeof page === "number" && Number.isInteger(page) && page >= 0 && page <= PAGE_MAX))
       return { fault: localize("agent-worker.transcribe.pages_i_page_is_not", "pages[{i}].page is not a non-negative whole number", { i: String(i) }) };
-    if (seen.has(p.page)) return { fault: localize("agent-worker.transcribe.pages_i_page_page_is", "pages[{i}].page {page} is named twice", { i: String(i), page: String(p.page) }) };
+    if (seen.has(page)) return { fault: localize("agent-worker.transcribe.pages_i_page_page_is", "pages[{i}].page {page} is named twice", { i: String(i), page: String(page) }) };
     if (p.media_type !== TRANSCRIBE_MEDIA_TYPE)
       return { fault: localize("agent-worker.transcribe.pages_i_media_type_is", "pages[{i}].media_type is not {TRANSCRIBE_MEDIA_TYPE}", { i: String(i), TRANSCRIBE_MEDIA_TYPE: String(TRANSCRIBE_MEDIA_TYPE) }) };
-    const bytes = decodedBytes(p.data);
-    if (bytes < 0) return { fault: localize("agent-worker.transcribe.pages_i_data_is_not_base64", "pages[{i}].data is not base64", { i: String(i) }) };
+    const data = p.data;
+    const bytes = decodedBytes(data);
+    if (typeof data !== "string" || bytes < 0) return { fault: localize("agent-worker.transcribe.pages_i_data_is_not_base64", "pages[{i}].data is not base64", { i: String(i) }) };
     if (bytes > TRANSCRIBE_IMAGE_MAX_BYTES)
       return { fault: localize("agent-worker.transcribe.pages_i_data_decodes_to", "pages[{i}].data decodes to {bytes} bytes, over the {TRANSCRIBE_IMAGE_MAX_BYTES} a picture may hold", { i: String(i), bytes: String(bytes), TRANSCRIBE_IMAGE_MAX_BYTES: String(TRANSCRIBE_IMAGE_MAX_BYTES) }) };
-    if (!isPng(p.data)) return { fault: localize("agent-worker.transcribe.pages_i_data_is_not", "pages[{i}].data is not a PNG picture", { i: String(i) }) };
-    seen.add(p.page);
-    out.push({ page: p.page, data: p.data });
+    if (!isPng(data)) return { fault: localize("agent-worker.transcribe.pages_i_data_is_not", "pages[{i}].data is not a PNG picture", { i: String(i) }) };
+    seen.add(page);
+    out.push({ page, data });
   }
   return { pages: out.sort((a, b) => a.page - b.page) };
 }
@@ -94,9 +105,12 @@ export const TRANSCRIPTION_TOOL = Object.freeze({
   }),
 });
 
+/** @param {string} data @returns {object} */
 const imageBlock = (data) => ({ type: "image", source: { type: "base64", media_type: TRANSCRIBE_MEDIA_TYPE, data } });
 
-/** R73 — one page's opening: the task as the user turn, then `read_page`'s call and its result, the picture. */
+/** R73 — one page's opening: the task as the user turn, then `read_page`'s call and its result, the picture.
+ *  @param {{data: string}} page
+ *  @returns {Message[]} */
 export function pageOpening(page) {
   const id = "page_1";
   return [
@@ -106,7 +120,9 @@ export function pageOpening(page) {
   ];
 }
 
-/** A page's conversation as its answer: `{text}` when it holds a glyph, else its ending (R74). */
+/** A page's conversation as its answer: `{text}` when it holds a glyph, else its ending (R74).
+ *  @param {Conversation} got
+ *  @returns {{text: string, ending?: never} | {ending: string, text?: never}} */
 function pageOutcome(got) {
   if (got.answer !== undefined) {
     const text = isObject(got.answer) ? got.answer.text : undefined;
@@ -120,7 +136,11 @@ function pageOutcome(got) {
 }
 
 /** `POST /transcribe`. `deps` are the shell's own pieces (index.mjs): the refusal helper, the account judgement, and
- *  `agent-model`'s conversation and meter. @returns {Promise<Response>} */
+ *  `agent-model`'s conversation and meter.
+ *  @param {Request} req
+ *  @param {Env} env
+ *  @param {TurnDeps} deps
+ *  @returns {Promise<Response>} */
 export async function handleTranscribe(req, env, deps) {
   const { refusal, json, accountOf, cascadeToken, converse, segmentMeter, DEFAULT_MAX_SEGMENT_BYTES } = deps;
   const body = await req.json().catch(() => null);
@@ -128,7 +148,7 @@ export async function handleTranscribe(req, env, deps) {
   if (!(typeof body.capture_sha === "string" && SHA.test(body.capture_sha)))
     return refusal("BAD_SHA", localize("agent-worker.transcribe.capture_sha_names_the_capture", "capture_sha names the capture the pages are of: 64 lowercase hexadecimal characters. Nothing was transcribed."), 400);
   const read = pagesOf(body.pages);
-  if (read.fault)
+  if (!read.pages)
     return refusal("BAD_PAGES", localize("agent-worker.transcribe.pages_is_1_to_max", "pages is 1 to {TRANSCRIBE_PAGES_MAX} pictures {shape}, each page a distinct non-negative whole number, media_type {TRANSCRIBE_MEDIA_TYPE} and data the PNG as base64 of at most {TRANSCRIBE_IMAGE_MAX_BYTES} bytes; {fault}. Nothing was transcribed.", { TRANSCRIBE_PAGES_MAX: String(TRANSCRIBE_PAGES_MAX), shape: "{page, media_type, data}", TRANSCRIBE_MEDIA_TYPE: String(TRANSCRIBE_MEDIA_TYPE), TRANSCRIBE_IMAGE_MAX_BYTES: String(TRANSCRIBE_IMAGE_MAX_BYTES), fault: String(read.fault) }), 400);
   const acct = await accountOf(body);
   if (acct.refusal) return acct.refusal;
@@ -144,9 +164,17 @@ export async function handleTranscribe(req, env, deps) {
   /* R87: the door's trace and member reference, when sent, reach each page's conversation (`agent-model` R16). */
   const traced = doorTrace(req);
   const engine = MODEL_FOR_MODE.transcribe;
+  /** @type {Array<{page: number, text: string}>} */
   const done = [];
+  /** @type {Array<{page: number, ending: string}>} */
   const notDone = [];
-  let usage = null, usageKnown = true, calls = 0, reached = false, firstFailed = null;
+  /** @type {Usage | null} */
+  let usage = null;
+  let usageKnown = true, reached = false;
+  /** @type {number | null} */
+  let calls = 0;
+  /** @type {Conversation | null} */
+  let firstFailed = null;
   for (const page of read.pages) {
     const meter = segmentMeter({ turnsBound: TRANSCRIBE_TURNS, bytesBound: DEFAULT_MAX_SEGMENT_BYTES });
     const got = await converse({
@@ -173,7 +201,7 @@ export async function handleTranscribe(req, env, deps) {
   }
   const spent = { usage: usageKnown ? usage : null, calls: reached ? calls : null };
   /* R74: every page silent or refused answers R59's ending for the first such page. */
-  if (!done.length && notDone.every((p) => p.ending === "silent" || p.ending === "refused"))
+  if (!done.length && firstFailed && notDone.every((p) => p.ending === "silent" || p.ending === "refused"))
     return firstFailed.silent
       ? refusal("MODEL_SILENT", localize("agent-worker.transcribe.the_model_could_not_be", "the model could not be reached, so nothing was transcribed."), 502,
           { ending: "silent", detail_from_model: firstFailed.silent.detail ?? null, ...spent })

@@ -7,17 +7,24 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, sha, inquiryMd } from "./fixture.mjs";
 import { rich, ANN } from "./rich.mjs";
+import { must, list } from "./expect.mjs";
 import { verifyCorpusExport } from "../../../src/corpus-export/index.mjs";
+/** @import { ExportManifest, RegisterEntry, Verified } from '../../../src/corpus-export/index.mjs' */
+/** @import { HeldBytes } from './fixture.mjs' */
 
 const BIG = "INFO-2026-0006-big";
 const PARTS = [Buffer.from("alpha ".repeat(40)), Buffer.from("beta ".repeat(55)), Buffer.from("gamma, the last part")];
 const WHOLE = sha(Buffer.concat(PARTS));
 const TOTAL = PARTS.reduce((n, p) => n + p.length, 0);
 const held = PARTS.map((b, i) => ({ file: `snapshots/big.part${String(i).padStart(3, "0")}`, sha256: sha(b), bytes: b.length }));
+/** @param {string} id @returns {string} */
 const infoMd = (id) => ["---", `id: ${id}`, "object_type: information", "schema: information@1", `title: "The big report"`,
   "current_state: collected", "prior_state: null", `created: "2026-09-27T00:00:00Z"`, `last_updated: "2026-09-27T00:00:00Z"`,
   "references: []", "state_history: []", "criticality: supporting", "---", "", "## Summary", "", "A document.", ""].join("\n");
 
+/** A world's promotion, as this fixture promotes through it. @typedef {{readonly promotion: {readonly promote: (pkg: unknown) => {readonly ok: boolean}}}} Promoting */
+
+/** @param {Promoting} w @param {string} [id] @param {string} [snapKey] @param {string} [author] */
 function promote(w, id = BIG, snapKey = "mp1", author = "member:alice") {
   const doc = { file: "snapshots/big", locator: "https://example.org/big", retrieved: "2026-09-27T00:00:00Z", authority: "the publisher",
     authority_state: "determined", authority_basis: "named on the document",
@@ -31,9 +38,10 @@ function promote(w, id = BIG, snapKey = "mp1", author = "member:alice") {
   if (!r.ok) throw new Error(`fixture multipart refused: ${JSON.stringify(r).slice(0, 400)}`);
 }
 /* the bytes an exporter holds: every named object the world can read, and the parts' bytes by their digests */
+/** @param {{readonly bytesFor: (m: ExportManifest) => HeldBytes}} w @param {ExportManifest} manifest @returns {HeldBytes} */
 function bytesOf(w, manifest) {
   const out = w.bytesFor(manifest);
-  held.forEach((p, i) => out.set(p.sha256, new Uint8Array(PARTS[i])));
+  held.forEach((p, i) => out.set(p.sha256, new Uint8Array(must(PARTS[i]))));
   return out;
 }
 const scene = () => { const w = world(); promote(w); w.inquiry("INQ-2026-0001-q", { cites: [BIG] }); return w; };
@@ -64,28 +72,32 @@ test("R13: the whole is re-derived from its parts, not trusted: a tampered part,
   const w = scene();
   const m = w.ce.exportManifest({});
   const bytes = bytesOf(w, m);
-  const clone = (x) => JSON.parse(JSON.stringify(x));
-  const reasons = (r) => r.failures.filter((f) => f.capture === WHOLE).map((f) => f.reason);
+  /* A copy of the export with the whole's register row edited, the rest as exported. */
+  /** @param {(r: RegisterEntry) => unknown} edit */
+  const withWhole = (edit) => ({ ...m, register: m.register.map((r) => (r.capture_sha === WHOLE ? edit(r) : r)) });
+  /** @param {Verified} r */
+  const reasons = (r) => must(r.failures).filter((f) => f.capture === WHOLE).map((f) => f.reason);
+  /** @param {unknown} manifest @param {HeldBytes} b */
   const run = (manifest, b) => verifyCorpusExport({ manifest, bytes: b });
 
-  const tampered = new Map(bytes); tampered.set(held[1].sha256, new TextEncoder().encode("not the second part"));
+  const tampered = new Map(bytes); tampered.set(must(held[1]).sha256, new TextEncoder().encode("not the second part"));
   const t = run(m, tampered);
   assert.equal(t.ok, false);
   assert.ok(reasons(t).includes("CAPTURE_HASH_MISMATCH"), "the whole's digest no longer matches its parts");
 
-  const size = clone(m); size.register.find((r) => r.capture_sha === WHOLE).bytes += 1;
+  const size = withWhole((r) => ({ ...r, bytes: Number(r.bytes) + 1 }));
   assert.deepEqual(reasons(run(size, bytes)), ["CAPTURE_SIZE_MISMATCH"]);
 
-  const order = clone(m); order.register.find((r) => r.capture_sha === WHOLE).parts.reverse();
+  const order = withWhole((r) => ({ ...r, parts: [...list(r.parts, "the whole's parts")].reverse() }));
   assert.deepEqual(reasons(run(order, bytes)), ["CAPTURE_HASH_MISMATCH"]);
 
-  const missing = new Map(bytes); missing.delete(held[2].sha256);
+  const missing = new Map(bytes); missing.delete(must(held[2]).sha256);
   assert.ok(reasons(run(m, missing)).includes("BYTES_MISSING"));
 
-  const forged = clone(m); forged.register.find((r) => r.capture_sha === WHOLE).capture_sha = sha("forged");
+  const forged = withWhole((r) => ({ ...r, capture_sha: sha("forged") }));
   const f = run(forged, bytes);
   assert.equal(f.ok, false);
-  assert.ok(f.failures.some((x) => x.capture === sha("forged")));
+  assert.ok(must(f.failures).some((x) => x.capture === sha("forged")));
 });
 
 test("R13 (control): a bundle holding a single capture exports and verifies as it did: no whole, no parts on its row", () => {
@@ -93,7 +105,7 @@ test("R13 (control): a bundle holding a single capture exports and verifies as i
   w.doc("INFO-2026-0001-a", ["the minutes, as captured"]);
   const m = w.ce.exportManifest({});
   assert.equal(m.register.length, 1);
-  assert.deepEqual(Object.keys(m.register[0]).sort(), ["bundle_id", "bytes", "capture_sha", "path"]);
+  assert.deepEqual(Object.keys(must(m.register[0])).sort(), ["bundle_id", "bytes", "capture_sha", "path"]);
   assert.equal(verifyCorpusExport({ manifest: m, bytes: w.bytesFor(m) }).verified, true);
 });
 

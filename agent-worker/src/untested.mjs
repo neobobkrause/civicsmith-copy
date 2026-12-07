@@ -7,18 +7,27 @@
  * function answers for the part the label names: any other value, or a part it labels nothing for, is not a label. */
 import { untestedLabel } from "../../bio-plane/src/run-rules/index.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
+import { isObject } from "./remote.mjs";
+/** @import { UntestedLabel } from "../../bio-plane/src/run-rules/index.mjs" */
+/** @import { Obj } from "./remote.mjs" */
 
-const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** The label a draft answers beside itself, when the door sent one (R79).
+ *  @typedef {{untested?: Readonly<UntestedLabel>}} Labelled */
 
-/** `{label}` (null when none was sent: `untested` absent or null) or `{bad: true}`. */
+/** The label's members, as `run-rules` states its `UntestedLabel`: a label sent is equal to the one it answers in each.
+ *  @type {ReadonlyArray<keyof UntestedLabel>} */
+const LABEL_KEYS = Object.freeze(["kind", "part", "set", "set_version", "words"]);
+
+/** `{label}` (null when none was sent: `untested` absent or null) or `{bad: true}`.
+ *  @param {Obj | null | undefined} body
+ *  @returns {{label: Readonly<UntestedLabel> | null, bad?: never} | {bad: true, label?: never}} */
 export function untestedOf(body) {
   const v = body?.untested;
   if (v === undefined || v === null) return { label: null };
   if (!isObject(v)) return { bad: true };
   const want = untestedLabel(v.part);
   if (!want) return { bad: true };
-  const keys = Object.keys(want);
-  if (Object.keys(v).length !== keys.length || !keys.every((k) => Object.hasOwn(v, k) && v[k] === want[k])) return { bad: true };
+  if (Object.keys(v).length !== LABEL_KEYS.length || !LABEL_KEYS.every((k) => Object.hasOwn(v, k) && v[k] === want[k])) return { bad: true };
   return { label: want };
 }
 

@@ -46,17 +46,22 @@ import { ASK_OPS } from "./ops.mjs";
 import { toolContent } from "../../agent-steps/src/index.mjs";
 import { untestedOf, UNTESTED_BAD } from "./untested.mjs";
 import { doorTrace } from "./signin.mjs";
-import { remoteOf } from "./remote.mjs";
+import { remoteOf, isObject } from "./remote.mjs";
 import { word, localize } from "../../bio-plane/src/setup-words/index.mjs";
+/** @import { Env, Obj, ReadArgs, Message, Tool, Conversation, AskDeps } from "./remote.mjs" */
 
-/** The ask's bounds: `ASK_BOUNDS`' defaults, the figure an ask declares when it starts (run-rules R17). */
-export const ASK_DECLARED = Object.freeze(Object.fromEntries(Object.entries(ASK_BOUNDS).map(([k, v]) => [k, v.default])));
+/** The ask's bounds: `ASK_BOUNDS`' defaults, the figure an ask declares when it starts (run-rules R17), bound by bound
+ *  in its order.
+ *  @type {Readonly<{turns: number, bytes: number, wall_ms: number, reads: number}>} */
+export const ASK_DECLARED = Object.freeze({ turns: ASK_BOUNDS.turns.default, bytes: ASK_BOUNDS.bytes.default,
+                                            wall_ms: ASK_BOUNDS.wall_ms.default, reads: ASK_BOUNDS.reads.default });
 export const QUESTION_MAX = 4000;
 export const CONVERSATION_MAX = 40;
 const ARG_MAX = 500;
 
 /** R55, R59 — the one read tool an ask or a draft is offered: an op of `ASK_OPS` (`answers`' `ASK_SCOPE`), its arguments
- *  as plain values, read under the member's grant. */
+ *  as plain values, read under the member's grant.
+ *  @returns {Tool} */
 export function readTool() {
   return {
     name: "read",
@@ -69,7 +74,10 @@ export function readTool() {
 }
 
 /** The ask's model tools: `read` (only `ASK_OPS`) and `done_reading` for the first conversation; `answer` (answers
- *  R3's shape) for the second; `load_layer` in both, gated by the switch that governs the ask (R56). */
+ *  R3's shape) for the second; `load_layer` in both, gated by the switch that governs the ask (R56).
+ *  @param {ReadonlyArray<string>} layers
+ *  @param {{fields: ReadonlyArray<string>, label: string}} [contract] absent is `answers`' own
+ *  @returns {{reading: Tool[], composing: Tool[]}} */
 export function askTools(layers, contract = { fields: ANSWER_FIELDS, label: ANSWER_LABEL }) {
   const load = {
     name: "load_layer", description: localize("agent-worker.ask.load_one_of_the_skill", "load one of the skill pack's disclosed layers when the work needs it"),
@@ -86,46 +94,59 @@ export function askTools(layers, contract = { fields: ANSWER_FIELDS, label: ANSW
   };
   /* R89: the tool asks for the whole contract. Its fields and the label are `answers`' own, read from its export and
      never listed here; the type hints below only describe a field, they add and drop none. */
-  const hint = { question_as_read: { type: "string" }, clarifying: { type: ["string", "null"] },
-    sentences: { type: "array" }, holdings: { type: "array" }, rules: { type: "array" }, looks: { type: "array" },
-    label: { type: "string", enum: [contract.label] } };
+  /** @type {Map<string, object>} */
+  const hint = new Map([["question_as_read", { type: "string" }], ["clarifying", { type: ["string", "null"] }],
+    ["sentences", { type: "array" }], ["holdings", { type: "array" }], ["rules", { type: "array" }],
+    ["looks", { type: "array" }], ["label", { type: "string", enum: [contract.label] }]]);
   const answer = {
     name: "answer",
     description: localize("agent-worker.ask.the_answer_in_the_answers", "the answer, in the answers contract: every sentence rests on what was read, quotes are exact, an absence names its level, and every rule is the plane's"),
     input_schema: { type: "object",
-      properties: Object.fromEntries(contract.fields.map((k) => [k, hint[k] ?? {}])),
+      properties: Object.fromEntries(contract.fields.map((k) => [k, hint.get(k) ?? {}])),
       required: [...contract.fields], additionalProperties: false },
   };
   return { reading: [load, read, done], composing: [load, answer] };
 }
 
 /** R55 — the one door a read comes through: an op in `ASK_OPS` with scalar arguments, or the refusal the model is
- *  handed as the tool's result. No plane call is made for a refused one. */
+ *  handed as the tool's result. No plane call is made for a refused one.
+ *  @param {unknown} input the read tool's input, as the model wrote it
+ *  @returns {{refused: {code: string, op: string, detail: string}, op?: never, query?: never}
+ *          | {op: string, query: ReadArgs, refused?: never}} */
 export function admitRead(input) {
-  const op = String(input?.op ?? "");
+  const given = isObject(input) ? input : {};
+  const op = String(given.op ?? "");
   if (!ASK_OPS.includes(op))
     return { refused: { code: "ASK_OP_REFUSED", op: op.slice(0, 60),
       detail: localize("agent-worker.ask.op_is_not_a_read", "'{op}' is not a read an ask may make; an ask reads only {ASK_OPS}", { op: String(op.slice(0, 60)), ASK_OPS: String(ASK_OPS.join(", ")) }) } };
-  const args = input?.args == null ? {} : input.args;
-  if (typeof args !== "object" || Array.isArray(args))
+  const args = given.args == null ? {} : given.args;
+  if (!isObject(args))
     return { refused: { code: "ASK_ARGS_REFUSED", op, detail: localize("agent-worker.ask.a_reads_arguments_are_a", "a read's arguments are a map of plain values") } };
-  const query = {};
+  /** @type {Array<[string, string | number | boolean]>} */
+  const pairs = [];
   for (const [k, v] of Object.entries(args)) {
     if (["op", "token", "store"].includes(k) || !/^[a-z_][a-z0-9_]{0,40}$/i.test(k)
-        || !["string", "number", "boolean"].includes(typeof v) || String(v).length > ARG_MAX)
+        || !(typeof v === "string" || typeof v === "number" || typeof v === "boolean") || String(v).length > ARG_MAX)
       return { refused: { code: "ASK_ARGS_REFUSED", op,
         detail: localize("agent-worker.ask.the_argument_k_is_not", "the argument '{k}' is not one a read may carry: a name, and a plain value of at most {ARG_MAX} characters", { k: String(k.slice(0, 40)), ARG_MAX: String(ARG_MAX) }) } };
-    query[k] = v;
+    pairs.push([k, v]);
   }
-  return { op, query };
+  /* An argument named `__proto__` names no member of the query: written onto a plain object it set nothing, so it is
+     left out here as it was there. */
+  return { op, query: Object.fromEntries(pairs.filter(([k]) => k !== "__proto__")) };
 }
 
+/** One earlier turn of an ask, in its bound.
+ *  @param {unknown} t
+ *  @returns {t is {role: "user" | "assistant", content: string}} */
+const isTurn = (t) => isObject(t) && (t.role === "user" || t.role === "assistant") && typeof t.content === "string"
+                      && t.content.length <= QUESTION_MAX * 4;
+
 /* The earlier turns of this one ask, as the member's device holds them: `[{role: "user"|"assistant", content}]`. */
+/** @param {unknown} c @returns {{turns: Message[], bad?: never} | {bad: true, turns?: never}} */
 function conversationOf(c) {
   if (c == null) return { turns: [] };
-  if (!Array.isArray(c) || c.length > CONVERSATION_MAX
-      || !c.every((t) => t && (t.role === "user" || t.role === "assistant") && typeof t.content === "string"
-                         && t.content.length <= QUESTION_MAX * 4))
+  if (!Array.isArray(c) || c.length > CONVERSATION_MAX || !c.every(isTurn))
     return { bad: true };
   return { turns: c.map((t) => ({ role: t.role, content: t.content })) };
 }
@@ -134,9 +155,10 @@ function conversationOf(c) {
  *  or `address` argument, else the id in a `q` of the form `id:<record>`; null when it names none or the value is not
  *  shaped like an id (a name of at most 200 characters, never a sentence the model wrote). */
 const RECORD_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._:/#¶-]{0,199}$/;
+/** @param {unknown} query @returns {string | null} */
 export function recordOf(query) {
-  const q = query && typeof query === "object" ? query : {};
-  const named = ["id", "record", "bundle_id", "address"].map((k) => q[k]).find((v) => typeof v === "string" && v.trim());
+  const q = isObject(query) ? query : {};
+  const named = [q.id, q.record, q.bundle_id, q.address].filter((v) => typeof v === "string").find((v) => v.trim());
   const viaQ = typeof q.q === "string" ? /(?:^|\s)id:"?([^"\s]+)"?/.exec(q.q)?.[1] : undefined;
   const id = (named ?? viaQ ?? "").trim();
   return RECORD_SHAPE.test(id) ? id : null;
@@ -144,12 +166,12 @@ export function recordOf(query) {
 
 /** R113 — the passages a read's answer found: the elements of its result lists (`hits`, `rows`, `passages`), each
  *  counted once by its own identity within the ask. `seen` is the ask's set. */
-const PASSAGE_LISTS = ["hits", "rows", "passages"];
+/** @param {unknown} answer @param {Set<string>} seen @returns {number} */
 export function newPassages(answer, seen) {
-  const a = answer && typeof answer === "object" ? answer : {};
+  const a = isObject(answer) ? answer : {};
   let added = 0;
-  for (const k of PASSAGE_LISTS)
-    for (const e of Array.isArray(a[k]) ? a[k] : []) {
+  for (const list of [a.hits, a.rows, a.passages])
+    for (const e of Array.isArray(list) ? list : []) {
       const id = JSON.stringify(e ?? null);
       if (!seen.has(id)) { seen.add(id); added += 1; }
     }
@@ -158,11 +180,16 @@ export function newPassages(answer, seen) {
 
 /** R113 — a cited passage as a `checked` event names it: the holding's address when it is shaped like one, else its
  *  place in the answer's list (`h1` the first), the plane's own name for it. */
-const passageOf = (holding, i) => (typeof holding?.address === "string" && RECORD_SHAPE.test(holding.address.trim())
+/** @param {unknown} holding @param {number} i @returns {string} */
+const passageOf = (holding, i) => (isObject(holding) && typeof holding.address === "string" && RECORD_SHAPE.test(holding.address.trim())
   ? holding.address.trim() : `h${i + 1}`);
 
 /** `POST /ask`. `deps` are the shell's own pieces (index.mjs), so the plane is reached by one route and every refusal
- *  is made by one helper. @returns {Promise<Response>} */
+ *  is made by one helper.
+ *  @param {Request} req
+ *  @param {Env} env
+ *  @param {AskDeps} deps
+ *  @returns {Promise<Response>} */
 export async function handleAsk(req, env, deps) {
   const { refusal, json, askPlane, planeAnswer, publishedPack, accountOf, cascadeToken, modelHalf, loadableLayers,
           loadLayer, converse, segmentMeter, NAMESPACES, DEFAULT_MAX_SEGMENT_BYTES, assistantReady,
@@ -170,8 +197,9 @@ export async function handleAsk(req, env, deps) {
   if (typeof env.PLANE?.fetch !== "function")
     return refusal("PLANE_NOT_CONFIGURED",
       localize("agent-worker.ask.this_member_reaches_the_record", "this member reaches the record only through the plane service binding, and the binding is absent, so no question can be answered and none was sent anywhere."), 503);
+  /** @type {unknown} */
   const body = await req.json().catch(() => null);
-  if (body == null || typeof body !== "object" || Array.isArray(body))
+  if (!isObject(body))
     return refusal("BAD_BODY", localize("agent-worker.ask.the_request_body_could_not", "the request body could not be read as a JSON object."), 400);
   /* R79 (T46): the test-instance label, when the door sends one, rides on the last answer event unchanged. */
   const untested = untestedOf(body);
@@ -205,10 +233,13 @@ export async function handleAsk(req, env, deps) {
   if (blocked) return blocked;
 
   /* Every call this ask makes reaches the plane under the GRANT and nothing else. */
+  /** @param {string} op @param {ReadArgs | null} [query] @param {object | null} [post] */
   const call = (op, query, post) => askPlane(env, op, grant, store, query, post);
+  /** @param {{status: number, body: unknown}} asked @param {string} at @returns {Response} */
   const relayed = (asked, at) => json({ ok: false, reason: "PLANE_REFUSED", code: "PLANE_REFUSED",
     worker: "agent-worker", at,
     detail: localize("agent-worker.ask.the_record_refused_this_ask", "the record refused this ask under the member's grant. Its refusal is passed through exactly as it was worded."), plane_status: asked.status ?? null, plane: asked.body ?? null }, 403);
+  /** @param {{detail: string}} asked @returns {Response} */
   const silentNow = (asked) => refusal("PLANE_SILENT",
     localize("agent-worker.ask.the_record_could_not_be_reached_so", "the record could not be reached, so nothing was read and no model was called. A failure to answer is not an answer."), 502, { detail_from_binding: asked.detail ?? null });
 
@@ -240,23 +271,30 @@ export async function handleAsk(req, env, deps) {
   const stream = new TransformStream();
   const writer = stream.writable.getWriter();
   const enc = new TextEncoder();
+  /** @param {object} o @returns {Promise<void>} */
   const emit = (o) => writer.write(enc.encode(`${JSON.stringify(o)}\n`));
 
   (async () => {
     const used = { turns: 0, bytes: 0, wall_ms: 0, reads: 0 };
+    /** @type {{count: number, seen: Set<string>}} */
     const found = { count: 0, seen: new Set() };
     const reached = () => { used.turns = meter.turns; used.wall_ms = Math.max(0, now() - started);
                             return askBoundReached(ASK_DECLARED, used); };
+    /** @param {Conversation} got */
     const report = async (got) => {
       if (!got || !got.usage) return;
       const entries = model.drain();
       for (const e of entries)
         await call("askusage", null, { mode: "ask", model: e.model, usage: e.usage, calls: e.calls });
     };
+    /** @param {Conversation} got */
     const spend = (got) => model.spent(got, "ask");
+    /** @param {object} o */
     const finish = async (o) => { await emit(o); await writer.close(); };
+    /** @param {string} code @param {string} detail @param {object} [extra] @returns {object} */
     const refusedEvent = (code, detail, extra) => ({ event: "refused", ok: false, reason: code, code, detail,
                                                      worker: "agent-worker", ...(extra || {}) });
+    /** @param {Conversation} got @returns {object} */
     const modelEnded = (got) => {
       if (got.stopped || got.exhausted)
         return refusedEvent("ASK_BOUND_REACHED",
@@ -271,6 +309,7 @@ export async function handleAsk(req, env, deps) {
           model_message: got.refused?.message ?? null });
     };
     try {
+      /** @type {Message[]} */
       const messages = [...conv.turns, { role: "user", content: `QUESTION: ${body.question}` }];
       const system = localize("agent-worker.ask.you_answer_one_members_question", "You answer one member's question from the BIO record and nothing else. Read what the record holds through the read tool, under the member's grant, then end reading; you will then compose the answer. You never answer from your own knowledge. The instructions you work under are this skill pack, version {String}.\n\nRESIDENT LAYER:\n{stringify}\n\nDisclosed layers, loaded with load_layer: {layers}. Load the ask layer before you read.", { String: String(String(pack.pack.version)), stringify: String(JSON.stringify(pack.pack.resident)), layers: String(model.layers.join(", ")) });
 
@@ -321,7 +360,9 @@ export async function handleAsk(req, env, deps) {
       if (!composed.answer) return await finish(modelEnded(composed));
 
       /* (5) CHECKING: only what answers' checks pass is returned (answers R4). */
-      const cited = Array.isArray(composed.answer?.holdings) ? composed.answer.holdings : [];
+      const composedAnswer = composed.answer;
+      /** @type {unknown[]} */
+      const cited = isObject(composedAnswer) && Array.isArray(composedAnswer.holdings) ? composedAnswer.holdings : [];
       await emit({ event: "checking", count: cited.length });
       const checked = await call("askcheck", null, { question: body.question, answer: composed.answer });
       if (!checked.reached)
@@ -331,13 +372,15 @@ export async function handleAsk(req, env, deps) {
       if (c.refused)
         return await finish(refusedEvent("PLANE_REFUSED",
           localize("agent-worker.ask.the_record_refused_to_check", "the record refused to check the answer, so nothing is returned. Its refusal is passed through exactly as it was worded."), { at: "askcheck", plane: c.refused.plane ?? null }));
-      const r = c.result || {};
-      if (!r.answer || typeof r.answer !== "object")
+      const r = isObject(c.result) ? c.result : {};
+      const checkedAnswer = r.answer;
+      if (!checkedAnswer || typeof checkedAnswer !== "object")
         return await finish(refusedEvent("ASK_UNCHECKED",
           localize("agent-worker.ask.the_records_checks_answered_without", "the record's checks answered without a checked answer, so nothing is returned: an unchecked answer is never shown.")));
       /* R113: one `checked` event per cited passage as the check answers, before the last event; the check marks a
          holding it withheld as null in the answer it returns. */
-      const kept = Array.isArray(r.answer.holdings) ? r.answer.holdings : [];
+      /** @type {unknown[]} */
+      const kept = isObject(checkedAnswer) && Array.isArray(checkedAnswer.holdings) ? checkedAnswer.holdings : [];
       let passed = 0;
       for (const [i, h] of cited.entries()) {
         const ok = kept[i] != null;
@@ -350,8 +393,9 @@ export async function handleAsk(req, env, deps) {
       await finish({ event: "answer", ok: true, answer: r.answer, withheld: Array.isArray(r.withheld) ? r.withheld : [],
                      ...(untested.label ? { untested: untested.label } : {}) });
     } catch (e) {
+      const said = (typeof e === "object" && e !== null && "message" in e ? e.message : undefined) ?? e;
       await finish(refusedEvent("ASK_FAILED", localize("agent-worker.ask.the_ask_failed_inside_this", "the ask failed inside this member, so nothing is returned."),
-        { detail_from_member: String(e?.message ?? e).slice(0, 200) })).catch(() => {});
+        { detail_from_member: String(said).slice(0, 200) })).catch(() => {});
     }
   })();
 

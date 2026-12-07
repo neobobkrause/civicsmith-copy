@@ -4,15 +4,27 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, NOW } from "./fixture.mjs";
 import { corpusExportOps, EXPORT_NOTE_MAX } from "../../../src/corpus-export/index.mjs";
+/** @import { ExportManifest } from '../../../src/corpus-export/index.mjs' */
 
 const A = "INFO-2026-0001-minutes", B = "INQ-2026-0001";
-const query = (params) => { const asked = []; const q = (k) => { asked.push(k); return params[k] ?? null; }; return { q, asked }; };
+/* A query that answers `params` and records each name it was asked for. */
+/** @param {{readonly [name: string]: unknown}} params */
+const query = (params) => {
+  /** @type {string[]} */
+  const asked = [];
+  /** @param {string} k */
+  const q = (k) => { asked.push(k); return params[k] ?? null; };
+  return { q, asked };
+};
+/** The route arms' names (R6). @type {ReadonlyArray<"export" | "exportlog" | "exportpage" | "exportrender">} */
+const ARMS = ["export", "exportlog", "exportpage", "exportrender"];
 
 test("R6 corpusExportOps publishes exactly the arms export, exportlog, exportpage and exportrender, each a function of no arguments", () => {
   const w = world();
   const ops = corpusExportOps(w.ce, query({}).q);
   assert.deepEqual(Object.keys(ops).sort(), ["export", "exportlog", "exportpage", "exportrender"]);
-  for (const [name, arm] of Object.entries(ops)) {
+  for (const name of ARMS) {
+    const arm = ops[name];
     assert.equal(typeof arm, "function", name);
     assert.equal(arm.length, 0, `${name} takes no arguments`);
   }
@@ -30,6 +42,7 @@ test("R6 the export arm answers R1 with q(\"note\") passed through: the same man
     assert.deepEqual(asked, ["note"], "the arm reads note, and only note");
     const direct = w.ce.exportManifest({ note });
     /* export_log is itself a carried table, so the second export carries the first's row: compared without it */
+    /** @param {ExportManifest} m */
     const bare = (m) => ({ ...m, tables: m.tables.filter((t) => t.table !== "export_log"), counts: { ...m.counts, rows: null } });
     assert.deepEqual(bare(viaOps), bare(direct), `the arm answers what R1 answers (note ${String(note).slice(0, 12)})`);
     const [byArm, byService] = w.rows(`SELECT at, scope, bundles, files, note FROM export_log ORDER BY seq DESC LIMIT 2`).reverse();
@@ -38,7 +51,7 @@ test("R6 the export arm answers R1 with q(\"note\") passed through: the same man
   }
   /* the arm reads the query when it runs, not when the map is made */
   const params = { note: "early" };
-  const arm = corpusExportOps(w.ce, (k) => params[k] ?? null).export;
+  const arm = corpusExportOps(w.ce, (k) => (k === "note" ? params.note : null)).export;
   params.note = "late";
   arm();
   assert.equal(w.row(`SELECT note FROM export_log ORDER BY seq DESC LIMIT 1`).note, "late");
