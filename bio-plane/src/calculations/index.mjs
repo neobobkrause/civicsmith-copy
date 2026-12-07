@@ -3212,7 +3212,7 @@ export class Calculations {
    *  its standing, the counts (summing to n), and the estimates held over the draw with their recompute status. It
    *  computes no estimate (R8). A draw the viewer may not see, or one any of whose visits' testimony or exhibits the
    *  viewer may not see, answers `{found: false}` exactly as an absent one. Writes nothing; never throws. */
-  /** @param {DrawReadArgs | null} [args] @returns {SpotCheckAnswer} */
+  /** @param {unknown} [args] @returns {SpotCheckAnswer} */
   spotCheck(args = {}) {
     /** @type {{ ok: true, found: false }} */
     const absent = { ok: true, found: false };
