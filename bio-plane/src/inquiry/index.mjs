@@ -141,8 +141,16 @@ import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlo
 /**
  * An act's refusal: `ok` false, its code, and the fields that refusal names (what it refused and why), with its
  * catalogue row's check and translation where the code has one (DEC-49).
- * @typedef {{ ok: false, reason: string, code?: string, check?: string, translation?: string, key?: string, detail?: unknown, [field: string]: unknown }} OwnRefusal
+ * `offenders` are the members a refusal names: ids (NOT_INQUIRIES, PROJECTS_UNDETERMINED), or entries naming each with
+ * what it carries (`{id, from}`, `{id, citedBy}`, `{id, projects, truncated?}`, or leg-earning's resting legs);
+ * `findings` the findings a refusal carries, each with its check; `orphans` the legs a division apportioned to no child.
+ * @typedef {{ ok: false, reason: string, code?: string, check?: string, translation?: string, key?: string, detail?: string,
+ *   offenders?: Offender[], findings?: ActFinding[], orphans?: Orphan[], [field: string]: unknown }} OwnRefusal
  */
+/** A member a refusal names: its id, or an entry naming it with what it carries, read member by member. @typedef {string | OffenderEntry} Offender */
+/** An offender's entry, read member by member. @typedef {{ readonly [member: string]: unknown }} OffenderEntry */
+/** A finding a refusal carries: its check, and the members its check states. @typedef {{ readonly check: string, readonly [member: string]: unknown }} ActFinding */
+/** R23: a leg a division apportioned to no child: its ordinal, target and role as the document states them. @typedef {{ ord: number, target: FrontValue, role: FrontValue }} Orphan */
 /** An act's refusal: its own, or a promotion's it passes on as promotion answered it (a step's refusal among them). @typedef {OwnRefusal | StepRefusal} ActRefusal */
 /** A refusal or an act's answer, read by `withRow` for its code. @typedef {{ ok?: unknown, reason?: unknown, check?: unknown }} Coded */
 /** A row a refusal code has: its check id and canned translation, and its words' key where it has one. @typedef {{ check: string, translation: string, key?: string }} CodedRow */
@@ -571,8 +579,15 @@ const mapEntries = (list) => /** @type {FrontMap[]} the document's own map entri
 const CALC_STATUS_KEYS = ["held", "visible", "accepted"];
 /** A caught value's `message`, read only for the words it carries (R2). @param {unknown} e @returns {unknown} */
 const messageOf = (e) => (isObj(e) ? e.message : undefined);
-/** One raise's record (R42). @typedef {{ raised: unknown[], failed: unknown[], answer: { [key: string]: unknown } | null }} Raise */
-/** R42: an act's `reevaluation` field, or its absence. @typedef {{ reevaluation_absent: string } | { reevaluation: { source: unknown, since: unknown, raised: unknown[] } }} ReevaluationField */
+/** One raise's record (R42): the dependents raised, each `R`. @template [R=unknown] @typedef {{ raised: R[], failed: unknown[], answer: { [key: string]: unknown } | null }} Raise */
+/**
+ * R21, R42 (N422): the re-evaluation an act raised: its cause (`source`), when (`since`), the dependents raised (each as
+ * the listener answered it, `R`), and `listeners_failed`, the modules whose listener failed, present exactly while one has.
+ * @template [R=unknown]
+ * @typedef {{ source: string, since: string, raised: R[], listeners_failed?: unknown[] }} Reevaluation
+ */
+/** R42: an act's `reevaluation` field, or its absence. @template [R=unknown] @typedef {{ reevaluation_absent: string } | { reevaluation: Reevaluation<R> }} ReevaluationField */
+/** R21 (dispose): a dependent a deferral raised, as the listener answered it, with the member it was raised for (`target`). @typedef {{ target: string, readonly [member: string]: unknown }} RaisedDependent */
 
 /* ------------------------------------------------------------------ the module */
 
@@ -813,7 +828,7 @@ export class Inquiry {
   /* R42: the `reevaluation` field of an act's answer, over what each raise answered (in order), or the absence. Its
      `listeners_failed` is read when the reply is read (N422), from each raise's own failure and from what each answer
      object names then, each module once; absent while none has failed. */
-  /** @param {unknown} cause @param {unknown} since @param {Raise[] | null} raises @returns {ReevaluationField} */
+  /** @template R @param {string} cause @param {string} since @param {Raise<R>[] | null} raises @returns {ReevaluationField<R>} */
   static #reevaluation(cause, since, raises) {
     if (raises === null)
       return { reevaluation_absent: word("inquiry.reevaluation_absent") };
@@ -826,7 +841,7 @@ export class Inquiry {
       return failed;
     }) };
   }
-  /** @param {unknown} target @param {unknown} cause @param {unknown} since @param {unknown} viewer @returns {ReevaluationField} */
+  /** @param {unknown} target @param {string} cause @param {string} since @param {unknown} viewer @returns {ReevaluationField} */
   #reevaluationField(target, cause, since, viewer) {
     const r = this.#raise(target, cause, since, viewer);
     return Inquiry.#reevaluation(cause, since, r === null ? null : [r]);
@@ -2143,9 +2158,16 @@ export class Inquiry {
    *  none registered, the answer names them and nothing is written. Runs in content's transaction, so it never throws. */
   /**
    * @typedef {{ bundle_id: string, ord: number, target_id: string, content_id: string }} CitingLeg
-   * @typedef {{ citing: CitingLeg[], told?: Array<{ inquiry: string, raised: unknown[] }>, since?: string, failed?: true, reevaluation_absent?: string, reevaluation?: { source: unknown, since: unknown, raised: unknown[] } }} Staled
+   * @typedef {{ citing: CitingLeg[], told?: Array<{ inquiry: string, raised: unknown[] }>, since?: string, failed?: true, reevaluation_absent?: string, reevaluation?: Reevaluation }} Staled
    */
-  /** @param {StaleNotice | null | undefined} notice content's stale notice (its R41) @returns {Staled} */
+  /**
+   * The members of content's stale notice (its R41) this read reads: the rows staled (each by its `content_id`), and the
+   * capture, its count of rows past the bound and the last row the notice named (`capture_sha`, `ungraded`,
+   * `ungraded_after`). Content's whole `StaleNotice` is one.
+   * @typedef {{ capture_sha?: unknown, rows?: ReadonlyArray<{ readonly content_id?: unknown } | null | undefined> | null, ungraded?: unknown,
+   *   ungraded_after?: unknown }} StaleAsk
+   */
+  /** @param {StaleAsk | null | undefined} notice content's stale notice (its R41), the members read here @returns {Staled} */
   staled(notice) {
     try {
       const rows = notice && notice.rows;
@@ -2220,7 +2242,7 @@ export class Inquiry {
   /**
    * @typedef {{ handle?: unknown, to?: unknown, reason?: unknown, viewer?: unknown, owner?: unknown, author?: unknown }} DisposeArgs
    * @typedef {{ ok: true, to: string, reason: string, handle: unknown, disposed: string[], weight: "refuse", drift: unknown,
-   *   reevaluation_absent?: string, reevaluation?: { source: unknown, since: unknown, raised: unknown[] } }} Disposed
+   *   reevaluation_absent?: string, reevaluation?: Reevaluation<RaisedDependent> }} Disposed
    */
   /** @param {DisposeArgs} [args] @returns {Disposed | ActRefusal} */
   dispose(args = {}) { return withRow(this.#dispose(args || {})); }
@@ -2417,10 +2439,10 @@ export class Inquiry {
     /* REC-17 / D-5, the OTHER half: a REVERSIBLE act raises the obligation (R21), a query derived from the state this
        act just moved and told to the actor; nothing is written to the dependents. `dismissed` raises none: a cited
        inquiry cannot be dismissed at all. */
-    /** @type {ReevaluationField | {}} */
+    /** @type {ReevaluationField<RaisedDependent> | {}} */
     let reevaluation = {};
     if (to === "deferred") {
-      /** @type {Raise[] | null} */
+      /** @type {Raise<RaisedDependent>[] | null} */
       let raises = [];
       for (const id of disposed) {
         const r = this.#raise(id, "deferred", when, viewer);
@@ -2540,7 +2562,7 @@ export class Inquiry {
    * @typedef {{ ok: true, target: unknown, from: string, to: "divided", terminal: true, bundleSha: unknown, into: string[],
    *   children: DividedChild[], apportionment: Apportioned[], cuts_against: number, reason: string, apportioned_by: string,
    *   at: string, weight: "single", next: string, reevaluation_absent?: string,
-   *   reevaluation?: { source: unknown, since: unknown, raised: unknown[] } }} Divided
+   *   reevaluation?: Reevaluation }} Divided
    * @typedef {{ id: string, q: string, sibs: string[], mine: number[], legs: FrontMap[], text: string }} DividePlan
    */
   /** @param {DivideArgs} [args] @returns {Divided | ActRefusal} */
