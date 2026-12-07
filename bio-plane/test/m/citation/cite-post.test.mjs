@@ -5,8 +5,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { citationOps, DECLARED_OPS } from "../../../src/citation/index.mjs";
+/** @import { CiteAnswer, CiteDone } from "../../../src/citation/index.mjs" */
 
+/** @type {{[field: string]: string}} the door's stamps, as the address carries them */
 const STAMPS = { viewer: V("ann"), owner: "o", author: "member:ann", identity: V("ann") };
+/** @param {{[field: string]: string}} [params] @returns {URL} */
 const url = (params = {}) => new URL(`http://x/?${new URLSearchParams({ ...STAMPS, ...params })}`);
 
 async function held() {
@@ -17,9 +20,13 @@ async function held() {
   return { w, p, handle };
 }
 
+/** @param {CiteAnswer} r @returns {CiteDone} `cite`'s answer where it cited; any other answer fails the test, shown whole */
+const done = (r) => (r.ok && "cited" in r ? r : assert.fail(JSON.stringify(r)));
+
 test("R20, R1, R19: cite with its fields in the POST body cites, and the stamps are still the address's", async () => {
   const { w, p, handle } = await held();
   const r = citationOps(w.cit, url(), { project: p, handle, note: "from the body" }).cite();
+  assert.ok("cited" in r, JSON.stringify(r));
   assert.deepEqual([r.ok, r.cited], [true, ["INFO-2026-0001"]]);
   assert.match(w.md(p), /from the body/);
 });
@@ -40,6 +47,7 @@ test("R20, R1: a GET naming no source is refused CITE_ONE_SOURCE and writes noth
   const before = w.md(p);
   for (const body of [null, {}]) {
     const r = citationOps(w.cit, url({ project: p }), body).cite();
+    assert.ok("reason" in r, JSON.stringify(r));
     assert.deepEqual([r.ok, r.reason], [false, "CITE_ONE_SOURCE"]);
   }
   assert.equal(w.md(p), before, "nothing was written");
@@ -53,20 +61,25 @@ test("R20, R1, R19: the part and the role travel in the body (flat `extent_*` an
   const handle = await w.select(["INFO-2026-0001"]);
   const r = citationOps(w.cit, url(), { project: q, handle, role: "supports", extent_kind: "pdf-page", extent_page: "2" }).cite();
   assert.equal(r.ok, true, JSON.stringify(r));
-  assert.equal(r.role, "supports");
-  assert.deepEqual([r.legs[0].extent.kind, r.legs[0].extent.page], ["pdf-page", 2]);
+  const d = done(r);
+  assert.equal(d.role, "supports");
+  const leg = d.legs?.[0];
+  assert.deepEqual([leg?.extent?.kind, leg?.extent?.page], ["pdf-page", 2]);
   /* a found match: refused FOUND_MALFORMED by name whether sent whole or as a string, so both shapes reach the act */
   for (const found of [{ nope: 1 }, JSON.stringify({ nope: 1 })]) {
     const f = citationOps(w.cit, url(), { project: q, found, role: "supports" }).cite();
+    assert.ok("reason" in f, JSON.stringify(f));
     assert.equal(f.reason, "FOUND_MALFORMED");
   }
   const bad = citationOps(w.cit, url(), { project: q, found: "{not-json", role: "supports" }).cite();
+  assert.ok("reason" in bad, JSON.stringify(bad));
   assert.equal(bad.reason, "FOUND_MALFORMED", "a string that does not parse is passed on as sent");
 });
 
 test("R7, R20: no weight is read from the body either, and the declaration still accepts the same fields", async () => {
   const { w, p, handle } = await held();
   const r = citationOps(w.cit, url(), { project: p, handle, weight: "refuse" }).cite();
+  assert.ok("weight" in r, JSON.stringify(r));
   assert.deepEqual([r.ok, r.weight], [true, "report"]);
   assert.deepEqual(DECLARED_OPS.cite.fields.requires, ["project", ["handle", "found"]]);
 });
