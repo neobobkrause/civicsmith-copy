@@ -12,6 +12,8 @@ import { word } from "../../../src/setup-words/index.mjs";
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
 /** A strength pair as the stand-in answers it. @typedef {{capture: {state: string, grade: string}, connection: {state: string, grade: null}}} Pair */
 /** A group of a partition, as the test reads it. @typedef {{ground: string, statement: string | null, asserted_by: string, at: string, legs: number[]}} Group */
+/** `r`'s refusal code, where it is a refusal (reading it on an answer reads nothing). @template {object} T @param {T} r */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
 
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b", Q = "INQ-2026-0001-q";
 function setup(opts = {}) {
@@ -38,7 +40,7 @@ test("R65 a question grouped, then restructured with a reason: two changes in or
   const r = P(w);
   assert.equal(r.ok, true); assert.ok("changes" in r, "a partition read"); assert.equal(r.id, Q); assert.equal(r.grouped, true);
   assert.deepEqual(r.ungrouped, []);
-  assert.deepEqual(r.groups.map((/** @type {Group} */ x) => [x.ground, x.statement, x.asserted_by, x.at, x.legs]),
+  assert.deepEqual(r.groups.map((x) => [x.ground, x.statement, x.asserted_by, x.at, x.legs]),
     [["g1", null, V("alice"), "2026-09-28T01:00:00Z", [0]], ["g2", "enough alone", V("bob"), "2026-09-28T02:00:00Z", [1]]]);
   assert.equal(r.changes.length, 2);
   const c1 = present(r.changes[0]), c2 = present(r.changes[1]);
@@ -76,7 +78,7 @@ test("R65 control: a question the viewer may not see, or that is no question, an
   const caseMembers = new Set();
   const w = setup({ caseMembers });
   const absent = w.k.partitionOf({ id: "INQ-2026-0009-none", viewer: "admin" });
-  assert.deepEqual([absent.ok, absent.reason], [false, "NO_SUCH_BUNDLE"]);
+  assert.deepEqual([absent.ok, reasonOf(absent)], [false, "NO_SUCH_BUNDLE"]);
   assert.deepEqual(w.k.partitionOf({ id: Q, viewer: null }), { ok: false, reason: "NO_SUCH_BUNDLE", target: Q }, "no viewer: fail closed");
   const hidden = w.project("Bob's own", "bob");
   w.st.sql.exec(`UPDATE bundles SET project=? WHERE bundle_id=?`, hidden, Q);
@@ -84,8 +86,8 @@ test("R65 control: a question the viewer may not see, or that is no question, an
     "a member who may not see it is told what an absent one is told");
   assert.equal(w.k.partitionOf({ id: Q, viewer: V("bob") }).ok, true, "the member who may see it reads it");
   w.st.sql.exec(`UPDATE bundles SET project=NULL WHERE bundle_id=?`, Q);
-  assert.equal(w.k.partitionOf({ id: A, viewer: "admin" }).reason, "NOT_AN_INQUIRY");
-  assert.equal(w.k.partitionOf({ viewer: "admin" }).reason, "NO_SUCH_BUNDLE");
+  assert.equal(reasonOf(w.k.partitionOf({ id: A, viewer: "admin" })), "NOT_AN_INQUIRY");
+  assert.equal(reasonOf(w.k.partitionOf({ viewer: "admin" })), "NO_SUCH_BUNDLE");
   assert.equal(g(w).ok, true);
   caseMembers.add(Q);
   assert.equal(P(w).ok, true, "a published case member is read, not refused");
