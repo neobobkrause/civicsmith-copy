@@ -12,6 +12,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, block, version, merge, inqMd, V, MACHINE } from "./fixture.mjs";
 /** @import { Cell, CellList, ReturnOfProjection } from "../../../src/retrieval/index.mjs" */
+/** @import { BlockRow } from "./fixture.mjs" */
 
 const LEDGER = "INFO-2026-4144-ledger";
 const ACTED = "INQ-2026-4144-concluded-by-the-act", LEGACY = "INQ-2026-4144-concluded-in-bytes";
@@ -19,6 +20,7 @@ const OPEN = "INQ-2026-4144-still-open";
 const T = "2026-09-27T00:00:00Z", RUTH = "member:ruth";
 const CLAIM = "The ledger shows the transfer was booked before the council met.";
 const READING = "booked early";
+/** @type {BlockRow} */
 const ACCEPTED = { state: "accepted", claim: CLAIM, state_by: RUTH, state_at: T, state_reason: "" };
 /** @param {unknown} o @param {string} k @returns {boolean} */
 const has = (o, k) => !!o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k);
