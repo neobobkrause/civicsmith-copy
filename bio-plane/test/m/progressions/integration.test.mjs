@@ -15,8 +15,11 @@ import { Entities } from "../../../src/entities/index.mjs";
 import { eventsOf, noSuchDatedFact } from "../../../src/events/index.mjs";
 import { standardsOf, noSuchStandard } from "../../../src/standards/index.mjs";
 import { progressionsOf } from "../../../src/progressions/index.mjs";
+/** @import { PlacementArgs, Threaded, StageView, PlacedDocument, Finding, OverdueFinding, CaptureFinding, CaptureProgressions, CaptureInstance } from "../../../src/progressions/index.mjs" */
+/** @import { ProgressionRefusal } from "../../../src/progressions/checks.mjs" */
+/** @import { DateTime } from "../../../src/civil-time/kinds.mjs" */
 
-const sha = (s) => createHash("sha256").update(String(s)).digest("hex");
+const sha = (/** @type {string} */ s) => createHash("sha256").update(String(s)).digest("hex");
 const MEMBER = "class:member", ALICE = "member:alice";
 
 function realWorld() {
@@ -49,6 +52,7 @@ function realWorld() {
   p.migrate();
   const w = {
     st, record, ev, std, p, ents, view,
+    /** @param {string} name @param {string} bundleId */
     capture(name, bundleId) {
       const s = sha(name);
       st.sql.exec(`INSERT OR IGNORE INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha, row_version, project)
@@ -60,6 +64,7 @@ function realWorld() {
         reading: { content_type: "text/html", reader_version: 1, found: true, at: "2026-09-27T00:00:00Z", entities: [], facts: {} } });
       return s;
     },
+    /** @param {string} s @param {string} value */
     fact(s, value) {
       const r = ev.recordDatedFact({ captureSha: s, extent: { kind: "document" }, kind: "signed", value, method: "read by a member", by: ALICE });
       if (!r.ok) throw new Error(`recordDatedFact refused ${r.reason}: ${r.detail}`);
@@ -88,19 +93,20 @@ test("R37 R16 R39: over the real events, standards and local-facts, own dates, t
     stages: [{ key: "need", cardinality: "1", required: "always" }, { key: "award", after: "need", cardinality: "1", required: "always", within: "30 days" },
              { key: "contract", after: "award", cardinality: "1", required: "always", within: "1 month" }] });
   assert.equal(def.ok, true, JSON.stringify(def));
-  const T = (placements) => w.p.threadInstance({ progressionKey: "proc", entityId: E, placements, threadedBy: ALICE, viewer: MEMBER });
+  const T = (/** @type {PlacementArgs[]} */ placements) => w.p.threadInstance({ progressionKey: "proc", entityId: E, placements, threadedBy: ALICE, viewer: MEMBER });
   assert.deepEqual(await T([{ stage: "need", captureSha: b, datedFact: fa }]), noSuchDatedFact(fa, { stage_key: "need", capture_sha: b }));
-  assert.equal((await T([{ stage: "need", captureSha: a, event: evt.event_id }])).code, "NOT_ATTESTED_BY_DOCUMENT");
-  const r = await T([{ stage: "need", captureSha: a }, { stage: "award", captureSha: b, event: evt.event_id }]);
+  assert.equal(/** @type {ProgressionRefusal} */ (await T([{ stage: "need", captureSha: a, event: evt.event_id }])).code, "NOT_ATTESTED_BY_DOCUMENT");
+  const r = /** @type {Threaded} */ (await T([{ stage: "need", captureSha: a }, { stage: "award", captureSha: b, event: evt.event_id }]));
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
-  const docs = Object.fromEntries(r.stages.flatMap((s) => s.documents).map((d) => [d.capture_sha, d]));
-  assert.deepEqual([docs[a].own_date, docs[a].own_date_source], [{ value: "2026-01-10", precision: "day", zone }, "dated_fact"]);
-  assert.deepEqual([docs[b].own_date.value, docs[b].own_date_source, docs[b].own_date_ref], ["2026-03-01", "event", evt.event_id]);
+  const docs = Object.fromEntries(/** @type {StageView[]} */ (r.stages).flatMap((s) => s.documents).map((d) => [d.capture_sha, d]));
+  assert.deepEqual([/** @type {PlacedDocument} */ (docs[a]).own_date, /** @type {PlacedDocument} */ (docs[a]).own_date_source], [{ value: "2026-01-10", precision: "day", zone }, "dated_fact"]);
+  assert.deepEqual([/** @type {DateTime} */ (/** @type {PlacedDocument} */ (docs[b]).own_date).value, /** @type {PlacedDocument} */ (docs[b]).own_date_source,
+                    /** @type {PlacedDocument} */ (docs[b]).own_date_ref], ["2026-03-01", "event", evt.event_id]);
   // R32: the award (2026-03-01) is placed after its 30-day term from the need (2026-01-10 + 30 = 2026-02-09)
-  assert.deepEqual(r.findings.filter((f) => f.kind === "placed_after_term").map((f) => f.term_ends), ["2026-02-09"]);
+  assert.deepEqual(/** @type {Finding[]} */ (r.findings).filter((f) => f.kind === "placed_after_term").map((f) => f.term_ends), ["2026-02-09"]);
   // R16: the contract is due one calendar month after the award's own date, judged on the zone's local day
-  const od = w.p.captureProgressions({ captureSha: b, nowMs: Date.parse("2026-04-03T12:00:00Z") }).instances[0].findings
-    .filter((f) => f.kind === "overdue_successor");
+  const od = /** @type {Array<CaptureFinding & OverdueFinding>} each an overdue_successor finding, by the filter */ (/** @type {CaptureInstance} */ (/** @type {CaptureProgressions} */ (w.p.captureProgressions({ captureSha: b, nowMs: Date.parse("2026-04-03T12:00:00Z") })).instances[0]).findings
+    .filter((f) => f.kind === "overdue_successor"));
   assert.deepEqual(od.map((f) => [f.stage_key, f.overdue, f.deadline, f.deadline_zone]), [["contract", true, "2026-04-01", zone]]);
   // R39: an absent standard is standards' one answer; the read's in-force answer is standards' own, on the local day
   assert.deepEqual(w.p.defineProgression({ progressionKey: "q", label: "Q", stages: [{ key: "a", cardinality: "1", required: "always" }],

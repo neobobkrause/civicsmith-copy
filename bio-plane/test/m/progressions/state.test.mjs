@@ -2,17 +2,23 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { seeded, MEMBER } from "./fixture.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { PlacementArgs, Instance, Threaded, Finding, FindingDisposition, CaptureProgressions, CaptureInstance } from "../../../src/progressions/index.mjs" */
+/** An instance read that found the instance, its findings derived, as each test's assertions establish. @typedef {Instance & { findings: Finding[] }} FoundInstance */
 
+/** @param {World} w @param {PlacementArgs[]} placements */
 const T = (w, placements) =>
   w.p.threadInstance({ progressionKey: "proc", entityId: "ENT-1", placements, threadedBy: "member:alice", viewer: MEMBER });
-const read = (w) => w.p.readInstance({ progressionKey: "proc", entityId: "ENT-1", viewer: MEMBER });
-const stateOfStage = (r, sk) => r.findings.find((f) => f.stage_key === sk).state;
+/** @param {World} w @returns {FoundInstance} */
+const read = (w) => /** @type {FoundInstance} */ (w.p.readInstance({ progressionKey: "proc", entityId: "ENT-1", viewer: MEMBER }));
+/** @param {FoundInstance} r @param {string} sk */
+const stateOfStage = (r, sk) => /** @type {Finding} */ (r.findings.find((f) => f.stage_key === sk)).state;
 const STATES = ["open", "dismissed", "deferred"];
 
 test("R46: a finding with no decision answers open, one dismissed at the current version dismissed, one deferred at an earlier version open", async () => {
   const w = seeded();
   w.define();
-  const r = await T(w, [{ stage: "contract", captureSha: "sa" }]);
+  const r = /** @type {Threaded & { findings: Finding[] }} */ (await T(w, [{ stage: "contract", captureSha: "sa" }]));
   assert.equal(r.findings.length, 2);
   for (const f of r.findings) assert.equal(f.state, "open");
   w.clock.now = "2026-09-03T00:00:00.000Z";
@@ -26,7 +32,7 @@ test("R46: a finding with no decision answers open, one dismissed at the current
   w.clock.now = "2026-09-05T00:00:00.000Z";
   w.define("proc", { contract: { within: "3 weeks" } }, { basis: "b", citation: "c" });
   const r3 = read(w);
-  assert.equal(r3.findings.find((f) => f.stage_key === "need").disposition.applies, false);
+  assert.equal(/** @type {FindingDisposition} */ (/** @type {Finding} */ (r3.findings.find((f) => f.stage_key === "need")).disposition).applies, false);
   for (const f of r3.findings) assert.equal(f.state, "open");
 });
 
@@ -40,12 +46,12 @@ test("R46 control: open_finding_count equals the count of open on every read tha
   assert.equal(r.open_finding_count, r.findings.filter((f) => f.state === "open").length);
   assert.equal(r.open_finding_count, 1);
   assert.equal(r.finding_count, 2);
-  const c = w.p.captureProgressions({ captureSha: "sa", nowMs: Date.parse("2026-12-01") });
+  const c = /** @type {CaptureProgressions} */ (w.p.captureProgressions({ captureSha: "sa", nowMs: Date.parse("2026-12-01") }));
   for (const i of c.instances) {
     assert.equal(i.open_finding_count, i.findings.filter((f) => f.state === "open").length);
     for (const f of i.findings) assert.ok(STATES.includes(f.state), f.state);
   }
-  const need = c.instances[0].findings.filter((f) => f.stage_key === "need");
+  const need = /** @type {CaptureInstance} */ (c.instances[0]).findings.filter((f) => f.stage_key === "need");
   for (const f of need) assert.equal(f.state, "deferred");
 });
 
