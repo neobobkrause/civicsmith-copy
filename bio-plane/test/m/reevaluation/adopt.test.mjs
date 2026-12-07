@@ -25,7 +25,6 @@ function versionOf(w, id, name) {
   assert.ok(typeof v === "object" && v !== null && !Array.isArray(v), `version ${name} is in the front matter`);
   return v;
 }
-/** An answer's members, to compare two answers member by member. @typedef {{readonly [member: string]: unknown}} Members */
 
 /** A question resting (leg 0) on page 2 of an older capture whose newer capture changed that page: one open notice. */
 function setup() {
@@ -87,11 +86,9 @@ test("R38: a notice on a leg of a divided question, adopted, is refused DIVIDED_
   /* relayed as basis-versions answers it, not re-coded: the same refusal the module gives the divided question itself */
   const direct = w.basisVersions.appendVersion({ target: Q, author: "member:alice", version: { name: "x", description: "a reading",
     relationship: "and", author: "member:alice" }, grounds: [], legs: [] });
-  /** @type {Members} */
-  const relayed = { ...r, notice: undefined };
-  /** @type {Members} */
+  /** @type {unknown} basis-versions' own answer, compared whole */
   const own = { ...direct, notice: undefined };
-  assert.deepEqual(relayed, own);
+  assert.deepEqual({ ...r, notice: undefined }, own);
   assert.equal(w.text(Q), textBefore, "the question's document is byte-identical");
   assert.deepEqual(w.snapshot(), before, "no version, no closing: the whole store is as it was");
   assert.deepEqual(w.r.notices({ viewer: ADMIN }).notices.map((x) => [x.notice, x.state]), [[n.notice, "open"]], "a later read lists it");
