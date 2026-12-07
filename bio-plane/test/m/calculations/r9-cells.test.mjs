@@ -9,6 +9,7 @@ import { FILE_ENGINE } from "../../../src/calculations/index.mjs";
 
 const F = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }];
 const HEADER = F.map((f) => f.name);
+/** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
 const declare = (w, source, extra = {}) => w.c.declareTable({ source, schema: { fields: F }, header: HEADER, by: V("bob"), ...extra });
 const cell = (a, v) => ({ source: { kind: "sheet-cell", cell: a }, value: v, type: "s" });

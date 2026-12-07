@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, V, R, saved } from "./fixture.mjs";
 
+/** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
 const PERIOD = { from: "2025-04-01", to: "2027-03-31" };
 const COUNT = R([{ op: "count", from: "held", as: "n" }], "n", [{ name: "held", kind: "table" }]);

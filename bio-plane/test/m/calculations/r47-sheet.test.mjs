@@ -8,6 +8,7 @@ import { seeded, V } from "./fixture.mjs";
 
 const F = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }];
 const HEADER = F.map((f) => f.name);
+/** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
 const declare = (w, source, extra = {}) => w.c.declareTable({ source, schema: { fields: F }, header: HEADER, by: V("bob"), ...extra });
 const cell = (a, v) => ({ source: { kind: "sheet-cell", cell: a }, value: v, type: "s" });
@@ -50,6 +51,7 @@ test("R47 (G182) a column of the range that no declared name covers and that hol
 
 test("R47 (G182) each money fact cites the sheet's own row (source.row), the blank row skipped over, never a position after blanks were dropped", async () => {
   const w = seeded();
+  assert.ok(w.c);
   const fields = F;
   const roles = { payer: { role: "payer", scheme: "ellery_person" }, payee: { role: "payee", scheme: "ellery_person" }, amount: { role: "amount" } };
   for (const id of ["P100", "P003", "P004", "P005", "P006"]) w.person(`Person ${id}`, id);

@@ -8,6 +8,7 @@ import { generate } from "../../sheetgen.mjs";
 
 const F = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "string" }];
 const HEADER = F.map((f) => f.name);
+/** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
 const declare = (w, source, schema = F, header = HEADER) => w.c.declareTable({ source, schema: { fields: schema }, header, by: V("bob") });
 const readRows = async (w, sha, limit = 1000) => (await w.c.readTable({ sha, viewer: V("bob"), limit })).page.rows;

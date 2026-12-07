@@ -4,11 +4,13 @@ import assert from "node:assert/strict";
 import { seeded, world, V, MACHINE, R, saved } from "./fixture.mjs";
 import { draw as gDraw, interval } from "../../../src/calc-grammar/index.mjs";
 
+/** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
 const PERIOD = { from: "2025-04-01", to: "2027-03-31" };
 
 test("R16 a unit cost is a ratio of a money fact's amount over its buys quantity, with the unit stated; budget against actuals compares an adopted total with an actual total per fiscal period (the profile's), each total within one phase and basis, the bases stated beside the result", async () => {
   const w = seeded();
+  assert.ok(w.c);
   const f = w.fact({ amount: "1200", buys: { quantity: "48", unit: "hours" } });
   const uc = await w.c.create({ question: "Cost per hour?", period: PERIOD, kind: "unit_cost", inputs: [{ name: "m", money: [f] }], by: V("bob") });
   assert.equal(uc.ok, true);
@@ -38,6 +40,7 @@ test("R16 a unit cost is a ratio of a money fact's amount over its buys quantity
 
 test("R17 a ranking orders by one stated, measured quantity and names its quantity, scope and period, cites its inputs, records its method and states what it could not count; several measures composed into one score, a judgment word, or a measure across mixed kinds of link is refused SCORE_NOT_A_FACT", async () => {
   const w = seeded();
+  assert.ok(w.c);
   const fields = [{ name: "vendor", type: "string" }, { name: "amount", type: "number", currency: "USD" }, { name: "kind", type: "string" }];
   const t = await w.table("vendor,amount,kind\nAcme,100,award\nBeta,300,award\nAcme,250,award\nGamma,x,award\n", fields);
   const rank = R([{ op: "group", from: "t", by: ["vendor"], measure: { op: "sum", field: "amount" }, as: "g" }, { op: "sort", from: "g", by: "sum", order: "desc", as: "ranked" }], "ranked");
@@ -68,6 +71,7 @@ test("R17 a ranking orders by one stated, measured quantity and names its quanti
 
 test("R18 a draw is over a frozen set (a table's sha or a frozen record set), records the seed, the set's sha and the drawn members, and reproduces exactly from them; a population estimate is answered only over a recorded draw with its exact interval, else ESTIMATE_WITHOUT_DRAW", async () => {
   const w = seeded();
+  assert.ok(w.c);
   const rows = Array.from({ length: 40 }, (_, i) => `c${i},${i % 3 === 0 ? "B" : "C"}`).join("\n");
   const t = await w.table(`contract,grade\n${rows}\n`, [{ name: "contract", type: "string" }, { name: "grade", type: "string" }]);
   assert.equal(code(w.c.draw({ set: "nope", n: 5, by: V("bob") })), "NO_SET");
@@ -103,6 +107,7 @@ test("R18 a draw is over a frozen set (a table's sha or a frozen record set), re
 
 test("R21 freezeSet freezes the ids a saved query answers for the asking member (retrieval.runSaved) as a record set with its sha, so a count over the record is a recipe over a frozen set with its denominator, reproducible from the set", async () => {
   const w = seeded();
+  assert.ok(w.c);
   const docs = Array.from({ length: 5 }, (_, i) => w.document(`contract ${i}`, { title: i < 3 ? `Numbat contract graded ${i}` : `Numbat contract ${i}` }).bundleId);
   const P = w.project("Closed", "bob");
   const hidden = w.document("closed contract", { project: P, title: "Numbat contract closed" }).bundleId;

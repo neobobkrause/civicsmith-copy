@@ -72,6 +72,7 @@ test("R49 (G182) a fiscal-year label as a period value names the year: FY 2025-2
 
 test("R49 (G182) an XLSX date serial is a date: a date-formatted cell the reader delivers (type date, the ISO value, the serial beside) is determined in a date column; a bare number in a date column stays undetermined, not read as a serial", async () => {
   const w = seeded();
+  assert.ok(w.c);
   const F = [{ name: "when", type: "date" }, { name: "amount", type: "string" }];
   const c = (a, v, extra = {}) => ({ source: { kind: "sheet-cell", cell: a }, value: v, type: "s", ...extra });
   const cells = [c("A1", "when"), c("B1", "amount"), c("A2", "2024-01-15", { type: "date", serial: "45306" }), c("B2", "5"), c("A3", "45306", { type: "number" }), c("B3", "6")];

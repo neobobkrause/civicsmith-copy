@@ -5,11 +5,13 @@ import { seeded, world, V, MACHINE, R } from "./fixture.mjs";
 import { progressionsOf } from "../../../src/progressions/index.mjs";
 import { PATTERNS, GATE_MAX_RATE } from "../../../src/calculations/index.mjs";
 
+/** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
 const PERIOD = { from: "2025-07-01", to: "2026-06-30" };
 
 test("R19 at start it registers with duties.registerOccurrenceEvidence; asked {duty, occurrence}, an accepted calculation naming that occurrence in evidences is answered as its evidence with its results and grade facts; a stale or withheld one is answered as such", async () => {
   const w = seeded();
+  assert.ok(w.c);
   const office = w.entity("Town Clerk", "office");
   const d = w.duty({ obligor: office });
   const occ = () => w.duties.occurrencesOf({ dutyId: d.dutyId, asOf: "2026-06-01T00:00:00Z", viewer: V("bob") }).occurrences[0];
@@ -110,6 +112,7 @@ function lateness(w) {
 
 test("R22 the shipped, data-defined patterns (sequence anomalies, lateness per occurrence and per meeting's posting, and patterns about an office and across proceedings) each carry a denominator and cited derivation; runPatterns evaluates them within the budget into their own result table, never onto a person or entity row, and answers {evaluated, remaining}", async () => {
   const w = seeded();
+  assert.ok(w.c);
   const L = lateness(w);
   assert.deepEqual(PATTERNS.map((p) => p.pattern), ["flow_out_of_order", "duty_lateness", "posting_lateness", "office_lateness", "proceeding_lateness"]);
   for (const p of PATTERNS) assert.ok(p.denominator && p.method && p.label && Number.isInteger(p.version), p.pattern);
@@ -158,6 +161,7 @@ test("R22 the shipped, data-defined patterns (sequence anomalies, lateness per o
 
 test("R23 a pattern's results are answered only once its gate is recorded at a false-alarm rate of at most 20% by an administrator; until then {gated: true, reason}; each result is the machine's, layer hypothesis, Noticed, switchable off per project; onPatternResult tells notice-producers once per new result; a result resting on a row the viewer may not see is withheld whole and not counted", async () => {
   const w = seeded();
+  assert.ok(w.c);
   lateness(w);
   const told = [];
   assert.equal(code(w.c.onPatternResult("", () => {})), "LISTENER_MALFORMED");

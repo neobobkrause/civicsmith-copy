@@ -15,6 +15,7 @@ const BIND = { amount: "amount", payer: "payer", payee: "payee", kind: { value: 
 
 async function setup(rows) {
   const w = seeded();
+  assert.ok(w.c);
   w.person("Pat Quill", "P001");
   w.person("Lee Quill", "P002");
   let text = "payer,payee,amount\n";

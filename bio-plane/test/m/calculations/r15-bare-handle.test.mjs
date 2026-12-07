@@ -4,12 +4,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, V, MACHINE } from "./fixture.mjs";
 
+/** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
 const FIELDS = [{ name: "site", type: "string" }];
 const CSV = `site\n${Array.from({ length: 20 }, (_, i) => `bench-${i}`).join("\n")}\n`;
 
 test("R41 a testimony stamped with the bare handle is its member's own: testify as bob, then the visit as bob (member:bob) is recorded, as alice it is refused NOT_YOUR_TESTIMONY, writing nothing", async () => {
   const w = seeded();
+  assert.ok(w.c);
   const t = await w.table(CSV, FIELDS);
   const d = w.c.draw({ set: t.sha, n: 6, seed: "bare", question: "Is the bench usable?", by: V("bob") });
   assert.equal(d.ok, true, JSON.stringify(d).slice(0, 300));

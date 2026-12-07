@@ -7,10 +7,12 @@ import { seeded, V } from "./fixture.mjs";
 const PERIOD = { from: "2026-01-01", to: "2026-12-31" };
 const FIELDS = [{ name: "dept", type: "string" }, { name: "amount", type: "number" }];
 const CSV = "dept,amount\nparks,100\nparks,50\nroads,200\nparks,25\nroads,25\n";
+/** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
 
 async function world() {
   const w = seeded();
+  assert.ok(w.c);
   const t = await w.table(CSV, FIELDS);
   const send = (kind, extra = {}) => w.c.create({ question: "How many?", period: PERIOD, kind, inputs: [{ name: "input", table: t.sha }], by: V("bob"), ...extra });
   return { w, t, send };

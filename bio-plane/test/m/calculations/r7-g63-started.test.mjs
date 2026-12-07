@@ -17,6 +17,7 @@ const ingest = (w, binding, body) => calculationsOps(w.c, url, { binding, reason
 /* a world with a table of `rows` rows and an adopted binding; the table's bytes are not at hand in memory (declared, never read) */
 async function setup(rows) {
   const w = seeded();
+  assert.ok(w.c);
   w.person("Pat Quill", "P001"); w.person("Lee Quill", "P002");
   let text = "payer,payee,amount\n";
   for (let i = 0; i < rows; i++) text += `U${String(i).padStart(6, "0")},P002,${(i % 97) + 1}\n`;

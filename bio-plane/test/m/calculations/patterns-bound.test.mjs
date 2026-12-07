@@ -7,6 +7,7 @@ const UNITS_MAX = 2000;   /* the bound the requirement figure names (G24) */
 
 async function decided(count) {
   const w = seeded();
+  assert.ok(w.c);
   const office = w.entity("Town Clerk", "office");
   for (let i = 0; i < count; i++) {
     const d = w.duty({ obligor: office, trigger: "2026-01-05", due: "2026-01-10" });
@@ -42,6 +43,7 @@ test("R22 R43 control: 1,500 decided transitions are read whole and unflagged", 
 test("R22 R43 past the bound: 2,500 open flow instances give the flow pattern's denominator capped, of_total 2,500; 1,500 are unflagged", { timeout: 300000 }, async () => {
   for (const [count, capped] of [[UNITS_MAX + 500, true], [1500, false]]) {
     const w = seeded();
+    assert.ok(w.c);
     w.progressions.feed.instances = Array.from({ length: count }, (_, i) => ({ progression_key: "contracting", entity_id: `ENT-2026-${String(i).padStart(4, "0")}`, findings: [] }));
     await w.c.runPatterns({ budgetMs: 100000 });
     const d = JSON.parse(w.rows(`SELECT denominator_json FROM calc_pattern_runs WHERE pattern='flow_out_of_order'`)[0].denominator_json);

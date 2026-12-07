@@ -7,6 +7,7 @@ import { seeded, V } from "./fixture.mjs";
 
 const F = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }];
 const HEADER = F.map((f) => f.name);
+/** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
 const rows = Array.from({ length: 40 }, (_, i) => [`PBs${String(i).padStart(4, "0")}`, "P002", String(1 + (i % 97))]);
 const text = `${[HEADER, ...rows].map((r) => r.join(",")).join("\n")}\n`;

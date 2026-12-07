@@ -9,6 +9,7 @@ import { seeded, V } from "./fixture.mjs";
 
 const F = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }];
 const HEADER = F.map((f) => f.name);
+/** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
 const data = (n) => Array.from({ length: n }, (_, i) => [`PBs${String(i).padStart(6, "0")}`, "P002", String(1 + (i % 97))]);
 const joined = (sep, rows) => rows.map((r) => r.join(sep)).join("\n") + "\n";
@@ -38,6 +39,7 @@ function captured(w, rows, { per = 7318, format = "csv", bytes = true, tag = "" 
 
 test("R44 (G101): the comma CSV of the walker's size (18,098 rows, three index blocks that repeat the header) declares 18,098 rows, none undetermined, and the sha of its tab twin", async () => {
   const w = seeded();
+  assert.ok(w.c);
   const rows = data(18098);
   const comma = await declare(w, captured(w, rows));
   assert.equal(code(comma), "ok");

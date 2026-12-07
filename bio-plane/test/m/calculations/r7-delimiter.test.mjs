@@ -8,6 +8,7 @@ import { seeded, V } from "./fixture.mjs";
 
 const F = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }];
 const HEADER = F.map((f) => f.name);
+/** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
 const data = (n) => Array.from({ length: n }, (_, i) => [`P${String(i + 1).padStart(3, "0")}`, "P002", String(10 + (i % 90))]);
 const joined = (sep, rows) => rows.map((r) => r.join(sep)).join("\n") + "\n";
@@ -24,6 +25,7 @@ test("R1 G64 control: a comma file whose first line is the declared header holds
 
 test("R1 G64: a tab-delimited source (the walker's shape, 18,098 data rows) is the 3-column table, its header dropped, the same sha as the comma file of the same rows", async () => {
   const w = seeded();
+  assert.ok(w.c);
   const rows = data(18098);
   const tab = await declare(w, joined("\t", [HEADER, ...rows]));
   assert.equal(code(tab), "ok");
@@ -42,11 +44,13 @@ test("R1 G64: a tab-delimited source (the walker's shape, 18,098 data rows) is t
 test("R1 G64: a semicolon- and a pipe-delimited source likewise; a quoted delimiter inside a cell stays in its cell", async () => {
   for (const sep of [";", "|"]) {
     const w = seeded();
+    assert.ok(w.c);
     const r = await declare(w, joined(sep, [HEADER, ...data(40)]));
     assert.equal(code(r), "ok", sep);
     assert.equal(r.rows, 40, sep);
   }
   const w = seeded();
+  assert.ok(w.c);
   const r = await declare(w, `payer\tpayee\tamount\n"Smith, J\tx"\tP002\t5\nAda\tP002\t6\n`);
   assert.equal(code(r), "ok");
   assert.equal(r.rows, 2);

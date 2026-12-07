@@ -6,6 +6,7 @@ import { evaluate, resultKey } from "../../../src/calc-grammar/index.mjs";
 import { calculationsOps, CALCULATIONS_TABLES } from "../../../src/calculations/index.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
 
+/** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
 const PERIOD = { from: "2025-07-01", to: "2026-06-30" };
 const F = [{ name: "dept", type: "string" }, { name: "amount", type: "number", currency: "USD" }];
@@ -14,6 +15,7 @@ const url = (params) => new URL(`https://plane.test/?${new URLSearchParams(param
 
 test("R24 calculationsOps publishes route arms for the ops (tabledeclare, table, calculationcreate, calculationevaluate, calculationaccept, calculation, calculationdraw and the rest), each answering what its service answers, its stamps read from the url, never the body", async () => {
   const w = seeded();
+  assert.ok(w.c);
   const source = w.csv("dept,amount\nparks,10\nroads,20\n");
   const ops = (params, body) => calculationsOps(w.c, url(params), body);
   for (const op of ["tabledeclare", "table", "tablesat", "bindingadopt", "moneyingest", "calculationcreate", "calculationevaluate", "calculationaccept",
@@ -41,6 +43,7 @@ test("R24 calculationsOps publishes route arms for the ops (tabledeclare, table,
 
 test("R25 only the evaluator computes: every stored number is calc-grammar's result over held inputs; no number is taken from a caller's field", async () => {
   const w = seeded();
+  assert.ok(w.c);
   const t = await w.table("dept,amount\nparks,10\nroads,20\n", F);
   const c = await w.c.create({ question: "Total?", period: PERIOD, kind: "total", inputs: [{ name: "t", table: t.sha }], recipe: SUM, by: V("bob"),
     results: { output: { value: "1000000", sign: "+", precision: "exact" } }, result_key: "f".repeat(64), computed: "999" });
@@ -57,6 +60,7 @@ test("R25 only the evaluator computes: every stored number is calc-grammar's res
 
 test("R26 no eval and no user code is run: a recipe outside the closed grammar is refused by calc-grammar", async () => {
   const w = seeded();
+  assert.ok(w.c);
   const t = await w.table("dept,amount\nparks,10\n", F);
   let ran = false;
   globalThis.__calcRan = () => { ran = true; };
@@ -78,6 +82,7 @@ test("R26 no eval and no user code is run: a recipe outside the closed grammar i
 
 test("R27 no outward text uses breach, violation, diverted, misused, a score's word, or (R37) nonconforming or violated: every answer, refusal and result of a full run is free of them", async () => {
   const w = seeded();
+  assert.ok(w.c);
   const out = [];
   const keep = async (p) => { const r = await p; out.push(r); return r; };
   const t = await keep(w.table("vendor,amount,kind\nAcme,100,award\nBeta,x,award\n", [{ name: "vendor", type: "string" }, { name: "amount", type: "number", currency: "USD" }, { name: "kind", type: "string" }]));
@@ -133,6 +138,7 @@ test("R28 no place is named in this module's behaviour, defaults or outward text
 
 test("R29 the table declarations (record-core): tables, bindings, calculations, draws and results export yes; pattern definitions and results export admin-only; each keyed to its project for purge", async () => {
   const w = seeded();
+  assert.ok(w.c);
   const declared = w.record.declaredTables().filter((d) => d.module === "calculations");
   assert.deepEqual(declared.map((d) => d.name), CALCULATIONS_TABLES.map((t) => t.name));
   const cls = Object.fromEntries(declared.map((d) => [d.name, d]));
