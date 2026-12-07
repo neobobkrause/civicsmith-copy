@@ -13,37 +13,77 @@ import { viewerPredicate } from "../membership/index.mjs";
 import { SELECTION_ID_CHUNK } from "./schema.mjs";
 import { say } from "./words.mjs";
 import { localize } from "../setup-words/index.mjs";
+/** @import { Retrieval, ObservationReads, Viewer, Cell } from "./index.mjs" */
+/** @import { Row, SqlValue } from "../record-core/index.mjs" */
+
+/** R35: `op=frontier`'s arguments: the level (`document`, `content`, `meaning` or `internet`), the bound, the viewer, and at the internet level the identity
+ *  the viewer acts under. @typedef {{level?: string, limit?: unknown, viewer?: Viewer, identity?: unknown}} FrontierArgs */
+/** R36–R49: one entry of a frontier's lists: a subject and what came of looking at it (or why nobody did). @typedef {{[key: string]: Cell}} FrontierEntry */
+/** R35–R50: one level's frontier: whether the level exists and was read, the bound and whether a list was cut, the subjects looked at, those nobody looked at
+ *  (and, at most levels, those a missing row cannot place), the level's tally, and the level's own members (its vocabulary, its candidates, its causes); a read
+ *  that failed says so.
+ *  @typedef {{level: string, found: boolean, built: boolean, limit: number, truncated: boolean, looked: FrontierEntry[], never_looked: FrontierEntry[], tally: {[state: string]: SqlValue | undefined}, note: string, [key: string]: Cell}} FrontierAnswer */
+
+/* A member of the observation reads, read as `this.obs.<member>` reads it: a retrieval made without them throws the
+   TypeError reading a member of null throws. */
+/** @param {ObservationReads | null} o @param {string} member @returns {ObservationReads} */
+const observed = (o, member) => {
+  if (o === null) throw new TypeError(`Cannot read properties of null (reading '${member}')`);
+  return o;
+};
+/** A row's `governed` flag, as `v === 1 || v === true` reads it. @param {unknown} v @returns {boolean} */
+const governedOf = (v) => v === 1 || v === true;
+/** A vocabulary's words for one key, as `words[key]` reads it. @param {{readonly [key: string]: string}} words @param {string} key */
+const wordOf = (words, key) => words[key];
+/* What a caught failure says: its `message` where it has one, as `e && e.message` reads it. */
+/** @param {unknown} e @returns {unknown} */
+const messageOf = (e) => (e && (typeof e === "object" || typeof e === "function") && "message" in e ? e.message : undefined);
 
 /* R35: the bound, published on every answer including the empty one (REC-70, REC-30). */
+/** @type {number} */
 export const FRONTIER_LIMIT_DEFAULT = 200;
+/** @type {number} */
 export const FRONTIER_LIMIT_MAX = 2000;
 
 /* `#internet`'s note (R48). */
+/** @type {string} */
 export const FRONTIER_INTERNET_NOTE = localize("retrieval.frontier.internet_note", "the internet level's frontier reads a member's LEADS (section 4.5): the latest look per subject over the looks at leads THIS VIEWER MAY READ, and each lead nobody has followed. Visibility is the lead's own rule — its author, the joined participants of a project it was shared to, a machine key only within a member's minted scope — applied to the looks BEFORE they are grouped, so every list, date, count and cause here is computed from what you may read and nothing else: a lead outside your reach moves none of them. `tally` is therefore scoped to you (`tally_scope`), unlike the other three levels. An empty answer carries `empty` with its cause, because an empty frontier and one that looked and found nothing are different facts. `not_read` names what else sits at this level and is not in this read. A lead is never evidence");
 
 export class Frontier {
+  /** @param {Retrieval} r the retrieval whose reads and observation reads the frontier reads */
   constructor(r) { this.r = r; }
+  /** @type {Retrieval} */ r;
 
+  /** The observation reads (observation-log's services and vocabulary). @returns {ObservationReads | null} */
   get obs() { return this.r.observation; }
+  /** @param {string} member */
+  #o(member) { return observed(this.obs, member); }
+  /** @param {string} q @param {...unknown} a @returns {Row[]} */
   #rows(q, ...a) { return this.r.rowsOf(q, ...a); }
+  /** @param {string} q @param {...unknown} a @returns {Row | null} */
   #one(q, ...a) { return this.r.oneOf(q, ...a); }
 
   /** R41, R43, R46, R48: the two fields that put §5.1's undetermined set ON THE ROW, through observation-log's one
    *  rule (R11). The subject kind is passed in and never guessed; an undeclared kind publishes `evidence_one_sided:
-   *  true`, the weaker statement, and `causesNotRuledOut` then names every cause (REC-107). */
+   *  true`, the weaker statement, and `causesNotRuledOut` then names every cause (REC-107).
+   *  @param {{readonly [kind: string]: boolean}} sidedness @param {string} subjectKind @param {string} missingCause
+   *  @returns {{evidence_one_sided: boolean, not_ruled_out: string[]}} */
   #causeSet(sidedness, subjectKind, missingCause) {
     const oneSided = !(sidedness && Object.prototype.hasOwnProperty.call(sidedness, subjectKind)
       && sidedness[subjectKind] === false);
     /* The sidedness published and the sidedness the causes are read under are one value, never two. */
     return { evidence_one_sided: oneSided,
-             not_ruled_out: this.obs.causesNotRuledOut(missingCause, { evidenceOneSided: oneSided }) };
+             not_ruled_out: this.#o("causesNotRuledOut").causesNotRuledOut(missingCause, { evidenceOneSided: oneSided }) };
   }
 
   /** R37 — REC-174: THE ONE EXHAUSTION TEST, for every bounded fetch a frontier arm gates or splits before it cuts.
    *  `read(limit)` runs the bounded statement AT the limit given here, so the limit fetched and the limit tested are one
    *  value. `full` is the claim D-389 wrote: a fetch that came back FULL did not exhaust its supply, so rows beyond it
    *  were never fetched and their visibility is unknown. IT LEAKS NOTHING: on a full fetch every viewer reads the same
-   *  bit, and no count of what the gate withheld is returned. */
+   *  bit, and no count of what the gate withheld is returned.
+   *  @template T
+   *  @param {number} limit @param {(n: number) => T[]} read @param {((r: T) => boolean) | null} [gate]
+   *  @returns {{rows: T[], full: boolean}} */
   #fetch(limit, read, gate = null) {
     const raw = read(limit);
     return { rows: gate ? raw.filter(gate) : raw, full: raw.length === limit };
@@ -51,7 +91,9 @@ export class Frontier {
 
   /** D-389 (R37) — THE ONE OVER-FETCH THE THREE BUNDLE ARMS SHARE: the row-whole fence drops rows BEFORE the cut
    *  (REC-109), so each arm fetches `(cap + 1) × 2` raw rows (`× 3` at meaning) and cuts the gated list at `cap`;
-   *  `truncated` is the gated list exceeding `cap` OR the supply coming back full. */
+   *  `truncated` is the gated list exceeding `cap` OR the supply coming back full.
+   *  @param {(n: number) => Row[]} read @param {number} cap @param {number} limit @param {(r: Row) => boolean} gate
+   *  @returns {{page: Row[], truncated: boolean}} */
   #page(read, cap, limit, gate) {
     const { rows: gated, full } = this.#fetch(limit, read, gate);
     return { page: gated.slice(0, cap), truncated: gated.length > cap || full };
@@ -59,18 +101,21 @@ export class Frontier {
 
   /** R39: the level's tally, rows per state over the WHOLE level, naming nothing, less the run rows the viewer may not
    *  see (D-486, `retrieval.hiddenRunTail`). */
+  /** @param {string} level @param {Viewer} viewer @returns {{[state: string]: SqlValue | undefined}} */
   #tally(level, viewer) {
     const tail = this.r.hiddenRunTail(viewer);
+    /** @type {{[state: string]: SqlValue | undefined}} */
     const out = {};
     for (const row of this.#rows(
       `SELECT state, COUNT(*) n FROM observation_log WHERE level = ?${tail.sql} GROUP BY state`, level, ...tail.args))
-      out[row.state] = row.n;
+      out[String(row.state)] = row.n;
     return out;
   }
 
   /** op=frontier (R35) — WHAT HAVE WE LOOKED FOR AT THIS LEVEL, AND WHAT CAME OF IT. §6's first reader: the candidate
    *  list for FETCH / EXTRACT / DERIVE. Each level is its own method, because the four answer different shapes and one
-   *  method computing them all would be four readers wearing one name. Never throws. */
+   *  method computing them all would be four readers wearing one name. Never throws.
+   *  @param {FrontierArgs} [args] @returns {FrontierAnswer} */
   read({ level = "document", limit = null, viewer = null, identity = null } = {}) {
     const cap = Math.max(1, Math.min(Math.floor(Number(limit) || FRONTIER_LIMIT_DEFAULT), FRONTIER_LIMIT_MAX));
     try {
@@ -82,7 +127,7 @@ export class Frontier {
       /* R35: never throws. A read that failed says so, and says it is not an empty frontier. */
       return { level, found: true, built: true, limit: cap, truncated: true, looked: [], never_looked: [],
                never_looked_count: 0, tally: {}, failed: true,
-               note: say("retrieval.note.read_level_failed", { level, e: e && e.message ? e.message : String(e) }) };
+               note: say("retrieval.note.read_level_failed", { level, e: ((m) => (m ? m : String(e)))(messageOf(e)) }) };
     }
     return { level, found: false, built: false, limit: cap, truncated: false,
              looked: [], never_looked: [], tally: {},
@@ -97,13 +142,15 @@ export class Frontier {
    *  published only when every bundle it names is one this viewer may see, and a referent this record cannot attribute
    *  withholds the row. THE NEVER-LOOKED PARTITION TAKES THE SAME PREDICATE: a deferred link's `source_capture` IS a
    *  document this record holds, so the row is synthesised into the shape the fence already judges. */
+  /** @param {number} cap @param {Viewer} viewer @returns {FrontierAnswer} */
   #document(cap, viewer) {
-    const seenRow = (row) => this.obs.rowVisible(row, viewer);
-    const latest = this.#page((n) => this.obs.latest("document", { limit: n, subjectKind: "address" }),
+    /** @param {Row} row */
+    const seenRow = (row) => this.#o("rowVisible").rowVisible(row, viewer);
+    const latest = this.#page((n) => this.#o("latest").latest("document", { limit: n, subjectKind: "address" }),
                               cap, (cap + 1) * 2, seenRow);
     const looked = latest.page.map((r) => ({
       subject: r.subject, subject_kind: r.subject_kind, state: r.state,
-      governed: r.governed === 1 || r.governed === true, condition: r.condition,
+      governed: governedOf(r.governed), condition: r.condition,
       authority_kind: r.authority_kind, authority: r.authority,
       actor_class: r.actor_class, result_kind: r.result_kind,
       /* §7: a `result_ref` to a PURGED capture is ANNOTATED at read time and NEVER rewritten (R40). */
@@ -112,7 +159,7 @@ export class Frontier {
         ? !this.#one(`SELECT 1 x FROM register WHERE capture_sha = ?`, r.result_ref)
         : null,
       detail: r.detail, at: r.at,
-      ...this.obs.verification("document", r.subject_kind, r.subject),
+      ...this.#o("verification").verification("document", r.subject_kind, r.subject),
     }));
     /* R40: the `deferred` partition AND NOT EVERY LINK, which is §5's own word: `deferred` is precisely *"URLs
        discovered inside documents and NOT FETCHED"*; an `anchor` we already hold is not a never-looked subject, and a
@@ -129,16 +176,16 @@ export class Frontier {
         GROUP BY l.address_norm
         ORDER BY l.address_norm
         LIMIT ?`, n),
-      (r) => seenRow({ result_kind: "capture", result_ref: r.from_document, authority: null, authority_kind: null }));
+      (r) => seenRow({ result_kind: "capture", result_ref: r.from_document ?? null, authority: null, authority_kind: null }));
     /* R41 — §5.1's ORDER AT THIS LEVEL TOO. An address this record holds a capture of (provenance's
        `captured_locators`) was fetched before the log carried the level: `pre_log`, never nobody-looked. Otherwise the
        missing-row rule (observation-log R11) against the level's earliest row, the address entering when a document we
        hold was first seen linking to it. Only `never_looked` is the positive statement. */
-    const firstAt = this.obs.firstRowAt("document");
-    const sided = this.obs.vocabulary.DOCUMENT_EVIDENCE_IS_ONE_SIDED;
+    const firstAt = this.#o("firstRowAt").firstRowAt("document");
+    const sided = this.#o("vocabulary").vocabulary.DOCUMENT_EVIDENCE_IS_ONE_SIDED;
     const missing = supply.rows.map((r) => {
       const held = !!this.#one(`SELECT 1 x FROM captured_locators WHERE address_norm = ? LIMIT 1`, r.subject);
-      const cause = this.obs.missingCause({ hasArtifact: held, registeredAt: r.entered, firstRowAt: firstAt });
+      const cause = this.#o("missingCause").missingCause({ hasArtifact: held, registeredAt: r.entered, firstRowAt: firstAt });
       return { subject: r.subject, from_document: r.from_document, missing_cause: cause,
                ...this.#causeSet(sided, "address", cause) };
     });
@@ -182,10 +229,13 @@ export class Frontier {
    *  obligations, its R38, consumed and never re-derived). R42: a capture's entry is its latest `extract` row, read BY
    *  AUTHORITY, as `contentAxis` reads it, so a later writer of a `derive` row alone cannot turn the frontier's content
    *  state into the index state. R38: a capture appears only when a bundle holds it and the viewer may see that bundle. */
+  /** @param {number} cap @param {Viewer} viewer @returns {FrontierAnswer} */
   #content(cap, viewer) {
-    const V = this.obs.vocabulary;
+    const V = this.#o("vocabulary").vocabulary;
     const visible = this.r.sight(viewer);
-    const owners = new Map();
+    /** @type {Map<unknown, SqlValue | undefined | null>} */
+    const owners = new Map([]);
+    /** @param {unknown} sha */
     const seen = (sha) => {
       if (!owners.has(sha)) {
         const o = this.#one(`SELECT bundle_id FROM register WHERE capture_sha = ? LIMIT 1`, sha);
@@ -212,8 +262,9 @@ export class Frontier {
     /* REC-91 — THE INDEX STATE FOR THE PUBLISHED CUT IN ONE SET-BASED READ, never one per row; CHUNKED (D-390) under
        workerd's ~100-variable ceiling. The LATEST `derive` row per subject. */
     const pageCut = latest.page;
-    const indexState = new Map();
-    const subjects = [...new Set(pageCut.map((r) => r.subject).filter((v) => typeof v === "string" && v))];
+    /** @type {Map<unknown, {state: SqlValue | undefined, bound: SqlValue | undefined, detail: SqlValue | undefined}>} */
+    const indexState = new Map([]);
+    const subjects = [...new Set(pageCut.flatMap((r) => (typeof r.subject === "string" && r.subject ? [r.subject] : [])))];
     for (let i = 0; i < subjects.length; i += SELECTION_ID_CHUNK) {
       const part = subjects.slice(i, i + SELECTION_ID_CHUNK);
       for (const r of this.#rows(
@@ -224,12 +275,13 @@ export class Frontier {
                          GROUP BY subject)`, ...part))
         indexState.set(r.subject, { state: r.state, bound: r.bound, detail: r.detail });
     }
-    const drifted = new Map();
+    /** @type {Map<unknown, SqlValue | undefined | null>} */
+    const drifted = new Map([]);
     for (const o of (Array.isArray(drift) ? drift : []))
       if (o && o.capture_sha) drifted.set(o.capture_sha, o.superseded_calibration || null);
     const looked = pageCut.map((r) => {
       const ix = indexState.get(r.subject) || null;
-      const axis = this.obs.contentAxisFor({
+      const axis = this.#o("contentAxisFor").contentAxisFor({
         observed: r.state, unitIndex: true,
         unitsComplete: ix ? ix.state === "PRESENT" : null,
         indexObserved: ix ? ix.state : null,
@@ -237,11 +289,11 @@ export class Frontier {
         reason: r.condition || r.detail || null,
       });
       /* THE PROPERTY, NOT A LIST: a definitive PRESENT is what the fleet can already do; anything else is below it. */
-      const belowFleet = !V.DEFINITIVE_STATES.has(r.state);
+      const belowFleet = !(typeof r.state === "string" && V.DEFINITIVE_STATES.has(r.state));
       const calDrift = drifted.has(r.subject);
       return {
         subject: r.subject, subject_kind: r.subject_kind, state: r.state,
-        governed: r.governed === 1 || r.governed === true, condition: r.condition,
+        governed: governedOf(r.governed), condition: r.condition,
         authority_kind: r.authority_kind, authority: r.authority,
         actor_class: r.actor_class, result_kind: r.result_kind, result_ref: r.result_ref,
         detail: r.detail, at: r.at,
@@ -251,14 +303,14 @@ export class Frontier {
         calibration_drifted: calDrift,
         calibration_id: calDrift ? drifted.get(r.subject) : null,
         recandidate: belowFleet || calDrift,
-        ...this.obs.verification("content", r.subject_kind, r.subject),
+        ...this.#o("verification").verification("content", r.subject_kind, r.subject),
       };
     });
     /* R43 — THE CAPTURES THE REGISTER HOLDS WITH NO CONTENT-LEVEL ROW, one supply, gated, then split by §5.1's cause
        (observation-log R11): only `never_looked` is NEVER_LOOKED; every other cause is named in `missing_unexplained`.
        The level's evidence is `readings`, which holds a row for every capture the extractor ran over, whatever it
        produced (two-sided). */
-    const firstAt = this.obs.firstRowAt("content");
+    const firstAt = this.#o("firstRowAt").firstRowAt("content");
     const missingFetch = this.#fetch((cap + 1) * 2, (n) => this.#rows(
       `SELECT DISTINCT g.capture_sha AS subject, g.bundle_id AS bundle_id, g.registered AS registered
          FROM register g
@@ -267,8 +319,8 @@ export class Frontier {
                              AND o.subject = g.capture_sha)
         ORDER BY g.capture_sha
         LIMIT ?`, n), (r) => visible(r.bundle_id));
-    const missing = missingFetch.rows.map((r) => ({ ...r,
-      missing_cause: this.obs.missingCause({
+    const missing = missingFetch.rows.map(/** @returns {{readonly [column: string]: SqlValue | undefined, missing_cause: string}} */ (r) => ({ ...r,
+      missing_cause: this.#o("missingCause").missingCause({
         hasArtifact: !!this.#one(`SELECT 1 x FROM readings WHERE capture_sha = ?`, r.subject),
         registeredAt: r.registered, firstRowAt: firstAt }) }));
     const never = missing.filter((r) => r.missing_cause === "never_looked");
@@ -286,7 +338,7 @@ export class Frontier {
       never_looked_count: never.slice(0, cap).length,
       missing_unexplained: unexplained.slice(0, cap).map((r) => ({
         subject: r.subject, missing_cause: r.missing_cause,
-        why: V.MISSING_ROW_CAUSES[r.missing_cause],
+        why: wordOf(V.MISSING_ROW_CAUSES, r.missing_cause),
         ...this.#causeSet(sided, "capture", r.missing_cause) })),
       missing_unexplained_count: unexplained.slice(0, cap).length,
       missing_causes: V.MISSING_ROW_CAUSES,
@@ -331,17 +383,20 @@ export class Frontier {
    *  R50: an absent or unrecognised viewer sees NO row at all, entities included; and a row whose authority is a run
    *  appears only when the viewer may read that run (observation-log's fence, R13, which delegates to the run's own
    *  gate). */
+  /** @param {number} cap @param {Viewer} viewer @returns {FrontierAnswer} */
   #meaning(cap, viewer) {
-    const V = this.obs.vocabulary;
+    const V = this.#o("vocabulary").vocabulary;
     const visible = this.r.sight(viewer);
     const recognised = viewerPredicate(viewer).scope !== "DENY";
+    /** @param {unknown} sha */
     const captureSeen = (sha) => {
       const o = this.#one(`SELECT bundle_id FROM register WHERE capture_sha = ? LIMIT 1`, sha);
       return o ? visible(o.bundle_id) : false;
     };
+    /** @param {Row} r */
     const runSeen = (r) => r.authority_kind !== "run" || !r.authority
-      || this.obs.rowVisible({ authority_kind: "run", authority: r.authority, result_kind: null, result_ref: null }, viewer);
-    const latest = this.#page((n) => this.obs.latest("meaning", { limit: n }), cap, (cap + 1) * 3, (r) => {
+      || this.#o("rowVisible").rowVisible({ authority_kind: "run", authority: r.authority, result_kind: null, result_ref: null }, viewer);
+    const latest = this.#page((n) => this.#o("latest").latest("meaning", { limit: n }), cap, (cap + 1) * 3, (r) => {
       if (!recognised) return false;
       if (!runSeen(r)) return false;
       if (r.subject_kind === "capture") return captureSeen(r.subject);
@@ -350,13 +405,13 @@ export class Frontier {
     });
     const looked = latest.page.map((r) => ({
       subject: r.subject, subject_kind: r.subject_kind, state: r.state,
-      governed: r.governed === 1 || r.governed === true, condition: r.condition,
+      governed: governedOf(r.governed), condition: r.condition,
       authority_kind: r.authority_kind, authority: r.authority,
       actor_class: r.actor_class, result_kind: r.result_kind, result_ref: r.result_ref,
       detail: r.detail, at: r.at,
       /* THE FACT THIS LEVEL WAS WRITTEN FOR: this look RAN and produced nothing. */
       ran_and_found_nothing: r.state === "LOOKED_ABSENT",
-      ...this.obs.verification("meaning", r.subject_kind, r.subject),
+      ...this.#o("verification").verification("meaning", r.subject_kind, r.subject),
     }));
     /* R46 — THE SUBJECTS THAT EXIST AND HAVE NO ROW, one supply per kind, each carrying the instant §5.1's cause is
        decided on, then split by cause (observation-log's rule for this level, K80). A REFERENCE'S "ENTERED" INSTANT IS
@@ -389,23 +444,28 @@ export class Frontier {
                              AND o.subject = e.entity_id)
         ORDER BY e.entity_id
         LIMIT ?`, n), () => recognised);
+    /** @type {{subject: SqlValue | undefined, subject_kind: string, missing_cause: string}[]} */
     const missing = [];
-    for (const [kind, f] of [["capture", captureFetch], ["reference", referenceFetch], ["entity", entityFetch]])
+    /** @type {[string, {rows: Row[]}][]} */
+    const fetches = [["capture", captureFetch], ["reference", referenceFetch], ["entity", entityFetch]];
+    for (const [kind, f] of fetches)
       for (const r of f.rows)
         missing.push({ subject: r.subject, subject_kind: kind,
-                       missing_cause: this.obs.missingMeaningCause(kind, r.subject, r.entered) });
+                       missing_cause: this.#o("missingMeaningCause").missingMeaningCause(kind, r.subject, r.entered) });
     const never = missing.filter((r) => r.missing_cause === "never_looked");
     const unexplained = missing.filter((r) => r.missing_cause !== "never_looked");
     const sided = V.MEANING_EVIDENCE_IS_ONE_SIDED;
     const tally = this.#tally("meaning", viewer);
     /* THE COUNTS BY SUBJECT KIND, a projection of `looked` and never a second read (so it moves with the viewer and the
        bound by construction, and is not part of the tally's ruling). */
+    /** @type {{[kind: string]: {looked: number, ran_and_found_nothing: number}}} */
     const by_subject_kind = {};
     for (const r of looked) {
-      const k = r.subject_kind || "unstated";
-      by_subject_kind[k] = by_subject_kind[k] || { looked: 0, ran_and_found_nothing: 0 };
-      by_subject_kind[k].looked += 1;
-      if (r.ran_and_found_nothing) by_subject_kind[k].ran_and_found_nothing += 1;
+      const k = String(r.subject_kind || "unstated");
+      const counted = by_subject_kind[k] || { looked: 0, ran_and_found_nothing: 0 };
+      by_subject_kind[k] = counted;
+      counted.looked += 1;
+      if (r.ran_and_found_nothing) counted.ran_and_found_nothing += 1;
     }
     return {
       level: "meaning", found: true, built: true, limit: cap,
@@ -416,7 +476,7 @@ export class Frontier {
       never_looked_count: never.slice(0, cap).length,
       missing_unexplained: unexplained.slice(0, cap).map((r) => ({
         subject: r.subject, subject_kind: r.subject_kind, missing_cause: r.missing_cause,
-        why: V.MEANING_MISSING_ROW_CAUSES[r.missing_cause],
+        why: wordOf(V.MEANING_MISSING_ROW_CAUSES, r.missing_cause),
         ...this.#causeSet(sided, r.subject_kind, r.missing_cause) })),
       missing_unexplained_count: unexplained.slice(0, cap).length,
       missing_causes: V.MEANING_MISSING_ROW_CAUSES,
@@ -446,10 +506,11 @@ export class Frontier {
    *  CAUSE IN THIS ANSWER IS A FUNCTION OF THE ROWS THIS VIEWER MAY READ AND NOTHING ELSE; the tally is therefore scoped
    *  to the viewer (`tally_scope`), departing from REC-110 on purpose (BOB #14: a lead's existence is not disclosed to
    *  anyone outside its reach). NEVER_LOOKED HERE IS A LEAD NOBODY HAS FOLLOWED (R48). */
+  /** @param {number} cap @param {Viewer} viewer @param {unknown} identity @returns {FrontierAnswer} */
   #internet(cap, viewer, identity) {
-    const V = this.obs.vocabulary;
+    const V = this.#o("vocabulary").vocabulary;
     const who = this.r.membership.positionalMember(viewer, identity);
-    const reach = who == null ? null : this.obs.leadReach(viewer, identity);
+    const reach = who == null ? null : this.#o("leadReach").leadReach(viewer, identity);
     const notRead = [
       { subject_kind: "unstated", authority_kind: "run",
         why: localize("retrieval.frontier.run_searches_not_read", "an investigative run's open-internet searches are folded run-log rows whose subject kind was never recorded; they are read per run through op=airunlog, which gates each on the run's context. This read does not include them, and says nothing about whether any exist") },
@@ -465,8 +526,9 @@ export class Frontier {
                    /* R49 (D-682): what each state means, in a member's words, and which a look may record — on every
                       answer, the empty one included. */
                    vocabulary: V.LEAD_VOCABULARY };
+    /** @param {string} cause */
     const empty = (cause) => ({ level: "internet", partition: "description", cause,
-                                says: V.INTERNET_FRONTIER_EMPTY_CAUSES[cause] });
+                                says: wordOf(V.INTERNET_FRONTIER_EMPTY_CAUSES, cause) });
     if (!reach)
       return { ...base, truncated: false, looked: [], never_looked: [], never_looked_count: 0, tally: {},
                empty: empty("no_member"), note: FRONTIER_INTERNET_NOTE };
@@ -495,14 +557,14 @@ export class Frontier {
     const looked = page.slice(0, cap).map((r) => {
       /* A REFERENT THIS VIEWER CANNOT READ IS NOT PUBLISHED; THE ROW IS — `leadRead`'s rule exactly (observation-log
          R18), through the same helper. */
-      const refSeen = !r.result_kind || this.obs.leadReferentVisible(r.result_kind, r.result_ref, viewer);
+      const refSeen = !r.result_kind || this.#o("leadReferentVisible").leadReferentVisible(r.result_kind, r.result_ref, viewer);
       return {
         subject: r.subject, subject_kind: r.subject_kind, state: r.state,
-        governed: r.governed === 1 || r.governed === true, condition: r.condition,
+        governed: governedOf(r.governed), condition: r.condition,
         authority_kind: r.authority_kind, authority: r.authority, lead: r.authority,
         actor_class: r.actor_class,
         result_kind: refSeen ? r.result_kind : null, result_ref: refSeen ? r.result_ref : null,
-        coverage: this.obs.observationCoverage({ state: r.state, resultRef: r.result_ref }),
+        coverage: this.#o("observationCoverage").observationCoverage({ state: r.state, resultRef: r.result_ref }),
         found_nothing: r.state === "LOOKED_ABSENT",
         detail: r.detail, at: r.at,
         last_verified: r.last_verified ?? null, unreachable_since: r.unreachable_since ?? null,
@@ -520,9 +582,10 @@ export class Frontier {
       lead: r.lead, subject: r.subject, subject_kind: "description", at: r.at,
       missing_cause: "never_looked",
       ...this.#causeSet(V.INTERNET_EVIDENCE_IS_ONE_SIDED, "description", "never_looked") }));
+    /** @type {{[state: string]: SqlValue | undefined}} */
     const tally = {};
     for (const row of this.#rows(`${W} SELECT state, COUNT(*) AS n FROM v GROUP BY state`, ...reach.args))
-      tally[row.state] = row.n;
+      tally[String(row.state)] = row.n;
     /* THE CAUSE LADDER, over the visible sets only: `no_leads_visible` reads the same whether or not leads exist beyond
        this viewer's reach. */
     const cause = looked.length ? null : neverOut.length ? "never_followed" : "no_leads_visible";

@@ -21,9 +21,33 @@ import { CONTENT_SCHEMA } from "../../../src/content/index.mjs";
 import { ENTITIES_SCHEMA } from "../../../src/entities/index.mjs";
 import * as OL from "../../../src/observation-log/index.mjs";
 import { retrievalOf, observationOf } from "../../../src/retrieval/index.mjs";
+/** @import { Extraction } from "../../../src/extraction/index.mjs" */
+/** @import { SqlHandle, SqlRow, SqlValue } from "../../../src/membership/index.mjs" */
+/** @import { RetrievalDeps, DriftEntries } from "../../../src/retrieval/index.mjs" */
 
+/** A value the store double binds (a flag is bound as 0/1, an absent value as null). @typedef {string | number | bigint | null | Uint8Array} Binding */
+/** The store double: the database itself, its `sql` handle (answering a cursor, as workerd's does), and `transactionSync`.
+ *  @typedef {{db: DatabaseSync, sql: SqlHandle, transactionSync: <T>(fn: () => T) => T}} TestStorage */
+/** A capture as `cap` makes it. @typedef {{path: string, text: string, sha: string}} Capture */
+/** A file a promotion carries. @typedef {{path: string, text: string}} TestFile */
+/** One observation row as `observe` writes it; an absent column is null (`at` the fixture's instant, `actor_class` `plane`).
+ *  @typedef {{at?: string, actor_class?: string, actor?: string | null, authority_kind: string, authority?: string | null, level: string,
+ *             subject_kind: string, subject?: string | null, state: string, governed?: boolean, condition?: string | null,
+ *             bound?: string | null, result_kind?: string | null, result_ref?: string | null, detail?: string | null}} Observed */
+/** A unit's extent, as `unit` writes it. @typedef {{kind: string, [key: string]: unknown}} UnitExtent */
+
+/** @param {string | Uint8Array} s @returns {string} */
 export const sha = (s) => createHash("sha256").update(typeof s === "string" ? Buffer.from(s, "utf8") : s).digest("hex");
-const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/** A value bound as the double binds it: undefined is null, a boolean 1 or 0, every other binding as it is (node:sqlite
+ *  refuses any other value, and so does this).
+ *  @param {unknown} v @returns {Binding} */
+const bind = (v) => {
+  if (v === undefined || v === null) return null;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (typeof v === "string" || typeof v === "number" || typeof v === "bigint" || v instanceof Uint8Array) return v;
+  throw new TypeError(`not a bindable value: ${typeof v}`);
+};
+/** @param {string} id @returns {string} */
 export const V = (id) => `member:${id}`;
 export const MACHINE = "class:member";
 
@@ -33,10 +57,16 @@ export const MACHINE = "class:member";
    a cursor or writes a long pattern fails here as it would in the Durable Object (K316). */
 export const WORKERD_PATTERN_CAP = 50;
 export const PLANE_VARIABLE_CEILING = 100;
+/** @param {SqlRow[]} rows @returns {Iterable<SqlRow, undefined, undefined>} */
 function cursor(rows) {
   let i = 0;
   const c = {
-    next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; },
+    /** @returns {IteratorResult<SqlRow, undefined>} */
+    next() {
+      if (i >= rows.length) return { done: true, value: undefined };
+      const value = rows[i++];
+      return value === undefined ? { done: true, value: undefined } : { done: false, value };
+    },
     [Symbol.iterator]() { return c; },
     toArray() { const out = rows.slice(i); i = rows.length; return out; },
     one() {
@@ -48,22 +78,28 @@ function cursor(rows) {
   return c;
 }
 
+/** @returns {TestStorage} */
 export function storage() {
-  /* D-36: the plane binds at most 100 variables a statement; this database refuses more, as query-language's does. */
-  const db = new DatabaseSync(":memory:", { limits: { variableNumber: PLANE_VARIABLE_CEILING } });
+  /* D-36: the plane binds at most 100 variables a statement; this database refuses more, as query-language's does.
+     (`open: true` is node:sqlite's default, written so the options name one the host's description states.) */
+  const options = { open: true, limits: { variableNumber: PLANE_VARIABLE_CEILING } };
+  const db = new DatabaseSync(":memory:", options);
   let n = 0;
+  /** @type {SqlHandle} */
   const sql = {
+    /** @param {string} q @param {...unknown} args */
     exec(q, ...args) {
-      const literal = [...q.matchAll(/\b(?:GLOB|LIKE)\s+'((?:[^']|'')*)'/gi)].map((m) => m[1].replace(/''/g, "'"));
-      const bound = /\b(?:GLOB|LIKE)\s+\?|\b(?:glob|like)\s*\(/i.test(q) ? args.filter((a) => typeof a === "string") : [];
+      const literal = [...q.matchAll(/\b(?:GLOB|LIKE)\s+'((?:[^']|'')*)'/gi)].map((m) => String(m[1]).replace(/''/g, "'"));
+      const bound = /\b(?:GLOB|LIKE)\s+\?|\b(?:glob|like)\s*\(/i.test(q) ? args.flatMap((a) => (typeof a === "string" ? [a] : [])) : [];
       if ([...literal, ...bound].some((p) => Buffer.byteLength(p) > WORKERD_PATTERN_CAP))
         throw new Error("LIKE or GLOB pattern too complex");
       const st = db.prepare(q);
-      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []));
+      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => /** @type {SqlRow} */ ({ ...r })) : (st.run(...args.map(bind)), []));
     },
   };
   return {
     db, sql,
+    /** @template T @param {() => T} fn @returns {T} */
     transactionSync(fn) {
       const sp = `sp${n++}`;
       db.exec(`SAVEPOINT ${sp}`);
@@ -73,6 +109,7 @@ export function storage() {
   };
 }
 
+/** @param {DatabaseSync} db @param {string} text */
 const run = (db, text) => {
   const bare = text.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   db.exec(bare);
@@ -105,21 +142,26 @@ export const VOCAB = Object.freeze({
 
 export const T0 = "2026-09-27T00:00:00Z";
 
+/** @param {unknown} v @returns {v is {readonly [key: string]: unknown}} any object, as `v && typeof v === "object"` reads it */
+const isFields = (v) => !!v && typeof v === "object";
+/** @param {{readonly [field: string]: unknown}} fields @param {string} [body] @returns {string} */
 export function md(fields, body = "\n## Summary\n\nA document.\n") {
   const lines = ["---"];
   for (const [k, v] of Object.entries(fields)) {
     if (v === undefined) continue;
-    if (v && typeof v === "object") { lines.push(`${k}:`); for (const [a, b] of Object.entries(v)) lines.push(`  ${a}: ${JSON.stringify(b)}`); continue; }
+    if (isFields(v)) { lines.push(`${k}:`); for (const [a, b] of Object.entries(v)) lines.push(`  ${a}: ${JSON.stringify(b)}`); continue; }
     lines.push(`${k}: ${v === null ? "null" : typeof v === "string" && /[:#"'\[\]{}]/.test(v) ? JSON.stringify(v) : v}`);
   }
   lines.push("---", body);
   return lines.join("\n");
 }
 
+/** @param {string} id @param {{readonly [field: string]: unknown}} [extra] @returns {string} */
 export const infoMd = (id, extra = {}) => md({ id, object_type: "information", schema: "information@1", title: `Document ${id}`,
   current_state: "collected", prior_state: null, created: T0, last_updated: T0, group: "test-group",
   criticality: "supporting", ...extra });
 
+/** @param {{path: string, text: string, sha: string}} c */
 export function provDoc(c) {
   return { file: c.path, locator: `https://example.org/${c.path}`, retrieved: T0, authority: "the publisher",
            authority_state: "determined", authority_basis: "named on the document",
@@ -130,7 +172,9 @@ export function provDoc(c) {
 
 /** A world: the storage, the real record-core, membership, promotion, provenance and provenance-routes (which owns
  *  `provenance_route_marks`, its R8, R12), the test's extraction and
- *  observation providers, and `retrieval` over them. `members` are enrolled active; `admins` too, as administrators. */
+ *  observation providers, and `retrieval` over them. `members` are enrolled active; `admins` too, as administrators.
+ *  @param {{members?: string[], admins?: string[], now?: number, deps?: RetrievalDeps,
+ *           before?: ((w: {readonly st: TestStorage, readonly [member: string]: unknown}) => void) | null}} [options] */
 export function world({ members = ["ann", "vera"], admins = [], now = Date.parse("2026-09-27T03:00:00Z"), deps = {},
                          before = null } = {}) {
   const st = storage();
@@ -176,29 +220,45 @@ export function world({ members = ["ann", "vera"], admins = [], now = Date.parse
     st.sql.exec(`INSERT INTO members (member_id, cover, handle, role, status, capabilities, created, updated)
                  VALUES (?,?,?,?, 'active', ?, ?, ?)`,
       m, `cover ${m}`, m, admins.includes(m) ? "admin" : "member", JSON.stringify(["contribute", "create_projects"]), T0, T0);
-  const w = { st, host, record, membership, promotion, prov, routes, clock, runs: {}, drift: [],
-              extraction: { driftFor: () => w.drift,
-                            /* R108: the real extraction's own `progressOf`, over this store (made when first asked) */
-                            progressOf: (shas) => (w.realExtraction ??= extractionOf(host, { record, membership })).progressOf(shas) } };
+  /** @type {Extraction | undefined} the real extraction, made when first asked */
+  let realExtraction;
+  /** @type {{[run: string]: string[]}} the runs each viewer may read, by run */
+  const runs = {};
+  /** @type {DriftEntries} */
+  const drift = [];
+  const w0 = { st, host, record, membership, promotion, prov, routes, clock, runs, drift,
+               extraction: { driftFor: () => w0.drift,
+                             /* R108: the real extraction's own `progressOf`, over this store (made when first asked) */
+                             progressOf: (/** @type {string[]} */ shas) => (realExtraction ??= extractionOf(host, { record, membership })).progressOf(shas) } };
   const log = OL.observationLogOf(host, { record, membership, provenance: null, extraction: null });
   /* The run authority's resolver ai-runs registers (observation-log R13): the runs each viewer may read. */
-  log.registerAuthority("run", (run, viewer) => (w.runs[run] || []).includes(viewer));
-  w.log = log;
-  w.observation = observationOf(log, st.sql);
+  log.registerAuthority("run", (run, viewer) => (w0.runs[run] || []).includes(String(viewer)));
+  const w1 = Object.assign(w0, { log, observation: observationOf(log, st.sql) });
   /* `before(w)` runs ahead of retrieval's creation (an owner's tables a test stands in); `deps` are handed to it. */
-  if (typeof before === "function") before(w);
-  w.retrieval = retrievalOf(host, { record, membership, promotion, extraction: w.extraction, observation: w.observation,
-                                    now: () => clock.now, selectionNow: () => clock.sel, ...deps });
-  w.retrieval.migrate();
+  if (typeof before === "function") before(w1);
+  const w2 = Object.assign(w1, { retrieval: retrievalOf(host, { record, membership, promotion, extraction: w1.extraction,
+                                                               observation: w1.observation,
+                                                               now: () => clock.now, selectionNow: () => clock.sel, ...deps }) });
+  w2.retrieval.migrate();
   let k = 0;
   const snap = () => `k${++k}`;
-  Object.assign(w, {
+  return Object.assign(w2, {
+    /** @param {string} q @param {...unknown} a @returns {SqlRow | null} */
     row: (q, ...a) => [...st.sql.exec(q, ...a)][0] ?? null,
+    /** @param {string} q @param {...unknown} a @returns {SqlRow[]} */
     rows: (q, ...a) => [...st.sql.exec(q, ...a)],
-    count: (t) => [...st.sql.exec(`SELECT COUNT(*) AS n FROM ${t}`)][0].n,
+    /** @param {string} t @returns {SqlValue | undefined} */
+    count: (t) => {
+      const r = [...st.sql.exec(`SELECT COUNT(*) AS n FROM ${t}`)][0];
+      if (r === undefined) throw new TypeError("Cannot read properties of undefined (reading 'n')");
+      return r.n;
+    },
+    /** @param {string} name @param {string} [text] @returns {Capture} */
     cap: (name, text = `bytes of ${name}`) => ({ path: `snapshots/${name}.txt`, text, sha: sha(text) }),
     /** Promotes a document (information unless `fields.object_type` says otherwise) with its extra `files` and the
-     *  captures it registers. */
+     *  captures it registers.
+     *  @param {string} id @param {{readonly [field: string]: unknown}} [fields]
+     *  @param {{files?: TestFile[], captures?: Capture[], body?: string, author?: string}} [options] */
     doc(id, fields = {}, { files = [], captures = [], body, author = "member:ann" } = {}) {
       const text = infoMd(id, fields);
       const all = [{ path: "bundle.md", text: body !== undefined ? text.replace(/\n## Summary[\s\S]*$/, body) : text }, ...files];
@@ -212,7 +272,8 @@ export function world({ members = ["ann", "vera"], admins = [], now = Date.parse
       if (!r.ok) throw new Error(`fixture promote refused: ${JSON.stringify(r).slice(0, 400)}`);
       return r;
     },
-    /** A project owned by `owner` (so hidden from everyone else), holding the captures it registers. */
+    /** A project owned by `owner` (so hidden from everyone else), holding the captures it registers.
+     *  @param {string} title @param {string} [owner] @param {{captures?: Capture[]}} [options] */
     project(title, owner = "ann", { captures = [] } = {}) {
       const files = [{ path: "bundle.md", text: md({ object_type: "project", title, current_state: "forming", prior_state: null,
         created: T0, last_updated: T0, group: "test-group" }) }];
@@ -224,20 +285,26 @@ export function world({ members = ["ann", "vera"], admins = [], now = Date.parse
       if (!r.ok) throw new Error(`fixture project refused: ${JSON.stringify(r).slice(0, 400)}`);
       return r.bundleId;
     },
-    /** One observation row, as observation-log's append site writes it. */
+    /** One observation row, as observation-log's append site writes it.
+     *  @param {Observed} o @returns {SqlValue | undefined} the row's `seq` */
     observe(o) {
       st.sql.exec(`INSERT INTO observation_log (at, actor_class, actor, authority_kind, authority, level, subject_kind, subject,
                    state, governed, condition, bound, result_kind, result_ref, detail) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         o.at || T0, o.actor_class || "plane", o.actor ?? null, o.authority_kind, o.authority ?? null, o.level,
         o.subject_kind, o.subject ?? null, o.state, o.governed ? 1 : 0, o.condition ?? null, o.bound ?? null,
         o.result_kind ?? null, o.result_ref ?? null, o.detail ?? null);
-      return [...st.sql.exec(`SELECT MAX(seq) AS s FROM observation_log`)][0].s;
+      const r = [...st.sql.exec(`SELECT MAX(seq) AS s FROM observation_log`)][0];
+      if (r === undefined) throw new TypeError("Cannot read properties of undefined (reading 's')");
+      return r.s;
     },
-    /** A reading row for a capture (its existence is the content level's pre-log evidence). */
+    /** A reading row for a capture (its existence is the content level's pre-log evidence).
+     *  @param {string} capSha @param {string} bundleId @param {unknown} [body] */
     reading(capSha, bundleId, body = {}) {
       st.sql.exec(`INSERT INTO readings (capture_sha, bundle_id, reading, at) VALUES (?,?,?,?)`, capSha, bundleId, JSON.stringify(body), T0);
     },
-    /** One indexed unit of a capture's text, as extraction's index writes it. */
+    /** One indexed unit of a capture's text, as extraction's index writes it.
+     *  @param {string} capSha @param {string} bundleId @param {number} seq @param {string} text @param {UnitExtent} [extent]
+     *  @param {string} [kind] */
     unit(capSha, bundleId, seq, text, extent = { kind: "pdf-page", page: seq }, kind = undefined) {
       const ex = JSON.stringify(extent);
       st.sql.exec(`INSERT INTO capture_text (capture_sha, bundle_id, extent_kind, extent, ref, seq, text, truncated, chain_kind)
@@ -248,12 +315,13 @@ export function world({ members = ["ann", "vera"], admins = [], now = Date.parse
     /** extraction-2's unit `kind` column (its R107): the stand-in for a store the provider has migrated. A store without it
      *  is the one that holds only units stored before the kind. */
     withKindColumn() { st.sql.exec(`ALTER TABLE capture_text ADD COLUMN kind TEXT`); },
-    /** One capture's index state as extraction's index writes it (its R36, R90): `more` while pieces follow. */
+    /** One capture's index state as extraction's index writes it (its R36, R90): `more` while pieces follow.
+     *  @param {string} capSha @param {string} bundleId
+     *  @param {{state?: string, more?: number, through?: number | null, total?: number | null}} [options] */
     indexState(capSha, bundleId, { state = "whole", more = 0, through = null, total = null } = {}) {
       st.sql.exec(`INSERT OR REPLACE INTO capture_text_state (capture_sha, bundle_id, state, offered, written, over_bound, unaddressable,
                    truncated, skipped_named, at, more, read_through, total) VALUES (?,?,?,1,1,0,0,0,0,?,?,?,?)`,
         capSha, bundleId, state, T0, more, through, total);
     },
   });
-  return w;
 }
