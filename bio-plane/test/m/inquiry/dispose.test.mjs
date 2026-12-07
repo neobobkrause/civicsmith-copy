@@ -3,14 +3,24 @@
    sets a question aside for itself, H10, H38). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, V, MACHINE } from "./fixture.mjs";
+import { world, V, MACHINE, present } from "./fixture.mjs";
 import { DISPOSITIONS, PROJECTS_DRAWING_MAX, INQUIRY_MACHINE, INQUIRY_DISPOSE_CHECKS, QUESTION_WORDS } from "../../../src/inquiry/index.mjs";
 import { readFileSync } from "node:fs";
 import { notADisposition, DISPOSITIONS as PROGRESSION_DISPOSITIONS, PROGRESSION_CHECKS } from "../../../src/progressions/index.mjs";
 import { listenerRefusal } from "../../../src/membership/index.mjs";
+/** @import { Inquiry } from "../../../src/inquiry/index.mjs" */
+/** @import { Membership } from "../../../src/membership/index.mjs" */
+/** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
+/** The parts of the fixture's world these helpers use. @typedef {{k: Inquiry, membership: Membership}} World */
+/** One entry of a list an answer holds (an offender, a leg, a dependent), read member by member. @typedef {{readonly [member: string]: unknown}} Entry */
+/* The last entry of a question's state history. `state_history` is this module's own document's list of entries (its
+   grammar), decoded as such; absent, the read throws as the plain read would. */
+/** @param {FrontMap | null} fm @returns {FrontMap} */
+const lastEntry = (fm) => present(/** @type {FrontMap[]} */ (present(fm, "state_history").state_history).at(-1), "author");
 
 const A = "INFO-2026-0001-a";
 const Q1 = "INQ-2026-0001-q", Q2 = "INQ-2026-0002-r";
+/** @param {World} w @param {string} handle @param {string} to @param {string} [reason] @param {{[member: string]: unknown}} [extra] */
 const go = (w, handle, to, reason = "later", extra = {}) =>
   w.k.dispose({ handle, to, reason, viewer: "admin", owner: "o", author: V("alice"), ...extra });
 
@@ -18,7 +28,7 @@ test("R20 refusals in order, each moving nothing and naming every offender", () 
   const caseMembers = new Set();
   const w = world({ caseMembers }); w.doc(A);
   w.inquiry(Q1); w.inquiry(Q2);
-  const heads = () => [w.record.head(Q1).bundleSha, w.record.head(Q2).bundleSha];
+  const heads = () => [present(w.record.head(Q1), "bundleSha").bundleSha, present(w.record.head(Q2), "bundleSha").bundleSha];
   const before = heads();
   assert.deepEqual(DISPOSITIONS, ["deferred", "dismissed"]);
   assert.equal(DISPOSITIONS, PROGRESSION_DISPOSITIONS, "progressions' one list (its R35), no copy of its own");
@@ -28,8 +38,9 @@ test("R20 refusals in order, each moving nothing and naming every offender", () 
   const others = INQUIRY_MACHINE.legal.filter((s) => !DISPOSITIONS.includes(s));
   assert.ok(others.length >= 4, JSON.stringify(others));
   for (const s of others) {
-    const r = go(w, "h", s);
-    assert.deepEqual(r, notADisposition(s), s);
+    const answer = go(w, "h", s);
+    assert.deepEqual(answer, notADisposition(s), s);
+    const r = present(answer, "reason");
     assert.deepEqual([r.reason, r.code, r.check, r.translation, r.to, r.dispositions],
       ["NOT_A_DISPOSITION", "NOT_A_DISPOSITION", "C-100.20", PROGRESSION_CHECKS.NOT_A_DISPOSITION.translation, s, DISPOSITIONS], s);
   }
@@ -48,19 +59,19 @@ test("R20 refusals in order, each moving nothing and naming every offender", () 
   caseMembers.add(Q2);
   w.select("both", [Q1, Q2]);
   const pub = go(w, "both", "deferred");
-  assert.equal(pub.reason, "PUBLISHED_CANNOT_BE_SET_DOWN"); assert.deepEqual(pub.offenders.map((o) => o.id), [Q2]);
+  assert.equal(pub.reason, "PUBLISHED_CANNOT_BE_SET_DOWN"); assert.deepEqual(pub.offenders.map((/** @type {Entry} */ o) => o.id), [Q2]);
   caseMembers.delete(Q2);
   w.select("q1", [Q1]);
   assert.equal(go(w, "q1", "deferred").ok, true);
   w.select("q1-again", [Q1]);   /* the set moved with the act, as a real selection does (retrieval R20): a new one */
   const again = go(w, "q1-again", "deferred");
-  assert.equal(again.reason, "ILLEGAL_TRANSITION", "deferred -> deferred is not an edge"); assert.deepEqual(again.offenders.map((o) => o.id), [Q1]);
+  assert.equal(again.reason, "ILLEGAL_TRANSITION", "deferred -> deferred is not an edge"); assert.deepEqual(again.offenders.map((/** @type {Entry} */ o) => o.id), [Q1]);
   /* CITED: a dismissal while a live leg rests on a member */
   w.inquiry("INQ-2026-0003-s", { legs: [{ target: Q2 }] });
   w.select("q2", [Q2]);
   const cited = go(w, "q2", "dismissed");
-  assert.equal(cited.reason, "CITED"); assert.deepEqual(cited.offenders[0].citedBy.map((l) => l.bundle_id), ["INQ-2026-0003-s"]);
-  assert.equal(w.record.head(Q2).bundleSha, before[1], "no refusal moved anything");
+  assert.equal(cited.reason, "CITED"); assert.deepEqual(cited.offenders[0].citedBy.map((/** @type {Entry} */ l) => l.bundle_id), ["INQ-2026-0003-s"]);
+  assert.equal(present(w.record.head(Q2), "bundleSha").bundleSha, before[1], "no refusal moved anything");
 });
 
 test("R21 R42 each member gains its history entry, prior and current state, reason and Session Log; a deferral answers the re-evaluation it raised", () => {
@@ -70,15 +81,15 @@ test("R21 R42 each member gains its history entry, prior and current state, reas
   assert.equal(r.ok, true); assert.deepEqual(r.disposed, [Q1, Q2]); assert.equal(r.weight, "refuse");
   for (const id of [Q1, Q2]) {
     const fm = w.fm(id); const text = w.text(id);
-    assert.equal(fm.current_state, "deferred"); assert.equal(fm.prior_state, "open");
-    assert.equal(fm.disposition_reason, "waiting on the budget");
-    const h = fm.state_history.at(-1);
+    assert.equal(present(fm, "current_state").current_state, "deferred"); assert.equal(present(fm, "prior_state").prior_state, "open");
+    assert.equal(present(fm, "disposition_reason").disposition_reason, "waiting on the budget");
+    const h = lastEntry(fm);
     assert.deepEqual([h.from_state, h.to_state, h.blurb, h.author], ["open", "deferred", "waiting on the budget", V("alice")]);
-    assert.match(text, /### Session .* \| Deferred \| member:alice\nTrigger: selection h\nChanges: state open to deferred\. Reason: waiting on the budget\./);
+    assert.match(String(text), /### Session .* \| Deferred \| member:alice\nTrigger: selection h\nChanges: state open to deferred\. Reason: waiting on the budget\./);
   }
   assert.equal(r.reevaluation.source, "deferred"); assert.ok(r.reevaluation.since);
   assert.deepEqual(w.raisedCalls.map((c) => [c.target, c.cause, c.since]), [[Q1, "deferred", r.reevaluation.since], [Q2, "deferred", r.reevaluation.since]]);
-  assert.deepEqual(r.reevaluation.raised.map((d) => d.target), [Q1, Q2]);
+  assert.deepEqual(r.reevaluation.raised.map((/** @type {Entry} */ d) => d.target), [Q1, Q2]);
   /* with no module registered to raise it, the act answers without the field and says so */
   const w2 = world(); w2.inquiry(Q1); w2.select("h", [Q1]);
   const r2 = go(w2, "h", "deferred");
@@ -89,7 +100,7 @@ test("R21 R42 each member gains its history entry, prior and current state, reas
   assert.deepEqual(w.k.onRaised("reevaluation", () => []), listenerRefusal({ module: "reevaluation" }, "reevaluation", () => []));
   for (const [m, fn] of [["", () => []], [7, () => []], ["x", null]]) {
     const bad = w2.k.onRaised(m, fn);
-    assert.deepEqual(bad, listenerRefusal(null, m, fn)); assert.equal(bad.reason, "LISTENER_MALFORMED");
+    assert.deepEqual(bad, listenerRefusal(null, m, fn)); assert.equal(present(bad, "reason").reason, "LISTENER_MALFORMED");
   }
   /* a dismissal raises none */
   w2.inquiry(Q2); w2.select("d", [Q2]);
@@ -100,19 +111,21 @@ test("R21 R42 each member gains its history entry, prior and current state, reas
 test("R22 the whole set moves or none of it does: a refusal after the first member rolls back every member already moved", () => {
   const w = world(); w.inquiry(Q1); w.inquiry(Q2);
   /* Q2's state_history is in a shape the splice cannot extend: its promotion is refused after Q1's */
-  const text = w.text(Q2).replace("state_history: []", 'state_history: "odd"');
+  const text = present(w.text(Q2), "replace").replace("state_history: []", 'state_history: "odd"');
   assert.equal(w.promote(Q2, text).ok, true);
-  const before = [w.record.head(Q1).bundleSha, w.record.head(Q2).bundleSha];
+  const before = [present(w.record.head(Q1), "bundleSha").bundleSha, present(w.record.head(Q2), "bundleSha").bundleSha];
   w.select("h", [Q1, Q2]);
   const r = go(w, "h", "deferred");
   assert.equal(r.ok, false); assert.equal(r.reason, "UNSPLICEABLE_STATE_HISTORY"); assert.equal(r.bundleId, Q2);
   assert.equal(r.disposedSoFar, undefined, "no partial answer");
-  assert.deepEqual([w.record.head(Q1).bundleSha, w.record.head(Q2).bundleSha], before, "Q1 was rolled back with the set");
-  assert.equal(w.fm(Q1).current_state, "open");
+  assert.deepEqual([present(w.record.head(Q1), "bundleSha").bundleSha, present(w.record.head(Q2), "bundleSha").bundleSha], before, "Q1 was rolled back with the set");
+  assert.equal(present(w.fm(Q1), "current_state").current_state, "open");
 });
 
 const WORDS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
+/** @param {string} key */
 const wordOf = (key) => (Array.isArray(WORDS) ? WORDS : WORDS.words ?? Object.values(WORDS)).find((x) => x && x.key === key)?.en;
+/** @param {World} w @param {string} P @param {string} by */
 const discoverable = (w, P, by) => {
   const r = w.membership.projectVisibilitySet({ projectId: P, setting: "discoverable", reason: "open to the team",
                                                 by, viewer: V(by) });
@@ -129,7 +142,7 @@ test("R39 a member a project shown to the caller draws on is refused DRAWN_ON_BY
   const P3 = w.project("Severed", "bob", [{ target: Q3, status: "severed" }]);
   discoverable(w, P1, "alice"); discoverable(w, P3, "bob");
   assert.equal(w.membership.visibilityOf(P2), "hidden");
-  const heads = () => [Q1, Q2, Q3].map((id) => w.record.head(id).bundleSha);
+  const heads = () => [Q1, Q2, Q3].map((id) => present(w.record.head(id), "bundleSha").bundleSha);
   const before = heads();
   for (const viewer of [V("alice"), V("bob"), "admin"])
     for (const to of ["deferred", "dismissed"]) {
@@ -168,7 +181,7 @@ test("R39 a question drawn on only by hidden projects is moved on its own state,
     w.select("h", [Q1]);
     const r = w.k.dispose({ handle: "h", to: "deferred", reason: "later", viewer: V("alice"), owner: "o", author: V("alice") });
     assert.equal(r.ok, true, JSON.stringify(r));
-    assert.equal(w.fm(Q1).current_state, "deferred", "the question's own state moved");
+    assert.equal(present(w.fm(Q1), "current_state").current_state, "deferred", "the question's own state moved");
     /* the hidden project's own relationship is untouched: its document still cites the question, unsevered */
     if (hiddenDraws) assert.deepEqual([...w.k.projectsDrawingOn(Q1)], [P]);
     const { since, ...rest } = r;
@@ -183,7 +196,7 @@ test("R39 a question drawn on only by hidden projects is moved on its own state,
   w.select("h", [Q1]);
   assert.equal(w.k.dispose({ handle: "h", to: "deferred", reason: "later", viewer: V("alice"), owner: "o", author: V("alice") }).reason,
                "DRAWN_ON_BY_A_PROJECT");
-  assert.equal(w.fm(Q1).current_state, "open");
+  assert.equal(present(w.fm(Q1), "current_state").current_state, "open");
 });
 
 test("R39 fail closed: a read of the shown projects that fails refuses the set PROJECTS_UNDETERMINED, naming no project, moving nothing", () => {
@@ -197,7 +210,7 @@ test("R39 fail closed: a read of the shown projects that fails refuses the set P
     const r = go(w, "h", "deferred");
     assert.deepEqual([r.ok, r.reason, r.offenders], [false, "PROJECTS_UNDETERMINED", [Q1]]);
     assert.doesNotMatch(JSON.stringify(r), /PROJ-/);
-    assert.equal(w.fm(Q1).current_state, "open");
+    assert.equal(present(w.fm(Q1), "current_state").current_state, "open");
     /* negative control: the read restored, the hidden-only question moves */
     w.k.legEarning.projectsShownOn = real;
     assert.equal(go(w, "h", "deferred").ok, true);
@@ -208,7 +221,7 @@ test("R21 the history entry records the stamped author as it is", () => {
   const w = world(); w.inquiry(Q1); w.select("h", [Q1]);
   const r = w.k.dispose({ handle: "h", to: "deferred", reason: "later", viewer: "admin", owner: "o", author: MACHINE });
   assert.equal(r.ok, true);
-  assert.equal(w.fm(Q1).state_history.at(-1).author, MACHINE);
+  assert.equal(lastEntry(w.fm(Q1)).author, MACHINE);
 });
 
 test("R39 leg-earning R7 re-exported: the projects drawing on a member are read at most 32, the first by id, with truncated; a severed citer takes no slot", () => {
@@ -231,7 +244,7 @@ test("R39 leg-earning R7 re-exported: the projects drawing on a member are read 
 
 test("R42 R21 a listener's own failures are carried as reevaluation.listeners_failed through dispose; a listener that throws is named and undoes nothing", () => {
   const w = world(); w.inquiry(Q1); w.inquiry(Q2);
-  w.k.onRaised("reevaluation", ({ target }) => target === Q1
+  w.k.onRaised("reevaluation", (/** @type {{target: unknown}} */ { target }) => target === Q1
     ? { source: "deferred", raised: [{ bundle_id: "DEP", ord: 0 }], listeners_failed: ["intent"] }
     : { raised: [], listeners_failed: ["intent", "queue"] });
   w.select("h", [Q1, Q2]);
@@ -243,7 +256,7 @@ test("R42 R21 a listener's own failures are carried as reevaluation.listeners_fa
   w2.k.onRaised("reevaluation", () => { throw new Error("boom"); });
   w2.select("h", [Q1]);
   const t = go(w2, "h", "deferred");
-  assert.equal(t.ok, true); assert.equal(w2.fm(Q1).current_state, "deferred", "the act stands");
+  assert.equal(t.ok, true); assert.equal(present(w2.fm(Q1), "current_state").current_state, "deferred", "the act stands");
   assert.deepEqual(t.reevaluation, { source: "deferred", since: t.reevaluation.since, raised: [], listeners_failed: ["reevaluation"] });
   /* a listener answering only the dependents carries no field */
   const w3 = world(); w3.inquiry(Q1); w3.listen(); w3.select("h", [Q1]);

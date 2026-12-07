@@ -49,6 +49,7 @@ import { captureOf } from "../../../src/capture/index.mjs";
  * @typedef {{ord: number, target: string, content_id: string, extent_kind: string, minted: boolean, carried: boolean,
  *            stale?: boolean, undetermined?: unknown, [member: string]: unknown}} LegContent
  */
+/** What inquiry hands `onRaised`'s listener for one member (R21, R25): the target, the cause, since when, the viewer. @typedef {{target: unknown, cause?: unknown, since?: unknown, viewer?: unknown, [member: string]: unknown}} RaisedCall */
 /** One finding as inquiry's check reports it on a refusal: its check row and what it says. @typedef {{check: string, code?: string, message?: string, repairs?: string[], [member: string]: unknown}} CheckFinding */
 /**
  * A promotion's answer as these tests read it: promotion's own members, and those inquiry's registered check (a
@@ -183,7 +184,7 @@ export function world({ caseMembers = new Set(), published = null, group = "test
                               ...(standards ? { standards } : {}), ...(duties !== undefined ? { duties } : {}) });
   k.migrate();
   if (bias) bias.registerWorkProducts("finding", inquiryFindings(host, bias));
-  /** @type {unknown[]} */
+  /** @type {RaisedCall[]} */
   const raisedCalls = [];
   let n = 0;
   const w = {
@@ -265,7 +266,7 @@ export function world({ caseMembers = new Set(), published = null, group = "test
                   grade === "A" || grade === "B" ? 1 : 0, clock.now);
     },
     listen() {
-      k.onRaised("reevaluation", (/** @type {{target: unknown}} */ a) => { raisedCalls.push(a); return [{ bundle_id: "DEP", ord: 0, target: a.target }]; });
+      k.onRaised("reevaluation", (/** @type {RaisedCall} */ a) => { raisedCalls.push(a); return [{ bundle_id: "DEP", ord: 0, target: a.target }]; });
     },
     /** R11: a standard declared by `by` over a document-extent passage of a fresh document, with `fields` over these
      *  (or a function of the passage's content id answering them); answers the standard's id.
