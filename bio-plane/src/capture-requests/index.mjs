@@ -268,6 +268,11 @@ import { word, localize } from "../setup-words/index.mjs";
 /** R46: a mark's refusal (C-28.22). @typedef {RowRefusal & {host?: null, already?: undefined, mark?: undefined}} MarkRefusal */
 /** R46: a host marked (or its standing mark), or why not. @typedef {MarkRefusal | ({ok: true, already: boolean, mark: MarkEntry, host?: undefined} & NoRefusal)} ReturnOfMark */
 /** R46: a mark withdrawn, none standing, or why not. @typedef {MarkRefusal | ({ok: true, already: true, host: string, mark?: undefined} & NoRefusal) | ({ok: true, already: false, mark: MarkEntry, host?: undefined} & NoRefusal)} ReturnOfUnmark */
+/**
+ * R44, R45: a registration recorded; a refusal's fields it has none of.
+ * @typedef {{ok: true, module: string, reason?: undefined, code?: undefined, check?: undefined, translation?: undefined,
+ *            detail?: undefined}} Registered
+ */
 /** R40: the source's reason and whether it ends the request. @typedef {{reason: string, terminal: boolean}} SourceReason */
 /**
  * R25: the reason a render was held, read off the family that minted its code.
@@ -1155,7 +1160,7 @@ export class CaptureRequests {
   /** R44 (N223, K259): a later module registers once at start for the notice after each request written (R6). Its
    *  refusals are membership's `listenerRefusal` (R81); listeners run in the modules' total order (R83). */
   /** @param {unknown} module @param {unknown} fn a FiledListener; anything else is refused
-   *  @returns {ListenerRefused | {ok: true, module: string}} */
+   *  @returns {ListenerRefused | Registered} */
   onRequestFiled(module, fn) {
     const refused = listenerRefusal(this.#filed, module, fn);
     if (refused) return refused;
@@ -1176,7 +1181,7 @@ export class CaptureRequests {
    *  R31); anything else, a throw included, refuses the request (`reason`, one of `unknown`, `unratified`, `held` or
    *  `out-of-scope`, and `detail` are carried into the refusal when given). */
   /** @param {unknown} module @param {unknown} fn a SweepCheck; anything else is refused
-   *  @returns {ListenerRefused | {ok: true, module: string}} */
+   *  @returns {ListenerRefused | Registered} */
   registerSweepScope(module, fn) {
     const refused = listenerRefusal(this.#sweepScope, module, fn);
     if (refused) return refused;
