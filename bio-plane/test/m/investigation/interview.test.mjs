@@ -7,10 +7,6 @@ import { INTAKE_QUESTIONS as SKILLS_QUESTIONS } from "../../../src/skilldoctrine
 import { INTAKE_QUESTIONS, INVESTIGATION_CHECKS } from "../../../src/investigation/index.mjs";
 import { inquiryMd } from "../steps/fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { InvestigationCheckRow } from "../../../src/investigation/checks.mjs" */
-
-/** The rows, looked up by any code, so a test may name one the module does not mint. @type {{readonly [code: string]: InvestigationCheckRow}} */
-const CHECKS_BY_CODE = INVESTIGATION_CHECKS;
 
 const SIX = ["The campus closed.", "The school district, at its board.", "Since June.", "One school year, the district said.", "A newsletter.", "The campus reopened."];
 
@@ -67,7 +63,7 @@ test("R12: interviewKeep, by a joined participant: each answer kept in her words
   const w = world();
   const before = w.snapshot();
   /** The refusal code of an interviewKeep the test expects refused. @param {{answers: string[], by: string}} args */
-  const keepRefused = (args) => { const r = w.inv.interviewKeep({ project: P1, ...args }); assert.equal(r.ok, false); return r.code; };
+  const keepRefused = (args) => { const r = w.inv.interviewKeep({ project: P1, answers: args.answers, by: args.by }); assert.equal(r.ok, false); return r.code; };
   assert.equal(keepRefused({ answers: SIX.slice(0, 5), by: ANN }), "INTERVIEW_BAD_ANSWERS");
   assert.equal(keepRefused({ answers: ["", "", "", "", "", ""], by: ANN }), "INTERVIEW_BAD_ANSWERS");
   assert.equal(keepRefused({ answers: SIX, by: OUT }), "PROJECT_ACT_NOT_A_PARTICIPANT");
@@ -107,7 +103,8 @@ test("R12: an interview is never evidence or a leg target: the check registered 
   assert.deepEqual(r.findings.map((f) => [f.code, f.check, f.target]), [["INTERVIEW_NOT_A_LEG", "C-146.26", a.step]]);
   assert.equal(first(r.findings).translation, word("refusal.INTERVIEW_NOT_A_LEG"), "its translation kept");
   assert.equal(INVESTIGATION_CHECKS.INTERVIEW_NOT_A_LEG.check, "C-146.26");
-  assert.equal(CHECKS_BY_CODE.NARRATIVE_NOT_A_LEG, undefined, "hypotheses' code (a shared note) is not minted here");
+  const narrativeRow = "NARRATIVE_NOT_A_LEG" in INVESTIGATION_CHECKS ? INVESTIGATION_CHECKS.NARRATIVE_NOT_A_LEG : undefined;
+  assert.equal(narrativeRow, undefined, "hypotheses' code (a shared note) is not minted here");
   assert.equal(JSON.stringify(r).includes("NARRATIVE_NOT_A_LEG"), false, "the negative control: the old code is not answered");
   assert.equal(w.inv.check({ docFm: docFm(ordinary) }), null, "the negative control: an ordinary step is steps' own check's (STEP_NOT_A_LEG), not this one");
   assert.equal(w.inv.check({ docFm: docFm(Q1) }), null);

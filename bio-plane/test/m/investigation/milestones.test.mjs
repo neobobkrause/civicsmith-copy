@@ -4,9 +4,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, first, nth, found, ANN, BOB, BOSS, CAT, DAN, OUT, AI, P1, P2, PH, Q1, Q2, Q3, QH } from "./fixture.mjs";
 
-/** A refused answer's code; asserts the answer carries one. @param {unknown} r */
+/** @import { Refusal } from "../../../src/investigation/index.mjs" */
+
+/** A refused answer's code; asserts the answer is a refusal. @param {Refusal | {ok: true}} r */
 const codeOf = (r) => {
-  assert.ok(r !== null && typeof r === "object" && "code" in r);
+  assert.equal(r.ok, false);
   return r.code;
 };
 

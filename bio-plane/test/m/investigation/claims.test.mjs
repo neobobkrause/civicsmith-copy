@@ -14,8 +14,8 @@ test("R14: narrativeClaim records a quoted span of an interview answer, or her o
   const iv = kept.interview;
   const before = w.snapshot();
   /** @param {{text?: string, source?: {[field: string]: unknown}, by?: string, about?: string}} args */
-  const claim = (args) => w.inv.narrativeClaim({ project: P1, source: { interview: iv, answer: 3 }, text: "closed for one school year", by: BOB, ...args });
-  /** The refusal code of a claim the test expects refused. @param {{text?: string, source?: {[field: string]: unknown}, by?: string}} args */
+  const claim = (args) => w.inv.narrativeClaim({ project: P1, source: args.source ?? { interview: iv, answer: 3 }, text: args.text ?? "closed for one school year", about: args.about, by: args.by ?? BOB });
+  /** The refusal code of a claim the test expects refused. @param {{text?: string, source?: {[field: string]: unknown}, by?: string, about?: string}} args */
   const claimRefused = (args) => { const r = claim(args); assert.equal(r.ok, false); return r.code; };
   assert.equal(claimRefused({ text: "" }), "CLAIM_NO_TEXT");
   assert.equal(claimRefused({ text: "closed for two years" }), "CLAIM_BAD_SOURCE", "not a quoted span of that answer");
@@ -71,7 +71,7 @@ test("R15: a claim reads as_recalled until a member ties a record to its find st
   assert.equal(c.ok, true);
   const read = () => { const l = w.inv.claimsOf({ project: P1, viewer: BOB }); assert.equal(l.ok, true); return first(l.claims); };
   /** The refusal code of a claimFound the test expects refused. @param {{claim: number, record: string, by: string}} args */
-  const foundRefused = (args) => { const x = w.inv.claimFound(args); assert.equal(x.ok, false); return x.code; };
+  const foundRefused = (args) => { const x = w.inv.claimFound({ claim: args.claim, record: args.record, by: args.by }); assert.equal(x.ok, false); return x.code; };
   let r = read();
   assert.deepEqual([r.stated_as, r.look], ["as_recalled", { state: "not_yet_looked_for" }]);
   assert.match(r.label, /as ann-h recalls it; not what the body said/);

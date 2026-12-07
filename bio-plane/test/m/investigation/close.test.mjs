@@ -8,9 +8,11 @@ import { investigationOps, DECLARED_OPS } from "../../../src/investigation/ops.m
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { CLOSED_REASONS } from "../../../src/intent/index.mjs";
 
-/** A refused answer's code; asserts the answer carries one. @param {unknown} r */
+/** @import { CloseAnswer } from "../../../src/investigation/index.mjs" */
+
+/** A refused close's code; asserts the answer is a refusal. @param {CloseAnswer} r */
 const refusedCode = (r) => {
-  assert.ok(r !== null && typeof r === "object" && "code" in r);
+  assert.equal(r.ok, false);
   return r.code;
 };
 /** The keys of the gaps a close answered; asserts each is a keyed gap. @param {unknown} gaps */
@@ -125,14 +127,16 @@ const named = (codes) => (/** @type {unknown} */ answer, /** @type {string} */ f
 /** @param {{[field: string]: unknown}} fields */
 const door = async (fields) => {
   const { w, P } = openWorld();
-  const given = { ...fields, ...(fields.project === "sample-project" ? { project: P } : {}) };
+  const given = { ...fields };
+  if (given.project === "sample-project") given.project = P;
   const q = new URLSearchParams({ op: "projectclose", by: ANN, viewer: ANN, ...Object.fromEntries(Object.entries(given).map(([k, v]) => [k, String(v)])) });
   return investigationOps(w.inv, new URL(`https://plane.invalid/?${q}`), given).projectclose();
 };
 
 test("R25: investigation declares projectclose: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
   assert.deepEqual(Object.keys(DECLARED_OPS), ["projectclose"]);
-  await declaredOpHolds({ op: "projectclose", declaration: DECLARED_OPS.projectclose, call: door,
+  await declaredOpHolds({ op: "projectclose", declaration: { fields: { accepts: [...DECLARED_OPS.projectclose.fields.accepts], requires: [...DECLARED_OPS.projectclose.fields.requires] } },
+    call: door,
     refusedNaming: named({ project: ["NO_SUCH_PROJECT"], reason: ["CLOSE_BAD_REASON"] }),
     values: { project: "sample-project", reason: "resolved" }, same: sameCode });
 });

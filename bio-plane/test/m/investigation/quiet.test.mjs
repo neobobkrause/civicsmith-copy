@@ -311,14 +311,13 @@ test("R18 (T42, N846): watchArrival never throws once the arrival is written: ea
   assert.ok("reopened" in r);
   assert.deepEqual([r.ok, r.reopened, arrivals()], [true, true, 1], "the arrival is recorded and answered ok");
   assert.deepEqual(r.reads.standing, { unread: "intent is down" }, "the failed read is marked unread in its place");
-  /** @type {{ok?: boolean, unread?: string}} */
   const quietRead = r.reads.quiet;
   assert.ok("ok" in r.reads.quiet);
   assert.equal(r.reads.quiet.ok, true);
   assert.deepEqual([r.reads.quiet.ok, r.reads.quiet.quiet, r.reads.quiet.why], [true, false, word("investigation.why.something_arrived_watched")], "read after the write");
   assert.ok("ok" in r.reads.milestones);
   assert.equal(r.reads.milestones.ok, true);
-  assert.equal(quietRead.unread, undefined, "the negative control: a read that did not fail is never marked unread");
+  assert.equal("unread" in quietRead ? quietRead.unread : undefined, undefined, "the negative control: a read that did not fail is never marked unread");
   w.intent.progress = progress;
   /* every read failing still answers ok, the arrival kept */
   /* storage failing for the reads only, armed once the arrival's insert has run */
