@@ -3145,9 +3145,13 @@ export class Actions {
 
   /* R75 (T45; N828, N883; v0.2 rule 3): one disclosure per distinct held check and per distinct accepted source edition
      among the live determinations' findings (conformance R9's `basis`, read as the viewer reads each determination,
-     J1 8), and the override's; published findings carry none. */
+     J1 8), and the override's; published findings carry none. `live` is `#legDeterminations`' answer: each `d` is
+     conformance's `determinationRead` answer, read by member (it waits on conformance's stated kinds). */
+  /** @param {FrontMap} fm the action's front matter @param {unknown} id the action's id, bound as `#overrideRead` binds it */
   #disclosures(fm, live, id) {
-    const out = [], seen = new Set();
+    const out = [];
+    /** @type {Set<string>} */
+    const seen = new Set();
     for (const { d } of live)
       for (const f of Array.isArray(d.findings) ? d.findings : []) {
         const b = f && f.basis && typeof f.basis === "object" ? f.basis : null;
@@ -3172,32 +3176,58 @@ export class Actions {
   }
 
   /* R86 (T45): the actions the viewer may see that state they follow `id`. */
+  /** An action's id and its held `bundle.md` text, as this module's own query over record-core's `bundles` and `files`
+   *  answers them (its read contract, R37: both TEXT; a NULL content is never selected).
+   *  @typedef {{ bundle_id: string, content: string }} ActionDocRow */
+  /** @param {unknown} id the action's id @param {unknown} viewer
+   *  @returns {{ action: string, ord?: FrontValue }[]} each following action, with the entry it states it follows */
   #followedBy(id, viewer) {
     if (viewer === null || viewer === undefined || viewer === "") return [];
     const gate = viewerPredicate(viewer);
+    /** @type {{ action: string, ord?: FrontValue }[]} */
     const out = [];
-    for (const r of this.#rows(`SELECT b.bundle_id, f.content FROM bundles b JOIN files f ON f.bundle_id = b.bundle_id
+    /* The rows this module's own query answers, decoded as `ActionDocRow` (R37). */
+    const rows = /** @type {ActionDocRow[]} */ (this.#rows(`SELECT b.bundle_id, f.content FROM bundles b JOIN files f ON f.bundle_id = b.bundle_id
         AND f.path = 'bundle.md' WHERE b.object_type = 'action' AND (${gate.sql}) AND f.content LIKE '%follows_action%'
-        ORDER BY b.bundle_id`, ...gate.args)) {
+        ORDER BY b.bundle_id`, ...gate.args));
+    for (const r of rows) {
+      /** @type {FrontMap | null} */
       let fm = null;
       try { fm = parseFrontmatter(r.content).data; } catch { fm = null; }
       const f = fm && fm.follows_action;
-      if (f && typeof f === "object" && f.action === id) out.push({ action: r.bundle_id, ...(f.ord !== undefined ? { ord: f.ord } : {}) });
+      if (f && typeof f === "object" && Actions.#memberOf(f, "action") === id) {
+        const ord = Actions.#memberOf(f, "ord");
+        out.push({ action: r.bundle_id, ...(ord !== undefined ? { ord } : {}) });
+      }
     }
     return out;
   }
+  /** A member of a front-matter value that is an object, read by name as `v[k]` reads it: a map's entry, and none of a
+   *  list (no name this module reads so is a list's own). @param {FrontMap | FrontList} v @param {string} k
+   *  @returns {FrontValue | undefined} */
+  static #memberOf(v, k) { return Array.isArray(v) ? undefined : v[k]; }
+  /** Whether `v` is a list (`Array.isArray`), its items unknown. @param {unknown} v @returns {v is readonly unknown[]} */
+  static #isList(v) { return Array.isArray(v); }
 
   /** R9, R64, R65: "the action's date": the first `sent` entry's day, else the day it was created; null when neither
-   *  is a calendar day. Answered with its basis. */
+   *  is a calendar day. Answered with its basis.
+   *  @param {FrontMap | null | undefined} fm the action's front matter
+   *  @returns {{ date: string | null, basis: string }} the day (`YYYY-MM-DD`) and the sentence saying what it is */
   static actionDate(fm) {
-    const sent = (Array.isArray(fm && fm.correspondence) ? fm.correspondence : [])
-      .find((e) => e && typeof e === "object" && e.direction === "sent" && isCalendarDate(String(e.at ?? "").slice(0, 10)));
-    if (sent) return { date: String(sent.at).slice(0, 10), basis: word("actions.why.first_sent_correspondence") };
-    const c = typeof (fm && fm.created) === "string" ? fm.created.slice(0, 10) : "";
+    const ledger = fm && fm.correspondence;
+    const sent = (Array.isArray(ledger) ? ledger : [])
+      .find((e) => e && typeof e === "object" && !Array.isArray(e) && e.direction === "sent"
+        && isCalendarDate(String(e.at ?? "").slice(0, 10)));
+    /* `sent` is an entry found above, so where it is held it is a map. */
+    if (sent && typeof sent === "object" && !Array.isArray(sent))
+      return { date: String(sent.at).slice(0, 10), basis: word("actions.why.first_sent_correspondence") };
+    const created = fm && fm.created;
+    const c = typeof created === "string" ? created.slice(0, 10) : "";
     return isCalendarDate(c) ? { date: c, basis: word("actions.why.day_action_created") }
       : { date: null, basis: word("actions.why.action_states_date") };
   }
 
+  /** @param {FrontMap} fm the action's front matter @param {unknown} viewer */
   #t33Read(fm, viewer) {
     const asOf = Actions.actionDate(fm);
     const date = asOf.date;
@@ -3213,7 +3243,8 @@ export class Actions {
       else {
         let h = null;
         try { h = this.lines ? this.lines.holderAt({ office: stated.entity_id, at: date, viewer }) : null; } catch { h = null; }        holder = !h ? { holder: null, undetermined: true, why: { key: "actions.dated_lines_read", vars: {} } }
-          : h.ok === false ? { holder: null, undetermined: true, why: { key: "actions.dated_lines_read", vars: {} }, refused: h.reason }
+          : h.ok === false ? { holder: null, undetermined: true, why: { key: "actions.dated_lines_read", vars: {} },
+                               refused: "reason" in h ? h.reason : undefined }
           : h.holder ? { holder: h.holder, line: h.line ? h.line.line_id : null, capacity: h.capacity ?? null }
           : { holder: null, undetermined: true, why: h.why, ...(h.lines ? { lines: h.lines } : {}) };
       }
@@ -3224,16 +3255,23 @@ export class Actions {
     /* R64: each law naming a held standard, with that standard's in-force state on the action's date. */
     const named = [];
     for (const l of Array.isArray(fm.governing_laws) ? fm.governing_laws : [])
-      if (l && typeof l === "object" && typeof l.standard === "string" && l.standard.trim())
+      if (l && typeof l === "object" && !Array.isArray(l) && typeof l.standard === "string" && l.standard.trim())
         named.push({ law: "governing", level: l.level ?? null, citation: l.citation ?? null, standard: l.standard.trim() });
     if (typeof fm.law_standard === "string" && fm.law_standard.trim())
       named.push({ law: "records", citation: typeof fm.law === "string" ? fm.law : null, standard: fm.law_standard.trim() });
     const law_standards = named.map((n) => {
       if (this.records.standardSeen(n.standard, viewer))
         return { ...n, in_force: null, says: word("actions.says.standard_read_answers") };
+      /** @type {StandardsRefused | InForceAtAnswer | null} */
       let f = null;
-      try { f = date ? this.standards.inForceAt({ standard: n.standard, date, viewer }) : null; } catch { f = null; }
-      return { ...n, in_force: f ? { state: f.state ?? "undetermined", why: f.why ?? null, on: date }
+      /* No standards on this host answers null, as the read of a null one always did (its throw caught). */
+      try {
+        if (date) { const standards = this.standards; f = standards ? standards.inForceAt({ standard: n.standard, date, viewer }) : null; }
+        else f = null;
+      } catch { f = null; }
+      /* Each member read where the answer holds it, as a read of it by name always was (none: undefined). */
+      return { ...n, in_force: f ? { state: (typeof f === "object" && "state" in f ? f.state : undefined) ?? "undetermined",
+                                     why: (typeof f === "object" && "why" in f ? f.why : undefined) ?? null, on: date }
                                  : { state: "undetermined", why: date ? word("actions.why.standard_period_read") : asOf.basis, on: date } };
     });
     /* R65: the proceeding, with its status on the action's date. */
@@ -3244,8 +3282,11 @@ export class Actions {
       try { st = date && this.events ? this.events.proceedingStatusAt({ proceeding: pid, at: date, viewer }) : null; } catch { st = null; }
       proceeding = { entity_id: pid, on: date,
                      status: !st ? { stage: "undetermined", why: date ? word("actions.why.events_read") : asOf.basis }
-                       : st.ok === false ? { stage: "undetermined", why: st.detail || st.reason }
-                       : { stage: st.stage, ...(st.why ? { why: st.why } : {}), ...(st.label ? { label: st.label } : {}) } };
+                       : st.ok === false ? { stage: "undetermined",
+                                             why: ("detail" in st ? st.detail : undefined) || ("reason" in st ? st.reason : undefined) }
+                       : { stage: typeof st === "object" && "stage" in st ? st.stage : undefined,
+                           ...(typeof st === "object" && "why" in st && st.why ? { why: st.why } : {}),
+                           ...(typeof st === "object" && "label" in st && st.label ? { label: st.label } : {}) } };
     }
     return { as_of_date: asOf, addressee, law_standards, proceeding };
   }
@@ -3254,24 +3295,30 @@ export class Actions {
    *  the viewer may see whose `seeks` (action-grammar's `seeksOf`) names that progression, entity and stage and whose
    *  correspondence holds a `received` entry with outcome `none_exists`, each `{action, ord, at}` (the entry's position
    *  and date), oldest first, at most 50. No viewer sees none. Writes nothing and never throws; a read that fails
-   *  answers `[]`, so no stage is met this way. */
+   *  answers `[]`, so no stage is met this way.
+   *  @param {{ progression?: unknown, entity?: unknown, stage?: unknown, viewer?: unknown }} [ask] the stage asked of, and
+   *  the reader's stamp; any part not a non-empty string answers `[]`
+   *  @returns {{ action: string, ord: number, at: string | null }[]} */
   noneExistsFor({ progression = null, entity = null, stage = null, viewer = null } = {}) {
     try {
       const want = [progression, entity, stage];
       if (want.some((x) => typeof x !== "string" || !x) || viewer === null || viewer === undefined || viewer === "") return [];
       const gate = viewerPredicate(viewer);
-      const rows = this.#rows(`SELECT b.bundle_id, f.content FROM bundles b
+      /* The rows this module's own query answers, decoded as `ActionDocRow` (R37). */
+      const rows = /** @type {ActionDocRow[]} */ (this.#rows(`SELECT b.bundle_id, f.content FROM bundles b
         JOIN files f ON f.bundle_id = b.bundle_id AND f.path = 'bundle.md'
         WHERE b.object_type = 'action' AND (${gate.sql}) AND f.content LIKE '%none_exists%' AND f.content LIKE '%seeks%'
-        ORDER BY b.bundle_id`, ...gate.args);
+        ORDER BY b.bundle_id`, ...gate.args));
+      /** @type {{ action: string, ord: number, at: string | null }[]} */
       const out = [];
       for (const r of rows) {
+        /** @type {FrontMap | null} */
         let fm = null;
         try { fm = parseFrontmatter(r.content).data; } catch { fm = null; }
         if (!fm || typeof fm !== "object" || fm.action_kind !== "records_request") continue;
         if (!seeksOf(fm).some((x) => x.progression === progression && x.entity === entity && x.stage === stage)) continue;
         (Array.isArray(fm.correspondence) ? fm.correspondence : []).forEach((e, ord) => {
-          if (e && typeof e === "object" && e.direction === "received" && e.outcome === "none_exists")
+          if (e && typeof e === "object" && !Array.isArray(e) && e.direction === "received" && e.outcome === "none_exists")
             out.push({ action: r.bundle_id, ord, at: e.at === undefined || e.at === null ? null : String(e.at) });
         });
       }
@@ -3283,10 +3330,13 @@ export class Actions {
 
   /* R8: the override as the document states it, stamped with who and when from this module's table; null when the
      document states none. */
+  /** @param {unknown} id the action's id @param {FrontMap | null | undefined} fm the action's front matter */
   #overrideRead(id, fm) {
     const o = Actions.overrideOf(fm);
     if (!o) return null;
-    const r = this.#one(`SELECT stated_by, at FROM action_overrides WHERE bundle_id=?`, id);
+    /* A row of this module's own table (`ActionOverrideRow`), its two columns read. */
+    const r = /** @type {{ stated_by: string | null, at: string } | null} */ (
+      this.#one(`SELECT stated_by, at FROM action_overrides WHERE bundle_id=?`, id));
     return { ground: o.ground, reason: o.reason, by: r ? r.stated_by : null, at: r ? r.at : null,
              /* R74: an override written before T45 reads as written, its ground not stated, never re-asked. */
              ...(o.ground ? {} : { ground_not_stated: T45_SENTENCES.ground_not_stated }),
@@ -3294,31 +3344,42 @@ export class Actions {
   }
 
   /* R5: the recorded author class of the action's creation (record-core R15–R16's manifest, first by `seq`): a law
-     written before C-32.20's fence was written with the action, and since the fence no machine can state one. */
+     written before C-32.20's fence was written with the action, and since the fence no machine can state one. The
+     manifest's entries are read as parsed (they wait on a reader of record-core's). */
+  /** @param {string} id the action's id @param {FrontMap | null | undefined} fm the action's front matter
+   *  @returns {string | null} */
   #lawAuthor(id, fm) {
     if (!fm || typeof fm.law !== "string" || !fm.law.trim()) return null;
     let entries = [];
     try {
       const im = this.record.readImage(id);
       const m = im ? im["_history/manifest.json"] : null;
-      entries = (JSON.parse(typeof m === "string" ? m : m && m.text ? m.text : "{}").entries) || [];
+      const text = typeof m === "string" ? m : m && "text" in m && m.text ? String(m.text) : "{}";
+      entries = (JSON.parse(text).entries) || [];
     } catch { entries = []; }
     const first = [...entries].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))[0];
     return first && typeof first.author === "string" ? first.author : null;
   }
 
-  /** R29: one action's block (R25) for a viewer. */
+  /** R29: one action's block (R25) for a viewer.
+   *  @param {{ id?: unknown, viewer?: unknown, now?: unknown }} [args] the action's id, the reader's stamp, and the as-of
+   *  instant (milliseconds, as `#nowMs` reads it); an id no action the viewer may see answers to is answered `NO_SUCH_ACTION` */
   actionRead({ id, viewer = null, now = null } = {}) {
+    /* Its own argument (ARCH case 4): an action's id is the text the store holds it by; a value of any other kind names no
+       action the store holds, and is answered as none below, as it always was. */
+    const key = /** @type {string} */ (id);
     /* R106 (T50; N1178): an id no action the caller may see answers to (absent, invisible, or a bundle that is no action)
        is answered through R43, `NO_SUCH_ACTION`, the same bytes for the three. */
-    const b = id ? this.#visibleAction(id, viewer) : null;
+    const b = key ? this.#visibleAction(key, viewer) : null;
     if (!b || normalizeType(b.object_type) !== "action") return noSuchAction(id ?? null);
-    const fm = this.#heldFm(id) || {};
-    const d = this.derived({ bundle_id: id }, now, viewer);
+    /** @type {FrontMap} */
+    const fm = this.#heldFm(key) || {};
+    const d = this.derived({ bundle_id: key }, now, viewer);
     /* R29 (K248): R25's keys, and the document's own values its users read (filings, escalation). */
     /* R102 (T48; N1035, K3145): the action's project (`record-core` R34, null when none) and title (the document's, as held). */
+    /** @type {string | null} */
     let project = null;
-    try { project = this.record.bundleInfo(id)?.project ?? null; } catch { project = null; }
+    try { project = this.record.bundleInfo(key)?.project ?? null; } catch { project = null; }
     return { ok: true, id, current_state: b.current_state, ...d, project,
              title: typeof fm.title === "string" ? fm.title : null,
              counterparty: fm.counterparty ?? null, clock: Array.isArray(fm.clock) ? fm.clock : [],
@@ -3327,16 +3388,21 @@ export class Actions {
              law: typeof fm.law === "string" ? fm.law : null, breach: fm.breach === true,
              /* K248, B4 (filings R9's chronology): the state moves in order, each {state, at, by}. */
              state_history: (Array.isArray(fm.state_history) ? fm.state_history : [])
-               .filter((e) => e && typeof e === "object")
-               .map((e) => ({ state: e.to_state ?? null, at: e.timestamp ?? null, by: e.author ?? null })) };
+               .flatMap((e) => (e && typeof e === "object"
+                 ? [{ state: Actions.#memberOf(e, "to_state") ?? null, at: Actions.#memberOf(e, "timestamp") ?? null,
+                      by: Actions.#memberOf(e, "author") ?? null }] : [])) };
   }
 
-  /** R30: visible actions by filters, in id order, at most 200 per page, `truncated` by reading one past. */
+  /** R30: visible actions by filters, in id order, at most 200 per page, `truncated` by reading one past.
+   *  @param {{ determination?: unknown, counterparty?: unknown, state?: unknown, kind?: unknown, after?: unknown,
+   *            limit?: unknown, proceeding?: unknown, basis_void?: unknown, follows?: unknown, viewer?: unknown }} [filters]
+   *  each filter as asked (absent, null or empty filters nothing), the page's cursor and size, and the reader's stamp */
   actionsFor({ determination = null, counterparty = null, state = null, kind = null, after = null, limit = null,
                proceeding = null, basis_void = null, follows = null, viewer = null } = {}) {
     const max = clampLimit(limit, ACTIONS_PAGE_MAX, ACTIONS_PAGE_MAX);
     const gate = viewerPredicate(viewer);
     const where = [`b.object_type='action'`, `(${gate.sql})`, `b.bundle_id>?`], fixed = [...gate.args];
+    /** @type {string[]} */
     const tail = [];
     if (state) { where.push(`b.current_state=?`); tail.push(String(state)); }
     if (determination) { where.push(`EXISTS (SELECT 1 FROM action_basis l WHERE l.bundle_id=b.bundle_id AND l.kind='rests_on' AND l.target_id=?)`); tail.push(String(determination)); }
@@ -3345,33 +3411,38 @@ export class Actions {
     /* kind and counterparty are read from the document, so the page is filled by reading on in id order. */
     let from = after ? String(after) : "";
     for (;;) {
-      const rows = this.#rows(`SELECT b.bundle_id, b.current_state FROM bundles b WHERE ${where.join(" AND ")}
-        ORDER BY b.bundle_id LIMIT ?`, ...fixed, from, ...tail, max + 1);
+      /* The rows this module's own query answers over record-core's `bundles` (R37: both TEXT, NOT NULL). */
+      const rows = /** @type {{ bundle_id: string, current_state: string }[]} */ (this.#rows(`SELECT b.bundle_id, b.current_state FROM bundles b WHERE ${where.join(" AND ")}
+        ORDER BY b.bundle_id LIMIT ?`, ...fixed, from, ...tail, max + 1));
       for (const r of rows) {
         from = r.bundle_id;
+        /** @type {FrontMap} */
         const fm = this.#heldFm(r.bundle_id) || {};
         if (kind && fm.action_kind !== kind) continue;
         if (counterparty && counterpartyName(fm.counterparty) !== counterparty) continue;
         /* R65: the actions belonging to a proceeding. */
         if (proceeding && fm.proceeding !== proceeding) continue;
         /* R86 (T45): the actions that follow `follows`. */
-        if (follows && !(fm.follows_action && typeof fm.follows_action === "object" && fm.follows_action.action === follows)) continue;
+        if (follows && !(fm.follows_action && typeof fm.follows_action === "object" && !Array.isArray(fm.follows_action)
+                         && fm.follows_action.action === follows)) continue;
         /* R76 (T45): the actions resting on a determination conformance answers void, derived on this read. */
         const voids = basis_void === true || basis_void === "true"
           ? this.#legDeterminations(fm, viewer).filter(({ d }) => d.void).map(({ id: x, d }) =>
               ({ determination: x, causes: Array.isArray(d.void.causes) ? d.void.causes : [] })) : null;
         if (voids && !voids.length) continue;
         if (out.length === max) { truncated = true; break; }
-        const cp = fm.counterparty && typeof fm.counterparty === "object" ? fm.counterparty : null;
+        /* A map, or null: a list or a scalar states no member, as a read of one by name never found any. */
+        const cp = fm.counterparty && typeof fm.counterparty === "object" && !Array.isArray(fm.counterparty) ? fm.counterparty : null;
         out.push({ id: r.bundle_id, state: r.current_state, kind: fm.action_kind ?? null,
-                   counterparty: counterpartyName(fm.counterparty), counterparty_state: fm.counterparty?.state ?? null,
+                   counterparty: counterpartyName(fm.counterparty), counterparty_state: (cp ? cp.state : undefined) ?? null,
                    /* R9 (T45): a press addressee's holder, kept inside the group: the read and this list only. */
                    ...(cp && cp.kind === "press" && typeof cp.holder === "string" && cp.holder.trim() ? { holder: { name: cp.holder.trim() } } : {}),
                    ...(voids ? { basis_void: voids } : {}), confidential: this.records.confidential(r.bundle_id) });
       }
       if (truncated || rows.length <= max) break;
     }
-    const cursor = out.length ? out[out.length - 1].id : null;
+    const last = out[out.length - 1];
+    const cursor = last ? last.id : null;
     return { ok: true, items: out, limit: max, truncated, cursor,
              ...(determination && !this.conformance ? { determination_read: "undetermined",
                  says: word("actions.says.legs_matched_determination") } : {}) };
@@ -3380,14 +3451,19 @@ export class Actions {
   /** R62 (A ORG): the offices the record holds as `custodian_of` or `responsible_for` a subject (an entity, or a record
    *  the action rests on, read through the entities its captures resolve to at an established grade), each as R9's
    *  office arm with the line it rests on and that line's two grades, valid on the action's date or today
-   *  (`lines.structureAt`); undetermined ones apart, with why. A suggestion: it writes nothing and sets nothing. */
+   *  (`lines.structureAt`); undetermined ones apart, with why. A suggestion: it writes nothing and sets nothing. The
+   *  lines' `held` and `undetermined` items are read by member as lines answers them (they wait on lines' stated kinds).
+   *  @param {{ action?: unknown, subject?: unknown, viewer?: unknown }} [ask] the action whose date is read (none: today),
+   *  the subject (an `ENT-` id, or a record's id; not a non-empty string refuses `NO_SUBJECT`), and the reader's stamp */
   addresseeSuggest({ action = null, subject = null, viewer = null } = {}) {
     const subj = typeof subject === "string" ? subject.trim() : "";
     /* DEC-49 REGION is-addressee-subject */
     if (!subj) return refuse("NO_SUBJECT", "an addressee is suggested for a subject: an entity (ENT-) or a record the "
       + "action rests on. Nothing was read.");
     /* END DEC-49 REGION is-addressee-subject */
-    let at = null, basis = "today";
+    /** @type {string | null} */
+    let at = null;
+    let basis = "today";
     if (action) {
       const b = this.#visibleAction(String(action), viewer);
       if (!b) return { ok: false, reason: "NO_SUCH_BUNDLE", target: action };
@@ -3396,6 +3472,7 @@ export class Actions {
       if (d.date) { at = d.date; basis = d.basis; }
     }
     if (!at) at = localToday(this.#nowMs(null), zoneOf(this.place())) ?? instantOf(this.#nowMs(null));
+    /** @type {string[]} */
     let entities;
     if (ENTITY_ID_RE.test(subj)) {
       const kind = this.#entityKind(subj);
@@ -3403,7 +3480,7 @@ export class Actions {
       /* R111 (amends R62): a subject that is itself an office is the office, answered as named. */
       if (kind === "office") {
         const r = this.entities.readEntity({ entityId: subj });
-        const role = r && r.found && r.entity ? r.entity.label : null;
+        const role = r && typeof r === "object" && "found" in r && r.found && r.entity ? r.entity.label : null;
         const { body, why } = this.#officeBody(subj, at, viewer);
         const named = body ? [{ addressee: { state: "named", kind: "office", role, body, entity_id: subj }, concerns: subj, line: null }] : [];
         return { ok: true, subject: subj, at, at_basis: basis, offices: named,
@@ -3415,15 +3492,19 @@ export class Actions {
       const b = this.#visibleAction(subj, viewer);
       if (!b) return { ok: false, reason: "NO_SUCH_BUNDLE", target: subj };
       try {
-        entities = this.#rows(`SELECT DISTINCT entity_id FROM resolutions WHERE bundle_id=? AND established=1 ORDER BY entity_id LIMIT 51`, subj)
+        /* The rows this module's own query answers over the resolutions' read contract (`entity_id` TEXT). */
+        entities = /** @type {{ entity_id: string }[]} */ (this.#rows(`SELECT DISTINCT entity_id FROM resolutions WHERE bundle_id=? AND established=1 ORDER BY entity_id LIMIT 51`, subj))
           .map((r) => r.entity_id);
       } catch { entities = []; }
     }
     const lines = this.lines;
     const offices = [], undetermined = [];
+    /** @type {Set<string>} */
     const seen = new Set();
-    const label = (id) => { let r = null; try { r = this.entities.readEntity({ entityId: id }); } catch { r = null; }
-                            return r && r.found && r.entity ? r.entity.label : null; };
+    /** @param {unknown} id @returns {string | null} */
+    const label = (id) => { /** @type {ReadEntityAnswer | null} */ let r = null; try { r = this.entities.readEntity({ entityId: id }); } catch { r = null; }
+                            return r && typeof r === "object" && "found" in r && r.found && r.entity ? r.entity.label : null; };
+    /** @param {unknown} office */
     const bodyOf = (office) => this.#officeBody(office, at, viewer);
     for (const e of entities.slice(0, 50)) {
       let r = null;
@@ -3448,27 +3529,35 @@ export class Actions {
                : word("actions.says.record_holds_custodian") };
   }
 
-  /* R62, R111: the body an office is a post in on a day (`lines.structureAt`, `post_in`), or why none is read. */
+  /* R62, R111: the body an office is a post in on a day (`lines.structureAt`, `post_in`), or why none is read. No lines
+     on this host reads none, as the read of a null one always did (its throw caught). The lines' `held` items are read
+     by member as lines answers them (they wait on lines' stated kinds). */
+  /** @param {unknown} office @param {unknown} at @param {unknown} viewer */
   #officeBody(office, at, viewer) {
     let r = null;
-    try { r = this.lines.structureAt({ entity: office, at, kinds: ["post_in"], viewer }); } catch { r = null; }
+    try { const lines = this.lines; r = lines ? lines.structureAt({ entity: office, at, kinds: ["post_in"], viewer }) : null; } catch { r = null; }
     const held = r && r.ok ? (r.held || []).filter((l) => l.from === office) : [];
     return held.length === 1 ? { body: this.#entityLabel(held[0].to) } : { why: held.length ? word("actions.why.office_held_body")
       : word("actions.why.line_date_places") };
   }
+  /** @param {unknown} id @returns {string | null} */
   #entityLabel(id) {
+    /** @type {ReadEntityAnswer | null} */
     let r = null;
     try { r = this.entities.readEntity({ entityId: id }); } catch { r = null; }
-    return r && r.found && r.entity ? r.entity.label : null;
+    return r && typeof r === "object" && "found" in r && r.found && r.entity ? r.entity.label : null;
   }
 
   /* R66, R67: the visible actions, each with its document, in id order (the sources read the group's own acts). */
+  /** @param {unknown} viewer @returns {{ id: string, fm: FrontMap }[]} */
   #visibleActions(viewer) {
     if (viewer === null || viewer === undefined || viewer === "") return [];
     const gate = viewerPredicate(viewer);
-    return this.#rows(`SELECT b.bundle_id FROM bundles b WHERE b.object_type='action' AND (${gate.sql}) ORDER BY b.bundle_id`,
-      ...gate.args).map((r) => ({ id: r.bundle_id, fm: this.#heldFm(r.bundle_id) || {} }));
+    /* The rows this module's own query answers over record-core's `bundles` (R37: `bundle_id` TEXT, NOT NULL). */
+    return /** @type {{ bundle_id: string }[]} */ (this.#rows(`SELECT b.bundle_id FROM bundles b WHERE b.object_type='action' AND (${gate.sql}) ORDER BY b.bundle_id`,
+      ...gate.args)).map((r) => ({ id: r.bundle_id, fm: this.#heldFm(r.bundle_id) || {} }));
   }
+  /** @param {unknown} day @param {unknown} from @param {unknown} to @returns {boolean} */
   static #inWindow(day, from, to) {
     const d = String(day ?? "").slice(0, 10);
     if (!isCalendarDate(d)) return false;
@@ -3484,32 +3573,44 @@ export class Actions {
    *  matter (`project-roster.projectScope`, its R23), an action never sent (plan deliberation), nor a move before the
    *  action's first sending; no item carries a contact, speaker, press holder, promise, pressure note or hold. Under
    *  `audience: "public"` it answers the group's outward acts only (its sent entries and its moves from the first
-   *  sending; J1 9), each marked `public: true` (case-authoring R57). */
+   *  sending; J1 9), each marked `public: true` (case-authoring R57).
+   *  @param {{ set?: unknown, from?: unknown, to?: unknown, limit?: unknown, viewer?: unknown, audience?: unknown }} [ask]
+   *  the entities asked of (a list, or their ids comma-joined), the window's two days, the page size, the reader's stamp
+   *  and the audience (`"public"`, or any other value for the group)
+   *  @returns {{ at: string, kind: string, ref: string, label: string, public?: boolean }[]} */
   eventSource({ set = null, from = null, to = null, limit = null, viewer = null, audience = null } = {}) {
-    const ids = new Set((Array.isArray(set) ? set : typeof set === "string" ? set.split(",") : []).map((x) => String(x).trim()).filter(Boolean));
+    /** @type {readonly unknown[]} */
+    const asked = Actions.#isList(set) ? set : typeof set === "string" ? set.split(",") : [];
+    const ids = new Set(asked.map((x) => String(x).trim()).filter(Boolean));
     const max = clampLimit(limit, 100, 500);
     const pub = audience === "public";
+    /** @type {{ at: string, kind: string, ref: string, label: string, public?: boolean }[]} */
     const items = [];
     if (!ids.size) return items;
     for (const { id, fm } of this.#visibleActions(viewer)) {
       const office = counterpartyOffice(fm.counterparty);
       const ends = [office && office.entity_id, typeof fm.proceeding === "string" ? fm.proceeding : null,
-                    ...(Array.isArray(fm.action_basis) ? fm.action_basis : []).map((l) => (l && typeof l.target === "string" ? l.target : null))];
+                    ...(Array.isArray(fm.action_basis) ? fm.action_basis : []).map((l) => {
+                      /* A scalar or a list states no `target`, as a read of one by name never found any. */
+                      const target = l && typeof l === "object" ? Actions.#memberOf(l, "target") : undefined;
+                      return typeof target === "string" ? target : null;
+                    })];
       if (!ends.some((x) => x && ids.has(x))) continue;
       const ledger = Array.isArray(fm.correspondence) ? fm.correspondence : [];
-      const firstSent = ledger.filter((e) => e && typeof e === "object" && e.direction === "sent")
-        .map((e) => String(e.at ?? "").slice(0, 10)).filter(isCalendarDate).sort()[0];
+      const firstSent = ledger.flatMap((e) => (e && typeof e === "object" && !Array.isArray(e) && e.direction === "sent"
+        ? [String(e.at ?? "").slice(0, 10)] : [])).filter(isCalendarDate).sort()[0];
       /* R66 (T47; N961): confidential is `action-records.confidential` (its R5). */
       if (!firstSent || this.records.confidential(id) || this.#counselMatter(id)) continue;
       ledger.forEach((e, ord) => {
-        if (!e || typeof e !== "object" || !Actions.#inWindow(e.at, from, to)) return;
+        /* A list's `at` is no day (`#inWindow` reads none in it), so a list is passed over here as it always was. */
+        if (!e || typeof e !== "object" || Array.isArray(e) || !Actions.#inWindow(e.at, from, to)) return;
         if (pub && e.direction !== "sent") return;
         items.push({ at: String(e.at).slice(0, 10), kind: `correspondence_${e.direction}`, ref: `${id}#correspondence/${ord}`,
                      label: `${e.direction === "sent" ? "we sent" : e.direction === "received" ? "we received" : "no response recorded"}`
                        + ` (${counterpartyName(fm.counterparty) ?? "addressee undetermined"})`, ...(pub ? { public: true } : {}) });
       });
       (Array.isArray(fm.state_history) ? fm.state_history : []).forEach((h, i) => {
-        if (!h || typeof h !== "object" || !Actions.#inWindow(h.timestamp, from, to)) return;
+        if (!h || typeof h !== "object" || Array.isArray(h) || !Actions.#inWindow(h.timestamp, from, to)) return;
         if (String(h.timestamp).slice(0, 10) < firstSent) return;
         items.push({ at: String(h.timestamp), kind: "move", ref: `${id}#move/${i}`,
                      label: word("actions.label.moved_action", { from_state: String(h.from_state), to_state: String(h.to_state) }), ...(pub ? { public: true } : {}) });
@@ -3520,6 +3621,7 @@ export class Actions {
   }
   /* R66 (T45; reconciliation R8): whether the action's project (record-core R34) is a counsel matter (project-roster
      R23). A project that cannot be read is read as one, so nothing of a counsel matter is answered by chance. */
+  /** @param {string} id the action's id @returns {boolean} */
   #counselMatter(id) {
     try {
       const project = this.record.bundleInfo(id)?.project ?? null;
@@ -3530,21 +3632,33 @@ export class Actions {
     } catch { return true; }
   }
 
+  /** A duty as R67 reads it, by member: its obligor office and its trigger (duties' `ListenedDuty` is handed in).
+   *  @typedef {{ readonly obligor?: unknown, readonly trigger?: unknown }} TriggerDutyRead */
   /** R67 (K1466; duties R16): the items that trigger a body's response duty: each `sent` correspondence entry of an
    *  action of the duty's trigger kinds (`trigger.action_kinds`, else `records_request`) addressed to the duty's obligor
-   *  office, `{ref, date, label}`, within `from`–`to`. An action the viewer may not see contributes nothing. */
+   *  office, `{ref, date, label}`, within `from`–`to`. An action the viewer may not see contributes nothing.
+   *  @param {{ duty?: TriggerDutyRead | null, from?: unknown, to?: unknown, viewer?: unknown }} [ask] the duty (its
+   *  obligor and trigger read by member; none, or no string obligor, answers `[]`), the window's two days and the
+   *  reader's stamp
+   *  @returns {{ ref: string, date: string, label: string }[]} */
   triggerSource({ duty = null, from = null, to = null, viewer = null } = {}) {
     const obligor = duty && typeof duty.obligor === "string" ? duty.obligor : null;
-    if (!obligor) return [];
-    const t = duty.trigger && typeof duty.trigger === "object" ? duty.trigger : {};
-    const kinds = Array.isArray(t.action_kinds) && t.action_kinds.length ? t.action_kinds
+    /* `obligor` is read off `duty`, so where it is held `duty` is too. */
+    if (!obligor || !duty) return [];
+    /* Its own argument's trigger (ARCH case 4), an object, read by member for the action kinds it may name. */
+    const t = /** @type {{ readonly action_kinds?: unknown, readonly action_kind?: unknown }} */ (
+      duty.trigger && typeof duty.trigger === "object" ? duty.trigger : {});
+    /** @type {readonly unknown[]} */
+    const kinds = Actions.#isList(t.action_kinds) && t.action_kinds.length ? t.action_kinds
       : typeof t.action_kind === "string" ? [t.action_kind] : ["records_request"];
+    /** @type {{ ref: string, date: string, label: string }[]} */
     const out = [];
     for (const { id, fm } of this.#visibleActions(viewer)) {
       const office = counterpartyOffice(fm.counterparty);
       if (!kinds.includes(fm.action_kind) || !office || office.entity_id !== obligor) continue;
       (Array.isArray(fm.correspondence) ? fm.correspondence : []).forEach((e, ord) => {
-        if (!e || e.direction !== "sent" || !Actions.#inWindow(e.at, from, to)) return;
+        /* A scalar or a list is no `sent` entry, as a read of one's `direction` never found one. */
+        if (!e || typeof e !== "object" || Array.isArray(e) || e.direction !== "sent" || !Actions.#inWindow(e.at, from, to)) return;
         out.push({ ref: `${id}#correspondence/${ord}`, date: String(e.at).slice(0, 10),
                    label: word("actions.label.group_sent", { action_kind: String(fm.action_kind), counterparty: String(counterpartyName(fm.counterparty)) }) });
       });
@@ -3557,36 +3671,52 @@ export class Actions {
 
   /** R95 (T45; Actions D21; v0.2 rule 16): `registerResponseListener(module, fn)`, one registration per module (K31's
    *  pattern, `membership.listenerRefusal`). After a `received` entry is promoted by `actionCorrespond`, each `fn({action,
-   *  ord, project, recorder, at})` is called once, after the write's transaction. */
+   *  ord, project, recorder, at})` is called once, after the write's transaction.
+   *  @param {unknown} module the registering module's name (a non-empty string, else refused)
+   *  @param {(notice: ResponseNotice) => unknown} fn the listener (any other value is refused)
+   *  @returns membership's `listenerRefusal` answer where it refuses, else `{ok: true, module}` */
   registerResponseListener(module, fn) {
     const refused = listenerRefusal(this.#responseListeners, module, fn, { slot: "response_listener" });
     if (refused) return refused;
     this.#responseListeners.push({ module, fn });
     return { ok: true, module };
   }
+  /** A response listener's answer as R95 reads it: a thenable's `then`, where it has one.
+   *  @typedef {{ readonly then?: (onFulfilled: null, onRejected: (e: unknown) => void) => unknown }} HeardAnswer */
   /* R95: a listener that throws is logged and never undoes or refuses the entry; a Promise's rejection likewise. */
+  /** @param {{ action: string, ord: number, recorder: string, at: string }} entry the received entry's action, place in
+   *  its ledger, recorder and day */
   #tellResponse({ action, ord, recorder, at }) {
     if (!this.#responseListeners.length) return;
+    /** @type {string | null} */
     let project = null;
     try { project = this.record.bundleInfo(action)?.project ?? null; } catch { project = null; }
     for (const l of this.#responseListeners) {
       try {
-        const r = l.fn({ action, ord, project, recorder, at });
+        /* A listener's answer, handed back to this module (ARCH case 2), read only for its `then`. */
+        const r = /** @type {HeardAnswer | null | undefined} */ (l.fn({ action, ord, project, recorder, at }));
         if (r && typeof r.then === "function") r.then(null, (e) => Actions.#logListener(l.module, e));
       } catch (e) { Actions.#logListener(l.module, e); }
     }
   }
+  /** @param {unknown} module the listener's module @param {unknown} e what it threw, or its rejection */
   static #logListener(module, e) {
-    try { console.error(`actions: response listener of ${module} threw: ${String(e && e.message || e).slice(0, 200)}`); } catch { /* the entry stands */ }
+    /* A value this module catches (ARCH case 2), read only for its message. */
+    const err = /** @type {{ readonly message?: unknown } | null | undefined} */ (e);
+    try { console.error(`actions: response listener of ${module} threw: ${String(err && err.message || err).slice(0, 200)}`); } catch { /* the entry stands */ }
   }
 
   /** R92 (T45; N892 (a); Actions D28a; v0.2 rule 21): the group's open actions the viewer may see addressed to the same
    *  office as `counterparty` (an addressee, or its JSON) or as `action`'s addressee: equal `entity_id`, else equal role
    *  and body. Each with its kind, state, first sent date and whether its reply is overdue (R12), and the count of
-   *  overdue replies. Facts, never a block: no act is refused on it. */
+   *  overdue replies. Facts, never a block: no act is refused on it.
+   *  @param {{ counterparty?: unknown, action?: unknown, viewer?: unknown }} [ask] the addressee (or its JSON), else the
+   *  action whose addressee is read, and the reader's stamp */
   openItemsWith({ counterparty = null, action = null, viewer = null } = {}) {
+    /** @type {unknown} its own argument, or what its JSON decodes to (ARCH case 4), read by action-grammar's `counterpartyOffice` */
     let cp = counterparty;
     if (typeof cp === "string") { try { cp = JSON.parse(cp); } catch { cp = null; } }
+    /** @type {string | null} */
     let self = null;
     if (!cp && action) {
       const b = this.#visibleAction(String(action), viewer);
@@ -3600,16 +3730,21 @@ export class Actions {
     if (!office || office.legacy)
       return { ok: true, items: [], overdue_replies: 0, truncated: false, ...T45_SENTENCES.openitems_not_office };
     const now = this.#nowMs(null), view = this.governingView();
+    /** @type {{ action: string, kind: FrontValue, state: FrontValue, first_sent: string | null, clock_overdue: boolean | null }[]} */
     const items = [];
     let truncated = false;
     for (const { id, fm } of this.#visibleActions(viewer)) {
       if (id === self || !Actions.#sameOffice(office, counterpartyOffice(fm.counterparty))) continue;
-      const st = this.#one(`SELECT current_state FROM bundles WHERE bundle_id=?`, id);
+      /* A row this module's own query answers over record-core's `bundles` (R37: `current_state` TEXT, NOT NULL). */
+      const st = /** @type {{ current_state: string } | null} */ (this.#one(`SELECT current_state FROM bundles WHERE bundle_id=?`, id));
       const state = st ? st.current_state : fm.current_state ?? null;
       if (state === "resolved" || state === "abandoned") continue;
       if (items.length === OPEN_ITEMS_MAX) { truncated = true; break; }
-      const sent = (Array.isArray(fm.correspondence) ? fm.correspondence : []).find((e) => e && e.direction === "sent");
-      items.push({ action: id, kind: fm.action_kind ?? null, state, first_sent: sent ? String(sent.at).slice(0, 10) : null,
+      /* A scalar or a list is no `sent` entry, as a read of one's `direction` never found one; so a `sent` held is a map. */
+      const sent = (Array.isArray(fm.correspondence) ? fm.correspondence : [])
+        .find((e) => e && typeof e === "object" && !Array.isArray(e) && e.direction === "sent");
+      items.push({ action: id, kind: fm.action_kind ?? null, state,
+                   first_sent: sent && typeof sent === "object" && !Array.isArray(sent) ? String(sent.at).slice(0, 10) : null,
                    clock_overdue: actionOverdue(fm, now, view) });
     }
     return { ok: true, office: { role: office.role, body: office.body, entity_id: office.entity_id ?? null }, items,
@@ -3617,6 +3752,9 @@ export class Actions {
              says: word("actions.says.group_open_actions") };
   }
   /* R92: R9's office equality: equal entity ids where both state one, else equal role and body. */
+  /** An office as R92 reads one, by member (action-grammar's `counterpartyOffice` answer).
+   *  @typedef {{ readonly role?: unknown, readonly body?: unknown, readonly entity_id?: unknown, readonly legacy?: unknown }} OfficeRead */
+  /** @param {OfficeRead | null | undefined} a @param {OfficeRead | null | undefined} b @returns {boolean} */
   static #sameOffice(a, b) {
     if (!a || !b || b.legacy) return false;
     if (a.entity_id && b.entity_id) return a.entity_id === b.entity_id;
@@ -3624,15 +3762,22 @@ export class Actions {
   }
 
   /** R97 (T45; consequences R19): of `ids`, those that are an action bundle of this instance or the capture of one of its
-   *  `sent` entries, whatever the viewer; it names nothing back but what it was given, and throws only when it cannot read. */
+   *  `sent` entries, whatever the viewer; it names nothing back but what it was given, and throws only when it cannot read.
+   *  @param {{ ids?: unknown }} [ask] the ids asked of (a list; its items not non-empty strings, and any other value, ask none)
+   *  @returns {string[]} the asked ids, trimmed, once each, that are the group's own acts
+   *  @throws {Error} as the store's read throws, when it cannot read */
   ownActIds({ ids = [] } = {}) {
-    const asked = [...new Set((Array.isArray(ids) ? ids : []).filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim()))];
+    const asked = [...new Set((Actions.#isList(ids) ? ids : [])
+      .flatMap((x) => (typeof x === "string" && x.trim() ? [x.trim()] : [])))];
     return asked.filter((x) => this.#one(`SELECT 1 AS y FROM bundles WHERE bundle_id=? AND object_type='action'`, x)
       || this.#one(`SELECT 1 AS y FROM correspondence WHERE direction='sent' AND artifact_sha=?`,
                    x.replace(/^sha256:/, "").toLowerCase()));
   }
   /** R97 (T45; standards R53): whether `captureSha` is the capture of one of this instance's `sent` entries; throws only
-   *  when it cannot read (standards then reads the capture as the group's own). */
+   *  when it cannot read (standards then reads the capture as the group's own).
+   *  @param {{ captureSha?: unknown }} [ask] the capture's digest (`sha256:` prefixed or bare; not a non-empty string: false)
+   *  @returns {boolean}
+   *  @throws {Error} as the store's read throws, when it cannot read */
   ownSending({ captureSha = null } = {}) {
     const sha = typeof captureSha === "string" ? captureSha.trim().replace(/^sha256:/, "").toLowerCase() : "";
     if (!sha) return false;
