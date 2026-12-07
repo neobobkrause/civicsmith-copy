@@ -382,7 +382,7 @@ export function judge(sentences, cited, log) {
  *  them; `readLog` a read log, or the objects read as a list. Answers `{ok: true, withheld, kept}`, `withheld` listing
  *  `{sentence, code, translation}` for each sentence withheld and `kept` the ids of the rest (`s<i>`), or
  *  `ANSWER_MALFORMED` naming the field. Pure; never throws. */
-/** @param {unknown} sentences @param {SentencesOptions} [opts] @returns {SentencesChecked | Malformed} */
+/** @param {unknown} sentences @param {SentencesOptions | null} [opts] @returns {SentencesChecked | Malformed} */
 export function checkSentences(sentences, opts = {}) {
   try {
     const { cited = {}, readLog = null, viewer = undefined } = plain(opts) ? opts : {};

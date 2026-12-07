@@ -86,7 +86,7 @@ import { thrownText } from "./sentences.mjs";
  * @property {QueryPort | null} [query] query-language's `savedForm`, the module's own import when absent
  * @property {Dep<AccountsPort | AiAccounts>} [accounts]
  * @property {Dep<CredentialsPort>} [credentials]
- * @property {UseCheck | null} [useCheck]
+ * @property {UseCheck | null | undefined} [useCheck]
  * @property {((list: unknown) => Combined | null) | null} [combine]
  * @property {string | (() => unknown) | null} [now] the module's clock, an ISO instant, or a function answering one
  * @property {(() => unknown) | null} [zone]
