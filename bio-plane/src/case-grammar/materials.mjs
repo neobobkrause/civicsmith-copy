@@ -173,7 +173,7 @@ const count = (v) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v
 export const METHOD_FIELDS = Object.freeze(["grading", "checks"]);
 
 /** R11: the `method:` block's lines, from `{grading, checks}`.
- *  @param {unknown} given
+ *  @param {unknown} [given]
  *  @returns {string[]} */
 export function methodBlockLines(given) {
   /** @type {Row} */
@@ -326,7 +326,7 @@ export function materialAttestationLines(rows) {
 }
 
 /** R12: both blocks' lines, from `{materials, attestations}` (`materialsLines`, then `materialAttestationLines`).
- *  @param {unknown} given
+ *  @param {unknown} [given]
  *  @returns {string[]} */
 export function materialBlockLines(given) {
   /** @type {Row} */
@@ -445,7 +445,7 @@ const gapsLine = (g) => (isList(g) ? g.filter((x) => x != null && String(x).trim
  *  case, edition, finding, manifest_sha, pair, result, gaps, accepted_by, accepted_at, reason}], flags: [{ref, edition,
  *  flag, issue, flagged_at, words, acknowledged_by, acknowledged_at}]}`. No line at all when both are empty: neither
  *  block is required when no chain reaches another group's finding, so such a document's bytes are what they were.
- *  @param {unknown} given
+ *  @param {unknown} [given]
  *  @returns {string[]} */
 export function acceptedWorkBlockLines(given) {
   /** @type {Row} */
