@@ -7,28 +7,40 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { world, caseFm, sha, NOW } from "./fixture.mjs";
 import { makeZip, crc32 } from "../../make-zip.mjs";
+/** @import { HoldAnswer } from "../../../src/case-carriage/index.mjs" */
+
+/** A test world. @typedef {ReturnType<typeof world>} World */
+
+/** A value the test goes on to read, or a throw where it is missing.
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => { if (v === undefined || v === null) throw new TypeError(what + " is missing"); return v; };
 
 const CASE = "CASE-2026-0001";
 const REF = "INFO-2026-0001-minutes", ARCH = "INFO-2026-0010-archive", MEM = "INFO-2026-0011-member";
-const hex = (b) => createHash("sha256").update(b).digest("hex");
+const hex = (/** @type {string | Uint8Array} */ b) => createHash("sha256").update(b).digest("hex");
+/** @param {string} ref @param {unknown} s */
 const docRow = (ref, s) => ({ ref, kind: "document", sha: s, text_sha: null, origin: null, archived_copy: null,
                               included: true, rests_under: "load_bearing" });
+/** @param {World} w @param {unknown[]} rows @param {number} [edition] @returns {HoldAnswer} */
 const hold = (w, rows, edition = 1) => w.cc.holdMaterials(caseFm({ materials: rows }), { caseId: CASE, edition, at: NOW });
-const tokens = (r) => r.files.filter((f) => f.kind === "attestation");
+const tokens = (/** @type {HoldAnswer} */ r) => r.files.filter((f) => f.kind === "attestation");
 
 /* A capture of REF in its own home, its token inline in the home, named by its provenance. */
+/** @param {World} w @param {string} home @param {string} text @param {string} token @returns {string} */
 function capture(w, home, text, token) {
   return w.doc(home, { text, files: [{ path: "attestations/stamp.tsr", text: token }],
                        prov: { timestamp: { service: "tsa.example", token_file: "attestations/stamp.tsr" } } });
 }
 
 /* An archive of the archive.test.mjs kind (blob-backed, fetched by this copy) whose token is `token`, and a member of it. */
+/** @param {Buffer} zip @param {string} name @returns {number} */
 function localOffset(zip, name) {
   const want = Buffer.from(name);
   for (let i = 0; i + 30 <= zip.length; i++)
     if (zip.readUInt32LE(i) === 0x04034b50 && zip.subarray(i + 30, i + 30 + zip.readUInt16LE(i + 26)).equals(want)) return i;
   throw new Error(`no local header for ${name}`);
 }
+/** @param {Buffer} zip @param {number} index @param {string} name @param {string} data */
 function containerOf(zip, index, name, data) {
   const off = localOffset(zip, name);
   return { archive_sha256: hex(zip), index, path: name, name_raw: Buffer.from(name).toString("hex"), method: 8,
@@ -36,8 +48,9 @@ function containerOf(zip, index, name, data) {
            local_offset: off, member_sha256: hex(Buffer.from(data)), dos_time_stated: "1980-01-01T00:00:00",
            name_shared: 1, path_unsafe: false };
 }
-const setProvenance = (w, bundleId, documents) =>
+const setProvenance = (/** @type {World} */ w, /** @type {string} */ bundleId, /** @type {readonly object[]} */ documents) =>
   w.st.sql.exec(`UPDATE files SET content=? WHERE bundle_id=? AND path='data/provenance.json'`, JSON.stringify({ documents }), bundleId);
+/** @param {World} w @param {string} token @param {string} memberText @param {string | null} [memberToken] */
 function archiveWithMember(w, token, memberText, memberToken = null) {
   const zip = Buffer.from(makeZip([{ name: "m.txt", data: memberText }]));
   const s = hex(zip);
@@ -121,7 +134,7 @@ test("R1 (G47t) an archive's token carries the member material's sha, the captur
   assert.deepEqual(r.files.filter((f) => f.kind !== "attestation").map((f) => [f.kind, "capture_sha" in f]),
                    [["document", false], ["container", false], ["archive", false]]);
   assert.ok(r.files.every((f) => f.path === `materials/${f.sha256}`));
-  assert.equal(r.files.find((f) => f.kind === "archive").sha256, archiveSha);
+  assert.equal(must(r.files.find((f) => f.kind === "archive"), "the archive's entry").sha256, archiveSha);
 });
 
 test("R1 (G47t) controls: a document with no token, and an observation, carry no capture_sha key; the answers other than files are as before", () => {

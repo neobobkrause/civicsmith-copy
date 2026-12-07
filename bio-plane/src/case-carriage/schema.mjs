@@ -3,6 +3,13 @@
  * and columns are unchanged, so a store's existing rows stay: `CREATE TABLE IF NOT EXISTS`. Both are content-addressed,
  * append-only and exempt from purge (R6): a held text or list is never rewritten or removed. */
 
+/** @import { SqlHandle, RecordStorage } from "../record-core/index.mjs" */
+
+/** A table of this module declared with its classes (record-core R21).
+ *  @typedef {{readonly name: string, readonly purge: string, readonly expunge: string, readonly export: string,
+ *    readonly sight: string, readonly derive: string, readonly version_chain: boolean}} CaseCarriageTable */
+
+/** @type {string} */
 export const CASE_CARRIAGE_SCHEMA = `
 -- R1, R3 (DEC-112 (3)(4); K1316): THE TEXTS A PUBLISHED CASE CARRIES WHOLE, BY SHA-256. Written by holdMaterials, inside
 -- the caller's commit transaction, for each material the signed document's materials: block lists included: true: a
@@ -115,26 +122,35 @@ CREATE INDEX IF NOT EXISTS document_copies_capture ON document_copies (capture, 
 CREATE INDEX IF NOT EXISTS document_copies_sha ON document_copies (sha256);
 `;
 
-/** R6: the tables purge never clears. */
+/** R6: the tables purge never clears. @type {readonly string[]} */
 export const CASE_CARRIAGE_EXEMPT = Object.freeze(["published_material_texts", "published_case_materials"]);
 
 /** R12 (T37; T38: the withdrawals): the marks, their withdrawals and the copies, declared with their classes (record-core R21): cleared by purge as the group's
  *  working record is, never exported but to an administrator, seen as the capture they cite is, stored, and append-only. */
-const marksClasses = (name) => Object.freeze({ name, purge: "clear", expunge: "none", export: "admin-only", sight: "source",
+/** A table's declaration, frozen. @param {CaseCarriageTable} t @returns {CaseCarriageTable} */
+const frozen = (t) => { Object.freeze(t); return t; };
+/** @param {string} name @returns {CaseCarriageTable} */
+const marksClasses = (name) => frozen({ name, purge: "clear", expunge: "none", export: "admin-only", sight: "source",
                                                derive: "stored", version_chain: true });
+/** @type {readonly CaseCarriageTable[]} */
 export const CASE_CARRIAGE_MARK_TABLES = Object.freeze([marksClasses("photo_marks"), marksClasses("photo_mark_withdrawals"),
                                                         marksClasses("photo_copies")]);
 
 /** R12 (T39; N806): the queue and the record of member documents' copies, declared with their classes: the record as
  *  the copies of photos are (append-only); the queue a work list whose row goes when its outcome is recorded. */
+/** @type {readonly CaseCarriageTable[]} */
 export const CASE_CARRIAGE_DOCUMENT_TABLES = Object.freeze([
-  Object.freeze({ ...marksClasses("document_copy_queue"), version_chain: false }), marksClasses("document_copies")]);
+  frozen({ ...marksClasses("document_copy_queue"), version_chain: false }), marksClasses("document_copies")]);
 
 /** Creates the tables; idempotent, every boot. A store whose `published_case_materials` predates `derived` (T37) is
  *  rebuilt once with every row kept, in one transaction where the storage offers one, since SQLite cannot widen a
  *  CHECK in place; so is a store whose `photo_copies` predates `seq` (T38), its rows kept in their order (by `through`,
- *  the mark each followed). */
+ *  the mark each followed).
+ *  @param {SqlHandle} sql the storage's SQL
+ *  @param {RecordStorage | null} [storage] the storage, for its `transactionSync` where it has one
+ *  @returns {void} */
 export function migrateCaseCarriage(sql, storage = null) {
+  /** @param {() => void} fn */
   const once = (fn) => { if (storage && typeof storage.transactionSync === "function") storage.transactionSync(fn); else fn(); };
   const copies = [...sql.exec(`SELECT sql FROM sqlite_master WHERE type='table' AND name='photo_copies'`)][0];
   if (copies && typeof copies.sql === "string" && !/\bseq\b/.test(copies.sql)) once(() => {
