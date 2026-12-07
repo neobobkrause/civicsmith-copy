@@ -96,8 +96,6 @@ test("R13 a fact the profile does not supply is undetermined, never a default; n
 test("R14 declarations, supersessions, proposals and adoptions are append-only, and each table is declared to record-core's purge", () => {
   const w = seeded();
   const text = w.passage().contentId;
-  /** @param {{[table: string]: FixtureRow[]}} m @param {string} t @returns {FixtureRow[]} */
-  const tableIn = (m, t) => m[t] ?? assert.fail(`${t} is read`);
   /** @param {string} q @returns {FixtureRow} */
   const firstOf = (q) => w.rows(q)[0] ?? assert.fail(`a row: ${q}`);
   const mine = () => Object.fromEntries(TABLES.map((t) => [t, w.rows(`SELECT * FROM ${t}`)]));
@@ -114,12 +112,12 @@ test("R14 declarations, supersessions, proposals and adoptions are append-only, 
   for (const act of acts) {
     assert.notEqual(act().ok, false);
     const now = mine();
-    for (const t of TABLES) assert.deepEqual(tableIn(now, t).slice(0, tableIn(prev, t).length), prev[t], `${t}: an earlier row is unchanged`);
+    for (const t of TABLES) assert.deepEqual((now[t] ?? assert.fail(`${t} is read`)).slice(0, (prev[t] ?? assert.fail(`${t} is read`)).length), prev[t], `${t}: an earlier row is unchanged`);
     prev = now;
   }
-  assert.deepEqual(TABLES.map((t) => tableIn(prev, t).length), [3, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(TABLES.map((t) => (prev[t] ?? assert.fail(`${t} is read`)).length), [3, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   /* a single-bundle purge clears one standard's rows; the whole-store form every row */
-  const id = (tableIn(prev, "standards")[0] ?? assert.fail("a standard's row")).standard_id;
+  const id = ((prev.standards ?? assert.fail("standards is read"))[0] ?? assert.fail("a standard's row")).standard_id;
   if (typeof id !== "string") return assert.fail("a standard's id");
   const one = w.record.purge({ bundleId: id });
   assert.deepEqual([one.removed.standards, one.removed.standard_texts], [1, 1]);

@@ -15,6 +15,7 @@ test("R1 refusals in order, each with a negative control: MACHINE_CANNOT_DECLARE
   const good = { cite: BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", reason: REASON, text: [p],
                  period: { from: "2020-01-01", to: null }, author: V("bob"), viewer: V("bob") };
   /* every condition broken at once: the first in R1's order answers, then each fixed in turn reveals the next */
+  /** @type {{[field: string]: unknown}} */
   const bad = { cite: "", kind: "opinion", issuer: " ", reason: "  ", text: [], period: { from: "2020-13-01" }, supersedes: "STD-1999-0001-x",
                 author: MACHINE, viewer: V("bob") };
   /** @type {["author" | "cite" | "kind" | "issuer" | "reason" | "text" | "text2" | "period" | "supersedes", "MACHINE_CANNOT_DECLARE_STANDARD" | "STANDARD_NO_CITE" | "STANDARD_KIND_UNKNOWN" | "STANDARD_NO_ISSUER" | "STANDARD_NO_REASON" | "STANDARD_NO_TEXT" | "STANDARD_TEXT_UNRESOLVED" | "STANDARD_PERIOD_INVALID" | "STANDARD_SUPERSEDES_UNKNOWN"][]} */

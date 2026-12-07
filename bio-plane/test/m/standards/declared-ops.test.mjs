@@ -26,16 +26,16 @@ const mkEnv = async () => {
   const proposal = w.s.standardPropose({ cite: "PEBL § 77", kind: "ordinance", issuer: "Port Ellery Selectboard", why: "the team holds the town to it", proposer: V("carol"), viewer: V("carol") }).proposal.id;
   return Object.assign(w, { at, bt, ct, a, b, court, proposal });
 };
-/** @param {OpFields} f @param {OpFields} m @returns {OpFields} */
+/** @param {OpFields} f @param {OpFields} m */
 const swap = (f, m) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, k in m ? m[k] : v]));
 
 /* a refusal names a field by its code (the table; an entry {code, end} also needs the answer to carry that end) or, as the default does, by the field as a whole word of its code or detail */
 /** @param {unknown} v @returns {string} */
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
-/** @param {{[field: string]: (string | {code: string, end: string})[]}} codes @param {boolean} [strict] */
+/** @param {{[field: string]: (string | {readonly [member: string]: string})[]}} codes @param {boolean} [strict] */
 const named = (codes, strict = false) => /** @param {unknown} answer @param {string} field */ (answer, field) => {
   if (!isAnswer(answer)) return false;
-  const hit = /** @param {string | {code: string, end: string}} c */ (c) => (typeof c === "string" ? answer.code === c || answer.reason === c || answer.error === c
+  const hit = /** @param {string | {readonly [member: string]: string}} c */ (c) => (typeof c === "string" ? answer.code === c || answer.reason === c || answer.error === c
     : (answer.code === c.code || answer.reason === c.code) && Object.entries(c).every(([k, v]) => k === "code" || answer[k] === v));
   if ((codes[field] || []).some(hit)) return true;
   return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([answer.code, answer.detail].map(words).join(" "));

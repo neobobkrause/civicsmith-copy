@@ -6,7 +6,7 @@ import * as F from "./fixtures.mjs";
 import { seeded, V, REASON } from "./fixture.mjs";
 
 const CHECKS = ["ok", "reason", "code", "check", "translation", "detail"];
-/** An answer's fields beyond the row's own. @param {{readonly [field: string]: unknown}} r @returns {{[field: string]: unknown}} */
+/** An answer's fields beyond the row's own. @param {{readonly [field: string]: unknown}} r */
 const rest = (r) => Object.fromEntries(Object.entries(r).filter(([k]) => !CHECKS.includes(k)));
 
 test("R43 fixture bindsAt: the real answer for a body that issued the standard in force, binds, and for another body, which it does not", () => {
