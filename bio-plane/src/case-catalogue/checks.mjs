@@ -19,10 +19,31 @@ import { CASE_DOCUMENT_FORMAT, CASE_DOCUMENT_FORMATS_ACCEPTED,
          caseDocumentStatesMemberBlocks, caseDocumentRequiresDisclosures, caseDocumentRequiresV4Disclosures,
          whatChangedOf, isNoticeReference, WORKING_ON_KEY } from "../case-grammar/index.mjs";
 import { localize } from '../setup-words/index.mjs';
+/** @import { Finding } from "../record-grammar/frontmatter.mjs" */
+
+/** Any value's members, read by name: what each string key holds, unknown until read.
+ *  @typedef {{[key: string]: unknown}} Members */
+/** A list whose items are unknown until read. @typedef {ReadonlyArray<unknown>} List */
+/* The shapes this module reads a handed-in value into, told apart exactly as the code always did: a value that is not
+   null or undefined (whose members `?.` reads), an object (`x && typeof x === 'object'`), and a list
+   (`Array.isArray`). */
+/** @param {unknown} x @returns {x is Members} */
+const hasMembers = (x) => x !== null && x !== undefined;
+/** @param {unknown} x @returns {x is Members} */
+const isObject = (x) => x !== null && typeof x === 'object';
+/** @param {unknown} x @returns {x is List} */
+const isList = (x) => Array.isArray(x);
+/** Is `x` one of `list`'s values (`includes`, over a value of any kind)? @param {readonly unknown[]} list @param {unknown} x @returns {boolean} */
+const among = (list, x) => list.includes(x);
+/** Is `x` a Map? Asked apart from reading it, so the map is read through its stated kind. @param {unknown} x @returns {boolean} */
+const isMapValue = (x) => x instanceof Map;
 
 /* The catalogue's finding shape (`{check, severity, message, repairable?, repairs?, code?}`), so a finding from here
    reads exactly as one from the record's grammars (`record-grammar` R11). */
+/** @param {string} check @param {'error'} severity @param {string} message @param {string[]} [repairs] @param {string} [code]
+ *  @returns {Finding} */
 function f(check, severity, message, repairs, code) {
+  /** @type {Finding} */
   const out = { check, severity, message };
   if (repairs) { out.repairable = true; out.repairs = repairs; }
   if (code) out.code = code;
@@ -103,8 +124,11 @@ function f(check, severity, message, repairs, code) {
  * axes R2 requires (three when a member's testimony is frozen, MK-2), which
  * checkPublishedExtension goes on to validate in detail, so a stray
  * `published_strength: []` does not drag a working document into the ceremony. */
+/** Does `fm` claim a case edition: a `case_edition` neither absent, null, empty nor the string "null"? Never throws.
+ *  @param {unknown} fm a case member's front matter
+ *  @returns {boolean} */
 export const caseEditionClaimed = (fm) => {
-  const e = fm?.case_edition;
+  const e = hasMembers(fm) ? fm.case_edition : undefined;
   return !(e === undefined || e === null || e === '' || e === 'null');
 };
 /* CORRECTED BY MK-2 (IC-142), never exempted, AND IT IS THE MOST DANGEROUS LINE
@@ -122,10 +146,14 @@ export const caseEditionClaimed = (fm) => {
    anything but capture and connection once each and testimony at most once. It
    FAILS CLOSED: a malformed frozen block is dragged into the ceremony and
    refused there, rather than let out of it. */
+/** Is `fm` a case member's front matter: a frozen `published_strength` of at least two axis objects? Never throws.
+ *  @param {unknown} fm
+ *  @returns {boolean} */
 export const isCaseMemberBytes = (fm) => {
-  const s = fm?.published_strength;
-  return Array.isArray(s) && s.length >= 2
-    && s.every((a) => a && typeof a === 'object' && typeof a.axis === 'string');
+  if (!hasMembers(fm)) return false;
+  const s = fm.published_strength;
+  return isList(s) && s.length >= 2
+    && s.every((a) => isObject(a) && typeof a.axis === 'string');
 };
 
 /** REC-14 / DEC-13: the group's position on putting the case to its subject.
@@ -168,31 +196,45 @@ export const CASE_MEMBER_ROLES = ['load_bearing', 'supporting'];
  *  exported so the store's pre-flight, the gate and the ratify-commit path
  *  cannot drift about which bytes are being compared — the drift hazard REC-44
  *  measured five times over. */
+/** @param {unknown} fm a case member's front matter
+ *  @returns {string | null} its authored bias acknowledgement; absent, not text, or the string "null" is null */
 export function biasAcknowledgementOf(fm) {
-  const v = fm && typeof fm.bias_acknowledgement === 'string' ? fm.bias_acknowledgement : null;
+  const a = fm && hasMembers(fm) ? fm.bias_acknowledgement : undefined;
+  const v = typeof a === 'string' ? a : null;
   return v === null || v === 'null' ? null : v;
 }
 
+/** The completeness block's asserted fields C-21.1 compares, `excluded` as one JSON string of the exclusion rows.
+ *  @typedef {{statement: string | null, subject_justification: string | null, excluded: string}} CompletenessFields */
+/** @param {unknown} fm a case member's or case document's front matter
+ *  @returns {CompletenessFields} */
 export function completenessFields(fm) {
-  const c = (fm && typeof fm.completeness === 'object' && fm.completeness) || {};
-  const rows = Array.isArray(fm?.completeness_excluded) ? fm.completeness_excluded : [];
+  const c0 = fm && hasMembers(fm) ? fm.completeness : undefined;
+  const c = c0 && isObject(c0) ? c0 : {};
+  const ex = hasMembers(fm) ? fm.completeness_excluded : undefined;
+  const rows = isList(ex) ? ex : [];
   return {
     statement: typeof c.statement === 'string' ? c.statement : null,
     subject_justification: typeof c.subject_justification === 'string' ? c.subject_justification : null,
     excluded: JSON.stringify(rows.map((r) => [
-      r && typeof r.target === 'string' ? r.target : null,
-      r && typeof r.description === 'string' ? r.description : '',
-      r && typeof r.reason === 'string' ? r.reason : ''])),
+      r && hasMembers(r) && typeof r.target === 'string' ? r.target : null,
+      r && hasMembers(r) && typeof r.description === 'string' ? r.description : '',
+      r && hasMembers(r) && typeof r.reason === 'string' ? r.reason : ''])),
   };
 }
 
+/** C-2.8's case-member arm: appends to `findings` each finding over a case member's front matter.
+ *  @param {Members} fm a case member's front matter
+ *  @param {Finding[]} findings the list it appends to
+ *  @returns {void} */
 export function checkPublishedExtension(fm, findings) {
   const e = fm.edition;
-  if (!Number.isInteger(e) || e < 1) {
+  if (typeof e !== 'number' || !Number.isInteger(e) || e < 1) {
     findings.push(f('C-2.8', 'error', localize('case-catalogue.checks.a_case_member_requires_an', 'a case member requires an integer edition of 1 or more (got \'{e}\'): an edition is what makes a revision safe — edition 2 does not overwrite edition 1, it joins it (DEC-12)', { e: String(e) }),
       [localize('case-catalogue.checks.publish_through_op_publish_which_stamps', 'publish through op=publish, which stamps the edition from the published record')]));
   }
-  const c = (typeof fm.completeness === 'object' && fm.completeness) || null;
+  const c0 = fm.completeness;
+  const c = isObject(c0) ? c0 : null;
   if (!c) {
     findings.push(f('C-2.8', 'error', localize('case-catalogue.checks.a_case_member_requires_a_completeness', 'a case member requires a completeness block: a case that says nothing about what it does not cover is claiming to cover everything'),
       /* REC-56 / D-203's sweep, fourth site, and this one had a REACHABLE act
@@ -227,7 +269,7 @@ export function checkPublishedExtension(fm, findings) {
     }
     /* DEC-13. The gate is the DECLARATION, never the act: every position below
        passes, and nothing reads which one it is. */
-    if (!SUBJECT_POSITIONS.includes(c.subject_position)) {
+    if (!among(SUBJECT_POSITIONS, c.subject_position)) {
       findings.push(f('C-2.8', 'error', localize('case-catalogue.checks.a_case_member_requires_completeness_2', 'a case member requires completeness.subject_position, one of: {SUBJECT_POSITIONS} (got \'{subject_position}\'). The gate is that the position is declared and justified — never that contact happened, and never that the answer was favourable (DEC-13)', { SUBJECT_POSITIONS: String(SUBJECT_POSITIONS.join(', ')), subject_position: String(c.subject_position) }),
         [localize('case-catalogue.checks.declare_team_position_on_putting', 'declare the team\'s position on putting this case to its subject')]));
     }
@@ -298,12 +340,13 @@ export function checkPublishedExtension(fm, findings) {
      case as a whole asserted — for which they read the case document, whose
      signature covers it. ===================================================== */
   /* C-9. The FIELD may not be absent; the LIST may legitimately be empty. */
-  if (!Array.isArray(fm.completeness_excluded)) {
+  const excluded = fm.completeness_excluded;
+  if (!isList(excluded)) {
     findings.push(f('C-2.8', 'error', localize('case-catalogue.checks.a_case_member_requires_completeness_excluded', 'a case member requires a completeness_excluded field: an EMPTY list is a claim (this case left nothing out) and is legal — an ABSENT field is silence, and silence about what a case excludes is what the completeness assertion exists to refuse'),
       [localize('case-catalogue.checks.author_completeness_excluded_empty_if', 'author completeness_excluded, empty if nothing was excluded')]));
   } else {
-    fm.completeness_excluded.forEach((r, i) => {
-      if (!r || typeof r !== 'object') {
+    excluded.forEach((r, i) => {
+      if (!isObject(r)) {
         findings.push(f('C-2.8', 'error', localize('case-catalogue.checks.completeness_excluded_i_is_not', 'completeness_excluded[{i}] is not an object', { i: String(i) })));
         return;
       }
@@ -340,13 +383,16 @@ export function checkPublishedExtension(fm, findings) {
      The case's GRADED testimony axis can also arrive through a cited inquiry
      rather than a direct leg; `op=publish` freezes it from the derivation in
      that case too, and this arm checks what the document alone can see. */
-  const axes = Array.isArray(fm.published_strength) ? fm.published_strength : null;
-  const axisCount = (a) => (axes || []).filter((x) => x && x.axis === a).length;
-  const testimonyLeg = Array.isArray(fm.basis) && fm.basis.some((l) => l && typeof l === 'object'
+  const frozen = fm.published_strength;
+  const axes = isList(frozen) ? frozen : null;
+  /** @param {string} a */
+  const axisCount = (a) => (axes || []).filter((x) => x && hasMembers(x) && x.axis === a).length;
+  const basisLegs = fm.basis;
+  const testimonyLeg = isList(basisLegs) && basisLegs.some((l) => isObject(l)
     && l.grade_axis === 'testimony' && l.grade !== undefined && l.grade !== null);
   if (!axes || axisCount('capture') !== 1 || axisCount('connection') !== 1
       || axisCount('testimony') > 1
-      || axes.some((x) => !x || !GRADE_AXES.includes(x.axis))) {
+      || axes.some((x) => !x || !hasMembers(x) || !among(GRADE_AXES, x.axis))) {
     findings.push(f('C-2.8', 'error', localize('case-catalogue.checks.a_case_member_requires_published', 'a case member requires published_strength carrying BOTH axes, capture and connection, once each, and nothing but the axes this record measures ({GRADE_AXES}): a case does not have "a strength", it has one per axis, and composing them into one letter is the substitution R2 forbids', { GRADE_AXES: String(GRADE_AXES.join(', ')) }),
       [localize('case-catalogue.checks.publish_through_op_publish_which_stamps_frozen', 'publish through op=publish, which stamps the frozen axis objects into the bytes')]));
   } else if (testimonyLeg && axisCount('testimony') !== 1) {
@@ -355,9 +401,10 @@ export function checkPublishedExtension(fm, findings) {
       'testimony-axis-unfrozen'));
   } else {
     for (const a of axes) {
-      if (!STRENGTH_STATES.includes(a.state)) {
+      if (!hasMembers(a)) continue;   /* never: every row above is a value with members */
+      if (!among(STRENGTH_STATES, a.state)) {
         findings.push(f('C-2.8', 'error', localize('case-catalogue.checks.published_strength_axis_state_state', 'published_strength.{axis} state \'{state}\' is not one of: {STRENGTH_STATES}', { axis: String(a.axis), state: String(a.state), STRENGTH_STATES: String(STRENGTH_STATES.join(', ')) })));
-      } else if (a.state === 'graded' && !BASIS_GRADES.includes(a.grade)) {
+      } else if (a.state === 'graded' && !among(BASIS_GRADES, a.grade)) {
         findings.push(f('C-2.8', 'error', localize('case-catalogue.checks.published_strength_axis_is_graded', 'published_strength.{axis} is graded but carries no grade', { axis: String(a.axis) })));
       } else if (a.state !== 'graded' && a.grade != null) {
         findings.push(f('C-2.8', 'error', localize('case-catalogue.checks.published_strength_axis_is_state', 'published_strength.{axis} is {state} and still carries grade \'{grade}\': {v1}', { axis: String(a.axis), state: String(a.state), grade: String(a.grade), v1: String(a.state === 'unrated' ? localize('case-catalogue.checks.unrated_is_not_a_low', 'UNRATED is not a low score, it is nothing established on this axis') : localize('case-catalogue.checks.undetermined_is_what_we_do', 'undetermined is what we do not know, not a grade')) })));
@@ -377,40 +424,46 @@ export function checkPublishedExtension(fm, findings) {
   /* R2 (fix round 10, cause 31): only LIVE legs count, as `strength` counts them. A leg whose citation edge the member's
      references[] marks severed (the first entry for a target decides) is dropped from the strength walk, so a ground
      whose every leg is severed has no frozen row and is none to ask for. */
+  /** @type {Set<unknown>} */
   const severed = new Set();
+  /** @type {Set<unknown>} */
   const seenRef = new Set();
-  for (const x of Array.isArray(fm.references) ? fm.references : []) {
-    if (!x || typeof x !== 'object' || seenRef.has(x.target)) continue;
+  const refs = fm.references;
+  for (const x of isList(refs) ? refs : []) {
+    if (!isObject(x) || seenRef.has(x.target)) continue;
     seenRef.add(x.target);
     if (x.status === 'severed') severed.add(x.target);
   }
-  const liveLegs = Array.isArray(fm.basis) ? fm.basis.filter((l) => !(l && severed.has(l.target))) : [];
-  const grouped = liveLegs.some((l) => l && typeof l === 'object' && typeof l.ground === 'string' && l.ground !== '');
-  const frozenGrounds = Array.isArray(fm.published_strength_grounds) ? fm.published_strength_grounds : null;
+  const liveLegs = isList(basisLegs) ? basisLegs.filter((l) => !(l && hasMembers(l) && severed.has(l.target))) : [];
+  const grouped = liveLegs.some((l) => isObject(l) && typeof l.ground === 'string' && l.ground !== '');
+  const fg = fm.published_strength_grounds;
+  const frozenGrounds = isList(fg) ? fg : null;
   if (grouped && !frozenGrounds) {
     findings.push(f('C-2.8', 'error', localize('case-catalogue.checks.a_case_member_requires_published_grounds', 'a case member requires published_strength_grounds when the basis names grounds: the grade above is the STRONGEST ground rather than the weakest leg, and "these grounds were each independently sufficient" is a claim a reader can only test if the case says which legs were in which branch and what each branch reached'),
       [localize('case-catalogue.checks.publish_through_op_publish_which_freezes_per', 'publish through op=publish, which freezes the per-ground breakdown beside the pair')]));
-  } else if (grouped) {
+  } else if (grouped && frozenGrounds) {
     for (let i = 0; i < frozenGrounds.length; i++) {
       const g = frozenGrounds[i];
-      if (!g || typeof g !== 'object') {
+      if (!isObject(g)) {
         findings.push(f('C-2.8', 'error', localize('case-catalogue.checks.published_strength_grounds_i_is', 'published_strength_grounds[{i}] is not an object', { i: String(i) })));
         continue;
       }
-      if (!GRADE_AXES.includes(g.axis)) {
+      if (!among(GRADE_AXES, g.axis)) {
         findings.push(f('C-2.8', 'error', localize('case-catalogue.checks.published_strength_grounds_i_axis', 'published_strength_grounds[{i}].axis \'{axis}\' is not one of: {GRADE_AXES} — the branches are composed PER AXIS and both axes are frozen separately (DEC-21)', { i: String(i), axis: String(g.axis), GRADE_AXES: String(GRADE_AXES.join(', ')) })));
       }
-      if (!STRENGTH_STATES.includes(g.state)) {
+      if (!among(STRENGTH_STATES, g.state)) {
         findings.push(f('C-2.8', 'error', localize('case-catalogue.checks.published_strength_grounds_i_state', 'published_strength_grounds[{i}].state \'{state}\' is not one of: {STRENGTH_STATES}', { i: String(i), state: String(g.state), STRENGTH_STATES: String(STRENGTH_STATES.join(', ')) })));
-      } else if (g.state === 'graded' && !BASIS_GRADES.includes(g.grade)) {
+      } else if (g.state === 'graded' && !among(BASIS_GRADES, g.grade)) {
         findings.push(f('C-2.8', 'error', localize('case-catalogue.checks.published_strength_grounds_i_is_2', 'published_strength_grounds[{i}] is graded but carries no grade', { i: String(i) })));
       } else if (g.state !== 'graded' && g.grade != null) {
         findings.push(f('C-2.8', 'error', localize('case-catalogue.checks.published_strength_grounds_i_is_3', 'published_strength_grounds[{i}] is {state} and still carries grade \'{grade}\': a suspended ground states what is unknown, and an unrated one states that nothing on it is established — neither is a grade', { i: String(i), state: String(g.state), grade: String(g.grade) })));
       }
     }
-    const liveGrounds = liveLegs.filter((l) => l && typeof l.ground === 'string' && l.ground);
-    for (const label of new Set(liveGrounds.map((l) => l.ground))) {
-      if (!frozenGrounds.some((g) => g && g.ground === label)) {
+    /** @type {Set<string>} the live grounds' labels, in the order the basis first names each */
+    const liveGrounds = new Set();
+    for (const l of liveLegs) if (l && hasMembers(l) && typeof l.ground === 'string' && l.ground) liveGrounds.add(l.ground);
+    for (const label of liveGrounds) {
+      if (!frozenGrounds.some((g) => g && hasMembers(g) && g.ground === label)) {
         findings.push(f('C-2.8', 'error', localize('case-catalogue.checks.published_strength_grounds_names_no', 'published_strength_grounds names no row for ground \'{label}\': every branch the basis carries is frozen on every axis, because a branch missing from the frozen result is one no reader can check', { label: String(label) })));
       }
     }
@@ -516,22 +569,57 @@ export const CASE_DOCUMENT_FAMILY = {
 };
 /* REC-219 / D-579(a): the states a case document's citation edge may carry, and which name a capture. */
 export const CASE_CITATION_VERSIONS = ['pinned', 'only_capture', 'undetermined', 'no_capture', 'no_bytes'];
+/** @type {Set<unknown>} */
 const CITATION_NAMES_CAPTURE = new Set(['pinned', 'only_capture']);
-const C41 = Object.fromEntries(
-  Object.entries(CASE_DOCUMENT_FAMILY).map(([k, v]) => [k, v.check]));
+/* Each arm's check id, read from CASE_DOCUMENT_FAMILY by name. */
+const C41 = {
+  FORMAT: CASE_DOCUMENT_FAMILY.FORMAT.check,
+  IDENTITY: CASE_DOCUMENT_FAMILY.IDENTITY.check,
+  EDITION: CASE_DOCUMENT_FAMILY.EDITION.check,
+  PROJECT: CASE_DOCUMENT_FAMILY.PROJECT.check,
+  SCOPE: CASE_DOCUMENT_FAMILY.SCOPE.check,
+  BIAS: CASE_DOCUMENT_FAMILY.BIAS.check,
+  ROSTER: CASE_DOCUMENT_FAMILY.ROSTER.check,
+  ROLES: CASE_DOCUMENT_FAMILY.ROLES.check,
+  PINS: CASE_DOCUMENT_FAMILY.PINS.check,
+  COMPLETENESS: CASE_DOCUMENT_FAMILY.COMPLETENESS.check,
+  EXCLUDED: CASE_DOCUMENT_FAMILY.EXCLUDED.check,
+  BAR: CASE_DOCUMENT_FAMILY.BAR.check,
+  DISCLOSURES: CASE_DOCUMENT_FAMILY.DISCLOSURES.check,
+  PENDING: CASE_DOCUMENT_FAMILY.PENDING.check,
+  CITATIONS: CASE_DOCUMENT_FAMILY.CITATIONS.check,
+  WHAT_CHANGED: CASE_DOCUMENT_FAMILY.WHAT_CHANGED.check,
+  WORKING_ON: CASE_DOCUMENT_FAMILY.WORKING_ON.check,
+};
 
+/** The facts a case document cannot carry about itself, each as the caller has it; absent or null leaves its arms
+ *  unasked: the case and edition being ratified, the prior edition's asserted fields, the document's body, and each
+ *  member's basis (its basis array, or `{basis, references}`) by member id.
+ *  @typedef {Object} CaseDocumentContext
+ *  @property {unknown} [caseId]
+ *  @property {unknown} [edition]
+ *  @property {unknown} [priorCase]
+ *  @property {unknown} [body]
+ *  @property {unknown} [memberBasis]
+ */
+/** C-41.1–C-41.17 with the case arms of C-2.8, C-3.1 and C-21.1 over a case document's front matter. Never throws.
+ *  @param {unknown} fm a case document's front matter
+ *  @param {CaseDocumentContext} [ctx]
+ *  @returns {Finding[]} */
 export function checkCaseDocument(fm, ctx = {}) {
+  /** @type {Finding[]} */
   const findings = [];
+  const d = hasMembers(fm) ? fm : undefined;
   const { caseId = null, edition = null, priorCase = null, body = null, memberBasis = null } = ctx;
   /* N538 (K1365 (1), K1367): the obligations below are named by the format the document DECLARES, never by the current
      one. `/7` is `/6` in every field and is read as `/6` (case-grammar R1), so a `/6` document's findings stay byte for
      byte what they were before T31 and a `/7` one's differ only in the token; a `/3`, `/4` or `/5` document is no longer
      told it is the current format. The arms are asked only of an accepted format (case-grammar's predicates). */
-  const declared = String(fm?.format);
+  const declared = String(d?.format);
 
   /* D-442: an ACCEPTED SET, never a single value — the IC-166 precondition for the bump. */
-  if (!CASE_DOCUMENT_FORMATS_ACCEPTED.includes(fm?.format)) {
-    findings.push(f(C41.FORMAT, 'error', localize('case-catalogue.checks.a_case_document_declares_format', 'a case document declares format \'{CASE_DOCUMENT_FORMAT}\', or one of the earlier formats accepted as written ({map}) (got \'{format}\'): the format token is what lets a stranger holding these bytes know what they are reading and what rules they were made under, which is the same reason the container manifest carries one', { CASE_DOCUMENT_FORMAT: String(CASE_DOCUMENT_FORMAT), map: String(CASE_DOCUMENT_FORMATS_ACCEPTED.filter((x) => x !== CASE_DOCUMENT_FORMAT).map((x) => `'${x}'`).join(', ')), format: String(fm?.format) }),
+  if (!among(CASE_DOCUMENT_FORMATS_ACCEPTED, d?.format)) {
+    findings.push(f(C41.FORMAT, 'error', localize('case-catalogue.checks.a_case_document_declares_format', 'a case document declares format \'{CASE_DOCUMENT_FORMAT}\', or one of the earlier formats accepted as written ({map}) (got \'{format}\'): the format token is what lets a stranger holding these bytes know what they are reading and what rules they were made under, which is the same reason the container manifest carries one', { CASE_DOCUMENT_FORMAT: String(CASE_DOCUMENT_FORMAT), map: String(CASE_DOCUMENT_FORMATS_ACCEPTED.filter((x) => x !== CASE_DOCUMENT_FORMAT).map((x) => `'${x}'`).join(', ')), format: String(d?.format) }),
       [localize('case-catalogue.checks.republish_through_op_publish_which_authors', 're-publish through op=publish, which authors the case document')]));
   }
   /* THE IDENTITY AND THE EDITION, CHECKED AGAINST WHAT THE STORE IS ABOUT TO
@@ -541,20 +629,20 @@ export function checkCaseDocument(fm, ctx = {}) {
      it is differs from the row being written, the plane would be committing a
      case fact at coordinates nobody signed for. #publishEdges' doctrine, at the
      one place it can still be violated. */
-  if (typeof fm?.case_id !== 'string' || fm.case_id.trim() === '' || fm.case_id === 'null') {
+  if (typeof d?.case_id !== 'string' || d.case_id.trim() === '' || d.case_id === 'null') {
     findings.push(f(C41.IDENTITY, 'error', localize('case-catalogue.checks.a_case_document_requires_case_id', 'a case document requires case_id: without it the document names no case, so C-21.1 has nothing to be fresh against and the container has no identity to be an edition OF (DEC-44)')));
-  } else if (caseId && fm.case_id !== caseId) {
-    findings.push(f(C41.IDENTITY, 'error', localize('case-catalogue.checks.this_case_document_names_case', 'this case document names case {case_id} and is being ratified as {caseId}: the signature covers these bytes, so a case identity taken from the request rather than from the signed document would place a commitment where nobody made one', { case_id: String(fm.case_id), caseId: String(caseId) })));
+  } else if (caseId && d.case_id !== caseId) {
+    findings.push(f(C41.IDENTITY, 'error', localize('case-catalogue.checks.this_case_document_names_case', 'this case document names case {case_id} and is being ratified as {caseId}: the signature covers these bytes, so a case identity taken from the request rather than from the signed document would place a commitment where nobody made one', { case_id: String(d.case_id), caseId: String(caseId) })));
   }
-  if (!Number.isInteger(fm?.case_edition) || fm.case_edition < 1) {
-    findings.push(f(C41.EDITION, 'error', localize('case-catalogue.checks.a_case_document_requires_an', 'a case document requires an integer case_edition of 1 or more (got \'{case_edition}\'): an edition is a SEPARATE DOCUMENT and answers forever, so a signature that did not cover the number would stand for every edition of this case at once', { case_edition: String(fm?.case_edition) })));
-  } else if (Number.isInteger(edition) && fm.case_edition !== edition) {
-    findings.push(f(C41.EDITION, 'error', localize('case-catalogue.checks.this_case_document_names_edition', 'this case document names edition {case_edition} and is being ratified as edition {edition}: the edition is inside the hash the member signed, exactly as DEC-12 already requires of a record', { case_edition: String(fm.case_edition), edition: String(edition) })));
+  if (typeof d?.case_edition !== 'number' || !Number.isInteger(d.case_edition) || d.case_edition < 1) {
+    findings.push(f(C41.EDITION, 'error', localize('case-catalogue.checks.a_case_document_requires_an', 'a case document requires an integer case_edition of 1 or more (got \'{case_edition}\'): an edition is a SEPARATE DOCUMENT and answers forever, so a signature that did not cover the number would stand for every edition of this case at once', { case_edition: String(d?.case_edition) })));
+  } else if (Number.isInteger(edition) && d.case_edition !== edition) {
+    findings.push(f(C41.EDITION, 'error', localize('case-catalogue.checks.this_case_document_names_edition', 'this case document names edition {case_edition} and is being ratified as edition {edition}: the edition is inside the hash the member signed, exactly as DEC-12 already requires of a record', { case_edition: String(d.case_edition), edition: String(edition) })));
   }
   /* CASE-2 / DEC-72 clause 2 — WHOSE PRODUCTION. Text preserved from the arm
      this replaces, with 'a case member' corrected to 'a case document': the
      requirement is identical and the subject is not. */
-  if (typeof fm?.case_project !== 'string' || fm.case_project.trim() === '' || fm.case_project === 'null') {
+  if (typeof d?.case_project !== 'string' || d.case_project.trim() === '' || d.case_project === 'null') {
     findings.push(f(C41.PROJECT, 'error', localize('case-catalogue.checks.a_case_document_requires_case_project', 'a case document requires case_project: a case is a PRODUCTION OF A PROJECT (DEC-72), and the project is what supplied the standard of evidence the case was held to. A published case naming no project is one whose bar nobody declared, and a stranger holding it cannot say whose production it is'),
       [localize('case-catalogue.checks.publish_through_op_publish_with_project', 'publish through op=publish with project=<project id>, which writes it into the case document you sign')]));
   }
@@ -562,7 +650,7 @@ export function checkCaseDocument(fm, ctx = {}) {
      that fits the claim, since a scope may legitimately be unchanged between
      editions and a byte-check on it would pressure a member into inventing a
      difference (see checkCompletenessFreshness). */
-  if (typeof fm?.case_scope !== 'string' || fm.case_scope.trim() === '') {
+  if (typeof d?.case_scope !== 'string' || d.case_scope.trim() === '') {
     findings.push(f(C41.SCOPE, 'error', localize('case-catalogue.checks.a_case_document_requires_case_scope', 'a case document requires case_scope: the case states what brought these findings together and what question it answers as a whole. It is AUTHORED by the team and never derived from the findings\' titles — a scope this plane wrote is not a scope the team made (DEC-44)'),
       [localize('case-catalogue.checks.author_the_case_scope_on_op', 'author the case scope on op=publish')]));
   }
@@ -573,7 +661,7 @@ export function checkCaseDocument(fm, ctx = {}) {
      refuses a case for having one. The only bias that disqualifies is an
      uncleared HUNCH (HUNCH DEBT, D-188), and that refusal is
      op=publishpreflight's by name. */
-  if (typeof fm?.bias_acknowledgement !== 'string' || fm.bias_acknowledgement.trim() === '') {
+  if (typeof d?.bias_acknowledgement !== 'string' || d.bias_acknowledgement.trim() === '') {
     findings.push(f(C41.BIAS, 'error', localize('case-catalogue.checks.a_case_document_requires_bias_acknowledgement', 'a case document requires bias_acknowledgement: a published case carries the bias it was produced under as a fact the reader weighs, and the publisher ACKNOWLEDGES it at the moment of export rather than passing a pre-flight checkbox (DEC-46). Ordinary declared bias never blocks publication and is disclosed precisely so a reader can apply or discount it (DEC-20) — what is refused here is publishing SILENTLY about the lens, not publishing under one'),
       [localize('case-catalogue.checks.author_the_bias_acknowledgement_on_op', 'author the bias acknowledgement on op=publish, fresh for this edition')]));
   }
@@ -581,14 +669,16 @@ export function checkCaseDocument(fm, ctx = {}) {
      AT A HASH. Reproduced from the member-side arm and then extended, because
      the member-side arm could not ask for a pin: at the moment one member signed,
      the other members' shas did not exist. */
-  const roster = Array.isArray(fm?.case_findings) ? fm.case_findings : null;
+  const listed = d?.case_findings;
+  const roster = isList(listed) ? listed : null;
   if (!roster || !roster.length) {
     findings.push(f(C41.ROSTER, 'error', localize('case-catalogue.checks.a_case_document_requires_case_findings', 'a case document requires case_findings naming every finding in this case: a stranger holding this document must be able to see what the case rests on without contacting this instance, which is the premise the portable container exists for (DEC-44 determination 3)'),
       [localize('case-catalogue.checks.publish_through_op_publish_which_writes_roster', 'publish through op=publish, which writes the roster into the case document')]));
   }
   {
     const names = (roster || []).map((x) => String(x));
-    const rows = Array.isArray(fm?.case_roles) ? fm.case_roles.filter((r) => r && typeof r === 'object') : null;
+    const roleRows = d?.case_roles;
+    const rows = isList(roleRows) ? roleRows.filter(isObject) : null;
     if (!rows || !rows.length) {
       findings.push(f(C41.ROLES, 'error', localize('case-catalogue.checks.a_case_document_requires_case_roles', 'a case document requires case_roles: the publisher DESIGNATES each member load_bearing or supporting, and the whole partition is signed so a stranger can see which findings were presented as carrying the case (DEC-72 clause 4). There is no default — a member designated by omission was designated by nobody'),
         [localize('case-catalogue.checks.designate_every_member_on_op_publish', 'designate every member on op=publish with roles={"<finding id>": "load_bearing"|"supporting"}')]));
@@ -598,7 +688,7 @@ export function checkCaseDocument(fm, ctx = {}) {
       for (const m of names) {
         if (!named.has(m)) {
           findings.push(f(C41.ROLES, 'error', localize('case-catalogue.checks.case_roles_designates_no_role', 'case_roles designates no role for {m}, which case_findings names as a member: the partition covers the roster exactly, because a member the partition is silent about was designated by nobody (DEC-72 clause 4)', { m: String(m) })));
-        } else if (!CASE_MEMBER_ROLES.includes(named.get(m))) {
+        } else if (!among(CASE_MEMBER_ROLES, named.get(m))) {
           findings.push(f(C41.ROLES, 'error', localize('case-catalogue.checks.case_roles_designates_m_get', 'case_roles designates {m} \'{get}\', which is not one of: {CASE_MEMBER_ROLES}', { m: String(m), get: String(named.get(m)), CASE_MEMBER_ROLES: String(CASE_MEMBER_ROLES.join(', ')) })));
         }
         const pin = pinned.get(m);
@@ -622,7 +712,8 @@ export function checkCaseDocument(fm, ctx = {}) {
      asked of the member's own bytes too (checkPublishedExtension keeps that arm)
      and it is asked HERE as well, for the reason this act already runs C-21.1
      twice: a one-sided check is a check the other side has to catch. */
-  const c = (typeof fm?.completeness === 'object' && fm.completeness) || null;
+  const c0 = d?.completeness;
+  const c = isObject(c0) ? c0 : null;
   if (!c) {
     findings.push(f(C41.COMPLETENESS, 'error', localize('case-catalogue.checks.a_case_document_requires_a_completeness', 'a case document requires a completeness block: a case that says nothing about what it does not cover is claiming to cover everything'),
       [localize('case-catalogue.checks.author_completeness_statement_and_exclusion', 'author completeness.statement and the exclusion list')]));
@@ -633,7 +724,7 @@ export function checkCaseDocument(fm, ctx = {}) {
       findings.push(f(C41.COMPLETENESS, 'error', localize('case-catalogue.checks.a_case_document_requires_completeness_author', 'a case document requires completeness.author: the completeness assertion is a named member\'s claim about the limits of this case')));
     if (typeof c.at !== 'string' || !ISO_TS_RE.test(c.at))
       findings.push(f(C41.COMPLETENESS, 'error', localize('case-catalogue.checks.a_case_document_requires_completeness', 'a case document requires completeness.at as an ISO timestamp (got \'{at}\')', { at: String(c.at) })));
-    if (!SUBJECT_POSITIONS.includes(c.subject_position))
+    if (!among(SUBJECT_POSITIONS, c.subject_position))
       findings.push(f(C41.COMPLETENESS, 'error', localize('case-catalogue.checks.a_case_document_requires_completeness_2', 'a case document requires completeness.subject_position, one of: {SUBJECT_POSITIONS} (got \'{subject_position}\'). The gate is that the position is declared and justified — never that contact happened, and never that the answer was favourable (DEC-13)', { SUBJECT_POSITIONS: String(SUBJECT_POSITIONS.join(', ')), subject_position: String(c.subject_position) })));
     if (typeof c.subject_justification !== 'string' || c.subject_justification.trim() === '')
       findings.push(f(C41.COMPLETENESS, 'error', localize('case-catalogue.checks.a_case_document_requires_completeness_subject_justification', 'a case document requires completeness.subject_justification: a declared position with no reasoning behind it is the checkbox this gate exists to refuse (DEC-13)')));
@@ -669,18 +760,18 @@ export function checkCaseDocument(fm, ctx = {}) {
      either, and `op=publish` has left it out since D-150. Two exclusions, two messages: one name for
      each act is the whole content of the ruling, and a single message covering both is how the two
      came to be one field in the first place. */
-  if (fm && fm.completeness_acknowledgements !== undefined) {
-    const acks = fm.completeness_acknowledgements;
-    if (!Array.isArray(acks)) {
+  if (d && d.completeness_acknowledgements !== undefined) {
+    const acks = d.completeness_acknowledgements;
+    if (!isList(acks)) {
       findings.push(f(C41.COMPLETENESS, 'error', localize('case-catalogue.checks.a_case_documents_completeness_acknowledgements_must', 'a case document\'s completeness_acknowledgements must be a list — empty when nobody but the statement\'s author acknowledged it (BIO_Publication §3 rule 11)')));
     } else {
       const publisher = c && typeof c.author === 'string' ? c.author : null;
       const statesWriter = !!c && Object.prototype.hasOwnProperty.call(c, 'statement_by');
-      const writer = statesWriter && typeof c.statement_by === 'string' && c.statement_by.trim()
+      const writer = c && statesWriter && typeof c.statement_by === 'string' && c.statement_by.trim()
         ? c.statement_by.trim() : null;
       const writerUndetermined = statesWriter && !writer;
       for (const a of acks) {
-        if (!a || typeof a !== 'object' || !['participant', 'recipient'].includes(a.kind)
+        if (!isObject(a) || !among(['participant', 'recipient'], a.kind)
             || typeof a.by !== 'string' || !a.by.trim() || typeof a.at !== 'string')
           findings.push(f(C41.COMPLETENESS, 'error', localize('case-catalogue.checks.a_case_document_lists_an', 'a case document lists an acknowledgement of its statement that names no acknowledger, kind (participant or recipient) or date (got {stringify}): an acknowledgement is an authored, attributed, dated act, and an unattributed one is the record claiming a second reader it cannot name', { stringify: String(JSON.stringify(a)) })));
         else if (a.kind === 'participant' && writer && a.by === writer)
@@ -688,8 +779,8 @@ export function checkCaseDocument(fm, ctx = {}) {
         else if (a.kind === 'participant' && publisher && a.by === publisher)
           findings.push(f(C41.COMPLETENESS, 'error', localize('case-catalogue.checks.a_case_document_lists_publisher', 'a case document lists {by}, completeness.author — the member who PREPARED AND PUBLISHED this case and authored this completeness block at that act — as having acknowledged its statement: an acknowledgement is a SECOND person\'s reading of what the case leaves out (BIO_Publication §3 rule 11), and the member who authored the block is its first reader by construction', { by: String(a.by) })));
       }
-      if (writerUndetermined && acks.some((a) => a && typeof a === 'object' && a.kind === 'participant'))
-        findings.push(f(C41.COMPLETENESS, 'error', localize('case-catalogue.checks.a_case_document_states_that', 'a case document states that who wrote its exclusion statement is UNDETERMINED (completeness.statement_by is null) and lists {length} participant acknowledgement(s) of it: an acknowledgement is a SECOND person\'s reading (BIO_Publication §3 rule 11), and a document that cannot say who the FIRST reader was cannot support the claim that any of these is a second. Publish the edition again from a draft whose statement carries an author, or let the list stand with its recipients alone — a recipient of a review copy is never the statement\'s writer', { length: String(acks.filter((a) => a && typeof a === 'object' && a.kind === 'participant').length) })));
+      if (writerUndetermined && acks.some((a) => isObject(a) && a.kind === 'participant'))
+        findings.push(f(C41.COMPLETENESS, 'error', localize('case-catalogue.checks.a_case_document_states_that', 'a case document states that who wrote its exclusion statement is UNDETERMINED (completeness.statement_by is null) and lists {length} participant acknowledgement(s) of it: an acknowledgement is a SECOND person\'s reading (BIO_Publication §3 rule 11), and a document that cannot say who the FIRST reader was cannot support the claim that any of these is a second. Publish the edition again from a draft whose statement carries an author, or let the list stand with its recipients alone — a recipient of a review copy is never the statement\'s writer', { length: String(acks.filter((a) => isObject(a) && a.kind === 'participant').length) })));
       if (c && c.acknowledged !== undefined && c.acknowledged !== acks.length)
         findings.push(f(C41.COMPLETENESS, 'error', localize('case-catalogue.checks.a_case_documents_completeness_acknowledged', 'a case document\'s completeness.acknowledged ({acknowledged}) disagrees with the {length} acknowledgement(s) it lists: the count and the list are one claim', { acknowledged: String(c.acknowledged), length: String(acks.length) })));
     }
@@ -708,8 +799,8 @@ export function checkCaseDocument(fm, ctx = {}) {
      What is refused is SILENCE about the lens or about the second readers — never an unfavourable
      value. Nothing here reads WHICH bias is named (DEC-20: a disclosure, never a bar). */
   if (caseDocumentRequiresDisclosures(fm)) {
-    const bm = fm?.bias_manifest;
-    if (!bm || typeof bm !== 'object' || Array.isArray(bm) || typeof bm.in_force !== 'boolean') {
+    const bm = d?.bias_manifest;
+    if (!isObject(bm) || isList(bm) || typeof bm.in_force !== 'boolean') {
       findings.push(f(C41.DISCLOSURES, 'error', localize('case-catalogue.checks.a_declared_case_document_requires', 'a {declared} case document requires a bias_manifest map with a boolean in_force (got {stringify}): a published case CARRIES the bias it was produced under (DEC-20), and the manifest is the lens itself — computed and stamped by the plane beside the acknowledgement the publisher authors (DEC-46). A document silent about the lens cannot be told from one produced under none', { declared: String(declared), stringify: String(JSON.stringify(bm ?? null)) }),
         [localize('case-catalogue.checks.republish_through_op_publish_which_stamps_manifest', 're-publish through op=publish, which stamps the manifest in force for the case\'s project into the case document')]));
     } else if (bm.in_force === true && !(typeof bm.statements_sha === 'string' && /^[0-9a-f]{64}$/.test(bm.statements_sha))) {
@@ -719,15 +810,15 @@ export function checkCaseDocument(fm, ctx = {}) {
       findings.push(f(C41.DISCLOSURES, 'error', localize('case-catalogue.checks.a_declared_case_documents_bias', 'a {declared} case document\'s bias_manifest says no lens was in force and does not SAY so (stated is empty): "no manifest was in force" is a statement, and a blank is not one', { declared: String(declared) }),
         [localize('case-catalogue.checks.republish_through_op_publish', 're-publish through op=publish')]));
     }
-    if (bm && typeof bm === 'object' && !Array.isArray(fm?.bias_manifest_bundles)) {
+    if (isObject(bm) && !isList(d?.bias_manifest_bundles)) {
       findings.push(f(C41.DISCLOSURES, 'error', localize('case-catalogue.checks.a_declared_case_document_requires_2', 'a {declared} case document requires bias_manifest_bundles beside bias_manifest: an EMPTY list is a claim (no bias record was in force) and is legal — an ABSENT field is silence about which revisions the lens was', { declared: String(declared) }),
         [localize('case-catalogue.checks.republish_through_op_publish', 're-publish through op=publish')]));
     }
-    if (!c || !Number.isInteger(c.acknowledged) || c.acknowledged < 0) {
+    if (!c || typeof c.acknowledged !== 'number' || !Number.isInteger(c.acknowledged) || c.acknowledged < 0) {
       findings.push(f(C41.DISCLOSURES, 'error', localize('case-catalogue.checks.a_declared_case_document_requires_3', 'a {declared} case document requires completeness.acknowledged, the count of second readers of its statement (got \'{v1}\'): ZERO is a statement — nobody but its author acknowledged it — and is legal; an absent count is silence (BIO_Publication §3 rule 11). An acknowledgement is never required to publish', { declared: String(declared), v1: String(c ? c.acknowledged : undefined) }),
         [localize('case-catalogue.checks.republish_through_op_publish_which_lists', 're-publish through op=publish, which lists every acknowledgement of the statement it publishes')]));
     }
-    if (!Array.isArray(fm?.completeness_acknowledgements)) {
+    if (!isList(d?.completeness_acknowledgements)) {
       findings.push(f(C41.DISCLOSURES, 'error', localize('case-catalogue.checks.a_declared_case_document_requires_4', 'a {declared} case document requires completeness_acknowledgements: an EMPTY list is a claim (nobody but the statement\'s author acknowledged it) and is legal — an ABSENT field is silence about who else read what this case leaves out (BIO_Publication §3 rule 11)', { declared: String(declared) }),
         [localize('case-catalogue.checks.republish_through_op_publish_which_lists', 're-publish through op=publish, which lists every acknowledgement of the statement it publishes')]));
     }
@@ -767,18 +858,18 @@ export function checkCaseDocument(fm, ctx = {}) {
      list from the same op=biasmanifest answer the manifest is stamped from — and a document's own
      disagreement with itself (a count that is not its list's length) is what is refused here. */
   if (caseDocumentRequiresV4Disclosures(fm)) {
-    const bm = fm?.bias_manifest;
-    if (bm && typeof bm === 'object' && !Array.isArray(bm)) {
-      const list = fm?.bias_manifest_pins_proposed;
+    const bm = d?.bias_manifest;
+    if (isObject(bm) && !isList(bm)) {
+      const list = d?.bias_manifest_pins_proposed;
       const n = bm.pins_proposed;
-      if (!Number.isInteger(n) || n < 0 || !Array.isArray(list)) {
-        findings.push(f(C41.PENDING, 'error', localize('case-catalogue.checks.a_declared_case_document_requires_6', 'a {declared} case document requires bias_manifest.pins_proposed (a count, zero legal) and bias_manifest_pins_proposed (a list, empty legal) beside its manifest (got count {stringify}, list {v1}): "no manifest was in force" is true of a scope whose only adoption pins a revision the team has proposed and not accepted, and a document silent about that adoption lets a reader take "a declaration was pending" for "nobody declared anything" (BIO_Publication §3 rule 18)', { declared: String(declared), stringify: String(JSON.stringify(n ?? null)), v1: String(Array.isArray(list) ? `of ${list.length}` : 'absent') }),
+      if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || !isList(list)) {
+        findings.push(f(C41.PENDING, 'error', localize('case-catalogue.checks.a_declared_case_document_requires_6', 'a {declared} case document requires bias_manifest.pins_proposed (a count, zero legal) and bias_manifest_pins_proposed (a list, empty legal) beside its manifest (got count {stringify}, list {v1}): "no manifest was in force" is true of a scope whose only adoption pins a revision the team has proposed and not accepted, and a document silent about that adoption lets a reader take "a declaration was pending" for "nobody declared anything" (BIO_Publication §3 rule 18)', { declared: String(declared), stringify: String(JSON.stringify(n ?? null)), v1: String(isList(list) ? `of ${list.length}` : 'absent') }),
           [localize('case-catalogue.checks.republish_through_op_publish_which_states', 're-publish through op=publish, which states every adoption of the scope pinning a proposed revision at signing')]));
       } else if (list.length !== n) {
         findings.push(f(C41.PENDING, 'error', localize('case-catalogue.checks.a_declared_case_documents_bias_2', 'a {declared} case document\'s bias_manifest.pins_proposed says {n} and its bias_manifest_pins_proposed lists {length}: the count and the list are one fact stated twice, and a document disagreeing with itself about a pending adoption states neither', { declared: String(declared), n: String(n), length: String(list.length) }),
           [localize('case-catalogue.checks.republish_through_op_publish', 're-publish through op=publish')]));
       } else {
-        const bad = list.filter((x) => !(x && typeof x === 'object'
+        const bad = list.filter((x) => !(isObject(x)
           && typeof x.bundle_id === 'string' && x.bundle_id.trim()
           && typeof x.revision === 'string' && /^[0-9a-f]{64}$/.test(x.revision)
           && (x.scope === 'instance' || x.scope === 'project')));
@@ -804,13 +895,13 @@ export function checkCaseDocument(fm, ctx = {}) {
      never asked: read today their edges are "version undetermined (signed before capture pins)", which
      op=casedocument states. */
   if (caseDocumentRequiresV4Disclosures(fm)) {
-    const rows = fm?.case_citations;
-    if (!Array.isArray(rows)) {
+    const rows = d?.case_citations;
+    if (!isList(rows)) {
       findings.push(f(C41.CITATIONS, 'error', localize('case-catalogue.checks.a_declared_case_document_requires_7', 'a {declared} case document requires case_citations, the case\'s citation edges each with the version it rests on (got {stringify}): an EMPTY list is a claim (the project cited nothing) and is legal — an ABSENT field leaves a reader unable to say which version of anything the case cited (BIO_Publication §3 rule 18)', { declared: String(declared), stringify: String(JSON.stringify(rows ?? null)) }),
         [localize('case-catalogue.checks.republish_through_op_publish_which_signs', 're-publish through op=publish, which signs every cites edge of the project with its version')]));
     } else {
-      const bad = rows.filter((x) => !(x && typeof x === 'object' && typeof x.target === 'string' && x.target.trim()
-        && CASE_CITATION_VERSIONS.includes(x.version)
+      const bad = rows.filter((x) => !(isObject(x) && typeof x.target === 'string' && x.target.trim()
+        && among(CASE_CITATION_VERSIONS, x.version)
         && (CITATION_NAMES_CAPTURE.has(x.version)
           ? typeof x.capture === 'string' && /^[0-9a-f]{64}$/.test(x.capture)
           : x.capture === null || x.capture === undefined)));
@@ -835,7 +926,8 @@ export function checkCaseDocument(fm, ctx = {}) {
      coverage claim they could not support, which is the failure mode CLAUDE.md
      names for the publication fence: a gate that pressures someone into inventing
      an attribution is a bug in the gate. */
-  const srch = (typeof fm?.searched === 'object' && fm.searched) || null;
+  const s0 = d?.searched;
+  const srch = isObject(s0) ? s0 : null;
   if (!srch) {
     findings.push(f(C41.COMPLETENESS, 'error', localize('case-catalogue.checks.a_case_document_requires_searched_block', 'a case document requires a searched block beside its completeness block: a completeness claim with no record of what was looked for is prose with nothing behind it, which is what the search-completeness literature identifies as the claim worth least (D-196). An empty or negative answer is legal here — SILENCE is not'),
       [localize('case-catalogue.checks.publish_the_searched_section_computed', 'publish the searched section computed from the observation log over this case\'s own subjects')]));
@@ -843,14 +935,14 @@ export function checkCaseDocument(fm, ctx = {}) {
     if (!Object.prototype.hasOwnProperty.call(SEARCHED_SUBJECT_SOURCES, String(srch.subject_source)))
       findings.push(f(C41.COMPLETENESS, 'error', localize('case-catalogue.checks.a_case_documents_searched_subject', 'a case document\'s searched.subject_source must name a source this record recognises (got \'{subject_source}\'; known: {keys}). THE SUBJECT SET IS THE FENCE: a coverage section computed over the observation log\'s own subjects is 100% searched by construction with every row in it honest, and is a statement about the log rather than about this case', { subject_source: String(srch.subject_source), keys: String(Object.keys(SEARCHED_SUBJECT_SOURCES).join(', ')) }),
         [localize('case-catalogue.checks.compute_the_section_over_the', 'compute the section over the case\'s own subjects — its members\' basis legs and the content rows those legs name')]));
-    if (!Number.isInteger(srch.subjects) || srch.subjects < 0)
+    if (typeof srch.subjects !== 'number' || !Number.isInteger(srch.subjects) || srch.subjects < 0)
       findings.push(f(C41.COMPLETENESS, 'error', localize('case-catalogue.checks.a_case_documents_searched_block', 'a case document\'s searched block requires an integer subject count (got \'{subjects}\')', { subjects: String(srch.subjects) })));
-    if (!Array.isArray(fm?.searched_levels))
+    if (!isList(d?.searched_levels))
       findings.push(f(C41.COMPLETENESS, 'error', localize('case-catalogue.checks.a_case_document_requires_searched_levels', 'a case document requires a searched_levels field beside the searched block: an EMPTY list is a claim (this record could compute no level for this case) and is legal — an ABSENT field is silence about which levels were consulted'),
         [localize('case-catalogue.checks.author_searched_levels_empty_if', 'author searched_levels, empty if no level could be computed')]));
   }
   /* C-9. The FIELD may not be absent; the LIST may legitimately be empty. */
-  if (!Array.isArray(fm?.completeness_excluded)) {
+  if (!isList(d?.completeness_excluded)) {
     findings.push(f(C41.EXCLUDED, 'error', localize('case-catalogue.checks.a_case_document_requires_completeness_excluded', 'a case document requires a completeness_excluded field: an EMPTY list is a claim (this case left nothing out) and is legal — an ABSENT field is silence, and silence about what a case excludes is what the completeness assertion exists to refuse'),
       [localize('case-catalogue.checks.author_completeness_excluded_empty_if', 'author completeness_excluded, empty if nothing was excluded')]));
   }
@@ -860,7 +952,8 @@ export function checkCaseDocument(fm, ctx = {}) {
      ever declared states that fact and claims no cleared standard — the design
      doc's own clause — so what is refused here is SILENCE about the bar, never
      the absence of one. */
-  const rq = (typeof fm?.required_strength === 'object' && fm.required_strength) || null;
+  const r0 = d?.required_strength;
+  const rq = isObject(r0) ? r0 : null;
   if (!rq || typeof rq.declared !== 'boolean') {
     findings.push(f(C41.BAR, 'error', localize('case-catalogue.checks.a_case_document_requires_required_strength', 'a case document requires required_strength with a declared flag: a case publishes the bar the team set for itself beside the strength each member reached, and an ABSENT bar is STATED as absent rather than shown as blank (DEC-17). An absent bar is not a bar of zero — a reader cannot tell "no bar was declared" from "nobody wrote this down"'),
       [localize('case-catalogue.checks.declare_the_project_bar_with_op', 'declare the project bar with op=strengthbar, or publish with the bar stated absent')]));
@@ -879,7 +972,7 @@ export function checkCaseDocument(fm, ctx = {}) {
       if (!Object.prototype.hasOwnProperty.call(rq, axis)) {
         findings.push(f(C41.BAR, 'error', localize('case-catalogue.checks.required_strength_axis_is_absent', 'required_strength.{axis} is absent — the declared bar is a PAIR per R2 and both keys are always written: an axis nobody set is written null, never omitted, because a reader cannot tell an omitted key from one nobody wrote down', { axis: String(axis) }),
           [localize('case-catalogue.checks.write_required_strength_axis_null', 'write required_strength.{axis}: null if the project set no bar on the {axis_2} axis', { axis: String(axis), axis_2: String(axis) })]));
-      } else if (rq[axis] !== null && !BASIS_GRADES.includes(rq[axis])) {
+      } else if (rq[axis] !== null && !among(BASIS_GRADES, rq[axis])) {
         findings.push(f(C41.BAR, 'error', localize('case-catalogue.checks.required_strength_axis_v1_is', 'required_strength.{axis} \'{v1}\' is not one of: {BASIS_GRADES}, or null for an axis nobody set — the declared bar is a PAIR per R2, because a scalar would re-collapse the two axes in the one field a reader is most likely to quote', { axis: String(axis), v1: String(rq[axis]), BASIS_GRADES: String(BASIS_GRADES.join(', ')) })));
       }
     }
@@ -902,35 +995,42 @@ export function checkCaseDocument(fm, ctx = {}) {
      dropped. A /1 document is not asked: its members' own bytes carry these blocks and the member
      gate still asks them there (`isCaseMemberBytes`). */
   if (caseDocumentStatesMemberBlocks(fm)) {
-    const members = Array.isArray(fm?.case_findings) ? fm.case_findings.map((x) => String(x)) : [];
-    const rolesRows = Array.isArray(fm?.case_roles) ? fm.case_roles.filter((r) => r && typeof r === 'object') : [];
-    const rowsFor = (key, m) => (Array.isArray(fm?.[key]) ? fm[key] : [])
-      .filter((r) => r && typeof r === 'object' && String(r.target ?? '') === m)
-      .map(({ target, ...rest }) => rest);
-    if (!Array.isArray(fm?.case_strength)) {
+    const memberIds = d?.case_findings;
+    const members = isList(memberIds) ? memberIds.map((x) => String(x)) : [];
+    const roleRows = d?.case_roles;
+    const rolesRows = isList(roleRows) ? roleRows.filter(isObject) : [];
+    /** Each row of the list under `key` that names member `m`, without its `target`.
+     *  @param {string} key @param {string} m @returns {Members[]} */
+    const rowsFor = (key, m) => { const v = d?.[key]; return (isList(v) ? v : []).filter(isObject)
+      .filter((r) => String(r.target ?? '') === m)
+      .map(({ target, ...rest }) => rest); };
+    if (!isList(d?.case_strength)) {
       findings.push(f('C-2.8', 'error', localize('case-catalogue.checks.a_case_document_requires_case_strength', 'a case document requires a case_strength field: since BIO_Publication_v0_1.md §3 rule 12 each member\'s FROZEN STRENGTH PAIR is stated here, once, and not in the member\'s bytes — a case document silent about what its findings reached leaves a reader with no strength at all'),
         [localize('case-catalogue.checks.republish_through_op_publish_which_states_frozen', 're-publish through op=publish, which states each member\'s frozen pair in the case document')]));
     }
-    if (!Array.isArray(fm?.case_strength_grounds)) {
+    if (!isList(d?.case_strength_grounds)) {
       findings.push(f('C-2.8', 'error', localize('case-catalogue.checks.a_case_document_requires_case_strength_grounds', 'a case document requires a case_strength_grounds field: an EMPTY list is a claim (no member\'s basis named grounds) and is legal — an ABSENT field is silence about the branches a structured grade was taken from'),
         [localize('case-catalogue.checks.republish_through_op_publish_which_states_grounds', 're-publish through op=publish, which states each member\'s frozen grounds in the case document')]));
     }
     for (const m of members) {
+      /** @type {Members} */
       const row = rolesRows.find((r) => String(r.target ?? '') === m) || {};
       /* R6: an entry is the member's basis array, or `{basis, references}` read at the same pinned bytes. */
-      const entry = memberBasis && Object.prototype.hasOwnProperty.call(memberBasis, m) ? memberBasis[m] : undefined;
-      const basis = entry && !Array.isArray(entry) && typeof entry === 'object' ? entry.basis : entry;
-      const references = entry && !Array.isArray(entry) && typeof entry === 'object' ? entry.references : undefined;
+      const entry = memberBasis && hasMembers(memberBasis) && Object.prototype.hasOwnProperty.call(memberBasis, m) ? memberBasis[m] : undefined;
+      const basis = isObject(entry) && !isList(entry) ? entry.basis : entry;
+      const references = isObject(entry) && !isList(entry) ? entry.references : undefined;
+      /** @type {Members} */
       const memberFm = {
         edition: row.edition,
-        completeness: fm?.completeness,
-        completeness_excluded: fm?.completeness_excluded,
+        completeness: d?.completeness,
+        completeness_excluded: d?.completeness_excluded,
         published_strength: rowsFor('case_strength', m),
-        ...(rowsFor('case_strength_grounds', m).length
-          ? { published_strength_grounds: rowsFor('case_strength_grounds', m) } : {}),
-        ...(Array.isArray(basis) ? { basis } : {}),
-        ...(Array.isArray(references) ? { references } : {}),
       };
+      const grounds = rowsFor('case_strength_grounds', m);
+      if (grounds.length) memberFm.published_strength_grounds = grounds;
+      if (isList(basis)) memberFm.basis = basis;
+      if (isList(references)) memberFm.references = references;
+      /** @type {Finding[]} */
       const own = [];
       checkPublishedExtension(memberFm, own);
       for (const x of own) findings.push({ ...x, message: localize('case-catalogue.checks.case_document_member_m', 'case document, member {m}: {message}', { m: String(m), message: String(x.message) }) });
@@ -946,7 +1046,7 @@ export function checkCaseDocument(fm, ctx = {}) {
   /* DEC-101 (2) — C-41.16: an edition above 1 carries a non-blank "What changed" statement, as case-grammar reads it
      (its R8: the section's text, null where the block's hash disowns it or the format carries none). Asked only when
      the caller supplies the body, as C-3.1's section is. Its message is R1's translation, word for word. */
-  if (typeof body === 'string' && Number.isInteger(fm?.case_edition) && fm.case_edition > 1) {
+  if (typeof body === 'string' && typeof d?.case_edition === 'number' && Number.isInteger(d.case_edition) && d.case_edition > 1) {
     const wc = whatChangedOf(fm, body);
     if (!wc || typeof wc.statement !== 'string' || !wc.statement.trim())
       findings.push(f(C41.WHAT_CHANGED, 'error', localize('case-catalogue.checks.a_new_edition_of_a', 'A new edition of a case says what changed in it, and why, before it is signed. This one does not. Write the statement, then sign. Nothing was signed.'),
@@ -956,7 +1056,7 @@ export function checkCaseDocument(fm, ctx = {}) {
      R10), so the published case never shows as its project reference a value no notice can have. An absent field names
      no notice and is not asked (the field is optional in `/5`); a present one is asked whatever it holds, `null` and an
      empty string included, since case-authoring writes no line for a project with no notice (K1144). */
-  if (fm && typeof fm === 'object' && Object.prototype.hasOwnProperty.call(fm, WORKING_ON_KEY)
+  if (isObject(fm) && Object.prototype.hasOwnProperty.call(fm, WORKING_ON_KEY)
       && !isNoticeReference(fm[WORKING_ON_KEY])) {
     findings.push(f(C41.WORKING_ON, 'error', localize('case-catalogue.checks.a_case_documents_working_on', 'a case document\'s working_on names the notice this case\'s project published, and \'{String}\' is not a notice id: the published case shows it as the project reference, so a value no notice can have would point a reader at nothing (DEC-111)', { String: String(String(fm[WORKING_ON_KEY])) }),
       [localize('case-catalogue.checks.publish_through_op_publish_which_writes_notice', 'publish through op=publish, which writes the project\'s notice id, or leave working_on out')]));
@@ -966,12 +1066,13 @@ export function checkCaseDocument(fm, ctx = {}) {
      CASE EDITIONS and never between two findings. A completeness claim carried
      forward unchanged is a checkbox. The scope statement is deliberately NOT in
      this comparison — the reasoning is at checkCompletenessFreshness. */
-  if (priorCase && c) {
-    if (typeof priorCase.statement === 'string' && priorCase.statement === (c.statement ?? null))
-      findings.push(f('C-21.1', 'error', localize('case-catalogue.checks.the_completeness_statement_is_byte', 'the completeness statement is byte-identical to edition {edition}\'s. Every edition is a separate document and states its own limits in its own words, as of its own date. If nothing about the limits changed, say THAT, as of this edition', { edition: String(priorCase.edition) })));
-    if (typeof priorCase.bias_acknowledgement === 'string'
-        && priorCase.bias_acknowledgement === (fm?.bias_acknowledgement ?? null))
-      findings.push(f('C-21.1', 'error', localize('case-catalogue.checks.the_bias_acknowledgement_is_byte', 'the bias acknowledgement is byte-identical to edition {edition}\'s. An acknowledgement of the bias a case was produced under is AUTHORED at the moment of export and never carried forward (DEC-46): reprinting the last edition\'s sentence is evidence nobody looked. Declaring a bias never blocks publication (DEC-20)', { edition: String(priorCase.edition) })));
+  const prior = hasMembers(priorCase) ? priorCase : null;
+  if (prior && c) {
+    if (typeof prior.statement === 'string' && prior.statement === (c.statement ?? null))
+      findings.push(f('C-21.1', 'error', localize('case-catalogue.checks.the_completeness_statement_is_byte', 'the completeness statement is byte-identical to edition {edition}\'s. Every edition is a separate document and states its own limits in its own words, as of its own date. If nothing about the limits changed, say THAT, as of this edition', { edition: String(prior.edition) })));
+    if (typeof prior.bias_acknowledgement === 'string'
+        && prior.bias_acknowledgement === (d?.bias_acknowledgement ?? null))
+      findings.push(f('C-21.1', 'error', localize('case-catalogue.checks.the_bias_acknowledgement_is_byte', 'the bias acknowledgement is byte-identical to edition {edition}\'s. An acknowledgement of the bias a case was produced under is AUTHORED at the moment of export and never carried forward (DEC-46): reprinting the last edition\'s sentence is evidence nobody looked. Declaring a bias never blocks publication (DEC-20)', { edition: String(prior.edition) })));
   }
   return findings;
 }
@@ -987,8 +1088,12 @@ export function checkCaseDocument(fm, ctx = {}) {
  * ========================================================================= */
 
 /** R2: the case-member findings of one document's front matter, or none when its bytes are not a case member's. */
+/** C-2.8's case-member arm over front matter, asked only where `isCaseMemberBytes` answers true. Never throws.
+ *  @param {unknown} fm
+ *  @returns {Finding[]} */
 export function caseMemberFindings(fm) {
-  if (!fm || typeof fm !== "object" || !isCaseMemberBytes(fm)) return [];
+  if (!isObject(fm) || !isCaseMemberBytes(fm)) return [];
+  /** @type {Finding[]} */
   const out = [];
   checkPublishedExtension(fm, out);
   return out;
@@ -997,19 +1102,45 @@ export function caseMemberFindings(fm) {
 /** R2: the same over a gate image (`{path: text | {blobSha}}`) or an audit image (`{files: Map}`): its `bundle.md`'s
  *  front matter, parsed by the catalogue's parser. A document held as a blob, or with no readable front matter, is not
  *  asked (the catalogue refuses those itself). */
+/** What `caseMemberImageFindings` reads of an image: a gate image's files by path, or an audit image's by name.
+ *  @typedef {{readonly files?: ReadonlyMap<string, unknown> | undefined, readonly "bundle.md"?: unknown}} CaseMemberImage */
+/** The reader of a document's front matter the caller hands in (record-grammar's `parseFrontmatter`); it may throw.
+ *  @typedef {(text: string) => {readonly data: unknown}} CaseMemberParse */
+/** C-2.8's case-member arm over an image's `bundle.md`; no readable `bundle.md`, or one `parse` refuses, is no finding.
+ *  @param {CaseMemberImage | null | undefined} image
+ *  @param {CaseMemberParse} parse
+ *  @returns {Finding[]} */
 export function caseMemberImageFindings(image, parse) {
-  const md = image && image.files instanceof Map ? image.files.get("bundle.md") : image ? image["bundle.md"] : null;
+  const files = image ? image.files : undefined;
+  const md = image && isMapValue(files) && files ? files.get("bundle.md") : image ? image["bundle.md"] : null;
   const text = typeof md === "string" ? md : md instanceof Uint8Array ? new TextDecoder().decode(md) : null;
   if (text === null) return [];
+  /** @type {unknown} */
   let fm = null;
   try { fm = parse(text).data; } catch { fm = null; }
   return caseMemberFindings(fm);
 }
 
 /** R2: a ratify gate's answer with the case-member arm's errors joined to its findings, `withBiasChecks`' shape. */
+/** A gate's finding, as `withCaseMemberChecks` adds C-2.8's: its check, what it found, and how to repair it.
+ *  @typedef {{check: string, detail: string, repairs?: string[]}} CaseMemberGateFinding */
+/** A gate's answer `withCaseMemberChecks` extends: whether it passed, and its findings.
+ *  @typedef {{ok: boolean, findings: readonly CaseMemberGateFinding[]}} CaseMemberGate */
+/** A gate's answer with C-2.8's case-member arm over the image's `bundle.md` added: unchanged where the arm finds
+ *  no error, otherwise not ok, with the arm's errors after the gate's own findings.
+ *  @template {CaseMemberGate} G
+ *  @param {CaseMemberImage | null | undefined} image
+ *  @param {G} gate
+ *  @param {CaseMemberParse} parse
+ *  @returns {G} */
 export function withCaseMemberChecks(image, gate, parse) {
   const errs = caseMemberImageFindings(image, parse).filter((x) => x.severity === "error")
-    .map((x) => ({ check: x.check, detail: x.message, ...(x.repairs ? { repairs: x.repairs } : {}) }));
+    .map((x) => {
+      /** @type {CaseMemberGateFinding} */
+      const g = { check: x.check, detail: x.message };
+      if (x.repairs) g.repairs = x.repairs;
+      return g;
+    });
   if (!errs.length || !gate || typeof gate !== "object") return gate;
-  return { ...gate, ok: false, findings: [...(Array.isArray(gate.findings) ? gate.findings : []), ...errs] };
+  return { ...gate, ok: false, findings: [...(isList(gate.findings) ? gate.findings : []), ...errs] };
 }
