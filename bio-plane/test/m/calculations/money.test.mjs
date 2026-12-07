@@ -10,6 +10,8 @@ import { INGEST_STAMP } from "../../../src/calculations/index.mjs";
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
 /** A value there, not null. @template T @param {T | null | undefined} v @returns {T} */
 const present = (v) => { assert.ok(v != null); return v; };
+/** A list's member at `i`, there. @template T @param {readonly T[]} list @param {number} i @returns {T} */
+const nth = (list, i) => { const v = list.at(i); assert.ok(v !== undefined); return v; };
 const PERIOD = { from: "2025-07-01", to: "2026-06-30" };
 const SUM = R([{ op: "sum", from: "t", field: "amount", as: "total" }], "total");
 /** @param {{ c: Calculations }} w @param {string[]} ids @param {RecipeShape} [recipe] */
@@ -78,7 +80,7 @@ test("R13 no act of this module records a money fact whose source is a CALC-, an
   if (!ing.ok || !("written" in ing)) assert.fail("the rows are ingested");
   assert.equal(ing.written.length, 1);
   for (const call of w.money.calls) assert.doesNotMatch(JSON.stringify(call.source), /CALC-/);
-  assert.deepEqual(w.money.calls[0].source, { table: t.sha, row: 0, binding: b.binding });
+  assert.deepEqual(nth(w.money.calls, 0).source, { table: t.sha, row: 0, binding: b.binding });
 });
 
 test("R14 adoptBinding records a member's adoption of a table's money roles; ingestMoney writes money facts through money.recordFact, machine-attributed, only at a member's request, only from an adopted binding, only for rows whose payer and payee each resolve through an identifier, each citing its canonical row; rows not written are listed with their reason; all rows only with rows: all and a reason", async () => {
@@ -119,7 +121,7 @@ test("R14 adoptBinding records a member's adoption of a table's money roles; ing
   if (!("written" in r)) assert.fail("the rows are ingested, not started in the background");
   assert.deepEqual(r.written.map((x) => x.row), [0, 4], JSON.stringify(r.not_written));
   assert.deepEqual(r.not_written.map((x) => [x.row, x.reason]), [[1, "PAYEE_NOT_IDENTIFIED"], [2, "PAYER_NOT_IDENTIFIED"], [3, "AMOUNT_NOT_READ"], [9, "NO_SUCH_ROW"]]);
-  const fact = w.money.calls[0];
+  const fact = nth(w.money.calls, 0);
   assert.equal(fact.by, INGEST_STAMP, "machine-attributed");
   assert.equal(fact.method, "table_binding", "with the machine's method (K1573)");
   assert.equal(r.asked_by, V("bob"), "at the member's request, recorded");

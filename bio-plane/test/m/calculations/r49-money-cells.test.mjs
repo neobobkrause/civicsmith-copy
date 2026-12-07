@@ -5,9 +5,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, V } from "./fixture.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
-/** @import { Calculations, DeclareTableArgs } from "../../../src/calculations/index.mjs" */
+/** @import { Calculations, DeclareTableArgs, IngestFact } from "../../../src/calculations/index.mjs" */
 /** @import { DocumentOpts, FieldSpec, TableDeclared } from "./fixture.mjs" */
-/** The part of a world `ingest` reads. @typedef {{ c: Calculations, money: { calls: unknown[] }, person(label: string, id?: string | null): string,
+/** The part of a world `ingest` reads. @typedef {{ c: Calculations, money: { calls: IngestFact[] }, person(label: string, id?: string | null): string,
  *    table(text: string, fields: readonly FieldSpec[], extra?: DeclareTableArgs, opts?: DocumentOpts): Promise<TableDeclared> }} IngestWorld */
 
 /** @param {{ locale?: string }} [extra] */
@@ -19,6 +19,8 @@ const roles = { payer: { role: "payer", scheme: "ellery_person" }, payee: { role
 const quote = (v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 /** A record's member by name, there. @template T @param {{ [name: string]: T }} rec @param {string} name @returns {T} */
 const at = (rec, name) => { const v = rec[name]; assert.ok(v !== undefined, name); return v; };
+/** A list's member at `i`, there. @template T @param {readonly T[]} list @param {number} i @returns {T} */
+const nth = (list, i) => { const v = list.at(i); assert.ok(v !== undefined); return v; };
 const BIND = { kind: { value: "payment" }, phase: { value: "actual" }, stage: { value: "paid" }, basis: { value: "cash" }, currency: { value: "USD" },
   period: { value: "2025-07-01/2026-06-30" } };
 
@@ -79,7 +81,7 @@ test("R49 (G182) a fiscal-year label as a period value names the year: FY 2025-2
   const w = seeded();
   const r = await ingest(w, ["30"], { bind: { period: { value: "FY 2025-26" } } });
   assert.equal(r.written.length, 1, JSON.stringify(r.notWritten));
-  assert.deepEqual(r.facts[0].period, { fiscal: "FY2025-26" });
+  assert.deepEqual(nth(r.facts, 0).period, { fiscal: "FY2025-26" });
 });
 
 test("R49 (G182) an XLSX date serial is a date: a date-formatted cell the reader delivers (type date, the ISO value, the serial beside) is determined in a date column; a bare number in a date column stays undetermined, not read as a serial", async () => {

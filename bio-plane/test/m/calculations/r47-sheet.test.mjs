@@ -10,6 +10,8 @@ import { seeded, V } from "./fixture.mjs";
 const foundTable = (r) => { if (!r.ok || !r.found) assert.fail("the table is read"); return r; };
 /** A value there, not null. @template T @param {T | null | undefined} v @returns {T} */
 const present = (v) => { assert.ok(v != null); return v; };
+/** A list's member at `i`, there. @template T @param {readonly T[]} list @param {number} i @returns {T} */
+const nth = (list, i) => { const v = list.at(i); assert.ok(v !== undefined); return v; };
 
 const F = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }];
 const HEADER = F.map((f) => f.name);
@@ -84,5 +86,5 @@ test("R47 (G182) each money fact cites the sheet's own row (source.row), the bla
   w.money.calls.length = 0;
   if (!cb.ok) assert.fail(cb.detail);
   await w.c.ingestMoney({ binding: cb.binding, rows: [0], by: V("bob") });
-  assert.equal(w.money.calls[0].source.row, 0);
+  assert.equal(nth(w.money.calls, 0).source.row, 0);
 });
