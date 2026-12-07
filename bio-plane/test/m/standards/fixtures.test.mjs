@@ -6,13 +6,14 @@ import * as F from "./fixtures.mjs";
 import { seeded, V, REASON } from "./fixture.mjs";
 
 const CHECKS = ["ok", "reason", "code", "check", "translation", "detail"];
+/** An answer's fields beyond the row's own. @param {{readonly [field: string]: unknown}} r */
 const rest = (r) => Object.fromEntries(Object.entries(r).filter(([k]) => !CHECKS.includes(k)));
 
 test("R43 fixture bindsAt: the real answer for a body that issued the standard in force, binds, and for another body, which it does not", () => {
   const f = F.bindsAt();
   assert.equal(f.binds.ok, true);
   assert.deepEqual([f.binds.standard, f.binds.body, f.binds.date, f.binds.state], [f.standard, f.body, f.date, "binds"]);
-  assert.ok(f.binds.rests_on.some((x) => x.issuer === f.body), "names the issuer it rests on");
+  assert.ok(f.binds.rests_on.some(/** @param {{issuer: string}} x */ (x) => x.issuer === f.body), "names the issuer it rests on");
   assert.equal(f.other.body, f.elsewhere);
   assert.notEqual(f.other.state, "binds", "a law binds only the body that issued it, one adopted it or one imposes it");
   /* the same answer the module gives asked directly */
@@ -27,8 +28,8 @@ test("R5 R17 fixture standardRead: a held policy read with its fields, and NO_SU
   assert.equal(r.id, f.id);
   assert.deepEqual([r.designation, r.edition, r.access, r.issuer, r.kind], ["AI 9.1", "2023", "free", "Public Works", "policy"]);
   assert.deepEqual(r.text, [f.contentId]);
-  assert.deepEqual(r.texts.map((t) => t.content_id), [f.contentId]);
-  assert.deepEqual(r.requires_quoted.map((t) => t.content_id), [f.contentId]);
+  assert.deepEqual(r.texts.map(/** @param {{content_id: string}} t */ (t) => t.content_id), [f.contentId]);
+  assert.deepEqual(r.requires_quoted.map(/** @param {{content_id: string}} t */ (t) => t.content_id), [f.contentId]);
   for (const a of [f.absent, f.unseen]) {
     assert.deepEqual([a.ok, a.reason, a.code], [false, "NO_SUCH_STANDARD", "NO_SUCH_STANDARD"]);
   }
@@ -53,10 +54,10 @@ test("R5 R8 fixture standardRow: one held standard's row (cite, kind, issuer, te
   const f = F.standardRow();
   assert.deepEqual([f.row.ok, f.row.id, f.row.cite, f.row.kind, f.row.issuer], [true, f.std, "Administrative Instruction 9.1, §2", "policy", "Public Works"]);
   assert.deepEqual(f.row.text, [f.cnt]);
-  assert.deepEqual(f.row.texts.map((t) => [t.content_id, t.standing]), [[f.cnt, f.row.texts[0].standing]]);
+  assert.deepEqual(f.row.texts.map(/** @param {{content_id: string, standing: unknown}} t */ (t) => [t.content_id, t.standing]), [[f.cnt, f.row.texts[0].standing]]);
   assert.deepEqual(f.row.period, { from: "2023-01-01", to: null });
   assert.equal(f.standards.ok, true);
-  assert.deepEqual(f.standards.items.map((i) => i.id), [f.std, f.ordinance].sort());
+  assert.deepEqual(f.standards.items.map(/** @param {{id: string}} i */ (i) => i.id), [f.std, f.ordinance].sort());
   assert.deepEqual([f.standards.count, f.standards.truncated], [2, false]);
   assert.match(f.std, /^STD-\d{4}-\d{4}-policy$/);
 });

@@ -13,14 +13,19 @@ import { STANDARD_SOURCE_KINDS } from "../../../../jurisdictions/index.mjs";
 import { LAW_RELATIONS_CHECKS } from "../../../src/law-relations/index.mjs";
 import { proposalLabel } from "../../../src/record-grammar/labels.mjs";
 
-const codeOf = (r) => (r && r.ok === false ? r.reason : "ok");
+/** An answer's refusal code, or "ok" where it is no refusal. @param {object | null | undefined} r @returns {unknown} */
+const codeOf = (r) => (r && "ok" in r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
 const HSO = "HSO 4/21 para 3", MHS = "MHS 101-2020 edition";
 /* a policy of the Harbour Master, declared by bob over fresh passages */
+/** @template A @param {{declare: (fields: {readonly [field: string]: unknown}) => A}} w @param {{readonly [field: string]: unknown}} [extra] @returns {A} */
 const policy = (w, extra = {}) => w.declare({ cite: HSO, kind: "policy", issuer: "Harbour Master", ...extra });
+/** The refusal codes these tests hold to their rows: standards' own, and law-relations' MACHINE_CANNOT_RELATE.
+ *  @typedef {"ACCESS_UNKNOWN" | "STANDARD_TEXT_NOT_HELD_AS" | "ADOPTION_MODE_UNKNOWN" | "ADOPTION_NO_CITATION" | "ADOPTION_NO_EDITION" | "COPY_CLAIM_NOT_CITED" | "COPY_UNKNOWN" | "FAMILY_UNKNOWN" | "FORCE_ALREADY_CONFIRMED" | "FORCE_NO_CITATION" | "FORCE_NO_CRITERIA" | "FORCE_NO_HOLDER" | "FORCE_SOURCE_INVALID" | "FORCE_TEXT_NOT_HELD" | "FORCE_UNKNOWN" | "MACHINE_CANNOT_DECLARE_STANDARD" | "NOT_HELD_FROM_SOURCE" | "NO_SUCH_FORCE" | "OVERRIDE_INVALID" | "QUESTION_NOT_HELD" | "RELEASE_NOT_OWNER" | "STANDARD_CITED_BY_MISSING" | "STANDARD_KIND_UNKNOWN" | "STANDARD_NO_TEXT" | "STANDARD_SEARCH_MISSING" | "STANDARD_TEXT_UNRESOLVED" | "TARGET_INVALID" | "TEXT_NOT_MEMBER_CAPTURED" | "VERSION_BASIS_INVALID"} StandardsCode */
+/** @param {object | null | undefined} r @param {StandardsCode | "MACHINE_CANNOT_RELATE"} code */
 const refusalRow = (r, code) => {
   assert.equal(codeOf(r), code, JSON.stringify(r).slice(0, 300));
-  const row = STANDARDS_CHECKS[code] ?? LAW_RELATIONS_CHECKS[code];
-  assert.deepEqual([r.check, r.translation], [row.check, row.translation], code);
+  const row = code === "MACHINE_CANNOT_RELATE" ? LAW_RELATIONS_CHECKS[code] : STANDARDS_CHECKS[code];
+  assert.deepEqual([r && "check" in r ? r.check : undefined, r && "translation" in r ? r.translation : undefined], [row.check, row.translation], code);
 };
 
 test("R1 R12 the kinds are jurisdictions' seven STANDARD_SOURCE_KINDS (standard included), the same list and never a copy; STANDARD_KIND_UNKNOWN names the seven", () => {
@@ -109,8 +114,8 @@ test("R33 family: read from the cite's series (id-spaces.recogniseSeries over th
   const other = w.declare({ cite: "Board Rule A12", kind: "policy", issuer: "Marlow Schools Board" });
   assert.equal(other.family.family_key, "marlow-schools/rule");
   const list = w.s.standardsIn({ viewer: V("carol"), family: "harbour-master/hso" });
-  assert.deepEqual(list.items.map((x) => x.id), [r.id, d.id]);
-  assert.deepEqual(w.s.standardsIn({ viewer: V("carol"), family: { key: "marlow-schools", series: "rule" } }).items.map((x) => x.id), [other.id]);
+  assert.deepEqual(list.items.map(/** @param {{id: string}} x */ (x) => x.id), [r.id, d.id]);
+  assert.deepEqual(w.s.standardsIn({ viewer: V("carol"), family: { key: "marlow-schools", series: "rule" } }).items.map(/** @param {{id: string}} x */ (x) => x.id), [other.id]);
   const read = w.s.standardRead({ id: r.id, viewer: V("carol") });
   assert.deepEqual([read.family.family_key, read.owner.label], ["harbour-master/hso", "Harbour Master"]);
 });
@@ -161,9 +166,9 @@ test("R35 forceDeclare records the force of one provision by a member, citing it
   assert.equal(m.ok, true);
   assert.deepEqual(m.force.says, { force: "Required", beside: words });
   const of = w.s.forcesOf({ standard: p, viewer: V("carol") });
-  assert.deepEqual([of.forces.map((x) => x.force), of.withdrawn.map((x) => x.force)], [["mandatory"], ["discretionary"]]);
+  assert.deepEqual([of.forces.map(/** @param {{force: string}} x */ (x) => x.force), of.withdrawn.map(/** @param {{force: string}} x */ (x) => x.force)], [["mandatory"], ["discretionary"]]);
   assert.equal(of.says.owner, WORD("standard.policy.owner", { issuer: "Harbour Master" }));
-  for (const [force, word] of FORCES.map((f) => [f, WORD(`label.standardforce.${f}`)])) {
+  for (const [force, word] of FORCES.map(/** @param {string} f @returns {[string, unknown]} */ (f) => [f, WORD(`label.standardforce.${f}`)])) {
     const x = w.declare({ cite: `PEBL § ${force.length}`, text: [t.contentId] }).id;
     assert.equal(w.s.forceDeclare({ ...good, standard: x, portion: "12", force, holder: undefined, criteria: undefined }).force.says.force, word);
   }
@@ -221,6 +226,7 @@ test("R37 R14 a policy whose text is filed in a hidden project is held at that b
   assert.deepEqual(r.says.release_by, [{ project: P, owners: ["alice"] }]);
   /* an outsider: absent, everywhere */
   const absent = w.s.standardRead({ id: "STD-2026-9999-policy", viewer: V("carol") });
+  /** @param {object} x */
   const strip = (x) => ({ ...x, id: null, standard: null });
   assert.deepEqual(strip(w.s.standardRead({ id: r.id, viewer: V("carol") })), strip(absent));
   assert.equal(w.s.standardsIn({ viewer: V("carol") }).count, 0, "counted nowhere");
@@ -250,7 +256,7 @@ test("R37 R14 a policy whose text is filed in a hidden project is held at that b
   const ord = w.declare({ text: [hidden.contentId], author: V("alice"), viewer: V("alice") });
   assert.equal(ord.sight.class, "group");
   refusalRow(w.s.releaseStandard({ standard: ord.id, reason: "x", author: V("alice") }), "NOT_HELD_FROM_SOURCE");
-  assert.deepEqual(STANDARDS_TABLES.find((t) => t.name === "standard_releases").sight, "group");
+  assert.deepEqual(STANDARDS_TABLES.find((t) => t.name === "standard_releases")?.sight, "group");
 });
 
 test("R38 version_basis: two held captures of one address whose texts differ, naming the version superseded (VERSION_BASIS_INVALID otherwise): the period starts in the band between them, undetermined inside it, never an enactment date", () => {
@@ -267,6 +273,7 @@ test("R38 version_basis: two held captures of one address whose texts differ, na
   assert.equal(neu.ok, true, JSON.stringify(neu).slice(0, 300));
   assert.deepEqual([neu.version_basis.address, neu.version_basis.after, neu.version_basis.through],
                    ["ex.org/policy", "2025-01-10T12:00:00Z", "2025-03-20T12:00:00Z"]);
+  /** @param {string} date */
   const at = (date) => w.s.inForceAt({ standard: neu.id, date });
   assert.equal(at("2025-01-01").state, "not_in_force");
   assert.equal(at("2025-02-15").state, "undetermined");
@@ -279,10 +286,12 @@ test("R7 R38 overrides: a portion of this standard displaces a held standard's p
   const t = w.passage().contentId, o = w.passage().contentId;
   const base = w.declare({ text: [t], portion: { path: "12(a)", content_id: t }, period: { from: "2010-01-01", to: "2040-12-31" } }).id;
   const ends = w.event({ value: "2026-01-01" }), nowhen = w.event();
-  for (const [overrides, field] of [[[], "list"], [[{ target: base }], "until"], [[{ target: base, portion: "12(a)", until: "soon" }], "until"],
-                                    [[{ target: base, portion: "12(a)", until: ends, x: 1 }], "form"]]) {
+  /** @type {[{target: string, portion?: string, until?: string, x?: number}[], string][]} */
+  const cases = [[[], "list"], [[{ target: base }], "until"], [[{ target: base, portion: "12(a)", until: "soon" }], "until"],
+                 [[{ target: base, portion: "12(a)", until: ends, x: 1 }], "form"]];
+  for (const [overrides, field] of cases) {
     const r = policy(w, { text: [o], overrides });
-    if (field === "until" && !overrides[0].portion) { assert.equal(codeOf(r), "PORTION_UNKNOWN"); continue; }
+    if (field === "until" && !overrides[0]?.portion) { assert.equal(codeOf(r), "PORTION_UNKNOWN"); continue; }
     refusalRow(r, "OVERRIDE_INVALID");
     assert.equal(r.field, field);
   }
@@ -299,7 +308,7 @@ test("R7 R38 overrides: a portion of this standard displaces a held standard's p
   assert.deepEqual([w.s.inForce(base, "2025-06-01").state, IN_FORCE_STATES.includes("overridden")], ["overridden", true]);
   assert.equal(w.s.inForceAt({ standard: base, date: "2026-01-02" }).state, "in_force", "after the until event");
   assert.equal(w.s.inForceAt({ standard: base, date: "2023-06-01" }).state, "in_force", "before the overriding policy");
-  assert.deepEqual(w.s.overridesOf({ standard: base, viewer: V("carol") }).overridden_by.map((x) => x.by), [ov.id]);
+  assert.deepEqual(w.s.overridesOf({ standard: base, viewer: V("carol") }).overridden_by.map(/** @param {{by: string}} x */ (x) => x.by), [ov.id]);
   assert.deepEqual(w.s.overridesOf({ standard: ov.id, viewer: V("carol") }).makes, [{ target: base, portion: "12(a)", until: { event: ends } }]);
   /* an until event with no when: undetermined, never in force */
   const base2 = w.declare({ cite: "PEBL § 50", text: [t], portion: { path: "50", content_id: t }, period: { from: "2010-01-01", to: "2040-12-31" } }).id;
@@ -436,6 +445,7 @@ test("R43 bindsAt: binds when the body issued it, adopted it, an incorporating s
   const std = w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: null } }).id;
   const statute = w.declare({ cite: "Some Code § 4", kind: "statute", issuer: "State", period: { from: "2020-01-01", to: "2040-12-31" } }).id;
   const law = w.declare({ cite: "PEBL § 70", text: [lawText], issuer: "State", period: { from: "2022-01-01", to: "2040-01-01" } }).id;
+  /** @param {string} standard @param {string} [date] */
   const b = (standard, date = "2025-01-01") => w.s.bindsAt({ standard, body, date, viewer: V("carol") });
   assert.deepEqual([b(own).state, b(own).says.binding], ["binds", WORD("standard.binding.binds", { body: "Port Ellery Selectboard" })]);
   assert.equal(b(own, "2019-01-01").state, "undetermined", "an ordinance not yet in force: a law is never a benchmark by default");
@@ -457,15 +467,17 @@ test("R43 bindsAt: binds when the body issued it, adopted it, an incorporating s
      in force through the date, so whether it binds is undetermined, never binding by default (R20, R51; T37-35) */
   const adopted = w.s.bindsAt({ standard: std, body, date: "2024-06-01" });
   assert.equal(adopted.state, "undetermined");
-  assert.ok(adopted.rests_on.some((x) => x.adoption), "names the adoption it rests on");
+  assert.ok(adopted.rests_on.some(/** @param {{adoption?: unknown}} x */ (x) => x.adoption), "names the adoption it rests on");
   /* an imposition by a held law binds from the law's own in-force date */
-  for (const [args, code] of [[{ author: MACHINE }, "MACHINE_CANNOT_RELATE"], [{ standard: "STD-2026-9999-x" }, "NO_SUCH_STANDARD"],
-                              [{ law: "STD-2026-9999-x" }, "NO_SUCH_STANDARD"], [{ body: "ENT-2026-9999" }, "NO_SUCH_ENTITY"],
-                              [{ citation: w.passage().contentId }, "LAW_RELATION_NO_CITATION"], [{ reason: "" }, "STANDARD_NO_REASON"]])
+  /** @type {[{readonly [field: string]: unknown}, string][]} */
+  const refusals = [[{ author: MACHINE }, "MACHINE_CANNOT_RELATE"], [{ standard: "STD-2026-9999-x" }, "NO_SUCH_STANDARD"],
+                    [{ law: "STD-2026-9999-x" }, "NO_SUCH_STANDARD"], [{ body: "ENT-2026-9999" }, "NO_SUCH_ENTITY"],
+                    [{ citation: w.passage().contentId }, "LAW_RELATION_NO_CITATION"], [{ reason: "" }, "STANDARD_NO_REASON"]];
+  for (const [args, code] of refusals)
     assert.equal(codeOf(w.s.impositionRecord({ standard: statute, body, law, citation: lawText, reason: REASON, author: V("bob"), viewer: V("bob"), ...args })), code, code);
   assert.equal(w.s.impositionRecord({ standard: statute, body, law, citation: lawText, reason: REASON, author: V("bob") }).ok, true);
   assert.deepEqual(["2021-06-01", "2023-06-01"].map((date) => b(statute, date).state), ["undetermined", "binds"]);
-  assert.ok(b(statute, "2023-06-01").rests_on.some((x) => x.law === law), "names what it rests on");
+  assert.ok(b(statute, "2023-06-01").rests_on.some(/** @param {{law?: unknown}} x */ (x) => x.law === law), "names what it rests on");
   /* never throws; refusals */
   assert.equal(codeOf(w.s.bindsAt({ standard: "", body, date: "2025-01-01" })), "STANDARD_NO_ID");
   assert.equal(codeOf(w.s.bindsAt({ standard: own, body, date: "x" })), "STANDARD_DATE_INVALID");
@@ -483,8 +495,8 @@ test("R45 every read carries says, the members' words of DEC-145 composed from t
   assert.equal(policy(w).says.owner, WORD("standard.policy.owner", { issuer: "Harbour Master" }));
   assert.equal(w.declare().says.owner, undefined, "an ordinance carries no policy owner phrase");
   const listed = w.s.standardsIn({ viewer: V("carol") }).items;
-  assert.ok(listed.every((x) => x.says && typeof x.says === "object"), "R8 items carry says");
-  assert.ok(w.s.standardsAt({ key: "/eli/xx-port-ellery/selectboard/12", viewer: V("carol") }).items.every((x) => x.says), "R32 items carry says");
+  assert.ok(listed.every(/** @param {{says?: unknown}} x */ (x) => x.says && typeof x.says === "object"), "R8 items carry says");
+  assert.ok(w.s.standardsAt({ key: "/eli/xx-port-ellery/selectboard/12", viewer: V("carol") }).items.every(/** @param {{says?: unknown}} x */ (x) => x.says), "R32 items carry says");
   const all = JSON.stringify([listed, Object.values(STANDARDS_CHECKS).map((r) => r.translation)]);
   assert.ok(!/practice/i.test(all), "never a practice");
   assert.ok(!/confidential/i.test(all), "never confidential");
@@ -535,7 +547,7 @@ test("R14 R16 the T35 tables (forces, their withdrawals and proposals, overrides
                    "standard_body_adoptions", "standard_impositions", "standard_benchmarks"]) {
     assert.ok(declared.includes(t), t);
     const d = STANDARDS_TABLES.find((x) => x.name === t);
-    assert.deepEqual([d.version_chain, d.sight], [true, "group"]);
+    assert.deepEqual([d?.version_chain, d?.sight], [true, "group"]);
   }
   const t = w.passage("x", { text: "Shall." });
   const p = policy(w, { text: [t.contentId] }).id;
@@ -549,7 +561,9 @@ test("R35 R37 R38 R40 R43 the ops map holds the T35 acts and reads, stamps from 
   const w = seeded();
   const t = w.passage("x", { text: "Shall." });
   const p = policy(w, { text: [t.contentId] }).id;
+  /** @param {string} q */
   const url = (q) => new URL(`https://plane.test/?viewer=${encodeURIComponent(V("bob"))}&${q}`);
+  /** @param {string} q @param {{readonly [field: string]: unknown}} [body] */
   const ops = (q, body = {}) => standardsOps(w.s, url(q), body);
   assert.equal(ops("", { standard: p, portion: "3", force: "mandatory", citation: t.contentId, reason: REASON, author: V("bob") }).standardforce().ok, true);
   assert.equal(ops(`id=${p}`).forcesof().forces.length, 1);
@@ -566,7 +580,9 @@ test("R35 R37 R38 R40 R43 the ops map holds the T35 acts and reads, stamps from 
 test("R48 the law services are law-relations' LawRecords, delegated: LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, CONNECTION_OWNER and IN_FORCE_METHOD are re-exported as the same objects, each law service answers what that module answers, the ops are kept, and law.mjs is gone", async () => {
   const S = await import("../../../src/standards/index.mjs");
   const L = await import("../../../src/law-relations/index.mjs");
-  for (const n of ["LAW_RELATIONS", "COURT_LINKS", "TREATMENTS", "CONNECTION_KINDS", "CONNECTION_OWNER", "IN_FORCE_METHOD"])
+  /** @type {("LAW_RELATIONS" | "COURT_LINKS" | "TREATMENTS" | "CONNECTION_KINDS" | "CONNECTION_OWNER" | "IN_FORCE_METHOD")[]} */
+  const names = ["LAW_RELATIONS", "COURT_LINKS", "TREATMENTS", "CONNECTION_KINDS", "CONNECTION_OWNER", "IN_FORCE_METHOD"];
+  for (const n of names)
     assert.equal(S[n], L[n], n);
   const { existsSync } = await import("node:fs");
   assert.equal(existsSync(new URL("../../../src/standards/law.mjs", import.meta.url)), false);
@@ -587,5 +603,5 @@ test("R48 the law services are law-relations' LawRecords, delegated: LAW_RELATIO
   assert.equal(w.s.lawRelate({ type: "incorporates", from: own, to: inc, citation: bt, edition: "2020", reason: REASON, author: V("bob") }).ok, true);
   const bound = w.s.bindsAt({ standard: inc, body, date: "2025-01-01" });
   assert.equal(bound.state, "binds");
-  assert.ok(bound.rests_on.some((x) => x.incorporated_by === own));
+  assert.ok(bound.rests_on.some(/** @param {{incorporated_by?: unknown}} x */ (x) => x.incorporated_by === own));
 });

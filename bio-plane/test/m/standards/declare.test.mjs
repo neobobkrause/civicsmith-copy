@@ -3,21 +3,27 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, world, V, MACHINE, BYLAW, UNKNOWN_CITE, TEST_PROFILE, REASON, profile, src } from "./fixture.mjs";
 import { STANDARDS_CHECKS, STANDARD_KINDS } from "../../../src/standards/index.mjs";
+/** @import { StandardSource } from "../../../../jurisdictions/types.mjs" */
 
-const codeOf = (r) => (r && r.ok === false ? r.reason : "ok");
+/** An answer's refusal code, or "ok" where it is no refusal. @param {object | null | undefined} r @returns {unknown} */
+const codeOf = (r) => (r && "ok" in r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
 
 test("R1 refusals in order, each with a negative control: MACHINE_CANNOT_DECLARE_STANDARD (R1's MACHINE_CANNOT_DECLARE), STANDARD_NO_CITE, STANDARD_KIND_UNKNOWN, STANDARD_NO_ISSUER, STANDARD_NO_REASON, STANDARD_NO_TEXT, STANDARD_TEXT_UNRESOLVED, STANDARD_PERIOD_INVALID, STANDARD_SUPERSEDES_UNKNOWN; each carries its row, and nothing is written", () => {
   const w = seeded();
   const p = w.passage().contentId;
+  /** @type {{[field: string]: unknown}} */
   const good = { cite: BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", reason: REASON, text: [p],
                  period: { from: "2020-01-01", to: null }, author: V("bob"), viewer: V("bob") };
   /* every condition broken at once: the first in R1's order answers, then each fixed in turn reveals the next */
+  /** @type {{[field: string]: unknown}} */
   const bad = { cite: "", kind: "opinion", issuer: " ", reason: "  ", text: [], period: { from: "2020-13-01" }, supersedes: "STD-1999-0001-x",
                 author: MACHINE, viewer: V("bob") };
+  /** @type {["author" | "cite" | "kind" | "issuer" | "reason" | "text" | "text2" | "period" | "supersedes", "MACHINE_CANNOT_DECLARE_STANDARD" | "STANDARD_NO_CITE" | "STANDARD_KIND_UNKNOWN" | "STANDARD_NO_ISSUER" | "STANDARD_NO_REASON" | "STANDARD_NO_TEXT" | "STANDARD_TEXT_UNRESOLVED" | "STANDARD_PERIOD_INVALID" | "STANDARD_SUPERSEDES_UNKNOWN"][]} */
   const order = [["author", "MACHINE_CANNOT_DECLARE_STANDARD"], ["cite", "STANDARD_NO_CITE"], ["kind", "STANDARD_KIND_UNKNOWN"],
                  ["issuer", "STANDARD_NO_ISSUER"], ["reason", "STANDARD_NO_REASON"], ["text", "STANDARD_NO_TEXT"], ["text2", "STANDARD_TEXT_UNRESOLVED"],
                  ["period", "STANDARD_PERIOD_INVALID"], ["supersedes", "STANDARD_SUPERSEDES_UNKNOWN"]];
   const before = w.snapshot();
+  /** @type {{[field: string]: unknown}} */
   const call = { ...bad };
   for (const [field, code] of order) {
     const r = w.s.standardDeclare(call);
@@ -81,7 +87,7 @@ test("R3 the citation is matched against the active profiles' standard_sources: 
     const d = w.declare({ kind: "statute", issuer: "Someone Else" });
     assert.deepEqual([d.kind, d.issuer], ["statute", "Someone Else"]);
     assert.deepEqual([d.source.kind, d.source.issuer], ["ordinance", "Port Ellery Selectboard"]);
-    assert.deepEqual(d.source.differs.map((x) => [x.field, x.declared, x.source]),
+    assert.deepEqual(d.source.differs.map(/** @param {{field: string, declared: string, source: string}} x */ (x) => [x.field, x.declared, x.source]),
                      [["kind", "statute", "ordinance"], ["issuer", "Someone Else", "Port Ellery Selectboard"]]);
     assert.equal(w.declare().source.differs, undefined, "no difference, none stated");
   }
@@ -106,7 +112,7 @@ test("R3 the citation is matched against the active profiles' standard_sources: 
     assert.equal(r.ok, true);
     assert.equal(r.source.state, "undetermined");
     assert.match(r.source.why, /disagree/);
-    assert.deepEqual(r.source.disagreeing.map((e) => [e.profile, e.source, e.level]), [["pa", "Act A", "state"], ["pb", "Act B", "county"]]);
+    assert.deepEqual(r.source.disagreeing.map(/** @param {{profile: string, source: string, level: string}} e */ (e) => [e.profile, e.source, e.level]), [["pa", "Act A", "state"], ["pb", "Act B", "county"]]);
     /* two profiles that agree: the entry is one, and matched */
     const c = profile("pc", [src("Act A", "\\bSEC\\s+\\d+")]);
     const w2 = seeded({ profiles: ["pa", "pc"], written: [a, c] });
@@ -120,6 +126,7 @@ test("R3 the citation is matched against the active profiles' standard_sources: 
   {
     /* a matched entry that states no level (a profile jurisdictions validates always states one, so the provider here
        answers the view directly): level undetermined beside the match (K108 (5), K171), never a default */
+    /** @type {StandardSource} */
     const noLevel = { ...src("Act N", "\\bNSEC\\s+\\d+"), profile: "pn" };
     delete noLevel.level;
     const w = seeded({ profiles: ["pn"], combine: () => ({ ok: true, view: { standard_sources: [noLevel] } }) });
@@ -153,7 +160,10 @@ test("R4 the answer and every later read carry who declared it and when, by this
   assert.deepEqual({ ...after, superseded_by: null, texts: null }, { ...before, superseded_by: null, texts: null });
   /* no service edits a standard (R11 refuses the raw revision) */
   const head = w.record.head(r.id);
-  const text = w.record.readFile(r.id, "bundle.md").text.replace("PEBL § 12", "PEBL § 13");
+  const file = w.record.readFile(r.id, "bundle.md");
+  if (!file || !("text" in file)) return assert.fail("the standard's document is held, inline");
+  if (!head) return assert.fail("the standard is held");
+  const text = file.text.replace("PEBL § 12", "PEBL § 13");
   assert.equal(w.promotion.promote({ bundleId: r.id, base: head.bundleSha, snapKey: "edit", author: V("bob"),
                                      files: [{ path: "bundle.md", text }], meta: {} }).reason, "STANDARD_WRITTEN_ELSEWHERE");
 });

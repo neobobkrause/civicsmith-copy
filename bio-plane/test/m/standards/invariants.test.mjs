@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { seeded, world, V, MACHINE, BYLAW, REASON } from "./fixture.mjs";
 import { STANDARDS_CHECKS, STANDARD_KINDS, STANDARDS_TABLES } from "../../../src/standards/index.mjs";
 import { get as profileOf } from "../../../../jurisdictions/index.mjs";
+/** @import { FixtureRow } from "./fixture.mjs" */
 
 const TABLES = ["standards", "standard_texts", "standard_proposals", "standard_adoptions", "standard_forces",
                 "standard_force_withdrawals", "standard_force_proposals", "standard_overrides", "standard_releases",
@@ -19,7 +20,9 @@ test("R11 nothing a machine writes is a standard: R1 and R10 by a member are its
   assert.equal(w.s.standardAdopt({ proposal: p.proposal.id, reason: REASON, author: MACHINE }).reason, "MACHINE_CANNOT_DECLARE_STANDARD");
   assert.equal(w.count("standards"), 0);
   const r = w.declare();
-  const doc = w.record.readFile(r.id, "bundle.md").text;
+  const file = w.record.readFile(r.id, "bundle.md");
+  if (!file || !("text" in file)) return assert.fail("the standard's document is held, inline");
+  const doc = file.text;
   /* a raw creation of a standard, by a member and by a machine */
   for (const author of [V("bob"), MACHINE]) {
     const raw = w.promotion.promote({ bundleId: "STD-2026-0099-ordinance", base: null, snapKey: `raw-${author}`, author,
@@ -30,10 +33,11 @@ test("R11 nothing a machine writes is a standard: R1 and R10 by a member are its
   assert.equal(w.record.head("STD-2026-0099-ordinance"), null);
   /* a revision, even one that changes nothing but the date */
   const head = w.record.head(r.id);
+  if (!head) return assert.fail("the standard is held");
   const rev = w.promotion.promote({ bundleId: r.id, base: head.bundleSha, snapKey: "rev", author: V("bob"),
                                     files: [{ path: "bundle.md", text: doc }], meta: {} });
   assert.equal(rev.reason, "STANDARD_WRITTEN_ELSEWHERE");
-  assert.equal(w.record.head(r.id).bundleSha, head.bundleSha);
+  assert.equal(w.record.head(r.id)?.bundleSha, head.bundleSha);
   /* a replay (a restore of the record's own history) is admitted */
   const replay = w.promotion.promote({ bundleId: "STD-2026-0098-ordinance", base: null, snapKey: "replay", author: V("bob"),
     replay: true, files: [{ path: "bundle.md", text: doc.replaceAll(r.id, "STD-2026-0098-ordinance") }], meta: {} });
@@ -79,7 +83,9 @@ test("R13 a fact the profile does not supply is undetermined, never a default; n
   const m = t.declare();
   assert.equal(m.source.profile, "test-port-ellery", "the facts come from the test profile's data");
   /* no place in the module's outward text: its translations, its sentences and every why it composes */
-  const places = profileOf("oakland-alameda").covers.flatMap((c) => c.split(/[ ,]+/)).filter((x) => x.length > 3);
+  const oakland = profileOf("oakland-alameda");
+  if (!oakland) return assert.fail("the oakland-alameda profile is held");
+  const places = oakland.covers.flatMap((c) => c.split(/[ ,]+/)).filter((x) => x.length > 3);
   const u = t.declare({ cite: "Unmatched § 9" });
   const texts = [...Object.values(STANDARDS_CHECKS).map((c) => c.translation), u.source.why,
                  t.s.standardRead({ id: m.id, viewer: V("carol") }).says.note, t.s.inForce(m.id, "2021-01-01").why,
@@ -90,26 +96,29 @@ test("R13 a fact the profile does not supply is undetermined, never a default; n
 test("R14 declarations, supersessions, proposals and adoptions are append-only, and each table is declared to record-core's purge", () => {
   const w = seeded();
   const text = w.passage().contentId;
+  /** @param {string} q @returns {FixtureRow} */
+  const firstOf = (q) => w.rows(q)[0] ?? assert.fail(`a row: ${q}`);
   const mine = () => Object.fromEntries(TABLES.map((t) => [t, w.rows(`SELECT * FROM ${t}`)]));
   const acts = [
     () => w.declare({ text }),
-    () => w.declare({ text, supersedes: w.rows("SELECT standard_id FROM standards")[0].standard_id }),
+    () => w.declare({ text, supersedes: firstOf("SELECT standard_id FROM standards").standard_id }),
     () => w.s.standardPropose({ cite: BYLAW, why: "w", proposer: MACHINE }),
-    () => w.s.standardAdopt({ proposal: w.rows("SELECT proposal_id FROM standard_proposals")[0].proposal_id, author: V("bob"),
+    () => w.s.standardAdopt({ proposal: firstOf("SELECT proposal_id FROM standard_proposals").proposal_id, author: V("bob"),
                               kind: "ordinance", issuer: "S", reason: REASON, text }),
-    () => w.s.standardRead({ id: w.rows("SELECT standard_id FROM standards")[0].standard_id, viewer: V("carol") }),
+    () => w.s.standardRead({ id: firstOf("SELECT standard_id FROM standards").standard_id, viewer: V("carol") }),
     () => w.s.standardsIn({ viewer: V("carol"), at: "2021-01-01" }),
   ];
   let prev = mine();
   for (const act of acts) {
     assert.notEqual(act().ok, false);
     const now = mine();
-    for (const t of TABLES) assert.deepEqual(now[t].slice(0, prev[t].length), prev[t], `${t}: an earlier row is unchanged`);
+    for (const t of TABLES) assert.deepEqual((now[t] ?? assert.fail(`${t} is read`)).slice(0, (prev[t] ?? assert.fail(`${t} is read`)).length), prev[t], `${t}: an earlier row is unchanged`);
     prev = now;
   }
-  assert.deepEqual(TABLES.map((t) => prev[t].length), [3, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(TABLES.map((t) => (prev[t] ?? assert.fail(`${t} is read`)).length), [3, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   /* a single-bundle purge clears one standard's rows; the whole-store form every row */
-  const id = prev.standards[0].standard_id;
+  const id = ((prev.standards ?? assert.fail("standards is read"))[0] ?? assert.fail("a standard's row")).standard_id;
+  if (typeof id !== "string") return assert.fail("a standard's id");
   const one = w.record.purge({ bundleId: id });
   assert.deepEqual([one.removed.standards, one.removed.standard_texts], [1, 1]);
   const all = w.record.purge({});
@@ -125,13 +134,19 @@ test("R15 a standard is a record object of its own type: promoted through promot
   assert.deepEqual(w.record.bundleInfo(r.id), { id: r.id, type: "standard", title: BYLAW, project: null },
                    "a bundle of type standard, outside any project (K171 (12))");
   const fm = w.fm(r.id);
+  if (!fm) return assert.fail("the standard's front matter is read");
   assert.deepEqual([fm.object_type, fm.current_state, fm.kind, fm.author], ["standard", "recorded", "ordinance", V("bob")]);
   /* history and export: the manifest records the promotion, the image carries the document */
   const img = w.record.readImage(r.id);
-  const manifest = JSON.parse(img["_history/manifest.json"]);
+  if (!img) return assert.fail("the standard's image is read");
+  const held = img["_history/manifest.json"];
+  if (typeof held !== "string") return assert.fail("the image carries the manifest");
+  const manifest = JSON.parse(held);
   assert.equal(manifest.entries.length, 1);
   assert.equal(manifest.entries[0].author, V("bob"));
-  assert.match(img["bundle.md"].text ?? img["bundle.md"], /## Citation\n\nPEBL § 12/);
+  const md = img["bundle.md"];
+  if (typeof md !== "string") return assert.fail("the image carries the document, inline");
+  assert.match(md, /## Citation\n\nPEBL § 12/);
   /* the audit runs the catalogue over it, clean */
   const audit = await w.record.auditPass({ after: "STD-", limit: 10, visible: () => true });
   assert.deepEqual(audit.page, [r.id]);
@@ -140,8 +155,8 @@ test("R15 a standard is a record object of its own type: promoted through promot
   assert.equal(w.membership.inSight(r.id, V("carol")), true);
   /* a correction is a new standard naming it */
   const fix = w.declare({ supersedes: r.id });
-  assert.equal(w.fm(fix.id).supersedes, r.id);
-  assert.equal(w.record.head(r.id).rowVersion, 1, "the first is never revised");
+  assert.equal(w.fm(fix.id)?.supersedes, r.id);
+  assert.equal(w.record.head(r.id)?.rowVersion, 1, "the first is never revised");
 });
 
 test("R16 constructing the instance creates every table it declares to purge, so every service and record-core's purge succeed after construction with no caller calling migrate()", () => {
@@ -172,5 +187,5 @@ test("R16 constructing the instance creates every table it declares to purge, so
   /* the one instance per host: a later call answers it, and an explicit migrate() still changes nothing */
   assert.equal(w.build(), s);
   s.migrate();
-  assert.deepEqual([...tables()].filter((t) => TABLES.includes(t)).sort(), [...TABLES].sort());
+  assert.deepEqual([...tables()].filter((t) => typeof t === "string" && TABLES.includes(t)).sort(), [...TABLES].sort());
 });
