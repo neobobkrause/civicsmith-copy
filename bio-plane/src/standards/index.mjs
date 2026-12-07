@@ -3188,10 +3188,13 @@ export const DECLARED_OPS = Object.freeze({
     fields: { accepts: ["type","from","to","citation","reason","proposal"], requires: [["type","proposal"],["from","proposal"],["to","proposal"],["citation","proposal"],["reason","proposal"]] } },
 });
 
+/** @type {WeakMap<object, Standards>} */
 const instances = new WeakMap();
 /* R48 (K1563 (1)): the instance the module's one registration in connection-grammar's default registry reads: the
    host's, when the registry passes `host`, else the isolate's one instance; with several and no host, ambiguous. */
-let current = null, constructed = 0;
+/** @type {Standards | null} */
+let current = null;
+let constructed = 0;
 /** @param {Obj} a */
 function ownerRead(a) {
   const { host, ...rest } = a && typeof a === "object" ? a : {};
@@ -3212,7 +3215,7 @@ registerOwner({ owner: CONNECTION_OWNER, kinds: CONNECTION_KINDS.map((k) => ({ .
 
 /** K61: the one instance per host, created on the first call with `deps`. Its tables are created with it (R16); it
  *  registers its check with promotion (R39, for R11) and its tables with purge (R14). */
-/** @param {unknown} host @param {unknown} deps */
+/** @param {object} host @param {unknown} deps @returns {Standards} */
 export function standardsOf(host, deps) {
   let s = instances.get(host);
   if (!s) {
