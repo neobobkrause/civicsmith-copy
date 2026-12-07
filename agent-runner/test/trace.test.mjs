@@ -5,21 +5,32 @@ import assert from 'node:assert/strict';
 import { stubSdk, success, request, startRunner, conversation, MEMBER } from './helpers.mjs';
 import { TOKEN, GOOD_CODE, ADDRESS } from './stubs/claude-values.mjs';
 import { scrubSaid } from '../src/env.mjs';
+/** @import { PostAnswer, StubSdk } from './helpers.mjs' */
+/** @import { RunnerLine, SigninLine } from '../src/entry.mjs' */
 
 const REF = 'mref-9c2a71';
 const SECRET = 'sk-ant-oat01-CONVERSATION-SECRET-SENTINEL-8b1e';
 const COMMON = ['event', 'trace', 'attempt', 'step', 'member_ref', 'outcome', 'status', 'ms', 'cold', 'uptime_s', 'binary_present'];
+/** @param {RunnerLine} l */
 const keys = (l) => Object.keys(l).sort();
 
 test('R29 each sign-in step writes exactly one line with the named fields, and none carries the code, token, address, member or a body', async () => {
   const r = await startRunner(stubSdk(async () => success()).sdk, { mode: 'echo' });
+  /** @type {Record<string, string>} */
   const h = { 'x-civicsmith-trace': 'tr-29', 'x-civicsmith-member-ref': REF };
   try {
+    /**
+     * @param {string} path
+     * @param {string | object} body
+     * @param {string[]} want
+     * @returns {Promise<{ a: PostAnswer, l: SigninLine }>}
+     */
     const step = async (path, body, want) => {
       const n = r.lines.length;
       const a = await r.post(path, body, h);
       assert.equal(r.lines.length, n + 1, `${path}: exactly one line`);
       const l = r.lines.at(-1);
+      assert.ok(l !== undefined && 'step' in l, `${path}: step`);
       assert.equal(l.event, 'signin.runner');
       assert.equal(l.trace, 'tr-29');
       assert.equal(l.member_ref, REF, 'the caller\'s reference, never the member id');
@@ -47,15 +58,17 @@ test('R29 each sign-in step writes exactly one line with the named fields, and n
     // a refused code: the binary's last words, scrubbed
     await r.post('/signin', { member: MEMBER }, h);
     const refused = await step('/signin/code', { member: MEMBER, code: 'wrong-SENTINEL-CODE-7d#st' }, ['said_head']);
-    assert.match(refused.l.said_head, /OAuth error/);
-    assert.ok(refused.l.said_head.length <= 200);
+    const said = refused.l.said_head ?? '';
+    assert.match(said, /OAuth error/);
+    assert.ok(said.length <= 200);
     // without the headers: a trace minted, member_ref null
     await r.post('/signin/state', { member: MEMBER });
-    assert.match(r.lines.at(-1).trace, /^[0-9a-f-]{36}$/);
-    assert.equal(r.lines.at(-1).member_ref, null);
+    assert.match(r.lines.at(-1)?.trace ?? '', /^[0-9a-f-]{36}$/);
+    assert.equal(r.lines.at(-1)?.member_ref, null);
   } finally { await r.stop(); }
   const all = JSON.stringify(r.lines);
-  for (const s of [TOKEN, GOOD_CODE, GOOD_CODE.split('#')[0], 'wrong-SENTINEL-CODE-7d', MEMBER, '/cai/oauth/authorize', 'client_id'])
+  const [head = ''] = GOOD_CODE.split('#');
+  for (const s of [TOKEN, GOOD_CODE, head, 'wrong-SENTINEL-CODE-7d', MEMBER, '/cai/oauth/authorize', 'client_id'])
     assert.ok(!all.includes(s), `${s.slice(0, 24)}… is in no line`);
   for (const l of r.lines) assert.deepEqual(keys(l).filter((k) => ![...COMMON, 'code', 'binary_exit', 'said_head', 'address_host', 'ms_to_address',
     'ms_to_outcome', 'waited_s', 'waiting'].includes(k)), [], 'no field but the named ones');
@@ -68,14 +81,14 @@ test('R29 each conversation writes one line: trace, member_ref, outcome, code, m
     const req = request({ credential: { kind: 'signin', member: MEMBER, secret: SECRET }, prompt: 'PROMPT-SENTINEL', system: 'SYSTEM-SENTINEL' });
     const got = await conversation(r.base, req, () => ({ content: 'TOOL-CONTENT-SENTINEL' }),
       { headers: { 'x-civicsmith-trace': 'tr-c1', 'x-civicsmith-member-ref': REF } });
-    assert.equal(got.final.ok, true);
+    assert.equal(got.final?.ok, true);
     assert.equal(r.lines.length, 1);
-    assert.deepEqual(r.lines[0], { event: 'conversation.runner', trace: 'tr-c1', member_ref: REF, outcome: 'ok', ms: r.lines[0].ms, num_turns: 2 });
-    assert.equal(typeof r.lines[0].ms, 'number');
+    assert.deepEqual(r.lines[0], { event: 'conversation.runner', trace: 'tr-c1', member_ref: REF, outcome: 'ok', ms: r.lines[0]?.ms, num_turns: 2 });
+    assert.equal(typeof r.lines[0]?.ms, 'number');
     await conversation(r.base, request({ credential: { kind: 'signin', member: MEMBER } }));
-    assert.deepEqual(r.lines[1], { event: 'conversation.runner', member_ref: null, outcome: 'refused', code: 'SIGNIN_NOT_HELD', ms: r.lines[1].ms, num_turns: null });
+    assert.deepEqual(r.lines[1], { event: 'conversation.runner', member_ref: null, outcome: 'refused', code: 'SIGNIN_NOT_HELD', ms: r.lines[1]?.ms, num_turns: null });
     await conversation(r.base, 'not json');
-    assert.deepEqual([r.lines.length, r.lines[2].code], [3, 'BAD_REQUEST']);
+    assert.deepEqual([r.lines.length, r.lines[2]?.code], [3, 'BAD_REQUEST']);
   } finally { await r.stop(); }
   const all = JSON.stringify(r.lines);
   for (const s of [SECRET, 'PROMPT-SENTINEL', 'SYSTEM-SENTINEL', 'TOOL-INPUT-SENTINEL', 'TOOL-CONTENT-SENTINEL', 'RESULT-SENTINEL', MEMBER])
@@ -91,9 +104,12 @@ test('R29 the scrub removes the code, URL queries and anything token-shaped', ()
 });
 
 test('R26 the server listens before the Agent SDK loads: /version and the sign-in routes answer; a conversation waits for it', async () => {
-  let release;
+  /** @type {() => void} */
+  let release = () => {};
   const { calls, sdk } = stubSdk(async () => success());
+  /** @type {Promise<StubSdk>} */
   const loading = new Promise((resolve) => { release = () => resolve(sdk); });
+  /** @type {Promise<StubSdk>} */
   const never = new Promise(() => {});
   const r = await startRunner(never);
   try {
@@ -105,11 +121,11 @@ test('R26 the server listens before the Agent SDK loads: /version and the sign-i
   const later = await startRunner(loading);
   try {
     const pending = conversation(later.base, request());
-    await new Promise((res) => setTimeout(res, 100));
+    await new Promise((/** @type {(value: void) => void} */ res) => setTimeout(res, 100));
     assert.equal(calls.length, 0, 'the conversation waits for the SDK');
     release();
     const { final } = await pending;
-    assert.equal(final.ok, true);
+    assert.equal(final?.ok, true);
     assert.equal(calls.length, 1);
   } finally { await later.stop(); }
   const rejected = Promise.reject(new Error('no module'));
@@ -117,6 +133,6 @@ test('R26 the server listens before the Agent SDK loads: /version and the sign-i
   const failing = await startRunner(rejected);
   try {
     const { final } = await conversation(failing.base, request());
-    assert.deepEqual([final.ok, final.code], [false, 'SDK_ERROR']);
+    assert.deepEqual([final?.ok, final?.code], [false, 'SDK_ERROR']);
   } finally { await failing.stop(); }
 });

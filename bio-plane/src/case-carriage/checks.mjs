@@ -18,48 +18,72 @@
 
 import { word, WORD_ROWS, localize } from "../setup-words/index.mjs";
 
+/** A row of this module's catalogue (DEC-49): its check number, its one site in this module, the member's translation.
+ *  @typedef {Readonly<{check: string, where: string, translation: string}>} CaseCarriageCheck */
+/** The codes this module refuses with, each its row's key in `CASE_CARRIAGE_CHECKS`.
+ *  @typedef {"MACHINE_CANNOT_MARK_PHOTO" | "NO_SUCH_PHOTO" | "NOT_A_PHOTO" | "MARK_MALFORMED" | "STAFF_MARK_NO_REASON"
+ *    | "AREA_OUTSIDE" | "MACHINE_CANNOT_WITHDRAW_MARK" | "NO_SUCH_MARK" | "MARK_ALREADY_WITHDRAWN" | "WITHDRAW_NO_REASON"
+ *    | "DOCUMENT_COPY_NO_STORE"} CaseCarriageCode */
+/** C-141, by code.
+ *  @typedef {Readonly<{MACHINE_CANNOT_MARK_PHOTO: CaseCarriageCheck, NO_SUCH_PHOTO: CaseCarriageCheck,
+ *    NOT_A_PHOTO: CaseCarriageCheck, MARK_MALFORMED: CaseCarriageCheck, STAFF_MARK_NO_REASON: CaseCarriageCheck,
+ *    AREA_OUTSIDE: CaseCarriageCheck, MACHINE_CANNOT_WITHDRAW_MARK: CaseCarriageCheck, NO_SUCH_MARK: CaseCarriageCheck,
+ *    MARK_ALREADY_WITHDRAWN: CaseCarriageCheck, WITHDRAW_NO_REASON: CaseCarriageCheck,
+ *    DOCUMENT_COPY_NO_STORE: CaseCarriageCheck}>} CaseCarriageChecks */
+/** The words this module reads by key, each its English with its placeholders left as written.
+ *  @typedef {Readonly<{"photo.obscured.label": string, "photo.published.label": string,
+ *    "photo.withdraw.refused.machine": string, "photo.withdraw.refused.nomark": string,
+ *    "photo.withdraw.refused.already": string, "photo.withdraw.refused.noreason": string,
+ *    "document.cleaned.label": string}>} CaseCarriageWords */
+
+/** @param {string} fn @param {string} region @returns {string} */
 const at =(fn, region) => `src/case-carriage/index.mjs ${fn} > ${region}`;
+/** @param {string} check @param {string} where @param {string} translation @returns {CaseCarriageCheck} */
 const row = (check, where, translation) => Object.freeze({ check, where, translation });
 
 /* R11, R14, R15 (T40; DEC-185 (1), DEC-187 (2), (3); DEC-188 (7); N798, N811; K3366 (3)): the words this module reads,
    each by its key from `setup-words`' list (`words.json`), never copied here. The design stream re-words them under
    their keys. Placeholders (`{photo}`, `{member}`, `{date}`) are left for the screen: the refusal answering one carries
    the fill beside it (`photo`, `member`, `date`). A key the list lacks fails at load. */
-const CASE_CARRIAGE_WORD_KEYS = Object.freeze([
-  'photo.obscured.label',
-  'photo.published.label',
-  'photo.withdraw.refused.machine',
-  'photo.withdraw.refused.nomark',
-  'photo.withdraw.refused.already',
-  'photo.withdraw.refused.noreason',
-  'document.cleaned.label',
-]);
-
 /* A key's English with its placeholders left as written: `word` fills each `{name}` with `{name}` itself. */
+/** @param {string} key @returns {string} */
 const keptWord = (key) => {
   const en = WORD_ROWS.find((r) => r[0] === key)?.[1] ?? "";
-  return word(key, Object.fromEntries([...en.matchAll(/\{([A-Za-z0-9_]+)\}/g)].map(([, name]) => [name, `{${name}}`])));
+  return word(key, Object.fromEntries([...en.matchAll(/\{([A-Za-z0-9_]+)\}/g)].map(/** @returns {[string, string]} */ ([, name]) => [String(name), `{${name}}`])));
 };
 
-export const CASE_CARRIAGE_WORDS = Object.freeze(Object.fromEntries(CASE_CARRIAGE_WORD_KEYS.map((key) => [key, keptWord(key)])));
+/** Each key's words, read in this order at load. @type {CaseCarriageWords} */
+export const CASE_CARRIAGE_WORDS = Object.freeze({
+  'photo.obscured.label': keptWord('photo.obscured.label'),
+  'photo.published.label': keptWord('photo.published.label'),
+  'photo.withdraw.refused.machine': keptWord('photo.withdraw.refused.machine'),
+  'photo.withdraw.refused.nomark': keptWord('photo.withdraw.refused.nomark'),
+  'photo.withdraw.refused.already': keptWord('photo.withdraw.refused.already'),
+  'photo.withdraw.refused.noreason': keptWord('photo.withdraw.refused.noreason'),
+  'document.cleaned.label': keptWord('document.cleaned.label'),
+});
 
 /** R11 (DEC-180 (4); T40: DEC-185 (1), DEC-187 (2)): the label a published case shows beside a photo's copy with a
  *  covered area, `photo.obscured.label`, read by key. Protected words. */
+/** @type {string} */
 export const OBSCURED_LABEL = CASE_CARRIAGE_WORDS['photo.obscured.label'];
 
 /** R11 (T40; K2248): the label beside a photo's copy with nothing covered, `photo.published.label`, read by key.
  *  Protected words. */
+/** @type {string} */
 export const PUBLISHED_LABEL = CASE_CARRIAGE_WORDS['photo.published.label'];
 
 /** R15 (T39; N806, K2333): the label a published case shows beside a member document it carries as its cleaned copy,
  *  mirroring OBSCURED_LABEL; the design stream holds it under `document.cleaned.label` (DEC-188), read by key. Protected
  *  words. */
+/** @type {string} */
 export const COPY_CLEANED_LABEL = CASE_CARRIAGE_WORDS['document.cleaned.label'];
 
 /* ===========================================================================
    C-141 — MARKING A PHOTO FOR PUBLICATION (N757; DEC-180 (2)–(5), K2108, K2206). Inside the group every photo stays as
    taken; a refusal says the mark was not recorded and what a member can do instead.
    =========================================================================== */
+/** @type {CaseCarriageChecks} */
 export const CASE_CARRIAGE_CHECKS = Object.freeze({
   /* R9 (DEC-180, its design detail; N790): only a member marks; an assistant's proposal of areas is Bob's. */
   MACHINE_CANNOT_MARK_PHOTO: row("C-141.1", at("obscureMark", "is-member-marking"),

@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, sha } from "./fixture.mjs";
+import { editAt } from "./expect.mjs";
 import { corpusExportOf, verifyCorpusExport, CORPUS_EXPORT_EXEMPT, FORMATS } from "../../../src/corpus-export/index.mjs";
 
 const A = "INFO-2026-0001-minutes", B = "INQ-2026-0001";
@@ -16,6 +17,7 @@ test("R4 export_log is exempt from purge: the whole-store purge and a record's p
   /* record-core holds the declaration under this module's name (a second one is refused and declares nothing) */
   /* (N554) record-core R80's refusal shape: its row's fields, the fields it answered before kept */
   const again = w.record.declarePurge("probe", ["export_log"]);
+  if (again.ok) assert.fail("a second declaration of export_log is refused");
   const { translation, detail, ...named } = again;
   assert.deepEqual(named, { ok: false, reason: "TABLE_DECLARED", code: "TABLE_DECLARED", check: "C-102.27",
                             table: "export_log", module: "probe", declaredBy: "corpus-export" });
@@ -45,15 +47,21 @@ test("R5 no place is named in this module's behaviour or outward text", () => {
   w.inquiry(B, { question: "Revised?", cites: [A] });
   const manifest = w.ce.exportManifest({});
   const bytes = w.bytesFor(manifest);
-  const tampered = JSON.parse(JSON.stringify(manifest));
-  tampered.bundles[1].promotions[0].base = sha("x");
-  tampered.bundles[1].promotions[1].base = sha("y");
-  tampered.bundles[1].snapshots[0].snap_key = "elsewhere";
-  tampered.counts.files = 0;
-  tampered.register[0].bytes = 0;
+  /* a copy of the export, tampered at a base link, a snapshot's key, a count and a capture's size */
+  const tampered = { ...manifest,
+    bundles: editAt(manifest.bundles, 1, (b) => ({ ...b,
+      promotions: editAt(editAt(b.promotions, 0, (p) => ({ ...p, base: sha("x") })), 1, (p) => ({ ...p, base: sha("y") })),
+      snapshots: editAt(b.snapshots, 0, (s) => ({ ...s, snap_key: "elsewhere" })) })),
+    counts: { ...manifest.counts, files: 0 },
+    register: editAt(manifest.register, 0, (r) => ({ ...r, bytes: 0 })) };
+  /** @type {Map<unknown, string>} */
+  const scrambled = new Map([]);
+  /** @type {Map<unknown, Uint8Array>} */
+  const none = new Map([]);
+  for (const [k] of bytes) scrambled.set(k, "x");
   const outward = JSON.stringify([manifest.recorded, manifest.verify, w.ce.exportLog({}),
-    verifyCorpusExport({ manifest, bytes }), verifyCorpusExport({ manifest: tampered, bytes: new Map() }),
-    verifyCorpusExport({ manifest, bytes: new Map([...bytes].map(([k]) => [k, "x"])) }), verifyCorpusExport(null),
+    verifyCorpusExport({ manifest, bytes }), verifyCorpusExport({ manifest: tampered, bytes: none }),
+    verifyCorpusExport({ manifest, bytes: scrambled }), verifyCorpusExport(null),
     /* T33-61: the tables, the pages, their refusals and every rendering */
     manifest.tables, w.ce.exportPage({ table: "leases", index: 0 }), w.ce.exportPage({ table: "x", index: 0 }),
     w.ce.exportPage({ table: "export_log", index: "x" }), w.ce.exportRendering({ format: "nope" }),

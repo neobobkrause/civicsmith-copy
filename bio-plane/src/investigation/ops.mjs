@@ -5,19 +5,33 @@ import { localize } from "../setup-words/index.mjs";
  * body's, and the founder's `admin` is handed as its positional identity, `member:admin`, as the other acts' arms hand it.
  * Which credential reaches the op is `op-declarations`' and `control-plane`'s, never this map's. */
 
+/** @import { Investigation, CloseAnswer } from "./index.mjs" */
+
+/** A request body read member by member, each member unknown until the act checks it. @typedef {{readonly [key: string]: unknown}} OpBody */
+/** The module's route arms: `projectclose` answers what `projectClose` answers. @typedef {{projectclose: () => CloseAnswer}} InvestigationOpArms */
+
+/** The request's own JSON, read as a body where it is a plain object. @param {unknown} v @returns {v is OpBody} */
+const isBody = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
 /** R25: the op names this module's arms answer. */
 export const INVESTIGATION_OP_NAMES = Object.freeze(["projectclose"]);
 
-/** R25: the module's route arms, keyed by op name, each a function of no arguments answering what its service answers. */
+/** R25: the module's route arms, keyed by op name, each a function of no arguments answering what its service answers.
+ *  @param {Investigation} investigation @param {URL} url @param {unknown} body @returns {InvestigationOpArms} */
 export function investigationOps(investigation, url, body) {
+  /** @param {string} k @returns {string | null} */
   const q = (k) => url.searchParams.get(k);
-  const b = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+  const b = isBody(body) ? body : {};
+  /** @param {string} k @returns {unknown} */
   const f = (k) => (b[k] !== undefined ? b[k] : q(k));
   const by = () => (q("by") === "admin" ? "member:admin" : q("by") ?? null);
   return {
     /* R24 (C65): a project closed at its owner's choice, whether or not its work has gone quiet. */
-    projectclose: () => investigation.projectClose({ project: f("project"), reason: f("reason"),
-                                                     ...(f("note") === null || f("note") === undefined ? {} : { note: f("note") }), by: by() }),
+    projectclose: () => {
+      const note = f("note");
+      return note === null || note === undefined ? investigation.projectClose({ project: f("project"), reason: f("reason"), by: by() })
+        : investigation.projectClose({ project: f("project"), reason: f("reason"), note, by: by() });
+    },
   };
 }
 

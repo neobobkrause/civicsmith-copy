@@ -41,20 +41,50 @@
 import { draftMayRead } from "../../bio-plane/src/run-rules/index.mjs";
 import { READ_FACTS } from "../../agent-model/src/model.mjs";
 import { toolContent } from "../../agent-steps/src/index.mjs";
-import { remoteOf } from "./remote.mjs";
+import { remoteOf, isObject } from "./remote.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
+/** @import { Env, Obj, Message, Tool, ToolAnswer, Conversation, Meter, Published, Refusal, DraftDeps } from "./remote.mjs" */
+/** @import { Traced } from "./signin.mjs" */
+/** @import { Labelled } from "./untested.mjs" */
 
-/** R76 — the four tasks, in `run-rules`' `DRAFT_KINDS` order. */
+/** R76 — the four tasks' ops.
+ *  @typedef {"textcheck" | "infractiondraft" | "bearingdraft" | "statusreportdraft"} ActionOp */
+/** K2824 — `infractiondraft`'s record: what the asking member may see of the matter.
+ *  @typedef {{plan?: Obj | null, actions: unknown[], correspondence: unknown[], findings: unknown[]}} MatterRecord */
+/** R76 — a task as the door sends it, held to its shape.
+ *  @typedef {{op: "textcheck", text: string}
+ *    | {op: "infractiondraft", matter: string, audience: string, record: MatterRecord}
+ *    | {op: "bearingdraft", action: string, reply: string, action_record: Obj, reply_record: Obj}
+ *    | {op: "statusreportdraft", plan: string, items: Obj[]}} ActionTask */
+/** What a draft's conversation used, as `agent-model` R6 states it.
+ *  @typedef {{usage: unknown, calls: number | null}} Used */
+/** `draft.mjs`' own pieces, which R59's drafts and these four share (R76): the pack read, the read tool's door, the
+ *  read tool, the endings and the bounds, with the label and trace the door sent.
+ *  @typedef {Object} DraftShared
+ *  @property {(grant: string | null, body: Obj, env: Env, deps: DraftDeps) => Promise<{refusal: Response, pub?: never} | {pub: Published, refusal?: never}>} packFor
+ *  @property {(args: {env: Env, grant: string | null, meter: Meter, deps: DraftDeps}) => (name: string, input: unknown) => Promise<ToolAnswer>} grantReader
+ *  @property {() => Tool} readTool
+ *  @property {(refusal: Refusal, got: Conversation, spent: Used) => Response} draftEnding
+ *  @property {Readonly<{turns: number, bytes: number, wall_ms: number, reads: number}>} ASK_DECLARED
+ *  @property {Labelled} [labelled]
+ *  @property {Traced} [traced] */
+
+/** R76 — the four tasks, in `run-rules`' `DRAFT_KINDS` order.
+ *  @type {ReadonlyArray<string>} */
 export const ACTION_DRAFT_OPS = Object.freeze(["textcheck", "infractiondraft", "bearingdraft", "statusreportdraft"]);
 /** R76 — each task's kind in `run-rules`' `DRAFT_KINDS` (its R27): the task's own name, but for the status report's
- *  (`statusreport`, T46). */
+ *  (`statusreport`, T46).
+ *  @type {Readonly<{textcheck: string, infractiondraft: string, bearingdraft: string, statusreportdraft: string}>} */
 const KIND_OF = Object.freeze({ textcheck: "textcheck", infractiondraft: "infractiondraft", bearingdraft: "bearingdraft",
                                 statusreportdraft: "statusreport" });
-/** R76 — what a pointed-out sentence reads as. */
+/** R76 — what a pointed-out sentence reads as.
+ *  @type {ReadonlyArray<string>} */
 export const READS_AS = Object.freeze(["assertion", "position", "own_benefit_ask", "staff_named"]);
-/** R76 — who an infraction's documentation is drafted for. */
+/** R76 — who an infraction's documentation is drafted for.
+ *  @type {ReadonlyArray<string>} */
 export const AUDIENCES = Object.freeze(["violating_party", "members", "oversight", "public", "broad"]);
-/** R76 — how a reply bears on a claim. */
+/** R76 — how a reply bears on a claim.
+ *  @type {ReadonlyArray<string>} */
 export const BEARINGS = Object.freeze(["new_evidence", "disputed_without_evidence", "not_addressed"]);
 /** R76 — a prepared outward text, at most this many characters (a letter is longer than a field's 4,000). */
 export const TEXTCHECK_TEXT_MAX = 20000;
@@ -66,56 +96,69 @@ const ACTION_DRAFTING_LAYER = "action_drafting";
 /** K2824 — the records the door hands in, at most this many characters of JSON each (a matter's record is bounded, never
  *  cut: one past it is `BAD_TASK`). */
 export const RECORD_MAX = 200000;
+/** @type {ReadonlyArray<string>} */
 const RECORD_KEYS = Object.freeze(["plan", "actions", "correspondence", "findings"]);
 
-const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {Obj} o @param {ReadonlyArray<string>} keys @returns {boolean} */
 const sameKeys = (o, keys) => Object.keys(o).length === keys.length && keys.every((k) => k in o);
-const isId = (v) => typeof v === "string" && v.trim().length > 0 && v.length <= ID_MAX;
-const isWords = (v, max) => typeof v === "string" && v.trim().length > 0 && v.length <= max;
+/** @param {string} v @returns {boolean} */
+const isId = (v) => v.trim().length > 0 && v.length <= ID_MAX;
+/** @param {string} v @param {number} max @returns {boolean} */
+const isWords = (v, max) => v.trim().length > 0 && v.length <= max;
 
+/** @param {unknown} v @returns {boolean} */
 const sized = (v) => { try { return JSON.stringify(v).length <= RECORD_MAX; } catch { return false; } };
 /** K2824 — `infractiondraft`'s `record`: `{actions, correspondence, findings}` lists and an optional `plan` (an object
- *  or null), nothing else, within `RECORD_MAX`. */
+ *  or null), nothing else, within `RECORD_MAX`.
+ *  @param {unknown} r @returns {r is MatterRecord} */
 const isMatterRecord = (r) => isObject(r) && Object.keys(r).every((k) => RECORD_KEYS.includes(k))
   && ["actions", "correspondence", "findings"].every((k) => Array.isArray(r[k]))
   && (r.plan === undefined || r.plan === null || isObject(r.plan)) && sized(r);
-/** K2824 — `bearingdraft`'s `action_record` and `reply_record`: a non-empty object each, within `RECORD_MAX`. */
+/** K2824 — `bearingdraft`'s `action_record` and `reply_record`: a non-empty object each, within `RECORD_MAX`.
+ *  @param {unknown} r @returns {r is Obj} */
 const isOneRecord = (r) => isObject(r) && Object.keys(r).length > 0 && sized(r);
-/** R76 (T46) — `statusreportdraft`'s `items`, `plan-work` R8's: a non-empty list of objects, within `RECORD_MAX` whole. */
+/** R76 (T46) — `statusreportdraft`'s `items`, `plan-work` R8's: a non-empty list of objects, within `RECORD_MAX` whole.
+ *  @param {unknown} v @returns {v is Obj[]} */
 const isItems = (v) => Array.isArray(v) && v.length > 0 && v.every(isObject) && sized(v);
 
-/** R76 — the task as the door sends it, or null. */
+/** R76 — the task as the door sends it, or null.
+ *  @param {unknown} t
+ *  @returns {ActionTask | null} */
 export function actionTaskOf(t) {
   if (!isObject(t)) return null;
-  if (t.op === "textcheck" && sameKeys(t, ["op", "text"]) && isWords(t.text, TEXTCHECK_TEXT_MAX))
+  if (t.op === "textcheck" && sameKeys(t, ["op", "text"]) && typeof t.text === "string" && isWords(t.text, TEXTCHECK_TEXT_MAX))
     return { op: "textcheck", text: t.text };
-  if (t.op === "infractiondraft" && sameKeys(t, ["op", "matter", "audience", "record"]) && isId(t.matter)
-      && AUDIENCES.includes(t.audience) && isMatterRecord(t.record))
+  if (t.op === "infractiondraft" && sameKeys(t, ["op", "matter", "audience", "record"]) && typeof t.matter === "string" && isId(t.matter)
+      && typeof t.audience === "string" && AUDIENCES.includes(t.audience) && isMatterRecord(t.record))
     return { op: "infractiondraft", matter: t.matter, audience: t.audience, record: t.record };
   if (t.op === "bearingdraft" && sameKeys(t, ["op", "action", "reply", "action_record", "reply_record"])
-      && isId(t.action) && isId(t.reply) && isOneRecord(t.action_record) && isOneRecord(t.reply_record))
+      && typeof t.action === "string" && isId(t.action) && typeof t.reply === "string" && isId(t.reply) && isOneRecord(t.action_record) && isOneRecord(t.reply_record))
     return { op: "bearingdraft", action: t.action, reply: t.reply, action_record: t.action_record,
              reply_record: t.reply_record };
-  if (t.op === "statusreportdraft" && sameKeys(t, ["op", "plan", "items"]) && isId(t.plan) && isItems(t.items))
+  if (t.op === "statusreportdraft" && sameKeys(t, ["op", "plan", "items"]) && typeof t.plan === "string" && isId(t.plan) && isItems(t.items))
     return { op: "statusreportdraft", plan: t.plan, items: t.items };
   return null;
 }
 
 /** The task as the answer names it (R59's `task`): its op and what it names, never the records handed in, which the
- *  door already holds and which are not answered back (K2824). */
+ *  door already holds and which are not answered back (K2824).
+ *  @param {ActionTask} task @returns {object} */
 const taskNamed = (task) => (task.op === "infractiondraft" ? { op: task.op, matter: task.matter, audience: task.audience }
   : task.op === "bearingdraft" ? { op: task.op, action: task.action, reply: task.reply }
   : task.op === "statusreportdraft" ? { op: task.op, plan: task.plan } : task);
 
-/** K2824, R61 — the records the task carries, as the facts the conversation opens with; null for `textcheck`. */
+/** K2824, R61 — the records the task carries, as the facts the conversation opens with; null for `textcheck`.
+ *  @param {ActionTask} task @returns {object | null} */
 const recordsOf = (task) => (task.op === "infractiondraft" ? { record: task.record }
   : task.op === "bearingdraft" ? { action_record: task.action_record, reply_record: task.reply_record }
   : task.op === "statusreportdraft" ? { items: task.items } : null);
 
 /** `run-rules` R27: whether a task's kind reads the record at all (through a grant), read from its one source. */
+/** @param {ActionOp} op @returns {boolean} */
 const readsRecord = (op) => draftMayRead({ kind: KIND_OF[op], firsthand: false, suggestions: false });
 
-/** The final tool: the draft's own shape for its task. */
+/** The final tool: the draft's own shape for its task.
+ *  @param {ActionOp} op @returns {Tool} */
 function answerTool(op) {
   const properties = op === "textcheck"
     ? { sentences: { type: "array", description: localize("agent-worker.action-drafts.each_sentence_that_reads_as", "each sentence that reads as one of the four, pointed out; leave out every other sentence, and rewrite none"),
@@ -140,43 +183,55 @@ function answerTool(op) {
 }
 
 /** R76 — the model's answer held to its task's shape, whole, or null: a part out of shape makes the whole unformed,
- *  never partly answered. A `textcheck` quote must be the text's own words (it never rewrites a sentence). */
+ *  never partly answered. A `textcheck` quote must be the text's own words (it never rewrites a sentence).
+ *  @param {ActionTask} task
+ *  @param {unknown} answer
+ *  @returns {{sentences: Array<{index: number, quote: string, reads_as: string, why: string}>}
+ *          | {text: string, sources: string[]} | {text: string, sources: number[]}
+ *          | {claims: Array<{claim: string, bearing: string, quote: string}>} | null} */
 export function actionDraftOf(task, answer) {
   if (!isObject(answer)) return null;
   if (task.op === "textcheck") {
     const s = answer.sentences;
     if (!Array.isArray(s) || s.length > LIST_MAX) return null;
+    /** @type {Set<string>} */
     const seen = new Set();
+    /** @type {Array<{index: number, quote: string, reads_as: string, why: string}>} */
     const out = [];
     for (const e of s) {
-      if (!isObject(e) || !sameKeys(e, ["index", "quote", "reads_as", "why"]) || !Number.isInteger(e.index) || e.index < 0
-          || !isWords(e.quote, TEXTCHECK_TEXT_MAX) || !task.text.includes(e.quote) || !READS_AS.includes(e.reads_as)
-          || !isWords(e.why, WHY_MAX) || seen.has(`${e.index} ${e.reads_as}`)) return null;
+      if (!isObject(e) || !sameKeys(e, ["index", "quote", "reads_as", "why"]) || typeof e.index !== "number"
+          || !Number.isInteger(e.index) || e.index < 0
+          || typeof e.quote !== "string" || !isWords(e.quote, TEXTCHECK_TEXT_MAX) || !task.text.includes(e.quote)
+          || typeof e.reads_as !== "string" || !READS_AS.includes(e.reads_as)
+          || typeof e.why !== "string" || !isWords(e.why, WHY_MAX) || seen.has(`${e.index} ${e.reads_as}`)) return null;
       seen.add(`${e.index} ${e.reads_as}`);
       out.push({ index: e.index, quote: e.quote, reads_as: e.reads_as, why: e.why });
     }
     return { sentences: out.sort((a, b) => a.index - b.index) };
   }
   if (task.op === "infractiondraft") {
-    if (!sameKeys(answer, ["text", "sources"]) || !isWords(answer.text, TEXTCHECK_TEXT_MAX)) return null;
+    if (!sameKeys(answer, ["text", "sources"]) || typeof answer.text !== "string" || !isWords(answer.text, TEXTCHECK_TEXT_MAX)) return null;
     const src = answer.sources;
-    if (!Array.isArray(src) || src.length === 0 || src.length > LIST_MAX || !src.every(isId)) return null;
+    if (!Array.isArray(src) || src.length === 0 || src.length > LIST_MAX
+        || !src.every((v) => typeof v === "string" && isId(v))) return null;
     return { text: answer.text, sources: [...src] };
   }
   /* R76 (T46): the items it rests on, by their place among the items handed in; one not handed makes it unformed. */
   if (task.op === "statusreportdraft") {
-    if (!sameKeys(answer, ["text", "sources"]) || !isWords(answer.text, TEXTCHECK_TEXT_MAX)) return null;
+    if (!sameKeys(answer, ["text", "sources"]) || typeof answer.text !== "string" || !isWords(answer.text, TEXTCHECK_TEXT_MAX)) return null;
     const src = answer.sources;
     if (!Array.isArray(src) || src.length === 0 || new Set(src).size !== src.length
-        || !src.every((i) => Number.isInteger(i) && i >= 0 && i < task.items.length)) return null;
+        || !src.every(/** @param {unknown} i @returns {i is number} */
+                      (i) => typeof i === "number" && Number.isInteger(i) && i >= 0 && i < task.items.length)) return null;
     return { text: answer.text, sources: [...src].sort((a, b) => a - b) };
   }
   const c = answer.claims;
   if (!sameKeys(answer, ["claims"]) || !Array.isArray(c) || c.length > LIST_MAX) return null;
+  /** @type {Array<{claim: string, bearing: string, quote: string}>} */
   const out = [];
   for (const e of c) {
-    if (!isObject(e) || !sameKeys(e, ["claim", "bearing", "quote"]) || !isWords(e.claim, WHY_MAX)
-        || !BEARINGS.includes(e.bearing) || typeof e.quote !== "string" || e.quote.length > TEXTCHECK_TEXT_MAX
+    if (!isObject(e) || !sameKeys(e, ["claim", "bearing", "quote"]) || typeof e.claim !== "string" || !isWords(e.claim, WHY_MAX)
+        || typeof e.bearing !== "string" || !BEARINGS.includes(e.bearing) || typeof e.quote !== "string" || e.quote.length > TEXTCHECK_TEXT_MAX
         || (e.bearing !== "not_addressed" && !e.quote.trim())) return null;
     out.push({ claim: e.claim, bearing: e.bearing, quote: e.quote });
   }
@@ -184,6 +239,7 @@ export function actionDraftOf(task, answer) {
 }
 
 /* R77 — this member's own words for each task, in `system`; the pack's layer beside them. */
+/** @type {Readonly<{textcheck: string, infractiondraft: string, bearingdraft: string, statusreportdraft: string}>} */
 const TASK_WORDS = {
   textcheck: localize("agent-worker.action-drafts.read_the_members_prepared_text", "Read the member's prepared text sentence by sentence and point out each sentence that reads as an assertion that the law or a rule was broken (assertion), a policy or vote position (position), an ask for the team's or its members' own benefit (own_benefit_ask), or a name of staff below the responsible official (staff_named), quoting it exactly and saying why. Rewrite nothing and suggest no wording: the member decides. You have no read tool and read nothing of the record."),
   infractiondraft: localize("agent-worker.action-drafts.draft_the_documentation_of_an", "Draft the documentation of an infraction for the audience named, from the matter's own record (the result of read_facts, and what you read): the act and the office, the standard it is measured against, the evidence for each point with its grade, and what is still uncertain, each part naming the record it rests on and an unread part stated as unread. Take no position, ask nothing for the team's own benefit, never say what to file or that anyone has a claim, and state no breach the record's own determination does not."),
@@ -193,7 +249,13 @@ const TASK_WORDS = {
 
 /** R76, R77 — `POST /draft` for one of the four tasks, after R59's checks of the binding, the body and the task.
  *  `deps` are the shell's pieces; `shared` is `draft.mjs`' own (the pack read, the read tool's door and the endings),
- *  so the four drafts and R59's are one mechanism. */
+ *  so the four drafts and R59's are one mechanism.
+ *  @param {Obj} body
+ *  @param {ActionTask} task
+ *  @param {Env} env
+ *  @param {DraftDeps} deps
+ *  @param {DraftShared} shared
+ *  @returns {Promise<Response>} */
 export async function actionDraft(body, task, env, deps, shared) {
   const { refusal, json, accountOf, cascadeToken, converse, segmentMeter, DEFAULT_MAX_SEGMENT_BYTES } = deps;
   const { packFor, grantReader, readTool, draftEnding, ASK_DECLARED, labelled = {}, traced = {} } = shared;
@@ -216,7 +278,7 @@ export async function actionDraft(body, task, env, deps, shared) {
       localize("agent-worker.action-drafts.this_draft_is_made_from", "this draft is made from the record the member asked about, read only under the member's own grant, and none was sent, so nothing was read and no model was called."), 400);
   if (grantSent && !(typeof body.grant === "string" && body.grant))
     return refusal("BAD_GRANT", localize("agent-worker.action-drafts.grant_when_a_draft_may", "grant, when a draft may read, is the member's read-only grant: a non-empty string."), 400);
-  const grant = grantSent ? body.grant : null;
+  const grant = grantSent && typeof body.grant === "string" ? body.grant : null;
   /* R110: past the shape checks and before the pack is read or any model turn. */
   const blocked = await deps.assistantReady(env, account);
   if (blocked) return blocked;
@@ -250,6 +312,7 @@ export async function actionDraft(body, task, env, deps, shared) {
     : task.op === "bearingdraft"
     ? localize("agent-worker.action-drafts.task_the_bearing_of_the", "TASK: the bearing of the reply '{reply}' on each claim of the action '{action}'.", { reply: String(task.reply), action: String(task.action) })
     : localize("agent-worker.action-drafts.task_draft_the_status_report", "TASK: draft the status report of the plan '{plan}' from the items handed to you.", { plan: String(task.plan) });
+  /** @type {Message[]} */
   const messages = [{ role: "user", content: asked }];
   /* R61 (K2824): the records reach the model only as the result of the fixed `read_facts` call, text only (R63). */
   if (records) {
