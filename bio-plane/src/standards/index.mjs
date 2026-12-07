@@ -94,7 +94,7 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
 /** @import { Capture } from '../capture/index.mjs' */
 /** @import { ProvenanceService } from '../provenance/index.mjs' */
 /** @import { View, StandardSource } from '../../../jurisdictions/types.mjs' */
-/** @import { StepContext } from '../promotion/index.mjs' */
+/** @import { StepContext, Refusal as PromotionRefusal, StepRefusal } from '../promotion/index.mjs' */
 /** @import { SqlHandle, SqlRow } from './schema.mjs' */
 /** @import { SeriesCitation } from '../idspaces.mjs' */
 /** @import { InstrumentKeyAnswer } from './instrument.mjs' */
@@ -450,6 +450,31 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
  *    | {ok: true, standard: string, body: string | null, date: string, state: "binds" | "undetermined" | "benchmark",
  *       why: string, rests_on: RestsOn[], says: StandardSays & {binding: string}}
  *    | {ok: true, standard: string, body: string | null, date: unknown, state: "undetermined", why: string, rests_on: []}} BindsAnswer */
+/** One held version as R32 lists it: its id, instrument key, portion, period, both ends of a supersession, its family
+ *  as recorded and its words.
+ *  @typedef {{id: string, instrument: string | null, portion: {path: string, content_id: string | null} | null,
+ *             period: Period, supersedes: string | null, superseded_by: string | null, family: Family | null,
+ *             says: StandardSays}} VersionItem */
+/** `standardsAt`'s and `standardsWithPortion`'s answer (R32). @typedef {{ok: true, items: VersionItem[], truncated: boolean}} VersionsAnswer */
+/** A standard recorded (R1, R10): the standard as read back and the digest `promotion` gave its bundle, passed on as it
+ *  gives it. @typedef {StandardAnswer & {ok: true, bundleSha: unknown}} StandardRecorded */
+/** `standardDeclare`'s answer (R1–R4, R6): this module's refusal, `promotion`'s refusal of the write, or the standard.
+ *  @typedef {Refused | PromotionRefusal | StepRefusal | StandardRecorded} StandardDeclared */
+/** What became of a proposal adopted (R10): the proposal, the fields taken from it, the proposer's why and the words.
+ *  @typedef {{proposal: string, from_proposal: string[], why: string, why_by: string, says: string}} Adopted */
+/** `standardAdopt`'s answer (R10): a refusal, or the standard recorded with what it took from the proposal.
+ *  @typedef {Refused | PromotionRefusal | StepRefusal | (StandardRecorded & {adopted: Adopted})} StandardAdopted */
+/** One row of this module citing an extent of a capture (R49), in `events` R49's shape: the record and its kind, the
+ *  field citing it, the extent (content's canonical form read back), how it stands to the extent asked (`content`'s
+ *  `extentRelation`, passed on as it gives it; null when none was asked), who recorded it, when, and whether it is
+ *  withdrawn or superseded.
+ *  @typedef {{module: string, record: string, kind: "standard" | "force" | "adoption" | "imposition" | "in_force_through",
+ *             field: string, extent: JsonValue, relation: unknown, by: string, at: string, withdrawn: boolean}} RecordedItem */
+/** `recordedBy`'s answer (R49): a read's refusal, the rows citing the capture,
+ *  or none with why where the read failed.
+ *  @typedef {ReadRefused
+ *    | {ok: true, module: string, capture_sha: string, items: RecordedItem[], truncated: boolean}
+ *    | {ok: true, module: string, capture_sha: string | null, items: [], truncated: false, undetermined: {why: string}}} RecordedByAnswer */
 
 export { STANDARDS_CHECKS, REFUSAL_WORDS } from "./checks.mjs";
 export { STANDARDS_SCHEMA, STANDARDS_TABLES } from "./schema.mjs";
@@ -756,7 +781,7 @@ export class Standards {
    * ===================================================================== */
 
   /** R1–R4, R6: record a standard. */
-  /** @param {Obj} [args] */
+  /** @param {Obj} [args] @returns {StandardDeclared} */
   standardDeclare(args = {}) {
     const a = isObj(args) ? args : {};
     const byMachine = machineRefusal(a.author);
@@ -1465,7 +1490,8 @@ export class Standards {
 
   /* R1, R10: the one write. The id is allocated, the document promoted and the rows written in one transaction, so a
      refusal anywhere leaves nothing (record-core R32). */
-  /** @param {DeclaredFields} f @param {string} author @param {unknown} viewer @param {string | null} proposalId */
+  /** @param {DeclaredFields} f @param {string} author @param {unknown} viewer @param {string | null} proposalId
+   *  @returns {PromotionRefusal | StepRefusal | StandardRecorded} */
   #write(f, author, viewer, proposalId) {
     return this.record.transact(() => {
       const at = this.#when();
@@ -2029,7 +2055,7 @@ export class Standards {
   /** R32: the held standards whose instrument key is `key` (its versions), with `portion` only those recording that
    *  portion path. `{ok, items, truncated}`, in id order, at most `PAGE_MAX`; a viewer naming no member reads none; a
    *  blank key answers none. Writes nothing. */
-  /** @param {{key?: unknown, portion?: unknown, viewer?: unknown}} [args] */
+  /** @param {{key?: unknown, portion?: unknown, viewer?: unknown}} [args] @returns {VersionsAnswer} */
   standardsAt({ key = null, portion = null, viewer = null } = {}) {
     const k = str(key);
     if (!k) return { ok: OK, items: [], truncated: false };
@@ -2039,7 +2065,7 @@ export class Standards {
   }
 
   /** R32: the held standards whose portion's content id is `contentId`, as `standardsAt` answers them. */
-  /** @param {{contentId?: unknown, viewer?: unknown}} [args] */
+  /** @param {{contentId?: unknown, viewer?: unknown}} [args] @returns {VersionsAnswer} */
   standardsWithPortion({ contentId = null, viewer = null } = {}) {
     const c = str(contentId);
     if (!c) return { ok: OK, items: [], truncated: false };
@@ -2047,18 +2073,18 @@ export class Standards {
   }
 
   /* R32's one read: the rows the condition admits that the viewer may read (R8's gate), one past the cap. */
-  /** @param {unknown} cond @param {Obj} args @param {unknown} viewer */
+  /** @param {string} cond @param {SqlBinding[]} args @param {unknown} viewer @returns {VersionsAnswer} */
   #versionsWhere(cond, args, viewer) {
     const gate = viewerPredicate(viewer);
-    const rows = this.#rows(`SELECT s.* FROM standards s JOIN bundles b ON b.bundle_id = s.standard_id
+    const rows = /** @type {StandardRow[]} its own `standards` rows */ (this.#rows(`SELECT s.* FROM standards s JOIN bundles b ON b.bundle_id = s.standard_id
                              WHERE (${gate.sql}) AND ${cond} ORDER BY s.standard_id`,
-                            ...gate.args, ...args).filter((r) => this.#sightAdmits(r, viewer)).slice(0, PAGE_MAX + 1);
+                            ...gate.args, ...args)).filter((r) => this.#sightAdmits(r, viewer)).slice(0, PAGE_MAX + 1);
     const items = rows.slice(0, PAGE_MAX).map((r) => ({
       id: r.standard_id, instrument: r.instrument ?? null,
       portion: r.portion_path ? { path: r.portion_path, content_id: r.portion_content } : null,
       period: { from: r.period_from ?? null, to: r.period_to ?? null },
       supersedes: r.supersedes ?? null, superseded_by: this.#successorOf(r.standard_id),
-      family: safeJson(r.family_json), says: this.#t35Answer(r, viewer).says }));
+      family: /** @type {Family | null} its own column */ (safeJson(r.family_json)), says: this.#t35Answer(r, viewer).says }));
     return { ok: OK, items, truncated: rows.length > PAGE_MAX };
   }
 
@@ -2840,7 +2866,7 @@ export class Standards {
    *  field citing it, who recorded it and when, and whether it is withdrawn or superseded. A row is answered only to a
    *  viewer who may read its standard (R14, R37); a capture not held or not visible answers no items. No item carries a
    *  standard's text (R41). An in-process read: writes nothing, never throws. */
-  /** @param {{captureSha?: unknown, extent?: unknown, limit?: unknown, viewer?: unknown}} [args] */
+  /** @param {{captureSha?: unknown, extent?: unknown, limit?: unknown, viewer?: unknown}} [args] @returns {RecordedByAnswer} */
   recordedBy({ captureSha = null, extent = null, limit = null, viewer = null } = {}) {
     try {
       if (viewer === null || viewer === undefined || (typeof viewer === "string" && !viewer.trim()))
@@ -2861,18 +2887,24 @@ export class Standards {
       /* a viewer membership refuses (K2114) sees nothing, as a capture not held or not visible */
       if (typeof viewer !== "string" || !/^[0-9a-f]{64}$/.test(sha) || !this.#captureVisible(sha, viewer))
         return { ...base, items: [], truncated: false };
+      /** @type {Map<string, {canon: string | undefined, item: RecordedItem}>} */
       const items = new Map();
+      /** @type {Map<string, boolean>} */
       const readable = new Map();
+      /** @param {string} sid */
       const may = (sid) => { if (!readable.has(sid)) readable.set(sid, this.#readable(sid, viewer)); return readable.get(sid); };
+      /** @param {string} record @param {"standard" | "force" | "adoption" | "imposition" | "in_force_through"} kind @param {string} field @param {string} sid
+       *  @param {unknown} ext @param {string} by @param {string} at @param {unknown} withdrawn */
       const add = (record, kind, field, sid, ext, by, at, withdrawn) => {
         if (!may(sid)) return;
         /* K2114: the extent as content's canonical string parsed back to an object; ordered by that string */
         const canon = typeof ext === "string" ? ext : canonicalExtent(ext);
         const object = safeJson(canon);
+        /** @type {unknown} */
         let relation = null;
         if (asked) {
           relation = extentRelation(asked, object);
-          if (!["same", "narrower", "wider"].includes(relation)) return;
+          if (typeof relation !== "string" || !["same", "narrower", "wider"].includes(relation)) return;
         }
         const key = JSON.stringify([canon, record, field]);
         if (!items.has(key)) items.set(key, { canon, item: { module: CONNECTION_OWNER, record, kind, field, extent: object, relation,
@@ -2880,6 +2912,7 @@ export class Standards {
       };
       /* the capture's content rows, each content id read as its extent (content's read contract, R45) */
       const ext = new Map(this.#rows(`SELECT content_id, extent FROM content WHERE capture_sha=?`, sha).map((r) => [r.content_id, r.extent]));
+      /** @param {string} sid */
       const superseded = (sid) => this.#successorOf(sid) !== null;
       for (const sr of this.#standardsCiting(sha, ext)) {
         const w = superseded(sr.standard_id);
@@ -2887,21 +2920,22 @@ export class Standards {
           add(sr.standard_id, "standard", field, sr.standard_id, e, sr.declared_by, sr.declared_at, w);
       }
       const ids = [...ext.keys()];
+      /** @param {string} col */
       const inIds = (col) => (ids.length ? `${col} IN (SELECT content_id FROM content WHERE capture_sha=?)` : "0");
-      for (const f of this.#rows(`SELECT f.*, (SELECT 1 FROM standard_force_withdrawals w WHERE w.force_id=f.force_id) AS gone
+      for (const f of /** @type {Array<ForceRow & {gone: number | null}>} its own rows */ (this.#rows(`SELECT f.*, (SELECT 1 FROM standard_force_withdrawals w WHERE w.force_id=f.force_id) AS gone
                                   FROM standard_forces f WHERE ${inIds("f.citation")} OR ${inIds("f.criteria")}
-                                  ORDER BY f.force_id`, ...(ids.length ? [sha, sha] : []))) {
+                                  ORDER BY f.force_id`, ...(ids.length ? [sha, sha] : [])))) {
         if (ext.has(f.citation)) add(f.force_id, "force", "citation", f.standard_id, ext.get(f.citation), f.author, f.at, f.gone);
         if (ext.has(f.criteria)) add(f.force_id, "force", "criteria", f.standard_id, ext.get(f.criteria), f.author, f.at, f.gone);
       }
       if (ids.length) {
-        for (const r of this.#rows(`SELECT * FROM standard_body_adoptions WHERE ${inIds("citation")}`, sha))
+        for (const r of /** @type {AdoptionRow[]} its own rows */ (this.#rows(`SELECT * FROM standard_body_adoptions WHERE ${inIds("citation")}`, sha)))
           add(r.adoption_id, "adoption", "citation", r.standard_id, ext.get(r.citation), r.author, r.at, false);
-        for (const r of this.#rows(`SELECT * FROM standard_impositions WHERE ${inIds("citation")}`, sha))
+        for (const r of /** @type {ImpositionRow[]} its own rows */ (this.#rows(`SELECT * FROM standard_impositions WHERE ${inIds("citation")}`, sha)))
           add(r.imposition_id, "imposition", "citation", r.standard_id, ext.get(r.citation), r.author, r.at, false);
       }
-      for (const r of this.#rows(`SELECT t.*, (SELECT 1 FROM standard_in_force_through_withdrawals w WHERE w.record_id=t.record_id)
-                                  AS gone FROM standard_in_force_through t WHERE t.capture_sha=?`, sha))
+      for (const r of /** @type {Array<ThroughRow & {gone: number | null}>} its own rows */ (this.#rows(`SELECT t.*, (SELECT 1 FROM standard_in_force_through_withdrawals w WHERE w.record_id=t.record_id)
+                                  AS gone FROM standard_in_force_through t WHERE t.capture_sha=?`, sha)))
         add(r.record_id, "in_force_through", "source", r.standard_id, ext.get(r.content_id) ?? safeJson(r.extent_json),
             r.author, r.at, r.gone);
       const all = [...items.values()]
@@ -2926,7 +2960,7 @@ export class Standards {
 
   /* R49: the standards whose row cites the capture: a text, portion, requirement, copy claim, force source or target
      passage among its content ids, a `cited_by` or searched place of the capture, or a capture of its version basis. */
-  /** @param {string} sha @param {unknown} ext */
+  /** @param {string} sha @param {Map<SqlValue | undefined, SqlValue | undefined>} ext @returns {StandardRow[]} */
   #standardsCiting(sha, ext) {
     /** @type {Set<SqlValue | undefined>} */
     const ids = new Set();
@@ -2944,14 +2978,18 @@ export class Standards {
     }
     for (const r of this.#rows(`SELECT standard_id FROM standards WHERE instr(coalesce(held_json,''), ?) > 0
                                 OR instr(coalesce(version_basis_json,''), ?) > 0`, sha, sha)) ids.add(r.standard_id);
-    return [...ids].sort().map((id) => this.#row(id)).filter(Boolean);
+    return [...ids].sort().flatMap((id) => { const r = this.#row(id); return r ? [r] : []; });
   }
 
   /* R49: each field of one standard's row citing the capture, with the extent cited (canonical, or the object). */
-  /** @param {StandardRow} row @param {string} sha @param {unknown} ext */
+  /** @param {StandardRow} row @param {string} sha @param {Map<SqlValue | undefined, SqlValue | undefined>} ext
+   *  @returns {Array<[string, unknown]>} */
   #citedIn(row, sha, ext) {
+    /** @type {Array<[string, unknown]>} */
     const out = [];
+    /** @param {string} field @param {unknown} c */
     const id = (field, c) => { if (typeof c === "string" && ext.has(c)) out.push([field, ext.get(c)]); };
+    /** @param {string} field @param {unknown} x */
     const at = (field, x) => {
       if (isObj(x) && typeof x.captureSha === "string" && x.captureSha.trim().toLowerCase() === sha && isObj(x.extent))
         out.push([field, x.extent]);
@@ -2972,12 +3010,17 @@ export class Standards {
     const t = /** @type {Target | null} */ (safeJson(row.target_json));
     if (t) {
       id("target.metric", t.metric && t.metric.content_id); id("target.definition", t.definition);
-      id("target.period", t.period && t.period.content_id);
+      id("target.period", t.period && "content_id" in t.period ? t.period.content_id : undefined);
     }
     /* K2116: a codifier copy's current-through basis and a period's cited passages (R19) */
     id("current_through.basis", row.current_through_basis);
     const pb = /** @type {PeriodBasis | null} */ (safeJson(row.period_basis_json)) || {};
-    for (const side of ["from", "to"]) id(`period_basis.${side}`, pb[side] && pb[side].passage);
+    /** @type {Array<"from" | "to">} */
+    const sides = ["from", "to"];
+    for (const side of sides) {
+      const bound = pb[side];
+      id(`period_basis.${side}`, bound && "passage" in bound ? bound.passage : undefined);
+    }
     return out;
   }
 
@@ -3157,7 +3200,7 @@ export class Standards {
    *  proposal's, and the answer says which were; the standard records the proposal, and the proposal its adoption. The
    *  reason is never taken from the proposal: the adopting member's own is R1's, and the proposal's `why` is the
    *  proposer's (DEC-88), answered beside it as theirs. */
-  /** @param {Obj} [args] */
+  /** @param {Obj} [args] @returns {StandardAdopted} */
   standardAdopt(args = {}) {
     const a = isObj(args) ? args : {};
     const byMachine = machineRefusal(a.author);
@@ -3174,11 +3217,13 @@ export class Standards {
     if (done) return done;
     /** @type {string[]} */
     const fromProposal = [];
+    /** @param {string} k @param {unknown} v @returns {unknown} */
     const take = (k, v) => { if (a[k] == null || a[k] === "") { if (v != null) fromProposal.push(k); return v; } return a[k]; };
     const fields = { ...a, cite: take("cite", p.cite), kind: take("kind", p.kind), issuer: take("issuer", p.issuer),
                      /* R9: a proposal adopted as cited (or absent) takes no text from it: it is held without its words */
                      text: a.held === "cited" || a.held === "absent" ? a.text
-                       : take("text", (safeJson(p.text_json) || []).length ? safeJson(p.text_json) : null) };
+                       : take("text", (/** @type {string[] | null} its own column, a list of content ids */ (safeJson(p.text_json)) || []).length
+                         ? safeJson(p.text_json) : null) };
     /* R60: one transaction, as `standardDeclare`'s: a found extent minted while checking is taken back by a refusal */
     const r = this.record.transact(() => {
       const d = this.#declareRefusal(fields);
@@ -3192,7 +3237,7 @@ export class Standards {
   }
 
   /* R10: a proposal is adopted at most once. */
-  /** @param {unknown} p */
+  /** @param {ProposalRow} p @returns {Refused | null} */
   #adoptRefusal(p) {
     const held = this.#one(`SELECT standard_id FROM standard_adoptions WHERE proposal_id=?`, p.proposal_id);
     /* DEC-49 REGION is-proposal-open */
@@ -3303,7 +3348,7 @@ const readRefusal = (code, why) => ({ ok: false, refused: code, reason: code, co
 const OWN = "SELECT content_id FROM content WHERE capture_sha=?";
 
 /* R49: compare two strings for a stable order. */
-/** @param {string} a @param {string} b @returns {number} */
+/** @param {string | undefined} a @param {string | undefined} b @returns {number} */
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 /* R57: the required-argument refusal (the control plane's C-61 shape, answered from the store as `capture`'s
