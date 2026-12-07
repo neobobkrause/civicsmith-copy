@@ -22,7 +22,8 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 /** @import { Membership, ExistenceRefusal, NoSuchProjectRefusal, NotAParticipantRefusal } from "../../../src/membership/index.mjs" */
 /** @import { Progressions } from "../../../src/progressions/index.mjs" */
-/** @import { MoneyChecks, ActArgs, SqlValue, CheckAnswer, ParameterStated, ParametersAnswer, AmountChecksAnswer, JunctionAbsent, JunctionAnswer, DetectorDefined, DetectorSwitched, DetectorsAnswer, RunAnswer, GateRecorded, NoticedAnswer, PassedRefusal, EntityRefusal, RosterRefusal, SumView } from "../../../src/money-checks/index.mjs" */
+/** @import { MoneyChecks, ActArgs, SqlValue, CheckAnswer, ParameterStated, ParametersAnswer, AmountChecksAnswer, JunctionAbsent, JunctionAnswer, DetectorDefined, DetectorSwitched, DetectorsAnswer, RunAnswer, GateRecorded, NoticedAnswer, PassedRefusal, EntityRefusal, RosterRefusal, SumView, EntitiesServices, ProgressionsServices, MoneyServices } from "../../../src/money-checks/index.mjs" */
+/** @import { EntitiesServices as LinesEntities } from "../../../src/lines/index.mjs" */
 /** @import { MoneyChecksRefusal } from "../../../src/money-checks/checks.mjs" */
 /** @import { Figure, Refusal as CalcRefusal } from "../../../src/calc-grammar/decimal.mjs" */
 
@@ -189,7 +190,7 @@ export function world({ budgetClock = null } = {}) {
   const evClock = () => new Date(Date.UTC(2026, 9, 1, 0, 0, tick++)).toISOString();
   const ev = eventsOf(host, { record, membership, provenance: prov, content, extraction: content.extraction, entities: e, now: evClock });
   ev.migrate();
-  const ln = new Lines(st, { record, provenance: prov, content, entities: e, events: ev, registry: createRegistry(), now: evClock });
+  const ln = new Lines(st, { record, provenance: prov, content, entities: /** @type {LinesEntities} */ (/** @type {unknown} */ (e)), events: ev, registry: createRegistry(), now: evClock });
   ln.migrate();
   let mclock = 0;
   const m = new Money(st, { record, membership, entities: e, provenance: prov, events: ev, lines: ln, calculations: null,
@@ -199,7 +200,10 @@ export function world({ budgetClock = null } = {}) {
   const progressions = progressionsOf(host, { record, entities: e, extraction: content.extraction, provenance: prov, now: () => NOW });
   progressions.migrate();
   const clock = { ms: 0 };
-  const c = moneyChecksOf(host, { record, membership, entities: e, progressions, money: m, now: () => NOW,
+  /* entities, progressions and money state no types yet: their objects are handed over as the kinds this module states for them. */
+  const c = moneyChecksOf(host, { record, membership, entities: /** @type {EntitiesServices} */ (/** @type {unknown} */ (e)),
+                                  progressions: /** @type {ProgressionsServices} */ (/** @type {unknown} */ (progressions)),
+                                  money: /** @type {MoneyServices} */ (/** @type {unknown} */ (m)), now: () => NOW,
                                   nowMs: budgetClock || (() => clock.ms) });
   /** @param {string} q @param {...unknown} a @returns {FixtureRow[]} */
   const run = (q, ...a) => st.sql.exec(q, ...a).toArray();

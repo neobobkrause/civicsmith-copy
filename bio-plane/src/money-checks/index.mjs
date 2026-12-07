@@ -1151,8 +1151,8 @@ const isListener = (fn) => typeof fn === "function";
 /** R4: the detectors that ship as data. Each states no threshold, so it raises nothing until a member defines a new
  *  version stating one with its citation (R3); none has a recorded gate, so nothing it raises is shown (plan T33 Rule 7).
  *  The list and its gold sets are owed by M-C8 (job record).
- *  @type {readonly Readonly<ShippedDetector>[]} */
-export const SHIPPED = Object.freeze([Object.freeze({
+ *  The one detector is written under its stated kind first, so the literal is read as that kind. @type {ShippedDetector} */
+const SHIPPED_PAYEE_SHARE = {
   detectorId: "md-shipped-payee-share",
   label: word("money-checks.label.payee_share_paid"),
   population: { per: "payee", kinds: ["payment", "expenditure"], phases: ["actual"], stages: ["paid"] },
@@ -1165,7 +1165,9 @@ export const SHIPPED = Object.freeze([Object.freeze({
   parameters: [{ name: "share", value: null, citation: null }],
   denominator: word("money-checks.paid_amounts_payee"),
   derivation: word("money-checks.payee_paid_amounts"),
-})]);
+};
+/** R4: the detectors that ship as data (above). @type {readonly Readonly<ShippedDetector>[]} */
+export const SHIPPED = Object.freeze([Object.freeze(SHIPPED_PAYEE_SHARE)]);
 
 /** What an op's request body holds, read as the caller sent it (this module's own door, R2).
  *  @typedef {ActArgs} OpBody */
