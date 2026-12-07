@@ -11,7 +11,6 @@
 import { INQUIRY_CONTRADICTION_CHECKS as ROWS } from "./checks.mjs";
 import { fmSafe } from "./text.mjs";
 import { localize } from "../setup-words/index.mjs";
-/** @import { FrontValue } from "../record-grammar/frontmatter.mjs" */
 /** @import { InquiryCheckRow } from "./checks.mjs" */
 
 /** @param {Iterable<string>} a @returns {readonly string[]} */
@@ -25,12 +24,12 @@ const isList = (v) => Array.isArray(v);
 /**
  * The logical resolution a document's `resolution` block holds (R46), each field as the bytes carry it.
  * @typedef {Object} Resolution
- * @property {FrontValue | undefined} [kind]
- * @property {FrontValue | undefined} [coordinates]
- * @property {{ a?: FrontValue | undefined, b?: FrontValue | undefined }} [qualifiers]
- * @property {FrontValue | undefined} [wrong_side]
- * @property {FrontValue | undefined} [reason]
- * @property {FrontValue | undefined} [canon]
+ * @property {unknown} [kind]
+ * @property {unknown} [coordinates]
+ * @property {{ a?: unknown, b?: unknown }} [qualifiers]
+ * @property {unknown} [wrong_side]
+ * @property {unknown} [reason]
+ * @property {unknown} [canon]
  */
 /** @typedef {{ coordinate: string } | { canon: string } | { hypothesis: string }} Explores the logical `explores` block */
 /**
@@ -56,7 +55,7 @@ export const DISSOLVED_BY = freeze([...new Set([...CONTRADICTION_COORDINATES, ..
 /** @type {readonly string[]} */
 export const NORM_CANONS = freeze(["higher_over_lower", "later_over_earlier", "specific_over_general", "harmonization", "unreconciled"]);
 
-/** @type {Readonly<Record<string, ResolutionFamily>>} */
+/** @type {{ readonly [key: string]: ResolutionFamily }} */
 const FAMILY = Object.freeze({
   dissolved: "DISSOLVED",
   misquote: "CORRECTED", transcription_or_reading_error: "CORRECTED", superseded_version: "CORRECTED", corrected: "CORRECTED",
@@ -83,7 +82,7 @@ export const HYPOTHESIS_MAX = 500;
 
 const RESOLUTION_FIELDS = ["kind", "coordinates", "qualifier_a", "qualifier_b", "wrong_side", "reason", "canon"];
 const EXPLORES_FIELDS = ["coordinate", "canon", "hypothesis"];
-/** A map of the module's own document, or of the logical resolution its caller hands (R2). @param {unknown} v @returns {v is Record<string, unknown>} */
+/** A map of the module's own document, or of the logical resolution its caller hands (R2). @param {unknown} v @returns {v is { [key: string]: unknown }} */
 const isMap = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 /** @param {unknown} v @returns {boolean} */
 const present = (v) => v !== undefined && v !== null;
@@ -113,7 +112,7 @@ export function resolutionLines(resolution) {
         .filter((c) => c !== "");
       if (items.length) out.push(`  coordinates: [${items.join(", ")}]`);
     }
-    /** @type {Record<string, unknown>} */
+    /** @type {{ [key: string]: unknown }} */
     const qual = isMap(resolution.qualifiers) ? resolution.qualifiers : {};
     scalar("qualifier_a", qual.a);
     scalar("qualifier_b", qual.b);
@@ -128,7 +127,7 @@ export function resolutionLines(resolution) {
 const RESOLUTION_TAIL = ["wrong_side", "reason", "canon"];
 /** The logical resolution a document's `resolution` block holds: `qualifier_a`/`qualifier_b` read as `qualifiers`, a
  *  field the bytes do not carry left out. Null when the block is not a map. */
-/** @param {FrontValue | undefined} block @returns {Resolution | null} */
+/** @param {unknown} block the document's `resolution` block (R2: the inquiry's own document) @returns {Resolution | null} */
 export function readResolution(block) {
   if (!isMap(block)) return null;
   /** @type {Resolution} */
@@ -142,7 +141,7 @@ export function readResolution(block) {
 }
 
 /** The candidate a document's link names, when the link is well-formed; else null. */
-/** @param {Readonly<Record<string, unknown>> | null | undefined} fm @returns {string | null} */
+/** @param {{ readonly [key: string]: unknown } | null | undefined} fm @returns {string | null} */
 export function candidateOf(fm) {
   const c = fm && fm.contradiction;
   if (!isMap(c) || Object.keys(c).some((k) => k !== "candidate")) return null;
@@ -150,7 +149,7 @@ export function candidateOf(fm) {
 }
 
 /** The logical `explores` block, when well-formed (exactly one of its three fields, valid); else null. */
-/** @param {Readonly<Record<string, unknown>> | null | undefined} fm @returns {Explores | null} */
+/** @param {{ readonly [key: string]: unknown } | null | undefined} fm @returns {Explores | null} */
 export function exploresOf(fm) {
   const e = fm && fm.explores;
   if (!isMap(e)) return null;

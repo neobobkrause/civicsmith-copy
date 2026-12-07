@@ -146,7 +146,7 @@ import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlo
 /** An act's refusal: its own, or a promotion's it passes on as promotion answered it (a step's refusal among them). @typedef {OwnRefusal | StepRefusal} ActRefusal */
 /** A refusal or an act's answer, read by `withRow` for its code. @typedef {{ ok?: unknown, reason?: unknown, check?: unknown }} Coded */
 /** A row a refusal code has: its check id and canned translation, and its words' key where it has one. @typedef {{ check: string, translation: string, key?: string }} CodedRow */
-/** A row of the module's own tables, as SQLite hands it back. @typedef {Record<string, unknown>} OwnRow */
+/** A row of the module's own tables, as SQLite hands it back. @typedef {{ [key: string]: unknown }} OwnRow */
 /**
  * R54: a row of `inquiry_dated_waits`, with its inquiry's state where the read joins it.
  * @typedef {Object} DatedWaitRow
@@ -272,7 +272,7 @@ const unreferenced = (t) => isImportedRef(t) || (typeof t === "string"
   && (CALCULATION_REF_RE.test(t) || parseOccurrenceRef(t) !== null || DERIVED_ID_RE.test(t)));
 
 /** The catalogue row a refusal code has, if any: its check id and canned translation travel with it (DEC-49). */
-/** @type {ReadonlyArray<Readonly<Record<string, CodedRow>>>} */
+/** @type {ReadonlyArray<{ readonly [key: string]: CodedRow }>} */
 const ROW_FAMILIES = [INQUIRY_ROWS, SHARED_ACT_CHECKS, INQUIRY_DISPOSE_CHECKS, INQUIRY_CONTRADICTION_CHECKS,
                       INQUIRY_SURFACE_CHECKS, INQUIRY_BIAS_CHECKS, INQUIRY_PASSAGE_CHECKS];
 /** @template {Coded | null | undefined} T @param {T} answer @returns {T} */
@@ -403,8 +403,8 @@ export function dividedCannotRestructure(detail, extra = {}) {
 
 /* R62: the fields of a leg that name the passage it cites (its target, its content row, the capture its part was made
    against, and its part), each as the leg states it; what the machine-passage read is asked about. */
-/** @typedef {{ ord: number, target: unknown } & Record<string, unknown>} Passage */
-/** @param {Record<string, unknown>} leg @param {number} ord @returns {Passage} */
+/** @typedef {{ ord: number, target: unknown } & { [key: string]: unknown }} Passage */
+/** @param {{ [key: string]: unknown }} leg @param {number} ord @returns {Passage} */
 const passageOf = (leg, ord) => {
   /** @type {Passage} */
   const out = { ord, target: typeof leg.target === "string" ? leg.target.trim() : leg.target };
@@ -509,7 +509,7 @@ const mdFile = (text) => {
    connection's five `derivation_*` fields among them. A list is written inline. */
 const LEG_FIELDS = ["target", "role", "grade", "grade_axis", "grade_source", "target_edition", "target_portion", "author", "date",
                     "ground", "derivation_kind", "derivation_from", "derivation_to", "derivation_as_of", "derivation_method"];
-/** @param {Record<string, unknown>} l @returns {string[]} */
+/** @param {{ [key: string]: unknown }} l @returns {string[]} */
 function legRebuilt(l) {
   /** @param {unknown} v @returns {string} */
   const val = (v) => (Array.isArray(v) ? `[${v.map((x) => fmSafe(x).replace(/[,[\]]/g, " ")).join(", ")}]`
@@ -551,11 +551,11 @@ const FINDING_KEY = "finding:";
 export const INTERNAL_VIEWER = "class:daemon";
 
 /** An object of any kind, read member by member: a value the module's own caller hands in, its own row or document, or
- *  a value it caught (R2). @param {unknown} v @returns {v is Record<string, unknown>} */
+ *  a value it caught (R2). @param {unknown} v @returns {v is { [key: string]: unknown }} */
 const isObj = (v) => !!v && typeof v === "object";
 /** A list, read entry by entry (R2, as `isObj`). @param {unknown} v @returns {v is unknown[]} */
 const isList = (v) => Array.isArray(v);
-/** content's extent rows (its R48), read by a finding's code. @type {Readonly<Record<string, Readonly<{ translation?: string }> | undefined>>} */
+/** content's extent rows (its R48), read by a finding's code. @type {{ readonly [key: string]: Readonly<{ translation?: string }> | undefined }} */
 const EXTENT_ROWS = CONTENT_EXTENT_CHECKS;
 /** A file's inline text as record-core's `readFile` answers it: its `text`, none for a blob or no file.
  *  @param {InlineFile | BlobFile | null | undefined} f @returns {string | undefined} */
@@ -571,7 +571,7 @@ const mapEntries = (list) => /** @type {FrontMap[]} the document's own map entri
 const CALC_STATUS_KEYS = ["held", "visible", "accepted"];
 /** A caught value's `message`, read only for the words it carries (R2). @param {unknown} e @returns {unknown} */
 const messageOf = (e) => (isObj(e) ? e.message : undefined);
-/** One raise's record (R42). @typedef {{ raised: unknown[], failed: unknown[], answer: Record<string, unknown> | null }} Raise */
+/** One raise's record (R42). @typedef {{ raised: unknown[], failed: unknown[], answer: { [key: string]: unknown } | null }} Raise */
 /** R42: an act's `reevaluation` field, or its absence. @typedef {{ reevaluation_absent: string } | { reevaluation: { source: unknown, since: unknown, raised: unknown[] } }} ReevaluationField */
 
 /* ------------------------------------------------------------------ the module */
@@ -686,7 +686,8 @@ export class Inquiry {
 
   /** The tables, their migrations (with N136's move of the leg count and the superseded-by index off `bundles`, R36)
    *  and the superseded-by backfill (REC-17's boot pass, bounded by the number of `supersedes` edges, which is the
-   *  number of divisions anybody has performed). Idempotent: every boot. */
+   *  number of divisions anybody has performed). Idempotent: every boot.
+   *  @returns {void} */
   migrate() {
     migrateInquiry(this.sql);
     if (this.#rows(`PRAGMA table_info(refs)`).length > 0)
@@ -754,7 +755,7 @@ export class Inquiry {
      adds or changes against the held document (a leg naming the same passage as a held leg, by target, content row,
      capture and part, whatever its position, is unchanged and never asked). Null when nothing is registered, nothing
      is asked, or `fn` answers null; a refusal from `fn` unchanged; anything else MACHINE_PASSAGE_UNCHECKED. */
-  /** @param {string} bundleId @param {Record<string, unknown>[]} legs @param {unknown} author @returns {unknown} */
+  /** @param {string} bundleId @param {{ [key: string]: unknown }[]} legs @param {unknown} author @returns {unknown} */
   #machinePassageRefusal(bundleId, legs, author) {
     if (!this.#onMachinePassage) return null;
     if (typeof author === "string" && isMachineIdentity(author)) return null;
@@ -1037,7 +1038,7 @@ export class Inquiry {
        for every occurrence the basis names; an occurrence duties answers undetermined is held, and stands */
     const occ = [...new Set(legs.map((l) => (typeof l.target === "string" ? l.target.trim() : ""))
       .filter((t) => parseOccurrenceRef(t) !== null))];
-    /** @type {Record<string, { determined?: unknown, undetermined_because?: unknown, why?: unknown } | undefined>} */
+    /** @type {{ [key: string]: { determined?: unknown, undetermined_because?: unknown, why?: unknown } | undefined }} */
     let derived = {};
     if (occ.length) {
       try { derived = this.legEarning.earned(null, occ)?.earned?.occurrence || {}; } catch { derived = {}; }
@@ -1241,7 +1242,7 @@ export class Inquiry {
     /* REC-14 / C-9: the exclusions, whole, by the same delete-then-insert discipline. */
     this.sql.exec(`DELETE FROM inquiry_exclusions WHERE bundle_id=?`, bundleId);
     if (isInquiry && basisFm && Array.isArray(basisFm.completeness_excluded)) {
-      const comp = (basisFm.completeness && typeof basisFm.completeness === "object") ? basisFm.completeness : {};
+      const comp = isObj(basisFm.completeness) ? basisFm.completeness : {};
       for (let i = 0; i < basisFm.completeness_excluded.length; i++) {
         const row = basisFm.completeness_excluded[i];
         if (!row || typeof row !== "object") continue;
@@ -1279,15 +1280,17 @@ export class Inquiry {
       }
     }
     /* REC-173: a creation admitted as a migration replay records its capture and promotion key, in its own transaction. */
+    /** @type {{ capture: string, promotion: string | null, at: string } | null} */
     let migrated = null;
     const surfacing = typeof pkg.assistantPrincipal === "string" && pkg.assistantPrincipal.trim();
-    if (!cur && isInquiry && !surfacing && pkg.migrationReplay && typeof pkg.migrationReplay === "object"
-        && typeof pkg.migrationReplay.capture === "string" && pkg.migrationReplay.capture) {
+    const replayed = pkg.migrationReplay;
+    if (!cur && isInquiry && !surfacing && isObj(replayed)
+        && typeof replayed.capture === "string" && replayed.capture) {
       const ts = new Date().toISOString();
-      const promotionKey = typeof pkg.migrationReplay.promotion === "string" ? pkg.migrationReplay.promotion : null;
+      const promotionKey = typeof replayed.promotion === "string" ? replayed.promotion : null;
       this.sql.exec(`INSERT INTO inquiry_migration_replays (bundle_id, capture_sha, promotion_key, at) VALUES (?,?,?,?)`,
-        bundleId, pkg.migrationReplay.capture, promotionKey, ts);
-      migrated = { capture: pkg.migrationReplay.capture, promotion: promotionKey, at: ts };
+        bundleId, replayed.capture, promotionKey, ts);
+      migrated = { capture: replayed.capture, promotion: promotionKey, at: ts };
     }
     /* R59 (D13): the warning on a creation or a revision of the question naming a person in no public role, recorded
        with her choice; nothing is refused. */
@@ -1313,7 +1316,7 @@ export class Inquiry {
      `warned_at_act`; a machine's promotion records `pending`, and the next promotion of the question by a member (her
      taking it up) carries that warning to her and records her choice, even when it does not revise the question. Never
      throws into the promotion: a test that cannot be read warns of nothing. */
-  /** @param {string} bundleId @param {unknown} cur @param {FrontMap} fm @param {StepContext} c @param {Readonly<Record<string, unknown>>} pkg
+  /** @param {string} bundleId @param {unknown} cur @param {{ readonly [key: string]: unknown }} fm @param {StepContext} c @param {{ readonly [key: string]: unknown }} pkg
    *  @returns {(PersonWarning & { proposed_by_machine?: true, choice: string }) | null} */
   #personWarningAt(bundleId, cur, fm, c, pkg) {
     try {
@@ -1437,7 +1440,7 @@ export class Inquiry {
      viewer, `INTERNAL_VIEWER`), never as the founder's: the founder is blind to a hidden project it is neither invited
      nor joined to (membership R43, D54; K2442), and the lens of a finding is the project's whatever any member sees. A lens that cannot be read (no bias bound, or its read fails) and a replayed
      conclusion (not made now) record no lens; none in force records that none was. Never throws into the promotion. */
-  /** @param {string} bundleId @param {FrontMap} fm @param {unknown} author @param {boolean} replay @returns {void} */
+  /** @param {string} bundleId @param {{ readonly [key: string]: unknown }} fm @param {unknown} author @param {boolean} replay @returns {void} */
   #recordFinding(bundleId, fm, author, replay) {
     const project = typeof fm.project === "string" ? fm.project.trim() : "";
     if (!project) return;
@@ -1673,9 +1676,9 @@ export class Inquiry {
      text and date the document still states keeps who set it and when (its position and description follow the
      document); one whose text is still stated under another date ends `redated`, and the new date is a new wait set by
      this promotion's author; one no longer stated ends `removed`. Ended waits are kept, with who and when. */
-  /** @param {string} bundleId @param {FrontMap} fm @param {unknown} author @param {string | null} [setIn] @returns {void} */
+  /** @param {string} bundleId @param {{ readonly [key: string]: unknown }} fm @param {unknown} author @param {string | null} [setIn] @returns {void} */
   #projectWaits(bundleId, fm, author, setIn = null) {
-    const triggers = Array.isArray(fm.recheck_triggers) ? fm.recheck_triggers : [];
+    const triggers = isList(fm.recheck_triggers) ? fm.recheck_triggers : [];
     /** @type {Array<{ idx: number, text: string, description: string, date: string }>} */
     const stated = [];
     triggers.forEach((t, i) => {
@@ -2030,7 +2033,7 @@ export class Inquiry {
     try { capture = this.capture; } catch { capture = null; }
     if (!capture || typeof capture.heldActsOf !== "function")
       return undetermined(word("inquiry.undetermined.documents_set_aside"));
-    /** @type {Record<string, unknown>[]} */
+    /** @type {{ [key: string]: unknown }[]} */
     const acts = [];
     /** @type {Map<unknown, boolean>} */
     const setAside = new Map();
@@ -3456,7 +3459,7 @@ export class Inquiry {
    *  viewer may not see, or that is no question, is answered as an absent one (R33). A divided or published question is
    *  read. Writes nothing; never throws. */
   /**
-   * @typedef {{ ok: true, id: string, changes: LoggedChange[] | Array<Record<string, unknown>>, strength_now: StrengthPairAnswer | null,
+   * @typedef {{ ok: true, id: string, changes: LoggedChange[] | Array<{ [key: string]: unknown }>, strength_now: StrengthPairAnswer | null,
    *   strength_absent?: string } & DocPartition & ProjectsField} Partition
    */
   /** @param {{ id?: unknown, viewer?: unknown }} [args] @returns {Partition | ReadRefusal} */
@@ -3539,7 +3542,7 @@ export function inquiryOf(host, deps) {
         if (!row || normalizeType(row.object_type) !== "inquiry") return {};
         const m = made.migratedSurfacing(row.bundle_id);
         /* R60 (H38): the question's document, read by a viewer, answers the projects R14 shows her */
-        return { ...(m ? { surfaced_in: m } : {}), ...k.projectsOf(row.bundle_id, ctx && ctx.viewer) };
+        return { ...(m ? { surfaced_in: m } : {}), ...made.projectsOf(row.bundle_id, ctx && ctx.viewer) };
       });
     /* R60 (T42; N830; retrieval R78): a question's row in a `search` page answers the projects R14 shows the viewer; a
        row that is no question gains nothing. Synchronous, one entry per hit, keys R6's hit does not hold. */
@@ -3612,7 +3615,7 @@ export function inquiryOps(k, url, body) {
   /** @param {string} key */
   const q = (key) => url.searchParams.get(key);
   /* the op's own request body, as JSON carries it (R2: this module's own door) */
-  const b = /** @type {Readonly<Record<string, FrontValue>>} */ (body && typeof body === "object" ? body : {});
+  const b = /** @type {{ readonly [key: string]: FrontValue }} */ (body && typeof body === "object" ? body : {});
   return {
     /* R16: in-process reads; the control plane routes neither (Suggestions). */
     basis: () => k.basisFor(q("id")),

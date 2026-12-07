@@ -2,12 +2,12 @@
  * ungrouped legs from its document, and the `ground` acts it records from before the table that keeps them: an act's
  * Session Log entry (R28), which holds the reason and the pair BEFORE it and no pair after. Nothing here throws. */
 
-/** A map of the module's own document's frontmatter (its own channel, R2). @param {unknown} v @returns {v is Record<string, unknown>} */
+/** A map of the module's own document's frontmatter (its own channel, R2). @param {unknown} v @returns {v is { [key: string]: unknown }} */
 const isMap = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 /** A list of the module's own document's frontmatter (R2). @param {unknown} v @returns {v is unknown[]} */
 const isList = (v) => Array.isArray(v);
 
-/** A `grounds[]` entry of the module's own document that names its ground. @param {unknown} r @returns {r is Record<string, unknown> & { ground: string }} */
+/** A `grounds[]` entry of the module's own document that names its ground. @param {unknown} r @returns {r is { [key: string]: unknown } & { ground: string }} */
 const isGroundRow = (r) => isMap(r) && typeof r.ground === "string";
 
 /** @typedef {{ ground: string, statement: string | null, asserted_by: string | null, at: string | null, legs: number[] }} PartitionGroup */
