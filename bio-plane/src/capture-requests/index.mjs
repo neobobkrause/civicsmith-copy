@@ -61,7 +61,8 @@ import { word, localize } from "../setup-words/index.mjs";
 /** A column's value as SQL hands it back. @typedef {string | number | bigint | null} CrValue */
 /** A row as SQL answers it, before this module decodes its own tables. @typedef {{readonly [column: string]: CrValue}} Columns */
 /** The host's SQL handle, the part this module calls. @typedef {{readonly exec: (query: string, ...bindings: unknown[]) => Iterable<Columns, undefined, undefined>}} CrSql */
-/** The host's storage, the part this module reads (its SQL). @typedef {{readonly sql: CrSql}} CrStorage */
+/** The host's storage, the part this module reads (its SQL), as the Durable Object hands it with its synchronous
+ *  transaction. @typedef {{readonly sql: CrSql, readonly transactionSync?: <T>(fn: () => T) => T, readonly storage?: undefined}} CrStorage */
 /** What `captureRequestsOf` is handed: a Durable Object's state, whose `storage` holds the SQL handle. @typedef {{readonly storage: CrStorage}} CaptureRequestsHost */
 /** The instance's bindings, each by its name. @typedef {{readonly [binding: string]: unknown}} CaptureRequestsEnv */
 /** A caller's arguments, each read and judged here. @typedef {{readonly [name: string]: unknown}} Args */
