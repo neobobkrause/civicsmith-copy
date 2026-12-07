@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { world, inquiryMd, sha, storage } from "./fixture.mjs";
 import { INQUIRY_TABLES, inquiryOwns, Inquiry } from "../../../src/inquiry/index.mjs";
-/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
+import { localize } from "../../../src/setup-words/index.mjs";
+/** @import { Promoted } from "./fixture.mjs" */
 
 /** A member map as inquiry's step answers it through the promotion (R39): its own members, each read by the test.
  *  @typedef {{[member: string]: unknown}} Fields */
@@ -25,13 +26,13 @@ const listOf = (list, member) => {
   });
 };
 /** The findings inquiry's refusal names, as the refused promotion hands them back.
- *  @param {PromoteAnswer} r @returns {Fields[]} */
+ *  @param {Promoted} r @returns {Fields[]} */
 const findingsOf = (r) => listOf("findings" in r ? r.findings : undefined, "findings");
 /** The content rows inquiry's projection names (R12), as the accepted promotion hands them back.
- *  @param {PromoteAnswer} r @returns {Fields[]} */
+ *  @param {Promoted} r @returns {Fields[]} */
 const contentOf = (r) => listOf("content" in r ? r.content : undefined, "content");
 /** The migration replay inquiry's projection records (R12), as the accepted promotion hands it back.
- *  @param {PromoteAnswer} r @returns {Fields} */
+ *  @param {Promoted} r @returns {Fields} */
 const replayOf = (r) => {
   const v = "migration_replay" in r ? r.migration_replay : undefined;
   if (!isFields(v)) throw new TypeError("Cannot read properties of undefined (reading 'capture')");
@@ -43,6 +44,8 @@ const found = (r) => {
   if (r === null || r === undefined) throw new TypeError("Cannot read properties of null");
   return r;
 };
+/** A value the test reads as text: a string, or the test fails here. @param {unknown} v @returns {string} */
+const str = (v) => { if (typeof v !== "string") assert.fail(`not a string: ${typeof v}`); return v; };
 
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b";
 
@@ -82,7 +85,7 @@ test("R11 check: SUPERSESSION_REFUSED (itself, unknown), NO_SIBLING_DISCLOSURE (
   const orphan = sup("INQ-2026-0006-c", P);
   assert.equal(orphan.reason, "NO_SIBLING_DISCLOSURE", "the parent does not list the child");
   /* a parent that lists its children: the siblings must match */
-  w.promote(P, w.text(P).replace("---\n\n## Question", "division:\n  reason: \"split\"\n  apportioned_by: member:alice\n  at: \"2026-09-27T00:00:00Z\"\n  into: [INQ-2026-0006-c, INQ-2026-0007-s, INQ-2026-0008-t]\n---\n\n## Question"));
+  w.promote(P, found(w.text(P)).replace("---\n\n## Question", "division:\n  reason: \"split\"\n  apportioned_by: member:alice\n  at: \"2026-09-27T00:00:00Z\"\n  into: [INQ-2026-0006-c, INQ-2026-0007-s, INQ-2026-0008-t]\n---\n\n## Question"));
   const missing = sup("INQ-2026-0006-c", P);
   assert.equal(missing.reason, "NO_SIBLING_DISCLOSURE"); assert.deepEqual("missing" in missing ? missing.missing : undefined, ["INQ-2026-0008-t"]);
   const ok = w.promote("INQ-2026-0006-c", inquiryMd("INQ-2026-0006-c", { refs: [{ target: P, rel: "supersedes", reason: "split" }],
@@ -136,7 +139,7 @@ test("R12 projection: inquiry_basis re-derived whole from basis[]; each leg's co
   assert.equal(w.count("inquiry_exclusions"), 0, "exclusions re-derived whole: the revision names none");
   /* a named content id is taken at its word */
   const named = w.promote("INQ-2026-0001-q", inquiryMd("INQ-2026-0001-q", { subject: "ENT-2026-0001",
-    legs: [{ target: A, content_id: found(legs[0]).content_id }] }));
+    legs: [{ target: A, content_id: str(found(legs[0]).content_id) }] }));
   assert.deepEqual(contentOf(named).map((c) => [c.content_id, c.minted, c.carried]), [[found(legs[0]).content_id, false, false]]);
 });
 
@@ -150,15 +153,15 @@ test("R12 projection: a creation admitted as a migration replay records its capt
 test("R34 a leg that cuts against travels the projection like a supporting one", () => {
   const w = world(); w.doc(A);
   w.inquiry("INQ-2026-0001-q", { legs: [{ target: A, role: "cuts_against" }] });
-  assert.equal(w.k.basisFor("INQ-2026-0001-q").legs[0].role, "cuts_against");
-  assert.equal(w.k.restingOn(A).dependents[0].role, "cuts_against");
+  assert.equal(found(found(w.k.basisFor("INQ-2026-0001-q").legs)[0]).role, "cuts_against");
+  assert.equal(found(found(w.k.restingOn(A).dependents)[0]).role, "cuts_against");
 });
 
 test("R36 the module's tables carry bundle_id and are declared to record-core's purge, which clears them per bundle", () => {
   const w = world(); w.doc(A);
   assert.equal(w.promote("INQ-2026-0001-q", inquiryMd("INQ-2026-0001-q", { legs: [{ target: A }] }), null,
     { memberUserAgent: "Mozilla/5.0" }).ok, true);
-  assert.equal(w.promote("INQ-2026-0001-q", w.text("INQ-2026-0001-q").replace("---\n\n## Question",
+  assert.equal(w.promote("INQ-2026-0001-q", found(w.text("INQ-2026-0001-q")).replace("---\n\n## Question",
     `contradiction:\n  candidate: ${"c".repeat(64)}\n---\n\n## Question`)).ok, true);
   assert.deepEqual(INQUIRY_TABLES, ["inquiry_exclusions", "inquiry_migration_replays", "inquiry_member_agents",
                                     "inquiry_contradiction_links", "inquiry_bundle_facts", "inquiry_findings",
@@ -232,11 +235,13 @@ test("R11 K681 the entry arm at the write: inquiry-grammar's entry requirements,
   const Q = "INQ-2026-0011-e";
   const robot = w.promote(Q, inquiryMd(Q).replace("surfaced_by: human", "surfaced_by: robot"));
   assert.deepEqual([robot.ok, robot.reason], [false, "BASIS_REFUSED"]);
-  assert.ok(findingsOf(robot).some((x) => x.check === "C-2.8" && /surfaced_by 'robot'/.test(String(x.detail))), JSON.stringify(robot));
+  assert.ok(findingsOf(robot).some((x) => x.check === "C-2.8" && x.detail === localize("inquiry-grammar.grammar.surfaced_by_surfaced_by_is_p",
+    "who surfaced this inquiry is '{surfaced_by}', which is not one of: agent, human", { surfaced_by: "robot" })), JSON.stringify(robot));
   assert.equal(w.record.head(Q), null, "nothing written");
   /* a question resting on nothing: no basis, no grounds, still judged (the arm is not only the leg grammar) */
   const deferred = w.promote(Q, inquiryMd(Q, { state: "deferred" }));
-  assert.ok(findingsOf(deferred).some((x) => /deferred state requires a non-empty disposition_reason/.test(String(x.detail))));
+  assert.ok(findingsOf(deferred).some((x) => x.detail === localize("inquiry-grammar.grammar.current_state_state_requires_a_p",
+    "the {current_state} state requires a non-empty reason", { current_state: "deferred" })));
   const concluded = w.promote(Q, inquiryMd(Q, { state: "concluded" }));
   assert.deepEqual(concluded.reason, "BASIS_REFUSED");
   assert.ok(findingsOf(concluded).some((x) => /concluded state requires a non-empty conclusion/.test(String(x.detail))));
@@ -244,9 +249,12 @@ test("R11 K681 the entry arm at the write: inquiry-grammar's entry requirements,
   const divided = w.promote(Q, inquiryMd(Q, { state: "divided", legs: [{ target: A }] }));
   assert.ok(findingsOf(divided).some((x) => /divided state requires a division block/.test(String(x.detail))));
   const shape = w.promote(Q, inquiryMd(Q, { subject: "not-an-entity" }));
-  assert.ok(findingsOf(shape).some((x) => x.check === "C-2.8" && /subject registry key/.test(String(x.detail))), "the shape before the registry");
+  assert.ok(findingsOf(shape).some((x) => x.check === "C-2.8" && x.detail === localize("inquiry-grammar.grammar.subject_entity_string_is_not_p",
+    "the subject entity '{String}' is not an entry in the subject registry", { String: "not-an-entity" })), "the shape before the registry");
   const caseKey = w.promote(Q, inquiryMd(Q, { extra: ["case_id: CASE-2026-0001"] }));
-  assert.ok(findingsOf(caseKey).some((x) => /name a case \(case_id\)/.test(String(x.detail))));
+  assert.ok(findingsOf(caseKey).some((x) => x.detail === localize("inquiry-grammar.grammar.a_finding_s_bytes_name_p",
+    "this inquiry carries case facts of its own: since the case document took over, the case's identity, edition, producing project, scope, roster, load-bearing partition, bias acknowledgement and bar are signed once, in the case document a member reviews and ratifies, and not in each member's front matter. An inquiry is a member of a case because the case pinned its version, and that pin is inside the bytes the case's signer signed",
+    { k: "case_id" })));
   /* negative controls: the well-formed question lands, and a replay of the malformed one is held verbatim */
   assert.equal(w.promote(Q, inquiryMd(Q)).ok, true);
   assert.equal(w.promote("INQ-2026-0012-r", inquiryMd("INQ-2026-0012-r").replace("surfaced_by: human", "surfaced_by: robot"),
