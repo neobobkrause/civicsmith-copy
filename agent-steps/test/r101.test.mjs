@@ -10,8 +10,56 @@ import { ACCOUNT } from "./account.mjs";
 import { MEANING } from "../../bio-plane/src/query.mjs";
 import { MODEL_FOR_MODE, SUBSESSION_MODEL } from "../../agent-model/src/model.mjs";
 import { LEVELS } from "../../agent-harness/src/harness.mjs";
+/** @import { Json, JsonList, JsonObject } from '../../agent-harness/src/harness.mjs' */
+/** @import { PlaneInit } from './shell.mjs' */
+
+/**
+ * @typedef {Object} LogSeen a log entry a tick carries, as this suite reads it
+ * @property {Json} [subject]
+ * @property {Json} [level]
+ * @property {Json} [state]
+ * @property {Json} [governed]
+ * @property {Json} [condition]
+ * @property {string} detail
+ */
+/** @typedef {{model?: Json, mode?: Json}} UsageSeen a usage entry a tick carries, as this suite reads it */
+/**
+ * @typedef {Object} PlaneCallBody a body the module posts to the stub plane, as this suite reads it
+ * @property {Json} [run]
+ * @property {Json} [bound]
+ * @property {Json} [name]
+ * @property {LogSeen[]} [log]
+ * @property {UsageSeen[]} [usage]
+ * @property {{wallclock: number}} [consume]
+ */
+/** @typedef {{op: string, body: PlaneCallBody | null, query: {[name: string]: string}}} PlaneCallSeen one call the stub plane saw */
+/**
+ * @typedef {Object} ModelBlock one block of a message's content, as this suite reads it
+ * @property {string} type
+ * @property {Json} [tool_use_id]
+ * @property {string} [text]
+ */
+/** @typedef {{role: string, content: string | ModelBlock[]}} ModelMessage one message of a model request */
+/** @typedef {{tools?: Array<{name: string}>, messages: ModelMessage[]}} ModelRequest a request the model API is sent */
+/** @typedef {{calls: PlaneCallSeen[], requests: ModelRequest[], held: string[]}} PlaneRec what the stub plane and the model keep */
+/**
+ * @typedef {Object} RunOut the test shell's answer to `POST /run`, as this suite reads it
+ * @property {Json} [ok]
+ * @property {Json} [judgement_source]
+ * @property {number} logged
+ * @property {Json} [log_refused]
+ * @property {{documents: Json, by_document?: Array<{record_id?: Json}>}} holdings
+ */
+
+/** The value, present; reading a member of null or undefined throws, as reading it off the value did.
+ *  @template T @param {T | null | undefined} x @returns {T} */
+const must = (x) => {
+  if (x === null || x === undefined) throw new TypeError(`Cannot read properties of ${x}`);
+  return x;
+};
 
 let pass = 0, fail = 0;
+/** @param {string} name @param {unknown} got @param {unknown} want */
 const t = (name, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   if (ok) pass += 1; else fail += 1;
@@ -22,42 +70,59 @@ const AIK = "aik-" + "d".repeat(64);
 const PACK_VERSION = "investigative-session@r101+0000000000000000";
 const PACK = { id: "investigative-session", edition: "r101", version: PACK_VERSION,
                resident: { objective: { text: "find what the record holds" }, disclosable: [] }, disclosed: {} };
+/** @type {JsonObject[]} */
 const WIDE = [{ bound: "fetches", allowed: 50 }, { bound: "subsessions", allowed: 50 },
               { bound: "wallclock", allowed: 5000000 }, { bound: "runtime", allowed: 5000 }];
 const READ_LIMIT = 7; /* the limit every sub-session read asks for, to tell them from the parent's own reads */
 
+/** @param {PlaneRec} rec @returns {{fetch: (url: string, init: PlaneInit) => Promise<Response>}} */
 function planeStub(rec) {
-  const ok = (result) => Response.json({ ok: true, result, store: "scratch", tokenClass: "ai", version: "r101" });
+  const ok = (/** @type {Json} */ result) => Response.json({ ok: true, result, store: "scratch", tokenClass: "ai", version: "r101" });
   return { fetch: async (url, init) => {
     const u = new URL(url);
     const op = u.searchParams.get("op") || "";
-    const body = init && typeof init.body === "string" ? JSON.parse(init.body) : null;
-    rec.calls.push({ op, body, query: Object.fromEntries(u.searchParams.entries()) });
+    /** @type {PlaneCallBody | null} */
+    const body = init && typeof init.body === "string" ? /** @type {PlaneCallBody} */ (JSON.parse(init.body)) : null;
+    /** @type {{[name: string]: string}} each parameter an own member, built as `Object.fromEntries` builds one */
+    const query = {};
+    for (const [k, v] of u.searchParams) Object.defineProperty(query, k, { value: v, writable: true, enumerable: true, configurable: true });
+    rec.calls.push({ op, body, query });
     switch (op) {
       case "whoami": return ok({ tokenClass: "ai", session: false, member: null });
       case "airun": return ok({ run: u.searchParams.get("run"), found: true, session: {
         id: u.searchParams.get("run"), mode: "check", status: "running", context: { type: "inquiry", id: "INQ-096" },
         max_passes: 1, principal: { plane: "member:ruth", claude: ACCOUNT.member, ref: ACCOUNT.member, skill: PACK_VERSION },
-        state: null, budget: WIDE.map((b) => ({ ...b, consumed: 0, unit: null })) } });
+        state: null, budget: WIDE.map(/** @returns {Json} */ (b) => {
+          /** @type {JsonObject} */
+          const entry = { ...b };
+          entry.consumed = 0;
+          entry.unit = null;
+          return entry;
+        }) } });
       case "airunlog": return ok({ run: u.searchParams.get("run"), found: true, entries: [], limit: 200, truncated: false });
       case "agentpack": return Response.json({ ok: true, fences: [], pack: PACK, store: "scratch", tokenClass: "ai" });
       case "airunspawn": return ok({ found: true, half: "search", payload: { run: u.searchParams.get("run"),
         context: { type: "inquiry", id: "INQ-096" }, mode: "check", skill: PACK_VERSION, standard_pair: null,
         subjects: { items: [{ id: "INQ-LEG-1", extent: "¶1", kind: "leg" }] } } });
       case "meaningrows": return ok({ ok: true, arm: "leg", rows: [], scope: { documents: 3, documents_with_rows: 0, documents_without_rows: 3 }, count: 0 });
-      case "basisversions": return ok({ id: u.searchParams.get("id"), versions: (rec.held || []).map((name) => ({ name })), limit: 50, truncated: false });
+      case "basisversions": return ok({ id: u.searchParams.get("id"), versions: (rec.held || []).map(/** @returns {Json} */ (name) => ({ name })), limit: 50, truncated: false });
       case "search": {
         const held = /^id:"INFO-1"$/.test(u.searchParams.get("q") || "");
-        return ok({ hits: held ? [{ bundle_id: "INFO-1", source_locator: "upload:abc" }] : [] });
+        /** @type {JsonList} */
+        const hits = [];
+        if (held) hits.push({ bundle_id: "INFO-1", source_locator: "upload:abc" });
+        return ok({ hits });
       }
       case "versionchain": {
         const held = u.searchParams.get("address") === "upload:abc";
-        return ok({ address_norm: held ? "upload:abc" : null, total: held ? 1 : 0, truncated: false,
-                    versions: held ? [{ bundle_id: "INFO-1", capture_sha: "s".repeat(8) }] : [] });
+        /** @type {JsonList} */
+        const versions = [];
+        if (held) versions.push({ bundle_id: "INFO-1", capture_sha: "s".repeat(8) });
+        return ok({ address_norm: held ? "upload:abc" : null, total: held ? 1 : 0, truncated: false, versions });
       }
       case "suggest": return ok({ wrote: true });
-      case "airuntick": return ok({ run: body.run, found: true, ticked: true, status: "running",
-                                    appended: (body.log || []).length, refused: [] });
+      case "airuntick": return ok({ run: must(body).run, found: true, ticked: true, status: "running",
+                                    appended: (must(body).log || []).length, refused: [] });
       case "airunclose": return ok({ terminated: true, bound: body?.bound ?? null });
       default: return Response.json({ ok: false, error: "unknown op: " + op }, { status: 400 });
     }
@@ -65,8 +130,10 @@ function planeStub(rec) {
 }
 
 const CITES = ["INFO-1 ¶1", "INFO-1¶1", "INFO-1#p1", "nothing-held¶x"];
+/** @param {PlaneRec} rec @param {boolean} cites */
 function modelAnswer(rec, cites) {
   let sub = 0;
+  /** @param {ModelRequest} body @returns {JsonObject[]} */
   return (body) => {
     const names = (body.tools || []).map((x) => x.name);
     const last = body.messages[body.messages.length - 1];
@@ -77,9 +144,11 @@ function modelAnswer(rec, cites) {
     if (names.includes("report")) {
       sub += 1;
       const address = cites ? CITES[sub - 1] : null;
-      return [{ type: "tool_use", id: "r", name: "report", input: address
-        ? { state: "PRESENT", summary: "found it", citations: [{ address }] }
-        : { state: "LOOKED_ABSENT", summary: "nothing here" } }];
+      /** @type {JsonObject} */
+      let input;
+      if (address) input = { state: "PRESENT", summary: "found it", citations: [{ address }] };
+      else input = { state: "LOOKED_ABSENT", summary: "nothing here" };
+      return [{ type: "tool_use", id: "r", name: "report", input }];
     }
     const prompt = [...body.messages].reverse().map((m) => (m.role !== "user" ? "" : typeof m.content === "string"
       ? m.content : (Array.isArray(m.content) ? m.content.filter((c) => c.type === "text").map((c) => c.text).join("") : "")))
@@ -89,12 +158,15 @@ function modelAnswer(rec, cites) {
   };
 }
 
+/** @param {string[]} held @param {boolean} [cites] */
 async function run(held, cites = false) {
+  /** @type {PlaneRec} */
   const rec = { calls: [], requests: [], held };
   const answer = modelAnswer(rec, cites);
   const saved = globalThis.fetch;
-  globalThis.fetch = async (url, init) => {
-    const sent = JSON.parse(init.body);
+  globalThis.fetch = async (/** @type {unknown} */ url, /** @type {{body: string}} */ init) => {
+    /** @type {ModelRequest} */
+    const sent = /** @type {ModelRequest} */ (JSON.parse(init.body));
     rec.requests.push(sent);
     return Response.json({ id: "msg", type: "message", role: "assistant", content: answer(sent), stop_reason: "tool_use",
       usage: { input_tokens: 1, output_tokens: 1 } });
@@ -103,11 +175,13 @@ async function run(held, cites = false) {
     const res = await worker.fetch(new Request("http://agent-worker/run", { method: "POST", body: JSON.stringify({
       run_id: "RUN-r101", store: "scratch", credential: AIK, account: ACCOUNT }) }),
       { VERSION: "r101", PLANE: planeStub(rec) });
-    return { status: res.status, out: await res.json(), rec };
+    /** @type {RunOut} */
+    const out = /** @type {RunOut} */ (await res.json());
+    return { status: res.status, out, rec };
   } finally { globalThis.fetch = saved; }
 }
-const logged = (rec) => rec.calls.filter((c) => c.op === "airuntick").flatMap((c) => c.body.log || []);
-const droppedEntries = (rec) => logged(rec).filter((e) => e.subject === "dedup -> candidate dropped");
+const logged = (/** @type {PlaneRec} */ rec) => rec.calls.filter((c) => c.op === "airuntick").flatMap((c) => must(c.body).log || []);
+const droppedEntries = (/** @type {PlaneRec} */ rec) => logged(rec).filter((e) => e.subject === "dedup -> candidate dropped");
 
 console.log("\n--- R29 · a candidate dedup drops is logged ---");
 const dropped = await run(["level-empty-documents"]);
@@ -118,10 +192,10 @@ t("R29: one entry, at the dropped candidate's level, LOOKED_INDETERMINATE", entr
 t("R29: its detail names the dropped name and says it is already held on the question",
   [entries[0]?.detail.includes("'level-empty-documents'"), /already held on the question/.test(entries[0]?.detail ?? "")], [true, true]);
 t("R29: it rides the dedup step's tick, and the plane appended it (counted in `logged`)",
-  [dropped.rec.calls.some((c) => c.op === "airuntick" && (c.body.log || []).some((e) => e.subject === "dedup -> candidate dropped")),
+  [dropped.rec.calls.some((c) => c.op === "airuntick" && (must(c.body).log || []).some((e) => e.subject === "dedup -> candidate dropped")),
    dropped.out.logged >= logged(dropped.rec).length, dropped.out.log_refused], [true, true, []]);
 t("R29: the candidates not held still go on to the plane, the dropped one does not",
-  dropped.rec.calls.filter((c) => c.op === "suggest").map((c) => c.body.name).sort(),
+  dropped.rec.calls.filter((c) => c.op === "suggest").map((c) => must(c.body).name).sort(),
   ["level-empty-content", "level-empty-internet", "level-empty-meaning"]);
 const twoHeld = await run(["level-empty-documents", "level-empty-meaning"]);
 t("R29: one entry per level when several are dropped, each naming its own",
