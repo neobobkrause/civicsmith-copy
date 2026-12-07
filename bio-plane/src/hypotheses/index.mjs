@@ -34,7 +34,7 @@ import { HYPOTHESES_SCHEMA, HYPOTHESES_TABLES, NOTES_SCHEMA, NOTES_TABLES, NOTES
          PROPOSALS_SCHEMA, PROPOSALS_TABLE, SHARES_SCHEMA, SHARES_TABLE } from "./schema.mjs";
 import { HYPOTHESES_CHECKS } from "./checks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
-/** @import { RecordCore, MintExhausted, SqlHandle, Row, BundleInfo, JsonValue } from "../record-core/index.mjs" */
+/** @import { RecordCore, MintExhausted, BundleInfo, JsonValue, TableEntry } from "../record-core/index.mjs" */
 /** @import { Registry, NeighboursArgs, KindDecl } from "../connection-grammar/index.mjs" */
 /** @import { StepCheck, StepProjection, StepContext } from "../promotion/index.mjs" */
 /** @import { NotTheOwnerRefusal, RowRefusal } from "../membership/index.mjs" */
@@ -46,11 +46,13 @@ import { word, localize } from "../setup-words/index.mjs";
    arguments come from the door's body, a read's from its query). A kind of another module is named from it. */
 
 /** @typedef {{readonly [key: string]: unknown}} Obj an object, read member by member */
+/** A row of this module's own tables, column by column, as SQLite hands it back. @typedef {{readonly [column: string]: string | number | bigint | null | Uint8Array | ArrayBuffer}} Row */
+/** The storage's SQL: `exec` runs one statement and answers its rows. @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<Row>}} SqlHandle */
 /**
  * A Durable Object's storage, as this module reads it: its SQL, and the transaction record-core runs.
- * @typedef {{readonly sql: SqlHandle, readonly transactionSync?: <T>(fn: () => T) => T, readonly storage?: undefined}} HypothesesStorage
+ * @typedef {{sql: SqlHandle, transactionSync?: <T>(fn: () => T) => T, storage?: undefined}} HypothesesStorage
  */
-/** The host this module is reached on (K61): a Durable Object's state. @typedef {{readonly storage: HypothesesStorage}} HypothesesHost */
+/** The host this module is reached on (K61): a Durable Object's state. @typedef {{storage: HypothesesStorage}} HypothesesHost */
 /** R1: one of the five kinds of hypothesis. @typedef {"cause" | "identity" | "relation" | "flow" | "other"} HypothesisKind */
 /** R1: what a hypothesis is about: two ends, or a list of record ids. @typedef {{from: string, to: string} | string[]} About */
 /** R13: what a note may become. @typedef {"observation" | "hunch" | "question"} NoteTurnInto */
@@ -218,8 +220,8 @@ import { word, localize } from "../setup-words/index.mjs";
 /** R5, R6: the check's refusal of a promotion. @typedef {{ok: false, reason: "BASIS_REFUSED", findings: LegRefusal[], detail: string}} BasisRefused */
 /** R6: a connection's derivation, as a leg carries it. @typedef {{kind?: unknown, from?: unknown, to?: unknown, as_of?: unknown, method?: unknown}} Derivation */
 /**
- * R6: the calculations read R6's arm asks (`calculations` R30), synchronous.
- * @typedef {{gradeFactsOf?: unknown}} CalculationsRead
+ * R6: the calculations read R6's arm asks (`calculations` R30), synchronous; its answer is read member by member.
+ * @typedef {{gradeFactsOf?: (args: {calcId: string, viewer: unknown}) => unknown}} CalculationsRead
  */
 /** R6: the exploration whose `rederive` R6 asks (`explore` R12, R19). @typedef {{rederive: (arg: unknown) => unknown}} ExploreRead */
 /** R19: the inquiry read whose `personFacts` R19's warning reads. @typedef {{personFacts?: unknown}} InquiryRead */
@@ -356,6 +358,8 @@ const parseAbout = (s) => /** @type {About | null} */ (parse(s));
 /** R17: the form an acceptance this module stored names (`record-grammar` R52), or null.
  *  @param {string | null} s @returns {string | null} */
 const acceptanceForm = (s) => { const a = parse(s); return isObj(a) ? /** @type {string | null} */ (a["form"] ?? null) : null; };
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
 /** @param {unknown} v @returns {v is PromiseLike<unknown>} */
 const isThenable = (v) => v !== null && (typeof v === "object" || typeof v === "function") && "then" in v && typeof v.then === "function";
 /** @param {unknown} v @returns {v is HypothesisKind} */
@@ -476,12 +480,15 @@ export class Hypotheses {
     }
     this.#renumberNotes();
     if (this.#declared) return { ok: true, already: true };
-    const base = { purge: "clear", expunge: "none", export: "yes", sight: "bundle", derive: "stored", version_chain: false,
+    /** @type {TableEntry} */
+    const base = { name: undefined, purge: "clear", expunge: "none", export: "yes", sight: "bundle", derive: "stored", version_chain: false,
                    keys: ["bundle_id"] };
     /* R15: a member's notes, their author's alone and never exported, held in the group's copy like every table. */
-    const notes = { purge: "clear", expunge: "none", export: "never", sight: "owner", derive: "stored", version_chain: false, keys: [] };
+    /** @type {TableEntry} */
+    const notes = { name: undefined, purge: "clear", expunge: "none", export: "never", sight: "owner", derive: "stored", version_chain: false, keys: [] };
     /* R19: a project's shares, sight the project's, purged with it, never exported (never published, DEC-136 (3)). */
-    const shares = { purge: "clear", expunge: "none", export: "never", sight: "bundle", derive: "stored", version_chain: false,
+    /** @type {TableEntry} */
+    const shares = { name: undefined, purge: "clear", expunge: "none", export: "never", sight: "bundle", derive: "stored", version_chain: false,
                      keys: ["project_id"] };
     const d = this.#record.declareTable(OWNER, [...HYPOTHESES_TABLES.map((name) => ({ ...base, name })),
                                                 ...NOTES_TABLES.map((name) => ({ ...notes, name })),
@@ -563,7 +570,7 @@ export class Hypotheses {
    *  @returns {{refusal: HypothesesRefusal} | {refusal?: undefined, about: About, from: string | null, to: string | null}} */
   static #about(kind, about) {
     /** @param {string} detail @param {unknown} [node] @returns {{refusal: HypothesesRefusal}} */
-    const bad = (detail, node) => ({ refusal: refuse("BAD_ABOUT", detail, node === undefined ? {} : { node }) });
+    const bad = (detail, node) => ({ refusal: node === undefined ? refuse("BAD_ABOUT", detail) : refuse("BAD_ABOUT", detail, { node }) });
     /** @param {unknown} v @returns {v is string} */
     const known = (v) => typeof v === "string" && isRecordId(v);
     if (isObj(about) && ("from" in about || "to" in about)) {
@@ -575,7 +582,7 @@ export class Hypotheses {
       return { about: { from, to }, from, to };
     }
     if (PAIRED_KINDS.includes(kind)) return bad(`a ${kind} names exactly two nodes, {from, to}`);
-    if (!Array.isArray(about) || about.length === 0) return bad("name what the hypothesis is about: {from, to} or a list of ids");
+    if (!isList(about) || about.length === 0) return bad("name what the hypothesis is about: {from, to} or a list of ids");
     if (about.length > ABOUT_MAX) return bad(`a hypothesis names at most ${ABOUT_MAX} nodes`);
     /** @type {readonly unknown[]} */
     const list = about;
@@ -682,10 +689,14 @@ export class Hypotheses {
   #view(r) {
     const revisions = /** @type {RevisionRow[]} */ (this.#rows(`SELECT act, statement, about_json, reason, by_actor, at FROM hypothesis_revisions
                                 WHERE hypothesis_id = ? ORDER BY seq`, r.hypothesis_id));
-    /** @type {HistoryEntry[]} */
-    const history = revisions
-      .map((h) => ({ act: h.act, by: h.by_actor, at: h.at, ...(h.statement !== null ? { statement: h.statement } : {}),
-                     ...(h.about_json !== null ? { about: parseAbout(h.about_json) } : {}), ...(h.reason !== null ? { reason: h.reason } : {}) }));
+    const history = revisions.map((h) => {
+      /** @type {HistoryEntry} */
+      const e = { act: h.act, by: h.by_actor, at: h.at };
+      if (h.statement !== null) e.statement = h.statement;
+      if (h.about_json !== null) e.about = parseAbout(h.about_json);
+      if (h.reason !== null) e.reason = h.reason;
+      return e;
+    });
     /* R17: a hypothesis a member took up from the system's proposal notes that it came from the system */
     const p = /** @type {ProposalRow | null} */ (this.#one(`SELECT proposal_id, how, false_alarm_rate, acceptance_json FROM ${PROPOSALS_TABLE} WHERE taken_as = ?`, r.hypothesis_id));
     const from = p ? { came_from: { source: SYSTEM_LABEL, proposal: p.proposal_id, form: acceptanceForm(p.acceptance_json),
@@ -814,7 +825,7 @@ export class Hypotheses {
       if (!h || h.ok !== true) return h;
       const acceptance = acceptanceRecord({ proposal: p.proposal_id, form: f, by, at: h.at.replace(/\.\d+Z$/, "Z"), kind: "hypothesis" });
       this.#sql.exec(`UPDATE ${PROPOSALS_TABLE} SET state = 'taken_up', acted_by = ?, acted_at = ?, acceptance_json = ?, taken_as = ? WHERE proposal_id = ?`,
-                     by, h.at, json(acceptance), h.hypothesis_id, p.proposal_id);
+                     by, h.at, JSON.stringify(acceptance), h.hypothesis_id, p.proposal_id);
       /** @type {TakenUp} */
       const taken = { ...h, proposal: p.proposal_id, form: f, came_from: SYSTEM_LABEL, acceptance };
       return taken;
@@ -859,7 +870,7 @@ export class Hypotheses {
     void at; /* undated: every hop is undetermined at every date (K1563 (2)) */
     if (viewer === undefined || viewer === null || viewer === "")
       return { refused: "VIEWER_MISSING", why: word("hypotheses.why.read_names_member") };
-    if (Array.isArray(ks) && !ks.includes("hunch")) return { items: [] };
+    if (isList(ks) && !ks.includes("hunch")) return { items: [] };
     if (!filled(node) || !filled(scope)) return { items: [] };
     const b = this.#record.bundleInfo(scope);
     if (!b || b.type !== "inquiry" || !this.#membership.inSight(scope, viewer)) return { items: [] };
@@ -937,7 +948,7 @@ export class Hypotheses {
         told = true;
       }
       /** @type {NoteKept} */
-      const kept = { ok: true, note, at, ...(told ? { courtStatement: Membership.COURT_STATEMENT } : {}) };
+      const kept = told ? { ok: true, note, at, courtStatement: Membership.COURT_STATEMENT } : { ok: true, note, at };
       return kept;
     });
   }
@@ -1065,7 +1076,8 @@ export class Hypotheses {
       this.#sql.exec(`INSERT INTO ${SHARES_TABLE} (share_id, project_id, member, text, warning_json, shared_at) VALUES (?,?,?,?,?,?)`,
                      share, proj, member, n.text, warning ? json(warning) : null, at);
       /** @type {NoteShared} */
-      const shared = { ok: true, share, project: proj, at, by: member, kind: SHARE_KIND, ...(warning ? { warning } : {}) };
+      const shared = warning ? { ok: true, share, project: proj, at, by: member, kind: SHARE_KIND, warning }
+        : { ok: true, share, project: proj, at, by: member, kind: SHARE_KIND };
       return shared;
     });
   }
@@ -1135,7 +1147,7 @@ export class Hypotheses {
     /** @type {LegRefusal[]} */
     const out = [];
     /** @type {readonly unknown[]} */
-    const list = Array.isArray(legs) ? legs : [];
+    const list = isList(legs) ? legs : [];
     const scope = filled(inquiry) ? { inquiry } : null;
     list.forEach((leg, i) => {
       if (!isObj(leg)) return;
@@ -1146,7 +1158,7 @@ export class Hypotheses {
         const f = this.#judgeLeg(target, leg, viewer, scope);
         if (f) out.push({ ...f, ord, target });
       } catch (e) {
-        const message = isObj(e) || e instanceof Error ? /** @type {Obj} */ (e)["message"] : undefined;
+        const message = isObj(e) ? e["message"] : undefined;
         out.push({ ...finding("LEG_NOT_REDERIVED", `basis[${ord}] could not be checked: ${String(e && message ? message : e).slice(0, 200)}`), ord, target });
       }
     });
@@ -1177,14 +1189,13 @@ export class Hypotheses {
     /** @param {string} why @returns {LegFinding} */
     const cannot = (why) => finding("LEG_NOT_REDERIVED", `the leg rests on the calculation ${calcId}, whose inputs could not be read: ${why}`, { calculation: calcId });
     const calc = this.#calculationsOf();
-    const read = calc ? calc.gradeFactsOf : undefined;
-    if (!calc || typeof read !== "function") return cannot("no calculation read is reachable");
+    if (!calc || typeof calc.gradeFactsOf !== "function") return cannot("no calculation read is reachable");
     /** @type {unknown} */
     let facts = null;
-    try { facts = read.call(calc, { calcId, viewer }); } catch { return cannot(word("case-disclosures.why.read_failed")); }
+    try { facts = calc.gradeFactsOf({ calcId, viewer }); } catch { return cannot(word("case-disclosures.why.read_failed")); }
     if (isThenable(facts)) { Promise.resolve(facts).catch(() => {}); return cannot("the read did not answer synchronously"); }
     const inputs = isObj(facts) ? facts["inputs"] : undefined;
-    if (!isObj(facts) || facts["found"] !== true || !Array.isArray(inputs))
+    if (!isObj(facts) || facts["found"] !== true || !isList(inputs))
       return cannot(isObj(facts) && facts["found"] === false ? "it is not held, or not one this author may see" : "the read answered no grade facts");
     /** @type {readonly unknown[]} */
     const inputList = inputs;
@@ -1231,7 +1242,7 @@ export class Hypotheses {
     if (r["declared_or_hunch"] === true) {
       const restsOn = r["rests_on"];
       /** @type {readonly unknown[]} */
-      const rests = Array.isArray(restsOn) ? restsOn : [];
+      const rests = isList(restsOn) ? restsOn : [];
       const found = rests.find((x) => isObj(x) && (x["class"] === "declared" || x["class"] === "hunch"));
       const hop = isObj(found) ? found : undefined;
       const conn = hop ? hop["connection"] : undefined;
@@ -1269,7 +1280,7 @@ export class Hypotheses {
     const fm = isObj(c.docFm) ? c.docFm : null;
     const basis = fm ? fm["basis"] : undefined;
     /** @type {readonly unknown[]} */
-    const all = Array.isArray(basis) ? basis : [];
+    const all = isList(basis) ? basis : [];
     const legs = all.filter(isObj);
     if (!legs.length) return null;
     const viewer = filled(c.author) ? c.author : (c.writer ?? null);
@@ -1295,15 +1306,17 @@ export function derivationOf(leg) {
   if (!isObj(leg)) return null;
   const given = leg["derivation"];
   if (isObj(given)) return given;
-  const flat = Object.fromEntries(["kind", "from", "to", "as_of", "method"].map((k) => [k, leg[`derivation_${k}`]]));
-  return Object.values(flat).some((v) => v !== undefined) ? flat : null;
+  /** @type {Derivation} */
+  const flat = { kind: leg["derivation_kind"], from: leg["derivation_from"], to: leg["derivation_to"], as_of: leg["derivation_as_of"],
+                 method: leg["derivation_method"] };
+  return [flat.kind, flat.from, flat.to, flat.as_of, flat.method].some((v) => v !== undefined) ? flat : null;
 }
 
 /* Every string inside a value, walked. */
 /** @param {unknown} v @param {string[]} [out] @returns {string[]} */
 function stringsIn(v, out = []) {
   if (typeof v === "string") out.push(v);
-  else if (Array.isArray(v)) for (const x of v) stringsIn(x, out);
+  else if (isList(v)) for (const x of v) stringsIn(x, out);
   else if (isObj(v)) for (const x of Object.values(v)) stringsIn(x, out);
   return out;
 }
