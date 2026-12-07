@@ -13,38 +13,88 @@
    2026-07-25), so a statement that would fail on the plane fails here. */
 import { DatabaseSync } from "node:sqlite";
 import { compile, FIELDS, PROVENANCE_COLS, FTS_COLUMNS } from "../../../src/query.mjs";
+/** @import { CompileArgs, FieldRelation, MeaningOptions, Plan, Relation, Statement } from "../../../src/query.mjs" */
 
-const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/** A value a test writes into a column or binds to a `?`: the store's own values, and a flag or nothing, which `bind`
+ *  turns into one. @typedef {string | number | bigint | boolean | null | undefined | Uint8Array} Cell */
+/** A bundle as a test writes it: its type, its indexed text, its frontmatter (`fm`), and any further column's value, by
+ *  the column's name.
+ *  @typedef {{type?: string, title?: string, body?: string, meta?: string, locator?: string, authority?: string,
+ *    fm?: object | null, [column: string]: Cell | object}} BundleOpts */
+/** A statement as `all` runs it: a plan's, or one a test writes. @typedef {{sql: string, args: ReadonlyArray<Cell>}} RunnableStatement */
+/** A shape of a plan's `statements`. @typedef {"page" | "count" | "ids" | "snapshot" | "facets" | "facetScan" | "meaning"} Shape */
+/** What `run` answers: the plan, and the rows its shape read, or null where the shape answered no statement.
+ *  @typedef {{plan: Plan, rows: ReadonlyArray<Readonly<Record<string, unknown>>> | null}} Ran */
+/**
+ * A database holding the tables the statements name, and the means to fill it and to run a plan's statements on it.
+ * @typedef {Object} World
+ * @property {DatabaseSync} db
+ * @property {(id: string, opts?: BundleOpts) => string} bundle a bundle's rows; answers its id
+ * @property {(id: string, text?: {title?: string, body?: string, meta?: string}) => void} revise
+ * @property {(id: string, role?: string, status?: string) => void} member
+ * @property {(project: string, member: string, state?: string) => void} participate
+ * @property {(project: string, setting: string) => void} sight
+ * @property {(table: string, row: Readonly<Record<string, Cell>>) => void} insert
+ * @property {(stmt: RunnableStatement) => ReadonlyArray<Readonly<Record<string, unknown>>>} all
+ * @property {(opts: CompileArgs, shape?: Shape, arg?: MeaningOptions) => Ran} run
+ * @property {(opts: CompileArgs) => unknown[]} ids each page hit's `bundle_id`, in order
+ */
+/** The relations a world holds apart from `bundles` (R25, R26).
+ *  @typedef {{projection?: Relation | null, fields?: Readonly<Record<string, FieldRelation>> | null}} WorldOpts */
+
+/** A value as SQLite stores it: a flag as 1 or 0, nothing as NULL; a frontmatter object is not a column's value.
+ *  @param {Cell | object} v @returns {string | number | bigint | null | Uint8Array} */
+const bind = (v) => {
+  if (v === undefined) return null;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (v === null || typeof v !== "object" || v instanceof Uint8Array) return v;
+  throw new TypeError("Provided value cannot be bound to SQLite parameter.");
+};
 
 /* retrieval R2's projection columns (its R61 moves them, with `fts_id`, off `bundles`). */
+/** @type {ReadonlyArray<string>} */
 export const PROJECTION_COLS = ["schema_id", "produced_mode", "capability_tier", "source_locator", "source_authority",
   "source_retrieved", "source_status", "content_hash", "monitor_enabled", "monitor_frequency", "monitor_last_checked",
   "annotations_open", "reeval_flag", "reeval_since", "reeval_source", "fm_json", "action_kind", "action_risk_tier",
   "action_counterparty_state", "action_resolution", "action_clock_next", "action_clock_overdue"];
 
 /* workerd's measured ceiling on the terms of one compound SELECT. */
+/** @type {number} */
 export const WORKERD_COMPOUND_SELECT = 5;
 
 /* The plane's bound on the variables one statement may bind (D-36, about 100; the `ids` arm met it at 5,000 ids, K3872).
    Every database here refuses a statement that binds more, so a statement that would fail on the plane fails here. */
+/** @type {number} */
 export const PLANE_VARIABLE_CEILING = 100;
 
+/** @param {WorldOpts} [opts] @returns {World} */
 export function world({ projection = null, fields = null } = {}) {
-  const db = new DatabaseSync(":memory:", { limits: { compoundSelect: WORKERD_COMPOUND_SELECT, variableNumber: PLANE_VARIABLE_CEILING } });
+  /* The four options the host's description states, each at its default, and the limits (workerd's, the plane's). */
+  const opening = { open: true, readOnly: false, enableForeignKeyConstraints: true, enableDoubleQuotedStringLiterals: false, limits: { compoundSelect: WORKERD_COMPOUND_SELECT, variableNumber: PLANE_VARIABLE_CEILING } };
+  const db = new DatabaseSync(":memory:", opening);
   const P = projection;
   /* R26: each named field's registry column, held in its own table and on neither `bundles` nor the projection. */
-  const F = new Map(Object.entries(fields || {}).map(([name, r]) => [FIELDS[name].col, r]));
+  /** @type {Map<string, FieldRelation>} */
+  const F = new Map([]);
+  for (const [name, r] of fields ? Object.entries(fields) : []) {
+    const field = FIELDS[name];
+    if (field === undefined) throw new TypeError("Cannot read properties of undefined (reading 'col')");
+    F.set(field.col, r);
+  }
   /* A T33 field (`rel`, R29) is its owner's and is on no table here unless a relation names it. */
   const cols = [...new Set([...PROVENANCE_COLS, ...Object.values(FIELDS).filter((f) => !f.rel || F.has(f.col)).map((f) => f.col)])]
     .filter((c) => c !== "bundle_id");
+  /** @param {string} c */
   const decl = (c) => `${c} ${["annotations_open", "reeval_flag", "monitor_enabled", "inquiry_basis_count",
     "action_risk_tier", "action_clock_overdue", "fts_id"].includes(c) ? "INTEGER" : "TEXT"}`;
+  /** @param {string} c */
   const onProj = (c) => !!P && !F.has(c) && (c === "fts_id" || PROJECTION_COLS.includes(c));
   const all = ["fts_id", "fm_json", ...cols];
   /* record-core R37's `project` (N426): the project a bundle belongs to, empty or NULL for none. */
   db.exec(`CREATE TABLE bundles (bundle_id TEXT PRIMARY KEY, project TEXT, ${all.filter((c) => !onProj(c) && !F.has(c)).map(decl).join(", ")})`);
   if (P) db.exec(`CREATE TABLE ${P.table} (${P.key} TEXT PRIMARY KEY, ${all.filter(onProj).map(decl).join(", ")})`);
-  const tables = new Map();
+  /** @type {Map<string, {key: string, cols: [string, string][]}>} */
+  const tables = new Map([]);
   for (const [c, r] of F) tables.set(r.table, { key: r.key, cols: [...(tables.get(r.table)?.cols || []), [c, r.col]] });
   for (const [t, { key, cols: tc }] of tables)
     db.exec(`CREATE TABLE ${t} (${key} TEXT PRIMARY KEY, ${tc.map(([c, col]) => decl(c).replace(c, col)).join(", ")})`);
@@ -73,15 +123,18 @@ export function world({ projection = null, fields = null } = {}) {
     CREATE TABLE observation_log (seq INTEGER PRIMARY KEY, level TEXT, subject_kind TEXT, authority_kind TEXT,
       subject TEXT, state TEXT, condition TEXT, detail TEXT, bound INTEGER);`);
   let fid = 0;
+  /** @type {World} */
   const w = {
     db,
     /* A bundle: its projection row and its text-index row (the fts rowid is the row's `fts_id`). */
     bundle(id, { type = "information", title = "", body = "", meta = "", locator = "", authority = "", fm = null,
                  ...rest } = {}) {
       fid += 1;
-      const row = { bundle_id: id, fts_id: fid, object_type: type, title, fm_json: fm ? JSON.stringify(fm) : null,
-                    last_updated: rest.last_updated ?? `2026-01-${String(fid).padStart(2, "0")}`,
-                    source_locator: locator, source_authority: authority, ...rest };
+      /* the further columns written over the row as a spread would write them: in place where named, after it where not */
+      const row = Object.assign({ bundle_id: id, fts_id: fid, object_type: type, title, fm_json: fm ? JSON.stringify(fm) : null,
+                                  last_updated: rest.last_updated ?? `2026-01-${String(fid).padStart(2, "0")}`,
+                                  source_locator: locator, source_authority: authority }, rest);
+      /** @param {string} table @param {string[]} keys */
       const put = (table, keys) => db.prepare(`INSERT INTO ${table} (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`)
         .run(...keys.map((k) => bind(row[k])));
       put("bundles", Object.keys(row).filter((k) => !onProj(k) && !F.has(k)));
@@ -98,8 +151,11 @@ export function world({ projection = null, fields = null } = {}) {
     },
     /* Replace a bundle's indexed text (a revision). */
     revise(id, { title = "", body = "", meta = "" } = {}) {
-      const f = (P ? db.prepare(`SELECT fts_id FROM ${P.table} WHERE ${P.key}=?`)
-                   : db.prepare(`SELECT fts_id FROM bundles WHERE bundle_id=?`)).get(id).fts_id;
+      const got = (P ? db.prepare(`SELECT fts_id FROM ${P.table} WHERE ${P.key}=?`)
+                     : db.prepare(`SELECT fts_id FROM bundles WHERE bundle_id=?`)).get(id);
+      if (got === undefined) throw new TypeError("Cannot read properties of undefined (reading 'fts_id')");
+      const f = got.fts_id;
+      if (f === undefined) throw new TypeError("Provided value cannot be bound to SQLite parameter 1.");
       db.prepare(`DELETE FROM bundles_fts WHERE rowid=?`).run(f);
       db.prepare(`INSERT INTO bundles_fts (rowid, title, body, meta, locator, authority) VALUES (?,?,?,?,?,?)`)
         .run(f, title, body, `${id} ${meta}`, "", "");
@@ -121,7 +177,7 @@ export function world({ projection = null, fields = null } = {}) {
       db.prepare(`INSERT INTO ${table} (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`)
         .run(...keys.map((k) => bind(row[k])));
     },
-    all(stmt) { return db.prepare(stmt.sql).all(...stmt.args.map(bind)).map((r) => ({ ...r })); },
+    all(stmt) { return db.prepare(stmt.sql).all(...stmt.args.map(bind)).map(/** @returns {Readonly<Record<string, unknown>>} */ (r) => ({ ...r })); },
     /* Compile and run one shape. */
     run(opts, shape = "page", arg) {
       const plan = P || fields ? compile(opts, { ...(P ? { projection: P } : {}), ...(fields ? { fields } : {}) })
@@ -131,15 +187,24 @@ export function world({ projection = null, fields = null } = {}) {
       const rows = Array.isArray(s) ? s.flatMap((x) => w.all(x)) : w.all(s);
       return { plan, rows };
     },
-    ids(opts) { return w.run(opts, "page").rows.map((r) => r.bundle_id); },
+    ids(opts) {
+      const { rows } = w.run(opts, "page");
+      if (rows === null) throw new TypeError("Cannot read properties of null (reading 'map')");
+      return rows.map((r) => r.bundle_id);
+    },
   };
   return w;
 }
 
 /* Every statement a plan's shapes return, each shape asked in each of its modes. */
+/** @param {Plan} plan */
 export function everyStatement(plan) {
-  const st = plan.statements, out = [];
-  for (const k of ["page", "count", "ids", "snapshot", "facetScan"]) { const s = st[k](); if (s) out.push([k, s]); }
+  /** @type {[string, Statement][]} */
+  const out = [];
+  const st = plan.statements;
+  /** @type {ReadonlyArray<"page" | "count" | "ids" | "snapshot" | "facetScan">} */
+  const single = ["page", "count", "ids", "snapshot", "facetScan"];
+  for (const k of single) { const s = st[k](); if (s) out.push([k, s]); }
   for (const s of st.facets()) out.push(["facets", s]);
   for (const mode of ["rows", "count", "levels", "axis"]) { const s = st.meaning({ mode }); if (s) out.push([`meaning:${mode}`, s]); }
   return out;

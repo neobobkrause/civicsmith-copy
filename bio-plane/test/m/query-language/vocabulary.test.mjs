@@ -7,6 +7,7 @@ import { compile, textOf, meaningVocabulary, ambiguousBareWords, cachedNotes, vi
 import { GRADE_SOURCES, BASIS_ROLES, GRADE_AXES } from "../../../src/record-grammar/grades.mjs";
 import { CONTENT_EXTENT_KINDS } from "../../../src/content/index.mjs";
 import { STEP_KINDS, CHAIN_KIND_MIXED } from "../../../src/textchain.mjs";
+/** @import { SubField } from "../../../src/query.mjs" */
 
 const V = "class:member";
 
@@ -23,24 +24,28 @@ test("R18 meaningVocabulary answers each arm's table, key, grain, bare, fields, 
                              text: "words", chain_kind: "layer" });
   for (const [arm, v] of Object.entries(voc)) {
     const m = MEANING[arm];
+    assert.ok(m !== undefined);
     assert.deepEqual(Object.keys(v), ["table", "key", "grain", "bare", "fields", "words", "ambiguous", "level", "rows"]);
     assert.deepEqual([v.table, v.key, v.grain, v.bare, v.level], [m.table, m.key, m.grain, m.bare, m.level]);
     for (const [n, f] of Object.entries(v.fields)) {
-      assert.equal(f.column, m.sub[n].col);
-      assert.deepEqual(f.values, m.sub[n].vocab || []);
-      assert.equal(f.selects, m.sub[n].selects);
+      /** @type {Readonly<SubField> | undefined} */
+      const s = m.sub[n];
+      assert.ok(s !== undefined);
+      assert.equal(f.column, s.col);
+      assert.deepEqual(f.values, s.vocab || []);
+      assert.equal(f.selects, s.selects);
     }
     for (const [word, sub] of Object.entries(v.words))
-      assert.equal(compile({ q: `${arm}:${word}`, viewer: V }).ast.field, sub, `${arm}:${word}`);
+      assert.equal(compile({ q: `${arm}:${word}`, viewer: V }).ast?.field, sub, `${arm}:${word}`);
     assert.deepEqual(v.ambiguous, ambiguousBareWords()[arm]);
     assert.deepEqual(Object.keys(v.rows), ["grain", "identity", "columns", "refs"]);
-    const row = w.run({ q: "", viewer: V, rows: arm }, "meaning").rows[0];
+    const row = w.run({ q: "", viewer: V, rows: arm }, "meaning").rows?.[0];
     assert.ok(row, `${arm} answered a row`);
     assert.deepEqual([...Object.keys(row).filter((k) => k !== "bundle_id" && k !== "bundle_type"),
                       ...Object.keys(m.rowDerived || {})].sort(), [...v.rows.columns].sort(), `${arm}: columns`);
   }
-  assert.ok(voc.leg.fields.grade.selects && voc.content.fields.chain.selects);
-  assert.ok(ambiguousBareWords().leg.includes("capture"));
+  assert.ok(voc.leg?.fields.grade?.selects && voc.content?.fields.chain?.selects);
+  assert.ok(ambiguousBareWords().leg?.includes("capture"));
   for (const [arm, words] of Object.entries(ambiguousBareWords()))
     for (const word of words) assert.equal(compile({ q: `${arm}:${word}`, viewer: V }).ast, null);
 });
@@ -57,7 +62,9 @@ test("R19 textOf: title, body, meta, locator and authority, each cut at 128 KiB;
   assert.equal(t.locator, "https://x.example/a");
   assert.equal(t.authority, "The clerk");
   const big = textOf("B", [{ path: "bundle.md", text: `---\ntitle: ${"t".repeat(200000)}\n---\n${"x".repeat(200000)}` }]);
-  for (const k of ["title", "body", "meta"]) assert.equal(big[k].length, 128 * 1024, k);
+  /** @type {Array<"title" | "body" | "meta">} */
+  const cut = ["title", "body", "meta"];
+  for (const k of cut) assert.equal(big[k].length, 128 * 1024, k);
   const broken = "---\ntitle: [unclosed\n: :\n---\nbody";
   const b = textOf("X", [{ path: "bundle.md", text: broken }]);
   assert.equal(typeof b.body, "string");
@@ -68,12 +75,14 @@ test("R19 textOf: title, body, meta, locator and authority, each cut at 128 KiB;
 
 test("R20 pure: no store, no clock, no network, no mutable state but the bare-word index", () => {
   const saved = { now: Date.now, random: Math.random, fetch: globalThis.fetch, Date: globalThis.Date };
+  /** @type {string[]} */
   const plans = [];
   try {
     Date.now = () => { throw new Error("clock"); };
     Math.random = () => { throw new Error("random"); };
     globalThis.fetch = () => { throw new Error("network"); };
-    globalThis.Date = function () { throw new Error("clock"); };
+    globalThis.Date = new Proxy(saved.Date, { apply() { throw new Error("clock"); }, construct() { throw new Error("clock"); },
+                                              get() { return undefined; } });
     for (let i = 0; i < 2; i++) {
       const p = compile({ q: "water leg:hunch content:ocr NEAR(a b) sort:capture", viewer: "member:ann", rows: "leg" });
       plans.push(JSON.stringify({ ...p, cached: Object.entries(p.cached).map(([k, v]) => [k, [...v]]),
@@ -103,18 +112,21 @@ test("R21 one compilation point for visibility: every statement's gate is the on
 
 test("R22 every vocabulary is read from its owner: fields, arm words, content kinds, step kinds, cached columns", () => {
   /* Every field a bundle holds one value of is a sort key; a field it can hold many of (R28) is not. */
-  assert.deepEqual(Object.keys(SORTABLE), ["relevance", ...Object.keys(FIELDS).filter((n) => !FIELDS[n].rel)]);
+  assert.deepEqual(Object.keys(SORTABLE), ["relevance", ...Object.keys(FIELDS).filter((n) => !FIELDS[n]?.rel)]);
   assert.ok(DEFAULT_FACETS.every((f) => f in FIELDS));
-  assert.deepEqual(MEANING.leg.sub.source.vocab, GRADE_SOURCES);
-  assert.deepEqual(MEANING.leg.sub.role.vocab, BASIS_ROLES);
-  assert.deepEqual(MEANING.leg.sub.axis.vocab, GRADE_AXES);
-  assert.deepEqual(MEANING.content.sub.kind.vocab, Object.keys(CONTENT_EXTENT_KINDS));
-  assert.deepEqual(MEANING.content.sub.chain.vocab, [...Object.keys(STEP_KINDS), CHAIN_KIND_MIXED]);
+  const leg = MEANING.leg;
+  assert.ok(leg !== undefined);
+  assert.deepEqual(leg.sub.source?.vocab, GRADE_SOURCES);
+  assert.deepEqual(leg.sub.role?.vocab, BASIS_ROLES);
+  assert.deepEqual(leg.sub.axis?.vocab, GRADE_AXES);
+  assert.deepEqual(MEANING.content?.sub.kind?.vocab, Object.keys(CONTENT_EXTENT_KINDS));
+  assert.deepEqual(MEANING.content?.sub.chain?.vocab, [...Object.keys(STEP_KINDS), CHAIN_KIND_MIXED]);
   assert.ok(Q.MACHINE_READ_KINDS.every((k) => k in STEP_KINDS));
   assert.deepEqual(CACHED_FIELDS, Object.fromEntries(Object.entries(FIELDS).filter(([, f]) => f.asOf)
     .map(([n, f]) => [f.col, { field: n, asOf: f.asOf, authority: f.authority, why: f.why }])));
   for (const word of GRADE_SOURCES) {
-    const claims = Object.values(MEANING.leg.sub).filter((s) => (s.vocab || []).includes(word)).length;
+    /** @type {number} */
+    const claims = Object.values(leg.sub).filter((s) => (s.vocab || []).includes(word)).length;
     assert.equal(compile({ q: `leg:${word}`, viewer: V }).ast?.field ?? null, claims === 1 ? "source" : null);
   }
 });
