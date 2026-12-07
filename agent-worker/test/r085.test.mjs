@@ -20,6 +20,7 @@ import { checkObservation } from "../../bio-plane/src/run-rules/index.mjs";
 import { word } from "../../bio-plane/src/setup-words/index.mjs";
 
 let pass = 0, fail = 0;
+/** @param {string} name @param {unknown} got @param {unknown} want */
 const t = (name, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   if (ok) pass += 1; else fail += 1;
@@ -34,17 +35,70 @@ const WIDE = [{ bound: "fetches", allowed: 50 }, { bound: "subsessions", allowed
               { bound: "wallclock", allowed: 500000 }, { bound: "runtime", allowed: 5000 }];
 const FREE = "nothing was found and the source answered slowly";
 
+/* What the stand-ins capture and what the member answers, as this test decodes them: the member's own requests (to the
+ * plane and the model API) and its own answers, each read back in one wide shape. */
+
+/** A request as a stub reads it. @typedef {{method?: string, headers?: {[name: string]: string}, body?: string}} StubInit */
+/** A tick's log entry, as the plane stub reads it. @typedef {{level?: string, subject: string, state?: string, governed?: boolean, condition?: string | null, bound?: unknown, detail: string}} TickEntry */
+/** A segment's end, as a tick carries it. @typedef {{by?: unknown, done?: unknown, refusals?: unknown[], error?: string}} SegmentEndSent */
+/** A plane request's body, as the stub reads it. @typedef {{run?: string, log?: TickEntry[], bound?: unknown, segment_end?: SegmentEndSent}} PlaneBody */
+/** One recorded plane call. @typedef {{op: string, body: PlaneBody | null}} PlaneCall */
+/** What the stand-ins recorded. @typedef {{calls: PlaneCall[], landed: TickEntry[], requests: ApiBody[]}} Rec */
+/** How the plane stub answers. @typedef {{tick?: string, payer?: string, throwAt?: string | null}} PlaneOpts */
+/** A block of a turn, as the stub reads it. @typedef {{type: string, tool_use_id?: unknown, name?: string, text?: string}} SentBlock */
+/** @typedef {{role: string, content: string | SentBlock[]}} SentMessage */
+/** A Messages API request, as the stub reads it. @typedef {{model?: string, output_config?: {effort?: string}, tools?: {name: string}[], messages: SentMessage[]}} ApiBody */
+/** A tool call the scripted model answers. @typedef {{type: string, id: string, name: string, input: object}} ToolUse */
+/** @typedef {(body: ApiBody) => ToolUse[]} ModelScript */
+/** @typedef {{code?: string}} Coded */
+/**
+ * The member's answer to a run, as this test reads it.
+ * @typedef {Object} RunAnswer
+ * @property {boolean} [ok]
+ * @property {string} [code]
+ * @property {string} [judgement_source]
+ * @property {{levels?: unknown[]}} [fanout]
+ * @property {number} logged
+ * @property {unknown} [log_refused]
+ * @property {number} [reports_taken]
+ * @property {Coded[]} [reports_refused]
+ * @property {{step?: string, note?: string}[]} trace
+ * @property {Coded[]} refusals
+ */
+
+/** @param {string} text @returns {PlaneBody} */
+const planeBodyOf = (text) => /** @type {PlaneBody} */ (JSON.parse(text));
+/** @param {string} text @returns {ApiBody} */
+const apiBodyOf = (text) => /** @type {ApiBody} */ (JSON.parse(text));
+/** @param {Response} res @returns {Promise<RunAnswer>} */
+const answerOf = async (res) => /** @type {RunAnswer} */ (await res.json());
+/** A request's body as text; the model API is always sent one. @param {{body?: unknown} | undefined} init @returns {string} */
+function bodyText(init) {
+  const b = init?.body;
+  if (typeof b !== "string") throw new TypeError("a request body as text");
+  return b;
+}
+/** A value that must be there. @template T @param {T} v @returns {T & {}} */
+function must(v) { if (v == null) throw new TypeError("a value is present"); return v; }
+/** A call the fake plane recorded, as it serves its record. @typedef {{op: string, body?: PlaneBody | null, status?: number, code?: string | null}} SeenCall */
+/** @param {Response} res @returns {Promise<SeenCall[]>} */
+const seenOf = async (res) => /** @type {SeenCall[]} */ (await res.json());
+
 /* ============================================================== R92, in this process */
 
 /** The plane stub. `tick` decides how `op=airuntick` answers: `"real"` judges each entry with the plane's own
  *  `checkObservation` (authority `run`, as `#aiRunAppend` passes it); `"refuseEntries"` refuses every entry per entry;
  *  `"refuseWhole"` refuses the whole tick as ai-runs' gates do (`ticked: false` with its code, no `ok`). */
+/** @param {Rec} rec @param {PlaneOpts} [opts] */
 function planeStub(rec, { tick = "real", payer = MEMBER, throwAt = null } = {}) {
+  /** @param {unknown} result */
   const ok = (result) => Response.json({ ok: true, result, store: "scratch", tokenClass: "ai", version: "r085" });
-  return { fetch: async (url, init) => {
+  return {
+    /** @param {string} url @param {StubInit} [init] */
+    fetch: async (url, init) => {
     const u = new URL(url);
     const op = u.searchParams.get("op") || "";
-    const body = init && typeof init.body === "string" ? JSON.parse(init.body) : null;
+    const body = init && typeof init.body === "string" ? planeBodyOf(init.body) : null;
     rec.calls.push({ op, body });
     /* R91: an answer this member cannot read without throwing, once the segment has started (its first spawn). */
     if (op === throwAt) return { status: 200, json: async () => ({ ok: true, get result() { throw new Error("boom"); } }) };
@@ -65,20 +119,21 @@ function planeStub(rec, { tick = "real", payer = MEMBER, throwAt = null } = {}) 
       case "suggest": return ok({ wrote: true });
       case "airuntick": {
         if (tick === "refuseWhole")
-          return ok({ run: body.run, ticked: false, found: true, status: "running", code: "AI_RUN_NOT_PRINCIPAL",
+          return ok({ run: must(body).run, ticked: false, found: true, status: "running", code: "AI_RUN_NOT_PRINCIPAL",
                       check: "C-22.12", note: word("ai-runs.note.appended_budget_spent") });
+        /** @type {unknown[]} */
         const refused = [];
         let appended = 0;
         for (const e of Array.isArray(body?.log) ? body.log : []) {
           const bad = tick === "refuseEntries"
             ? { ok: false, code: "AI_LOG_STATE_UNKNOWN", check: "C-22.1" }
-            : checkObservation({ authority_kind: "run", authority: body.run, actor_class: "machine",
+            : checkObservation({ authority_kind: "run", authority: must(body).run, actor_class: "machine",
                                  level: e.level || "document", subject_kind: "unstated", subject: e.subject,
                                  state: e.state, governed: e.governed === true, condition: e.condition,
                                  bound: e.bound, detail: e.detail, terminal: false });
           if (bad) refused.push(bad); else { appended += 1; rec.landed.push(e); }
         }
-        return ok({ run: body.run, found: true, ticked: true, status: "running", appended, refused });
+        return ok({ run: must(body).run, found: true, ticked: true, status: "running", appended, refused });
       }
       case "airunclose": return ok({ terminated: true, bound: body?.bound ?? null });
       default: return Response.json({ ok: false, error: "unknown op: " + op }, { status: 400 });
@@ -88,6 +143,7 @@ function planeStub(rec, { tick = "real", payer = MEMBER, throwAt = null } = {}) 
 
 /** The model as a real one answered on biosmoke8: prose where the tools offer `condition`. A sub-session queries once,
  *  then reports an absence with a free condition; the parent's `plan` judgement states a look with one too. */
+/** @type {ModelScript} */
 function modelAnswer(body) {
   const names = (body.tools || []).map((x) => x.name);
   const last = body.messages[body.messages.length - 1];
@@ -106,11 +162,13 @@ function modelAnswer(body) {
   return [{ type: "tool_use", id: "j", name: `judge_${step}`, input }];
 }
 
+/** @param {PlaneOpts} planeCfg @param {ModelScript} [answer] */
 async function modelRun(planeCfg, answer = modelAnswer) {
+  /** @type {Rec} */
   const rec = { calls: [], landed: [], requests: [] };
   const saved = globalThis.fetch;
-  globalThis.fetch = async (url, init) => {
-    const sent = JSON.parse(init.body);
+  globalThis.fetch = /** @param {string | URL | Request} url @param {{body?: unknown}} [init] */ async (url, init) => {
+    const sent = apiBodyOf(bodyText(init));
     rec.requests.push(sent);
     return Response.json({ id: "msg", type: "message", role: "assistant",
       content: answer(sent), stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 } });
@@ -119,7 +177,7 @@ async function modelRun(planeCfg, answer = modelAnswer) {
     const res = await worker.fetch(new Request("http://agent-worker/run", { method: "POST", body: JSON.stringify({
       run_id: "RUN-r085", store: "scratch", credential: AIK, account: ACCOUNT }) }),
       { VERSION: "r085", PLANE: planeStub(rec, planeCfg) });
-    return { status: res.status, out: await res.json(), rec };
+    return { status: res.status, out: await answerOf(res), rec };
   } finally { globalThis.fetch = saved; }
 }
 
@@ -160,6 +218,7 @@ console.log("\n--- R92 · a check run's tick entries and its sub-agents' reports
 }
 
 /** R94: a sub-session that reports a summary of `long` characters on its first `report` and `short` on its next. */
+/** @param {number} long @param {number} short @returns {ModelScript} */
 const reportSizes = (long, short) => (body) => {
   const names = (body.tools || []).map((x) => x.name);
   if (!names.includes("report")) return modelAnswer(body);
@@ -203,7 +262,7 @@ console.log("\n--- R91 · an error ends the segment, and the plane is told ---")
   t("R91: a segment that throws after it started answers SEGMENT_THREW, its own refusal", [status, out.code],
     [500, "SEGMENT_THREW"]);
   t("R91: …and its last call is the one segment_end, `by` an error, not done, the error's code in `error`",
-    [ends.length, rec.calls[rec.calls.length - 1] === ends[0], ends[0]?.body.segment_end],
+    [ends.length, rec.calls[rec.calls.length - 1] === ends[0], ends[0]?.body?.segment_end],
     [1, true, { by: SEGMENT_END_BY.error, done: false, refusals: [], error: "SEGMENT_THREW" }]);
 }
 
@@ -266,20 +325,23 @@ const mf = new Miniflare({ workers: [
 ] });
 try {
   const plane = await mf.getWorker("fake-plane");
-  const calls = async () => (await plane.fetch("http://plane/?op=__calls")).json();
+  /** @returns {Promise<SeenCall[]>} */
+  const calls = async () => seenOf(await plane.fetch("http://plane/?op=__calls"));
+  /** @param {unknown} body @returns {Promise<Response>} */
   const runOp = (body) => mf.dispatchFetch("http://agent-worker/run",
     { method: "POST", body: JSON.stringify(withAccount(body)) });
 
   const res = await runOp({ run_id: "RUN-r085-durable", store: "scratch", credential: AIK });
   const accepted = await res.json();
   /* The caller is gone: nothing more is read from that request. The plane alone sees what follows. */
+  /** @type {SeenCall[]} */
   let seen = [];
   for (let i = 0; i < 100 && !seen.some((c) => c.op === "airuntick" && c.body?.segment_end); i += 1) {
     await new Promise((r) => setTimeout(r, 100));
     seen = await calls();
   }
   const ticks = seen.filter((c) => c.op === "airuntick");
-  const end = ticks.find((c) => c.body?.segment_end)?.body.segment_end ?? null;
+  const end = ticks.find((c) => c.body?.segment_end)?.body?.segment_end ?? null;
   t("R91: /run accepts the segment and answers at once, 202 {accepted: true, run_id}",
     [res.status, accepted], [202, { accepted: true, run_id: "RUN-r085-durable" }]);
   t("R91: with its caller gone, the segment still runs: the plane sees its step ticks and its close",
@@ -295,13 +357,14 @@ try {
   /* A segment that stops on its own bound (here `max_steps`) while the run goes on: `by` null, not done. */
   const n0 = (await calls()).length;
   const short = await runOp({ run_id: "RUN-r085-short", store: "scratch", credential: AIK, max_steps: 2 });
+  /** @type {SeenCall[]} */
   let mine = [];
   for (let i = 0; i < 100 && !mine.some((c) => c.body?.segment_end); i += 1) {
     await new Promise((r) => setTimeout(r, 100));
     mine = (await calls()).slice(n0).filter((c) => c.op === "airuntick");
   }
   t("R91: a segment stopped on its own bound (max_steps) is accepted and ends `by` null, not done, with no error",
-    [short.status, mine.find((c) => c.body?.segment_end)?.body.segment_end],
+    [short.status, mine.find((c) => c.body?.segment_end)?.body?.segment_end],
     [202, { by: null, done: false, refusals: [] }]);
 
   /* Control: refused before the segment starts — answered as today, never 202, and no segment_end is sent. */
@@ -310,17 +373,18 @@ try {
     account: { ...ACCOUNT, member: "member:sam" }, judgements: [] });
   const after = (await calls()).slice(before);
   t("R91 (control): a segment refused before starting answers its refusal, not 202 (another member's account)",
-    [refused.status, (await refused.json()).code], [409, "RUN_NAMES_A_DIFFERENT_PAYER"]);
+    [refused.status, (await answerOf(refused)).code], [409, "RUN_NAMES_A_DIFFERENT_PAYER"]);
   t("R91 (control): …and nothing was written for it: no tick, no segment_end",
     after.filter((c) => c.op === "airuntick").length, 0);
   const bad = await runOp({ run_id: "RUN-r085-bad", store: "scratch", credential: "hunter2" });
-  t("R91 (control): a body refused before any plane call answers as today", [bad.status, (await bad.json()).code],
+  t("R91 (control): a body refused before any plane call answers as today", [bad.status, (await answerOf(bad)).code],
     [400, "BAD_CREDENTIAL_SHAPE"]);
 
   /* R93: the segment is marked not running before its segment_end tick is sent, so the continuation the plane dispatches
      from inside that tick is accepted. */
   const n1 = (await calls()).length;
   const first = await runOp({ run_id: "RUN-r085-chain", store: "scratch", credential: AIK, max_steps: 2 });
+  /** @type {SeenCall[]} */
   let chain = [];
   for (let i = 0; i < 100 && !chain.some((c) => c.op === "__continued"); i += 1) {
     await new Promise((r) => setTimeout(r, 100));
@@ -339,7 +403,7 @@ try {
   const slow1 = await runOp({ run_id: "RUN-r085-slow", store: "scratch", credential: AIK });
   const slow2 = await runOp({ run_id: "RUN-r085-slow", store: "scratch", credential: AIK });
   t("R93 (control): a /run while a segment of the run is still running is refused 409 SEGMENT_RUNNING",
-    [slow1.status, slow2.status, (await slow2.json()).code], [202, 409, "SEGMENT_RUNNING"]);
+    [slow1.status, slow2.status, (await answerOf(slow2)).code], [202, 409, "SEGMENT_RUNNING"]);
 } finally {
   await mf.dispose();
 }

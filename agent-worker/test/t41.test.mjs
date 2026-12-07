@@ -15,14 +15,73 @@ import { CASCADE_ORDER, LEVEL_KINDS, resolveClaudeCascade, cascadeToken } from "
 import { MEMBER } from "./account.mjs";
 import { remoteBindings } from "./remote.mjs";
 import { word } from "../../bio-plane/src/setup-words/index.mjs";
+/** @import { CascadeStatus } from "../src/cascade.mjs" */
 
 let pass = 0, fail = 0;
+/** @param {string} label @param {unknown} got @param {unknown} want */
 const t = (label, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `\n         want ${JSON.stringify(want)}\n         got  ${JSON.stringify(got)}`}`);
   ok ? pass++ : fail++;
 };
+/** @param {string} s */
 const section = (s) => console.log(`\n--- ${s} ---`);
+
+/* What the stand-ins capture and what the member answers, as this test decodes them: the member's own requests (to the
+ * plane, the model API and its runner) and its own answers, each read back in one wide shape. */
+
+/** A request as a stub reads it. @typedef {{method?: string, headers?: {[name: string]: string}, body?: string}} StubInit */
+/** A tick's usage entry. @typedef {{usage?: {estimated_cost_usd?: number | null}}} UsageEntry */
+/** A plane request's body, as the stub reads it. @typedef {{answer?: {[field: string]: unknown}, log?: unknown[], usage?: UsageEntry[]}} PlaneBody */
+/** One recorded plane call. @typedef {{op: string | null, token: string | null, body: PlaneBody | null, raw: string}} PlaneCall */
+/** How the plane stub answers. @typedef {{refuseGrant?: unknown, payer?: string, owner?: string, tick?: (body: PlaneBody | null) => unknown}} PlaneCfg */
+/** A Messages API request, as the stub reads it. @typedef {{tools?: {name: string}[], messages?: unknown}} ApiBody */
+/** One recorded model API call. @typedef {{key: unknown, raw: string}} ApiCall */
+/** A conversation's frame the member sends its runner. @typedef {{credential?: unknown, tools?: {name: string}[], prompt?: unknown, tool_result?: unknown}} Frame */
+/** @typedef {"message" | "close" | "error"} SocketEventName */
+/** @typedef {(ev: {data: string}) => void} Listener */
+/** A refusal the member names in its answer. @typedef {{at?: string, plane?: {result?: {found?: boolean, note?: string}}}} Refusal */
+/** @typedef {{available?: boolean, kind?: string, level?: string, member?: string, project?: string}} ClaudeAccount */
+/**
+ * The member's answer (or one answer line), as this test reads it.
+ * @typedef {Object} Answer
+ * @property {boolean} [ok]
+ * @property {string} [code]
+ * @property {string} [event]
+ * @property {string} [recorded]
+ * @property {string} [supplied]
+ * @property {ClaudeAccount} [claude_account]
+ * @property {string} [judgement_source]
+ * @property {number} [logged]
+ * @property {Refusal[]} [refusals]
+ * @property {{code?: string}} [plane]
+ */
+
+/** A request the global `fetch` is sent, as the model API stub reads it. @typedef {{body?: unknown, headers?: unknown}} SentInit */
+/** @param {string} text @returns {PlaneBody} */
+const planeBodyOf = (text) => /** @type {PlaneBody} */ (JSON.parse(text));
+/** @param {string} text @returns {ApiBody} */
+const apiBodyOf = (text) => /** @type {ApiBody} */ (JSON.parse(text));
+/** @param {string} text @returns {Frame} */
+const frameOf = (text) => /** @type {Frame} */ (JSON.parse(text));
+/** @param {string} text @returns {Answer} */
+const answerOf = (text) => /** @type {Answer} */ (JSON.parse(text));
+/** A request's body as text; the model API is always sent one. @param {SentInit | undefined} init @returns {string} */
+function bodyText(init) {
+  const b = init?.body;
+  if (typeof b !== "string") throw new TypeError("a request body as text");
+  return b;
+}
+/** The request's `x-api-key`, read from the plain object of headers the member sends. @param {SentInit | undefined} init */
+function apiKeyIn(init) {
+  const h = init?.headers;
+  if (h === undefined || h === null) throw new TypeError("a request's headers");
+  return typeof h === "object" && "x-api-key" in h ? h["x-api-key"] : undefined;
+}
+/** @param {CascadeStatus} s */ const kindIn = (s) => ("kind" in s ? s.kind : undefined);
+/** @param {CascadeStatus} s */ const memberIn = (s) => ("member" in s ? s.member : undefined);
+/** @param {CascadeStatus} s */ const projectIn = (s) => ("project" in s ? s.project : undefined);
+/** @param {CascadeStatus} s */ const reasonIn = (s) => ("reason" in s ? s.reason : undefined);
 
 const SAM = "member:sam";
 const PROJECT = "PRJ-41";
@@ -46,14 +105,20 @@ const STANDING_OFF = { ok: false, reason: "STANDING_SWITCH_OFF", code: "STANDING
 
 /* The plane: records every call; `payer` is the member the run's record names (R10); `refuseGrant` refuses every call
    under the grant as the plane would a grant it did not mint. */
+/** @param {PlaneCfg} [cfg] */
 function plane(cfg = {}) {
+  /** @type {PlaneCall[]} */
   const calls = [];
+  /** @param {unknown} result */
   const ok = (result) => Response.json({ ok: true, result, tokenClass: "ai", version: "t41" });
   const S = { status: "running" };
-  return { calls, binding: { async fetch(url, init) {
+  return { calls, binding: {
+    /** @param {string} url @param {StubInit} [init] @returns {Promise<Response>} */
+    async fetch(url, init) {
     const u = new URL(url);
     const op = u.searchParams.get("op");
-    let body = null; try { body = init?.body ? JSON.parse(init.body) : null; } catch { body = null; }
+    /** @type {PlaneBody | null} */
+    let body = null; try { body = init?.body ? planeBodyOf(init.body) : null; } catch { body = null; }
     calls.push({ op, token: String(init?.headers?.authorization ?? "").replace(/^Bearer /, "") || null, body,
                  raw: String(url) + (init?.body ?? "") });
     if (cfg.refuseGrant) return Response.json(cfg.refuseGrant, { status: 403 });
@@ -81,6 +146,7 @@ function plane(cfg = {}) {
 }
 
 /* The final tool's answer for each conversation, whichever path carries it. */
+/** @param {string[]} names @param {unknown} prompt @returns {[string | undefined, object]} */
 function answerFor(names, prompt) {
   if (names.includes("done_reading")) return ["done_reading", { question_as_read: "who held the seat in March" }];
   if (names.includes("answer"))
@@ -93,10 +159,13 @@ function answerFor(names, prompt) {
 
 /* The model API (agent-model's API-key path), recording the key each request carries. */
 function model() {
+  /** @type {ApiCall[]} */
   const calls = [];
+  /** @param {string | URL | Request} url @param {SentInit} [init] @returns {Promise<Response>} */
   const fn = async (url, init) => {
-    const body = JSON.parse(init.body);
-    calls.push({ key: init.headers["x-api-key"], raw: init.body });
+    const text = bodyText(init);
+    const body = apiBodyOf(text);
+    calls.push({ key: apiKeyIn(init), raw: text });
     const names = (body.tools || []).map((x) => x.name);
     const [name, input] = answerFor(names, JSON.stringify(body.messages));
     return Response.json({ id: "m", type: "message", role: "assistant", stop_reason: "tool_use",
@@ -107,14 +176,22 @@ function model() {
 
 /* The Container namespace `RUNNER` (agent-runner's wire): each instance named, each conversation's opening recorded. */
 function runner() {
-  const conversations = [], named = [];
+  /** @type {Frame[]} */
+  const conversations = [];
+  /** @type {string[]} */
+  const named = [];
   const connect = async () => {
+    /** @type {{[event: string]: Listener[]}} */
     const on = {};
+    /** @param {unknown} m */
     const emit = (m) => setTimeout(() => (on.message || []).forEach((f) => f({ data: JSON.stringify(m) })), 0);
     const ws = {
-      accept() {}, close() {}, addEventListener(type, fn) { (on[type] ||= []).push(fn); },
+      accept() {}, close() {},
+      /** @param {SocketEventName} type @param {Listener} fn */
+      addEventListener(type, fn) { (on[type] ||= []).push(fn); },
+      /** @param {string} text */
       send(text) {
-        const m = JSON.parse(text);
+        const m = frameOf(text);
         if (m.tool_result) return emit({ ok: true, result: "", stop_reason: "end_turn", usage: { input_tokens: 2, output_tokens: 1 }, num_turns: 1 });
         conversations.push(m);
         const [name, input] = answerFor((m.tools || []).map((x) => x.name), m.prompt);
@@ -122,29 +199,40 @@ function runner() {
       } };
     return { status: 101, webSocket: ws };
   };
-  return { conversations, named, idFromName: (name) => { named.push(name); return { name }; },
+  return { conversations, named,
+           /** @param {string} name */
+           idFromName: (name) => { named.push(name); return { name }; },
            newUniqueId: () => { named.push("<unique>"); return { name: "<unique>" }; }, get: () => ({ fetch: connect }) };
 }
 
+/** @param {string} path @param {unknown} body @param {{planeCfg?: PlaneCfg}} [options] */
 async function drive(path, body, { planeCfg = {} } = {}) {
   const p = plane(planeCfg), m = model(), r = runner();
   const saved = globalThis.fetch;
   globalThis.fetch = m.fn;
   try {
-    const res = await worker.fetch(new Request(`http://agent-worker/${path}`, { method: "POST", body: JSON.stringify(body) }),
-                                   { VERSION: "t41", PLANE: p.binding, ...remoteBindings(r) });
+    const req = new Request(`http://agent-worker/${path}`, { method: "POST", body: JSON.stringify(body) });
+    const { REMOTE, CHECKS } = remoteBindings(r);
+    const res = await worker.fetch(req, { VERSION: "t41", PLANE: p.binding, REMOTE, CHECKS });
     const text = await res.text();
     const lines = res.headers.get("content-type") === "application/x-ndjson"
-      ? text.trim().split("\n").map((l) => JSON.parse(l)) : null;
-    let out = null; if (!lines) try { out = JSON.parse(text); } catch { out = null; }
+      ? text.trim().split("\n").map((l) => answerOf(l)) : null;
+    /** @type {Answer | null} */
+    let out = null; if (!lines) try { out = answerOf(text); } catch { out = null; }
     return { status: res.status, text, lines, out, plane: p.calls, model: m.calls, runner: r };
   } finally { globalThis.fetch = saved; }
 }
+/** @param {unknown} account @param {object} [extra] */
 const runBody = (account, extra = {}) => ({ run_id: "RUN-41", store: "scratch", credential: AIK, account, ...extra });
+/** @param {unknown} account @param {object} [extra] */
 const stubbed = (account, extra) => runBody(account, { judgements: [], ...extra });
+/** @param {unknown} account @param {object} [extra] */
 const askBody = (account, extra = {}) => ({ question: "Who held the seat in March?", grant: GRANT, account, ...extra });
+/** @param {{lines: Answer[] | null}} r */
 const last = (r) => (r.lines ? r.lines[r.lines.length - 1] : null);
+/** @param {{runner: {conversations: Frame[]}}} r */
 const credentialsSent = (r) => [...new Set(r.runner.conversations.map((c) => JSON.stringify(c.credential)))];
+/** @param {{text: string}} r */
 const secretsIn = (r) => [PROJECT_KEY, MEMBER_KEY, SIGNIN_TOKEN].filter((s) => r.text.includes(s));
 
 section("R32, R71 · the cascade judges a project's account at its own level, carrying its project, never a secret");
@@ -153,11 +241,11 @@ section("R32, R71 · the cascade judges a project's account at its own level, ca
     + "or a sign-in", [[...CASCADE_ORDER], [...LEVEL_KINDS.project]], [["project", "member", "group"], ["apikey", "signin"]]);
   const k = await resolveClaudeCascade(PKEY());
   t("R32, R71: a project's API key is available at the project level, for the member whose act it serves, naming its "
-    + "project and no secret", [k.available, k.level, k.kind, k.member, k.project, JSON.stringify(k).includes(PROJECT_KEY)],
+    + "project and no secret", [k.available, k.level, kindIn(k), memberIn(k), projectIn(k), JSON.stringify(k).includes(PROJECT_KEY)],
     [true, "project", "apikey", MEMBER, PROJECT, false]);
   const s = await resolveClaudeCascade(PSIGNIN());
   t("R32, R71: a project's sign-in is available at the project level, for its one member, naming its project",
-    [s.available, s.level, s.kind, s.member, s.project], [true, "project", "signin", MEMBER, PROJECT]);
+    [s.available, s.level, kindIn(s), memberIn(s), projectIn(s)], [true, "project", "signin", MEMBER, PROJECT]);
   for (const [why, acct] of [["naming no project", { ...PKEY(), project: undefined }], ["naming an empty project", { ...PKEY(), project: "" }],
                              ["naming a project that is not a string", { ...PKEY(), project: 7 }],
                              ["with an empty key", { ...PKEY(), secret: "" }],
@@ -165,7 +253,7 @@ section("R32, R71 · the cascade judges a project's account at its own level, ca
                              ["of a kind no level holds", { ...PKEY(), kind: "subscription" }]]) {
     const n = await resolveClaudeCascade(acct);
     t(`R32, R71 (control): a project's account ${why} is NO_ACCOUNT at the project level, carrying no project`,
-      [n.available, n.reason, n.level, n.levels, "project" in n], [false, "NO_ACCOUNT", "project", [{ level: "project", state: "unset" }], false]);
+      [n.available, reasonIn(n), n.level, n.levels, "project" in n], [false, "NO_ACCOUNT", "project", [{ level: "project", state: "unset" }], false]);
   }
   const m = await resolveClaudeCascade(MKEY());
   t("R32 (control): a member's own reference names no project", [m.available, m.level, "project" in m], [true, "member", false]);
@@ -255,6 +343,7 @@ section("R10, R57 (ai-runs R52, K2489) · the run's member is principal.ref; pri
 
 section("R26 (ai-runs R72, agent-model R13) · a tick's usage carries agent-model's figures as it answers them, the estimate included");
 {
+  /** @param {{plane: PlaneCall[]}} r */
   const usageOf = (r) => r.plane.filter((c) => c.op === "airuntick").flatMap((c) => c.body?.usage || []);
   const k = await drive("run", runBody(PKEY()));
   const ku = usageOf(k);
@@ -272,13 +361,15 @@ section("R26 (T41 B6) · a tick the plane answers `found: false` (no such run) a
      fixture's run was never opened (AI_RUN_MODE_NOT_DEPLOYED) and every tick answered so, yet `logged` read 1. */
   const NO_RUN = { run: "RUN-41", found: false, note: word("ai-runs.note.run_either_existed") };
   const look = { judgements: [{ targets: [], level: "document", observed: "LOOKED_INDETERMINATE" }] };
+  /** @param {{plane: PlaneCall[]}} r */
   const sent = (r) => r.plane.filter((c) => c.op === "airuntick").reduce((n, c) => n + (c.body?.log || []).length, 0);
+  /** @param {Answer | null | undefined} o */
   const tickRefusals = (o) => (o?.refusals || []).filter((x) => x.at === "airuntick" && x.plane?.result?.found === false);
   const gone = await drive("run", runBody(MKEY(), look), { planeCfg: { tick: () => NO_RUN } });
   const go = last(gone) ?? gone.out;
   t("R26: every tick answered `found: false` counts nothing in `logged`, and each is in `refusals` in the plane's words",
     [sent(gone) > 0, go?.logged, tickRefusals(go).length > 0,
-     tickRefusals(go).every((x) => x.plane.result.note === NO_RUN.note)], [true, 0, true, true]);
+     tickRefusals(go).every((x) => x.plane?.result?.note === NO_RUN.note)], [true, 0, true, true]);
   const held = await drive("run", runBody(MKEY(), look));
   const ho = last(held) ?? held.out;
   t("R26 (control): the same run on a plane that holds it counts each entry it appended, and names no such refusal",

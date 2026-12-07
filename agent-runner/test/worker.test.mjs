@@ -13,7 +13,15 @@ const SUSPENDED = { skip: 'suspended while R35 holds: the class answers 410 and 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const wrangler = () => parseJsonc(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8'), 'wrangler.jsonc');
 
+/** A binding of agent-worker's wrangler.jsonc. @typedef {{name?: string, class_name?: string}} DoBinding */
+/** agent-worker's own wrangler.jsonc, as this test reads it. @typedef {{durable_objects: {bindings: DoBinding[]}}} AwWrangler */
+/** @param {unknown} v @returns {AwWrangler} */
+const awWranglerOf = (v) => /** @type {AwWrangler} */ (v);
+/** A tool call a conversation relays, as this test reads it. @typedef {{name?: unknown, input?: unknown}} Relay */
+/** A tool the stub SDK lets a script call. @typedef {(name: string, input: {[field: string]: unknown}) => Promise<unknown>} CallTool */
+
 // The class as the runtime hosts it, over a container whose port is the real image's server.
+/** @param {(call: unknown, tools: {callTool: CallTool}) => Promise<unknown>} [script] */
 async function hosted(script = async () => success()) {
   const restore = installRuntime();
   const { calls, sdk } = stubSdk(script);
@@ -33,7 +41,7 @@ test('R12 the Worker exports the Container Durable Object class AgentRunner and 
     assert.equal(typeof h.mod.AgentRunner, 'function');
     assert.equal(h.mod.AgentRunner.name, 'AgentRunner');
     // agent-worker no longer declares the local container's RUNNER binding (its R109): nothing binds this class there
-    const aw = parseJsonc(readFileSync(new URL('../../agent-worker/wrangler.jsonc', import.meta.url), 'utf8'), 'agent-worker');
+    const aw = awWranglerOf(parseJsonc(readFileSync(new URL('../../agent-worker/wrangler.jsonc', import.meta.url), 'utf8'), 'agent-worker'));
     assert.equal(aw.durable_objects.bindings.find((b) => b.name === 'RUNNER'), undefined);
     assert.equal(aw.durable_objects.bindings.find((b) => b.class_name === 'AgentRunner'), undefined);
   } finally { await h.stop(); }
@@ -43,6 +51,7 @@ test('R12 every request reaches the image unchanged, on its one port, and is ans
   const h = await hosted();
   try {
     const port = readManifest().image.port;
+    /** @type {[string, string][]} */
     const cases = [['GET', '/version'], ['POST', '/version'], ['GET', '/'], ['DELETE', '/x'], ['GET', '/conversation']];
     for (const [method, path] of cases) {
       const req = new Request(`https://agent-runner${path}`, { method, headers: { 'cf-container-target-port': '9999', 'x-probe': 'kept' } });
@@ -61,6 +70,7 @@ test('R12 every request reaches the image unchanged, on its one port, and is ans
 });
 
 test('R12 the conversation\'s WebSocket upgrade passes through: R1–R4 answer through the binding as the image answers', SUSPENDED, async () => {
+  /** @type {Relay[]} */
   const relays = [];
   const h = await hosted(async (call, { callTool }) => { await callTool('search', { q: 'minutes' }); return success(); });
   try {
@@ -68,6 +78,7 @@ test('R12 the conversation\'s WebSocket upgrade passes through: R1–R4 answer t
     const through = await conversationThrough(h.runner, req, (tu) => { relays.push(tu); return { content: 'two hits' }; });
     assert.equal(through.status, 101);
     const direct = await conversation(h.image.base, req, () => ({ content: 'two hits' }));
+    /** @param {readonly {tool_use?: object}[]} fs */
     const strip = (fs) => fs.map((f) => (f.tool_use ? { tool_use: { ...f.tool_use, id: '*' } } : f));
     assert.deepEqual(strip(through.frames), strip(direct.frames));
     assert.deepEqual(through.final, { ok: true, result: 'done', stop_reason: 'end_turn', num_turns: 2,
@@ -113,9 +124,11 @@ test('R15 the committed bundle has a default fetch handler answering 404 UNKNOWN
     assert.equal(typeof mod.default, 'object');
     assert.equal(typeof mod.default.fetch, 'function');
     // whatever reaches it: every method, path and the conversation's upgrade, with a body it must not read
+    /** @type {[string, string | symbol][]} */
     const touched = [];
     const env = new Proxy({}, { get: (_, k) => { touched.push(['env', k]); return undefined; } });
     const ctx = new Proxy({}, { get: (_, k) => { touched.push(['ctx', k]); return undefined; } });
+    /** @type {[string, string, {[name: string]: string}?, string?][]} */
     const cases = [['GET', '/version'], ['GET', '/'], ['GET', '/conversation', { Upgrade: 'websocket' }],
       ['POST', '/conversation', {}, 'secret-bearing body'], ['PUT', '/x', {}, 'x'], ['DELETE', '/version'], ['HEAD', '/x']];
     for (let round = 0; round < 2; round++) {                     // a second round answers the same: no state
