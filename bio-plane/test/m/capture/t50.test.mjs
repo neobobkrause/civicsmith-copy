@@ -7,12 +7,13 @@ import assert from "node:assert/strict";
 import { fresh, bucket, network, provenance, register, sha, H } from "./fixture.mjs";
 import { captureOps, Capture, WITHHELD_QUESTION, CAPTURED_FOR_QUESTION_MAX } from "../../../src/capture/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { OpsFields, CapturedForQuery } from '../../../src/capture/index.mjs' */
-/** @import { Row, JsonValue } from '../../../src/record-core/index.mjs' */
+/** @import { OpsFields, CapturedForQuery, CapturedForArgs } from '../../../src/capture/index.mjs' */
+/** @import { SqlRow } from './fixture.mjs' */
+/** @import { JsonValue } from '../../../src/record-core/index.mjs' */
 /** @import { AcquireOpts } from '../../../src/acquisition/index.mjs' */
 /** What `recordCapturedFor` was handed, as a test records it. @typedef {{readonly captureSha?: unknown, readonly question?: unknown, readonly by?: unknown, readonly at?: string | null | undefined}} CapturedForCall */
 
-/** Every table's rows as text, to see what was written. @param {(q: string) => Row[]} rows @returns {[string, string][]} */
+/** Every table's rows as text, to see what was written. @param {(q: string, ...a: unknown[]) => SqlRow[]} rows @returns {[string, string][]} */
 const everything = (rows) => rows(`SELECT name FROM sqlite_master WHERE type='table'`).map((r) => r.name)
   .map((t) => [String(t), JSON.stringify(rows(`SELECT * FROM ${t}`))]);
 /** The store's routes for one request; the test calls the arm it means by its written-out name.
@@ -100,7 +101,9 @@ test("R94 recordCapturedFor records once for each (capture digest, question, mem
 test("R94 controls: a digest that is not 64 lowercase hex, a question that is not a non-blank string of at most 200 characters, and a by that is not a member's stamp each answer recorded false and write nothing", () => {
   const { c, rows } = world();
   const before = everything(rows);
+  /** @type {CapturedForArgs} */
   const ok = { captureSha: H("1"), question: "Q-OPEN", by: "member:m1" };
+  /** @type {CapturedForArgs[]} */
   const bad = [
     { captureSha: H("a").toUpperCase() }, { captureSha: H("1").slice(1) }, { captureSha: null }, { captureSha: 5 }, { captureSha: undefined },
     { question: "" }, { question: "   " }, { question: null }, { question: 7 }, { question: "q".repeat(201) }, { question: ["Q-OPEN"] },
@@ -227,10 +230,14 @@ const gradeOf = async (p) => { const r = await p; assert.ok(r.ok); return r.grad
 /** @param {((d: string) => unknown) | false} [captureGrade] */
 function gradedWorld(captureGrade = (d) => (d === H("3") ? RECEIVED : GRADED(d))) {
   const f = world();
-  f.c.provenance = Object.assign(provenance(f.s, { registered: [H("1"), H("2"), H("3")] }), captureGrade ? { captureGrade } : {});
+  const first = provenance(f.s, { registered: [H("1"), H("2"), H("3")] });
+  if (captureGrade) Object.assign(first, { captureGrade });
+  f.c.provenance = first;
   /* a capture in a project bundle, which m2 may not see, and a digest filed under no bundle */
   register(f.s, H("5"), "PROJ-1", { type: "project" });
-  f.c.provenance = Object.assign(provenance(f.s, { registered: [H("1"), H("2"), H("3"), H("5"), H("6")] }), captureGrade ? { captureGrade } : {});
+  const second = provenance(f.s, { registered: [H("1"), H("2"), H("3"), H("5"), H("6")] });
+  if (captureGrade) Object.assign(second, { captureGrade });
+  f.c.provenance = second;
   return f;
 }
 
@@ -326,8 +333,10 @@ test("R73 the store handed in answers recordCapturedFor (R94), liveCaptureSessio
 test("R73 R46 openCaptures is acquisition's, answered over this module's store: a session its walk parked for a member (state.opened_by) lists for that member and no other, until it expires; the instant is this module's clock when none is given; op=opencaptures reads the stamped member", () => {
   const { c } = world();
   /** @param {string} session @param {string | null} opened_by @param {string} at @param {number[]} [queue] */
-  const park = (session, opened_by, at, queue = [1, 2]) => c.saveCaptureSession({ session, locator: `https://a.example/${session}`, primarySha: H("1"), primaryFile: "f",
-    base: "b", state: opened_by ? { opened_by, queue } : { queue }, at });
+  const park = (session, opened_by, at, queue = [1, 2]) => {
+    if (opened_by) return c.saveCaptureSession({ session, locator: `https://a.example/${session}`, primarySha: H("1"), primaryFile: "f", base: "b", state: { opened_by, queue }, at });
+    return c.saveCaptureSession({ session, locator: `https://a.example/${session}`, primarySha: H("1"), primaryFile: "f", base: "b", state: { queue }, at });
+  };
   park("s-old", "member:m1", "2026-03-10T00:00:00Z");
   park("s-new", "member:m1", "2026-03-10T00:10:00Z", [1]);
   park("s-other", "member:m2", "2026-03-10T00:05:00Z");
@@ -356,7 +365,10 @@ const PAGE = "https://a.example/doc";
 /** @param {{readonly c: Capture}} f @param {{readonly for?: JsonValue}} body @param {AcquireOpts} [who] */
 async function acquireFor(f, body, who = { cls: "member", member: true, sessMember: "m1", storeName: "bio" }) {
   const net = network({ [PAGE]: () => new Response("for a question", { headers: { "content-type": "text/plain" } }) });
-  try { return await f.c.acquire("for" in body ? { locator: PAGE, for: body.for } : { locator: PAGE }, who); } finally { net.restore(); }
+  try {
+    if ("for" in body) return await f.c.acquire({ locator: PAGE, for: body.for }, who);
+    return await f.c.acquire({ locator: PAGE }, who);
+  } finally { net.restore(); }
 }
 
 test("R94 R77 acquisition R47: a member's acquire with for calls recordCapturedFor once with the digest, question, member and instant, also when the bytes were already held; heldCaptures then answers the document with the question for a viewer who may see it and the withheld sentence for one who may not", async () => {

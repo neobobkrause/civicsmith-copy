@@ -8,13 +8,17 @@ import { captureOf, captureOps, READ_LIMIT } from "../../../src/capture/index.mj
 import { recordOf } from "../../../src/record-core/index.mjs";
 import { governorOf } from "../../../src/host-governor/index.mjs";
 import { attestationOf } from "../../../src/attestation/index.mjs";
-/** @import { Capture, OpsFields } from '../../../src/capture/index.mjs' */
+/** @import { Capture, OpsFields, LinkVerdictHistory, SiteObservationIn, LinkToFile, CaptureInstanceEnv } from '../../../src/capture/index.mjs' */
 /** @import { DoAnswerFn, JsonFn, Stub } from '../../../src/capture/ops.mjs' */
 /** @import { Row } from '../../../src/record-core/index.mjs' */
+/** @import { RendererService } from '../../../src/render.mjs' */
 /* The control plane's envelope reader (index.mjs `doAnswer`), as it is handed to the ops (N247): it decodes this module's own
    routes' envelope. */
 /** @type {DoAnswerFn} */
-const doAnswer = async (res) => { /** @type {unknown} */ let out = null; try { out = await (await res).json(); } catch { out = null; }
+const doAnswer = async (res) => {
+  /** @type {unknown} */
+  let out = null;
+  try { out = await (await res).json(); } catch { out = null; }
   if (out && typeof out === "object" && "ok" in out && out.ok === true) {
     const result = "result" in out ? out.result : undefined;
     return { answered: true, result: /** @type {{[k: string]: unknown}} */ (result) };
@@ -100,6 +104,7 @@ test("R27 (N90): resolveLinks through the route answers at most `limit` links wi
 
 test("R27 (N90): recordLinkVerdict answers the newest `limit` verdicts oldest first, with total and truncated; changed is whether the total exceeds one", () => {
   const { c } = fresh();
+  /** @type {LinkVerdictHistory | undefined} */
   let v;
   for (let i = 0; i < 6; i++)
     v = c.recordLinkVerdict({ sourceCapture: H("a"), addressNorm: "https://t.example/x", verdict: i % 2 ? "undetermined" : "contemporaneous",
@@ -170,11 +175,13 @@ test("R24 (N90): siteChrome answers at most `limit` assets most-recurring first 
 test("R25 (N90): recordSiteAssets counts every change and appends every posthoc verdict, listing at most `limit` changes each naming at most `limit` reusers, and says so", () => {
   const { c, rows } = fresh();
   const host = "x.example";
-  /** @param {number} k @param {string} sha256 @param {{reused?: boolean, reused_from?: string}} [extra] */
-  const obs = (k, sha256, extra = {}) => ({ address_norm: `https://x.example/a${k}.css`, sha256, ...extra });
+  /** @param {number} k @param {string} sha256 @returns {SiteObservationIn} */
+  const obs = (k, sha256) => ({ address_norm: `https://x.example/a${k}.css`, sha256 });
+  /** @param {number} k @param {string} sha256 @param {string} from @returns {SiteObservationIn} */
+  const reusedObs = (k, sha256, from) => ({ address_norm: `https://x.example/a${k}.css`, sha256, reused: true, reused_from: from });
   for (let k = 0; k < 3; k++) c.recordSiteAssets({ host, primarySha: H("f"), observations: [obs(k, H("1"))] });
   for (let r = 0; r < 5; r++)
-    c.recordSiteAssets({ host, primarySha: hex(r + 1), observations: [0, 1, 2].map((k) => obs(k, H("1"), { reused: true, reused_from: H("f") })) });
+    c.recordSiteAssets({ host, primarySha: hex(r + 1), observations: [0, 1, 2].map((k) => reusedObs(k, H("1"), H("f"))) });
   const ch = c.recordSiteAssets({ host, primarySha: H("e"), observations: [0, 1, 2].map((k) => obs(k, H("2"))), limit: 2 });
   assert.ok(ch.host !== null);
   assert.deepEqual([ch.changed, ch.changes.length, ch.limit, ch.truncated], [3, 2, 2, true]);
@@ -203,24 +210,28 @@ test("R57 (N109): links is a read contract: source_capture, address_norm, partit
   const { c, s, rows } = fresh();
   const cols = rows(`PRAGMA table_info(links)`).map((r) => r.name);
   for (const col of ["source_capture", "address_norm", "partition", "first_seen"]) assert.ok(cols.includes(col), col);
+  /** @type {LinkToFile[]} */
   const links = [{ ref: "a", address: "https://t.example/x#f", address_norm: "https://t.example/x", citation_norm: "https://t.example/x#f", type: "deferred" },
                  { ref: "#top", address: "https://s.example/#top", address_norm: "https://s.example/", type: "anchor" },
                  { ref: "i", address: "https://s.example/i.css", address_norm: "https://s.example/i.css", type: "intra" },
                  { ref: "r", address: "javascript:x", address_norm: "javascript:x", type: "refused" },
                  { ref: "d", address: "https://t.example/d", address_norm: "https://t.example/d" }];
   c.recordLinks({ sourceCapture: H("a"), capturedAt: "2026-01-01T00:00:00Z", links });
-  const got = Object.fromEntries(rows(`SELECT link_ref, source_capture, address_norm, partition, first_seen FROM links`).map((r) => [r.link_ref, r]));
-  assert.deepEqual(Object.values(got).map((r) => r.source_capture), Array(5).fill(H("a")), "the capture whose bytes carried the link");
-  assert.equal(got.a.address_norm, "https://t.example/x", "the resource, no fragment");
-  assert.deepEqual(["a", "#top", "i", "r", "d"].map((k) => got[k].partition), ["deferred", "anchor", "intra", "refused", "deferred"],
+  const got = Object.fromEntries(rows(`SELECT link_ref, source_capture, address_norm, partition, first_seen FROM links`).map((r) => [String(r.link_ref), r]));
+  assert.deepEqual(Object.values(got).map((r) => r.source_capture), Array.from({ length: 5 }, () => H("a")), "the capture whose bytes carried the link");
+  assert.equal(got.a?.address_norm, "https://t.example/x", "the resource, no fragment");
+  assert.deepEqual(["a", "#top", "i", "r", "d"].map((k) => got[k]?.partition), ["deferred", "anchor", "intra", "refused", "deferred"],
                    "subresources' partition, deferred when none was given");
-  for (const r of Object.values(got)) assert.match(r.first_seen, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/, "a whole-second UTC instant");
+  for (const r of Object.values(got)) {
+    assert.ok(typeof r.first_seen === "string");
+    assert.match(r.first_seen, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/, "a whole-second UTC instant");
+  }
   /* filed again (a continuation): a kept row keeps its first instant, a new row takes now */
   s.sql.exec(`UPDATE links SET first_seen = '2025-01-01T00:00:00Z'`);
   c.recordLinks({ sourceCapture: H("a"), capturedAt: "2026-01-01T00:00:00Z",
                   links: [...links, { ref: "n", address: "https://t.example/n", address_norm: "https://t.example/n" }] });
-  const again = Object.fromEntries(rows(`SELECT link_ref, first_seen FROM links`).map((r) => [r.link_ref, r.first_seen]));
-  assert.deepEqual(["a", "#top", "i", "r", "d"].map((k) => again[k]), Array(5).fill("2025-01-01T00:00:00Z"));
+  const again = Object.fromEntries(rows(`SELECT link_ref, first_seen FROM links`).map((r) => [String(r.link_ref), r.first_seen]));
+  assert.deepEqual(["a", "#top", "i", "r", "d"].map((k) => again[k]), Array.from({ length: 5 }, () => "2025-01-01T00:00:00Z"));
   assert.notEqual(again.n, "2025-01-01T00:00:00Z");
 });
 
@@ -231,7 +242,9 @@ test("R58 R73 (N122, K1224): captureOf answers one instance per storage, holding
   const prov = provenance(ctx.storage);
   const first = captureOf(ctx, { record, provenance: prov });
   assert.deepEqual(first.env, {}, "no env yet");
-  const renderer = { fetch() {} };
+  /** @type {RendererService} never asked: the instance compares it */
+  const renderer = { fetch: async () => new Response(null) };
+  /** @type {CaptureInstanceEnv} */
   const env = { RENDERER: renderer, INSTANCE_NAME: "i" };
   assert.equal(captureOf(ctx, { env }), first, "one instance");
   assert.equal(first.env, env, "the env taken by default is adopted from the first caller that supplies it");

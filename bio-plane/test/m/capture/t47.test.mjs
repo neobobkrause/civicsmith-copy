@@ -16,14 +16,16 @@ import { checkBundle } from "../../../src/record-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
 /** @import { Capture, OpsFields } from '../../../src/capture/index.mjs' */
-/** @import { RecordCore, Row, SqlHandle, BundleGrammar } from '../../../src/record-core/index.mjs' */
+/** @import { RecordCore, BundleGrammar } from '../../../src/record-core/index.mjs' */
 /** @import { FixtureProvenance } from '../acquisition/fixture.mjs' */
-/** @import { AnswerValue } from '../../../src/acquisition/index.mjs' */
+/** @import { AnswerValue, AcquireAnswer } from '../../../src/acquisition/index.mjs' */
+/** @import { SqlRow, FixtureSql } from './fixture.mjs' */
+/** @import { JsonValue } from '../../../src/record-core/index.mjs' */
 /** @import { ZipEntry } from '../../make-zip.mjs' */
 /** @import { DatabaseSync } from 'node:sqlite' */
 
 /** The archive world: this module's fixture, and provenance as acquisition's tests stand it in.
- *  @typedef {{readonly s: {readonly db: DatabaseSync, readonly sql: SqlHandle},
+ *  @typedef {{readonly s: {readonly db: DatabaseSync, readonly sql: FixtureSql},
  *             readonly c: Capture, readonly core: RecordCore, readonly prov: FixtureProvenance}} ArchiveWorld */
 /** The held list's rows by document, as a test reads them. @typedef {{readonly ok: true, readonly held: readonly {readonly bundle_id: string}[]} | {readonly ok: false}} HeldPage */
 
@@ -32,9 +34,9 @@ import { word } from "../../../src/setup-words/index.mjs";
 const ops = (c, name, qs = "", body = null) => captureOps(c, new URL(`http://x/${name}?${qs}`), body, c.env);
 /** The held list's rows by document (a refusal has none to name). @param {HeldPage} r */
 const ids = (r) => { assert.ok(r.ok); return r.held.map((x) => x.bundle_id); };
-/** Every table's rows, to see that nothing was written. @param {(q: string) => Row[]} rows */
+/** Every table's rows, to see that nothing was written. @param {(q: string, ...a: unknown[]) => SqlRow[]} rows */
 const everything = (rows) => Object.fromEntries(rows(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`)
-  .map(({ name }) => [name, rows(`SELECT * FROM "${name}"`).map((r) => ({ ...r }))]));
+  .map(({ name }) => [String(name), rows(`SELECT * FROM "${name}"`).map((r) => ({ ...r }))]));
 /** A member of an answer's JSON object, as `acquire` answers it (undefined where the value is no object).
  *  @param {AnswerValue} v @param {string} k @returns {AnswerValue} */
 const field = (v, k) => (v && typeof v === "object" && !Array.isArray(v) ? v[k] : undefined);
@@ -123,7 +125,9 @@ test("R77 (T47; N979): of several captures the register files under one document
 test("R77 (T47; N979): grade is null when provenance does not answer (no captureGrade, a throw, a promise), the digest still named; never a failed list", async () => {
   for (const captureGrade of [undefined, () => { throw new Error("no"); }, async () => ({ grade: "B" })]) {
     const f = heldWorld();
-    f.c.provenance = Object.assign(provenance(f.s), captureGrade ? { captureGrade } : {});
+    const given = provenance(f.s);
+    if (captureGrade) Object.assign(given, { captureGrade });
+    f.c.provenance = given;
     const r = await f.c.heldCaptures({ viewer: ADMIN });
     assert.equal(r.ok, true);
     assert.ok(r.ok);
@@ -147,6 +151,7 @@ async function capturedArchive(w, entries) {
   const url = "https://files.example/set.zip";
   const z = makeZip(entries);
   const net = network({ [url]: () => new Response(z, { headers: { "content-type": "application/zip" } }) });
+  /** @type {AcquireAnswer | undefined} */
   let r;
   try { r = await w.c.acquire({ locator: url }, { cls: "member", member: true, sessMember: "m1", storeName: "bio" }); }
   finally { net.restore(); }
@@ -265,7 +270,10 @@ test("R88 (T47; N969): through op=heldcaptures it is the query's state, by the c
   assert.ok(!bogus.ok);
   assert.equal(bogus.reason, "REQUIRED_ARGUMENT_MISSING");
   /* the listed id is what heldrestore takes */
-  const back = ops(c, "heldrestore", "viewer=member:m1&by=member:m1", { ids: ids(r), reason: "now we read it" }).heldrestore();
+  /** @type {JsonValue[]} */
+  const listed = [];
+  for (const id of ids(r)) listed.push(id);
+  const back = ops(c, "heldrestore", "viewer=member:m1&by=member:m1", { ids: listed, reason: "now we read it" }).heldrestore();
   assert.equal(back.ok, true);
   assert.deepEqual(ids(await ops(c, "heldcaptures", "viewer=member:m1&state=set_aside").heldcaptures()), []);
 });
@@ -323,7 +331,7 @@ test("R89 (T47; N971): INFORMATION_GRAMMAR is exported and frozen, {ids: [\"C-2.
   const judge = async (grammars) => (await checkBundle({ folderName: "INFO-2026-0001-enums", files: new Map([["bundle.md", md]]),
     elidedPaths: new Set(), sha256: hex, resolveTarget: () => false, releaseRegistry: null, publishedRegistry: null,
     publishedCaseRegistry: null, earnedRegistry: null }, { grammars })).findings;
-  const outside = await judge([{ module: "capture", ...INFORMATION_GRAMMAR }]);
+  const outside = await judge([{ module: "capture", ids: INFORMATION_GRAMMAR.ids, arm: INFORMATION_GRAMMAR.arm }]);
   const inside = await judge(record.grammars());
   assert.deepEqual(outside.filter((x) => x.check === "C-2.7").map((x) => x.message),
                    ["criticality 'vital' is not one of: crucial, supporting", "source_status 'gone' is not one of: unchanged, modified, removed"]);

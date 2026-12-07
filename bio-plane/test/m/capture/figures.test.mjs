@@ -20,6 +20,8 @@ function world() {
   c.migrate();
   return { ctx, record, c, s: ctx.storage };
 }
+/** @import { Hid } from "../../../src/record-core/index.mjs" */
+/** @type {Hid} */
 const hidAll = { sql: "(SELECT bundle_id FROM bundles)", args: [] };
 
 test("R75: captureOf registers taskQueue and sourceReachability with record-core's registerCounts once per storage, each counting every row of its table whatever the caller may not see", async () => {
