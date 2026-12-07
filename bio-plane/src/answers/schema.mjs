@@ -47,6 +47,14 @@ CREATE TABLE IF NOT EXISTS standing_runs (
 CREATE INDEX IF NOT EXISTS standing_runs_author ON standing_runs(author, new_found, seq);
 `;
 
+/**
+ * A table's declaration as record-core's `declareTable` takes it (R23).
+ * @typedef {{readonly name: string, readonly keys: readonly string[], readonly purge: string, readonly expunge: string,
+ *   readonly derive: string, readonly version_chain: boolean, readonly export: string, readonly sight: string}} AnswersTable
+ */
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+
+/** @param {string} name @param {{export: string, sight: string}} extra @returns {AnswersTable} */
 const cls = (name, extra) => Object.freeze({ name, keys: [], purge: "clear", expunge: "none", derive: "stored",
   version_chain: false, ...extra });
 
@@ -59,6 +67,7 @@ export const ANSWERS_TABLES = Object.freeze([
 
 /** Creates the tables where absent, and adds a column a store made before it lacks (R28's `find_json`, T35; R34's
  *  `ends_changes_json`, T45: each earlier end date with who changed it and when). Idempotent. */
+/** @param {SqlHandle} sql @returns {void} */
 export function migrateAnswers(sql) {
   for (const s of ANSWERS_SCHEMA.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);
   const cols = [...sql.exec(`PRAGMA table_info(standing_questions)`)].map((c) => c.name);
