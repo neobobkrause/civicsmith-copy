@@ -52,7 +52,7 @@ export function sqlOver(db) {
 }
 
 export const SEAL = "test-seal-secret-0123456789";
-/** R13: `words.json`'s sentences, by key, read from the file itself. @type {{[key: string]: string}} */
+/** R13: `words.json`'s sentences, by key, read from the file itself. */
 export const WORDS = Object.fromEntries((/** @type {{words: {key: string, en: string}[]}} */ (JSON.parse(readFileSync(new URL(
   "../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")))).words.map((w) => [w.key, w.en]));
 
