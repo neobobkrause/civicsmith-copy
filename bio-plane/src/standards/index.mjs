@@ -167,6 +167,27 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
  * @property {string} at
  * @property {Withdrawn | null} withdrawn
  */
+/** @import { NoSuchProjectRefusal, ExistenceRefusal } from '../membership/index.mjs' */
+/** What R56 answers for a project the viewer does not see whole: membership's R78 or R77 refusal.
+ *  @typedef {NoSuchProjectRefusal<string | null> | ExistenceRefusal<string>} ProjectRefused */
+/** One row of this module's own `standard_proposals` (R9, R56), as `SELECT *` reads it back.
+ *  @typedef {{proposal_id: string, cite: string, kind: string | null, issuer: string | null, text_json: string | null,
+ *             why: string, act: string | null, proposed_by: string, proposed_at: string, project: string | null}} ProposalRow */
+/** What became of a proposal (R10, R54): the standard it was adopted as, by whom and when. @typedef {{standard: string, by: string, at: string}} ProposalAdoption */
+/** A proposal as read back (R9): its fields, R9's label and its adoption.
+ *  @typedef {ProposalLabel<string> & {id: string, cite: string, kind: string | null, issuer: string | null, text: string[],
+ *            why: string, act: string | null, project: string | null, at: string, adoption: ProposalAdoption | null}} ProposalAnswer */
+/** One proposal `proposalsFor` lists (R57).
+ *  @typedef {{id: string, cite: string, kind: string | null, issuer: string | null, why: string, label: ProposalLabel<string>,
+ *             project: string | null, proposed_by: string, proposed_at: string, has_text: boolean,
+ *             adoption: ProposalAdoption | null, standard: false, says: string}} ProposalItem */
+/** A profile's `standard_sources` entry a citation matched, as R3 names it among those that disagree.
+ *  @typedef {{profile: string | undefined, source: string, kind: string, issuer: string, level: string | null, basis: string}} SourceMatch */
+/** R3's answer (`sourceOf`): where a citation comes from, matched to one source, or undetermined saying why.
+ *  @typedef {{state: "undetermined", why: string | null, disagreeing?: SourceMatch[]}
+ *   | {state: "matched", source: string, kind: string, issuer: string, level: string, level_why?: string,
+ *      profile: string | undefined, basis: string,
+ *      differs?: Array<{field: "kind" | "issuer", declared: string, source: string, says: string}>}} SourceAnswer */
 /** `forceDeclare`'s and `forceConfirm`'s answer (R35). @typedef {Refused | {ok: true, force: ForceAnswer}} ForceDeclared */
 
 /** An object, read member by member. @typedef {{readonly [member: string]: unknown}} Obj */
@@ -584,6 +605,7 @@ export class Standards {
   }
 
   /** The module's tables (R14), created at construction (R16); kept, idempotent, for a caller that still calls it. */
+  /** @returns {void} */
   migrate() { migrateStandards(this.sql); }
 
   /* ===================================================================== *
@@ -605,9 +627,9 @@ export class Standards {
    *  the source; entries of different profiles that match and disagree are a fact the profiles withhold between them
    *  (jurisdictions R15: nothing chooses between profiles that disagree), so the answer is undetermined. A declared
    *  kind or issuer that differs from the match's is stated beside it, never corrected. Never throws.
-   *  @param {unknown} cite @param {Obj} [declared] */
+   *  @param {unknown} cite @param {Obj} [declared] @returns {SourceAnswer} */
   sourceOf(cite, declared = {}) {
-    /** @param {string | null} why
+    /** @returns {SourceAnswer} @param {string | null} why
      *  @param {{disagreeing: Array<{profile: string | undefined, source: string, kind: string, issuer: string, level: string | null, basis: string}>}} [extra] */
     const undetermined = (why, extra) => ({ state: "undetermined", why, ...(extra || {}) });
     const { view, why } = this.#view();
@@ -647,14 +669,14 @@ export class Standards {
 
   /** R11: a standard is written only by this module's R1 and R10, as a creation; every other promotion of one (a raw
    *  promotion, a revision) is refused. A replay (a restore of the record's own history) is admitted. */
-  /** @param {StepContext} c */
+  /** @param {StepContext} c @returns {Refused | null} */
   check(c) {
     const headType = c.head ? normalizeType(c.head.type) : null;
     if (c.promotedType !== STANDARD && headType !== STANDARD) return null;
     return this.#checkStandard(c);
   }
 
-  /** @param {StepContext} c */
+  /** @param {StepContext} c @returns {Refused | null} */
   #checkStandard(c) {
     if (c.replay || (c.creation && this.#writing !== null && c.bundleId === this.#writing)) return null;
     /* DEC-49 REGION is-standard-written-here */
@@ -819,12 +841,13 @@ export class Standards {
   /** R53 (`membership` R125's form): the one check a later module (`actions`) registers once at start, answering whether
    *  a capture is the group's own sending: `fn({captureSha})` → true or false. The slot takes one registration whoever
    *  makes it, so its refusals are `membership.listenerRefusal`'s (its R81), naming the holder. */
-  /** @param {unknown} module @param {unknown} fn */
+  /** @param {unknown} module @param {unknown} fn
+   *  @returns {ListenerRefused | {ok: true, module: string}} */
   registerOwnSendingCheck(module, fn) {
     const refused = listenerRefusal(this.#ownSending, module, fn);
     if (refused) return refused;
     this.#ownSending = { module, fn };
-    return { ok: OK, module };
+    return { ok: OK, module: String(module) };   // a name: membership's R81 refused any other above
   }
 
   /* R52: whether a capture is a member's authored observation (`provenance` R28: the register entry its testimony path
@@ -2073,7 +2096,7 @@ export class Standards {
 
   /** R34: true only for a standard held `text` that the viewer may read; a later module that judges an act against a
    *  standard asks this first. Writes nothing and never throws. */
-  /** @param {unknown} id @param {unknown} [viewer] */
+  /** @param {unknown} id @param {unknown} [viewer] @returns {boolean} */
   isMeasure(id, viewer = null) {
     try {
       const row = this.#row(str(id));
@@ -2871,7 +2894,9 @@ export class Standards {
    * ===================================================================== */
 
   /** R9: a proposal, stored apart from standards and labelled with who proposed it and whether it is machine work. */
-  /** @param {Obj} [args] */
+  /** @param {Obj} [args]
+   *  @returns {Refused | ProjectRefused
+   *    | {ok: true, proposal: ProposalAnswer, standard: false, says: string, text_held?: false}} */
   standardPropose(args = {}) {
     const a = isObj(args) ? args : {};
     /* R56: the project, asked before any other check (membership's terms: sight first), by the proposer's viewer */
@@ -2913,24 +2938,24 @@ export class Standards {
       this.sql.exec(`INSERT INTO standard_proposals (proposal_id, cite, kind, issuer, text_json, why, act, proposed_by,
                        proposed_at, project) VALUES (?,?,?,?,?,?,?,?,?,?)`,
                     id, cite, kind, issuer, JSON.stringify(texts), why, act === null ? null : act.trim(), who, at, project);
-      return { ok: OK, proposal: this.#proposalAnswer(this.#proposal(id)), standard: false,
+      return { ok: OK, proposal: this.#proposalAnswer(/** @type {ProposalRow} the row just written */ (this.#proposal(id))), standard: false,
                says: PROPOSAL_SAYS
                    + (texts.length ? "" : localize("standards.index.proposal_stored_no_text", " It is stored with no captured text, and cannot be adopted until a member names the captured passages that hold the standard's words (R9).")),
                ...(texts.length ? {} : { text_held: false }) };
     });
   }
 
-  /** @param {unknown} id */
+  /** @param {unknown} id @returns {ProposalRow | null | undefined} */
   #proposal(id) {
-    return typeof id === "string" && id ? this.#one(`SELECT * FROM standard_proposals WHERE proposal_id=?`, id) : null;
+    return typeof id === "string" && id ? /** @type {ProposalRow | null | undefined} */ (this.#one(`SELECT * FROM standard_proposals WHERE proposal_id=?`, id)) : null;
   }
 
-  /** @param {unknown} p */
+  /** @param {ProposalRow} p @returns {ProposalAnswer} */
   #proposalAnswer(p) {
-    const adopted = this.#one(`SELECT standard_id, adopted_by, adopted_at FROM standard_adoptions WHERE proposal_id=?`,
-                              p.proposal_id);
+    const adopted = /** @type {{standard_id: string, adopted_by: string, adopted_at: string} | null | undefined} */ (this.#one(`SELECT standard_id, adopted_by, adopted_at FROM standard_adoptions WHERE proposal_id=?`,
+                              p.proposal_id));
     return { id: p.proposal_id, cite: p.cite, kind: p.kind ?? null, issuer: p.issuer ?? null,
-             text: safeJson(p.text_json) || [], why: p.why, act: p.act ?? null, project: p.project ?? null, at: p.proposed_at,
+             text: /** @type {string[] | null} */ (safeJson(p.text_json)) || [], why: p.why, act: p.act ?? null, project: p.project ?? null, at: p.proposed_at,
              ...proposalLabel(p.proposed_by, STANDARD),
              adoption: adopted ? { standard: adopted.standard_id, by: adopted.adopted_by, at: adopted.adopted_at } : null };
   }
@@ -2940,7 +2965,9 @@ export class Standards {
    *  no proposal, one asked by a viewer the record admits to nothing, and one adopted as a standard the viewer may not
    *  read (R37) are answered alike, through R10's `STANDARD_NO_SUCH_PROPOSAL` (the bare `NO_SUCH_PROPOSAL` is `intent`'s,
    *  for another condition: one code, one condition), with nothing read beyond it. Writes nothing and never throws. */
-  /** @param {{proposal?: unknown, viewer?: unknown}} [args] */
+  /** @param {{proposal?: unknown, viewer?: unknown}} [args]
+   *  @returns {Refused | {ok: true, proposal: {id: string, kind: string | null, project: string | null,
+   *                                            adoption: ProposalAdoption | null}}} */
   standardProposalRead({ proposal = null, viewer = null } = {}) {
     try {
       const p = typeof proposal === "string" && proposal.trim() ? this.#proposal(proposal.trim()) : null;
@@ -2959,7 +2986,7 @@ export class Standards {
      the refusal membership answers a read naming that project's id: `PROJECT_SEEN_NOT_A_PARTICIPANT` at existence
      (membership R77, minted there), and at none, or for an id naming no project, as a project that does not exist
      (membership R78). A viewer never named sees nothing (fail closed). */
-  /** @param {unknown} project @param {unknown} viewer */
+  /** @param {unknown} project @param {unknown} viewer @returns {ProjectRefused | null} */
   #projectUnseen(project, viewer) {
     const id = typeof project === "string" ? project.trim() : "";
     if (!id || viewer === null || viewer === undefined) return noSuchProject(id || null);
@@ -2976,30 +3003,38 @@ export class Standards {
    *  what became of it (R54's adoption). `state` `open` (the default), `adopted` or `all`. A viewer below full sight of
    *  the project is answered as R56 refuses, nothing listed or counted. An adoption whose standard the viewer may not
    *  read (R37) is answered as R54 answers it, and that proposal is listed only as open. Writes nothing, never throws. */
-  /** @param {{project?: unknown, state?: unknown, after?: unknown, limit?: unknown, viewer?: unknown}} [args] */
+  /** @param {{project?: unknown, state?: unknown, after?: unknown, limit?: unknown, viewer?: unknown}} [args]
+   *  @returns {ArgumentRefused | ProjectRefused
+   *    | {ok: true, project: string, state: string, items: ProposalItem[], count: number, limit: number, truncated: boolean,
+   *       cursor: string | null}
+   *    | {ok: true, project: string | null, items: ProposalItem[], count: 0, truncated: false, cursor: null,
+   *       undetermined: {why: string}}} */
   proposalsFor({ project = null, state = null, after = null, limit = null, viewer = null } = {}) {
     try {
       const st = state == null || state === "" ? "open" : state;
-      if (!PROPOSAL_STATES.includes(st)) return refuseProposalsArgument("state", PROPOSAL_STATES.join(", "), st);
+      if (typeof st !== "string" || !PROPOSAL_STATES.includes(st)) return refuseProposalsArgument("state", PROPOSAL_STATES.join(", "), st);
       const unseen = this.#projectUnseen(project, viewer);
       if (unseen) return unseen;
-      const pid = project.trim();
+      const pid = String(project).trim();   // a string: R56 refused any other above
       const n = Number.isInteger(Number(limit)) && limit !== null && limit !== ""
         ? Math.min(PAGE_MAX, Math.max(1, Number(limit))) : PROPOSALS_LIMIT_DEFAULT;
+      /** @type {{proposal_id: string, proposed_at: string} | null | undefined} */
       let cursor = null;
       if (after != null && after !== "") {
         cursor = typeof after === "string"
-          ? this.#one(`SELECT proposal_id, proposed_at FROM standard_proposals WHERE proposal_id=? AND project=?`, after.trim(), pid)
+          ? /** @type {{proposal_id: string, proposed_at: string} | null | undefined} */ (this.#one(`SELECT proposal_id, proposed_at FROM standard_proposals WHERE proposal_id=? AND project=?`, after.trim(), pid))
           : null;
         if (!cursor) return refuseProposalsArgument("after", "the id of a proposal this read listed for the project", after);
       }
+      /** @type {Array<{p: ProposalRow, adoption: ProposalAdoption | null}>} */
       const kept = [];
+      /** @type {{proposal_id: string, proposed_at: string} | null | undefined} */
       let from = cursor;
       for (;;) {
-        const page = this.#rows(`SELECT * FROM standard_proposals WHERE project=?
+        const page = /** @type {ProposalRow[]} */ (this.#rows(`SELECT * FROM standard_proposals WHERE project=?
                                    ${from ? "AND (proposed_at < ? OR (proposed_at = ? AND proposal_id < ?))" : ""}
                                  ORDER BY proposed_at DESC, proposal_id DESC LIMIT ?`,
-                                pid, ...(from ? [from.proposed_at, from.proposed_at, from.proposal_id] : []), n + 1);
+                                pid, ...(from ? [from.proposed_at, from.proposed_at, from.proposal_id] : []), n + 1));
         for (const p of page) {
           const a = this.#proposalAnswer(p).adoption;
           /* R37, R54: an adoption the viewer may not read is not answered, and the proposal counts only as open */
@@ -3012,10 +3047,10 @@ export class Standards {
         from = page[page.length - 1];
       }
       const truncated = kept.length > n;
-      const items = kept.slice(0, n).map(({ p, adoption }) => {
+      const items = kept.slice(0, n).map(/** @returns {ProposalItem} */ ({ p, adoption }) => {
         const label = proposalLabel(p.proposed_by, STANDARD);
         return { id: p.proposal_id, cite: p.cite, kind: p.kind ?? null, issuer: p.issuer ?? null, why: p.why, label,
-                 project: p.project, proposed_by: p.proposed_by, proposed_at: p.proposed_at, has_text: (safeJson(p.text_json) || []).length > 0,
+                 project: p.project, proposed_by: p.proposed_by, proposed_at: p.proposed_at, has_text: (/** @type {string[] | null} */ (safeJson(p.text_json)) || []).length > 0,
                  adoption, standard: false, says: PROPOSAL_SAYS };
       });
       return { ok: OK, project: pid, state: st, items, count: items.length, limit: n, truncated,
