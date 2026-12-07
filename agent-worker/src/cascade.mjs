@@ -21,31 +21,74 @@
 import { PUBLISHED_TOKEN_HASHES, sha256hex } from "../../bio-plane/src/tokens.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 
+/** A level an account arrives at (R32, R71). @typedef {"project" | "member" | "group"} Level */
+/** A kind of account `agent-model` takes (its R2). @typedef {"apikey" | "signin"} Kind */
+/** A value as it arrived, its fields not yet judged. @typedef {{[field: string]: unknown}} Arrived */
+/** One level judged, and its state (R32). @typedef {{level: Level, state: string}} LevelJudged */
+/**
+ * R32: the arrived account, available at its level; it carries no secret.
+ * @typedef {Object} CascadeAvailable
+ * @property {true} available
+ * @property {Level} level
+ * @property {Kind} kind
+ * @property {string | null} member the member whose act it serves
+ * @property {string} [project] at the project level only (R71)
+ * @property {LevelJudged[]} levels
+ */
+/**
+ * R32: no usable account arrived; it carries no secret.
+ * @typedef {Object} CascadeUnavailable
+ * @property {false} available
+ * @property {"NO_ACCOUNT"} reason
+ * @property {Level} level
+ * @property {LevelJudged[]} levels
+ * @property {string} detail
+ */
+/** @typedef {CascadeAvailable | CascadeUnavailable} CascadeStatus */
+/** R33: the reference in `agent-model`'s terms, for the one call it serves.
+ *  @typedef {{kind: "apikey", key: string} | {kind: "signin", member: string, secret: string}} Reference */
+/** R33. @typedef {{level: Level, reference: Reference}} CascadeToken */
+
 /** The levels an account arrives at (R32, R71; `credentials` R35, R56), in the order `credentials`' cascade tries them:
  *  a project's account, the member's own, the group's API key. Nothing else may restate them. */
+/** @type {readonly Level[]} */
 export const CASCADE_ORDER = Object.freeze(["project", "member", "group"]);
 /** The kinds `agent-model` takes (its R2): an API key, or (T38; N785, K2200) the member's own sign-in, which since T47
  *  carries its `secret`, the token `credentials` holds for that member (R82; K3060 D10; `agent-model` R16).
  *  `subscription` is retired (`credentials` R22). */
+/** @type {readonly Kind[]} */
 export const ACCOUNT_KINDS = Object.freeze(["apikey", "signin"]);
 /** The kinds each level holds: the group's account is an API key only (`credentials` R33; `agent-model` R11); a
  *  project's is an API key or its one member's own sign-in (`credentials` R54; R71). */
-export const LEVEL_KINDS = Object.freeze({ project: ACCOUNT_KINDS, member: ACCOUNT_KINDS, group: Object.freeze(["apikey"]) });
+/** @type {readonly Kind[]} */
+const GROUP_KINDS = Object.freeze(["apikey"]);
+/** @type {Readonly<{project: readonly Kind[], member: readonly Kind[], group: readonly Kind[]}>} */
+export const LEVEL_KINDS = Object.freeze({ project: ACCOUNT_KINDS, member: ACCOUNT_KINDS, group: GROUP_KINDS });
 
 /** The stated reasons. A caller renders these; it never invents one. */
+/** @type {"NO_ACCOUNT"} */
 export const CASCADE_NO_ACCOUNT = "NO_ACCOUNT";
 export const LEVEL_UNSET = "unset";
 export const LEVEL_REVOKED = "revoked_by_publication";
 export const LEVEL_AVAILABLE = "available";
 
+/** @param {unknown} a @returns {a is Arrived} */
 const isObject = (a) => a !== null && typeof a === "object" && !Array.isArray(a);
+/** @param {unknown} v @returns {v is Level} */
+const isLevel = (v) => CASCADE_ORDER.some((l) => l === v);
+/** @param {unknown} v @returns {v is Kind} */
+const isKind = (v) => ACCOUNT_KINDS.some((k) => k === v);
+/** @param {unknown} account @returns {string} */
 const secretOf = (account) => (isObject(account) && typeof account.secret === "string" ? account.secret : "");
+/** @param {unknown} account @returns {string} */
 const memberOf = (account) => (isObject(account) && typeof account.member === "string" ? account.member : "");
 /** R71: the project a project's account belongs to, an id carried beside it, never a secret. */
+/** @param {unknown} account @returns {string} */
 const projectOf = (account) => (isObject(account) && typeof account.project === "string" ? account.project : "");
 /** The level an account arrived at: its own `level` when it is one of R32's, else `member` (the level judged when
  *  none, or none usable, arrived; R6 refuses an unknown level before this is asked). */
-const levelOf = (account) => (isObject(account) && CASCADE_ORDER.includes(account.level) ? account.level : "member");
+/** @param {unknown} account @returns {Level} */
+const levelOf = (account) => (isObject(account) && isLevel(account.level) ? account.level : "member");
 
 /** R32 — the arrived account's state at its level: `unset` (no account at a level R32 judges, no non-empty secret, or a
  *  kind its level does not hold), `revoked_by_publication` (its SHA-256 is published in this repository) or
@@ -53,9 +96,11 @@ const levelOf = (account) => (isObject(account) && CASCADE_ORDER.includes(accoun
  *  `available` exactly when its `member` is a non-empty string, the member whose own sign-in serves the act, and (T47,
  *  R82) its `secret`, the held token, is non-empty and unpublished; `unset` otherwise. A project's account naming no
  *  project is `unset` (R71). */
+/** @param {unknown} account @returns {Promise<string>} */
 async function levelState(account) {
-  if (!isObject(account) || !CASCADE_ORDER.includes(account.level)) return LEVEL_UNSET;
-  if (!LEVEL_KINDS[account.level].includes(account.kind)) return LEVEL_UNSET;
+  if (!isObject(account) || !isLevel(account.level)) return LEVEL_UNSET;
+  const kind = account.kind;
+  if (!LEVEL_KINDS[account.level].some((k) => k === kind)) return LEVEL_UNSET;
   if (account.level === "project" && !projectOf(account)) return LEVEL_UNSET;
   if (account.kind === "signin" && !memberOf(account)) return LEVEL_UNSET;
   const v = secretOf(account);
@@ -69,12 +114,16 @@ async function levelState(account) {
  * level, R71) or `{available: false, reason: "NO_ACCOUNT", level, levels, detail}`, `level` the account's own (`member`
  * when none arrived). `account` is `{kind, level, secret, member, project?, suggestions?}` as the plane sends it (R6);
  * `member` is the member whose act it serves, at every level.
+ * @param {unknown} account as it arrived: any value, judged here
+ * @returns {Promise<CascadeStatus>}
  */
 export async function resolveClaudeCascade(account) {
   const level = levelOf(account);
   const state = await levelState(account);
+  /** @type {LevelJudged[]} */
   const levels = [{ level, state }];
-  if (state === LEVEL_AVAILABLE)
+  /* Available only past levelState's checks: an object at a level of R32's, of a kind its level holds. */
+  if (state === LEVEL_AVAILABLE && isObject(account) && isKind(account.kind))
     return { available: true, level, kind: account.kind,
              member: typeof account.member === "string" ? account.member : null,
              ...(level === "project" ? { project: projectOf(account) } : {}), levels };
@@ -101,11 +150,13 @@ export async function resolveClaudeCascade(account) {
  * the one call it serves; never logged, echoed or kept by any state of this module (R36). A project's sign-in is that
  * one member's own and becomes exactly the member's own reference; no reference names the project (R71;
  * `agent-runner` R2).
+ * @param {unknown} account as it arrived (R6)
+ * @returns {Promise<CascadeToken | null>}
  */
 export async function cascadeToken(account) {
   const st = await resolveClaudeCascade(account);
   if (!st.available) return null;
   return { level: st.level,
-           reference: account.kind === "signin" ? { kind: "signin", member: memberOf(account), secret: secretOf(account) }
+           reference: st.kind === "signin" ? { kind: "signin", member: memberOf(account), secret: secretOf(account) }
                                                 : { kind: "apikey", key: secretOf(account) } };
 }
