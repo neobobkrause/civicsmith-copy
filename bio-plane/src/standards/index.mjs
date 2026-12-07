@@ -1812,7 +1812,9 @@ export class Standards {
   /** R8: the standards the filters admit, in id order, at most `PAGE_MAX` per page; with `at`, each with R7's answer
    *  and the ones not in force left out. The stated period filters in SQL (a superset: a stated bound that excludes
    *  the date excludes it in R7 too), then R7 (with its relations and event bounds) is asked of each row, reading on
-   *  until the page and the row past it are found, so the page and its cut are exact. */
+   *  until the page and the row past it are found, so the page and its cut are exact.
+   *  @param {{at?: string | null, kind?: string | null, source?: string | null, cite?: string | null,
+   *    family?: string | null, after?: string | null, limit?: number | string | null, viewer?: string | null}} [a] */
   standardsIn({ at = null, kind = null, source = null, cite = null, family = null, after = null, limit = null,
                 viewer = null } = {}) {
     const date = at == null || at === "" ? null : at;
