@@ -301,15 +301,11 @@ export function supersededByOf(row) {
 /** R45 (D-484 / C-33.40, N186): the one site at which the plane says a thing the record would stand behind rests on
  *  nothing; `basis-versions` answers through it too. `extra` adds the caller's fields and never replaces these. */
 /**
- * @typedef {Object} NoBasisRefusal
- * @property {false} ok
- * @property {"NO_BASIS"} reason
- * @property {"NO_BASIS"} code
- * @property {string} check
- * @property {string} translation
- * @property {unknown} detail
+ * The refusal, with the caller's `extra` fields (an object's own, any other value adding none) beside its own.
+ * @typedef {{ ok: false, reason: "NO_BASIS", code: "NO_BASIS", check: string, translation: string, detail: unknown,
+ *   readonly [field: string]: unknown }} NoBasisRefusal
  */
-/** @param {unknown} detail @param {object} [extra] the caller's fields, beside these @returns {NoBasisRefusal} */
+/** @param {unknown} [detail] @param {unknown} [extra] the caller's fields, beside these @returns {NoBasisRefusal} */
 export function actNoBasis(detail, extra = {}) {
   /* DEC-49 REGION is-act-no-basis */
   const row = SHARED_ACT_CHECKS.NO_BASIS;
@@ -340,7 +336,7 @@ export function actNoBasis(detail, extra = {}) {
  * @property {false | null} in_force
  * @property {string} detail
  */
-/** @param {BiasNotInForceArgs} [args] @returns {BiasNotInForce} */
+/** @param {BiasNotInForceArgs | null} [args] @returns {BiasNotInForce} */
 export function biasNotInForce(args = {}) {
   const { statement = null, where = null, inForce = false, scope = null } = args && typeof args === "object" ? args : {};
   /* DEC-49 REGION is-bias-application-in-force */
@@ -363,15 +359,11 @@ export function biasNotInForce(args = {}) {
  *  not known and the act is refused (fail closed). `basis-versions` R49 answers through it. `extra` adds the caller's
  *  fields and never replaces these. Pure; never throws. */
 /**
- * @typedef {Object} MachinePassageUnchecked
- * @property {false} ok
- * @property {"MACHINE_PASSAGE_UNCHECKED"} reason
- * @property {"MACHINE_PASSAGE_UNCHECKED"} code
- * @property {string} check
- * @property {string} translation
- * @property {string} detail
+ * The refusal, with the caller's `extra` fields (an object's own, any other value adding none) beside its own.
+ * @typedef {{ ok: false, reason: "MACHINE_PASSAGE_UNCHECKED", code: "MACHINE_PASSAGE_UNCHECKED", check: string,
+ *   translation: string, detail: string, readonly [field: string]: unknown }} MachinePassageUnchecked
  */
-/** @param {unknown} detail @param {object} [extra] the caller's fields, beside these @returns {MachinePassageUnchecked} */
+/** @param {unknown} [detail] @param {unknown} [extra] the caller's fields, beside these @returns {MachinePassageUnchecked} */
 export function machinePassageUnchecked(detail, extra = {}) {
   /* DEC-49 REGION is-machine-passage-checked */
   const row = INQUIRY_PASSAGE_CHECKS.MACHINE_PASSAGE_UNCHECKED;
@@ -390,15 +382,11 @@ export function machinePassageUnchecked(detail, extra = {}) {
  *  caller's fields and never replaces these. The code has no catalogue row, so no check or translation travels with it.
  *  Pure; never throws. */
 /**
- * @typedef {Object} DividedCannotRestructure
- * @property {false} ok
- * @property {"DIVIDED_CANNOT_RESTRUCTURE"} reason
- * @property {"DIVIDED_CANNOT_RESTRUCTURE"} code
- * @property {string | null} target
- * @property {"divided"} from
- * @property {string} detail
+ * The refusal, with the caller's `extra` fields (a non-list object's own, any other value adding none) beside its own.
+ * @typedef {{ ok: false, reason: "DIVIDED_CANNOT_RESTRUCTURE", code: "DIVIDED_CANNOT_RESTRUCTURE", target: string | null,
+ *   from: "divided", detail: string, readonly [field: string]: unknown }} DividedCannotRestructure
  */
-/** @param {unknown} detail @param {unknown} [extra] the caller's fields, beside these @returns {DividedCannotRestructure} */
+/** @param {unknown} [detail] @param {unknown} [extra] the caller's fields, beside these @returns {DividedCannotRestructure} */
 export function dividedCannotRestructure(detail, extra = {}) {
   const x = isObj(extra) && !Array.isArray(extra) ? extra : {};
   /* DEC-49 REGION is-divided-closed */
@@ -450,7 +438,7 @@ const wordsFold = (t) => (typeof t === "string" ? t.toLowerCase().normalize("NFC
  *  throws. */
 /** @typedef {{ entity_id: string, label: string | null }} NamedPerson */
 /** @typedef {{ text?: unknown, entities?: unknown, viewer?: unknown }} PersonArgs */
-/** @param {PersonArgs} [args] @returns {NamedPerson[]} */
+/** @param {PersonArgs | null} [args] @returns {NamedPerson[]} */
 export function personsInNoPublicRole(args = {}) {
   try {
     const { text = "", entities = [] } = isObj(args) ? args : {};
@@ -482,7 +470,7 @@ export function personsInNoPublicRole(args = {}) {
  * @property {NamedPerson[]} persons
  * @property {string} [viewer]
  */
-/** @param {PersonArgs} [args] @returns {PersonWarning | null} */
+/** @param {PersonArgs | null} [args] @returns {PersonWarning | null} */
 export function personWarning(args = {}) {
   const { text = "", entities = [], viewer = null } = isObj(args) ? args : {};
   const persons = personsInNoPublicRole({ text, entities });
@@ -605,6 +593,7 @@ const messageOf = (e) => (isObj(e) ? e.message : undefined);
  * @property {StrengthPair | StrengthPairAnswer | null} strength_after
  * @property {boolean} strength_after_recorded
  */
+/** R12 (REC-173): a creation admitted as a migration replay, as the projection answers it: the capture, the Drive promotion's key (null where none was named), and when it was recorded. @typedef {{ capture: string, promotion: string | null, at: string }} MigrationReplay */
 /** R21 (dispose): a dependent a deferral raised, as the listener answered it, with the member it was raised for (`target`). @typedef {{ target: string, readonly [member: string]: unknown }} RaisedDependent */
 
 /* ------------------------------------------------------------------ the module */
@@ -1119,7 +1108,7 @@ export class Inquiry {
      A leg with no application asks nothing; a malformed one is inquiry-grammar R18's to refuse, so only a statement that
      is a non-empty string is asked here. Public, so an act that records a leg asks the same check before it writes; the
      promotion asks it over the document's legs. Answers the findings (empty: every statement in force); never throws. */
-  /** @param {{ legs?: FrontValue[] | null, project?: unknown, viewer?: unknown }} [args] @returns {BiasNotInForce[]} */
+  /** @param {{ legs?: FrontValue, project?: unknown, viewer?: unknown }} [args] `legs` not a list: no leg @returns {BiasNotInForce[]} */
   biasAppliedFindings({ legs = [], project = null, viewer = null } = {}) {
     /** @type {BiasNotInForce[]} */
     const out = [];
@@ -1313,7 +1302,7 @@ export class Inquiry {
       }
     }
     /* REC-173: a creation admitted as a migration replay records its capture and promotion key, in its own transaction. */
-    /** @type {{ capture: string, promotion: string | null, at: string } | null} */
+    /** @type {MigrationReplay | null} */
     let migrated = null;
     const surfacing = typeof pkg.assistantPrincipal === "string" && pkg.assistantPrincipal.trim();
     const replayed = pkg.migrationReplay;
@@ -1406,7 +1395,7 @@ export class Inquiry {
    *  is responsible for or acts for; a government body it belongs to or sits on). An id the record does not hold, or not
    *  a person, is left out; a read that fails leaves what was found standing. Writes nothing; never throws. */
   /** @typedef {{ entity_id: string, kind: string, label: string, public_role: boolean, named: true }} PersonFact */
-  /** @param {{ text?: unknown, subject?: unknown, viewer?: unknown }} [args] @returns {PersonFact[]} */
+  /** @param {{ text?: unknown, subject?: unknown, viewer?: unknown } | number | null} [args] any value: a non-object is read as none @returns {PersonFact[]} */
   personFacts(args = {}) {
     const { text = "", subject = null, viewer = null } = isObj(args) ? args : {};
     /** @type {Set<string>} */
@@ -1604,7 +1593,7 @@ export class Inquiry {
    * @typedef {{ ok: false, reason: string, target?: unknown }} ReadRefusal
    * @typedef {{ ok: true, id: string, transitions: Transition[], projects?: unknown, projects_truncated?: true, projects_undetermined?: string }} StateHistory
    */
-  /** @param {string} id @param {unknown} [viewer] @returns {ReadRefusal | StateHistory} */
+  /** @param {string | null} [id] @param {unknown} [viewer] @returns {ReadRefusal | StateHistory} */
   stateHistory(id, viewer = undefined) {
     if (!id) return { ok: false, reason: "NO_ID" };
     if (viewer !== undefined && !this.membership.inSight(id, viewer)) return { ok: false, reason: "NO_SUCH_BUNDLE", target: id };
@@ -1879,7 +1868,7 @@ export class Inquiry {
    *   | ({ ok: true, question: string, zone: string | null, waits: QuestionWait[], document_waits: DocumentWaitEntry[] | null,
    *        history: DocumentAct[] | null, document_waits_why?: string } & ProjectsField)} QuestionWaits
    */
-  /** @param {{ question?: unknown, viewer?: unknown, asOf?: unknown }} [args] @returns {QuestionWaits} */
+  /** @param {{ question?: unknown, viewer?: unknown, asOf?: unknown } | null} [args] @returns {QuestionWaits} */
   questionWaits(args = {}) {
     const { question = null, viewer = null, asOf = null } = isObj(args) ? args : {};
     /** @type {QuestionWaits} */
@@ -2035,7 +2024,7 @@ export class Inquiry {
    * @typedef {{ ok: true, questions: Array<DocumentWait & ProjectsField> }
    *   | { ok: false, reason: "TOO_MANY_QUESTIONS", bound: number, asked: number, detail: string }} DocumentWaits
    */
-  /** @param {{ questions?: unknown, viewer?: unknown }} [args] @returns {DocumentWaits} */
+  /** @param {{ questions?: unknown, viewer?: unknown } | null} [args] @returns {DocumentWaits} */
   documentWaits(args = {}) {
     try {
       const { questions = null, viewer = null } = isObj(args) ? args : {};
@@ -3531,7 +3520,7 @@ export class Inquiry {
   /* R43: the inquiry's recorded subject, the column R12 writes from the document into this module's table (R40), or
      null; never throws. The bytes stay the authority: the write path and the gate read the document's own
      `subject_entity` (`earnedForDoc`), because at promote time the column has not been written yet. */
-  /** @param {string} bundleId @returns {string | null} */
+  /** @param {unknown} bundleId @returns {string | null} */
   subjectEntityOf(bundleId) {
     try {
       /** @type {{ inquiry_subject_entity: string | null } | null} */
