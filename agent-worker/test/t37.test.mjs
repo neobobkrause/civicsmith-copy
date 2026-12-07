@@ -287,7 +287,7 @@ section("R66, R35 · no plane call, no PLANE binding needed, only the REMOTE bin
   for (const step of Object.keys(ROUTES)) all.push(await signin({ member: MEMBER, step, code: step === "code" ? CODE : undefined }));
   t("R66: no step makes a plane call", all.map((r) => r.plane.length), [0, 0, 0, 0]);
   t("R66, R35: no step makes a fetch of its own (the model's, the web's, or any other)", all.flatMap((r) => r.fetched), []);
-  const noPlane = await signin({ member: MEMBER, step: "start" }, { env: { PLANE: undefined } });
+  const noPlane = await signin({ member: MEMBER, step: "start" }, { env: { PLANE: null } });
   t("R66: with no PLANE binding a step is still sent and answered", [noPlane.status, noPlane.runner.length], [200, 1]);
   t("R35, R109: the only binding /signin reads from env is REMOTE", [...new Set(all.flatMap((r) => r.keys))].sort(), ["REMOTE"]);
 }

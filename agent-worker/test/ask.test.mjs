@@ -239,7 +239,7 @@ section("R54 · refusals before any model call, each by its code, as plain JSON"
 {
   /** @type {[string, () => Promise<Drive>, number, string][]} */
   const cases = [
-    ["no PLANE binding (as R1)", () => drive("ask", { question: "q", grant: GRANT, account: ACCOUNT }, { env: { PLANE: undefined } }), 503, "PLANE_NOT_CONFIGURED"],
+    ["no PLANE binding (as R1)", () => drive("ask", { question: "q", grant: GRANT, account: ACCOUNT }, { env: { PLANE: null } }), 503, "PLANE_NOT_CONFIGURED"],
     ["a body that is not JSON (as R2)", () => drive("ask", "{{{"), 400, "BAD_BODY"],
     ["no question", () => ask({ question: "" }), 400, "BAD_QUESTION"],
     ["no grant", () => ask({ grant: undefined }), 401, "NO_GRANT"],

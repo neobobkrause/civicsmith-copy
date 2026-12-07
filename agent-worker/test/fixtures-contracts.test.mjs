@@ -47,7 +47,7 @@ async function call(path, body, model = async () => new Response("<html>", { sta
   try {
     const { REMOTE, CHECKS } = remoteBindings(ns);
     const res = await worker.fetch(new Request(`http://agent-worker/${path}`, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) }),
-      { PLANE: { fetch: async (u) => { planeCalls.push(String(u)); return planeRefusal(); } }, REMOTE, CHECKS });
+      { PLANE: { fetch: /** @param {unknown} u */ async (u) => { planeCalls.push(String(u)); return planeRefusal(); } }, REMOTE, CHECKS });
     return { status: res.status, body: await answerOf(res), planeCalls };
   } finally { mock.restoreAll(); }
 }
