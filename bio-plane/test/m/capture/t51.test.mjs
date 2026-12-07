@@ -148,7 +148,7 @@ test("R77 (T51; N1235): an upload's row names the uploader's stamp, the upload r
 function archiveWorld() {
   const f = fresh({ evidence: bucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
   for (const t of PROVENANCE_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").split(";")) if (t.trim()) f.s.db.exec(t);
-  const prov = acquisitionProvenance({ sql: f.s.sql });
+  const prov = acquisitionProvenance({ sql: { exec: f.rows } });
   f.c.provenance = prov;
   f.c.acquisition = acquisitionOf({ storage: f.s }, { record: f.core, provenance: prov, membership: { isAdministrator: () => false } });
   member(f.s, "m1");

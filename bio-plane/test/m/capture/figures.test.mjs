@@ -3,7 +3,7 @@
    builds them. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { storage, provenance, fresh, newKey, sshsign, signer, H } from "./fixture.mjs";
+import { storage, provenance, fresh, newKey, sshsign, signer, H, unreachedGovernor } from "./fixture.mjs";
 import { captureOf, Capture, captureAccountStatement } from "../../../src/capture/index.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
@@ -16,7 +16,7 @@ function world() {
   record.migrate();
   membershipOf(ctx, { record }).migrate();
   credentialsOf(ctx, { record }).migrate();
-  const c = captureOf(ctx, { record, governor: {}, provenance: provenance(ctx.storage) });
+  const c = captureOf(ctx, { record, governor: unreachedGovernor(), provenance: provenance(ctx.storage) });
   c.migrate();
   return { ctx, record, c, s: ctx.storage };
 }
@@ -53,7 +53,7 @@ test("R75: captureOf registers taskQueue and sourceReachability with record-core
 test("R75: a figure that cannot be read is null, never zero; counts writes nothing and never throws", () => {
   const { s, c, record } = world();
   s.sql.exec(`DROP TABLE source_reachability`);
-  const schema = () => s.sql.exec(`SELECT type, name, sql FROM sqlite_master ORDER BY name`).map((r) => ({ ...r }));
+  const schema = () => [...s.sql.exec(`SELECT type, name, sql FROM sqlite_master ORDER BY name`)].map((r) => ({ ...r }));
   const before = schema();
   assert.deepEqual(c.counts(), { taskQueue: 0, sourceReachability: null });
   assert.deepEqual(record.counts(), { taskQueue: 0, sourceReachability: null });
@@ -65,22 +65,22 @@ test("R75: a record on which another module already reports one of these figures
   const taken = { ctx: takenCtx, record: recordOf(takenCtx) };
   taken.record.migrate();
   assert.equal(taken.record.registerCounts("elsewhere", ["sourceReachability"], () => ({ sourceReachability: 7 })).ok, true);
-  assert.throws(() => captureOf(taken.ctx, { record: taken.record, governor: {}, provenance: provenance(taken.ctx.storage) }),
+  assert.throws(() => captureOf(taken.ctx, { record: taken.record, governor: unreachedGovernor(), provenance: provenance(taken.ctx.storage) }),
                 /refused its figures: COUNTS_DECLARED \(held by elsewhere\)/);
   const twiceCtx = { storage: storage() };
   const twice = { ctx: twiceCtx, record: recordOf(twiceCtx) };
   twice.record.migrate();
   assert.equal(twice.record.registerCounts("capture", ["other"], () => ({ other: 1 })).ok, true);
-  assert.throws(() => captureOf(twice.ctx, { record: twice.record, governor: {}, provenance: provenance(twice.ctx.storage) }),
+  assert.throws(() => captureOf(twice.ctx, { record: twice.record, governor: unreachedGovernor(), provenance: provenance(twice.ctx.storage) }),
                 /refused its figures: COUNTS_DECLARED \(held by capture\)/);
   const bare = { storage: storage() };
-  assert.ok(captureOf(bare, { record: { declarePurge() {}, transact: (fn) => fn() }, governor: {}, provenance: provenance(bare.storage) }));
+  assert.ok(captureOf(bare, { record: { declarePurge() {}, transact: (fn) => fn() }, governor: unreachedGovernor(), provenance: provenance(bare.storage) }));
 });
 
 test("R69 (credentials R11): with no credentials handed in, the account is verified against credentials' attesting keys on the instance's own storage", async () => {
   const f = fresh();
   /* a second Capture over the same storage, handed no credentials: it reaches credentialsOf on that storage */
-  const c = new Capture(f.s, { record: f.core, env: {}, governor: {}, provenance: provenance(f.s) });
+  const c = new Capture(f.s, { record: f.core, env: {}, governor: unreachedGovernor(), provenance: provenance(f.s) });
   const d = H("a1");
   c.recordCaptureActor({ captureSha: d, actor: "m1" });
   const key = await newKey();

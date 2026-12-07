@@ -285,7 +285,7 @@ const methodOf = (d) => {
 function archiveWorld() {
   const f = fresh({ evidence: multipartBucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
   for (const t of PROVENANCE_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").split(";")) if (t.trim()) f.s.db.exec(t);
-  const prov = acquisitionProvenance({ sql: f.s.sql });
+  const prov = acquisitionProvenance({ sql: { exec: f.rows } });
   f.c.provenance = prov;
   f.c.acquisition = acquisitionOf({ storage: f.s }, { record: f.core, provenance: prov, membership: { isAdministrator: () => false } });
   for (const m of ["m1", "m2"])

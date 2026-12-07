@@ -5,7 +5,7 @@
    that table's own shape, standing in for doorbell's migrate. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { storage, provenance, fresh, bucket, H } from "./fixture.mjs";
+import { storage, provenance, fresh, bucket, H, unreachedGovernor } from "./fixture.mjs";
 import { Capture, captureOf, captureOps } from "../../../src/capture/index.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
 
@@ -30,7 +30,7 @@ test("R87 (T44, N870): capture answers no source fingerprint: neither the instan
   const ctx = { storage: s };
   const record = recordOf(ctx, {});
   record.migrate();
-  const c = captureOf(ctx, { record, governor: {}, provenance: provenance(s), env: { KNOCK_FINGERPRINT_KEY: "bound" } });
+  const c = captureOf(ctx, { record, governor: unreachedGovernor(), provenance: provenance(s), env: { KNOCK_FINGERPRINT_KEY: "bound" } });
   c.migrate();
   assert.equal(fingerprintOf(c), undefined, "captureOf(ctx).sourceFingerprint is undefined");
   assert.equal("sourceFingerprint" in c, false);
@@ -85,5 +85,5 @@ test("R87 (T44, N870): capture's acts read and write no table of doorbell's, eve
   } finally { s.sql.exec = exec; }
   assert.ok(seen.length > 20, `capture's acts ran (${seen.length} statements)`);
   assert.deepEqual(seen.filter((q) => doorbells(q).length), [], "no statement names a doorbell table");
-  assert.deepEqual(s.sql.exec(`SELECT id, v FROM knock_key`).map((r) => ({ ...r })), [{ id: 1, v: "held" }], "knock_key untouched");
+  assert.deepEqual([...s.sql.exec(`SELECT id, v FROM knock_key`)].map((r) => ({ ...r })), [{ id: 1, v: "held" }], "knock_key untouched");
 });

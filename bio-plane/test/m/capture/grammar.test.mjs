@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { storage, provenance } from "./fixture.mjs";
+import { storage, provenance, unreachedGovernor } from "./fixture.mjs";
 import { captureOf, MONITOR_FREQ, INFORMATION_GRAMMAR, checkInformationExtension } from "../../../src/capture/index.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
@@ -160,7 +160,7 @@ test("R89 (C-2.7; record-core R67, K766): another module's grammar may claim C-2
   /** @param {() => unknown} fn */
   const transact = (fn) => fn();
   const stand = { declarePurge() {}, transact };
-  assert.ok(captureOf(bare, { record: stand, governor: {}, provenance: provenance(bare.storage) }));
+  assert.ok(captureOf(bare, { record: stand, governor: unreachedGovernor(), provenance: provenance(bare.storage) }));
 });
 
 test("R89 (C-2.7): with the grammar registered, record-grammar's checkBundle given record.grammars() (the gate's list) raises exactly C-2.7's findings for each case, in order, and every other finding is what it is without the grammar", async () => {
