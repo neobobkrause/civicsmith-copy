@@ -47,7 +47,13 @@ const mkNarrow = async () => {
 };
 /* the real question and project stand for the ones the call names */
 /** @param {Fields} fields @param {Env} env @returns {Fields} */
-const real = (fields, env) => ({ ...fields, ...("target" in fields ? { target: Q } : {}), ...("project" in fields ? { project: env.A } : {}) });
+const real = (fields, env) => {
+  /** @type {{[field: string]: unknown}} */
+  const out = { ...fields };
+  if ("target" in fields) out.target = Q;
+  if ("project" in fields) out.project = env.A;
+  return out;
+};
 
 /* a refusal names a field by its code (the table) or, as the default does, by the field as a whole word of its code or detail */
 /** @param {unknown} v @returns {string} */
@@ -68,7 +74,9 @@ const named = (codes, strict = false) => (answer, field) => {
 const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (given) => {
   const env = setup ? await setup() : await (mkVersions());
   const fields = adapt ? adapt(given, env) : given;
-  const q = new URLSearchParams({ op, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });
+  /** @type {string} */
+  const name = op;
+  const q = new URLSearchParams({ op: name, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });
   const url = new URL("http://x/?" + q);
   return invoke ? await invoke(url, fields, env, op) : await (basisVersionsOps(env.bv, url, fields)[op]());
 };
