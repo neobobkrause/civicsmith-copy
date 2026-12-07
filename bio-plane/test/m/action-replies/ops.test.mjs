@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { world, M, MACHINE, INQ, RFC, PROJ } from "./fixture.mjs";
 import { actionRepliesOps, actionRepliesOwns, ACTION_REPLY_CHECKS, ACTION_REPLIES_TABLES, bearingProposalLabel } from "../../../src/action-replies/index.mjs";
 
+/** @param {{[name: string]: string}} q the query's members @returns {URL} */
 const url = (q) => new URL(`https://x/?${new URLSearchParams(q)}`);
 
 test("R1 R2 the ops map holds exactly the four acts, each reading the control plane's stamps from the query", () => {
@@ -17,13 +18,13 @@ test("R1 R2 the ops map holds exactly the four acts, each reading the control pl
   assert.deepEqual(Object.keys(actionRepliesOps(w.r, url({}), {})).sort(), ["actionbearingpropose", "actionreplybearing", "actionreplyquoting", "arosefrom"]);
   /* a body's own author never wins over the stamp */
   const forged = actionRepliesOps(w.r, url({ target: RFC, ord: got, viewer: M }), { claims, author: M }).actionreplybearing();
-  assert.equal(forged.reason, "MACHINE_CANNOT_RECORD_BEARING");
+  assert.equal(forged.ok ? null : forged.reason, "MACHINE_CANNOT_RECORD_BEARING");
   assert.equal(actionRepliesOps(w.r, url({ target: RFC, ord: got, viewer: M, author: M }), { claims }).actionreplybearing().ok, true);
   const p = actionRepliesOps(w.r, url({ target: RFC, ord: got, viewer: MACHINE, proposer: MACHINE }), { claims }).actionbearingpropose();
-  assert.deepEqual([p.ok, p.proposal.state], [true, "machine_proposed"]);
+  assert.deepEqual([p.ok, p.ok ? p.proposal.state : null], [true, "machine_proposed"]);
   assert.equal(actionRepliesOps(w.r, url({ target: RFC, ord: got, viewer: M, author: M, project: PROJ }), {}).arosefrom().ok, true);
-  assert.equal(actionRepliesOps(w.r, url({ target: RFC, ord: got, viewer: M, author: M }), { arising: { project: PROJ } }).arosefrom().reason,
-    "AROSE_FROM_LINKED");
+  const linked = actionRepliesOps(w.r, url({ target: RFC, ord: got, viewer: M, author: M }), { arising: { project: PROJ } }).arosefrom();
+  assert.equal(linked.ok ? null : linked.reason, "AROSE_FROM_LINKED");
 });
 
 test("R4 the tables are this module's own; no place is named in its rows or its sentences", () => {
