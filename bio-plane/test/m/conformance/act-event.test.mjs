@@ -12,9 +12,9 @@ import { Conformance, CONFORMANCE_CHECKS, ACT_ROLES, PARTICIPANTS_SAY, NO_OFFICE
 import { migrateConformance } from "../../../src/conformance/schema.mjs";
 import { noSuchEvent } from "../../../src/events/index.mjs";
 
-/** An answer as the assertions below read it, member by member.
- *  @typedef {{ok?: unknown, reason?: unknown, code?: unknown, check?: unknown, translation?: unknown}} Answer */
-/** @param {Answer} r @param {string} code */
+/* `r` is left unstated: it takes determine's answer, which conformance leaves unstated until events states its own
+   (the conversion's ARCH rule). */
+/** @param {string} code */
 const refused = (r, code) => {
   assert.equal(r.ok, false, `expected ${code}, got ${JSON.stringify(r).slice(0, 300)}`);
   assert.equal(r.reason, code, JSON.stringify(r).slice(0, 300));
@@ -22,7 +22,9 @@ const refused = (r, code) => {
     assert.deepEqual([r.code, r.check, r.translation], [code, CONFORMANCE_CHECKS[code].check,
       CONFORMANCE_CHECKS[code].translation]);
 };
-/** `fn`'s answer, asserting it wrote nothing. @template T @param {{snapshot: () => unknown}} w @param {() => T} fn @returns {T} */
+/* `fn` and the answer are left unstated: they relay determine's and cureLink's answers, which conformance leaves
+   unstated or a union until their providers state their own (the conversion's ARCH rule). */
+/** `fn`'s answer, asserting it wrote nothing. @param {{snapshot: () => unknown}} w */
 const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
 /** A Conformance over the scene's modules with `events` replaced, for the arms the real sight rules do not reach in one
    group (events shows a member every event): it reads and refuses, and never writes a determination.

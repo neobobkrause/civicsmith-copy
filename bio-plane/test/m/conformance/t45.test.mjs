@@ -13,16 +13,18 @@ import { ACCEPTED_WORK_CHECKS } from "../../../src/accepted-work/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { caseCheckOfNoSuchCase } from "../case-check/fixtures.mjs";
 
-/** An answer as the assertions below read it, member by member.
- *  @typedef {{ok?: unknown, reason?: unknown, code?: unknown, check?: unknown, translation?: unknown}} Answer */
-/** @param {Answer} r @param {string} code */
+/* `r` is left unstated: it takes determine's answer, which conformance leaves unstated until events states its own
+   (the conversion's ARCH rule). */
+/** @param {string} code */
 const refused = (r, code) => {
   assert.equal(r.ok, false, `expected ${code}, got ${JSON.stringify(r).slice(0, 300)}`);
   assert.equal(r.reason, code, JSON.stringify(r).slice(0, 300));
   const row = CONFORMANCE_CHECKS[code] || ACCEPTED_WORK_CHECKS[code];
   if (row) assert.deepEqual([r.code, r.check, r.translation], [code, row.check, row.translation]);
 };
-/** `fn`'s answer, asserting it wrote nothing. @template T @param {{snapshot: () => unknown}} w @param {() => T} fn @returns {T} */
+/* `fn` and the answer are left unstated: they relay determine's and cureLink's answers, which conformance leaves
+   unstated or a union until their providers state their own (the conversion's ARCH rule). */
+/** `fn`'s answer, asserting it wrote nothing. @param {{snapshot: () => unknown}} w */
 const nothing = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "nothing written"); return r; };
 const IMP = "a".repeat(64);
 const H = "INQ-2026-0201-held";
