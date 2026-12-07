@@ -50,7 +50,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { RecordCore, Hid, JsonValue, OpsUrl } from "../record-core/index.mjs" */
 /** @import { ListenerRefused } from "../member-roster/index.mjs" */
 /** @import { ObservationLog } from "../observation-log/index.mjs" */
-/** @import { HostGovernor, GovernorEnv, GovernorOfOptions } from "../host-governor/index.mjs" */
+/** @import { HostGovernor } from "../host-governor/index.mjs" */
 /** @import { CaptureCredentials, FetchCredential } from "../capture-sources/credentials.mjs" */
 /** @import { Steps } from "../steps/index.mjs" */
 /** @import { Standards, Refused as StandardsRefused } from "../standards/index.mjs" */
@@ -291,8 +291,8 @@ import { word, localize } from "../setup-words/index.mjs";
  * @property {string} detail
  * @property {string} [check]
  * @property {string} [translation]
- * @property {boolean} [governed]
- * @property {string | null} [condition]
+ * @property {boolean | undefined} [governed]
+ * @property {string | null | undefined} [condition]
  */
 /**
  * The drain's conduct verdict that a request may be fetched (R14): the agent it carries, the attribution, and the sweep
@@ -426,9 +426,24 @@ import { word, localize } from "../setup-words/index.mjs";
  * @property {{state?: unknown} | null} [render]
  */
 /**
+ * R15, R16: what the drain hands `capture`'s arm: the row's own address, purpose, agent and render flag, and beside them
+ * the credential admitted for it (R41), the capture held of it (R39), the member's co-archive choice (R50) and the
+ * origin it is filed under with a sweep's scope (R38, R45).
+ * @typedef {Object} CaptureRequestFields
+ * @property {string} locator
+ * @property {string} purpose
+ * @property {string | null} agent
+ * @property {boolean} render
+ * @property {FetchCredential} [credential]
+ * @property {string | null} [heldSha]
+ * @property {boolean} [coArchive]
+ * @property {{kind?: string, matched_sweep: string | null, deeming_actor: string | null}} [origin]
+ * @property {string[] | undefined} [scope]
+ */
+/**
  * `capture`'s trusted in-process arm (K58) and its `captured-for` seam (its R83), as this module calls them.
  * @typedef {Object} CaptureArm
- * @property {(body: {}, opts: {cls: string, member: boolean, storeName: string, captureRequest: {readonly [field: string]: unknown}}) => Promise<{body?: CaptureArmBody | null, status?: unknown} | null | undefined>} acquire
+ * @property {(body: {}, opts: {cls: string, member: boolean, storeName: string, captureRequest: CaptureRequestFields}) => Promise<{body?: CaptureArmBody | null, status?: unknown} | null | undefined>} acquire
  * @property {(kind: string, module: string, read: (a: CapturedForArgs) => CapturedFor | null) => unknown} [registerReader]
  */
 /**
@@ -455,23 +470,24 @@ import { word, localize } from "../setup-words/index.mjs";
 /**
  * What `captureRequestsOf` and the class are handed (see the class). Each module's instance on this storage, or a
  * test's own.
- * @typedef {Object} CaptureRequestsDeps
- * @property {RecordCore} [record]
- * @property {ObservationLog} [observations]
- * @property {HostGovernor} [governor]
- * @property {CaptureArm} [capture]
- * @property {CaptureCredentials | null} [credentials]
- * @property {RunSight} [runs]
- * @property {CaptureRequestsEnv} [env]
- * @property {(() => unknown) | null} [now]
- * @property {string | (() => unknown) | null} [storeName]
- * @property {(() => unknown) | null} [configured]
- * @property {Promotion} [promotion]
- * @property {readonly string[] | null} [order]
- * @property {MemberAgents} [inquiry]
- * @property {Standards | (() => Standards)} [standards]
- * @property {Steps | (() => Steps) | null} [steps]
- * @property {WaitRegistry | null} [aiRuns]
+ * @typedef {{
+ *   readonly record?: RecordCore,
+ *   readonly observations?: ObservationLog,
+ *   readonly governor?: HostGovernor,
+ *   readonly capture?: CaptureArm,
+ *   readonly credentials?: CaptureCredentials | null,
+ *   readonly runs?: RunSight,
+ *   readonly env?: CaptureRequestsEnv,
+ *   readonly now?: (() => unknown) | null,
+ *   readonly storeName?: string | (() => unknown) | null,
+ *   readonly configured?: (() => unknown) | null,
+ *   readonly promotion?: Promotion,
+ *   readonly order?: readonly string[] | null,
+ *   readonly inquiry?: MemberAgents,
+ *   readonly standards?: Standards | (() => Standards),
+ *   readonly steps?: Steps | (() => Steps) | null,
+ *   readonly aiRuns?: WaitRegistry | null
+ * }} CaptureRequestsDeps
  */
 
 export { CAPTURE_REQUEST_CHECKS, CAPTURE_SOURCE_CHECKS, CAPTURE_PURPOSES, CAPTURE_UA_MODES, CAPTURE_UA_MODE_ALIASES,
@@ -799,6 +815,7 @@ export class CaptureRequests {
     if (!isPublicHttpsLocator(address))
       return refusal("CAPTURE_REQUEST_NOT_PUBLIC",
         localize("capture-requests.index.v1_is_not_a_public", "'{v1}' is not a public https locator. DEC-47 scopes what a session may reach to \"areas that anybody can go through\", and this address is not one on its face.", { v1: String(address.slice(0, 80) || "(none)") }), { address: address || null });
+    /** @type {string | null} */
     let host = null;
     try { host = new URL(address).host.toLowerCase(); } catch { host = null; }
     if (!host)
@@ -930,8 +947,17 @@ export class CaptureRequests {
         run, address, render);
     /* R56: whether the request will be drained, said to the member so it is never silently parked. */
     const drains = mine ? this.configured() : null;
-    /** @type {{drains?: boolean | null, detail?: string}} */
-    const told = mine ? { drains, detail: drains ? MEMBER_REQUEST_DRAINS : MEMBER_REQUEST_WAITS } : {};
+    /* The member is told, at the end of the answer, whether her request will be drained. */
+    const toldDetail = drains ? MEMBER_REQUEST_DRAINS : MEMBER_REQUEST_WAITS;
+    if (standing && mine)
+      return { ok: true, request: standing.request, run: standing.run ?? null, target: standing.target ?? null, address,
+               host: standing.host, purpose: standing.purpose, ua_mode: uaModeOf(standing.ua_mode),
+               lead_inquiry: standing.lead_inquiry ?? null, render: standing.render === 1,
+               sweep: standing.sweep ?? null, co_archive: coArchiveOf(standing.co_archive),
+               step: standing.step ?? null,
+               state: standing.state, requested: false, already: true,
+               principals: { plane: standing.principal_plane, claude: standing.principal_claude ?? null },
+               drains, detail: toldDetail };
     if (standing)
       return { ok: true, request: standing.request, run: standing.run ?? null, target: standing.target ?? null, address,
                host: standing.host, purpose: standing.purpose, ua_mode: uaModeOf(standing.ua_mode),
@@ -939,7 +965,7 @@ export class CaptureRequests {
                sweep: standing.sweep ?? null, co_archive: coArchiveOf(standing.co_archive),
                step: standing.step ?? null,
                state: standing.state, requested: false, already: true,
-               principals: { plane: standing.principal_plane, claude: standing.principal_claude ?? null }, ...told };
+               principals: { plane: standing.principal_plane, claude: standing.principal_claude ?? null } };
 
     /* R6, R7: THE TIME IS THE IN-PROCESS CALLER'S STATED INSTANT (`at`, a test or the scheduler's replay) OR THIS
        INSTANCE'S CLOCK, never a body's `at` (the op handler passes none), so each request's expiry follows its own
@@ -975,6 +1001,18 @@ export class CaptureRequests {
       } catch { /* isolated */ }
     }
     if (!written) throw new TypeError(`Cannot read properties of ${written} (reading 'run')`);
+    const said = localize("capture-requests.index.requested_your_teams_civicsmith_does", "requested. Your team's Civicsmith does not fetch on a caller's timing: the daemon drains this queue, and DEC-47's conduct rules are applied there.");
+    /* A member's answer says, in `detail`'s place, whether it will be drained, and adds `drains` at its end. */
+    if (mine)
+      return { ok: true, request: written.request, run: written.run, target: written.target, address: written.address,
+               host: written.host, purpose: written.purpose, ua_mode: written.ua_mode,
+               lead_inquiry: written.lead_inquiry ?? null, render: written.render === 1,
+               sweep: written.sweep ?? null, co_archive: coArchiveOf(written.co_archive),
+               step: written.step ?? null,
+               state: written.state, requested: true, already: false,
+               requested_at: written.requested_at, expires: written.expires,
+               principals: { plane: written.principal_plane, claude: written.principal_claude ?? null },
+               detail: toldDetail, drains };
     return { ok: true, request: written.request, run: written.run, target: written.target, address: written.address,
              host: written.host, purpose: written.purpose, ua_mode: written.ua_mode,
              lead_inquiry: written.lead_inquiry ?? null, render: written.render === 1,
@@ -983,7 +1021,7 @@ export class CaptureRequests {
              state: written.state, requested: true, already: false,
              requested_at: written.requested_at, expires: written.expires,
              principals: { plane: written.principal_plane, claude: written.principal_claude ?? null },
-             detail: localize("capture-requests.index.requested_your_teams_civicsmith_does", "requested. Your team's Civicsmith does not fetch on a caller's timing: the daemon drains this queue, and DEC-47's conduct rules are applied there."), ...told };
+             detail: said };
   }
 
   /** Is `id` an inquiry this viewer can see (membership's predicate over record-core's `bundles` read contract)? A
@@ -1254,8 +1292,7 @@ export class CaptureRequests {
       const refused = [];
       /** @type {SettledEntry[]} */
       const held = [];
-      /** @type {Map<string, number>} */
-      const hostsThisTick = new Map();
+      const hostsThisTick = new Map(/** @type {Array<[string, number]>} */ ([]));
       /* R13: a refusal or hold writes code, detail (and R40's reason), `attempts + 1` when judged by conduct, and moves
          the row to `refused` when terminal or leaves it `requested`; the observation log is told every time, in its
          own vocabulary: LOOKED_INDETERMINATE, `governed` exactly when the reason is this instance's own pacing or
@@ -1274,10 +1311,13 @@ export class CaptureRequests {
           state: "LOOKED_INDETERMINATE", governed: governed === true, condition: condition || null,
           detail: `${check || "no catalogued check"} ${code}: ${String(detail || "").slice(0, 400)}`,
         }, at);
-        (into || (terminal ? refused : held)).push({
+        /** @type {SettledEntry} */
+        const entry = {
           request: q.request, address: q.address, host: q.host, code, check: check ?? null,
-          translation: translation ?? null, source_reason: sourceReason, detail: String(detail || ""),
-          ...(render ? { render } : {}), ...(route ? { route } : {}) });
+          translation: translation ?? null, source_reason: sourceReason, detail: String(detail || "") };
+        if (render) entry.render = render;
+        if (route) entry.route = route;
+        (into || (terminal ? refused : held)).push(entry);
       };
 
       /* R40, K103 (3): THE SOURCE TURNED THE REQUEST AWAY, and it says why: a login, a payment, an agent it will not
@@ -1349,9 +1389,12 @@ export class CaptureRequests {
           const promoted = r.existed === true || !r.document ? null : this.#promoteCapture(q, r.document, verdict.attribution, at);
           /* R55: a request made for a step ties its capture (new or already held, R39) to that step. */
           const tied = q.step && r.sha ? await this.#tieToStep(q, r.sha) : null;
-          captured.push({ request: q.request, address: q.address, sha: r.sha || null, grade: r.grade ?? null,
-                          attribution: verdict.attribution, already_held: r.existed === true,
-                          ...(promoted ? { promoted } : {}), ...(tied ? { step_product: tied } : {}) });
+          /** @type {CapturedEntry} */
+          const entry = { request: q.request, address: q.address, sha: r.sha || null, grade: r.grade ?? null,
+                          attribution: verdict.attribution, already_held: r.existed === true };
+          if (promoted) entry.promoted = promoted;
+          if (tied) entry.step_product = tied;
+          captured.push(entry);
         } else if (r.sweepRefused) {
           /* R45: the fetch met a locator outside the sweep: refused, nothing filed; the redirect was fetched, so the
              host's slot stays spent. */
@@ -1421,7 +1464,7 @@ export class CaptureRequests {
     /** @type {Array<RequestRow | undefined>} */
     const order = [];
     /** @type {Set<number>} */
-    const taken = new Set();
+    const taken = new Set(/** @type {number[]} */ ([]));
     for (const x of /** @type {unknown[]} */ (answer)) {
       const i = x && typeof x === "object" && PLACE in x ? x[PLACE] : undefined;
       if (typeof i === "number" && Number.isInteger(i) && !taken.has(i)) { taken.add(i); order.push(read[i]); }
@@ -1467,6 +1510,7 @@ export class CaptureRequests {
                detail: `'${String(q.ua_mode || "").slice(0, 40) || "(none)"}' is not one of the legible `
                      + `agent forms: ${CAPTURE_UA_MODES.join(", ")}. BIO does not disguise its requests, `
                      + `and a mode this door cannot express is a string nobody could account for.` };
+    /** @type {string | null} */
     let ua;
     if (mode === "member-browser") {
       ua = this.#memberAgent(q.target);
@@ -1509,7 +1553,8 @@ export class CaptureRequests {
                      + `and then reads; a loop opens forty, so the drain spreads requests across ticks `
                      + `rather than emptying the queue at one host's expense.` };
     /* END DEC-49 REGION is-capture-conduct */
-    return sweep ? { ok: true, ua, attribution, sweep: q.sweep, scope: sweep.scope } : { ok: true, ua, attribution };
+    if (sweep) return { ok: true, ua, attribution, sweep: q.sweep, scope: sweep.scope };
+    return { ok: true, ua, attribution };
   }
 
   /** R45: whether the sweep the row names admits it, as `link-sweep`'s registered scope check answers: `{ok: true,
@@ -1590,21 +1635,23 @@ export class CaptureRequests {
           AND request<>? ORDER BY captured_at DESC, request DESC LIMIT 1`, q.address, q.render, q.request);
       const capture = this.#deps.capture;
       if (!capture) throw new TypeError(`Cannot read properties of ${capture} (reading 'acquire')`);
-      const res = await capture.acquire({}, {
-        cls: "daemon", member: false, storeName: this.#storeName(),
-        captureRequest: { locator: q.address, purpose: q.purpose,
-                          agent: q.ua_mode === "member-browser" ? verdict.ua : null, render: q.render === 1,
-                          ...(credential ? { credential } : {}),
-                          ...(held ? { heldSha: held.capture_sha } : {}),
-                          /* R50: the member's co-archive choice, unchanged (acquisition R43); none when the group's
-                             setting decides. */
-                          ...(q.co_archive === 0 || q.co_archive === 1 ? { coArchive: q.co_archive === 1 } : {}),
-                          /* R45: a request its sweep admitted is filed under that sweep, the run its deeming actor,
-                             and carries the sweep's scope, so every redirect is judged against it (acquisition R31). */
-                          ...(verdict.sweep
-                            ? { origin: { kind: "sweep", matched_sweep: verdict.sweep, deeming_actor: deemingActor(verdict.attribution) },
-                                scope: verdict.scope }
-                            : { origin: { matched_sweep: q.target ?? null, deeming_actor: deemingActor(verdict.attribution) } }) } });
+      const storeName = this.#storeName();
+      /** @type {CaptureRequestFields} */
+      const captureRequest = { locator: q.address, purpose: q.purpose,
+                               agent: q.ua_mode === "member-browser" ? verdict.ua : null, render: q.render === 1 };
+      if (credential) captureRequest.credential = credential;
+      if (held) captureRequest.heldSha = held.capture_sha;
+      /* R50: the member's co-archive choice, unchanged (acquisition R43); none when the group's setting decides. */
+      if (q.co_archive === 0 || q.co_archive === 1) captureRequest.coArchive = q.co_archive === 1;
+      /* R45: a request its sweep admitted is filed under that sweep, the run its deeming actor, and carries the sweep's
+         scope, so every redirect is judged against it (acquisition R31). */
+      if (verdict.sweep) {
+        captureRequest.origin = { kind: "sweep", matched_sweep: verdict.sweep, deeming_actor: deemingActor(verdict.attribution) };
+        captureRequest.scope = verdict.scope;
+      } else {
+        captureRequest.origin = { matched_sweep: q.target ?? null, deeming_actor: deemingActor(verdict.attribution) };
+      }
+      const res = await capture.acquire({}, { cls: "daemon", member: false, storeName, captureRequest });
       const out = res && res.body;
       /* Read only for whether it names a document. */
       const doc = out && out.ok ? out.document : null;
@@ -1687,8 +1734,7 @@ export class CaptureRequests {
           && Number.isSafeInteger(f.bytes) ? { path: f.file, blobSha: f.sha256, sha256: f.sha256, bytes: f.bytes } : null);
         const blobs = [blob({ file: doc.file, sha256: cap.sha256, bytes: cap.bytes }), blob(doc.shell),
                        ...(Array.isArray(doc.parts) ? doc.parts.map(blob) : [])].filter((f) => f !== null);
-        /** @type {Set<unknown>} */
-        const seen = new Set();
+        const seen = new Set(/** @type {unknown[]} */ ([]));
         const files = [{ path: "bundle.md", ...enc(md) },
                        { path: "data/provenance.json", ...enc(JSON.stringify({ documents: [doc] }, null, 2)) },
                        ...blobs.filter((f) => (seen.has(f.path) ? false : seen.add(f.path)))];
@@ -1700,9 +1746,9 @@ export class CaptureRequests {
           register: [{ sha256: cap.sha256, path: doc.file, encoding: "binary", bytes: cap.bytes }],
         });
         /* The promotion's own refusal, relayed by its code, never minted here. */
-        return p && p.ok ? { ok: true, bundle_id: id }
-                         : { ok: false, reason: (p && (p.reason || p.code)) || null,
-                             detail: String((p && p.detail) || "the promotion was refused").slice(0, 300) };
+        if (p && p.ok) return { ok: true, bundle_id: id };
+        return { ok: false, reason: (p && (p.reason || p.code)) || null,
+                 detail: String((p && p.detail) || "the promotion was refused").slice(0, 300) };
       });
     } catch {
       return { ok: false, detail: localize("capture-requests.index.promotion_did_not_complete", "the promotion did not complete and your team's Civicsmith did not record why") };
@@ -1738,7 +1784,7 @@ export class CaptureRequests {
   /** The gate over a bundle-id column: membership's predicate (R43) over record-core's `bundles` read contract. A row
    *  whose bundle the viewer cannot see, or which no longer exists, is withheld; an absent or unrecognised stamp sees
    *  none; a machine credential sees every row. */
-  /** @param {string} col @param {unknown} viewer @returns {{sql: string, args: unknown[]}} */
+  /** @param {string} col @param {unknown} viewer @returns {{sql: string, args: readonly unknown[]}} */
   static #gate(col, viewer) {
     const gate = viewerPredicate(viewer);
     if (gate.scope === "member") return { sql: "1=1", args: [] };
@@ -1748,7 +1794,7 @@ export class CaptureRequests {
 
   /** R23 as R56 amends it: a request row is seen by the viewers who see `col`'s bundle (its target, or for R26's leads
    *  its lead); a member's own request with no target by her alone (her session's viewer stamp), never a machine's. */
-  /** @param {string} col @param {unknown} viewer @returns {{sql: string, args: unknown[]}} */
+  /** @param {string} col @param {unknown} viewer @returns {{sql: string, args: readonly unknown[]}} */
   static #rowGate(col, viewer) {
     const base = CaptureRequests.#gate(col, viewer);
     const her = viewerPredicate(viewer).member;
@@ -1831,7 +1877,7 @@ export class CaptureRequests {
   /** @param {unknown} [a] `{request, viewer}` @returns {RequestView | null} */
   requestById(a = {}) {
     try {
-      /** @type {{request?: unknown, viewer?: unknown}} */
+      /** @type {Args} */
       const given = isArgs(a) ? a : {};
       const { request = null, viewer = null } = given;
       const id = text(request).trim();
@@ -1849,7 +1895,11 @@ export class CaptureRequests {
   bundlesOf(request) {
     const r = request ? this.#request(`SELECT target, lead_inquiry FROM capture_requests WHERE request = ? LIMIT 1`, String(request)) : null;
     if (!r) return null;
-    return { ...(r.target ? { target: r.target } : {}), ...(r.lead_inquiry ? { lead_inquiry: r.lead_inquiry } : {}) };
+    /** @type {{target?: string, lead_inquiry?: string}} */
+    const named = {};
+    if (r.target) named.target = r.target;
+    if (r.lead_inquiry) named.lead_inquiry = r.lead_inquiry;
+    return named;
   }
 
   /** R29, D-583: a run's outstanding requests (`requested` or `draining`, not past `expires`) and its completions not
@@ -1978,8 +2028,7 @@ export class CaptureRequests {
       const named = [];
       for (const x of listed) if (typeof x === "string" && x) named.push(x);
       const shas = [...new Set(named)];
-      /** @type {Map<string, {target: string, principal_plane: string | null}>} */
-      const pairs = new Map();
+      const pairs = new Map(/** @type {Array<[string, {target: string, principal_plane: string | null}]>} */ ([]));
       for (let i = 0; i < shas.length; i += CAPTURED_FOR_CHUNK) {
         const part = shas.slice(i, i + CAPTURED_FOR_CHUNK);
         /* Its own table's rows, each naming a target (R2, R16). */
@@ -2243,8 +2292,7 @@ export class CaptureRequests {
       if (state) { where.push("state = ?"); base.push(text(state)); }
       /** @type {RecordsRow[]} */
       const out = [];
-      /** @type {Map<string, boolean>} */
-      const seen = new Map();
+      const seen = new Map(/** @type {Array<[string, boolean]>} */ ([]));
       let cursor = text(after), more = true;
       while (out.length <= cap && more) {
         const page = this.#recordsRows(`SELECT * FROM records_requests WHERE ${where.join(" AND ")} ORDER BY request LIMIT ?`,
@@ -2417,7 +2465,8 @@ const sweepVerdictOf = (v) => ({ ok: "ok" in v ? v.ok : undefined, scope: "scope
 /** R45: the one site of CAPTURE_SWEEP_OUT_OF_SCOPE (C-28.19), terminal; the drain's conduct and its fire both answer
  *  through it. */
 /** @param {string} detail
- *  @returns {{ok: false, terminal: true, code: "CAPTURE_SWEEP_OUT_OF_SCOPE", check: string, translation: string, detail: string}} */
+ *  @returns {{ok: false, terminal: true, code: "CAPTURE_SWEEP_OUT_OF_SCOPE", check: string, translation: string, detail: string,
+ *             governed?: undefined, condition?: undefined}} */
 function sweepOutOfScope(detail) {
   /* DEC-49 REGION is-capture-sweep-scope */
   const row = CAPTURE_REQUEST_CHECKS.CAPTURE_SWEEP_OUT_OF_SCOPE;
@@ -2564,10 +2613,9 @@ export function captureRequestsOf(host, deps = {}) {
     const record = deps.record || recordOf(host);
     /* `env` is handed to capture and the governor only when a caller supplied it: capture refuses a second, different
        `env` rather than run against either silently (capture R58), and an empty one would differ from the plane's. */
-    /** @type {GovernorOfOptions} */
     const withEnv = deps.env ? { env } : {};
     const observations = deps.observations || observationLogOf(host);
-    const governor = deps.governor || governorOf(host, withEnv);
+    const governor = deps.governor || (deps.env ? governorOf(host, { env }) : governorOf(host, {}));
     /** @type {CaptureArm} */
     const capture = deps.capture || captureOf(host, withEnv);
     /* CAPTURE-SOURCES #2's note: the key rides the first `credentialsOf` call. */
