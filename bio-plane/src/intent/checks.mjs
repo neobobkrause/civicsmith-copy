@@ -23,6 +23,34 @@
 
 import { word } from '../setup-words/index.mjs';
 
+/** @typedef {{ check: string, where: string, translation: string }} CheckRow one refusal's catalogue row: its id, the site that mints it, and the member's translation */
+/**
+ * The fields a refusal of this module may carry beside its row, each named by the act that answers it.
+ * @typedef {Object} RefusalExtra
+ * @property {string} [object_type] a pursuit's type, `aspiration` or `goal`
+ * @property {string | null} [from] the state a pursuit is held at
+ * @property {string | null} [to] the state a promotion names
+ * @property {unknown} [owner] an aspiration's owner, as asked
+ * @property {unknown} [scope] an aspiration's scope, as asked or held
+ * @property {readonly string[]} [scopes] the scopes an aspiration may name
+ * @property {string} [progression] a flow named that the record has not declared
+ * @property {unknown} [aspiration] an aspiration's id, as asked
+ * @property {unknown} [goal] a goal's id, as asked
+ * @property {string} [amount_why] why a condition's `amount` filter is unreadable
+ * @property {string[]} [stages] the stages named that the flow does not declare
+ * @property {string[]} [declared] the stages the flow declares
+ * @property {readonly string[]} [grades] the grades a condition may require
+ * @property {readonly string[]} [acts] the acts on a proposal
+ * @property {string | null} [proposal] the proposal key asked for
+ * @property {string | null} [kind] a proposal source's kind
+ */
+/**
+ * A refusal this module answers (DEC-49): its code, its row and the member's translation, with the act's detail.
+ * @typedef {RefusalExtra & { ok: false, reason: IntentCode, code: IntentCode, check: string, translation: string, detail: string }} IntentRefusal
+ */
+/** @typedef {keyof typeof INTENT_CHECKS} IntentCode a code this module's rows hold */
+
+/** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/intent/index.mjs ${fn} > ${region}`;
 /* A code several acts answer is minted once, by its own function at the foot of `index.mjs` (DEC-49's one code, one
    site); its row names that function. */
@@ -144,6 +172,7 @@ export const INTENT_CHECKS = Object.freeze({
 
 /** A refusal carrying its row: its reason, code, check id and translation. Called with the code as a literal at each
  *  site, so the DEC-49 guard reads which code a marked region mints. */
+/** @param {IntentCode} code @param {string} detail @param {RefusalExtra} [extra] @returns {IntentRefusal} */
 export function refusal(code, detail, extra) {
   const row = INTENT_CHECKS[code];
   return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...(extra || {}) };

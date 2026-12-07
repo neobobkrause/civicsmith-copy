@@ -2,7 +2,16 @@
    the real record, membership, promotion, entities and progressions each time a test calls one, never stored. A module that
    reads intent takes its answer from here and never builds one by hand. */
 import { seeded, V } from "./fixture.mjs";
+/** @import { ProposalReader } from "../../../src/intent/index.mjs" */
+/** @import { SqlValue } from "../../../src/record-core/index.mjs" */
 
+/** A source registered through `watchSetOf`'s intent. @typedef {{kind: string, reader: ProposalReader}} SourceKept */
+/** A `watchSet` asked of `watchSetOf`'s intent, as `calls` records it. @typedef {{project: string | undefined, after: SqlValue}} WatchCall */
+/** A `watchSet` question: the project, the cursor to read after, and the page. @typedef {{project?: string | undefined, after?: SqlValue, limit?: number | null}} WatchAsk */
+/** A `gaps` or `progress` question. @typedef {{project?: string | undefined, viewer?: string | undefined}} ProjectAsk */
+
+/** An answer that must be accepted (`ok` true), else the fixture throws naming it.
+ *  @template {{readonly ok?: unknown} | null | undefined} T @param {T} r @param {string} what @returns {T} */
 const must = (r, what) => {
   if (!r || r.ok !== true) throw new Error(`fixture ${what} refused: ${JSON.stringify(r).slice(0, 300)}`);
   return r;
@@ -52,12 +61,14 @@ export function notYoursRefusal() {
  *  (a project cannot be given an id). `intent` has `watchSet`, `gaps`, `progress` (each the real answer) and `registerSource`
  *  (the real registration, each accepted one also kept in `sources` as `{ kind, reader }`); `calls` records each `watchSet`
  *  asked, `{ project, after }`. `viewer` is a participant of every project. */
+/** @param {{[name: string]: string[]}} [held] @param {{throwsFor?: string[], page?: number | null}} [options] */
 export async function watchSetOf(held = {}, { throwsFor = [], page = null } = {}) {
   const w = seeded();
   const viewer = V("bob");
   const defined = w.progressions.defineProgression({ progressionKey: "watched", label: "Watched documents", declaredBy: V("alice"),
     basis: "documents a project's objective rests on", stages: [{ key: "doc", cardinality: "0..n", required: "always" }] });
   must(defined, "progression");
+  /** @type {{[name: string]: string}} */
   const projects = {};
   let k = 0;
   for (const [name, digests] of Object.entries(held)) {
@@ -76,16 +87,23 @@ export async function watchSetOf(held = {}, { throwsFor = [], page = null } = {}
       condition: { progression: "watched", entity, required: { grade: "B", stages: ["doc"] }, satisfied: { share: 50 } } }), "condition");
   }
   const unreadable = new Set(throwsFor.map((name) => projects[name] ?? name));
-  const calls = [], sources = [];
+  /** @type {WatchCall[]} */
+  const calls = [];
+  /** @type {SourceKept[]} */
+  const sources = [];
   const intent = {
     calls, sources,
+    /** @param {WatchAsk} [q] */
     watchSet(q = {}) {
       calls.push({ project: q.project, after: q.after ?? null });
       if (unreadable.has(q.project)) throw new Error("intent unreadable");
       return w.i.watchSet(page && q.limit == null ? { ...q, limit: page } : q);
     },
+    /** @param {ProjectAsk} q */
     gaps: (q) => w.i.gaps(q),
+    /** @param {ProjectAsk} q */
     progress: (q) => w.i.progress(q),
+    /** @param {string} kind @param {ProposalReader} reader */
     registerSource(kind, reader) {
       const r = w.i.registerSource(kind, reader);
       if (r.ok) sources.push({ kind, reader });
@@ -104,11 +122,18 @@ export async function watchSetOf(held = {}, { throwsFor = [], page = null } = {}
 export function retiredWorld() {
   const w = seeded();
   const viewer = V("bob");
-  const declare = (scope, owner, statement) => must(w.i.declareAspiration({ scope, owner, statement, author: viewer }), "aspiration").aspiration;
+  /** @param {string} scope @param {string} owner @param {string} statement @returns {string} */
+  const declare = (scope, owner, statement) => {
+    const r = must(w.i.declareAspiration({ scope, owner, statement, author: viewer }), "aspiration");
+    if (!("aspiration" in r) || typeof r.aspiration !== "string") throw new Error(`fixture aspiration refused: ${JSON.stringify(r).slice(0, 300)}`);
+    return r.aspiration;
+  };
   const held = declare("project", w.P, "Map the minutes");
   const retired = declare("project", w.P, "Name every signatory");
   const mine = declare("member", "bob", "Learn the codes");
+  /** @type {{[aspiration: string]: string}} */
   const taught = { [retired]: "Signatories are in the minutes, not the register.", [mine]: "Codes are learned by use." };
+  /** @type {{[aspiration: string]: string[]}} */
   const deadEnds = { [retired]: ["The register was sealed.", "The clerk had no copy."], [mine]: [] };
   must(w.i.recordDeadEnd({ aspiration: retired, note: deadEnds[retired][0], author: viewer }), "dead end");
   for (const id of [retired, mine]) must(w.i.retireAspiration({ aspiration: id, taught: taught[id], author: viewer }), "retire");

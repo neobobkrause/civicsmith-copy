@@ -15,19 +15,24 @@ test("R6 R7 R15: intentWorld is the real intent over a condition with one gap; i
   assert.deepEqual(f.intent.gaps({ project: f.project, viewer: f.viewer }), f.gaps, "the fixture's intent is the real one: it answers again as it did");
   assert.deepEqual(f.intent.watchSet({ project: f.project }), f.watch);
   assert.equal(f.intent.registerSource("monitoring", () => []).ok, true);
-  assert.equal(f.intent.registerSource("monitoring", () => []).reason, "SOURCE_DECLARED");
+  const again = f.intent.registerSource("monitoring", () => []);
+  assert.ok("reason" in again, "a second registration is refused");
+  assert.equal(again.reason, "SOURCE_DECLARED");
 });
 
 test("R9 R22: notYoursRefusal is the real refusal of a member's aspiration declared by another member, with intent's check C-111.15 and its words, and nothing written", () => {
   const f = notYoursRefusal();
-  assert.deepEqual([f.refusal.ok, f.refusal.reason], [false, "NOT_YOURS"]);
-  assert.equal(f.refusal.check, INTENT_CHECKS.NOT_YOURS.check);
-  assert.ok(f.refusal.translation && f.refusal.detail);
+  const refusal = f.refusal;
+  assert.ok("check" in refusal && "translation" in refusal, "a refusal, with its check and words");
+  assert.deepEqual([refusal.ok, refusal.reason], [false, "NOT_YOURS"]);
+  assert.equal(refusal.check, INTENT_CHECKS.NOT_YOURS.check);
+  assert.ok(refusal.translation && refusal.detail);
   assert.equal(f.world.count("intent_departures"), 0);
   assert.deepEqual(f.intent.declareAspiration({ scope: "member", owner: "carol", statement: "x", author: "member:bob" }), f.refusal, "the real refusal, again");
 });
 
 test("R3 R6 R7 R15: watchSetOf is the real intent whose projects' conditions read exactly the digests named; its watchSet pages by the real cursor, an empty project has no condition, a named project throws, and a source registers once", async () => {
+  /** @param {string} c */
   const d = (c) => c.repeat(64);
   const f = await watchSetOf({ p: [d("c"), d("a"), d("b"), d("a")], q: [d("e")], none: [] }, { throwsFor: ["q"], page: 2 });
   assert.deepEqual(Object.keys(f.projects), ["p", "q", "none"]);
@@ -45,10 +50,14 @@ test("R3 R6 R7 R15: watchSetOf is the real intent whose projects' conditions rea
   /* a project with no digests held has no condition */
   assert.deepEqual(f.intent.watchSet({ project: f.projects.none }).captures, []);
   const progress = f.intent.progress({ project: f.projects.none, viewer: f.viewer });
+  assert.ok("condition" in progress && "computable" in progress, "progress is read");
   assert.deepEqual([progress.ok, progress.condition, progress.computable], [true, null, false]);
-  assert.deepEqual(f.intent.gaps({ project: f.projects.none, viewer: f.viewer }).gaps, []);
+  const noGaps = f.intent.gaps({ project: f.projects.none, viewer: f.viewer });
+  assert.ok("gaps" in noGaps, "gaps are read");
+  assert.deepEqual(noGaps.gaps, []);
   /* the real progress and gaps of a project holding digests: one instance, whose grade one stage leaves undetermined */
   const held = f.intent.progress({ project: f.projects.p, viewer: f.viewer });
+  assert.ok("matched" in held && "undetermined" in held, "progress is computed");
   assert.deepEqual([held.computable, held.matched, held.undetermined.length, held.satisfied], [true, 1, 1, null]);
   assert.deepEqual(held, f.world.i.progress({ project: f.projects.p, viewer: f.viewer }));
   assert.deepEqual(f.intent.gaps({ project: f.projects.p, viewer: f.viewer }), f.world.i.gaps({ project: f.projects.p, viewer: f.viewer }));
@@ -58,7 +67,9 @@ test("R3 R6 R7 R15: watchSetOf is the real intent whose projects' conditions rea
   /* a source registers once, through the real registration */
   const reader = () => [];
   assert.equal(f.intent.registerSource("monitoring", reader).ok, true);
-  assert.equal(f.intent.registerSource("monitoring", reader).reason, "SOURCE_DECLARED");
+  const again = f.intent.registerSource("monitoring", reader);
+  assert.ok("reason" in again, "a second registration is refused");
+  assert.equal(again.reason, "SOURCE_DECLARED");
   assert.deepEqual(f.sources, [{ kind: "monitoring", reader }]);
 });
 
@@ -75,8 +86,11 @@ test("R11 R12 R37: retiredWorld is the real intent holding a project's retired a
   assert.deepEqual(r.aspirations.map((a) => a.id), [f.retired, f.mine]);
   for (const a of r.aspirations) {
     assert.equal(a.state, "retired");
+    assert.ok("taught" in a && "dead_ends" in a, "a retired aspiration's view");
     assert.equal(a.taught, f.taught[a.id]);
     assert.deepEqual(a.dead_ends.map((d) => d.note), f.deadEnds[a.id]);
   }
-  assert.deepEqual(f.intent.aspirationsFor({ project: f.project, member: "bob", viewer: f.viewer }).aspirations.map((a) => a.id), [f.held]);
+  const inForce = f.intent.aspirationsFor({ project: f.project, member: "bob", viewer: f.viewer });
+  assert.ok("aspirations" in inForce, "the aspirations are read");
+  assert.deepEqual(inForce.aspirations.map((a) => a.id), [f.held]);
 });
