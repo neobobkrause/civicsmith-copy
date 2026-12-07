@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { fresh, bucket, sha } from "./fixture.mjs";
 /** @import { Capture } from '../../../src/capture/index.mjs' */
 /** @import { SqlHandle } from '../../../src/record-core/index.mjs' */
-/** @import { AnswerValue, CaptureDocument } from '../../../src/acquisition/index.mjs' */
+/** @import { AnswerValue, AnswerRecord, CaptureDocument, Attestation as AcquisitionAttestation, AcquireAnswer } from '../../../src/acquisition/index.mjs' */
 /** The held list as the golden file keeps it (this module's own answer, written as JSON). @typedef {{held: {[field: string]: unknown}[]}} HeldPageJson */
 
 /** A member of an answer's JSON object (undefined where the value is no object).
@@ -53,7 +53,9 @@ test("R86 (C5; acquisition R10): a file over 16 MiB (three parts) is kept whole 
 test("R68 (C12; acquisition R20): an attestation that ended after its capture was answered is recorded against the capture when it ends, as a late attestation, in the order appended; a bad digest records nothing", async () => {
   const { c, rows } = setup();
   const SHA = sha("a captured page");
+  /** @type {AcquisitionAttestation} */
   const timestamp = { service: "http://timestamp.digicert.com", attempted: true, ok: true, kind: "rfc3161", token_sha256: "ab".repeat(32), token_bytes: 6628, at: "2026-10-21T08:06:46Z" };
+  /** @type {AcquisitionAttestation} */
   const failed = { service: "web.archive.org/save (anonymous)", attempted: true, ok: false, note: "fetch failed", at: "2026-10-21T08:06:47Z" };
   const r = await c.recordLateAttestations({ captureSha: SHA, attempts: [timestamp, failed], by: "m1" });
   assert.deepEqual([r.ok, r.recorded], [true, 2]);
@@ -205,6 +207,7 @@ test("R77 R88 (C14): the picker read returns the same rows with fewer fields (th
 import { governor, network, provenance as captureProvenance } from "./fixture.mjs";
 
 const SITE = "https://city.example/Calendar.aspx";
+/** @type {{[name: string]: string}} */
 const ASPNET = { "x-powered-by": "ASP.NET", server: "Microsoft-IIS/10.0" };
 /* an ASP.NET page: __VIEWSTATE (mechanical) and furniture around the substance, which is inside <main role="main"> */
 /** @param {string} viewstate @param {string} furniture @param {string} body */
@@ -227,6 +230,7 @@ async function heldCopy(body, { mutate = (d) => d } = {}) {
   const f = fresh({ evidence: b, gov: governor(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
   member(f.s, "m1"); project(f.s, "PROJ-1", "m1");
   const net = network({ [SITE]: served(body) });
+  /** @type {AcquireAnswer | undefined} */
   let acquired;
   try { acquired = await f.c.acquire({ locator: SITE, authority: "City Clerk" }, { cls: "member", member: true, sessMember: "m1" }); }
   finally { net.restore(); }
@@ -279,7 +283,13 @@ test("R96 (C26): change is judged on the determined (substance) digest: the same
 test("R96 (C26): a baseline with no determined digest cannot tell whether the site changed: other bytes read undetermined, never changed; identical bytes still read unchanged", async () => {
   /* a copy whose register document recorded no determined digest */
   const none = await heldCopy(ORIGINAL, { mutate: (d) => { const profile = d.profile; assert.ok(profile && typeof profile === "object" && !Array.isArray(profile));
-    return { ...d, profile: { ...profile, digests: { determined: false, rendition: null, evidentiary: null, basis: "not read as text" } } }; } });
+    /** @type {AnswerRecord} */
+    const digests = { determined: false, rendition: null, evidentiary: null, basis: "not read as text" };
+    /** @type {AnswerRecord} */
+    const reprofiled = { ...profile, digests };
+    /** @type {CaptureDocument} */
+    const out = { ...d, profile: reprofiled };
+    return out; } });
   const other = await checkAt(none.f, RESTATED);
   assert.equal(other.changed.state, "undetermined");
   assert.equal("served_sha256" in other.changed, false);
@@ -298,6 +308,8 @@ test("R96 (C26): a baseline with no determined digest cannot tell whether the si
 
 /* ---------- fix round 2, cause 1 (K4326): the held read grades a page in one batch ---------- */
 
+/** provenance's single grade and its batch (R71), as the stand-in adds them; a test may take the batch away or replace it.
+ *  @typedef {{captureGrade: (d: string) => unknown, captureGrades: ((ds: readonly string[]) => unknown) | undefined}} BatchGrades */
 /* provenance with the batch (its R71) and the single grade, each counted */
 /** @param {number} n */
 const batchWorld = (n) => {
@@ -306,13 +318,17 @@ const batchWorld = (n) => {
   const calls = { batch: [], single: [] };
   /** @param {string} d */
   const grade = (d) => ({ grade: "B", route: "direct", determined: true, basis: "measured", why: `fetched ${d.slice(0, 6)}` });
-  w.c.provenance = Object.assign(w.c.provenance, {
+  /** @type {BatchGrades} */
+  const grades = {
     /** @param {string} d */
     captureGrade(d) { calls.single.push(d); return grade(d); },
     /** @param {readonly string[]} ds */
     captureGrades(ds) { calls.batch.push([...ds]); return ds.map(grade); },
-  });
-  return { ...w, calls, grade };
+  };
+  const prov = w.prov;
+  assert.ok(prov);
+  const batched = Object.assign(prov, grades);
+  return { ...w, calls, grade, batched };
 };
 
 test("R77 (K4326; provenance R71): a page of held captures is graded in one captureGrades call, each distinct digest once, and the answers equal the per-capture ones; captureGrade is not asked", async () => {
@@ -340,7 +356,7 @@ test("R77 (K4326) control: an empty page reads no grade; a provenance with no ba
   assert.deepEqual([w.calls.batch.length, w.calls.single.length], [0, 0], "an empty page reads nothing");
   /* no batch served */
   const old = batchWorld(6);
-  old.c.provenance.captureGrades = undefined;
+  old.batched.captureGrades = undefined;
   const o = await old.c.heldCaptures({ viewer: "class:admin", now: NOW, limit: 1000 });
   assert.ok(o.ok);
   const oRows = o.held.map((x) => { assert.ok("age_days" in x); return x; });
@@ -350,7 +366,7 @@ test("R77 (K4326) control: an empty page reads no grade; a provenance with no ba
   const batches = [() => { throw new Error("down"); }, () => "x", () => null, (ds) => ds.map(() => "B"), async (ds) => ds.map(() => ({ grade: "B" }))];
   for (const captureGrades of batches) {
     const b = batchWorld(6);
-    b.c.provenance.captureGrades = captureGrades;
+    b.batched.captureGrades = captureGrades;
     const x = await b.c.heldCaptures({ viewer: "class:admin", now: NOW, limit: 1000 });
     assert.ok(x.ok);
     const held = x.held.map((r) => { assert.ok("age_days" in r); return r; }).filter((r) => r.capture);
