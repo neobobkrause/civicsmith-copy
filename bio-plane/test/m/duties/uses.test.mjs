@@ -51,7 +51,7 @@ const kept = (r) => { if (!("items" in r)) assert.fail(`neighbours: ${JSON.strin
 const linkedOf = (c) => { const e = c.evidence[0]; return e && "linked" in e ? e.linked : undefined; };
 /** A list's length, where the value is one. @param {unknown} v @returns {number | undefined} */
 const lengthOf = (v) => (typeof v === "object" && v !== null && "length" in v && typeof v.length === "number" ? v.length : undefined);
-/** A JSON record's member, where the value is a record that has it. @param {JsonValue | undefined} v @param {string} k @returns {JsonValue | undefined} */
+/** A record's member, where the value is a record that has it. @param {unknown} v @param {string} k @returns {unknown} */
 const memberOf = (v, k) => (typeof v === "object" && v !== null ? Object.entries(v).find(([n]) => n === k)?.[1] : undefined);
 
 /* The clerk's power under a charter section; uses linked by provision (the section, a part of it), one recorded with
@@ -81,8 +81,10 @@ test("R27 usesOfPower answers the uses linked by provision (the source's portion
   assert.deepEqual(r.placed_nowhere.map((x) => x.event_id), [U.nowhere], "an undated use answered apart, never dropped");
   for (const x of [...r.items, ...r.placed_nowhere]) assert.deepEqual(x.linked, ["provision"]);
   const asEvents = w.ev.readEvent({ eventId: U.byClerk, viewer: BOB });
+  assert.ok("event" in asEvents && asEvents.event, JSON.stringify(asEvents).slice(0, 300));
   assert.equal(nth(r.items, 0).event.event_id, U.byClerk);
-  assert.deepEqual(memberOf(nth(r.items, 0).event.use, "provision"), (asEvents.event || asEvents).use.provision);
+  assert.deepEqual(memberOf(nth(r.items, 0).event.use, "provision"), memberOf(memberOf(asEvents.event, "use"), "provision"));
+
   /* the decider: the office itself; a person with no holding of the office held; no decider */
   assert.equal(nth(r.items, 0).decider_is_obligor, true);
   assert.equal(nth(r.items, 1).decider_is_obligor, "undetermined");

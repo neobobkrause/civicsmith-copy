@@ -68,6 +68,8 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { Deadline, Vocabulary, TimeZone } from "../../../jurisdictions/types.mjs" */
 /** @import { DutiesRefusal, OccurrenceReason } from "./checks.mjs" */
 /** @import { NoShaRefusal } from "../extraction/checks.mjs" */
+/** @import { Why } from "../standards/index.mjs" */
+
 
 /** The store's SQL handle this module uses (`storage.sql`, or a test's stand-in).
  *  @typedef {{ exec(query: string, ...bindings: unknown[]): Iterable<{ readonly [column: string]: string | number | bigint | null }, undefined, undefined>, readonly databaseSize?: number }} SqlHandle */
@@ -98,7 +100,7 @@ import { word, localize } from "../setup-words/index.mjs";
  *    | { ok: true, already: true, duty_id: string, withdrawn_at: string, withdrawn_by: string | null }} Withdrawn */
 /** R6: what a withdrawal answers. @typedef {DutiesRefusal | NoSuchDuty | Withdrawn} WithdrawAnswer */
 /** R8: a duty's source in force at a date, as `standards.inForceAt` answers it, or undetermined with why.
- *  @typedef {{ state: JsonValue, why: JsonValue, version?: JsonValue }} InForce */
+ *  @typedef {{ state: JsonValue, why: JsonValue | Why, version?: JsonValue }} InForce */
 /** R7: one version of a duty, kept. @typedef {{ version: number, fields: DutyFields | null, reason: string | null, by: string, at: string }} VersionView */
 /** R7: a duty's proposal, with its label. @typedef {{ proposal_id: number, by: string, machine_work: boolean, state: string, why: string | null, at: string }} ProposalView */
 /** R7: a duty as read: its fields, versions, proposal, adoption, withdrawal, `in_force` at the date, and its uses (a power).
@@ -164,14 +166,15 @@ import { word, localize } from "../setup-words/index.mjs";
 /** R15: a power held. @typedef {{ duty_id: string, performance: Performance | undefined, instrument: Instrument | null,
  *    delegation: Instrument | null, in_force: InForce, uses: number }} PowerItem */
 /** R15: what `powersOf` answers. @typedef {ProviderRefusal | DutiesRefusal | { ok: true, office: string, at: string, powers: PowerItem[],
- *    undetermined: (PowerItem & { why: JsonValue })[], says: string }} PowersAnswer */
-/** R27: every use of a power `events` answers the viewer, and why it could not all be read. @typedef {{ placed: EventRead[],
- *    nowhere: EventRead[], error: JsonValue | null }} UsesScan */
+ *    undetermined: (PowerItem & { why: JsonValue | Why })[], says: string }} PowersAnswer */
+
+/** R27: every use of a power `events` answers the viewer, and why it could not all be read. @typedef {{ placed: UseRead[],
+ *    nowhere: UseRead[], error: JsonValue | null }} UsesScan */
 /** R27: an earlier act on a use's link. @typedef {{ act: string, by: string, at: string, reason: string }} UseLinkAct */
 /** R27: the governing act on a use's link, and the earlier ones. @typedef {UseLinkAct & { earlier: UseLinkAct[] }} UseLink */
 /** R27: whether a use's decider is the power's obligor: true, false, or undetermined with why.
  *  @typedef {{ value: boolean, holding?: SqlValue } | { value: "undetermined", why: string }} DeciderIs */
-/** R27: a use of a power. @typedef {{ event_id: JsonValue | undefined, event: EventRead, linked: string[], link?: UseLink,
+/** R27: a use of a power. @typedef {{ event_id: unknown, event: UseRead, linked: string[], link?: UseLink,
  *    decider_is_obligor: boolean | "undetermined", decider_why?: string, says: string }} UseItem */
 /** R27: what `usesOfPower` reads. @typedef {{ dutyId?: Given, viewer?: Viewer, limit?: Given, from?: Given, to?: Given, after?: Given }} UsesArgs */
 /** R27: what `usesOfPower` answers. @typedef {NoSuchDuty | DutiesRefusal | { ok: true, duty_id: string, items: UseItem[],
@@ -261,34 +264,47 @@ import { word, localize } from "../setup-words/index.mjs";
  *  @typedef {{ readEntity(args: { entityId: string, viewer: string }): ({ ok?: JsonValue, found?: JsonValue, entity?: EntityRead | null } | null | undefined) }} EntitiesServices */
 /** A standard as `standards.standardRead` answers it, each member read loosely (unconverted provider).
  *  @typedef {{ ok?: JsonValue, kind?: JsonValue, issuer?: JsonValue, portion?: JsonValue, instrument?: JsonValue, text?: JsonValue,
- *    texts?: JsonValue, period?: JsonValue, owner?: JsonValue, cite?: JsonValue }} StandardRead */
+ *    texts?: unknown, period?: JsonValue, owner?: JsonValue, cite?: JsonValue }} StandardRead */
 /** A `standards` proposal as `standardProposalRead` answers it (unconverted provider).
  *  @typedef {{ ok?: JsonValue, proposal?: JsonValue, id?: JsonValue, kind?: JsonValue, adoption?: JsonValue }} ProposalRead */
 /** The standards services this module reads (unconverted provider).
  *  @typedef {{ standardRead(args: { id: string, viewer: unknown }): (StandardRead | null | undefined),
  *    bindsAt?: (args: { standard: unknown, body: unknown, date: string, viewer: string }) => ({ ok?: JsonValue, binds?: JsonValue, state?: JsonValue, answer?: JsonValue } | null | undefined),
- *    inForceAt?: (args: { standard: unknown, portion: unknown, date: string, viewer: unknown }) => ({ state?: JsonValue, why?: JsonValue, version?: JsonValue } | null | undefined),
+ *    inForceAt?: (args: { standard: unknown, portion: unknown, date: string, viewer: unknown }) => ({ ok?: JsonValue, state?: JsonValue, why?: JsonValue | Why, version?: JsonValue } | null | undefined),
  *    standardProposalRead?: (args: { proposal: string, viewer: string }) => (ProposalRead | null | undefined) }} StandardsServices */
-/** An event as `events` answers it, each member read loosely (unconverted provider).
- *  @typedef {{ ok?: JsonValue, found?: JsonValue, event?: EventRead | null, kind?: JsonValue, event_id?: JsonValue, label?: JsonValue,
- *    when?: JsonValue, why?: JsonValue, participants?: JsonValue, use?: JsonValue, provision?: JsonValue }} EventRead */
-/** A page of events as `eventsFor` and `usesOf` answer it (unconverted provider).
+/** An event as `events` answers it, each member read loosely (`readEvent` and `eventsFor`).
+ *  @typedef {{ ok?: JsonValue | undefined, found?: JsonValue | undefined, event?: EventRead | null | undefined, kind?: JsonValue | SqlValue | undefined,
+ *    event_id?: JsonValue | undefined, label?: JsonValue | undefined, when?: JsonValue | undefined, why?: JsonValue | undefined,
+ *    participants?: JsonValue | undefined, use?: JsonValue | undefined, provision?: JsonValue | undefined }} EventRead */
+
+/** A use of a power as `events.usesOf` answers it, or an event `readEvent` answers: `events` states a use's item as a
+ *  record of unknown members, so each member is read as unknown and narrowed where used. @typedef {{ readonly [field: string]: unknown }} UseRead */
+/** A page of uses as `usesOf` answers it.
+ *  @typedef {{ ok?: JsonValue, detail?: JsonValue, reason?: JsonValue, events?: UseRead[], items?: UseRead[], placed_nowhere?: UseRead[],
+ *    truncated?: JsonValue, limit?: JsonValue, next?: JsonValue }} UsesPage */
+
+/** A page of events as `eventsFor` answers it (unconverted provider).
  *  @typedef {{ ok?: JsonValue, detail?: JsonValue, reason?: JsonValue, events?: EventRead[], items?: EventRead[], placed_nowhere?: EventRead[],
  *    truncated?: JsonValue, limit?: JsonValue, next?: JsonValue }} EventsPage */
 /** The events services this module reads (unconverted provider).
  *  @typedef {{ readEvent(args: { eventId: string, viewer: unknown }): (EventRead | null | undefined),
  *    eventsFor(args: { entity: unknown, kinds: unknown[], from: unknown, to: unknown, limit: number, viewer: unknown }): (EventsPage | null | undefined),
- *    usesOf?: (args: { from?: string, to?: string, after?: JsonValue, limit: number, viewer: unknown }) => (EventsPage | null | undefined) }} EventsServices */
+ *    usesOf?: (args: { from?: string, to?: string, after?: JsonValue, limit: number, viewer: unknown }) => (UsesPage | null | undefined) }} EventsServices */
 /** A money fact as `money` answers it, each member read loosely (unconverted provider).
  *  @typedef {{ ok?: JsonValue, found?: JsonValue, fact?: FactRead | null, fact_id?: JsonValue, amount?: JsonValue, sign?: JsonValue,
  *    currency?: JsonValue, precision?: JsonValue, low?: JsonValue, high?: JsonValue }} FactRead */
 /** The money services this module reads (unconverted provider).
  *  @typedef {{ readFact(args: { factId: string, viewer: unknown }): (FactRead | null | undefined),
- *    moneyOf(args: { entity: string, period: unknown, limit: number, viewer: unknown }): ({ facts?: FactRead[], items?: FactRead[], truncated?: JsonValue } | null | undefined) }} MoneyServices */
-/** A content row as `content.contentRow` answers it (unconverted provider). @typedef {{ capture_sha?: JsonValue, bundle_id?: JsonValue }} ContentRowRead */
+ *    moneyOf(args: { entity: string, period: unknown, limit: number, viewer: unknown }): ({ ok?: JsonValue, facts?: FactRead[], items?: FactRead[], truncated?: JsonValue } | null | undefined) }} MoneyServices */
+/** A content row as `content.contentRow` answers it: its columns as stored. @typedef {{ capture_sha?: SqlValue | undefined, bundle_id?: SqlValue | undefined }} ContentRowRead */
+/** An extent of a capture as `content.mint` takes it: a record, each member read there defensively.
+ *  @typedef {{ readonly [member: string]: unknown } & { readonly rect?: unknown[] }} ExtentRead */
+/** A capture's context as `content.contentContextFor` answers it, which `checkContentExtent` reads (each member read there defensively).
+ *  @typedef {{ readonly known?: boolean, readonly chain?: unknown[] | null, readonly pageCount?: unknown, readonly pageBoxes?: unknown }} ContextRead */
 /** The content services this module reads (unconverted provider).
- *  @typedef {{ contentRow(id: string): (ContentRowRead | null | undefined), contentContextFor(sha: string): unknown,
- *    mint(args: { bundleId: string, captureSha: string, extent: unknown, mintedBy: string }): ({ ok?: JsonValue, content_id?: JsonValue } | null | undefined),
+ *  @typedef {{ contentRow(id: string): (ContentRowRead | null | undefined), contentContextFor(sha: string): ContextRead,
+
+ *    mint(args: { bundleId: string, captureSha: string, extent: ExtentRead, mintedBy: string }): ({ ok?: JsonValue, content_id?: JsonValue } | null | undefined),
  *    passageText(id: string): unknown }} ContentServices */
 
 /** R2: a proposal's label: who proposed it, and whether it is the machine's work. @typedef {{ by: string, machine_work: boolean, state: string }} ProposalLabel */
@@ -1028,7 +1044,8 @@ export class Duties {
     return this.#extentWords(cite, field, by, (sha) => {
       const content = this.content;
       /** @type {Given[]} */
-      const ids = Array.isArray(std.text) ? std.text : Array.isArray(std.texts) ? std.texts.map((t) => (isObj(t) ? t.content_id : null)) : [];
+      const ids = Array.isArray(std.text) ? std.text : isList(std.texts) ? std.texts.map((t) => (isObj(t) && said(t.content_id) ? t.content_id : null)) : [];
+
       const held = new Set(ids.map((id) => { const r = said(id) && content ? content.contentRow(id) : null; return r ? r.capture_sha : null; }).filter(Boolean));
       /* DEC-49 REGION is-duty-review-extent */
       if (!held.has(sha))
@@ -1051,6 +1068,7 @@ export class Duties {
     if (!home || (this.membership && !this.membership.inSight(home.bundleId, isMember(by) ? str(by) : SYSTEM_VIEWER)))
       return { ok: false, reason: "CAPTURE_NOT_HELD", detail: localize("duties.index.capture_not_seen", "the record holds no such capture you can see"), [field]: sha.slice(0, 80) };
     if (!isObj(c.extent)) return { ok: false, reason: "NO_EXTENT", detail: localize("duties.index.field_names_the_extent_of", "{field} names the extent of the capture that states it", { field: String(field) }) };
+    /** @type {unknown} */
     let bad;
     try { bad = checkContentExtent(c.extent, /** @type {ContentServices} */ (this.content).contentContextFor(sha)); }
     catch (e) { bad = { code: "CONTENT_EXTENT_UNREADABLE", detail: errText(e).slice(0, 200) }; }
@@ -1063,8 +1081,10 @@ export class Duties {
     const m = content.mint({ bundleId: home.bundleId, captureSha: sha, extent: c.extent, mintedBy: str(by) });
     if (!m || m.ok === false || !said(m.content_id))
       return { ok: false, reason: "EXTENT_NOT_IN_CAPTURE", detail: localize("duties.index.extent_names_no_part", "the extent names no part of that capture"), extent_refusal: m || null };
+    /** @type {unknown} */
     let words = null;
     try { words = content.passageText(m.content_id); } catch { words = null; }
+
     return { ok: true, words, cite: { capture_sha: sha, extent: cloneRecord(c.extent), content_id: m.content_id } };
   }
 
@@ -1354,7 +1374,7 @@ export class Duties {
   visible(fields, viewer) {
     if (viewer === INTERNAL) return true;
     if (typeof viewer !== "string" || !KNOWN_VIEWER.test(viewer) || !fields) return false;
-    /** @type {Given[]} */
+    /** @type {unknown[]} */
     const bundles = [];
     if (said(fields.project)) bundles.push(fields.project);
     if (said(fields.arising_in) && /^[0-9a-f]{64}$/.test(fields.arising_in)) {
@@ -1879,7 +1899,7 @@ export class Duties {
     const date = said(b.at) ? b.at.slice(0, 10) : this.#stamp().slice(0, 10);
     /** @type {PowerItem[]} */
     const powers = [];
-    /** @type {(PowerItem & { why: JsonValue })[]} */
+    /** @type {(PowerItem & { why: JsonValue | Why })[]} */
     const undetermined = [];
     /** @type {UseMemo} */
     const memo = {};
@@ -1916,13 +1936,13 @@ export class Duties {
   #scanUses(viewer, from = null, to = null) {
     if (!this.events || typeof this.events.usesOf !== "function")
       return { placed: [], nowhere: [], error: localize("duties.index.events_cannot_answer_uses", "the events service cannot answer the uses of a power") };
-    /** @type {EventRead[]} */
+    /** @type {UseRead[]} */
     const placed = [];
-    const nowhere = new Map(/** @type {[Given, EventRead][]} */ ([]));
+    const nowhere = new Map(/** @type {[unknown, UseRead][]} */ ([]));
     /** @type {JsonValue | undefined} */
     let after;
     for (let page = 0; page < 1000; page++) {
-      /** @type {EventsPage | null | undefined} */
+      /** @type {UsesPage | null | undefined} */
       let r;
       try {
         r = this.events.usesOf({ ...(from ? { from } : {}), ...(to ? { to } : {}), ...(after ? { after } : {}), limit: LIST_MAX,
@@ -1939,9 +1959,9 @@ export class Duties {
   }
 
   /* R27: the member links of a power, the latest act per event governing: Map event_id → {act, by, at, reason, earlier}. */
-  /** @param {string} dutyId @returns {Map<Given, UseLink>} */
+  /** @param {string} dutyId @returns {Map<unknown, UseLink>} */
   #useLinks(dutyId) {
-    const out = new Map(/** @type {[Given, UseLink][]} */ ([]));
+    const out = new Map(/** @type {[unknown, UseLink][]} */ ([]));
     for (const r of this.#useLinkRows(`SELECT * FROM duty_use_links WHERE duty_id=? ORDER BY seq`, dutyId)) {
       const prev = out.get(r.event_id);
       out.set(r.event_id, { act: r.act, by: r.by_member, at: r.at, reason: r.reason, earlier: prev ? [...prev.earlier, { act: prev.act, by: prev.by, at: prev.at, reason: prev.reason }] : [] });
@@ -1951,7 +1971,7 @@ export class Duties {
 
   /* R27: how an event is linked to the power: `provision` when its provision key names the power's source standard
      (and portion, or a portion within it, where the source names one), `member` when a member's link stands. */
-  /** @param {DutyFields} fields @param {EventRead | null} ev @param {Map<Given, UseLink>} links @returns {string[]} */
+  /** @param {DutyFields} fields @param {UseRead | null} ev @param {Map<unknown, UseLink>} links @returns {string[]} */
   static #linkedBy(fields, ev, links) {
     /** @type {string[]} */
     const how = [];
@@ -1968,10 +1988,10 @@ export class Duties {
 
   /* R27: whether the event's decider participant is the power's obligor, a fact about the record: true, false, or
      undetermined with why (a person decider and no holding of the office at the event's when held). */
-  /** @param {EventRead} ev @param {string} obligor @param {unknown} viewer @returns {DeciderIs} */
+  /** @param {UseRead} ev @param {string} obligor @param {unknown} viewer @returns {DeciderIs} */
   #deciderIsObligor(ev, obligor, viewer) {
     /* each participant kept by the filter is an object; read so here */
-    const deciders = (Array.isArray(ev.participants) ? ev.participants : [])
+    const deciders = (isList(ev.participants) ? ev.participants : [])
       .filter((p) => isObj(p) && p.role === "decider" && !p.superseded).map((p) => (isObj(p) ? p.entity ?? p.entity_id : undefined)).filter(said);
     if (!deciders.length) return { value: "undetermined", why: word("duties.why.decider_recorded") };
     if (deciders.includes(obligor)) return { value: true };
@@ -1990,7 +2010,7 @@ export class Duties {
       if (h && h.ok !== false && "holder" in h && said(h.holder)) { if (h.holder === dec) return { value: true, holding: "line" in h && h.line ? h.line.line_id ?? null : null }; continue; }
       /* lines R24: an undetermined holder carries its reason as a key; read it into words here */
       const undetermined = h && h.ok !== false && "undetermined" in h && h.undetermined === true ? reasonText(h.why) : null;
-      why = h && "lines" in h && Array.isArray(h.lines) && h.lines.length && undetermined !== null
+      why = h && "lines" in h && isList(h.lines) && h.lines.length && undetermined !== null
         ? word("duties.text.decider_person_held", { undetermined })
         : word("duties.text.decider_person_holding", { undetermined: undetermined !== null ? ` (${undetermined})` : "" });
     }
@@ -1998,11 +2018,11 @@ export class Duties {
   }
 
   /* R27: the uses of one power from a scan, each `{event, linked, link?, decider_is_obligor, decider_why?}`. */
-  /** @param {DutyRow} d @param {DutyFields} fields @param {{ placed: EventRead[], nowhere: EventRead[] }} scan @param {unknown} viewer
+  /** @param {DutyRow} d @param {DutyFields} fields @param {{ placed: UseRead[], nowhere: UseRead[] }} scan @param {unknown} viewer
    *  @returns {{ placed: UseItem[], nowhere: UseItem[] }} */
   #usesFrom(d, fields, scan, viewer) {
     const links = this.#useLinks(d.duty_id);
-    /** @param {EventRead} ev @returns {UseItem | null} */
+    /** @param {UseRead} ev @returns {UseItem | null} */
     const item = (ev) => {
       const how = Duties.#linkedBy(fields, ev, links);
       if (!how.length) return null;
@@ -2260,7 +2280,8 @@ export class Duties {
       const asOfDay = typeof at === "string" ? at.slice(0, 10) : isObj(at) && at.value ? /** @type {string} */ (at.value).slice(0, 10) : null;
       const powers = node.startsWith("DUT-") ? this.#dutyRows(`SELECT * FROM duties WHERE duty_id=? AND modality='power'`, node)
         : this.#dutyRows(`SELECT * FROM duties WHERE modality='power' ORDER BY duty_id`);
-      /** @type {{ placed: EventRead[], nowhere: EventRead[] } | null} */
+      /** @type {{ placed: UseRead[], nowhere: UseRead[] } | null} */
+
       let scan = null;
       if (node.startsWith("EVT-")) {
         const ev = this.#event(node, b.viewer);
@@ -2272,11 +2293,14 @@ export class Duties {
         if (!this.visible(fields, b.viewer) || !scan) continue;
         const u = this.#usesFrom(d, fields, scan, b.viewer);
         for (const x of [...u.placed, ...u.nowhere]) {
+          /* `events` states a use's id loosely; an event's id is its text */
+          const eventId = x.event_id;
+          if (typeof eventId !== "string") continue;
           const method = `duties/used-in/1: the event's ${x.linked.join(" and ")} link to the power, as of the date`;
-          all.push({ id: derivedId({ kind: "used_in", from: d.duty_id, to: /** @type {string} */ (x.event_id), as_of: /** @type {string} */ (asOfDay), method }), kind: "used_in",
-                     from: d.duty_id, to: x.event_id, owner: MODULE, valid: { from: asOfDay, to: asOfDay, precision: "day", zone },
-                     evidence: [{ source: x.event_id, linked: x.linked }], grade: { assertion: "D", ends: ["D", "D"] },
-                     derived: { method, inputs: [d.duty_id, x.event_id], as_of: asOfDay } });
+          all.push({ id: derivedId({ kind: "used_in", from: d.duty_id, to: eventId, as_of: /** @type {string} */ (asOfDay), method }), kind: "used_in",
+                     from: d.duty_id, to: eventId, owner: MODULE, valid: { from: asOfDay, to: asOfDay, precision: "day", zone },
+                     evidence: [{ source: eventId, linked: x.linked }], grade: { assertion: "D", ends: ["D", "D"] },
+                     derived: { method, inputs: [d.duty_id, eventId], as_of: asOfDay } });
         }
       }
     }

@@ -389,13 +389,16 @@ test("R30 a promise on a standards proposal: adoption refused DUTY_SOURCE_NOT_HE
   assert.equal(must(dutyOf(w.duties.readDuty({ dutyId: idOf(ad), viewer: BOB })).source, "a source").standard, std.id);
   /* a proposal of another kind is refused */
   const pol = w.standards.standardPropose({ cite: "A policy", kind: "policy", text: [reply.contentId], why: "w", proposer: MACHINE, viewer: MACHINE });
+  assert.ok(pol.ok === true, JSON.stringify(pol).slice(0, 300));
   row(propose({ standard: undefined, standardProposal: pol.proposal.id }), "UNKNOWN_SOURCE_KIND");
 });
 
 test("R30 a promise on a standards proposal fails closed where standards cannot answer whether it was adopted", () => {
   const { w, reply, propose } = responseWorld({ proposalRead: false });
   const sp = w.standards.standardPropose({ cite: "c", kind: "commitment", text: [reply.contentId], why: "w", proposer: MACHINE, viewer: MACHINE });
-  row(propose({ standard: undefined, standardProposal: sp.proposal.id }), "DUTY_SOURCE_NOT_HELD");
+  assert.ok(sp.ok === true, JSON.stringify(sp).slice(0, 300));
+  row(
+propose({ standard: undefined, standardProposal: sp.proposal.id }), "DUTY_SOURCE_NOT_HELD");
 });
 
 test("R30 a required response: a court source, a rule basis by the governing view's rule for a body answering the report, else undetermined, never defaulted", () => {

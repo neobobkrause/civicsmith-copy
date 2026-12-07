@@ -8,6 +8,8 @@
    key's own entry); the other modules read the held test profile. Every test drives `duties` at its interface. */
 import { seeded as standardsWorld, profile, src } from "../standards/fixture.mjs";
 import { Entities } from "../../../src/entities/index.mjs";
+import { Events } from "../../../src/events/index.mjs";
+import { provenanceOf } from "../../../src/provenance/index.mjs";
 import { Lines } from "../../../src/lines/index.mjs";
 import { Money } from "../../../src/money/index.mjs";
 import { createRegistry } from "../../../src/connection-grammar/index.mjs";
@@ -15,7 +17,10 @@ import { sha256HexSync } from "../../../src/record-grammar/index.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
 import { dutiesOf, dutiesOps } from "../../../src/duties/index.mjs";
 /** @import { Duties, DutiesOpts, DutiesOpsTable, AdoptAnswer, ViewRead, OpsUrl, Given, FieldsIn, FieldsOut } from "../../../src/duties/index.mjs" */
-/** @import { Combination, Deadline, Vocabulary, TimeZone, Weekend, HolidayYear, HolidayDay } from "../../../../jurisdictions/types.mjs" */
+/** @import { EntitiesServices as LinesEntities } from "../../../src/lines/index.mjs" */
+/** @import { EntitiesServices as MoneyEntities, EventsServices as MoneyEvents } from "../../../src/money/index.mjs" */
+/** @import { Combination,
+ Deadline, Vocabulary, TimeZone, Weekend, HolidayYear, HolidayDay } from "../../../../jurisdictions/types.mjs" */
 
 /** The entities every world registers, by the name the tests use. @typedef {"clerk" | "council" | "contractor" | "private" | "filer" | "parcel" | "case" | "group" | "auditor" | "fund" | "undet"} EntityKey */
 /** Each registered entity's id, by its name (empty until the first world registers it).
@@ -30,6 +35,10 @@ import { dutiesOf, dutiesOps } from "../../../src/duties/index.mjs";
 /** The fields a test lays over the fictional view.
  *  @typedef {{ id?: string, name?: string, covers?: string[], test?: boolean, profiles?: string[], time_zone?: TimeZone, weekend?: Weekend,
  *    holidays?: HolidayYear[], deadlines?: Deadline[], vocabulary?: Vocabulary }} FictionalViewExtra */
+/** A row of the fixture's own database as the modules over it read it, column by column.
+ *  @typedef {{ readonly [column: string]: string | number | bigint | null }} PlainRow */
+/** The fixture's storage as the modules over it (entities, lines, money, duties) take it: its SQL, and its transaction.
+ *  @typedef {{ sql: { exec(query: string, ...bindings: unknown[]): Iterable<PlainRow, undefined, undefined> }, transactionSync: <T>(fn: () => T) => T, storage?: undefined }} PlainStorage */
 /** What a world is made with: the instant, the view duties reads, and services laid over the real ones.
  *  @typedef {{ now?: string, view?: ViewRead, deps?: DutiesOpts }} WorldOptions */
 /** A standard's fields as `world().standard` takes them. @typedef {{ portion?: string | null, period?: { from: string | null, to: string | null }, kind?: string, cite?: string }} StandardArgs */
@@ -120,27 +129,41 @@ export function world({ now = NOW, view = fictionalView(), deps = {} } = {}) {
   const combineWith = (ids) => combine([...ids, LAW_PROFILE]);
   const sw = standardsWorld({ now, combine: combineWith });
   const { st, host, record, membership, content, prov, events: ev, s: standards, clock } = sw;
-  const entities = new Entities(st, { record, membership, provenance: prov });
+  /* the fixture's own database: the tables these modules make hold no BLOB column, so node:sqlite hands their rows
+     no Uint8Array; read so here (own channel), the same storage and host */
+  const store = /** @type {PlainStorage} the fixture's own rows, which hold no blob */ (st);
+  const plainHost = /** @type {{ storage: PlainStorage }} the fixture's own host, whose storage is `store` */ (host);
+  /* standards' world states its events and content's provenance loosely; each is the real module's instance */
+  if (!(ev instanceof Events)) throw new Error("fixture: standards' world holds no events instance");
+  const provenance = provenanceOf(plainHost);
+  if (provenance !== prov) throw new Error("fixture: content's provenance is not the host's");
+  const entities = new Entities(store, { record, membership, provenance });
   entities.migrate();
   for (const [key, kind, label, extra = NO_EXTRA] of REGISTER) {
     const x = extra();
     const r = entities.createEntity({ kind, label, note: "registered by the duties tests", declaredBy: BOB, sector: x.sector, proceeding: x.proceeding });
-    if (!r.ok) throw new Error(`fixture entity refused: ${JSON.stringify(r).slice(0, 300)}`);
+    if (!r.ok || r.entity_id === undefined) throw new Error(`fixture entity refused: ${JSON.stringify(r).slice(0, 300)}`);
     if (E[key] && E[key] !== r.entity_id) throw new Error(`fixture: ${key} allocated ${r.entity_id}, expected ${E[key]}`);
     E[key] = r.entity_id;
   }
   const registry = createRegistry();
-  const lines = new Lines(st, { record, provenance: prov, content, entities, events: ev, registry: createRegistry(), now: () => clock.now });
+  /* lines and money state the entities and events services they read apart from those modules' own kinds (a refusal
+     `readEntity` and `readEvent` answer is outside them); the real instances are handed as those kinds until lines and
+     money state them (waits on lines, money) */
+  const linesEntities = /** @type {LinesEntities} waits on lines: the real entities, as lines states it */ (/** @type {unknown} */ (entities));
+  const moneyEntities = /** @type {MoneyEntities} waits on money: the real entities, as money states it */ (/** @type {unknown} */ (entities));
+  const moneyEvents = /** @type {MoneyEvents} waits on money: the real events, as money states it */ (/** @type {unknown} */ (ev));
+  const lines = new Lines(store, { record, provenance, content, entities: linesEntities, events: ev, registry: createRegistry(), now: () => clock.now });
   lines.migrate();
-  const money = new Money(st, { record, membership, entities, provenance: prov, events: ev, lines, now: () => clock.now.replace(/\.\d{3}Z$/, "Z") });
+  const money = new Money(store, { record, membership, entities: moneyEntities, provenance, events: moneyEvents, lines, now: () => clock.now.replace(/\.\d{3}Z$/, "Z") });
   money.migrate();
   let viewNow = view;
   /** @type {DutiesOpts} */
   const opts = {
-    record, membership, registry, entities, standards, events: ev, lines, money, provenance: prov, content,
+    record, membership, registry, entities, standards, events: ev, lines, money, provenance, content,
     view: () => viewNow, now: () => clock.now, clockMs: () => 0,
   };
-  const duties = dutiesOf(host, { ...opts, ...deps });
+  const duties = dutiesOf(plainHost, { ...opts, ...deps });
   /** @param {string} what @param {unknown} r @returns {never} */
   const fail = (what, r) => { throw new Error(`fixture ${what} refused: ${JSON.stringify(r).slice(0, 400)}`); };
   let n = 0;
@@ -150,7 +173,7 @@ export function world({ now = NOW, view = fictionalView(), deps = {} } = {}) {
     /** The records law `fields` declares on first use. */
     recordsLaw: /** @type {string | undefined} */ (undefined),
     /** Rows a query answers. @param {string} q @param {...(string | number | null)} a @returns {{ readonly [column: string]: string | number | bigint | null }[]} */
-    sqlRows: (q, ...a) => st.rows(q, ...a),
+    sqlRows: (q, ...a) => [...store.sql.exec(q, ...a)],
     /** Sets the clock. @param {string} iso */
     at(iso) { clock.now = iso; return w; },
     /** Sets the view duties reads. @param {ViewRead} v */
@@ -190,13 +213,15 @@ export function world({ now = NOW, view = fictionalView(), deps = {} } = {}) {
         ? ev.recordAssessment({ provision: provision ?? { standard: "STD-none" }, unmet: [], ...common })
         : ev.recordDiscretion({ kind, ...(provision ? { provision } : {}), statedReason: "none", outcome: { value: "granted", extent: cite },
                                 ...(kind === "waiver" ? { scope: cite } : {}), ...common });
-      if (!r.ok) fail("use", r);
+      if (!r.ok || !("event_id" in r) || typeof r.event_id !== "string") return fail("use", r);
       return r.event_id;
+
     },
     /** A real line (lines R1), on bob's testimony; withdrawn when asked. @param {LineArgs} args @returns {string} */
     line({ kind, from, to, withdrawn = false }) {
       const r = lines.recordLine({ kind, from, to, basis: { statement: `the ${kind} the test states` }, by: BOB });
-      if (!("ok" in r) || !r.ok || !("line_id" in r)) return fail("line", r);
+      if (!("ok" in r) || !r.ok || !("line_id" in r) || r.line_id === undefined) return fail("line", r);
+
       if (withdrawn) { const x = lines.withdrawLine({ lineId: r.line_id, reason: "the test withdraws it", by: BOB }); if (!x.ok) fail("withdrawal", x); }
       return r.line_id;
     },
