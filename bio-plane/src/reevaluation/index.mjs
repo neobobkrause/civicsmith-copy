@@ -93,7 +93,7 @@ export { checkReevalPending, REEVAL_SOURCES, REEVAL_POLICY_AGE_DAYS, VERSION_NOT
          REEVALUATION_ACT_CHECKS } from "./checks.mjs";
 export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
 
-/** @import { RecordCore, RecordContext, Row, SqlValue, SqlHandle, AuditFinding } from "../record-core/index.mjs" */
+/** @import { RecordCore, RecordContext, Row, SqlValue, SqlHandle, AuditImage, JsonRecord } from "../record-core/index.mjs" */
 /** @import { Membership, ViewerGate } from "../membership/index.mjs" */
 /** @import { ListenerRefused } from "../member-roster/index.mjs" */
 /** @import { FactAnswer, ReopenedNotice, StepCheck, StepProjection, StepContext } from "../promotion/index.mjs" */
@@ -101,7 +101,7 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
 /** @import { Content, ContentHost } from "../content/index.mjs" */
 /** @import { Inquiry, InquiryHost } from "../inquiry/index.mjs" */
 /** @import { LegEarningHost, LiveLeg, Dependent as RestingDependent, CaptureEntry } from "../leg-earning/index.mjs" */
-/** @import { BasisVersions, BasisVersionsHost } from "../basis-versions/index.mjs" */
+/** @import { BasisVersions, BasisVersionsHost, AppendVersionAnswer } from "../basis-versions/index.mjs" */
 /** @import { Strength } from "../strength/index.mjs" */
 /** @import { AxisAnswer } from "../strength/arithmetic.mjs" */
 /** @import { Contradiction, ContradictionHost, Mark } from "../contradiction/index.mjs" */
@@ -109,10 +109,10 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
 /** @import { AcceptedWorkService, PublisherMove } from "../accepted-work/index.mjs" */
 /** @import { Events } from "../events/index.mjs" */
 /** @import { Calculations, CalcHost } from "../calculations/index.mjs" */
-/** @import { Standards } from "../standards/index.mjs" */
+/** @import { Standards, VersionsAnswer } from "../standards/index.mjs" */
 /** @import { Connections } from "../connections/index.mjs" */
 /** @import { FrontMap, FrontValue } from "../record-grammar/frontmatter.mjs" */
-/** @import { ReevalFinding } from "./checks.mjs" */
+/** @import { ReevalFinding, SubjectCode, ActCode } from "./checks.mjs" */
 
 /** K61: the host every module this one reaches on it accepts (a Durable Object's state), as each provider's factory
  *  states it: its storage is read by each. @typedef {InquiryHost & ContentHost & LegEarningHost & BasisVersionsHost
@@ -436,6 +436,99 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
  *  legs: {target: string, ord: number, cited_edition: number | null | undefined}[], detail: string}} CitedEntryListed */
 /** R33: `citedCaseDependents`' answer. @typedef {{ok: true, entries: CitedEntryListed[], count: number, limit: number,
  *  truncated: boolean, cursor: string | null, wrote: false, says: string} & MovesFlags & AcceptedFlags} CitedDependentsAnswer */
+/** R10 (C-80): a refusal of the notice's subject, with its catalogue row (DEC-49). @typedef {{ok: false, reason: SubjectCode,
+ *  code: SubjectCode, check: string, translation: string, detail: string, target?: string}} SubjectRefusal */
+/** R12, R13: what an audit entry adds where its verdict is undetermined. @typedef {{named_all?: (string | undefined)[],
+ *  versions_held?: number, address_norm?: string, capture_sha?: string, at_index?: number | null}} AuditExtra */
+/** R12, R13: one bundle's "changed from" sentence, checked. @typedef {{bundle_id: string, named: string | null | undefined,
+ *  verdict: "wrong" | "right" | "undetermined", why?: string, predecessor: {bundle_id: string, capture_sha: string,
+ *  first_retrieved: string} | null, named_all?: (string | undefined)[], versions_held?: number, address_norm?: string,
+ *  capture_sha?: string, at_index?: number | null, sole_prior?: boolean}} AuditEntry */
+/** R12, R13: `changedFromAudit`'s answer. @typedef {{ok: true, affected: number, wrong: number, right: number,
+ *  undetermined: number, bundles: AuditEntry[], count: number, total: number, limit: number, offset: number,
+ *  truncated: boolean, wrote: false, note: string}} AuditAnswer */
+/** A passage's row, as content's `content` holds it (its R45, the read contract `noticeForRow` takes).
+ *  @typedef {{content_id: string | null, capture_sha: string, bundle_id: string, extent_kind: string | null,
+ *  extent: string | null, ref: string | null, cited_as: string | null}} ContentRow */
+/** R14: a newer capture content's notice answers for a passage, as the sweep reads it.
+ *  @typedef {{readonly capture_sha: string, readonly grade?: unknown, readonly affects: unknown, readonly bundle_id?: unknown,
+ *  readonly across?: undefined}} NoticeCandidate */
+/** R14: content's notice for one row (`noticeForRow`, its R31), as the sweep reads it: its state and newer captures.
+ *  @typedef {{readonly state: string, readonly candidates: readonly NoticeCandidate[]}} NoticeRead */
+/** R36: a newer version at another address, graded by content's comparison. @typedef {{capture_sha: string,
+ *  bundle_id: string, content_id: string, grade: string, affects: string, across: Across}} AcrossCandidate */
+/** R36: R14's notice across addresses, for one sweep batch. @typedef {{of: (row: ContentRow | null | undefined) => AcrossCandidate[], read: () => boolean}} AcrossReader */
+/** R36: a held standard at a key and portion. @typedef {{id: string, key: string, portion: string, content: string}} HeldStandard */
+/** R41: an open notice the sweep regrades. @typedef {{notice_id: string, newer_capture: string, grade: string | null, affects: string}} OpenNoticeRow */
+/** R41: an open notice regraded in a tick. @typedef {{notice: string, newer_capture: string, grade_before: string | null,
+ *  affects_before: string, grade: unknown, affects: unknown}} Regraded */
+/** R26: one cited part of a ratified case edition, graded at its pin. @typedef {{case: string, edition: number | null,
+ *  project: string | null, owners: (SqlValue | undefined)[], ord: number, part: string, capture_sha: string,
+ *  notice: NoticeRead | null}} CasePart */
+/** R26: R14's case half for one batch. @typedef {{absent?: true, parts: CasePart[], cursor: string | null}} CaseHalf */
+/** R14, R26: a notice raised in a sweep: on a leg, or (R26) on a case's cited part, told to its owners.
+ *  @typedef {{kind?: undefined, notice: string, holder: string, ord: number, content_id: string, target: string,
+ *  capture_sha: string, newer_capture: string, grade: unknown, affects: unknown, newer_content?: string, across?: Across}
+ *  | {kind: "case", notice: string, case: string, edition: number | null, project: string | null, ord: number,
+ *  part: string, capture_sha: string, newer_capture: string, grade: unknown, affects: unknown,
+ *  owners: (SqlValue | undefined)[]}} RaisedNotice */
+/** R14: `raiseNotices`' answer. @typedef {{ok: true, examined: number, chain_unread: number, raised: RaisedNotice[],
+ *  count: number, regraded: Regraded[], limit: number, truncated: boolean, cursor: string | null, standards_read?: false,
+ *  standards_why?: string, case_parts_absent?: true, case_parts_why?: string, says: string,
+ *  listeners_failed?: unknown[]}} RaiseNoticesAnswer */
+/** R14, R26: a notice as the listing reads it (`reevaluation_notices`, or `reevaluation_case_notices` with its case as
+ *  `holder` and its part as `target_id`). @typedef {{kind: "leg" | "case", notice_id: string, holder: string, ord: number,
+ *  content_id: string | null, target_id: string, capture_sha: string, newer_capture: string, newer_bundle: string | null,
+ *  grade: string | null, affects: string, raised_at: string, state: string, closed_by: string | null,
+ *  closed_at: string | null, why: string | null, adopted_version: string | null, edition: number | null,
+ *  project: string | null, newer_content: string | null, across: string | null}} NoticeRow */
+/** R36: what links a notice to the version at another address, withheld from a viewer who does not see it.
+ *  @typedef {{from_standard?: string, standard?: string, key?: string, portion?: string, via?: AcrossVia,
+ *  compared: null, reason: null, why: null}} AcrossWithheld */
+/** R14, R26: a notice as the listing answers it. @typedef {{notice: string, kind: "leg" | "case", holder: string, ord: number,
+ *  content_id: string | null, target: string, capture_sha: string, newer_capture: string | null,
+ *  newer_bundle: string | null, grade: string | null, affects: string | null, raised_at: string, state: string,
+ *  closed_by: string | null, closed_at: string | null, why: string | null, adopted_version: string | null,
+ *  newer_content?: string | null, across?: Across | AcrossWithheld | null,
+ *  case?: {case: string, edition: number | null, project: string | null, part: string}}} NoticeView */
+/** R14: `notices`' answer. @typedef {{ok: true, notices: NoticeView[], count: number, limit: number, truncated: boolean,
+ *  cursor: string | null, state: string}} NoticesAnswer */
+/** R25: where the sweep's pass stands (`reevaluation_sweep`). @typedef {{cursor: string | null, pass_began: string | null,
+ *  pass_seq: number | null, complete_began: string | null, complete_seq: number | null, receipt_seq: number,
+ *  pass_mark: number | null, complete_mark: number | null}} SweepRow */
+/** R15, R16: what a refusal of a member's act carries beside its row. @typedef {{notice?: string | null, limit?: number,
+ *  state?: string, dependent?: string | null, target?: string | null, source?: string | null}} RefusalExtra */
+/** R15, R16 (C-110): a refusal of a member's act, with its catalogue row (DEC-49). @typedef {{ok: false, reason: ActCode,
+ *  code: ActCode, check: string, translation: string, detail: string} & RefusalExtra} ActRefusal */
+/** R15: what a member's choice names: the notice, the why, and the control plane's author and viewer.
+ *  @typedef {{notice?: unknown, why?: unknown, author?: unknown, viewer?: unknown}} ChoiceArgs */
+/** R15: one leg of a version as the adoption writes it, field by field. @typedef {{[field: string]: FrontValue | SqlValue | undefined}} LegFields */
+/** R15: what the adoption's transaction answers: the new version's sha, basis-versions' own refusal as it came with the
+ *  notice's id (R38), or this module's own. @typedef {{ok: true, bundleSha: unknown} | ActRefusal | (AppendVersionAnswer & {ok: false, notice: string})} AdoptWritten */
+/** R15: `adoptVersion`'s answer. @typedef {ActRefusal | (AppendVersionAnswer & {ok: false, notice: string}) | {ok: true,
+ *  notice: string, holder: string, ord: number, act: "adopted", author: string, at: string, why: string,
+ *  capture_sha: string, newer_capture: string, version: string, state: "suggested", bundleSha: unknown,
+ *  grade_not_carried?: {grade: FrontValue | undefined, why: string}, says: string}} AdoptAnswer */
+/** R15: `keepVersion`'s answer. @typedef {{ok: true, notice: string, holder: string, ord: number, act: "kept", author: string,
+ *  at: string, why: string | null, capture_sha: string, newer_capture: string, says: string}} KeepAnswer */
+/** R16: what a recorded re-evaluation names. @typedef {{dependent?: unknown, target?: unknown, source?: unknown, since?: unknown,
+ *  note?: unknown, author?: unknown, viewer?: unknown}} RecordArgs */
+/** R16: `recordReevaluation`'s answer. @typedef {{ok: true, dependent: string, target: string, source: string, since: Instant,
+ *  note: string, author: string, at: string, closed: true, says: string}} RecordAnswer */
+/** R22: the promotion check's refusal. @typedef {{ok: false, reason: "REEVAL_PENDING_REFUSED", detail: string,
+ *  findings: {check: string, detail: string}[]}} PendingRefused */
+/** K3: an op's request body, read member by member. @typedef {{findings?: unknown, contents?: unknown, limit?: unknown,
+ *  after?: unknown, notice?: unknown, why?: unknown, dependent?: unknown, target?: unknown, source?: unknown,
+ *  since?: unknown, note?: unknown}} OpBody */
+/** R10: content's refusal of a passage's notice (its R29), handed back as it came. @typedef {{readonly ok: boolean}} PassageRefusal */
+/** R10, R11: `versionNotice`'s answer: a refusal of its subject, content's own, or the notices.
+ *  @typedef {SubjectRefusal | PassageRefusal | {ok: true, target: string | null, content: string | null,
+ *  notices: readonly (object | null)[], count: number, limit: number, truncated: boolean, states: typeof VERSION_NOTICE_STATES,
+ *  grades: typeof VERSION_NOTICE_GRADES, wrote: false, proposal_only: true, visible_to: string, says: string}} VersionNoticeAnswer */
+/** K3: the module's ops, each an arm answering its act. @typedef {{reevaluations: () => ReevaluationsAnswer,
+ *  versionnotice: () => VersionNoticeAnswer, changedfromaudit: () => AuditAnswer, reevaluationchanges: () => ChangesAnswer,
+ *  reevaluationraise: () => RaiseNoticesAnswer, reevaluationnotices: () => NoticesAnswer, versionadopt: () => AdoptAnswer,
+ *  versionkeep: () => ActRefusal | KeepAnswer, reevaluationrecord: () => ActRefusal | RecordAnswer}} ReevaluationOpsTable */
 /** R8: a later module's listener, and the module that registered it. @typedef {{module: unknown, fn: (event: BasisEvent) => unknown}} BasisListener */
 
 /** R11: the legs one notice read answers for a question. 200 is the version chain's own default, reused rather than a
@@ -628,6 +721,12 @@ function attributionDetail(m) {
   if (m.capture_sha)
     return word("reevaluation.credit_level_member", { capture_sha: String(m.capture_sha.slice(0, 12)), level_before: String(m.level_before), level_after: String(m.level_after), case_id: String(m.case_id ? ` in case ${m.case_id}` : ""), edition: String(m.edition != null ? ` at edition ${m.edition}` : ""), at: String(m.at) });
   return word("reevaluation.credit_level_observation", { observation: String(m.observation), level_before: String(m.level_before), level_after: String(m.level_after), case_id: String(m.case_id ? ` in case ${m.case_id}` : ""), edition: String(m.edition != null ? ` at edition ${m.edition}` : ""), at: String(m.at) });
+}
+
+/* Whether an answer says it is a refusal (`ok: false`), whatever kind it is stated as. */
+/** @param {{readonly ok?: boolean}} a @returns {boolean} */
+function refused(a) {
+  return a.ok === false;
 }
 
 /* R16: a `<dependent>\0<target>` key's two ids. */
@@ -2827,7 +2926,9 @@ export class Reevaluation {
   /** R10–R11: one question (`target=`: every leg of it, those resting on a passage carrying content's notice) or one
    *  passage (`content=`). A READ that writes nothing. `limit` bounds the legs answered for a question, clamped to
    *  1–200, and the applied figure is what is published, with `truncated`. */
+  /** @param {{target?: unknown, content?: unknown, limit?: unknown, viewer?: unknown}} [args] @returns {VersionNoticeAnswer} */
   versionNotice({ target = null, content = null, limit = null, viewer = null } = {}) {
+    /** @param {SubjectCode} code @param {string} detail @param {{target: string}} [extra] @returns {SubjectRefusal} */
     const refusal = (code, detail, extra) => {
       const row = VERSION_NOTICE_SUBJECT_CHECKS[code];
       return { ok: false, reason: code, code, check: row.check, translation: row.translation,
@@ -2835,13 +2936,20 @@ export class Reevaluation {
     };
     const tgt = String(target ?? "").trim();
     const cid = String(content ?? "").trim();
-    let legs = [], rows = [], truncated = false, inquiry = null;
+    /** @type {{ord: number, target: string, content_id: string | null}[]} */
+    let legs = [];
+    /** @type {object[]} */
+    let rows = [];
+    let truncated = false;
+    /** @type {string | null} */
+    let inquiry = null;
     /* DEC-49 REGION is-version-notice-subject */
     if ((tgt && cid) || (!tgt && !cid))
       return refusal("VERSION_NOTICE_NO_SUBJECT",
         tgt ? "pass target=<INQ-…> OR content=<content id>, not both: a notice is about one subject."
             : "pass target=<INQ-…> (every passage a question rests on) or content=<content id> (one passage).");
     if (tgt) {
+      /** @type {{bundle_id: string, object_type: string | null} | null} */
       const b = this.#one(`SELECT bundle_id, object_type FROM bundles WHERE bundle_id=?`, tgt);
       if (!b || normalizeType(b.object_type) !== "inquiry" || !this.#visible(b.bundle_id, viewer))
         return refusal("VERSION_NOTICE_NO_INQUIRY",
@@ -2851,12 +2959,18 @@ export class Reevaluation {
     } else {
       const passage = this.content.passageNotice({ contentId: cid, viewer });
       if (!passage.ok) return passage;
-      const { ok, states, grades, wrote, proposal_only, visible_to, ...notice } = passage;
-      rows = [notice];
+      if ("states" in passage) {
+        const { ok, states, grades, wrote, proposal_only, visible_to, ...notice } = passage;
+        rows = [notice];
+      } else {
+        const { ok, ...notice } = passage;
+        rows = [notice];
+      }
     }
     /* END DEC-49 REGION is-version-notice-subject */
     const max = clamp(limit, VERSION_NOTICE_LEGS_MAX, VERSION_NOTICE_LEGS_MAX);
     if (inquiry) {
+      /** @type {{ord: number, target: string, content_id: string | null}[]} */
       const page = this.#rows(
         `SELECT b.ord AS ord, b.target_id AS target, b.content_id AS content_id
            FROM inquiry_basis b WHERE b.bundle_id=? ORDER BY b.ord LIMIT ?`, inquiry, max + 1);
@@ -2871,7 +2985,7 @@ export class Reevaluation {
         : [];
     }
     const memo = new Map();
-    const byId = new Map(rows.map((r) => [r.content_id, inquiry ? this.content.noticeForRow(r, viewer, memo) : r]));
+    const byId = new Map(rows.map((r) => ["content_id" in r ? r.content_id : undefined, inquiry ? this.content.noticeForRow(r, viewer, memo) : r]));
     const notices = inquiry
       ? legs.map((l) => l.content_id && byId.has(l.content_id)
           ? { ord: l.ord, target: l.target, ...byId.get(l.content_id) }
@@ -2897,21 +3011,25 @@ export class Reevaluation {
    *  prose; the frontmatter's `content_hash` only breaks a tie. It reads the LIVE bundle.md of every bundle and matches
    *  the literal the writer emitted, so a sentence present only in a superseded snapshot, or retyped in other words, is
    *  not counted. Undetermined is never evidence the sentence was right. */
+  /** @param {{limit?: unknown, offset?: unknown}} [args] @returns {AuditAnswer} */
   changedFromAudit({ limit = null, offset = 0 } = {}) {
     const cap = clamp(limit, CHANGED_FROM_AUDIT_LIMIT_DEFAULT, CHANGED_FROM_AUDIT_LIMIT_MAX);
     const from = Math.max(0, Math.floor(Number(offset) || 0));
     const lit = CHANGED_FROM_SENTENCE;
     const named = new RegExp(lit.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([^()\\s]+)\\)", "g");
+    /** @type {{bundle_id: string, content: string}[]} */
     const rows = this.#rows(
       `SELECT bundle_id, content FROM files WHERE path = 'bundle.md' AND instr(content, ?) > 0
         ORDER BY bundle_id`, lit);
     const out = { wrong: 0, right: 0, undetermined: 0 };
-    const all = rows.map((r) => {
+    const all = rows.map(/** @returns {AuditEntry} */ (r) => {
       const ids = [...new Set([...String(r.content).matchAll(named)].map((m) => m[1]))];
       const base = { bundle_id: r.bundle_id, named: ids.length === 1 ? ids[0] : null };
+      /** @param {string} why @param {AuditExtra} [extra] @returns {AuditEntry} */
       const undetermined = (why, extra = {}) =>
         ({ ...base, verdict: "undetermined", why, predecessor: null, ...extra });
       if (ids.length !== 1) return undetermined(ids.length ? "several_named" : "no_named_id", { named_all: ids });
+      /** @type {{address_norm: string, capture_sha: string}[]} */
       const pairs = this.#rows(
         `SELECT DISTINCT cl.address_norm AS address_norm, cl.capture_sha AS capture_sha
            FROM register r JOIN captured_locators cl ON cl.capture_sha = r.capture_sha
@@ -2919,7 +3037,7 @@ export class Reevaluation {
       let pair = pairs.length === 1 ? pairs[0] : null;
       if (pairs.length > 1) {
         const h = /^\s*content_hash:\s*"?([0-9a-fA-F]{64})"?\s*$/m.exec(String(r.content));
-        const hits = h ? pairs.filter((p) => p.capture_sha === h[1].toLowerCase()) : [];
+        const hits = h ? pairs.filter((p) => p.capture_sha === there(h[1]).toLowerCase()) : [];
         pair = hits.length === 1 ? hits[0] : null;
         if (!pair) return undetermined("several_versions_held", { versions_held: pairs.length });
       }
@@ -2957,12 +3075,14 @@ export class Reevaluation {
    *  exist; the pull read keeps answering it as undetermined by name). A notice once raised, open or closed, is never
    *  raised again; a yet newer capture raises its own. A divided holder's legs are frozen history and raise nothing.
    *  R8's listeners are told of each notice raised, after the sweep's writes commit. */
+  /** @param {{limit?: unknown, after?: unknown}} [args] @returns {RaiseNoticesAnswer} */
   raiseNotices({ limit = null, after = null } = {}) {
     const cap = clamp(limit, NOTICE_SWEEP_DEFAULT, NOTICE_SWEEP_MAX);
     const aft = String(after ?? "");
     const inCases = aft.startsWith(CASE_CURSOR);
     const m = inCases ? null : /^(.*)#(\d+)$/.exec(aft);
     const [aHolder, aOrd] = m ? [m[1], Number(m[2])] : ["", -1];
+    /** @type {{holder: string, ord: number, target_id: string, content_id: string}[]} */
     const page = inCases ? [] : this.#rows(
       `SELECT ib.bundle_id AS holder, ib.ord AS ord, ib.target_id AS target_id, ib.content_id AS content_id
          FROM inquiry_basis ib
@@ -2973,22 +3093,28 @@ export class Reevaluation {
     const legs = page.slice(0, cap);
     const holders = [...new Set(legs.map((l) => l.holder))];
     const divided = new Set(holders.length
-      ? this.#rows(`SELECT bundle_id FROM bundles WHERE bundle_id IN (SELECT value FROM json_each(?))
-                     AND current_state = 'divided' LIMIT ?`, JSON.stringify(holders), holders.length).map((r) => r.bundle_id)
+      ? /** @type {{bundle_id: string}[]} */ (this.#rows(`SELECT bundle_id FROM bundles WHERE bundle_id IN (SELECT value FROM json_each(?))
+                     AND current_state = 'divided' LIMIT ?`, JSON.stringify(holders), holders.length)).map((r) => r.bundle_id)
       : []);
     const ids = [...new Set(legs.map((l) => l.content_id))];
     const rows = new Map((ids.length
-      ? this.#rows(`SELECT content_id, capture_sha, bundle_id, extent_kind, extent, ref, cited_as FROM content
-                     WHERE content_id IN (SELECT value FROM json_each(?)) LIMIT ?`, JSON.stringify(ids), ids.length)
+      ? /** @type {ContentRow[]} */ (this.#rows(`SELECT content_id, capture_sha, bundle_id, extent_kind, extent, ref, cited_as FROM content
+                     WHERE content_id IN (SELECT value FROM json_each(?)) LIMIT ?`, JSON.stringify(ids), ids.length))
       : []).map((r) => [r.content_id, r]));
-    const memo = new Map(), noticeMemo = new Map();
+    /** @type {Map<unknown, unknown>} */
+    const memo = new Map();
+    /** @type {Map<string, NoticeRead | null>} */
+    const noticeMemo = new Map();
     /* R36: the held standards' portions, read once for the batch and only when it holds a leg; each leg's newer versions
        at other addresses read once per passage. */
     const across = this.#acrossReader(legs.length > 0, memo);
     /* R26: the case half runs once the legs are read to their end, with what is left of this batch's limit. */
     const cases = truncated ? null : this.#caseHalf(inCases ? aft.slice(CASE_CURSOR.length) : "", cap - legs.length, memo);
     const when = this.#when();
-    const raised = [], regraded = [];
+    /** @type {RaisedNotice[]} */
+    const raised = [];
+    /** @type {Regraded[]} */
+    const regraded = [];
     let examined = 0, unread = 0;
     this.record.transact(() => {
       for (const l of legs) {
@@ -3004,17 +3130,17 @@ export class Reevaluation {
         const chained = !!n && n.state !== "chain_unread";
         if (!chained) unread++;
         /* R41: the notices of this leg still open, by the newer capture each waits on. */
-        const open = new Map(this.#rows(
+        const open = new Map(/** @type {OpenNoticeRow[]} */ (this.#rows(
           `SELECT notice_id, newer_capture, grade, affects FROM reevaluation_notices
-            WHERE holder=? AND ord=? AND content_id=? AND state='open'`, l.holder, l.ord, l.content_id)
+            WHERE holder=? AND ord=? AND content_id=? AND state='open'`, l.holder, l.ord, l.content_id))
           .map((o) => [o.newer_capture, o]));
-        for (const c of [...(chained ? n.candidates || [] : []), ...across.of(row)]) {
+        for (const c of [...(chained && n ? n.candidates || [] : []), ...across.of(row)]) {
           const cur = open.get(c.capture_sha);
           if (cur) {
             this.#regrade("reevaluation_notices", cur, c, regraded);
             continue;
           }
-          if (!RAISED_ON.includes(c.affects)) continue;
+          if (typeof c.affects !== "string" || !RAISED_ON.includes(c.affects)) continue;
           const id = `RN-${sha256HexSync(`${l.holder}\u0000${l.ord}\u0000${l.content_id}\u0000${c.capture_sha}`).slice(0, 24)}`;
           if (this.#one(`SELECT 1 AS x FROM reevaluation_notices WHERE notice_id=?`, id)) continue;
           this.sql.exec(
@@ -3032,9 +3158,9 @@ export class Reevaluation {
         examined++;
         const n = p.notice;
         if (!n || n.state === "chain_unread") { unread++; continue; }
-        const open = new Map(this.#rows(
+        const open = new Map(/** @type {OpenNoticeRow[]} */ (this.#rows(
           `SELECT notice_id, newer_capture, grade, affects FROM reevaluation_case_notices
-            WHERE case_id=? AND part=? AND capture_sha=? AND state='open'`, p.case, p.part, p.capture_sha)
+            WHERE case_id=? AND part=? AND capture_sha=? AND state='open'`, p.case, p.part, p.capture_sha))
           .map((o) => [o.newer_capture, o]));
         for (const c of n.candidates || []) {
           const cur = open.get(c.capture_sha);
@@ -3042,7 +3168,7 @@ export class Reevaluation {
             this.#regrade("reevaluation_case_notices", cur, c, regraded);
             continue;
           }
-          if (!RAISED_ON.includes(c.affects)) continue;
+          if (typeof c.affects !== "string" || !RAISED_ON.includes(c.affects)) continue;
           const id = `RC-${sha256HexSync(`${p.case}\u0000${p.part}\u0000${p.capture_sha}\u0000${c.capture_sha}`).slice(0, 24)}`;
           if (this.#one(`SELECT 1 AS x FROM reevaluation_case_notices WHERE notice_id=?`, id)) continue;
           this.sql.exec(
@@ -3061,6 +3187,7 @@ export class Reevaluation {
     const last = legs.length ? legs[legs.length - 1] : null;
     let cursor = truncated && last ? `${last.holder}#${last.ord}` : null;
     if (cases && cases.cursor !== null) { truncated = true; cursor = `${CASE_CURSOR}${cases.cursor}`; }
+    /** @type {RaiseNoticesAnswer} */
     const out = { ok: true, examined, chain_unread: unread, raised, count: raised.length, regraded, limit: cap, truncated, cursor,
                   ...(across.read() ? {} : { standards_read: false, standards_why: STANDARDS_UNREAD }),
                   ...(cases && cases.absent ? { case_parts_absent: true, case_parts_why: localize("reevaluation.index.case_parts_no_owner_told", "no module has registered the cited parts of a case edition, so no case's owners were told of a newer version of what it cites; that is not the same as none") } : {}),
@@ -3068,6 +3195,7 @@ export class Reevaluation {
     /* R8 (N406): each notice raised is told once the sweep's writes have committed, and a caller's transaction around
        it has too; a rolled-back sweep raised nothing and tells nothing. */
     for (const r of raised) {
+      /** @type {BasisEvent} */
       const told = r.kind === "case"
         ? { kind: "passage", subject: r.part, source: "newer_capture", since: when,
             detail: `a newer capture of ${r.part} (${r.newer_capture.slice(0, 12)}), cited by case ${r.case}, grades it `
@@ -3094,6 +3222,7 @@ export class Reevaluation {
      `affects` become `content`'s answer for that reading, in the same tick, whatever they now are (an unchanged reading
      writes nothing). It stays open and is not told again (R8: one telling per raise); only a member's act closes it
      (R15). A settled notice is never in `cur`, so it keeps the grade it was settled with. */
+  /** @param {string} table @param {OpenNoticeRow} cur @param {NoticeCandidate | AcrossCandidate} c @param {Regraded[]} regraded @returns {void} */
   #regrade(table, cur, c, regraded) {
     const grade = c.grade ?? null;
     if ((cur.grade ?? null) === grade && cur.affects === c.affects) return;
@@ -3115,11 +3244,14 @@ export class Reevaluation {
    *  two captures (`passageAcross`, its R55), its grade, reason and why kept, and `undetermined` by name where it gives
    *  no answer (R21), never A or B by default. `enabled` false reads nothing. Answers `{of(row), read()}`: `of` the
    *  candidates for one content row, each `{capture_sha, bundle_id, content_id, grade, affects, across}`. Reads only. */
+  /** @param {boolean} enabled @param {Map<unknown, unknown>} [memo] @returns {AcrossReader} */
   #acrossReader(enabled, memo = new Map()) {
     let ok = true;
+    /** @param {VersionsAnswer | null} a @returns {HeldStandard[]} */
     const asStandards = (a) => {
-      if (!a || a.ok === false || !Array.isArray(a.items)) { ok = false; return []; }
+      if (!a || refused(a) || !Array.isArray(a.items)) { ok = false; return []; }
       if (a.truncated) ok = false;
+      /** @type {HeldStandard[]} */
       const out = [];
       for (const it of a.items) {
         const key = it ? str(it.instrument) : null;
@@ -3129,7 +3261,9 @@ export class Reevaluation {
       }
       return out;
     };
+    /** @type {Map<string, HeldStandard[]>} */
     const atMemo = new Map();
+    /** @param {string} key @param {string} portion @returns {HeldStandard[]} */
     const at = (key, portion) => {
       const k = `${key}\u0000${portion}`;
       if (!atMemo.has(k)) {
@@ -3137,31 +3271,38 @@ export class Reevaluation {
         try { a = this.standards.standardsAt({ key, portion, viewer: MACHINE_ADMIN }); } catch { a = null; }
         atMemo.set(k, asStandards(a));
       }
-      return atMemo.get(k);
+      return held(atMemo, k);
     };
+    /** @param {string} capture @returns {{addresses: Set<string>, first: string | null}} */
     const placed = (capture) => {
+      /** @type {{address_norm: string, first: string | null}[]} */
       const rows = this.#rows(`SELECT address_norm, MIN(first_retrieved) AS first FROM captured_locators WHERE capture_sha=?
                                 GROUP BY address_norm ORDER BY address_norm`, capture);
       const firsts = rows.map((r) => r.first).filter((x) => typeof x === "string" && x).sort();
       return { addresses: new Set(rows.map((r) => r.address_norm).filter(Boolean)), first: firsts[0] ?? null };
     };
+    /** @type {Map<string, AcrossCandidate[]>} */
     const seen = new Map();
+    /** @param {ContentRow | null | undefined} row @returns {AcrossCandidate[]} */
     const of = (row) => {
       if (!enabled || !row || !row.content_id) return [];
-      if (seen.has(row.content_id)) return seen.get(row.content_id);
+      if (seen.has(row.content_id)) return held(seen, row.content_id);
+      /** @type {AcrossCandidate[]} */
       const out = [];
       seen.set(row.content_id, out);
       let w = null;
       try { w = this.standards.standardsWithPortion({ contentId: row.content_id, viewer: MACHINE_ADMIN }); } catch { w = null; }
       const own = asStandards(w);
       if (!own.length) return out;
+      /** @type {Map<string, {from: HeldStandard, to: HeldStandard, via: AcrossVia}>} */
       const cands = new Map();
+      /** @param {HeldStandard} from @param {HeldStandard} to @param {AcrossVia} via @returns {void} */
       const add = (from, to, via) => { if (to.id !== from.id && !cands.has(to.content)) cands.set(to.content, { from, to, via }); };
       for (const sd of own) {
         for (const o of at(sd.key, sd.portion)) add(sd, o, { type: "same_instrument", relation: null, effective: null });
         let a = null;
         try { a = this.standards.addressesOf({ key: sd.key, portion: sd.portion }); } catch { a = null; }
-        if (!a || !Array.isArray(a.addresses)) { ok = false; continue; }
+        if (!a || !(typeof a === "object" && "addresses" in a) || !Array.isArray(a.addresses)) { ok = false; continue; }
         if (a.truncated) ok = false;
         for (const x of a.addresses) {
           const via = { type: x.via ? x.via.type ?? null : null, relation: x.via ? x.via.relation ?? null : null,
@@ -3172,9 +3313,9 @@ export class Reevaluation {
       }
       if (!cands.size) return out;
       const pinned = placed(row.capture_sha);
-      const rows = new Map(this.#rows(`SELECT content_id, capture_sha, bundle_id FROM content
+      const rows = new Map(/** @type {{content_id: string, capture_sha: string | null, bundle_id: string}[]} */ (this.#rows(`SELECT content_id, capture_sha, bundle_id FROM content
                                         WHERE content_id IN (SELECT value FROM json_each(?)) LIMIT ?`,
-                                      JSON.stringify([...cands.keys()]), cands.size).map((r) => [r.content_id, r]));
+                                      JSON.stringify([...cands.keys()]), cands.size)).map((r) => [r.content_id, r]));
       for (const [content, { from, to, via }] of [...cands.entries()].sort((x, y) => (x[0] < y[0] ? -1 : 1))) {
         const r = rows.get(content);
         if (!r || !r.capture_sha || r.capture_sha === row.capture_sha) continue;
@@ -3185,10 +3326,10 @@ export class Reevaluation {
         try { c = this.content.passageAcross(row, r.capture_sha, memo); } catch { c = null; }
         const graded = !!c && typeof c === "object" && typeof c.grade === "string" && typeof c.affects === "string";
         out.push({ capture_sha: r.capture_sha, bundle_id: r.bundle_id, content_id: content,
-                   grade: graded ? c.grade : "UNDETERMINED", affects: graded ? c.affects : "undetermined",
+                   grade: graded && c ? c.grade : "UNDETERMINED", affects: graded && c && typeof c.affects === "string" ? c.affects : "undetermined",
                    across: { from_standard: from.id, standard: to.id, key: to.key, portion: to.portion, via,
-                             compared: graded, reason: graded ? c.grade_reason ?? null : null,
-                             why: graded ? c.grade_why ?? null : ACROSS_UNDETERMINED_WHY } });
+                             compared: graded, reason: graded && c ? c.grade_reason ?? null : null,
+                             why: graded && c ? c.grade_why ?? null : ACROSS_UNDETERMINED_WHY } });
       }
       return out;
     };
@@ -3198,6 +3339,7 @@ export class Reevaluation {
   /* R26: R14's case half for one batch: the ratified cases after `afterCase`, one counting one toward `budget`, each
      cited part graded at the capture the edition pinned (its `capture_sha`, K365). Reads only; the caller writes. `cursor` is the last case read when more
      may follow (`""` when the budget is spent before the first), else null; `absent` when nothing is registered. */
+  /** @param {string} afterCase @param {number} budget @param {Map<unknown, unknown>} memo @returns {CaseHalf} */
   #caseHalf(afterCase, budget, memo) {
     const reg = this.#caseParts;
     if (!reg) return { absent: true, parts: [], cursor: null };
@@ -3206,12 +3348,15 @@ export class Reevaluation {
     try { list = reg.cases({ after: afterCase, limit: budget }); } catch { list = null; }
     const ids = (list && Array.isArray(list.cases) ? list.cases : []).filter((c) => typeof c === "string" && c)
       .slice(0, budget);
+    /** @type {CasePart[]} */
     const parts = [];
     for (const caseId of ids) {
       let a = null;
       try { a = reg.parts({ case: caseId }); } catch { a = null; }
       if (!a || a.ok === false || !Array.isArray(a.parts)) continue;
+      const pa = a;
       const project = str(a.project);
+      /** @type {(SqlValue | undefined)[]} */
       let owners = [];
       try { owners = project ? this.membership.projectOwners(project) || [] : []; } catch { owners = []; }
       a.parts.forEach((p, ord) => {
@@ -3219,21 +3364,23 @@ export class Reevaluation {
         const capture = p && typeof p.capture_sha === "string" && SHA256_HEX.test(p.capture_sha.trim())
           ? p.capture_sha.trim().toLowerCase() : null;
         if (!part || !capture) return;
-        parts.push({ case: caseId, edition: Number.isInteger(a.edition) ? a.edition : null, project, owners, ord,
+        parts.push({ case: caseId, edition: typeof pa.edition === "number" && Number.isInteger(pa.edition) ? pa.edition : null, project, owners, ord,
                      part, capture_sha: capture, notice: this.#gradeWhole(part, capture, memo) });
       });
     }
     /* A full page may have more after it; a short one is the end. */
-    return { parts, cursor: ids.length === budget ? ids[ids.length - 1] : null };
+    return { parts, cursor: ids.length === budget ? nth(ids, ids.length - 1) : null };
   }
 
   /* R26: content's notice for the whole of one capture of a part, as the record holds it (a machine viewer). */
+  /** @param {string} part @param {string} capture @param {Map<unknown, unknown>} memo @returns {NoticeRead | null} */
   #gradeWhole(part, capture, memo) {
     const row = { content_id: null, capture_sha: capture, bundle_id: part, extent_kind: "document",
                   extent: DOCUMENT_EXTENT, ref: null, cited_as: null };
     try { return this.content.noticeForRow(row, MACHINE_ADMIN, memo); } catch { return null; }
   }
 
+  /** @param {NoticeRow} r @returns {NoticeView} */
   #noticeView(r) {
     return { notice: r.notice_id, kind: r.kind, holder: r.holder, ord: r.ord, content_id: r.content_id,
              target: r.target_id, capture_sha: r.capture_sha, newer_capture: r.newer_capture, newer_bundle: r.newer_bundle,
@@ -3247,6 +3394,8 @@ export class Reevaluation {
 
   /* R14, R26: the two kinds of notice as one listing. A leg notice is seen through its holder; a case notice only by
      the owners it told (and a machine credential, which is not filtered), so nobody else is told. */
+  /** @param {ViewerGate} g @param {string} where @param {unknown[]} args @param {string} tail @param {unknown[]} tailArgs
+   *  @returns {NoticeRow[]} */
   #noticeRows(g, where, args, tail, tailArgs) {
     const seeAll = g.scope === "member" ? 1 : 0;
     return this.#rows(
@@ -3266,17 +3415,19 @@ export class Reevaluation {
 
   /* R14 (N200): whether the viewer sees a capture, by the gate `versionChain` reads it through (provenance R17): some
      bundle registering it is one the viewer may see. Memoised for the one answer it serves. */
+  /** @param {unknown} viewer @returns {(sha: string | null | undefined) => boolean} */
   #captureSeer(viewer) {
     const g = viewerPredicate(viewer);
     if (g.scope === "member") return () => true;          /* a machine credential: not filtered */
     if (g.scope === "DENY") return () => false;
+    /** @type {Map<string, boolean>} */
     const memo = new Map();
     return (sha) => {
       if (!sha) return false;
       if (!memo.has(sha))
         memo.set(sha, !!this.#one(`SELECT 1 AS x FROM register r JOIN bundles b ON b.bundle_id = r.bundle_id
                                     WHERE r.capture_sha=? AND (${g.sql}) LIMIT 1`, sha, ...g.args));
-      return memo.get(sha);
+      return held(memo, sha);
     };
   }
 
@@ -3285,27 +3436,29 @@ export class Reevaluation {
    *  the viewer may not see is withheld and not counted; its newer bundle, if unseen, is null. A viewer who does not
    *  see the newer capture's project is given its `newer_capture`, `grade` and `affects` as absent, as
    *  `op=versionnotice` withholds that version (N200, K224). */
+  /** @param {{holder?: unknown, state?: unknown, after?: unknown, limit?: unknown, viewer?: unknown}} [args] @returns {NoticesAnswer} */
   notices({ holder = null, state = "open", after = null, limit = null, viewer = null } = {}) {
     const cap = clamp(limit, NOTICES_LIMIT_DEFAULT, NOTICES_LIMIT_MAX);
     const h = str(holder);
-    const st = ["open", "adopted", "kept", "all"].includes(state) ? state : "open";
+    const st = typeof state === "string" && ["open", "adopted", "kept", "all"].includes(state) ? state : "open";
     const g = viewerPredicate(viewer);
     const rows = this.#noticeRows(g, `(? IS NULL OR holder = ?) AND (? = 'all' OR state = ?) AND notice_id > ?`,
       [h, h, st, st, String(after ?? "")], `ORDER BY notice_id LIMIT ?`, [cap + 1]);
     const visible = this.#redactor(viewer);
     const seesCapture = this.#captureSeer(viewer);
-    const list = rows.slice(0, cap).map((r) => ({ ...this.#noticeView(r), newer_bundle: visible(r.newer_bundle),
+    const list = rows.slice(0, cap).map(/** @returns {NoticeView} */ (r) => ({ ...this.#noticeView(r), newer_bundle: visible(r.newer_bundle),
       ...(seesCapture(r.newer_capture) ? {} : { newer_capture: null, grade: null, affects: null,
                                                 /* R36: content's reason and why read the version withheld */
                                                 ...(r.across ? { newer_content: null, across: { ...parseAcross(r.across),
                                                   compared: null, reason: null, why: null } } : {}) }) }));
     return { ok: true, notices: list, count: list.length, limit: cap, truncated: rows.length > cap,
-             cursor: rows.length > cap ? list[list.length - 1].notice : null, state: st };
+             cursor: rows.length > cap ? nth(list, list.length - 1).notice : null, state: st };
   }
 
   /* ---------------------------------------------------------------- R25: the notice sweep's due, wake and tick */
 
   /* R25: where the pass stands (`reevaluation_sweep`); an absent row is no pass yet complete and no receipt counted. */
+  /** @returns {SweepRow} */
   #sweepRow() {
     return this.#one(`SELECT cursor, pass_began, pass_seq, complete_began, complete_seq, receipt_seq, pass_mark, complete_mark
                         FROM reevaluation_sweep WHERE id = 1 LIMIT 1`)
@@ -3313,6 +3466,7 @@ export class Reevaluation {
            pass_mark: null, complete_mark: null };
   }
 
+  /** @param {SweepRow} row @returns {void} */
   #sweepWrite(row) {
     this.sql.exec(`INSERT INTO reevaluation_sweep (id, cursor, pass_began, pass_seq, complete_began, complete_seq, receipt_seq,
                                                    pass_mark, complete_mark)
@@ -3330,12 +3484,14 @@ export class Reevaluation {
      not a receipt, so the sweep that ran between a capture's receipt and its filing found nothing newer and, without
      this, was never pending again. A row appended raises it, a row purged moves it (one pass more, never fewer); an
      empty register, or one this host does not hold, reads 0. */
+  /** @returns {number} */
   #filingMark() {
-    try { return Number(this.#one(`SELECT COALESCE(MAX(rowid), 0) AS m FROM register`).m) || 0; } catch { return 0; }
+    try { return Number(there(/** @type {{m: unknown} | null} */ (this.#one(`SELECT COALESCE(MAX(rowid), 0) AS m FROM register`))).m) || 0; } catch { return 0; }
   }
 
   /* R25: a receipt was written: the count moves. Not a service: it is the listener the factory registers with
      provenance's `onReceipt`, run inside the receipt's own transaction. */
+  /** @returns {void} */
   receiptSeen() {
     this.sql.exec(`INSERT INTO reevaluation_sweep (id, receipt_seq) VALUES (1, 1)
                    ON CONFLICT(id) DO UPDATE SET receipt_seq = receipt_seq + 1`);
@@ -3345,16 +3501,21 @@ export class Reevaluation {
      is neither a receipt nor a filing. Asked of content as the sweep asks it (a machine viewer), once per passage, only for
      the open undetermined leg notices (at most one page of them); an unread chain or an unchanged grade is not owed. Reads
      only. */
+  /** @returns {boolean} */
   #regradeOwed() {
+    /** @type {{content_id: string, newer_capture: string, grade: string | null}[]} */
     const open = this.#rows(`SELECT content_id, newer_capture, grade FROM reevaluation_notices
                               WHERE state='open' AND affects='undetermined' AND across IS NULL ORDER BY notice_id LIMIT ?`,
                             NOTICE_SWEEP_MAX);
     if (!open.length) return false;
     const ids = [...new Set(open.map((o) => o.content_id))];
-    const rows = new Map(this.#rows(`SELECT content_id, capture_sha, bundle_id, extent_kind, extent, ref, cited_as FROM content
-                                      WHERE content_id IN (SELECT value FROM json_each(?)) LIMIT ?`, JSON.stringify(ids), ids.length)
+    const rows = new Map(/** @type {ContentRow[]} */ (this.#rows(`SELECT content_id, capture_sha, bundle_id, extent_kind, extent, ref, cited_as FROM content
+                                      WHERE content_id IN (SELECT value FROM json_each(?)) LIMIT ?`, JSON.stringify(ids), ids.length))
       .map((r) => [r.content_id, r]));
-    const memo = new Map(), noticeMemo = new Map();
+    /** @type {Map<unknown, unknown>} */
+    const memo = new Map();
+    /** @type {Map<string, NoticeRead | null>} */
+    const noticeMemo = new Map();
     for (const o of open) {
       const row = rows.get(o.content_id);
       if (!row) continue;
@@ -3372,6 +3533,7 @@ export class Reevaluation {
   /* R25: pending while a pass is part-way, when a receipt was counted or a document was filed (G66: a register row
      written or purged) since the last complete pass began, or, with no pass yet complete, when any basis leg rests on a passage. A
      pass written before the filing mark existed holds none, which reads as one pass owed. */
+  /** @param {SweepRow} [row] @returns {boolean} */
   #sweepPending(row = this.#sweepRow()) {
     if (row.pass_began !== null) return true;
     if (row.complete_began !== null)
@@ -3381,6 +3543,7 @@ export class Reevaluation {
   }
 
   /* R25: the sweep delay, the instance binding `REEVAL_NOTICE_DELAY_MS` when it reads as a number >= 0. */
+  /** @returns {number} */
   #sweepDelayMs() {
     const raw = this.env.REEVAL_NOTICE_DELAY_MS;
     const v = raw === null || raw === undefined || String(raw).trim() === "" ? NaN : Number(raw);
@@ -3388,11 +3551,13 @@ export class Reevaluation {
   }
 
   /** R25: `now` while the sweep is pending, else null. Synchronous; writes nothing; never throws. */
+  /** @param {number} now @returns {number | null} */
   noticeSweepDue(now) {
     try { return this.#sweepPending() ? now : null; } catch { return null; }
   }
 
   /** R25: `now` plus the sweep delay while the sweep is pending, else null. Synchronous; writes nothing; never throws. */
+  /** @param {number} now @returns {number | null} */
   noticeSweepWake(now) {
     try { return this.#sweepPending() ? Number(now) + this.#sweepDelayMs() : null; } catch { return null; }
   }
@@ -3400,6 +3565,7 @@ export class Reevaluation {
   /** R25: one batch of R14's sweep at the default limit, where the pass stands (a pass begins when none is part-way),
    *  answered as that batch's `raiseNotices` answer; a batch whose `cursor` is null completes the pass. Not pending, it
    *  runs nothing and answers `{pending: false}`. `now` (ms) stamps when a pass began. */
+  /** @param {number} now @returns {{pending: false} | RaiseNoticesAnswer} */
   noticeSweep(now) {
     const row = this.#sweepRow();
     if (!this.#sweepPending(row)) return { pending: false };
@@ -3427,13 +3593,16 @@ export class Reevaluation {
   /* ---------------------------------------------------------------- R15: the member's choice (REC-223) */
 
   /* C-110's refusal with its row. */
+  /** @param {ActCode} code @param {string} detail @param {RefusalExtra} [extra] @returns {ActRefusal} */
   #refuse(code, detail, extra = {}) {
-    const row = rowOf(code);
+    const row = there(rowOf(code));
     return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...extra };
   }
 
   /* R15: the notice an act names, seen through its holder; a machine is refused first. Answers the refusal itself, or
      `{ok: true, who, r}`, so every outcome carries its verdict (DEC-49; N242). */
+  /** @param {"MACHINE_CANNOT_ADOPT_VERSION" | "MACHINE_CANNOT_KEEP_VERSION"} machineCode @param {unknown} notice
+   *  @param {unknown} author @param {unknown} viewer @param {unknown} [why] @returns {ActRefusal | {ok: true, who: string, r: NoticeRow}} */
   #choiceSubject(machineCode, notice, author, viewer, why = undefined) {
     const who = String(author ?? "").trim();
     /* DEC-49 REGION is-version-choice */
@@ -3472,11 +3641,12 @@ export class Reevaluation {
    *  The version and the notice's closing land together or neither does. It requires `why`, the member's words on why
    *  the newer version is adopted (DEC-88), asked after the machine refusal and before anything is read for writing;
    *  the why is recorded with the new version (its description and Session Log entry) and on the notice's closure. */
+  /** @param {ChoiceArgs} [args] @returns {AdoptAnswer} */
   adoptVersion({ notice = null, why = null, author = null, viewer = null } = {}) {
     const s = this.#choiceSubject("MACHINE_CANNOT_ADOPT_VERSION", notice, author, viewer, why);
     if (!s.ok) return s;
     const { who, r } = s;
-    const text = why.trim();
+    const text = String(why).trim();
     if (r.kind === "case")
       return this.#refuse("VERSION_ADOPT_UNWRITABLE",
         localize("reevaluation.index.notice_id_is_about_a", "{notice_id} is about a part case {holder} cites at its pin; a case edition keeps the bytes it was signed over, and resting a case on the newer version is a new edition, which is the case's authors' act. Nothing was written.", { notice_id: String(r.notice_id), holder: String(r.holder) }), { notice: r.notice_id });
@@ -3488,15 +3658,18 @@ export class Reevaluation {
       return this.#refuse("VERSION_ADOPT_UNWRITABLE",
         `${r.holder} no longer holds leg ${r.ord} on ${r.target_id} as this notice read it, so there is no reference to `
         + `move. Nothing was written.`, { notice: r.notice_id });
+    /** @type {{extent_kind: string | null, extent: string | null} | null} */
     const old = this.#one(`SELECT extent_kind, extent FROM content WHERE content_id=?`, r.content_id);
+    /** @type {JsonRecord | null} */
     let extent = null;
-    try { extent = old && old.extent ? JSON.parse(old.extent) : null; } catch { extent = null; }
+    try { extent = old && old.extent ? /** @type {JsonRecord | null} an extent, as content stored it */ (JSON.parse(old.extent)) : null; } catch { extent = null; }
     /* The newer capture's home: the version chain is per address, so the newer version may be filed in another bundle,
        and a leg names the document its capture is held in (content R27). */
     const home = r.newer_bundle || r.target_id;
     /* R36: a notice raised across addresses names the passage at the new address itself (the standard's portion there),
        which is the reference the leg is re-pinned to. */
-    const held = r.newer_content ? { content_id: r.newer_content }
+    /** @type {{content_id: string} | null} */
+    const kept = r.newer_content ? { content_id: r.newer_content }
       : old ? this.#one(`SELECT content_id FROM content WHERE capture_sha=? AND extent=? AND bundle_id=?
                           ORDER BY content_id LIMIT 1`, r.newer_capture, old.extent, home) : null;
     const when = this.#when();
@@ -3505,17 +3678,20 @@ export class Reevaluation {
        with `extent_capture` (inquiry R5: never both). */
     const KEEP = ["target", "role", "grade", "grade_axis", "grade_source", "note", "date", "author", "ground",
                   "target_edition", "content_id", "extent_capture"];
+    /** @param {FrontMap} l @returns {LegFields} */
     const copy = (l) => {
+      /** @type {LegFields} */
       const o = {};
       for (const [k, v] of Object.entries(l)) if ((KEEP.includes(k) || k.startsWith("extent_")) && v !== undefined && v !== null && v !== "") o[k] = v;
       return o;
     };
-    const vlegs = legs.map((l, i) => {
+    const vlegs = legs.map(/** @returns {LegFields} */ (l, i) => {
       if (i !== r.ord) return copy(l);
+      /** @type {LegFields} */
       const o = { target: home };
       for (const k of ["role", "note", "ground", ...(home === l.target ? ["target_edition"] : [])])
         if (l[k] !== undefined && l[k] !== null && l[k] !== "") o[k] = l[k];
-      if (held) o.content_id = held.content_id;
+      if (kept) o.content_id = kept.content_id;
       else {
         const kind = (extent && extent.kind) || old?.extent_kind || "document";
         if (kind !== "document") {
@@ -3529,9 +3705,10 @@ export class Reevaluation {
     /* A version carries its partition (C-25.5): the live grounds as authored, or every leg in one ground the adopting
        member asserts, composing as `and`. */
     const labels = new Set(vlegs.map((l) => (typeof l.ground === "string" ? l.ground.trim() : "")).filter(Boolean));
+    /** @type {GroundRow[]} */
     let grounds;
     if (labels.size && vlegs.every((l) => typeof l.ground === "string" && l.ground.trim())) {
-      const rowsG = Array.isArray(fm.grounds) ? fm.grounds.filter((g) => g && typeof g === "object") : [];
+      const rowsG = Array.isArray(fm.grounds) ? fm.grounds.flatMap((g) => (g && typeof g === "object" && !Array.isArray(g) ? [g] : [])) : [];
       grounds = [...labels].map((g) => groundRow(g, rowsG.find((x) => String(x.ground ?? "").trim() === g), who, when));
     } else {
       for (const l of vlegs) l.ground = "all";
@@ -3543,7 +3720,7 @@ export class Reevaluation {
       return this.#refuse("VERSION_ADOPT_UNWRITABLE",
         localize("reevaluation.index.holder_s_grounds_carry_a", "{holder}'s grounds carry a label a version cannot hold, so the newer version could not be written. Nothing was written.", { holder: String(r.holder) }), { notice: r.notice_id });
     const names = new Set((Array.isArray(fm.basis_versions) ? fm.basis_versions : [])
-      .map((v) => String(v && v.name ? v.name : "").trim().toLowerCase()));
+      .map((v) => String(v && typeof v === "object" && !Array.isArray(v) && v.name ? v.name : "").trim().toLowerCase()));
     let name = `adopt-${r.newer_capture.slice(0, 8)}-${r.ord}`;
     for (let k = 2; names.has(name.toLowerCase()); k++) name = `adopt-${r.newer_capture.slice(0, 8)}-${r.ord}-${k}`;
     if (!VERSION_NAME_RE.test(name))
@@ -3552,7 +3729,7 @@ export class Reevaluation {
     /* The why on one line: a line break in it would open a heading of its own in the Session Log. */
     const line = text.replace(/\s*[\r\n]+\s*/g, " ");
     const description = word("reevaluation.adopts_newer_version", { target_id: String(r.target_id), home: String(home !== r.target_id ? ` (held as ${home})` : ""), newer_content: String(r.newer_content ? ", at another address" : ""), ord: String(r.ord), newer_capture: String(r.newer_capture.slice(0, 12)), capture_sha: String(r.capture_sha.slice(0, 12)), notice_id: String(r.notice_id), line: String(line) });
-    const answer = this.record.transact(() => {
+    const answer = this.record.transact(/** @returns {AdoptWritten} */ () => {
       const w = this.basisVersions.appendVersion({
         target: r.holder, version: { name, description, relationship: labels.size > 1 ? "or" : "and", author: who },
         grounds, legs: vlegs, author: who, at: when,
@@ -3572,12 +3749,13 @@ export class Reevaluation {
     return { ok: true, notice: r.notice_id, holder: r.holder, ord: r.ord, act: "adopted", author: who, at: when, why: text,
              capture_sha: r.capture_sha, newer_capture: r.newer_capture, version: name, state: "suggested",
              bundleSha: answer.bundleSha,
-             ...(legs[r.ord].grade ? { grade_not_carried: { grade: legs[r.ord].grade,
+             ...(nth(legs, r.ord).grade ? { grade_not_carried: { grade: nth(legs, r.ord).grade,
                why: localize("reevaluation.index.grade_not_carried", "the grade was given to the passage in the earlier capture; the newer passage is not graded until a member grades it") } } : {}),
              says: word("reevaluation.says.new_reading_rests", { holder: String(r.holder), ord: String(r.ord) }) };
   }
 
   /** R15: KEEP records "stays on the earlier version" with who, when, the optional why and both captures. */
+  /** @param {ChoiceArgs} [args] @returns {ActRefusal | KeepAnswer} */
   keepVersion({ notice = null, why = null, author = null, viewer = null } = {}) {
     const s = this.#choiceSubject("MACHINE_CANNOT_KEEP_VERSION", notice, author, viewer);
     if (!s.ok) return s;
@@ -3601,6 +3779,7 @@ export class Reevaluation {
   /** R16: a member's recorded re-evaluation of `dependent` against one standing cause (`target`, `source`, and, when
    *  given, its `since`), closing that cause for that dependent until the target moves again (a later `since`). The
    *  cause is read now, from the obligation; the caller's `since` only confirms which one is meant. */
+  /** @param {RecordArgs} [args] @returns {ActRefusal | RecordAnswer} */
   recordReevaluation({ dependent = null, target = null, source = null, since = null, note = null, author = null,
                        viewer = null } = {}) {
     const who = String(author ?? "").trim();
@@ -3615,6 +3794,7 @@ export class Reevaluation {
               : `the note is ${text.length} characters (at most ${NOTE_MAX}), or holds a quote, backslash or line break.`,
         { limit: NOTE_MAX });
     const dep = str(dependent), tgt = str(target), src = str(source);
+    /** @param {string} detail @returns {ActRefusal} */
     const noCause = (detail) => this.#refuse("REEVALUATION_NO_SUCH_CAUSE", detail,
       { dependent: dep, target: tgt, source: src });
     if (!dep || !tgt || !src || !CAUSE_SOURCES.includes(src))
@@ -3640,6 +3820,7 @@ export class Reevaluation {
 
   /** R22: the promotion check (promotion R39): C-10.1's errors refuse a promotion that is not a replay; its warnings and
    *  infos are the audit's. */
+  /** @param {StepContext | null | undefined} c @returns {PendingRefused | null} */
   check(c) {
     if (!c || c.replay || (c.pkg && c.pkg.replay)) return null;
     const md = Array.isArray(c.files) ? c.files.find((f) => f && f.path === "bundle.md") : null;
@@ -3656,9 +3837,10 @@ export class Reevaluation {
   }
 
   /** R22: the audit check (record-core R59) over one image: every C-10.1 finding of its bundle.md. */
+  /** @param {AuditImage | null | undefined} image @returns {ReevalFinding[]} */
   audit(image) {
     const files = image && image.files instanceof Map ? image.files : null;
-    const md = files ? files.get("bundle.md") : null;
+    const md = /** @type {string | Uint8Array | null | undefined} a file's text, or its bytes */ (files ? files.get("bundle.md") : null);
     const text = typeof md === "string" ? md : md instanceof Uint8Array ? new TextDecoder().decode(md) : null;
     if (text === null) return [];
     let fm = null;
@@ -3667,10 +3849,13 @@ export class Reevaluation {
   }
 }
 
+/** @type {WeakMap<object, Reevaluation>} */
 const instances = new WeakMap();
 
 /** K61: the one instance per host, created on the first call with `deps`. It creates its tables and declares them to
  *  purge (K23), fills the registrations `inquiry` and `promotion` offer (R7), and registers C-10.1 (R22). */
+/** @param {ReevaluationHost} host the Durable Object's state @param {ReevaluationFactoryDeps | null} [deps] read on the first
+ *  call for that host only @returns {Reevaluation} the same instance for every caller over one host */
 export function reevaluationOf(host, deps) {
   let r = instances.get(host);
   if (!r) {
@@ -3682,28 +3867,30 @@ export function reevaluationOf(host, deps) {
     r = new Reevaluation({ ...d, host, storage, record, membership, promotion });
     instances.set(host, r);
     r.migrate();
-    record.declarePurge("reevaluation", REEVALUATION_TABLES);
+    record.declarePurge("reevaluation", [...REEVALUATION_TABLES]);
     /* R7, R8: a deferral, a division and a re-read, through inquiry's registration (its R42): it answers `raise`'s answer
        whole, so R8's `listeners_failed` reaches the act's reply (N292). */
-    r.inquiry.onRaised("reevaluation", ({ target, cause, since, viewer }) =>
-      r.raise({ target, source: cause, since, viewer }));
+    const made = r;
+    made.inquiry.onRaised("reevaluation", /** @param {{target?: unknown, cause?: unknown, since?: unknown, viewer?: unknown}} raised */ ({ target, cause, since, viewer }) =>
+      made.raise({ target, source: cause, since, viewer }));
     /* R7: a reopening, through promotion's (its R46): the answer joins reopen's reply under this module's id. */
-    promotion.onReopened("reevaluation", ({ target, at, viewer }) => r.raise({ target, source: "reopened", since: at, viewer }));
-    promotion.registerStep("reevaluation", { check: (c) => r.check(c) });
-    record.registerAuditCheck("reevaluation", (image) => r.audit(image));
+    promotion.onReopened("reevaluation", ({ target, at, viewer }) => made.raise({ target, source: "reopened", since: at, viewer }));
+    promotion.registerStep("reevaluation", { check: (c) => made.check(c) });
+    record.registerAuditCheck("reevaluation", (image) => made.audit(image));
     /* R25: a receipt makes the notice sweep pending again (provenance R47). */
-    r.provenance.onReceipt("reevaluation", () => r.receiptSeen());
+    made.provenance.onReceipt("reevaluation", () => made.receiptSeen());
     /* R28: each rung move of a source is heard and kept (sources R10). */
-    r.sources.onDisclosure("reevaluation", (move) => r.sourceMoved(move));
+    made.sources.onDisclosure("reevaluation", /** @param {SourceMoveTelling} move */ (move) => made.sourceMoved(move));
     /* R34: each change of a held event, heard after it commits (events R16). R35: each change of a calculation's input,
-       heard after it commits (calculations R11). */
-    r.events.onEventChanged("reevaluation", (e) => r.eventChanged(e || {}));
-    r.calculations.onInputChanged("reevaluation", (e) => r.inputChanged(e || {}));
+       heard after it commits (calculations R11). A telling that is not an object reads as one naming nothing. */
+    made.events.onEventChanged("reevaluation", (e) => made.eventChanged(e && typeof e === "object" ? e : {}));
+    made.calculations.onInputChanged("reevaluation", /** @param {InputTelling | null | undefined} e */ (e) => made.inputChanged(e || {}));
   }
   return r;
 }
 
 /** Which purge declaration names one of this module's tables (record-core R21: each owner declares its own). */
+/** @param {string | {name?: unknown} | null | undefined} t a table's name, or its declaration @returns {boolean} */
 export function reevaluationOwns(t) {
   const name = typeof t === "string" ? t : t && t.name;
   return REEVALUATION_TABLES.some((x) => x.name === name);
@@ -3711,8 +3898,12 @@ export function reevaluationOwns(t) {
 
 /** The module's ops (K3), as entries of the plane's op map (`src/plane/store.mjs`). `viewer` and `author` are the
  *  control plane's stamps, read from the query after the body, so a caller's own copy never wins. */
+/** @param {Reevaluation} r @param {URL} url the request, its query read by name @param {unknown} body the request's body
+ *  @returns {ReevaluationOpsTable} */
 export function reevaluationOps(r, url, body) {
+  /** @param {string} k @returns {string | null} */
   const q = (k) => url.searchParams.get(k);
+  /** @type {OpBody} the op's request body, read member by member (its own channel) */
   const b = body && typeof body === "object" ? body : {};
   return {
     reevaluations: () => r.reevaluations({ target: q("target"), viewer: q("viewer") }),
