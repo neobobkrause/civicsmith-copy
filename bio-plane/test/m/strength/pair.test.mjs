@@ -304,7 +304,9 @@ test("R4: a regrouping into sets that each carry it shows in strengthOf, the ans
   w.inquiry("INQ-2026-0001-a", legs);
   const before = w.s.strengthOf("INQ-2026-0001-a");
   w.inquiry("INQ-2026-0001-b", legs.map((l, i) => ({ ...l, ground: `set ${i}` })));
-  w.basis.set("INQ-2026-0001-a", w.basis.get("INQ-2026-0001-b"));
+  const regrouped = w.basis.get("INQ-2026-0001-b");
+  assert.ok(regrouped);
+  w.basis.set("INQ-2026-0001-a", regrouped);
   const after = w.s.strengthOf("INQ-2026-0001-a");
   assert.ok(before.ok && after.ok);
   assert.equal(before.connection.grade, "C");

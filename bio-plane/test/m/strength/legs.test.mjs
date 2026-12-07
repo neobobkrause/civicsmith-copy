@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, MACHINE } from "./fixture.mjs";
+/** @import { CalcSpec } from "./fixture.mjs" */
 import { STRENGTH_AXES, GRADING_METHOD_VERSION, recomputePair, parseOccurrenceRef } from "../../../src/strength/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { AxisAnswer, NamedMember } from "../../../src/strength/arithmetic.mjs" */
@@ -58,6 +59,7 @@ test("R36: a calculation leg counts on the capture axis only, at the weakest inp
 });
 
 test("R36: not accepted, not held, unreadable facts, an unmeasured engine's value or no input capture: the leg is undetermined, named with why; a hunch is inert", () => {
+  /** @type {Array<[string, (w: { readonly calcs: Map<string, CalcSpec> }) => unknown, string]>} */
   const cases = [
     ["not accepted", (w) => w.calcs.set(CALC, { accepted: false, capture: { grade: "B" } }),
      word("strength.stopped.result_accepted_leg", { id: CALC })],
@@ -117,7 +119,9 @@ test("R36: versionStrength, candidatePair and recomputePair over gradingFacts an
   assert.deepEqual([f.legs[0].kind, f.legs[0].grade_axis, f.legs[0].grade], ["calculation", "capture", "C"]);
   assert.deepEqual(axesOf(recomputePair({ legs: f.legs, version: f.method })), axesOf(w.s.strengthOf(INQ)));
   /* Unknown: the version names it in ungraded, the facts carry why, and the recomputation is undetermined too. */
-  w.calcs.get(CALC).accepted = false;
+  const held = w.calcs.get(CALC);
+  assert.ok(held);
+  held.accepted = false;
   const u = w.s.versionStrength({ id: INQ, version: "v1", viewer: MACHINE });
   assert.ok(u.ok);
   assert.ok(u.ungraded[0]);
@@ -306,7 +310,9 @@ test("R38: versionStrength, candidatePair, gradingFacts and recomputePair answer
   assert.deepEqual(axesOf(recomputePair({ legs: f.legs, version: f.method })), axesOf(w.s.strengthOf(INQ)));
   /* R6: an obligation carol may not see is withheld whole; alice, who may, is told. */
   w.member("alice"); w.member("carol");
-  w.duties.get(DUT).viewers = ["member:alice"];
+  const duty = w.duties.get(DUT);
+  assert.ok(duty);
+  duty.viewers = ["member:alice"];
   const carol = w.s.inquiryStrength({ id: INQ, viewer: "member:carol" });
   assert.ok(carol.ok);
   assert.equal(carol.out_of_view, true);
@@ -321,7 +327,9 @@ test("R38: versionStrength, candidatePair, gradingFacts and recomputePair answer
 test("R36, R6: inquiryStrength withholds a calculation the viewer may not see (calculations R10), and names it to one who may", () => {
   const w = calcWorld();
   w.member("alice"); w.member("carol");
-  w.calcs.get(CALC).viewers = ["member:alice"];
+  const held = w.calcs.get(CALC);
+  assert.ok(held);
+  held.viewers = ["member:alice"];
   w.inquiry(INQ, [{ target: CALC }]);
   const carol = w.s.inquiryStrength({ id: INQ, viewer: "member:carol" });
   assert.ok(carol.ok);
