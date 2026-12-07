@@ -30,6 +30,9 @@ import * as eventsFixtures from "../events/fixtures.mjs";
 /** @import { Standards } from "../../../src/standards/index.mjs" */
 /** @import { HeldCells } from "../../../src/extraction/index.mjs" */
 /** @import { Calculations, Given, GivenRecord, CalculationsDeps, DeclareTableArgs, IngestFact, TableAnswer } from "../../../src/calculations/index.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /* ---- the fixture's kinds ---- */
 
@@ -70,7 +73,7 @@ import * as eventsFixtures from "../events/fixtures.mjs";
  *  @typedef {{ source: { cell: string }, value: string, type: string, formula?: string, cached?: string }} SheetCell */
 /** One step of a capture's chain. @typedef {{ step: string, tier: number, container: string, cap: number | null, measured_by: string | null, calibration: string | null }} ChainStep */
 /** A capture's reading as a test sets it, laid over the fixture's defaults when `readingOf` answers it.
- *  @typedef {{ pageCount?: number, chain?: ChainStep[] | null, textContainer?, captureFormat?: string | null,
+ *  @typedef {{ pageCount?: number, chain?: ChainStep[] | null, textContainer?: { sheets: string[] } | null, captureFormat?: string | null,
  *    reading?: { cells?: { [sheet: string]: SheetCell[] }, cells_held?: string[] } }} ReadingStub */
 /** A capture's units as a test sets them. @typedef {{ units: GivenRecord[], state: string | null }} UnitsStub */
 /** The range of a sheet's cells `cellsOf` is asked for. @typedef {{ fromRow: number, toRow: number, fromCol: number, toCol: number }} CellsRange */
@@ -337,7 +340,7 @@ function makeWorld({ now = NOW, construct = true, profiles = [PROFILE], evidence
     cellsOf: (...a) => (ex.cellsOf ? ex.cellsOf(...a) : undefined),
     onReading: () => ({ ok: true }),
   };
-  const content = contentOf(host, { record, membership, extraction, now: () => clock.now });
+  const content = contentOf(host, { record, membership, extraction: unstated(extraction), now: () => clock.now });
   /* content states its provenance as the part it reads; the instance is the host's own, which provenanceOf answers (K61) */
   const prov = provenanceOf(host);
   if (prov !== content.provenance) throw new Error("fixture: content's provenance is not the host's");
@@ -346,7 +349,7 @@ function makeWorld({ now = NOW, construct = true, profiles = [PROFILE], evidence
   /* retrieval, real (K1593), built before any document is promoted so its projection follows every promotion */
   const obs = observationLogOf(host);
   if (typeof obs.migrate === "function") obs.migrate();
-  const retrieval = retrievalOf(host, { record, membership, promotion, extraction });
+  const retrieval = retrievalOf(host, { record, membership, promotion, extraction: unstated(extraction) });
   if (typeof retrieval.migrate === "function") retrieval.migrate();
   if (profiles !== null) record.setSetting("jurisdiction_profiles", profiles, "admin");
   /* entities, events and standards are the real modules (merged, K1576, K1578); the rest are providers until their merges. */
@@ -356,7 +359,7 @@ function makeWorld({ now = NOW, construct = true, profiles = [PROFILE], evidence
   if (typeof events.migrate === "function") events.migrate();
   const standards = standardsOf(host, { record, membership, promotion, content, events, now: () => clock.now });
   /* money, real (K1580), reached by calculations through a port that records each write it asks for (R13, R14). */
-  const realMoney = moneyOf(host, { record, membership, entities, provenance: prov, events, now: () => clock.now,
+  const realMoney = moneyOf(host, { record, membership, entities: unstated(entities), provenance: prov, events: unstated(events), now: () => clock.now,
     calculations: { bindingOf: (k) => (c ? c.bindingOf(k) : null) } });
   if (typeof realMoney.migrate === "function") realMoney.migrate();
   /** @type {IngestFact[]} the facts calculations asked money to write (its R14) */
@@ -382,7 +385,7 @@ function makeWorld({ now = NOW, construct = true, profiles = [PROFILE], evidence
   };
   const duties = dutiesOf(host, { record, membership, entities, standards, events, money: realMoney, provenance: prov, content, now: () => clock.now });
   if (typeof duties.migrate === "function") duties.migrate();
-  const lines = linesOf(host, { record, provenance: prov, content, entities, events });
+  const lines = linesOf(host, { record, provenance: prov, content, entities: unstated(entities), events });
   if (typeof lines.migrate === "function") lines.migrate();
   const people = peopleOf(host, { record, membership, entities, provenance: prov, content, events, money: realMoney, duties, lines });
   if (typeof people.migrate === "function") people.migrate();
@@ -497,7 +500,7 @@ function makeWorld({ now = NOW, construct = true, profiles = [PROFILE], evidence
      *  held as measured practice; filed in `project` when given (its sight). Its id and its one occurrence's key.
      *  @param {DutyArgs} [args] @returns {DutyMade} */
     duty({ obligor, trigger = "2026-01-05", due = "2026-01-10", project = null, arising_in = null } = {}) {
-      const r = duties.declare({ modality: "duty", obligor, performance: { act: "post the minutes" },
+      const r = unstated(duties).declare({ modality: "duty", obligor, performance: { act: "post the minutes" },
         source: { kind: "practice", statement: "the clerk posts the minutes within five days, as measured" },
         trigger: { kind: "date", date: trigger }, time: { basis: "commitment", date: due, citation: "the clerk's stated practice" },
         ...(project ? { project } : {}), ...(arising_in ? { arising_in } : {}), clause: "the practice as measured", by: V(project ? "alice" : "bob") });
@@ -524,7 +527,7 @@ function makeWorld({ now = NOW, construct = true, profiles = [PROFILE], evidence
     /** A registered person holding the profile's person identifier `id` (entities R43): its entity id.
      *  @param {string} label @param {string | null} [id] @returns {string} */
     person(label, id = null) {
-      const e = entities.createEntity({ kind: "person", label, note: "a subject the test registers", declaredBy: V("bob") });
+      const e = unstated(entities).createEntity({ kind: "person", label, note: "a subject the test registers", declaredBy: V("bob") });
       if (!e.ok) throw new Error(`fixture entity refused: ${JSON.stringify(e).slice(0, 300)}`);
       if (id) {
         const r = entities.addIdentifier({ entityId: e.entity_id, scheme: "ellery_person", id, basis: "the minutes' roll", by: V("bob") });
@@ -537,7 +540,7 @@ function makeWorld({ now = NOW, construct = true, profiles = [PROFILE], evidence
     entity(label, kind = "office") {
       const proceeding = kind === "proceeding"
         ? { forum: w.entity(`${label}, its forum`, "institution"), kind: "commitment_suit", number: `MC-26-${String(1000 + ++n).slice(-4)}` } : undefined;
-      const e = entities.createEntity({ kind, label, note: "a subject the test registers", declaredBy: V("bob"), ...(proceeding ? { proceeding } : {}) });
+      const e = unstated(entities).createEntity({ kind, label, note: "a subject the test registers", declaredBy: V("bob"), ...(proceeding ? { proceeding } : {}) });
       if (!e.ok) throw new Error(`fixture entity refused: ${JSON.stringify(e).slice(0, 300)}`);
       return e.entity_id;
     },

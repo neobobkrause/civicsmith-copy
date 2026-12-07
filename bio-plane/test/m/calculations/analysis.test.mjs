@@ -3,6 +3,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, world, V, MACHINE, R, saved } from "./fixture.mjs";
 import { draw as gDraw, interval } from "../../../src/calc-grammar/index.mjs";
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
@@ -100,7 +103,7 @@ test("R18 a draw is over a frozen set (a table's sha or a frozen record set), re
   const e = await w.c.create({ question: "How many at grade B?", terms: { confidence: "0.95" }, period: PERIOD, kind: "estimate", inputs: [{ name: "s", draw: d.draw }], recipe: count, by: V("bob") });
   assert.equal(e.ok, true);
   const x = Number(e.results.output.value);
-  assert.deepEqual({ low: e.results.interval.low, high: e.results.interval.high }, (({ low, high }) => ({ low, high }))(interval({ frame_size: 40, sample_size: 10, successes: x, confidence: "0.95" })), "the exact interval");
+  assert.deepEqual({ low: e.results.interval.low, high: e.results.interval.high }, (({ low, high }) => ({ low, high }))(unstated(interval({ frame_size: 40, sample_size: 10, successes: x, confidence: "0.95" }))), "the exact interval");
   assert.equal(e.results.interval.seed, d.seed);
   const noDraw = await w.c.create({ question: "Q", period: PERIOD, kind: "estimate", inputs: [{ name: "s", table: t.sha }], recipe: count, by: V("bob") });
   assert.equal(code(noDraw), "ESTIMATE_WITHOUT_DRAW");
@@ -149,7 +152,7 @@ test("R21 freezeSet freezes the ids a saved query answers for the asking member 
   assert.deepEqual([c.results.output.numerator.value, c.results.output.denominator.value, c.results.output.value.value], ["3", "6", "0.50"]);
   /* reproducible from the set: the query's answer moving does not move the calculation */
   w.document("contract 9", { title: "Numbat contract graded 9" });
-  assert.equal((await w.retrieval.runSaved({ form: saved("graded"), owner: V("bob"), viewer: V("bob") })).ids.length, 4, "the query's answer moved");
+  assert.equal((await unstated(w.retrieval).runSaved({ form: saved("graded"), owner: V("bob"), viewer: V("bob") })).ids.length, 4, "the query's answer moved");
   const rc = await w.c.recompute({ calcId: c.calc_id });
   assert.equal(rc.agrees, true);
 });

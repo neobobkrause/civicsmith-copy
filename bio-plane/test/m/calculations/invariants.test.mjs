@@ -7,6 +7,9 @@ import { calculationsOps, CALCULATIONS_TABLES } from "../../../src/calculations/
 import { combine } from "../../../../jurisdictions/index.mjs";
 /** @import { Calculations, CalculationsOps, ReadAnswer, ReadTableAnswer, Results } from "../../../src/calculations/index.mjs" */
 /** @import { FactArgs } from "./fixture.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
@@ -143,7 +146,7 @@ test("R28 no place is named in this module's behaviour, defaults or outward text
   assert.deepEqual(present(ra.results.periods).map((p) => p.fiscal_period), ["FY2025-26"], "the test profile's fiscal year (April)");
   /* another profile's fiscal year changes the answer: it is data, never code */
   /** @param {unknown} ids */
-  const julyStart = (ids) => { const c = combine(ids); c.view = { ...c.view, fiscal_year: [{ body: "*", start: "09-01", named_by: "end", label: "Y{end}", status: "ruled", basis: "TEST" }] }; return c; };
+  const julyStart = (ids) => { const c = unstated(combine(ids)); c.view = { ...c.view, fiscal_year: [{ body: "*", start: "09-01", named_by: "end", label: "Y{end}", status: "ruled", basis: "TEST" }] }; return c; };
   const b = world({ construct: false });
   b.member("bob");
   b.build({ combine: julyStart });

@@ -13,6 +13,9 @@ import { registeredHomes } from "../provenance/fixtures.mjs";
 /** @import { GradeFactsAnswer, InputGrade, ReadAnswer, ReadTableAnswer } from "../../../src/calculations/index.mjs" */
 /** @import { Content } from "../../../src/content/index.mjs" */
 /** @import { Captured, DocumentOpts, ExtractionStore, PlainRow } from "./fixture.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 /** The part of a world `cellRow` reads. @typedef {{ document(bytes: string, opts?: DocumentOpts): Captured, ex: ExtractionStore, content: Content }} CellWorld */
 /** What a test makes `content.cellsAt` answer, and how often it was asked. @typedef {{ cellsAt: ((id: string) => unknown) | null, asked: number }} Behave */
 
@@ -226,7 +229,7 @@ async function csvWorld() {
   assert.equal(reg.ok, true, JSON.stringify(reg).slice(0, 200));
   await evidence.put(`bio/captures/${d}`, bytes);
   const document = doc({ digest: d, bytes: bytes.length, ct: "text/csv", format: "csv", fromText: true });
-  x.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
+  unstated(x.core).readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
   let a; do { a = await x.x.readHeld({ sha: d, kind: "reading", storeName: "bio", env: {} }); } while (a.more);
   assert.equal(a.ok, true, `the 1 MB CSV is read: ${JSON.stringify(a).slice(0, 200)}`);
   /* the calculations world: its document is the same bytes (same capture digest), its extraction the real one */

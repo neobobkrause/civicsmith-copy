@@ -6,6 +6,9 @@ import { seeded, V, MACHINE, R, saved } from "./fixture.mjs";
 import { draw as gDraw, divide, multiply } from "../../../src/calc-grammar/index.mjs";
 import { INPUT_CHANGED, VISIT_ASSUMPTION, calculationsOps } from "../../../src/calculations/index.mjs";
 /** @import { GivenRecord, InputNotice } from "../../../src/calculations/index.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** An answer's refusal reason, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
@@ -69,7 +72,7 @@ test("R18 a draw may carry a question, text of 1 to 2,000 characters, the words 
   assert.equal(plain.question, null);
   assert.equal(a.question, Q);
   assert.equal(new Set([plain.draw, a.draw, b.draw, edge.draw]).size, 4, "each question its own draw");
-  const expected = gDraw({ frame: Array.from({ length: 20 }, (/** @type {unknown} */ _, i) => String(i)), n: 6, seed: "spot" }).sample;
+  const expected = unstated(gDraw({ frame: Array.from({ length: 20 }, (/** @type {unknown} */ _, i) => String(i)), n: 6, seed: "spot" })).sample;
   for (const d of [plain, a, b]) {
     assert.deepEqual(d.sample, expected, "the same sample");
     assert.equal(w.c.reproduceDraw({ draw: d.draw, viewer: V("carol") }).reproduced, true);
@@ -146,8 +149,8 @@ test("R38 a visit is append-only testimony tied to its item: kept with its visit
   assert.equal(v2.standing, "disagree", "both visits kept and in tension");
   const held = w.rows(`SELECT seq, finding FROM calc_visits WHERE draw_key=? ORDER BY seq`, d.draw);
   assert.deepEqual(held.map((r) => r.finding), ["no", "yes"], "the first visit is never changed or removed");
-  assert.equal(typeof w.c.updateVisit, "undefined", "no service changes a visit");
-  assert.equal(typeof w.c.removeVisit, "undefined", "nor removes one");
+  assert.equal(typeof unstated(w.c).updateVisit, "undefined", "no service changes a visit");
+  assert.equal(typeof unstated(w.c).removeVisit, "undefined", "nor removes one");
   /* stamps come from the control plane through the ops map */
   const url = new URL(`https://x/?viewer=${encodeURIComponent(V("carol"))}`);
   const viaOps = calculationsOps(w.c, url, { draw: d.draw, item, testimony: testify("carol").capture_sha, finding: "yes", by: V("bob") });
@@ -377,7 +380,7 @@ test("R41 NOT_YOUR_TESTIMONY compares the testimony's author and the visitor as 
   assert.equal(code(w.c.recordVisit({ draw: d.draw, item: d.sample[3], testimony: anas.capture_sha, finding: "yes", by: MACHINE })), "MEMBER_ACT_ONLY");
   /* through the op: the stamp from the url, the founder's bare spelling */
   const url = new URL("https://x/?op=spotcheckvisit&viewer=admin");
-  const viaOps = await calculationsOps(w.c, url, { draw: d.draw, item: d.sample[4], testimony: w.prov.testify({ ...words(3), author: "member:admin" }).capture_sha, finding: "could_not_tell" }).spotcheckvisit();
+  const viaOps = await calculationsOps(w.c, url, { draw: d.draw, item: d.sample[4], testimony: unstated(w.prov.testify({ ...words(3), author: "member:admin" })).capture_sha, finding: "could_not_tell" }).spotcheckvisit();
   assert.equal(viaOps.ok, true, JSON.stringify(viaOps).slice(0, 300));
   assert.equal(w.count("calc_visits"), 4);
 });

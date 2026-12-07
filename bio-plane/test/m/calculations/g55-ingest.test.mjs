@@ -10,6 +10,9 @@ import { seeded, V } from "./fixture.mjs";
 import { calculationsOps, INGEST_CACHE_MAX, INGEST_INLINE_ROWS, INGEST_SLICE_ROWS, INGEST_SLICE_FACTS, INGEST_MAX_ATTEMPTS } from "../../../src/calculations/index.mjs";
 /** @import { World } from "./fixture.mjs" */
 /** @import { Calculations, Given, GivenRecord, IngestMoneyArgs, IngestMoneyAnswer, IngestNotice, RoleDecl, WrittenRow, NotWritten } from "../../../src/calculations/index.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 const FIELDS = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }];
 const SCHEME = { payer: { role: "payer", scheme: "ellery_person" }, payee: { role: "payee", scheme: "ellery_person" }, amount: { role: "amount" } };
@@ -58,7 +61,7 @@ function countLookups(w, fail = () => false) {
   /** @type {unknown[]} */
   const seen = [];
   const real = w.entities.entityByIdentifier.bind(w.entities);
-  w.entities.entityByIdentifier = (a) => { seen.push(a.id); if (fail(a.id, seen.length)) throw new Error("injected: the lookup threw"); return real(a); };
+  unstated(w.entities).entityByIdentifier = (a) => { seen.push(a.id); if (fail(a.id, seen.length)) throw new Error("injected: the lookup threw"); return real(a); };
   return seen;
 }
 /* counts the SQL statements the module's storage is asked for */
@@ -500,10 +503,10 @@ test("R14 (G55 h) seam: money marks the facts of an open ingest partial and clos
   const r = await ingest(w, b.binding);
   if (!r.ok) assert.fail("asked");
   await w.c.ingestTick();
-  const fact = w.money.real.readFact({ factId: w.rows(`SELECT fact_id FROM money_facts LIMIT 1`)[0]?.fact_id, viewer: V("bob") });
+  const fact = unstated(w.money.real).readFact({ factId: w.rows(`SELECT fact_id FROM money_facts LIMIT 1`)[0]?.fact_id, viewer: V("bob") });
   assert.equal((fact.fact || fact).partial, true, "a fact of an open ingest is answered partial");
   await drain(w, r.ingest);
-  const after = w.money.real.readFact({ factId: w.rows(`SELECT fact_id FROM money_facts LIMIT 1`)[0]?.fact_id, viewer: V("bob") });
+  const after = unstated(w.money.real).readFact({ factId: w.rows(`SELECT fact_id FROM money_facts LIMIT 1`)[0]?.fact_id, viewer: V("bob") });
   assert.notEqual((after.fact || after).partial, true, "closed with the last slice");
 });
 

@@ -7,6 +7,9 @@ import { idPattern } from "../../../src/record-grammar/index.mjs";
 import { INPUT_CHANGED, RECOMPUTE_STATES } from "../../../src/calculations/index.mjs";
 /** @import { FieldSpec, TableDeclared } from "./fixture.mjs" */
 /** @import { Given, InputNotice } from "../../../src/calculations/index.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** An answer's refusal reason, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
@@ -489,7 +492,7 @@ test("R30 gradeFactsOf answers synchronously R9's grade facts {found: true, acce
   if (!h.ok) assert.fail("created");
   const before = w.snapshot();
   const g = w.c.gradeFactsOf({ calcId: c.calc_id, viewer: V("carol") });
-  assert.equal(typeof g.then, "undefined", "synchronous: an answer, not a promise");
+  assert.equal(typeof unstated(g).then, "undefined", "synchronous: an answer, not a promise");
   const read = await w.c.read({ calcId: c.calc_id, viewer: V("carol") });
   if (!read.ok || !read.found) assert.fail("found");
   assert.deepEqual(g, { found: true, accepted: false, capture: read.grade.capture, inputs: read.grade.inputs, method: read.grade.method }, "equal to read's grade facts");
@@ -528,7 +531,7 @@ test("R31 calcStatusOf answers synchronously {held, visible, accepted}: held whe
   /** @param {Given} calcId @param {Given} viewer */
   const st = (calcId, viewer) => w.c.calcStatusOf({ calcId, viewer });
   const s = st(c.calc_id, V("carol"));
-  assert.equal(typeof s.then, "undefined", "synchronous");
+  assert.equal(typeof unstated(s).then, "undefined", "synchronous");
   assert.deepEqual(s, { held: true, visible: true, accepted: false });
   assert.deepEqual(st("CALC-2026-aaaaaaaaaaaaaaaa", V("carol")), { held: false, visible: false, accepted: false });
   assert.deepEqual(st(c.calc_id, null), { held: true, visible: false, accepted: false }, "no viewer sees nothing");

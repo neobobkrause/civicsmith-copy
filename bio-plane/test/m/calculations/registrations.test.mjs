@@ -8,6 +8,9 @@ import { PATTERNS, GATE_MAX_RATE } from "../../../src/calculations/index.mjs";
 /** @import { Denominator } from "../../../src/calculations/patterns.mjs" */
 /** @import { Duties, OccurrencesAnswer } from "../../../src/duties/index.mjs" */
 /** @import { DutyArgs, DutyMade, EventMade, ProgressionsStandIn } from "./fixture.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 /** The part of a world `lateness` reads. @typedef {{ entity(label: string, kind?: string): string, duties: Duties, progressions: ProgressionsStandIn,
  *    event(kind: string, value: string, opts?: { concerns?: string[], dkind?: string }): EventMade, within(inner: EventMade, outer: EventMade): unknown,
  *    project(title: string, owner: string): string, duty(args?: DutyArgs): DutyMade, transition(d: DutyMade, state: string, asOf: string): unknown }} LatenessWorld */
@@ -173,7 +176,7 @@ test("R22 the shipped, data-defined patterns (sequence anomalies, lateness per o
   assert.deepEqual(proc.map((o) => [o.subject, o.value.share_met_late.numerator.value, o.value.share_met_late.denominator.value]), [[L.proceeding, "1", "2"]]);
   /* the flow pattern over the real progressions (merged): its feed's shape read as is; none threaded, none counted */
   const real = world({ construct: false });
-  const prog = progressionsOf(real.host, { record: real.record, entities: real.entities, events: real.events, standards: real.standards });
+  const prog = progressionsOf(real.host, unstated({ record: real.record, entities: real.entities, events: real.events, standards: real.standards }));
   if (typeof prog.migrate === "function") prog.migrate();
   real.c = real.build({ progressions: prog });
   await real.c.runPatterns({ budgetMs: 100000 });
