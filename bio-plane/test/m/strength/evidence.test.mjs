@@ -7,15 +7,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, MACHINE } from "./fixture.mjs";
 /** @import { AxisAnswer, NamedMember } from "../../../src/strength/arithmetic.mjs" */
+/** @import { LegInput } from "./fixture.mjs" */
 
 const INQ = "INQ-2026-0001-a";
 const KNOCK = "INFO-2026-0001-a", DOC = "INFO-2026-0002-a", DOC2 = "INFO-2026-0003-a";
 const OBS = "INFO-2026-0004-observation";
 const SHA = "knock-sha";
 const UNCORROBORATED = /unnamed source that a member attests anonymously, and nothing independent in what this rests on bears it out/;
-/** A connection leg on `target`. @param {string} target @param {string} [grade] @returns {{ target: string, grade: string, axis: "connection", source: string }} */
+/** A connection leg on `target`. @param {string} target @param {string} [grade] @returns {LegInput} */
 const conn = (target, grade = "B") => ({ target, grade, axis: "connection", source: "resolution" });
-/** A capture leg on `target`. @param {string} target @param {string} [grade] @returns {{ target: string, grade: string, axis: "capture", source: string }} */
+/** A capture leg on `target`. @param {string} target @param {string} [grade] @returns {LegInput} */
 const cap = (target, grade = "B") => ({ target, grade, axis: "capture", source: "capture" });
 
 function knocked() {
@@ -37,6 +38,7 @@ test("R34: a leg on a document whose capture levels states at group or project i
       w.inquiry(INQ, [leg]);
       const p = w.s.strengthOf(INQ, { levels: { [SHA]: level } });
       assert.ok(p.ok);
+      assert.ok(leg.axis === "connection" || leg.axis === "capture");
       const axis = p[leg.axis];
       assert.equal(axis.state, "unrated", `${level} ${leg.axis}`);
       const named = inert(axis, KNOCK);
@@ -77,8 +79,10 @@ test("R34: beside an independent document leg it counts at its own grade; beside
 });
 
 test("R34: a cover or name testimony leg does not bear out anonymous evidence (its author cannot be told from the attesting member); nor does an inquiry or an ungraded leg", () => {
-  for (const beside of [{ target: OBS, grade: "D", axis: "testimony", source: "testimony" }, { target: "INQ-2026-0009-a" },
-                        { target: DOC }]) {
+  /** @type {LegInput[]} */
+  const besides = [{ target: OBS, grade: "D", axis: "testimony", source: "testimony" }, { target: "INQ-2026-0009-a" },
+                   { target: DOC }];
+  for (const beside of besides) {
     const w = knocked();
     w.inquiry("INQ-2026-0009-a", [conn(DOC2)]);
     w.inquiry(INQ, [conn(KNOCK), beside]);

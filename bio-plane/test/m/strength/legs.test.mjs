@@ -6,6 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, MACHINE } from "./fixture.mjs";
 /** @import { CalcSpec } from "./fixture.mjs" */
+/** @import { StrengthAnswer } from "../../../src/strength/index.mjs" */
+/** @import { RecomputeAnswer } from "../../../src/strength/method.mjs" */
 import { STRENGTH_AXES, GRADING_METHOD_VERSION, recomputePair, parseOccurrenceRef } from "../../../src/strength/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { AxisAnswer, NamedMember } from "../../../src/strength/arithmetic.mjs" */
@@ -16,11 +18,11 @@ const STD = "STD-2026-0001";
 const DUT = "DUT-2026-0001";
 const OCC = `occurrence:${DUT}/OCC-11111111111111111111111111111111`;
 const DOC = "INFO-2026-0001-a";
-/** Each axis of a pair, with its state and grade. @param {{ readonly [member: string]: unknown }} p @returns {unknown[][]} */
+/** Each axis of a pair, with its state and grade. @param {StrengthAnswer | RecomputeAnswer} p @returns {unknown[][]} */
 const axesOf = (p) => STRENGTH_AXES.map((a) => {
-  const x = p[a];
-  assert.ok(typeof x === "object" && x !== null && "state" in x && "grade" in x, a);
-  return [a, x.state, x.grade];
+  assert.ok(p.ok);
+  assert.ok(a === "capture" || a === "connection" || a === "testimony");
+  return [a, p[a].state, p[a].grade];
 });
 /** Why the walk could not finish the member on `target`. @param {AxisAnswer} axis @param {string} target @returns {unknown} */
 const exhaustedWhy = (axis, target) => (axis.undetermined_at || []).find((m) => m.target_id === target)?.why;

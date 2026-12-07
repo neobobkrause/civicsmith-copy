@@ -8,15 +8,18 @@ import assert from "node:assert/strict";
 import { seeded, V, R } from "../calculations/fixture.mjs";
 import { strengthOf, recomputePair, STRENGTH_AXES } from "../../../src/strength/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
-/** @import { InquiryReader, Leg } from "../../../src/strength/index.mjs" */
+/** @import { InquiryReader, Leg, Pair, StrengthAnswer } from "../../../src/strength/index.mjs" */
+/** @import { RecomputeAnswer } from "../../../src/strength/method.mjs" */
 
 const F = [{ name: "dept", type: "string" }, { name: "amount", type: "number", currency: "USD" }, { name: "status", type: "string" }];
 const PERIOD = { from: "2025-07-01", to: "2026-06-30" };
 const SUM = R([{ op: "sum", from: "t", field: "amount", as: "total" }], "total");
-/** Each axis of a pair, with its state and grade. @param {{ readonly [member: string]: unknown }} p @returns {unknown[][]} */
+/** Each axis of a pair, with its state and grade. @param {StrengthAnswer | RecomputeAnswer | Pair} p @returns {unknown[][]} */
 const axesOf = (p) => STRENGTH_AXES.map((a) => {
+  assert.ok(p.ok !== false);
+  assert.ok(a === "capture" || a === "connection" || a === "testimony");
   const x = p[a];
-  assert.ok(typeof x === "object" && x !== null && "state" in x && "grade" in x, a);
+  assert.ok(x);
   return [a, x.state, x.grade];
 });
 
