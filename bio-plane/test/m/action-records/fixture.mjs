@@ -151,7 +151,7 @@ const asDeps = (deps) => /** @type {ActionRecordsDeps} each stand-in holds the o
 /** The host as `action-records` reads it: its storage answers rows of text, numbers and nulls alone (no table here
  *  holds a blob), as provenance's rows state; node:sqlite's row kind also admits bytes.
  *  @param {{storage: FixtureStorage}} host @returns {ActionRecordsHost} */
-const asHost = (host) => /** @type {ActionRecordsHost} its rows hold no bytes */ (/** @type {unknown} */ (host));
+export const asHost = (host) => /** @type {ActionRecordsHost} its rows hold no bytes */ (/** @type {unknown} */ (host));
 /** @param {{deps?: FixtureDeps, profiles?: string[] | null, create?: boolean}} [opts] @returns {World} */
 export function world({ deps = {}, profiles = ["test-port-ellery"], create = true } = {}) {
   const st = storage();

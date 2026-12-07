@@ -6,7 +6,7 @@ import { world, V, M, MACHINE, A, B, HIDDEN, INFO, STD, STD_HIDDEN, progressions
   from "./fixture.mjs";
 import * as grammar from "../../../src/action-grammar/index.mjs";
 import * as records from "../../../src/action-records/index.mjs";
-/** @import { Json, JsonList, SeeksItem, SeeksProposed, SeeksRefused } from "../../../src/action-records/index.mjs" */
+/** @import { Json, JsonList, JsonRecord, SeeksItem } from "../../../src/action-records/index.mjs" */
 
 /* `w.make()` answers the world's one instance (`actionRecordsOf` keeps one per host), the one the fixture made. */
 /** Each answer's reason, undefined where it states none. @param {readonly object[]} list @returns {unknown[]} */
@@ -39,7 +39,7 @@ test("R1 actionLawsPropose: refusals in order (NO_AUTHOR, NO_TARGET, R7's list r
   const unseen = P({ laws: [{ level: "state", citation: "S", standard: STD_HIDDEN }], viewer: M, proposer: M });
   assert.ok("target" in unseen);
   assert.equal(unseen.target, A);
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM action_law_proposals`).n, 0, "no refusal writes");
+  assert.equal(w.row(`SELECT COUNT(*) AS n FROM action_law_proposals`)?.n, 0, "no refusal writes");
   /* the hidden action is seen by a machine viewer (membership R43): control */
   assert.equal(P({ target: HIDDEN }).ok, true);
   const before = w.text(A);
@@ -117,7 +117,7 @@ test("R2 actionRiskPropose: refusals in order; stored apart and labelled; never 
   assert.ok("legal" in bt && "tier" in bt);
   assert.deepEqual([bt.reason, bt.check, bt.legal, bt.tier], ["BAD_RISK_TIER", "C-90.2", [1, 2, 3], 7]);
   assert.match(bt.detail, /^a proposal states a tier of 1/);
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM action_risk_proposals`).n, 0, "no refusal writes");
+  assert.equal(w.row(`SELECT COUNT(*) AS n FROM action_risk_proposals`)?.n, 0, "no refusal writes");
   assert.equal(P({ basis: "x".repeat(500), tier: "2" }).ok, true, "control: 500 characters and a tier given as text");
   const before = w.text(A);
   const p = P({});
@@ -127,7 +127,7 @@ test("R2 actionRiskPropose: refusals in order; stored apart and labelled; never 
   assert.match(p.proposal.says, /machine work/);
   assert.match(p.says, /This is not the action's risk tier and did not change it: the tier is 1/);
   assert.equal(w.text(A), before, "writes no file and never touches the tier");
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM action_risk_proposals WHERE bundle_id=?`, A).n, 1, "the machine's restatement replaced its own");
+  assert.equal(w.row(`SELECT COUNT(*) AS n FROM action_risk_proposals WHERE bundle_id=?`, A)?.n, 1, "the machine's restatement replaced its own");
   const mem = P({ proposer: M, viewer: M, tier: 2 });
   assert.ok(mem.ok);
   assert.deepEqual([mem.proposal.state, mem.proposal.machine_work], ["member_proposed", false]);
@@ -147,8 +147,6 @@ test("R2 actionRiskPropose: refusals in order; stored apart and labelled; never 
   assert.match(none.says, /no proposal of this action's risk tier stands in the record/);
 });
 
-/** A SEEKS_REFUSED answer of R3's act (its findings carried). @param {SeeksProposed} a @returns {a is SeeksRefused & {target: string}} */
-const seeksRefused = (a) => !a.ok && a.reason === "SEEKS_REFUSED" && "findings" in a && Array.isArray(a.findings);
 const E1 = "ENT-2026-0001-council", E2 = "ENT-2026-0002-board";
 /** @param {readonly SeeksItem[]} items @returns {string[]} */
 const seeksLines = (items) => ["seeks:", ...items.flatMap((x) =>
@@ -157,6 +155,7 @@ const seeksLines = (items) => ["seeks:", ...items.flatMap((x) =>
 test("R3 actionSeeksPropose: refusals in order; a target not a records_request, or seeks the grammar refuses, SEEKS_REFUSED (C-117.29) with every finding; nothing written", () => {
   const w = world({ deps: { progressions: progressionsStandIn() } });
   const ar = w.make();
+  /** @type {JsonRecord} */
   const held = { progression: "meeting", entity: E1, stage: "minutes" };
   /** @type {JsonList} */
   const ok = [held];
@@ -170,18 +169,20 @@ test("R3 actionSeeksPropose: refusals in order; a target not a records_request, 
     S({ target: INFO, seeks: "nonsense" }), S({ target: B }), S({ seeks: "nonsense" })]),
     ["NO_AUTHOR", "NO_TARGET", "NO_SUCH_ACTION", "NO_SUCH_ACTION", "NO_SUCH_ACTION", "SEEKS_REFUSED", "SEEKS_REFUSED"]);
   const kind = S({ target: B });
-  assert.ok(seeksRefused(kind));
+  /* a SEEKS_REFUSED answer of R3's act (its findings carried) */
+  assert.ok(!kind.ok && kind.reason === "SEEKS_REFUSED" && "findings" in kind && Array.isArray(kind.findings));
   assert.deepEqual([kind.code, kind.check, kind.target], ["SEEKS_REFUSED", "C-117.29", B]);
   assert.match(kind.findings[0]?.detail ?? "", /only a records_request names the stages/);
   const notHeld = S({ seeks: [{ progression: "zoning", entity: E1, stage: "x" }, { progression: "meeting", entity: E1, stage: "vote" }] });
-  assert.ok(seeksRefused(notHeld));
+  /* a SEEKS_REFUSED answer of R3's act (its findings carried) */
+  assert.ok(!notHeld.ok && notHeld.reason === "SEEKS_REFUSED" && "findings" in notHeld && Array.isArray(notHeld.findings));
   assert.deepEqual([notHeld.reason, notHeld.findings.length], ["SEEKS_REFUSED", 2], "every finding carried");
   for (const seeks of [null, [], "[]", Array.from({ length: 13 }, (_, i) => ({ ...held, entity: `ENT-2026-${1000 + i}-x` })), [held, held]]) {
     const refused = S({ seeks });
     assert.ok(!refused.ok);
     assert.equal(refused.reason, "SEEKS_REFUSED", JSON.stringify(seeks)?.slice(0, 60));
   }
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM action_seeks_proposals`).n, 0, "no refusal writes");
+  assert.equal(w.row(`SELECT COUNT(*) AS n FROM action_seeks_proposals`)?.n, 0, "no refusal writes");
   assert.equal(S({}).ok, true, "control: a held stage lands");
 });
 
@@ -261,7 +262,7 @@ test("R12 a machine credential may propose laws, a tier and what a request seeks
     assert.ok(!scoped.ok);
     assert.equal(scoped.reason, "MACHINE_CANNOT_SET_SCOPE", String(who));
   }
-  for (const t of ["action_receipts", "action_scopes", "action_promises", "action_stakes"]) assert.equal(w.row(`SELECT COUNT(*) AS n FROM ${t}`).n, 0, t);
+  for (const t of ["action_receipts", "action_scopes", "action_promises", "action_stakes"]) assert.equal(w.row(`SELECT COUNT(*) AS n FROM ${t}`)?.n, 0, t);
   /* control: a member records each */
   assert.equal(ar.actionScope({ target: A, confidential: true, reason: "r", viewer: M, author: M }).ok, true);
 });
