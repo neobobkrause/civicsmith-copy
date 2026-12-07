@@ -18,7 +18,7 @@ export const SEAL = "answers-test-seal-secret-0123456789abcdef";
 
 /** @import { World, WorldOpts } from "../calculations/fixture.mjs" */
 /** @import { Answers, AnswersDeps } from "../../../src/answers/index.mjs" */
-/** @import { UseCheck } from "../../../src/answers/standing.mjs" */
+/** @import { UseCheck } from "../../../src/answers/index.mjs" */
 /** @import { Lines } from "../../../src/lines/index.mjs" */
 /** @import { Credentials } from "../../../src/credentials/index.mjs" */
 /** @import { AiAccounts } from "../../../src/ai-accounts/index.mjs" */

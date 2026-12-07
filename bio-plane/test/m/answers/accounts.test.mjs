@@ -11,7 +11,7 @@ import { AI_ACCOUNT_CHECKS } from "../../../src/ai-accounts/index.mjs";
 
 /** @import { AnswersDeps, GrantOpRefused } from "../../../src/answers/index.mjs" */
 /** @import { NotFound } from "../../../src/answers/scope.mjs" */
-/** @import { StandingAsk } from "../../../src/answers/standing.mjs" */
+/** @import { StandingAsk } from "../../../src/answers/index.mjs" */
 
 const BOB = V("bob"), CAROL = V("carol"), ALICE = V("alice");
 

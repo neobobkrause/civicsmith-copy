@@ -10,7 +10,8 @@ import { KEPT_AWAY_UNREADABLE } from "../../../src/ai-accounts/index.mjs";
 import { accountsServing, keptAwayGroup, noAccount, switchedOff, keptAwayUnreadable } from "../ai-accounts/fixtures.mjs";
 
 /** @import { AnswersWorld } from "./fixture.mjs" */
-/** @import { StandingSetArgs, StandingAsk, QuestionRead, AccountsPort, CredentialsPort } from "../../../src/answers/standing.mjs" */
+/** @import { StandingSetArgs, QuestionRead, AccountsPort, CredentialsPort } from "../../../src/answers/standing.mjs" */
+/** @import { StandingAsk } from "../../../src/answers/index.mjs" */
 
 /** A standing question as its act answers it once made. @typedef {{ok: true, id: string, question: string | null, query?: unknown}} Made */
 /** What the answerer was asked, with whether its grant was live as credentials answered it. @typedef {StandingAsk & {held: unknown}} AskHeld */

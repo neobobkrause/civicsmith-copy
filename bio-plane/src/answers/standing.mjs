@@ -27,7 +27,7 @@ import { KEPT_AWAY_UNREADABLE } from "../ai-accounts/index.mjs";
 import { word } from "../setup-words/index.mjs";
 import { thrownText } from "./sentences.mjs";
 
-/** @import { Answers, StandingRow, RunRow } from "./index.mjs" */
+/** @import { Answers, StandingRow, RunRow, UseCheck, StandingAsk, Answerer, StandingListener } from "./index.mjs" */
 /** @import { SqlHandle } from "../record-core/index.mjs" */
 /** @import { AnswersRefusal } from "./checks.mjs" */
 /** @import { OwnerAnswer } from "./rules.mjs" */
@@ -61,12 +61,6 @@ import { thrownText } from "./sentences.mjs";
  *    aiKeptAway?: (args: {use: string}) => OwnerAnswer | null, projectsKeptAway?: (args: {use: string}) => unknown}} AccountsPort */
 /** The credentials service a standing question reads (R19): the grant minted for it (its R32).
  *  @typedef {{aiGrantMintStanding: (args: {member: string, question: string}) => Promise<OwnerAnswer | null> | OwnerAnswer | null}} CredentialsPort */
-/** `ai-use.useCheck` (its R3): null, or the refusal of the paying account's limits.
- *  @typedef {(args: {owner: string, member: unknown, use: string, at: string}) => OwnerAnswer | null | Promise<OwnerAnswer | null>} UseCheck */
-/** What a standing question's AI half is asked (R19). @typedef {{id: string, question: string, query: unknown, finds: unknown,
- *  author: string, grant: string | null, mode: "ask"}} StandingAsk */
-/** R19: the module that answers a standing question's new finds. @typedef {(asked: StandingAsk) => unknown} Answerer */
-/** R27: a listener told when a standing question is set or ended. @typedef {(told: {question: string, due: string | null}) => unknown} StandingListener */
 /** R15, R28: a standing question's arguments, as the act hands them.
  *  @typedef {{author?: unknown, owner?: unknown, question?: unknown, query?: unknown, find?: unknown, cadence?: unknown, ends?: unknown}} StandingSetArgs */
 /** R16, R20: what held the AI half back, or why a run found nothing. @typedef {{[key: string]: unknown, condition: string}} HeldBack */

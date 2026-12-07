@@ -55,7 +55,7 @@ import { thrownText } from "./sentences.mjs";
 /** @import { Malformed } from "./sentences.mjs" */
 /** @import { RuleService, RuleArgs, RuleContext, RuleDeps, NotHeldWhy, StandardsPort, ContentPort, EventsPort, EntitiesPort, LinesPort, PeoplePort, DutiesPort, CalculationsPort, OwnerAnswer } from "./rules.mjs" */
 /** @import { HeldRule } from "./readlog.mjs" */
-/** @import { RetrievalPort, QueryPort, AccountsPort, CredentialsPort, UseCheck, Answerer, StandingListener } from "./standing.mjs" */
+/** @import { RetrievalPort, QueryPort, AccountsPort, CredentialsPort, Plain, ShownAnswer } from "./standing.mjs" */
 /** @import { ListenerRefused, NotAnAdmin } from "../member-roster/index.mjs" */
 /** @import { AiUseContext, AiUseStorage } from "../ai-use/index.mjs" */
 /** @import { AiAccounts } from "../ai-accounts/index.mjs" */
@@ -114,6 +114,12 @@ import { thrownText } from "./sentences.mjs";
  *   find_json: string | null}} RunRow
  * @storedrows standing_runs
  */
+/** `ai-use.useCheck` (its R3): null, or the refusal of the paying account's limits.
+ *  @typedef {(args: {owner: string, member: unknown, use: string, at: string}) => OwnerAnswer | null | Promise<OwnerAnswer | null>} UseCheck */
+/** What a standing question's AI half is asked (R19). @typedef {{id: string, question: string, query: unknown, finds: unknown,
+ *  author: string, grant: string | null, mode: "ask"}} StandingAsk */
+/** R19: the module that answers a standing question's new finds. @typedef {(asked: StandingAsk) => unknown} Answerer */
+/** R27: a listener told when a standing question is set or ended. @typedef {(told: {question: string, due: string | null}) => unknown} StandingListener */
 /** A refusal of a read made under a grant (R1). @typedef {{ok: false, reason: "GRANT_OP_REFUSED", code: "GRANT_OP_REFUSED", op: unknown, detail: string}} GrantOpRefused */
 /** R7: a rule service's answer as `ruleAnswer` gives it. @typedef {{ok: true, service: unknown, not_held: unknown}
  *  | {ok: true, service: unknown, value: unknown, basis: unknown, grade: unknown, status: unknown, label: unknown, as_of: string,
@@ -163,6 +169,8 @@ const LOGS_MAX = 512;
 
 /** @param {unknown} v @returns {v is {[key: string]: unknown}} */
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** An empty map of the kinds stated. @template K, V @returns {Map<K, V>} */
+const emptyMap = () => new Map();
 /** @param {unknown} v @returns {v is readonly unknown[]} */
 const isList = (v) => Array.isArray(v);
 /** @param {unknown} v @returns {v is string} */
@@ -180,11 +188,11 @@ export class Answers {
     /** @type {AnswersDeps} */
     this.deps = deps;
     /** @type {Map<string, unknown>} */
-    const resolved = new Map();
+    const resolved = emptyMap();
     /** @type {Map<string | null, ReadLog>} */
-    const logs = new Map();
+    const logs = emptyMap();
     /** @type {Map<string, RuleService>} */
-    const services = new Map();
+    const services = emptyMap();
     this.resolved = resolved;
     this.logs = logs;
     this.services = services;

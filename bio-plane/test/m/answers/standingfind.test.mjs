@@ -11,7 +11,8 @@ import { answersOps } from "../../../src/answers/ops.mjs";
 
 /** @import { World, Capture } from "../retrieval/fixture.mjs" */
 /** @import { Answers } from "../../../src/answers/index.mjs" */
-/** @import { StandingAsk, StandingSetArgs, StandingEntry } from "../../../src/answers/standing.mjs" */
+/** @import { StandingSetArgs, StandingEntry } from "../../../src/answers/standing.mjs" */
+/** @import { StandingAsk } from "../../../src/answers/index.mjs" */
 /** @import { GrantOpRefused } from "../../../src/answers/index.mjs" */
 /** @import { NotFound } from "../../../src/answers/scope.mjs" */
 
