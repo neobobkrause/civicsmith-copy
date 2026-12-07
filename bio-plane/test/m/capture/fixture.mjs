@@ -134,8 +134,8 @@ export function bucket() {
  * @property {(c: GovernorConfigAsk) => {configured: true} & GovernorConfigAsk} governorConfig answers `{configured: true}` and what was asked
  * @property {(host: string) => boolean} isHeld
  */
-/** What capture reaches of a governor a test hands `fresh` (its admission, report and hold), the stand-in's or a test's own.
- *  @typedef {{governorAdmit: (q: {readonly host: string}) => GovernorAdmission, governorReport: (r: {readonly host: string, readonly status?: unknown, readonly retry_after_ms?: unknown}) => {recorded: true}, isHeld: (host: string) => boolean}} GovernorStandIn */
+/** What capture reaches of a governor a test hands `fresh` (its admission, report and hold, and the appetite set it hands on), the stand-in's or a test's own.
+ *  @typedef {{governorAdmit: (q: {readonly host: string}) => GovernorAdmission, governorReport: (r: {readonly host: string, readonly status?: unknown, readonly retry_after_ms?: unknown}) => {recorded: true}, governorConfig: (c: GovernorConfigAsk) => {configured: true} & GovernorConfigAsk, isHeld: (host: string) => boolean}} GovernorStandIn */
 /** What a test sets of the governor: the hosts it refuses, and those it holds cooling off. @typedef {{readonly refuse?: readonly string[] | undefined, readonly held?: readonly string[] | undefined}} GovernorOptions */
 /** @param {GovernorOptions} [options] @returns {FixtureGovernor} */
 export function governor({ refuse = [], held = [] } = {}) {
