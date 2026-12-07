@@ -948,6 +948,12 @@ const MODEL_TURNS = "run through agent-model exactly when the Claude account tha
   + "member's own reference or sign-in, a project's account, or the team's API key) arrives with the call and the mode of the run (/run), ask (/ask), "
   + "draft (/draft) or transcription (/transcribe) has turns to run; a segment whose caller supplies the judgements runs none";
 
+/* ARCH's decision "A conversion leaves unstated what a provider cannot yet take": agent-worker-routes' stated Account is
+   narrower than its code takes, so the same deps are handed to /ask, /draft and /transcribe unstated, waiting on
+   agent-worker-routes. */
+/** @type {any} */
+const ROUTE_DEPS = ASK_DEPS;
+
 export default {
   /** @param {Request} req @param {Env} env @returns {Promise<Response>} */
   async fetch(req, env) {
@@ -955,10 +961,10 @@ export default {
     const path = url.pathname.replace(/^\/+/, "");
     if (req.method === "GET" && path === "version") return await handleVersion(env);
     if (req.method === "POST" && (path === "run" || path === "")) return handleRun(req, env);
-    if (req.method === "POST" && path === "ask") return handleAsk(req, env, ASK_DEPS);
-    if (req.method === "POST" && path === "draft") return handleDraft(req, env, ASK_DEPS);
+    if (req.method === "POST" && path === "ask") return handleAsk(req, env, ROUTE_DEPS);
+    if (req.method === "POST" && path === "draft") return handleDraft(req, env, ROUTE_DEPS);
     if (req.method === "POST" && path === "signin") return handleSignin(req, env, ASK_DEPS);
-    if (req.method === "POST" && path === "transcribe") return handleTranscribe(req, env, ASK_DEPS);
+    if (req.method === "POST" && path === "transcribe") return handleTranscribe(req, env, ROUTE_DEPS);
     return refusal("UNKNOWN", localize("agent-worker.index.post_run_post_ask_post", "POST /run, POST /ask, POST /draft, POST /signin, POST /transcribe or GET /version only."),
       404);
   },
