@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { world } from "./fixture.mjs";
 import { WORD, LIST } from "./words.mjs";
+/** @import { AccountSentence } from "../../../src/case-account/index.mjs" */
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const SRC = join(ROOT, "bio-plane/src/case-account");
@@ -16,8 +17,10 @@ const SRC = join(ROOT, "bio-plane/src/case-account");
 const SENTENCES = LIST.words.map((w) => w.en).filter((en) => typeof en === "string" && en.length >= 25);
 
 /* a module's member-facing text: its source with comments taken out, and each string's `" + "` joins closed */
+/** @param {string} text */
 const spoken = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1").replace(/"\s*\+\s*"/g, "");
 
+/** @param {string} text */
 const copies = (text) => SENTENCES.filter((en) => spoken(text).includes(en));
 
 test("R16 (N1132) the module holds no copy of a words.json sentence: its source, comments aside, carries none, and a copy is seen (control)", () => {
@@ -30,7 +33,10 @@ test("R16 (N1132) the module holds no copy of a words.json sentence: its source,
 test("R1, R4, R5 (DEC-315; N1132) NO_SUCH_ACCOUNT_DRAFT answers words.json's sentence by key, and writes nothing; control: a draft that exists is taken", () => {
   const w = world();
   const before = w.snapshot();
-  const r = w.cacc.accountDraftJudged("ACD-2026-0404", "CASE-2026-0404", [{ text: "A.", cites: [] }]);
+  /* the sentence as the test writes it, its bias_statement left out: given AccountSentence's shape through unknown */
+  const sentences = /** @type {AccountSentence[]} */ (/** @type {unknown} */ ([{ text: "A.", cites: [] }]));
+  const r = w.cacc.accountDraftJudged("ACD-2026-0404", "CASE-2026-0404", sentences);
+  assert.equal(r.ok, false);
   assert.deepEqual([r.ok, r.reason], [false, "NO_SUCH_ACCOUNT_DRAFT"]);
   assert.equal(r.detail, WORD("refusal.NO_SUCH_ACCOUNT_DRAFT"));
   assert.deepEqual(w.snapshot(), before, "nothing written");
