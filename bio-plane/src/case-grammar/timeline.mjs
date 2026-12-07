@@ -19,41 +19,74 @@
 
 import { caseDocumentRequiresMaterials } from "./formats.mjs";
 import { unexact, exactRowsBlock } from "./facts.mjs";
+import { isList, isRow, objects } from "./kinds.mjs";
+/** @import { JsonValue, Row } from "./kinds.mjs" */
 
-/** R20: the fields of a `timeline:` row, in the order they are written. */
+/**
+ * R20: one timeline item read back, every value as written (`unexact`).
+ * @typedef {{lane: JsonValue, ord: JsonValue, when: JsonValue, label: JsonValue, ref: JsonValue,
+ *   source: JsonValue}} TimelineItem
+ */
+/** R20: the block read back, the lanes apart. @typedef {{they_did: TimelineItem[], we_did: TimelineItem[]}} Timeline */
+
+/** R20: the fields of a `timeline:` row, in the order they are written.
+ *  @type {readonly string[]} */
 export const TIMELINE_FIELDS = Object.freeze(["lane", "ord", "when", "label", "ref", "source"]);
-/** R20: the two lanes, in the order they are written. */
+/** R20: the two lanes, in the order they are written.
+ *  @type {readonly string[]} */
 export const TIMELINE_LANES = Object.freeze(["they_did", "we_did"]);
 
-const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-const objects = (xs) => (Array.isArray(xs) ? xs.filter(plain) : []);
 /* A source is present: a non-empty string, or a non-empty list or map (a capture with its extent, a record entry). */
+/** @param {unknown} s @returns {boolean} */
 const sourced = (s) => (typeof s === "string" ? s.trim().length > 0
-  : Array.isArray(s) ? s.length > 0 : plain(s) ? Object.keys(s).length > 0 : false);
-const ordOf = (r) => (Number.isSafeInteger(r.ord) ? r.ord : Number.POSITIVE_INFINITY);
+  : isList(s) ? s.length > 0 : isRow(s) ? Object.keys(s).length > 0 : false);
+/** @param {{ord?: unknown}} r @returns {number} */
+const ordOf = (r) => (typeof r.ord === "number" && Number.isSafeInteger(r.ord) ? r.ord : Number.POSITIVE_INFINITY);
+/** @param {unknown} lane @returns {boolean} */
+const inALane = (lane) => typeof lane === "string" && TIMELINE_LANES.includes(lane);
 /* The rows of a lane in its own order: by `ord`, ties (and rows with no `ord`) kept in the order given. */
-const laneOf = (rows, lane) => rows.map((r, i) => [r, i]).filter(([r]) => r.lane === lane)
-  .sort((a, b) => ordOf(a[0]) - ordOf(b[0]) || a[1] - b[1]).map(([r]) => r);
-const pick = (r) => Object.fromEntries(TIMELINE_FIELDS.map((f) => [f, r[f] ?? null]));
+/**
+ * @template {{lane?: unknown, ord?: unknown}} T
+ * @param {T[]} rows
+ * @param {string} lane
+ * @returns {T[]}
+ */
+const laneOf = (rows, lane) => rows.map((r, i) => ({ r, i })).filter(({ r }) => r.lane === lane)
+  .sort((a, b) => ordOf(a.r) - ordOf(b.r) || a.i - b.i).map(({ r }) => r);
+/** @param {Row} r @returns {Row} */
+const pick = (r) => {
+  /** @type {Row} */
+  const out = {};
+  for (const f of TIMELINE_FIELDS) out[f] = r[f] ?? null;
+  return out;
+};
 
 /** R20: the `timeline:` block's lines, from items `{lane, ord, when, label, ref, source}`: the `they_did` lane, then the
  *  `we_did` lane, each in its own order. An item in no lane, or without a source, is not written. `timeline: []` when
- *  none is. */
+ *  none is.
+ *  @param {unknown} rows
+ *  @returns {string[]} */
 export function timelineLines(rows) {
-  const items = objects(rows).filter((r) => TIMELINE_LANES.includes(r.lane) && sourced(r.source)).map(pick);
+  const items = objects(rows).filter((r) => inALane(r.lane) && sourced(r.source)).map(pick);
   return exactRowsBlock("timeline", TIMELINE_LANES.flatMap((lane) => laneOf(items, lane)), TIMELINE_FIELDS);
 }
 
 /** R20: the block read back from a `/6` or later document's front matter, the lanes apart: `{they_did: [item],
  *  we_did: [item]}`, each lane in its own order, every value as written. An item in no lane, or without a source, is
- *  not read. A document without the block, and any other format, answers both lanes empty. Pure; never throws. */
+ *  not read. A document without the block, and any other format, answers both lanes empty. Pure; never throws.
+ *  @param {unknown} fm a case document's parsed front matter
+ *  @returns {Timeline} */
 export function timelineOf(fm) {
+  /** @returns {Timeline} */
   const none = () => ({ they_did: [], we_did: [] });
   try {
-    const d = plain(fm) ? fm : null;
-    if (!caseDocumentRequiresMaterials(d) || !Array.isArray(d.timeline)) return none();
-    const items = objects(d.timeline).map((r) => Object.fromEntries(TIMELINE_FIELDS.map((f) => [f, unexact(r[f])])))
-      .filter((r) => TIMELINE_LANES.includes(r.lane) && sourced(r.source));
+    const d = isRow(fm) ? fm : null;
+    if (!caseDocumentRequiresMaterials(d) || d === null || !isList(d.timeline)) return none();
+    /** @type {TimelineItem[]} */
+    const items = objects(d.timeline).map((r) => ({ lane: unexact(r.lane), ord: unexact(r.ord), when: unexact(r.when),
+                                                    label: unexact(r.label), ref: unexact(r.ref),
+                                                    source: unexact(r.source) }))
+      .filter((r) => inALane(r.lane) && sourced(r.source));
     return { they_did: laneOf(items, "they_did"), we_did: laneOf(items, "we_did") };
   } catch {
     return none();
