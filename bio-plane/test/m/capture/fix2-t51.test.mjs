@@ -209,6 +209,13 @@ import { governor, network, provenance as captureProvenance } from "./fixture.mj
 const SITE = "https://city.example/Calendar.aspx";
 /** @type {{readonly [name: string]: string}} */
 const ASPNET = { "x-powered-by": "ASP.NET", server: "Microsoft-IIS/10.0" };
+/** The page's headers: its type, then the server's own. @returns {{[name: string]: string}} */
+const htmlHeaders = () => {
+  /** @type {{[name: string]: string}} */
+  const headers = { "content-type": "text/html; charset=utf-8" };
+  for (const [k, v] of Object.entries(ASPNET)) headers[k] = v;
+  return headers;
+};
 /* an ASP.NET page: __VIEWSTATE (mechanical) and furniture around the substance, which is inside <main role="main"> */
 /** @param {string} viewstate @param {string} furniture @param {string} body */
 const calendar = (viewstate, furniture, body) => [
@@ -221,7 +228,7 @@ const ORIGINAL = calendar("STATE_ONE_" + "x".repeat(300), "nav one", ROW("City C
 const RESTATED = calendar("STATE_TWO_" + "y".repeat(800), "nav two, a longer footer rail", ROW("City Council", "7/15/2026"));
 const REVISED = calendar("STATE_ONE_" + "x".repeat(300), "nav one", ROW("Rules Committee", "7/22/2026"));
 /** @param {string} body */
-const served = (body) => () => new Response(body, { headers: { "content-type": "text/html; charset=utf-8", ...ASPNET } });
+const served = (body) => () => new Response(body, { headers: htmlHeaders() });
 
 /* a held copy captured through the act, filed as a document whose register document is the act's own */
 /** @param {string} body @param {{mutate?: (d: CaptureDocument) => CaptureDocument}} [options] */
@@ -243,7 +250,7 @@ async function heldCopy(body, { mutate = (d) => d } = {}) {
 }
 /** @param {{readonly c: Capture}} f @param {string} body @param {{status?: number}} [options] */
 const checkAt = async (f, body, { status = 200 } = {}) => {
-  const net = network({ [SITE]: () => new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8", ...ASPNET } }) });
+  const net = network({ [SITE]: () => new Response(body, { status, headers: htmlHeaders() }) });
   try { const r = await f.c.heldAt({ address: SITE, check: true, viewer: ADMIN2, member: "member:m1" }); assert.ok(r.ok); return r; } finally { net.restore(); }
 };
 const ADMIN2 = "class:admin";
