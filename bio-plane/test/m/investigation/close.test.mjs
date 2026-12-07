@@ -8,6 +8,22 @@ import { investigationOps, DECLARED_OPS } from "../../../src/investigation/ops.m
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { CLOSED_REASONS } from "../../../src/intent/index.mjs";
 
+/** A refused answer's code; asserts the answer carries one. @param {unknown} r */
+const refusedCode = (r) => {
+  assert.ok(r !== null && typeof r === "object" && "code" in r);
+  return r.code;
+};
+/** The keys of the gaps a close answered; asserts each is a keyed gap. @param {unknown} gaps */
+const gapKeys = (gaps) => {
+  assert.ok(Array.isArray(gaps));
+  /** @type {unknown[]} */
+  const list = gaps;
+  return list.map((g) => {
+    assert.ok(g !== null && typeof g === "object" && "key" in g);
+    return g.key;
+  });
+};
+
 /* a world with a project the record holds as a document (a close is a revision through promotion), Ann its owner, Bob
    joined, its work NOT quiet (a step still open) and one gap open */
 function openWorld() {
@@ -21,7 +37,9 @@ function openWorld() {
   w.drawn.set(P, [{ inquiry: Q1 }]);
   w.gapsOf.set(P, [{ key: "intent::g9", basis: { says: "the vote record is to be requested" } }]);
   w.step({ work: "still open", place: { project: P } });
-  assert.equal(w.inv.quietState({ project: P, viewer: ANN }).quiet, false);
+  const quiet = w.inv.quietState({ project: P, viewer: ANN });
+  assert.equal(quiet.ok, true);
+  assert.equal(quiet.quiet, false);
   /* what `project-stage` R2 rule 1 reads, and all it reads, of a project: its own document's recorded close (project-stage is
      a later layer's module, so its own R2 tests hold that this document reads as `closed` with the reason) */
   const stage = () => {
@@ -38,7 +56,8 @@ test("R24: an owner closes a project that is not quiet with each of the three re
     assert.notEqual(stage().stage, "closed");
     const r = w.inv.projectClose({ project: P, reason, note: "Chosen, not waited for.", by: ANN });
     assert.equal(r.ok, true, JSON.stringify(r));
-    assert.deepEqual([r.project, r.closed_reason, r.gaps.map((g) => g.key)], [P, reason, ["intent::g9"]]);
+    assert.ok("closed_reason" in r);
+    assert.deepEqual([r.project, r.closed_reason, gapKeys(r.gaps)], [P, reason, ["intent::g9"]]);
     const head = w.head(P);
     assert.deepEqual([head.currentState, head.priorState], ["closed", "forming"]);
     assert.match(w.docText(P), new RegExp(`closed_reason: ${reason}`));
@@ -54,26 +73,26 @@ test("R24: a member who is not an owner is refused, whichever of the three reaso
   const before = w.snapshot();
   for (const reason of ["resolved", "superseded", "abandoned"]) {
     const r = w.inv.projectClose({ project: P, reason, by: BOB });
-    assert.deepEqual([r.ok, r.code], [false, "PROJECT_ACT_NOT_THE_OWNER"], reason);
+    assert.deepEqual([r.ok, refusedCode(r)], [false, "PROJECT_ACT_NOT_THE_OWNER"], reason);
   }
   assert.equal(w.snapshot(), before);
   assert.equal(w.head(P).currentState, "forming");
   assert.notEqual(stage().stage, "closed");
   /* the quiet path is unchanged: still gated on quiet, still any joined participant's door */
-  assert.equal(w.inv.projectCloseWithGaps({ project: P, reason: "resolved", by: ANN }).code, "QUIET_NOT_QUIET");
+  assert.equal(refusedCode(w.inv.projectCloseWithGaps({ project: P, reason: "resolved", by: ANN })), "QUIET_NOT_QUIET");
   assert.equal(w.inv.projectClose({ project: P, reason: "resolved", by: ANN }).ok, true);
 });
 
 test("R24: another word is CLOSE_BAD_REASON; a machine, a non-participant and a bad note are refused as R18's are; nothing is written", () => {
   const { w, P } = openWorld();
   const before = w.snapshot();
-  assert.equal(w.inv.projectClose({ project: P, reason: "done", by: ANN }).code, "CLOSE_BAD_REASON");
-  assert.equal(w.inv.projectClose({ project: P, by: ANN }).code, "CLOSE_BAD_REASON");
-  assert.equal(w.inv.projectClose({ project: P, reason: "resolved", note: "  ", by: ANN }).code, "INVESTIGATION_NO_REASON");
-  assert.equal(w.inv.projectClose({ project: P, reason: "resolved", by: AI }).code, "INVESTIGATION_MEMBER_ONLY");
-  assert.equal(w.inv.projectClose({ project: P, reason: "resolved", by: DAN }).code, "PROJECT_SEEN_NOT_A_PARTICIPANT");
-  assert.equal(w.inv.projectClose({ project: "PROJ-2099-0001", reason: "resolved", by: ANN }).code, "NO_SUCH_PROJECT");
-  assert.equal(w.inv.projectClose({ project: P, reason: "resolved" }).code, "NO_SUCH_PROJECT");
+  assert.equal(refusedCode(w.inv.projectClose({ project: P, reason: "done", by: ANN })), "CLOSE_BAD_REASON");
+  assert.equal(refusedCode(w.inv.projectClose({ project: P, by: ANN })), "CLOSE_BAD_REASON");
+  assert.equal(refusedCode(w.inv.projectClose({ project: P, reason: "resolved", note: "  ", by: ANN })), "INVESTIGATION_NO_REASON");
+  assert.equal(refusedCode(w.inv.projectClose({ project: P, reason: "resolved", by: AI })), "INVESTIGATION_MEMBER_ONLY");
+  assert.equal(refusedCode(w.inv.projectClose({ project: P, reason: "resolved", by: DAN })), "PROJECT_SEEN_NOT_A_PARTICIPANT");
+  assert.equal(refusedCode(w.inv.projectClose({ project: "PROJ-2099-0001", reason: "resolved", by: ANN })), "NO_SUCH_PROJECT");
+  assert.equal(refusedCode(w.inv.projectClose({ project: P, reason: "resolved" })), "NO_SUCH_PROJECT");
   assert.equal(w.snapshot(), before);
   assert.equal(w.head(P).currentState, "forming");
   assert.equal(w.inv.projectClose({ project: P, reason: "resolved", by: ANN }).ok, true, "control: the same call with a good reason closes it");
@@ -84,10 +103,10 @@ test("R25: the ops map serves projectclose and answers it as projectClose does",
   /** @param {{[field: string]: string}} query @param {{[field: string]: unknown}} body */
   const call = (query, body) => investigationOps(w.inv, new URL(`https://plane.invalid/?op=projectclose&${new URLSearchParams(query)}`), body).projectclose();
   assert.deepEqual(Object.keys(investigationOps(w.inv, new URL("https://plane.invalid/?op=projectclose"), {})), ["projectclose"]);
-  assert.equal(call({ by: BOB, viewer: BOB }, { project: P, reason: "resolved" }).code, "PROJECT_ACT_NOT_THE_OWNER");
-  assert.equal(call({ by: ANN, viewer: ANN }, { project: P, reason: "done" }).code, "CLOSE_BAD_REASON");
+  assert.equal(refusedCode(call({ by: BOB, viewer: BOB }, { project: P, reason: "resolved" })), "PROJECT_ACT_NOT_THE_OWNER");
+  assert.equal(refusedCode(call({ by: ANN, viewer: ANN }, { project: P, reason: "done" })), "CLOSE_BAD_REASON");
   /* the stamp is the query's: a body's copy of `by` never wins */
-  assert.equal(call({ by: BOB, viewer: BOB }, { project: P, reason: "resolved", by: ANN }).code, "PROJECT_ACT_NOT_THE_OWNER");
+  assert.equal(refusedCode(call({ by: BOB, viewer: BOB }, { project: P, reason: "resolved", by: ANN })), "PROJECT_ACT_NOT_THE_OWNER");
   const r = call({ by: ANN, viewer: ANN, project: P, reason: "superseded" }, {});
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.deepEqual([stage().stage, stage().closed_reason], ["closed", "superseded"]);

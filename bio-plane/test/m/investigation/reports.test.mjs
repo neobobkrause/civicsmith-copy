@@ -45,9 +45,13 @@ test("R6: reportDraft composes by code, with no AI, the steps taken and ended (o
   assert.ok(d.text.includes("Steps taken") && d.text.includes(word("investigation.waiting")));
   /* a report on one question carries that question's lines only */
   const q = w.inv.reportDraft({ project: P1, question: Q2, viewer: ANN });
+  assert.equal(q.ok, true);
   assert.equal(q.lines.some((l) => l.text.includes("The award followed the rule.")), false);
   assert.ok(q.lines.some((l) => l.source.kind === "document-wait"));
-  assert.equal(w.inv.reportDraft({ project: P1, question: Q3, viewer: ANN }).code, "NO_SUCH_QUESTION");
+  const q3 = w.inv.reportDraft({ project: P1, question: Q3, viewer: ANN });
+  assert.equal(q3.ok, false);
+  assert.ok("code" in q3);
+  assert.equal(q3.code, "NO_SUCH_QUESTION");
 });
 
 
@@ -59,46 +63,93 @@ test("R6: since the last report kept for the project (or that question in it); o
   w.end(s);
   const t = w.step({ work: "Call the vendor" });
   const d = w.inv.reportDraft({ project: P1, viewer: ANN });
+  assert.equal(d.ok, true);
   assert.ok(d.since);
   assert.deepEqual(d.lines.filter((l) => l.section === "taken").map((l) => l.source.id), [t]);
   assert.deepEqual(d.lines.filter((l) => l.section === "ended").map((l) => l.source.id), [s]);
   /* a question's report runs from that question's last report, not the project's */
-  assert.equal(w.inv.reportDraft({ project: P1, question: Q1, viewer: ANN }).since, null);
+  const dq = w.inv.reportDraft({ project: P1, question: Q1, viewer: ANN });
+  assert.equal(dq.ok, true);
+  assert.equal(dq.since, null);
   /* sight: a step Bob may not see (a group's other project) never enters; a hidden project's draft is absent to an outsider */
   w.drawn.set(P1, [{ inquiry: Q1 }, { inquiry: Q2 }]);
-  assert.equal(w.inv.reportDraft({ project: PH, viewer: ANN }).code, "NO_SUCH_PROJECT");
-  assert.equal(w.inv.reportDraft({ project: P1, viewer: DAN }).code, "PROJECT_SEEN_NOT_A_PARTICIPANT");
+  const dh = w.inv.reportDraft({ project: PH, viewer: ANN });
+  assert.equal(dh.ok, false);
+  assert.ok("code" in dh);
+  assert.equal(dh.code, "NO_SUCH_PROJECT");
+  const dd = w.inv.reportDraft({ project: P1, viewer: DAN });
+  assert.equal(dd.ok, false);
+  assert.ok("code" in dd);
+  assert.equal(dd.code, "PROJECT_SEEN_NOT_A_PARTICIPANT");
   /* a leg on a record the viewer may not see is left out */
   w.bundle("INFO-2026-0005-x", { type: "information", project: PH });
   w.leg(Q1, 1, "INFO-2026-0005-x", "supports", "A", "2099-01-01T00:00:00Z");
-  assert.equal(w.inv.reportDraft({ project: P1, viewer: ANN }).lines.some((l) => l.text.includes("INFO-2026-0005-x")), false);
+  const dx = w.inv.reportDraft({ project: P1, viewer: ANN });
+  assert.equal(dx.ok, true);
+  assert.equal(dx.lines.some((l) => l.text.includes("INFO-2026-0005-x")), false);
 });
 
 test("R7: reportKeep, by a joined participant, kept as she keeps it, dated, with its author, never edited after; reportsOf answers the participants", () => {
   const w = world();
   const before = w.snapshot();
-  assert.equal(w.inv.reportKeep({ project: P1, text: "", by: ANN }).code, "REPORT_NO_TEXT");
-  assert.equal(w.inv.reportKeep({ project: P1, text: "x".repeat(20001), by: ANN }).code, "REPORT_NO_TEXT");
-  assert.equal(w.inv.reportKeep({ project: P1, text: "t", since: "yesterday", by: ANN }).code, "REPORT_BAD_SINCE");
-  assert.equal(w.inv.reportKeep({ project: P1, text: "t", since: "2099-01-01T00:00:00Z", by: ANN }).code, "REPORT_BAD_SINCE");
-  assert.equal(w.inv.reportKeep({ project: P1, text: "t", question: Q3, by: ANN }).code, "NO_SUCH_QUESTION");
-  assert.equal(w.inv.reportKeep({ project: P1, text: "t", by: OUT }).code, "PROJECT_ACT_NOT_A_PARTICIPANT");
-  assert.equal(w.inv.reportKeep({ project: P1, text: "t", by: AI }).code, "INVESTIGATION_MEMBER_ONLY");
+  {
+    const k = w.inv.reportKeep({ project: P1, text: "", by: ANN });
+    assert.equal(k.ok, false);
+    assert.equal(k.code, "REPORT_NO_TEXT");
+  }
+  {
+    const k = w.inv.reportKeep({ project: P1, text: "x".repeat(20001), by: ANN });
+    assert.equal(k.ok, false);
+    assert.equal(k.code, "REPORT_NO_TEXT");
+  }
+  {
+    const k = w.inv.reportKeep({ project: P1, text: "t", since: "yesterday", by: ANN });
+    assert.equal(k.ok, false);
+    assert.equal(k.code, "REPORT_BAD_SINCE");
+  }
+  {
+    const k = w.inv.reportKeep({ project: P1, text: "t", since: "2099-01-01T00:00:00Z", by: ANN });
+    assert.equal(k.ok, false);
+    assert.equal(k.code, "REPORT_BAD_SINCE");
+  }
+  {
+    const k = w.inv.reportKeep({ project: P1, text: "t", question: Q3, by: ANN });
+    assert.equal(k.ok, false);
+    assert.equal(k.code, "NO_SUCH_QUESTION");
+  }
+  {
+    const k = w.inv.reportKeep({ project: P1, text: "t", by: OUT });
+    assert.equal(k.ok, false);
+    assert.equal(k.code, "PROJECT_ACT_NOT_A_PARTICIPANT");
+  }
+  {
+    const k = w.inv.reportKeep({ project: P1, text: "t", by: AI });
+    assert.equal(k.ok, false);
+    assert.equal(k.code, "INVESTIGATION_MEMBER_ONLY");
+  }
   assert.equal(w.snapshot(), before);
   const draft = w.inv.reportDraft({ project: P1, viewer: BOB });
+  assert.equal(draft.ok, true);
   const text = `${draft.text}\n\nMy own words: we are close.`;
   const r = w.inv.reportKeep({ project: P1, text, by: BOB });
   assert.equal(r.ok, true);
   const second = w.inv.reportKeep({ project: P1, question: Q1, text: "On Q1: corrected.", corrects: r.report, by: ANN });
-  const list = w.inv.reportsOf({ project: P1, viewer: OUT }).reports;
+  assert.equal(second.ok, true);
+  const listed = w.inv.reportsOf({ project: P1, viewer: OUT });
+  assert.equal(listed.ok, true);
+  const list = listed.reports;
   assert.deepEqual(list.map((x) => [x.report, x.author, x.question]), [[second.report, "ann-h", Q1], [r.report, "bob-h", null]]);
   assert.equal(nth(list, 1).text, text, "kept exactly as she kept it");
   assert.equal(first(list).corrects, r.report, "a later report corrects; the earlier stands");
   assert.throws(() => w.st.sql.exec(`UPDATE inv_reports SET text = 'changed' WHERE report_id = ?`, r.report), /never edited/);
-  assert.equal(w.inv.reportsOf({ project: P1, viewer: DAN }).code, "PROJECT_SEEN_NOT_A_PARTICIPANT");
-  assert.equal(w.inv.reportsOf({ project: PH, viewer: ANN }).code, "NO_SUCH_PROJECT");
+  const od = w.inv.reportsOf({ project: P1, viewer: DAN });
+  assert.equal(od.ok, false);
+  assert.equal(od.code, "PROJECT_SEEN_NOT_A_PARTICIPANT");
+  const oh = w.inv.reportsOf({ project: PH, viewer: ANN });
+  assert.equal(oh.ok, false);
+  assert.equal(oh.code, "NO_SUCH_PROJECT");
   /* no service edits or deletes a report */
-  assert.equal(Object.getOwnPropertyNames(Object.getPrototypeOf(w.inv)).some((n) => /^report(Edit|Revise|Delete|Remove)/.test(n)), false);
+  assert.equal(Object.getOwnPropertyNames(Reflect.getPrototypeOf(w.inv)).some((n) => /^report(Edit|Revise|Delete|Remove)/.test(n)), false);
 });
 
 test("R8: no draft or report states a figure about an individual member: handles appear only as attribution, never counted, ranked or compared", () => {
@@ -106,6 +157,7 @@ test("R8: no draft or report states a figure about an individual member: handles
   for (let i = 0; i < 3; i++) w.end(w.step({ work: `Ann's step ${i}` }));
   w.end(w.step({ work: "Bob's step", by: BOB }), "ended", BOB);
   const d = w.inv.reportDraft({ project: P1, viewer: ANN });
+  assert.equal(d.ok, true);
   /* every mention of a handle is an attribution of one act */
   for (const l of d.lines) {
     const hs = (l.text.match(/\b(ann|bob)-h\b/g) ?? []);
@@ -129,10 +181,12 @@ test("R9: no report is required or scheduled; nothing reminds anyone to write on
   const due = w.inv.milestonesOverdue({ viewer: ANN, at });
   assert.equal(JSON.stringify(due).includes("report"), false);
   assert.equal(JSON.stringify(w.inv.quietPrompts({ viewer: ANN, at })).includes("report"), false);
-  const names = Object.getOwnPropertyNames(Object.getPrototypeOf(w.inv));
+  const names = Object.getOwnPropertyNames(Reflect.getPrototypeOf(w.inv));
   assert.equal(names.some((n) => /report(Due|Reminder|Schedule|sDue|Owed)/i.test(n)), false);
   /* a project with no report is answered as such, never as overdue */
-  assert.deepEqual(w.inv.reportsOf({ project: P1, viewer: ANN }).reports, []);
+  const none = w.inv.reportsOf({ project: P1, viewer: ANN });
+  assert.equal(none.ok, true);
+  assert.deepEqual(none.reports, []);
   /* the negative control: a member may keep one whenever she chooses */
   assert.equal(w.inv.reportKeep({ project: P1, text: "When I chose to.", by: ANN }).ok, true);
 });

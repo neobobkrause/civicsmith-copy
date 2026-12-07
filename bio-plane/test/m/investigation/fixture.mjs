@@ -20,7 +20,10 @@ import { legEarningOf } from "../../../src/leg-earning/index.mjs";
 import { stepsOf } from "../../../src/steps/index.mjs";
 import { investigationOf, INVESTIGATION_TABLES } from "../../../src/investigation/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { PersonWarningFn } from "../../../src/investigation/index.mjs" */
+/** @import { PersonWarningFn, BasisVersionsPart, InquiryPart, CaptureRequestsPart } from "../../../src/investigation/index.mjs" */
+/** @import { ConclusionRecordEntry } from "../../../src/basis-versions/index.mjs" */
+/** @import { QuestionWait, DocumentWait } from "../../../src/inquiry/index.mjs" */
+/** @import { RequestView } from "../../../src/capture-requests/index.mjs" */
 
 /** A value SQLite stores, as node:sqlite binds it. @typedef {null | number | bigint | string | Uint8Array} Bound */
 /** A value the tables these tests read hold, as node:sqlite reads it (none holds a blob). @typedef {null | number | bigint | string} Cell */
@@ -38,8 +41,8 @@ import { word } from "../../../src/setup-words/index.mjs";
  * @property {<T>(fn: () => T) => T} transactionSync
  */
 /** A question a project draws on, as the `basis-versions` stand-in answers it. @typedef {{inquiry: string, stance?: string}} Drawn */
-/** An entry of a project's conclusion record on a question. @typedef {{act: string, state: string, claim: string, at: string}} ConclusionEntry */
-/** A dated wait on a question (inquiry R55), as the stand-in answers it. @typedef {{index: number, text: string, date: string, state: string}} DatedWait */
+/** An entry of a project's conclusion record on a question, as a test sets it: a conclusion. @typedef {{act: "concluded", state: "concluded", claim: string, at: string}} ConclusionEntry */
+/** A dated wait on a question (inquiry R55), as a test sets it. @typedef {{index: number, text: string, date: string, state: "ended" | "undetermined" | "due" | "waiting"}} DatedWait */
 /** A document a question waits on (inquiry R58), as the stand-in answers it. @typedef {{document: string, by: string, reason: string, at: string}} DocWait */
 /** An open capture request (capture-requests R23), as the stand-in answers it. @typedef {{request: string}} RequestRow */
 /** A gap of a project's objective (intent), as the stand-in answers it. @typedef {{key: string, basis: {says: string}}} Gap */
@@ -77,6 +80,21 @@ import { word } from "../../../src/setup-words/index.mjs";
  * @property {(args: {project: string, after: string | null}) => WatchSet} watchSet
  */
 /** What a test may give a step it makes. @typedef {{place?: {questions: string[]} | {project: string}, work?: string, by?: string, project?: string}} StepArgs */
+
+/** A conclusion a test sets, as basis-versions R22 answers an entry of the record (the parts these tests do not read
+ *  held at their plainest). @param {string} project @param {string} inquiry @param {ConclusionEntry} e @returns {ConclusionRecordEntry} */
+const conclusionEntry = (project, inquiry, e) => ({ project, inquiry, relationship: "project", at: e.at, by: null, act: e.act, state: e.state,
+  version: null, claim: e.claim, claim_state: "adopted", falsifier: "", falsifier_override: null, commentary: null, bias_applied: [], bias_lens_sha: null });
+/** A dated wait a test sets, as inquiry R55 answers one. @param {DatedWait} d @returns {QuestionWait} */
+const questionWait = (d) => ({ index: d.index, text: d.text, description: "", date: d.date, state: d.state, set_by_handle: null, set_at: NOW });
+/** A question's document waits a test sets, as inquiry R58 answers them. @param {string} question @param {DocWait[]} waits @returns {DocumentWait & {projects: unknown}} */
+const documentWait = (question, waits) => ({ question, inquiry_state: "open", state: waits.length ? "waiting" : "none", waits, history: [], projects: [] });
+/** An open capture request a test sets, as capture-requests R23 answers one. @param {RequestRow} r @param {string} target @param {string} state @returns {RequestView} */
+const requestView = (r, target, state) => ({ request: r.request, run: null, target, address: "https://example.org/", host: "example.org", purpose: "",
+  ua_mode: "", state, code: null, detail: null, capture_sha: null, attempts: 0, requested_at: NOW, updated: NOW, expires: NOW, captured_at: null,
+  lead_inquiry: null, run_woken_at: null, render: false, source_reason: null, sweep: null, co_archive: null, step: null, render_deferral: null,
+  attribution: { ok: true, actor: "class:daemon", machine_attributed: true, at_the_request_of: { member: ANN, inquiry: null }, principals: { plane: ANN },
+                 statement: "" } });
 
 /** @param {unknown} v @returns {Bound} */
 function bind(v) {
@@ -194,14 +212,13 @@ export function world(opts = {}) {
   const requests = new Map();
   /** @param {string} q @param {unknown} viewer @returns {boolean} */
   const seesQ = (q, viewer) => { try { return membership.inSight(q, viewer) === true; } catch { return false; } };
+  /** @type {BasisVersionsPart} */
   const basisVersions = {
-    /** @param {{project: string, after: string | null}} args */
-    projectQuestions: ({ project, after }) => ({ items: (drawn.get(project) ?? []).filter((x) => !after || x.inquiry > after)
+    projectQuestions: ({ project, after }) => ({ items: (drawn.get(String(project)) ?? []).filter((x) => !after || x.inquiry > String(after))
       .map((x) => ({ inquiry: x.inquiry, legs: false, stance: x.stance ?? "none" })), cursor: null }),
-    /** @param {string} project @param {string} q @param {unknown} viewer */
     conclusionRecordOf: (project, q, viewer) => {
       if (!membership.inSight(project, viewer)) return { history: [], stance: null };
-      const h = conclusions.get(`${project}|${q}`) ?? [];
+      const h = (conclusions.get(`${project}|${q}`) ?? []).map((e) => conclusionEntry(String(project), String(q), e));
       return { history: h, stance: h.length ? h[h.length - 1] ?? null : null };
     },
   };
@@ -212,15 +229,14 @@ export function world(opts = {}) {
     gaps: ({ project }) => ({ ok: true, project, gaps: gapsOf.get(project) ?? [] }),
     watchSet: ({ project }) => ({ entities: [`ENT-for-${project}`], progressions: [], captures: [], limit: 1000, truncated: false, cursor: null }),
   };
+  /** @type {InquiryPart} */
   const inquiry = {
-    /** @param {{question: string, viewer: unknown}} args */
-    questionWaits: ({ question, viewer }) => (seesQ(question, viewer) ? { ok: true, question, waits: dated.get(question) ?? [] } : { ok: true, question, waits: [] }),
-    /** @param {{questions: string[], viewer: unknown}} args */
-    documentWaits: ({ questions, viewer }) => ({ ok: true, questions: questions.filter((q) => seesQ(q, viewer)).map((q) => ({ question: q, waits: docWaits.get(q) ?? [] })) }),
+    questionWaits: ({ question, viewer }) => (seesQ(String(question), viewer) ? { ok: true, question: String(question), waits: (dated.get(String(question)) ?? []).map(questionWait) } : { ok: true, question: String(question), waits: [] }),
+    documentWaits: ({ questions, viewer }) => ({ ok: true, questions: (Array.isArray(questions) ? questions.map(String) : []).filter((q) => seesQ(q, viewer)).map((q) => documentWait(q, docWaits.get(q) ?? [])) }),
   };
+  /** @type {CaptureRequestsPart} */
   const captureRequests = {
-    /** @param {{target: string, state: string}} args */
-    captureRequests: ({ target, state }) => { const held = requests.get(`${target}|${state}`) ?? []; return { count: held.length, limit: 1, truncated: false, requests: held }; },
+    captureRequests: ({ target, state }) => { const held = requests.get(`${target}|${state}`) ?? []; return { count: held.length, limit: 1, truncated: false, requests: held.map((r) => requestView(r, String(target), String(state))) }; },
   };
   /** @type {PersonWarningFn} */
   const personWarning = ({ text, viewer }) => (live.personNamed && String(text).includes(live.personNamed)

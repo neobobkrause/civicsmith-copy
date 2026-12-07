@@ -5,9 +5,23 @@ import assert from "node:assert/strict";
 import { world, first as firstOf, found, projectMd, keptGaps, answeredWithoutThrowing, ANN, BOB, DAN, OUT, AI, P1, P2, PH, Q1, Q2 } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
+/* Intent's answers this module hands on unread (objective, condition, progress, gaps, a watch's entities) are
+   `unknown` to it; these read them here, asserting each step of the shape they read. */
+/** @param {unknown} v @returns {object} */
+function objectOf(v) { assert.ok(typeof v === "object" && v !== null); return v; }
+/** @param {unknown} v @returns {unknown[]} */
+function listOf(v) { assert.ok(Array.isArray(v)); return v; }
+/** @param {unknown} v @param {string} k @returns {unknown} */
+function member(v, k) {
+  /** @type {Map<string, unknown>} */
+  const fields = new Map(Object.entries(objectOf(v)));
+  assert.ok(fields.has(k), `no ${k}`);
+  return fields.get(k);
+}
+
 test("R17: quietState is quiet when every step of the project and its questions is ended or set aside and nothing is awaited; a display, never a stage", () => {
   const w = world();
-  const q = () => w.inv.quietState({ project: P1, viewer: ANN });
+  const q = () => { const st = w.inv.quietState({ project: P1, viewer: ANN }); assert.equal(st.ok, true); return st; };
   assert.deepEqual([q().quiet, q().why], [false, word("investigation.why.step_taken")]);
   const a = w.step();                                                    /* on Q1 */
   const b = w.step({ place: { project: P1 }, work: "Project work" });
@@ -35,8 +49,18 @@ test("R17: quietState is quiet when every step of the project and its questions 
   w.steps.stepStart({ step: a, by: ANN });
   assert.equal(q().quiet, false);
   /* sight */
-  assert.equal(w.inv.quietState({ project: P1, viewer: DAN }).code, "PROJECT_SEEN_NOT_A_PARTICIPANT");
-  assert.equal(w.inv.quietState({ project: PH, viewer: ANN }).code, "NO_SUCH_PROJECT");
+  {
+    const no = w.inv.quietState({ project: P1, viewer: DAN });
+    assert.equal(no.ok, false);
+    assert.ok("code" in no);
+    assert.equal(no.code, "PROJECT_SEEN_NOT_A_PARTICIPANT");
+  }
+  {
+    const no = w.inv.quietState({ project: PH, viewer: ANN });
+    assert.equal(no.ok, false);
+    assert.ok("code" in no);
+    assert.equal(no.code, "NO_SUCH_PROJECT");
+  }
 });
 
 /* a world whose P1 has gone quiet */
@@ -55,9 +79,9 @@ test("R18: quietPrompts answers once per quiet spell to the joined participants:
   const at = "2026-10-10T00:00:00Z";
   const ann = w.inv.quietPrompts({ viewer: ANN, at }).prompts;
   assert.equal(ann.length, 1);
-  assert.deepEqual([firstOf(ann).project, firstOf(ann).objective, firstOf(ann).condition.required.grade, firstOf(ann).gaps[0].key], [P1, "Know whether the award was proper", "B", "intent::g1"]);
+  assert.deepEqual([firstOf(ann).project, firstOf(ann).objective, member(member(firstOf(ann).condition, "required"), "grade"), member(listOf(firstOf(ann).gaps)[0], "key")], [P1, "Know whether the award was proper", "B", "intent::g1"]);
   assert.deepEqual(firstOf(ann).doors, ["watch", "close_with_gaps", "revise_objective"]);
-  assert.equal(firstOf(ann).progress.satisfied, false);
+  assert.equal(member(firstOf(ann).progress, "satisfied"), false);
   const bob = w.inv.quietPrompts({ viewer: BOB, at }).prompts;
   assert.equal(firstOf(bob).key, firstOf(ann).key, "one spell, one key");
   assert.deepEqual(w.inv.quietPrompts({ viewer: OUT, at }).prompts, [], "an invited participant is not prompted");
@@ -67,14 +91,24 @@ test("R18: quietPrompts answers once per quiet spell to the joined participants:
   w.progress.set(P1, { ...found(w.progress.get(P1)), satisfied: true });
   assert.deepEqual(firstOf(w.inv.quietPrompts({ viewer: ANN, at }).prompts).doors, ["write_up_and_act"]);
   w.progress.set(P1, { ...found(w.progress.get(P1)), satisfied: false });
-  assert.equal(Object.getOwnPropertyNames(Object.getPrototypeOf(w.inv)).some((n) => /declare|markMet|objectiveMet/i.test(n)), false);
+  assert.equal(Object.getOwnPropertyNames(Reflect.getPrototypeOf(w.inv)).some((n) => /declare|markMet|objectiveMet/i.test(n)), false);
   /* a door taken: nothing more in that spell */
-  assert.equal(w.inv.projectWatch({ project: P1, by: AI }).code, "INVESTIGATION_MEMBER_ONLY");
-  assert.equal(w.inv.projectWatch({ project: P1, by: OUT }).code, "PROJECT_ACT_NOT_A_PARTICIPANT");
+  {
+    const no = w.inv.projectWatch({ project: P1, by: AI });
+    assert.equal(no.ok, false);
+    assert.ok("code" in no);
+    assert.equal(no.code, "INVESTIGATION_MEMBER_ONLY");
+  }
+  {
+    const no = w.inv.projectWatch({ project: P1, by: OUT });
+    assert.equal(no.ok, false);
+    assert.ok("code" in no);
+    assert.equal(no.code, "PROJECT_ACT_NOT_A_PARTICIPANT");
+  }
   assert.equal(w.inv.projectWatch({ project: P1, by: BOB }).ok, true);
   assert.deepEqual(w.inv.quietPrompts({ viewer: ANN, at }).prompts, []);
   const watched = w.inv.watchedProjects().projects;
-  assert.deepEqual(watched.map((p) => [p.project, found(p.watch).entities[0]]), [[P1, `ENT-for-${P1}`]], "monitoring reads what intent R7 names");
+  assert.deepEqual(watched.map((p) => [p.project, listOf(found(p.watch).entities)[0]]), [[P1, `ENT-for-${P1}`]], "monitoring reads what intent R7 names");
   /* the work resumes, then goes quiet again: a new spell, a new prompt */
   const s = w.step({ work: "Something arrived" });
   assert.deepEqual(w.inv.quietPrompts({ viewer: ANN, at }).prompts, []);
@@ -84,7 +118,12 @@ test("R18: quietPrompts answers once per quiet spell to the joined participants:
   assert.notEqual(firstOf(again).key, firstOf(ann).key);
   /* a door on a project that is not quiet is refused */
   w.step({ work: "Open again" });
-  assert.equal(w.inv.projectWatch({ project: P1, by: ANN }).code, "QUIET_NOT_QUIET");
+  {
+    const no = w.inv.projectWatch({ project: P1, by: ANN });
+    assert.equal(no.ok, false);
+    assert.ok("code" in no);
+    assert.equal(no.code, "QUIET_NOT_QUIET");
+  }
 });
 
 test("R18: projectCloseWithGaps closes the project with its closed_reason (intent R29), the gaps read at the act kept beside it", () => {
@@ -99,21 +138,49 @@ test("R18: projectCloseWithGaps closes the project with its closed_reason (inten
   w.drawn.set(P, [{ inquiry: Q1 }]);
   w.gapsOf.set(P, [{ key: "intent::g9", basis: { says: "the vote record is to be requested" } }]);
   const before = w.snapshot();
-  assert.equal(w.inv.projectCloseWithGaps({ project: P, reason: "done", by: ANN }).code, "CLOSE_BAD_REASON");
-  assert.equal(w.inv.projectCloseWithGaps({ project: P, reason: "abandoned", by: AI }).code, "INVESTIGATION_MEMBER_ONLY");
-  assert.equal(w.inv.projectCloseWithGaps({ project: P, reason: "abandoned", by: DAN }).code, "PROJECT_SEEN_NOT_A_PARTICIPANT");
+  {
+    const no = w.inv.projectCloseWithGaps({ project: P, reason: "done", by: ANN });
+    assert.equal(no.ok, false);
+    assert.ok("code" in no);
+    assert.equal(no.code, "CLOSE_BAD_REASON");
+  }
+  {
+    const no = w.inv.projectCloseWithGaps({ project: P, reason: "abandoned", by: AI });
+    assert.equal(no.ok, false);
+    assert.ok("code" in no);
+    assert.equal(no.code, "INVESTIGATION_MEMBER_ONLY");
+  }
+  {
+    const no = w.inv.projectCloseWithGaps({ project: P, reason: "abandoned", by: DAN });
+    assert.equal(no.ok, false);
+    assert.ok("code" in no);
+    assert.equal(no.code, "PROJECT_SEEN_NOT_A_PARTICIPANT");
+  }
   w.step({ work: "still open", place: { project: P } });
-  assert.equal(w.inv.projectCloseWithGaps({ project: P, reason: "abandoned", by: ANN }).code, "QUIET_NOT_QUIET");
+  {
+    const no = w.inv.projectCloseWithGaps({ project: P, reason: "abandoned", by: ANN });
+    assert.equal(no.ok, false);
+    assert.ok("code" in no);
+    assert.equal(no.code, "QUIET_NOT_QUIET");
+  }
   assert.equal(w.snapshot(), before);
-  for (const s of w.steps.stepsIn({ project: P, viewer: ANN }).steps) w.end(s.step);
+  const inP = w.steps.stepsIn({ project: P, viewer: ANN });
+  assert.equal(inP.ok, true);
+  assert.ok("steps" in inP);
+  for (const s of inP.steps) w.end(s.step);
   /* promotion's own rule stands: closing as abandoned is an owner's act; nothing is written when it refuses */
   const mid = w.snapshot();
-  assert.equal(w.inv.projectCloseWithGaps({ project: P, reason: "abandoned", by: BOB }).reason, "NOT_THE_OWNER");
+  {
+    const no = w.inv.projectCloseWithGaps({ project: P, reason: "abandoned", by: BOB });
+    assert.equal(no.ok, false);
+    assert.equal(no.reason, "NOT_THE_OWNER");
+  }
   assert.equal(w.snapshot(), mid);
   assert.equal(w.head(P).currentState, "forming");
   const r = w.inv.projectCloseWithGaps({ project: P, reason: "abandoned", note: "Nothing is left to try.", by: ANN });
   assert.equal(r.ok, true, JSON.stringify(r));
-  assert.deepEqual(r.gaps.map((g) => g.key), ["intent::g9"]);
+  assert.ok("closed_reason" in r);
+  assert.deepEqual(listOf(r.gaps).map((g) => member(g, "key")), ["intent::g9"]);
   const head = w.head(P);
   assert.deepEqual([head.currentState, head.priorState], ["closed", "forming"]);
   const text = w.docText(P);
@@ -133,24 +200,35 @@ test("R19: projectStanding answers the objective and condition, progress (or tha
   w.conclusions.set(`${P1}|${Q1}`, [{ act: "concluded", state: "concluded", claim: "It was proper.", at: "2026-10-09T17:00:00Z" }]);
   const r = w.inv.projectStanding({ project: P1, viewer: ANN });
   assert.equal(r.ok, true);
-  assert.deepEqual([r.objective, r.condition.required.grade, r.progress.satisfied], ["Know whether the award was proper", "B", false]);
+  assert.deepEqual([r.objective, member(member(r.condition, "required"), "grade"), member(r.progress, "satisfied")], ["Know whether the award was proper", "B", false]);
   const q1 = found(r.questions.find((q) => q.question === Q1));
   assert.deepEqual(q1.legs.supporting.map((l) => l.target), [Q2]);
   assert.deepEqual(q1.legs.cutting_against.map((l) => l.target), ["INQ-2026-0003-c"]);
   assert.deepEqual([found(q1.conclusion).state, found(q1.conclusion).claim, q1.bar], ["concluded", "It was proper.", "B"]);
   assert.equal(found(r.questions.find((q) => q.question === Q2)).conclusion, null);
-  assert.deepEqual(r.gaps.map((g) => g.key), ["intent::g1"]);
+  assert.deepEqual(listOf(r.gaps).map((g) => member(g, "key")), ["intent::g1"]);
   const words = JSON.stringify(r);
   assert.equal(/"(score|rating|percent|share_of|per_member|by_member|contribution)"/.test(words), false);
   assert.equal(/ann-h|bob-h/.test(words), false, "no member is named");
   /* no condition: progress cannot be computed, never zero */
   w.progress.delete(P1);
   const n = w.inv.projectStanding({ project: P1, viewer: ANN });
-  assert.equal(n.progress.computable, false);
-  assert.match(n.progress.why, /cannot be computed/);
+  assert.equal(n.ok, true);
+  assert.equal(member(n.progress, "computable"), false);
+  assert.match(String(member(n.progress, "why")), /cannot be computed/);
   assert.equal(firstOf(n.questions).bar, null);
-  assert.equal(w.inv.projectStanding({ project: P1, viewer: DAN }).code, "PROJECT_SEEN_NOT_A_PARTICIPANT");
-  assert.equal(w.inv.projectStanding({ project: PH, viewer: ANN }).code, "NO_SUCH_PROJECT");
+  {
+    const no = w.inv.projectStanding({ project: P1, viewer: DAN });
+    assert.equal(no.ok, false);
+    assert.ok("code" in no);
+    assert.equal(no.code, "PROJECT_SEEN_NOT_A_PARTICIPANT");
+  }
+  {
+    const no = w.inv.projectStanding({ project: PH, viewer: ANN });
+    assert.equal(no.ok, false);
+    assert.ok("code" in no);
+    assert.equal(no.code, "NO_SUCH_PROJECT");
+  }
 });
 
 test("R18: watchArrival (K2524), for monitoring: something new from a watched project's source reopens its work, so a later quiet spell prompts again; answered with the project's reads; a project not watched is refused, writing nothing", () => {
@@ -159,20 +237,55 @@ test("R18: watchArrival (K2524), for monitoring: something new from a watched pr
   const first = firstOf(w.inv.quietPrompts({ viewer: ANN, at }).prompts);
   /* the negative control: not watched, refused, nothing written */
   const before = w.snapshot();
-  assert.equal(w.inv.watchArrival({ project: P1, source: "https://example.org/agenda", at }).code, "PROJECT_NOT_WATCHED");
-  assert.equal(w.inv.watchArrival({ project: "PROJ-2026-0099", source: "s", at }).code, "PROJECT_NOT_WATCHED");
+  {
+    const no = w.inv.watchArrival({ project: P1, source: "https://example.org/agenda", at });
+    assert.equal(no.ok, false);
+    assert.ok("code" in no);
+    assert.equal(no.code, "PROJECT_NOT_WATCHED");
+  }
+  {
+    const no = w.inv.watchArrival({ project: "PROJ-2026-0099", source: "s", at });
+    assert.equal(no.ok, false);
+    assert.ok("code" in no);
+    assert.equal(no.code, "PROJECT_NOT_WATCHED");
+  }
   assert.equal(w.snapshot(), before);
   w.inv.projectWatch({ project: P1, by: ANN });
-  assert.equal(w.inv.watchArrival({ project: P1, source: "", at }).code, "ARRIVAL_BAD");
-  assert.equal(w.inv.watchArrival({ project: P1, source: "s", at: "today" }).code, "ARRIVAL_BAD");
-  assert.equal(w.inv.watchArrival({ project: P2, source: "s", at }).code, "PROJECT_NOT_WATCHED", "another project, not watched");
-  assert.equal(w.inv.quietState({ project: P1, viewer: ANN }).quiet, true);
+  {
+    const no = w.inv.watchArrival({ project: P1, source: "", at });
+    assert.equal(no.ok, false);
+    assert.ok("code" in no);
+    assert.equal(no.code, "ARRIVAL_BAD");
+  }
+  {
+    const no = w.inv.watchArrival({ project: P1, source: "s", at: "today" });
+    assert.equal(no.ok, false);
+    assert.ok("code" in no);
+    assert.equal(no.code, "ARRIVAL_BAD");
+  }
+  {
+    const no = w.inv.watchArrival({ project: P2, source: "s", at });
+    assert.equal(no.ok, false);
+    assert.ok("code" in no);
+    assert.equal(no.code, "PROJECT_NOT_WATCHED", "another project, not watched");
+  }
+  const quietBefore = w.inv.quietState({ project: P1, viewer: ANN });
+  assert.equal(quietBefore.ok, true);
+  assert.equal(quietBefore.quiet, true);
   const r = w.inv.watchArrival({ project: P1, source: "https://example.org/agenda", at });
+  assert.equal(r.ok, true);
+  assert.ok("reopened" in r);
   assert.deepEqual([r.ok, r.reopened, r.arrival.source], [true, true, "https://example.org/agenda"]);
+  assert.ok("ok" in r.reads.quiet);
+  assert.equal(r.reads.quiet.ok, true);
   assert.deepEqual([r.reads.quiet.quiet, r.reads.quiet.why], [false, word("investigation.why.something_arrived_watched")], "the work reads reopened");
+  assert.ok("ok" in r.reads.standing);
   assert.equal(r.reads.standing.ok, true);
+  assert.ok("ok" in r.reads.milestones);
   assert.equal(r.reads.milestones.ok, true);
-  assert.equal(w.inv.quietState({ project: P1, viewer: ANN }).quiet, false);
+  const quietAfter = w.inv.quietState({ project: P1, viewer: ANN });
+  assert.equal(quietAfter.ok, true);
+  assert.equal(quietAfter.quiet, false);
   assert.deepEqual(w.inv.quietPrompts({ viewer: ANN, at }).prompts, []);
   /* the members take it up, and the work goes quiet again: a new spell prompts again */
   const s = w.step({ work: "Read the new agenda" });
@@ -194,11 +307,18 @@ test("R18 (T42, N846): watchArrival never throws once the arrival is written: ea
   const progress = w.intent.progress;
   w.intent.progress = () => { throw new Error("intent is down"); };
   const r = answeredWithoutThrowing(() => w.inv.watchArrival({ project: P1, source: "https://example.org/agenda", at }));
+  assert.equal(r.ok, true);
+  assert.ok("reopened" in r);
   assert.deepEqual([r.ok, r.reopened, arrivals()], [true, true, 1], "the arrival is recorded and answered ok");
   assert.deepEqual(r.reads.standing, { unread: "intent is down" }, "the failed read is marked unread in its place");
+  /** @type {{ok?: boolean, unread?: string}} */
+  const quietRead = r.reads.quiet;
+  assert.ok("ok" in r.reads.quiet);
+  assert.equal(r.reads.quiet.ok, true);
   assert.deepEqual([r.reads.quiet.ok, r.reads.quiet.quiet, r.reads.quiet.why], [true, false, word("investigation.why.something_arrived_watched")], "read after the write");
+  assert.ok("ok" in r.reads.milestones);
   assert.equal(r.reads.milestones.ok, true);
-  assert.equal(r.reads.quiet.unread, undefined, "the negative control: a read that did not fail is never marked unread");
+  assert.equal(quietRead.unread, undefined, "the negative control: a read that did not fail is never marked unread");
   w.intent.progress = progress;
   /* every read failing still answers ok, the arrival kept */
   /* storage failing for the reads only, armed once the arrival's insert has run */
@@ -211,20 +331,30 @@ test("R18 (T42, N846): watchArrival never throws once the arrival is written: ea
   const r2 = answeredWithoutThrowing(() => w.inv.watchArrival({ project: P1, source: "https://example.org/minutes", at }));
   w.st.sql.exec = exec;
   assert.equal(r2.ok, true);
+  assert.ok("reads" in r2);
   assert.equal(arrivals(), before2 + 1, "recorded");
   assert.deepEqual(r2.reads.quiet, { unread: "storage hiccup" });
   assert.deepEqual(Object.keys(r2.reads.milestones), ["unread"], "milestonesOf's failed read, never answered as the project's absence");
   /* a failure before the write records nothing: the insert itself fails, and the answer is not ok */
   const mid = w.snapshot();
   w.st.sql.exec = (q, ...a) => { if (/INSERT INTO inv_watch_arrivals/.test(q)) throw new Error("disk full"); return exec.call(w.st.sql, q, ...a); };
-  let r3 = null;
-  try { r3 = w.inv.watchArrival({ project: P1, source: "https://example.org/late", at }); } catch { r3 = null; }
+  const r3 = (() => { try { return w.inv.watchArrival({ project: P1, source: "https://example.org/late", at }); } catch { return null; } })();
   w.st.sql.exec = exec;
   assert.notEqual(r3 && r3.ok, true);
   assert.equal(w.snapshot(), mid, "nothing recorded");
   /* a refusal records nothing (the negative control: an unwatched project) */
-  assert.equal(w.inv.watchArrival({ project: P2, source: "s", at }).code, "PROJECT_NOT_WATCHED");
-  assert.equal(w.inv.watchArrival({ project: P1, source: "", at }).code, "ARRIVAL_BAD");
+  {
+    const no = w.inv.watchArrival({ project: P2, source: "s", at });
+    assert.equal(no.ok, false);
+    assert.ok("code" in no);
+    assert.equal(no.code, "PROJECT_NOT_WATCHED");
+  }
+  {
+    const no = w.inv.watchArrival({ project: P1, source: "", at });
+    assert.equal(no.ok, false);
+    assert.ok("code" in no);
+    assert.equal(no.code, "ARRIVAL_BAD");
+  }
   assert.equal(w.snapshot(), mid);
 });
 

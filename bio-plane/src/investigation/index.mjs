@@ -51,8 +51,8 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { Membership, ExistenceRefusal, NoSuchProjectRefusal, NotTheOwnerRefusal, RowRefusal } from "../membership/index.mjs" */
 /** @import { Steps, StepsRefusal, StepView, StepPage } from "../steps/index.mjs" */
 /** @import { LegEarning, BasisLegRow, BasisAnswer } from "../leg-earning/index.mjs" */
-/** @import { Inquiry, PersonWarning, QuestionWaits, DocumentWaits } from "../inquiry/index.mjs" */
-/** @import { BasisVersions, ProjectQuestion, ConclusionRecord, ConclusionRecordEntry } from "../basis-versions/index.mjs" */
+/** @import { PersonWarning, PersonFact, QuestionWaits, DocumentWaits } from "../inquiry/index.mjs" */
+/** @import { BasisVersions, ProjectQuestion, ProjectQuestionsPage, ConclusionRecord, ConclusionRecordEntry } from "../basis-versions/index.mjs" */
 /** @import { CaptureRequests, RequestPage } from "../capture-requests/index.mjs" */
 /** @import { Intent } from "../intent/index.mjs" */
 /** @import { InvestigationCode } from "./checks.mjs" */
@@ -74,19 +74,49 @@ export { INVESTIGATION_SCHEMA, INVESTIGATION_TABLES, INVESTIGATION_CHECKS };
 /** A column's value as this module's own tables hand it back. @typedef {string | number | bigint | null} InvValue */
 /** A row of the host's storage as SQL answers it, decoded only where this module reads its own tables. @typedef {{readonly [column: string]: InvValue}} InvColumns */
 /**
- * The host's SQL handle, the part this module uses: `exec` runs one statement with its bindings and answers its rows.
- * @typedef {{readonly exec: (query: string, ...bindings: unknown[]) => Iterable<InvColumns, undefined, undefined>}} InvSql
+ * The host's SQL handle, the part this module uses: `exec` runs one statement with its bindings and answers its rows;
+ * `databaseSize`, where the host gives it, is read by the modules made over the same host.
+ * @typedef {{exec: (query: string, ...bindings: unknown[]) => Iterable<InvColumns, undefined, undefined>, readonly databaseSize?: number}} InvSql
  */
-/** The host's storage, the part this module reads (its SQL). @typedef {{readonly sql: InvSql}} InvStorage */
+/**
+ * The host's storage: its SQL, and `transactionSync` where the host gives one, which the modules made over the same
+ * host use; it holds no further `storage`.
+ * @typedef {{sql: InvSql, transactionSync?: <T>(fn: () => T) => T, storage?: undefined}} InvStorage
+ */
 /**
  * What `investigationOf` is handed: a Durable Object's state, whose `storage` holds the SQL handle; the modules it is
  * made over are reached on the same host.
- * @typedef {{readonly storage: InvStorage}} InvestigationHost
+ * @typedef {{storage: InvStorage}} InvestigationHost
  */
 /** The promotion instance `promotionOf` answers. @typedef {ReturnType<typeof promotionOf>} Promotion */
 /** The provenance instance `provenanceOf` answers. @typedef {ReturnType<typeof provenanceOf>} Provenance */
 /** The active jurisdiction view, the part the local day reads. @typedef {{readonly time_zone?: {readonly value?: unknown} | null | undefined}} ZoneView */
 /** inquiry R59's test, as a test hands it in place of inquiry's own. @typedef {(args: {text: string, viewer: Viewer}) => PersonWarning | null | undefined} PersonWarningFn */
+/**
+ * The part of `basis-versions` this module reads (its R41 `projectQuestions`, R22 `conclusionRecordOf`).
+ * @typedef {Object} BasisVersionsPart
+ * @property {(args: {project?: unknown, after?: unknown, limit?: unknown}) => ProjectQuestionsPage} projectQuestions
+ * @property {(projectId: unknown, inquiryId: unknown, viewer: unknown) => ConclusionRecord} conclusionRecordOf
+ */
+/**
+ * The part of `inquiry` this module reads (its R55 `questionWaits`, R58 `documentWaits`).
+ * @typedef {Object} InquiryPart
+ * @property {(args: {question?: unknown, viewer?: unknown, asOf?: unknown}) => QuestionWaits} questionWaits
+ * @property {(args: {questions?: unknown, viewer?: unknown}) => DocumentWaits} documentWaits
+ * @property {(args: {text?: unknown, subject?: unknown, viewer?: unknown}) => PersonFact[]} [personFacts]
+ */
+/**
+ * The part of `capture-requests` this module reads (its R23 `captureRequests`).
+ * @typedef {{captureRequests: (filters: {run?: unknown, target?: unknown, state?: unknown, limit?: unknown, viewer?: unknown}) => RequestPage}} CaptureRequestsPart
+ */
+/**
+ * The part of `intent` this module reads: `progress`, `gaps` and R7's `watchSet`. intent states no type for their
+ * answers yet, so each is read here as stored data from another module would be.
+ * @typedef {Object} IntentPart
+ * @property {(args: {project: string, viewer: Viewer}) => unknown} progress
+ * @property {(args: {project: string, viewer: Viewer}) => unknown} gaps
+ * @property {(args: {project: string, after: string | null}) => unknown} watchSet
+ */
 /**
  * What `investigationOf` reads on its first call for a host: each module it uses (the real one on the same host when
  * not given), `view` (the active jurisdiction view), `now` (the clock, an ISO instant) and `personWarning` (a stand-in
@@ -97,10 +127,10 @@ export { INVESTIGATION_SCHEMA, INVESTIGATION_TABLES, INVESTIGATION_CHECKS };
  * @property {Promotion} [promotion]
  * @property {Steps | null} [steps]
  * @property {LegEarning | null} [legEarning]
- * @property {Inquiry | null} [inquiry]
- * @property {BasisVersions | null} [basisVersions]
- * @property {Intent | null} [intent]
- * @property {CaptureRequests | null} [captureRequests]
+ * @property {InquiryPart | null} [inquiry]
+ * @property {BasisVersionsPart | null} [basisVersions]
+ * @property {IntentPart | null} [intent]
+ * @property {CaptureRequestsPart | null} [captureRequests]
  * @property {Provenance | null} [provenance]
  * @property {(() => ZoneView | null | undefined) | null} [view]
  * @property {(() => string) | null} [now]
@@ -111,7 +141,6 @@ export { INVESTIGATION_SCHEMA, INVESTIGATION_TABLES, INVESTIGATION_CHECKS };
  * @typedef {InvestigationDeps & {record: RecordCore, membership: Membership, promotion: Promotion, host?: InvestigationHost | null}} InvestigationParts
  */
 /** steps R9's read of a step's products and looks, as it answers it. @typedef {{ok: true, step: string, products: {kind: string, id: string, by: string | null, at: string}[], looks: Row[]} | StepsRefusal} ProductsRead */
-/** The modules reached on first use, by name. @typedef {"steps" | "legEarning" | "inquiry" | "basisVersions" | "intent" | "captureRequests" | "provenance"} LazyName */
 
 /* ---- this module's own rows, as its tables hold them (./schema.mjs) ---- */
 
@@ -295,7 +324,7 @@ export { INVESTIGATION_SCHEMA, INVESTIGATION_TABLES, INVESTIGATION_CHECKS };
 /** R18: a project's watch read whole, or why not. @typedef {{watch: WatchSet, unread?: undefined} | {watch: null, unread: string}} WatchRead */
 /** R18: one project a member chose to watch. @typedef {{project: string, since: string, watch: WatchSet | null, watch_unread?: string}} WatchedProject */
 /** R18: a read taken after an arrival, or why it could not be. @typedef {{unread: string}} Unread */
-/** R18: an arrival recorded, with the project's reads taken after it. @typedef {{ok: true, project: string, arrival: {source: string, at: string}, reopened: true, reads: {quiet: ProjectRefusal | QuietState | Unread, standing: ProjectRefusal | Standing | Unread, milestones: ProjectRefusal | {ok: true, project: string, milestones: MilestoneView[]} | Unread}}} ArrivalAnswer */
+/** R18: an arrival recorded, with the project's reads taken after it. @typedef {{ok: true, project: string, arrival: {source: string, at: string}, reopened: true, reads: {quiet: ProjectRefusal | QuietState | Unread, standing: ProjectRefusal | IntentRefusal | Standing | Unread, milestones: ProjectRefusal | {ok: true, project: string, milestones: MilestoneView[]} | Unread}}} ArrivalAnswer */
 /**
  * R18, R24: a project closed, with the gaps read at the act (intent's `gaps`, which states no type for them yet).
  * @typedef {{ok: true, project: string, closed_reason: string, gaps: unknown, at: string}} Closed
@@ -308,6 +337,7 @@ export { INVESTIGATION_SCHEMA, INVESTIGATION_TABLES, INVESTIGATION_CHECKS };
  * intent states no type for them yet.
  * @typedef {{ok: true, project: string, objective: unknown, condition: unknown, progress: unknown, questions: StandingQuestion[], questions_undetermined?: string, gaps: unknown}} Standing
  */
+/** R19: intent's refusal of the project's progress, handed on as intent gives it (intent states no type for it yet). @typedef {{readonly ok: false, readonly [key: string]: unknown}} IntentRefusal */
 /** R12 (promotion R39): one finding as `BASIS_REFUSED` carries it. @typedef {{check: string, code: "INTERVIEW_NOT_A_LEG", severity: "error", translation: string, detail: string, ord: number, target: string}} LegFinding */
 /** R12: a leg resting on an interview, refused. @typedef {{ok: false, reason: "BASIS_REFUSED", findings: LegFinding[], detail: string}} BasisRefused */
 
@@ -340,6 +370,15 @@ const QUESTION_PAGE = 500, QUESTIONS_MAX = 2000, STEP_PAGE = 1000, STEPS_MAX = 5
 
 /** @param {unknown} v @returns {v is Fields} */
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/* A module this one reads, where the act cannot go on without it: a missing one fails the act as reading a member of
+   nothing would. */
+/** @template T @param {T | null} m @param {string} name @returns {T} */
+function needed(m, name) {
+  if (m === null) throw new TypeError(`investigation: the ${name} module is not present`);
+  return m;
+}
+/** What a caught error says, for an answer that names why a read failed. @param {unknown} e @returns {string} */
+const errorText = (e) => String((e instanceof Error && e.message) || e);
 /** @param {unknown} v @returns {v is unknown[]} */
 const isList = (v) => Array.isArray(v);
 /** @param {unknown} v @returns {v is string} */
@@ -397,7 +436,14 @@ export class Investigation {
   /** @type {Membership} */ #membership;
   /** @type {Promotion} */ #promotion;
   /** @type {InvestigationHost | null} */ #host;
-  /** @type {{[name: string]: unknown}} */ #deps;
+  /* The modules this one reads, each the one `deps` gave or its factory's on the same host, reached on first use. */
+  /** @type {Steps | null} */ #stepsMod;
+  /** @type {LegEarning | null} */ #legEarningMod;
+  /** @type {InquiryPart | null} */ #inquiryMod;
+  /** @type {BasisVersionsPart | null} */ #basisVersionsMod;
+  /** @type {IntentPart | null} */ #intentMod;
+  /** @type {CaptureRequestsPart | null} */ #captureRequestsMod;
+  /** @type {Provenance | null} */ #provenanceMod;
   /** @type {(() => ZoneView | null | undefined) | null} */ #viewFn;
   /** @type {() => string} */ #now;
   /** @type {PersonWarningFn | null} */ #personWarning;
@@ -408,45 +454,55 @@ export class Investigation {
   #declared = false;
 
   /** @param {InvStorage} storage @param {InvestigationParts} parts */
-  constructor(storage, { record, membership, promotion, host = null, view = null, now = null, personWarning = null, ...rest }) {
+  constructor(storage, { record, membership, promotion, host = null, view = null, now = null, personWarning = null, steps = null,
+                         legEarning = null, inquiry = null, basisVersions = null, intent = null, captureRequests = null, provenance = null }) {
     this.#sql = storage.sql;
     this.#record = record;
     this.#membership = membership;
     this.#promotion = promotion;
     this.#host = host;
-    this.#deps = { ...rest };
+    this.#stepsMod = steps;
+    this.#legEarningMod = legEarning;
+    this.#inquiryMod = inquiry;
+    this.#basisVersionsMod = basisVersions;
+    this.#intentMod = intent;
+    this.#captureRequestsMod = captureRequests;
+    this.#provenanceMod = provenance;
     this.#viewFn = typeof view === "function" ? view : null;
     this.#now = typeof now === "function" ? now : () => new Date().toISOString();
     this.#personWarning = typeof personWarning === "function" ? personWarning : null;
   }
 
-  /** @param {string} q @param {...unknown} a @returns {InvColumns[]} */
+  /* Rows of this module's own tables, as stored data: each read decodes them where it reads them (R2). */
+  /** @param {string} q @param {...unknown} a @returns {unknown[]} */
   #rows(q, ...a) { return [...this.#sql.exec(q, ...a)]; }
-  /** @param {string} q @param {...unknown} a @returns {InvColumns | null | undefined} */
+  /** @param {string} q @param {...unknown} a @returns {unknown} */
   #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
   /** @returns {string} */
   #at() { return stampInstant("second", Date.parse(this.#now())); }
 
-  /* The modules this one reads, each the one `deps` gave or its factory on the same host, reached on first use. */
-  /** @template T @param {LazyName} name @param {(h: InvestigationHost) => T} make @returns {T | null} */
-  #dep(name, make) {
-    if (!this.#deps[name] && this.#host) { try { this.#deps[name] = make(this.#host); } catch { this.#deps[name] = null; } }
-    return /** @type {T | null} the module `deps` gave by this name, or the one `make` made for it */ (this.#deps[name] ?? null);
+  /* A module this one reads, made by its factory on the same host where `deps` gave none; null where there is no host
+     or the factory throws (it is tried again at the next use). */
+  /** @template T @param {(h: InvestigationHost) => T} make @returns {T | null} */
+  #reach(make) {
+    const host = this.#host;
+    if (!host) return null;
+    try { return make(host); } catch { return null; }
   }
   /** @returns {Steps | null} */
-  get #steps() { return this.#dep("steps", (h) => stepsOf(h)); }
+  get #steps() { return this.#stepsMod ??= this.#reach((h) => stepsOf(h)); }
   /** @returns {LegEarning | null} */
-  get #legEarning() { return this.#dep("legEarning", (h) => legEarningOf(h)); }
-  /** @returns {Inquiry | null} */
-  get #inquiry() { return this.#dep("inquiry", (h) => inquiryOf(h)); }
-  /** @returns {BasisVersions | null} */
-  get #basisVersions() { return this.#dep("basisVersions", (h) => basisVersionsOf(h)); }
-  /** @returns {Intent | null} */
-  get #intent() { return this.#dep("intent", (h) => intentOf(h)); }
-  /** @returns {CaptureRequests | null} */
-  get #captureRequests() { return this.#dep("captureRequests", (h) => captureRequestsOf(h)); }
+  get #legEarning() { return this.#legEarningMod ??= this.#reach((h) => legEarningOf(h)); }
+  /** @returns {InquiryPart | null} */
+  get #inquiry() { return this.#inquiryMod ??= this.#reach((h) => inquiryOf(h)); }
+  /** @returns {BasisVersionsPart | null} */
+  get #basisVersions() { return this.#basisVersionsMod ??= this.#reach((h) => basisVersionsOf(h)); }
+  /** @returns {IntentPart | null} */
+  get #intent() { return this.#intentMod ??= this.#reach((h) => intentOf(h)); }
+  /** @returns {CaptureRequestsPart | null} */
+  get #captureRequests() { return this.#captureRequestsMod ??= this.#reach((h) => captureRequestsOf(h)); }
   /** @returns {Provenance | null} */
-  get #provenance() { return this.#dep("provenance", (h) => provenanceOf(h)); }
+  get #provenance() { return this.#provenanceMod ??= this.#reach((h) => provenanceOf(h)); }
 
   /* ---- boot (R10) ---- */
 
@@ -1167,7 +1223,7 @@ export class Investigation {
     const warning = this.#warning(mine.join("\n"), g.actor.viewer);
     const at = this.#at();
     return this.#record.transact(() => {
-      const s = this.#steps;
+      const s = needed(this.#steps, "steps");
       const made = s.stepCreate({ place: { project }, work: INTERVIEW_WORK, project, by });
       if (!made || made.ok !== true) return made;
       const st = s.stepStart({ step: made.step, by });
@@ -1264,14 +1320,14 @@ export class Investigation {
     const place = filled(question) ? { questions: [question] } : { project: c.project_id };
     const work = `${FIND_WORK_PREFIX}${c.text}`.slice(0, 500);
     if (a.machine) {
-      const p = this.#steps.stepPropose({ place, work, why: word("investigation.why.member_recalls_record"), run, by: a.by });
+      const p = needed(this.#steps, "steps").stepPropose({ place, work, why: word("investigation.why.member_recalls_record"), run, by: a.by });
       if (!p || p.ok !== true) return p;
       this.#sql.exec(`UPDATE inv_claims SET find_proposal = ? WHERE claim_id = ?`, Number(p.proposal), c.claim_id);
       return { ok: true, claim: Number(c.claim_id), proposal: p.proposal, label: p.label };
     }
     if (c.find_step) return { ok: true, claim: Number(c.claim_id), step: c.find_step, already: true };
     return this.#record.transact(() => {
-      const made = this.#steps.stepCreate({ place, work, project: c.project_id, by });
+      const made = needed(this.#steps, "steps").stepCreate({ place, work, project: c.project_id, by });
       if (!made || made.ok !== true) return made;
       this.#sql.exec(`UPDATE inv_claims SET find_step = ? WHERE claim_id = ?`, made.step, c.claim_id);
       return { ok: true, claim: Number(c.claim_id), step: made.step, at: made.at };
@@ -1292,7 +1348,7 @@ export class Investigation {
     if (!find) return refuse("CLAIM_NO_FIND_STEP", "the claim has no find step yet");
     const at = this.#at();
     return this.#record.transact(() => {
-      const t = this.#steps.stepProduct({ step: find, record, by });
+      const t = needed(this.#steps, "steps").stepProduct({ step: find, record, by });
       if (!t || t.ok !== true) return t;
       this.#sql.exec(`UPDATE inv_claims SET find_step = ?, found_record = ?, found_by = ?, found_at = ? WHERE claim_id = ?`,
         find, t.product.id, a.member, at, c.claim_id);
@@ -1345,7 +1401,7 @@ export class Investigation {
   firsthandAccount({ words = null, observedAt = null, title = null, by = null } = {}) {
     const a = this.#actor(by);
     if (!a || a.machine) return refuse("INVESTIGATION_MEMBER_ONLY", "a firsthand account is a person's own word");
-    const r = this.#provenance.testify({ words, observedAt, title, author: by });
+    const r = needed(this.#provenance, "provenance").testify({ words, observedAt, title, author: by });
     if (!r || r.ok !== true) return r;
     const handle = this.#handle(a.member);
     return { ...r, label: word("investigation.label.firsthand_account_testimony", { handle: String(handle ?? "a member") }) };
@@ -1430,7 +1486,7 @@ export class Investigation {
       /** @type {string} */
       let made;
       if (p.kind === "step") {
-        const r = this.#steps.stepCreate({ place: p.question_id ? { questions: [p.question_id] } : { project: p.project_id }, work: words.trim(), project: p.project_id, by });
+        const r = needed(this.#steps, "steps").stepCreate({ place: p.question_id ? { questions: [p.question_id] } : { project: p.project_id }, work: words.trim(), project: p.project_id, by });
         if (!r || r.ok !== true) return r;
         made = r.step;
       } else {
@@ -1544,11 +1600,12 @@ export class Investigation {
         if (!intent) continue; /* no intent module: the project cannot be read, so it is not prompted */
         const progress = intent.progress({ project, viewer });
         const gaps = intent.gaps({ project, viewer });
-        const satisfied = progress && progress.ok !== false && progress.satisfied === true;
+        const answered = isObj(progress) && progress.ok !== false ? progress : null;
+        const satisfied = answered !== null && answered.satisfied === true;
         prompts.push({ project, spell, key: sha256HexSync(`investigation:quiet:${project}:${spell}`),
-                       objective: progress && progress.ok !== false ? progress.objective : null,
-                       condition: progress && progress.ok !== false ? progress.condition : null, progress,
-                       gaps: gaps && gaps.ok !== false ? gaps.gaps : null,
+                       objective: answered ? answered.objective : null,
+                       condition: answered ? answered.condition : null, progress,
+                       gaps: isObj(gaps) && gaps.ok !== false ? gaps.gaps : null,
                        doors: satisfied ? ["write_up_and_act"] : ["watch", "close_with_gaps", "revise_objective"] });
       } catch { /* a project that cannot be read is not prompted */ }
     }
@@ -1604,23 +1661,28 @@ export class Investigation {
   #watchSetWhole(project) {
     const intent = this.#intent;
     if (!intent || typeof intent.watchSet !== "function") return { watch: null, unread: "no intent module is present to name the sources" };
-    let first = null, after = null;
+    /** @type {{entities: unknown, progressions: unknown} | null} */
+    let first = null;
+    /** @type {string | null} */
+    let after = null;
     /** @type {unknown[]} */
     const captures = [];
     try {
       for (let page = 1; ; page++) {
         const r = intent.watchSet({ project, after });
-        if (!isObj(r) || !Array.isArray(r.captures) || !Array.isArray(r.entities) || !Array.isArray(r.progressions))
+        const pageCaptures = isObj(r) ? r.captures : null;
+        if (!isObj(r) || !isList(pageCaptures) || !isList(r.entities) || !isList(r.progressions))
           return { watch: null, unread: `intent's watch set, page ${page}, could not be read` };
         if (r.measure_truncated === true) return { watch: null, unread: "intent cut the condition's measure, so its entities are not whole" };
-        first = first ?? r;
-        captures.push(...r.captures);
+        first = first ?? { entities: r.entities, progressions: r.progressions };
+        captures.push(...pageCaptures);
         if (captures.length > WATCH_CAPTURES_MAX) return { watch: null, unread: `more than ${WATCH_CAPTURES_MAX} captures are watched` };
-        if (r.truncated !== true && !filled(r.cursor)) break;
-        if (!filled(r.cursor) || r.cursor === after) return { watch: null, unread: `intent's watch set, page ${page}, names no next page` };
-        after = r.cursor;
+        const cursor = r.cursor;
+        if (r.truncated !== true && !filled(cursor)) break;
+        if (!filled(cursor) || cursor === after) return { watch: null, unread: `intent's watch set, page ${page}, names no next page` };
+        after = cursor;
       }
-    } catch (e) { return { watch: null, unread: `intent's watch set could not be read: ${String((e && e.message) || e).slice(0, 160)}` }; }
+    } catch (e) { return { watch: null, unread: `intent's watch set could not be read: ${errorText(e).slice(0, 160)}` }; }
     return { watch: { entities: first.entities, progressions: first.progressions, captures, truncated: false, cursor: null } };
   }
 
@@ -1650,7 +1712,6 @@ export class Investigation {
       this.#spell(project, false);
       return { ok: true };
     });
-    if (!done || done.ok !== true) return done;
     /* R18 (T42, N846): the arrival is written; from here nothing throws. Each read is taken after the write, and a read
        that fails is answered `{unread}` in its place: one that throws, or one that refuses the plane's own viewer, who
        sees every record of a project that exists (`milestonesOf` answers a failed read as absent). */
@@ -1659,7 +1720,7 @@ export class Investigation {
       try {
         const x = fn();
         return isObj(x) && x.ok === false ? { unread: String(x.detail || x.reason || word("investigation.read_refused")).slice(0, 160) } : x;
-      } catch (e) { return { unread: String((e && e.message) || e || word("case-disclosures.why.read_failed")).slice(0, 160) }; }
+      } catch (e) { return { unread: String((e instanceof Error && e.message) || e || word("case-disclosures.why.read_failed")).slice(0, 160) }; }
     };
     return { ok: true, project, arrival: { source: src, at }, reopened: true,
              reads: { quiet: read(() => this.quietState({ project, viewer: PLANE_VIEWER })),
@@ -1702,8 +1763,10 @@ export class Investigation {
   #closeKept(project, reason, note, by, actor, spellOf) {
     if (typeof reason !== "string" || !CLOSED_REASONS.includes(reason)) return refuse("CLOSE_BAD_REASON", `the reason is one of ${CLOSED_REASONS.join(", ")}`);
     if (note !== null && note !== undefined && (!filled(note) || chars(note) > REASON_MAX)) return refuse("INVESTIGATION_NO_REASON", `1–${REASON_MAX} characters`);
-    const gaps = this.#intent.gaps({ project, viewer: actor.viewer });
-    const kept = gaps && gaps.ok !== false ? { gaps: gaps.gaps ?? [], ...(gaps.why ? { why: gaps.why } : {}) } : { gaps: null, why: word("investigation.why.gaps_read") };
+    const gaps = needed(this.#intent, "intent").gaps({ project, viewer: actor.viewer });
+    /** @type {{gaps: unknown, why?: unknown}} */
+    const kept = isObj(gaps) && gaps.ok !== false ? { gaps: gaps.gaps ?? [] } : { gaps: null, why: word("investigation.why.gaps_read") };
+    if (isObj(gaps) && gaps.ok !== false && gaps.why) kept.why = gaps.why;
     const at = this.#at();
     return this.#record.transact(() => {
       const w = this.#closeProject(project, reason, note, by, actor.viewer, at);
@@ -1743,9 +1806,9 @@ export class Investigation {
     else if (ls[at0]?.slice("state_history:".length).trim() === "[]") ls.splice(at0, 1, "state_history:", ...entry);
     else { let last = at0; for (let i = at0 + 1; i < e && /^\s/.test(ls[i] ?? "") && ls[i]?.trim() !== ""; i++) last = i; ls.splice(last + 1, 0, ...entry); }
     text = ls.join("\n");
-    const carried = (typeof this.#record.livePaths === "function" ? this.#record.livePaths(project) : []).filter((p) => p !== "bundle.md").map((path) => {
-      const x = this.#record.readFile(project, path);
-      return typeof x.text === "string" ? { path, text: x.text, sha256: x.sha256 } : { path, blobSha: x.blobSha, sha256: x.sha256, bytes: x.bytes };
+    const carried = (typeof this.#record.livePaths === "function" ? needed(this.#record.livePaths(project), "record's paths") : []).filter((p) => p !== "bundle.md").map((path) => {
+      const x = needed(this.#record.readFile(project, path), "record's file");
+      return "text" in x ? { path, text: x.text, sha256: x.sha256 } : { path, blobSha: x.blobSha, sha256: x.sha256, bytes: x.bytes };
     });
     return this.#promotion.promote({ bundleId: project, base: head.bundleSha, snapKey: `${at.replace(/[-:]/g, "")}_close`, author: by,
       files: [{ path: "bundle.md", text }, ...carried],
@@ -1759,16 +1822,19 @@ export class Investigation {
    *  computed), each question the project draws on with its legs grouped as supporting or cutting against and this
    *  project's conclusion beside the bar, and the gaps. No score, and no member's share.
    *  @param {{project?: string | null, viewer?: Viewer}} [args]
-   *  @returns {ProjectRefusal | Standing} */
+   *  @returns {ProjectRefusal | IntentRefusal | Standing} */
   projectStanding({ project = null, viewer = null } = {}) {
     const seen = this.#projectSeen(project, viewer);
     if (seen) return seen;
     if (!filled(project)) return noSuchProject(null); /* never: a project not filled is not seen */
-    const progress = this.#intent.progress({ project, viewer });
-    if (progress && progress.ok === false) return progress;
-    const gaps = this.#intent.gaps({ project, viewer });
+    const intent = needed(this.#intent, "intent");
+    const progress = intent.progress({ project, viewer });
+    if (isObj(progress) && progress.ok === false) return { ...progress, ok: false };
+    const gaps = intent.gaps({ project, viewer });
     const qs = this.#questionsSeen(project, viewer);
-    const bar = progress && isObj(progress.condition) && isObj(progress.condition.required) ? progress.condition.required.grade ?? null : null;
+    const condition = isObj(progress) ? progress.condition : null;
+    const required = isObj(condition) ? condition.required : null;
+    const bar = isObj(required) ? required.grade ?? null : null;
     /** @type {StandingQuestion[]} */
     const questions = (qs ?? []).map((q) => {
       /** @type {BasisAnswer | null} */
@@ -1784,10 +1850,12 @@ export class Investigation {
                legs: { supporting: legs.filter((_, i) => roles[i] !== "cuts_against"), cutting_against: legs.filter((_, i) => roles[i] === "cuts_against") },
                conclusion: stance ? { state: stance.state, claim: stance.claim ?? null, at: stance.at ?? null } : null, bar };
     });
-    return { ok: true, project, objective: progress ? progress.objective ?? null : null, condition: progress ? progress.condition ?? null : null,
-             progress: progress && progress.computable === false ? { computable: false, why: progress.why ?? word("investigation.why.cannot_computed") } : progress,
-             questions, ...(qs === null ? { questions_undetermined: word("investigation.questions_project_draws") } : {}),
-             gaps: gaps && gaps.ok !== false ? gaps.gaps : null };
+    /** @type {Standing} */
+    const standing = { ok: true, project, objective: isObj(progress) ? progress.objective ?? null : null, condition: condition ?? null,
+             progress: isObj(progress) && progress.computable === false ? { computable: false, why: progress.why ?? word("investigation.why.cannot_computed") } : progress,
+             questions, gaps: isObj(gaps) && gaps.ok !== false ? gaps.gaps : null };
+    if (qs === null) standing.questions_undetermined = word("investigation.questions_project_draws");
+    return standing;
   }
 
   /* ---- registered with promotion (R12) ---- */
