@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, OPEN, INQ, ORG, sha, agentWorker, SIGNIN_TOKEN } from "./world.mjs";
 import { aiRunsOf } from "../../../src/ai-runs/index.mjs";
-/** @import { World, WorldEnv, AgentAnswer, AgentWorker } from "./world.mjs" */
+/** @import { World, WorldEnv, AgentAnswer, AgentWorker, GroupOptions } from "./world.mjs" */
 
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
@@ -89,10 +89,14 @@ test("R41: registerWaitSource takes one well-formed source; a second is WAIT_SOU
   const w = await schedWorld();
   const { src } = waitSource({});
   for (const [m, s] of [["", src], [null, src], ["capture-requests", null], ["capture-requests", { ...src, markWoken: 1 }],
-                        ["capture-requests", { tickMs: src.tickMs, holds: src.holds, woken: src.woken, completions: src.completions }]])
-    assert.equal(w.runs.registerWaitSource(m, s).reason, "WAIT_SOURCE_MALFORMED");
+                        ["capture-requests", { tickMs: src.tickMs, holds: src.holds, woken: src.woken, completions: src.completions }]]) {
+    const r = w.runs.registerWaitSource(m, s);
+    assert.ok("reason" in r, "the source is refused");
+    assert.equal(r.reason, "WAIT_SOURCE_MALFORMED");
+  }
   assert.deepEqual(w.runs.registerWaitSource("capture-requests", src), { ok: true, module: "capture-requests" });
   const again = w.runs.registerWaitSource("agent-worker", waitSource({}).src);
+  assert.ok("declaredBy" in again, "the second source is refused as declared");
   assert.deepEqual([again.ok, again.reason, again.declaredBy], [false, "WAIT_SOURCE_DECLARED", "capture-requests"]);
 });
 
@@ -156,7 +160,9 @@ test("R18, R52, R79 (K1514, K1615, K1755; T47, K3068): a woken run is dispatched
   const setup = async (e, { principal = ORG, mint = "organisation", revoke = false, store = "bio", kind = null, groupKey = false,
                             signin = false } = {}) => {
     const w = world({ env: e });
-    await w.group("ann", groupKey || signin ? { noAccount: ["ann"] } : {});
+    /** @type {GroupOptions} */
+    const group = groupKey || signin ? { noAccount: ["ann"] } : {};
+    await w.group("ann", group);
     if (kind) await w.account("ann", kind, `${kind}-secret-of-ann`);
     /* ai-accounts R18, R19 (T47; K3084): ann connected through her Claude subscription's own sign-in, its token held, no
        reference */
@@ -189,7 +195,7 @@ test("R18, R52, R79 (K1514, K1615, K1755; T47, K3068): a woken run is dispatched
   const stamp = `${cred.principal}/${cred.tokenId}`;
   const w1 = await setup(env(aw), { principal: stamp });
   const d = await decision(w1);
-  assert.deepEqual([d.resume, d.dispatch.state], ["DISPATCH", "DISPATCHED"]);
+  assert.deepEqual([d.resume, present(d.dispatch).state], ["DISPATCH", "DISPATCHED"]);
   assert.equal(aw.calls.length, 1);
   /* the run member's own reference (ai-accounts R7, level member), and no instance Claude account, whatever the copy's
      bindings hold */
@@ -205,32 +211,32 @@ test("R18, R52, R79 (K1514, K1615, K1755; T47, K3068): a woken run is dispatched
      their own sign-in, `{kind: "signin", level: "member", member, suggestions: false}`, never re-labelled an API key
      (K1553); (T47; R79, ai-accounts R19) its held token carried as `secret`, as an API key's is */
   const sub = await setup(env(aw), { principal: stamp, signin: true });
-  assert.equal((await decision(sub)).dispatch.state, "DISPATCHED");
+  assert.equal(present((await decision(sub)).dispatch).state, "DISPATCHED");
   assert.deepEqual(present(aw.calls[1]).body.account, { kind: "signin", level: "member", secret: SIGNIN_TOKEN("ann"), member: "member:ann",
                                                suggestions: false });
   /* K1615 (agent-worker R56): the member's own suggestions switch rides with the reference — on when they turned it on */
   const on = await setup(env(aw), { principal: stamp });
   /* (K2437, K2445) set by ai-accounts' one act, `accountUsesSet` (its R14), `accountSwitchSet` retired */
   assert.equal(on.aiAccounts.accountUsesSet({ owner: "member:ann", switch: "suggestions", on: true, by: "member:ann" }).ok, true);
-  assert.equal((await decision(on)).dispatch.state, "DISPATCHED");
+  assert.equal(present((await decision(on)).dispatch).state, "DISPATCHED");
   assert.equal(present(aw.calls[2]).body.account.suggestions, true);
   /* K1755: a member with no account of their own is served by the group's API key while it is held and on; the run is
      still that member's (`member` names them). (T41; ai-accounts R9, R14) The group key's own `suggestions` switch,
      set by an administrator through `accountUsesSet`, rides with it, read through `groupKeySwitches()`: off by default
      (control), on when set */
   const grpOff = await setup(env(aw), { principal: stamp, groupKey: true });
-  assert.equal((await decision(grpOff)).dispatch.state, "DISPATCHED");
+  assert.equal(present((await decision(grpOff)).dispatch).state, "DISPATCHED");
   assert.deepEqual(present(aw.calls[3]).body.account, { kind: "apikey", level: "group", secret: "group-key-secret", member: "member:ann",
                                                suggestions: false });
   const grp = await setup(env(aw), { principal: stamp, groupKey: true });
   assert.equal(grp.aiAccounts.accountUsesSet({ owner: "group", switch: "suggestions", on: true, by: "admin" }).ok, true);
-  assert.equal((await decision(grp)).dispatch.state, "DISPATCHED");
+  assert.equal(present((await decision(grp)).dispatch).state, "DISPATCHED");
   assert.deepEqual(present(aw.calls[4]).body.account, { kind: "apikey", level: "group", secret: "group-key-secret", member: "member:ann",
                                                suggestions: true });
   /* and a sign-in's own switch (ai-accounts R14 closes K2275's gap): on when ann sets it */
   const subOn = await setup(env(aw), { principal: stamp, signin: true });
   assert.equal(subOn.aiAccounts.accountUsesSet({ owner: "member:ann", switch: "suggestions", on: true, by: "member:ann" }).ok, true);
-  assert.equal((await decision(subOn)).dispatch.state, "DISPATCHED");
+  assert.equal(present((await decision(subOn)).dispatch).state, "DISPATCHED");
   assert.deepEqual(present(aw.calls[5]).body.account, { kind: "signin", level: "member", secret: SIGNIN_TOKEN("ann"), member: "member:ann",
                                                suggestions: true });
   for (const t of ["observation_log", "ai_runs"])
@@ -270,7 +276,7 @@ test("R18, R52, R79 (K1514, K1615, K1755; T47, K3068): a woken run is dispatched
   for (const answer of answers) {
     const x = await setup(env(agentWorker(answer)), { principal: stamp });
     const o = await decision(x);
-    assert.equal(o.dispatch.state, answer === "throw" ? "SILENT" : "REFUSED");
+    assert.equal(present(o.dispatch).state, answer === "throw" ? "SILENT" : "REFUSED");
     const rows = logOf(x);
     assert.equal(rows.length, 2);
     assert.match(String(present(rows[1]).detail), /did not complete .*still resumable/);
@@ -280,6 +286,6 @@ test("R18, R52, R79 (K1514, K1615, K1755; T47, K3068): a woken run is dispatched
   const running = await slow.runs.wake(at("00:00:10"));
   assert.ok(Date.now() - started < 5000, "the wait is bounded");
   assert.ok(running.wakes[0], "the run is woken");
-  assert.deepEqual([running.wakes[0].dispatch.state, running.dispatched, logOf(slow).length], ["SILENT", 0, 2]);
+  assert.deepEqual([present(present(running.wakes[0]).dispatch).state, running.dispatched, logOf(slow).length], ["SILENT", 0, 2]);
   assert.match(String(present(logOf(slow)[1]).detail), /did not complete .*still resumable/);
 });

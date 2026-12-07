@@ -70,7 +70,8 @@ test("R29: boundOf answers one bound's {allowed, consumed} or null; consumeBound
   assert.equal(present(w.runs.runFor("R1", "admin")).status, "running");
   const t = await w.runs.tick({ run: "R1", viewer: "admin", caller: ORG, at: "2026-07-01T00:05:00Z" });
   assert.ok("ended" in t, "the tick ended the run");
-  assert.deepEqual([t.status, t.ended.bound], ["stopped", "fetches"]);
+  assert.ok(t.ticked, "the tick happened");
+  assert.deepEqual([t.status, present(t.ended).bound], ["stopped", "fetches"]);
 });
 
 test("R30: each run is registered with bias as a work product — its context, member principal, lens at the open, the manifest it ran under, its rerun_of, `registered` (its created instant, which bias offers the scheduler's rank as waitingSince) and R19's sight; an unrecorded open or an unreadable instant is undetermined, never filled in", async () => {

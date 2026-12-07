@@ -10,6 +10,9 @@ import { aiUseOf, AI_USE_TABLES } from "../../../src/ai-use/index.mjs";
 
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
+/** ai-use's figures for a run (whose kinds ai-use does not yet state), which the test requires to be there as an object
+ *  @param {unknown} v @returns {object} */
+const figures = (v) => { assert.ok(typeof v === "object" && v !== null, "the figures are there"); return v; };
 /**
  * `projectWorld`'s options over the world's: the project her run is opened in (absent: none named), and whether it is opened.
  * @typedef {WorldOptions & {project?: string, open?: boolean}} ProjectWorldOptions
@@ -93,7 +96,8 @@ test("R87 (controls): a value that is not a non-empty printable string of at mos
   const stamp = "member:second";
   const t = await w.runs.tickAndContinue({ run: "R1", segment_end: { by: null, done: false, refusals: [] }, caller: stamp, viewer: stamp, actor: stamp });
   assert.ok("segment_end" in t, "the tick ended its segment");
-  assert.equal(t.segment_end.dispatch.dispatched, true, JSON.stringify(t.segment_end));
+  assert.ok(t.ticked, "the tick happened");
+  assert.equal(present(present(t.segment_end).dispatch).dispatched, true, JSON.stringify(t.segment_end));
   assert.equal(aw.calls.length, 1);
   assert.deepEqual(Object.keys(present(aw.calls[0]).headers), ["content-type"], "the continuation sends neither header");
   /* the wake's dispatch of an organisation run: neither */
@@ -136,14 +140,19 @@ test("R88: each usage entry's effort is passed to ai-use.countUsage beside its m
   assert.deepEqual([t.ticked, t.counted], [true, 4], JSON.stringify(t));
   assert.deepEqual(w.rows(`SELECT * FROM observation_log`), logBefore, "no entry for the conversations");
   assert.equal(/claude-opus-5-5|medium/.test(JSON.stringify(w.rows(`SELECT * FROM ai_runs`))), false, "nothing of it on the run");
-  const owner = present((await w.runs.read({ run: "R1", viewer: ANN })).session).cost;
-  assert.deepEqual(owner.by_model, [{ model: "claude-sonnet-5-5", effort: "low", calls: 3 }, { model: "claude-opus-5-5", effort: "medium", calls: 1 },
+  const owner = figures(present((await w.runs.read({ run: "R1", viewer: ANN })).session).cost);
+  assert.ok("by_model" in owner && "calls" in owner, "the cost carries its figures by model and its calls");
+  assert.deepEqual(owner.by_model,[{ model: "claude-sonnet-5-5", effort: "low", calls: 3 }, { model: "claude-opus-5-5", effort: "medium", calls: 1 },
                                     { model: "claude-haiku-5-5", effort: null, calls: 1 }]);
   assert.equal(owner.calls, 5, "their calls sum to the cost's calls");
   /* a non-owner who sees the run reads no cost at all */
   for (const viewer of ["member:bob", "admin"]) assert.equal("cost" in present((await w.runs.read({ run: "R1", viewer })).session), false, viewer);
   const closed = await w.runs.close({ run: "R1", bound: "completed", caller: ORG, viewer: ANN, at: at("00:06:00") });
-  assert.deepEqual([closed.terminated, closed.cost.final, closed.cost.by_model.length], [true, true, 3]);
+  const cost = figures(closed.cost);
+  assert.ok("final" in cost && "by_model" in cost, "the close's cost says whether it is final, and its figures by model");
+  const byModel = figures(cost.by_model);
+  assert.ok("length" in byModel, "the figures by model are a list");
+  assert.deepEqual([closed.terminated, cost.final, byModel.length], [true, true, 3]);
   /* control: a close read by another member carries no cost, hence no by_model */
   await w.runs.open(OPEN({ run: "R2" }));
   await w.runs.tick({ run: "R2", viewer: "admin", caller: ORG, at: at("00:07:00"), usage: [entry("claude-sonnet-5-5", "low")] });
@@ -163,13 +172,17 @@ test("R88 (control): an entry whose effort is not a lowercase word is refused AI
     const r = await w.runs.tick({ run: "R1", viewer: "admin", caller: ORG, at: at("00:05:00"),
       consume: { fetches: 1 }, usage: [entry("claude-sonnet-5-5", "low"), entry("claude-opus-5-5", effort)] });
     assert.deepEqual([r.ticked, r.code], [false, "AI_RUN_CONSUME_INVALID"], JSON.stringify(effort));
-    assert.match(present(r.detail), /^usage entry 2:/);
+    const detail = present(r.detail);
+    assert.ok(typeof detail === "string", "the refusal's detail is a sentence");
+    assert.match(detail, /^usage entry 2:/);
   }
   assert.equal(all(), before, "nothing written: no entry, no figure, no tick, nothing counted");
   const kept = await w.runs.tick({ run: "R1", viewer: "admin", caller: ORG, at: at("00:06:00"),
     usage: [{ mode: "check", usage: USAGE(), calls: 1 }] });
   assert.equal(kept.ticked, true, JSON.stringify(kept));
-  assert.deepEqual(present((await w.runs.read({ run: "R1", viewer: ANN })).session).cost.by_model, [{ model: null, effort: null, calls: 1 }]);
+  const keptCost = figures(present((await w.runs.read({ run: "R1", viewer: ANN })).session).cost);
+  assert.ok("by_model" in keptCost, "the cost carries its figures by model");
+  assert.deepEqual(keptCost.by_model, [{ model: null, effort: null, calls: 1 }]);
 });
 
 /* ---- R89 ---- */

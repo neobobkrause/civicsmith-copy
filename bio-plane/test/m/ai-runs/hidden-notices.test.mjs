@@ -71,6 +71,7 @@ test("R42: hiddenRuns(viewer) is the one tail over the run id that leaves out ex
     const machine = typeof viewer === "string" && viewer.startsWith(MACHINE_CLASS_PREFIX);
     if (machine) assert.deepEqual(t, { sql: "", args: [] }, `${viewer}: no person behind it, the empty tail`);
     for (const run of runs) {
+      assert.ok(run == null || typeof run === "string", "a run's id is text");
       const found = run != null && (await w.runs.read({ run, viewer })).found === true;
       const rowsKept = kept.some((r) => r.authority_kind === "run" && r.authority === run);
       /* a machine's empty tail keeps even a row naming no held run: it is the tail R42 names for it */
@@ -112,8 +113,10 @@ test("R42 (K333): hiddenRuns(viewer, column) is the same predicate over a column
     const kept = w.rows(`SELECT run FROM ai_run_bounds WHERE 1=1${t.sql} ORDER BY run`, ...t.args).map((r) => r.run);
     /** @type {(WorldValue | undefined)[]} */
     const want = [];
-    for (const run of w.rows(`SELECT run FROM ai_run_bounds ORDER BY run`).map((r) => r.run))
+    for (const run of w.rows(`SELECT run FROM ai_run_bounds ORDER BY run`).map((r) => r.run)) {
+      assert.ok(run === null || typeof run === "string", "a run's id is text");
       if (machine || (await w.runs.read({ run, viewer })).found === true) want.push(run);
+    }
     assert.deepEqual(kept, want, String(viewer));
     /* the same args as the observation_log form: one predicate */
     assert.deepEqual(t.args, hiddenRuns(viewer).args, String(viewer));
@@ -155,7 +158,7 @@ test("R38, R42 (D-113, D-486): the figures of this module's tables are registere
     const got = mine(w.record.counts(hid));
     assert.deepEqual(got, mine(w.runs.counts(hid)), String(viewer));
     const runs = hiddenRuns(viewer, "run"), log = hiddenRuns(viewer);
-    /** @param {string} col @returns {[string, unknown[]]} */
+    /** @param {string} col @returns {[string, readonly unknown[]]} */
     const hidden = (col) => (hid ? [` AND COALESCE(${col}, '') NOT IN ${hid.sql}`, hid.args] : ["", []]);
     const [rs, ra] = hidden("context_id"), [ss, sa] = hidden("bundle_id");
     assert.deepEqual(got, {
@@ -214,6 +217,7 @@ test("R43: onRunOpened — one registration per module, a malformed or second on
   assert.deepEqual(r, plain, "the answer is the answer without listeners");
   const event = { run: "R1", contextType: "inquiry", contextId: INQ, expires: "2026-07-01T00:01:00Z" };
   assert.deepEqual(heard, [["monitoring", event], ["scheduler", event, true], ["tasks", event]]);
+  assert.ok("expires" in r, "the open answers its lease");
   assert.equal(r.expires, event.expires);
   assert.equal(present(w.row(`SELECT status FROM ai_runs WHERE run = 'R1'`)).status, "running");
 
