@@ -568,6 +568,9 @@ const FINDING_KEY = "finding:";
 /** @type {string} */
 export const INTERNAL_VIEWER = "class:daemon";
 
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 /** An object of any kind, read member by member: a value the module's own caller hands in, its own row or document, or
  *  a value it caught (R2). @param {unknown} v @returns {v is { [key: string]: unknown }} */
 const isObj = (v) => !!v && typeof v === "object";
@@ -1360,7 +1363,7 @@ export class Inquiry {
    *  @param {StepContext} c promotion's step context (its R39) @returns {unknown} the keys that join the promotion's answer */
   project(c) {
     const { pkg, bundleId, meta, promotedType } = stepContext(c);
-    const cur = c.head, docFm = c.docFm, isInquiry = promotedType === "inquiry";
+    const cur = unstated(c.head), docFm = c.docFm, isInquiry = promotedType === "inquiry";
     const basisFm = isInquiry ? docFm : null;
     /* the legs of the module's own document, as promotion's context carries its front matter (R2, the module's own
        bundle): the map entries, decoded as such */
@@ -1369,7 +1372,7 @@ export class Inquiry {
       ? /** @type {FrontMap[]} the document's own map entries */ (basisFm.basis.filter((l) => l && typeof l === "object")) : [];
     /* REC-17: the supersedes targets this revision REPLACED (connections R19), the ones it holds now, and this
        bundle's own row (a bundle created after something already superseded it). */
-    for (const t of new Set([...refsReplacedOf(c, "supersedes"),
+    for (const t of new Set([...refsReplacedOf(unstated(c), "supersedes"),
                              .../** @type {Array<{ target_id: string }>} */ (this.#rows(`SELECT target_id FROM refs WHERE bundle_id=? AND kind='supersedes'`, bundleId))
                                .map((r) => r.target_id),
                              bundleId]))
@@ -1423,7 +1426,7 @@ export class Inquiry {
             if (held) { rowId = held; carriedRow = true; }
             else if (cp.captureSha) {
               const mint = this.content.mint({ bundleId: leg.target, captureSha: cp.captureSha, extent: ext,
-                mintedBy: CONTENT_MINTED_BY_PLANE, at: (meta && meta.last_updated) || null, ctx: cp.ctx });
+                mintedBy: CONTENT_MINTED_BY_PLANE, at: unstated(meta && meta.last_updated) || null, ctx: cp.ctx });
               if (mint.ok) { rowId = mint.content_id; minted = mint.minted; undetermined = mint.undetermined || null; }
             }
           }
@@ -2383,7 +2386,7 @@ export class Inquiry {
       return { ok: false, reason: "BAD_REASON",
                detail: localize("inquiry.index.a_reason_is_at_most", "a reason is at most {EDGE_REASON_MAX} characters and cannot contain a quote, a backslash, or a newline: the restricted frontmatter grammar has no escapes", { EDGE_REASON_MAX: String(EDGE_REASON_MAX) }) };
 
-    const sel = this.retrieval.selectionResolve({ handle, viewer, owner, weight: "refuse" });
+    const sel = unstated(this.retrieval.selectionResolve({ handle, viewer, owner, weight: "refuse" }));
     if (!sel.ok) return sel;
     if (!sel.members.length)
       return { ok: false, reason: "EMPTY_SELECTION", handle, drift: sel.drift,

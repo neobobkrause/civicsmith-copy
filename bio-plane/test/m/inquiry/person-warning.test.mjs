@@ -12,6 +12,9 @@ import { personWarning, personsInNoPublicRole, PUBLIC_ROLE_LINES, INQUIRY_WARNIN
 
 /** @import {InquiryOpts} from "./fixture.mjs" */
 /** @import {CreateEntityArgs} from "../../../src/entities/index.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 /** What `recordLine` takes, as lines states it. @typedef {{kind?: unknown, from?: unknown, to?: unknown, role?: unknown, capacity?: unknown,
  *    title?: unknown, valid?: unknown, basis?: unknown, by?: unknown}} LineArgs */
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
@@ -25,7 +28,7 @@ const VALID = { from: null, to: null, zone: "America/Los_Angeles" };
 function setup() {
   const w = world();
   w.member("alice");
-  const lines = linesOf(w.host, { record: w.record, provenance: w.prov, content: w.content, entities: w.entities });
+  const lines = linesOf(w.host, unstated({ record: w.record, provenance: w.prov, content: w.content, entities: w.entities }));
   lines.migrate();
   /** @param {string} kind @param {string} label @param {CreateEntityArgs} [extra] @returns {string} */
   const ent = (kind, label, extra = {}) => {
@@ -34,7 +37,7 @@ function setup() {
   };
   /** @param {string} kind @param {string} from @param {string} to @param {LineArgs} [extra] @returns {string} */
   const line = (kind, from, to, extra = {}) => {
-    const r = lines.recordLine({ kind, from, to, valid: VALID, basis: { statement: "as the clerk's roster says" }, by: V("alice"), ...extra });
+    const r = unstated(lines.recordLine({ kind, from, to, valid: VALID, basis: { statement: "as the clerk's roster says" }, by: V("alice"), ...extra }));
     assert.equal(r.ok, true, JSON.stringify(r)); return r.line_id;
   };
   return { w, lines, ent, line };

@@ -268,7 +268,7 @@ export function world({ caseMembers = new Set(), published = null, group = "test
   const capture = /** @type {CaptureDep} a stand-in that is never asked */ ({});
   const entities = entitiesOf(host, { record, membership, provenance: prov, now: () => clock.now });
   entities.migrate();
-  const connections = connectionsOf(host, { record, membership, promotion, content, extraction, capture, entities });
+  const connections = connectionsOf(host, unstated({ record, membership, promotion, content, extraction, capture, entities }));
   connections.migrate();
   /* R20: the selection is retrieval's own, the real one (K4990); `select(name, members)` makes it through `selectionCreate` and
      the test keeps asking by `name`, which is mapped to the handle the real code minted */
@@ -431,6 +431,9 @@ export function world({ caseMembers = new Set(), published = null, group = "test
 
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 /** @param {string | null} t @returns {FrontMap | null} */
 const parseFm = (t) => (t ? parseFrontmatter(t).data : null);
 
