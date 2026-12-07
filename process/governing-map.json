@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 4825,
+      "bytes": 4927,
       "header": null,
-      "lines": 46,
+      "lines": 47,
       "last_section": null,
       "homes": [
         {
@@ -355,6 +355,27 @@
           "subject": "Unknown values a module reads from its own",
           "line": 46,
           "key": "process/decisions/arch.md§unknown values a module reads from its own"
+        },
+        {
+          "subject": "A user states the host its providers accept",
+          "line": 47,
+          "key": "process/decisions/arch.md§a user states the host its providers accept"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/a-user-states-the-host-its-providers-accept.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1367,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A user states the host its providers accept",
+          "line": 1,
+          "key": "A user states the host its providers accept"
         }
       ]
     },
