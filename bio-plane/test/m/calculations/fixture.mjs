@@ -75,7 +75,7 @@ import * as eventsFixtures from "../events/fixtures.mjs";
 /** A capture's units as a test sets them. @typedef {{ units: GivenRecord[], state: string | null }} UnitsStub */
 /** The range of a sheet's cells `cellsOf` is asked for. @typedef {{ fromRow: number, toRow: number, fromCol: number, toCol: number }} CellsRange */
 /** The ranged cells of a held sheet, as a test answers them for extraction.
- *  @typedef {(captureSha: SqlValue | undefined, sheet: string, range: CellsRange) => Promise<HeldCells | null>} CellsOf */
+ *  @typedef {(captureSha: SqlValue | undefined, sheet: string, range: CellsRange) => Promise<HeldCells | null> | HeldCells | null} CellsOf */
 /** extraction's reads as the test holds them: each capture's reading and units, and the ranged cells when a test sets them.
  *  @typedef {{ readings: { [captureSha: string]: ReadingStub }, units: { [captureSha: string]: UnitsStub }, cellsOf?: CellsOf }} ExtractionStore */
 /** What a world is made with: the instant, whether calculations is made, the jurisdiction profiles, and whether an evidence store is held.
