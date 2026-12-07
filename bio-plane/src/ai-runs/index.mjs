@@ -267,8 +267,20 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
  * @property {Readonly<UntestedLabel> | null} untested
  * @property {string | null} project
  * @property {GateStated} projectGate
+ * @property {undefined} [code] a started run names none of a refusal's members
+ * @property {undefined} [check]
+ * @property {undefined} [translation]
+ * @property {undefined} [detail]
+ * @property {undefined} [note]
+ * @property {undefined} [mode]
+ * @property {undefined} [deployed]
+ * @property {undefined} [bound]
+ * @property {undefined} [whose]
  */
-/** `open`'s answer. @typedef {OpenStarted | OpenRefused} OpenAnswer */
+/**
+ * `open`'s answer: started; refused; or refused by `ai-accounts` (its refusal relayed as it came, in its own kind).
+ * @typedef {OpenStarted | OpenRefused | (AiAccountsRefusal & {run: string | null, started: false})} OpenAnswer
+ */
 /**
  * `openMany`'s arguments (R74): the steps, each run's mode, bounds, skill version and label, the paying owner, and the
  * door's stamps.
@@ -298,10 +310,11 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
 /**
  * R74: a batch's answer: refused whole (`run-rules` R18's refusal, or `AI_RUN_NO_CONTEXT`), or each step's run or
  * refusal beside ai-use's estimate for the batch (that module's answer, whose kinds it does not yet state).
- * @typedef {{ok: false, code: string, check: string, translation: string, detail: string} | (RunsRefusal & {started: false})
- *   | {ok: true, estimate: unknown, runs: OpenManyRun[]}} OpenManyAnswer
+ * @typedef {{ok: false, code: string, check: string, translation: string, detail: string, runs?: undefined}
+ *   | (RunsRefusal & {started: false, runs?: undefined})
+ *   | {ok: true, estimate: unknown, runs: OpenManyRun[], code?: undefined}} OpenManyAnswer
  */
-/** R74: one step of a batch: its run and system step, or its refusal. @typedef {{step: string, run: string, system_step: string | null} | {step: string, refusal: JsonFields}} OpenManyRun */
+/** R74: one step of a batch: its run and system step, or its refusal. @typedef {{step: string, run: string, system_step: string | null, refusal?: undefined} | {step: string, refusal: RelayedFields, run?: undefined, system_step?: undefined}} OpenManyRun */
 /**
  * `tick`'s arguments (op=airuntick's body, with the control plane's stamps): each judged where it is read.
  * @typedef {Object} TickArgs
@@ -342,16 +355,27 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
  * @property {GateStated} projectGate
  * @property {SegmentNext} [segment_end]
  * @property {TerminateAnswer} [ended]
+ * @property {undefined} [code] a tick that happened names none of a refusal's members
+ * @property {undefined} [check]
+ * @property {undefined} [translation]
+ * @property {undefined} [detail]
+ * @property {undefined} [note]
+ * @property {undefined} [bound]
+ * @property {undefined} [bytes]
+ * @property {undefined} [limit]
  */
 /** `tick`'s answer. @typedef {TickRefused | TickDone} TickAnswer */
 /**
  * The one exit's answer (R14, R31): an unknown run; a run not ended (already ended, or the ending refused, with the
  * refusal's fields); or the ending, with what steps was told for a step-run.
- * @typedef {{run: string | null | undefined, found: false, note: string, terminated?: undefined, bound?: undefined}
-
- *   | (JsonFields & {run: string | null | undefined, found: true, terminated: false})
- *   | TerminateDone} TerminateAnswer
+ * @typedef {TerminateNotFound | TerminateNotEnded | TerminateDone} TerminateAnswer
  */
+/**
+ * The one exit's answer for a run it does not hold (or cannot show).
+ * @typedef {{run: string | null | undefined, found: false, note: string, terminated?: undefined, bound?: undefined, status?: undefined,
+ *   state?: undefined, step_end?: undefined, code?: undefined, cost?: undefined, bias_debt?: undefined}} TerminateNotFound
+ */
+/** The one exit's answer for a run it did not end (already ended, or the ending refused, with the refusal's fields). @typedef {JsonFields & {run: string | null | undefined, found: true, terminated: false}} TerminateNotEnded */
 /**
  * A run ended through the one exit.
  * @typedef {Object} TerminateDone
@@ -364,6 +388,8 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
  * @property {SearchWord} state
  * @property {string} at
  * @property {StepEnd} [step_end]
+ * @property {undefined} [code] an ending names none of a refusal's members
+ * @property {undefined} [note]
  */
 /**
  * `close`'s arguments (op=airunclose's body, with the control plane's stamps).
@@ -379,8 +405,7 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
 /**
  * `close`'s answer: the one exit's, a refusal at the door in its shape, or the ending with the run's cost (ai-use's
  * figures, whose kinds that module does not yet state) and the bias debt it discharged.
- * @typedef {TerminateAnswer | (JsonFields & {run: string | null | undefined, terminated: false, found: true, ok: false})
-
+ * @typedef {TerminateNotFound | TerminateNotEnded | (JsonFields & {run: string | null | undefined, terminated: false, found: true, ok: false})
  *   | (TerminateDone & {cost?: unknown, bias_debt?: RerunAnswer})} CloseAnswer
  */
 /**
@@ -459,9 +484,17 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
 /**
  * R18: a member's run dispatched at her act: not found; not dispatched (refused, ended, or withheld by name, with the
  * refusal's fields); or the dispatch's outcome.
- * @typedef {{run: string | null, found: false, note: string, dispatched?: undefined, dispatch?: undefined, withheld?: undefined, code?: undefined}
+ * @typedef {{run: string | null, found: false, note: string, dispatched?: undefined, dispatch?: undefined, withheld?: undefined,
+ *     code?: undefined, check?: undefined, translation?: undefined, detail?: undefined, reason?: undefined, status?: undefined, mode?: undefined}
  *   | (JsonFields & {run: string | null, found: true, dispatched: false, dispatch?: undefined})
- *   | {run: string | null, found: true, dispatched: boolean, status: string | undefined, dispatch: DispatchOutcome, withheld?: undefined, code?: undefined}} DispatchMemberAnswer
+ *   | (RelayedFields & {run: string | null, found: true, dispatched: false, status: string | undefined, note: string, dispatch?: undefined})
+ *   | {run: string | null, found: true, dispatched: boolean, status: string | undefined, dispatch: DispatchOutcome, withheld?: undefined,
+ *     code?: undefined, check?: undefined, translation?: undefined, detail?: undefined, reason?: undefined, note?: undefined, mode?: undefined}} DispatchMemberAnswer
+ */
+/**
+ * A provider's refusal relayed as it came, its members its owner's (`ai-accounts`' keep-away, whose members it does not
+ * all state).
+ * @typedef {{readonly [field: string]: unknown}} RelayedFields
  */
 /** op=airun's arguments: the run and the stamped viewer. @typedef {{run?: string | null, viewer?: RunViewer}} ReadArgs */
 /**
@@ -471,8 +504,9 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
 /** PL-12: the lens in force now, as the run's read states it. @typedef {{in_force: boolean, statements_sha: string | null, bundles: readonly ManifestBundle[]}} LensNowBlock */
 /**
  * D-85: the lens in force when the run opened, as the open recorded it; unreadable; or not recorded.
- * @typedef {{recorded: true, in_force: boolean, statements_sha: string | null, scope: JsonValue, scope_id: JsonValue, bundles: JsonList, at: JsonValue}
- *   | {recorded: true, unreadable: true, stated: string} | {recorded: false, stated: string}} LensAtOpenBlock
+ * @typedef {{recorded: true, in_force: boolean, statements_sha: string | null, scope: JsonValue, scope_id: JsonValue, bundles: JsonList, at: JsonValue, unreadable?: undefined, stated?: undefined}
+ *   | {recorded: true, unreadable: true, stated: string, in_force?: undefined, statements_sha?: undefined, at?: undefined}
+ *   | {recorded: false, stated: string, unreadable?: undefined, in_force?: undefined, statements_sha?: undefined, at?: undefined}} LensAtOpenBlock
  */
 /**
  * PL-12, D-85: the run's bias block: whether a manifest was handed and in force, the manifest as recorded, the lens now,
@@ -519,7 +553,7 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
  */
 /** op=airun's answer. @typedef {{run: string | null, found: false, session: null} | {run: string | null | undefined, found: true, session: RunSession}} ReadAnswer */
 /** op=airuns' arguments. @typedef {{contextType?: unknown, contextId?: unknown, viewer?: RunViewer, limit?: unknown}} ListArgs */
-/** op=airuns' refusal of a malformed question (C-36.1–3). @typedef {{ok: false, reason: string, code: string, check: string | undefined, translation: string | undefined, detail: string}} ListRefused */
+/** op=airuns' refusal of a malformed question (C-36.1–3). @typedef {{ok: false, reason: string, code: string, check: string | undefined, translation: string | undefined, detail: string, context?: undefined, runs?: undefined, count?: undefined, limit?: undefined, truncated?: undefined}} ListRefused */
 /** op=airuns' answer: the runs in the context this viewer sees, newest first, bounded. @typedef {ListRefused | {ok: true, context: {type: string, id: string}, runs: RunSession[], count: number, limit: number, truncated: boolean}} ListAnswer */
 /** op=airunspawn's arguments. @typedef {{run?: string | null, half?: unknown, viewer?: RunViewer}} SpawnArgs */
 /**
@@ -528,7 +562,7 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
  */
 /**
  * op=airunspawn's answer: the payload, its bound, the composing half's lens block, and the fence's sentence.
- * @typedef {{run: string | null, found: false, half: null, payload: null}
+ * @typedef {{run: string | null, found: false, half: null, payload: null, limit?: undefined, truncated?: undefined, bias?: undefined, fence?: undefined}
  *   | {run: string | null | undefined, found: true, half: "compose" | "search", payload: SpawnPayload, limit: number, truncated: boolean, bias?: RunBias, fence: string}} SpawnAnswer
  */
 /** op=airunlog's arguments. @typedef {{run?: string | null, viewer?: RunViewer, limit?: unknown}} LogArgs */
@@ -567,11 +601,16 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
 /** run-rules R19: what a verification records: the mode, its first live run, the evidence, and the stamp of who records it. @typedef {{mode?: string | null, run?: string | null, evidence?: unknown, by?: string | null, at?: string | null}} VerificationArgs */
 /**
  * run-rules R19: a verification refused (C-22.20), or recorded (or already held), with whether the next mode may deploy.
- * @typedef {VerificationUnfit | {ok: false, code: "AI_RUN_VERIFICATION_UNFIT", check: string, translation: string, field: "run", detail: string}
- *   | {ok: true, mode: string | null, run: string | null, verified_by: string | null, at: string, existed: boolean, next: {mode: string, deployable: boolean} | null}} VerificationAnswer
+ * @typedef {(VerificationUnfit & VerificationNone) | ({ok: false, code: "AI_RUN_VERIFICATION_UNFIT", check: string, translation: string, field: "run", detail: string} & VerificationNone)
+ *   | {ok: true, mode: string | null, run: string | null, verified_by: string | null, at: string, existed: boolean, next: {mode: string, deployable: boolean} | null,
+ *      code?: undefined, check?: undefined, translation?: undefined, field?: undefined, detail?: undefined}} VerificationAnswer
+ */
+/**
+ * A refused verification names none of a recorded one's members.
+ * @typedef {{mode?: undefined, run?: undefined, verified_by?: undefined, at?: undefined, existed?: undefined, next?: undefined}} VerificationNone
  */
 /** R75: a test-bar result as the harness hands it. @typedef {{part?: unknown, set?: unknown, set_version?: unknown, false_alarm_rate?: unknown, passed?: unknown, graded_by?: unknown, at?: string | null}} TestBarArgs */
-/** R75: a test-bar result refused (C-22.22), or recorded. @typedef {TestBarUnfit | {ok: true, part: string, set: string, set_version: number, false_alarm_rate: number, passed: boolean, at: string}} TestBarAnswer */
+/** R75: a test-bar result refused (C-22.22), or recorded. @typedef {TestBarUnfit | {ok: true, part: string, set: string, set_version: number, false_alarm_rate: number, passed: boolean, at: string, code?: undefined, check?: undefined, translation?: undefined, detail?: undefined, field?: undefined}} TestBarAnswer */
 /** R75: a row of `ai_test_bar`. @typedef {{part: string, set_name: string, set_version: string | number, false_alarm_rate: number, passed: number, graded_by: string, at: string}} TestBarRow */
 /** R75: one result on Civicsmith's set, in run-rules R19's shape. @typedef {{part: string, set: string, set_version: number, false_alarm_rate: number, passed: boolean, graded_by: string, at: string}} TestBarRecord */
 /** R75: one of the group's own test investigations, as a member adds it. @typedef {{part?: unknown, matter?: unknown, answers?: unknown, by?: unknown, at?: string | null}} GroupTestArgs */
@@ -581,7 +620,7 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
  * recorded with the run out of sight; or the run's context, status and lens.
  * @typedef {MigratedSurfacing | {recorded: false, stated: string, run: null, lens: null}
  *   | {recorded: true, run: null, by: null, at: string, lens: null, stated: string}
- *   | {recorded: true, run: string, by: string, at: string, context: {type: string, id: string, questions?: string[]}, status: string, lens: RunBias}} SurfacedIn
+ *   | {recorded: true, run: string, by: string, at: string, context: {type: string, id: string, questions?: string[]}, status: string, lens: RunBias, stated?: undefined}} SurfacedIn
  */
 /** R90: one op this module serves that the screens send, as op-declarations reads it. @typedef {{classes: string[], mutating: boolean, weight: string, description: string, fields: {accepts: string[], requires: string[]}}} DeclaredOp */
 /**
@@ -596,11 +635,7 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
  * @property {() => Promise<SpawnAnswer>} airunspawn
  * @property {() => VerificationAnswer} airunverify
  */
-/** B2: who holds a running run, for steps' machine arm.
-
-
-
- @typedef {{enabled_by: string | null, principal: string}} RunHolder */
+/** B2: who holds a running run, for steps' machine arm. @typedef {{enabled_by: string | null, principal: string}} RunHolder */
 /** R38: this module's tables' figures. @typedef {{aiRuns: number, aiRunBounds: number, inquiryRunSurfacings: number, aiRunLog: number}} RunCounts */
 /**
  * R30: the runs as bias' work products (bias R33).
@@ -2141,7 +2176,7 @@ export class AiRuns {
         place: context.place, work: localize("ai-runs.index.ai_run_on_stepid_string", "AI run on {stepId}: {String}", { stepId: String(stepId), String: String(String(seen.work ?? "")) }).slice(0, WORK_MAX) });
       if (opened && opened.started === true) runs.push({ step: stepId, run, system_step: opened.step ?? null });
       else {
-        /** @type {JsonFields} a refusal's members */
+        /** @type {RelayedFields} a refusal's members, `ai-accounts`' among them */
         const refused = opened || {};
         const { run: _r, started: _s, ...refusal } = refused; runs.push({ step: stepId, refusal });
       }
@@ -2714,7 +2749,6 @@ export class AiRuns {
     const wakes = [];
     /** @type {Dispatch[]} */
     const dispatches = [];
-
     /* D-260: the resumer is resolved ONCE per tick and only when a run is about to be woken, BEFORE the synchronous
        hold-and-wake section below, so that section stays one uninterrupted read-and-write. */
     const resumer = this.#aiRunWakeRuns().length ? await this.#aiRunResumer() : null;
@@ -3853,7 +3887,6 @@ export class AiRuns {
     /** @type {LogRow[]} the observation log's columns */
     const page = this.#rows(
       `SELECT seq, at, level, subject, state, governed, condition, bound, terminal, detail,
-
               result_kind, result_ref
        FROM observation_log WHERE ${AiRuns.#ownRows()}
        ORDER BY seq LIMIT ?`, run, run, cap + 1);
