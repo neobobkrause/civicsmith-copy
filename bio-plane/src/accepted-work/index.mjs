@@ -223,23 +223,23 @@ class AcceptedWork {
   /* ---------------------------------------------------------------- R2: the reads */
 
   /** R2: the registered `finding`'s answer for one imported finding at one edition, as this viewer may see it.
-   *  @param {unknown} args `{ref, edition, viewer}`; anything else is read as no fields
+   *  @param {unknown} [args] `{ref, edition, viewer}`; anything else is read as no fields
    *  @returns {AcceptedFinding | null | AcceptedWorkAbsent | AcceptedWorkUnreadable} */
   acceptedFinding(args) { return this.#read((s) => s.finding, "", args, ({ ref, edition, viewer }) => ({ ref, edition, viewer })); }
 
   /** R2: the registered `openFlags`' answer, the open flags on that edition and on the named finding.
-   *  @param {unknown} args `{ref, edition, viewer}`
+   *  @param {unknown} [args] `{ref, edition, viewer}`
    *  @returns {OpenFlags | AcceptedWorkAbsent | AcceptedWorkUnreadable} */
   openFlagsOn(args) { return this.#read((s) => s.openFlags, "", args, ({ ref, edition, viewer }) => ({ ref, edition, viewer })); }
 
   /** R2: the registered `withdrawals`' answer, a page of acceptance withdrawals in withdrawal order.
-   *  @param {unknown} args `{after, limit}`
+   *  @param {unknown} [args] `{after, limit}`
    *  @returns {WithdrawalsPage | AcceptedWorkAbsent | AcceptedWorkUnreadable} */
   acceptanceWithdrawals(args) { return this.#read((s) => s.withdrawals, "", args, ({ after, limit }) => ({ after, limit })); }
 
   /** R8: the registered `moves`' answer, a page of the cited cases' publisher moves (new editions and withdrawals) in
    *  the order this copy recorded them. Absent when no registration, or one without `moves`, is held.
-   *  @param {unknown} args `{after, limit}`
+   *  @param {unknown} [args] `{after, limit}`
    *  @returns {MovesPage | AcceptedWorkAbsent | AcceptedWorkUnreadable} */
   publisherMoves(args) {
     return this.#read((s) => s.moves, OPTIONAL_ABSENT_DETAIL.moves, args, ({ after, limit }) => ({ after, limit }));
@@ -249,7 +249,7 @@ class AcceptedWork {
    *  any instant from `since` through the read, with its opening and clearing instants, in opening order. `since` is
    *  handed on as given: whether it is an instant is the registered module's to judge. Absent when no registration,
    *  or one without `flagHistory`, is held.
-   *  @param {unknown} args `{ref, edition, since, viewer}`
+   *  @param {unknown} [args] `{ref, edition, since, viewer}`
    *  @returns {FlagHistory | AcceptedWorkAbsent | AcceptedWorkUnreadable} */
   flagHistoryOn(args) {
     return this.#read((s) => s.flagHistory, OPTIONAL_ABSENT_DETAIL.flagHistory, args,
@@ -287,7 +287,7 @@ class AcceptedWork {
 
   /** R3: for each leg whose target is an imported finding reference, a refusal when the acceptance at the leg's
    *  `target_edition` is not known to be in force. Other legs are not asked. Writes nothing and never throws.
-   *  @param {unknown} args `{legs, viewer}`; anything else is read as no legs
+   *  @param {unknown} [args] `{legs, viewer}`; anything else is read as no legs
    *  @returns {LegFinding[]} */
   acceptedLegRefusals(args) {
     /** @type {LegFinding[]} */
