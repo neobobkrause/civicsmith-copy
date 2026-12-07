@@ -67,6 +67,7 @@ test("G83 (K4746, K4747; R18, R28): with STORE_LOCATION the credential look at t
   const agent = agentWorker();
   /** @type {StoreCall[]} */
   const log = [];
+  /** @type {WorldEnv} */
   const env = { AGENT_WORKER: agent, INSTANCE_AI_TOKEN: TOKEN, STORE: recordingStore(log), STORE_LOCATION: "wnam" };
   const decision = await wokenRun(env, "scratch");
   assert.equal(decision.resume, "INSTANCE_AI_CREDENTIAL_NOT_ON_RECORD", "the look-up reached the room and found no row");
@@ -85,6 +86,7 @@ test("G83 (K4746, K4747; R18, R28): with STORE_LOCATION the credential look at t
 test("G83 (K4746, K4747; R18, R28): with STORE_GENERATION the room is named bio~g2 and the object is still recognised as scratch", async () => {
   /** @type {StoreCall[]} */
   const log = [];
+  /** @type {WorldEnv} */
   const env = { AGENT_WORKER: agentWorker(), INSTANCE_AI_TOKEN: TOKEN, STORE: recordingStore(log), STORE_GENERATION: "2" };
   const decision = await wokenRun(env, "scratch~g2");
   assert.notEqual(decision.resume, "NAMESPACE_UNDETERMINED", "the object's id is the generation's id, so its namespace is known");
@@ -96,6 +98,7 @@ test("G83 (K4746, K4747; R18, R28): with STORE_GENERATION the room is named bio~
 test("G83 (K4746, K4747; R18, R28): with neither binding the calls are exactly as before: the bio room by its plain name, one argument to get", async () => {
   /** @type {StoreCall[]} */
   const log = [];
+  /** @type {WorldEnv} */
   const env = { AGENT_WORKER: agentWorker(), INSTANCE_AI_TOKEN: TOKEN, STORE: recordingStore(log) };
   const decision = await wokenRun(env, "scratch");
   assert.equal(decision.resume, "INSTANCE_AI_CREDENTIAL_NOT_ON_RECORD");

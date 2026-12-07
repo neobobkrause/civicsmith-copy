@@ -85,7 +85,8 @@ test("R11: the tick's order — absent or invisible {found: false} alike; R5 wit
 
 test("R12: one transaction — entries appended as the run's machine rows (a refused one returned), figures added, lease extended, state replaced, ticks up; an exhausted bound ends the run", async () => {
   const w = await runWorld();
-  const r = await tick(w, { log: [E.absent, { ...E.absent, state: "MAYBE" }, E.present], consume: { fetches: 1, runtime: 0 },
+  /* the second entry is `E.absent` written out with a state the log does not know */
+  const r = await tick(w, { log: [E.absent, { level: "document", subject: "https://example.org/a", state: "MAYBE", detail: "none there" }, E.present], consume: { fetches: 1, runtime: 0 },
                             state: { page: 2 }, leaseMs: 120000 });
   assert.ok("refused" in r);
   assert.equal(r.ticked, true);

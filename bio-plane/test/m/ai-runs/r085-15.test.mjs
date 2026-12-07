@@ -4,7 +4,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, OPEN, INQ, PROJ } from "./world.mjs";
 import { STANDARD_BASIS } from "../../../src/run-rules/index.mjs";
-/** @import { World, WorldBody } from "./world.mjs" */
+/** @import { World } from "./world.mjs" */
+/** @import { OpenArgs } from "../../../src/ai-runs/index.mjs" */
 
 const INFO = "INFO-2026-0003", INFO2 = "INFO-2026-0004", HIDDEN = "PROJ-2026-0009", INQ2 = "INQ-2026-0002";
 
@@ -81,7 +82,7 @@ test("R86: a run over a question in a project takes the project's bar — none-r
   w.project(HIDDEN, "ann");
   w.cites(PROJ, INQ); w.cites(INQ, PROJ);
   w.cites(HIDDEN, INQ2); w.cites(INQ2, HIDDEN);
-  /** @param {string} run @param {WorldBody} o @param {string} [viewer] */
+  /** @param {string} run @param {OpenArgs} o @param {string} [viewer] */
   const bar = async (run, o, viewer = "member:bob") => {
     await w.runs.open(OPEN({ run, ...o }));
     const session = (await w.runs.read({ run, viewer })).session;

@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { world, OPEN, INQ, ORG, sha, agentWorker, SIGNIN_TOKEN } from "./world.mjs";
-/** @import { World, AgentWorker, AgentRunAccount } from "./world.mjs" */
+/** @import { World, AgentWorker, AgentRunAccount, GroupOptions } from "./world.mjs" */
 
 /**
  * `credentials`' account delegates (its R72), by name.
@@ -36,7 +36,11 @@ const at = (s) => Date.parse(`2026-07-01T${s}Z`);
 async function wakeWorld(aw, { account = "apikey", suggestions = false } = {}) {
   const w = world({ env: { AGENT_WORKER: aw, INSTANCE_AI_TOKEN: TOKEN, STORE: { idFromName: /** @param {string} n */ (n) => `id:${n}` },
                            AI_RUN_DISPATCH_WAIT_MS: "50" } });
-  await w.group("ann", account === "apikey" ? {} : { noAccount: ["ann"] });
+  /** @type {GroupOptions} ann connects her own account */
+  const ownAccount = {};
+  /** @type {GroupOptions} ann connects none of her own */
+  const noAccount = { noAccount: ["ann"] };
+  await w.group("ann", account === "apikey" ? ownAccount : noAccount);
   if (account === "group") {
     assert.equal((await w.aiAccounts.groupKeySet({ key: "group-key-secret", by: "admin" })).ok, true);
     assert.equal(w.aiAccounts.groupKeySwitch({ on: true, by: "admin" }).ok, true);
