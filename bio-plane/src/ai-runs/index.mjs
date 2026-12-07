@@ -50,7 +50,7 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
 /** @import { JsonValue, JsonList, JsonRecord, Hid, MintExhausted } from "../record-core/index.mjs" */
 /** @import { Membership, SqlValue } from "../membership/index.mjs" */
 /** @import { StoreBinding } from "../store-place.mjs" */
-/** @import { Manifest, ManifestBundle, RerunAnswer, WorkProduct } from "../bias/index.mjs" */
+/** @import { ManifestBundle, RerunAnswer } from "../bias/index.mjs" */
 /** @import { MigratedSurfacing } from "../inquiry/index.mjs" */
 /** @import { StepContext, Obj as PromotionPackage } from "../promotion/index.mjs" */
 /** @import { Refusal as ObservationRefusal } from "../observation-log/vocabulary.mjs" */
@@ -994,6 +994,7 @@ export class AiRuns {
      segment accepts, pushes it out. A run that heartbeats lives; a run whose segment died is dead within the lease and is
      reaped (bound `lease`), so it reads ended within minutes, never "working" for an hour. `AI_RUN_LEASE_MS` in the
      environment overrides it. */
+  /** @type {number} */
   static AI_RUN_LEASE_MS = 600000;
   /** @returns {number} */
   #leaseMs() {
@@ -1026,7 +1027,9 @@ export class AiRuns {
      cannot replay its log whole through this op. No cursor is minted here —
      REC-55's declined-second-copy rule — and the honest bound is published
      instead of the complete answer being promised. */
+  /** @type {number} */
   static AI_RUN_LOG_LIMIT_DEFAULT = 200;
+  /** @type {number} */
   static AI_RUN_LOG_LIMIT_MAX = 5000;
 
   /* REC-69 — THE CONTEXT-KEYED RUN LIST'S PAIR, AND NEITHER FIGURE IS NEW.
@@ -1046,7 +1049,9 @@ export class AiRuns {
    * caller cut at the CEILING has no way past it. No cursor is minted (REC-55's
    * declined-second-copy rule); the honest bound is published instead of the
    * complete answer being promised. */
+  /** @type {number} */
   static AI_RUNS_LIMIT_DEFAULT = 200;
+  /** @type {number} */
   static AI_RUNS_LIMIT_MAX = 1000;
 
   /** @param {number} ms @returns {string} */
@@ -2083,6 +2088,7 @@ export class AiRuns {
    *  step's place (its first question she sees, or its project), with a system step of its own whose work names hers
    *  (J5 (9)). A refusal of one is answered for it and the others open; each run's limits end it alone (R14), setting
    *  only its own step aside (R73). Answers `{ok, estimate, runs: [{step, run?, system_step?, refusal?}]}`. */
+  /** @type {number} */
   static OPEN_MANY_MAX = 50;
   /** @param {OpenManyArgs} [args] @returns {Promise<OpenManyAnswer>} */
   async openMany({ steps = null, mode = null, owner = null, bounds = null, skillVersion = null, label = null,
@@ -2622,6 +2628,7 @@ export class AiRuns {
      so the wake re-arms and the next tick takes the next batch — the
      connection-derive sweep's progressive drain, and the reason that consumer
      can be bounded without dropping anything. */
+  /** @type {number} */
   static AI_RUN_WAKE_TICK_BATCH = 25;
 
   /** THE SUSPENDED RUNS TO HOLD: still running, and the daemon still owes them
@@ -2821,6 +2828,7 @@ export class AiRuns {
 
   /* R82 (R085-7; WALK-085 F2): the dispatch waits only for `agent-worker` to ACCEPT the segment (its R91 answers 202 at
      once), so ten seconds; the segment then runs on whether or not this call is still connected. */
+  /** @type {number} */
   static AI_RUN_DISPATCH_WAIT_MS = 10_000;
   /** @returns {number} */
   #aiRunDispatchWaitMs() {
