@@ -7,7 +7,7 @@ import { CASE_DISCLOSURE_CHECKS } from "../../../src/case-disclosures/index.mjs"
 
 test("R1, R2, R6, R22 the gateRefusal fixture: the four pre-flight gate refusals are the real ones, each with its check and translation from the module's table, the document and the photo named where the gate names them", () => {
   const g = gateRefusal();
-  const codes = ["DOCUMENT_COPY_PENDING", "PHOTO_UNCHECKED", "CO_ATTESTATION_UNACKNOWLEDGED", "TENSION_NOT_DISCLOSED"];
+  const codes = /** @type {const} */ (["DOCUMENT_COPY_PENDING", "PHOTO_UNCHECKED", "CO_ATTESTATION_UNACKNOWLEDGED", "TENSION_NOT_DISCLOSED"]);
   for (const code of codes) {
     const r = g[code];
     assert.equal(r.ok, false, code);

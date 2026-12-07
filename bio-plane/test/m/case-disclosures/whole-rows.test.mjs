@@ -10,7 +10,10 @@ import { materialHeld } from "../../../src/case-disclosures/index.mjs";
 const BIG = "INFO-2026-0006-big", Q = "INQ-2026-0001-q";
 const MIB = 1024 * 1024;
 const PARTS = [{ name: "p0", bytes: 8 * MIB }, { name: "p1", bytes: 8 * MIB }, { name: "p2", bytes: 4 * MIB + 17 }];
+/** A test world. @typedef {ReturnType<typeof world>} World */
+/** A capture held in parts. @typedef {ReturnType<typeof multipart>} Multipart */
 
+/** @param {string} label */
 function multipart(label) {
   const held = PARTS.map((p, i) => ({ file: `snapshots/${label}.part${String(i).padStart(3, "0")}`, sha256: sha(`${label}:${p.name}`), bytes: p.bytes }));
   const whole = sha(`${label}:whole`);
@@ -20,6 +23,7 @@ function multipart(label) {
     origin: { kind: "named_request" }, parts: held };
   return { whole, held, doc };
 }
+/** @param {World} w @param {string} id @param {Multipart} m */
 function promoteMultipart(w, id, m) {
   const r = w.promotion.promote({ bundleId: id, base: null, snapKey: `mp-${m.whole.slice(0, 8)}`, author: V("alice"),
     meta: { object_type: "information" },
@@ -30,6 +34,7 @@ function promoteMultipart(w, id, m) {
                ...m.held.map((p) => ({ sha256: p.sha256, path: p.file, encoding: "binary", bytes: p.bytes }))] });
   if (!r.ok) throw new Error(`fixture multipart refused: ${JSON.stringify(r).slice(0, 400)}`);
 }
+/** @param {string} label */
 function setup(label) {
   const w = world(); for (const m of ["alice", "bo"]) w.member(m);
   const m = multipart(label);
@@ -37,6 +42,7 @@ function setup(label) {
   w.indexText(m.whole, BIG);                                   /* the reading is keyed by the whole (extraction R81) */
   return { w, m };
 }
+/** @param {World} w @param {string[]} members */
 const judged = (w, members) => w.cd.materialsJudged(w.prepared(members), w.roles(members), V("alice"));
 
 test("R34: a load-bearing finding on a document held in parts is not refused RELIED_ON_NOT_PRESENTABLE: its bytes are held through its parts, and the whole is the one material", () => {
@@ -46,7 +52,9 @@ test("R34: a load-bearing finding on a document held in parts is not refused REL
     const r = judged(w, [Q]);
     assert.deepEqual(r.refusals.filter((x) => x.code === "RELIED_ON_NOT_PRESENTABLE"), [], label);
     assert.deepEqual(r.materials.map((x) => [x.ref, x.sha]), [[BIG, m.whole]], `${label}: the parts are no materials of their own`);
-    assert.deepEqual(r.materials[0].held, { bytes: true, text: true, text_sha: r.materials[0].held.text_sha, whole: true, missing: [] });
+    const m0 = r.materials[0];
+    assert.ok(m0, label);
+    assert.deepEqual(m0.held, { bytes: true, text: true, text_sha: m0.held.text_sha, whole: true, missing: [] });
   }
 });
 
@@ -63,16 +71,19 @@ test("R34: the same through a content leg on the whole", () => {
 test("R34 (control): a part gone from the bundle, or a whole whose parts are not named, is still not held (fail closed)", () => {
   const { w, m } = setup("gone");
   w.finding(Q, [{ target: BIG }]);
-  w.st.sql.exec(`DELETE FROM files WHERE bundle_id = ? AND path = ?`, BIG, m.held[1].file);
+  w.st.sql.exec(`DELETE FROM files WHERE bundle_id = ? AND path = ?`, BIG, m.held[1]?.file);
   const r = judged(w, [Q]);
   const refusal = r.refusals.find((x) => x.code === "RELIED_ON_NOT_PRESENTABLE");
   assert.ok(refusal, JSON.stringify(r.refusals).slice(0, 300));
-  assert.deepEqual(refusal.not_presentable[0].materials.map((x) => [x.sha, x.missing]), [[m.whole, ["bytes"]]]);
+  assert.deepEqual(refusal.not_presentable[0]?.materials.map((x) => [x.sha, x.missing]), [[m.whole, ["bytes"]]]);
   /* a single-capture document is read as it was: its file is the bytes */
   const w2 = world(); for (const x of ["alice", "bo"]) w2.member(x);
   const a = w2.doc("INFO-2026-0001-a"); w2.finding(Q, [{ target: "INFO-2026-0001-a" }]);
   assert.deepEqual(judged(w2, [Q]).materials.map((x) => [x.sha, x.held.bytes]), [[a, true]]);
-  assert.equal(materialHeld({ kind: "document", sha: a }, { one: () => null, readFile: () => null, unitsOf: () => null }).bytes, false);
+  /* the reads of a whole index this material never reaches (no index is held): each throws, as a member not given would */
+  assert.equal(materialHeld({ kind: "document", sha: a }, { one: () => null, readFile: () => null, unitsOf: () => null,
+    sha256: () => { throw new TypeError("sha256 is not asked"); },
+    extractedTextOf: () => { throw new TypeError("extractedTextOf is not asked"); } }).bytes, false);
 });
 
 test("R34: a leg naming the document with no content row reaches the whole alone: a part's row is a file of it, not a material", () => {
