@@ -4,6 +4,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { world, V, MACHINE } from "./fixture.mjs";
+/** @import { Inquiry } from "../../../src/inquiry/index.mjs" */
+/** @import { FrontValue, FrontList } from "../../../src/record-grammar/frontmatter.mjs" */
+
+/** Member `name` of a frontmatter value, as reading it answers; a missing value fails here, where reading it would throw.
+ *  @param {FrontValue | undefined} v @param {string} name @returns {FrontValue | undefined} */
+const at = (v, name) => {
+  if (v === null || v === undefined) assert.fail(`no value to read ${name} of`);
+  return typeof v === "object" && !Array.isArray(v) ? v[name] : undefined;
+};
+/** A frontmatter value read as a list; anything else fails here, where a list's method would throw on it.
+ *  @param {FrontValue | undefined} v @returns {FrontList} */
+const list = (v) => { if (!Array.isArray(v)) assert.fail(`not a list: ${JSON.stringify(v)}`); return v; };
 
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b", Q = "INQ-2026-0001-q";
 function setup(opts = {}) {
@@ -11,6 +23,7 @@ function setup(opts = {}) {
   w.inquiry(Q, { legs: [{ target: A }, { target: B }] });
   return w;
 }
+/** @param {{k: Inquiry}} w @param {object} [extra] */
 const g = (w, extra = {}) => w.k.ground({ target: Q, grounds: [{ ground: "g1", legs: [0] }, { ground: "g2", legs: [1] }],
                                           viewer: "admin", author: V("alice"), ...extra });
 
@@ -49,20 +62,20 @@ test("R28 a changed group is stamped with this member and now; an unchanged one 
   const first = g(w, { grounds: [{ ground: "g1", legs: [0], asserted_by: "member:mallory", at: "1999-01-01T00:00:00Z" }, { ground: "g2", legs: [1] }] });
   assert.equal(first.ok, true, JSON.stringify(first).slice(0, 300)); assert.equal(first.act, "authored");
   const fm1 = w.fm(Q);
-  assert.deepEqual(fm1.grounds.map((r) => [r.ground, r.asserted_by, r.at]),
+  assert.deepEqual(list(at(fm1, "grounds")).map((r) => [at(r, "ground"), at(r, "asserted_by"), at(r, "at")]),
     [["g1", V("alice"), "2026-09-28T01:00:00Z"], ["g2", V("alice"), "2026-09-28T01:00:00Z"]]);
-  assert.deepEqual(fm1.basis.map((l) => l.ground), ["g1", "g2"]);
-  assert.equal(fm1.current_state, "open", "the state does not move");
+  assert.deepEqual(list(at(fm1, "basis")).map((l) => at(l, "ground")), ["g1", "g2"]);
+  assert.equal(at(fm1, "current_state"), "open", "the state does not move");
   w.clock.now = "2026-09-28T02:00:00Z";
   const second = w.k.ground({ target: Q, reason: "g2 needs a statement", viewer: "admin", author: V("bob"),
     grounds: [{ ground: "g1", legs: [0] }, { ground: "g2", legs: [1], statement: "enough alone" }] });
   assert.equal(second.act, "restructured");
-  assert.deepEqual(w.fm(Q).grounds.map((r) => [r.ground, r.asserted_by, r.at]),
+  assert.deepEqual(list(at(w.fm(Q), "grounds")).map((r) => [at(r, "ground"), at(r, "asserted_by"), at(r, "at")]),
     [["g1", V("alice"), "2026-09-28T01:00:00Z"], ["g2", V("bob"), "2026-09-28T02:00:00Z"]], "byte for byte the carried stamp");
   /* emptying the partition is a restructure, and the document holds the answer "no ground" (R85), no leg labelled */
   const removed = w.k.ground({ target: Q, grounds: [], reason: "back to weakest", viewer: "admin", author: V("bob") });
   assert.equal(removed.ok, true); assert.equal(removed.grouped, false);
-  assert.deepEqual(w.fm(Q).grounds, []); assert.ok(w.fm(Q).basis.every((l) => l.ground === undefined));
+  assert.deepEqual(at(w.fm(Q), "grounds"), []); assert.ok(list(at(w.fm(Q), "basis")).every((l) => at(l, "ground") === undefined));
   assert.match(w.text(Q), /\| Restructured \| member:bob\nTrigger: op=inquiryground on INQ-2026-0001-q\nChanges: no ground; 2 leg\(s\) read as necessary/);
 });
 
