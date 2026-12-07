@@ -30,6 +30,14 @@ import { DatabaseSync } from "node:sqlite";
 /** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
 /** @import { Conformance } from "../../../src/conformance/index.mjs" */
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+/** @import { Membership } from "../../../src/membership/index.mjs" */
+/** @import { Actions } from "../../../src/actions/index.mjs" */
+/** @import { ActionRecords } from "../../../src/action-records/index.mjs" */
+/** @import { LocalFacts } from "../../../src/local-facts/index.mjs" */
+/** @import { Steps, Promotion } from "../../../src/steps/index.mjs" */
+/** @import { Standards } from "../../../src/standards/index.mjs" */
+/** @import { ActionClocks } from "../../../src/action-clocks/index.mjs" */
 
 /** The value, which the fixture expects present: a missing one fails here, as reading through it would.
  *  @template T @param {T | null | undefined} v @returns {T} */
@@ -159,7 +167,30 @@ export function determinations(viewers = [ALICE]) {
   return { ...f, project };
 }
 
-/** @param {WorldOptions} [options] */
+/**
+ * The world `world` builds: the storage, the real modules over it, the instance clock (`clock.ms`, which a test moves),
+ * and helpers that promote actions and documents and read them back.
+ * @typedef {Object} World
+ * @property {TestStorage} st
+ * @property {{storage: TestStorage}} host
+ * @property {RecordCore} record
+ * @property {Membership} membership
+ * @property {Promotion} promotion
+ * @property {Actions} actions
+ * @property {LocalFacts} localFacts
+ * @property {ActionClocks} c
+ * @property {{ms: number}} clock
+ * @property {Steps} steps
+ * @property {() => ActionRecords} records
+ * @property {() => Standards} standards
+ * @property {(q: string, ...x: unknown[]) => StoredRow[]} rows
+ * @property {(id: string) => string | null} text
+ * @property {(id: string) => FrontMap | null} fm
+ * @property {(id: string, text: string, options?: PromoteOptions) => PromoteAnswer} promote
+ * @property {(id: string, lines?: string[], opts?: ActionMdOptions & PromoteOptions) => PromoteAnswer} action
+ * @property {(id: string) => PromoteAnswer} doc
+ */
+/** @param {WorldOptions} [options] @returns {World} */
 export function world({ profiles = ["test-port-ellery"], override = null, conformance = null } = {}) {
   /** @type {{readonly [id: string]: Profile}} */
   const over = override && typeof override === "object" ? override : {};
@@ -228,6 +259,7 @@ export function world({ profiles = ["test-port-ellery"], override = null, confor
   const c = actionClocksOf(host, { record, membership, promotion, actions, conformance: conformanceSeam, localFacts, steps, combine: combineOver,
                                    now: () => clock.ms });
   let n = 0;
+  /** @type {World} */
   const w = {
     st, host, record, membership, promotion, actions, localFacts, c, clock, steps,
     /** `action-records` on this host, the one instance `actions` creates and holds (its `records`; action-records R15),

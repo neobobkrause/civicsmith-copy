@@ -79,7 +79,8 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { Membership } from "../membership/index.mjs" */
 /** @import { Standards } from "../standards/index.mjs" */
 /** @import { LocalFacts, ViewAnswer } from "../local-facts/index.mjs" */
-/** @import { Steps, StepsHost, ByWhen, HeldWaitOn, WaitOn } from "../steps/index.mjs" */
+/** @import { Steps, StepsHost, ByWhen, HeldWaitOn, WaitOn, Promotion } from "../steps/index.mjs" */
+/** @import { Actions } from "../actions/index.mjs" */
 /** @import { Duties, DutiesHost } from "../duties/index.mjs" */
 /** @import { FrontMap, FrontValue } from "../record-grammar/frontmatter.mjs" */
 /** @import { View, Deadline } from "../../../jurisdictions/types.mjs" */
@@ -95,14 +96,14 @@ import { word, localize } from "../setup-words/index.mjs";
  */
 /**
  * K61: what `actionClocksOf` is handed beside the host (each reached through its factory on the same host unless
- * given; a test passes its own). `promotion`, `actions` and `conformance` are those modules' instances, whose kinds
- * their interface files do not state; any other object is read as one (the getters below).
+ * given; a test passes its own). `promotion` and `actions` are those modules' instances, of the kinds they state;
+ * `conformance` is any object with conformance's `determinationRead` (the getter below).
  * @typedef {Object} ActionClocksDeps
  * @property {ActionClocksStorage} [storage]
  * @property {RecordCore} [record]
  * @property {Membership} [membership]
- * @property {{readonly promote: Function} | null} [promotion]
- * @property {object | null} [actions]
+ * @property {Promotion | null} [promotion]
+ * @property {Actions | null} [actions]
  * @property {{readonly determinationRead?: unknown} | null} [conformance]
  * @property {LocalFacts | null} [localFacts]
  * @property {Standards | null} [standards]
@@ -229,8 +230,8 @@ export function venueOf(fm, view) {
   const none = (why) => ({ venue: null, venue_why: why });
   try {
     const o = actionOffices(fm, view)[0];
-    if (o && typeof o.role === "string") return { venue: { kind: "office", role: o.role, body: o.body ?? null } };
-    if (o && typeof o.venue === "string") {
+    if (o && "role" in o && typeof o.role === "string") return { venue: { kind: "office", role: o.role, body: o.body ?? null } };
+    if (o && "venue" in o && typeof o.venue === "string") {
       const k = (view && Array.isArray(view.action_kinds) ? view.action_kinds : []).find((x) => x && x.kind === o.venue);
       const name = k && k.venue && typeof k.venue.name === "string" ? k.venue.name : null;
       return { venue: { kind: "venue", action_kind: o.venue, name } };
@@ -433,15 +434,15 @@ export function reminderRefused(arm, detail, extra = null) {
 }
 
 export class ActionClocks {
-  /** @type {{host: ActionClocksHost, promotion: {readonly promote: Function} | null, actions: object | null,
+  /** @type {{host: ActionClocksHost, promotion: Promotion | null, actions: Actions | null,
    *          conformance: {readonly determinationRead?: unknown} | false | undefined, localFacts: LocalFacts | false | undefined,
    *          standards: Standards | false | undefined, steps: Steps | false | undefined, duties: Duties | false | undefined}} */
   #deps;
 
   /** @param {ActionClocksArgs} args the host, its storage, record and membership, and the deps a caller hands (K61) */
   constructor({ storage, record, membership, promotion = null, actions = null, conformance = null, localFacts = null,
-                standards = null, steps = null, duties = null, combine: combineProfiles = combine, host = null, now = null,
-                env = null } = {}) {
+                standards = null, steps = null, duties = null, combine: combineProfiles = combine, host, now = null,
+                env = null }) {
     this.sql = storage.sql;
     this.combine = typeof combineProfiles === "function" ? combineProfiles : combine;
     this.record = record;
@@ -477,7 +478,7 @@ export class ActionClocks {
      where it cannot be created, and a standard a deadline names then reads undetermined. */
   get standards() {
     if (this.#deps.standards === undefined || this.#deps.standards === null) {
-      try { this.#deps.standards = standardsOf(this.#deps.host); } catch { this.#deps.standards = false; }
+      try { this.#deps.standards = standardsOf(this.#deps.host, undefined); } catch { this.#deps.standards = false; }
     }
     return this.#deps.standards || null;
   }
@@ -1550,7 +1551,9 @@ export class ActionClocks {
       /** @type {FrontMap | null} */
       let check = null;
       try { check = text ? parseFrontmatter(text).data : null; } catch { check = null; }
-      if (!text || !check || !Array.isArray(check.clock) || check.clock.length !== ord + 1 || check.clock[ord].date !== e.date)
+      const added = check && Array.isArray(check.clock) ? check.clock[ord] : undefined;
+      if (!text || !check || !Array.isArray(check.clock) || check.clock.length !== ord + 1 || !added || typeof added !== "object"
+          || Array.isArray(added) || added.date !== e.date)
         return { ok: false, reason: "UNSPLICEABLE_CLOCK", target: id,
                  detail: localize("action-clocks.index.this_actions_clock_block_is_not", "this action's clock block is not in a shape this grammar can extend in place; appending never rewrites the rest of the document, so nothing was written.") };
       text = setScalar(text, "last_updated", `"${when}"`);
@@ -1813,9 +1816,20 @@ function basisWords(b) {
 }
 
 /* The reads and acts answer their catalogue-backed refusals with code, check and translation. */
-for (const m of ["pendingClocks", "clockPropose", "reminderSet", "reminderAnswer", "clockAdopt", "clockState"]) {
-  const fn = ActionClocks.prototype[m];
-  ActionClocks.prototype[m] = function (...a) { return withRow(fn.apply(this, a)); };
+{
+  const proto = ActionClocks.prototype;
+  const pendingClocks = proto.pendingClocks;
+  proto.pendingClocks = function (args) { return withRow(pendingClocks.call(this, args)); };
+  const clockPropose = proto.clockPropose;
+  proto.clockPropose = function (args) { return withRow(clockPropose.call(this, args)); };
+  const reminderSet = proto.reminderSet;
+  proto.reminderSet = function (args) { return withRow(reminderSet.call(this, args)); };
+  const reminderAnswer = proto.reminderAnswer;
+  proto.reminderAnswer = function (args) { return withRow(reminderAnswer.call(this, args)); };
+  const clockAdopt = proto.clockAdopt;
+  proto.clockAdopt = function (args) { return withRow(clockAdopt.call(this, args)); };
+  const clockState = proto.clockState;
+  proto.clockState = function (args) { return withRow(clockState.call(this, args)); };
 }
 
 /** @type {WeakMap<ActionClocksHost, ActionClocks>} */
@@ -1837,8 +1851,11 @@ export function actionClocksOf(host, deps) {
     a.migrate();
     void a.actions;   /* `actions` joins the host first, so its declarations and steps stand before this module's */
     /* R9 (plan T33 Rules (6)): each table declared with its classes (record-core R21), in the order they were before. */
-    for (const t of ["action_reminders", "action_clock_proposals"])
-      record.declareTable("action-clocks", [{ ...ACTION_CLOCKS_TABLE_CLASSES.find((x) => x.name === t) }]);
+    for (const t of ["action_reminders", "action_clock_proposals"]) {
+      const entry = ACTION_CLOCKS_TABLE_CLASSES.find((x) => x.name === t);
+      if (!entry) throw new Error(`action-clocks: no classes for table ${t}`);
+      record.declareTable("action-clocks", [{ ...entry }]);
+    }
     /* R16 (T45; steps R29): once, as steps' due holder, so a step whose date an action's clock entry holds is told once,
        as the entry. A host on which steps cannot be created holds none. */
     const st = a.steps;
@@ -1893,6 +1910,10 @@ export function actionClocksOps(m, url, body) {
 
 /* R25 (T51; K4168; op-declarations R80, op-grades R49): the ops this module serves that the screens send, declared by their owner beside
    the ops map: each row's class, weight and description are the op's existing rows', its fields are what the arm reads. */
+/** R25: an op this module declares beside its ops map: who may send it, whether it writes, its weight, its words and the fields its arm reads.
+ *  @typedef {{ readonly classes: readonly string[], readonly machineClasses?: readonly string[], readonly mutating: boolean, readonly weight: string,
+ *    readonly description: string, readonly fields: { readonly accepts: readonly string[], readonly requires: readonly (string | readonly string[])[] } }} OpDeclaration */
+/** @type {Readonly<{ reminderset: OpDeclaration, reminderanswer: OpDeclaration, clockadopt: OpDeclaration, remindersfor: OpDeclaration }>} */
 export const DECLARED_OPS = Object.freeze({
   reminderset: { classes: ["admin","member","probe"], mutating: true, weight: "caller-owned", description: localize("action-clocks.declared.reminderset", "a member asks to be reminded of a dated clock entry on a day, or changes or removes their own reminder (action-clocks R4)"),
     fields: { accepts: ["target","entry","on","from"], requires: ["target","entry",["on","from"]] } },

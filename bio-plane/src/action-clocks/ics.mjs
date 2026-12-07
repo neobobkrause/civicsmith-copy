@@ -59,6 +59,7 @@ const compactDay = (day) => day.replace(/-/g, "");
 /** @param {string} day @returns {string} */
 function nextDay(day) {
   const m = DAY_RE.exec(day);
+  if (!m) throw new TypeError(`not a day: ${day}`);
   const t = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) + 86400000;
   return new Date(t).toISOString().slice(0, 10);
 }
@@ -71,7 +72,11 @@ function offsetMinutes(t, zone) {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit",
     day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(t));
   /** @param {string} k @returns {number} */
-  const g = (k) => Number(parts.find((x) => x.type === k).value);
+  const g = (k) => {
+    const part = parts.find((x) => x.type === k);
+    if (!part) throw new TypeError(`no ${k} in the formatted instant`);
+    return Number(part.value);
+  };
   const wall = Date.UTC(g("year"), g("month") - 1, g("day"), g("hour") % 24, g("minute"), g("second"));
   return Math.round((wall - Math.floor(t / 1000) * 1000) / 60000);
 }

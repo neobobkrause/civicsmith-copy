@@ -516,7 +516,9 @@ export function traceLine(c) {
   }
   if (t.closures) parts.push(word("action-clocks.counted_closure_list", { closures: String(t.closures) }));
   if (Array.isArray(t.skipped) && t.skipped.length) parts.push(word("action-clocks.closed_day_skipped", { skipped: String(t.skipped.length), plural: t.skipped.length === 1 ? "" : "s" }));
-  if (Array.isArray(t.roll) && t.roll.length) parts.push(word("action-clocks.rolled", { roll: String(t.roll[0].from), roll_2: String(t.roll[t.roll.length - 1].to) }));
+  const firstRoll = Array.isArray(t.roll) ? t.roll[0] : undefined;
+  const lastRoll = Array.isArray(t.roll) ? t.roll[t.roll.length - 1] : undefined;
+  if (firstRoll && lastRoll) parts.push(word("action-clocks.rolled", { roll: String(firstRoll.from), roll_2: String(lastRoll.to) }));
   if (t.receipt) parts.push(localize("action-clocks.count.received_to_rule", "received {to} ({rule})", { to: String(t.receipt.to), rule: String(t.receipt.rule) }));
   if (Array.isArray(c.candidates)) parts.push(word("action-clocks.uncertain_between_earliest", { candidates: String(c.candidates.join(localize("action-clocks.count.and_between_candidates", " and "))) }));
   if (c.calendar && c.calendar.status) parts.push(localize("action-clocks.count.calendar_status", "calendar {status}", { status: String(c.calendar.status) }));
