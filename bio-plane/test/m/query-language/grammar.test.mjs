@@ -6,9 +6,11 @@ import { CONTENT_EXTENT_KINDS } from "../../../src/content/index.mjs";
 import { STEP_KINDS, CHAIN_KIND_MIXED, MACHINE_READ_KINDS as TEXT_CHAIN_MACHINE_READ_KINDS } from "../../../src/textchain.mjs";
 import { normalizeType } from "../../../src/record-grammar/types.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
+/** @import { CompileArgs } from "../../../src/query.mjs" */
 
 const V = "class:member";
 const UNDETERMINED = "undetermined";
+/** @template T @param {ReadonlyArray<T>} a @returns {T[]} */
 const sorted = (a) => [...a].sort();
 
 /* A small corpus over which every operator of R1 has a distinguishable answer. */
@@ -27,6 +29,7 @@ function corpus() {
 test("R1 the grammar: implicit AND/OR, capital operators, negation, parentheses, phrases, prefixes, fields, comparisons, ranges, presence, fm:, text:, sort:", () => {
   const w = corpus();
   /* A date is a local day in the caller's zone (R27); here UTC, so the days read as the column's. */
+  /** @param {string} q @param {CompileArgs} [o] */
   const ids = (q, o = {}) => sorted(w.ids({ q, viewer: V, zone: "UTC", ...o }));
   assert.deepEqual(ids("water main"), ["A"], "bare words join by AND");
   assert.deepEqual(ids("water main", { implicitOp: "or" }), ["A", "B"], "implicitOp or joins them by OR");
@@ -80,7 +83,7 @@ test("R2 an unknown field is free text with a warning; an unknown has: or sort: 
   assert.deepEqual(w.ids({ q: "sewer:fund", viewer: V }), ["C"]);
   const h = compile({ q: "has:nope water", viewer: V });
   assert.ok(h.warnings.includes('has: unknown field "nope"'));
-  assert.deepEqual(h.ast.op, "text", "the has: term is dropped, the rest stands");
+  assert.deepEqual(h.ast?.op, "text", "the has: term is dropped, the rest stands");
   const s = compile({ q: "sort:nope water", viewer: V });
   assert.ok(s.warnings.includes('sort: unknown field "nope"'));
   assert.equal(s.sort.field, "relevance");
@@ -96,6 +99,7 @@ test("R3 FIELDS is the projection's vocabulary; free-text fields match, the rest
   w.bundle("A", { type: normalizeType("problem"), title: "Main street water", locator: "https://x.example/doc/7",
                   authority: "Clerk of the council", criticality: "high", group_id: "g1" });
   w.bundle("B", { type: "information", title: "other" });
+  /** @param {string} q */
   const ids = (q) => sorted(w.ids({ q, viewer: V }));
   assert.deepEqual(ids("title:water"), ["A"], "a column-scoped match, not equality on the whole title");
   assert.deepEqual(ids("locator:doc"), ["A"]);
@@ -107,14 +111,16 @@ test("R3 FIELDS is the projection's vocabulary; free-text fields match, the rest
   assert.deepEqual(ids("type:problem"), ["A"]);
   assert.deepEqual(ids(`type:${normalizeType("problem")}`), ["A"]);
   const p = compile({ q: "id:A title:x", viewer: V });
-  assert.equal(p.ast.kids[0].op, "meta");
-  assert.equal(p.ast.kids[1].op, "text");
+  assert.equal(p.ast?.kids?.[0]?.op, "meta");
+  assert.equal(p.ast?.kids?.[1]?.op, "text");
 });
 
 test("R4 capture: and connection: are two fields over two columns, each marked cached, never one strength", () => {
-  assert.notEqual(FIELDS.capture.col, FIELDS.connection.col);
+  const capture = FIELDS.capture, connection = FIELDS.connection;
+  assert.ok(capture !== undefined && connection !== undefined);
+  assert.notEqual(capture.col, connection.col);
   assert.equal(FIELDS.strength, undefined);
-  assert.ok(FIELDS.capture.asOf && FIELDS.connection.asOf);
+  assert.ok(capture.asOf && connection.asOf);
   const w = world();
   w.bundle("Q1", { type: "inquiry", inquiry_capture_strength: "A", inquiry_connection_strength: "C" });
   w.bundle("Q2", { type: "inquiry", inquiry_capture_strength: "C", inquiry_connection_strength: "A" });
@@ -122,7 +128,7 @@ test("R4 capture: and connection: are two fields over two columns, each marked c
   assert.deepEqual(w.ids({ q: "connection:a", viewer: V }), ["Q2"]);
   assert.deepEqual(sorted(w.ids({ q: "capture:<=B", viewer: V })), ["Q1"]);
   const p = compile({ q: "capture:A connection:A", viewer: V });
-  assert.deepEqual(Object.keys(p.cached).sort(), [FIELDS.capture.col, FIELDS.connection.col].sort());
+  assert.deepEqual(Object.keys(p.cached).sort(), [capture.col, connection.col].sort());
 });
 
 function legCorpus() {
@@ -139,6 +145,7 @@ function legCorpus() {
 
 test("R5 meaning selectors: bare words from record-grammar, qualified sub-fields, comparisons; every bad spelling dropped with a warning", () => {
   const w = legCorpus();
+  /** @param {string} q */
   const ids = (q) => sorted(w.ids({ q, viewer: V }));
   assert.deepEqual(ids("leg:hunch"), ["Q1"], "a bare vocabulary word finds its column");
   assert.deepEqual(ids("leg:role=cuts_against"), ["Q2"]);
@@ -147,6 +154,7 @@ test("R5 meaning selectors: bare words from record-grammar, qualified sub-fields
   assert.deepEqual(ids("leg:<=B"), ["Q1"], "a comparison on the bare field");
   assert.deepEqual(ids("resolves:>=B"), ["Q1"]);
   assert.deepEqual(ids("concerns:ENT-1"), ["Q1"]);
+  /** @type {Record<string, RegExp>} */
   const drops = {
     "leg:capture": /leg: "capture" is both .* say leg:.*=capture or leg:.*=capture/,
     "leg:bogus=x": /leg: unknown sub-field "bogus"; known: /,
@@ -169,18 +177,21 @@ test("R5 meaning selectors: bare words from record-grammar, qualified sub-fields
         const p = compile({ q: `${arm}:${word}`, viewer: V });
         const claimed = Object.entries(m.sub).filter(([, x]) => (x.vocab || []).map(String).map((y) => y.toLowerCase())
           .includes(String(word).toLowerCase())).length;
-        if (claimed === 1) assert.equal(p.ast.field, sub, `${arm}:${word}`);
+        if (claimed === 1) assert.equal(p.ast?.field, sub, `${arm}:${word}`);
         else assert.equal(p.ast, null, `${arm}:${word} is ambiguous and dropped`);
       }
 });
 
 test("R6 the content: arm's sub-fields over the content table, and passage: over the indexed text", () => {
-  assert.deepEqual(MEANING.content.sub.kind.vocab, Object.keys(CONTENT_EXTENT_KINDS));
-  assert.ok(MEANING.content.sub.kind.vocab.includes("envelope"), "the content extent kinds, envelope included");
-  assert.ok(!MEANING.content.sub.kind.vocab.includes("dom"), "dom is not a word");
-  assert.deepEqual(MEANING.content.sub.chain.vocab, [...Object.keys(STEP_KINDS), CHAIN_KIND_MIXED]);
+  const kindWords = MEANING.content?.sub.kind?.vocab;
+  assert.deepEqual(kindWords, Object.keys(CONTENT_EXTENT_KINDS));
+  assert.ok(kindWords !== undefined);
+  assert.ok(kindWords.includes("envelope"), "the content extent kinds, envelope included");
+  assert.ok(!kindWords.includes("dom"), "dom is not a word");
+  assert.deepEqual(MEANING.content?.sub.chain?.vocab, [...Object.keys(STEP_KINDS), CHAIN_KIND_MIXED]);
   const w = world();
   for (const id of ["D1", "D2", "D3", "D4", "D5", "D6"]) w.bundle(id, { type: "information" });
+  /** @param {string} id @param {string} b @param {Readonly<Record<string, string | number | null>>} o */
   const row = (id, b, o) => w.insert("content", { content_id: id, capture_sha: "s", bundle_id: b, extent_kind: "pdf-page",
     extent: `{"p":"${id}"}`, ref: id, chain: "[]", derivation_cap: "B", minted_by: "ann", stale: 0, cited_as: "text",
     chain_kind: "layer", ...o });
@@ -191,6 +202,7 @@ test("R6 the content: arm's sub-fields over the content table, and passage: over
   row("c5", "D5", { chain_kind: "ai", derivation_cap: "A" });
   w.insert("inquiry_basis", { bundle_id: "D6", ord: 0, content_id: "c5" });
   w.insert("inquiry_basis_version_legs", { bundle_id: "D6", version: 1, ord: 0, content_id: "c4" });
+  /** @param {string} q */
   const ids = (q) => sorted(w.ids({ q, viewer: V }));
   assert.deepEqual(ids("content:envelope"), ["D1"]);
   assert.deepEqual(ids("content:kind=pdf-page"), ["D2", "D4", "D5"]);
@@ -210,12 +222,14 @@ test("R6 the content: arm's sub-fields over the content table, and passage: over
   assert.deepEqual(ids("content:layer"), [], "a kind no row holds");
   /* content R14, DEC-4: a machine reading also finds the units read in more than one way. */
   assert.equal(MACHINE_READ_KINDS, TEXT_CHAIN_MACHINE_READ_KINDS, "text-chain's list, re-exported (N104)");
-  assert.deepEqual(MACHINE_READ_KINDS, Object.keys(STEP_KINDS).filter((k) => STEP_KINDS[k].machine),
+  assert.deepEqual(MACHINE_READ_KINDS, Object.entries(STEP_KINDS).filter(([, s]) => s.machine).map(([k]) => k),
     "the step kinds text-chain marks machine readings (its R91), never a list of this module's");
   assert.ok(MACHINE_READ_KINDS.length >= 2);
   /* Every machine reading, whatever text-chain lists, also selects the mixed units; a kind that is not one does not. */
+  /** @type {Map<string, string[]>} */
+  const ownOf = new Map([["ocr", ["D1"]], ["ai", ["D5"]]]);
   for (const k of MACHINE_READ_KINDS) {
-    const own = { ocr: ["D1"], ai: ["D5"] }[k] || [];
+    const own = ownOf.get(k) || [];
     assert.deepEqual(ids(`content:chain=${k}`), sorted([...own, "D2"]), `content:chain=${k}`);
   }
   assert.deepEqual(ids("content:ocr"), ["D1", "D2"]);
@@ -246,6 +260,7 @@ test("R13 widenable only for an implicit conjunction of more than one atom; impl
 
 test("R13 the OR reading keeps a NOT atom a restriction (F-B10 c)", () => {
   const w = corpus();
+  /** @param {string} q */
   const or = (q) => sorted(w.ids({ q, viewer: V, implicitOp: "or" }));
   /* water is in A and B; main in A; budget in B; sewer in C; D holds none of them. */
   assert.deepEqual(or("water NOT main"), ["B"], "a negated word excludes in the wider reading");
@@ -265,6 +280,7 @@ test("R24 NEAR: proximity in free text, text: and passage:, capitals only, with 
   w.bundle("A", { body: "alpha one two three beta" });                 // three tokens between
   w.bundle("B", { body: "alpha " + "x ".repeat(20) + "beta" });         // 21 apart
   w.bundle("C", { body: "the water main gamma broke" });
+  /** @param {string} q */
   const ids = (q) => sorted(w.ids({ q, viewer: V }));
   assert.deepEqual(ids("NEAR(alpha beta)"), ["A"], "n is 10 when absent");
   assert.deepEqual(ids("NEAR(alpha beta, 2)"), [], "within n tokens");
@@ -299,15 +315,19 @@ test("R24 NEAR: proximity in free text, text: and passage:, capitals only, with 
   w.insert("capture_text", { capture_sha: "s1", bundle_id: "A", extent_kind: "pdf-page", extent: "{\"page\":1}",
                              ref: "p2", seq: 1, text: "culvert failed", chain_kind: "ocr" });
   const pr = w.run({ q: "passage:NEAR(culvert failed, 1)", viewer: V, rows: "passage" }, "meaning");
+  assert.ok(pr.rows !== null);
   assert.deepEqual(pr.rows.map((r) => r.ref), ["p2"]);
   assert.deepEqual(pr.plan.meaningArms.map((a) => a.arm), ["passage"]);
-  assert.deepEqual(w.run({ q: "passage:NEAR(culvert failed)", viewer: V, rows: "passage" }, "meaning").rows
-    .map((r) => r.ref), ["p1", "p2"]);
+  const prAll = w.run({ q: "passage:NEAR(culvert failed)", viewer: V, rows: "passage" }, "meaning").rows;
+  assert.ok(prAll !== null);
+  assert.deepEqual(prAll.map((r) => r.ref), ["p1", "p2"]);
   const fb = compile({ q: "passage:NEAR(culvert failed, x)", viewer: V, rows: "passage" });
   assert.deepEqual(fb.meaningArms.map((a) => a.arm), ["passage", "passage"], "its terms as passage: terms");
   /* R7: the terms and the distance move only in args. */
   const base = compile({ q: "NEAR(a b, 3)", viewer: V }).statements;
   const other = compile({ q: `NEAR("x'); DROP TABLE bundles; --" y*, 99)`, viewer: V }).statements;
-  for (const k of ["page", "count", "ids"]) assert.equal(base[k]().sql, other[k]().sql);
+  /** @type {Array<"page" | "count" | "ids">} */
+  const shapes = ["page", "count", "ids"];
+  for (const k of shapes) assert.equal(base[k]().sql, other[k]().sql);
   assert.ok(base.count().args.includes('NEAR("a" "b", 3)'));
 });
