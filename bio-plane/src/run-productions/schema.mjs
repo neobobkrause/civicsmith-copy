@@ -6,6 +6,9 @@
 
 import { sha256HexSync, canonicalJson } from "../record-grammar/index.mjs";
 
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+
+/** @type {string} */
 export const RUN_PRODUCTIONS_SCHEMA = `
 -- PL-3 / IS-4 / F10 -- THE REFUSED SUBMISSION, KEPT SO A VERBATIM RESUBMIT IS A
 -- STRUCTURAL NO-OP. F10 rules that the design says how the plane REFUSES and
@@ -202,6 +205,8 @@ CREATE INDEX IF NOT EXISTS run_pages_read_bundle ON run_pages_read(bundle_id);
 
 /** The declaration to record-core's purge (its R21, R46; R17): the proposals by their bundle, the refusals by their
  *  target. */
+/* Its kind is left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"): stated as the frozen
+   list it is, it would not stand in for record-core's `declarePurge` `tables` (stated a writable array), which only reads it. */
 export const RUN_PRODUCTIONS_TABLES = Object.freeze([
   "proposed_readings",
   { name: "suggest_refusals", keys: ["target"] },
@@ -215,19 +220,24 @@ export const RUN_PRODUCTIONS_TABLES = Object.freeze([
 const OWNED = new Set(["proposed_readings", "suggest_refusals", "proposed_connections", "proposal_acceptances",
                        "bearing_notes", "run_pages_read"]);
 
-/** Which of the legacy declarations this module now owns (the legacy store filters them out of its own list). */
+/** Which of the legacy declarations this module now owns (the legacy store filters them out of its own list).
+ *  @param {string | {readonly name?: unknown} | null | undefined} t a table's name, or its declaration
+ *  @returns {boolean} */
 export function runProductionsOwns(t) {
   const name = typeof t === "string" ? t : t && t.name;
-  return OWNED.has(name);
+  return typeof name === "string" && OWNED.has(name);
 }
 
-/** A passage proposal's name (R22): 'prp:' and the SHA-256 of its key, the run, the capture and the reference. */
+/** A passage proposal's name (R22): 'prp:' and the SHA-256 of its key, the run, the capture and the reference.
+ *  @type {(run: unknown, captureSha: unknown, ref: unknown) => string} each part read as its text */
 export const passageProposalId = (run, captureSha, ref) =>
   `prp:${sha256HexSync(canonicalJson(["passage", String(run), String(captureSha), String(ref)]))}`;
 
 /** The module's tables, created where absent. The statements are the schema text above, run one by one. A store whose
  *  `proposed_readings` predates T41-24 (no `id`; `earned` NOT NULL) is rebuilt once in the new shape, every row kept
- *  and named, since a NOT NULL cannot be dropped in place. */
+ *  and named, since a NOT NULL cannot be dropped in place.
+ *  @param {SqlHandle} sql the storage's SQL, whose tables these are
+ *  @returns {void} */
 export function migrateRunProductions(sql) {
   const cols = [...sql.exec(`PRAGMA table_info(proposed_readings)`)];
   if (cols.length && !cols.some((c) => c.name === "id")) {
