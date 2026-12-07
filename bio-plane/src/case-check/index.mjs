@@ -142,7 +142,7 @@ export { CASE_CHECK_SCHEMA, CASE_CHECK_TABLES } from "./schema.mjs";
 /** R3's answer. @typedef {{ok: true, items: HeldItem[]} | CaseCheckRefusal} HeldAnswer */
 /** The module's ops (K3). @typedef {{publishcheck: () => Promise<CheckAndHoldAnswer>, casecheck: () => CaseCheckAnswer}} CaseCheckOps */
 /** An op's body, the module's own door, read member by member.
- *  @typedef {{readonly [field: string]: unknown, readonly target?: unknown, readonly targets?: unknown, readonly caseId?: unknown,
+ *  @typedef {{readonly [field: string]: unknown, readonly viewer?: unknown, readonly author?: unknown, readonly target?: unknown, readonly targets?: unknown, readonly caseId?: unknown,
  *    readonly newCase?: unknown, readonly project?: unknown, readonly draft?: unknown, readonly case?: unknown,
  *    readonly edition?: unknown, readonly check?: unknown}} OpBody */
 
@@ -499,7 +499,8 @@ export function caseCheckOf(host, deps) {
     const d = deps || {};
     const storage = d.storage || host.storage;
     const record = d.record || recordOf(host);
-    c = new CaseCheck({ ...d, host, storage, record });
+    c = new CaseCheck({ storage, record, host, caseAuthoring: d.caseAuthoring ?? null, publication: d.publication ?? null,
+                        caseCarriage: d.caseCarriage ?? null, now: d.now ?? null });
     c.migrate();
     const declared = record.declarePurge("case-check", [...CASE_CHECK_TABLES]);
     if (declared && declared.ok === false)

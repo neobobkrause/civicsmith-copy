@@ -1,21 +1,26 @@
 /* case-check over record-core and membership (the real ones) on a real SQLite database (node:sqlite) standing in for a
-   Durable Object's storage, at the plane's shape (`sql.exec` answers a one-pass cursor, K316): record-core's own
-   stand-in storage. What it uses of
+   Durable Object's storage, at the plane's shape (`sql.exec` answers a one-pass cursor, K316). What it uses of
    `case-authoring` (`publishPreflight`, `publishCase`, `calculationsAtPublication`: its R34, R14, R56), `publication`
    (`hasCaseStanding`, its R1, and its `cases`, `published_cases` and `case_documents` read contract, R40) and
    `case-carriage` (`sourcesLapsedSince`, `acceptedWorkLapsedSince`, `marksLapsedSince`: its R21, R19, R20) are
    providers the test controls, in the shapes of those modules' Provides. Every test drives the module at its interface. */
+import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
-import { recordOf } from "../../../src/record-core/index.mjs";
+import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { membershipOf, viewerPredicate } from "../../../src/membership/index.mjs";
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { caseCheckOf } from "../../../src/case-check/index.mjs";
-import { storage as recordStorage } from "../record-core/storage.mjs";
 /** @import { CheckArgs, CheckAuthoring, CheckPublication, CheckCarriage, StandingSubject, CaseCheck, CheckHost, CheckAndHoldAnswer, CaseCheckAnswer, CheckMade, CheckStateAnswer, CaseCheckRefusal, HeldAnswer, HeldItem, VoidAnswer } from "../../../src/case-check/index.mjs" */
 /** @import { RecordCore, Row, SqlValue } from "../../../src/record-core/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
-/** @import { TestStorage } from "../record-core/storage.mjs" */
+/**
+ * A statement's rows, as workerd's cursor hands them: read by iterating it, by `toArray()` (the rows not yet read) or by
+ * `one()` (the one row left, else it throws).
+ * @typedef {{next: () => IteratorResult<Row, undefined>, [Symbol.iterator]: () => Cursor, toArray: () => Row[], one: () => Row}} Cursor
+ */
+/** The stand-in storage: its SQL, the node:sqlite database under it, and savepoint transactions.
+ *  @typedef {{db: DatabaseSync, sql: {exec: (q: string, ...args: unknown[]) => Cursor}, transactionSync: <T>(fn: () => T) => T}} TestStorage */
 
 /** A value a stand-in answers as it is: anything but a function. @typedef {{readonly [k: string]: unknown} | readonly unknown[] | string | number | boolean | null | undefined} Fixed */
 /** What R34's stand-in answers: a value, or a function of the act's arguments. @typedef {Fixed | ((args: CheckArgs) => unknown)} PreStandIn */
@@ -81,9 +86,45 @@ export const NOW = "2026-10-11T12:00:00Z";
 export const P = "PROJ-2026-0001-p", P2 = "PROJ-2026-0002-q";
 export const F1 = "INQ-2026-0001-a", F2 = "INQ-2026-0002-b", F3 = "INQ-2026-0003-c";
 
-/** The stand-in storage, record-core's, with record-core's tables made. @returns {TestStorage} */
+/** What node:sqlite binds for a test's value: undefined as null, a boolean as 1 or 0.
+ *  @param {unknown} v @returns {null | number | bigint | string | Uint8Array} */
+const bind = (v) => {
+  if (v === undefined || v === null) return null;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (typeof v === "string" || typeof v === "number" || typeof v === "bigint" || v instanceof Uint8Array) return v;
+  throw new TypeError("Provided value cannot be bound to SQLite parameter.");
+};
+
+/** @param {Row[]} rows @returns {Cursor} */
+function cursor(rows) {
+  const it = rows[Symbol.iterator]();
+  /** @type {Cursor} */
+  const c = { [Symbol.iterator]() { return c; }, next: () => it.next(), toArray: () => [...it],
+              one() { const all = [...it], only = all[0]; if (all.length !== 1 || only === undefined) throw new Error(`Expected exactly one result, got ${all.length}.`); return only; } };
+  return c;
+}
+
+/** @returns {TestStorage} */
 export function storage() {
-  return recordStorage();
+  const db = new DatabaseSync(":memory:");
+  let n = 0;
+  const sql = {
+    /** @param {string} q @param {...unknown} args @returns {Cursor} */
+    exec(q, ...args) {
+      const st = db.prepare(q);
+      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r }))
+                                        : (st.run(...args.map(bind)), []));
+    },
+  };
+  return {
+    db, sql,
+    transactionSync(fn) {
+      const sp = `sp${n++}`;
+      db.exec(`SAVEPOINT ${sp}`);
+      try { const r = fn(); db.exec(`RELEASE ${sp}`); return r; }
+      catch (e) { db.exec(`ROLLBACK TO ${sp}`); db.exec(`RELEASE ${sp}`); throw e; }
+    },
+  };
 }
 
 /* publication's read contract (its R40): only the columns this module reads. */
@@ -99,6 +140,7 @@ export function world() {
   const st = storage();
   /** @type {CheckHost} */
   const host = { storage: st };
+  for (const t of statements(RECORD_SCHEMA)) st.db.exec(t);
   for (const t of statements(PUBLICATION_DDL)) st.db.exec(t);
   const record = recordOf(host, { evidence: null, evidencePrefix: "bio/captures/" });
   record.migrate();
@@ -277,7 +319,7 @@ export function standard() {
 }
 
 /** op=publish's arguments for `targets` in `project`, by `author`.
- *  @param {string[]} targets @param {{project?: string, author?: string, readonly [input: string]: unknown}} [over]
+ *  @param {string[]} targets @param {{project?: string, author?: string, readonly viewer?: unknown, readonly [input: string]: unknown}} [over]
  *  @returns {CheckArgs} */
 export const args = (targets, { project = P, author = "ann", ...over } = {}) => ({
   project, targets, roles: Object.fromEntries(targets.map((t, i) => [t, i ? "supporting" : "load_bearing"])),
