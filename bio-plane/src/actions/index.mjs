@@ -1069,10 +1069,10 @@ export class Actions {
    */
   /**
    * A grammar finding as an arm of action-grammar pushes it, and as `findingsOf` reads it.
-   * @typedef {{ check: string, severity: string, message: string, code?: string, repairs?: string[] }} GrammarFinding
+   * @typedef {{ check: string, severity: 'error'|'warn'|'info', message: string, code?: string, repairs?: string[] }} GrammarFinding
    */
   /** A grammar finding that carries its code (`overrideGroundFindings` codes each one it pushes).
-   *  @typedef {{ check: string, severity: string, message: string, code: string, repairs?: string[] }} CodedFinding */
+   *  @typedef {{ check: string, severity: 'error'|'warn'|'info', message: string, code: string, repairs?: string[] }} CodedFinding */
   /** A finding this module states itself at the write: its check and its sentence, and the repairs where it names them.
    *  @typedef {{ check: string, detail: string, repairs?: string[] }} WriteFinding */
   /** A list, read entry by entry (`Array.isArray`). @param {unknown} v @returns {v is readonly unknown[]} */
@@ -1312,7 +1312,9 @@ export class Actions {
     /* the override read by member where it is a map */
     const held = Actions.#isRead(o) && !Array.isArray(o) ? o : null;
     if (!(held && typeof held.reason === "string" && held.reason.trim())) return null;
-    return { ground: premiseOverrideOf(held).ground, reason: held.reason.trim() };
+    /* `held` is a map, which action-grammar always presents (its R15), so `po` is held here */
+    const po = premiseOverrideOf(held);
+    return { ground: po ? po.ground : null, reason: held.reason.trim() };
   }
 
   /* R8 (K600 (a)), R74 (T45), R9 (D1): the premise override and a breach action's addressee. The override is stated by
@@ -1483,12 +1485,12 @@ export class Actions {
   /* T45: the errors of an action-grammar arm (R15, R20–R23), as the refusal reads them. */
   /** @param {readonly GrammarFinding[] | null | undefined} list an arm's findings @returns {GrammarFinding[]} */
   static #errors(list) { return (Actions.#isList(list) ? list : []).filter((x) => x && x.severity === "error"); }
-  /** @param {(...args: unknown[]) => unknown} fn an arm of action-grammar, which pushes its findings into its last argument
-   *  @param {...unknown} args its arguments before that @returns {GrammarFinding[]} */
-  static #pushed(fn, ...args) {
-    /** @type {GrammarFinding[]} */
+  /** @param {(findings: Finding[]) => void} fn an arm of action-grammar, its arguments bound, which pushes its findings
+   *  into the list it is handed @returns {GrammarFinding[]} */
+  static #pushed(fn) {
+    /** @type {Finding[]} */
     const out = [];
-    fn(...args, out);
+    fn(out);
     return Actions.#errors(out);
   }
   /* T45: the refusal minted from a grammar arm's first finding, every finding carried; `dflt` when it names no code. */
@@ -1520,7 +1522,7 @@ export class Actions {
         + "machine credential may not set or change them. Nothing was written.");
       /* END DEC-49 REGION is-machine-set-copied */
       if (stated("copied")) {
-        const r = Actions.#fromFindings(Actions.#pushed(copiedFindings, nextFm), "COUNTERPARTY_REFUSED");
+        const r = Actions.#fromFindings(Actions.#pushed((f) => copiedFindings(nextFm, f)), "COUNTERPARTY_REFUSED");
         if (r) return r;
         const bad = (Actions.#isList(nextFm.copied) ? nextFm.copied : []).map((e, i) => ({ e, i }))
           .find(({ e }) => Actions.#isRead(e) && typeof e.entity_id === "string" && e.entity_id.trim()
@@ -1537,7 +1539,7 @@ export class Actions {
         + "member's statement; a machine credential may not set or change them. Nothing was written.");
       /* END DEC-49 REGION is-machine-set-partners */
       if (stated("partners")) {
-        const r = Actions.#fromFindings(Actions.#pushed(partnersFindings, nextFm), "PARTNERS_REFUSED");
+        const r = Actions.#fromFindings(Actions.#pushed((f) => partnersFindings(nextFm, f)), "PARTNERS_REFUSED");
         if (r) return r;
         const list = Actions.#isList(nextFm.partners) ? nextFm.partners : [];
         /** @type {readonly unknown[]} the organisation kinds, asked of the kind the registry answers (or none) */
@@ -1563,7 +1565,7 @@ export class Actions {
         + "statement; a machine credential may not set or change them. Nothing was written.");
       /* END DEC-49 REGION is-machine-set-press-terms */
       if (stated("press_terms")) {
-        const r = Actions.#fromFindings(Actions.#pushed(pressTermsFindings, nextFm), "PRESS_TERMS_REFUSED");
+        const r = Actions.#fromFindings(Actions.#pushed((f) => pressTermsFindings(nextFm, f)), "PRESS_TERMS_REFUSED");
         if (r) return r;
       }
     }
@@ -1573,8 +1575,8 @@ export class Actions {
       if (machine) return refuse("MACHINE_CANNOT_SET_REPLY_OWED", localize("actions.index.whether_a_body_owes_the", "whether a body owes the team a reply is a member's statement; a machine credential may not set or change it. Nothing was written."));
       /* END DEC-49 REGION is-machine-set-reply-owed */
       /* the value and its reason are judged together by action-grammar R23 (K2861): one site for REPLY_OWED_REFUSED */
-      const r = Actions.#fromFindings(Actions.#pushed(actionFieldFindings,
-        { reply_owed: nextFm.reply_owed, reply_owed_reason: nextFm.reply_owed_reason }, { bundleId: c.bundleId }), "REPLY_OWED_REFUSED");
+      const r = Actions.#fromFindings(Actions.#pushed((f) => actionFieldFindings(
+        { reply_owed: nextFm.reply_owed, reply_owed_reason: nextFm.reply_owed_reason }, { bundleId: c.bundleId }, f)), "REPLY_OWED_REFUSED");
       if (r) return r;
     }
     /* R86: the earlier action this one follows, stated on its creation and never changed. */
@@ -1584,8 +1586,8 @@ export class Actions {
         + "and never set, changed or removed by a revision. Nothing was written.");
       /* END DEC-49 REGION is-follows-action-rewritten */
       if (stated("follows_action")) {
-        const r = Actions.#fromFindings(Actions.#pushed(actionFieldFindings, { follows_action: nextFm.follows_action },
-          { bundleId: c.bundleId }), "FOLLOWS_ACTION_REFUSED");
+        const r = Actions.#fromFindings(Actions.#pushed((f) => actionFieldFindings({ follows_action: nextFm.follows_action },
+          { bundleId: c.bundleId }, f)), "FOLLOWS_ACTION_REFUSED");
         if (r) return r;
         const f = nextFm.follows_action;
         const target = Actions.#isRead(f) && typeof f.action === "string" ? f.action.trim() : "";
@@ -1709,7 +1711,10 @@ export class Actions {
      hold flat. */
   /** A refusal another module answers for the passage (content's, or the absent capture's), relayed as it came.
    *  @typedef {{ readonly ok: false, readonly [field: string]: unknown }} ForeignRefusal */
-  /** @param {GivenMinutes} minutes @param {string} viewer the author's viewer
+  /* `viewer` is left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"): the act hands in
+     its caller's viewer, stated `unknown`, and content's `mint` states `mintedBy` a string; only a run-time change here
+     would reconcile them. */
+  /** @param {GivenMinutes} minutes
    *  @returns {{ foreign: ForeignRefusal } | { bad: "passage", foreign?: undefined } | null} */
   #minutesRefusal(minutes, viewer) {
     const { captureSha, extent } = minutes.passage;
@@ -1906,7 +1911,7 @@ export class Actions {
      conformance provider the determination cannot be read, and the write is refused, never passed. Each leg is asked
      superseded, then void, then noncompliant (J1 1: a void determination reads every outcome undetermined); the act
      passes on any leg that is all three, else the first condition found in that order answers. */
-  /** @param {FrontMap} fm the action's front matter @param {unknown} viewer the viewer the act reads as
+  /** @param {FmRead} fm the action's front matter @param {unknown} viewer the viewer the act reads as
    *  @returns {object | null} the refusal (conformance's, or `refuse`'s), or none */
   #breachRefusal(fm, viewer) {
     if (fm.breach !== true) return null;
@@ -1958,13 +1963,13 @@ export class Actions {
   }
   /* R8, R75, R76, R93: the targets of an action's `rests_on` legs, in order: each `action_basis` entry that is a map
      whose `kind` is `rests_on` and whose `target` is a string. */
-  /** @param {FrontMap | null | undefined} fm the action's front matter @returns {string[]} */
+  /** @param {FmRead | null | undefined} fm the action's front matter @returns {string[]} */
   static #restsOnTargets(fm) {
     /** @type {string[]} */
     const out = [];
     const legs = fm ? fm.action_basis : null;
-    for (const l of (Array.isArray(legs) ? legs : []))
-      if (l && typeof l === "object" && !Array.isArray(l) && l.kind === "rests_on" && typeof l.target === "string") out.push(l.target);
+    for (const l of (Actions.#isList(legs) ? legs : []))
+      if (Actions.#isRead(l) && !Array.isArray(l) && l.kind === "rests_on" && typeof l.target === "string") out.push(l.target);
     return out;
   }
   /* R8, R75, R76, R93: each `rests_on` leg's determination as the viewer reads it, `{id, d}`; legs naming none skipped. */
@@ -2199,7 +2204,7 @@ export class Actions {
     if (!liveMd || liveMd.content === null)
       return { ok: false, reason: "NO_DOCUMENT", target,
                detail: "this action has no readable bundle.md, so its state cannot be moved" };
-    let text = liveMd.content;
+    let text = Actions.#documentText(liveMd.content);
     const fm = parseFrontmatter(text).data || {};
 
     /* THE MAP RULE. The declared spelling first, so a document is judged by the
@@ -2513,7 +2518,8 @@ export class Actions {
       return { ok: false, reason: "NO_DOCUMENT", target,
                detail: "this action has no readable bundle.md, so nothing can be appended to it" };
     }
-    const fm = parseFrontmatter(liveMd.content).data || {};
+    const liveText = Actions.#documentText(liveMd.content);
+    const fm = parseFrontmatter(liveText).data || {};
     /* R82 (T45; v0.2 rule 6): a body that owes the group no reply is never recorded as not replying. */
     /* DEC-49 REGION is-no-reply-owed */
     if (direction === "no_response" && fm.reply_owed === false) {
@@ -2551,19 +2557,21 @@ export class Actions {
       this.#releaseLease(target, who);
       /** @param {string} c */
       const has = (c) => qf.find((x) => x.code === c);
+      /** @param {string} c a code `has` found @returns {string} the message of that finding */
+      const said = (c) => has(c)?.message ?? "";
       const all = { findings: qf };
       /* DEC-49 REGION is-quote-grammar — D-148/C-72.1-5. The first finding, by the
          name the catalog reports over the document too. */
       if (has("QUOTE_NOT_ON_RECEIVED"))
-        return refusal("QUOTE_NOT_ON_RECEIVED", has("QUOTE_NOT_ON_RECEIVED").message, all);
+        return refusal("QUOTE_NOT_ON_RECEIVED", said("QUOTE_NOT_ON_RECEIVED"), all);
       if (has("QUOTE_AMOUNT_NOT_A_NUMBER"))
-        return refusal("QUOTE_AMOUNT_NOT_A_NUMBER", has("QUOTE_AMOUNT_NOT_A_NUMBER").message, all);
+        return refusal("QUOTE_AMOUNT_NOT_A_NUMBER", said("QUOTE_AMOUNT_NOT_A_NUMBER"), all);
       if (has("QUOTE_NO_CURRENCY"))
-        return refusal("QUOTE_NO_CURRENCY", has("QUOTE_NO_CURRENCY").message, all);
+        return refusal("QUOTE_NO_CURRENCY", said("QUOTE_NO_CURRENCY"), all);
       if (has("QUOTE_ANSWERS_NO_SENT"))
-        return refusal("QUOTE_ANSWERS_NO_SENT", has("QUOTE_ANSWERS_NO_SENT").message, all);
+        return refusal("QUOTE_ANSWERS_NO_SENT", said("QUOTE_ANSWERS_NO_SENT"), all);
       if (has("QUOTE_REVISES_NO_QUOTE"))
-        return refusal("QUOTE_REVISES_NO_QUOTE", has("QUOTE_REVISES_NO_QUOTE").message, all);
+        return refusal("QUOTE_REVISES_NO_QUOTE", said("QUOTE_REVISES_NO_QUOTE"), all);
       /* END DEC-49 REGION is-quote-grammar */
     }
     /* D-147: the catalog's ONE lifecycle rule, over the ledger as it would stand. */
@@ -2572,27 +2580,29 @@ export class Actions {
       this.#releaseLease(target, who);
       /** @param {string} c */
       const has = (c) => lf.find((x) => x.code === c);
+      /** @param {string} c a code `has` found @returns {string} the message of that finding */
+      const said = (c) => has(c)?.message ?? "";
       const all = { findings: lf };
       /* DEC-49 REGION is-lifecycle-grammar — D-147/C-94.1-9. The first finding, by
          the name the catalog reports over the document too. */
       if (has("STAGE_NOT_OF_DIRECTION"))
-        return refusal("STAGE_NOT_OF_DIRECTION", has("STAGE_NOT_OF_DIRECTION").message, all);
+        return refusal("STAGE_NOT_OF_DIRECTION", said("STAGE_NOT_OF_DIRECTION"), all);
       if (has("FOLLOWS_NO_ENTRY"))
-        return refusal("FOLLOWS_NO_ENTRY", has("FOLLOWS_NO_ENTRY").message, all);
+        return refusal("FOLLOWS_NO_ENTRY", said("FOLLOWS_NO_ENTRY"), all);
       if (has("APPEAL_NAMES_NO_DECISION"))
-        return refusal("APPEAL_NAMES_NO_DECISION", has("APPEAL_NAMES_NO_DECISION").message, all);
+        return refusal("APPEAL_NAMES_NO_DECISION", said("APPEAL_NAMES_NO_DECISION"), all);
       if (has("OUTCOME_NOT_ON_RECEIVED"))
-        return refusal("OUTCOME_NOT_ON_RECEIVED", has("OUTCOME_NOT_ON_RECEIVED").message, all);
+        return refusal("OUTCOME_NOT_ON_RECEIVED", said("OUTCOME_NOT_ON_RECEIVED"), all);
       if (has("OUTCOME_NOT_IN_VOCABULARY"))
-        return refusal("OUTCOME_NOT_IN_VOCABULARY", has("OUTCOME_NOT_IN_VOCABULARY").message, all);
+        return refusal("OUTCOME_NOT_IN_VOCABULARY", said("OUTCOME_NOT_IN_VOCABULARY"), all);
       if (has("DECISION_WITHOUT_OUTCOME"))
-        return refusal("DECISION_WITHOUT_OUTCOME", has("DECISION_WITHOUT_OUTCOME").message, all);
+        return refusal("DECISION_WITHOUT_OUTCOME", said("DECISION_WITHOUT_OUTCOME"), all);
       if (has("FEE_ESTIMATE_WITHOUT_QUOTE"))
-        return refusal("FEE_ESTIMATE_WITHOUT_QUOTE", has("FEE_ESTIMATE_WITHOUT_QUOTE").message, all);
+        return refusal("FEE_ESTIMATE_WITHOUT_QUOTE", said("FEE_ESTIMATE_WITHOUT_QUOTE"), all);
       if (has("DUE_HALF_STATED"))
-        return refusal("DUE_HALF_STATED", has("DUE_HALF_STATED").message, all);
+        return refusal("DUE_HALF_STATED", said("DUE_HALF_STATED"), all);
       if (has("DUE_NOT_A_DATE"))
-        return refusal("DUE_NOT_A_DATE", has("DUE_NOT_A_DATE").message, all);
+        return refusal("DUE_NOT_A_DATE", said("DUE_NOT_A_DATE"), all);
       /* END DEC-49 REGION is-lifecycle-grammar */
     }
     /* D-147: a stated due date names ONE OF THE ACTION'S citations (D-149), read
@@ -2627,7 +2637,7 @@ export class Actions {
       }
       /* END DEC-49 REGION is-stage-in-law */
     }
-    let text = Actions.#spliceCorrespondence(liveMd.content, entryFm);
+    let text = Actions.#spliceCorrespondence(liveText, entryFm);
     if (!text) this.#releaseLease(target, who);
     if (!text)
       return { ok: false, reason: "UNSPLICEABLE_CORRESPONDENCE", target,
