@@ -8,6 +8,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { DescriptionDraft, Fields, SqlRow } from "../../../src/bias/index.mjs" */
 
 const A = "BIAS-2026-0001-a";
+/** @type {{kinds: unknown, otherKind: unknown, focus: unknown, purpose: unknown, visibility?: unknown, by?: unknown}} member-roster groupDescriptionSet's argument */
 const DESC = { kinds: ["issue", "other"], otherKind: "A records clinic", focus: "The records office and its contracts.",
                purpose: "We exist to read what the office publishes and to say plainly what it shows." };
 

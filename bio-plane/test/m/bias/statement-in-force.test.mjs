@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { world, FM, S, WHY } from "./world.mjs";
 import { BIAS_MANIFEST_LIMIT_MAX } from "../../../src/bias/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { SqlRow } from "../../../src/bias/index.mjs" */
+/** @import { AdoptArgs, SqlRow } from "../../../src/bias/index.mjs" */
 
 /** A row the read found.
  *  @param {SqlRow | null} r @returns {SqlRow} */
@@ -15,7 +15,9 @@ const found = (r) => {
 };
 
 const A = "BIAS-2026-0001-a", I = "BIAS-2026-0003-inst", J = "BIAS-2026-0000-proj", P = "PROJ-2026-0001-p";
+/** @type {AdoptArgs} */
 const ADMIN = { reason: WHY, author: "admin", identity: "member:admin", viewer: "admin" };
+/** @type {AdoptArgs} */
 const OWNER = { reason: WHY, author: "owner", identity: "member:owner", viewer: "member:owner" };
 const PROJ = { type: "project", id: P };
 

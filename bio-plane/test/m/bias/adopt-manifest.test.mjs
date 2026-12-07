@@ -11,6 +11,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { TestFrontMatter } from "./world.mjs" */
 
 const A = "BIAS-2026-0001-a", B = "BIAS-2026-0002-b", P = "PROJ-2026-0001-p";
+/** @type {AdoptArgs} */
 const ADMIN = { reason: WHY, author: "admin", identity: "member:admin", viewer: "admin" };
 /* A value the test reads on: present, or the test fails here, as reading a member of none would. */
 /** @template T @param {T | null | undefined} v @returns {T} */

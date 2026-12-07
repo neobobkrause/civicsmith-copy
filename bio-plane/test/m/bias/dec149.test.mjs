@@ -7,10 +7,12 @@ import { world, S, WHY } from "./world.mjs";
 import { BIAS_CHECKS, INSTANCE_ADOPTION_ACT, INSTANCE_ADOPTION_REMEDY } from "../../../src/bias/index.mjs";
 import { notAnAdmin } from "../../../src/membership/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
-/** @import { Manifest, ManifestInForce } from "../../../src/bias/index.mjs" */
+/** @import { AdoptArgs, Manifest, ManifestInForce } from "../../../src/bias/index.mjs" */
 
 const A = "BIAS-2026-0001-a", L = "BIAS-2026-0003-locked", J = "BIAS-2026-0000-proj", P = "PROJ-2026-0001-p";
+/** @type {AdoptArgs} */
 const ADMIN = { reason: WHY, author: "admin", identity: "member:admin", viewer: "admin" };
+/** @type {AdoptArgs} */
 const OWNER = { reason: WHY, scope: "project", scopeId: P, author: "owner", identity: "member:owner", viewer: "member:owner" };
 /* DEC-149's retired words, as the sweep's own check reads them (case-authoring `dec149.test.mjs`). */
 const RETIRED = /\b(this|the|whole) (plane|instance|copy)\b|\binstance statement\b/i;

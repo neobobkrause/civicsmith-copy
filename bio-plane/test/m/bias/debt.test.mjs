@@ -3,11 +3,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, FM, S, source, WHY } from "./world.mjs";
 import { viewerPredicate } from "../../../src/membership/index.mjs";
-/** @import { SqlRow, SqlValue, BiasEnv, DebtAnswer, SettledView, ResolveArgs, ResolveAnswer, RerunAnswer, Rank, RankItem,
+/** @import { AdoptArgs, SqlRow, SqlValue, BiasEnv, DebtAnswer, SettledView, ResolveArgs, ResolveAnswer, RerunAnswer, Rank, RankItem,
  *    WorkProductsRegistered, Uncleared, SettledAnswer, DebtListArgs } from "../../../src/bias/index.mjs" */
 /** @import { TestWorkProduct } from "./world.mjs" */
 
 const A = "BIAS-2026-0001-a", P = "PROJ-2026-0001-p", NOW = Date.parse("2026-07-10T00:00:00Z");
+/** @type {AdoptArgs} */
 const ADMIN = { reason: WHY, author: "admin", identity: "member:admin", viewer: "admin" };
 
 /* A world with an instance lens in force, a project owned by ruth, and the lens's current hash. The project is hidden
@@ -196,7 +197,7 @@ test("R35: biasDebtResolve refuses in order — no run, no actor, a machine, no 
   const again = r({ run: "RUN-1", reason: "x", actor: "alice" });
   if (again.ok || !("settled" in again)) throw new Error(`expected the debt refused as settled, got ${JSON.stringify(again)}`);
   assert.deepEqual([again.reason, again.check, settledOf(again.settled).kind], ["BIAS_DEBT_ALREADY_SETTLED", "C-26.19", "resolved"]);
-  assert.match(reasonOf(w.ops("viewer=member:alice", { run: "RUN-1", reason: "x", actor: "alice" }).biasdebtresolve()), /ALREADY_SETTLED/);
+  assert.match(reasonOf(w.ops("viewer=member:alice", { run: "RUN-1", reason: "x", actor: "alice" }).biasdebtresolve()) ?? "", /ALREADY_SETTLED/);
 });
 
 test("R36: biasDebt answers a visible debt with its settled state and settlements (at most 50); an invisible one answers as absent; an unattributed settlement reads undetermined", async () => {
@@ -511,7 +512,7 @@ test("R44: settled answers the debts settled at or after since that the gate adm
   for (const since of [null, undefined, "", "  ", "soon", NaN, Infinity, {}, ["2026-07-01T00:00:00Z"]]) {
     const x = w.bias.settled({ gate: admin, since });
     assert.deepEqual([x.debts, x.truncated, x.since, x.limit], [[], false, null, 200], String(since));
-    assert.match(statedOf(x), /not an instant/);
+    assert.match(statedOf(x) ?? "", /not an instant/);
     assert.equal("undetermined" in x, false, "a since that is no instant is not a failed read");
   }
   /* a debt settled before the kind was kept: null kind, and no actor or reason attributed to it */
@@ -530,7 +531,7 @@ test("R44: settled answers the debts settled at or after since that the gate adm
   w.sql.exec(`ALTER TABLE bias_debts RENAME TO gone`);
   const failed = w.bias.settled({ gate: admin, since: "2026-07-01T00:00:00Z" });
   assert.deepEqual([failed.debts, failed.truncated, undeterminedOf(failed)], [[], false, true]);
-  assert.match(statedOf(failed), /could not be read/);
+  assert.match(statedOf(failed) ?? "", /could not be read/);
 });
 
 test("R44: at most limit (1–1,000, default 200), truncated measured by reading one more — 201 settlements give truncated", async () => {
