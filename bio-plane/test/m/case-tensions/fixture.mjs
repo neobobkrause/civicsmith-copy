@@ -107,8 +107,8 @@ export function storage() {
  *  ratified, roster: [{bundle_id, version_sha, role}]}`) and `owners` (`case_id -> project_id`). Every door call is
  *  recorded in `calls`; a door named in `fail` throws. */
 export function publicationStandIn() {
-  /** @type {Map<string, Edition>} */ const editions = new Map();
-  /** @type {Map<string, string>} */ const owners = new Map();
+  /** @type {Map<string, Edition>} */ const editions = new Map([]);
+  /** @type {Map<string, string>} */ const owners = new Map([]);
   /** @type {DoorCall[]} */ const calls = [];
   /** @type {Set<string>} */ const fail = new Set();
   /** @param {string} c @param {unknown} e */
@@ -143,7 +143,8 @@ export function publicationStandIn() {
     },
     latestRatified({ project = null, after = "", limit = 201 }) {
       rec("latestRatified", [{ project, after, limit }]);
-      const latest = new Map();
+      /** @type {Map<string, number>} */
+      const latest = new Map([]);
       for (const e of sorted()) if (e.ratified) latest.set(e.case_id, e.edition);
       return [...latest].filter(([c]) => c > (after || "") && (!project || owners.get(c) === project))
         .slice(0, limit).map(([c, ed]) => ({ case_id: c, edition: ed, project_id: owners.get(c) ?? null }));
@@ -207,7 +208,7 @@ export function world({ group = "test-group", provider = true, contradiction = n
   /* basis-versions' testimonyReach: `reach` maps a finding to the observations it reaches itself (`self`) and through
      another (`via`), as its R-shape answers. */
   /** @type {Map<string, ReachOf>} */
-  const reach = new Map();
+  const reach = new Map([]);
   /** @type {ReachServices} */
   const basisVersions = { testimonyReach(ids) {
     /** @type {string[]} */ const self = [];
@@ -215,8 +216,8 @@ export function world({ group = "test-group", provider = true, contradiction = n
     for (const id of ids) { const r = reach.get(id) || {}; self.push(...(r.self || [])); via.push(...(r.via || [])); }
     return { self: [...new Set(self)], via };
   } };
-  /** @type {Map<string, string[]>} */ const actors = new Map();
-  /** @type {Map<string, AccountOf[]>} */ const accounts = new Map();
+  /** @type {Map<string, string[]>} */ const actors = new Map([]);
+  /** @type {Map<string, AccountOf[]>} */ const accounts = new Map([]);
   /** @type {CaptureServices} */
   const capture = { captureAccountsOf: (s) => ({ captureSha: s, actors: (actors.get(s) || []).map((a) => ({ actor: a, at: NOW })),
                                                  accounts: accounts.get(s) || [] }) };

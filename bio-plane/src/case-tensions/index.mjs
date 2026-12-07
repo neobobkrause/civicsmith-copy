@@ -365,7 +365,7 @@ export class CaseTensions {
     for (const m of members) {
       if (!m.version_sha) { unread.push({ member: m.bundle_id, undetermined: true, why: word("case-tensions.why.version_pinned") }); continue; }
       /** @type {Map<string, CandidateRead>} */
-      const byCandidate = new Map();
+      const byCandidate = new Map([]);
       let undetermined = false, truncated = false;
       for (const viewer of viewers) {
         /** @type {RecordOnRead | null} */
@@ -626,7 +626,7 @@ export class CaseTensions {
     /** @type {readonly Readonly<{capture: FrontValue, basis: FrontValue}>[] | null} */
     let rows = null;
     try { rows = caseDocumentBlocks(String(docText || "")).sources; } catch { rows = null; }
-    return [...new Set((Array.isArray(rows) ? rows : [])
+    return [...new Set((rows ?? [])
       .flatMap((r) => (r && typeof r.capture === "string" && HEX64.test(r.capture) && (r.basis == null || r.basis === "null")
         ? [r.capture] : [])))];
   }
@@ -880,10 +880,10 @@ export class CaseTensions {
      *    attestations: readonly AttestationFields[] | null}> | null} */
     let m = null;
     try { m = materialsOf(parseFrontmatter(doc.text).data || {}); } catch { m = null; }
-    const rows = m && Array.isArray(m.attestations) ? m.attestations : null;
+    const rows = m ? m.attestations : null;
     /** @type {Set<unknown>} */
     const refs = new Set();
-    for (const x of (m && Array.isArray(m.materials) ? m.materials : []))
+    for (const x of (m && m.materials ? m.materials : []))
       if (x && String(x.sha || "").toLowerCase() === cap) refs.add(x.ref);
     /** @param {unknown} v @returns {string} */
     const bare = (v) => String(v ?? "").replace(/^member:/, "");
