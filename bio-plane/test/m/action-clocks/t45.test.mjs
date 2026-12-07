@@ -15,11 +15,26 @@ import { get, combine } from "../../../../jurisdictions/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 import { icsText } from "../../../src/action-clocks/ics.mjs";
 
+/**
+ * @typedef {{target?: string, text?: string, description?: string, date?: string | null, basis?: string | null,
+ *   basis_kind?: string | null, owed_by?: string | null, author?: string | null | undefined, viewer?: string, standard?: string,
+ *   stated_by?: string, held_in?: string, committed_by?: string, due_at?: string, due_zone?: string}} StateFields
+ * what a case hands clockState over its own
+ */
+
 const M = V("alice"), BOB = V("bob");
 const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b", C = "ACTN-2026-0003-c";
+/** @param {{action: string, ord: number}} x an item of an action's entry */
 const key = (x) => `${x.action}:${x.ord}`;
+/** @param {"CLOCK_ENTRY_REFUSED" | "MACHINE_CANNOT_STATE_CLOCK"} code */
 const rowOf = (code) => clocks.ACTION_CLOCK_CHECKS[code];
-/* One clock entry with its own keys. */
+/**
+ * One clock entry with its own keys.
+ * @param {string} date
+ * @param {string[]} [extra]
+ * @param {string} [status]
+ * @returns {string[]}
+ */
 const E = (date, extra = [], status = "pending") => [`  - text: "t"`, '    description: "d"', `    date: ${date}`, "    basis: Act s.2",
   `    status: ${status}`, ...extra];
 
@@ -37,9 +52,17 @@ function variant() {
   assert.equal(combine([p]).ok, true, JSON.stringify(combine([p]).errors || []).slice(0, 400));
   return p;
 }
-/* action-records R4 (was actions R80; N961): a member records a receipt or service on the sent entry at `ord`. */
+/**
+ * action-records R4 (was actions R80; N961): a member records a receipt or service on the sent entry at `ord`.
+ * @param {string} target
+ * @param {number} ord
+ * @param {"receipt" | "service"} kind
+ * @param {string} at
+ * @param {{party?: string}} [extra]
+ */
 const receipt = (w, target, ord, kind, at, extra = {}) =>
   assert.equal(w.records().actionReceipt({ target, ord, kind, at, how: "the clerk's stamp", account: "seen by me", viewer: M, author: M, ...extra }).ok, true);
+/** @param {string} id @param {string} at */
 const sent = (w, id, at) => assert.equal(w.actions.actionCorrespond({ target: id, direction: "sent", at, account: "sent", viewer: M, author: M }).ok, true);
 
 test("R2 (T45) a received rule counts from the receipt actions records when one is held, saying so in its trace; with none, from the first sent entry, saying \"receipt not recorded: counted from sending\"", () => {
@@ -64,7 +87,7 @@ test("R2 (T45) a received rule counts from the receipt actions records when one 
   receipt(w, B, 1, "receipt", "2026-09-03");
   assert.equal(w.c.clockPropose({ target: B, rule: "records_answer", proposer: M, viewer: M }).proposal.start_from, "sent");
   /* the stored proposal keeps which event it counted from. */
-  assert.deepEqual([A, B].map((id) => JSON.parse(w.rows(`SELECT trace_json FROM action_clock_proposals WHERE bundle_id=?`, id)[0].trace_json).start_from),
+  assert.deepEqual([A, B].map((id) => /** @type {{start_from?: unknown}} this module's own stored trace, decoded */ (JSON.parse(w.rows(`SELECT trace_json FROM action_clock_proposals WHERE bundle_id=?`, id)[0].trace_json)).start_from),
     ["receipt", "sent"]);
 });
 
@@ -146,6 +169,7 @@ test("R18 clockState: a member states an entry in one act through the action's r
   const w = world();
   w.action(A, ["clock:", ...CLK("2026-09-01")]);
   const doc = w.text(A);
+  /** @param {StateFields} x */
   const S = (x) => w.c.clockState({ target: A, text: "file our reply", description: "the group's reply to the registry", date: "2026-10-10",
     basis: "Registry rule 4", basis_kind: "rule", owed_by: "group", author: M, viewer: M, ...x });
   for (const author of [MACHINE, "token:ai", "", null, undefined]) {
@@ -155,6 +179,7 @@ test("R18 clockState: a member states an entry in one act through the action's r
   }
   assert.deepEqual(S({ target: "ACTN-2026-0404-x", date: "soon" }), actions.noSuchAction("ACTN-2026-0404-x"));
   assert.deepEqual(S({ viewer: "nobody" }), actions.noSuchAction(A), "invisible as absent");
+  /** @param {StateFields} x */
   const arm = (x) => { const r = S(x); assert.deepEqual([r.reason, r.check], ["CLOCK_ENTRY_REFUSED", "C-123.8"], JSON.stringify(x)); return r.arm; };
   assert.equal(arm({ text: "" }), "text");
   assert.equal(arm({ description: "x".repeat(501) }), "description");
@@ -182,7 +207,9 @@ test("R18 clockState: a member states an entry in one act through the action's r
   assert.equal(S({ owed_by: null, date: "2026-10-12" }).ok, true);
   assert.equal(w.fm(A).clock[2].owed_by, "undetermined");
   /* through the op: the stamps from the query, never the body's. */
+  /** @param {string} qs @param {StateFields} body */
   const op = (qs, body) => clocks.actionClocksOps(w.c, new URL(`https://x/?${qs}`), body).clockstate();
+  /** @type {StateFields} */
   const body = { target: A, text: "t2", description: "d2", date: "2026-10-20", basis: "b", basis_kind: "window", owed_by: "group", author: M };
   assert.equal(op(`viewer=${M}`, body).reason, "MACHINE_CANNOT_STATE_CLOCK");
   assert.deepEqual([op(`author=${M}&viewer=${M}`, body).ok, w.fm(A).clock[3].basis_kind], [true, "window"]);
@@ -249,11 +276,13 @@ test("R18 ourDeadlines lists the pending entries owed_by: group of visible open 
 test("R16 a step and a clock entry stand for each other when the step is tied to the action (its product, or an arrival wait on it) and dated the entry's day: steps' due holder holds it, clockForStep answers the entry, R3's and R5's items name the step; controls: another date, or an untied step, stands for nothing", () => {
   const w = world();
   w.action(A, ["clock:", ...CLK("2026-09-01"), ...CLK("2026-12-01")]);
+  /** @param {string} date */
   const mk = (date) => { const s = w.steps.stepCreate({ place: { group: true }, work: `ask the clerk ${date} ${Math.random()}`, byWhen: { date, basis: "own" }, by: M }); assert.equal(s.ok, true); return s.step; };
   const tied = mk("2026-09-01"), waits = mk("2026-12-01"), other = mk("2026-09-02"), loose = mk("2026-09-01");
   assert.equal(w.steps.stepProduct({ step: tied, record: A, by: M }).ok, true);
   assert.equal(w.steps.stepProduct({ step: other, record: A, by: M }).ok, true);
   assert.equal(w.steps.stepWait({ step: waits, on: { arrival: { kind: "records_request", id: A } }, by: M }).ok, true);
+  /** @param {string} s */
   const held = (s) => w.steps.step({ step: s, viewer: M }).by_when_held;
   assert.deepEqual(held(tied), { module: "action-clocks", entry: { action: A, position: 0 } }, "as its product");
   assert.deepEqual(held(waits), { module: "action-clocks", entry: { action: A, position: 1 } }, "by an arrival wait on it");
@@ -307,6 +336,7 @@ test("R17 an adopted duty's Noticed item replaces the clock's overdue item: R3's
   w.action(A, [...cp, "clock:", ...CLK("2026-09-10"), ...CLK("2026-09-11")], { extra: { replay: true } });
   w.action(B, [...cp, "clock:", ...CLK("2026-09-10")], { extra: { replay: true } });
   sent(w, A, "2026-09-01"); sent(w, B, "2026-09-01");
+  /** @param {string} ref */
   const occ = (ref, due) => ({ key: `OCC-${"a".repeat(31)}${ref.length % 10}`, trigger: { kind: "source", ref, date: "2026-09-01" }, due: { date: due } });
   const lf = dutiesStandIn({ "ENT-2026-0007": [
     { duty_id: "DUT-2026-0001", withdrawn: null, occurrences: [occ(`${A}#correspondence/0`, { value: "2026-09-10", precision: "day", zone: "America/Halifax" })] },

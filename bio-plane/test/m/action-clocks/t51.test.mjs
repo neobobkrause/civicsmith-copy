@@ -8,9 +8,17 @@ import * as clocks from "../../../src/action-clocks/index.mjs";
 import * as actions from "../../../src/actions/index.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
 
+/** @typedef {{viewer?: string, action?: string}} OpBody a body an op is handed, its stamps never read from it */
+
 const M = V("alice");
 const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b", C = "ACTN-2026-0003-c", D = "ACTN-2026-0004-d", X = "ACTN-2026-0005-x";
-/* One clock entry's lines, with an owner when given. */
+/**
+ * One clock entry's lines, with an owner when given.
+ * @param {string} date
+ * @param {string | null} [owed]
+ * @param {string} [status]
+ * @returns {string[]}
+ */
 const E = (date, owed = null, status = "pending") => [`  - text: "t"`, '    description: "d"', `    date: ${date}`,
   "    basis: Act s.2", `    status: ${status}`, ...(owed ? [`    owed_by: ${owed}`] : [])];
 
@@ -49,6 +57,7 @@ test("R24 at most 500 actions are read, and truncated is stated", () => {
 test("R24 the op clocksrunning reads the viewer from the query and answers clocksRunning's own answer", () => {
   const w = world();
   w.action(X, ["clock:", ...E("2026-09-15", "undetermined")]);
+  /** @param {string} qs @param {OpBody | null} [body] */
   const op = (qs, body = null) => clocks.actionClocksOps(w.c, new URL(`https://x/?${qs}`), body).clocksrunning();
   assert.deepEqual(op(`viewer=${M}`), w.c.clocksRunning({ viewer: M }));
   assert.equal(op(`viewer=${M}`).total, 1);
@@ -56,7 +65,12 @@ test("R24 the op clocksrunning reads the viewer from the query and answers clock
 });
 
 /* R2 (K4227; screens-investigate R59): `NO_SUCH_RULE` also answers the deadlines the profile states for the action's kind. */
+/** @param {string} kind */
 const KINDS = (kind) => combine(["test-port-ellery"]).view.deadlines.filter((d) => d.applies_to === kind);
+/**
+ * @param {string} id
+ * @param {string | null} rule
+ */
 const propose = (w, id, rule) => w.c.clockPropose({ target: id, rule, proposer: M, viewer: M });
 
 test("R2 NO_SUCH_RULE answers deadlines: the profile's deadlines for the action's kind, each rule with its citation, and the rest of the refusal unchanged", () => {
@@ -100,7 +114,12 @@ const LEVELLED = { records_laws: [{ level: "state", name: "State act", citation:
   counterparties: [{ role: "Registrar", body: "State Registry", level: "state" }, { role: "Records Officer", body: "Federal Agency", level: "federal" }],
   deadlines: [{ rule: "state_answer", applies_to: "records_request", citation: "State Code § 7922.535(a)" }, { rule: "local_answer", applies_to: "records_request", citation: "Local Code § 2.20.230" },
     { rule: "federal_answer", applies_to: "records_request", citation: "Fed. Code § 552(a)(6)(A)(i)" }, { rule: "other", applies_to: "other_kind", citation: "Fed. Code § 1" }] };
+/** @typedef {{role?: string, body?: string, level?: string}} Addressee the counterparty's own members a case states */
+/** @typedef {{state: string, kind: string, role?: string, body?: string, level?: string} | {state: string, basis: string}} Counterparty an addressee as a case states it */
+/** @typedef {{action_kind: string, counterparty: Counterparty}} ActionFront the front matter a case hands deadlinesFor */
+/** @param {Addressee} o @returns {ActionFront} */
 const to = (o) => ({ action_kind: "records_request", counterparty: { state: "named", kind: "office", ...o } });
+/** @param {ActionFront | null} fm */
 const rules = (fm) => clocks.deadlinesFor(LEVELLED, "records_request", fm).map((d) => d.rule);
 
 test("R2 (C68): a request to a federal office lists the federal law's deadline first, the others after in the view's order; control: a state office lists the state's first and the federal last", () => {
@@ -122,6 +141,7 @@ test("R26 op=remindersfor answers remindersFor's own answer: a reminder a member
   const w = world();
   w.action(A, ["clock:", ...E("2026-12-01", "group")]);
   assert.equal(w.c.reminderSet({ target: A, entry: 0, on: "2026-11-20", author: M, viewer: M }).ok, true);
+  /** @param {string} qs @param {OpBody | null} [body] */
   const op = (qs, body = null) => clocks.actionClocksOps(w.c, new URL(`https://x/?${qs}`), body).remindersfor();
   const r = op(`viewer=${M}&action=${A}`);
   assert.equal(r.ok, true);
