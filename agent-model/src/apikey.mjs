@@ -11,6 +11,8 @@
 import { usageOf, silent, refused } from "./outcome.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 /** @import { CacheMark, Block, Message, Tool, TextBlock, MessagesBody, ModelResult, Outcome } from "./outcome.mjs" */
+/** The API's answer as read here (its own channel, R2): every member it may lack, of any value.
+ *  @typedef {{usage?: unknown, error?: {type?: unknown, message?: unknown} | null, stop_reason?: unknown, stop_details?: {explanation?: unknown} | null}} ApiAnswer */
 
 export const MODEL_ENDPOINT = "https://api.anthropic.com/v1/messages";
 export const MODEL_API_VERSION = "2023-06-01";
@@ -84,7 +86,7 @@ export async function apikeyTurn(key, serialized) {
   if (read == null || typeof read !== "object")
     return { ...silent(localize("agent-model.apikey.the_model_api_answered_status", "the model API answered {status} with a body that is not JSON", { status: String(res.status) }), key), usage: usageOf(null) };
   /* The Messages API's answer is this module's own channel (R2): read as the shape it documents. */
-  const body = /** @type {ModelResult & {usage?: unknown}} */ (read);
+  const body = /** @type {ApiAnswer} */ (read);
   const usage = usageOf(body.usage);
   /* A 429 (a rate limit, or `enforced_spend_limit_reached`) is a plain refusal like any other status: the run's
      ceiling and the member's own account decide what happens next, never a retry here. */
@@ -92,5 +94,5 @@ export async function apikeyTurn(key, serialized) {
     return { ...refused(res.status, body?.error?.type ?? null, body?.error?.message ?? "", key), usage };
   if (body.stop_reason === "refusal")
     return { ...refused(200, "refusal", body?.stop_details?.explanation ?? "", key), usage };
-  return { result: body, usage };
+  return { result: /** @type {ModelResult} */ (read), usage };
 }

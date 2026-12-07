@@ -67,45 +67,43 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
  * @property {number} [max_tokens]
  * @property {string | TextBlock[] | undefined} [system]
  * @property {Message[]} [messages]
- * @property {readonly Readonly<Tool>[] | undefined} [tools]
+ * @property {Readonly<Tool>[] | undefined} [tools]
  * @property {{type: string}} [tool_choice]
  * @property {{effort?: string}} [output_config]
  */
 /**
- * What the Messages API answers a turn with, as this module reads it; on the `signin` path the same shape is built.
+ * What the Messages API answers a turn with, as this module reads it (the API's whole answer on the `apikey` path);
+ * on the `signin` path the same shape is built.
  * @typedef {Object} ModelResult
  * @property {Block[]} [content]
  * @property {string | null} [stop_reason]
- * @property {{explanation?: string}} [stop_details]
- * @property {{type?: string, message?: string}} [error]
  */
-/**
- * An OUTCOME is exactly one of `result`, `silent` or `refused`; one that reached the provider also carries `usage`.
- * @typedef {Object} Outcome
- * @property {ModelResult} [result]
- * @property {SilentDetail} [silent]
- * @property {Refusal} [refused]
- * @property {Usage} [usage]
- */
+/** @typedef {{result: ModelResult, usage: Usage}} Answered */
+/** @typedef {{silent: SilentDetail}} Silent */
+/** @typedef {{silent: SilentDetail, usage: Usage}} SilentSpent */
+/** @typedef {{refused: Refusal}} Refused */
+/** @typedef {{refused: Refusal, usage: Usage}} RefusedSpent */
+/** An OUTCOME is exactly one of `result`, `silent` or `refused`; one that reached the provider also carries `usage`.
+ *  @typedef {Answered | Silent | SilentSpent | Refused | RefusedSpent} Outcome */
 /** @typedef {{source?: Json, title?: Json, content?: Json}} SearchResultIn */
 /** @typedef {{code: string, detail?: string}} FinalCheck */
 /** R18 — a caller's check of a final call's input: `{code, detail}` refuses it once; anything else accepts. @typedef {(input: JsonObject) => (FinalCheck | null | undefined | Promise<FinalCheck | null | undefined>)} CheckFinal */
+/* How a conversation ends (R6): `answer`, `stopped`, `exhausted`, or an outcome's `silent` or `refused`, with the
+ * summed `usage` and `calls`; a refusal made before any call carries neither. */
+/** @typedef {{answer: JsonObject, usage: Usage | null, calls: number | null}} AnswerEnd */
+/** @typedef {{stopped: "turns" | "bytes", usage: Usage | null, calls: number | null}} StoppedEnd */
+/** @typedef {{exhausted: true, usage: Usage | null, calls: number | null}} ExhaustedEnd */
+/** @typedef {{silent: SilentDetail, usage: Usage | null, calls: number | null}} SilentEnd */
+/** @typedef {{refused: Refusal, usage: Usage | null, calls: number | null}} RefusedEnd */
+/** @typedef {AnswerEnd | StoppedEnd | ExhaustedEnd | SilentEnd | RefusedEnd} SpentEnd */
+/** An ending as either provider makes it, or the `halt` a caller's `onTool` answered, handed back as it was given.
+ *  @template [H=never] @typedef {SpentEnd | Refused | H} RunEnd */
+/** R21 — the model and effort a conversation's requests named. @typedef {{model: string, effort: string}} Named */
+/** @typedef {(AnswerEnd & Named) | (StoppedEnd & Named) | (ExhaustedEnd & Named) | (SilentEnd & Named) | (RefusedEnd & Named)} NamedEnd */
+/** What `converse` answers: an ending that carries `usage` names its model and effort (R21); a caller's `halt` as given.
+ *  @template [H=never] @typedef {NamedEnd | SpentEnd | Refused | H} ConverseEnd */
 /**
- * How a conversation ends (R6): `answer`, `stopped`, `exhausted`, or an outcome's `silent` or `refused`, with the
- * summed `usage` and `calls`, and (R21) the `model` and `effort` its requests named; or the `halt` a caller's `onTool`
- * answered, handed back as it was given.
- * @typedef {Object} ConverseEnd
- * @property {JsonObject} [answer]
- * @property {"turns" | "bytes"} [stopped]
- * @property {true} [exhausted]
- * @property {SilentDetail} [silent]
- * @property {Refusal} [refused]
- * @property {Usage | null} [usage]
- * @property {number | null} [calls]
- * @property {string | undefined} [model]
- * @property {string} [effort]
- */
-/**
+ * @template [H=never]
  * What a caller's `onTool` answers a call with: `{content}` (one string as one `text` block), `{search_results}`
  * (citable `search_result` blocks), `{blocks}` (blocks sent as they are, a page's `image` among them, R14), `error`
  * to mark it an error result, or `halt` to end the conversation with that value.
@@ -114,9 +112,9 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
  * @property {SearchResultIn[]} [search_results]
  * @property {Block[]} [blocks]
  * @property {boolean} [error]
- * @property {ConverseEnd & JsonObject} [halt]
+ * @property {H} [halt]
  */
-/** @typedef {(name: string, input: JsonObject) => (ToolAnswer | null | undefined | Promise<ToolAnswer | null | undefined>)} OnTool */
+/** @template [H=never] @typedef {(name: string, input: JsonObject) => (ToolAnswer<H> | null | undefined | Promise<ToolAnswer<H> | null | undefined>)} OnTool */
 /** @typedef {{blocks: Block[]} | {content: string, error: true}} FactsAnswer */
 
 /** @type {readonly UsageFigure[]} */
@@ -128,6 +126,9 @@ export const MESSAGE_MAX = 300;
 
 /* R13 — the copy's own estimate of what a turn cost, beside the provider's figures and not one of them: priced on
  * the `apikey` path (`model.mjs`), always `null` on the `signin` path. */
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+
 /** @type {"estimated_cost_usd"} */
 export const ESTIMATE = "estimated_cost_usd";
 /** @param {unknown} v @returns {number | null} */
@@ -189,18 +190,19 @@ export function scrubDeep(value, secret) {
   /** @param {unknown} v @returns {unknown} */
   const walk = (v) => {
     if (typeof v === "string") return v.split(secret).join("[secret]");
-    if (Array.isArray(v)) return v.map(walk);
-    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [walk(k), walk(x)]));
+    if (isList(v)) return v.map(walk);
+    if (v && typeof v === "object")
+      return Object.fromEntries(Object.entries(/** @type {{[key: string]: unknown}} */ (v)).map(([k, x]) => [walk(k), walk(x)]));
     return v;
   };
   /* The same shape with every string scrubbed: the value walked is the value given. */
   return /** @type {T} */ (walk(value));
 }
 
-/** @param {unknown} detail @param {string | null} [secret] @returns {{silent: SilentDetail}} */
+/** @param {unknown} detail @param {string | null} [secret] @returns {Silent} */
 export const silent = (detail, secret) => ({ silent: { detail: scrub(detail, secret, DETAIL_MAX) } });
 /** @param {number | null} status @param {unknown} type @param {unknown} message @param {string | null} [secret]
- *  @returns {{refused: Refusal}} */
+ *  @returns {Refused} */
 export const refused = (status, type, message, secret) =>
   ({ refused: { status, type: type == null ? null : scrub(type, secret, MESSAGE_MAX), message: scrub(message, secret, MESSAGE_MAX) } });
 
@@ -231,12 +233,14 @@ const searchResult = (r) => ({
 
 /** A tool's answer `{content}` or `{search_results}` as a `tool_result`'s content: `search_result` blocks, or the
  *  answer as one string, the API's own form of a single `text` block. */
-/** @param {ToolAnswer | null | undefined} answer @returns {ResultContent} */
+/** @param {ToolAnswer<unknown> | FactsAnswer | null | undefined} answer @returns {ResultContent} */
 export function toolResultContent(answer) {
-  if (answer && Array.isArray(answer.search_results) && answer.search_results.length)
-    return answer.search_results.map(searchResult);
-  if (answer && Array.isArray(answer.blocks)) return answer.blocks;
-  return JSON.stringify(answer?.content ?? null);
+  const results = answer && "search_results" in answer ? answer.search_results : undefined;
+  if (answer && Array.isArray(results) && results.length)
+    return results.map((r) => { /** @type {Block} */ const b = searchResult(r); return b; });
+  const blocks = answer && "blocks" in answer ? answer.blocks : undefined;
+  if (answer && Array.isArray(blocks)) return blocks;
+  return JSON.stringify((answer && "content" in answer ? answer.content : undefined) ?? null);
 }
 
 /** A `tool_result`'s content as the one string the runner's relay carries (agent-runner R3). */

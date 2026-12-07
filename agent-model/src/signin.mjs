@@ -52,7 +52,7 @@
 import { usageOf, sumUsage, finalRefusal, callsOf, sumCalls, silent, refused, READ_FACTS, toolResultContent, relayText, factsOf,
          scrub, scrubDeep, toolInput } from "./outcome.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
-/** @import { Block, ResultContent, Message, Tool, TextBlock, MessagesBody, Outcome, Usage, Json, JsonObject, SilentDetail, Refusal, ConverseEnd, CheckFinal, OnTool, ToolAnswer } from "./outcome.mjs" */
+/** @import { Block, ResultContent, Message, Tool, TextBlock, MessagesBody, Outcome, Usage, Json, JsonObject, SilentDetail, Refusal, Silent, Refused, RunEnd, SpentEnd, CheckFinal, OnTool, ToolAnswer } from "./outcome.mjs" */
 
 /* ------------------------------------------------------------------ THE RUNNER'S SHAPES (agent-runner R1–R5, R24, R28) */
 /**
@@ -133,7 +133,7 @@ const imageOutsideResult = (messages) => contentOf(messages).some(isImage);
 /** @param {Message[] | null | undefined} messages @returns {boolean} */
 const resultHoldsImage = (messages) => contentOf(messages)
   .some((b) => !!b && b.type === "tool_result" && holdsImage(b.content));
-/** @returns {{refused: Refusal}} */
+/** @returns {Refused} */
 const notRelayed = () => refused(null, IMAGE_NOT_RELAYED,
   localize("agent-model.signin.a_pages_picture_reaches_a", "a page's picture reaches a sign-in only through a runner that relays pictures, and this one does not; nothing was sent"));
 const NOT_RELAYED_RESULT = localize("agent-model.signin.not_performed_this_runner_does", "not performed: this runner does not relay a page's picture");
@@ -176,8 +176,7 @@ export function relayContent(content) {
 /** The results a transcript holds, by their call's id, as the relay would carry them. */
 /** @param {Message[] | null | undefined} messages @returns {Map<string, RelayContent>} */
 function heldResults(messages) {
-  /** @type {Map<string, RelayContent>} */
-  const held = new Map();
+  const held = new Map(/** @type {[string, RelayContent][]} */ ([]));
   for (const m of Array.isArray(messages) ? messages : [])
     for (const b of m && Array.isArray(m.content) ? m.content : [])
       if (b && b.type === "tool_result") held.set(String(b.tool_use_id), relayContent(b.content));
@@ -206,12 +205,12 @@ export function renderTranscript(messages) {
 /** @param {string | TextBlock[] | null | undefined} system @returns {string} */
 const systemText = (system) => (Array.isArray(system)
   ? system.map((b) => String((b && b.text) ?? "")).join("\n\n") : String(system ?? ""));
-/** @param {readonly Readonly<Tool>[] | null | undefined} tools @returns {Tool[]} */
+/** @param {Readonly<Tool>[] | null | undefined} tools @returns {Tool[]} */
 const plainTools = (tools) => (Array.isArray(tools) ? tools : [])
   .map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema }));
 
 /** The tools a conversation offers: the caller's, and `read_result` while the transcript holds a result (R12). */
-/** @param {readonly Readonly<Tool>[] | null | undefined} tools @param {Map<string, RelayContent>} held @returns {Tool[]} */
+/** @param {Readonly<Tool>[] | null | undefined} tools @param {Map<string, RelayContent>} held @returns {Tool[]} */
 const offeredTools = (tools, held) => [...plainTools(tools), ...(held.size ? plainTools([READ_RESULT]) : [])];
 
 /* R16 — the caller's trace and member reference, as the upgrade request's headers: each only when it is a non-empty
@@ -233,7 +232,7 @@ export function traceHeaders({ trace, memberRef } = {}, secret) {
 
 /** The conversation request; its credential names the member and carries the held token (R16; agent-runner R28). */
 /** @param {SigninAccount} account
- *  @param {{model: string | undefined, effort: string | undefined, system: string | TextBlock[] | undefined, messages: Message[] | undefined, tools: readonly Readonly<Tool>[] | undefined, maxTurns: number}} turn */
+ *  @param {{model: string | undefined, effort: string | undefined, system: string | TextBlock[] | undefined, messages: Message[] | undefined, tools: Readonly<Tool>[] | undefined, maxTurns: number}} turn */
 function conversationRequest({ member, secret }, { model, effort, system, messages, tools, maxTurns }) {
   return { credential: { kind: "signin", member, secret }, model, ...(effort ? { effort } : {}), system: systemText(system),
            prompt: renderTranscript(messages), tools: offeredTools(tools, heldResults(messages)), max_turns: maxTurns };
@@ -241,7 +240,7 @@ function conversationRequest({ member, secret }, { model, effort, system, messag
 
 /** R12 — a call this side answers itself, from the transcript: `read_result` and `read_facts`. Null for any other. */
 /** @param {{name: string, input?: JsonObject | null}} u @param {Message[] | undefined} messages
- *  @returns {{content: RelayContent, error?: true} | null} */
+ *  @returns {{content: RelayContent} | {content: RelayContent, error: true} | null} */
 function answeredHere(u, messages) {
   if (u.name === READ_RESULT.name) {
     const held = heldResults(messages);
@@ -258,7 +257,7 @@ function answeredHere(u, messages) {
 
 /** One connection to the member's own runner instance, read as a queue. Answers `{send, next, close}` or an
  *  outcome; never throws. */
-/** @param {RunnerBinding} runner @param {SigninAccount} account @returns {Promise<RunnerConn | Outcome>} */
+/** @param {RunnerBinding} runner @param {SigninAccount} account @returns {Promise<RunnerConn | Silent | Refused>} */
 async function openRunner(runner, { member, secret, headers }) {
   /** @type {RunnerResponse | null | undefined} */
   let res;
@@ -333,7 +332,7 @@ async function turn(account, runner, body) {
   for (let n = 0; m.tool_use && n < reads; n += 1) {
     const here = answeredHere(m.tool_use, body.messages);
     if (!here) break;
-    conn.send(JSON.stringify({ tool_result: { id: m.tool_use.id, content: here.content, ...(here.error ? { is_error: true } : {}) } }));
+    conn.send(JSON.stringify({ tool_result: { id: m.tool_use.id, content: here.content, ...("error" in here && here.error ? { is_error: true } : {}) } }));
     m = await conn.next();
   }
   conn.close();
@@ -352,6 +351,7 @@ async function turn(account, runner, body) {
 /** converse's sign-in arm (R6, R7). `charge(serialized)` is the meter: it answers `{stopped}` when the
  *  message may not be sent, else counts it and answers null. */
 /**
+ * @template [H=never]
  * @typedef {Object} SigninConverseArgs
  * @property {SigninAccount} account
  * @property {RunnerBinding} runner
@@ -359,18 +359,18 @@ async function turn(account, runner, body) {
  * @property {string} effort
  * @property {string | TextBlock[] | undefined} system
  * @property {Message[]} messages
- * @property {readonly Readonly<Tool>[] | undefined} tools
+ * @property {Readonly<Tool>[] | undefined} tools
  * @property {string} finalTool
- * @property {OnTool} onTool
+ * @property {OnTool<H>} onTool
  * @property {CheckFinal | undefined} checkFinal
  * @property {number} maxTurns
  * @property {Charge} charge
  */
-/** @param {SigninConverseArgs} args @returns {Promise<ConverseEnd>} */
+/** @template [H=never] @param {SigninConverseArgs<H>} args @returns {Promise<RunEnd<H>>} */
 export async function signinConverse(args) {
   return scrubDeep(await conversation(args), args.account.secret);
 }
-/** @param {SigninConverseArgs} args @returns {Promise<ConverseEnd>} */
+/** @template [H=never] @param {SigninConverseArgs<H>} args @returns {Promise<RunEnd<H>>} */
 async function conversation({ account, runner, model, effort, system, messages, tools, finalTool, onTool, checkFinal, maxTurns, charge }) {
   const { member, secret } = account;
   const offered = new Set(plainTools(tools).map((t) => t.name));
@@ -390,7 +390,7 @@ async function conversation({ account, runner, model, effort, system, messages, 
     if (stop) return { ...stop, usage, calls };
     k += 1;
     const conn = await openRunner(runner, account);
-    if (!("send" in conn)) return conn.silent ? { ...conn, usage, calls } : { ...conn, usage: unstated(), calls: null };
+    if (!("send" in conn)) return "silent" in conn ? { ...conn, usage, calls } : { ...conn, usage: unstated(), calls: null };
     conn.send(serialized);
     /** @type {JsonObject | null} */
     let answer = null;
@@ -421,7 +421,7 @@ async function conversation({ account, runner, model, effort, system, messages, 
           if (refusedFinal) { handedBack = true; content = refusedFinal; isError = true; }
           else { answer = input; content = ANSWERED; }
         }
-        else if (here) { content = here.content; isError = !!here.error; }
+        else if (here) { content = here.content; isError = "error" in here && !!here.error; }
         else if (!offered.has(u.name)) { content = localize("agent-model.signin.string_is_not_a_tool", "'{String}' is not a tool of this conversation", { String: String(String(u.name)) }); isError = true; }
         else {
           const r = await onTool(u.name, toolInput(u.name, input));

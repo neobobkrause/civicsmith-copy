@@ -45,7 +45,7 @@ import { RUNNER_URL, RUNNER_VERSION_URL, IMAGE_CAPABILITY, READ_RESULT, TRACE_HE
          signinTurn, signinConverse, renderTranscript, traceHeaders } from "./signin.mjs";
 import { USAGE_FIGURES, ESTIMATE, finalRefusal, usageOf, sumUsage, refused, READ_FACTS, toolResultContent, factsOf, toolInput, PASSAGE_SNIPPET } from "./outcome.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
-/** @import { Usage, Outcome, Refusal, Message, Block, ToolUseBlock, ToolResultBlock, Tool, TextBlock, JsonSchema, Json, JsonObject, ConverseEnd, CheckFinal, OnTool, ToolAnswer, MessagesBody } from "./outcome.mjs" */
+/** @import { Usage, Outcome, Refusal, Refused, Message, Block, ToolUseBlock, ToolResultBlock, Tool, TextBlock, JsonSchema, Json, JsonObject, RunEnd, ConverseEnd, CheckFinal, OnTool, ToolAnswer, MessagesBody } from "./outcome.mjs" */
 /** @import { RunnerBinding, SigninAccount, Charge } from "./signin.mjs" */
 
 export { MODEL_ENDPOINT, MODEL_API_VERSION, RUNNER_URL, RUNNER_VERSION_URL, IMAGE_CAPABILITY, TRACE_HEADER, MEMBER_REF_HEADER,
@@ -137,7 +137,7 @@ export function estimateCost(usage, { model, serialized, maxTokens }) {
   return usd / 1e6;
 }
 /** @param {Outcome} got @param {{model: string | undefined, serialized: string, maxTokens: number | undefined}} turn @returns {Outcome} */
-const priced = (got, turn) => (got && got.usage ? { ...got, usage: { ...got.usage, [ESTIMATE]: estimateCost(got.usage, turn) } } : got);
+const priced = (got, turn) => (got && "usage" in got && got.usage ? { ...got, usage: { ...got.usage, [ESTIMATE]: estimateCost(got.usage, turn) } } : got);
 /* A third of the ~3 GB M-168 locates under the 30 s CPU default: ~10 s of re-serialising at its measured rate. */
 export const DEFAULT_MAX_SEGMENT_BYTES = 1_000_000_000;
 export const SEGMENT_BYTES_SOURCE = "D-611 on M-168: CPU binds at ~7-10 ms per MB re-serialised, ~3 GB under the "
@@ -195,7 +195,7 @@ const runnerBinding = (runner) => !!runner && (typeof runner === "object" || typ
 /** @typedef {{kind: "apikey", secret: string} | {kind: "signin", member: string, secret: string, runner: RunnerBinding}} Ready */
 /** The refusals made before any call (R1, R2, R16): an unusable reference, then a sign-in holding no token, then a
  * sign-in with no runner.
- * @param {unknown} reference @param {unknown} runner @returns {{refusal: {refused: Refusal}} | {ref: Ready}} */
+ * @param {unknown} reference @param {unknown} runner @returns {{refusal: Refused} | {ref: Ready}} */
 function precheck(reference, runner) {
   const ref = usable(reference);
   if (!ref) return { refusal: refused(null, "ACCOUNT_REFERENCE_UNUSABLE",
@@ -248,6 +248,7 @@ export async function modelCall(reference, request, { runner, trace, memberRef }
  *  number of model calls that sum covers (N588), so a caller counts calls, not conversations. Any other tool call
  *  is performed by `onTool` and its result returned to the model. */
 /**
+ * @template [H=never]
  * @typedef {Object} ConverseArgs
  * @property {unknown} [reference] the account reference (R2): any value, refused unless usable
  * @property {unknown} [runner] the Container Durable Object binding a sign-in needs
@@ -256,26 +257,28 @@ export async function modelCall(reference, request, { runner, trace, memberRef }
  * @property {Meter} meter
  * @property {string | TextBlock[]} [system]
  * @property {Message[]} messages the transcript, appended to in place
- * @property {readonly Readonly<Tool>[]} [tools]
+ * @property {Readonly<Tool>[]} [tools]
  * @property {string} finalTool
- * @property {OnTool} onTool
+ * @property {OnTool<H>} onTool
  * @property {CheckFinal} [checkFinal]
  * @property {number} [maxTurns] absent is `CONVERSATION_MAX_TURNS`
  * @property {unknown} [trace]
  * @property {unknown} [memberRef]
  */
-/** @param {ConverseArgs} args @returns {Promise<ConverseEnd>} */
+/** @template [H=never] @param {ConverseArgs<H>} args @returns {Promise<ConverseEnd<H>>} */
 export async function converse(args) {
   const out = await converseRun(args);
   /* R21: an ending that carries `usage` also states the model and effort its requests named (R19's choice). */
   if (out && typeof out === "object" && "usage" in out) {
     const sub = args.role === SUBSESSION_ROLE;
-    return { ...out, model: sub ? SUBSESSION_MODEL : (isMode(args.mode) ? MODEL_FOR_MODE[args.mode] : undefined), effort: sub ? EFFORT_SUBSESSION : EFFORT_DEFAULT };
+    /* An ending that carries `usage` came past the mode's check, so its mode names a model. */
+    const model = sub ? SUBSESSION_MODEL : isMode(args.mode) ? MODEL_FOR_MODE[args.mode] : null;
+    if (model !== null) return { ...out, model, effort: sub ? EFFORT_SUBSESSION : EFFORT_DEFAULT };
   }
   return out;
 }
 
-/** @param {ConverseArgs} args @returns {Promise<ConverseEnd>} */
+/** @template [H=never] @param {ConverseArgs<H>} args @returns {Promise<RunEnd<H>>} */
 async function converseRun({ reference, runner, mode, role, meter, system, messages, tools, finalTool, onTool,
                              checkFinal, maxTurns = CONVERSATION_MAX_TURNS, trace, memberRef }) {
   const pre = precheck(reference, runner);
@@ -311,8 +314,8 @@ async function converseRun({ reference, runner, mode, role, meter, system, messa
     const stop = charge(serialized);
     if (stop) return { ...stop, usage, calls };
     const got = priced(await apikeyTurn(ref.secret, serialized), { model, serialized, maxTokens: MODEL_MAX_TOKENS });
-    if (got.usage) { usage = sumUsage(usage, got.usage); calls += 1; }
-    if (got.silent || got.refused) return { ...got, usage, calls };
+    if ("usage" in got && got.usage) { usage = sumUsage(usage, got.usage); calls += 1; }
+    if ("silent" in got || "refused" in got) return { ...got, usage, calls };
     const result = got.result;
     const content = result && Array.isArray(result.content) ? result.content : [];
     messages.push({ role: "assistant", content });
@@ -341,11 +344,11 @@ async function converseRun({ reference, runner, mode, role, meter, system, messa
     const results = [];
     for (const u of uses) {
       /* R12: a call to read the step's facts again is answered from the transcript's own opening, as data. */
-      /** @type {ToolAnswer | null | undefined} */
       const r = u.name === READ_FACTS.name ? factsOf(messages) : await onTool(u.name, toolInput(u.name, u.input || {}));
-      if (r && r.halt) return r.halt;
-      results.push({ type: "tool_result", tool_use_id: u.id, content: toolResultContent(r),
-                     ...(r?.error ? { is_error: true } : {}) });
+      if (r && "halt" in r && r.halt) return r.halt;
+      const content = toolResultContent(r);
+      if (r && "error" in r && r.error) results.push({ type: "tool_result", tool_use_id: u.id, content, is_error: true });
+      else results.push({ type: "tool_result", tool_use_id: u.id, content });
     }
     messages.push({ role: "user", content: results });
   }
@@ -362,7 +365,10 @@ const STATE_ENUM = ["LOOKED_ABSENT", "LOOKED_INDETERMINATE", "PRESENT", "partial
 /* R23 — `condition` is an enum of the list the caller hands (the record's `CONDITION_KINDS`, read by `agent-harness`); with none
  * handed it stays a free string. This module lists none by hand. */
 /** @param {string[] | null | undefined} conditions @returns {JsonSchema} */
-const conditionField = (conditions) => (Array.isArray(conditions) && conditions.length ? { type: "string", enum: conditions } : { type: "string" });
+function conditionField(conditions) {
+  if (Array.isArray(conditions) && conditions.length) return { type: "string", enum: conditions };
+  return { type: "string" };
+}
 /** @param {string[]} levels @param {string[] | null | undefined} conditions @returns {{[name: string]: JsonSchema}} */
 const LOOK_FIELDS = (levels, conditions) => ({
   level: { type: "string", enum: levels, description: localize("agent-model.model.the_level_a_look_at", "the level a look at this step was made at, if any") },
@@ -547,7 +553,7 @@ export function rowFacts(s, levels) {
 /** @type {readonly ("level" | "scope" | "returns")[]} */
 const CONTRACT_OWN = Object.freeze(["level", "scope", "returns"]);
 /** @param {SpawnContract | null | undefined} contract @returns {RowFacts} */
-const contractOwn = (contract) => Object.fromEntries(CONTRACT_OWN.map((k) => [k, contract?.[k] ?? null]));
+const contractOwn = (contract) => ({ level: contract?.level ?? null, scope: contract?.scope ?? null, returns: contract?.returns ?? null });
 /** @type {readonly string[]} */
 const OWN_NAMES = CONTRACT_OWN;
 /** @param {SpawnContract | null | undefined} contract @returns {RowFacts} */
@@ -567,6 +573,12 @@ export function subsessionOpening(contract) {
   return opening([], localize("agent-model.model.search_the_level_level_for", "Search the {level} level for the run's question, then report.", { level: String(level) }), contractRecord(contract));
 }
 
+/** R20 — `rows` is an enum of the contract's arms when it gives them. @param {string[] | null} arms @returns {JsonSchema} */
+function rowsField(arms) {
+  if (arms) return { type: "string", enum: arms, description: "the meaning arm, e.g. leg" };
+  return { type: "string", description: "the meaning arm, e.g. leg" };
+}
+
 /** @param {SpawnContract} contract @returns {Readonly<Tool>[]} */
 export function subsessionTools(contract) {
   /** @type {ContractReturns} */
@@ -584,7 +596,7 @@ export function subsessionTools(contract) {
       description: localize("agent-model.model.query_the_record_at_meaning", "query the record at meaning grain through the plane (op=meaningrows). Bare words in q match only the records' own text. A document's words are searched with `passage:<word>`; `id:<record id>` names one record. `ids` (at most 20 record ids) limits the read to those records, so rows=passage with a subject's id reads that document's passages; a passage comes back as a snippet of about a sentence (up to {PASSAGE_SNIPPET} tokens). Read the contract's subjects (the result of {name}) first.", { PASSAGE_SNIPPET: String(PASSAGE_SNIPPET), name: String(READ_FACTS.name) }),
       input_schema: { type: "object", properties: {
         q: { type: "string" },
-        rows: { type: "string", ...(arms ? { enum: arms } : {}), description: "the meaning arm, e.g. leg" },
+        rows: rowsField(arms),
         ids: { type: "array", maxItems: 20, items: { type: "string" }, description: localize("agent-model.model.record_ids_that_limit_the", "record ids that limit the read") },
         limit: { type: "integer", minimum: 1, maximum: 50 },
         snippet: { type: "integer", minimum: 4, maximum: PASSAGE_SNIPPET, description: localize("agent-model.model.tokens_of_each_passage_snippet", "tokens of each passage snippet; passage reads send 64") } }, required: ["rows"], additionalProperties: false } },
@@ -596,7 +608,7 @@ export function subsessionTools(contract) {
         citations: { type: "array", maxItems: citationsMax, items: { type: "object", properties: {
           address: { type: "string", maxLength: addressMax } }, required: ["address"],
           additionalProperties: false } },
-        governed: { type: "boolean" }, condition: conditions ? { type: "string", enum: conditions } : { type: "string" } },
+        governed: { type: "boolean" }, condition: conditionField(conditions) },
         required: ["state"], additionalProperties: false } },
     READ_FACTS,
   ];
