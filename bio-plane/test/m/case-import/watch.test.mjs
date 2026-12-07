@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { rowOk, refusedThenAccepted, seeded, world, imp, caseFile, V, MACHINE, SOURCE, CASE, F1 } from "./fixture.mjs";
+import { acceptedWorkIn, rowOk, refusedThenAccepted, seeded, world, imp, caseFile, V, MACHINE, SOURCE, CASE, F1 } from "./fixture.mjs";
 import { CASE_IMPORT_CHECKS, CASE_IMPORT_TABLES, DOCKET_ENTRY_FORMATS, DOCKET_UNREADABLE, NO_MOVE_SEEN, docketAddressOf,
          caseImportOps } from "../../../src/case-import/index.mjs";
 import { canonicalJson } from "../../../src/record-grammar/json.mjs";
@@ -17,6 +17,7 @@ import { NS_DOCKET, NS_RATIFY, docketStatement } from "../../../src/sshsig.mjs";
 import { signSshsig, signerPublicLine } from "../../../scripts/sign-sshsig.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { World } from "./fixture.mjs" */
+/** @import { MovesPage } from "../../../src/accepted-work/index.mjs" */
 /** @import { EntrySeen, Refusal, DocketRead, DocketReadFailed } from "../../../src/case-import/index.mjs" */
 
 /** @param {unknown} v @returns {v is Readonly<Record<string, unknown>>} */
@@ -118,6 +119,14 @@ const seen = (w, a) => {
 };
 
 /* ================================================================ R17 */
+
+/** accepted-work's page of publisher moves (its R8), failing the test on any other answer.
+ *  @param {World} w @param {unknown} after @param {unknown} limit @returns {MovesPage} */
+function movesPage(w, after, limit) {
+  const r = acceptedWorkIn(w).publisherMoves({ after, limit });
+  if (!("moves" in r)) assert.fail(JSON.stringify(r));
+  return r;
+}
 
 test("R17 watchImport refuses, in order: R1's two, an import absent as IMPORT_NO_SUCH_EDITION, a bad address as IMPORT_WATCH_BAD_ADDRESS; each writes nothing", async () => {
   const { w, a } = await watched({ watch: false });
@@ -402,7 +411,7 @@ test("R18 after the read commits, reevaluation.citedCaseMoved is told once per n
   assert.deepEqual(Object.keys(m).sort(), ["at", "case", "date", "edition", "group", "import", "key_listed", "kind", "move", "reason",
                                            "seq", "taken_back", "what_changed"]);
   /* after the commit: the move is readable through accepted-work when it is told */
-  assert.ok(w.acceptedWork.publisherMoves({ after: "", limit: 10 }).moves.some((x) => x.move === m.move));
+  assert.ok(movesPage(w, "", 10).moves.some((x) => x.move === m.move));
   assert.deepEqual(r.reevaluation?.map((x) => (isObj(x) ? x.kind : undefined)), ["cited_case_moved", "cited_case_moved"]);
   w.reeval.movedThrows = true;
   const more = await readOk(w, a, answer([...entries, entry(5, nth(entries, 3).digest, { kind: "edition", edition: 3 })]));
@@ -418,7 +427,7 @@ test("R18 a verified take-back naming a move's seq is stated beside that move as
   const { w, a } = await watched();
   const entries = run([[{ kind: "edition", edition: 2, what_changed: "w" }], [{ kind: "take-back", takes_back: 1, reason: "posted in error" }]]);
   await read(w, a, answer(entries));
-  const moves = w.acceptedWork.publisherMoves({ after: "", limit: 10 }).moves;
+  const moves = movesPage(w, "", 10).moves;
   assert.deepEqual(moves.map((x) => x.taken_back), [{ seq: 2, date: nth(entries, 1).fields.date }]);
   assert.deepEqual(nth(seen(w, a), 0).taken_back, { seq: 2, date: nth(entries, 1).fields.date });
   assert.equal(nth(seen(w, a), 1).takes_back, 1);
@@ -433,13 +442,13 @@ test("R16 `moves` answers the publisher moves through accepted-work in the order
                        [{ kind: "withdrawal", edition: 2, reason: "withdrawn" }], [{ kind: "edition", edition: 3, what_changed: "three" }]]);
   await read(w, a, answer(entries));
   /** @param {unknown} after @param {unknown} limit */
-  const page = (after, limit) => w.acceptedWork.publisherMoves({ after, limit });
+  const page = (after, limit) => movesPage(w, after, limit);
   const p1 = page("", 2);
   assert.equal(p1.moves.length, 2);
-  assert.deepEqual(p1.moves[0], { move: p1.moves[0].move, import: a.import, group: SOURCE, case: CASE, kind: "edition", edition: 2, seq: 1,
+  assert.deepEqual(p1.moves[0], { move: nth(p1.moves, 0).move, import: a.import, group: SOURCE, case: CASE, kind: "edition", edition: 2, seq: 1,
                                   date: nth(entries, 0).fields.date, at: "2026-10-21T00:00:00Z", what_changed: "two", reason: null,
                                   key_listed: true, taken_back: null });
-  assert.deepEqual([p1.moves[1].kind, p1.moves[1].reason, p1.moves[1].what_changed], ["withdrawal", "withdrawn", null]);
+  assert.deepEqual([nth(p1.moves, 1).kind, nth(p1.moves, 1).reason, nth(p1.moves, 1).what_changed], ["withdrawal", "withdrawn", null]);
   const p2 = page(p1.cursor, 2);
   assert.deepEqual(p2.moves.map((x) => x.seq), [4]);
   assert.equal(p2.cursor, null);
