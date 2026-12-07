@@ -10,7 +10,7 @@ import { publicationOps } from "../../../src/publication/index.mjs";
 import { projectRosterOf } from "../../../src/project-roster/index.mjs";
 import { publicReadOf, publicReadOps } from "../../../src/public-read/index.mjs";
 import { caseDocumentRequiresMaterials } from "../../../src/case-grammar/index.mjs";
-/** @import { PublicReadDeps } from "../../../src/public-read/index.mjs" */
+/** @import { MembersSource } from "../../../src/public-read/index.mjs" */
 
 export { cursor, V, SIG, NOW, KEY, sha, caseDoc, inquiryMd } from "../publication/fixture.mjs";
 
@@ -247,7 +247,7 @@ function withReceipts(w) {
 }
 
 /** The parameters of one read, each set on its address unless null or absent. @typedef {{[name: string]: unknown}} Query */
-/** @param {{docket?: DocketStandIn, members?: PublicReadDeps["members"]}} [opts] */
+/** @param {{docket?: DocketStandIn, members?: MembersSource | (() => MembersSource | null) | null}} [opts] */
 function withRead(w, opts = {}) {
   publicationT34(w);
   withReceipts(w);

@@ -62,7 +62,7 @@ const PLANE = { json, doAnswer, storeSilent, StoreSilent, STORE_SILENT_REASON: "
 const SHA = "a".repeat(64), BODY_SHA = "b".repeat(64);
 const CORRELATION = "0f0e0d0c-0b0a-4908-8706-050403020100";
 /* The store's replies, one per kind: its own refusal, its catch (a stack), its internal error with and without an id. */
-/** @type {{[kind in ReplyKind]: () => Response}} */
+/** @type {{refused: () => Response, stack: () => Response, internal: () => Response, bare: () => Response}} */
 const REPLY = {
   refused: () => Response.json({ ok: false, reason: "BAD_JSON", detail: "the body was not JSON" }, { status: 400 }),
   stack: () => Response.json({ ok: false, error: "Error: boom\n    at Store.fetch (store.mjs:1:1)" }, { status: 500 }),
