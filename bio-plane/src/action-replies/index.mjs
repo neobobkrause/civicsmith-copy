@@ -40,7 +40,7 @@ import { ACTION_REPLIES_TABLES, migrateActionReplies } from "./schema.mjs";
 /** @import { CaseInputs } from '../case-inputs/index.mjs' */
 /** @import { Membership, NoSuchProjectRefusal } from '../membership/index.mjs' */
 /** @import { RecordCore, SqlHandle, SqlValue, Row } from '../record-core/index.mjs' */
-/** @import { ProposalState } from '../record-grammar/labels.mjs' */
+/** @import { ProposalLabel } from '../record-grammar/labels.mjs' */
 /** @import { Finding } from '../record-grammar/frontmatter.mjs' */
 /** @import { ReplyCheckRow } from './checks.mjs' */
 
@@ -50,14 +50,16 @@ import { ACTION_REPLIES_TABLES, migrateActionReplies } from "./schema.mjs";
  *  @typedef {{readonly BIO_NOW_MS?: string | number}} ReplyEnv */
 /** What `actionRepliesOf` is handed beside the host, each reached through its factory on the same host unless given.
  *  `caseInputs: null` registers no open-requests source.
- *  @typedef {{storage?: ReplyStorage, record?: RecordCore, membership?: Membership, actions?: Actions | null,
- *    caseInputs?: CaseInputs | null, now?: (() => number) | null, env?: ReplyEnv | null}} ReplyDeps */
+ *  @typedef {{readonly storage?: ReplyStorage, readonly record?: RecordCore, readonly membership?: Membership,
+ *    readonly actions?: Actions | null, readonly caseInputs?: CaseInputs | null, readonly now?: (() => number) | null,
+ *    readonly env?: ReplyEnv | null}} ReplyDeps */
 /** What `new ActionReplies` is handed: the storage and the layer-2 services, with the rest of `ReplyDeps`.
- *  @typedef {{storage: ReplyStorage, record: RecordCore, membership: Membership, actions?: Actions | null,
- *    host?: ReplyHost | null, now?: (() => number) | null, env?: ReplyEnv | null, caseInputs?: CaseInputs | null}} ReplyParts */
+ *  @typedef {{readonly storage: ReplyStorage, readonly record: RecordCore, readonly membership: Membership,
+ *    readonly actions?: Actions | null, readonly host?: ReplyHost | null, readonly now?: (() => number) | null,
+ *    readonly env?: ReplyEnv | null, readonly caseInputs?: CaseInputs | null}} ReplyParts */
 
 /** One claim of a layout, as laid out and as stored: the leg's target, its bearing (one of `BEARINGS`) and a note.
- *  @typedef {{claim: string, bearing: string, note?: string}} Claim */
+ *  @typedef {{readonly claim: string, readonly bearing: string, readonly note?: string}} Claim */
 /** The fields a refusal of this module names beside its code and sentence; a catalogue-backed one carries its `code`,
  *  `check` and `translation` (`withRow`).
  *  @typedef {{code?: string, check?: string, translation?: string, target?: string, ord?: OrdArg, kind?: string | null,
@@ -65,11 +67,11 @@ import { ACTION_REPLIES_TABLES, migrateActionReplies } from "./schema.mjs";
 /** A refusal this module answers: its code, the sentence why, and the fields it names.
  *  @typedef {{ok: false, reason: string, detail?: string | null} & RefusalFields} ReplyRefusal */
 /** One finding a refused layout carries, from `action-grammar`'s `bearingFindings`.
- *  @typedef {{check: string, detail: string, code?: string, repairs?: string[]}} BearingFinding */
+ *  @typedef {{readonly check: string, readonly detail: string, readonly code?: string, readonly repairs?: readonly string[]}} BearingFinding */
 /** What arose from a response: a project, or a plan's matter. @typedef {{project: string} | {plan: string, matter: string}} Arising */
 /** An entry's position as a caller names it: a number, or its digits. @typedef {number | string | null} OrdArg */
-/** A proposal's label block (`record-grammar`'s `proposalLabel`, its `bearing` subject).
- *  @typedef {{by: string | null, state: ProposalState, machine_work: boolean, says: string}} BearingLabel */
+/** A proposal's label block: `record-grammar`'s own, from `proposalLabel` with its `bearing` subject.
+ *  @typedef {ProposalLabel<string | null>} BearingLabel */
 /** One layout of an entry, as read. @typedef {{layout: number, claims: Claim[], by: string, at: string}} Layout */
 /** One proposal of an entry, as read: its label, when, and its claims. @typedef {BearingLabel & {at: string, claims: Claim[]}} Proposal */
 /** An entry's proposals, at most `BEARING_PROPOSALS_READ_MAX`, and whether the bound bit.
