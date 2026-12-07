@@ -22,7 +22,7 @@ import { caseInputsOps, registerCaseInputsPublicReads, CASE_DETAILS_FIELDS, CASE
 /** R23: the details and history read. @typedef {CaseDetailsAnswer & {details: FourStanding}} DetailsRead */
 /** R24: the four public values. @typedef {{area: PublicDetail, contact: PublicDetail, related: PublicDetail, relationships: PublicDetail}} FourPublic */
 /** R24: the public read answered. @typedef {{ok: true, case: string, group: string | null, details: FourPublic, sentence: string}} PublicDetailsRead */
-/** R24: no published edition. @typedef {{ok: false, reason: "NOT_PUBLISHED", detail: string}} NotPublished */
+/** R24: no published edition. @typedef {{ok: false, reason: "NOT_PUBLISHED", check: string, detail: string}} NotPublished */
 /** A field some of whose values a test names. @typedef {"area" | "contact" | "related" | "relationships"} FieldName */
 
 /* alice owns Team and joined bo and cy; dee belongs to nothing, so the hidden project is nothing to dee. */

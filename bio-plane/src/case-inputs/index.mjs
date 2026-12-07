@@ -63,9 +63,9 @@ export { CASE_INPUTS_SCHEMA, CASE_INPUTS_TABLES, migrateCaseInputs } from "./sch
 export { CASE_DETAILS_FIELDS, CASE_DETAILS_HISTORY_MAX, CASE_DETAILS_WORDS, DETAILS_LIMITS, RELATIONS, fillDetails } from "./details.mjs";
 export { statementSha, ackFrontmatterLines, ackBodyLines, withheldWriterStated, ACK_PROSE_HEAD } from "./document.mjs";
 
-/** @import { SqlHandle, RecordCore, MintExhausted } from "../record-core/index.mjs" */
+/** @import { SqlHandle, RecordCore, MintExhausted, TableEntry } from "../record-core/index.mjs" */
 /** @import { Membership, ExistenceRefusal } from "../membership/index.mjs" */
-/** @import { Entities } from "../entities/index.mjs" */
+/** @import { Entities, SqlHandle as EntitiesSql } from "../entities/index.mjs" */
 /** @import { FactAnswer } from "../promotion/index.mjs" */
 /** @import { FrontMap } from "../record-grammar/frontmatter.mjs" */
 /** @import { ProposalLabel } from "../record-grammar/labels.mjs" */
@@ -73,15 +73,15 @@ export { statementSha, ackFrontmatterLines, ackBodyLines, withheldWriterStated, 
 /** @import { Publication } from "../publication/index.mjs" */
 /** @import { PublishSchedule } from "../publish-schedule/index.mjs" */
 /** @import { CaseAccount } from "../case-account/index.mjs" */
-/** @import { PublicRead } from "../public-read/index.mjs" */
 /** @import { AckLink, AckRow } from "./document.mjs" */
 
 /* ---- the kinds this module's interface states (S4) ---- */
 
 /**
- * The storage of the host this module runs on, as it reads it: its SQL (record-core's `SqlHandle`), and the transaction
+ * The storage of the host this module runs on, as it reads it: its SQL, stated as `entities`' `SqlHandle`, the narrower
+ * of its providers' (record-core's `SqlHandle` also admits byte columns, which no table here holds), and the transaction
  * record-core runs.
- * @typedef {{readonly sql: SqlHandle, readonly transactionSync?: <T>(fn: () => T) => T, readonly storage?: undefined}} CaseInputsStorage
+ * @typedef {{readonly sql: EntitiesSql, readonly transactionSync?: <T>(fn: () => T) => T, readonly storage?: undefined}} CaseInputsStorage
  */
 /**
  * R16: the host (a Durable Object's `ctx`) the one instance is kept for, whose storage holds this module's tables.
@@ -97,6 +97,11 @@ export { statementSha, ackFrontmatterLines, ackBodyLines, withheldWriterStated, 
  * @typedef {(precision: string) => unknown} CaseInputsClock
  */
 /**
+ * R24: what this module asks of `public-read`: the registration of its one public read (public-read R18), whose answer
+ * it keeps and returns as it stands.
+ * @typedef {{registerPublicReads: (module: string, reads: object) => unknown}} CaseInputsPublicReads
+ */
+/**
  * R16: the modules `caseInputsOf` is handed, each reached through its factory on the same host when absent.
  * @typedef {Object} CaseInputsDeps
  * @property {CaseInputsStorage} [storage] absent: the host's
@@ -107,7 +112,7 @@ export { statementSha, ackFrontmatterLines, ackBodyLines, withheldWriterStated, 
  * @property {CaseAccount | null} [account]
  * @property {Entities | null} [entities]
  * @property {CaseInputsFacts | null} [promotion]
- * @property {PublicRead | null} [publicRead]
+ * @property {CaseInputsPublicReads | null} [publicRead]
  * @property {CaseInputsClock | null} [now] absent: the wall clock
  */
 /**
@@ -437,12 +442,18 @@ export class CaseInputs {
   /** @type {{module: string, minutesComparisonsOn: SourceReader} | null} */
   #minutes = null;
 
+  /* The defaults `= {}` and `host = null` are dead (with no argument `storage.sql` throws): each is cast to the stated
+     kind, and removing them is a run-time change, for the purpose that takes flaws. */
   /** @param {CaseInputsArgs} args */
-  constructor({ storage, record, membership, host = null, publication = null, publishSchedule = null, account = null,
-                entities = null, promotion = null, now = null } = {}) {
+  constructor({ storage, record, membership, host = /** @type {CaseInputsHost} */ (/** @type {unknown} */ (null)), publication = null, publishSchedule = null, account = null,
+                entities = null, promotion = null, now = null } = /** @type {CaseInputsArgs} */ ({})) {
+    /** @type {EntitiesSql} */
     this.sql = storage.sql;
+    /** @type {CaseInputsStorage} */
     this.storage = storage;
+    /** @type {RecordCore} */
     this.record = record;
+    /** @type {Membership} */
     this.membership = membership;
     this.#deps = { host, publication, publishSchedule, account, entities, promotion };
     /** @type {CaseInputsClock} */
@@ -1378,7 +1389,7 @@ export function caseInputsOf(host, deps) {
     const membership = d.membership || membershipOf(host, { record });
     c = new CaseInputs({ ...d, host, storage, record, membership });
     c.migrate();
-    const declared = record.declarePurge("case-inputs", CASE_INPUTS_TABLES);
+    const declared = record.declarePurge("case-inputs", /** @type {(string | TableEntry)[]} */ (CASE_INPUTS_TABLES));
     if (declared && declared.ok === false)
       throw new Error(`case-inputs: record-core refused its table declaration: ${declared.reason} (${declared.table})`);
     instances.set(host, c);

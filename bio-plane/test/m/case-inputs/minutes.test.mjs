@@ -39,7 +39,7 @@ test("R19: registerMinutesComparisons takes the one source once; a second regist
   const { w } = setup();
   assert.deepEqual(w.ci.minutesComparisonsSource(), { registered: false, module: null });
   for (const bad of [null, {}, { minutesComparisonsOn: "not a door" }, { openRequestsOn: () => [] }, "filings"]) {
-    const r = /** @type {SourceRefused} */ (w.ci.registerMinutesComparisons("filings", /** @type {MinutesProvider} */ (bad)));
+    const r = /** @type {SourceRefused} */ (w.ci.registerMinutesComparisons("filings", /** @type {MinutesProvider} */ (/** @type {unknown} */ (bad))));
     assert.deepEqual([r.ok, r.reason], [false, "PROVIDER_MALFORMED"]);
     assert.match(r.detail, /Nothing was registered\.$/);
   }

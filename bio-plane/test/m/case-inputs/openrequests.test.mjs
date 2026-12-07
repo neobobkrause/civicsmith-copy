@@ -48,7 +48,7 @@ test("R8: registerOpenRequests takes the one source once; a second registration 
   const { w } = setup();
   assert.deepEqual(w.ci.openRequestsSource(), { registered: false, module: null });
   for (const bad of [null, {}, { openRequestsOn: "not a door" }, "action-replies"]) {
-    const r = /** @type {SourceRefused} */ (w.ci.registerOpenRequests("action-replies", /** @type {OpenRequestsProvider} */ (bad)));
+    const r = /** @type {SourceRefused} */ (w.ci.registerOpenRequests("action-replies", /** @type {OpenRequestsProvider} */ (/** @type {unknown} */ (bad))));
     assert.deepEqual([r.ok, r.reason], [false, "PROVIDER_MALFORMED"]);
     assert.match(r.detail, /Nothing was registered\.$/);
   }

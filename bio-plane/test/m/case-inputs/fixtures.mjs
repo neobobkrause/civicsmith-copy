@@ -136,6 +136,7 @@ export function casedetailspublic() {
   };
 }
 
+/** @type {DetailJson} */
 const RELATED = [
   { relation: "builds_on", case_ref: { group: "river-town", case: "CASE-2026-0007", edition: 1 }, words: "Builds on the council's 2025 minutes" },
   { relation: "disagrees_with", url: "https://example.org/housing-study", words: "A competing reading of the same vote" },
