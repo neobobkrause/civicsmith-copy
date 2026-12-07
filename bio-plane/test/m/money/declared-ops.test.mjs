@@ -6,22 +6,60 @@ import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, moneyOps } from "../../../src/money/index.mjs";
 import { seeded, sha, ANN } from "./fixture.mjs";
-const sameCode = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
+/** @import { Money } from '../../../src/money/index.mjs' */
+
+/** The ops this file holds to their declarations. @typedef {"recordfact" | "createset" | "include" | "exclude" | "reconcile" | "committedagainstpaid" | "authoritychain"} Op */
+/** The fields one call sends. @typedef {Record<string, unknown>} Fields */
+/** A seeded world with a set and two facts: what the calls read of it. @typedef {{ m: Money, setId: unknown, f1: unknown, f2: unknown, contract: unknown }} Env */
+
+/** The members of an answer a refusal is read by, each undefined where the answer has none.
+ *  @param {unknown} a @returns {{ ok: unknown, code: unknown, reason: unknown, error: unknown, detail: unknown }} */
+const fieldsOf = (a) => {
+  if ((typeof a !== "object" && typeof a !== "function") || a === null) return { ok: undefined, code: undefined, reason: undefined, error: undefined, detail: undefined };
+  return { ok: "ok" in a ? a.ok : undefined, code: "code" in a ? a.code : undefined, reason: "reason" in a ? a.reason : undefined,
+    error: "error" in a ? a.error : undefined, detail: "detail" in a ? a.detail : undefined };
+};
+/** @param {unknown} x @param {unknown} y */
+const sameCode = (x, y) => {
+  if (!x || !y) return x && y;
+  const a = fieldsOf(x), b = fieldsOf(y);
+  return a.ok === b.ok && (a.code ?? a.reason) === (b.code ?? b.reason);
+};
 /* the door's names for the arms they alias */
+/** @type {{ recordfact: "moneyrecord", createset: "moneysetcreate", include: "moneysetinclude", exclude: "moneysetexclude", reconcile: "moneyreconcile" }} */
 const ARM = { recordfact: "moneyrecord", createset: "moneysetcreate", include: "moneysetinclude", exclude: "moneysetexclude", reconcile: "moneyreconcile" };
+/** The door's arm for an op: its alias, or the op itself. @param {Op} op */
+const armOf = (op) => (op === "committedagainstpaid" || op === "authoritychain" ? op : ARM[op]);
 /* a seeded world with a set and two facts, whose ids stand for the sample ones */
-const mkEnv = async () => { const s = seeded(); s.setId = s.m.createSet({ purpose: "trail", label: "a set", by: ANN }).set_id; s.f1 = s.rec(); s.f2 = s.rec({ basis: "cash" }); return s; };
+/** @returns {Promise<Env>} */
+const mkEnv = async () => {
+  const s = seeded();
+  const made = s.m.createSet({ purpose: "trail", label: "a set", by: ANN });
+  const setId = "set_id" in made ? made.set_id : undefined;
+  const f1 = s.rec();
+  const f2 = s.rec({ basis: "cash" });
+  return { ...s, setId, f1, f2 };
+};
+/** @param {Fields} fields @param {Env} env @returns {Fields} */
 const ids = (fields, env) => { const f = { ...fields }; if ("setId" in f) f.setId = env.setId; if ("factId" in f || "id" in f) { if ("factId" in f) f.factId = env.f1; if ("id" in f) f.id = env.f1; } if ("a" in f) f.a = env.f1; if ("b" in f) f.b = env.f2; if ("contract" in f) f.contract = env.contract; return f; };
-const asDoor = (url, fields, env, op) => moneyOps(env.m, url, { ...fields, by: ANN })[ARM[op] ?? op]();
+/** @param {URL} url @param {Fields} fields @param {Env} env @param {Op} op */
+const asDoor = (url, fields, env, op) => moneyOps(env.m, url, { ...fields, by: ANN })[armOf(op)]();
 
 /* a refusal names a field by its code (the table) or, as the default does, by the field as a whole word of its code or detail */
+/** @param {unknown} v @returns {string} */
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
+/** @param {Record<string, string[]>} codes @param {boolean} [strict] @returns {(answer: unknown, field: string) => boolean} */
 const named = (codes, strict = false) => (answer, field) => {
   if (!answer || typeof answer !== "object") return false;
-  if ((codes[field] || []).some((c) => answer.code === c || answer.reason === c || answer.error === c)) return true;
-  return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([answer.code, answer.detail].map(words).join(" "));
+  const a = fieldsOf(answer);
+  if ((codes[field] || []).some((c) => a.code === c || a.reason === c || a.error === c)) return true;
+  return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([a.code, a.detail].map(words).join(" "));
 };
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
+/** @param {Op} op @param {Record<string, string>} [stamps] @param {(() => Promise<Env>) | null} [setup]
+ *  @param {((url: URL, fields: Fields, env: Env, op: Op) => unknown) | null} [invoke]
+ *  @param {((fields: Fields, env: Env) => Fields) | null} [adapt]
+ *  @returns {(given: Fields) => Promise<unknown>} */
 const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (given) => {
   const env = setup ? await setup() : await (mkEnv());
   const fields = adapt ? adapt(given, env) : given;
