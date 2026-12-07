@@ -276,6 +276,7 @@ export { RECORDED_LIMIT_DEFAULT, RECORDED_LIMIT_MAX } from "./recorded.mjs";
 /** R14 (drawQuestion): what a call names. @typedef {{project?: string | null, inquiry?: string | null, note?: string | null, author?: string | null, viewer?: string | null, identity?: string | null}} DrawArgs */
 /** R16 (citeImported): what a call names. @typedef {{inquiry?: string | null, import?: string | null, finding?: string | null, edition?: string | number | null, role?: string | null, note?: string | null, author?: string | null, viewer?: string | null, identity?: string | null}} ImportedArgs */
 /** R17 (withdrawImported): what a call names. @typedef {{inquiry?: string | null, import?: string | null, finding?: string | null, reason?: string | null, author?: string | null, viewer?: string | null, identity?: string | null}} WithdrawArgs */
+/** The acts `citationOps` calls on what it is handed: a `Citation`, or anything answering the same acts. @typedef {{cite: (args?: CiteArgs) => CiteAnswer, sever: (args?: MoveArgs) => MoveAnswer, reinstate: (args?: MoveArgs) => MoveAnswer, drawQuestion: (args?: DrawArgs) => DrawAnswer, legGrade: (args?: LegGradeArgs) => LegGradeAnswer, citeImported: (args?: ImportedArgs) => ImportedAnswer, withdrawImported: (args?: WithdrawArgs) => WithdrawnAnswer}} CitationActs */
 /** The ops this module answers, each a thunk over the request (plane R5). @typedef {{cite: () => CiteAnswer, sever: () => MoveAnswer, reinstate: () => MoveAnswer, drawquestion: () => DrawAnswer, leggrade: () => LegGradeAnswer, citeimported: () => ImportedAnswer, withdrawimported: () => WithdrawnAnswer}} CitationOps */
 
 /** R1: citing writes one frontmatter entry per cited record into a single `bundle.md`, so the edges one citing object
@@ -1702,7 +1703,7 @@ function foundParam(raw) {
   try { return JSON.parse(raw); } catch { return raw; }
 }
 
-/** @param {Citation} c @param {URL} url @param {unknown} [body] the POST body, read where it is an object (R20)
+/** @param {CitationActs} c @param {URL} url @param {unknown} [body] the POST body, read where it is an object (R20)
  *  @returns {CitationOps} */
 export function citationOps(c, url, body) {
   const q = (/** @type {string} */ key) => url.searchParams.get(key);

@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, V, biasMd, docMd } from "./fixture.mjs";
 import { citationOps, inquiryServices, CITE_CHECKS, CITE_EXTENT_CHECKS } from "../../../src/citation/index.mjs";
+/** @import { CitationActs, CitationRefused } from "../../../src/citation/index.mjs" */
 import { inquiryOf, BASIS_ROLES, checkLegExtentGrammar } from "../../../src/inquiry/index.mjs";
 import { STATES, OBJECT_TYPES } from "../../../src/record-grammar/index.mjs";
 import * as recordGrammar from "../../../src/record-grammar/index.mjs";
@@ -211,7 +212,12 @@ test("R11: each check moved here with its number, code and translation unchanged
 test("K3, R1, R7, R14: the op routes — the control plane's stamps are read from the query and `cite`'s fields from the body, the part arrives whole as a bag, a found match as one JSON value with the optional question, and no weight is read from the caller", async () => {
   /** @type {[string | symbol, {readonly [field: string]: unknown}][]} */
   const calls = [];
-  const fake = new Proxy({}, { get: (_, act) => (/** @type {{readonly [field: string]: unknown}} */ a) => { calls.push([act, a]); return { ok: true, act }; } });
+  /* A stand-in for the module's acts: each records the act and its arguments, and answers a refusal nothing reads. */
+  /** @param {string} act @returns {(a?: object) => CitationRefused} */
+  const record = (act) => (a = {}) => { calls.push([act, /** @type {{readonly [field: string]: unknown}} */ ({ ...a })]); return { ok: false, reason: act }; };
+  /** @type {CitationActs} */
+  const fake = { cite: record("cite"), sever: record("sever"), reinstate: record("reinstate"), drawQuestion: record("drawQuestion"),
+                 legGrade: record("legGrade"), citeImported: record("citeImported"), withdrawImported: record("withdrawImported") };
   const url = new URL("http://x/?project=P&handle=H&viewer=member:ann&owner=o&note=n&author=member:ann&identity=member:ann"
     + "&role=supports&weight=refuse&extent_kind=pdf-page&extent_page=2&content_id=&other=1&reason=why");
   /* C31: `cite` reads its fields from the body; the address carries the door's stamps only. */
