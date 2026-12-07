@@ -52,7 +52,7 @@ import { DERIVED_KINDS, CAPTURE_ONLY_KINDS } from "./legs.mjs";
  * An inheriting leg's target answer (R2, R33).
  * @typedef {Object} Inherited
  * @property {InheritedPair | null | undefined} pair the target's answer, per axis
- * @property {string | null} [from] the inquiry or finding it carries; absent is the leg's target
+ * @property {unknown} [from] the inquiry or finding it carries; absent is the leg's target
  * @property {AnotherGroups} [another_groups] R33: another group's finding, named with its group, case and edition
  * @property {undefined} [stopped] never set: the target's answer was read
  * @property {undefined} [unknown] never set
@@ -71,7 +71,7 @@ import { DERIVED_KINDS, CAPTURE_ONLY_KINDS } from "./legs.mjs";
 /**
  * A derived leg's capture grade (R36, R38).
  * @typedef {Object} Derived
- * @property {Grade | null} [grade] the grade it derives; absent or null is inert
+ * @property {unknown} [grade] the grade it derives; absent or null is inert
  * @property {unknown} [why] the sentence naming how, or null
  * @property {undefined} [stopped] never set: the derivation finished
  */
@@ -115,7 +115,7 @@ import { DERIVED_KINDS, CAPTURE_ONLY_KINDS } from "./legs.mjs";
  * @template {Leg} L
  * @typedef {Object} AnonymityFacts
  * @property {(leg: L) => LegKind} kindOf the leg's kind, one of `LEG_KINDS`
- * @property {(leg: L) => Grade | null | undefined} ownGrade the grade the walk would count on its own axis, or null
+ * @property {(leg: L) => unknown} ownGrade the grade the walk would count on its own axis, or null
  * @property {(leg: L) => Origins | null | undefined} originsOf its target's origins, or nothing when not known
  * @property {(leg: L) => unknown} authorOf its author's key, or null when not known (never answered)
  * @property {(leg: L) => readonly string[] | null | undefined} capturesOf the capture SHA-256s its target holds
