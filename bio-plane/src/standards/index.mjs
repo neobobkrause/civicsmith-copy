@@ -98,7 +98,76 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
 /** @import { SqlHandle, SqlRow } from './schema.mjs' */
 /** @import { SeriesCitation } from '../idspaces.mjs' */
 /** @import { InstrumentKeyAnswer } from './instrument.mjs' */
-/** @import { HeldDetail, ReleaseBy } from './words.mjs' */
+/** @import { HeldDetail, ReleaseBy, ForceSaid } from './words.mjs' */
+/** @import { StandardsRefusal } from './checks.mjs' */
+
+/** A refusal this module answers from its own catalogue (`./checks.mjs` `refusal`, DEC-49): `ok` false, its code, the
+ *  row's check and translation, and a detail; a caller's own fields beside them are not stated.
+ *  @typedef {StandardsRefusal<string>} Refused */
+/** A read's refusal in `events` R49's shape: a code and why, no catalogue row (R49).
+ *  @typedef {{ok: false, refused: "VIEWER_MISSING" | "EXTENT_MALFORMED", reason: "VIEWER_MISSING" | "EXTENT_MALFORMED",
+ *             code: "VIEWER_MISSING" | "EXTENT_MALFORMED", why: string}} ReadRefused */
+/** R57's required-argument refusal, the control plane's C-61 shape: the argument, the values it takes, and why.
+ *  @typedef {{ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op: "standardproposals", argument: "state" | "after",
+ *             shape: string, status: 400, error: string, detail: string}} ArgumentRefused */
+/** @import { ProposalLabel } from '../record-grammar/labels.mjs' */
+/** @import { ListenerRefused } from '../member-roster/index.mjs' */
+/** @import { WordReason } from '../setup-words/index.mjs' */
+/** One row of this module's own `standard_forces` (R35), as `SELECT *` reads it back.
+ *  @typedef {{force_id: string, standard_id: string, portion: string, force: string, holder: string | null,
+ *             criteria: string | null, citation: string, proposal_id: string | null, reason: string, author: string,
+ *             at: string}} ForceRow */
+/** One row of this module's own `standard_force_withdrawals` (R35).
+ *  @typedef {{force_id: string, standard_id: string, reason: string, withdrawn_by: string, withdrawn_at: string}} ForceWithdrawalRow */
+/** One row of this module's own `standard_force_proposals` (R35).
+ *  @typedef {{proposal_id: string, standard_id: string, fields_json: string, why: string, proposed_by: string,
+ *             proposed_at: string}} ForceProposalRow */
+/** A provision's force as R35's checks settle it, and as a force proposal's `fields_json` holds it.
+ *  @typedef {{standard: string, portion: string, force: string, holder: string | null, criteria: string | null,
+ *             citation: string}} ForceFields */
+/** Who withdrew or released something, when and why (R35, R37, R50). @typedef {{by: string, at: string, reason: string}} Withdrawn */
+/**
+ * A provision's force as read back (R35): its own fields, the holder's label, its withdrawal and its words.
+ * @typedef {Object} ForceAnswer
+ * @property {string} id
+ * @property {string} standard
+ * @property {string} portion
+ * @property {string} force
+ * @property {string | null} holder
+ * @property {string | null} holder_label
+ * @property {string | null} criteria
+ * @property {string} citation
+ * @property {string} reason
+ * @property {string} by
+ * @property {string} at
+ * @property {string | null} proposal
+ * @property {Withdrawn | null} withdrawn
+ * @property {ForceSaid} says
+ */
+/** A proposed force as read back (R35): its fields, why, when, R9's label and the force it was confirmed as.
+ *  @typedef {ForceFields & ProposalLabel<string> & {id: string, why: string, at: string, confirmed_as: string | null}} ForceProposalAnswer */
+/** One row of this module's own `standard_in_force_through` (R50), as `SELECT *` reads it back.
+ *  @typedef {{record_id: string, standard_id: string, through: string, capture_sha: string, extent_json: string,
+ *             content_id: string, checked: "retrieved" | "stated", checked_day: string | null, reason: string,
+ *             author: string, at: string}} ThroughRow */
+/** One row of this module's own `standard_in_force_through_withdrawals` (R50).
+ *  @typedef {{record_id: string, standard_id: string, reason: string, withdrawn_by: string, withdrawn_at: string}} ThroughWithdrawalRow */
+/**
+ * A record that a version is known in force through a date, as read back (R50): its source and how it was checked,
+ * who recorded it, when and why, and its withdrawal.
+ * @typedef {Object} ThroughAnswer
+ * @property {string} id
+ * @property {string} standard
+ * @property {string} through
+ * @property {{captureSha: string, extent: JsonValue, content_id: string, says: string}} source
+ * @property {"retrieved" | "stated"} checked
+ * @property {string | null} [checked_day]   only when the source was retrieved
+ * @property {string} reason
+ * @property {string} by
+ * @property {string} at
+ * @property {Withdrawn | null} withdrawn
+ */
+/** `forceDeclare`'s and `forceConfirm`'s answer (R35). @typedef {Refused | {ok: true, force: ForceAnswer}} ForceDeclared */
 
 /** An object, read member by member. @typedef {{readonly [member: string]: unknown}} Obj */
 /** The storage this module reads its own tables through: the Durable Object's `ctx.storage`. @typedef {{readonly sql: SqlHandle}} StandardsStorage */
@@ -2014,7 +2083,7 @@ export class Standards {
   }
 
   /* R35: a provision's force, checked in R35's order after the author; `{ok: true, fields}` or a refusal. */
-  /** @param {Obj} a */
+  /** @param {Obj} a @returns {Refused | {ok: true, fields: ForceFields}} */
   #forceRefusal(a) {
     const viewer = a.viewer ?? null;
     const sid = str(a.standard);
@@ -2026,7 +2095,7 @@ export class Standards {
     const portion = a.portion.trim();
     const allowed = row.kind === "policy" ? [...FORCES, ...POLICY_FORCES] : [...FORCES];
     /* DEC-49 REGION is-force-known */
-    if (!allowed.includes(a.force))
+    if (typeof a.force !== "string" || !allowed.includes(a.force))
       return refusal("FORCE_UNKNOWN", `a ${row.kind}'s provision's force is one of ${allowed.join(", ")}. Nothing was written.`,
                      { forces: allowed, kind: row.kind });
     /* END DEC-49 REGION is-force-known */
@@ -2059,16 +2128,16 @@ export class Standards {
   }
 
   /* R35: a confirmed force held on the provision, not withdrawn, or null. */
-  /** @param {unknown} standard @param {unknown} portion */
+  /** @param {unknown} standard @param {unknown} portion @returns {ForceRow | null | undefined} */
   #confirmedForce(standard, portion) {
-    return this.#one(`SELECT f.* FROM standard_forces f WHERE f.standard_id=? AND f.portion=? AND NOT EXISTS
+    return /** @type {ForceRow | null | undefined} */ (this.#one(`SELECT f.* FROM standard_forces f WHERE f.standard_id=? AND f.portion=? AND NOT EXISTS
                         (SELECT 1 FROM standard_force_withdrawals w WHERE w.force_id=f.force_id) ORDER BY f.at LIMIT 1`,
-                     standard, portion);
+                     standard, portion));
   }
 
   /** R35: `forceDeclare` (`op=standardforce`): the force of one provision, by a member's act, citing the provision's own
    *  words. At most one confirmed force a provision; a correction withdraws it first. */
-  /** @param {Obj} [args] */
+  /** @param {Obj} [args] @returns {ForceDeclared} */
   forceDeclare(args = {}) {
     const a = isObj(args) ? args : {};
     const byMachine = machineRefusal(a.author);
@@ -2078,7 +2147,7 @@ export class Standards {
     return this.#forceWrite(a, null);
   }
 
-  /** @param {Obj} a @param {unknown} proposalId */
+  /** @param {Obj} a @param {unknown} proposalId @returns {ForceDeclared} */
   #forceWrite(a, proposalId) {
     const r = this.#forceRefusal(a);
     if (r.ok === false) return r;
@@ -2098,13 +2167,13 @@ export class Standards {
       this.sql.exec(`INSERT INTO standard_forces (force_id, standard_id, portion, force, holder, criteria, citation, proposal_id,
                        reason, author, at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`, id, f.standard, f.portion, f.force, f.holder,
                     f.criteria, f.citation, proposalId, a.reason, str(a.author), at);
-      return { ok: OK, force: this.#forceAnswer(this.#one(`SELECT * FROM standard_forces WHERE force_id=?`, id), a.viewer ?? null) };
+      return { ok: OK, force: this.#forceAnswer(/** @type {ForceRow} the row just written */ (this.#one(`SELECT * FROM standard_forces WHERE force_id=?`, id)), a.viewer ?? null) };
     });
   }
 
-  /** @param {unknown} f @param {unknown} viewer */
+  /** @param {ForceRow} f @param {unknown} viewer @returns {ForceAnswer} */
   #forceAnswer(f, viewer) {
-    const w = this.#one(`SELECT * FROM standard_force_withdrawals WHERE force_id=?`, f.force_id);
+    const w = /** @type {ForceWithdrawalRow | null | undefined} */ (this.#one(`SELECT * FROM standard_force_withdrawals WHERE force_id=?`, f.force_id));
     const holder = f.holder ? this.#entity(f.holder, viewer) : null;
     let words = null;
     try { words = this.content.passageText(f.citation); } catch { words = null; }
@@ -2119,7 +2188,7 @@ export class Standards {
 
   /** R35: a proposed force, stored apart, labelled through `proposalLabel(proposer, "standard")`, R9's way; never a
    *  force until a member confirms it. */
-  /** @param {Obj} [args] */
+  /** @param {Obj} [args] @returns {Refused | {ok: true, proposal: ForceProposalAnswer, force: false, says: string}} */
   forcePropose(args = {}) {
     const a = isObj(args) ? args : {};
     const unknown = refuseFieldUnknown(a, FORCE_PROPOSE_KEYS);
@@ -2135,20 +2204,20 @@ export class Standards {
       const id = `fprop-${rand(12)}`;
       this.sql.exec(`INSERT INTO standard_force_proposals (proposal_id, standard_id, fields_json, why, proposed_by, proposed_at)
                      VALUES (?,?,?,?,?,?)`, id, r.fields.standard, JSON.stringify(r.fields), why, who, at);
-      return { ok: OK, proposal: this.#forceProposalAnswer(this.#one(`SELECT * FROM standard_force_proposals WHERE proposal_id=?`, id)),
+      return { ok: OK, proposal: this.#forceProposalAnswer(/** @type {ForceProposalRow} the row just written */ (this.#one(`SELECT * FROM standard_force_proposals WHERE proposal_id=?`, id))),
                force: false, says: localize("standards.index.proposed_force_moves_no_answer", "this is a proposed force and not a force: it moves no answer until a member confirms it naming this proposal") };
     });
   }
 
-  /** @param {unknown} p */
+  /** @param {ForceProposalRow} p @returns {ForceProposalAnswer} */
   #forceProposalAnswer(p) {
-    const adopted = this.#one(`SELECT force_id FROM standard_forces WHERE proposal_id=?`, p.proposal_id);
-    return { id: p.proposal_id, ...safeJson(p.fields_json), why: p.why, at: p.proposed_at,
+    const adopted = /** @type {{force_id: string} | null | undefined} */ (this.#one(`SELECT force_id FROM standard_forces WHERE proposal_id=?`, p.proposal_id));
+    return { id: p.proposal_id, .../** @type {ForceFields} */ (safeJson(p.fields_json)), why: p.why, at: p.proposed_at,
              ...proposalLabel(p.proposed_by, STANDARD), confirmed_as: adopted ? adopted.force_id : null };
   }
 
   /** R35: `forceConfirm` is `forceDeclare` by a member naming the proposal, refused as it is. */
-  /** @param {Obj} [args] */
+  /** @param {Obj} [args] @returns {ForceDeclared} */
   forceConfirm(args = {}) {
     const a = isObj(args) ? args : {};
     const byMachine = machineRefusal(a.author);
@@ -2156,20 +2225,22 @@ export class Standards {
     const unknown = refuseFieldUnknown(a, ["proposal", "reason", "author", "viewer"]);
     if (unknown) return unknown;
     const p = typeof a.proposal === "string" && a.proposal
-      ? this.#one(`SELECT * FROM standard_force_proposals WHERE proposal_id=?`, a.proposal) : null;
+      ? /** @type {ForceProposalRow | null | undefined} */ (this.#one(`SELECT * FROM standard_force_proposals WHERE proposal_id=?`, a.proposal)) : null;
     if (!p) return refuseNoSuchProposal(str(a.proposal) || null);
     const done = this.#one(`SELECT force_id FROM standard_forces WHERE proposal_id=?`, p.proposal_id);
     if (done) return refuseProposalAdopted(p.proposal_id, done.force_id);
-    return this.#forceWrite({ ...safeJson(p.fields_json), reason: a.reason, author: a.author, viewer: a.viewer ?? null },
+    return this.#forceWrite({ .../** @type {ForceFields} */ (safeJson(p.fields_json)), reason: a.reason, author: a.author, viewer: a.viewer ?? null },
                             p.proposal_id);
   }
 
   /** R35: withdraw a confirmed force, kept with who, when and why. */
-  /** @param {{force?: unknown, reason?: unknown, author?: unknown, viewer?: unknown}} [args] */
+  /** @param {{force?: unknown, reason?: unknown, author?: unknown, viewer?: unknown}} [args]
+   *  @returns {Refused | {ok: true, already: true, force: string, withdrawn: Withdrawn}
+   *    | {ok: true, force: string, withdrawn: Withdrawn, says: string}} */
   forceWithdraw({ force = null, reason = null, author = null, viewer = null } = {}) {
     const byMachine = machineRefusal(author);
     if (byMachine) return byMachine;
-    const f = typeof force === "string" && force ? this.#one(`SELECT * FROM standard_forces WHERE force_id=?`, force) : null;
+    const f = typeof force === "string" && force ? /** @type {ForceRow | null | undefined} */ (this.#one(`SELECT * FROM standard_forces WHERE force_id=?`, force)) : null;
     /* DEC-49 REGION is-force-held */
     if (!f || (viewer !== null && !this.#readable(f.standard_id, viewer)))
       return refusal("NO_SUCH_FORCE", "no confirmed force answers to that id here. Nothing was written.",
@@ -2177,35 +2248,39 @@ export class Standards {
     /* END DEC-49 REGION is-force-held */
     const fault = reasonFault(reason);
     if (fault) return refuseReason(fault);
-    const w = this.#one(`SELECT * FROM standard_force_withdrawals WHERE force_id=?`, f.force_id);
+    const w = /** @type {ForceWithdrawalRow | null | undefined} */ (this.#one(`SELECT * FROM standard_force_withdrawals WHERE force_id=?`, f.force_id));
     if (w) return { ok: OK, already: true, force: f.force_id, withdrawn: { by: w.withdrawn_by, at: w.withdrawn_at, reason: w.reason } };
     return this.record.transact(() => {
       const at = this.#when();
       this.sql.exec(`INSERT INTO standard_force_withdrawals (force_id, standard_id, reason, withdrawn_by, withdrawn_at)
                      VALUES (?,?,?,?,?)`, f.force_id, f.standard_id, reason, str(author), at);
-      return { ok: OK, force: f.force_id, withdrawn: { by: str(author), at, reason },
+      return { ok: OK, force: f.force_id, withdrawn: { by: str(author), at, reason: String(reason) },
                says: word("standards.says.withdrawn_deleted_row") };
     });
   }
 
   /** R35: each portion's confirmed force with its citation, holder and criteria, and its proposals apart, labelled. */
-  /** @param {{standard?: unknown, viewer?: unknown}} [args] */
+  /** @param {{standard?: unknown, viewer?: unknown}} [args]
+   *  @returns {Refused | {ok: true, standard: string, forces: ForceAnswer[], withdrawn: ForceAnswer[],
+   *                       proposals: ForceProposalAnswer[], says: StandardSays & {note: string}}} */
   forcesOf({ standard = null, viewer = null } = {}) {
     const sid = str(standard);
     if (!sid) return refuseNoId("forcesof");
-    if (!this.#row(sid) || !this.#readable(sid, viewer)) return refuseNoSuchStandard(sid);
-    const all = this.#rows(`SELECT * FROM standard_forces WHERE standard_id=? ORDER BY portion, at, force_id`, sid)
+    const row = this.#row(sid);
+    if (!row || !this.#readable(sid, viewer)) return refuseNoSuchStandard(sid);
+    const all = /** @type {ForceRow[]} */ (this.#rows(`SELECT * FROM standard_forces WHERE standard_id=? ORDER BY portion, at, force_id`, sid))
       .map((f) => this.#forceAnswer(f, viewer));
     return { ok: OK, standard: sid, forces: all.filter((f) => !f.withdrawn), withdrawn: all.filter((f) => f.withdrawn),
-             proposals: this.#rows(`SELECT * FROM standard_force_proposals WHERE standard_id=? ORDER BY proposal_id`, sid)
+             proposals: /** @type {ForceProposalRow[]} */ (this.#rows(`SELECT * FROM standard_force_proposals WHERE standard_id=? ORDER BY proposal_id`, sid))
                .map((p) => this.#forceProposalAnswer(p)),
-             says: { ...this.#t35Answer(this.#row(sid), viewer).says,
+             says: { ...this.#t35Answer(row, viewer).says,
                      note: localize("standards.index.force_read_from_provision_words", "a force is read from the provision's own words and confirmed by a member; a proposal moves nothing") } };
   }
 
   /** R37: `releaseStandard` (`op=standardrelease`): an owner of the source's project moves a policy held at its source's
    *  sight to the group's, from then on, never undone. */
-  /** @param {{standard?: unknown, reason?: unknown, author?: unknown, viewer?: unknown}} [args] */
+  /** @param {{standard?: unknown, reason?: unknown, author?: unknown, viewer?: unknown}} [args]
+   *  @returns {Refused | {ok: true, standard: string, released: Withdrawn, says: string}} */
   releaseStandard({ standard = null, reason = null, author = null, viewer = null } = {}) {
     const byMachine = machineRefusal(author);
     if (byMachine) return byMachine;
@@ -2229,20 +2304,23 @@ export class Standards {
       const at = this.#when();
       this.sql.exec(`INSERT INTO standard_releases (standard_id, reason, released_by, released_at) VALUES (?,?,?,?)`,
                     sid, reason, str(author), at);
-      return { ok: OK, standard: sid, released: { by: str(author), at, reason },
+      return { ok: OK, standard: sid, released: { by: str(author), at, reason: String(reason) },
                says: word("standards.says.released_member_group") };
     });
   }
 
   /** R38: the overrides naming or made by a standard. */
-  /** @param {{standard?: unknown, viewer?: unknown}} [args] */
+  /** @param {{standard?: unknown, viewer?: unknown}} [args]
+   *  @returns {Refused | {ok: true, standard: string, makes: OverrideRead[],
+   *                       overridden_by: Array<{by: string, portion: string, until: OverrideUntil | null}>}} */
   overridesOf({ standard = null, viewer = null } = {}) {
     const sid = str(standard);
     if (!sid) return refuseNoId("overridesof");
     if (!this.#row(sid) || !this.#readable(sid, viewer)) return refuseNoSuchStandard(sid);
     const made = this.#overridesBy(sid);
-    const naming = this.#rows(`SELECT standard_id, target, portion, until_json FROM standard_overrides WHERE target=?
-                               ORDER BY standard_id, ord`, sid)
+    const naming = /** @type {Array<{standard_id: string, target: string, portion: string, until_json: string}>} */ (
+      this.#rows(`SELECT standard_id, target, portion, until_json FROM standard_overrides WHERE target=?
+                               ORDER BY standard_id, ord`, sid))
       .filter((o) => this.#readable(o.standard_id, viewer))
       .map((o) => ({ by: o.standard_id, portion: o.portion, until: /** @type {OverrideUntil | null} */ (safeJson(o.until_json)) }));
     return { ok: OK, standard: sid, makes: made, overridden_by: naming };
@@ -2407,7 +2485,9 @@ export class Standards {
   }
 
   /** R43: a member declares a comparison a benchmark, with who, when and why; it never makes a standard bind. */
-  /** @param {Obj} [args] */
+  /** @param {Obj} [args]
+   *  @returns {Refused | {ok: true, benchmark: {id: string, standard: string, body: string, reason: string, by: string,
+   *                                             at: string}, says: string}} */
   benchmarkDeclare(args = {}) {
     const a = isObj(args) ? args : {};
     const byMachine = machineRefusal(a.author);
@@ -2424,7 +2504,7 @@ export class Standards {
       const id = `bench-${rand(12)}`;
       this.sql.exec(`INSERT INTO standard_benchmarks (benchmark_id, standard_id, body, reason, author, at) VALUES (?,?,?,?,?,?)`,
                     id, sid, body, a.reason, str(a.author), at);
-      return { ok: OK, benchmark: { id, standard: sid, body, reason: a.reason, by: str(a.author), at },
+      return { ok: OK, benchmark: { id, standard: sid, body, reason: String(a.reason), by: str(a.author), at },
                says: word("standards.says.declared_benchmark_comparison") };
     });
   }
@@ -2532,7 +2612,7 @@ export class Standards {
   /** R50: `inForceThroughRecord` (`op=standardinforcethrough`): by a member's act, that one version is known to be in
    *  force through `through`, from a held capture extent of the source checked that day. Append-only; the record takes
    *  the standard's sight (R14, R37). A source with a receipt is checked against the day it was last retrieved. */
-  /** @param {Obj} [args] */
+  /** @param {Obj} [args] @returns {Refused | {ok: true, record: ThroughAnswer}} */
   inForceThroughRecord(args = {}) {
     const a = isObj(args) ? args : {};
     const byMachine = machineRefusal(a.author);
@@ -2582,13 +2662,13 @@ export class Standards {
                        checked, checked_day, reason, author, at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
                     id, sid, a.through, captureSha, JSON.stringify(src.extent), srcRow.content_id, last ? "retrieved" : "stated",
                     checkedDay, a.reason, str(a.author), at);
-      return { ok: OK, record: this.#throughAnswer(this.#one(`SELECT * FROM standard_in_force_through WHERE record_id=?`, id)) };
+      return { ok: OK, record: this.#throughAnswer(/** @type {ThroughRow} the row just written */ (this.#one(`SELECT * FROM standard_in_force_through WHERE record_id=?`, id))) };
     });
   }
 
-  /** @param {unknown} r */
+  /** @param {ThroughRow} r @returns {ThroughAnswer} */
   #throughAnswer(r) {
-    const w = this.#one(`SELECT * FROM standard_in_force_through_withdrawals WHERE record_id=?`, r.record_id);
+    const w = /** @type {ThroughWithdrawalRow | null | undefined} */ (this.#one(`SELECT * FROM standard_in_force_through_withdrawals WHERE record_id=?`, r.record_id));
     const extent = safeJson(r.extent_json);
     return { id: r.record_id, standard: r.standard_id, through: r.through,
              source: { captureSha: r.capture_sha, extent, content_id: r.content_id, says: sourceWords(r.capture_sha, extent) },
@@ -2598,31 +2678,34 @@ export class Standards {
   }
 
   /** R50: withdraw a record, kept with who, when and why; a repeat answers `already: true`. */
-  /** @param {{record?: unknown, reason?: unknown, author?: unknown, viewer?: unknown}} [args] */
+  /** @param {{record?: unknown, reason?: unknown, author?: unknown, viewer?: unknown}} [args]
+   *  @returns {Refused | {ok: true, already: true, record: string, withdrawn: Withdrawn}
+   *    | {ok: true, record: string, withdrawn: Withdrawn, says: string}} */
   inForceThroughWithdraw({ record = null, reason = null, author = null, viewer = null } = {}) {
     const byMachine = machineRefusal(author);
     if (byMachine) return byMachine;
-    const r = typeof record === "string" && record ? this.#one(`SELECT * FROM standard_in_force_through WHERE record_id=?`, record) : null;
+    const r = typeof record === "string" && record ? /** @type {ThroughRow | null | undefined} */ (this.#one(`SELECT * FROM standard_in_force_through WHERE record_id=?`, record)) : null;
     /* DEC-49 REGION is-through-record-held */
     if (!r || !this.#readable(r.standard_id, viewer ?? str(author)))
       return refusal("NO_SUCH_RECORD", localize("standards.index.no_record_of_a_version", "no record of a version known in force through a date answers to that id here. Nothing was written."), { record: str(record) || null });
     /* END DEC-49 REGION is-through-record-held */
     const fault = reasonFault(reason);
     if (fault) return refuseReason(fault);
-    const w = this.#one(`SELECT * FROM standard_in_force_through_withdrawals WHERE record_id=?`, r.record_id);
+    const w = /** @type {ThroughWithdrawalRow | null | undefined} */ (this.#one(`SELECT * FROM standard_in_force_through_withdrawals WHERE record_id=?`, r.record_id));
     if (w) return { ok: OK, already: true, record: r.record_id,
                     withdrawn: { by: w.withdrawn_by, at: w.withdrawn_at, reason: w.reason } };
     return this.record.transact(() => {
       const at = this.#when();
       this.sql.exec(`INSERT INTO standard_in_force_through_withdrawals (record_id, standard_id, reason, withdrawn_by, withdrawn_at)
                      VALUES (?,?,?,?,?)`, r.record_id, r.standard_id, reason, str(author), at);
-      return { ok: OK, record: r.record_id, withdrawn: { by: str(author), at, reason },
+      return { ok: OK, record: r.record_id, withdrawn: { by: str(author), at, reason: String(reason) },
                says: word("standards.says.withdrawn_deleted_record") };
     });
   }
 
   /** R50: every record of a standard, standing and withdrawn, with its source, how it was checked, author and time. */
-  /** @param {{standard?: unknown, viewer?: unknown}} [args] */
+  /** @param {{standard?: unknown, viewer?: unknown}} [args]
+   *  @returns {Refused | {ok: true, standard: string, records: ThroughAnswer[], withdrawn: ThroughAnswer[]}} */
   inForceThroughOf({ standard = null, viewer = null } = {}) {
     const sid = str(standard);
     if (!sid) return refuseNoId("inforcethroughof");
@@ -2631,9 +2714,9 @@ export class Standards {
     return { ok: OK, standard: sid, records: all.filter((x) => !x.withdrawn), withdrawn: all.filter((x) => x.withdrawn) };
   }
 
-  /** @param {string} sid */
+  /** @param {string} sid @returns {ThroughAnswer[]} */
   #throughRecords(sid) {
-    return this.#rows(`SELECT * FROM standard_in_force_through WHERE standard_id=? ORDER BY through, record_id`, sid)
+    return /** @type {ThroughRow[]} */ (this.#rows(`SELECT * FROM standard_in_force_through WHERE standard_id=? ORDER BY through, record_id`, sid))
       .map((r) => this.#throughAnswer(r));
   }
 
@@ -3048,7 +3131,7 @@ function periodOf(p) {
    its row; each act relays it with its own detail. */
 
 /* R1, R10, R11: recording a standard is a named member's act. */
-/** @param {unknown} author */
+/** @param {unknown} author @returns {Refused | null} */
 function machineRefusal(author) {
   /* DEC-49 REGION is-standard-member */
   if (str(author) && !isMachineIdentity(str(author))) return null;
@@ -3057,7 +3140,7 @@ function machineRefusal(author) {
   /* END DEC-49 REGION is-standard-member */
 }
 
-/** @param {Obj} a @param {readonly string[]} keys */
+/** @param {Obj} a @param {readonly string[]} keys @returns {Refused | null} */
 function refuseFieldUnknown(a, keys) {
   const unknown = Object.keys(a).filter((k) => !keys.includes(k)).sort();
   /* DEC-49 REGION is-standard-field */
@@ -3069,7 +3152,7 @@ function refuseFieldUnknown(a, keys) {
 }
 
 /** R33: a family's key, composed from its source `key` and series `key` (`jurisdictions` R50, R63). Pure. */
-/** @param {unknown} family */
+/** @param {unknown} family @returns {string | null} */
 export function familyKey(family) {
   const k = family && typeof family.key === "string" ? family.key.trim() : "";
   const s = family && typeof family.series === "string" ? family.series.trim() : "";
@@ -3077,7 +3160,7 @@ export function familyKey(family) {
 }
 
 /* R35, R50: a standard held without its text, so nothing is read from its words (minted here, DEC-49). */
-/** @param {string} sid @param {unknown} held */
+/** @param {string} sid @param {unknown} held @returns {Refused} */
 function refuseTextNotHeld(sid, held) {
   /* DEC-49 REGION is-force-text-held */
   return refusal("FORCE_TEXT_NOT_HELD", localize("standards.index.sid_is_held_held_without", "{sid} is held {held}, without its text, so nothing is read from its words. Nothing was written.", { sid: String(sid), held: String(held) }), { standard: sid, held });
@@ -3086,7 +3169,7 @@ function refuseTextNotHeld(sid, held) {
 
 /* R49: a read's refusal (`VIEWER_MISSING`, `EXTENT_MALFORMED`), answered as the connection reads answer one: a code and
    why, no catalogue row (the code is shared by every module's read in `events` R49's shape). */
-/** @param {unknown} code @param {string} why */
+/** @param {"VIEWER_MISSING" | "EXTENT_MALFORMED"} code @param {string} why @returns {ReadRefused} */
 const readRefusal = (code, why) => ({ ok: false, refused: code, reason: code, code, why });
 
 /* R49: the content ids of one capture (content's read contract, R45), as a subquery bound to the capture's digest. */
@@ -3098,7 +3181,7 @@ const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 /* R57: the required-argument refusal (the control plane's C-61 shape, answered from the store as `capture`'s
    store-side refusals are), naming the argument and the values it takes; nothing was read. */
-/** @param {unknown} argument @param {unknown} shape @param {unknown} given */
+/** @param {"state" | "after"} argument @param {string} shape @param {unknown} given @returns {ArgumentRefused} */
 function refuseProposalsArgument(argument, shape, given) {
   return { ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op: "standardproposals", argument, shape, status: 400,
            error: `${argument} must be ${argument === "state" ? "one of " : ""}${shape}; ${JSON.stringify(String(given)).slice(0, 80)} is not`,
@@ -3107,7 +3190,7 @@ function refuseProposalsArgument(argument, shape, given) {
 }
 
 /* R50, R51: a source capture extent in words: the capture's first twelve hex digits and the extent's human form. */
-/** @param {unknown} captureSha @param {unknown} extent */
+/** @param {unknown} captureSha @param {unknown} extent @returns {string} */
 function sourceWords(captureSha, extent) {
   let where = "";
   try { where = describeExtent(isObj(extent) ? extent : {}); } catch { where = ""; }
@@ -3115,7 +3198,7 @@ function sourceWords(captureSha, extent) {
 }
 
 /* R18, R19, R33, R39, R40: a field not in the form it takes, named. */
-/** @param {string} field @param {string} why */
+/** @param {string} field @param {string} why @returns {Refused} */
 function refuseFieldInvalid(field, why) {
   /* DEC-49 REGION is-standard-law-field */
   return refusal("STANDARD_FIELD_INVALID", `${field} ${why}. Nothing was written.`, { field });
@@ -3123,34 +3206,36 @@ function refuseFieldInvalid(field, why) {
 }
 
 /* R48 (law-relations R13): the refusals `law-relations`' acts answer as the host's, each minted as R1's, R9's and R10's are. */
-/** @param {string} fault */
+/** @param {string} fault @returns {Refused} */
 const refuseReason = (fault) => refuseLawReason(fault);
-/** @param {string} fault */
+/** @param {string} fault @returns {Refused} */
 function refuseLawReason(fault) {
   /* DEC-49 REGION is-standard-reason */
   return refusal("STANDARD_NO_REASON", `this act ${fault}. The reason is the member's own words on why the record holds `
                  + "this row. Nothing was written.", { max_chars: REASON_MAX });
   /* END DEC-49 REGION is-standard-reason */
 }
-/** @param {unknown} id */
+/** @param {unknown} id @returns {Refused} */
 function refuseNoSuchProposal(id) {
   /* DEC-49 REGION is-proposal-held */
   return refusal("STANDARD_NO_SUCH_PROPOSAL", "no proposal of that kind answers to that id here. Nothing was written.",
                  { proposal: id });
   /* END DEC-49 REGION is-proposal-held */
 }
-/** @param {unknown} id @param {unknown} as */
+/** @param {unknown} id @param {unknown} as @returns {Refused} */
 function refuseProposalAdopted(id, as) {
   /* DEC-49 REGION is-proposal-open */
   return refusal("STANDARD_PROPOSAL_ADOPTED", `${id} was adopted as ${as}. Nothing was written.`, { proposal: id, adopted_as: as });
   /* END DEC-49 REGION is-proposal-open */
 }
+/** @returns {Refused} */
 function refuseProposerUnnamed() {
   /* DEC-49 REGION is-proposer-named */
   return refusal("STANDARD_PROPOSER_UNNAMED", "the plane stamps the proposer from the credential that asked, and this call "
                  + "carries nobody. Nothing was written.");
   /* END DEC-49 REGION is-proposer-named */
 }
+/** @returns {Refused} */
 function refuseWhyInvalid() {
   /* DEC-49 REGION is-proposal-why */
   return refusal("STANDARD_WHY_INVALID", `a proposal says why, in 1 to ${WHY_MAX} characters. Nothing was written.`,
@@ -3158,7 +3243,7 @@ function refuseWhyInvalid() {
   /* END DEC-49 REGION is-proposal-why */
 }
 
-/** @param {unknown} length */
+/** @param {unknown} length @returns {Refused} */
 function refuseNoCite(length) {
   /* DEC-49 REGION is-standard-cited */
   return refusal("STANDARD_NO_CITE", length ? localize("standards.index.a_citation_is_at_most", "a citation is at most {CITE_MAX} characters, and this one is {length}. Nothing was written.", { CITE_MAX: String(CITE_MAX), length: String(length) }) : "a standard is recorded with its citation. Nothing was written.",
@@ -3166,7 +3251,7 @@ function refuseNoCite(length) {
   /* END DEC-49 REGION is-standard-cited */
 }
 
-/** @param {unknown} kind */
+/** @param {unknown} kind @returns {Refused} */
 function refuseKindUnknown(kind) {
   /* DEC-49 REGION is-standard-kind */
   return refusal("STANDARD_KIND_UNKNOWN", `a standard's kind is one of ${STANDARD_KINDS.join(", ")}. Nothing was written.`,
@@ -3174,7 +3259,7 @@ function refuseKindUnknown(kind) {
   /* END DEC-49 REGION is-standard-kind */
 }
 
-/** @param {unknown} contentId */
+/** @param {unknown} contentId @returns {Refused} */
 function refuseTextUnresolved(contentId) {
   /* DEC-49 REGION is-standard-text-held */
   return refusal("STANDARD_TEXT_UNRESOLVED", contentId
@@ -3189,7 +3274,7 @@ function refuseTextUnresolved(contentId) {
  *  R7 answer through it, and so does every later module answering this condition (`conformance` R1). `standard` is the
  *  id as asked (null when none) and `detail` one fixed sentence; `extra` adds a caller's own fields and never replaces
  *  these. It writes nothing and never throws. */
-/** @param {unknown} standardId @param {unknown} [extra] */
+/** @param {unknown} standardId @param {unknown} [extra] @returns {Refused} */
 export function noSuchStandard(standardId, extra = null) {
   /** @type {[string, unknown][]} */
   let own = [];
@@ -3199,9 +3284,10 @@ export function noSuchStandard(standardId, extra = null) {
   } catch { own = []; }
   /* DEC-49 REGION is-standard-held */
   const row = STANDARDS_CHECKS.NO_SUCH_STANDARD;
-  return { ok: REFUSED, reason: "NO_SUCH_STANDARD", code: "NO_SUCH_STANDARD", check: row.check,
-           translation: row.translation, standard: standardId ?? null, ...Object.fromEntries(own),
-           detail: NO_SUCH_STANDARD_DETAIL };
+  const answer = { ok: REFUSED, reason: "NO_SUCH_STANDARD", code: "NO_SUCH_STANDARD", check: row.check,
+                   translation: row.translation, standard: standardId ?? null, ...Object.fromEntries(own),
+                   detail: NO_SUCH_STANDARD_DETAIL };
+  return answer;
   /* END DEC-49 REGION is-standard-held */
 }
 const NO_SUCH_STANDARD_DETAIL = "no standard answers to that id here. One your credential may not read is answered "
@@ -3211,7 +3297,7 @@ const NO_SUCH_STANDARD_FIXED = new Set(["ok", "reason", "code", "check", "transl
 /** R23 (K1563 (10)): THE answer to one condition, a portion named that the standard does not record (`PORTION_UNKNOWN`):
  *  minted here and nowhere else; R23, R26 and `progressions` R39 answer through it. `extra` adds a caller's own fields
  *  and never replaces these. It writes nothing and never throws. */
-/** @param {unknown} standardId @param {unknown} portion @param {unknown} [extra] */
+/** @param {unknown} standardId @param {unknown} portion @param {unknown} [extra] @returns {Refused} */
 export function portionUnknown(standardId, portion, extra = null) {
   /** @type {[string, unknown][]} */
   let own = [];
@@ -3226,11 +3312,11 @@ export function portionUnknown(standardId, portion, extra = null) {
 }
 
 /* R5, R7: this module's own answer, through R17, naming the id also as `id` (the field its readers key on, filings R14). */
-/** @param {unknown} id */
+/** @param {unknown} id @returns {Refused} */
 const refuseNoSuchStandard = (id) => noSuchStandard(id, { id });
 
 /* R5, R7: a read that names no standard (N269: its own coded row, never a codeless `NO_ID`; K275). */
-/** @param {unknown} op */
+/** @param {unknown} op @returns {Refused} */
 function refuseNoId(op) {
   /* DEC-49 REGION is-standard-named */
   return refusal("STANDARD_NO_ID", `a standard is read by its id, and none was named: ${op} takes id=<standard id>. `
@@ -3238,7 +3324,7 @@ function refuseNoId(op) {
   /* END DEC-49 REGION is-standard-named */
 }
 
-/** @param {unknown} date */
+/** @param {unknown} date @returns {Refused} */
 function refuseDateInvalid(date) {
   /* DEC-49 REGION is-date-readable */
   return refusal("STANDARD_DATE_INVALID", "a date is written YYYY-MM-DD and names a day that exists.",

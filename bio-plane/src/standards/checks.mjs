@@ -11,10 +11,10 @@
 import { word } from "../setup-words/index.mjs";
 
 /**
- * A refusal carrying its row: `ok` false, its reason and code, the row's check id and translation (read by key for the
- * rows `REFUSAL_WORDS` holds, so stated as possibly absent), and its detail.
+ * A refusal carrying its row: `ok` false, its reason and code, the row's check id and translation (for the rows
+ * `REFUSAL_WORDS` holds, read by key from it), and its detail.
  * @template {string} C
- * @typedef {{ok: false, reason: C, code: C, check: string, translation: string | undefined, detail: string}} StandardsRefusal
+ * @typedef {{ok: false, reason: C, code: C, check: string, translation: string, detail: string}} StandardsRefusal
  */
 
 /** @param {string} fn @param {string} region @param {string} [file] @returns {string} */
@@ -24,8 +24,10 @@ const at = (fn, region, file = "index.mjs") => `src/standards/${file} ${fn} > ${
    (`words.json`'s `refusal.<CODE>`, as `membership`'s `HANDLE_WORDS` and `extraction`'s `TRANSCRIBE_WORDS` are); a row's
    `translation` is the word itself, never a copy of the sentence. Only the codes the list holds as `refusal.<CODE>` are
    here: every other row keeps its own translation. */
-export const REFUSAL_WORDS = Object.freeze(Object.fromEntries(
-  ["refusal.COMMITMENT_AS_HEARD", "refusal.COMMITMENT_OWN_LETTER"].map((key) => [key, word(key)])));
+export const REFUSAL_WORDS = Object.freeze({
+  "refusal.COMMITMENT_AS_HEARD": word("refusal.COMMITMENT_AS_HEARD"),
+  "refusal.COMMITMENT_OWN_LETTER": word("refusal.COMMITMENT_OWN_LETTER"),
+});
 
 export const STANDARDS_CHECKS = Object.freeze({
   MACHINE_CANNOT_DECLARE_STANDARD: {
