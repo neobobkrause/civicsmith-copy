@@ -6,6 +6,7 @@ import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import * as CG from "../../../src/case-grammar/index.mjs";
 import { doc, rowsOf } from "./helpers.mjs";
 
+/** @param {string} text */
 const fmOf = (text) => parseFrontmatter(text).data;
 const A = "INQ-2026-0001-lease";
 const B = "INQ-2026-0002-board";

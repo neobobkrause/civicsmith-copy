@@ -11,10 +11,35 @@ import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import * as CG from "../../../src/case-grammar/index.mjs";
 import { caseDocument, manifestFor, editionInput, OBSCURED_LABEL } from "./casefile-fixture.mjs";
 import { sha } from "./helpers.mjs";
+/** @import { ListedFile, FixtureManifest } from "./casefile-fixture.mjs" */
+
+/** A file handed to `build`: its path, as the grammar spells it, and its text. @typedef {readonly [string | null, string]} HandedFile */
+/**
+ * What `build` makes a case file of.
+ * @typedef {Object} BuildArgs
+ * @property {readonly object[]} rows the `materials:` rows, as this test writes them
+ * @property {ReadonlyArray<HandedFile>} [files]
+ * @property {string} [format]
+ * @property {readonly ListedFile[]} [raw]
+ * @property {string | null} [edition]
+ */
+/** A departure as the stored goldens record it. @typedef {{at: string, rule: string, detail: string}} Departure */
+/**
+ * One stored `/3` case file (`./g50-old-goldens.json`): its manifest, the check with and without the rows, and its edition.
+ * @typedef {Object} StoredCase
+ * @property {FixtureManifest} manifest
+ * @property {Departure[]} check_with_rows
+ * @property {Departure[]} check_without_rows
+ * @property {string} complete_edition
+ * @property {string} complete_edition_sha256
+ */
+/** The stored goldens, recorded at the G50 base. @typedef {{base: string, g1: StoredCase, g2: StoredCase}} G50Goldens */
 
 const V4 = "bio-case-file/4";
 const V3 = "bio-case-file/3";
+/** @param {string} text */
 const fmOf = (text) => parseFrontmatter(text).data;
+/** @param {string} s @returns {number} */
 const bytesOf = (s) => Buffer.byteLength(s, "utf8");
 const R = "INFO-2026-0004-photo";
 const SIG = "-----BEGIN SSH SIGNATURE-----\nAAAA\n-----END SSH SIGNATURE-----\n";
@@ -25,15 +50,46 @@ const B_COPY = "%PDF-1.7 the second copy, cleaned of its details";
 const A = sha(A_BYTES);
 const B = sha(B_BYTES);
 
+/** A path the grammar spells for this test's own key; one it does not spell fails the test.
+ *  @param {string | null} path @returns {string} */
+const spelled = (path) => {
+  if (path === null) throw new TypeError("the grammar spells no path for the test's key");
+  return path;
+};
+/** The kind the grammar reads from a path this test lists; a path it reads nothing from fails the test.
+ *  @param {string} path @returns {string} */
+const kindOf = (path) => {
+  const entry = CG.caseFileEntryOf(path);
+  if (entry === null) throw new TypeError(`the grammar reads no kind from ${path}`);
+  return entry.kind;
+};
+/** The first of `list`; an empty list fails the test, as reading its first would.
+ *  @template T @param {readonly T[]} list @returns {T} */
+const first = (list) => {
+  const [head] = list;
+  if (head === undefined) throw new TypeError("the list is empty");
+  return head;
+};
+/** The rows a built case file read back; none read fails the test, as reading them would.
+ *  @template T @param {{rows: T[] | null}} built @returns {T[]} */
+const rowsRead = (built) => {
+  if (built.rows === null) throw new TypeError("the case document's rows were not read back");
+  return built.rows;
+};
+
+/** @param {string} bytes @param {string} copy @param {object} [over] */
 const copyRow = (bytes, copy, over = {}) => ({ ref: R, kind: "document", sha: sha(bytes), text_sha: null, origin: "a member's capture",
   archived_copy: null, included: false, rests_under: "load_bearing", obscured: { copy: sha(copy), label: OBSCURED_LABEL }, ...over });
+/** @param {string} bytes @param {string} text @param {object} [over] */
 const wholeRow = (bytes, text, over = {}) => ({ ref: R, kind: "document", sha: sha(bytes), text_sha: sha(text), origin: "a member's capture",
   archived_copy: null, included: true, rests_under: "load_bearing", ...over });
 const rowA = copyRow(A_BYTES, A_COPY);
 const rowB = copyRow(B_BYTES, B_COPY);
 
-/* the fixture's case document with its `materials:` block replaced by `rows` (no attestations) */
+/** the fixture's case document with its `materials:` block replaced by `rows` (no attestations)
+ *  @param {readonly object[]} rows @returns {string} */
 function documentWith(rows) {
+  /** @type {string[]} */
   const out = [];
   let skipping = false;
   for (const line of caseDocument().split("\n")) {
@@ -50,26 +106,38 @@ function documentWith(rows) {
 }
 
 /** A case file over `rows`: the case document, its signature and the `files` handed ([path, text]), listed in `format`; `raw`
-    adds listed entries as they are. `rows` as `materialsOf` reads them back are returned for the check. */
+    adds listed entries as they are. `rows` as `materialsOf` reads them back are returned for the check.
+    @param {BuildArgs} args */
 function build({ rows, files = [], format = V4, raw = [], edition = "x" }) {
-  const text = new Map([["case.md", documentWith(rows)], ["case.md.sig", SIG], ...files]);
-  const list = (m) => [...m].map(([path, t]) => ({ path, sha256: sha(t), bytes: bytesOf(t), part: 1, kind: CG.caseFileEntryOf(path).kind }));
+  /** @type {Map<string, string>} */
+  const text = new Map([["case.md", documentWith(rows)], ["case.md.sig", SIG]]);
+  for (const [path, t] of files) text.set(spelled(path), t);
+  /** @param {ReadonlyMap<string, string>} m @returns {ListedFile[]} */
+  const list = (m) => [...m].map(([path, t]) => ({ path, sha256: sha(t), bytes: bytesOf(t), part: 1, kind: kindOf(path) }));
   const over = { format };
   if (edition === null) text.set("complete-edition.html", CG.completeEditionOf(editionInput(manifestFor(list(text), over), text)));
   else text.set("complete-edition.html", edition);
   const manifest = manifestFor([...list(text), ...raw], over);
-  return { manifest, text, rows: CG.materialsOf(fmOf(text.get("case.md"))).materials };
+  const caseMd = text.get("case.md");
+  if (caseMd === undefined) throw new TypeError("the case file carries no case.md");
+  const read = CG.materialsOf(fmOf(caseMd));
+  if (read === null) throw new TypeError("the case document's materials are not read back");
+  return { manifest, text, rows: read.materials };
 }
-const at = (kind, ref, capture) => CG.caseFilePath(kind, [ref, capture]);
+/** @param {string} kind @param {string} ref @param {string} capture @returns {string} */
+const at = (kind, ref, capture) => spelled(CG.caseFilePath(kind, [ref, capture]));
+/** @param {unknown} m @param {unknown} [rows] @returns {string[]} */
 const rulesOf = (m, rows) => CG.caseFileManifestCheck(m, rows === undefined ? undefined : { materials: rows }).map((d) => d.rule);
 
+/** @type {ReadonlyArray<HandedFile>} */
 const TWO_COPIES = [[at("obscured", R, A), A_COPY], [at("obscured", R, B), B_COPY]];
 
 /* ===== R13: the paths ===== */
 
 test("R13 G50 caseFilePath with [ref, sha] spells the four material kinds under the capture, the sha lower-cased; a bad ref, a short sha or a non-hex sha is null; a ref alone spells as before", () => {
-  const leaf = { document: "document", extracted_text: "extracted.txt", observation: "observation.md", obscured: "obscured" };
-  for (const [kind, name] of Object.entries(leaf)) {
+  /** @type {ReadonlyArray<readonly [string, string]>} each kind and its leaf */
+  const leaf = [["document", "document"], ["extracted_text", "extracted.txt"], ["observation", "observation.md"], ["obscured", "obscured"]];
+  for (const [kind, name] of leaf) {
     assert.equal(CG.caseFilePath(kind, [R, A]), `materials/${R}/${A}/${name}`, kind);
     assert.equal(CG.caseFilePath(kind, [R, A.toUpperCase()]), `materials/${R}/${A}/${name}`, `${kind}: an upper-case sha is spelled lower-cased`);
     assert.equal(CG.caseFilePath(kind, R), `materials/${R}/${name}`, `${kind}: a ref alone is spelled as before`);
@@ -120,7 +188,9 @@ test("R13 G50 caseFileFormatFor declares /4 for a case file with a path under a 
   assert.equal(CG.materialFileKey(rowA, several, V3), R, "the discriminated spelling is /4's alone");
   for (const f of [undefined, "bio-case-file/2", "bio-case-file/1", "bio-case-file/5", null]) assert.equal(CG.materialFileKey(rowA, several, f), R, String(f));
   assert.equal(CG.materialFileKey({ ...rowA, ref: "INFO-2026-0005-one" }, several, V4), "INFO-2026-0005-one", "a ref on one row keeps its plain path");
-  assert.equal(CG.materialFileKey(rowA, true, V4)[0], R);
+  const keyed = CG.materialFileKey(rowA, true, V4);
+  if (keyed === null) throw new TypeError("a ref on several rows spells no key");
+  assert.equal(keyed[0], R);
   assert.equal(CG.caseFilePath("obscured", CG.materialFileKey({ ...rowA, sha: "not hex" }, several, V4)), null, "a non-hex sha spells nothing");
   assert.equal(CG.caseFilePath("obscured", CG.materialFileKey({ ...rowA, sha: null }, several, V4)), null);
   for (const odd of [null, undefined, 7, "x", {}, { ref: 7 }, { get ref() { throw new Error("boom"); } }]) assert.doesNotThrow(() => CG.materialFileKey(odd, several, V4));
@@ -146,9 +216,9 @@ test("R13 G50 a /4 case file with two copies of one ref, each under its row's ca
   assert.deepEqual(f.manifest.files.filter((x) => x.kind === "obscured").map((x) => x.path), [at("obscured", R, A), at("obscured", R, B)].sort());
   assert.deepEqual(CG.caseFileManifestCheck(f.manifest, { materials: f.rows }), []);
   assert.deepEqual(CG.caseFileManifestCheck(f.manifest), [], "the manifest alone");
-  assert.equal(f.rows.length, 2);
+  assert.equal(rowsRead(f).length, 2);
   /* a /3 file has one path for both copies: listed twice, as a writer that did not discriminate would have written it */
-  const plain = CG.caseFilePath("obscured", R);
+  const plain = spelled(CG.caseFilePath("obscured", R));
   const v3 = build({ rows: [rowA, rowB], format: V3, files: [[plain, A_COPY]], raw: [{ path: plain, sha256: sha(B_COPY), bytes: bytesOf(B_COPY), part: 1, kind: "obscured" }] });
   assert.equal(rulesOf(v3.manifest, v3.rows).includes("path_twice"), true);
   assert.equal(rulesOf(v3.manifest).includes("path_twice"), true, "without the rows");
@@ -172,7 +242,7 @@ test("R13 G50 path_format: a path under a capture in a manifest of another forma
   const unused = build({ rows: [rowA], files: [[CG.caseFilePath("obscured", R), A_COPY]], format: V4 });
   assert.deepEqual(rulesOf(unused.manifest, unused.rows), ["format_unused"]);
   assert.deepEqual(rulesOf(unused.manifest), ["format_unused"], "without the rows");
-  assert.equal(CG.caseFileManifestCheck(unused.manifest)[0].at, "format");
+  assert.equal(first(CG.caseFileManifestCheck(unused.manifest)).at, "format");
   /* controls: a /3 file with plain paths only, and a /4 file with a path under a capture, answer neither */
   for (const m of [build({ rows: [rowA], files: [[CG.caseFilePath("obscured", R), A_COPY]], format: V3 }).manifest, f.manifest])
     assert.equal(rulesOf(m).some((r) => ["path_format", "format_unused"].includes(r)), false);
@@ -183,16 +253,18 @@ test("R13 G50 capture_missing, capture_needless and capture_unnamed are answered
   const ok = build({ rows: [rowA, whole], files: [[at("obscured", R, A), A_COPY], [at("document", R, B), B_BYTES], [at("extracted_text", R, B), "b text"]] });
   assert.deepEqual(rulesOf(ok.manifest, ok.rows), [], "a copy beside an included document, each under its capture");
   /* capture_missing: a plain per-ref path of a ref on two rows, for each of the four kinds */
-  for (const [kind, leafText] of [["document", B_BYTES], ["extracted_text", "b text"], ["observation", "obs"], ["obscured", A_COPY]]) {
+  /** @type {ReadonlyArray<readonly [string, string]>} each kind and its file's text */
+  const leaves = [["document", B_BYTES], ["extracted_text", "b text"], ["observation", "obs"], ["obscured", A_COPY]];
+  for (const [kind, leafText] of leaves) {
     const f = build({ rows: [rowA, whole], files: [[at("obscured", R, A), A_COPY], [CG.caseFilePath(kind, R), leafText]] });
     const got = CG.caseFileManifestCheck(f.manifest, { materials: f.rows }).filter((d) => d.rule === "capture_missing");
     assert.equal(got.length, 1, kind);
-    assert.match(got[0].detail, new RegExp(CG.caseFilePath(kind, R)));
+    assert.match(first(got).detail, new RegExp(spelled(CG.caseFilePath(kind, R))));
   }
   /* capture_needless: a path under a capture for a ref on one row; the rest of the rule holds */
   const one = build({ rows: [rowA], files: [[at("obscured", R, A), A_COPY]] });
   assert.deepEqual(rulesOf(one.manifest, one.rows), ["capture_needless"]);
-  assert.equal(CG.caseFileManifestCheck(one.manifest, { materials: one.rows })[0].at, `files[${one.manifest.files.findIndex((x) => x.kind === "obscured")}].path`);
+  assert.equal(first(CG.caseFileManifestCheck(one.manifest, { materials: one.rows })).at, `files[${one.manifest.files.findIndex((x) => x.kind === "obscured")}].path`);
   /* capture_unnamed: a capture no row of that ref names; a ref no row names at all */
   const stray = build({ rows: [rowA, rowB], files: [...TWO_COPIES, [at("document", R, sha("a third capture")), "bytes"]] });
   assert.deepEqual(rulesOf(stray.manifest, stray.rows), ["capture_unnamed"]);
@@ -201,7 +273,7 @@ test("R13 G50 capture_missing, capture_needless and capture_unnamed are answered
   /* compared lower-cased: a row whose sha is written in upper case matches its lower-case path, and no departure is answered */
   const upper = [{ ...rowA, sha: A.toUpperCase() }, { ...rowB, sha: B.toUpperCase() }];
   const u = build({ rows: upper, files: TWO_COPIES });
-  assert.equal(u.rows[0].sha, A.toUpperCase(), "the row states an upper-case sha");
+  assert.equal(first(rowsRead(u)).sha, A.toUpperCase(), "the row states an upper-case sha");
   assert.deepEqual(rulesOf(u.manifest, u.rows), []);
   /* the manifest alone judges none of the three, and a /3 manifest answers none of them (path_format says so) */
   assert.deepEqual(rulesOf(stray.manifest), []);
@@ -211,6 +283,7 @@ test("R13 G50 capture_missing, capture_needless and capture_unnamed are answered
 
 test("R13 G50 the three copy rules are judged by (ref, capture) where a path states one: a copy beside an included document of one ref is no departure, the copy's own original is; a copy under another row's capture is unnamed", () => {
   const whole = wholeRow(B_BYTES, "b text");
+  /** @type {ReadonlyArray<HandedFile>} */
   const docs = [[at("document", R, B), B_BYTES], [at("extracted_text", R, B), "b text"]];
   /* obscured_unnamed / original_carried, by row */
   const g = build({ rows: [rowA, whole], files: [[at("obscured", R, A), A_COPY], ...docs] });
@@ -222,8 +295,9 @@ test("R13 G50 the three copy rules are judged by (ref, capture) where a path sta
                    "each copy under the other row's capture is named by no row and carries nobody's");
   const named = build({ rows: [rowA, rowB], files: [[at("obscured", R, A), A_COPY]] });
   assert.deepEqual(rulesOf(named.manifest, named.rows), ["obscured_copy_missing"], "one copy not carried: that row alone");
-  assert.match(CG.caseFileManifestCheck(named.manifest, { materials: named.rows })[0].detail, new RegExp(sha(B_COPY)));
+  assert.match(first(CG.caseFileManifestCheck(named.manifest, { materials: named.rows })).detail, new RegExp(sha(B_COPY)));
   /* the archive and container rule: only when every row of that ref is a copy */
+  /** @type {ReadonlyArray<HandedFile>} */
   const chain = [[CG.caseFilePath("archive", [R, sha("zip")]), "zip"], [CG.caseFilePath("container", [R, A]), "record"]];
   const mixed = build({ rows: [rowA, whole], files: [[at("obscured", R, A), A_COPY], ...docs, ...chain] });
   assert.deepEqual(rulesOf(mixed.manifest, mixed.rows), [], "a copy beside an included row: the chain is the included row's");
@@ -235,8 +309,10 @@ test("R13 G50 the three copy rules are judged by (ref, capture) where a path sta
 });
 
 test("R13 G50 a ref on several rows whose sha is not 64 hex has no capture to spell: its files are absent, and the check answers by the row's kind", () => {
+  /** @param {object} [over] */
   const odd = (over) => ({ ...wholeRow("w", "t"), sha: "not a sha", ...over });
   const sibling = copyRow(A_BYTES, A_COPY);
+  /** @type {ReadonlyArray<HandedFile>} */
   const base = [[at("obscured", R, A), A_COPY]];
   /* an included document row: no file is asked for by the rows */
   const included = build({ rows: [sibling, odd()], files: base });
@@ -250,7 +326,7 @@ test("R13 G50 a ref on several rows whose sha is not 64 hex has no capture to sp
   /* a copied row whose original sha is invalid: its copy cannot be carried, so exactly that row's copy is missing */
   const copied = build({ rows: [sibling, copyRow("x", "y", { sha: "not a sha" })], files: base });
   assert.deepEqual(rulesOf(copied.manifest, copied.rows), ["obscured_copy_missing"]);
-  assert.match(CG.caseFileManifestCheck(copied.manifest, { materials: copied.rows })[0].detail, new RegExp(sha("y")));
+  assert.match(first(CG.caseFileManifestCheck(copied.manifest, { materials: copied.rows })).detail, new RegExp(sha("y")));
 });
 
 test("R13 G50 the format departure names the accepted list (the reworded row), and the five new departures each carry a sentence", () => {
@@ -258,11 +334,13 @@ test("R13 G50 the format departure names the accepted list (the reworded row), a
   assert.deepEqual([...CG.CASE_FILE_FORMATS_ACCEPTED], [V4, V3, "bio-case-file/2", "bio-case-file/1"]);
   const m = { ...f.manifest, format: "bio-case-file/5" };
   const d = CG.caseFileManifestCheck(m).find((x) => x.rule === "format");
+  if (d === undefined) throw new TypeError("no format departure");
   assert.equal(d.at, "format");
   for (const accepted of CG.CASE_FILE_FORMATS_ACCEPTED) assert.equal(d.detail.includes(accepted), true, `names ${accepted}`);
   assert.equal(d.detail.includes(JSON.stringify("bio-case-file/5")), true, "and the format it was handed");
   assert.equal(d.detail.indexOf(V4) < d.detail.indexOf("bio-case-file/1"), true, "newest first");
   /* every departure of the five is named with a sentence, at a place and a rule */
+  /** @type {Set<string>} */
   const seen = new Set();
   const whole = wholeRow(B_BYTES, "b");
   for (const g of [build({ rows: [rowA], files: [[at("obscured", R, A), A_COPY]] }),
@@ -285,15 +363,25 @@ test("R13 G50 the format departure names the accepted list (the reworded row), a
 
 /* ===== R14 ===== */
 
+/** @param {string} html @returns {string} */
 const materialsSection = (html) => html.slice(html.indexOf("<h2>3. "), html.indexOf("<h2>4. "));
+/** @param {string} s @returns {string} */
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+/** The complete edition a built case file carries; none carried fails the test, as reading it would.
+ *  @param {ReadonlyMap<string, string>} text @returns {string} */
+const editionIn = (text) => {
+  const html = text.get("complete-edition.html");
+  if (html === undefined) throw new TypeError("the case file carries no complete edition");
+  return html;
+};
+/** @param {string} html @param {number} nth @returns {string[]} */
 const lis = (html, nth) => { const m = materialsSection(html); const heads = [...m.matchAll(/<h3>/g)].map((x) => x.index);
-  return [...m.slice(heads[nth], heads[nth + 1] ?? m.length).matchAll(/<li>([^<]*)<\/li>/g)].map((x) => x[1]); };
+  return [...m.slice(heads[nth], heads[nth + 1] ?? m.length).matchAll(/<li>([^<]*)<\/li>/g)].flatMap((x) => (x[1] === undefined ? [] : [x[1]])); };
 
 test("R14 G50 a /4 case file renders each copy's line from its own file: a photo's copy and a cleaned member document's copy of one ref are each listed as what its bytes are", () => {
   const f = build({ rows: [rowA, rowB], files: TWO_COPIES, edition: null });
   assert.equal(f.manifest.format, V4);
-  const html = f.text.get("complete-edition.html");
+  const html = editionIn(f.text);
   const photo = esc(`${CG.OBSCURED_WORDS.copy}${sha(A_COPY)}`);
   const cleaned = esc(`${CG.OBSCURED_WORDS.cleaned}${sha(B_COPY)}`);
   assert.equal(lis(html, 0).includes(photo), true, "the first row: its own copy, an image, a photo's line");
@@ -311,7 +399,7 @@ test("R14 G50 a /4 case file renders each copy's line from its own file: a photo
   assert.equal(lis(html2, 1).includes(esc(`${CG.OBSCURED_WORDS.copy}${sha(B_COPY)}`)), true);
   /* controls: a ref on one row is read at its plain path in a /4 file, and a /3 file's plain path as before */
   const one = build({ rows: [rowB], files: [[CG.caseFilePath("obscured", R), B_COPY]], format: V3, edition: null });
-  assert.equal(lis(one.text.get("complete-edition.html"), 0).includes(cleaned), true);
+  assert.equal(lis(editionIn(one.text), 0).includes(cleaned), true);
   const asV4 = CG.completeEditionOf(editionInput({ ...one.manifest, format: V4 }, one.text));
   assert.equal(asV4, one.text.get("complete-edition.html"), "a ref on one row keeps its plain path under /4");
   /* a copy not handed under its capture is listed as a photo's, never guessed a document, and nothing throws */
@@ -320,13 +408,16 @@ test("R14 G50 a /4 case file renders each copy's line from its own file: a photo
   assert.equal(lis(without, 1).some((l) => l.includes(esc(CG.OBSCURED_WORDS.cleaned))), false);
 });
 
-const GOLDEN = JSON.parse(readFileSync(new URL("./g50-old-goldens.json", import.meta.url), "utf8"));
+/* this module's own stored goldens, decoded (its own channel) */
+const GOLDEN = /** @type {G50Goldens} */ (JSON.parse(readFileSync(new URL("./g50-old-goldens.json", import.meta.url), "utf8")));
 
 /* the two stored /3 case files, made again from the same facts the base script used (`./make-g50-goldens.mjs`) */
 const GOLD_ORIGINAL = "JPEG the original, faces visible";
 const GOLD_COPY = "JPEG the copy, faces covered";
 const GOLD_SECOND = "%PDF the second capture of the same source";
+/** @param {readonly object[]} rows @param {ReadonlyArray<HandedFile>} files */
 const gold = (rows, files) => build({ rows, files, format: V3, edition: null });
+/** @param {object} over */
 const goldRow = (over) => ({ ref: R, kind: "document", sha: sha(GOLD_ORIGINAL), text_sha: null, origin: "a member's capture", archived_copy: null,
   included: false, rests_under: "load_bearing", ...over });
 const G1 = () => gold([goldRow({ obscured: { copy: sha(GOLD_COPY), label: OBSCURED_LABEL } }), goldRow({ sha: sha(GOLD_SECOND), text_sha: sha("second text"), included: true })],
@@ -336,7 +427,9 @@ const G2 = () => gold([goldRow({ sha: sha(GOLD_SECOND), text_sha: sha("second te
 
 test("R13 R14 G50 R-OLD the stored /3 case files g1 and g2 read and render byte for byte as at the G50 base: the same check with and without the rows (g1's original_carried included) and the same complete edition", () => {
   assert.equal(GOLDEN.base, "124e62bfa8");
-  for (const [name, make] of [["g1", G1], ["g2", G2]]) {
+  /** @type {ReadonlyArray<readonly ["g1" | "g2", typeof G1]>} */
+  const stored = [["g1", G1], ["g2", G2]];
+  for (const [name, make] of stored) {
     const g = GOLDEN[name];
     const f = make();
     assert.equal(g.manifest.format, V3, name);
