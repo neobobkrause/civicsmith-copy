@@ -13,19 +13,40 @@ import { buildCaseFile } from "../../../src/public-read/casefile.mjs";
 import { serialiseContainer, containerEntries } from "../../../src/container.mjs";
 import { inbandQuartet } from "../../../src/inband.mjs";
 
+/** @import { Bucket, Query } from "./fixture.mjs" */
+
+/** @param {unknown} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+/** The store's reply as these helpers read it: its status, and its body, a JSON object.
+ *  @typedef {{status: number, body: object}} StoreReply */
+/**
+ * What `doAnswer` makes of the store's reply: answered with its result, refused (a reply below 500 with `ok: false`), or
+ * neither.
+ * @typedef {{answered: true, result: unknown, reply: StoreReply} | {answered: false, refused: true, result: undefined, reply: StoreReply}
+ *   | {answered: false, result: undefined}} StoreAnswer
+ */
+/** @param {Promise<Response> | Response} res @returns {Promise<StoreAnswer>} */
 async function doAnswer(res) {
-  let r = null, out = null;
+  /** @type {Response | null} */
+  let r = null;
+  /** @type {unknown} */
+  let out = null;
   try { r = await res; out = await r.json(); } catch { out = null; }
   if (!out || typeof out !== "object" || Array.isArray(out)) return { answered: false, result: undefined };
+  /* a body was read, so the reply was awaited */
+  if (!r) throw new TypeError("no reply was read");
   const reply = { status: typeof r.status === "number" ? r.status : 200, body: out };
-  if (out.ok === true) return { answered: true, result: out.result, reply };
-  if (out.ok === false && reply.status < 500) return { answered: false, refused: true, result: undefined, reply };
+  const ok = "ok" in out ? out.ok : undefined;
+  if (ok === true) return { answered: true, result: "result" in out ? out.result : undefined, reply };
+  if (ok === false && reply.status < 500) return { answered: false, refused: true, result: undefined, reply };
   return { answered: false, result: undefined };
 }
+/** @param {{reply: StoreReply}} out @param {object} [extra] */
 const storeRefusal = (out, extra = {}) => json({ ...out.reply.body, ...extra }, out.reply.status);
+/** @param {string} op */
 const storeSilent = (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op, detail: "the store did not answer" }, 502);
 // fixtures-contract: answer-envelope door-helpers
+/** @param {string} op @param {string} argument @param {string} shape @param {string} [error] */
 const requiredArgument = (op, argument, shape, error) => ({ ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error });
 const HELPERS = { json, requiredArgument, storeSilent, storeRefusal, doAnswer };
 export function bindPlane() {
@@ -36,6 +57,7 @@ const CASE = "CASE-2026-0001", OLD = "CASE-2026-0002", CASE3 = "CASE-2026-0003";
 const F = "INQ-2026-0001", G = "INQ-2026-0002", H = "INQ-2026-0003", DOC = "INFO-2026-0001-minutes";
 const NEVER = "e".repeat(64);
 
+/** @param {{PUBLISHED?: Bucket}} env @param w the world @param {string} via @param {string} op @param {Query} [q] */
 async function served(env, w, via, op, q = {}) {
   const url = new URL(`https://plane/?op=${op}`);
   for (const [k, v] of Object.entries(q)) url.searchParams.set(k, String(v));
@@ -45,7 +67,7 @@ async function served(env, w, via, op, q = {}) {
   return { status: r.status, body: type.includes("json") ? await r.json() : `<${type} bytes>` };
 }
 
-/** Every answer, `[[where, answer], …]`. */
+/** Every answer, `[[where, answer], …]`. @returns {Promise<[string, unknown][]>} */
 export async function everyAnswer() {
   bindPlane();
   const w = world();
@@ -53,6 +75,7 @@ export async function everyAnswer() {
   const proj = w.project("Parks", "olive");
   w.doc(DOC);
   const env = { PUBLISHED: bucket() };
+  /** @param {string} id */
   const put = (id) => env.PUBLISHED.m.set(`bio/published/${w.head(id)}`, new TextEncoder().encode(w.text(id)));
   /* CASE: a /6 edition over F, its case file assembled */
   w.inquiry(F, { legs: [{ target: DOC }] });
@@ -83,8 +106,11 @@ export async function everyAnswer() {
   w.inquiry(H);
   assert.equal(w.signFinding(H).ok, true);
   const docSha = w.row(`SELECT doc_sha FROM case_documents WHERE case_id=? AND edition=1`, CASE).doc_sha;
+  /** @type {[string, unknown][]} */
   const out = [];
+  /** @param {string} where @param {unknown} a */
   const add = (where, a) => out.push([where, a]);
+  /** @param {string} op @param {Query} [q] */
   const store = (op, q = {}) => add(`store ${op} ${JSON.stringify(q)}`, w.read(op, q));
   store("verify", { sha256: pinF }); store("verify", { sha256: NEVER });
   for (const q of [{ id: CASE }, { id: OLD }, { id: DOC }, { id: F }, { id: F, caseId: CASE }, { sha256: pinG },
@@ -104,9 +130,11 @@ export async function everyAnswer() {
                    { sha256: container.manifest_sha }, { sha256: w.head(H) }, { sha256: docSha }])
     add(`Worker publishedbytes ${JSON.stringify(q)}`, await served(env, w, "worker", "publishedbytes", q));
   add("Worker publishedbytes, no store", await served({}, w, "worker", "publishedbytes", { sha256: pinF }));
-  for (const [op, q] of [["verify", {}], ["verify", { sha256: pinF }], ["publishedmanifest", {}], ["credit", {}],
-                         ["publicread", { name: "Bad Name" }], ["publicread", { name: "nosuchread" }],
-                         ["docketpublic", {}], ["docketpublic", { case: "NOPE" }], ["docketfeed", { case: "NOPE" }]])
+  /** @type {[string, Query][]} */
+  const doorAsks = [["verify", {}], ["verify", { sha256: pinF }], ["publishedmanifest", {}], ["credit", {}],
+                    ["publicread", { name: "Bad Name" }], ["publicread", { name: "nosuchread" }],
+                    ["docketpublic", {}], ["docketpublic", { case: "NOPE" }], ["docketfeed", { case: "NOPE" }]];
+  for (const [op, q] of doorAsks)
     add(`door ${op} ${JSON.stringify(q)}`, await served(env, w, "door", op, q));
   /* the packagings, read back as served */
   add("the case file's manifest", (await served(env, w, "worker", "publishedbytes", { sha256: file.manifest_sha })).body);
@@ -137,6 +165,12 @@ export async function everyAnswer() {
 
 /** Every string in an answer that reads as a sentence (it holds a space), with its path; the signed and captured bytes a
  *  member wrote, served as signed (`text`, a case document's own text, a feed), are not this module's words. */
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** An answer's object, read member by member. @typedef {{readonly [key: string]: unknown}} ReadRecord */
+/** @param {unknown} v @returns {v is ReadRecord} */
+const isRecord = (v) => !!v && typeof v === "object";
+/** @param {unknown} node @param {string} [path] @param {[string, string][]} [out] @returns {[string, string][]} */
 export function sentences(node, path = "", out = []) {
   if (typeof node === "string") {
     /* a JSON value served as a string (a stored manifest) is data: its own strings are walked */
@@ -144,8 +178,8 @@ export function sentences(node, path = "", out = []) {
     if (/\s/.test(node)) out.push([path, node]);
     return out;
   }
-  if (Array.isArray(node)) { node.forEach((v, i) => sentences(v, `${path}[${i}]`, out)); return out; }
-  if (node && typeof node === "object") for (const [k, v] of Object.entries(node)) {
+  if (isList(node)) { node.forEach((v, i) => sentences(v, `${path}[${i}]`, out)); return out; }
+  if (isRecord(node)) for (const [k, v] of Object.entries(node)) {
     if (k === "text" || k === "feed" || k === "sig_armored" || k === "armored") continue;
     sentences(v, path ? `${path}.${k}` : k, out);
   }
