@@ -7,26 +7,39 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, OPEN, INQ, PROJ } from "./world.mjs";
 import { AI_RUNS_CHECKS } from "../../../src/run-rules/index.mjs";
+/** @import { World } from "./world.mjs" */
+/** @import { OpenArgs, OpenAnswer, OpenCheckArgs, RunEntries, JsonFields } from "../../../src/ai-runs/index.mjs" */
+
+/**
+ * The refusal codes these tests expect of an open, each a key of `AI_RUNS_CHECKS`.
+ * @typedef {"AI_RUN_PLAN_REQUIRED" | "AI_RUN_PLAN_NEEDS_MEMBER" | "AI_RUN_PLAN_NO_SEARCH" | "AI_RUN_ORIGIN_UNKNOWN"
+ *   | "AI_RUN_REEXAM_NEEDS_RESPONSE" | "AI_RUN_REEXAM_OPEN"} ReexamCode
+ */
 
 const PLN = "PLN-2026-0001";
 const RSP = "COR-2026-0007";
+/** @type {OpenArgs} */
 const BOB = { contextType: "project", contextId: PROJ, actor: "bob", viewer: "member:bob", principalPlane: "member:bob" };
+/** @type {RunEntries} */
 const PROPOSALS = [{ bound: "proposals", allowed: 5 }];
 
+/** @param {unknown[]} [heard] */
 async function planWorld(heard = []) {
   const w = world({ deployedModes: ["check", "plan"] });
   await w.group("ann", "bob");
   w.bundle(INQ);
   w.project(PROJ, "ann", { joined: ["bob"] });
-  w.runs.registerOpenCheck("action-plans", "plan", (a) => { heard.push(a); return null; });
+  w.runs.registerOpenCheck("action-plans", "plan", /** @param {unknown} a */ (a) => { heard.push(a); return null; });
   return w;
 }
+/** @param {OpenAnswer} r @param {ReexamCode} code */
 function refused(r, code) {
   const row = AI_RUNS_CHECKS[code];
   assert.ok(row, `${code} has a row in run-rules' table`);
   assert.deepEqual([r.started, r.code, r.check, r.translation], [false, code, row.check, row.translation],
     JSON.stringify(r).slice(0, 200));
 }
+/** @param {World} w @param {OpenArgs} [o] */
 const reexam = (w, o = {}) => w.runs.open(OPEN({ mode: "plan", plan: PLN, ...BOB, bounds: PROPOSALS,
                                                  origin: "reexamination", response: RSP, ...o }));
 
@@ -54,6 +67,7 @@ test("R77: a planning run's origin other than reexamination (or none) AI_RUN_ORI
   const held = w.dump();
   const again = await reexam(w, { run: "X2" });
   refused(again, "AI_RUN_REEXAM_OPEN");
+  assert.ok("plan" in again && "response" in again);
   assert.deepEqual([again.plan, again.response], [PLN, RSP]);
   /* asked whatever the caller's sight: another member of the project, the same plan and response */
   assert.equal(w.dump(), held, "nothing written");
@@ -74,8 +88,12 @@ test("R77: outside mode plan, origin reexamination is AI_RUN_ORIGIN_UNKNOWN (run
   assert.equal(r.started, true);
   /* a response is a re-examination's alone: no other run stores or answers one */
   assert.equal("response" in r, false);
-  assert.equal(w.row(`SELECT response FROM ai_runs WHERE run = ?`, r.run).response, null);
-  assert.equal("response" in (await w.runs.read({ run: r.run, viewer: "admin" })).session, false);
+  const stored = w.row(`SELECT response FROM ai_runs WHERE run = ?`, r.run);
+  assert.ok(stored);
+  assert.equal(stored.response, null);
+  const session = (await w.runs.read({ run: r.run, viewer: "admin" })).session;
+  assert.ok(session);
+  assert.equal("response" in session, false);
 });
 
 test("R77, R19, R28: a re-examination run stores its response verbatim beside its origin and plan, answered by read and runFor; a member's planning run carries no response key", async () => {
@@ -84,19 +102,26 @@ test("R77, R19, R28: a re-examination run stores its response verbatim beside it
   assert.deepEqual({ ...w.row(`SELECT mode, plan, origin, response FROM ai_runs WHERE run = 'X1'`) },
                    { mode: "plan", plan: PLN, origin: "reexamination", response: RSP });
   const s = (await w.runs.read({ run: "X1", viewer: "member:bob" })).session;
+  assert.ok(s);
   assert.deepEqual([s.mode, s.plan, s.origin, s.response], ["plan", PLN, "reexamination", RSP]);
   const f = w.runs.runFor("X1", "member:bob");
+  assert.ok(f);
   assert.deepEqual([f.mode, f.plan, f.response], ["plan", PLN, RSP]);
   /* sight: an invisible run answers as an absent one, response and all */
   assert.equal(w.runs.runFor("X1", "member:nobody"), null);
   assert.equal((await w.runs.read({ run: "X1", viewer: "member:nobody" })).found, false);
   /* control: a member's planning run has no response key in either answer */
   assert.equal((await reexam(w, { run: "M1", origin: null, response: null })).started, true);
-  assert.equal("response" in (await w.runs.read({ run: "M1", viewer: "member:bob" })).session, false);
-  assert.equal("response" in w.runs.runFor("M1", "member:bob"), false);
+  const memberSession = (await w.runs.read({ run: "M1", viewer: "member:bob" })).session;
+  assert.ok(memberSession);
+  assert.equal("response" in memberSession, false);
+  const memberRun = w.runs.runFor("M1", "member:bob");
+  assert.ok(memberRun);
+  assert.equal("response" in memberRun, false);
 });
 
 test("R77, R47: the registered check receives origin and response (null for a member's planning run) and judges last; its refusal is passed on unchanged and nothing is written", async () => {
+  /** @type {unknown[]} */
   const heard = [];
   const w = await planWorld(heard);
   assert.equal((await reexam(w, { run: "X1" })).started, true);
@@ -108,8 +133,9 @@ test("R77, R47: the registered check receives origin and response (null for a me
   const v = world({ deployedModes: ["check", "plan"] });
   await v.group("ann", "bob");
   v.project(PROJ, "ann", { joined: ["bob"] });
+  /** @type {JsonFields} */
   const no = { ok: false, code: "PLAN_NOT_OPEN", check: "C-124.61", translation: "t" };
-  v.runs.registerOpenCheck("action-plans", "plan", (a) => (a.origin === "reexamination" ? no : null));
+  v.runs.registerOpenCheck("action-plans", "plan", /** @param {OpenCheckArgs} a */ (a) => (a.origin === "reexamination" ? no : null));
   const before = v.dump();
   const r = await reexam(v, { run: "X1" });
   assert.deepEqual(r, { run: "X1", started: false, ...no });
@@ -129,7 +155,9 @@ test("R46 (T45 exception), R77: a re-examination run is started only at a member
   assert.equal(w.dump(), before);
   const r = await reexam(w, { run: "X1" });
   assert.equal(r.started, true);
-  assert.equal(w.row(`SELECT principal_claude_ref FROM ai_runs WHERE run = 'X1'`).principal_claude_ref, "member:bob");
+  const act = w.row(`SELECT principal_claude_ref FROM ai_runs WHERE run = 'X1'`);
+  assert.ok(act);
+  assert.equal(act.principal_claude_ref, "member:bob");
 });
 
 test("R77, R52: a re-examination run is paid as the recording member's act with the run's project — the project's own account where it holds one and it is on, else the member's; within the paying account's limits (ai-use) and the keep-away settings (ai-accounts), each refusal relayed as it came with nothing written", async () => {

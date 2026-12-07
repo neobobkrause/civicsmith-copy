@@ -6,11 +6,23 @@ import * as RP from "../../../src/run-productions/index.mjs";
 import { world, Q, Q2, DOC, DOC2, RUN, ALICE, BOB, MACHINE } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
+/** @import { World } from "./fixture.mjs" */
+/** @import { ProposedRef } from "../../../src/extractrun.mjs" */
+/** @import { SuggestArgs, SuggestAnswer, SubmittedLeg, ExtractProposeArgs, ExtractProposed, ProductionRefusal, ProposedConnection,
+ *            ReadPagesArgs, ProposalAcceptArgs, BearingNoteArgs } from "../../../src/run-productions/index.mjs" */
+
+/** A value's elements when it is a list; the test fails otherwise. @param {unknown} v @returns {unknown[]} */
+const listOf = (v) => { assert.ok(Array.isArray(v), "a list"); return v; };
+/** What a plain read of an answer's member gives, the member an object: a leg's `why`, an axis's `state` and `grade`,
+ *  a shared origin's `a` and `b`. @param {unknown} v @returns {{why?: unknown, state?: unknown, grade?: unknown, a?: unknown, b?: unknown}} */
+const membersOf = (v) => { assert.ok(v !== null && typeof v === "object", "an object"); return v; };
+
 const AK = "class:ai/k1";
 const CHAIN = [{ step: "pixels", extent: { kind: "pages", pages: [0, 1, 2] } },
                { step: "ocr", engine: "tesseract", version: "5.3.4", cap: "C", confidence: { basis: "none" },
                  extent: { kind: "pages", pages: [0, 1, 2] } }];
 
+/** @param {number} [mints] @returns {{w: World, cap: string, propose: (refs: ProposedRef[], at?: string) => ProductionRefusal | ExtractProposed}} */
 function extractWorld(mints = 20) {
   const w = world();
   w.inquiry(Q); w.inquiry(Q2);
@@ -18,8 +30,9 @@ function extractWorld(mints = 20) {
   const cap = w.doc(DOC);
   w.ex.readings[cap] = { chain: CHAIN, pageCount: 3 };
   w.run("RUN-E", { mode: "extract", principal_plane: AK, mints });
+  /** @param {ProposedRef[]} refs @param {string} [at] @returns {ProductionRefusal | ExtractProposed} */
   const propose = (refs, at) => w.p.extractPropose({ run: "RUN-E", bundleId: DOC, fn: "propose-reading", version: "0.1.0",
-                                                     refs, proposedBy: AK, viewer: ALICE, caller: AK, at });
+                                                     refs, proposedBy: AK, viewer: ALICE, caller: AK, ...(at === undefined ? {} : { at }) });
   return { w, cap, propose };
 }
 
@@ -32,8 +45,11 @@ test("R14: for a capture, the proposals with a position, newest first, at most t
   assert.equal(two.truncated, false);
   assert.deepEqual(two.rows.map((r) => r.ref), ["ordinance:2", "ordinance:1"], "positioned only, newest first");
   const [r] = two.rows;
+  assert.ok(r);
   assert.deepEqual(Object.keys(r).sort(), ["content_id", "label", "mint", "position", "proposed_by", "ref", "run"]);
+  assert.ok(r.position?.kind === "pdf-page");
   assert.deepEqual([r.run, r.proposed_by, r.position.kind, r.position.page, r.mint.machine_work], ["RUN-E", AK, "pdf-page", 1, true]);
+  assert.ok(typeof r.content_id === "string");
   assert.match(r.content_id, /^[0-9a-f]{64}$/);
   const one = w.p.candidates({ captureSha: cap, max: 1 });
   assert.deepEqual([one.rows.length, one.truncated], [1, true]);
@@ -43,7 +59,9 @@ test("R14: for a capture, the proposals with a position, newest first, at most t
 test("R14: the source is registered with basis-versions' onCandidates (its R40) when basis-versions offers it", () => {
   const { w } = extractWorld();
   assert.deepEqual(w.candidateSources.map((s) => s.module), ["run-productions"]);
-  const fn = w.candidateSources[0].fn;
+  const [source] = w.candidateSources;
+  assert.ok(source);
+  const fn = source.fn;
   assert.deepEqual(fn({ captureSha: "0".repeat(64), max: 3 }), { truncated: false, rows: [] });
 });
 
@@ -62,6 +80,7 @@ test("R16: C-27.1–C-27.14, C-27.16–C-27.19 and C-104.1–C-104.31 are this m
   assert.deepEqual(Object.keys(RP.SUGGEST_CHECKS).sort(), Object.keys(SUGGEST_REGIONS).sort());
   for (const [k, [check, region]] of Object.entries(SUGGEST_REGIONS)) {
     const r = RP.SUGGEST_CHECKS[k];
+    assert.ok(r, k);
     assert.deepEqual([r.check, r.where], [check, `src/run-productions/index.mjs suggest > ${region}`], k);
     assert.ok(typeof r.translation === "string" && r.translation.length > 40, k);
   }
@@ -69,7 +88,7 @@ test("R16: C-27.1–C-27.14, C-27.16–C-27.19 and C-104.1–C-104.31 are this m
   assert.ok(Object.isFrozen(RP.SUGGEST_CHECKS) && Object.isFrozen(RP.EXTRACT_PROPOSE_CHECKS));
   /* C-104 is this module's own family: exactly thirty-two rows, numbered C-104.1 to C-104.32 (T41-24 added .13–.31,
      T42-18 .32, R25). */
-  assert.deepEqual(Object.keys(RP.EXTRACT_PROPOSE_CHECKS).map((k) => RP.EXTRACT_PROPOSE_CHECKS[k].check),
+  assert.deepEqual(Object.keys(RP.EXTRACT_PROPOSE_CHECKS).map((k) => RP.EXTRACT_PROPOSE_CHECKS[k]?.check),
                    Array.from({ length: 32 }, (_, i) => `C-104.${i + 1}`));
   assert.deepEqual([...RP.EXTRACT_PROPOSE_CHECK_KEYS], Object.keys(RP.EXTRACT_PROPOSE_CHECKS));
   /* Each code's one site: the run's and the document's codes in the one helper every production asks. */
@@ -93,19 +112,27 @@ test("R16: C-27.1–C-27.14, C-27.16–C-27.19 and C-104.1–C-104.31 are this m
   assert.deepEqual(Object.keys(RP.EXTRACT_PROPOSE_CHECKS).sort(), Object.keys(REGIONS).sort());
   for (const [k, region] of Object.entries(REGIONS)) {
     const r = RP.EXTRACT_PROPOSE_CHECKS[k];
+    assert.ok(r, k);
     assert.equal(r.where, `src/run-productions/index.mjs ${region}`, k);
     assert.ok(typeof r.translation === "string" && r.translation.length > 40, k);
   }
   assert.ok(Object.isFrozen(RP.SUGGEST_LEVELS));
   /* Drive every code once, and collect what the module minted. */
+  /** @type {Map<unknown, {check: unknown, translation: unknown}>} */
   const driven = new Map();
-  const see = (r) => { if (r && r.ok === false && r.code) driven.set(r.code, r); return r; };
+  /** Collects a refusal's catalogue row by its code. @template {object | null} T @param {T} r @returns {T} */
+  const see = (r) => {
+    if (r && "ok" in r && r.ok === false && "code" in r && r.code)
+      driven.set(r.code, { check: "check" in r ? r.check : undefined, translation: "translation" in r ? r.translation : undefined });
+    return r;
+  };
   const { w, propose } = extractWorld();
   w.inquiry(Q2, [{ name: "held" }]);
   w.st.sql.exec(`INSERT INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha)
                  VALUES ('INQ-2026-0003-nofile', 'inquiry', 'g', 't', 'open', 't', 't', 'sha')`);
   w.run("RUN-Q2", { context_id: Q2 }); w.run("RUN-NF", { context_id: "INQ-2026-0003-nofile" });
   w.run("RUN-END", { status: "completed" });
+  /** @param {SuggestArgs} o @returns {SuggestAnswer} */
   const S = (o) => see(w.suggest(o));
   S({ target: "" }); S({ target: DOC }); S({ kind: "x" }); S({ run: "none" }); S({ run: "RUN-END" }); S({ target: Q2 });
   S({ target: "INQ-2026-0003-nofile", run: "RUN-NF" }); S({ target: Q2, run: "RUN-Q2", name: "held" });
@@ -123,6 +150,7 @@ test("R16: C-27.1–C-27.14, C-27.16–C-27.19 and C-104.1–C-104.31 are this m
   w.run("RUN-NB", { mode: "extract", principal_plane: AK });
   w.run("RUN-F", { mode: "extract", principal_plane: AK, mints: 1 }); w.bounds.set("RUN-F|mints", { allowed: 1, consumed: 1 });
   w.run("RUN-1M", { mode: "extract", principal_plane: AK, mints: 1 });
+  /** @param {ExtractProposeArgs} o @returns {ProductionRefusal | ExtractProposed} */
   const P = (o) => see(w.p.extractPropose({ run: "RUN-E", bundleId: DOC, fn: "propose-reading", version: "0.1.0",
                                             refs: [{ ref: "k:1", refKind: "k", refKey: "1" }], proposedBy: AK, viewer: ALICE, caller: AK, ...o }));
   P({ proposedBy: "" }); P({ run: "" }); P({ run: "none" }); P({ run: "RUN-EE" }); P({ run: "RUN-C" }); P({ run: "RUN-NB" });
@@ -133,27 +161,42 @@ test("R16: C-27.1–C-27.14, C-27.16–C-27.19 and C-104.1–C-104.31 are this m
   see(w.p.extractProposals({ viewer: ALICE }));
   /* R21–R24's rows, each driven once. */
   const PLACE = { kind: "pdf-page", page: 0, ref: "page 1" };
-  w.units(w.content.captureFor(DOC), ["The Board approved ordinance 12 on 3 March 2026."]);
+  const docCapture = w.content.captureFor(DOC);
+  assert.ok(docCapture);
+  w.units(docCapture, ["The Board approved ordinance 12 on 3 March 2026."]);
+  /** @param {ProposedConnection} c @returns {ProductionRefusal | ExtractProposed} */
   const C = (c) => P({ refs: [], connections: [{ to_kind: "question", to: Q, quote: "ordinance 12", source: PLACE,
                                                  how: "shared_identifier", key: "12", ...c }] });
   C({ grade: "B" }); C({ to_kind: "nation" }); C({ quote: "" }); C({ to_kind: "person", to: "ENT-2026-0001" });
   C({ how: "vibes" }); P({ step: "STP-x" });
   w.run("RUN-R", { mode: "extract", principal_plane: AK, pages: 1 }); w.run("RUN-R0", { mode: "extract", principal_plane: AK });
+  /** @param {ReadPagesArgs} o */
   const R = (o) => see(w.p.readPages({ run: "RUN-R", bundleId: DOC, viewer: ALICE, caller: AK, ...o }));
   R({ run: "RUN-C" }); R({ run: "RUN-R0" }); R({}); R({});
-  const prop = P({ refs: [{ ref: "k:9", refKind: "k", refKey: "9" }] }).proposed[0].id;
+  const made = P({ refs: [{ ref: "k:9", refKind: "k", refKey: "9" }] });
+  assert.ok(made.ok === true);
+  const [madeFirst] = made.proposed;
+  assert.ok(madeFirst);
+  const prop = madeFirst.id;
+  /** @param {ProposalAcceptArgs} o */
   const A = (o) => see(w.p.proposalAccept({ proposal: prop, form: "as_proposed", by: ALICE, viewer: ALICE, ...o }));
   A({ by: AK }); A({ proposal: "prp:none" }); A({ form: "maybe" }); A({ form: "edited" }); A({ edit: "my words" }); A({}); A({});
+  /** @param {BearingNoteArgs} o */
   const B = (o) => see(w.p.bearingNote({ capture: w.content.captureFor(DOC), question: Q, run: "RUN-E", viewer: ALICE, caller: AK,
                                          sentences: [{ text: "It names the ordinance.", quote: "not in the text", source: PLACE }], ...o }));
   B({ question: DOC }); B({ capture: "0".repeat(64) }); B({ sentences: [] }); B({});
-  const cid = P({ refs: [{ ref: "k:7", refKind: "k", refKey: "7", source: PLACE }] }).proposed[0].content_id;
+  const placed = P({ refs: [{ ref: "k:7", refKind: "k", refKey: "7", source: PLACE }] });
+  assert.ok(placed.ok === true);
+  const [placedFirst] = placed.proposed;
+  assert.ok(placedFirst);
+  const cid = placedFirst.content_id;
   see(w.p.machinePassage({ legs: [{ ord: 0, target: DOC, content_id: cid }], author: BOB, viewer: BOB }));
   const mine = [...RP.SUGGEST_CHECK_KEYS, ...RP.EXTRACT_PROPOSE_CHECK_KEYS].sort();
   assert.deepEqual(mine.filter((k) => !driven.has(k)), [], "every row this module carries is driven out of it");
   for (const k of mine) {
     const row = RP.SUGGEST_CHECKS[k] || RP.EXTRACT_PROPOSE_CHECKS[k];
-    assert.deepEqual([driven.get(k).check, driven.get(k).translation], [row.check, row.translation], k);
+    assert.ok(row, k);
+    assert.deepEqual([driven.get(k)?.check, driven.get(k)?.translation], [row.check, row.translation], k);
   }
 });
 
@@ -205,10 +248,12 @@ test("K61, R18 (N194): runProductionsOf answers one instance per storage; a prov
   assert.equal(bare.p.aiRuns, aiRunsOf(bare.host), "ai-runs reached through its factory, not a hand-over");
   /* Driven through the real provider: a run nobody opened is SUGGEST_NO_RUN and NO_SUCH_RUN, read through its runFor. */
   bare.inquiry(Q);
-  assert.equal(bare.suggest({ run: "RUN-NEVER" }).code, "SUGGEST_NO_RUN");
-  assert.equal(bare.p.extractPropose({ run: "RUN-NEVER", bundleId: DOC, fn: "propose-reading", version: "0.1.0",
+  const noRun = bare.suggest({ run: "RUN-NEVER" });
+  assert.equal("code" in noRun ? noRun.code : undefined, "SUGGEST_NO_RUN");
+  const noSuchRun = bare.p.extractPropose({ run: "RUN-NEVER", bundleId: DOC, fn: "propose-reading", version: "0.1.0",
                                        refs: [{ ref: "k:1", refKind: "k", refKey: "1" }], proposedBy: AK, viewer: ALICE,
-                                       caller: AK }).code, "NO_SUCH_RUN");
+                                       caller: AK });
+  assert.equal("code" in noSuchRun ? noSuchRun.code : undefined, "NO_SUCH_RUN");
 });
 
 test("R3's constants are published: the legs bound, the origin limit, the versions bound, the member-only fields and the three axes", () => {
@@ -228,22 +273,25 @@ test("R3 through the extracted providers: strength's candidatePair and candidate
   w.inquiry(Q); w.run(RUN);
   w.doc(DOC); w.doc(DOC2, "retired doc", { state: "retired" });
   const PART = [{ ground: "paper", statement: "the paper trail of the approval" }];
+  /** @param {string} target @param {SubmittedLeg} [over] @returns {SubmittedLeg} */
   const leg = (target, over = {}) => ({ target, role: "supports", ground: "paper", ...over });
   const retired = w.suggest({ name: "r", legs: [leg(DOC2)], grounds: PART });
+  assert.ok(retired.ok === false);
   assert.equal(retired.code, "SUGGEST_LEG_UNREACHABLE");
-  assert.equal(retired.legs[0].why, word("run-productions.why.record_retired"));
+  assert.equal(membersOf(listOf(retired.legs)[0]).why, word("run-productions.why.record_retired"));
   const ok = w.suggest({ name: "g", legs: [leg(DOC, { grade: "B", grade_axis: "capture", grade_source: "capture" })], grounds: PART });
-  assert.equal(ok.ok, true, JSON.stringify(ok).slice(0, 300));
-  assert.deepEqual([ok.pair.capture.state, ok.pair.capture.grade, ok.pair.connection.state, ok.pair.testimony.state],
+  assert.ok(ok.ok === true, JSON.stringify(ok).slice(0, 300));
+  assert.deepEqual([membersOf(ok.pair.capture).state, membersOf(ok.pair.capture).grade, membersOf(ok.pair.connection).state, membersOf(ok.pair.testimony).state],
                    ["graded", "B", "unrated", "unrated"]);
   assert.deepEqual([ok.origins_complete, ok.shared_origins, ok.origin_limit], [true, [], 200]);
   /* A hunch is inert in the pair, and named (strength R5): the reading rests on nothing graded. */
   const hunch = w.suggest({ name: "h", legs: [leg(DOC, { grade: "A", grade_axis: "capture", grade_source: "hunch" })], grounds: PART });
-  assert.equal(hunch.ok, true);
-  assert.equal(hunch.pair.capture.state, "unrated");
+  assert.ok(hunch.ok === true);
+  assert.equal(membersOf(hunch.pair.capture).state, "unrated");
   /* Two parts resting on one document share an upstream origin: refused C-27.11 by strength's own trace. */
   const two = [{ ground: "paper", statement: "one part of it" }, { ground: "record", statement: "the other part" }];
   const shared = w.suggest({ name: "s", legs: [leg(DOC), leg(DOC, { ground: "record" })], grounds: two });
+  assert.ok(shared.ok === false);
   assert.equal(shared.code, "SUGGEST_BRANCHES_NOT_INDEPENDENT");
-  assert.deepEqual(shared.shared.map((x) => [x.a, x.b]), [["paper", "record"]]);
+  assert.deepEqual(listOf(shared.shared).map((x) => [membersOf(x).a, membersOf(x).b]), [["paper", "record"]]);
 });

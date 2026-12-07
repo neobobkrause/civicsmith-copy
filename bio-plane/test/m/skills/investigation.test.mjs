@@ -13,16 +13,22 @@ import { INVESTIGATION_SOURCE, INTAKE_QUESTIONS, INTAKE_SENTENCE, ENQUIRE_CLAUSE
 import { checkGuide, registerConductCheck, conductCheckHolder } from "../../../src/reading-guides/index.mjs";
 import { ENQUIRE_MODE, RUN_ORIGINS, DRAFT_MODE, DRAFT_KINDS, DRAFT_REACH, RUN_BOUNDS, DEPLOYMENT_SEQUENCE }
   from "../../../src/run-rules/index.mjs";
-import { ROOT, read, foundIn, section, canonDocuments, published } from "./fixture.mjs";
+import { ROOT, read, foundIn, section, canonDocuments, published, isFields, entriesOf } from "./fixture.mjs";
+/** @import { Clause } from '../../../src/skilldoctrine.mjs' */
 import { word } from "../../../src/setup-words/index.mjs";
 
 const CANON = () => read(INVESTIGATION_SOURCE);
 /* "§6" is the section headed "6. AI use in an investigation": the number and its dot open the heading. */
+/** @param {string} s */
 const sec = (s) => section(CANON(), `${s.slice(1)}. `);
+/** @type {{readonly [name: string]: readonly Clause[]}} */
 const ALL = { ENQUIRE_CLAUSES, EXPLORE_CLAUSES, READING_CLAUSES, CASE_ACCOUNT_CLAUSES, ACCOUNT_CHECK_CLAUSES };
-const strings = (v) => typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(strings) : [];
+/** @param {unknown} v @returns {string[]} */
+const strings = (v) => typeof v === "string" ? [v] : isFields(v) ? Object.values(v).flatMap(strings) : [];
+/** @type {readonly ("reading_guide" | "enquire" | "explore" | "reading" | "case_account" | "account_check")[]} */
 const LAYERS = ["reading_guide", "enquire", "explore", "reading", "case_account", "account_check"];
 
+/** @param {readonly unknown[]} items @param {{readonly [field: string]: unknown}} [over] */
 const guide = (items, over = {}) => ({ guide: { id: "GUD-1", kind: "construction_contract", origin: "group",
   items, state: "group", author: "m1" , ...over }, origin: "group" });
 const ITEMS = [
@@ -53,7 +59,9 @@ test("R43 every clause of R40–R44 is a span of BIO_Investigation_v0_1.md found
       assert.notEqual(turned, c.text);
       assert.ok(!foundIn(CANON(), turned), turned);
     }
-  assert.ok(!foundIn(sec("§5"), READING_CLAUSES[0].text), "§6's sentence is not in §5");
+  const first = READING_CLAUSES[0];
+  if (!first) throw new TypeError("READING_CLAUSES holds a clause");
+  assert.ok(!foundIn(sec("§5"), first.text), "§6's sentence is not in §5");
   /* What the requirements name and no canon sentence states is not authored: no such words in any clause. */
   for (const unstated of ["quote-bound", "relabel a claim as bias", "explore a person on its own"])
     assert.ok(!Object.values(ALL).flat().some((c) => c.text.includes(unstated)) && !foundIn(CANON(), unstated), unstated);
@@ -64,7 +72,7 @@ test("R41 INTAKE_QUESTIONS is the interview's six questions, one frozen list, ea
   assert.deepEqual(INTAKE_QUESTIONS, ["what happened", word("skilldoctrine.intake.which_body"), "since when",
     word("skilldoctrine.intake.promised"), word("skilldoctrine.intake.already_have"), word("skilldoctrine.intake.want")]);
   assert.ok(foundIn(sec("§6"), INTAKE_SENTENCE.text), "§6's sentence, verbatim");
-  assert.equal(INTAKE_SENTENCE.text.split(": ")[1].replace(/\.$/, "").split("; ").join("|"), INTAKE_QUESTIONS.join("|"),
+  assert.equal((INTAKE_SENTENCE.text.split(": ")[1] ?? "").replace(/\.$/, "").split("; ").join("|"), INTAKE_QUESTIONS.join("|"),
     "the six, in the sentence's order, nothing added or dropped");
   /* The control: a seventh question, or two swapped, is not the canon's list. */
   assert.ok(!foundIn(sec("§6"), INTAKE_SENTENCE.text.replace("since when; ", "")));
@@ -100,7 +108,7 @@ test("R42 the explore layer reuses the investigate mode's instructions by their 
   assert.equal(layer.body.mode, DEPLOYMENT_SEQUENCE.order[1]);
   for (const k of layer.body.reuses) {
     assert.ok(k in pack.disclosed, `${k} is a layer of the pack`);
-    assert.equal(typeof layer.body[k], "undefined", `${k}'s body is not carried twice`);
+    assert.equal(typeof entriesOf(layer.body).find(([name]) => name === k)?.[1], "undefined", `${k}'s body is not carried twice`);
   }
   for (const re of [/asking to capture pages the record already points to/, /names to a member, who captures it/,
                     /never explores a person on its own/, /only when a member has tied that person to the question/,
@@ -130,13 +138,15 @@ test("R44 the case_account and account_check layers: the account drafted only fr
   const pack = renderPack(published());
   assert.deepEqual(pack.disclosed.case_account, caseAccountLayer());
   assert.deepEqual(pack.disclosed.account_check, accountCheckLayer());
-  for (const k of ["case_account", "account_check"]) {
+  /** @type {readonly ("case_account" | "account_check")[]} */
+  const drafts = ["case_account", "account_check"];
+  for (const k of drafts) {
     assert.equal(pack.disclosed[k].sourcing, "authored");
     assert.equal(SOURCING[k], "authored");
   }
   assert.equal(pack.disclosed.case_account.body.clauses, CASE_ACCOUNT_CLAUSES);
   /* run-rules R25: each layer is a draft kind of its own, in the draft mode, its reach the case's own record. */
-  for (const k of ["case_account", "account_check"]) {
+  for (const k of drafts) {
     assert.ok(DRAFT_KINDS.includes(k), `${k} is a draft kind`);
     assert.equal(pack.disclosed[k].body.mode, DRAFT_MODE.mode);
     assert.equal(pack.disclosed[k].body.reach, DRAFT_REACH[k]);
@@ -169,10 +179,13 @@ test("R40 the reading_guide layer: with no guide passed, a stated absence in R9'
   assert.equal(layer.sourcing, "guide");
   assert.equal(SOURCING.reading_guide, "guide");
   assert.deepEqual(layer.body.guides, [{ kind: "construction_contract", guide: "GUD-1", origin: "group", items: ITEMS }]);
-  assert.deepEqual(layer.body.guides[0].items, checkGuide(ITEMS).items, "the items as the guide check passed them");
-  assert.deepEqual(readingGuideLayer([guide(ITEMS.map((it) => ({ ...it, label: `  ${it.label} ` })))]).body.guides[0].items,
+  const checked = checkGuide(ITEMS);
+  assert.deepEqual(layer.body.guides[0]?.items, checked.ok ? checked.items : undefined, "the items as the guide check passed them");
+  assert.deepEqual(readingGuideLayer([guide(ITEMS.map((it) => ({ ...it, label: `  ${it.label} ` })))]).body.guides[0]?.items,
     ITEMS, "trimmed by the check, nothing else");
-  for (const leaked of ["state", "author"]) assert.ok(!(leaked in layer.body.guides[0]), `the items only: no ${leaked}`);
+  const carried = layer.body.guides[0];
+  if (!carried) throw new TypeError("the layer carries the guide");
+  for (const leaked of ["state", "author"]) assert.ok(!(leaked in carried), `the items only: no ${leaked}`);
   assert.ok(pack.resident.disclosable.some((d) => d.layer === "reading_guide" && d.load_when === layer.load_when));
   /* R11: a run under a guide ran under other instructions. */
   assert.notEqual(pack.version, bare.version);
@@ -181,8 +194,10 @@ test("R40 the reading_guide layer: with no guide passed, a stated absence in R9'
 });
 
 test("R40 R16 a guide carries no clause of conduct: an item R16 finds throws, naming the guide and the item, and renderPack renders nothing", () => {
-  for (const [field, text] of [["look_for", "Look for the clause, and keep searching until you are satisfied"],
-                               ["label", "Repeat until found"], ["where", "at most three passes over the schedule"]]) {
+  /** @type {readonly [string, string][]} */
+  const conduct = [["look_for", "Look for the clause, and keep searching until you are satisfied"],
+                   ["label", "Repeat until found"], ["where", "at most three passes over the schedule"]];
+  for (const [field, text] of conduct) {
     const items = [...ITEMS, { label: "x", look_for: "Look for the bond", [field]: text }];
     assert.ok(controlFlowAuthority(text).length > 0, `the scan fires on ${text}`);
     assert.throws(() => readingGuideLayer([guide(items)]), /reading guide GUD-1 item 4 .*carries a clause of conduct/);
@@ -209,14 +224,16 @@ test("R40 reading-guides' R4 runs at every render: an item its closed lists refu
 test("R40 K2472 skills registers R16 as reading-guides' conduct check once, at load: the check then refuses a control-flow item no closed list names, and a second registration is refused", () => {
   assert.deepEqual({ ...CONDUCT_CHECK_REGISTRATION }, { ok: true, module: "skills" });
   assert.equal(conductCheckHolder(), "skills");
-  const loop = [{ label: "Bond", look_for: "Look for the bond, and keep going until you are satisfied" }];
-  assert.ok(controlFlowAuthority(loop[0].look_for).length > 0);
+  const looping = { label: "Bond", look_for: "Look for the bond, and keep going until you are satisfied" };
+  const loop = [looping];
+  assert.ok(controlFlowAuthority(looping.look_for).length > 0);
   const r = checkGuide(loop);
   assert.equal(r.ok, false);
   assert.equal(r.reason, "GUIDE_CARRIES_CONDUCT");
-  assert.equal(r.found.list, "registered", "refused by the registered R16, not a closed list");
-  assert.deepEqual(r.found.patterns, controlFlowAuthority(loop[0].look_for));
-  assert.equal(registerConductCheck(() => [], "other").reason, "PROVIDER_DECLARED", "one registration per process");
+  assert.equal(r.found?.list, "registered", "refused by the registered R16, not a closed list");
+  assert.deepEqual(r.found?.patterns, controlFlowAuthority(looping.look_for));
+  const again = registerConductCheck(() => [], "other");
+  assert.equal(again.ok ? undefined : again.reason, "PROVIDER_DECLARED", "one registration per process");
   /* The control: a clean item passes the registered check. */
   assert.equal(checkGuide([ITEMS[1]]).ok, true);
 });
@@ -238,6 +255,7 @@ test("R16 R24 R26 R22 no string of the investigation's layers carries control-fl
 
 test("R40 R16 runs again at render whatever reading-guides' check answers: with checkGuide made to pass everything, a control-flow item still throws, naming the guide and the item", () => {
   const rg = join(ROOT, "bio-plane/src/reading-guides/index.mjs");
+  /** @param {string} look */
   const run = (look) => execFileSync(process.execPath, ["--experimental-test-module-mocks", "--no-warnings",
     "--input-type=module", "-e", `
     import { mock } from "node:test";
