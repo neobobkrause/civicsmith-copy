@@ -8,9 +8,10 @@ import { readFileSync } from "node:fs";
 import { hasWord, word } from "../../../src/setup-words/index.mjs";
 import { WORD_KEYS, say, keysRead } from "../../../src/question-explorer/words.mjs";
 import { EXPLORE_CHECKS, EXPLORE_WORK, EXPLORE_FIND_SAYS } from "../../../src/question-explorer/index.mjs";
-import { world, CAP, CALLER } from "./fixture.mjs";
+import { world, entry, CAP, CALLER } from "./fixture.mjs";
 
-const READS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8"))
+const READS = /** @type {{modules: {"question-explorer": {reads: string[]}}}} the declared list, as setup-words' file holds it */ (
+  JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")))
   .modules["question-explorer"].reads;
 
 test("R5 R8 R9 R10 (plan rule 6): the module's keys are the owner's declared list for question-explorer, every one held by the word list", () => {
@@ -32,13 +33,13 @@ test("R5 R8 R12 (plan rule 6): the system step's words, an offered find's and a 
   assert.equal(EXPLORE_FIND_SAYS, word("question-explorer.system_found_exploring"));
   const w = await world().standard();
   const o = await w.openRun("group");
-  assert.equal(w.calledAs("open")[0].label, word("question-explorer.label.exploring_question"));
-  assert.equal(w.calledAs("open")[0].work, EXPLORE_WORK);
+  assert.equal(w.calledAs("open")[0]?.label, word("question-explorer.label.exploring_question"));
+  assert.equal(w.calledAs("open")[0]?.work, EXPLORE_WORK);
   assert.equal(o.estimate, word("question-explorer.known"));
   assert.equal(w.p.find({ run: o.run, kind: "capture", ref: CAP, bearing: "supports", how: "a mention", caller: CALLER }).ok, true);
-  assert.equal(w.p.findsFor({ viewer: "member:alice" }).finds[0].says, EXPLORE_FIND_SAYS);
+  assert.equal(entry(w.p.findsFor({ viewer: "member:alice" }).finds).says, EXPLORE_FIND_SAYS);
   await w.p.end({ run: o.run, end: "set_aside", reason: "fetches", caller: CALLER });
-  assert.equal(w.p.stopsFor({ viewer: "member:dana" }).stops[0].says, word("question-explorer.says.exploring_run_enabled"));
+  assert.equal(entry(w.p.stopsFor({ viewer: "member:dana" }).stops).says, word("question-explorer.says.exploring_run_enabled"));
   /* the gate's reasons, shut for each cause */
   const shut = await world({ gateOpen: false }).standard();
   assert.equal(shut.p.gate().why, word("question-explorer.investigate_mode_explorer"));

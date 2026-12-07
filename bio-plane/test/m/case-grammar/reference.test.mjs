@@ -12,19 +12,26 @@ import { doc } from "./helpers.mjs";
 
 const V5 = "bio-case-document/5";
 const OLDER = ["bio-case-document/4", "bio-case-document/3", "bio-case-document/2", "bio-case-document/1", null];
+/** @param {string} text */
 const fmOf = (text) => parseFrontmatter(text).data;
 const NOTICE = "NOTE-2026-0007-parks-budget";
 
 /* The shape, spelled a second way (record-core R6, as signatures R38 states it; S0-12): an upper-case prefix, a
    four-digit year, a counter of four or more digits (record-grammar's id table), and an optional tail of hyphen-joined, non-empty words of lower-case letters and digits. */
+/** @param {unknown} s */
 const shapeHolds = (s) => {
   if (typeof s !== "string") return false;
   const parts = s.split("-");
   if (parts.length < 3) return false;
   const [prefix, year, number, ...tail] = parts;
+  assert.ok(prefix !== undefined && year !== undefined && number !== undefined);
+  /** @param {string} w @param {(c: string) => boolean} ok */
   const all = (w, ok) => w.length > 0 && [...w].every(ok);
+  /** @param {string} c */
   const upper = (c) => c >= "A" && c <= "Z";
+  /** @param {string} c */
   const digit = (c) => c >= "0" && c <= "9";
+  /** @param {string} c */
   const lower = (c) => (c >= "a" && c <= "z") || digit(c);
   return all(prefix, upper) && year.length === 4 && all(year, digit) && number.length >= 4 && all(number, digit)
     && tail.every((w) => all(w, lower));
@@ -34,6 +41,7 @@ test("R10 isNoticeReference is record-core R6's opaque-id shape exactly, its cou
   assert.equal(NOTICE_REFERENCE_PATTERN.source, "^[A-Z]+-\\d{4}-\\d{4,}(?:-[a-z0-9]+(?:-[a-z0-9]+)*)?$");
   /* the counter is the id table's, the network notice's own row: whatever it admits, a notice reference admits */
   const counter = idPattern("NOTE");
+  assert.ok(counter);
   for (const n of ["0001", "9999", "10000", "123456789"]) {
     assert.equal(counter.test(`NOTE-2026-${n}`), true, n);
     assert.equal(isNoticeReference(`NOTE-2026-${n}`), true, `${n}: a counter of four or more digits`);
@@ -60,7 +68,9 @@ test("R10 isNoticeReference is record-core R6's opaque-id shape exactly, its cou
   for (let n = 0; n < 5; n++) strings = strings.flatMap((s) => alpha.map((c) => s + c));
   for (const s of strings) assert.equal(isNoticeReference(s), shapeHolds(s), JSON.stringify(s));
   let seed = 7;
+  /** @param {number} n */
   const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  /** @param {string} chars @param {number} max */
   const pick = (chars, max) => Array.from({ length: rnd(max + 1) }, () => chars[rnd(chars.length)]).join("");
   for (let i = 0; i < 20000; i++) {
     const s = [pick("ABNZa0-", 4), pick("0129a-", 5), pick("0189A-", 6), ...Array.from({ length: rnd(3) }, () => pick("az09A-_", 3))]
@@ -110,8 +120,9 @@ test("R10 negative controls: a /5 document without working_on names no notice; n
   /* a malformed value present in the document is not a notice reference, by the one reading */
   for (const bad of ["note-2026-0001", "NOTE-2026-0001-", "", "null", "NOTE-2026-1", 7]) {
     const fm = fmOf(doc(V5, [`working_on: ${typeof bad === "string" ? `"${bad}"` : bad}`]));
+    assert.ok(fm);
     assert.equal(WORKING_ON_KEY in fm, true, "present");
-    assert.equal(isNoticeReference(fm[WORKING_ON_KEY]), false, JSON.stringify(bad));
+    assert.equal(isNoticeReference(fm.working_on), false, JSON.stringify(bad));
     assert.equal(workingOnOf(fm), null, JSON.stringify(bad));
   }
 });
@@ -143,11 +154,15 @@ test("R30 workingOnLines writes the line folded onto one line, as handed, never 
   assert.deepEqual(workingOnLines(null), []);
   assert.deepEqual(workingOnLines(undefined), []);
   assert.deepEqual(workingOnLines(NOTICE), [`${WORKING_ON_KEY}: "${NOTICE}"`]);
-  for (const [handed, read] of [["  NOTE-2026-0001  ", "  NOTE-2026-0001  "], ["NOTE-2026-0001\r\nx", "NOTE-2026-0001 x"],
-                                ["a\nb\rc", "a b c"], ["note-2026-0001", "note-2026-0001"], [7, "7"]]) {
+  /** @type {[unknown, string][]} each value handed and the value read back */
+  const handedRead = [["  NOTE-2026-0001  ", "  NOTE-2026-0001  "], ["NOTE-2026-0001\r\nx", "NOTE-2026-0001 x"],
+                      ["a\nb\rc", "a b c"], ["note-2026-0001", "note-2026-0001"], [7, "7"]];
+  for (const [handed, read] of handedRead) {
     const lines = workingOnLines(handed);
     assert.equal(lines.length, 1, JSON.stringify(handed));
-    assert.equal(fmOf(doc(CASE_DOCUMENT_FORMAT, lines))[WORKING_ON_KEY], read, `${JSON.stringify(handed)}: as handed, on one line`);
+    const written = fmOf(doc(CASE_DOCUMENT_FORMAT, lines));
+    assert.ok(written);
+    assert.equal(written.working_on, read, `${JSON.stringify(handed)}: as handed, on one line`);
   }
   /* a well-formed id written and read through the one reading on the current format */
   assert.equal(workingOnOf(fmOf(doc(CASE_DOCUMENT_FORMAT, workingOnLines(NOTICE)))), NOTICE);
@@ -159,11 +174,15 @@ test("R10 the writer writes a malformed value as handed, never trimmed or correc
     assert.equal(lines.length, 1, JSON.stringify(bad));
     const text = doc(V5, lines);
     const fm = fmOf(text);
+    assert.ok(fm);
     assert.equal(parseFrontmatter(text).findings.length, 0, "one front-matter line");
     assert.equal(WORKING_ON_KEY in fm, true);
-    assert.equal(isNoticeReference(fm[WORKING_ON_KEY]), false, `${JSON.stringify(bad)} stays malformed`);
+    assert.equal(isNoticeReference(fm.working_on), false, `${JSON.stringify(bad)} stays malformed`);
     assert.equal(workingOnOf(fm), null);
   }
-  assert.equal(fmOf(doc(V5, workingOnLines(" NOTE-2026-0001 "))).working_on, " NOTE-2026-0001 ", "never trimmed");
-  assert.equal(fmOf(doc(V5, workingOnLines("A\nB"))).working_on, "A B", "folded onto one line");
+  const untrimmed = fmOf(doc(V5, workingOnLines(" NOTE-2026-0001 ")));
+  const folded = fmOf(doc(V5, workingOnLines("A\nB")));
+  assert.ok(untrimmed && folded);
+  assert.equal(untrimmed.working_on, " NOTE-2026-0001 ", "never trimmed");
+  assert.equal(folded.working_on, "A B", "folded onto one line");
 });
