@@ -17,7 +17,7 @@
    Driven through the real promotion, record-core, connections and (for `leg:`) retrieval, as the fixture builds them. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, inquiryMd, V, answered } from "./fixture.mjs";
+import { world, inquiryMd, V, answered, entries } from "./fixture.mjs";
 import { checkInquiryEntry, deriveInquiryTitle, inquiryQuestionOf, INQUIRY_TABLES } from "../../../src/inquiry/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 /** @import { Inquiry, ActRefusal, RaisedDependent } from "../../../src/inquiry/index.mjs" */
@@ -142,7 +142,7 @@ test("R1 R20 R21 R2 dispose moves inquiry@1 and a legacy surfaced problem alike:
   /* negative controls: deferred -> deferred is not an edge; a document that is not an inquiry is still refused */
   w.select("l-again", [LEGACY]);   /* the first selection moved with the act (retrieval R20) */
   const again = refused(w.k.dispose({ handle: "l-again", to: "deferred", reason: "later", viewer: "admin", owner: "o", author: V("alice") }));
-  assert.equal(again.reason, "ILLEGAL_TRANSITION"); assert.deepEqual(again.offenders.map((/** @type {{id: string}} */ o) => o.id), [LEGACY]);
+  assert.equal(again.reason, "ILLEGAL_TRANSITION"); assert.deepEqual(entries(again.offenders).map((o) => o.id), [LEGACY]);
   w.doc(A); w.select("x", [A]);
   const ni = refused(w.k.dispose({ handle: "x", to: "deferred", reason: "later", viewer: "admin", owner: "o", author: V("alice") }));
   assert.equal(ni.reason, "NOT_INQUIRIES"); assert.deepEqual(ni.offenders, [A]);
@@ -325,7 +325,7 @@ test("R20 R21 R42 dismissing a question a published case rests on is refused CIT
   const sha = present(w.record.head(MOVED)).bundleSha;
   const dis = refused(disp(w, [MOVED], "dismissed", "we are not pursuing this"));
   assert.deepEqual([dis.ok, dis.reason], [false, "CITED"]);
-  assert.deepEqual(dis.offenders.map((/** @type {{id: string, citedBy: Dependent[]}} */ o) => [o.id, o.citedBy.map((c) => [c.bundle_id, c.ord])]), [[MOVED, [[CASE, 2]]]],
+  assert.deepEqual(entries(dis.offenders).map((o) => [o.id, entries(o.citedBy).map((c) => [c.bundle_id, c.ord])]), [[MOVED, [[CASE, 2]]]],
     "the offender named down to the leg's ordinal");
   assert.match(str(dis.detail), /sever the citation with a reason/); assert.match(str(dis.detail), /DEFER instead/);
   assert.equal(present(w.record.head(MOVED)).bundleSha, sha, "nothing moved"); assert.equal(present(w.fm(MOVED)).current_state, "open");
@@ -349,11 +349,11 @@ test("R23 R20 a working dependent blocks division and dismissal alike, by name; 
   const div = refused(w.k.divide({ target: BLOCKED, reason: "This was two questions and mixing them held both down.", viewer: "admin", author: V("rosa"),
     children: [{ id: KID_A, question: "Who held the delegation?", legs: [0] }, { id: KID_B, question: "Who signed the memo itself?", legs: [0] }] }));
   assert.deepEqual([div.ok, div.reason], [false, "CITED"]);
-  assert.deepEqual(div.offenders.map((/** @type {{bundle_id: string, ord: number, state: string}} */ o) => [o.bundle_id, o.ord, o.state]), [[WORKING, 1, "open"]], "the leg's ordinal and its state");
+  assert.deepEqual(entries(div.offenders).map((o) => [o.bundle_id, o.ord, o.state]), [[WORKING, 1, "open"]], "the leg's ordinal and its state");
   assert.match(str(div.detail), /sever the citation with a reason/);
   assert.deepEqual([w.record.head(KID_A), w.record.head(KID_B), present(w.fm(BLOCKED)).current_state], [null, null, "open"], "nothing was written");
   const dis = refused(disp(w, [BLOCKED], "dismissed", "not our fight"));
-  assert.deepEqual([dis.ok, dis.reason, dis.offenders[0].citedBy.map((/** @type {Dependent} */ c) => c.bundle_id)], [false, "CITED", [WORKING]], "by the same predicate");
+  assert.deepEqual([dis.ok, dis.reason, entries(present(entries(dis.offenders)[0]).citedBy).map((c) => c.bundle_id)], [false, "CITED", [WORKING]], "by the same predicate");
   assert.deepEqual(calls, NO_CALLS);
   const def = accepted(disp(w, [BLOCKED], "deferred", "waiting on the delegation file"));
   assert.equal(def.ok, true);
@@ -363,7 +363,7 @@ test("R23 R20 a working dependent blocks division and dismissal alike, by name; 
 
 test("R23 R25 R42 a question whose only dependent is a published case divides, and the division raises the obligation on that case, cause supersession", () => {
   const { w, calls } = obligationWorld();
-  assert.deepEqual(w.k.restsOnLive(MOVED).frozen.map((/** @type {Dependent} */ l) => [l.bundle_id, l.ord]), [[CASE, 2]]);
+  assert.deepEqual(w.k.restsOnLive(MOVED).frozen.map((l) => [l.bundle_id, l.ord]), [[CASE, 2]]);
   assert.deepEqual(w.k.restsOnLive(MOVED).confirmed, [], "a published dependent is frozen, not working");
   w.clock.now = "2026-09-28T03:00:00Z";
   const div = accepted(w.k.divide({ target: MOVED, reason: "This was two questions: whether it was authorised, and who signed it.",

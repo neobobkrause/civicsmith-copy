@@ -2,7 +2,7 @@
    every child landing together. And the machine fence on the acts that restructure (R30). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, V, MACHINE, inquiryMd } from "./fixture.mjs";
+import { world, V, MACHINE, inquiryMd, entries } from "./fixture.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 /** @import { Inquiry, ActRefusal } from "../../../src/inquiry/index.mjs" */
 /** @import { FrontValue, FrontList } from "../../../src/record-grammar/frontmatter.mjs" */
@@ -87,7 +87,7 @@ test("R23 the producing group undetermined, and CHILD_REFUSED when a child's doc
   w3.inquiry(P, { legs: [{ target: A }, { target: B }] });
   w3.promote(P, present(w3.text(P)).replace("    role: supports\n", "    role: supports\n    grade: B\n    grade_axis: connection\n    grade_source: resolution\n"), undefined, { replay: true });
   const cr = w3.k.divide({ target: P, reason: "two", children: kids(), viewer: "admin", author: V("alice") });
-  assert.equal(cr.reason, "CHILD_REFUSED"); assert.ok(refused(cr).findings.length);
+  assert.equal(cr.reason, "CHILD_REFUSED"); assert.ok(entries(refused(cr).findings).length);
   assert.equal(w3.record.head(C1), null);
   /* an entry requirement the children would fail (inquiry-grammar R1): a surfacing the copied bytes cannot carry */
   const w4 = world(); w4.doc(A); w4.doc(B);
@@ -95,7 +95,7 @@ test("R23 the producing group undetermined, and CHILD_REFUSED when a child's doc
     null, { replay: true }).ok, true, "a replayed creation is held verbatim");
   const er = w4.k.divide({ target: P, reason: "two", children: kids(), viewer: "admin", author: V("alice") });
   assert.equal(er.reason, "CHILD_REFUSED", JSON.stringify(er).slice(0, 300));
-  assert.ok(refused(er).findings.some((/** @type {{check: string, detail: string}} */ x) => x.check === "C-2.8" && x.detail
+  assert.ok(entries(refused(er).findings).some((x) => x.check === "C-2.8" && x.detail
     === localize("inquiry-grammar.grammar.surfaced_by_surfaced_by_is_p", "who surfaced this inquiry is '{surfaced_by}', which is not one of: agent, human", { surfaced_by: "robot" })));
   assert.deepEqual([w4.record.head(C1), at(w4.fm(P), "current_state")], [null, "open"], "nothing moved");
 });

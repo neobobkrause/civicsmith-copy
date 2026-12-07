@@ -3,7 +3,7 @@
    sets a question aside for itself, H10, H38). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, V, MACHINE, present, listIn } from "./fixture.mjs";
+import { world, V, MACHINE, present, listIn, entries } from "./fixture.mjs";
 import { DISPOSITIONS, PROJECTS_DRAWING_MAX, INQUIRY_MACHINE, INQUIRY_DISPOSE_CHECKS, QUESTION_WORDS } from "../../../src/inquiry/index.mjs";
 import { readFileSync } from "node:fs";
 import { notADisposition, DISPOSITIONS as PROGRESSION_DISPOSITIONS, PROGRESSION_CHECKS } from "../../../src/progressions/index.mjs";
@@ -70,18 +70,18 @@ test("R20 refusals in order, each moving nothing and naming every offender", () 
   caseMembers.add(Q2);
   w.select("both", [Q1, Q2]);
   const pub = refused(go(w, "both", "deferred"));
-  assert.equal(pub.reason, "PUBLISHED_CANNOT_BE_SET_DOWN"); assert.deepEqual(pub.offenders.map((/** @type {Entry} */ o) => o.id), [Q2]);
+  assert.equal(pub.reason, "PUBLISHED_CANNOT_BE_SET_DOWN"); assert.deepEqual(entries(pub.offenders).map((o) => o.id), [Q2]);
   caseMembers.delete(Q2);
   w.select("q1", [Q1]);
   assert.equal(go(w, "q1", "deferred").ok, true);
   w.select("q1-again", [Q1]);   /* the set moved with the act, as a real selection does (retrieval R20): a new one */
   const again = refused(go(w, "q1-again", "deferred"));
-  assert.equal(again.reason, "ILLEGAL_TRANSITION", "deferred -> deferred is not an edge"); assert.deepEqual(again.offenders.map((/** @type {Entry} */ o) => o.id), [Q1]);
+  assert.equal(again.reason, "ILLEGAL_TRANSITION", "deferred -> deferred is not an edge"); assert.deepEqual(entries(again.offenders).map((o) => o.id), [Q1]);
   /* CITED: a dismissal while a live leg rests on a member */
   w.inquiry("INQ-2026-0003-s", { legs: [{ target: Q2 }] });
   w.select("q2", [Q2]);
   const cited = refused(go(w, "q2", "dismissed"));
-  assert.equal(cited.reason, "CITED"); assert.deepEqual(cited.offenders[0].citedBy.map((/** @type {Entry} */ l) => l.bundle_id), ["INQ-2026-0003-s"]);
+  assert.equal(cited.reason, "CITED"); assert.deepEqual(entries(present(entries(cited.offenders)[0], "citedBy").citedBy).map((l) => l.bundle_id), ["INQ-2026-0003-s"]);
   assert.equal(present(w.record.head(Q2), "bundleSha").bundleSha, before[1], "no refusal moved anything");
 });
 
@@ -221,7 +221,10 @@ test("R39 fail closed: a read of the shown projects that fails refuses the set P
     w.inquiry(Q1);
     w.project("Audit", "bob", [Q1]);
     const real = w.k.legEarning.projectsShownOn;
-    w.k.legEarning.projectsShownOn = bad;
+    /* the read replaced by a bad one, on purpose: leg-earning's instance held as one whose read is any value */
+    /** @type {{ projectsShownOn: unknown }} */
+    const le = w.k.legEarning;
+    le.projectsShownOn = bad;
     w.select("h", [Q1]);
     const r = refused(go(w, "h", "deferred"));
     assert.deepEqual([r.ok, r.reason, r.offenders], [false, "PROJECTS_UNDETERMINED", [Q1]]);

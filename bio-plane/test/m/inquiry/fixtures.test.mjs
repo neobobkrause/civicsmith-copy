@@ -6,7 +6,7 @@ import { basisForUnread, basisRefusals, datedWaitOf, disposeAct, divideAnswers, 
 import { INQUIRY_GRAMMAR_CHECKS } from "../../../src/inquiry-grammar/index.mjs";
 import { selectionResolve } from "../retrieval/fixtures.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-import { present } from "./fixture.mjs";
+import { present, entries, answered } from "./fixture.mjs";
 /** One entry of an answer's list (a wait, a history step, an apportionment, a ground), read member by member. @typedef {{readonly [member: string]: unknown}} Entry */
 /** @import { ActRefusal } from "../../../src/inquiry/index.mjs" */
 /** An act's answer the test reads as its acceptance; a refusal fails here, where the test's reads of it would not hold.
@@ -18,9 +18,9 @@ const refused = (r) => { if (r.ok === true) assert.fail("accepted, not refused")
 
 test("R16: basisForUnread answers the real basis read for no question (NO_ID) and for one the record does not hold (resting on nothing)", () => {
   const f = basisForUnread();
-  assert.deepEqual([f.noId.ok, f.noId.reason], [false, "NO_ID"]);
-  assert.deepEqual([f.unheld.ok, f.unheld.legs], [true, []]);
-  assert.equal(f.unheld.bundleId, f.unheldId);
+  assert.deepEqual([f.noId.ok, refused(f.noId).reason], [false, "NO_ID"]);
+  assert.deepEqual([f.unheld.ok, answered(f.unheld).legs], [true, []]);
+  assert.equal(answered(f.unheld).bundleId, f.unheldId);
   assert.deepEqual(f.inquiry.basisFor(""), f.noId, "the fixture's inquiry is the real one: it answers again as it did");
 });
 
@@ -120,7 +120,7 @@ test("R23 R25: divideAnswers answers the real division (divided, its children an
   assert.deepEqual([f.divided.ok, f.divided.to, f.divided.into], [true, "divided", [f.children[0], f.children[1]]]);
   assert.deepEqual(accepted(f.divided).apportionment.map((/** @type {Entry} */ a) => [a.ord, a.to]), [[0, [f.children[0]]], [1, [f.children[1]]]]);
   assert.deepEqual([f.childExists.reason, refused(f.childExists).child], ["CHILD_EXISTS", f.existing]);
-  assert.deepEqual([f.noHome.reason, refused(f.noHome).orphans.map((/** @type {Entry} */ o) => o.ord)], ["NO_APPORTIONMENT", [1]], "two passages have no home");
+  assert.deepEqual([f.noHome.reason, entries(refused(f.noHome).orphans).map((o) => o.ord)], ["NO_APPORTIONMENT", [1]], "two passages have no home");
   assert.equal(f.noReason.reason, "NO_REASON", "a division with no reason says why it is refused, and nothing else");
   assert.deepEqual([f.notAnInquiry.reason, f.notAnInquiry.target], ["NOT_AN_INQUIRY", f.document]);
   assert.deepEqual([f.absent.reason, f.absent.target], ["NO_SUCH_BUNDLE", "INQ-2026-9099-x"]);
@@ -146,7 +146,7 @@ test("R27 R85: groundAnswers answers the real partition (authored, restructured)
   assert.deepEqual([f.notAnInquiry.reason, f.notAnInquiry.target], ["NOT_AN_INQUIRY", f.document]);
   assert.deepEqual([f.absent.reason, f.absent.target], ["NO_SUCH_BUNDLE", "INQ-2026-9099-x"]);
   const cutsAgainst = refused(f.cutsAgainst);
-  assert.deepEqual([cutsAgainst.reason, cutsAgainst.ord, cutsAgainst.findings[0].check], ["BASIS_REFUSED", 1, "C-2.8"]);
+  assert.deepEqual([cutsAgainst.reason, cutsAgainst.ord, present(entries(cutsAgainst.findings)[0], "check").check], ["BASIS_REFUSED", 1, "C-2.8"]);
   assert.equal(f.noReason.reason, "NO_REASON", "a restructure without its reason");
   assert.equal(refused(f.noReason).restructure, true);
   assert.equal(f.heldAfterRefusals, f.heldAfterAuthored, "the refusals wrote nothing: the bytes the authored act left are the bytes still held");

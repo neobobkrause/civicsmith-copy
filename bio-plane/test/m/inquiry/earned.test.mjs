@@ -9,6 +9,13 @@ import { world, V, present } from "./fixture.mjs";
 import { legCapped, LEG_BACKFILL_MAX, EARNED_TARGETS_MAX } from "../../../src/inquiry/index.mjs";
 import { EARNED_CAPTURE_CEILING, TESTIMONY_GRADE, BASIS_GRADES } from "../../../src/record-grammar/index.mjs";
 
+/** @import { CaptureEntry } from "../../../src/leg-earning/index.mjs" */
+/** @import { Entry } from "./fixture.mjs" */
+/* An earned capture entry read member by member, as the test reads the members only some of its arms state; an absent
+   one fails as the plain read would. */
+/** @param {CaptureEntry | undefined} e @returns {Entry} */
+const membersOf = (e) => present(e, "member");
+
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b", C = "INFO-2026-0003-c", D = "INFO-2026-0004-d", E = "INFO-2026-0005-e";
 const LAYER = JSON.stringify([{ step: "layer", tier: 1, container: "pdf", cap: null, measured_by: null, calibration: null }]);
 
@@ -26,13 +33,13 @@ test("R6 capture: bytes received through the doorbell, never fetched, keep the a
   const routes = [[B, "CAPTURE_RECEIVED_NOT_FETCHED"], [C, "CAPTURE_ROUTE_UNRECORDED"], [E, "CAPTURE_RECEIVED_NOT_FETCHED"]];
   for (const [id, basis] of routes) {
     assert.equal(cap[id].grade, EARNED_CAPTURE_CEILING, id); assert.equal(cap[id].mode, "ceiling");
-    assert.equal(cap[id].stated_as, "authored", id); assert.deepEqual(cap[id].route_basis, [basis], id);
+    assert.equal(membersOf(cap[id]).stated_as, "authored", id); assert.deepEqual(membersOf(cap[id]).route_basis, [basis], id);
     assert.match(cap[id].why, /stated as authored and never as measured/);
     assert.doesNotMatch(cap[id].why, /fetched them/, "never worded as a fetch (the measured wording, DEC-149: \"as your group's Civicsmith fetched them\")");
-    assert.equal(cap[id].undetermined_because, undefined, "counted, never as unruled");
+    assert.equal(membersOf(cap[id]).undetermined_because, undefined, "counted, never as unruled");
   }
   assert.match(cap[B].why, /doorbell/);
-  for (const id of [A, D]) { assert.equal(cap[id].grade, EARNED_CAPTURE_CEILING); assert.equal(cap[id].stated_as, undefined, id); }
+  for (const id of [A, D]) { assert.equal(cap[id].grade, EARNED_CAPTURE_CEILING); assert.equal(membersOf(cap[id]).stated_as, undefined, id); }
   /* the measured route is worded as a fetch, so the negative arm above can fail */
   assert.match(cap[A].why, /as your team's Civicsmith fetched them/);
   /* the grammar reads it so: the author's letter at or under the ceiling stands, above it is refused (R6, R14) */
