@@ -969,12 +969,13 @@ export class Standards {
      of the latter (COMMITMENT_OWN_LETTER): it rests on no confirmation by the body. Null for any other kind, a
      commitment held `absent`, or one with at least one row from another capture (the body's letter, its minutes, a
      recording or its own publication). Writes nothing. */
-  /** @param {unknown} kind @param {unknown} held @param {string[]} texts @param {unknown} detail */
+  /** @param {unknown} kind @param {unknown} held @param {string[]} texts @param {HeldAs | null} detail @returns {Refused | null} */
   #commitmentRefusal(kind, held, texts, detail) {
     if (kind !== "commitment" || (held !== "text" && held !== "cited")) return null;
+    /* held `cited`, R34's check has made the detail the citing passage (`#heldFields`) */
     const rows = held === "text"
       ? texts.map((id) => { const row = this.content.contentRow(id); return { content_id: id, capture_sha: row ? row.capture_sha : null }; })
-      : [{ content_id: detail.content_id, capture_sha: detail.captureSha }];
+      : detail && "captureSha" in detail ? [{ content_id: detail.content_id, capture_sha: detail.captureSha }] : [];
     if (!rows.length) return null;
     /** @type {Map<unknown, "heard" | "own" | "other">} */
     const seen = new Map();
@@ -1085,7 +1086,7 @@ export class Standards {
                                 number: recognised.normal ?? recognised.number } : null;
     if (a.family == null) {
       if (read) return { ok: OK, recognised, family: { state: "matched", ...read, family_key: familyKey(read),
-                                                         label: recognised.label ?? null } };
+                                                         label: recognised?.label ?? null } };
       return { ok: OK, recognised, family: { state: "undetermined", key: null, family_key: null,
         why: view ? word("standards.why.citation_matches_series")
                   : why } };
@@ -1096,7 +1097,8 @@ export class Standards {
       return refuseFieldInvalid("family", "is {key, series, number}: an active profile's source key and series key, and the "
                                 + "item's number in that series");
     const entries = view && Array.isArray(view.standard_sources) ? view.standard_sources : [];
-    const held = entries.find((e) => e && e.key === d.key.trim() && isObj(e.series) && e.series.key === d.series.trim());
+    const key = d.key.trim(), series = d.series.trim();
+    const held = entries.find((e) => e && e.key === key && isObj(e.series) && e.series.key === series);
     /* DEC-49 REGION is-family-known */
     if (!held)
       return refusal("FAMILY_UNKNOWN", `no active jurisdiction profile lists the series ${d.key.slice(0, 40)}/`
@@ -1106,7 +1108,7 @@ export class Standards {
     const differs = read && (read.key !== fam.key || read.series !== fam.series || read.number !== fam.number)
       ? { differs: { read, says: word("standards.says.recorded_declared_citation", { key: String(read.key), series: String(read.series), number: String(read.number) }) } } : {};
     return { ok: OK, recognised, family: { state: "declared", ...fam, family_key: familyKey(fam),
-                                             label: held.series.label ?? null, ...differs } };
+                                             label: held.series?.label ?? null, ...differs } };
   }
 
   /* R19, R36: the copy as the member declares it, and what the copy says of itself, held apart, never merged. */
