@@ -380,10 +380,13 @@ export function world({ caseMembers = new Set(), group = "test-group", earnedOve
   /** @type {U} */
   const up = typeof upstreams === "function" ? upstreams({ host, record, membership, promotion, content, prov, entities, clock })
     : /** @type {U} none built: every member absent */ ({});
+  /* reevaluation states events, calculations and standards as those modules' classes, which the quiet stand-ins cannot
+     be; handed on unstated (ARCH: a conversion leaves unstated what a provider cannot yet take). */
   const r = reevaluationOf(host, { record, membership, promotion, inquiry, content, provenance: prov, strength,
                                    basisVersions, contradiction: c, sources, now: () => clock.now,
-                                   events: up.events ?? quiet.events, calculations: up.calculations ?? quiet.calculations,
-                                   standards: up.standards ?? quiet.standards });
+                                   events: unstated(up.events ?? quiet.events),
+                                   calculations: unstated(up.calculations ?? quiet.calculations),
+                                   standards: unstated(up.standards ?? quiet.standards) });
   let n = 0;
   /** @type {World<U>} */
   const w = {
