@@ -24,7 +24,7 @@ import worker from "./shell.mjs";
 /** @import { PlaneInit } from './shell.mjs' */
 
 /**
- * @typedef {{[key: string]: Json, summary: string, category: string, subjects: JsonList, why?: string,
+ * @typedef {{[key: string]: Json | undefined, summary: string, category: string, subjects: JsonList, why?: string,
  *   sources?: JsonList}} Option a candidate as this suite writes it: optionPropose's fields
  */
 /**
