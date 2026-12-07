@@ -502,6 +502,7 @@ test("R11 (N841): a page's reads do not grow with its items: supersessions, stan
   const readers = [[w.c, V("pat")], [c, V("pat")], [c, V("olive")]];
   for (const [svc, viewer] of readers) {
     const page = svc.determinationsFor({ viewer });
+    /** @type {unknown[]} */
     const alone = [];
     /** @type {string | null} */
     let after = null;
