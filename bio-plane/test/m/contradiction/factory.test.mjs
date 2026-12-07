@@ -5,6 +5,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, MEMBER } from "./fixture.mjs";
 import { contradictionOf, contradictionOps } from "../../../src/contradiction/index.mjs";
+/** @import { Refused } from '../../../src/contradiction/index.mjs' */
+
+/** The answer where it is no refusal: a test that reads an answer's members fails on a refusal anyway.
+ *  @template {object} T @param {T | Refused} r @returns {T} */
+const answered = (r) => { if ("code" in r) throw new Error(`refused: ${r.code}`); return r; };
+/** An answer's refusal code, or undefined where it holds none. @param {object} r */
+const codeOf = (r) => ("code" in r ? r.code : undefined);
 
 test("K61: contradictionOf answers one instance per storage, reading its options on the first call only", () => {
   const w = world();
@@ -19,20 +26,21 @@ test("R5, R6, R13 through the routes: key and limit are the caller's; proposedBy
   w.runs.set("RUN-1", { status: "running", principal: "member:m1" });
   w.inquiry("INQ-2026-0001", { subject: "E1" }); w.version("INQ-2026-0001", "v1");
   w.inquiry("INQ-2026-0002", { subject: "E1" }); w.version("INQ-2026-0002", "v1");
+  /** @param {Record<string, string>} q */
   const url = (q) => new URL(`https://plane/?${new URLSearchParams(q)}`);
-  const pairs = contradictionOps(w.c, url({ key: " k2 ", limit: "7", viewer: MEMBER }), null).contradictionpairs();
+  const pairs = answered(contradictionOps(w.c, url({ key: " k2 ", limit: "7", viewer: MEMBER }), null).contradictionpairs());
   assert.deepEqual([pairs.ok, pairs.limit, pairs.pairs_formed], [true, 7, 1]);
   assert.deepEqual(pairs.keys.filter((k) => k.ran).map((k) => k.key), ["K2"]);
   const p = pairs.pairs[0];
   const body = { run: "RUN-1", at: "2026-09-28T02:00:00Z", proposedBy: "forged", viewer: "class:admin", principal: "member:m1",
-                 proposals: [{ key: "K2", a: p.a, b: p.b, label: "record", reason: "both held" }] };
+                 proposals: [{ key: "K2", a: p?.a, b: p?.b, label: "record", reason: "both held" }] };
   const unstamped = contradictionOps(w.c, url({}), body).contradictionpropose();
-  assert.equal(unstamped.code, "CANDIDATE_NO_PROPOSER");
+  assert.equal(codeOf(unstamped), "CANDIDATE_NO_PROPOSER");
   const wrongCaller = contradictionOps(w.c, url({ proposedBy: "class:ai/t", viewer: MEMBER, principal: "member:x" }), body).contradictionpropose();
-  assert.equal(wrongCaller.code, "AI_RUN_NOT_PRINCIPAL");
+  assert.equal(codeOf(wrongCaller), "AI_RUN_NOT_PRINCIPAL");
   assert.deepEqual(w.gateCalls.at(-1), { run: "RUN-1", viewer: MEMBER, caller: "member:x" });
-  const r = contradictionOps(w.c, url({ proposedBy: "class:ai/t", viewer: MEMBER, principal: "member:m1" }), body).contradictionpropose();
-  assert.deepEqual([r.ok, r.written, r.candidates[0].proposed_by, r.candidates[0].at], [true, 1, "class:ai/t", "2026-09-28T02:00:00Z"]);
-  assert.equal(contradictionOps(w.c, url({ proposedBy: "class:ai/t", viewer: MEMBER, principal: "member:m1" }), "x").contradictionpropose().code,
+  const r = answered(contradictionOps(w.c, url({ proposedBy: "class:ai/t", viewer: MEMBER, principal: "member:m1" }), body).contradictionpropose());
+  assert.deepEqual([r.ok, r.written, r.candidates[0]?.proposed_by, r.candidates[0]?.at], [true, 1, "class:ai/t", "2026-09-28T02:00:00Z"]);
+  assert.equal(codeOf(contradictionOps(w.c, url({ proposedBy: "class:ai/t", viewer: MEMBER, principal: "member:m1" }), "x").contradictionpropose()),
                "CANDIDATE_NO_RUN");
 });
