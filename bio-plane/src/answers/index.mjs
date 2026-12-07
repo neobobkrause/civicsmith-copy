@@ -356,7 +356,7 @@ export class Answers {
    *  under. Non-mutating; never throws. (R35; K3089) `use` (`ask` or `draft`; absent or any other: `ask`) opens the
    *  grant's read log with it when this is the grant's first read, so a draft grant first read by `op=rule` is scrubbed
    *  as a draft (R30); a log already open keeps the use it opened with. */
-  /** @param {{service?: unknown, args?: unknown, viewer?: unknown, at?: unknown, grant?: unknown, use?: unknown}} [asked]
+  /** @param {{service?: unknown, args?: RuleArgs | null, viewer?: unknown, at?: unknown, grant?: unknown, use?: unknown}} [asked]
    *  @returns {Promise<AnswersRefusal | RuleAnswered | HeldRule>} */
   async ruleAnswer({ service = null, args = null, viewer = null, at = null, grant = null, use = "ask" } = {}) {
     if (this.record.getSetting(RULE_SERVICES_SETTING) !== true)

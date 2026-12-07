@@ -5,6 +5,7 @@
 import { localize } from "../setup-words/index.mjs";
 
 /** @import { Answers } from "./index.mjs" */
+/** @import { RuleArgs } from "./rules.mjs" */
 
 /** A record read member by member, each member unknown until it is checked. @typedef {{[key: string]: unknown}} OpBody */
 /** An op's arm: what its service answers. @typedef {() => unknown} OpArm */
@@ -29,7 +30,8 @@ export function answersOps(a, url, body) {
   return {
     /* R7: the door to every rule service (ASK_SCOPE's `rule`); R35: the grant's use is the control plane's stamp
        (`use`, `draft` for a draft's grant), read from the query only, never the body */
-    rule: () => a.ruleAnswer({ service: q(url, "service") ?? b.service ?? null, args: plain(b.args) ? b.args : {},
+    rule: () => a.ruleAnswer({ service: q(url, "service") ?? b.service ?? null,
+                               args: plain(b.args) ? /** @type {RuleArgs} the request's own JSON */ (b.args) : {},
                                at: q(url, "at") ?? b.at ?? null, viewer, grant, use: q(url, "use") ?? "ask" }),
     /* R4: an answer checked against the grant's read log before it is shown */
     answercheck: () => a.check({ answer: b.answer ?? null, grant, viewer, mode: "ask" }),

@@ -11,10 +11,16 @@ import { word, localize } from "../setup-words/index.mjs";
 
 /** @import { View } from "../../../jurisdictions/types.mjs" */
 /** @import { When, Unsettled, Office } from "../civil-time/kinds.mjs" */
+/** @import { DutiesOfArgs, OccurrencesArgs } from "../duties/index.mjs" */
+/** @import { EvaluateArgs } from "../calculations/index.mjs" */
+
+/** A value an ask hands a rule service, as JSON carries it. @typedef {string | number | boolean | null | undefined | AskList | AskRecord} AskValue */
+/** @typedef {readonly AskValue[]} AskList */
+/** @typedef {{readonly [key: string]: AskValue}} AskRecord */
 
 /** A record read member by member, each member unknown until it is checked. @typedef {{[key: string]: unknown}} Plain */
 /** What an owner answers, read member by member and checked where it is used. @typedef {{readonly [member: string]: unknown}} OwnerAnswer */
-/** A rule service's arguments, as the ask gave them. @typedef {{[name: string]: unknown}} RuleArgs */
+/** A rule service's arguments, as the ask gave them (JSON, as the owners it reads accept). @typedef {AskRecord} RuleArgs */
 /** R7: what a service holds back: the level searched, the reason and the act that would find it.
  *  @typedef {{level: string, reason: string, act: string | null}} NotHeldWhy */
 /** R7: a service's answer when nothing is held. @typedef {{not_held: NotHeldWhy}} NotHeld */
@@ -50,10 +56,9 @@ import { word, localize } from "../setup-words/index.mjs";
 /** The occurrences of a duty as `duties.occurrencesOf` answers them, each member read loosely.
  *  @typedef {{readonly occurrences?: readonly ({readonly key?: unknown, readonly state?: unknown} | null)[] | null, readonly [member: string]: unknown}} OccurrencesRead */
 /** The duties services a rule service and a standing question read (R10, R18).
- *  @typedef {{dutiesOf: (args: {entity: unknown, as: unknown, at: unknown, limit: unknown, viewer: string | null}) => OwnerAnswer | null,
- *    occurrencesOf: (args: {dutyId: unknown, from?: unknown, to?: unknown, asOf: unknown, viewer: string | null}) => OccurrencesRead | null}} DutiesPort */
+ *  @typedef {{dutiesOf: (args: DutiesOfArgs) => OwnerAnswer | null, occurrencesOf: (args: OccurrencesArgs) => OccurrencesRead | null}} DutiesPort */
 /** The calculations service a rule service reads (R11).
- *  @typedef {{evaluate: (args: {recipe: unknown, inputs: unknown, viewer: string | null, kind: unknown}) => Promise<OwnerAnswer | null> | OwnerAnswer | null}} CalculationsPort */
+ *  @typedef {{evaluate: (args: EvaluateArgs) => Promise<OwnerAnswer | null> | OwnerAnswer | null}} CalculationsPort */
 /**
  * The modules a rule service reaches by name (`ctx.dep`), each the object `deps` names, or null where it is absent.
  * Any other name answers what `deps` holds under it.

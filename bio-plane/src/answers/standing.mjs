@@ -32,21 +32,24 @@ import { thrownText } from "./sentences.mjs";
 /** @import { AnswersRefusal } from "./checks.mjs" */
 /** @import { OwnerAnswer } from "./rules.mjs" */
 /** @import { Withheld, ShownAnswer } from "./check.mjs" */
+/** @import { SavedQueryForm } from "../query.mjs" */
 
 /** A record read member by member, each member unknown until it is checked. @typedef {{[key: string]: unknown}} Plain */
 /** A find's answer or a selection's, as retrieval answers it, each member read loosely. @typedef {{readonly [member: string]: unknown}} RetrievalAnswer */
 /** One page of a find (R28), as `retrieval.findIn` answers it, each member read loosely.
- *  @typedef {{readonly kinds?: readonly {readonly items?: readonly unknown[] | null, readonly truncated?: unknown}[] | null,
- *    readonly captures_read?: number | null, readonly next?: unknown, readonly [member: string]: unknown}} FindPage */
+ *  @typedef {{readonly ok: true, readonly kinds?: readonly {readonly items?: readonly unknown[] | null, readonly truncated?: unknown}[] | null,
+ *    readonly captures_read?: number | null, readonly next?: unknown, readonly [member: string]: unknown}} FindFound */
+/** A find refused, as `retrieval.findIn` answers it. @typedef {{readonly ok: false, readonly [member: string]: unknown}} FindRefused */
+/** @typedef {FindFound | FindRefused} FindPage */
 /** A saved query's run (R17), as `retrieval.runSaved` answers it, each member read loosely.
- *  @typedef {{readonly ids?: readonly string[] | null, readonly digest?: unknown, readonly [member: string]: unknown}} SavedRun */
+ *  @typedef {{readonly ids?: readonly unknown[] | null, readonly digest?: unknown, readonly [member: string]: unknown}} SavedRun */
 /**
  * The retrieval services a standing question reads (R15, R17, R28): the governing zone and relations a saved query
  * compiles with, a saved query's run, a find and a selection's read.
  * @typedef {Object} RetrievalPort
  * @property {() => unknown} [zone]
  * @property {() => unknown} [relations]
- * @property {(args: {form: unknown, owner: string, viewer: string, limit: number}) => SavedRun | null} runSaved
+ * @property {(args: {form?: SavedQueryForm | null, owner?: unknown, viewer?: unknown, limit?: unknown}) => SavedRun | null} runSaved
  * @property {(args: {scope: unknown, kinds: unknown, term: unknown, limit: number, cursor?: unknown, viewer: string, owner: string}) => FindPage | null} [findIn]
  * @property {(args: {handle: unknown, viewer: string, owner: string}) => RetrievalAnswer | null} [selectionRead]
  */
@@ -207,7 +210,7 @@ const given = (v) => v !== null && v !== undefined;
 
 /** R15, R28: a member's standing question, by that member's own act: a saved query, or a find. */
 /** @param {Answers} self @param {StandingSetArgs} [args]
- *  @returns {AnswersRefusal | PlainRefusal | SavedForm | RetrievalAnswer | null | {ok: true, id: string, question: string | null, query?: unknown, find?: unknown, cadence: string, ends: string, created_at: string}} */
+ *  @returns {AnswersRefusal | PlainRefusal | SavedForm | RetrievalAnswer | FindRefused | null | {ok: true, id: string, question: string | null, query?: unknown, find?: unknown, cadence: string, ends: string, created_at: string}} */
 export function standingQuestionSet(self, { author = null, owner = null, question = null, query = null, find = null,
                                             cadence = null, ends = null } = {}) {
   if (!memberOf(author) || isMachineIdentity(author))
@@ -246,15 +249,16 @@ export function standingQuestionSet(self, { author = null, owner = null, questio
    plane's stamp): setting a find extends no selection's life, and each refusal (`NO_SUCH_SELECTION`, `NOT_YOURS`, and
    `SCOPE_TOO_LARGE` over 200, K1982) writes nothing. Then the row. */
 /** @param {Answers} self @param {StandingSetArgs} args
- *  @returns {AnswersRefusal | PlainRefusal | RetrievalAnswer | null | {ok: true, id: string, question: string | null, find: unknown, cadence: string, ends: string, created_at: string}} */
+ *  @returns {AnswersRefusal | PlainRefusal | RetrievalAnswer | FindRefused | null | {ok: true, id: string, question: string | null, find: unknown, cadence: string, ends: string, created_at: string}} */
 function setFind(self, { author, owner, question, find, cadence, ends }) {
   /** @type {{scope: unknown, kinds: string[] | null, term: string | null}} */
   const want = findOf(find);
   const retrieval = self.depOf("retrieval");
   const stamp = stampOf(memberOf(author));
   const maker = typeof owner === "string" && owner ? owner : stamp;
-  const failed = (/** @type {unknown} */ e) => ({ ok: false, reason: "NO_SCOPE", code: "NO_SCOPE", detail: thrownText(e).slice(0, 200) });
-  /** @type {RetrievalAnswer | null} */
+  /** @param {unknown} e @returns {FindRefused} */
+  const failed = (e) => ({ ok: false, reason: "NO_SCOPE", code: "NO_SCOPE", detail: thrownText(e).slice(0, 200) });
+  /** @type {FindPage | null} */
   let checked;
   try {
     checked = retrieval && typeof retrieval.findIn === "function"
@@ -418,14 +422,15 @@ export function standingWake(self, now) {
 }
 
 /* R18: the occurrences a run reads: those of each duty its result names. */
-/** @param {Answers} self @param {readonly string[]} ids @param {string} author @param {string} now
+/** @param {Answers} self @param {readonly unknown[]} ids @param {string} author @param {string} now
  *  @returns {Promise<{[occurrence: string]: unknown}>} */
 async function occurrenceStates(self, ids, author, now) {
   const duties = self.depOf("duties");
   /** @type {{[occurrence: string]: unknown}} */
   const out = {};
   if (!duties || typeof duties.occurrencesOf !== "function") return out;
-  for (const id of ids.filter((x) => /^DUT-\d{4}-/.test(x))) {
+  for (const id of ids) {
+    if (typeof id !== "string" || !/^DUT-\d{4}-/.test(id)) continue;
     /** @type {import("./rules.mjs").OccurrencesRead | null} */
     let r;
     try { r = await duties.occurrencesOf({ dutyId: id, asOf: now.replace(/\.\d+Z$/, "Z"), viewer: author }); } catch { r = null; }
@@ -616,7 +621,7 @@ async function runFind(self, r, now) {
 async function runOne(self, r, now) {
   if (r.find_json) return runFind(self, r, now);
   const retrieval = self.depOf("retrieval");
-  const form = parse(r.form_json);
+  const form = /** @type {SavedQueryForm | null} its own column, as the saved-query form wrote it */ (parse(r.form_json));
   /** @type {SavedRun | null} */
   let res = null;
   try { res = retrieval ? retrieval.runSaved({ form, owner: r.author, viewer: r.author, limit: STANDING_IDS_MAX }) : null; }
