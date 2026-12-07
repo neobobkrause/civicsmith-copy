@@ -343,7 +343,7 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
  * @property {string | null} reason
  * @property {string[]} text
  * @property {Period} period
- * @property {JsonValue} source   R3's `sourceOf` answer as recorded
+ * @property {SourceAnswer} source   R3's `sourceOf` answer as recorded (its own NOT NULL column, written from that answer)
  * @property {string} declared_by
  * @property {string} declared_at
  * @property {string | null} supersedes
@@ -1571,7 +1571,7 @@ export class Standards {
                                                       row.standard_id).map((t) => t.content_id));
     return { id: row.standard_id, cite: row.cite, kind: row.kind, issuer: row.issuer, reason: row.reason ?? null,
              text: texts,
-             period: { from: row.period_from ?? null, to: row.period_to ?? null }, source: safeJson(row.source_json),
+             period: { from: row.period_from ?? null, to: row.period_to ?? null }, source: /** @type {SourceAnswer} */ (safeJson(row.source_json)),
              declared_by: row.declared_by, declared_at: row.declared_at, supersedes: row.supersedes ?? null,
              superseded_by: this.#successorOf(row.standard_id), proposal: row.proposal_id ?? null,
              ...this.#lawAnswer(row), ...this.#t35Answer(row, viewer) };
