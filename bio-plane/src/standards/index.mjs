@@ -431,7 +431,10 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
 /** An imposition as recorded (R43): the standard, the body, the imposing law and its passage, who, when and why.
  *  @typedef {{id: string, standard: string, body: string, law: string, citation: string, reason: string, by: string,
  *             at: string}} ImpositionAnswer */
-/** `impositionRecord`'s answer (R43). @typedef {Refused | {ok: true, imposition: ImpositionAnswer}} ImpositionRecorded */
+/** `entities`' answer to a body or issuer it holds no entity for (its `noSuchEntity`, C-91.4), as this module hands it on.
+ *  @typedef {{ok: false, reason: string, code: string, check: string, translation: string, entity_id: string | null,
+ *             detail: string}} EntityRefused */
+/** `impositionRecord`'s answer (R43). @typedef {Refused | EntityRefused | {ok: true, imposition: ImpositionAnswer}} ImpositionRecorded */
 /** The fields every `editionInForce` answer on a readable date carries (R40). @typedef {{ok: true, body: string, date: string,
  *  designation: string | null, standard: string | null}} EditionBase */
 /** The adoption an edition in force rests on and the lag between the edition's own date and the adoption's start (R40).
@@ -463,11 +466,11 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
 /** A standard recorded (R1, R10): the standard as read back and the digest `promotion` gave its bundle, passed on as it
  *  gives it. @typedef {StandardAnswer & {ok: true, bundleSha: unknown}} StandardRecorded */
 /** `standardDeclare`'s answer (R1–R4, R6): this module's refusal, `promotion`'s refusal of the write, or the standard.
- *  @typedef {Refused | PromotionRefusal | StepRefusal | StandardRecorded} StandardDeclared */
+ *  @typedef {Refused | EntityRefused | PromotionRefusal | StepRefusal | StandardRecorded} StandardDeclared */
 /** What became of a proposal adopted (R10): the proposal, the fields taken from it, the proposer's why and the words.
  *  @typedef {{proposal: string, from_proposal: string[], why: string, why_by: string, says: string}} Adopted */
 /** `standardAdopt`'s answer (R10): a refusal, or the standard recorded with what it took from the proposal.
- *  @typedef {Refused | PromotionRefusal | StepRefusal | (StandardRecorded & {adopted: Adopted})} StandardAdopted */
+ *  @typedef {Refused | EntityRefused | PromotionRefusal | StepRefusal | (StandardRecorded & {adopted: Adopted})} StandardAdopted */
 /** One row of this module citing an extent of a capture (R49), in `events` R49's shape: the record and its kind, the
  *  field citing it, the extent (content's canonical form read back), how it stands to the extent asked (`content`'s
  *  `extentRelation`, passed on as it gives it; null when none was asked), who recorded it, when, and whether it is
@@ -541,6 +544,10 @@ const THROUGH_KEYS = Object.freeze(["standard", "through", "source", "reason", "
 const OK = true;
 /** The `ok` of a refusal this module builds whole, kept the literal `false`. @type {false} */
 const REFUSED = false;
+/** `entities`' `noSuchEntity`, handed on with its `ok` as the literal it always is: `entities` builds it `false` and
+ *  states it a boolean, so the same fields are passed on with that `ok` in its place.
+ *  @param {string | null} id @param {{field: string}} extra @returns {EntityRefused} */
+const noEntity = (id, extra) => ({ ...noSuchEntity(id, extra), ok: REFUSED });
 /** @param {unknown} v @returns {string} */
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 /** @param {unknown} v @returns {v is Obj} */
@@ -599,8 +606,8 @@ export class Standards {
   /** @type {string | null} */
   #writing = null;   // the standard this module is promoting, for its own check (R11)
   #law;              // R48: `law-relations`' LawRecords, over this instance's internal reads
-  /** @type {{module: unknown, fn: (asked: {captureSha: string}) => unknown} | null} */
-  #ownSending = null;   // R53: {module, fn}, the one check a later module registers at start
+  /** @type {{module: unknown, fn: unknown} | null} */
+  #ownSending = null;   // R53: {module, fn} as registered, the one check a later module registers at start
 
   constructor({ storage, record, membership, promotion, content = null, combine = combineProfiles, now = null,
                 events = null, keyedStore = null, citationLookup = acquisitionCitationLookup,
@@ -764,7 +771,7 @@ export class Standards {
    *  promotion, a revision) is refused. A replay (a restore of the record's own history) is admitted. */
   /** @param {StepContext} c @returns {Refused | null} */
   check(c) {
-    const headType = c.head ? normalizeType(c.head.type) : null;
+    const headType = isObj(c.head) ? normalizeType(c.head.type) : null;   /* `promotion` states its head row `unknown` */
     if (c.promotedType !== STANDARD && headType !== STANDARD) return null;
     return this.#checkStandard(c);
   }
@@ -959,6 +966,7 @@ export class Standards {
     const check = this.#ownSending;
     if (!check) return false;
     let r;
+    if (typeof check.fn !== "function") return true;   /* never: R53's registration refused any other; a call would throw */
     try { r = check.fn({ captureSha }); } catch { return true; }
     if (r === true || r === false) return r;
     if (r && typeof r.then === "function") r.then(null, () => {});
@@ -1260,7 +1268,7 @@ export class Standards {
     let issuerEntity = null;
     if (/^ENT-/.test(f.issuer)) {
       const e = this.#entity(f.issuer, f.viewer);
-      if (!e) return noSuchEntity(f.issuer, { field: "issuer" });
+      if (!e) return noEntity(f.issuer, { field: "issuer" });
       issuerEntity = f.issuer;
     }
     return { ok: OK, fields: { designation, edition, issuer_entity: issuerEntity } };
@@ -2613,7 +2621,7 @@ export class Standards {
     const sid = str(a.standard), law = str(a.law), body = str(a.body);
     if (!this.#row(sid) || !this.#readable(sid, reader)) return noSuchStandard(sid || null, { id: sid || null, end: "standard" });
     if (!this.#row(law) || !this.#readable(law, reader)) return noSuchStandard(law || null, { id: law || null, end: "law" });
-    if (!this.#entity(body, a.viewer ?? null)) return noSuchEntity(body || null, { field: "body" });
+    if (!this.#entity(body, a.viewer ?? null)) return noEntity(body || null, { field: "body" });
     const citation = typeof a.citation === "string" ? a.citation.trim() : "";
     if (!citation || !this.#texts(law).includes(citation) || !this.#heldFor(citation, a.viewer ?? null))
       return refuseNoCitation(law, a.citation);
@@ -2630,7 +2638,7 @@ export class Standards {
 
   /** R43: a member declares a comparison a benchmark, with who, when and why; it never makes a standard bind. */
   /** @param {Obj} [args]
-   *  @returns {Refused | {ok: true, benchmark: {id: string, standard: string, body: string, reason: string, by: string,
+   *  @returns {Refused | EntityRefused | {ok: true, benchmark: {id: string, standard: string, body: string, reason: string, by: string,
    *                                             at: string}, says: string}} */
   benchmarkDeclare(args = {}) {
     const a = isObj(args) ? args : {};
@@ -2640,7 +2648,7 @@ export class Standards {
     if (unknown) return unknown;
     const sid = str(a.standard), body = str(a.body);
     if (!this.#row(sid) || !this.#readable(sid, a.viewer ?? str(a.author))) return refuseNoSuchStandard(sid || null);
-    if (!this.#entity(body, a.viewer ?? null)) return noSuchEntity(body || null, { field: "body" });
+    if (!this.#entity(body, a.viewer ?? null)) return noEntity(body || null, { field: "body" });
     const fault = reasonFault(a.reason);
     if (fault) return refuseReason(fault);
     return this.record.transact(() => {
