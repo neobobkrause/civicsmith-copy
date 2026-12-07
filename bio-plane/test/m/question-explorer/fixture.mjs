@@ -42,6 +42,9 @@ import { LAYER } from "../content/fixture.mjs";
 /** @import { AiUse } from "../../../src/ai-use/index.mjs" */
 /** @import { Connections } from "../../../src/connections/index.mjs" */
 /** @import { Content } from "../../../src/content/index.mjs" */
+/** @import { AiRuns } from "../../../src/ai-runs/index.mjs" */
+/** @import { Strength } from "../../../src/strength/index.mjs" */
+/** @import { Citation } from "../../../src/citation/index.mjs" */
 /** @import { Retrieval } from "../../../src/retrieval/index.mjs" */
 /** @import { Inquiry } from "../../../src/inquiry/index.mjs" */
 /** @import { BasisVersions } from "../../../src/basis-versions/index.mjs" */
@@ -470,18 +473,23 @@ export function world({ gateOpen = true, testSet = TEST_SET, migrate = true, aiA
      answered by content's and extraction's stand-ins (`w.units`). */
   const contentFx = contentContextFor();
   const runProductions = runProductionsOf(host, {
-    record, membership, connections, aiRuns, credentials, steps: realSteps, legEarning,
+    record, membership, connections, steps: realSteps, legEarning,
+    aiRuns: /** @type {AiRuns} the stand-in, its kind unstated */ (/** @type {unknown} */ (aiRuns)),
     /* content is its real code over captures held by the real chain, from content's published fixture (K4990, K4995);
        `w.doc` registers each document's capture there. */
-    content: { captureFor: (/** @type {string} */ b, /** @type {string | null} */ authored) => contentFx.captureFor(b, authored),
+    content: /** @type {Content} the stand-in, its kind unstated */ (/** @type {unknown} */ ({ captureFor: (/** @type {string} */ b, /** @type {string | null} */ authored) => contentFx.captureFor(b, authored),
                contentContextFor: (/** @type {string} */ s) => contentFx.contentContextFor(s),
-               mint: (/** @type {MintArgs} */ a) => contentFx.mint(a) },
-    extraction: { unitsOf: (/** @type {string} */ s) => ({ units: units.get(s) || [], state: "indexed" }) },
-    strength: {}, citation: {}, basisVersions: { onCandidates: () => ({ ok: true }), onMachinePassage: () => null },
+               mint: (/** @type {MintArgs} */ a) => contentFx.mint(a) })),
+    extraction: { unitsOf: (/** @type {unknown} */ s) => ({ units: units.get(String(s)) || [], state: "indexed" }) },
+    strength: /** @type {Strength} the stand-in, its kind unstated */ (/** @type {unknown} */ ({})),
+    citation: /** @type {Citation} the stand-in, its kind unstated */ (/** @type {unknown} */ ({})),
+    /* basis-versions' two slots (its R40, R49): run-productions reads no answer of either. */
+    basisVersions: /** @type {BasisVersions} the stand-in, its kind unstated */ (/** @type {unknown} */ ({
+      onCandidates: () => ({ ok: true }), onMachinePassage: () => null })),
     /* inquiry's R62 slot and basis-versions' R49 slot (above), each of which run-productions registers its
        machine-passage read with (K2655, K2664): stand-ins, so this store needs none of inquiry's tables (none is read
        here). */
-    inquiry: { onMachinePassage: (/** @type {string} */ module) => ({ ok: true, module }) },
+    inquiry: { onMachinePassage: (/** @type {unknown} */ module) => ({ ok: true, module }) },
     now: () => Date.parse(clock.now) });
   runProductions.migrate();
   const tablesBefore = rows(`SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'explore_%' ORDER BY name`)
