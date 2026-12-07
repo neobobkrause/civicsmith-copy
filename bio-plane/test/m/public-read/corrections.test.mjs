@@ -4,10 +4,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { publishedSix, docketOn } from "./fixture.mjs";
+/** @import { PlacedEntry, DocketStandIn, DocketPublicArg } from "./fixture.mjs" */
 
 const CASE = "CASE-2026-0001";
 /* the edition is published 2026-09-28 (the fixture's instant) */
+/** @param {number} seq @param {string} kind @param {string} date @param {{edition?: number, order?: {effect: string, editions: number[]}}} [extra] */
 const entry = (seq, kind, date, extra = {}) => ({ seq, kind, date, shelf: "listed", edition: 1, ...extra });
+/** @param {PlacedEntry[]} entries @param {{docket?: DocketStandIn}} [opts] */
 const worldWith = (entries, opts = {}) => {
   const docket = opts.docket || entries.reduce((d, e) => d.place(CASE, e), docketOn({ cases: [CASE] }));
   return publishedSix({ docket });
@@ -51,11 +54,14 @@ test("R37 the same edition counts only the entries after its own publication; an
 
 test("R37 a docket that cannot be read answers undetermined: true and never count 0, without throwing", async () => {
   const unread = { count: null, last: null, undetermined: true };
+  /** @param {(arg: DocketPublicArg) => Promise<unknown>} docketPublic */
   const broken = (docketPublic) => ({ ...docketOn({ cases: [CASE] }), docketPublic });
-  for (const [label, fn] of [["rejects", async () => { throw new Error("storage unreadable"); }],
+  /** @type {[string, (arg: DocketPublicArg) => Promise<unknown>][]} */
+  const answers = [["rejects", async () => { throw new Error("storage unreadable"); }],
                              ["throws", () => { throw new Error("sync"); }],
                              ["null", async () => null], ["not ok", async () => ({ ok: false })],
-                             ["no entries", async () => ({ ok: true, entries: "x" })]]) {
+                             ["no entries", async () => ({ ok: true, entries: "x" })]];
+  for (const [label, fn] of answers) {
     const { w } = worldWith([], { docket: broken(fn) });
     const op = await w.readOp("publishedcase", { id: CASE });
     assert.equal(op.ok, true, label);
@@ -77,5 +83,7 @@ test("R37 corrections is the same bytes for every caller, is read for a case onl
   assert.deepEqual(nope, w.read("publishedcase", { id: "CASE-2099-0001" }));
   assert.equal(Object.hasOwn(nope, "corrections"), false);
   /* it wrote nothing: only reads of the docket */
-  assert.ok(w.docket.calls.every(([name]) => ["withdrawalOf", "lastEntryOf", "docketPublic"].includes(name)));
+  /** @type {unknown[]} */
+  const reads = ["withdrawalOf", "lastEntryOf", "docketPublic"];
+  assert.ok(w.docket.calls.every(/** @param {unknown[]} call */ ([name]) => reads.includes(name)));
 });
