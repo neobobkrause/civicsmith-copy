@@ -1953,7 +1953,8 @@ export class Actions {
    * `actionMove`'s arguments (REC-24 (c)), each as the caller sends it (`op=actionmove` hands its query's values): the
    * action, the state it moves to, the member's reason, the resolution on a move to `resolved` (each read as text), and
    * the control plane's stamps.
-   * @typedef {{ target?: string | null, to?: string | null, reason?: unknown, resolution?: unknown, viewer?: unknown,
+   * @typedef {{ target?: string | null | undefined, to?: string | null | undefined, reason?: unknown,
+   *             resolution?: unknown, viewer?: unknown,
    *             author?: unknown }} ActionMoveArgs
    */
   /** @param {ActionMoveArgs} [args] */
@@ -2128,6 +2129,20 @@ export class Actions {
    * (DUE_CITE_NOT_GOVERNING), and only here: see the catalog's comment for why
    * the document-level rule does not. No due date is ever computed. An entry
    * with no lifecycle parameter writes exactly the bytes it wrote before. */
+  /**
+   * `actionCorrespond`'s arguments (REC-24 (d)), each as the caller sends it (`op=actioncorrespond` hands its query's
+   * values and its body's fields): the action and the entry's direction; the date, medium, party, capture and account,
+   * the quote's and the lifecycle's values (each read as text); the T45 fields, the minutes and the pressure mark (each an
+   * object or its JSON, guarded here); and the control plane's stamps.
+   * @typedef {{ target?: string | null | undefined, direction?: string | null | undefined, at?: unknown,
+   *             medium?: unknown, party?: unknown,
+   *             artifactSha?: unknown, account?: unknown, quoteAmount?: unknown, quoteCurrency?: unknown,
+   *             quoteBasis?: unknown, quoteAnswers?: unknown, quoteRevises?: unknown, stage?: unknown, follows?: unknown,
+   *             outcome?: unknown, exemptions?: unknown, dueBy?: unknown, dueCite?: unknown, speaker?: unknown,
+   *             officeStatus?: unknown, foundElsewhere?: unknown, minutes?: unknown, pressure?: unknown,
+   *             viewer?: unknown, author?: unknown }} ActionCorrespondArgs
+   */
+  /** @param {ActionCorrespondArgs} [args] */
   actionCorrespond({ target, direction = "", at = "", medium = "", party = "",
                      artifactSha = "", account = "", quoteAmount = "", quoteCurrency = "",
                      quoteBasis = "", quoteAnswers = "", quoteRevises = "",
@@ -2141,7 +2156,8 @@ export class Actions {
     if (!target)
       return { ok: false, reason: "NO_TARGET", detail: "one entry at a time: pass target=<action id>" };
     /* DEC-49 REGION is-correspond-direction — C-33.5 stays this act's own, its region drawn around the direction alone. */
-    if (!CORRESPONDENCE_DIRECTIONS.includes(direction))
+    /* the directions are strings: nothing else is one of them */
+    if (typeof direction !== "string" || !CORRESPONDENCE_DIRECTIONS.includes(direction))
       return { ok: false, reason: "BAD_DIRECTION", legal: CORRESPONDENCE_DIRECTIONS, direction,
                detail: localize("actions.index.direction_is_one_of_correspondence", "direction is one of {CORRESPONDENCE_DIRECTIONS}. A reply that never came is recorded as no_response with the date it was due, not omitted (DEC-13).", { CORRESPONDENCE_DIRECTIONS: String(CORRESPONDENCE_DIRECTIONS.join(", ")) }) };
     /* END DEC-49 REGION is-correspond-direction */
@@ -2157,7 +2173,9 @@ export class Actions {
     if (sha && direction === "no_response")
       return { ok: false, reason: "NO_RESPONSE_HAS_NO_BYTES", target,
                detail: localize("actions.index.nothing_arrived_so_there_are", "nothing arrived, so there are no bytes to hash. A non-response is recorded as a named account with its date (DEC-13).") };
-    for (const [name, v] of [["account", acct], ["medium", String(medium ?? "")], ["party", String(party ?? "")]])
+    /** @type {[string, string][]} */
+    const notes = [["account", acct], ["medium", String(medium ?? "")], ["party", String(party ?? "")]];
+    for (const [name, v] of notes)
       if (v.length > NOTE_MAX || /["\\\r\n]/.test(v))
         return { ok: false, reason: `BAD_${name.toUpperCase()}`,
                  detail: `${name} is at most ${NOTE_MAX} characters and cannot contain a quote, `
@@ -2168,22 +2186,37 @@ export class Actions {
     const minutesGiven = Actions.#minutesGiven(minutes);
     /* D-148: the quote, as the entry will carry it. Only keys a caller SENT are
        written, so an entry with no quote parameter is byte-identical to before. */
+    /** @type {{ [key: string]: string }} */
     const quote = {};
-    for (const [k, v] of [["quote_amount", quoteAmount], ["quote_currency", quoteCurrency],
-                          ["quote_basis", quoteBasis], ["quote_answers", quoteAnswers],
-                          ["quote_revises", quoteRevises]]) {
+    /** @type {[string, unknown][]} */
+    const quoteGiven = [["quote_amount", quoteAmount], ["quote_currency", quoteCurrency],
+                        ["quote_basis", quoteBasis], ["quote_answers", quoteAnswers],
+                        ["quote_revises", quoteRevises]];
+    for (const [k, v] of quoteGiven) {
       const t = String(v ?? "").trim();
       if (t) quote[k] = t;
     }
     /* D-147: the lifecycle keys, likewise only those a caller SENT. */
+    /** @type {{ [key: string]: string }} */
     const life = {};
-    for (const [k, v] of [["stage", stage], ["follows", follows], ["outcome", outcome],
-                          ["exemptions", exemptions], ["due_by", dueBy], ["due_cite", dueCite]]) {
+    /** @type {[string, unknown][]} */
+    const lifeGiven = [["stage", stage], ["follows", follows], ["outcome", outcome],
+                       ["exemptions", exemptions], ["due_by", dueBy], ["due_cite", dueCite]];
+    for (const [k, v] of lifeGiven) {
       const t = String(v ?? "").trim();
       if (t) life[k] = t;
     }
+    /* The two catalogues' rows, each read by its code. */
+    /** @type {{ readonly [code: string]: Readonly<{ check: string, translation: string }> | undefined }} */
+    const quoteRows = QUOTE_CHECKS;
+    /** @type {{ readonly [code: string]: Readonly<{ check: string, translation: string }> | undefined }} */
+    const lifeRows = LIFECYCLE_CHECKS;
+    /** A refusal by a code of `QUOTE_CHECKS` or `LIFECYCLE_CHECKS`, with its row; every code it is asked has one (a code
+     *  with none fails as reading its row's `check` always has).
+     *  @param {string} code @param {string} detail @param {ActionRefusalExtra} [extra] */
     const refusal = (code, detail, extra) => {
-      const row = QUOTE_CHECKS[code] || LIFECYCLE_CHECKS[code];
+      const row = quoteRows[code] || lifeRows[code];
+      if (!row) throw new TypeError("Cannot read properties of undefined (reading 'check')");
       return { ok: false, reason: code, code, check: row.check, translation: row.translation,
                target, detail, ...(extra || {}) };
     };
@@ -2191,7 +2224,9 @@ export class Actions {
        a stage carries are written quoted into a grammar with no escapes; the four
        tokens are bare, so each must be the token its grammar names before any
        byte is spliced (the grammar below judges which token). */
-    for (const [k, max] of [["exemptions", NOTE_MAX], ["due_cite", CITATION_MAX]])
+    /** @type {[string, number][]} */
+    const lifeTexts = [["exemptions", NOTE_MAX], ["due_cite", CITATION_MAX]];
+    for (const [k, max] of lifeTexts)
       if (life[k] !== undefined && (life[k].length > max || /["\\\r\n]/.test(life[k])))
         return refusal("LIFECYCLE_TEXT_UNWRITABLE",
           `${k} is at most ${max} characters and cannot contain a quote, a backslash, or a newline: the `
@@ -2236,8 +2271,10 @@ export class Actions {
     let minutesFields = {};
     /* DEC-49 REGION is-minutes */
     if (minutes !== null && minutes !== undefined && minutes !== "") {
+      /** @param {string} detail */
       const badMinutes = (detail) => refuse("BAD_MINUTES", detail, { target, max: MINUTES_MEETING_MAX });
-      if (!minutesGiven.ok)
+      /* minutes given (not empty) are judged `ok` only with the minutes they hold */
+      if (!minutesGiven.ok || !minutesGiven.minutes)
         return badMinutes(localize("actions.index.minutes_are_the_meeting_one", "minutes are a meeting, a date and a passage: the meeting named on one line of 1 to 200 characters with no quote or backslash, the day it was held, and the passage of the minutes as a capture and the part of it. Nothing was written."));
       const held = this.#heldFm(target);
       if (direction !== "received" || !held || held.action_kind !== PUBLIC_COMMENT || !this.kinds().includes(PUBLIC_COMMENT))
@@ -2262,7 +2299,7 @@ export class Actions {
     /* THE COURTESY LOCK, under the acting member. */
     const lease = this.record.acquireLease(target, who, CORRESPOND_LEASE_MS);
     if (!lease.ok)
-      return { ok: false, reason: "LEASE_HELD", target, heldBy: lease.heldBy, until: lease.until,
+      return { ok: false, reason: "LEASE_HELD", target, heldBy: lease.heldBy, until: "until" in lease ? lease.until : undefined,
                detail: "another member is writing to this action right now. The ledger is append-only, so a "
                      + "second writer would not lose an entry — but it would interleave two accounts of the "
                      + "same exchange with no way to tell which was written first." };
@@ -2309,6 +2346,7 @@ export class Actions {
     const qf = quoteFindings([...ledgerNow, entryFm], ord);
     if (qf.length) {
       this.#releaseLease(target, who);
+      /** @param {string} c */
       const has = (c) => qf.find((x) => x.code === c);
       const all = { findings: qf };
       /* DEC-49 REGION is-quote-grammar — D-148/C-72.1-5. The first finding, by the
@@ -2329,6 +2367,7 @@ export class Actions {
     const lf = lifecycleFindings([...ledgerNow, entryFm], ord);
     if (lf.length) {
       this.#releaseLease(target, who);
+      /** @param {string} c */
       const has = (c) => lf.find((x) => x.code === c);
       const all = { findings: lf };
       /* DEC-49 REGION is-lifecycle-grammar — D-147/C-94.1-9. The first finding, by
@@ -2358,9 +2397,10 @@ export class Actions {
        citation can be one of it, so the date cannot be stated yet — the refusal
        says to state the laws first. Nothing is inferred from the kind. */
     const cited = life.due_cite;
-    const listed = governingLawsOf(fm).laws.map((l) => l.citation);
-    const onList = cited ? listed.includes(cited) : true;
-    if (!onList) {
+    /** @type {string[]} the stated laws' citations, each a text (action-grammar's one reader, D-149) */
+    const listed = governingLawsOf(fm).laws.map((/** @type {{ citation: string }} a stated law */ l) => l.citation);
+    /* a due date stated with no citation names none to be on the list */
+    if (cited && !listed.includes(cited)) {
       this.#releaseLease(target, who);
       /* DEC-49 REGION is-lifecycle-due-cite — D-147/C-94.10. */
       return refusal("DUE_CITE_NOT_GOVERNING",
@@ -2446,14 +2486,31 @@ export class Actions {
      id; `officeStatus` `{words, status?}` and `foundElsewhere` `{kind, note?}`, each an object or its JSON. Their shape is
      action-grammar's R22, asked with the ledger before any byte is spliced; what the restricted grammar cannot hold in
      its quoted text (a quote or backslash, which R22's line rule lets through) is refused here first by R22's code. */
+  /**
+   * An entry's T45 field as the act is given it (`officeStatus`, `foundElsewhere`), read by member: an object, or the mark
+   * `bad` where it is not one (R2: the act's own argument, guarded here).
+   * @typedef {{ readonly bad?: unknown, readonly words?: unknown, readonly status?: unknown, readonly kind?: unknown,
+   *             readonly note?: unknown }} EntryT45Given
+   */
+  /**
+   * An entry's T45 fields, flat as the bytes hold them (K2849).
+   * @typedef {{ speaker?: string, office_words?: string, office_status?: string, found_elsewhere?: string,
+   *             found_elsewhere_note?: string }} EntryT45Fields
+   */
+  /** @param {unknown} speaker @param {unknown} officeStatus @param {unknown} foundElsewhere
+   *  @returns {{ ok: true, fields: EntryT45Fields } | ActionRefusal} */
   static #entryT45(speaker, officeStatus, foundElsewhere) {
+    /** @param {unknown} v @returns {EntryT45Given | null} */
     const obj = (v) => {
       if (v === null || v === undefined || v === "") return null;
       if (typeof v === "string") { try { v = JSON.parse(v); } catch { return { bad: true }; } }
       return v && typeof v === "object" && !Array.isArray(v) ? v : { bad: true };
     };
+    /** @param {unknown} v @returns {v is string | undefined} */
     const text = (v) => v === undefined || (typeof v === "string" && !/["\\\r\n]/.test(v));
+    /** @param {unknown} v @returns {boolean} */
     const tok = (v) => v === undefined || /^[A-Za-z0-9_.:-]{1,200}$/.test(String(v));
+    /** @type {EntryT45Fields} */
     const fields = {};
     const sp = String(speaker ?? "").trim();
     if (sp) fields.speaker = sp;
@@ -2468,30 +2525,40 @@ export class Actions {
       return refuse("FOUND_ELSEWHERE_REFUSED", "found_elsewhere is {kind, note?}: a kind and a note with no quote, backslash "
         + "or line break. Nothing was written.");
     /* END DEC-49 REGION is-entry-writable */
-    if (os && os.words !== undefined) fields.office_words = os.words;
+    /* each text below passed `text` above, or the act was refused */
+    if (os && os.words !== undefined && text(os.words)) fields.office_words = os.words;
     if (os && os.status !== undefined) fields.office_status = String(os.status);
     if (fe) fields.found_elsewhere = String(fe.kind);
-    if (fe && fe.note !== undefined) fields.found_elsewhere_note = fe.note;
+    if (fe && fe.note !== undefined && text(fe.note)) fields.found_elsewhere_note = fe.note;
     return { ok: true, fields };
   }
   /* R25: the T45 fields of an entry, presented as R22 names them. */
+  /** @param {EntryT45Fields} e */
   static #presentedT45(e) {
     const p = Actions.entryFields(e);
     return { ...(p.office_status ? { office_status: p.office_status } : {}),
              ...(p.found_elsewhere ? { found_elsewhere: p.found_elsewhere } : {}) };
   }
 
-  /** R48: a pressure mark as given (`{kind, note}`, or its JSON), trimmed, or null when it is not one. */
+  /**
+   * R48: a pressure mark as `actionCorrespond` judges it: its kind and note trimmed, and the note as given.
+   * @typedef {{ kind: string, note: string, raw: string }} PressureMark
+   */
+  /** R48: a pressure mark as given (`{kind, note}`, or its JSON), trimmed, or null when it is not one.
+   *  @param {unknown} p the act's own argument, guarded here (R2) @returns {PressureMark | null} */
   static #pressureOf(p) {
     let v = p;
     if (typeof v === "string") { try { v = JSON.parse(v); } catch { return null; } }
     if (!v || typeof v !== "object" || Array.isArray(v)) return null;
-    return { kind: typeof v.kind === "string" ? v.kind.trim() : "", note: typeof v.note === "string" ? v.note.trim() : "",
-             raw: typeof v.note === "string" ? v.note : "" };
+    /** @type {{ readonly kind?: unknown, readonly note?: unknown }} the mark, read by member */
+    const m = v;
+    return { kind: typeof m.kind === "string" ? m.kind.trim() : "", note: typeof m.note === "string" ? m.note.trim() : "",
+             raw: typeof m.note === "string" ? m.note : "" };
   }
 
   /* R48 (K597 (1); `action-holds` R1): the conditions on a pressure mark stated at `actionCorrespond`; `actionPressure` is
      `action-holds`' since T45 and judges its own. */
+  /** @param {{ who: string, mark: PressureMark | null, direction: string }} given @returns {ActionRefusal | null} */
   #pressureRefusal({ who, mark, direction }) {
     /* DEC-49 REGION is-pressure */
     if (!who || isMachineIdentity(who))
@@ -2508,11 +2575,19 @@ export class Actions {
 
   /** R47: `actionCreate` is the same write as a promotion of an action document (R1–R3, R5–R11, R45, R46 and action-grammar R3 and R6 at the act): the plane
    *  mints the action's id and writes it into the document; the refusals are the promotion's. Answers `{ok, id}`. */
+  /**
+   * `actionCreate`'s arguments (R47), each as the caller sends it (`op=actioncreate` hands its body's `document` and its
+   * query's stamps): the action's `bundle.md` (text; anything else is none), and the control plane's stamps.
+   * @typedef {{ document?: unknown, viewer?: unknown, author?: unknown }} ActionCreateArgs
+   */
+  /** @param {ActionCreateArgs} [args] */
   actionCreate({ document = null, viewer = null, author = null } = {}) {
     const text = typeof document === "string" ? document : null;
+    /** @type {FrontMap | null} */
     let fm = null;
     try { fm = text ? parseFrontmatter(text).data : null; } catch { fm = null; }
-    if (!fm || typeof fm !== "object" || normalizeType(fm.object_type) !== "action")
+    /* a front matter is read only from a text */
+    if (!text || !fm || typeof fm !== "object" || normalizeType(fm.object_type) !== "action")
       return { ok: false, reason: "NOT_AN_ACTION", detail: "op=actioncreate takes an action's bundle.md, whose object_type "
         + "is action. Nothing was written." };
     const when = stampInstant("second", this.#nowMs(null));
@@ -2523,6 +2598,8 @@ export class Actions {
     const who = String(author ?? "").trim();
     /* R9 (K1484 row 5): an office arm stating no entity id has it filled from the office entity held for its role and
        body (the bridge), here where this module writes the bytes; written without one, and said so, when none is. */
+    /** @type {{ role: string | null, body: string | null, level: string | null, entity_id: string | null,
+     *            legacy: boolean } | null} the counterparty as an office, as action-grammar reads it (R9) */
     const office = counterpartyOffice(fm.counterparty);
     let addressee = null;
     if (office && !office.legacy && !office.entity_id) {
