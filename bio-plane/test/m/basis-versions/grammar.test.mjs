@@ -5,11 +5,13 @@ import { basisVersionFindings, versionsIn, VERSION_MACHINE, versionNeedsReason, 
          BASIS_VERSION_CHECKS, VERSION_ACT_CHECKS, NARROW_CHECKS, SUGGEST_KINDS, compositionDiff, sameComposition,
          versionAsWritten, CONCLUDE_ACT_CHECKS, VERSION_KIND_CHECKS, SUFFICIENCY_UNCLAIMED }
   from "../../../src/basis-versions/index.mjs";
+/** @import { FrontMap, FrontValue, Finding } from "../../../src/record-grammar/frontmatter.mjs" */
 
 const T = "2026-09-27T00:00:00Z";
 const DOC = "INFO-2026-0001-a", DOC2 = "INFO-2026-0002-b", Q = "INQ-2026-0001-q", Q2 = "INQ-2026-0002-r";
 
-/* A frontmatter object with one well-formed version, overridable per field. */
+/** A frontmatter object with one well-formed version, overridable per field.
+ *  @param {{v?: FrontMap, legs?: FrontMap[] | null, grounds?: FrontMap[] | null, more?: FrontMap[]}} [opts] @returns {FrontMap} */
 function fm({ v = {}, legs = null, grounds = null, more = [] } = {}) {
   const base = { name: "first", description: "an account of the support", relationship: "and", state: "suggested",
                  hidden: false, derived_from: null, ...v };
@@ -20,9 +22,14 @@ function fm({ v = {}, legs = null, grounds = null, more = [] } = {}) {
     basis_version_legs: legs ?? [{ version: base.name, target: DOC, role: "supports", ground: "main" }],
   };
 }
-const codes = (x) => { const f = []; basisVersionFindings(x, f); return f.filter((y) => y.severity === "error").map((y) => y.code); };
+/** The error codes the grammar finds in `x`. @param {FrontValue | undefined} x @returns {(string | undefined)[]} */
+const codes = (x) => {
+  /** @type {Finding[]} */
+  const f = [];
+  basisVersionFindings(x, f); return f.filter((y) => y.severity === "error").map((y) => y.code); };
 
 test("R35: every check this module mints is a catalogue row with its C-number and a translation — C-25.1–C-25.39 (C-25.37–.39 are R55's), C-27.15, C-50.1–C-50.11, C-33.1, C-33.2, C-33.33–C-33.37, C-32.2", () => {
+  /** @param {{readonly [code: string]: {readonly check: string, readonly where: string, readonly translation: string}}} m */
   const nums = (m) => Object.values(m).map((r) => r.check);
   const want25 = Array.from({ length: 39 }, (_, i) => `C-25.${i + 1}`);
   assert.equal(BASIS_VERSION_CHECKS.VERSION_NAME_MALFORMED.check, "C-25.36", "R54: the name form's own row");
