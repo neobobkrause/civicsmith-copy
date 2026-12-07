@@ -9,11 +9,70 @@
 import { hubBoundOf } from '../connection-grammar/index.mjs';
 import { isObj, isRefusal } from './answer.mjs';
 import { word, localize } from '../setup-words/index.mjs';
+/** @import { Registry } from '../connection-grammar/index.mjs' */
+/** @import { Connection } from '../connection-grammar/shape.mjs' */
+/** @import { Ctx } from './answer.mjs' */
+
+/**
+ * A node an owner answered as a hub for a kind (R5, R20): named, not expanded for that kind.
+ * @typedef {Object} Hub
+ * @property {string} node
+ * @property {string} owner
+ * @property {string} kind
+ * @property {number} bound
+ * @property {number} set_size
+ * @property {string} why
+ * @property {string} words
+ */
+/**
+ * A node whose answer was cut (R5): by the owner's own `truncated`, or for a kind past its bound.
+ * @typedef {Object} Fanout
+ * @property {string} node
+ * @property {string} owner
+ * @property {string} why
+ * @property {string} [kind]
+ * @property {number} [bound]
+ */
+/**
+ * An owner's refusal met on the way (R5), or its paging repeating a page.
+ * @typedef {Object} OwnerRefusal
+ * @property {string} owner
+ * @property {string} node
+ * @property {string} refused
+ * @property {string} why
+ */
+/**
+ * What an owner reports as held as a table, not read, for a node visited (R8).
+ * @typedef {Object} Unread
+ * @property {string} owner
+ * @property {string} node
+ * @property {string} what
+ * @property {string} why
+ */
+/**
+ * What the reads met on the way, gathered for the answer (R5, R8), and why the walk stopped, if it did.
+ * @typedef {Object} ReadState
+ * @property {Hub[]} hubs
+ * @property {Fanout[]} fanout
+ * @property {OwnerRefusal[]} refusals
+ * @property {Unread[]} unread
+ * @property {number} calls
+ * @property {string | null} stop
+ * @property {string | null} stop_node
+ */
+/**
+ * A reader for one exploration (R2, R5, R20).
+ * @typedef {Object} Reader
+ * @property {(owner: string, node: string, kinds: string[], at?: unknown) => Connection[] | null} read
+ * @property {ReadState} s
+ * @property {() => number} elapsed
+ * @property {() => boolean} complete
+ */
 
 /** What a hub is called in an answer (R5). */
 export const HUB_WORDS = word('explore.hub_words');
 
-/** Group kinds by their owner, in the order asked. @param {any} registry @param {string[]} kinds */
+/** Group kinds by their owner, in the order asked. @param {Registry} registry @param {string[]} kinds @returns {Map<string, string[]>} */
 export function kindsByOwner(registry, kinds) {
   /** @type {Map<string, string[]>} */
   const by = new Map();
@@ -28,33 +87,43 @@ export function kindsByOwner(registry, kinds) {
 
 /**
  * A reader for one exploration: as of `at`, for `viewer`, within `scope`, against the time budget.
- * @param {{registry: any, now: () => number, budget_ms: number, host?: any}} ctx
- * @param {{at: any, viewer: any, scope: string|null}} q
+ * @param {Ctx} ctx
+ * @param {{at: unknown, viewer: unknown, scope: string|null}} q
+ * @returns {Reader}
  */
 export function makeReader(ctx, q) {
   const { registry, now, budget_ms } = ctx;
   const t0 = now();
-  const s = { hubs: [], fanout: [], refusals: [], unread: [], calls: 0, stop: /** @type {string|null} */ (null), stop_node: /** @type {string|null} */ (null) };
+  /** @type {ReadState} */
+  const s = { hubs: [], fanout: [], refusals: [], unread: [], calls: 0, stop: null, stop_node: null };
   const elapsed = () => Math.max(0, Math.round(now() - t0));
 
+  /** @type {Set<string>} */
   const unreadSeen = new Set();
+  /** @param {string} node @param {string} owner @param {string} kind @param {{set_size: number, why: string}} h @returns {Hub} */
   const hub = (node, owner, kind, h) => ({ node, owner, kind, bound: hubBoundOf(kind), set_size: h.set_size, why: h.why, words: HUB_WORDS });
 
   /**
    * Every page of one owner's answer for one node and the kinds asked: `{items}`, `{hub}`, or null when the owner
    * refused or the time ran out (`s.stop` then says `time`). Paging stops once it has passed every asked kind's bound,
    * since nothing beyond a kind's bound is walked (R5); the time budget bounds an owner whose paging never ends.
-   * @param {string} owner @param {string} node @param {string[]} kinds @param {any} at
+   * @param {string} owner @param {string} node @param {string[]} kinds @param {unknown} at
+   * @returns {{items: Connection[], hub?: undefined} | {hub: {set_size: number, why: string}} | null}
    */
   function pages(owner, node, kinds, at) {
+    /** @type {Connection[]} */
     const items = [];
+    /** @type {Set<string>} */
     const seenPages = new Set();
     const most = kinds.reduce((n, k) => n + hubBoundOf(k), 0);
+    /** @type {unknown} */
     let page;
     for (;;) {
       if (now() - t0 > budget_ms) { s.stop = 'time'; s.stop_node = node; return null; }
       s.calls++;
-      const a = registry.neighbours({ owner, node, kinds, at, page, viewer: q.viewer, scope: q.scope, host: ctx.host });
+      // The host goes to the owner unchanged beside the call connection-grammar states (K1563 (1)).
+      const call = { owner, node, kinds, at, page, viewer: q.viewer, scope: q.scope, host: ctx.host };
+      const a = registry.neighbours(call);
       if (isRefusal(a)) { s.refusals.push({ owner, node, refused: a.refused, why: a.why }); return null; }
       if (Array.isArray(a.unread)) for (const u of a.unread) {
         if (!isObj(u)) continue;
@@ -76,8 +145,14 @@ export function makeReader(ctx, q) {
   }
 
   /** The items of each kind within that kind's bound; the node and kind named where an owner paged beyond it (R5). */
+  /** @param {string} owner @param {string} node @param {Connection[]} items @returns {Connection[]} */
   function withinBounds(owner, node, items) {
-    const perKind = new Map(), over = new Set(), kept = [];
+    /** @type {Map<string, number>} */
+    const perKind = new Map();
+    /** @type {Set<string>} */
+    const over = new Set();
+    /** @type {Connection[]} */
+    const kept = [];
     for (const it of items) {
       const n = (perKind.get(it.kind) ?? 0) + 1;
       perKind.set(it.kind, n);
@@ -94,13 +169,16 @@ export function makeReader(ctx, q) {
    * One owner's read of one node over the kinds asked of it: the items to walk, or null when the owner refused, the
    * one kind asked is a hub, or the time ran out. A hub answer names no kind, so when the call named several, each is
    * asked again alone (R20): a kind answered in items is walked, and only a kind answered as a hub alone is named.
-   * @param {string} owner @param {string} node @param {string[]} kinds @param {any} [at]
+   * @param {string} owner @param {string} node @param {string[]} kinds @param {unknown} [at]
+   * @returns {Connection[] | null}
    */
   function read(owner, node, kinds, at = q.at) {
     const a = pages(owner, node, kinds, at);
     if (!a) return null;
     if (!a.hub) return withinBounds(owner, node, a.items);
-    if (kinds.length === 1) { s.hubs.push(hub(node, owner, kinds[0], a.hub)); return null; }
+    const only = kinds.length === 1 ? kinds[0] : undefined;
+    if (only !== undefined) { s.hubs.push(hub(node, owner, only, a.hub)); return null; }
+    /** @type {Connection[]} */
     const items = [];
     for (const kind of kinds) {
       const one = pages(owner, node, [kind], at);

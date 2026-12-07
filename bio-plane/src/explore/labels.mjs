@@ -6,30 +6,33 @@
    see names nothing (R7). */
 import { isRecordId } from '../connection-grammar/index.mjs';
 import { localize } from '../setup-words/index.mjs';
-import { isObj } from './answer.mjs';
+import { isObj, membersOf } from './answer.mjs';
+/** @import { Ctx, Members } from './answer.mjs' */
+/** @import { Connection } from '../connection-grammar/shape.mjs' */
 
 /** The most entity ids one `entities.labelsOf` read takes (entities R56); ends are read in reads of this size. */
 export const LABELS_PER_READ = 500;
 
 /** The id's kind as the id grammar reads it: its prefix, for a record id. @param {string} id */
-export const idKindOf = (id) => (isRecordId(id) ? id.split('-')[0] : null);
+export const idKindOf = (id) => (isRecordId(id) ? (id.split('-')[0] ?? null) : null);
 
 /**
  * What `entities.labelsOf` answers for each `ENT-` id among `ids`, as a map to `{label, kind}`; an id the record holds
  * no name for, and any id that is not an entity, is absent. Distinct ids are read once.
- * @param {{entities?: any}} ctx @param {Iterable<string>} ids @param {any} viewer
- * @returns {Map<string, {label: any, kind: any}>}
+ * @param {Ctx} ctx @param {Iterable<string>} ids @param {unknown} viewer
+ * @returns {Map<string, Members>}
  */
 export function readEntities(ctx, ids, viewer) {
   const ents = [...new Set([...ids].filter((id) => idKindOf(id) === 'ENT'))];
+  /** @type {Map<string, Members>} */
   const known = new Map();
   const reader = typeof ctx.entities === 'function' ? ctx.entities() : ctx.entities;
   if (!reader || typeof reader.labelsOf !== 'function') return known;
   for (let i = 0; i < ents.length; i += LABELS_PER_READ) {
     const slice = ents.slice(i, i + LABELS_PER_READ);
     const got = reader.labelsOf({ ids: slice, viewer });
-    const byId = got && typeof got === 'object' ? (got.labels ?? got) : {};
-    for (const id of slice) if (isObj(byId[id])) known.set(id, byId[id]);
+    const byId = got && typeof got === 'object' ? membersOf(membersOf(got).labels ?? got) : {};
+    for (const id of slice) { const e = byId[id]; if (isObj(e)) known.set(id, e); }
   }
   return known;
 }
@@ -40,19 +43,21 @@ export function readEntities(ctx, ids, viewer) {
  * ("{kind} · {date}", the kind alone when it holds none),
  * an `INFO-` node's document title as the `documents` reader's `titlesOf` answers it (reads of at most 500 ids). An end the
  * owner does not answer, or answers with its own id, is absent; no reader leaves every such node unnamed.
- * @param {{events?: any, documents?: any}} ctx @param {Iterable<string>} ids @param {any} viewer
+ * @param {Ctx} ctx @param {Iterable<string>} ids @param {unknown} viewer
  * @returns {Map<string, {label: string, kind: null}>}
  */
 export function readNodeNames(ctx, ids, viewer) {
+  /** @type {Map<string, {label: string, kind: null}>} */
   const known = new Map();
   const distinct = [...new Set(ids)];
   const events = typeof ctx.events === 'function' ? ctx.events() : ctx.events;
   if (events && typeof events.readEvent === 'function') {
     for (const id of distinct.filter((i) => idKindOf(i) === 'EVT')) {
-      const got = events.readEvent({ eventId: id, viewer });
-      const e = got && got.ok && got.found ? got.event : null;
+      const got = membersOf(events.readEvent({ eventId: id, viewer }));
+      const e = got.ok && got.found ? got.event : null;
       if (!isObj(e) || typeof e.kind !== 'string' || e.kind === '') continue;
-      const date = isObj(e.when) && typeof e.when.value === 'string' && e.when.value !== '' ? e.when.value : null;
+      const when = membersOf(e.when);
+      const date = isObj(e.when) && typeof when.value === 'string' && when.value !== '' ? when.value : null;
       const kind = localize('screen.timeline.kind', '{kind}', { kind: e.kind });
       known.set(id, { label: date === null ? kind : localize('explore.label.event', '{kind} · {date}', { kind, date }), kind: null });
     }
@@ -63,14 +68,14 @@ export function readNodeNames(ctx, ids, viewer) {
     for (let i = 0; i < infos.length; i += LABELS_PER_READ) {
       const slice = infos.slice(i, i + LABELS_PER_READ);
       const got = docs.titlesOf({ ids: slice, viewer });
-      const byId = got && typeof got === 'object' ? (got.titles ?? got) : {};
-      for (const id of slice) if (typeof byId[id] === 'string' && byId[id].trim() !== '') known.set(id, { label: byId[id], kind: null });
+      const byId = got && typeof got === 'object' ? membersOf(membersOf(got).titles ?? got) : {};
+      for (const id of slice) { const t = byId[id]; if (typeof t === 'string' && t.trim() !== '') known.set(id, { label: t, kind: null }); }
     }
   }
   return known;
 }
 
-/** A name: the entity's label when it holds one that is not its own id, else `null` (R25, R26). @param {Map<string, any>} known @param {string} id */
+/** A name: the entity's label when it holds one that is not its own id, else `null` (R25, R26). @param {Map<string, Members>} known @param {string} id @returns {string | null} */
 export function labelIn(known, id) {
   const label = known.get(id)?.label;
   return typeof label === 'string' && label !== '' && label !== id ? label : null;
@@ -79,9 +84,10 @@ export function labelIn(known, id) {
 /**
  * Each hop of `hops` with `from_label` and `to_label` (R26), the hop otherwise as its owner answered it. A hop shared by
  * several paths is named alike in each.
- * @param {any} ctx @param {any[]} hops @param {any} viewer
+ * @param {Ctx} ctx @param {Connection[]} hops @param {unknown} viewer
+ * @returns {<H extends Connection>(h: H) => H & {from_label: string | null, to_label: string | null}}
  */
 export function nameEnds(ctx, hops, viewer) {
   const known = readEntities(ctx, hops.flatMap((h) => [h.from, h.to]), viewer);
-  return (/** @type {any} */ h) => ({ ...h, from_label: labelIn(known, h.from), to_label: labelIn(known, h.to) });
+  return (h) => ({ ...h, from_label: labelIn(known, h.from), to_label: labelIn(known, h.to) });
 }
