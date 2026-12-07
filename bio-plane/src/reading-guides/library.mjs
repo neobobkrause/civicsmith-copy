@@ -34,7 +34,7 @@ import { checkReading } from "./check.mjs";
 export const GUIDE_KINDS = Object.freeze(DOCTYPES.map((t) => t.key));
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-/** @param {unknown} v @returns {v is string} */
+/** @param {unknown} v @returns {boolean} */
 const filled = (v) => typeof v === "string" && v.trim() !== "";
 /** @param {unknown} v @returns {v is Fields} */
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -46,6 +46,7 @@ const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
  *  @param {unknown} entry @returns {string[]} */
 export function civicsmithGuideProblems(entry) {
   if (!isObj(entry)) return ["an entry is an object"];
+  /** @type {string[]} */
   const out = [];
   if (!isGuideId(entry.id)) out.push("its id is not a guide id");
   if (!(typeof entry.kind === "string" && GUIDE_KINDS.includes(entry.kind))) out.push("its kind is not a document kind");

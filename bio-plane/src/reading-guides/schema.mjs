@@ -58,10 +58,12 @@ CREATE TABLE IF NOT EXISTS reading_guide_proposals (
 /** R9 (record-core R21): the tables, declared explicitly. A group guide's sight is the group's (`sight: "group"`); the
  *  history is appended, never overwritten (`version_chain`). */
 /** @param {string} name @param {boolean} version_chain @returns {GuideTableClass} */
-const entry = (name, version_chain) => Object.freeze({
-  name, keys: Object.freeze([]), purge: "clear", expunge: "none", export: "admin-only", sight: "group",
-  derive: "stored", version_chain,
-});
+const entry = (name, version_chain) => {
+  /** @type {GuideTableClass} */
+  const e = { name, keys: Object.freeze([]), purge: "clear", expunge: "none", export: "admin-only", sight: "group",
+              derive: "stored", version_chain };
+  return Object.freeze(e);
+};
 export const READING_GUIDES_TABLE_CLASSES = Object.freeze([
   entry("reading_guides", false), entry("reading_guide_history", true), entry("reading_guide_proposals", false),
 ]);

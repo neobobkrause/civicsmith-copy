@@ -101,10 +101,13 @@ export function conductCheckHolder() { return conduct ? conduct.module : null; }
 function conductIn(text, lists = LIST_RES) {
   for (const { list, word, re } of lists) if (re.test(text)) return { list, word };
   if (!conduct) return null;
+  /** @type {unknown} */
   let found;
   try { found = conduct.fn(text); } catch { return { list: "registered", patterns: null, unreadable: true }; }
   if (!isList(found)) return { list: "registered", patterns: null, unreadable: true };
-  return found.length ? { list: "registered", patterns: found.map(String) } : null;
+  /** @type {ConductFound} */
+  const listed = { list: "registered", patterns: found.map(String) };
+  return found.length ? listed : null;
 }
 
 /* One item's shape, normalized (trimmed; an empty `where` dropped), or null. */
@@ -214,7 +217,9 @@ function procedureShapeOf(item) {
   if ([r, e, c].some((x) => CONTROL.test(x))) return null;
   if (!c) return { unsourced: true };
   /* the item's fields in their order: route, an expected reply where given, the citation */
-  return e ? { route: r, expect: e, citation: c } : { route: r, citation: c };
+  /** @type {ProcedureItem} */
+  const out = e ? { route: r, expect: e, citation: c } : { route: r, citation: c };
+  return out;
 }
 
 /** @param {unknown} items @returns {CheckedGuide | GuideRefusal} */
