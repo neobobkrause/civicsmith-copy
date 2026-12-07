@@ -209,7 +209,7 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
  * @property {string | null} [state]
  * @property {string | null} [case]
  * @property {number | "all" | null} [edition]
- * @property {number[]} [withdrawn_editions]
+ * @property {number[] | undefined} [withdrawn_editions]
  * @property {string | null} [entry]
  * @property {string} [finding]
  * @property {string} [sha]
@@ -250,8 +250,9 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
  * @property {number} [latest_ratified_edition]
  * @property {string} [target]
  */
-/** R16: a cause a member's recorded re-evaluation closed: who, when and the note.
- *  @typedef {Cause & {closed_by: SqlValue, closed_at: SqlValue, note: SqlValue}} ClosedCause */
+/** R16: who closed a cause by a recorded re-evaluation, when, and the note. @typedef {{closed_by: string, closed_at: string, note: string}} ClosedFields */
+/** R16: a cause a member's recorded re-evaluation closed. @typedef {Cause & ClosedFields} ClosedCause */
+/** R9, R27: a cause a dependent carries on one of its own legs, with that leg's target. @typedef {Cause & {target: string}} TargetedCause */
 /** R33: a publisher move taken back. @typedef {{seq: number | null, date: string | null}} TakenBack */
 /** R27: the side a corrected cause names: a passage at its capture, or a claimed version of an inquiry.
  *  @typedef {{on: "content", content_id: string, capture_sha: string} | {on: "claim", inquiry: string, version: string}} CorrectedSide */
@@ -356,6 +357,85 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
  *  obligations: Obligation[], count: number, out_of_view?: true, closed: ClosedObligation[], closed_count: number,
  *  editions_read: boolean, editions_why?: string, corrections_read: boolean, corrections_why?: string} & WorkProductFlags
  *  & DocketFlags & AcceptedFlags & MovesFlags)} ReevaluationsAnswer */
+/** R8: a listener's answer that is a promise, or anything else with a `then` to call. @typedef {{then: (onFulfilled: null, onRejected: () => void) => unknown}} Pending */
+/** R8, R26, R30: a registration recorded. @typedef {{ok: true, module: unknown}} Registration */
+/** R8: an answer a listener that failed is named on, once the act commits. @typedef {{listeners_failed?: unknown[]}} Told */
+/** R7: what the acts that move a target hand `raise`. @typedef {{target?: unknown, source?: unknown, since?: unknown, edition?: unknown, viewer?: unknown}} RaiseArgs */
+/** R7: `raise`'s answer, put whole in the act's reply. @typedef {{source: unknown, since: unknown, edition?: unknown,
+ *  raised: LegDependent[], out_of_view?: true, listeners_failed?: unknown[]}} RaiseAnswer */
+/** R8: one dependent a telling names: a live leg (with its target, and for an imported finding its cited edition, group,
+ *  case and words), or a member finding of a contested edition. @typedef {{bundle_id: string, ord?: number | undefined, role?: string | null | undefined,
+ *  state?: string | null | undefined, target?: string | undefined, cited_edition?: number | null | undefined,
+ *  group?: string | null | undefined, case?: string | null | undefined, detail?: string | undefined}} BasisDependent */
+/**
+ * R8: what a later module's listener is told, once the act that raised it commits: its kind (`finding`, `source`,
+ * `attribution`, `withdrawal`, `contested`, `acceptance`, `cited_case_moved`, `event_changed`,
+ * `calculation_input_changed` or `passage`), its subject, the cause's source and instant, its words and the dependents
+ * named; the other members are those its kind states.
+ * @typedef {Object} BasisEvent
+ * @property {string} kind
+ * @property {string | null} subject
+ * @property {unknown} source
+ * @property {unknown} since
+ * @property {string} detail
+ * @property {readonly BasisDependent[]} dependents
+ * @property {unknown} [edition]
+ * @property {string | null} [rung_before]
+ * @property {string} [rung_after]
+ * @property {string} [level_before]
+ * @property {string} [level_after]
+ * @property {unknown} [case]
+ * @property {string} [change]
+ * @property {string | null} [input]
+ * @property {number[] | undefined} [withdrawn_editions]
+ * @property {string | null} [import]
+ * @property {string[]} [refs]
+ * @property {string | null} [group]
+ * @property {string | null} [move_kind]
+ * @property {number | null} [seq]
+ * @property {TakenBack | null} [taken_back]
+ * @property {{cited: unknown, newer: unknown}} [captures]
+ * @property {unknown} [grade]
+ * @property {unknown} [affects]
+ * @property {string} [notice]
+ * @property {Across} [across]
+ * @property {unknown} [newer_content]
+ */
+/** R27, R30, R33: what a listing read is asked: the cursor, the bound and the viewer. @typedef {{after?: unknown, limit?: unknown, viewer?: unknown}} ListArgs */
+/** R9: one named finding's causes now, or absent. @typedef {{id: string, absent: true} | {id: string, state: string | null,
+ *  causes: Cause[], superseded_by?: string[], out_of_view?: true}} FindingChange */
+/** R9: one named passage's notice now (`content.passageNotice`), or absent. @typedef {{id: string, absent: true} | {id: string,
+ *  state: string | undefined, newer: boolean | null | undefined, affects: string | null | undefined,
+ *  candidates: {capture_sha: string, grade: string, affects: unknown}[]}} PassageChange */
+/** R9: `changesOf`' answer. @typedef {{ok: true, findings: FindingChange[], contents: PassageChange[],
+ *  findings_truncated: boolean, contents_truncated: boolean, limit: number, wrote: false, editions_read: boolean,
+ *  corrections_read: boolean, corrections_why?: string} & WorkProductFlags & DocketFlags & AcceptedFlags & MovesFlags} ChangesAnswer */
+/** R27: one (dependent, candidate) a standing corrected cause names. @typedef {{dependent: string, candidate: string | undefined,
+ *  kind: string | null | undefined, reason: string | null | undefined, member: string | null | undefined, since: Instant,
+ *  inquiry?: string, act?: string, since_why?: string, legs: {target: string, ord: number | undefined, side: CorrectedSide | undefined}[],
+ *  detail: string}} CorrectedEntry */
+/** R27: `correctedDependents`' answer. @typedef {{ok: true, entries: CorrectedEntry[], count: number, limit: number,
+ *  truncated: boolean, cursor: string | null, wrote: false, corrections_read: boolean, corrections_why?: string,
+ *  says: string}} CorrectedDependentsAnswer */
+/** R30: one (dependent, entry) a standing withdrawal or contested cause names. @typedef {{dependent: string, entry: string,
+ *  kind: string, case: string | null | undefined, since: Instant, withdrawn_editions?: number[] | undefined,
+ *  edition?: number | "all" | null | undefined, legs: {target: string, ord: number | undefined,
+ *  edition: number | "all" | null | undefined, sha: string | undefined}[], detail: string}} DocketEntryListed */
+/** R30: `docketDependents`' answer. @typedef {{ok: true, entries: DocketEntryListed[], count: number, limit: number,
+ *  truncated: boolean, cursor: string | null, wrote: false, says: string} & DocketFlags} DocketDependentsAnswer */
+/** R30, R31, R33, R8: what a telling answers: not told, and why; or told, with the dependents counted (`listeners_failed`
+ *  names a listener that failed, once the act commits). @typedef {{ok: true, told: false, why: string} | ({ok: true,
+ *  told: true, kind: string, dependents: number, case?: string | null, entry?: string, entry_read?: false,
+ *  withdrawal?: string, withdrawal_read?: false, move?: string, move_read?: false, listeners_failed?: unknown[]}
+ *  & DocketFlags & AcceptedFlags & MovesFlags)} ToldAnswer */
+/** R33: one (dependent, move) a standing cited_case_moved cause names. @typedef {{dependent: string, move: string,
+ *  import: string | null | undefined, group: string | null | undefined, case: string | null | undefined,
+ *  kind: string | null | undefined, edition: number | "all" | null | undefined, seq: number | null | undefined,
+ *  date: string | null | undefined, since: Instant, what_changed?: string | null | undefined, reason?: string | null | undefined,
+ *  key_listed: boolean | null | undefined, taken_back: TakenBack | null | undefined,
+ *  legs: {target: string, ord: number, cited_edition: number | null | undefined}[], detail: string}} CitedEntryListed */
+/** R33: `citedCaseDependents`' answer. @typedef {{ok: true, entries: CitedEntryListed[], count: number, limit: number,
+ *  truncated: boolean, cursor: string | null, wrote: false, says: string} & MovesFlags & AcceptedFlags} CitedDependentsAnswer */
 /** R8: a later module's listener, and the module that registered it. @typedef {{module: unknown, fn: (event: BasisEvent) => unknown}} BasisListener */
 
 /** R11: the legs one notice read answers for a question. 200 is the version chain's own default, reused rather than a
@@ -535,6 +615,12 @@ function laterThan(at, written) {
   return Number.isNaN(o) ? String(at) > String(written) : o > 0;
 }
 
+/* R8: whether a listener's answer is a promise, or anything else with a `then` to call. */
+/** @param {unknown} r @returns {r is Pending} */
+function isPending(r) {
+  return !!r && (typeof r === "object" || typeof r === "function") && "then" in r && typeof r.then === "function";
+}
+
 /* R29: the move, in the words a cause and an event share: both levels, the case and the edition, never an author. */
 /** @param {LevelMove} m @returns {string} */
 function attributionDetail(m) {
@@ -542,6 +628,13 @@ function attributionDetail(m) {
   if (m.capture_sha)
     return word("reevaluation.credit_level_member", { capture_sha: String(m.capture_sha.slice(0, 12)), level_before: String(m.level_before), level_after: String(m.level_after), case_id: String(m.case_id ? ` in case ${m.case_id}` : ""), edition: String(m.edition != null ? ` at edition ${m.edition}` : ""), at: String(m.at) });
   return word("reevaluation.credit_level_observation", { observation: String(m.observation), level_before: String(m.level_before), level_after: String(m.level_after), case_id: String(m.case_id ? ` in case ${m.case_id}` : ""), edition: String(m.edition != null ? ` at edition ${m.edition}` : ""), at: String(m.at) });
+}
+
+/* R16: a `<dependent>\0<target>` key's two ids. */
+/** @param {string} k @returns {[string, string]} */
+function pairOf(k) {
+  const parts = k.split("\u0000");
+  return [nth(parts, 0), nth(parts, 1)];
 }
 
 /* R27: a stale mark's members as a cause reads them, each absent where the mark's kind carries none. */
@@ -1039,7 +1132,8 @@ export class Reevaluation {
    *  rests on: the edition of the finding the leg names (`target_edition`), published with that `bundle_sha`
    *  (`publishedRegistry`), or, naming none, the finding's live head at that sha. `only` keeps one entry's. Answers
    *  `{byPair}` keyed `<dependent>\0<target>`, each list in (ord, entry) order. Reads only; regrades nothing (R19). */
-  /** @param {BasisLeg[]} legs @param {Visible} visible @param {DocketReader} dk @param {string | null} [only] @returns {ArmCauses} */
+  /** @param {BasisLeg[]} legs @param {Visible} visible @param {DocketReader} dk @param {string | null} [only]
+   *  @returns {{byPair: Map<string, (Cause & {ord: number, entry: string})[]>}} */
   #withdrawn(legs, visible, dk, only = null) {
     /** @type {Map<string, (Cause & {ord: number, entry: string})[]>} */
     const byPair = new Map();
@@ -1098,7 +1192,7 @@ export class Reevaluation {
 
   /** R30 (b): the `contested` causes a member finding carries, one per contesting record entry naming an edition it is
    *  a member of, `since` the filing instant, in entry order. Its own target, as R17's `weakened` is. Reads only. */
-  /** @param {string} finding @param {DocketReader} dk @param {string | null} [only] @returns {Cause[]} */
+  /** @param {string} finding @param {DocketReader} dk @param {string | null} [only] @returns {(Cause & {entry: string})[]} */
   #contestedOn(finding, dk, only = null) {
     return (dk.get().contested.get(finding) || []).filter((e) => !only || e.entry === only)
       .map(/** @returns {Cause & {entry: string}} */ (e) => ({
@@ -1222,7 +1316,8 @@ export class Reevaluation {
    *  telling (`plane`) asks with no viewer, the plane reading for itself (N531). `only` keeps one withdrawal's. Answers
    *  `{byPair}` keyed `<dependent>\0<target>`, each list in (ord, withdrawal) order. Reads only; regrades nothing (R19). */
   /** @param {BasisLeg[]} legs @param {Visible} visible @param {AcceptedReader} aw @param {unknown} viewer
-   *  @param {string | null} [only] @param {{plane?: boolean}} [how] @returns {ArmCauses} */
+   *  @param {string | null} [only] @param {{plane?: boolean}} [how]
+   *  @returns {{byPair: Map<string, (Cause & {ord: number, withdrawal: string})[]>}} */
   #acceptanceOn(legs, visible, aw, viewer, only = null, { plane = false } = {}) {
     const asking = plane ? null : (viewer ?? "");
     /** @type {Map<string, (Cause & {ord: number, withdrawal: string})[]>} */
@@ -1332,7 +1427,7 @@ export class Reevaluation {
    *  viewer the import is answered for; the telling, the plane's own, always). `only` keeps one move's. Answers
    *  `{byPair}` keyed `<dependent>\0<target>`, each list in (ord, move order). Reads only; regrades nothing (R19). */
   /** @param {BasisLeg[]} legs @param {Visible} visible @param {MovesReader} mv @param {(ref: string) => boolean} named
-   *  @param {string | null} [only] @returns {ArmCauses} */
+   *  @param {string | null} [only] @returns {{byPair: Map<string, (Cause & {ord: number, move: string})[]>}} */
   #citedMovedOn(legs, visible, mv, named, only = null) {
     /** @type {Map<string, (Cause & {ord: number, move: string})[]>} */
     const byPair = new Map();
@@ -1394,12 +1489,12 @@ export class Reevaluation {
   }
 
   /* R16: split one obligation's causes into those still owed and those a member's recorded re-evaluation closed. */
-  /** @param {string} dependent @param {string} target @param {Cause[]} causes @param {Map<string, RecordRow>} records
-   *  @returns {{open: Cause[], closed: ClosedCause[]}} */
+  /** @template {Cause} C @param {string} dependent @param {string} target @param {C[]} causes
+   *  @param {Map<string, RecordRow>} records @returns {{open: C[], closed: (C & ClosedFields)[]}} */
   #split(dependent, target, causes, records) {
-    /** @type {Cause[]} */
+    /** @type {C[]} */
     const open = [];
-    /** @type {ClosedCause[]} */
+    /** @type {(C & ClosedFields)[]} */
     const closed = [];
     for (const c of causes) {
       const r = records.get(`${dependent}\u0000${target}\u0000${c.source}`);
@@ -2258,6 +2353,8 @@ export class Reevaluation {
 
   /** R8: a later module's listener, registered once at start, told of every R7 raise and every R14 notice raised,
    *  after the act commits. A second registration by one module is `LISTENER_DECLARED`. */
+  /** @param {unknown} module the registering module's name @param {(event: BasisEvent) => unknown} fn the listener
+   *  @returns {ListenerRefused | Registration} */
   onBasisChanged(module, fn) {
     /* Both refusals are minted at membership's one site (its R81; K231). */
     const refused = listenerRefusal(this.#listeners, module, fn);
@@ -2271,6 +2368,7 @@ export class Reevaluation {
    *  ratified edition, `{cases, cursor}`, which the sweep's case half pages through (a case is no bundle, so only its
    *  holder can list them). Both refusals are membership's (its R81): a registration missing either function is
    *  malformed; a second, by any module, is declared. */
+  /** @param {unknown} module the registering module's name @param {CasePartsFns} fns @returns {ListenerRefused | Registration} */
   registerCaseParts(module, fns) {
     const ok = !!fns && typeof fns === "object" && typeof fns.parts === "function" && typeof fns.cases === "function";
     const refused = listenerRefusal(this.#caseParts, module, ok ? fns.parts : null);
@@ -2283,6 +2381,7 @@ export class Reevaluation {
    *  answers `{withdrawals, cursor}` and `contested({after, limit})` answers `{contested, cursor}`, in the shapes
    *  `#docket` reads. Both refusals are membership's (its R81), as R26's: a registration missing either function is
    *  malformed; a second, by any module, is declared. */
+  /** @param {unknown} module the registering module's name @param {DocketFns} fns @returns {ListenerRefused | Registration} */
   registerDocket(module, fns) {
     const ok = !!fns && typeof fns === "object" && typeof fns.withdrawals === "function"
       && typeof fns.contested === "function";
@@ -2293,12 +2392,14 @@ export class Reevaluation {
   }
 
   /* R8: every listener once, in registration order; one that throws or rejects changes nothing, and is named. */
+  /** @param {BasisEvent} event @returns {unknown[]} */
   #tell(event) {
+    /** @type {unknown[]} */
     const failed = [];
     for (const l of this.#listeners) {
       try {
         const r = l.fn(event);
-        if (r && typeof r.then === "function") r.then(null, () => {});
+        if (isPending(r)) r.then(null, () => {});
       } catch { failed.push(l.module); }
     }
     return failed;
@@ -2308,6 +2409,7 @@ export class Reevaluation {
      `afterCommit` (its R66): at once outside any transaction; inside one, just after the outermost commits and before
      it returns; never when it, or the savepoint holding this call, rolls back. A listener that failed is named on
      `out`, the answer already handed back, as `listeners_failed` (absent while none has). */
+  /** @param {BasisEvent} event @param {Told} out @returns {void} */
   #tellAfterCommit(event, out) {
     this.record.afterCommit(() => {
       const failed = this.#tell(event);
@@ -2321,15 +2423,18 @@ export class Reevaluation {
    *  the viewer may not see withheld and not counted, no titles, answered at once. Called by the acts that move a
    *  target; the act puts the answer in its reply as `reevaluation`, whole. R8's listeners are told after the act
    *  commits, and any that failed are written onto this answer then (N406). */
+  /** @param {RaiseArgs} [args] @returns {RaiseAnswer} */
   raise({ target = null, source = null, since = null, edition = null, viewer = null } = {}) {
     const t = str(target);
     const visible = this.#redactor(viewer);
     let live = null;
     try { live = t ? this.inquiry.restsOnLive(t) : null; } catch { live = null; }
     const all = live && Array.isArray(live.all) ? live.all : [];
+    /** @type {LegDependent[]} */
     const raised = all.filter((l) => visible(l.bundle_id) !== null)
       .map((l) => ({ bundle_id: l.bundle_id, ord: l.ord, role: l.role ?? null, state: l.state ?? null }));
     /* R20: `out_of_view` states only that a dependent was withheld; the listener's detail is the plane's own. */
+    /** @type {RaiseAnswer} */
     const out = { source, since, ...(edition != null ? { edition } : {}), raised,
                   ...(raised.length < all.length ? { out_of_view: true } : {}) };
     if (t) this.#tellAfterCommit({ kind: "finding", subject: t, source, since, ...(edition != null ? { edition } : {}),
@@ -2345,6 +2450,7 @@ export class Reevaluation {
    *  R35's `event_changed` and `calculation_input_changed` causes the finding carries on its
    *  own legs, each naming its target, less those a recorded re-evaluation closed) and each named passage's `affects` (`content.passageNotice`). Ids the viewer may not see
    *  answer as absent. Writes nothing. */
+  /** @param {{findings?: unknown, contents?: unknown, viewer?: unknown}} [args] @returns {ChangesAnswer} */
   changesOf({ findings = null, contents = null, viewer = null } = {}) {
     const F = asList(findings), C = asList(contents);
     const fl = F.slice(0, CHANGES_OF_MAX), cl = C.slice(0, CHANGES_OF_MAX);
@@ -2356,29 +2462,33 @@ export class Reevaluation {
     const aw = this.#accepted();
     const mv = this.#publisherMoves();
     const corr = this.#standingCorrected(seen, viewer, visible, { withSource: true, dk, aw, mv });
-    const outF = fl.map((id) => {
+    const outF = fl.map(/** @returns {FindingChange} */ (id) => {
       if (!seen.includes(id)) return { id, absent: true };
       const moved = this.#moved(id, visible, reg, wp, dk);
+      /** @type {Cause[]} */
       const causes = moved ? [...moved.causes] : [];
-      if (moved && moved.edition)
-        causes.push({ source: "edition", since: moved.edition.since, latest_edition: moved.edition.latest,
-                      latest_ratified_edition: moved.edition.latest_ratified,
-                      detail: `${id} now stands at edition ${moved.edition.latest}; a leg naming an earlier edition, or `
+      const edition = moved ? moved.edition : null;
+      if (moved && edition)
+        causes.push({ source: "edition", since: edition.since, latest_edition: edition.latest,
+                      latest_ratified_edition: edition.latest_ratified,
+                      detail: `${id} now stands at edition ${edition.latest}; a leg naming an earlier edition, or `
                             + `none, rests on an edition that is no longer its latest.` });
       const w = this.#weakened(id, reg);
       if (w) causes.push(w);
       causes.push(...(corr.byDependent.get(id) || []));
+      /** @type {{current_state: string | null} | null} */
       const state = this.#one(`SELECT current_state FROM bundles WHERE bundle_id=?`, id);
       return { id, state: state ? state.current_state : null, causes,
                ...(moved && moved.superseded_by ? { superseded_by: moved.superseded_by } : {}),
                ...(moved && moved.withheld ? { out_of_view: true } : {}) };
     });
-    const outC = cl.map((cid) => {
+    const outC = cl.map(/** @returns {PassageChange} */ (cid) => {
       let n = null;
       try { n = this.content.passageNotice({ contentId: cid, viewer }); } catch { n = null; }
       if (!n || !n.ok) return { id: cid, absent: true };
-      return { id: cid, state: n.state, newer: n.newer, affects: n.affects,
-               candidates: (n.candidates || []).map((c) => ({ capture_sha: c.capture_sha, grade: c.grade,
+      return { id: cid, state: "state" in n ? n.state : undefined, newer: "newer" in n ? n.newer : undefined,
+               affects: "affects" in n ? n.affects : undefined,
+               candidates: (("candidates" in n ? n.candidates : undefined) || []).map((c) => ({ capture_sha: c.capture_sha, grade: c.grade,
                                                                 affects: c.affects })) };
     });
     return { ok: true, findings: outF, contents: outC,
@@ -2397,9 +2507,14 @@ export class Reevaluation {
      causes; a contested
      cause names the finding itself
      as its target. */
+  /** @param {string[]} dependents @param {unknown} viewer @param {Visible} visible
+   *  @param {{withSource?: boolean, dk?: DocketReader | null, aw?: AcceptedReader | null, mv?: MovesReader | null}} [how]
+   *  @returns {{byDependent: Map<string, TargetedCause[]>, read: boolean}} */
   #standingCorrected(dependents, viewer, visible, { withSource = false, dk = null, aw = null, mv = null } = {}) {
+    /** @type {Map<string, TargetedCause[]>} */
     const byDependent = new Map();
     if (!dependents.length) return { byDependent, read: true };
+    /** @type {BasisLeg[]} */
     const legs = this.#rows(`SELECT bundle_id, ord, target_id, content_id FROM inquiry_basis
                    WHERE bundle_id IN (SELECT value FROM json_each(?)) ORDER BY bundle_id, target_id, ord`,
                  JSON.stringify(dependents));
@@ -2415,17 +2530,16 @@ export class Reevaluation {
       for (const moves of moved)
         for (const [k, list] of moves.byPair) corr.byPair.set(k, [...(corr.byPair.get(k) || []), ...list]);
       for (const d of dk ? dependents : []) {
-        const own = this.#contestedOn(d, dk);
+        const own = this.#contestedOn(d, there(dk));
         if (own.length) corr.byPair.set(`${d}\u0000${d}`, [...(corr.byPair.get(`${d}\u0000${d}`) || []), ...own]);
       }
     }
-    const pairs = [...corr.byPair.keys()].sort().map((k) => k.split("\u0000"));
+    const pairs = [...corr.byPair.keys()].sort().map(pairOf);
     const records = this.#records(pairs);
     for (const [d, t] of pairs) {
-      const { open } = this.#split(d, t, corr.byPair.get(`${d}\u0000${t}`), records);
+      const { open } = this.#split(d, t, held(corr.byPair, `${d}\u0000${t}`), records);
       if (!open.length) continue;
-      if (!byDependent.has(d)) byDependent.set(d, []);
-      byDependent.get(d).push(...open.map((c) => ({ ...c, target: t })));
+      listOf(byDependent, d).push(...open.map((c) => ({ ...c, target: t })));
     }
     return { byDependent, read: corr.read };
   }
@@ -2436,6 +2550,7 @@ export class Reevaluation {
    *  `after` (`<dependent>#<candidate>`), at most `limit` (1–200, default 200), with `truncated` and `cursor` (the last
    *  entry's key when more follow). A cause a recorded re-evaluation closed is not listed (R16). A dependent the viewer
    *  may not see is withheld and not counted (R20). For `queue`'s `side-corrected` item (its R44). Writes nothing. */
+  /** @param {ListArgs} [args] @returns {CorrectedDependentsAnswer} */
   correctedDependents({ after = null, limit = null, viewer = null } = {}) {
     const cap = clamp(limit, CORRECTED_LIMIT_DEFAULT, CORRECTED_LIMIT_MAX);
     const aft = String(after ?? "");
@@ -2444,25 +2559,26 @@ export class Reevaluation {
     const visible = this.#redactor(viewer);
     /* Dependents are read a page at a time, in id order, until one entry past the limit is found or none are left, so
        the read is bounded by the answer rather than by the corpus. */
+    /** @type {CorrectedEntry[]} */
     const entries = [];
     let read = true, from = aDep, first = true;
     while (entries.length <= cap) {
-      const deps = this.#rows(`SELECT DISTINCT bundle_id FROM inquiry_basis WHERE bundle_id ${first ? ">=" : ">"} ?
-                                ORDER BY bundle_id LIMIT ?`, from, CORRECTED_LIMIT_MAX).map((r) => r.bundle_id);
+      const deps = /** @type {{bundle_id: string}[]} */ (this.#rows(`SELECT DISTINCT bundle_id FROM inquiry_basis WHERE bundle_id ${first ? ">=" : ">"} ?
+                                ORDER BY bundle_id LIMIT ?`, from, CORRECTED_LIMIT_MAX)).map((r) => r.bundle_id);
       if (!deps.length) break;
       first = false;
-      from = deps[deps.length - 1];
+      from = nth(deps, deps.length - 1);
       const corr = this.#standingCorrected(deps, viewer, visible);
       if (!corr.read) read = false;
       for (const d of [...corr.byDependent.keys()].sort()) {
+        /** @type {Map<string | undefined, TargetedCause[]>} */
         const byCand = new Map();
-        for (const c of corr.byDependent.get(d)) {
-          if (!byCand.has(c.candidate)) byCand.set(c.candidate, []);
-          byCand.get(c.candidate).push(c);
+        for (const c of held(corr.byDependent, d)) {
+          listOf(byCand, c.candidate).push(c);
         }
         for (const cand of [...byCand.keys()].sort()) {
-          if (d < aDep || (d === aDep && cand <= aCand)) continue;
-          const cs = byCand.get(cand), m = cs[0];
+          if (d < aDep || (d === aDep && cand !== undefined && cand <= aCand)) continue;
+          const cs = held(byCand, cand), m = nth(cs, 0);
           entries.push({ dependent: d, candidate: cand, kind: m.kind, reason: m.reason, member: m.member, since: m.since,
                          ...(m.inquiry ? { inquiry: m.inquiry } : {}), ...(m.act ? { act: m.act } : {}),
                          ...(m.since_why ? { since_why: m.since_why } : {}),
@@ -2475,7 +2591,7 @@ export class Reevaluation {
     const listed = entries.slice(0, cap);
     const truncated = entries.length > cap;
     return { ok: true, entries: listed, count: listed.length, limit: cap, truncated,
-             cursor: truncated ? `${listed[listed.length - 1].dependent}#${listed[listed.length - 1].candidate}` : null,
+             cursor: truncated ? `${nth(listed, listed.length - 1).dependent}#${nth(listed, listed.length - 1).candidate}` : null,
              wrote: false, corrections_read: read, ...(read ? {} : { corrections_why: CORRECTIONS_UNREAD }),
              says: localize("reevaluation.index.corrected_says", "each finding listed rests on a side a member's resolution named wrong; that side still resolves and says it was corrected, nothing resting on it was moved, and a recorded re-evaluation closes the cause") };
   }
@@ -2486,6 +2602,7 @@ export class Reevaluation {
    *  `after` (`<dependent>#<entry>`, split at the first `#`, which no bundle id holds), at most `limit` (1–200, default
    *  200), with `truncated` and `cursor` (the last entry's key when more follow). A cause a recorded re-evaluation closed
    *  is not listed (R16). A dependent the viewer may not see is withheld and not counted (R20). Writes nothing. */
+  /** @param {ListArgs} [args] @returns {DocketDependentsAnswer} */
   docketDependents({ after = null, limit = null, viewer = null } = {}) {
     const cap = clamp(limit, DOCKET_LIMIT_DEFAULT, DOCKET_LIMIT_MAX);
     const aft = String(after ?? "");
@@ -2495,34 +2612,38 @@ export class Reevaluation {
     const dk = this.#docket();
     const d = dk.get();
     const pinned = [...d.pinned.keys()];
+    /** @type {BasisLeg[]} */
     const legs = pinned.length
       ? this.#rows(`SELECT bundle_id, ord, target_id FROM inquiry_basis WHERE target_id IN (SELECT value FROM json_each(?))
                      ORDER BY bundle_id, ord`, JSON.stringify(pinned)) : [];
+    /** @type {Map<string, (Cause & {entry: string})[]>} */
     const byPair = new Map(this.#withdrawn(legs, visible, dk).byPair);
     for (const f of d.contested.keys())
       if (visible(f) !== null && this.#one(`SELECT 1 AS x FROM bundles WHERE bundle_id=?`, f))
         byPair.set(`${f}\u0000${f}`, [...(byPair.get(`${f}\u0000${f}`) || []), ...this.#contestedOn(f, dk)]);
-    const pairs = [...byPair.keys()].map((k) => k.split("\u0000"));
+    const pairs = [...byPair.keys()].map(pairOf);
     const records = this.#records(pairs);
+    /** @type {Map<string, DocketEntryListed>} */
     const byKey = new Map();
     for (const [dep, t] of pairs) {
-      for (const c of this.#split(dep, t, byPair.get(`${dep}\u0000${t}`), records).open) {
+      for (const c of this.#split(dep, t, held(byPair, `${dep}\u0000${t}`), records).open) {
         const k = `${dep}\u0000${c.entry}`;
         if (!byKey.has(k)) byKey.set(k, { dependent: dep, entry: c.entry, kind: c.source, case: c.case, since: c.since,
           ...(c.source === "withdrawal" ? { withdrawn_editions: c.withdrawn_editions } : { edition: c.edition }),
           legs: [], detail: c.detail });
-        if (c.source === "withdrawal") byKey.get(k).legs.push({ target: t, ord: c.ord, edition: c.edition, sha: c.sha });
+        if (c.source === "withdrawal") held(byKey, k).legs.push({ target: t, ord: c.ord, edition: c.edition, sha: c.sha });
       }
     }
+    /** @param {string} a @param {string} b @returns {number} */
     const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
     const entries = [...byKey.values()]
       .filter((e) => e.dependent > aDep || (e.dependent === aDep && e.entry > aEntry))
       .sort((a, b) => cmp(a.dependent, b.dependent) || cmp(a.entry, b.entry));
-    for (const e of entries) e.legs.sort((a, b) => cmp(a.target, b.target) || (a.ord - b.ord));
+    for (const e of entries) e.legs.sort((a, b) => cmp(a.target, b.target) || (Number(a.ord) - Number(b.ord)));
     const listed = entries.slice(0, cap);
     const truncated = entries.length > cap;
     return { ok: true, entries: listed, count: listed.length, limit: cap, truncated,
-             cursor: truncated ? `${listed[listed.length - 1].dependent}#${listed[listed.length - 1].entry}` : null,
+             cursor: truncated ? `${nth(listed, listed.length - 1).dependent}#${nth(listed, listed.length - 1).entry}` : null,
              wrote: false, ...dk.flags(),
              says: localize("reevaluation.index.docket_says", "each finding listed rests on a member finding of a case edition withdrawn on its docket, or is a member finding of an edition a filed response contests; nothing was moved or regraded, no docket entry is evidence, and a recorded re-evaluation closes the cause") };
   }
@@ -2532,31 +2653,36 @@ export class Reevaluation {
    *  entry now, as the plane reads them (no viewer: a listener is the plane's own, R28's precedent): for a withdrawal the
    *  live legs resting on its pinned findings, each `{bundle_id, ord, role, state, target}`; for a contesting entry its
    *  member findings, each `{bundle_id}`. Writes nothing and never throws; a kind it does not know tells nothing. */
+  /** @param {{kind?: unknown, case?: unknown, entry?: unknown}} [telling] @returns {ToldAnswer} */
   docketActed({ kind = null, case: caseId = null, entry = null } = {}) {
     try {
       const e = str(entry), c = str(caseId);
-      if (!DOCKET_KINDS.includes(kind) || !e)
+      if (typeof kind !== "string" || !DOCKET_KINDS.includes(kind) || !e)
         return { ok: true, told: false, why: word("reevaluation.why.withdrawal_contesting_entry") };
       const dk = this.#docket();
       const rec = dk.get().entries.get(`${kind}\u0000${e}`);
       const found = !!rec && (!c || rec.case === c);
+      /** @type {BasisDependent[]} */
       let dependents = [];
       if (found && kind === "withdrawal") {
         const pinned = [...new Set(rec.findings.map((f) => f.bundle_id))];
+        /** @type {BasisLeg[]} */
         const legs = pinned.length
           ? this.#rows(`SELECT bundle_id, ord, target_id FROM inquiry_basis WHERE target_id IN (SELECT value FROM json_each(?))
                          ORDER BY bundle_id, ord`, JSON.stringify(pinned)) : [];
         /* the pair's key holds the dependent */
         dependents = [...this.#withdrawn(legs, (id) => id ?? null, dk, e).byPair.entries()]
-          .flatMap(([k, list]) => list.map((x) => ({ bundle_id: k.split("\u0000")[0], ord: x.ord, role: x.role,
+          .flatMap(([k, list]) => list.map((x) => ({ bundle_id: pairOf(k)[0], ord: x.ord, role: x.role,
                                                      state: x.state, target: x.finding })));
       } else if (found)
         dependents = [...new Set(rec.findings.map((f) => f.bundle_id))].sort().map((bundle_id) => ({ bundle_id }));
       const since = found && rec.at ? rec.at : this.#when();
+      /** @type {ToldAnswer & {case: string | null}} */
       const out = { ok: true, told: true, kind, case: c ?? rec?.case ?? null, entry: e, dependents: dependents.length,
                     ...(found ? {} : { entry_read: false }), ...dk.flags() };
       this.#tellAfterCommit({ kind, subject: e, source: kind, since, case: out.case,
-        ...(kind === "withdrawal" ? { withdrawn_editions: found ? rec.editions : [] } : { edition: found ? rec.edition : null }),
+        ...(kind === "withdrawal" ? { withdrawn_editions: found ? ("editions" in rec ? rec.editions : undefined) : [] }
+          : { edition: found ? ("edition" in rec ? rec.edition : undefined) : null }),
         detail: `${kind === "withdrawal" ? "a case edition was withdrawn" : "a filed response contests a case edition"} `
           + `on the docket of case ${out.case ?? "(unnamed)"} (entry ${e}); `
           + `${dependents.length ? "what rests on it is named" : "nothing here rests on it"}`,
@@ -2573,22 +2699,26 @@ export class Reevaluation {
    *  `{bundle_id, ord, role, state, target, group, case, detail}`, the detail naming the source group and case.
    *  `withdrawal` is its id (or an object carrying one). Writes nothing and never throws; a withdrawal accepted work does
    *  not answer is still told, with no dependents, and says so. */
+  /** @param {{withdrawal?: unknown}} [telling] @returns {ToldAnswer} */
   acceptanceWithdrawn({ withdrawal = null } = {}) {
     try {
-      const id = str(withdrawal && typeof withdrawal === "object" ? withdrawal.withdrawal : withdrawal);
+      const id = str(withdrawal && typeof withdrawal === "object" ? ("withdrawal" in withdrawal ? withdrawal.withdrawal : undefined) : withdrawal);
       if (!id) return { ok: true, told: false, why: word("reevaluation.why.named_withdrawal_told") };
       const aw = this.#accepted();
       const rec = aw.get().entries.get(id) || null;
+      /** @type {BasisDependent[]} */
       let dependents = [];
       if (rec && rec.refs.length) {
+        /** @type {BasisLeg[]} */
         const legs = this.#rows(`SELECT bundle_id, ord, target_id FROM inquiry_basis WHERE target_id IN (SELECT value FROM json_each(?))
                                   ORDER BY bundle_id, ord`, JSON.stringify(rec.refs));
         dependents = [...this.#acceptanceOn(legs, (x) => x ?? null, aw, null, id, { plane: true }).byPair.entries()]
-          .flatMap(([k, list]) => list.map((x) => ({ bundle_id: k.split("\u0000")[0], ord: x.ord, role: x.role,
+          .flatMap(([k, list]) => list.map((x) => ({ bundle_id: pairOf(k)[0], ord: x.ord, role: x.role,
                                                      state: x.state, target: x.ref, group: x.group, case: x.case,
                                                      detail: x.detail })));
       }
       const since = rec && rec.at ? rec.at : this.#when();
+      /** @type {ToldAnswer} */
       const out = { ok: true, told: true, kind: "acceptance", withdrawal: id, dependents: dependents.length,
                     ...(rec ? {} : { withdrawal_read: false }), ...aw.flags() };
       this.#tellAfterCommit({ kind: "acceptance", subject: id, source: "acceptance", since,
@@ -2603,9 +2733,10 @@ export class Reevaluation {
 
   /* R33: the live legs on an imported finding reference, read for the listing and the telling (every ref leg, in
      (dependent, ord) order; the arm keeps those of a moved import). */
+  /** @returns {BasisLeg[]} */
   #refLegs() {
-    return this.#rows(`SELECT bundle_id, ord, target_id FROM inquiry_basis WHERE target_id LIKE 'imported:%'
-                        ORDER BY bundle_id, ord`).filter((l) => isRef(l.target_id));
+    return /** @type {BasisLeg[]} */ (this.#rows(`SELECT bundle_id, ord, target_id FROM inquiry_basis WHERE target_id LIKE 'imported:%'
+                        ORDER BY bundle_id, ord`)).filter((l) => isRef(l.target_id));
   }
 
   /** R33: each (dependent, move) a standing `cited_case_moved` cause names, in dependent then move order (the order this
@@ -2614,6 +2745,7 @@ export class Reevaluation {
    *  names the legs the move reaches. A cause a recorded re-evaluation closed is not listed (R16). A dependent the viewer
    *  may not see is withheld and not counted (R20); the group and case are stated where the viewer sees the ref. For
    *  `queue-producers`' findings (its R32). Writes nothing. */
+  /** @param {ListArgs} [args] @returns {CitedDependentsAnswer} */
   citedCaseDependents({ after = null, limit = null, viewer = null } = {}) {
     const cap = clamp(limit, CITED_LIMIT_DEFAULT, CITED_LIMIT_MAX);
     const aft = String(after ?? "");
@@ -2624,30 +2756,32 @@ export class Reevaluation {
     const mv = this.#publisherMoves();
     const { order } = mv.get();
     const byPair = this.#citedMovedOn(this.#refLegs(), visible, mv, (ref) => refs.seen(ref)).byPair;
-    const pairs = [...byPair.keys()].map((k) => k.split("\u0000"));
+    const pairs = [...byPair.keys()].map(pairOf);
     const records = this.#records(pairs);
+    /** @type {Map<string, CitedEntryListed>} */
     const byKey = new Map();
     for (const [dep, t] of pairs) {
-      for (const c of this.#split(dep, t, byPair.get(`${dep}\u0000${t}`), records).open) {
+      for (const c of this.#split(dep, t, held(byPair, `${dep}\u0000${t}`), records).open) {
         const k = `${dep}\u0000${c.move}`;
         if (!byKey.has(k)) byKey.set(k, { dependent: dep, move: c.move, import: c.import, group: c.group, case: c.case,
           kind: c.kind, edition: c.edition, seq: c.seq, date: c.date, since: c.since,
           ...(c.kind === "edition" ? { what_changed: c.what_changed } : { reason: c.reason }),
           key_listed: c.key_listed, taken_back: c.taken_back, legs: [], detail: c.detail });
-        byKey.get(k).legs.push({ target: t, ord: c.ord, cited_edition: c.cited_edition });
+        held(byKey, k).legs.push({ target: t, ord: c.ord, cited_edition: c.cited_edition });
       }
     }
+    /** @param {string} a @param {string} b @returns {number} */
     const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
     /* a move the cursor names that is not read now is passed whole, so nothing is listed twice */
-    const aIdx = aMove ? (order.has(aMove) ? order.get(aMove) : Infinity) : -1;
+    const aIdx = aMove ? (order.has(aMove) ? held(order, aMove) : Infinity) : -1;
     const entries = [...byKey.values()]
-      .filter((e) => e.dependent > aDep || (e.dependent === aDep && order.get(e.move) > aIdx))
-      .sort((a, b) => cmp(a.dependent, b.dependent) || (order.get(a.move) - order.get(b.move)));
+      .filter((e) => e.dependent > aDep || (e.dependent === aDep && held(order, e.move) > aIdx))
+      .sort((a, b) => cmp(a.dependent, b.dependent) || (held(order, a.move) - held(order, b.move)));
     for (const e of entries) e.legs.sort((a, b) => cmp(a.target, b.target) || (a.ord - b.ord));
     const listed = entries.slice(0, cap);
     const truncated = entries.length > cap;
     return { ok: true, entries: listed, count: listed.length, limit: cap, truncated,
-             cursor: truncated ? `${listed[listed.length - 1].dependent}#${listed[listed.length - 1].move}` : null,
+             cursor: truncated ? `${nth(listed, listed.length - 1).dependent}#${nth(listed, listed.length - 1).move}` : null,
              wrote: false, ...mv.flags(), ...refs.flags(),
              says: localize("reevaluation.index.acceptance_says", "each finding listed rests on another team's finding at an edition its publisher has since replaced or withdrawn; nothing was moved or regraded, the finding keeps answering as that edition published it, and a recorded re-evaluation closes the cause") };
   }
@@ -2658,18 +2792,21 @@ export class Reevaluation {
    *  `{bundle_id, ord, role, state, target, cited_edition, group, case, detail}`. `move` is its id (or an object
    *  carrying one). Writes nothing and never throws; a move accepted work does not answer is still told, with no
    *  dependents, and says so. */
+  /** @param {{move?: unknown}} [telling] @returns {ToldAnswer} */
   citedCaseMoved({ move = null } = {}) {
     try {
-      const id = str(move && typeof move === "object" ? move.move : move);
+      const id = str(move && typeof move === "object" ? ("move" in move ? move.move : undefined) : move);
       if (!id) return { ok: true, told: false, why: word("reevaluation.why.named_move_told") };
       const mv = this.#publisherMoves();
       const rec = mv.get().entries.get(id) || null;
+      /** @type {BasisDependent[]} */
       const dependents = !rec ? []
         : [...this.#citedMovedOn(this.#refLegs(), (x) => x ?? null, mv, () => true, id).byPair.entries()]
-          .flatMap(([k, list]) => list.map((x) => ({ bundle_id: k.split("\u0000")[0], ord: x.ord, role: x.role,
+          .flatMap(([k, list]) => list.map((x) => ({ bundle_id: pairOf(k)[0], ord: x.ord, role: x.role,
                                                      state: x.state, target: x.ref, cited_edition: x.cited_edition,
                                                      group: x.group, case: x.case, detail: x.detail })));
       const since = rec && rec.at ? rec.at : this.#when();
+      /** @type {ToldAnswer} */
       const out = { ok: true, told: true, kind: CITED_CASE_MOVED, move: id, dependents: dependents.length,
                     ...(rec ? {} : { move_read: false }), ...mv.flags() };
       const what = !rec ? "moved" : rec.kind === "edition" ? `published edition ${rec.edition}`
