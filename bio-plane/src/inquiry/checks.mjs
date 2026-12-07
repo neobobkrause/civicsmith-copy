@@ -7,11 +7,59 @@
 
 import { word } from "../setup-words/index.mjs";
 
+/**
+ * One of this module's rows.
+ * @typedef {Object} InquiryCheckRow
+ * @property {string} check the catalogue number
+ * @property {string} where the site that answers with the row
+ * @property {string} translation the row's words
+ */
+/**
+ * The contradiction inquiry's rows (R47, R11), by code.
+ * @typedef {Object} InquiryContradictionChecks
+ * @property {Readonly<InquiryCheckRow>} CONTRADICTION_LINK_MALFORMED
+ * @property {Readonly<InquiryCheckRow>} RESOLUTION_WITHOUT_CONTRADICTION
+ * @property {Readonly<InquiryCheckRow>} RESOLUTION_MISSING
+ * @property {Readonly<InquiryCheckRow>} RESOLUTION_KIND_UNKNOWN
+ * @property {Readonly<InquiryCheckRow>} RESOLUTION_INCOMPLETE
+ * @property {Readonly<InquiryCheckRow>} EXPLORES_MALFORMED
+ * @property {Readonly<InquiryCheckRow>} CANDIDATE_ALREADY_TAKEN_UP
+ * @property {Readonly<InquiryCheckRow>} CONTRADICTION_ARM_FAILED
+ */
+/**
+ * The carried-forward `surfaced_by` row (R50), by code.
+ * @typedef {Object} InquirySurfaceChecks
+ * @property {Readonly<InquiryCheckRow>} SURFACED_BY_REWRITTEN
+ */
+/**
+ * A bias application's row (R61), by code.
+ * @typedef {Object} InquiryBiasChecks
+ * @property {Readonly<InquiryCheckRow>} BIAS_APPLICATION_NOT_IN_FORCE
+ */
+/**
+ * The machine-passage row (R62), by code.
+ * @typedef {Object} InquiryPassageChecks
+ * @property {Readonly<InquiryCheckRow>} MACHINE_PASSAGE_UNCHECKED
+ */
+/** The words this module's refusals read by key (R39). @typedef {{ 'question.refused.drawnon': string }} QuestionWords */
+/**
+ * A warning a promotion of a question carries (R59): its words' key and its words.
+ * @typedef {Object} InquiryWarning
+ * @property {string} key
+ * @property {string} translation
+ */
+/**
+ * The warnings, by code (R59).
+ * @typedef {Object} InquiryWarnings
+ * @property {Readonly<InquiryWarning>} PERSON_IN_NO_PUBLIC_ROLE
+ */
+
 /* N345 (`BIO_Case_Making_v0_1.md` §CONTRADICTION, DEC-76 items 1–3, DEC-84 item 3). A contradiction candidate taken up
  * becomes an inquiry that names it (`contradiction: {candidate}`), and when concluded says what the conflict turned out
  * to be (`resolution`). The rows are judged at every promotion of an inquiry, which is every door that writes one
  * (take-up, resolve, `basis-versions`' `conclude`, a member's own edit), so no door concludes a contradiction inquiry
  * without its kind. */
+/** @type {Readonly<InquiryContradictionChecks>} */
 export const INQUIRY_CONTRADICTION_CHECKS = {
   CONTRADICTION_LINK_MALFORMED: {
     check: 'C-2.11',
@@ -67,6 +115,7 @@ export const INQUIRY_CONTRADICTION_CHECKS = {
  * write. The comparison is of the value the record's parser reads out of each version's `bundle.md`, so a respelling of
  * the same value lands, and an unreadable or absent value is a value: a revision may not supply an origin its creation
  * did not record, nor drop one it did. */
+/** @type {Readonly<InquirySurfaceChecks>} */
 export const INQUIRY_SURFACE_CHECKS = {
   SURFACED_BY_REWRITTEN: {
     check: 'C-66.5',
@@ -80,6 +129,7 @@ export const INQUIRY_SURFACE_CHECKS = {
  * that records it. The next free number of this module's C-2 family (C-2.18 the last held at the job's START); the
  * translation is BOB's draft until `words.json` holds a key for it, and the row awaits T41's stamp. Minted at one site,
  * `biasNotInForce`, which `basis-versions` R48 and `case-disclosures` R31 answer through (K231). */
+/** @type {Readonly<InquiryBiasChecks>} */
 export const INQUIRY_BIAS_CHECKS = {
   BIAS_APPLICATION_NOT_IN_FORCE: {
     check: 'C-2.19',
@@ -93,6 +143,7 @@ export const INQUIRY_BIAS_CHECKS = {
  * promotion is refused, never passed (fail closed). The next free number of this module's C-2 family (C-2.19 the last
  * held at the job's START); the translation is BOB's draft until `words.json` holds a key for it, and the row awaits
  * T42's stamp. Minted at one site, `machinePassageUnchecked`, which `basis-versions` R49 answers through (K231). */
+/** @type {Readonly<InquiryPassageChecks>} */
 export const INQUIRY_PASSAGE_CHECKS = {
   MACHINE_PASSAGE_UNCHECKED: {
     check: 'C-2.20',
@@ -104,6 +155,7 @@ export const INQUIRY_PASSAGE_CHECKS = {
 /* R39 (T41; DEC-188 (7)): the words of `words.json` (`docs/development/ux-substrate/screens/words.json`) this module's
  * refusals read by key, each `en` verbatim; the UX stream re-words them there (its `question.refused.drawnon` replaced
  * BOB's drafted words). */
+/** @type {Readonly<QuestionWords>} */
 export const QUESTION_WORDS = Object.freeze({
   'question.refused.drawnon': word('question.refused.drawnon'),
 });
@@ -112,6 +164,7 @@ export const QUESTION_WORDS = Object.freeze({
  * person in no public role. A warning, never a refusal, so it takes no check number. Its words are BOB's draft
  * (INQUIRY #16 J1, K2480) until `words.json` holds the key, then read from there by key; `{persons}` is left for the
  * screen to fill with the persons the warning names. */
+/** @type {Readonly<InquiryWarnings>} */
 export const INQUIRY_WARNINGS = Object.freeze({
   PERSON_IN_NO_PUBLIC_ROLE: Object.freeze({
     key: 'question.warning.person',
