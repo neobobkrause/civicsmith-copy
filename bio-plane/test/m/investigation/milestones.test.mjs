@@ -8,6 +8,7 @@ test("R1: milestoneSet, by a joined participant, waits on the project's question
   const w = world();
   const s = w.step();
   const before = w.snapshot();
+  /** @param {{project?: string, name?: string, date?: string, waitsOn?: string[] | null, by?: string | null}} args */
   const set = (args) => w.inv.milestoneSet({ project: P1, name: "Contract in hand", date: "2026-11-14", waitsOn: [Q1, s], by: ANN, ...args });
   assert.equal(set({ name: "" }).code, "MILESTONE_NO_NAME");
   assert.equal(set({ name: "x".repeat(201) }).code, "MILESTONE_NO_NAME");
@@ -43,9 +44,11 @@ test("R1: a project not at FULL is answered as membership R44 says: at EXISTENCE
   const hidden = w.inv.milestoneSet({ project: PH, name: "Hidden date", date: "2026-11-14", waitsOn: [QH], by: CAT }).milestone;
   assert.ok(ours && hidden);
   const before = w.snapshot();
+  /** @param {string} project @param {string} viewer */
   const sight = (project, viewer) => w.membership.sight(project, viewer);
   assert.deepEqual([sight(P1, DAN), sight(PH, BOSS), sight(PH, DAN), sight(P1, BOB)], ["existence", "existence", "none", "full"], "the four sights this test drives");
   /* every milestone act and read naming the project */
+  /** @param {string} project @param {string} who */
   const byProject = (project, who) => [
     w.inv.milestoneSet({ project, name: "n", date: "2026-11-14", waitsOn: [project === P1 ? Q1 : QH], by: who }),
     w.inv.milestonesOf({ project, viewer: who }),
@@ -167,7 +170,7 @@ test("R3: milestonesOverdue answers each overdue milestone once to each joined p
   w.drawn.set(P1, [{ inquiry: Q1, stance: "concluded" }, { inquiry: Q2 }]);
   assert.deepEqual(w.inv.milestonesOverdue({ viewer: ANN, at }).due, []);
   /* a reminder: hers alone, on that day only */
-  const late = w.rows(`SELECT milestone_id FROM inv_milestones WHERE name = 'Later'`)[0].milestone_id;
+  const late = w.row(`SELECT milestone_id FROM inv_milestones WHERE name = 'Later'`).milestone_id;
   assert.equal(w.inv.milestoneReminder({ milestone: late, at: "soon", by: BOB }).code, "MILESTONE_BAD_DATE");
   assert.equal(w.inv.milestoneReminder({ milestone: late, at: "2026-11-20", by: AI }).code, "INVESTIGATION_MEMBER_ONLY");
   assert.equal(w.inv.milestoneReminder({ milestone: late, at: "2026-11-20", by: BOB }).ok, true);
@@ -199,7 +202,8 @@ test("R4: milestones are never shared: another project drawing on the same quest
 
 test("R5: a milestone is the group's own date: never a duty, standard, clock or finding; nothing registers it as one", () => {
   const w = world();
-  const count = (t) => w.rows(`SELECT COUNT(*) AS n FROM ${t}`)[0].n;
+  /** @param {string} t */
+  const count = (t) => w.count(`SELECT COUNT(*) AS n FROM ${t}`);
   const held = ["bundles", "observation_log", "inquiry_basis", "steps"].map((t) => [t, count(t)]);
   const { milestone } = w.inv.milestoneSet({ project: P1, name: "Before the board meeting", date: "2026-11-14", waitsOn: [Q1], by: ANN });
   const m = w.inv.milestonesOf({ project: P1, viewer: ANN }).milestones[0];
@@ -208,5 +212,5 @@ test("R5: a milestone is the group's own date: never a duty, standard, clock or 
   /* it is held in this module's own tables only: no bundle, no leg, no observation, no promotion was written */
   assert.deepEqual(held.map(([t]) => [t, count(t)]), held, "setting it wrote no bundle, observation, leg or step");
   /* the negative control: it is held, here */
-  assert.equal(w.rows(`SELECT COUNT(*) AS n FROM inv_milestones WHERE milestone_id = ?`, milestone)[0].n, 1);
+  assert.equal(w.count(`SELECT COUNT(*) AS n FROM inv_milestones WHERE milestone_id = ?`, milestone), 1);
 });

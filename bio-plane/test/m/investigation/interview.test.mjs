@@ -25,7 +25,8 @@ test("R10: milestones, reports, the interview, claims and proposals are working 
     assert.notEqual(d.export, "yes", `${d.name} never leaves in a public export`);
     assert.equal(d.purge, "clear");
   }
-  const count = (p) => w.tables().reduce((n, t) => n + w.rows(`SELECT COUNT(*) AS n FROM ${t} WHERE project_id = ?`, p)[0].n, 0);
+  /** @param {string} p */
+  const count = (p) => w.tables().reduce((n, t) => n + w.count(`SELECT COUNT(*) AS n FROM ${t} WHERE project_id = ?`, p), 0);
   assert.ok(count(P1) > 5 && count(P2) > 0);
   w.record.purge({ bundleId: P1 });
   assert.equal(count(P1), 0, "every row goes with its project");
@@ -60,7 +61,7 @@ test("R12: interviewKeep, by a joined participant: each answer kept in her words
   assert.equal(w.inv.interviewKeep({ project: P1, answers: SIX, by: OUT }).code, "PROJECT_ACT_NOT_A_PARTICIPANT");
   assert.equal(w.inv.interviewKeep({ project: P1, answers: SIX, by: AI }).code, "INVESTIGATION_MEMBER_ONLY");
   assert.equal(w.snapshot(), before);
-  assert.equal(w.rows(`SELECT COUNT(*) AS n FROM steps`)[0].n, 0, "a refusal made no step");
+  assert.equal(w.count(`SELECT COUNT(*) AS n FROM steps`), 0, "a refusal made no step");
   /* by hand */
   const a = w.inv.interviewKeep({ project: P1, answers: SIX, by: BOB });
   assert.equal(a.ok, true);
@@ -83,6 +84,7 @@ test("R12: an interview is never evidence or a leg target: the check registered 
   const w = world();
   const a = w.inv.interviewKeep({ project: P1, answers: SIX, by: ANN });
   const ordinary = w.step({ work: "An ordinary step" });
+  /** @param {string} target */
   const docFm = (target) => ({ basis: [{ target, role: "supports" }] });
   const r = w.inv.check({ docFm: docFm(a.step) });
   assert.equal(r.reason, "BASIS_REFUSED");

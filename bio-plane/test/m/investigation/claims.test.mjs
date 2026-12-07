@@ -11,6 +11,7 @@ test("R14: narrativeClaim records a quoted span of an interview answer, or her o
   w.runs();
   const iv = w.inv.interviewKeep({ project: P1, answers: SIX, by: ANN }).interview;
   const before = w.snapshot();
+  /** @param {{text?: string, source?: {[field: string]: unknown}, by?: string, about?: string}} args */
   const claim = (args) => w.inv.narrativeClaim({ project: P1, source: { interview: iv, answer: 3 }, text: "closed for one school year", by: BOB, ...args });
   assert.equal(claim({ text: "" }).code, "CLAIM_NO_TEXT");
   assert.equal(claim({ text: "closed for two years" }).code, "CLAIM_BAD_SOURCE", "not a quoted span of that answer");
@@ -37,11 +38,11 @@ test("R14: narrativeClaim records a quoted span of an interview answer, or her o
   assert.deepEqual(w.steps.step({ step: g.step, viewer: ANN }).place, { project: P1 });
   /* from the assistant: a proposal (steps R24), never a step */
   const third = w.inv.narrativeClaim({ project: P1, source: { own: true }, text: "They promised a new roof.", by: ANN });
-  const steps = w.rows(`SELECT COUNT(*) AS n FROM steps`)[0].n;
+  const steps = w.count(`SELECT COUNT(*) AS n FROM steps`);
   assert.equal(w.inv.claimFindStep({ claim: third.claim, run: "RUN-9", by: AI }).code, "PLAN_NOT_YOUR_RUN");
   const p = w.inv.claimFindStep({ claim: third.claim, run: "RUN-1", by: AI });
   assert.deepEqual([p.ok, p.label.machine_work], [true, true]);
-  assert.equal(w.rows(`SELECT COUNT(*) AS n FROM steps`)[0].n, steps, "no step until a member accepts it");
+  assert.equal(w.count(`SELECT COUNT(*) AS n FROM steps`), steps, "no step until a member accepts it");
   assert.equal(w.inv.claimsOf({ project: P1, viewer: ANN }).claims.find((x) => x.claim === third.claim).find_proposal, p.proposal);
 });
 
@@ -81,6 +82,7 @@ test("R15: a claim reads as_recalled until a member ties a record to its find st
   assert.equal(s2.ok, true, JSON.stringify(s2));
   const f2 = w.inv.claimFound({ claim: c2.claim, record: QH, by: CAT });
   assert.equal(f2.ok, true, JSON.stringify(f2));
+  /** @param {string} viewer */
   const of = (viewer) => w.inv.claimsOf({ project: P1, viewer }).claims.find((x) => x.claim === c2.claim);
   assert.deepEqual([of(CAT).stated_as, of(CAT).found.record], ["found", QH], "the negative control: one who sees it reads it found");
   const ann = of(ANN);

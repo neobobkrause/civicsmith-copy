@@ -28,6 +28,7 @@ test("R6: reportDraft composes by code, with no AI, the steps taken and ended (o
   assert.equal(w.snapshot(), before, "it writes nothing");
   assert.equal(d.ok, true);
   assert.deepEqual([d.drafted_by, d.machine_work, d.since], ["code", false, null]);
+  /** @param {string} k */
   const sec = (k) => d.lines.filter((l) => l.section === k);
   assert.ok(sec("taken").some((l) => l.source.id === s && l.text.includes("ann-h took a step")));
   assert.ok(sec("ended").some((l) => l.source.id === s && l.text.includes("helped")));

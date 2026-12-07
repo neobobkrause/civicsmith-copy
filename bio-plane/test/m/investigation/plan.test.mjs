@@ -10,6 +10,7 @@ test("R20: planPropose stores a proposed question or step drawn from a member's 
   const w = world();
   w.runs();
   const before = w.snapshot();
+  /** @param {{project?: string, kind?: string, text?: string, question?: string, run?: string, by?: string}} args */
   const prop = (args) => w.inv.planPropose({ project: P1, kind: "step", text: "Ask the district for the newsletter", run: "RUN-1", by: AI, ...args });
   assert.equal(prop({ by: ANN }).code, "PLAN_NOT_A_MACHINE");
   assert.equal(prop({ run: "RUN-9" }).code, "PLAN_NOT_YOUR_RUN");
@@ -18,12 +19,12 @@ test("R20: planPropose stores a proposed question or step drawn from a member's 
   assert.equal(prop({ question: Q3 }).code, "NO_SUCH_QUESTION");
   assert.equal(prop({ project: PH }).code, "NO_SUCH_PROJECT", "beyond its principal's sight");
   assert.equal(w.snapshot(), before);
-  const bundles = w.rows(`SELECT COUNT(*) AS n FROM bundles`)[0].n;
+  const bundles = w.count(`SELECT COUNT(*) AS n FROM bundles`);
   const p = prop({ question: Q1 });
   assert.deepEqual([p.ok, p.label], [true, { by: AI, state: "machine_proposed", machine_work: true }]);
   const q = prop({ kind: "question", text: "Did the district promise one school year?" });
-  assert.equal(w.rows(`SELECT COUNT(*) AS n FROM steps`)[0].n, 0, "not a step");
-  assert.equal(w.rows(`SELECT COUNT(*) AS n FROM bundles`)[0].n, bundles, "not a question");
+  assert.equal(w.count(`SELECT COUNT(*) AS n FROM steps`), 0, "not a step");
+  assert.equal(w.count(`SELECT COUNT(*) AS n FROM bundles`), bundles, "not a question");
   const list = w.inv.planProposals({ project: P1, viewer: BOB }).proposals;
   assert.deepEqual(list.map((x) => [x.proposal, x.kind, x.status]), [[p.proposal, "step", "proposed"], [q.proposal, "question", "proposed"]]);
   assert.equal(w.inv.planProposals({ project: P1, viewer: DAN }).code, "PROJECT_SEEN_NOT_A_PARTICIPANT");
@@ -32,6 +33,7 @@ test("R20: planPropose stores a proposed question or step drawn from a member's 
 test("R20: planAccept is the member's one accepting act (record-grammar R52): a step by steps in her name, a question by her own promotion; own_instead sets it aside for her words", () => {
   const w = world();
   w.runs();
+  /** @param {string} kind @param {string} text @param {{question?: string}} [extra] */
   const prop = (kind, text, extra = {}) => w.inv.planPropose({ project: P1, kind, text, run: "RUN-1", by: AI, ...extra }).proposal;
   const a = prop("step", "Ask the district for the newsletter", { question: Q1 });
   const b = prop("question", "Did the district promise one school year?");
@@ -49,9 +51,9 @@ test("R20: planAccept is the member's one accepting act (record-grammar R52): a 
   assert.equal(w.inv.planAccept({ proposal: a, form: "edited", text: "again", by: ANN }).code, "PLAN_DECIDED");
   const r2 = w.inv.planAccept({ proposal: b, form: "edited", text: "Did the district state, in writing, that the closure is for one school year?", by: ANN });
   assert.equal(r2.ok, true, JSON.stringify(r2));
-  const head = w.record.head(r2.made);
+  const head = w.head(r2.made);
   assert.deepEqual([head.type, head.currentState], ["inquiry", "surfaced"], "a question, opened by her promotion");
-  assert.match(w.record.readFile(r2.made, "bundle.md").text, /surfaced_by: human/);
+  assert.match(w.docText(r2.made), /surfaced_by: human/);
   const r3 = w.inv.planAccept({ proposal: c, form: "own_instead", text: "Visit the clerk's office", reason: "A call will not get the file.", by: ANN });
   assert.equal(r3.ok, true);
   const shown = w.inv.planProposals({ project: P1, viewer: ANN }).proposals.find((x) => x.proposal === c);
@@ -83,10 +85,13 @@ test("R21: every act here has a path by hand that needs no AI; the assistant onl
   assert.equal(w.inv.claimFindStep({ claim: c2.claim, run: "RUN-1", by: AI }).code, "PLAN_NOT_YOUR_RUN");
   assert.equal(w.inv.claimFindStep({ claim: c2.claim, by: ANN }).ok, true, "the member's own path");
   /* no act a machine may take writes a question, a step, a report, a milestone or an interview */
-  for (const [name, args] of [["milestoneSet", { project: P1, name: "m", date: "2026-11-14", waitsOn: [Q1] }], ["reportKeep", { project: P1, text: "t" }],
-                              ["interviewKeep", { project: P1, answers: ["a", "", "", "", "", ""] }], ["planAccept", { proposal: 1, form: "as_proposed" }],
-                              ["claimFound", { claim: claim.claim, record: Q1 }]])
-    assert.equal(w.inv[name]({ ...args, by: AI }).ok, false, name);
+  /** @type {[string, () => {readonly ok: unknown}][]} */
+  const machineActs = [["milestoneSet", () => w.inv.milestoneSet({ project: P1, name: "m", date: "2026-11-14", waitsOn: [Q1], by: AI })],
+                       ["reportKeep", () => w.inv.reportKeep({ project: P1, text: "t", by: AI })],
+                       ["interviewKeep", () => w.inv.interviewKeep({ project: P1, answers: ["a", "", "", "", "", ""], by: AI })],
+                       ["planAccept", () => w.inv.planAccept({ proposal: 1, form: "as_proposed", by: AI })],
+                       ["claimFound", () => w.inv.claimFound({ claim: claim.claim, record: Q1, by: AI })]];
+  for (const [name, act] of machineActs) assert.equal(act().ok, false, name);
 });
 
 test("R23: planAccept refuses a planning proposal absent or unseen with NO_SUCH_PLANNING_PROPOSAL (C-146.21, its translation kept), never intent's NO_SUCH_PROPOSAL", () => {

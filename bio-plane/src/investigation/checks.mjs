@@ -7,8 +7,19 @@
 
 import { word, localize } from "../setup-words/index.mjs";
 
+/** Where a row's check is made: the acts that refuse with it. @param {...string} fns @returns {string} */
 const at = (...fns) => fns.map((f) => `src/investigation/index.mjs ${f}`).join("; ");
 
+/**
+ * One refusal's row: its check number, the acts that make it, and its words.
+ * @typedef {Object} InvestigationCheckRow
+ * @property {string} check the C-146 number
+ * @property {string} where the acts that refuse with it
+ * @property {string} translation its words, from setup-words
+ */
+/** The refusal codes this module mints, its rows' keys. @typedef {keyof typeof INVESTIGATION_CHECKS} InvestigationCode */
+
+/** Every refusal of this module, by code (Provides). */
 export const INVESTIGATION_CHECKS = {
   MILESTONE_NO_NAME: { check: "C-146.1", where: at("milestoneSet", "milestoneRevise"),
     translation: word("refusal.MILESTONE_NO_NAME") },

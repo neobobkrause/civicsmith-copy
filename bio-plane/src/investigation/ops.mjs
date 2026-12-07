@@ -5,13 +5,22 @@ import { localize } from "../setup-words/index.mjs";
  * body's, and the founder's `admin` is handed as its positional identity, `member:admin`, as the other acts' arms hand it.
  * Which credential reaches the op is `op-declarations`' and `control-plane`'s, never this map's. */
 
+/** @import { Investigation, CloseAnswer } from "./index.mjs" */
+
+/** A request body read member by member, each member unknown until the act checks it. @typedef {{readonly [key: string]: unknown}} OpBody */
+/** The module's route arms: `projectclose` answers what `projectClose` answers. @typedef {{projectclose: () => CloseAnswer}} InvestigationOpArms */
+
 /** R25: the op names this module's arms answer. */
 export const INVESTIGATION_OP_NAMES = Object.freeze(["projectclose"]);
 
-/** R25: the module's route arms, keyed by op name, each a function of no arguments answering what its service answers. */
+/** R25: the module's route arms, keyed by op name, each a function of no arguments answering what its service answers.
+ *  @param {Investigation} investigation @param {URL} url @param {unknown} body @returns {InvestigationOpArms} */
 export function investigationOps(investigation, url, body) {
+  /** @param {string} k @returns {string | null} */
   const q = (k) => url.searchParams.get(k);
-  const b = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+  /** @type {OpBody} */
+  const b = body && typeof body === "object" && !Array.isArray(body) ? /** @type {OpBody} the request's own JSON */ (body) : {};
+  /** @param {string} k @returns {unknown} */
   const f = (k) => (b[k] !== undefined ? b[k] : q(k));
   const by = () => (q("by") === "admin" ? "member:admin" : q("by") ?? null);
   return {

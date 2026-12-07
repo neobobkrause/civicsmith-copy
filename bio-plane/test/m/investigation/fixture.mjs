@@ -6,6 +6,7 @@
    (its R23 `captureRequests`) stand in at the interfaces this module reads, each answering from a table the test
    sets, so a test states exactly what the record holds. Every test drives `investigation` at its interface. */
 import { DatabaseSync } from "node:sqlite";
+import assert from "node:assert/strict";
 import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { promotionOf } from "../../../src/promotion/index.mjs";
@@ -19,24 +20,101 @@ import { legEarningOf } from "../../../src/leg-earning/index.mjs";
 import { stepsOf } from "../../../src/steps/index.mjs";
 import { investigationOf, INVESTIGATION_TABLES } from "../../../src/investigation/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { PersonWarningFn } from "../../../src/investigation/index.mjs" */
 
-const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/** A value SQLite stores, as node:sqlite binds it. @typedef {null | number | bigint | string | Uint8Array} Bound */
+/** A value the tables these tests read hold, as node:sqlite reads it (none holds a blob). @typedef {null | number | bigint | string} Cell */
+/** A row of the test's database, as node:sqlite reads it. @typedef {{[column: string]: Cell}} Row */
+/**
+ * The cursor `sql.exec` answers, as the plane's storage hands one: its rows, read once.
+ * @typedef {{next(): IteratorResult<Row, undefined>, [Symbol.iterator](): TestCursor, toArray(): Row[]}} TestCursor
+ */
+/** The test's SQL handle; a test may replace `exec` to make storage fail. @typedef {{exec: (q: string, ...args: unknown[]) => TestCursor}} TestSql */
+/**
+ * The test's storage: a real SQLite database at the plane's shape.
+ * @typedef {Object} TestStorage
+ * @property {DatabaseSync} db
+ * @property {TestSql} sql
+ * @property {<T>(fn: () => T) => T} transactionSync
+ */
+/** A question a project draws on, as the `basis-versions` stand-in answers it. @typedef {{inquiry: string, stance?: string}} Drawn */
+/** An entry of a project's conclusion record on a question. @typedef {{act: string, state: string, claim: string, at: string}} ConclusionEntry */
+/** A dated wait on a question (inquiry R55), as the stand-in answers it. @typedef {{index: number, text: string, date: string, state: string}} DatedWait */
+/** A document a question waits on (inquiry R58), as the stand-in answers it. @typedef {{document: string, by: string, reason: string, at: string}} DocWait */
+/** An open capture request (capture-requests R23), as the stand-in answers it. @typedef {{request: string}} RequestRow */
+/** A gap of a project's objective (intent), as the stand-in answers it. @typedef {{key: string, basis: {says: string}}} Gap */
+/**
+ * A project's progress (intent), as the stand-in answers it.
+ * @typedef {Object} Progress
+ * @property {boolean} ok
+ * @property {string} project
+ * @property {string} objective
+ * @property {{progression: string, required: {grade: string}, satisfied: {share: number}} | null} condition
+ * @property {boolean} computable
+ * @property {string} [why]
+ * @property {boolean} [satisfied]
+ * @property {number} [matched]
+ * @property {number} [meeting]
+ * @property {string[]} [short]
+ * @property {string[]} [undetermined]
+ */
+/**
+ * A project's watch set (intent R7), as the stand-in answers it; a test may answer one not of that shape.
+ * @typedef {Object} WatchSet
+ * @property {string[]} entities
+ * @property {string[]} progressions
+ * @property {string[] | string} captures
+ * @property {number} [limit]
+ * @property {boolean} [truncated]
+ * @property {string | null} [cursor]
+ * @property {boolean} [measure_truncated]
+ */
+/**
+ * The `intent` stand-in, which a test may answer differently (R18's pages, a failing read).
+ * @typedef {Object} IntentStandIn
+ * @property {(args: {project: string}) => Progress} progress
+ * @property {(args: {project: string}) => {ok: true, project: string, gaps: Gap[]}} gaps
+ * @property {(args: {project: string, after: string | null}) => WatchSet} watchSet
+ */
+/** What a test may give a step it makes. @typedef {{place?: {questions: string[]} | {project: string}, work?: string, by?: string, project?: string}} StepArgs */
+
+/** @param {unknown} v @returns {Bound} */
+function bind(v) {
+  if (v === undefined || v === null) return null;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (typeof v === "number" || typeof v === "bigint" || typeof v === "string" || v instanceof Uint8Array) return v;
+  throw new TypeError(`not a value SQLite binds: ${typeof v}`);
+}
+/** A row as node:sqlite reads it, each value one a test's tables hold. @param {{[column: string]: unknown}} r @returns {Row} */
+function cells(r) {
+  /** @type {Row} */
+  const out = {};
+  for (const [k, v] of Object.entries(r)) {
+    if (v === null || typeof v === "number" || typeof v === "bigint" || typeof v === "string") out[k] = v;
+    else throw new TypeError(`column ${k}: not a value these tests' tables hold`);
+  }
+  return out;
+}
+/** @param {Row[]} rows @returns {TestCursor} */
 function cursor(rows) {
   let i = 0;
+  /** @type {TestCursor} */
   const c = {
-    next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; },
+    next() { const value = rows[i++]; return value === undefined ? { done: true, value: undefined } : { done: false, value }; },
     [Symbol.iterator]() { return c; },
     toArray() { const out = rows.slice(i); i = rows.length; return out; },
   };
   return c;
 }
+/** @returns {TestStorage} */
 function storage() {
   const db = new DatabaseSync(":memory:");
   let n = 0;
+  /** @type {TestSql} */
   const sql = {
     exec(q, ...args) {
       const st = db.prepare(q);
-      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []));
+      return cursor(st.columns().length ? st.all(...args.map(bind)).map(cells) : (st.run(...args.map(bind)), []));
     },
   };
   return {
@@ -58,7 +136,8 @@ export const P1 = "PROJ-2026-0001", P2 = "PROJ-2026-0002", PH = "PROJ-2026-0003"
 /* Q1, Q2: questions P1 draws on; Q3: one P2 draws on too; QH: inside the hidden project. */
 export const Q1 = "INQ-2026-0001-a", Q2 = "INQ-2026-0002-b", Q3 = "INQ-2026-0003-c", QH = "INQ-2026-0004-h";
 
-/** The world. `opts.zone` false holds no time zone. */
+/** The world. `opts.zone` false holds no time zone.
+ *  @param {{zone?: boolean}} [opts] */
 export function world(opts = {}) {
   const st = storage();
   const host = { storage: st };
@@ -68,10 +147,12 @@ export function world(opts = {}) {
   record.migrate();
   const membership = membershipOf(host, { record });
   membership.migrate();
-  const w = { st, host, record, membership, clock: NOW };
+  /** What a test sets as it goes: the clock, and a word whose presence in a text names a person in no public role. */
+  /** @type {{clock: string, personNamed: string | null}} */
+  const live = { clock: NOW, personNamed: null };
   let tick = 0;
-  const now = () => new Date(Date.parse(w.clock) + 1000 * tick++).toISOString();
-  w.now = now;
+  /** @returns {string} */
+  const now = () => new Date(Date.parse(live.clock) + 1000 * tick++).toISOString();
   const promotion = promotionOf(host, { record, membership, now });
   promotion.registerFact("producingGroup", "instance-setup", () => "test-group");
   promotion.registerFact("citedBy", "connections", () => []);
@@ -86,95 +167,154 @@ export function world(opts = {}) {
   content.migrate();
   const entities = entitiesOf(host, { record, membership, provenance: prov, now });
   entities.migrate();
-  const connections = connectionsOf(host, { record, membership, promotion, content, extraction, capture: {}, entities });
+  /* connections makes over the same host the record, membership, promotion, content, extraction and entities made
+     above (each the one instance per host), and takes a capture that answers no link, never reached here */
+  const connections = connectionsOf(host, { capture: { resolveLinks() { throw new TypeError("no capture in this world"); } } });
   connections.migrate();
   const legEarning = legEarningOf(host, { record, membership, promotion, content, connections, entities, provenance: prov, now });
   const view = opts.zone === false ? () => null : () => ({ time_zone: { value: "America/Los_Angeles" } });
   const steps = stepsOf(host, { record, membership, promotion, observationLog, legEarning, view, now });
-  Object.assign(w, { promotion, observationLog, prov, legEarning, steps, rows: (q, ...a) => [...st.sql.exec(q, ...a)] });
+  /** @param {string} q @param {...unknown} a @returns {Row[]} */
+  const rows = (q, ...a) => [...st.sql.exec(q, ...a)];
 
   /* the stand-ins' tables */
-  w.drawn = new Map();        // project → [{inquiry, stance}]
-  w.conclusions = new Map();  // `${project}|${q}` → [{act, state, claim, at}]
-  w.progress = new Map();     // project → progress answer
-  w.gapsOf = new Map();       // project → [gap]
-  w.dated = new Map();        // question → [{index, text, date, state}]
-  w.docWaits = new Map();     // question → [{document}]
-  w.requests = new Map();     // `${question}|${state}` → [row]
-  w.personNamed = null;       // a word whose presence in a text names a person in no public role
+  /** project → the questions it draws on @type {Map<string, Drawn[]>} */
+  const drawn = new Map();
+  /** `${project}|${q}` → its conclusion record @type {Map<string, ConclusionEntry[]>} */
+  const conclusions = new Map();
+  /** project → progress answer @type {Map<string, Progress>} */
+  const progress = new Map();
+  /** project → its gaps @type {Map<string, Gap[]>} */
+  const gapsOf = new Map();
+  /** question → its dated waits @type {Map<string, DatedWait[]>} */
+  const dated = new Map();
+  /** question → the documents it waits on @type {Map<string, DocWait[]>} */
+  const docWaits = new Map();
+  /** `${question}|${state}` → its requests @type {Map<string, RequestRow[]>} */
+  const requests = new Map();
+  /** @param {string} q @param {unknown} viewer @returns {boolean} */
   const seesQ = (q, viewer) => { try { return membership.inSight(q, viewer) === true; } catch { return false; } };
   const basisVersions = {
-    projectQuestions: ({ project, after }) => ({ items: (w.drawn.get(project) ?? []).filter((x) => !after || x.inquiry > after)
+    /** @param {{project: string, after: string | null}} args */
+    projectQuestions: ({ project, after }) => ({ items: (drawn.get(project) ?? []).filter((x) => !after || x.inquiry > after)
       .map((x) => ({ inquiry: x.inquiry, legs: false, stance: x.stance ?? "none" })), cursor: null }),
+    /** @param {string} project @param {string} q @param {unknown} viewer */
     conclusionRecordOf: (project, q, viewer) => {
       if (!membership.inSight(project, viewer)) return { history: [], stance: null };
-      const h = w.conclusions.get(`${project}|${q}`) ?? [];
-      return { history: h, stance: h.length ? h[h.length - 1] : null };
+      const h = conclusions.get(`${project}|${q}`) ?? [];
+      return { history: h, stance: h.length ? h[h.length - 1] ?? null : null };
     },
   };
+  /** @type {IntentStandIn} */
   const intent = {
-    progress: ({ project }) => w.progress.get(project) ?? { ok: true, project, objective: "Know whether the award was proper", condition: null,
+    progress: ({ project }) => progress.get(project) ?? { ok: true, project, objective: "Know whether the award was proper", condition: null,
       computable: false, why: word("intent.why.progress_cannot_computed") },
-    gaps: ({ project }) => ({ ok: true, project, gaps: w.gapsOf.get(project) ?? [] }),
+    gaps: ({ project }) => ({ ok: true, project, gaps: gapsOf.get(project) ?? [] }),
     watchSet: ({ project }) => ({ entities: [`ENT-for-${project}`], progressions: [], captures: [], limit: 1000, truncated: false, cursor: null }),
   };
   const inquiry = {
-    questionWaits: ({ question, viewer }) => (seesQ(question, viewer) ? { ok: true, question, waits: w.dated.get(question) ?? [] } : { ok: true, question, waits: [] }),
-    documentWaits: ({ questions, viewer }) => ({ ok: true, questions: questions.filter((q) => seesQ(q, viewer)).map((q) => ({ question: q, waits: w.docWaits.get(q) ?? [] })) }),
+    /** @param {{question: string, viewer: unknown}} args */
+    questionWaits: ({ question, viewer }) => (seesQ(question, viewer) ? { ok: true, question, waits: dated.get(question) ?? [] } : { ok: true, question, waits: [] }),
+    /** @param {{questions: string[], viewer: unknown}} args */
+    documentWaits: ({ questions, viewer }) => ({ ok: true, questions: questions.filter((q) => seesQ(q, viewer)).map((q) => ({ question: q, waits: docWaits.get(q) ?? [] })) }),
   };
   const captureRequests = {
-    captureRequests: ({ target, state }) => { const rows = w.requests.get(`${target}|${state}`) ?? []; return { count: rows.length, limit: 1, truncated: false, requests: rows }; },
+    /** @param {{target: string, state: string}} args */
+    captureRequests: ({ target, state }) => { const held = requests.get(`${target}|${state}`) ?? []; return { count: held.length, limit: 1, truncated: false, requests: held }; },
   };
-  const personWarning = ({ text, viewer }) => (w.personNamed && String(text).includes(w.personNamed)
-    ? { code: "PERSON_IN_NO_PUBLIC_ROLE", key: "k", translation: "t", persons: [{ entity_id: "ENT-2026-0009", label: w.personNamed }], viewer } : null);
-  w.intent = intent;          // the stand-in itself, so a test may answer differently (R18's pages, a failing read)
-  w.inv = investigationOf(host, { record, membership, promotion, steps, legEarning, basisVersions, intent, inquiry, captureRequests,
-                                  provenance: prov, view, now, personWarning });
+  /** @type {PersonWarningFn} */
+  const personWarning = ({ text, viewer }) => (live.personNamed && String(text).includes(live.personNamed)
+    ? { code: "PERSON_IN_NO_PUBLIC_ROLE", key: "k", translation: "t", persons: [{ entity_id: "ENT-2026-0009", label: live.personNamed }],
+        ...(typeof viewer === "string" ? { viewer } : {}) } : null);
+  const inv = investigationOf(host, { record, membership, promotion, steps, legEarning, basisVersions, intent, inquiry, captureRequests,
+                                      provenance: prov, view, now, personWarning });
   for (const [m, role] of [["ann", "member"], ["bob", "member"], ["cat", "member"], ["dan", "member"], ["out", "member"], ["boss", "admin"]])
     st.sql.exec(`INSERT INTO members (member_id, cover, handle, role, status, created, updated) VALUES (?, 'c', ?, ?, 'active', '2026-01-01', '2026-01-01')`, m, `${m}-h`, role);
-  w.bundle = (id, { type = "inquiry", project = "", title = `t ${id}`, state = "open" } = {}) => {
+  /** @param {string} id @param {{type?: string, project?: string, title?: string, state?: string}} [args] @returns {string} */
+  const bundle = (id, { type = "inquiry", project = "", title = `t ${id}`, state = "open" } = {}) => {
     st.sql.exec(`INSERT OR IGNORE INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha, row_version, project)
                  VALUES (?, ?, 'g', ?, ?, '2026-01-01', '2026-01-01', 'x', 1, ?)`, id, type, title, state, project ?? "");
     return id;
   };
-  w.state = (id, state) => st.sql.exec(`UPDATE bundles SET current_state = ? WHERE bundle_id = ?`, state, id);
-  w.participant = (project, member, { owner = false, state = "joined" } = {}) =>
+  /** @param {string} project @param {string} member @param {{owner?: boolean, state?: string}} [args] */
+  const participant = (project, member, { owner = false, state = "joined" } = {}) =>
     st.sql.exec(`INSERT OR REPLACE INTO project_participants (project_id, member_id, state, owner, created, updated, joined_at)
                  VALUES (?, ?, ?, ?, '2026-01-01', '2026-01-01', '2026-01-01')`, project, member, state, owner ? 1 : 0);
-  w.project = (id, setting, owner, title) => {
-    w.bundle(id, { type: "project", title });
+  /** @param {string} id @param {string} setting @param {string} owner @param {string} title */
+  const project = (id, setting, owner, title) => {
+    bundle(id, { type: "project", title });
     st.sql.exec(`INSERT OR REPLACE INTO project_sight (project_id, setting) VALUES (?, ?)`, id, setting);
-    w.participant(id, owner, { owner: true });
+    participant(id, owner, { owner: true });
   };
-  w.project(P1, "discoverable", "ann", "Project One");
-  w.participant(P1, "bob");
-  w.participant(P1, "out", { state: "invited" });
-  w.project(P2, "discoverable", "bob", "Project Two");
-  w.project(PH, "hidden", "cat", "Hidden Project");
-  w.bundle(Q1); w.bundle(Q2); w.bundle(Q3); w.bundle(QH, { project: PH });
-  w.drawn.set(P1, [{ inquiry: Q1 }, { inquiry: Q2 }]);
-  w.drawn.set(P2, [{ inquiry: Q3 }]);
-  w.drawn.set(PH, [{ inquiry: QH }]);
-  /* a machine holding run RUN-1 for Ann */
-  w.runs = () => { w.inv.registerRunHolder("ai-runs", (by, run) => (by === AI && run === "RUN-1" ? { principal: ANN } : null));
-                   w.steps.registerRunHolder("ai-runs", (by, run) => (by === AI && run === "RUN-1" ? { enabled_by: "ann-h's assistant", principal: ANN } : null)); };
-  /** A step, created by `by` (Ann by default), its id; throws when refused. */
-  w.step = (args = {}) => {
-    const r = steps.stepCreate({ place: { questions: [Q1] }, work: "Ask the clerk for the 2025 contract file", by: ANN, ...args });
-    if (!r.ok) throw new Error(`fixture stepCreate refused: ${JSON.stringify(r)}`);
-    return r.step;
+  project(P1, "discoverable", "ann", "Project One");
+  participant(P1, "bob");
+  participant(P1, "out", { state: "invited" });
+  project(P2, "discoverable", "bob", "Project Two");
+  project(PH, "hidden", "cat", "Hidden Project");
+  bundle(Q1); bundle(Q2); bundle(Q3); bundle(QH, { project: PH });
+  drawn.set(P1, [{ inquiry: Q1 }, { inquiry: Q2 }]);
+  drawn.set(P2, [{ inquiry: Q3 }]);
+  drawn.set(PH, [{ inquiry: QH }]);
+  const tables = () => INVESTIGATION_TABLES.map((t) => t.name);
+  return {
+    st, host, record, membership, promotion, observationLog, prov, legEarning, steps, inv, now, rows,
+    drawn, conclusions, progress, gapsOf, dated, docWaits, requests,
+    /** the stand-in itself, so a test may answer differently (R18's pages, a failing read) */
+    intent,
+    bundle, participant, project,
+    get clock() { return live.clock; },
+    set clock(v) { live.clock = v; },
+    get personNamed() { return live.personNamed; },
+    set personNamed(v) { live.personNamed = v; },
+    /** The one row a statement reads; throws when it reads none. @param {string} q @param {...unknown} a @returns {Row} */
+    row: (q, ...a) => { const r = rows(q, ...a)[0]; if (!r) throw new Error(`no row: ${q}`); return r; },
+    /** The count a `SELECT COUNT(*) AS n` reads. @param {string} q @param {...unknown} a @returns {number} */
+    count: (q, ...a) => { const n = rows(q, ...a)[0]?.n; if (typeof n !== "number") throw new Error(`not a count: ${q}`); return n; },
+    /** A bundle's head, as the record holds it; throws when it is not held. @param {string} id */
+    head: (id) => { const h = record.head(id); if (!h) throw new Error(`no bundle ${id}`); return h; },
+    /** A bundle's document, as the record holds it inline; throws when it holds none. @param {string} id @returns {string} */
+    docText: (id) => { const f = record.readFile(id, "bundle.md"); if (!f || !("text" in f)) throw new Error(`no inline bundle.md for ${id}`); return f.text; },
+    /** @param {string} id @param {string} state */
+    state: (id, state) => st.sql.exec(`UPDATE bundles SET current_state = ? WHERE bundle_id = ?`, state, id),
+    /* a machine holding run RUN-1 for Ann */
+    runs: () => { inv.registerRunHolder("ai-runs", (/** @type {string} */ by, /** @type {string} */ run) => (by === AI && run === "RUN-1" ? { principal: ANN } : null));
+                  steps.registerRunHolder("ai-runs", (by, run) => (by === AI && run === "RUN-1" ? { enabled_by: "ann-h's assistant", principal: ANN } : null)); },
+    /** A step, created by `by` (Ann by default), its id; throws when refused. @param {StepArgs} [args] @returns {string} */
+    step: (args = {}) => {
+      const r = steps.stepCreate({ place: { questions: [Q1] }, work: "Ask the clerk for the 2025 contract file", by: ANN, ...args });
+      if (!r.ok) throw new Error(`fixture stepCreate refused: ${JSON.stringify(r)}`);
+      return r.step;
+    },
+    /** @param {string} step @param {string} [end] @param {string} [by] */
+    end: (step, end = "ended", by = ANN) => { steps.stepStart({ step, by }); const r = steps.stepEnd({ step, end, by }); if (!r.ok) throw new Error(JSON.stringify(r)); },
+    /** A leg in a question's basis, as leg-earning holds it (its R12's table).
+     *  @param {string} q @param {number} ord @param {string} target @param {string} [role] @param {string} [grade] @param {string} [at] */
+    leg: (q, ord, target, role = "supports", grade = "B", at = NOW) =>
+      st.sql.exec(`INSERT INTO inquiry_basis (bundle_id, ord, target_id, target_type, role, grade, at) VALUES (?,?,?,?,?,?,?)`, q, ord, target, "information", role, grade, at),
+    tables,
+    /** Every row of every investigation table, for "nothing was written". */
+    snapshot: () => JSON.stringify(tables().map((t) => rows(`SELECT * FROM ${t}`))),
   };
-  w.end = (step, end = "ended", by = ANN) => { steps.stepStart({ step, by }); const r = steps.stepEnd({ step, end, by }); if (!r.ok) throw new Error(JSON.stringify(r)); };
-  /** A leg in a question's basis, as leg-earning holds it (its R12's table). */
-  w.leg = (q, ord, target, role = "supports", grade = "B", at = NOW) =>
-    st.sql.exec(`INSERT INTO inquiry_basis (bundle_id, ord, target_id, target_type, role, grade, at) VALUES (?,?,?,?,?,?,?)`, q, ord, target, "information", role, grade, at);
-  w.tables = () => INVESTIGATION_TABLES.map((t) => t.name);
-  /** Every row of every investigation table, for "nothing was written". */
-  w.snapshot = () => JSON.stringify(w.tables().map((t) => w.rows(`SELECT * FROM ${t}`)));
-  return w;
 }
 
-/** A project document, as the record holds one, for an act that revises it. */
+/** Runs `fn` under `assert.doesNotThrow` and hands back what it answered (`fn` runs once, there).
+ *  @template T @param {() => T} fn @returns {T} */
+export function answeredWithoutThrowing(fn) {
+  /** @type {{value: T}[]} */
+  const got = [];
+  assert.doesNotThrow(() => { got.push({ value: fn() }); });
+  const [held] = got;
+  if (!held) throw new Error("doesNotThrow did not run fn");
+  return held.value;
+}
+
+/** The gaps a close kept beside it, `inv_quiet_acts.gaps_json` (this module's own table), decoded where it is read.
+ *  @typedef {{gaps: Gap[]}} KeptGaps */
+/** @param {Cell | undefined} v @returns {KeptGaps} */
+export const keptGaps = (v) => /** @type {KeptGaps} this module's own table, decoded where it is read */ (JSON.parse(String(v)));
+
+/** A project document, as the record holds one, for an act that revises it.
+ *  @param {string | null} id @param {string} [title] @returns {string} */
 export function projectMd(id, title = "Project One") {
   return ["---", `id: ${id}`, "object_type: project", "schema: project@1", `title: "${title}"`, "current_state: forming",
     "prior_state: null", `created: "2026-10-03T00:00:00Z"`, `last_updated: "2026-10-03T00:00:00Z"`, "group: test-group",

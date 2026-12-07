@@ -2,7 +2,7 @@
    project page's standing read. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, projectMd, ANN, BOB, DAN, OUT, AI, P1, P2, PH, Q1, Q2 } from "./fixture.mjs";
+import { world, projectMd, keptGaps, answeredWithoutThrowing, ANN, BOB, DAN, OUT, AI, P1, P2, PH, Q1, Q2 } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
 test("R17: quietState is quiet when every step of the project and its questions is ended or set aside and nothing is awaited; a display, never a stage", () => {
@@ -110,17 +110,17 @@ test("R18: projectCloseWithGaps closes the project with its closed_reason (inten
   const mid = w.snapshot();
   assert.equal(w.inv.projectCloseWithGaps({ project: P, reason: "abandoned", by: BOB }).reason, "NOT_THE_OWNER");
   assert.equal(w.snapshot(), mid);
-  assert.equal(w.record.head(P).currentState, "forming");
+  assert.equal(w.head(P).currentState, "forming");
   const r = w.inv.projectCloseWithGaps({ project: P, reason: "abandoned", note: "Nothing is left to try.", by: ANN });
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.deepEqual(r.gaps.map((g) => g.key), ["intent::g9"]);
-  const head = w.record.head(P);
+  const head = w.head(P);
   assert.deepEqual([head.currentState, head.priorState], ["closed", "forming"]);
-  const text = w.record.readFile(P, "bundle.md").text;
+  const text = w.docText(P);
   assert.match(text, /closed_reason: abandoned/);
   assert.match(text, /to_state: closed/);
-  const act = w.rows(`SELECT * FROM inv_quiet_acts WHERE project_id = ? AND act = 'close'`, P)[0];
-  assert.deepEqual(JSON.parse(act.gaps_json).gaps.map((g) => g.key), ["intent::g9"], "kept beside the close as what remains unknown");
+  const act = w.row(`SELECT * FROM inv_quiet_acts WHERE project_id = ? AND act = 'close'`, P);
+  assert.deepEqual(keptGaps(act.gaps_json).gaps.map((g) => g.key), ["intent::g9"], "kept beside the close as what remains unknown");
   assert.equal(act.closed_reason, "abandoned");
 });
 
@@ -189,12 +189,11 @@ test("R18 (T42, N846): watchArrival never throws once the arrival is written: ea
   const w = quietWorld();
   const at = "2026-10-10T00:00:00Z";
   w.inv.projectWatch({ project: P1, by: ANN });
-  const arrivals = () => w.rows(`SELECT COUNT(*) AS n FROM inv_watch_arrivals`)[0].n;
+  const arrivals = () => w.count(`SELECT COUNT(*) AS n FROM inv_watch_arrivals`);
   /* a read that fails: intent's progress throws, so projectStanding throws */
   const progress = w.intent.progress;
   w.intent.progress = () => { throw new Error("intent is down"); };
-  let r;
-  assert.doesNotThrow(() => { r = w.inv.watchArrival({ project: P1, source: "https://example.org/agenda", at }); });
+  const r = answeredWithoutThrowing(() => w.inv.watchArrival({ project: P1, source: "https://example.org/agenda", at }));
   assert.deepEqual([r.ok, r.reopened, arrivals()], [true, true, 1], "the arrival is recorded and answered ok");
   assert.deepEqual(r.reads.standing, { unread: "intent is down" }, "the failed read is marked unread in its place");
   assert.deepEqual([r.reads.quiet.ok, r.reads.quiet.quiet, r.reads.quiet.why], [true, false, word("investigation.why.something_arrived_watched")], "read after the write");
@@ -209,8 +208,7 @@ test("R18 (T42, N846): watchArrival never throws once the arrival is written: ea
   w.st.sql.exec = (q, ...a) => { if (/INSERT INTO inv_watch_arrivals/.test(q)) { const out = exec.call(w.st.sql, q, ...a); armed = true; return out; }
                                  if (armed && /FROM inv_milestones|FROM inv_watch_arrivals WHERE project_id/.test(q)) throw new Error("storage hiccup");
                                  return exec.call(w.st.sql, q, ...a); };
-  let r2;
-  assert.doesNotThrow(() => { r2 = w.inv.watchArrival({ project: P1, source: "https://example.org/minutes", at }); });
+  const r2 = answeredWithoutThrowing(() => w.inv.watchArrival({ project: P1, source: "https://example.org/minutes", at }));
   w.st.sql.exec = exec;
   assert.equal(r2.ok, true);
   assert.equal(arrivals(), before2 + 1, "recorded");
@@ -233,7 +231,9 @@ test("R18 (T42, N846): watchArrival never throws once the arrival is written: ea
 test("R18 (T42, N846): watchedProjects carries every source intent R7 names for a watched project, following its cursor to the end; a project whose sources cannot be read whole answers watch: null with watch_unread, never a partial set", () => {
   const w = quietWorld();
   w.inv.projectWatch({ project: P1, by: ANN });
+  /** @type {{[after: string]: {captures: string[], cursor: string | null} | null}} */
   const pages = { "": { captures: ["c1", "c2"], cursor: "c2" }, c2: { captures: ["c3", "c4"], cursor: "c4" }, c4: { captures: ["c5"], cursor: null } };
+  /** @type {(string | null)[]} */
   const asked = [];
   w.intent.watchSet = ({ project, after }) => {
     asked.push(after);
