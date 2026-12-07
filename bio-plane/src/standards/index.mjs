@@ -100,6 +100,7 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
 /** @import { InstrumentKeyAnswer } from './instrument.mjs' */
 /** @import { HeldDetail, ReleaseBy, ForceSaid } from './words.mjs' */
 /** @import { StandardsRefusal } from './checks.mjs' */
+/** @import { NoShaRefusal } from '../extraction/checks.mjs' */
 /** @import { OwnerRegistration, NeighboursArgs } from '../connection-grammar/index.mjs' */
 
 /** A refusal this module answers from its own catalogue (`./checks.mjs` `refusal`, DEC-49): `ok` false, its code, the
@@ -168,7 +169,7 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
  * @property {string} at
  * @property {Withdrawn | null} withdrawn
  */
-/** @import { NoSuchProjectRefusal, ExistenceRefusal } from '../membership/index.mjs' */
+/** @import { NoSuchProjectRefusal, ExistenceRefusal, StoreContext } from '../membership/index.mjs' */
 /** What R56 answers for a project the viewer does not see whole: membership's R78 or R77 refusal.
  *  @typedef {NoSuchProjectRefusal<string | null> | ExistenceRefusal<string>} ProjectRefused */
 /** One row of this module's own `standard_proposals` (R9, R56), as `SELECT *` reads it back.
@@ -473,9 +474,9 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
  *  withdrawn or superseded.
  *  @typedef {{module: string, record: string, kind: "standard" | "force" | "adoption" | "imposition" | "in_force_through",
  *             field: string, extent: JsonValue, relation: unknown, by: string, at: string, withdrawn: boolean}} RecordedItem */
-/** `recordedBy`'s answer (R49): a read's refusal, the rows citing the capture,
- *  or none with why where the read failed.
- *  @typedef {ReadRefused
+/** `recordedBy`'s answer (R49): a read's refusal, `extraction`'s answer to no capture digest, the rows citing the
+ *  capture, or none with why where the read failed.
+ *  @typedef {ReadRefused | NoShaRefusal
  *    | {ok: true, module: string, capture_sha: string, items: RecordedItem[], truncated: boolean}
  *    | {ok: true, module: string, capture_sha: string | null, items: [], truncated: false, undetermined: {why: string}}} RecordedByAnswer */
 
@@ -3331,7 +3332,7 @@ function refuseFieldUnknown(a, keys) {
 }
 
 /** R33: a family's key, composed from its source `key` and series `key` (`jurisdictions` R50, R63). Pure. */
-/** @param {unknown} family @returns {string | null} */
+/** @param {{key?: unknown, series?: unknown, number?: unknown} | null} family @returns {string | null} */
 export function familyKey(family) {
   const k = family && typeof family.key === "string" ? family.key.trim() : "";
   const s = family && typeof family.series === "string" ? family.series.trim() : "";
@@ -3453,7 +3454,7 @@ function refuseTextUnresolved(contentId) {
  *  R7 answer through it, and so does every later module answering this condition (`conformance` R1). `standard` is the
  *  id as asked (null when none) and `detail` one fixed sentence; `extra` adds a caller's own fields and never replaces
  *  these. It writes nothing and never throws. */
-/** @param {unknown} standardId @param {unknown} [extra] @returns {Refused} */
+/** @param {unknown} standardId @param {unknown} [extra] @returns {Refused & {standard: unknown}} */
 export function noSuchStandard(standardId, extra = null) {
   /** @type {[string, unknown][]} */
   let own = [];
@@ -3514,7 +3515,7 @@ function refuseDateInvalid(date) {
 /** The ops whose handlers are this module's (K3): the control plane routes, authenticates and stamps them (`author` and
  *  `proposer` in the body; `viewer` in the URL, read after the body so a body cannot set it). `plane` spreads them into
  *  its route table (`src/plane/store.mjs`). The body is passed whole, so a declaration's `reason` reaches R1. */
-/** @param {unknown} s @param {unknown} url @param {unknown} body */
+/** @param {Standards} s @param {URL} url @param {unknown} body */
 export function standardsOps(s, url, body) {
   const qp = (k) => url.searchParams.get(k);
   const b = body || {};
@@ -3609,7 +3610,7 @@ registerOwner({ owner: CONNECTION_OWNER, kinds: CONNECTION_KINDS.map((k) => ({ .
 
 /** K61: the one instance per host, created on the first call with `deps`. Its tables are created with it (R16); it
  *  registers its check with promotion (R39, for R11) and its tables with purge (R14). */
-/** @param {object} host @param {unknown} deps @returns {Standards} */
+/** @param {StoreContext} host @param {unknown} deps @returns {Standards} */
 export function standardsOf(host, deps) {
   let s = instances.get(host);
   if (!s) {

@@ -72,7 +72,7 @@ test("R63 standardRead answers bindings: each adoption, imposition and benchmark
   }
   /* the door: the op answers it as the read does */
   const door = standardsOps(w.s, new URL(`http://x/?id=${s.std}&viewer=${encodeURIComponent(V("carol"))}`), {}).standard();
-  assert.deepEqual(door.bindings, read.bindings);
+  assert.deepEqual("bindings" in door ? door.bindings : undefined, read.bindings);
 });
 
 test("R63 R37 a binding record whose adopting act or law is a standard the viewer may not read answers neither the act nor its passage: a standard held at its source's sight is not named to another viewer", () => {

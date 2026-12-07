@@ -168,7 +168,8 @@ test("R50 inForceThroughRecord: refusals in order (MACHINE_CANNOT_DECLARE_STANDA
   const ops = (q, body) => standardsOps(w.s, new URL(`https://x/?${q}`), body);
   assert.equal(ops(`viewer=${V("bob")}`, { standard: s, through: "2026-08-01", source: { captureSha: src.capSha, extent: PAGE0 },
                                             reason: REASON, author: V("bob") }).standardinforcethrough().ok, true);
-  assert.equal(ops(`id=${s}&viewer=${V("bob")}`).inforcethroughof().records.length, 2);
+  const throughOf = ops(`id=${s}&viewer=${V("bob")}`).inforcethroughof();
+  assert.equal("records" in throughOf ? throughOf.records.length : undefined, 2);
   assert.equal(ops(`viewer=${V("bob")}`, { record: ok.record.id, reason: REASON, author: V("bob") }).standardinforcethroughwithdraw().ok, true);
   /* the tables are declared append-only and group-sighted, as R14 declares every table */
   for (const name of ["standard_in_force_through", "standard_in_force_through_withdrawals"]) {

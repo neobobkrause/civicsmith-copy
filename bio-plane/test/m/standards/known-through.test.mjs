@@ -26,8 +26,11 @@ const through = (w, standard, day, src) =>
   built(w).inForceThroughRecord({ standard, through: day, source: { captureSha: src.capSha, extent: PAGE0 }, reason: REASON,
                              author: V("bob"), viewer: V("bob") });
 /** @param {World} w @param {string} id @param {string} date */
-const door = (w, id, date) =>
-  standardsOps(built(w), new URL(`https://plane.test/?id=${id}&date=${date}&viewer=${encodeURIComponent(V("carol"))}`), {}).standardinforce();
+const door = (w, id, date) => {
+  const r = standardsOps(built(w), new URL(`https://plane.test/?id=${id}&date=${date}&viewer=${encodeURIComponent(V("carol"))}`), {}).standardinforce();
+  if (!r.ok) return assert.fail(`standardinforce answers ${id} on ${date}: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+};
 
 test("R7 R20 standardinforce and inForceAt carry known_through {through, source: {captureSha, extent}, by} beside an unchanged why where the answer rests on a record made by the real act; a state resting on no R50 record carries none", () => {
   const w = seeded();

@@ -331,12 +331,15 @@ test("R20 R21 R48 the ops map holds (the law ops kept, each delegated) the new a
   const url = (q) => new URL(`https://plane.test/?viewer=${encodeURIComponent(V("bob"))}&${q}`);
   /** @param {string} q @param {object} [body] */
   const ops = (q, body = {}) => standardsOps(w.s, url(q), body);
-  assert.equal(ops(`id=${a}&date=2025-01-01`).inforceat().standard, a);
-  assert.equal(ops(`key=${encodeURIComponent(KEY)}&date=2025-01-01`).inforceat().key, KEY);
+  const byId = ops(`id=${a}&date=2025-01-01`).inforceat();
+  assert.equal("standard" in byId ? byId.standard : undefined, a);
+  const byKey = ops(`key=${encodeURIComponent(KEY)}&date=2025-01-01`).inforceat();
+  assert.equal("key" in byKey ? byKey.key : undefined, KEY);
   const rel = ops("", { type: "refers_to", from: b, to: a, citation: u, reason: REASON, author: V("bob") }).lawrelate();
   assert.equal(rel.ok, true, JSON.stringify(rel).slice(0, 200));
   assert.equal(ops(`id=${a}`).lawrelations().referential.length, 1);
-  assert.equal(ops(`target=${a}`).standardsfor().of, "standard");
+  const forTarget = ops(`target=${a}`).standardsfor();
+  assert.equal("of" in forTarget ? forTarget.of : undefined, "standard");
   assert.equal(ops(`key=${encodeURIComponent(KEY)}`).lawaddresses().key, KEY);
   assert.equal(ops("", { relation: rel.relation.id, reason: "x", author: V("bob") }).lawwithdraw().ok, true);
   assert.equal(ops("", { what: "relation", why: "w", proposer: MACHINE }).lawpropose().ok, true);

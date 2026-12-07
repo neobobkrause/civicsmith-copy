@@ -11,7 +11,7 @@ import { seeded, V, REASON } from "./fixture.mjs";
 /** An answer of this module's ops, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
 /** The ops these tests run. @typedef {"standardinforce" | "standarddeclare" | "standardadopt" | "lawrelate" | "courtlink"} Op */
 /** The world the calls run in, with the ids the sample fields stand for.
- *  @typedef {{s: unknown, at: string, bt: string, ct: string, a: string, b: string, court: string, proposal: string}} Env */
+ *  @typedef {{s: Standards, at: string, bt: string, ct: string, a: string, b: string, court: string, proposal: string}} Env */
 /** The instance the world built: `seeded()` always builds it. @param {{s: Standards | null}} w @returns {Standards} */
 const built = (w) => w.s ?? assert.fail("seeded() builds the instance");
 /** A declared standard's id; a refusal fails the test, as reading its id would. @param {StandardDeclared} r @returns {string} */

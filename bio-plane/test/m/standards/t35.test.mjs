@@ -670,13 +670,17 @@ test("R35 R37 R38 R40 R43 the ops map holds the T35 acts and reads, stamps from 
   /** @param {string} q @param {{readonly [field: string]: unknown}} [body] */
   const ops = (q, body = {}) => standardsOps(built(w), url(q), body);
   assert.equal(ops("", { standard: p, portion: "3", force: "mandatory", citation: t.contentId, reason: REASON, author: V("bob") }).standardforce().ok, true);
-  assert.equal(ops(`id=${p}`).forcesof().forces.length, 1);
+  const forces = ops(`id=${p}`).forcesof();
+  assert.equal("forces" in forces ? forces.forces.length : undefined, 1);
   assert.equal(ops(`id=${p}`).overridesof().ok, true);
-  assert.equal(ops(`id=${p}&body=x&date=2025-01-01`).bindsat().state, "benchmark");
-  assert.equal(ops(`id=${p}&body=x&date=2025-01-01`).editioninforce().state, "undetermined");
-  assert.equal(ops("", { standard: p, reason: "x", author: V("bob") }).standardrelease().reason, "NOT_HELD_FROM_SOURCE");
-  assert.equal(ops("", { standard: p, act: p, edition: "1", from: "2020-01-01", mode: "x", citation: t.contentId, reason: REASON, author: V("bob") }).standardadoption().reason,
-               "ADOPTION_MODE_UNKNOWN");
+  const binds = ops(`id=${p}&body=x&date=2025-01-01`).bindsat();
+  assert.equal("state" in binds ? binds.state : undefined, "benchmark");
+  const edition = ops(`id=${p}&body=x&date=2025-01-01`).editioninforce();
+  assert.equal("state" in edition ? edition.state : undefined, "undetermined");
+  const release = ops("", { standard: p, reason: "x", author: V("bob") }).standardrelease();
+  assert.equal("reason" in release ? release.reason : undefined, "NOT_HELD_FROM_SOURCE");
+  const adoption = ops("", { standard: p, act: p, edition: "1", from: "2020-01-01", mode: "x", citation: t.contentId, reason: REASON, author: V("bob") }).standardadoption();
+  assert.equal("reason" in adoption ? adoption.reason : undefined, "ADOPTION_MODE_UNKNOWN");
   assert.deepEqual(IN_FORCE_STATES, ["in_force", "not_in_force", "undetermined", "overridden"]);
   assert.equal(sha("x").length, 64);
 });
