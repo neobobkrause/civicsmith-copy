@@ -93,6 +93,225 @@ export { checkReevalPending, REEVAL_SOURCES, REEVAL_POLICY_AGE_DAYS, VERSION_NOT
          REEVALUATION_ACT_CHECKS } from "./checks.mjs";
 export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
 
+/** @import { RecordCore, RecordContext, Row, SqlValue, SqlHandle, AuditFinding } from "../record-core/index.mjs" */
+/** @import { Membership, ViewerGate } from "../membership/index.mjs" */
+/** @import { ListenerRefused } from "../member-roster/index.mjs" */
+/** @import { FactAnswer, ReopenedNotice, StepCheck, StepProjection, StepContext } from "../promotion/index.mjs" */
+/** @import { Storage as ProvenanceStorage, ProvenanceService } from "../provenance/index.mjs" */
+/** @import { Content, ContentHost } from "../content/index.mjs" */
+/** @import { Inquiry, InquiryHost } from "../inquiry/index.mjs" */
+/** @import { LegEarningHost } from "../leg-earning/index.mjs" */
+/** @import { BasisVersions, BasisVersionsHost } from "../basis-versions/index.mjs" */
+/** @import { Strength } from "../strength/index.mjs" */
+/** @import { Contradiction, ContradictionHost } from "../contradiction/index.mjs" */
+/** @import { Sources, SourcesStorage } from "../sources/index.mjs" */
+/** @import { AcceptedWorkService, PublisherMove } from "../accepted-work/index.mjs" */
+/** @import { Events } from "../events/index.mjs" */
+/** @import { Calculations, CalcHost } from "../calculations/index.mjs" */
+/** @import { Standards } from "../standards/index.mjs" */
+/** @import { Connections } from "../connections/index.mjs" */
+/** @import { FrontMap, FrontValue } from "../record-grammar/frontmatter.mjs" */
+/** @import { ReevalFinding } from "./checks.mjs" */
+
+/** K61: the host every module this one reaches on it accepts (a Durable Object's state), as each provider's factory
+ *  states it: its storage is read by each. @typedef {InquiryHost & ContentHost & LegEarningHost & BasisVersionsHost
+ *  & ContradictionHost & CalcHost & RecordContext & {storage: ProvenanceStorage & SourcesStorage}} ReevaluationHost */
+/** The storage the instance writes its tables to and reads the read contracts from. @typedef {{sql: SqlHandle}} ReevaluationStorage */
+/** R25: the instance bindings it reads. @typedef {{readonly REEVAL_NOTICE_DELAY_MS?: unknown}} ReevaluationEnv */
+/** K4428: the one structured line a sweep tick writes. @typedef {{event: "notice_sweep", examined: number, unread: number, raised: number}} SweepLogLine */
+/**
+ * What the constructor takes: the storage, the three layer-2 modules, and each later module, reached on `host` on
+ * first use unless given; `now` the clock (an ISO string), `env` the instance bindings, `log` where a sweep tick's line
+ * goes.
+ * @typedef {Object} ReevaluationOptions
+ * @property {ReevaluationStorage} storage
+ * @property {RecordCore} record
+ * @property {Membership} membership
+ * @property {ReevaluationPromotion} promotion
+ * @property {ReevaluationHost} [host]
+ * @property {Inquiry | null} [inquiry]
+ * @property {Content | null} [content]
+ * @property {Connections | null} [connections]
+ * @property {ProvenanceService | null} [provenance]
+ * @property {Strength | null} [strength]
+ * @property {BasisVersions | null} [basisVersions]
+ * @property {Contradiction | null} [contradiction]
+ * @property {Sources | null} [sources]
+ * @property {AcceptedWorkService | null} [acceptedWork]
+ * @property {Events | null} [events]
+ * @property {Calculations | null} [calculations]
+ * @property {Standards | null} [standards]
+ * @property {(() => unknown) | null} [now]
+ * @property {ReevaluationEnv | null} [env]
+ * @property {((line: SweepLogLine) => void) | null} [log]
+ */
+/** What `reevaluationOf` takes beside the host: the constructor's parts, each optional (the factory fills the rest).
+ *  @typedef {Object} ReevaluationFactoryDeps
+ * @property {ReevaluationStorage} [storage]
+ * @property {RecordCore} [record]
+ * @property {Membership} [membership]
+ * @property {ReevaluationPromotion} [promotion]
+ * @property {Inquiry | null} [inquiry]
+ * @property {Content | null} [content]
+ * @property {Connections | null} [connections]
+ * @property {ProvenanceService | null} [provenance]
+ * @property {Strength | null} [strength]
+ * @property {BasisVersions | null} [basisVersions]
+ * @property {Contradiction | null} [contradiction]
+ * @property {Sources | null} [sources]
+ * @property {AcceptedWorkService | null} [acceptedWork]
+ * @property {Events | null} [events]
+ * @property {Calculations | null} [calculations]
+ * @property {Standards | null} [standards]
+ * @property {(() => unknown) | null} [now]
+ * @property {ReevaluationEnv | null} [env]
+ * @property {((line: SweepLogLine) => void) | null} [log]
+ */
+/** The promotion services this module asks: its facts (R40), its reopening listeners (R46) and its steps (R39).
+ *  @typedef {{fact: (name: unknown, ...args: unknown[]) => FactAnswer,
+ *    onReopened: (module: unknown, fn: ((notice: ReopenedNotice) => unknown) | {} | null | undefined) => unknown,
+ *    registerStep: (module: unknown, step?: {check?: StepCheck | null, project?: StepProjection | null}) => unknown}} ReevaluationPromotion */
+/** The later modules, each given or made on the host on first use.
+ *  @typedef {{host: ReevaluationHost, inquiry: Inquiry | null, content: Content | null, connections: Connections | null,
+ *    provenance: ProvenanceService | null, strength: Strength | null, basisVersions: BasisVersions | null,
+ *    contradiction: Contradiction | null, sources: Sources | null, acceptedWork: AcceptedWorkService | null,
+ *    events: Events | null, calculations: Calculations | null, standards: Standards | null}} ReevaluationDeps */
+
+/** An instant as a cause, a move or a row states it, or none. @typedef {string | null | undefined} Instant */
+/** R3, R20: one viewer's sight of an id: the id when it may be seen, null when not; no id is left as none.
+ *  @typedef {(id: string | null | undefined) => string | null} Visible */
+/** R15: one ground of an adopted version. @typedef {{ground: string, asserted_by: FrontValue, at: FrontValue, statement?: FrontValue}} GroundRow */
+/** R4: the dependent's own authored triple. @typedef {{flag: boolean | null, since: string | null, source: string | null}} StoredTriple */
+/** R16: an annotation file, as its writer wrote it; null or anything else holds none of these.
+ *  @typedef {{state?: unknown, substantive?: unknown, addressed_at?: unknown, id?: unknown} | null} AnnotationRead */
+/** R2, R17: one published edition of a finding, as promotion's fact `publishedRegistry` answers it: its sha, when it
+ *  was ratified, and its frozen pair per axis. @typedef {{bundle_sha?: string | null, ratified_at?: string | null,
+ *  capture?: FrozenAxis | null, connection?: FrozenAxis | null, testimony?: FrozenAxis | null}} RegistryEdition */
+/** R17: one axis of a pair: its state and letter. @typedef {{state?: string | null, grade?: string | null}} FrozenAxis */
+/** R2, R17: one finding's published editions, its latest by number. @typedef {{latest?: number | null, editions?: {[edition: string]: RegistryEdition | undefined} | null}} RegistryEntry */
+/** R2, R17: the published registry, per finding. @typedef {{[finding: string]: RegistryEntry | undefined}} PublishedRegistry */
+/** R16: one published case's editions, as promotion's fact `publishedCaseRegistry` answers them.
+ *  @typedef {{[caseId: string]: {editions?: {[edition: string]: {edition?: unknown, ratified_at?: unknown} | null | undefined} | null} | null | undefined}} CaseRegistry */
+/** A bundle as record-core's `bundles` holds it (its R37). @typedef {{bundle_id: string, object_type: string, current_state: string, title: string | null, last_updated: string | null}} BundleRow */
+/** A target's own row with its prior state (record-core R41). @typedef {BundleRow & {prior_state: string | null}} TargetRow */
+/** A basis leg as inquiry's `inquiry_basis` holds it (its R40): the dependent, its ord, the target, the passage.
+ *  @typedef {{bundle_id: string, ord: number, target_id: string, content_id?: string | null}} BasisLeg */
+/**
+ * R2, R16, R17, R27–R35: one cause standing on an obligation: its source (`CAUSE_SOURCES`), the instant it is owed from
+ * (null where none is recorded) and its words; the other members are those its source states.
+ * @typedef {Object} Cause
+ * @property {string} source
+ * @property {Instant} since
+ * @property {string} detail
+ * @property {number} [ord]
+ * @property {string | null} [role]
+ * @property {string | null} [state]
+ * @property {string | null} [case]
+ * @property {number | "all" | null} [edition]
+ * @property {number[]} [withdrawn_editions]
+ * @property {string} [entry]
+ * @property {string} [finding]
+ * @property {string} [sha]
+ * @property {number | null} [cited_edition]
+ * @property {string} [ref]
+ * @property {string} [withdrawal]
+ * @property {string | null} [import]
+ * @property {string | null} [group]
+ * @property {string} [move]
+ * @property {string | null} [kind]
+ * @property {number | null} [seq]
+ * @property {string | null} [date]
+ * @property {string | null} [what_changed]
+ * @property {string | null} [reason]
+ * @property {boolean | null} [key_listed]
+ * @property {TakenBack | null} [taken_back]
+ * @property {string} [candidate]
+ * @property {string | null} [member]
+ * @property {string} [inquiry]
+ * @property {string} [act]
+ * @property {CorrectedSide} [side]
+ * @property {string} [since_why]
+ * @property {string} [source_id]
+ * @property {string | null} [entry_id]
+ * @property {string | null} [rung_before]
+ * @property {string} [rung_after]
+ * @property {string} [capture_sha]
+ * @property {string} [observation]
+ * @property {string} [level_before]
+ * @property {string} [level_after]
+ * @property {string} [calculation]
+ * @property {string | null} [input]
+ * @property {string} [event]
+ * @property {string} [change]
+ * @property {number} [superseded_edition]
+ * @property {WeakenedAxis[]} [axes]
+ * @property {number} [latest_edition]
+ * @property {number} [latest_ratified_edition]
+ * @property {string} [target]
+ */
+/** R16: a cause a member's recorded re-evaluation closed: who, when and the note.
+ *  @typedef {Cause & {closed_by: SqlValue, closed_at: SqlValue, note: SqlValue}} ClosedCause */
+/** R33: a publisher move taken back. @typedef {{seq: number | null, date: string | null}} TakenBack */
+/** R27: the side a corrected cause names: a passage at its capture, or a claimed version of an inquiry.
+ *  @typedef {{on: "content", content_id: string, capture_sha: string} | {on: "claim", inquiry: string, version: string}} CorrectedSide */
+/** R17: one axis weaker than the edition froze. @typedef {{axis: string, frozen: {state: string, grade: string}, derived: {state: string, grade: string}}} WeakenedAxis */
+/** R2, R16: what has moved under a leg naming one target: whether the record holds it, its state and type, the causes on
+ *  its own row, its latest edition (per leg), and the superseders the viewer sees.
+ *  @typedef {{held: boolean, state: string | null, object_type: string | null, causes: Cause[],
+ *    edition: {latest: number, latest_ratified: number, since: Instant} | null, withheld?: boolean, superseded_by?: string[]}} Moved */
+/** R29, R32: a kept level move: of an observation, or (R32) of a capture's attesting member.
+ *  @typedef {{observation?: string, capture_sha?: string, level_before: string, level_after: string, case_id: string | null,
+ *    edition: number | null, at: string}} LevelMove */
+/** R36: what links a notice raised across addresses to the newer version: the two standards, the key and portion, the
+ *  relation, and content's comparison. @typedef {{from_standard: string, standard: string, key: string, portion: string,
+ *  via: AcrossVia, compared: boolean, reason: string | null, why: string | null}} Across */
+/** R36: the relation between the two addresses. @typedef {{type: string | null, relation: string | null, effective: string | null}} AcrossVia */
+/** R33: one publisher move, checked (`moveOf`). @typedef {{move: string, import: string, group: string | null,
+ *  case: string | null, kind: "edition" | "withdrawal", edition: number | "all", seq: number | null, date: string | null,
+ *  at: string | null, what_changed: string | null, reason: string | null, key_listed: boolean | null,
+ *  taken_back: TakenBack | null}} Move */
+/** R26, R30: what a registration's page is asked for. @typedef {{after: string, limit: number}} PageArgs */
+/** R26: a page of the cases with a ratified edition, as the registration answers it. @typedef {{cases?: string[] | null, cursor?: string | null}} CasesPage */
+/** R26 (K365): one cited part of a case edition, at its pin. @typedef {{bundle_id?: string | null, capture_sha?: string | null} | null} CitedPart */
+/** R26: a case edition's cited parts as the registration answers them; `ok` false is a refusal (a case with no ratified
+ *  edition). @typedef {{ok?: boolean, case?: string | null, edition?: number | null, project?: string | null, parts?: CitedPart[] | null}} CaseParts */
+/** R26 (N210): the two functions a registration of a case edition's cited parts hands in.
+ *  @typedef {{parts: (args: {case: string}) => CaseParts | null | undefined, cases: (args: PageArgs) => CasesPage | null | undefined}} CasePartsFns */
+/** R26: the one registration held. @typedef {CasePartsFns & {module: unknown}} CasePartsRegistration */
+/** R30: one pinned finding of a docket entry, as the registration hands it. @typedef {{bundle_id?: string | null, sha?: string | null, edition?: number | string | null} | null} DocketPinRead */
+/** R30: one withdrawal or contesting entry, as the registration hands it (`docket` R13).
+ *  @typedef {{case?: string | null, project?: string | null, editions?: number | string | (number | string)[] | null,
+ *    edition?: number | string | null, findings?: DocketPinRead[] | null, at?: string | null, seq?: number | string | null,
+ *    entry?: string | null}} DocketEntryRead */
+/** R30: a page of the docket's withdrawals or contesting entries. @typedef {{withdrawals?: DocketEntryRead[] | null, contested?: DocketEntryRead[] | null, cursor?: string | null}} DocketPage */
+/** R30: one of the docket registration's two readers. @typedef {(args: PageArgs) => DocketPage | null | undefined} DocketPageFn */
+/** R30 (DEC-116 items 3, 7): the two functions the docket's registration hands in. @typedef {{withdrawals: DocketPageFn, contested: DocketPageFn}} DocketFns */
+/** R30: the one registration held. @typedef {DocketFns & {module: unknown}} DocketRegistration */
+/** R30: a pinned finding of an entry, checked. @typedef {{bundle_id: string, sha: string, edition: number | null}} DocketPin */
+/** R30: a withdrawal, checked. @typedef {{kind: "withdrawal", case: string, project: string | null, editions: number[],
+ *  at: string | null, seq: number | string | null, entry: string, findings: DocketPin[]}} DocketWithdrawal */
+/** R30: a contesting entry, checked. @typedef {{kind: "contested", case: string, edition: number | null, at: string | null,
+ *  entry: string, findings: DocketPin[]}} DocketContest */
+/** R30: the docket as one answer reads it. @typedef {{absent: boolean, ok: boolean, byProject: Map<string, DocketWithdrawal[]>,
+ *  pinned: Map<string, {w: DocketWithdrawal, f: DocketPin}[]>, contested: Map<string, DocketContest[]>,
+ *  entries: Map<string, DocketWithdrawal | DocketContest>}} DocketRead */
+/** R21, R30: what an answer states of the docket read. @typedef {{docket_absent?: true, docket_why?: string, docket_read?: false, docket_read_why?: string}} DocketFlags */
+/** R30: the docket reader of one answer. @typedef {{get: () => DocketRead, flags: () => DocketFlags}} DocketReader */
+/** R16, R21: what an answer states of the work-product read. @typedef {{case_parts_absent?: true, case_parts_why?: string, work_products_read?: false, work_products_why?: string}} WorkProductFlags */
+/** R16 (N457): the work-product reader of one answer. @typedef {{of: (project: string) => Cause[], flags: () => WorkProductFlags}} WorkProducts */
+/** R27–R35: the causes one arm finds on the legs it is handed, keyed `<dependent>\0<target>`. @typedef {{byPair: Map<string, Cause[]>}} ArmCauses */
+/** R31: an acceptance withdrawn, checked. @typedef {{withdrawal: string, import: string | null, edition: number, at: string | null, refs: string[]}} AcceptanceWithdrawal */
+/** R31: accepted work's withdrawals as one answer reads them. @typedef {{absent: boolean, ok: boolean,
+ *  byRefEdition: Map<string, AcceptanceWithdrawal[]>, entries: Map<string, AcceptanceWithdrawal>}} AcceptedRead */
+/** R1, R21, R31: what an answer states of accepted work. @typedef {{accepted_work_absent?: true, accepted_work_why?: string, acceptance_read?: false, acceptance_read_why?: string}} AcceptedFlags */
+/** R31: the withdrawals reader of one answer. @typedef {{get: () => AcceptedRead, flags: () => AcceptedFlags}} AcceptedReader */
+/** R1: one viewer's sight of imported finding references. @typedef {{seen: (ref: unknown) => boolean, flags: () => AcceptedFlags}} RefSeer */
+/** R33: accepted work's publisher moves as one answer reads them. @typedef {{absent: boolean, ok: boolean,
+ *  byImport: Map<string, Move[]>, entries: Map<string, Move>, order: Map<string, number>}} MovesRead */
+/** R21, R33: what an answer states of the publisher moves. @typedef {{accepted_work_absent?: true, accepted_work_why?: string, accepted_work_unreadable?: true, accepted_work_unreadable_why?: string}} MovesFlags */
+/** R33: the publisher moves reader of one answer. @typedef {{get: () => MovesRead, flags: () => MovesFlags}} MovesReader */
+/** R8: a later module's listener, and the module that registered it. @typedef {{module: unknown, fn: (event: BasisEvent) => unknown}} BasisListener */
+
 /** R11: the legs one notice read answers for a question. 200 is the version chain's own default, reused rather than a
  *  new spelling: a question resting on more than two hundred passages is a run's walk, and `truncated` says so. */
 export const VERSION_NOTICE_LEGS_MAX = 200;
@@ -135,6 +354,7 @@ export const CALCULATION_INPUT_CHANGED = "calculation_input_changed";
    (`ACT-`, events R21), a calculation (`CALC-`) or a duty occurrence (`occurrence:`). Absent from `bundles` is not a
    deletion for these: whether one is held is its own module's to say. */
 const EVENT_REF = /^EVT-/, ACT_REF = /^ACT-/, CALC_REF = /^CALC-/;
+/** @param {unknown} id @returns {boolean} */
 const isRowTarget = (id) => typeof id === "string" && (EVENT_REF.test(id) || ACT_REF.test(id) || CALC_REF.test(id)
   || id.startsWith("occurrence:"));
 /** R34, R21: what `eventChanged` answers when a telling states no instant it can order (events R16 states one). */
@@ -183,6 +403,7 @@ const ACCEPTANCE_UNREAD = localize("reevaluation.index.acceptance_unread", "the 
 const MOVES_ABSENT_WHY = localize("reevaluation.index.moves_absent", "the module holding another team's work keeps no publisher moves here, so no new edition or withdrawal of a cited case was read and no cited_case_moved cause could be derived; that is not the same as none");
 const MOVES_UNREAD = localize("reevaluation.index.moves_unread", "the cited cases' publisher moves could not all be read, so a cited_case_moved cause may be missing; that is not the same as none");
 /* R1, R31: an imported finding reference (`inquiry-grammar` R11), as a leg's target names it. */
+/** @param {unknown} id @returns {boolean} */
 const isRef = (id) => typeof id === "string" && !!parseImportedFindingRef(id);
 /** R27: the (dependent, candidate) entries one `correctedDependents` read lists (default and most). */
 export const CORRECTED_LIMIT_DEFAULT = 200;
@@ -196,27 +417,62 @@ const DOCUMENT_EXTENT = canonicalExtent({ kind: "document" });
 /** R17: the axes whose frozen and derived letters are compared. */
 const PAIR_AXES = Object.freeze(["capture", "connection", "testimony"]);
 
+/** @param {unknown} v @returns {string | null} */
 const str = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
+/** @param {SweepLogLine} line @returns {void} */
 const defaultLog = (line) => { try { console.log(JSON.stringify(line)); } catch { /* a log changes nothing */ } };
 const MACHINE_ADMIN = `${MACHINE_CLASS_PREFIX}admin`;
 const UNSTORABLE = /["\\\n\r]/;
 /* R26 (K365): a pinned capture is a whole sha-256, as publication R41 answers it. */
 const SHA256_HEX = /^[0-9a-fA-F]{64}$/;
+/** @param {unknown} v @returns {string[]} */
 const asList = (v) => {
   if (Array.isArray(v)) return v.map((x) => String(x ?? "").trim()).filter(Boolean);
   if (typeof v === "string") return v.split(",").map((x) => x.trim()).filter(Boolean);
   return [];
 };
+/** @param {unknown} v @param {number} dflt @param {number} max @returns {number} */
 const clamp = (v, dflt, max) => Math.max(1, Math.min(max, Math.floor(Number(v) || dflt)));
+/** The list `map` holds under `key`, an empty one put there first when it holds none.
+ *  @template K, V @param {Map<K, V[]>} map @param {K} key @returns {V[]} */
+function listOf(map, key) {
+  let list = map.get(key);
+  if (!list) map.set(key, list = []);
+  return list;
+}
+/** What `map` holds under `key`, a key this module put there itself; one it does not hold throws, as reading a member
+ *  of nothing does. @template K, V @param {Map<K, V>} map @param {K} key @returns {V} */
+function held(map, key) {
+  const v = map.get(key);
+  if (v === undefined) throw new TypeError(`nothing is held under ${String(key)}`);
+  return v;
+}
+/** The element `list` holds at `i`, an index this module knows it holds; one it does not throws, as reading a member of
+ *  nothing does. @template V @param {readonly V[]} list @param {number} i @returns {V} */
+function nth(list, i) {
+  const v = list[i];
+  if (v === undefined) throw new TypeError(`nothing is held at ${i}`);
+  return v;
+}
+/** `v`, which this module knows is there; none throws, as reading a member of nothing does.
+ *  @template V @param {V | null | undefined} v @returns {V} */
+function there(v) {
+  if (v === null || v === undefined) throw new TypeError("nothing is there");
+  return v;
+}
 
 /* R15: one ground of an adopted version, as the live document authored it, else asserted by the adopting member now. */
+/** @param {string} ground @param {FrontMap | undefined} authored @param {string} who @param {string} when
+ *  @returns {GroundRow} */
 function groundRow(ground, authored, who, when) {
+  /** @type {FrontMap} */
   const d = authored || {};
   return { ground, asserted_by: d.asserted_by ?? who, at: d.at ?? when, ...(d.statement ? { statement: d.statement } : {}) };
 }
 
 /* A cause's `since` against a recorded one: closed when the cause is not later (R16). Two nulls are the same instant;
    an unreadable pair is compared as text, never read as later. */
+/** @param {Instant} since @param {Instant} recorded @returns {boolean} */
 function notLater(since, recorded) {
   if (since == null || recorded == null) return since == null && recorded == null;
   const o = instantOrder(since, recorded);
@@ -225,6 +481,7 @@ function notLater(since, recorded) {
 
 /* R28, R29: whether a move's instant comes after a dependent's last write; a dependent with no stamp counts every move. An
    unreadable pair is compared as text. */
+/** @param {Instant} at @param {Instant} written @returns {boolean} */
 function laterThan(at, written) {
   if (written == null) return true;
   const o = instantOrder(at, written);
@@ -232,6 +489,7 @@ function laterThan(at, written) {
 }
 
 /* R29: the move, in the words a cause and an event share: both levels, the case and the edition, never an author. */
+/** @param {LevelMove} m @returns {string} */
 function attributionDetail(m) {
   /* R32: a capture's attesting member is never named, only the capture. */
   if (m.capture_sha)
@@ -240,12 +498,14 @@ function attributionDetail(m) {
 }
 
 /* R36: a notice's `across`, as stored. */
+/** @param {string} v @returns {Across | null} */
 function parseAcross(v) {
-  try { const o = JSON.parse(v); return o && typeof o === "object" ? o : null; } catch { return null; }
+  try { const o = /** @type {Across | null} the across `raiseNotices` stored */ (JSON.parse(v)); return o && typeof o === "object" ? o : null; } catch { return null; }
 }
 
 /* R33: one publisher move as accepted-work's R8 answers it, checked; null when it cannot be one (a kind that is not a
    move, an edition that is neither a positive whole number nor `all`, no id or import). */
+/** @param {PublisherMove} x @returns {Move | null} */
 function moveOf(x) {
   const move = str(x.move), imp = str(x.import);
   const edition = x.edition === "all" ? "all" : Number.isInteger(x.edition) && x.edition > 0 ? x.edition : null;
@@ -253,9 +513,12 @@ function moveOf(x) {
   if (x.kind === "edition" && edition === "all") return null;
   const tb = x.taken_back && typeof x.taken_back === "object"
     ? { seq: x.taken_back.seq ?? null, date: typeof x.taken_back.date === "string" ? x.taken_back.date : null } : null;
+  /** @param {unknown} v @returns {string | null} */
   const text = (v) => (typeof v === "string" ? v : null);
+  /** @type {unknown} the entry's seq, as the page hands it */
+  const seq = x.seq;
   return { move, import: imp.toLowerCase(), group: str(x.group), case: str(x.case), kind: x.kind, edition,
-           seq: Number.isFinite(Number(x.seq)) && x.seq !== null && x.seq !== "" ? Number(x.seq) : null,
+           seq: Number.isFinite(Number(seq)) && seq !== null && seq !== "" ? Number(seq) : null,
            date: text(x.date), at: str(x.at), what_changed: text(x.what_changed), reason: text(x.reason),
            key_listed: typeof x.key_listed === "boolean" ? x.key_listed : null, taken_back: tb };
 }
@@ -263,8 +526,9 @@ function moveOf(x) {
 /* R33: whether move `m` raises a cause on a leg citing edition `n`, among `moves`, the same import's: (a) an edition
    move naming m > n; (b) a withdrawal naming n, or naming `all` at seq s unless an edition move naming n has a greater
    seq (that edition was published again after everything was withdrawn). */
+/** @param {Move} m @param {number} n @param {Move[]} moves @returns {boolean} */
 function movesCited(m, n, moves) {
-  if (m.kind === "edition") return m.edition > n;
+  if (m.kind === "edition") return m.edition !== "all" && m.edition > n;
   if (m.edition === n) return true;
   if (m.edition !== "all") return false;
   return !moves.some((e) => e.kind === "edition" && e.edition === n && e.seq !== null && m.seq !== null && e.seq > m.seq);
@@ -272,6 +536,7 @@ function movesCited(m, n, moves) {
 
 /* R33: the cause's words: the group and case (where they may be stated), the cited edition, what moved, the entry's
    seq and date, the words it gives, whether its key is one the case file lists, and a take-back. */
+/** @param {string} ref @param {number} n @param {Move} m @param {string | null} group @param {string | null} kase @returns {string} */
 function movedDetail(ref, n, m, group, kase) {
   const what = m.kind === "edition" ? `published edition ${m.edition}`
     : m.edition === "all" ? word("reevaluation.withdrew_edition") : `withdrew edition ${m.edition}`;
@@ -282,48 +547,78 @@ function movedDetail(ref, n, m, group, kase) {
 }
 
 export class Reevaluation {
+  /** @type {ReevaluationDeps} */
   #deps;
+  /** @type {BasisListener[]} */
   #listeners = [];     // R8: {module, fn}, in registration order
+  /** @type {CasePartsRegistration | null} */
   #caseParts = null;   // R26: {module, parts, cases}, publication's, one registration
+  /** @type {DocketRegistration | null} */
   #docketReg = null;   // R30: {module, withdrawals, contested}, docket's, one registration
 
+  /** @param {ReevaluationOptions} [options] */
   constructor({ storage, record, membership, promotion, host = null, inquiry = null, content = null,
                 connections = null, provenance = null, strength = null, basisVersions = null, contradiction = null,
                 sources = null, acceptedWork = null, events = null, calculations = null, standards = null, now = null,
                 env = null, log = null } = {}) {
+    /** @type {SqlHandle} */
     this.sql = storage.sql;
+    /** @type {RecordCore} */
     this.record = record;
+    /** @type {Membership} */
     this.membership = membership;
+    /** @type {ReevaluationPromotion} */
     this.promotion = promotion;
     this.#deps = { host, inquiry, content, connections, provenance, strength, basisVersions, contradiction, sources, acceptedWork,
                    events, calculations, standards };
+    /** @type {() => unknown} the clock for the instants it writes */
     this.now = typeof now === "function" ? now : () => stampInstant("second");
+    /** @type {ReevaluationEnv} */
     this.env = env && typeof env === "object" ? env : {};
+    /** @type {(line: SweepLogLine) => void} */
     this.log = typeof log === "function" ? log : defaultLog;
   }
 
   /* The modules reached lazily: each is created on the same host on first use, unless a test passed its own. */
+  /** @returns {Inquiry} */
   get inquiry() { return this.#deps.inquiry ||= inquiryOf(this.#deps.host); }
+  /** @returns {Content} */
   get content() { return this.#deps.content ||= contentOf(this.#deps.host); }
+  /** @returns {ProvenanceService} */
   get provenance() { return this.#deps.provenance ||= provenanceOf(this.#deps.host); }
+  /** @returns {Strength} */
   get strength() { return this.#deps.strength ||= strengthOf(this.#deps.host); }
+  /** @returns {BasisVersions} */
   get basisVersions() { return this.#deps.basisVersions ||= basisVersionsOf(this.#deps.host); }
+  /** @returns {Contradiction} */
   get contradiction() { return this.#deps.contradiction ||= contradictionOf(this.#deps.host); }
+  /** @returns {Sources} */
   get sources() { return this.#deps.sources ||= sourcesOf(this.#deps.host); }
+  /** @returns {Events} */
   get events() { return this.#deps.events ||= eventsOf(this.#deps.host); }
+  /** @returns {Calculations} */
   get calculations() { return this.#deps.calculations ||= calculationsOf(this.#deps.host); }
-  get standards() { return this.#deps.standards ||= standardsOf(this.#deps.host); }
+  /** @returns {Standards} */
+  get standards() { return this.#deps.standards ||= standardsOf(this.#deps.host, undefined); }
+  /** @returns {AcceptedWorkService} */
   get acceptedWork() {
     return this.#deps.acceptedWork ||= acceptedWorkOf(this.#deps.host, { record: this.record, promotion: this.promotion });
   }
 
+  /** @returns {void} */
   migrate() { migrateReevaluation(this.sql); }
 
-  #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
-  #one(q, ...a) { for (const r of this.sql.exec(q, ...a)) return r; return null; }
+  /* The store's rows a statement reads (this module's own tables, and the read contracts of the header), each as the
+     columns the statement names: its receiver states them (`T`, the raw columns by default). */
+  /** @template [T=Row] @param {string} q @param {...unknown} a @returns {T[]} */
+  #rows(q, ...a) { return /** @type {T[]} the rows, as the statement's columns name them */ ([...this.sql.exec(q, ...a)]); }
+  /** @template [T=Row] @param {string} q @param {...unknown} a @returns {T | null} */
+  #one(q, ...a) { for (const r of this.sql.exec(q, ...a)) return /** @type {T} the first row, as its columns name it */ (r); return null; }
+  /** @returns {string} */
   #when() { const w = this.now(); return typeof w === "string" && w ? w : stampInstant("second"); }
 
   /* R20: whether the viewer may see one bundle, by membership's one rule (its R43); absent and unseen are one answer. */
+  /** @param {string | null | undefined} id @param {unknown} viewer @returns {boolean} */
   #visible(id, viewer) {
     if (!id) return false;
     const g = viewerPredicate(viewer);
@@ -332,10 +627,12 @@ export class Reevaluation {
 
   /* R3, R20: the same question of ONE id, as a function: a visible id passes, an unseen one answers null, a value naming
      no bundle is left alone. Memoised for the one answer it serves. */
+  /** @param {unknown} viewer @returns {Visible} */
   #redactor(viewer) {
     const g = viewerPredicate(viewer);
     if (g.scope === "member") return (id) => id ?? null;          /* a machine credential: not filtered */
     if (g.scope === "DENY") return (id) => (id ? null : id ?? null);
+    /** @type {Map<string, boolean>} */
     const memo = new Map();
     return (id) => {
       if (!id) return id ?? null;
@@ -346,20 +643,24 @@ export class Reevaluation {
   }
 
   /* A bundle's live frontmatter, parsed from its bundle.md (record-core R13), or null. */
+  /** @param {string} bundleId @returns {FrontMap | null} */
   #frontmatterOf(bundleId) {
     let md = null;
     try { md = this.record.readFile(bundleId, "bundle.md"); } catch { md = null; }
-    if (!md || typeof md.text !== "string") return null;
+    if (!md || !("text" in md) || typeof md.text !== "string") return null;
     try { return parseFrontmatter(md.text).data || null; } catch { return null; }
   }
 
-  /* The authored basis legs of a bundle, by ord: the fields `inquiry_basis` does not project (`target_edition`). */
+  /* The authored basis legs of a bundle, by ord: the fields `inquiry_basis` does not project (`target_edition`). A leg
+     that is not a map reads as one naming nothing. */
+  /** @param {FrontMap | null} fm @returns {FrontMap[]} */
   #basisFrontmatter(fm) {
     const legs = fm && Array.isArray(fm.basis) ? fm.basis : [];
-    return legs.map((l) => (l && typeof l === "object" ? l : {}));
+    return legs.map((l) => (l && typeof l === "object" && !Array.isArray(l) ? l : {}));
   }
 
   /* R4: the dependent's OWN authored triple, as its document states it (a legacy boolean is the flag alone). */
+  /** @param {FrontMap | null} fm @returns {StoredTriple} */
   #storedTriple(fm) {
     const rp = fm ? fm.reeval_pending : undefined;
     if (typeof rp === "boolean") return { flag: rp, since: null, source: null };
@@ -372,15 +673,19 @@ export class Reevaluation {
 
   /* R2, R17: promotion's fact `publishedRegistry` for these ids (the published registry, per finding), or null when no
      module provides it: then no edition is read, and the answer says so (R21). */
+  /** @param {(string | null | undefined)[]} ids @returns {PublishedRegistry | null} */
   #registry(ids) {
     const list = [...new Set(ids.filter(Boolean))];
     if (!list.length) return {};
     const f = this.promotion.fact("publishedRegistry", null, list);
-    return f && f.ok && f.value && typeof f.value === "object" ? f.value : null;
+    const value = f && f.ok ? /** @type {PublishedRegistry | null | undefined} the published editions by finding, as the fact answers them */ (f.value) : null;
+    return value && typeof value === "object" ? value : null;
   }
 
   /* A target's own row, read through record-core: its `bundles` columns (R37) and its prior state (`head`, R41). */
+  /** @param {string} id @returns {TargetRow | null} */
   #targetRow(id) {
+    /** @type {BundleRow | null} */
     const row = this.#one(`SELECT bundle_id, object_type, current_state, title, last_updated FROM bundles WHERE bundle_id=?`, id);
     if (!row) return null;
     let head = null;
@@ -389,14 +694,17 @@ export class Reevaluation {
   }
 
   /* R16, the `annotation` cascade event: the latest annotation on the target addressed with a substantive change. */
+  /** @param {string} id @returns {{id: unknown, at: string | null} | null} */
   #addressedAnnotation(id) {
     let paths = null;
     try { paths = this.record.livePaths(id); } catch { paths = null; }
+    /** @type {{id: unknown, at: string | null} | null} */
     let latest = null;
     for (const p of Array.isArray(paths) ? paths : []) {
       if (!p.startsWith("annotations/") || !p.endsWith(".json")) continue;
+      /** @type {AnnotationRead} */
       let a = null;
-      try { const f = this.record.readFile(id, p); a = f && typeof f.text === "string" ? JSON.parse(f.text) : null; }
+      try { const f = this.record.readFile(id, p); a = f && "text" in f && typeof f.text === "string" ? /** @type {AnnotationRead} an annotation file, as its writer wrote it */ (JSON.parse(f.text)) : null; }
       catch { a = null; }
       if (!a || a.state !== "addressed" || a.substantive !== true) continue;
       const when = typeof a.addressed_at === "string" ? a.addressed_at : null;
@@ -408,6 +716,8 @@ export class Reevaluation {
   /** R2, R16: one target's own row, answered as "has anything moved under a leg naming it?". `null` when nothing has,
    *  which is the common case and what keeps the untargeted sweep cheap. `reg` is the published registry (null unread);
    *  `wp` the answer's work-product reader (`#workProducts`), `dk` its docket reader (`#docket`). */
+  /** @param {string} targetId @param {Visible} visible @param {PublishedRegistry | null} reg @param {WorkProducts} [wp]
+   *  @param {DocketReader} [dk] @returns {Moved | null} */
   #moved(targetId, visible, reg, wp = this.#workProducts(), dk = this.#docket()) {
     /* R1, R31: an imported finding reference is held by another group's case, never a bundle here: no row of its own
        moves, so it carries no cause of its own (and never a deletion); R31's arm is per leg. */
@@ -423,16 +733,19 @@ export class Reevaluation {
                           detail: `${targetId} is not held by this record: it was deleted, or was never held. A claim `
                                 + `resting on it names something the record cannot show, and when it went is not `
                                 + `recorded here, so no instant is stated.` }] };
+    /** @type {Cause[]} */
     const causes = [];
     /* SUPERSESSION, from inquiry's reverse index and not from a walk. The superseding ids are BACK-REFERENCES: one the
        viewer may not see is withheld whole, never a null in its place, the key is left out when none is left, and the
        fact that this bundle was superseded still stands (REC-30; R2, R20, DEC-36). `withheld` says one was. */
     const sup = this.inquiry.supersededBy(targetId) || [];
+    /** @type {string[] | null} */
     let supersededBy = null, withheld = false;
     if (sup.length) {
       supersededBy = sup.filter((id) => visible(id) !== null);
       withheld = supersededBy.length < sup.length;
       /* D-443: ONE json_each value — a question's successors are bounded by no cap (D-36). */
+      /** @type {{m: string | null} | null} */
       const when = this.#one(
         `SELECT MAX(last_updated) AS m FROM bundles WHERE bundle_id IN (SELECT value FROM json_each(?))`,
         JSON.stringify(sup));
@@ -453,14 +766,15 @@ export class Reevaluation {
        reopen for every finding that is not a case member, so a document at `open` with `prior_state: concluded` can
        only have got there by a case member being picked back up. */
     else if (row.current_state === "open"
-             && (REOPENABLE_FROM.includes(row.prior_state) || row.prior_state === "concluded"))
+             && ((row.prior_state !== null && REOPENABLE_FROM.includes(row.prior_state)) || row.prior_state === "concluded"))
       causes.push({ source: "reopened", since: row.last_updated,
                     detail: `${targetId} was picked back up from ${row.prior_state}. What it concluded is `
                           + `being worked again, which is a reason to look at what rests on it.` });
     /* R16: §5.4's cascade events, each a fact the record states about the target (the obligation is derived on read,
        never a flag a cascade sets). */
     const type = normalizeType(row.object_type);
-    const fm = type === "information" || (reg && reg[targetId] && reg[targetId].latest > 0)
+    const own = reg ? reg[targetId] : undefined;
+    const fm = type === "information" || (reg && own && (own.latest ?? 0) > 0)
       ? this.#frontmatterOf(targetId) : null;
     if (type === "information" && fm && (fm.source_status === "modified" || fm.source_status === "removed"))
       causes.push({ source: "source_status", since: row.last_updated,
@@ -483,7 +797,7 @@ export class Reevaluation {
        neither is implied. The document is read only where it could carry an edition at all (a ratified one exists). */
     const entry = reg ? reg[targetId] : null;
     const latestRatified = entry && Number.isFinite(Number(entry.latest)) ? Number(entry.latest) : 0;
-    const authored = latestRatified > 0 && fm && Number.isInteger(fm.edition) ? fm.edition : 0;
+    const authored = latestRatified > 0 && fm && typeof fm.edition === "number" && Number.isInteger(fm.edition) ? fm.edition : 0;
     const latest = Math.max(latestRatified, authored);
     const edition = latest > 1 ? { latest, latest_ratified: latestRatified, since: row.last_updated } : null;
     if (!causes.length && !edition) return null;
@@ -499,9 +813,13 @@ export class Reevaluation {
    *  edition is R30's half of the cause (`#withdrawnProject`), read through the docket's registration. Answers `{of(project), flags()}`: `of` the causes
    *  on one project, the cases paged through on its first call; `flags` what the answer states when the read could not
    *  be made (R21): `case_parts_absent` with none registered, `work_products_read: false` when a read failed. */
+  /** @returns {WorkProducts} */
   #workProducts() {
+    /** @type {{asked: boolean, absent: boolean, read: boolean, owned: Map<string, string[]> | null, causes: Map<string, Cause[]>}} */
     const state = { asked: false, absent: false, read: true, owned: null, causes: new Map() };
+    /** @param {CasePartsRegistration} reg @returns {Map<string, string[]>} */
     const owned = (reg) => {
+      /** @type {Map<string, string[]>} */
       const byProject = new Map();
       let after = "";
       for (;;) {
@@ -516,8 +834,8 @@ export class Reevaluation {
           /* a case with no ratified edition answers a refusal: it owns no edition yet, so it is no work product */
           const project = a.ok === false ? null : str(a.project);
           if (!project) continue;
-          if (!byProject.has(project)) byProject.set(project, []);
-          if (!byProject.get(project).includes(id)) byProject.get(project).push(id);
+          const list = listOf(byProject, project);
+          if (!list.includes(id)) list.push(id);
         }
         const next = typeof page.cursor === "string" ? page.cursor : null;
         if (!ids.length || next === null || next <= after) break;
@@ -525,25 +843,29 @@ export class Reevaluation {
       }
       return byProject;
     };
+    /** @param {string} project @returns {Cause[]} */
     const of = (project) => {
       state.asked = true;
-      if (state.causes.has(project)) return state.causes.get(project);
+      if (state.causes.has(project)) return held(state.causes, project);
       const reg = this.#caseParts;
       if (!reg) { state.absent = true; return []; }
       if (!state.owned) state.owned = owned(reg);
       const ids = [...(state.owned.get(project) || [])].sort();
+      /** @type {Cause[]} */
       const out = [];
       if (ids.length) {
         const f = this.promotion.fact("publishedCaseRegistry", ids);
-        const value = f && f.ok && f.value && typeof f.value === "object" ? f.value : null;
+        const read = f && f.ok ? /** @type {CaseRegistry | null | undefined} the published cases' editions, as the fact answers them */ (f.value) : null;
+        const value = read && typeof read === "object" ? read : null;
         if (!value) state.read = false;
         for (const id of value ? ids : []) {
-          const e = value[id];
+          const e = value ? value[id] : undefined;
           const eds = (e && e.editions && typeof e.editions === "object" ? Object.values(e.editions) : [])
-            .filter((x) => x && Number.isInteger(Number(x.edition)) && typeof x.ratified_at === "string" && x.ratified_at)
+            .flatMap((x) => (x && Number.isInteger(Number(x.edition)) && typeof x.ratified_at === "string" && x.ratified_at
+              ? [{ edition: x.edition, ratified_at: x.ratified_at }] : []))
             .sort((x, y) => Number(x.edition) - Number(y.edition));
           if (eds.length < 2) continue;
-          const latest = eds[eds.length - 1], prior = eds[eds.length - 2];
+          const latest = nth(eds, eds.length - 1), prior = nth(eds, eds.length - 2);
           out.push({ source: "wp_retraction", since: latest.ratified_at, case: id, edition: Number(latest.edition),
                      superseded_edition: Number(prior.edition),
                      detail: `case ${id}, a work product of ${project}, was corrected: its ratified edition `
@@ -555,6 +877,7 @@ export class Reevaluation {
       state.causes.set(project, out);
       return out;
     };
+    /** @returns {WorkProductFlags} */
     const flags = () => !state.asked ? {} : {
       ...(state.absent ? { case_parts_absent: true, case_parts_why: CASE_PARTS_ABSENT } : {}),
       ...(state.read ? {} : { work_products_read: false, work_products_why: WORK_PRODUCTS_UNREAD }) };
@@ -569,54 +892,71 @@ export class Reevaluation {
    *  the read (`byProject`, `pinned` and `contested` keyed by project and finding, `entries` by `<kind>\0<entry>`);
    *  `flags` what the answer states when nothing is registered (`docket_absent`) or a page could not be read
    *  (`docket_read: false`), R21. */
+  /** @returns {DocketReader} */
   #docket() {
+    /** @type {DocketRead | null} */
     let read = null;
+    /** @returns {DocketRead} */
     const get = () => {
       if (read) return read;
       const reg = this.#docketReg;
-      read = { absent: !reg, ok: true, byProject: new Map(), pinned: new Map(), contested: new Map(), entries: new Map() };
+      /** @type {DocketRead} */
+      const d = { absent: !reg, ok: true, byProject: new Map(), pinned: new Map(), contested: new Map(), entries: new Map() };
+      read = d;
       if (!reg) return read;
+      /** @param {DocketPageFn} fn @param {"withdrawals" | "contested"} key @returns {DocketEntryRead[]} */
       const pageAll = (fn, key) => {
-        const items = [], seen = new Set();
+        /** @type {DocketEntryRead[]} */
+        const items = [];
+        /** @type {Set<string>} */
+        const seen = new Set();
         let after = "";
         for (;;) {
           let page = null;
           try { page = fn({ after, limit: DOCKET_PAGE }); } catch { page = null; }
-          if (!page || !Array.isArray(page[key])) { read.ok = false; break; }
-          items.push(...page[key].filter((x) => x && typeof x === "object"));
+          const list = page ? page[key] : undefined;
+          if (!page || !Array.isArray(list)) { d.ok = false; break; }
+          items.push(...list.filter((x) => x && typeof x === "object"));
           const next = typeof page.cursor === "string" ? page.cursor : null;
-          if (!page[key].length || next === null || seen.has(next)) break;
+          if (!list.length || next === null || seen.has(next)) break;
           seen.add(next);
           after = next;
         }
         return items;
       };
-      const push = (map, k, v) => { if (!map.has(k)) map.set(k, []); map.get(k).push(v); };
+      /** @template V @param {Map<string, V[]>} map @param {string} k @param {V} v @returns {void} */
+      const push = (map, k, v) => { listOf(map, k).push(v); };
+      /** @param {unknown} v @returns {number | null} */
       const int = (v) => (Number.isInteger(Number(v)) && v !== null && v !== "" ? Number(v) : null);
+      /** @param {DocketEntryRead} x @param {string | null} c @returns {string | null} */
       const named = (x, c) => str(x.entry) ?? (x.seq != null ? `${c}#${x.seq}` : null);
+      /** @param {DocketEntryRead} x @returns {DocketPin[]} */
       const pins = (x) => (Array.isArray(x.findings) ? x.findings : []).map((f) => ({
         bundle_id: f ? str(f.bundle_id) : null, sha: f ? str(f.sha) : null, edition: f ? int(f.edition) : null }))
-        .filter((f) => f.bundle_id && f.sha);
+        .flatMap((f) => (f.bundle_id && f.sha ? [{ bundle_id: f.bundle_id, sha: f.sha, edition: f.edition }] : []));
       for (const x of pageAll(reg.withdrawals, "withdrawals")) {
         const c = str(x.case), entry = named(x, c), at = str(x.at);
-        if (!c || !entry) { read.ok = false; continue; }
+        if (!c || !entry) { d.ok = false; continue; }
         const editions = [...new Set((Array.isArray(x.editions) ? x.editions : [x.editions]).map(int).filter((e) => e !== null))]
           .sort((a, b) => a - b);
+        /** @type {DocketWithdrawal} */
         const w = { kind: "withdrawal", case: c, project: str(x.project), editions, at, seq: x.seq ?? null, entry,
                     findings: pins(x) };
-        read.entries.set(`withdrawal\u0000${entry}`, w);
-        if (w.project) push(read.byProject, w.project, w);
-        for (const f of w.findings) push(read.pinned, f.bundle_id, { w, f });
+        d.entries.set(`withdrawal\u0000${entry}`, w);
+        if (w.project) push(d.byProject, w.project, w);
+        for (const f of w.findings) push(d.pinned, f.bundle_id, { w, f });
       }
       for (const x of pageAll(reg.contested, "contested")) {
         const c = str(x.case), entry = named(x, c), at = str(x.at);
-        if (!c || !entry) { read.ok = false; continue; }
+        if (!c || !entry) { d.ok = false; continue; }
+        /** @type {DocketContest} */
         const e = { kind: "contested", case: c, edition: int(x.edition), at, entry, findings: pins(x) };
-        read.entries.set(`contested\u0000${entry}`, e);
-        for (const id of new Set(e.findings.map((f) => f.bundle_id))) push(read.contested, id, e);
+        d.entries.set(`contested\u0000${entry}`, e);
+        for (const id of new Set(e.findings.map((f) => f.bundle_id))) push(d.contested, id, e);
       }
       return read;
     };
+    /** @returns {DocketFlags} */
     const flags = () => {
       const d = get();
       return { ...(d.absent ? { docket_absent: true, docket_why: DOCKET_ABSENT } : {}),
@@ -628,8 +968,9 @@ export class Reevaluation {
   /** R16 (N520; DEC-116 item 7): the `wp_retraction` causes a project carries for each withdrawal of an edition of a case
    *  it owns, the owning project as the docket names it, `since` the signing instant, `detail` naming the case, the
    *  edition or editions withdrawn and the entry. None while nothing is registered (the answer says so). */
+  /** @param {string} project @param {DocketReader} dk @returns {Cause[]} */
   #withdrawnProject(project, dk) {
-    return (dk.get().byProject.get(project) || []).map((w) => ({
+    return (dk.get().byProject.get(project) || []).map(/** @returns {Cause} */ (w) => ({
       source: "wp_retraction", since: w.at, case: w.case, withdrawn_editions: w.editions, entry: w.entry,
       detail: `case ${w.case}, a work product of ${project}, was withdrawn on its docket: `
         + `${w.editions.length === 1 ? `edition ${w.editions[0]}` : `editions ${w.editions.join(", ")}`} `
@@ -642,7 +983,9 @@ export class Reevaluation {
    *  rests on: the edition of the finding the leg names (`target_edition`), published with that `bundle_sha`
    *  (`publishedRegistry`), or, naming none, the finding's live head at that sha. `only` keeps one entry's. Answers
    *  `{byPair}` keyed `<dependent>\0<target>`, each list in (ord, entry) order. Reads only; regrades nothing (R19). */
+  /** @param {BasisLeg[]} legs @param {Visible} visible @param {DocketReader} dk @param {string | null} [only] @returns {ArmCauses} */
   #withdrawn(legs, visible, dk, only = null) {
+    /** @type {Map<string, (Cause & {ord: number, entry: string})[]>} */
     const byPair = new Map();
     const pinned = dk.get().pinned;
     if (!pinned.size) return { byPair };
@@ -650,35 +993,40 @@ export class Reevaluation {
     if (!rows.length) return { byPair };
     const targets = [...new Set(rows.map((l) => l.target_id))];
     const reg = this.#registry(targets) || {};
+    /** @type {Map<string, string | null>} */
     const heads = new Map();
+    /** @param {string} id @returns {string | null | undefined} */
     const headOf = (id) => {
       if (!heads.has(id)) { let h = null; try { h = this.record.head(id); } catch { h = null; } heads.set(id, h ? h.bundleSha ?? null : null); }
       return heads.get(id);
     };
+    /** @type {Map<string, FrontMap[]>} */
     const fms = new Map();
+    /** @param {BasisLeg} l @returns {number | null} */
     const citedOf = (l) => {
       if (!fms.has(l.bundle_id)) fms.set(l.bundle_id, this.#basisFrontmatter(this.#frontmatterOf(l.bundle_id)));
-      const leg = fms.get(l.bundle_id)[l.ord];
+      const leg = held(fms, l.bundle_id)[l.ord];
       return leg && leg.target === l.target_id && leg.target_edition != null ? Number(leg.target_edition) : null;
     };
+    /** @type {{l: BasisLeg, w: DocketWithdrawal, f: DocketPin, cited: number | null}[]} */
     const hits = [];
     for (const l of rows) {
       const cited = citedOf(l);
       const at = cited === null ? headOf(l.target_id)
         : reg[l.target_id]?.editions?.[String(cited)]?.bundle_sha ?? null;
       if (!at) continue;
-      for (const { w, f } of pinned.get(l.target_id))
+      for (const { w, f } of held(pinned, l.target_id))
         if (f.sha === at && (!only || w.entry === only)) hits.push({ l, w, f, cited });
     }
     if (!hits.length) return { byPair };
     const live = this.#liveOn(hits.map((h) => h.l.target_id));
     for (const { l, w, f, cited } of hits) {
-      const x = live.get(l.target_id).get(`${l.bundle_id}\u0000${l.ord}`);
+      const x = held(live, l.target_id).get(`${l.bundle_id}\u0000${l.ord}`);
       if (!x) continue;
       const pk = `${l.bundle_id}\u0000${l.target_id}`;
-      if (!byPair.has(pk)) byPair.set(pk, []);
-      if (byPair.get(pk).some((c) => c.ord === l.ord && c.entry === w.entry)) continue;
-      byPair.get(pk).push({
+      const list = listOf(byPair, pk);
+      if (list.some((c) => c.ord === l.ord && c.entry === w.entry)) continue;
+      list.push({
         source: "withdrawal", since: w.at, ord: l.ord, role: x.role ?? null, state: x.state ?? null, case: w.case,
         edition: f.edition, withdrawn_editions: w.editions, entry: w.entry, finding: l.target_id, sha: f.sha,
         cited_edition: cited,
@@ -694,9 +1042,10 @@ export class Reevaluation {
 
   /** R30 (b): the `contested` causes a member finding carries, one per contesting record entry naming an edition it is
    *  a member of, `since` the filing instant, in entry order. Its own target, as R17's `weakened` is. Reads only. */
+  /** @param {string} finding @param {DocketReader} dk @param {string | null} [only] @returns {Cause[]} */
   #contestedOn(finding, dk, only = null) {
     return (dk.get().contested.get(finding) || []).filter((e) => !only || e.entry === only)
-      .map((e) => ({
+      .map(/** @returns {Cause & {entry: string}} */ (e) => ({
         source: "contested", since: e.at, case: e.case, edition: e.edition, entry: e.entry,
         detail: `${finding} is a member finding of case ${e.case}${e.edition != null ? ` edition ${e.edition}` : ""}, `
           + `and a response filed on its docket contests that edition (entry ${e.entry}, filed at ${e.at}). Nothing `
@@ -709,29 +1058,35 @@ export class Reevaluation {
    *  import, edition, refs, at}`. Answers `{get(), flags()}`: `get` the read (`byRefEdition` keyed `<ref>\0<edition>`,
    *  `entries` by withdrawal id); `flags` what the answer states when nothing is registered (`accepted_work_absent`) or a
    *  page could not be read (`acceptance_read: false`), R21. */
+  /** @returns {AcceptedReader} */
   #accepted() {
+    /** @type {AcceptedRead | null} */
     let read = null;
+    /** @returns {AcceptedRead} */
     const get = () => {
       if (read) return read;
-      read = { absent: false, ok: true, byRefEdition: new Map(), entries: new Map() };
+      /** @type {AcceptedRead} */
+      const r = { absent: false, ok: true, byRefEdition: new Map(), entries: new Map() };
+      read = r;
+      /** @type {Set<string>} */
       const seen = new Set();
       let after = "";
       for (;;) {
         let page = null;
         try { page = this.acceptedWork.acceptanceWithdrawals({ after, limit: ACCEPTANCE_PAGE }); } catch { page = null; }
-        if (page && page.absent === true) { read.absent = true; break; }
-        if (!page || !Array.isArray(page.withdrawals)) { read.ok = false; break; }
+        if (page && typeof page === "object" && "absent" in page && page.absent === true) { r.absent = true; break; }
+        if (!page || !(typeof page === "object" && "withdrawals" in page) || !Array.isArray(page.withdrawals)) { r.ok = false; break; }
         for (const x of page.withdrawals) {
           const id = x && typeof x === "object" ? str(x.withdrawal) : null;
-          const edition = x && Number.isInteger(x.edition) && x.edition > 0 ? x.edition : null;
-          if (!id || edition === null) { read.ok = false; continue; }
+          const edition = x && typeof x.edition === "number" && Number.isInteger(x.edition) && x.edition > 0 ? x.edition : null;
+          if (!id || edition === null) { r.ok = false; continue; }
+          /** @type {AcceptanceWithdrawal} */
           const w = { withdrawal: id, import: str(x.import), edition, at: str(x.at),
-                      refs: [...new Set((Array.isArray(x.refs) ? x.refs : []).map(str).filter(isRef))].sort() };
-          read.entries.set(id, w);
+                      refs: [...new Set((Array.isArray(x.refs) ? x.refs : []).map(str).flatMap((v) => (v !== null && isRef(v) ? [v] : [])))].sort() };
+          r.entries.set(id, w);
           for (const ref of w.refs) {
             const k = `${ref}\u0000${edition}`;
-            if (!read.byRefEdition.has(k)) read.byRefEdition.set(k, []);
-            read.byRefEdition.get(k).push(w);
+            listOf(r.byRefEdition, k).push(w);
           }
         }
         const next = typeof page.cursor === "string" ? page.cursor : null;
@@ -741,6 +1096,7 @@ export class Reevaluation {
       }
       return read;
     };
+    /** @returns {AcceptedFlags} */
     const flags = () => {
       const a = get();
       return { ...(a.absent ? { accepted_work_absent: true, accepted_work_why: ACCEPTED_WORK_ABSENT_WHY } : {}),
@@ -751,11 +1107,15 @@ export class Reevaluation {
 
   /* R1, R31: the edition each leg on a ref names (`target_edition`, authored on the leg and not projected), keyed
      `<bundle>\0<ord>`; a leg whose document no longer names that target there names none. */
+  /** @param {BasisLeg[]} legs @returns {Map<string, number | null>} */
   #citedEditions(legs) {
-    const fms = new Map(), out = new Map();
+    /** @type {Map<string, FrontMap[]>} */
+    const fms = new Map();
+    /** @type {Map<string, number | null>} */
+    const out = new Map();
     for (const l of legs) {
       if (!fms.has(l.bundle_id)) fms.set(l.bundle_id, this.#basisFrontmatter(this.#frontmatterOf(l.bundle_id)));
-      const leg = fms.get(l.bundle_id)[l.ord];
+      const leg = held(fms, l.bundle_id)[l.ord];
       const e = leg && typeof leg.target === "string" && leg.target.trim() === l.target_id ? Number(leg.target_edition) : NaN;
       out.set(`${l.bundle_id}\u0000${l.ord}`, Number.isInteger(e) && e > 0 ? e : null);
     }
@@ -767,28 +1127,33 @@ export class Reevaluation {
    *  answer; a machine credential is not filtered, as for a bundle; with nothing registered, or the read unreadable,
    *  the ref is not seen (whether it may be cannot be read, R20). `flags` states `accepted_work_absent` when nothing is
    *  registered, and a failed read nothing more (R1, R20; K1312). */
+  /** @param {unknown} viewer @returns {RefSeer} */
   #refSeer(viewer) {
     const g = viewerPredicate(viewer);
+    /** @type {Map<unknown, boolean>} */
     const memo = new Map();
     const state = { absent: false };
+    /** @param {unknown} ref @returns {boolean} */
     const seen = (ref) => {
       if (!isRef(ref)) return false;
       if (g.scope === "member") return true;
       if (g.scope === "DENY") return false;
-      if (memo.has(ref)) return memo.get(ref);
+      if (memo.has(ref)) return held(memo, ref);
+      /** @type {BasisLeg[]} */
       const legs = this.#rows(`SELECT bundle_id, ord, target_id FROM inquiry_basis WHERE target_id = ? ORDER BY bundle_id, ord`, ref);
       const editions = [...new Set([...this.#citedEditions(legs).values()].filter((e) => e !== null))].sort((a, b) => a - b);
       let ok = false;
       for (const edition of editions) {
         let a = null;
         try { a = this.acceptedWork.acceptedFinding({ ref, edition, viewer }); } catch { a = { unreadable: true }; }
-        if (a && a.absent === true) { state.absent = true; break; }
-        if (a && a.unreadable === true) continue;
+        if (a && typeof a === "object" && "absent" in a && a.absent === true) { state.absent = true; break; }
+        if (a && typeof a === "object" && "unreadable" in a && a.unreadable === true) continue;
         if (a && typeof a === "object") { ok = true; break; }
       }
       memo.set(ref, ok);
       return ok;
     };
+    /** @returns {AcceptedFlags} */
     const flags = () => (state.absent ? { accepted_work_absent: true, accepted_work_why: ACCEPTED_WORK_ABSENT_WHY } : {});
     return { seen, flags };
   }
@@ -800,42 +1165,48 @@ export class Reevaluation {
    *  sent asked as nobody, so an import's group and case read null to whom `case-import` R4, R16 do not show them; the
    *  telling (`plane`) asks with no viewer, the plane reading for itself (N531). `only` keeps one withdrawal's. Answers
    *  `{byPair}` keyed `<dependent>\0<target>`, each list in (ord, withdrawal) order. Reads only; regrades nothing (R19). */
+  /** @param {BasisLeg[]} legs @param {Visible} visible @param {AcceptedReader} aw @param {unknown} viewer
+   *  @param {string | null} [only] @param {{plane?: boolean}} [how] @returns {ArmCauses} */
   #acceptanceOn(legs, visible, aw, viewer, only = null, { plane = false } = {}) {
     const asking = plane ? null : (viewer ?? "");
+    /** @type {Map<string, (Cause & {ord: number, withdrawal: string})[]>} */
     const byPair = new Map();
     const index = aw.get().byRefEdition;
     if (!index.size) return { byPair };
     const rows = legs.filter((l) => l && l.bundle_id && isRef(l.target_id) && visible(l.bundle_id) !== null);
     if (!rows.length) return { byPair };
     const cited = this.#citedEditions(rows);
+    /** @type {{l: BasisLeg, w: AcceptanceWithdrawal, edition: number}[]} */
     const hits = [];
     for (const l of rows) {
-      const edition = cited.get(`${l.bundle_id}\u0000${l.ord}`);
+      const edition = held(cited, `${l.bundle_id}\u0000${l.ord}`);
       if (edition === null) continue;
       for (const w of index.get(`${l.target_id}\u0000${edition}`) || [])
         if (!only || w.withdrawal === only) hits.push({ l, w, edition });
     }
     if (!hits.length) return { byPair };
     const live = this.#liveOn(hits.map((h) => h.l.target_id));
+    /** @type {Map<string, {group: string | null, case: string | null}>} */
     const source = new Map();
+    /** @param {string} ref @param {number} edition @returns {{group: string | null, case: string | null}} */
     const sourceOf = (ref, edition) => {
       const k = `${ref}\u0000${edition}`;
       if (!source.has(k)) {
         let a = null;
         try { a = this.acceptedWork.acceptedFinding({ ref, edition, viewer: asking }); } catch { a = null; }
-        source.set(k, a && typeof a === "object" && !a.absent && !a.unreadable
-          ? { group: str(a.group), case: str(a.case) } : { group: null, case: null });
+        source.set(k, a && typeof a === "object" && !("absent" in a && a.absent) && !("unreadable" in a && a.unreadable)
+          ? { group: str("group" in a ? a.group : undefined), case: str("case" in a ? a.case : undefined) } : { group: null, case: null });
       }
-      return source.get(k);
+      return held(source, k);
     };
     for (const { l, w, edition } of hits) {
-      const x = live.get(l.target_id).get(`${l.bundle_id}\u0000${l.ord}`);
+      const x = held(live, l.target_id).get(`${l.bundle_id}\u0000${l.ord}`);
       if (!x) continue;
       const pk = `${l.bundle_id}\u0000${l.target_id}`;
-      if (!byPair.has(pk)) byPair.set(pk, []);
-      if (byPair.get(pk).some((c) => c.ord === l.ord && c.withdrawal === w.withdrawal)) continue;
+      const list = listOf(byPair, pk);
+      if (list.some((c) => c.ord === l.ord && c.withdrawal === w.withdrawal)) continue;
       const s = sourceOf(l.target_id, edition);
-      byPair.get(pk).push({
+      list.push({
         source: "acceptance", since: w.at, ord: l.ord, role: x.role ?? null, state: x.state ?? null, ref: l.target_id,
         edition, withdrawal: w.withdrawal, import: w.import, group: s.group, case: s.case,
         detail: localize("reevaluation.index.this_leg_rests_on_another", "this leg rests on another team's finding {target_id} at edition {edition}{v1}{v2}, and this team's acceptance of that edition was withdrawn ({withdrawal}{v3}). The finding keeps answering as that team published it and the leg is unchanged; whether this finding still stands is the members' to decide.", { target_id: String(l.target_id), edition: String(edition), v1: String(s.case ? `, of case ${s.case}` : ""), v2: String(s.group ? ` by ${s.group}` : ""), withdrawal: String(w.withdrawal), v3: String(w.at ? `, at ${w.at}` : "") }) });
@@ -852,26 +1223,31 @@ export class Reevaluation {
    *  Answers `{get(), flags()}`: `get` the read (`byImport` keyed by import, each list in recorded order; `entries` by
    *  move id; `order` each move's place); `flags` what the answer states when nothing is registered
    *  (`accepted_work_absent`) or a page could not be read (`accepted_work_unreadable`), R21. */
+  /** @returns {MovesReader} */
   #publisherMoves() {
+    /** @type {MovesRead | null} */
     let read = null;
+    /** @returns {MovesRead} */
     const get = () => {
       if (read) return read;
-      read = { absent: false, ok: true, byImport: new Map(), entries: new Map(), order: new Map() };
+      /** @type {MovesRead} */
+      const r = { absent: false, ok: true, byImport: new Map(), entries: new Map(), order: new Map() };
+      read = r;
+      /** @type {Set<string>} */
       const seen = new Set();
       let after = "";
       for (;;) {
         let page = null;
         try { page = this.acceptedWork.publisherMoves({ after, limit: MOVES_PAGE }); } catch { page = null; }
-        if (page && page.absent === true) { read.absent = true; break; }
-        if (!page || !Array.isArray(page.moves)) { read.ok = false; break; }
+        if (page && typeof page === "object" && "absent" in page && page.absent === true) { r.absent = true; break; }
+        if (!page || !(typeof page === "object" && "moves" in page) || !Array.isArray(page.moves)) { r.ok = false; break; }
         for (const x of page.moves) {
           const m = x && typeof x === "object" ? moveOf(x) : null;
-          if (!m) { read.ok = false; continue; }
-          if (read.entries.has(m.move)) continue;
-          read.order.set(m.move, read.order.size);
-          read.entries.set(m.move, m);
-          if (!read.byImport.has(m.import)) read.byImport.set(m.import, []);
-          read.byImport.get(m.import).push(m);
+          if (!m) { r.ok = false; continue; }
+          if (r.entries.has(m.move)) continue;
+          r.order.set(m.move, r.order.size);
+          r.entries.set(m.move, m);
+          listOf(r.byImport, m.import).push(m);
         }
         const next = typeof page.cursor === "string" ? page.cursor : null;
         if (!page.moves.length || next === null || seen.has(next)) break;
@@ -880,11 +1256,12 @@ export class Reevaluation {
       }
       return read;
     };
+    /** @returns {MovesFlags} */
     const flags = () => {
       const m = get();
       /* nothing registered at all is said as R1 and R31 say it; a registration without `moves` is said as its own */
       let whole = false;
-      if (m.absent) try { whole = this.acceptedWork.acceptanceWithdrawals({ after: "", limit: 1 })?.absent === true; } catch { whole = false; }
+      if (m.absent) try { const p = this.acceptedWork.acceptanceWithdrawals({ after: "", limit: 1 }); whole = !!p && typeof p === "object" && "absent" in p && p.absent === true; } catch { whole = false; }
       return { ...(m.absent ? { accepted_work_absent: true, accepted_work_why: whole ? ACCEPTED_WORK_ABSENT_WHY : MOVES_ABSENT_WHY } : {}),
                ...(m.ok ? {} : { accepted_work_unreadable: true, accepted_work_unreadable_why: MOVES_UNREAD }) };
     };
@@ -898,18 +1275,22 @@ export class Reevaluation {
    *  `named(ref)` says whether the group and case may be stated for that ref (R20: a read path states them only to a
    *  viewer the import is answered for; the telling, the plane's own, always). `only` keeps one move's. Answers
    *  `{byPair}` keyed `<dependent>\0<target>`, each list in (ord, move order). Reads only; regrades nothing (R19). */
+  /** @param {BasisLeg[]} legs @param {Visible} visible @param {MovesReader} mv @param {(ref: string) => boolean} named
+   *  @param {string | null} [only] @returns {ArmCauses} */
   #citedMovedOn(legs, visible, mv, named, only = null) {
+    /** @type {Map<string, (Cause & {ord: number, move: string})[]>} */
     const byPair = new Map();
     const { byImport, order } = mv.get();
     if (!byImport.size) return { byPair };
     const rows = legs.filter((l) => l && l.bundle_id && isRef(l.target_id) && visible(l.bundle_id) !== null);
     if (!rows.length) return { byPair };
     const cited = this.#citedEditions(rows);
+    /** @type {{l: BasisLeg, m: Move, n: number}[]} */
     const hits = [];
     for (const l of rows) {
-      const n = cited.get(`${l.bundle_id}\u0000${l.ord}`);
+      const n = held(cited, `${l.bundle_id}\u0000${l.ord}`);
       if (n === null) continue;
-      const moves = byImport.get(parseImportedFindingRef(l.target_id).import.toLowerCase()) || [];
+      const moves = byImport.get(there(parseImportedFindingRef(l.target_id)).import.toLowerCase()) || [];
       for (const m of moves) {
         if (only && m.move !== only) continue;
         if (movesCited(m, n, moves)) hits.push({ l, m, n });
@@ -918,14 +1299,14 @@ export class Reevaluation {
     if (!hits.length) return { byPair };
     const live = this.#liveOn(hits.map((h) => h.l.target_id));
     for (const { l, m, n } of hits) {
-      const x = live.get(l.target_id).get(`${l.bundle_id}\u0000${l.ord}`);
+      const x = held(live, l.target_id).get(`${l.bundle_id}\u0000${l.ord}`);
       if (!x) continue;
       const pk = `${l.bundle_id}\u0000${l.target_id}`;
-      if (!byPair.has(pk)) byPair.set(pk, []);
-      if (byPair.get(pk).some((c) => c.ord === l.ord && c.move === m.move)) continue;
+      const list = listOf(byPair, pk);
+      if (list.some((c) => c.ord === l.ord && c.move === m.move)) continue;
       const say = named(l.target_id);
       const group = say ? m.group : null, kase = say ? m.case : null;
-      byPair.get(pk).push({
+      list.push({
         source: CITED_CASE_MOVED, since: m.at, ord: l.ord, role: x.role ?? null, state: x.state ?? null, ref: l.target_id,
         cited_edition: n, move: m.move, import: m.import, group, case: kase, kind: m.kind, edition: m.edition, seq: m.seq,
         date: m.date, ...(m.kind === "edition" ? { what_changed: m.what_changed } : { reason: m.reason }),
@@ -933,7 +1314,7 @@ export class Reevaluation {
         detail: movedDetail(l.target_id, n, m, group, kase) });
     }
     for (const list of byPair.values())
-      list.sort((a, b) => (a.ord - b.ord) || (order.get(a.move) - order.get(b.move)));
+      list.sort((a, b) => (a.ord - b.ord) || (held(order, a.move) - held(order, b.move)));
     return { byPair };
   }
 
