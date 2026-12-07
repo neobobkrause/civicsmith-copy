@@ -18,7 +18,7 @@ const PERIOD = { from: "2025-01-01", to: "2026-12-31" };
 /** @param {{ [name: string]: string }} params */
 const url = (params) => new URL(`https://plane.test/?${new URLSearchParams(params)}`);
 /** A figure's value, or what was handed when it is no figure. @param {unknown} f @returns {unknown} */
-const num = (f) => (f && typeof f.value === "string" ? f.value : f);
+const num = (f) => (f && (typeof f === "object" || typeof f === "function") && "value" in f && typeof f.value === "string" ? f.value : f);
 
 /* A world whose calculations reads the providers. */
 /** @returns {AppWorld} */
@@ -36,6 +36,7 @@ function world() {
 async function rows(w, tableSha) {
   const t = await w.c.readTable({ sha: tableSha, viewer: V("bob"), limit: 1000 });
   if (!t.ok || !t.found) assert.fail("found");
+  if (!t.table.rows) assert.fail("the rows are read");   /* its one caller spreads them */
   return t.table.rows;
 }
 

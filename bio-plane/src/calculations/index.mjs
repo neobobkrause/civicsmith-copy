@@ -608,8 +608,9 @@ function ingestStored(kind, value) {
 }
 /** @param {string} reason @param {string} detail @param {RefusalExtra} [extra] @returns {Refused} */
 const no = (reason, detail, extra = {}) => ({ ok: false, reason, detail, ...extra });
-/** @param {Grade} a @param {Grade} b @returns {Grade} */
-const weaker = (a, b) => (GRADES.indexOf(a) >= GRADES.indexOf(b) ? a : b);
+/** The weaker of two grades; a first grade not yet held (undefined) yields the second.
+ *  @template {Grade | undefined} A @param {A} a @param {Grade} b @returns {A | Grade} */
+const weaker = (a, b) => (/** @type {readonly unknown[]} */ (GRADES).indexOf(a) >= GRADES.indexOf(b) ? a : b);
 /** @param {unknown} g @returns {g is Grade} */
 const isGrade = (g) => /** @type {readonly unknown[]} */ (GRADES).includes(g);
 /** @returns {string} */
@@ -1235,7 +1236,7 @@ export class Calculations {
     let contentId = typeof source === "string" ? source.trim() : plain(source) ? str(source.content) : "";
     /* R51: a found passage, the shape every other recording act takes (money R2). Its content row is minted once the rest of the act is
        judged (below), so an act refused before the bytes are read mints nothing; here only its capture and extent are checked. */
-    /** @type {{ bundleId: string, captureSha: string, extent: Given } | null} */
+    /** @type {{ bundleId: string, captureSha: string, extent: Plain } | null} */
     let found = null;
     if (!contentId && plain(source) && source.capture_sha !== undefined) {
       const sha = str(source.capture_sha).toLowerCase();
@@ -1243,7 +1244,8 @@ export class Calculations {
       if (!home || !this.#sees(home.bundleId, by))
         return no("NO_SUCH_CONTENT", localize("calculations.declare.no_capture_is_held_here", "no capture is addressed by this sha in this record, or it is not one you may see. Nothing was written."), { capture_sha: sha });
       const extent = source.extent === undefined || source.extent === null ? { kind: "document" } : source.extent;
-      const bad = plain(extent) ? checkContentExtent(extent, this.content.contentContextFor(sha, { searched: false })) : { code: "CONTENT_EXTENT_UNREADABLE" };
+      if (!plain(extent)) return no("NO_SUCH_CONTENT", localize("calculations.declare.the_found_passage_names_no", "the found passage names no part of that capture. Nothing was written."), { capture_sha: sha, extent_code: "CONTENT_EXTENT_UNREADABLE" });
+      const bad = checkContentExtent(extent, this.content.contentContextFor(sha, { searched: false }));
       if (bad) return no("NO_SUCH_CONTENT", localize("calculations.declare.the_found_passage_names_no", "the found passage names no part of that capture. Nothing was written."), { capture_sha: sha, extent_code: bad.code ?? null });
       found = { bundleId: home.bundleId, captureSha: sha, extent };
     } else if (!contentId) return no("NO_SOURCE", "a table names its captured source: the content id of a CSV, a workbook range or a portal export. Nothing was written.");

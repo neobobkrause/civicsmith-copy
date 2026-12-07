@@ -115,8 +115,8 @@ export function foldReason(text) {
   return normAlias(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ");
 }
 
-/** R33–R36: the recipes of application, as data. @type {ReadonlyArray<Readonly<ApplicationRecipe>>} */
-export const APPLICATION_RECIPES = Object.freeze([
+/** R33–R36: the recipes of application, as written. @type {ApplicationRecipe[]} */
+const RECIPES_WRITTEN = [
   { recipe: "outcome_rate_by", inputs: { uses: "a frozen uses table (R32)" },
     terms: { by: "the column to group by: decider, subject, subject_kind, subject_sector, reason_stated, relationships, kind, provision_standard, or when (with period)",
       period: "for by: when, year or month", outcomes: "optional: the outcomes named; any other is counted apart" },
@@ -138,7 +138,9 @@ export const APPLICATION_RECIPES = Object.freeze([
   { recipe: "policy_against_practice", inputs: { practice: "a table, or a calculation answering a table, of the acts measured" },
     terms: { provision: "{standard, portion?}", departure: "the conditions (calc-grammar's select) a departing act meets, as the member defines departure" },
     says: word("calculations.says.measured_rate_departing") },
-].map((r) => Object.freeze(r)));
+];
+/** R33–R36: the recipes of application, as data. @type {ReadonlyArray<Readonly<ApplicationRecipe>>} */
+export const APPLICATION_RECIPES = Object.freeze(RECIPES_WRITTEN.map((r) => Object.freeze(r)));
 /** @type {ReadonlyArray<string>} */
 export const APPLICATION_KINDS = Object.freeze(APPLICATION_RECIPES.map((r) => r.recipe));
 
