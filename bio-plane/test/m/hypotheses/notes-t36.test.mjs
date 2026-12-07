@@ -6,17 +6,24 @@ import assert from "node:assert/strict";
 import { world, ANN, OUTSIDER, BOSS, NOW, INQ } from "./fixture.mjs";
 import { hypothesesOps, NOTE_NUMBERS_TABLE } from "../../../src/hypotheses/index.mjs";
 
+/** @import { NotesPage } from "../../../src/hypotheses/index.mjs" */
+/** @import { World } from "./fixture.mjs" */
+
+/** @param {string} op @param {{[k: string]: string}} [q] */
 const url = (op, q = {}) => { const u = new URL(`https://plane.example/?op=${op}`); for (const [k, v] of Object.entries(q)) u.searchParams.set(k, v); return u; };
 /* A fixed clock, so two worlds that differ only in another member's notes can be compared byte for byte. */
 const still = () => world({ now: () => NOW });
 
 /** Everything Ann can learn from this module: her numbers, every page of her notes, and every answer she can provoke
  *  by naming a number around her own (or any number another member's notes might carry), through the acts and ops. */
+/** @param {World} w @param {unknown[]} numbers @returns {string} */
 function annSees(w, numbers) {
+  /** @type {{numbers: unknown[], pages?: NotesPage[], op?: NotesPage, refusals?: unknown[]}} */
   const seen = { numbers };
-  seen.pages = [w.h.notesOf({ viewer: ANN }), w.h.notesOf({ viewer: ANN, limit: 2 })];
-  for (let p = seen.pages[1]; p.next; ) { p = w.h.notesOf({ viewer: ANN, limit: 2, after: p.next.after }); seen.pages.push(p); }
-  for (const after of [1, 2, 4, 7, 9, 31, 51, 100]) seen.pages.push(w.h.notesOf({ viewer: ANN, after, limit: 3 }));
+  const pages = [w.h.notesOf({ viewer: ANN }), w.h.notesOf({ viewer: ANN, limit: 2 })];
+  seen.pages = pages;
+  for (let p = pages[1]; p?.next; ) { p = w.h.notesOf({ viewer: ANN, limit: 2, after: p.next.after }); pages.push(p); }
+  for (const after of [1, 2, 4, 7, 9, 31, 51, 100]) pages.push(w.h.notesOf({ viewer: ANN, after, limit: 3 }));
   seen.op = hypothesesOps(w.h, url("notes", { viewer: ANN }), {}).notes();
   const probe = [0, 7, 8, 9, 10, 11, 20, 30, 31, 49, 50, 51, 99999, "7", "50"];
   seen.refusals = probe.flatMap((note) => [
@@ -28,8 +35,10 @@ function annSees(w, numbers) {
 }
 
 test("R14 R12 no note's number is drawn from a sequence shared across members: Ann's numbers, every page of her notes and every refusal she can provoke are byte-identical whether or not another member kept, kept and deleted, or keeps notes", () => {
+  /** @param {(w: World) => void} others */
   const run = (others) => {
     const w = still();
+    /** @type {unknown[]} */
     const numbers = [];
     for (let i = 0; i < 3; i++) numbers.push(w.h.noteWrite({ text: `ann ${i}`, by: ANN }).note);
     others(w);
@@ -39,6 +48,7 @@ test("R14 R12 no note's number is drawn from a sequence shared across members: A
   const quiet = run(() => {});
   const busy = run((w) => {
     /* vera's 50 notes, 20 of them deleted; the boss's 7, kept */
+    /** @type {unknown[]} */
     const vera = [];
     for (let i = 0; i < 50; i++) vera.push(w.h.noteWrite({ text: `vera ${i}`, by: OUTSIDER }).note);
     for (const n of vera.slice(10, 30)) assert.equal(w.h.noteDelete({ note: n, by: OUTSIDER }).ok, true);
@@ -54,10 +64,10 @@ test("R14 R12 no note's number is drawn from a sequence shared across members: A
   const veraAfter = busy.w.h.noteWrite({ text: "vera 50", by: OUTSIDER }).note;
   assert.equal(veraAfter, 51, "vera's next number follows vera's own 50, whatever Ann keeps");
   /* each member's note 1 is their own: the same number names a different note for each, and no act crosses */
-  assert.deepEqual([ANN, OUTSIDER, BOSS].map((viewer) => busy.w.h.notesOf({ viewer }).notes.at(-1)).map((n) => [n.note, n.text]),
+  assert.deepEqual([ANN, OUTSIDER, BOSS].map((viewer) => busy.w.h.notesOf({ viewer }).notes.at(-1)).map((n) => [n?.note, n?.text]),
     [[1, "ann 0"], [1, "vera 0"], [1, "boss 0"]]);
   assert.equal(busy.w.h.noteRevise({ note: 1, text: "vera's own first note, revised", by: OUTSIDER }).ok, true);
-  assert.equal(busy.w.h.notesOf({ viewer: ANN }).notes.at(-1).text, "ann 0", "Ann's note 1 untouched by vera's act on hers");
+  assert.equal(busy.w.h.notesOf({ viewer: ANN }).notes.at(-1)?.text, "ann 0", "Ann's note 1 untouched by vera's act on hers");
 });
 
 test("R14 a later note never takes a deleted note's number: the member's own mark, not the largest number held, gives the next one, after a boot and a whole-store purge too; the mark is declared the member's alone, never exported", () => {
@@ -76,7 +86,7 @@ test("R14 a later note never takes a deleted note's number: the member's own mar
   /* the mark is the member's own, holds no text and no other member's count */
   assert.deepEqual(w.rows(`SELECT * FROM ${NOTE_NUMBERS_TABLE}`), [{ member: "ann", last: 6 }]);
   const d = w.record.declaredTables().find((t) => t.module === "hypotheses" && t.name === NOTE_NUMBERS_TABLE);
-  assert.deepEqual([d.sight, d.export, d.purge, d.version_chain, d.derive], ["owner", "never", "exempt", false, "stored"]);
+  assert.deepEqual([d?.sight, d?.export, d?.purge, d?.version_chain, d?.derive], ["owner", "never", "exempt", false, "stored"]);
   /* a whole-store purge clears the notes and keeps the mark (as record-core keeps its id counter, its R23) */
   assert.equal(w.record.purge({}).removed.member_notes, 3);
   assert.equal(w.h.noteWrite({ text: "after purge", by: ANN }).note, 7);
@@ -95,11 +105,13 @@ function sharedSequenceStore() {
   w.st.db.exec(`CREATE TABLE member_note_turns (seq INTEGER PRIMARY KEY AUTOINCREMENT, note_id INTEGER NOT NULL, member TEXT NOT NULL,
                 turned_into TEXT NOT NULL, made_id TEXT NOT NULL, at TEXT NOT NULL)`);
   w.st.db.exec(`CREATE INDEX member_note_turns_of ON member_note_turns (note_id, seq)`);
+  /** @param {string} member @param {string} text @param {string | null} [revised] */
   const put = (member, text, revised = null) => {
     w.st.sql.exec(`INSERT INTO member_notes (member, text, at, revised) VALUES (?,?,?,?)`, member, text, `2026-10-0${1 + (text.length % 5)}T00:00:00.000Z`, revised);
-    return Number(w.rows(`SELECT last_insert_rowid() AS id`)[0].id);
+    return Number(w.rows(`SELECT last_insert_rowid() AS id`)[0]?.["id"]);
   };
-  const turn = (note, member, into, id) => w.st.sql.exec(`INSERT INTO member_note_turns (note_id, member, turned_into, made_id, at) VALUES (?,?,?,?,?)`,
+  /** @param {number} note @param {string} member @param {string} into @param {string} id */
+  const turn =(note, member, into, id) => w.st.sql.exec(`INSERT INTO member_note_turns (note_id, member, turned_into, made_id, at) VALUES (?,?,?,?,?)`,
     note, member, into, id, "2026-10-05T00:00:00.000Z");
   /* interleaved: ann 1, vera 2, ann 3, vera 4 (deleted), vera 5, ann 6 (deleted), ann 7 */
   const n1 = put("ann", "ann first");
@@ -122,6 +134,7 @@ test("R14 a store numbered from a sequence shared across members is renumbered a
   const { w } = sharedSequenceStore();
   assert.ok(w.rows(`SELECT * FROM sqlite_sequence WHERE name = 'member_notes'`).length, "the shared mark, before");
   w.h.migrate();
+  /** @param {string} viewer @returns {[number, string, string, string | null, string[][]][]} */
   const page = (viewer) => w.h.notesOf({ viewer }).notes.map((n) => [n.note, n.text, n.at, n.revised, n.turned.map((t) => [t.into, t.id])]);
   const ann = [
     [3, "ann third", "2026-10-05T00:00:00.000Z", "2026-10-07T00:00:00.000Z", [["observation", "INFO-2026-0002-doc"]]],
@@ -146,8 +159,8 @@ test("R14 a store numbered from a sequence shared across members is renumbered a
   assert.deepEqual([w.h.noteWrite({ text: "ann fourth", by: ANN }).note, w.h.noteWrite({ text: "vera third", by: OUTSIDER }).note], [4, 3]);
   assert.equal(w.h.noteDelete({ note: 2, by: ANN }).ok, true, "a renumbered note is reached by its new number");
   assert.deepEqual(page(ANN).map((n) => n[0]), [4, 3, 1]);
-  assert.deepEqual(w.rows(`SELECT COUNT(*) AS n FROM member_note_turns WHERE member = 'ann'`)[0].n, 1, "its turns went with it");
-  assert.equal(page(OUTSIDER)[1][4].length, 1, "another member's turns untouched");
+  assert.deepEqual(w.rows(`SELECT COUNT(*) AS n FROM member_note_turns WHERE member = 'ann'`)[0]?.["n"], 1, "its turns went with it");
+  assert.equal(page(OUTSIDER)[1]?.[4].length, 1, "another member's turns untouched");
 });
 
 test("R14 R15 the renumbering is one act: a boot that fails part-way leaves the shared-sequence store whole, and the next boot renumbers it; a store with no notes boots as an empty one", () => {
