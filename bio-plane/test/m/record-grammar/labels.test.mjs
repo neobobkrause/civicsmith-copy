@@ -8,11 +8,20 @@ import { LAW_PROPOSAL_STATES, lawProposalState, PROPOSAL_STATES, proposalLabel, 
   contentMintState, isMachineIdentity, SHARED_ACT_CHECKS, NON_MEMBER_AUTHORS, ACTOR_CLASSES }
   from "../../../src/record-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { ProposalState, ProposalStates, ProposalSentences } from "../../../src/record-grammar/labels.mjs" */
+
+/** `v`, which iterating would throw on if missing; a missing one fails here.
+ *  @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { if (v === null || v === undefined) assert.fail("missing"); return v; };
 
 /* A table sentence is compared with its design row, never with a copy of its text (K3810). */
+/** @param {string} subject @param {string} state */
 const row = (subject, state) => word(`record-grammar.proposal.${subject}.${state}`);
 
+/** @type {readonly ProposalState[]} */
 const STATES3 = ["machine_proposed", "member_proposed", "unstated"];
+/** The two states that are no machine's. @type {readonly ProposalState[]} */
+const NOT_MACHINE = ["member_proposed", "unstated"];
 const MACHINES = ["token:member", "class:ai", " Token:x ", "claude", "AGENT", ...NON_MEMBER_AUTHORS, ...ACTOR_CLASSES];
 const MEMBERS = ["alice", "Bob Smith", "admin", "tokens", "plane", "none:independent-sufficiency"];
 const BLANKS = [undefined, null, "", "   ", "\n"];
@@ -29,6 +38,7 @@ test("R38 PROPOSAL_STATES: one frozen table per subject, governing_laws REC-195'
     "plan_option", "communication", "template", "edition_statement", "escalation_reason", "wizard", "law_relation", "translation",
     "case_account", "account_check", "bearing", "status_report"]);
   assert.ok(PROPOSAL_STATES.governing_laws === LAW_PROPOSAL_STATES);
+  /** @type {Set<string>} */
   const said = new Set();
   for (const [subject, t] of Object.entries(PROPOSAL_STATES)) {
     assert.deepEqual(Object.keys(t), STATES3, subject);
@@ -39,6 +49,7 @@ test("R38 PROPOSAL_STATES: one frozen table per subject, governing_laws REC-195'
   assert.equal(said.size, 17 * 3, "no two sentences are the same");
 });
 
+/** @type {ReadonlyArray<keyof ProposalStates>} */
 const SUBJECTS = ["governing_laws", "standard", "comparison", "filing_draft", "theory", "plan_option", "communication", "template",
   "edition_statement", "escalation_reason", "wizard", "law_relation", "translation", "case_account", "account_check", "bearing",
   "status_report"];
@@ -57,6 +68,7 @@ test("R42 PROPOSAL_STATES.template: after communication, frozen, three sentences
 
 /* R43, R44 and R45: each a frozen table of the three states, after the one before it, every sentence saying what the
    proposal is and that it is not the member's or the group's own until a member acts; machine work is a draft. */
+/** @param {keyof ProposalStates} subject @param {string} after */
 function newSubject(subject, after) {
   const keys = Object.keys(PROPOSAL_STATES);
   assert.equal(keys.indexOf(subject), keys.indexOf(after) + 1, `${subject} after ${after}`);
@@ -123,7 +135,7 @@ test("R50 PROPOSAL_STATES.translation: after law_relation (and before R54's two)
   assert.deepEqual(Object.keys(t), STATES3);
   for (const s of STATES3) assert.equal(t[s], row("translation", s), s);
   /* Only the machine's sentence says machine work; no sentence says the wording is adopted or confirmed. */
-  for (const s of ["member_proposed", "unstated"]) assert.doesNotMatch(t[s], /machine/, s);
+  for (const s of NOT_MACHINE) assert.doesNotMatch(t[s], /machine/, s);
   for (const s of STATES3) assert.doesNotMatch(t[s], /\b(is|was) (adopted|confirmed)\b/, s);
   for (const w of [...BLANKS, ...MACHINES, ...MEMBERS]) {
     const state = lawProposalState(w);
@@ -149,12 +161,14 @@ test("R54 PROPOSAL_STATES gains case_account and account_check after translation
   assert.equal(keys.length, 17, "R60's bearing and R61's status_report follow them");
   assert.deepEqual(keys.slice(-5), ["translation", "case_account", "account_check", "bearing", "status_report"]);
   const ca = PROPOSAL_STATES.case_account, ac = PROPOSAL_STATES.account_check;
-  for (const [subject, t] of [["case_account", ca], ["account_check", ac]]) {
+  /** @type {ReadonlyArray<readonly [string, Readonly<ProposalSentences>]>} */
+  const added = [["case_account", ca], ["account_check", ac]];
+  for (const [subject, t] of added) {
     assert.ok(Object.isFrozen(t), subject);
     assert.deepEqual(Object.keys(t), STATES3, subject);
     for (const s of STATES3) assert.equal(t[s], row(subject, s), `${subject} ${s}`);
     /* Only the machine's sentence says machine work. */
-    for (const s of ["member_proposed", "unstated"]) assert.doesNotMatch(t[s], /machine/, `${subject} ${s}`);
+    for (const s of NOT_MACHINE) assert.doesNotMatch(t[s], /machine/, `${subject} ${s}`);
     /* Every state, every identity: the label R38 composes, through this subject's own sentence. */
     for (const w of [...BLANKS, ...MACHINES, ...MEMBERS]) {
       const state = lawProposalState(w);
@@ -183,11 +197,11 @@ test("R54 PROPOSAL_STATES gains case_account and account_check after translation
 });
 
 test("R54 R60 R61 negative control: an unknown subject, near spellings of R54's two new ones included, throws a RangeError naming the seventeen subjects", () => {
-  const msg = (s) => `proposalLabel: '${s}' is not a proposal subject; one of ${SUBJECTS.join(", ")}`;
+  const msg = (/** @type {string} */ s) => `proposalLabel: '${s}' is not a proposal subject; one of ${SUBJECTS.join(", ")}`;
   assert.ok(msg("x").endsWith("translation, case_account, account_check, bearing, status_report"));
   for (const s of ["case_accounts", "Case_account", "caseAccount", "case-account", "account", "account_checks", "Account_check",
     "accountCheck", "account-check", "check", "case", "case_account ", " account_check", "case_account_check"])
-    assert.throws(() => proposalLabel("token:skill", s), (e) => e instanceof RangeError && e.message === msg(s), s);
+    assert.throws(() => proposalLabel("token:skill", s), (/** @type {unknown} */ e) => e instanceof RangeError && e.message === msg(s), s);
   for (const s of [undefined, null, 15, {}, ["case_account"], new String("case_account")])
     assert.throws(() => proposalLabel("alice", s), RangeError, String(s));
   /* Control: the two new subjects themselves answer. */
@@ -198,16 +212,16 @@ test("R38 R42 R44 R45 R49 R50 R54 R60 R61 proposalLabel's RangeError for an unkn
   assert.equal(SUBJECTS.length, 17);
   for (const s of ["templates", "edition", "escalation", "Edition_statement", "escalation_reasons", "wizards", "Wizard", "__proto__",
     "law_relations", "Law_relation", "law", "court_link", "treatment", "translations", "Translation", "draft", "interface_word"])
-    assert.throws(() => proposalLabel("a", s), (e) => e instanceof RangeError
+    assert.throws(() => proposalLabel("a", s), (/** @type {unknown} */ e) => e instanceof RangeError
       && e.message === `proposalLabel: '${s}' is not a proposal subject; one of ${SUBJECTS.join(", ")}`, s);
 });
 
 test("R38 proposalLabel: {by, state, machine_work, says} for every subject and state; an unknown subject throws RangeError", () => {
-  for (const subject of Object.keys(PROPOSAL_STATES)) {
+  for (const [subject, sentences] of Object.entries(PROPOSAL_STATES)) {
     for (const w of [...BLANKS, ...MACHINES, ...MEMBERS]) {
       const l = proposalLabel(w, subject);
       const state = lawProposalState(w);
-      assert.deepEqual(l, { by: w ?? null, state, machine_work: state === "machine_proposed", says: PROPOSAL_STATES[subject][state] });
+      assert.deepEqual(l, { by: w ?? null, state, machine_work: state === "machine_proposed", says: sentences[state] });
     }
   }
   for (const s of ["", "law", "constructor", "toString", undefined, null, 1, {}])
@@ -258,11 +272,12 @@ test("R29 C-33.40's where names every site that raises NO_BASIS: inquiry's actNo
   assert.match(w, /held identifier and grade-D testimony/);
   /* Negative control: it no longer names inquiry's site alone. */
   assert.notEqual(w, "src/inquiry/index.mjs actNoBasis > is-act-no-basis");
-  for (const f of w.match(/src\/[\w/.-]+\.mjs/g)) assert.ok(existsSync(new URL(`../../../${f}`, import.meta.url)), f);
+  for (const f of present(w.match(/src\/[\w/.-]+\.mjs/g))) assert.ok(existsSync(new URL(`../../../${f}`, import.meta.url)), f);
 });
 
 /* T43 (N857, K2643): C-33.40's where names all five sites that raise NO_BASIS, money's and lines' beside the three T42
    named. As above, it reads the where and the files it names, never their code (P4). */
+/** @type {ReadonlyArray<readonly [string, string, RegExp]>} */
 const NO_BASIS_SITES = [
   ["src/inquiry/index.mjs", "actNoBasis", /basis-versions/],
   ["src/progressions/checks.mjs", "refusal", /first declaration and revision of a declared flow/],
@@ -271,8 +286,8 @@ const NO_BASIS_SITES = [
   ["src/lines/index.mjs", "noBasis", /recordLine/],
 ];
 const SITE_RE = /src\/[\w/.-]+\.mjs [A-Za-z]+\b/g;
-const sitesOf = (w) => (w.match(SITE_RE) || []).filter((s) => !s.startsWith("src/progressions/index.mjs"));
-const namesAllFive = (w) => NO_BASIS_SITES.every(([file, helper, acts]) => sitesOf(w).includes(`${file} ${helper}`) && acts.test(w));
+const sitesOf = (/** @type {string} */ w) => (w.match(SITE_RE) || []).filter((s) => !s.startsWith("src/progressions/index.mjs"));
+const namesAllFive = (/** @type {string} */ w) => NO_BASIS_SITES.every(([file, helper, acts]) => sitesOf(w).includes(`${file} ${helper}`) && acts.test(w));
 test("R29 C-33.40's where names all five NO_BASIS sites: inquiry's actNoBasis, progressions' refusal, entities' actShapeRefusal, money's refusal (setFundType), lines' noBasis (recordLine); each file exists", () => {
   const w = SHARED_ACT_CHECKS.NO_BASIS.where;
   assert.ok(namesAllFive(w), w);
@@ -296,7 +311,7 @@ test("R29 C-33.41's where names entities' and progressions' sites, not store.mjs
   assert.match(w, /revision of a declared flow/);
   assert.match(w, /exception document/);
   assert.doesNotMatch(w, /store\.mjs|actNoCitation/);
-  for (const f of w.match(/src\/[\w/.-]+\.mjs/g)) assert.ok(existsSync(new URL(`../../../${f}`, import.meta.url)), f);
+  for (const f of present(w.match(/src\/[\w/.-]+\.mjs/g))) assert.ok(existsSync(new URL(`../../../${f}`, import.meta.url)), f);
 });
 
 /* The fifteen tables as they stood before R60, every sentence, as one digest over their canonical JSON (taken at T46's
@@ -315,7 +330,7 @@ test("R60 PROPOSAL_STATES gains bearing after account_check, frozen with the thr
     assert.doesNotMatch(t[s], /\bis the team's reading\b/, s);
   }
   /* Only the machine's sentence says machine work. */
-  for (const s of ["member_proposed", "unstated"]) assert.doesNotMatch(t[s], /machine/, s);
+  for (const s of NOT_MACHINE) assert.doesNotMatch(t[s], /machine/, s);
   for (const w of [...BLANKS, ...MACHINES, ...MEMBERS]) {
     const state = lawProposalState(w);
     assert.deepEqual(proposalLabel(w, "bearing"), { by: w ?? null, state, machine_work: state === "machine_proposed", says: t[state] },
@@ -332,9 +347,9 @@ test("R60 PROPOSAL_STATES gains bearing after account_check, frozen with the thr
 });
 
 test("R60 R61 negative control: near spellings of bearing throw a RangeError naming the seventeen subjects; bearing itself answers", () => {
-  const msg = (s) => `proposalLabel: '${s}' is not a proposal subject; one of ${SUBJECTS.join(", ")}`;
+  const msg = (/** @type {string} */ s) => `proposalLabel: '${s}' is not a proposal subject; one of ${SUBJECTS.join(", ")}`;
   for (const s of ["bearings", "Bearing", "BEARING", "bearing ", " bearing", "reply_bearing", "bearing_layout", "layout", "reply"])
-    assert.throws(() => proposalLabel("token:skill", s), (e) => e instanceof RangeError && e.message === msg(s), s);
+    assert.throws(() => proposalLabel("token:skill", s), (/** @type {unknown} */ e) => e instanceof RangeError && e.message === msg(s), s);
   assert.throws(() => proposalLabel("alice", new String("bearing")), RangeError);
   assert.doesNotThrow(() => proposalLabel("alice", "bearing"));
 });
@@ -357,7 +372,7 @@ test("R61 PROPOSAL_STATES gains status_report after bearing, last, frozen with t
     assert.doesNotMatch(t[s], /\b(is|was) published\b|\bis the report kept\b/, s);
   }
   /* Only the machine's sentence says machine work or names the assistant. */
-  for (const s of ["member_proposed", "unstated"]) assert.doesNotMatch(t[s], /machine|assistant/, s);
+  for (const s of NOT_MACHINE) assert.doesNotMatch(t[s], /machine|assistant/, s);
   /* Every state, every identity: the label R38 composes, through this subject's own sentence. */
   for (const w of [...BLANKS, ...MACHINES, ...MEMBERS]) {
     const state = lawProposalState(w);
@@ -379,11 +394,11 @@ test("R61 PROPOSAL_STATES gains status_report after bearing, last, frozen with t
 });
 
 test("R61 negative control: near spellings of status_report throw a RangeError naming the seventeen subjects, in order; status_report itself answers", () => {
-  const msg = (s) => `proposalLabel: '${s}' is not a proposal subject; one of ${SUBJECTS.join(", ")}`;
+  const msg = (/** @type {string} */ s) => `proposalLabel: '${s}' is not a proposal subject; one of ${SUBJECTS.join(", ")}`;
   assert.ok(msg("x").endsWith("account_check, bearing, status_report"));
   for (const s of ["status_reports", "Status_report", "STATUS_REPORT", "statusReport", "status-report", "status report", "status",
     "report", "status_report ", " status_report", "plan_status_report", "status_report_draft"])
-    assert.throws(() => proposalLabel("token:assistant", s), (e) => e instanceof RangeError && e.message === msg(s), s);
+    assert.throws(() => proposalLabel("token:assistant", s), (/** @type {unknown} */ e) => e instanceof RangeError && e.message === msg(s), s);
   for (const s of [new String("status_report"), ["status_report"], { toString: () => "status_report" }])
     assert.throws(() => proposalLabel("alice", s), RangeError, String(s));
   /* Control: the subject itself answers, for a machine and for a member. */

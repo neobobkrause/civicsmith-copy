@@ -62,6 +62,144 @@ import { word, localize } from "../setup-words/index.mjs";
 import { partitionOfDoc, loggedChanges } from "./partition.mjs";
 import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlock, setSection, appendSessionLog,
          spliceBasisGround, blockEntries, fmSafe, rand } from "./text.mjs";
+/** @import { RecordCore, SqlHandle, InlineFile, BlobFile } from "../record-core/index.mjs" */
+/** @import { StepContext, PromoteAnswer, FactAnswer, StepRefusal } from "../promotion/index.mjs" */
+/** @import { ListenerRefused } from "../member-roster/index.mjs" */
+/** @import { Content } from "../content/index.mjs" */
+/** @import { Connections } from "../connections/index.mjs" */
+/** @import { Entities, EntitiesStorage, SqlHandle as EntitiesSql } from "../entities/index.mjs" */
+/** @import { Retrieval } from "../retrieval/index.mjs" */
+/** @import { LegEarning, ProvenanceDep } from "../leg-earning/index.mjs" */
+/** @import { Standards } from "../standards/index.mjs" */
+/** @import { Duties } from "../duties/index.mjs" */
+/** @import { Calculations } from "../calculations/index.mjs" */
+/** @import { Capture } from "../capture/index.mjs" */
+/** @import { BiasService } from "../bias/index.mjs" */
+/** @import { FrontMap, FrontValue, Finding } from "../record-grammar/frontmatter.mjs" */
+/** @import { BundleGrammar, BundleContext } from "../record-grammar/bundle.mjs" */
+/** @import { DocPartition, LoggedChange, StrengthPair } from "./partition.mjs" */
+/** @import { InquiryCheckRow } from "./checks.mjs" */
+
+/**
+ * The host an inquiry is reached on (K61): a Durable Object's state, whose storage holds the SQL handle, in the shape
+ * every module this one builds on the same host reads.
+ * @typedef {{ storage: EntitiesStorage }} InquiryHost
+ */
+/**
+ * What this module asks of promotion: a promotion (R12's acts), a fact a later module provides (N56, promotion R40),
+ * and the registration of its step (R11, R12; promotion R39).
+ * @typedef {Object} InquiryPromotion
+ * @property {(pkg: unknown) => PromoteAnswer} promote
+ * @property {(name: unknown, ...args: unknown[]) => FactAnswer} fact
+ * @property {(module: unknown, step?: { check?: ((c: StepContext) => unknown) | null, project?: ((c: StepContext) => unknown) | null }) => unknown} registerStep
+ */
+/**
+ * What `inquiryOf` is handed on its first call (K61): each module it uses, else that module's factory on the same host.
+ * `provenance` and `duties` are handed on to leg-earning unread; `view` answers the active jurisdiction view; `now` is
+ * the module's clock, an ISO instant at second precision.
+ * @typedef {Object} InquiryDeps
+ * @property {EntitiesStorage} [storage]
+ * @property {RecordCore} [record]
+ * @property {Membership} [membership]
+ * @property {InquiryPromotion} [promotion]
+ * @property {Content} [content]
+ * @property {Connections | null} [connections]
+ * @property {Entities | null} [entities]
+ * @property {Retrieval | null} [retrieval]
+ * @property {ProvenanceDep | null} [provenance]
+ * @property {Standards | null} [standards]
+ * @property {Duties | null} [duties]
+ * @property {LegEarning | null} [legEarning]
+ * @property {InquiryCalculations | null} [calculations]
+ * @property {Capture | null} [capture]
+ * @property {BiasService | null} [bias]
+ * @property {(() => unknown) | null} [view]
+ * @property {() => string} [now]
+ */
+/** R11 (calculations R31): what the leg check asks calculations' status read. @typedef {{ calcId: string, viewer: unknown }} CalcStatusAsk */
+/**
+ * R11: the calculations an instance asks (calculations' module, or any object): its synchronous status read
+ * `calcStatusOf`, where it has one, whose answer is taken only as `{held, visible, accepted}`, each a boolean; an object
+ * offering no such read, or another answer, reads as not determined.
+ * @typedef {Calculations | { calcStatusOf?: (ask: CalcStatusAsk) => unknown, readonly [member: string]: unknown }} InquiryCalculations
+ */
+/**
+ * What the class is built from: `InquiryDeps` with the five modules every instance holds, and its host.
+ * @typedef {Object} InquiryParts
+ * @property {EntitiesStorage} storage
+ * @property {RecordCore} record
+ * @property {Membership} membership
+ * @property {InquiryPromotion} promotion
+ * @property {Content} content
+ * @property {Connections | null} [connections]
+ * @property {Entities | null} [entities]
+ * @property {Retrieval | null} [retrieval]
+ * @property {ProvenanceDep | null} [provenance]
+ * @property {Standards | null} [standards]
+ * @property {Duties | null} [duties]
+ * @property {LegEarning | null} [legEarning]
+ * @property {InquiryCalculations | null} [calculations]
+ * @property {Capture | null} [capture]
+ * @property {BiasService | null} [bias]
+ * @property {InquiryHost} host
+ * @property {(() => unknown) | null} [view]
+ * @property {() => string} [now]
+ */
+/**
+ * An act's refusal: `ok` false, its code, and the fields that refusal names (what it refused and why), with its
+ * catalogue row's check and translation where the code has one (DEC-49).
+ * `offenders` are the members a refusal names: ids (NOT_INQUIRIES, PROJECTS_UNDETERMINED), or entries naming each with
+ * what it carries (`{id, from}`, `{id, citedBy}`, `{id, projects, truncated?}`, or leg-earning's resting legs);
+ * `findings` the findings a refusal carries, each with its check; `orphans` the legs a division apportioned to no child.
+ * @typedef {{ ok: false, reason: string, code?: string, check?: string, translation?: string, key?: string, detail?: string,
+ *   offenders?: Offender[], findings?: ActFinding[], orphans?: Orphan[], [field: string]: unknown }} OwnRefusal
+ */
+/** A member a refusal names: its id, or an entry naming it with what it carries, read member by member. @typedef {string | OffenderEntry} Offender */
+/** R11: a finding of the basis check as a refusal carries it: its check and what it says, with its code, translation and repairs where it has them. @typedef {{ check: string, detail: string, code?: string, translation?: string | undefined, repairs?: string[] }} BasisFinding */
+/** An offender's entry, read member by member. @typedef {{ readonly [member: string]: unknown }} OffenderEntry */
+/** A finding a refusal carries: its check, and the members its check states. @typedef {{ readonly check: string, readonly [member: string]: unknown }} ActFinding */
+/** R23: a leg a division apportioned to no child: its ordinal, target and role as the document states them. @typedef {{ ord: number, target: FrontValue, role: FrontValue }} Orphan */
+/** An act's refusal: its own, or a promotion's it passes on as promotion answered it (a step's refusal among them). @typedef {OwnRefusal | StepRefusal} ActRefusal */
+/** A refusal or an act's answer, read by `withRow` for its code. @typedef {{ ok?: unknown, reason?: unknown, check?: unknown }} Coded */
+/** A row a refusal code has: its check id and canned translation, and its words' key where it has one. @typedef {{ check: string, translation: string, key?: string }} CodedRow */
+/** A row of the module's own tables, as SQLite hands it back. @typedef {{ [key: string]: unknown }} OwnRow */
+/**
+ * R54: a row of `inquiry_dated_waits`, with its inquiry's state where the read joins it.
+ * @typedef {Object} DatedWaitRow
+ * @property {number} wait_id
+ * @property {string} bundle_id
+ * @property {number | null} idx
+ * @property {string} text
+ * @property {string} description
+ * @property {string} date
+ * @property {string | null} set_by
+ * @property {string} set_at
+ * @property {string | null} set_in
+ * @property {string | null} ended
+ * @property {string | null} looked_by
+ * @property {string | null} looked_at
+ * @property {string | null} look_note
+ * @property {string | null} marked_day
+ * @property {string} current_state
+ */
+/** R55: a dated wait's state, to its setter. @typedef {"ended" | "looked" | "undetermined" | "due" | "waiting"} WaitState */
+/** R55: a dated wait's state, on its question. @typedef {"ended" | "undetermined" | "due" | "waiting"} QuestionWaitState */
+/** R58: one set-aside or restore recorded with a question (capture R84). @typedef {{ document: unknown, act: unknown, reason: unknown, by: unknown, at: unknown }} DocumentAct */
+/** R58: one document a question waits on. @typedef {{ document: unknown, by: unknown, reason: unknown, at: unknown }} DocumentWaitEntry */
+/**
+ * R58: one question's wait on the documents set aside with it, and its history.
+ * @typedef {Object} DocumentWait
+ * @property {string} question
+ * @property {string} inquiry_state
+ * @property {"undetermined" | "ended" | "waiting" | "none"} state
+ * @property {DocumentWaitEntry[] | null} waits
+ * @property {DocumentAct[] | null} history
+ * @property {string} [why]
+ */
+/**
+ * R60 (H38): the projects a read of a question answers to its viewer (leg-earning R14), or why they are undetermined.
+ * @typedef {{ projects: unknown, projects_truncated?: true } | { projects: null, projects_undetermined: string }} ProjectsField
+ */
 
 export { INQUIRY_SCHEMA, INQUIRY_TABLES, INQUIRY_DECLARATIONS, BUNDLE_FACTS, LEGS_RELATION, SUBJECT_COLUMN, moveBundleFacts, moveSubjectEntity }
   from "./schema.mjs";
@@ -73,30 +211,38 @@ export { CONTRADICTION_COORDINATES, PLURALITY_DIFFERENCES, DISSOLVED_BY, NORM_CA
 
 /** R20, R27, R9: a reason's bound (the edge-reason bound, K57: each module holds its own copy) and the longer bound on a
  *  division's or a grouping's reason and a child's question, which are accounts rather than labels. */
+/** @type {number} */
 export const EDGE_REASON_MAX = 160;
+/** @type {number} */
 export const RELEASE_ACK_MAX = 500;
 /** R13–R17, R39's read (T33-45; K617, K1505): the earned registry's names moved to `leg-earning` (its R1–R7), re-exported
  *  here as the same bindings for importers not yet re-pointed (plan Rules (9) item 4); this module holds no copy. */
 export { legCapped, LEG_BACKFILL_MAX, EARNED_TARGETS_MAX, PROJECTS_DRAWING_MAX, AUTHORED_ROUTE_BASES }
   from "../leg-earning/index.mjs";
 /** R41, R18 (N183): the most legs, stale rows past a notice's bound, or exclusions one statement reads. */
+/** @type {number} */
 export const STALE_PAGE = 500;
 /** R44 (N149): the longest member-browser agent recorded; a longer or unprintable stamp is not an agent to present. */
+/** @type {number} */
 export const MEMBER_AGENT_MAX = 512;
+/** @param {unknown} v @returns {string | null} */
 const agentOf = (v) => {
   const t = typeof v === "string" ? v.trim() : "";
   return t && t.length <= MEMBER_AGENT_MAX && !/[\u0000-\u001f\u007f]/.test(t) ? t : null;
 };
 /** R54, R55: the states that end every wait on an inquiry (nothing is awaited on a question no longer worked). */
+/** @type {readonly string[]} */
 export const WAIT_ENDING_STATES = Object.freeze(["concluded", "divided", "dismissed"]);
 /** R58: the most questions one call reads the document waits of (a question's screen asks one, its project's list
  *  that list's ids), the page of capture R84 read per statement, and the most pages read for one question. */
+/** @type {number} */
 export const DOCUMENT_WAITS_MAX = 200;
 const HELD_ACTS_PAGE = 1000;
 const HELD_ACTS_PAGES_MAX = 50;
 /** R56: the longest note a look carries. */
+/** @type {number} */
 export const LOOK_NOTE_MAX = 500;
-/** R55: a member's own stamp, as the control plane writes it. */
+/** R55: a member's own stamp, as the control plane writes it. @param {unknown} m @returns {string | null} */
 const memberStamp = (m) => {
   const t = typeof m === "string" ? m.trim() : "";
   if (!t) return null;
@@ -104,6 +250,7 @@ const memberStamp = (m) => {
   return x ? `member:${x[1]}` : t.includes(":") ? null : `member:${t}`;
 };
 /** R54: who set a wait, as a member's own stamp; any other author (a machine) is kept as written. */
+/** @param {unknown} author @returns {string | null} */
 const setterOf = (author) => { const t = typeof author === "string" ? author.trim() : ""; return t ? (memberStamp(t) ?? t) : null; };
 
 /** R20 (N285): the two dispositions, `progressions`' one list (its R35), re-exported for `affordances` (K78 (3)); this
@@ -115,6 +262,7 @@ export { DISPOSITIONS };
  *  is retired, its number never reused (a different condition, T40-5). The translation is `words.json`'s
  *  `question.refused.drawnon`, read by key (`QUESTION_WORDS`); it names no project, which travel in the refusal as data.
  *  It awaits T41's stamp. */
+/** @type {Readonly<{ DRAWN_ON_BY_A_PROJECT: Readonly<InquiryCheckRow & { key: string }> }>} */
 export const INQUIRY_DISPOSE_CHECKS = {
   DRAWN_ON_BY_A_PROJECT: {
     check: 'C-106.2',
@@ -124,28 +272,35 @@ export const INQUIRY_DISPOSE_CHECKS = {
   },
 };
 
-const safeJson = (s) => { try { return s == null ? null : JSON.parse(s); } catch { return null; } };
+/** A JSON column of the module's own tables, read back (R2); null when absent or unreadable. @param {unknown} s @returns {unknown} */
+const safeJson = (s) => { try { return s == null ? null : JSON.parse(String(s)); } catch { return null; } };
 /** R4, R12 (N522): a leg's target that is an imported finding reference (`inquiry-grammar` R11), another group's finding
  *  rather than a bundle of this record: never in `references[]`, no content row, projected as spelled. */
+/** @param {unknown} t @returns {boolean} */
 const isImportedRef = (t) => typeof t === "string" && parseImportedFindingRef(t) !== null;
 /** R4 (T34-29; inquiry-grammar R17): a derived connection's id, 64 lowercase hex (`connection-grammar.derivedId`), the
  *  form inquiry-grammar's arm judges; whether it matches its derivation is that arm's, whether it re-derives hypotheses'. */
 const DERIVED_ID_RE = /^[0-9a-f]{64}$/;
 /** R4 (T33-45, T34-29; inquiry-grammar R11, R14, R15, R17): a target that is never a `references[]` entry: an imported
  *  finding, a calculation (a row, not a bundle), a duty occurrence or a derived connection. */
+/** @param {unknown} t @returns {boolean} */
 const unreferenced = (t) => isImportedRef(t) || (typeof t === "string"
   && (CALCULATION_REF_RE.test(t) || parseOccurrenceRef(t) !== null || DERIVED_ID_RE.test(t)));
 
 /** The catalogue row a refusal code has, if any: its check id and canned translation travel with it (DEC-49). */
+/** @type {ReadonlyArray<{ readonly [key: string]: CodedRow }>} */
 const ROW_FAMILIES = [INQUIRY_ROWS, SHARED_ACT_CHECKS, INQUIRY_DISPOSE_CHECKS, INQUIRY_CONTRADICTION_CHECKS,
                       INQUIRY_SURFACE_CHECKS, INQUIRY_BIAS_CHECKS, INQUIRY_PASSAGE_CHECKS];
+/** @template {Coded | null | undefined} T @param {T} answer @returns {T} */
 function withRow(answer) {
   if (!answer || answer.ok !== false || typeof answer.reason !== "string" || answer.check) return answer;
-  const row = ROW_FAMILIES.map((f) => f && f[answer.reason]).find((r) => r && r.check);
+  const reason = answer.reason;
+  const row = ROW_FAMILIES.map((f) => f && f[reason]).find((r) => r && r.check);
   return row ? { ...answer, check: row.check, translation: row.translation, ...(row.key ? { key: row.key } : {}) } : answer;
 }
 
 /** R16: the superseded-by column read back as a list; ONE parser, so no caller splits the string itself. */
+/** @param {{ inquiry_superseded_by?: unknown } | null | undefined} row @returns {string[]} */
 export function supersededByOf(row) {
   const v = row && typeof row.inquiry_superseded_by === "string" ? row.inquiry_superseded_by : "";
   return v ? v.split(",").filter((x) => x !== "") : [];
@@ -153,6 +308,12 @@ export function supersededByOf(row) {
 
 /** R45 (D-484 / C-33.40, N186): the one site at which the plane says a thing the record would stand behind rests on
  *  nothing; `basis-versions` answers through it too. `extra` adds the caller's fields and never replaces these. */
+/**
+ * The refusal, with the caller's `extra` fields (an object's own, any other value adding none) beside its own.
+ * @typedef {{ ok: false, reason: "NO_BASIS", code: "NO_BASIS", check: string, translation: string, detail: unknown,
+ *   readonly [field: string]: unknown }} NoBasisRefusal
+ */
+/** @param {unknown} [detail] @param {unknown} [extra] the caller's fields, beside these @returns {NoBasisRefusal} */
 export function actNoBasis(detail, extra = {}) {
   /* DEC-49 REGION is-act-no-basis */
   const row = SHARED_ACT_CHECKS.NO_BASIS;
@@ -166,14 +327,33 @@ export function actNoBasis(detail, extra = {}) {
  *  `basis[i]`, or a caller's own label: `basis-versions` R48 and `case-disclosures` R31 answer through it). `inForce` is
  *  what `bias.statementInForce` answered (`false`, or `null` for undetermined); `scope` the lens asked. Pure; never
  *  throws. */
+/**
+ * @typedef {Object} BiasNotInForceArgs
+ * @property {unknown} [statement]
+ * @property {unknown} [where]
+ * @property {boolean | null} [inForce]
+ * @property {unknown} [scope]
+ */
+/**
+ * @typedef {Object} BiasNotInForce
+ * @property {string} check
+ * @property {"BIAS_APPLICATION_NOT_IN_FORCE"} code
+ * @property {string} translation
+ * @property {string | null} statement
+ * @property {string | null} where
+ * @property {false | null} in_force
+ * @property {string} detail
+ */
+/** @param {BiasNotInForceArgs | null} [args] @returns {BiasNotInForce} */
 export function biasNotInForce(args = {}) {
   const { statement = null, where = null, inForce = false, scope = null } = args && typeof args === "object" ? args : {};
   /* DEC-49 REGION is-bias-application-in-force */
   const row = INQUIRY_BIAS_CHECKS.BIAS_APPLICATION_NOT_IN_FORCE;
   const id = typeof statement === "string" ? statement : null;
   const at = typeof where === "string" && where ? where : null;
-  const lens = scope && typeof scope === "object" && scope.type === "project" && typeof scope.id === "string" && scope.id
-    ? word("inquiry.text.lens_force", { id: scope.id }) : word("inquiry.text.group_lens_force");
+  const sc = isObj(scope) ? scope : null;
+  const lens = sc && sc.type === "project" && typeof sc.id === "string" && sc.id
+    ? word("inquiry.text.lens_force", { id: sc.id }) : word("inquiry.text.group_lens_force");
   return { check: row.check, code: "BIAS_APPLICATION_NOT_IN_FORCE", translation: row.translation,
            statement: id, where: at, in_force: inForce === null ? null : false,
            detail: localize("inquiry.index.v1_names_the_bias_statement", "{v1} names the bias statement {v2}, {v3}", { v1: String(at ?? "a bias application"), v2: String(id === null ? "(none)" : `'${fmSafe(id)}'`), v3: String(inForce === null
@@ -186,6 +366,12 @@ export function biasNotInForce(args = {}) {
  *  `onMachinePassage` threw or answered neither null nor a refusal, so whether each leg may stand as the member's own is
  *  not known and the act is refused (fail closed). `basis-versions` R49 answers through it. `extra` adds the caller's
  *  fields and never replaces these. Pure; never throws. */
+/**
+ * The refusal, with the caller's `extra` fields (an object's own, any other value adding none) beside its own.
+ * @typedef {{ ok: false, reason: "MACHINE_PASSAGE_UNCHECKED", code: "MACHINE_PASSAGE_UNCHECKED", check: string,
+ *   translation: string, detail: string, readonly [field: string]: unknown }} MachinePassageUnchecked
+ */
+/** @param {unknown} [detail] @param {unknown} [extra] the caller's fields, beside these @returns {MachinePassageUnchecked} */
 export function machinePassageUnchecked(detail, extra = {}) {
   /* DEC-49 REGION is-machine-passage-checked */
   const row = INQUIRY_PASSAGE_CHECKS.MACHINE_PASSAGE_UNCHECKED;
@@ -203,8 +389,14 @@ export function machinePassageUnchecked(detail, extra = {}) {
  *  `from: "divided"`; `detail` is the caller's, saying to work on the child that carries the part meant. `extra` adds the
  *  caller's fields and never replaces these. The code has no catalogue row, so no check or translation travels with it.
  *  Pure; never throws. */
+/**
+ * The refusal, with the caller's `extra` fields (a non-list object's own, any other value adding none) beside its own.
+ * @typedef {{ ok: false, reason: "DIVIDED_CANNOT_RESTRUCTURE", code: "DIVIDED_CANNOT_RESTRUCTURE", target: string | null,
+ *   from: "divided", detail: string, readonly [field: string]: unknown }} DividedCannotRestructure
+ */
+/** @param {unknown} [detail] @param {unknown} [extra] the caller's fields, beside these @returns {DividedCannotRestructure} */
 export function dividedCannotRestructure(detail, extra = {}) {
-  const x = extra && typeof extra === "object" && !Array.isArray(extra) ? extra : {};
+  const x = isObj(extra) && !Array.isArray(extra) ? extra : {};
   /* DEC-49 REGION is-divided-closed */
   return { ...x, ok: false, reason: "DIVIDED_CANNOT_RESTRUCTURE", code: "DIVIDED_CANNOT_RESTRUCTURE",
            target: typeof x.target === "string" && x.target ? x.target : null, from: "divided",
@@ -215,13 +407,17 @@ export function dividedCannotRestructure(detail, extra = {}) {
 
 /* R62: the fields of a leg that name the passage it cites (its target, its content row, the capture its part was made
    against, and its part), each as the leg states it; what the machine-passage read is asked about. */
+/** @typedef {{ ord: number, target: unknown } & { [key: string]: unknown }} Passage */
+/** @param {{ [key: string]: unknown }} leg @param {number} ord @returns {Passage} */
 const passageOf = (leg, ord) => {
+  /** @type {Passage} */
   const out = { ord, target: typeof leg.target === "string" ? leg.target.trim() : leg.target };
   for (const k of Object.keys(leg).sort())
     if ((k === "content_id" || k === "extent_capture" || k.startsWith("extent_")) && leg[k] !== undefined && leg[k] !== null)
       out[k] = leg[k];
   return out;
 };
+/** @param {Passage} p @returns {string} */
 const passageKey = (p) => { const { ord, ...rest } = p; return JSON.stringify(rest); };
 
 /* ------------------------------------------------------------------ R59: a person in no public role (D13) */
@@ -229,14 +425,18 @@ const passageKey = (p) => { const { ord, ...rest } = p; return JSON.stringify(re
 /** R59 (K2479, K2480): the line kinds and the far end's kind that make a person's role public: an office the entity
  *  holds, is responsible for or acts (speaks) for; a government body it belongs to. Read from `lines` (its R17 read
  *  contract) and the far end's kind and sector from `entities`. */
+/** @type {Readonly<{ office: readonly string[], government_body: readonly string[] }>} */
 export const PUBLIC_ROLE_LINES = Object.freeze({ office: Object.freeze(["holds", "responsible_for", "acts_for"]),
                                                  government_body: Object.freeze(["belongs_to", "seat_on"]) });
 /** R59: the most words of a question read as a name's run, the longest run, and the cap on persons named. */
+/** @type {number} */
 export const PERSON_TEXT_WORDS_MAX = 120;
+/** @type {number} */
 export const PERSON_NAME_WORDS_MAX = 8;
 const ENTITY_ID_IN_TEXT = /\bENT-\d{4}-\d{4,}\b/g;
 /* A name's fold for matching inside a question: lower-cased, every run of characters that is no letter or digit one
    space, trimmed (so a name matches as whole words). */
+/** @param {unknown} t @returns {string} */
 const wordsFold = (t) => (typeof t === "string" ? t.toLowerCase().normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, " ").trim() : "");
 
 /** R59 (D13): the persons in no public role that `text` names, over `entities`, the facts a caller read from the record
@@ -244,17 +444,21 @@ const wordsFold = (t) => (typeof t === "string" ? t.toLowerCase().normalize("NFC
  *  `true`, and that is `named` (the caller found it named: a question's subject, or matched by alias), or whose id or
  *  label or an alias occurs in `text` as whole words. Answers `[{entity_id, label}]`, by id, each once. Pure; never
  *  throws. */
+/** @typedef {{ entity_id: string, label: string | null }} NamedPerson */
+/** @typedef {{ text?: unknown, entities?: unknown, viewer?: unknown }} PersonArgs */
+/** @param {PersonArgs | null} [args] @returns {NamedPerson[]} */
 export function personsInNoPublicRole(args = {}) {
   try {
-    const { text = "", entities = [] } = args && typeof args === "object" ? args : {};
+    const { text = "", entities = [] } = isObj(args) ? args : {};
     const hay = ` ${wordsFold(text)} `;
     const raw = typeof text === "string" ? text : "";
-    const out = new Map();
-    for (const e of Array.isArray(entities) ? entities : []) {
-      if (!e || typeof e !== "object" || e.kind !== "person" || e.public_role === true) continue;
+    /** @type {Map<string, NamedPerson>} */
+    const out = new Map([]);
+    for (const e of isList(entities) ? entities : []) {
+      if (!isObj(e) || e.kind !== "person" || e.public_role === true) continue;
       const id = typeof e.entity_id === "string" ? e.entity_id : "";
       if (!id) continue;
-      const names = [e.label, ...(Array.isArray(e.aliases) ? e.aliases : [])].map(wordsFold).filter(Boolean);
+      const names = [e.label, ...(isList(e.aliases) ? e.aliases : [])].map(wordsFold).filter(Boolean);
       const named = e.named === true || raw.includes(id) || names.some((n) => hay.includes(` ${n} `));
       if (named && !out.has(id)) out.set(id, { entity_id: id, label: typeof e.label === "string" ? e.label : null });
     }
@@ -266,17 +470,43 @@ export function personsInNoPublicRole(args = {}) {
  *  export: null when `text` (over `entities`, as `personsInNoPublicRole`) names no person in no public role; else the
  *  warning `{code: "PERSON_IN_NO_PUBLIC_ROLE", key, translation, persons}`, never an error. `viewer` is the member the
  *  warning is for, carried as the caller's (the facts are the caller's read). Pure; never throws. */
+/**
+ * @typedef {Object} PersonWarning
+ * @property {"PERSON_IN_NO_PUBLIC_ROLE"} code
+ * @property {string} key
+ * @property {string} translation
+ * @property {NamedPerson[]} persons
+ * @property {string} [viewer]
+ */
+/** @param {PersonArgs | null} [args] @returns {PersonWarning | null} */
 export function personWarning(args = {}) {
-  const { text = "", entities = [], viewer = null } = args && typeof args === "object" ? args : {};
+  const { text = "", entities = [], viewer = null } = isObj(args) ? args : {};
   const persons = personsInNoPublicRole({ text, entities });
   if (!persons.length) return null;
   const row = INQUIRY_WARNINGS.PERSON_IN_NO_PUBLIC_ROLE;
-  return { code: "PERSON_IN_NO_PUBLIC_ROLE", key: row.key, translation: row.translation, persons,
-           ...(typeof viewer === "string" && viewer ? { viewer } : {}) };
+  /** @type {PersonWarning} */
+  const warning = { code: "PERSON_IN_NO_PUBLIC_ROLE", key: row.key, translation: row.translation, persons };
+  if (typeof viewer === "string" && viewer) warning.viewer = viewer;   /* no viewer named: no member at all */
+  return warning;
 }
 
 /* The files of a bundle other than bundle.md, carried unchanged into its next promotion. */
+/** @typedef {{ path: unknown, text?: unknown, blobSha?: unknown, bytes: unknown, sha256: unknown }} CarriedFile */
+/**
+ * R12, R29: one leg's referent as the projection reports it: the leg, its content row, the extent's kind, whether the row
+ * was minted or carried, and what was undetermined; content's `projectStandings` then writes its standing onto it.
+ * @typedef {{ ord: number, target: string, content_id: string, extent_kind: unknown, minted: boolean, carried: boolean,
+ *   undetermined?: unknown, stale?: unknown, says?: unknown, mint?: unknown, minted_by?: unknown }} ProjectedReferent
+ */
+/**
+ * R12: one leg as the projection hands it to leg-earning's write of `inquiry_basis`, each member as the document states it.
+ * @typedef {{ ord: number, target: string, role: FrontValue | undefined, grade: FrontValue | undefined,
+ *   grade_axis: FrontValue | undefined, grade_source: FrontValue | undefined, note: FrontValue | undefined,
+ *   at: FrontValue | undefined, ground: FrontValue | undefined, content_id: string | null }} ProjectedLeg
+ */
+/** @param {SqlHandle} sql @param {unknown} bundleId @returns {CarriedFile[]} */
 function carriedFiles(sql, bundleId) {
+  /** @type {CarriedFile[]} */
   const carried = [];
   for (const r of sql.exec(
     `SELECT path, content, blob_sha, sha256, bytes FROM files WHERE bundle_id=? AND path<>'bundle.md'`, bundleId))
@@ -285,6 +515,7 @@ function carriedFiles(sql, bundleId) {
       : { path: r.path, blobSha: r.blob_sha, sha256: r.sha256, bytes: r.bytes });
   return carried;
 }
+/** @param {string} text */
 const mdFile = (text) => {
   const bytes = new TextEncoder().encode(text);
   return { path: "bundle.md", text, bytes: bytes.length, sha256: createSha256().update(bytes).hex() };
@@ -296,8 +527,10 @@ const mdFile = (text) => {
    connection's five `derivation_*` fields among them. A list is written inline. */
 const LEG_FIELDS = ["target", "role", "grade", "grade_axis", "grade_source", "target_edition", "target_portion", "author", "date",
                     "ground", "derivation_kind", "derivation_from", "derivation_to", "derivation_as_of", "derivation_method"];
+/** @param {{ [key: string]: unknown }} l @returns {string[]} */
 function legRebuilt(l) {
-  const val = (v) => (Array.isArray(v) ? `[${v.map((x) => fmSafe(x).replace(/[,[\]]/g, " ")).join(", ")}]`
+  /** @param {unknown} v @returns {string} */
+  const val = (v) => (isList(v) ? `[${v.map((x) => fmSafe(x).replace(/[,[\]]/g, " ")).join(", ")}]`
     : typeof v === "string" && /[:#"'\[\]{},]|^\s|\s$|^$/.test(v) ? `"${fmSafe(v)}"` : String(v));
   const keys = [...LEG_FIELDS.filter((k) => k !== "target" && k !== "role"),
                 ...Object.keys(l).filter((k) => k === "content_id" || k.startsWith("extent_")).sort()];
@@ -309,6 +542,7 @@ function legRebuilt(l) {
 /* R42 (N422): `base` with a `listeners_failed` key read through `failed()` whenever the object is read: present, as the
    list `failed()` answers, exactly while that list is not empty; every other key is `base`'s own. */
 const LISTENERS_FAILED = "listeners_failed";
+/** @template {object} T @param {T} base @param {() => unknown[]} failed @returns {T} */
 function liveFailures(base, failed) {
   const now = () => { const f = failed(); return f.length ? f : null; };
   return new Proxy(base, {
@@ -331,41 +565,282 @@ const MEMBER_AUTHOR = /^member:([A-Za-z0-9._:-]{1,128}?)(?:\/.*)?$/;
 const FINDING_KEY = "finding:";
 /** R53 (K2442, D54): the viewer an internal read takes, a machine credential's (membership R43: it sees every bundle),
  *  never the founder's `admin`, which is blind to a hidden project the founder neither was invited to nor joined. */
+/** @type {string} */
 export const INTERNAL_VIEWER = "class:daemon";
+
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
+/** An object of any kind, read member by member: a value the module's own caller hands in, its own row or document, or
+ *  a value it caught (R2). @param {unknown} v @returns {v is { [key: string]: unknown }} */
+const isObj = (v) => !!v && typeof v === "object";
+/** A list, read entry by entry (R2, as `isObj`). @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** A list only read, as `isList` tells one; a list of a stated kind keeps its kind. @param {unknown} v @returns {v is readonly unknown[]} */
+const isReadList = (v) => Array.isArray(v);
+/** content's extent rows (its R48), read by a finding's code. @type {{ readonly [key: string]: Readonly<{ translation?: string }> | undefined }} */
+const EXTENT_ROWS = CONTENT_EXTENT_CHECKS;
+/** A file's inline text as record-core's `readFile` answers it: its `text`, none for a blob or no file.
+ *  @param {InlineFile | BlobFile | null | undefined} f @returns {string | undefined} */
+const textOf = (f) => (f && "text" in f ? f.text : undefined);
+/** @param {unknown} v @returns {v is string} */
+const isString = (v) => typeof v === "string";
+/** Whether `v` is one of `list`'s entries (`includes`, over any value). @param {readonly unknown[]} list @param {unknown} v @returns {boolean} */
+const among = (list, v) => list.includes(v);
+/** The entries of a list in the module's own document that are maps: what `l && typeof l === "object"` keeps, decoded
+ *  as maps (R2: the inquiry's own document is its channel). @param {FrontValue[]} list @returns {FrontMap[]} */
+const mapEntries = (list) => /** @type {FrontMap[]} the document's own map entries */ (list.filter((l) => l && typeof l === "object"));
+/** @type {Array<"held" | "visible" | "accepted">} */
+const CALC_STATUS_KEYS = ["held", "visible", "accepted"];
+/** R11: a status read's answer (an object) that is `{held, visible, accepted}`, each a boolean (calculations R31).
+ *  @param {{ [key: string]: unknown }} s @returns {s is { held: boolean, visible: boolean, accepted: boolean }} */
+const isCalcStatus = (s) => !CALC_STATUS_KEYS.some((k) => typeof s[k] !== "boolean");
+/** A caught value's `message`, read only for the words it carries (R2). @param {unknown} e @returns {unknown} */
+const messageOf = (e) => (isObj(e) ? e.message : undefined);
+/** One raise's record (R42): the dependents raised, each `R`. @template [R=unknown] @typedef {{ raised: R[], failed: unknown[], answer: { [key: string]: unknown } | null }} Raise */
+/**
+ * R21, R42 (N422): the re-evaluation an act raised: its cause (`source`), when (`since`), the dependents raised (each as
+ * the listener answered it, `R`), and `listeners_failed`, the modules whose listener failed, present exactly while one has.
+ * @template [R=unknown]
+ * @typedef {{ source: string, since: string, raised: R[], listeners_failed?: unknown[] }} Reevaluation
+ */
+/** R42: an act's `reevaluation` field, or its absence. @template [R=unknown] @typedef {{ reevaluation_absent: string } | { reevaluation: Reevaluation<R> }} ReevaluationField */
+/**
+ * R65: a group of a change `partitionOf` answers: a logged change's (`statement`, `asserted_by` and `at` null), or one the
+ * table holds as `ground` wrote it (its ground absent where the row named none).
+ * @typedef {{ ground?: FrontValue, statement: string | null, asserted_by: string | null, at: string | null, legs: number[] }} ChangeGroup
+ */
+/**
+ * R65: a change `partitionOf` answers: one read from the Session Log (`LoggedChange`), or one the table holds, with both
+ * pairs as `strength` answered them at the act and `strength_after_recorded` true.
+ * @typedef {Object} PartitionChange
+ * @property {string} at
+ * @property {string} by
+ * @property {string} act
+ * @property {string | null} reason
+ * @property {ChangeGroup[]} groups
+ * @property {StrengthPair | StrengthPairAnswer | null} strength_before
+ * @property {StrengthPair | StrengthPairAnswer | null} strength_after
+ * @property {boolean} strength_after_recorded
+ */
+/** R12 (REC-173): a creation admitted as a migration replay, as the projection answers it: the capture, the Drive promotion's key (null where none was named), and when it was recorded. @typedef {{ capture: string, promotion: string | null, at: string }} MigrationReplay */
+/** R21 (dispose): a dependent a deferral raised, as the listener answered it, with the member it was raised for (`target`). @typedef {{ target: string, readonly [member: string]: unknown }} RaisedDependent */
 
 /* ------------------------------------------------------------------ the module */
 
+/** R21, R25: what `reevaluation`'s obligation is asked. @typedef {{ target: unknown, cause: unknown, since: unknown, viewer: unknown }} RaiseArgs */
+/** R21, R25: `reevaluation`'s obligation: the dependents raised (a list), or `{raised, listeners_failed?}`. @typedef {(args: RaiseArgs) => unknown} RaisedListener */
+/** R28: one axis of `strength`'s pair. @typedef {{ state: string, grade?: string | null }} StrengthAxis */
+/** R28: `strength`'s pair for a question, as `onGrounded` asks its listener to answer it. @typedef {{ capture: StrengthAxis, connection: StrengthAxis, testimony?: StrengthAxis }} StrengthPairAnswer */
+/** R28: `strength`'s pair for a question. @typedef {(inquiryId: unknown) => StrengthPairAnswer | null | undefined} GroundedListener */
+/** R54: what `onWaitSet`'s listener is told. @typedef {{ inquiry: string, date: string, set_by: string | null }} WaitSetNotice */
+/** R54: scheduler's arming notice. @typedef {(notice: WaitSetNotice) => unknown} WaitSetListener */
+/** R62: what the machine-passage read is asked. @typedef {{ legs: Passage[], author: string | null, viewer: string | null }} MachinePassageArgs */
+/** R62: whether a member may cite as hers a passage a machine proposed: null, or a refusal. @typedef {(args: MachinePassageArgs) => unknown} MachinePassageListener */
+/** @template F @typedef {{ module: string, fn: F }} Registration */
+/** A registration's answer: recorded, or membership's refusal. @typedef {{ ok: true, module: string } | ListenerRefused} RegisterAnswer */
+/**
+ * The modules an instance reaches lazily, and its host.
+ * @typedef {Object} LazyDeps
+ * @property {Connections | null} connections
+ * @property {Entities | null} entities
+ * @property {Retrieval | null} retrieval
+ * @property {ProvenanceDep | null} provenance
+ * @property {Standards | null} standards
+ * @property {Duties | null} duties
+ * @property {LegEarning | null} legEarning
+ * @property {InquiryCalculations | null} calculations
+ * @property {Capture | null} capture
+ * @property {InquiryHost} host
+ */
+/** @param {unknown} v @returns {v is RaisedListener} */
+const isRaisedListener = (v) => typeof v === "function";
+/** @param {unknown} v @returns {v is GroundedListener} */
+const isGroundedListener = (v) => typeof v === "function";
+/** @param {unknown} v @returns {v is WaitSetListener} */
+const isWaitSetListener = (v) => typeof v === "function";
+/** @param {unknown} v @returns {v is MachinePassageListener} */
+const isMachinePassageListener = (v) => typeof v === "function";
+
+/* The arguments and answers of the class's reads and acts, stated at the module's top so a caller can name them. */
+/** R11: a held leg's finding (a standard's, a calculation's or an occurrence's). @typedef {{ check: string, code: string, target: string, detail: string, portion?: unknown }} HeldLegFinding */
+/** @typedef {{ entity_id: string, kind: string, label: string, public_role: boolean, named: true }} PersonFact */
+/**
+ * @typedef {Object} FindingRead
+ * @property {{ type: "project", id: string }} context
+ * @property {string | null} principal
+ * @property {{ basis: "at_open", statements_sha: string } | null} lens
+ * @property {null} ranUnder
+ * @property {null} rerunOf
+ * @property {string | null} registered
+ */
+/**
+ * @typedef {Object} FindingWorkProducts
+ * @property {(after: unknown, limit: unknown) => string[]} list
+ * @property {(key: unknown) => Promise<FindingRead | null>} read
+ * @property {(key: unknown, viewer: unknown) => Promise<boolean>} visible
+ */
+/**
+ * @typedef {Object} Exclusion
+ * @property {string} bundle_id
+ * @property {number} ord
+ * @property {number | null} edition
+ * @property {string} description
+ * @property {string} reason
+ * @property {string} author
+ * @property {string} at
+ * @property {string} current_state
+ * @property {string | null} title
+ */
+/**
+ * @typedef {{ at: FrontValue, from: FrontValue, to: FrontValue, by: FrontValue, reason: FrontValue }} Transition
+ * @typedef {{ ok: false, reason: string, target?: unknown }} ReadRefusal
+ * @typedef {{ ok: true, id: string, transitions: Transition[], projects?: unknown, projects_truncated?: true, projects_undetermined?: string }} StateHistory
+ */
+/** @typedef {{ candidate: string | null, resolution: unknown, explores: unknown }} ContradictionLink */
+/**
+ * @typedef {Object} MigratedSurfacing
+ * @property {false} recorded
+ * @property {string} stated
+ * @property {null} run
+ * @property {null} lens
+ * @property {{ capture: string, promotion: string | null, at: string }} migrated
+ */
+/**
+ * @typedef {Object} DatedWait
+ * @property {string} inquiry
+ * @property {number | null} index
+ * @property {string} text
+ * @property {string} description
+ * @property {string} date
+ * @property {string | null} set_by
+ * @property {string} set_at
+ * @property {string | null} set_in
+ * @property {WaitState} state
+ * @property {string | null} [looked_at]
+ * @property {string} [note]
+ * @property {string} [inquiry_state]
+ * @property {string} [why]
+ */
+/** @typedef {{ ok: true, member: string | null, as_of?: string, zone?: string | null, waits: DatedWait[] }} DatedWaits */
+/**
+ * @typedef {Object} QuestionWait
+ * @property {number | null} index
+ * @property {string} text
+ * @property {string} description
+ * @property {string} date
+ * @property {QuestionWaitState} state
+ * @property {string | null} set_by_handle
+ * @property {string} set_at
+ * @property {{ id: string, name: string | null }} [set_in]
+ * @property {string} [inquiry_state]
+ */
+/**
+ * @typedef {{ ok: true, question: string | null, waits: QuestionWait[] }
+ *   | ({ ok: true, question: string, zone: string | null, waits: QuestionWait[], document_waits: DocumentWaitEntry[] | null,
+ *        history: DocumentAct[] | null, document_waits_why?: string } & ProjectsField)} QuestionWaits
+ */
+/**
+ * @typedef {{ ok: true, inquiry: string, index: number | null, date: string, looked_at: string, state: "looked" }} WaitLooked
+ * @typedef {{ ok: false, reason: "MACHINE_CANNOT_LOOK" | "NO_SUCH_WAIT" | "NOT_YOUR_WAIT" | "BAD_NOTE", detail: string, inquiry?: unknown, index?: unknown }} WaitLookRefused
+ */
+/** @typedef {{ inquiry: string, index: number | null, date: string, set_by: string | null }} MarkedWait */
+/**
+ * @typedef {{ ok: true, questions: Array<DocumentWait & ProjectsField> }
+ *   | { ok: false, reason: "TOO_MANY_QUESTIONS", bound: number, asked: number, detail: string }} DocumentWaits
+ */
+/**
+ * @typedef {{ bundle_id: string, ord: number, target_id: string, content_id: string }} CitingLeg
+ * @typedef {{ citing: CitingLeg[], told?: Array<{ inquiry: string, raised: unknown[] }>, since?: string, failed?: true, reevaluation_absent?: string, reevaluation?: Reevaluation }} Staled
+ */
+/**
+ * The members of content's stale notice (its R41) this read reads: the rows staled (each by its `content_id`), and the
+ * capture, its count of rows past the bound and the last row the notice named (`capture_sha`, `ungraded`,
+ * `ungraded_after`). Content's whole `StaleNotice` is one.
+ * @typedef {{ capture_sha?: unknown, rows?: ReadonlyArray<{ readonly content_id?: unknown } | null | undefined> | null, ungraded?: unknown,
+ *   ungraded_after?: unknown }} StaleAsk
+ */
+/**
+ * @typedef {{ handle?: string | null, to?: unknown, reason?: unknown, viewer?: string | null, owner?: string | null, author?: unknown }} DisposeArgs
+ * @typedef {{ ok: true, to: string, reason: string, handle: unknown, disposed: string[], weight: "refuse", drift: unknown,
+ *   reevaluation_absent?: string, reevaluation?: Reevaluation<RaisedDependent> }} Disposed
+ */
+/** @typedef {{ id: string, name: string | null }} ShownProject */
+/**
+ * @typedef {{ target?: string | null, reason?: unknown, children?: unknown, viewer?: unknown, author?: unknown }} DivideArgs
+ * @typedef {{ id: string, question: string, siblings: string[], legs: number[], bundleSha: unknown }} DividedChild
+ * @typedef {{ ord: number, target: FrontValue, role: FrontValue, to: string[] | undefined }} Apportioned
+ * @typedef {{ ok: true, target: unknown, from: string, to: "divided", terminal: true, bundleSha: unknown, into: string[],
+ *   children: DividedChild[], apportionment: Apportioned[], cuts_against: number, reason: string, apportioned_by: string,
+ *   at: string, weight: "single", next: string, reevaluation_absent?: string,
+ *   reevaluation?: Reevaluation }} Divided
+ * @typedef {{ id: string, q: string, sibs: string[], mine: number[], legs: FrontMap[], text: string }} DividePlan
+ */
+/**
+ * @typedef {{ target?: unknown, grounds?: FrontValue, reason?: unknown, viewer?: unknown, author?: unknown }} GroundArgs
+ * @typedef {{ ground: FrontValue | undefined, legs: number[], statement: string | null, asserted_by: string, at: string, carried_forward: boolean }} GroundRow
+ * @typedef {{ ok: true, target: unknown, act: "restructured" | "authored", grouped: boolean, grounds: GroundRow[], legs: number,
+ *   reason: string | null, asserted_by: string, at: string, weight: "single", bundleSha: unknown, next: string,
+ *   strength?: { before: StrengthPairAnswer, after: StrengthPairAnswer }, strength_absent?: string }} Grounded
+ */
+/**
+ * @typedef {{ ok: true, id: string, changes: PartitionChange[], strength_now: StrengthPairAnswer | null,
+ *   strength_absent?: string } & DocPartition & ProjectsField} Partition
+ */
 export class Inquiry {
+  /** @type {Registration<RaisedListener> | null} */
   #onRaised = null;      // {module, fn}: reevaluation's obligation (R21, R25)
+  /** @type {Registration<GroundedListener> | null} */
   #onGrounded = null;    // {module, fn}: strength's pair (R28)
+  /** @type {BiasService | null} */
   #bias = null;          // R53: the lens a finding is made under is read here
+  /** @type {Registration<WaitSetListener> | null} */
   #onWaitSet = null;     // {module, fn}: scheduler's arming notice (R54; scheduler R9)
+  /** @type {Registration<MachinePassageListener> | null} */
   #onMachinePassage = null; // {module, fn}: whether a member may cite as hers a passage a machine proposed (R62)
+  /** @type {(() => unknown) | null} */
   #view;                 // R55, R57: the active jurisdiction view, whose time_zone is the profile's
+  /** @type {LazyDeps} */
   #deps;
 
-  constructor({ storage, record, membership, promotion, content, connections = null, entities = null, retrieval = null,
-                provenance = null, standards = null, duties = null, legEarning = null, calculations = null, capture = null, bias = null, host = null, view = null, now } = {}) {
+  /** @param {InquiryParts} [parts] */
+  constructor(parts) {
+    const { storage, record, membership, promotion, content, connections = null, entities = null, retrieval = null,
+            provenance = null, standards = null, duties = null, legEarning = null, calculations = null, capture = null,
+            bias = null, host = null, view = null, now } = parts === undefined ? /** @type {InquiryParts} none handed: the class's own empty parts */ ({}) : parts;
+    /** @type {EntitiesStorage} */
     this.storage = storage;
+    /** @type {EntitiesSql} */
     this.sql = storage.sql;
+    /** @type {RecordCore} */
     this.record = record;
+    /** @type {Membership} */
     this.membership = membership;
+    /** @type {InquiryPromotion} */
     this.promotion = promotion;
+    /** @type {Content} */
     this.content = content;
-    this.#deps = { connections, entities, retrieval, provenance, standards, duties, legEarning, calculations, capture, host };
+    /* The stated parts always carry the host (`inquiryOf` hands its own); the `null` default is kept as it was. */
+    this.#deps = { connections, entities, retrieval, provenance, standards, duties, legEarning, calculations, capture,
+                   host: /** @type {InquiryHost} the host the stated parts carry */ (host) };
     this.#bias = bias;
     this.#view = typeof view === "function" ? view : null;
+    /** @type {() => string} the module's clock */
     this.now = typeof now === "function" ? now : () => stampInstant("second");
   }
 
   /* The modules reached lazily: each is created on the same host on first use, unless a test passed its own. */
   /* connections is passed through to leg-earning, and reached by callers' fixtures through this instance */
+  /** @returns {Connections} */
   get connections() { return this.#deps.connections ||= connectionsOf(this.#deps.host); }
+  /** @returns {Entities} */
   get entities() { return this.#deps.entities ||= entitiesOf(this.#deps.host); }
 
+  /** @returns {Retrieval} */
   get retrieval() { return this.#deps.retrieval ||= retrievalOf(this.#deps.host); }
   /** R11, R12, R29, R39, R52 (T33-45): the earned registry, the resting-on reads and `inquiry_basis`'s one write, which
    *  are `leg-earning`'s (K1505). Built on the same host with this module's own deps unless a test passes its own. */
+  /** @returns {LegEarning} */
   get legEarning() {
     const d = this.#deps;
     return d.legEarning ||= legEarningOf(d.host, { record: this.record, membership: this.membership, promotion: this.promotion,
@@ -373,41 +848,55 @@ export class Inquiry {
       standards: d.standards, duties: d.duties, now: this.now });
   }
   /* R11: the held standards a leg may rest on (reached on first use; the host has built it at start). */
-  get standards() { return this.#deps.standards ||= (this.#deps.host ? standardsOf(this.#deps.host) : null); }
+  /** @returns {Standards | null} */
+  get standards() { return this.#deps.standards ||= (this.#deps.host ? standardsOf(this.#deps.host, undefined) : null); }
   /* R11 (T34-29): whether a `CALC-` is held, visible and accepted (calculations R31), reached on first use. */
+  /** @returns {InquiryCalculations | null} */
   get calculations() { return this.#deps.calculations ||= (this.#deps.host ? calculationsOf(this.#deps.host) : null); }
   /* R58 (T34-29): the set-asides and restores recorded with a question (capture R84), reached on first use. */
+  /** @returns {Capture | null} */
   get capture() { return this.#deps.capture ||= (this.#deps.host ? captureOf(this.#deps.host) : null); }
   /** R53: the bias instance a finding's lens is read from, bound once (the first binding holds); null until bound. */
+  /** @param {BiasService | null | undefined} bias @returns {BiasService | null} */
   bindBias(bias) { if (!this.#bias && bias && typeof bias.biasManifest === "function") this.#bias = bias; return this.#bias; }
 
-  #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
-  #one(q, ...a) { for (const r of this.sql.exec(q, ...a)) return r; return null; }
+  /* The module's own tables, read back (R2): a row's columns are what this module's schema and writes put there, so a
+     read decodes them as the kind its caller names (`T`, a row of `OwnRow` by default). */
+  /** @template [T=OwnRow] @param {string} q @param {...unknown} a @returns {T[]} */
+  #rows(q, ...a) { return /** @type {T[]} the module's own rows */ ([...this.sql.exec(q, ...a)]); }
+  /** @template [T=OwnRow] @param {string} q @param {...unknown} a @returns {T | null} */
+  #one(q, ...a) { for (const r of this.sql.exec(q, ...a)) return /** @type {T} the module's own row */ (r); return null; }
+  /** @param {unknown} pkg */
   #promote(pkg) { return this.promotion.promote(pkg); }
+  /** @returns {string} */
   #when() { const w = this.now(); return typeof w === "string" && w ? w : stampInstant("second"); }
 
   /** The tables, their migrations (with N136's move of the leg count and the superseded-by index off `bundles`, R36)
    *  and the superseded-by backfill (REC-17's boot pass, bounded by the number of `supersedes` edges, which is the
-   *  number of divisions anybody has performed). Idempotent: every boot. */
+   *  number of divisions anybody has performed). Idempotent: every boot.
+   *  @returns {void} */
   migrate() {
     migrateInquiry(this.sql);
     if (this.#rows(`PRAGMA table_info(refs)`).length > 0)
-      for (const r of this.#rows(`SELECT DISTINCT target_id FROM refs WHERE kind='supersedes'`))
+      for (const r of /** @type {Array<{ target_id: string }>} */ (this.#rows(`SELECT DISTINCT target_id FROM refs WHERE kind='supersedes'`)))
         this.writeSupersededBy(r.target_id);
   }
 
   /* ---------------------------------------------------------------- facts from later modules (N56, promotion R40) */
 
   /* A published case's member cannot be divided, re-grouped or set down (R35). Unprovided, it is refused, never false. */
+  /** @param {unknown} id @returns {{ member: boolean, unavailable?: undefined } | { unavailable: FactAnswer, member?: undefined }} */
   #caseMemberFact(id) {
     const f = this.promotion.fact("caseMember", id);
     return f.ok ? { member: !!f.value } : { unavailable: f };
   }
+  /** @param {unknown} id @returns {boolean} */
   #caseMember(id) {
     const f = this.#caseMemberFact(id);
     /* An unanswered fact counts as a member: the conservative arm, which refuses the act rather than moving a case. */
     return f.unavailable ? true : f.member;
   }
+  /** @param {unknown} bundleId @param {unknown[]} targets @returns {unknown} */
   #publishedRegistry(bundleId, targets) {
     const f = this.promotion.fact("publishedRegistry", bundleId, targets);
     return f.ok ? f.value : null;
@@ -416,26 +905,35 @@ export class Inquiry {
   /* ---------------------------------------------------------------- registrations this module offers (K31) */
 
   /** R21, R25: `reevaluation`'s obligation. `fn({target, cause, since, viewer})` answers the dependents raised. */
+  /** @param {unknown} module @param {unknown} fn @returns {RegisterAnswer} */
   onRaised(module, fn) {
     /* N202: membership's one site of LISTENER_MALFORMED and LISTENER_DECLARED (its R81); a one-registration slot. */
     const refused = listenerRefusal(this.#onRaised, module, fn);
     if (refused) return refused;
+    /* Unreachable: `listenerRefusal` answers null only for a non-empty string `module` and a function `fn`. */
+    if (typeof module !== "string" || !isRaisedListener(fn)) throw new TypeError("inquiry: a registration listenerRefusal passed is malformed");
     this.#onRaised = { module, fn };
     return { ok: true, module };
   }
   /** R28: `strength`'s pair. `fn(inquiryId)` answers `{capture, connection, testimony?}`, each `{state, grade}`. */
+  /** @param {unknown} module @param {unknown} fn @returns {RegisterAnswer} */
   onGrounded(module, fn) {
     const refused = listenerRefusal(this.#onGrounded, module, fn);
     if (refused) return refused;
+    /* Unreachable: `listenerRefusal` answers null only for a non-empty string `module` and a function `fn`. */
+    if (typeof module !== "string" || !isGroundedListener(fn)) throw new TypeError("inquiry: a registration listenerRefusal passed is malformed");
     this.#onGrounded = { module, fn };
     return { ok: true, module };
   }
   /** R62 (T42; N834; run-productions R25): the read that says whether a member may cite as hers a passage a machine
    *  proposed. One registration, by any module (membership's `listenerRefusal`, its R81). `fn({legs, author, viewer})`
    *  answers synchronously null (each leg stands) or a refusal. */
+  /** @param {unknown} module @param {unknown} fn @returns {RegisterAnswer} */
   onMachinePassage(module, fn) {
     const refused = listenerRefusal(this.#onMachinePassage, module, fn);
     if (refused) return refused;
+    /* Unreachable: `listenerRefusal` answers null only for a non-empty string `module` and a function `fn`. */
+    if (typeof module !== "string" || !isMachinePassageListener(fn)) throw new TypeError("inquiry: a registration listenerRefusal passed is malformed");
     this.#onMachinePassage = { module, fn };
     return { ok: true, module };
   }
@@ -444,35 +942,43 @@ export class Inquiry {
      adds or changes against the held document (a leg naming the same passage as a held leg, by target, content row,
      capture and part, whatever its position, is unchanged and never asked). Null when nothing is registered, nothing
      is asked, or `fn` answers null; a refusal from `fn` unchanged; anything else MACHINE_PASSAGE_UNCHECKED. */
+  /** @param {string} bundleId @param {{ [key: string]: unknown }[]} legs @param {unknown} author @returns {unknown} */
   #machinePassageRefusal(bundleId, legs, author) {
     if (!this.#onMachinePassage) return null;
     if (typeof author === "string" && isMachineIdentity(author)) return null;
-    const held = new Map();
+    /** @type {Map<string, number>} */
+    const held = new Map([]);
+    /** @type {string | null} */
     let heldText = null;
-    try { heldText = this.record.readFile(bundleId, "bundle.md")?.text ?? null; } catch { heldText = null; }
+    try { heldText = textOf(this.record.readFile(bundleId, "bundle.md")) ?? null; } catch { heldText = null; }
     const heldFm = typeof heldText === "string" ? parseFrontmatter(heldText).data : null;
     for (const [i, l] of (heldFm && Array.isArray(heldFm.basis) ? heldFm.basis : []).entries())
-      if (l && typeof l === "object") { const k = passageKey(passageOf(l, i)); held.set(k, (held.get(k) || 0) + 1); }
+      if (isObj(l)) { const k = passageKey(passageOf(l, i)); held.set(k, (held.get(k) || 0) + 1); }
+    /** @type {Passage[]} */
     const asked = [];
     legs.forEach((l, i) => {
       const p = passageOf(l, i), k = passageKey(p);
-      if (held.get(k)) held.set(k, held.get(k) - 1);
+      const n = held.get(k);
+      if (n) held.set(k, n - 1);
       else asked.push(p);
     });
     if (!asked.length) return null;
     const who = typeof author === "string" ? author : null;
     /* DEC-49 REGION is-machine-passage-taken-up */
+    const reg = this.#onMachinePassage;
+    /** @type {unknown} */
     let r;
-    try { r = this.#onMachinePassage.fn({ legs: asked, author: who, viewer: who }); }
+    try { r = reg.fn({ legs: asked, author: who, viewer: who }); }
     catch (e) {
-      return machinePassageUnchecked(`the read of whether these passages were taken up (${this.#onMachinePassage.module}) `
-        + `failed: ${fmSafe(e && e.message ? e.message : e).slice(0, 200)}. Nothing was written.`,
+      const em = messageOf(e);
+      return machinePassageUnchecked(`the read of whether these passages were taken up (${reg.module}) `
+        + `failed: ${fmSafe(e && em ? em : e).slice(0, 200)}. Nothing was written.`,
         { legs: asked.map((p) => p.ord) });
     }
     if (r === null) return null;
-    if (r && typeof r === "object" && !Array.isArray(r) && typeof r.then !== "function" && r.ok === false
+    if (isObj(r) && !Array.isArray(r) && typeof r.then !== "function" && r.ok === false
         && typeof r.reason === "string" && r.reason) return r;
-    return machinePassageUnchecked(`the read of whether these passages were taken up (${this.#onMachinePassage.module}) `
+    return machinePassageUnchecked(`the read of whether these passages were taken up (${reg.module}) `
       + `answered neither null nor a refusal. Nothing was written.`, { legs: asked.map((p) => p.ord) });
     /* END DEC-49 REGION is-machine-passage-taken-up */
   }
@@ -482,40 +988,48 @@ export class Inquiry {
      kept itself as `answer` (N422): reevaluation writes the listeners that failed onto it after the outermost commit
      (its R8, record-core R66), so a copy taken here would miss them under a caller's transaction. A listener that
      throws is named in `failed` itself, and never undoes the act. */
+  /** @param {unknown} target @param {unknown} cause @param {unknown} since @param {unknown} viewer @returns {Raise | null} */
   #raise(target, cause, since, viewer) {
-    if (!this.#onRaised) return null;
+    const reg = this.#onRaised;
+    if (!reg) return null;
     try {
-      const r = this.#onRaised.fn({ target, cause, since, viewer });
-      if (Array.isArray(r)) return { raised: r, failed: [], answer: null };
-      if (r && typeof r === "object")
-        return { raised: Array.isArray(r.raised) ? r.raised : [], failed: [], answer: r };
+      const r = reg.fn({ target, cause, since, viewer });
+      if (isList(r)) return { raised: r, failed: [], answer: null };
+      if (isObj(r))
+        return { raised: isList(r.raised) ? r.raised : [], failed: [], answer: r };
       return { raised: [], failed: [], answer: null };
-    } catch { return { raised: [], failed: [this.#onRaised.module], answer: null }; }
+    } catch { return { raised: [], failed: [reg.module], answer: null }; }
   }
   /* R42: the `reevaluation` field of an act's answer, over what each raise answered (in order), or the absence. Its
      `listeners_failed` is read when the reply is read (N422), from each raise's own failure and from what each answer
      object names then, each module once; absent while none has failed. */
+  /** @template R @param {string} cause @param {string} since @param {Raise<R>[] | null} raises @returns {ReevaluationField<R>} */
   static #reevaluation(cause, since, raises) {
     if (raises === null)
       return { reevaluation_absent: word("inquiry.reevaluation_absent") };
     return { reevaluation: liveFailures({ source: cause, since, raised: raises.flatMap((r) => r.raised) }, () => {
+      /** @type {unknown[]} */
       const failed = [];
       for (const r of raises)
-        for (const f of [...r.failed, ...(r.answer && Array.isArray(r.answer.listeners_failed) ? r.answer.listeners_failed : [])])
+        for (const f of [...r.failed, ...(r.answer && isList(r.answer.listeners_failed) ? r.answer.listeners_failed : [])])
           if (!failed.includes(f)) failed.push(f);
       return failed;
     }) };
   }
+  /** @param {unknown} target @param {string} cause @param {string} since @param {unknown} viewer @returns {ReevaluationField} */
   #reevaluationField(target, cause, since, viewer) {
     const r = this.#raise(target, cause, since, viewer);
     return Inquiry.#reevaluation(cause, since, r === null ? null : [r]);
   }
+  /** @param {unknown} id @returns {StrengthPairAnswer | null} */
   #strength(id) {
-    if (!this.#onGrounded) return null;
-    try { return this.#onGrounded.fn(id) || null; } catch { return null; }
+    const reg = this.#onGrounded;
+    if (!reg) return null;
+    try { return reg.fn(id) || null; } catch { return null; }
   }
 
   /* D-436 / C-64.1: a creation this act would make cannot name the group that produced it. */
+  /** @param {string} act @param {string} detail @returns {OwnRefusal} */
   #groupUndetermined(act, detail) {
     /* DEC-49 REGION is-group-undetermined */
     const row = PROMOTION_ROW_CHECKS.GROUP_UNDETERMINED;
@@ -528,20 +1042,21 @@ export class Inquiry {
 
   /** Refuses a promotion whose document breaks the leg grammar, names an unknown subject, carries a malformed or
    *  unresolved supersession, discloses a division its parent does not record, or would close a basis cycle. Asked
-   *  inside the promotion's transaction, before the write. */
+   *  inside the promotion's transaction, before the write.
+   *  @param {StepContext} c promotion's step context (its R39) @returns {unknown} a refusal, or null */
   check(c) {
     const { pkg, bundleId, files, promotedType } = stepContext(c);
     /* R59: the held document as it stands before this write, for the projection to tell a revised question from one
        left alone (by projection time the record holds the new bytes) */
     if (c && c.state && c.state.inquiry && c.head && promotedType === "inquiry") {
-      try { c.state.inquiry.priorText = this.record.readFile(bundleId, "bundle.md")?.text ?? null; }
+      try { c.state.inquiry.priorText = textOf(this.record.readFile(bundleId, "bundle.md")) ?? null; }
       catch { c.state.inquiry.priorText = null; }
     }
-    const basisMd = Array.isArray(files) ? files.find((f) => f && f.path === "bundle.md") : null;
+    const basisMd = isReadList(files) ? files.find((f) => f && f.path === "bundle.md") : null;
     const docFm = basisMd && typeof basisMd.text === "string" ? parseFrontmatter(basisMd.text).data : null;
     const isInquiry = promotedType === "inquiry";
     const basisFm = isInquiry ? docFm : null;
-    const basisLegs = basisFm && Array.isArray(basisFm.basis) ? basisFm.basis.filter((l) => l && typeof l === "object") : [];
+    const basisLegs = basisFm && Array.isArray(basisFm.basis) ? mapEntries(basisFm.basis) : [];
     const replay = !!(pkg && pkg.replay);
     /* R64 (T48; N1012; K3092, K3102): a divided question's document is closed. `divided` is terminal (R1), so every
        revision of an inquiry whose HELD state is `divided` is refused, whatever it changes and whichever door sends it
@@ -559,6 +1074,7 @@ export class Inquiry {
        `basis-versions`' own check at the same write (its R6), not this arm's. Shape refusals honour the replay
        exemption: the record's history must be holdable verbatim. */
     if (basisFm && !replay) {
+      /** @type {Finding[]} */
       const bf = [];
       checkInquiryExtension({ fm: basisFm,
         publishedRegistry: this.#publishedRegistry(bundleId, basisLegs.map((l) => l.target).filter((t) => typeof t === "string")),
@@ -566,13 +1082,16 @@ export class Inquiry {
       const errs = bf.filter((x) => x.severity === "error");
       if (errs.length)
         return { ok: false, reason: "BASIS_REFUSED",
-                 findings: errs.map((x) => ({ check: x.check, detail: x.message,
+                 findings: errs.map((x) => {
+                   /** @type {BasisFinding} */
+                   const finding = { check: x.check, detail: x.message };
                    /* a code with a catalogue row carries its translation (Terms); a sub-code of C-2.8 with none
                       (the testimony arms) carries its code alone, never an empty key */
-                   ...(x.code ? { code: x.code } : {}),
-                   ...(x.code && CONTENT_EXTENT_CHECKS[x.code]?.translation
-                     ? { translation: CONTENT_EXTENT_CHECKS[x.code].translation } : {}),
-                   ...(x.repairs ? { repairs: x.repairs } : {}) })) };
+                   if (x.code) finding.code = x.code;
+                   if (x.code && EXTENT_ROWS[x.code]?.translation) finding.translation = EXTENT_ROWS[x.code]?.translation;
+                   if (x.repairs) finding.repairs = x.repairs;
+                   return finding;
+                 }) };
       /* REC-82 / REC-84: the content extent of each leg (content R27), after the grammar so a broken leg is told
          about the leg first. */
       if (basisLegs.length) {
@@ -601,13 +1120,15 @@ export class Inquiry {
     /* REC-16 / R4: the supersession edge (on any document: `supersedes` is in every type's vocabulary) and the
        division disclosure, whose sibling set only the record can complete against the parent's `division.into`. */
     if (docFm && !replay) {
+      /** @type {Finding[]} */
       const sf = [];
       supersedesEdgeFindings(docFm, sf);
       const serrs = sf.filter((x) => x.severity === "error");
       if (serrs.length)
         return { ok: false, reason: "SUPERSESSION_REFUSED", findings: serrs.map((x) => ({ check: x.check, detail: x.message })) };
       for (const r of (Array.isArray(docFm.references) ? docFm.references : [])) {
-        if (!r || typeof r !== "object" || r.rel !== "supersedes") continue;
+        /* a supersedes edge reached here names a string target: `supersedesEdgeFindings` refused any other above */
+        if (!isObj(r) || r.rel !== "supersedes" || typeof r.target !== "string") continue;
         if (r.target === bundleId)
           return { ok: false, reason: "SUPERSESSION_REFUSED", target: r.target,
                    findings: [{ check: "C-6.1", detail: localize("inquiry.index.bundleid_supersedes_itself_a_question", "{bundleId} supersedes itself: a question cannot be the thing it replaced", { bundleId: String(bundleId) }) }] };
@@ -616,6 +1137,7 @@ export class Inquiry {
                    findings: [{ check: "C-6.1",
                      detail: localize("inquiry.index.supersedes_target_target_does_not", "supersedes target '{target}' does not resolve in this store: an edge that asserts a lineage must name a question that exists, or it points a reader at nothing while claiming a replacement happened", { target: String(r.target) }) }] };
       }
+      /** @type {Finding[]} */
       const df = [];
       divisionDisclosureFindings(docFm, df);
       const derrs = df.filter((x) => x.severity === "error");
@@ -623,15 +1145,17 @@ export class Inquiry {
         return { ok: false, reason: "NO_SIBLING_DISCLOSURE", findings: derrs.map((x) => ({ check: x.check, detail: x.message })) };
       const parentId = typeof docFm.division_parent === "string" && docFm.division_parent !== "null" ? docFm.division_parent : null;
       if (parentId) {
-        const pmd = this.record.readFile(parentId, "bundle.md");
-        const pfm = pmd && typeof pmd.text === "string" ? (parseFrontmatter(pmd.text).data || {}) : null;
-        const into = pfm && pfm.division && Array.isArray(pfm.division.into) ? pfm.division.into.filter((x) => typeof x === "string") : null;
+        const pmd = textOf(this.record.readFile(parentId, "bundle.md"));
+        const pfm = typeof pmd === "string" ? (parseFrontmatter(pmd).data || {}) : null;
+        const pdiv = pfm && pfm.division;
+        const into = isObj(pdiv) && isList(pdiv.into) ? pdiv.into.filter(isString) : null;
         if (!into || !into.includes(bundleId))
           return { ok: false, reason: "NO_SIBLING_DISCLOSURE", parent: parentId,
                    detail: localize("inquiry.index.parentid_does_not_record_bundleid", "{parentId} does not record {bundleId} as one of the questions it was divided into, so the parent and the child disagree about whether this division happened. A child names a parent that names it back, or the disclosure is a claim nobody can check.", { parentId: String(parentId), bundleId: String(bundleId) }) };
+        /** @type {Set<FrontValue>} */
         const declared = new Set(Array.isArray(docFm.division_siblings) ? docFm.division_siblings : []);
         const missing = into.filter((x) => x !== bundleId && !declared.has(x));
-        const invented = [...declared].filter((x) => !into.includes(x));
+        const invented = [...declared].filter((x) => !among(into, x));
         if (missing.length || invented.length)
           return { ok: false, reason: "NO_SIBLING_DISCLOSURE", parent: parentId, missing, not_siblings: invented,
                    detail: (missing.length
@@ -649,8 +1173,9 @@ export class Inquiry {
           return withRow({ ok: false, reason: "SELF_BASIS", path: [bundleId, bundleId],
                            detail: localize("inquiry.index.bundleid_cannot_rest_on_itself", "{bundleId} cannot rest on itself: a question is not evidence for its own answer", { bundleId: String(bundleId) }) });
       const inqTargets = [...new Set(basisLegs
-        .filter((l) => typeof l.target === "string" && normalizeType(OBJECT_TYPES[l.target.split("-")[0]]) === "inquiry")
-        .map((l) => l.target))];
+        .map((l) => l.target)
+        .filter(/** @param {FrontValue | undefined} t @returns {t is string} */
+                (t) => typeof t === "string" && normalizeType(OBJECT_TYPES[t.split("-")[0] ?? ""]) === "inquiry"))];
       /* R29: leg-earning's one cycle walk (its R6) */
       const cycle = this.legEarning.cyclePath(bundleId, inqTargets);
       if (cycle)
@@ -678,12 +1203,15 @@ export class Inquiry {
 
   /* R64: the refusal of a revision of a divided question, naming the children its held document records (its
      `division.into`) as where the work goes on. */
+  /** @param {string} bundleId @returns {DividedCannotRestructure} */
   #dividedClosed(bundleId) {
+    /** @type {string[]} */
     let into = [];
     try {
-      const md = this.record.readFile(bundleId, "bundle.md");
-      const fm = md && typeof md.text === "string" ? parseFrontmatter(md.text).data : null;
-      into = fm && fm.division && Array.isArray(fm.division.into) ? fm.division.into.filter((x) => typeof x === "string") : [];
+      const md = textOf(this.record.readFile(bundleId, "bundle.md"));
+      const fm = typeof md === "string" ? parseFrontmatter(md).data : null;
+      const div = fm && fm.division;
+      into = isObj(div) && isList(div.into) ? div.into.filter(isString) : [];
     } catch { into = []; }
     return dividedCannotRestructure(localize("inquiry.index.bundleid_was_divided_v1_and", "{bundleId} was divided{v1}, and its children carry the question on, so its document is closed: no revision of it lands, whatever it changes (a leg severed, reinstated or added, a conclusion, a grouping). Work on the child that carries the part you mean. Nothing was written.", { bundleId: String(bundleId), v1: String(into.length ? ` into ${into.join(", ")}` : "") }), { target: bundleId, ...(into.length ? { children: into } : {}) });
   }
@@ -695,12 +1223,15 @@ export class Inquiry {
      `calculations.calcStatusOf` (its R31; T34-29): not held or not visible, NO_SUCH_CALCULATION, the two answered alike
      (DEC-36); held and visible but not accepted, CALCULATION_NOT_ACCEPTED; a read that throws, answers another shape or
      cannot be reached refuses the leg as CALCULATION_NOT_ACCEPTED, never passes it (fail closed, K1601). */
+  /** @param {FrontMap[]} legs @param {unknown} viewer @returns {HeldLegFinding[]} */
   #heldLegFindings(legs, viewer) {
+    /** @type {HeldLegFinding[]} */
     const out = [];
     /* an occurrence leg: whether `duties` holds its duty and derives it, read through leg-earning's earned (its R9), once
        for every occurrence the basis names; an occurrence duties answers undetermined is held, and stands */
     const occ = [...new Set(legs.map((l) => (typeof l.target === "string" ? l.target.trim() : ""))
       .filter((t) => parseOccurrenceRef(t) !== null))];
+    /** @type {{ [key: string]: { determined?: unknown, undetermined_because?: unknown, why?: unknown } | undefined }} */
     let derived = {};
     if (occ.length) {
       try { derived = this.legEarning.earned(null, occ)?.earned?.occurrence || {}; } catch { derived = {}; }
@@ -748,7 +1279,9 @@ export class Inquiry {
      A leg with no application asks nothing; a malformed one is inquiry-grammar R18's to refuse, so only a statement that
      is a non-empty string is asked here. Public, so an act that records a leg asks the same check before it writes; the
      promotion asks it over the document's legs. Answers the findings (empty: every statement in force); never throws. */
+  /** @param {{ legs?: FrontValue, project?: unknown, viewer?: unknown }} [args] `legs` not a list: no leg @returns {BiasNotInForce[]} */
   biasAppliedFindings({ legs = [], project = null, viewer = null } = {}) {
+    /** @type {BiasNotInForce[]} */
     const out = [];
     if (!Array.isArray(legs)) return out;
     project = typeof project === "string" ? project.trim() : "";
@@ -774,12 +1307,13 @@ export class Inquiry {
 
   /* R11 (calculations R31): `{held, visible, accepted}`, each a boolean, or null when the read cannot be had (no
      calculations module, a throw, or any other shape): the caller fails closed on null. */
+  /** @param {string} calcId @param {unknown} viewer @returns {{ held: boolean, visible: boolean, accepted: boolean } | null} */
   #calcStatus(calcId, viewer) {
     try {
       const calc = this.calculations;
       if (!calc || typeof calc.calcStatusOf !== "function") return null;
       const s = calc.calcStatusOf({ calcId, viewer });
-      if (!s || typeof s !== "object" || ["held", "visible", "accepted"].some((k) => typeof s[k] !== "boolean")) return null;
+      if (!isObj(s) || !isCalcStatus(s)) return null;
       return { held: s.held, visible: s.visible, accepted: s.accepted };
     } catch { return null; }
   }
@@ -793,9 +1327,11 @@ export class Inquiry {
      of the same value lands and a different value is refused in either direction. An absent field and an unreadable
      document are values too. `replay` is no exemption: it is a caller's assertion (only a creation is verified as a
      replay, REC-173). Moved from legacy-store's share of every promotion (T19 layer 6). */
+  /** @param {StepContext} c @returns {unknown} */
   #surfacedByCarried(c) {
     const { bundleId, base, files, head } = stepContext(c);
     if (!head || base === null || normalizeType(head.type) !== "inquiry") return null;
+    /** @param {unknown} text @returns {string} */
     const surfacedOf = (text) => {
       if (typeof text !== "string") return "unreadable";
       /* No catch: the parser does not throw on a string; a document it cannot read comes back `data: null`. */
@@ -804,8 +1340,8 @@ export class Inquiry {
       return Object.prototype.hasOwnProperty.call(fm, "surfaced_by") ? JSON.stringify(fm.surfaced_by) : "absent";
     };
     const held = this.record.readFile(bundleId, "bundle.md");
-    const next = Array.isArray(files) ? files.find((f) => f && f.path === "bundle.md") : null;
-    const was = surfacedOf(held ? held.text : null);
+    const next = isReadList(files) ? files.find((f) => f && f.path === "bundle.md") : null;
+    const was = surfacedOf(held ? textOf(held) : null);
     const now = surfacedOf(next ? next.text : null);
     /* DEC-49 REGION is-promote-surfaced-by */
     if (was !== now) {
@@ -823,16 +1359,21 @@ export class Inquiry {
   /** In the promotion's transaction: the superseded-by index, `inquiry_basis` whole from `basis[]` with each document
    *  leg's content row, `inquiry_exclusions` from `completeness_excluded[]`, the leg count and subject entity, and a
    *  migration replay's row. The answer's keys join the promotion's. A leg on an imported finding reference (N522) is
-   *  projected with its ref as `target_id`, as spelled, and no content row: content's plan reads it as no document. */
+   *  projected with its ref as `target_id`, as spelled, and no content row: content's plan reads it as no document.
+   *  @param {StepContext} c promotion's step context (its R39) @returns {unknown} the keys that join the promotion's answer */
   project(c) {
     const { pkg, bundleId, meta, promotedType } = stepContext(c);
-    const cur = c.head, docFm = c.docFm, isInquiry = promotedType === "inquiry";
+    const cur = unstated(c.head), docFm = c.docFm, isInquiry = promotedType === "inquiry";
     const basisFm = isInquiry ? docFm : null;
-    const basisLegs = basisFm && Array.isArray(basisFm.basis) ? basisFm.basis.filter((l) => l && typeof l === "object") : [];
+    /* the legs of the module's own document, as promotion's context carries its front matter (R2, the module's own
+       bundle): the map entries, decoded as such */
+    /** @type {FrontMap[]} */
+    const basisLegs = basisFm && isList(basisFm.basis)
+      ? /** @type {FrontMap[]} the document's own map entries */ (basisFm.basis.filter((l) => l && typeof l === "object")) : [];
     /* REC-17: the supersedes targets this revision REPLACED (connections R19), the ones it holds now, and this
        bundle's own row (a bundle created after something already superseded it). */
-    for (const t of new Set([...refsReplacedOf(c, "supersedes"),
-                             ...this.#rows(`SELECT target_id FROM refs WHERE bundle_id=? AND kind='supersedes'`, bundleId)
+    for (const t of new Set([...refsReplacedOf(unstated(c), "supersedes"),
+                             .../** @type {Array<{ target_id: string }>} */ (this.#rows(`SELECT target_id FROM refs WHERE bundle_id=? AND kind='supersedes'`, bundleId))
                                .map((r) => r.target_id),
                              bundleId]))
       this.writeSupersededBy(t);
@@ -841,7 +1382,11 @@ export class Inquiry {
        names the SAME target and extent (and capture, when it names one, REC-220): the record never moves an authored
        edge's target without a member's act (Bob, 2026-09-14). Keyed by (target, extent), never by ord: a member who
        reorders their basis has not re-pointed anything. */
-    const priorContent = new Map(), priorContentAt = new Map();
+    /** @type {Map<string, string>} */
+    const priorContent = new Map([]);
+    /** @type {Map<string, string>} */
+    const priorContentAt = new Map([]);
+    /** @type {Array<{ t: string, cid: string, ext: string | null, cap: string | null }>} */
     const priorRows = this.#rows(
       `SELECT b.target_id AS t, b.content_id AS cid, c.extent AS ext, c.capture_sha AS cap
          FROM inquiry_basis b LEFT JOIN content c ON c.content_id = b.content_id
@@ -851,18 +1396,24 @@ export class Inquiry {
         priorContent.set(`${r.t}\u0000${r.ext}`, r.cid);
         if (r.cap != null) priorContentAt.set(`${r.t}\u0000${r.ext}\u0000${r.cap}`, r.cid);
       }
+    /** @type {ProjectedReferent[]} */
     const contentProjected = [];
-    const contentPlan = isInquiry ? this.content.citationPlan(basisLegs) : new Map();
     /* R12, R29 (K1505 (2)): the legs as rows, written whole through leg-earning's one write of `inquiry_basis` (its R12),
        which derives each row's target type; a promotion of anything else writes none, clearing any it held. */
+    /** @type {ProjectedLeg[]} */
     const rows = [];
     if (isInquiry) {
-      for (let i = 0; i < basisLegs.length; i++) {
-        const leg = basisLegs[i];
+      /* the referents' plan, asked of an inquiry only (nothing else reads it) */
+      const contentPlan = this.content.citationPlan(basisLegs);
+      for (const [i, leg] of basisLegs.entries()) {
         if (typeof leg.target !== "string") continue;   // a replayed malformed shape: unprojectable
         /* The leg's referent: named outright (taken at its word, REC-84), carried forward, or minted (`plane`) over the
            capture content resolves. A null is stated, never a row invented to fill the column. */
-        let rowId = null, carriedRow = false, minted = false, undetermined = null;
+        /** @type {string | null} */
+        let rowId = null;
+        let carriedRow = false, minted = false;
+        /** @type {unknown} */
+        let undetermined = null;
         const cp = contentPlan.get(i);
         if (cp && cp.isInfo) {
           const ext = cp.extent;
@@ -875,13 +1426,16 @@ export class Inquiry {
             if (held) { rowId = held; carriedRow = true; }
             else if (cp.captureSha) {
               const mint = this.content.mint({ bundleId: leg.target, captureSha: cp.captureSha, extent: ext,
-                mintedBy: CONTENT_MINTED_BY_PLANE, at: (meta && meta.last_updated) || null, ctx: cp.ctx });
+                mintedBy: CONTENT_MINTED_BY_PLANE, at: unstated(meta && meta.last_updated) || null, ctx: cp.ctx });
               if (mint.ok) { rowId = mint.content_id; minted = mint.minted; undetermined = mint.undetermined || null; }
             }
           }
-          if (rowId)
-            contentProjected.push({ ord: i, target: leg.target, content_id: rowId, extent_kind: ext.kind, minted,
-                                    carried: carriedRow, ...(undetermined ? { undetermined } : {}) });
+          if (rowId) {
+            /** @type {ProjectedReferent} */
+            const projected = { ord: i, target: leg.target, content_id: rowId, extent_kind: ext.kind, minted, carried: carriedRow };
+            if (undetermined) projected.undetermined = undetermined;   /* nothing undetermined: no member at all */
+            contentProjected.push(projected);
+          }
         }
         rows.push({ ord: i, target: leg.target, role: leg.role, grade: leg.grade, grade_axis: leg.grade_axis,
                     grade_source: leg.grade_source, note: leg.note,
@@ -897,11 +1451,11 @@ export class Inquiry {
 
     /* REC-14 / C-9: the exclusions, whole, by the same delete-then-insert discipline. */
     this.sql.exec(`DELETE FROM inquiry_exclusions WHERE bundle_id=?`, bundleId);
-    if (isInquiry && basisFm && Array.isArray(basisFm.completeness_excluded)) {
-      const comp = (basisFm.completeness && typeof basisFm.completeness === "object") ? basisFm.completeness : {};
+    if (isInquiry && basisFm && isList(basisFm.completeness_excluded)) {
+      const comp = isObj(basisFm.completeness) ? basisFm.completeness : {};
       for (let i = 0; i < basisFm.completeness_excluded.length; i++) {
         const row = basisFm.completeness_excluded[i];
-        if (!row || typeof row !== "object") continue;
+        if (!isObj(row)) continue;
         this.sql.exec(
           `INSERT INTO inquiry_exclusions (bundle_id,ord,edition,target_id,description,reason,author,at)
            VALUES (?,?,?,?,?,?,?,?)`,
@@ -936,15 +1490,17 @@ export class Inquiry {
       }
     }
     /* REC-173: a creation admitted as a migration replay records its capture and promotion key, in its own transaction. */
+    /** @type {MigrationReplay | null} */
     let migrated = null;
     const surfacing = typeof pkg.assistantPrincipal === "string" && pkg.assistantPrincipal.trim();
-    if (!cur && isInquiry && !surfacing && pkg.migrationReplay && typeof pkg.migrationReplay === "object"
-        && typeof pkg.migrationReplay.capture === "string" && pkg.migrationReplay.capture) {
+    const replayed = pkg.migrationReplay;
+    if (!cur && isInquiry && !surfacing && isObj(replayed)
+        && typeof replayed.capture === "string" && replayed.capture) {
       const ts = new Date().toISOString();
-      const promotionKey = typeof pkg.migrationReplay.promotion === "string" ? pkg.migrationReplay.promotion : null;
+      const promotionKey = typeof replayed.promotion === "string" ? replayed.promotion : null;
       this.sql.exec(`INSERT INTO inquiry_migration_replays (bundle_id, capture_sha, promotion_key, at) VALUES (?,?,?,?)`,
-        bundleId, pkg.migrationReplay.capture, promotionKey, ts);
-      migrated = { capture: pkg.migrationReplay.capture, promotion: promotionKey, at: ts };
+        bundleId, replayed.capture, promotionKey, ts);
+      migrated = { capture: replayed.capture, promotion: promotionKey, at: ts };
     }
     /* R59 (D13): the warning on a creation or a revision of the question naming a person in no public role, recorded
        with her choice; nothing is refused. */
@@ -970,10 +1526,13 @@ export class Inquiry {
      `warned_at_act`; a machine's promotion records `pending`, and the next promotion of the question by a member (her
      taking it up) carries that warning to her and records her choice, even when it does not revise the question. Never
      throws into the promotion: a test that cannot be read warns of nothing. */
+  /** @param {string} bundleId @param {unknown} cur @param {{ readonly [key: string]: unknown }} fm @param {StepContext} c @param {{ readonly [key: string]: unknown }} pkg
+   *  @returns {(PersonWarning & { proposed_by_machine?: true, choice: string }) | null} */
   #personWarningAt(bundleId, cur, fm, c, pkg) {
     try {
       const author = typeof c.author === "string" ? c.author.trim() : "";
       const machine = !author || isMachineIdentity(author);
+      /** @param {unknown} text @returns {string} */
       const questionOf = (text) => {
         if (typeof text !== "string") return "";
         const q = inquiryQuestionOf(text);
@@ -981,24 +1540,27 @@ export class Inquiry {
         const f = parseFrontmatter(text).data;
         return f && typeof f.title === "string" ? f.title : "";
       };
-      const next = Array.isArray(c.files) ? c.files.find((f) => f && f.path === "bundle.md") : null;
+      const next = isReadList(c.files) ? c.files.find((f) => f && f.path === "bundle.md") : null;
       const nextQ = questionOf(next && next.text);
       const subject = typeof fm.subject_entity === "string" && fm.subject_entity.trim() ? fm.subject_entity.trim() : null;
       let asked = !cur;
       if (cur) {
         const held = c.state && c.state.inquiry ? c.state.inquiry.priorText : undefined;
         const was = typeof held === "string" ? held : null;
+        /** @type {FrontMap} */
         const wasFm = was ? parseFrontmatter(was).data || {} : {};
         const wasSubject = typeof wasFm.subject_entity === "string" && wasFm.subject_entity.trim() ? wasFm.subject_entity.trim() : null;
         asked = questionOf(was) !== nextQ || wasSubject !== subject;
       }
+      /** @type {(PersonWarning & { proposed_by_machine?: true }) | null} */
       let warning = asked ? personWarning({ text: nextQ, entities: this.personFacts({ text: nextQ, subject, viewer: author }),
                                             viewer: machine ? null : author }) : null;
       if (!warning && !machine) {
         /* a machine's proposal not yet taken up: the latest row of the question is a pending one */
         const last = this.#one(`SELECT persons, choice FROM inquiry_person_warnings WHERE bundle_id=? ORDER BY warning_id DESC LIMIT 1`, bundleId);
         if (last && last.choice === "pending") {
-          const persons = safeJson(last.persons);
+          /* the persons this module wrote to its own row (R2) */
+          const persons = /** @type {NamedPerson[] | null} */ (safeJson(last.persons));
           const row = INQUIRY_WARNINGS.PERSON_IN_NO_PUBLIC_ROLE;
           if (Array.isArray(persons) && persons.length)
             warning = { code: "PERSON_IN_NO_PUBLIC_ROLE", key: row.key, translation: row.translation, persons, viewer: author,
@@ -1020,9 +1582,11 @@ export class Inquiry {
    *  `public_role` true when `lines` holds, not withdrawn, a line of `PUBLIC_ROLE_LINES` from it (an office it holds,
    *  is responsible for or acts for; a government body it belongs to or sits on). An id the record does not hold, or not
    *  a person, is left out; a read that fails leaves what was found standing. Writes nothing; never throws. */
+  /** @param {{ text?: unknown, subject?: unknown, viewer?: unknown } | number | null} [args] any value: a non-object is read as none @returns {PersonFact[]} */
   personFacts(args = {}) {
-    const { text = "", subject = null, viewer = null } = args && typeof args === "object" ? args : {};
-    const ids = new Set();
+    const { text = "", subject = null, viewer = null } = isObj(args) ? args : {};
+    /** @type {Set<string>} */
+    const ids = new Set([]);
     try {
       if (typeof subject === "string" && subject.trim()) ids.add(subject.trim());
       for (const m of (typeof text === "string" ? text : "").matchAll(ENTITY_ID_IN_TEXT)) ids.add(m[0]);
@@ -1033,7 +1597,8 @@ export class Inquiry {
         .slice(0, PERSON_TEXT_WORDS_MAX);
       const trimmed = words.map((x) => x.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""));
       const ents = this.entities;
-      const tried = new Set();
+      /** @type {Set<string>} */
+      const tried = new Set([]);
       if (ents && typeof ents.entitiesByAlias === "function")
         for (let i = 0; i < words.length; i++)
           for (let n = 1; n <= PERSON_NAME_WORDS_MAX && i + n <= words.length; n++)
@@ -1047,8 +1612,10 @@ export class Inquiry {
                 if (e && e.kind === "person" && typeof e.entity_id === "string") ids.add(e.entity_id);
             }
     } catch { /* what was found stands */ }
+    /** @type {PersonFact[]} */
     const out = [];
     for (const id of [...ids].sort()) {
+      /** @type {{ entity_id: string, kind: string, label: string } | null} entities' row, read as R59 reads it */
       let e = null;
       try { e = this.#one(`SELECT entity_id, kind, label FROM entities WHERE entity_id=?`, id); } catch { e = null; }
       if (!e || e.kind !== "person") continue;
@@ -1059,16 +1626,19 @@ export class Inquiry {
 
   /* R59: whether `lines` holds, not withdrawn, a public-role line from the person (PUBLIC_ROLE_LINES); false when the
      record holds no such line (a store with no lines table holds none). */
+  /** @param {string} id @returns {boolean} */
   #publicRole(id) {
     try {
+      /** @type {Array<{ kind: string, to_kind: string, to_id: string }>} */
       const rows = this.#rows(`SELECT l.kind, e.kind AS to_kind, e.entity_id AS to_id FROM lines l
                                  JOIN entities e ON e.entity_id = l.to_entity
                                 WHERE l.from_entity=? AND l.withdrawn=0`, id);
       for (const r of rows) {
         if (r.to_kind === "office" && PUBLIC_ROLE_LINES.office.includes(r.kind)) return true;
         if (r.to_kind === "body" && PUBLIC_ROLE_LINES.government_body.includes(r.kind)) {
+          /** @type {unknown} */
           let sector = null;
-          try { sector = this.entities.readEntity({ entityId: r.to_id })?.entity?.sector ?? null; } catch { sector = null; }
+          try { const re = this.entities.readEntity({ entityId: r.to_id }); sector = ("entity" in re ? re.entity?.sector : undefined) ?? null; } catch { sector = null; }
           if (sector === "government") return true;
         }
       }
@@ -1080,10 +1650,13 @@ export class Inquiry {
      viewer, `INTERNAL_VIEWER`), never as the founder's: the founder is blind to a hidden project it is neither invited
      nor joined to (membership R43, D54; K2442), and the lens of a finding is the project's whatever any member sees. A lens that cannot be read (no bias bound, or its read fails) and a replayed
      conclusion (not made now) record no lens; none in force records that none was. Never throws into the promotion. */
+  /** @param {string} bundleId @param {{ readonly [key: string]: unknown }} fm @param {unknown} author @param {boolean} replay @returns {void} */
   #recordFinding(bundleId, fm, author, replay) {
     const project = typeof fm.project === "string" ? fm.project.trim() : "";
     if (!project) return;
-    let state = "unreadable", sha = null;
+    let state = "unreadable";
+    /** @type {string | null} */
+    let sha = null;
     if (!replay && this.#bias)
       try {
         const m = this.#bias.biasManifest({ scope: "project", scopeId: project, viewer: INTERNAL_VIEWER, limit: 1 });
@@ -1105,18 +1678,21 @@ export class Inquiry {
    *  lens recorded in force, under which a lens since withdrawn has moved too), or null where no project lens was
    *  recorded (undetermined, never filled in), no re-run link, and `registered` (when it was made, null when not
    *  recorded); `visible` is the question's own sight (R33). */
+  /** @returns {FindingWorkProducts} */
   workProducts() {
+    /** @param {unknown} key @returns {string} */
     const idOf = (key) => (typeof key === "string" && key.startsWith(FINDING_KEY) ? key.slice(FINDING_KEY.length) : "");
     return {
-      list: (after, limit) => this.#rows(
+      list: (after, limit) => /** @type {Array<{ bundle_id: string }>} */ (this.#rows(
         `SELECT bundle_id FROM (SELECT bundle_id FROM inquiry_findings UNION SELECT bundle_id FROM bundles
            WHERE object_type='inquiry' AND current_state='concluded' AND COALESCE(project, '') <> '')
           WHERE bundle_id > ? ORDER BY bundle_id LIMIT ?`,
-        idOf(String(after ?? "")) || "", Math.max(1, Math.floor(Number(limit) || 50))).map((r) => FINDING_KEY + r.bundle_id),
+        idOf(String(after ?? "")) || "", Math.max(1, Math.floor(Number(limit) || 50)))).map((r) => FINDING_KEY + r.bundle_id),
       read: async (key) => {
         const id = idOf(key);
         const info = id ? this.record.bundleInfo(id) : null;
         if (!info) return null;
+        /** @type {{ project_id: string, principal: string | null, lens_state: string, lens_sha: string | null, at: string } | null} */
         const f = this.#one(`SELECT * FROM inquiry_findings WHERE bundle_id=?`, id);
         const project = f ? f.project_id : info.project;
         if (!project) return null;
@@ -1131,9 +1707,10 @@ export class Inquiry {
   /** R12, R16: ONE bundle's superseded-by index from the `supersedes` edges pointing at it (connections' `refs`), the
    *  ids comma-joined and sorted, NULL when nothing supersedes it, held in this module's table (R36). An id with no
    *  bundle is a no-op. */
+  /** @param {string} targetId @returns {string[] | null} */
   writeSupersededBy(targetId) {
     if (!targetId) return null;
-    const ids = this.#rows(`SELECT bundle_id FROM refs WHERE target_id=? AND kind='supersedes' ORDER BY bundle_id`, targetId)
+    const ids = /** @type {Array<{ bundle_id: string }>} */ (this.#rows(`SELECT bundle_id FROM refs WHERE target_id=? AND kind='supersedes' ORDER BY bundle_id`, targetId))
       .map((r) => r.bundle_id);
     const v = ids.length ? ids.join(",") : null;
     if (v === null) this.sql.exec(`UPDATE ${BUNDLE_FACTS} SET inquiry_superseded_by=NULL WHERE bundle_id=?`, targetId);
@@ -1144,6 +1721,7 @@ export class Inquiry {
   }
 
   /** R16: the ids that supersede `id`, from the index. */
+  /** @param {string} id @returns {string[]} */
   supersededBy(id) {
     return supersededByOf(this.#one(`SELECT inquiry_superseded_by FROM ${BUNDLE_FACTS} WHERE bundle_id=?`, id));
   }
@@ -1151,34 +1729,39 @@ export class Inquiry {
   /** R18 (publication R12 reads it): the exclusions naming `targetId` the viewer may see, each with its inquiry, edition,
    *  description, reason, author and date, in (inquiry, ord) order. Every one is answered; they are read a page at a
    *  time, at most `STALE_PAGE` rows per statement (N183). An absent viewer fails closed. */
+  /** @param {string} targetId @param {unknown} [viewer] @returns {Exclusion[]} */
   exclusionsNaming(targetId, viewer = null) {
     if (!targetId) return [];
     const gate = viewerPredicate(viewer);
+    /** @type {Exclusion[]} */
     const out = [];
     for (let bid = "", ord = -1; ;) {
+      /** @type {Exclusion[]} */
       const page = this.#rows(
         `SELECT x.bundle_id, x.ord, x.edition, x.description, x.reason, x.author, x.at, b.current_state, b.title
            FROM inquiry_exclusions x JOIN bundles b ON b.bundle_id = x.bundle_id
           WHERE x.target_id=? AND (${gate.sql}) AND (x.bundle_id > ? OR (x.bundle_id = ? AND x.ord > ?))
           ORDER BY x.bundle_id, x.ord LIMIT ?`, targetId, ...gate.args, bid, bid, ord, STALE_PAGE);
       out.push(...page);
-      if (page.length < STALE_PAGE) return out;
-      ({ bundle_id: bid, ord } = page[page.length - 1]);
+      const lastRow = page[page.length - 1];
+      if (page.length < STALE_PAGE || !lastRow) return out;
+      ({ bundle_id: bid, ord } = lastRow);
     }
   }
 
   /** R19 (D-592): the inquiry's state transitions from its own `state_history`, each with who took it and when (a
    *  reopening is written there by promotion's `reopen`). */
+  /** @param {string | null} [id] @param {unknown} [viewer] @returns {ReadRefusal | StateHistory} */
   stateHistory(id, viewer = undefined) {
     if (!id) return { ok: false, reason: "NO_ID" };
     if (viewer !== undefined && !this.membership.inSight(id, viewer)) return { ok: false, reason: "NO_SUCH_BUNDLE", target: id };
     const info = this.record.bundleInfo(id);
     if (!info) return { ok: false, reason: "NO_SUCH_BUNDLE", target: id };
     if (normalizeType(info.type) !== "inquiry") return { ok: false, reason: "NOT_AN_INQUIRY", target: id };
-    const md = this.record.readFile(id, "bundle.md");
-    const fm = md && typeof md.text === "string" ? parseFrontmatter(md.text).data : null;
+    const md = textOf(this.record.readFile(id, "bundle.md"));
+    const fm = typeof md === "string" ? parseFrontmatter(md).data : null;
     if (!fm || typeof fm !== "object") return { ok: false, reason: "NO_DOCUMENT", target: id };
-    const rows = Array.isArray(fm.state_history) ? fm.state_history.filter((r) => r && typeof r === "object") : [];
+    const rows = Array.isArray(fm.state_history) ? mapEntries(fm.state_history) : [];
     return { ok: true, id, transitions: rows.map((r) => ({
       at: r.timestamp ?? null, from: r.from_state ?? null, to: r.to_state ?? null,
       by: r.author ?? null, reason: r.blurb ?? null })),
@@ -1189,9 +1772,11 @@ export class Inquiry {
   /** R48 (N345): the inquiry's recorded `{candidate, resolution, explores}` as its latest promotion projected them, with
    *  `resolution` null unless the document was concluded; null for a plain inquiry. Not gated; for in-process callers
    *  (`contradiction`). Never throws. */
+  /** @param {unknown} id @returns {ContradictionLink | null} */
   contradictionLink(id) {
     try {
       if (!id || typeof id !== "string") return null;
+      /** @type {{ candidate: string | null, resolution: string | null, explores: string | null } | null} */
       const r = this.#one(`SELECT candidate, resolution, explores FROM inquiry_contradiction_links WHERE bundle_id=?`, id);
       if (!r) return null;
       return { candidate: r.candidate ?? null, resolution: safeJson(r.resolution), explores: safeJson(r.explores) };
@@ -1200,9 +1785,11 @@ export class Inquiry {
 
   /** R48 (N345): the one inquiry whose document names `candidate`, or null (`except` leaves one inquiry out: R11's
    *  one-candidate rule asks it of every inquiry but the one being written). Not gated; never throws. */
+  /** @param {unknown} candidate @param {string | null} [except] @returns {string | null} */
   inquiryOfCandidate(candidate, except = null) {
     try {
       if (typeof candidate !== "string" || !CANDIDATE_RE.test(candidate)) return null;
+      /** @type {{ bundle_id: string } | null} */
       const r = this.#one(`SELECT bundle_id FROM inquiry_contradiction_links WHERE candidate=? AND bundle_id IS NOT ?
                             ORDER BY bundle_id LIMIT 1`, candidate, except);
       return r ? r.bundle_id : null;
@@ -1212,13 +1799,15 @@ export class Inquiry {
   /** R44: the member-browser agent recorded when the inquiry was created (the control plane's stamp, N149; a division's
    *  children carry their parent's), else the one its own document records (`member_user_agent`, trimmed), or null:
    *  never a default, which would be an invented client (capture-requests reads it, its R3, R14). */
+  /** @param {unknown} id @returns {string | null} */
   memberUserAgent(id) {
     try {
       if (!id || typeof id !== "string") return null;
+      /** @type {{ user_agent: string | null } | null} */
       const rec = this.#one(`SELECT user_agent FROM inquiry_member_agents WHERE bundle_id=?`, id);
       if (rec && rec.user_agent) return rec.user_agent;
-      const md = this.record.readFile(id, "bundle.md");
-      const fm = md && typeof md.text === "string" ? parseFrontmatter(md.text).data : null;
+      const md = textOf(this.record.readFile(id, "bundle.md"));
+      const fm = typeof md === "string" ? parseFrontmatter(md).data : null;
       const ua = fm && typeof fm === "object" ? fm.member_user_agent : null;
       return typeof ua === "string" && ua.trim() !== "" ? ua.trim() : null;
     } catch { return null; }
@@ -1229,9 +1818,11 @@ export class Inquiry {
    *  words, with the capture and promotion the replay named. Null for any other bundle; the rest of `surfaced_in` is
    *  ai-runs' (its R27). Registered as this module's decoration of retrieval's single-bundle answer (its R56). Not gated
    *  (the answer it decorates is); never throws. */
+  /** @param {unknown} id @returns {MigratedSurfacing | null} */
   migratedSurfacing(id) {
     try {
       if (!id || typeof id !== "string") return null;
+      /** @type {{ capture_sha: string, promotion_key: string | null, at: string } | null} */
       const mig = this.#one(`SELECT capture_sha, promotion_key, at FROM inquiry_migration_replays WHERE bundle_id=?`, id);
       return mig ? { recorded: false, stated: word("inquiry.stated.recorded_migrated_drive"), run: null, lens: null,
                      migrated: { capture: mig.capture_sha, promotion: mig.promotion_key ?? null, at: mig.at } } : null;
@@ -1242,9 +1833,12 @@ export class Inquiry {
 
   /** R54 (scheduler R9): the notice a dated wait's setting raises, for `scheduler` to arm its alarm by; one registration
    *  (membership's `listenerRefusal`). `fn({inquiry, date, set_by})` is told after a promotion sets or re-dates a wait. */
+  /** @param {unknown} module @param {unknown} fn @returns {RegisterAnswer} */
   onWaitSet(module, fn) {
     const refused = listenerRefusal(this.#onWaitSet, module, fn);
     if (refused) return refused;
+    /* Unreachable: `listenerRefusal` answers null only for a non-empty string `module` and a function `fn`. */
+    if (typeof module !== "string" || !isWaitSetListener(fn)) throw new TypeError("inquiry: a registration listenerRefusal passed is malformed");
     this.#onWaitSet = { module, fn };
     return { ok: true, module };
   }
@@ -1253,19 +1847,25 @@ export class Inquiry {
      text and date the document still states keeps who set it and when (its position and description follow the
      document); one whose text is still stated under another date ends `redated`, and the new date is a new wait set by
      this promotion's author; one no longer stated ends `removed`. Ended waits are kept, with who and when. */
+  /** @param {string} bundleId @param {{ readonly [key: string]: unknown }} fm @param {unknown} author @param {string | null} [setIn] @returns {void} */
   #projectWaits(bundleId, fm, author, setIn = null) {
-    const triggers = Array.isArray(fm.recheck_triggers) ? fm.recheck_triggers : [];
+    const triggers = isList(fm.recheck_triggers) ? fm.recheck_triggers : [];
+    /** @type {Array<{ idx: number, text: string, description: string, date: string }>} */
     const stated = [];
     triggers.forEach((t, i) => {
-      if (!t || typeof t !== "object" || Array.isArray(t)) return;
+      if (!isObj(t) || Array.isArray(t)) return;
       const date = typeof t.date === "string" ? t.date.trim() : "";
       if (!isCalendarDate(date) || typeof t.text !== "string" || !t.text.trim()) return;
       stated.push({ idx: i, text: t.text, description: typeof t.description === "string" ? t.description : "", date });
     });
+    /** @type {Array<{ wait_id: number, text: string, date: string }>} */
     const held = this.#rows(`SELECT wait_id, text, date FROM inquiry_dated_waits WHERE bundle_id=? AND ended IS NULL
                              ORDER BY wait_id`, bundleId);
     const when = this.#when(), who = setterOf(author);
-    const kept = new Set(), set = [];
+    /** @type {Set<number>} */
+    const kept = new Set([]);
+    /** @type {WaitSetNotice[]} */
+    const set = [];
     for (const w of stated) {
       const same = held.find((h) => !kept.has(h.wait_id) && h.text === w.text && h.date === w.date);
       if (same) {
@@ -1288,15 +1888,18 @@ export class Inquiry {
       if (!kept.has(h.wait_id))
         this.sql.exec(`UPDATE inquiry_dated_waits SET ended='removed', ended_by=?, ended_at=?, idx=NULL WHERE wait_id=?`,
           who, when, h.wait_id);
-    if (this.#onWaitSet) for (const n of set) { try { this.#onWaitSet.fn(n); } catch { /* never undoes the promotion */ } }
+    const told = this.#onWaitSet;
+    if (told) for (const n of set) { try { told.fn(n); } catch { /* never undoes the promotion */ } }
   }
 
   /* R54 (T41; K2480): the project the promoting act named (the package's `setIn`, which the control plane stamps from
      the request's project context), kept only when it names a project the author may see; else none. Never throws. */
+  /** @param {unknown} named @param {unknown} author @returns {string | null} */
   #setIn(named, author) {
     try {
       const p = typeof named === "string" ? named.trim() : "";
       if (!p) return null;
+      /** @type {{ object_type: string } | null} */
       const b = this.#one(`SELECT object_type FROM bundles WHERE bundle_id=?`, p);
       return b && b.object_type === "project" && this.membership.inSight(p, author) === true ? p : null;
     } catch { return null; }
@@ -1304,7 +1907,9 @@ export class Inquiry {
 
   /* R55, R57: the profile's time zone (the active jurisdiction view's `time_zone`), or null when none is held: a wait's
      day is never read as the UTC day. */
+  /** @returns {string | null} */
   #zone() {
+    /** @type {unknown} the active jurisdiction view */
     let view = null;
     try {
       if (this.#view) view = this.#view();
@@ -1314,19 +1919,23 @@ export class Inquiry {
         view = c && c.ok ? c.view : null;
       }
     } catch { view = null; }
+    /** @type {string | null} */
     let g = null; /* K5292 (jurisdictions R98): the team's governing zone first */
     try { g = governingZone(this.record.getSetting("jurisdiction_profiles"), this.record.getSetting("team_time_zone")); } catch { g = null; }
-    const z = g || (view && view.time_zone && typeof view.time_zone.value === "string" ? view.time_zone.value : null);
+    const tz = isObj(view) ? view.time_zone : null;
+    const z = g || (isObj(tz) && typeof tz.value === "string" ? tz.value : null);
     if (!z) return null;
     const probe = localDay("2026-01-01T00:00:00Z", z);
     return typeof probe === "string" ? z : null;
   }
+  /** @param {unknown} instant @param {string | null} zone @returns {string | null} */
   #day(instant, zone) {
     if (!zone || typeof instant !== "string") return null;
     try { const d = localDay(instant, zone); return typeof d === "string" ? d : null; } catch { return null; }
   }
 
   /* The open waits, each with its inquiry's state, set by `setBy` (or every setter), read whole. */
+  /** @param {string | null} [setBy] @returns {DatedWaitRow[]} */
   #openWaits(setBy = null) {
     return this.#rows(`SELECT w.*, b.current_state FROM inquiry_dated_waits w JOIN bundles b ON b.bundle_id = w.bundle_id
                         WHERE w.ended IS NULL ${setBy ? "AND w.set_by=?" : ""} ORDER BY w.date, w.bundle_id, w.idx`,
@@ -1338,6 +1947,7 @@ export class Inquiry {
    *  `looked` once its setter recorded a look, `ended` when the inquiry is concluded, divided or dismissed, and
    *  `undetermined` (with why) while no zone is held. Only the member who set a wait is answered it. Writes nothing;
    *  never throws. */
+  /** @param {{ member?: unknown, asOf?: unknown, viewer?: unknown }} [args] @returns {DatedWaits} */
   datedWaits({ member = null, asOf = null, viewer = null } = {}) {
     try {
       const m = memberStamp(member);
@@ -1345,19 +1955,26 @@ export class Inquiry {
       const zone = this.#zone();
       const at = typeof asOf === "string" && asOf ? asOf : this.#when();
       const today = this.#day(at, zone);
+      /** @type {DatedWait[]} */
       const waits = [];
       for (const w of this.#openWaits(m)) {
         if (!this.membership.inSight(w.bundle_id, viewer)) continue;
+        /** @type {WaitState} */
         const state = WAIT_ENDING_STATES.includes(w.current_state) ? "ended"
           : w.looked_at ? "looked"
           : today === null ? "undetermined"
           : today >= w.date ? "due" : "waiting";
-        waits.push({ inquiry: w.bundle_id, index: w.idx, text: w.text, description: w.description, date: w.date,
-                     set_by: w.set_by, set_at: w.set_at, set_in: w.set_in ?? null, state,
-                     ...(state === "looked" ? { looked_at: w.looked_at, ...(w.look_note ? { note: w.look_note } : {}) } : {}),
-                     ...(state === "ended" ? { inquiry_state: w.current_state } : {}),
-                     ...(state === "undetermined"
-                       ? { why: word("inquiry.why.time_zone_held") } : {}) });
+        /* each state's own members, in this order; a state that has none carries no such member at all */
+        /** @type {DatedWait} */
+        const wait = { inquiry: w.bundle_id, index: w.idx, text: w.text, description: w.description, date: w.date,
+                       set_by: w.set_by, set_at: w.set_at, set_in: w.set_in ?? null, state };
+        if (state === "looked") {
+          wait.looked_at = w.looked_at;
+          if (w.look_note) wait.note = w.look_note;
+        }
+        if (state === "ended") wait.inquiry_state = w.current_state;
+        if (state === "undetermined") wait.why = word("inquiry.why.time_zone_held");
+        waits.push(wait);
       }
       return { ok: true, member: m, as_of: at, zone, waits };
     } catch { return { ok: true, member: memberStamp(member), waits: [] }; }
@@ -1372,28 +1989,36 @@ export class Inquiry {
    *  carries R58's for that question, `document_waits` and `history`, as `documentWaits` gives them (`null` both, with
    *  `document_waits_why`, when capture's read cannot be read), and `projects` (R60, leg-earning R14). R55's due notice and R56's look stay the setter's alone. Writes nothing; never
    *  throws. */
+  /** @param {{ question?: unknown, viewer?: unknown, asOf?: unknown } | null} [args] @returns {QuestionWaits} */
   questionWaits(args = {}) {
-    const { question = null, viewer = null, asOf = null } = args && typeof args === "object" ? args : {};
+    const { question = null, viewer = null, asOf = null } = isObj(args) ? args : {};
+    /** @type {QuestionWaits} */
     const absent = { ok: true, question: typeof question === "string" ? question : null, waits: [] };
     try {
       if (typeof question !== "string" || !question || typeof viewer !== "string" || !viewer.trim()) return absent;
+      /** @type {{ object_type: string, current_state: string } | null} */
       const b = this.#one(`SELECT object_type, current_state FROM bundles WHERE bundle_id=?`, question);
       if (!b || normalizeType(b.object_type) !== "inquiry" || this.membership.inSight(question, viewer) !== true) return absent;
       const zone = this.#zone();
       const today = this.#day(typeof asOf === "string" && asOf ? asOf : this.#when(), zone);
       const ended = WAIT_ENDING_STATES.includes(b.current_state);
-      const waits = this.#rows(`SELECT w.idx, w.text, w.description, w.date, w.set_by, w.set_at, w.set_in, m.handle
+      const waits = /** @type {Array<DatedWaitRow & { handle: string | null }>} */ (this.#rows(`SELECT w.idx, w.text, w.description, w.date, w.set_by, w.set_at, w.set_in, m.handle
                                   FROM inquiry_dated_waits w LEFT JOIN members m
                                     ON 'member:' || m.member_id = w.set_by
-                                 WHERE w.bundle_id=? AND w.ended IS NULL ORDER BY w.idx, w.wait_id`, question)
+                                 WHERE w.bundle_id=? AND w.ended IS NULL ORDER BY w.idx, w.wait_id`, question))
         .map((w) => {
+          /** @type {QuestionWaitState} */
           const state = ended ? "ended" : today === null ? "undetermined" : today >= w.date ? "due" : "waiting";
           const shown = this.#projectShownByName(w.set_in, viewer);
-          return { index: w.idx, text: w.text, description: w.description, date: w.date, state,
-                   set_by_handle: typeof w.handle === "string" && w.handle ? w.handle : null, set_at: w.set_at,
-                   ...(shown ? { set_in: shown } : {}), ...(ended ? { inquiry_state: b.current_state } : {}) };
+          /** @type {QuestionWait} */
+          const wait = { index: w.idx, text: w.text, description: w.description, date: w.date, state,
+                         set_by_handle: typeof w.handle === "string" && w.handle ? w.handle : null, set_at: w.set_at };
+          if (shown) wait.set_in = shown;   /* a project the viewer is not shown: no member at all */
+          if (ended) wait.inquiry_state = b.current_state;
+          return wait;
         });
-      const set = this.documentWaits({ questions: [question], viewer }).questions?.[0] ?? null;
+      const dw = this.documentWaits({ questions: [question], viewer });
+      const set = ("questions" in dw ? dw.questions[0] : undefined) ?? null;
       return { ok: true, question, zone, waits,
                document_waits: set ? set.waits : [], history: set ? set.history : [],
                ...(set && set.state === "undetermined" ? { document_waits_why: set.why } : {}),
@@ -1402,11 +2027,13 @@ export class Inquiry {
   }
 
   /* R55 (D17): a project as `{id, name}` while it is discoverable and the viewer's sight of it is not NONE, else null. */
+  /** @param {unknown} projectId @param {unknown} viewer @returns {{ id: string, name: string | null } | null} */
   #projectShownByName(projectId, viewer) {
     if (typeof projectId !== "string" || !projectId) return null;
     try {
       if (this.membership.visibilityOf(projectId) !== "discoverable") return null;
       if (this.membership.sight(projectId, viewer) === Membership.SIGHT_NONE) return null;
+      /** @type {{ title: string | null } | null} */
       const r = this.#one(`SELECT title FROM bundles WHERE bundle_id=?`, projectId);
       return r ? { id: projectId, name: r.title ?? null } : null;
     } catch { return null; }
@@ -1414,11 +2041,13 @@ export class Inquiry {
 
   /** R60 (H38): `{projects}` for question `id` read by `viewer` (leg-earning R14's answer for her), as every read of a
    *  question here answers it; `{projects: null, projects_undetermined}` when it cannot be read. Never throws. */
+  /** @param {unknown} id @param {unknown} viewer @returns {ProjectsField} */
   projectsOf(id, viewer) { return this.#projectsField(id, viewer); }
 
   /* R60 (H38): the `projects` field of a read answering a question to `viewer`: leg-earning R14's answer for that viewer,
      `{projects, projects_truncated?}`, or `{projects: null, projects_undetermined}` when it cannot be read (never an
      empty list in its place). */
+  /** @param {unknown} question @param {unknown} viewer @returns {ProjectsField} */
   #projectsField(question, viewer) {
     const r = this.#projectsShown(question, viewer);
     if (r === null)
@@ -1429,12 +2058,14 @@ export class Inquiry {
   /** R56: the wait's setter records that they looked, with the instant; it reads `looked` until a later revision sets a
    *  new date. Refusals: `MACHINE_CANNOT_LOOK`, `NO_SUCH_WAIT` (absent, or on an inquiry `by` may not see, one answer),
    *  `NOT_YOUR_WAIT`, `BAD_NOTE`. It writes the look and nothing else, and moves nothing in the inquiry. */
+  /** @param {{ inquiry?: unknown, index?: unknown, note?: unknown, by?: unknown }} [args] @returns {WaitLooked | WaitLookRefused} */
   waitLook({ inquiry = null, index = null, note = null, by = null } = {}) {
     const who = typeof by === "string" ? by.trim() : "";
     if (!who || isMachineIdentity(who))
       return { ok: false, reason: "MACHINE_CANNOT_LOOK",
                detail: localize("inquiry.index.a_look_at_a_dated", "a look at a dated wait is the setter's own act: a member signed in, never a machine credential.") };
     const idx = Number(index);
+    /** @type {DatedWaitRow | null} */
     const w = typeof inquiry === "string" && inquiry && Number.isInteger(idx)
       ? this.#one(`SELECT * FROM inquiry_dated_waits WHERE bundle_id=? AND idx=? AND ended IS NULL`, inquiry, idx) : null;
     if (!w || !this.membership.inSight(w.bundle_id, who))
@@ -1452,11 +2083,13 @@ export class Inquiry {
   }
 
   /* R57: the waits the scheduler's consumer may mark: open, on an inquiry still worked, not looked at, not yet marked. */
+  /** @returns {DatedWaitRow[]} */
   #markable() {
     return this.#openWaits().filter((w) => !WAIT_ENDING_STATES.includes(w.current_state) && !w.looked_at && !w.marked_day);
   }
 
   /** R57 (scheduler R21): whether any wait reaches `due` on or before `now`'s local day and is not yet marked. */
+  /** @param {unknown} now @returns {boolean} */
   datedWaitsDue(now) {
     try {
       const today = this.#day(now, this.#zone());
@@ -1465,23 +2098,27 @@ export class Inquiry {
   }
 
   /** R57: the start of the next local day after `now`'s holding an unmarked wait, or null. */
+  /** @param {unknown} now @returns {string | null} */
   datedWaitsWake(now) {
     try {
       const zone = this.#zone(), today = this.#day(now, zone);
       if (today === null) return null;
       const next = this.#markable().map((w) => w.date).filter((d) => d > today).sort()[0];
       if (!next) return null;
-      const r = dayRange(next, next, zone);
-      return r && typeof r.start === "string" ? r.start : null;
+      const r = zone === null ? null : dayRange(next, next, zone);
+      return r && "start" in r && typeof r.start === "string" ? r.start : null;
     } catch { return null; }
   }
 
   /** R57: marks each newly due wait once (a second tick on the same day marks nothing) and answers those it marked. */
+  /** @param {unknown} now @returns {{ marked: MarkedWait[] }} */
   datedWaitsTick(now) {
     try {
       const today = this.#day(now, this.#zone());
       if (today === null) return { marked: [] };
-      const at = this.#when(), marked = [];
+      const at = this.#when();
+      /** @type {MarkedWait[]} */
+      const marked = [];
       for (const w of this.#markable().filter((x) => x.date <= today)) {
         this.sql.exec(`UPDATE inquiry_dated_waits SET marked_day=?, marked_at=? WHERE wait_id=? AND marked_day IS NULL`,
           today, at, w.wait_id);
@@ -1502,16 +2139,19 @@ export class Inquiry {
    *  no viewer answers nothing (R33). A read of capture's that fails answers the question `undetermined`, with why, never
    *  as no wait. It is never a queue item, a notification, a scheduler's or a notice-producer's (DEC-94, K1618). Writes
    *  nothing; never throws. */
+  /** @param {{ questions?: unknown, viewer?: unknown } | null} [args] @returns {DocumentWaits} */
   documentWaits(args = {}) {
     try {
-      const { questions = null, viewer = null } = args && typeof args === "object" ? args : {};
+      const { questions = null, viewer = null } = isObj(args) ? args : {};
       if (typeof viewer !== "string" || !viewer.trim()) return { ok: true, questions: [] };
-      const ids = [...new Set((Array.isArray(questions) ? questions : []).filter((q) => typeof q === "string" && q))];
+      const ids = [...new Set((isList(questions) ? questions : []).filter(isString).filter((q) => q))];
       if (ids.length > DOCUMENT_WAITS_MAX)
         return { ok: false, reason: "TOO_MANY_QUESTIONS", bound: DOCUMENT_WAITS_MAX, asked: ids.length,
                  detail: localize("inquiry.index.a_call_reads_the_waits", "a call reads the waits of at most {DOCUMENT_WAITS_MAX} questions; ask the list in parts. Nothing was read.", { DOCUMENT_WAITS_MAX: String(DOCUMENT_WAITS_MAX) }) };
+      /** @type {Array<DocumentWait & ProjectsField>} */
       const out = [];
       for (const id of ids) {
+        /** @type {{ bundle_id: string, object_type: string, current_state: string } | null} */
         const b = this.#one(`SELECT bundle_id, object_type, current_state FROM bundles WHERE bundle_id=?`, id);
         if (!b || normalizeType(b.object_type) !== "inquiry" || this.membership.inSight(id, viewer) !== true) continue;
         out.push({ ...this.#documentWait(id, b.current_state, viewer), ...this.#projectsField(id, viewer) });
@@ -1521,21 +2161,27 @@ export class Inquiry {
   }
 
   /* R58: one question's wait and history, read whole from capture page by page (its R84's bound). */
+  /** @param {string} id @param {string} inquiryState @param {string} viewer @returns {DocumentWait} */
   #documentWait(id, inquiryState, viewer) {
+    /** @param {string} why @returns {DocumentWait} */
     const undetermined = (why) => ({ question: id, inquiry_state: inquiryState, state: "undetermined", waits: null,
                                      history: null, why });
+    /** @type {Capture | null} */
     let capture = null;
     try { capture = this.capture; } catch { capture = null; }
     if (!capture || typeof capture.heldActsOf !== "function")
       return undetermined(word("inquiry.undetermined.documents_set_aside"));
-    const acts = [], setAside = new Map();
+    /** @type {{ [key: string]: unknown }[]} */
+    const acts = [];
+    /** @type {Map<unknown, boolean>} */
+    const setAside = new Map([]);
     for (let after = null, pages = 0; ; pages++) {
       let r;
       try { r = capture.heldActsOf({ question: id, viewer, limit: HELD_ACTS_PAGE, after }); } catch { r = null; }
       if (!r || r.ok !== true || !Array.isArray(r.acts))
         return undetermined(word("inquiry.undetermined.documents_set_aside_question",
           { r: r && typeof r.reason === "string" ? ` (${r.reason})` : "" }));
-      acts.push(...r.acts.filter((a) => a && typeof a === "object"));
+      acts.push(...r.acts.filter(isObj));
       for (const d of (Array.isArray(r.documents) ? r.documents : []))
         if (d && typeof d.document === "string") setAside.set(d.document, d.set_aside === true);
       if (!r.truncated || typeof r.next !== "string" || !r.next) break;
@@ -1545,7 +2191,8 @@ export class Inquiry {
     }
     const history = acts.map((a) => ({ document: a.document, act: a.act, reason: a.reason ?? null, by: a.author ?? null,
                                        at: a.at ?? null }));
-    const latest = new Map();
+    /** @type {Map<unknown, DocumentAct>} */
+    const latest = new Map([]);
     for (const h of history) latest.set(h.document, h);
     if (WAIT_ENDING_STATES.includes(inquiryState))
       return { question: id, inquiry_state: inquiryState, state: "ended", waits: [], history };
@@ -1558,6 +2205,7 @@ export class Inquiry {
   /** R52 (1) (K861, plane R10): this module's share of the instance's figures, exported for `plane` to register under
    *  this module's name through `record-core` R63 (`registerCounts("inquiry", Inquiry.COUNT_KEYS, (hid) =>
    *  k.counts(hid))`); plane registers it under this module's name, and the module registers nothing itself. */
+  /** @type {readonly string[]} */
   static COUNT_KEYS = Object.freeze(["inquiryMigrationReplays"]);
 
   /** R52 (1), D-464 (A COUNT IS TAKEN THROUGH THE CALLER'S OWN SIGHT): `record-core` R63's `counts(hid)` for this
@@ -1567,13 +2215,16 @@ export class Inquiry {
    *  `COALESCE(k, '')`: a NULL key names no bundle, and `NULL NOT IN (…)` is NULL, which would drop the row. A figure
    *  whose table cannot be read is left out, and R63 answers it null, never zero. Synchronous; writes nothing; never
    *  throws. */
+  /** @param {{ sql: string, args: unknown[] } | null} [hid] @returns {{ inquiryMigrationReplays?: number }} */
   counts(hid = null) {
+    /** @type {{ inquiryMigrationReplays?: number }} */
     const out = {};
     try {
+      /* a count's one row (R2): `count(*)` always answers one */
       out.inquiryMigrationReplays = hid
-        ? this.#one(`SELECT count(*) AS c FROM inquiry_migration_replays WHERE COALESCE(bundle_id, '') NOT IN ${hid.sql}`,
-            ...hid.args).c
-        : this.#one(`SELECT count(*) AS c FROM inquiry_migration_replays`).c;
+        ? /** @type {{ c: number }} */ (this.#one(`SELECT count(*) AS c FROM inquiry_migration_replays WHERE COALESCE(bundle_id, '') NOT IN ${hid.sql}`,
+            ...hid.args)).c
+        : /** @type {{ c: number }} */ (this.#one(`SELECT count(*) AS c FROM inquiry_migration_replays`)).c;
     } catch { /* unread: R63 answers it null */ }
     return out;
   }
@@ -1583,6 +2234,7 @@ export class Inquiry {
    *  once, with no subject entity, over the list's distinct targets, and each leg, in order, answers R14's `legCapped`
    *  of its grade against its target's earned capture ceiling (null for a target with none). An empty list, or anything
    *  that is not a list, answers an empty list without asking. */
+  /** @param {unknown} legs @returns {unknown[]} */
   legGrades(legs) {
     if (!Array.isArray(legs) || !legs.length) return [];
     const cap = this.legEarning.earned(null, [...new Set(legs.map((l) => l && l.target_id))])?.earned?.capture || {};
@@ -1595,23 +2247,29 @@ export class Inquiry {
    *  `inquiry-grammar`'s that no registration claims (a record nothing registered it with) is filled by its own arm
    *  (`INQUIRY_GRAMMARS`), so the inquiry is never left unjudged. A grammar whose arm throws is one error of its own,
    *  naming its module; a record that cannot answer its registrations is an error, never read as none. Never throws. */
+  /** @param {unknown} bundleMd @param {{ publishedRegistry?: object | null, earnedRegistry?: object | null }} [opts] @returns {Promise<Finding[]>} */
   async checkEntry(bundleMd, opts = {}) {
+    /** @type {BundleGrammar[]} */
     let grammars;
     try {
-      grammars = this.record.grammars().map((g) => ({ module: g.module, ids: g.ids, arm: async (ctx, found) => {
+      grammars = this.record.grammars().map((g) => ({ module: g.module, ids: g.ids,
+        /** @param {BundleContext} ctx @param {Finding[]} found */
+        arm: async (ctx, found) => {
         try { await g.arm(ctx, found); }
         catch (e) {
+          const em = messageOf(e);
           found.push({ check: g.module, severity: "error",
                        message: word("inquiry.message.grammar_threw_judged",
-                         { module: g.module, e: fmSafe(e && e.message ? e.message : e).slice(0, 200) }) });
+                         { module: g.module, e: fmSafe(e && em ? em : e).slice(0, 200) }) });
         }
       } }));
     } catch (e) {
+      const em = messageOf(e);
       return [{ check: "C-2.8", severity: "error",
                 message: word("inquiry.message.registered_grammars_read",
-                  { e: fmSafe(e && e.message ? e.message : e).slice(0, 200) }) }];
+                  { e: fmSafe(e && em ? em : e).slice(0, 200) }) }];
     }
-    const claimed = new Set(grammars.flatMap((g) => (Array.isArray(g.ids) ? g.ids : [])));
+    const claimed = new Set(grammars.flatMap((g) => (isList(g.ids) ? g.ids : [])));
     grammars = [...grammars, ...INQUIRY_GRAMMARS.filter((g) => !g.ids.some((id) => claimed.has(id)))];
     return checkInquiryEntry(bundleMd, { ...(opts && typeof opts === "object" ? opts : {}), grammars });
   }
@@ -1621,34 +2279,44 @@ export class Inquiry {
   /** Registered on content's `onStale`: the legs resting on each affected or undetermined row (and, past the notice's
    *  bound, on the capture's stale rows after `ungraded_after`) are told through `onRaised`, cause `restaled`; with
    *  none registered, the answer names them and nothing is written. Runs in content's transaction, so it never throws. */
+  /** @param {StaleAsk | null | undefined} notice content's stale notice (its R41), the members read here @returns {Staled} */
   staled(notice) {
     try {
-      const ids = new Set((Array.isArray(notice && notice.rows) ? notice.rows : [])
-        .map((r) => r && r.content_id).filter((x) => typeof x === "string" && x));
+      const rows = notice && notice.rows;
+      /** @type {Set<string>} */
+      const ids = new Set((isReadList(rows) ? rows : [])
+        .map((r) => r && r.content_id).filter(isString).filter((x) => x));
       /* N183: the capture's stale rows past the bound, and then the legs, each read a page at a time (at most
          STALE_PAGE rows per statement) until every one is read. */
       if (notice && notice.ungraded && notice.ungraded_after)
         for (let after = String(notice.ungraded_after); ;) {
+          /** @type {Array<{ content_id: string }>} content's rows, read as R41's notice names them */
           const page = this.#rows(`SELECT content_id FROM content WHERE capture_sha=? AND stale=1 AND content_id > ?
                                     ORDER BY content_id LIMIT ?`, notice.capture_sha, after, STALE_PAGE);
           for (const r of page) ids.add(r.content_id);
-          if (page.length < STALE_PAGE) break;
-          after = page[page.length - 1].content_id;
+          const lastRow = page[page.length - 1];
+          if (page.length < STALE_PAGE || !lastRow) break;
+          after = lastRow.content_id;
         }
       if (!ids.size) return { citing: [] };
+      /** @type {CitingLeg[]} */
       const citing = [];
       const list = JSON.stringify([...ids]);
       for (let bid = "", ord = -1; ;) {
+        /** @type {CitingLeg[]} */
         const page = this.#rows(
           `SELECT bundle_id, ord, target_id, content_id FROM inquiry_basis
             WHERE content_id IN (SELECT value FROM json_each(?)) AND (bundle_id > ? OR (bundle_id = ? AND ord > ?))
             ORDER BY bundle_id, ord LIMIT ?`, list, bid, bid, ord, STALE_PAGE);
         citing.push(...page);
-        if (page.length < STALE_PAGE) break;
-        ({ bundle_id: bid, ord } = page[page.length - 1]);
+        const lastRow = page[page.length - 1];
+        if (page.length < STALE_PAGE || !lastRow) break;
+        ({ bundle_id: bid, ord } = lastRow);
       }
       const since = this.#when();
+      /** @type {Array<{ inquiry: string, raised: unknown[] }>} */
       const told = [];
+      /** @type {Raise[] | null} */
       let raises = [];
       for (const id of [...new Set(citing.map((l) => l.bundle_id))]) {
         const r = this.#raise(id, "restaled", since, null);
@@ -1656,7 +2324,12 @@ export class Inquiry {
         told.push({ inquiry: id, raised: r.raised });
         raises.push(r);
       }
-      return { citing, told, since, ...(raises ? Inquiry.#reevaluation("restaled", since, raises) : {}) };
+      /* R42: the `reevaluation` field where every raise answered (its one member, as `#reevaluation` makes it); none where
+         a raise was not had */
+      if (!raises) return { citing, told, since };
+      const field = Inquiry.#reevaluation("restaled", since, raises);
+      return "reevaluation" in field ? { citing, told, since, reevaluation: field.reevaluation }
+        : { citing, told, since, reevaluation_absent: field.reevaluation_absent };
     } catch { return { citing: [], failed: true }; }
   }
 
@@ -1683,7 +2356,9 @@ export class Inquiry {
    * `disposition_reason` for both target states, so a disposition without one
    * produces a bundle the catalog rejects. Refusing here is the difference
    * between refusing a write and writing something that fails its own checks. */
+  /** @param {DisposeArgs} [args] @returns {Disposed | ActRefusal} */
   dispose(args = {}) { return withRow(this.#dispose(args || {})); }
+  /** @param {DisposeArgs} args @returns {Disposed | ActRefusal} */
   #dispose({ handle, to, reason = "", viewer = null, owner = null, author = null } = {}) {
     /* DISPOSITIONS is progressions' one list (its R35), and a word outside it is answered by progressions'
        `notADisposition`, the one site that mints NOT_A_DISPOSITION with its row, C-100.20 (N285, K275): this act
@@ -1696,7 +2371,7 @@ export class Inquiry {
     const INQUIRY_STATES = STATES.inquiry.legal;
     const LEGAL = STATES.inquiry.edges;
 
-    if (!INQUIRY_STATES.includes(to))
+    if (typeof to !== "string" || !INQUIRY_STATES.includes(to))
       return { ok: false, reason: "BAD_TARGET_STATE", to, legal: INQUIRY_STATES,
                detail: localize("inquiry.index.an_inquirys_state_is_one", "an inquiry's state is one of {INQUIRY_STATES}", { INQUIRY_STATES: String(INQUIRY_STATES.join(", ")) }) };
     /* R20 (N285): the one answer to a word that is no disposition, minted in `progressions.notADisposition`. */
@@ -1711,7 +2386,7 @@ export class Inquiry {
       return { ok: false, reason: "BAD_REASON",
                detail: localize("inquiry.index.a_reason_is_at_most", "a reason is at most {EDGE_REASON_MAX} characters and cannot contain a quote, a backslash, or a newline: the restricted frontmatter grammar has no escapes", { EDGE_REASON_MAX: String(EDGE_REASON_MAX) }) };
 
-    const sel = this.retrieval.selectionResolve({ handle, viewer, owner, weight: "refuse" });
+    const sel = unstated(this.retrieval.selectionResolve({ handle, viewer, owner, weight: "refuse" }));
     if (!sel.ok) return sel;
     if (!sel.members.length)
       return { ok: false, reason: "EMPTY_SELECTION", handle, drift: sel.drift,
@@ -1720,8 +2395,12 @@ export class Inquiry {
     /* Refused WHOLE, offenders named, never narrowed to the valid subset. The
        operator picked a set; disposing part of it decides something they did
        not. Same rule cite applies to a selection carrying a non-Information. */
-    const offenders = [], illegal = [], published = [];
+    /** @type {string[]} */
+    const offenders = [];
+    /** @type {Array<{ id: string, from: string }>} */
+    const illegal = [], published = [];
     for (const id of sel.members) {
+      /** @type {{ object_type: string, current_state: string } | null} */
       const b = this.#one(`SELECT object_type, current_state FROM bundles WHERE bundle_id=?`, id);
       /* Judged by the NORMALIZED type through the catalog's own map, so a
          legacy `focus` or `problem` row (should one predate the boot
@@ -1786,6 +2465,7 @@ export class Inquiry {
        ever answer while its frozen strength still reads. That is the harm this
        item's second negative control produces on purpose. */
     if (to === "dismissed") {
+      /** @type {Array<{ id: string, citedBy: unknown }>} */
       const cited = [];
       for (const id of sel.members) {
         const rests = this.legEarning.restsOnLive(id);
@@ -1806,12 +2486,19 @@ export class Inquiry {
        set as undetermined, naming no project and saying nothing about whether any draws (fail closed). `divide` and
        `ground` stay shared acts, because they change what the question is. */
     /* DEC-49 REGION is-dispose-drawn-on */
-    const drawn = [], unread = [];
+    /** @type {Array<{ id: string, projects: ShownProject[], truncated?: true }>} */
+    const drawn = [];
+    /** @type {string[]} */
+    const unread = [];
     for (const id of sel.members) {
       const shown = this.#projectsShown(id, viewer);
       if (shown === null) { unread.push(id); continue; }
-      if (shown.projects.length)
-        drawn.push({ id, projects: shown.projects, ...(shown.truncated ? { truncated: true } : {}) });
+      if (shown.projects.length) {
+        /** @type {{ id: string, projects: ShownProject[], truncated?: true }} */
+        const entry = { id, projects: shown.projects };
+        if (shown.truncated) entry.truncated = true;   /* a whole list: no member at all */
+        drawn.push(entry);
+      }
     }
     if (unread.length)
       return { ok: false, reason: "PROJECTS_UNDETERMINED", to, offenders: unread.sort(),
@@ -1824,13 +2511,16 @@ export class Inquiry {
     /* END DEC-49 REGION is-dispose-drawn-on */
 
     const when = this.#when();
+    /** @type {string[]} */
     const disposed = [];
     /* R22: THE WHOLE SET MOVES OR NONE OF IT DOES. Every member's promotion runs inside ONE record-core transaction
        (its R32: a nested promotion joins it), so a refusal after the first rolls back every member already moved. */
-    const refusal = this.record.transact(() => {
+    const refusal = this.record.transact(/** @returns {ActRefusal | null} */ () => {
       for (const id of sel.members) {
+        /** @type {{ content: string | null } | null} record-core's row, read as the legacy store's splice read it */
         const liveMd = this.#one(`SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, id);
-        const cur = this.#one(`SELECT bundle_sha, current_state FROM bundles WHERE bundle_id=?`, id);
+        /* the member's row, read in the transaction that judged it above */
+        const cur = /** @type {{ bundle_sha: string, current_state: string }} */ (this.#one(`SELECT bundle_sha, current_state FROM bundles WHERE bundle_id=?`, id));
         if (!liveMd || liveMd.content === null)
           return { ok: false, reason: "NO_DOCUMENT", bundleId: id,
                    detail: localize("inquiry.index.this_inquiry_has_no_readable", "this inquiry has no readable bundle.md, so its state cannot be moved; nothing was moved") };
@@ -1865,49 +2555,72 @@ export class Inquiry {
     /* REC-17 / D-5, the OTHER half: a REVERSIBLE act raises the obligation (R21), a query derived from the state this
        act just moved and told to the actor; nothing is written to the dependents. `dismissed` raises none: a cited
        inquiry cannot be dismissed at all. */
-    let reevaluation = {};
+    /** @type {ReevaluationField<RaisedDependent> | {}} */
+    /** @type {ReevaluationField<RaisedDependent> | null} */
+    let reevaluation = null;
     if (to === "deferred") {
+      /** @type {Raise<RaisedDependent>[] | null} */
       let raises = [];
       for (const id of disposed) {
         const r = this.#raise(id, "deferred", when, viewer);
         if (r === null) { raises = null; break; }
-        raises.push({ ...r, raised: r.raised.map((d) => ({ ...d, target: id })) });
+        raises.push({ ...r, raised: r.raised.map(/** @param {{} | null | undefined} d a dependent as reevaluation answers it */ (d) => ({ ...d, target: id })) });
       }
       reevaluation = Inquiry.#reevaluation("deferred", when, raises);
     }
-    return { ok: true, to, reason: why, handle, disposed: disposed.sort(), weight: "refuse", drift: sel.drift,
-             ...reevaluation };
+    /** @type {Disposed} */
+    const done = { ok: true, to, reason: why, handle, disposed: disposed.sort(), weight: "refuse", drift: sel.drift };
+    /* R42: a deferral's `reevaluation` field (its one member, as `#reevaluation` makes it); another state has none */
+    if (reevaluation && "reevaluation" in reevaluation) done.reevaluation = reevaluation.reevaluation;
+    else if (reevaluation) done.reevaluation_absent = reevaluation.reevaluation_absent;
+    return done;
   }
 
   /* R39, R60 (H38; leg-earning R14): the projects drawing on question `id` that `viewer` is shown, `{projects: [{id,
      name}], truncated}`, never a hidden one, or null when the read cannot be had (no such read, a throw, or no list).
      R14's answer is taken as a list, or as an object carrying `projects`; each entry as `{id, name}` (an entry that is a
      bare id is taken as its id with no name). */
+  /** @param {unknown} id @param {unknown} viewer @returns {{ projects: ShownProject[], truncated: boolean } | null} */
   #projectsShown(id, viewer) {
     try {
       const le = this.legEarning;
       if (!le || typeof le.projectsShownOn !== "function") return null;
       const r = le.projectsShownOn({ id, viewer });
-      const list = Array.isArray(r) ? r : r && typeof r === "object" && Array.isArray(r.projects) ? r.projects : null;
+      const list = Array.isArray(r) ? r : r && typeof r === "object" && "projects" in r && Array.isArray(r.projects) ? r.projects : null;
       if (!list) return null;
-      const projects = list.map((p) => (typeof p === "string" ? { id: p, name: null }
-        : p && typeof p === "object" && typeof p.id === "string" ? { id: p.id, name: typeof p.name === "string" ? p.name : null }
-        : null)).filter(Boolean);
-      return { projects, truncated: !!(r && r.truncated) };
+      /** @type {ShownProject[]} */
+      const projects = [];
+      for (const p of list) {
+        const shown = typeof p === "string" ? { id: p, name: null }
+          : isObj(p) && typeof p.id === "string" ? { id: p.id, name: typeof p.name === "string" ? p.name : null }
+          : null;
+        if (shown) projects.push(shown);
+      }
+      return { projects, truncated: !!(r && "truncated" in r && r.truncated) };
     } catch { return null; }
   }
 
   /** R39, R11, R23 (T33-45; K617, K1505): the earned registry and the resting-on reads moved by copy to `leg-earning`
    *  (its R1–R7); each name below answers exactly what leg-earning's does, so importers not yet re-pointed read through
    *  them (plan Rules (9) item 4). This module asks leg-earning directly. */
+  /** @param {string | null | undefined} id */
   projectsDrawingOn(id) { return this.legEarning.projectsDrawingOn(id); }
+  /** @param {string} id */
   restsOnLive(id) { return this.legEarning.restsOnLive(id); }
+  /** @param {string} bundleId @param {number} ord */
   ensureLegContent(bundleId, ord) { return this.legEarning.ensureLegContent(bundleId, ord); }
+  /** @param {string | null | undefined} subjectEntity @param {string[]} [targetIds] @param {Array<string | null>} [contentIds] */
   earned(subjectEntity, targetIds = [], contentIds = []) { return this.legEarning.earned(subjectEntity, targetIds, contentIds); }
+  /** @param {{ readonly subject_entity?: unknown } | null | undefined} fm
+   *  @param {Array<{ readonly target?: unknown } | null | undefined> | null | undefined} legs */
   earnedForDoc(fm, legs) { return this.legEarning.earnedForDoc(fm, legs); }
+  /** @param {string} bundleId @param {ReadonlyArray<string>} targets */
   cyclePath(bundleId, targets) { return this.legEarning.cyclePath(bundleId, targets); }
+  /** @param {string | null | undefined} bundleId @param {{ limit?: unknown }} [opts] */
   basisFor(bundleId, opts = {}) { return this.legEarning.basisFor(bundleId, opts); }
+  /** @param {string | null | undefined} targetId */
   restingOn(targetId) { return this.legEarning.restingOn(targetId); }
+  /** @param {{ id?: string | null, targets?: unknown, viewer?: unknown }} [args] */
   earnedBasis(args = {}) { return this.legEarning.earnedBasis(args); }
 
   /* REC-16: DIVIDING an inquiry. open|surfaced|concluded -> `divided`, which is
@@ -1963,7 +2676,9 @@ export class Inquiry {
    * THE MACHINE IS THE CATALOG'S, through vocabFor over the DECLARED spelling,
    * so a legacy focus/problem document — whose own vocabulary has no `divided`
    * — is refused rather than quietly given a state its contract never had. */
+  /** @param {DivideArgs} [args] @returns {Divided | ActRefusal} */
   divide(args = {}) { return withRow(this.#divide(args || {})); }
+  /** @param {DivideArgs} args @returns {Divided | ActRefusal} */
   #divide({ target, reason = "", children = null, viewer = null, author = null } = {}) {
     const who = String(author ?? "").trim();
     /* DEC-49 REGION is-machine-divide — REC-64/C-32.7. The fence alone. */
@@ -1986,6 +2701,7 @@ export class Inquiry {
        inquiry the viewer may not see answers NO_SUCH_BUNDLE, identical to an
        absent one, so the refusal discloses nothing. */
     const gate = viewerPredicate(viewer);
+    /** @type {{ bundle_id: string, object_type: string, current_state: string, bundle_sha: string, group_id: string | null } | null} */
     const b = this.#one(
       `SELECT b.bundle_id, b.object_type, b.current_state, b.bundle_sha, b.group_id FROM bundles b
        WHERE b.bundle_id=? AND (${gate.sql})`, target, ...gate.args);
@@ -1994,11 +2710,13 @@ export class Inquiry {
       return { ok: false, reason: "NOT_AN_INQUIRY", target, object_type: b.object_type,
                detail: localize("inquiry.index.dividing_splits_a_question_and", "dividing splits a question, and only an inquiry carries one.") };
 
+    /** @type {{ content: string | null } | null} */
     const liveMd = this.#one(`SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, target);
     if (!liveMd || liveMd.content === null)
       return { ok: false, reason: "NO_DOCUMENT", target,
                detail: localize("inquiry.index.this_inquiry_has_no_readable_2", "this inquiry has no readable bundle.md, so its state cannot be moved") };
     const parentText = liveMd.content;
+    /** @type {FrontMap} */
     const fm = parseFrontmatter(parentText).data || {};
 
     /* PUBLISHED_CANNOT_DIVIDE, refused BY NAME and BEFORE the generic edge
@@ -2059,19 +2777,19 @@ export class Inquiry {
 
     /* THE CHILDREN, and the apportionment they carry. Both AUTHORED: nothing
        here proposes a split, guesses a question, or distributes a leg. */
-    const kids = Array.isArray(children) ? children.filter((c) => c && typeof c === "object") : [];
+    const kids = isList(children) ? children.filter(isObj) : [];
     if (kids.length < 2)
       return { ok: false, reason: "TOO_FEW_CHILDREN", target, got: kids.length,
                detail: localize("inquiry.index.a_division_produces_at_least", "a division produces at least TWO questions. One child is a rename and zero is a deletion, and neither is what dividing claims about the parent.") };
     const ids = kids.map((c) => String(c.id ?? "").trim());
     for (const id of ids)
-      if (!BUNDLE_ID_RE.test(id) || normalizeType(OBJECT_TYPES[id.split("-")[0]]) !== "inquiry")
+      if (!BUNDLE_ID_RE.test(id) || normalizeType(OBJECT_TYPES[id.split("-")[0] ?? ""]) !== "inquiry")
         return { ok: false, reason: "BAD_CHILD_ID", target, child: id,
                  detail: localize("inquiry.index.each_child_is_named_with", "each child is named with a canonical INQ- id: a division produces questions, and the id grammar is what makes them addressable by everything that will cite them.") };
     if (new Set(ids).size !== ids.length)
       return { ok: false, reason: "BAD_CHILD_ID", target, children: ids,
                detail: localize("inquiry.index.two_children_carry_the_same", "two children carry the same id: a leg apportioned to a child named twice has one home, not two.") };
-    if (ids.includes(target))
+    if (among(ids, target))
       return { ok: false, reason: "BAD_CHILD_ID", target,
                detail: localize("inquiry.index.a_divisions_child_cannot_be", "a division's child cannot be the parent itself: the parent is terminal and the children are what carry the question forward.") };
     for (const id of ids) {
@@ -2094,13 +2812,15 @@ export class Inquiry {
        legal by design (D4 — one document, two legs) and keying on the target
        would let one assignment discharge two legs. A leg may land on ONE child
        or on BOTH; what it may not do is land nowhere. */
-    const legs = Array.isArray(fm.basis) ? fm.basis.filter((l) => l && typeof l === "object") : [];
+    const legs = Array.isArray(fm.basis) ? mapEntries(fm.basis) : [];
     if (!legs.length)
       return { ok: false, reason: "NO_APPORTIONMENT", target, orphans: [],
                detail: localize("inquiry.index.this_inquiry_rests_on_nothing", "this inquiry rests on nothing, so there is nothing to apportion and both children would inherit nothing. A standing objective with no legs is not two questions yet (DEC-22); it is one question nobody has gathered anything for.") };
-    const homes = new Map();               // ord -> [child ids], in children order
-    for (let k = 0; k < kids.length; k++) {
-      const raw = Array.isArray(kids[k].legs) ? kids[k].legs : null;
+    /** @type {Map<number, string[]>} */
+    const homes = new Map([]);               // ord -> [child ids], in children order
+    for (const [k, kid] of kids.entries()) {
+      const idk = ids[k] ?? "";
+      const raw = isList(kid.legs) ? kid.legs : null;
       if (!raw || !raw.length)
         return { ok: false, reason: "NO_APPORTIONMENT", target, child: ids[k],
                  detail: localize("inquiry.index.v1_was_apportioned_no_leg", "{v1} was apportioned no leg of the parent's basis. A child that inherits nothing is a NEW question, not a half of this one — open it as its own inquiry rather than calling it a division.", { v1: String(ids[k]) }) };
@@ -2109,16 +2829,18 @@ export class Inquiry {
         if (!Number.isInteger(ord) || ord < 0 || ord >= legs.length)
           return { ok: false, reason: "BAD_APPORTIONMENT", target, child: ids[k], ord: o,
                    detail: localize("inquiry.index.a_leg_is_apportioned_by", "a leg is apportioned by its ORDINAL in the parent's basis (0..{v1}); '{o}' names none. Ordinals rather than targets, because one document legitimately carries two legs (D4).", { v1: String(legs.length - 1), o: String(o) }) };
-        if (!homes.has(ord)) homes.set(ord, []);
-        if (!homes.get(ord).includes(ids[k])) homes.get(ord).push(ids[k]);
+        let home = homes.get(ord);
+        if (!home) { home = []; homes.set(ord, home); }
+        if (!home.includes(idk)) home.push(idk);
       }
     }
+    /** @type {number[]} */
     const orphans = [];
     for (let i = 0; i < legs.length; i++) if (!homes.has(i)) orphans.push(i);
     if (orphans.length) {
-      const cutting = orphans.filter((i) => legs[i].role === "cuts_against");
+      const cutting = orphans.filter((i) => legs[i]?.role === "cuts_against");
       return { ok: false, reason: "NO_APPORTIONMENT", target,
-               orphans: orphans.map((i) => ({ ord: i, target: legs[i].target ?? null, role: legs[i].role ?? null })),
+               orphans: orphans.map((i) => ({ ord: i, target: legs[i]?.target ?? null, role: legs[i]?.role ?? null })),
                cuts_against_orphans: cutting.length,
                detail: localize("inquiry.index.every_leg_gets_a_home", "every leg gets a home. {length} leg(s) were apportioned to no child{v1}. Division RE-HOMES material and only severance REMOVES it, which is why dividing cannot do severance's work at a discount (R4): apportion them, or sever them with a reason, which is the act that takes material out of a question.", { length: String(orphans.length), v1: String(cutting.length ? localize("inquiry.index.and_of_them_cut_against", ", and {cutting} of them CUT AGAINST this inquiry", { cutting: String(cutting.length) }) : "") }) };
     }
@@ -2149,21 +2871,24 @@ export class Inquiry {
     const rawLegs = basisRows && basisRows.length === allBasis.length
       ? allBasis.flatMap((l, i) => (l && typeof l === "object" ? [basisRows[i]] : [])) : null;
     const ordGround = legs.map((l) => (typeof l.ground === "string" && l.ground.trim() ? l.ground.trim() : null));
-    const groupOrds = new Map();
+    /** @type {Map<string, number[]>} */
+    const groupOrds = new Map([]);
     ordGround.forEach((g, i) => { if (g !== null) groupOrds.set(g, [...(groupOrds.get(g) || []), i]); });
     const groundRows = blockEntries(parentText, "grounds");
-    const rawGrounds = groundRows && Array.isArray(fm.grounds) && groundRows.length === fm.grounds.length
-      ? groundRows.map((lines, i) => ({ lines,
-          label: fm.grounds[i] && typeof fm.grounds[i].ground === "string" ? fm.grounds[i].ground.trim() : null }))
+    const fmGrounds = fm.grounds;
+    const rawGrounds = groundRows && Array.isArray(fmGrounds) && groundRows.length === fmGrounds.length
+      ? groundRows.map((lines, i) => { const g = fmGrounds[i]; return { lines,
+          label: isObj(g) && typeof g.ground === "string" ? g.ground.trim() : null }; })
         .filter((r) => r.label !== null)
       : null;
+    /** @type {DividePlan[]} */
     const plans = [];
-    for (let k = 0; k < kids.length; k++) {
-      const id = ids[k];
-      const q = String(kids[k].question).trim();
+    for (const [k, kid] of kids.entries()) {
+      const id = ids[k] ?? "";
+      const q = String(kid.question).trim();
       const sibs = ids.filter((x) => x !== id);
       const mine = [...homes.entries()].filter(([, to]) => to.includes(id)).map(([ord]) => ord).sort((x, y) => x - y);
-      const childLegs = mine.map((ord) => legs[ord]);
+      const childLegs = mine.map((ord) => legs[ord] ?? {});
       let text = parentText;
       text = setScalar(text, "id", id);
       text = setScalar(text, "title", `"${fmSafe(deriveInquiryTitle(q) ?? q)}"`);
@@ -2235,17 +2960,18 @@ export class Inquiry {
          (a document written before R85) is held to the same whole-group rule. */
       const keepGroups = grouped && !!rawGrounds && mine.some((ord) => ordGround[ord] !== null)
         && mine.every((ord) => (ordGround[ord] === null ? true
-          : groupOrds.get(ordGround[ord]).every((o) => mine.includes(o))
+          : (groupOrds.get(ordGround[ord] ?? "") ?? []).every((o) => mine.includes(o))
             && rawGrounds.some((r) => r.label === ordGround[ord])));
+      /** @param {number} ord @returns {string[]} */
       const legLines = (ord) => {
         const seg = rawLegs ? rawLegs[ord] : null;
-        const lines = seg || legRebuilt(legs[ord]);
+        const lines = seg || legRebuilt(legs[ord] ?? {});
         return keepGroups ? lines : lines.filter((ln) => !/^\s+ground:/.test(ln));
       };
       text = setOrAddBlock(text, "basis", mine.flatMap(legLines));
       if (keepGroups) {
         const labels = new Set(mine.map((ord) => ordGround[ord]));
-        text = setOrAddBlock(text, "grounds", rawGrounds.filter((r) => labels.has(r.label)).flatMap((r) => r.lines));
+        text = setOrAddBlock(text, "grounds", (rawGrounds ?? []).filter((r) => labels.has(r.label)).flatMap((r) => r.lines));
       } else if (!grouped && Array.isArray(fm.grounds) && fm.grounds.length === 0) {
         /* R85: a parent answered with no ground at all (`grounds: []`) passes that answer on; the child does not read as
            never partitioned */
@@ -2299,7 +3025,9 @@ export class Inquiry {
      * saying "the disclosure is not checked during the act that produces
      * disclosures" is the hole this whole item exists to close. */
     for (const pl of plans) {
+      /** @type {FrontMap} */
       const cf = parseFrontmatter(pl.text).data || {};
+      /** @type {Finding[]} */
       const findings = [];
       supersedesEdgeFindings(cf, findings);
       divisionDisclosureFindings(cf, findings);
@@ -2352,11 +3080,12 @@ export class Inquiry {
        `role` is carried on the row so the account is readable without joining it
        back to basis[]: what a reader checks first is where the legs that CUT
        AGAINST the case went. */
+    /** @type {string[][]} */
     const rows = [];
-    for (let i = 0; i < legs.length; i++)
-      for (const to of homes.get(i))
-        rows.push([`  - ord: ${i}`, `    target: ${legs[i].target}`,
-                   `    role: ${legs[i].role ?? "supports"}`, `    to: ${to}`]);
+    for (const [i, leg] of legs.entries())
+      for (const to of homes.get(i) ?? [])
+        rows.push([`  - ord: ${i}`, `    target: ${leg.target}`,
+                   `    role: ${leg.role ?? "supports"}`, `    to: ${to}`]);
     text = setOrAddBlock(text, "division_apportionment", rows.flat());
     text = setScalar(text, "last_updated", `"${when}"`);
     /* The account in the BODY as well as the frontmatter, the op=publish
@@ -2369,7 +3098,7 @@ export class Inquiry {
       word("inquiry.set_section.divided", { when, who, ids: ids.join(", "), why }), "",
       word("inquiry.set_section.where_leg_went"), "",
       ...legs.map((l, i) => `- ${l.target}${l.role === "cuts_against" ? " (cuts against)" : ""} -> `
-                          + `${homes.get(i).join(", ")}`)]);
+                          + `${(homes.get(i) ?? []).join(", ")}`)]);
 
     const entry = localize("inquiry.index.session_when_divided_who_trigger", "### Session {when} | Divided | {who}\nTrigger: op=inquirydivide on {target}\nChanges: state {current_state} to divided (terminal).\nInto: {ids}\nReason: {why}\nApportioned: {length} leg(s), {length_2} placement(s), {length_3} cutting against.\n", { when: String(when), who: String(who), target: String(target), current_state: String(b.current_state), ids: String(ids.join(", ")), why: String(why), length: String(legs.length), length_2: String(rows.length), length_3: String(legs.filter((l) => l.role === "cuts_against").length) });
     const at = text.indexOf("## Session Log");
@@ -2383,9 +3112,11 @@ export class Inquiry {
     /* R26: THE PARENT AND EVERY CHILD LAND TOGETHER OR NONE DOES. The parent is written first (a child's disclosure is
        checked against the parent's own `division.into`), and every promotion runs inside ONE record-core transaction
        (its R32), so a child refused after the parent rolls the parent back with it. */
+    /** @type {PromoteAnswer | null} */
     let promoted = null;
+    /** @type {DividedChild[]} */
     const created = [];
-    const refused = this.record.transact(() => {
+    const refused = this.record.transact(/** @returns {ActRefusal | null} */ () => {
       promoted = this.#promote({
           bundleId: target, base: b.bundle_sha, snapKey: `${when.replace(/[-:]/g, "")}_${rand(4)}`,
           author: who,
@@ -2418,9 +3149,11 @@ export class Inquiry {
       return null;
     });
     if (refused) return refused;
+    /* what the transaction's first promotion answered (assigned inside it) */
+    const landed = /** @type {PromoteAnswer | null} */ (promoted);
 
     return { ok: true, target, from: b.current_state, to: "divided", terminal: true,
-             bundleSha: promoted.bundleSha,
+             bundleSha: landed && landed.ok ? landed.bundleSha : undefined,
              into: ids, children: created,
              apportionment: legs.map((l, i) => ({ ord: i, target: l.target ?? null,
                role: l.role ?? "supports", to: homes.get(i) })),
@@ -2531,7 +3264,9 @@ export class Inquiry {
    * keeps it: the pair AS IT STOOD BEFORE the act and after it, written into
    * the Session Log entry beside the reason, and returned to the caller.
    */
+  /** @param {GroundArgs} [args] @returns {Grounded | ActRefusal} */
   ground(args = {}) { return withRow(this.#ground(args || {})); }
+  /** @param {GroundArgs} args @returns {Grounded | ActRefusal} */
   #ground({ target, grounds, reason = "", viewer = null, author = null } = {}) {
     const who = String(author ?? "").trim();
     /* DEC-49 REGION is-machine-ground — REC-64/C-32.8. The fence alone. */
@@ -2550,6 +3285,7 @@ export class Inquiry {
        inquiry the viewer may not see answers NO_SUCH_BUNDLE, identical to an
        absent one, so the refusal discloses nothing. */
     const gate = viewerPredicate(viewer);
+    /** @type {{ bundle_id: string, object_type: string, current_state: string, bundle_sha: string } | null} */
     const b = this.#one(
       `SELECT b.bundle_id, b.object_type, b.current_state, b.bundle_sha FROM bundles b
        WHERE b.bundle_id=? AND (${gate.sql})`, target, ...gate.args);
@@ -2572,14 +3308,16 @@ export class Inquiry {
         + "supersede it. Re-deriving its strength now would move a number its children's own disclosure already points "
         + "at. Restructure the CHILD that carries the half you mean.", { target });
 
+    /** @type {{ content: string | null } | null} */
     const liveMd = this.#one(`SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, target);
     if (!liveMd || liveMd.content === null)
       return { ok: false, reason: "NO_DOCUMENT", target,
                detail: localize("inquiry.index.this_inquiry_has_no_readable_3", "this inquiry has no readable bundle.md, so its structure cannot be authored") };
     let text = liveMd.content;
+    /** @type {FrontMap} */
     const fm = parseFrontmatter(text).data || {};
     const all = Array.isArray(fm.basis) ? fm.basis : [];
-    const legs = all.filter((l) => l && typeof l === "object");
+    const legs = mapEntries(all);
     if (!legs.length)
       /* D-484: routed through the ONE governed site (see `actNoBasis`). */
       return actNoBasis(localize("inquiry.index.a_grouping_is_a_partition", "a grouping is a partition OF THE LEGS, and this question rests on nothing yet. Cite what it rests on first (op=cite); an assertion that nothing is enough on its own is not a thing the record can hold."), { target });
@@ -2591,9 +3329,10 @@ export class Inquiry {
        projection of it and never a second place to state it (D-21). */
     const standingLabel = legs.map((l) => typeof l.ground === "string" && l.ground.trim() ? l.ground.trim() : null);
     const standingRows = Array.isArray(fm.grounds) ? fm.grounds : [];
-    const standingByLabel = new Map();
+    /** @type {Map<string, FrontMap>} */
+    const standingByLabel = new Map([]);
     for (const r of standingRows)
-      if (r && typeof r === "object" && typeof r.ground === "string" && !standingByLabel.has(r.ground))
+      if (isObj(r) && typeof r.ground === "string" && !standingByLabel.has(r.ground))
         standingByLabel.set(r.ground, r);
     /* THE DISTINCTION, decided here and from the record alone. Any standing
        label OR any standing `grounds` key — even an empty or malformed one —
@@ -2618,12 +3357,14 @@ export class Inquiry {
     if (!Array.isArray(grounds))
       return { ok: false, reason: "BAD_PARTITION", target,
                detail: "grounds must be an ARRAY of groups, each { ground, legs: [ord, ...] }" };
-    const nextLabel = new Array(legs.length).fill(null);
-    const claimed = new Map();          // ord -> the label that claimed it
+    /** @type {Array<FrontValue | null | undefined>} */
+    const nextLabel = Array.from({ length: legs.length }, () => null);
+    /** @type {Map<number, FrontValue | undefined>} */
+    const claimed = new Map([]);          // ord -> the label that claimed it
+    /** @type {Array<{ label: FrontValue | undefined, ords: number[], statement: string | null }>} */
     const asked = [];                   // [{ label, ords, statement }] in the caller's own order
-    for (let i = 0; i < grounds.length; i++) {
-      const row = grounds[i];
-      if (!row || typeof row !== "object" || Array.isArray(row))
+    for (const [i, row] of grounds.entries()) {
+      if (!isObj(row) || Array.isArray(row))
         return { ok: false, reason: "BAD_PARTITION", target, at: i,
                  detail: localize("inquiry.index.grounds_i_is_not_an", "grounds[{i}] is not an object", { i: String(i) }) };
       const label = typeof row.ground === "string" ? row.ground.trim() : row.ground;
@@ -2636,16 +3377,19 @@ export class Inquiry {
           || stmt.length > EDGE_REASON_MAX || /["\\\r\n]/.test(stmt)))
         return { ok: false, reason: "BAD_STATEMENT", target, at: i,
                  detail: localize("inquiry.index.grounds_i_statement_is_at", "grounds[{i}].statement is at most {EDGE_REASON_MAX} characters and cannot contain a quote, a backslash, or a newline: the restricted frontmatter grammar has no escapes", { i: String(i), EDGE_REASON_MAX: String(EDGE_REASON_MAX) }) };
+      /** @type {number[]} */
+      const given = [];
       for (const raw of ords) {
-        if (!Number.isInteger(raw) || raw < 0 || raw >= legs.length)
+        if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 0 || raw >= legs.length)
           return { ok: false, reason: "BAD_PARTITION", target, at: i, ord: raw ?? null, legs: legs.length,
                    detail: localize("inquiry.index.grounds_i_legs_names_ord", "grounds[{i}].legs names ord {v1}, and this question has legs 0..{v2}. An ordinal that addresses no leg groups nothing.", { i: String(i), v1: String(JSON.stringify(raw) ?? "null"), v2: String(legs.length - 1) }) };
         /* R85 (K4194): a leg that cuts against is not a reason for the answer, so no ground holds one; it is left
            unlabelled. Refused here, naming the leg, so the member is told which leg and why: the finding is the
            refusal's, never the bare code. */
-        if (legs[raw].role === "cuts_against")
+        const rawLeg = legs[raw] ?? {};
+        if (rawLeg.role === "cuts_against")
           return { ok: false, reason: "BASIS_REFUSED", target, ord: raw,
-                   findings: [{ check: "C-2.8", ord: raw, target: typeof legs[raw].target === "string" ? legs[raw].target : null,
+                   findings: [{ check: "C-2.8", ord: raw, target: typeof rawLeg.target === "string" ? rawLeg.target : null,
                      detail: localize("inquiry.index.grounds_i_legs_names_ord_which_cuts", "grounds[{i}].legs names ord {raw}, which cuts against this answer. A ground says its legs carry the answer on their own, and a leg that cuts against is not a reason for it: leave it out of every ground, and it stays in the basis as it is.", { i: String(i), raw: String(raw) }),
                      repairs: [localize("inquiry.index.take_ord_raw_out_of", "take ord {raw} out of grounds[{i}].legs", { raw: String(raw), i: String(i) })] }],
                    detail: localize("inquiry.index.this_partition_names_a_leg", "this partition names a leg that cuts against the answer, and a ground holds only legs that carry it. Nothing was written.") };
@@ -2655,14 +3399,18 @@ export class Inquiry {
                    detail: localize("inquiry.index.basis_raw_is_claimed_by", "basis[{raw}] is claimed by two groups. A leg belongs to exactly ONE group: a leg that is needed whatever else holds is NECESSARY, and the honest way to say so is to leave the reasons ungrouped — an ungrouped basis is read as no stronger than its weakest leg, which is the conservative reading.", { raw: String(raw) }) };
         claimed.set(raw, label);
         nextLabel[raw] = label;
+        given.push(raw);
       }
-      asked.push({ label, ords: [...ords].sort((x, y) => x - y), statement: stmt });
+      asked.push({ label, ords: given.sort((x, y) => x - y), statement: stmt });
     }
 
     /* ------------------------------------------- the stamp, and what carries */
     const when = this.#when();
-    const ordsOf = (label) => standingLabel.reduce((a, g, i) => (g === label ? [...a, i] : a), []);
+    /** @param {FrontValue | undefined} label @returns {number[]} */
+    const ordsOf = (label) => standingLabel.reduce((a, g, i) => (g === label ? [...a, i] : a), /** @type {number[]} */ ([]));
+    /** @param {readonly unknown[]} a @param {readonly unknown[]} c @returns {boolean} */
     const same = (a, c) => a.length === c.length && a.every((v, i) => v === c[i]);
+    /** @type {GroundRow[]} */
     const rowsOut = asked.map((a) => {
       const prior = typeof a.label === "string" ? standingByLabel.get(a.label) : undefined;
       const priorStmt = prior && typeof prior.statement === "string" ? prior.statement : null;
@@ -2707,23 +3455,32 @@ export class Inquiry {
        has passed GROUND_LABEL_RE — no quotes, no colons, no newlines — before
        any of it is written into a restricted-grammar block. */
     const grouped = nextLabel.some((g) => g !== null);
-    const candidate = { ...fm,
-      basis: legs.map((l, i) => {
-        if (nextLabel[i] === null) { const { ground, ...rest } = l; return rest; }
-        return { ...l, ground: nextLabel[i] };
-      }) };
-    /* R85: no ground is still an answer (DEC-32 clause 4): every supporting leg is necessary, and the document holds it as
-       `grounds: []`, distinct from a question never partitioned */
-    candidate.grounds = rowsOut.map((r) => ({ ground: r.ground,
-      asserted_by: r.asserted_by, at: r.at, ...(r.statement === null ? {} : { statement: r.statement }) }));
+    /* the candidate document: the standing one with the caller's labels as given (R2: the act's own request), which
+       the grammar judges below */
+    /** @type {Array<{ readonly [key: string]: FrontValue | undefined }>} */
+    const candidateLegs = legs.map((l, i) => {
+      if (nextLabel[i] === null) { const { ground, ...rest } = l; return rest; }
+      return { ...l, ground: nextLabel[i] };
+    });
+    const candidate = /** @type {FrontMap} */ ({ ...fm,
+      basis: candidateLegs,
+      /* R85: no ground is still an answer (DEC-32 clause 4): every supporting leg is necessary, and the document holds it
+         as `grounds: []`, distinct from a question never partitioned */
+      grounds: rowsOut.map((r) => ({ ground: r.ground,
+        asserted_by: r.asserted_by, at: r.at, ...(r.statement === null ? {} : { statement: r.statement }) })) });
+    /** @type {Finding[]} */
     const bf = [];
     checkInquiryBasis(candidate, bf, this.#publishedRegistry(target,
       legs.map((l) => l.target).filter((t) => typeof t === "string")),
-      this.legEarning.earnedForDoc(candidate, candidate.basis));
+      this.legEarning.earnedForDoc(candidate, candidateLegs));
     const errs = bf.filter((x) => x.severity === "error");
     if (errs.length)
       return { ok: false, reason: "BASIS_REFUSED", target,
-               findings: errs.map((x) => ({ check: x.check, ...(x.code ? { code: x.code } : {}), detail: x.message, repairs: x.repairs ?? [] })),
+               findings: errs.map((x) => {
+                 /* `code` where the finding has one, in its place before `detail` */
+                 if (!x.code) return { check: x.check, detail: x.message, repairs: x.repairs ?? [] };
+                 return { check: x.check, code: x.code, detail: x.message, repairs: x.repairs ?? [] };
+               }),
                detail: localize("inquiry.index.the_structure_this_would_author", "the structure this would author is refused by the SAME catalog function op=promote runs at the write, so nothing was written. Every group is a claim that its legs are enough on their own, and that claim carries a name and a date.") };
 
     /* ---------------------------------------------------- and now the bytes */
@@ -2754,6 +3511,7 @@ export class Inquiry {
     /* MK-2: the testimony axis joins the line ONLY when it carries something —
        the freeze's rule (publishCase), so an ordinary question's log reads
        byte for byte as it always did. */
+    /** @param {StrengthPairAnswer} p @returns {string} */
     const w = (p) => `capture ${p.capture.state === "graded" ? p.capture.grade : p.capture.state}, `
                    + `connection ${p.connection.state === "graded" ? p.connection.grade : p.connection.state}`
                    + (p.testimony && p.testimony.state !== "unrated"
@@ -2769,8 +3527,11 @@ export class Inquiry {
 
     /* R65: the act and the pair after it are recorded in the promotion's own transaction (the Session Log, being part of
        the bytes promoted, cannot hold the pair after), so a refusal after the write leaves neither. */
-    let promoted = null, after = null;
-    const refused = this.record.transact(() => {
+    /** @type {PromoteAnswer | null} */
+    let promoted = null;
+    /** @type {StrengthPairAnswer | null} */
+    let after = null;
+    const refused = this.record.transact(/** @returns {ActRefusal | null} */ () => {
       promoted = this.#promote({
       bundleId: target, base: b.bundle_sha, snapKey: `${when.replace(/[-:]/g, "")}_${rand(4)}`,
       author: who,
@@ -2785,6 +3546,7 @@ export class Inquiry {
       });
       if (!promoted.ok) return { ...promoted, target };
       after = this.#strength(target);
+      /** @param {StrengthPairAnswer | null} v @returns {string | null} */
       const json = (v) => (v ? JSON.stringify(v) : null);
       this.sql.exec(`INSERT INTO inquiry_ground_changes (bundle_id, at, by, act, reason, groups, strength_before, strength_after)
                      VALUES (?,?,?,?,?,?,?,?)`, target, when, who, restructure ? "restructured" : "authored",
@@ -2793,6 +3555,9 @@ export class Inquiry {
       return null;
     });
     if (refused) return refused;
+    /* what the transaction's promotion and the pair after it answered (assigned inside it) */
+    const landed = /** @type {PromoteAnswer | null} */ (promoted);
+    const afterNow = /** @type {StrengthPairAnswer | null} */ (after);
 
     /* `weight: "single"` for conclude's reason, and here it is load-bearing
        rather than conventional: one question's structure is authored at a time,
@@ -2801,14 +3566,14 @@ export class Inquiry {
     return { ok: true, target, act: restructure ? "restructured" : "authored",
              grouped, grounds: rowsOut, legs: legs.length,
              reason: restructure ? why : null, asserted_by: who, at: when, weight: "single",
-             bundleSha: promoted.bundleSha,
+             bundleSha: landed && landed.ok ? landed.bundleSha : undefined,
              /* DEC-32 clause 6's noticing material, returned as well as
                 recorded. NOT a judgement: the act reports what the pair was and
                 what it is, and says nothing about why the member moved. */
              /* MK-2: every axis, from the one list — a third axis moved by a
                 restructure is the same noticing material as the other two. */
-             ...(before && after
-               ? { strength: { before, after } }
+             ...(before && afterNow
+               ? { strength: { before, after: afterNow } }
                : { strength_absent: word("inquiry.strength_absent") }),
              next: grouped
                ? word("inquiry.next.group_strength_weakest")
@@ -2825,6 +3590,7 @@ export class Inquiry {
    *  pair now; where no module answers strength, the pairs are null and `strength_absent` says so (R28). A question the
    *  viewer may not see, or that is no question, is answered as an absent one (R33). A divided or published question is
    *  read. Writes nothing; never throws. */
+  /** @param {{ id?: unknown, viewer?: unknown }} [args] @returns {Partition | ReadRefusal} */
   partitionOf({ id = null, viewer = null } = {}) {
     try {
       if (!id || typeof id !== "string" || this.membership.inSight(id, viewer) !== true)
@@ -2832,14 +3598,17 @@ export class Inquiry {
       const info = this.record.bundleInfo(id);
       if (!info) return { ok: false, reason: "NO_SUCH_BUNDLE", target: id };
       if (normalizeType(info.type) !== "inquiry") return { ok: false, reason: "NOT_AN_INQUIRY", target: id };
-      const md = this.record.readFile(id, "bundle.md");
-      const fm = md && typeof md.text === "string" ? parseFrontmatter(md.text).data : null;
+      const md = textOf(this.record.readFile(id, "bundle.md"));
+      const fm = typeof md === "string" ? parseFrontmatter(md).data : null;
       if (!fm || typeof fm !== "object") return { ok: false, reason: "NO_DOCUMENT", target: id };
+      /** @type {Array<{ at: string, by: string, act: string, reason: string | null, groups: string, strength_before: string | null, strength_after: string | null }>} */
       const rows = this.#rows(`SELECT * FROM inquiry_ground_changes WHERE bundle_id=? ORDER BY change_id`, id);
       const held = new Set(rows.map((r) => `${r.at}\u0000${r.by}`));
-      const changes = [...loggedChanges(md.text, (at, by) => held.has(`${at}\u0000${by}`)),
-        ...rows.map((r) => ({ at: r.at, by: r.by, act: r.act, reason: r.reason ?? null, groups: safeJson(r.groups) ?? [],
-          strength_before: safeJson(r.strength_before), strength_after: safeJson(r.strength_after),
+      const changes = [...loggedChanges(md, (at, by) => held.has(`${at}\u0000${by}`)),
+        ...rows.map((r) => ({ at: r.at, by: r.by, act: r.act, reason: r.reason ?? null,
+          groups: /** @type {ChangeGroup[]} the groups this module's `ground` wrote as JSON */ (safeJson(r.groups) ?? []),
+          strength_before: /** @type {StrengthPairAnswer | null} the pair this module's `ground` wrote as JSON */ (safeJson(r.strength_before)),
+          strength_after: /** @type {StrengthPairAnswer | null} the pair this module's `ground` wrote as JSON */ (safeJson(r.strength_after)),
           strength_after_recorded: true }))];
       const now = this.#strength(id);
       return { ok: true, id, ...partitionOfDoc(fm), changes, strength_now: now,
@@ -2850,8 +3619,10 @@ export class Inquiry {
   /* R43: the inquiry's recorded subject, the column R12 writes from the document into this module's table (R40), or
      null; never throws. The bytes stay the authority: the write path and the gate read the document's own
      `subject_entity` (`earnedForDoc`), because at promote time the column has not been written yet. */
+  /** @param {unknown} bundleId @returns {string | null} */
   subjectEntityOf(bundleId) {
     try {
+      /** @type {{ inquiry_subject_entity: string | null } | null} */
       const row = this.#one(`SELECT inquiry_subject_entity FROM ${BUNDLE_FACTS} WHERE bundle_id=?`, bundleId);
       return row && row.inquiry_subject_entity ? row.inquiry_subject_entity : null;
     } catch { return null; }
@@ -2859,9 +3630,14 @@ export class Inquiry {
 
 }
 
+/** @type {WeakMap<object, Inquiry>} */
 const instances = new WeakMap();
 
-/** The one inquiry instance for `host` (the Durable Object's `ctx`); `deps` are read on the first call only. */
+/** A row retrieval's answers hand a decoration (its R56, R78), the members read here. @typedef {{ object_type?: unknown, bundle_id?: unknown } | null | undefined} DecoratedRow */
+/** What retrieval hands a decoration beside the row (its R56, R78), the member read here. @typedef {{ viewer?: unknown } | null | undefined} DecorationContext */
+
+/** The one inquiry instance for `host` (the Durable Object's `ctx`); `deps` are read on the first call only.
+ *  @param {InquiryHost} host @param {InquiryDeps} [deps] @returns {Inquiry} */
 export function inquiryOf(host, deps) {
   let k = instances.get(host);
   if (!k) {
@@ -2870,38 +3646,41 @@ export function inquiryOf(host, deps) {
     const membership = d.membership || membershipOf(host, { record });
     const promotion = d.promotion || promotionOf(host, { record, membership });
     const content = d.content || contentOf(host, { record, membership });
-    k = new Inquiry({ ...d, host, storage: d.storage || host.storage, record, membership, promotion, content });
-    instances.set(host, k);
+    const made = new Inquiry({ ...d, host, storage: d.storage || host.storage, record, membership, promotion, content });
+    k = made;
+    instances.set(host, made);
     /* R12 (K1505 (2)): leg-earning, which creates and declares `inquiry_basis`, exists before any promotion projects */
-    void k.legEarning;
+    void made.legEarning;
     record.declareTable("inquiry", INQUIRY_DECLARATIONS.map((d) => ({ ...d })));
     /* K783 (record-core R69, R45): the audit's context for each bundle's checks, the earned registry over the legs its
        basis projects (R13), null for a bundle resting on nothing. */
     if (typeof record.registerAuditContext === "function")
       record.registerAuditContext("inquiry", (id) => {
-        const targets = [...k.sql.exec(`SELECT target_id FROM inquiry_basis WHERE bundle_id=?`, id)].map((r) => r.target_id);
-        return { earnedRegistry: targets.length ? k.legEarning.earned(k.subjectEntityOf(id), targets) : null };
+        /* the basis rows as this module's reads decode them (`#rows`) */
+        const targets = /** @type {Array<{ target_id: string }>} the module's own basis rows */ (
+          [...made.sql.exec(`SELECT target_id FROM inquiry_basis WHERE bundle_id=?`, id)]).map((r) => r.target_id);
+        return { earnedRegistry: targets.length ? made.legEarning.earned(made.subjectEntityOf(id), targets) : null };
       });
-    promotion.registerStep("inquiry", { check: (c) => k.check(c), project: (c) => k.project(c) });
-    if (typeof content.onStale === "function") content.onStale("inquiry", (notice) => k.staled(notice));
+    promotion.registerStep("inquiry", { check: (c) => made.check(c), project: (c) => made.project(c) });
+    if (typeof content.onStale === "function") content.onStale("inquiry", (notice) => made.staled(notice));
     /* R36 (N136): the `legs` field read from this module's table (retrieval R62); N405: the migrated arm of
        `surfaced_in` on retrieval's single-bundle answer (its R56). Retrieval is created at start before any module
        reaches this one; a stand-in that offers neither registration is left alone. */
-    const retrieval = k.retrieval;
+    const retrieval = made.retrieval;
     if (retrieval && typeof retrieval.registerField === "function")
       retrieval.registerField("inquiry", "legs", LEGS_RELATION);
     if (retrieval && typeof retrieval.registerProjectionDecoration === "function")
-      retrieval.registerProjectionDecoration("inquiry", (row, ctx) => {
+      retrieval.registerProjectionDecoration("inquiry", /** @param {DecoratedRow} row @param {DecorationContext} ctx */ (row, ctx) => {
         if (!row || normalizeType(row.object_type) !== "inquiry") return {};
-        const m = k.migratedSurfacing(row.bundle_id);
+        const m = made.migratedSurfacing(row.bundle_id);
         /* R60 (H38): the question's document, read by a viewer, answers the projects R14 shows her */
-        return { ...(m ? { surfaced_in: m } : {}), ...k.projectsOf(row.bundle_id, ctx && ctx.viewer) };
+        return { ...(m ? { surfaced_in: m } : {}), ...made.projectsOf(row.bundle_id, ctx && ctx.viewer) };
       });
     /* R60 (T42; N830; retrieval R78): a question's row in a `search` page answers the projects R14 shows the viewer; a
        row that is no question gains nothing. Synchronous, one entry per hit, keys R6's hit does not hold. */
     if (retrieval && typeof retrieval.registerSearchDecoration === "function")
-      retrieval.registerSearchDecoration("inquiry", (hits, ctx) => hits.map((h) =>
-        (h && normalizeType(h.object_type) === "inquiry" ? k.projectsOf(h.bundle_id, ctx && ctx.viewer) : null)));
+      retrieval.registerSearchDecoration("inquiry", /** @param {DecoratedRow[]} hits @param {DecorationContext} ctx */ (hits, ctx) => hits.map((h) =>
+        (h && normalizeType(h.object_type) === "inquiry" ? made.projectsOf(h.bundle_id, ctx && ctx.viewer) : null)));
   }
   return k;
 }
@@ -2909,6 +3688,7 @@ export function inquiryOf(host, deps) {
 /** R52 (2) (K861, plane R10): the resolver `retrieval`'s `registerLegGrades` takes, `(legs) => grades`, over the one
  *  instance for `host` (reached when the resolver is called, not when it is built). `plane` registers it under this
  *  module's name, `inquiry`; this module registers it nowhere itself. */
+/** @param {InquiryHost} host @returns {(legs: unknown) => unknown[]} */
 export function inquiryLegGrades(host) {
   return (legs) => inquiryOf(host).legGrades(legs);
 }
@@ -2917,6 +3697,7 @@ export function inquiryLegGrades(host) {
  *  bias under this module's kind, `finding` (`registerWorkProducts("finding", inquiryFindings(host, bias))`, bias R33),
  *  as it registers R52's shares; the module registers nothing itself. Binds `bias` as the instance a finding's lens is
  *  read from (`bindBias`). The source reaches the one instance for `host` when it is asked. */
+/** @param {InquiryHost} host @param {BiasService | null} [bias] @returns {FindingWorkProducts} */
 export function inquiryFindings(host, bias = null) {
   if (bias) inquiryOf(host).bindBias(bias);
   const src = () => inquiryOf(host).workProducts();
@@ -2925,13 +3706,19 @@ export function inquiryFindings(host, bias = null) {
 }
 
 /** Which purge declaration names one of this module's tables (record-core R21: each owner declares its own). */
+/** @param {unknown} t a table's name, or its declaration @returns {boolean} */
 export function inquiryOwns(t) {
-  const name = typeof t === "string" ? t : t && t.name;
-  return INQUIRY_TABLES.includes(name);
+  const name = typeof t === "string" ? t : t && /** @type {{ name?: unknown }} a declaration, read for its name */ (t).name;
+  return among(INQUIRY_TABLES, name);
 }
 
 /* R86 (T51; K4168, K4202; op-declarations R80, op-grades R49): the ops this module serves that the screens send, declared by their
    owner beside the ops map: each row's class, weight and description are the op's existing rows', its fields are what the arm reads. */
+/**
+ * R86: one op this module serves that the screens send, as op-declarations reads it.
+ * @typedef {{ classes: string[], mutating: boolean, weight: string, description: string, fields: { accepts: string[], requires: string[] } }} DeclaredOp
+ */
+/** @type {Readonly<{ inquirydivide: DeclaredOp, inquiryground: DeclaredOp }>} */
 export const DECLARED_OPS = Object.freeze({
   inquirydivide: { classes: ["admin","member","probe"], mutating: true, weight: "reasoned", description: "act.inquirydivide.does",
     fields: { accepts: ["target","reason","children"], requires: ["target","reason","children"] } },
@@ -2942,9 +3729,25 @@ export const DECLARED_OPS = Object.freeze({
 /* The Durable Object routes this module answers (K3), as entries of plane's op map. `url` carries the control
    plane's stamps (`viewer`, `owner`, `author`); `body` the authored material. The stamps are spread AFTER the body, so a
    caller's `author` in the body is overwritten, never honoured, and a caller's `asserted_by`/`at` reach no act. */
+/**
+ * The ops this module answers, each answering what its act or read does.
+ * @typedef {Object} InquiryOpsTable
+ * @property {() => unknown} basis
+ * @property {() => unknown} restson
+ * @property {() => unknown} earnedbasis
+ * @property {() => Disposed | ActRefusal} dispose
+ * @property {() => Divided | ActRefusal} inquirydivide
+ * @property {() => Grounded | ActRefusal} inquiryground
+ * @property {() => Partition | ReadRefusal} inquirypartition
+ * @property {() => QuestionWaits} questionwaits
+ * @property {() => WaitLooked | WaitLookRefused} waitlook
+ */
+/** @param {Inquiry} k @param {URL} url the request, carrying the control plane's stamps @param {unknown} body the authored material @returns {InquiryOpsTable} */
 export function inquiryOps(k, url, body) {
+  /** @param {string} key */
   const q = (key) => url.searchParams.get(key);
-  const b = body && typeof body === "object" ? body : {};
+  /* the op's own request body, as JSON carries it (R2: this module's own door) */
+  const b = /** @type {{ readonly [key: string]: FrontValue }} */ (body && typeof body === "object" ? body : {});
   return {
     /* R16: in-process reads; the control plane routes neither (Suggestions). */
     basis: () => k.basisFor(q("id")),
@@ -2952,7 +3755,7 @@ export function inquiryOps(k, url, body) {
     earnedbasis: () => k.earnedBasis({ id: q("id"), targets: q("targets"), viewer: q("viewer") }),
     dispose: () => k.dispose({ handle: q("handle"), to: q("to"), reason: q("reason"), viewer: q("viewer"),
                                owner: q("owner"), author: q("author") }),
-    inquirydivide: () => k.divide({ ...b, target: q("target") || b.target, viewer: q("viewer"), author: q("author") }),
+    inquirydivide: () => k.divide({ ...b, target: q("target") || /** @type {string | null} */ (b.target ?? null), viewer: q("viewer"), author: q("author") }),
     inquiryground: () => k.ground({ ...b, target: q("target") || b.target, viewer: q("viewer"), author: q("author") }),
     /* R65 (T50; N1124): a question's partition with the history of its changes */
     inquirypartition: () => k.partitionOf({ id: q("id") || b.id, viewer: q("viewer") }),

@@ -6,6 +6,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { dividedCannotRestructure } from "../../../src/inquiry/index.mjs";
+/** @import { BundleHead } from "../../../src/record-core/index.mjs" */
+
+/** A value the test has shown is there; none fails as reading it would. @template T @param {T | null | undefined} v @returns {T} */
+const found = (v) => {
+  if (v === null || v === undefined) throw new TypeError("Cannot read properties of null");
+  return v;
+};
+/** A refusal's text, which `assert.match` reads; another kind fails as it would. @param {unknown} v @returns {string} */
+const textOf = (v) => {
+  if (typeof v !== "string") throw new TypeError(`The "string" argument must be of type string, got ${typeof v}`);
+  return v;
+};
 
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b";
 const P = "INQ-2026-0001-p", C1 = "INQ-2026-0002-a", C2 = "INQ-2026-0003-b";
@@ -23,6 +35,7 @@ function divided() {
   return w;
 }
 /* A revision shaped as `citation`'s sever writes it: the leg's `cites` reference to `target` marked `severed`. */
+/** @param {string} text @param {string} target @returns {string} */
 const severed = (text, target) => {
   const lines = text.split("\n");
   const at = lines.indexOf(`  - target: ${target}`);
@@ -31,20 +44,24 @@ const severed = (text, target) => {
   lines[s] = "    status: severed";
   return lines.join("\n");
 };
+/** The question's legs as the record projects them. @template R @param {{readonly rows: (q: string, id: string) => R[]}} w @param {string} id @returns {R[]} */
 const basisRows = (w, id) => w.rows(`SELECT * FROM inquiry_basis WHERE bundle_id=? ORDER BY ord`, id);
-const still = (w, id) => ({ sha: w.record.head(id).bundleSha, text: w.text(id), basis: basisRows(w, id) });
+/** What a refusal must leave as it was: the head, the bytes and the projected legs.
+ *  @template R @param {{readonly rows: (q: string, id: string) => R[], readonly text: (id: string) => unknown, readonly record: {head: (id: string) => BundleHead | null}}} w
+ *  @param {string} id */
+const still = (w, id) => ({ sha: found(w.record.head(id)).bundleSha, text: w.text(id), basis: basisRows(w, id) });
 
 test("R64 a sever-shaped revision of a divided question is refused DIVIDED_CANNOT_RESTRUCTURE, and its document and inquiry_basis are unchanged", () => {
   const w = divided();
   const before = still(w, P);
   assert.equal(before.basis.length, 2, "the parent's legs are projected");
-  const r = w.promote(P, severed(w.text(P), A));
+  const r = w.promote(P, severed(found(w.text(P)), A));
   assert.equal(r.ok, false);
   assert.equal(r.reason, "DIVIDED_CANNOT_RESTRUCTURE");
   assert.equal(r.code, "DIVIDED_CANNOT_RESTRUCTURE");
   assert.equal(r.target, P); assert.equal(r.from, "divided");
-  assert.deepEqual(r.children, [C1, C2], "the children the held document records, where the work goes on");
-  assert.match(r.detail, /child that carries the part you mean/);
+  assert.deepEqual("children" in r ? r.children : undefined, [C1, C2], "the children the held document records, where the work goes on");
+  assert.match(textOf(r.detail), /child that carries the part you mean/);
   assert.equal(r.check, undefined, "the code has no catalogue row"); assert.equal(r.translation, undefined);
   assert.deepEqual(still(w, P), before, "nothing was written: the head, the bytes and inquiry_basis");
   /* minted by the one helper: the answer is the helper's over its own detail and fields */
@@ -54,7 +71,7 @@ test("R64 a sever-shaped revision of a divided question is refused DIVIDED_CANNO
 test("R64 R27 ground on the same divided question answers the same code from the same helper (K231)", () => {
   const w = divided();
   const before = still(w, P);
-  const sev = w.promote(P, severed(w.text(P), A));
+  const sev = w.promote(P, severed(found(w.text(P)), A));
   const g = w.k.ground({ target: P, grounds: [{ ground: "g1", legs: [0, 1] }], viewer: "admin", author: V("alice") });
   assert.equal(g.ok, false);
   assert.deepEqual([g.reason, g.code, g.target, g.from], [sev.reason, sev.code, sev.target, sev.from]);
@@ -66,10 +83,11 @@ test("R64 every revision of a divided question is refused, whichever door and wh
   const w = divided();
   /* a severed reference on the divided parent, held through a migration replay (which is not asked), so that a
      reinstatement through citation has something to reinstate */
-  assert.equal(w.promote(P, severed(w.text(P), A), undefined, { replay: true }).ok, true);
+  assert.equal(w.promote(P, severed(found(w.text(P)), A), undefined, { replay: true }).ok, true);
   const before = still(w, P);
-  const held = w.text(P);
+  const held = found(w.text(P));
   assert.match(held, /status: severed/);
+  /** @type {{[what: string]: string}} */
   const revisions = {
     reinstate: held.replace("status: severed", "status: confirmed"),
     "a leg added": held.replace(/^basis:\n/m, `basis:\n  - target: ${B}\n    role: supports\n`),
@@ -92,24 +110,25 @@ test("R64 every revision of a divided question is refused, whichever door and wh
 test("R64 controls: the same sever lands on an open question; a child's revision lands; divide's own write and its children's creation land", () => {
   /* an open question: the same sever-shaped revision lands */
   const w0 = setup();
-  const open = w0.promote(P, severed(w0.text(P), A));
+  const open = w0.promote(P, severed(found(w0.text(P)), A));
   assert.equal(open.ok, true, JSON.stringify(open).slice(0, 300));
-  assert.match(w0.text(P), /status: severed/);
+  assert.match(found(w0.text(P)), /status: severed/);
   /* divide writes the parent from a state that is not divided, and creates its children */
   const w = divided();
-  assert.equal(w.fm(P).current_state, "divided");
-  assert.equal(w.fm(C1).current_state, "open"); assert.equal(w.fm(C2).current_state, "open");
+  assert.equal(found(w.fm(P)).current_state, "divided");
+  assert.equal(found(w.fm(C1)).current_state, "open"); assert.equal(found(w.fm(C2)).current_state, "open");
+
   /* a child's revision lands: a sever-shaped one, then a conclusion-free edit of its question */
-  const c = w.promote(C1, severed(w.text(C1), A));
+  const c = w.promote(C1, severed(found(w.text(C1)), A));
   assert.equal(c.ok, true, JSON.stringify(c).slice(0, 300));
-  assert.match(w.text(C1), new RegExp(`target: ${A}\\n    rel: cites\\n    status: severed`));
-  const c2 = w.promote(C2, w.text(C2).replace("Second half?", "Second half, restated?"));
+  assert.match(found(w.text(C1)), new RegExp(`target: ${A}\\n    rel: cites\\n    status: severed`));
+  const c2 = w.promote(C2, found(w.text(C2)).replace("Second half?", "Second half, restated?"));
   assert.equal(c2.ok, true, JSON.stringify(c2).slice(0, 300));
 });
 
 test("R64 a migration replay of a divided question's document is not asked, as R11's other judging arms are not", () => {
   const w = divided();
-  const r = w.promote(P, severed(w.text(P), A), undefined, { replay: true });
+  const r = w.promote(P, severed(found(w.text(P)), A), undefined, { replay: true });
   assert.notEqual(r.reason, "DIVIDED_CANNOT_RESTRUCTURE", JSON.stringify(r).slice(0, 300));
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
 });
