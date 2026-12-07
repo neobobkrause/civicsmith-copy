@@ -5,6 +5,7 @@
  * `source_reason`, R45's `sweep`, R50's `co_archive` (T35) and R55's `step` (T41); R51's `records_requests` (T35) is its own table; R56 (T47) makes `run`, `target` and `principal_claude` nullable, rebuilding a
  * table that predates it. The table is keyed to a bundle by `target` for purge (R35). */
 
+/** @type {string} */
 export const CAPTURE_REQUESTS_SCHEMA = `
 -- PL-4 / IS-4 / SWEEP section 4b.1: THE CAPTURE-REQUEST DOOR.
 --
@@ -213,9 +214,13 @@ CREATE TABLE IF NOT EXISTS records_requests (
 CREATE INDEX IF NOT EXISTS records_requests_standard ON records_requests(standard, state);
 `;
 
+/** A row as SQL answers it. @typedef {{readonly [column: string]: string | number | bigint | null}} SchemaRow */
+/** The host's SQL handle, the part the migration calls. @typedef {{readonly exec: (query: string, ...bindings: unknown[]) => Iterable<SchemaRow, undefined, undefined>}} SchemaSql */
+
 /** The columns added after the table was first created, each added to a store that predates it. A legacy row's value
  *  is the honest one each comment gives: NULL for an unstated lead, wake, source reason or sweep, 0 for a render nobody
  *  could have asked for. */
+/** @type {ReadonlyArray<readonly [string, string]>} */
 export const CAPTURE_REQUESTS_ADDITIVE = Object.freeze([
   ["lead_inquiry", "TEXT"],
   ["run_woken_at", "TEXT"],
@@ -227,9 +232,11 @@ export const CAPTURE_REQUESTS_ADDITIVE = Object.freeze([
 ]);
 
 /** R56 (T47): the columns a member's own request leaves NULL, made nullable in a store whose table predates it. */
+/** @type {readonly string[]} */
 export const CAPTURE_REQUESTS_NULLABLE = Object.freeze(["run", "target", "principal_claude"]);
 const PRE_T47 = "capture_requests_pre_t47";
 
+/** @param {SchemaSql} sql @returns {void} */
 export function migrateCaptureRequests(sql) {
   const info = [...sql.exec(`PRAGMA table_info(capture_requests)`)];
   const have = info.map((r) => r.name);
@@ -241,7 +248,7 @@ export function migrateCaptureRequests(sql) {
      indexes dropped (they keep their names across a rename and would stop the schema re-creating them), the table
      created as it now stands, every row copied, and the old one dropped. Within one synchronous call, so the Durable
      Object commits it whole. */
-  const strict = info.some((r) => CAPTURE_REQUESTS_NULLABLE.includes(r.name) && Number(r.notnull) === 1);
+  const strict = info.some((r) => typeof r.name === "string" && CAPTURE_REQUESTS_NULLABLE.includes(r.name) && Number(r.notnull) === 1);
   if (strict) {
     sql.exec(`ALTER TABLE capture_requests RENAME TO ${PRE_T47}`);
     for (const ix of [...sql.exec(`SELECT name FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL`, PRE_T47)])
