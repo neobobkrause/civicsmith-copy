@@ -11,7 +11,7 @@ import { AI_RUN_MODE_WRITES } from "../../../src/ai-runs/index.mjs";
 import { AI_RUN_WRITES } from "../../../src/credentials/index.mjs";
 import { AI_RUNS_CHECKS, CIVICSMITH_TEST_SET, untestedLabel } from "../../../src/run-rules/index.mjs";
 /** @import { World, WorldEnv, WorldOptions, WorldOpAnswer, AgentAnswer, AgentWorker } from "./world.mjs" */
-/** @import { OpenAnswer, DispatchMemberArgs } from "../../../src/ai-runs/index.mjs" */
+/** @import { OpenAnswer, OpenArgs, DispatchMemberArgs } from "../../../src/ai-runs/index.mjs" */
 
 /**
  * `memberWorld`'s options: how ann's act is served (`signin`, `apikey` or `group`), the run's mode, whether her session
@@ -19,6 +19,7 @@ import { AI_RUNS_CHECKS, CIVICSMITH_TEST_SET, untestedLabel } from "../../../src
  * @typedef {{account?: string, mode?: string, principal?: string, env?: WorldEnv, opts?: WorldOptions}} MemberWorldOptions
  */
 
+/** @type {WorldEnv} a test instance's pair of bindings */
 const PAIR = { CIVICSMITH_TEST_INSTANCE: "biosmoke7", INSTANCE_NAME: "biosmoke7" };
 const EMPTY = CIVICSMITH_TEST_SET;          // Civicsmith's own set, v1 with no matters: no bar can be held on it
 /** What a read answers where the test holds it is there: a row, a session, an entry. @template T @param {T | null | undefined} v @returns {T} */
@@ -123,6 +124,7 @@ test("R78, R10, R19, R28: a run the bar admitted carries no label — untested i
 });
 
 test("R78, R23's input: an exploring run's origin is judged with investigate's admission through partAdmitted — refused while check is unverified even on a test instance; once check is verified live, admitted on the exception; control: the same record on a non-test instance stays refused", async () => {
+  /** @type {OpenArgs} */
   const own = { origin: "explore", place: stepsWorld().place, work: "find the fee schedule" };
   /** @type {[WorldEnv, boolean][]} a test instance, and not one */
   const instances = [[PAIR, true], [{}, false]];

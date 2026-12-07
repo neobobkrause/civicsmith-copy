@@ -8,6 +8,7 @@ import { world, OPEN, INQ, PROJ, ORG, T0, sha, inquiryMd } from "./world.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 import { RUN_BOUNDS, RUN_ENDINGS, STANDARD_BASIS, OBSERVATION_COVERAGE_UNDETERMINED } from "../../../src/run-rules/index.mjs";
 /** @import { World, WorldRow, WorldBody, AgentInit, AgentRunBody } from "./world.mjs" */
+/** @import { OpenArgs } from "../../../src/ai-runs/index.mjs" */
 
 /**
  * One capture request a wait source holds: its id, its state ("pending" is outstanding) and when it was marked woken.
@@ -178,8 +179,9 @@ test("R16, R18 (convert d260-resume): each withheld resumption's wake entry says
 
 test("R20, R21, R23, R24 (convert run-conditions): the read and both spawn halves publish one bar block for every basis, every basis reached and none outside the vocabulary; the lens at the open names its instant; the log withholds the run's own cells", async () => {
   const w = await base();
+  /** @type {OpenArgs} */
   const proj = { contextType: "project", contextId: PROJ, actor: "bob", viewer: "member:bob", principalPlane: "member:bob" };
-  /** @type {{[run: string]: [WorldBody, string | null]}} each run's context and its standard pair */
+  /** @type {{[run: string]: [OpenArgs, string | null]}} each run's context and its standard pair */
   const cases = { bar: [proj, '{"capture":"B","connection":"C"}'], none: [proj, null], noProject: [{}, null],
                   noAxis: [{}, '{"other":"x"}'], unreadable: [{}, "{broken"] };
   /** @type {string[]} */
@@ -201,6 +203,7 @@ test("R20, R21, R23, R24 (convert run-conditions): the read and both spawn halve
   }
   assert.deepEqual([...bases].sort(), Object.keys(STANDARD_BASIS).sort(), "every basis reached, and none outside the vocabulary");
   /* the log answers about the search: none of the run's own cells travel on it */
+  /** @type {OpenArgs} the run's own cells, each a sentinel */
   const SENT = { label: "sentinel-label-7", principalClaudeRef: "sentinel-ref-7", skillVersion: "sentinel@7",
                  biasManifest: '{"statements_sha":"sentinel-sha-7"}', standardPair: '{"capture":"sentinel-bar-7"}' };
   await w.runs.open(OPEN({ run: "M", ...SENT, state: { sentinel: "sentinel-state-7" }, rerunOf: "noProject" }));
@@ -268,6 +271,7 @@ test("R19 (convert airun): a project run's questions leave out one the project s
   w.membership.reindexProjectSight(P2);
   w.cites(P2, INQ); w.cites(P2, INQ2);
   w.project(P3, "ann");
+  /** @type {OpenArgs} */
   const principal = { actor: "ann", viewer: "member:ann", principalPlane: "member:ann" };
   await w.runs.open(OPEN({ run: "S", contextType: "project", contextId: P2, ...principal }));
   await w.runs.open(OPEN({ run: "N", contextType: "project", contextId: P3, ...principal }));

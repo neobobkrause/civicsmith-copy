@@ -11,7 +11,7 @@ import { world, OPEN, INQ, PROJ, ANN, ORG, T0, USAGE, sha, agentWorker } from ".
 import { aiUseOf, AI_USE_TABLES } from "../../../src/ai-use/index.mjs";
 import { AI_RUNS_CHECKS } from "../../../src/run-rules/index.mjs";
 /** @import { World, WorldOptions, WorldBody } from "./world.mjs" */
-/** @import { OpenAnswer, TickAnswer } from "../../../src/ai-runs/index.mjs" */
+/** @import { OpenAnswer, TickAnswer, OpenArgs } from "../../../src/ai-runs/index.mjs" */
 
 /**
  * A refusal as these checks read it: an open's or a tick's answer, its code, row and words read from it.
@@ -346,7 +346,7 @@ test("R52, R19: a run carries the account of the member whose act started it —
   assert.equal((await w.runs.open(OPEN({ principalClaude: "instance", skillVersion: "" }))).code, "AI_RUN_SKILL_VERSION_UNNAMED");
   assert.equal((await w.runs.open(OPEN({ principalClaude: "instance", rerunOf: "R404" }))).code, "AI_RUN_RERUN_UNKNOWN");
   /* the account member, in each case */
-  /** @param {string} run @param {WorldBody} o */
+  /** @param {string} run @param {OpenArgs} o */
   const opened = async (run, o) => { const r = await w.runs.open(OPEN({ run, ...o })); assert.equal(r.started, true, JSON.stringify(r));
     return w.row(`SELECT principal_claude, principal_claude_ref FROM ai_runs WHERE run=?`, run); };
   const bob = { principal_claude: "member:bob", principal_claude_ref: "member:bob" };
@@ -361,7 +361,7 @@ test("R52, R19: a run carries the account of the member whose act started it —
 test("R52 (K1755): a member with no account of their own is served by the group's API key while it is held and on — the run opens as that member's act (principal_claude the group's key, principal_claude_ref the member), its use counted to the group's account and that member, held by the group account's limits; the key off or removed, AI_NO_ACCOUNT; ai-accounts' other refusals (the key's notice unread) relayed as given; nothing written on any refusal", async () => {
   const w = await useWorld();
   const C = w.aiAccounts;
-  /** @param {string} run @param {WorldBody} [over] */
+  /** @param {string} run @param {OpenArgs} [over] */
   const danOpen = (run, over = {}) => w.runs.open(OPEN({ run, contextType: "project", contextId: PROJ, actor: "dan", viewer: "member:dan",
                                                           principalPlane: "member:dan", ...over }));
   /* no key yet: dan has no assistant */
@@ -410,7 +410,7 @@ test("R52 (K1755): a member with no account of their own is served by the group'
 test("R52 (T41; ai-accounts R11): a run over a project whose own account is held and on is paid by the project (principal_claude project:<id>, principal_claude_ref the member), its use counted to the project's account and that member, its cost answered to the project's owner and not to the member whose act it is; without the project's account the member's own pays", async () => {
   const w = await useWorld();
   const C = w.aiAccounts;
-  /** @param {string} run @param {WorldBody} [over] */
+  /** @param {string} run @param {OpenArgs} [over] */
   const bobOpen = (run, over = {}) => w.runs.open(OPEN({ run, contextType: "project", contextId: PROJ, actor: "bob", viewer: "member:bob",
                                                           principalPlane: "member:bob", ...over }));
   /* the control: no project account, bob's own pays */
