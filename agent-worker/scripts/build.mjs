@@ -33,13 +33,18 @@
  */
 import { discoverMembers, writeMember } from "../../bio-plane/scripts/fleet-bundle.mjs";
 
-const member = discoverMembers().find((m) => m.name === "agent-worker");
-if (!member) throw new Error("agent-worker declares no fleet-member.json — it cannot be discovered");
-const bundle = member.bundle;
-if (!bundle) throw new Error("agent-worker/fleet-member.json declares no `bundle` block");
+/** Builds the member and writes its manifest, saying both. @returns {Promise<void>} */
+async function main() {
+  const member = discoverMembers().find((m) => m.name === "agent-worker");
+  if (!member) throw new Error("agent-worker declares no fleet-member.json — it cannot be discovered");
+  const bundle = member.bundle;
+  if (!bundle) throw new Error("agent-worker/fleet-member.json declares no `bundle` block");
 
-const { built, manifest } = await writeMember({ ...member, bundle });
-console.log(`agent-worker: built ${bundle.outfile}`
-  + ` — ${built.bytes.length} B, sha256 ${built.sha256}`);
-console.log(`agent-worker: wrote ${bundle.manifest}`
-  + ` — ${manifest.inputs.length} first-party input(s), ${manifest.vendoredInputs.length} vendored`);
+  const { built, manifest } = await writeMember({ ...member, bundle });
+  console.log(`agent-worker: built ${bundle.outfile}`
+    + ` — ${built.bytes.length} B, sha256 ${built.sha256}`);
+  console.log(`agent-worker: wrote ${bundle.manifest}`
+    + ` — ${manifest.inputs.length} first-party input(s), ${manifest.vendoredInputs.length} vendored`);
+}
+
+await main();

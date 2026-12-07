@@ -373,13 +373,12 @@ async function askPlane(env, op, credential, store, query = null, body = null) {
   const headers = {};
   if (credential) headers.authorization = `Bearer ${credential}`;
   const plane = env.PLANE;
+  /** @type {PlaneResponse} */
   let res;
   try {
     /* With no binding, the read of its `fetch` throws as it always did, and that is a silence (REC-52). */
     if (plane === undefined) throw new TypeError("Cannot read properties of undefined (reading 'fetch')");
-    res = await plane.fetch(url, body == null ? { headers } : {
-      method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body),
-    });
+    res = await plane.fetch(url, planeInit(headers, body));
   } catch (e) {
     return { reached: false, detail: thrownSays(e).slice(0, 200) };
   }
@@ -388,6 +387,18 @@ async function askPlane(env, op, credential, store, query = null, body = null) {
   try { parsed = await res.json(); } catch { parsed = null; }
   if (parsed == null) return { reached: false, detail: localize("agent-worker.index.the_plane_answered_status_with", "the plane answered {status} with a body this member could not read as JSON", { status: String(res.status) }) };
   return { reached: true, status: res.status, body: parsed };
+}
+
+/** A call's request (R60): its headers alone when it has no body, else a POST of the body as JSON, the headers then
+ *  `content-type`. @param {HeaderList} headers @param {unknown} body @returns {PlaneInit} */
+function planeInit(headers, body) {
+  if (body == null) return { headers };
+  /** @type {HeaderList} */
+  const posted = { ...headers };
+  posted["content-type"] = "application/json";
+  /** @type {PostInit} */
+  const init = { method: "POST", headers: posted, body: JSON.stringify(body) };
+  return init;
 }
 
 /** @param {{detail?: unknown} | null | undefined} silent @param {string} runId @returns {Response} */
@@ -440,7 +451,8 @@ const isArrived = (v) => v !== null && typeof v === "object" && !Array.isArray(v
 const isLevel = (v) => CASCADE_ORDER.some((l) => l === v);
 /** @param {unknown} v @returns {v is Kind} */
 const isKind = (v) => ACCOUNT_KINDS.some((k) => k === v);
-/** A list as it arrived, its entries not yet judged. @param {unknown} v @returns {v is unknown[]} */
+/** A list as it arrived, its entries not yet judged. @typedef {unknown[]} ArrivedList */
+/** @param {unknown} v @returns {v is ArrivedList} */
 const isList = (v) => Array.isArray(v);
 /** A field of a value as it arrived: `v?.[name]` for an object, else nothing. @param {unknown} v @param {string} name @returns {unknown} */
 const fieldOf = (v, name) => (isArrived(v) ? v[name] : undefined);
@@ -533,6 +545,7 @@ async function handleRun(req, env) {
      on this request and answers R28, as it always did; both paths end with the `segment_end` tick. */
   const segments = segmentsOf(env);
   if (segments) {
+    /** @type {SegmentRan | {ready: true}} */
     let before;
     try {
       before = await segmentAnswer(env, checked, body, asked.body, doorTrace(req), null, true);
@@ -542,6 +555,7 @@ async function handleRun(req, env) {
         { run_id: runId, detail_from_worker: thrownSays(e).slice(0, 200) });
     }
     if (!("ready" in before)) return before.response;
+    /** @type {Response} */
     let res;
     try {
       const stub = segments.get(segments.idFromName(runId));
@@ -701,8 +715,14 @@ async function segmentAnswer(env, checked, body, whoami, traced, deadline, prefl
      nothing is written for it (R10, R57: the run stays as it was). */
   if (drive.refusal) {
     const said = await drive.refusal.clone().json().catch(() => ({}));
-    return { response: drive.refusal, end: progress.started
-      ? { by: SEGMENT_END_BY.refusal, done: false, refusals: refusalCodes([said]) } : null };
+    /** @type {SegmentEnd | null} */
+    let end = null;
+    if (progress.started) {
+      /** @type {SegmentEnd} */
+      const ended = { by: SEGMENT_END_BY.refusal, done: false, refusals: refusalCodes([said]) };
+      end = ended;
+    }
+    return { response: drive.refusal, end };
   }
 
   return { end: { ...drive.segmentEnd, refusals: refusalCodes(drive.refusals) }, response: json({
@@ -841,9 +861,13 @@ const segmentWallMs = (env) => (Number(env.MAX_SEGMENT_MS) > 0 ? Number(env.MAX_
 export class SegmentDriver {
   /** @param {DurableState} state @param {Env} env */
   constructor(state, env) {
-    this.state = state; this.env = env;
+    /** @type {DurableState} */
+    this.state = state;
+    /** @type {Env} */
+    this.env = env;
     /** @type {{checked: Checked, body: Arrived, whoami: unknown, traced: Traced} | null} */
     this.pending = null;
+    /** @type {boolean} */
     this.running = false;
   }
 
@@ -888,7 +912,10 @@ export class SegmentDriver {
    Only the gate reads it (`remoteReady`); it is not a store of the record and writes nothing of it. */
 export class CheckRecord {
   /** @param {CheckState} state */
-  constructor(state) { this.state = state; }
+  constructor(state) {
+    /** @type {CheckState} */
+    this.state = state;
+  }
 
   /** @param {Request} req @returns {Promise<Response>} */
   async fetch(req) {
