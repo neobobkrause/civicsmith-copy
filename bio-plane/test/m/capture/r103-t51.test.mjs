@@ -66,7 +66,9 @@ test("R103 (F2): with no ledger a 40 MiB upload in five parts is made whole unde
   assert.equal(r.document.parts.length, 5);
   assert.equal(r.capture.sha256, sha(big));
   assert.ok(await storeOf(core).head(sha(big)), "the whole is held under its own digest");
-  assert.equal(sha(b.held.get(wholeKey(big))), sha(big), "and it is the bytes uploaded");
+  const whole = b.held.get(wholeKey(big));
+  assert.ok(whole !== undefined);
+  assert.equal(sha(whole), sha(big), "and it is the bytes uploaded");
   assert.equal(r.keep_pending, undefined, "kept inside the bound: nothing owed");
   assert.deepEqual(given, [], "the plane is asked for nothing");
   assert.deepEqual(b.calls.filter((x) => x[0] === "put" && x[1] === wholeKey(big)), [], "this module did not assemble the whole in memory");
@@ -97,7 +99,9 @@ test("R103 (F2; G79): with the plane's ledger the keep of a file past MULTIPART_
   release();
   const later = await putFromParts(real, kept.sha, kept.parts);
   assert.equal(later.ok, true);
-  assert.equal(sha(b.held.get(wholeKey(big))), sha(big), "the whole is held after the one alarm");
+  const whole = b.held.get(wholeKey(big));
+  assert.ok(whole !== undefined);
+  assert.equal(sha(whole), sha(big), "the whole is held after the one alarm");
 });
 
 test("R103 (F2): with no ledger a keep that does not end inside the bound is answered kept in its parts, nothing claimed owed", async () => {
@@ -172,7 +176,9 @@ test("R103 controls: an upload within MULTIPART_KEEP_MAX is put whole by this mo
   const mid = varied(20 * MiB, 8);
   const r = await up(c, mid);
   assert.equal(r.ok, true);
-  assert.equal(sha(b.held.get(wholeKey(mid))), sha(mid));
+  const whole = b.held.get(wholeKey(mid));
+  assert.ok(whole !== undefined);
+  assert.equal(sha(whole), sha(mid));
   const one = await up(c, varied(3 * MiB, 9), { by: "m2" });
   assert.equal(one.ok, true);
   assert.equal(asked, 0);

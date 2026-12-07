@@ -5,6 +5,8 @@ import { fresh, bucket, H } from "./fixture.mjs";
 import { MULTIPART_KEEP_MAX } from "../../../src/acquisition/index.mjs";
 import { captureOps, DECLARED_OPS } from "../../../src/capture/index.mjs";
 import { CAPTURE_PURGED_TABLES } from "../../../src/capture/schema.mjs";
+/** @import { FixtureBucket, FreshWorld } from "./fixture.mjs" */
+/** @import { SeenInArgs } from "../../../src/capture/index.mjs" */
 
 const NOW = "2026-03-11T00:00:00Z";
 /** @template T @param {T | undefined} v @returns {T} */
@@ -17,6 +19,7 @@ const ids = (r) => heldOf(r).map((x) => x.bundle_id);
 
 /* PROJ-A (m1 takes part, m2 does not) holds INFO-A1 (capture 1) and INFO-A2 (capture 2); PROJ-B (both take part) holds INFO-B1 (capture 3).
    Every register row records a size, INFO-A2's over what is kept whole. */
+/** @param {{evidence?: FixtureBucket | null}} [options] */
 function world({ evidence = null } = {}) {
   const f = fresh({ evidence });
   const s = f.s;
@@ -36,7 +39,7 @@ function world({ evidence = null } = {}) {
   doc("INFO-B1", "PROJ-B", 3, 30, "2026-01-03T00:00:00Z");
   return f;
 }
-/** @param {{rows(q: string, ...a: unknown[]): Iterable<{readonly [k: string]: unknown}>}} f */
+/** @param {FreshWorld} f */
 const seen = (f) => [...f.rows(`SELECT capture_sha, project, by, at FROM seen_in ORDER BY capture_sha, project`)].map((r) => ({ ...r }));
 
 test("R100 (C9): recordSeenIn records that a member filed a held document in a project, once for each (capture, project) at the first instant, declared to the purge; a bad digest, a blank or over-long project and a machine or absent `by` record nothing", () => {
@@ -47,9 +50,11 @@ test("R100 (C9): recordSeenIn records that a member filed a held document in a p
   /* control: a second project is a second row; nothing else moved */
   f.c.recordSeenIn({ captureSha: H("1"), project: "PROJ-C", by: "m1" });
   assert.deepEqual(seen(f).map((r) => r.project), ["PROJ-B", "PROJ-C"]);
-  for (const bad of [{ captureSha: "xyz", project: "P", by: "m1" }, { captureSha: H("1"), project: "  ", by: "m1" }, { captureSha: H("1"), project: 7, by: "m1" },
-                     { captureSha: H("1"), project: "p".repeat(201), by: "m1" }, { captureSha: H("1"), project: "P", by: "class:admin" },
-                     { captureSha: H("1"), project: "P", by: "" }, { captureSha: H("1"), project: "P" }, undefined])
+  /** @type {(SeenInArgs | undefined)[]} */
+  const bads = [{ captureSha: "xyz", project: "P", by: "m1" }, { captureSha: H("1"), project: "  ", by: "m1" }, { captureSha: H("1"), project: 7, by: "m1" },
+                { captureSha: H("1"), project: "p".repeat(201), by: "m1" }, { captureSha: H("1"), project: "P", by: "class:admin" },
+                { captureSha: H("1"), project: "P", by: "" }, { captureSha: H("1"), project: "P" }, undefined];
+  for (const bad of bads)
     assert.deepEqual(f.c.recordSeenIn(bad), { recorded: false });
   assert.equal(seen(f).length, 2, "nothing more was written");
   assert.ok(CAPTURE_PURGED_TABLES.includes("seen_in"), "declared to record-core's purge as capture's tables are");
@@ -146,7 +151,11 @@ test("R77 (C14): a picker row answers `whole` from the size the register recorde
 test("R77 (C16, C14): through the op as the door runs it, `bundle_id` and `fields=picker` reach the read, and the declaration accepts `bundle_id`", async () => {
   const f = world();
   /** @param {{readonly [k: string]: string}} extra */
-  const run = (extra) => captureOps(f.c, new URL("http://x/?" + new URLSearchParams({ op: "heldcaptures", viewer: "member:m1", ...extra })), null, f.c.env).heldcaptures();
+  const run = (extra) => {
+    const q = new URLSearchParams({ op: "heldcaptures", viewer: "member:m1" });
+    for (const [k, v] of Object.entries(extra)) q.set(k, v);
+    return captureOps(f.c, new URL("http://x/?" + q), null, f.c.env).heldcaptures();
+  };
   assert.deepEqual(ids(await run({ bundle_id: "INFO-A1" })), ["INFO-A1"]);
   assert.deepEqual(Object.keys(present(heldOf(await run({ bundle_id: "INFO-A1", fields: "picker" }))[0])).includes("age_days"), false);
   assert.ok(DECLARED_OPS.heldcaptures.fields.accepts.includes("bundle_id"));

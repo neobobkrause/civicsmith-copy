@@ -18,7 +18,7 @@ import { EARNED_CAPTURE_CEILING } from "../../../src/record-grammar/index.mjs";
 /** @import { FixtureProvenance } from '../acquisition/fixture.mjs' */
 /** @import { ZipEntry } from '../../make-zip.mjs' */
 /** @import { DatabaseSync } from 'node:sqlite' */
-/** @import { AnswerValue } from '../../../src/acquisition/index.mjs' */
+/** @import { AnswerValue, AcquireAnswer } from '../../../src/acquisition/index.mjs' */
 
 const URL1 = "https://files.example/set.zip";
 const ADMIN = "class:admin";
@@ -58,6 +58,7 @@ function world() {
 async function captured(w, entries, { url = URL1, id = "ZIP", project = null, created = "2026-03-01T00:00:00Z" } = {}) {
   const z = makeZip(entries);
   const net = network({ [url]: () => new Response(z, { headers: { "content-type": "application/zip" } }) });
+  /** @type {AcquireAnswer} */
   let r;
   try { r = await w.c.acquire({ locator: url }, { cls: "member", member: true, sessMember: "m1", storeName: "bio" }); }
   finally { net.restore(); }

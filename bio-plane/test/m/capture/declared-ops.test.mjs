@@ -12,6 +12,14 @@ import { fresh, bucket, network, newKey, sshsign, signer, H } from "./fixture.mj
 /* a refusal names a field by its code (the table) or, as the default does, by the field as a whole word of its code or detail */
 /** @import { Capture } from '../../../src/capture/index.mjs' */
 /** @import { OpFields } from '../../declared-ops.mjs' */
+/** An op's answer, an object (reading a member of none fails the case, as it did). @param {unknown} v @returns {object} */
+const answerOf = (v) => { assert.ok(typeof v === "object" && v !== null); return v; };
+/** The capture digest an answer's document names, as `v.document?.capture?.sha256` reads it. @param {object} v */
+const digestOf = (v) => {
+  const document = "document" in v ? v.document : undefined;
+  const capture = typeof document === "object" && document !== null && "capture" in document ? document.capture : undefined;
+  return typeof capture === "object" && capture !== null && "sha256" in capture ? capture.sha256 : undefined;
+};
 /** @param {unknown} v */
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
 /** @param {{readonly [field: string]: readonly string[]}} codes */
@@ -24,13 +32,16 @@ const named = (codes, strict = false) => /** @param {unknown} answer @param {str
 };
 /** The owner an arm is asked of. @typedef {{c: Capture}} Owner */
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
-/** @param {string} op @param {{readonly [k: string]: string}} [stamps] @param {(() => Promise<Owner>) | null} [setup]
+/** The ops these cases call, each by its written-out name. @typedef {"acquire" | "archivelist" | "captureaccount" | "captureaccounts" | "capturegrade" | "gradenote" | "heldat" | "heldcaptures" | "heldrestore" | "heldsetaside" | "reattest"} CaseOp */
+/** @param {CaseOp} op @param {{readonly [k: string]: string}} [stamps] @param {(() => Promise<Owner>) | null} [setup]
  *  @param {((url: URL, fields: OpFields, env: Owner, op: string) => Promise<unknown>) | null} [invoke]
  *  @param {((given: OpFields, env: Owner) => OpFields) | null} [adapt] */
 const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => /** @param {OpFields} given */ async (given) => {
   const env = setup ? await setup() : await (fresh({ evidence: bucket(), env: { INSTANCE_NAME: "i" } }));
   const fields = adapt ? adapt(given, env) : given;
-  const q = new URLSearchParams({ op, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });
+  const q = new URLSearchParams({ op });
+  for (const [k, v] of Object.entries(stamps)) q.set(k, v);
+  for (const [k, v] of Object.entries(fields)) q.set(k, typeof v === "string" ? v : JSON.stringify(v));
   const url = new URL("http://x/?" + q);
   return invoke ? await invoke(url, fields, env, op) : await (captureOps(env.c, url, fields, env.c.env)[op]());
 };
@@ -74,9 +85,14 @@ test("R97 capture declares acquire (K4206): its requires alone raise no refusal 
   try {
     const stamps = { cls: "member", member: "1", sessMember: "member:ann" };
     await declaredOpHolds({ op: "acquire", declaration: DECLARED_OPS["acquire"],
-      call: async (given) => { const r = await mk("acquire", stamps)(given); return { status: r.status, ...r.body }; },
+      call: async (given) => { const r = answerOf(await mk("acquire", stamps)(given));
+        const status = "status" in r ? r.status : undefined, body = "body" in r ? r.body : undefined;
+        assert.ok(body === undefined || (typeof body === "object" && body !== null));
+        return { status, ...body }; },
       values: { locator: PAGE }, outside: ["undeclared_field_acquire", "matchedSweep"],
-      same: (x, y) => x.status === y.status && x.ok === y.ok && x.document?.capture?.sha256 === y.document?.capture?.sha256 });
+      same: (x, y) => { const a = answerOf(x), b = answerOf(y);
+        return ("status" in a ? a.status : undefined) === ("status" in b ? b.status : undefined) && ("ok" in a ? a.ok : undefined) === ("ok" in b ? b.ok : undefined)
+          && digestOf(a) === digestOf(b); } });
   } finally { net.restore(); }
 });
 
@@ -87,8 +103,9 @@ test("R97 capture declares acquire's `project` (fix round 6; K4208, SCREENS-INTA
   try {
     const stamps = { cls: "member", member: "1", sessMember: "member:ann" };
     for (const body of [{ locator: PAGE, project: "PROJ-1" }, { locator: PAGE }]) {
-      const r = await mk("acquire", stamps)(body);
-      assert.equal(r.body.argument === "project" || r.body.reason === "REQUIRED_ARGUMENT_MISSING", false, JSON.stringify(body));
+      const r = answerOf(await mk("acquire", stamps)(body));
+      const answered = answerOf("body" in r ? r.body : undefined);
+      assert.equal(("argument" in answered ? answered.argument : undefined) === "project" || ("reason" in answered ? answered.reason : undefined) === "REQUIRED_ARGUMENT_MISSING", false, JSON.stringify(body));
     }
   } finally { net.restore(); }
 });
@@ -106,8 +123,15 @@ test("R97 capture declares captureaccount (K4206): its requires alone raise no r
   };
   /* `text` is read but not required: an empty one is C-118.6 by its row (R69), so the call supplies the account's words as fixed */
   await declaredOpHolds({ op: "captureaccount", declaration: DECLARED_OPS["captureaccount"],
-    call: (given) => mk("captureaccount", { by: "m1" }, setup)({ text: TEXT, ...given }),
-    values: { captureSha: d, signature }, same: (x, y) => x.ok === y.ok && x.reason === y.reason && x.seq === y.seq });
+    call: (given) => {
+      /** @type {OpFields} */
+      const fields = { text: TEXT };
+      for (const [k, v] of Object.entries(given)) fields[k] = v;
+      return mk("captureaccount", { by: "m1" }, setup)(fields);
+    },
+    values: { captureSha: d, signature }, same: (x, y) => { const a = answerOf(x), b = answerOf(y);
+      return ("ok" in a ? a.ok : undefined) === ("ok" in b ? b.ok : undefined) && ("reason" in a ? a.reason : undefined) === ("reason" in b ? b.reason : undefined)
+        && ("seq" in a ? a.seq : undefined) === ("seq" in b ? b.seq : undefined); } });
 });
 
 test("R98 (T51; K4206; R69): captureaccount with no captureSha is the required-argument refusal naming captureSha, writing nothing; a present digest that is malformed or not one the member captured stays C-118.5", async () => {

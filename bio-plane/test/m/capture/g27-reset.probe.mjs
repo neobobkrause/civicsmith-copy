@@ -11,10 +11,11 @@ import { mkdirSync, writeFileSync, readFileSync, mkdtempSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { mock } from "node:test";
 import { Miniflare } from "miniflare";
 import { captureOp } from "../../../src/capture/ops.mjs";
 import { readerFor } from "./reader.mjs";
-/** @import { Answered } from '../../../src/capture/ops.mjs' */
+/** @import { Answered, Handlers } from '../../../src/capture/ops.mjs' */
 /** The probe object's envelope, as its own `/acquire` and `/extractread` write it. @typedef {{ok?: unknown, result: {status?: number, body?: unknown} & {[k: string]: unknown}}} ProbeEnvelope */
 /** The door's answer to the acquire, as this probe reads it. @typedef {{document: {reading?: unknown}, reading_pending?: unknown}} ReadAnswer */
 
@@ -57,17 +58,17 @@ try {
   /** @param {Promise<Response>} res @returns {Promise<Answered>} */
   const doAnswer = async (res) => { try { const r = await res; const out = /** @type {ProbeEnvelope} the probe object's own envelope */ (await r.json()); if (out.ok === true) return { answered: true, result: out.result, reply: { status: r.status, body: out } }; return { answered: false }; } catch { return { answered: false }; } };
   // fixtures-contract: answer-envelope door-helpers
+  /** @type {Handlers} */
   const h = { json, storeSilent: (/** @type {string} */ op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502), doAnswer, storageAbsent: () => json({}, 503),
     cls: "member", member: true, sessMember: "member:ann", storeName: "bio",
     readAcquired: readerFor({ doAnswer, storeSilent: (/** @type {string} */ op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502) }) };
-  const quiet = console.error;
-  console.error = () => {};
+  const quiet = mock.property(console, "error", () => {});
   /** @type {Response | null | undefined} */
   let res;
   try {
     res = await captureOp("acquire", new Request("https://p/?op=acquire", { method: "POST", body: JSON.stringify({ locator: "https://t.example/d" }) }),
-      new URL("https://p/?op=acquire"), { CAPTURES: { put() {}, get() {} } }, store, h);
-  } finally { console.error = quiet; }
+      new URL("https://p/?op=acquire"), { CAPTURES: { async put() {}, async get() { return null; }, async head() { return null; } } }, store, h);
+  } finally { quiet.mock.restore(); }
   if (!res) throw new TypeError("Cannot read properties of null (reading 'json')");
   const b = /** @type {ReadAnswer} capture's own op answer */ (await res.json());
   /* The same stub after the reset: does it answer? (Cloudflare: reusing a stub after it throws is not to be relied on.) */

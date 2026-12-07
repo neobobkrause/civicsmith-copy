@@ -10,6 +10,7 @@ import { SUBRESOURCE_STAGGER_SETTING, captureOps } from "../../../src/capture/in
 import { acquire as acquisitionAcquire, archiveLookup as acquisitionArchiveLookup } from "../../../src/acquisition/index.mjs";
 /** @import { AcquireOpts } from "../../../src/acquisition/index.mjs" */
 /** @import { Capture, CaptureEvent } from "../../../src/capture/index.mjs" */
+/** @import { Network } from "./fixture.mjs" */
 /** @typedef {{[url: string]: () => Response}} Routes */
 
 /** @param {string} body @param {string} [type] @param {{[name: string]: string}} [headers] @returns {Response} */
@@ -27,7 +28,7 @@ function world() {
   f.core.setSetting(SUBRESOURCE_STAGGER_SETTING, 0, "member:admin");
   return { ...f, b };
 }
-/** @template T @param {Routes} routes @param {(n: {seen: unknown[], restore: () => void}) => Promise<T>} fn @returns {Promise<T>} */
+/** @template T @param {Routes} routes @param {(n: Network) => Promise<T>} fn @returns {Promise<T>} */
 async function net(routes, fn) { const n = network(routes); try { return await fn(n); } finally { n.restore(); } }
 
 test("R73: capture's acquire is acquisition's act with capture's store handed in: the same answer, and what it learns lands in capture's own tables", async () => {

@@ -6,23 +6,28 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { captureOp } from "../../../src/capture/ops.mjs";
 
-/** @import { OpEnv } from '../../../src/capture/ops.mjs' */
+/** @import { OpEnv, Answered } from '../../../src/capture/ops.mjs' */
 /** @param {unknown} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /* control-plane R23, R25: as `relays.test.mjs` states them: a reply with `ok: false` below 500 is the store's own refusal */
-/** @param {Promise<Response>} res */
+/** @param {Promise<Response>} res @returns {Promise<Answered>} */
 const doAnswer = async (res) => {
   /** @type {Response | null} */
   let r = null;
   /** @type {unknown} */
   let out = null;
   try { r = await res; out = await r.json(); } catch { out = null; }
-  if (!out || typeof out !== "object" || Array.isArray(out)) return { answered: false, result: undefined };
+  if (!out || typeof out !== "object" || Array.isArray(out)) return { answered: false };
   const reply = { status: typeof r?.status === "number" ? r.status : 200, body: out };
-  if ("ok" in out && out.ok === true) return { answered: true, result: "result" in out ? out.result : undefined, reply };
-  if ("ok" in out && out.ok === false && reply.status < 500) return { answered: false, refused: true, result: undefined, reply };
-  return { answered: false, result: undefined };
+  if ("ok" in out && out.ok === true) {
+    /* the envelope this module's own Durable Object answered: decoded here, as the control plane's reader decodes it */
+    const result = /** @type {{status?: number, body?: unknown} & {[k: string]: unknown} | undefined} */ ("result" in out ? out.result : undefined);
+    if (result === undefined) return { answered: true, reply };
+    return { answered: true, result, reply };
+  }
+  if ("ok" in out && out.ok === false && reply.status < 500) return { answered: false, refused: true, reply };
+  return { answered: false };
 };
 // fixtures-contract: answer-envelope door-helpers
 /** @param {string} op */

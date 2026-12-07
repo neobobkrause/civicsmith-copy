@@ -3,21 +3,25 @@
    defers. At the module's interface: `captureOp("acquire", ...)` as the plane's door calls it, with a reader written to extraction's
    `acquireReadingOp` contract (`reader.mjs`; capture cannot import extraction) behind `readAcquired` as `door.mjs` hands it, over stubs that fail the way a reset object's does
    (a rejected fetch carrying `remote: true`). R73 (the act's answer). */
-import { test } from "node:test";
+import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { H } from "./fixture.mjs";
 import { captureOp } from "../../../src/capture/ops.mjs";
 import { readerFor } from "./reader.mjs";
 
-/** @import { OpEnv, Stub, AcquireAnswer } from '../../../src/capture/ops.mjs' */
+/** @import { OpEnv, Stub, AcquireAnswer, Answered, Handlers } from '../../../src/capture/ops.mjs' */
 /** @param {unknown} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
-/** @param {Promise<Response>} res */
+/** @param {Promise<Response>} res @returns {Promise<Answered>} */
 const doAnswer = async (res) => {
   const r = await res.catch(() => null);
   /** @type {unknown} */
   const out = r ? await r.json().catch(() => null) : null;
-  return r && out && typeof out === "object" && "ok" in out && out.ok === true ? { answered: true, result: "result" in out ? out.result : undefined, reply: { status: r.status, body: out } } : { answered: false };
+  if (!(r && out && typeof out === "object" && "ok" in out && out.ok === true)) return { answered: false };
+  /* the envelope this module's own Durable Object answered (the stubs below): decoded here, as the control plane's reader decodes it */
+  const result = /** @type {{status?: number, body?: unknown} & {[k: string]: unknown} | undefined} */ ("result" in out ? out.result : undefined);
+  if (result === undefined) return { answered: true, reply: { status: r.status, body: out } };
+  return { answered: true, result, reply: { status: r.status, body: out } };
 };
 // fixtures-contract: answer-envelope door-helpers
 /** @param {string} op */
@@ -55,12 +59,13 @@ const answers = () => json(READ);
 const door = (stubs) => {
   let n = 0;
   const store = () => { const s = stubs[Math.min(n++, stubs.length - 1)]; assert.ok(s !== undefined); return s; };
+  /** @type {Handlers} */
   const h = { json, storeSilent, doAnswer, storageAbsent: () => json({}, 503), cls: "member", member: true, sessMember: "member:ann", storeName: "bio",
     readAcquired: readerFor({ doAnswer, storeSilent }) };
   return { store, calls: () => n, run: () => captureOp("acquire", post(), new URL("https://p/?op=acquire"), env, store, h) };
 };
 /** @param {() => Promise<Response | null>} fn */
-const quiet = async (fn) => { const w = console.error; console.error = () => {}; try { return await fn(); } finally { console.error = w; } };
+const quiet = async (fn) => { const muted = mock.property(console, "error", () => {}); try { return await fn(); } finally { muted.mock.restore(); } };
 
 test("R73 G27 (fix round 6): a first read that throws {remote: true} is tried once more on a fresh stub, and the document is answered read, not deferred", async () => {
   const first = stub(gone({ remote: true })), second = stub(answers);
@@ -108,6 +113,7 @@ test("R73 G27 (fix round 6, control): a read that answers is not retried, and a 
   assert.deepEqual([b.document.reading, d.calls(), only.calls.read], [{ read: true, units: 3 }, 1, 1]);
   const chosen = stub(answers);
   let reads = 0;
+  /** @type {Handlers} */
   const h2 = { json, storeSilent, doAnswer, storageAbsent: () => json({}, 503), cls: "member", member: true, sessMember: "member:ann", storeName: "bio",
     /** @param {AcquireAnswer} answer */
     readAcquired: async (answer) => { reads++; return { body: { ...answer, reading_pending: true } }; } };
@@ -121,6 +127,7 @@ test("R73 G27 (fix round 6): a readAcquired that itself throws is retried on a f
   let n = 0;
   const store = () => (n++ === 0 ? stub(answers) : fresh);
   let attempts = 0;
+  /** @type {Handlers} */
   const h = { json, storeSilent, doAnswer, storageAbsent: () => json({}, 503), cls: "member", member: true, sessMember: "member:ann", storeName: "bio",
     /** @param {AcquireAnswer} answer @param {Stub} st */
     readAcquired: async (answer, st) => { attempts++; if (st !== fresh) throw Object.assign(new Error("stub broken"), { remote: true }); return readerFor({ doAnswer, storeSilent })(answer, st); } };
@@ -136,6 +143,7 @@ const keptWith = (render) => ({ ...kept, ...(render ? { render } : {}) });
 const doorWith = (answerBody) => {
   const acquireStub = { fetch: async () => json({ ok: true, result: { status: 200, body: answerBody } }) };
   let reads = 0, stores = 0;
+  /** @type {Handlers} */
   const h = { json, storeSilent, doAnswer, storageAbsent: () => json({}, 503), cls: "member", member: true, sessMember: "member:ann", storeName: "bio",
     /** @param {AcquireAnswer} answer */
     readAcquired: async (answer) => { reads++; return { body: { ...answer, document: { ...answer.document, reading: { read: true } } } }; } };

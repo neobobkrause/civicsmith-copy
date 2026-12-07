@@ -11,6 +11,7 @@ import { CAPTURE_CHECKS } from "../../../src/capture/checks.mjs";
 import { WITHHELD_QUESTION } from "../../../src/capture/index.mjs";
 import { WORD_KEYS, say, rowWord, keysRead } from "../../../src/capture/words.mjs";
 import { word, hasWord, WORD_ROWS } from "../../../src/setup-words/index.mjs";
+/** @import { LinkToFile } from "../../../src/capture/index.mjs" */
 
 /** @template T @param {T | undefined} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined); return v; };
@@ -96,10 +97,12 @@ test("R29 R24 R27: the notes of the host's navigation, the site's chrome and a d
   asserted.add("capture.note.chrome_containment_chrome");
   assert.ok(empty.note.endsWith(word("capture.note.chrome_containment_chrome")));
   /* R29: two captures whose navigation differs: a link is lost */
-  /** @param {string[]} addrs */
+  /** @param {string[]} addrs @returns {LinkToFile[]} */
   const nav = (addrs) => addrs.map((a) => ({ ref: a, address: a, address_norm: a, type: "deferred", chrome: true, chrome_basis: "<nav>" }));
-  for (const [cap, page, first, links] of [[H("7"), "https://h.example/p1", "2026-01-01T00:00:00Z", ["https://h.example/a", "https://h.example/b"]],
-                                           [H("8"), "https://h.example/p2", "2026-01-02T00:00:00Z", ["https://h.example/a"]]]) {
+  /** @type {[string, string, string, string[]][]} */
+  const pages = [[H("7"), "https://h.example/p1", "2026-01-01T00:00:00Z", ["https://h.example/a", "https://h.example/b"]],
+                 [H("8"), "https://h.example/p2", "2026-01-02T00:00:00Z", ["https://h.example/a"]]];
+  for (const [cap, page, first, links] of pages) {
     receipt(s, { address: page, capture: cap, first });
     c.recordLinks({ sourceCapture: cap, links: nav(links) });
   }
@@ -124,7 +127,9 @@ test("R29 R24 R27: the notes of the host's navigation, the site's chrome and a d
   assert.ok("note" in plural);
   assert.ok(plural.note.endsWith(word("capture.note.further_capture_host", { undetermined: 2, s: "s" })), "the plural");
   /* R24: three documents on record */
-  for (const [cap, page] of [[H("1"), "https://h.example/d1"], [H("2"), "https://h.example/d2"], [H("3"), "https://h.example/d3"]]) {
+  /** @type {[string, string][]} */
+  const documents = [[H("1"), "https://h.example/d1"], [H("2"), "https://h.example/d2"], [H("3"), "https://h.example/d3"]];
+  for (const [cap, page] of documents) {
     receipt(s, { address: page, capture: cap, first: "2026-01-01T00:00:00Z" });
     c.recordSiteAssets({ host: "h.example", primarySha: cap, observations: obs("https://h.example/a.css") });
   }
@@ -143,7 +148,7 @@ test("R29 R24 R27: the notes of the host's navigation, the site's chrome and a d
 test("R27: a link to the document itself, and one whose target changed between the captures bracketing the source's retrieval, state their bases in the words of their keys", () => {
   const { c, s } = fresh();
   const T = "2026-05-10T00:00:00Z";
-  /** @param {string} a */
+  /** @param {string} a @returns {LinkToFile} */
   const link = (a) => ({ ref: a, address: a, address_norm: a, citation_norm: a, type: "deferred" });
   c.recordLinks({ sourceCapture: H("a"), capturedAt: T, links: [link("https://t.example/self"), link("https://t.example/changed")] });
   /* the document's own address, seen served on both sides of its retrieval, is its own capture */
@@ -153,11 +158,11 @@ test("R27: a link to the document itself, and one whose target changed between t
   receipt(s, { address: "https://t.example/changed", capture: H("c"), first: "2026-05-15T00:00:00Z", last: "2026-05-16T00:00:00Z" });
   const resolved = c.resolveLinks({ sourceCapture: H("a") });
   assert.ok("links" in resolved);
-  const by = Object.fromEntries(resolved.links.map((l) => [l.link_ref, l]));
-  assert.equal(present(by["https://t.example/self"]).verdict, "contemporaneous");
-  same(present(by["https://t.example/self"]).basis, "capture.basis.link_points_document");
-  assert.equal(present(by["https://t.example/changed"]).verdict, "undetermined");
-  same(present(by["https://t.example/changed"]).basis, "capture.basis.target_changed_somewhere");
+  const by = new Map(resolved.links.map((l) => [l.link_ref, l]));
+  assert.equal(present(by.get("https://t.example/self")).verdict, "contemporaneous");
+  same(present(by.get("https://t.example/self")).basis, "capture.basis.link_points_document");
+  assert.equal(present(by.get("https://t.example/changed")).verdict, "undetermined");
+  same(present(by.get("https://t.example/changed")).basis, "capture.basis.target_changed_somewhere");
 });
 
 test("R79 R83: the sentences a held document's undetermined answers carry are the words of their keys", async () => {

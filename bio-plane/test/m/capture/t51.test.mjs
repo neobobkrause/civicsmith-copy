@@ -16,7 +16,8 @@ import { DOORBELL_VIA, UPLOAD_VIA } from "../../../src/provenance/index.mjs";
 /** @import { Row, SqlValue } from "../../../src/record-core/index.mjs" */
 /** @import { FixtureProvenance } from "../acquisition/fixture.mjs" */
 /** @import { ZipEntry } from "../../make-zip.mjs" */
-/** @import { DatabaseSync } from "node:sqlite" */
+/** @import { FixtureStorage, Network } from "./fixture.mjs" */
+/** @import { AcquireAnswer } from "../../../src/acquisition/index.mjs" */
 
 /** The store's `heldcaptures` route over a query. @param {Capture} c @param {string} [qs] */
 const heldCapturesRoute = (c, qs = "") => captureOps(c, new URL(`http://x/heldcaptures?${qs}`), null, c.env).heldcaptures();
@@ -36,13 +37,17 @@ const ids = (r) => { assert.ok(r.ok); return r.held.map((x) => x.bundle_id); };
 /** `heldAt`'s answer, which the case knows is an answer, not a refusal. @param {HeldAtSeen} r */
 const found = (r) => { assert.ok(r.ok === true); return r; };
 const ADMIN = "class:admin";
-/** The store these cases write into, as this module's fixture builds it: its SQL, of which they only run statements.
- *  @typedef {{readonly sql: {readonly exec: (q: string, ...args: SqlValue[]) => unknown}}} TestStore */
+/** The store these cases write into, as this module's fixture builds it. @typedef {FixtureStorage} TestStore */
 /** The fixture's reader of rows. @typedef {(q: string, ...args: SqlValue[]) => readonly Row[]} TestRows */
 /** Every table's rows, by table name, but the tables `except` names.
  *  @param {TestRows} rows @param {string[]} [except] @returns {{[table: string]: {[column: string]: SqlValue}[]}} */
-const everything = (rows, except = []) => Object.fromEntries(rows(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`).map((t) => String(t.name))
-  .filter((name) => !except.includes(name)).map((name) => [name, rows(`SELECT * FROM "${name}"`).map((r) => ({ ...r }))]));
+const everything = (rows, except = []) => {
+  /** @type {{[table: string]: {[column: string]: SqlValue}[]}} */
+  const all = {};
+  for (const name of rows(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`).map((t) => String(t.name)).filter((name) => !except.includes(name)))
+    all[name] = rows(`SELECT * FROM "${name}"`).map((r) => ({ ...r }));
+  return all;
+};
 
 /** @param {TestStore} s @param {string} id */
 const member = (s, id) => s.sql.exec(`INSERT OR IGNORE INTO members (member_id, cover, role, status, created, updated) VALUES (?, 'c', 'member', 'active', '2026-01-01', '2026-01-01')`, id);
@@ -137,7 +142,7 @@ test("R77 (T51; N1235): an upload's row names the uploader's stamp, the upload r
 });
 
 /** The world the archive cases stand up: this module's fixture, and provenance as acquisition's tests stand it in.
- *  @typedef {{readonly s: TestStore & {readonly db: DatabaseSync}, readonly c: Capture, readonly rows: TestRows, readonly prov: FixtureProvenance}} ArchiveWorld */
+ *  @typedef {{readonly s: TestStore, readonly c: Capture, readonly rows: TestRows, readonly prov: FixtureProvenance}} ArchiveWorld */
 /* An archive world, as the archive tests build it: acquisition's real instance and its provenance stand-in. */
 /** @returns {ArchiveWorld} */
 function archiveWorld() {
@@ -154,6 +159,7 @@ async function capturedArchive(w, entries) {
   const url = "https://files.example/set.zip";
   const z = makeZip(entries);
   const net = network({ [url]: () => new Response(z, { headers: { "content-type": "application/zip" } }) });
+  /** @type {AcquireAnswer} */
   let r;
   try { r = await w.c.acquire({ locator: url }, { cls: "member", member: true, sessMember: "m1", storeName: "bio" }); }
   finally { net.restore(); }
@@ -167,8 +173,18 @@ async function capturedArchive(w, entries) {
     w.prov.homes[digest] = bundleId;
   };
   promote("INFO-ZIP", sha(z), "collected", z.length);
-  for (const d of r.body.unpack.documents) promote(`INFO-ZIP-${d.container.index}`, d.capture.sha256);
-  return { digest: sha(z), size: z.length, promote, documents: r.body.unpack.documents };
+  const unpack = r.body.unpack;
+  assert.ok(typeof unpack === "object" && unpack !== null && !Array.isArray(unpack));
+  const documents = unpack.documents;
+  assert.ok(Array.isArray(documents));
+  for (const d of documents) {
+    assert.ok(typeof d === "object" && d !== null && !Array.isArray(d));
+    const container = d.container, capture = d.capture;
+    assert.ok(typeof container === "object" && container !== null && !Array.isArray(container));
+    assert.ok(typeof capture === "object" && capture !== null && !Array.isArray(capture) && typeof capture.sha256 === "string");
+    promote(`INFO-ZIP-${container.index}`, capture.sha256);
+  }
+  return { digest: sha(z), size: z.length, promote, documents };
 }
 
 test("R77 (T51; N1235): an archive's row answers actor, retrieved and bytes of the archive itself, the member who opened it, beside its files", async () => {
@@ -460,8 +476,9 @@ test("R96 (T51; A64): a digest the record holds answers that capture as the copy
 });
 
 /* The source answers: a network the test scripts; `served` the bytes or status it gives. */
-/** @param {{seen: {init: {headers?: {[name: string]: string}}}[]}} net */
-const seenHeaders = (net) => net.seen.map((x) => Object.fromEntries(Object.entries(x.init.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v])));
+/** @param {Network} net */
+const seenHeaders = (net) => net.seen.map((x) => { const h = x.init.headers ?? {};
+  return Object.fromEntries((h instanceof Headers ? [] : Object.entries(h)).map(([k, v]) => [k.toLowerCase(), v])); });
 
 test("R96 (T51; A64): check from a member session sends one governed request conditional on the validators of the copy's own fetch: a 304 reads unchanged, with looked_at; nothing is filed and the one write is R8's outcome", async () => {
   const f = world();

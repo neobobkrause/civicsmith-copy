@@ -174,7 +174,11 @@ test("R68: reattest asks attestation's attest for a fresh timestamp over the dig
   assert.ok(tsa0 !== undefined && tsa1 !== undefined);
   /* the authorities in order, stopping at the first bound token; then the co-archive; then its raw replay */
   assert.deepEqual(net.seen.map((x) => x.url), [tsa0, tsa1, ARCHIVE_SAVE_BASE + LOCATOR, REPLAY]);
-  for (const x of net.seen.slice(0, 2)) assert.ok(Buffer.from(x.init.body).includes(Buffer.from(w.d, "hex")), "a fresh request over the capture digest");
+  for (const x of net.seen.slice(0, 2)) {
+    const body = x.init.body;
+    assert.ok(body instanceof Uint8Array);
+    assert.ok(Buffer.from(body).includes(Buffer.from(w.d, "hex")), "a fresh request over the capture digest");
+  }
   for (const u of [tsa0, tsa1, ARCHIVE_SAVE_BASE + LOCATOR, REPLAY])
     assert.ok(w.gov.calls.some((c) => c[0] === "admit" && c[1] === new URL(u).host), `through the host governor: ${u}`);
   const outs = r.late_attestations;
@@ -190,7 +194,9 @@ test("R68: reattest asks attestation's attest for a fresh timestamp over the dig
   /* the token, stored under its own digest, is the attestation over this capture */
   assert.ok(typeof tok.token_sha256 === "string");
   assert.match(tok.token_sha256, /^[0-9a-f]{64}$/);
-  assert.equal(sha(w.b.held.get(`bio/captures/${tok.token_sha256}`)), tok.token_sha256);
+  const token = w.b.held.get(`bio/captures/${tok.token_sha256}`);
+  assert.ok(token !== undefined);
+  assert.equal(sha(token), tok.token_sha256);
   assert.ok(r.attestation !== undefined);
   assert.deepEqual([r.attestation.over, r.attestation.sha256, r.attestation.kind], [w.d, tok.token_sha256, "rfc3161"]);
   assert.deepEqual([co.matches, co.archived_locator, co.replay, co.replay_sha256], [true, ARCHIVED, REPLAY, w.d]);

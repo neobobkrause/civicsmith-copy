@@ -17,7 +17,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { FixtureProvenance } from '../acquisition/fixture.mjs' */
 /** @import { ZipEntry } from '../../make-zip.mjs' */
 /** @import { DatabaseSync } from 'node:sqlite' */
-/** @import { AnswerValue } from '../../../src/acquisition/index.mjs' */
+/** @import { AnswerValue, AcquireAnswer } from '../../../src/acquisition/index.mjs' */
 
 /** A member of an answer's JSON object, as `acquire` answers it (undefined where the value is no object).
  *  @param {AnswerValue} v @param {string} k @returns {AnswerValue} */
@@ -91,6 +91,7 @@ function held(w, i) {
 async function archive(w, entries, { url = "https://files.example/set.zip", id = "ZIP" } = {}) {
   const z = makeZip(entries);
   const net = network({ [url]: () => new Response(z, { headers: { "content-type": "application/zip" } }) });
+  /** @type {AcquireAnswer} */
   let r;
   try { r = await w.c.acquire({ locator: url }, { cls: "member", member: true, sessMember: "m1", storeName: "bio" }); }
   finally { net.restore(); }
@@ -111,7 +112,7 @@ async function archive(w, entries, { url = "https://files.example/set.zip", id =
 /** @param {World} w @param {(id: string) => ExaminationAnswer | PromiseLike<ExaminationAnswer>} [answer] */
 function counting(w, answer = () => ({ eligible: true })) {
   /** @type {Map<string, number>} */
-  const asked = new Map();
+  const asked = new Map([]);
   w.c.registerReader("batch-examination", "ratification", /** @param {string | CapturedForQuery} id */ (id) => { assert.ok(typeof id === "string"); asked.set(id, (asked.get(id) || 0) + 1); return answer(id); });
   return asked;
 }
@@ -166,7 +167,7 @@ test("R91 R77 R78: for one page the examination is asked once for each document 
   assert.equal(a.files.length, 3);
   const asked = counting(w);
   /** @type {Map<unknown, number>} */
-  const probes = new Map();
+  const probes = new Map([]);
   const real = w.c.archiveList.bind(w.c);
   w.c.archiveList = (args) => { assert.ok(args); if (args.limit === 1) probes.set(args.archiveSha, (probes.get(args.archiveSha) || 0) + 1); return real(args); };
   const r = await w.c.heldCaptures({ viewer: ADMIN, limit: 100 });

@@ -19,6 +19,9 @@ const askEveryFingerprint = async (c) => {
     for (const k of Object.getOwnPropertyNames(o))
       if (/fingerprint|knock/i.test(k) && typeof c[k] === "function") await c[k]("198.51.100.4");
 };
+/* what an object answers for `sourceFingerprint`, as reading the member does: its value where it or its prototypes hold one, else undefined */
+/** @param {object} o */
+const fingerprintOf = (o) => ("sourceFingerprint" in o ? o.sourceFingerprint : undefined);
 /** @param {string} text */
 const doorbells = (text) => DOORBELL_TABLES.filter((t) => new RegExp(`\\b${t}\\b`, "i").test(text));
 
@@ -29,10 +32,10 @@ test("R87 (T44, N870): capture answers no source fingerprint: neither the instan
   record.migrate();
   const c = captureOf(ctx, { record, governor: {}, provenance: provenance(s), env: { KNOCK_FINGERPRINT_KEY: "bound" } });
   c.migrate();
-  assert.equal(c.sourceFingerprint, undefined, "captureOf(ctx).sourceFingerprint is undefined");
+  assert.equal(fingerprintOf(c), undefined, "captureOf(ctx).sourceFingerprint is undefined");
   assert.equal("sourceFingerprint" in c, false);
-  assert.equal(captureOf(ctx).sourceFingerprint, undefined, "the one instance, reached again");
-  assert.equal(Capture.prototype.sourceFingerprint, undefined);
+  assert.equal(fingerprintOf(captureOf(ctx)), undefined, "the one instance, reached again");
+  assert.equal(fingerprintOf(Capture.prototype), undefined);
   /** @param {object} o */
   const named = (o) => Object.getOwnPropertyNames(o).filter((k) => /fingerprint|knock/i.test(k));
   assert.deepEqual([...named(Capture.prototype), ...named(c)], [], "no fingerprint or knock key under any name");

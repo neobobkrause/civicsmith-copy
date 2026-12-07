@@ -14,6 +14,7 @@ import { holdsWorld } from "../provenance/fixtures.mjs";
 
 /** @import { Capture, CapturedForQuery, OpsFields } from "../../../src/capture/index.mjs" */
 /** @import { Row, SqlValue } from "../../../src/record-core/index.mjs" */
+/** @import { AcquireAnswer } from "../../../src/acquisition/index.mjs" */
 
 /** The fixture's reader of rows. @typedef {(q: string, ...args: SqlValue[]) => readonly Row[]} TestRows */
 /** Every table's rows, as text, by table. @param {TestRows} rows */
@@ -29,6 +30,7 @@ test("R76 (DEC-95 (1)): gradeNoteOf answers acquisition's grade note, the words 
   const b = bucket();
   const f = fresh({ evidence: b, env: { INSTANCE_NAME: "i" } });
   const net = network({ "https://a.example/x": () => new Response("unattended bytes", { headers: { "content-type": "text/plain" } }) });
+  /** @type {AcquireAnswer} */
   let acquired;
   try { acquired = await f.c.acquire({ locator: "https://a.example/x" }, { cls: "admin", member: false, sessMember: null }); }
   finally { net.restore(); }
@@ -342,6 +344,7 @@ function sweepWorld() {
   const doc = (id, origins, { type = "information", state = "collected", content = undefined } = {}) => {
     s.sql.exec(`INSERT INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha, row_version)
                 VALUES (?, ?, 'g', 't', ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 'x', 1)`, id, type, state);
+    /** @type {string | null} */
     let text;
     if (content !== undefined) text = content;
     else { assert.ok(origins); text = JSON.stringify({ documents: origins.map((origin) => ({ file: "snapshots/x", origin })) }); }

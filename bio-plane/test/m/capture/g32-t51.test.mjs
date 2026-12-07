@@ -14,6 +14,7 @@ const ADDR = "https://nps.example/files/plan.pdf";
 const ADMIN = "class:admin";
 /** @import { Capture, OpsFields } from '../../../src/capture/index.mjs' */
 /** @import { AcquireOpts } from '../../../src/acquisition/index.mjs' */
+/** @import { FetchInit, Routes } from "./fixture.mjs" */
 /** @template T @param {T | undefined} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined); return v; };
 /** @param {Capture} c @param {string} qs @param {OpsFields} body */
@@ -28,12 +29,13 @@ const BODY = new TextEncoder().encode(`${"the plan of the park, section by secti
 function upstream({ etag = '"v1"' } = {}) {
   /** @type {{pulled: number, requests: {[k: string]: string}[], conditional: number}} */
   const t = { pulled: 0, requests: [], conditional: 0 };
-  /** @param {unknown} _u @param {{headers?: {[k: string]: string}}} [init] */
+  /** @param {string} _u @param {FetchInit} [init] */
   const serve = (_u, init = {}) => {
     /* the request's headers by their lower-case names (a later one of the same name wins, as fromEntries has it) */
     /** @type {{[k: string]: string}} */
     const h = {};
-    for (const [k, v] of Object.entries(init.headers ?? {})) h[k.toLowerCase()] = v;
+    const given = init.headers ?? {};
+    for (const [k, v] of (given instanceof Headers ? [] : Object.entries(given))) h[k.toLowerCase()] = v;
     t.requests.push(h);
     if (etag && h["if-none-match"] === etag) { t.conditional++; return new Response(null, { status: 304, headers: { etag } }); }
     let at = 0;
@@ -45,7 +47,9 @@ function upstream({ etag = '"v1"' } = {}) {
     if (etag) return new Response(stream, { status: 200, headers: { "content-type": "text/plain", "content-length": String(BODY.length), etag } });
     return new Response(stream, { status: 200, headers: { "content-type": "text/plain", "content-length": String(BODY.length) } });
   };
-  return { t, routes: { [ADDR]: serve } };
+  /** @type {Routes} */
+  const routes = { [ADDR]: serve };
+  return { t, routes };
 }
 
 /* The first acquire, and the promotion the plane makes of its document: the register row, the bundle and the register document. */

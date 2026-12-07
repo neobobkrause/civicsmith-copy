@@ -17,20 +17,26 @@ const storageAbsent = (op, error) => json({ ok: false, reason: "EVIDENCE_STORAGE
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /* control-plane R23, R25: a reply with `ok: false` below 500 is the store's own refusal, `refused` with its `reply`;
    at 500 or above it is a silence, carrying the correlation of the store's own STORE_INTERNAL_ERROR only. */
-/** @param {Promise<Response> | Response} res */
+/** @param {Promise<Response> | Response} res @returns {Promise<Answered>} */
 const doAnswer = async (res) => {
   /** @type {Response | null} */
   let r = null;
   /** @type {unknown} */
   let out = null;
   try { r = await res; out = await r.json(); } catch { out = null; }
-  if (!out || typeof out !== "object" || Array.isArray(out)) return { answered: false, result: undefined };
+  if (!out || typeof out !== "object" || Array.isArray(out)) return { answered: false };
   const reply = { status: typeof r?.status === "number" ? r.status : 200, body: out };
-  if ("ok" in out && out.ok === true) return { answered: true, result: "result" in out ? out.result : undefined, reply };
-  if ("ok" in out && out.ok === false && reply.status < 500) return { answered: false, refused: true, result: undefined, reply };
+  if ("ok" in out && out.ok === true) {
+    /* the envelope this module's own Durable Object answered: decoded here, as the control plane's reader decodes it */
+    const result = /** @type {{status?: number, body?: unknown} & {[k: string]: unknown} | undefined} */ ("result" in out ? out.result : undefined);
+    if (result === undefined) return { answered: true, reply };
+    return { answered: true, result, reply };
+  }
+  if ("ok" in out && out.ok === false && reply.status < 500) return { answered: false, refused: true, reply };
   const correlation = "reason" in out && out.reason === "STORE_INTERNAL_ERROR" && "correlation" in out && typeof out.correlation === "string" && UUID.test(out.correlation)
     ? out.correlation : undefined;
-  return correlation ? { answered: false, result: undefined, correlation } : { answered: false, result: undefined };
+  if (correlation) return { answered: false, correlation };
+  return { answered: false };
 };
 /* control-plane R25, R30: the silence names the op and never echoes the store's envelope (its `error` is a stack). */
 /** @param {string} op @param {string | null | undefined} [correlation] */
