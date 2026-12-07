@@ -53,33 +53,35 @@ export function world({ signing = false, root = false } = {}) {
   const w = actionsWorld({ conformance: {} });
   for (const id of [INQ, INQ2, INQ3]) assert.equal(w.promote(id, inquiryMd(id), { extra: { replay: true } }).ok, true);
   w.doc(INFO);
-  w.ca = signing ? caseAuthoringOf(w.host, { record: w.record, membership: w.membership }) : null;
-  w.ci = signing ? caseInputsOf(w.host) : null;
-  w.r = actionRepliesOf(w.host, { record: w.record, membership: w.membership, actions: w.a, now: () => w.clock.ms,
-                                  ...(root ? { env: {} } : { caseInputs: w.ci }) });
-  /** A request for comment (or another kind) created by a member; throws when refused.
-   *  @param {string} id @param {RfcOpts} [opts] */
-  w.rfc = (id, opts = {}) => {
-    const p = w.promote(id, rfcMd(id, opts));
-    if (!p.ok) throw new Error(`fixture rfc refused: ${JSON.stringify(p).slice(0, 400)}`);
-    return p;
-  };
-  /** A correspondence entry recorded by a member as testimony; answers its position.
-   *  @param {string} id @param {string} direction @param {string} [at] */
-  w.say = (id, direction, at = "2026-09-20") => {
-    const r = w.a.actionCorrespond({ target: id, direction, at, account: "as the member recalls it", viewer: M, author: M });
-    if (!r.ok) throw new Error(`fixture correspond refused: ${JSON.stringify(r).slice(0, 400)}`);
-    return r.ord;
-  };
-  /** A project (or plan) bundle row; `member` a participant of the project.
-   *  @param {string} id @param {string} type @param {string | null} [project] */
-  w.bundle = (id, type, project = null) => w.st.db.prepare(`INSERT INTO bundles (bundle_id, object_type, group_id, title, current_state,
-      created, last_updated, bundle_sha, project) VALUES (?,?,'g',?,'forming','t','t','sha',?)`).run(id, type, id, project);
-  /** @param {string} project @param {string} member */
-  w.participant = (project, member) => w.st.db.prepare(`INSERT INTO project_participants (project_id, member_id, state, created, updated) VALUES (?,?,'joined','2026-09-01T00:00:00Z','2026-09-01T00:00:00Z')`)
-    .run(project, member);
-  /** Row counts of this module's tables and the record's. */
-  w.counts = () => ["action_reply_bearings", "action_bearing_proposals", "action_arose_from", "manifest", "files"]
-    .map((t) => w.rows(`SELECT COUNT(*) AS n FROM ${t}`)[0].n);
-  return w;
+  const ca = signing ? caseAuthoringOf(w.host, { record: w.record, membership: w.membership }) : null;
+  const ci = signing ? caseInputsOf(w.host) : null;
+  /* this module's parts are added to `actions`' own world object, so its helpers and a test see one object */
+  return Object.assign(w, { ca, ci,
+    r: actionRepliesOf(w.host, { record: w.record, membership: w.membership, actions: w.a, now: () => w.clock.ms,
+                                 ...(root ? { env: {} } : { caseInputs: ci }) }),
+    /** A request for comment (or another kind) created by a member; throws when refused.
+     *  @param {string} id @param {RfcOpts} [opts] */
+    rfc: (id, opts = {}) => {
+      const p = w.promote(id, rfcMd(id, opts));
+      if (!p.ok) throw new Error(`fixture rfc refused: ${JSON.stringify(p).slice(0, 400)}`);
+      return p;
+    },
+    /** A correspondence entry recorded by a member as testimony; answers its position.
+     *  @param {string} id @param {string} direction @param {string} [at] */
+    say: (id, direction, at = "2026-09-20") => {
+      const r = w.a.actionCorrespond({ target: id, direction, at, account: "as the member recalls it", viewer: M, author: M });
+      if (!r.ok) throw new Error(`fixture correspond refused: ${JSON.stringify(r).slice(0, 400)}`);
+      return r.ord;
+    },
+    /** A project (or plan) bundle row; `member` a participant of the project.
+     *  @param {string} id @param {string} type @param {string | null} [project] */
+    bundle: (id, type, project = null) => w.st.db.prepare(`INSERT INTO bundles (bundle_id, object_type, group_id, title, current_state,
+        created, last_updated, bundle_sha, project) VALUES (?,?,'g',?,'forming','t','t','sha',?)`).run(id, type, id, project),
+    /** @param {string} project @param {string} member */
+    participant: (project, member) => w.st.db.prepare(`INSERT INTO project_participants (project_id, member_id, state, created, updated) VALUES (?,?,'joined','2026-09-01T00:00:00Z','2026-09-01T00:00:00Z')`)
+      .run(project, member),
+    /** Row counts of this module's tables and the record's. */
+    counts: () => ["action_reply_bearings", "action_bearing_proposals", "action_arose_from", "manifest", "files"]
+      .map((t) => w.rows(`SELECT COUNT(*) AS n FROM ${t}`)[0].n),
+  });
 }
