@@ -6,16 +6,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, V } from "./fixture.mjs";
+/** @import { ReadTableAnswer } from "../../../src/calculations/index.mjs" */
 
 const F = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }];
 const HEADER = F.map((f) => f.name);
 /** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
-const data = (n) => Array.from({ length: n }, (_, i) => [`PBs${String(i).padStart(6, "0")}`, "P002", String(1 + (i % 97))]);
+/** What `readTable` answers of a table found. @param {ReadTableAnswer} r */
+const foundTable = (r) => { if (!r.ok || !r.found) assert.fail("the table is read"); return r; };
+/** A list's member at `i`, there. @template T @param {readonly T[]} list @param {number} i @returns {T} */
+const nth = (list, i) => { const v = list.at(i); assert.ok(v !== undefined); return v; };
+/** @param {number} n */
+const data = (n) => Array.from({ length: n }, (/** @type {unknown} */ _, /** @type {number} */ i) => [`PBs${String(i).padStart(6, "0")}`, "P002", String(1 + (i % 97))]);
+/** @param {string} sep @param {string[][]} rows */
 const joined = (sep, rows) => rows.map((r) => r.join(sep)).join("\n") + "\n";
 const declare = (w, id) => w.c.declareTable({ source: id, schema: { fields: F }, header: HEADER, by: V("bob") });
 
 /* the units of a reading that cut `rows` (lines after the header) into blocks of `per` lines, the header at the head of every later block */
+/** @param {string[][]} rows @param {number} per */
 function blocksOf(rows, per) {
   const units = [];
   for (let at = 0, seq = 0; at < rows.length; at += per, seq++) {
@@ -43,17 +51,21 @@ test("R44 (G101): the comma CSV of the walker's size (18,098 rows, three index b
   const rows = data(18098);
   const comma = await declare(w, captured(w, rows));
   assert.equal(code(comma), "ok");
+  if (comma.ok === false) assert.fail("answered, not refused");
   assert.equal(comma.rows, 18098, "the header is not data again at the block boundaries");
   assert.equal(comma.undetermined.count, 0);
   assert.deepEqual(comma.header, HEADER);
   const tab = await declare(w, w.csv(joined("\t", [HEADER, ...rows])));
   assert.equal(code(tab), "ok");
+  if (tab.ok === false) assert.fail("answered, not refused");
   assert.equal(tab.rows, 18098);
   assert.equal(comma.sha, tab.sha, "one table has one sha whichever route read the same data");
-  const page = await w.c.readTable({ sha: comma.sha, viewer: V("bob"), limit: 3 });
+  const page = foundTable(await w.c.readTable({ sha: comma.sha, viewer: V("bob"), limit: 3 }));
+  assert.ok(page.page.rows);
   assert.deepEqual(page.page.rows[0], ["PBs000000", "P002", "1"], "row 0 is the first data row");
-  const at = await w.c.readTable({ sha: comma.sha, viewer: V("bob"), limit: 3, after: 7316 });
-  assert.notEqual(at.page.rows[0][2], "amount", "row 7316 is not the header read as data");
+  const at = foundTable(await w.c.readTable({ sha: comma.sha, viewer: V("bob"), limit: 3, after: 7316 }));
+  assert.ok(at.page.rows);
+  assert.notEqual(nth(at.page.rows, 0)[2], "amount", "row 7316 is not the header read as data");
 });
 
 test("R44 (G101): a source whose bytes are not held is refused SOURCE_NOT_READ, stated, nothing written, never made from the index", async () => {
@@ -61,6 +73,7 @@ test("R44 (G101): a source whose bytes are not held is refused SOURCE_NOT_READ, 
   const before = w.count("calc_tables");
   const r = await declare(w, captured(w, data(18098), { bytes: false }));
   assert.equal(code(r), "SOURCE_NOT_READ");
+  if (r.ok) assert.fail("refused");
   assert.equal(typeof r.detail, "string");
   assert.ok(r.detail.length > 0);
   assert.equal(w.count("calc_tables"), before, "nothing written");
@@ -71,11 +84,15 @@ test("R44 (G101) controls: a 120-row file (one block), a file just under and jus
   const w = seeded();
   const small = await declare(w, captured(w, data(120), { per: 1000 }));
   assert.equal(code(small), "ok");
+  if (small.ok === false) assert.fail("answered, not refused");
   assert.equal(small.rows, 120);
-  for (const [n, per] of [[5600, 5600], [5700, 2850]]) {   /* about 127 KiB in one block and about 129 KiB in two */
+  /** @type {[number, number][]} each row count, and the lines per block */
+  const sizes = [[5600, 5600], [5700, 2850]];
+  for (const [n, per] of sizes) {   /* about 127 KiB in one block and about 129 KiB in two */
     const w2 = seeded();
     const r = await declare(w2, captured(w2, data(n), { per }));
     assert.equal(code(r), "ok", String(n));
+    if (r.ok === false) assert.fail("answered, not refused");
     assert.equal(r.rows, n, String(n));
     assert.equal(r.undetermined.count, 0, String(n));
   }
@@ -84,5 +101,6 @@ test("R44 (G101) controls: a 120-row file (one block), a file just under and jus
   const id = captured(w3, data(40), { per: 1000, format: "pdf", bytes: false });
   const other = await declare(w3, id);
   assert.equal(code(other), "ok");
+  if (other.ok === false) assert.fail("answered, not refused");
   assert.equal(other.rows, 40);
 });
