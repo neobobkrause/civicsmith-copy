@@ -11,7 +11,8 @@ import { EXTRACTION_SCHEMA } from "../../../src/extraction/schema.mjs";
 import { ARCHIVE_VIA } from "../../../src/provenance/index.mjs";
 import { EARNED_CAPTURE_CEILING, UNREACHABLE_CAPTURE_GRADE, BASIS_GRADES } from "../../../src/record-grammar/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
-/** @import { CaptureEntry } from "../../../src/leg-earning/index.mjs" */
+/** @import { CaptureEntry, LegEarningHost } from "../../../src/leg-earning/index.mjs" */
+/** The host's one provenance instance, as `provenanceOf` hands it. @typedef {ReturnType<typeof import("../../../src/provenance/index.mjs").provenanceOf>} Provenance */
 
 const FORBIDDEN = /\b(this|the) (instance|copy|plane)\b/i;
 /** @param {string} id @returns {string} */
@@ -68,8 +69,13 @@ test("R8 DEC-149: a held standard's capture ceiling names the group's Civicsmith
     if (!table) throw new TypeError(`Cannot read properties of null (reading '0')`);
     w.st.db.exec(table[0].replace(/--[^\n]*/g, ""));
   }
-  const le = legEarningOf(w.host, { record: w.record, membership: w.membership, promotion: w.promotion, content: w.content,
-                                    provenance: w.prov, standards: w.standards, duties: w.duties,
+  /* the duties world's own host: the tables its modules make hold no BLOB column, so node:sqlite hands their rows no
+     Uint8Array; read so here, as the duties fixture reads it */
+  const host = /** @type {LegEarningHost} the duties world's own host, whose rows hold no blob */ (w.host);
+  /* the standards world's `prov` is content's provenance, the host's one provenance instance (provenanceOf) */
+  const prov = /** @type {Provenance} the host's provenance instance */ (/** @type {unknown} */ (w.prov));
+  const le = legEarningOf(host, { record: w.record, membership: w.membership, promotion: w.promotion, content: w.content,
+                                    provenance: prov, standards: w.standards, duties: w.duties,
                                     now: () => w.clock.now.replace(/\.\d{3}Z$/, "Z") });
   const p = w.passage("direct", { address: "https://example.org/code" });
   const d = w.sw.declare({ text: [p.contentId] });

@@ -16,9 +16,12 @@ import { connectionsOf } from "../../../src/connections/index.mjs";
 import { legEarningOf } from "../../../src/leg-earning/index.mjs";
 /** @import { LegEarningHost, BasisLegInput } from "../../../src/leg-earning/index.mjs" */
 /** @import { FrontMap, FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { Deps as ConnectionsDeps } from "../../../src/connections/index.mjs" */
 
 /** A value node:sqlite stores or reads back. @typedef {null | number | bigint | string | Uint8Array} SqlCell */
-/** A row as the stand-in storage answers it, column by column (a plain object). @typedef {{ readonly [column: string]: SqlCell }} FixtureRow */
+/** A row as the stand-in storage answers it, column by column (a plain object): the providers' row kind, since the
+ *  tables these modules make hold no BLOB column and node:sqlite hands their rows no Uint8Array.
+ *  @typedef {{ readonly [column: string]: string | number | bigint | null }} FixtureRow */
 /**
  * The stand-in storage's SQL: one statement run, its rows answered as an array; `undefined` is bound as null and a
  * boolean as 1 or 0.
@@ -74,7 +77,9 @@ export function storage() {
   const sql = {
     exec(q, ...args) {
       const st = db.prepare(q);
-      return st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []);
+      return st.columns().length
+        ? st.all(...args.map(bind)).map((r) => /** @type {FixtureRow} the fixture's own rows, which hold no blob */ ({ ...r }))
+        : (st.run(...args.map(bind)), []);
     },
   };
   return {
@@ -119,7 +124,10 @@ export function world({ caseMembers = new Set(), group = "test-group", caseFact 
   const capture = {};   /* connections' link projection is not driven here */
   const entities = entitiesOf(host, { record, membership, provenance: prov, now: () => clock.now });
   entities.migrate();
-  const connections = connectionsOf(host, { record, membership, promotion, content, extraction, capture, entities });
+  /* The real providers carry more than connections' dep facades name (K61); the facades describe only what it reads,
+     so the wired-up providers are handed in as the Partial<Deps> the factory accepts, as connections' own fixture does. */
+  const connections = connectionsOf(host, /** @type {Partial<ConnectionsDeps>} the real providers, as connections reads them */
+    (/** @type {unknown} */ ({ record, membership, promotion, content, extraction, capture, entities })));
   connections.migrate();
   const k = legEarningOf(host, { record, membership, promotion, content, connections, entities, provenance: prov,
                                  now: () => clock.now });

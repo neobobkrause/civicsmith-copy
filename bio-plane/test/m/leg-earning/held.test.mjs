@@ -10,6 +10,8 @@ import { EARNED_CAPTURE_CEILING } from "../../../src/record-grammar/index.mjs";
 import { EXTRACTION_SCHEMA } from "../../../src/extraction/schema.mjs";
 import { STANDARDS_CHECKS } from "../../../src/standards/index.mjs";
 import { occurrenceRef } from "../../../src/inquiry-grammar/index.mjs";
+/** @import { LegEarningHost } from "../../../src/leg-earning/index.mjs" */
+/** The host's one provenance instance, as `provenanceOf` hands it. @typedef {ReturnType<typeof import("../../../src/provenance/index.mjs").provenanceOf>} Provenance */
 
 /** @param {string} duty @param {string} key @returns {string} */
 const occ = (duty, key) => { const r = occurrenceRef(duty, key); if (!r) throw new Error(`no ref for ${duty}/${key}`); return r; };
@@ -27,8 +29,13 @@ function world() {
     if (!table) throw new TypeError(`Cannot read properties of null (reading '0')`);
     w.st.db.exec(table[0].replace(/--[^\n]*/g, ""));
   }
-  const le = legEarningOf(w.host, { record: w.record, membership: w.membership, promotion: w.promotion, content: w.content,
-                                    provenance: w.prov, standards: w.standards, duties: w.duties,
+  /* the duties world's own host: the tables its modules make hold no BLOB column, so node:sqlite hands their rows no
+     Uint8Array; read so here, as the duties fixture reads it */
+  const host = /** @type {LegEarningHost} the duties world's own host, whose rows hold no blob */ (w.host);
+  /* the standards world's `prov` is content's provenance, the host's one provenance instance (provenanceOf) */
+  const prov = /** @type {Provenance} the host's provenance instance */ (/** @type {unknown} */ (w.prov));
+  const le = legEarningOf(host, { record: w.record, membership: w.membership, promotion: w.promotion, content: w.content,
+                                    provenance: prov, standards: w.standards, duties: w.duties,
                                     now: () => w.clock.now.replace(/\.\d{3}Z$/, "Z") });
   /** @param {string} capSha @param {string} chain */
   const chain = (capSha, chain) => w.st.sql.exec(`INSERT INTO reading_text_source (capture_sha, bundle_id, transcribed, steps, chain)
@@ -36,7 +43,7 @@ function world() {
   /** @param {ReadonlyArray<{ readonly contentId: string }>} passages @returns {string} */
   const std = (passages) => { const r = w.sw.declare({ text: passages.map((p) => p.contentId) });
     if (!r.ok) throw new Error(JSON.stringify(r).slice(0, 300)); return r.id; };
-  return { ...w, le, chain, std };
+  return { ...w, prov, le, chain, std };
 }
 
 test("R8 a held standard earns the capture ceiling of the capture holding its text, on the capture axis alone, and R2 caps a stated letter to it", () => {
