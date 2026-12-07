@@ -5,9 +5,13 @@ import assert from "node:assert/strict";
 import { seeded, V, BYLAW, REASON, profile, src } from "./fixture.mjs";
 import { STANDARDS_CHECKS, instrumentKey, COPY_STATES } from "../../../src/standards/index.mjs";
 import { get as profileOf, combine } from "../../../../jurisdictions/index.mjs";
+/** @import { InstrumentKeyAnswer } from "../../../src/standards/instrument.mjs" */
 
-const codeOf = (r) => (r && r.ok === false ? r.reason : "ok");
-const testView = () => combine(["test-port-ellery"]).view;
+/** An answer's refusal code, or "ok". @param {unknown} r @returns {unknown} */
+const codeOf = (r) => (typeof r === "object" && r !== null && "ok" in r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
+const testView = () => combine(["test-port-ellery"]).view ?? null;
+/** An instrument key's why, where it states one. @param {InstrumentKeyAnswer} a @returns {string | undefined} */
+const whyOf = (a) => (a.state === "undetermined" ? a.why : undefined);
 
 test("R18 instrumentKey composes an ELI-shaped key only from profile data (the view's instrument_key segment, the matched source's key, the cite's number or section path), and answers undetermined with why for a source with no key, no instrument_key, no match, no number or no profile", () => {
   const view = testView();
@@ -19,20 +23,20 @@ test("R18 instrumentKey composes an ELI-shaped key only from profile data (the v
   assert.equal(instrumentKey({ cite: "PEBL § 14(a)(2)", view }).key, "/eli/xx-port-ellery/selectboard/14");
   const noKey = instrumentKey({ cite: "MCBC 2024-7", view });
   assert.deepEqual([noKey.state, noKey.key], ["undetermined", null]);
-  assert.match(noKey.why, /states no key segment/);
-  assert.match(instrumentKey({ cite: "Some Code § 4", view }).why, /matches the citation form of no source/);
-  assert.match(instrumentKey({ cite: "PEBL § 12", view: null }).why, /no active jurisdiction profile/);
+  assert.match(whyOf(noKey) ?? "", /states no key segment/);
+  assert.match(whyOf(instrumentKey({ cite: "Some Code § 4", view })) ?? "", /matches the citation form of no source/);
+  assert.match(whyOf(instrumentKey({ cite: "PEBL § 12", view: null })) ?? "", /no active jurisdiction profile/);
   /* a profile with sources keyed but no instrument_key segment */
   const p = profile("pk", [src("Act K", "\\bAK\\s+\\d+", { key: "assembly" })]);
-  assert.match(instrumentKey({ cite: "AK 4", view: combine([p]).view }).why, /no instrument_key segment/);
+  assert.match(whyOf(instrumentKey({ cite: "AK 4", view: combine([p]).view ?? null })) ?? "", /no instrument_key segment/);
   const q = { ...p, id: "pk2", instrument_key: { jurisdiction: "zz-elsewhere", basis: "TEST" } };
-  assert.equal(instrumentKey({ cite: "AK 4", view: combine([q]).view }).key, "/eli/zz-elsewhere/assembly/4", "another profile, its own segment");
+  assert.equal(instrumentKey({ cite: "AK 4", view: combine([q]).view ?? null }).key, "/eli/zz-elsewhere/assembly/4", "another profile, its own segment");
   /* never throws, whatever it is handed */
   for (const cite of [null, 7, {}, "", "PEBL §"]) assert.equal(instrumentKey({ cite, view }).state, "undetermined", String(cite));
   assert.equal(instrumentKey().state, "undetermined");
   /* no place in code: the only segments are the profiles' */
   assert.ok(!/oakland|alameda/i.test(JSON.stringify(instrumentKey({ cite: "PEBL § 12", view }))));
-  assert.equal(profileOf("test-port-ellery").instrument_key.jurisdiction, "xx-port-ellery");
+  assert.equal(profileOf("test-port-ellery")?.instrument_key?.jurisdiction, "xx-port-ellery");
 });
 
 test("R18 a declaration composes and keeps its instrument key; a declared instrument must be that key (STANDARD_FIELD_INVALID otherwise); a portion is {path, content_id} with its extent among the standard's text (STANDARD_PORTION_NOT_IN_TEXT otherwise); standards sharing a key are its versions; R1's refusals come first", () => {

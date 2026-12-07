@@ -9,27 +9,41 @@ import { STANDARDS_CHECKS, STANDARDS_TABLES, standardsOps } from "../../../src/s
 import { EXTRACTION_CHECKS } from "../../../src/extraction/index.mjs";
 import { canonicalExtent } from "../../../src/content/index.mjs";
 
-const codeOf = (r) => (r && r.ok === false ? r.reason : "ok");
+/** An act's or a read's fields, as a test hands them. @typedef {{readonly [field: string]: unknown}} Fields */
+/** What the fixture's `passage` takes beside a name. @typedef {{page?: number, address?: string | null, retrieved?: string, text?: string | null}} PassageOptions */
+/** The refusal codes these tests read rows of.
+ *  @typedef {"MACHINE_CANNOT_DECLARE_STANDARD" | "STANDARD_FIELD_UNKNOWN" | "NO_SUCH_STANDARD" | "FORCE_TEXT_NOT_HELD" | "THROUGH_INVALID"
+ *    | "THROUGH_NO_SOURCE" | "THROUGH_AFTER_CHECK" | "STANDARD_NO_REASON" | "NO_SUCH_RECORD" | "VERSION_BASIS_INVALID"} Code */
+
+/** An answer's refusal code, or "ok". @param {unknown} r @returns {unknown} */
+const codeOf = (r) => (typeof r === "object" && r !== null && "ok" in r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
+/** @param {unknown} r @param {Code} code */
 const refusalRow = (r, code) => {
   assert.equal(codeOf(r), code, JSON.stringify(r).slice(0, 300));
   const row = STANDARDS_CHECKS[code];
-  assert.deepEqual([r.check, r.translation], [row.check, row.translation], code);
+  const o = typeof r === "object" && r !== null ? r : {};
+  assert.deepEqual(["check" in o ? o.check : undefined, "translation" in o ? o.translation : undefined], [row.check, row.translation], code);
 };
 const PAGE0 = { kind: "pdf-page", page: 0 };
 const HSO = "HSO 4/21 para 3";
+/** @template T @param {{readonly declare: (fields?: Fields) => T}} w @param {Fields} [extra] @returns {T} */
 const policy = (w, extra = {}) => w.declare({ cite: HSO, kind: "policy", issuer: "Harbour Master", ...extra });
 /* a source checked on 2026-09-01 (18:00Z, 15:00 in the profile's zone), with a receipt */
+/** @template T @param {{readonly passage: (name?: string, options?: PassageOptions) => T}} w @param {string} [name] @returns {T} */
 const checkedSource = (w, name = "portal") => w.passage(name, { address: `https://ex.org/${name}`, retrieved: "2026-09-01T18:00:00Z" });
+/** @template T @param {{readonly s: {readonly inForceThroughRecord: (args?: Fields) => T}}} w @param {unknown} standard @param {string} day
+ *  @param {{readonly capSha: string}} src @param {Fields} [extra] @returns {T} */
 const through = (w, standard, day, src, extra = {}) =>
   w.s.inForceThroughRecord({ standard, through: day, source: { captureSha: src.capSha, extent: PAGE0 }, reason: REASON,
                              author: V("bob"), viewer: V("bob"), ...extra });
 
 test("R38 version_basis reads each named capture's receipts through provenance.receiptsOfCapture (R60) and never every receipt, answering exactly as before", () => {
+  /** @type {unknown[]} */
   const asked = [];
   let everyRead = 0;
   const w = seeded({ provenance: (prov) => ({
-    receipts: (a) => { everyRead++; return prov.receipts(a); },
-    receiptsOfCapture: (a) => { asked.push(a.captureSha); return prov.receiptsOfCapture(a); },
+    receipts: /** @param {{addressNorm?: unknown}} a */ (a) => { everyRead++; return prov.receipts(a); },
+    receiptsOfCapture: /** @param {{captureSha?: unknown}} a */ (a) => { asked.push(a.captureSha); return prov.receiptsOfCapture(a); },
   }) });
   const v1 = w.passage("p-v1", { address: "https://ex.org/policy", retrieved: "2025-01-10T12:00:00Z" });
   const v2 = w.passage("p-v2", { address: "https://ex.org/policy", retrieved: "2025-03-20T12:00:00Z" });
@@ -38,7 +52,7 @@ test("R38 version_basis reads each named capture's receipts through provenance.r
   const old = policy(w, { text: [v1.contentId], period: { from: "2020-01-01", to: null } }).id;
   for (const captures of [[v1.capSha, elsewhere.capSha], [v2.capSha, v1.capSha]])
     refusalRow(policy(w, { text: [v2.contentId], supersedes: old, version_basis: { captures } }), "VERSION_BASIS_INVALID");
-  asked.length = 0;
+  asked.splice(0);
   const neu = policy(w, { text: [v2.contentId], supersedes: old, period: { from: null, to: null },
                           version_basis: { captures: [v1.capSha, v2.capSha] } });
   assert.equal(neu.ok, true, JSON.stringify(neu).slice(0, 300));
@@ -62,6 +76,7 @@ test("R50 inForceThroughRecord: refusals in order (MACHINE_CANNOT_DECLARE_STANDA
   w.st.sql.exec(`UPDATE bundles SET project=? WHERE bundle_id=?`, P, hidden.bundleId);
   w.st.sql.exec(`UPDATE content SET bundle_id=? WHERE content_id=?`, P, hidden.contentId);
   const before = w.snapshot();
+  /** @type {[Fields, Code][]} */
   const cases = [
     [{ author: MACHINE }, "MACHINE_CANNOT_DECLARE_STANDARD"],
     [{ author: "" }, "MACHINE_CANNOT_DECLARE_STANDARD"],
@@ -121,13 +136,14 @@ test("R50 inForceThroughRecord: refusals in order (MACHINE_CANNOT_DECLARE_STANDA
   assert.deepEqual(w.rows(`SELECT * FROM standard_in_force_through ORDER BY record_id`), rows, "withdrawn, never edited");
   /* the reads */
   const of = w.s.inForceThroughOf({ standard: s, viewer: V("carol") });
-  assert.deepEqual([of.records.map((r) => r.id), of.withdrawn.map((r) => r.id)], [[ok.record.id], [stated.record.id]]);
+  assert.deepEqual([of.records.map(/** @param {{readonly id: unknown}} r */ (r) => r.id), of.withdrawn.map(/** @param {{readonly id: unknown}} r */ (r) => r.id)], [[ok.record.id], [stated.record.id]]);
   assert.equal(of.withdrawn[0].withdrawn.by, V("carol"));
   assert.equal(codeOf(w.s.inForceThroughOf({ standard: s, viewer: "nobody" })), "NO_SUCH_STANDARD");
   assert.equal(codeOf(w.s.inForceThroughOf({ standard: "", viewer: V("carol") })), "STANDARD_NO_ID");
-  assert.deepEqual(w.s.standardRead({ id: s, viewer: V("carol") }).in_force_through.map((r) => r.id), [ok.record.id],
+  assert.deepEqual(w.s.standardRead({ id: s, viewer: V("carol") }).in_force_through.map(/** @param {{readonly id: unknown}} r */ (r) => r.id), [ok.record.id],
                    "R5 answers the standing records only");
   /* the ops route to the acts and the read */
+  /** @param {string} q @param {unknown} [body] */
   const ops = (q, body) => standardsOps(w.s, new URL(`https://x/?${q}`), body);
   assert.equal(ops(`viewer=${V("bob")}`, { standard: s, through: "2026-08-01", source: { captureSha: src.capSha, extent: PAGE0 },
                                             reason: REASON, author: V("bob") }).standardinforcethrough().ok, true);
@@ -136,7 +152,7 @@ test("R50 inForceThroughRecord: refusals in order (MACHINE_CANNOT_DECLARE_STANDA
   /* the tables are declared append-only and group-sighted, as R14 declares every table */
   for (const name of ["standard_in_force_through", "standard_in_force_through_withdrawals"]) {
     const t = STANDARDS_TABLES.find((x) => x.name === name);
-    assert.deepEqual([t.version_chain, t.sight, t.keys], [true, "group", ["standard_id"]], name);
+    assert.deepEqual([t?.version_chain, t?.sight, t?.keys], [true, "group", ["standard_id"]], name);
   }
 });
 
@@ -155,7 +171,7 @@ test("R50 R37 a record takes its standard's sight: a policy held at a hidden pro
   assert.equal(codeOf(w.s.inForceThroughOf({ standard: pol.id, viewer: V("carol") })), "NO_SUCH_STANDARD");
   assert.equal(w.s.inForceThroughOf({ standard: pol.id, viewer: V("alice") }).records.length, 1);
   assert.deepEqual(w.s.recordedBy({ captureSha: src.capSha, viewer: V("carol") }).items, [], "counted nowhere");
-  assert.deepEqual(w.s.recordedBy({ captureSha: src.capSha, viewer: V("alice") }).items.map((i) => i.kind), ["in_force_through"]);
+  assert.deepEqual(w.s.recordedBy({ captureSha: src.capSha, viewer: V("alice") }).items.map(/** @param {{readonly kind: unknown}} i */ (i) => i.kind), ["in_force_through"]);
   assert.equal(codeOf(w.s.inForceThroughWithdraw({ record: r.record.id, reason: REASON, author: V("carol"), viewer: V("carol") })),
                "NO_SUCH_RECORD");
 });
@@ -165,6 +181,7 @@ test("R51 R7 R43 a version with no stated end, known in force through a date, an
   const body = w.entity("Port Ellery Selectboard");
   const src = checkedSource(w);
   const s = w.declare({ issuer: body, period: { from: "2020-01-01", to: null } }).id;
+  /** @param {string} d @param {unknown} [id] */
   const at = (d, id = s) => w.s.inForceAt({ standard: id, date: d, viewer: V("carol") });
   assert.equal(at("2026-09-01").state, "undetermined", "before any record: a null end is not stated");
   const early = through(w, s, "2026-06-01", src);
@@ -185,6 +202,7 @@ test("R51 R7 R43 a version with no stated end, known in force through a date, an
   const alias = w.s.inForce(s, "2026-09-01");
   assert.deepEqual([alias.state, alias.why], [on.state, on.why]);
   /* R43: binds up to through where the answer rests on R20 */
+  /** @param {string} d */
   const b = (d) => w.s.bindsAt({ standard: s, body, date: d, viewer: V("carol") });
   assert.equal(b("2026-09-01").state, "binds");
   assert.equal(b("2026-09-02").state, "undetermined");
@@ -279,8 +297,8 @@ test("R49 recordedBy answers, in events R49's shape, every row of this module ci
   const r = w.s.recordedBy({ captureSha: X, viewer: V("carol") });
   assert.deepEqual(Object.keys(r).sort(), ["capture_sha", "items", "module", "ok", "truncated"]);
   assert.deepEqual([r.ok, r.module, r.capture_sha, r.truncated], [true, "standards", X, false]);
-  const page = JSON.parse(canonicalExtent(PAGE0));
-  const got = r.items.map((i) => `${i.record}|${i.kind}|${i.field}`).sort();
+  const page = JSON.parse(canonicalExtent(PAGE0) ?? "");
+  const got = r.items.map(/** @param {{readonly record: unknown, readonly kind: unknown, readonly field: unknown}} i */ (i) => `${i.record}|${i.kind}|${i.field}`).sort();
   const want = [
     ...["text", "portion", "requires", "copy_claimed", "force_source", "target.metric", "target.definition", "target.period",
         "current_through.basis", "period_basis.from"].map((x) => `${A.id}|standard|${x}`),
@@ -294,23 +312,24 @@ test("R49 recordedBy answers, in events R49's shape, every row of this module ci
                      "no item carries a standard's text");
     assert.deepEqual([i.module, i.extent, i.relation], ["standards", page, null]);
   }
-  const item = (record, field) => r.items.find((i) => i.record === record && i.field === field);
+  /** @param {unknown} record @param {string} field */
+  const item = (record, field) => r.items.find(/** @param {{readonly record: unknown, readonly field: unknown}} i */ (i) => i.record === record && i.field === field);
   assert.deepEqual([item(A.id, "text").by, item(A.id, "text").at, item(A.id, "text").withdrawn], [V("bob"), "2026-09-10T00:00:00Z", true],
                    "a superseded standard is marked withdrawn");
   assert.deepEqual([item(B.id, "text").by, item(B.id, "text").withdrawn], [V("carol"), false]);
   assert.deepEqual([item(f.force.id, "citation").withdrawn, item(ad.adoption.id, "citation").by], [true, V("carol")]);
   assert.equal(item(rec.record.id, "source").withdrawn, false);
   /* the order: canonical extent, then record, then field */
-  const order = r.items.map((i) => [canonicalExtent(i.extent), i.record, i.field]);
+  const order = r.items.map(/** @param {{readonly extent: unknown, readonly record: unknown, readonly field: unknown}} i */ (i) => [canonicalExtent(i.extent), i.record, i.field]);
   assert.deepEqual(order, [...order].sort((a, b) => (a.join("\u0000") < b.join("\u0000") ? -1 : 1)));
   /* a withdrawn record is marked */
   w.s.inForceThroughWithdraw({ record: rec.record.id, reason: REASON, author: V("bob") });
-  assert.equal(w.s.recordedBy({ captureSha: X, viewer: V("carol") }).items.find((i) => i.record === rec.record.id).withdrawn, true);
+  assert.equal(w.s.recordedBy({ captureSha: X, viewer: V("carol") }).items.find(/** @param {{readonly record: unknown}} i */ (i) => i.record === rec.record.id).withdrawn, true);
   /* with an extent: same, narrower and wider only, each with its relation */
-  assert.deepEqual([...new Set(w.s.recordedBy({ captureSha: X, extent: PAGE0, viewer: V("carol") }).items.map((i) => i.relation))], ["same"]);
+  assert.deepEqual([...new Set(w.s.recordedBy({ captureSha: X, extent: PAGE0, viewer: V("carol") }).items.map(/** @param {{readonly relation: unknown}} i */ (i) => i.relation))], ["same"]);
   const whole = w.s.recordedBy({ captureSha: X, extent: { kind: "document" }, viewer: V("carol") });
   assert.equal(whole.items.length, r.items.length);
-  assert.deepEqual([...new Set(whole.items.map((i) => i.relation))], ["narrower"]);
+  assert.deepEqual([...new Set(whole.items.map(/** @param {{readonly relation: unknown}} i */ (i) => i.relation))], ["narrower"]);
   assert.deepEqual(w.s.recordedBy({ captureSha: X, extent: { kind: "pdf-page", page: 2 }, viewer: V("carol") }).items, [], "disjoint");
   /* the limit, clamped to 1–500, truncated by reading one past */
   const two = w.s.recordedBy({ captureSha: X, limit: 2, viewer: V("carol") });
@@ -348,10 +367,10 @@ test("R49 version_basis cites each capture whole, as document, and a hidden capt
   const neu = policy(w, { text: [v2.contentId], supersedes: old, period: { from: null, to: null },
                           version_basis: { captures: [v1.capSha, v2.capSha] } });
   const of1 = w.s.recordedBy({ captureSha: v1.capSha, viewer: V("carol") }).items;
-  assert.deepEqual(of1.map((i) => [i.record, i.field, i.extent, i.withdrawn]),
+  assert.deepEqual(of1.map(/** @param {{readonly record: unknown, readonly field: unknown, readonly extent: unknown, readonly withdrawn: unknown}} i */ (i) => [i.record, i.field, i.extent, i.withdrawn]),
                    [[neu.id, "version_basis", { kind: "document" }, false],
-                    [old, "text", JSON.parse(canonicalExtent(PAGE0)), true]]);
-  assert.deepEqual(w.s.recordedBy({ captureSha: v1.capSha, extent: PAGE0, viewer: V("carol") }).items.map((i) => [i.field, i.relation]),
+                    [old, "text", JSON.parse(canonicalExtent(PAGE0) ?? ""), true]]);
+  assert.deepEqual(w.s.recordedBy({ captureSha: v1.capSha, extent: PAGE0, viewer: V("carol") }).items.map(/** @param {{readonly field: unknown, readonly relation: unknown}} i */ (i) => [i.field, i.relation]),
                    [["version_basis", "wider"], ["text", "same"]]);
   /* a capture filed only in a hidden project: its rows are answered to its owner and to no one else */
   const P = w.project("Private", "alice");
