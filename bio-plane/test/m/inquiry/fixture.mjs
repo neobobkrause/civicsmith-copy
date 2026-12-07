@@ -5,6 +5,7 @@
    test drives `inquiry` at its interface. */
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
+import assert from "node:assert/strict";
 import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { promotionOf } from "../../../src/promotion/index.mjs";
@@ -27,8 +28,9 @@ import { captureOf } from "../../../src/capture/index.mjs";
 /** @import { Content } from "../../../src/content/index.mjs" */
 /** @import { Extraction } from "../../../src/extraction/index.mjs" */
 /** @import { Entities } from "../../../src/entities/index.mjs" */
-/** @import { Connections } from "../../../src/connections/index.mjs" */
+/** @import { Connections, CaptureDep } from "../../../src/connections/index.mjs" */
 /** @import { Retrieval } from "../../../src/retrieval/index.mjs" */
+/** @import { LegRefusal, NoSuchBundle } from "../../../src/leg-earning/index.mjs" */
 /** @import { BiasService } from "../../../src/bias/index.mjs" */
 /** @import { Capture } from "../../../src/capture/index.mjs" */
 /** @import { Duties } from "../../../src/duties/index.mjs" */
@@ -36,6 +38,7 @@ import { captureOf } from "../../../src/capture/index.mjs";
 /** @import { InquiryCalculations } from "../../../src/inquiry/index.mjs" */
 /** @import { Inquiry, InquiryPromotion, InquiryDeps, PersonWarning, MigrationReplay } from "../../../src/inquiry/index.mjs" */
 
+/** One entry of a list an answer holds, read member by member. @typedef {{readonly [member: string]: unknown}} Entry */
 /** A value node:sqlite binds. @typedef {null | number | bigint | string | Uint8Array} SqlBinding */
 /** A value of the test's tables, none of which holds a blob. @typedef {null | number | bigint | string} ColumnValue */
 /** A row the stand-in's SQL answers, column to value. @typedef {{readonly [column: string]: ColumnValue}} Row */
@@ -102,7 +105,7 @@ import { captureOf } from "../../../src/capture/index.mjs";
  * @property {Retrieval} retrieval
  * @property {Inquiry} k
  * @property {{now: string}} clock
- * @property {Map<unknown, ColumnValue | undefined>} selections
+ * @property {Map<unknown, string>} selections
  * @property {RaisedCall[]} raisedCalls
  * @property {Set<unknown>} caseMembers
  * @property {{value: string}} groupRef
@@ -133,6 +136,21 @@ export const sha = (s) => createHash("sha256").update(typeof s === "string" ? Bu
 /** @template T @param {T | null | undefined} v @param {string} member the member the read names @returns {T} */
 export const present = (v, member) => {
   if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v} (reading '${member}')`);
+  return v;
+};
+/* A leg-earning read (the basis, the resting-on and earned-basis reads inquiry hands on) the test reads as answered: a
+   refusal (`ok` false) fails the test here, where every read of the answer's members would fail it anyway. */
+/** @template {{ ok: true }} T @param {T | LegRefusal | NoSuchBundle | (NoSuchBundle & { detail: string })} r @returns {T} */
+export const answered = (r) => { if (!r.ok) assert.fail(`refused: ${JSON.stringify(r).slice(0, 300)}`); return r; };
+/** A list only read. @param {unknown} v @returns {v is readonly unknown[]} */
+const isReadList = (v) => Array.isArray(v);
+/** An entry of a list an answer holds, read member by member. @param {unknown} v @returns {v is Entry} */
+const isEntry = (v) => typeof v === "object" && v !== null;
+/* A list of entries an answer holds (an offender, a leg, a dependent, a finding), as the test reads it member by member:
+   anything else fails here, where reading its entries' members would fail the test anyway. */
+/** @param {unknown} v @returns {readonly Entry[]} */
+export const entries = (v) => {
+  if (!isReadList(v) || !v.every(isEntry)) assert.fail(`not a list of entries: ${JSON.stringify(v)?.slice(0, 300)}`);
   return v;
 };
 /* A list field of a question's front matter (its `basis`, `references`, `state_history`, `division_apportionment`), as
@@ -228,20 +246,21 @@ export function world({ caseMembers = new Set(), published = null, group = "test
   extraction.joinPromotion(promotion);   /* a document's reading (and its text chain) lands through the promotion, R20 */
   const content = contentOf(host, { record, membership, provenance: prov, extraction, now: () => clock.now });
   content.migrate();
-  const capture = {};   /* connections' link projection is not driven here */
+  /* connections' link projection is not driven here, so the stand-in offers none of capture's reads */
+  const capture = /** @type {CaptureDep} a stand-in that is never asked */ ({});
   const entities = entitiesOf(host, { record, membership, provenance: prov, now: () => clock.now });
   entities.migrate();
   const connections = connectionsOf(host, { record, membership, promotion, content, extraction, capture, entities });
   connections.migrate();
   /* R20: the selection is retrieval's own, the real one (K4990); `select(name, members)` makes it through `selectionCreate` and
      the test keeps asking by `name`, which is mapped to the handle the real code minted */
-  /** @type {Map<unknown, ColumnValue | undefined>} */
+  /** @type {Map<unknown, string>} */
   const selections = new Map([]);
   const log = observationLogOf(host, { record, membership, provenance: prov, extraction });
   log.migrate();
   const real = retrievalOf(host, { record, membership, promotion, extraction, observation: observationOf(log, st.sql), now: () => Date.parse(clock.now) });
   const retrieval = new Proxy(real, { get: (t, p) => (p === "selectionResolve"
-    ? (/** @type {{[member: string]: unknown} | undefined} */ args) => t.selectionResolve({ ...args, handle: selections.get(args?.handle) ?? args?.handle })
+    ? (/** @type {{ handle?: string | null, viewer?: string | null, owner?: string | null, weight?: string } | undefined} */ args) => t.selectionResolve({ ...args, handle: selections.get(args?.handle) ?? args?.handle })
     : typeof t[p] === "function" ? t[p].bind(t) : t[p]) });
   retrieval.migrate();
   const bias = withBias ? biasOf(host, { record, membership, promotion, entities: null }) : null;
@@ -378,7 +397,10 @@ export function world({ caseMembers = new Set(), published = null, group = "test
                                                     : { owner: "o", viewer: "admin", q: "no-bundle-reads-this-words-7f3a" })
         .then((/** @type {unknown} */ r) => { made = r; });
       const row = st.sql.exec(`SELECT handle FROM selections WHERE owner='o' ORDER BY created DESC, rowid DESC LIMIT 1`)[0];
-      selections.set(name, present(row, "handle").handle);
+      const handle = present(row, "handle").handle;
+      /* the handle retrieval minted, a text column: anything else fails here, where asking by it would not find it */
+      if (typeof handle !== "string") throw new TypeError(`a selection's handle is not text: ${String(handle)}`);
+      selections.set(name, handle);
       /* a moved selection is asked of one with members: the first is there */
       const first = /** @type {string} */ (members[0]);
       if (moved) w.promote(first, `${w.text(first)}\nAfter the selection, a note.\n`);

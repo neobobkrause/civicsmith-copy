@@ -17,7 +17,7 @@
    Driven through the real promotion, record-core, connections and (for `leg:`) retrieval, as the fixture builds them. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, inquiryMd, V } from "./fixture.mjs";
+import { world, inquiryMd, V, answered } from "./fixture.mjs";
 import { checkInquiryEntry, deriveInquiryTitle, inquiryQuestionOf, INQUIRY_TABLES } from "../../../src/inquiry/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 /** @import { Inquiry, ActRefusal, RaisedDependent } from "../../../src/inquiry/index.mjs" */
@@ -155,13 +155,13 @@ test("R12 a legacy focus document's basis is projected as an inquiry's: its legs
   const b = w.k.basisFor(F);
   assert.equal(b.ok, true);
   assert.deepEqual(present(b.legs).map((/** @type {{ord: number, target_id: string, target_type: string, role: string}} */ l) => [l.ord, l.target_id, l.target_type, l.role]), [[0, A, "information", "supports"]]);
-  assert.deepEqual(present(w.k.restingOn(A).dependents).map((/** @type {Dependent} */ d) => [d.bundle_id, d.ord, d.status]), [[F, 0, "confirmed"]]);
+  assert.deepEqual(present(answered(w.k.restingOn(A)).dependents).map((/** @type {Dependent} */ d) => [d.bundle_id, d.ord, d.status]), [[F, 0, "confirmed"]]);
   /* negative control: the projection is re-derived from the legacy document's bytes, so a revision with no basis holds none */
   const noBasis = present(w.text(F)).replace("basis:\n  - target: INFO-2026-0001-a\n    role: supports\n", "");
   assert.notEqual(noBasis, w.text(F));
   assert.equal(w.promote(F, noBasis).ok, true);
-  assert.deepEqual(w.k.basisFor(F).legs, []);
-  assert.deepEqual(w.k.restingOn(A).dependents, []);
+  assert.deepEqual(answered(w.k.basisFor(F)).legs, []);
+  assert.deepEqual(answered(w.k.restingOn(A)).dependents, []);
 });
 
 test("R10 the title is derived from the question's first non-empty line, cut at a word under 120 characters with a visible ellipsis", () => {
@@ -295,7 +295,7 @@ function listenLikeReevaluation(w) {
   const calls = [];
   const r = w.k.onRaised("reevaluation", (/** @type {RaisedNotice} */ { target, cause, since }) => {
     calls.push({ target, cause, since });
-    return present(w.k.restingOn(target).dependents).map((/** @type {Dependent} */ d) => ({ bundle_id: d.bundle_id, ord: d.ord, status: d.status }));
+    return present(answered(w.k.restingOn(target)).dependents).map((/** @type {Dependent} */ d) => ({ bundle_id: d.bundle_id, ord: d.ord, status: d.status }));
   });
   assert.equal(r.ok, true);
   return calls;

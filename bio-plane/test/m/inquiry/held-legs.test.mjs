@@ -4,7 +4,7 @@
    it. The standard is the real `standards` module's, declared over the test profile. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, inquiryMd, V } from "./fixture.mjs";
+import { world, inquiryMd, V, answered } from "./fixture.mjs";
 import { occurrencesOf } from "../duties/fixtures.mjs";
 /** @import { World, Promoted, CheckFinding, Leg } from "./fixture.mjs" */
 /** @import { InquiryCalculations } from "../../../src/inquiry/index.mjs" */
@@ -31,7 +31,7 @@ test("R4 R11 a held standard is a leg target, listed in references[]; one the re
   const S = w.standard();
   const ok = leg(w, { target: S });
   assert.equal(ok.ok, true, JSON.stringify(ok).slice(0, 400));
-  assert.deepEqual(present(w.k.basisFor(Q).legs).map((l) => l.target_id), [S]);
+  assert.deepEqual(present(answered(w.k.basisFor(Q)).legs).map((l) => l.target_id), [S]);
   const w2 = setup();
   const absent = leg(w2, { target: "STD-2026-0099-none" });
   assert.deepEqual([absent.reason, codes(absent)], ["BASIS_REFUSED", ["NO_SUCH_STANDARD"]]);
@@ -80,7 +80,7 @@ test("R11 T34-29 a held, visible, accepted calculation is a leg (either id form 
   const w = calcWorld({ [CALC]: { held: true, visible: true, accepted: true }, [CALC2]: { held: true, visible: true, accepted: true } }, asked);
   const r = w.promote(Q, inquiryMd(Q, { legs: [{ target: CALC }, { target: CALC2 }], refs: [] }), null, { author: V("alice") });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
-  assert.deepEqual(present(w.k.basisFor(Q).legs).map((l) => l.target_id), [CALC, CALC2]);
+  assert.deepEqual(present(answered(w.k.basisFor(Q)).legs).map((l) => l.target_id), [CALC, CALC2]);
   assert.deepEqual(asked.map((a) => [a.calcId, a.viewer]), [[CALC, V("alice")], [CALC2, V("alice")]]);
 });
 
@@ -155,5 +155,5 @@ test("R11 an occurrence leg whose duty duties does not hold, or which the duty d
   const w2 = world({ duties: occDuties }); w2.member("alice");
   const ok = w2.promote(Q, inquiryMd(Q, { legs: [{ target: `occurrence:${DUTY}/${KEY}` }], refs: [] }), null, { author: V("alice") });
   assert.equal(ok.ok, true, JSON.stringify(ok).slice(0, 300));
-  assert.deepEqual(present(w2.k.basisFor(Q).legs).map((l) => l.target_id), [`occurrence:${DUTY}/${KEY}`]);
+  assert.deepEqual(present(answered(w2.k.basisFor(Q)).legs).map((l) => l.target_id), [`occurrence:${DUTY}/${KEY}`]);
 });

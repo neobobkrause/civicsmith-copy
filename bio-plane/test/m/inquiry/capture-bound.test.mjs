@@ -9,7 +9,7 @@
    (K617, K1505); what stays is this module's own share. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, V, inquiryMd, present } from "./fixture.mjs";
+import { world, V, inquiryMd, present, answered } from "./fixture.mjs";
 import { legCapped } from "../../../src/inquiry/index.mjs";
 import { EARNED_CAPTURE_CEILING, BASIS_GRADES } from "../../../src/record-grammar/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
@@ -111,7 +111,7 @@ test("R6 R32 an unmeasured transcription: any letter refused for claiming, never
   assert.match(repairs(r), /have the transcription measured/);
   const none = legOn(w, UNMEAS, undefined);
   assert.equal(none.ok, true, JSON.stringify(none).slice(0, 400));
-  const legs = present(w.k.basisFor(none.bundleId).legs, "map");
+  const legs = present(answered(w.k.basisFor(none.bundleId)).legs, "map");
   assert.deepEqual(legs.map((/** @type {{readonly target_id?: unknown, readonly grade?: unknown}} */ l) => [l.target_id, l.grade]), [[UNMEAS, null]], "the leg is named, ungraded, and inert");
 });
 

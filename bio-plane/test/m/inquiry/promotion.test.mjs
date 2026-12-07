@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { world, inquiryMd, sha, storage } from "./fixture.mjs";
+import { world, inquiryMd, sha, storage, answered } from "./fixture.mjs";
 import { INQUIRY_TABLES, inquiryOwns, Inquiry } from "../../../src/inquiry/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 /** @import { Promoted } from "./fixture.mjs" */
@@ -153,8 +153,8 @@ test("R12 projection: a creation admitted as a migration replay records its capt
 test("R34 a leg that cuts against travels the projection like a supporting one", () => {
   const w = world(); w.doc(A);
   w.inquiry("INQ-2026-0001-q", { legs: [{ target: A, role: "cuts_against" }] });
-  assert.equal(found(found(w.k.basisFor("INQ-2026-0001-q").legs)[0]).role, "cuts_against");
-  assert.equal(found(found(w.k.restingOn(A).dependents)[0]).role, "cuts_against");
+  assert.equal(found(found(answered(w.k.basisFor("INQ-2026-0001-q")).legs)[0]).role, "cuts_against");
+  assert.equal(found(found(answered(w.k.restingOn(A)).dependents)[0]).role, "cuts_against");
 });
 
 test("R36 the module's tables carry bundle_id and are declared to record-core's purge, which clears them per bundle", () => {

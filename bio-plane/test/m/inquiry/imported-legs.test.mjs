@@ -7,7 +7,7 @@
    (K617, K1505); what stays is this module's own share. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, V, inquiryMd, present, listIn } from "./fixture.mjs";
+import { world, V, inquiryMd, present, listIn, answered } from "./fixture.mjs";
 /** @import { Leg, Ref, Promoted } from "./fixture.mjs" */
 /** One entry of a list an answer holds (a leg, a dependent), read member by member. @typedef {{readonly [member: string]: unknown}} Entry */
 
@@ -72,8 +72,8 @@ test("R12 a leg on an imported finding reference is projected as spelled with no
   assert.deepEqual({ ...rows[1] }, { ord: 1, target_id: IMP, target_type: "", role: "supports", content_id: null });
   assert.ok(!(r.content || []).some((c) => c.ord === 1), "no content row is listed as named, carried or minted for it");
   assert.equal(present(w.row(`SELECT inquiry_basis_count AS n FROM inquiry_bundle_facts WHERE bundle_id=?`, P), "n").n, 2, "the leg count counts it");
-  assert.deepEqual(present(w.k.basisFor(P).legs, "map").map((/** @type {Entry} */ l) => l.target_id), [A, IMP]);
-  assert.deepEqual(present(w.k.restingOn(IMP).dependents, "map").map((/** @type {Entry} */ d) => [d.bundle_id, d.ord, d.status]), [[P, 1, "confirmed"]]);
+  assert.deepEqual(present(answered(w.k.basisFor(P)).legs, "map").map((/** @type {Entry} */ l) => l.target_id), [A, IMP]);
+  assert.deepEqual(present(answered(w.k.restingOn(IMP)).dependents, "map").map((/** @type {Entry} */ d) => [d.bundle_id, d.ord, d.status]), [[P, 1, "confirmed"]]);
   const live = w.k.restsOnLive(IMP);
   assert.deepEqual(live.confirmed.map((/** @type {Entry} */ l) => [l.bundle_id, l.ord]), [[P, 1]]);
   assert.deepEqual([live.frozen, live.severed], [[], []]);
@@ -86,7 +86,7 @@ test("R12 a leg on an imported finding reference is projected as spelled with no
   assert.equal(w.k.cyclePath(P, [IMP]), null);
   /* dropped from the document, dropped from the projection */
   assert.equal(w.promote(P, inquiryMd(P, { legs: [{ target: A }] })).ok, true);
-  assert.deepEqual(present(w.k.restingOn(IMP).dependents, "map").map((/** @type {Entry} */ d) => d.bundle_id), [Q]);
+  assert.deepEqual(present(answered(w.k.restingOn(IMP)).dependents, "map").map((/** @type {Entry} */ d) => d.bundle_id), [Q]);
 });
 
 test("R24 R4 a division carries a leg on an imported finding reference verbatim, and writes no references[] entry for it", () => {

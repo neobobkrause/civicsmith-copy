@@ -15,11 +15,11 @@
    (K617, K1505); what stays is this module's own share. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, inquiryMd, V } from "./fixture.mjs";
+import { world, inquiryMd, V, answered, listIn } from "./fixture.mjs";
 import { checkInquiryBasis, checkInquiryEntry } from "../../../src/inquiry/index.mjs";
 import { EARNED_CAPTURE_CEILING, TESTIMONY_GRADE, BASIS_GRADES } from "../../../src/record-grammar/index.mjs";
 /** @import { Finding, FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
-/** @import { Promoted, World, WorldOptions } from "./fixture.mjs" */
+/** @import { Promoted, World, WorldOptions, Entry } from "./fixture.mjs" */
 
 /** A leg as `legDoc` writes it. @typedef {{target: string, role?: string, grade?: string, axis?: string, source?: string, author?: string, date?: string, edition?: number}} TestLeg */
 /** What a leg on a published case adds to its target. @typedef {{role?: string, grade?: string, axis?: string, source?: string, author?: string, date?: string, edition?: number}} LegFields */
@@ -117,7 +117,7 @@ test("R4 R6 a leg on the observation at testimony D (source testimony) is accept
     { target: OBS, grade: "D", axis: "testimony", source: "testimony" },
     { target: OBS2, grade: "D", axis: "testimony", source: "testimony" }]), null);
   assert.equal(two.ok, true, JSON.stringify(two).slice(0, 400));
-  assert.deepEqual(found(w.k.basisFor("INQ-2026-5302-two").legs).map((l) => [l.target_id ?? l.target, l.grade]),
+  assert.deepEqual(found(answered(w.k.basisFor("INQ-2026-5302-two")).legs).map((/** @type {Entry} */ l) => [l.target_id ?? l.target, l.grade]),
                    [[OBS, "D"], [OBS2, "D"]]);
 });
 
@@ -271,7 +271,7 @@ test("R7 an inheritance read against the published record: a correct inherited l
   /** @param {string} id @param {object | null} pub */
   const read = async (id, pub) => {
     const fm = found(w.fm(id));
-    const earned = w.k.earnedForDoc(fm, fm.basis || []);
+    const earned = w.k.earnedForDoc(fm, listIn(fm, "basis") || []);
     const entry = (await checkInquiryEntry(w.text(id), { publishedRegistry: pub, earnedRegistry: earned }))
       .filter((x) => x.check === "C-2.8" || x.check === "C-21.2");
     const basis = errs((f) => checkInquiryBasis(fm, f, pub, earned));

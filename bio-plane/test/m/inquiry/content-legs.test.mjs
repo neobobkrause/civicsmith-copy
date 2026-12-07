@@ -16,7 +16,7 @@
    (K617, K1505); what stays is this module's own share. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, inquiryMd, infoMd, provDoc, sha, V, present, listIn } from "./fixture.mjs";
+import { world, inquiryMd, infoMd, provDoc, sha, V, present, listIn, answered } from "./fixture.mjs";
 import { CONTENT_EXTENT_CHECKS, contentIdFor } from "../../../src/content/index.mjs";
 import { EARNED_CAPTURE_CEILING } from "../../../src/record-grammar/index.mjs";
 import { LEG_BACKFILL_MAX } from "../../../src/inquiry/index.mjs";
@@ -26,9 +26,12 @@ import { LEG_BACKFILL_MAX } from "../../../src/inquiry/index.mjs";
 /** @import { Content } from "../../../src/content/index.mjs" */
 /** @import { Chain } from "../../../src/textchain.mjs" */
 /** The parts of the fixture's world these helpers use. @typedef {{record: RecordCore, promotion: {promote: (pkg: unknown) => PromoteAnswer}, content: Content}} World */
-/** A leg as these tests write it: its target, role, and its own fields as front-matter scalars. @typedef {{target: string, role?: string, f?: {[field: string]: string | number}}} TestLeg */
+/** A leg as these tests write it: its target, role, and its own fields as front-matter scalars. @typedef {{target: string, role?: string, f?: {[field: string]: string | number | null}}} TestLeg */
 /** A capture a revision holds: its path, its text, and the chain of its reading (absent: no reading). @typedef {{path: string, text: string, chain?: unknown}} HeldCapture */
 /** One entry of a list an answer holds (a leg), read member by member. @typedef {{readonly [member: string]: unknown}} Entry */
+/** A leg's version as the test reads it: its state, and its other members one by one. @typedef {{readonly state: string, readonly [member: string]: unknown}} VersionRead */
+/** A value the test reads as text: a string, or the test fails here. @param {unknown} v @returns {string} */
+const str = (v) => { if (typeof v !== "string") assert.fail(`not a string: ${typeof v}`); return v; };
 /** The first leg content a promotion's answer reports. @param {Promoted} r */
 const firstContent = (r) => present(present(r.content, "0")[0], "content_id");
 
@@ -284,8 +287,9 @@ test("R12 a pinned leg keeps capture A after a preferred later B, fresh and re-p
   w.inquiry(Q2, { legs: [{ target: DOC }] });
   /** @param {string} id */
   const eb = (id) => w.k.earnedBasis({ id, viewer: "admin" });
-  /** @param {string} id @param {string} target */
-  const legAt = (id, target) => { const l = present(eb(id).legs.find((/** @type {Entry} */ x) => x.target === target), "content_id");
+  /** @param {string} id @param {string} target
+   *  @returns {{ cid: string | null, capture: unknown, version: VersionRead | null, null_case: string | null }} */
+  const legAt = (id, target) => { const l = present(answered(eb(id)).legs.find((/** @type {Entry} */ x) => x.target === target), "content_id");
     return { cid: l.content_id ?? null, capture: l.content_id ? capOf(w, l.content_id) : null, version: l.version ?? null, null_case: l.null_case ?? null }; };
   const c1 = legAt(Q1, DOC);
   assert.equal(c1.capture, A);
@@ -318,9 +322,10 @@ test("R12 a pinned leg keeps capture A after a preferred later B, fresh and re-p
   const c2b = legAt(Q2, DOC);
   assert.equal(c2b.capture, A);
   assert.deepEqual(listIn(w.fm(Q2), "basis").map((l) => l.extent_capture ?? null), [null]);
-  assert.deepEqual([c2b.version.state, c2b.version.resolved_capture, c2b.version.captures_held, "capture" in c2b.version],
+  const v2b = present(c2b.version, "state");
+  assert.deepEqual([v2b.state, v2b.resolved_capture, v2b.captures_held, "capture" in v2b],
                    ["undetermined", A, 2, false]);
-  assert.match(c2b.version.detail, /undetermined/);
+  assert.match(str(v2b.detail), /undetermined/);
   assert.deepEqual(legAt(Q1, DOC).version, { state: "pinned", by: "extent_capture", capture: A }, "two held, still pinned");
 
   /* a leg naming a content id is pinned by it; a leg onto a question carries no version, its null case says why */
