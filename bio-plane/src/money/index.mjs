@@ -210,27 +210,6 @@ export { MONEY_SCHEMA, MONEY_TABLES, MONEY_KINDS, PHASES, STAGES, BASES, PRECISI
 /** The owner's read's arguments: a read's, and the host whose instance answers. @typedef {NeighboursIn & { host?: Ctx | null }} OwnerArgs */
 /** What a store gate of this module finds against a row (R20; record-core R78). @typedef {{ code: string, detail: string }} GateFinding */
 /** A fact of an open or stopped ingest, answered partial (R31). @typedef {{ partial: true, ingest: string, partial_says: string }} Partial */
-/** R11: what `reconcile` answers when both facts are read. @typedef {{ partial?: boolean, ingests?: string[], ok: boolean, a: string,
- *    b: string, consistent: boolean, amounts: string, differs: { dimension: string, a: DiffValue, b: DiffValue }[], says: string }} Reconciled */
-/** R25: one end of a trail row, stated by the source with its grade, or not stated. @typedef {{ stated: false, says: string }
- *    | { stated: true, party: PartyRead, grade: SqlValue | undefined }} TrailEnd */
-/** R25: when the money moved, read from the events the fact concerns (their parts are `events`', unconverted).
- *  @typedef {{ events?: unknown[], event?: unknown, state: string, why: string }
- *    | { event?: unknown, state: string, phase: string, when: unknown }
- *    | { when: unknown, event: unknown, attestation: { attestation_id?: unknown } | null, state: string }} Moved */
-/** R25: an adjustment answered beside a trail row, never netted. @typedef {{ partial?: true, ingest?: string, partial_says?: string,
- *    fact_id: string, sign: string, amount: string | { low: string | null, high: string | null }, as_read: string, phase: string,
- *    withdrawn: boolean }} TrailAdjustment */
-/** R25: a trail set's row beside one included fact or open proposal. @typedef {{ partial?: true, ingest?: string, partial_says?: string,
- *    from: TrailEnd, to: TrailEnd, moved: Moved, compared?: { fact_id: string, reconcile: Refusal | NoSuchFact | Reconciled }[],
- *    budget_only?: boolean, adjustments: TrailAdjustment[], adjustments_says?: string, withdrawn?: boolean, gaps: string[] }} TrailRow */
-/** R13, R25: an open proposal as `readSet` answers it. @typedef {{ proposal_id: number, fact_id: string, method: string,
- *    by: string | null, at: string, label: string, trail?: TrailRow | undefined }} SetProposal */
-/** R12, R13, R25: what `readSet` answers: a refusal, an absent set, or the set with its inclusions (each with its trail
- *  row in a trail set), exclusions and open proposals. @typedef {Refusal | { ok: boolean, found: boolean, set_id: string }
- *    | { ok: boolean, found: boolean, set: { set_id: string, purpose: string, label: string, concerns: string | null,
- *    by: string | null, at: string }, inclusions: (SetEntry & { trail?: TrailRow | undefined })[], exclusions: SetEntry[],
- *    proposals: SetProposal[] }} SetRead */
 
 /* R9: the bound of a list read. */
 export const LIST_LIMIT_DEFAULT = 100;
@@ -1437,7 +1416,7 @@ export class Money {
     return { ok: true, set_id: setId, fact_id: fact.fact_id, proposal_id: this.#latestProposal().id,
              says: word("money.says.held_apart_proposal") };
   }
-  /** @param {{ setId?: unknown, viewer?: unknown, at?: unknown }} [args] @returns {SetRead} */
+  /** @param {{ setId?: unknown, viewer?: unknown, at?: unknown }} [args] */
   readSet({ setId, viewer, at } = {}) {
     if (!filled(setId)) return refusal("NO_SET", localize("money.index.a_money_set_is_read", "a money set is read by its id (MSR-...)"));
     const set = this.#setOne(`SELECT * FROM money_sets WHERE set_id=?`, setId);
