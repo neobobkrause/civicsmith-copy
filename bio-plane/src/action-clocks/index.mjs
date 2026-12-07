@@ -81,6 +81,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { LocalFacts, ViewAnswer } from "../local-facts/index.mjs" */
 /** @import { Steps, StepsHost, ByWhen, HeldWaitOn, WaitOn, Promotion } from "../steps/index.mjs" */
 /** @import { Actions } from "../actions/index.mjs" */
+/** @import { RuleTrace } from "../civil-time/kinds.mjs" */
 /** @import { Duties, DutiesHost } from "../duties/index.mjs" */
 /** @import { FrontMap, FrontValue } from "../record-grammar/frontmatter.mjs" */
 /** @import { View, Deadline } from "../../../jurisdictions/types.mjs" */
@@ -328,6 +329,9 @@ export const CLOSED_ACTION_STATES = Object.freeze(["resolved", "abandoned"]);
  *  @typedef {{proposed_by: string, rule: string, date: string | null, basis: string, entry_json: string, why: string | null, proposed_at: string, trace_json: string | null}} ProposalRow */
 /** R2, R13: the JSON this module stores in its own table (a proposal's entry, and the trace R2 kept), read back.
  *  @typedef {{readonly [field: string]: JsonValue | undefined}} StoredJson */
+/** R13: what clockAdopt reads of the count a standing proposal keeps (this module's own stored JSON, as R2 wrote it).
+ *  @typedef {{readonly trace?: RuleTrace | null, readonly start?: string | null, readonly trace_line?: string | null,
+ *    readonly due?: JsonValue | null}} KeptCount */
 /** R11: an action as the paths it reads answer it. @typedef {{action: string, project: string | null, created_by: string | null}} CalendarFactAction */
 /** R11: the `local-facts` paths a live deadline reads, each with the actions that read it.
  *  @typedef {{ok: true, as_of: string, paths: {path: string, actions: CalendarFactAction[]}[], actions_limit: number, truncated: boolean}} CalendarFactsAnswer */
@@ -688,7 +692,7 @@ export class ActionClocks {
     /** @type {View | null | undefined} */
     let view;
     /** @type {Map<string, string | null>} */
-    const zones = new Map();
+    const zones = new Map(/** @type {Array<[string, string | null]>} */ ([]));
     /** @param {string} id @param {FrontMap} fm @returns {string | null | undefined} */
     const zoneOf = (id, fm) => {
       if (view === undefined) view = this.#view();
@@ -731,9 +735,9 @@ export class ActionClocks {
     const gate = viewerPredicate(viewer);
     const closed = CLOSED_ACTION_STATES.map(() => "?").join(",");
     /** @type {Map<string, {project: string | null, created_by: string | null} & VenueAnswer>} */
-    const who = new Map();
+    const who = new Map(/** @type {Array<[string, {project: string | null, created_by: string | null} & VenueAnswer]>} */ ([]));
     /** @type {Map<string, Judged>} */
-    const judged = new Map();
+    const judged = new Map(/** @type {Array<[string, Judged]>} */ ([]));
     const instant = stampInstant("second", this.#nowMs(now));
     let undetermined = 0;
     const page = this.#entryPage({
@@ -786,9 +790,9 @@ export class ActionClocks {
     const gate = viewerPredicate(viewer);
     const closed = CLOSED_ACTION_STATES.map(() => "?").join(",");
     /** @type {Map<string, {project: string | null, created_by: string | null}>} */
-    const who = new Map();
+    const who = new Map(/** @type {Array<[string, {project: string | null, created_by: string | null}]>} */ ([]));
     /** @type {Map<string, Judged>} */
-    const judged = new Map();
+    const judged = new Map(/** @type {Array<[string, Judged]>} */ ([]));
     const page = this.#entryPage({
       after, max, actionsMax: OUR_DEADLINES_ACTIONS_MAX,
       candidates: (seekId, n) => /** @type {IdRow[]} the rows this module's own statement selects */ (this.#rows(`SELECT b.bundle_id FROM bundles b
@@ -852,7 +856,7 @@ export class ActionClocks {
   #tiesOf(step, waits, viewer) {
     const st = this.steps;
     /** @type {Map<string, string>} */
-    const out = new Map();
+    const out = new Map(/** @type {Array<[string, string]>} */ ([]));
     if (st && typeof st.productsOf === "function") {
       let p = null;
       try { p = st.productsOf({ step, viewer }); } catch { p = null; }
@@ -936,7 +940,7 @@ export class ActionClocks {
     const st = this.steps;
     if (!st || !e || !isDay(e.date)) return [];
     /** @type {Set<string>} */
-    const ids = new Set();
+    const ids = new Set(/** @type {Array<string>} */ ([]));
     try { const r = st.stepsOf({ record: id, viewer }); for (const x of (r && "steps" in r && r.steps) || []) if (x && x.step) ids.add(x.step); } catch { /* none */ }
     try {
       for (const x of (st.stepsWaitingOn({ kind: fm.action_kind, id }) || {}).steps || []) if (x && x.step) ids.add(x.step);
@@ -1114,11 +1118,11 @@ export class ActionClocks {
     const calendarKinds = new Set(deadlines.filter(readsOfficeCalendar).map((d) => d.applies_to));
     /* N689: each kind's named closure lists, read by a rule's count or roll or by its observed practice. */
     /** @type {Map<unknown, Set<string>>} */
-    const listsOf = new Map();
+    const listsOf = new Map(/** @type {Array<[unknown, Set<string>]>} */ ([]));
     for (const d of deadlines)
       for (const l of closureListsRead(d)) {
         let set = listsOf.get(d.applies_to);
-        if (!set) { set = new Set(); listsOf.set(d.applies_to, set); }
+        if (!set) { set = new Set(/** @type {Array<string>} */ ([])); listsOf.set(d.applies_to, set); }
         set.add(l);
       }
     const gate = viewerPredicate(viewer);
@@ -1127,7 +1131,7 @@ export class ActionClocks {
       WHERE b.object_type='action' AND b.current_state NOT IN (${closed}) AND (${gate.sql}) ORDER BY b.bundle_id LIMIT ?`,
       ...CLOSED_ACTION_STATES, ...gate.args, CALENDAR_FACTS_ACTIONS_MAX + 1)) : [];
     /** @type {Map<string, CalendarFactAction[]>} */
-    const read = new Map();
+    const read = new Map(/** @type {Array<[string, CalendarFactAction[]]>} */ ([]));
     /** @param {unknown} path @param {CalendarFactAction} a */
     const add = (path, a) => {
       if (typeof path !== "string" || !path) return;
@@ -1268,7 +1272,7 @@ export class ActionClocks {
        has reached (UTC+14), each row then judged on its own action's day; an action with no zone held is not due. */
     const bound = new Date(this.#nowMs(nowMs) + 14 * 3600000).toISOString().slice(0, 10);
     /** @type {Map<string, Judged>} */
-    const judged = new Map();
+    const judged = new Map(/** @type {Array<[string, Judged]>} */ ([]));
     /** @param {string} id @returns {Judged} */
     const judgedOf = (id) => { let j = judged.get(id); if (!j) { j = this.#judged(fmOf(id), view, nowMs); judged.set(id, j); } return j; };
     const max = clampLimit(limit, REMINDERS_DUE_MAX, REMINDERS_DUE_MAX);
@@ -1282,7 +1286,7 @@ export class ActionClocks {
                         args: [at[1], at[1], Number(at[2]), Number(at[2]), at[3], at[3], at[4]] }
       : from ? { sql: "AND r.bundle_id > ?", args: [from] } : { sql: "", args: [] };
     /** @type {Map<string, FrontMap>} */
-    const docs = new Map();
+    const docs = new Map(/** @type {Array<[string, FrontMap]>} */ ([]));
     /** @param {string} id @returns {FrontMap} */
     const fmOf = (id) => { let d = docs.get(id); if (!d) { d = this.#heldFm(id) || {}; docs.set(id, d); } return d; };
     /** @type {ReminderDueItem[]} */
@@ -1402,9 +1406,9 @@ export class ActionClocks {
     /** @type {StoredJson} */
     let entry = {};
     try { entry = /** @type {StoredJson} this module's own stored JSON */ (JSON.parse(p.entry_json) || {}); } catch { entry = {}; }
-    /** @type {StoredJson} */
+    /** @type {KeptCount} */
     let kept = {};
-    try { kept = /** @type {StoredJson} this module's own stored JSON */ (JSON.parse(p.trace_json || "{}") || {}); } catch { kept = {}; }
+    try { kept = /** @type {KeptCount} this module's own stored JSON */ (JSON.parse(p.trace_json || "{}") || {}); } catch { kept = {}; }
     /** @type {{[field: string]: string}} */
     const amend = {};
     if (date !== null && date !== undefined && date !== "") {
@@ -1689,20 +1693,20 @@ export class ActionClocks {
         const ref = { action: r.bundle_id, ord: i, date: e.date };
         if (!isGroupOwn(e)) {
           if (!kind && owedOf(e) === "undetermined")
-            notCounted.push({ ...ref, why: word("action-clocks.why.entry_names_basis") });
+            notCounted.push({ action: ref.action, ord: ref.ord, date: ref.date, why: word("action-clocks.why.entry_names_basis") });
           return;
         }
         if (e.status === "met") {
           const m = this.#metDay(r.bundle_id, i, e, zone);
-          if (!m) { notCounted.push({ ...ref, kind, why: word("action-clocks.why.met_day_met") }); return; }
+          if (!m) { notCounted.push({ action: ref.action, ord: ref.ord, date: ref.date, kind, why: word("action-clocks.why.met_day_met") }); return; }
           const sp = span({ value: e.date, precision: "day", zone: zone || "UTC" }, { value: m.day, precision: "day", zone: zone || "UTC" }, { unit: "days" });
           const late = sp && "min" in sp && Number.isInteger(sp.min) && sp.min === sp.max ? sp.min : null;
-          if (late === null) { notCounted.push({ ...ref, kind, why: word("action-clocks.why.span_date_day") }); return; }
+          if (late === null) { notCounted.push({ action: ref.action, ord: ref.ord, date: ref.date, kind, why: word("action-clocks.why.span_date_day") }); return; }
           table.push({ action: r.bundle_id, ord: i, date: e.date, kind, state: late > 0 ? "late" : "on_time", days_late: late > 0 ? late : 0, met_on: m.day, met_from: m.from });
           return;
         }
         if (e.status === "pending" || e.status === "overdue") {
-          if (today === null) { notCounted.push({ ...ref, kind, why: word("action-clocks.why.action_zone_held") }); return; }
+          if (today === null) { notCounted.push({ action: ref.action, ord: ref.ord, date: ref.date, kind, why: word("action-clocks.why.action_zone_held") }); return; }
           table.push({ action: r.bundle_id, ord: i, kind, state: e.date < today ? "pending_past" : "not_yet_due", days_late: null });
           return;
         }
@@ -1723,7 +1727,7 @@ export class ActionClocks {
     const zero = { value: "0", sign: "+", precision: "exact" };
     /** @param {string} name */
     const out = (name) => {
-      if (!ev || !Array.isArray(ev.trace)) return zero;
+      if (!ev || !("trace" in ev) || !Array.isArray(ev.trace)) return zero;
       const st = ev.trace.find((x) => x.step === name);
       return st && st.output ? st.output : zero;
     };
@@ -1735,7 +1739,7 @@ export class ActionClocks {
              pending_past: fact("pending_past"), denominator: fact("denominator"),
              entries: table.map((x) => ({ action: x.action, ord: x.ord, kind: x.kind, state: x.state, ...(x.days_late ? { days_late: x.days_late } : {}) })),
              not_counted: notCounted, actions_limit: LATENESS_ACTIONS_MAX, truncated: rows.length > LATENESS_ACTIONS_MAX,
-             method: ev ? { recipe, trace: ev.trace } : { recipe, trace: [] },
+             method: ev ? { recipe, trace: "trace" in ev ? ev.trace : undefined } : { recipe, trace: [] },
              says: word("action-clocks.says.index_group_deadlines") };
   }
 }
