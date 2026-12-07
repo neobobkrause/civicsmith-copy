@@ -25,7 +25,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** What these tests' helpers use of the world.
  *  @typedef {{promote: (id: string, text: string, type?: string) => PromoteAnswer,
  *    prepare: (caseId: string, edition: number, opts?: CaseDocOptions) => unknown,
- *    signCase: (caseId: string, edition: number, options?: {project?: string, roster?: RosterRow[], signer?: string}) => {readonly ok: unknown}}} W */
+ *    signCase: (caseId: string, edition: number, options?: {project?: string, roster?: RosterRow[], signer?: string | null}) => {readonly ok: unknown}}} W */
 /** A member of a criteria row (a JSON record), else undefined. @param {JsonValue | undefined} v @param {string} key @returns {JsonValue | undefined} */
 const get = (v, key) => (v !== null && typeof v === "object" && !Array.isArray(v) ? v[key] : undefined);
 /** The `i`th of `xs`; the test fails where there is none. @template T @param {readonly T[]} xs @param {number} i @returns {T} */

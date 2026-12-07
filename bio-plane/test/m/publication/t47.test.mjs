@@ -30,7 +30,13 @@ const entitiesOf = () => ({ readEntity: (/** @type {{entityId: unknown}} */ { en
 
 /* A case edition signed at NOW whose document states a timeline and whose one member targets a standard. */
 function signed() {
-  const w = world({ standards: standardsOf(), entities: entitiesOf() });
+  /* Left unstated under ARCH's decision "A conversion leaves unstated what a provider cannot yet take": standards and entities state
+     classes, which a stand-in cannot be; waits on standards and entities. */
+  /** @type {any} */
+  const standardsStandIn = standardsOf();
+  /** @type {any} */
+  const entitiesStandIn = entitiesOf();
+  const w = world({ standards: standardsStandIn, entities: entitiesStandIn });
   w.member("olive");
   const proj = w.project("Parks", "olive");
   const id = "INFO-2026-0101-first";

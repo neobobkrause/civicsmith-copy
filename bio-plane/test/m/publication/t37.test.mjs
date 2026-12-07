@@ -14,8 +14,6 @@ import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 /** @import { FixtureRow, FixtureStorage, CaseDocOptions, RosterRow } from "./fixture.mjs" */
 /** @import { Publication } from "../../../src/publication/index.mjs" */
 /** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
-/** @import { Standards } from "../../../src/standards/index.mjs" */
-/** @import { Entities } from "../../../src/entities/index.mjs" */
 /** @param {FixtureRow | null} row @returns {FixtureRow} the row; a TypeError where none was read */
 const got = (row) => { if (row === null) throw new TypeError("no row was read"); return row; };
 /** @param {object} r @returns {unknown} its reason */
@@ -75,10 +73,13 @@ const material = (sha, included) => ({ ref: `INFO-2026-0001-minutes`, kind: "doc
 
 function base() {
   const standards = standardsOf();
-  /* The stand-ins are handed where standards and entities state classes, which a stand-in cannot be (R16: a cast, a place
-     until those providers take a stand-in's shape). */
-  const w = world({ standards: /** @type {Standards} */ (/** @type {unknown} */ (standards)),
-                    entities: /** @type {Entities} */ (/** @type {unknown} */ (entitiesOf())) });
+  /* Left unstated under ARCH's decision "A conversion leaves unstated what a provider cannot yet take": standards and entities state
+     classes, which a stand-in cannot be; waits on standards and entities. */
+  /** @type {any} */
+  const standardsStandIn = standards;
+  /** @type {any} */
+  const entitiesStandIn = entitiesOf();
+  const w = world({ standards: standardsStandIn, entities: entitiesStandIn });
   w.member("olive");
   const proj = w.project("Parks", "olive");
   w.doc("INFO-2026-0001-minutes");
@@ -193,7 +194,7 @@ test("R57 (T37) R33 a photo marked after preparation refuses the commit PHOTO_MA
   /** @type {unknown[]} */
   const asked = [];
   const cc = caseCarriageOf(w.host);
-  cc.marksLapsed = (/** @type {unknown} */ fm) => { asked.push(fm); return LAPSED; };
+  cc.marksLapsed = /** @type {any} a stand-in outside case-carriage's stated kind, left unstated (ARCH: "A conversion leaves unstated what a provider cannot yet take"; waits on case-carriage) */ ((/** @type {unknown} */ fm) => { asked.push(fm); return LAPSED; });
   w.prepare(CASE, 1, { project: proj, roles, materials: [material(CAP1, true)] });
   const before = w.snapshot();
   const roster = roles.map((r) => ({ bundle_id: r.target, version_sha: r.version_sha }));
@@ -211,7 +212,7 @@ test("R57 (T37) R33 a photo marked after preparation refuses the commit PHOTO_MA
   assert.deepEqual(asked[0], parseFrontmatter(prepared).data,
                    "the document's front matter");
   /* at most 200 named */
-  cc.marksLapsed = () => Array.from({ length: 250 }, (_, i) => ({ ref: `R${i}`, sha: CAP1, why: "x" }));
+  cc.marksLapsed = /** @type {any} a stand-in outside case-carriage's stated kind, left unstated (ARCH: "A conversion leaves unstated what a provider cannot yet take"; waits on case-carriage) */ (() => Array.from({ length: 250 }, (_, i) => ({ ref: `R${i}`, sha: CAP1, why: "x" })));
   const many = w.signCase(CASE, 1, { project: proj, roster });
   assert.ok("photos" in many);
   assert.equal(many.photos.length, 200);
@@ -226,9 +227,9 @@ test("R57 (T37) the marks are read after R51 and before R59: a withdrawn consent
   const cc = caseCarriageOf(w.host);
   /** @type {string[]} */
   const order = [];
-  cc.sourcesLapsed = () => { order.push("R51"); return [{ capture: CAP1 }]; };
-  cc.marksLapsed = () => { order.push("R57"); return LAPSED; };
-  cc.acceptedWorkLapsed = () => { order.push("R59"); return { withdrawn: [{ ref: "x" }], undisclosed: [] }; };
+  cc.sourcesLapsed = /** @type {any} a stand-in outside case-carriage's stated kind, left unstated (ARCH: "A conversion leaves unstated what a provider cannot yet take"; waits on case-carriage) */ (() => { order.push("R51"); return [{ capture: CAP1 }]; });
+  cc.marksLapsed = /** @type {any} a stand-in outside case-carriage's stated kind, left unstated (ARCH: "A conversion leaves unstated what a provider cannot yet take"; waits on case-carriage) */ (() => { order.push("R57"); return LAPSED; });
+  cc.acceptedWorkLapsed = /** @type {any} a stand-in outside case-carriage's stated kind, left unstated (ARCH: "A conversion leaves unstated what a provider cannot yet take"; waits on case-carriage) */ (() => { order.push("R59"); return { withdrawn: [{ ref: "x" }], undisclosed: [] }; });
   w.prepare(CASE, 1, { project: proj, roles });
   const roster = roles.map((r) => ({ bundle_id: r.target, version_sha: r.version_sha }));
   assert.equal(reasonOf(w.signCase(CASE, 1, { project: proj, roster })), "SOURCE_CONSENT_WITHDRAWN");
@@ -265,7 +266,7 @@ test("R72 (T37) a row of many passages states every carried capture in one read,
 
 test("R57 (T37) a marks answer that is not a list is read as marks that cannot be read: the commit is refused, nothing committed (fail closed)", () => {
   const { w, proj, roles } = base();
-  caseCarriageOf(w.host).marksLapsed = () => null;
+  caseCarriageOf(w.host).marksLapsed = /** @type {any} a stand-in outside case-carriage's stated kind, left unstated (ARCH: "A conversion leaves unstated what a provider cannot yet take"; waits on case-carriage) */ (() => null);
   w.prepare(CASE, 1, { project: proj, roles });
   const before = w.snapshot();
   const r = w.signCase(CASE, 1, { project: proj, roster: roles.map((x) => ({ bundle_id: x.target, version_sha: x.version_sha })) });

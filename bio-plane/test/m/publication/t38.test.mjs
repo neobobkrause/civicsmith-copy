@@ -66,7 +66,7 @@ test("R57 (T41) R33 every row case-carriage answers lapsed (a mark withdrawn sin
   w.prepare("CASE-2026-0001", 1, { project: proj, roles });
   const before = w.snapshot();
   for (const answer of lapses) {
-    cc.marksLapsed = () => answer;
+    cc.marksLapsed = /** @type {any} a stand-in outside case-carriage's stated kind, left unstated (ARCH: "A conversion leaves unstated what a provider cannot yet take"; waits on case-carriage) */ (() => answer);
     const r = w.signCase("CASE-2026-0001", 1, { project: proj, roster });
     assert.equal(r.ok, false);
     assert.ok("code" in r && "check" in r && "translation" in r && "photos" in r && "photo" in r);
@@ -128,6 +128,7 @@ test("R57 (T41) R33 over the real case-carriage: a photo carried as the copy its
   const m1 = await cc.obscureMark({ captureSha: p, areas: [{ rect: [1, 1, 6, 6], kind: "person" }], by: V("olive") });
   const m2 = await cc.obscureMark({ captureSha: p, areas: [{ rect: [10, 10, 15, 15], kind: "plate" }], by: V("olive") });
   assert.equal(m1.ok && m2.ok, true, JSON.stringify([m1, m2]));
+  assert.ok("copy" in m2 && m2.copy, "the second mark leaves a copy");
   const copy = m2.copy.sha256;
 
   const f = w.promote("INFO-2026-0101-first", infoMd("INFO-2026-0101-first"), "information");
@@ -167,6 +168,7 @@ test("R57 (T41) R33 over the real case-carriage: a photo carried as the copy its
   assert.deepEqual(w.snapshot(), after, "nothing is committed");
 
   /* negative control: a preparation naming the current copy commits */
+  assert.ok(wd.copy, "the withdrawal leaves a current copy");
   w.prepare("CASE-2026-0003", 1, { project: proj, roles,
     materials: [row({ included: false, obscured: { copy: wd.copy.sha256, label: OBSCURED_LABEL } })] });
   const ok = w.signCase("CASE-2026-0003", 1, { project: proj, roster });

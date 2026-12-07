@@ -15,11 +15,12 @@ import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 
 const CASE = "CASE-2026-0001";
 const S1 = "ab".repeat(32), S2 = "cd".repeat(32), S3 = "ef".repeat(32);
-/** @param {string} ref @param {string} sha @param {string} [why] */
+/** @import { MarkLapse } from "../../../src/case-carriage/index.mjs" */
+/** @param {string} ref @param {string} sha @param {string} [why] @returns {MarkLapse} */
 const DOC = (ref, sha, why = "stale copy") => ({ ref, sha, kind: "document", why });
-/** @param {string} ref @param {string} sha @param {string} [why] */
-const PHOTO = (ref, sha, why = "a mark was withdrawn since the case was prepared") => ({ ref, sha, kind: "photo", why });
-/** @param {{ref: string, sha: string, why: string}} row */
+/** @param {string} ref @param {string} sha @param {string} [why] @returns {MarkLapse} */
+const PHOTO =(ref, sha, why = "a mark was withdrawn since the case was prepared") => ({ ref, sha, kind: "photo", why });
+/** @param {{ref: string | null, sha: string | null, why: string}} row */
 const named = ({ ref, sha, why }) => ({ ref, sha, why });
 /** @param {unknown} v @returns {v is readonly unknown[]} */
 const isList = (v) => Array.isArray(v);
@@ -109,7 +110,7 @@ test("R57 (T39) R33 photo rows stay C-122.6 (kind photo, or a row stating no kin
   const before = w.snapshot();
   /* photo rows alone: C-122.6, no document named */
   for (const photo of [PHOTO("INFO-2026-0020-photo", S3), { ref: "INFO-2026-0020-photo", sha: S3, why: "a photo carried whole" }]) {
-    cc.marksLapsed = () => [photo];
+    cc.marksLapsed = /** @type {any} a stand-in outside case-carriage's stated kind, left unstated (ARCH: "A conversion leaves unstated what a provider cannot yet take"; waits on case-carriage) */ (() => [photo]);
     const r = sign();
     assert.deepEqual([r.ok, "reason" in r ? r.reason : undefined, "check" in r ? r.check : undefined,
                       "documents" in r ? r.documents : undefined], [false, "PHOTO_MARKS_CHANGED_SINCE", "C-122.6", undefined]);
@@ -136,7 +137,7 @@ test("R57 (T39) R33 photo rows stay C-122.6 (kind photo, or a row stating no kin
   for (const x of r.refusals) assert.match(x.detail, /Prepare the case again/);
   assert.deepEqual(w.snapshot(), before, "nothing is committed");
   /* an answer that is not a list stays the photos' marks unread (fail closed) */
-  cc.marksLapsed = () => null;
+  cc.marksLapsed = /** @type {any} a stand-in outside case-carriage's stated kind, left unstated (ARCH: "A conversion leaves unstated what a provider cannot yet take"; waits on case-carriage) */ (() => null);
   const unread = sign();
   assert.ok("refusals" in unread);
   assert.deepEqual(["reason" in unread ? unread.reason : undefined, unread.refusals.length], ["PHOTO_MARKS_CHANGED_SINCE", 1]);
@@ -149,9 +150,9 @@ test("R57 (T39) document rows are read in R57's step, after R51 and before R59: 
   const order = [];
   /** @param {object} r @returns {unknown} its reason */
   const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
-  cc.sourcesLapsed = () => { order.push("R51"); return [{ capture: S1 }]; };
+  cc.sourcesLapsed = /** @type {any} a stand-in outside case-carriage's stated kind, left unstated (ARCH: "A conversion leaves unstated what a provider cannot yet take"; waits on case-carriage) */ (() => { order.push("R51"); return [{ capture: S1 }]; });
   cc.marksLapsed = () => { order.push("R57"); return [DOC("INFO-2026-0030-letter", S1)]; };
-  cc.acceptedWorkLapsed = () => { order.push("R59"); return { withdrawn: [{ ref: "x" }], undisclosed: [] }; };
+  cc.acceptedWorkLapsed = /** @type {any} a stand-in outside case-carriage's stated kind, left unstated (ARCH: "A conversion leaves unstated what a provider cannot yet take"; waits on case-carriage) */ (() => { order.push("R59"); return { withdrawn: [{ ref: "x" }], undisclosed: [] }; });
   assert.equal(reasonOf(sign()), "SOURCE_CONSENT_WITHDRAWN");
   assert.deepEqual(order, ["R51"]);
   cc.sourcesLapsed = () => { order.push("R51"); return []; };
@@ -241,6 +242,7 @@ test("R57 (T39) R33 over the real case-carriage: a member document carried whole
 
   /* the member's document derived: plain text carries no details, so it is recorded clean and carried whole */
   const batch = await cc.copyBatch({});
+  assert.ok("clean" in batch, JSON.stringify(batch));
   assert.deepEqual([batch.ok, batch.clean, batch.remaining], [true, 1, 0], JSON.stringify(batch));
   assert.equal(cc.documentCopy(mine).state, "clean");
   const r = attempt([row(MINE, mine, { included: true })]);

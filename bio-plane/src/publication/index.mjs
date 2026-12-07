@@ -252,6 +252,10 @@ const isList = (v) => Array.isArray(v);
 /** A JSON or front-matter value that is an object of named members (not a list). @param {unknown} v
  *  @returns {v is { readonly [key: string]: JsonValue }} */
 const isRecord = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+/** R54: a row of a list a caller hands `soleCase` that names a case: an object whose `case_id` is set (a string in
+ *  every row a caller states); its edition is read as given. @param {unknown} x
+ *  @returns {x is { readonly case_id: string, readonly edition?: unknown }} */
+const namesCase = (x) => !!x && typeof x === "object" && memberOf(x, "case_id") != null;
 /** A member of a value a caller hands in through one of this module's own items (R2), read by name; undefined on
  *  null or undefined. @param {unknown} o @param {string} k @returns {unknown} */
 const memberOf = (o, k) => (o === null || o === undefined ? undefined
@@ -510,13 +514,12 @@ export class Publication {
     this.now = typeof now === "function" ? now : () => new Date().toISOString();
   }
 
-  /* The host the modules reached lazily are created on. A Publication made with no host reaches only the uses it was
-     handed; asking it for one it was not handed fails here, as the factory it would call fails on no host. */
+  /* The host the modules reached lazily are created on, handed on as given. A Publication made with no host reaches only
+     the uses it was handed; asking it for one it was not handed fails in the factory it calls, which fails on no host
+     (each keeps its instances by host). The cast below states that hand-off, as before the conversion; it is listed. */
   /** @returns {PublicationHost} */
   #host() {
-    const h = this.#deps.host;
-    if (!h) throw new TypeError("publication: no host to reach this use on");
-    return h;
+    return /** @type {PublicationHost} handed on as given: a factory fails on a null host */ (this.#deps.host);
   }
   /* The modules reached lazily: each is created on the same host on first use, unless a test passed its own. */
   get inquiry() { return this.#deps.inquiry ||= inquiryOf(this.#host()); }
@@ -537,23 +540,33 @@ export class Publication {
   /* T33-63 (K1505, K1634): case-tensions, one per host, forwarded the uses a test gave this module; its provider is
      registered by the factory below. */
   get caseTensionsModule() {
-    const { host, storage, basisVersions, contradiction, capture } = this.#deps;
-    return caseTensionsOf(host, { storage, record: this.record, membership: this.membership, promotion: this.promotion,
-                                  now: this.now, ...(basisVersions ? { basisVersions } : {}),
-                                  ...(contradiction ? { contradiction } : {}), ...(capture ? { capture } : {}) });
+    const { storage, basisVersions, contradiction, capture } = this.#deps;
+    /* Left unstated under ARCH's decision "A conversion leaves unstated what a provider cannot yet take": the uses this
+       module holds are stated as what it reads itself, and are forwarded where case-tensions states wider kinds; waits on
+       case-tensions. */
+    /** @type {any} */
+    const deps = { storage, record: this.record, membership: this.membership, promotion: this.promotion,
+                   now: this.now, ...(basisVersions ? { basisVersions } : {}),
+                   ...(contradiction ? { contradiction } : {}), ...(capture ? { capture } : {}) };
+    return caseTensionsOf(this.#host(), deps);
   }
   /* N532: case-carriage, one per host, forwarded the uses a test gave this module (its Suggestions' factory). */
   get caseCarriage() {
-    const { host, storage, sources, acceptedWork, extraction, bucket, store } = this.#deps;
+    const { storage, sources, acceptedWork, extraction, bucket, store } = this.#deps;
     /* (T37; K2226) the evidence bucket and the store's namespace, when given, so case-carriage holds an obscured copy
        (its R11); the plane passes them. */
-    return caseCarriageOf(host, { storage, record: this.record, membership: this.membership, promotion: this.promotion,
-                                  now: this.now, ...(sources ? { sources } : {}), ...(acceptedWork ? { acceptedWork } : {}),
-                                  ...(extraction ? { extraction } : {}), ...(bucket ? { bucket } : {}),
-                                  ...(store != null ? { store } : {}) });
+    /* Left unstated under ARCH's decision "A conversion leaves unstated what a provider cannot yet take": the uses this
+       module holds are stated as what it reads itself, and are forwarded where case-carriage states wider kinds; waits on
+       case-carriage. */
+    /** @type {any} */
+    const deps = { storage, record: this.record, membership: this.membership, promotion: this.promotion,
+                   now: this.now, ...(sources ? { sources } : {}), ...(acceptedWork ? { acceptedWork } : {}),
+                   ...(extraction ? { extraction } : {}), ...(bucket ? { bucket } : {}),
+                   ...(store != null ? { store } : {}) };
+    return caseCarriageOf(this.#host(), deps);
   }
   get corpusExport() {
-    return this.#deps.corpusExport ||= corpusExportOf(this.#deps.host, { storage: this.#deps.storage, record: this.record,
+    return this.#deps.corpusExport ||= corpusExportOf(this.#host(), { storage: this.#deps.storage, record: this.record,
                                                                         now: this.now });
   }
 
@@ -1405,7 +1418,9 @@ export class Publication {
     const answered = this.caseCarriage.marksLapsed(docFm);
     const lapses = Array.isArray(answered) ? answered : [{ ref: null, sha: null, why: word("publication.why.photos_marks_read") }];
     const named = (m) => ({ ref: m?.ref ?? null, sha: m?.sha ?? null, why: m?.why ?? null });
-    const docs = lapses.filter((m) => m?.kind === "document"), marks = lapses.filter((m) => m?.kind !== "document");
+    /* the row's `kind` alone is read here; the fail-closed row states none, so it is a photo's */
+    const docs = lapses.filter((/** @type {{ kind?: unknown }} */ m) => m?.kind === "document"),
+          marks = lapses.filter((/** @type {{ kind?: unknown }} */ m) => m?.kind !== "document");
     const refusals = [];
     if (marks.length) {
       /* DEC-49 REGION is-photo-marks-current */
@@ -1595,10 +1610,12 @@ export class Publication {
    *  those bytes) at a commit by `signer` on the UTC day of `at`, composed exactly as the commit composes them (the same
    *  read), so a preparation and its commit disagree only by a change in the record between them: `{rows}`. Writes
    *  nothing, is no op, and never throws: a member whose bytes cannot be read contributes no row. */
-  /** @param {{ members?: unknown, signer?: unknown, at?: unknown } | null} [args] */
+  /** @param {unknown} [args] any value: an object's `members`, `signer` and `at` are read, anything else asks for none */
   criteriaFor(args = {}) {
     try {
-      const { members = [], signer = null, at = null } = args && typeof args === "object" ? args : {};
+      /** @type {{ members?: unknown, signer?: unknown, at?: unknown }} the caller's object, read member by member */
+      const given = args && typeof args === "object" ? args : {};
+      const { members = [], signer = null, at = null } = given;
       /** @type {RosterMember[]} */
       const list = (isList(members) ? members : []).flatMap((m) => {
         const bundleId = m && typeof m === "object" ? memberOf(m, "bundle_id") : undefined;
@@ -2972,12 +2989,12 @@ export class Publication {
      D-309's over-strictness arm: a single-case finding answers exactly as it did
      yesterday, and it does so by construction here rather than by care at five
      call sites. */
-  /** @param {readonly ({ readonly case_id?: string | null, readonly edition?: unknown } | null | undefined)[] | null} [list]
+  /** @param {unknown} [list] any value: only a list's rows that name a case count (R54)
    *  @returns {{ case_id: string, edition: number | null } | null} */
   soleCase(list) {
     /* R54: never throws; anything that is not a `{case_id, edition}` row names no case. */
-    const rows = (Array.isArray(list) ? list : [])
-      .flatMap((x) => (x && typeof x === "object" && x.case_id != null ? [{ case_id: x.case_id, edition: x.edition }] : []));
+    const rows = (isList(list) ? list : [])
+      .flatMap((x) => (namesCase(x) ? [{ case_id: x.case_id, edition: x.edition }] : []));
     const ids = [...new Set(rows.map((x) => x.case_id))];
     const only = ids[0];
     if (ids.length !== 1 || only === undefined) return null;

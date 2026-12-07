@@ -20,6 +20,7 @@
  * R1, which was this module's R20), re-exported here unchanged so every importer of this file reads what it read. */
 
 import { word, WORD_ROWS } from "../setup-words/index.mjs";
+/** @import { WordRow } from "../setup-words/rows.mjs" */
 
 export { WORDS, caseWordsOf, lensClosingSentencesOf } from "../case-grammar/index.mjs";
 export { CASE_DOCUMENT_FORMAT, CASE_DOCUMENT_FORMAT_V7, CASE_DOCUMENT_FORMAT_V6, CASE_DOCUMENT_FORMAT_V4, CASE_DOCUMENT_FORMAT_V3,
@@ -31,9 +32,8 @@ export { CASE_DOCUMENT_FORMAT, CASE_DOCUMENT_FORMAT_V7, CASE_DOCUMENT_FORMAT_V6,
 /* A key's English with its placeholders left as written: `word` fills each `{name}` with `{name}` itself. */
 /** @param {string} key @returns {string} */
 function wordAsWritten(key) {
-  const row = WORD_ROWS.find((r) => r[0] === key);
-  if (!row) throw new TypeError(`publication: setup-words holds no row ${key}`);
-  const en = row[1];
+  /* a key setup-words holds no row of fails here, at load, reading the row it did not find (as before the conversion) */
+  const en = /** @type {WordRow} the key's row, which setup-words holds */ (WORD_ROWS.find((r) => r[0] === key))[1];
   return word(key, Object.fromEntries([...en.matchAll(/\{([A-Za-z0-9_]+)\}/g)].map(([, name]) => [name, `{${name}}`])));
 }
 

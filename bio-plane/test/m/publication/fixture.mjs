@@ -29,6 +29,7 @@ import { standardReadWorld } from "../standards/fixtures.mjs";
 /** @import { Standards } from "../../../src/standards/index.mjs" */
 /** @import { Entities } from "../../../src/entities/index.mjs" */
 /** @import { Retrieval } from "../../../src/retrieval/index.mjs" */
+/** @import { ResolveArgs } from "../retrieval/fixtures.mjs" */
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
 
 /** @param {string | Uint8Array} s @returns {string} the SHA-256 of `s` (a text as UTF-8), in hex */
@@ -175,7 +176,7 @@ const NO_READINGS = {
  * @property {{bucket?: unknown, store?: unknown} | null} [carriage]
  * @property {boolean} [realRoster]
  */
-/** One unit extraction's stand-in answers (R57), as a test sets it. @typedef {{seq: number, extent: null, ref: string, text: string, truncated: boolean}} StandInUnit */
+/** One unit extraction's stand-in answers (R57), as a test sets it. @typedef {{seq: number, extent: {kind: string} | null, ref: string, text: string, truncated: boolean}} StandInUnit */
 /** A capture's indexed units, as a test sets them in `w.units`. @typedef {{units: StandInUnit[], state: string | null}} StandInUnits */
 /** A knock the doorbell stand-in holds, as doorbell's pulled knock reads (its R18). @typedef {{knock_id: string, sha256: string, bytes: number, received: string, pseudonym: string | null, knocker_digest: string | null}} StandInKnock */
 /** An inquiry's basis leg, as inquiry's grammar writes it (`date` its authored instant). @typedef {{target: string, role?: string, date?: string}} InquiryLeg */
@@ -186,8 +187,8 @@ const NO_READINGS = {
  * @typedef {{question?: string, legs?: InquiryLeg[], refs?: InquiryRef[] | null, state?: string, extra?: string[]}} InquiryOptions
  */
 /** A roster member a commit names. @typedef {{bundle_id: string, version_sha?: unknown, role?: unknown}} RosterRow */
-/** A completeness statement a commit records. @typedef {{statement: string, author: string}} Completeness */
-/** An edge a published edition commits. @typedef {{to: string, kind: string, disclosure: string}} Edge */
+/** A completeness statement a commit records, as the tests hand it (one with no author or its acknowledgements null among them). @typedef {{statement: string, author?: string, acknowledgements?: string[] | null}} Completeness */
+/** An edge a published edition commits, its disclosure absent where a test states none. @typedef {{to: string, kind: string, disclosure?: string}} Edge */
 /** A file hash a published edition commits. @typedef {{sha256: string, path: string, kind: string, bytes: number}} ShaRow */
 
 /** This module's tests: the world over storage shaped as workerd's (K316). @param {WorldOptions} [opts] */
@@ -224,15 +225,26 @@ export function world({ group = "test-group", workerd = false, contradiction = n
   const prov = provenanceOf(host, { record, membership, promotion, now: () => clock.now });
   prov.migrate();
   for (const t of EXTRACTION_JOINED) st.db.exec(t);
-  /* content (which inquiry and basis-versions use) is reached through connections' factory on this host. */
-  const connections = connectionsOf(host, { record, membership, promotion, extraction: NO_READINGS, capture: {} });
+  /* content (which inquiry and basis-versions use) is reached through connections' factory on this host.
+     Left unstated under ARCH's decision "A conversion leaves unstated what a provider cannot yet take": connections states
+     its record, promotion, extraction and capture as RecordDep, PromotionDep, ExtractionDep and CaptureDep, which the real
+     record-core and promotion and these stand-ins cannot meet, and answers its content and entities as ContentDep and
+     EntitiesDep, which are not the Content and Entities inquiry and basis-versions take; and inquiry states its retrieval
+     as Retrieval, a class a stand-in cannot be. Waits on connections and inquiry. */
+  /** @type {any} */
+  const connectionsDeps = { record, membership, promotion, extraction: NO_READINGS, capture: {} };
+  const connections = connectionsOf(host, connectionsDeps);
+  /** @type {any} */
   const content = connections.content;
   content.migrate();
-  connections.entities.migrate();
+  /** @type {any} */
+  const connectionsEntities = connections.entities;
+  connectionsEntities.migrate();
   connections.migrate();
-  const k = inquiryOf(host, { record, membership, promotion, content, connections, entities: connections.entities,
-                              retrieval: { selectionResolve: (a) => (heldNone ||= noSelection().retrieval).selectionResolve(a) },
-                              provenance: prov, now: () => clock.now });
+  /** @type {any} */
+  const retrieval = { selectionResolve: (/** @type {ResolveArgs} */ a) => (heldNone ||= noSelection().retrieval).selectionResolve(a) };
+  const k = inquiryOf(host, { record, membership, promotion, content, connections, entities: connectionsEntities,
+                              retrieval, provenance: prov, now: () => clock.now });
   k.migrate();
   const basisVersions = basisVersionsOf(host, { record, membership, promotion, content,
     inquiry: { earned: (s, t) => k.earned(s, t), legCapped, cyclePath: (id, t) => k.cyclePath(id, t) },
@@ -269,6 +281,9 @@ export function world({ group = "test-group", workerd = false, contradiction = n
   const scopes = new Map();
   /** @type {Array<string | null | undefined>} */
   const scopeAsks = [];
+  /* Left unstated under ARCH's decision "A conversion leaves unstated what a provider cannot yet take": publication
+     states its roster as project-roster's ProjectRoster, a class a stand-in cannot be; waits on project-roster. */
+  /** @type {any} */
   const roster = { projectScope: (/** @type {string | null | undefined} */ id) => { scopeAsks.push(id);
     const scope = scopes.get(id);
     return scope !== undefined ? { scope, since: NOW, by: "olive" } : { scope: "none", since: null, by: null }; } };
@@ -386,13 +401,13 @@ export function world({ group = "test-group", workerd = false, contradiction = n
     },
     /** Ratification's commit of a case edition (R22), inside a transaction as ratification makes it.
      *  @param {string} caseId @param {number} edition
-     *  @param {{project?: string, roster?: RosterRow[], signer?: string, sig?: string, at?: string, completeness?: Completeness | null, bar?: unknown}} [options] */
+     *  @param {{project?: string, roster?: RosterRow[], signer?: string | null, sig?: string, at?: string, completeness?: Completeness | null, bar?: unknown}} [options] */
     signCase(caseId, edition, { project = "PROJ-1", roster = [], signer = "olive", sig = SIG(edition), at = NOW,
                                 completeness = { statement: "It leaves out the minutes.", author: V("olive") },
                                 bar = null } = {}) {
       return record.transact(() => p.commitCaseEdition({ case: caseId, edition, project, scope: "The question.",
         completeness, biasAcknowledgement: "none declared", bar, roster, sigArmored: sig, attestorKey: KEY,
-        attestorMember: signer, gateVersion: "plane-gate/test", deliveredBy: V(signer), at }));
+        attestorMember: signer, gateVersion: "plane-gate/test", deliveredBy: V(String(signer)), at }));
     },
     /** A case edition signed BEFORE T28 (R58 refuses committing one now): its rows as the commit wrote them then, over
      *  a document stored through R21, so the reads of an older signed document can still be driven.
@@ -425,7 +440,7 @@ export function world({ group = "test-group", workerd = false, contradiction = n
       const bundleSha = w.head(bundleId);
       return record.transact(() => p.commitEdition({ bundleId, bundleSha, edition, title, completeness: null, strength,
         memberCarriesBlocks, group: "test-group", edges,
-        shas: shas || [{ sha256: bundleSha, path: "bundle.md", kind: "bundle", bytes: 10 }],
+        shas: shas || [{ sha256: bundleSha ?? "", path: "bundle.md", kind: "bundle", bytes: 10 }],   /* no head: MALFORMED before shas */
         attestorKey: KEY, attestorMember: signer, gateVersion: "plane-gate/test", sigArmored: sig,
         deliveredBy: V(signer), at }));
     },
@@ -452,7 +467,7 @@ export function world({ group = "test-group", workerd = false, contradiction = n
  * @property {Array<{target: string, version_sha: string | null, edition?: number, role?: string}>} [roles]
  * @property {string[] | null} [findings]
  * @property {Array<{target: string, axis: string, state?: string | null, grade?: unknown}>} [strength]
- * @property {Array<{target: string, description?: string | null, reason?: string | null}>} [excluded]
+ * @property {Array<{target: string | null, description?: string | null, reason?: string | null}>} [excluded]
  * @property {Array<{observation: string, level?: string | null, shown?: string | null, chosen_at_edition?: number | null}> | null} [attributions]
  * @property {Array<{target: string, version: unknown, capture?: string | null}>} [citations]
  * @property {{rows: TensionRow[], sentences?: TensionRow[], depth?: string, unread?: TensionRow[]} | null} [tensions]

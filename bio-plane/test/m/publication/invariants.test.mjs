@@ -129,6 +129,7 @@ test("R31 (K1024) on one host publication's purge declaration and corpus-export'
   assert.deepEqual(bad.record.declareTable("publication", [...PUBLICATION_DECLARATIONS.map((t) => ({ ...t })),
     { ...PUBLICATION_DECLARATIONS.find((t) => t.name === "cases"), name: "export_log" }]), { ok: true });
   const refused = corpusExportOf(bad.host, { record: bad.record }).purgeDeclaration;
+  assert.ok(refused && !refused.ok, JSON.stringify(refused));
   assert.deepEqual([refused.ok, refused.reason, refused.table, refused.declaredBy], [false, "TABLE_DECLARED", "export_log", "publication"]);
 });
 

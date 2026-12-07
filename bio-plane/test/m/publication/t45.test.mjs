@@ -105,9 +105,9 @@ test("R78 the counsel matter is refused before every other refusal of the commit
   const cc = caseCarriageOf(w.host);
   /** @type {string[]} */
   const asked = [];
-  cc.sourcesLapsed = () => { asked.push("R51"); return [{ capture: "ab".repeat(32) }]; };
+  cc.sourcesLapsed = /** @type {any} a stand-in outside case-carriage's stated kind, left unstated (ARCH: "A conversion leaves unstated what a provider cannot yet take"; waits on case-carriage) */ (() => { asked.push("R51"); return [{ capture: "ab".repeat(32) }]; });
   cc.marksLapsed = () => { asked.push("R57"); return [{ ref: "x", sha: "cd".repeat(32), kind: "document", why: "w" }]; };
-  cc.acceptedWorkLapsed = () => { asked.push("R59"); return { withdrawn: [{ ref: "y" }], undisclosed: [] }; };
+  cc.acceptedWorkLapsed = /** @type {any} a stand-in outside case-carriage's stated kind, left unstated (ARCH: "A conversion leaves unstated what a provider cannot yet take"; waits on case-carriage) */ (() => { asked.push("R59"); return { withdrawn: [{ ref: "y" }], undisclosed: [] }; });
   w.scopes.set(proj, "counsel_matter");
   const before = w.snapshot();
   refused(w, sign(), { project: proj });

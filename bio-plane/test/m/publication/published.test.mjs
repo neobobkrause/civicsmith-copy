@@ -310,9 +310,9 @@ test("R28 undetermined is stated and never filled: a deliverer, an acknowledgeme
   w2.inquiry(F);
   const pin = w2.head(F);
   w2.prepare("CASE-2026-0001", 1, { project: proj, roles: [{ target: F, version_sha: pin }] });
-  /* a completeness with no author and its acknowledgements null, which the fixture's signCase states narrower than the
-     commit takes (R16: a cast, a place until the fixture states it) */
-  const silent = /** @type {Completeness} */ (/** @type {unknown} */ ({ statement: "s", acknowledgements: null }));
+  /* a completeness with no author and its acknowledgements null */
+  /** @type {Completeness} */
+  const silent = { statement: "s", acknowledgements: null };
   w2.signCase("CASE-2026-0001", 1, { project: proj, roster: [{ bundle_id: F, version_sha: pin }],
                                      completeness: silent });
   assert.equal(at(jsonIn(got(w2.row(`SELECT completeness FROM published_cases`)), "completeness"), "acknowledgements"), null);

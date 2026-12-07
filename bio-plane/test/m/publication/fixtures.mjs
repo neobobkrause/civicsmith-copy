@@ -98,7 +98,7 @@ export function caseFileLedger({ editions = 1, at = NOW } = {}) {
     world: w, project, cases, record, refusals,
     owed: (/** @type {{now?: number | string, limit?: unknown}} */ { now, limit } = {}) => w.p.caseFilesOwed({ now: typeof now === "number" ? iso(now) : now, limit }),
     nextAt: () => w.p.caseFileNextAt(),
-    manifest: (/** @type {string} */ caseId, edition = 1, /** @type {{built?: boolean}} */ { built } = {}) => w.p.recordCaseManifest({ caseId, edition, manifest: { files: [] },
+    manifest: (/** @type {string} */ caseId, edition = 1, /** @type {{built?: unknown}} what recordCaseManifest takes and checks */ { built } = {}) => w.p.recordCaseManifest({ caseId, edition, manifest: { files: [] },
       manifestSha: sha(`manifest ${caseId} ${edition}`), bytes: 5, ...(built === undefined ? {} : { built }) }),
     state: (/** @type {string} */ caseId, edition = 1) => w.row(`SELECT casefile_state AS state, casefile_attempts AS attempts,
       casefile_attempted_at AS at, casefile_why AS why FROM published_cases WHERE case_id=? AND edition=?`, caseId, edition),

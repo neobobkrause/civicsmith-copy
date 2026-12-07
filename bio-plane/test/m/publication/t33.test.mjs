@@ -49,7 +49,9 @@ test("R61 at start this module registers its provider with case-tensions, whose 
   assert.equal(w.p.caseTensionsModule, ct, "created at this module's creation, one per host");
   assert.deepEqual(ct.publicationProvider(), { registered: true, module: "publication" });
   /* a second registration is refused by case-tensions: one provider */
-  assert.equal(ct.registerPublicationProvider("publication", w.p.publicationProvider()).reason, "PROVIDER_DECLARED");
+  const second = ct.registerPublicationProvider("publication", w.p.publicationProvider());
+  assert.ok(!second.ok, JSON.stringify(second));
+  assert.equal(second.reason, "PROVIDER_DECLARED");
   const pv = w.p.publicationProvider();
   const doors = new Map(Object.entries(pv));
   assert.deepEqual(PUBLICATION_DOORS.filter((/** @type {string} */ d) => typeof doors.get(d) !== "function"), [], "every door given");
@@ -145,7 +147,9 @@ test("R61 a commit discharges the case's outstanding flags through case-tensions
   const doc = w.row(`SELECT case_id, edition, text FROM case_documents WHERE edition=2`);
   const facts = w.p.caseDocumentFacts(CASE, 2, V("olive"));
   assert.ok("attribution" in facts);
-  assert.deepEqual(facts.attribution, caseTensionsOf(w.host).attributionFacts(doc));
+  assert.ok(doc && typeof doc.case_id === "string" && typeof doc.text === "string", "the edition's document is held");
+  assert.deepEqual(facts.attribution, caseTensionsOf(w.host).attributionFacts({ case_id: doc.case_id, edition: doc.edition,
+                                                                                 text: doc.text }));
 });
 
 /* ---------------------------------------------------------------- R62 */
