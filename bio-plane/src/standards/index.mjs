@@ -2007,7 +2007,8 @@ export class Standards {
    *  the date excludes it in R7 too), then R7 (with its relations and event bounds) is asked of each row, reading on
    *  until the page and the row past it are found, so the page and its cut are exact.
    *  @param {{at?: string | null, kind?: string | null, source?: string | null, cite?: string | null,
-   *    family?: string | null, after?: string | null, limit?: number | string | null, viewer?: string | null}} [a]
+   *    family?: string | {key?: string, series?: string} | null, after?: string | null, limit?: number | string | null,
+   *    viewer?: string | null}} [a]
    *  @returns {Refused | {ok: true, items: Array<StandardAnswer & {in_force?: {state: string, why: Why}}>, count: number,
    *                       limit: number, truncated: boolean, cursor: string | null | undefined, at?: string, says?: string}} */
   standardsIn({ at = null, kind = null, source = null, cite = null, family = null, after = null, limit = null,
