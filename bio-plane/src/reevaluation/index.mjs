@@ -100,10 +100,11 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
 /** @import { Storage as ProvenanceStorage, ProvenanceService } from "../provenance/index.mjs" */
 /** @import { Content, ContentHost } from "../content/index.mjs" */
 /** @import { Inquiry, InquiryHost } from "../inquiry/index.mjs" */
-/** @import { LegEarningHost } from "../leg-earning/index.mjs" */
+/** @import { LegEarningHost, LiveLeg, Dependent as RestingDependent, CaptureEntry } from "../leg-earning/index.mjs" */
 /** @import { BasisVersions, BasisVersionsHost } from "../basis-versions/index.mjs" */
 /** @import { Strength } from "../strength/index.mjs" */
-/** @import { Contradiction, ContradictionHost } from "../contradiction/index.mjs" */
+/** @import { AxisAnswer } from "../strength/arithmetic.mjs" */
+/** @import { Contradiction, ContradictionHost, Mark } from "../contradiction/index.mjs" */
 /** @import { Sources, SourcesStorage } from "../sources/index.mjs" */
 /** @import { AcceptedWorkService, PublisherMove } from "../accepted-work/index.mjs" */
 /** @import { Events } from "../events/index.mjs" */
@@ -209,7 +210,7 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
  * @property {string | null} [case]
  * @property {number | "all" | null} [edition]
  * @property {number[]} [withdrawn_editions]
- * @property {string} [entry]
+ * @property {string | null} [entry]
  * @property {string} [finding]
  * @property {string} [sha]
  * @property {number | null} [cited_edition]
@@ -236,13 +237,13 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
  * @property {string | null} [rung_before]
  * @property {string} [rung_after]
  * @property {string} [capture_sha]
- * @property {string} [observation]
+ * @property {string | undefined} [observation]
  * @property {string} [level_before]
  * @property {string} [level_after]
  * @property {string} [calculation]
  * @property {string | null} [input]
- * @property {string} [event]
- * @property {string} [change]
+ * @property {string | undefined} [event]
+ * @property {string | undefined} [change]
  * @property {number} [superseded_edition]
  * @property {WeakenedAxis[]} [axes]
  * @property {number} [latest_edition]
@@ -310,6 +311,51 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
  *  byImport: Map<string, Move[]>, entries: Map<string, Move>, order: Map<string, number>}} MovesRead */
 /** R21, R33: what an answer states of the publisher moves. @typedef {{accepted_work_absent?: true, accepted_work_why?: string, accepted_work_unreadable?: true, accepted_work_unreadable_why?: string}} MovesFlags */
 /** R33: the publisher moves reader of one answer. @typedef {{get: () => MovesRead, flags: () => MovesFlags}} MovesReader */
+/** R16: a member's recorded re-evaluation, the latest of its key (`reevaluation_records`).
+ *  @typedef {{dependent: string, target: string, source: string, since: string | null, note: string, author: string, at: string}} RecordRow */
+/** R4: the dependent's derived pair per axis with its depth bound. @typedef {{capture: AxisAnswer, connection: AxisAnswer, testimony: AxisAnswer, depth_bound: number}} DerivedPair */
+/** A passage's capture, as content's `content` holds it (its R45). @typedef {{content_id: string, capture_sha: string | null}} CaptureRow */
+/** R27: a claimed version of an inquiry, as basis-versions' `inquiry_basis_versions` holds it (its R38). @typedef {{bundle_id: string, name: string, claim: string}} ClaimRow */
+/** R27: a stale mark's members as a cause reads them. @typedef {{candidate: string, at: string | null | undefined,
+ *  kind: string | null | undefined, reason: string | null | undefined, member: string | null | undefined,
+ *  inquiry: string | null | undefined, act: string | undefined, why: string | undefined}} MarkRead */
+/** A capture a document registers, as provenance's `register` holds it (its R48). @typedef {{bundle_id: string, capture_sha: string}} RegisterRow */
+/** R28: a capture a source stands behind, as sources' `source_knocks` holds it (its R15). @typedef {{capture_sha: string, source_id: string}} KnockRow */
+/** R28: a rung move kept (`reevaluation_source_moves`). @typedef {{move_id: number, source_id: string, entry_id: string | null,
+ *  rung_before: string | null, rung_after: string, at: string}} SourceMoveRow */
+/** R28, R32, R34, R35: a live leg resting on a target, as the plane reads it. @typedef {{bundle_id: string, ord: number,
+ *  role: string | null, state: string | null, target: string}} LegOnTarget */
+/** R28: what `sources.onDisclosure` tells (its R10). @typedef {{source?: unknown, entry?: unknown, rung_before?: unknown, rung_after?: unknown}} SourceMoveTelling */
+/** R28, R29, R8: `sourceMoved`'s and `levelMoved`'s answer; `listeners_failed` names a listener that failed, once the act commits.
+ *  @typedef {{ok: true, moved: false} | {ok: true, moved: true, at: string, dependents: number, listeners_failed?: unknown[]}} MovedAnswer */
+/** R7, R29: a live leg resting on a target, as an act's answer or a telling names it. @typedef {{bundle_id: string, ord: number, role: string | null, state: string | null}} LegDependent */
+/** R29, R32: what ratification tells (its R36): an observation, or (R32) a capture, its level before and after, the case,
+ *  the edition and the instant. @typedef {{observation?: unknown, capture?: unknown, from?: unknown, to?: unknown, case?: unknown,
+ *  edition?: unknown, at?: unknown}} LevelTelling */
+/** R34: what `events.onEventChanged` tells (its R16). @typedef {{eventId?: unknown, change?: unknown, at?: unknown}} EventTelling */
+/** R35: what `calculations.onInputChanged` tells (its R11). @typedef {{calcId?: unknown, input?: unknown, cause?: unknown}} InputTelling */
+/** R34, R35: what a telling heard answers; `listeners_failed` names a listener that failed, once the act commits.
+ *  @typedef {{ok: true, kept: false, dependents?: number, why?: string} | {ok: true, kept: true, at: string, dependents: number, listeners_failed?: unknown[]}} HeardAnswer */
+/** R34, R35: a kept telling (`reevaluation_event_changes`, `reevaluation_input_changes`).
+ *  @typedef {{change_id: number, event_id?: string, change?: string, calc_id?: string, input?: string | null, at: string}} HeardRow */
+/** R5: a leg resting on a target, as inquiry's `restingOn` answers it (leg-earning R5). @typedef {RestingDependent} RestingLeg */
+/** A dependent's own row (record-core's `bundles`). @typedef {{title: string | null, object_type: string | null, current_state: string | null}} DependentRow */
+/** R5: an obligation's leg: the raw leg with its target as the walk reads it, then (`#legsEarned`) the published leg,
+ *  its letter resolved against what the record can earn. @typedef {{ord: number, role: string | null, grade?: string | null,
+ *  grade_axis?: string | null, grade_source?: string | null, target_edition?: FrontValue | null, status: string,
+ *  bundle_id?: string, target_id?: string, target_type?: string | null, grade_authored?: string | null,
+ *  grade_why?: string | null}} ObligationLeg */
+/** R1–R6: an obligation found by the walk, before the recorded re-evaluations are read. @typedef {{bundle_id: string,
+ *  title: string | null, object_type: string | null, current_state: string | null, target: string, target_state: string | null,
+ *  legs: ObligationLeg[], stored: StoredTriple, strength: DerivedPair | null, superseded_by?: string[], out_of_view?: true}} FoundObligation */
+/** R1–R6: an obligation still owed: its flag, from its earliest open cause, the causes still owed and those closed.
+ *  @typedef {FoundObligation & {reeval: {flag: true, since: Instant, source: string}, causes: Cause[], closed: ClosedCause[]}} Obligation */
+/** R16: a (dependent, target) whose every cause a recorded re-evaluation closed. @typedef {{bundle_id: string, target: string, causes: ClosedCause[]}} ClosedObligation */
+/** R1–R6, R20, R21: `reevaluations`' answer: the obligations, those closed, and what the read could not make.
+ *  @typedef {({ok: false, reason: "NO_SUCH_BUNDLE", target: string} & AcceptedFlags) | ({ok: true, target?: string,
+ *  obligations: Obligation[], count: number, out_of_view?: true, closed: ClosedObligation[], closed_count: number,
+ *  editions_read: boolean, editions_why?: string, corrections_read: boolean, corrections_why?: string} & WorkProductFlags
+ *  & DocketFlags & AcceptedFlags & MovesFlags)} ReevaluationsAnswer */
 /** R8: a later module's listener, and the module that registered it. @typedef {{module: unknown, fn: (event: BasisEvent) => unknown}} BasisListener */
 
 /** R11: the legs one notice read answers for a question. 200 is the version chain's own default, reused rather than a
@@ -415,6 +461,7 @@ export const CASE_CURSOR = "case:";
 /* R26: a cited part is graded whole, as a leg on a whole document is (content R46's `document` extent). */
 const DOCUMENT_EXTENT = canonicalExtent({ kind: "document" });
 /** R17: the axes whose frozen and derived letters are compared. */
+/** @type {readonly ("capture" | "connection" | "testimony")[]} */
 const PAIR_AXES = Object.freeze(["capture", "connection", "testimony"]);
 
 /** @param {unknown} v @returns {string | null} */
@@ -495,6 +542,15 @@ function attributionDetail(m) {
   if (m.capture_sha)
     return word("reevaluation.credit_level_member", { capture_sha: String(m.capture_sha.slice(0, 12)), level_before: String(m.level_before), level_after: String(m.level_after), case_id: String(m.case_id ? ` in case ${m.case_id}` : ""), edition: String(m.edition != null ? ` at edition ${m.edition}` : ""), at: String(m.at) });
   return word("reevaluation.credit_level_observation", { observation: String(m.observation), level_before: String(m.level_before), level_after: String(m.level_after), case_id: String(m.case_id ? ` in case ${m.case_id}` : ""), edition: String(m.edition != null ? ` at edition ${m.edition}` : ""), at: String(m.at) });
+}
+
+/* R27: a stale mark's members as a cause reads them, each absent where the mark's kind carries none. */
+/** @param {Mark} m @returns {MarkRead} */
+function markRead(m) {
+  return { candidate: m.candidate, at: "at" in m ? m.at : undefined, kind: "kind" in m ? m.kind : undefined,
+           reason: "reason" in m ? m.reason : undefined, member: "member" in m ? m.member : undefined,
+           inquiry: "inquiry" in m ? m.inquiry : undefined, act: "act" in m ? m.act : undefined,
+           why: "why" in m ? m.why : undefined };
 }
 
 /* R36: a notice's `across`, as stored. */
@@ -1322,9 +1378,11 @@ export class Reevaluation {
      source): the LATEST record of each key, which is the one with the latest `since`, because a record is only written
      for a cause still owed, whose `since` is later than every earlier record's (`recordReevaluation`). So the read is
      one row per key, at most one per cause source per pair, and its `LIMIT` says so (N182 (2)). */
+  /** @param {[string, string][]} pairs @returns {Map<string, RecordRow>} */
   #records(pairs) {
     const keys = [...new Map(pairs.map(([d, t]) => [`${d}\u0000${t}`, { d, t }])).values()];
     if (!keys.length) return new Map();
+    /** @type {RecordRow[]} */
     const rows = this.#rows(
       `SELECT dependent, target, source, since, note, author, at FROM reevaluation_records
         WHERE record_id IN (
@@ -1336,8 +1394,13 @@ export class Reevaluation {
   }
 
   /* R16: split one obligation's causes into those still owed and those a member's recorded re-evaluation closed. */
+  /** @param {string} dependent @param {string} target @param {Cause[]} causes @param {Map<string, RecordRow>} records
+   *  @returns {{open: Cause[], closed: ClosedCause[]}} */
   #split(dependent, target, causes, records) {
-    const open = [], closed = [];
+    /** @type {Cause[]} */
+    const open = [];
+    /** @type {ClosedCause[]} */
+    const closed = [];
     for (const c of causes) {
       const r = records.get(`${dependent}\u0000${target}\u0000${c.source}`);
       if (r && notLater(c.since, r.since))
@@ -1348,6 +1411,7 @@ export class Reevaluation {
   }
 
   /* R4: the dependent's pair per axis with its depth bound (`strength.strengthOf`), unaltered. */
+  /** @param {string} bundleId @returns {DerivedPair | null} */
   #strengthOf(bundleId) {
     let s = null;
     try { s = this.strength.strengthOf(bundleId); } catch { s = null; }
@@ -1358,20 +1422,22 @@ export class Reevaluation {
   /** R17: a dependent at a published edition whose derived pair now reads weaker on an axis than that edition's frozen
    *  pair: the cause `weakened`, naming both per axis. Weaker is both graded and the derived letter ranking below the
    *  frozen one; an axis either side leaves ungraded is not compared. Neither pair is altered. */
+  /** @param {string} dependent @param {PublishedRegistry | null} reg @returns {Cause | null} */
   #weakened(dependent, reg) {
     const e = reg ? reg[dependent] : null;
     const latest = e && Number(e.latest) > 0 ? Number(e.latest) : 0;
-    if (!latest) return null;
+    if (!e || !latest) return null;
     const frozen = e.editions ? e.editions[String(latest)] : null;
     if (!frozen) return null;
     const derived = this.#strengthOf(dependent);
     if (!derived) return null;
+    /** @type {WeakenedAxis[]} */
     const axes = [];
     for (const axis of PAIR_AXES) {
       const f = frozen[axis], d = derived[axis];
       if (!f || !d || f.state !== "graded" || d.state !== "graded" || !f.grade || !d.grade) continue;
-      if (!(f.grade in GRADE_RANK) || !(d.grade in GRADE_RANK)) continue;
-      if (GRADE_RANK[d.grade] < GRADE_RANK[f.grade])
+      if (typeof f.grade !== "string" || typeof d.grade !== "string" || !(f.grade in GRADE_RANK) || !(d.grade in GRADE_RANK)) continue;
+      if ((GRADE_RANK[d.grade] ?? 0) < (GRADE_RANK[f.grade] ?? 0))
         axes.push({ axis, frozen: { state: f.state, grade: f.grade }, derived: { state: d.state, grade: d.grade } });
     }
     if (!axes.length) return null;
@@ -1388,29 +1454,36 @@ export class Reevaluation {
    *  stale (contradiction R33, R36 refuse a CORRECTED kind on K5), so none is asked. Answers `{byPair, read}`: `byPair`
    *  keyed `<dependent>\0<target>`, each cause list in (ord, candidate) order; `read` false when a tensions read could
    *  not be made, so no answer reads "none corrected" that did not read it (R21). Reads only. */
+  /** @param {BasisLeg[]} legs @param {unknown} viewer @param {Visible} visible @returns {ArmCauses & {read: boolean}} */
   #corrected(legs, viewer, visible) {
+    /** @type {Map<string, (Cause & {ord: number, candidate: string})[]>} */
     const byPair = new Map();
     const rows = legs.filter((l) => l && l.bundle_id && l.target_id && visible(l.bundle_id) !== null);
     if (!rows.length) return { byPair, read: true };
     const cids = [...new Set(rows.map((l) => l.content_id).filter(Boolean))];
-    const caps = new Map((cids.length
+    /** @type {CaptureRow[]} */
+    const capRows = cids.length
       ? this.#rows(`SELECT content_id, capture_sha FROM content WHERE content_id IN (SELECT value FROM json_each(?)) LIMIT ?`,
                    JSON.stringify(cids), cids.length)
-      : []).filter((r) => r.capture_sha).map((r) => [r.content_id, r.capture_sha]));
+      : [];
+    const caps = new Map(capRows.flatMap(/** @returns {[string, string][]} */ (r) => (r.capture_sha ? [[r.content_id, r.capture_sha]] : [])));
     const tids = [...new Set(rows.map((l) => l.target_id))];
+    /** @type {Map<string, {name: string, ref: string, version: string}[]>} */
     const claims = new Map();
-    for (const v of this.#rows(
+    for (const v of /** @type {ClaimRow[]} */ (this.#rows(
       `SELECT bundle_id, name, claim FROM inquiry_basis_versions
         WHERE bundle_id IN (SELECT value FROM json_each(?)) AND claim IS NOT NULL AND claim <> ''
-        ORDER BY bundle_id, name`, JSON.stringify(tids))) {
-      if (!claims.has(v.bundle_id)) claims.set(v.bundle_id, []);
-      claims.get(v.bundle_id).push({ name: v.name, ref: `${v.bundle_id}|${v.name}`, version: sha256HexSync(String(v.claim)) });
+        ORDER BY bundle_id, name`, JSON.stringify(tids)))) {
+      listOf(claims, v.bundle_id).push({ name: v.name, ref: `${v.bundle_id}|${v.name}`, version: sha256HexSync(String(v.claim)) });
     }
     /* Each referent asked once, in chunks of contradiction's own bound (its R27, C-60.3). */
+    /** @param {string} ref @param {string} version @returns {string} */
     const key = (ref, version) => `${ref}\u0000${version}`;
+    /** @type {Map<string, {ref: string, version: string}>} */
     const asked = new Map();
     for (const [cid, cap] of caps) asked.set(key(cid, cap), { ref: cid, version: cap });
     for (const list of claims.values()) for (const c of list) asked.set(key(c.ref, c.version), { ref: c.ref, version: c.version });
+    /** @type {Map<string, Mark[]>} */
     const stale = new Map();
     let read = true;
     const all = [...asked.entries()];
@@ -1421,8 +1494,11 @@ export class Reevaluation {
       if (!t || t.ok !== true || t.undetermined || !Array.isArray(t.referents) || t.referents.length !== chunk.length) {
         read = false; continue;
       }
+      const referents = t.referents;
       chunk.forEach(([k], j) => {
-        const marks = (t.referents[j] && Array.isArray(t.referents[j].marks) ? t.referents[j].marks : [])
+        const r = referents[j];
+        /** @type {Mark[]} */
+        const marks = (r && Array.isArray(r.marks) ? r.marks : [])
           .filter((m) => m && m.mark === "stale" && m.candidate);
         if (marks.length) stale.set(k, marks);
       });
@@ -1430,10 +1506,12 @@ export class Reevaluation {
     if (!stale.size) return { byPair, read };
     /* Only a LIVE leg rests on anything (R7): a divided citer and a severed leg carry no cause. Asked only of the
        targets a stale side was found under. */
+    /** @param {BasisLeg} l @returns {{m: Mark, side: CorrectedSide}[]} */
     const hitOn = (l) => {
+      /** @type {{m: Mark, side: CorrectedSide}[]} */
       const out = [];
       const cap = l.content_id ? caps.get(l.content_id) : null;
-      if (cap) for (const m of stale.get(key(l.content_id, cap)) || [])
+      if (l.content_id && cap) for (const m of stale.get(key(l.content_id, cap)) || [])
         out.push({ m, side: { on: "content", content_id: l.content_id, capture_sha: cap } });
       for (const c of claims.get(l.target_id) || [])
         for (const m of stale.get(key(c.ref, c.version)) || [])
@@ -1441,6 +1519,7 @@ export class Reevaluation {
       return out;
     };
     const hits = rows.map((l) => ({ l, found: hitOn(l) })).filter((h) => h.found.length);
+    /** @type {Map<string, Set<string>>} */
     const live = new Map();
     for (const t of new Set(hits.map((h) => h.l.target_id))) {
       let r = null;
@@ -1448,14 +1527,15 @@ export class Reevaluation {
       live.set(t, new Set((r && Array.isArray(r.all) ? r.all : []).map((x) => `${x.bundle_id}\u0000${x.ord}`)));
     }
     for (const { l, found } of hits) {
-      if (!live.get(l.target_id).has(`${l.bundle_id}\u0000${l.ord}`)) continue;
+      if (!held(live, l.target_id).has(`${l.bundle_id}\u0000${l.ord}`)) continue;
       const pk = `${l.bundle_id}\u0000${l.target_id}`;
-      if (!byPair.has(pk)) byPair.set(pk, []);
-      for (const { m, side } of found) {
+      const list = listOf(byPair, pk);
+      for (const { m: mark, side } of found) {
+        const m = markRead(mark);
         const what = side.on === "content"
           ? word("reevaluation.passage_leg_rests", { content_id: String(side.content_id), capture_sha: String(side.capture_sha.slice(0, 12)) })
           : word("reevaluation.claim_version_leg", { inquiry: String(side.inquiry), version: String(side.version) });
-        byPair.get(pk).push({
+        list.push({
           source: "corrected", since: m.at ?? null, ord: l.ord, candidate: m.candidate, kind: m.kind ?? null,
           reason: m.reason ?? null, member: m.member ?? null,
           ...(m.inquiry ? { inquiry: m.inquiry } : {}), ...(m.act ? { act: m.act } : {}), side,
@@ -1475,28 +1555,34 @@ export class Reevaluation {
 
   /* R28: the captures each leg rests on, keyed `<bundle>\0<ord>`: its content row's capture (content R45), or, on a
      leg naming no passage, each capture its target registers (provenance's `register`, R48). */
+  /** @param {BasisLeg[]} legs @returns {Map<string, string[]>} */
   #legCaptures(legs) {
+    /** @type {Map<string, string[]>} */
     const out = new Map();
     const cids = [...new Set(legs.map((l) => l.content_id).filter(Boolean))];
-    const byCid = new Map((cids.length
+    /** @type {CaptureRow[]} */
+    const capRows = cids.length
       ? this.#rows(`SELECT content_id, capture_sha FROM content WHERE content_id IN (SELECT value FROM json_each(?)) LIMIT ?`,
-                   JSON.stringify(cids), cids.length) : []).filter((r) => r.capture_sha).map((r) => [r.content_id, r.capture_sha]));
+                   JSON.stringify(cids), cids.length) : [];
+    const byCid = new Map(capRows.flatMap(/** @returns {[string, string][]} */ (r) => (r.capture_sha ? [[r.content_id, r.capture_sha]] : [])));
     const whole = [...new Set(legs.filter((l) => !l.content_id).map((l) => l.target_id))];
+    /** @type {Map<string, string[]>} */
     const byTarget = new Map();
     for (const r of whole.length
-      ? this.#rows(`SELECT DISTINCT bundle_id, capture_sha FROM register WHERE bundle_id IN (SELECT value FROM json_each(?))
-                     ORDER BY bundle_id, capture_sha`, JSON.stringify(whole)) : []) {
-      if (!byTarget.has(r.bundle_id)) byTarget.set(r.bundle_id, []);
-      byTarget.get(r.bundle_id).push(r.capture_sha);
+      ? /** @type {RegisterRow[]} */ (this.#rows(`SELECT DISTINCT bundle_id, capture_sha FROM register WHERE bundle_id IN (SELECT value FROM json_each(?))
+                     ORDER BY bundle_id, capture_sha`, JSON.stringify(whole))) : []) {
+      listOf(byTarget, r.bundle_id).push(r.capture_sha);
     }
     for (const l of legs)
-      out.set(`${l.bundle_id}\u0000${l.ord}`, l.content_id ? (byCid.has(l.content_id) ? [byCid.get(l.content_id)] : [])
+      out.set(`${l.bundle_id}\u0000${l.ord}`, l.content_id ? (byCid.has(l.content_id) ? [held(byCid, l.content_id)] : [])
                                                             : byTarget.get(l.target_id) || []);
     return out;
   }
 
   /* R7's live legs, as a set of `<bundle>\0<ord>` per target (`inquiry.restsOnLive`). */
+  /** @param {string[]} targets @returns {Map<string, Map<string, LiveLeg>>} */
   #liveOn(targets) {
+    /** @type {Map<string, Map<string, LiveLeg>>} */
     const live = new Map();
     for (const t of new Set(targets)) {
       let r = null;
@@ -1510,7 +1596,9 @@ export class Reevaluation {
    *  per heard rung move of a source standing behind a capture it rests on (`source_knocks`, sources R15), when the move
    *  came after the dependent's last write (`bundles.last_updated`). Answers `{byPair}` keyed `<dependent>\0<target>`,
    *  each list latest move first, then ord. Reads only; `rungOf` is never called here. */
+  /** @param {BasisLeg[]} legs @param {Visible} visible @returns {ArmCauses} */
   #sourceMoves(legs, visible) {
+    /** @type {Map<string, (Cause & {ord: number, since: string})[]>} */
     const byPair = new Map();
     if (!this.#one(`SELECT 1 AS x FROM reevaluation_source_moves LIMIT 1`)) return { byPair };
     const rows = legs.filter((l) => l && l.bundle_id && l.target_id && visible(l.bundle_id) !== null);
@@ -1518,25 +1606,25 @@ export class Reevaluation {
     const caps = this.#legCaptures(rows);
     const allCaps = [...new Set([...caps.values()].flat())];
     if (!allCaps.length) return { byPair };
+    /** @type {Map<string, string[]>} */
     const sourcesOn = new Map();
-    for (const k of this.#rows(`SELECT DISTINCT capture_sha, source_id FROM source_knocks
+    for (const k of /** @type {KnockRow[]} */ (this.#rows(`SELECT DISTINCT capture_sha, source_id FROM source_knocks
                                  WHERE capture_sha IN (SELECT value FROM json_each(?)) ORDER BY capture_sha, source_id`,
-                               JSON.stringify(allCaps))) {
-      if (!sourcesOn.has(k.capture_sha)) sourcesOn.set(k.capture_sha, []);
-      sourcesOn.get(k.capture_sha).push(k.source_id);
+                               JSON.stringify(allCaps)))) {
+      listOf(sourcesOn, k.capture_sha).push(k.source_id);
     }
     const srcs = [...new Set([...sourcesOn.values()].flat())];
     if (!srcs.length) return { byPair };
+    /** @type {Map<string, SourceMoveRow[]>} */
     const movesOf = new Map();
-    for (const m of this.#rows(`SELECT move_id, source_id, entry_id, rung_before, rung_after, at FROM reevaluation_source_moves
+    for (const m of /** @type {SourceMoveRow[]} */ (this.#rows(`SELECT move_id, source_id, entry_id, rung_before, rung_after, at FROM reevaluation_source_moves
                                  WHERE source_id IN (SELECT value FROM json_each(?)) ORDER BY source_id, move_id`,
-                               JSON.stringify(srcs))) {
-      if (!movesOf.has(m.source_id)) movesOf.set(m.source_id, []);
-      movesOf.get(m.source_id).push(m);
+                               JSON.stringify(srcs)))) {
+      listOf(movesOf, m.source_id).push(m);
     }
     const deps = [...new Set(rows.map((l) => l.bundle_id))];
-    const written = new Map(this.#rows(`SELECT bundle_id, last_updated FROM bundles WHERE bundle_id IN (SELECT value FROM json_each(?)) LIMIT ?`,
-                                       JSON.stringify(deps), deps.length).map((r) => [r.bundle_id, r.last_updated]));
+    const written = this.#written(deps);
+    /** @type {{l: BasisLeg, cap: string, m: SourceMoveRow}[]} */
     const hits = [];
     for (const l of rows)
       for (const cap of caps.get(`${l.bundle_id}\u0000${l.ord}`) || [])
@@ -1546,10 +1634,9 @@ export class Reevaluation {
     if (!hits.length) return { byPair };
     const live = this.#liveOn(hits.map((h) => h.l.target_id));
     for (const { l, cap, m } of hits) {
-      if (!live.get(l.target_id).has(`${l.bundle_id}\u0000${l.ord}`)) continue;
+      if (!held(live, l.target_id).has(`${l.bundle_id}\u0000${l.ord}`)) continue;
       const pk = `${l.bundle_id}\u0000${l.target_id}`;
-      if (!byPair.has(pk)) byPair.set(pk, []);
-      byPair.get(pk).push({
+      listOf(byPair, pk).push({
         source: "source", since: m.at, ord: l.ord, source_id: m.source_id, entry: m.entry_id ?? null,
         rung_before: m.rung_before ?? null, rung_after: m.rung_after, capture_sha: cap,
         detail: localize("reevaluation.index.the_source_of_capture_cap", "the source of capture {cap}, which this leg rests on, moved from {v1} to {rung_after} at {at}: what the team knows of who gave it has changed. The leg's grade is unchanged; whether this finding still stands is the members' to decide.", { cap: String(cap.slice(0, 12)), v1: String(m.rung_before ?? "an unstated rung"), rung_after: String(m.rung_after), at: String(m.at) }),
@@ -1562,15 +1649,18 @@ export class Reevaluation {
 
   /* R28: the live legs resting on any capture `sourceId` stands behind, each `{bundle_id, ord, role, state, target}`, as
      the plane reads them (a listener is the plane's own; no viewer is asked). */
+  /** @param {string} sourceId @returns {LegOnTarget[]} */
   #legsOnSource(sourceId) {
-    return this.#legsOnCaptures(this.#rows(`SELECT DISTINCT capture_sha FROM source_knocks WHERE source_id = ?
-                                              ORDER BY capture_sha`, sourceId).map((r) => r.capture_sha));
+    return this.#legsOnCaptures(/** @type {{capture_sha: string}[]} */ (this.#rows(`SELECT DISTINCT capture_sha FROM source_knocks WHERE source_id = ?
+                                              ORDER BY capture_sha`, sourceId)).map((r) => r.capture_sha));
   }
 
   /* R28, R32: the live legs resting on any of `caps` (a passage's capture, or a capture a whole target registers), each
      `{bundle_id, ord, role, state, target}`, as the plane reads them. */
+  /** @param {string[]} caps @returns {LegOnTarget[]} */
   #legsOnCaptures(caps) {
     if (!caps.length) return [];
+    /** @type {BasisLeg[]} */
     const legs = this.#rows(
       `SELECT ib.bundle_id AS bundle_id, ib.ord AS ord, ib.target_id AS target_id FROM inquiry_basis ib
          JOIN content c ON c.content_id = ib.content_id
@@ -1580,18 +1670,27 @@ export class Reevaluation {
         WHERE (ib.content_id IS NULL OR ib.content_id = '') AND r.capture_sha IN (SELECT value FROM json_each(?))
        ORDER BY bundle_id, ord`, JSON.stringify(caps), JSON.stringify(caps));
     const live = this.#liveOn(legs.map((l) => l.target_id));
+    /** @type {LegOnTarget[]} */
     const out = [];
     for (const l of legs) {
-      const x = live.get(l.target_id).get(`${l.bundle_id}\u0000${l.ord}`);
+      const x = held(live, l.target_id).get(`${l.bundle_id}\u0000${l.ord}`);
       if (x) out.push({ bundle_id: l.bundle_id, ord: l.ord, role: x.role ?? null, state: x.state ?? null, target: l.target_id });
     }
     return out;
+  }
+
+  /* The dependents' last writes (`bundles.last_updated`), by dependent. */
+  /** @param {string[]} deps @returns {Map<string, string | null>} */
+  #written(deps) {
+    return new Map(/** @type {{bundle_id: string, last_updated: string | null}[]} */ (this.#rows(`SELECT bundle_id, last_updated FROM bundles WHERE bundle_id IN (SELECT value FROM json_each(?)) LIMIT ?`,
+                                       JSON.stringify(deps), deps.length)).map((r) => [r.bundle_id, r.last_updated]));
   }
 
   /** R28, R8: the listener registered with `sources.onDisclosure` (its R10), called after each disclosure, link or
    *  consent commits with `{source, entry, rung_before, rung_after}`. A move whose rung changed is kept as one row (R18),
    *  then told to R8's listeners as `kind: "source"`; one whose rung did not change writes nothing. It carries no value
    *  (sources R13) and regrades nothing. */
+  /** @param {SourceMoveTelling} [move] @returns {MovedAnswer} */
   sourceMoved({ source = null, entry = null, rung_before = null, rung_after = null } = {}) {
     const id = str(source);
     if (!id || typeof rung_after !== "string" || !rung_after || rung_before === rung_after) return { ok: true, moved: false };
@@ -1599,8 +1698,10 @@ export class Reevaluation {
     const at = this.#when();
     this.sql.exec(`INSERT INTO reevaluation_source_moves (source_id, entry_id, rung_before, rung_after, at) VALUES (?,?,?,?,?)`,
                   id, str(entry), before, rung_after, at);
+    /** @type {LegOnTarget[]} */
     let dependents = [];
     try { dependents = this.#legsOnSource(id); } catch { dependents = []; }
+    /** @type {MovedAnswer} */
     const out = { ok: true, moved: true, at, dependents: dependents.length };
     this.#tellAfterCommit({ kind: "source", subject: id, source: "source", since: at,
       detail: `the source ${id} moved from ${before ?? "an unstated rung"} to ${rung_after}; `
@@ -1614,7 +1715,9 @@ export class Reevaluation {
    *  capture of the document it targets (R28's captures: its passage's, or each its whole target registers), when the move came after the
    *  dependent's last write (`bundles.last_updated`). Answers `{byPair}` keyed `<dependent>\0<target>`, each list latest
    *  move first, then ord. Reads only; it names no author and regrades nothing. */
+  /** @param {BasisLeg[]} legs @param {Visible} visible @returns {ArmCauses} */
   #levelMoves(legs, visible) {
+    /** @type {Map<string, (Cause & {ord: number, since: string})[]>} */
     const byPair = new Map();
     const anyObs = !!this.#one(`SELECT 1 AS x FROM reevaluation_level_moves LIMIT 1`);
     const anyCap = !!this.#one(`SELECT 1 AS x FROM reevaluation_capture_level_moves LIMIT 1`);
@@ -1622,30 +1725,32 @@ export class Reevaluation {
     const rows = legs.filter((l) => l && l.bundle_id && l.target_id && visible(l.bundle_id) !== null);
     if (!rows.length) return { byPair };
     const obs = [...new Set(rows.map((l) => l.target_id))];
+    /** @type {Map<string, LevelMove[]>} */
     const movesOf = new Map();
-    for (const m of this.#rows(`SELECT move_id, observation, level_before, level_after, case_id, edition, at
+    for (const m of /** @type {(LevelMove & {observation: string})[]} */ (this.#rows(`SELECT move_id, observation, level_before, level_after, case_id, edition, at
                                   FROM reevaluation_level_moves WHERE observation IN (SELECT value FROM json_each(?))
-                                 ORDER BY observation, move_id`, JSON.stringify(obs))) {
-      if (!movesOf.has(m.observation)) movesOf.set(m.observation, []);
-      movesOf.get(m.observation).push(m);
+                                 ORDER BY observation, move_id`, JSON.stringify(obs)))) {
+      listOf(movesOf, m.observation).push(m);
     }
     /* R32: a capture's attesting member's moves, on the legs targeting a document whose capture it is (R28's captures). */
+    /** @type {Map<string, LevelMove[]>} */
     const capMoves = new Map();
+    /** @type {Map<string, string[]>} */
     const caps = anyCap ? this.#legCaptures(rows) : new Map();
     const allCaps = [...new Set([...caps.values()].flat())];
-    for (const m of allCaps.length ? this.#rows(`SELECT move_id, capture_sha, level_before, level_after, case_id, edition, at
+    for (const m of allCaps.length ? /** @type {(LevelMove & {capture_sha: string})[]} */ (this.#rows(`SELECT move_id, capture_sha, level_before, level_after, case_id, edition, at
                                                    FROM reevaluation_capture_level_moves
                                                   WHERE capture_sha IN (SELECT value FROM json_each(?))
-                                                  ORDER BY capture_sha, move_id`, JSON.stringify(allCaps)) : []) {
-      if (!capMoves.has(m.capture_sha)) capMoves.set(m.capture_sha, []);
-      capMoves.get(m.capture_sha).push(m);
+                                                  ORDER BY capture_sha, move_id`, JSON.stringify(allCaps))) : []) {
+      listOf(capMoves, m.capture_sha).push(m);
     }
+    /** @param {BasisLeg} l @returns {LevelMove[]} */
     const movesOn = (l) => [...(movesOf.get(l.target_id) || []),
       ...(caps.get(`${l.bundle_id}\u0000${l.ord}`) || []).flatMap((c) => capMoves.get(c) || [])];
     if (!movesOf.size && !capMoves.size) return { byPair };
     const deps = [...new Set(rows.filter((l) => movesOn(l).length).map((l) => l.bundle_id))];
-    const written = new Map(this.#rows(`SELECT bundle_id, last_updated FROM bundles WHERE bundle_id IN (SELECT value FROM json_each(?)) LIMIT ?`,
-                                       JSON.stringify(deps), deps.length).map((r) => [r.bundle_id, r.last_updated]));
+    const written = this.#written(deps);
+    /** @type {{l: BasisLeg, m: LevelMove}[]} */
     const hits = [];
     for (const l of rows)
       for (const m of movesOn(l))
@@ -1653,10 +1758,9 @@ export class Reevaluation {
     if (!hits.length) return { byPair };
     const live = this.#liveOn(hits.map((h) => h.l.target_id));
     for (const { l, m } of hits) {
-      if (!live.get(l.target_id).has(`${l.bundle_id}\u0000${l.ord}`)) continue;
+      if (!held(live, l.target_id).has(`${l.bundle_id}\u0000${l.ord}`)) continue;
       const pk = `${l.bundle_id}\u0000${l.target_id}`;
-      if (!byPair.has(pk)) byPair.set(pk, []);
-      byPair.get(pk).push({
+      listOf(byPair, pk).push({
         source: "attribution", since: m.at, ord: l.ord,
         ...(m.capture_sha ? { capture_sha: m.capture_sha } : { observation: m.observation }),
         level_before: m.level_before, level_after: m.level_after, case: m.case_id ?? null, edition: m.edition ?? null,
@@ -1675,6 +1779,7 @@ export class Reevaluation {
    *  instant (the commit's); one that does not read as an instant is replaced by now. It regrades nothing. R32: `capture`
    *  (a whole sha-256) in place of `observation`, for an off-the-record capture's attesting member; a call naming both,
    *  or a capture that is not one, writes nothing. */
+  /** @param {LevelTelling} [move] @returns {MovedAnswer} */
   levelMoved({ observation = null, capture = null, from = null, to = null, case: caseId = null, edition = null,
                 at = null } = {}) {
     const before = str(from), after = str(to);
@@ -1688,15 +1793,18 @@ export class Reevaluation {
     const id = str(observation);
     if (!id || !before || !after || before === after) return { ok: true, moved: false };
     const when = typeof at === "string" && at.trim() && Number.isFinite(Date.parse(at.trim())) ? at.trim() : this.#when();
-    const ed = Number.isInteger(edition) ? edition
+    const ed = typeof edition === "number" && Number.isInteger(edition) ? edition
       : typeof edition === "string" && /^\d+$/.test(edition.trim()) ? Number(edition.trim()) : null;
+    /** @type {LevelMove} */
     const m = { observation: id, level_before: before, level_after: after, case_id: str(caseId), edition: ed, at: when };
     this.sql.exec(`INSERT INTO reevaluation_level_moves (observation, level_before, level_after, case_id, edition, at)
                    VALUES (?,?,?,?,?,?)`, id, before, after, m.case_id, ed, when);
     let live = null;
     try { live = this.inquiry.restsOnLive(id); } catch { live = null; }
+    /** @type {LegDependent[]} */
     const dependents = (live && Array.isArray(live.all) ? live.all : [])
       .map((l) => ({ bundle_id: l.bundle_id, ord: l.ord, role: l.role ?? null, state: l.state ?? null }));
+    /** @type {MovedAnswer} */
     const out = { ok: true, moved: true, at: when, dependents: dependents.length };
     this.#tellAfterCommit({ kind: "attribution", subject: id, source: "attribution", since: when,
       detail: `${attributionDetail(m)} ${dependents.length ? "What rests on it is named." : "Nothing here rests on it."}`,
@@ -1708,15 +1816,20 @@ export class Reevaluation {
      row per call (the capture, both levels, the case, the edition and the instant; no member, no text), then R8's
      listeners told `kind: "attribution"`, `subject` the capture, with the live legs targeting a document whose capture
      it is. It names no member and regrades nothing. */
+  /** @param {string} cap @param {string} before @param {string} after @param {unknown} caseId @param {unknown} edition
+   *  @param {unknown} at @returns {MovedAnswer} */
   #captureLevelMoved(cap, before, after, caseId, edition, at) {
     const when = typeof at === "string" && at.trim() && Number.isFinite(Date.parse(at.trim())) ? at.trim() : this.#when();
-    const ed = Number.isInteger(edition) ? edition
+    const ed = typeof edition === "number" && Number.isInteger(edition) ? edition
       : typeof edition === "string" && /^\d+$/.test(edition.trim()) ? Number(edition.trim()) : null;
+    /** @type {LevelMove} */
     const m = { capture_sha: cap, level_before: before, level_after: after, case_id: str(caseId), edition: ed, at: when };
     this.sql.exec(`INSERT INTO reevaluation_capture_level_moves (capture_sha, level_before, level_after, case_id, edition, at)
                    VALUES (?,?,?,?,?,?)`, cap, before, after, m.case_id, ed, when);
+    /** @type {LegDependent[]} */
     let dependents = [];
     try { dependents = this.#legsOnCaptures([cap]).map(({ target, ...l }) => l); } catch { dependents = []; }
+    /** @type {MovedAnswer} */
     const out = { ok: true, moved: true, at: when, dependents: dependents.length };
     this.#tellAfterCommit({ kind: "attribution", subject: cap, source: "attribution", since: when,
       detail: `${attributionDetail(m)} ${dependents.length ? "What rests on it is named." : "Nothing here rests on it."}`,
@@ -1728,8 +1841,10 @@ export class Reevaluation {
 
   /* R34: the event an id a leg names stands for: an `EVT-` id itself, or the event `events.eventForAct` answers for an
      `ACT-` id (its R21); null for any other id, or when events cannot say. Memoised in `memo` for one answer. */
+  /** @param {string} id @param {Map<string, string | null>} [memo] @returns {string | null} */
   #eventOf(id, memo = new Map()) {
-    if (memo.has(id)) return memo.get(id);
+    if (memo.has(id)) return held(memo, id);
+    /** @type {string | null} */
     let e = null;
     if (EVENT_REF.test(id)) e = id;
     else if (ACT_REF.test(id)) {
@@ -1742,9 +1857,11 @@ export class Reevaluation {
   }
 
   /* R34: the ids a basis leg may name for one event: the event and every `ACT-` id a leg names that aliases it. */
+  /** @param {string} eventId @returns {string[]} */
   #namesOfEvent(eventId) {
-    const acts = this.#rows(`SELECT DISTINCT target_id FROM inquiry_basis WHERE target_id LIKE 'ACT-%' ORDER BY target_id`)
+    const acts = /** @type {{target_id: string}[]} */ (this.#rows(`SELECT DISTINCT target_id FROM inquiry_basis WHERE target_id LIKE 'ACT-%' ORDER BY target_id`))
       .map((r) => r.target_id);
+    /** @type {Map<string, string | null>} */
     const memo = new Map();
     return [eventId, ...acts.filter((a) => this.#eventOf(a, memo) === eventId)];
   }
@@ -1752,11 +1869,13 @@ export class Reevaluation {
   /* R34, R35: the live legs (R7) resting on any of `targets`, each `{bundle_id, ord, role, state, target}`, as the plane
      reads them (a listener is the plane's own; no viewer is asked). Direct dependents only: a dependent's own
      dependents are not walked (Choices 19). */
+  /** @param {string[]} targets @returns {LegOnTarget[]} */
   #liveLegsOn(targets) {
     const live = this.#liveOn(targets);
+    /** @type {LegOnTarget[]} */
     const out = [];
     for (const t of new Set(targets))
-      for (const x of live.get(t).values())
+      for (const x of held(live, t).values())
         out.push({ bundle_id: x.bundle_id, ord: x.ord, role: x.role ?? null, state: x.state ?? null, target: t });
     return out.sort((a, b) => (a.bundle_id < b.bundle_id ? -1 : a.bundle_id > b.bundle_id ? 1 : 0) || (a.ord - b.ord));
   }
@@ -1769,10 +1888,11 @@ export class Reevaluation {
    *  module's clock, so a dependent written between the change and its telling is ordered by when the event changed. A
    *  telling stating no readable `at` breaks events' R16 and is not kept, the answer saying why (R21). Any other change,
    *  or a telling nothing rests on, writes nothing. It moves nothing and never throws. */
+  /** @param {EventTelling} [telling] @returns {HeardAnswer} */
   eventChanged({ eventId = null, change = null, at = null } = {}) {
     try {
       const id = str(eventId);
-      if (!id || !EVENT_CHANGES.includes(change)) return { ok: true, kept: false };
+      if (!id || typeof change !== "string" || !EVENT_CHANGES.includes(change)) return { ok: true, kept: false };
       const names = this.#namesOfEvent(id);
       if (!this.#one(`SELECT 1 AS x FROM inquiry_basis WHERE target_id IN (SELECT value FROM json_each(?)) LIMIT 1`,
                      JSON.stringify(names)))
@@ -1781,9 +1901,11 @@ export class Reevaluation {
       if (!told || Number.isNaN(instantOrder(told, told))) return { ok: true, kept: false, why: TELLING_UNTIMED };
       at = told;
       this.sql.exec(`INSERT INTO reevaluation_event_changes (event_id, change, at) VALUES (?,?,?)`, id, change, at);
+      /** @type {LegOnTarget[]} */
       let dependents = [];
       try { dependents = this.#liveLegsOn(names); } catch { dependents = []; }
-      const out = { ok: true, kept: true, at, dependents: dependents.length };
+      /** @type {HeardAnswer} */
+      const out = { ok: true, kept: true, at: told, dependents: dependents.length };
       this.#tellAfterCommit({ kind: EVENT_CHANGED, subject: id, source: EVENT_CHANGED, since: at, change,
         detail: localize("reevaluation.index.the_event_id_v1_v2", "the event {id} {v1}; {v2}", { id: String(id), v1: String(change === "when_moved" ? "moved in time" : "had a participant re-resolved"), v2: String(dependents.length ? localize("reevaluation.index.event_rests_directly", "what rests on it directly is named") : localize("reevaluation.index.event_nothing_live", "nothing live here rests on it")) }),
         dependents }, out);
@@ -1796,6 +1918,7 @@ export class Reevaluation {
    *  calculation, the input and this module's instant; no value), then told to R8's listeners as
    *  `kind: "calculation_input_changed"` with the live legs resting on it, direct dependents only. Nothing is recomputed
    *  here. A telling nothing rests on writes nothing. It never throws. */
+  /** @param {InputTelling} [telling] @returns {HeardAnswer} */
   inputChanged({ calcId = null, input = null } = {}) {
     try {
       const id = str(calcId);
@@ -1805,8 +1928,10 @@ export class Reevaluation {
       const at = this.#when();
       const inp = input == null ? null : String(input);
       this.sql.exec(`INSERT INTO reevaluation_input_changes (calc_id, input, at) VALUES (?,?,?)`, id, inp, at);
+      /** @type {LegOnTarget[]} */
       let dependents = [];
       try { dependents = this.#liveLegsOn([id]); } catch { dependents = []; }
+      /** @type {HeardAnswer} */
       const out = { ok: true, kept: true, at, dependents: dependents.length };
       this.#tellAfterCommit({ kind: CALCULATION_INPUT_CHANGED, subject: id, source: CALCULATION_INPUT_CHANGED, since: at,
         input: inp,
@@ -1822,7 +1947,9 @@ export class Reevaluation {
    *  one per kept telling about that event, and a live leg naming a calculation one per kept telling about it, when the
    *  telling came after the dependent's last write (`bundles.last_updated`). Answers `{byPair}` keyed
    *  `<dependent>\0<target>`, each list latest telling first, then ord. Reads only; moves nothing (R19). */
+  /** @param {BasisLeg[]} legs @param {Visible} visible @returns {ArmCauses} */
   #heardChanges(legs, visible) {
+    /** @type {Map<string, (Cause & {ord: number, since: string})[]>} */
     const byPair = new Map();
     const anyEvent = !!this.#one(`SELECT 1 AS x FROM reevaluation_event_changes LIMIT 1`);
     const anyInput = !!this.#one(`SELECT 1 AS x FROM reevaluation_input_changes LIMIT 1`);
@@ -1830,16 +1957,20 @@ export class Reevaluation {
     const rows = legs.filter((l) => l && l.bundle_id && l.target_id && visible(l.bundle_id) !== null
       && (EVENT_REF.test(l.target_id) || ACT_REF.test(l.target_id) || CALC_REF.test(l.target_id)));
     if (!rows.length) return { byPair };
+    /** @type {Map<string, string | null>} */
     const memo = new Map();
+    /** @type {Map<string, string>} */
     const eventOf = new Map();
     if (anyEvent)
       for (const t of new Set(rows.map((l) => l.target_id).filter((t) => !CALC_REF.test(t)))) {
         const e = this.#eventOf(t, memo);
         if (e) eventOf.set(t, e);
       }
+    /** @param {HeardRow[]} list @param {"event_id" | "calc_id"} key @returns {Map<string | undefined, HeardRow[]>} */
     const group = (list, key) => {
+      /** @type {Map<string | undefined, HeardRow[]>} */
       const m = new Map();
-      for (const x of list) { if (!m.has(x[key])) m.set(x[key], []); m.get(x[key]).push(x); }
+      for (const x of list) listOf(m, x[key]).push(x);
       return m;
     };
     const evIds = [...new Set(eventOf.values())];
@@ -1848,12 +1979,13 @@ export class Reevaluation {
     const calcIds = anyInput ? [...new Set(rows.map((l) => l.target_id).filter((t) => CALC_REF.test(t)))] : [];
     const inMoves = group(calcIds.length ? this.#rows(`SELECT change_id, calc_id, input, at FROM reevaluation_input_changes
       WHERE calc_id IN (SELECT value FROM json_each(?)) ORDER BY calc_id, change_id`, JSON.stringify(calcIds)) : [], "calc_id");
+    /** @param {BasisLeg} l @returns {HeardRow[]} */
     const movesOn = (l) => (CALC_REF.test(l.target_id) ? inMoves.get(l.target_id) || []
       : evMoves.get(eventOf.get(l.target_id)) || []);
     const deps = [...new Set(rows.filter((l) => movesOn(l).length).map((l) => l.bundle_id))];
     if (!deps.length) return { byPair };
-    const written = new Map(this.#rows(`SELECT bundle_id, last_updated FROM bundles WHERE bundle_id IN (SELECT value FROM json_each(?)) LIMIT ?`,
-                                       JSON.stringify(deps), deps.length).map((r) => [r.bundle_id, r.last_updated]));
+    const written = this.#written(deps);
+    /** @type {{l: BasisLeg, m: HeardRow}[]} */
     const hits = [];
     for (const l of rows)
       for (const m of movesOn(l))
@@ -1861,18 +1993,18 @@ export class Reevaluation {
     if (!hits.length) return { byPair };
     const live = this.#liveOn(hits.map((h) => h.l.target_id));
     for (const { l, m } of hits) {
-      if (!live.get(l.target_id).has(`${l.bundle_id}\u0000${l.ord}`)) continue;
+      if (!held(live, l.target_id).has(`${l.bundle_id}\u0000${l.ord}`)) continue;
       const pk = `${l.bundle_id}\u0000${l.target_id}`;
-      if (!byPair.has(pk)) byPair.set(pk, []);
+      const list = listOf(byPair, pk);
       if (m.calc_id)
-        byPair.get(pk).push({
+        list.push({
           source: CALCULATION_INPUT_CHANGED, since: m.at, ord: l.ord, calculation: m.calc_id, input: m.input ?? null,
           detail: `an input of the calculation ${m.calc_id}${m.input ? ` (${m.input})` : ""}, which this leg rests on, `
             + `changed at ${m.at}. The calculation is recomputed only by its own module's act (at acceptance, at `
             + `publication and in the checker), never here, and the leg is unchanged; whether this finding still stands is `
             + `the members' to decide.` });
       else
-        byPair.get(pk).push({
+        list.push({
           source: EVENT_CHANGED, since: m.at, ord: l.ord, event: m.event_id, change: m.change,
           ...(l.target_id !== m.event_id ? { act: l.target_id } : {}),
           detail: `the event ${m.event_id}${l.target_id !== m.event_id ? ` (named on this leg as ${l.target_id})` : ""}, `
@@ -1888,20 +2020,23 @@ export class Reevaluation {
 
   /* R20 (R34): whether a viewer may see an event a leg names (itself, or an `ACT-` id aliasing it), by events' own read
      (its R26): an event it does not answer for this viewer is not seen. A machine credential is not filtered. */
+  /** @param {string} id @param {unknown} viewer @param {Map<string, string | null>} [memo] @returns {boolean} */
   #eventSeen(id, viewer, memo = new Map()) {
     if (viewerPredicate(viewer).scope === "member") return true;
     const e = this.#eventOf(id, memo);
     if (!e) return false;
     let r = null;
     try { r = this.events.readEvent({ eventId: e, viewer }); } catch { r = null; }
-    return !!r && r.ok !== false && r.found === true;
+    return !!r && typeof r === "object" && !("ok" in r && r.ok === false) && "found" in r && r.found === true;
   }
 
   /* R1, R20: whether a viewer may see a target: a ref through accepted work (R1), an event through events (R34), a
      bundle through membership; any other row (a calculation, an occurrence) is not seen by a member, since no read here
      can say it may be (fail closed), and is seen by a machine credential. */
+  /** @param {unknown} viewer @param {RefSeer} [refs] @returns {(t: string) => boolean} */
   #targetSeer(viewer, refs = this.#refSeer(viewer)) {
     const visible = this.#redactor(viewer);
+    /** @type {Map<string, string | null>} */
     const memo = new Map();
     return (t) => (isRef(t) ? refs.seen(t) : EVENT_REF.test(t) || ACT_REF.test(t) ? this.#eventSeen(t, viewer, memo)
       : visible(t) !== null);
@@ -1911,6 +2046,7 @@ export class Reevaluation {
 
   /** R1–R6: the re-evaluation obligation, derived on read. With `target`, the dependents of one moved thing (and, R17,
    *  that thing itself if its derivation weakened under a published edition); with none, every id a basis leg names. */
+  /** @param {{target?: unknown, viewer?: unknown}} [args] @returns {ReevaluationsAnswer} */
   reevaluations({ target = null, viewer = null } = {}) {
     const t0 = str(target);
     /* R1 (N522): an imported finding reference is a target, seen when accepted work answers it for this viewer. */
@@ -1922,27 +2058,34 @@ export class Reevaluation {
     /* Bounded by the number of DISTINCT basis targets rather than by the corpus: the same index read the other way, and
        each costs one row read before it is dismissed as unmoved. */
     const targets = t0 ? [t0]
-      : this.#rows(`SELECT DISTINCT target_id FROM inquiry_basis ORDER BY target_id`).map((r) => r.target_id);
+      : /** @type {{target_id: string}[]} */ (this.#rows(`SELECT DISTINCT target_id FROM inquiry_basis ORDER BY target_id`)).map((r) => r.target_id);
     const dependents = t0 ? [t0]
-      : this.#rows(`SELECT DISTINCT bundle_id FROM inquiry_basis ORDER BY bundle_id`).map((r) => r.bundle_id);
+      : /** @type {{bundle_id: string}[]} */ (this.#rows(`SELECT DISTINCT bundle_id FROM inquiry_basis ORDER BY bundle_id`)).map((r) => r.bundle_id);
     const visible = this.#redactor(viewer);
     const reg = this.#registry([...targets, ...dependents]);
     const wp = this.#workProducts();
     const dk = this.#docket();
     const aw = this.#accepted();
     const mv = this.#publisherMoves();
-    const obligations = [], closedOnly = [];
+    /** @type {Obligation[]} */
+    const obligations = [];
+    /** @type {ClosedObligation[]} */
+    const closedOnly = [];
     /* Each obligation found is held with its causes, and the recorded re-evaluations of exactly those pairs are read
        once after the walk (R16), so that read is bounded by the answer. */
+    /** @type {{o: FoundObligation, causes: Cause[]}[]} */
     const found = [];
     /* R20: whether this answer withheld a dependent or a superseder; stated only of one target. */
     let withheld = false;
+    /** @param {FoundObligation} o @param {Cause[]} causes @returns {number} */
     const place = (o, causes) => found.push({ o, causes });
     /* R27, R28, R29: the corrected, source and attribution causes, over the legs resting on these targets, read once for the answer. */
+    /** @type {BasisLeg[]} */
     const onTargets = this.#rows(`SELECT bundle_id, ord, target_id, content_id FROM inquiry_basis
                    WHERE target_id IN (SELECT value FROM json_each(?)) ORDER BY bundle_id, ord`, JSON.stringify(targets));
     /* R27–R30 are read for every dependent: the walk below withholds one the viewer may not see, and so knows that it did
        (R20's `out_of_view` on one target), where a dependent filtered out here would leave its target unwalked. */
+    /** @type {Visible} */
     const all = (id) => id ?? null;
     const corr = this.#corrected(onTargets, viewer, all);
     const srcm = this.#sourceMoves(onTargets, all);
@@ -1968,20 +2111,22 @@ export class Reevaluation {
       if (moved && moved.withheld) withheld = true;
       /* A target whose only causes are R27's–R35's is read for its own state and type here, as `#moved` reads one (an
          event or a calculation is no bundle: both read null). */
+      /** @type {{state: string | null, object_type: string | null}} */
       const own = moved ? { state: moved.state, object_type: moved.object_type }
         : this.#one(`SELECT current_state AS state, object_type FROM bundles WHERE bundle_id=?`, t)
           || { state: null, object_type: null };
       const rest = this.inquiry.restingOn(t);
       const legs = rest && rest.ok !== false && Array.isArray(rest.dependents) ? rest.dependents : [];
+      /** @type {Map<string, RestingLeg[]>} */
       const byBundle = new Map();
       for (const l of legs) {
         /* The row IS about this dependent, so an invisible one is withheld whole and no count of the withheld is
            reported, because that count is the leak (R3). */
         if (visible(l.bundle_id) === null) { withheld = true; continue; }
-        if (!byBundle.has(l.bundle_id)) byBundle.set(l.bundle_id, []);
-        byBundle.get(l.bundle_id).push(l);
+        listOf(byBundle, l.bundle_id).push(l);
       }
       for (const [bundleId, mine] of byBundle) {
+        /** @type {DependentRow | null} */
         const dep = this.#one(`SELECT title, object_type, current_state FROM bundles WHERE bundle_id=?`, bundleId);
         /* The leg's OWN cited edition comes from the dependent's document: `target_edition` is authored on the leg
            (DEC-12) and inquiry_basis does not project it. */
@@ -1990,24 +2135,27 @@ export class Reevaluation {
         /* REC-160 / DEC-70: SEVERANCE DISCHARGES SUPPORT, NEVER CONNECTION. A withdrawn leg still RECEIVES the
            obligation, and the read marks it (connections' one severance predicate, through inquiry's `restingOn`). */
         const legStatus = mine.some((l) => l.status === "severed") ? "severed" : "confirmed";
+        /** @type {Cause[]} */
         const causes = moved ? [...moved.causes] : [];
-        if (moved && moved.edition) {
+        const edition = moved ? moved.edition : null;
+        if (moved && edition) {
           for (const l of mine) {
-            const cited = fmBasis[l.ord] && fmBasis[l.ord].target_edition != null
-              ? Number(fmBasis[l.ord].target_edition) : null;
-            if (cited === null || cited < moved.edition.latest)
-              causes.push({ source: "edition", since: moved.edition.since, ord: l.ord,
-                            cited_edition: cited, latest_edition: moved.edition.latest,
-                            latest_ratified_edition: moved.edition.latest_ratified,
+            const leg = fmBasis[l.ord];
+            const cited = leg && leg.target_edition != null
+              ? Number(leg.target_edition) : null;
+            if (cited === null || cited < edition.latest)
+              causes.push({ source: "edition", since: edition.since, ord: l.ord,
+                            cited_edition: cited, latest_edition: edition.latest,
+                            latest_ratified_edition: edition.latest_ratified,
                             detail: legStatus === "severed"
                               ? localize("reevaluation.index.v1_a_withdrawn_leg_supports", "{v1} A withdrawn leg supports nothing here: it adds nothing to strength, gates nothing and counts toward no bar. It is listed because the connection still informs a second look (DEC-70).", { v1: String(cited === null
                                 ? `this leg was WITHDRAWN (severed) and named no edition of ${t}, which `
-                                  + `now stands at edition ${moved.edition.latest}.`
+                                  + `now stands at edition ${edition.latest}.`
                                 : `this leg was WITHDRAWN (severed) and named edition ${cited} of ${t}, `
-                                  + `which now stands at edition ${moved.edition.latest}.`) })
+                                  + `which now stands at edition ${edition.latest}.`) })
                               : cited === null
-                              ? localize("reevaluation.index.this_leg_names_no_edition", "this leg names no edition of {t}, which now stands at edition {latest}. A leg keeps citing the edition it names (DEC-12) and this one names none, so which edition it rests on cannot be read off the record.", { t: String(t), latest: String(moved.edition.latest) })
-                              : localize("reevaluation.index.this_leg_rests_on_edition", "this leg rests on edition {cited} of {t}, which now stands at edition {latest}. Edition {cited_2} keeps answering with its own signature and its own frozen strength; nothing here follows the case forward on your behalf (DEC-12).", { cited: String(cited), t: String(t), latest: String(moved.edition.latest), cited_2: String(cited) }) });
+                              ? localize("reevaluation.index.this_leg_names_no_edition", "this leg names no edition of {t}, which now stands at edition {latest}. A leg keeps citing the edition it names (DEC-12) and this one names none, so which edition it rests on cannot be read off the record.", { t: String(t), latest: String(edition.latest) })
+                              : localize("reevaluation.index.this_leg_rests_on_edition", "this leg rests on edition {cited} of {t}, which now stands at edition {latest}. Edition {cited_2} keeps answering with its own signature and its own frozen strength; nothing here follows the case forward on your behalf (DEC-12).", { cited: String(cited), t: String(t), latest: String(edition.latest), cited_2: String(cited) }) });
           }
         }
         causes.push(...(corr.byPair.get(`${bundleId}\u0000${t}`) || []), ...(srcm.byPair.get(`${bundleId}\u0000${t}`) || []),
@@ -2036,11 +2184,13 @@ export class Reevaluation {
     const contestedIds = t0 ? (dk.get().contested.has(t0) ? [t0] : []) : [...dk.get().contested.keys()];
     for (const d of [...new Set([...dependents, ...contestedIds])].sort()) {
       if (visible(d) === null) continue;
+      /** @type {Cause[]} */
       const own = [];
       const w = this.#weakened(d, reg);
       if (w) own.push(w);
       own.push(...this.#contestedOn(d, dk));
       if (!own.length) continue;
+      /** @type {DependentRow | null} */
       const dep = this.#one(`SELECT title, object_type, current_state FROM bundles WHERE bundle_id=?`, d);
       if (!dep) continue;
       place({ bundle_id: d, title: dep.title ?? null, object_type: dep.object_type ?? null,
@@ -2050,10 +2200,11 @@ export class Reevaluation {
     const records = this.#records(found.map(({ o }) => [o.bundle_id, o.target]));
     for (const { o, causes } of found) {
       const { open, closed } = this.#split(o.bundle_id, o.target, causes, records);
-      if (open.length) obligations.push({ ...o, reeval: { flag: true, since: open[0].since, source: open[0].source },
+      if (open.length) obligations.push({ ...o, reeval: { flag: true, since: nth(open, 0).since, source: nth(open, 0).source },
                                           causes: open, closed });
       else if (closed.length) closedOnly.push({ bundle_id: o.bundle_id, target: o.target, causes: closed });
     }
+    /** @param {{bundle_id: string, target: string}} a @param {{bundle_id: string, target: string}} b @returns {number} */
     const order = (a, b) => (a.bundle_id < b.bundle_id ? -1 : a.bundle_id > b.bundle_id ? 1
                             : a.target < b.target ? -1 : a.target > b.target ? 1 : 0);
     obligations.sort(order);
@@ -2074,19 +2225,23 @@ export class Reevaluation {
    *  says why they differ; the rule is inquiry's `legCapped`, never a second policy. Capture axis only, a leg actually
    *  carrying a letter, a target that is not an inquiry. ONE registry call for the whole answer. Both derived fields
    *  are always present. It mutates `obligations` in place. */
+  /** @param {Obligation[]} obligations @returns {void} */
   #legsEarned(obligations) {
     if (!obligations.length) return;
+    /** @param {ObligationLeg} l @returns {boolean} */
     const bounded = (l) => !!l && l.grade_axis === "capture" && l.grade != null
       && typeof l.target_id === "string" && !!l.target_id && normalizeType(l.target_type) !== "inquiry";
+    /** @type {Set<string>} */
     const targets = new Set();
-    for (const o of obligations) for (const l of o.legs) if (bounded(l)) targets.add(l.target_id);
+    for (const o of obligations) for (const l of o.legs) if (bounded(l) && l.target_id) targets.add(l.target_id);
+    /** @type {{[target: string]: CaptureEntry}} */
     let cap = {};
     if (targets.size) {
       try { cap = this.inquiry.earned(null, [...targets])?.earned?.capture || {}; } catch { cap = {}; }
     }
     for (const o of obligations) {
-      o.legs = o.legs.map((l) => {
-        const res = bounded(l) ? legCapped(l.grade, cap[l.target_id], l.target_id) : null;
+      o.legs = o.legs.map(/** @returns {ObligationLeg} */ (l) => {
+        const res = bounded(l) && l.target_id ? legCapped(l.grade, cap[l.target_id], l.target_id) : null;
         return { ord: l.ord, role: l.role || null,
                  grade: res ? res.grade : (l.grade ?? null),
                  grade_axis: l.grade_axis ?? null,
