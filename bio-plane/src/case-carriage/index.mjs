@@ -83,7 +83,7 @@ export { CASE_CARRIAGE_CHECKS, CASE_CARRIAGE_WORDS, OBSCURED_LABEL, PUBLISHED_LA
 /** @import { Membership } from "../membership/index.mjs" */
 /** @import { ListenerRefused } from "../member-roster/index.mjs" */
 /** @import { AcceptedFinding, AcceptedWorkAbsent, AcceptedWorkUnreadable, OpenFlags, WithdrawalsPage, FlagHistory, AcceptedWorkPromotion } from "../accepted-work/index.mjs" */
-/** @import { ExtractionStorage, UnitsPage } from "../extraction/index.mjs" */
+/** @import { ExtractionStorage } from "../extraction/index.mjs" */
 /** @import { SourcesStorage } from "../sources/index.mjs" */
 /** @import { Fetched, PromotionPort, ReceiptEvent, Storage as ProvenanceStorage } from "../provenance/index.mjs" */
 /** @import { CoverOptions, Covered, Refused as CoverRefused } from "../image-cover/index.mjs" */
@@ -101,7 +101,9 @@ export { CASE_CARRIAGE_CHECKS, CASE_CARRIAGE_WORDS, OBSCURED_LABEL, PUBLISHED_LA
  *    readonly openFlagsOn: (args?: unknown) => OpenFlags | AcceptedWorkAbsent | AcceptedWorkUnreadable,
  *    readonly acceptanceWithdrawals: (args?: unknown) => WithdrawalsPage | AcceptedWorkAbsent | AcceptedWorkUnreadable,
  *    readonly flagHistoryOn: (args?: unknown) => FlagHistory | AcceptedWorkAbsent | AcceptedWorkUnreadable}} CarriageAcceptedWork */
-/** extraction R36, as R1 asks it for a document's units. @typedef {{readonly unitsOf: (captureSha: unknown, opts?: {after?: unknown, maxBytes?: unknown}) => UnitsPage}} CarriageExtraction */
+/** extraction R36, as R1 asks it for a document's units. @typedef {{readonly unitsOf: (captureSha: string) => CarriageUnits}} CarriageExtraction */
+/** What R1 reads of extraction's units page (its R36's `UnitsPage`), member by member: its state and its units, each
+ *  unknown until checked. @typedef {{readonly state?: unknown, readonly units?: unknown}} CarriageUnits */
 /** What `sources` answers R5 and R21, read member by member.
  *  @typedef {{readonly ok?: unknown, readonly entries?: unknown, readonly since_invalid?: unknown, readonly changes?: unknown,
  *    readonly truncated?: unknown, readonly next?: unknown}} SourcesAnswer */
@@ -590,7 +592,7 @@ export class CaseCarriage {
       let text = null;
       try {
         const u = this.extraction.unitsOf(sha);
-        if (u && u.state === "whole" && Array.isArray(u.units) && u.units.length && !u.units.some((x) => !x || membersOf(x).truncated))
+        if (u && u.state === "whole" && isList(u.units) && u.units.length && !u.units.some((x) => !x || membersOf(x).truncated))
           text = extractedTextOf(u.units);
       } catch { text = null; }
       if (typeof text === "string" && HEX64.test(textSha) && shaOf(text) === textSha) hold(ref, "extracted_text", textSha, text);
