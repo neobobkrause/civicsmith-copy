@@ -250,7 +250,7 @@ test("R29 the wait source registered with ai-runs (its R41, K182): tickMs, holds
   assert.deepEqual(src.woken(25), []);
   for (const f of ["tickMs", "holds", "woken", "completions", "markWoken"])
     /* each member called by its name, as registered: the wait source's kind states no call by a name read at run time */
-    assert.equal(w.waitRegs[0]?.source[f]("x", 1) instanceof Promise, false, `${f} is synchronous`);
+    assert.equal(present(w.waitRegs[0], "the registration").source[f]("x", 1) instanceof Promise, false, `${f} is synchronous`);
   const cold = world({ env: {} }).scene();
   cold.ask();
   assert.deepEqual(cold.waitRegs[0]?.source.holds(iso, 25), [], "nothing is held for what will never complete");

@@ -9,7 +9,8 @@ import { CAPTURE_REQUEST_CHECKS, captureRequestAttribution, captureRequestsOps }
 /** @import { Refusal, CaptureRequestAnswer, SettledEntry, SweepCheck } from "../../../src/capture-requests/index.mjs" */
 /** @import { InlineFile, BlobFile } from "../../../src/record-core/index.mjs" */
 
-/** A test world. @typedef {ReturnType<typeof world>} World */
+/** A test world, its `steps` the real one. @typedef {ReturnType<typeof world<Steps>>} World */
+/** @import { Steps } from "../../../src/steps/index.mjs" */
 /** A sweep as the stand-in holds it. @typedef {{ratified: boolean, held: boolean, sources: string[]}} Sweep */
 /** What the stand-in was asked. @typedef {{sweep: string, locators: string[], run: string | null, target: string | null}} Asked */
 

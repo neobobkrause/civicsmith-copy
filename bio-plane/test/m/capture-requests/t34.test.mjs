@@ -11,7 +11,8 @@ import { word, localize } from "../../../src/setup-words/index.mjs";
 /** @import { CaptureRequestCode } from "../../../src/capture-requests/checks.mjs" */
 /** @import { Filed } from "./fixture.mjs" */
 
-/** A test world. @typedef {ReturnType<typeof world>} World */
+/** A test world, its `steps` the real one. @typedef {ReturnType<typeof world<Steps>>} World */
+/** @import { Steps } from "../../../src/steps/index.mjs" */
 /** The reader this module registers in capture's `captured-for` slot. @typedef {(a: CapturedForArgs) => CapturedFor | null} CapturedForReader */
 /** One registration as capture's arm records it. @typedef {{slot: string, module: string, fn: CapturedForReader}} ReaderRegistration */
 

@@ -7,7 +7,8 @@ import { world, V, filed, sha } from "./fixture.mjs";
 import { CAPTURE_REQUESTS_MODULE } from "../../../src/capture-requests/index.mjs";
 /** @import { CapturedForArgs, CapturedFor, CaptureRequestFields } from "../../../src/capture-requests/index.mjs" */
 
-/** A test world. @typedef {ReturnType<typeof world>} World */
+/** A test world, its `steps` the real one. @typedef {ReturnType<typeof world<Steps>>} World */
+/** @import { Steps } from "../../../src/steps/index.mjs" */
 /** The reader this module registers in capture's `captured-for` slot. @typedef {(a: CapturedForArgs) => CapturedFor | null} CapturedForReader */
 /** One registration as capture's arm records it. @typedef {{slot: string, module: string, fn: CapturedForReader}} ReaderRegistration */
 /** What the drain hands capture's arm, the part a scripted answer reads. @typedef {{captureRequest: CaptureRequestFields}} ArmOptions */

@@ -124,7 +124,7 @@ test("R55 on completion the capture is tied to the step through steps.recordProd
                  VALUES (?, ?, 'snapshots/x.bin', 'binary', 1, 't')`, mine.sha, present(mine.promoted, "the promotion").bundle_id);
   assert.equal(w.row(`SELECT by_actor FROM step_products WHERE ref = ?`, mine.sha)?.by_actor, "member:ann/tok1",
                "tied by the row's plane principal");
-  /** @returns {Array<{kind: unknown, id: unknown}>} */
+  /** @returns {ReadonlyArray<{kind: unknown, id: unknown}>} */
   const products = () => {
     const r = w.steps.productsOf({ step: stp, viewer: "member:ann" });
     if (!r.ok) assert.fail(`the step's products are not read: ${r.code}`);
@@ -145,7 +145,7 @@ test("R55 on completion the capture is tied to the step through steps.recordProd
   assert.equal(held.already_held, true);
   const read2 = w.steps.productsOf({ step: stp2, viewer: "member:ann" });
   if (!read2.ok) assert.fail(`the step's products are not read: ${read2.code}`);
-  /** @type {Array<{kind: unknown, id: unknown}>} */
+  /** @type {ReadonlyArray<{kind: unknown, id: unknown}>} */
   const products2 = read2.products;
   assert.deepEqual(products2.map((p) => [p.kind, p.id]),
                    [["capture", mine.sha]]);

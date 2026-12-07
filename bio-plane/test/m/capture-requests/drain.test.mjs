@@ -102,7 +102,7 @@ test("R12 a tick acts on at most 10 rows (limit lowers, never raises), oldest fi
   for (let i = 0; i < 13; i++) { w.ask({ address: addr(i) }); w.tick(1000); }
   const d = await w.cr.drain({ limit: 50 });
   assert.equal(d.captured.length, CAPTURE_REQUEST_TICK_BATCH);
-  assert.deepEqual(d.captured.map((c) => c.address), [...Array(10).keys()].map(addr));
+  assert.deepEqual(d.captured.map((c) => c.address), Array.from({ length: 10 }, (_, i) => i).map(addr));
   assert.equal(d.remaining, 3);
   const e = await w.cr.drain({ limit: 2 });
   assert.equal(e.captured.length, 2);

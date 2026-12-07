@@ -67,10 +67,10 @@ import { normalizeAddress, fragmentOf } from "../../../src/subresources.mjs";
 /**
  * The register document `filed` answers, as capture files one.
  * @typedef {{file: string, locator: string, retrieved: string, authority_state: string, authority_basis: string,
- *            provenance_chain: Array<{who: string, asserts: string, evidence: string, bound: boolean, via: null}>,
+ *            provenance_chain: ReadonlyArray<{who: string, asserts: string, evidence: string, bound: boolean, via: null}>,
  *            capture: {method: string, grade: string, actor_class: string, sha256: string, encoding: string, bytes: number, content_type: string},
- *            origin: {kind: string, matched_sweep?: string, deeming_actor?: string | null},
- *            attestation_attempts: unknown[], readonly [member: string]: unknown}} FiledDocument
+ *            origin: {kind: string, matched_sweep: string, deeming_actor: string | null} | {kind: string},
+ *            attestation_attempts: readonly unknown[]}} FiledDocument
  */
 /** A filed capture as the arm answers it; `held` set by a test that marks it so.
  *  @typedef {{status: number, body: {ok: true, existed: boolean, held?: boolean, document: FiledDocument}}} Filed */

@@ -12,7 +12,8 @@ import { CAPTURE_REQUEST_CHECKS, CAPTURE_REQUEST_ADDRESS_MAX, RECORDS_ANSWERS, c
 /** @import { Refusal, CaptureRequestAnswer, CaptureRequestFields, ReturnOfOpen } from "../../../src/capture-requests/index.mjs" */
 /** @import { CaptureRequestCode } from "../../../src/capture-requests/checks.mjs" */
 
-/** A test world. @typedef {ReturnType<typeof world>} World */
+/** A test world, its `steps` the real one. @typedef {ReturnType<typeof world<Steps>>} World */
+/** @import { Steps } from "../../../src/steps/index.mjs" */
 /** What the drain handed capture's arm, as the arm recorded each call. @typedef {{opts: {captureRequest: CaptureRequestFields}}} ArmCall */
 /** The fields of an answer a refusal is judged by. @typedef {{readonly ok: boolean, readonly code?: unknown, readonly reason?: unknown, readonly check?: unknown, readonly translation?: unknown}} Judged */
 
