@@ -23,7 +23,7 @@ function world() {
   return { w, P, Q };
 }
 
-/** @param {{readonly [field: string]: unknown}} extra */
+/** @param {{project?: string | null, text?: string[], why?: string}} extra */
 const propose = (w, extra) => w.s.standardPropose({ cite: BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", why: "It governs permits.", proposer: V("carol"),
                                                     viewer: V("carol"), ...extra });
 
