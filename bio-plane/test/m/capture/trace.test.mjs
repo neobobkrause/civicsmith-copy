@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { captureOp } from "../../../src/capture/ops.mjs";
 import { unreached } from "./fixture.mjs";
 
-/** @import { OpEnv, Answered } from '../../../src/capture/ops.mjs' */
+/** @import { OpEnv, Answered, Handlers } from '../../../src/capture/ops.mjs' */
 /** @param {unknown} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -49,9 +49,10 @@ const recordingStore = () => {
   const fetch = async (url, init = {}) => { sent.push({ url: String(url), headers: init.headers ?? {}, body: init.body }); return json({ ok: false, reason: "X", code: "X" }, 400); };
   return { sent, fetch };
 };
-/** @param {{trace?: unknown}} [extra] */
+/** @param {{trace?: unknown}} [extra] @returns {Handlers} */
 const handlerParts = (extra = {}) => ({ json, storeSilent, doAnswer, storageAbsent, cls: "member", member: true, sessMember: "member:ann",
-                                        storeName: "bio", requiredArgument: unreached("requiredArgument"), key: unreached("key"), readAcquired: unreached("readAcquired"), ...extra });
+                                        storeName: "bio", requiredArgument: unreached("requiredArgument"), key: unreached("key"), readAcquired: unreached("readAcquired"),
+                                        trace: extra.trace });
 const acquireReq = () => new Request("https://p/?op=acquire", { method: "POST", body: JSON.stringify({ locator: "https://t.example/d" }) });
 const url = new URL("https://p/?op=acquire");
 

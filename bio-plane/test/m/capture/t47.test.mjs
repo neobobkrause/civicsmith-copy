@@ -67,8 +67,10 @@ function heldWorld() {
   /** the stand-in, as a grade is laid on it @type {object} */
   const stand = provenance(s);
   f.c.provenance = Object.assign(stand, {
-    /** @param {string} d */
+    /* provenance's grade takes any value; capture hands it a digest */
+    /** @param {unknown} d */
     captureGrade(d) {
+      assert.ok(typeof d === "string");
       graded.push(d);
       return { grade: "B", route: "direct", determined: true, basis: "measured", why: `fetched ${d.slice(0, 4)}` };
     },

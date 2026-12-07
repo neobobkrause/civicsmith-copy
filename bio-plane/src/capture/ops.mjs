@@ -167,7 +167,7 @@ function putTooLarge(size, request, bound, { storeName, cls }) {
  *  caller's `json` or `storageAbsent` answers, handed back as it is (the control plane's helpers answer a Response).
  *  @template J, A
  *  @param {Request} req @param {URL} url @param {OpEnv} env
- *  @param {{json: (body: unknown, status?: number) => J, storageAbsent: (op: string, detail: string) => A, requiredArgument: RequiredArgumentFn, key: (sha: string) => string, storeName: string, cls: string, ledger?: Ledger | null, bounds?: Bounds | null}} h
+ *  @param {{json: (body: unknown, status?: number) => J, storageAbsent: (op: string, detail: string) => A, requiredArgument: RequiredArgumentFn, key: (sha: string) => string, storeName: string, cls: string, ledger?: Ledger | null | undefined, bounds?: Bounds | null | undefined}} h
  *  @returns {Promise<J | A | Response>} */
 export async function captureObjectOp(req, url, env, { json, storageAbsent, requiredArgument, key, storeName, cls, ledger = null, bounds = null }) {
   if (typeof env.CAPTURES?.get !== "function") return storageAbsent("capture", "R2 is not configured on this instance");

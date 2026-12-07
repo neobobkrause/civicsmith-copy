@@ -79,7 +79,7 @@ export { MONITOR_FREQ, INFORMATION_GRAMMAR, checkInformationExtension } from "./
    registered reader) is capture's own, since the later module is never imported (the design part 2, §8). */
 /** @import { RecordCore, SqlHandle, Row, SqlValue, Hid, CountsAnswer, EvidenceBucket, DeclaredTable, TableEntry } from '../record-core/index.mjs' */
 /** @import { ResumableSha256Stream, Sha256Stream } from '../record-grammar/sha256.mjs' */
-/** @import { CaptureGrade as RegisterGrade, ReceiptArgs, HeldCapture, Observation as UploadObservation } from '../provenance/index.mjs' */
+/** @import { CaptureGrade as RegisterGrade, ReceiptArgs, Observation as UploadObservation } from '../provenance/index.mjs' */
 /** @import { AttestingKey } from '../credentials/index.mjs' */
 /** @import { Membership } from '../membership/index.mjs' */
 /** @import { CaptureGovernor, ReceiptSignature, Acquisition, CaptureEnv, KeepLater, OwedLater, JobEntry, JobAnswer, ReputationScanner, ReputationTool, CaptureStore, AcquireBodyIn, AcquireOpts, AcquireAnswer, Answer as AcquisitionAnswer, UnpackArgs, UnpackAnswer, ArchiveListArgs, ArchiveListAnswer, OpenCapture } from '../acquisition/index.mjs' */
@@ -99,15 +99,16 @@ export { MONITOR_FREQ, INFORMATION_GRAMMAR, checkInformationExtension } from "./
 /** The instance's settings this module reads: acquisition's (handed on whole, R73) and the evidence bucket (R113).
  *  @typedef {CaptureEnv & {CAPTURES?: PartedBucket | {[member: string]: unknown} | null | undefined}} CaptureInstanceEnv */
 /** The registrar of the plane's job rows (R109), and the arming of its alarm, as the composition root hands them. @typedef {(e: JobEntry) => JobAnswer | null} Registrar */
-/** What this module asks of provenance's register (its R5, R13, R48, R60, R71), each member checked before it is called,
- *  and what it hands on with it: `homeOf` to attestation's seam (when `captureOf` makes attestation's instance) and, with
- *  `capturesOf`, to acquisition's archive records. This module never calls `homeOf` and hands on a register without one
- *  (attestation's instance then has no home to read); what those who call it read of its answer is the home's bundle.
- *  @typedef {{homeOf?(captureSha: unknown): {readonly bundleId: string} | null,
- *             registerHolds?(args: {readonly sha: string}): CaptureHolds | null | Promise<CaptureHolds | null>,
- *             captureGrade?(captureSha: unknown): RegisterGrade,
- *             captureGrades?(captureShas: unknown): RegisterGrade[],
- *             capturesOf?(bundleId: unknown): HeldCapture[],
+/** What this module asks of provenance's register (its R5, R13, R48, R60, R71), each member checked before it is called (a member
+ *  absent or undefined is not asked), and what it hands on with it: `homeOf` to attestation's seam (when `captureOf` makes
+ *  attestation's instance) and, with `capturesOf`, to acquisition's archive records. This module never calls `homeOf` or
+ *  `capturesOf` and hands on a register without them (attestation's instance then has no home to read); what those who call them
+ *  read of their answers is the home's bundle, and each capture's digest and when the bundle first held it.
+ *  @typedef {{readonly homeOf?: ((captureSha: unknown) => {readonly bundleId: string} | null) | undefined,
+ *             registerHolds?(args?: {sha?: unknown, bundle?: unknown}): CaptureHolds | null | Promise<CaptureHolds | null>,
+ *             readonly captureGrade?: ((captureSha: unknown) => RegisterGrade) | undefined,
+ *             readonly captureGrades?: ((captureShas: unknown) => RegisterGrade[]) | undefined,
+ *             readonly capturesOf?: ((bundleId: string) => readonly {readonly capture_sha?: unknown, readonly held_at?: string | null}[]) | undefined,
  *             receiptsOfCapture?(args?: {captureSha?: unknown}): CaptureReceipts | null,
  *             recordReceipt?(args?: ReceiptArgs): CaptureReceiptRecorded}} CaptureRegister */
 /** provenance R5's `registerHolds` answer as this module reads it (and hands it to attestation's `holds`): whether a receipt

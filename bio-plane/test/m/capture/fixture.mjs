@@ -196,6 +196,7 @@ export function unreachedGovernor() {
  * @property {(r: unknown) => Promise<{ok: true, signed: true}>} signReceipt
  * @property {(q: {readonly captureSha?: unknown}) => FixtureReceiptsOfCapture} receiptsOfCapture
  * @property {(a: HoldsAsk) => Holds} registerHolds
+ * @property {undefined} [homeOf] not on the stand-in as made: capture never asks a capture's home (it only hands it on)
  * @property {undefined} [captureGrade] not on the stand-in as made: it grades nothing (capture then reads no grade); a test
  *   that lays one on states the object it lays it on
  * @property {undefined} [captureGrades] not on the stand-in as made
