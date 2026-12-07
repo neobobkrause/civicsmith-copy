@@ -3234,6 +3234,7 @@ export class Publication {
   }
 }
 
+/** @type {WeakMap<object, Publication>} */
 const instances = new WeakMap();
 
 /** The one instance for a host (K61). The first call creates it with `deps` (a test passes its own), creates its
@@ -3260,28 +3261,29 @@ export function publicationOf(host, deps) {
     const record = d.record || recordOf(host);
     const membership = d.membership || membershipOf(host, { record });
     const promotion = d.promotion || promotionOf(host, { record, membership });
-    p = new Publication({ ...d, host, storage, record, membership, promotion });
-    instances.set(host, p);
-    p.migrate();
+    const made = new Publication({ ...d, host, storage, record, membership, promotion });
+    p = made;
+    instances.set(host, made);
+    made.migrate();
     /* R31: the declaration's answer is kept, so a refused one (TABLE_DECLARED: nothing declared) is seen. */
-    p.purgeDeclaration = record.declareTable("publication", PUBLICATION_DECLARATIONS.map((t) => ({ ...t })));
+    made.purgeDeclaration = record.declareTable("publication", PUBLICATION_DECLARATIONS.map((t) => ({ ...t })));
     /* K1024: corpus-export created here, eagerly, so `export_log` exists and is declared exempt at every boot (its R4). */
-    void p.corpusExport;
+    void made.corpusExport;
     /* N532: case-carriage created here too, after this module's declaration, so its two tables exist and are declared
        exempt at every boot (its R6). */
-    void p.caseCarriage;
+    void made.caseCarriage;
     /* T33-63 (K1634, R61): case-tensions created here, after this module's declaration, so its three tables exist and
        are declared at every boot; it registers `caseMember` and the revision step itself. Its provider is this module's. */
-    p.caseTensionsModule.registerPublicationProvider("publication", p.publicationProvider());
+    made.caseTensionsModule.registerPublicationProvider("publication", made.publicationProvider());
     promotion.registerFact("publishedRegistry", "publication",
-      (id, targets) => p.publishedRegistryFor(id, /** @type {Iterable<unknown> | undefined} the fact's argument, spread as given */ (targets)));
-    promotion.registerFact("publishedCaseRegistry", "publication", (ids) => p.publishedCaseRegistryFor(ids));
+      (id, targets) => made.publishedRegistryFor(id, /** @type {Iterable<unknown> | undefined} the fact's argument, spread as given */ (targets)));
+    promotion.registerFact("publishedCaseRegistry", "publication", (ids) => made.publishedCaseRegistryFor(ids));
     /* R7, record-core R69 (K783): the audit judges each bundle's inherited legs (C-21.2) against the registry this
        module holds, for the bundle and every target its basis names (inquiry R16), as the gate does through the fact. */
     record.registerAuditContext("publication", (id) => {
-      const basis = p.inquiry.basisFor(id);
+      const basis = made.inquiry.basisFor(id);
       const targets = basis && basis.ok ? basis.legs.map((l) => l.target_id).filter((t) => typeof t === "string") : [];
-      return { publishedRegistry: p.publishedRegistryFor(id, targets) };
+      return { publishedRegistry: made.publishedRegistryFor(id, targets) };
     });
     /* R40, record-core R70 (K783): the opaque case ids this module's published tables hold, so the mint ledger never
        draws one again. `cases` and `case_documents` are ratification's registration (record-core R70). */
@@ -3291,14 +3293,14 @@ export function publicationOf(host, deps) {
        this one registration (its R26). the plane's store (`plane/store.mjs`) builds reevaluation first, with its `env` (its R25). */
     (d.reevaluation || reevaluationOf(host)).registerCaseParts("publication", {
       /** @param {EditionArgs | null | undefined} a */
-      parts: (a) => p.caseCitedParts(a || {}),
+      parts: (a) => made.caseCitedParts(a || {}),
       /** @param {{ after?: unknown, limit?: unknown } | null | undefined} a */
-      cases: (a) => p.ratifiedCases(a || {}) });
+      cases: (a) => made.ratifiedCases(a || {}) });
     /* R76 (membership R125): the one guard membership's slot holds; its answer kept, so a refused one is seen. While no
        handle is changed (membership R129, T46; DEC-197) no act of membership asks it; the registration stands. */
-    p.handleGuard = typeof membership.registerHandleGuard === "function"
+    made.handleGuard = typeof membership.registerHandleGuard === "function"
       ? membership.registerHandleGuard("publication",
-          /** @param {{ memberId?: unknown } | null | undefined} a */ (a) => p.publishedWorkOf(a || {})) : null;
+          /** @param {{ memberId?: unknown } | null | undefined} a */ (a) => made.publishedWorkOf(a || {})) : null;
   }
   return p;
 }
