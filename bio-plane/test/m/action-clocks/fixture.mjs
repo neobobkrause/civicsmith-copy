@@ -26,31 +26,83 @@ import { determinationRead, noDeterminations } from "../conformance/fixtures.mjs
 import { parseFrontmatter } from "../../../src/record-grammar/frontmatter.mjs";
 import { combine, get } from "../../../../jurisdictions/index.mjs";
 import { DatabaseSync } from "node:sqlite";
+/** @import { Profile } from "../../../../jurisdictions/types.mjs" */
+/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
+/** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { Conformance } from "../../../src/conformance/index.mjs" */
+
+/** The value, which the fixture expects present: a missing one fails here, as reading through it would.
+ *  @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { if (v === null || v === undefined) throw new TypeError("fixture: a value expected present is missing"); return v; };
+
+/** A value a column of this storage's tables holds, as node:sqlite hands it back.
+ *  @typedef {null | number | bigint | string | Uint8Array} StoredValue */
+/** A row a statement answers, column to value. @typedef {{readonly [column: string]: StoredValue}} StoredRow */
+/**
+ * workerd's cursor over a statement's rows: read by iterating it, by `toArray()` (the rows not yet read) or by `one()`
+ * (the one row left, else it throws).
+ * @typedef {{next: () => IteratorResult<StoredRow, undefined>, [Symbol.iterator]: () => Cursor,
+ *            toArray: () => StoredRow[], one: () => StoredRow}} Cursor
+ */
+/** The storage's SQL: one statement with its bindings, answering a cursor.
+ *  @typedef {{readonly exec: (q: string, ...args: unknown[]) => Cursor}} TestSql */
+/**
+ * The stand-in storage: the node:sqlite database under it (`db`) for a test's own statements, its SQL, and a
+ * transaction as a savepoint.
+ * @typedef {Object} TestStorage
+ * @property {DatabaseSync} db
+ * @property {TestSql} sql
+ * @property {<T>(fn: () => T) => T} transactionSync runs `fn` as one savepoint, rolled back when it throws
+ */
+/**
+ * What a test hands `world`: the profiles the instance records as active (null: none recorded), a profile object by
+ * id that this module and local-facts resolve in the id's place, and conformance's own instance (absent or null: the
+ * real one over an empty store).
+ * @typedef {Object} WorldOptions
+ * @property {string[] | null} [profiles]
+ * @property {{readonly [id: string]: Profile} | null} [override]
+ * @property {Conformance | null} [conformance]
+ */
+/** The options of an action's bundle.md: its `current_state` (default `planned`). @typedef {{state?: string}} ActionMdOptions */
+/**
+ * A promotion's options: its author (default a member), further members of the package, and the project it is in.
+ * @typedef {{author?: string, extra?: {readonly [member: string]: unknown}, project?: string | null}} PromoteOptions
+ */
+/** What actions registers as its facts of an action's bundle.md, as far as the projection step reads them.
+ *  @typedef {(md: string | null | undefined, nowMs: number) => {clock_next: string | null} | null} ActionFacts */
 
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
 /* workerd's `sql.exec` answers a cursor, never an array, and refuses a LIKE or GLOB pattern over 50 bytes (K313). */
 export const WORKERD_PATTERN_CAP = 50;
+/** @param {StoredRow[]} rows @returns {Cursor} */
 function cursor(rows) {
   let i = 0;
+  /** @type {Cursor} */
   const c = {
-    next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; },
+    next() {
+      const value = rows[i];
+      if (i < rows.length && value !== undefined) { i++; return { done: false, value }; }
+      return { done: true, value: undefined };
+    },
     [Symbol.iterator]() { return c; },
     toArray() { const out = rows.slice(i); i = rows.length; return out; },
     one() {
       const rest = c.toArray();
-      if (rest.length !== 1) throw new Error(`Expected exactly one result from SQL query, but got ${rest.length}`);
-      return rest[0];
+      const only = rest[0];
+      if (rest.length !== 1 || only === undefined) throw new Error(`Expected exactly one result from SQL query, but got ${rest.length}`);
+      return only;
     },
   };
   return c;
 }
-/** A Durable Object's storage over an in-memory SQLite database. */
+/** A Durable Object's storage over an in-memory SQLite database. @returns {TestStorage} */
 export function storage() {
   const db = new DatabaseSync(":memory:");
   let n = 0;
+  /** @type {TestSql} */
   const sql = {
     exec(q, ...args) {
-      const literal = [...q.matchAll(/\b(?:GLOB|LIKE)\s+'((?:[^']|'')*)'/gi)].map((m) => m[1].replace(/''/g, "'"));
+      const literal = [...q.matchAll(/\b(?:GLOB|LIKE)\s+'((?:[^']|'')*)'/gi)].map((m) => (m[1] ?? "").replace(/''/g, "'"));
       const bound = /\b(?:GLOB|LIKE)\s+\?|\b(?:glob|like)\s*\(/i.test(q) ? args.filter((a) => typeof a === "string") : [];
       if ([...literal, ...bound].some((p) => Buffer.byteLength(p) > WORKERD_PATTERN_CAP))
         throw new Error("LIKE or GLOB pattern too complex");
@@ -60,6 +112,7 @@ export function storage() {
   };
   return {
     db, sql,
+    /** @template T @param {() => T} fn @returns {T} */
     transactionSync(fn) {
       const sp = `sp${n++}`;
       db.exec(`SAVEPOINT ${sp}`);
@@ -69,33 +122,36 @@ export function storage() {
   };
 }
 
+/** @param {string} id @returns {string} */
 export const V = (id) => `member:${id}`;
 export const ALICE = "alice";
 export const MACHINE = "class:daemon";
 export const NOW_MS = Date.parse("2026-09-28T12:00:00Z");
 
-/** An action's bundle.md; `fm` lines are joined into its front matter. */
+/** An action's bundle.md; `fm` lines are joined into its front matter.
+ *  @param {string} id @param {string[]} [lines] @param {ActionMdOptions} [options] @returns {string} */
 export function actionMd(id, lines = [], { state = "planned" } = {}) {
   return ["---", `id: ${id}`, "object_type: action", `title: ${id}`, `current_state: ${state}`,
           'created: "2026-09-01T00:00:00Z"', 'last_updated: "2026-09-01T00:00:00Z"', ...lines, "---", "", "An action.", ""]
     .join("\n");
 }
 export const CP = ["counterparty:", "  state: named", "  role: Town Clerk", "  body: Town of Port Ellery"];
-/** One clock entry's lines. */
+/** One clock entry's lines. @param {string} d @param {string} [st] @param {string} [text] @returns {string[]} */
 export const CLK = (d, st = "pending", text = "t") => [`  - text: "${text}"`, '    description: "d"', `    date: ${d}`,
   "    basis: Act s.2", `    status: ${st}`];
 
 /** The test profile with every closure-list selector taken off its deadlines: its business count then reads the office
- *  calendar (jurisdictions R43), as R10 and R11 describe. Its id is the test profile's own. */
+ *  calendar (jurisdictions R43), as R10 and R11 describe. Its id is the test profile's own. @returns {Profile} */
 export function officeCalendarProfile() {
-  const p = structuredClone(get("test-port-ellery"));
-  p.deadlines = p.deadlines.map((d) => { const { closures, observed, ...rest } = d; return rest; });
+  const p = present(structuredClone(get("test-port-ellery")));
+  p.deadlines = present(p.deadlines).map((d) => { const { closures, observed, ...rest } = d; return rest; });
   return p;
 }
 
 /** conformance's published `determinationRead` fixture, with `viewers` (member names, as `ALICE`) made participants of its
  *  project so that they see its determinations (`live`, `superseded`, `supersededBy`, `unclear`); `project` is the one
- *  its real `determinationRead` answers. Its `viewer` is its own participant (`member:pat`) and `outsider` sees none. */
+ *  its real `determinationRead` answers. Its `viewer` is its own participant (`member:pat`) and `outsider` sees none.
+ *  @param {string[]} [viewers] */
 export function determinations(viewers = [ALICE]) {
   const f = determinationRead();
   const project = f.conformance.determinationRead({ id: f.live, viewer: f.viewer }).project;
@@ -103,9 +159,17 @@ export function determinations(viewers = [ALICE]) {
   return { ...f, project };
 }
 
+/** @param {WorldOptions} [options] */
 export function world({ profiles = ["test-port-ellery"], override = null, conformance = null } = {}) {
+  /** @type {{readonly [id: string]: Profile}} */
   const over = override && typeof override === "object" ? override : {};
-  const combineOver = (ids) => combine((Array.isArray(ids) ? ids : []).map((id) => (typeof id === "string" && over[id] ? over[id] : id)));
+  /** @param {unknown} ids */
+  const combineOver = (ids) => {
+    /** @type {unknown[]} */
+    const list = Array.isArray(ids) ? ids : [];
+    return combine(list.map((id) => (typeof id === "string" && over[id] ? over[id] : id)));
+  };
+  /** @param {unknown} id */
   const getOver = (id) => (typeof id === "string" && over[id] ? over[id] : get(id));
   const st = storage();
   const host = { storage: st };
@@ -126,12 +190,15 @@ export function world({ profiles = ["test-port-ellery"], override = null, confor
   /* provenance, the real one, migrated before `actionsOf`: its `register` (actions' check joins it) and the tables of its
      promotion step, which `actions` R55 joins at start through capture's litigation-hold reader (K1086). */
   provenanceOf(host, { record, membership, promotion, now: () => new Date(clock.ms).toISOString() }).migrate();
+  /** @type {{facts: Array<{m: string, fn: ActionFacts}>}} */
   const reg = { facts: [] };
   /* retrieval's registrars are the real ones (its published `actionRegistrar`); each registration is also kept in `reg`,
      for the projection step below. */
   const registrar = actionRegistrar();
   const retrievalSeam = {
+    /** @param {string} m @param {ActionFacts} fn */
     registerActionFacts: (m, fn) => { reg.facts.push({ m, fn }); return registrar.registerActionFacts(m, fn); },
+    /** @param {unknown} m @param {unknown} fn */
     registerProjectionDecoration: (m, fn) => registrar.registerProjectionDecoration(m, fn),
   };
   /* retrieval's projection as far as R1 reads it: the clock column of its row, from actions' R12 facts. */
@@ -170,14 +237,18 @@ export function world({ profiles = ["test-port-ellery"], override = null, confor
      *  content stand-in, to the document `INFO-2026-0099-std`, which the first call promotes. */
     standards: () => {
       if (!record.head("INFO-2026-0099-std")) w.doc("INFO-2026-0099-std");
-      const content = { contentRow: (cid) => (String(cid).startsWith("CNT-") ? { bundle_id: "INFO-2026-0099-std", content_id: cid } : null),
+      const content = { contentRow: (/** @type {unknown} */ cid) => (String(cid).startsWith("CNT-") ? { bundle_id: "INFO-2026-0099-std", content_id: cid } : null),
                         standings: () => [], passageNotice: () => null };
       return standardsOf(host, { record, membership, promotion, content: () => content, now: () => new Date(clock.ms).toISOString() });
     },
+    /** @param {string} q @param {unknown[]} x @returns {StoredRow[]} */
     rows: (q, ...x) => st.sql.exec(q, ...x).toArray(),
-    text: (id) => record.readFile(id, "bundle.md")?.text ?? null,
+    /** @param {string} id @returns {string | null} */
+    text: (id) => { const f = record.readFile(id, "bundle.md"); return (f && "text" in f ? f.text : undefined) ?? null; },
+    /** @param {string} id @returns {FrontMap | null} */
     fm: (id) => { const t = w.text(id); return t ? parseFrontmatter(t).data : null; },
-    /** A promotion of `id` with `text` as its bundle.md, by `author` (default a member). */
+    /** A promotion of `id` with `text` as its bundle.md, by `author` (default a member).
+     *  @param {string} id @param {string} text @param {PromoteOptions} [options] @returns {PromoteAnswer} */
     promote(id, text, { author = V(ALICE), extra = {}, project = null } = {}) {
       const head = record.head(id);
       return promotion.promote({ bundleId: id, base: head ? head.bundleSha : null, snapKey: `k${++n}`, author,
@@ -186,14 +257,17 @@ export function world({ profiles = ["test-port-ellery"], override = null, confor
         ...(project ? { project } : {}), ...extra });
     },
     /** An action created by a member; throws when refused. Its `counterparty` and `action_kind` are the defaults (`CP`, a
-     *  records request) unless `lines` carry their own: a front-matter key is written once (promotion R38, C-2.1). */
+     *  records request) unless `lines` carry their own: a front-matter key is written once (promotion R38, C-2.1).
+     *  @param {string} id @param {string[]} [lines] @param {ActionMdOptions & PromoteOptions} [opts] @returns {PromoteAnswer} */
     action(id, lines = [], opts = {}) {
+      /** @param {string} key */
       const own = (key) => lines.some((l) => l.startsWith(`${key}:`));
       const defaults = [...(own("counterparty") ? [] : CP), ...(own("action_kind") ? [] : ["action_kind: records_request"])];
       const r = w.promote(id, actionMd(id, [...defaults, ...lines], opts), opts);
       if (!r.ok) throw new Error(`fixture action refused: ${JSON.stringify(r).slice(0, 500)}`);
       return r;
     },
+    /** @param {string} id @returns {PromoteAnswer} */
     doc(id) {
       const text = ["---", `id: ${id}`, "object_type: information", `title: ${id}`, "current_state: collected",
                     'created: "2026-09-01T00:00:00Z"', 'last_updated: "2026-09-01T00:00:00Z"', "---", "", "A document.", ""].join("\n");
