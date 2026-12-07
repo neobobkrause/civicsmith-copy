@@ -21,7 +21,7 @@ import { aiRunsOf, aiRunsOps } from "../../../src/ai-runs/index.mjs";
 /** @import { AiAccounts, ReferenceSet } from "../../../src/ai-accounts/index.mjs" */
 /** @import { PromoteAnswer, FactFn, FactRegistered, Refusal as PromotionRefusal, StepCheck, StepProjection, Registered as StepRegistered } from "../../../src/promotion/index.mjs" */
 /** @import { BiasService, Adopted } from "../../../src/bias/index.mjs" */
-/** @import { AiRuns, OpenArgs, RunsDeps } from "../../../src/ai-runs/index.mjs" */
+/** @import { AiRuns, RunsAiUse, OpenArgs, RunsDeps } from "../../../src/ai-runs/index.mjs" */
 /** @import { RetrievalDeps } from "../../../src/retrieval/index.mjs" */
 /** @import { MigratedSurfacing } from "../../../src/inquiry/index.mjs" */
 /** @import { Steps } from "../../../src/steps/index.mjs" */
@@ -79,7 +79,7 @@ import { aiRunsOf, aiRunsOps } from "../../../src/ai-runs/index.mjs";
  * @property {string[] | undefined} [deployedModes]
  * @property {string | null} [zone]
  * @property {unknown} [steps] a stand-in at steps' interface (its `Steps` is a class a stand-in cannot be)
- * @property {unknown} [aiUse]
+ * @property {RunsAiUse} [aiUse]
  * @property {WorldTestSet} [testSet]
  * @property {readonly string[]} [bars]
  */

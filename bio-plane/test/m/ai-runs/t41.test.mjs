@@ -9,7 +9,7 @@ import { AiRuns } from "../../../src/ai-runs/index.mjs";
 import { RUN_BOUNDS, CIVICSMITH_TEST_SET } from "../../../src/run-rules/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { WorldBody } from "./world.mjs" */
-/** @import { CloseAnswer, TerminateAnswer, StepEnd, OpenManyArgs, TestBarArgs, GroupTestArgs } from "../../../src/ai-runs/index.mjs" */
+/** @import { CloseAnswer, TerminateAnswer, StepEnd, OpenManyArgs, TestBarArgs, GroupTestArgs, RunsAiUse } from "../../../src/ai-runs/index.mjs" */
 
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
@@ -248,7 +248,7 @@ test("R76 (K2482; J5 (10)): a run's cost is ai-use's actualOf for the run's id, 
   const aiUse = { useCheck: () => null, countUsage: () => ({ ok: true }),
     actualOf: (/** @type {{act: string, viewer: string}} */ { act, viewer }) => { asked.push([act, viewer]);
       return viewer === "member:ann" ? { ok: true, found: true, act, unit: "usd", cost: { usd: 0.5 }, tokens: 1200, calls: 2 } : { ok: true, found: false }; } };
-  const w = world({ aiUse });
+  const w = world({ aiUse: /** @type {RunsAiUse} a stand-in of the members this test reaches (R16: a place) */ (/** @type {unknown} */ (aiUse)) });
   await w.group("ann", "bob"); w.bundle(INQ);
   await w.runs.open(OPEN());
   assert.deepEqual(present((await w.runs.read({ run: "R1", viewer: "member:ann" })).session).cost,

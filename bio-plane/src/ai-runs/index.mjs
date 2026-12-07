@@ -35,6 +35,15 @@ import { inquiryOf } from "../inquiry/index.mjs";
 import { sha256hex, instanceAiCredential } from "../tokens.mjs";
 import { storeId, storeStub } from "../store-place.mjs";
 import { aiUseOf } from "../ai-use/index.mjs";
+/** @import { Counted, UseRefusal, EstimateAnswer, Barred, Actual } from "../ai-use/index.mjs" */
+/**
+ * The members of `ai-use` a run calls (R52, R72, R74, R76): its instance, or a test's stand-in at that interface.
+ * @typedef {Object} RunsAiUse
+ * @property {(args?: {owner?: unknown, member?: unknown, use?: string | null, at?: unknown}) => UseRefusal | null} useCheck
+ * @property {(entry?: {owner?: unknown, member?: unknown, use?: unknown, mode?: unknown, model?: unknown, effort?: unknown, usage?: unknown, calls?: unknown, at?: unknown, act?: unknown}) => Counted | UseRefusal} countUsage
+ * @property {(args?: {owner?: unknown, use?: unknown, mode?: unknown, count?: unknown, viewer?: unknown}) => EstimateAnswer | Barred | UseRefusal} estimate
+ * @property {(args?: {run?: unknown, act?: unknown, viewer?: unknown}) => Actual} actualOf
+ */
 import { stepsOf, WORK_MAX } from "../steps/index.mjs";
 /* The run's vocabulary, pure rules, deployment order and rows are `run-rules`' (K617, K649 (1)); read there, never
    re-exported from here. */
@@ -108,7 +117,7 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
  * @typedef {Object} RunsDeps
  * @property {{migratedSurfacing?: (bundleId: unknown) => MigratedSurfacing | null} | null} [inquiry]
  * @property {Steps | null} [steps]
- * @property {unknown} [aiUse] `ai-use`'s instance, whose kinds that module does not yet state
+ * @property {RunsAiUse} [aiUse] `ai-use`'s instance, or a stand-in at the members a run calls
  * @property {AiAccounts | null} [aiAccounts]
  * @property {unknown} [deployedModes]
  * @property {unknown} [testSet]
@@ -4028,6 +4037,7 @@ export class AiRuns {
   }
 
   /** The `ai-use` module (R52, R76): the injected one, else its factory on this `ctx`. */
+  /** @returns {RunsAiUse} */
   #aiUse() { return this.#deps.aiUse || aiUseOf(this.ctx); }
 
   /** The `ai-accounts` module (R18, R52, R79; T48, N996 §5): the injected one, else its factory on this `ctx`, which answers

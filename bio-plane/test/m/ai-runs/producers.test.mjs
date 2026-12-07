@@ -165,12 +165,15 @@ test("R37: the run gate contradiction offers is filled here from R28 and R5 — 
   /* through contradiction's own door */
   /** @param {string} run @param {string} caller @param {string} [viewer] */
   const propose = (run, caller, viewer = "admin") => c.propose({ run, proposals: [], proposedBy: "class:ai/tok-org", viewer, caller, at: T0 });
-  assert.equal(propose("R404", ORG).code, "CANDIDATE_NO_RUN");
-  assert.equal(propose("RH", "member:ann/t1", "member:dan").code, "CANDIDATE_NO_RUN");
-  assert.equal(propose("R1", "member:dan").code, "AI_RUN_NOT_PRINCIPAL");
-  assert.equal(propose("R1", ORG).code, "CANDIDATE_NO_PROPOSALS");
+  /** contradiction's refusal code for a proposal under the run: its answer is a refusal, which names a code.
+   *  @param {string} run @param {string} caller @param {string} [viewer] */
+  const refusedCode = (run, caller, viewer) => { const r = propose(run, caller, viewer); assert.ok("code" in r, "the proposal is refused"); return r.code; };
+  assert.equal(refusedCode("R404", ORG), "CANDIDATE_NO_RUN");
+  assert.equal(refusedCode("RH", "member:ann/t1", "member:dan"), "CANDIDATE_NO_RUN");
+  assert.equal(refusedCode("R1", "member:dan"), "AI_RUN_NOT_PRINCIPAL");
+  assert.equal(refusedCode("R1", ORG), "CANDIDATE_NO_PROPOSALS");
   await w.runs.close({ run: "R1", bound: "completed", viewer: "admin", caller: ORG });
-  assert.equal(propose("R1", ORG).code, "CANDIDATE_RUN_NOT_RUNNING");
+  assert.equal(refusedCode("R1", ORG), "CANDIDATE_RUN_NOT_RUNNING");
 });
 
 test("R38: the three tables are declared to record-core's purge — the whole-store form clears them, a bundle's form clears only that question's surfacing row", async () => {
