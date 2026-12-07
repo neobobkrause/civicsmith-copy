@@ -12,30 +12,85 @@
 
 import { ANSWERS_CHECKS, refusal } from "./checks.mjs";
 import { ReadLog } from "./readlog.mjs";
-import { SENTENCE_KINDS, RULE_LABELS, LEVELS, ABSENCE_TERMS, sentenceShape, citedShape, judge, verdictIn, figuresIn }
+import { SENTENCE_KINDS, RULE_LABELS, LEVELS, ABSENCE_TERMS, sentenceShape, citedShape, judge, verdictIn, figuresIn, thrownText }
   from "./sentences.mjs";
+
+/** @import { Sentence, Holding, RuleItem, Look, Malformed, SentenceCode, Plain } from "./sentences.mjs" */
+
+/**
+ * R3: an answer of the contract's shape.
+ * @typedef {Object} Answer
+ * @property {string} question_as_read
+ * @property {string | null} clarifying
+ * @property {{text: string, rests_on: string[]} | null} summary
+ * @property {Sentence[]} sentences
+ * @property {Holding[]} holdings
+ * @property {RuleItem[]} rules
+ * @property {Look[]} looks
+ * @property {unknown} bound null, or the bounds applied
+ * @property {boolean} truncated
+ * @property {boolean} out_of_view
+ * @property {unknown} lens null, a name or the lens
+ * @property {unknown[]} not_established
+ * @property {string | null} query
+ * @property {string[]} next_acts
+ * @property {"machine work"} label
+ */
+/**
+ * R3, R4: an answer as it is shown: each withheld item null in its place.
+ * @typedef {Object} ShownAnswer
+ * @property {string} question_as_read
+ * @property {string | null} clarifying
+ * @property {{text: string, rests_on: string[]} | null} summary
+ * @property {(Sentence | null)[]} sentences
+ * @property {(Holding | null)[]} holdings
+ * @property {(RuleItem | null)[]} rules
+ * @property {(Look | null)[]} looks
+ * @property {unknown} bound
+ * @property {boolean} truncated
+ * @property {boolean} out_of_view
+ * @property {unknown} lens
+ * @property {unknown[]} not_established
+ * @property {string | null} query
+ * @property {string[]} next_acts
+ * @property {"machine work"} label
+ */
+/**
+ * R4: one thing withheld: a sentence, a holding, a rule item, a look or the summary, with the check's code and translation.
+ * @typedef {{sentence?: string, holding?: string, rule?: string, look?: string, summary?: true, code: SentenceCode, translation: string}} Withheld
+ */
+/** R4's answer. @typedef {{ok: true, answer: ShownAnswer, withheld: Withheld[]}} Checked */
+/** R4's options: the read log and the viewer it was asked under. @typedef {{readLog?: unknown, viewer?: unknown}} CheckOptions */
 
 export { SENTENCE_KINDS, RULE_LABELS, LEVELS, ABSENCE_TERMS, figuresIn };
 
 /** R3: the answer's fields, in order. */
+/** @type {readonly string[]} */
 export const ANSWER_FIELDS = Object.freeze(["question_as_read", "clarifying", "summary", "sentences", "holdings", "rules",
   "looks", "bound", "truncated", "out_of_view", "lens", "not_established", "query", "next_acts", "label"]);
 /** R3: the label every answer carries. */
 export const ANSWER_LABEL = "machine work";
 
+/** @param {unknown} v @returns {v is Plain} */
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** @param {unknown} v @returns {v is string} */
 const filled = (v) => typeof v === "string" && v.trim() !== "";
 
 /* ---- R3, R6: the shape ---- */
 
+/** @param {string} field @param {string} detail @returns {Malformed} */
 function malformed(field, detail) { return refusal("ANSWER_MALFORMED", detail, { field }); }
 
+/** @param {Plain} o @param {readonly string[]} keys @param {string} field @returns {Malformed | null} */
 function onlyKeys(o, keys, field) {
   for (const k of Object.keys(o)) if (!keys.includes(k)) return malformed(`${field}.${k}`, `${field} carries a field the contract has no place for: ${k}`);
   return null;
 }
 
 /** R3, R6: null for an answer of the contract's shape, else `ANSWER_MALFORMED` naming the field. */
+/** @param {unknown} a @returns {Malformed | null} */
 export function shapeRefusal(a) {
   if (!plain(a)) return malformed("answer", "an answer is an object");
   for (const k of Object.keys(a)) if (!ANSWER_FIELDS.includes(k)) return malformed(k, `the answer carries a field the contract has no place for: ${k}`);
@@ -43,63 +98,80 @@ export function shapeRefusal(a) {
   if (!filled(a.question_as_read)) return malformed("question_as_read", "the question as read is a non-empty string");
   if (a.clarifying !== null && !(filled(a.clarifying) && (a.clarifying.match(/\?/g) || []).length <= 1))
     return malformed("clarifying", "clarifying is null or exactly one question");
-  if (!Array.isArray(a.sentences)) return malformed("sentences", "sentences is a list");
-  for (const f of ["holdings", "rules", "looks"]) if (!Array.isArray(a[f])) return malformed(f, `${f} is a list`);
-  const n = { h: a.holdings.length, r: a.rules.length, l: a.looks.length, s: a.sentences.length };
-  const inRange = (id, kinds) => { const m = /^([hrls])([1-9]\d*)$/.exec(typeof id === "string" ? id : "");
-    return !!m && kinds.includes(m[1]) && Number(m[2]) <= n[m[1]]; };
-  if (a.clarifying !== null && (a.summary !== null || a.sentences.length))
+  if (!isList(a.sentences)) return malformed("sentences", "sentences is a list");
+  const sentences = a.sentences;
+  for (const f of ["holdings", "rules", "looks"]) if (!isList(a[f])) return malformed(f, `${f} is a list`);
+  const holdings = /** @type {unknown[]} */ (a.holdings), rules = /** @type {unknown[]} */ (a.rules),
+        looks = /** @type {unknown[]} */ (a.looks);
+  /** @type {{[kind: string]: number}} */
+  const n = { h: holdings.length, r: rules.length, l: looks.length, s: sentences.length };
+  const inRange = (/** @type {unknown} */ id, /** @type {readonly string[]} */ kinds) => {
+    const m = /^([hrls])([1-9]\d*)$/.exec(typeof id === "string" ? id : "");
+    return !!m && kinds.includes(m[1] ?? "") && Number(m[2]) <= (n[m[1] ?? ""] ?? 0); };
+  if (a.clarifying !== null && (a.summary !== null || sentences.length))
     return malformed("clarifying", "an answer asking a clarifying question has no summary and no sentences");
-  if (a.summary !== null) {
-    if (!plain(a.summary)) return malformed("summary", "the summary is null or {text, rests_on}");
-    const k = onlyKeys(a.summary, ["text", "rests_on"], "summary"); if (k) return k;
-    if (!filled(a.summary.text)) return malformed("summary.text", "the summary is one line of text");
-    if (/\n/.test(a.summary.text)) return malformed("summary.text", "the summary is one line");
-    if (!Array.isArray(a.summary.rests_on) || !a.summary.rests_on.length || !a.summary.rests_on.every((id) => inRange(id, ["s"])))
+  const summary = a.summary;
+  if (summary !== null) {
+    if (!plain(summary)) return malformed("summary", "the summary is null or {text, rests_on}");
+    const k = onlyKeys(summary, ["text", "rests_on"], "summary"); if (k) return k;
+    if (!filled(summary.text)) return malformed("summary.text", "the summary is one line of text");
+    if (/\n/.test(summary.text)) return malformed("summary.text", "the summary is one line");
+    const rests = summary.rests_on;
+    if (!isList(rests) || !rests.length || !rests.every((id) => inRange(id, ["s"])))
       return malformed("summary.rests_on", "the summary names the sentences it rests on, as s<i>");
   }
-  for (const [i, s] of a.sentences.entries()) { const bad = sentenceShape(s, `sentences[${i}]`, n); if (bad) return bad; }
+  for (const [i, s] of sentences.entries()) { const bad = sentenceShape(s, `sentences[${i}]`, n); if (bad) return bad; }
   const cited = citedShape(a); if (cited) return cited;
   if (a.bound !== null && !plain(a.bound)) return malformed("bound", "bound is null or the bounds applied");
   if (typeof a.truncated !== "boolean") return malformed("truncated", "truncated is true or false");
   if (typeof a.out_of_view !== "boolean") return malformed("out_of_view", "out_of_view is true or false");
   if (!(a.lens === null || typeof a.lens === "string" || plain(a.lens))) return malformed("lens", "lens is null, a name or the lens");
-  if (!Array.isArray(a.not_established)) return malformed("not_established", "not_established is a list");
+  if (!isList(a.not_established)) return malformed("not_established", "not_established is a list");
   if (!(a.query === null || typeof a.query === "string")) return malformed("query", "query is null or the query run");
-  if (!Array.isArray(a.next_acts) || !a.next_acts.every(filled)) return malformed("next_acts", "next_acts lists acts by their catalogue ids");
+  const acts = a.next_acts;
+  if (!isList(acts) || !acts.every(filled)) return malformed("next_acts", "next_acts lists acts by their catalogue ids");
   if (a.label !== ANSWER_LABEL) return malformed("label", `an answer is labelled "${ANSWER_LABEL}"`);
   return null;
 }
 
 /** R4: `checkAnswer(answer, {readLog, viewer})` → `{ok: true, answer, withheld}`, or `ANSWER_MALFORMED` with nothing
  *  shown. A log asked under another viewer is read as empty (fail closed). Never throws. */
-export function checkAnswer(answer, { readLog = null, viewer = null } = {}) {
+/** @param {unknown} given @param {CheckOptions} [options] @returns {Checked | Malformed} */
+export function checkAnswer(given, { readLog = null, viewer = null } = {}) {
   try {
-    const bad = shapeRefusal(answer);
+    const bad = shapeRefusal(given);
     if (bad) return bad;
-    const log = readLog instanceof ReadLog && (readLog.viewer === null || readLog.viewer === viewer) ? readLog : new ReadLog({ viewer });
+    /* checked by `shapeRefusal` above: the contract's own kind (a value handed in through this module's item) */
+    const answer = /** @type {Answer} */ (given);
+    const log = readLog instanceof ReadLog && (readLog.viewer === null || readLog.viewer === viewer) ? readLog
+      : new ReadLog({ viewer: /** @type {string | null} */ (viewer) });
+    /** @type {Withheld[]} */
     const withheld = [];
-    const out = JSON.parse(JSON.stringify(answer));
-    const say = (code) => ANSWERS_CHECKS[code].translation;
+    /* a copy of the answer, read back as the answer it copies */
+    const out = /** @type {ShownAnswer} */ (JSON.parse(JSON.stringify(answer)));
+    const say = (/** @type {SentenceCode} */ code) => ANSWERS_CHECKS[code].translation;
     /* the items themselves (a holding not read, a rule item not the plane's, a look with no level) and each sentence,
        judged as R33's `checkSentences` judges them */
     const { holdOk, ruleOk, lookOk, codes } = judge(answer.sentences, answer, log);
+    /** @type {Set<string>} */
     const kept = new Set();
     out.sentences = answer.sentences.map((s, i) => {
       const code = codes[i];
       if (code) { withheld.push({ sentence: `s${i + 1}`, code, translation: say(code) }); return null; }
       kept.add(`s${i + 1}`);
-      return out.sentences[i];
+      return out.sentences[i] ?? null;
     });
     answer.holdings.forEach((_, i) => { if (!holdOk[i]) { out.holdings[i] = null; withheld.push({ holding: `h${i + 1}`, code: "ANSWER_CITES_UNREAD", translation: say("ANSWER_CITES_UNREAD") }); } });
     answer.rules.forEach((_, i) => { if (!ruleOk[i]) { out.rules[i] = null; withheld.push({ rule: `r${i + 1}`, code: "ANSWER_RULE_NOT_PLANE", translation: say("ANSWER_RULE_NOT_PLANE") }); } });
     answer.looks.forEach((_, i) => { if (!lookOk[i]) { out.looks[i] = null; withheld.push({ look: `l${i + 1}`, code: "ANSWER_ABSENCE_WITHOUT_LEVEL", translation: say("ANSWER_ABSENCE_WITHOUT_LEVEL") }); } });
     /* R32: the summary is in Civicsmith's voice too */
-    if (answer.summary && verdictIn(answer.summary.text, [...answer.holdings.map((h) => h.quote), ...answer.rules.map((r) => r.quote)])) {
+    const summary = answer.summary;
+    if (summary && verdictIn(summary.text, [...answer.holdings.map((h) => h.quote), ...answer.rules.map((r) => r.quote)])) {
       out.summary = null;
       withheld.push({ summary: true, code: "ANSWER_VERDICT_WORD", translation: say("ANSWER_VERDICT_WORD") });
-    } else if (answer.summary && answer.summary.rests_on.some((id) => !kept.has(id))) {
-      const first = withheld.find((w) => answer.summary.rests_on.includes(w.sentence));
+    } else if (summary && summary.rests_on.some((id) => !kept.has(id))) {
+      const first = withheld.find((w) => w.sentence !== undefined && summary.rests_on.includes(w.sentence));
+      if (!first) throw new TypeError("a withheld sentence the summary rests on is not named");
       out.summary = null;
       withheld.push({ summary: true, code: first.code, translation: first.translation });
     }
@@ -110,6 +182,6 @@ export function checkAnswer(answer, { readLog = null, viewer = null } = {}) {
     }
     return { ok: true, answer: out, withheld };
   } catch (e) {
-    return malformed("answer", `the answer could not be read: ${String(e && e.message || e).slice(0, 120)}`);
+    return malformed("answer", `the answer could not be read: ${thrownText(e).slice(0, 120)}`);
   }
 }

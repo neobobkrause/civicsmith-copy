@@ -7,6 +7,24 @@ import assert from "node:assert/strict";
 import { answersWorld, answer, V } from "./fixture.mjs";
 import { checkAnswer, checkSentences, ANSWERS_CHECKS, VERDICT_WORDS, BASIS_KINDS, LOOKED_STATES, SENTENCE_KINDS, ReadLog }
   from "../../../src/answers/index.mjs";
+/** @import { Checked } from "../../../src/answers/check.mjs" */
+/** @import { Malformed, SentencesChecked, SentencesOptions } from "../../../src/answers/sentences.mjs" */
+
+/** A member read down a path as the test's own `a.b.c` reads it (the answer states these members unknown): a step from
+ *  null or undefined throws as that read would. @param {unknown} v @param {...(string | number)} path @returns {unknown} */
+function dig(v, ...path) {
+  let at = v;
+  for (const k of path) {
+    if (at === null || at === undefined) throw new TypeError(`Cannot read properties of ${at} (reading '${k}')`);
+    at = typeof at === "object" ? /** @type {{readonly [k: string]: unknown}} a record or a list, read by member */ (at)[k] : undefined;
+  }
+  return at;
+}
+/** A value the test reads as a string; any other fails the test here. @param {unknown} v @returns {string} */
+function str(v) {
+  if (typeof v !== "string") throw new TypeError(`not a string: ${JSON.stringify(v)}`);
+  return v;
+}
 
 const BOB = V("bob");
 const DOC = "INFO-2026-0001-budget";
@@ -24,7 +42,12 @@ function logged() {
     answer: { ok: true, calc_id: CALC, results: { change: { value: "500000" } } } });
   return { w, g, log: w.a.readLog(g) };
 }
-const codes = (r) => r.withheld.filter((x) => x.sentence).map((x) => [x.sentence, x.code]);
+/** The sentences withheld, with their codes; a refusal has none to read and fails the test here.
+ *  @param {Checked | SentencesChecked | Malformed} r */
+const codes = (r) => {
+  if (!r.ok) throw new TypeError(`Cannot read properties of undefined (reading 'filter'): ${JSON.stringify(r)}`);
+  return r.withheld.filter((x) => x.sentence).map((x) => [x.sentence, x.code]);
+};
 const H = { budget: { address: DOC, quote: "The parks budget for 2025 was $4,000,000." },
             mayor: { address: DOC, quote: "the cut was due to falling revenue" },
             finding: { address: FND, quote: "The overrun was caused by the late contract award." },
@@ -38,13 +61,16 @@ test("R31 a baseline sentence carries {baselines: [{value, rests_on, basis_kind,
   const doc = { value: "$4,000,000", rests_on: ["h1"], basis_kind: "document", looked: null };
   const recalled = { value: "about forty", rests_on: [], basis_kind: "as_recalled", looked: "not_yet_looked_for" };
   const firsthand = { value: "twelve", rests_on: [], basis_kind: "firsthand", looked: { state: "looked_for_and_not_found", where: "the clerk's minutes for 2024" } };
+  /** @param {unknown} baselines @param {{[k: string]: unknown}} [over] */
   const s = (baselines, over = {}) => ({ text: "The parks budget was the baseline.", kind: "baseline", support: ["h1"], baselines,
                                          difference: null, ...over });
   const good = answer({ holdings: [H.budget], sentences: [s([doc, recalled, firsthand], { difference: "the budget now differs from it" })] });
   const ok = checkAnswer(good, { readLog: log, viewer: BOB });
   assert.equal(ok.ok, true, JSON.stringify(ok)); assert.deepEqual(ok.withheld, []);
-  assert.deepEqual(ok.answer.sentences[0].baselines, [doc, recalled, firsthand]);
+  assert.deepEqual(dig(ok.answer.sentences, 0, "baselines"), [doc, recalled, firsthand]);
+  /** @param {{[k: string]: unknown}} b @param {string} k */
   const strip = (b, k) => { const c = { ...b }; delete c[k]; return c; };
+  /** @type {[unknown, string][]} */
   const cases = [
     [s([strip(doc, "basis_kind")]), "sentences[0].baselines[0].basis_kind"],
     [s([{ ...doc, basis_kind: "rumour" }]), "sentences[0].baselines[0].basis_kind"],
@@ -63,12 +89,12 @@ test("R31 a baseline sentence carries {baselines: [{value, rests_on, basis_kind,
   ];
   for (const [sentence, field] of cases) {
     const r = checkAnswer(answer({ holdings: [H.budget], sentences: [sentence] }), { readLog: log, viewer: BOB });
-    assert.equal(r.code, "ANSWER_MALFORMED", field); assert.equal(r.field, field);
+    assert.equal(dig(r, "code"), "ANSWER_MALFORMED", field); assert.equal(dig(r, "field"), field);
   }
   /* baselines belong to a baseline sentence alone */
   const r = checkAnswer(answer({ holdings: [H.budget], sentences: [{ text: "x", kind: "quote", support: ["h1"], baselines: [doc] }] }),
                         { readLog: log, viewer: BOB });
-  assert.equal(r.field, "sentences[0].baselines");
+  assert.equal(dig(r, "field"),"sentences[0].baselines");
 });
 
 test("R31 a baseline's own value is labelled by its basis: the member's account, or the quote of the document it rests on; any other figure in it must be sourced (R4)", () => {
@@ -103,7 +129,7 @@ test("R32 the closed list (K2472), frozen and tested whole: each verdict, likeli
     for (const text of [`The clerk is ${word} here.`, `${up}, the budget was held.`]) {
       const r = checkAnswer(answer({ holdings: [H.budget], sentences: [{ text, kind: "explain", support: ["h1"] }] }), { readLog: log, viewer: BOB });
       assert.deepEqual(codes(r), [["s1", "ANSWER_VERDICT_WORD"]], text);
-      assert.equal(r.withheld[0].translation, ANSWERS_CHECKS.ANSWER_VERDICT_WORD.translation);
+      assert.equal(dig(r, "withheld", 0, "translation"), ANSWERS_CHECKS.ANSWER_VERDICT_WORD.translation);
     }
     /* the same word quoted as a body's or a finding's own words stands */
     const said = `The parks budget for 2025 was $4,000,000. Someone wrote ${word}.`;
@@ -125,6 +151,7 @@ test("R32 the closed list (K2472), frozen and tested whole: each verdict, likeli
   /* the summary is in Civicsmith's voice too */
   const sum = checkAnswer(answer({ holdings: [H.budget], summary: { text: "The budget was likely cut.", rests_on: ["s1"] },
     sentences: [{ text: "The budget is held.", kind: "explain", support: ["h1"] }] }), { readLog: log, viewer: BOB });
+  if (!sum.ok) throw new TypeError(`refused, so sum.answer is undefined: ${JSON.stringify(sum)}`);
   assert.equal(sum.answer.summary, null);
   assert.ok(sum.withheld.some((x) => x.summary && x.code === "ANSWER_VERDICT_WORD"));
   assert.deepEqual(codes(sum), []);
@@ -142,16 +169,16 @@ test("R32 a cause is stated only quoting what was read that establishes it (a co
   ] });
   const r = checkAnswer(a, { readLog: log, viewer: BOB });
   assert.deepEqual(codes(r), [["s3", "ANSWER_CAUSE_UNESTABLISHED"], ["s4", "ANSWER_CAUSE_UNESTABLISHED"], ["s5", "ANSWER_CAUSE_UNESTABLISHED"]]);
-  assert.equal(r.withheld[0].translation, ANSWERS_CHECKS.ANSWER_CAUSE_UNESTABLISHED.translation);
+  assert.equal(dig(r, "withheld", 0, "translation"), ANSWERS_CHECKS.ANSWER_CAUSE_UNESTABLISHED.translation);
   assert.match(ANSWERS_CHECKS.ANSWER_CAUSE_UNESTABLISHED.translation, /cause is not established/);
   /* a rule item's quote, the plane's own (R22), is read too: held law stating a cause, quoted, stands */
   const { w: u, g } = logged();
-  const id = u.standards.standardDeclare({ cite: "Test Bylaw § 7", kind: "ordinance", issuer: "The Selectboard",
+  const id = str(dig(u.standards.standardDeclare({ cite: "Test Bylaw § 7", kind: "ordinance", issuer: "The Selectboard",
     text: [u.passage("A permit lapses because no fee was paid within ten days.")], period: { from: "2020-01-01", to: null },
-    reason: "a bylaw the group cites", author: BOB, viewer: BOB }).id;
+    reason: "a bylaw the group cites", author: BOB, viewer: BOB }), "id"));
   const held = await u.a.ruleAnswer({ service: "standard", args: { id }, viewer: BOB, grant: g });
-  const quote = held.value.texts[0].text;
-  const item = { rule_id: held.rule_id, service: "standard", value: held.value, label: "legal_information", quote };
+  const quote = dig(held, "value", "texts", 0, "text");
+  const item = { rule_id: dig(held, "rule_id"), service: "standard", value: dig(held, "value"), label: "legal_information", quote };
   const rr = checkAnswer(answer({ rules: [item], sentences: [
     { text: `The bylaw reads "${quote}"`, kind: "rule", support: ["r1"] },
     { text: "A permit lapses because the clerk was slow.", kind: "rule", support: ["r1"] }] }), { readLog: u.a.readLog(g), viewer: BOB });
@@ -185,20 +212,25 @@ test("R33 checkSentences exports R4's checks over sentences that each name what 
   const offline = checkSentences(sentences, { cited, readLog: log.entries.map((e) => e.answer) });
   assert.deepEqual(codes(offline), want);
   /* nothing read: closed book (R5), every sentence but the absence withheld (the negative control of the read log) */
-  assert.deepEqual(checkSentences(sentences, { cited, readLog: [] }).kept, ["s5"]);
-  assert.deepEqual(checkSentences(sentences, { cited }).kept, ["s5"]);
+  assert.deepEqual(dig(checkSentences(sentences, { cited, readLog: [] }), "kept"), ["s5"]);
+  assert.deepEqual(dig(checkSentences(sentences, { cited }), "kept"), ["s5"]);
   /* malformed: refused whole, naming the field */
-  for (const [args, field] of [[[{ text: "x", kind: "opinion", support: [] }], "sentences[0].kind"],
-                               [[{ text: "x", kind: "quote", support: ["h9"] }], "sentences[0].support"],
-                               ["not a list", "sentences"]]) {
+  /** @type {[unknown, string][]} */
+  const malformed = [[[{ text: "x", kind: "opinion", support: [] }], "sentences[0].kind"],
+                     [[{ text: "x", kind: "quote", support: ["h9"] }], "sentences[0].support"],
+                     ["not a list", "sentences"]];
+  for (const [args, field] of malformed) {
     const m = checkSentences(args, { cited, readLog: log });
-    assert.equal(m.code, "ANSWER_MALFORMED"); assert.equal(m.field, field);
+    assert.equal(dig(m, "code"), "ANSWER_MALFORMED"); assert.equal(dig(m, "field"), field);
   }
-  assert.equal(checkSentences([], { cited: { holdings: [{ address: DOC }] } }).field, "holdings[0].quote");
+  assert.equal(dig(checkSentences([], { cited: { holdings: [{ address: DOC }] } }), "field"), "holdings[0].quote");
   /* pure and total */
   assert.deepEqual(checkSentences(sentences, { cited, readLog: log }), r);
   assert.deepEqual(w.snapshot(), before, "writes nothing");
+  /** @type {{[k: string]: unknown}} */
   const loop = {}; loop.self = loop;
   for (const bad of [undefined, null, [loop], [null]]) assert.doesNotThrow(() => checkSentences(bad, { cited: loop, readLog: loop }));
-  assert.doesNotThrow(() => checkSentences(sentences, null));
+  /* null where options go: the source reads any non-record as none (its `plain(opts)`), while its kind states only an
+     optional record, so the test's null is stated as the kind to reach that path */
+  assert.doesNotThrow(() => checkSentences(sentences, /** @type {SentencesOptions} */ (/** @type {unknown} */ (null))));
 });
