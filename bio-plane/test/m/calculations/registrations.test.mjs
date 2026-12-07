@@ -50,7 +50,7 @@ test("R19 at start it registers with duties.registerOccurrenceEvidence; asked {d
   assert.equal(nth(got, 0).evidence.state, "current");
   assert.equal(occ().state, "met", "duties reads the measured evidence as the match (its R10)");
   const other = w.duty({ obligor: office, trigger: "2026-02-02", due: "2026-02-09" });
-  assert.deepEqual(nth(occurrencesOf(w.duties.occurrencesOf({ dutyId: other.dutyId, asOf: "2026-06-01T00:00:00Z", viewer: V("bob") })), 0).evidence.filter((e) => e.source === "calculations"), [], "another occurrence");
+  assert.deepEqual(nth(occurrencesOf(w.duties.occurrencesOf({ dutyId: other.dutyId, asOf: "2026-06-01T00:00:00Z", viewer: V("bob") })), 0).evidence.filter((e) => "source" in e && e.source === "calculations"), [], "another occurrence");
   /* stale */
   const f = w.fact({ amount: "3" });
   const m = await w.c.create({ question: "Q", period: PERIOD, kind: "total", inputs: [{ name: "t", money: [f] }], recipe: R([{ op: "sum", from: "t", field: "amount", as: "s" }], "s"),

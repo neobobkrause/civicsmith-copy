@@ -141,7 +141,7 @@ import { readAmount, fiscalKeyOf } from "./money-cells.mjs";
 /** The modules `deps` names beside the ones this module uses directly, each an object or a function answering one.
  *  @typedef {{ money?: Dep<MoneyPort>, duties?: Dep<DutiesPort>, people?: Dep<PeoplePort>, events?: Dep<EventsPort>,
  *    progressions?: Dep<ProgressionsPort>, standards?: Dep<StandardsPort>, entities?: Dep<EntitiesPort>, retrieval?: Dep<RetrievalPort> }} Upstream */
-/** The progressions services the machine's patterns read (`./patterns.mjs`), handed on unread here. @typedef {{ readonly [service: string]: unknown }} ProgressionsPort */
+/** The progressions services the machine's patterns read (`./patterns.mjs`), handed on unread here. @typedef {object} ProgressionsPort */
 /** The name of a module `deps` names. @typedef {"money" | "duties" | "people" | "events" | "progressions" | "standards" | "entities" | "retrieval"} UpstreamName */
 /** A module `deps` names, as `dep` answers it. @typedef {MoneyPort | DutiesPort | PeoplePort | EventsPort | ProgressionsPort | StandardsPort | EntitiesPort | RetrievalPort} UpstreamService */
 
@@ -424,7 +424,7 @@ const isTable = (v) => plain(v) && isList(v.fields);
 /** R19: a calculation cited as measured evidence of a duty's occurrence. @typedef {{ calc_id: string, kind: string, results: Results, grade: GradeWhy,
  *    state: "stale" | "current", cited_as: string, accepted_by: string | null, accepted_at: string | null }} EvidenceItem */
 /** R19: what `occurrenceEvidence` answers for each accepted calculation naming the occurrence: the calculation, or withheld from the viewer.
- *  @typedef {{ withheld: true, evidence: null, says: string } | (EvidenceItem & { evidence: EvidenceItem, when?: { value: string, precision: string, zone: string } })} OccurrenceEvidence */
+ *  @typedef {{ withheld: true, evidence: null, says: string, calc_id?: undefined } | (EvidenceItem & { withheld?: undefined, evidence: EvidenceItem, when?: { value: string, precision: string, zone: string } })} OccurrenceEvidence */
 /** R20: a roster row, by person key, with the table it is read from. @typedef {{ person_key: string, post?: string, period?: string, table: string, row: number }} RosterRow */
 /** R20: what `rosterRows` answers. @typedef {{ rows: RosterRow[], tables: string[], not_read: GivenRecord[], why?: string, level?: string, says?: string }} RosterAnswer */
 /** R33: what `applicationRecipes` answers: the recipes of application, as data. @typedef {{ ok: true, recipes: typeof APPLICATION_RECIPES, says: string }} ApplicationRecipesAnswer */
