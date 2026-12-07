@@ -60,8 +60,12 @@ test("R38 version_basis reads each named capture's receipts through provenance.r
   assert.equal(everyRead, 0, "every receipt is never read");
   assert.deepEqual([neu.version_basis.address, neu.version_basis.after, neu.version_basis.through],
                    ["ex.org/policy", "2025-01-10T12:00:00Z", "2025-03-20T12:00:00Z"]);
-  assert.equal(w.s.inForceAt({ standard: neu.id, date: "2025-01-01" }).state, "not_in_force");
-  assert.match(w.s.inForceAt({ standard: neu.id, date: "2025-02-15" }).why, /changed between the captures of 2025-01-10 and 2025-03-20/);
+  const before = w.s.inForceAt({ standard: neu.id, date: "2025-01-01" });
+  if (!before.ok) assert.fail(JSON.stringify(before).slice(0, 300));
+  assert.equal(before.state, "not_in_force");
+  const between = w.s.inForceAt({ standard: neu.id, date: "2025-02-15" });
+  if (!between.ok) assert.fail(JSON.stringify(between).slice(0, 300));
+  assert.match(between.why, /changed between the captures of 2025-01-10 and 2025-03-20/);
 });
 
 test("R50 inForceThroughRecord: refusals in order (MACHINE_CANNOT_DECLARE_STANDARD, NO_SUCH_STANDARD, FORCE_TEXT_NOT_HELD, THROUGH_INVALID, THROUGH_NO_SOURCE, THROUGH_AFTER_CHECK, STANDARD_NO_REASON), each writing nothing; checked retrieved against the receipt's last day, an upload kept as stated; append-only with who, when and why; withdraw (NO_SUCH_RECORD, STANDARD_NO_REASON, a repeat already) and inForceThroughOf; R5 answers the standing ones", () => {
@@ -130,17 +134,21 @@ test("R50 inForceThroughRecord: refusals in order (MACHINE_CANNOT_DECLARE_STANDA
   assert.equal(codeOf(w.s.inForceThroughWithdraw({ record: stated.record.id, reason: REASON, author: MACHINE })),
                "MACHINE_CANNOT_DECLARE_STANDARD");
   const wd = w.s.inForceThroughWithdraw({ record: stated.record.id, reason: "The portal page was the draft.", author: V("carol") });
+  if (!("withdrawn" in wd)) assert.fail(JSON.stringify(wd).slice(0, 300));
   assert.deepEqual([wd.ok, wd.withdrawn.by, wd.withdrawn.reason], [true, V("carol"), "The portal page was the draft."]);
   const again = w.s.inForceThroughWithdraw({ record: stated.record.id, reason: REASON, author: V("bob") });
-  assert.deepEqual([again.ok, again.already], [true, true]);
+  assert.deepEqual([again.ok, "already" in again ? again.already : undefined], [true, true]);
   assert.deepEqual(w.rows(`SELECT * FROM standard_in_force_through ORDER BY record_id`), rows, "withdrawn, never edited");
   /* the reads */
   const of = w.s.inForceThroughOf({ standard: s, viewer: V("carol") });
+  if (!of.ok) assert.fail(JSON.stringify(of).slice(0, 300));
   assert.deepEqual([of.records.map(/** @param {{readonly id: unknown}} r */ (r) => r.id), of.withdrawn.map(/** @param {{readonly id: unknown}} r */ (r) => r.id)], [[ok.record.id], [stated.record.id]]);
-  assert.equal(of.withdrawn[0].withdrawn.by, V("carol"));
+  assert.equal(of.withdrawn[0]?.withdrawn?.by, V("carol"));
   assert.equal(codeOf(w.s.inForceThroughOf({ standard: s, viewer: "nobody" })), "NO_SUCH_STANDARD");
   assert.equal(codeOf(w.s.inForceThroughOf({ standard: "", viewer: V("carol") })), "STANDARD_NO_ID");
-  assert.deepEqual(w.s.standardRead({ id: s, viewer: V("carol") }).in_force_through.map(/** @param {{readonly id: unknown}} r */ (r) => r.id), [ok.record.id],
+  const read = w.s.standardRead({ id: s, viewer: V("carol") });
+  if (!read.ok) assert.fail(JSON.stringify(read).slice(0, 300));
+  assert.deepEqual(read.in_force_through.map(/** @param {{readonly id: unknown}} r */ (r) => r.id), [ok.record.id],
                    "R5 answers the standing records only");
   /* the ops route to the acts and the read */
   /** @param {string} q @param {unknown} [body] */
@@ -163,15 +171,24 @@ test("R50 R37 a record takes its standard's sight: a policy held at a hidden pro
   w.st.sql.exec(`UPDATE content SET bundle_id=? WHERE content_id=?`, P, leaked.contentId);
   w.st.sql.exec(`UPDATE bundles SET project=? WHERE bundle_id=?`, P, leaked.bundleId);
   const pol = policy(w, { text: [leaked.contentId], period: { from: "2020-01-01", to: null }, author: V("alice"), viewer: V("alice") });
+  /** recordedBy's answer where it lists items; a refusal fails the test, as reading its items would.
+   *  @param {{captureSha?: unknown, extent?: unknown, limit?: unknown, viewer?: unknown}} args */
+  const recorded = (args) => {
+    const r = w.s.recordedBy(args);
+    if (!("items" in r)) assert.fail(JSON.stringify(r).slice(0, 300));
+    return r;
+  };
   assert.equal(pol.sight.class, "bundle");
   const src = checkedSource(w);
   assert.equal(codeOf(through(w, pol.id, "2026-09-01", src, { author: V("carol"), viewer: V("carol") })), "NO_SUCH_STANDARD");
   const r = through(w, pol.id, "2026-09-01", src, { author: V("alice"), viewer: V("alice") });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   assert.equal(codeOf(w.s.inForceThroughOf({ standard: pol.id, viewer: V("carol") })), "NO_SUCH_STANDARD");
-  assert.equal(w.s.inForceThroughOf({ standard: pol.id, viewer: V("alice") }).records.length, 1);
-  assert.deepEqual(w.s.recordedBy({ captureSha: src.capSha, viewer: V("carol") }).items, [], "counted nowhere");
-  assert.deepEqual(w.s.recordedBy({ captureSha: src.capSha, viewer: V("alice") }).items.map(/** @param {{readonly kind: unknown}} i */ (i) => i.kind), ["in_force_through"]);
+  const of = w.s.inForceThroughOf({ standard: pol.id, viewer: V("alice") });
+  if (!of.ok) assert.fail(JSON.stringify(of).slice(0, 300));
+  assert.equal(of.records.length, 1);
+  assert.deepEqual(recorded({ captureSha: src.capSha, viewer: V("carol") }).items, [], "counted nowhere");
+  assert.deepEqual(recorded({ captureSha: src.capSha, viewer: V("alice") }).items.map(/** @param {{readonly kind: unknown}} i */ (i) => i.kind), ["in_force_through"]);
   assert.equal(codeOf(w.s.inForceThroughWithdraw({ record: r.record.id, reason: REASON, author: V("carol"), viewer: V("carol") })),
                "NO_SUCH_RECORD");
 });
@@ -182,7 +199,11 @@ test("R51 R7 R43 a version with no stated end, known in force through a date, an
   const src = checkedSource(w);
   const s = w.declare({ issuer: body, period: { from: "2020-01-01", to: null } }).id;
   /** @param {string} d @param {unknown} [id] */
-  const at = (d, id = s) => w.s.inForceAt({ standard: id, date: d, viewer: V("carol") });
+  const at = (d, id = s) => {
+    const r = w.s.inForceAt({ standard: id, date: d, viewer: V("carol") });
+    if (!r.ok) assert.fail(JSON.stringify(r).slice(0, 300));
+    return r;
+  };
   assert.equal(at("2026-09-01").state, "undetermined", "before any record: a null end is not stated");
   const early = through(w, s, "2026-06-01", src);
   const rec = through(w, s, "2026-09-01", src);
@@ -191,6 +212,7 @@ test("R51 R7 R43 a version with no stated end, known in force through a date, an
   assert.equal(on.state, "in_force");
   assert.equal(on.why, WORD("standard.inforce.known", { through: "2026-09-01", author: "bob",
     source: WORD("standard.source.capture", { capture: src.capSha.slice(0, 12), extent: "page 1" }) }));
+  if (!("in_force_through" in on) || !on.in_force_through) assert.fail(JSON.stringify(on).slice(0, 300));
   assert.equal(on.in_force_through.record, rec.record.id);
   assert.equal(at("2026-08-01").why, on.why, "the latest through among the standing records names the record");
   assert.equal(at("2020-01-01").state, "in_force");
@@ -200,24 +222,33 @@ test("R51 R7 R43 a version with no stated end, known in force through a date, an
   assert.equal(at("2019-12-31").state, "not_in_force");
   /* R7, the alias, answers exactly R20's state and why */
   const alias = w.s.inForce(s, "2026-09-01");
+  if (!alias.ok) assert.fail(JSON.stringify(alias).slice(0, 300));
   assert.deepEqual([alias.state, alias.why], [on.state, on.why]);
   /* R43: binds up to through where the answer rests on R20 */
   /** @param {string} d */
-  const b = (d) => w.s.bindsAt({ standard: s, body, date: d, viewer: V("carol") });
+  const b = (d) => {
+    const r = w.s.bindsAt({ standard: s, body, date: d, viewer: V("carol") });
+    if (!r.ok) assert.fail(JSON.stringify(r).slice(0, 300));
+    return r;
+  };
   assert.equal(b("2026-09-01").state, "binds");
   assert.equal(b("2026-09-02").state, "undetermined");
   /* a withdrawn record counts for nothing: the earlier standing one decides */
   w.s.inForceThroughWithdraw({ record: rec.record.id, reason: REASON, author: V("bob") });
   assert.equal(at("2026-09-01").state, "undetermined");
   assert.equal(at("2026-06-01").state, "in_force");
+  if (!("record" in early)) assert.fail(JSON.stringify(early).slice(0, 300));
   w.s.inForceThroughWithdraw({ record: early.record.id, reason: REASON, author: V("bob") });
   assert.equal(at("2026-06-01").state, "undetermined");
-  assert.equal(at("2026-06-01").in_force_through, undefined);
+  const unrecorded = at("2026-06-01");
+  assert.equal("in_force_through" in unrecorded ? unrecorded.in_force_through : undefined, undefined);
   /* a stated end decides as before, the record answered beside it */
   const ended = w.declare({ period: { from: "2020-01-01", to: "2025-12-31" } }).id;
   through(w, ended, "2025-06-01", src);
   assert.equal(at("2026-01-01", ended).state, "not_in_force");
-  assert.equal(at("2026-01-01", ended).in_force_through.through, "2025-06-01");
+  const endedAt = at("2026-01-01", ended);
+  if (!("in_force_through" in endedAt) || !endedAt.in_force_through) assert.fail(JSON.stringify(endedAt).slice(0, 300));
+  assert.equal(endedAt.in_force_through.through, "2025-06-01");
   /* an end event with no when is an end not stated: the record decides up to through */
   const nowhen = w.event();
   const evEnd = w.declare({ period: { from: "2020-01-01", to: null }, period_basis: { to: { event: nowhen, edge: "start" } } }).id;
@@ -247,12 +278,17 @@ test("R51 R7 R43 a version with no stated end, known in force through a date, an
   const key = v1.instrument.key;
   assert.ok(key, JSON.stringify(v1.instrument));
   const v2 = policy(w, { cite: "HSO 7/22 para 2", period: { from: "2026-01-01", to: "2030-12-31" } });
-  assert.equal(w.s.inForceAt({ key, date: "2025-06-01", viewer: V("carol") }).state, "undetermined", "v1 open-ended, v2 not yet");
+  const neither = w.s.inForceAt({ key, date: "2025-06-01", viewer: V("carol") });
+  if (!neither.ok) assert.fail(JSON.stringify(neither).slice(0, 300));
+  assert.equal(neither.state, "undetermined", "v1 open-ended, v2 not yet");
   through(w, v1.id, "2026-09-01", src);
   const one = w.s.inForceAt({ key, date: "2025-06-01", viewer: V("carol") });
+  if (!one.ok) assert.fail(JSON.stringify(one).slice(0, 300));
   assert.deepEqual([one.state, one.standard], ["in_force", v1.id]);
   const both = w.s.inForceAt({ key, date: "2026-06-01", viewer: V("carol") });
+  if (!both.ok) assert.fail(JSON.stringify(both).slice(0, 300));
   assert.equal(both.state, "undetermined");
+  if (!("versions" in both)) assert.fail(JSON.stringify(both).slice(0, 300));
   assert.deepEqual(both.versions.sort(), [v1.id, v2.id].sort());
 });
 
@@ -262,6 +298,13 @@ test("R49 recordedBy answers, in events R49's shape, every row of this module ci
   const p = w.passage("cited-doc", { text: "The harbour master shall answer within 5 days." });
   const c = p.contentId;
   const X = p.capSha;
+  /** recordedBy's answer where it lists items; a refusal fails the test, as reading its items would.
+   *  @param {{captureSha?: unknown, extent?: unknown, limit?: unknown, viewer?: unknown}} args */
+  const recorded = (args) => {
+    const r = w.s.recordedBy(args);
+    if (!("items" in r)) assert.fail(JSON.stringify(r).slice(0, 300));
+    return r;
+  };
   const other = w.passage("other-doc");
   w.clock.now = "2026-09-10T00:00:00.000Z";
   const A = policy(w, { issuer: body, text: [c], portion: { path: "1", content_id: c }, requires: [c],
@@ -279,6 +322,7 @@ test("R49 recordedBy answers, in events R49's shape, every row of this module ci
   const f = w.s.forceDeclare({ standard: A.id, portion: "1", force: "discretionary", holder: body, criteria: c, citation: c, reason: REASON,
                                author: V("bob"), viewer: V("bob") });
   assert.equal(f.ok, true, JSON.stringify(f).slice(0, 300));
+  if (!("force" in f)) assert.fail(JSON.stringify(f).slice(0, 300));
   const ad = w.s.adoptionRecord({ standard: A.id, act: B.id, edition: "2024", from: "2024-01-01", mode: "by_reference", citation: c,
                                   reason: REASON, author: V("carol"), viewer: V("carol") });
   assert.equal(ad.ok, true, JSON.stringify(ad).slice(0, 300));
@@ -294,7 +338,7 @@ test("R49 recordedBy answers, in events R49's shape, every row of this module ci
   assert.equal(E.ok, true);
   w.s.forceWithdraw({ force: f.force.id, reason: REASON, author: V("bob") });
 
-  const r = w.s.recordedBy({ captureSha: X, viewer: V("carol") });
+  const r = recorded({ captureSha: X, viewer: V("carol") });
   assert.deepEqual(Object.keys(r).sort(), ["capture_sha", "items", "module", "ok", "truncated"]);
   assert.deepEqual([r.ok, r.module, r.capture_sha, r.truncated], [true, "standards", X, false]);
   const page = JSON.parse(canonicalExtent(PAGE0) ?? "");
@@ -324,34 +368,39 @@ test("R49 recordedBy answers, in events R49's shape, every row of this module ci
   assert.deepEqual(order, [...order].sort((a, b) => (a.join("\u0000") < b.join("\u0000") ? -1 : 1)));
   /* a withdrawn record is marked */
   w.s.inForceThroughWithdraw({ record: rec.record.id, reason: REASON, author: V("bob") });
-  assert.equal(w.s.recordedBy({ captureSha: X, viewer: V("carol") }).items.find(/** @param {{readonly record: unknown}} i */ (i) => i.record === rec.record.id).withdrawn, true);
+  assert.equal(recorded({ captureSha: X, viewer: V("carol") }).items.find(/** @param {{readonly record: unknown}} i */ (i) => i.record === rec.record.id).withdrawn, true);
   /* with an extent: same, narrower and wider only, each with its relation */
-  assert.deepEqual([...new Set(w.s.recordedBy({ captureSha: X, extent: PAGE0, viewer: V("carol") }).items.map(/** @param {{readonly relation: unknown}} i */ (i) => i.relation))], ["same"]);
-  const whole = w.s.recordedBy({ captureSha: X, extent: { kind: "document" }, viewer: V("carol") });
+  assert.deepEqual([...new Set(recorded({ captureSha: X, extent: PAGE0, viewer: V("carol") }).items.map(/** @param {{readonly relation: unknown}} i */ (i) => i.relation))], ["same"]);
+  const whole = recorded({ captureSha: X, extent: { kind: "document" }, viewer: V("carol") });
   assert.equal(whole.items.length, r.items.length);
   assert.deepEqual([...new Set(whole.items.map(/** @param {{readonly relation: unknown}} i */ (i) => i.relation))], ["narrower"]);
-  assert.deepEqual(w.s.recordedBy({ captureSha: X, extent: { kind: "pdf-page", page: 2 }, viewer: V("carol") }).items, [], "disjoint");
+  assert.deepEqual(recorded({ captureSha: X, extent: { kind: "pdf-page", page: 2 }, viewer: V("carol") }).items, [], "disjoint");
   /* the limit, clamped to 1–500, truncated by reading one past */
-  const two = w.s.recordedBy({ captureSha: X, limit: 2, viewer: V("carol") });
+  const two = recorded({ captureSha: X, limit: 2, viewer: V("carol") });
   assert.deepEqual([two.items.length, two.truncated, two.items], [2, true, r.items.slice(0, 2)]);
-  assert.equal(w.s.recordedBy({ captureSha: X, limit: 0, viewer: V("carol") }).items.length, 1);
-  assert.equal(w.s.recordedBy({ captureSha: X, limit: 9999, viewer: V("carol") }).items.length, r.items.length);
+  assert.equal(recorded({ captureSha: X, limit: 0, viewer: V("carol") }).items.length, 1);
+  assert.equal(recorded({ captureSha: X, limit: 9999, viewer: V("carol") }).items.length, r.items.length);
   /* `sha256:` and case are ignored */
-  assert.equal(w.s.recordedBy({ captureSha: `sha256:${X.toUpperCase()}`, viewer: V("carol") }).items.length, r.items.length);
+  assert.equal(recorded({ captureSha: `sha256:${X.toUpperCase()}`, viewer: V("carol") }).items.length, r.items.length);
   /* a capture not held, or not visible, answers none, alike */
-  assert.deepEqual(w.s.recordedBy({ captureSha: sha("never"), viewer: V("carol") }).items, []);
-  assert.deepEqual(w.s.recordedBy({ captureSha: "abc", viewer: V("carol") }).items, []);
-  assert.deepEqual(w.s.recordedBy({ captureSha: X, viewer: "nobody" }).items, []);
+  assert.deepEqual(recorded({ captureSha: sha("never"), viewer: V("carol") }).items, []);
+  assert.deepEqual(recorded({ captureSha: "abc", viewer: V("carol") }).items, []);
+  assert.deepEqual(recorded({ captureSha: X, viewer: "nobody" }).items, []);
   /* refusals, each writing nothing */
   const before = w.snapshot();
-  for (const v of [null, undefined, "", "  "]) assert.equal(w.s.recordedBy({ captureSha: X, viewer: v }).refused, "VIEWER_MISSING");
-  for (const v of [7, "nobody", "member:"]) assert.deepEqual(w.s.recordedBy({ captureSha: X, viewer: v }).items, [], "a viewer membership refuses sees nothing");
+  for (const v of [null, undefined, "", "  "]) {
+    const refused = w.s.recordedBy({ captureSha: X, viewer: v });
+    assert.equal("refused" in refused ? refused.refused : undefined, "VIEWER_MISSING");
+  }
+  for (const v of [7, "nobody", "member:"]) assert.deepEqual(recorded({ captureSha: X, viewer: v }).items, [], "a viewer membership refuses sees nothing");
   for (const s of [null, "", 7]) {
     const n = w.s.recordedBy({ captureSha: s, viewer: V("carol") });
+    if (!("check" in n)) assert.fail(JSON.stringify(n).slice(0, 300));
     assert.deepEqual([n.reason, n.check], ["NO_SHA", EXTRACTION_CHECKS.NO_SHA.check]);
   }
   for (const e of ["page 1", [PAGE0], {}, { kind: "nonsense" }]) {
     const m = w.s.recordedBy({ captureSha: X, extent: e, viewer: V("carol") });
+    if (!("refused" in m)) assert.fail(JSON.stringify(m).slice(0, 300));
     assert.deepEqual([m.ok, m.refused, m.code, m.reason, typeof m.why], [false, "EXTENT_MALFORMED", "EXTENT_MALFORMED", "EXTENT_MALFORMED", "string"]);
   }
   assert.equal(w.s.recordedBy({ captureSha: X, extent: { kind: "pdf-page" }, viewer: V("carol") }).ok, true, "a content kind is not malformed");
@@ -366,11 +415,18 @@ test("R49 version_basis cites each capture whole, as document, and a hidden capt
   const old = policy(w, { text: [v1.contentId], period: { from: "2020-01-01", to: null } }).id;
   const neu = policy(w, { text: [v2.contentId], supersedes: old, period: { from: null, to: null },
                           version_basis: { captures: [v1.capSha, v2.capSha] } });
-  const of1 = w.s.recordedBy({ captureSha: v1.capSha, viewer: V("carol") }).items;
+  /** recordedBy's answer where it lists items; a refusal fails the test, as reading its items would.
+   *  @param {{captureSha?: unknown, extent?: unknown, limit?: unknown, viewer?: unknown}} args */
+  const recorded = (args) => {
+    const r = w.s.recordedBy(args);
+    if (!("items" in r)) assert.fail(JSON.stringify(r).slice(0, 300));
+    return r;
+  };
+  const of1 = recorded({ captureSha: v1.capSha, viewer: V("carol") }).items;
   assert.deepEqual(of1.map(/** @param {{readonly record: unknown, readonly field: unknown, readonly extent: unknown, readonly withdrawn: unknown}} i */ (i) => [i.record, i.field, i.extent, i.withdrawn]),
                    [[neu.id, "version_basis", { kind: "document" }, false],
                     [old, "text", JSON.parse(canonicalExtent(PAGE0) ?? ""), true]]);
-  assert.deepEqual(w.s.recordedBy({ captureSha: v1.capSha, extent: PAGE0, viewer: V("carol") }).items.map(/** @param {{readonly field: unknown, readonly relation: unknown}} i */ (i) => [i.field, i.relation]),
+  assert.deepEqual(recorded({ captureSha: v1.capSha, extent: PAGE0, viewer: V("carol") }).items.map(/** @param {{readonly field: unknown, readonly relation: unknown}} i */ (i) => [i.field, i.relation]),
                    [["version_basis", "wider"], ["text", "same"]]);
   /* a capture filed only in a hidden project: its rows are answered to its owner and to no one else */
   const P = w.project("Private", "alice");
@@ -379,6 +435,6 @@ test("R49 version_basis cites each capture whole, as document, and a hidden capt
   w.st.sql.exec(`UPDATE content SET bundle_id=? WHERE content_id=?`, P, h.contentId);
   const hs = w.declare({ text: [h.contentId], author: V("alice"), viewer: V("alice") });
   assert.equal(hs.ok, true, JSON.stringify(hs).slice(0, 300));
-  assert.equal(w.s.recordedBy({ captureSha: h.capSha, viewer: V("alice") }).items.length, 1);
-  assert.deepEqual(w.s.recordedBy({ captureSha: h.capSha, viewer: V("carol") }).items, []);
+  assert.equal(recorded({ captureSha: h.capSha, viewer: V("alice") }).items.length, 1);
+  assert.deepEqual(recorded({ captureSha: h.capSha, viewer: V("carol") }).items, []);
 });
