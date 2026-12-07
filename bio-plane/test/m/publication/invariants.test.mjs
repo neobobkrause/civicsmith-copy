@@ -16,6 +16,14 @@ import { PUBLICATION_TABLES, PUBLICATION_EXEMPT, PUBLICATION_DECLARATIONS, publi
 import { caseTensionsOf, CASE_TENSIONS_TABLES, ATTRIBUTION_ACT_CHECKS } from "../../../src/case-tensions/index.mjs";
 import { migratePublication } from "../../../src/publication/schema.mjs";
 import { storage } from "./fixture.mjs";
+/** @import { FixtureRow, FixtureCursor } from "./fixture.mjs" */
+
+/** @param {FixtureRow[] | FixtureCursor} c @returns {FixtureRow[]} */
+const all = (c) => (Array.isArray(c) ? c : c.toArray());
+/** @param {unknown} v @returns {v is {[key: string]: unknown}} */
+const isTable = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+/** @param {unknown} v @returns {{[key: string]: unknown} | null} `v` where it is a plain object, else null */
+const tableOf = (v) => (isTable(v) ? v : null);
 
 const F = "INQ-2026-0001";
 const MINE = { ...CASE_SOURCES_CHECKS };
@@ -45,7 +53,7 @@ test("R31 published bytes and the court-order stamps are exempt from purge; the 
   w.record.transact(() => w.p.publishEdges(F, [{ to: "INFO-2026-0003-annex", kind: "cites", disclosure: "serve" }], NOW));
   assert.equal(w.count("published_held_references"), 1);
   w.record.purge({ bundleId: F });
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM published_edges WHERE from_bundle=?`, F).n, 0);
+  assert.equal(w.row(`SELECT COUNT(*) AS n FROM published_edges WHERE from_bundle=?`, F)?.n, 0);
   assert.equal(w.count("published_held_references"), 0);
   /* the whole store: unsigned documents and their exclusions go, the signed one and every published row stay */
   w.record.purge({});
@@ -60,6 +68,7 @@ test("R31 published bytes and the court-order stamps are exempt from purge; the 
   assert.deepEqual(Object.keys(declared).sort(), [...PUBLICATION_TABLES.map((t) => t.name), ...PUBLICATION_EXEMPT].sort());
   for (const d of PUBLICATION_DECLARATIONS) {
     const got = declared[d.name];
+    assert.ok(got, d.name);
     assert.deepEqual([got.purge, got.expunge, got.export, got.derive, got.version_chain],
                      [PUBLICATION_EXEMPT.includes(d.name) ? "exempt" : "clear", "none", "admin-only", "stored", false], d.name);
     assert.equal(got.sight, ["case_documents", "case_exclusions", "published_cases", "cases", "edition_stamps"].includes(d.name)
@@ -70,7 +79,7 @@ test("R31 published bytes and the court-order stamps are exempt from purge; the 
   assert.deepEqual(w.p.caseTensionsModule.purgeDeclaration, { ok: true });
   for (const t of CASE_TENSIONS_TABLES) {
     assert.equal(publicationOwns(t.name), false, `${t.name} is case-tensions'`);
-    assert.equal(w.record.declaredTables().find((d) => d.name === t.name).module, "case-tensions");
+    assert.equal(w.record.declaredTables().find((d) => d.name === t.name)?.module, "case-tensions");
   }
   /* N532: the two tables of held materials are case-carriage's, declared exempt by it (its R6), created at this
      module's creation on the same host; this module's declaration and its both answer ok */
@@ -141,8 +150,13 @@ test("N483 N501 (K1119) this module answers no export: no op `export` or `export
 
 test("R33 R78 this module's table holds exactly C-122.1–.4, .6, .7 and .8 (C-122.5 moved with its raiser to publish-schedule R9; T41; C-122.8 R78's, T45), each with its code, sentence and its raiser's site here; C-92.1–.9 and C-92.13 left it for case-tensions' (its R9), C-44.2, C-68.5 and C-98 for public-read's (its R17)", () => {
   /* every table this file exports, not a sample: one, and every row in it is one of the seven */
-  const tables = Object.entries(CHECKS).filter(([, v]) => v && typeof v === "object" && !Array.isArray(v)
-    && Object.values(v).some((r) => r && typeof r.check === "string"));
+  /** @type {Array<[string, {[key: string]: unknown}]>} */
+  const tables = [];
+  for (const [k, v] of Object.entries(CHECKS)) {
+    const t = tableOf(v);
+    if (t && Object.values(t).some((r) => typeof r === "object" && r !== null && "check" in r && typeof r.check === "string"))
+      tables.push([k, t]);
+  }
   assert.deepEqual(tables.map(([k]) => k).sort(), ["CASE_SOURCES_CHECKS"]);
   const ids = Object.values(MINE).map((r) => r.check).sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
   assert.deepEqual(ids, ["C-122.1", "C-122.2", "C-122.3", "C-122.4", "C-122.6", "C-122.7", "C-122.8"]);
@@ -156,9 +170,9 @@ test("R33 R78 this module's table holds exactly C-122.1–.4, .6, .7 and .8 (C-1
                       "MANIFEST_UNREADABLE", "PART_MISSING", "DUPLICATE_PATH", "CONTAINER_TOO_LARGE", "NOT_PUBLISHED",
                       "CASE_DOCUMENT_UNSERVABLE", "NOT_A_CODE", "SCHEDULED_CHECK_UNAVAILABLE", ...Object.keys(ATTRIBUTION_ACT_CHECKS)])
     assert.throws(() => rowOf(code), /no row with a canned translation/, code);
-  for (const id of ["C-44.2", "C-68.5", "C-122.5", ...Array.from({ length: 9 }, (_, i) => `C-98.${i + 1}`),
+  for (const id of ["C-44.2", "C-68.5", "C-122.5", ...Array.from({ length: 9 }, /** @param {unknown} _ @param {number} i */ (_, i) => `C-98.${i + 1}`),
                     ...Object.values(ATTRIBUTION_ACT_CHECKS).map((r) => r.check)])
-    assert.equal(tables.some(([, t]) => Object.values(t).some((r) => r.check === id)), false, `${id} is not held here`);
+    assert.equal(tables.some(([, t]) => Object.values(t).some((r) => typeof r === "object" && r !== null && "check" in r && r.check === id)), false, `${id} is not held here`);
 });
 
 test("R34 no place is named in this module's behaviour or outward text", () => {
@@ -187,14 +201,16 @@ test("R24 an existing store migrates: every ratified row of the old, edition-les
   st.sql.exec(`INSERT INTO published_bundles VALUES ('INQ-2026-0001-legacy','legacysha','2026-01-01T00:00:00Z','LEGACYKEY','bob','plane-gate/0.9','sig')`);
   migratePublication(st.sql);
   migratePublication(st.sql);   /* every boot: idempotent */
-  const rows = st.sql.exec(`SELECT * FROM published_bundles`).toArray();
+  const rows = all(st.sql.exec(`SELECT * FROM published_bundles`));
   assert.equal(rows.length, 1);
-  assert.deepEqual([rows[0].edition, rows[0].bundle_sha, rows[0].attestor_member, rows[0].gate_version, rows[0].sig_armored],
+  const row = rows[0];
+  assert.ok(row);
+  assert.deepEqual([row.edition, row.bundle_sha, row.attestor_member, row.gate_version, row.sig_armored],
                    [1, "legacysha", "bob", "plane-gate/0.9", "sig"]);
-  assert.deepEqual([rows[0].strength, rows[0].required, rows[0].delivered_by], [null, null, null], "nothing invented");
-  assert.equal(st.sql.exec(`SELECT name FROM sqlite_master WHERE name='published_bundles_preeditions'`).toArray().length, 0);
-  assert.ok(st.sql.exec(`PRAGMA table_info(published_case_members)`).toArray().some((c) => c.name === "version_sha"));
+  assert.deepEqual([row.strength, row.required, row.delivered_by], [null, null, null], "nothing invented");
+  assert.equal(all(st.sql.exec(`SELECT name FROM sqlite_master WHERE name='published_bundles_preeditions'`)).length, 0);
+  assert.ok(all(st.sql.exec(`PRAGMA table_info(published_case_members)`)).some((c) => c.name === "version_sha"));
 });
 
-test.todo("R30 a published rendering is verified by pixels_sha256 over its normalised samples — NOT YET MET (D-246): nothing in the plane publishes a rendering yet (no `kind: rendering` part is written to published_shas or a container), so there is no rendering to carry the pixel hash; it joins when the rendering path does");
+test("R30 a published rendering is verified by pixels_sha256 over its normalised samples — NOT YET MET (D-246): nothing in the plane publishes a rendering yet (no `kind: rendering` part is written to published_shas or a container), so there is no rendering to carry the pixel hash; it joins when the rendering path does", { todo: true }, () => {});
 
