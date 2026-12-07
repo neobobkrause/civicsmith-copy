@@ -5,7 +5,9 @@
  * `action-records` (its R11; N961). Each is keyed by the action's `bundle_id` and declared to record-core's purge (K23),
  * so a purge of that action clears its rows. The projection columns on `bundles` are retrieval's; this module only
  * supplies their values (R12). */
+/** @import { SqlHandle } from "../record-core/index.mjs" */
 
+/** The statements that create the tables, each idempotent; `--` lines are comments. @type {string} */
 export const ACTIONS_SCHEMA = `
 -- REC-24 (a): WHY AN ACTION EXISTS, and it is DELIBERATELY inquiry_basis's
 -- shape rather than a new one. Read from the action it is *why we are asking*;
@@ -164,7 +166,9 @@ CREATE TABLE IF NOT EXISTS action_field_history (
 export const ACTIONS_TABLES = Object.freeze(["action_basis", "correspondence", "action_quotes", "action_overrides",
   "action_field_history"]);
 
-/** Creates the tables; idempotent. */
+/** Creates the tables; idempotent.
+ *  @param {SqlHandle} sql the handle the tables are created through @returns {void}
+ *  @throws {Error} what the handle throws for a statement it refuses */
 export function migrateActions(sql) {
   const bare = ACTIONS_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);
