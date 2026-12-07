@@ -1442,9 +1442,9 @@
       "path": "process/decisions/owner/slots.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 4460,
+      "bytes": 4839,
       "header": null,
-      "lines": 20,
+      "lines": 21,
       "last_section": null,
       "homes": [
         {
@@ -1458,9 +1458,9 @@
       "path": "process/decisions/owner/stopping-for-an-account-switch.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 2607,
+      "bytes": 2476,
       "header": null,
-      "lines": 11,
+      "lines": 12,
       "last_section": null,
       "homes": [
         {
