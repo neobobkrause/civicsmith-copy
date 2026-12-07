@@ -52,6 +52,12 @@ import { localize } from "../setup-words/index.mjs";
 /** @import { FrontierArgs, FrontierAnswer } from "./frontier.mjs" */
 /** @import { TermRow } from "./fields.mjs" */ /** @typedef {import("./fields.mjs").TermProviders} TermProviders */
 /** @import { PartialRead, Progress, UnitRef, UnitAddress } from "./units.mjs" */
+/** @import { HostReads, PlaneHost, PassageRow, SelectionRead, RetrievalBrowse } from "../retrieval-browse/index.mjs" */
+/** `retrieval-browse`'s kinds this module hands on and answers as it states them (its R4, R11, R14).
+ *  @typedef {import("../retrieval-browse/index.mjs").Deps} BrowseDeps @typedef {Parameters<RetrievalBrowse["registerRecordedBy"]>[1]} RecordedReadFn
+ *  @typedef {Parameters<RetrievalBrowse["registerBrowseMarks"]>[1]} BrowseMarksFn
+ *  @typedef {Parameters<RetrievalBrowse["findIn"]>[0]} FindArgs @typedef {ReturnType<RetrievalBrowse["findIn"]>} FindAnswer
+ *  @typedef {Parameters<RetrievalBrowse["browse"]>[0]} BrowseArgs @typedef {ReturnType<RetrievalBrowse["browse"]>} BrowseAnswer */
 
 /* ---- the kinds this module accepts and hands back (S4) ----
    A kind of another module is that module's to state: record-core's rows and instance, membership's gate,
@@ -163,7 +169,7 @@ import { localize } from "../setup-words/index.mjs";
 /** R19, R20, R77: a selection resolved: its members now, with the drift; `SET_MOVED` at `weight: "refuse"` when the answer changed.
  *  @typedef {{ok: boolean, handle: string, kind: string, q: string, owner: string, n: number, snapshotN: number, weight: string, moved: boolean, reason?: "SET_MOVED", code?: "SET_MOVED", check?: string, translation?: string, detail?: string, drift: Drift, members: (SqlValue | undefined)[], expires: string, gate: {applied: number}}} SelectionAnswer */
 /** K61: the host a Retrieval is made for: the Durable Object's `ctx`, with its storage. @typedef {{storage: RetrievalStorage}} RetrievalHost */
-/** K61: `retrievalOf`'s dependencies, read on the first call only; each provider defaults to its factory on the host. @typedef {{readonly record?: RecordCore, readonly membership?: Membership, readonly promotion?: RetrievalPromotion | null, readonly extraction?: RetrievalExtraction, readonly storage?: RetrievalStorage, readonly observation?: ObservationReads | null, readonly now?: (() => unknown) | null, readonly selectionNow?: (() => unknown) | null, readonly order?: readonly string[] | null, readonly terms?: TermProviders | null, readonly localFacts?: LocalFactsReads | null, readonly combine?: CombineFn | null, readonly money?: object | null, readonly entities?: unknown, readonly recorders?: unknown}} RetrievalDeps */
+/** K61: `retrievalOf`'s dependencies, read on the first call only; each provider defaults to its factory on the host. @typedef {{readonly record?: RecordCore, readonly membership?: Membership, readonly promotion?: RetrievalPromotion | null, readonly extraction?: RetrievalExtraction, readonly storage?: RetrievalStorage, readonly observation?: ObservationReads | null, readonly now?: (() => unknown) | null, readonly selectionNow?: (() => unknown) | null, readonly order?: readonly string[] | null, readonly terms?: TermProviders | null, readonly localFacts?: LocalFactsReads | null, readonly combine?: CombineFn | null, readonly money?: object | null, readonly entities?: BrowseDeps["entities"], readonly recorders?: BrowseDeps["recorders"]}} RetrievalDeps */
 /** R58, R91: one op this module serves that the screens send: who may send it, whether it writes, its weight, its description, and the fields it accepts and
  *  requires. @typedef {{classes: string[], mutating: boolean, weight: string, description: string, fields: {accepts: string[], requires: string[]}}} DeclaredOp */
 /** R70: a saved query's run: its ids in the compiler's order (at most `limit`), the gated total, whether more were held, the digest of the whole ordered set,
@@ -193,8 +199,8 @@ import { localize } from "../setup-words/index.mjs";
  *  @property {() => {generated: string, version: number, bundles: Row[]}} index
  *  @property {() => BundleImage | null} image
  *  @property {() => InlineFile | BlobFile | null} file
- *  @property {() => unknown} browse
- *  @property {() => unknown} findin */
+ *  @property {() => BrowseAnswer} browse
+ *  @property {() => FindAnswer} findin */
 /** R5: `projection`'s answer: one bundle's row (null when absent or hidden), decorated, or a corpus arm's page.
  *  @typedef {Row | OutRow | Promise<OutRow> | null | ProjectionPage} ReturnOfProjection */
 /** A tally of the statements that carried the viewer's gate (R28). @typedef {{applied: number}} Tally */
@@ -209,7 +215,7 @@ import { localize } from "../setup-words/index.mjs";
 /** K61: what a Retrieval is made of. `storage`, `record` and `membership` are required; `promotion` is joined where it has `registerStep`; `extraction` and
  *  `observation` are read by the content reads and the frontier; `now` and `selectionNow` are the two clocks (milliseconds; the wall clock when not a
  *  function); `order` the modules' total order; `terms` R68's providers; `localFacts` (undefined: the host's, made when first asked; null: none), `combine` and
- *  `host` R69's sources; `money` query-language's money words; `entities` and `recorders` are handed to `retrieval-browse`. @typedef {{readonly storage: RetrievalStorage, readonly record: RecordCore, readonly membership: Membership, readonly promotion?: RetrievalPromotion | null, readonly extraction: RetrievalExtraction | null, readonly observation?: ObservationReads | null, readonly now?: (() => unknown) | null, readonly selectionNow?: (() => unknown) | null, readonly order?: readonly string[] | null, readonly terms?: TermProviders | null, readonly localFacts?: LocalFactsReads | null, readonly combine?: CombineFn | null, readonly host?: object | null, readonly money?: object | null, readonly entities?: unknown, readonly recorders?: unknown}} RetrievalParts */
+ *  `host` R69's sources; `money` query-language's money words; `entities` and `recorders` are handed to `retrieval-browse`. @typedef {{readonly storage: RetrievalStorage, readonly record: RecordCore, readonly membership: Membership, readonly promotion?: RetrievalPromotion | null, readonly extraction: RetrievalExtraction | null, readonly observation?: ObservationReads | null, readonly now?: (() => unknown) | null, readonly selectionNow?: (() => unknown) | null, readonly order?: readonly string[] | null, readonly terms?: TermProviders | null, readonly localFacts?: LocalFactsReads | null, readonly combine?: CombineFn | null, readonly host?: PlaneHost | null, readonly money?: object | null, readonly entities?: BrowseDeps["entities"], readonly recorders?: BrowseDeps["recorders"]}} RetrievalParts */
 
 /** @param {unknown} v @returns {v is Fields} any object, a list among them, as `v && typeof v === "object"` reads it */
 const isFields = (v) => !!v && typeof v === "object";
@@ -266,6 +272,17 @@ const isSearchDecoration = (v) => typeof v === "function";
 const isHiddenRunTail = (v) => typeof v === "function";
 /** @param {unknown} v @returns {v is SelectionListener} */
 const isSelectionListener = (v) => typeof v === "function";
+/** R28 (D-15): a statement without the viewer's gate never reaches the store. @returns {never} */
+const refuseUngated = () => { throw new Error("REFUSED: a retrieval statement reached the store without the viewer visibility gate (D-15)"); };
+/** @param {unknown} v @returns {v is string} */
+const isText = (v) => typeof v === "string";
+/** A TEXT column's value as text or NULL: a string as it is, NULL (or none) as null, anything else as its text.
+ *  @param {SqlValue | undefined} v @returns {string | null} */
+const textCell = (v) => (v === null || v === undefined ? null : typeof v === "string" ? v : String(v));
+/** A passage row as `retrieval-browse` reads it (its R14), as `capture_text`'s NOT NULL text and integer columns hold it.
+ *  @param {Row} r @returns {r is Row & PassageRow} */
+const isPassageRow = (r) => typeof r.capture_sha === "string" && typeof r.seq === "number" && typeof r.extent === "string"
+  && (r.snippet === undefined || r.snippet === null || typeof r.snippet === "string");
 /* A text-index row's columns by name, as `textOf` answers them (every one of `FTS_COLUMNS`). */
 /** @param {TextColumns} t @returns {Map<string, string>} */
 const textColumns = (t) => new Map([["title", t.title], ["body", t.body], ["meta", t.meta], ["locator", t.locator], ["authority", t.authority]]);
@@ -503,7 +520,7 @@ export class Retrieval {
   /* R69: where the governing time zone is read (local-facts R2; jurisdictions R41 as its fallback). */
   /** @type {LocalFactsReads | null | undefined} */ #localFacts;
   /** @type {CombineFn | null} */ #combine;
-  /** @type {object | null} */ #host;
+  /** @type {PlaneHost | null} */ #host;
   /* query-language's money words (its R28), injected until it reads `money` itself (K1563 (1); its J2). */
   /** @type {object | null} */
   #money = null;
@@ -533,14 +550,29 @@ export class Retrieval {
     this.frontierReader = new Frontier(this);
     /* R90: "Find in this" and browse are `retrieval-browse`'s (its R14); it is handed the five reads whose rules stay
        here: R28's gate (`sight`, `planOf`, `runQuery`), R69's locale and R77's selection read. */
-    this.browseModule = retrievalBrowseOf({
-      sql: this.#sql, membership, host, order, entities, recorders,
-      sight: (/** @type {Viewer} */ viewer) => this.sight(viewer),
-      planOf: (/** @type {SearchArgs} */ input) => this.planOf(input),
-      runQuery: (/** @type {Statement | null | undefined} */ statement, /** @type {Tally} */ tally) => this.runQuery(statement, tally),
+    this.browseModule = retrievalBrowseOf({ sql: this.#sql, membership, host, order, entities, recorders, ...this.hostReads() });
+  }
+
+  /** R90: the five host reads `retrieval-browse` is handed (its R14), each this module's own read answering the same values as
+   *  that module states them: the ids it compiles over and a selection's members are bundle ids (text), and a passage row
+   *  holds `capture_text`'s text and integer columns. @returns {Required<HostReads>} */
+  hostReads() {
+    return {
+      sight: (viewer) => this.sight(viewer),
+      planOf: (input) => {
+        const plan = this.planOf({ ...input, ids: input.ids.filter(isText) });
+        /* `rows: "passage"` names a meaning arm, so `meaning()` answers a statement (query-language: null only with no arm). */
+        return { statements: { meaning: () => plan.statements.meaning() ?? refuseUngated() } };
+      },
+      runQuery: (statement, tally) => this.runQuery(statement, tally).filter(isPassageRow),
       localeOf: () => this.localeOf(),
-      selectionRead: (/** @type {unknown} */ args) => this.selectionRead(args),
-    });
+      selectionRead: (args) => {
+        const read = this.selectionRead(args);
+        /** @type {SelectionRead} */
+        const refused = { ok: false, ...(read.reason === undefined ? {} : { reason: read.reason }), ...(read.detail === undefined ? {} : { detail: read.detail }) };
+        return read.ok === true ? { ok: true, members: read.members.filter(isText) } : refused;
+      },
+    };
   }
 
   /** @param {string} q @param {...unknown} a @returns {Row[]} */
@@ -797,9 +829,9 @@ export class Retrieval {
   }
 
   /** R76, R86 (R90): the two registrations are `retrieval-browse`'s (its R4, R11); the slot is the module's. */
-  /** @param {unknown} module @param {unknown} fn */
+  /** @param {unknown} module @param {RecordedReadFn} fn */
   registerRecordedBy(module, fn) { return this.browseModule.registerRecordedBy(module, fn); }
-  /** @param {unknown} module @param {unknown} fn */
+  /** @param {unknown} module @param {BrowseMarksFn} fn */
   registerBrowseMarks(module, fn) { return this.browseModule.registerBrowseMarks(module, fn); }
   /** R90: the reads a find calls, in order, as `retrieval-browse` holds them (`answers`' and `citation`'s tests read it). */
   recordedReads() { return this.browseModule.recordedReads(); }
@@ -947,7 +979,8 @@ export class Retrieval {
    *  that checks a form first (R70) hands the zone and relations it checked with, so the check and the run are one.
    *  @param {SearchArgs | CompileArgs} input @param {ZoneRead | string | null} [zone] @param {Relations} [relations] @returns {Plan} */
   #compile(input, zone = this.zone(), relations = this.relations()) {
-    return compile({ ...input, zone }, relations);
+    /* query-language reads `facets` false as absent (only a non-empty list is not `DEFAULT_FACETS`); false is this module's own "runs none". */
+    return compile({ ...input, facets: input.facets || null, zone }, relations);
   }
 
   /* ---- sight ---- */
@@ -1214,8 +1247,7 @@ export class Retrieval {
    *  @param {Statement | null | undefined} stmt @param {Tally} tally @returns {Row[]}
    *  @throws {Error} REFUSED when the statement carries no gate */
   runQuery(stmt, tally) {
-    if (!stmt || typeof stmt.sql !== "string" || !stmt.sql.includes(GATE_MARK))
-      throw new Error("REFUSED: a retrieval statement reached the store without the viewer visibility gate (D-15)");
+    if (!stmt || typeof stmt.sql !== "string" || !stmt.sql.includes(GATE_MARK)) refuseUngated();
     tally.applied++;
     return this.#rows(stmt.sql, ...stmt.args);
   }
@@ -1232,11 +1264,12 @@ export class Retrieval {
       return { refusal: { ok: false, reason: "SCOPE_UNKNOWN", code: "SCOPE_UNKNOWN", scopes: [...SCOPE_KEYS],
                           detail: localize("retrieval.index.no_scope_called_stringify_the", "no scope called {stringify}; the scopes are {SCOPE_KEYS}", { stringify: String(JSON.stringify(key.slice(0, 40))), SCOPE_KEYS: String(SCOPE_KEYS.join(", ")) }) } };
     const held = this.browseModule.scopeMembers({ scope: key, viewer: input.viewer ?? null });
+    const found = held && held.ok === true ? held : null;   /* a refusal carries no ids, truncation or marks' why */
     /** @type {string[]} */
-    let ids = held && held.ok === true && Array.isArray(held.ids) ? held.ids : [];
+    let ids = found && Array.isArray(found.ids) ? found.ids : [];
     if (Array.isArray(input.ids) && input.ids.length) { const given = new Set(input.ids); ids = ids.filter((id) => given.has(id)); }
-    return { key, truncated: !!(held && held.truncated),
-             undetermined: held && held.undetermined && typeof held.undetermined.why === "string" ? held.undetermined.why : null,
+    return { key, truncated: !!(found && found.truncated),
+             undetermined: found && found.undetermined && typeof found.undetermined.why === "string" ? found.undetermined.why : null,
              input: { ...input, ids: ids.length ? ids : [...SCOPE_NONE] } };
   }
 
@@ -2225,7 +2258,7 @@ export class Retrieval {
     };
   }
 
-  /** R90: `op=findin` (`retrieval-browse` R1–R9). @param {unknown} [args] */
+  /** R90: `op=findin` (`retrieval-browse` R1–R9). @param {FindArgs} [args] @returns {FindAnswer} */
   findIn(args = {}) { return this.browseModule.findIn(args); }
 
   /** R90: a host read of `retrieval-browse` (its R14): a compile for its `term` kind, through the compiler (R28): a compile with this module's relations and zone. */
@@ -2247,7 +2280,7 @@ export class Retrieval {
     } catch { return null; }
   }
 
-  /** R90: `op=browse` (`retrieval-browse` R10–R12). @param {unknown} [args] */
+  /** R90: `op=browse` (`retrieval-browse` R10–R12). @param {BrowseArgs} [args] @returns {BrowseAnswer} */
   browse(args = {}) { return this.browseModule.browse(args); }
 
   /** R35–R50: `op=frontier` (`frontier.mjs`). @param {FrontierArgs} [args] @returns {FrontierAnswer} */
@@ -2273,13 +2306,17 @@ export function observationOf(o, sql) {
                   MEANING_MISSING_ROW_CAUSES, CONTENT_EVIDENCE_IS_ONE_SIDED, MEANING_EVIDENCE_IS_ONE_SIDED,
                   INTERNET_EVIDENCE_IS_ONE_SIDED, INTERNET_FRONTIER_EMPTY_CAUSES, LEAD_VOCABULARY,
                   DOCUMENT_EVIDENCE_IS_ONE_SIDED },
-    contentAxisFor, observationCoverage, causesNotRuledOut, missingCause,
+    /* The asks' values are read from TEXT columns (string or NULL), handed on as observation-log states them. */
+    contentAxisFor: (ask) => contentAxisFor({ ...ask, observed: textCell(ask.observed), reason: textCell(ask.reason),
+                                              indexObserved: textCell(ask.indexObserved), indexReason: textCell(ask.indexReason) }),
+    missingCause: (ask) => missingCause({ ...ask, registeredAt: isText(ask.registeredAt) ? ask.registeredAt : null }),
+    observationCoverage, causesNotRuledOut,
     /* §5.1 at the meaning level (K80): an unrecognised subject kind takes the weakest cause, never the strongest. */
     missingMeaningCause(kind, subject, entered) {
       if (!Object.prototype.hasOwnProperty.call(PROBE, kind)) return "purged";
       let held = false;
       try { held = !!one(PROBE[kind] ?? "", subject); } catch { held = false; }
-      return o.missingCauseAt("meaning", { hasArtifact: held, registeredAt: entered });
+      return o.missingCauseAt("meaning", { hasArtifact: held, registeredAt: isText(entered) ? entered : null });
     },
     firstRowAt: (level) => o.firstRowAt(level),
     latest: (level, opts) => o.latest(level, opts),
@@ -2320,7 +2357,7 @@ export function retrievalOf(host, deps) {
     instances.set(host, r);
     const answer = typeof record.declareTable === "function"
       ? record.declareTable("retrieval", [...retrievalTables(r)])
-      : record.declarePurge("retrieval", RETRIEVAL_PURGE);
+      : record.declarePurge("retrieval", [...RETRIEVAL_PURGE]);
     if (answer && answer.ok === false)
       throw new Error(`retrieval: record-core refused its table declaration: ${answer.reason} (${answer.table})`);
     r.joinPromotion();

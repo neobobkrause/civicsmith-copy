@@ -13,7 +13,7 @@ import { retrievalOf } from "../../../src/retrieval/index.mjs";
 import { standardsOf } from "../../../src/standards/index.mjs";
 import { moneyOf } from "../../../src/money/index.mjs";
 import { peopleOf } from "../../../src/people/index.mjs";
-/** @import { SelectionMade, SelectionRefused, SelectionAnswer } from "../../../src/retrieval/index.mjs" */
+/** @import { SelectionMade, SelectionRefused, SelectionAnswer, FindAnswer } from "../../../src/retrieval/index.mjs" */
 /** @import { Capture, TestStorage } from "./fixture.mjs" */
 /** @import { RetrievalDeps } from "../../../src/retrieval/index.mjs" */
 /** @typedef {import("./fixture.mjs").World} World */
@@ -21,10 +21,6 @@ import { peopleOf } from "../../../src/people/index.mjs";
  *  @typedef {{capture: string, extent: unknown, record: string, kind: string, field: string, by: string, at: string, withdrawn?: boolean,
  *             sight?: string[]}} Recorded */
 /** What a find hands a recording module's read. @typedef {{captureSha: string, viewer: string}} RecordedByArgs */
-/** A match of a find, as the test reads it: its address, who recorded from it, and what it matched.
- *  @typedef {{readonly extent?: {readonly page?: unknown} | null, readonly capture_sha?: unknown, readonly date?: unknown,
- *             readonly recorded: ReadonlyArray<{readonly [key: string]: unknown}>}} Match */
-/** A find's answer, as the test reads it: its matches by kind. @typedef {{readonly kinds: ReadonlyArray<{readonly kind: unknown, readonly items: ReadonlyArray<Match>}>}} Found */
 
 /** A value the test goes on to read a member of (undefined throws as that read throws).
  *  @template T @param {T | undefined} v @returns {T} */
@@ -101,8 +97,19 @@ function corpus(recorders = quiet(), opts = {}) {
 }
 /** @param {World} w @param {{readonly [key: string]: unknown}} args */
 const find = (w, args) => w.retrieval.findIn({ viewer: V("vera"), ...args });
-/** @param {Found} ans @param {string} k */
-const kindOf = (ans, k) => got(ans.kinds.find((x) => x.kind === k));
+/** A find's kind `k`, read as `ans.kinds.find` reads it (a refusal has no kinds, and the read throws).
+ *  @param {FindAnswer} ans @param {string} k */
+const kindOf = (ans, k) => {
+  if (ans.ok !== true) throw new TypeError("Cannot read properties of undefined (reading 'find')");
+  return got(ans.kinds.find((x) => x.kind === k));
+};
+/** A find's scope, read as `ans.scope.captures` reads it. @param {FindAnswer} ans */
+const scopeOf = (ans) => {
+  if (ans.ok !== true) throw new TypeError("Cannot read properties of undefined (reading 'captures')");
+  return ans.scope;
+};
+/** A find's refusal reason, read as `ans.reason` reads it (an answer found has none). @param {FindAnswer} ans */
+const reasonOf = (ans) => ("reason" in ans ? ans.reason : undefined);
 
 
 test("R77 (N729): selectionRead answers what selectionResolve answers at weight report — the members re-resolved under the viewer with the drift — and writes nothing: expires and every selection row byte-identical, no sweep; an unknown, released or expired handle is NO_SUCH_SELECTION (the expired one left unswept), another owner's NOT_YOURS; never throws", async () => {
@@ -147,13 +154,13 @@ test("R73, R77 (N729): findIn over a {selection} reads it through selectionRead:
   const before = rows();
   w.clock.sel += 1000;
   const ok = find(w, { scope: { selection: s.handle }, kinds: [...FIND_KINDS], term: "fee" });
-  assert.deepEqual([ok.ok, ok.scope.captures], [true, 2]);
+  assert.deepEqual([ok.ok, scopeOf(ok).captures], [true, 2]);
   assert.equal(rows(), before);
-  assert.equal(find(w, { scope: { selection: s.handle }, kinds: ["vibes"] }).reason, "KIND_UNKNOWN");
-  assert.equal(find(w, { scope: { selection: s.handle }, kinds: ["money"], owner: V("ann") }).reason, "SELECTION_NOT_YOURS");
+  assert.equal(reasonOf(find(w, { scope: { selection: s.handle }, kinds: ["vibes"] })), "KIND_UNKNOWN");
+  assert.equal(reasonOf(find(w, { scope: { selection: s.handle }, kinds: ["money"], owner: V("ann") })), "SELECTION_NOT_YOURS");
   assert.equal(rows(), before, "a refused find writes nothing");
   w.clock.sel += SELECTION_TTL_MS;
-  assert.equal(find(w, { scope: { selection: s.handle }, kinds: ["money"] }).reason, "NO_SUCH_SELECTION");
+  assert.equal(reasonOf(find(w, { scope: { selection: s.handle }, kinds: ["money"] })), "NO_SUCH_SELECTION");
   assert.equal(rows(), before, "the expired selection is not swept by a find");
 });
 
@@ -182,10 +189,10 @@ test("R73 (N715; K2122): through the four real recordedBy reads — a dated fact
   assert.ok("dated_fact" in made);
   const fact = made.dated_fact;
   const again = look(EV_MEMBER);
-  assert.deepEqual(again.recorded_read, [...RECORDED_BY_MODULES]);
-  assert.deepEqual(again.recorded_not_read, [{ module: null, why: RECORDED_NONE_REGISTERED }]);
+  assert.deepEqual("recorded_read" in again ? again.recorded_read : undefined, [...RECORDED_BY_MODULES]);
+  assert.deepEqual("recorded_not_read" in again ? again.recorded_not_read : undefined, [{ module: null, why: RECORDED_NONE_REGISTERED }]);
   const items = kindOf(again, "dates").items;
-  const named = got(items.find((i) => i.extent && i.extent.page === 0)).recorded;
+  const named = got(got(items.find((i) => i.extent && i.extent.page === 0)).recorded);
   assert.deepEqual(named.map((x) => [x.module, x.record, x.kind, x.field, x.relation, x.by, x.withdrawn]),
     [["events", fact.dated_fact_id, "dated_fact", "extent", "same", EV_MEMBER, false]]);
   assert.equal(typeof got(named[0]).at, "string");

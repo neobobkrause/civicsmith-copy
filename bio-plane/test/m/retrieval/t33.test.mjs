@@ -296,8 +296,9 @@ test("R70: anyone but the owner (another member, an administrator, a machine, no
   assert.equal("reason" in absent ? absent.reason : undefined, "NOT_YOUR_QUERY");
   for (const viewer of [V("vera"), V("root"), MACHINE, null, undefined, ""])
     assert.deepEqual(w.retrieval.runSaved({ form, owner: V("ann"), viewer }), absent, String(viewer));
+  /* Malformed forms, which the stated kind does not admit, handed on purpose: refused as an absent query, never a throw. */
   for (const f of [{}, { v: 2, q: "x" }, { v: 1 }, "type:information", [form]])
-    assert.deepEqual(w.retrieval.runSaved({ form: f, owner: V("ann"), viewer: V("ann") }), absent);
+    assert.doesNotThrow(() => assert.deepEqual(w.retrieval.runSaved({ form: f, owner: V("ann"), viewer: V("ann") }), absent));
   /* Nothing written by a run. */
   const tables = w.rows(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%fts%'`).map((r) => r.name);
   const snap = () => tables.map((t) => [t, w.count(String(t))]);

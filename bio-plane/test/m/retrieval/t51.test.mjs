@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { world, V, MACHINE } from "./fixture.mjs";
-/** @import { SearchAnswer, MeaningAnswer, MeaningRefused, ScopeUnknown, RoutesCrossed, Viewer } from "../../../src/retrieval/index.mjs" */
+/** @import { SearchAnswer, MeaningAnswer, MeaningRefused, ScopeUnknown, RoutesCrossed, Viewer, BrowseMarksFn } from "../../../src/retrieval/index.mjs" */
 /** @import { Statement } from "../../../src/query.mjs" */
 /** @typedef {import("./fixture.mjs").World} World */
 /** @typedef {SearchAnswer | MeaningAnswer | MeaningRefused | ScopeUnknown | RoutesCrossed} Answer */
@@ -224,8 +224,10 @@ test("R87: watched reads the viewer's own marks through retrieval-browse's regis
   /** @type {{[viewer: string]: string[]}} */
   const watches = { [V("vera")]: ["INFO-1"], [V("ann")]: ["INQ-2", "INFO-2"] };
   let truncated = false;
-  assert.equal(w.retrieval.registerBrowseMarks("following", (/** @type {{ids?: string[], viewer: string}} */ a) => (a.ids ? { watched: a.ids.filter((i) => (watches[a.viewer] || []).includes(i)), flagged: [] }
-    : { items: [...(watches[a.viewer] || [])], truncated })).ok, true);
+  /** @type {BrowseMarksFn} */
+  const marks = (a) => ("ids" in a && a.ids ? { watched: a.ids.filter((i) => (watches[a.viewer] || []).some((m) => m === i)), flagged: [] }
+    : { items: [...(watches[a.viewer] || [])], truncated });
+  assert.equal(w.retrieval.registerBrowseMarks("following", marks).ok, true);
   /** @param {Viewer} v */
   const mine = (v) => idsOf(searched(w.retrieval.search({ q: "", viewer: v, scope: "watched" })));
   assert.deepEqual(mine(V("vera")), ["INFO-1"]);

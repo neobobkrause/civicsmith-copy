@@ -7,8 +7,7 @@ import { world, V } from "./fixture.mjs";
 import * as R from "../../../src/retrieval/index.mjs";
 import * as B from "../../../src/retrieval-browse/index.mjs";
 import { listenerRefusal } from "../../../src/membership/index.mjs";
-/** @import { Viewer, SearchArgs, Tally } from "../../../src/retrieval/index.mjs" */
-/** @import { Statement } from "../../../src/query.mjs" */
+/** @import { BrowseMarksFn, FindAnswer } from "../../../src/retrieval/index.mjs" */
 
 /** The names R90 moved, each one both modules export.
  *  @typedef {"FIND_KINDS" | "FIND_MATCHERS" | "FIND_CAPTURES_PER_CALL" | "FIND_IDS_MAX" | "FIND_ITEMS_DEFAULT" | "FIND_ITEMS_MAX"
@@ -18,13 +17,20 @@ import { listenerRefusal } from "../../../src/membership/index.mjs";
  *    | "BROWSE_LIMIT_MAX" | "BROWSE_MARKS_MAX" | "BROWSE_ID_CHUNK"} Moved */
 
 /** An answer's member, read as `v.<name>` reads it (a null or undefined answer throws as that read throws).
- *  @param {unknown} v @param {"reason" | "items" | "id"} name @returns {unknown} */
+ *  @param {unknown} v @param {"reason" | "items" | "id" | "watched"} name @returns {unknown} */
 const member = (v, name) => {
   if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v} (reading '${name}')`);
   if (typeof v !== "object") return undefined;
   if (name === "reason") return "reason" in v ? v.reason : undefined;
   if (name === "items") return "items" in v ? v.items : undefined;
+  if (name === "watched") return "watched" in v ? v.watched : undefined;
   return "id" in v ? v.id : undefined;
+};
+/** A find's `recorded_read`, read as `.recorded_read.includes` reads it (a refusal has none, and the read throws).
+ *  @param {FindAnswer} a @returns {string[]} */
+const recordedRead = (a) => {
+  if (a.ok !== true) throw new TypeError("Cannot read properties of undefined (reading 'includes')");
+  return a.recorded_read;
 };
 /** @param {unknown} v @returns {v is readonly unknown[]} a list, as `Array.isArray` reads it */
 const isList = (v) => Array.isArray(v);
@@ -46,12 +52,9 @@ function corpus() {
   w.st.sql.exec(`INSERT INTO readings (capture_sha, bundle_id, content_type, reader_version, found, entity_count, reading, at)
                  VALUES (?,?,?,1,0,0,?,?)`, a.sha, "INFO-A", "generic", JSON.stringify({ content_type: "generic", entities: [] }), "2026-10-08T00:00:00Z");
   w.unit(a.sha, "INFO-A", 0, "The grant of $40,000 was awarded on March 5, 2026.");
-  /* The module over the same host reads, built apart from the one retrieval built (its own sql handle). */
+  /* The module over the same five host reads, built apart from the one retrieval built (its own sql handle). */
   const sql = { exec: (/** @type {string} */ q, /** @type {unknown[]} */ ...x) => w.st.sql.exec(q, ...x) };
-  const apart = B.retrievalBrowseOf({ sql, membership: w.membership, host: w.host,
-    sight: (/** @type {Viewer} */ v) => w.retrieval.sight(v), planOf: (/** @type {SearchArgs} */ i) => w.retrieval.planOf(i),
-    runQuery: (/** @type {Statement | null | undefined} */ s, /** @type {Tally} */ t) => w.retrieval.runQuery(s, t),
-    localeOf: () => w.retrieval.localeOf(), selectionRead: (/** @type {unknown} */ x) => w.retrieval.selectionRead(x) });
+  const apart = B.retrievalBrowseOf({ sql, membership: w.membership, host: w.host, ...w.retrieval.hostReads() });
   return { w, a, apart };
 }
 
@@ -61,7 +64,9 @@ test("R90: the old exports keep working — findIn, browse, registerRecordedBy a
   const find = { viewer, scope: { capture: a.sha }, kinds: ["money", "dates", "term"], term: "grant", limit: 5 };
   const found = w.retrieval.findIn(find);
   assert.equal(found.ok, true);
-  assert.ok(found.kinds.find((/** @type {{readonly kind?: unknown}} */ k) => k.kind === "money").items.length > 0);
+  const money = found.kinds.find((k) => k.kind === "money");
+  if (money === undefined) throw new TypeError("Cannot read properties of undefined (reading 'items')");
+  assert.ok(money.items.length > 0);
   assert.deepEqual(found, apart.findIn(find));
   assert.deepEqual(w.retrieval.browse({ viewer, limit: 5 }), apart.browse({ viewer, limit: 5 }));
   /** @param {string} qs @param {unknown} body */
@@ -75,17 +80,19 @@ test("R90: the old exports keep working — findIn, browse, registerRecordedBy a
   /* A registered stub reaches both, through retrieval's own methods. */
   const cite = (/** @type {{readonly captureSha?: unknown}} */ x) => ({ ok: true, module: "citation", capture_sha: x.captureSha, truncated: false, items: [] });
   assert.equal(w.retrieval.registerRecordedBy("citation", cite).ok, true);
-  assert.ok(w.retrieval.findIn(find).recorded_read.includes("citation"));
-  assert.ok(w.retrieval.browseModule.findIn(find).recorded_read.includes("citation"), "the slot is the module's");
-  const mark = (/** @type {{readonly ids?: readonly unknown[]}} */ x) => (x.ids ? { watched: x.ids.filter((i) => i === "INFO-A"), flagged: [] } : { items: ["INFO-A"], truncated: false });
+  assert.ok(recordedRead(w.retrieval.findIn(find)).includes("citation"));
+  assert.ok(recordedRead(w.retrieval.browseModule.findIn(find)).includes("citation"), "the slot is the module's");
+  /** @type {BrowseMarksFn} */
+  const mark = (x) => ("ids" in x && x.ids ? { watched: x.ids.filter((i) => i === "INFO-A"), flagged: [] } : { items: ["INFO-A"], truncated: false });
   assert.equal(w.retrieval.registerBrowseMarks("following", mark).ok, true);
   assert.deepEqual(listOf(member(route(`${v}&only=watched`, null).browse(), "items")).map((i) => member(i, "id")), ["INFO-A"]);
-  assert.equal(w.retrieval.browseModule.browse({ viewer, only: "watched" }).items[0].watched, true);
+  assert.equal(member(listOf(member(w.retrieval.browseModule.browse({ viewer, only: "watched" }), "items"))[0], "watched"), true);
   /* A second registration is refused as before: the slot being the module's. */
   const again = () => ({});
   assert.deepEqual(w.retrieval.registerRecordedBy("citation", again), listenerRefusal([{ module: "citation" }], "citation", again));
-  assert.equal(w.retrieval.registerRecordedBy("events", again).reason, "LISTENER_DECLARED");
-  assert.equal(w.retrieval.registerBrowseMarks("other", again).reason, "LISTENER_DECLARED");
+  const events = w.retrieval.registerRecordedBy("events", again), other = w.retrieval.registerBrowseMarks("other", again);
+  assert.equal(events.ok ? undefined : events.reason, "LISTENER_DECLARED");
+  assert.equal(other.ok ? undefined : other.reason, "LISTENER_DECLARED");
 });
 
 test("R90: the names retrieval exported from findin.mjs and browse.mjs are re-exported from retrieval's index, the module's own, and BROWSE_ID_CHUNK equals SELECTION_ID_CHUNK", () => {

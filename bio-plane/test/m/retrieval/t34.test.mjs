@@ -104,10 +104,12 @@ test("R72: a registered field (R62) is named with its owner's relation over the 
 });
 
 test("R72: with nothing registered and no owner's table held it answers the relations R61-R62 name, the projection alone; a storage that cannot be read answers the same and never throws", () => {
-  const bare = new Retrieval({ storage: storage(), record: {}, membership: {}, promotion: null, extraction: null });
+  /* A fixture world's real record and membership, which the relations never read: only the storage is bare or broken. */
+  const { record, membership } = world();
+  const bare = new Retrieval({ storage: storage(), record, membership, promotion: null, extraction: null });
   assert.deepEqual(bare.relations(), { projection: PROJECTION_RELATION });
-  const broken = new Retrieval({ storage: { sql: { exec() { throw new Error("no storage"); } } }, record: {},
-                                 membership: {}, promotion: null, extraction: null });
+  const broken = new Retrieval({ storage: { sql: { exec() { throw new Error("no storage"); } } }, record,
+                                 membership, promotion: null, extraction: null });
   assert.doesNotThrow(() => broken.relations());
   assert.deepEqual(broken.relations(), { projection: PROJECTION_RELATION });
   assert.ok(Object.isFrozen(broken.relations()));
