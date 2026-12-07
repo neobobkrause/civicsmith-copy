@@ -1,7 +1,7 @@
 /* accepted-work: its one registration (R1). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, importer, REF, ALICE } from "./fixture.mjs";
+import { world, obj, list, importer, REF, ALICE } from "./fixture.mjs";
 import { MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
 
 test("R1 one registration takes the three functions; a missing one is refused LISTENER_MALFORMED and a second registration LISTENER_DECLARED naming the holder, both membership's refusals; the registered functions answer through the reads", () => {
@@ -17,33 +17,33 @@ test("R1 one registration takes the three functions; a missing one is refused LI
     ["", s.fns], [null, s.fns], [42, s.fns],
   ];
   for (const [module, fns] of malformed) {
-    const r = w.aw.registerAcceptedWork(module, fns);
+    const r = obj(w.aw.registerAcceptedWork(module, fns));
     assert.equal(r.ok, false, JSON.stringify([module, Object.keys(fns || {})]));
     assert.equal(r.reason, "LISTENER_MALFORMED");
     assert.equal(r.code, "LISTENER_MALFORMED");
-    assert.equal(r.check, MEMBERSHIP_CHECKS.LISTENER_MALFORMED.check);
-    assert.equal(r.translation, MEMBERSHIP_CHECKS.LISTENER_MALFORMED.translation);
+    assert.equal(r.check, obj(MEMBERSHIP_CHECKS.LISTENER_MALFORMED).check);
+    assert.equal(r.translation, obj(MEMBERSHIP_CHECKS.LISTENER_MALFORMED).translation);
   }
   /* nothing was registered by a refused registration */
-  assert.equal(w.aw.acceptedFinding({ ref: REF, edition: 1, viewer: ALICE }).absent, true);
+  assert.equal(obj(w.aw.acceptedFinding({ ref: REF, edition: 1, viewer: ALICE })).absent, true);
 
   const ok = w.aw.registerAcceptedWork("case-import", s.fns);
   assert.deepEqual(ok, { ok: true, module: "case-import" });
   s.publish(REF, 1); s.accept(REF, 1);
-  assert.equal(w.aw.acceptedFinding({ ref: REF, edition: 1, viewer: ALICE }).acceptance.by, ALICE);
+  assert.equal(obj(obj(w.aw.acceptedFinding({ ref: REF, edition: 1, viewer: ALICE })).acceptance).by, ALICE);
 
   /* a second registration, by the same module or another, is declared, naming the holder; the first stands */
   for (const module of ["case-import", "someone-else"]) {
-    const again = w.aw.registerAcceptedWork(module, importer().fns);
+    const again = obj(w.aw.registerAcceptedWork(module, importer().fns));
     assert.equal(again.ok, false);
     assert.equal(again.reason, "LISTENER_DECLARED");
-    assert.equal(again.check, MEMBERSHIP_CHECKS.LISTENER_DECLARED.check);
-    assert.equal(again.translation, MEMBERSHIP_CHECKS.LISTENER_DECLARED.translation);
+    assert.equal(again.check, obj(MEMBERSHIP_CHECKS.LISTENER_DECLARED).check);
+    assert.equal(again.translation, obj(MEMBERSHIP_CHECKS.LISTENER_DECLARED).translation);
     assert.equal(again.module, "case-import");
   }
-  assert.equal(w.aw.acceptedFinding({ ref: REF, edition: 1, viewer: ALICE }).ref, REF, "the first registration stands");
+  assert.equal(obj(w.aw.acceptedFinding({ ref: REF, edition: 1, viewer: ALICE })).ref, REF, "the first registration stands");
   /* a malformed second registration is malformed, as membership R81 orders it */
-  assert.equal(w.aw.registerAcceptedWork("x", {}).reason, "LISTENER_MALFORMED");
+  assert.equal(obj(w.aw.registerAcceptedWork("x", {})).reason, "LISTENER_MALFORMED");
 });
 
 test("R1 the registered functions are called with the arguments the reads name: finding and openFlags with {ref, edition, viewer}, withdrawals and moves with {after, limit}", () => {
@@ -66,27 +66,27 @@ test("R1 the fourth function, moves, is optional: a registration of the three al
   const w = world({ register: false });
   assert.deepEqual(w.aw.registerAcceptedWork("case-import", three), { ok: true, module: "case-import" });
   s.publish(REF, 1); s.accept(REF, 1); s.move(REF, "edition", 2);
-  assert.equal(w.aw.acceptedFinding({ ref: REF, edition: 1, viewer: ALICE }).acceptance.by, ALICE);
+  assert.equal(obj(obj(w.aw.acceptedFinding({ ref: REF, edition: 1, viewer: ALICE })).acceptance).by, ALICE);
   assert.deepEqual(w.aw.openFlagsOn({ ref: REF, edition: 1, viewer: ALICE }), { flags: [], complete: true });
   assert.deepEqual(w.aw.acceptanceWithdrawals({}), { withdrawals: [], cursor: null });
-  const none = w.aw.publisherMoves({});
+  const none = obj(w.aw.publisherMoves({}));
   assert.equal(none.absent, true);
   assert.equal(none.reason, "accepted_work_absent");
   /* with `moves` explicitly undefined, the same */
   const w1 = world({ register: false });
-  assert.equal(w1.aw.registerAcceptedWork("case-import", { ...three, moves: undefined }).ok, true);
-  assert.equal(w1.aw.publisherMoves({}).absent, true);
+  assert.equal(obj(w1.aw.registerAcceptedWork("case-import", { ...three, moves: undefined })).ok, true);
+  assert.equal(obj(w1.aw.publisherMoves({})).absent, true);
   /* with `moves`, it is answered */
   const w2 = world({ register: false });
-  assert.equal(w2.aw.registerAcceptedWork("case-import", s.fns).ok, true);
-  assert.deepEqual(w2.aw.publisherMoves({}).moves.map((m) => m.move), ["M1"]);
+  assert.equal(obj(w2.aw.registerAcceptedWork("case-import", s.fns)).ok, true);
+  assert.deepEqual(list(obj(w2.aw.publisherMoves({})).moves).map((m) => obj(m).move), ["M1"]);
   /* a `moves` that is not a function is malformed, and registers nothing */
   for (const bad of [null, "moves", 7, {}, [], true]) {
     const w3 = world({ register: false });
-    const r = w3.aw.registerAcceptedWork("case-import", { ...three, moves: bad });
+    const r = obj(w3.aw.registerAcceptedWork("case-import", { ...three, moves: bad }));
     assert.equal(r.ok, false, String(bad));
     assert.equal(r.reason, "LISTENER_MALFORMED");
-    assert.equal(r.check, MEMBERSHIP_CHECKS.LISTENER_MALFORMED.check);
-    assert.equal(w3.aw.acceptedFinding({ ref: REF, edition: 1, viewer: ALICE }).absent, true);
+    assert.equal(r.check, obj(MEMBERSHIP_CHECKS.LISTENER_MALFORMED).check);
+    assert.equal(obj(w3.aw.acceptedFinding({ ref: REF, edition: 1, viewer: ALICE })).absent, true);
   }
 });
