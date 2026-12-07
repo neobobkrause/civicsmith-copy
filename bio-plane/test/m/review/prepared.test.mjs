@@ -46,8 +46,9 @@ const newCaseDraft = (r, P, over = {}) => {
   return drafted(d).draftId;
 };
 /* the preparation: op=publish over the draft's own arguments, as the editor's publish does, naming the draft */
-/** @param {{publish: (project: string, owner: string, targets: string[], over: {[field: string]: unknown}) => Prepared}} w
- *  @param {string} P @param {string} draft */
+/* `w` is case-authoring's fixture world, left unstated until that fixture states its kind (ARCH: a conversion leaves
+   unstated what a provider cannot yet take). */
+/** @param w @param {string} P @param {string} draft @returns {Prepared} */
 const prepare = (w, P, draft) => {
   const p = w.publish(P, "alice", [Q, Q2], { newCase: true, draft, roles: ROLES });
   assert.equal(p.ok, true, JSON.stringify(p).slice(0, 400));

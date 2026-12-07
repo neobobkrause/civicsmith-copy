@@ -112,7 +112,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** A live grant and its draft (R8). @typedef {{grant: GrantRow, draft: DraftRow}} LiveGrant */
 /** R13: what `publishCase` is handed: the draft's arguments with the project and the publisher's stamps.
  *  @typedef {{[field: string]: JsonValue | SqlValue}} PublishArgs */
-/** R13: what `publishCase` answers, as the copy carries it. @typedef {{ok?: JsonValue, [field: string]: JsonValue}} PublishAnswer */
+/** R13: what `publishCase` answers, as the copy carries it, `ok` among its fields. @typedef {{[field: string]: JsonValue}} PublishAnswer */
 /** R13: the publish gates' refusal, as `missing` carries it. @typedef {{[field: string]: JsonValue}} GateRefused */
 /** R19: what a draft has prepared and published (`case-authoring` R83).
  *  @typedef {{case: string | null, prepared: number | null, published: {edition: number, address: string} | null}} DraftEditions */

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { standard, P, Q, V, SECRET, drafted, copied } from "./fixture.mjs";
 import { noReviewCopy } from "../../../src/review/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { Review, DraftAnswer, DraftList, ReviewRefusal } from "../../../src/review/index.mjs" */
+/** @import { Review, DraftAnswer, DraftList, ReviewRefusal, PublishArgs, PublishAnswer } from "../../../src/review/index.mjs" */
 
 /* the list as the test expects it, or the test fails */
 /** @param {DraftList | ReviewRefusal} a @returns {DraftList} */
@@ -148,7 +148,7 @@ test("R36: draft takes the chosen concluded questions as targets, a first case n
 
 test("R36: a target the project has not concluded is kept and missing names what the publish gate says; the list is fenced, bounded and writes nothing", () => {
   const w = concluded();
-  w.ca.gate = (a) => {
+  w.ca.gate = /** @param {PublishArgs} a @returns {PublishAnswer} */ (a) => {
     const targets = a.targets;
     if (!Array.isArray(targets)) throw new Error("expected the draft's targets");
     return targets.includes("INQ-3") ? { ok: false, reason: "NOT_CONCLUDED", target: "INQ-3" } : { ok: true };
