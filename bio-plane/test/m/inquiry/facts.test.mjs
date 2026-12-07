@@ -5,11 +5,12 @@
 import test from "node:test";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 import assert from "node:assert/strict";
-import { world, inquiryMd, V, LEGACY_BUNDLE_COLUMNS } from "./fixture.mjs";
+import { world, inquiryMd, V, LEGACY_BUNDLE_COLUMNS, searched, registrationRefused, bundleAnswer } from "./fixture.mjs";
 import { INQUIRY_GRAMMARS } from "../../../src/inquiry-grammar/index.mjs";
 import { BUNDLE_FACTS, LEGS_RELATION, INQUIRY_TABLES, SUBJECT_COLUMN, moveBundleFacts, moveSubjectEntity, checkInquiryEntry }
   from "../../../src/inquiry/index.mjs";
 /** @import { Finding } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { BundleGrammar } from "../../../src/record-grammar/bundle.mjs" */
 /** @import { Row as StandInRow, World } from "./fixture.mjs" */
 
 /** `v`, which reading a member of would throw on if missing; a missing one fails here.
@@ -116,7 +117,7 @@ test("R36 the leg count is registered with retrieval as the `legs` field's colum
   w.inquiry(R, { legs: [{ target: A }] });
   w.inquiry(E);
   assert.deepEqual(LEGS_RELATION, { table: BUNDLE_FACTS, key: "bundle_id", col: "inquiry_basis_count" });
-  const ids = (/** @type {string} */ q, /** @type {object} */ extra = {}) => w.retrieval.search({ q, viewer: "admin", mode: "ids", facets: false, ...extra }).ids;
+  const ids = (/** @type {string} */ q, /** @type {object} */ extra = {}) => searched(w.retrieval.search({ q, viewer: "admin", mode: "ids", facets: false, ...extra })).ids;
   assert.deepEqual(ids("legs:>1"), [Q]);
   assert.deepEqual(ids("legs:1"), [R]);
   assert.deepEqual(ids("legs:0"), [E]);
@@ -126,7 +127,7 @@ test("R36 the leg count is registered with retrieval as the `legs` field's colum
   assert.equal(w.promote(R, inquiryMd(R, { legs: [{ target: A }, { target: B }, { target: A, note: "n" }] })).ok, true);
   assert.deepEqual(ids("legs:>2"), [R]);
   /* the field is registered once: a second registration of it is refused, naming this module */
-  const again = w.retrieval.registerField("someone", "legs", LEGS_RELATION);
+  const again = registrationRefused(w.retrieval.registerField("someone", "legs", LEGS_RELATION));
   assert.deepEqual([again.ok, again.reason, again.declaredBy], [false, "FIELD_DECLARED", "inquiry"]);
 });
 
@@ -143,15 +144,15 @@ test("R49 R12 N405 the migrated arm of surfaced_in: a migration replay's creatio
   assert.equal(w.k.migratedSurfacing(Q), null, "a question created on this plane is not a migration");
   for (const x of [null, "", 7, {}, A, "INQ-2026-0099-x"]) assert.equal(w.k.migratedSurfacing(x), null, String(x));
   /* on the single-bundle answer, through retrieval's own read */
-  const pm = await w.retrieval.projection({ bundleId: M, viewer: "admin" });
-  assert.deepEqual(pm.surfaced_in, m);
+  const pm = bundleAnswer(await w.retrieval.projection({ bundleId: M, viewer: "admin" }));
+  assert.deepEqual(present(pm).surfaced_in, m);
   const pq = await w.retrieval.projection({ bundleId: Q, viewer: "admin" });
   assert.equal(Object.hasOwn(pq, "surfaced_in"), false, "this arm adds nothing for a question that is not a migration");
   const pa = await w.retrieval.projection({ bundleId: A, viewer: "admin" });
   assert.equal(Object.hasOwn(pa, "surfaced_in"), false, "nor for a document");
   assert.equal(await w.retrieval.projection({ bundleId: M, viewer: null }), null, "the answer it decorates stays gated");
   /* one registration per module */
-  assert.equal(w.retrieval.registerProjectionDecoration("inquiry", () => ({})).reason, "DECORATION_DECLARED");
+  assert.equal(registrationRefused(w.retrieval.registerProjectionDecoration("inquiry", () => ({}))).reason, "DECORATION_DECLARED");
   /* never throws, even over a store that cannot answer */
   /* the test's own storage stand-in, whose SQL the test replaces for the read and puts back */
   /** @type {{exec: (q: string, ...args: unknown[]) => StandInRow[]}} */
@@ -199,6 +200,6 @@ test("R11 the entry grammar judged with the grammars registered with record-core
   w2.record.grammars = real;
   assert.deepEqual(u.map((/** @type {Finding} */ x) => x.check), ["C-2.8"]); assert.match(present(u[0]).message, /could not be read/);
   /* a malformed list handed to the face is judged as nothing passed */
-  const m = await checkInquiryEntry(good, { grammars: "not a list" });
+  const m = await checkInquiryEntry(good, { grammars: /** @type {readonly BundleGrammar[]} a malformed list, on purpose */ (/** @type {unknown} */ ("not a list")) });
   assert.deepEqual(m.map((x) => x.check), ["C-2.8"]); assert.ok(present(m[0]).message.startsWith(word("inquiry.message.entry_requirements_judged", { message: "" }).trim().replace(/:$/, "")));
 });

@@ -17,7 +17,7 @@
    Driven through the real promotion, record-core, connections and (for `leg:`) retrieval, as the fixture builds them. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, inquiryMd, V, answered, entries } from "./fixture.mjs";
+import { world, inquiryMd, V, answered, entries, searched, bundleAnswer, members } from "./fixture.mjs";
 import { checkInquiryEntry, deriveInquiryTitle, inquiryQuestionOf, INQUIRY_TABLES } from "../../../src/inquiry/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 /** @import { Inquiry, ActRefusal, RaisedDependent } from "../../../src/inquiry/index.mjs" */
@@ -202,8 +202,8 @@ test("R12 R49 a creation admitted as a migration replay records its capture and 
   const m = present(w.k.migratedSurfacing(M));
   assert.deepEqual([m.recorded, m.stated, m.run, m.lens, m.migrated.capture, m.migrated.promotion, m.migrated.at],
     [false, word("inquiry.stated.recorded_migrated_drive"), null, null, CAP, "20260707T010000Z_rec17300", present(x.migration_replay).at]);
-  const p = await w.retrieval.projection({ bundleId: M, viewer: "admin" });
-  assert.deepEqual([p.surfaced_in.recorded, p.surfaced_in.stated, p.surfaced_in.run, p.surfaced_in.lens, p.surfaced_in.migrated.capture],
+  const surfaced = members(present(bundleAnswer(await w.retrieval.projection({ bundleId: M, viewer: "admin" }))).surfaced_in);
+  assert.deepEqual([surfaced.recorded, surfaced.stated, surfaced.run, surfaced.lens, members(surfaced.migrated).capture],
     [false, word("inquiry.stated.recorded_migrated_drive"), null, null, CAP], "the read says it in words and names the capture");
   /* a replay whose promotion key is absent still records the capture, the key null */
   const K = "PROB-2026-9173-no-key";
@@ -251,7 +251,7 @@ test("R12 R40 legs written by a real promotion are what `leg:` finds, as a parti
     { id: LEGLESS, legs: [] },
   ];
   for (const f of FIXTURE) w.inquiry(f.id, { legs: f.legs, grounds: f.grounds ?? null });
-  const ids = (/** @type {string} */ q) => w.retrieval.search({ q, viewer: "admin", mode: "ids", facets: false }).ids.slice().sort();
+  const ids = (/** @type {string} */ q) => present(searched(w.retrieval.search({ q, viewer: "admin", mode: "ids", facets: false })).ids).slice().sort();
   /* ground truth from the fixture definitions, never from the compiler */
   const withLeg = (/** @type {(l: Leg) => boolean} */ pred) => FIXTURE.filter((f) => f.legs.some((l) => pred({ role: "supports", ...l }))).map((f) => f.id).sort();
   const ALL = FIXTURE.map((f) => f.id).sort();

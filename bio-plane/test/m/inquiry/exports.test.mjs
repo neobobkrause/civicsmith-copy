@@ -7,7 +7,7 @@
    them, each over this module's own fixture (they are the values plane answered before plane R10 was met, K923). */
 import test, { mock } from "node:test";
 import assert from "node:assert/strict";
-import { world, V, inquiryMd } from "./fixture.mjs";
+import { world, V, inquiryMd, registrationRefused, meaningAnswered } from "./fixture.mjs";
 import { Inquiry, inquiryLegGrades, legCapped } from "../../../src/inquiry/index.mjs";
 import { hiddenBundles } from "../../../src/membership/index.mjs";
 /** @import { Subquery } from "../../../src/membership/index.mjs" */
@@ -145,7 +145,7 @@ test("R52 (2) leg-earning R1: the resolver asks leg-earning's earned once per li
   const asked = [];
   const le = w.k.legEarning;
   const earned = le.earned.bind(le);
-  mock.method(le, "earned", (/** @type {unknown} */ s, /** @type {unknown} */ t, /** @type {unknown} */ c) => { asked.push([s, t, c]); return earned(s, t, c); });
+  mock.method(le, "earned", (/** @type {string | null | undefined} */ s, /** @type {string[] | undefined} */ t, /** @type {Array<string | null> | undefined} */ c) => { asked.push([s, t, c]); return earned(s, t, c); });
   try {
     inquiryLegGrades(w.host)([{ grade: "B", target_id: DC }, { grade: "A", target_id: DC }, { grade: "B", target_id: DB }]);
     assert.deepEqual(asked, [[null, [DC, DB], undefined]]);
@@ -165,9 +165,9 @@ test("R52 (2) retrieval R55, R12: registered through registerLegGrades as `inqui
                 { target: R }];
   assert.equal(w.promote(Q, inquiryMd(Q, { legs }), null, { replay: true }).ok, true);
   assert.deepEqual(w.retrieval.registerLegGrades("inquiry", inquiryLegGrades(w.host)), { ok: true, module: "inquiry" });
-  assert.equal(w.retrieval.registerLegGrades("plane", () => []).declaredBy, "inquiry", "one resolver, registered as inquiry");
-  const rows = w.retrieval.meaningRows({ q: "", rows: "leg", viewer: "admin", limit: 500 }).rows.filter((/** @type {{bundle_id: string}} */ r) => r.bundle_id === Q);
-  const at = (/** @type {string} */ t) => rows.find((/** @type {{target_id: string}} */ r) => r.target_id === t);
+  assert.equal(registrationRefused(w.retrieval.registerLegGrades("plane", () => [])).declaredBy, "inquiry", "one resolver, registered as inquiry");
+  const rows = meaningAnswered(w.retrieval.meaningRows({ q: "", rows: "leg", viewer: "admin", limit: 500 })).rows.filter((r) => r.bundle_id === Q);
+  const at = (/** @type {string} */ t) => present(rows.find((r) => r.target_id === t));
   const cap = w.k.earned(null, [DC, DB, DU]).earned.capture;
   for (const t of [DC, DB, DU]) {
     const want = legCapped("B", cap[t], t);

@@ -29,7 +29,9 @@ import { captureOf } from "../../../src/capture/index.mjs";
 /** @import { Extraction } from "../../../src/extraction/index.mjs" */
 /** @import { Entities } from "../../../src/entities/index.mjs" */
 /** @import { Connections, CaptureDep } from "../../../src/connections/index.mjs" */
-/** @import { Retrieval } from "../../../src/retrieval/index.mjs" */
+/** @import { Retrieval, SearchAnswer, ScopeUnknown, RoutesCrossed, Registered, RegistrationRefused, MeaningAnswer, MeaningRefused, OutRow, ProjectionPage } from "../../../src/retrieval/index.mjs" */
+/** @import { Row as RecordRow } from "../../../src/record-core/index.mjs" */
+/** @import { ReopenArgs, ReopenAnswer } from "../../../src/promotion/index.mjs" */
 /** @import { LegRefusal, NoSuchBundle } from "../../../src/leg-earning/index.mjs" */
 /** @import { BiasService } from "../../../src/bias/index.mjs" */
 /** @import { Capture } from "../../../src/capture/index.mjs" */
@@ -93,7 +95,8 @@ import { captureOf } from "../../../src/capture/index.mjs";
  * @property {Host} host
  * @property {RecordCore} record
  * @property {Membership} membership
- * @property {InquiryPromotion} promotion promotion's instance, as inquiry asks it (promotion does not export its own kind)
+ * @property {InquiryPromotion & { reopen(args?: ReopenArgs): ReopenAnswer }} promotion promotion's instance, as inquiry asks it
+ *   and as the tests reopen through it (promotion does not export its own kind)
  * @property {ProvenanceService} prov
  * @property {BiasService | null} bias
  * @property {Standards | null} standards
@@ -153,6 +156,21 @@ export const entries = (v) => {
   if (!isReadList(v) || !v.every(isEntry)) assert.fail(`not a list of entries: ${JSON.stringify(v)?.slice(0, 300)}`);
   return v;
 };
+/* A value an answer carries, read as an object member by member: anything else fails here, where reading its members
+   would fail the test anyway. */
+/** @param {unknown} v @returns {Entry} */
+export const members = (v) => { if (!isEntry(v)) assert.fail(`not an object: ${JSON.stringify(v)}`); return v; };
+/* Retrieval's answers as the tests read them, each by the arm the test expects; another arm fails here, where reading
+   the expected arm's members would fail the test anyway. */
+/** A search's page or id list. @param {SearchAnswer | ScopeUnknown | RoutesCrossed} r @returns {SearchAnswer} */
+export const searched = (r) => { if ("reason" in r) assert.fail(`refused: ${JSON.stringify(r).slice(0, 300)}`); return r; };
+/** A registration refused. @param {Registered | RegistrationRefused} r @returns {RegistrationRefused} */
+export const registrationRefused = (r) => { if (r.ok) assert.fail(`registered: ${JSON.stringify(r)}`); return r; };
+/** A meaning-rows answer. @param {MeaningAnswer | MeaningRefused | ScopeUnknown | RoutesCrossed} r @returns {MeaningAnswer} */
+export const meaningAnswered = (r) => { if (!r.ok) assert.fail(`refused: ${JSON.stringify(r).slice(0, 300)}`); return r; };
+/* The single-bundle projection (its row, decorated), or null where it is gated; a corpus page fails here. */
+/** @param {RecordRow | OutRow | ProjectionPage | null} r @returns {RecordRow | OutRow | null} */
+export const bundleAnswer = (r) => { if (r !== null && "bundles" in r) assert.fail("a page, not one bundle"); return r; };
 /* A list field of a question's front matter (its `basis`, `references`, `state_history`, `division_apportionment`), as
    this module's documents write it: a list of maps, decoded as such. Absent front matter throws as the plain read
    would; an absent field answers undefined, as the plain read does. */

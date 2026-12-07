@@ -8,6 +8,7 @@ import { world, inquiryMd, sha, storage, answered } from "./fixture.mjs";
 import { INQUIRY_TABLES, inquiryOwns, Inquiry } from "../../../src/inquiry/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 /** @import { Promoted } from "./fixture.mjs" */
+/** @import { InquiryParts } from "../../../src/inquiry/index.mjs" */
 
 /** A member map as inquiry's step answers it through the promotion (R39): its own members, each read by the test.
  *  @typedef {{[member: string]: unknown}} Fields */
@@ -192,7 +193,7 @@ test("R36 the module's tables carry bundle_id and are declared to record-core's 
   assert.equal(w.count("inquiry_bundle_facts"), 0, "the leg count and superseded-by index are purged with it (N136)");
   /* the list is every table this module's migration creates, and only those: none is left undeclared to purge */
   const bare = storage();
-  new Inquiry({ storage: bare }).migrate();
+  new Inquiry(/** @type {InquiryParts} a bare store's parts: migration reads its storage alone */ (/** @type {unknown} */ ({ storage: bare }))).migrate();
   assert.deepEqual(bare.sql.exec(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`).map((t) => t.name),
                    [...INQUIRY_TABLES].sort(), "the tables a bare store's migration creates are the tables declared");
 });

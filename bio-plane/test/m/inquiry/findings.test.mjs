@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, inquiryMd, NOW } from "./fixture.mjs";
 import { inquiryFindings, INTERNAL_VIEWER } from "../../../src/inquiry/index.mjs";
+/** @import { BiasService } from "../../../src/bias/index.mjs" */
 
 /** `v`, which reading a member of would throw on if missing; a missing one fails here.
  *  @template T @param {T | null | undefined} v @returns {T} */
@@ -146,7 +147,7 @@ test("R53 the lens recorded: a re-revision of a concluded question keeps its fin
   assert.deepEqual(bare.row(`SELECT lens_state, lens_sha FROM inquiry_findings WHERE bundle_id=?`, Q),
                    { lens_state: "unreadable", lens_sha: null });
   assert.equal(present(await inquiryFindings(bare.host).read(`finding:${Q}`)).lens, null);
-  assert.equal(bare.k.bindBias({}), null, "bindBias takes only a bias instance");
+  assert.equal(bare.k.bindBias(/** @type {BiasService} an empty object, on purpose */ (/** @type {unknown} */ ({}))), null, "bindBias takes only a bias instance");
 });
 
 test("R53 D54 K2442: the lens of a finding in a HIDDEN project is read as an internal read (a machine viewer), never as the founder, who is blind to it; a member's own read stays fenced", () => {

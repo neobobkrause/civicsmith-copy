@@ -11,6 +11,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 import { biasNotInForce, INQUIRY_BIAS_CHECKS } from "../../../src/inquiry/index.mjs";
 import { flattenBiasApplied } from "../../../src/inquiry-grammar/index.mjs";
 /** @import { FrontMap, FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { BiasService } from "../../../src/bias/index.mjs" */
 /** One entry of a list an answer holds (a finding), read member by member. @typedef {{readonly [member: string]: unknown}} Entry */
 
 const LENS = "BIAS-2026-6101-lens";
@@ -78,8 +79,9 @@ test("R61 fail closed: an undetermined answer, a read that throws or answers ano
     const w = world();
     /** @type {unknown[]} */
     const asked = [];
-    w.k.bindBias({ biasManifest: () => null,
-      statementInForce: (/** @type {unknown} */ q) => { asked.push(q); if (answer === "throw") throw new Error("boom"); return answer; } });
+    /* a stand-in for bias whose reads answer what the test sets, bad answers on purpose, held as bias's instance */
+    w.k.bindBias(/** @type {BiasService} the stand-in */ (/** @type {unknown} */ ({ biasManifest: () => null,
+      statementInForce: (/** @type {unknown} */ q) => { asked.push(q); if (answer === "throw") throw new Error("boom"); return answer; } })));
     const f = w.k.biasAppliedFindings({ legs: [leg(["s1"])], project: "PROJ-x", viewer: "member:ruth" });
     assert.deepEqual(f.map((/** @type {Entry} */ x) => [x.code, x.in_force]), [["BIAS_APPLICATION_NOT_IN_FORCE", null]], name);
     assert.match(present(f[0], "detail").detail, /could not be read/, name);
