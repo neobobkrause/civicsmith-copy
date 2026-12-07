@@ -15,7 +15,10 @@ test("R17 shared codes: CAPTURE_AND_TESTIMONY, NEITHER_CAPTURE_NOR_TESTIMONY and
   w.action(A);
   const P = w.project("alice", "discoverable");
   assert.equal(w.h.actionHold({ project: P, hold: "in_place", reason: "r", viewer: ALICE, author: ALICE }).ok, true);
+  /** @typedef {{readonly artifactSha?: string, readonly account?: string | undefined, readonly at?: string}} HeldGiven */
+  /** @param {HeldGiven} x */
   const N = (x) => w.h.holdNoticeSent({ place: { project: P }, at: "2026-09-29", viewer: ALICE, author: ALICE, ...x });
+  /** @param {HeldGiven} x */
   const R = (x) => w.h.pressureRecord({ project: P, pressure: { kind: "other", note: "a call" }, at: "2026-09-21", viewer: ALICE,
     author: ALICE, ...x });
   const missing = "f".repeat(64);
@@ -25,6 +28,7 @@ test("R17 shared codes: CAPTURE_AND_TESTIMONY, NEITHER_CAPTURE_NOR_TESTIMONY and
     UNREGISTERED_ARTIFACT: records.actionRecordsOf(w.host).unregisteredArtifact(missing),
     BAD_DATE: records.correspondEntryRefusal({ at: "2026-02-30", account: "a" }),
   };
+  /** @param {{readonly [k: string]: unknown}} got @param {{readonly [k: string]: unknown}} want */
   const same = (got, want) => {
     for (const k of ["ok", "reason", "code", "check", "translation"]) assert.deepEqual(got[k], want[k], k);
   };

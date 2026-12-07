@@ -22,8 +22,8 @@ export function world({ holds = {}, ...opts } = {}) {
   w.holdReaders = holdReaders;
   w.h = actionHoldsOf(w.host, { record: w.record, membership: w.membership, now: () => w.clock.ms,
                                 ratification, ...holds });
-  /** A project owned by `owner`, hidden unless `visibility` says otherwise; answers its id. */
   let k = 0;
+  /** A project owned by `owner`, hidden unless `visibility` says otherwise; answers its id. @param {string} owner @param {string | null} [visibility] */
   w.project = (owner, visibility = null) => {
     const r = w.promotion.promote({ base: null, snapKey: `p${++k}`, author: V(owner), ownerMemberId: owner,
       ...(visibility ? { visibility } : {}),
@@ -34,14 +34,14 @@ export function world({ holds = {}, ...opts } = {}) {
     assert.equal(r.ok, true, JSON.stringify(r));
     return r.bundleId;
   };
-  /** An information bundle in `project`, by `author`. */
+  /** An information bundle in `project`, by `author`. @param {string} id @param {string} project @param {string} [author] */
   w.docIn = (id, project, author = ALICE) => {
     const r = w.promote(id, ["---", `id: ${id}`, "object_type: information", `title: ${id}`, "current_state: collected",
       `project: ${project}`, 'created: "2026-09-01T00:00:00Z"', 'last_updated: "2026-09-01T00:00:00Z"', "---", "", "d", ""].join("\n"),
       { author });
     assert.equal(r.ok, true, JSON.stringify(r));
   };
-  /** A pressure mark through this module's act; asserts it lands. */
+  /** A pressure mark through this module's act; asserts it lands. @param {string} target @param {number} ord @param {string} [kind] @param {string} [who] @param {string} [note] */
   w.mark = (target, ord, kind = "legal", who = ALICE, note = `${kind} ${ord}`) =>
     assert.equal(w.h.actionPressure({ target, ord, pressure: { kind, note }, viewer: who, author: who }).ok, true);
   return w;

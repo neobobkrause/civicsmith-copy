@@ -11,6 +11,7 @@ const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b", C = "ACTN-2026-0003-c", I3
 const ALICE = V("alice"), BOB = V("bob"), CAROL = V("carol"), DANA = V("dana");
 const FOUNDER = V("admin"), FOUNDER_BARE = "admin";
 const ABSENT = "PROJ-2026-0404-absent";
+/** @param {string[]} xs */
 const sorted = (xs) => [...xs].sort();
 
 /* Projects, by owner and setting: P1 alice's (hidden), P2 alice's (discoverable), P3 carol's (hidden, which no
@@ -29,14 +30,17 @@ function ground() {
   w.docIn(I3, P3, CAROL);
   for (const [id, ord, who] of [[A, 0, ALICE], [B, 0, ALICE], [B, 1, ALICE], [C, 0, CAROL]]) w.mark(id, ord, "legal", who);
   /* the ground's sight, as membership answers it (R44): the premise every test below rests on */
+  /** @param {string} p @param {string} v */
   const s = (p, v) => w.membership.sight(p, v);
   for (const admin of [FOUNDER, FOUNDER_BARE, DANA])
     assert.deepEqual([s(P1, admin), s(P2, admin), s(P3, admin), s(P4, admin)], ["existence", "full", "existence", "full"], admin);
   assert.equal(s(P5, DANA), "full", "an administrator who is a participant sees her hidden project whole");
   assert.equal(s(P5, FOUNDER), "existence");
   assert.deepEqual([s(P1, BOB), s(P2, BOB), s(P3, BOB), s(P4, BOB)], ["none", "existence", "none", "existence"]);
+  /** @param {string} target @param {number} ord @param {string} who @param {{readonly projects?: string[]}} [extra] */
   const hold = (target, ord, who, extra = {}) =>
     w.h.actionHold({ target, ord, hold: "in_place", reason: "preserving", viewer: who, author: who, ...extra });
+  /** @param {string} target @param {number} ord @param {string} who @param {{readonly projects?: string[]}} [extra] */
   const release = (target, ord, who, extra = {}) =>
     w.h.actionHoldRelease({ target, ord, reason: "the matter closed", viewer: who, author: who, ...extra });
   return { w, P1, P2, P3, P4, P5, hold, release };
@@ -73,6 +77,7 @@ test("R2 an administrator neither invited nor joined may name a hidden project i
 test("R2 the read shows each hold statement with those of its projects the viewer may name: an administrator's hidden projects at EXISTENCE included, a member's not", () => {
   const { w, P1, P3, P5, hold, release } = ground();
   hold(B, 0, DANA, { projects: [P1, P3, P5] });
+  /** @param {string} viewer */
   const projects = (viewer) => w.h.holdsOf({ target: B, ord: 0, viewer }).holds.map((h) => h.projects ?? h.restarted);
   assert.deepEqual(projects(FOUNDER), [sorted([P1, P3, P5])], "the founder: all three hidden, at EXISTENCE");
   assert.deepEqual(projects(FOUNDER_BARE), [sorted([P1, P3, P5])]);
@@ -102,6 +107,7 @@ test("R5 actionHoldRelease answers restarted as those the author may name: an ad
 test("R6 holdReleasePreview: restarts and out_of_view by may name: an administrator at a hidden project's EXISTENCE is shown it and nothing is out of view; a member is told only that something is", () => {
   const { w, P1, P3, hold } = ground();
   hold(B, 0, FOUNDER, { projects: [P1, P3] });
+  /** @param {string} viewer */
   const P = (viewer) => w.h.holdReleasePreview({ target: B, ord: 0, viewer });
   for (const admin of [FOUNDER, FOUNDER_BARE, DANA])
     assert.deepEqual(P(admin), { ok: true, target: B, ord: 0, hold: "in_place", restarts: sorted([P1, P3]), out_of_view: false }, admin);
@@ -112,6 +118,7 @@ test("R6 holdReleasePreview: restarts and out_of_view by may name: an administra
 
 test("R7 projectHolds: an administrator at a hidden project's EXISTENCE is answered held with since and recorded_by, all this read names; a member who may not name it is answered null, as absent", () => {
   const { w, P1, P2, P3, P4, P5, hold } = ground();
+  /** @param {string} viewer @param {string[]} [projects] */
   const Q = (viewer, projects = [P1, P2, P3, P4, P5, ABSENT]) =>
     w.h.projectHolds({ projects, viewer }).projects.map((p) => p.held);
   assert.deepEqual(Q(FOUNDER), [false, false, false, false, false, null]);
@@ -134,6 +141,7 @@ test("R8 holdsReleased: restarted as those the viewer may name, an administrator
   const { w, P1, P3, hold, release } = ground();
   hold(B, 0, FOUNDER, { projects: [P1, P3] });
   release(B, 0, FOUNDER);
+  /** @param {string} viewer */
   const restarted = (viewer) => w.h.holdsReleased({ viewer }).items.filter((x) => x.action).map((x) => [x.action, x.restarted]);
   assert.deepEqual(restarted(FOUNDER), [[B, sorted([P1, P3])]]);
   assert.deepEqual(restarted(DANA), [[B, sorted([P1, P3])]]);
@@ -143,6 +151,7 @@ test("R8 holdsReleased: restarted as those the viewer may name, an administrator
   /* (T45) a project place: carol's hold on P3, released; the founder and carol are told, alice and bob not */
   assert.equal(w.h.actionHold({ project: P3, hold: "in_place", reason: "r", viewer: CAROL, author: CAROL }).ok, true);
   assert.equal(w.h.actionHoldRelease({ project: P3, reason: "done", viewer: CAROL, author: CAROL }).ok, true);
+  /** @param {string} viewer */
   const projectItems = (viewer) => w.h.holdsReleased({ viewer }).items.filter((x) => x.project).map((x) => [x.project, x.placers, x.restarted]);
   assert.deepEqual(projectItems(CAROL), [[P3, [CAROL], [P3]]]);
   assert.deepEqual(projectItems(FOUNDER), [[P3, [CAROL], [P3]]]);
@@ -159,6 +168,7 @@ test("R9 purgeHeld reads every hold and every bundle's project whatever any view
   const { w, P1, P2, P3, hold, release } = ground();
   assert.equal(w.membership.inSight(P3, FOUNDER), false);
   assert.equal(w.membership.inSight(I3, FOUNDER), false);
+  /** @param {string} id */
   const ask = (id) => w.h.purgeHeld({ bundleId: id });
   assert.deepEqual([ask(P3), ask(I3), ask(C), ask(P1), ask(P2)], [false, false, false, false, false], "no hold in place");
   hold(C, 0, CAROL);
