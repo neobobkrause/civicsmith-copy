@@ -26,14 +26,18 @@ const T = "2026-09-27T00:00:00Z", NOW = "2026-09-28T01:00:00Z";
 const READING = "the-ledger", CLAIM = "the ledger shows the transfer followed the adopted process";
 const NP_TEXT = "The ledger answers the question.";
 
-/** An answer of the conclusion family as these tests read it, member by member: each member of whatever kind holds it, none
- *  where it holds none. @typedef {{readonly ok?: unknown, readonly reason?: unknown, readonly from?: unknown, readonly to?: unknown,
- *  readonly target?: unknown, readonly relationship?: unknown, readonly project?: unknown, readonly version?: unknown,
- *  readonly claim?: unknown, readonly inquiry_moved?: unknown, readonly inquiry_state?: unknown, readonly falsifier?: unknown,
- *  readonly falsifier_override?: unknown, readonly commentary?: unknown, readonly prior?: unknown, readonly history_length?: unknown,
- *  readonly author?: unknown, readonly at?: unknown}} AnswerRead */
-/** @param {ConcludeAnswer} a @returns {AnswerRead} */
-const view = (a) => a;
+/** An answer of the conclusion family as these tests read it, member by member, as a property read gives each: the member where
+ *  the answer holds it, none where it holds none. @param {ConcludeAnswer} a */
+const view = (a) => ({
+  ok: a.ok, reason: "reason" in a ? a.reason : undefined, from: "from" in a ? a.from : undefined, to: "to" in a ? a.to : undefined,
+  target: "target" in a ? a.target : undefined, relationship: "relationship" in a ? a.relationship : undefined,
+  project: "project" in a ? a.project : undefined, version: "version" in a ? a.version : undefined,
+  claim: "claim" in a ? a.claim : undefined, inquiry_moved: "inquiry_moved" in a ? a.inquiry_moved : undefined,
+  inquiry_state: "inquiry_state" in a ? a.inquiry_state : undefined, falsifier: "falsifier" in a ? a.falsifier : undefined,
+  falsifier_override: "falsifier_override" in a ? a.falsifier_override : undefined,
+  commentary: "commentary" in a ? a.commentary : undefined, prior: "prior" in a ? a.prior : undefined,
+  history_length: "history_length" in a ? a.history_length : undefined, author: "author" in a ? a.author : undefined,
+  at: "at" in a ? a.at : undefined });
 
 function setup() {
   const w = world();
