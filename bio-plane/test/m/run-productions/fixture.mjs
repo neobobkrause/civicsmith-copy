@@ -432,7 +432,7 @@ export function world({ strengthPair = null, real = false, aiRuns: aiRunsGiven, 
     const inquiry = {
       /** @param {string} id */
       basisFor: (id) => ({ ok: true, bundleId: id, legs: [] }),
-      /** @param {unknown} subject @param {readonly string[]} targets */
+      /** @param {string | null} subject @param {readonly string[]} targets */
       earned: (subject, targets) => ({ subject_entity: subject || null, subject_known: !!subject,
         earned: { capture: Object.fromEntries(targets.flatMap((t) => {
                     const c = ceilings.get(t);
@@ -479,9 +479,13 @@ export function world({ strengthPair = null, real = false, aiRuns: aiRunsGiven, 
                                      /* ai-runs' stand-in, its kind left unstated: ai-runs states no kind yet, and its class
                                         (with private members) is what run-productions names for the dep. */
                                      ...(aiRunsGiven === null ? {} : { aiRuns: unstatedStandIn(aiRuns) }),
-                                     /* `realBasisVersions`: its own factory, so R25 registers with its real R49 slot. */
+                                     /* `realBasisVersions`: its own factory, so R25 registers with its real R49 slot.
+                                        basis-versions' stand-in, and the inquiry handed to its factory, left unstated:
+                                        its class holds private members, and its `inquiry` dep is stated as the reads
+                                        inquiry's class answers, which inquiry's own stand-in here does not hold. */
                                      basisVersions: realBasisVersions
-                                       ? realBasisVersionsOf(host, { record, membership, content, inquiry }) : basisVersions,
+                                       ? realBasisVersionsOf(host, { record, membership, content, inquiry: unstatedStandIn(inquiry) })
+                                       : unstatedStandIn(basisVersions),
                                      inquiry, steps,
                                      /* strength's and citation's stand-ins too: their classes hold private members. */
                                      ...(real ? {} : { strength: unstatedStandIn(strength), citation: unstatedStandIn(citation) }), now: () => Date.parse(clock.now) });

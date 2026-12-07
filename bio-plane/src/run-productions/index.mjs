@@ -220,7 +220,7 @@ import { word, localize } from "../setup-words/index.mjs";
  *  @typedef {{id: SqlValue | undefined, capture_sha: SqlValue | undefined, question: SqlValue | undefined, run: SqlValue | undefined, sentences: unknown, left_out: SqlValue | undefined, mint: MintLabel, at: SqlValue | undefined, says: string}} NoteRead */
 /** `op=bearingnotes`' answer (R23). @typedef {{ok: true, bundle_id: string, truncated: boolean, notes: NoteRead[]}} BearingNotesRead */
 /** One candidate as R14 lists it.
- *  @typedef {{run: SqlValue | undefined, ref: SqlValue | undefined, label: SqlValue, position: ReadingPosition | null, content_id: SqlValue, proposed_by: SqlValue | undefined, mint: MintLabel}} Candidate */
+ *  @typedef {{run: string | null, ref: string | null, label: string | null, position: ReadingPosition | null, content_id: string | null, proposed_by: string | null, mint: MintLabel}} Candidate */
 /** R14's answer. @typedef {{truncated: boolean, rows: Candidate[]}} Candidates */
 /** membership's `hiddenBundles` (`{sql, args}`), the bundles a count leaves out (R20). @typedef {{readonly sql: string, readonly args: readonly unknown[]}} HiddenBundles */
 /** The op handlers the control plane routes to (K3). @typedef {{[op: string]: () => unknown}} RunProductionsOps */
@@ -1708,9 +1708,10 @@ export class RunProductions {
         WHERE capture_sha=? AND pos_kind IS NOT NULL ORDER BY at DESC, ref LIMIT ?`, String(captureSha ?? ""), cap + 1);
     return { truncated: rows.length > cap,
              rows: rows.slice(0, cap).map((r) => ({
-               run: r.run, ref: r.ref, label: r.label ?? null,
+               run: textColumn(r.run) ?? null, ref: textColumn(r.ref) ?? null, label: textColumn(r.label) ?? null,
                position: readingSourceFromColumns(r.pos_kind, r.pos, r.pos_ref),
-               content_id: r.content_id ?? null, proposed_by: r.proposed_by, mint: mintLabel(textColumn(r.proposed_by)) })) };
+               content_id: textColumn(r.content_id) ?? null, proposed_by: textColumn(r.proposed_by) ?? null,
+               mint: mintLabel(textColumn(r.proposed_by)) })) };
   }
 
   /** R20 (K861, plane R10): this module's figure source, exported with its key list; `plane` registers it under this
