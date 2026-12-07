@@ -58,6 +58,10 @@ test("R20 DEC-149: NOTHING_TO_WITHDRAW over an unreadable latest entry says your
 });
 
 test("R35 DEC-149: no refusal row of this module names the group's Civicsmith as this instance, plane, server or copy", () => {
-  for (const m of [BASIS_VERSION_CHECKS, VERSION_ACT_CHECKS, VERSION_KIND_CHECKS, CONCLUDE_ACT_CHECKS, NARROW_CHECKS])
-    for (const [code, row] of Object.entries(m)) assert.doesNotMatch(row.translation, NAMES_THE_PLANE, code);
+  /* each table in turn, its rows in order */
+  for (const [code, row] of Object.entries(BASIS_VERSION_CHECKS)) assert.doesNotMatch(row.translation, NAMES_THE_PLANE, code);
+  for (const [code, row] of Object.entries(VERSION_ACT_CHECKS)) assert.doesNotMatch(row.translation, NAMES_THE_PLANE, code);
+  for (const [code, row] of Object.entries(VERSION_KIND_CHECKS)) assert.doesNotMatch(row.translation, NAMES_THE_PLANE, code);
+  for (const [code, row] of Object.entries(CONCLUDE_ACT_CHECKS)) assert.doesNotMatch(row.translation, NAMES_THE_PLANE, code);
+  for (const [code, row] of Object.entries(NARROW_CHECKS)) assert.doesNotMatch(row.translation, NAMES_THE_PLANE, code);
 });
