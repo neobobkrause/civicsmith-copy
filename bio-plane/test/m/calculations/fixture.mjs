@@ -70,7 +70,7 @@ import * as eventsFixtures from "../events/fixtures.mjs";
  *  @typedef {{ source: { cell: string }, value: string, type: string, formula?: string, cached?: string }} SheetCell */
 /** One step of a capture's chain. @typedef {{ step: string, tier: number, container: string, cap: number | null, measured_by: string | null, calibration: string | null }} ChainStep */
 /** A capture's reading as a test sets it, laid over the fixture's defaults when `readingOf` answers it.
- *  @typedef {{ pageCount?: number, chain?: ChainStep[] | null, textContainer?: { sheets: string[] } | null, captureFormat?: string | null,
+ *  @typedef {{ pageCount?: number, chain?: ChainStep[] | null, textContainer?, captureFormat?: string | null,
  *    reading?: { cells?: { [sheet: string]: SheetCell[] }, cells_held?: string[] } }} ReadingStub */
 /** A capture's units as a test sets them. @typedef {{ units: GivenRecord[], state: string | null }} UnitsStub */
 /** The range of a sheet's cells `cellsOf` is asked for. @typedef {{ fromRow: number, toRow: number, fromCol: number, toCol: number }} CellsRange */
