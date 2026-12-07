@@ -22,7 +22,9 @@ test("R6 capture: bytes received through the doorbell, never fetched, keep the a
                          retrieved: "2026-09-27T00:00:00Z", via: "direct" });
   assert.equal(w.prov.captureGrade(w.doc(E, ["e"], { via: "doorbell" })[0]).basis, "CAPTURE_RECEIVED_NOT_FETCHED");
   const cap = w.k.earned(null, [A, B, C, D, E]).earned.capture;
-  for (const [id, basis] of [[B, "CAPTURE_RECEIVED_NOT_FETCHED"], [C, "CAPTURE_ROUTE_UNRECORDED"], [E, "CAPTURE_RECEIVED_NOT_FETCHED"]]) {
+  /** @type {ReadonlyArray<readonly [string, string]>} */
+  const routes = [[B, "CAPTURE_RECEIVED_NOT_FETCHED"], [C, "CAPTURE_ROUTE_UNRECORDED"], [E, "CAPTURE_RECEIVED_NOT_FETCHED"]];
+  for (const [id, basis] of routes) {
     assert.equal(cap[id].grade, EARNED_CAPTURE_CEILING, id); assert.equal(cap[id].mode, "ceiling");
     assert.equal(cap[id].stated_as, "authored", id); assert.deepEqual(cap[id].route_basis, [basis], id);
     assert.match(cap[id].why, /stated as authored and never as measured/);
@@ -34,7 +36,7 @@ test("R6 capture: bytes received through the doorbell, never fetched, keep the a
   /* the measured route is worded as a fetch, so the negative arm above can fail */
   assert.match(cap[A].why, /as your team's Civicsmith fetched them/);
   /* the grammar reads it so: the author's letter at or under the ceiling stands, above it is refused (R6, R14) */
-  const leg = (grade) => w.promote("INQ-2026-0001-q", [
+  const leg = (/** @type {string} */ grade) => w.promote("INQ-2026-0001-q", [
     "---", "id: INQ-2026-0001-q", "object_type: inquiry", "schema: inquiry@1", 'title: "q?"', "current_state: open", "prior_state: null",
     'created: "2026-09-27T00:00:00Z"', 'last_updated: "2026-09-27T00:00:00Z"', "group: test-group",
     "references:", `  - target: ${B}`, "    rel: cites", "    status: confirmed", "state_history: []", "surfaced_by: human",
@@ -43,7 +45,7 @@ test("R6 capture: bytes received through the doorbell, never fetched, keep the a
   assert.equal(leg("A").reason, "BASIS_REFUSED", "above the ceiling");
   const ok = leg("C"); assert.equal(ok.ok, true, JSON.stringify(ok).slice(0, 300));
   assert.equal(leg(EARNED_CAPTURE_CEILING).ok, true);
-  assert.equal(legCapped("A", cap[B], B).grade, EARNED_CAPTURE_CEILING);
+  assert.equal(legCapped("A", cap[B], B)?.grade, EARNED_CAPTURE_CEILING);
   assert.equal(legCapped("C", cap[B], B), null);
 });
 
@@ -63,6 +65,7 @@ test("R11 K783 the earned registry is this module's audit context (record-core R
   assert.equal(seen.get("INQ-2026-0001-q").earned.connection["INFO-2026-0001-a"].grade, "B");
   assert.equal(seen.get("INQ-2026-0002-e"), null, "an inquiry resting on nothing has no registry");
   assert.equal(seen.get("INFO-2026-0001-a"), null, "nor a document");
+  /** @type {{ok: boolean, reason?: string}} */
   const again = w.record.registerAuditContext("inquiry", () => ({}));
   assert.deepEqual([again.ok, again.reason], [false, "AUDIT_CHECK_DECLARED"]);
 });

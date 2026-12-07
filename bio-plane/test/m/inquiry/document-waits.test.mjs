@@ -8,10 +8,14 @@ import assert from "node:assert/strict";
 import { world, inquiryMd, V, MACHINE } from "./fixture.mjs";
 import { heldActsUnreadable } from "../capture/fixtures.mjs";
 import { DOCUMENT_WAITS_MAX, WAIT_ENDING_STATES } from "../../../src/inquiry/index.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** A wait on a set-aside document, as this module's reads answer it. @typedef {{document: unknown, by: unknown, reason: unknown, at: unknown}} WaitRead */
+/** An act of a question's set-aside history, as this module's reads answer it. @typedef {{document: unknown, act: unknown, by: unknown, reason: unknown}} HistoryRead */
 
 const Q = "INQ-2026-0901-q", R = "INQ-2026-0902-r";
 const D1 = "INFO-2026-0901-a", D2 = "INFO-2026-0902-b";
 
+/** @param {{waitingOn?: {readonly [document: string]: readonly string[]}}} [args] */
 function setup({ waitingOn = { [D1]: [Q], [D2]: [Q, R] }, ...opts } = {}) {
   const w = world({ capture: true, ...opts });
   w.member("alice"); w.member("bob");
@@ -21,10 +25,13 @@ function setup({ waitingOn = { [D1]: [Q], [D2]: [Q, R] }, ...opts } = {}) {
     .map((question) => ({ question, asker: V("alice"), title: `Is ${question} answered?`, visible: true, waiting: true })) }));
   return w;
 }
+/** @param {World} w @param {string[]} ids @param {string} reason @param {string} [by] */
 const aside = (w, ids, reason, by = V("bob")) => { const r = w.held.setAside({ ids, reason, author: by, viewer: by });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300)); return r; };
+/** @param {World} w @param {string[]} ids @param {string} reason @param {string} [by] */
 const restore = (w, ids, reason, by = V("alice")) => { const r = w.held.restoreHeld({ ids, reason, author: by, viewer: by });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300)); return r; };
+/** @param {World} w @param {string} [q] @param {string} [viewer] */
 const one = (w, q = Q, viewer = V("alice")) => w.k.documentWaits({ questions: [q], viewer }).questions[0];
 
 test("R58 a question waits on each document set aside with it: {document, by, reason, at} of that set-aside, oldest first, with its whole history", () => {
@@ -38,13 +45,13 @@ test("R58 a question waits on each document set aside with it: {document, by, re
   w.st.sql.exec(`UPDATE held_acts SET at=? WHERE bundle_id=?`, "2026-09-28T03:00:00Z", D1);
   const a = one(w);
   assert.equal(a.state, "waiting");
-  assert.deepEqual(a.waits.map((x) => [x.document, x.by, x.reason]),
+  assert.deepEqual(a.waits.map((/** @type {WaitRead} */ x) => [x.document, x.by, x.reason]),
     [[D2, V("bob"), "Duplicate of the clerk's copy."], [D1, V("alice"), "Out of scope for now."]]);
-  assert.deepEqual(a.waits.map((x) => x.at), ["2026-09-28T02:00:00Z", "2026-09-28T03:00:00Z"], "each says when, oldest first");
-  assert.deepEqual(a.history.map((h) => [h.document, h.act, h.by, h.reason]),
+  assert.deepEqual(a.waits.map((/** @type {WaitRead} */ x) => x.at), ["2026-09-28T02:00:00Z", "2026-09-28T03:00:00Z"], "each says when, oldest first");
+  assert.deepEqual(a.history.map((/** @type {HistoryRead} */ h) => [h.document, h.act, h.by, h.reason]),
     [[D2, "set_aside", V("bob"), "Duplicate of the clerk's copy."], [D1, "set_aside", V("alice"), "Out of scope for now."]]);
   /* R: only D2 was recorded as waiting for it */
-  assert.deepEqual(one(w, R).waits.map((x) => x.document), [D2]);
+  assert.deepEqual(one(w, R).waits.map((/** @type {WaitRead} */ x) => x.document), [D2]);
 });
 
 test("R58 a restore, by the asker or any other member, ends the wait; both acts stay in the history, the restore after the set-aside it undid", () => {
@@ -52,8 +59,8 @@ test("R58 a restore, by the asker or any other member, ends the wait; both acts 
   aside(w, [D1, D2], "Not needed yet.");
   restore(w, [D1], "The question needs it after all.", V("bob"));
   const a = one(w);
-  assert.deepEqual(a.waits.map((x) => x.document), [D2]);
-  assert.deepEqual(a.history.filter((h) => h.document === D1).map((h) => [h.act, h.by, h.reason]),
+  assert.deepEqual(a.waits.map((/** @type {WaitRead} */ x) => x.document), [D2]);
+  assert.deepEqual(a.history.filter((/** @type {HistoryRead} */ h) => h.document === D1).map((/** @type {HistoryRead} */ h) => [h.act, h.by, h.reason]),
     [["set_aside", V("bob"), "Not needed yet."], ["restore", V("bob"), "The question needs it after all."]]);
   restore(w, [D2], "Back in.");
   const b = one(w);
@@ -66,7 +73,7 @@ test("R58 a project's list asks its questions' ids in one call (at most 200): ea
   aside(w, [D2], "Not needed yet.");
   const r = w.k.documentWaits({ questions: [R, Q, R, "INQ-2026-0999-none", D1], viewer: V("alice") });
   assert.equal(r.ok, true);
-  assert.deepEqual(r.questions.map((x) => [x.question, x.waits.map((y) => y.document)]), [[R, [D2]], [Q, [D2]]],
+  assert.deepEqual(r.questions.map((/** @type {{question: unknown, waits: WaitRead[]}} */ x) => [x.question, x.waits.map((y) => y.document)]), [[R, [D2]], [Q, [D2]]],
     "a repeated id is answered once; an id naming no inquiry, or a document, is left out as absent");
   assert.equal(DOCUMENT_WAITS_MAX, 200);
   const ids = Array.from({ length: 200 }, (_, i) => `INQ-2026-${String(1000 + i)}-x`);
@@ -92,9 +99,9 @@ test("R58 R33 an inquiry the viewer may not see answers exactly as an absent one
   /* D1 moved into bob's project: alice reads Q's wait on D2 alone, and no trace of D1 */
   w.st.sql.exec(`UPDATE bundles SET project=? WHERE bundle_id=?`, P, D1);
   const a = one(w);
-  assert.deepEqual(a.waits.map((x) => x.document), [D2]);
+  assert.deepEqual(a.waits.map((/** @type {WaitRead} */ x) => x.document), [D2]);
   assert.ok(!JSON.stringify(a).includes(D1), "the hidden document is unannounced");
-  assert.deepEqual(one(w, Q, V("bob")).waits.map((x) => x.document).sort(), [D1, D2].sort());
+  assert.deepEqual(one(w, Q, V("bob")).waits.map((/** @type {WaitRead} */ x) => x.document).sort(), [D1, D2].sort());
 });
 
 test("R58 a question at an ending state (concluded, divided, dismissed) answers its history and no wait", () => {
@@ -104,7 +111,7 @@ test("R58 a question at an ending state (concluded, divided, dismissed) answers 
     w.st.sql.exec(`UPDATE bundles SET current_state=? WHERE bundle_id=?`, state, Q);
     const a = one(w);
     assert.deepEqual([a.state, a.inquiry_state, a.waits], ["ended", state, []], state);
-    assert.deepEqual(a.history.map((h) => h.document), [D1], state);
+    assert.deepEqual(a.history.map((/** @type {HistoryRead} */ h) => h.document), [D1], state);
   }
   const w = setup(); aside(w, [D1], "Not needed yet.");
   w.st.sql.exec(`UPDATE bundles SET current_state='deferred' WHERE bundle_id=?`, Q);
@@ -130,6 +137,7 @@ test("R58 when capture's read cannot be read (it throws, answers ok: false or no
 
 test("R58 the whole history is read past capture's page: every page asked with its cursor", () => {
   const w = world({ capture: true }); w.member("alice"); w.inquiry(Q);
+  /** @type {unknown[]} */
   const asked = [];
   w.held.heldActsOf = ({ question, viewer, after }) => {
     asked.push([question, viewer, after]);
@@ -142,14 +150,15 @@ test("R58 the whole history is read past capture's page: every page asked with i
   };
   const a = one(w);
   assert.deepEqual(asked, [[Q, V("alice"), null], [Q, V("alice"), "c1"]]);
-  assert.deepEqual(a.history.map((h) => h.act), ["set_aside", "restore", "set_aside"]);
-  assert.deepEqual(a.waits.map((x) => x.document), [D2]);
+  assert.deepEqual(a.history.map((/** @type {HistoryRead} */ h) => h.act), ["set_aside", "restore", "set_aside"]);
+  assert.deepEqual(a.waits.map((/** @type {WaitRead} */ x) => x.document), [D2]);
 });
 
 test("R58 K1618 DEC-94 the read writes nothing, raises nothing and never throws: no queue item, no notification, no scheduler or notice-producer is told", () => {
   const w = setup();
+  /** @type {unknown[]} */
   const told = [];
-  w.k.onWaitSet("scheduler", (n) => told.push(n));
+  w.k.onWaitSet("scheduler", (/** @type {unknown} */ n) => told.push(n));
   w.listen();
   aside(w, [D1], "Not needed yet.");
   const before = w.st.db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()
@@ -162,6 +171,7 @@ test("R58 K1618 DEC-94 the read writes nothing, raises nothing and never throws:
   assert.deepEqual([told, w.raisedCalls], [[], []]);
 });
 
+/** @param {World} w @param {string} [q] @param {string} [viewer] */
 const waitsOf = (w, q = Q, viewer = V("alice")) => w.k.questionWaits({ question: q, viewer, asOf: "2026-10-10T12:00:00Z" });
 
 test("R55 R58 (K5130) questionWaits, as the asker reads it, carries the documents set aside and the history exactly as documentWaits gives them: by and reason, a restore ends the wait and both stay", () => {
@@ -170,14 +180,14 @@ test("R55 R58 (K5130) questionWaits, as the asker reads it, carries the document
   aside(w, [D1], "Out of scope for now.", V("bob"));
   const a = waitsOf(w);
   const real = one(w);
-  assert.deepEqual(a.document_waits.map((x) => [x.document, x.by, x.reason]), [[D1, V("bob"), "Out of scope for now."]]);
+  assert.deepEqual(a.document_waits.map((/** @type {WaitRead} */ x) => [x.document, x.by, x.reason]), [[D1, V("bob"), "Out of scope for now."]]);
   assert.deepEqual(a.document_waits, real.waits, "the set-aside waits are R58's");
   assert.deepEqual(a.history, real.history, "the history is R58's");
   assert.equal(a.waits.length, 0, "the dated waits are untouched");
   restore(w, [D1], "Needed after all.", V("alice"));
   const b = waitsOf(w);
   assert.deepEqual(b.document_waits, [], "a restore ends the wait");
-  assert.deepEqual(b.history.map((h) => [h.document, h.act, h.by, h.reason]),
+  assert.deepEqual(b.history.map((/** @type {HistoryRead} */ h) => [h.document, h.act, h.by, h.reason]),
     [[D1, "set_aside", V("bob"), "Out of scope for now."], [D1, "restore", V("alice"), "Needed after all."]]);
   assert.deepEqual(b.history, one(w).history);
 });
@@ -188,12 +198,12 @@ test("R55 R58 (K5130) questionWaits: a viewer who may not see the document gets 
   const P = w.project("Bob's own", "bob");
   w.st.sql.exec(`UPDATE bundles SET project=? WHERE bundle_id=?`, P, D1);
   const a = waitsOf(w);
-  assert.deepEqual(a.document_waits.map((x) => x.document), [D2]);
+  assert.deepEqual(a.document_waits.map((/** @type {WaitRead} */ x) => x.document), [D2]);
   assert.ok(!JSON.stringify(a).includes(D1), "the hidden document is unannounced");
-  assert.deepEqual(waitsOf(w, Q, V("bob")).document_waits.map((x) => x.document).sort(), [D1, D2].sort());
+  assert.deepEqual(waitsOf(w, Q, V("bob")).document_waits.map((/** @type {WaitRead} */ x) => x.document).sort(), [D1, D2].sort());
   w.st.sql.exec(`UPDATE bundles SET current_state='concluded' WHERE bundle_id=?`, Q);
   const e = waitsOf(w);
-  assert.deepEqual([e.document_waits, e.history.map((h) => h.document)], [[], [D2]]);
+  assert.deepEqual([e.document_waits, e.history.map((/** @type {HistoryRead} */ h) => h.document)], [[], [D2]]);
   const u = world({ capture: true }); u.member("alice"); u.inquiry(Q);
   u.held.heldActsOf = () => unreadable;
   const r = waitsOf(u);
