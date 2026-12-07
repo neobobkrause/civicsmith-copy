@@ -89,7 +89,11 @@ test("R21: op=capture puts by digest, refuses a body hashing to anything else na
   const first = await (await call("PUT", `sha256=${d}`, bytes)).json();
   assert.ok(typeof first === "object" && first !== null && "ok" in first && "existed" in first && "bytes" in first);
   assert.deepEqual([first.ok, first.existed, first.bytes], [true, false, bytes.length]);
-  assert.ok(b.calls.find((c) => c[0] === "put" && c[1] === key(d))[2].sha256, "stored with its checksum");
+  const put = b.calls.find((c) => c[0] === "put" && c[1] === key(d));
+  assert.ok(put !== undefined);
+  const putOptions = put[2];
+  assert.ok(typeof putOptions === "object" && putOptions !== null && "sha256" in putOptions);
+  assert.ok(putOptions.sha256, "stored with its checksum");
   const puts = b.calls.filter((c) => c[0] === "put").length;
   const again = await (await call("POST", `sha256=${d}`, bytes)).json();
   assert.ok(typeof again === "object" && again !== null && "existed" in again);

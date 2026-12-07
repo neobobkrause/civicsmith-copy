@@ -14,6 +14,7 @@ import { PROVENANCE_SCHEMA } from "../../../src/provenance/schema.mjs";
 import { captureOps } from "../../../src/capture/index.mjs";
 import { captureOp } from "../../../src/capture/ops.mjs";
 /** @import { Answered, Handlers, OpEnv, ReadResult, Stub } from "../../../src/capture/ops.mjs" */
+/** @import { ByteRange } from "./fixture.mjs" */
 
 const MiB = 1024 * 1024;
 const ADMIN = "class:admin";
@@ -106,7 +107,7 @@ function nullFormat(n) {
   const head = b.head.bind(b);
   b.head = /** @param {string} k */ async (k) => { calls.head++; return head(k); };
   const get = b.get.bind(b);
-  b.get = /** @param {string} k @param {unknown} [o] */ async (k, o) => { calls.get++; return get(k, o); };
+  b.get = /** @param {string} k @param {{readonly range?: ByteRange | null | undefined} | null} [o] */ async (k, o) => { calls.get++; return get(k, o); };
   const f = fresh({ evidence: b, env: {} });
   for (const t of PROVENANCE_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").split(";")) if (t.trim()) f.s.db.exec(t);
   /** @type {string[]} */

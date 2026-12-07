@@ -12,13 +12,14 @@ const STATEMENT = "a file the clerk handed me at the counter";
 const AT = "2026-10-23T12:00:00Z";
 /** @import { Capture } from '../../../src/capture/index.mjs' */
 /** @import { RecordCore } from '../../../src/record-core/index.mjs' */
+/** @import { FixtureBucket, BucketBytes, BucketPutOptions, ByteRange } from "./fixture.mjs" */
 /** @param {number} n */
 const varied = (n, seed = 1) => { const b = new Uint8Array(n); for (let i = 0; i < n; i++) b[i] = (Math.floor(i / (8 * MiB)) * 37 + seed + (i % 251)) & 255; return b; };
 /* the stream a request body is: chunks of 1 MiB */
 /** @param {Uint8Array} bytes @returns {ReadableStream<Uint8Array>} */
 const streamOf = (bytes, chunk = MiB) => { let at = 0; return new ReadableStream({ pull(c) { if (at >= bytes.length) c.close(); else { c.enqueue(bytes.subarray(at, Math.min(at + chunk, bytes.length))); at += chunk; } } }, { highWaterMark: 0 }); };
 /** The fixture's bucket as these tests read it: every call, what it holds, and the store's cost on the test's clock.
- *  @typedef {{readonly calls: (readonly unknown[])[], readonly held: Map<string, Uint8Array>, readonly clock: {ms: number}}} SlowBucket */
+ *  @typedef {FixtureBucket & {readonly clock: {ms: number}}} SlowBucket */
 /** @typedef {{c: Capture, core: RecordCore, b: SlowBucket}} Setup */
 /* R2's multipart upload, which record-core's putFromParts uses */
 /** @template {{held: Map<string, Uint8Array>}} B @param {B} b */
@@ -42,9 +43,10 @@ const slowBucket = () => {
   /** @param {number} bytes */
   const cost = (bytes) => 400 + Math.round(400 * Math.min(1, bytes / (8 * MiB)));
   const put = b.put.bind(b), get = b.get.bind(b);
-  /** @param {string} k @param {Uint8Array} bytes @param {unknown} o */
-  b.put = async (k, bytes, o) => { clock.ms += cost(bytes.length); return put(k, bytes, o); };
-  /** @param {string} k @param {{range?: {length: number}} | null | undefined} o */
+  /* the length the bytes carry (a buffer and a stream carry none, which costs NaN as before) */
+  /** @param {string} k @param {BucketBytes} bytes @param {BucketPutOptions} [o] */
+  b.put = async (k, bytes, o) => { clock.ms += cost(typeof bytes === "string" || bytes instanceof Uint8Array ? bytes.length : Number.NaN); return put(k, bytes, o); };
+  /** @param {string} k @param {{readonly range?: ByteRange | null | undefined} | null} [o] */
   b.get = async (k, o) => { const r = await get(k, o); if (r) clock.ms += cost(o && o.range ? Math.min(o.range.length, r.size) : r.size); return r; };
   return Object.assign(b, { clock });
 };
@@ -72,7 +74,9 @@ test("R103 (G79): a 24 MiB upload in three parts reads no part back: the store i
   assert.equal(r.document.parts.length, 3);
   assert.equal(wholeGets(b), 0, "a part was read back from the store");
   assert.equal(b.calls.filter((x) => x[0] === "put").length, 4, "three parts and the whole, each put once");
-  assert.equal(sha(b.held.get(wholeKey(big))), sha(big), "and the whole is the bytes uploaded");
+  const whole = b.held.get(wholeKey(big));
+  assert.ok(whole !== undefined);
+  assert.equal(sha(whole), sha(big), "and the whole is the bytes uploaded");
   /* the store's cost on the test's own clock */
   /* three parts and the whole, and the one ranged read of the head that acquisition's R101 makes (about 450 ms); the old path added three whole-part gets (2,400 ms) */
   assert.ok(b.clock.ms <= 4 * 800 + 500, `the store cost ${b.clock.ms} ms on the test's clock`);
@@ -86,7 +90,9 @@ test("R103 (G79): 17 MiB in three parts (2 MiB in the last) and exactly 32 MiB i
     assert.equal(r.ok, true);
     assert.ok(r.ok);
     assert.equal(wholeGets(b), 0, `${size}: no part read back`);
-    assert.equal(sha(b.held.get(wholeKey(big))), sha(big), `${size}: the whole is held`);
+    const whole = b.held.get(wholeKey(big));
+    assert.ok(whole !== undefined);
+    assert.equal(sha(whole), sha(big), `${size}: the whole is held`);
   }
   const { c, b } = setup();
   const small = varied(3 * MiB, 6);
