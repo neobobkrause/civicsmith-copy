@@ -4,6 +4,8 @@
  * running store's rows are kept with no data move; `case-authoring` deletes its copy (T47-32). Every other table this
  * module reads is `publication`'s (its R40) or `review`'s `case_drafts` (its R26), each under its read contract. */
 
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+
 export const CASE_INPUTS_SCHEMA = `
 -- D-150 / BIO_Publication_v0_1.md section 3 rule 11: THE EXCLUSION STATEMENT'S ACKNOWLEDGEMENTS.
 -- One row per act: a SECOND person's reading of ONE statement text, by a joined participant of the
@@ -102,6 +104,7 @@ export const CASE_INPUTS_TABLES = Object.freeze([{ name: "statement_acknowledgem
 
 /** Creates the table where absent, and adds R1's `reason` column (DEC-88) to a table created before it, never filling
  *  it: an acknowledgement recorded before the acknowledger's words were asked for carries none (K1050). Idempotent. */
+/** @param {SqlHandle} sql the store's SQL @returns {void} */
 export function migrateCaseInputs(sql) {
   const bare = CASE_INPUTS_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);

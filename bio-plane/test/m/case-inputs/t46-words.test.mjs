@@ -11,16 +11,26 @@ import { world } from "./fixture.mjs";
 import { CARRIED_OUTCOME_CHECKS, STATEMENT_ACK_CHECKS, CASE_INPUTS_WORDS, fillWords } from "../../../src/case-inputs/index.mjs";
 import * as CHECKS from "../../../src/case-inputs/checks.mjs";
 import { canonicalJson, sha256HexSync } from "../../../src/record-grammar/index.mjs";
+/** @import { CaseInputsRefusal, NoSuchCase, Withdrawal, CarryArgs } from "../../../src/case-inputs/index.mjs" */
+/** @import { MintExhausted } from "../../../src/record-core/index.mjs" */
+
+/** A code of R9's six rows. @typedef {keyof typeof CARRIED_OUTCOME_CHECKS} CarriedCode */
+/** A key of this module's words. @typedef {keyof typeof CASE_INPUTS_WORDS} WordKey */
+/** R9: what carryOutcome or withdrawCarriedOutcome answers.
+ *  @typedef {{ok: true, outcome: string} | {ok: true, outcome: string, withdrawn: Withdrawal} | CaseInputsRefusal | NoSuchCase | MintExhausted} CarryAnswer */
+/** R9: an outcome carried. @typedef {{ok: true, outcome: string}} Carried */
 
 const WORDS = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
   import.meta.url), "utf8")).words;
-const en = (key) => {
+const en = (/** @type {string} */ key) => {
   const w = WORDS.find((x) => x.key === key);
   assert.ok(w, `words.json holds ${key}`);
   return w.en;
 };
-const fill = (key, f) => en(key).replace(/\{([a-z_]+)\}/g, (m, k) => (k in f ? String(f[k]) : m));
+/** @param {string} key @param {{readonly [name: string]: unknown}} f */
+const fill = (key, f) => en(key).replace(/\{([a-z_]+)\}/g, (/** @type {string} */ m, /** @type {string} */ k) => (k in f ? String(f[k]) : m));
 
+/** @param {string} fn @param {string} region */
 const AT = (fn, region) => `src/case-inputs/index.mjs ${fn} > ${region}`;
 /* R9's six rows: the numbers T45 drew, each `where` this module's region. */
 const CARRIED = {
@@ -45,10 +55,10 @@ test("R10, R12: C-136.3, .4, .6, .7 and .8 read words.json's refusal.<CODE> by k
   for (const [key, text] of Object.entries(CASE_INPUTS_WORDS)) assert.equal(text, en(key), `${key} verbatim`);
   assert.deepEqual(Object.keys(CARRIED_OUTCOME_CHECKS), Object.keys(CARRIED));
   for (const [code, [check, where]] of Object.entries(CARRIED)) {
-    const row = CARRIED_OUTCOME_CHECKS[code];
+    const row = CARRIED_OUTCOME_CHECKS[/** @type {CarriedCode} */ (code)];
     assert.deepEqual([row.check, row.where], [check, where], code);
     assert.deepEqual(Object.keys(row).sort(), ["check", "translation", "where"], code);
-    assert.equal(row.translation, CASE_INPUTS_WORDS[`refusal.${code}`], `${code} reads refusal.${code}`);
+    assert.equal(row.translation, CASE_INPUTS_WORDS[/** @type {WordKey} */ (`refusal.${code}`)], `${code} reads refusal.${code}`);
     assert.equal(row.translation, en(`refusal.${code}`), code);
   }
   /* fillWords is loud for a key it does not hold, and leaves a placeholder it is not given for the screen */
@@ -95,9 +105,10 @@ function carried() {
   w.join(P, "cy", "invited");
   return { w, P, caseId: w.ratifiedCase(P, "alice") };
 }
+/** @param {CarryAnswer} r @param {CarriedCode} code */
 const answers = (r, code) => {
   assert.equal(r.ok, false, `${code}: ${JSON.stringify(r).slice(0, 300)}`);
-  assert.deepEqual([r.reason, r.code, r.check, r.translation],
+  assert.deepEqual([r.reason, /** @type {CaseInputsRefusal} */ (r).code, /** @type {CaseInputsRefusal} */ (r).check, /** @type {CaseInputsRefusal} */ (r).translation],
     [code, code, CARRIED_OUTCOME_CHECKS[code].check, en(`refusal.${code}`)], code);
 };
 
@@ -110,7 +121,7 @@ test("R10: each re-worded refusal is answered by carryOutcome and withdrawCarrie
   /* C-136.4: seen, not joined, read by its key */
   answers(w.ci.carryOutcome({ case: caseId, ...OUTCOME, by: "cy" }), "CARRY_NOT_A_PARTICIPANT");
   assert.deepEqual(w.snapshot(), before, "nothing written");
-  const o = w.ci.carryOutcome({ case: caseId, ...OUTCOME, by: "alice" });
+  const o = /** @type {Carried} */ (w.ci.carryOutcome({ case: caseId, ...OUTCOME, by: "alice" }));
   assert.equal(o.ok, true, "the control: a joined member carries it");
   const mid = w.snapshot();
   answers(w.ci.withdrawCarriedOutcome({ outcome: o.outcome, reason: "wrong", by: "class:daemon" }), "MACHINE_CANNOT_CARRY_OUTCOME");
@@ -126,7 +137,7 @@ test("R10: each re-worded refusal is answered by carryOutcome and withdrawCarrie
   const after = w.snapshot();
   const settled = w.ci.withdrawCarriedOutcome({ outcome: o.outcome, reason: "again", by: "alice" });
   answers(settled, "CARRIED_OUTCOME_SETTLED");
-  assert.equal(settled.state, "withdrawn");
+  assert.equal(/** @type {CaseInputsRefusal} */ (settled).state, "withdrawn");
   assert.deepEqual(w.snapshot(), after, "nothing written");
 });
 
@@ -135,11 +146,11 @@ test("R17: C-136.5 BAD_CARRIED_OUTCOME takes its translation from refusal.BAD_CA
   const row = CARRIED_OUTCOME_CHECKS.BAD_CARRIED_OUTCOME;
   assert.equal(row.translation, en("refusal.BAD_CARRIED_OUTCOME"), "the row holds the key's sentence, {field} for the screen");
   const before = w.snapshot();
-  for (const [over, field] of [[{ kind: undefined }, "kind"], [{ kind: "story" }, "kind"],
+  for (const [over, field] of /** @type {[CarryArgs, string][]} */ ([[{ kind: undefined }, "kind"], [{ kind: "story" }, "kind"],
                                [{ text: undefined }, "text"], [{ text: "a\nb" }, "text"],
                                [{ cites: undefined }, "cites"], [{ cites: [{ kind: "story", ref: "x" }] }, "cites"],
-                               [{ on: undefined }, "on"], [{ on: "2026-02-30" }, "on"]]) {
-    const r = w.ci.carryOutcome({ case: caseId, ...OUTCOME, ...over, by: "alice" });
+                               [{ on: undefined }, "on"], [{ on: "2026-02-30" }, "on"]])) {
+    const r = /** @type {CaseInputsRefusal} */ (w.ci.carryOutcome({ case: caseId, ...OUTCOME, ...over, by: "alice" }));
     assert.deepEqual([r.ok, r.reason, r.code, r.check, r.field, r.translation],
       [false, "BAD_CARRIED_OUTCOME", "BAD_CARRIED_OUTCOME", "C-136.5", field, fill("refusal.BAD_CARRIED_OUTCOME", { field })],
       JSON.stringify(over));
