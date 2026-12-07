@@ -14,94 +14,145 @@ function setup() {
   w.inquiry("INQ-2026-0001-q");
   w.doc("INFO-2026-0002-other", [w.cap("b")]);
   w.read(w.cap("b").sha, { pageCount: 2 });
+  /** @param {number} page @param {{bundleId?: unknown, extent?: unknown, text?: unknown, transcriber?: unknown, viewer?: unknown, at?: unknown}} [o] */
   const tr = (page, o = {}) => w.content.transcribe({ bundleId: DOC, extent: { kind: "pdf-page", page }, text: `page ${page} typed`,
     transcriber: V("ty"), viewer: V("ty"), ...o });
+  /** A typing the test reads back, narrowed to it; a refusal fails the test. @param {number} page */
+  const typed = (page) => {
+    const r = tr(page);
+    if ("code" in r || !("chain_says" in r)) assert.fail(`expected a typing, got the refusal ${JSON.stringify(r)}`);
+    return r;
+  };
   /* the door's call: the stamps in the query, the fields in the body */
+  /** @param {{readonly [field: string]: unknown} | null} body @param {string} [viewer] */
   const ask = (body, viewer = V("ty")) => {
     const url = new URL(`http://x/?op=transcriptions&viewer=${encodeURIComponent(viewer ?? "")}`);
     return contentOps(w.content, url, body).transcriptions();
   };
-  return { w, a, tr, ask };
+  /** The listing the door answers, narrowed to it; a refusal fails the test.
+   *  @param {{readonly [field: string]: unknown} | null} body @param {string} [viewer] */
+  const listed = (body, viewer) => listing(ask(body, viewer));
+  /** The refusal the door answers, narrowed to it; a listing fails the test.
+   *  @param {{readonly [field: string]: unknown} | null} body @param {string} [viewer] */
+  const refusedAsk = (body, viewer) => {
+    const r = ask(body, viewer);
+    if (!("ok" in r) || !("reason" in r) || !("detail" in r)) assert.fail(`expected a refusal, got ${JSON.stringify(r)}`);
+    return r;
+  };
+  return { w, a, tr, typed, ask, listed, refusedAsk };
 }
 
+/* The door's arms answer `object` (ops.mjs' ContentOps); each answer is narrowed here by the members the test reads. */
+/** A listing: its members as `transcriptionsOf` answers them; any other answer fails the test. @param {object} r */
+const listing = (r) => {
+  if (!("ok" in r) || !("transcriptions" in r) || !("truncated" in r) || !("cursor" in r) || !("limit" in r))
+    assert.fail(`expected a listing, got ${JSON.stringify(r)}`);
+  return r;
+};
+/** @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** One listed typing, its members as the listing gives them; any other value fails the test. @param {unknown} x */
+const typing = (x) => {
+  if (x === null || typeof x !== "object" || !("content_id" in x) || !("bundle_id" in x) || !("capture_sha" in x)
+      || !("extent_kind" in x) || !("extent" in x) || !("ref" in x) || !("transcriber" in x) || !("at" in x)
+      || !("text_sha256" in x) || !("attestations" in x))
+    assert.fail(`expected a listed typing, got ${JSON.stringify(x)}`);
+  return x;
+};
+/** A listing's typings. @param {{transcriptions: unknown}} r */
+const rowsOf = (r) => {
+  if (!isList(r.transcriptions)) assert.fail(`expected a list of typings, got ${JSON.stringify(r.transcriptions)}`);
+  return r.transcriptions.map(typing);
+};
+
+/** @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const present = (v, what) => {
+  if (v == null) assert.fail(`expected ${what}, got ${v}`);
+  return v;
+};
+
 test("R57 a typed document lists its typings with their attestations, the text left to op=transcription", () => {
-  const { tr, w, ask } = setup();
-  const t1 = tr(1), t0 = tr(0);
+  const { typed, w, ask } = setup();
+  const t1 = typed(1), t0 = typed(0);
   assert.equal(w.content.transcriptionAttest({ contentId: t1.content_id, attestor: V("zed"), viewer: V("zed"),
     at: "2026-09-28T00:00:00Z", note: "Compared with the scan." }).ok, true);
   assert.equal(w.content.transcriptionAttest({ contentId: t1.content_id, attestor: V("amy"), viewer: V("amy"),
     at: "2026-09-27T00:00:00Z", note: "Read it twice." }).ok, true);
-  const r = ask({ bundleId: DOC });
-  assert.equal(r.ok, true, JSON.stringify(r));
-  assert.deepEqual(r.transcriptions.map((x) => x.content_id), [t0.content_id, t1.content_id].sort());
-  const row = r.transcriptions.find((x) => x.content_id === t1.content_id);
+  const answer = ask({ bundleId: DOC });
+  assert.equal("ok" in answer && answer.ok, true, JSON.stringify(answer));
+  const r = listing(answer);
+  assert.deepEqual(rowsOf(r).map((x) => x.content_id), [t0.content_id, t1.content_id].sort());
+  const row = present(rowsOf(r).find((x) => x.content_id === t1.content_id), "the typing of page 1");
   assert.deepEqual(Object.keys(row).sort(), ["attestations", "bundle_id", "capture_sha", "content_id", "extent", "extent_kind",
     "at", "ref", "text_sha256", "transcriber"].sort());
   assert.deepEqual([row.bundle_id, row.capture_sha, row.extent_kind, row.extent, row.ref, row.transcriber, row.at, row.text_sha256],
-    [DOC, t1.capture_sha, "pdf-page", t1.extent, t1.ref, V("ty"), w.row(`SELECT at FROM transcriptions WHERE content_id=?`, t1.content_id).at, t1.text_sha256]);
+    [DOC, t1.capture_sha, "pdf-page", t1.extent, t1.ref, V("ty"), present(w.row(`SELECT at FROM transcriptions WHERE content_id=?`, t1.content_id), "the row").at, t1.text_sha256]);
   assert.deepEqual(row.attestations, [{ attestor: V("amy"), at: "2026-09-27T00:00:00Z", counts: true },
                                      { attestor: V("zed"), at: "2026-09-28T00:00:00Z", counts: true }]);
-  assert.deepEqual(r.transcriptions.find((x) => x.content_id === t0.content_id).attestations, []);
+  assert.deepEqual(present(rowsOf(r).find((x) => x.content_id === t0.content_id), "the typing of page 0").attestations, []);
   assert.deepEqual([r.truncated, r.cursor], [false, null]);
   assert.equal(JSON.stringify(r).includes("typed"), false, "the typed text is not listed");
 });
 
 test("R57 a typing attested by its own typist is listed with counts false, as op=transcription reads it", () => {
-  const { tr, w, ask } = setup();
-  const t = tr(2);
+  const { typed, w, listed } = setup();
+  const t = typed(2);
   w.st.sql.exec(`INSERT INTO transcription_attestations (content_id,bundle_id,attestor,at,note) VALUES (?,?,?,?,?)`,
     t.content_id, DOC, V("ty"), "2026-09-29T00:00:00Z", "own");
-  const row = ask({ bundleId: DOC }).transcriptions[0];
+  const row = present(rowsOf(listed({ bundleId: DOC }))[0], "the one typing");
   assert.deepEqual(row.attestations, [{ attestor: V("ty"), at: "2026-09-29T00:00:00Z", counts: false }]);
-  assert.deepEqual(row.attestations, w.content.transcriptionRead({ id: t.content_id, viewer: V("ty") })
+  const read = w.content.transcriptionRead({ id: t.content_id, viewer: V("ty") });
+  if ("code" in read || !("attestations" in read)) assert.fail(`expected the transcription, got ${JSON.stringify(read)}`);
+  assert.deepEqual(row.attestations, read
     .attestations.map(({ attestor, at, counts }) => ({ attestor, at, counts })));
 });
 
 test("R57 a document nothing has typed lists no typings, and another document's typings are not listed", () => {
-  const { tr, ask } = setup();
-  assert.deepEqual(ask({ bundleId: "INFO-2026-0002-other" }).transcriptions, []);
+  const { tr, listed } = setup();
+  assert.deepEqual(listed({ bundleId: "INFO-2026-0002-other" }).transcriptions, []);
   tr(0);
-  assert.deepEqual(ask({ bundleId: "INFO-2026-0002-other" }).transcriptions, []);
-  assert.equal(ask({ bundleId: "INFO-2026-0002-other" }).ok, true);
+  assert.deepEqual(listed({ bundleId: "INFO-2026-0002-other" }).transcriptions, []);
+  assert.equal(listed({ bundleId: "INFO-2026-0002-other" }).ok, true);
 });
 
 test("R57 an unseen document answers as an absent one", () => {
-  const { tr, w, ask } = setup();
+  const { tr, w, listed, refusedAsk } = setup();
   tr(1);
-  const absent = ask({ bundleId: "INFO-2026-0404-none" });
-  const unseen = ask({ bundleId: DOC }, "nobody");
+  const absent = refusedAsk({ bundleId: "INFO-2026-0404-none" });
+  const unseen = refusedAsk({ bundleId: DOC }, "nobody");
   assert.equal(absent.ok, false);
   assert.equal(absent.reason, "NO_SUCH_BUNDLE");
+  if (!("target" in unseen)) assert.fail(`expected the target named, got ${JSON.stringify(unseen)}`);
   assert.deepEqual(unseen, { ...absent, target: unseen.target, detail: unseen.detail });
   assert.equal(unseen.reason, "NO_SUCH_BUNDLE");
-  assert.equal(ask({ bundleId: DOC }, "").reason, "NO_SUCH_BUNDLE");
-  assert.equal(ask({ bundleId: DOC }, V("ty")).ok, true, "the control: the same call by a member who sees it lists");
+  assert.equal(refusedAsk({ bundleId: DOC }, "").reason, "NO_SUCH_BUNDLE");
+  assert.equal(listed({ bundleId: DOC }, V("ty")).ok, true, "the control: the same call by a member who sees it lists");
   assert.equal(w.count("transcriptions"), 1);
 });
 
 test("R57 refusals: no document named, a thing that is not a document", () => {
-  const { ask } = setup();
-  assert.equal(ask({}).reason, "NO_TARGET");
-  assert.equal(ask(null).reason, "NO_TARGET");
-  assert.equal(ask({ bundleId: "  " }).reason, "NO_TARGET");
-  const inq = ask({ bundleId: "INQ-2026-0001-q" });
+  const { refusedAsk } = setup();
+  assert.equal(refusedAsk({}).reason, "NO_TARGET");
+  assert.equal(refusedAsk(null).reason, "NO_TARGET");
+  assert.equal(refusedAsk({ bundleId: "  " }).reason, "NO_TARGET");
+  const inq = refusedAsk({ bundleId: "INQ-2026-0001-q" });
   assert.deepEqual([inq.ok, inq.reason], [false, "NOT_A_DOCUMENT"]);
   assert.ok(inq.detail);
 });
 
 test("R57 a page is bounded by limit, ordered by content id, and its cursor reads the next page to the end", () => {
-  const { tr, ask } = setup();
-  const ids = [0, 1, 2, 3].map((p) => tr(p).content_id).sort();
-  const p1 = ask({ bundleId: DOC, limit: 3 });
-  assert.deepEqual(p1.transcriptions.map((x) => x.content_id), ids.slice(0, 3));
+  const { typed, listed } = setup();
+  const ids = [0, 1, 2, 3].map((p) => typed(p).content_id).sort();
+  const p1 = listed({ bundleId: DOC, limit: 3 });
+  assert.deepEqual(rowsOf(p1).map((x) => x.content_id), ids.slice(0, 3));
   assert.deepEqual([p1.truncated, p1.cursor, p1.limit], [true, ids[2], 3]);
-  const p2 = ask({ bundleId: DOC, limit: 3, after: p1.cursor });
-  assert.deepEqual(p2.transcriptions.map((x) => x.content_id), ids.slice(3));
+  const p2 = listed({ bundleId: DOC, limit: 3, after: p1.cursor });
+  assert.deepEqual(rowsOf(p2).map((x) => x.content_id), ids.slice(3));
   assert.deepEqual([p2.truncated, p2.cursor], [false, null]);
-  assert.equal(ask({ bundleId: DOC, limit: 4 }).truncated, false, "exactly a page is not truncated");
-  assert.equal(ask({ bundleId: DOC, limit: 0 }).limit, 50, "a limit that is not a positive number is the default");
-  assert.equal(ask({ bundleId: DOC, limit: 100000 }).limit, 200, "clamped to the maximum");
-  assert.equal(ask({ bundleId: DOC, after: ids[3] }).transcriptions.length, 0);
+  assert.equal(listed({ bundleId: DOC, limit: 4 }).truncated, false, "exactly a page is not truncated");
+  assert.equal(listed({ bundleId: DOC, limit: 0 }).limit, 50, "a limit that is not a positive number is the default");
+  assert.equal(listed({ bundleId: DOC, limit: 100000 }).limit, 200, "clamped to the maximum");
+  assert.equal(rowsOf(listed({ bundleId: DOC, after: ids[3] })).length, 0);
 });
 
 test("R57 the op is declared: one row, a read, requiring the document", () => {

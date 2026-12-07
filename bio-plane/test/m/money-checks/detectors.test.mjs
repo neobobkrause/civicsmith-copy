@@ -1,12 +1,15 @@
 /* money-checks R4, R5, R11, R12: detectors as data, versioned, switched per project; the ops map. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, shareDetector, SHARE_RECIPE, ALICE, ADMIN_BOB, MACHINE } from "./fixture.mjs";
+import { world, shareDetector, SHARE_RECIPE, ALICE, ADMIN_BOB, MACHINE, withFields, reasonOf, definedOf, ranOf, found,
+         isMembers } from "./fixture.mjs";
 import { moneyChecksOps, SHIPPED } from "../../../src/money-checks/index.mjs";
+/** @import { ActArgs } from "../../../src/money-checks/index.mjs" */
 
 test("R4: defineDetector's refusals, each writing nothing", () => {
   const w = world();
   const before = w.snapshot();
+  /** @type {[ActArgs, string][]} */
   const cases = [
     [{ label: "" }, "NO_LABEL"],
     [{ population: null }, "NO_POPULATION"],
@@ -24,27 +27,32 @@ test("R4: defineDetector's refusals, each writing nothing", () => {
     [{ derivation: "" }, "NO_DERIVATION"],
     [{ detectorId: "md-none" }, "NO_SUCH_DETECTOR"],
   ];
-  for (const [over, code] of cases) assert.equal(w.c.defineDetector(shareDetector(over)).reason, code, code);
+  for (const [over, code] of cases) assert.equal(reasonOf(w.c.defineDetector(shareDetector(over))), code, code);
   assert.deepEqual(w.snapshot(), before);
   /* calc-grammar's refusal is carried with its step */
   const r = w.c.defineDetector(shareDetector({ condition: { ...SHARE_RECIPE, method: "bio-calc/9" } }));
-  assert.equal(r.errors[0].code, "METHOD_UNKNOWN");
+  const first = ("errors" in r ? r.errors : undefined)?.[0];
+  assert.ok(isMembers(first), "the refusal carries calc-grammar's errors");
+  assert.equal(first.code, "METHOD_UNKNOWN");
 });
 
 test("R4: an author that is not a member (a machine credential, class:<cls>, or none) is refused MEMBER_ACT_ONLY before any other refusal, writing nothing", () => {
   const w = world();
   const before = w.snapshot();
+  /** @type {ActArgs} */
   const broken = { label: "", population: null, condition: null, parameters: "x", denominator: "", derivation: "", detectorId: "md-none" };
+  /** @type {readonly ActArgs[]} */
+  const overs = [{}, broken];
   for (const by of [MACHINE, "class:shipped", "class:probe", "class:daemon", "", "  ", null, undefined]) {
-    for (const over of [{}, broken]) {
-      const r = w.c.defineDetector(shareDetector({ ...over, by }));
-      assert.equal(r.reason, "MEMBER_ACT_ONLY", `${String(by)} ${JSON.stringify(over)}`);
+    for (const over of overs) {
+      const r = w.c.defineDetector(shareDetector(withFields(over, { by })));
+      assert.equal(reasonOf(r), "MEMBER_ACT_ONLY", `${String(by)} ${JSON.stringify(over)}`);
       assert.equal(r.ok, false);
     }
   }
   const bare = w.c.defineDetector({ label: "x" });
-  assert.equal(bare.reason, "MEMBER_ACT_ONLY");
-  assert.equal(w.c.defineDetector().reason, "MEMBER_ACT_ONLY");
+  assert.equal(reasonOf(bare), "MEMBER_ACT_ONLY");
+  assert.equal(reasonOf(w.c.defineDetector()), "MEMBER_ACT_ONLY");
   assert.deepEqual(w.snapshot(), before);
   /* a member's own definition passes the same gate */
   assert.equal(w.c.defineDetector(shareDetector()).ok, true);
@@ -54,11 +62,12 @@ test("R4: a condition or population naming a person entity is refused SUBJECT_IS
   const w = world();
   w.entityAs("ENT-2026-0300", "person");
   w.entityAs("ENT-2026-0301", "institution");
+  /** @param {string} ent */
   const naming = (ent) => ({ ...SHARE_RECIPE, steps: [{ op: "select", as: "mine", from: "facts", where: [{ field: "to_entity", test: "eq", value: ent }] },
     { op: "share", as: "portion", part: "mine", whole: "facts", field: "amount" }, { op: "compare", as: "past", a: "portion", b: "share" }] });
   const r = w.c.defineDetector(shareDetector({ condition: naming(w.id("ENT-2026-0300")) }));
-  assert.equal(r.reason, "SUBJECT_IS_PERSON");
-  assert.equal(r.entity, w.id("ENT-2026-0300"));
+  assert.equal(reasonOf(r), "SUBJECT_IS_PERSON");
+  assert.equal("entity" in r ? r.entity : undefined, w.id("ENT-2026-0300"));
   assert.equal(w.c.defineDetector(shareDetector({ condition: naming(w.id("ENT-2026-0301")) })).ok, true);
 });
 
@@ -67,31 +76,33 @@ test("R12: no HYP- id is an input, subject or parameter of a check or detector",
   const hyp = "HYP-2026-0001";
   const cond = { ...SHARE_RECIPE, steps: [{ op: "select", as: "mine", from: "facts", where: [{ field: "to_entity", test: "eq", value: hyp }] },
     { op: "share", as: "portion", part: "mine", whole: "facts", field: "amount" }, { op: "compare", as: "past", a: "portion", b: "share" }] };
-  assert.equal(w.c.defineDetector(shareDetector({ condition: cond })).reason, "HYPOTHESIS_NOT_INPUT");
-  assert.equal(w.c.defineDetector(shareDetector({ parameters: [{ name: "share", value: "0.5", citation: hyp }] })).reason, "HYPOTHESIS_NOT_INPUT");
-  assert.equal(w.c.stateParameter({ check: "junction_stages", name: "award_stage", value: hyp, citation: "x", by: ALICE }).reason, "HYPOTHESIS_NOT_INPUT");
-  assert.equal(w.c.stateParameter({ check: "change_orders_past_share", name: "share", value: "0.1", citation: "x", contract: hyp, by: ALICE }).reason,
+  assert.equal(reasonOf(w.c.defineDetector(shareDetector({ condition: cond }))), "HYPOTHESIS_NOT_INPUT");
+  assert.equal(reasonOf(w.c.defineDetector(shareDetector({ parameters: [{ name: "share", value: "0.5", citation: hyp }] }))), "HYPOTHESIS_NOT_INPUT");
+  assert.equal(reasonOf(w.c.stateParameter({ check: "junction_stages", name: "award_stage", value: hyp, citation: "x", by: ALICE })), "HYPOTHESIS_NOT_INPUT");
+  assert.equal(reasonOf(w.c.stateParameter({ check: "change_orders_past_share", name: "share", value: "0.1", citation: "x", contract: hyp, by: ALICE })),
                "HYPOTHESIS_NOT_INPUT");
   assert.equal(w.count("money_detector_versions"), SHIPPED.length);
 });
 
 test("R4: a member's definition is theirs; a change is a new version, earlier versions kept; shipped ones are data", () => {
   const w = world();
-  const d = w.c.defineDetector(shareDetector());
+  const d = definedOf(w.c.defineDetector(shareDetector()));
   assert.equal(d.ok, true);
   assert.equal(d.origin, "member");
   assert.equal(d.version, 1);
-  const d2 = w.c.defineDetector(shareDetector({ detectorId: d.detector_id, label: "payee share, revised", by: ADMIN_BOB }));
+  const d2 = definedOf(w.c.defineDetector(shareDetector({ detectorId: d.detector_id, label: "payee share, revised", by: ADMIN_BOB })));
   assert.equal(d2.version, 2);
   const listed = w.c.detectors({ viewer: ALICE }).detectors;
-  const mine = listed.find((x) => x.detector_id === d.detector_id);
+  const mine = found(listed.find((x) => x.detector_id === d.detector_id), "the member's detector");
   assert.deepEqual(mine.versions.map((v) => [v.version, v.label, v.by]), [[1, "payee share", ALICE], [2, "payee share, revised", ADMIN_BOB]]);
   assert.equal(mine.by, ALICE);
-  const shipped = listed.find((x) => x.detector_id === SHIPPED[0].detectorId);
+  const s = found(SHIPPED[0], "the first shipped detector");
+  const shipped = found(listed.find((x) => x.detector_id === s.detectorId), "the shipped detector");
   assert.equal(shipped.origin, "shipped");
-  assert.equal(shipped.versions[0].parameters[0].value, null);
+  assert.equal(shipped.versions[0]?.parameters?.[0]?.value, null);
   /* a member states the shipped detector's threshold by a new version; it stays shipped in origin */
-  const s2 = w.c.defineDetector({ ...SHIPPED[0], parameters: [{ name: "share", value: "0.4", citation: "our own word" }], by: ALICE });
+  const s2 = definedOf(w.c.defineDetector({ detectorId: s.detectorId, label: s.label, population: s.population, condition: s.condition,
+    denominator: s.denominator, derivation: s.derivation, parameters: [{ name: "share", value: "0.4", citation: "our own word" }], by: ALICE }));
   assert.equal(s2.version, 2);
   assert.equal(s2.origin, "shipped");
 });
@@ -100,26 +111,28 @@ test("R5: switchDetector is a member's act per project; off raises nothing for i
   const w = world();
   w.project("PROJ-2026-0001-a", ["alice"]);
   w.project("PROJ-2026-0002-b", ["bob"]);
-  const d = w.c.defineDetector(shareDetector());
+  const d = definedOf(w.c.defineDetector(shareDetector()));
+  /** @type {ActArgs} */
   const base = { detectorId: d.detector_id, project: "PROJ-2026-0001-a", on: false, by: ALICE };
-  assert.equal(w.c.switchDetector({ ...base, by: MACHINE }).reason, "MEMBER_ACT_ONLY");
-  assert.equal(w.c.switchDetector({ ...base, detectorId: "md-x" }).reason, "NO_SUCH_DETECTOR");
-  assert.equal(w.c.switchDetector({ ...base, project: "" }).reason, "NO_PROJECT");
-  assert.equal(w.c.switchDetector({ ...base, project: "PROJ-2026-0002-b" }).reason, "NO_SUCH_PROJECT");
-  assert.equal(w.c.switchDetector({ ...base, on: "no" }).reason, "NO_SWITCH");
+  assert.equal(reasonOf(w.c.switchDetector(withFields(base, { by: MACHINE }))), "MEMBER_ACT_ONLY");
+  assert.equal(reasonOf(w.c.switchDetector(withFields(base, { detectorId: "md-x" }))), "NO_SUCH_DETECTOR");
+  assert.equal(reasonOf(w.c.switchDetector(withFields(base, { project: "" }))), "NO_PROJECT");
+  assert.equal(reasonOf(w.c.switchDetector(withFields(base, { project: "PROJ-2026-0002-b" }))), "NO_SUCH_PROJECT");
+  assert.equal(reasonOf(w.c.switchDetector(withFields(base, { on: "no" }))), "NO_SWITCH");
   assert.equal(w.c.switchDetector(base).ok, true);
-  const sw = (viewer) => w.c.detectors({ viewer }).detectors.find((x) => x.detector_id === d.detector_id).switches;
+  /** @param {string} viewer */
+  const sw = (viewer) => found(w.c.detectors({ viewer }).detectors.find((x) => x.detector_id === d.detector_id), "the detector").switches;
   assert.deepEqual(sw(ALICE), [{ project: "PROJ-2026-0001-a", on: false }]);
   /* with no act a detector is off in a project (R6, N607) */
-  assert.equal(w.c.detectors({ viewer: ALICE }).detectors.find((x) => x.detector_id === d.detector_id).default_switch, "off");
-  assert.equal(w.c.switchDetector({ ...base, on: true }).ok, true);
+  assert.equal(found(w.c.detectors({ viewer: ALICE }).detectors.find((x) => x.detector_id === d.detector_id), "the detector").default_switch, "off");
+  assert.equal(w.c.switchDetector(withFields(base, { on: true })).ok, true);
   assert.deepEqual(sw(ALICE), [{ project: "PROJ-2026-0001-a", on: true }]);
   assert.equal(w.count("money_detector_switches"), 2);
   /* a project the viewer cannot see is not listed */
-  w.c.switchDetector({ ...base, project: "PROJ-2026-0002-b", by: ADMIN_BOB });
+  w.c.switchDetector(withFields(base, { project: "PROJ-2026-0002-b", by: ADMIN_BOB }));
   assert.deepEqual(sw(ALICE).map((s) => s.project), ["PROJ-2026-0001-a"]);
   /* each detector answers its gate (none yet) */
-  assert.equal(w.c.detectors({ viewer: ALICE }).detectors[0].versions[0].gate, null);
+  assert.equal(w.c.detectors({ viewer: ALICE }).detectors[0]?.versions[0]?.gate, null);
 });
 
 test("R11: the ops map has one arm per act and read, reading the stamps the control plane sets", () => {
@@ -129,14 +142,14 @@ test("R11: the ops map has one arm per act and read, reading the stamps the cont
   assert.deepEqual(Object.keys(ops).sort(), ["moneyamountchecks", "moneycheckparam", "moneycheckparams", "moneydetectordefine",
     "moneydetectorgate", "moneydetectors", "moneydetectorsrun", "moneydetectorswitch", "moneyjunction", "moneynoticed"]);
   assert.equal(ops.moneydetectordefine().ok, true);
-  assert.equal(ops.moneyamountchecks().reason, "NO_CONTRACT");
+  assert.equal(reasonOf(ops.moneyamountchecks()), "NO_CONTRACT");
   assert.equal(ops.moneycheckparams().ok, true);
   assert.equal(ops.moneydetectors().ok, true);
-  assert.equal(ops.moneynoticed().reason, "NO_SUCH_PROJECT");
+  assert.equal(reasonOf(ops.moneynoticed()), "NO_SUCH_PROJECT");
   /* the body cannot set the viewer: a read takes it from the URL */
   const ops2 = moneyChecksOps(w.c, new URL("https://x/?project=PROJ-2026-0001-a"), { viewer: "admin" });
   w.project("PROJ-2026-0001-a", ["bob"]);
-  assert.equal(ops2.moneynoticed().reason, "NO_SUCH_PROJECT");
+  assert.equal(reasonOf(ops2.moneynoticed()), "NO_SUCH_PROJECT");
 });
 
 test("R11 (N618): op=moneydetectorsrun runs only for the machine (class:daemon) or an administrator; anyone else is refused NOT_AN_ADMIN and nothing runs", () => {
@@ -145,24 +158,24 @@ test("R11 (N618): op=moneydetectorsrun runs only for the machine (class:daemon) 
   w.entityAs("ENT-2026-0011", "institution");
   w.factAs("MNY-2026-f1", { to: "ENT-2026-0010", amount: "700" });
   w.factAs("MNY-2026-f2", { to: "ENT-2026-0011", amount: "100" });
-  w.switchOn(w.c.defineDetector(shareDetector()).detector_id);
+  w.switchOn(definedOf(w.c.defineDetector(shareDetector())).detector_id);
   const url = new URL("https://x/");
   const before = w.snapshot();
   for (const by of [ALICE, "member:carol", "class:probe", "class:shipped", "", null, undefined, "admin-ish"]) {
     const r = moneyChecksOps(w.c, url, { by, budgetMs: 10_000 }).moneydetectorsrun();
-    assert.equal(r.reason, "NOT_AN_ADMIN", String(by));
+    assert.equal(reasonOf(r), "NOT_AN_ADMIN", String(by));
     assert.equal(r.ok, false);
   }
-  assert.equal(moneyChecksOps(w.c, url, null).moneydetectorsrun().reason, "NOT_AN_ADMIN");
+  assert.equal(reasonOf(moneyChecksOps(w.c, url, null).moneydetectorsrun()), "NOT_AN_ADMIN");
   assert.deepEqual(w.snapshot(), before);
-  const machine = moneyChecksOps(w.c, url, { by: MACHINE, budgetMs: 10_000 }).moneydetectorsrun();
+  const machine = ranOf(moneyChecksOps(w.c, url, { by: MACHINE, budgetMs: 10_000 }).moneydetectorsrun());
   assert.equal(machine.ok, true);
   assert.equal(machine.written, 1);
-  const admin = moneyChecksOps(w.c, url, { by: ADMIN_BOB }).moneydetectorsrun();
+  const admin = ranOf(moneyChecksOps(w.c, url, { by: ADMIN_BOB }).moneydetectorsrun());
   assert.equal(admin.ok, true);
   assert.equal(admin.unchanged, 1);
   assert.equal(admin.budget_ms, 1000);
   /* the guard reads the author before the budget: a member's bad budget is still NOT_AN_ADMIN */
-  assert.equal(moneyChecksOps(w.c, url, { by: ALICE, budgetMs: 0 }).moneydetectorsrun().reason, "NOT_AN_ADMIN");
-  assert.equal(moneyChecksOps(w.c, url, { by: MACHINE, budgetMs: 0 }).moneydetectorsrun().reason, "NO_BUDGET");
+  assert.equal(reasonOf(moneyChecksOps(w.c, url, { by: ALICE, budgetMs: 0 }).moneydetectorsrun()), "NOT_AN_ADMIN");
+  assert.equal(reasonOf(moneyChecksOps(w.c, url, { by: MACHINE, budgetMs: 0 }).moneydetectorsrun()), "NO_BUDGET");
 });

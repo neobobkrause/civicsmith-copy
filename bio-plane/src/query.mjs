@@ -34,6 +34,330 @@
  *      untouched by this.
  */
 
+/** @import { ViewerGate, SqlValue } from "./membership/index.mjs" */
+/** @import { FrontMap, FrontValue, ParsedFrontmatter } from "./record-grammar/frontmatter.mjs" */
+
+/**
+ * The kind of value a field holds, which decides what a comparison on it means (R3).
+ * @typedef {"text" | "time" | "number" | "bool"} FieldType
+ */
+/**
+ * The name of one of `money`'s closed word lists a field's values are drawn from (R28).
+ * @typedef {"kinds" | "phases" | "stages" | "bases"} MoneyWordList
+ */
+/**
+ * One field of the language (R3, R4, R17, R25-R29): the column it filters on and how a value typed for it is read.
+ * @typedef {Object} FieldDef
+ * @property {string} col the plan's name for the field's column
+ * @property {FieldType} type
+ * @property {string} [fts] set on a free-text field: the text-index column a `field:value` matches in
+ * @property {boolean} [lower] the argument is lower-cased
+ * @property {boolean} [upper] the argument is upper-cased
+ * @property {boolean} [proj] a projection column, read through the caller's relation (R25)
+ * @property {boolean} [rel] held by its owner in a relation the caller names, and read only through it (R28, R29)
+ * @property {boolean} [day] a column holding local days, compared with a date as a day (R27)
+ * @property {MoneyWordList} [words] the closed words a value must be one of (R28)
+ * @property {string} [asOf] set on a cached column: what its value is a value of (R17)
+ * @property {string} [authority] on a cached column: what derives the current value
+ * @property {string} [why] on a cached column: why the column can be behind
+ */
+/**
+ * A cached column's note (R17), by column: the field, what the value is a value of, its authority and why.
+ * @typedef {Object} CachedField
+ * @property {string} field
+ * @property {string} asOf
+ * @property {string | undefined} authority
+ * @property {string | undefined} why
+ */
+/** A route a plan reaches a cached column by (R17). @typedef {"filter" | "facet" | "sort"} CachedRoute */
+/** The routes a plan reaches each cached column by, by column (R17). @typedef {Record<string, Set<CachedRoute>>} CachedRoutes */
+/**
+ * One published note on a cached column an answer consulted (R17).
+ * @typedef {Object} CachedNote
+ * @property {string} field
+ * @property {string} column
+ * @property {CachedRoute[]} via the routes that ran, in the order filter, facet, sort
+ * @property {string} as_of
+ * @property {string | undefined} authority
+ * @property {string} detail the sentence
+ */
+/**
+ * Which of a plan's routes the answer ran (R17): absent is true.
+ * @typedef {Object} CachedNotesOptions
+ * @property {boolean} [facets]
+ * @property {boolean} [ordered]
+ */
+
+/** A value this module binds to a statement's `?`. @typedef {string | number | null} BoundValue */
+/**
+ * A statement (`{sql, args}`): SQL text from the registries alone, and every value a member typed bound in `args`
+ * (R7); the gate's own bound values are `membership`'s.
+ * @typedef {Object} Statement
+ * @property {string} sql
+ * @property {Array<BoundValue | SqlValue>} args
+ */
+/** A parameterised SQL fragment a meaning sub-field owns (`pred`). @typedef {{sql: string, args: ReadonlyArray<BoundValue>}} Fragment */
+/** A SQL condition or set and its bound values. @typedef {{sql: string, args: ReadonlyArray<BoundValue | SqlValue>}} Clause */
+/**
+ * One filterable sub-field of a meaning arm (R5, R6).
+ * @typedef {Object} SubField
+ * @property {string} col the meaning table's column
+ * @property {"upper" | "lower"} [case] how the argument is normalised
+ * @property {ReadonlyArray<string>} [vocab] the bare words that find this sub-field
+ * @property {string} [selects] what the selector reads, where the row does not publish it verbatim
+ * @property {boolean} [fts] a full-text sub-field (`passage:`)
+ * @property {(cmp: string, v: string | null) => Fragment | null} [pred] its own predicate, or null to compare the column
+ */
+/**
+ * The one more table a meaning row reaches for columns its own table does not hold.
+ * @typedef {Object} RowJoin
+ * @property {string} table
+ * @property {string} alias
+ * @property {string} on
+ * @property {ReadonlyArray<string>} cols
+ */
+/**
+ * A meaning arm's row descriptor (PL-9): the grain a `rows=<arm>` answer is cut to.
+ * @typedef {Object} RowShape
+ * @property {ReadonlyArray<string>} row the columns projected, in order
+ * @property {RowJoin} [rowJoin]
+ * @property {Readonly<Record<string, string>>} [rowDerived] the columns the store fills after this compiler, with what each says
+ * @property {Readonly<Record<string, string>>} [rowLabel] stored columns projected through an expression
+ * @property {Readonly<Record<string, string>>} [rowComputed] computed columns, by name
+ * @property {ReadonlyArray<string>} identity what makes two rows distinct
+ * @property {ReadonlyArray<string>} refs the columns that name another bundle
+ * @property {string} rowGrain the grain in words
+ */
+/**
+ * A meaning arm's selector side (R5, R6): the table it reads, the key naming the bundle, and its sub-fields.
+ * @typedef {Object} ArmSelector
+ * @property {string} table
+ * @property {string} key
+ * @property {string} bare the sub-field an unqualified value falls to
+ * @property {string} grain what the arm selects, in words
+ * @property {"meaning" | "content"} level
+ * @property {Readonly<Record<string, Readonly<SubField>>>} sub
+ * @property {string} [ftsTable] the text index of a full-text arm
+ * @property {number} [ftsColumn] the indexed column's position in it
+ */
+/** One meaning arm (`MEANING`). @typedef {ArmSelector & RowShape} MeaningArm */
+/** A full-text meaning arm (`passage:`), its text index named. @typedef {MeaningArm & {ftsTable: string, ftsColumn: number}} TextArm */
+/** A caller's list of values of any kind. @typedef {ReadonlyArray<unknown>} AnyList */
+/**
+ * A sub-field as `meaningVocabulary` publishes it (R18).
+ * @typedef {Object} SubFieldVocabulary
+ * @property {string} column
+ * @property {ReadonlyArray<string>} values
+ * @property {string} [selects]
+ */
+/**
+ * One arm's vocabulary as `meaningVocabulary` publishes it (R18).
+ * @typedef {Object} ArmVocabulary
+ * @property {string} table
+ * @property {string} key
+ * @property {string} grain
+ * @property {string} bare
+ * @property {Record<string, SubFieldVocabulary>} fields
+ * @property {Record<string, string>} words each bare word one sub-field claims, to that sub-field
+ * @property {string[]} ambiguous the bare words more than one sub-field claims
+ * @property {"meaning" | "content"} level
+ * @property {{grain: string, identity: ReadonlyArray<string>, columns: string[], refs: ReadonlyArray<string>}} rows
+ */
+
+/**
+ * A file of a bundle, as `textOf` reads it: its text in `text`, or else in `content`; any other value is no text.
+ * @typedef {Object} BundleFile
+ * @property {string} path
+ * @property {unknown} [text]
+ * @property {unknown} [content]
+ */
+/**
+ * What the text index holds for a bundle (R19), each cut at 128 KiB.
+ * @typedef {Object} TextColumns
+ * @property {string} title
+ * @property {string} body
+ * @property {string} meta
+ * @property {string} locator
+ * @property {string} authority
+ * @bound each: at most 131,072 characters
+ */
+
+/** A comparison a member writes before a value. @typedef {">=" | "<=" | ">" | "<"} Lead */
+/** A comparison a field leaf makes. @typedef {"=" | Lead | "present"} Cmp */
+/** A bound of a range. @typedef {string | number} Bound */
+/**
+ * A free-text atom: a word, phrase or prefix, column-scoped or not; a `NEAR` group carries its terms and distance.
+ * @typedef {Object} TextAtom
+ * @property {"text"} op
+ * @property {string | null} column
+ * @property {string} value
+ * @property {boolean} prefix
+ * @property {boolean} [bare] typed as a bare word, phrase, prefix or `NEAR` group, not `text:` (R31)
+ * @property {TextAtom[]} [near]
+ * @property {number} [dist]
+ * @property {undefined} [field] absent: a meaning leaf's
+ * @property {undefined} [kids] absent: a conjunction's or disjunction's
+ */
+/* Each node below states as absent (`?: undefined`) the members another node's kind holds that a reader of the tree
+   asks of any node: `field` (a meaning leaf's) and `kids` (a conjunction's or disjunction's). */
+/** A field leaf on one column. @typedef {{op: "meta", col: string, cmp: Cmp, value: Bound | null, json?: undefined, field?: undefined, kids?: undefined}} ColumnLeaf */
+/** A frontmatter leaf (`fm:`). @typedef {{op: "meta", json: string, cmp: "present" | "=", value: string | null, col?: undefined, field?: undefined, kids?: undefined}} JsonLeaf */
+/** Both bounds of a range on one column. @typedef {{op: "meta", col: string, cmp: "span", ops: [string, string], value: [Bound, Bound], json?: undefined, field?: undefined, kids?: undefined}} SpanLeaf */
+/**
+ * A meaning-arm leaf (R5, R6): the arm, the sub-field and its column, the comparison and the value; a `passage:` match
+ * carries its text-index expression.
+ * @typedef {Object} MeaningLeaf
+ * @property {"meaning"} op
+ * @property {string} arm
+ * @property {string} [field]
+ * @property {string | null} col
+ * @property {string} cmp
+ * @property {string | null} value
+ * @property {string} [fts]
+ * @property {undefined} [kids] absent: a conjunction's or disjunction's
+ */
+/** @typedef {{op: "not", kid: QueryNode, field?: undefined, kids?: undefined}} NotNode */
+/** @typedef {{op: "and" | "or", kids: QueryNode[], explicit?: boolean, field?: undefined}} JoinNode */
+/** A node of the parsed query (`plan.ast`). @typedef {TextAtom | ColumnLeaf | JsonLeaf | SpanLeaf | MeaningLeaf | NotNode | JoinNode} QueryNode */
+
+/** @typedef {{value: string, quoted: boolean}} NearTerm */
+/**
+ * A `NEAR(...)` group read (R24): its kept terms and distance, the distance as typed when it was clamped, and why it
+ * cannot be a proximity, if it cannot.
+ * @typedef {Object} NearGroup
+ * @property {NearTerm[]} terms
+ * @property {number} n
+ * @property {number | null} clamped
+ * @property {string | null} why
+ * @property {string} source
+ * @bound n: whole number, 0 to 100, 10 when absent
+ */
+/** @typedef {{k: "(" | ")" | "and" | "or" | "not"}} MarkToken */
+/** @typedef {{k: "term", value: string, quoted: boolean}} TermToken */
+/** @typedef {{k: "sel", field: string, value: string, quoted: boolean, near?: undefined}} SelToken */
+/** @typedef {{k: "near", field: string | null, near: NearGroup, value?: undefined, quoted?: undefined}} NearToken */
+/** @typedef {MarkToken | TermToken | SelToken | NearToken} Token */
+
+/** The relation the projection is read through (R25). @typedef {{table: string, key: string}} Relation */
+/** A set of text-index keys, and whether it is a compound SELECT. @typedef {{sql: string, args: ReadonlyArray<BoundValue | SqlValue>, compound?: boolean}} SetPart */
+/** @typedef {{sql: string, args: ReadonlyArray<BoundValue | SqlValue>, compound: boolean}} SetChain */
+/** The relation a field is read through (R26). @typedef {{table: string, key: string, col: string}} FieldRelation */
+/** A meaning arm a query compiled. @typedef {{arm: string, field: string, column: string}} ArmUse */
+/** @typedef {{field: string, dir: "ASC" | "DESC"}} PlanSort */
+/**
+ * What a compilation gathers as it parses.
+ * @typedef {Object} Ctx
+ * @property {string[]} warnings
+ * @property {string[]} drops
+ * @property {TextAtom[]} textAtoms
+ * @property {PlanSort | null} sort
+ * @property {ArmUse[]} meaningArms
+ * @property {string[]} passageTerms
+ * @property {string | null} zone
+ * @property {Map<string, FieldRelation>} frs
+ */
+
+/**
+ * `compile`'s query (R1-R35). Every member may be absent; a value of the wrong kind reads as absent or is clamped.
+ * @typedef {Object} CompileArgs
+ * @property {unknown} [q] the query string; absent is ""
+ * @property {unknown} [viewer] the viewer the gate is compiled for (`membership` R43)
+ * @property {string | null | undefined} [sort] a key of `SORTABLE`, outranking a `sort:` token
+ * @property {string | null | undefined} [dir] `d…` is descending
+ * @property {unknown} [limit]
+ * @property {unknown} [offset]
+ * @property {string[] | null | undefined} [ids] a selection's bundle ids, intersected with the query
+ * @property {string[] | null | undefined} [facets] field names; absent or empty is `DEFAULT_FACETS`
+ * @property {unknown} [implicitOp] `"or"` joins bare words by OR; anything else by AND
+ * @property {unknown} [snippetChars] the snippet's length in tokens
+ * @property {unknown} [rows] a meaning arm, for the meaning-grain shape
+ * @property {unknown} [rowLimit]
+ * @property {unknown} [rowOffset]
+ * @property {unknown} [zone] the time zone a date on a time field is a local day in (R27)
+ * @bound limit: whole number, 1 to 500, 50 when absent or not a number
+ * @bound offset: whole number, 0 or more
+ * @bound ids: the `ids` and `snapshot` statements answer at most 50,000 ids
+ * @bound rowLimit: whole number, 1 to 1,000, 200 when absent or not a number
+ * @bound rowOffset: whole number, 0 or more
+ * @bound snippetChars: whole number, 4 to 64, 12 when absent or not a number
+ * @bound q: a `NEAR` distance is a whole number, 0 to 100, 10 when absent
+ */
+/**
+ * The meaning-grain shape's own plan (D-222 option C).
+ * @typedef {Object} MeaningPlan
+ * @property {string} arm
+ * @property {string} table
+ * @property {"meaning" | "content"} level
+ * @property {string} grain
+ * @property {ReadonlyArray<string>} identity
+ * @property {number} limit as applied
+ * @property {number} offset as applied
+ * @property {boolean} matched whether the rows are those matching a `passage:` term
+ * @property {boolean} fts whether the arm is a full-text one
+ * @bound limit: whole number, 1 to 1,000
+ * @bound offset: whole number, 0 or more
+ */
+/** `statements.meaning`'s projection: `rows` (the default), `count`, `levels` or `axis`. @typedef {{mode?: string}} MeaningOptions */
+/**
+ * Every statement shape of a plan, each built when called.
+ * @typedef {Object} Statements
+ * @property {() => Statement} page
+ * @property {() => Statement} count
+ * @property {() => Statement} ids
+ * @property {() => Statement} snapshot
+ * @property {() => Statement[]} facets
+ * @property {() => Statement | null} facetScan null when no facet is counted
+ * @property {(options?: MeaningOptions) => Statement | null} meaning null when the plan asked for no rows
+ */
+/**
+ * `compile`'s answer, a plan.
+ * @typedef {Object} Plan
+ * @property {QueryNode | null} ast
+ * @property {string[]} warnings
+ * @property {string[]} drops the warnings that dropped a term (R30)
+ * @property {"DENY" | "member" | "participant"} gate the gate's scope (`membership` R43)
+ * @property {string | null} viewer the viewer as the gate read it
+ * @property {PlanSort} sort
+ * @property {number} limit as applied
+ * @property {number} offset as applied
+ * @property {string | null} match the relevance expression, null with no positive text term
+ * @property {string[]} terms
+ * @property {boolean} widenable
+ * @property {ArmUse[]} meaningArms
+ * @property {MeaningPlan | null} meaning
+ * @property {string[]} facetFields
+ * @property {string[]} facetCols
+ * @property {CachedRoutes} cached
+ * @property {boolean} restricted
+ * @property {Statements} statements
+ * @bound limit: whole number, 1 to 500
+ * @bound offset: whole number, 0 or more
+ */
+/** The form a standing question keeps (R30). @typedef {{v: 1, q: string, implicitOp: "and" | "or", sort: string | null, dir: "asc" | "desc" | null}} SavedQueryForm */
+/**
+ * `savedForm`'s answer (R30): the form, or a refusal naming why, with the warnings that dropped a term; the other
+ * outcome's members are absent.
+ * @typedef {{ok: true, form: SavedQueryForm, reason?: undefined, detail?: undefined, warnings?: undefined}
+ *   | {ok: false, reason: "SAVED_QUERY_EMPTY" | "SAVED_QUERY_DROPS" | "SAVED_QUERY_SELECTION", detail: string, warnings: string[],
+ *      form?: undefined}} SavedForm
+ */
+
+/**
+ * A value the code already holds to be present, handed back as it is; an absent one is read as the language reads a
+ * member of `undefined`.
+ * @template T
+ * @param {T | undefined} v
+ * @param {string} member the member the code goes on to read
+ * @returns {T}
+ */
+function defined(v, member) {
+  if (v === undefined) throw new TypeError(`Cannot read properties of undefined (reading '${member}')`);
+  return v;
+}
+
+/** `Array.isArray`, stating what it holds of the values: nothing. @param {unknown} v @returns {v is AnyList} */
+const isList = (v) => Array.isArray(v);
+
 /* The field registry: the whole vocabulary of the language in one place.
  *
  *   col   the projected column the field filters on
@@ -49,6 +373,7 @@
  *         which it holds in a relation of its own beside `bundles` (N106): read
  *         through the relation the caller names (R25), never off `bundles` there.
  */
+/** @type {Readonly<Record<string, Readonly<FieldDef>>>} */
 export const FIELDS = {
   id:             { col: "bundle_id",       type: "text" },
   type:           { col: "object_type",     type: "text", lower: true },
@@ -212,60 +537,75 @@ export const FIELDS = {
  * fourth is written; this is the inversion.
  * ------------------------------------------------------------------------- */
 
-/** column -> { field, asOf, authority, why }, derived from FIELDS and never listed. */
+/** column -> { field, asOf, authority, why }, derived from FIELDS and never listed.
+ *  @type {Readonly<Record<string, Readonly<CachedField>>>} */
 export const CACHED_FIELDS = Object.fromEntries(
-  Object.entries(FIELDS).filter(([, f]) => f.asOf)
-    .map(([name, f]) => [f.col, { field: name, asOf: f.asOf, authority: f.authority, why: f.why }]));
+  Object.entries(FIELDS).flatMap(/** @returns {Array<[string, CachedField]>} */ ([name, f]) => f.asOf
+    ? [[f.col, { field: name, asOf: f.asOf, authority: f.authority, why: f.why }]] : []));
 
 /* Every `meta` leaf's column, wherever it sits in the tree — under NOT, inside a
    range's two halves, at any depth. A meaning arm carries no cached column (its
    sub-fields are live meaning-table columns), so it contributes nothing here,
    and saying that is what keeps a later reader from assuming it was missed. */
+/** @param {QueryNode | null | undefined} node @param {Set<string>} [into] @returns {Set<string>} */
 function metaColumnsOf(node, into = new Set()) {
   if (!node || typeof node !== "object") return into;
   if (node.op === "meta" && node.col) into.add(node.col);
-  if (node.kid) metaColumnsOf(node.kid, into);
-  if (Array.isArray(node.kids)) for (const k of node.kids) metaColumnsOf(k, into);
+  if ("kid" in node && node.kid) metaColumnsOf(node.kid, into);
+  if (node.kids !== undefined && Array.isArray(node.kids)) for (const k of node.kids) metaColumnsOf(k, into);
   return into;
 }
 
 /** The three routes a compiled plan reached a cached column by. Route membership
  *  is a fact about the PLAN; whether the facets and the page actually RAN is a
  *  fact about the call, which is why `cachedNotes` takes it as an argument
- *  instead of this guessing. */
+ *  instead of this guessing.
+ *  @param {QueryNode | null} ast @param {ReadonlyArray<string>} facetList @param {string | null} sortField
+ *  @returns {CachedRoutes} */
 function cachedRoutes(ast, facetList, sortField) {
   const cols = metaColumnsOf(ast);
+  /** @type {CachedRoutes} */
   const routes = {};
+  /** @param {string | undefined} col @param {CachedRoute} route */
   const mark = (col, route) => {
-    if (!(col in CACHED_FIELDS)) return;
+    if (col === undefined || !(col in CACHED_FIELDS)) return;
     (routes[col] ||= new Set()).add(route);
   };
   for (const c of cols) mark(c, "filter");
   for (const f of facetList) mark(FIELDS[f]?.col, "facet");
-  if (sortField && sortField in FIELDS) mark(FIELDS[sortField].col, "sort");
+  if (sortField && sortField in FIELDS) mark(defined(FIELDS[sortField], "col").col, "sort");
   return routes;
 }
+
+/** The order the routes are published in. @type {ReadonlyArray<CachedRoute>} */
+const ROUTE_ORDER = ["filter", "facet", "sort"];
 
 /** The published block. One entry per cached column this answer actually
  *  consulted, in `FIELDS` order so two identical queries answer identically.
  *  EMPTY IS A STATEMENT AND IS PUBLISHED AS ONE: `[]` says this answer consulted
- *  no cached column, which is a different fact from a column being fresh. */
+ *  no cached column, which is a different fact from a column being fresh.
+ *  @param {Readonly<Record<string, ReadonlySet<CachedRoute>>>} routes a plan's `cached`
+ *  @param {CachedNotesOptions} [options]
+ *  @returns {CachedNote[]} */
 export function cachedNotes(routes, { facets = true, ordered = true } = {}) {
   const order = Object.values(FIELDS).map((f) => f.col);
   return Object.entries(routes)
     .map(([col, set]) => {
-      const via = ["filter", "facet", "sort"].filter((r) =>
+      const via = ROUTE_ORDER.filter((r) =>
         set.has(r) && (r !== "facet" || facets) && (r !== "sort" || ordered));
       return { col, via };
     })
     .filter((e) => e.via.length)
     .sort((a, b) => order.indexOf(a.col) - order.indexOf(b.col))
-    .map(({ col, via }) => ({
-      field: CACHED_FIELDS[col].field, column: col, via,
-      as_of: CACHED_FIELDS[col].asOf,
-      authority: CACHED_FIELDS[col].authority,
-      detail: localize("query-language.query.field_this_is_the_value", "{field}: this is the value computed at {asOf}, not at this query — {why}. {authority} derives the current answer and reads no column; this {via} {v1} a projection and not the authority.", { field: String(CACHED_FIELDS[col].field), asOf: String(CACHED_FIELDS[col].asOf), why: String(CACHED_FIELDS[col].why), authority: String(CACHED_FIELDS[col].authority), via: String(via.join(" and ")), v1: String(via.length > 1 ? "are" : "is") }),
-    }));
+    .map(({ col, via }) => {
+      const cf = defined(CACHED_FIELDS[col], "field");
+      return {
+        field: cf.field, column: col, via,
+        as_of: cf.asOf,
+        authority: cf.authority,
+        detail: localize("query-language.query.field_this_is_the_value", "{field}: this is the value computed at {asOf}, not at this query — {why}. {authority} derives the current answer and reads no column; this {via} {v1} a projection and not the authority.", { field: String(cf.field), asOf: String(cf.asOf), why: String(cf.why), authority: String(cf.authority), via: String(via.join(" and ")), v1: String(via.length > 1 ? "are" : "is") }),
+      };
+    });
 }
 
 /* ---------------------------------------------------------------------------
@@ -349,6 +689,7 @@ export function cachedNotes(routes, { facets = true, ordered = true } = {}) {
    "FLAGGED for a member to confirm" and nothing could enumerate the flagged
    set. Two names over one table rather than two tables, because the reverse
    index is one fact and D-21 forbids a second place to state it. */
+/** @type {Readonly<Record<string, Readonly<SubField>>>} */
 const RESOLUTION_SUB = {
   grade:  { col: "grade",     case: "upper", vocab: [] },
   entity: { col: "entity_id", vocab: [] },
@@ -399,6 +740,7 @@ const RESOLUTION_SUB = {
  * caller that genuinely wants only the hunch legs can take them and still knows
  * what it did not take.
  * ------------------------------------------------------------------------- */
+/** @type {Readonly<RowShape>} */
 const RESOLUTION_ROW = {
   row: ["capture_sha", "ref", "entity_id", "grade", "method", "basis",
         "established", "raised_from", "resolved_by", "at"],
@@ -422,6 +764,7 @@ const RESOLUTION_ROW = {
    the live table would report a passage as UNCITED while a recorded version of a
    basis rests on it — the answer overclaiming what is unused, which is the
    direction that makes a member delete something a finding needs. */
+/** @param {string} alias @returns {string} */
 const citedExists = (alias) =>
   `(EXISTS (SELECT 1 FROM inquiry_basis ib WHERE ib.content_id = ${alias}.content_id)`
   + ` OR EXISTS (SELECT 1 FROM inquiry_basis_version_legs vl WHERE vl.content_id = ${alias}.content_id))`;
@@ -433,18 +776,22 @@ const citedExists = (alias) =>
    such a row (IC-131), exported so a suite and a surface read ONE spelling.
    DECLARED ABOVE `MEANING` because `chain_last` below interpolates both while the
    registry is being built, and a `const` below it would be in its dead zone. */
-const CONTENT_CITED_AS_BYTES = contentCitedAs({ kind: "image" });
+const CONTENT_CITED_AS_BYTES = String(contentCitedAs({ kind: "image" }));
+/** @type {"does-not-apply"} */
 export const CHAIN_DOES_NOT_APPLY = "does-not-apply";
 /* REC-127 / IC-138: the SAME WORD on the cap axis, bound to the chain's constant
    rather than typed a second time — a bytes row's cap is null for the reason its
    chain is (nothing was transcribed, so no derivation step caps anything), and a
    member reading both columns of one row must read one word for one fact. */
+/** @type {"does-not-apply"} */
 export const CAP_DOES_NOT_APPLY = CHAIN_DOES_NOT_APPLY;
 /* The step kinds that are a MACHINE READING of the text (an engine read it): the ones
    `content:chain` widens to `mixed` (content R14, DEC-4). `text-chain` states the list
    (its R91) and this module re-exports it and never lists it (N104, K143). */
 export { MACHINE_READ_KINDS };
 
+/** The meaning arms (R5, R6, R15, R18), by name; `passage` the full-text one.
+ *  @type {Readonly<Record<string, Readonly<MeaningArm>> & {passage: Readonly<TextArm>}>} */
 export const MEANING = {
   /* The basis of an inquiry, one row per LEG. D-223's table.
      EVERY VOCABULARY HERE IS IMPORTED FROM `record-grammar`, never listed. The
@@ -636,7 +983,7 @@ export const MEANING = {
          transcription the record has since replaced", which is a debt question
          of exactly `leg:hunch`'s kind and was unaskable before this arm. */
       stale:  { col: "stale", vocab: ["stale", "current"],
-                pred: (cmp, v) => (v === "stale" || v === "current")
+                pred: /** @param {string} cmp @param {string | null} v @returns {Fragment | null} */ (cmp, v) => (v === "stale" || v === "current")
                   ? { sql: `stale = ?`, args: [v === "stale" ? 1 : 0] } : null },
       /* DEC-24 rule 3 / Bob's 5.7 — WHO marked the passage citable, as a CLASS.
          The column holds a member id, the literal `plane`, or a machine
@@ -649,7 +996,7 @@ export const MEANING = {
          THE TWO LITERALS ARE IMPORTED, never typed: `store.mjs`'s own ratio
          reads `minted_by LIKE 'class:%'` off the same constant. */
       minted: { col: "minted_by", vocab: ["member", "plane", "machine"],
-                pred: (cmp, v) => {
+                pred: /** @param {string} cmp @param {string | null} v @returns {Fragment | null} */ (cmp, v) => {
                   if (v === "plane") return { sql: `minted_by = ?`, args: [CONTENT_MINTED_BY_PLANE] };
                   if (v === "machine") return { sql: `minted_by LIKE ?`, args: [`${MACHINE_CLASS_PREFIX}%`] };
                   /* A MEMBER IS WHAT IS LEFT, and it is spelled as the negation
@@ -688,7 +1035,7 @@ export const MEANING = {
          ARGUMENT. A comparison (`cap<=B`) is untouched: a bytes row's NULL
          already compared to nothing, and it still does. */
       cap:    { col: "derivation_cap", case: "upper", vocab: [],
-                pred: (cmp, v) => v === "UNDETERMINED"
+                pred: /** @param {string} cmp @param {string | null} v @returns {Fragment | null} */ (cmp, v) => v === "UNDETERMINED"
                     ? { sql: `derivation_cap IS NULL AND cited_as <> ?`, args: [CONTENT_CITED_AS_BYTES] }
                   : v === CAP_DOES_NOT_APPLY.toUpperCase() ? { sql: `cited_as = ?`, args: [CONTENT_CITED_AS_BYTES] }
                   : null },
@@ -738,11 +1085,11 @@ export const MEANING = {
          travels as an argument, like every value here. */
       chain:  { col: "chain_kind", case: "lower", vocab: [...Object.keys(STEP_KINDS), CHAIN_KIND_MIXED],
                 selects: localize("query-language.query.how_the_unit_was_read", "how the unit was read (`chain_last` on the row). A machine reading ({MACHINE_READ_KINDS}) also selects the units read in more than one way (`{CHAIN_KIND_MIXED}`), which contain machine-read text", { MACHINE_READ_KINDS: String(MACHINE_READ_KINDS.join(", ")), CHAIN_KIND_MIXED: String(CHAIN_KIND_MIXED) }),
-                pred: (cmp, v) => v === "undetermined"
+                pred: /** @param {string} cmp @param {string | null} v @returns {Fragment | null} */ (cmp, v) => v === "undetermined"
                     ? { sql: `chain IS NULL AND cited_as <> ?`, args: [CONTENT_CITED_AS_BYTES] }
                   : v === CHAIN_DOES_NOT_APPLY ? { sql: `cited_as = ?`, args: [CONTENT_CITED_AS_BYTES] }
                   : cmp === "present" ? { sql: `chain_kind IS NOT NULL`, args: [] }
-                  : cmp === "=" && MACHINE_READ_KINDS.includes(v)
+                  : cmp === "=" && v !== null && MACHINE_READ_KINDS.includes(v)
                     ? { sql: `chain_kind IN (?, ?)`, args: [v, CHAIN_KIND_MIXED] }
                   : null },
       /* DEC-24 — THE MACHINE DOES THE LOOKING, THE MEMBER DOES THE CONCLUDING.
@@ -756,7 +1103,7 @@ export const MEANING = {
          does, and counting only the live table would report a passage as
          uncited while a recorded version of a basis rests on it. */
       cited:  { col: "content_id", vocab: ["cited", "uncited"],
-                pred: (cmp, v) => (v === "cited" || v === "uncited")
+                pred: /** @param {string} cmp @param {string | null} v @returns {Fragment | null} */ (cmp, v) => (v === "cited" || v === "uncited")
                   ? { sql: `${v === "uncited" ? "NOT " : ""}${citedExists("content")}`, args: [] } : null },
     },
     /* PL-9's grain for this table. `chain` is NOT in this list and that is a
@@ -933,12 +1280,15 @@ export const MEANING = {
    change that introduces a collision must not brick the plane at import.
    `ambiguousBareWords()` publishes the set instead, so a NEW collision fails a
    suite rather than arriving as a surprise in front of a member. */
-const BARE_INDEX = new Map();
+/** @type {Map<string, Map<string, string[]>>} */
+const BARE_INDEX = new Map([]);
+/** @param {string} arm @returns {Map<string, string[]>} each bare word, to the sub-fields that claim it */
 function bareIndex(arm) {
-  let idx = BARE_INDEX.get(arm);
-  if (idx) return idx;
-  idx = new Map();
-  for (const [subName, sub] of Object.entries(MEANING[arm].sub))
+  const had = BARE_INDEX.get(arm);
+  if (had) return had;
+  /** @type {Map<string, string[]>} */
+  const idx = new Map([]);
+  for (const [subName, sub] of Object.entries(defined(MEANING[arm], "sub").sub))
     for (const word of (sub.vocab || [])) {
       const w = String(word).toLowerCase();
       idx.set(w, [...(idx.get(w) || []), subName]);
@@ -946,14 +1296,18 @@ function bareIndex(arm) {
   BARE_INDEX.set(arm, idx);
   return idx;
 }
-/* Every bare word claimed by more than one sub-field, per arm. */
+/** One arm's bare words claimed by more than one sub-field, sorted. @param {string} arm @returns {string[]} */
+const ambiguousOf = (arm) => [...bareIndex(arm)].filter(([, subs]) => subs.length > 1).map(([w]) => w).sort();
+/** Every bare word claimed by more than one sub-field, per arm.
+ *  @returns {Record<string, string[]>} */
 export function ambiguousBareWords() {
-  return Object.fromEntries(Object.keys(MEANING).map((arm) =>
-    [arm, [...bareIndex(arm)].filter(([, subs]) => subs.length > 1).map(([w]) => w).sort()]));
+  return Object.fromEntries(Object.keys(MEANING).map(/** @returns {[string, string[]]} */ (arm) =>
+    [arm, ambiguousOf(arm)]));
 }
-/* Every arm's vocabulary, derived, for the surface and for the suite. */
+/** Every arm's vocabulary, derived, for the surface and for the suite.
+ *  @returns {Record<string, ArmVocabulary>} */
 export function meaningVocabulary() {
-  return Object.fromEntries(Object.entries(MEANING).map(([arm, m]) => [arm, {
+  return Object.fromEntries(Object.entries(MEANING).map(/** @returns {[string, ArmVocabulary]} */ ([arm, m]) => [arm, {
     table: m.table, key: m.key, grain: m.grain, bare: m.bare,
     /* REC-114: `selects` when a sub-field HAS one, and absent when it does not
        — an empty string on every other field would be eleven statements that a
@@ -961,11 +1315,21 @@ export function meaningVocabulary() {
        filter. It is published because the fact it carries (this selector reads
        a column the row no longer publishes verbatim) is one a member cannot
        recover from the vocabulary any other way. */
-    fields: Object.fromEntries(Object.entries(m.sub).map(([n, s]) => [n, {
-      column: s.col, values: s.vocab || [],
-      ...(s.selects ? { selects: s.selects } : {}) }])),
-    words: Object.fromEntries([...bareIndex(arm)].filter(([, subs]) => subs.length === 1).map(([w, subs]) => [w, subs[0]])),
-    ambiguous: ambiguousBareWords()[arm],
+    fields: Object.fromEntries(Object.entries(m.sub).map(/** @returns {[string, SubFieldVocabulary]} */ ([n, s]) => {
+      if (s.selects) {
+        /** @type {SubFieldVocabulary} */
+        const said = { column: s.col, values: s.vocab || [], selects: s.selects };
+        return [n, said];
+      }
+      /** @type {SubFieldVocabulary} */
+      const plain = { column: s.col, values: s.vocab || [] };
+      return [n, plain];
+    })),
+    words: Object.fromEntries([...bareIndex(arm)].flatMap(/** @returns {Array<[string, string]>} */ ([w, subs]) => {
+      const only = subs[0];
+      return subs.length === 1 && only !== undefined ? [[w, only]] : [];
+    })),
+    ambiguous: ambiguousOf(arm),
     /* PL-9: the MEANING-GRAIN half of the same arm, published beside the
        bundle-grain half so a caller can see that one selector name answers at
        two grains and which is which. `grain` above is what `leg:hunch` selects;
@@ -992,6 +1356,7 @@ export function meaningVocabulary() {
    `op=searchfields` and the rows themselves cannot disagree about what a row
    holds — a hand-maintained second list is precisely how `columns` came to be
    missing `target_present` for five weeks. */
+/** @param {Readonly<MeaningArm>} m @returns {string[]} */
 function rowColumns(m) {
   return [...m.row,
           ...(m.rowJoin ? m.rowJoin.cols : []),
@@ -1048,14 +1413,16 @@ import { isCalendarDate, dayRange } from "./civil-time/index.mjs";
 import { localize } from "./setup-words/index.mjs";
 export { viewerPredicate, GATE_MARK };
 
+/** The text index's columns, in table order. @type {ReadonlyArray<string>} */
 export const FTS_COLUMNS = ["title", "body", "meta", "locator", "authority"];
 
 /* Sorting is offered on every projected field plus relevance. Naming them
    explicitly is what stops a caller putting arbitrary SQL in an ORDER BY.
    A field a bundle can hold many values of (`rel`, R28) is not a sort key: one
    order per bundle would rest on an arbitrary pick among its values. */
+/** Each sort key to the column it orders by; `relevance` to none. @type {Readonly<Record<string, string | null>>} */
 export const SORTABLE = { relevance: null, ...Object.fromEntries(
-  Object.entries(FIELDS).filter(([, f]) => !f.rel).map(([k, f]) => [k, f.col])) };
+  Object.entries(FIELDS).filter(([, f]) => !f.rel).map(/** @returns {[string, string]} */ ([k, f]) => [k, f.col])) };
 
 /* Facets the sidebar counts unless the caller names others. Every one is an
    indexed enumeration, which is why the count is an aggregate the measurements
@@ -1064,6 +1431,7 @@ export const SORTABLE = { relevance: null, ...Object.fromEntries(
    counted one "strength" would be composing them for the reader before they
    asked. A non-inquiry row projects neither column, and a facet arm already
    skips NULLs, so the two arms cost nothing on a corpus with no inquiries. */
+/** @type {ReadonlyArray<string>} */
 export const DEFAULT_FACETS = ["type", "state", "criticality", "schema", "status",
                                "capture", "connection"];
 
@@ -1086,6 +1454,7 @@ export const DEFAULT_FACETS = ["type", "state", "criticality", "schema", "status
    `#frontierContent` was over it at its default cap until D-390 chunked it. This read
    joins instead, so its cost is rows and not bound variables, and raising this
    number cannot walk into that ceiling. */
+/** @type {number} */
 export const MEANING_AXIS_CAP = 500;
 
 /* ---- S-10 step 2: the text surface ----
@@ -1120,25 +1489,37 @@ const TEXT_CAP = 128 * 1024;   // per column, so one large bundle cannot make a 
    it cuts from (a unit, or a record indexed before this rule), so a literal "[placed nowhere]" or "[object Object]" in a
    record is plain text and never read as a match. A text that does hold either character is cut with no marker at all
    (and the characters removed), never with one a reader could mistake. */
+/** @type {string} */
 export const MARK_OPEN = "\u0001";
+/** @type {string} */
 export const MARK_CLOSE = "\u0002";
+/** @param {string} table @param {number} col @param {string} textSql @returns {string} */
 const markedSnippet = (table, col, textSql) =>
   `CASE WHEN instr(${textSql}, char(1)) + instr(${textSql}, char(2)) > 0`
   + ` THEN replace(replace(snippet(${table}, ${col}, '', '', '\u2026', ?), char(1), ''), char(2), '')`
   + ` ELSE snippet(${table}, ${col}, char(1), char(2), '\u2026', ?) END`;
 const CONTROL_MARKS = /[\u0001\u0002]/g;
 
+/** What the text index holds for a bundle (R19, R35). Never throws on a file's text.
+ *  @param {unknown} bundleId
+ *  @param {ReadonlyArray<BundleFile> | null | undefined} files
+ *  @returns {TextColumns} */
 export function textOf(bundleId, files) {
   const list = (files || []).map((f) => ({ path: f.path, text: typeof f.text === "string" ? f.text : (typeof f.content === "string" ? f.content : null) }));
   const md = list.find((f) => f.path === "bundle.md");
-  let fm = null, prose = "";
+  /** @type {FrontMap | null} */
+  let fm = null;
+  let prose = "";
   if (md && md.text !== null) {
+    /** @type {ParsedFrontmatter | null} */
     let p = null;
     try { p = parseFrontmatter(md.text); } catch { p = null; }
     fm = p?.data ?? null;
     prose = typeof p?.body === "string" ? p.body : md.text;
   }
+  /** @type {string[]} */
   const bits = [];
+  /** @param {FrontValue | undefined} v */
   const walk = (v) => {
     if (v === null || v === undefined) return;
     if (Array.isArray(v)) { for (const x of v) walk(x); return; }
@@ -1149,7 +1530,9 @@ export function textOf(bundleId, files) {
   const others = list
     .filter((f) => f.path !== "bundle.md" && f.text !== null && TEXT_PATHS.test(f.path))
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  /** @param {string} s */
   const cap = (s) => String(s ?? "").replace(CONTROL_MARKS, "").slice(0, TEXT_CAP);
+  /** @param {string} block @param {string} key */
   const nested = (block, key) => {
     const b = fm && typeof fm === "object" ? fm[block] : null;
     return b && typeof b === "object" && !Array.isArray(b) && b[key] != null ? String(b[key]) : "";
@@ -1169,12 +1552,16 @@ export function textOf(bundleId, files) {
  * Tokenizer
  * ------------------------------------------------------------------------- */
 
+/** @type {Readonly<Record<string, "and" | "or" | "not">>} */
 const OPERATORS = { AND: "and", OR: "or", NOT: "not" };
 
+/** @param {unknown} input @returns {Token[]} */
 function tokenize(input) {
   const src = String(input ?? "");
+  /** @type {Token[]} */
   const out = [];
   let i = 0;
+  /** @param {string | undefined} c */
   const isSpace = (c) => c === " " || c === "\t" || c === "\n" || c === "\r";
   /* Read a value: a quoted run, or a bare run ended by whitespace, a paren, or
      A QUOTE.
@@ -1300,8 +1687,9 @@ function tokenize(input) {
       out.push({ k: "sel", field, value: rest, quoted: false });
       continue;
     }
-    if (!first.quoted && OPERATORS[first.text.toUpperCase()] && first.text === first.text.toUpperCase()) {
-      out.push({ k: OPERATORS[first.text.toUpperCase()] });
+    const op = first.quoted ? undefined : OPERATORS[first.text.toUpperCase()];
+    if (op && first.text === first.text.toUpperCase()) {
+      out.push({ k: op });
       continue;
     }
     if (first.text !== "") out.push({ k: "term", value: first.text, quoted: first.quoted });
@@ -1314,9 +1702,11 @@ function tokenize(input) {
    The distance follows the last comma and is 10 when absent. `why` is set when the
    group cannot be a proximity, and the group is then read as its terms joined by AND. */
 const NEAR_DEFAULT = 10, NEAR_MAX = 100;
+/** @param {string} body @param {boolean} closed @returns {NearGroup} */
 function nearGroup(body, closed) {
+  /** @type {NearTerm[]} */
   const terms = [];
-  let j = 0, dist = null, sawComma = false;
+  let j = 0, dist = "", sawComma = false;
   while (j < body.length) {
     const c = body[j];
     if (c === " " || c === "\t" || c === "\n" || c === "\r") { j++; continue; }
@@ -1329,11 +1719,15 @@ function nearGroup(body, closed) {
       continue;
     }
     let t = "";
-    while (j < body.length && !/[\s,"]/.test(body[j])) t += body[j++];
+    while (j < body.length && !/[\s,"]/.test(body.charAt(j))) t += body[j++];
     terms.push({ value: t, quoted: false });
   }
   const kept = terms.filter((t) => /[\p{L}\p{N}]/u.test(t.quoted ? t.value : t.value.replace(/\*$/, "")));
-  let n = NEAR_DEFAULT, clamped = null, why = null;
+  let n = NEAR_DEFAULT;
+  /** @type {number | null} */
+  let clamped = null;
+  /** @type {string | null} */
+  let why = null;
   if (!closed) why = localize("query.why.closing_parenthesis", "it has no closing parenthesis");
   else if (kept.length < 2) why = localize("query.why.proximity_needs_two", "it has {kept}, and a proximity needs two", { kept: String(kept.length === 1 ? "one term" : "no term") });
   else if (sawComma && !/^[+-]?\d+$/.test(dist)) why = localize("query.why.distance_whole_number", "its distance {dist} is not a whole number", { dist: String(JSON.stringify(dist)) });
@@ -1352,11 +1746,13 @@ function nearGroup(body, closed) {
  * to offer the wider reading.
  * ------------------------------------------------------------------------- */
 
+/** @param {Token[]} tokens @param {"and" | "or"} implicitOp @param {Ctx} ctx @returns {QueryNode | null} */
 function parseTokens(tokens, implicitOp, ctx) {
   let p = 0;
   const peek = () => tokens[p];
   const eat = () => tokens[p++];
 
+  /** @returns {QueryNode | null} */
   const primary = () => {
     const t = peek();
     if (!t) return null;
@@ -1369,7 +1765,7 @@ function parseTokens(tokens, implicitOp, ctx) {
     }
     if (t.k === ")") return null;
     if (t.k === "and" || t.k === "or") { eat(); return primary(); } // a dangling operator is noise
-    if (t.k === "not") { eat(); const k = unary(); return k ? { op: "not", kid: k } : null; }
+    if (t.k === "not") { eat(); const k = unary(); if (k) return { op: "not", kid: k }; return null; }
     if (t.k === "term") { eat(); return bareAtom(textAtom(null, t.value, t.quoted, ctx)); }
     if (t.k === "sel") { eat(); return selector(t, ctx); }
     if (t.k === "near") {
@@ -1381,10 +1777,13 @@ function parseTokens(tokens, implicitOp, ctx) {
     eat();
     return null;
   };
+  /** @returns {QueryNode | null} */
   const unary = () => primary();
   /* An explicit `AND` is a conjunction whatever `implicitOp` says (R1), and a run holding
      one is not the bare implicit conjunction that is `widenable` (R13): `explicit` marks it. */
+  /** @returns {QueryNode | null} */
   const andExpr = () => {
+    /** @type {QueryNode[]} */
     const kids = [];
     let explicit = false;
     for (;;) {
@@ -1397,7 +1796,7 @@ function parseTokens(tokens, implicitOp, ctx) {
       else if (!peek() || peek()?.k === ")") break;
     }
     if (!kids.length) return null;
-    if (kids.length === 1) return kids[0];
+    if (kids.length === 1) return defined(kids[0], "op");
     if (explicit) return { op: "and", kids, explicit };
     if (implicitOp !== "or") return { op: implicitOp, kids };
     /* R13: the OR reading joins the positive atoms by OR, but a `NOT` atom stays a restriction: ORed in,
@@ -1405,11 +1804,14 @@ function parseTokens(tokens, implicitOp, ctx) {
     const nots = kids.filter((k) => k.op === "not");
     const pos = kids.filter((k) => k.op !== "not");
     if (!nots.length) return { op: "or", kids };
+    /** @type {QueryNode | undefined} */
     const head = pos.length > 1 ? { op: "or", kids: pos } : pos[0];
     const all = head ? [head, ...nots] : nots;
-    return all.length === 1 ? all[0] : { op: "and", kids: all };
+    return all.length === 1 ? defined(all[0], "op") : { op: "and", kids: all };
   };
+  /** @returns {QueryNode | null} */
   const orExpr = () => {
+    /** @type {QueryNode[]} */
     const kids = [];
     for (;;) {
       const k = andExpr();
@@ -1418,7 +1820,7 @@ function parseTokens(tokens, implicitOp, ctx) {
       break;
     }
     if (!kids.length) return null;
-    if (kids.length === 1) return kids[0];
+    if (kids.length === 1) return defined(kids[0], "op");
     return { op: "or", kids };
   };
   const ast = orExpr();
@@ -1427,6 +1829,7 @@ function parseTokens(tokens, implicitOp, ctx) {
 
 /* R31: a text atom a member typed as a bare word, phrase, prefix or `NEAR` group (not `text:`) is marked, so
    `rows=passage` can read it as a `passage:` term. The mark changes nothing else about the atom. */
+/** @param {TextAtom | null} atom @returns {TextAtom | null} */
 function bareAtom(atom) {
   if (atom) atom.bare = true;
   return atom;
@@ -1452,6 +1855,8 @@ function bareAtom(atom) {
    needs to tell a phrase from a conjunction in an envelope it publishes, the
    answer is to give that distinction a READER — not to re-add a field that
    computes it for nobody. */
+/** @param {string | null} column @param {string} value @param {boolean} quoted @param {{textAtoms: TextAtom[]}} ctx
+ *  @returns {TextAtom | null} */
 function textAtom(column, value, quoted, ctx) {
   let v = value;
   let prefix = false;
@@ -1461,6 +1866,7 @@ function textAtom(column, value, quoted, ctx) {
      matches no row and would silently empty the result of an otherwise good
      query. A stray dash or bracket is noise the member did not mean as a term. */
   if (!/[\p{L}\p{N}]/u.test(v)) return null;
+  /** @type {TextAtom} */
   const atom = { op: "text", column, value: v, prefix };
   ctx.textAtoms.push(atom);
   return atom;
@@ -1471,22 +1877,28 @@ function textAtom(column, value, quoted, ctx) {
    proximity is ONE text atom carrying its terms and distance, and it becomes FTS5's own
    `NEAR(...)` in `ftsAtom`, bound as an argument (R7). One that cannot is read as its
    terms joined by AND, and the warning says why. */
+/** @param {NearGroup} g @param {(term: NearTerm) => QueryNode | null} mkTerm @param {(atom: TextAtom) => QueryNode | null} mkNear
+ *  @param {{warnings: string[]}} ctx @returns {QueryNode | null} */
 function nearAtom(g, mkTerm, mkNear, ctx) {
   if (g.why) {
     ctx.warnings.push(localize("query.read_terms_joined", "{source}: read as its terms joined by AND, because {why}", { source: String(g.source), why: String(g.why) }));
-    const kids = g.terms.map(mkTerm).filter(Boolean);
-    return kids.length === 0 ? null : kids.length === 1 ? kids[0] : { op: "and", kids, explicit: true };
+    const kids = g.terms.map(mkTerm).filter((k) => k !== null);
+    return kids.length === 0 ? null : kids.length === 1 ? defined(kids[0], "op") : { op: "and", kids, explicit: true };
   }
   if (g.clamped !== null)
     ctx.warnings.push(localize("query.distance_outside_read", "{source}: the distance {clamped} is outside 0–{near_max}; read as {n}", { source: String(g.source), clamped: String(g.clamped), near_max: String(NEAR_MAX), n: String(g.n) }));
+  /** @type {{textAtoms: TextAtom[]}} */
   const sink = { textAtoms: [] };
-  const near = g.terms.map((t) => textAtom(null, t.value, t.quoted, sink));
+  /* Each kept term holds a letter or digit (`nearGroup`), so `textAtom` builds an atom for every one. */
+  const near = g.terms.map((t) => textAtom(null, t.value, t.quoted, sink)).filter((a) => a !== null);
   return mkNear({ op: "text", column: null, value: near.map((a) => a.value).join(" "), prefix: false,
                   near, dist: g.n });
 }
 
+/** @type {ReadonlyArray<readonly [Lead, Lead]>} */
 const CMP = [[">=", ">="], ["<=", "<="], [">", ">"], ["<", "<"]];
 
+/** @param {SelToken} tok @param {Ctx} ctx @returns {QueryNode | null} */
 function selector(tok, ctx) {
   const name = tok.field.toLowerCase();
   /* `has:field` asks whether a field carries any value at all, which is the
@@ -1519,9 +1931,8 @@ function selector(tok, ctx) {
       drop(ctx, localize("query-language.query.fm_path_stringify_is_not", "fm: path {stringify} is not a frontmatter path", { stringify: String(JSON.stringify(path)) }));
       return null;
     }
-    return val === null
-      ? { op: "meta", json: "$." + path, cmp: "present", value: null }
-      : { op: "meta", json: "$." + path, cmp: "=", value: val };
+    if (val === null) return { op: "meta", json: "$." + path, cmp: "present", value: null };
+    return { op: "meta", json: "$." + path, cmp: "=", value: val };
   }
   /* The meaning arms. Placed BEFORE the field registry lookup so an arm name can
      never be shadowed by a projected column, and after the directives so `sort:`
@@ -1538,7 +1949,7 @@ function selector(tok, ctx) {
   }
   if (!available(name, f, ctx)) return null;
   let raw = String(tok.value);
-  if (f.words && !closedWord(name, f, raw, ctx)) return null;
+  if (f.words && !closedWord(name, f.words, raw, ctx)) return null;
   /* The type renames (normalisation site 4 of 4, REC-10): the projection
      stores canonical types only, so the legacy spellings `problem` and
      `focus` are honoured as filter values THROUGH `record-grammar`'s OWN MAP
@@ -1557,8 +1968,10 @@ function selector(tok, ctx) {
   /* A range is ONE node over one column (`span`), so a field held in a relation of many rows per bundle asks both
      bounds of the same row, never one row for each. */
   const range = raw.split("..");
-  if (range.length === 2 && range[0] !== "" && range[1] !== "" && (f.type === "time" || f.type === "number"))
-    return span(f.col, [">=", coerce(f, range[0])], ["<=", coerce(f, range[1])]);
+  const from = range[0], to = range[1];
+  if (range.length === 2 && from !== undefined && to !== undefined && from !== "" && to !== ""
+      && (f.type === "time" || f.type === "number"))
+    return span(f.col, [">=", coerce(f, from)], ["<=", coerce(f, to)]);
   for (const [lead, cmp] of CMP)
     if (raw.startsWith(lead)) return { op: "meta", col: f.col, cmp, value: coerce(f, raw.slice(lead.length)) };
   if (raw === "" || raw === "*") return { op: "meta", col: f.col, cmp: "present", value: null };
@@ -1575,9 +1988,11 @@ function selector(tok, ctx) {
    THE COLUMN NEVER COMES FROM THE MEMBER'S STRING — it is read out of the
    registry above by name, and the VALUE is bound as an argument, so the same
    two properties the rest of this compiler has are the ones this arm has. */
+/** @param {string} arm @param {SelToken | NearToken} tok @param {Ctx} ctx @returns {QueryNode | null} */
 function meaningAtom(arm, tok, ctx) {
-  const m = MEANING[arm];
+  const m = defined(MEANING[arm], "sub");
   let raw = String(tok.value);
+  /** @type {string | null} */
   let subName = null;
   /* ---------------------------------------------------------------------
    * REC-90 — A NAMED SUB-FIELD COMPARED, `leg:grade>=B`, WHICH HAS NEVER
@@ -1614,10 +2029,13 @@ function meaningAtom(arm, tok, ctx) {
    * differently now — `concerns:ENT<1` is still a bare entity value and not a
    * refusal, which is the over-strictness arm of this item's control.
    * ------------------------------------------------------------------- */
+  /** @type {string | null} */
   let subCmp = null;
   const qual = /^([A-Za-z_]{1,32})(>=|<=|>|<)([\s\S]*)$/.exec(raw);
-  if (qual && Object.prototype.hasOwnProperty.call(m.sub, qual[1].toLowerCase())) {
-    subName = qual[1].toLowerCase(); subCmp = qual[2]; raw = qual[3];
+  const qName = qual?.[1], qCmp = qual?.[2], qRest = qual?.[3];
+  if (qName !== undefined && qCmp !== undefined && qRest !== undefined
+      && Object.prototype.hasOwnProperty.call(m.sub, qName.toLowerCase())) {
+    subName = qName.toLowerCase(); subCmp = qCmp; raw = qRest;
     if (raw === "") {
       /* A comparison against nothing. DROPPED WITH A WARNING, in the visible
          direction this function already chose twice: compiling it would be a
@@ -1659,7 +2077,8 @@ function meaningAtom(arm, tok, ctx) {
     }
     subName = (claims && claims[0]) || m.bare;
   }
-  const sub = m.sub[subName];
+  const field = subName;
+  const sub = m.sub[field];
   /* ---------------------------------------------------------------------
    * REC-92 — AN FTS SUB-FIELD IS NOT A COLUMN COMPARISON, and it returns here
    * rather than falling through the four arms below, every one of which
@@ -1697,11 +2116,12 @@ function meaningAtom(arm, tok, ctx) {
        the answer says so rather than publishing an empty one. */
     /* R24: `passage:NEAR(a b, n)` is one proximity over the indexed text; a group that
        cannot be one is its terms as `passage:` terms joined by AND. */
+    /** @param {TextAtom} atom @returns {MeaningLeaf} */
     const matchNode = (atom) => {
-      ctx.meaningArms.push({ arm, field: subName, column: sub.col });
+      ctx.meaningArms.push({ arm, field, column: sub.col });
       const expr = ftsAtom(atom);
       ctx.passageTerms.push(expr);
-      return { op: "meaning", arm, field: subName, col: sub.col, cmp: "match", value: atom.value, fts: expr };
+      return { op: "meaning", arm, field, col: sub.col, cmp: "match", value: atom.value, fts: expr };
     };
     if (tok.near)
       return nearAtom(tok.near, (t) => {
@@ -1709,8 +2129,8 @@ function meaningAtom(arm, tok, ctx) {
         return a ? matchNode(a) : null;
       }, matchNode, ctx);
     if (raw === "" || raw === "*") {
-      ctx.meaningArms.push({ arm, field: subName, column: sub.col });
-      return { op: "meaning", arm, field: subName, col: sub.col, cmp: "present", value: null };
+      ctx.meaningArms.push({ arm, field, column: sub.col });
+      return { op: "meaning", arm, field, col: sub.col, cmp: "present", value: null };
     }
     /* THE ARM IS RECORDED ONLY IF IT COMPILES, AND THE SUITE FOUND THIS.
        `ctx.meaningArms` is *which meaning arms this query COMPILED* — the list
@@ -1734,9 +2154,11 @@ function meaningAtom(arm, tok, ctx) {
      string that quietly degraded to free text. `unknown field "leg"` and a set
      arm over inquiry_basis produce very different answers and looked identical
      from outside until this list existed. */
-  ctx.meaningArms.push({ arm, field: subName, column: sub.col });
-  const norm = (x) => sub.case === "upper" ? String(x).toUpperCase()
-                    : sub.case === "lower" ? String(x).toLowerCase() : String(x);
+  const sf = defined(sub, "col");
+  ctx.meaningArms.push({ arm, field, column: sf.col });
+  /** @param {string} x */
+  const norm = (x) => sf.case === "upper" ? String(x).toUpperCase()
+                    : sf.case === "lower" ? String(x).toLowerCase() : String(x);
   /* REC-90: the node carries the SUB-FIELD's NAME as well as its column, because
      a sub-field that owns its own predicate (`sub.pred`) has to be found again
      at SQL time and a column name does not identify one — `content:cited` and a
@@ -1747,18 +2169,19 @@ function meaningAtom(arm, tok, ctx) {
      returns BEFORE the presence and bare-comparison arms because its operator is
      already known — re-deriving it from a string whose operator has been sliced
      off is how the split above went wrong in the first place. */
-  if (subCmp) return { op: "meaning", arm, field: subName, col: sub.col, cmp: subCmp, value: norm(raw) };
+  if (subCmp) return { op: "meaning", arm, field, col: sf.col, cmp: subCmp, value: norm(raw) };
   if (raw === "" || raw === "*")
-    return { op: "meaning", arm, field: subName, col: sub.col, cmp: "present", value: null };
+    return { op: "meaning", arm, field, col: sf.col, cmp: "present", value: null };
   for (const [lead, cmp] of CMP)
     if (raw.startsWith(lead))
-      return { op: "meaning", arm, field: subName, col: sub.col, cmp, value: norm(raw.slice(lead.length)) };
-  return { op: "meaning", arm, field: subName, col: sub.col, cmp: "=", value: norm(raw) };
+      return { op: "meaning", arm, field, col: sf.col, cmp, value: norm(raw.slice(lead.length)) };
+  return { op: "meaning", arm, field, col: sf.col, cmp: "=", value: norm(raw) };
 }
 
 /* A dropped term or field: said in `warnings`, and recorded apart in `drops` so a caller can tell a term that was
    DROPPED (the answer is wider than what was typed) from a note about how one was read (R30 refuses to save the
    first). */
+/** @param {{warnings: string[], drops: string[]}} ctx @param {string} msg */
 function drop(ctx, msg) {
   ctx.warnings.push(msg);
   ctx.drops.push(msg);
@@ -1766,6 +2189,7 @@ function drop(ctx, msg) {
 
 /* R29: a T33 field is read only through the relation its caller names for it; with none, the term is dropped and
    said, never read from a column of `bundles`. */
+/** @param {string} name @param {Readonly<FieldDef>} f @param {Ctx} ctx @returns {boolean} */
 function available(name, f, ctx) {
   if (!f.rel || ctx.frs.has(f.col)) return true;
   drop(ctx, localize("query-language.query.stringify_is_not_available_here", "{stringify} is not available here; read as nothing", { stringify: String(JSON.stringify(name)) }));
@@ -1775,16 +2199,18 @@ function available(name, f, ctx) {
 /* R28: a money field's value is one of `money`'s closed words (its R17), read from `money` and never listed here
    (R22). A word outside the list is dropped, the warning naming the list; presence (`kind:`, `kind:*`) asks no
    word. */
-function closedWord(name, f, raw, ctx) {
+/** @param {string} name @param {MoneyWordList} list @param {string} raw @param {Ctx} ctx @returns {boolean} */
+function closedWord(name, list, raw, ctx) {
   if (raw === "" || raw === "*") return true;
-  const words = MONEY_WORDS[f.words].map((w) => String(w).toLowerCase());
+  const words = MONEY_WORDS[list].map((w) => String(w).toLowerCase());
   if (words.includes(raw.toLowerCase())) return true;
-  drop(ctx, localize("query-language.query.name_stringify_is_not_one", "{name}: {stringify} is not one of money's {words} ({words_2}); dropped", { name: String(name), stringify: String(JSON.stringify(raw)), words: String(f.words), words_2: String(words.join(", ")) }));
+  drop(ctx, localize("query-language.query.name_stringify_is_not_one", "{name}: {stringify} is not one of money's {words} ({words_2}); dropped", { name: String(name), stringify: String(JSON.stringify(raw)), words: String(list), words_2: String(words.join(", ")) }));
   return false;
 }
 
 /* Both bounds of a range on one column, as one node. `ops` are the compiler's own two operators, never the
    member's. */
+/** @param {string} col @param {readonly [string, Bound]} lo @param {readonly [string, Bound]} hi @returns {SpanLeaf} */
 const span = (col, lo, hi) => ({ op: "meta", col, cmp: "span", ops: [lo[0], hi[0]], value: [lo[1], hi[1]] });
 
 /* ---------------------------------------------------------------------------
@@ -1806,39 +2232,56 @@ const span = (col, lo, hi) => ({ op: "meta", col, cmp: "span", ops: [lo[0], hi[0
  * needs no zone: its days are the office's own. A value written as an instant compiles as before (`undefined`).
  * ------------------------------------------------------------------------- */
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** @param {string} instant */
 const noZ = (instant) => instant.replace(/Z$/, "");
+/** @param {string} name @param {Readonly<FieldDef>} f @param {string} raw @param {Ctx} ctx
+ *  @returns {QueryNode | null | undefined} the node, null when the term is dropped, undefined when the value holds no date */
 function timeAtom(name, f, raw, ctx) {
-  let cmp = "=", a = raw, b = null;
+  /** @type {"=" | Lead} */
+  let cmp = "=";
+  let a = raw;
+  /** @type {string | null} the end of a range `a..b`, and null for every other value */
+  let b = null;
   const range = raw.split("..");
-  if (range.length === 2 && range[0] !== "" && range[1] !== "") { cmp = ".."; [a, b] = range; }
+  const from = range[0], to = range[1];
+  if (range.length === 2 && from !== undefined && to !== undefined && from !== "" && to !== "") { a = from; b = to; }
   else for (const [lead, c] of CMP) if (raw.startsWith(lead)) { cmp = c; a = raw.slice(lead.length); break; }
-  const days = [a, b].filter((x) => x !== null && DAY_RE.test(x));
+  const days = (b === null ? [a] : [a, b]).filter((x) => DAY_RE.test(x));
   if (!days.length) return undefined;
   const bad = days.find((d) => !isCalendarDate(d));
   if (bad !== undefined) { drop(ctx, localize("query-language.query.name_stringify_is_not_a", "{name}: {stringify} is not a calendar date; dropped", { name: String(name), stringify: String(JSON.stringify(bad)) })); return null; }
-  let lo = null, hi = null;
+  /** @type {readonly [string, string]} */
+  let lo;
+  /** @type {readonly [string, string]} */
+  let hi;
   if (f.day) {
-    if (cmp === "..") { lo = [">=", a]; hi = ["<=", b]; }
-    else return { op: "meta", col: f.col, cmp, value: a };
+    if (b === null) return { op: "meta", col: f.col, cmp, value: a };
+    lo = [">=", a]; hi = ["<=", b];
   } else {
     if (typeof ctx.zone !== "string" || ctx.zone === "") {
       drop(ctx, localize("query-language.query.name_stringify_names_a_local", "{name}: {stringify} names a local day and no time zone is given; dropped", { name: String(name), stringify: String(JSON.stringify(raw)) }));
       return null;
     }
+    /** @type {Record<string, {start: string, end: string}>} */
     const bounds = {};
     for (const d of days) {
       const r = dayRange(d, d, ctx.zone);
-      if (r.refused) { drop(ctx, localize("query-language.query.name_stringify_why_dropped", "{name}: {stringify}: {why}; dropped", { name: String(name), stringify: String(JSON.stringify(raw)), why: String(r.why) })); return null; }
+      if ("refused" in r) { drop(ctx, localize("query-language.query.name_stringify_why_dropped", "{name}: {stringify}: {why}; dropped", { name: String(name), stringify: String(JSON.stringify(raw)), why: String(r.why) })); return null; }
       bounds[d] = { start: noZ(r.start), end: noZ(r.end) };
     }
+    /** @param {string} x */
     const isDay = (x) => x !== null && DAY_RE.test(x);
-    if (cmp === "=") return span(f.col, [">=", bounds[a].start], ["<", bounds[a].end]);
-    if (cmp === ">") return { op: "meta", col: f.col, cmp: ">=", value: bounds[a].end };
-    if (cmp === ">=") return { op: "meta", col: f.col, cmp: ">=", value: bounds[a].start };
-    if (cmp === "<") return { op: "meta", col: f.col, cmp: "<", value: bounds[a].start };
-    if (cmp === "<=") return { op: "meta", col: f.col, cmp: "<", value: bounds[a].end };
-    lo = isDay(a) ? [">=", bounds[a].start] : [">=", a];
-    hi = isDay(b) ? ["<", bounds[b].end] : ["<=", b];
+    if (b === null) {
+      /* `a` is the one date the value names, so its bounds are held. */
+      const day = defined(bounds[a], "start");
+      if (cmp === "=") return span(f.col, [">=", day.start], ["<", day.end]);
+      if (cmp === ">") return { op: "meta", col: f.col, cmp: ">=", value: day.end };
+      if (cmp === ">=") return { op: "meta", col: f.col, cmp: ">=", value: day.start };
+      if (cmp === "<") return { op: "meta", col: f.col, cmp: "<", value: day.start };
+      return { op: "meta", col: f.col, cmp: "<", value: day.end };
+    }
+    lo = isDay(a) ? [">=", defined(bounds[a], "start").start] : [">=", a];
+    hi = isDay(b) ? ["<", defined(bounds[b], "end").end] : ["<=", b];
   }
   if (lo[1] > hi[1] || (lo[1] === hi[1] && hi[0] === "<")) {
     drop(ctx, localize("query-language.query.name_stringify_ends_before_it", "{name}: {stringify} ends before it starts; dropped", { name: String(name), stringify: String(JSON.stringify(raw)) }));
@@ -1847,6 +2290,7 @@ function timeAtom(name, f, raw, ctx) {
   return span(f.col, lo, hi);
 }
 
+/** @param {Readonly<FieldDef>} f @param {string} v @returns {Bound} */
 function coerce(f, v) {
   if (f.type === "number") { const n = Number(v); return Number.isFinite(n) ? n : v; }
   if (f.type === "bool") return /^(1|true|yes|y|on)$/i.test(v) ? 1 : /^(0|false|no|n|off)$/i.test(v) ? 0 : v;
@@ -1857,8 +2301,10 @@ function coerce(f, v) {
   return f.lower ? String(v).toLowerCase() : f.upper ? String(v).toUpperCase() : String(v);
 }
 
+/** @param {string} spec @param {Ctx} ctx */
 function applySort(spec, ctx) {
   let s = String(spec || "");
+  /** @type {"ASC" | "DESC" | null} */
   let dir = null;
   if (s.startsWith("-")) { dir = "DESC"; s = s.slice(1); }
   const [name, tail] = s.split(":");
@@ -1879,8 +2325,10 @@ function applySort(spec, ctx) {
  * express because it only knows the text table.
  * ------------------------------------------------------------------------- */
 
+/** @param {string} s */
 const ftsLiteral = (s) => `"${String(s).replace(/"/g, '""')}"`;
 
+/** @param {TextAtom} a @returns {string} */
 function ftsAtom(a) {
   /* R24: FTS5's own proximity operator; the terms are literals as everywhere, and
      the whole expression is a bound argument, never statement text. */
@@ -1889,7 +2337,8 @@ function ftsAtom(a) {
   return a.column ? `{${a.column}} : ${lit}` : lit;
 }
 
-/* Returns an FTS5 expression for a subtree that is pure text, or null. */
+/** Returns an FTS5 expression for a subtree that is pure text, or null.
+ *  @param {QueryNode | null} node @returns {string | null} */
 function ftsExpr(node) {
   if (!node) return null;
   if (node.op === "text") return ftsAtom(node);
@@ -1900,7 +2349,10 @@ function ftsExpr(node) {
     return "(" + parts.join(" OR ") + ")";
   }
   if (node.op === "and") {
-    const pos = [], neg = [];
+    /** @type {string[]} */
+    const pos = [];
+    /** @type {string[]} */
+    const neg = [];
     for (const k of node.kids) {
       if (k.op === "not") { const e = ftsExpr(k.kid); if (e === null) return null; neg.push(e); }
       else { const e = ftsExpr(k); if (e === null) return null; pos.push(e); }
@@ -1918,14 +2370,19 @@ function ftsExpr(node) {
 /* Every positive text atom in the tree, OR'd, is the expression relevance is
    computed from: bm25 should score the words the member asked for, and a
    negation contributes nothing to how well a row matches. */
+/** @param {ReadonlyArray<TextAtom>} atoms @returns {string | null} */
 function rankExpr(atoms) {
   const parts = rankAtomList(atoms);
   if (!parts.length) return null;
-  return parts.length === 1 ? parts[0] : "(" + parts.join(" OR ") + ")";
+  return parts.length === 1 ? defined(parts[0], "length") : "(" + parts.join(" OR ") + ")";
 }
 /* The distinct positive atoms, each an FTS5 expression — the TERMS relevance weighs one by one. */
+/** @param {ReadonlyArray<TextAtom>} atoms @returns {string[]} */
 function rankAtomList(atoms) {
-  const seen = new Set(), parts = [];
+  /** @type {Set<string>} */
+  const seen = new Set();
+  /** @type {string[]} */
+  const parts = [];
   for (const a of atoms) { const e = ftsAtom(a); if (!seen.has(e)) { seen.add(e); parts.push(e); } }
   return parts;
 }
@@ -1961,8 +2418,13 @@ function rankAtomList(atoms) {
  * ------------------------------------------------------------------------- */
 export const RANK_ATOMS_MAX = 8;
 const K1 = 1.2;
+/** @param {{terms: ReadonlyArray<string>, gate: ViewerGate, rel: Relation | null}} input
+ *  @returns {{parts: string[], args: Array<BoundValue | SqlValue>}} */
 function visibleBm25({ terms, gate, rel }) {
-  const parts = [], args = [];
+  /** @type {string[]} */
+  const parts = [];
+  /** @type {Array<BoundValue | SqlValue>} */
+  const args = [];
   /* `vis` is the viewer's own index: every indexed row the gate passes. The gate is the ONE compiled predicate,
      interpolated (a use, not a mint: the gate is minted only in `membership`, R21). */
   parts.push(rel
@@ -1971,6 +2433,7 @@ function visibleBm25({ terms, gate, rel }) {
     : `vis(fid) AS MATERIALIZED (SELECT b.fts_id FROM bundles b WHERE (${gate.sql}) AND b.fts_id IS NOT NULL)`);
   args.push(...gate.args);
   parts.push(`nvis(n) AS (SELECT count(*) FROM vis)`);
+  /** @param {string} h */
   const marks = (h) => `(length(${h}) - length(replace(${h}, char(1), '')))`;
   terms.forEach((e, i) => {
     parts.push(`df${i}(idf) AS (SELECT ln(1 + ((SELECT n FROM nvis) - count(*) + 0.5) / (count(*) + 0.5)) `
@@ -2003,9 +2466,11 @@ const ALL = `SELECT fts_id AS fid FROM bundles WHERE fts_id IS NOT NULL`;
    and the text-index key `fts_id` are the relation's; every other column is `bundles`'.
    The gate compiles over `bundles b` and stays there. */
 const PROJ_COLS = new Set(Object.values(FIELDS).filter((f) => f.proj).map((f) => f.col));
+/** @param {Relation | null} rel @returns {string} */
 const allOf = (rel) => (rel ? `SELECT fts_id AS fid FROM ${rel.table} WHERE fts_id IS NOT NULL` : ALL);
 /* A leaf's rows: the text-index keys of the bundles whose `where` holds, `where` naming a
    `bundles` column as `b.<col>` and a projection column bare (`fromProj`). */
+/** @param {Relation | null} rel @param {string} where @param {boolean} fromProj @returns {string} */
 function keysWhere(rel, where, fromProj) {
   if (!rel) return `SELECT fts_id AS fid FROM bundles WHERE fts_id IS NOT NULL AND ${where}`;
   return fromProj
@@ -2015,10 +2480,11 @@ function keysWhere(rel, where, fromProj) {
 }
 /* The caller's relation, when it is one: two plain SQL identifiers, never interpolated otherwise. */
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+/** @param {unknown} second @param {string[]} warnings @returns {Relation | null} */
 function relationOf(second, warnings) {
-  const pr = second && typeof second === "object" ? second.projection : null;
+  const pr = second && typeof second === "object" && "projection" in second ? second.projection : null;
   if (pr === null || pr === undefined) return null;
-  if (pr && typeof pr === "object" && typeof pr.table === "string" && typeof pr.key === "string"
+  if (pr && typeof pr === "object" && "table" in pr && typeof pr.table === "string" && "key" in pr && typeof pr.key === "string"
       && IDENT.test(pr.table) && IDENT.test(pr.key))
     return { table: pr.table, key: pr.key };
   warnings.push("projection: not a table and a key; the projection is read from bundles");
@@ -2030,29 +2496,38 @@ function relationOf(second, warnings) {
    the caller's, taken only when each is an SQL identifier; a relation that is not three identifiers, or a name
    that is not a field, is ignored with a warning and the field read where it stands. The field's registry column
    stays the plan's name for it (the AST, `cached`, `facetCols`), so no answer changes by a relation. */
+/** @param {unknown} second @param {string[]} warnings @returns {Map<string, FieldRelation>} */
 function fieldRelationsOf(second, warnings) {
-  const fs = second && typeof second === "object" ? second.fields : null;
-  const out = new Map();
+  const fs = second && typeof second === "object" && "fields" in second ? second.fields : null;
+  /** @type {Map<string, FieldRelation>} */
+  const out = new Map([]);
   if (fs === null || fs === undefined) return out;
   if (typeof fs !== "object" || Array.isArray(fs)) {
     warnings.push("fields: not a map of fields to relations; every field is read as before");
     return out;
   }
-  for (const [name, r] of Object.entries(fs)) {
+  /** @type {Readonly<Record<string, unknown>>} each field named, to its relation as the caller gave it */
+  const named = { ...fs };
+  for (const [name, r] of Object.entries(named)) {
     if (!Object.prototype.hasOwnProperty.call(FIELDS, name)) {
       warnings.push(localize("query-language.query.fields_stringify_is_not_a", "fields: {stringify} is not a field; ignored", { stringify: String(JSON.stringify(name)) }));
       continue;
     }
-    if (!r || typeof r !== "object" || ![r.table, r.key, r.col].every((x) => typeof x === "string" && IDENT.test(x))) {
+    const table = r && typeof r === "object" && "table" in r ? r.table : undefined;
+    const key = r && typeof r === "object" && "key" in r ? r.key : undefined;
+    const col = r && typeof r === "object" && "col" in r ? r.col : undefined;
+    if (typeof table !== "string" || !IDENT.test(table) || typeof key !== "string" || !IDENT.test(key)
+        || typeof col !== "string" || !IDENT.test(col)) {
       warnings.push(localize("query-language.query.fields_stringify_is_not_a_2", "fields: {stringify} is not a table, a key and a column; read as before", { stringify: String(JSON.stringify(name)) }));
       continue;
     }
-    out.set(FIELDS[name].col, { table: r.table, key: r.key, col: r.col });
+    out.set(defined(FIELDS[name], "col").col, { table, key, col });
   }
   return out;
 }
 /* A field's value on a bundle's row (`b`), through its relation: a scalar subquery on the relation's key, so a
    relation can never multiply a bundle's row. */
+/** @param {FieldRelation} fr @returns {string} */
 const fieldValue = (fr) => `(SELECT fr.${fr.col} FROM ${fr.table} fr WHERE fr.${fr.key} = b.bundle_id)`;
 
 /* MEASURED: workerd refuses a compound SELECT of more than five terms
@@ -2065,14 +2540,19 @@ const fieldValue = (fr) => `(SELECT fr.${fr.col} FROM ${fr.table} fr WHERE fr.${
    count again. */
 const MAX_COMPOUND = 4;
 
+/** @param {string} op @param {ReadonlyArray<SetPart>} parts @param {Relation | null} rel @returns {SetChain} */
 function chain(op, parts, rel) {
   if (!parts.length) return { sql: allOf(rel), args: [], compound: false };
-  if (parts.length === 1) return { sql: parts[0].sql, args: parts[0].args, compound: !!parts[0].compound };
+  if (parts.length === 1) {
+    const only = defined(parts[0], "sql");
+    return { sql: only.sql, args: only.args, compound: !!only.compound };
+  }
   if (parts.length <= MAX_COMPOUND)
     return { sql: parts.map((p) => p.sql).join(` ${op} `), args: parts.flatMap((p) => p.args), compound: true };
   /* Grouped left to right, which preserves meaning for all three operators:
      INTERSECT and UNION are associative, and EXCEPT is left-associative, so
      (a EXCEPT b EXCEPT c) EXCEPT d is what an unwrapped chain would have meant. */
+  /** @type {Array<ReadonlyArray<SetPart>>} */
   const groups = [];
   for (let i = 0; i < parts.length; i += MAX_COMPOUND) groups.push(parts.slice(i, i + MAX_COMPOUND));
   return chain(op, groups.map((g) => {
@@ -2081,11 +2561,14 @@ function chain(op, parts, rel) {
   }), rel);
 }
 
+/** @param {ColumnLeaf | JsonLeaf | SpanLeaf} node @param {Relation | null} rel @param {Map<string, FieldRelation> | null} frs
+ *  @returns {Clause} */
 function metaSql(node, rel, frs) {
   /* R26: a field read through its relation is the bundles whose key the relation holds with the value, as a set
      keyed on `fts_id` like every other leaf. */
   const fr = node.col && frs ? frs.get(node.col) : null;
   /* A range's two bounds on one column (`span`, R27): the operators are the compiler's, the bounds arguments. */
+  /** @param {string} lhs @returns {Clause} */
   const cmpOn = (lhs) => node.cmp === "span"
     ? { sql: `${lhs} ${node.ops[0]} ? AND ${lhs} ${node.ops[1]} ?`, args: [...node.value] }
     : { sql: `${lhs} ${node.cmp} ?`, args: [node.value] };
@@ -2098,8 +2581,8 @@ function metaSql(node, rel, frs) {
                       : `SELECT fts_id AS fid FROM bundles WHERE fts_id IS NOT NULL AND bundle_id IN (${inner.sql})`,
              args: inner.args };
   }
-  const fromProj = !!(node.json || PROJ_COLS.has(node.col));
-  const lhs = node.json ? `json_extract(fm_json, ?)` : rel && !fromProj ? `b.${node.col}` : node.col;
+  const fromProj = !!(node.json !== undefined || PROJ_COLS.has(node.col));
+  const lhs = node.json !== undefined ? `json_extract(fm_json, ?)` : rel && !fromProj ? `b.${node.col}` : node.col;
   const args = node.json ? [node.json] : [];
   if (node.cmp === "present")
     return { sql: keysWhere(rel, `${lhs} IS NOT NULL AND ${lhs} <> ''`, fromProj),
@@ -2138,9 +2621,10 @@ function metaSql(node, rel, frs) {
    interpolates the member's string, which R7's test
    (`test/m/query-language/statements.test.mjs`) proves by compiling hostile values
    and asserting the SQL does not move. */
+/** @param {MeaningLeaf} node @returns {{sql: string | null, args: ReadonlyArray<BoundValue>}} */
 function meaningWhere(node) {
   const m = MEANING[node.arm];
-  const sub = node.field ? m.sub[node.field] : null;
+  const sub = node.field ? defined(m, "sub").sub[node.field] : null;
   /* REC-92 — THE FTS MATCH, and it is a `rowid IN (…)` rather than a join for
      `meaningSql`'s property 2 exactly: this fragment lands inside a subquery
      that must select a SET of `bundle_id`, and a join to the FTS table would
@@ -2151,7 +2635,7 @@ function meaningWhere(node) {
      an escaped literal; it is never interpolated into the SQL, so the statement
      text is identical for every value a member can type. */
   if (node.cmp === "match" && typeof node.fts === "string")
-    return { sql: `rowid IN (SELECT rowid FROM ${m.ftsTable} WHERE ${m.ftsTable} MATCH ?)`,
+    return { sql: `rowid IN (SELECT rowid FROM ${defined(m, "ftsTable").ftsTable} WHERE ${defined(m, "ftsTable").ftsTable} MATCH ?)`,
              args: [node.fts] };
   if (sub && typeof sub.pred === "function") {
     const p = sub.pred(node.cmp, node.value);
@@ -2164,9 +2648,11 @@ function meaningWhere(node) {
   return { sql: `${node.col} ${node.cmp} ?`, args: [node.value] };
 }
 
+/** @param {MeaningLeaf} node @param {Relation | null} rel @returns {SetChain} */
 function meaningSql(node, rel) {
-  const m = MEANING[node.arm];
+  const arm = MEANING[node.arm];
   const w = meaningWhere(node);
+  const m = defined(arm, "key");
   const inner = w.sql === null
     ? `SELECT ${m.key} FROM ${m.table}`
     : `SELECT ${m.key} FROM ${m.table} WHERE ${w.sql}`;
@@ -2175,6 +2661,8 @@ function meaningSql(node, rel) {
            args: w.args, compound: false };
 }
 
+/** @param {QueryNode | null} node @param {Relation | null} [rel] @param {Map<string, FieldRelation> | null} [frs]
+ *  @returns {SetChain} */
 function setSql(node, rel = null, frs = null) {
   if (!node) return { sql: allOf(rel), args: [], compound: false };
   /* Whole subtree expressible as text: one MATCH. */
@@ -2206,7 +2694,11 @@ function setSql(node, rel = null, frs = null) {
   return { sql: allOf(rel), args: [], compound: false };
 }
 
-const operand = (s) => (s.compound ? { sql: `SELECT fid FROM (${s.sql})`, args: s.args } : { sql: s.sql, args: s.args });
+/** @param {SetPart} s @returns {SetPart} */
+const operand = (s) => {
+  if (s.compound) return { sql: `SELECT fid FROM (${s.sql})`, args: s.args };
+  return { sql: s.sql, args: s.args };
+};
 
 /* ---------------------------------------------------------------------------
  * compile: the only entry point. Returns the parsed query plus the four
@@ -2218,6 +2710,7 @@ const operand = (s) => (s.compound ? { sql: `SELECT fid FROM (${s.sql})`, args: 
  * where R3's registry puts it.
  * ------------------------------------------------------------------------- */
 
+/** The columns a page hit carries, in order (R14). @type {ReadonlyArray<string>} */
 export const PROVENANCE_COLS = [
   "bundle_id", "object_type", "group_id", "title", "current_state", "prior_state",
   "created", "last_updated", "criticality", "bundle_sha",
@@ -2227,7 +2720,12 @@ export const PROVENANCE_COLS = [
   "annotations_open", "reeval_flag", "reeval_since", "reeval_source",
 ];
 
-export const LIMIT_DEFAULT = 50, LIMIT_MAX = 500, IDS_MAX = 50000;
+/** @type {number} */
+export const LIMIT_DEFAULT = 50;
+/** @type {number} */
+export const LIMIT_MAX = 500;
+/** @type {number} */
+export const IDS_MAX = 50000;
 
 /* PL-9: the meaning-grain shape's OWN bound, and it is a different number from
    the page's because it answers at a different grain. A page is one row per
@@ -2237,8 +2735,17 @@ export const LIMIT_DEFAULT = 50, LIMIT_MAX = 500, IDS_MAX = 50000;
    in a handful of requests while staying well inside the Durable Object's
    response budget. Named constants rather than literals, exported so R12's test
    (`test/m/query-language/statements.test.mjs`) reads the bounds the shape applies. */
-export const MEANING_LIMIT_DEFAULT = 200, MEANING_LIMIT_MAX = 1000;
+/** @type {number} */
+export const MEANING_LIMIT_DEFAULT = 200;
+/** @type {number} */
+export const MEANING_LIMIT_MAX = 1000;
 
+/** The query compiled for a viewer (R1-R35): never throws for any query. Its second argument names the relations
+ *  the projection and the T33 fields are read through (`{projection: {table, key}, fields: {<field>: {table, key, col}}}`,
+ *  R25, R26); anything else there is ignored, with a warning where it was meant as one.
+ *  @param {CompileArgs} [query]
+ *  @param {unknown} [relation]
+ *  @returns {Plan} */
 export function compile({ q = "", viewer = null, sort = null, dir = null,
                           limit = LIMIT_DEFAULT, offset = 0, ids = null,
                           facets = null, implicitOp = "and", snippetChars = 12,
@@ -2249,42 +2756,50 @@ export function compile({ q = "", viewer = null, sort = null, dir = null,
      over different FTS tables — see the note in `meaningAtom`. It is the input
      to the row projection's MATCH and `snippet()`, and to nothing else. */
   /* `drops` holds the warnings that DROPPED a term (R30); `zone` is the caller's, for R27's local days. */
-  const ctx = { warnings: [], drops: [], textAtoms: [], sort: null, meaningArms: [], passageTerms: [],
-                zone: typeof zone === "string" ? zone : null, frs: null };
+  /** @type {string[]} */
+  const warnings = [];
   /* R25: the relation the projection is read through, `compile(query, {projection: {table, key}})`. */
-  const rel = relationOf(relation, ctx.warnings);
+  const rel = relationOf(relation, warnings);
   /* A bundle's row in every statement: `bundles b`, and the projection's relation `bp` beside it. */
   const rowJoin = rel ? `JOIN ${rel.table} bp ON bp.fts_id = s.fid JOIN bundles b ON b.bundle_id = bp.${rel.key}`
                       : `JOIN bundles b ON b.fts_id = s.fid`;
+  /** @param {string} col */
   const ref = (col) => (rel && PROJ_COLS.has(col) ? `bp.${col}` : `b.${col}`);
   /* R26: the fields the caller names a relation for, read through it wherever the plan filters (`metaSql`),
      facets or sorts (`fieldRef`) by them. */
-  const frs = fieldRelationsOf(relation, ctx.warnings);
-  ctx.frs = frs;
-  const fieldRef = (col) => (frs.has(col) ? fieldValue(frs.get(col)) : ref(col));
+  const frs = fieldRelationsOf(relation, warnings);
+  /** @type {Ctx} */
+  const ctx = { warnings, drops: [], textAtoms: [], sort: null, meaningArms: [], passageTerms: [],
+                zone: typeof zone === "string" ? zone : null, frs };
+  /** @param {string} col */
+  const fieldRef = (col) => (frs.has(col) ? fieldValue(defined(frs.get(col), "col")) : ref(col));
   let ast = parseTokens(tokenize(q), implicitOp === "or" ? "or" : "and", ctx);
   const rowArm = typeof rows === "string" && rows.toLowerCase() in MEANING ? rows.toLowerCase() : null;
   /* R31 (R085-21): under `rows=passage`, a query with no `passage:` term reads its positive bare words as
      `passage:` terms, so the scope is what `passage:` gives and not the bundles whose own text holds the words.
      `text:`, a negated word and every selector keep their meaning. */
   if (rowArm === "passage") {
+    /** @param {QueryNode | null | undefined} n @returns {boolean | string | undefined} */
     const hasPassage = (n) => !!n && typeof n === "object"
-      && ((n.op === "meaning" && n.arm === "passage" && n.field) || hasPassage(n.kid) || (Array.isArray(n.kids) && n.kids.some(hasPassage)));
+      && ((n.op === "meaning" && n.arm === "passage" && n.field) || ("kid" in n && hasPassage(n.kid))
+          || (n.kids !== undefined && Array.isArray(n.kids) && n.kids.some(hasPassage)));
     if (!hasPassage(ast)) {
-      const sub = MEANING.passage.sub.text;
+      const sub = defined(MEANING.passage, "sub").sub.text;
+      /** @type {Set<TextAtom>} */
       const moved = new Set();
+      /** @param {QueryNode} n @param {boolean} negated @returns {QueryNode} */
       const toPassage = (n, negated) => {
         if (!n || typeof n !== "object") return n;
         if (n.op === "not") { const k = toPassage(n.kid, !negated); return k === n.kid ? n : { ...n, kid: k }; }
-        if (Array.isArray(n.kids)) return { ...n, kids: n.kids.map((k) => toPassage(k, negated)) };
+        if (n.kids !== undefined && Array.isArray(n.kids)) return { ...n, kids: n.kids.map((k) => toPassage(k, negated)) };
         if (n.op !== "text" || !n.bare || negated) return n;
         moved.add(n);
-        ctx.meaningArms.push({ arm: "passage", field: "text", column: sub.col });
+        ctx.meaningArms.push({ arm: "passage", field: "text", column: defined(sub, "col").col });
         const expr = ftsAtom(n);
         ctx.passageTerms.push(expr);
-        return { op: "meaning", arm: "passage", field: "text", col: sub.col, cmp: "match", value: n.value, fts: expr };
+        return { op: "meaning", arm: "passage", field: "text", col: defined(sub, "col").col, cmp: "match", value: n.value, fts: expr };
       };
-      ast = toPassage(ast, false);
+      ast = ast && toPassage(ast, false);
       if (moved.size) {
         ctx.textAtoms = ctx.textAtoms.filter((a) => !moved.has(a));
         ctx.warnings.push("words read as passage words (rows=passage); use text: for the record's own text");
@@ -2295,16 +2810,20 @@ export function compile({ q = "", viewer = null, sort = null, dir = null,
      is not narrowed to bundles whose own text holds them. `text:`, a negated word and every selector keep their
      meaning. */
   if (rowArm === "leg") {
+    /** @param {QueryNode | null | undefined} n @returns {boolean} */
     const hasText = (n) => !!n && typeof n === "object"
-      && ((n.op === "text" && !n.bare) || hasText(n.kid) || (Array.isArray(n.kids) && n.kids.some(hasText)));
+      && ((n.op === "text" && !n.bare) || ("kid" in n && hasText(n.kid))
+          || (n.kids !== undefined && Array.isArray(n.kids) && n.kids.some(hasText)));
     if (!hasText(ast)) {
+      /** @type {Set<TextAtom>} */
       const moved = new Set();
+      /** @param {QueryNode | null} n @param {boolean} negated @returns {QueryNode | null} */
       const drop = (n, negated) => {
         if (!n || typeof n !== "object") return n;
         if (n.op === "not") { const k = drop(n.kid, !negated); return k === n.kid ? n : k ? { ...n, kid: k } : null; }
-        if (Array.isArray(n.kids)) {
-          const kids = n.kids.map((k) => drop(k, negated)).filter(Boolean);
-          return !kids.length ? null : kids.length === 1 ? kids[0] : { ...n, kids };
+        if (n.kids !== undefined && Array.isArray(n.kids)) {
+          const kids = n.kids.map((k) => drop(k, negated)).filter((k) => k !== null);
+          return !kids.length ? null : kids.length === 1 ? defined(kids[0], "op") : { ...n, kids };
         }
         if (n.op !== "text" || !n.bare || negated) return n;
         moved.add(n);
@@ -2325,11 +2844,12 @@ export function compile({ q = "", viewer = null, sort = null, dir = null,
   const gate = viewerPredicate(viewer);
   /* R10, R15: relevance, snippets and the passage rows centre on the POSITIVE terms only —
      a term under NOT is one the member asked NOT to see, so it neither orders nor matches. */
+  /** @type {{text: TextAtom[], passage: Array<string | undefined>}} */
   const positive = { text: [], passage: [] };
-  (function walk(node, negated) {
+  (/** @param {QueryNode | null} node @param {boolean} negated @returns {void} */ function walk(node, negated) {
     if (!node || typeof node !== "object") return;
     if (node.op === "not") return walk(node.kid, !negated);
-    if (Array.isArray(node.kids)) return node.kids.forEach((k) => walk(k, negated));
+    if (node.kids !== undefined && Array.isArray(node.kids)) return node.kids.forEach((k) => walk(k, negated));
     if (negated) return;
     if (node.op === "text") positive.text.push(node);
     else if (node.op === "meaning" && node.cmp === "match") positive.passage.push(node.fts);
@@ -2368,8 +2888,11 @@ export function compile({ q = "", viewer = null, sort = null, dir = null,
      their term while the statement had returned every unit in scope. In the
      shipped code the two agreed, so nothing could have caught it except an arm
      that pulled them apart. One predicate, two callers. */
-  const passageOn = (armName) =>
-    !!(armName && MEANING[armName] && MEANING[armName].ftsTable && passageMatch);
+  /** @param {string | null} armName @returns {boolean} */
+  const passageOn = (armName) => {
+    const arm = armName ? MEANING[armName] : undefined;
+    return !!(armName && arm && arm.ftsTable && passageMatch);
+  };
   const set = setSql(ast, rel, frs);
   /* ---------------------------------------------------------------------
    * REC-92 / §4.4 — THE TALLY IS TAKEN OVER THE QUERY'S *OTHER* ARMS, AND
@@ -2396,6 +2919,7 @@ export function compile({ q = "", viewer = null, sort = null, dir = null,
    * wider than a viewer may see. A query with NO other arms yields the whole
    * corpus, which is the honest denominator for *we searched everything and
    * found nothing*. */
+  /** @param {QueryNode | null} node @param {string} arm @returns {QueryNode | null} */
   const stripMeaningArm = (node, arm) => {
     if (!node) return null;
     if (node.op === "meaning") return node.arm === arm ? null : node;
@@ -2403,13 +2927,14 @@ export function compile({ q = "", viewer = null, sort = null, dir = null,
       const k = stripMeaningArm(node.kid, arm);
       return k ? { ...node, kid: k } : null;
     }
-    if (Array.isArray(node.kids)) {
-      const kids = node.kids.map((k) => stripMeaningArm(k, arm)).filter(Boolean);
+    if (node.kids !== undefined && Array.isArray(node.kids)) {
+      const kids = node.kids.map((k) => stripMeaningArm(k, arm)).filter((k) => k !== null);
       if (!kids.length) return null;
-      return kids.length === 1 ? kids[0] : { ...node, kids };
+      return kids.length === 1 ? defined(kids[0], "op") : { ...node, kids };
     }
     return node;
   };
+  /** @param {string} arm */
   const armSet = (arm) => setSql(stripMeaningArm(ast, arm), rel, frs);
 
   /* Whether the query is a bare implicit conjunction of more than one atom,
@@ -2435,6 +2960,7 @@ export function compile({ q = "", viewer = null, sort = null, dir = null,
      with what the viewer may see, so the gate bounds the page, the count, the
      facets, and select-all identically. There is no path to `hits` that does
      not go through `scope`. */
+  /** @param {boolean} withRanked @param {SetChain | null} [overrideSet] @returns {Statement} */
   const cte = (withRanked, overrideSet = null) => {
     /* An explicit id list is an ARM of the query, not a filter applied after it.
        Compiling it here is what keeps a stored selection on the same path as
@@ -2476,11 +3002,12 @@ export function compile({ q = "", viewer = null, sort = null, dir = null,
      on rows that have no value. */
   const sortField = ctx.sort?.field || (rank ? "relevance" : "updated");
   const sortDir = ctx.sort?.dir || (sortField === "relevance" ? "ASC" : "DESC");
+  /** @type {string} */
   let order;
   if (sortField === "relevance" && rank) order = `COALESCE(r.score, 0) ${sortDir}, b.bundle_id ASC`;
   else if (sortField === "relevance") order = `b.last_updated DESC, b.bundle_id ASC`;
   else {
-    const col = fieldRef(SORTABLE[sortField]);
+    const col = fieldRef(String(SORTABLE[sortField]));
     order = localize("query-language.query.col_is_null_asc_col", "({col} IS NULL) ASC, {col_2} {sortDir}, b.bundle_id ASC", { col: String(col), col_2: String(col), sortDir: String(sortDir) });
   }
 
@@ -2519,6 +3046,7 @@ export function compile({ q = "", viewer = null, sort = null, dir = null,
     const tsArgs = rank ? [snip, snip, snip, snip, rank] : [];
     /* One selection of the first matching unit serves both columns (R33's snippet, R34's unit): the same rows in the same
        order, so the unit named is the unit cut. R34 (fix round 9; K4922): the caller reads its kind and extent by key. */
+    /** @param {string} select */
     const firstUnit = (select) => passageMatch
       ? ["(SELECT", select, "FROM", pm.table, "ct"].join(" ")
         + ` JOIN ${pm.ftsTable} ON ${pm.ftsTable}.rowid = ct.rowid`
@@ -2564,7 +3092,7 @@ export function compile({ q = "", viewer = null, sort = null, dir = null,
     .map((f) => String(f).toLowerCase()).filter((f) => {
       if (!(f in FIELDS)) return false;
       /* A field a bundle can hold many values of (R28) is not a facet: it is said, and the rest are counted. */
-      if (FIELDS[f].rel) { ctx.warnings.push(localize("query-language.query.facets_stringify_can_hold_many", "facets: {stringify} can hold many values per record; not a facet", { stringify: String(JSON.stringify(f)) })); return false; }
+      if (defined(FIELDS[f], "rel").rel) { ctx.warnings.push(localize("query-language.query.facets_stringify_can_hold_many", "facets: {stringify} can hold many values per record; not a facet", { stringify: String(JSON.stringify(f)) })); return false; }
       return true;
     });
   /* ALL the facets in ONE statement. The first version ran one statement per
@@ -2578,12 +3106,13 @@ export function compile({ q = "", viewer = null, sort = null, dir = null,
      arms instead of inlining it into each. */
   const facets_ = () => {
     if (!facetList.length) return [];
+    /** @type {Statement[]} */
     const out = [];
     for (let i = 0; i < facetList.length; i += MAX_COMPOUND) {
       const group = facetList.slice(i, i + MAX_COMPOUND);
       const c = cte(false);
       const arms = group.map((name) => {
-        const f = FIELDS[name];
+        const f = defined(FIELDS[name], "col");
         return localize("query-language.query.select_name_as_field_fieldref", "SELECT '{name}' AS field, {fieldRef} AS value, count(*) AS n\n  FROM scope s {rowJoin}\n  WHERE {sql} AND {fieldRef_2} IS NOT NULL GROUP BY {fieldRef_3}", { name: String(name), fieldRef: String(fieldRef(f.col)), rowJoin: String(rowJoin), sql: String(gate.sql), fieldRef_2: String(fieldRef(f.col)), fieldRef_3: String(fieldRef(f.col)) });
       });
       out.push({ sql: `${c.sql.replace("hits(fid) AS (", "hits(fid) AS MATERIALIZED (")}\n`
@@ -2643,9 +3172,10 @@ export function compile({ q = "", viewer = null, sort = null, dir = null,
    * narrowed answer this whole item exists to remove. Visibility and existence
    * are different questions and only the first is a disclosure.
    * ---------------------------------------------------------------------- */
+  /** @param {MeaningOptions} [options] @returns {Statement | null} */
   const meaning = ({ mode = "rows" } = {}) => {
     if (!rowArm) return null;
-    const m = MEANING[rowArm];
+    const m = defined(MEANING[rowArm], "refs");
     const c = cte(false);
     const args = [...c.args, ...gate.args];
     /* Clause 2, one per column that names another bundle. `bundles b` inside the
@@ -2659,6 +3189,7 @@ export function compile({ q = "", viewer = null, sort = null, dir = null,
        `args` itself is left exactly as it was so `count` and `levels` — and the
        three arms that predate this item — bind byte-identically. */
     let refSql = "";
+    /** @type {SqlValue[]} */
     const refArgs = [];
     for (const col of m.refs) {
       refSql += `\n   AND (NOT EXISTS (SELECT 1 FROM bundles b WHERE b.bundle_id = m.${col})`
@@ -2785,8 +3316,9 @@ export function compile({ q = "", viewer = null, sort = null, dir = null,
        join cannot change either count because it is on the other table's PRIMARY
        KEY (asserted by R15's test in `test/m/query-language/converts.test.mjs`, not
        reasoned about here). */
-    const joined = m.rowJoin
-      ? `\n LEFT JOIN ${m.rowJoin.table} ${m.rowJoin.alias} ON ${m.rowJoin.on}` : "";
+    const rj = m.rowJoin;
+    const joined = rj
+      ? `\n LEFT JOIN ${rj.table} ${rj.alias} ON ${rj.on}` : "";
     /* REC-92 — THE MATCH ON THE ROW SHAPE, AND IT IS A CORRECTNESS REQUIREMENT
        BEFORE IT IS A SNIPPET REQUIREMENT. The ARM selects BUNDLES that hold a
        matching unit; without this the row shape would then return EVERY indexed
@@ -2812,7 +3344,7 @@ export function compile({ q = "", viewer = null, sort = null, dir = null,
        answered `no such column: pf` from inside the count. Measured, not
        recalled — the arm existed and the row shape did not, which is exactly the
        shape `op=invitelook` shipped in with 1,276 assertions passing. */
-    const fts = passageOn(rowArm)
+    const fts = passageOn(rowArm) && m.ftsTable !== undefined && m.ftsColumn !== undefined
       ? { name: m.ftsTable, expr: passageMatch, col: m.ftsColumn } : null;
     const ftsJoin = fts ? `\n JOIN ${fts.name} ON ${fts.name}.rowid = m.rowid` : "";
     /* The MATCH goes AFTER the gate and after `refSql` so the argument order is
@@ -2841,8 +3373,8 @@ export function compile({ q = "", viewer = null, sort = null, dir = null,
        REGISTRY's and carries no member input. */
     const computed = Object.entries(m.rowComputed || {})
       .map(([name, expr]) => `, (${expr}) AS ${name}`).join("");
-    const reached = m.rowJoin
-      ? m.rowJoin.cols.map((c2) => `, ${m.rowJoin.alias}.${c2} AS ${c2}`).join("") : "";
+    const reached = rj
+      ? rj.cols.map((c2) => `, ${rj.alias}.${c2} AS ${c2}`).join("") : "";
     /* REC-92 — `snippet` IS ALWAYS A COLUMN AND NEVER A MISSING KEY, on the
        precedent this compiler already set for the bundle page (`, NULL AS
        snippet` when nothing was ranked). A column that appears only sometimes
@@ -2858,8 +3390,9 @@ export function compile({ q = "", viewer = null, sort = null, dir = null,
           : `, NULL AS snippet`)
       : "";
     const snipArgs = m.ftsTable && fts ? [snip, snip] : [];
+    const rl = m.rowLabel;
     const sel = `b.bundle_id AS bundle_id, b.object_type AS bundle_type, `
-              + m.row.map((c2) => m.rowLabel?.[c2] ? `(${m.rowLabel[c2]}) AS ${c2}` : `m.${c2} AS ${c2}`).join(", ")
+              + m.row.map((c2) => rl?.[c2] ? `(${rl[c2]}) AS ${c2}` : `m.${c2} AS ${c2}`).join(", ")
               + reached + present + computed + snipCol;
     /* The ORDER BY is the GRAIN's own identity, which is what makes paging over
        meaning rows total rather than merely tidy — without it a leg can appear on
@@ -2886,16 +3419,20 @@ export function compile({ q = "", viewer = null, sort = null, dir = null,
      GROUP BY form returns O(distinct values) rows and makes SQLite sort, the scan
      form returns O(rows in scope) and makes JS count. Both count alike (R14, proven
      in `test/m/query-language/statements.test.mjs`). */
+  /** @returns {Statement | null} */
   const facetScan = () => {
     if (!facetList.length) return null;
     const c = cte(false);
     /* A field read through its relation is named by its registry column, which `facetCols` publishes (R26). */
-    const sel = facetList.map((n) => (frs.has(FIELDS[n].col) ? `${fieldRef(FIELDS[n].col)} AS ${FIELDS[n].col}`
-                                                              : ref(FIELDS[n].col))).join(", ");
+    const sel = facetList.map((n) => {
+      const fd = defined(FIELDS[n], "col");
+      return frs.has(fd.col) ? `${fieldRef(fd.col)} AS ${fd.col}` : ref(fd.col);
+    }).join(", ");
     return { sql: `${c.sql}\nSELECT ${sel} FROM scope s ${rowJoin}\nWHERE ${gate.sql}`,
              args: [...c.args, ...gate.args] };
   };
 
+  const rowMeaning = rowArm === null ? null : defined(MEANING[rowArm], "table");
   return {
     ast, warnings: ctx.warnings, drops: ctx.drops, gate: gate.scope, viewer: gate.viewer,
     sort: { field: sortField, dir: sortDir }, limit: lim, offset: off,
@@ -2960,15 +3497,15 @@ export function compile({ q = "", viewer = null, sort = null, dir = null,
        fact from an absence, the exact move this whole arm exists to stop. It is
        a BOOLEAN about the plan and not a copy of the member's terms: the terms
        are already published on `query.meaningArms`. */
-    meaning: rowArm ? {
-      arm: rowArm, table: MEANING[rowArm].table, level: MEANING[rowArm].level,
-      grain: MEANING[rowArm].rowGrain, identity: MEANING[rowArm].identity,
+    meaning: rowArm && rowMeaning ? {
+      arm: rowArm, table: rowMeaning.table, level: rowMeaning.level,
+      grain: rowMeaning.rowGrain, identity: rowMeaning.identity,
       limit: mLim, offset: mOff,
       matched: passageOn(rowArm),
-      fts: !!MEANING[rowArm].ftsTable,
+      fts: !!rowMeaning.ftsTable,
     } : null,
     facetFields: facetList,
-    facetCols: facetList.map((n) => FIELDS[n].col),
+    facetCols: facetList.map((n) => defined(FIELDS[n], "col").col),
     /* REC-108 / D-379: which CACHED columns this plan reaches, and by which of
        the three routes. The PLAN states the routes; only the caller knows which
        of them it will actually execute (a `count` runs no facets and no page),
@@ -2999,22 +3536,38 @@ export function compile({ q = "", viewer = null, sort = null, dir = null,
  * check is made against what the caller will run it with: a T33 field the caller can read is not a drop. Neither is
  * kept in the form. Pure; never throws.
  * ------------------------------------------------------------------------- */
+/** The form a standing question keeps (R30), or a refusal naming why. Pure; never throws.
+ *  @param {unknown} [query] `{q, implicitOp, sort, dir, zone}`; anything else in it is not kept
+ *  @param {unknown} [relation] `compile`'s second argument
+ *  @returns {SavedForm} */
 export function savedForm(query = {}, relation = null) {
+  /** @param {"SAVED_QUERY_EMPTY" | "SAVED_QUERY_DROPS" | "SAVED_QUERY_SELECTION"} reason @param {string} detail
+   *  @param {string[]} [warnings] @returns {SavedForm} */
   const refuse = (reason, detail, warnings = []) => ({ ok: false, reason, detail, warnings });
   try {
     const o = query && typeof query === "object" ? query : {};
-    if (Array.isArray(o.ids) ? o.ids.length > 0 : o.ids !== undefined && o.ids !== null)
+    const ids = "ids" in o ? o.ids : undefined;
+    if (isList(ids) ? ids.length > 0 : ids !== undefined && ids !== null)
       return refuse("SAVED_QUERY_SELECTION", "it carries ids: a selection, not a search, and a selection is not re-run");
-    const q = typeof o.q === "string" ? o.q : "";
-    const implicitOp = o.implicitOp === "or" ? "or" : "and";
+    const typed = "q" in o ? o.q : undefined;
+    const q = typeof typed === "string" ? typed : "";
+    const implicitOp = ("implicitOp" in o ? o.implicitOp : undefined) === "or" ? "or" : "and";
+    /** @type {string[]} */
     const drops = [];
-    let sort = null, dir = null;
-    if (o.sort !== undefined && o.sort !== null && o.sort !== "") {
-      const key = String(o.sort).toLowerCase();
-      if (!(key in SORTABLE)) drops.push(localize("query-language.query.sort_stringify_is_not_a", "sort: {stringify} is not a sort key", { stringify: String(JSON.stringify(String(o.sort))) }));
-      else { sort = key; dir = /^d/i.test(String(o.dir ?? "")) ? "desc" : o.dir ? "asc" : null; }
+    /** @type {string | null} */
+    let sort = null;
+    /** @type {"asc" | "desc" | null} */
+    let dir = null;
+    const sortAsked = "sort" in o ? o.sort : undefined;
+    if (sortAsked !== undefined && sortAsked !== null && sortAsked !== "") {
+      const key = String(sortAsked).toLowerCase();
+      if (!(key in SORTABLE)) drops.push(localize("query-language.query.sort_stringify_is_not_a", "sort: {stringify} is not a sort key", { stringify: String(JSON.stringify(String(sortAsked))) }));
+      else {
+        const dirAsked = "dir" in o ? o.dir : undefined;
+        sort = key; dir = /^d/i.test(String(dirAsked ?? "")) ? "desc" : dirAsked ? "asc" : null;
+      }
     }
-    const plan = compile({ q, implicitOp, zone: o.zone ?? null }, relation);
+    const plan = compile({ q, implicitOp, zone: ("zone" in o ? o.zone : undefined) ?? null }, relation);
     drops.push(...plan.drops);
     if (drops.length)
       return refuse("SAVED_QUERY_DROPS", localize("query-language.query.compiling_it_drops_v1_so", "compiling it drops {v1}, so what would be saved is not what would run", { v1: String(drops.length === 1 ? "a term" : `${drops.length} terms`) }), drops);

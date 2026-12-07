@@ -4,18 +4,41 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, sha, MACHINE, ANN, BOB, OUTSIDER } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Money } from '../../../src/money/index.mjs' */
+
+/** The fact `readFact` answers, where it answers one. @param {Money} m @param {unknown} factId @param {unknown} viewer */
+const factOf = (m, factId, viewer) => {
+  const r = m.readFact({ factId, viewer });
+  assert.ok("fact" in r && r.fact, JSON.stringify(r));
+  return r.fact;
+};
+/** What `readSet` answers, where it answers a set. @param {Money} m @param {unknown} setId @param {unknown} viewer */
+const setOf = (m, setId, viewer) => {
+  const r = m.readSet({ setId, viewer });
+  assert.ok("inclusions" in r && r.inclusions && r.proposals, JSON.stringify(r));
+  return r;
+};
 
 const NOT_STATED = { stated: false, says: word("screen.money.notstated") };
+/** @param {{ rows(q: string, ...a: unknown[]): unknown[] }} s */
 const snapshot = (s) => JSON.stringify(["money_facts", "money_concerns", "money_withdrawals", "money_sets", "money_set_acts", "money_set_proposals"]
   .map((t) => s.rows(`SELECT * FROM ${t} ORDER BY rowid`)));
 
 /* A trail set with the facts included by a member; answers the set's id and a reader of one fact's row. */
+/** @param {{ m: Money }} s @param {unknown[]} facts @param {{ viewer?: string, by?: string }} [opts] */
 function trail(s, facts, { viewer = ANN, by = ANN } = {}) {
-  const set = s.m.createSet({ purpose: "trail", label: "harbour money trail", by }).set_id;
+  const made = s.m.createSet({ purpose: "trail", label: "harbour money trail", by });
+  const set = "set_id" in made ? made.set_id : undefined;
   for (const f of facts) assert.equal(s.m.include({ setId: set, factId: f, reason: "follows the harbour money", by }).ok, true);
+  /** @param {unknown} factId @param {string} [v] */
   const row = (factId, v = viewer) => {
-    const r = s.m.readSet({ setId: set, viewer: v });
-    return [...r.inclusions, ...r.proposals].find((e) => e.fact_id === factId)?.trail;
+    const r = setOf(s.m, set, v);
+    const entry = [...r.inclusions, ...r.proposals].find((e) => e.fact_id === factId);
+    /* readSet's stated answer has no `trail` on an entry (its two found shapes reduce to the one without), so the row
+       is read here as an unknown value until money's source states its trail row kind. */
+    const found = entry && "trail" in entry ? entry.trail : undefined;
+    assert.ok(found);
+    return found;
   };
   return { set, row };
 }
@@ -107,7 +130,7 @@ test("R25 compared: a budget figure is answered beside the paid figure sharing i
   assert.equal(r.budget_only, false);
   assert.equal(/"(sum|total|merged|net)"/.test(JSON.stringify(r)), false, "nothing summed or merged");
   assert.deepEqual([row(lone).compared, row(lone).budget_only], [[], true]);
-  assert.equal("compared" in row(paid), false, "an actual fact is not compared");
+  assert.equal(Object.keys(row(paid)).includes("compared"), false, "an actual fact is not compared");
   assert.equal(s.one(`SELECT count(*) AS n FROM money_facts`).n, before);
   // a withdrawn actual fact is never counted (R7)
   s.m.withdrawFact({ factId: paid, reason: "duplicate", by: ANN });
@@ -121,7 +144,7 @@ test("R25 adjustments: a later change is an adjusts answered beside the fact, ne
   const { row } = trail(s, [adopted]);
   const r = row(adopted);
   assert.deepEqual(r.adjustments, [{ fact_id: adj, sign: "-", amount: "-50000", as_read: "(50,000)", phase: "adjusted", withdrawn: false }]);
-  assert.equal(s.m.readFact({ factId: adopted, viewer: ANN }).fact.amount, "1000000", "the figure is never netted");
+  assert.equal(factOf(s.m, adopted, ANN).amount, "1000000", "the figure is never netted");
   assert.equal(JSON.stringify(r).includes("950000"), false);
 });
 
@@ -132,12 +155,19 @@ test("R25 basis undetermined is a gap; a trail row beside an open proposal; an a
   const t = trail(s, [f]);
   assert.deepEqual(t.row(f).gaps, ["moved", "basis"]);
   s.m.proposeInclusion({ setId: t.set, factId: proposed, method: "same fund code and period", by: MACHINE });
-  const r = s.m.readSet({ setId: t.set, viewer: ANN });
-  assert.equal(r.proposals[0].fact_id, proposed);
-  assert.deepEqual(r.proposals[0].trail.to, { stated: true, party: { entity: s.vendor, as_written: "Harbour Dredging Co" }, grade: null });
-  const attr = s.m.createSet({ purpose: "attribution", label: "x", concerns: s.contract, by: ANN }).set_id;
+  const r = setOf(s.m, t.set, ANN);
+  const p0 = r.proposals[0];
+  assert.ok(p0);
+  assert.equal(p0.fact_id, proposed);
+  assert.ok("trail" in p0 && p0.trail);
+  assert.deepEqual(p0.trail.to,
+ { stated: true, party: { entity: s.vendor, as_written: "Harbour Dredging Co" }, grade: null });
+  const madeAttr = s.m.createSet({ purpose: "attribution", label: "x", concerns: s.contract, by: ANN });
+  const attr = "set_id" in madeAttr ? madeAttr.set_id : undefined;
   s.m.include({ setId: attr, factId: f, reason: "r", by: ANN });
-  assert.equal("trail" in s.m.readSet({ setId: attr, viewer: ANN }).inclusions[0], false);
+  const first = setOf(s.m, attr, ANN).inclusions[0];
+  assert.ok(first);
+  assert.equal("trail" in first, false);
 });
 
 test("R25 adding evidence never changes a figure: a later event changes what moved answers, never a field of the fact; the read writes nothing", () => {
@@ -145,7 +175,7 @@ test("R25 adding evidence never changes a figure: a later event changes what mov
   const pay = s.event("payment");
   const id = s.rec({ concerns: [pay] });
   const { set, row } = trail(s, [id]);
-  const fields = () => { const { adjustments: _a, cited_by: _c, ...f } = s.m.readFact({ factId: id, viewer: ANN }).fact; return f; };
+  const fields = () => { const { adjustments: _a, cited_by: _c, ...f } = factOf(s.m, id, ANN); return f; };
   const before = fields();
   assert.equal(row(id).moved.state, "undetermined");
   const stored = snapshot(s);

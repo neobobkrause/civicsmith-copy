@@ -82,22 +82,43 @@ CREATE TABLE IF NOT EXISTS money_detector_gates (
 CREATE INDEX IF NOT EXISTS money_detector_gates_key ON money_detector_gates(detector_id, version);
 `;
 
+/** R6, R13: one `money_detector_results` row, as a run writes it and `rebuild` answers it. The JSON columns are
+ *  `record-grammar.canonicalJson`'s text (undefined only where it has none).
+ *  @typedef {{ result_key: string, result_id: string, detector_id: string, version: number, subject_key: string,
+ *    subject: string | undefined, numerator: string | undefined, denominator: string | undefined,
+ *    derivation: string | undefined, inputs: string | undefined }} ResultRow */
+/** A rebuild's scope as `record-core` hands it (its R77): column to value, or null for the whole table.
+ *  @typedef {{ readonly [column: string]: string | number } | null} RebuildScope */
+/** The results table's rebuild: its rows, writing nothing. @typedef {(scope: RebuildScope) => ResultRow[]} TableRebuild */
+/** One table's declaration, with its classes (record-core R21, R77).
+ *  @typedef {{ name: string, purge: string, expunge: string, export: string, sight: string, derive: string,
+ *    version_chain: boolean } | { name: string, purge: string, expunge: string, export: string, sight: string, derive: string,
+ *    version_chain: boolean, rebuild: TableRebuild, key: string[] }} TableDeclaration */
+/** What `migrateMoneyChecks` runs each statement on: the store's SQL. @typedef {{ exec(query: string, ...bindings: unknown[]): unknown }} SqlRunner */
+
 /** The tables as `record-core.declareTable` takes them (its R21; plan T33 Rules (6): a module with a T33 job declares
- *  its tables explicitly). `results` is derived-rebuildable (R13); its rebuild is the module's own `rebuild`. */
+ *  its tables explicitly). `results` is derived-rebuildable (R13); its rebuild is the module's own `rebuild`.
+ *  @param {TableRebuild} rebuild @returns {TableDeclaration[]} */
 export function moneyChecksTables(rebuild) {
-  const own = { purge: "clear", expunge: "none", export: "admin-only", sight: "group", derive: "stored" };
   return [
-    { name: "money_check_params", ...own, version_chain: true },
-    { name: "money_detectors", ...own, version_chain: false },
-    { name: "money_detector_versions", ...own, version_chain: true },
-    { name: "money_detector_switches", ...own, version_chain: true },
+    { name: "money_check_params", purge: "clear", expunge: "none", export: "admin-only", sight: "group", derive: "stored",
+      version_chain: true },
+    { name: "money_detectors", purge: "clear", expunge: "none", export: "admin-only", sight: "group", derive: "stored",
+      version_chain: false },
+    { name: "money_detector_versions", purge: "clear", expunge: "none", export: "admin-only", sight: "group", derive: "stored",
+      version_chain: true },
+    { name: "money_detector_switches", purge: "clear", expunge: "none", export: "admin-only", sight: "group", derive: "stored",
+      version_chain: true },
     { name: "money_detector_results", purge: "clear", expunge: "none", export: "admin-only", sight: "source",
       derive: "derived-rebuildable", version_chain: false, rebuild, key: ["result_key"] },
-    { name: "money_detector_result_times", ...own, version_chain: false },
-    { name: "money_detector_gates", ...own, version_chain: true },
+    { name: "money_detector_result_times", purge: "clear", expunge: "none", export: "admin-only", sight: "group", derive: "stored",
+      version_chain: false },
+    { name: "money_detector_gates", purge: "clear", expunge: "none", export: "admin-only", sight: "group", derive: "stored",
+      version_chain: true },
   ];
 }
 
+/** Creates the tables and indexes where they are missing. @param {SqlRunner} sql @returns {void} */
 export function migrateMoneyChecks(sql) {
   const bare = MONEY_CHECKS_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const t of bare.split(";")) if (t.trim()) sql.exec(t);
