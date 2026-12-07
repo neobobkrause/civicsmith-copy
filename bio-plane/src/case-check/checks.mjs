@@ -4,6 +4,7 @@
 
 import { word } from "../setup-words/index.mjs";
 
+/** Where a refusal is minted: its function and DEC-49 region. @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/case-check/index.mjs ${fn} > ${region}`;
 
 export const CASE_CHECK_CHECKS = Object.freeze({
@@ -18,3 +19,5 @@ export const CASE_CHECK_CHECKS = Object.freeze({
     translation: word("refusal.NO_ID"),
   },
 });
+
+/** A code of this module's own refusals. @typedef {keyof typeof CASE_CHECK_CHECKS} CaseCheckCode */
