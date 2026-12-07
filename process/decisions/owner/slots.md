@@ -1,5 +1,5 @@
 ### Subject: Slots
-Rule now: the slot number is 8. The owner set it in the coordinator's session (7 Dec 2026, about 19:23 UTC), thirteen minutes after setting 10; the slot-number note was set to 8, confirmed by read-back. Jobs started while it was 10 finish; no new one starts until fewer than 8 run. The stop at the end of round 1 still stands.
+Rule now: the slot number is 0. The owner set it in the coordinator's session (7 Dec 2026, about 22:10 UTC); the slot-number note was set to 0, confirmed by read-back. No new job starts; jobs already running finish. The stop at the end of round 1 still stands.
 - 22 Nov 2026: "Instruction: set the slot number to zero until PROCESS reports back"
 - 22 Nov 2026: "Instruction: set the slot number to 8"
 - 27 Nov 2026: "Instruction: reduce job slots to 4 for now"
@@ -20,5 +20,6 @@ Rule now: the slot number is 8. The owner set it in the coordinator's session (7
 - 7 Dec 2026: "Instruction: set the slots max to 8" (typed in coordinator #43's session about 16:10 UTC; the slot-number note was set to 8, confirmed by read-back, superseding the 13:48Z slots-2 note; passed to ARCH exactly as typed)
 - 7 Dec 2026: "Instruction: set slots max to 10" (typed in coordinator #43's session about 19:10 UTC; the slot-number note was set to 10, confirmed by read-back, superseding the 16:10Z slots-8 note; passed to ARCH exactly as typed. Recorded by this pull request, which replaces PR 2090: 2090 was closed unmerged after GitHub's Actions outage left its passing check unattached)
 - 7 Dec 2026: "Instruction: set slots limit to 8" (typed in coordinator #43's session about 19:23 UTC; the slot-number note was set to 8, confirmed by read-back, superseding the 19:10Z slots-10 note; passed to ARCH #67 exactly as typed)
+- 7 Dec 2026: "Instruction: set the slots max to 0" (typed in coordinator #44's session about 22:10 UTC; the slot-number note was set to 0, confirmed by read-back, superseding the 19:23Z slots-8 note; passed to ARCH #68 exactly as typed)
 Shown to the owner: not yet.
 
