@@ -1781,19 +1781,26 @@ export class Actions {
   /** R3, R11: this module's projection, in the promotion's transaction after the write: legs, ledger and quotes
    *  replaced whole from the document. A malformed replayed entry is skipped, never half-written. It reads at most
    *  `ACTION_LEGS_MAX` legs and `ACTION_LEDGER_MAX` entries (N237): a replayed document holding more is skipped whole,
-   *  its rows cleared and none written, never half-projected (the write refuses one, `#tooLarge`). */
+   *  its rows cleared and none written, never half-projected (the write refuses one, `#tooLarge`).
+   *  @param {import("../promotion/index.mjs").StepContext} c promotion's step context (its R39)
+   *  @returns {null} no keys join the promotion's answer */
   project(c) {
     const { bundleId, promotedType } = c;
-    const fm = c.docFm;
+    const docFm = c.docFm;
     /* R11: a leg's pinned capture is kept as it was first stamped; a leg new in this version is stamped now. The rows
        held are this projection's own, so never more than it writes. */
-    const held = new Map(this.#rows(`SELECT target_id, kind, extent_capture FROM action_basis WHERE bundle_id=?
-      ORDER BY ord LIMIT ?`, bundleId, ACTION_LEGS_MAX)
-      .map((r) => [`${r.target_id}\u0000${r.kind}`, r.extent_capture]));
+    /** @type {{ target_id: string, kind: string, extent_capture: string | null }[]} */
+    const heldRows = /** @type {{ target_id: string, kind: string, extent_capture: string | null }[]} this module's own
+      `action_basis` rows (R2) */ (this.#rows(`SELECT target_id, kind, extent_capture FROM action_basis WHERE bundle_id=?
+      ORDER BY ord LIMIT ?`, bundleId, ACTION_LEGS_MAX));
+    const held = new Map(heldRows.map((r) => [`${r.target_id}\u0000${r.kind}`, r.extent_capture]));
     this.sql.exec(`DELETE FROM action_basis WHERE bundle_id=?`, bundleId);
     this.sql.exec(`DELETE FROM correspondence WHERE bundle_id=?`, bundleId);
     this.sql.exec(`DELETE FROM action_quotes WHERE bundle_id=?`, bundleId);
-    if (promotedType !== "action" || !fm || typeof fm !== "object") return null;
+    if (promotedType !== "action" || !docFm || typeof docFm !== "object") return null;
+    /* The action's own document, as promotion's context carries its front matter (`parseFrontmatter`'s map; R2: this
+       module's own record, decoded as such). */
+    const fm = /** @type {FrontMap} the action's own front matter */ (docFm);
     /* R8: who stated the premise override and when, stamped once, the first time a version carries it. */
     const ov = Actions.overrideOf(fm);
     if (ov) this.sql.exec(`INSERT INTO action_overrides (bundle_id, reason, ground, stated_by, at) VALUES (?,?,?,?,?)
@@ -1803,8 +1810,9 @@ export class Actions {
        differs from the latest held; never rewritten (R36). */
     for (const [field, value, reason] of [["press_terms", fm.press_terms ?? null, null],
                                           ["reply_owed", fm.reply_owed ?? null, fm.reply_owed_reason ?? null]]) {
-      const last = this.#one(`SELECT seq, value FROM action_field_history WHERE bundle_id=? AND field=? ORDER BY seq DESC
-        LIMIT 1`, bundleId, field);
+      const last = /** @type {{ seq: number, value: string } | null} this module's own `action_field_history` row (R2) */
+        (this.#one(`SELECT seq, value FROM action_field_history WHERE bundle_id=? AND field=? ORDER BY seq DESC
+        LIMIT 1`, bundleId, field));
       const v = JSON.stringify(value);
       if (last ? last.value === v : value === null) continue;
       this.sql.exec(`INSERT INTO action_field_history (bundle_id, field, seq, value, reason, by, at) VALUES (?,?,?,?,?,?,?)`,
@@ -1816,8 +1824,9 @@ export class Actions {
     const alegs = Array.isArray(fm.action_basis) ? fm.action_basis : [];
     for (let i = 0; i < alegs.length; i++) {
       const leg = alegs[i];
-      if (!leg || typeof leg.target !== "string") continue;
-      const type = normalizeType(OBJECT_TYPES[leg.target.split("-")[0]]) ?? "";
+      /* a leg that is no map names no target */
+      if (!leg || typeof leg !== "object" || Array.isArray(leg) || typeof leg.target !== "string") continue;
+      const type = normalizeType(OBJECT_TYPES[String(leg.target.split("-")[0])]) ?? "";
       const key = `${leg.target}\u0000${typeof leg.kind === "string" ? leg.kind : ""}`;
       let pinned = typeof leg.extent_capture === "string" && /^[0-9a-f]{64}$/.test(leg.extent_capture) ? leg.extent_capture : null;
       if (!pinned && held.has(key)) pinned = held.get(key) ?? null;
@@ -1832,23 +1841,29 @@ export class Actions {
     for (let i = 0; i < entries.length; i++) {
       const e = entries[i];
       if (!e || typeof e !== "object") continue;
-      const sha = typeof e.artifact_sha === "string" && e.artifact_sha.trim()
-        ? e.artifact_sha.trim().replace(/^sha256:/, "").toLowerCase() : null;
+      /* An entry that is a list holds none of the keys read through `m` (no list member is named so); its `at` is read
+         off the entry itself, as before. */
+      /** @type {FrontMap} */
+      const m = Array.isArray(e) ? {} : e;
+      const sha = typeof m.artifact_sha === "string" && m.artifact_sha.trim()
+        ? m.artifact_sha.trim().replace(/^sha256:/, "").toLowerCase() : null;
       const reg = sha ? this.#one(`SELECT bundle_id FROM register WHERE capture_sha=?`, sha) : null;
       this.sql.exec(
         `INSERT INTO correspondence (bundle_id,ord,direction,at,medium,party,artifact_bundle_id,artifact_sha,account,author,recorded_at)
          VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-        bundleId, i, typeof e.direction === "string" ? e.direction : "", e.at != null ? String(e.at) : "",
-        typeof e.medium === "string" ? e.medium : null, typeof e.party === "string" ? e.party : null,
-        reg ? reg.bundle_id : (typeof e.artifact_bundle_id === "string" ? e.artifact_bundle_id : null), sha,
-        typeof e.account === "string" && e.account.trim() ? e.account : null,
-        typeof e.author === "string" && e.author.trim() ? e.author : null,
-        typeof e.recorded_at === "string" ? e.recorded_at : null);
+        bundleId, i, typeof m.direction === "string" ? m.direction : "", e.at != null ? String(e.at) : "",
+        typeof m.medium === "string" ? m.medium : null, typeof m.party === "string" ? m.party : null,
+        reg ? reg.bundle_id : (typeof m.artifact_bundle_id === "string" ? m.artifact_bundle_id : null), sha,
+        typeof m.account === "string" && m.account.trim() ? m.account : null,
+        typeof m.author === "string" && m.author.trim() ? m.author : null,
+        typeof m.recorded_at === "string" ? m.recorded_at : null);
     }
+    /** @type {string | null} the counterparty's name as action-grammar reads it (R3, R9, R27) */
     const cpName = counterpartyName(fm.counterparty);
     for (let i = 0; i < entries.length; i++) {
       const e = entries[i];
-      if (!isQuoteEntry(e) || quoteFindings(entries, i).length) continue;
+      /* a quote entry (`isQuoteEntry`) is a map */
+      if (!isQuoteEntry(e) || !e || typeof e !== "object" || Array.isArray(e) || quoteFindings(entries, i).length) continue;
       this.sql.exec(
         `INSERT INTO action_quotes (bundle_id,ord,amount,value,currency,basis,answers_ord,revises_ord,counterparty,at)
          VALUES (?,?,?,?,?,?,?,?,?,?)`,
@@ -1863,15 +1878,20 @@ export class Actions {
   }
 
   /** R51: the audit's action arm over one bundle image (record-core R59): C-2.10's arms and C-11.1 over an action,
-   *  and C-6.1's `responds_to` arm over any document. */
+   *  and C-6.1's `responds_to` arm over any document.
+   *  @param {{ readonly files?: Map<string, unknown> | null } | null | undefined} image the bundle's image as record-core
+   *  hands it (its R59's `AuditImage`), of which this reads its files alone @returns {Finding[]} the grammar's findings */
   audit(image) {
     const files = image && image.files instanceof Map ? image.files : null;
+    /* the file as held: text, or (read as before) bytes */
     const md = files ? files.get("bundle.md") : null;
     const text = typeof md === "string" ? md : md instanceof Uint8Array ? new TextDecoder().decode(md) : null;
     if (text === null) return [];
+    /** @type {FrontMap | null} */
     let fm = null;
     try { fm = parseFrontmatter(text).data; } catch { fm = null; }
     if (!fm || typeof fm !== "object") return [];
+    /** @type {Finding[]} */
     const findings = [];
     respondsToEdgeFindings(fm, findings);
     if (fm.object_type === "action")
@@ -1929,6 +1949,14 @@ export class Actions {
    * this op neither suppresses it nor quietly marks it met — that would be the
    * machine authoring the answer to the question the deadline asked. Overdue is
    * DERIVED on read (see #actionDerived) and what to do about it is the member's. */
+  /**
+   * `actionMove`'s arguments (REC-24 (c)), each as the caller sends it (`op=actionmove` hands its query's values): the
+   * action, the state it moves to, the member's reason, the resolution on a move to `resolved` (each read as text), and
+   * the control plane's stamps.
+   * @typedef {{ target?: string | null, to?: string | null, reason?: unknown, resolution?: unknown, viewer?: unknown,
+   *             author?: unknown }} ActionMoveArgs
+   */
+  /** @param {ActionMoveArgs} [args] */
   actionMove({ target, to, reason = "", resolution = "", viewer = null, author = null } = {}) {
     const who = String(author ?? "").trim();
     /* DEC-49 REGION is-machine-move-action — REC-64/C-32.3. The fence alone. */
@@ -1974,10 +2002,13 @@ export class Actions {
        contract it was authored under and not by the type its id prefix implies. */
     const spec = vocabFor(STATES, fm.object_type ?? b.object_type);
     const legal = spec?.legal || [];
-    if (!legal.includes(to))
+    /* `legal` lists states, each a string: nothing else is one of them. */
+    if (typeof to !== "string" || !legal.includes(to))
       return { ok: false, reason: "BAD_TARGET_STATE", to, target, legal,
                detail: `an action's state is one of ${legal.join(", ")}` };
-    const legalFrom = (spec?.edges?.[b.current_state]) || [];
+    /* The edges are keyed by state, each a string: a state read as anything else names no edge. */
+    const heldState = b.current_state;
+    const legalFrom = (typeof heldState === "string" ? spec?.edges?.[heldState] : undefined) || [];
     if (!legalFrom.includes(to))
       return { ok: false, reason: "ILLEGAL_TRANSITION", to, target, from: b.current_state,
                object_type: fm.object_type ?? b.object_type, legal_from: legalFrom,
