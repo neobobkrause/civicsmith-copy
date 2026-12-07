@@ -12,9 +12,16 @@ import * as PUB from "../../../src/publication/index.mjs";
 import * as CT from "../../../src/case-tensions/index.mjs";
 import * as CG from "../../../src/case-grammar/index.mjs";
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
+/** @import { FixtureRow } from "./fixture.mjs" */
+/** @import { Publication } from "../../../src/publication/index.mjs" */
 
 const F = "INQ-2026-0001", G = "INQ-2026-0002", DOC = "INFO-2026-0001-minutes", CASE = "CASE-2026-0001";
+/** @param {Array<{target: string, version_sha: string | null, edition?: number, role?: string}>} roles */
 const roster = (roles) => roles.map((r) => ({ bundle_id: r.target, version_sha: r.version_sha, role: r.role ?? "load_bearing" }));
+/** @param {FixtureRow | null} row @returns {FixtureRow} the row; a TypeError where none was read */
+const got = (row) => { if (row === null) throw new TypeError("no row was read"); return row; };
+/** @param {object} r @returns {unknown} its reason */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
 
 function base() {
   const w = world();
@@ -26,6 +33,7 @@ function base() {
   return { w, proj, roles };
 }
 /* CASE edition 1 signed over F; edition 2 prepared, unsigned. */
+/** @param {{timeline?: unknown}} [opts] */
 function signed(opts = {}) {
   const b = base();
   b.w.prepare(CASE, 1, { project: b.proj, roles: b.roles, ...opts });
@@ -43,8 +51,11 @@ test("R61 at start this module registers its provider with case-tensions, whose 
   /* a second registration is refused by case-tensions: one provider */
   assert.equal(ct.registerPublicationProvider("publication", w.p.publicationProvider()).reason, "PROVIDER_DECLARED");
   const pv = w.p.publicationProvider();
-  assert.deepEqual(PUBLICATION_DOORS.filter((d) => typeof pv[d] !== "function"), [], "every door given");
-  const pin = roles[0].version_sha;
+  const doors = new Map(Object.entries(pv));
+  assert.deepEqual(PUBLICATION_DOORS.filter((/** @type {string} */ d) => typeof doors.get(d) !== "function"), [], "every door given");
+  const first = roles[0];
+  assert.ok(first !== undefined);
+  const pin = first.version_sha;
   /* pins: the roster rows of existing editions pinning that sha, with the owning project */
   assert.deepEqual(pv.pins(F, pin), [{ case_id: CASE, edition: 1, version_sha: pin, role: "load_bearing", project_id: proj }]);
   assert.deepEqual(pv.pins(F, "0".repeat(64)), []);
@@ -55,8 +66,9 @@ test("R61 at start this module registers its provider with case-tensions, whose 
   assert.deepEqual(pv.preparations(F).map((d) => d.edition), [2], "a signed document is no preparation");
   /* caseDocument: an edition's document as the plane, signed or not */
   const d1 = pv.caseDocument(CASE, 1), d2 = pv.caseDocument(CASE, 2);
+  assert.ok(d1 !== null && d2 !== null);
   assert.deepEqual([d1.case_id, d1.edition, d1.signed, d1.project_id, d1.doc_sha],
-                   [CASE, 1, true, proj, w.row(`SELECT doc_sha FROM case_documents WHERE edition=1`).doc_sha]);
+                   [CASE, 1, true, proj, got(w.row(`SELECT doc_sha FROM case_documents WHERE edition=1`)).doc_sha]);
   assert.equal(d2.signed, false);
   assert.equal(pv.caseDocument(CASE, 9), null);
   /* members: an edition's roster, in its order */
@@ -81,7 +93,8 @@ test("R61 at start this module registers its provider with case-tensions, whose 
   /* the op arm is case-tensions' own (its map, spread beside this module's) */
   assert.deepEqual(w.op("attribute", {}, {}), ct.attributeObservation({}), "the op arm is case-tensions'");
   /* the fact and the step are case-tensions': prepared membership, and a revision flagged through its step */
-  assert.equal(w.promotion.fact("caseMember", G).value, true);
+  const member = w.promotion.fact("caseMember", G);
+  assert.equal("value" in member ? member.value : undefined, true);
   w.inquiry(F, { question: "Revised?", legs: [{ target: DOC }] });
   assert.deepEqual(w.rows(`SELECT case_id, bundle_id, pinned_sha FROM case_revision_flags`), [
     { case_id: CASE, bundle_id: F, pinned_sha: pin }, { case_id: "CASE-2026-0002", bundle_id: F, pinned_sha: pin }]);
@@ -111,8 +124,11 @@ test("R61 (T35, T36; N597, K1643) this module serves none of case-tensions' serv
   w.prepare(CASE, 2, { project: proj, roles: [...roles, { target: G, version_sha: w.head(G) }] });
   assert.deepEqual([F, G, DOC].map((id) => !!ct.caseRelation(id).member), [true, true, false], "the control: case-tensions answers it");
   /* the case-grammar re-exports, unchanged: each the same binding as case-grammar's */
-  for (const name of ["CASE_DOCUMENT_FORMAT", "caseDocumentStatesMemberBlocks", "caseDocumentBlocks", "captureBlockLines",
-                      "sourceBlockLines", "publishedGraphEdges", "ATTRIBUTION_LEVELS", "REAUTHORABLE_SECTIONS", "caseTensionsOf"])
+  /** @type {ReadonlyArray<"CASE_DOCUMENT_FORMAT" | "caseDocumentStatesMemberBlocks" | "caseDocumentBlocks" | "captureBlockLines"
+   *    | "sourceBlockLines" | "publishedGraphEdges" | "ATTRIBUTION_LEVELS" | "REAUTHORABLE_SECTIONS" | "caseTensionsOf">} */
+  const reexported = ["CASE_DOCUMENT_FORMAT", "caseDocumentStatesMemberBlocks", "caseDocumentBlocks", "captureBlockLines",
+                      "sourceBlockLines", "publishedGraphEdges", "ATTRIBUTION_LEVELS", "REAUTHORABLE_SECTIONS", "caseTensionsOf"];
+  for (const name of reexported)
     assert.equal(PUB[name], CG[name], `${name} is case-grammar's`);
 });
 
@@ -120,24 +136,29 @@ test("R61 a commit discharges the case's outstanding flags through case-tensions
   const { w, proj, roles } = signed();
   w.signFinding(F, { sig: SIG(5) });
   w.inquiry(F, { question: "Revised?", legs: [{ target: DOC }] });
-  assert.equal(w.row(`SELECT acted_at FROM case_revision_flags`).acted_at, null);
+  assert.equal(got(w.row(`SELECT acted_at FROM case_revision_flags`)).acted_at, null);
   const roles2 = [{ target: F, version_sha: w.head(F), edition: 2 }];
   w.prepare(CASE, 2, { project: proj, roles: roles2 });
   assert.equal(w.signCase(CASE, 2, { project: proj, roster: roster(roles2), sig: SIG(2) }).ok, true);
   assert.equal(w.signFinding(F, { sig: SIG(6) }).ok, true);
   assert.deepEqual(w.row(`SELECT acted_by, acted_edition FROM case_revision_flags`), { acted_by: "olive", acted_edition: 2 });
   const doc = w.row(`SELECT case_id, edition, text FROM case_documents WHERE edition=2`);
-  assert.deepEqual(w.p.caseDocumentFacts(CASE, 2, V("olive")).attribution, caseTensionsOf(w.host).attributionFacts(doc));
+  const facts = w.p.caseDocumentFacts(CASE, 2, V("olive"));
+  assert.ok("attribution" in facts);
+  assert.deepEqual(facts.attribution, caseTensionsOf(w.host).attributionFacts(doc));
 });
 
 /* ---------------------------------------------------------------- R62 */
 
 /* docket's source, as a stand-in: the posted court-order entries it holds, by case and seq. */
+/** @param {{p: Publication}} w
+ *  @param {Array<{case: string, seq: number, effect: string, editions: number[] | string, parts: string[] | null}>} entries */
 function orders(w, entries) {
+  /** @type {unknown[][]} */
   const asked = [];
-  const r = w.p.registerOrderSource("docket", { courtOrderOf: (c, entry) => {
+  const r = w.p.registerOrderSource("docket", { courtOrderOf: (/** @type {unknown} */ c, /** @type {unknown} */ entry) => {
     asked.push([c, entry]);
-    const seq = typeof entry === "object" && entry ? entry.seq : entry;
+    const seq = typeof entry === "object" && entry ? ("seq" in entry ? entry.seq : undefined) : entry;
     return entries.find((e) => e.case === c && e.seq === seq) || null;
   } });
   assert.deepEqual(r, { ok: true, module: "docket" });
@@ -151,11 +172,11 @@ test("R62 with no court-order source registered every stamp is refused STAMP_NO_
   const r = w.p.stampEdition({ case: CASE, editions: [1], entry: 4, effect: "seal", parts: ["bundle.md"] });
   assert.deepEqual([r.ok, r.reason], [false, "STAMP_NO_ORDER"]);
   assert.deepEqual(w.snapshot(), before);
-  assert.equal(w.p.registerOrderSource({ module: "docket" }).reason, "PROVIDER_MALFORMED");
-  assert.equal(w.p.registerOrderSource(null).reason, "PROVIDER_MALFORMED");
+  assert.equal(reasonOf(w.p.registerOrderSource({ module: "docket" })), "PROVIDER_MALFORMED");
+  assert.equal(reasonOf(w.p.registerOrderSource(null)), "PROVIDER_MALFORMED");
   orders(w, []);
   assert.deepEqual(w.p.orderSource(), { registered: true, module: "docket" });
-  assert.equal(w.p.registerOrderSource("other", { courtOrderOf: () => null }).reason, "PROVIDER_DECLARED");
+  assert.equal(reasonOf(w.p.registerOrderSource("other", { courtOrderOf: () => null })), "PROVIDER_DECLARED");
 });
 
 test("R62 stampEdition records one stamp per named ratified edition, linked to the entry, appending and altering nothing published; stampsOf answers them in order; a repeated stamp answers existed", () => {
@@ -180,6 +201,7 @@ test("R62 stampEdition records one stamp per named ratified edition, linked to t
     { case: CASE, edition: 1, effect: "unseal", parts: ["bundle.md"], entry: 5, stamped_at: "2026-10-02T00:00:00Z" }] });
   /* `all`: every ratified edition then held, never the unsigned one; parts none named, null */
   const all = w.p.stampEdition({ case: CASE, editions: "all", entry: { seq: 6 }, effect: "remove" });
+  assert.ok(all.stamps !== undefined);
   assert.deepEqual([all.ok, all.editions, all.parts, all.stamps.map((x) => x.edition)], [true, [1, 2], null, [1, 2]]);
   assert.deepEqual(w.p.stampsOf({ case: CASE, edition: 3 }).stamps, []);
   /* the same stamp again writes nothing */
@@ -197,19 +219,24 @@ test("R62 refusals each write nothing: MALFORMED, NO_SUCH_CASE_EDITION for an ed
   orders(w, [{ case: CASE, seq: 4, effect: "seal", editions: [1], parts: ["x"] }]);
   const before = w.snapshot();
   const ok = { case: CASE, editions: [1], entry: 4, effect: "seal", parts: ["x"] };
-  for (const [label, call] of [["no case", { ...ok, case: "" }], ["no effect", { ...ok, effect: null }],
+  /** @typedef {{case?: unknown, editions?: unknown, entry?: unknown, effect?: unknown, parts?: unknown}} StampCall */
+  /** @type {Array<[string, StampCall]>} */
+  const malformed = [["no case", { ...ok, case: "" }], ["no effect", { ...ok, effect: null }],
                                ["an unknown effect", { ...ok, effect: "delete" }], ["no editions", { ...ok, editions: [] }],
                                ["a bad edition", { ...ok, editions: [0] }], ["editions not a list", { ...ok, editions: 1 }],
                                ["no entry", { ...ok, entry: null }], ["parts not names", { ...ok, parts: [3] }],
-                               ["parts a string", { ...ok, parts: "x" }]])
+                               ["parts a string", { ...ok, parts: "x" }]];
+  for (const [label, call] of malformed)
     assert.equal(w.p.stampEdition(call).reason, "MALFORMED", label);
   assert.equal(w.p.stampEdition().reason, "MALFORMED");
   const unsigned = w.p.stampEdition({ ...ok, editions: [1, 2] });
   assert.deepEqual([unsigned.reason, unsigned.editions], ["NO_SUCH_CASE_EDITION", [2]]);
   assert.equal(w.p.stampEdition({ ...ok, editions: [7] }).reason, "NO_SUCH_CASE_EDITION");
   assert.equal(w.p.stampEdition({ ...ok, case: "CASE-NONE", editions: "all" }).reason, "NO_SUCH_CASE_EDITION");
-  for (const [label, call] of [["another entry", { ...ok, entry: 9 }], ["another case's entry", { ...ok, case: CASE, entry: 3 }],
-                               ["another effect", { ...ok, effect: "remove" }]])
+  /** @type {Array<[string, StampCall]>} */
+  const unordered = [["another entry", { ...ok, entry: 9 }], ["another case's entry", { ...ok, case: CASE, entry: 3 }],
+                     ["another effect", { ...ok, effect: "remove" }]];
+  for (const [label, call] of unordered)
     assert.equal(w.p.stampEdition(call).reason, "STAMP_NO_ORDER", label);
   assert.deepEqual(w.snapshot(), before, "nothing written");
   /* a source that throws confirms nothing */
@@ -229,20 +256,24 @@ const TIMELINE = [
 
 test("R63 a ratified edition's timeline is its signed document's timeline block, the lanes apart, as signed: editionTimeline and caseEditionState answer it, never a later read; no block, both lanes empty; an unsigned edition answers none", () => {
   const { w, proj, roles } = signed({ timeline: TIMELINE });
-  const signedText = w.row(`SELECT text FROM case_documents WHERE edition=1`).text;
+  const signedText = got(w.row(`SELECT text FROM case_documents WHERE edition=1`)).text;
+  assert.ok(typeof signedText === "string");
   const t = w.p.editionTimeline({ case: CASE, edition: 1 });
   assert.equal(t.ok, true);
+  assert.ok("they_did" in t);
   assert.deepEqual({ they_did: t.they_did, we_did: t.we_did }, timelineOf(parseFrontmatter(signedText).data));
   assert.deepEqual(t.they_did.map((i) => i.ref), ["EVT-bbbbbbbbbbbbbbbb", "EVT-aaaaaaaaaaaaaaaa"], "its lane, in its own order");
   assert.deepEqual(t.we_did.map((i) => [i.ref, i.source]), [["ACT-2026-0001", "docket:1"]], "never mixed with the other");
-  assert.deepEqual(w.p.caseEditionState(CASE, 1).timeline, { they_did: t.they_did, we_did: t.we_did });
+  const state = w.p.caseEditionState(CASE, 1);
+  assert.ok(state !== null);
+  assert.deepEqual(state.timeline, { they_did: t.they_did, we_did: t.we_did });
   /* a later edition with another timeline, and a change in the record, leave the signed one as it was */
   w.prepare(CASE, 2, { project: proj, roles, timeline: [TIMELINE[0]] });
   w.inquiry(F, { question: "Revised?", legs: [{ target: DOC }] });
   assert.deepEqual(w.p.editionTimeline({ case: CASE, edition: 1 }), t);
-  assert.deepEqual([w.p.editionTimeline({ case: CASE, edition: 2 }).reason, w.p.caseEditionState(CASE, 2)], ["NO_SUCH_CASE_EDITION", null]);
-  assert.equal(w.p.editionTimeline({ case: CASE, edition: 9 }).reason, "NO_SUCH_CASE_EDITION");
-  assert.equal(w.p.editionTimeline({ case: "", edition: 1 }).reason, "NO_ID");
+  assert.deepEqual([reasonOf(w.p.editionTimeline({ case: CASE, edition: 2 })), w.p.caseEditionState(CASE, 2)], ["NO_SUCH_CASE_EDITION", null]);
+  assert.equal(reasonOf(w.p.editionTimeline({ case: CASE, edition: 9 })), "NO_SUCH_CASE_EDITION");
+  assert.equal(reasonOf(w.p.editionTimeline({ case: "", edition: 1 })), "NO_ID");
   /* a document without the block answers both lanes empty */
   const { w: bare } = signed();
   assert.deepEqual(bare.p.editionTimeline({ case: CASE, edition: 1 }), { ok: true, case: CASE, edition: 1, they_did: [], we_did: [] });
@@ -271,6 +302,7 @@ test("R22 (K1632) a case edition's commit also commits each calculations row's i
   w.prepare(CASE, 1, { project: proj, roles, materials, calculations: calcs });
   const r = w.signCase(CASE, 1, { project: proj, roster: roster(roles) });
   assert.equal(r.ok, true, JSON.stringify(r));
+  assert.ok("materials" in r);
   assert.deepEqual(r.materials, [{ sha: docSha, held: "inline" }, { sha: IN_A, held: "evidence" }, { sha: IN_B, held: "evidence" }]);
   assert.deepEqual(w.p.heldMaterialsOf(CASE, 1), r.materials, "a retried ratification reads the same list (ratification R39)");
   assert.deepEqual(w.rows(`SELECT sha256, bundle_id, path, kind FROM published_shas WHERE kind='calculation_input' ORDER BY path`), [
@@ -284,16 +316,18 @@ test("R22 (K1632) a case edition's commit also commits each calculations row's i
   assert.deepEqual(w.snapshot(["published_shas"]), kept);
   /* a retry of the signed edition writes nothing more */
   const snap = w.snapshot();
-  assert.equal(w.signCase(CASE, 1, { project: proj, roster: roster(roles) }).existed, true);
+  const retried = w.signCase(CASE, 1, { project: proj, roster: roster(roles) });
+  assert.equal("existed" in retried ? retried.existed : undefined, true);
   assert.deepEqual(w.snapshot(), snap);
   /* a document with no calculations commits none; an unsigned edition answers none */
   w.prepare("CASE-2026-0002", 1, { project: proj, roles });
-  assert.deepEqual(w.signCase("CASE-2026-0002", 1, { project: proj, roster: roster(roles) }).materials, []);
+  const none = w.signCase("CASE-2026-0002", 1, { project: proj, roster: roster(roles) });
+  assert.deepEqual("materials" in none ? none.materials : undefined, []);
   w.prepare("CASE-2026-0003", 1, { project: proj, roles, calculations: CALCS });
   assert.deepEqual(w.p.heldMaterialsOf("CASE-2026-0003", 1), []);
   /* a refused commit (a pre-/6 format) registers no input */
   const { w: w2, proj: p2, roles: r2 } = base();
   w2.prepare(CASE, 1, { project: p2, roles: r2, calculations: CALCS, format: "bio-case-document/5" });
-  assert.equal(w2.signCase(CASE, 1, { project: p2, roster: roster(r2) }).reason, "CASE_FORMAT_SUPERSEDED");
-  assert.equal(w2.row(`SELECT COUNT(*) AS n FROM published_shas WHERE kind='calculation_input'`).n, 0);
+  assert.equal(reasonOf(w2.signCase(CASE, 1, { project: p2, roster: roster(r2) })), "CASE_FORMAT_SUPERSEDED");
+  assert.equal(got(w2.row(`SELECT COUNT(*) AS n FROM published_shas WHERE kind='calculation_input'`)).n, 0);
 });
