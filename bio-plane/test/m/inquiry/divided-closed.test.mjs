@@ -6,6 +6,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { dividedCannotRestructure } from "../../../src/inquiry/index.mjs";
+/** @import { BundleHead } from "../../../src/record-core/index.mjs" */
+
+/** A value the test has shown is there; none fails as reading it would. @template T @param {T | null | undefined} v @returns {T} */
+const found = (v) => {
+  if (v === null || v === undefined) throw new TypeError("Cannot read properties of null");
+  return v;
+};
+/** A refusal's text, which `assert.match` reads; another kind fails as it would. @param {unknown} v @returns {string} */
+const textOf = (v) => {
+  if (typeof v !== "string") throw new TypeError(`The "string" argument must be of type string, got ${typeof v}`);
+  return v;
+};
 
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b";
 const P = "INQ-2026-0001-p", C1 = "INQ-2026-0002-a", C2 = "INQ-2026-0003-b";
@@ -23,6 +35,7 @@ function divided() {
   return w;
 }
 /* A revision shaped as `citation`'s sever writes it: the leg's `cites` reference to `target` marked `severed`. */
+/** @param {string} text @param {string} target @returns {string} */
 const severed = (text, target) => {
   const lines = text.split("\n");
   const at = lines.indexOf(`  - target: ${target}`);
@@ -31,8 +44,12 @@ const severed = (text, target) => {
   lines[s] = "    status: severed";
   return lines.join("\n");
 };
+/** The question's legs as the record projects them. @template R @param {{rows: (q: string, id: string) => R[]}} w @param {string} id @returns {R[]} */
 const basisRows = (w, id) => w.rows(`SELECT * FROM inquiry_basis WHERE bundle_id=? ORDER BY ord`, id);
-const still = (w, id) => ({ sha: w.record.head(id).bundleSha, text: w.text(id), basis: basisRows(w, id) });
+/** What a refusal must leave as it was: the head, the bytes and the projected legs.
+ *  @template R @param {{rows: (q: string, id: string) => R[], text: (id: string) => unknown, record: {head: (id: string) => BundleHead | null}}} w
+ *  @param {string} id */
+const still = (w, id) => ({ sha: found(w.record.head(id)).bundleSha, text: w.text(id), basis: basisRows(w, id) });
 
 test("R64 a sever-shaped revision of a divided question is refused DIVIDED_CANNOT_RESTRUCTURE, and its document and inquiry_basis are unchanged", () => {
   const w = divided();
@@ -43,8 +60,8 @@ test("R64 a sever-shaped revision of a divided question is refused DIVIDED_CANNO
   assert.equal(r.reason, "DIVIDED_CANNOT_RESTRUCTURE");
   assert.equal(r.code, "DIVIDED_CANNOT_RESTRUCTURE");
   assert.equal(r.target, P); assert.equal(r.from, "divided");
-  assert.deepEqual(r.children, [C1, C2], "the children the held document records, where the work goes on");
-  assert.match(r.detail, /child that carries the part you mean/);
+  assert.deepEqual("children" in r ? r.children : undefined, [C1, C2], "the children the held document records, where the work goes on");
+  assert.match(textOf(r.detail), /child that carries the part you mean/);
   assert.equal(r.check, undefined, "the code has no catalogue row"); assert.equal(r.translation, undefined);
   assert.deepEqual(still(w, P), before, "nothing was written: the head, the bytes and inquiry_basis");
   /* minted by the one helper: the answer is the helper's over its own detail and fields */
@@ -97,8 +114,9 @@ test("R64 controls: the same sever lands on an open question; a child's revision
   assert.match(w0.text(P), /status: severed/);
   /* divide writes the parent from a state that is not divided, and creates its children */
   const w = divided();
-  assert.equal(w.fm(P).current_state, "divided");
-  assert.equal(w.fm(C1).current_state, "open"); assert.equal(w.fm(C2).current_state, "open");
+  assert.equal(found(w.fm(P)).current_state, "divided");
+  assert.equal(found(w.fm(C1)).current_state, "open"); assert.equal(found(w.fm(C2)).current_state, "open");
+
   /* a child's revision lands: a sever-shaped one, then a conclusion-free edit of its question */
   const c = w.promote(C1, severed(w.text(C1), A));
   assert.equal(c.ok, true, JSON.stringify(c).slice(0, 300));

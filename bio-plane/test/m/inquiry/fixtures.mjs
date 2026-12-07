@@ -7,6 +7,8 @@ import { world, inquiryMd, V, MACHINE } from "./fixture.mjs";
 const A = "INFO-2026-9001-a", B = "INFO-2026-9002-b";
 const Q = "INQ-2026-9001-q", R = "INQ-2026-9002-r", S = "INQ-2026-9003-s", MIGRATED = "INQ-2026-9004-m";
 const P = "INQ-2026-9010-p", C1 = "INQ-2026-9011-a", C2 = "INQ-2026-9012-b", E = "INQ-2026-9013-e", G = "INQ-2026-9014-g";
+/** A fixture's own act that must be accepted; a refusal stops the fixture here, naming it.
+ *  @template {{ok?: unknown}} T @param {T} r @param {string} what @returns {T} */
 const must = (r, what) => {
   if (!r || r.ok !== true) throw new Error(`fixture ${what} refused: ${JSON.stringify(r).slice(0, 300)}`);
   return r;
@@ -39,11 +41,13 @@ export function basisRefusals() {
 
 /** R20–R22 (`dispose`): the real act over a real selection and the real promotion. `done` is the answer of deferring two
  *  questions at once; `unknownSelection` and `notYours` the answers for a handle nothing holds and for a selection another
- *  owner made; `dispose(args)` makes the same act again over `handle` with the viewer, owner and author given. */
+ *  owner made; `dispose(args)` makes the same act again over `handle` with the viewer, owner and author given.
+ *  @param {{to?: string, reason?: string, author?: string}} [options] the state disposed to, its reason and its author */
 export function disposeAct({ to = "deferred", reason = "later", author = V("alice") } = {}) {
   const w = world(); w.member("alice");
   w.inquiry(Q); w.inquiry(R);
   w.select("pair", [Q, R]);
+  /** @param {{handle?: string, to?: string, reason?: string, viewer?: string, owner?: string, author?: string}} [args] */
   const act = (args = {}) => w.k.dispose({ handle: "pair", to, reason, viewer: "admin", owner: "o", author, ...args });
   const notYours = act({ owner: "someone-else" });
   const unknownSelection = act({ handle: "sel-none" });
@@ -56,7 +60,8 @@ export function disposeAct({ to = "deferred", reason = "later", author = V("alic
  *  promotion, and the real `datedWaits` answer to that viewer at `asOf` (its local midnight of `date`, 07:00Z in October,
  *  Los Angeles time: `due`), and at one second before it (`before`, `waiting`). `viewer` is a member stamp (`member:<id>`),
  *  `date` a day (`YYYY-MM-DD`). `answer` is the real answer as `datedWaits` gives it: its zone, its waits, each with its
- *  text, description, date, state and `set_by`. `admin` reads none of it. */
+ *  text, description, date, state and `set_by`. `admin` reads none of it.
+ *  @param {{viewer?: string, date?: string, asOf?: string}} [options] the member stamp, the day and the instant read at */
 export function datedWaitOf({ viewer = V("alice"), date = "2026-10-10", asOf = `${date}T07:00:00Z` } = {}) {
   const w = world({ view: () => ({ time_zone: { value: "America/Los_Angeles" } }) });
   const member = viewer.slice("member:".length);
@@ -100,15 +105,18 @@ export function readRefusals() {
  *  (`answer`: `waits` the dated waits, none; `document_waits` that one wait `{document, by, reason, at}`; `history` its
  *  set-aside), then after a restore by the asker (`restored`: `document_waits` empty, `history` holding the set-aside and
  *  the restore), and as a viewer who may not see the document reads it (`hiddenFrom`: neither). `asker` and `setter` are
- *  member stamps (`member:<id>`). Made by the real capture module's set-aside and restore. */
+ *  member stamps (`member:<id>`). Made by the real capture module's set-aside and restore.
+ *  @param {{asker?: string, setter?: string, reason?: string, restoreReason?: string}} [options] the two member stamps and the
+ *  set-aside's and the restore's reasons */
 export function questionWaitsSetAside({ asker = V("alice"), setter = V("bob"), reason = "Not needed yet.",
                                         restoreReason = "The question needs it after all." } = {}) {
   const w = world({ capture: true });
   const [askerId, setterId] = [asker, setter].map((v) => v.slice("member:".length));
   w.member(askerId); w.member(setterId);
   w.inquiry(Q); w.doc(A);
-  w.held.registerReader("captured-for", "capture-requests", ({ document }) => ({ questions: document === A
+  w.held.registerReader("captured-for", "capture-requests", /** @param {{document: string}} ask */ ({ document }) => ({ questions: document === A
     ? [{ question: Q, asker, title: "Is the question answered?", visible: true, waiting: true }] : [] }));
+  /** @param {string} [viewer] */
   const read = (viewer = asker) => w.k.questionWaits({ question: Q, viewer, asOf: "2026-10-10T12:00:00Z" });
   must(w.held.setAside({ ids: [A], reason, author: setter, viewer: setter }), "set-aside");
   const answer = read();
@@ -130,7 +138,9 @@ export function divideAnswers() {
   const w = world(); w.member("alice"); w.doc(A); w.doc(B);
   w.inquiry(P, { legs: [{ target: A }, { target: B }] });
   w.inquiry(E);
+  /** @param {number[]} a @param {number[]} b */
   const kids = (a, b) => [{ id: C1, question: "First half?", legs: a }, { id: C2, question: "Second half?", legs: b }];
+  /** @param {{target?: string, reason?: string, author?: string, children?: {id: string, question: string, legs: number[]}[]}} [extra] */
   const act = (extra = {}) => w.k.divide({ target: P, reason: "two questions", children: kids([0], [1]), viewer: "admin",
                                             author: V("alice"), ...extra });
   const childExists = w.k.divide({ target: P, reason: "two questions", viewer: "admin", author: V("alice"),
@@ -154,7 +164,9 @@ export function divideAnswers() {
 export function groundAnswers() {
   const w = world(); w.member("alice"); w.doc(A); w.doc(B);
   w.inquiry(G, { legs: [{ target: A }, { target: B, role: "cuts_against" }] });
-  const ground = (grounds, extra = {}) => w.k.ground({ target: G, grounds, viewer: "admin", author: V("alice"), ...extra });
+  /** @param {{ground: string, legs: number[]}[] | undefined} grounds @param {{target?: string, reason?: string}} [extra] */
+  const ground = (grounds, extra = {}) =>
+ w.k.ground({ target: G, grounds, viewer: "admin", author: V("alice"), ...extra });
   const noPartition = ground(undefined);
   const notAnInquiry = ground([], { target: A });
   const absent = ground([], { target: "INQ-2026-9099-x" });

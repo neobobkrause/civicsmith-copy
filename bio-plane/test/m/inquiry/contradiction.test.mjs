@@ -11,6 +11,52 @@ import { CONTRADICTION_COORDINATES, PLURALITY_DIFFERENCES, DISSOLVED_BY, NORM_CA
          resolutionLines, INQUIRY_CONTRADICTION_CHECKS, INQUIRY_TABLES, QUALIFIER_MAX, HYPOTHESIS_MAX }
   from "../../../src/inquiry/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
+
+/** A member map as inquiry's step answers it through the promotion (R39), each member read by the test.
+ *  @typedef {{[member: string]: unknown}} Fields */
+/** @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null;
+/** @param {unknown} v @returns {v is FrontMap} */
+const isFrontMap = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+/** The findings inquiry's refusal names, as the refused promotion hands them back, or none where it names none; each
+ *  read member by member. @param {PromoteAnswer} r @returns {Fields[] | undefined} */
+const findingsIn = (r) => {
+  const list = "findings" in r ? r.findings : undefined;
+  if (list === undefined || list === null) return undefined;
+  if (!isList(list)) throw new TypeError("Cannot read properties of findings that are not a list");
+  return list.map((x) => {
+    if (!isFields(x)) throw new TypeError("Cannot read properties of a finding that is not an object");
+    return x;
+  });
+};
+/** The findings a refusal names; none fails as reading them would. @param {PromoteAnswer} r @returns {Fields[]} */
+const findingsOf = (r) => {
+  const list = findingsIn(r);
+  if (list === undefined) throw new TypeError("Cannot read properties of undefined (reading 'findings')");
+  return list;
+};
+/** A value the test has shown is there; none fails as reading it would. @template T @param {T | null | undefined} v @returns {T} */
+const found = (v) => {
+  if (v === null || v === undefined) throw new TypeError("Cannot read properties of null");
+  return v;
+};
+/** A block of front matter the test reads a field of; anything but a map fails as reading it would.
+ *  @param {unknown} v @returns {FrontMap} */
+const mapOf = (v) => {
+  if (!isFrontMap(v)) throw new TypeError("Cannot read properties of a field that is not a map");
+  return v;
+};
+/** The item at `i` of a list the test has shown holds it; a missing one fails the test here.
+ *  @template T @param {readonly T[]} xs @param {number} i @returns {T} */
+const nth = (xs, i) => {
+  const x = xs[i];
+  if (x === undefined) assert.fail(`no item ${i} in ${JSON.stringify(xs)}`);
+  return x;
+};
 
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b";
 const CAND = "a".repeat(64), CAND2 = "b".repeat(64);
@@ -18,9 +64,11 @@ const Q = "INQ-2026-0001-q";
 const link = (c = CAND) => ["contradiction:", `  candidate: ${c}`];
 /* a concluded document as `basis-versions`' conclude leaves it (the fields C-2.8 asks for), without a resolution */
 const concluded = ['conclusion: "they differ in scope"', 'falsifier: "a document naming one scope for both"'];
+/** @param {string[]} extra @param {{state?: string, prior?: string}} [opts] */
 const doc = (extra, opts = {}) => inquiryMd(Q, { legs: [{ target: A }, { target: B, role: "cuts_against" }], extra, ...opts });
 function setup() { const w = world(); w.doc(A); w.doc(B); return w; }
-const codes = (r) => (r.findings || []).map((f) => f.code);
+/** The codes a refused promotion's findings name. @param {PromoteAnswer} r @returns {unknown[]} */
+const codes = (r) => (findingsIn(r) || []).map((f) => f.code);
 
 test("R46 the frozen vocabularies, and each kind's family, null for anything else", () => {
   assert.deepEqual([...CONTRADICTION_COORDINATES], ["time_or_occasion", "scope", "meaning", "observer_or_method", "subject"]);
@@ -34,9 +82,12 @@ test("R46 the frozen vocabularies, and each kind's family, null for anything els
   assert.deepEqual([...RESOLUTION_KINDS], Object.keys(families));
   for (const [k, f] of Object.entries(families)) assert.equal(resolutionFamily(k), f, k);
   for (const x of ["", "Dissolved", "genuine", null, undefined, 7, {}, "toString", "__proto__"]) assert.equal(resolutionFamily(x), null, String(x));
+  /* Array's own push, called on each frozen list as `list.push("x")` calls it (the lists' type has no push) */
+  /** @type {string[]} */
+  const pushes = [];
   for (const list of [CONTRADICTION_COORDINATES, PLURALITY_DIFFERENCES, DISSOLVED_BY, NORM_CANONS, RESOLUTION_KINDS]) {
     assert.ok(Object.isFrozen(list));
-    assert.throws(() => { "use strict"; list.push("x"); });
+    assert.throws(() => { "use strict"; pushes.push.call(list, "x"); });
   }
 });
 
@@ -51,10 +102,11 @@ test("R46 resolutionLines: the resolution's lines in one fixed order, frontmatte
   const md = ["---", "id: x", ...lines, "---", ""].join("\n");
   const p = parseFrontmatter(md);
   assert.deepEqual(p.findings, []);
-  assert.deepEqual(p.data.resolution, { kind: "dissolved", coordinates: ["scope", "time_or_occasion"], qualifier_a: "in 2024",
+  const data = found(p.data);
+  assert.deepEqual(data.resolution, { kind: "dissolved", coordinates: ["scope", "time_or_occasion"], qualifier_a: "in 2024",
     qualifier_b: "in 2025", wrong_side: "a", reason: "he said 'no'' then yes", canon: "harmonization" });
   /* idempotent: writing what was read writes the same lines */
-  const again = resolutionLines({ ...p.data.resolution, qualifiers: { a: p.data.resolution.qualifier_a, b: p.data.resolution.qualifier_b } });
+  const again = resolutionLines({ ...mapOf(data.resolution), qualifiers: { a: mapOf(data.resolution).qualifier_a, b: mapOf(data.resolution).qualifier_b } });
   assert.deepEqual(again, lines);
   assert.deepEqual(resolutionLines({ kind: "irreconcilable", reason: "   ", canon: "", qualifiers: { a: "" }, coordinates: [] }),
     ["resolution:", '  kind: "irreconcilable"'], "blank fields are left out");
@@ -72,7 +124,7 @@ test("R47 R11 the link: `contradiction: {candidate}` with a candidate id, anythi
                      ["contradiction:", `  candidate: ${CAND}`, "  other: x"], ['contradiction: "x"'], ["contradiction: []"]]) {
     const r = w.promote("INQ-2026-0002-r", inquiryMd("INQ-2026-0002-r", { extra: bad }));
     assert.equal(r.ok, false, bad.join("|")); assert.equal(r.reason, "BASIS_REFUSED");
-    const f = r.findings.find((x) => x.code === "CONTRADICTION_LINK_MALFORMED");
+    const f = findingsOf(r).find((x) => x.code === "CONTRADICTION_LINK_MALFORMED");
     assert.ok(f, JSON.stringify(r).slice(0, 300));
     assert.equal(f.check, "C-2.11"); assert.equal(f.translation, INQUIRY_CONTRADICTION_CHECKS.CONTRADICTION_LINK_MALFORMED.translation);
     assert.equal(w.record.head("INQ-2026-0002-r"), null, "nothing written");
@@ -86,7 +138,7 @@ test("R47 R11 a resolution on a document that is not a contradiction inquiry is 
   for (const state of ["open", "concluded"]) {
     const r = w.promote(Q, doc([...resolutionLines({ kind: "irreconcilable" }), ...(state === "concluded" ? concluded : [])], { state }));
     assert.deepEqual([r.ok, r.reason], [false, "BASIS_REFUSED"], state);
-    assert.deepEqual(codes(r), ["RESOLUTION_WITHOUT_CONTRADICTION"]); assert.equal(r.findings[0].check, "C-2.12");
+    assert.deepEqual(codes(r), ["RESOLUTION_WITHOUT_CONTRADICTION"]); assert.equal(nth(findingsOf(r), 0).check, "C-2.12");
   }
   assert.equal(w.promote(Q, doc([...link(), ...resolutionLines({ kind: "irreconcilable" })])).ok, true,
     "negative control: a contradiction inquiry may carry one");
@@ -99,26 +151,29 @@ test("R47 R11 concluding: no resolution is RESOLUTION_MISSING (C-2.13), through 
      promotion that every door goes through */
   const miss = w.promote(Q, doc([...link(), ...concluded], { state: "concluded", prior: "open" }));
   assert.deepEqual([miss.ok, miss.reason, codes(miss)], [false, "BASIS_REFUSED", ["RESOLUTION_MISSING"]]);
-  assert.equal(miss.findings[0].check, "C-2.13"); assert.equal(miss.findings[0].field, "kind");
-  assert.equal(w.fm(Q).current_state, "open", "nothing written");
+  assert.equal(nth(findingsOf(miss), 0).check, "C-2.13"); assert.equal(nth(findingsOf(miss), 0).field, "kind");
+  assert.equal(found(w.fm(Q)).current_state, "open", "nothing written");
   for (const r of [['resolution: ""'], ["resolution:", '  reason: "no kind"']]) {
     assert.deepEqual(codes(w.promote(Q, doc([...link(), ...concluded, ...r], { state: "concluded" }))), ["RESOLUTION_MISSING"], r.join("|"));
   }
   const unk = w.promote(Q, doc([...link(), ...concluded, ...resolutionLines({ kind: "vanished" })], { state: "concluded" }));
-  assert.deepEqual(codes(unk), ["RESOLUTION_KIND_UNKNOWN"]); assert.equal(unk.findings[0].check, "C-2.14");
+  assert.deepEqual(codes(unk), ["RESOLUTION_KIND_UNKNOWN"]); assert.equal(nth(findingsOf(unk), 0).check, "C-2.14");
   const ok = w.promote(Q, doc([...link(), ...concluded, ...resolutionLines({ kind: "irreconcilable" })], { state: "concluded" }));
   assert.equal(ok.ok, true, JSON.stringify(ok).slice(0, 400));
 });
 
 test("R47 R11 what each kind requires, each missing or ill-formed field RESOLUTION_INCOMPLETE (C-2.15) naming it", () => {
   const w = setup();
+  /** @param {unknown} res @param {string[] | null} [raw] */
   const judge = (res, raw = null) => w.promote(Q, doc([...link(), ...concluded, ...(raw || resolutionLines(res))], { state: "concluded" }));
+  /** @param {unknown} res @param {string[]} fields @param {string[]} [raw] */
   const incomplete = (res, fields, raw) => {
     const r = judge(res, raw);
     assert.equal(r.ok, false, JSON.stringify(res || raw));
-    assert.ok(r.findings.every((f) => f.code === "RESOLUTION_INCOMPLETE" && f.check === "C-2.15"), JSON.stringify(r.findings));
-    assert.deepEqual(r.findings.map((f) => f.field).sort(), [...fields].sort(), JSON.stringify(res || raw));
+    assert.ok(findingsOf(r).every((f) => f.code === "RESOLUTION_INCOMPLETE" && f.check === "C-2.15"), JSON.stringify(findingsOf(r)));
+    assert.deepEqual(findingsOf(r).map((f) => f.field).sort(), [...fields].sort(), JSON.stringify(res || raw));
   };
+  /** @param {unknown} res */
   const well = (res) => { const r = judge(res); assert.equal(r.ok, true, `${JSON.stringify(res)} ${JSON.stringify(r).slice(0, 300)}`); };
   /* dissolved: one or more distinct coordinates from DISSOLVED_BY */
   incomplete({ kind: "dissolved" }, ["coordinates"]);
@@ -161,8 +216,8 @@ test("R47 R1 at any other state a resolution is kept and never read, so reopenin
   const re = w.promote(Q, w.text(Q).replace("current_state: concluded", "current_state: open")
                                    .replace("prior_state: null", "prior_state: concluded"));
   assert.equal(re.ok, true, JSON.stringify(re).slice(0, 300));
-  assert.equal(w.fm(Q).current_state, "open");
-  assert.equal(w.fm(Q).resolution.kind, "misquote", "kept");
+  assert.equal(found(w.fm(Q)).current_state, "open");
+  assert.equal(mapOf(found(w.fm(Q)).resolution).kind, "misquote", "kept");
   assert.deepEqual(w.k.contradictionLink(Q), { candidate: CAND, resolution: null, explores: null });
   /* a malformed resolution at a state where it is not read is not refused */
   assert.equal(w.promote(Q, doc([...link(), ...resolutionLines({ kind: "vanished" })])).ok, true);
@@ -174,6 +229,7 @@ test("R47 R1 at any other state a resolution is kept and never read, so reopenin
 test("R47 R11 sub-inquiries: `explores` names exactly one coordinate, canon or hypothesis, anything else EXPLORES_MALFORMED (C-2.16)", () => {
   const w = setup();
   const S = "INQ-2026-0005-e";
+  /** @param {string[]} lines */
   const ex = (lines) => w.promote(S, inquiryMd(S, { extra: ["explores:", ...lines] }));
   for (const c of DISSOLVED_BY) assert.equal(ex([`  coordinate: ${c}`]).ok, true, c);
   for (const c of NORM_CANONS) assert.equal(ex([`  canon: ${c}`]).ok, true, c);
@@ -182,7 +238,7 @@ test("R47 R11 sub-inquiries: `explores` names exactly one coordinate, canon or h
                      ["  coordinate: scope", "  canon: harmonization"], ["  other: x"]]) {
     const r = ex(bad);
     assert.deepEqual([r.ok, codes(r)], [false, ["EXPLORES_MALFORMED"]], bad.join("|"));
-    assert.equal(r.findings[0].check, "C-2.16");
+    assert.equal(nth(findingsOf(r), 0).check, "C-2.16");
   }
   assert.deepEqual(codes(w.promote(S, inquiryMd(S, { extra: ['explores: "scope"'] }))), ["EXPLORES_MALFORMED"]);
   assert.deepEqual(w.k.contradictionLink(S), { candidate: null, resolution: null, explores: { hypothesis: "h".repeat(HYPOTHESIS_MAX) } },
@@ -200,7 +256,8 @@ test("R11 a candidate another inquiry already names is CANDIDATE_ALREADY_TAKEN_U
   assert.equal(w.promote(Q, doc(link())).ok, true);
   const R = "INQ-2026-0002-r";
   const second = w.promote(R, inquiryMd(R, { extra: link() }));
-  assert.deepEqual([second.ok, second.reason, second.code, second.check, second.inquiry, second.candidate],
+  assert.deepEqual([second.ok, second.reason, second.code, second.check, "inquiry" in second ? second.inquiry : undefined,
+                    "candidate" in second ? second.candidate : undefined],
     [false, "CANDIDATE_ALREADY_TAKEN_UP", "CANDIDATE_ALREADY_TAKEN_UP", "C-2.17", Q, CAND]);
   assert.equal(second.translation, INQUIRY_CONTRADICTION_CHECKS.CANDIDATE_ALREADY_TAKEN_UP.translation);
   assert.equal(w.record.head(R), null, "nothing written");
@@ -255,10 +312,10 @@ test("R24 R47 a division's children do not carry the parent's contradiction link
     children: [{ id: "INQ-2026-0008-a", question: "A?", legs: [0] }, { id: "INQ-2026-0009-b", question: "B?", legs: [1] }] });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
   for (const c of ["INQ-2026-0008-a", "INQ-2026-0009-b"]) {
-    assert.equal(w.fm(c).contradiction, undefined); assert.equal(w.fm(c).resolution, undefined);
+    assert.equal(found(w.fm(c)).contradiction, undefined); assert.equal(found(w.fm(c)).resolution, undefined);
     assert.equal(w.k.contradictionLink(c), null);
   }
-  assert.equal(w.fm(Q).contradiction.candidate, CAND);
+  assert.equal(mapOf(found(w.fm(Q)).contradiction).candidate, CAND);
   assert.equal(w.k.inquiryOfCandidate(CAND), Q, "the divided parent still holds its candidate");
 });
 
@@ -286,8 +343,9 @@ test("R47 R38 an arm that cannot judge: a check that stops with an error refuses
     Object.defineProperty(fm, key, { enumerable: true, get() { throw new Error(`no ${key}`); } });
     const f = contradictionFindings(fm);
     assert.equal(f.length, 1, key);
-    assert.deepEqual([f[0].check, f[0].code, f[0].translation], [row.check, "CONTRADICTION_ARM_FAILED", row.translation], key);
-    assert.match(f[0].detail, new RegExp(`no ${key}`));
+    assert.deepEqual([nth(f, 0).check, nth(f, 0).code, nth(f, 0).translation], [row.check, "CONTRADICTION_ARM_FAILED", row.translation], key);
+    assert.match(nth(f, 0).detail, new RegExp(`no ${key}`));
+
     assert.ok(!f.some((x) => x.code === "CONTRADICTION_LINK_MALFORMED"), "C-2.11 is not true of it");
   }
   /* negative controls: a well-formed contradiction inquiry, and a plain one, answer no finding; nothing here throws */
