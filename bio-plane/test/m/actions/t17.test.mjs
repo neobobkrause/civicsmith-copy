@@ -6,6 +6,21 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, actionMd, CP, NOW_MS } from "./fixture.mjs";
 import * as grammar from "../../../src/action-grammar/index.mjs";
+/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
+/** @import { Finding } from "../../../src/record-grammar/frontmatter.mjs" */
+
+/** A finding of this module's step refusal (R1), as promote relays it: the check, and the sentence that says why.
+ *  @typedef {{check: string, detail: string}} StepFinding */
+/** @param {unknown} v @returns {v is StepFinding[]} */
+const isFindings = (v) => Array.isArray(v);
+/** The findings this module's step refusal carries, as promote relays them; an answer with none fails the test here.
+ *  @param {PromoteAnswer} r @returns {StepFinding[]} */
+const findingsOf = (r) => {
+  const f = "findings" in r ? r.findings : undefined;
+  return isFindings(f) ? f : assert.fail(`no findings: ${JSON.stringify(r)}`);
+};
+/** A list's first item; an empty list fails the test here. @template T @param {T[]} list @returns {T} */
+const first = (list) => list[0] ?? assert.fail("the list is empty");
 
 const M = V("alice");
 const INQ = "INQ-2026-0001-transfer";
@@ -14,7 +29,9 @@ const RFC = "ACTN-2026-0001-rfc";
 /* The response window: dated after the fixture's instance clock (2026-09-28), so no past-due finding enters. */
 const WINDOW = ["clock:", '  - text: "Response due"', '    description: "The window the group gave for a reply."',
   "    date: 2026-10-15", '    basis: "The group\'s own decision"', "    status: pending"];
+/** @param {string} target @param {string} kind @returns {string[]} */
 const leg = (target, kind) => [`  - target: ${target}`, `    kind: ${kind}`];
+/** @param {string} id @param {{legs?: string[][], clock?: string[]}} [options] @returns {string} */
 const rfcMd = (id, { legs = [], clock = WINDOW } = {}) =>
   actionMd(id, [...CP, "action_kind: request_for_comment", ...(legs.length ? ["action_basis:", ...legs.flat()] : []), ...clock]);
 
@@ -28,7 +45,10 @@ function ground() {
   w.doc(INFO);
   return w;
 }
+/** The audit's findings over `text` as a bundle image (R51).
+ *  @param {{a: {audit: (image: {files: Map<string, string>}) => Finding[]}}} w @param {string} text @returns {Finding[]} */
 const audit = (w, text) => w.a.audit({ files: new Map([["bundle.md", text]]) });
+/** @param {Finding[]} f @returns {Finding[]} */
 const errors = (f) => f.filter((x) => x.severity === "error");
 
 test("R1 R51 a request for comment naming no inquiry is refused at the write and reported by the audit, by name", () => {
@@ -36,12 +56,12 @@ test("R1 R51 a request for comment naming no inquiry is refused at the write and
   const vague = rfcMd(RFC);
   const f = errors(audit(w, vague));
   assert.equal(f.length, 1, JSON.stringify(f));
-  assert.equal(f[0].check, "C-2.10");
-  assert.match(f[0].message, /must name the specific questions/);
-  assert.match(f[0].message, /nothing to answer/, "it says why: without specifics there is nothing to answer");
+  assert.equal(first(f).check, "C-2.10");
+  assert.match(first(f).message, /must name the specific questions/);
+  assert.match(first(f).message, /nothing to answer/, "it says why: without specifics there is nothing to answer");
   const r = w.promote(RFC, vague);
   assert.deepEqual([r.ok, r.reason], [false, "ACTION_BASIS_REFUSED"]);
-  assert.deepEqual(r.findings.map((x) => [x.check, /must name the specific questions/.test(x.detail)]), [["C-2.10", true]]);
+  assert.deepEqual(findingsOf(r).map((x) => [x.check, /must name the specific questions/.test(x.detail)]), [["C-2.10", true]]);
   assert.equal(w.record.head(RFC), null, "nothing was written");
 });
 
@@ -81,20 +101,21 @@ test("R1 R51 a request for comment stating no response window is refused at the 
   const noWindow = rfcMd(RFC, { legs: [leg(INQ, "advances")], clock: [] });
   const f = errors(audit(w, noWindow));
   assert.equal(f.length, 1, JSON.stringify(f));
-  assert.equal(f[0].check, "C-2.10");
-  assert.match(f[0].message, /states the response window it gave/);
+  assert.equal(first(f).check, "C-2.10");
+  assert.match(first(f).message, /states the response window it gave/);
   const r = w.promote(RFC, noWindow);
-  assert.deepEqual([r.reason, r.findings.length], ["ACTION_BASIS_REFUSED", 1]);
-  assert.match(r.findings[0].detail, /response window/);
+  assert.deepEqual([r.reason, findingsOf(r).length], ["ACTION_BASIS_REFUSED", 1]);
+  assert.match(first(findingsOf(r)).detail, /response window/);
   /* both missing: each part is named. */
   const neither = w.promote(RFC, rfcMd(RFC, { clock: [] }));
   assert.equal(neither.reason, "ACTION_BASIS_REFUSED");
-  assert.deepEqual(neither.findings.map((x) => /must name the specific questions/.test(x.detail) ? "inquiry" : /response window/.test(x.detail) ? "window" : "?"),
+  assert.deepEqual(findingsOf(neither).map((x) => /must name the specific questions/.test(x.detail) ? "inquiry" : /response window/.test(x.detail) ? "window" : "?"),
     ["inquiry", "window"]);
 });
 
 test("R1 R51 the window's length is the group's: no range is refused at the write or reported by the audit", () => {
   const w = ground();
+  /** @param {string} date @param {number} i */
   const at = (date, i) => {
     const id = `ACTN-2026-00${10 + i}-rfc`;
     const text = rfcMd(id, { legs: [leg(INQ, "advances")], clock: ["clock:", '  - text: "Response due"',

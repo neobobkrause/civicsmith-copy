@@ -1,20 +1,27 @@
 /* actions' acts at its interface: move, correspond, laws, proposals, tier, quotes (R13–R19, R22–R24, R27, R28, R34). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, V, MACHINE, actionMd, CP, mintedIn } from "./fixture.mjs";
+import { world, V, MACHINE, actionMd, CP, mintedIn, present, listIn, mapOf } from "./fixture.mjs";
 import * as grammar from "../../../src/action-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
 const A = "ACTN-2026-0001-a";
 const M = V("alice");
-const reasons = (list) => list.map((r) => r.reason);
+/* an answer's `reason`, read as the plain read reads it: null and undefined throw its TypeError, a value with none is undefined */
+/** @param {unknown} r @returns {unknown} */
+const reasonOf = (r) => { const o = present(r, "reason"); return (typeof o === "object" || typeof o === "function") && o !== null && "reason" in o ? o.reason : undefined; };
+/** @param {readonly unknown[]} list @returns {unknown[]} */
+const reasons = (list) => list.map((r) => reasonOf(r));
+/* the rows action-grammar holds for the governing-laws refusals, by code */
+/** @type {{[code: string]: {check: string, where: string, translation: string}}} */
+const LAW_CHECKS = grammar.GOVERNING_LAW_CHECKS;
 /* the codes `action-records` mints (its R7, R16), named through the rows action-grammar holds for them */
 const RECORDS = mintedIn("action-records");
 
 test("R13 R14 actionMove: refusals in order, then one state_history entry and a promotion; the clock is untouched", () => {
   const w = world();
   w.action(A, ["clock:", '  - text: "t"', '    description: "d"', "    date: 2020-01-01", "    basis: s", "    status: pending"]);
-  const mv = (x) => w.a.actionMove({ target: A, to: "active", reason: "go", viewer: M, author: M, ...x });
+  const mv = (/** @type {object} */ x) => w.a.actionMove({ target: A, to: "active", reason: "go", viewer: M, author: M, ...x });
   assert.deepEqual(reasons([mv({ author: MACHINE }), mv({ author: "" }), mv({ reason: "" }), mv({ reason: 'a"b' }),
     mv({ reason: "x".repeat(501) }), mv({ target: "" }), mv({ target: "ACTN-2026-0404-no" }), mv({ to: "flying" }),
     mv({ to: "resolved" })]),
@@ -34,16 +41,17 @@ test("R13 R14 actionMove: refusals in order, then one state_history entry and a 
   const done = mv({ to: "resolved", resolution: "complied" });
   assert.equal(done.ok, true);
   const fm = w.fm(A);
-  assert.deepEqual([fm.current_state, fm.prior_state, fm.resolution], ["resolved", "active", "complied"]);
-  assert.equal(fm.state_history.length, 2);
-  assert.equal(fm.clock[0].status, "pending", "never touches the clock");
+  const held = present(fm, "current_state");
+  assert.deepEqual([held.current_state, held.prior_state, held.resolution], ["resolved", "active", "complied"]);
+  assert.equal(listIn(fm, "state_history").length, 2);
+  assert.equal(mapOf(listIn(fm, "clock")[0], "status").status, "pending", "never touches the clock");
 });
 
 test("R15 R16 R34 actionCorrespond: refusals in order; one entry appended with the server's stamps; the lease is released", () => {
   const w = world();
   const s = w.doc("INFO-2026-0001-d");
   w.action(A);
-  const c = (x) => w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-02", account: "we asked", viewer: M, author: M, ...x });
+  const c = (/** @type {object} */ x) => w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-02", account: "we asked", viewer: M, author: M, ...x });
   assert.deepEqual(reasons([c({ author: MACHINE }), c({ target: "" }), c({ direction: "up" }), c({ at: "2 Sept" }),
     c({ artifactSha: s }), c({ account: "" }), c({ account: "", artifactSha: "zz" }),
     c({ direction: "no_response", account: "", artifactSha: s }), c({ account: 'a"b' }), c({ medium: "x\ny" }),
@@ -61,11 +69,11 @@ test("R15 R16 R34 actionCorrespond: refusals in order; one entry appended with t
   const e = c({});
   assert.deepEqual([e.ok, e.ord, e.held_as, e.author, e.weight], [true, 0, "testimony", M, "single"]);
   assert.equal(e.recorded_at, "2026-09-28T12:00:00Z");
-  assert.ok(w.text(A).startsWith(before.split("\n---\n")[0].split("\n").slice(0, 3).join("\n")));
+  assert.ok(present(w.text(A), "startsWith").startsWith(present(present(before, "split").split("\n---\n")[0], "split").split("\n").slice(0, 3).join("\n")));
   assert.ok(!("quote" in e) && !("lifecycle" in e), "an entry with neither key writes the bytes it wrote before");
   assert.equal(c({ direction: "received", account: "", artifactSha: s, author: V("bob") }).ok, true, "the lease was released");
-  assert.equal(w.fm(A).correspondence.length, 2, "append-only: the first entry stands");
-  assert.equal(w.fm(A).correspondence[0].account, "we asked");
+  assert.equal(listIn(w.fm(A), "correspondence").length, 2, "append-only: the first entry stands");
+  assert.equal(mapOf(listIn(w.fm(A), "correspondence")[0], "account").account, "we asked");
 });
 
 test("R17 a received capture of another bundle gains one responds_to edge naming the action, once", () => {
@@ -74,7 +82,7 @@ test("R17 a received capture of another bundle gains one responds_to edge naming
   w.action(A);
   const r1 = w.a.actionCorrespond({ target: A, direction: "received", at: "2026-09-03", artifactSha: s, viewer: M, author: M });
   assert.deepEqual(r1.responds_to, { bundle_id: "INFO-2026-0001-d", already: false });
-  assert.equal(w.fm("INFO-2026-0001-d").references.filter((x) => x.rel === "responds_to" && x.target === A).length, 1);
+  assert.equal(listIn(w.fm("INFO-2026-0001-d"), "references").filter((x) => mapOf(x, "rel").rel === "responds_to" && mapOf(x, "target").target === A).length, 1);
   const r2 = w.a.actionCorrespond({ target: A, direction: "received", at: "2026-09-04", artifactSha: s, viewer: M, author: M });
   assert.deepEqual(r2.responds_to, { bundle_id: "INFO-2026-0001-d", already: true });
   const sent = w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-05", artifactSha: s, viewer: M, author: M });
@@ -84,9 +92,9 @@ test("R17 a received capture of another bundle gains one responds_to edge naming
 test("R18 R25 actionLaws: refusals in order; the whole list replaced, stamped and logged; a proposal stored apart (action-records R1) never sets it, and the read answers it beside the list", () => {
   const w = world();
   w.action(A);
-  const L = (laws, x) => w.a.actionLaws({ target: A, laws, viewer: M, author: M, ...x });
+  const L = (/** @type {unknown} */ laws, /** @type {object | undefined} */ x = undefined) => w.a.actionLaws({ target: A, laws, viewer: M, author: M, ...x });
   const ok = [{ level: "state", citation: "Act s.1" }];
-  assert.deepEqual(reasons([L(ok, { author: MACHINE }), L(ok, { target: "" }), L([]), L(Array(13).fill(0).map((_, i) => ({ level: "city", citation: `B${i}` }))),
+  assert.deepEqual(reasons([L(ok, { author: MACHINE }), L(ok, { target: "" }), L([]), L(Array.from({ length: 13 }, (/** @type {unknown} */ _, i) => ({ level: "city", citation: `B${i}` }))),
     L([{ level: "local", citation: "x" }]), L([{ level: "city", citation: "" }]), L([{ level: "city", citation: "a" }, { level: "city", citation: "A" }]),
     L(ok, { target: "ACTN-2026-0404-no" })]),
     ["MACHINE_CANNOT_SET_LAWS", "NO_TARGET", RECORDS.NO_LAWS, RECORDS.TOO_MANY_LAWS, RECORDS.BAD_LAW_LEVEL, RECORDS.BAD_CITATION,
@@ -103,12 +111,12 @@ test("R18 R25 actionLaws: refusals in order; the whole list replaced, stamped an
   const set = L(ok);
   assert.deepEqual([set.ok, set.by, set.replaced], [true, M, null]);
   const fm = w.fm(A);
-  assert.equal(fm.governing_laws_by, M); assert.equal(fm.governing_laws.length, 1);
+  assert.equal(present(fm, "governing_laws_by").governing_laws_by, M); assert.equal(listIn(fm, "governing_laws").length, 1);
   const two = L([{ level: "county", citation: "C 1" }, { level: "city", citation: "B 2" }]);
   assert.deepEqual(two.replaced, ok);
   /* the proposals stored apart are action-records' (its R1); the read answers them beside the member's list */
   assert.equal(w.a.records.actionLawsPropose({ target: A, laws: [{ level: "state", citation: "Other" }], proposer: MACHINE, viewer: MACHINE }).ok, true);
-  assert.equal(w.fm(A).governing_laws.length, 2, "never changes the list");
+  assert.equal(listIn(w.fm(A), "governing_laws").length, 2, "never changes the list");
   w.a.records.actionLawsPropose({ target: A, laws: [{ level: "city", citation: "Mine" }], proposer: M, viewer: M });
   const read = w.a.actionRead({ id: A, viewer: M });
   assert.deepEqual(read.governing_laws_proposals, w.a.records.lawProposalsFor(A), "read through action-records, unchanged");
@@ -119,14 +127,14 @@ test("R18 R25 actionLaws: refusals in order; the whole list replaced, stamped an
 test("R18 (T47) the list's shape is judged by action-records.lawEntries (its R7), the one site of C-73.2–C-73.5, at its place among the act's refusals", () => {
   const w = world();
   w.action(A);
-  const bad = [[], "not json", Array(13).fill(0).map((_, i) => ({ level: "city", citation: `B${i}` })), [{ level: "local", citation: "x" }],
+  const bad = [[], "not json", Array.from({ length: 13 }, (/** @type {unknown} */ _, i) => ({ level: "city", citation: `B${i}` })), [{ level: "local", citation: "x" }],
     [{ level: "city", citation: "" }], [{ level: "city", citation: "a" }, { level: "city", citation: "A" }]];
   for (const laws of bad) {
     const act = w.a.actionLaws({ target: A, laws, viewer: M, author: M });
     const judged = w.a.records.lawEntries(laws);
     assert.deepEqual([act.reason, act.check, act.translation, act.detail], [judged.reason, judged.check, judged.translation, judged.detail],
       JSON.stringify(laws).slice(0, 60));
-    assert.match(grammar.GOVERNING_LAW_CHECKS[act.reason].where, /^src\/action-records\/index\.mjs lawEntries > /, "one site");
+    assert.match(present(LAW_CHECKS[String(act.reason)], "where").where, /^src\/action-records\/index\.mjs lawEntries > /, "one site");
   }
   /* after the machine fence and the target, before the action is looked for */
   assert.equal(w.a.actionLaws({ target: A, laws: [], viewer: MACHINE, author: MACHINE }).reason, "MACHINE_CANNOT_SET_LAWS");
@@ -141,10 +149,10 @@ test("R15 R22 the act refuses by action-grammar's quote and lifecycle grammar (i
   const w = world();
   const s = w.doc("INFO-2026-0001-d");
   w.action(A);
-  const c = (x) => w.a.actionCorrespond({ target: A, at: "2026-09-02", viewer: M, author: M, ...x });
+  const c = (/** @type {object} */ x) => w.a.actionCorrespond({ target: A, at: "2026-09-02", viewer: M, author: M, ...x });
   assert.equal(c({ direction: "sent", account: "asked", quoteAmount: "5", quoteCurrency: "USD", quoteAnswers: "0" }).reason, "QUOTE_NOT_ON_RECEIVED");
   assert.equal(c({ direction: "sent", account: "asked", stage: "request" }).ok, true);
-  const rq = (x) => c({ direction: "received", artifactSha: s, ...x });
+  const rq = (/** @type {object} */ x) => c({ direction: "received", artifactSha: s, ...x });
   assert.equal(rq({ quoteAmount: "five", quoteCurrency: "USD", quoteAnswers: "0" }).reason, "QUOTE_AMOUNT_NOT_A_NUMBER");
   assert.equal(rq({ quoteAmount: "5", quoteAnswers: "0" }).reason, "QUOTE_NO_CURRENCY");
   assert.equal(rq({ quoteAmount: "5", quoteCurrency: "USD", quoteAnswers: "9" }).reason, "QUOTE_ANSWERS_NO_SENT");
@@ -169,13 +177,13 @@ test("R15 R22 the act refuses by action-grammar's quote and lifecycle grammar (i
   const w2 = rq({ quoteAmount: "0", quoteCurrency: "USD", quoteAnswers: "0", quoteRevises: "1" });
   assert.equal(w2.ok, true, "a waiver is a revision to zero; both stand");
   const life = w.a.actionRead({ id: A, viewer: M }).lifecycle;
-  assert.ok(life.entries.every((e) => e.due.state === "undetermined"), "no due date is computed");
+  assert.ok(life.entries.every((/** @type {{due: {state: unknown}}} */ e) => e.due.state === "undetermined"), "no due date is computed");
 });
 
 test("R23 R24 actionRiskTier: refusals in order; one appended history entry; the answer states prior and words", () => {
   const w = world();
   w.action(A, ["risk_tier: 1"]);
-  const t = (x) => w.a.actionRiskTier({ target: A, tier: 2, reason: "exposure", viewer: M, author: M, ...x });
+  const t = (/** @type {object} */ x) => w.a.actionRiskTier({ target: A, tier: 2, reason: "exposure", viewer: M, author: M, ...x });
   assert.deepEqual(reasons([t({ author: MACHINE }), t({ target: "" }), t({ target: "ACTN-2026-0404-x" }), t({ tier: 4 }),
     t({ tier: "undetermined" }), t({ reason: "" }), t({ reason: "x".repeat(501) }), t({ tier: 1 })]),
     ["MACHINE_CANNOT_SET_RISK_TIER", "NO_TARGET", "NO_SUCH_BUNDLE", "BAD_RISK_TIER", "BAD_RISK_TIER",
@@ -207,7 +215,7 @@ test("R27 actionQuotes: one axis; by request with absence levels; by counterpart
   const w = world();
   const s = w.doc("INFO-2026-0001-d");
   w.action(A);
-  const Q = (x) => w.a.actionQuotes({ viewer: M, ...x });
+  const Q = (/** @type {object} */ x) => w.a.actionQuotes({ viewer: M, ...x });
   assert.equal(Q({}).reason, "QUOTE_READ_UNASKED"); assert.equal(Q({ request: A, counterparty: "x" }).check, "C-72.7");
   assert.equal(Q({ request: A, answers: "one" }).reason, "QUOTE_ANSWERS_NOT_AN_ORD");
   assert.equal(Q({ request: "ACTN-2026-0404-x" }).reason, "NO_SUCH_BUNDLE");
@@ -230,7 +238,7 @@ test("R27 actionQuotes: one axis; by request with absence levels; by counterpart
 test("R25 the read answers the tier proposals action-records holds (its R2), apart from the member's tier, at most 12, newest first", () => {
   const w = world();
   w.action(A, ["risk_tier: 1"]);
-  const P = (x) => w.a.records.actionRiskPropose({ target: A, tier: 3, basis: "the office is a court", proposer: MACHINE, viewer: MACHINE, ...x });
+  const P = (/** @type {object} */ x) => w.a.records.actionRiskPropose({ target: A, tier: 3, basis: "the office is a court", proposer: MACHINE, viewer: MACHINE, ...x });
   const before = w.text(A);
   assert.equal(P({}).ok, true);
   assert.equal(w.text(A), before, "the proposal writes no file and never touches the tier");

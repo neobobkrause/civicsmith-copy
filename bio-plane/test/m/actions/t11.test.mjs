@@ -5,24 +5,35 @@ import assert from "node:assert/strict";
 import { world, V, actionMd, CP, realDetermination } from "./fixture.mjs";
 import * as actions from "../../../src/actions/index.mjs";
 import * as grammar from "../../../src/action-grammar/index.mjs";
+/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
 
 const A = "ACTN-2026-0001-a";
 const M = V("alice");
+/** The bound an ACTION_TOO_LARGE refusal names beside its reason (R3): its part, count and limit, as the answer holds
+ *  them (undefined where it holds none).
+ *  @param {PromoteAnswer} r @returns {unknown[]} */
+const bound = (r) => ["part" in r ? r.part : undefined, "count" in r ? r.count : undefined, "limit" in r ? r.limit : undefined];
+/** @param {unknown} v @returns {v is (...a: unknown[]) => unknown} */
+const callable = (v) => typeof v === "function";
 
 test("R3 an action document holds at most 500 legs and 500 correspondence entries: more is refused ACTION_TOO_LARGE at the write; a replay over the limit is skipped whole", () => {
   const w = world();
   w.doc("INFO-2026-0001-d");
-  const legs = (n) => ["action_basis:", ...Array.from({ length: n }, (_, i) =>
+  /** @param {number} n @returns {string[]} */
+  const legs = (n) => ["action_basis:", ...Array.from({ length: n }, (/** @type {unknown} */ _, i) =>
     ["  - target: INFO-2026-0001-d", "    kind: rests_on", `    note: "leg ${i}"`]).flat()];
-  const ledger = (n) => ["correspondence:", ...Array.from({ length: n }, (_, i) =>
+  /** @param {number} n @returns {string[]} */
+  const ledger = (n) => ["correspondence:", ...Array.from({ length: n }, (/** @type {unknown} */ _, i) =>
     ["  - direction: sent", "    at: 2026-09-02", `    account: "asked ${i}"`, "    author: member:alice"]).flat()];
+  /** @param {string[]} lines @returns {string} */
   const md = (lines) => actionMd(A, [...CP, "action_kind: records_request", ...lines]);
   const big = w.promote(A, md(legs(501)));
-  assert.deepEqual([big.ok, big.reason, big.code, big.check, big.part, big.count, big.limit],
+  assert.deepEqual([big.ok, big.reason, big.code, big.check, ...bound(big)],
     [false, "ACTION_TOO_LARGE", "ACTION_TOO_LARGE", "C-117.3", "action_basis", 501, 500]);
-  assert.ok(big.translation.length > 40);
+  const translation = big.translation;
+  assert.ok(typeof translation === "string" && translation.length > 40);
   const talk = w.promote(A, md(ledger(501)));
-  assert.deepEqual([talk.reason, talk.part, talk.count, talk.limit], ["ACTION_TOO_LARGE", "correspondence", 501, 500]);
+  assert.deepEqual([talk.reason, ...bound(talk)],["ACTION_TOO_LARGE", "correspondence", 501, 500]);
   assert.equal(w.record.head(A), null, "nothing was written");
   /* the limit itself lands, and every entry is projected. */
   const at = w.promote(A, md([...legs(500), ...ledger(500)]));
@@ -46,10 +57,13 @@ test("R3 an action document holds at most 500 legs and 500 correspondence entrie
 });
 
 test("R16 actionCorrespond releases its lease through record-core's releaseLease, never a zero-length lease, on every path after taking it", () => {
+  /** @type {unknown[][]} each call through the spy: its method's name, then its arguments */
   const calls = [];
+  /** @template {object} T @param {T} record @returns {T} */
   const spy = (record) => new Proxy(record, { get(t, k) {
-    const v = t[k];
-    return typeof v === "function" ? (...a) => { calls.push([k, ...a]); return v.apply(t, a); } : v;
+    /** @type {unknown} */
+    const v = Reflect.get(t, k);
+    return callable(v) ? (/** @type {unknown[]} */ ...a) => { calls.push([k, ...a]); return v.apply(t, a); } : v;
   } });
   const w = world({ recordAs: spy });
   const s = w.doc("INFO-2026-0001-d");
@@ -83,8 +97,10 @@ test("R8 a member's breach action written through op=promote reads the determina
   assert.equal(p.ok, true, JSON.stringify(p));
   const D = "CONF-2026-0001-determination";
   realDetermination(w, D, p.bundleId, { author: M });
+  /** @param {string} x @returns {string} */
   const text = (x) => actionMd(x, [...CP, "action_kind: other", "breach: true", "action_basis:", `  - target: ${D}`, "    kind: rests_on"]);
   /* op=promote as the control plane stamps it for a member's session: the bare member as author, the session's viewer. */
+  /** @param {string} x @param {{actorViewer?: string, viewer?: string}} extra */
   const asSession = (x, extra) => w.promotion.promote({ bundleId: x, base: null, snapKey: `s-${x}`, author: "alice",
     actorMemberId: "alice", files: [{ path: "bundle.md", text: text(x) }], meta: { object_type: "action" }, ...extra });
   const ok = asSession(A, { actorViewer: M });
@@ -98,7 +114,7 @@ test("R8 a member's breach action written through op=promote reads the determina
   const x = world({ conformance: {} });
   x.promote(D, w.text(D), { extra: { replay: true } });
   const u = x.promote(A, text(A));
-  assert.deepEqual([u.reason, u.check, u.cause], ["ACTION_NO_DETERMINATION", "C-117.6", "CONFORMANCE_UNAVAILABLE"]);
+  assert.deepEqual([u.reason, u.check, "cause" in u ? u.cause : undefined], ["ACTION_NO_DETERMINATION", "C-117.6", "CONFORMANCE_UNAVAILABLE"]);
 });
 
 test("R42 kinds() answers the kinds the instance accepts now, over the active profiles' combined view; offered as the read op actionkinds; writes nothing and never throws", () => {
@@ -113,10 +129,13 @@ test("R42 kinds() answers the kinds the instance accepts now, over the active pr
   assert.deepEqual(world({ profiles: null }).a.kinds(), [...grammar.PRODUCT_KINDS], "no profile active: the product's kinds alone");
   const odd = world({ profiles: ["no-such-profile"] });
   assert.deepEqual(odd.a.kinds(), [...grammar.PRODUCT_KINDS], "a view that does not combine");
-  const broken = world({ recordAs: (r) => new Proxy(r, { get(t, key) {
+  /** @template {object} T @param {T} r @returns {T} */
+  const unreadable = (r) => new Proxy(r, { get(t, key) {
     if (key === "getSetting") return () => { throw new Error("storage unavailable"); };
-    const v = t[key]; return typeof v === "function" ? v.bind(t) : v;
-  } }) });
+    /** @type {unknown} */
+    const v = Reflect.get(t, key); return callable(v) ? v.bind(t) : v;
+  } });
+  const broken = world({ recordAs: unreadable });
   assert.deepEqual(broken.a.kinds(), [...grammar.PRODUCT_KINDS], "never throws");
 });
 

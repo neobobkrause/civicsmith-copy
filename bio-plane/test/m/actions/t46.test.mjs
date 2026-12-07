@@ -8,25 +8,55 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { world, V, MACHINE, actionMd, CP } from "./fixture.mjs";
 import * as actions from "../../../src/actions/index.mjs";
+/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
+/** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
 
 const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b", C = "ACTN-2026-0003-c", D = "ACTN-2026-0004-d";
 const M = V("alice");
-const WORDS = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
-  import.meta.url), "utf8")).words;
+/** A value read member by member: words.json's text as parsed, an answer's member. @param {unknown} v @returns {v is {[key: string]: unknown}} */
+const isObj = (v) => !!v && typeof v === "object";
+/** A list read entry by entry. @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+const held = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
+  import.meta.url), "utf8"));
+const WORDS = isObj(held) && isList(held.words) ? held.words : assert.fail("words.json holds a list of words");
+/** @param {string} key @returns {unknown} words.json's `en` for the key */
 const en = (key) => {
-  const w = WORDS.find((x) => x.key === key);
-  assert.ok(w, `words.json holds ${key}`);
+  const w = WORDS.find((x) => isObj(x) && x.key === key);
+  assert.ok(isObj(w), `words.json holds ${key}`);
   return w.en;
 };
+/** The keyed sentences of this module, read by key. @type {{readonly [key: string]: string}} */
+const ACTIONS_WORDS = actions.ACTIONS_WORDS;
 
 /* ================================================================ R98: the mechanical write of a timed entry */
 
 const recheck = { writer: "mechanical", operation: "deadline-recheck" };
+/** @typedef {{writer: string, operation: string}} Recheck the mechanical write's stamp */
+/**
+ * What this file's helpers ask of the fixture's world.
+ * @typedef {Object} TimedWorld
+ * @property {(id: string, text: string, opts: {author: string, extra: Recheck}) => PromoteAnswer} promote
+ * @property {(id: string) => string | null} text
+ */
 /* A pending entry due on 28 September, at a time of day when `at` is given (and in `zone` when that is given). */
+/** @param {{at?: string | null, zone?: string | null, date?: string}} [o] @returns {string[]} */
 const entry = ({ at = null, zone = null, date = "2026-09-28" } = {}) => ["clock:", '  - text: "reply"', '    description: "d"',
   `    date: ${date}`, "    basis: Act s.2", "    status: pending", ...(at ? [`    due_at: ${at}`] : []), ...(zone ? [`    due_zone: ${zone}`] : [])];
-const overdue = (w, id, opts = {}) => w.promote(id, w.text(id).replace("status: pending", opts.to || "status: overdue"),
+/** @param {TimedWorld} w @param {string} id @param {{to?: string}} [opts] */
+const overdue = (w, id, opts = {}) => w.promote(id, (w.text(id) ?? assert.fail(`${id} holds no bundle.md`)).replace("status: pending", opts.to || "status: overdue"),
   { author: MACHINE, extra: recheck });
+/** The front matter's clock entry `i`, as the record holds it. @param {FrontMap | null | undefined} fm @param {number} i @returns {FrontMap} */
+const clockEntry = (fm, i) => {
+  const clock = fm ? fm.clock : undefined;
+  const e = Array.isArray(clock) ? clock[i] : undefined;
+  if (!e || typeof e !== "object" || Array.isArray(e)) assert.fail(`no clock entry ${i}`);
+  return e;
+};
+/* What the clock write's refusal names beside promotion's own members: this module's step answer as promotion relays
+   it, whose members promotion states no kind for; undefined where it names none. */
+/** @param {PromoteAnswer} r @returns {unknown} */
+const movesOf = (r) => ("moves" in r ? r.moves : undefined);
 
 test("R98 a pending entry carrying due_at is moved to overdue by the mechanical recheck once its instant has passed in the office's zone, and refused before it; a date-only entry is still refused on its own day", () => {
   const w = world();
@@ -35,12 +65,12 @@ test("R98 a pending entry carrying due_at is moved to overdue by the mechanical 
   w.clock.ms = Date.parse("2026-09-28T19:59:00Z");
   const early = overdue(w, A);
   assert.deepEqual([early.ok, early.reason, early.check], [false, "CLOCK_STATUS_NOT_MECHANICAL", "C-117.1"], "before its instant");
-  assert.deepEqual(early.moves, [{ ord: 0, from: "pending", to: "overdue" }]);
-  assert.equal(w.fm(A).clock[0].status, "pending", "nothing was written");
+  assert.deepEqual(movesOf(early), [{ ord: 0, from: "pending", to: "overdue" }]);
+  assert.equal(clockEntry(w.fm(A), 0).status, "pending", "nothing was written");
   w.clock.ms = Date.parse("2026-09-28T20:00:00Z");
   const moved = overdue(w, A);
   assert.equal(moved.ok, true, JSON.stringify(moved).slice(0, 300));
-  assert.deepEqual([w.fm(A).clock[0].status, w.fm(A).clock[0].due_at], ["overdue", "2026-09-28T17:00"], "moved on its own day");
+  assert.deepEqual([clockEntry(w.fm(A), 0).status, clockEntry(w.fm(A), 0).due_at], ["overdue", "2026-09-28T17:00"], "moved on its own day");
   /* the control: a date-only entry on its own day is refused at the same instant, and moved once the local day ends */
   assert.equal(overdue(w, B).reason, "CLOCK_STATUS_NOT_MECHANICAL", "a date only: its day has not passed");
   w.clock.ms = Date.parse("2026-09-29T03:00:00Z");
@@ -98,6 +128,7 @@ test("R98 dueInstant reads an entry's time of day as action-clocks' dueAtOf does
 
 /* ================================================================ R99: the keyed sentences, read by key */
 
+/** @type {[string, string, string, string]} */
 const KEYS = ["actions.override.ground_not_stated", "actions.reply.not_owed", "actions.openitems.not_office",
               "actions.recognition.promise_only"];
 /* R87's key moved with its act to action-records (its R14; T47, N961). */
@@ -108,15 +139,16 @@ const T45 = ["This override was stated before a ground was asked for; it reads a
   "This changes what is published from now on; anything already signed and published stays as it was.",
   "This action is not addressed to an office, so no open items with an office are shown.",
   "This recognition rests on no compliant determination or success record: the fix is only promised."];
+/** @param {{key?: unknown, says?: unknown}} x an answer carrying a keyed sentence @param {string} key */
 const said = (x, key) => {
   assert.deepEqual([x.key, x.says], [key, en(key)], key);
-  assert.equal(x.says, actions.ACTIONS_WORDS[key], `${key} read from ACTIONS_WORDS`);
+  assert.equal(x.says, ACTIONS_WORDS[key], `${key} read from ACTIONS_WORDS`);
 };
 
 test("R99 ACTIONS_WORDS holds exactly the four keys this module answers, each words.json's en verbatim, read by key; T45_SENTENCES answers each key with them", () => {
   assert.ok(Object.isFrozen(actions.ACTIONS_WORDS));
   assert.deepEqual(Object.keys(actions.ACTIONS_WORDS).sort(), [...KEYS].sort());
-  for (const k of KEYS) assert.equal(actions.ACTIONS_WORDS[k], en(k), `${k} verbatim`);
+  for (const k of KEYS) assert.equal(ACTIONS_WORDS[k], en(k), `${k} verbatim`);
   assert.deepEqual(Object.values(actions.T45_SENTENCES).map((s) => s.key).sort(), [...KEYS].sort());
   for (const s of Object.values(actions.T45_SENTENCES)) said(s, s.key);
   for (const old of T45) assert.ok(!Object.values(actions.ACTIONS_WORDS).includes(old), old);
@@ -168,12 +200,12 @@ test("R99 R92 openItemsWith a non-office addressee answers actions.openitems.not
   assert.deepEqual(aud.items, []);
   said(aud, KEYS[2]);
   const office = w.a.openItemsWith({ counterparty: { state: "named", role: "Town Clerk", body: "Town of Port Ellery" }, viewer: M });
-  assert.deepEqual([office.items.map((x) => x.action), office.key], [[A], undefined]);
+  assert.deepEqual([office.items.map((/** @type {{action: unknown}} */ x) => x.action), office.key], [[A], undefined]);
 });
 
 test("R99 R93 a recognition resting on nothing answers actions.recognition.promise_only with its words; one on a compliant determination answers none", () => {
   const CO = "CONF-2026-0002-compliant";
-  const w = world({ conformance: { determinationRead: ({ id }) => (id === CO
+  const w = world({ conformance: { determinationRead: (/** @type {{id: unknown}} */ { id }) => (id === CO
     ? { ok: true, id: CO, live: true, superseded_by: null, outcomes: [{ standard: "STD-2026-0001-standard", outcome: "compliant" }], findings: [] }
     : { ok: false }) } });
   assert.equal(w.promote(CO, ["---", `id: ${CO}`, "object_type: determination", `title: ${CO}`, "current_state: recorded",
@@ -207,6 +239,7 @@ test("R110 R12 R33 clock_overdue is also true when any clock entry is stored ove
   w.action(B, entry());
   w.action(C, entry());
   w.clock.ms = Date.parse("2026-10-25T12:00:00Z");
+  /** @param {string} id */
   const flags = (id) => { const r = w.a.actionRead({ id, viewer: M }); return [r.clock_next, r.clock_overdue]; };
   assert.deepEqual(flags(A), [null, null].map((_, i) => i ? true : "2026-09-28"), "both pending, the first passed: overdue as before");
   /* the mechanical recheck stores the first entry overdue; the second stays pending and not yet due */
