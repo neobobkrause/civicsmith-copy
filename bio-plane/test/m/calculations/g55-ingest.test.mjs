@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { seeded, V } from "./fixture.mjs";
 import { calculationsOps, INGEST_CACHE_MAX, INGEST_INLINE_ROWS, INGEST_SLICE_ROWS, INGEST_SLICE_FACTS, INGEST_MAX_ATTEMPTS } from "../../../src/calculations/index.mjs";
 /** @import { World } from "./fixture.mjs" */
-/** @import { Calculations, Given, GivenRecord, IngestMoneyArgs, IngestMoneyAnswer, IngestNotice, RoleDecl } from "../../../src/calculations/index.mjs" */
+/** @import { Calculations, Given, GivenRecord, IngestMoneyArgs, IngestMoneyAnswer, IngestNotice, RoleDecl, WrittenRow, NotWritten } from "../../../src/calculations/index.mjs" */
 
 const FIELDS = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }];
 const SCHEME = { payer: { role: "payer", scheme: "ellery_person" }, payee: { role: "payee", scheme: "ellery_person" }, amount: { role: "amount" } };
@@ -420,7 +420,7 @@ test("R14 (G55 f) moneyingestread pages not_written in order, its join equals in
   const end = head(w, r.ingest);
   assert.deepEqual([end.state, end.complete, end.rows_total, end.written_count, end.not_written_count], ["done", true, rows, Math.ceil(rows / 2), rows - Math.ceil(rows / 2)]);
   for (const kind of ["not_written", "written"]) {
-    /** @type {Given[]} */
+    /** @type {(WrittenRow | NotWritten)[]} */
     const joined = [];
     let after = 0;
     for (let page = 0; page < 20; page++) {

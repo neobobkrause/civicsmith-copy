@@ -382,14 +382,14 @@ const isTable = (v) => plain(v) && isList(v.fields);
  *    | { ok: true, ran: true, ingest: string, judged: number, written: number, state: string } | { ok: false, ran: false }
  *    | { ok: false, ran: true, ingest: string, failed: string }} IngestTickAnswer */
 /** R14 (G55, G45): an ingest as it was recorded. @typedef {{ ingest: string, binding: string, bundle_id: string | null, rows: Given, reason: string | null,
- *    written: GivenList, not_written: GivenList, asked_by: string, at: string, state: string }} IngestRecord */
+ *    written: readonly WrittenRow[], not_written: readonly NotWritten[], asked_by: string, at: string, state: string }} IngestRecord */
 /** R14 (G55): why an ingest was stopped. @typedef {{ reason: string, says: string }} StopSays */
 /** R14 (G55): what `ingestRead` takes. @typedef {{ ingest?: Given, kind?: Given, after?: Given, limit?: Given, viewer?: Given }} IngestReadArgs */
 /** R14 (G55): an ingest's state, as `ingestRead` answers it. @typedef {{ ok: true, found: true, ingest: string, binding: string, state: string,
  *    complete: boolean, rows_total: number, rows_done: number, written_count: number, not_written_count: number, asked_by: string, at: string,
  *    finished_at: string | null, stopped?: StopSays }} IngestHead */
 /** R14 (G55): what `ingestRead` answers: the state, or a page of the written or not-written rows; an ingest the viewer may not see answers as an
- *  absent one. @typedef {Refused | { ok: true, found: false } | IngestHead | (IngestHead & { kind: Given, after: number, limit: number, items: GivenList,
+ *  absent one. @typedef {Refused | { ok: true, found: false } | IngestHead | (IngestHead & { kind: Given, after: number, limit: number, items: readonly (WrittenRow | NotWritten)[],
  *    next: number | null })} IngestReadAnswer */
 /** R14 (G55): what `ingestNotices` takes. @typedef {{ after?: Given, limit?: Given, viewer?: Given }} IngestNoticesArgs */
 /** R14 (G55): an ingest done or stopped, as `ingestNotices` lists it. @typedef {{ ingest: string, binding: string, state: string | null,
@@ -3003,18 +3003,18 @@ export class Calculations {
       return /** @type {Given} */ (parse(text));
     };
     return { ingest: r.ingest_key, binding: r.binding_key, bundle_id: r.bundle_id ?? null, rows: value("rows", r.rows_json), reason: r.reason ?? null,
-      written: /** @type {GivenList} */ (value("written", r.written_json)), not_written: /** @type {GivenList} */ (value("not_written", r.not_written_json)), asked_by: r.asked_by, at: r.at,
+      written: /** @type {WrittenRow[]} */ (value("written", r.written_json)), not_written: /** @type {NotWritten[]} */ (value("not_written", r.not_written_json)), asked_by: r.asked_by, at: r.at,
       state: r.state ?? "done" };
   }
 
   /* a background ingest's list items from `from`, at most `count`, joined from its pieces in order */
-  /** @param {IngestRow} r @param {string} kind @param {number} from @param {number} count @returns {Given[]} */
+  /** @param {IngestRow} r @param {string} kind @param {number} from @param {number} count @returns {(WrittenRow | NotWritten)[]} */
   #ingestItems(r, kind, from, count) {
-    /** @type {Given[]} */
+    /** @type {(WrittenRow | NotWritten)[]} */
     const out = [];
     let seen = 0;
     for (const c of /** @type {ChunkRow[]} */ (this.#rows(`SELECT chunk FROM calc_ingest_parts WHERE ingest_key=? AND kind=? ORDER BY seq`, r.ingest_key, kind))) {
-      const items = /** @type {GivenList | null} */ (parse(c.chunk)) || [];
+      const items = /** @type {readonly (WrittenRow | NotWritten)[] | null} */ (parse(c.chunk)) || [];
       if (seen + items.length > from) out.push(...items.slice(Math.max(0, from - seen), Math.max(0, from - seen) + (count - out.length)));
       seen += items.length;
       if (out.length >= count) break;

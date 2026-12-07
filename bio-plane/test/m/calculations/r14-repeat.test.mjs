@@ -42,7 +42,10 @@ async function ingest(w, binding, rows = "all") {
   const r = await w.c.ingestMoney({ binding, rows, ...(rows === "all" ? { reason: "the whole ledger is the request's subject" } : {}), by: V("bob") });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   if (!r.ok) assert.fail("the ingest is answered");
-  if (!("state" in r) || r.state !== "ingesting") return r;
+  if (!("state" in r) || r.state !== "ingesting") {
+    if (!("written" in r)) assert.fail("the inline act answers its rows written");   /* every caller reads `written` */
+    return r;
+  }
   for (let k = 0; k < 50 && present(w.c.ingestOf(r.ingest)).state !== "done"; k++) assert.equal((await w.c.ingestTick()).ok, true);
   const k = present(w.c.ingestOf(r.ingest));
   assert.equal(k.state, "done");
