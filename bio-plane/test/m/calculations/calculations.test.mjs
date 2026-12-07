@@ -5,14 +5,19 @@ import { seeded, V, MACHINE, R, saved, sha } from "./fixture.mjs";
 import { resultKey, METHOD, evaluate } from "../../../src/calc-grammar/index.mjs";
 import { idPattern } from "../../../src/record-grammar/index.mjs";
 import { INPUT_CHANGED, RECOMPUTE_STATES } from "../../../src/calculations/index.mjs";
+/** @import { FieldSpec, TableDeclared } from "./fixture.mjs" */
+/** @import { Given, InputNotice } from "../../../src/calculations/index.mjs" */
 
+/** An answer's refusal reason, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
 const F = [{ name: "dept", type: "string" }, { name: "amount", type: "number", currency: "USD" }, { name: "status", type: "string" }];
 const CSV = "dept,amount,status\nparks,100,awarded\nroads,250,awarded\nparks,50,pending\nroads,x,awarded\n";
 const PERIOD = { from: "2025-07-01", to: "2026-06-30" };
 const SUM = R([{ op: "sum", from: "t", field: "amount", as: "total" }], "total");
+/** @param {{ count(t: string): unknown }} w */
 const calcRows = (w) => ["calculations", "calc_inputs", "calc_recomputes"].map((t) => w.count(t));
 
+/** @param {{ table(text: string, fields: readonly FieldSpec[]): Promise<TableDeclared> }} w */
 async function base(w) {
   const t = await w.table(CSV, F);
   const good = { question: "How much was awarded?", terms: { amount: "dollars awarded" }, period: PERIOD, kind: "total",
@@ -30,6 +35,7 @@ test("R4 create's refusals in order, each with a negative control: NO_QUESTION, 
   for (const inputs of [null, [], "t"]) assert.equal(code(await w.c.create({ ...good, inputs })), "NO_INPUTS", JSON.stringify(inputs));
   const missing = await w.c.create({ ...good, inputs: [{ name: "t", table: "0".repeat(64) }] });
   assert.equal(code(missing), "NO_SUCH_INPUT");
+  if (missing.ok !== false) assert.fail("refused");
   assert.equal(missing.input, "t", "names the input");
   assert.equal(missing.ref, "0".repeat(64));
   assert.equal(code(await w.c.create({ ...good, inputs: [{ name: "t", money: ["MNY-2026-aaaaaaaaaaaaaaaa"] }] })), "NO_SUCH_INPUT", "a money fact not held");
@@ -39,6 +45,7 @@ test("R4 create's refusals in order, each with a negative control: NO_QUESTION, 
   assert.equal(code(await w.c.create({ ...good, inputs: [...good.inputs, { name: "h", calculation: hyp }, { name: "z", table: "1".repeat(64) }] })), "NO_SUCH_INPUT");
   const h = await w.c.create({ ...good, inputs: [...good.inputs, { name: "h", calculation: hyp }], recipe: { not: "a recipe" } });
   assert.equal(code(h), "HYPOTHESIS_NOT_A_FACT");
+  if (h.ok !== false) assert.fail("refused");
   assert.equal(h.hypothesis, hyp);
   assert.equal(code(await w.c.create({ ...good, threshold: { value: "100", note: hyp }, recipe: { not: "a recipe" } })), "HYPOTHESIS_NOT_A_FACT", "a threshold naming a hypothesis");
   assert.equal(code(await w.c.create({ ...good, recipe: { not: "a recipe" } })), "RECIPE_INVALID", "calc-grammar's refusal, by name");
@@ -67,8 +74,9 @@ test("R4 a CALC- id is minted in record-grammar's ID_TABLE form for CALC, opaque
   w.st.sql.exec(`UPDATE calculations SET input_shas_json=NULL WHERE calc_id=?`, legacy);
   const r = await w.c.read({ calcId: legacy, viewer: V("carol") });
   assert.equal(r.found, true);
+  if (!r.ok || !r.found) assert.fail("found");
   assert.equal(r.calc_id, legacy);
-  assert.equal(r.calculation.inputs[0].sha, good.inputs[0].table, "a table input's sha is its own, recorded or not");
+  assert.equal(r.calculation.inputs[0]?.sha, good.inputs[0]?.table, "a table input's sha is its own, recorded or not");
   assert.equal(w.c.calcStatusOf({ calcId: legacy, viewer: V("carol") }).held, true);
   assert.equal(w.c.gradeFactsOf({ calcId: legacy, viewer: V("carol") }).found, true);
   const use = await w.c.create({ question: "Rounded?", period: PERIOD, kind: "total", inputs: [{ name: "x", calculation: legacy }],
@@ -85,16 +93,21 @@ test("R4 a table result calc-grammar answers streamed is stored and answered as 
     group: R([{ op: "group", from: "t", by: ["dept"], measure: { op: "sum", field: "amount" }, as: "g" }], "g"),
     sort: R([{ op: "select", from: "t", where: [{ field: "amount", test: "gt", value: 0 }], as: "s" }, { op: "sort", from: "s", by: "amount", order: "desc", as: "o" }], "o"),
   };
-  const held = (await w.c.readTable({ sha: t.sha, viewer: V("bob") })).table;
+  const heldRead = await w.c.readTable({ sha: t.sha, viewer: V("bob") });
+  if (!heldRead.ok || !heldRead.found) assert.fail("found");
+  const held = heldRead.table;
   for (const [name, recipe] of Object.entries(recipes)) {
     const asObjects = evaluate(recipe, { t: { fields: held.fields, rows: held.rows } });
     const c = await w.c.create({ question: name, period: PERIOD, kind: "total", inputs: [{ name: "t", table: t.sha }], recipe, by: V("bob") });
     assert.equal(c.ok, true, name);
     assert.ok(Array.isArray(c.results.output.rows), `${name}: rows, not a function`);
     assert.deepEqual(c.results.output, JSON.parse(JSON.stringify(asObjects.result)), `${name}: the row-object answer's table`);
+    if (!c.ok) assert.fail(name);
     const read = await w.c.read({ calcId: c.calc_id, viewer: V("carol") });
+    if (!read.ok || !read.found) assert.fail(name);
     assert.deepEqual(read.results.output, c.results.output, `${name}: stored and answered alike`);
     const e = await w.c.evaluate({ recipe, inputs: [{ name: "t", table: t.sha }], viewer: V("carol") });
+    if (!e.ok) assert.fail(name);
     assert.deepEqual(e.results.output, c.results.output, `${name}: evaluate alike`);
     /* and a later calculation takes the stored table as its input */
     const next = await w.c.create({ question: `${name} counted`, period: PERIOD, kind: "count", inputs: [{ name: "x", calculation: c.calc_id }],
@@ -109,10 +122,12 @@ test("R4 create records the calculation with its question, terms, period, inputs
   const P = w.project("Budget", "bob");
   const r = await w.c.create({ ...good, project: P, methodNote: "awarded and pending alike" });
   assert.equal(r.ok, true);
+  if (!r.ok) assert.fail("created");
   assert.equal(r.result_key, resultKey(SUM, { t: t.sha }), "the key is sha(recipe, inputs, method version)");
   assert.equal(r.method_version, METHOD);
   const read = await w.c.read({ calcId: r.calc_id, viewer: V("bob") });
   assert.equal(read.found, true);
+  if (!read.ok || !read.found) assert.fail("found");
   for (const [k, v] of Object.entries({ question: good.question, terms: good.terms, period: PERIOD, kind: "total", recipe: undefined,
     project: P, method_version: METHOD, method_note: "awarded and pending alike", result_key: r.result_key }))
     if (v !== undefined) assert.deepEqual(read[k], v, k);
@@ -124,7 +139,9 @@ test("R4 create records the calculation with its question, terms, period, inputs
   const fig = w.passage("$12");
   const withFig = await w.c.create({ ...good, kind: "difference", inputs: [...good.inputs, { name: "k", figure: fig }],
     recipe: R([{ op: "sum", from: "t", field: "amount", as: "s" }, { op: "round", of: "k", places: 0, mode: "half_even", as: "k0" }], "k0", [{ name: "t", kind: "table" }, { name: "k", kind: "figure" }]) });
+  if (!withFig.ok) assert.fail("created");
   const rf = await w.c.read({ calcId: withFig.calc_id, viewer: V("bob") });
+  if (!rf.ok || !rf.found) assert.fail("found");
   const { sha: figSha, ...k } = rf.calculation.inputs[1];
   assert.deepEqual(k, { name: "k", kind: "figure", figure: { value: "12", sign: "+", precision: "exact", currency: "USD" }, content_id: fig });
   assert.match(figSha, /^[0-9a-f]{64}$/, "with its bytes' SHA-256 (R9)");
@@ -164,6 +181,7 @@ test("R5 every share or ratio carries its denominator; a compare is labelled a c
   w.document("seen doc", { title: "Quokka contract" }); w.document("hidden doc", { project: P, title: "Quokka contract" });
   const set = await w.c.freezeSet({ query: saved("quokka"), by: V("alice") });
   assert.equal(set.n, 2, "alice's saved query answers both, under her sight");
+  if (!set.ok) assert.fail("frozen");
   const n = await w.c.evaluate({ inputs: [{ name: "s", set: set.set }], recipe: R([{ op: "count", from: "s", as: "n" }], "n", [{ name: "s", kind: "table" }]), viewer: V("carol") });
   assert.equal(n.results.output.value, "1");
   assert.deepEqual(n.results.out_of_view.map((o) => o.count), [1], "one member out of view, stated, never as zero");
@@ -184,13 +202,20 @@ test("R6 a threshold is a value or a held standard cited at its version; a stand
   const fig = w.passage("$150");
   const inForce = await w.c.create({ ...g, threshold: { standard: S1, figure: fig } });
   assert.equal(inForce.ok, true);
-  assert.equal((await w.c.read({ calcId: inForce.calc_id, viewer: V("bob") })).threshold.standing.state, "in_force");
+  if (!inForce.ok) assert.fail("created");
+  const inForceRead = await w.c.read({ calcId: inForce.calc_id, viewer: V("bob") });
+  if (!inForceRead.ok || !inForceRead.found) assert.fail("found");
+  assert.equal(inForceRead.threshold.standing.state, "in_force");
   const notIn = await w.c.create({ ...g, threshold: { standard: S2, figure: fig } });
   assert.equal(code(notIn), "THRESHOLD_NOT_IN_FORCE");
+  if (notIn.ok !== false) assert.fail("refused");
   assert.equal(notIn.standard, S2);
   const open = await w.c.create({ ...g, threshold: { standard: S3, figure: fig } });
   assert.equal(open.ok, true);
-  const st = (await w.c.read({ calcId: open.calc_id, viewer: V("bob") })).threshold.standing;
+  if (!open.ok) assert.fail("created");
+  const openRead = await w.c.read({ calcId: open.calc_id, viewer: V("bob") });
+  if (!openRead.ok || !openRead.found) assert.fail("found");
+  const st = openRead.threshold.standing;
   assert.equal(st.state, "undetermined", "stated undetermined with the reason");
   assert.ok(st.why);
   assert.equal(code(await w.c.create({ ...g, threshold: { standard: S1 } })), "BAD_THRESHOLD", "a threshold states its figure");
@@ -216,6 +241,7 @@ test("R8 results are recomputed at accept and by recompute, never on a read: rea
   const w = seeded();
   const t = await w.table("dept,amount,status\nparks,100,awarded\nroads,250,awarded\n", F);
   const c = await w.c.create({ question: "Total?", period: PERIOD, kind: "total", inputs: [{ name: "t", table: t.sha }], recipe: SUM, by: V("bob") });
+  if (!c.ok) assert.fail("created");
   assert.equal(c.results.output.value, "350");
   assert.ok(RECOMPUTE_STATES.includes(c.recompute_status));
   /* a tampered stored result: the read answers what is stored (no recompute on a read) */
@@ -223,6 +249,7 @@ test("R8 results are recomputed at accept and by recompute, never on a read: rea
   stored.output.value = "999";
   w.st.sql.exec(`UPDATE calculations SET results_json=? WHERE calc_id=?`, JSON.stringify(stored), c.calc_id);
   const read = await w.c.read({ calcId: c.calc_id, viewer: V("carol") });
+  if (!read.ok || !read.found) assert.fail("found");
   assert.equal(read.results.output.value, "999", "the read never recomputes");
   assert.equal(read.computed_at, "2026-10-06T01:00:00.000Z");
   assert.equal(read.method_version, METHOD);
@@ -230,6 +257,7 @@ test("R8 results are recomputed at accept and by recompute, never on a read: rea
   const untouched = w.snapshot();
   const acc = await w.c.accept({ calcId: c.calc_id, by: V("carol") });
   assert.equal(code(acc), "CALC_RECOMPUTE_DIFFERS");
+  if (acc.ok !== false) assert.fail("refused");
   assert.equal(acc.differing.path, "results.output.value", "names the differing result");
   assert.match(acc.detail, /Nothing was written/);
   assert.equal(code(await w.c.accept({ calcId: c.calc_id, by: MACHINE })), "MEMBER_ACT_ONLY");
@@ -237,26 +265,30 @@ test("R8 results are recomputed at accept and by recompute, never on a read: rea
   assert.deepEqual(w.snapshot(), untouched, "no refused accept wrote anything: no recompute status, no recompute record, no acceptance");
   const before = w.snapshot();
   const rc = await w.c.recompute({ calcId: c.calc_id });
+  if (!rc.ok) assert.fail("recomputed");
   assert.equal(rc.agrees, false);
   assert.equal(rc.results.output.value, "350");
-  assert.equal(rc.differing.path, "results.output.value");
+  assert.equal(rc.differing?.path, "results.output.value");
   const after = w.snapshot();
   for (const k of Object.keys(after)) if (k !== "calculations" && k !== "calc_recomputes") assert.deepEqual(after[k], before[k], k);
   const changed = Object.keys(after.calculations[0]).filter((k) => JSON.stringify(after.calculations[0][k]) !== JSON.stringify(before.calculations[0][k]));
   assert.deepEqual(changed.sort(), ["recompute_json", "recompute_status"], "recompute writes only the recompute status");
   assert.equal(after.calculations[0].recompute_status, "differs");
-  assert.equal(w.rows(`SELECT accepted_by FROM calculations WHERE calc_id=?`, c.calc_id)[0].accepted_by, null);
+  assert.equal(w.rows(`SELECT accepted_by FROM calculations WHERE calc_id=?`, c.calc_id)[0]?.accepted_by, null);
   /* the untampered one agrees and is accepted, once */
   const d = await w.c.create({ question: "Total again?", period: PERIOD, kind: "total", inputs: [{ name: "t", table: t.sha }], recipe: SUM, by: V("bob") });
+  if (!d.ok) assert.fail("created");
   assert.equal(code(await w.c.accept({ calcId: d.calc_id, by: MACHINE })), "MEMBER_ACT_ONLY");
   const ok = await w.c.accept({ calcId: d.calc_id, by: V("carol") });
   assert.equal(ok.ok, true);
+  if (!ok.ok || ok.already) assert.fail("accepted");
   assert.equal(ok.recompute_status, "agrees");
   assert.deepEqual(w.rows(`SELECT recompute_status, accepted_by FROM calculations WHERE calc_id=?`, d.calc_id)[0], { recompute_status: "agrees", accepted_by: V("carol") },
     "an accepted one records its agreeing recompute with the acceptance");
   assert.deepEqual(w.rows(`SELECT status FROM calc_recomputes WHERE calc_id=? ORDER BY seq`, d.calc_id).map((x) => x.status), ["created", "agrees", "accepted"]);
   assert.equal((await w.c.accept({ calcId: d.calc_id, by: V("carol") })).already, true);
   const r2 = await w.c.recompute({ calcId: d.calc_id });
+  if (!r2.ok) assert.fail("recomputed");
   assert.equal(r2.agrees, true);
   assert.equal(code(await w.c.recompute({ calcId: "CALC-2026-7777" })), "NO_SUCH_CALCULATION");
 });
@@ -267,26 +299,36 @@ test("R9 read answers the grade facts: per input its capture grade capped by its
   const two = R([{ op: "sum", from: "t", field: "amount", as: "s" }, { op: "difference", a: "s", b: "k", as: "d" }], "d",
     [{ name: "t", kind: "table" }, { name: "k", kind: "figure" }]);
   const fig = w.passage("$40");
+  /** The grade facts `read` answers for a calculation bob sees. @param {Given} calcId */
+  const gradeOf = async (calcId) => {
+    const read = await w.c.read({ calcId, viewer: V("bob") });
+    if (!read.ok || !read.found) assert.fail("found");
+    return read.grade;
+  };
   const c = await w.c.create({ question: "Q", period: PERIOD, kind: "difference", inputs: [{ name: "t", table: t.sha }, { name: "k", figure: fig }], recipe: two, by: V("bob") });
-  let g = (await w.c.read({ calcId: c.calc_id, viewer: V("bob") })).grade;
+  if (!c.ok) assert.fail("created");
+  let g = await gradeOf(c.calc_id);
   assert.deepEqual(g.inputs.map((i) => [i.name, i.grade]), [["t", "B"], ["k", "B"]], "each a direct capture: B");
   assert.equal(g.capture.grade, "B", "arithmetic over two B inputs is not weaker than B");
   assert.match(g.capture.why, /not a weakening step/);
   assert.deepEqual({ disclosed: g.method.disclosed, graded: g.method.graded }, { disclosed: true, graded: false });
   /* capped by its derivation */
   w.st.sql.exec(`UPDATE content SET derivation_cap='C' WHERE content_id=?`, fig);
-  g = (await w.c.read({ calcId: c.calc_id, viewer: V("bob") })).grade;
-  assert.equal(g.inputs.find((i) => i.name === "k").grade, "C");
+  g = await gradeOf(c.calc_id);
+  assert.equal(g.inputs.find((i) => i.name === "k")?.grade, "C");
   assert.equal(g.capture.grade, "C", "the weakest input");
   /* an unbound input is testimony */
   const u = await w.c.create({ question: "Q", period: PERIOD, kind: "difference", inputs: [{ name: "t", table: t.sha }, { name: "k", value: "$40" }], recipe: two, by: V("bob") });
-  g = (await w.c.read({ calcId: u.calc_id, viewer: V("bob") })).grade;
-  assert.equal(g.inputs.find((i) => i.name === "k").grade, "D");
+  if (!u.ok) assert.fail("created");
+  g = await gradeOf(u.calc_id);
+  assert.equal(g.inputs.find((i) => i.name === "k")?.grade, "D");
   assert.equal(g.capture.grade, "D");
   /* a capture with no fetch route earns no letter: undetermined, stated */
   const notFetched = await w.c.declareTable({ source: w.csv("dept,amount,status\nx,1,y\n", { direct: false }), schema: { fields: F }, header: F.map((f) => f.name), by: V("bob") });
+  if (!notFetched.ok) assert.fail("declared");
   const n = await w.c.create({ question: "Q", period: PERIOD, kind: "total", inputs: [{ name: "t", table: notFetched.sha }], recipe: SUM, by: V("bob") });
-  g = (await w.c.read({ calcId: n.calc_id, viewer: V("bob") })).grade;
+  if (!n.ok) assert.fail("created");
+  g = await gradeOf(n.calc_id);
   assert.equal(g.capture.grade, null);
   assert.match(g.capture.why, /undetermined/);
 });
@@ -295,14 +337,16 @@ test("R9 each input read answers states sha, the lowercase hex SHA-256 of that i
   const w = seeded();
   const t = await w.table("dept,amount,status\nparks,100,awarded\n", F);
   /* every input's sha: hex, the SHA-256 of bytes held in the evidence store, and the result key over them */
+  /** @param {Given} calcId @param {string[]} kinds */
   const check = async (calcId, kinds) => {
     const r = await w.c.read({ calcId, viewer: V("bob") });
     assert.equal(r.found, true);
+    if (!r.ok || !r.found) assert.fail("found");
     const ins = r.calculation.inputs;
     assert.deepEqual(ins.map((i) => i.kind), kinds);
     for (const i of ins) {
       assert.match(i.sha, /^[0-9a-f]{64}$/, `${i.name}: lowercase hex SHA-256`);
-      const bytes = w.ev.m.get(i.sha);
+      const bytes = w.ev?.m.get(i.sha);
       assert.ok(bytes, `${i.name}: its canonical bytes are held`);
       assert.equal(sha(new TextDecoder().decode(bytes)), i.sha, `${i.name}: the SHA-256 of those bytes`);
     }
@@ -317,31 +361,45 @@ test("R9 each input read answers states sha, the lowercase hex SHA-256 of that i
   const a = await w.c.create({ question: "Q", period: PERIOD, kind: "comparison", inputs: [{ name: "t", table: t.sha }, { name: "k", figure: fig }, { name: "v", value: "$5" }],
     threshold: { value: "$50" }, recipe: rec, by: V("bob") });
   assert.equal(a.ok, true, JSON.stringify(a).slice(0, 300));
+  if (!a.ok) assert.fail("created");
   const ins = await check(a.calc_id, ["table", "figure", "figure", "threshold"]);
-  assert.equal(ins[0].sha, t.sha, "a table's is its canonical CSV's sha256 (R1)");
-  assert.equal(new TextDecoder().decode(w.ev.m.get(t.sha)), "dept,amount,status\r\nparks,100,awarded\r\n");
+  assert.equal(ins[0]?.sha, t.sha, "a table's is its canonical CSV's sha256 (R1)");
+  assert.equal(new TextDecoder().decode(w.ev?.m.get(t.sha)), "dept,amount,status\r\nparks,100,awarded\r\n");
   /* money facts */
   const m = await w.c.create({ question: "Q", period: PERIOD, kind: "total", inputs: [{ name: "t", money: [w.fact({ amount: "10" }), w.fact({ amount: "5" })] }], recipe: SUM, by: V("bob") });
+  if (!m.ok) assert.fail("created");
   await check(m.calc_id, ["money"]);
   /* another calculation */
   const c = await w.c.create({ question: "Q", period: PERIOD, kind: "total", inputs: [{ name: "x", calculation: m.calc_id }],
     recipe: R([{ op: "round", of: "x", places: 0, mode: "half_even", as: "r" }], "r", [{ name: "x", kind: "figure" }]), by: V("bob") });
+  if (!c.ok) assert.fail("created");
   const [x] = await check(c.calc_id, ["calculation"]);
-  assert.equal(x.sha, m.result_key, "another calculation's bytes are those its own result key is the SHA-256 of");
+  assert.equal(x?.sha, m.result_key, "another calculation's bytes are those its own result key is the SHA-256 of");
   /* a frozen set and a draw */
   ["one", "two", "three"].forEach((n) => w.document(n, { title: `Quoll ${n}` }));
   const set = await w.c.freezeSet({ query: saved("quoll"), by: V("bob") });
+  if (!set.ok) assert.fail("frozen");
   const s = await w.c.create({ question: "Q", period: PERIOD, kind: "count", inputs: [{ name: "s", set: set.set }], recipe: R([{ op: "count", from: "s", as: "n" }], "n", [{ name: "s", kind: "table" }]), by: V("bob") });
+  if (!s.ok) assert.fail("created");
   const [si] = await check(s.calc_id, ["set"]);
-  assert.equal(si.sha, set.set, "a frozen set's is its own sha");
+  assert.equal(si?.sha, set.set, "a frozen set's is its own sha");
   const d = w.c.draw({ set: t.sha, n: 1, seed: "s", by: V("bob") });
+  if (!d.ok) assert.fail("drawn");
   const e = await w.c.create({ question: "Q", period: PERIOD, kind: "estimate", inputs: [{ name: "s", draw: d.draw }], recipe: R([{ op: "count", from: "s", as: "n" }], "n", [{ name: "s", kind: "table" }]), by: V("bob") });
   assert.equal(e.ok, true, JSON.stringify(e).slice(0, 300));
+  if (!e.ok) assert.fail("created");
   const [di] = await check(e.calc_id, ["draw"]);
-  assert.equal(di.sha, d.draw, "a draw's is its own key");
+  assert.equal(di?.sha, d.draw, "a draw's is its own key");
   /* the same inputs give the same hashes: recomputable from what the case file names */
-  const again = await w.c.create({ question: "Q again", period: PERIOD, kind: "total", inputs: [{ name: "t", money: (await w.c.read({ calcId: m.calc_id, viewer: V("bob") })).inputs[0].money }], recipe: SUM, by: V("bob") });
-  assert.equal((await w.c.read({ calcId: again.calc_id, viewer: V("bob") })).calculation.inputs[0].sha, (await w.c.read({ calcId: m.calc_id, viewer: V("bob") })).calculation.inputs[0].sha);
+  const mRead = await w.c.read({ calcId: m.calc_id, viewer: V("bob") });
+  if (!mRead.ok || !mRead.found) assert.fail("found");
+  const again = await w.c.create({ question: "Q again", period: PERIOD, kind: "total", inputs: [{ name: "t", money: mRead.inputs[0]?.money }], recipe: SUM, by: V("bob") });
+  if (!again.ok) assert.fail("created");
+  const againRead = await w.c.read({ calcId: again.calc_id, viewer: V("bob") });
+  if (!againRead.ok || !againRead.found) assert.fail("found");
+  const mReadAgain = await w.c.read({ calcId: m.calc_id, viewer: V("bob") });
+  if (!mReadAgain.ok || !mReadAgain.found) assert.fail("found");
+  assert.equal(againRead.calculation.inputs[0]?.sha, mReadAgain.calculation.inputs[0]?.sha);
 });
 
 test("R10 a calculation any of whose inputs the viewer may not see is withheld whole: every read answers it exactly as an absent one (DEC-36, DEC-85)", async () => {
@@ -353,6 +411,7 @@ test("R10 a calculation any of whose inputs the viewer may not see is withheld w
     [{ name: "t", kind: "table" }, { name: "u", kind: "table" }]);
   const c = await w.c.create({ question: "Q", period: PERIOD, kind: "difference", inputs: [{ name: "t", table: open.sha }, { name: "u", table: hidden.sha }], recipe, by: V("alice") });
   assert.equal(c.ok, true);
+  if (!c.ok) assert.fail("created");
   assert.equal((await w.c.read({ calcId: c.calc_id, viewer: V("alice") })).found, true);
   const withheld = await w.c.read({ calcId: c.calc_id, viewer: V("carol") });
   const absent = await w.c.read({ calcId: "CALC-2026-4242", viewer: V("carol") });
@@ -364,6 +423,7 @@ test("R10 a calculation any of whose inputs the viewer may not see is withheld w
   const f = w.fact({ amount: "10", visibleTo: [V("bob")] });
   const m = await w.c.create({ question: "Q", period: PERIOD, kind: "total", inputs: [{ name: "t", money: [f] }], recipe: SUM, by: V("bob") });
   assert.equal(m.ok, true);
+  if (!m.ok) assert.fail("created");
   assert.equal((await w.c.read({ calcId: m.calc_id, viewer: V("bob") })).found, true);
   assert.equal((await w.c.read({ calcId: m.calc_id, viewer: V("carol") })).found, false);
   assert.equal((await w.c.read({ calcId: m.calc_id, viewer: null })).found, false, "no viewer sees nothing");
@@ -373,37 +433,45 @@ test("R11 onInputChanged takes one registration per module (membership's listene
   const w = seeded();
   assert.equal(code(w.c.onInputChanged("", () => {})), "LISTENER_MALFORMED");
   assert.equal(code(w.c.onInputChanged("reevaluation", "fn")), "LISTENER_MALFORMED");
-  const told = [], told2 = [];
+  /** @type {InputNotice[]} */
+  const told = [];
+  /** @type {InputNotice[]} */
+  const told2 = [];
   assert.equal(w.c.onInputChanged("reevaluation", (e) => told.push(e)).ok, true);
   assert.equal(code(w.c.onInputChanged("reevaluation", () => {})), "LISTENER_DECLARED");
   w.c.onInputChanged("intent", (e) => told2.push(e));
   const f = w.fact({ amount: "10" }), g2 = w.fact({ amount: "15" });
   const c = await w.c.create({ question: "Q", period: PERIOD, kind: "total", inputs: [{ name: "t", money: [f, g2] }], recipe: SUM, by: V("bob") });
+  if (!c.ok) assert.fail("created");
   assert.equal(c.results.output.value, "25");
-  const results = w.rows(`SELECT results_json FROM calculations WHERE calc_id=?`, c.calc_id)[0].results_json;
+  const results = w.rows(`SELECT results_json FROM calculations WHERE calc_id=?`, c.calc_id)[0]?.results_json;
   assert.equal(w.money.withdrawFact({ factId: f, reason: "the page was read twice", by: V("bob") }).ok, true, "money tells its listeners (its R23); calculations registered at start");
-  assert.equal(w.rows(`SELECT recompute_status FROM calculations WHERE calc_id=?`, c.calc_id)[0].recompute_status, "stale");
+  assert.equal(w.rows(`SELECT recompute_status FROM calculations WHERE calc_id=?`, c.calc_id)[0]?.recompute_status, "stale");
   assert.deepEqual(told, [{ calcId: c.calc_id, input: f, cause: INPUT_CHANGED }], "told once");
   assert.deepEqual(told2, told);
-  assert.equal(w.rows(`SELECT results_json FROM calculations WHERE calc_id=?`, c.calc_id)[0].results_json, results, "nothing recomputed by itself");
+  assert.equal(w.rows(`SELECT results_json FROM calculations WHERE calc_id=?`, c.calc_id)[0]?.results_json, results, "nothing recomputed by itself");
   /* a write that rolls back tells no one */
   w.record.transact(() => { w.money.withdrawFact({ factId: g2, reason: "undone", by: V("bob") }); return { ok: false, reason: "X" }; });
   assert.equal(told.length, 1, "a rolled-back write tells nothing");
   /* the recompute now sees the withdrawn fact counted apart */
   const rc = await w.c.recompute({ calcId: c.calc_id });
+  if (!rc.ok) assert.fail("recomputed");
   assert.equal(rc.agrees, false);
   assert.equal(rc.results.output.value, "15");
-  assert.equal(rc.results.withdrawn_apart[0].fact_id, f);
+  assert.equal(rc.results?.withdrawn_apart?.[0]?.fact_id, f);
   /* a table vintage superseded */
   const fields = [{ name: "amount", type: "number" }];
   const v1 = await w.table("amount\n5\n", fields, { vintage: { key: "fees", valid: { from: "2024-01-01", to: "2024-12-31" } } });
   const t = await w.c.create({ question: "Q", period: PERIOD, kind: "total", inputs: [{ name: "t", table: v1.sha }], recipe: SUM, by: V("bob") });
+  if (!t.ok) assert.fail("created");
   const v2 = await w.table("amount\n6\n", fields, { vintage: { key: "fees", valid: { from: "2024-01-01", to: "2024-12-31" }, supersedes: v1.sha } });
   assert.equal(v2.ok, true);
-  assert.equal(w.rows(`SELECT recompute_status FROM calculations WHERE calc_id=?`, t.calc_id)[0].recompute_status, "stale");
+  assert.equal(w.rows(`SELECT recompute_status FROM calculations WHERE calc_id=?`, t.calc_id)[0]?.recompute_status, "stale");
   assert.deepEqual(told.at(-1), { calcId: t.calc_id, input: v1.sha, cause: INPUT_CHANGED });
   assert.equal(told.length, 2);
-  assert.equal((await w.c.readTable({ sha: v1.sha, viewer: V("bob") })).superseded_by, v2.sha);
+  const v1Read = await w.c.readTable({ sha: v1.sha, viewer: V("bob") });
+  if (!v1Read.ok || !v1Read.found) assert.fail("found");
+  assert.equal(v1Read.superseded_by, v2.sha);
 });
 
 test("R30 gradeFactsOf answers synchronously R9's grade facts {found: true, accepted, capture, inputs, method}, equal to what read answers for the same calculation and viewer; not held, withheld from the viewer (R10) and no viewer each answer {found: false}, identically; it recomputes nothing, writes nothing and never throws", async () => {
@@ -415,11 +483,14 @@ test("R30 gradeFactsOf answers synchronously R9's grade facts {found: true, acce
   const c = await w.c.create({ question: "Q", period: PERIOD, kind: "difference", inputs: [{ name: "t", table: open.sha }, { name: "k", figure: fig }, { name: "v", value: "$2" }],
     recipe: R([{ op: "sum", from: "t", field: "amount", as: "s" }, { op: "difference", a: "s", b: "k", as: "d" }, { op: "difference", a: "d", b: "v", as: "e" }], "e",
       [{ name: "t", kind: "table" }, { name: "k", kind: "figure" }, { name: "v", kind: "figure" }]), by: V("bob") });
+  if (!c.ok) assert.fail("created");
   const h = await w.c.create({ question: "Q", period: PERIOD, kind: "total", inputs: [{ name: "t", table: hidden.sha }], recipe: SUM, by: V("alice") });
+  if (!h.ok) assert.fail("created");
   const before = w.snapshot();
   const g = w.c.gradeFactsOf({ calcId: c.calc_id, viewer: V("carol") });
   assert.equal(typeof g.then, "undefined", "synchronous: an answer, not a promise");
   const read = await w.c.read({ calcId: c.calc_id, viewer: V("carol") });
+  if (!read.ok || !read.found) assert.fail("found");
   assert.deepEqual(g, { found: true, accepted: false, capture: read.grade.capture, inputs: read.grade.inputs, method: read.grade.method }, "equal to read's grade facts");
   assert.deepEqual(g.inputs.map((i) => [i.name, i.kind, i.ref, i.grade, typeof i.why]), [["t", "table", open.sha, "B", "string"], ["k", "figure", fig, "B", "string"], ["v", "value", "$2", "D", "string"]],
     "each input's name, kind, reference and grade with why");
@@ -439,7 +510,9 @@ test("R30 gradeFactsOf answers synchronously R9's grade facts {found: true, acce
   assert.deepEqual(w.snapshot(), before, "writes nothing");
   /* accepted: whether the acceptance is recorded */
   await w.c.accept({ calcId: c.calc_id, by: V("bob") });
-  assert.equal(w.c.gradeFactsOf({ calcId: c.calc_id, viewer: V("carol") }).accepted, true);
+  const accepted = w.c.gradeFactsOf({ calcId: c.calc_id, viewer: V("carol") });
+  if (!accepted.found) assert.fail("found");
+  assert.equal(accepted.accepted, true);
 });
 
 test("R31 calcStatusOf answers synchronously {held, visible, accepted}: held whether a CALC- of that id is held; visible whether R10 admits the viewer (false without one); accepted whether its acceptance is recorded, false when not visible; writes nothing, never throws", async () => {
@@ -448,7 +521,10 @@ test("R31 calcStatusOf answers synchronously {held, visible, accepted}: held whe
   const hidden = await w.table("dept,amount,status\nparks,7,awarded\n", F, { by: V("alice") }, { project: P });
   const open = await w.table("dept,amount,status\nparks,9,awarded\n", F);
   const c = await w.c.create({ question: "Q", period: PERIOD, kind: "total", inputs: [{ name: "t", table: open.sha }], recipe: SUM, by: V("bob") });
+  if (!c.ok) assert.fail("created");
   const h = await w.c.create({ question: "Q", period: PERIOD, kind: "total", inputs: [{ name: "t", table: hidden.sha }], recipe: SUM, by: V("alice") });
+  if (!h.ok) assert.fail("created");
+  /** @param {Given} calcId @param {Given} viewer */
   const st = (calcId, viewer) => w.c.calcStatusOf({ calcId, viewer });
   const s = st(c.calc_id, V("carol"));
   assert.equal(typeof s.then, "undefined", "synchronous");
