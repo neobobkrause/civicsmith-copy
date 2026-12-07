@@ -11,18 +11,66 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { world, V, MACHINE, VOCAB, T0 } from "./fixture.mjs";
-import { causesNotRuledOut } from "../../../src/observation-log/index.mjs";
+import { causesNotRuledOut, WATERMARK_BAND_CAUSE } from "../../../src/observation-log/index.mjs";
+/** @import { Viewer, Cell } from "../../../src/retrieval/index.mjs" */
+/** @import { FrontierAnswer } from "../../../src/retrieval/frontier.mjs" */
+/** @typedef {ReturnType<typeof world>} World */
+/** The further columns a test writes on a meaning row: the fixture's `Observed`, each optional here.
+ *  @typedef {{authority_kind?: string, subject?: string | null, at?: string, actor_class?: string, actor?: string | null, authority?: string | null, governed?: boolean,
+ *             condition?: string | null, bound?: string | null, result_kind?: string | null, result_ref?: string | null, detail?: string | null}} Extra */
+/** A frontier entry, as the lists carry it. @typedef {{readonly [key: string]: Cell}} Entry */
+
+/** @param {Cell} v @returns {v is Entry} an entry, as the lists' items are */
+const isEntry = (v) => typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof Uint8Array) && !(v instanceof ArrayBuffer);
+/** A list of entries, as the test spreads and reads it. @param {Cell} v @returns {ReadonlyArray<Entry>} */
+const entriesOf = (v) => {
+  if (!Array.isArray(v)) throw new TypeError("not an iterable list");
+  return v.map((e) => {
+    if (!isEntry(e)) throw new TypeError("not an entry");
+    return e;
+  });
+};
+/** A value the test goes on to read a member of (undefined throws as that read throws).
+ *  @template T @param {T | undefined} v @returns {T} */
+const got = (v) => {
+  if (v === undefined) throw new TypeError("Cannot read properties of undefined");
+  return v;
+};
+/** A value the test goes on to read as text. @param {unknown} v @returns {string} */
+const asText = (v) => {
+  if (typeof v !== "string") assert.fail("a text value");
+  return v;
+};
+/** observation-log's words for a meaning-level cause, as `MEANING_MISSING_ROW_CAUSES[cause]` reads them. @param {Cell} cause */
+const causeWords = (cause) => {
+  const words = VOCAB.MEANING_MISSING_ROW_CAUSES;
+  if (cause === "pre_log") return words.pre_log;
+  if (cause === "purged") return words.purged;
+  if (cause === "never_looked") return words.never_looked;
+  return cause === WATERMARK_BAND_CAUSE ? words.watermark_band : undefined;
+};
+/** Whether a subject kind's evidence is one-sided, as `MEANING_EVIDENCE_IS_ONE_SIDED[kind]` reads it. @param {Cell} kind */
+const sidedness = (kind) => {
+  const sided = VOCAB.MEANING_EVIDENCE_IS_ONE_SIDED;
+  if (kind === "capture") return sided.capture;
+  if (kind === "reference") return sided.reference;
+  return kind === "entity" ? sided.entity : undefined;
+};
 
 const FIRST = "2026-09-28T00:00:00Z";     /* the meaning level's first row: after the fixture's registrations (03:00, 09-27) */
 const LATE = "2026-09-29T00:00:00Z";      /* a clock after it: what is registered then entered after the first row */
 const DENY = [null, undefined, "", "project:NO-SUCH", "somebody"];
 
+/** @param {World} w @param {string} kind @param {string} subject @param {string} state @param {Extra} [extra] */
 const meaningRow = (w, kind, subject, state, extra = {}) =>
   w.observe({ level: "meaning", subject_kind: kind, subject, state, authority_kind: "derive", ...extra });
+/** @param {World} w @param {string} capSha @param {string} bundleId @param {string} name */
 const ref = (w, capSha, bundleId, name) =>
   w.st.sql.exec(`INSERT INTO reading_refs (capture_sha, bundle_id, ref) VALUES (?,?,?)`, capSha, bundleId, name);
+/** @param {World} w @param {string} id @param {string} at */
 const entity = (w, id, at) => w.st.sql.exec(`INSERT INTO entities (entity_id, kind, label, at) VALUES (?, 'person', ?, ?)`, id, `Label ${id}`, at);
-const missing = (f) => [...f.never_looked, ...(f.missing_unexplained || [])];
+/** @param {FrontierAnswer} f */
+const missing = (f) => [...f.never_looked, ...entriesOf(f.missing_unexplained || [])];
 
 test("R46: a missing subject's cause is §5.1's, in order, at each kind — pre_log when the kind's artifact exists (a reading, a resolution, a connection) whenever it entered; else purged when it has no registration instant or entered before the level's first row, never_looked when after; a reference enters at the earliest registration of a capture carrying it; a kind with no artifact rule reads purged; each row carries not_ruled_out and evidence_one_sided (one-sided at a reference and an entity), each unexplained row its why", () => {
   const w = world();
@@ -61,12 +109,13 @@ test("R46: a missing subject's cause is §5.1's, in order, at each kind — pre_
     ["reference", "ref unregistered", "purged"], ["reference", "ref both", "purged"],
     ["entity", "ENT-OLD", "purged"], ["entity", "ENT-NEW", "never_looked"], ["entity", "ENT-CONN", "pre_log"],
   ];
+  /** @param {ReadonlyArray<unknown>} r */
   const key = (r) => `${r[0]} ${r[1]}`;
   assert.deepEqual(missing(f).map((r) => [r.subject_kind, r.subject, r.missing_cause]).sort((a, b) => key(a).localeCompare(key(b))),
     want.sort((a, b) => key(a).localeCompare(key(b))));
   /* Split: never_looked holds its own cause only; every other is unexplained, with the level's why. */
   assert.ok(f.never_looked.every((r) => r.missing_cause === "never_looked"));
-  assert.ok(f.missing_unexplained.every((r) => r.missing_cause !== "never_looked" && r.why === VOCAB.MEANING_MISSING_ROW_CAUSES[r.missing_cause]));
+  assert.ok(entriesOf(f.missing_unexplained).every((r) => r.missing_cause !== "never_looked" && r.why === causeWords(r.missing_cause)));
   assert.deepEqual([f.never_looked_count, f.missing_unexplained_count], [3, 9]);
   /* The G2 case by name: a reference the record matched is never offered as a name nobody tried. */
   assert.equal(f.never_looked.some((r) => r.subject === "ref resolved"), false);
@@ -74,11 +123,12 @@ test("R46: a missing subject's cause is §5.1's, in order, at each kind — pre_
   assert.deepEqual([VOCAB.MEANING_EVIDENCE_IS_ONE_SIDED.capture, VOCAB.MEANING_EVIDENCE_IS_ONE_SIDED.reference,
                     VOCAB.MEANING_EVIDENCE_IS_ONE_SIDED.entity], [false, true, true]);
   for (const r of missing(f)) {
-    const sided = VOCAB.MEANING_EVIDENCE_IS_ONE_SIDED[r.subject_kind];
-    assert.equal(r.evidence_one_sided, sided, r.subject);
-    assert.deepEqual(r.not_ruled_out, causesNotRuledOut(r.missing_cause, { evidenceOneSided: sided }), r.subject);
+    const sided = sidedness(r.subject_kind);
+    assert.equal(r.evidence_one_sided, sided, asText(r.subject));
+    assert.deepEqual(r.not_ruled_out, (sided === undefined ? causesNotRuledOut(asText(r.missing_cause)) : causesNotRuledOut(asText(r.missing_cause), { evidenceOneSided: sided })), asText(r.subject));
   }
-  const at = (s) => missing(f).find((r) => r.subject === s);
+  /** @param {string} s */
+  const at = (s) => got(missing(f).find((r) => r.subject === s));
   assert.deepEqual(at("ref unregistered").not_ruled_out, ["pre_log", "purged", "never_looked"], "a purged reference names all three");
   assert.deepEqual(at(early.sha).not_ruled_out, ["purged", "never_looked"], "a purged capture: its reading would have shown a look");
   assert.deepEqual([at("ref resolved").not_ruled_out, at("ENT-CONN").not_ruled_out], [["pre_log"], ["pre_log"]]);
@@ -94,6 +144,7 @@ test("R46: a missing subject's cause is §5.1's, in order, at each kind — pre_
 });
 
 /* A public capture and one in ann's project, a reference through each, and two entities (one with a history). */
+/** @param {World} w */
 function seed(w) {
   const pub = w.cap("pub", "p"), hid = w.cap("hid", "h");
   w.doc("INFO-1", {}, { captures: [pub] });
@@ -114,7 +165,7 @@ test("R39, R36: the meaning tally counts rows per state over the whole level —
   const w = world();
   const { hid } = seed(w);
   assert.deepEqual(Object.fromEntries(w.rows(`SELECT state, COUNT(*) n FROM observation_log WHERE level='meaning' GROUP BY state`)
-    .map((r) => [r.state, r.n])), WHOLE, "the level's rows");
+    .map((r) => [String(r.state), r.n])), WHOLE, "the level's rows");
   for (const viewer of [V("vera"), V("ann"), MACHINE, ...DENY])
     for (const limit of [1, 3, 500]) {
       const f = w.retrieval.frontier({ level: "meaning", viewer, limit });
@@ -138,7 +189,7 @@ test("R39, R36: the meaning tally counts rows per state over the whole level —
     assert.deepEqual(w.retrieval.frontier({ level: "meaning", viewer }).tally, WHOLE, `fail closed ${viewer}`);
   assert.deepEqual(w.retrieval.frontier({ level: "meaning", viewer: MACHINE }).tally, withRun);
   /* The registered tail: ann may see RUN-H's project, vera may not — and neither answer moves with the bound. */
-  w.retrieval.registerHiddenRunTail("ai-runs", (viewer) => (viewer === V("ann") || viewer === MACHINE ? { sql: "", args: [] }
+  w.retrieval.registerHiddenRunTail("ai-runs", (/** @type {Viewer} */ viewer) => (viewer === V("ann") || viewer === MACHINE ? { sql: "", args: [] }
     : { sql: ` AND NOT (authority_kind = 'run' AND COALESCE(authority, '') IN (?))`, args: ["RUN-H"] }));
   for (const limit of [1, 500]) {
     assert.deepEqual(w.retrieval.frontier({ level: "meaning", viewer: V("ann"), limit }).tally, withRun, `ann ${limit}`);
@@ -149,6 +200,7 @@ test("R39, R36: the meaning tally counts rows per state over the whole level —
 test("R45, R50: by_subject_kind is counted over looked itself, so it follows the reader and the bound where the tally does not — a viewer denied sees no kind at all (entities included), a narrowed viewer only the kinds and rows she may see, and a cut page only its own rows", () => {
   const w = world();
   seed(w);
+  /** @param {Viewer} viewer @param {number} [limit] */
   const byKind = (viewer, limit = 500) => w.retrieval.frontier({ level: "meaning", viewer, limit });
   for (const viewer of DENY) {
     const f = byKind(viewer);
@@ -164,11 +216,14 @@ test("R45, R50: by_subject_kind is counted over looked itself, so it follows the
   for (const viewer of [V("vera"), V("ann"), MACHINE, ...DENY])
     for (const limit of [1, 2, 3, 500]) {
       const f = byKind(viewer, limit);
+      /** @type {{[kind: string]: {looked: number, ran_and_found_nothing: number}}} */
       const proj = {};
       for (const r of f.looked) {
-        proj[r.subject_kind] = proj[r.subject_kind] || { looked: 0, ran_and_found_nothing: 0 };
-        proj[r.subject_kind].looked += 1;
-        if (r.state === "LOOKED_ABSENT") proj[r.subject_kind].ran_and_found_nothing += 1;
+        const kind = String(r.subject_kind);
+        const counted = proj[kind] || { looked: 0, ran_and_found_nothing: 0 };
+        proj[kind] = counted;
+        counted.looked += 1;
+        if (r.state === "LOOKED_ABSENT") counted.ran_and_found_nothing += 1;
       }
       assert.deepEqual(f.by_subject_kind, proj, `${viewer} ${limit}`);
       assert.ok(f.looked.every((r) => r.ran_and_found_nothing === (r.state === "LOOKED_ABSENT")));
@@ -187,7 +242,7 @@ test("R36, R45: a meaning entry is the subject's latest row, newest first, one p
   meaningRow(w, "entity", "ENT-1", "LOOKED_INDETERMINATE", { condition: "timeout", governed: true, at: "2026-09-28T05:00:00Z" });
   const f = w.retrieval.frontier({ level: "meaning", viewer: V("vera") });
   assert.deepEqual(f.looked.map((r) => [r.subject_kind, r.subject]), [["entity", "ENT-1"], ["reference", "person:12"], ["capture", c.sha]]);
-  const [e, r, k] = f.looked;
+  const e = got(f.looked[0]), r = got(f.looked[1]), k = got(f.looked[2]);
   assert.deepEqual([e.state, e.condition, e.governed, e.at, e.last_verified, e.unreachable_since, e.ran_and_found_nothing],
     ["LOOKED_INDETERMINATE", "timeout", true, "2026-09-28T05:00:00Z", "2026-09-28T04:00:00Z", "2026-09-28T05:00:00Z", false]);
   assert.deepEqual([r.state, r.authority_kind, r.authority, r.result_kind, r.result_ref, r.detail, r.governed, r.ran_and_found_nothing],
