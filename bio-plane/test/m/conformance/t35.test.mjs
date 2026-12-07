@@ -8,8 +8,9 @@ import { CONFORMANCE_CHECKS, NONCONFORMING_WORDS, BELOW_BENCHMARK, BINDS_NOT_REA
   from "../../../src/conformance/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 
-/** What these tests read of an act's answer: whether it landed and, refused, its code and its row.
- *  @typedef {{ ok: boolean, reason?: unknown, check?: unknown }} Answered */
+/** What these tests read of an act's answer: whether it landed and, refused, its code and its row; or the Promise the
+ *  act's stated answer allows (R29), which these calls never answer.
+ *  @typedef {{ ok: boolean, reason?: unknown, check?: unknown } | PromiseLike<unknown>} Answered */
 /** The answer is the refusal `code`, with its row where the module has one. @param {Answered} r @param {string} code */
 const refused = (r, code) => {
   assert.equal(r.ok, false, `expected ${code}, got ${JSON.stringify(r).slice(0, 300)}`);
@@ -96,7 +97,9 @@ test("R27: noncompliant against a standard that does not bind the body is STANDA
 
 test("R27: a row or question of a benchmark that calls the act violated, a violation or nonconforming (whole words, any case) is BENCHMARK_CALLED_NONCONFORMING (C-113.33), for a determination and a comparison; the same words against a standard that binds are accepted", () => {
   const { w, std, proj, bench, input, row } = benchScene();
+  /** A determination against the benchmark, with `over`'s parts. @param {{ rows?: unknown[], questions?: { question: string }[], standards?: unknown[] }} over */
   const det = (over) => input({ standards: [{ standard: bench, outcome: "compliant" }], rows: [row()], ...over });
+  /** A machine's comparison against the benchmark, with `over`'s parts. @param {{ rows?: unknown, questions?: { question: string }[], standards?: unknown[] }} over */
   const cmp = (over) => ({ project: proj, act: input().act, standards: [bench], rows: [row()], proposer: MACHINE, viewer: MACHINE, ...over });
   assert.deepEqual(NONCONFORMING_WORDS, ["violated", "violates", "violation", "nonconforming", "non-conforming", "nonconformity", "nonconformance"]);
   for (const word of NONCONFORMING_WORDS)

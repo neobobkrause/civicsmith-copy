@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { scene, V } from "./fixture.mjs";
 import { CONFORMANCE_CHECKS } from "../../../src/conformance/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Over, SceneInput } from "./fixture.mjs" */
 
 /** This module's rows, by code. @type {Map<string, {check: string}>} */
 const ROWS = new Map(Object.entries(CONFORMANCE_CHECKS));
@@ -38,6 +39,7 @@ function throughScene() {
   assert.equal(rec.ok, true, JSON.stringify(rec).slice(0, 300));
   /** @param {string} day */
   const actAt = (day) => w.event(s.ev, { date: day });
+  /** @param {string} outcome @param {Over} [over] @returns {SceneInput} */
   const det = (outcome, over = {}) => s.input({
     standards: [{ standard: open, outcome }],
     rows: [{ ...s.input().rows[0], standard: open, reading: outcome === "compliant" ? "aligns" : "diverges" }],

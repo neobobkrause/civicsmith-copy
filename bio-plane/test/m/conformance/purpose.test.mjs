@@ -8,9 +8,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { scene, V, MACHINE, F, DOC } from "./fixture.mjs";
 import { OUTCOMES } from "../../../src/conformance/index.mjs";
+/** @import { Row } from "./fixture.mjs" */
 
-/** What these tests read of an act's answer: whether it landed and, refused, its code.
- *  @typedef {{ ok: boolean, reason?: unknown }} Answered */
+/** What these tests read of an act's answer: whether it landed and, refused, its code; or the Promise the act's stated
+ *  answer allows (R29), which these calls never answer.
+ *  @typedef {{ ok: boolean, reason?: unknown } | PromiseLike<unknown>} Answered */
 /** The answer is the refusal `code`. @param {Answered} r @param {string} code */
 const refused = (r, code) => {
   assert.equal(r.ok, false, `expected ${code}, got ${JSON.stringify(r).slice(0, 300)}`);
@@ -130,6 +132,7 @@ test("Purpose (D55) R2 R5 R9 R10 R11 R17: a compliant determination is recorded 
     assert.deepEqual([fm.object_type, fm.current_state, w.record.head(d.id).rowVersion], ["determination", "recorded", 1]);
   }
   /* the same rows held, column for column: only the outcome and the row's reading differ */
+  /** The row without the columns in which the two may differ. @param {Row} r */
   const strip = (r) => { const o = { ...r }; for (const k of ["determination_id", "outcome", "reading", "rows", "at", "ord", "disagreement"]) delete o[k]; return o; };
   for (const t of ["determinations", "determination_standards", "determination_findings"]) {
     const a = w.rows(`SELECT * FROM ${t} WHERE determination_id=?`, nc.id), b = w.rows(`SELECT * FROM ${t} WHERE determination_id=?`, c.id);
@@ -140,7 +143,7 @@ test("Purpose (D55) R2 R5 R9 R10 R11 R17: a compliant determination is recorded 
     if (t !== "determination_standards") assert.deepEqual(b.map(strip), a.map(strip), t);
   }
   /* the same pins and the same reads */
-  const [rn, rc] = [nc, c].map((d) => w.c.determinationRead({ id: d.id, viewer: V("pat") }));
+  const rn = w.c.determinationRead({ id: nc.id, viewer: V("pat") }), rc = w.c.determinationRead({ id: c.id, viewer: V("pat") });
   assert.deepEqual(rc.findings, rn.findings);
   assert.deepEqual(rc.act, rn.act);
   assert.deepEqual(Object.keys(rc).sort(), Object.keys(rn).sort());
@@ -148,7 +151,7 @@ test("Purpose (D55) R2 R5 R9 R10 R11 R17: a compliant determination is recorded 
   /* the same notice when the basis changes: a later edition of the pinned finding flags both alike */
   w.inquiry(F, { legs: [{ target: DOC }], question: "Revised?" });
   w.publish(F, proj, { edition: 2 });
-  /** @param {{ id: string }} d */
+  /** @param {{ ok: boolean, id?: unknown } | PromiseLike<unknown>} d */
   const causes = (d) => w.c.determinationRead({ id: d.id, viewer: V("pat") }).basis_changed.causes
     .map((x) => `${x.kind}:${x.subject}:${x.source}`);
   assert.deepEqual(causes(c), causes(nc));

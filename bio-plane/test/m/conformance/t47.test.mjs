@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { scene, V } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { SOURCE_FACTS_UNRECORDED, SOURCE_DECLARATION_SAYS, ACCEPTED_SAYS } from "../../../src/conformance/index.mjs";
+/** @import { Basis } from "../../../src/conformance/index.mjs" */
 
 const IMP = "c".repeat(64);
 const FIELDS = { group: "hayward-parents", name: "Hayward Parents for Accountability", domain: "haywardparents.org",
@@ -57,6 +58,7 @@ test("R39: an edition imported with stake: null answers stake: null (the source 
 
 test("R39: group_fields null, an import that cannot be read, a read that throws, an answer for another edition, or a reader case-import does not answer each answer identity: null, stake: \"undetermined\" with the sentence that they were not recorded at import", () => {
   const { w, basis } = acceptedScene();
+  /** The basis answers the source facts as not recorded. @param {Basis} b */
   const unrecorded = (b) => assert.deepEqual([b.identity, b.stake, b.identity_says, "identity_label" in b],
                                              [null, "undetermined", SOURCE_FACTS_UNRECORDED, false]);
   assert.equal(SOURCE_FACTS_UNRECORDED, word("case-import.group_fields_none"), "read by key (DEC-328 (6))");
@@ -139,6 +141,7 @@ test("R41: an edition imported without a matter_stake (before T50, or declared n
 
 test("R41 control: an edition imported with no group_fields (null, unreadable, thrown, another edition) answers identity: null, stake: \"undetermined\" and matter_stake: \"undetermined\" with the sentence", () => {
   const { w, basis } = acceptedScene();
+  /** The basis answers the source facts as not recorded. @param {Basis} b */
   const unrecorded = (b) => assert.deepEqual([b.identity, b.stake, b.matter_stake, b.identity_says],
                                              [null, "undetermined", "undetermined", SOURCE_FACTS_UNRECORDED]);
   w.imports.editions.set(`${IMP}|2`, { group_fields: null });

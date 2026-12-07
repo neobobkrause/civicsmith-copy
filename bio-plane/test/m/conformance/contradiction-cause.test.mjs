@@ -8,13 +8,14 @@ import { scene, V, MACHINE, F, DOC } from "./fixture.mjs";
 import { Conformance, CONFORMANCE_CHECKS, CAUSE_MAX, CAUSE_NOT_ESTABLISHED, RECOMMENDATION_KEYS, FACTS_SAY,
          OUTCOMES_DIFFER_SAYS, LIMITS } from "../../../src/conformance/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { World } from "./fixture.mjs" */
+/** @import { World, SceneInput } from "./fixture.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
 /** @import { Contradiction } from "../../../src/contradiction/index.mjs" */
 /** @import { Content } from "../../../src/content/index.mjs" */
 
-/** What these tests read of an act's answer: whether it landed and, refused, its code and its row.
- *  @typedef {{ ok: boolean, reason?: unknown, code?: unknown, check?: unknown, translation?: unknown }} Answered */
+/** What these tests read of an act's answer: whether it landed and, refused, its code and its row; or the Promise the
+ *  act's stated answer allows (R29), which these calls never answer.
+ *  @typedef {{ ok: boolean, reason?: unknown, code?: unknown, check?: unknown, translation?: unknown } | PromiseLike<unknown>} Answered */
 /** One of this module's own rows, by its code. @typedef {keyof typeof CONFORMANCE_CHECKS} CheckCode */
 /** The answer is the refusal `code`, with its row. @param {Answered} r @param {CheckCode} code */
 const refused = (r, code) => {
@@ -43,13 +44,14 @@ const over = (w, deps) => new Conformance({ storage: w.st, record: w.record, mem
   now: () => w.clock.now, ...deps });
 /** The scene's membership, whose sight rule withholds what `hidden` names. @param {World} w @param {(id: unknown, viewer: unknown) => boolean} hidden */
 const withholding = (w, hidden) => new Proxy(w.membership, { get: (t, p) => (p === "inSight"
-  ? (id, viewer) => (hidden(id, viewer) ? false : t.inSight(id, viewer))
+  ? (/** @type {unknown} */ id, /** @type {unknown} */ viewer) => (hidden(id, viewer) ? false : t.inSight(id, viewer))
   : typeof t[p] === "function" ? t[p].bind(t) : t[p]) });
 
 test("R1 R22: R22's refusals follow SIGNIFICANCE_IS_A_MEMBERS_JUDGMENT in R1's order (CAUSE_UNSTATED, CAUSE_NOT_EVIDENCED, RECOMMENDATION_IS_AN_ACTION), each asked only once the ones before it pass, and nothing is written by any", () => {
   const { w, ev, input } = scene();
   let cur = input({ score: 1, cause: { statement: " ", evidence: [] }, recommendation: "reopen the playground",
                     proposal: "CMP-2026-0099" });
+  /** @type {[CheckCode, (x: SceneInput) => SceneInput][]} */
   const steps = [
     ["SIGNIFICANCE_IS_A_MEMBERS_JUDGMENT", (x) => { const { score: _s, ...rest } = x; return rest; }],
     ["CAUSE_UNSTATED", (x) => ({ ...x, cause: { statement: "The notice rule was not in the department's checklist.", evidence: [] } })],
@@ -111,7 +113,7 @@ test("R22: CAUSE_NOT_EVIDENCED for no evidence, a blank id, content the record d
   assert.deepEqual([big.part, big.max, big.of], ["evidence", LIMITS.evidence, "cause"]);
   assert.equal(w.c.determine(input({ cause: { statement, evidence: Array(LIMITS.evidence).fill(ev.content) } })).ok, true);
   /* a refused cause wrote no row; the determinations recorded carry only the evidenced causes */
-  assert.ok(w.rows(`SELECT evidence FROM determination_causes`).every((r) => JSON.parse(r.evidence).length >= 1));
+  assert.ok(w.rows(`SELECT evidence FROM determination_causes`).every((r) => /** @type {unknown[]} */ (JSON.parse(/** @type {string} */ (r.evidence))).length >= 1));
 });
 
 test("R22: a determination carrying recommendation or policy, at any depth and in any case, is RECOMMENDATION_IS_AN_ACTION, and writes nothing", () => {
@@ -223,7 +225,9 @@ test("R12 R24: a comparison may name the contradiction inquiry it came from; the
 test("R21: comparisonFacts answers requires from the side the member names and did from the other, each with its source, content id and date, labelled the record's and never an outcome; it writes nothing", () => {
   const { w } = scene();
   const x = w.contradicted();
-  for (const side of ["a", "b"]) {
+  /** @type {("a" | "b")[]} */
+  const sides = ["a", "b"];
+  for (const side of sides) {
     const other = side === "a" ? "b" : "a";
     const before = w.snapshot();
     const f = w.c.comparisonFacts({ contradiction: x.inquiry, standardSide: side, viewer: V("pat") });
@@ -264,7 +268,7 @@ test("R21: standardSide is named by the member and never defaulted; R12's refusa
   assert.equal(CONFORMANCE_CHECKS.STANDARD_SIDE_UNNAMED.check, "C-113.28");
   const halfSeen = over(w, { contradiction: new Proxy(w.contradiction, { get: (t, p) => (p === "candidatesFor"
     /* contradiction R10, R25: a candidate the viewer sees half is never answered by its candidates read */
-    ? (a) => (a.viewer === V("quinn") ? { ok: true, candidates: [], empty: { level: "none_judged" } } : t.candidatesFor(a))
+    ? (/** @type {{ viewer?: unknown }} */ a) => (a.viewer === V("quinn") ? { ok: true, candidates: [], empty: { level: "none_judged" } } : t.candidatesFor(a))
     : typeof t[p] === "function" ? t[p].bind(t) : t[p]) }) });
   const hidden = over(w, { membership: withholding(w, (id, viewer) => id === x.inquiry && viewer === V("quinn")) });
   /** @type {unknown[]} */
@@ -320,6 +324,7 @@ test("R21 (N362): each side's text is the passage's words as content.passageText
   const units = w.ex.units[x.act.cap.sha].units;
   units[1] = { ...units[1], truncated: true };
   let row = facts("a").rows[0];
+  /** The side of `row` whose source is bundle `b`. @param {string} b */
   const byDoc = (b) => (row.requires.source.bundle === b ? row.requires : row.did);
   assert.deepEqual([w.content.passageText(x.act.content), byDoc(x.act.doc).text], [null, null]);
   assert.equal(byDoc(x.rule.doc).text, words[x.rule.doc], "the other side is unaffected");
@@ -333,7 +338,7 @@ test("R21 (N362): each side's text is the passage's words as content.passageText
   const counting = new Proxy(w.content, { get: (t, p) => (p === "passageText" ? (/** @type {unknown} */ id) => { asked.push(id); return t.passageText(id); }
     : typeof t[p] === "function" ? t[p].bind(t) : t[p]) });
   const halfSeen = over(w, { content: counting, contradiction: new Proxy(w.contradiction, { get: (t, p) => (p === "candidatesFor"
-    ? (a) => (a.viewer === V("quinn") ? { ok: true, candidates: [] } : t.candidatesFor(a))
+    ? (/** @type {{ viewer?: unknown }} */ a) => (a.viewer === V("quinn") ? { ok: true, candidates: [] } : t.candidatesFor(a))
     : typeof t[p] === "function" ? t[p].bind(t) : t[p]) }) });
   refused(facts("a", halfSeen, V("quinn")), "NO_SUCH_CONTRADICTION_INQUIRY");
   refused(halfSeen.comparisonFacts({ contradiction: x.inquiry, standardSide: "c", viewer: V("pat") }), "STANDARD_SIDE_UNNAMED");

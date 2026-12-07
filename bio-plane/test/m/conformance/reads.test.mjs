@@ -7,6 +7,7 @@ import { Conformance, CONFORMANCE_CHECKS, DETERMINATIONS_PAGE_MAX, FLAG_SAYS,
          noSuchDetermination } from "../../../src/conformance/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { World } from "./fixture.mjs" */
+/** @import { DeterminationInput } from "../../../src/conformance/index.mjs" */
 
 /** This module's rows, by code. @type {Map<string, {check: string}>} */
 const ROWS = new Map(Object.entries(CONFORMANCE_CHECKS));
@@ -401,6 +402,7 @@ test("R9 R11 R12 R15 (D54): an administrator or the founder neither invited nor 
 
 test("R1 R9 R11 R12 R18 R21: the ops route to the services, and the author, proposer and viewer are the control plane's stamps, never the body's", () => {
   const { w, proj, input } = scene();
+  /** @type {DeterminationInput} */
   const body = { ...input(), author: V("pat"), viewer: V("pat") };
   delete body.author;
   const machineBody = { ...body, author: V("olive") };
