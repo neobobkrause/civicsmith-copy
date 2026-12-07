@@ -44,12 +44,10 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { RecordCore, RecordStorage, SqlHandle, Row, SqlValue } from "../record-core/index.mjs" */
 /** @import { Membership, ViewerGate } from "../membership/index.mjs" */
 /** @import { Content, MintLabel } from "../content/index.mjs" */
-/** @import { Connections } from "../connections/index.mjs" */
 /** @import { Citation, CitationHost } from "../citation/index.mjs" */
-/** @import { Extraction, StoredUnit } from "../extraction/index.mjs" */
 /** @import { AiAccounts } from "../ai-accounts/index.mjs" */
 /** @import { Steps, StepsHost } from "../steps/index.mjs" */
-/** @import { LegEarning, LegEarningHost } from "../leg-earning/index.mjs" */
+/** @import { LegEarningHost } from "../leg-earning/index.mjs" */
 /** @import { InquiryHost } from "../inquiry/index.mjs" */
 /** @import { AiRuns } from "../ai-runs/index.mjs" */
 /** @import { Strength } from "../strength/index.mjs" */
@@ -59,9 +57,15 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { QuoteFigure, MintRatio, ProposedRef } from "../extractrun.mjs" */
 /** @import { ConnectionLink } from "./reading.mjs" */
 /** @import { CheckRows } from "./checks.mjs" */
-/** @import { ReadingPage } from "./reading.mjs" */
+/** @import { ReadingPage, TextUnit } from "./reading.mjs" */
 /** @import { CheckRow } from "./checks.mjs" */
 
+/** What this module asks of `connections`: the live-cites predicate (its R1 context rule).
+ *  @typedef {{citesInto: (id: string) => {confirmed: string[], severed: string[]}}} ConnectionsUsed */
+/** What this module asks of `extraction`: a capture's text units and its index state (its R36), each read guarded.
+ *  @typedef {{unitsOf: (captureSha: unknown) => {readonly units?: ReadonlyArray<TextUnit | null | undefined> | null, readonly state?: unknown} | null | undefined}} ExtractionUsed */
+/** What this module asks of `leg-earning`: a capture's earned ceiling in the earned registry (its R1; K2496), read guarded.
+ *  @typedef {{earned: (subjectEntity: string | null | undefined, targetIds: string[]) => {readonly earned?: {readonly capture?: {readonly [id: string]: {readonly grade?: unknown} | undefined}}} | null | undefined}} LegEarningUsed */
 /** The Durable Object's state as this module reads it and hands it to the factories of the modules it uses (K61): its
  *  storage, whose SQL holds the tables, in the shape every one of those factories accepts.
  *  @typedef {CitationHost & LegEarningHost & InquiryHost & StepsHost} RunProductionsHost */
@@ -74,36 +78,36 @@ import { word, localize } from "../setup-words/index.mjs";
  * @property {RecordCore} record
  * @property {Membership} membership
  * @property {Content} content
- * @property {Connections} connections
+ * @property {ConnectionsUsed} connections
  * @property {AiRuns} aiRuns
  * @property {Strength} strength
  * @property {Citation} citation
  * @property {BasisVersions} basisVersions
- * @property {Extraction | null} [extraction]
+ * @property {ExtractionUsed | null} [extraction]
  * @property {Steps | null} [steps]
  * @property {AiAccounts | null} [aiAccounts]
- * @property {LegEarning | null} [legEarning]
+ * @property {LegEarningUsed | null} [legEarning]
  * @property {(() => number) | null} [now]
  */
 /**
  * `runProductionsOf`'s deps, as a caller may hand them: each provider optional (the factory reaches the rest through
  * their factories), and `inquiry`, the slot R25 registers with.
  * @typedef {Object} RunProductionsDepsInput
- * @property {RecordStorage} [storage]
- * @property {RecordCore} [record]
- * @property {Membership} [membership]
- * @property {Content} [content]
- * @property {Connections} [connections]
- * @property {AiRuns} [aiRuns]
- * @property {Strength} [strength]
- * @property {Citation} [citation]
- * @property {BasisVersions} [basisVersions]
- * @property {Extraction | null} [extraction]
- * @property {Steps | null} [steps]
- * @property {AiAccounts | null} [aiAccounts]
- * @property {LegEarning | null} [legEarning]
- * @property {{onMachinePassage: (module: unknown, fn: unknown) => unknown}} [inquiry]
- * @property {(() => number) | null} [now]
+ * @property {RecordStorage | undefined} [storage]
+ * @property {RecordCore | undefined} [record]
+ * @property {Membership | undefined} [membership]
+ * @property {Content | undefined} [content]
+ * @property {ConnectionsUsed | undefined} [connections]
+ * @property {AiRuns | undefined} [aiRuns]
+ * @property {Strength | undefined} [strength]
+ * @property {Citation | undefined} [citation]
+ * @property {BasisVersions | undefined} [basisVersions]
+ * @property {ExtractionUsed | null | undefined} [extraction]
+ * @property {Steps | null | undefined} [steps]
+ * @property {AiAccounts | null | undefined} [aiAccounts]
+ * @property {LegEarningUsed | null | undefined} [legEarning]
+ * @property {{onMachinePassage: (module: unknown, fn: unknown) => unknown} | undefined} [inquiry]
+ * @property {(() => number) | null | undefined} [now]
  */
 /**
  * A refusal this module answers or relays (R1, R3, R10, R13, R21-R25): `ok` false, its wire `code` (also `reason`), its
@@ -368,15 +372,15 @@ export class RunProductions {
   /** @type {RecordCore} */ record;
   /** @type {Membership} */ membership;
   /** @type {Content} */ content;
-  /** @type {Connections} */ connections;
+  /** @type {ConnectionsUsed} */ connections;
   /** @type {AiRuns} */ aiRuns;
   /** @type {Strength} */ strength;
   /** @type {Citation} */ citation;
   /** @type {BasisVersions} */ basisVersions;
-  /** @type {Extraction | null} */ extraction;
+  /** @type {ExtractionUsed | null} */ extraction;
   /** @type {Steps | null} */ steps;
   /** @type {AiAccounts | null} */ aiAccounts;
-  /** @type {LegEarning | null} */ legEarning;
+  /** @type {LegEarningUsed | null} */ legEarning;
   /** @type {() => number} */ now;
 
   /** @param {RunProductionsDeps} deps */
@@ -952,7 +956,7 @@ export class RunProductions {
    *  and the quote reads unverified.
    *  @param {string} sha @param {string} bundleId @returns {(source: unknown) => QuoteText | null} */
   #quoteTextFor(sha, bundleId) {
-    /** @type {ReadonlyArray<StoredUnit> | null} */
+    /** @type {ReadonlyArray<TextUnit | null | undefined> | null} */
     let units = null;
     /** @type {string | null | undefined} */
     let ceiling;
@@ -1370,7 +1374,7 @@ export class RunProductions {
     }
     const noAi = checkPagesRead({ limits });
     if (noAi) return { ...noAi, run: runId, bundle_id: documentId };
-    /** @type {ReadonlyArray<StoredUnit>} */
+    /** @type {ReadonlyArray<TextUnit | null | undefined>} */
     let units = [];
     /** @type {unknown} */
     let state = null;
@@ -1544,7 +1548,7 @@ export class RunProductions {
    *  remedy. A leg resting on nothing a run proposed stands. Answers null or the refusal. An acceptance that cannot be
    *  read refuses the leg (fail closed); a read that fails whole refuses every leg it was given. Synchronous, writes
    *  nothing, never throws. */
-  /** @param {{legs?: Array<PassageLeg | null | undefined> | null, author?: unknown, viewer?: unknown} | null} [a] @returns {ProductionRefusal | null} */
+  /** @param {{legs?: Array<PassageLeg | string | number | boolean | null | undefined> | null, author?: unknown, viewer?: unknown} | null} [a] @returns {ProductionRefusal | null} */
   machinePassage(a = {}) {
     const { legs, author } = a && typeof a === "object" ? a : {};
     const list = Array.isArray(legs) ? legs : [];
@@ -1552,8 +1556,10 @@ export class RunProductions {
     /** @type {LegRefused[]} */
     const refused = [];
     for (const [i, leg] of list.entries()) {
-      const ord = leg && Number.isInteger(leg.ord) ? leg.ord : i;
-      const target = leg && typeof leg.target === "string" ? leg.target : null;
+      /* A leg that is not an object holds no member: each read below answers as reading one off it does. */
+      const shaped = leg && typeof leg === "object" ? leg : null;
+      const ord = shaped && Number.isInteger(shaped.ord) ? shaped.ord : i;
+      const target = shaped && typeof shaped.target === "string" ? shaped.target : null;
       /** @type {unknown[]} */
       let contentIds = [];
       /** @type {Row[]} */
@@ -1563,7 +1569,7 @@ export class RunProductions {
         if (named) contentIds = [named];
         else if (target && normalizeType(OBJECT_TYPES[target.split("-")[0] ?? ""]) === "information") {
           const capture = this.content.captureFor(target,
-            typeof leg?.extent_capture === "string" && leg.extent_capture ? leg.extent_capture : null);
+            typeof shaped?.extent_capture === "string" && shaped.extent_capture ? shaped.extent_capture : null);
           if (capture)
             contentIds = this.#rows(`SELECT content_id FROM content WHERE bundle_id=? AND capture_sha=? AND extent=?`,
                                     target, capture, canonicalExtent(citationExtent(leg))).map((r) => r.content_id);
@@ -1778,7 +1784,7 @@ export function runProductionsOf(host, deps) {
     const inquiry = d.inquiry || inquiryOf(host, { record, membership, content });
     for (const slot of [inquiry, made.basisVersions])
       slot.onMachinePassage(RUN_PRODUCTIONS_MODULE,
-        /** @param {{legs?: Array<PassageLeg | null | undefined> | null, author?: unknown, viewer?: unknown} | null} a */ (a) => made.machinePassage(a));
+        /** @param {{legs?: Array<PassageLeg | string | number | boolean | null | undefined> | null, author?: unknown, viewer?: unknown} | null} a */ (a) => made.machinePassage(a));
   }
   return p;
 }

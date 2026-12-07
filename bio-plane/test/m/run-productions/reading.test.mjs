@@ -640,14 +640,14 @@ test("R11, R21 (migration): a store whose proposed_readings predates T41-24 is r
 
 /* R25 (T42; N834; K2496, K31): the read registered with inquiry's R62 and basis-versions' R49 slots. A passage a run
    proposed, minted on page 1; page 2 holds a passage nobody proposed. */
-/** @returns {{w: World, cap: string, passage: ProposedOut, own: string, read: (legs: Array<PassageLeg | null | undefined>, author?: string) => ProductionRefusal | null}} */
+/** @returns {{w: World, cap: string, passage: ProposedOut, own: string, read: (legs: Array<PassageLeg | string | number | boolean | null | undefined>, author?: string) => ProductionRefusal | null}} */
 function machineWorld() {
   const { w, cap, propose } = base();
   const passage = firstProposed(propose({ refs: [{ ref: "the board", label: "The Board", quote: "The Board approved", source: P1 }] }));
   assert.ok(passage.content_id, "the proposal made a content row");
   const own = w.content.mint({ bundleId: DOC, captureSha: cap, extent: { kind: "pdf-page", page: 1 }, mintedBy: ALICE });
   assert.ok(own.ok === true, JSON.stringify(own));
-  /** @param {Array<PassageLeg | null | undefined>} legs @param {string} [author] @returns {ProductionRefusal | null} */
+  /** @param {Array<PassageLeg | string | number | boolean | null | undefined>} legs @param {string} [author] @returns {ProductionRefusal | null} */
   const read = (legs, author = ALICE) => w.p.machinePassage({ legs, author, viewer: author });
   return { w, cap, passage, own: own.content_id, read };
 }
