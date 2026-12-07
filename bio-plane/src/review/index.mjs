@@ -155,7 +155,8 @@ import { word, localize } from "../setup-words/index.mjs";
  *  @typedef {{attributionInForce(caseId: string, edition: number, observation: string): unknown}} TensionsServices */
 /** What this module asks of `case-authoring` (its R18, R83; R13, R19).
  *  @typedef {{publishCase(args: PublishArgs): PublishAnswer | null | undefined,
- *  draftEditions(args: {caseId: string | null, draft: DraftRow}): DraftEditions | null | undefined}} AuthoringServices */
+ *  draftEditions(args: {caseId: string | null, draft: DraftRow}): {case?: string | null, prepared?: number | null,
+ *  published?: {edition: number, address: string} | null} | null | undefined}} AuthoringServices */
 /** What this module asks of `case-inputs` (its R2; R15).
  *  @typedef {{statementAcknowledgements(project: string, caseId: string | null, edition: number, statement: JsonValue,
  *  exceptAuthor: null, writer: {by: string | null}, draft: string): AckList}} InputsServices */
@@ -169,7 +170,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** What this module asks of `local-facts` (its R2, R21; R35).
  *  @typedef {{factStatus?: (a: {path: string}) => {ok?: boolean, governs?: {value: JsonValue} | null} | null | undefined}} ZoneFacts */
 /** R35: `jurisdictions`' combination of the active profiles (its R41), as this module reads its time zone.
- *  @typedef {(ids: JsonValue[]) => {ok: boolean, view?: {time_zone?: {value: unknown} | undefined} | undefined}} ZoneCombine */
+ *  @typedef {(ids: JsonValue[]) => {ok: boolean, view?: {time_zone?: {value: unknown} | undefined} | undefined} | null} ZoneCombine */
 /** What the module is made with (K61): its storage, record-core and membership, and each module it reaches, which a
  *  test may pass its own of; `now` the clock for the instants it writes.
  *  @typedef {{storage: {sql: SqlHandle}, record: RecordCore, membership: Membership, host?: ReviewHost | null,
