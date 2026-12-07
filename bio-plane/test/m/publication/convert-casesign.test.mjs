@@ -11,6 +11,22 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { planeWorld as world, V, sha } from "./fixture.mjs";
 import { viewerPredicate } from "../../../src/membership/index.mjs";
+/** @import { FixtureRow } from "./fixture.mjs" */
+/** @import { Publication } from "../../../src/publication/index.mjs" */
+/** @import { Credentials } from "../../../src/credentials/index.mjs" */
+
+/** What these readers ask of the world: this module, its ops and its rows.
+ *  @typedef {{p: Publication, op: (name: string, query?: {[param: string]: unknown}, body?: unknown) => unknown,
+ *             row: (q: string, ...a: unknown[]) => FixtureRow | null}} Readers */
+
+/** The case document row `hasCaseStanding` reads: the row whole, its text and case id strings.
+ *  @param {FixtureRow | null} row */
+const standingRow = (row) => {
+  assert.ok(row);
+  const { text, case_id } = row;
+  assert.ok(typeof text === "string" && typeof case_id === "string");
+  return { ...row, text, case_id };
+};
 
 const CASE = "CASE-2026-7700";
 const LEAD = "INQ-2026-7700-lead", SUPP = "INQ-2026-7700-supporting", INFO = "INFO-2026-7700-memo";
@@ -33,10 +49,14 @@ function ceremony() {
   return { w, proj, vicProj, roles };
 }
 /* The answer for a case document never authored, from a world that never held one, at the same id and edition. */
+/** @param {unknown} viewer @param {number} [edition] */
 const never = (viewer, edition = 1) => world().p.caseDocument(CASE, edition, viewer);
+/** @param {unknown} viewer @param {number} [edition] */
 const neverFacts = (viewer, edition = 1) => world().p.caseDocumentFacts(CASE, edition, viewer);
+/** @param {unknown} viewer @param {number} [edition] */
 const neverOp = (viewer, edition = 1) => JSON.stringify(world().op("casedocument", { case: CASE, edition, viewer }));
 /* An `ai` credential minted by `who`, and the viewer the plane stamps for it: its recorded principal. */
+/** @param {{credentials: Credentials}} w @param {string} who @param {string} [kind] */
 function agent(w, who, kind = "member") {
   const secretSha = sha(`agent-secret-${who}-${kind}`);
   const m = w.credentials.aiCredentialMint({ who, tokenId: `agent-${who}-${kind}`, secretSha, principalKind: kind,
@@ -44,23 +64,29 @@ function agent(w, who, kind = "member") {
   assert.equal(m.ok, true, `mint ${who} ${kind}: ${JSON.stringify(m)}`);
   const look = w.credentials.aiCredentialLook({ secretSha });
   assert.equal(look.found, true);
-  return look.credential.principal;
+  const credential = look.credential;
+  assert.ok(credential);
+  return credential.principal;
 }
 /* Every reader of the unsigned document, asserted as one: the whole answer, its facts, the op's bytes and the exported
    standing test. With standing the answer is the owner's, byte for byte; without it, a never-authored edition's. */
+/** @param {Readers} w @param {unknown} viewer @param {string} label */
 function assertReads(w, viewer, label) {
   const owner = w.p.caseDocument(CASE, 1, V("iris"));
   const got = w.p.caseDocument(CASE, 1, viewer);
+  assert.ok("ratified" in got, `${label} reads the whole unsigned document`);
   assert.deepEqual([got.ok, got.case_id, got.ratified, typeof got.text === "string" && got.text.includes(SCOPE)],
                    [true, CASE, false, true], `${label} reads the whole unsigned document`);
   assert.equal(JSON.stringify(got), JSON.stringify(owner), `${label} reads what the owner reads, byte for byte`);
   assert.equal(w.p.caseDocumentFacts(CASE, 1, viewer).ok, true, `${label}: its facts too (R2 is fenced as R1)`);
   assert.equal(JSON.stringify(w.op("casedocument", { case: CASE, edition: 1, viewer })), JSON.stringify(owner),
                `${label}: op=casedocument answers the same bytes`);
-  assert.equal(w.p.hasCaseStanding(w.row(`SELECT * FROM case_documents WHERE edition=1`), viewer), true, `${label}: standing`);
+  assert.equal(w.p.hasCaseStanding(standingRow(w.row(`SELECT * FROM case_documents WHERE edition=1`)), viewer), true, `${label}: standing`);
 }
+/** @param {Readers} w @param {unknown} viewer @param {string} label */
 function assertStranger(w, viewer, label) {
   const got = w.p.caseDocument(CASE, 1, viewer);
+  assert.ok("reason" in got, label);
   assert.equal(got.reason, "NO_CASE_DOCUMENT", label);
   assert.equal(JSON.stringify(got), JSON.stringify(never(viewer)), `${label}: byte for byte a case never authored`);
   assert.equal(JSON.stringify(w.p.caseDocumentFacts(CASE, 1, viewer)), JSON.stringify(neverFacts(viewer)),
@@ -69,7 +95,7 @@ function assertStranger(w, viewer, label) {
                `${label}: op=casedocument answers the never-authored bytes`);
   for (const s of [SCOPE, LEAD, SUPP, INFO])
     assert.equal(JSON.stringify(got).includes(s), false, `${label}: the answer carries nothing the document says (${s})`);
-  assert.equal(w.p.hasCaseStanding(w.row(`SELECT * FROM case_documents WHERE edition=1`), viewer), false, `${label}: no standing`);
+  assert.equal(w.p.hasCaseStanding(standingRow(w.row(`SELECT * FROM case_documents WHERE edition=1`)), viewer), false, `${label}: no standing`);
 }
 
 test("R1 R29 (D54) an unsigned case document answers the owner, an administrator at a discoverable project (never at a hidden one), the MEMBER binding, an invited and a joined non-owner, and the owner's agent whole; each stranger byte for byte as a case never authored", () => {
@@ -77,8 +103,12 @@ test("R1 R29 (D54) an unsigned case document answers the owner, an administrator
   const m = w.membership;
   /* the ground: the owner reads it, unsigned, and the baseline is a genuine not-found */
   assertReads(w, V("iris"), "the OWNER");
-  assert.equal(w.p.caseDocument(CASE, 1, V("iris")).sig_armored, null);
-  assert.equal(never(V("iris")).reason, "NO_CASE_DOCUMENT");
+  const ownerRead = w.p.caseDocument(CASE, 1, V("iris"));
+  assert.ok("sig_armored" in ownerRead);
+  assert.equal(ownerRead.sig_armored, null);
+  const neverRead = never(V("iris"));
+  assert.ok("reason" in neverRead);
+  assert.equal(neverRead.reason, "NO_CASE_DOCUMENT");
   /* an ADMINISTRATOR with no role in the project (D54, K2408: neither invited nor joined, an administrator sees a
      hidden project at EXISTENCE only, never its contents): a stranger to its unsigned document while it is hidden; the
      negative control, the same project set discoverable, is read whole (Membership v2 7.3: sees it, directs none) */
@@ -111,10 +141,12 @@ test("R1 R29 (D54) an unsigned case document answers the owner, an administrator
   /* the STRANGERS: anonymous, an unknown credential, malformed spellings, a member of another project who owns a
      project of her own (standing is in THIS case's project, not being an owner somewhere), and a revoked admin */
   assert.equal(m.isProjectOwner(vicProj, "vic"), true, "(fixture) vic owns a project elsewhere");
-  for (const [viewer, label] of [[null, "ANONYMOUS"], [undefined, "no viewer"], ["", "an empty viewer"],
-                                 ["not-a-credential", "an unknown credential"], ["member:", "a bare member: prefix"],
-                                 ["class:nobody", "an unknown machine class"], [V("vic"), "a member of another project"],
-                                 [V("nadia"), "a revoked administrator"], [V("ghost"), "a member id nobody enrolled"]])
+  /** @type {Array<[unknown, string]>} */
+  const strangers = [[null, "ANONYMOUS"], [undefined, "no viewer"], ["", "an empty viewer"],
+                     ["not-a-credential", "an unknown credential"], ["member:", "a bare member: prefix"],
+                     ["class:nobody", "an unknown machine class"], [V("vic"), "a member of another project"],
+                     [V("nadia"), "a revoked administrator"], [V("ghost"), "a member id nobody enrolled"]];
+  for (const [viewer, label] of strangers)
     assertStranger(w, viewer, label);
 });
 
@@ -127,15 +159,18 @@ test("R1 (D54) standing is required in every project the record names: an editio
   assert.equal(w.signCase(CASE, 1, { project: proj, signer: "iris",
     roster: roles.map((r) => ({ bundle_id: r.target, version_sha: r.version_sha, role: r.role ?? "load_bearing" })) }).ok, true);
   w.prepare(CASE, 2, { project: vicProj, roles, author: "iris" });
-  const doc2 = w.row(`SELECT * FROM case_documents WHERE edition=2`);
+  const doc2 = standingRow(w.row(`SELECT * FROM case_documents WHERE edition=2`));
+  /** @param {unknown} viewer @param {string} label */
   const stranger2 = (viewer, label) => {
     assert.equal(w.p.hasCaseStanding(doc2, viewer), false, label);
     assert.equal(JSON.stringify(w.p.caseDocument(CASE, 2, viewer)), JSON.stringify(never(viewer, 2)), label);
     assert.equal(JSON.stringify(w.op("casedocument", { case: CASE, edition: 2, viewer })), neverOp(viewer, 2), label);
   };
+  /** @param {unknown} viewer @param {string} label */
   const reads2 = (viewer, label) => {
     assert.equal(w.p.hasCaseStanding(doc2, viewer), true, label);
     const got = w.p.caseDocument(CASE, 2, viewer);
+    assert.ok("ratified" in got, label);
     assert.deepEqual([got.ok, got.edition, got.ratified], [true, 2, false], label);
   };
   stranger2(V("iris"), "the case's owner, with no standing in the project the document names");
@@ -144,7 +179,9 @@ test("R1 (D54) standing is required in every project the record names: an editio
   stranger2(agent(w, "iris"), "the case owner's agent");
   /* D54: an administrator in neither project sees neither while both are hidden; once both are discoverable, both */
   stranger2(V("omar"), "an active administrator in neither hidden project");
-  for (const [p, owner] of [[proj, "iris"], [vicProj, "vic"]])
+  /** @type {Array<[string, string]>} */
+  const owners = [[proj, "iris"], [vicProj, "vic"]];
+  for (const [p, owner] of owners)
     assert.equal(m.projectVisibilitySet({ projectId: p, setting: "discoverable", by: owner, viewer: V(owner) }).ok, true);
   reads2(V("omar"), "an active administrator sees both projects once both are discoverable");
   assert.equal(m.projectVisibilitySet({ projectId: vicProj, setting: "hidden", by: "vic", viewer: V("vic") }).ok, true);
@@ -156,5 +193,7 @@ test("R1 (D54) standing is required in every project the record names: an editio
   assert.equal(m.projectInvite({ projectId: vicProj, handle: "h_wen", by: "vic", viewer: V("vic") }).ok, true);
   reads2(V("wen"), "a participant of both projects");
   /* and the ratified edition 1 still answers anybody */
-  assert.equal(w.p.caseDocument(CASE, 1, null).ratified, true);
+  const ratified = w.p.caseDocument(CASE, 1, null);
+  assert.ok("ratified" in ratified);
+  assert.equal(ratified.ratified, true);
 });
