@@ -1139,9 +1139,9 @@
       "path": "process/decisions/owner.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 2369,
+      "bytes": 2450,
       "header": null,
-      "lines": 25,
+      "lines": 26,
       "last_section": null,
       "homes": [
         {
@@ -1253,6 +1253,11 @@
           "subject": "Putting a module first — owner/putting-a-module-first.md",
           "line": 25,
           "key": "process/decisions/owner.md§putting a module first owner putting a module"
+        },
+        {
+          "subject": "Keeping case-authoring's session — owner/keeping-case-authoring-s-session.md",
+          "line": 26,
+          "key": "process/decisions/owner.md§keeping case authoring s session owner keeping case"
         }
       ]
     },
@@ -1397,6 +1402,22 @@
           "subject": "Holding the version refresh",
           "line": 1,
           "key": "Holding the version refresh"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/keeping-case-authoring-s-session.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 438,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Keeping case-authoring's session",
+          "line": 1,
+          "key": "Keeping case-authoring's session"
         }
       ]
     },
