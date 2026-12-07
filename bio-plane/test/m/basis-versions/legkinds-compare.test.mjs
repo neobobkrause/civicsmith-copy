@@ -14,15 +14,19 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** A finding of this module's step refusal (`BASIS_VERSION_REFUSED`, R6), as its `check` writes it.
  *  @typedef {{check: string, detail: string, code: string | undefined, translation: string | undefined, repairs?: string[]}} StepFinding */
 /** A version's fields `ver` writes over its defaults, and its legs and grounds.
- *  @typedef {{legs?: BlockRow[], grounds?: BlockRow[], claim?: string, relationship?: string, derived_from?: string,
- *             author?: string, regroup_by?: string, regroup_at?: string, regroup_note?: string}} VerFields */
+ *  @typedef {{readonly legs?: BlockRow[], readonly grounds?: BlockRow[], readonly claim?: string, readonly relationship?: string,
+ *             readonly derived_from?: string, readonly author?: string, readonly regroup_by?: string, readonly regroup_at?: string,
+ *             readonly regroup_note?: string}} VerFields */
 
 const LEDGER = "INFO-2026-2000-ledger", MINUTES = "INFO-2026-2000-minutes", AUDIT = "INFO-2026-2000-audit";
 const Q = "INQ-2026-2000-q", CALC = "CALC-2026-0003", STANDARD = "STD-2026-0007-meetings-law";
 const KEY = `OCC-${"0123456789abcdef".repeat(2)}`, OCC = `occurrence:DUT-2026-0004/${KEY}`;
 const FIVE = { kind: "acts-for", from: "ENT-2026-0001", to: "ENT-2026-0002", as_of: "2026-10-01", method: "line-walk/1" };
 const DER = derivedId(FIVE);
-const DERIVATION = Object.fromEntries(Object.entries(FIVE).map(([k, v]) => [`derivation_${k}`, v]));
+/** FIVE's members, each as `derivation_<member>`, in FIVE's order
+ *  @type {BlockRow} */
+const DERIVATION = { derivation_kind: FIVE.kind, derivation_from: FIVE.from, derivation_to: FIVE.to, derivation_as_of: FIVE.as_of,
+                     derivation_method: FIVE.method };
 const ALICE = "member:alice", T = "2026-09-27T00:00:00Z";
 
 /** @returns {World} */
@@ -33,17 +37,20 @@ function setup() {
   return w;
 }
 /** One version named `name`, its legs and grounds filled in. @param {string} name @param {VerFields} fields
- *  @returns {{versions: BlockRow[], grounds: BlockRow[], legs: BlockRow[]}} */
+ *  @returns {{versions: BlockRow[], grounds: BlockRow[], legs: BlockRow[], basis?: undefined, refs?: undefined}} */
 function ver(name, { legs = [], grounds = [{ ground: "main" }], ...f }) {
+  /** @type {BlockRow} */
+  const row = { name, description: `the reading called ${name}, written for a test`, relationship: "and", state: "suggested",
+                hidden: false, derived_from: null, author: ALICE, at: T, ...f };
   return {
-    versions: [{ name, description: `the reading called ${name}, written for a test`, relationship: "and", state: "suggested",
-                 hidden: false, derived_from: null, author: ALICE, at: T, ...f }],
+    versions: [row],
     grounds: grounds.map((g) => ({ version: name, asserted_by: ALICE, at: T, ...g })),
     legs: legs.map((l) => ({ version: name, role: "supports", ground: "main", ...l })),
   };
 }
 /** The versions answer; a refusal fails here, where every caller's read of its `versions` failed before.
- *  @param {World} w @param {string} [id] @param {{limit?: unknown, offset?: unknown, project?: unknown}} [o] @returns {BasisVersionsAnswer} */
+ *  @param {World} w @param {string} [id] @param {{id?: never, viewer?: never, limit?: unknown, offset?: unknown, project?: unknown}} [o]
+ *  @returns {BasisVersionsAnswer} */
 const read = (w, id = Q, o = {}) => {
   const r = w.bv.basisVersions({ id, viewer: V("alice"), ...o });
   if (!r.ok) assert.fail(`not a versions answer: ${JSON.stringify(r)}`);

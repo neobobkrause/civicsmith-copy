@@ -9,7 +9,7 @@ import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { citationExtent } from "../../../src/content/index.mjs";
 /** @import { BasisVersionsAnswer, PassageLeg } from "../../../src/basis-versions/index.mjs" */
 /** @import { ConcludeArgs, ConcludeAnswer } from "../../../src/basis-versions/conclude.mjs" */
-/** @import { World, WorldOptions, BlockRow, BlockValue, ReadingFacts } from "./fixture.mjs" */
+/** @import { World, WorldOptions, BlockRow, BlockValue, BlockInput, ReadingFacts } from "./fixture.mjs" */
 /** @import { FrontMap, FrontValue, FrontList } from "../../../src/record-grammar/frontmatter.mjs" */
 
 /** A leg of the question as a member cites it: its target and its extent fields. @typedef {{target: string, [field: string]: BlockValue}} CitedLeg */
@@ -27,7 +27,11 @@ function setup({ lines = null, legs = [DOC, DOC2], parts = false, extraWorld = {
   const w = world(extraWorld);
   w.doc(DOC); w.doc(DOC2);
   w.member("alice"); w.member("bo");
-  const basis = legs.map((t, i) => ({ target: t, role: "supports", ...(parts ? { ground: i === 0 ? "the minutes" : "the ledger" } : {}) }));
+  const basis = legs.map((t, i) => {
+    /** @type {{ground?: string}} the part a leg is in, where the question has parts */
+    const part = parts ? { ground: i === 0 ? "the minutes" : "the ledger" } : {};
+    return { target: t, role: "supports", ...part };
+  });
   const r = w.inquiry(Q, lines ?? [...block({ basis, refs: legs }), ...(parts ? GROUNDS : [])]);
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
   return w;
@@ -37,7 +41,7 @@ const project = (w, owner = "alice") => w.project("Team", owner, [Q]);
 /** @param {World} w @param {ConcludeArgs} o @returns {ConcludeAnswer} */
 const conclude = (w, o) => w.bv.conclude({ target: Q, author: ALICE, viewer: V("alice"), identity: ALICE, ...o });
 /** The versions answer; a refusal fails here, where every caller's read of the answer failed before.
- *  @param {World} w @param {{project?: unknown}} [o] @returns {BasisVersionsAnswer} */
+ *  @param {World} w @param {{id?: never, viewer?: never, project?: unknown}} [o] @returns {BasisVersionsAnswer} */
 const read = (w, o = {}) => {
   const r = w.bv.basisVersions({ id: Q, viewer: V("alice"), ...o });
   if (!r.ok) assert.fail(`not a versions answer: ${JSON.stringify(r)}`);
@@ -323,6 +327,12 @@ const R58_CASES = [
   ["doc-part", { target: PRT, extent_kind: "doc-part", extent_part: "word/footnotes.xml" }],
   ["cited_as", { target: IMG, extent_kind: "image", extent_part: PNG, extent_cited_as: "bytes" }],
 ];
+/** Each case's leg by its kind, as R58_CASES holds it. @param {string} kind @returns {CitedLeg} */
+const r58Leg = (kind) => {
+  const found = R58_CASES.find(([k]) => k === kind);
+  if (!found) throw new Error(`no R58 case ${kind}`);
+  return found[1];
+};
 /** A world holding question Q over `legs`, or over the version block `held`, its captures' readings stated.
  *  @param {CitedLeg[]} legs @param {{held?: {versions: BlockRow[], grounds: BlockRow[], legs: CitedLeg[]} | null}} [opts] @returns {World} */
 function setup58(legs, { held = null } = {}) {
@@ -342,8 +352,10 @@ function setup58(legs, { held = null } = {}) {
     Object.assign(held, f);
   }
   const basis = legs.map((l) => ({ role: "supports", ...l }));
-  const r = w.inquiry(Q, block(held ? { versions: held.versions, grounds: held.grounds, legs: held.legs, refs: held.legs.map((l) => l.target) }
-                                    : { basis, refs: legs.map((l) => l.target) }));
+  /** @type {BlockInput} */
+  const b = held ? { versions: held.versions, grounds: held.grounds, legs: held.legs, refs: held.legs.map((l) => l.target) }
+    : { basis, refs: legs.map((l) => l.target) };
+  const r = w.inquiry(Q, block(b));
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
   return w;
 }
@@ -364,16 +376,25 @@ function keepsExtent(w, leg) {
   for (const [k, val] of Object.entries(citationExtent(leg))) assert.equal(row[k], val, `${k} of the part the answer's leg names`);
 }
 
-for (const [kind, leg] of R58_CASES)
-  test(`R58: a ${kind} leg of the question keeps every extent field its citation carries through conclude, in basis_version_legs and in the basisVersions answer`, () => {
-    const w = setup58([leg, { target: DOC }]);
-    const r = conclude(w, { reading: WORDS, falsifier: "the minutes say otherwise" });
-    assert.equal(r.ok, true, JSON.stringify(r).slice(0, 600));
-    keepsExtent(w, leg);
-    assert.equal(w.count("inquiry_basis_version_legs"), 2);
-  });
+/** The body of each R58 case's test: `leg` beside a whole-document one, concluded on. @param {CitedLeg} leg */
+const keepsThroughConclude = (leg) => () => {
+  const w = setup58([leg, { target: DOC }]);
+  const r = conclude(w, { reading: WORDS, falsifier: "the minutes say otherwise" });
+  assert.equal(r.ok, true, JSON.stringify(r).slice(0, 600));
+  keepsExtent(w, leg);
+  assert.equal(w.count("inquiry_basis_version_legs"), 2);
+};
+test("R58: a sheet-range leg of the question keeps every extent field its citation carries through conclude, in basis_version_legs and in the basisVersions answer",
+  keepsThroughConclude(r58Leg("sheet-range")));
+test("R58: a doc-table leg of the question keeps every extent field its citation carries through conclude, in basis_version_legs and in the basisVersions answer",
+  keepsThroughConclude(r58Leg("doc-table")));
+test("R58: a doc-part leg of the question keeps every extent field its citation carries through conclude, in basis_version_legs and in the basisVersions answer",
+  keepsThroughConclude(r58Leg("doc-part")));
+test("R58: a cited_as leg of the question keeps every extent field its citation carries through conclude, in basis_version_legs and in the basisVersions answer",
+  keepsThroughConclude(r58Leg("cited_as")));
 
 test("R58 control: a doc-para leg concludes as before and keeps its paragraph and run", () => {
+  /** @type {CitedLeg} */
   const leg = { target: DOC, extent_kind: "doc-para", extent_para: 1, extent_run: 0 };
   const w = setup58([leg]);
   const r = conclude(w, { reading: WORDS, falsifier: "the minutes say otherwise" });
@@ -401,7 +422,7 @@ test("R58: the same legs composed by appendVersion keep every extent field, in b
 
 test("R58: narrow copies every other leg with all of its extent fields and takes a sheet-range part as the narrowing", () => {
   /** @type {CitedLeg[]} */
-  const legs = [...R58_LEGS.map((l) => ({ version: "first", ...l, role: "supports", ground: "main" })),
+  const legs = [...R58_LEGS.map(/** @returns {CitedLeg} */ (l) => ({ version: "first", ...l, role: "supports", ground: "main" })),
                 { version: "first", target: SHEET, role: "supports", ground: "main", extent_kind: "document" }];
   const v = version("first", []);
   const w = setup58(R58_LEGS, { held: { versions: v.versions, grounds: [{ version: "first", ground: "main", asserted_by: ALICE, at: "2026-09-27T00:00:00Z" }], legs } });

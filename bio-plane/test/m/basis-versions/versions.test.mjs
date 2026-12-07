@@ -31,17 +31,20 @@ import { BASIS_VERSION_CHECKS, basisVersionFindings, basisVersionsOps } from "..
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 /** @import { BasisVersionsAnswer, BasisVersionsRefusal, CompareAnswer, VersionView } from "../../../src/basis-versions/index.mjs" */
 /** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
-/** @import { World, BlockRow, BlockValue } from "./fixture.mjs" */
+/** @import { World, BlockRow, BlockValue, BlockInput } from "./fixture.mjs" */
 /** @import { Finding } from "../../../src/record-grammar/frontmatter.mjs" */
 
 /** A finding of this module's step refusal (`BASIS_VERSION_REFUSED`, R6), as its `check` writes it.
  *  @typedef {{check: string, detail: string, code: string | undefined, translation: string | undefined, repairs?: string[]}} StepFinding */
 /** A version's fields `ver` writes over its defaults (an undefined one left out), and its grounds and legs.
- *  @typedef {{grounds?: BlockRow[], legs?: BlockRow[], description?: BlockValue, run?: BlockValue, relationship?: BlockValue,
- *             derived_from?: BlockValue, claim?: BlockValue, hidden?: BlockValue, state?: BlockValue, author?: BlockValue,
- *             at?: BlockValue, regroup_by?: BlockValue, regroup_at?: BlockValue, regroup_note?: BlockValue,
- *             state_by?: BlockValue, state_at?: BlockValue, state_reason?: BlockValue}} VerFields */
-/** One version's block: its row, its grounds and its legs. @typedef {{versions: BlockRow[], grounds: BlockRow[], legs: BlockRow[]}} VerBlock */
+ *  @typedef {{readonly grounds?: BlockRow[], readonly legs?: BlockRow[], readonly description?: BlockValue,
+ *             readonly run?: BlockValue, readonly relationship?: BlockValue, readonly derived_from?: BlockValue,
+ *             readonly claim?: BlockValue, readonly hidden?: BlockValue, readonly state?: BlockValue, readonly author?: BlockValue,
+ *             readonly at?: BlockValue, readonly regroup_by?: BlockValue, readonly regroup_at?: BlockValue,
+ *             readonly regroup_note?: BlockValue, readonly state_by?: BlockValue, readonly state_at?: BlockValue,
+ *             readonly state_reason?: BlockValue}} VerFields */
+/** One version's block: its row, its grounds and its legs; it writes no `basis` rows and cites no `refs`.
+ *  @typedef {{versions: BlockRow[], grounds: BlockRow[], legs: BlockRow[], basis?: undefined, refs?: undefined}} VerBlock */
 
 const LEDGER = "INFO-2026-1000-ledger", MINUTES = "INFO-2026-1000-minutes";
 const AUDIT = "INFO-2026-1000-audit", EMAIL = "INFO-2026-1000-email";
@@ -55,13 +58,23 @@ const RUTH = "member:ruth", DAVE = "member:dave";
 const defined = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 /** @param {string} name @param {VerFields} fields @returns {VerBlock} */
 function ver(name, { grounds = [], legs = [], ...fields }) {
+  /** @type {BlockRow} */
+  const row = { name, relationship: "and", state: "suggested", hidden: false, derived_from: null, author: RUTH, at: T, ...fields };
   return {
-    versions: [defined({ name, relationship: "and", state: "suggested", hidden: false, derived_from: null, author: RUTH, at: T,
-                         ...fields })],
-    grounds: grounds.map((g) => defined({ version: name, asserted_by: RUTH, at: T, ...g })),
-    legs: legs.map((l) => defined({ version: name, role: "supports", ...l })),
+    versions: [defined(row)],
+    grounds: grounds.map((g) => {
+      /** @type {BlockRow} */
+      const ground = { version: name, asserted_by: RUTH, at: T, ...g };
+      return defined(ground);
+    }),
+    legs: legs.map((l) => {
+      /** @type {BlockRow} */
+      const leg = { version: name, role: "supports", ...l };
+      return defined(leg);
+    }),
   };
 }
+/** @type {{readonly description: string, readonly run: string, readonly grounds: BlockRow[], readonly legs: BlockRow[]}} */
 const V1F = {
   description: "The first reading: the ledger and the minutes together show the transfer.",
   run: "AIRUN-2026-1000-first",
@@ -277,7 +290,7 @@ test("R1, R2, R3, R6, R8, R35: every C-25 row this module's grammar, promotion c
   const PROJ = w.project("A project", "ruth", []);
   assert.equal(w.inquiry(INQ, block(merge(V1(), V2()))).ok, true);
   /** @type {Map<unknown, unknown>} */
-  const wire = new Map();
+  const wire = new Map(/** @type {[unknown, unknown][]} */ ([]));
   /** The row a code names, `BASIS_VERSION_CHECKS[code]`, or none. @param {unknown} code */
   const rowOf = (code) => Object.entries(BASIS_VERSION_CHECKS).find(([k]) => k === code)?.[1];
   /** @param {PromoteAnswer | BasisVersionsAnswer | BasisVersionsRefusal | CompareAnswer} r */
@@ -294,7 +307,7 @@ test("R1, R2, R3, R6, R8, R35: every C-25 row this module's grammar, promotion c
     }
   };
   let n = 0;
-  /** @param {VerBlock} b */
+  /** @param {BlockInput} b */
   const bad = (b) => { const id = `INQ-2026-1001-b${++n}`; const r = w.inquiry(id, block(b)); collect(r);
     assert.equal(w.record.head(id), null, "a refused version never lands"); };
   bad(V1({ description: "short" }));

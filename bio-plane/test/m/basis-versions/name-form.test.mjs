@@ -7,7 +7,7 @@ import { world, block, version, merge } from "./fixture.mjs";
 import { BASIS_VERSION_CHECKS } from "../../../src/basis-versions/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
-/** @import { BlockRow, World } from "./fixture.mjs" */
+/** @import { BlockInput, World } from "./fixture.mjs" */
 
 /** A finding of this module's step refusal (`BASIS_VERSION_REFUSED`, R6), as its `check` writes it.
  *  @typedef {{check: string, detail: string, code: string | undefined, translation: string | undefined, repairs?: string[]}} StepFinding */
@@ -19,7 +19,7 @@ const findingsOf = (r) => /** @type {StepFinding[] | undefined} */ ("findings" i
 /** @param {PromoteAnswer} r @returns {(string | undefined)[]} */
 const codesOf = (r) => (findingsOf(r) ?? []).map((f) => f.code).filter((c) => (c ?? assert.fail("a finding without a code")).startsWith("VERSION_NAME"));
 
-/** @param {string} name @param {{versions?: BlockRow[]}} [extra] @returns {{w: World, r: PromoteAnswer}} */
+/** @param {string} name @param {BlockInput} [extra] @returns {{w: World, r: PromoteAnswer}} */
 function offer(name, extra = {}) {
   const w = world();
   w.doc(DOC);
