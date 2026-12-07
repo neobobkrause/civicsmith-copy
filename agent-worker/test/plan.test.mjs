@@ -14,13 +14,54 @@ import "../../bio-plane/test/sandbox.mjs";
 import { MODES, PLAN_FLOW, CONTROL_FLOW, OPTION_KEYS, PLAN_BUDGET_BOUNDS, nextPlanStep, planStopBecause, applyPlanJudgement, planDedup, earlierPlans, whyWithUndetermined, flowFor, resumeFrom, publishableState } from "../../agent-harness/src/harness.mjs";
 import { PLANE_OPS } from "../src/ops.mjs";
 import worker from "../src/index.mjs";
+/** A request to the plane stub, as this test reads it. @typedef {{method?: string, headers?: {[name: string]: string}, body?: string}} StubInit */
+
+/* ------------------------------------------------------------------ what this test decodes of the member's own channels */
+
+/** A body the member sent the plane stub, as the stub captured it. @typedef {{summary?: string, category?: string, subjects?: unknown, state?: unknown, consume?: {[bound: string]: unknown}, log?: unknown[], bound?: unknown}} SentBody */
+/** One call the plane stub counted. @typedef {{op: string, query: {[name: string]: string}, body: SentBody | null, token: string | null}} PlaneCall */
+/** A step of the run's trace, as `/run` answers it. @typedef {{step?: string, to?: string}} TraceStep */
+/** `/run`'s answer, as this test reads it. @typedef {{trace?: TraceStep[], ended?: {bound?: string}}} RunAnswer */
+/** A budget line as the stub is set up with it. @typedef {{bound: string, allowed: number, consumed?: number}} BudgetLine */
+/**
+ * How the plane stub answers.
+ * @typedef {Object} StubCfg
+ * @property {unknown} [state]
+ * @property {BudgetLine[]} [budget]
+ * @property {string} [mode]
+ * @property {boolean} [noPlan]
+ * @property {unknown} [profile]
+ * @property {(string | undefined)[]} [refuseSummary]
+ * @property {string[]} [silent]
+ * @property {{[op: string]: string}} [refuse]
+ */
+/** @typedef {{log: PlaneCall[], proposals: (SentBody | null)[], status: string, ended: {bound: unknown} | null, state: unknown}} StubState */
+/** @typedef {(q: {[name: string]: string}, body: SentBody | null) => Response} Answer */
+
+/** @param {string} text @returns {SentBody} */
+const decodeBody = (text) => /** @type {SentBody} */ (JSON.parse(text));
+/** @param {Response} res @returns {Promise<RunAnswer>} */
+const answerOf = async (res) => /** @type {RunAnswer} */ (await res.json());
+/** A request's query arguments but the named ones, as the stub reads them. @param {URL} u @param {string[]} skip */
+function queryOf(u, skip) {
+  /** @type {{[name: string]: string}} */
+  const query = {};
+  for (const [k, v] of u.searchParams) if (!skip.includes(k)) query[k] = v;
+  return query;
+}
+/** @template T @param {T} v @returns {T & {}} */
+function must(v) { if (v == null) throw new TypeError("a value is present"); return v; }
+/** PLANE_OPS, read by an op's name. @type {{[op: string]: {mutating: boolean, why: string}}} */
+const OPS_BY_NAME = PLANE_OPS;
 
 let pass = 0, fail = 0;
+/** @param {string} label @param {unknown} got @param {unknown} want */
 const t = (label, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `\n         want ${JSON.stringify(want)}\n         got  ${JSON.stringify(got)}`}`);
   ok ? pass++ : fail++;
 };
+/** @param {string} s */
 const section = (s) => console.log(`\n--- ${s} ---`);
 
 const AIK = "aik-" + "b".repeat(64);
@@ -38,12 +79,18 @@ const OTHER_PROJECT_PLAN = { id: "PLN-2026-0099", project: "PROJ-OTHER", title: 
 const EARLIER_PLAN = { id: "PLN-2025-0003", project: PROJECT, title: "last year's plan" };
 
 /* ------------------------------------------------------------------ the plane stub, counting at the binding */
+/** @param {StubCfg} [cfg] */
 function planeStub(cfg = {}) {
+  /** @type {StubState} */
   const S = { log: [], proposals: [], status: "running", ended: null, state: cfg.state ?? {} };
-  const budget = Object.fromEntries((cfg.budget ?? [{ bound: "proposals", allowed: 20 }, { bound: "wallclock", allowed: 600000 },
-                                                     { bound: "runtime", allowed: 5000 }])
-    .map((b) => [b.bound, { allowed: b.allowed, consumed: b.consumed || 0 }]));
+  /** @type {{[bound: string]: {allowed: number, consumed: number}}} */
+  const budget = {};
+  for (const b of (cfg.budget ?? [{ bound: "proposals", allowed: 20 }, { bound: "wallclock", allowed: 600000 },
+                                  { bound: "runtime", allowed: 5000 }]))
+    budget[b.bound] = { allowed: b.allowed, consumed: b.consumed || 0 };
+  /** @param {unknown} result */
   const ok = (result) => Response.json({ ok: true, result, store: "scratch", tokenClass: "ai" });
+  /** @type {{[op: string]: Answer}} */
   const answers = {
     whoami: () => ok({ tokenClass: "ai", session: false, member: null }),
     airun: () => ok({ found: true, session: {
@@ -52,7 +99,7 @@ function planeStub(cfg = {}) {
       principal: { plane: "member:ruth", claude: "member:ruth", ref: "member:ruth", skill: "investigative-session@1" },
       state: S.state, budget: Object.entries(budget).map(([bound, b]) => ({ bound, ...b })) } }),
     airunlog: () => ok({ found: true, entries: [], truncated: false }),
-    plan: () => ok({ ...PLAN_DOC, proposals: S.proposals.map((p) => ({ summary: p.summary, category: p.category, subjects: p.subjects })) }),
+    plan: () => ok({ ...PLAN_DOC, proposals: S.proposals.map((p) => ({ summary: must(p).summary, category: must(p).category, subjects: must(p).subjects })) }),
     plans: () => ok({ plans: [EARLIER_PLAN, OTHER_PROJECT_PLAN, { id: PLAN_ID, project: PROJECT }], truncated: false }),
     determination: (q) => ok({ id: q.id, outcomes: [{ standard: "STD-1", outcome: "noncompliant" }] }),
     standard: (q) => ok({ id: q.id, cite: `Gov. Code § ${q.id}` }),
@@ -81,12 +128,14 @@ function planeStub(cfg = {}) {
   };
   return {
     S,
+    /** @param {string} url @param {StubInit} init */
     fetch: async (url, init) => {
       const u = new URL(url);
       const op = u.searchParams.get("op") || "";
-      const query = Object.fromEntries([...u.searchParams.entries()].filter(([k]) => !["op", "store", "token"].includes(k)));
+      const query = queryOf(u, ["op", "store", "token"]);
+      /** @type {SentBody | null} */
       let body = null;
-      if (init && init.body) body = JSON.parse(init.body);
+      if (init && init.body) body = decodeBody(init.body);
       S.log.push({ op, query, body, token: String(init?.headers?.authorization ?? "").replace(/^Bearer /, "") || null });
       if ((cfg.silent || []).includes(op)) throw new Error("the binding did not answer");
       const staged = (cfg.refuse || {})[op];
@@ -98,18 +147,20 @@ function planeStub(cfg = {}) {
 }
 
 /* Every global fetch this member makes in a run is counted: mode `plan` makes none (R50). */
-const realFetch = globalThis.fetch;
+const realFetch = fetch;
 let globalFetches = 0;
-globalThis.fetch = async (...args) => { globalFetches += 1; return realFetch(...args); };
+globalThis.fetch = /** @param {[input: string | URL | Request, init?: {}]} args @returns {Promise<Response>} */ async (...args) => { globalFetches += 1; return realFetch(...args); };
 
+/** @param {StubCfg} cfg @param {unknown[]} judgements @param {{[field: string]: unknown}} [extra] */
 async function run(cfg, judgements, extra = {}) {
   const plane = planeStub(cfg);
   globalFetches = 0;
   const res = await worker.fetch(new Request("http://agent-worker/run", { method: "POST",
     body: JSON.stringify(withAccount({ run_id: "RUN-P", store: "scratch", credential: AIK, judgements, ...extra })) }),
     { PLANE: plane, VERSION: "test" });
-  return { status: res.status, out: await res.json(), S: plane.S, ops: plane.S.log.map((l) => l.op), fetches: globalFetches };
+  return { status: res.status, out: await answerOf(res), S: plane.S, ops: plane.S.log.map((l) => l.op), fetches: globalFetches };
 }
+/** @template T @param {() => Promise<T>} fn @returns {Promise<T>} */
 const withPlanDeployed = async (fn) => {
   const was = MODES.plan.deployed;
   MODES.plan.deployed = true;
@@ -128,7 +179,7 @@ section("R53 · PLANE_OPS gains exactly mode plan's ops; plan is deployed by its
 {
   t("R53: PLANE_OPS gains exactly plan, plans, the R51 reads (non-mutating) and optionpropose (the one new write)",
     ["plan", "plans", "determination", "standard", "consequencesof", "availableactions", "publishededitions", "profiles", "optionpropose"]
-      .map((op) => [op, PLANE_OPS[op]?.mutating]),
+      .map((op) => [op, OPS_BY_NAME[op]?.mutating]),
     [["plan", false], ["plans", false], ["determination", false], ["standard", false], ["consequencesof", false],
      ["availableactions", false], ["publishededitions", false], ["profiles", false], ["optionpropose", true]]);
   t("R53 (T46): MODES gains plan, and plan is deployed (Bob's K2892; run-rules R14)", [Object.keys(MODES).includes("plan"), MODES.plan.deployed], [true, true]);
@@ -139,7 +190,7 @@ section("R53 · PLANE_OPS gains exactly mode plan's ops; plan is deployed by its
   await withPlanDeployed(async () => {
     const all = await run({ refuseSummary: [A.summary] }, [{ candidates: [A, B] }, { submission: { ...A, summary: "changed" } }]);
     t("R53 (control): optionadd, or any write but optionpropose, airuntick and airunclose, is never attempted by a plan-mode run",
-      [all.ops.includes("optionadd"), [...new Set(all.ops.filter((op) => PLANE_OPS[op]?.mutating))].sort()],
+      [all.ops.includes("optionadd"), [...new Set(all.ops.filter((op) => OPS_BY_NAME[op]?.mutating))].sort()],
       [false, ["airunclose", "airuntick", "optionpropose"]]);
   });
   t("R53, R42: a request field cannot undeploy it",

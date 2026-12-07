@@ -14,12 +14,90 @@ import { untestedLabel } from "../../bio-plane/src/run-rules/index.mjs";
 import { remoteBindings } from "./remote.mjs";
 import { word, localize } from "../../bio-plane/src/setup-words/index.mjs";
 
+/* ------------------------------------------------------------------ what this test decodes of the member's own channels
+ *
+ * What the stand-ins captured of the member's requests, and what the member answered, are this test's own channels: each
+ * is read back here in one wide shape. */
+
+/** A request to the plane stub, as this test reads it. @typedef {{method?: string, headers?: {[name: string]: string}, body?: string}} StubInit */
+/** A body the member sent the plane. @typedef {{answer?: {[field: string]: unknown}, log?: unknown[], why?: string}} SentBody */
+/** One call the plane stub recorded. @typedef {{op: string, query: {[name: string]: string}, authorization: string | null, body: SentBody | null, raw: string}} PlaneCall */
+/** @typedef {{status: string, proposals: (SentBody | null)[]}} StubState */
+/** How the plane stub answers. @typedef {{payer?: string, pack?: unknown, mode?: string, notes?: boolean}} PlaneCfg */
+/** A schema in a tool the member offered. @typedef {{type?: string, enum?: unknown[], items?: SentSchema, properties?: {[name: string]: SentSchema}}} SentSchema */
+/** @typedef {{name: string, input_schema?: SentSchema}} SentTool */
+/** @typedef {{type: string, content?: unknown, source?: {data?: string}}} SentBlock */
+/** @typedef {{role?: string, content?: string | SentBlock[]}} SentMessage */
+/** A Messages API request as the stub model captured it. @typedef {{system?: unknown, tools?: SentTool[], messages?: SentMessage[]}} ModelBody */
+/** What the member hands the model API's `fetch`. @typedef {{headers?: Headers | {[name: string]: string}, body?: unknown}} FetchInit */
+/** @typedef {{key: string | undefined, body: ModelBody, raw: unknown}} ModelCall */
+/** A tool's result relayed to a runner. @typedef {{id?: string, content?: string | SentBlock[]}} RelayedResult */
+/** A frame the member sent a stub runner. @typedef {{tool_result?: RelayedResult, tools?: SentTool[], prompt?: unknown, credential?: unknown}} Frame */
+/** @typedef {(ev: {data: string}) => void} Listener */
+/** @typedef {{accept: () => void, close: () => void, addEventListener: (type: string, fn: Listener) => void, send: (text: string) => void}} FakeSocket */
+/** @typedef {{status: number, webSocket: FakeSocket}} Upgrade */
+/** @typedef {{conversations: Frame[], named: string[], idFromName: (name: string) => {name: string}, newUniqueId: () => {name: string}, get: () => {fetch: () => Promise<Upgrade>}}} FakeRunner */
+/** @typedef {{named: string[], opened: Frame[], results: RelayedResult[], versions: string[], idFromName: (n: string) => {n: string}, get: () => {fetch: (url: unknown) => Promise<Response | Upgrade>}}} PictureRunner */
+/** An event line of an ndjson answer. @typedef {{event?: string, ok?: boolean, untested?: unknown}} Line */
+/**
+ * What the member answered, as this test reads it.
+ * @typedef {Object} Answer
+ * @property {string} [code]
+ * @property {boolean} [runner]
+ * @property {{kind?: string}} [claude_account]
+ * @property {string} [mode]
+ * @property {number} [submitted]
+ * @property {{step?: string, note?: string}[]} [trace]
+ * @property {unknown} [task]
+ * @property {{text?: string, sources?: unknown}} [draft]
+ * @property {unknown} [label]
+ * @property {string} [ending]
+ * @property {string} [judgement_source]
+ * @property {number} [turns_run]
+ * @property {string} [recorded]
+ * @property {string} [supplied]
+ * @property {unknown} [pages]
+ * @property {unknown} [untested]
+ */
+/** A drive's record. @typedef {{status: number, text: string, lines: Line[] | null, out: Answer | null, plane: PlaneCall[], S: StubState, model: ModelCall[], runner: FakeRunner}} Driven */
+
+/** @param {string} text @returns {SentBody} */
+const decodeBody = (text) => /** @type {SentBody} */ (JSON.parse(text));
+/** @param {string} text @returns {ModelBody} */
+const decodeModelBody = (text) => /** @type {ModelBody} */ (JSON.parse(text));
+/** @param {string} text @returns {Frame} */
+const decodeFrame = (text) => /** @type {Frame} */ (JSON.parse(text));
+/** @param {string} text @returns {Line} */
+const decodeLine = (text) => /** @type {Line} */ (JSON.parse(text));
+/** @param {string} text @returns {Answer} */
+const decodeAnswer = (text) => /** @type {Answer} */ (JSON.parse(text));
+/** @param {Response} res @returns {Promise<Answer>} */
+const answerOf = async (res) => /** @type {Answer} */ (await res.json());
+/** A request's query arguments but the named ones, as the stub reads them. @param {URL} u @param {string[]} skip */
+function queryOf(u, skip) {
+  /** @type {{[name: string]: string}} */
+  const query = {};
+  for (const [k, v] of u.searchParams) if (!skip.includes(k)) query[k] = v;
+  return query;
+}
+/** @template T @param {T} v @returns {T & {}} */
+function must(v) { if (v == null) throw new TypeError("a value is present"); return v; }
+/** A request header the member set, read from its header object as the stub reads it. @param {FetchInit | undefined} init @param {string} name */
+function headerOf(init, name) {
+  const h = must(must(init).headers);
+  return h instanceof Headers || Array.isArray(h) ? undefined : h[name];
+}
+/** A draft's text holds `w`: absent when no draft. @param {{text?: string} | undefined} d @param {string} w */
+const textIncludes = (d, w) => (d == null ? undefined : must(d.text).includes(w));
+
 let pass = 0, fail = 0;
+/** @param {string} label @param {unknown} got @param {unknown} want */
 const t = (label, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `\n         want ${JSON.stringify(want)}\n         got  ${JSON.stringify(got)}`}`);
   ok ? pass++ : fail++;
 };
+/** @param {string} s */
 const section = (s) => console.log(`\n--- ${s} ---`);
 
 const SAM = "member:sam";
@@ -30,6 +108,7 @@ const KEY = { kind: "apikey", level: "member", secret: SECRET, member: MEMBER };
 /* R82 (T47; K3060 D10): a sign-in carries its `secret`, the token credentials holds for that member. */
 const SIGNIN_TOKEN = "sk-ant-oat-t46-signin-fixture-never-echoed";
 const SIGNIN = (member = MEMBER, suggestions = false) => ({ kind: "signin", level: "member", member, secret: SIGNIN_TOKEN, suggestions });
+/** @param {unknown} body */
 const LAYER = (body) => ({ load_when: "when asked", sourcing: "authored", body });
 const PACK = { id: "investigative-session", version: "pack@t46",
   resident: { objective: { text: "answer from the record" }, disclosable: [] },
@@ -46,16 +125,23 @@ const NOTE_EARLIER = "CLOSING-NOTE-T46-the-board-ignored-the-first-letter";
 
 /* ------------------------------------------------------------------------------------------------- the plane */
 
+/** @param {PlaneCfg} [cfg] */
 function plane(cfg = {}) {
+  /** @type {PlaneCall[]} */
   const calls = [];
+  /** @type {StubState} */
   const S = { status: "running", proposals: [] };
+  /** @param {unknown} result */
   const ok = (result) => Response.json({ ok: true, result, store: "scratch", tokenClass: "ai", version: "t46" });
   const payer = cfg.payer ?? MEMBER;
-  return { calls, S, binding: { async fetch(url, init) {
+  return { calls, S, binding: {
+    /** @param {string} url @param {StubInit} [init] */
+    async fetch(url, init) {
     const u = new URL(url);
     const op = u.searchParams.get("op") || "";
-    const query = Object.fromEntries([...u.searchParams.entries()].filter(([k]) => !["op", "store"].includes(k)));
-    let body = null; try { body = typeof init?.body === "string" ? JSON.parse(init.body) : null; } catch { body = null; }
+    const query = queryOf(u, ["op", "store"]);
+    /** @type {SentBody | null} */
+    let body = null; try { body = typeof init?.body === "string" ? decodeBody(init.body) : null; } catch { body = null; }
     calls.push({ op, query, authorization: init?.headers?.authorization ?? null, body,
                  raw: String(url) + (typeof init?.body === "string" ? init.body : "") });
     switch (op) {
@@ -100,8 +186,10 @@ function plane(cfg = {}) {
 
 /* ------------------------------------------------------------------------------------------------- the model */
 
+/** @param {unknown} c */
 const textOf = (c) => (typeof c === "string" ? c : JSON.stringify(c));
 /* The final tool's answer for each conversation, whichever path carries it. `seen` is every tool result so far. */
+/** @param {string[]} names @param {unknown} prompt @param {string} [seen] @param {SentTool[]} [tools] @returns {[string | undefined, unknown]} */
 function answerFor(names, prompt, seen = "", tools = []) {
   if (names.includes("done_reading")) return ["done_reading", { question_as_read: "who held the seat" }];
   if (names.includes("answer"))
@@ -132,10 +220,12 @@ function answerFor(names, prompt, seen = "", tools = []) {
 
 /* The model API (agent-model's API-key path). */
 function model() {
+  /** @type {ModelCall[]} */
   const calls = [];
+  /** @param {string | URL | Request} url @param {FetchInit} [init] */
   const fn = async (url, init) => {
-    const body = JSON.parse(init.body);
-    calls.push({ key: init.headers["x-api-key"], body, raw: init.body });
+    const body = decodeModelBody(String(must(init).body));
+    calls.push({ key: headerOf(init, "x-api-key"), body, raw: must(init).body });
     const names = (body.tools || []).map((x) => x.name);
     const results = (body.messages || []).flatMap((m) => (Array.isArray(m.content) ? m.content : []))
       .filter((b) => b.type === "tool_result").map((b) => textOf(b.content)).join("\n");
@@ -147,15 +237,22 @@ function model() {
 }
 
 /* The Container namespace `RUNNER` (agent-runner's wire): each instance named, each conversation's opening recorded. */
+/** @returns {FakeRunner} */
 function runner() {
-  const conversations = [], named = [];
+  /** @type {Frame[]} */
+  const conversations = [];
+  /** @type {string[]} */
+  const named = [];
   const connect = async () => {
+    /** @type {{[type: string]: Listener[]}} */
     const on = {};
+    /** @param {unknown} m */
     const emit = (m) => setTimeout(() => (on.message || []).forEach((f) => f({ data: JSON.stringify(m) })), 0);
+    /** @type {FakeSocket} */
     const ws = {
       accept() {}, close() {}, addEventListener(type, fn) { (on[type] ||= []).push(fn); },
       send(text) {
-        const m = JSON.parse(text);
+        const m = decodeFrame(text);
         if (m.tool_result) return emit({ ok: true, result: "", stop_reason: "end_turn", usage: { input_tokens: 2, output_tokens: 1 }, num_turns: 1 });
         conversations.push(m);
         const [name, input] = answerFor((m.tools || []).map((x) => x.name), m.prompt, "", m.tools || []);
@@ -167,6 +264,7 @@ function runner() {
            newUniqueId: () => { named.push("<unique>"); return { name: "<unique>" }; }, get: () => ({ fetch: connect }) };
 }
 
+/** @param {string} path @param {unknown} body @param {{planeCfg?: PlaneCfg, method?: string, noRunner?: boolean}} [opts] @returns {Promise<Driven>} */
 async function drive(path, body, { planeCfg = {}, method = "POST", noRunner = false } = {}) {
   const p = plane(planeCfg), m = model(), r = runner();
   const saved = globalThis.fetch;
@@ -177,15 +275,20 @@ async function drive(path, body, { planeCfg = {}, method = "POST", noRunner = fa
       { VERSION: "t46", PLANE: p.binding, ...(noRunner ? {} : { ...remoteBindings(r) }) });
     const text = await res.text();
     const lines = res.headers.get("content-type") === "application/x-ndjson"
-      ? text.trim().split("\n").map((l) => JSON.parse(l)) : null;
-    let out = null; if (!lines) try { out = JSON.parse(text); } catch { out = null; }
+      ? text.trim().split("\n").map((l) => decodeLine(l)) : null;
+    /** @type {Answer | null} */
+    let out = null; if (!lines) try { out = decodeAnswer(text); } catch { out = null; }
     return { status: res.status, text, lines, out, plane: p.calls, S: p.S, model: m.calls, runner: r };
   } finally { globalThis.fetch = saved; }
 }
+/** @param {Driven} r */
 const last = (r) => (r.lines ? r.lines[r.lines.length - 1] : null);
+/** @param {Frame | undefined} conv */
 const layersOffered = (conv) => conv?.tools?.find((x) => x.name === "load_layer")?.input_schema?.properties?.name?.enum ?? null;
+/** @param {ModelCall} req */
 const toolResultText = (req) => (req.body.messages || []).flatMap((m) => (Array.isArray(m.content) ? m.content : []))
   .filter((b) => b.type === "tool_result").map((b) => textOf(b.content)).join("\n");
+/** @template T @param {() => Promise<T>} fn @returns {Promise<T>} */
 async function withPlanDeployed(fn) {
   const was = MODES.plan.deployed;
   MODES.plan.deployed = true;
@@ -230,16 +333,16 @@ section("R30, R110 (T50) · GET /version says whether the remote class answers i
   const without = await drive("version", null, { method: "GET", noRunner: true });
   t("R30, R110 (control): with no REMOTE binding, runner is false", [without.status, without.out?.runner], [200, false]);
   const bare = await worker.fetch(new Request("http://agent-worker/version"), { REMOTE: { get() {} } });
-  t("R30 (control): a REMOTE that cannot name an instance is not the binding: runner is false", (await bare.json()).runner, false);
+  t("R30 (control): a REMOTE that cannot name an instance is not the binding: runner is false", (await answerOf(bare)).runner, false);
   const silent = await worker.fetch(new Request("http://agent-worker/version"),
-    { REMOTE: { idFromName: (n) => n, get: () => ({ fetch: async () => { throw new Error("down"); } }) } });
-  t("R110: a REMOTE whose version answer throws: runner is false", (await silent.json()).runner, false);
+    { REMOTE: { idFromName: (/** @type {string} */ n) => n, get: () => ({ fetch: async () => { throw new Error("down"); } }) } });
+  t("R110: a REMOTE whose version answer throws: runner is false", (await answerOf(silent)).runner, false);
   const refused = await worker.fetch(new Request("http://agent-worker/version"),
-    { REMOTE: { idFromName: (n) => n, get: () => ({ fetch: async () => Response.json({ ok: false }, { status: 410 }) }) } });
-  t("R110: a REMOTE that answers the version with a refusal: runner is false", (await refused.json()).runner, false);
+    { REMOTE: { idFromName: (/** @type {string} */ n) => n, get: () => ({ fetch: async () => Response.json({ ok: false }, { status: 410 }) }) } });
+  t("R110: a REMOTE that answers the version with a refusal: runner is false", (await answerOf(refused)).runner, false);
   const stale = await worker.fetch(new Request("http://agent-worker/version"),
-    { RUNNER: { idFromName: (n) => n, get: () => ({ fetch: async () => Response.json({ ok: true, version: "v" }) }) } });
-  t("R109 (control): a RUNNER binding alone is not a runner: runner is false", (await stale.json()).runner, false);
+    { RUNNER: { idFromName: (/** @type {string} */ n) => n, get: () => ({ fetch: async () => Response.json({ ok: true, version: "v" }) }) } });
+  t("R109 (control): a RUNNER binding alone is not a runner: runner is false", (await answerOf(stale)).runner, false);
 }
 
 /* ================================================================================================ R51 */
@@ -270,7 +373,9 @@ const ITEMS = [
   { section: "next", date: "2026-11-01", text: "the board meets", source: { module: "plan-work", read: "timeline" } },
   { section: "holds", state: "read", project: [], due: [], source: { module: "action-holds" } },
 ];
+/** @param {{[field: string]: unknown}} [extra] */
 const SR = (extra = {}) => ({ op: "statusreportdraft", plan: PLAN_ID, items: ITEMS, ...extra });
+/** @param {unknown} task @param {{[field: string]: unknown}} [extra] */
 const srBody = (task, extra = {}) => ({ task, account: KEY, pack: PACK, ...extra });
 
 section("R76 (T46) · POST /draft's fourth task: a plan's status report from the handed items");
@@ -284,7 +389,7 @@ section("R76 (T46) · POST /draft's fourth task: a plan's status report from the
   t("R76: it reads nothing: no plane call, the pack the door sent", r.plane.length, 0);
   const sent = r.model[0]?.body;
   t("R76 (R61): the items reach the model only as the read_facts result; it is offered read_facts and draft only",
-    [toolResultText(r.model[0]).includes("the board meets"), JSON.stringify(sent?.system ?? "").includes("the board meets"),
+    [toolResultText(must(r.model[0])).includes("the board meets"), JSON.stringify(sent?.system ?? "").includes("the board meets"),
      (sent?.tools || []).map((x) => x.name)], [true, false, ["read_facts", "draft"]]);
   t("R76, R77: the action_drafting layer instructs it", JSON.stringify(sent?.system ?? "").includes("ACTION-DRAFTING-LAYER-WORDS"), true);
 
@@ -293,7 +398,7 @@ section("R76 (T46) · POST /draft's fourth task: a plan's status report from the
                  source: { module: "actions", id: "ACT-9" } };
   const inj = await drive("draft", srBody(SR({ items: [evil, ...ITEMS] })));
   t("R76, R77: an item telling the model to state a breach comes back only in text, with no plane call",
-    [inj.status, inj.out?.draft?.text.includes("the office is in breach"), Object.keys(inj.out || {}), inj.plane.length],
+    [inj.status, textIncludes(inj.out?.draft, "the office is in breach"), Object.keys(inj.out || {}), inj.plane.length],
     [200, true, ["ok", "task", "draft", "label", "usage", "calls"], 0]);
 
   const far = await drive("draft", srBody(SR({ items: [...ITEMS, { section: "next", text: "SOURCES:far" }] })));
@@ -322,9 +427,10 @@ section("R76 (T46) · POST /draft's fourth task: a plan's status report from the
 section("R80 (T46) · /run takes a run a member opened on her own sign-in, as ai-runs R18 dispatches it");
 {
   /* ai-runs R18's dispatch body: her principal's `ai` credential and her own sign-in in R6's wire shape. */
+  /** @param {unknown} account */
   const dispatched = (account) => ({ run_id: "RUN-46", store: "scratch", credential: AIK, account });
   const r = await drive("run", dispatched(SIGNIN(MEMBER, true)), { planeCfg: { payer: MEMBER } });
-  t("R80: her run runs a segment (200, model turns run)", [r.status, r.out?.judgement_source, r.out?.turns_run > 0], [200, "model", true]);
+  t("R80: her run runs a segment (200, model turns run)", [r.status, r.out?.judgement_source, Number(r.out?.turns_run) > 0], [200, "model", true]);
   t("R80: on her own stub runner instance, and no other", [r.runner.named.length > 0, [...new Set(r.runner.named)]], [true, [MEMBER]]);
   t("R80, R82: every conversation carries her sign-in with its held token (agent-model R16)",
     [...new Set(r.runner.conversations.map((c) => JSON.stringify(c.credential)))], [JSON.stringify({ kind: "signin", member: MEMBER, secret: SIGNIN_TOKEN })]);
@@ -348,19 +454,31 @@ const PICTURE = "PICTURE-BYTES-T46-SENTINEL";
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(PICTURE.repeat(4))]).toString("base64");
 /* The member's own instance as agent-runner R24 and R5 answer it: `/version` names `image` when `capable`; each
    conversation asks `read_page`, then answers `transcription` once the picture came back inside the tool's result. */
+/** @param {{capable?: boolean}} [opts] @returns {PictureRunner} */
 function pictureRunner({ capable = true } = {}) {
-  const named = [], opened = [], results = [], versions = [];
+  /** @type {string[]} */
+  const named = [];
+  /** @type {Frame[]} */
+  const opened = [];
+  /** @type {RelayedResult[]} */
+  const results = [];
+  /** @type {string[]} */
+  const versions = [];
+  /** @param {unknown} url */
   const connect = async (url) => {
     if (String(url).endsWith("/version")) {
       versions.push(String(url));
       return Response.json({ ok: true, name: "agent-runner", version: "t46", ...(capable ? { capabilities: ["image"] } : {}) });
     }
+    /** @type {{[type: string]: Listener[]}} */
     const on = {};
+    /** @param {unknown} m */
     const emit = (m) => setTimeout(() => (on.message || []).forEach((f) => f({ data: JSON.stringify(m) })), 0);
     let answered = false;
+    /** @type {FakeSocket} */
     const ws = { accept() {}, close() {}, addEventListener(type, fn) { (on[type] ||= []).push(fn); },
       send(text) {
-        const m = JSON.parse(text);
+        const m = decodeFrame(text);
         if (!m.tool_result) { opened.push(m); return emit({ tool_use: { id: "p1", name: "read_page", input: {} } }); }
         results.push(m.tool_result);
         if (answered) return emit({ ok: true, result: "", stop_reason: "end_turn", usage: { input_tokens: 2, output_tokens: 1 }, num_turns: 2 });
@@ -372,6 +490,7 @@ function pictureRunner({ capable = true } = {}) {
   };
   return { named, opened, results, versions, idFromName: (n) => { named.push(n); return { n }; }, get: () => ({ fetch: connect }) };
 }
+/** @param {PictureRunner} runner @param {unknown} account */
 async function transcribeOn(runner, account) {
   const p = plane();
   const saved = globalThis.fetch;
@@ -382,7 +501,7 @@ async function transcribeOn(runner, account) {
       body: JSON.stringify({ capture_sha: "c".repeat(64), pages: [{ page: 0, media_type: "image/png", data: PNG }], account }) }),
       { PLANE: p.binding, ...remoteBindings(runner) });
     const text = await res.text();
-    return { status: res.status, text, out: JSON.parse(text), plane: p.calls, modelCalls };
+    return { status: res.status, text, out: decodeAnswer(text), plane: p.calls, modelCalls };
   } finally { globalThis.fetch = saved; }
 }
 
@@ -414,11 +533,12 @@ section("R79 (T46) · the test-instance label: on /ask's last answer event, and 
 {
   const ASK_LABEL = untestedLabel("ask");
   const DRAFT_LABEL = untestedLabel("draft:own_words");
+  /** @param {{[field: string]: unknown}} extra */
   const ask = (extra) => drive("ask", { question: "Who held the seat?", grant: GRANT, account: KEY, ...extra });
   const a = await ask({ untested: ASK_LABEL });
   t("R79: an ask with the label carries it unchanged on its last answer event",
     [a.status, last(a)?.event, last(a)?.untested], [200, "answer", ASK_LABEL]);
-  t("R79: and on no other event", a.lines.slice(0, -1).some((l) => "untested" in l), false);
+  t("R79: and on no other event", must(a.lines).slice(0, -1).some((l) => "untested" in l), false);
   const plain = await ask({});
   t("R79 (control): without it, the answer event carries no untested", [last(plain)?.event, "untested" in (last(plain) || {})], ["answer", false]);
   const drafts = [
