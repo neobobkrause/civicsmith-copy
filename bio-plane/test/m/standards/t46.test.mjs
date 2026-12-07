@@ -10,6 +10,14 @@ import { STANDARDS_CHECKS, REFUSAL_WORDS } from "../../../src/standards/index.mj
 /** @import { World } from "./fixture.mjs" */
 
 const PAGE0 = { kind: "pdf-page", page: 0 };
+/** A refusal's content ids, where it names them. @param {object} r @returns {unknown} */
+const contentIdsOf = (r) => ("content_ids" in r ? r.content_ids : undefined);
+/** A refusal's passages of the group's own sending, where it names them. @param {object} r @returns {unknown} */
+const ownSendingOf = (r) => ("own_sending" in r ? r.own_sending : undefined);
+/** A refusal's passages heard, where it names them. @param {object} r @returns {unknown} */
+const asHeardOf = (r) => ("as_heard" in r ? r.as_heard : undefined);
+/** A refusal's translation, where it carries one. @param {object} r @returns {unknown} */
+const translationOf = (r) => ("translation" in r ? r.translation : undefined);
 const LAYER = [{ step: "layer", tier: 1, container: "pdf", cap: null, measured_by: null, calibration: null }];
 /** @type {("COMMITMENT_AS_HEARD" | "COMMITMENT_OWN_LETTER")[]} */
 const RE_WORDED = ["COMMITMENT_AS_HEARD", "COMMITMENT_OWN_LETTER"];
@@ -61,10 +69,12 @@ test("R55 R52 R53 the refusals answered at the interface carry the list's words:
   w.s.registerOwnSendingCheck("actions", (/** @type {{captureSha: string}} */ { captureSha }) => captureSha === ours.capSha);
   const before = w.snapshot();
   const asHeard = commitment(w, { text: [a.contentId] });
-  assert.deepEqual([asHeard.ok, asHeard.reason, asHeard.code, asHeard.check, asHeard.translation, asHeard.content_ids],
+  if (asHeard.ok) assert.fail(JSON.stringify(asHeard).slice(0, 300));
+  assert.deepEqual([asHeard.ok, asHeard.reason, asHeard.code, asHeard.check, asHeard.translation, contentIdsOf(asHeard)],
                    [false, "COMMITMENT_AS_HEARD", "COMMITMENT_AS_HEARD", "C-112.63", WORD("refusal.COMMITMENT_AS_HEARD"), [a.contentId]]);
   const own = commitment(w, { text: [a.contentId, ours.contentId] });
-  assert.deepEqual([own.ok, own.reason, own.code, own.check, own.translation, own.own_sending, own.as_heard],
+  if (own.ok) assert.fail(JSON.stringify(own).slice(0, 300));
+  assert.deepEqual([own.ok, own.reason, own.code, own.check, own.translation, ownSendingOf(own), asHeardOf(own)],
                    [false, "COMMITMENT_OWN_LETTER", "COMMITMENT_OWN_LETTER", "C-112.64", WORD("refusal.COMMITMENT_OWN_LETTER"),
                     [ours.contentId], [a.contentId]]);
   /* R10 answers the same words on an adoption */
@@ -73,7 +83,7 @@ test("R55 R52 R53 the refusals answered at the interface carry the list's words:
   if (!proposed.ok) assert.fail(JSON.stringify(proposed).slice(0, 300));
   const p = proposed.proposal;
   const snap = w.snapshot();
-  assert.equal(w.s.standardAdopt({ proposal: p.id, author: V("bob"), reason: REASON }).translation, WORD("refusal.COMMITMENT_AS_HEARD"));
+  assert.equal(translationOf(w.s.standardAdopt({ proposal: p.id, author: V("bob"), reason: REASON })), WORD("refusal.COMMITMENT_AS_HEARD"));
   assert.deepEqual(w.snapshot(), snap, "nothing written");
   assert.deepEqual(before.standards, snap.standards, "no standard written by a refusal");
   /* the controls: the body's reply lands, as before */

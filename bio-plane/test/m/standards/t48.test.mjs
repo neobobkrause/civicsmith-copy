@@ -122,7 +122,7 @@ test("R57 proposalsFor lists the proposals made for a project, newest first, eac
   const before = w.snapshot();
   const open = w.s.proposalsFor({ project: P, viewer: V("carol") });
   assert.equal(open.ok, true, JSON.stringify(open).slice(0, 300));
-  if (!open.ok || !("items" in open)) assert.fail(JSON.stringify(open).slice(0, 300));
+  if (!open.ok || !("state" in open)) assert.fail(JSON.stringify(open).slice(0, 300));
   assert.deepEqual([open.state, open.items.map((i) => i.id), open.truncated, open.cursor], ["open", [two.id], false, null]);
   const label = proposalLabel(MACHINE, "standard");
   const first = open.items[0];
@@ -230,7 +230,7 @@ test("R57 a page is at most limit (default 50, clamped 1 to 200), truncated by r
   ids.push(proposedId({ project: P, why: "same instant" }));
   const newest = [...ids].reverse();
   const p1 = w.s.proposalsFor({ project: P, limit: 2, viewer: V("carol") });
-  if (!p1.ok || !("items" in p1)) assert.fail(JSON.stringify(p1).slice(0, 300));
+  if (!p1.ok || !("limit" in p1)) assert.fail(JSON.stringify(p1).slice(0, 300));
   assert.deepEqual([p1.items.map((i) => i.id), p1.truncated, p1.cursor, p1.limit], [newest.slice(0, 2), true, newest[1], 2]);
   const p2 = w.s.proposalsFor({ project: P, limit: 2, after: p1.cursor, viewer: V("carol") });
   if (!p2.ok || !("items" in p2)) assert.fail(JSON.stringify(p2).slice(0, 300));
@@ -241,7 +241,7 @@ test("R57 a page is at most limit (default 50, clamped 1 to 200), truncated by r
   /** @param {{project?: unknown, state?: unknown, after?: unknown, limit?: unknown, viewer?: unknown}} args */
   const pageOf = (args) => {
     const r = w.s.proposalsFor(args);
-    if (!r.ok || !("items" in r)) assert.fail(JSON.stringify(r).slice(0, 300));
+    if (!r.ok || !("limit" in r)) assert.fail(JSON.stringify(r).slice(0, 300));
     return r;
   };
   assert.equal(pageOf({ project: P, viewer: V("carol") }).limit, 50);
