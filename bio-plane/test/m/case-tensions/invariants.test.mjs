@@ -9,6 +9,11 @@ import { world, V, NOW, sha } from "./fixture.mjs";
 import * as MODULE from "../../../src/case-tensions/index.mjs";
 import { ATTRIBUTION_ACT_CHECKS, CASE_TENSIONS_TABLES, caseTensionsOf, caseTensionsOwns, rowOf } from "../../../src/case-tensions/index.mjs";
 import { unnamedSourceStatement } from "../../../src/case-grammar/index.mjs";
+/** @import { ContradictionServices, RecordOnRead, CandidateRead } from "../../../src/case-tensions/index.mjs" */
+/** @import { Shown } from "../../../src/contradiction/index.mjs" */
+
+/** A side as R29 shows it: its kind, its text and its source. @param {string} text @returns {Shown} */
+const side = (text) => ({ kind: "claim", text, source: { bundle: null, ref: null } });
 
 const F = "INQ-2026-0001", CASE = "CASE-2026-0001";
 const CAP = sha("the knocked bytes");
@@ -16,9 +21,16 @@ const CAP = sha("the knocked bytes");
 /* A world exercising every answer: a ratified case over F with a revision flag, ann's observation chosen at a level, a
    capture's choice, tensions read. */
 function busy() {
-  const ctr = { unresolvedRecordOn: ({ finding, sha: s, viewer }) => ({ ok: true, finding, sha: s, truncated: false,
-    candidates: [{ candidate: "c-1", a: { text: "a" }, b: { text: "b" }, state: "open", depth: 1 },
-                 ...(viewer === V("olive") ? [{ candidate: "c-2", unseen_other_side: true, side: { text: "s" }, state: "open" }] : [])] }) };
+  /** @type {ContradictionServices} */
+  const ctr = { unresolvedRecordOn: ({ finding, sha: s, viewer }) => {
+    /** @type {CandidateRead[]} */
+    const unseenByOlive = viewer === V("olive") ? [{ candidate: "c-2", unseen_other_side: true, side: side("s"), state: "open" }] : [];
+    /** @type {RecordOnRead & {ok: boolean, finding: string, sha: string}} */
+    const read = { ok: true, finding, sha: s, truncated: false,
+      candidates: [{ candidate: "c-1", a: side("a"), b: side("b"), state: "open" },
+                   ...unseenByOlive] };
+    return read;
+  } };
   const w = world({ contradiction: ctr });
   w.member("olive"); w.member("ann");
   const proj = w.project("PROJ-1", ["olive"]);
@@ -28,33 +40,44 @@ function busy() {
   w.actors.set(CAP, [V("ann")]);
   w.prepare(CASE, 1, { project: proj, roles: [{ target: F, version_sha: pin }], attributions: [{ observation: obs }],
                        sources: [{ capture: CAP, stated: unnamedSourceStatement({ capture: CAP, received: NOW }), basis: null }] });
+  const doc1 = w.pub.get(CASE, 1);
+  assert.ok(doc1, "the edition is held");
+  /** @type {unknown[]} */
   const outward = [
     w.op("attribute", { by: "ann" }, { caseId: CASE, edition: 1, observation: obs, level: "name", reason: "mine" }),
     w.op("attribute", { by: "ann" }, { caseId: CASE, edition: 1, capture: CAP, level: "cover", reason: "mine" }),
     w.op("attribute", {}, {}), w.op("attribute", { by: "olive" }, { level: "group" }),
     w.op("attribute", { by: "ann" }, { caseId: CASE, edition: 1, observation: obs, level: "x", reason: "r" }),
-    w.ct.attributionFacts(w.pub.get(CASE, 1)), w.ct.attributionStatements(CASE, 1, proj), w.ct.attributionInForce(CASE, 1, obs),
+    w.ct.attributionFacts(doc1), w.ct.attributionStatements(CASE, 1, proj), w.ct.attributionInForce(CASE, 1, obs),
     w.ct.caseRelation(F),
   ];
   w.sign(CASE, 1);
   outward.push(w.ct.caseRelation(F), w.ct.attributionStatedFor(obs));
   w.finding(F, "revised");
-  outward.push(w.op("caseflags", {}), w.ct.caseTensions({}), w.ct.caseTensions({ project: proj }),
+  const tensions = w.ct.caseTensions({});
+  outward.push(w.opFlags({}), tensions, w.ct.caseTensions({ project: proj }),
                w.ct.observationsNamingAuthor([obs, F]), world({ provider: false }).ct.caseTensions({}));
-  return { w, proj, obs, outward };
+  return { w, proj, obs, outward, tensions };
 }
 
+/** Every member of an answer, as JSON writes it. @param {object} v @returns {[string, unknown][]} */
+const membersOf = (v) => {
+  return Object.entries(/** @type {{readonly [member: string]: unknown}} an answer read member by member */ (v));
+};
+
 test("R8 no answer, document or row this module serves composes a case-level strength: no answer carries a strength or grade", () => {
-  const { w, outward } = busy();
+  const { w, outward, tensions } = busy();
   assert.equal(w.count("case_revision_flags"), 1, "the flag answer is exercised");
-  assert.ok(outward[outward.length - 4].cases[0].tensions.length, "the tensions answer is exercised");
+  assert.ok(tensions.cases[0]?.tensions.length, "the tensions answer is exercised");
+  /** @type {Set<string>} */
   const keys = new Set();
-  const walk = (v) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { keys.add(k); walk(x); } };
+  /** @param {unknown} v @returns {void} */
+  const walk = (v) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === "object") for (const [k, x] of membersOf(v)) { keys.add(k); walk(x); } };
   walk(outward);
   for (const k of ["strength", "grade", "case_strength", "strengths", "grades"]) assert.equal(keys.has(k), false, `no ${k}`);
   /* the rows it writes carry none either */
   for (const t of CASE_TENSIONS_TABLES)
-    for (const c of w.rows(`PRAGMA table_info(${t.name})`)) assert.equal(/strength|grade/.test(c.name), false, `${t.name}.${c.name}`);
+    for (const c of w.rows(`PRAGMA table_info(${t.name})`)) assert.equal(/strength|grade/.test(String(c.name)), false, `${t.name}.${c.name}`);
 });
 
 test("R9 this module's table holds exactly C-92.1–.9 and C-92.13, moved with their numbers, codes and translations unchanged, each raised by this module's act", () => {
@@ -72,7 +95,7 @@ test("R9 this module's table holds exactly C-92.1–.9 and C-92.13, moved with t
   assert.equal(digest, TRANSLATIONS_AT_COPY, "a translation changed: that is a row change, which moves CATALOG_VERSION");
   for (const { code, check, translation } of rows) {
     assert.ok(translation.length > 40, `${code} has its sentence`);
-    assert.match(ATTRIBUTION_ACT_CHECKS[code].where, /^src\/case-tensions\/index\.mjs attributeObservation > is-attribute-(act|author|edition)$/);
+    assert.match(String(new Map(Object.entries(ATTRIBUTION_ACT_CHECKS)).get(code)?.where), /^src\/case-tensions\/index\.mjs attributeObservation > is-attribute-(act|author|edition)$/);
     assert.deepEqual(rowOf(code), { code, check, translation });
   }
   assert.throws(() => rowOf("SOURCE_CONSENT_WITHDRAWN"), /no row with a canned translation/, "publication's C-122 rows stay there");
@@ -92,7 +115,8 @@ test("R10 the case flags and the attribution choices are declared to record-core
     ["capture_attributions", [], "clear", "none", "admin-only", "group", "stored", false]]);
   for (const t of ["case_revision_flags", "observation_attributions", "capture_attributions"]) {
     assert.equal(caseTensionsOwns(t), true);
-    assert.equal(w.record.declarePurge(`probe-${t}`, [t]).reason, "TABLE_DECLARED", `${t} is held under this module's name`);
+    const probe = w.record.declarePurge(`probe-${t}`, [t]);
+    assert.equal("reason" in probe ? probe.reason : undefined, "TABLE_DECLARED", `${t} is held under this module's name`);
   }
   assert.equal(caseTensionsOwns({ name: "case_documents" }), false, "publication's");
   /* another bundle's purge touches nothing here */

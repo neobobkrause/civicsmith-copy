@@ -11,28 +11,91 @@ import { withRecordIds } from "../src/holdings.mjs";
 import { documentHoldings } from "../../agent-harness/src/subsession.mjs";
 import { MEMBER, withAccount } from "./account.mjs";
 import { versionChainNoSuchVersion } from "../../bio-plane/test/m/provenance/fixtures.mjs";
+/** @import { Json, JsonObject } from '../../agent-harness/src/harness.mjs' */
+/** @import { ResolvedCitation, VersionChain } from '../../agent-harness/src/subsession.mjs' */
+/** @import { Refused } from '../src/kinds.mjs' */
+/** @import { PlaneInit } from './shell.mjs' */
+
+/**
+ * @typedef {{bundle_id?: Json | undefined, capture_sha: Json}} ChainVersion one version of a chain as the plane answers
+ *   it (`provenance` R17): its record id and, beside it, its capture
+ */
+/**
+ * @typedef {{[key: string]: Json | undefined, log?: Json[], bound?: Json, name?: Json}} PlaneCallBody a body the
+ *   module posts to the stub plane, as this suite reads it
+ */
+/** @typedef {{op: string, body: PlaneCallBody | null}} PlaneCallSeen one call the stub plane saw */
+/**
+ * @typedef {Object} ModelBlock one block of a message's content, as this suite reads it
+ * @property {string} type
+ * @property {Json} [tool_use_id]
+ * @property {string} [text]
+ * @property {Array<{text?: string}>} [content]
+ */
+/** @typedef {{role: string, content: string | ModelBlock[]}} ModelMessage one message of a model request */
+/** @typedef {{tools?: Array<{name: string}>, messages: ModelMessage[]}} ModelRequest a request the model API is sent */
+/**
+ * @typedef {Object} HeldOut one held document of the answer's holdings
+ * @property {Json} [address_norm]
+ * @property {Json} [record_id]
+ * @property {Json} [capture_sha]
+ */
+/**
+ * @typedef {Object} HoldingsOut the answer's holdings, as this suite reads them
+ * @property {Json} [documents]
+ * @property {Json} [undetermined]
+ * @property {HeldOut[]} [by_document]
+ * @property {Json[]} [unchained_items]
+ */
+/**
+ * @typedef {Object} RunOut the test shell's answer to `POST /run`, as this suite reads it
+ * @property {Json} [ok]
+ * @property {HoldingsOut | null} [holdings]
+ * @property {Refused[]} [refusals]
+ */
+/** @typedef {{holdings: HoldingsOut | null}} ComposeFacts the facts compose is handed, as this suite reads them */
+
+/** The value, there; reading a member of none throws, as reading it off the value did.
+ *  @template T @param {T | undefined} x @returns {T} */
+const there = (x) => {
+  if (x === undefined) throw new TypeError("Cannot read properties of undefined");
+  return x;
+};
 
 const chainRefusal = await versionChainNoSuchVersion();
 
 let pass = 0, fail = 0;
+/** @param {string} label @param {unknown} got @param {unknown} want */
 const t = (label, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `\n         want ${JSON.stringify(want)}\n         got  ${JSON.stringify(got)}`}`);
   ok ? pass++ : fail++;
 };
-const section = (s) => console.log(`\n--- ${s} ---`);
+const section = (/** @type {string} */ s) => console.log(`\n--- ${s} ---`);
 
 const AIK = "aik-" + "d".repeat(64);
-const SHA = (c) => c.repeat(64);
+const SHA = (/** @type {string} */ c) => c.repeat(64);
 
 /* ================================================================
  * PART A · THE HELPER, PURE: the id a leg names, read off the chains the plane answered
  * ================================================================ */
 section("R20 A · withRecordIds, pure");
 {
-  const chain = { address_norm: "notice.example/n", total: 3, truncated: false, versions: [
-    { bundle_id: "NB1", capture_sha: SHA("1") }, { bundle_id: "NB2", capture_sha: SHA("2") }, { bundle_id: "NB3", capture_sha: SHA("3") }] };
-  const one = { address_norm: "other.example/o", total: 1, truncated: false, versions: [{ bundle_id: "OB1", capture_sha: SHA("4") }] };
+  /* Each version is held in a const of the suite's own `ChainVersion`, its capture beside its record id
+     (`agent-harness`' `VersionChain` states a version as its `bundle_id` alone). */
+  /** @type {ChainVersion} */
+  const nb1 = { bundle_id: "NB1", capture_sha: SHA("1") };
+  /** @type {ChainVersion} */
+  const nb2 = { bundle_id: "NB2", capture_sha: SHA("2") };
+  /** @type {ChainVersion} */
+  const nb3 = { bundle_id: "NB3", capture_sha: SHA("3") };
+  /** @type {ChainVersion} */
+  const ob1 = { bundle_id: "OB1", capture_sha: SHA("4") };
+  /** @type {VersionChain} */
+  const chain = { address_norm: "notice.example/n", total: 3, truncated: false, versions: [nb1, nb2, nb3] };
+  /** @type {VersionChain} */
+  const one = { address_norm: "other.example/o", total: 1, truncated: false, versions: [ob1] };
+  /** @type {Array<ResolvedCitation | null>} */
   const resolved = [
     { citation: "NB2", bundle: "NB2", address: "https://notice.example/n", chain },
     { citation: "https://other.example/o", bundle: null, address: "https://other.example/o", chain: one },
@@ -45,9 +108,9 @@ section("R20 A · withRecordIds, pure");
   const h = withRecordIds(before, resolved);
   const byAddr = Object.fromEntries(h.by_document.map((d) => [d.address_norm, d]));
   t("R20 A1: a document cited by a version carries THAT version's record id and capture",
-    [byAddr["notice.example/n"].record_id, byAddr["notice.example/n"].capture_sha], ["NB2", SHA("2")]);
+    [there(byAddr["notice.example/n"]).record_id, there(byAddr["notice.example/n"]).capture_sha], ["NB2", SHA("2")]);
   t("R20 A2: a document cited by its address carries the newest version the plane listed",
-    [byAddr["other.example/o"].record_id, byAddr["other.example/o"].capture_sha], ["OB1", SHA("4")]);
+    [there(byAddr["other.example/o"]).record_id, there(byAddr["other.example/o"]).capture_sha], ["OB1", SHA("4")]);
   t("R20 A3: the address_norm, the counts and the UNDETERMINED item are as documentHoldings made them",
     [h.documents, h.citations, h.unchained, h.undetermined, h.undetermined_items, h.by_document.map((d) => d.address_norm)],
     [2, 5, 2, 1, before.undetermined_items, ["notice.example/n", "other.example/o"]]);
@@ -55,13 +118,17 @@ section("R20 A · withRecordIds, pure");
     h.unchained_items.map((u) => [u.citation, u.record_id]), [["LOOSE", "LOOSE"], ["https://bare.example/", null]]);
   t("R20 A5: CONTROL — a refused read is UNDETERMINED and is given no record id, in no document and no item",
     [h.by_document.some((d) => d.record_id === "GONE"), h.unchained_items.some((u) => u.citation === "GONE"),
-     h.undetermined_items[0].citation], [false, false, "GONE"]);
+     there(h.undetermined_items[0]).citation], [false, false, "GONE"]);
   t("R20 A6: the input is not changed", JSON.stringify(before), frozen);
+  /** @type {ChainVersion} */
+  const noIdHeld = { capture_sha: SHA("5") };
+  /** @type {ChainVersion} */
+  const noIdRead = { capture_sha: SHA("5") };
   t("R20 A7: CONTROL — a document whose chain answered no bundle id has a null id, never an invented one",
-    withRecordIds(documentHoldings([{ citation: "https://n.example/", bundle: null, address: "https://n.example/",
-      chain: { address_norm: "n.example/", total: 1, versions: [{ capture_sha: SHA("5") }] } }]),
+    there(withRecordIds(documentHoldings([{ citation: "https://n.example/", bundle: null, address: "https://n.example/",
+      chain: { address_norm: "n.example/", total: 1, versions: [noIdHeld] } }]),
       [{ citation: "https://n.example/", bundle: null, address: "https://n.example/",
-         chain: { address_norm: "n.example/", total: 1, versions: [{ capture_sha: SHA("5") }] } }]).by_document[0].record_id, null);
+         chain: { address_norm: "n.example/", total: 1, versions: [noIdRead] } }]).by_document[0]).record_id, null);
 }
 
 /* ================================================================
@@ -69,21 +136,34 @@ section("R20 A · withRecordIds, pure");
  * ================================================================ */
 const DOC = { bundle: "BND-NOTICE-1", sha: SHA("a"), address: "https://notice.example/agenda" };
 
+/** @type {JsonObject[]} */
+const WIDE = [{ bound: "fetches", allowed: 50 }, { bound: "subsessions", allowed: 50 }, { bound: "wallclock", allowed: 500000 },
+              { bound: "runtime", allowed: 5000 }];
+
+/** @param {{refuseChain?: boolean}} [opts] */
 function plane({ refuseChain = false } = {}) {
+  /** @type {PlaneCallSeen[]} */
   const calls = [];
-  const ok = (result) => Response.json({ ok: true, result, store: "scratch", tokenClass: "ai", version: "t49r90" });
+  const ok = (/** @type {Json} */ result) => Response.json({ ok: true, result, store: "scratch", tokenClass: "ai", version: "t49r90" });
+  /** @param {string} url @param {PlaneInit} init @returns {Promise<Response>} */
   const handle = async (url, init) => {
     const u = new URL(url);
     const op = u.searchParams.get("op") || "";
-    let body = null; try { body = JSON.parse(init?.body ?? "null"); } catch { body = null; }
+    /** @type {PlaneCallBody | null} */
+    let body = null; try { body = /** @type {PlaneCallBody | null} */ (JSON.parse(init?.body ?? "null")); } catch { body = null; }
     calls.push({ op, body });
     switch (op) {
       case "whoami": return ok({ tokenClass: "ai", session: false, member: null });
       case "airun": return ok({ run: "run-r90", found: true, session: { id: "run-r90", mode: "check", status: "running", plan: null,
         context: { type: "inquiry", id: "INQ-90" }, max_passes: 1,
         principal: { plane: "member:ruth", claude: MEMBER, ref: MEMBER, skill: "pack@t49r90" }, state: {},
-        budget: [{ bound: "fetches", allowed: 50 }, { bound: "subsessions", allowed: 50 }, { bound: "wallclock", allowed: 500000 },
-                 { bound: "runtime", allowed: 5000 }].map((b) => ({ ...b, consumed: 0, unit: null })) } });
+        budget: WIDE.map(/** @returns {Json} */ (b) => {
+          /** @type {JsonObject} */
+          const entry = { ...b };
+          entry.consumed = 0;
+          entry.unit = null;
+          return entry;
+        }) } });
       case "airunlog": return ok({ run: "run-r90", found: true, entries: [], limit: 200, truncated: false });
       case "airunspawn": return ok({ found: true, half: "search", payload: { run: "run-r90", context: { type: "inquiry", id: "INQ-90" },
         mode: "check", skill: "pack@t49r90", standard_pair: null } });
@@ -94,7 +174,7 @@ function plane({ refuseChain = false } = {}) {
       case "search": return ok({ hits: [{ bundle_id: DOC.bundle, source_locator: DOC.address }] });
       case "versionchain":
         return refuseChain
-          ? Response.json({ ...chainRefusal, code: chainRefusal.reason }, { status: 403 })
+          ? Response.json({ ...chainRefusal, code: "reason" in chainRefusal ? chainRefusal.reason : undefined }, { status: 403 })
           : ok({ address_norm: "notice.example/agenda", total: 1, truncated: false,
                  versions: [{ capture_sha: DOC.sha, bundle_id: DOC.bundle, first_retrieved: "2026-10-01" }] });
       case "airuntick": return ok({ ticked: true, appended: (body?.log || []).length, refused: [], status: "running" });
@@ -109,12 +189,15 @@ function plane({ refuseChain = false } = {}) {
 
 /* The model API as it answers: a sub-session of the document level cites the held bundle; the others report an
    absence; the parent answers each judge tool with an empty judgement. Every request is kept. */
+/** @param {ModelRequest[]} requests @returns {(url: unknown, init: {body: string}) => Promise<Response>} */
 function scriptedModel(requests) {
   return async (url, init) => {
-    const body = JSON.parse(init.body);
+    /** @type {ModelRequest} */
+    const body = /** @type {ModelRequest} */ (JSON.parse(init.body));
     requests.push(body);
     const names = (body.tools || []).map((x) => x.name);
     const text = JSON.stringify(body.messages);
+    /** @type {JsonObject[]} */
     let content;
     if (names.includes("report")) {
       const last = body.messages[body.messages.length - 1];
@@ -136,8 +219,10 @@ function scriptedModel(requests) {
   };
 }
 
+/** @param {{refuseChain?: boolean}} opts */
 async function drive(opts) {
   const p = plane(opts);
+  /** @type {ModelRequest[]} */
   const requests = [];
   const saved = globalThis.fetch;
   globalThis.fetch = scriptedModel(requests);
@@ -146,11 +231,14 @@ async function drive(opts) {
       run_id: "run-r90", store: "scratch", credential: AIK,
       account: { kind: "apikey", level: "member", secret: "sk-ant-r90-fixture-never-echoed", member: MEMBER } })) }),
       { VERSION: "t49r90", PLANE: p.binding });
-    return { status: res.status, out: await res.json(), calls: p.calls, requests };
+    /** @type {RunOut} */
+    const out = /** @type {RunOut} */ (await res.json());
+    return { status: res.status, out, calls: p.calls, requests };
   } finally { globalThis.fetch = saved; }
 }
 
 /* The facts a model is handed at `compose`: the `read_facts` result in the conversation that judged compose. */
+/** @param {ModelRequest[]} requests @returns {ComposeFacts | null} */
 function composeFacts(requests) {
   for (const r of requests) {
     const msgs = r.messages || [];
@@ -159,7 +247,7 @@ function composeFacts(requests) {
     for (const m of msgs) for (const b of Array.isArray(m.content) ? m.content : []) {
       if (b.type !== "tool_result" || !String(b.tool_use_id).startsWith("facts_")) continue;
       const txt = (b.content || []).map((c) => c.text).join("");
-      try { const f = JSON.parse(txt); if (f && "holdings" in f) return f; } catch { /* not facts */ }
+      try { const f = /** @type {ComposeFacts | null} */ (JSON.parse(txt)); if (f && "holdings" in f) return f; } catch { /* not facts */ }
     }
   }
   return null;

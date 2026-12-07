@@ -6,6 +6,8 @@
  * in `publication` (K23): the flags and the observation attributions by their bundle, the capture attributions by the
  * whole-store purge only (R10). */
 
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+
 export const CASE_TENSIONS_SCHEMA = `
 -- CASE-4 / DEC-72: THE REVISION FLAG. A CASE EDITION FROZE A MEMBER AT A HASH,
 -- AND THAT MEMBER HAS SINCE MINTED A NEW VERSION.
@@ -106,7 +108,8 @@ CREATE TABLE IF NOT EXISTS capture_attributions (
 );
 `;
 
-const CLASSES = Object.freeze({ purge: "clear", expunge: "none", export: "admin-only", derive: "stored", version_chain: false });
+/** R10: the classes every table here is declared at. @type {{purge: string, expunge: string, export: string, derive: string, version_chain: boolean}} */
+const CLASSES = { purge: "clear", expunge: "none", export: "admin-only", derive: "stored", version_chain: false };
 
 /** R10 (K23): the three tables, declared to record-core at the classes `publication`'s `declarePurge` gave them: the
  *  flags and the observation attributions keyed by `bundle_id` (cleared with their bundle and by the whole store), the
@@ -121,7 +124,8 @@ export const CASE_TENSIONS_TABLES = Object.freeze([
    back-filled: no act asked for one, and none may come out of a migration. */
 const ADDITIVE_COLUMNS = [["observation_attributions", "reason", "TEXT"]];
 
-/** Creates the tables, then adds a column an earlier shape lacks; idempotent, every boot. */
+/** Creates the tables, then adds a column an earlier shape lacks; idempotent, every boot.
+ *  @param {SqlHandle} sql the storage's SQL @returns {void} */
 export function migrateCaseTensions(sql) {
   const bare = CASE_TENSIONS_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);

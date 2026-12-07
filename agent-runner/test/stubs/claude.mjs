@@ -7,10 +7,16 @@ import { appendFileSync } from 'node:fs';
 import { TOKEN, GOOD_CODE, LONG_CODE, ADDRESS } from './claude-values.mjs';
 
 const [mode, log, ...args] = process.argv.slice(2);
+if (log === undefined) throw new Error('stub: no log file named');
 appendFileSync(log, JSON.stringify({ mode, args, env: Object.keys(process.env).sort(), tty: process.stdin.isTTY === true,
   columns: process.stdout.columns ?? null }) + '\n');
+/** @param {string} s */
 const out = (s) => process.stdout.write(s);
 // One line of words, each placed at its column as the binary's renderer does (ESC[nG), then CR LF.
+/**
+ * @param {string} text
+ * @param {number} [indent]
+ */
 const line = (text, indent = 1) => {
   let col = indent + 1;
   out(text.split(' ').map((w, i) => { const at = `\x1b[${col}G${w}`; col += w.length + 1; return i === 0 && indent === 0 ? w : at; }).join('') + '\r\n');
@@ -33,7 +39,7 @@ else {
   out('\x1b[>0q\x1b[?u\x1b[c');
   if (process.stdin.isTTY) process.stdin.setRawMode(true);
   let typed = '';
-  process.stdin.on('data', (d) => {
+  process.stdin.on('data', /** @param {Buffer} d a chunk of raw input */ (d) => {
     // A long chunk arriving at once is a paste, as Claude Code 2.1.289's terminal UI takes it: its CR is not Enter (K3450).
     const pasted = d.length > 100;
     for (const ch of d.toString('utf8')) {

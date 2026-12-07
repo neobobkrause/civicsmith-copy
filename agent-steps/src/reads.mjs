@@ -13,6 +13,8 @@
  * not bytes (a `bytes: 1234` length is a number, kept). Pure: no network, no state. */
 
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
+/** @import { Json, JsonObject } from '../../agent-harness/src/harness.mjs' */
+/** @import { Dropped } from './kinds.mjs' */
 
 const DATA_URL = /^\s*data:[^,]{0,200};base64,/i;
 /* Controls other than tab, newline and carriage return: a string carrying them is a binary string, not text. */
@@ -24,6 +26,7 @@ const BASE64_MIN = 256;
 const BYTE_ARRAY_MIN = 64;
 
 /** What a string holds, when it holds bytes: `"a data URL"`, `"a binary string"`, `"base64"`; else null. */
+/** @param {Json | undefined} s @returns {string | null} */
 export function bytesIn(s) {
   if (typeof s !== "string") return null;
   if (DATA_URL.test(s)) return "a data URL";
@@ -33,13 +36,17 @@ export function bytesIn(s) {
   return null;
 }
 
+/** @param {Json | undefined} v @returns {boolean} */
 const isByteArray = (v) => Array.isArray(v) && v.length >= BYTE_ARRAY_MIN
-  && v.every((n) => Number.isInteger(n) && n >= 0 && n <= 255);
+  && v.every((n) => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 255);
 
 /** R63 — `{content, dropped}`: the answer with every field holding bytes removed (an array element so held is removed
  *  from its list), and `dropped` naming each, `{path, held}`. The input is never changed. */
+/** @param {Json | undefined} answer @returns {{content: Json, dropped: Dropped[]}} */
 export function textOnly(answer) {
+  /** @type {Dropped[]} */
   const dropped = [];
+  /** @param {Json | undefined} v @param {string} path @returns {Json | undefined} */
   const walk = (v, path) => {
     if (typeof v === "string") {
       const held = bytesIn(v);
@@ -48,11 +55,13 @@ export function textOnly(answer) {
     }
     if (isByteArray(v)) { dropped.push({ path: path || "(the answer)", held: "a byte array" }); return undefined; }
     if (Array.isArray(v)) {
+      /** @type {Json[]} */
       const out = [];
       v.forEach((x, i) => { const w = walk(x, `${path}[${i}]`); if (w !== undefined) out.push(w); });
       return out;
     }
     if (v && typeof v === "object") {
+      /** @type {JsonObject} */
       const out = {};
       for (const [k, x] of Object.entries(v)) {
         const w = walk(x, path ? `${path}.${k}` : k);
@@ -67,6 +76,7 @@ export function textOnly(answer) {
 }
 
 /** The sentence a read's drops are named by, in a trace or a tool's result; null when nothing was dropped. */
+/** @param {Dropped[] | null | undefined} dropped @returns {string | null} */
 export function droppedNote(dropped) {
   if (!dropped || !dropped.length) return null;
   const listed = dropped.slice(0, 10).map((d) => `${d.path} (${d.held})`).join(", ");
@@ -75,6 +85,7 @@ export function droppedNote(dropped) {
 
 /** A read tool's result for the model (R61, R63): the answer, text only; when something was dropped, the answer and
  *  the drop told beside it as a fact. */
+/** @param {Json | undefined} answer @returns {{content: Json, dropped: Dropped[]}} */
 export function toolContent(answer) {
   const { content, dropped } = textOnly(answer);
   return { content: dropped.length ? { answer: content, bytes_dropped: droppedNote(dropped) } : content, dropped };

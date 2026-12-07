@@ -12,6 +12,12 @@ import { pdf } from "../doc-clean/fixtures.mjs";
 import { CaseCarriage, COPY_CLEANED_LABEL, OBSCURED_LABEL, COPY_CHANGED_SINCE, MARKS_LAPSED_MAX }
   from "../../../src/case-carriage/index.mjs";
 import { sourceStatement, unnamedSourceStatement, sourceRowsStanding } from "../../../src/case-grammar/index.mjs";
+/** @import { CarriageRefusal, MarkAnswer, WithdrawAnswer, SourcesAnswer } from "../../../src/case-carriage/index.mjs" */
+/** @import { PageArgs, FlagHistoryArgs } from "../../../src/accepted-work/index.mjs" */
+/** @import { ImporterState } from "./fixture.mjs" */
+
+/** A test world. @typedef {ReturnType<typeof world>} World */
+/** A `sources` read as the tests stand it in: what it answers, null among it. @typedef {(args?: unknown) => SourcesAnswer | null} SourcesRead */
 
 /* `since` spellings that are not record-core's instant (its R47), each answering fail closed */
 const NOT_INSTANTS = [undefined, null, "", "  ", 42, Date.parse(NOW), "2026-09-28", "2026-09-28T01:30:00+00:00",
@@ -23,18 +29,23 @@ const IMP = "a".repeat(64);
 const REF = `imported:${IMP}/INQ-2026-0042-their-finding`;
 const REF2 = `imported:${"c".repeat(64)}/INQ-2026-0043-another`;
 const F = "INQ-2026-0001";
+/** A row of the `accepted_work:` block. @param {object} [over] */
 const awRow = (over = {}) => ({ member: F, leg_of: F, ref: REF, group: "other-group", case: "CASE-2026-0042", edition: 2,
   finding: "INQ-2026-0042-their-finding", manifest_sha: "b".repeat(64),
   pair: { capture: { state: "graded", grade: "B" }, connection: { state: "graded", grade: "C" } }, result: "recreated", gaps: [],
   accepted_by: V("olive"), accepted_at: NOW, reason: "we checked it", ...over });
+/** A row of the flags block. @param {string} flag @param {object} [over] */
 const flagRow = (flag, over = {}) => ({ ref: REF, edition: 2, flag, issue: "a date is wrong", flagged_at: NOW, words: "noted",
   acknowledged_by: V("olive"), acknowledged_at: NOW, ...over });
+/** accepted-work R2's answer for the row asked. @param {{ref: unknown, edition: unknown}} a @param {unknown} [edition] */
 const accepted = (a, edition = a.edition) => ({ ref: a.ref, import: IMP, group: "other-group", case: "CASE-2026-0042", edition,
   finding: "INQ-2026-0042-their-finding", manifest_sha: "b".repeat(64), result: "recreated", pair: { capture: "B" },
   acceptance: { by: V("olive"), at: NOW, reason: "we checked it", checked: "all of it", gaps: null } });
 const noFlags = () => ({ flags: [], complete: true });
 /* case-import's withdrawal record (accepted-work R1): one withdrawal of the acceptances of `refs` at `edition` */
+/** @param {number} n @param {string} at @param {{refs?: string[], edition?: number}} [options] */
 const withdrawal = (n, at, { refs = [REF], edition = 2 } = {}) => ({ withdrawal: `WITHDRAWAL-${n}`, import: IMP, edition, refs, at });
+/** @param {unknown[]} list */
 const history = (list) => () => ({ withdrawals: list, cursor: null });
 const SINCE = "2026-09-28T01:30:00.000Z";
 
@@ -64,6 +75,7 @@ test("R19 acceptedWorkLapsedSince: an acceptance withdrawn after `since` and acc
 });
 
 test("R19 with nothing withdrawn since `since`, acceptedWorkLapsedSince answers exactly what R4 answers at the read: null, withdrawn rows, undisclosed flags open now, at most 200", () => {
+  /** @type {[string, ImporterState][]} */
   const setups = [
     ["every row stands", { finding: (a) => accepted(a), openFlags: noFlags }],
     ["one acceptance gone now", { finding: (a) => (a.ref === REF2 ? null : accepted(a)), openFlags: noFlags }],
@@ -77,7 +89,7 @@ test("R19 with nothing withdrawn since `since`, acceptedWorkLapsedSince answers 
     const fm = caseFm({ acceptedWork: [awRow(), awRow({ ref: REF2 }), awRow({ edition: 3 })], acceptedWorkFlags: [flagRow("FLAG-1")] });
     const now = w.cc.acceptedWorkLapsed(fm, "olive");
     assert.deepEqual(w.cc.acceptedWorkLapsedSince(fm, "olive", SINCE), now, label);
-    if (label === "205 open flags") assert.equal(now.undisclosed.length, 200);
+    if (label === "205 open flags") assert.equal(now?.undisclosed.length, 200);
   }
   /* withdrawn since and open now together: one row each way, in the block's order */
   const w = world();
@@ -89,6 +101,7 @@ test("R19 with nothing withdrawn since `since`, acceptedWorkLapsedSince answers 
 
 test("R19 the withdrawal history is read whole, page by page through its cursor; a withdrawal on a later page answers the row", () => {
   const w = world();
+  /** @type {{[after: string]: unknown}} */
   const pages = { null: { withdrawals: [withdrawal(1, "2026-09-28T01:00:00.000Z")], cursor: "WITHDRAWAL-1" },
                   "WITHDRAWAL-1": { withdrawals: [withdrawal(2, "2026-09-28T02:00:00.000Z")], cursor: null } };
   const calls = w.importer({ finding: (a) => accepted(a), openFlags: noFlags, withdrawals: (a) => pages[String(a.after)] });
@@ -101,6 +114,7 @@ test("R19 the withdrawal history is read whole, page by page through its cursor;
 test("R19 fail closed: a withdrawal history that cannot be read whole, or a `since` that is not record-core's instant, answers every row of the block withdrawn; a block stating no row answers null, asking nothing", () => {
   const fm = caseFm({ acceptedWork: [awRow(), awRow({ ref: REF2 }), awRow()] });
   const all = { withdrawn: [{ ref: REF, edition: 2 }, { ref: REF2, edition: 2 }], undisclosed: [] };
+  /** @type {[string, (a: PageArgs) => unknown][]} */
   const histories = [
     ["throws", () => { throw new Error("down"); }],
     ["answers later (a promise: unreadable)", async () => ({ withdrawals: [], cursor: null })],
@@ -138,6 +152,7 @@ test("R19 fail closed: a withdrawal history that cannot be read whole, or a `sin
 });
 
 /* accepted-work R9's history entry: a flag on REF's edition 2, opened at `opened`, cleared at `cleared` (null: open) */
+/** @param {string} flag @param {string} opened @param {string | null} cleared @param {string} [issue] */
 const flagHist = (flag, opened, cleared, issue = "a date is wrong") => ({ flag, finding: "INQ-2026-0042-their-finding", issue,
                                                                          opened_at: opened, cleared_at: cleared });
 
@@ -168,6 +183,7 @@ test("R19 (T47; N947) a flag opened after `since` and cleared before the read an
 
 test("R19 (T47; N947) fail closed: a flags' history answering absent (none registered), unreadable, not an object, complete not true or flags not a list answers that (ref, edition) withdrawn, its flags not named; every other row is judged as before", () => {
   const fm = caseFm({ acceptedWork: [awRow(), awRow({ ref: REF2 })] });
+  /** @type {[string, ((a: FlagHistoryArgs) => unknown) | null][]} */
   const histories = [
     ["none registered (absent)", null],
     ["unreadable", () => ({ unreadable: true })],
@@ -180,7 +196,7 @@ test("R19 (T47; N947) fail closed: a flags' history answering absent (none regis
   ];
   for (const [label, h] of histories) {
     const w = world();
-    const fh = h === null ? null : (a) => (a.ref === REF ? h(a) : { flags: [], complete: true });
+    const fh = h === null ? null : (/** @type {FlagHistoryArgs} */ a) => (a.ref === REF ? h(a) : { flags: [], complete: true });
     w.importer({ finding: (a) => accepted(a), openFlags: (a) => ({ flags: a.ref === REF ? [{ flag: "FLAG-1", issue: "a" }] : [], complete: true }),
                  flagHistory: fh });
     const expected = h === null ? { withdrawn: [{ ref: REF, edition: 2 }, { ref: REF2, edition: 2 }], undisclosed: [] }
@@ -198,12 +214,24 @@ test("R19 (T47; N947) fail closed: a flags' history answering absent (none regis
 
 const PHOTO = "INFO-2026-0020-photo";
 const OLIVE = V("olive");
+/** A `materials:` row of a document. @param {string} ref @param {unknown} s @param {object} [over] */
 const docRow = (ref, s, over = {}) => ({ ref, kind: "document", sha: s, text_sha: null, origin: null, archived_copy: null,
                                          included: true, rests_under: "load_bearing", ...over });
+/** @param {string} ref @param {unknown} s @param {unknown} copy */
 const obscuredRow = (ref, s, copy) => docRow(ref, s, { included: false, obscured: { copy, label: OBSCURED_LABEL } });
+/** @param {string} ref @param {unknown} s @param {unknown} copy */
 const copyRow = (ref, s, copy) => docRow(ref, s, { included: false, obscured: { copy, label: COPY_CLEANED_LABEL } });
+/** @param {number[]} rect @param {string} [kind] */
 const area = (rect, kind = "person") => ({ rect, kind });
+/** @param {string} ref @param {unknown} s @param {string} [kind] */
 const changed = (ref, s, kind = "photo") => ({ ref, sha: s, kind, why: COPY_CHANGED_SINCE });
+
+/** The digest of an act's copy, read as the tests read it: a refusal, or an answer with no copy, throws as reading it did.
+ *  @param {MarkAnswer | WithdrawAnswer | CarriageRefusal} r @returns {string} */
+const copySha = (r) => {
+  if (!r.ok || !r.copy) throw new TypeError("Cannot read properties of the answer's copy");
+  return r.copy.sha256;
+};
 
 async function photoScene() {
   const w = world();
@@ -211,7 +239,7 @@ async function photoScene() {
   const p = w.photo(PHOTO, makePng(20, 20));
   const r = await w.cc.obscureMark({ captureSha: p, areas: [area([1, 1, 6, 6])], by: OLIVE });
   assert.equal(r.ok, true, JSON.stringify(r));
-  return { w, p, copy: r.copy.sha256 };
+  return { w, p, copy: copySha(r) };
 }
 
 test("R20 marksLapsedSince: a mark added after `since` and withdrawn before the read answers the row (the copy changed since), though the stated copy is derived again and R13 reads it standing; its control (nothing since, or an act whose copy is the stated one) answers none; writes nothing", async () => {
@@ -220,10 +248,10 @@ test("R20 marksLapsedSince: a mark added after `since` and withdrawn before the 
   assert.deepEqual(w.cc.marksLapsedSince(fm, SINCE), [], "nothing since");
   w.clock.now = "2026-09-28T02:00:00Z";
   const added = await w.cc.obscureMark({ captureSha: p, areas: [area([10, 10, 14, 14], "plate")], by: OLIVE });
-  assert.notEqual(added.copy.sha256, copy);
+  assert.notEqual(copySha(added), copy);
   w.clock.now = "2026-09-28T02:30:00Z";
   const back = await w.cc.obscureMarkWithdraw({ captureSha: p, mark: added.mark, reason: "the plate is the group's own", by: OLIVE });
-  assert.equal(back.copy.sha256, copy, "derived again at the stated digest");
+  assert.equal(copySha(back), copy, "derived again at the stated digest");
   const before = w.snapshot();
   assert.deepEqual(w.cc.marksLapsed(fm), [], "R13 at the read: it stands");
   assert.deepEqual(w.cc.marksLapsedSince(fm, SINCE), [changed(PHOTO, p)]);
@@ -233,7 +261,7 @@ test("R20 marksLapsedSince: a mark added after `since` and withdrawn before the 
   assert.deepEqual(w.cc.marksLapsedSince(fm, "2026-09-28T02:45:00Z"), []);
   w.clock.now = "2026-09-28T03:00:00Z";
   const same = await w.cc.obscureMark({ captureSha: p, areas: [], by: OLIVE });
-  assert.equal(same.copy.sha256, copy);
+  assert.equal(copySha(same), copy);
   assert.deepEqual(w.cc.marksLapsedSince(fm, "2026-09-28T02:45:00Z"), [], "the copy after the act is the one stated");
   /* a withdrawal after since that leaves no mark standing leaves no copy: other than the stated one */
   const g = await photoScene();
@@ -260,7 +288,7 @@ test("R20 a member document's copy other than the stated one after `since` answe
   const fm = caseFm({ materials: [copyRow("K", s, copy)] });
   assert.deepEqual(w.cc.marksLapsedSince(fm, SINCE), [], "nothing since");
   /* two later outcomes, as copyBatch records them (append-only, R12): another copy, then the stated one again */
-  const record = (sha256, at) => w.st.sql.exec(`INSERT INTO document_copies (capture, state, sha256, bytes, at) VALUES (?, 'copy', ?, 1, ?)`, s, sha256, at);
+  const record = (/** @type {string | null} */ sha256, /** @type {string} */ at) => w.st.sql.exec(`INSERT INTO document_copies (capture, state, sha256, bytes, at) VALUES (?, 'copy', ?, 1, ?)`, s, sha256, at);
   record(sha("another copy"), "2026-09-28T02:00:00Z");
   record(copy, "2026-09-28T02:30:00Z");
   assert.deepEqual(w.cc.marksLapsed(fm), [], "R13 at the read: it stands");
@@ -293,18 +321,30 @@ test("R20 fail closed: a `since` that is not record-core's instant answers every
   for (const since of NOT_INSTANTS) {
     const r = w.cc.marksLapsedSince(fm, since);
     assert.deepEqual(r.map((x) => [x.ref, x.sha, x.kind]), [[PHOTO, p, "photo"]], String(since));
-    assert.match(r[0].why, /cannot be read/);
+    assert.match(r[0]?.why ?? "", /cannot be read/);
   }
   assert.deepEqual(w.cc.marksLapsedSince(fm, SINCE), [], "control: an instant, nothing since");
   w.st.sql.exec(`DROP TABLE photo_mark_withdrawals`);
   const r = w.cc.marksLapsedSince(fm, SINCE);
   assert.deepEqual(r.map((x) => [x.ref, x.kind]), [[PHOTO, "photo"]]);
-  assert.match(r[0].why, /could not be read/);
+  assert.match(r[0]?.why ?? "", /could not be read/);
 });
 
 /* ---------------------------------------------------------------- R21 */
 
 const CAP = sha("the knocked bytes");
+
+/** A member of the arguments the module hands its `sources` stand-in, an object it builds itself; none of any other value.
+ *  @param {unknown} a @param {"at" | "after" | "source" | "since"} k @returns {unknown} */
+const arg = (a, k) => {
+  if (a === null || typeof a !== "object") return undefined;
+  switch (k) {
+    case "at": return "at" in a ? a.at : undefined;
+    case "after": return "after" in a ? a.after : undefined;
+    case "source": return "source" in a ? a.source : undefined;
+    case "since": return "since" in a ? a.since : undefined;
+  }
+};
 
 function sourcesWorld() {
   const w = world();
@@ -312,6 +352,7 @@ function sourcesWorld() {
   const source = w.knock(CAP, { pseudonym: "heron" });
   return { w, source };
 }
+/** @param {World} w @param {unknown} source @param {{attribute?: string, value?: string}} [options] */
 function disclose(w, source, { attribute = "employer", value = "the water board" } = {}) {
   const r = w.src.recordDisclosure({ source, revealed: { kind: "attribute", attribute, value },
     how: "self", knownTo: "group", evidence: "said so at the door", recorded: true, sight: ["olive"], by: V("olive") });
@@ -319,11 +360,17 @@ function disclose(w, source, { attribute = "employer", value = "the water board"
   assert.equal(w.src.recordConsent({ source, entry: r.entry, audience: "public", evidence: "signed form", by: V("olive") }).ok, true);
   return r.entry;
 }
+/** The `sources:` rows stated for `capture` as they stand now.
+ *  @param {World} w @param {string} capture @param {unknown} source @returns {{capture: string, stated: string | null, basis: unknown}[]} */
 function statedRows(w, capture, source) {
   const p = w.src.publishableAt({ source, audience: "public", at: w.clock.now });
   assert.equal(p.ok, true);
-  const received = w.row(`SELECT received FROM source_knocks WHERE capture_sha=? ORDER BY received, knock_id`, capture).received;
-  return p.entries.length ? p.entries.map((e) => ({ capture, stated: sourceStatement(e), basis: e.basis }))
+  const knock = w.row(`SELECT received FROM source_knocks WHERE capture_sha=? ORDER BY received, knock_id`, capture);
+  /* no knock throws, as reading its `received` did */
+  if (!knock) throw new TypeError(`Cannot read the knock received for ${capture}`);
+  const received = knock.received;
+  return p.entries.length ? p.entries.map((/** @type {unknown} */ e) => ({ capture, stated: sourceStatement(e),
+                                            basis: e !== null && typeof e === "object" && "basis" in e ? e.basis : undefined }))
                           : [{ capture, stated: unnamedSourceStatement({ capture, received }), basis: null }];
 }
 
@@ -364,17 +411,20 @@ test("R21 fail closed: a source that cannot be read answers its rows lapsed; a `
   const every = sourceRowsStanding([...rows, { capture: sha("no knock"), stated: "an unnamed source", basis: null }], () => null);
   assert.deepEqual(w.cc.sourcesLapsedSince(text, NOW).map((x) => x.stated), ["an unnamed source"], "control: a capture no knock stands behind lapses (R5)");
   for (const since of NOT_INSTANTS) assert.deepEqual(w.cc.sourcesLapsedSince(text, since), every, String(since));
-  for (const [label, publishableAt] of [["not ok", () => ({ ok: false })], ["throws", () => { throw new Error("down"); }],
-                                        ["no entries", () => ({ ok: true, entries: "x" })]]) {
+  /** @type {[string, SourcesRead][]} */
+  const unreadable = [["not ok", () => ({ ok: false })], ["throws", () => { throw new Error("down"); }],
+                      ["no entries", () => ({ ok: true, entries: "x" })]];
+  for (const [label, publishableAt] of unreadable) {
     const cc = new CaseCarriage({ storage: w.st, record: w.record, now: () => w.clock.now, sources: { publishableAt } });
     assert.deepEqual(cc.sourcesLapsedSince(text, NOW), every, label);
   }
   /* answered at since only: a source readable at the read but not at since */
   const cc = new CaseCarriage({ storage: w.st, record: w.record, now: () => w.clock.now,
-    sources: { publishableAt: (a) => (a.at === "2026-09-28T00:59:00Z" ? null : w.src.publishableAt(a)),
+    sources: { publishableAt: (a) => (arg(a, "at") === "2026-09-28T00:59:00Z" ? null : w.src.publishableAt(a)),
                sourceChangesSince: (a) => w.src.sourceChangesSince(a) } });
   assert.deepEqual(cc.sourcesLapsedSince(text, "2026-09-28T00:59:00Z"), every);
   assert.deepEqual(cc.sourcesLapsedSince(text, NOW).map((x) => x.stated), ["an unnamed source"]);
+  /** @type {unknown[]} */
   const asked = [];
   const quiet = new CaseCarriage({ storage: w.st, record: w.record, sources: { publishableAt: (a) => { asked.push(a); return null; } } });
   for (const doc of [caseText({ sources: [] }), caseText({}), "", null, undefined, 42])
@@ -420,24 +470,28 @@ test("R21 (T47; N947) a source's changes are read whole through `next` until not
   const real = w.src.sourceChangesSince({ source, since: SINCE });
   assert.equal(real.changes.length, 2);
   /* page one names only the consent given again; the withdrawal is on page two */
+  /** @type {unknown[]} */
   const asked = [];
+  /** @type {SourcesRead} */
   const paged = (a) => { asked.push(a);
-    return a.after === undefined ? { ...real, changes: [real.changes[1]], truncated: true, next: "c1" }
+    return arg(a, "after") === undefined ? { ...real, changes: [real.changes[1]], truncated: true, next: "c1" }
                                  : { ...real, changes: [real.changes[0]], truncated: false, next: null }; };
-  const make = (sourceChangesSince) => new CaseCarriage({ storage: w.st, record: w.record, now: () => w.clock.now,
+  const make = (/** @type {SourcesRead | undefined} */ sourceChangesSince) => new CaseCarriage({ storage: w.st, record: w.record, now: () => w.clock.now,
     sources: { publishableAt: (a) => w.src.publishableAt(a), sourceChangesSince } });
   assert.deepEqual(make(paged).sourcesLapsedSince(text, SINCE), rows.map((r) => ({ capture: r.capture, stated: r.stated, basis: r.basis })));
-  assert.deepEqual(asked.map((a) => [a.source, a.since, a.after]), [[source, SINCE, undefined], [source, SINCE, "c1"]]);
+  assert.deepEqual(asked.map((a) => [arg(a, "source"), arg(a, "since"), arg(a, "after")]), [[source, SINCE, undefined], [source, SINCE, "c1"]]);
   /* fail closed, though the row holds at since and at the read */
   const every = sourceRowsStanding(rows, () => null);
   const quiet = { ok: true, source, since: SINCE, at: w.clock.now, changes: [], limit: 1000, truncated: false, next: null };
   assert.deepEqual(make(() => quiet).sourcesLapsedSince(text, SINCE), [], "control: no change answers none");
-  for (const [label, fn] of [["NO_SUCH_SOURCE", () => ({ ok: false, reason: "NO_SUCH_SOURCE" })], ["not ok", () => ({ ok: false })],
+  /** @type {[string, SourcesRead | undefined][]} */
+  const failing = [["NO_SUCH_SOURCE", () => ({ ok: false, reason: "NO_SUCH_SOURCE" })], ["not ok", () => ({ ok: false })],
                              ["changes null", () => ({ ...quiet, changes: null })], ["since_invalid", () => ({ ok: true, source, changes: null, since_invalid: true })],
                              ["throws", () => { throw new Error("down"); }], ["null", () => null],
                              ["a change with no instant", () => ({ ...quiet, changes: [{ at: "later", act: "consent", entry: "E" }] })],
                              ["a cursor that does not move", () => ({ ...quiet, changes: [real.changes[1]], truncated: true, next: "c9" })],
                              ["truncated with no cursor", () => ({ ...quiet, changes: [real.changes[1]], truncated: true, next: null })],
-                             ["none offered", undefined]])
+                             ["none offered", undefined]];
+  for (const [label, fn] of failing)
     assert.deepEqual(make(fn).sourcesLapsedSince(text, SINCE), every, label);
 });

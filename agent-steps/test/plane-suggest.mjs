@@ -90,13 +90,43 @@ import { OBJECT_TYPES } from "../../bio-plane/src/record-grammar/types.mjs";
 /* N155 (K674, K679): the suggestion's kinds, levels and checks are run-productions', the catalogue's copy going at T19. */
 import { SUGGEST_KINDS, SUGGEST_LEVELS, SUGGEST_CHECKS } from "../../bio-plane/src/run-productions/checks.mjs";
 import { runPrincipalGate } from "../../bio-plane/src/run-rules/index.mjs";
+/** @import { CheckRow } from "../../bio-plane/src/run-productions/checks.mjs" */
+/** @import { Finding } from "../../bio-plane/src/record-grammar/frontmatter.mjs" */
+
+/** The wire codes this branch answers with, each a member of `WIRE_CHECKS`.
+ *  @typedef {"SUGGEST_UNKNOWN_KIND" | "SUGGEST_EMPTY_LEVEL_UNSTATED" | "SUGGEST_BOILERPLATE" | "SUGGEST_UNWRITABLE_STATE"
+ *    | "VERSION_NAME_NOT_UNIQUE" | "VERSION_NO_DESCRIPTION" | "SUGGEST_NO_TARGET" | "SUGGEST_NOT_AN_INQUIRY"
+ *    | "SUGGEST_NO_RUN" | "SUGGEST_RUN_NOT_RUNNING" | "SUGGEST_OUTSIDE_RUN_CONTEXT"} WireCode */
+/** The run a suggest mock holds: each member a JavaScript expression over the mock's own state.
+ *  @typedef {Object} SuggestRunExprs
+ *  @property {string} context the run's context, `{ type, id }`
+ *  @property {string} cites the questions a project run's context confirmed-cites
+ *  @property {string} principal the token of the principal that opened the run
+ *  @property {string} status the run's status
+ */
+/** What `suggestBranch` is handed.
+ *  @typedef {Object} SuggestBranchOptions
+ *  @property {boolean} [f10] emit the F10 half; absent is false
+ *  @property {SuggestRunExprs} [run] required in effect: a mock with no run throws
+ */
+/** One refusal row as the branch answers with it.
+ *  @typedef {Object} WireRow
+ *  @property {WireCode} code
+ *  @property {WireCode} reason
+ *  @property {string} check
+ *  @property {string} translation
+ */
 
 /** The wire's real vocabulary, read out of the plane's catalog. Exported so a
- *  suite asserts against the PLANE rather than against this file's opinion. */
+ *  suite asserts against the PLANE rather than against this file's opinion.
+ *  @type {string[]} */
 export const WIRE_KINDS = Object.keys(SUGGEST_KINDS);
+/** @type {string[]} */
 export const WIRE_LEVELS = [...SUGGEST_LEVELS];
+/** @type {RegExp} */
 export const WIRE_NAME_RE = VERSION_NAME_RE;
-/** `isBoilerplate` itself, so a suite can ask the plane's own predicate. */
+/** `isBoilerplate` itself, so a suite can ask the plane's own predicate.
+ *  @type {(s: unknown) => boolean} */
 export const wireIsBoilerplate = isBoilerplate;
 /** `promote`'s description floor, the one figure C-25.1 turns on — MEASURED AT
  *  THE OWNER'S INTERFACE rather than typed or read out of its text (N421): the
@@ -106,10 +136,13 @@ export const wireIsBoilerplate = isBoilerplate;
  *  most-repeated finding; moving the floor at its owner moves this, and a rule
  *  that stops being a single floor (a shorter one passing while a longer one is
  *  refused, or none passing at all) THROWS here rather than quietly reverting to
- *  a number this file made up. */
+ *  a number this file made up.
+ *  @type {number} */
 export const DESCRIPTION_MIN = (() => {
   const C25_1 = BASIS_VERSION_CHECKS.VERSION_NO_DESCRIPTION.check;
+  /** @param {number} n @returns {boolean} */
   const refused = (n) => {
+    /** @type {Finding[]} */
     const findings = [];
     basisVersionFindings({ basis_versions: [{ name: "v1", state: VERSION_STATES[0], description: "x".repeat(n) }] },
                          findings);
@@ -143,7 +176,8 @@ export const WIRE_CHECKS = {
 };
 
 /** FL-11: the id prefixes the plane reads as an INQUIRY (`OBJECT_TYPES`), so a project id is refused
- *  C-27.2 here as it is there. Derived, never typed. */
+ *  C-27.2 here as it is there. Derived, never typed.
+ *  @type {string[]} */
 export const INQUIRY_PREFIXES = Object.keys(OBJECT_TYPES).filter((p) => OBJECT_TYPES[p] === "inquiry");
 
 /** FL-11: REC-152's refusal for another principal's run, as the PLANE builds it for `op=suggest` —
@@ -151,8 +185,22 @@ export const INQUIRY_PREFIXES = Object.keys(OBJECT_TYPES).filter((p) => OBJECT_T
 export const NOT_PRINCIPAL = runPrincipalGate({ caller: "fl11-caller", principal: "fl11-owner",
                                                 act: "suggesting a reading under a run" });
 
-const row = (code) => ({ code, reason: code, check: WIRE_CHECKS[code].check,
-                         translation: WIRE_CHECKS[code].translation });
+/** The catalog row of a wire code; every code is one of `WIRE_CHECKS`, read above from its owner.
+ *  @param {WireCode} code @returns {CheckRow} */
+const wireRow = (code) => {
+  const r = WIRE_CHECKS[code];
+  if (!r) throw new TypeError("plane-suggest.mjs: the catalog holds no row for " + code + ".");
+  return r;
+};
+/** @param {WireCode} code @returns {WireRow} */
+const row = (code) => ({ code, reason: code, check: wireRow(code).check,
+                         translation: wireRow(code).translation });
+/** The codes of `WIRE_CHECKS`, as its own keys: `Object.keys` hands back only its own names.
+ *  @param {string} c @returns {c is WireCode} */
+const isWireCode = (c) => Object.prototype.hasOwnProperty.call(WIRE_CHECKS, c);
+/** The two rows of promote's document gate, looked up by C-number below.
+ *  @type {["VERSION_NAME_NOT_UNIQUE" | "VERSION_NO_DESCRIPTION"][]} */
+const DOCUMENT_GATE_CODES = [["VERSION_NAME_NOT_UNIQUE"], ["VERSION_NO_DESCRIPTION"]];
 
 /** The `op=suggest` branch, as source, for a plane mock running in workerd.
  *
@@ -168,13 +216,19 @@ const row = (code) => ({ code, reason: code, check: WIRE_CHECKS[code].check,
  *  caller gets is what the F10 row routes on: the two `is-suggest-shape` refusals
  *  that fire before a submission can be keyed are NOT stored (the real endpoint
  *  returns them without `remember`), then the F10 replay, then the checks that
- *  are stored, then `promote`'s document gate last. */
+ *  are stored, then `promote`'s document gate last.
+ *  @param {SuggestBranchOptions} [options]
+ *  @returns {string} */
 export const suggestBranch = ({ f10 = false, run } = {}) => {
   /* FL-11: THE RUN IS REQUIRED. A mock with no run model is the mock that answered yes to every run and
      every target, which is how FL-11's defect stayed invisible; there is no default that restores it. */
   if (!run || !run.context || !run.cites || !run.principal || !run.status)
     throw new Error("plane-suggest.mjs: suggestBranch needs { run: { context, cites, principal, status } } — "
       + "expressions over the mock's own state. A suggest mock with no run answers a question the plane refuses.");
+  /* Two different principals, so run-rules' gate answers its refusal (C-22.12); the branch reads it below. */
+  const notPrincipal = NOT_PRINCIPAL;
+  if (!notPrincipal)
+    throw new TypeError("plane-suggest.mjs: runPrincipalGate answered no refusal for two different principals.");
   return `
     /* D-323/D-324: DERIVED FROM THE PLANE'S OWN CATALOG by test/plane-suggest.mjs.
        This branch answers the WIRE'S vocabulary — the closed kind set, the
@@ -225,9 +279,9 @@ export const suggestBranch = ({ f10 = false, run } = {}) => {
           { detail: "pass run=<the run that composed this>.", target: tg, run: null });
       if ((req.headers.get("authorization") || "").replace(/^Bearer /, "") !== (${run.principal}))
         return Response.json({ ok: true, result: { ok: false, wrote: false, evaluated: true, repeated: false,
-          reason: ${JSON.stringify(NOT_PRINCIPAL.code)}, code: ${JSON.stringify(NOT_PRINCIPAL.code)},
-          check: ${JSON.stringify(NOT_PRINCIPAL.check)}, translation: ${JSON.stringify(NOT_PRINCIPAL.translation)},
-          detail: ${JSON.stringify(NOT_PRINCIPAL.detail)}, target: tg, run: runId,
+          reason: ${JSON.stringify(notPrincipal.code)}, code: ${JSON.stringify(notPrincipal.code)},
+          check: ${JSON.stringify(notPrincipal.check)}, translation: ${JSON.stringify(notPrincipal.translation)},
+          detail: ${JSON.stringify(notPrincipal.detail)}, target: tg, run: runId,
           note: "a suggestion names a run its caller holds. Nothing was composed or written" } });
       if ((${run.status}) !== "running")
         return refused(${JSON.stringify(row("SUGGEST_RUN_NOT_RUNNING"))},
@@ -279,7 +333,7 @@ ${f10 ? `
          staged refusal with C-27.13's number and C-27.13's translation whatever
          code it was asked for, so a SUGGEST_BOILERPLATE refusal arrived wearing
          SUGGEST_UNWRITABLE_STATE's C-number (corrected 2026-09-13, D-324). */
-      const ROWS = ${JSON.stringify(Object.fromEntries(Object.keys(WIRE_CHECKS).map((c) => [c, row(c)])))};
+      const ROWS = ${JSON.stringify(Object.fromEntries(Object.keys(WIRE_CHECKS).filter(isWireCode).map((c) => [c, row(c)])))};
       const staged = (CFG.boilerplate || []).includes(String(((body || {}).description) ?? ""))
         ? "SUGGEST_BOILERPLATE"
         : (CFG.refuse || {})[nm];
@@ -304,7 +358,7 @@ ${f10 ? `
            C-number — never one row's words standing in for another's, which is
            the defect this branch replaces one refusal family over. */
         const BY_CHECK = ${JSON.stringify(Object.fromEntries(
-          [["VERSION_NAME_NOT_UNIQUE"], ["VERSION_NO_DESCRIPTION"]]
+          DOCUMENT_GATE_CODES
             .map(([c]) => [WIRE_CHECKS[c].check, WIRE_CHECKS[c].translation])))};
         return remember({ code: "BASIS_REFUSED", reason: "BASIS_REFUSED",
                           check: bf[0].check, translation: BY_CHECK[bf[0].check] },

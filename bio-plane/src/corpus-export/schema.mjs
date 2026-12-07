@@ -1,6 +1,7 @@
 /* corpus-export's table (requirements: `build/requirements/corpus-export.md`; R1, R2, R4). Copied from `publication`'s
  * schema with its comment (K624 (1), seam map `build/extraction/corpus-export.md` §2). `export_log` is append-only and
  * exempt from purge (R4): an export once taken is never unrecorded. */
+/** @import { SqlHandle } from '../record-core/index.mjs' */
 
 export const CORPUS_EXPORT_SCHEMA = `
 -- Section 8.1: an export is recorded so it can never happen SILENTLY.
@@ -22,12 +23,15 @@ CREATE TABLE IF NOT EXISTS export_log (
 
 /* T33-61 (R1, R10): the counts a log row gained (the declared tables and their carried rows) and the format a rendering
    names. Nullable, so a row written before them simply has none; added to a store's existing table, guarded. */
+/** @type {ReadonlyArray<readonly [string, string]>} */
 const ADDITIVE = Object.freeze([["tables", "INTEGER"], ["rows", "INTEGER"], ["format", "TEXT"]]);
 
 /** R4: the tables purge never clears. This module declares no other table. */
 export const CORPUS_EXPORT_EXEMPT = Object.freeze(["export_log"]);
 
-/** Creates the table; idempotent, every boot. `CREATE TABLE IF NOT EXISTS`, so a store's existing rows stay. */
+/** Creates the table; idempotent, every boot. `CREATE TABLE IF NOT EXISTS`, so a store's existing rows stay.
+ *  @param {SqlHandle} sql the store's SQL handle
+ *  @returns {void} */
 export function migrateCorpusExport(sql) {
   const bare = CORPUS_EXPORT_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);
