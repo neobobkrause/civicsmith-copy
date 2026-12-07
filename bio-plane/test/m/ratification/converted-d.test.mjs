@@ -20,6 +20,44 @@ import { ratifyOp, caseRatifyOp } from "../../../src/ratification/ops.mjs";
 import { caseConclusionRowLines, checkCaseDocument } from "../../../src/ratification/index.mjs";
 import { GATE_VERSION, CATALOG_VERSION } from "../../../src/promotion/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
+/** @import { CaseDocumentFacts, ConclusionRowSource } from "../../../src/ratification/index.mjs" */
+/** @import { DoStub } from "../../../src/ratification/finding.mjs" */
+/** @import { RatifyCtx } from "../../../src/ratification/ops.mjs" */
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
+/** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
+/** @import { PlaneReply, PlaneOptions, FmObject, FmValue } from "./fixture.mjs" */
+
+/** The act's answer as these tests read it (the Worker half's reply body, or the store half's answer): every member any
+ *  of its arms may hold that the tests read. @typedef {{ok?: boolean, reason?: string, check?: string, tokenClass?: unknown,
+ *  attestor?: unknown, deliveredBy?: unknown, caseId?: unknown, edition?: unknown, existed?: boolean, container?: unknown,
+ *  gateVersion?: unknown, awaiting?: unknown, findings?: {check: string, detail: string}[],
+ *  published?: {shas?: number, copied?: number, alreadyPresent?: number, r2?: string},
+ *  case?: {complete?: boolean, awaiting?: unknown, findings?: unknown}}} ActRead */
+/** A reply as these tests read it: its status and the act's answer. @typedef {{status: number, body: ActRead}} Replied */
+/** What the stand-in plane hands the Worker half, as these tests pass it on. @typedef {{request: (body: object) => Request,
+ *  stub: DoStub, ctx: RatifyCtx}} PlaneHandle */
+/** What this module handed publication's `commitEdition`, as this module built it (read for the members the tests name).
+ *  @typedef {{bundleId: string, attestorMember: string, deliveredBy: string | null, gateVersion: string,
+ *  shas: {path: string, kind: string, sha256: string}[]}} CommitHanded */
+/** The case document facts a test steers, with the attribution and signers it sets beside them.
+ *  @typedef {CaseDocumentFacts & {attribution: {reached: string[], legacy: string[], stated: string[], current: string[]},
+ *    signers: AttestingKey[]}} SteeredFacts */
+/** A basis leg as these tests write it. @typedef {{target: string, role: string, grade: string, grade_axis: string,
+ *  grade_source: string, ground?: string}} Leg */
+/** The context the grounds tests hand the catalogue. @typedef {{caseId: string, edition: number, body: string,
+ *  memberBasis: {[member: string]: Leg[]} | null}} GroundsCtx */
+/** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
+const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
+/** The act's answer the Worker half relays, as this module's own op writes it (its own channel), from the reply the
+ *  stand-in plane's `json` built. @param {PlaneReply} res @returns {Replied} */
+const replied = (res) => ({ status: res.status, body: /** @type {ActRead} this module's own answer */ (res.body) });
+/** A value the test requires to be text. @param {unknown} v @returns {string} */
+const textOf = (v) => { if (typeof v !== "string") return assert.fail(`not text: ${JSON.stringify(v)}`); return v; };
+/** A held file's text, which the test requires it to hold inline. @param {object | null} f @returns {string} */
+const fileText = (f) => (f && "text" in f ? textOf(f.text) : assert.fail("the file is held as text"));
+/** One recorded call's arguments to publication's `commitEdition`. @param {unknown} a @returns {CommitHanded} */
+const handedToCommit = (a) => /** @type {CommitHanded} this module's own commit arguments */ (a);
 
 /* inquiry-grammar's sentence for a member's bytes carrying case facts (C-2.8), by its key. */
 const CASE_FACTS = localize("inquiry-grammar.grammar.a_finding_s_bytes_name_p", "this inquiry carries case facts of its own: since the case document took over, the case's identity, edition, producing project, scope, roster, load-bearing partition, bias acknowledgement and bar are signed once, in the case document a member reviews and ratifies, and not in each member's front matter. An inquiry is a member of a case because the case pinned its version, and that pin is inside the bytes the case's signer signed");
@@ -27,12 +65,15 @@ const CASE_FACTS = localize("inquiry-grammar.grammar.a_finding_s_bytes_name_p", 
 const CASE = "CASE-2026-0001";
 const OWN = { version: "first", claim: "the transfer was authorised", falsifier: "an adopted resolution forbidding it",
               falsifier_override: null, by: "member:iris", at: "2026-09-27T10:00:00Z" };
+/** @param {Uint8Array} bytes */
 const hex = (bytes) => sha(Buffer.from(bytes));
 
 /* A revision of a held bundle, as the fixture's `w.promote` writes one, but under a snapshot key of the shape the
    catalogue maps history to (`<YYYYMMDDTHHMMSSZ>_<8 hex>`, C-12.2): a revised bundle's `_history/` files must map to a
    manifest entry, or the gate refuses the image for that alone. */
 let snapSeq = 0;
+/** @param {{record: RecordCore, promotion: {promote: (pkg: unknown) => PromoteAnswer}}} w @param {string} id
+ *  @param {string} text @param {string} [type] @returns {string} */
 function revise(w, id, text, type = "inquiry") {
   const head = w.record.head(id);
   const n = ++snapSeq;
@@ -40,10 +81,11 @@ function revise(w, id, text, type = "inquiry") {
     snapKey: `20260724T${String(100000 + n).slice(-6)}Z_${sha(`${id}#${n}`).slice(0, 8)}`, author: V("iris"),
     files: [{ path: "bundle.md", text }], meta: { object_type: type } });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
-  return r.bundleSha;
+  return textOf(r.bundleSha);
 }
 
 /* A catalogue-clean inquiry bundle.md: the gate (promotion.runGate over the catalogue) draws no finding over it. */
+/** @param {string} id @param {{extra?: string[], question?: string}} [o] */
 function cleanInqMd(id, { extra = [], question = `Was the transfer ${id} authorised?` } = {}) {
   return ["---", `id: ${id}`, "object_type: inquiry", "schema: inquiry@1", `title: "${question}"`,
     "current_state: open", "prior_state: null", `created: "2026-07-01T00:00:00Z"`, `last_updated: "2026-07-01T00:00:00Z"`,
@@ -63,12 +105,15 @@ async function people() {
   const P = w.project("Team", "iris", { joined: ["gus"] });
   return { w, P, iris, stranger };
 }
+/** @param {string} who */
 const as = (who) => ({ session: { role: `member:${who}` }, viewer: V(who) });
 /* The founder's session row is `admin`; the viewer string the control plane folds it to is not what names the
    deliverer (deliverer.test's arm (d)), so it is given the folded spelling on purpose. */
 const FOUNDER = { session: { role: "admin" }, viewer: "member:admin" };
+/** @param {unknown} w @param {PlaneHandle} p @param {string} bundleId @param {string | null} expectedSha @param {string} sig
+ *  @returns {Promise<Replied>} */
 const ratify = async (w, p, bundleId, expectedSha, sig) =>
-  ratifyOp(p.request({ bundleId, expectedSha, sig }), p.stub, p.ctx);
+  replied(await ratifyOp(p.request({ bundleId, expectedSha, sig }), p.stub, p.ctx));
 
 /* ================================================================= test/ratify.test.mjs
    T17 row: ratification R6 (a multi-part bundle copies every part, each part's sha verifying), R6 (a bundle in no
@@ -82,6 +127,7 @@ const ID = "INFO-2026-7001-ratify-target";
 const CAP = new Uint8Array(2048).map((_, i) => (i * 7) % 256);
 const CAP_SHA = hex(CAP);
 const DATA = JSON.stringify({ probe: true }, null, 1);
+/** @param {number} n */
 const infoRev = (n) => cleanInfoMd(ID).replace("A document.", `revision ${n}`);
 
 /* The target: an information bundle with an inline data file and a registered capture, made the evidence a ratified
@@ -90,7 +136,8 @@ async function target() {
   const s = await people();
   const { w, P } = s;
   let n = 0;
-  s.reviseTarget = (text) => {
+  /** @param {string} text */
+  const reviseTarget = (text) => {
     const head = w.record.head(ID);
     const r = w.promotion.promote({ bundleId: ID, base: head ? head.bundleSha : null,
       snapKey: `20260724T${String(200000 + ++n).slice(-6)}Z_${sha(`${ID}#${n}`).slice(0, 8)}`, author: V("iris"),
@@ -99,15 +146,16 @@ async function target() {
       register: [{ sha256: CAP_SHA, path: "snapshots/evidence.bin", encoding: "binary", bytes: CAP.length }],
       meta: { object_type: "information" } });
     assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
-    return r.bundleSha;
+    return textOf(r.bundleSha);
   };
-  s.v1 = s.reviseTarget(infoRev(1));
-  s.live = s.reviseTarget(infoRev(2));
+  const v1 = reviseTarget(infoRev(1));
+  const live = reviseTarget(infoRev(2));
   w.registers.set(ID, [{ capture_sha: CAP_SHA, path: "snapshots/evidence.bin", bytes: CAP.length }]);
   w.evidence.set(`bio/captures/${CAP_SHA}`, CAP);
   w.pub.resting.set(ID, [{ case_id: CASE, finding: "INQ-2026-7003-finding", project: P }]);
-  s.plane = (o = as("iris")) => { const p = plane(w, o); p.captures.set(`s/captures/${CAP_SHA}`, CAP); return p; };
-  return s;
+  /** @param {PlaneOptions} [o] */
+  const mk = (o = as("iris")) => { const p = plane(w, o); p.captures.set(`s/captures/${CAP_SHA}`, CAP); return p; };
+  return { ...s, reviseTarget, v1, live, plane: mk };
 }
 
 test("R4, R6 (ratify): a multi-part bundle — its bundle.md, a data file and a registered capture — crosses whole: every part is copied to the published store under its own sha, and each copy hashes to that sha", async () => {
@@ -118,13 +166,13 @@ test("R4, R6 (ratify): a multi-part bundle — its bundle.md, a data file and a 
   assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 400));
   assert.deepEqual([r.body.ok, r.body.attestor], [true, "iris"]);
   assert.deepEqual(r.body.published, { shas: 3, copied: 3, alreadyPresent: 0, r2: "ok" });
-  const md = w.record.readFile(ID, "bundle.md").text;
+  const md = fileText(w.record.readFile(ID, "bundle.md"));
   const want = [live, sha(DATA), CAP_SHA];
   assert.equal(sha(md), live, "the bundle's sha is its bundle.md's");
   assert.deepEqual([...p.published.keys()].sort(), want.map((s) => `s/published/${s}`).sort());
   for (const [k, bytes] of p.published) assert.equal(hex(bytes), k.slice("s/published/".length), `${k} hashes to its own name`);
   assert.equal(p.published.has(`s/published/${v1}`), false, "an unratified earlier revision is not published");
-  const [, a] = w.calls.find((c) => c[0] === "commitEdition");
+  const a = handedToCommit(present(w.calls.find((c) => c[0] === "commitEdition"))[1]);
   assert.deepEqual(a.shas.map((s) => [s.path, s.kind, s.sha256]).sort(),
     [["bundle.md", "bundle", live], ["data/probe.json", "file", sha(DATA)], ["snapshots/evidence.bin", "capture", CAP_SHA]].sort(),
     "every part's hash is handed to the commit");
@@ -146,15 +194,16 @@ test("R4, R6 (ratify): the answer's gateVersion is the catalogue's stamp — `pl
   assert.equal(r.body.gateVersion, `plane-gate/1.0 (bio-checks ${CATALOG_VERSION})`);
   assert.equal(r.body.gateVersion, GATE_VERSION);
   assert.notEqual(r.body.gateVersion, "plane-gate/1.0");
-  const [, a] = w.calls.find((c) => c[0] === "commitEdition");
+  const a = handedToCommit(present(w.calls.find((c) => c[0] === "commitEdition"))[1]);
   assert.equal(a.gateVersion, r.body.gateVersion);
-  assert.equal(w.row(`SELECT gate_version FROM published_bundles WHERE bundle_id=?`, ID).gate_version, r.body.gateVersion);
+  assert.equal(present(w.row(`SELECT gate_version FROM published_bundles WHERE bundle_id=?`, ID)).gate_version, r.body.gateVersion);
 });
 
 test("R4 (ratify): before anything publishes — no signature is MALFORMED, an absent bundle ABSENT, a stale sha RATIFY_STALE, an unregistered key SIG_UNKNOWN_KEY, a signature over another statement SIG_BAD_SIGNATURE; none publishes, and the right signature then does", async () => {
   const { w, iris, stranger, live, v1, plane: mk } = await target();
   const p = mk();
   const none = "INFO-2026-9999-none";
+  /** @type {[{[field: string]: unknown}, number, string][]} */
   const cases = [
     [{ bundleId: ID, expectedSha: live }, 400, "MALFORMED"],
     [{ bundleId: none, expectedSha: live, sig: await signBundle(iris, none, live) }, 404, "ABSENT"],
@@ -163,7 +212,7 @@ test("R4 (ratify): before anything publishes — no signature is MALFORMED, an a
     [{ bundleId: ID, expectedSha: live, sig: await signBundle(iris, ID, v1) }, 403, "SIG_BAD_SIGNATURE"],
   ];
   for (const [body, status, reason] of cases) {
-    const r = await ratifyOp(p.request(body), p.stub, p.ctx);
+    const r = replied(await ratifyOp(p.request(body), p.stub, p.ctx));
     assert.deepEqual([r.status, r.body.ok, r.body.reason], [status, false, reason], reason);
   }
   assert.equal(p.published.size, 0);
@@ -180,13 +229,13 @@ test("R5, R6, R10 (ratify): re-ratifying the same sha converges — existed, not
   assert.deepEqual([first.body.ok, first.body.existed, first.body.edition], [true, false, 1]);
   const row1 = w.row(`SELECT * FROM published_bundles WHERE bundle_id=? AND edition=1`, ID);
   const again = await ratify(w, p, ID, live, await signBundle(iris, ID, live));
-  assert.deepEqual([again.body.ok, again.body.existed, again.body.published.copied, again.body.published.alreadyPresent],
+  assert.deepEqual([again.body.ok, again.body.existed, present(again.body.published).copied, present(again.body.published).alreadyPresent],
     [true, true, 0, 3]);
   const v3 = reviseTarget(infoRev(3));
   const third = await ratify(w, p, ID, v3, await signBundle(iris, ID, v3));
   assert.deepEqual([third.body.ok, third.body.existed, third.body.edition], [true, false, 2]);
-  assert.equal(third.body.published.copied, 1, "only the new bundle.md is new; the data file and capture are present");
-  assert.equal(hex(p.published.get(`s/published/${live}`)), live, "the OLD published sha is still held, under its own hash");
+  assert.equal(present(third.body.published).copied, 1, "only the new bundle.md is new; the data file and capture are present");
+  assert.equal(hex(present(p.published.get(`s/published/${live}`))), live, "the OLD published sha is still held, under its own hash");
   assert.ok(p.published.has(`s/published/${v3}`), "and the new one beside it");
   assert.deepEqual(w.row(`SELECT * FROM published_bundles WHERE bundle_id=? AND edition=1`, ID), row1,
     "edition 1's row is not changed by edition 2");
@@ -201,15 +250,15 @@ test("R4 (ratify): the gate refuses a broken image — a reference to a bundle t
   w.pub.resting.set(BAD, [{ case_id: CASE, finding: "INQ-2026-7003-finding", project: P }]);
   const s = w.sha(BAD);
   const p = mk();
-  const r = await ratify(w, p, BAD, s, await signBundle(iris, BAD, s));
+  const r = await ratify(w, p, BAD, s, await signBundle(iris, BAD, present(s)));
   assert.deepEqual([r.status, r.body.reason], [409, "GATE_REFUSED"]);
-  assert.deepEqual(r.body.findings.map((f) => f.check).sort(), ["C-6.2"]);
+  assert.deepEqual(present(r.body.findings).map((f) => f.check).sort(), ["C-6.2"]);
   assert.equal(p.published.size, 0);
   assert.equal(w.count("published_bundles"), 0);
   const CLEAN = "INFO-2026-7004-clean";
   w.promote(CLEAN, cleanInfoMd(CLEAN), "information");
   w.pub.resting.set(CLEAN, [{ case_id: CASE, finding: "INQ-2026-7003-finding", project: P }]);
-  const c = await ratify(w, p, CLEAN, w.sha(CLEAN), await signBundle(iris, CLEAN, w.sha(CLEAN)));
+  const c = await ratify(w, p, CLEAN, w.sha(CLEAN), await signBundle(iris, CLEAN, present(w.sha(CLEAN))));
   assert.equal(c.body.ok, true, "negative control: the same bundle without the dangling reference crosses");
 });
 
@@ -239,7 +288,7 @@ test("R4, R12 (ratify): the operator's bearer token carrying a member's VALID si
   assert.deepEqual([tok.fetched, tok.published.size, w.count("published_bundles")], [[], 0, 0]);
   const ok = await ratify(w, mk(), ID, live, sig);
   assert.equal(ok.body.ok, true);
-  assert.equal(w.row(`SELECT attestor_member FROM published_bundles WHERE bundle_id=?`, ID).attestor_member, "iris");
+  assert.equal(present(w.row(`SELECT attestor_member FROM published_bundles WHERE bundle_id=?`, ID)).attestor_member, "iris");
 });
 
 /* ================================================================= test/deliverer.test.mjs
@@ -255,23 +304,29 @@ test("R4, R12 (ratify): the operator's bearer token carrying a member's VALID si
 
 /* A two-finding case, its /5 document built by hand (op=publish is case-authoring's) with each member's recorded
    conclusion written by this module's one writer, stored unsigned. `steered` puts its facts in the fixture's map. */
+/** @param {{members?: string[], steered?: boolean}} [o] */
 async function caseWorld({ members: ids = ["INQ-2026-9128-lead", "INQ-2026-9128-second"], steered = true } = {}) {
   const s = await people();
   const { w, P } = s;
   for (const q of ids) { w.promote(q, cleanInqMd(q)); w.bv.conc.set(w.key(P, q), OWN); }
   const members = ids.map((id) => ({ id, pin: w.sha(id) }));
-  const conc = ids.flatMap((q) => caseConclusionRowLines(q, w.r.caseConclusionFor(P, q, V("iris"), "open")));
+  /** @param {string} q @returns {Readonly<ConclusionRowSource>} */
+  const recorded = (q) => w.r.caseConclusionFor(P, q, V("iris"), "open");
+  const conc = ids.flatMap((q) => caseConclusionRowLines(q, recorded(q)));
   const text = fmText(cleanCase({ caseId: CASE, edition: 1, project: P, members }),
                       { raw: ["case_conclusions:", ...conc], body: CASE_BODY });
   const docSha = w.caseDoc(CASE, 1, text, { owner: P });
+  /** @type {SteeredFacts} */
+  const facts = { ok: true, doc: { case_id: CASE, edition: 1, doc_sha: docSha, text },
+    attribution: { reached: [], legacy: [], stated: [], current: [] }, signers: w.credentials.attestingKeys(),
+    memberBasis: null, priorCase: null };
   if (steered)
-    w.pub.facts.set(`${CASE}#1`, { ok: true, doc: { case_id: CASE, edition: 1, doc_sha: docSha, text },
-      attribution: { reached: [], legacy: [], stated: [], current: [] }, signers: w.credentials.attestingKeys(),
-      memberBasis: null, priorCase: null });
+    w.pub.facts.set(`${CASE}#1`, facts);
   const sig = await signCase(s.iris, CASE, 1, docSha);
+  /** @param {PlaneOptions} o @param {{[field: string]: unknown}} [body] */
   const caseRatify = async (o, body = { caseId: CASE, edition: 1, expectedSha: docSha, sig }) => {
     const p = plane(w, o);
-    return { ...(await caseRatifyOp(p.request(body), p.stub, p.ctx)), p };
+    return { ...replied(await caseRatifyOp(p.request(body), p.stub, p.ctx)), p };
   };
   return { ...s, ids, members, text, docSha, sig, caseRatify };
 }
@@ -280,8 +335,10 @@ test("R2, R12 (deliverer): iris SIGNS and the FOUNDER's session DELIVERS at op=c
   const { w, caseRatify } = await caseWorld();
   const r = await caseRatify(FOUNDER);
   assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 400));
-  assert.deepEqual([r.body.ok, r.body.attestor.member, r.body.deliveredBy], [true, "iris", { kind: "founder", member: null }]);
-  const [a] = w.pub.committed;
+  const attestor = r.body.attestor;
+  assert.deepEqual([r.body.ok, typeof attestor === "object" && attestor !== null && "member" in attestor ? attestor.member : undefined,
+                    r.body.deliveredBy], [true, "iris", { kind: "founder", member: null }]);
+  const a = present(w.pub.committed[0]);
   assert.deepEqual([a.attestorMember, a.deliveredBy], ["iris", "founder"],
     "the founder, from the session row — not member:admin (the folded viewer) and not iris (the signature)");
 });
@@ -297,24 +354,25 @@ test("R2, R12 (deliverer): a member of NO project carrying iris's valid signatur
   assert.deepEqual([w.pub.committed.length, w.count("published_cases")], [0, 0]);
   const owner = await caseRatify(as("iris"));
   assert.equal(owner.status, 200, JSON.stringify(owner.body).slice(0, 600));
-  assert.deepEqual([w.pub.committed.length, w.pub.committed[0].deliveredBy], [1, V("iris")]);
+  assert.deepEqual([w.pub.committed.length, present(w.pub.committed[0]).deliveredBy], [1, V("iris")]);
 });
 
 test("R4, R12 (deliverer): iris SIGNS and GUS's session DELIVERS at op=ratify, on a finding the ratified case pins — the answer names iris and gus apart, and the commit is handed each from its own source; the founder delivering the case's evidence is named the founder", async () => {
   const { w, P, iris, ids, caseRatify } = await caseWorld();
   assert.equal((await caseRatify(as("iris"))).status, 200);
-  const LEAD = ids[0], s = w.sha(LEAD);
+  const LEAD = present(ids[0]), s = w.sha(LEAD);
   const p = plane(w, as("gus"));
-  const r = await ratify(w, p, LEAD, s, await signBundle(iris, LEAD, s));
+  const r = await ratify(w, p, LEAD, s, await signBundle(iris, LEAD, present(s)));
   assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 400));
   assert.deepEqual([r.body.attestor, r.body.deliveredBy, r.body.caseId], ["iris", { kind: "member", member: "gus" }, CASE]);
-  const handed = () => w.calls.filter((c) => c[0] === "commitEdition").map(([, a]) => [a.bundleId, a.attestorMember, a.deliveredBy]);
+  const handed = () => w.calls.filter((c) => c[0] === "commitEdition").map(([, h]) => handedToCommit(h))
+    .map((a) => [a.bundleId, a.attestorMember, a.deliveredBy]);
   assert.deepEqual(handed(), [[LEAD, "iris", V("gus")]]);
   /* the case's evidence, in no case itself (the old suite's loose bundle), delivered by the founder */
   const INFO = "INFO-2026-9128-memo";
   w.promote(INFO, cleanInfoMd(INFO), "information");
   w.pub.resting.set(INFO, [{ case_id: CASE, finding: LEAD, project: P }]);
-  const e = await ratify(w, plane(w, FOUNDER), INFO, w.sha(INFO), await signBundle(iris, INFO, w.sha(INFO)));
+  const e = await ratify(w, plane(w, FOUNDER), INFO, w.sha(INFO), await signBundle(iris, INFO, present(w.sha(INFO))));
   assert.equal(e.status, 200, JSON.stringify(e.body).slice(0, 400));
   assert.deepEqual([e.body.attestor, e.body.deliveredBy], ["iris", { kind: "founder", member: null }]);
   assert.deepEqual(handed()[1], [INFO, "iris", "founder"]);
@@ -329,12 +387,12 @@ test("R3, R5, R12, R13 (deliverer, legacy): the store's committers called as a p
   const c = await w.r.ratifyCaseDocument({ caseId: CASE, edition: 1, docSha, sigArmored: sig, attestorKey: iris.keyB64,
                                      attestorMember: "iris", gateVersion: "legacy" });
   assert.equal(c.ok, true, JSON.stringify(c).slice(0, 400));
-  assert.deepEqual([w.pub.committed[0].attestorMember, w.pub.committed[0].deliveredBy], ["iris", null]);
+  assert.deepEqual([present(w.pub.committed[0]).attestorMember, present(w.pub.committed[0]).deliveredBy], ["iris", null]);
   const OLD = "INFO-2026-9128-memo2";
   w.promote(OLD, cleanInfoMd(OLD), "information");
   w.pub.resting.set(OLD, [{ case_id: CASE, finding: "INQ-2026-9128-lead", project: P }]);
-  const r = w.r.publish({ bundleId: OLD, bundleSha: w.sha(OLD), attestorKey: iris.keyB64, attestorMember: "iris",
-                          gateVersion: "legacy", sigArmored: sig, shas: [] });
+  const r = present(w.r.publish({ bundleId: OLD, bundleSha: present(w.sha(OLD)), attestorKey: iris.keyB64, attestorMember: "iris",
+                          gateVersion: "legacy", sigArmored: sig, shas: [] }));
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
   assert.deepEqual(w.row(`SELECT attestor_member, delivered_by FROM published_bundles WHERE bundle_id=?`, OLD),
     { attestor_member: "iris", delivered_by: null });
@@ -351,6 +409,7 @@ test("R3, R5, R12, R13 (deliverer, legacy): the store's committers called as a p
 const GQ = "INQ-2026-1015-case", PLAIN = "INQ-2026-1016-plain";
 const CH_CAP = "INFO-2026-1000-charter-cap", CH_CON = "INFO-2026-1000-charter-con";
 const CO_CAP = "INFO-2026-1000-code-cap", CO_CON = "INFO-2026-1000-code-con";
+/** @param {string} target @param {string} grade @param {string} axis @param {string} [ground] @returns {Leg} */
 const leg = (target, grade, axis, ground) => ({ target, role: "supports", grade, grade_axis: axis,
   grade_source: axis === "capture" ? "capture" : "resolution", ...(ground ? { ground } : {}) });
 const GROUNDED = [leg(CH_CAP, "B", "capture", "charter"), leg(CH_CON, "C", "connection", "charter"),
@@ -363,20 +422,24 @@ const GROUND_ROWS = [
   { target: GQ, axis: "connection", ground: "code", state: "graded", grade: "A" },
 ];
 function groundsDoc() {
-  const d = cleanCase({ caseId: CASE, edition: 1, project: "PROJ-2026-4200-grounds",
-                        members: [{ id: GQ, pin: "a".repeat(64) }, { id: PLAIN, pin: "b".repeat(64) }] });
+  const d = { ...cleanCase({ caseId: CASE, edition: 1, project: "PROJ-2026-4200-grounds",
+                             members: [{ id: GQ, pin: "a".repeat(64) }, { id: PLAIN, pin: "b".repeat(64) }] }) };
   d.case_strength = [
     { target: GQ, axis: "capture", state: "graded", grade: "B" }, { target: GQ, axis: "connection", state: "graded", grade: "A" },
     { target: PLAIN, axis: "capture", state: "graded", grade: "C" }, { target: PLAIN, axis: "connection", state: "graded", grade: "C" }];
   d.case_strength_grounds = GROUND_ROWS;
   return d;
 }
+/** @type {GroundsCtx} */
 const GCTX = { caseId: CASE, edition: 1, body: CASE_BODY, memberBasis: { [GQ]: GROUNDED, [PLAIN]: FLAT } };
+/** @param {FmObject} fm @param {GroundsCtx} [ctx] */
 const errors = (fm, ctx = GCTX) => checkCaseDocument(fm, ctx).filter((x) => x.severity === "error");
 
 test("R8 (grounds): a case document stating a grouped member's per-ground rows passes the case gate over the member's grounded basis; an unstructured member needs no row", async () => {
   assert.deepEqual(errors(groundsDoc()).map((x) => `${x.check}: ${x.message}`), []);
-  assert.equal(groundsDoc().case_strength_grounds.filter((r) => r.target === PLAIN).length, 0,
+  const rows = groundsDoc().case_strength_grounds;
+  assert.equal((Array.isArray(rows) ? rows : assert.fail("the document states its grounds rows"))
+    .filter((r) => typeof r === "object" && r !== null && r.target === PLAIN).length, 0,
     "the unstructured member states no branch row, and the document audits clean without one");
 });
 
@@ -384,7 +447,7 @@ test("R8 (grounds): stripped of the grouped member's rows the case document draw
   const stripped = { ...groundsDoc(), case_strength_grounds: [] };
   const errs = errors(stripped);
   assert.deepEqual(errs.map((x) => x.check), ["C-2.8"]);
-  assert.match(errs[0].message, new RegExp(`^case document, member ${GQ}: a case member requires published_strength_grounds when the basis names grounds`));
+  assert.match(present(errs[0]).message, new RegExp(`^case document, member ${GQ}: a case member requires published_strength_grounds when the basis names grounds`));
   const half = { ...groundsDoc(), case_strength_grounds: GROUND_ROWS.filter((r) => r.ground !== "code") };
   assert.deepEqual(errors(half).map((x) => [x.check, /names no row for ground 'code'/.test(x.message)]), [["C-2.8", true]]);
   assert.deepEqual(errors(stripped, { ...GCTX, memberBasis: null }), [], "an absent member basis leaves the arm unasked");
@@ -394,21 +457,23 @@ test("R2, R8 (grounds): op=caseratify's gate runs the same arm over the document
   for (const strip of [true, false]) {
     const { w, P, iris } = await people();
     w.promote(GQ, cleanInqMd(GQ)); w.bv.conc.set(w.key(P, GQ), OWN);
-    const d = cleanCase({ caseId: CASE, edition: 1, project: P, members: [{ id: GQ, pin: w.sha(GQ) }] });
+    const d = { ...cleanCase({ caseId: CASE, edition: 1, project: P, members: [{ id: GQ, pin: w.sha(GQ) }] }) };
     d.case_strength = [{ target: GQ, axis: "capture", state: "graded", grade: "B" }, { target: GQ, axis: "connection", state: "graded", grade: "A" }];
     d.case_strength_grounds = strip ? [] : GROUND_ROWS;
-    const text = fmText(d, { raw: ["case_conclusions:", ...caseConclusionRowLines(GQ, w.r.caseConclusionFor(P, GQ, V("iris"), "open"))],
+    /** @type {Readonly<ConclusionRowSource>} */
+    const conc = w.r.caseConclusionFor(P, GQ, V("iris"), "open");
+    const text = fmText(d, { raw: ["case_conclusions:", ...caseConclusionRowLines(GQ, conc)],
                              body: CASE_BODY });
     const docSha = w.caseDoc(CASE, 1, text);
     w.pub.facts.set(`${CASE}#1`, { ok: true, doc: { case_id: CASE, edition: 1, doc_sha: docSha, text },
       attribution: { reached: [], legacy: [], stated: [], current: [] }, signers: w.credentials.attestingKeys(),
       memberBasis: { [GQ]: GROUNDED }, priorCase: null });
     const p = plane(w, as("iris"));
-    const r = await caseRatifyOp(p.request({ caseId: CASE, edition: 1, expectedSha: docSha, sig: await signCase(iris, CASE, 1, docSha) }),
-                                 p.stub, p.ctx);
+    const r = replied(await caseRatifyOp(p.request({ caseId: CASE, edition: 1, expectedSha: docSha, sig: await signCase(iris, CASE, 1, docSha) }),
+                                 p.stub, p.ctx));
     if (strip) {
       assert.deepEqual([r.status, r.body.reason], [409, "GATE_REFUSED"]);
-      assert.ok(r.body.findings.some((x) => x.check === "C-2.8" && /requires published_strength_grounds/.test(x.detail)),
+      assert.ok(present(r.body.findings).some((x) => x.check === "C-2.8" && /requires published_strength_grounds/.test(x.detail)),
         JSON.stringify(r.body.findings).slice(0, 400));
       assert.equal(w.pub.committed.length, 0);
     } else {
@@ -437,33 +502,36 @@ async function twoFindingCase() {
   const { w, P, iris } = s;
   for (const q of [FIND_A, FIND_B]) { w.promote(q, cleanInqMd(q)); w.bv.conc.set(w.key(P, q), OWN); }
   const members = [{ id: FIND_A, pin: w.sha(FIND_A) }, { id: FIND_B, pin: w.sha(FIND_B), role: "supporting" }];
+  /** @type {[string, Readonly<ConclusionRowSource> | null][]} */
   const rows = members.map((m) => [m.id, w.r.caseConclusionFor(P, m.id, V("iris"), "open")]);
   const text = caseMd({ caseId: CASE, edition: 1, project: P, members, conclusions: rows, rowLines: caseConclusionRowLines });
   const docSha = w.caseDoc(CASE, 1, text);
+  /** @type {ActRead} */
   const c = await w.r.ratifyCaseDocument({ caseId: CASE, edition: 1, docSha, sigArmored: await signCase(iris, CASE, 1, docSha),
                                      attestorKey: iris.keyB64, attestorMember: "iris", gateVersion: GATE_VERSION,
                                      deliveredBy: V("iris") });
   assert.deepEqual([c.ok, c.awaiting], [true, [FIND_A, FIND_B]], JSON.stringify(c).slice(0, 300));
-  s.members = members;
-  s.ratifyAs = async (id, o = as("iris")) => {
+  /** @param {string} id @param {PlaneOptions} [o] */
+  const ratifyAs = async (id, o = as("iris")) => {
     const p = plane(w, o), at = w.sha(id);
-    return { ...(await ratify(w, p, id, at, await signBundle(iris, id, at))), p };
+    return { ...(await ratify(w, p, id, at, await signBundle(iris, id, present(at)))), p };
   };
-  return s;
+  return { ...s, members, ratifyAs };
 }
 
 test("R6 (multifinding): the first member ratifies on its own bytes and its case edition answers INCOMPLETE, awaiting the other, with no container; the last completes it and the container is assembled then, once, over both findings", async () => {
   const { w, ratifyAs } = await twoFindingCase();
   const r1 = await ratifyAs(FIND_A);
   assert.equal(r1.status, 200, JSON.stringify(r1.body).slice(0, 400));
-  assert.deepEqual([r1.body.caseId, r1.body.edition, r1.body.case.complete, r1.body.case.awaiting, r1.body.case.findings, r1.body.container],
+  assert.deepEqual([r1.body.caseId, r1.body.edition, present(r1.body.case).complete, present(r1.body.case).awaiting, present(r1.body.case).findings, r1.body.container],
     [CASE, 1, false, [FIND_B], [FIND_A], null]);
   assert.deepEqual(r1.p.assembled, [], "not before the last member lands");
   const r2 = await ratifyAs(FIND_B);
   assert.equal(r2.status, 200, JSON.stringify(r2.body).slice(0, 400));
-  assert.deepEqual([r2.body.case.complete, r2.body.case.awaiting, r2.body.case.findings], [true, [], [FIND_A, FIND_B]]);
+  assert.deepEqual([present(r2.body.case).complete, present(r2.body.case).awaiting, present(r2.body.case).findings], [true, [], [FIND_A, FIND_B]]);
   assert.equal(r2.p.assembled.length, 1, "assembled once");
-  const { cs, via } = r2.p.assembled[0];
+  const { cs, via } = /** @type {{cs: {case_id?: string, caseId?: string, edition: number, complete: boolean,
+    findings?: {bundle_id: string}[]}, via: string}} this module's own assembly arguments */ (present(r2.p.assembled[0]));
   assert.deepEqual([via, cs.case_id ?? cs.caseId, cs.edition, cs.complete, (cs.findings || []).map((f) => f.bundle_id)],
     ["ratify", CASE, 1, true, [FIND_A, FIND_B]]);
   assert.deepEqual(r2.body.container, { manifest_sha: "m".repeat(64), zip: "z" }, "the answer carries the container");
@@ -474,15 +542,15 @@ test("R6 (multifinding, REC-58): op=ratify's `case` block carries `complete` and
   const { ratifyAs } = await twoFindingCase();
   const r1 = await ratifyAs(FIND_A), r2 = await ratifyAs(FIND_B);
   for (const r of [r1, r2]) {
-    assert.deepEqual(Object.keys(r.body.case).sort(), ["awaiting", "complete", "detail", "edition", "findings"]);
-    assert.equal("opened" in r.body.case, false);
+    assert.deepEqual(Object.keys(present(r.body.case)).sort(), ["awaiting", "complete", "detail", "edition", "findings"]);
+    assert.equal("opened" in present(r.body.case), false);
   }
-  assert.deepEqual([r1.body.case.complete, r2.body.case.complete], [false, true]);
+  assert.deepEqual([present(r1.body.case).complete, present(r2.body.case).complete], [false, true]);
 });
 
 test("R4, R9 (multifinding): a finding whose own bytes name a case — its id, edition, scope, acknowledgement and roster — is GATE_REFUSED by C-2.8 naming EVERY key it found, and saying where those facts live; nothing crosses and the case is unmoved", async () => {
   const { w, members, ratifyAs } = await twoFindingCase();
-  const clean = w.record.readFile(FIND_A, "bundle.md").text;
+  const clean = fileText(w.record.readFile(FIND_A, "bundle.md"));
   const lie = clean.replace(/^(---\n)/, ["$1" + `case_id: ${CASE}`, "case_edition: 1",
     `case_scope: "whether the permits were issued as the minutes say"`, `bias_acknowledgement: "we expected the permits were late"`,
     `case_findings: [${FIND_A}, ${FIND_B}]`, ""].join("\n"));
@@ -491,11 +559,11 @@ test("R4, R9 (multifinding): a finding whose own bytes name a case — its id, e
   assert.deepEqual([r.status, r.body.reason], [409, "GATE_REFUSED"]);
   /* inquiry-grammar's sentence (its R69) for a member's bytes carrying case facts: one finding for each key, the key
      no longer named in it, so the five keys are counted, and the sentence says where those facts live. */
-  const named = r.body.findings.filter((x) => x.check === "C-2.8" && x.detail === CASE_FACTS);
+  const named = present(r.body.findings).filter((x) => x.check === "C-2.8" && x.detail === CASE_FACTS);
   assert.equal(named.length, 5, "one C-2.8 finding for each of the five case keys the bytes name");
   assert.match(CASE_FACTS, /case document a member reviews and ratifies/);
   assert.equal(w.count("published_bundles"), 0);
-  assert.deepEqual(w.publication.pinnedCaseEditionsOf(FIND_A, members[0].pin).map((x) => x.case_id), [CASE],
+  assert.deepEqual(w.publication.pinnedCaseEditionsOf(FIND_A, present(present(members[0]).pin)).map((x) => x.case_id), [CASE],
     "the case still pins the version it froze");
   revise(w, FIND_A, clean);
   const back = await ratifyAs(FIND_A);
@@ -504,8 +572,8 @@ test("R4, R9 (multifinding): a finding whose own bytes name a case — its id, e
 
 test("R5 (multifinding): a member that edits its own bytes after its case pinned them LEAVES the case — at the new sha no ratified case pins it, C-58.2, and nothing crosses; restoring the content restores the sha, the pin names it again and it crosses into the case", async () => {
   const { w, members, ratifyAs } = await twoFindingCase();
-  const [pinA] = members;
-  const clean = w.record.readFile(FIND_A, "bundle.md").text;
+  const pinA = present(members[0]);
+  const clean = fileText(w.record.readFile(FIND_A, "bundle.md"));
   revise(w, FIND_A, clean.replace("## Question\n\n", "## Question\n\nEdited after its case pinned it. "));
   assert.notEqual(w.sha(FIND_A), pinA.pin);
   const edited = await ratifyAs(FIND_A);
@@ -514,5 +582,5 @@ test("R5 (multifinding): a member that edits its own bytes after its case pinned
   revise(w, FIND_A, clean);
   assert.equal(w.sha(FIND_A), pinA.pin, "the pin is a statement about bytes: the same content is the same sha");
   const restored = await ratifyAs(FIND_A);
-  assert.deepEqual([restored.status, restored.body.caseId, restored.body.case.awaiting], [200, CASE, [FIND_B]]);
+  assert.deepEqual([restored.status, restored.body.caseId, present(restored.body.case).awaiting], [200, CASE, [FIND_B]]);
 });

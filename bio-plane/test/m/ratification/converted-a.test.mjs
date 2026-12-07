@@ -19,7 +19,7 @@ import { caseRatifyOp, ratifyOp } from "../../../src/ratification/ops.mjs";
 import { caseConclusionRowLines, checkCaseDocument, CASE_MEMBER_ROLES } from "../../../src/ratification/index.mjs";
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { CaseDocumentFacts, ConclusionRowSource } from "../../../src/ratification/index.mjs" */
+/** @import { CaseDocumentFacts, ConclusionRowSource, CaseActArgs, FindingCommitArgs } from "../../../src/ratification/index.mjs" */
 /** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
 /** @import { FrontMap, FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
 /** @import { PlaneReply, PlaneOptions, FmObject, FmScalar, SigningKey } from "./fixture.mjs" */
@@ -43,6 +43,12 @@ const map = (v) => {
 };
 /** A front-matter value the test requires to be a list. @param {FrontValue | undefined} v @returns {FrontValue[]} */
 const list = (v) => { if (!Array.isArray(v)) return assert.fail(`not a list: ${JSON.stringify(v)}`); return v; };
+/** The store half's `gatefacts` arm's answer (`w.op`), which the test requires to carry the signers, read as this
+ *  module's own op answers it. @param {unknown} v @returns {{signers: {key_b64: string}[]}} */
+const gateFactsRead = (v) => {
+  if (typeof v !== "object" || v === null || !("signers" in v)) return assert.fail(`gatefacts answered no signers: ${String(v)}`);
+  return /** @type {{signers: {key_b64: string}[]}} this module's own op answer */ (v);
+};
 /** An image's file the test requires to be text. @param {unknown} v @returns {string} */
 const textOf = (v) => { if (typeof v !== "string") return assert.fail(`not text: ${JSON.stringify(v)}`); return v; };
 
@@ -64,6 +70,7 @@ async function caseWorld({ mutate = (d) => d, body = CASE_BODY } = {}) {
   const P = w.project("Team", "alice", { joined: ["bo"] });
   w.inquiry(Q1);
   w.bv.conc.set(w.key(P, Q1), OWN);
+  /** @type {Readonly<ConclusionRowSource>} */
   const conc = w.r.caseConclusionFor(P, Q1, V("alice"), "open");
   const doc = mutate(cleanCase({ caseId: CASE, edition: 1, project: P, members: [{ id: Q1, pin: w.sha(Q1) }] }), P);
   const text = fmText(doc, { raw: ["case_conclusions:", ...caseConclusionRowLines(Q1, conc)], body });
@@ -136,14 +143,18 @@ function commitWorld() {
   const members = [{ id: Q1, pin: w.sha(Q1), role: "load_bearing" }, { id: Q2, pin: w.sha(Q2), role: "supporting" }];
   /** @param {number} edition @param {string} project @param {{id: string, pin: string | null, role: string}[]} [ms] */
   const store = (edition, project, ms = members) => {
-    /** @type {[string, ConclusionRowSource | null][]} */
+    /** @type {[string, Readonly<ConclusionRowSource> | null][]} */
     const rows = ms.map((m) => [m.id, w.r.caseConclusionFor(project, m.id, V("alice"), "open")]);
     return w.caseDoc(CASE, edition, caseMd({ caseId: CASE, edition, project, members: ms, conclusions: rows,
                                              rowLines: caseConclusionRowLines }));
   };
-  /** @param {number} edition @param {string} docSha @param {{[field: string]: unknown}} [o] @returns {Promise<ActRead>} */
-  const commit = (edition, docSha, o = {}) => w.r.ratifyCaseDocument({ caseId: CASE, edition, docSha, sigArmored: SIG,
-    attestorKey: "KEY", attestorMember: "alice", gateVersion: "plane-gate/1.0", deliveredBy: V("alice"), ...o });
+  /** @param {number} edition @param {string} docSha @param {CaseActArgs} [o] @returns {Promise<ActRead>} */
+  const commit = (edition, docSha, o = {}) => {
+    /** @type {CaseActArgs} */
+    const args = { caseId: CASE, edition, docSha, sigArmored: SIG,
+      attestorKey: "KEY", attestorMember: "alice", gateVersion: "plane-gate/1.0", deliveredBy: V("alice"), ...o };
+    return w.r.ratifyCaseDocument(args);
+  };
   return { w, P, P2, members, store, commit };
 }
 
@@ -184,7 +195,7 @@ test("R3 (caseproduction §8): a later edition naming another producing project 
 test("R5 (caseproduction §8): once the case document is committed, a member at the pinned sha crosses by op=ratify's commit under an owner's signature, and a joined non-owner's signature is refused", async () => {
   const { w, P, store, commit } = commitWorld();
   assert.equal((await commit(1, store(1, P))).ok, true);
-  /** @param {{attestorMember?: string, deliveredBy?: string}} [o] */
+  /** @param {{attestorMember?: string, deliveredBy?: string}} [o] @returns {FindingCommitArgs} */
   const args = (o = {}) => ({ bundleId: Q1, bundleSha: present(w.sha(Q1)), attestorKey: "K", attestorMember: "alice",
     gateVersion: "g", sigArmored: "s", shas: [{ sha256: w.sha(Q1), path: "bundle.md", kind: "bundle", bytes: 1 }],
     edges: [], deliveredBy: V("alice"), ...o });
@@ -348,9 +359,8 @@ test("R4, R7 (signer-enrolment §4): the gate's signers are credentials' attesti
   const sha = present(w.sha(DOC));
   const attesting = w.credentials.attestingKeys().map((k) => k.key_b64).sort();
   assert.deepEqual(attesting, [present(K.alice).keyB64, present(K.bo).keyB64].sort(), "fixture: two of the four registered keys attest");
-  const facts = present(w.op("gatefacts", { id: DOC, viewer: V("alice") }));
-  const signers = "signers" in facts ? facts.signers : assert.fail(`gatefacts answered no signers: ${JSON.stringify(facts)}`);
-  assert.deepEqual(signers.map((s) => s.key_b64).sort(), attesting, "R7: the gate reads credentials' one predicate (its R11)");
+  const facts = gateFactsRead(w.op("gatefacts", { id: DOC, viewer: V("alice") }));
+  assert.deepEqual(facts.signers.map((s) => s.key_b64).sort(), attesting, "R7: the gate reads credentials' one predicate (its R11)");
   /** @param {string} who @returns {Promise<Replied>} */
   const weigh = async (who) => {
     const p = plane(w);

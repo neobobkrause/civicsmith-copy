@@ -16,6 +16,10 @@ import { caseConclusionRowLines } from "../../../src/ratification/index.mjs";
  *  @typedef {CaseDocumentFacts & {attribution: {reached: string[], legacy: string[], stated: string[], current: string[]},
  *    signers: AttestingKey[]}} SteeredFacts */
 /** One store call the timed plane recorded: its op, and when it started and ended. @typedef {{op: string, start: number, end: number | null}} TimedCall */
+/** The plane's context as its door's clock is read off it (`ctx.stateTiming`), a member it holds only once a test sets it, beside
+ *  the context's environment. @typedef {{readonly env: unknown, stateTiming?: ((name: string, ms: number) => void) | null}} DoorClock */
+/** The plane's context, as a test sets or removes the door's clock on it. @param {DoorClock} ctx @returns {DoorClock} */
+const clockOf = (ctx) => ctx;
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
 /** The act's answer the Worker half relays, as this module's own op writes it (its own channel), from the reply the
@@ -81,7 +85,7 @@ function timed(w) {
   p.ctx.env.PUBLISHED = wrap(p.ctx.env.PUBLISHED);
   /** @type {[string, number][]} */
   const phases = [];
-  p.ctx.stateTiming = (name, ms) => phases.push([name, ms]);
+  clockOf(p.ctx).stateTiming = (name, ms) => phases.push([name, ms]);
   for (const s of SHAS) p.captures.set(`s/captures/${s}`, new TextEncoder().encode(`doc ${s}`));
   return { p, calls, bucket, phases, peak: () => peak };
 }
@@ -157,7 +161,7 @@ test("R60: the phases gate, commit, copy, assemble and reuse are stated once eac
   assert.deepEqual(t.phases.map(([n]) => n), ["gate", "commit", "copy", "assemble", "reuse"]);
   for (const [, ms] of t.phases) assert.ok(Number.isFinite(ms) && ms >= 0);
   const bare = timed(w);
-  delete bare.p.ctx.stateTiming;
+  delete clockOf(bare.p.ctx).stateTiming;
   const res = await caseRatifyOp(bare.p.request(body), bare.p.stub, bare.p.ctx);
   assert.equal(res.status === 200 || bodyOf(res).existed, true, "no hook, no change to the act");
 });

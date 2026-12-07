@@ -21,7 +21,7 @@ import { checkCaseDocument, completenessFields, caseMemberFindings, isCaseMember
          RATIFY_SCOPE_CHECKS as SCOPE } from "../../../src/ratification/index.mjs";
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { caseDocumentStatesMemberBlocks } from "../../../src/publication/checks.mjs";
-/** @import { CaseDocumentFacts, PinnedEdition } from "../../../src/ratification/index.mjs" */
+/** @import { CaseDocumentFacts, PinnedEdition, ConclusionRowSource } from "../../../src/ratification/index.mjs" */
 /** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
 /** @import { PlaneReply, PlaneOptions, FmObject, FmValue, FmMap } from "./fixture.mjs" */
@@ -179,6 +179,7 @@ async function caseWorld({ mutate = (d) => d } = {}) {
   const P = w.project("Team", "alice", { joined: ["bo"] });
   w.inquiry(Q1);
   w.bv.conc.set(w.key(P, Q1), OWN);
+  /** @type {Readonly<ConclusionRowSource>} */
   const conc = w.r.caseConclusionFor(P, Q1, V("alice"), "open");
   const doc = mutate(cleanCase({ caseId: CASE, edition: 1, project: P, members: [{ id: Q1, pin: w.sha(Q1) }] }));
   const text = fmText(doc, { raw: ["case_conclusions:", ...caseConclusionRowLines(Q1, conc)], body: CASE_BODY });

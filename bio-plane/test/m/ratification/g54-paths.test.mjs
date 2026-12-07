@@ -17,12 +17,16 @@ import * as publicationWorker from "../../../src/publication/worker.mjs";
 import { publicationOps } from "../../../src/publication/index.mjs";
 import { publicReadOf, publicReadOps } from "../../../src/public-read/index.mjs";
 import { assembleCaseContainerRefusal } from "../public-read/fixtures.mjs";
-/** @import { CaseDocumentFacts, RestingFinding, ScheduledOutcome } from "../../../src/ratification/index.mjs" */
-/** @import { AssembleArgs, FailureArgs, CaseState, CaseContainer } from "../../../src/ratification/finding.mjs" */
+/** @import { CaseDocumentFacts, RestingFinding, ScheduledOutcome, CaseCommit, CopiedMaterial, PublishResult, RatificationWorker }
+ *    from "../../../src/ratification/index.mjs" */
+/** @import { PublishAnswer } from "../../../src/ratification/finding.mjs" */
+/** @import { AssembleArgs, FailureArgs, CaseState, CaseContainer, Prior, DoStub } from "../../../src/ratification/finding.mjs" */
 /** @import { SweepAttempt, OwedEdition } from "../../../src/ratification/casefile.mjs" */
 /** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
 /** @import { PlaneReply, PlaneOptions, FixtureBucket, FixtureStorage, WorldOptions } from "./fixture.mjs" */
 /** @import { Publication } from "../../../src/publication/index.mjs" */
+/** @import { FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { InlineFile, BlobFile } from "../../../src/record-core/index.mjs" */
 
 /** A copy's statement as the act's answer carries it. @typedef {{r2?: string, reason?: string, detail?: string}} PublishedRead */
 /** The case file's statement as the act's answer carries it. @typedef {{ok?: boolean, reason?: string, code?: string,
@@ -42,8 +46,30 @@ import { assembleCaseContainerRefusal } from "../public-read/fixtures.mjs";
 /** What a stand-in recorder of a failure answers. @typedef {{ok: boolean, code?: string}} RecorderAnswer */
 /** The plane's members a test changes before the act: the published bucket, the assembly and the recorder handed to the act,
  *  and the evidence bucket's bytes. @typedef {{ctx: {env: {PUBLISHED: FixtureBucket}, assembleCaseContainer?: ((a: AssembleArgs) => Promise<CaseContainer>) | null,
- *    recordCaseFileFailure?: ((a: FailureArgs) => Promise<RecorderAnswer | undefined>) | null}, captures: Map<string, Uint8Array>,
+ *    recordCaseFileFailure?: ((a: FailureArgs) => Promise<RecorderAnswer | void>) | null}, captures: Map<string, Uint8Array>,
  *    assembled: unknown[]}} Tweakable */
+/** The real case commit's answer, which the test requires to be there, with the materials the test says it holds.
+ *  @param {CaseCommit} done @param {CopiedMaterial[]} materials */
+const withMaterials = (done, materials) => ({ ...present(done), materials });
+/** The finding's commit's answer, which the test requires to be a commit made. @param {PublishResult} p @returns {PublishAnswer} */
+const committedOf = (p) => { if (!p || p.ok === false) return assert.fail(`not committed: ${JSON.stringify(p)}`); return p; };
+/** The op the store door serves by the name asked, of the ops publication and public-read declare (their own tables).
+ *  @param {{[op: string]: () => unknown}} ops @param {string} name */
+const opNamed = (ops, name) => Object.entries(ops).find(([n]) => n === name)?.[1];
+/** The plane's binding public-read's assembly reads (`bindPublishedPlane`), as these tests make it: its envelope helpers,
+ *  and a store read answered from the door's `{ok, result}` envelope (the test's own door). */
+const planeBinding = () => ({
+  json: (/** @type {unknown} */ o, status = 200) => ({ status, body: o }), STORE_SILENT_REASON: "STORE_DID_NOT_ANSWER", STORE_SILENT_DETAIL: "the store did not answer",
+  PUBLISHED_STORE: "s", storeSilent: (/** @type {string} */ op) => ({ status: 502, body: { ok: false, reason: "STORE_DID_NOT_ANSWER", op } }),
+  requiredArgument: (/** @type {string} */ op, /** @type {string} */ argument, /** @type {unknown} */ shape, /** @type {unknown} */ error) => ({ ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error }), // fixtures-contract: answer-envelope door-helpers
+  doAnswer: async (/** @type {Promise<Response>} */ res) => {
+    /** @type {unknown} */
+    let out = null;
+    try { out = await (await res).json(); } catch { out = null; }
+    return out && typeof out === "object" && "ok" in out && out.ok === true
+      ? { answered: true, result: "result" in out ? out.result : undefined } : { answered: false }; } });
+/** A held file's inline text, which the test requires. @param {InlineFile | BlobFile | null} f @returns {string} */
+const inlineText = (f) => { if (!f || !("text" in f)) return assert.fail("the file is not held inline"); return f.text; };
 /** An act's reply, its answer read, and the plane it ran on. @typedef {{status: number, body: ActRead, p: Tweakable}} Acted */
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
@@ -127,8 +153,8 @@ async function house({ worker = null, steer = {} } = {}) {
  *  attempts?: number, next_at?: number}} SeenRow */
 /** An attempt recorded through publication's writer, as the stand-in keeps it. @typedef {{caseId: string, edition: number,
  *  state: string, why?: LedgerWhy | null | undefined, at?: unknown}} RecordedAttempt */
-/** One owed edition, as the stand-in ledger answers it. @typedef {{case: string | number | bigint | null,
- *  edition: string | number | bigint | null, attempts: number, state: string | null, why: LedgerWhy | null, next_at: string}} OwedRow */
+/** One owed edition, as the stand-in ledger answers it. @typedef {{case: string | number | bigint | null | undefined,
+ *  edition: string | number | bigint | null | undefined, attempts: number, state: string | null, why: LedgerWhy | null, next_at: string}} OwedRow */
 /** A refusal the stand-in assembly answers from public-read's fixture, by its code. @typedef {"MATERIAL_MISSING" | "BUCKET_FAILED"} RefusedCode */
 /** The case file the stand-in assembly answers: public-read's refusal, or a built one with its part addresses.
  *  @typedef {CaseContainer | {manifest_sha: string, files: number, part_addresses: {index: number, bytes: number}[]}} StandInContainer */
@@ -202,7 +228,7 @@ function ledgerOn(w) {
 
 /* ============================================================== the completing paths */
 
-const throwingPut = (p) => { p.ctx.env.PUBLISHED.put = async () => { throw new Error("bucket refused (injected)"); }; };
+const throwingPut = (/** @type {Tweakable} */ p) => { p.ctx.env.PUBLISHED.put = async () => { throw new Error("bucket refused (injected)"); }; };
 
 test("R6, R57: op=caseratify — a sitting member's copy that throws after the commit is stated in the answer (200), handed to the assembly as prior.copy_error, and the edition is assembled all the same; control: no failure, no copy_error", async () => {
   const s = await house();
@@ -210,17 +236,18 @@ test("R6, R57: op=caseratify — a sitting member's copy that throws after the c
   const bad = await s.act(caseRatifyOp, e.body(), {}, throwingPut);
   assert.equal(bad.status, 200, JSON.stringify(bad.body).slice(0, 400));
   assert.equal(bad.body.ok, true);
-  assert.deepEqual([bad.body.sitting[0].published.r2, bad.body.sitting[0].published.reason], ["COPY_FAILED", "COPY_FAILED"],
+  assert.deepEqual([present(bad.body.sitting[0]).published.r2, present(bad.body.sitting[0]).published.reason], ["COPY_FAILED", "COPY_FAILED"],
                    "the answer states the copy that failed where it would have counted");
   assert.equal(bad.p.assembled.length, 1);
-  assert.match(bad.p.assembled[0].prior.copy_error, /bucket refused/);
-  assert.deepEqual([bad.p.assembled[0].prior.materials_missing, bad.p.assembled[0].prior.copy_code], [[], "BUCKET_FAILED"]);
+  const handed = present(assembledBy(bad.p)[0]);
+  assert.match(String(handed.prior.copy_error), /bucket refused/);
+  assert.deepEqual([handed.prior.materials_missing, handed.prior.copy_code], [[], "BUCKET_FAILED"]);
   const s2 = await house();
   const e2 = await s2.edition(1);
   const ok = await s2.act(caseRatifyOp, e2.body());
   assert.equal(ok.status, 200);
-  assert.deepEqual(ok.p.assembled[0].prior, { materials_missing: [], copy_error: null, copy_code: null, absent: false }, "control: nothing failed");
-  assert.equal("reason" in ok.body.sitting[0].published, false);
+  assert.deepEqual(present(assembledBy(ok.p)[0]).prior, { materials_missing: [], copy_error: null, copy_code: null, absent: false }, "control: nothing failed");
+  assert.equal("reason" in present(ok.body.sitting[0]).published, false);
 });
 
 test("R6, R39, R57: op=caseratify — the materials copyMaterials could not copy reach the assembly as prior.materials_missing; the answer's materials_copied is as it was; control: all copied, none missing", async () => {
@@ -228,11 +255,11 @@ test("R6, R39, R57: op=caseratify — the materials copyMaterials could not copy
     const s = await house();
     const e = await s.edition(1);
     const real = s.w.publication.commitCaseEdition;
-    s.w.publication.commitCaseEdition = (a) => ({ ...real(a), materials: [{ sha: A, held: "evidence" }] });
+    s.w.publication.commitCaseEdition = (a) => withMaterials(real(a), [{ sha: A, held: "evidence" }]);
     const r = await s.act(caseRatifyOp, e.body(), {}, (p) => { if (present) p.captures.set(`s/captures/${A}`, new TextEncoder().encode("document A")); });
     assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 300));
     assert.deepEqual(r.body.materials_copied, present ? { copied: 1, present: 0, missing: [] } : { copied: 0, present: 0, missing: [A] });
-    assert.deepEqual(r.p.assembled[0].prior, { materials_missing: present ? [] : [{ sha: A, absent: true }], copy_error: null, copy_code: null, absent: !present }, present ? "control" : "missing");
+    assert.deepEqual(assembledBy(r.p)[0]?.prior, { materials_missing: present ? [] : [{ sha: A, absent: true }], copy_error: null, copy_code: null, absent: !present }, present ? "control" : "missing");
   }
 });
 
@@ -240,14 +267,15 @@ test("R6, R57: op=caseratify and op=ratify — an assembly that throws after the
   const boom = async () => { throw new Error("assembly blew up (injected)"); };
   const s = await house();
   const e = await s.edition(1);
+  /** @type {FailureArgs[]} */
   const recorded = [];
   const r = await s.act(caseRatifyOp, e.body(), {}, (p) => { p.ctx.assembleCaseContainer = boom;
                                                             p.ctx.recordCaseFileFailure = async (a) => { recorded.push(a); return { ok: true, code: "UNKNOWN" }; }; });
   assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 300));
   assert.deepEqual([r.body.container.ok, r.body.container.reason, r.body.container.code], [false, "ASSEMBLY_FAILED", "UNKNOWN"]);
   assert.deepEqual(recorded.map((a) => [a.cs.caseId ?? a.cs.case_id, a.via, a.step]), [[e.caseId, "caseratify", "build"]]);
-  assert.match(String(recorded[0].error.message), /assembly blew up/);
-  assert.equal(typeof recorded[0].stub.fetch, "function", "the recorder is handed the object's door");
+  assert.match(String(messageOf(present(recorded[0]).error)), /assembly blew up/);
+  assert.equal(typeof present(recorded[0]).stub.fetch, "function", "the recorder is handed the object's door");
   const s2 = await house();
   const e2 = await s2.edition(1);
   const silent = await s2.act(caseRatifyOp, e2.body(), {}, (p) => { p.ctx.assembleCaseContainer = boom;
@@ -268,23 +296,27 @@ test("R6, R57: op=ratify — the last member's copy that throws is stated in the
   const P = w.project("Team", "alice");
   w.promote(DOC, cleanInfoMd(DOC), "information");
   w.pub.resting.set(DOC, [{ case_id: "CASE-2026-0001", finding: Q, project: P }]);
-  const sha = w.sha(DOC), sig = await signBundle(key, DOC, sha);
+  const sha = present(w.sha(DOC)), sig = await signBundle(key, DOC, sha);
+  /** @type {CaseState} */
   const cs = { case_id: "CASE-2026-0001", edition: 1, complete: true, manifest_sha: null, awaiting: [], findings: [{ bundle_id: DOC }] };
   w.publication.commitEdition = () => ({ ok: true, existed: false, edition: 1, caseId: "CASE-2026-0001", case: cs });
+  /** @param {(p: Tweakable) => void} [tweak] @returns {Promise<Acted>} */
   const run = async (tweak = () => {}) => { const p = plane(w); tweak(p);
-    const res = await ratifyOp(p.request({ bundleId: DOC, expectedSha: sha, sig }), p.stub, p.ctx); return { ...res, p }; };
+    const res = await ratifyOp(p.request({ bundleId: DOC, expectedSha: sha, sig }), p.stub, p.ctx); return { status: res.status, body: bodyOf(res), p }; };
+  /** @type {FailureArgs[]} */
   const recorded = [];
+  /** @param {FailureArgs} a @returns {Promise<RecorderAnswer>} */
   const recorder = async (a) => { recorded.push(a); return { ok: true, code: "BUCKET_FAILED" }; };
   const bad = await run((p) => { throwingPut(p); p.ctx.recordCaseFileFailure = recorder; });
   assert.equal(bad.status, 200, JSON.stringify(bad.body).slice(0, 300));
   assert.deepEqual([bad.body.published.r2, bad.body.published.reason], ["COPY_FAILED", "COPY_FAILED"]);
-  assert.match(bad.body.published.detail, /bucket refused/);
+  assert.match(String(bad.body.published.detail), /bucket refused/);
   assert.equal(bad.p.assembled.length, 0, "the assembly is not reached over a copy that failed");
   assert.deepEqual(recorded.map((a) => [a.via, a.step, a.cs.case_id]), [["ratify", "copy", "CASE-2026-0001"]]);
   assert.deepEqual([bad.body.container.ok, bad.body.container.reason, bad.body.container.code], [false, "COPY_FAILED", "BUCKET_FAILED"]);
   const good = await run((p) => { p.ctx.recordCaseFileFailure = recorder; });
   assert.deepEqual([good.p.assembled.length, recorded.length], [1, 1], "control: one assembly, nothing more recorded");
-  assert.deepEqual(good.p.assembled[0].prior, { materials_missing: [], copy_error: null, copy_code: null, absent: false });
+  assert.deepEqual(present(assembledBy(good.p)[0]).prior, { materials_missing: [], copy_error: null, copy_code: null, absent: false });
   assert.equal("reason" in good.body.published, false);
 });
 
@@ -292,9 +324,14 @@ test("R6, R57: op=ratify — the last member's copy that throws is stated in the
 
 test("R6, R42, R57: the scheduled publisher completing two editions keeps both outcomes (after.containers, one {case, edition, built, code?} each), the last as after.container as before; a copy that throws goes to the assembly as prior; control: one edition, one entry", async () => {
   for (const two of [true, false]) {
-    const captures = new Map(), published = new Map();
+    /** @type {Map<string, Uint8Array>} */
+    const captures = new Map();
+    /** @type {Map<string, Uint8Array>} */
+    const published = new Map();
     const env = { CAPTURES: bucketOver(captures), PUBLISHED: bucketOver(published) };
+    /** @type {AssembleArgs[]} */
     const calls = [];
+    /** @type {RatificationWorker} */
     const worker = { env, storeName: "s", stub: { fetch: async () => { throw new Error("not reached"); } },
       assembleCaseContainer: async (a) => { calls.push(a); const id = a.cs.caseId ?? a.cs.case_id;
         return id === "CASE-2026-6001" ? { manifest_sha: "9".repeat(64), files: 3 } : { ok: false, reason: "STORE_DID_NOT_ANSWER", code: "STORE_SILENT" }; } };
@@ -303,7 +340,10 @@ test("R6, R42, R57: the scheduled publisher completing two editions keeps both o
     const real = s.w.r.publish.bind(s.w.r);
     /* a sha several cases pin ratifies with no sole case (`containerCases`, IC-74): here the edition and one more */
     s.w.r.publish = (m) => { const p = real(m);
-      return two ? { ...p, case: undefined, containerCases: [p.case, { case_id: "CASE-2026-9999", caseId: "CASE-2026-9999", edition: 1, complete: true, manifest_sha: null }] } : p; };
+      if (!two) return p;
+      const sole = committedOf(p);
+      return { ...sole, case: undefined, containerCases: [sole.case, { case_id: "CASE-2026-9999", caseId: "CASE-2026-9999", edition: 1, complete: true, manifest_sha: null }] }; };
+    /** @type {ScheduledOutcome | null} */
     let spied = null;
     const publisher = s.w.r.publishScheduled.bind(s.w.r);
     s.w.r.publishScheduled = async (entry, now) => (spied = await publisher(entry, now));
@@ -311,38 +351,48 @@ test("R6, R42, R57: the scheduled publisher completing two editions keeps both o
     assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 400));
     const due = await s.w.schedule.publishDue(new Date(Date.parse(r.body.publish_at) + 3600e3).toISOString());
     assert.equal(due.taken[0].state, "published", JSON.stringify(due.taken[0]).slice(0, 400));
-    assert.equal(spied.published, true);
-    const containers = spied.after.containers;
+    const outcome = publishedOutcome(spied);
+    assert.equal(outcome.published, true);
+    const containers = present(outcome.after.containers);
     assert.deepEqual(containers.map((c) => [c.case, c.edition, c.built, c.code ?? null]),
       two ? [[e.caseId, 1, true, null], ["CASE-2026-9999", 1, false, "STORE_SILENT"]] : [[e.caseId, 1, true, null]],
       two ? "both editions' outcomes are kept, the built one and the one that was not" : "control: one edition, one entry");
     assert.equal(calls.length, containers.length);
-    assert.deepEqual(spied.after.container, two ? { ok: false, reason: "STORE_DID_NOT_ANSWER", code: "STORE_SILENT" } : { manifest_sha: "9".repeat(64), files: 3 },
+    assert.deepEqual(outcome.after.container, two ? { ok: false, reason: "STORE_DID_NOT_ANSWER", code: "STORE_SILENT" } : { manifest_sha: "9".repeat(64), files: 3 },
                      "after.container stays the last edition's statement, as before");
-    assert.deepEqual(calls[0].prior, { materials_missing: [], copy_error: null, copy_code: null, absent: false });
+    assert.deepEqual(present(calls[0]).prior, { materials_missing: [], copy_error: null, copy_code: null, absent: false });
   }
 });
 
 test("R6, R57: the scheduled publisher's assembly that throws is recorded for the edition and stated (ASSEMBLY_FAILED, built false); a copy of a member that throws reaches the assembly as prior.copy_error", async () => {
-  const captures = new Map(), published = new Map();
+  /** @type {Map<string, Uint8Array>} */
+  const captures = new Map();
+  /** @type {Map<string, Uint8Array>} */
+  const published = new Map();
   const env = { CAPTURES: bucketOver(captures), PUBLISHED: bucketOver(published) };
   env.PUBLISHED.put = async () => { throw new Error("bucket refused (injected)"); };
-  const recorded = [], seen = [];
+  /** @type {FailureArgs[]} */
+  const recorded = [];
+  /** @type {Prior[]} */
+  const seen = [];
+  /** @type {RatificationWorker} */
   const worker = { env, storeName: "s", stub: { fetch: async () => { throw new Error("not reached"); } },
     assembleCaseContainer: async (a) => { seen.push(a.prior); throw new Error("assembly blew up (injected)"); },
-    recordCaseFileFailure: async (a) => { recorded.push(a); return { ok: true, code: "UNKNOWN" }; } };
+    recordCaseFileFailure: /** @param {FailureArgs} a @returns {Promise<RecorderAnswer>} */ async (a) => { recorded.push(a); return { ok: true, code: "UNKNOWN" }; } };
   const s = await house({ worker });
   const e = await s.edition(1);
+  /** @type {ScheduledOutcome | null} */
   let spied = null;
   const publisher = s.w.r.publishScheduled.bind(s.w.r);
   s.w.r.publishScheduled = async (entry, now) => (spied = await publisher(entry, now));
   const r = await s.act(publishAtOp, e.body({ at: AT }));
   assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 300));
   await s.w.schedule.publishDue(new Date(Date.parse(r.body.publish_at) + 3600e3).toISOString());
-  assert.equal(spied.published, true);
-  assert.deepEqual(spied.after.containers.map((c) => [c.case, c.built, c.code]), [[e.caseId, false, "UNKNOWN"]]);
+  const outcome = publishedOutcome(spied);
+  assert.equal(outcome.published, true);
+  assert.deepEqual(present(outcome.after.containers).map((c) => [c.case, c.built, c.code]), [[e.caseId, false, "UNKNOWN"]]);
   assert.deepEqual(recorded.map((a) => [a.via, a.step]), [["publishscheduled", "build"]]);
-  assert.match(seen[0].copy_error, /bucket refused/, "the member's copy that threw reached the assembly");
+  assert.match(String(present(seen[0]).copy_error), /bucket refused/, "the member's copy that threw reached the assembly");
 });
 
 /* ============================================================== the retry's state names the publishing group */
@@ -352,8 +402,9 @@ test("R6, R57: a re-sent op=caseratify on a complete edition without a case file
   const e = await s.edition(1);
   const first = await s.act(caseRatifyOp, e.body());
   assert.equal(first.status, 200);
+  /** @type {[string, number, FrontValue][]} */
   const asked = [];
-  const stateOf = s.w.publication.caseEditionState;
+  const stateOf = present(s.w.publication.caseEditionState);
   s.w.publication.caseEditionState = (c, ed, group) => { asked.push([c, ed, group]); return stateOf(c, ed, group); };
   const retry = e.body({ members: undefined });   /* the case's own signature again, without its sitting */
   const again = await s.act(caseRatifyOp, retry);
@@ -361,10 +412,10 @@ test("R6, R57: a re-sent op=caseratify on a complete edition without a case file
   assert.deepEqual(asked.at(-1), [e.caseId, 1, "test-group"], "the group is the member's own, as the commit passes it");
   assert.equal(again.p.assembled.length, 1, "complete, no manifest: assembled at the retry");
   /* a manifest was recorded but the ledger says the attempt did not end built (publication's casefile_state): still owed */
-  s.w.publication.caseEditionState = (c, ed, group) => ({ ...stateOf(c, ed, group), manifest_sha: "d".repeat(64), casefile_state: "failed" });
+  s.w.publication.caseEditionState = (c, ed, group) => ({ ...present(stateOf(c, ed, group)), manifest_sha: "d".repeat(64), casefile_state: "failed" });
   const owed = await s.act(caseRatifyOp, retry);
   assert.equal(owed.p.assembled.length, 1, "manifest_sha set, state failed: owed");
-  s.w.publication.caseEditionState = (c, ed, group) => ({ ...stateOf(c, ed, group), manifest_sha: "d".repeat(64), casefile_state: "built" });
+  s.w.publication.caseEditionState = (c, ed, group) => ({ ...present(stateOf(c, ed, group)), manifest_sha: "d".repeat(64), casefile_state: "built" });
   const built = await s.act(caseRatifyOp, retry);
   assert.equal(built.p.assembled.length, 0, "control: built is not owed");
 });
@@ -373,34 +424,43 @@ test("R6, R57: a re-sent op=caseratify on a complete edition without a case file
 
 /* three complete editions with no case file, laid by the real commit (a sitting of the case and its finding whose assembly
    never ran), as 4783 and 6227 were */
+/** @param {number} [n] @param {{worker?: RatificationWorker, steer?: {readonly [method: string]: unknown}}} [o] */
 async function owedHouse(n = 3, { worker: extra = {}, steer: steerExtra = {} } = {}) {
-  const captures = new Map(), published = new Map();
+  /** @type {Map<string, Uint8Array>} */
+  const captures = new Map();
+  /** @type {Map<string, Uint8Array>} */
+  const published = new Map();
   const env = { CAPTURES: bucketOver(captures), PUBLISHED: bucketOver(published) };
+  /** @type {{ledger?: StandInLedger}} */
   const holder = {};
+  /** @type {RatificationWorker} */
   const worker = { env, storeName: "s", stub: { fetch: async () => { throw new Error("not reached"); } },
-    assembleCaseContainer: (a) => holder.ledger.assemble(a), recordCaseFileFailure: async () => ({ ok: true }), ...extra };
-  const steer = { caseFilesOwed: (a) => holder.ledger.owed(a), caseFileNextAt: () => holder.ledger.nextAt(),
-                  recordCaseFileAttempt: (a) => holder.ledger.record(a), ...steerExtra };
+    assembleCaseContainer: (a) => present(holder.ledger).assemble(a),
+    recordCaseFileFailure: /** @returns {Promise<RecorderAnswer>} */ async () => ({ ok: true }), ...extra };
+  const steer = { caseFilesOwed: (/** @type {{now: number, limit: number}} */ a) => present(holder.ledger).owed(a),
+                  caseFileNextAt: () => present(holder.ledger).nextAt(),
+                  recordCaseFileAttempt: (/** @type {RecordedAttempt} */ a) => present(holder.ledger).record(a), ...steerExtra };
   const s = await house({ worker, steer });
-  holder.ledger = ledgerOn(s.w);
+  const ledger = ledgerOn(s.w);
+  holder.ledger = ledger;
   for (let i = 1; i <= n; i++) {
     const e = await s.edition(i);
     const r = await s.act(caseRatifyOp, e.body(), {}, (p) => { p.ctx.assembleCaseContainer = async () => REFUSALS.notAssembled; });
     assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 300));
   }
   for (const e of s.editions) assert.deepEqual(s.w.realPub.caseEditionState(e.caseId, 1).complete, true);
-  return { ...s, ledger: holder.ledger, captures, published, env, worker };
+  return { ...s, ledger, captures, published, env, worker };
 }
 
 test("R57: the sweep takes the oldest owed editions, two a tick (a third waits), and builds each; a second tick builds the third; a tick after that calls the assembly 0 times", async () => {
   const s = await owedHouse(3);
   const t1 = await s.w.r.caseFileSweep(1_000);
   assert.equal(t1.ok, true);
-  assert.deepEqual(s.ledger.calls.map((c) => c.cs.caseId ?? c.cs.case_id), [s.editions[0].caseId, s.editions[1].caseId], "oldest first, two");
-  assert.deepEqual(t1.built.map((b) => [b.case, b.edition, b.built]), [[s.editions[0].caseId, 1, true], [s.editions[1].caseId, 1, true]]);
+  assert.deepEqual(s.ledger.calls.map((c) => c.cs.caseId ?? c.cs.case_id), [present(s.editions[0]).caseId, present(s.editions[1]).caseId], "oldest first, two");
+  assert.deepEqual(t1.built.map((b) => [b.case, b.edition, b.built]), [[present(s.editions[0]).caseId, 1, true], [present(s.editions[1]).caseId, 1, true]]);
   assert.deepEqual(s.ledger.owedAsked[0], { now: 1_000, limit: CASEFILE_SWEEP_EDITIONS });
   const t2 = await s.w.r.caseFileSweep(2_000);
-  assert.deepEqual(t2.built.map((b) => b.case), [s.editions[2].caseId]);
+  assert.deepEqual(t2.built.map((b) => b.case), [present(s.editions[2]).caseId]);
   const calls = s.ledger.calls.length;
   const t3 = await s.w.r.caseFileSweep(3_000);
   assert.deepEqual([t3.built, t3.failed, s.ledger.calls.length], [[], [], calls], "idempotent: nothing owed, no assembly");
@@ -411,18 +471,19 @@ test("R57: a failed assembly is recorded with its code by the assembly and retri
   const s = await owedHouse(1);
   s.ledger.next = () => ({ code: "BUCKET_FAILED" });
   s.ledger.clock = 1_000;   /* the first try is at 1,000: the ledger owes it again at 2,000 */
+  /** @type {FrontValue[]} */
   const asked = [];
-  const stateOf = s.w.publication.caseEditionState;
+  const stateOf = present(s.w.publication.caseEditionState);
   s.w.publication.caseEditionState = (c, ed, g) => (asked.push(g), stateOf(c, ed, g));
   const t1 = await s.w.r.caseFileSweep(1_000);
-  assert.deepEqual(t1.failed, [{ case: s.editions[0].caseId, edition: 1, built: false, code: "BUCKET_FAILED" }]);
+  assert.deepEqual(t1.failed, [{ case: present(s.editions[0]).caseId, edition: 1, built: false, code: "BUCKET_FAILED" }]);
   assert.equal(asked.at(-1), "test-group");
   const inside = await s.w.r.caseFileSweep(1_500);
   assert.deepEqual([inside.failed, inside.built], [[], []], "inside its backoff the ledger owes nothing");
   assert.equal(s.w.r.caseFileWake(1_500), 2_000, "the wake is the ledger's earliest next try, in ms");
   s.ledger.next = null;
   const after = await s.w.r.caseFileSweep(2_500);
-  assert.deepEqual(after.built.map((b) => b.case), [s.editions[0].caseId]);
+  assert.deepEqual(after.built.map((b) => b.case), [present(s.editions[0]).caseId]);
 });
 
 test("R39, R57: the sweep copies the materials first — one the evidence store holds is copied to the published bucket before the assembly, one it lacks keeps the edition failed MATERIAL_MISSING (the assembly told which) and is copied once it is there; the next tick builds", async () => {
@@ -432,15 +493,15 @@ test("R39, R57: the sweep copies the materials first — one the evidence store 
   const t1 = await s.w.r.caseFileSweep(1_000);
   assert.equal(s.published.has(`s/published/${A}`), true, "copied first");
   assert.equal(s.published.has(`s/published/${"c3".repeat(32)}`), false, "inline material is never copied");
-  assert.deepEqual(s.ledger.calls[0].prior, { materials_missing: [{ sha: B, absent: true }], copy_error: null, copy_code: null, absent: true });
+  assert.deepEqual(present(s.ledger.calls[0]).prior, { materials_missing: [{ sha: B, absent: true }], copy_error: null, copy_code: null, absent: true });
   assert.deepEqual(t1.failed.map((f) => f.code), ["MATERIAL_MISSING"]);
-  assert.equal(s.w.realPub.caseEditionState(s.editions[0].caseId, 1).manifest_sha, null, "no manifest recorded over a missing material");
+  assert.equal(s.w.realPub.caseEditionState(present(s.editions[0]).caseId, 1).manifest_sha, null, "no manifest recorded over a missing material");
   s.captures.set(`s/captures/${B}`, new TextEncoder().encode("document B"));
   s.ledger.clock = 1_000;
   const t2 = await s.w.r.caseFileSweep(10_000);
   assert.equal(s.published.has(`s/published/${B}`), true);
-  assert.deepEqual(t2.built.map((b) => b.case), [s.editions[0].caseId], "tick 2: the material is there, the case file builds");
-  assert.deepEqual(s.ledger.calls[1].prior, { materials_missing: [], copy_error: null, copy_code: null, absent: false });
+  assert.deepEqual(t2.built.map((b) => b.case), [present(s.editions[0]).caseId], "tick 2: the material is there, the case file builds");
+  assert.deepEqual(present(s.ledger.calls[1]).prior, { materials_missing: [], copy_error: null, copy_code: null, absent: false });
 });
 
 test("R57: the sweep never records stopped itself — a material the evidence store ANSWERS absent is told to the assembly (prior.absent true, each item {sha, absent}), and the ledger's writer holds the count and the stop; a copy that failed is not an absence (prior.absent false)", async () => {
@@ -453,15 +514,15 @@ test("R57: the sweep never records stopped itself — a material the evidence st
     return s;
   };
   const gone = await run();
-  assert.deepEqual(gone.ledger.calls[0].prior, { materials_missing: [{ sha: B, absent: true }], copy_error: null, copy_code: null, absent: true });
+  assert.deepEqual(present(gone.ledger.calls[0]).prior, { materials_missing: [{ sha: B, absent: true }], copy_error: null, copy_code: null, absent: true });
   assert.deepEqual(gone.ledger.recorded, [], "the sweep records no state itself");
   const failed = await run({ fail: true });
-  assert.deepEqual(failed.ledger.calls[0].prior, { materials_missing: [{ sha: B, absent: false }], copy_error: null, copy_code: null, absent: false });
+  assert.deepEqual(present(failed.ledger.calls[0]).prior, { materials_missing: [{ sha: B, absent: false }], copy_error: null, copy_code: null, absent: false });
   const mixed = await owedHouse(1);
   mixed.w.publication.heldMaterialsOf = () => [{ sha: A, held: "evidence" }, { sha: B, held: "evidence" }];
   mixed.env.CAPTURES.get = async (k) => { if (k.endsWith(A)) throw new Error("read failed (injected)"); return null; };
   await mixed.w.r.caseFileSweep(1_000);
-  assert.equal(mixed.ledger.calls[0].prior.absent, false, "absent only when every missing material is confirmed gone");
+  assert.equal(present(mixed.ledger.calls[0]).prior.absent, false, "absent only when every missing material is confirmed gone");
 });
 
 test("R57: the tick is bounded — it takes no further edition once it has pulled the files or the bytes constant; the constants are the named ones; no stop or size constant here (publication's writer and public-read's assembly own those)", async () => {
@@ -469,7 +530,9 @@ test("R57: the tick is bounded — it takes no further edition once it has pulle
                    "provisional until the platform check P measured them");
   assert.equal("CASEFILE_MISSING_MAX_ATTEMPTS" in ratification, false);
   assert.equal("CASEFILE_TOO_LARGE_FILES" in ratification, false);
-  for (const [name, set] of [["files", (l) => { l.files = CASEFILE_SWEEP_FILES; }], ["bytes", (l) => { l.bytes = CASEFILE_SWEEP_BYTES; }]]) {
+  /** @type {[string, (l: StandInLedger) => void][]} */
+  const bounds = [["files", (l) => { l.files = CASEFILE_SWEEP_FILES; }], ["bytes", (l) => { l.bytes = CASEFILE_SWEEP_BYTES; }]];
+  for (const [name, set] of bounds) {
     const s = await owedHouse(2);
     set(s.ledger);
     const t = await s.w.r.caseFileSweep(1_000);
@@ -480,7 +543,7 @@ test("R57: the tick is bounded — it takes no further edition once it has pulle
 test("R57: caseFileWake is now while an edition is due, else the ledger's earliest next try, else null; with no reach to the published bucket from here it is null; the sweep never throws", async () => {
   const s = await owedHouse(1);
   assert.equal(s.w.r.caseFileWake(5_000), 5_000, "an edition is due: now");
-  s.ledger.rows.set(`${s.editions[0].caseId}#1`, { state: "failed", attempts: 1, next_at: 9_000 });
+  s.ledger.rows.set(`${present(s.editions[0]).caseId}#1`, { state: "failed", attempts: 1, next_at: 9_000 });
   assert.equal(s.w.r.caseFileWake(5_000), 9_000, "none due: the earliest next try");
   const none = await house();
   assert.equal(none.w.r.caseFileWake(5_000), null, "no worker reach: null");
@@ -495,7 +558,7 @@ test("R57: caseFileWake is now while an edition is due, else the ledger's earlie
 
 test("G54 SEAM (publication, PUBLICATION #37): publication provides the owed reads and the one writer — caseFilesOwed, caseFileNextAt, recordCaseFileAttempt", async () => {
   const s = await house();
-  for (const m of ["caseFilesOwed", "caseFileNextAt", "recordCaseFileAttempt"])
+  for (const m of /** @type {const} */ (["caseFilesOwed", "caseFileNextAt", "recordCaseFileAttempt"]))
     assert.equal(typeof s.w.realPub[m], "function", `publication.${m}`);
 });
 
@@ -507,32 +570,32 @@ test("G54 SEAM (public-read, PUBLIC-READ #31): public-read provides recordCaseFi
 test("G54 SEAM (publication, public-read): the real ledger and the real assembly — editions laid by the real commit with no case file are owed, one tick builds two of them through the real assembly (copying first), the next builds the third, and a tick after that calls the assembly 0 times", async () => {
   /* the real providers: publication's ledger (steer nothing), public-read's assembly over a store door that answers the ops the
      assembly asks, a published bucket holding each finding's bytes as the act's copy left them */
+  /** @type {{w?: {host: {storage: FixtureStorage}, realPub: Publication}}} */
   const holder = {};
-  const captures = new Map(), published = new Map();
+  /** @type {Map<string, Uint8Array>} */
+  const captures = new Map();
+  /** @type {Map<string, Uint8Array>} */
+  const published = new Map();
   const env = { CAPTURES: bucketOver(captures), PUBLISHED: bucketOver(published) };
+  /** @type {DoStub} */
   const door = { async fetch(u, init) {
     const req = u instanceof Request ? u : new Request(u, init);
     const url = new URL(req.url), op = url.pathname.slice(1);
     const body = req.method === "POST" ? JSON.parse((await req.text()) || "{}") : null;
-    const w = holder.w;
+    const w = present(holder.w);
     const pr = publicReadOf(w.host, { publication: w.realPub, docket: {} });
-    const ops = { ...publicationOps(w.realPub, url, body), ...publicReadOps(pr, url) };
-    if (!ops[op]) return Response.json({ ok: false, error: `unknown op ${op}` }, { status: 400 });
-    return Response.json({ ok: true, result: await ops[op]() });
+    const named = opNamed({ ...publicationOps(w.realPub, url, body), ...publicReadOps(pr, url) }, op);
+    if (!named) return Response.json({ ok: false, error: `unknown op ${op}` }, { status: 400 });
+    return Response.json({ ok: true, result: await named() });
   } };
-  publicationWorker.bindPublishedPlane({
-    json: (o, status = 200) => ({ status, body: o }), STORE_SILENT_REASON: "STORE_DID_NOT_ANSWER", STORE_SILENT_DETAIL: "the store did not answer",
-    PUBLISHED_STORE: "s", storeSilent: (op) => ({ status: 502, body: { ok: false, reason: "STORE_DID_NOT_ANSWER", op } }),
-    requiredArgument: (op, argument, shape, error) => ({ ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error }), // fixtures-contract: answer-envelope door-helpers
-    doAnswer: async (res) => { let out = null; try { out = await (await res).json(); } catch { out = null; }
-                               return out && out.ok === true ? { answered: true, result: out.result } : { answered: false }; } });
+  publicationWorker.bindPublishedPlane(planeBinding());
   const s = await house({ worker: { env, storeName: "s", stub: door } });
   holder.w = s.w;
   for (let i = 1; i <= 3; i++) {
     const e = await s.edition(i);
     const r = await s.act(caseRatifyOp, e.body(), {}, (p) => { p.ctx.assembleCaseContainer = async () => REFUSALS.notAssembled; });
     assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 300));
-    published.set(`s/published/${e.member.sha}`, new TextEncoder().encode(s.w.record.readFile(e.q, "bundle.md").text));
+    published.set(`s/published/${e.member.sha}`, new TextEncoder().encode(inlineText(s.w.record.readFile(e.q, "bundle.md"))));
   }
   const owedNow = s.w.realPub.caseFilesOwed({ now: Date.now() + 3_600_000, limit: 10 });
   assert.equal(owedNow.length, 3, "all three are owed past their grace");
@@ -540,7 +603,7 @@ test("G54 SEAM (publication, public-read): the real ledger and the real assembly
   assert.deepEqual(t1.built.map((b) => b.case), s.editions.slice(0, 2).map((e) => e.caseId), JSON.stringify(t1));
   for (const e of s.editions.slice(0, 2)) assert.match(String(s.w.realPub.caseEditionState(e.caseId, 1).manifest_sha), /^[0-9a-f]{64}$/);
   const t2 = await s.w.r.caseFileSweep(Date.now() + 3_600_000);
-  assert.deepEqual(t2.built.map((b) => b.case), [s.editions[2].caseId]);
+  assert.deepEqual(t2.built.map((b) => b.case), [present(s.editions[2]).caseId]);
   const t3 = await s.w.r.caseFileSweep(Date.now() + 3_600_000);
   assert.deepEqual([t3.built, t3.failed], [[], []], "nothing owed: the assembly called 0 times");
   assert.equal(s.w.r.caseFileWake(Date.now() + 3_600_000), null);

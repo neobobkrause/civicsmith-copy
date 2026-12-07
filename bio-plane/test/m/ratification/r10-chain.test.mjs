@@ -30,6 +30,10 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** A member of the sitting as the request names it. @typedef {{id: string, sha: string | null, signature: string}} SittingMember */
 /** One call the counted plane logged: its name, and where it started and ended in the one logical sequence.
  *  @typedef {{name: string, start: number, end: number | null}} LoggedCall */
+/** The plane's context as its door's clock is read off it (`ctx.stateTiming`), a member it holds only once a test sets it, beside
+ *  the context's environment. @typedef {{readonly env: unknown, stateTiming?: ((name: string, ms: number) => void) | null}} DoorClock */
+/** The plane's context, as a test sets or removes the door's clock on it. @param {DoorClock} ctx @returns {DoorClock} */
+const clockOf = (ctx) => ctx;
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
 /** The act's answer the Worker half relays, as this module's own op writes it (its own channel), from the reply the
@@ -143,7 +147,7 @@ test("R60, R6 (control): the answer is the one as before: the golden keys, mater
   const t = counted(s.w);
   /** @type {string[]} */
   const phases = [];
-  t.p.ctx.stateTiming = (/** @type {string} */ name) => phases.push(name);
+  clockOf(t.p.ctx).stateTiming = (name) => phases.push(name);
   const res = await caseRatifyOp(t.p.request(s.body), t.p.stub, t.p.ctx);
   const answer = bodyOf(res);
   assert.equal(answer.ok, true, JSON.stringify(answer).slice(0, 400));

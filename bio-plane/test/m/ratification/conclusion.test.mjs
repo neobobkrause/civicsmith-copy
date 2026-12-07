@@ -16,6 +16,9 @@ const recorded = (c) => { if (c.state !== "concluded") return assert.fail(`not c
 const notConcluded = (c) => { if (c.state !== "not_concluded") return assert.fail(`concluded: ${JSON.stringify(c)}`); return c; };
 /** A conclusion as these tests hand `editionsRecordingConclusion` and write as a case document's row: a row source, with
  *  the state `caseConclusionFor` answered. @typedef {ConclusionRowSource & {state: string}} Concluded */
+/** One field of a recorded conclusion moved, as these tests move it. @typedef {{version?: string,
+ *  claim?: {state: string, text: string}, falsifier?: string, by?: string, at?: string, project?: string,
+ *  falsifier_override?: {by: string, at: string}, relationship?: string}} Moved */
 /** What these tests use of the world. @typedef {{caseDoc: (caseId: string, edition: number, text: string) => unknown}} W */
 
 const P = "PROJ-2026-0001-team", Q = "INQ-2026-0001-q", OTHER = "PROJ-2026-0002-other";
@@ -108,10 +111,15 @@ test("R1: an edition recording the same project conclusion is `same`; any field 
   assert.deepEqual(r.same.map((e) => [e.case_id, e.edition, e.state]), [["CASE-2026-0001", 1, "ratified"]]);
   assert.deepEqual(present(r.pinned[0]).recorded, { relationship: "project", project: P, version: "first", claim_state: "adopted",
     claim: "the council approved it", concluded_by: "member:alice", concluded_at: "2026-09-27T10:00:00Z" });
-  for (const moved of [{ version: "second" }, { claim: { state: "adopted", text: "another claim" } }, { falsifier: "g" },
-                       { by: "member:bo" }, { at: "2026-09-28T00:00:00Z" }, { project: OTHER },
-                       { falsifier_override: { by: "member:bo", at: "t" } }, { relationship: "no_project" }])
-    assert.deepEqual(w.r.editionsRecordingConclusion(M, rel, { ...concluded, ...moved }).same, [], JSON.stringify(moved));
+  /** @type {Moved[]} */
+  const changes = [{ version: "second" }, { claim: { state: "adopted", text: "another claim" } }, { falsifier: "g" },
+                   { by: "member:bo" }, { at: "2026-09-28T00:00:00Z" }, { project: OTHER },
+                   { falsifier_override: { by: "member:bo", at: "t" } }, { relationship: "no_project" }];
+  for (const moved of changes) {
+    /** @type {Readonly<Concluded>} */
+    const conc = { ...concluded, ...moved };
+    assert.deepEqual(w.r.editionsRecordingConclusion(M, rel, conc).same, [], JSON.stringify(moved));
+  }
 });
 
 test("R1: for the no-project relationship the pin is the comparison — an edition recording no_project or nothing is `same`", () => {
