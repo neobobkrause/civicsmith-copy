@@ -10,13 +10,25 @@ import { LOG_DETAIL_MAX } from "./entries.mjs";
 import { planeAnswer, meaningRead } from "./plane.mjs";
 import { runSubsessions } from "./subsessions.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
+import { field, list, record as objectOf, spreadOf, stateWith } from "./kinds.mjs";
+/** @import { Json, JsonList, JsonObject, RunState, UndeterminedRead, PlanRead } from '../../agent-harness/src/harness.mjs' */
+/** @import { SpawnContract, ResolvedCitation } from '../../agent-harness/src/subsession.mjs' */
+/** @import { LogSeq, ModelHalf, PlaneAnswer, PlaneCall, Refused, StepWork } from './kinds.mjs' */
 
 /** WHAT EACH ROW ACTUALLY DOES AGAINST THE PLANE. One `case` per row that has
  *  work, and rows that have none say so by falling through — the table already
  *  says what every row is FOR, and duplicating that here would be a second
  *  description to age. */
-export async function performStep(call, state, runId, model = null, logSeq = null) {
-  const out = { state, consume: {}, note: null };
+/**
+ * @param {PlaneCall} call @param {RunState} state @param {string} runId @param {ModelHalf | null} model
+ * @param {LogSeq} logSeq the segment's log, which a `collect` re-read ticks
+ * @returns {Promise<StepWork>}
+ */
+export async function performStep(call, state, runId, model = null, logSeq) {
+  /** @type {{[bound: string]: number}} */
+  const consume = {};
+  /** @type {StepWork & {state: RunState, consume: {[bound: string]: number}, note: string | null}} */
+  const out = { state, consume, note: null };
 
   switch (state.step) {
     case "fanout": {
@@ -31,6 +43,7 @@ export async function performStep(call, state, runId, model = null, logSeq = nul
          at all — so the fence is the payload's shape rather than this member's
          discipline. Asking for it here rather than composing one is what makes
          that true at runtime and not only in `store.mjs`. */
+      /** @type {SpawnContract[]} */
       const contracts = [];
       for (const level of LEVELS) {
         const p = planeAnswer(await call("airunspawn", { run: runId, half: "search" }), "airunspawn");
@@ -44,6 +57,8 @@ export async function performStep(call, state, runId, model = null, logSeq = nul
            this member re-worded. */
         if (p.refused) return { planeRefusal: p.refused, level };
         const payload = (p.result ?? {}).payload ?? null;
+        /** @type {JsonList} */
+        const arms = [...Object.keys(MEANING)];
 
         /* FL-5's SPAWN CONTRACT. The payload is read key by key into a frozen
            brief for ONE level — never spread — so there is no field for a
@@ -62,33 +77,44 @@ export async function performStep(call, state, runId, model = null, logSeq = nul
            and `spawnContract` REFUSES the payload instead. */
         /* R97: the level's targets the plan judgement named (the model's `target`, an id with an optional extent) and the
            meaning arms `query-language` declares go into the brief beside the payload's subjects (agent-harness R12). */
-        const made = spawnContract({ level, payload, arms: Object.keys(MEANING), targets: levelTargets(state, level) });
+        /* A list payload names none of the fields a contract reads, as an empty one names none; any other value is no
+           payload. */
+        const made = spawnContract({ level, payload: Array.isArray(payload) ? {} : objectOf(payload), arms,
+                                     targets: levelTargets(state, level) });
         if (!made.ok) return { contract: made, level };
         contracts.push(made.contract);
       }
-      out.consume.subsessions = LEVELS.length;
+      consume.subsessions = LEVELS.length;
       out.note = localize("agent-steps.work.length_sub_session_contract_s", "{length} sub-session contract(s) composed, one per level, each read-only ({SUBSESSION_OPS}) and with no field for the lens to arrive in", { length: String(contracts.length), SUBSESSION_OPS: String(SUBSESSION_OPS.join(", ")) });
-      out.state = { ...state, contracts };
+      /** @type {JsonList} */
+      const composed = [...contracts];
+      out.state = stateWith(state, (s) => { s.contracts = composed; });
 
       /* agent-harness R7 — THE SUB-SESSIONS RUN, when model turns do: one per level, each its own conversation under its own
          contract, and each hands back a REPORT that `collect` holds to R20. */
       if (model) {
         const ran = await runSubsessions(call, out.state, runId, model, logSeq, contracts);
-        if (ran.silent || ran.model || ran.stopped) return ran;
-        if (ran.dropped.length) out.dropped = ran.dropped;
-        out.state = { ...out.state, reports: ran.reports, scope: ran.scope,
-                      reportsRefused: [...(out.state.reportsRefused || []), ...ran.refused] };
-        out.note += localize("agent-steps.work.sub_session_s_reported_length", "; {reports} sub-session(s) reported, {refused} returned no report", { reports: String(ran.reports.length), refused: String(ran.refused.length) });
+        if (ran.silent) return { silent: ran.silent };
+        if (ran.model) return { model: ran.model };
+        if (ran.stopped) return { stopped: ran.stopped };
+        /* Past those three, the sub-sessions answered their reports, refusals, drops and scope. */
+        const reports = ran.reports ?? [], refused = ran.refused ?? [], dropped = ran.dropped ?? [];
+        if (dropped.length) out.dropped = dropped;
+        /** @type {JsonList} */
+        const reportsRefused = [...(out.state.reportsRefused || []), ...refused];
+        out.state = stateWith(out.state, (s) => { s.reports = reports; s.scope = ran.scope; s.reportsRefused = reportsRefused; });
+        out.note = `${out.note}${localize("agent-steps.work.sub_session_s_reported_length", "; {reports} sub-session(s) reported, {refused} returned no report", { reports: String(reports.length), refused: String(refused.length) })}`;
       }
 
       /* THE INTERNET LEVEL REQUESTS ACQUISITION AND DOES NOT PERFORM IT (§4
          group 1, PL-4). One request per internet target the judgement named, and
          each one spends a FETCH from the run's budget. */
-      const fetches = (state.targets || []).filter((t) => t && t.level === "internet");
+      const fetches = (state.targets || []).filter((t) => t && field(t, "level") === "internet");
       /* NAMED, AND ALL OF THEM. This used to assign `out.refused` inside the
          loop, so two refused acquisition requests published ONE — the record
          holding fewer refusals than happened, which is the same class as
          D-276 pointing the other way. */
+      /** @type {Refused[]} */
       const acqRefused = [];
       for (const t of fetches) {
         /* FL-12 — THE LOCATOR IS `address`, THE ONE FIELD THE PLANE READS (`captureRequest`:
@@ -99,7 +125,7 @@ export async function performStep(call, state, runId, model = null, logSeq = nul
            to the run's target (FL-11's class, one call over): a request naming none is refused
            `CAPTURE_REQUEST_NOT_AN_INQUIRY`. */
         const r = planeAnswer(await call("capturerequest", null,
-          { run: runId, target: t.target ?? state.target ?? null, address: t.url ?? null }), "capturerequest");
+          { run: runId, target: field(t, "target") ?? state.target ?? null, address: field(t, "url") ?? null }), "capturerequest");
         if (r.silent) return { silent: r.silent };
         /* Already ANSWER-checked before D-276 — routed through `planeAnswer` so
            every refusal this member publishes carries the same three fields
@@ -108,7 +134,7 @@ export async function performStep(call, state, runId, model = null, logSeq = nul
         if (r.refused) acqRefused.push(r.refused);
       }
       if (acqRefused.length) out.refused = acqRefused;
-      if (fetches.length) out.consume.fetches = fetches.length;
+      if (fetches.length) consume.fetches = fetches.length;
       return out;
     }
 
@@ -136,7 +162,9 @@ export async function performStep(call, state, runId, model = null, logSeq = nul
       /* R100: a cited address is a record id with an optional extent after it (`INFO-… ¶1`, `INFO-…#p1`), else a source
          address. Its record id is the part before the first space or `#`: the re-read and the document count use it,
          and an address that names no held record is read as the address it is. */
-      const addresses = citedAddresses(taken);
+      /* A report that is not a plain object cites nothing, as reading `citations` off it found none. */
+      const addresses = citedAddresses(taken.map(objectOf));
+      /** @type {Map<string, string>} */
       const idOf = new Map(addresses.map((a) => [a, splitAddress(a).id]));
       /* D-276: `reread` COUNTS READS THAT ANSWERED, never calls that were made.
          It used to climb once per address regardless of what came back, so a
@@ -145,9 +173,11 @@ export async function performStep(call, state, runId, model = null, logSeq = nul
          attempts wearing the name of a count of reads is the same defect as the
          zero below, one field along. */
       let reread = 0;
+      /** @type {Refused[]} */
       const rereadRefused = [];
       for (const [i, address] of addresses.entries()) {
-        const record = idOf.get(address);
+        /* Every cited address is in `idOf`. */
+        const record = idOf.get(address) ?? splitAddress(address).id;
         const got = await meaningRead(call, { rows: MEANING_ARM, limit: 1, ids: [record] });
         if (got.silent) return { silent: got.silent };
         if (got.refused) rereadRefused.push(got.refused); else reread += 1;
@@ -185,21 +215,26 @@ export async function performStep(call, state, runId, model = null, logSeq = nul
          address its own bytes name; a citation that names no held bundle is read
          as the address it is. Every read goes through `planeAnswer`, so a refusal
          makes that citation's document UNDETERMINED and is published, never a zero. */
+      /** @type {Array<ResolvedCitation | null>} */
       const resolved = [];
       /* R115: the cited record ids the plane does not answer to the run's credential. */
+      /** @type {string[]} */
       const fenced = [];
       for (const address of addresses) {
-        const rid = idOf.get(address);
+        /* Every cited address is in `idOf`. */
+        const rid = idOf.get(address) ?? splitAddress(address).id;
+        /** @param {string} id @returns {Promise<{f: PlaneAnswer, h: Json}>} */
         const lookup = async (id) => {
           const f = planeAnswer(await call("search",
             { q: `id:"${id.replace(/"/g, "")}"`, limit: 1, facets: "none" }), "search");
-          const h = f.result ? (Array.isArray(f.result.hits) ? f.result.hits : []).find((x) => x && x.bundle_id === id) || null : null;
+          const h = f.result ? list(f.result.hits).find((x) => x && field(x, "bundle_id") === id) || null : null;
           return { f, h };
         };
         let { f: found, h: hit } = await lookup(rid);
         if (!found.silent && !found.refused && !hit && rid !== address) ({ f: found, h: hit } = await lookup(address));
         if (found.silent) return { silent: found.silent };
-        if (found.refused) { rereadRefused.push(found.refused); resolved.push({ citation: address, refused: found.refused }); continue; }
+        /* The refusal as `documentHoldings` reads it: where, its code and its C-number. */
+        if (found.refused) { rereadRefused.push(found.refused); resolved.push({ citation: address, refused: { at: found.refused.at, code: found.refused.code, check: found.refused.check } }); continue; }
         /* R115 (T50; N1186; K3557; `credentials` R79, `membership` R149): A RUN DOES NOT GO AROUND THE FENCE OF ITS
            CREDENTIAL. A cited record id that `op=search` does not answer under the run's credential is absent as
            `membership` R44 answers a record outside the fence (or was never there: the two read alike), so it is no
@@ -211,29 +246,50 @@ export async function performStep(call, state, runId, model = null, logSeq = nul
           resolved.push({ citation: address, refused: { at: "search", code: "RECORD_NOT_ANSWERED", check: null } });
           continue;
         }
-        if (hit && !(typeof hit.source_locator === "string" && hit.source_locator.trim())) {
-          resolved.push({ citation: address, bundle: hit.bundle_id, address: null, chain: null,
+        const locator = field(hit, "source_locator");
+        if (hit && !(typeof locator === "string" && locator.trim())) {
+          resolved.push({ citation: address, bundle: field(hit, "bundle_id"), address: null, chain: null,
                           reason: localize("agent-steps.work.the_cited_record_names_no_source", "the cited record names no source address, so no version chain can hold it") });
           continue;
         }
-        const target = hit ? hit.source_locator.trim() : address;
+        /* A hit here names its source address (the step above went on otherwise). */
+        const target = hit && typeof locator === "string" ? locator.trim() : address;
         const chain = planeAnswer(await call("versionchain", { address: target, limit: 1000 }), "versionchain");
         if (chain.silent) return { silent: chain.silent };
-        if (chain.refused) { rereadRefused.push(chain.refused); resolved.push({ citation: address, refused: chain.refused }); continue; }
-        resolved.push({ citation: address, bundle: hit ? hit.bundle_id : null, address: target, chain: chain.result });
+        if (chain.refused) { rereadRefused.push(chain.refused); resolved.push({ citation: address, refused: { at: chain.refused.at, code: chain.refused.code, check: chain.refused.check } }); continue; }
+        resolved.push({ citation: address, bundle: hit ? field(hit, "bundle_id") : null, address: target, chain: chain.result });
       }
       /* R90: beside its `address_norm`, each held document carries the record id and capture a leg can be cited
          by, read off the same chains; compose's facts pass `holdings` on whole. A refused read has none (R21). */
-      const holdings = withRecordIds(documentHoldings(resolved), resolved);
+      const counted = documentHoldings(resolved);
+      const holdings = withRecordIds(counted, resolved);
       if (rereadRefused.length) out.refused = rereadRefused;
 
       out.note = localize("agent-steps.work.length_report_s_taken_length", "{length} REPORT(s) taken, {length_2} REFUSED; {reread} of {length_3} citation(s) re-read BY ADDRESS{v1}; {holdingsNote}{v2}. No document was returned by a sub-session and none was loaded", { length: String(taken.length), length_2: String(refused.length), reread: String(reread), length_3: String(addresses.length), v1: String(rereadRefused.length
-                  ? localize("agent-steps.work.and_length_read_s_could_not", ", and {length} read(s) could NOT be made — the plane refused '{code}', so what they would have answered is UNREAD rather than empty", { length: String(rereadRefused.length), code: String(rereadRefused[0].code ?? "?") })
-                  : ""), holdingsNote: String(holdingsNote(holdings)), v2: String(fenced.length
+                  ? localize("agent-steps.work.and_length_read_s_could_not", ", and {length} read(s) could NOT be made — the plane refused '{code}', so what they would have answered is UNREAD rather than empty", { length: String(rereadRefused.length), code: String(rereadRefused[0]?.code ?? "?") })
+                  : ""), holdingsNote: String(holdingsNote(counted)), v2: String(fenced.length
                   ? localize("agent-steps.work.length_cited_record_s_ids_are", "; {length} cited record(s) ({ids}) are not answered to the run's credential, so each is UNDETERMINED and none is held", { length: String(fenced.length), ids: String(fenced.slice(0, 5).map((f) => `'${f}'`).join(", ")) })
                   : "") });
-      out.state = { ...state, reports: taken, rereads: (state.rereads || 0) + reread,
-                    reportsRefused: [...(state.reportsRefused || []), ...refused], holdings };
+      /* `rereads` is a count this step keeps, or none yet. */
+      const before = state.rereads || 0;
+      /** @type {JsonList} */
+      const reportsRefused = [...(state.reportsRefused || [])];
+      /* each refused return as plain JSON, its members in the order `takeReports` made them */
+      for (const r of refused) {
+        /** @type {JsonObject} */
+        const named = { level: r.level, code: r.code, detail: r.detail };
+        if (r.fields) {
+          /** @type {JsonList} */
+          const fields = [];
+          for (const f of r.fields) fields.push(f);
+          named.fields = fields;
+        }
+        reportsRefused.push(named);
+      }
+      out.state = stateWith(state, (s) => {
+        s.reports = taken; s.rereads = (typeof before === "number" ? before : 0) + reread; s.reportsRefused = reportsRefused;
+        s.holdings = holdings;
+      });
       return out;
     }
 
@@ -252,15 +308,23 @@ export async function performStep(call, state, runId, model = null, logSeq = nul
          absence is written down, and it is deterministic for the reason its own
          header gives — if emitting it were judged, the one run the instrument
          exists to catch is the run that would not emit it. */
-      const reported = emptyLevelCandidates(state, state.target ?? null);
+      /* The run's target is the record's (`runContextTarget`): an id, or none. */
+      const runTarget = typeof state.target === "string" ? state.target : null;
+      const reported = emptyLevelCandidates(state, runTarget);
       /* R104: the meaning level is the one level this step reads, so a report of it EMPTY stands only when that read
          holds no row for the run's target. A row for it contradicts the report, and a read that gave no rows cannot
          confirm it; either way no candidate is composed, and the tick's log says which. */
-      const rowsForTarget = Array.isArray(read.result?.rows)
-        ? read.result.rows.filter((r) => r && r.bundle_id === (state.target ?? null)).length : null;
+      const rows = read.result?.rows;
+      const rowsForTarget = Array.isArray(rows)
+        ? rows.filter((r) => r && field(r, "bundle_id") === (state.target ?? null)).length : null;
       const unconfirmed = rowsForTarget === 0 ? null : (rowsForTarget === null ? "unread" : "contradicted");
       const empties = unconfirmed ? reported.filter((c) => c.level !== REPORTING_LEVEL.meaning) : reported;
-      const candidates = [...(state.candidates || []), ...empties];
+      /** @type {JsonList} */
+      const candidates = [...(state.candidates || [])];
+      /* each level-empty candidate as plain JSON, its members in the order `emptyLevelCandidates` made them */
+      for (const c of empties)
+        candidates.push({ kind: c.kind, target: c.target, level: c.level, observed_at: c.observed_at, name: c.name,
+                          description: c.description });
       const wronged = reported.length - empties.length;
       if (wronged) out.logEntries = [{
         level: "meaning", subject: "compose -> level-empty candidate dropped", state: "LOOKED_INDETERMINATE",
@@ -277,18 +341,19 @@ export async function performStep(call, state, runId, model = null, logSeq = nul
          `Array.isArray(got.rows) ? got.rows.length : 0` off a body that had not
          been checked, so all three collapsed into the third — and a REFUSAL
          became the confident sentence `0 meaning-grain row(s) queried`. */
+      /** @type {string} */
       let said;
       if (read.refused) {
         out.refused = read.refused;
         said = localize("agent-steps.work.the_meaning_layer_was_not", "the meaning layer was NOT READ — the plane refused '{String}'{v1}, so this run knows NOTHING about meaning-grain rows for this query and does not report zero of them", { String: String(String(read.refused.code ?? "?")), v1: String(read.refused.check ? ` (${read.refused.check})` : "") });
-      } else if (!Array.isArray(read.result?.rows)) {
+      } else if (!Array.isArray(rows)) {
         /* UNDETERMINED IS FIRST-CLASS AND IS STATED. This branch is the one that
            makes the note honest even if the refusal check above is ever weakened:
            an answer with no rows collection is NOT zero rows, and the old
            `Array.isArray(got.rows) ? got.rows.length : 0` said it was. */
         said = localize("agent-steps.work.how_many_meaning_grain_row_s", "how many meaning-grain row(s) the record holds for this query is UNDETERMINED — the plane answered without a rows collection this member could read");
       } else {
-        said = localize("agent-steps.work.length_meaning_grain_row_s", "{length} meaning-grain row(s) queried at the '{MEANING_ARM}' grain", { length: String(read.result.rows.length), MEANING_ARM: String(MEANING_ARM) });
+        said = localize("agent-steps.work.length_meaning_grain_row_s", "{length} meaning-grain row(s) queried at the '{MEANING_ARM}' grain", { length: String(rows.length), MEANING_ARM: String(MEANING_ARM) });
       }
       out.note = localize("agent-steps.work.said_no_document_was_loaded", "{said}; no document was loaded. {length} level(s) observed EMPTY and written down as §9's kind{v1}", { said: String(said), length: String(empties.length), v1: String(wronged ? localize("agent-steps.work.wronged_reported_empty_and_state", "; {wronged} reported empty and {state}, so not written down", { wronged: String(wronged), state: String(unconfirmed === "contradicted" ? localize("agent-steps.work.contradicted_by_the_read", "contradicted by the read") : localize("agent-steps.work.not_confirmed_by_the_read", "not confirmed by the read")) }) : "") });
       /* R116 (T50; N1187; K3557; `agent-harness` R19): A DISAGREEMENT BETWEEN LEVELS IS STATED AND READ ONCE, NEVER LOOPED.
@@ -298,11 +363,13 @@ export async function performStep(call, state, runId, model = null, logSeq = nul
          number of passages) or was refused (`unread`); the pair rides in the entry as data (`disagree`), so a screen
          parses no English. No candidate, pass or bound is touched by it, and the model is asked nothing more. */
       const pairs = disagreementsToSettle(state);
+      /** @type {JsonObject[]} */
       const statements = [];
       for (const pair of pairs) {
         const got = await meaningRead(call, { rows: "passage", limit: 50, ids: [pair.record] });
         if (got.silent) return { silent: got.silent };
-        const n = Array.isArray(got.result?.rows) ? got.result.rows.length : null;
+        const passages = got.result?.rows;
+        const n = Array.isArray(passages) ? passages.length : null;
         const named = pair.levels.join(" and ");
         statements.push({
           level: pair.levels[0], subject: "compose -> levels disagree", state: "LOOKED_INDETERMINATE", governed: false,
@@ -317,9 +384,9 @@ export async function performStep(call, state, runId, model = null, logSeq = nul
       }
       if (statements.length) {
         out.logEntries = [...(out.logEntries || []), ...statements];
-        out.note += localize("agent-steps.work.disagreement_s_between_levels_stated", "; {length} disagreement(s) between levels stated and each record read once at passage grain", { length: String(statements.length) });
+        out.note = `${out.note}${localize("agent-steps.work.disagreement_s_between_levels_stated", "; {length} disagreement(s) between levels stated and each record read once at passage grain", { length: String(statements.length) })}`;
       }
-      out.state = { ...state, candidates };
+      out.state = stateWith(state, (s) => { s.candidates = candidates; });
       return out;
     }
 
@@ -345,41 +412,51 @@ export async function performStep(call, state, runId, model = null, logSeq = nul
       if (held.refused) {
         out.refused = held.refused;
         out.note = localize("agent-steps.work.the_records_own_versions_could", "the record's own versions could NOT be read — the plane refused '{String}'{v1}, so this run compared its {proposed} candidate(s) against NOTHING and says so rather than reporting them all as new. PL-3's check 3 is still the fence", { String: String(String(held.refused.code ?? "?")), v1: String(held.refused.check ? ` (${held.refused.check})` : ""), proposed: String(proposed) });
-        out.state = { ...state, queue: [...(state.candidates || [])] };
+        out.state = stateWith(state, (s) => { s.queue = [...(state.candidates || [])]; });
         return out;
       }
       const body = held.result ?? {};
       const versions = Array.isArray(body.versions) ? body.versions : [];
-      const names = new Set(versions.map((v) => String(v && v.name ? v.name : "")).filter(Boolean));
+      const names = new Set(versions.map((v) => { const n = field(v, "name"); return String(v && n ? n : ""); }).filter(Boolean));
       /* FL-11: the read above is of the RUN's target, so it can only rule on candidates aimed THERE. A
          candidate naming another question was compared against nothing and says so — it survives to the
          plane, which bounds it — rather than being filtered against another question's versions. */
-      const aimedHere = (c) => (c.target ?? state.target ?? null) === (state.target ?? null);
+      /** @param {Json} c @returns {boolean} */
+      const aimedHere = (c) => (field(c, "target") ?? state.target ?? null) === (state.target ?? null);
       const elsewhere = (state.candidates || []).filter((c) => c && !aimedHere(c)).length;
-      const droppedHere = (state.candidates || []).filter((c) => c && aimedHere(c) && names.has(String(c.name ?? "")));
-      const queue = (state.candidates || []).filter((c) => c && (!aimedHere(c) || !names.has(String(c.name ?? ""))));
+      const droppedHere = (state.candidates || []).filter((c) => c && aimedHere(c) && names.has(String(field(c, "name") ?? "")));
+      const queue = (state.candidates || []).filter((c) => c && (!aimedHere(c) || !names.has(String(field(c, "name") ?? ""))));
       /* R101: a drop is a look the log must hold, not only the trace: one LOOKED_INDETERMINATE entry per level, at the
          dropped candidate's level (the observation log's spelling of the candidate's), naming each dropped name. A
          candidate that states no level has none to be logged at and stays in the note alone. */
       /* R105: a held version this run wrote itself says so, with the pass that wrote it, rather than reading as someone else's. */
-      const mine = (n) => (state.written || []).find((w) => w.name === n) ?? null;
-      const ofRun = (n) => (mine(n) ? localize("agent-steps.work.written_by_this_run_in", " (written by this run in pass {pass})", { pass: String(mine(n).pass) }) : "");
+      /* `written` is this run's list of the versions it wrote, `{name, level, pass}` each, or none yet. */
+      /** @param {string} n @returns {Json} */
+      const mine = (n) => list(state.written).find((w) => field(w, "name") === n) ?? null;
+      /** @param {string} n @returns {string} */
+      const ofRun = (n) => (mine(n) ? localize("agent-steps.work.written_by_this_run_in", " (written by this run in pass {pass})", { pass: String(field(mine(n), "pass")) }) : "");
       /* R108: a candidate whose level is none of the four is dropped and logged too, at the `meaning` level (the look
          dedup itself makes is of the question), its detail saying it states no level. */
-      const byLevel = new Map();
+      /** @type {Map<string, string[]>} */
+      const byLevel = new Map([]);
       for (const c of droppedHere) {
-        const level = LEVELS.find((l) => REPORTING_LEVEL[l] === c.level) ?? "meaning";
-        const n = String(c.name ?? "");
+        const stated = field(c, "level");
+        const level = LEVELS.find((l) => REPORTING_LEVEL[l] === stated) ?? "meaning";
+        const n = String(field(c, "name") ?? "");
         byLevel.set(level, [...(byLevel.get(level) || []),
-          localize("agent-steps.work.n_v1_ofrun_matching_the", "'{n}'{v1}{ofRun}, matching the held version of that name", { n: String(n), v1: String(LEVELS.some((l) => REPORTING_LEVEL[l] === c.level) ? "" : " (stating no level)"), ofRun: String(ofRun(n)) })]);
+          localize("agent-steps.work.n_v1_ofrun_matching_the", "'{n}'{v1}{ofRun}, matching the held version of that name", { n: String(n), v1: String(LEVELS.some((l) => REPORTING_LEVEL[l] === stated) ? "" : " (stating no level)"), ofRun: String(ofRun(n)) })]);
       }
-      if (byLevel.size) out.logEntries = [...byLevel].map(([level, named]) => ({
-        level, subject: "dedup -> candidate dropped", state: "LOOKED_INDETERMINATE", governed: false, condition: null,
-        terminal: false, bound: null,
-        detail: localize("agent-steps.work.dropped_before_any_write_named", "dropped before any write: {named} already held on the question", { named: String(named.join(", ")) }).slice(0, LOG_DETAIL_MAX),
-      }));
-      out.note = localize("agent-steps.work.proposed_candidate_s_compared_against", "{proposed} candidate(s) compared against {size} on the record; {length} survived{v1}{v2}", { proposed: String(proposed), size: String(names.size), length: String(queue.length), v1: String(droppedHere.length ? localize("agent-steps.work.already_held_dropped_length", "; {length} already held, dropped ({names})", { length: String(droppedHere.length), names: String(droppedHere.map((c) => `'${String(c.name ?? "")}'${ofRun(String(c.name ?? ""))}`).join(", ")) }) : ""), v2: String(elsewhere ? localize("agent-steps.work.named_a_question_other_than_the", "; {elsewhere} named a question other than the run's target and were NOT compared", { elsewhere: String(elsewhere) }) : "") });
-      out.state = { ...state, queue };
+      if (byLevel.size) out.logEntries = [...byLevel].map(([level, named]) => {
+        /** @type {JsonObject} */
+        const entry = {
+          level, subject: "dedup -> candidate dropped", state: "LOOKED_INDETERMINATE", governed: false, condition: null,
+          terminal: false, bound: null,
+          detail: localize("agent-steps.work.dropped_before_any_write_named", "dropped before any write: {named} already held on the question", { named: String(named.join(", ")) }).slice(0, LOG_DETAIL_MAX),
+        };
+        return entry;
+      });
+      out.note = localize("agent-steps.work.proposed_candidate_s_compared_against", "{proposed} candidate(s) compared against {size} on the record; {length} survived{v1}{v2}", { proposed: String(proposed), size: String(names.size), length: String(queue.length), v1: String(droppedHere.length ? localize("agent-steps.work.already_held_dropped_length", "; {length} already held, dropped ({names})", { length: String(droppedHere.length), names: String(droppedHere.map((c) => `'${String(field(c, "name") ?? "")}'${ofRun(String(field(c, "name") ?? ""))}`).join(", ")) }) : ""), v2: String(elsewhere ? localize("agent-steps.work.named_a_question_other_than_the", "; {elsewhere} named a question other than the run's target and were NOT compared", { elsewhere: String(elsewhere) }) : "") });
+      out.state = stateWith(state, (s) => { s.queue = queue; });
       return out;
     }
 
@@ -394,25 +471,34 @@ export async function performStep(call, state, runId, model = null, logSeq = nul
       /* FL-11: a candidate that names no target lands on the RUN's (`runContextTarget`); one that names
          its own keeps it, and the plane bounds it (SUGGEST_OUTSIDE_RUN_CONTEXT, C-27.19) — this member
          does not pre-judge that refusal, it routes it to ADJUST like any other. */
-      const res = await call("suggest", null,
-        { ...candidate, target: candidate.target ?? state.target ?? null, run: runId });
+      /** @type {JsonObject} */
+      const sent = { ...spreadOf(candidate) };
+      sent.target = field(candidate, "target") ?? state.target ?? null;
+      sent.run = runId;
+      const res = await call("suggest", null, sent);
       if (!res.reached) return { silent: res };
-      const answer = res.body?.result ?? res.body ?? {};
+      const answer = field(res.body, "result") ?? res.body ?? {};
       /* R24, R43 — D-276's class: a refusal nested in `result` states `ok: false`, with or without `wrote`. */
-      if (res.status === 200 && res.body?.ok === true && answer.ok !== false && answer.wrote !== false) {
+      if (res.status === 200 && field(res.body, "ok") === true && field(answer, "ok") !== false && field(answer, "wrote") !== false) {
         out.submitted = true;
-        out.note = `wrote '${String(candidate.name ?? "")}'`;
+        out.note = `wrote '${String(field(candidate, "name") ?? "")}'`;
         /* R105: the write is a look the log holds: its name, its level and the pass that wrote it; the state keeps it
            (this run's, not the record's) so a later pass's dedup drop can name it. */
-        const name = String(candidate.name ?? "");
+        const name = String(field(candidate, "name") ?? "");
         const pass = Number(state.pass) + 1;
-        const level = LEVELS.find((l) => REPORTING_LEVEL[l] === candidate.level);
+        const stated = field(candidate, "level");
+        const level = LEVELS.find((l) => REPORTING_LEVEL[l] === stated);
         if (level) out.logEntries = [{
           level, subject: "submit -> candidate written", state: "LOOKED_INDETERMINATE", governed: false, condition: null,
           terminal: false, bound: null, detail: localize("agent-steps.work.wrote_name_at_level_level", "wrote '{name}' at level {level} in pass {pass}", { name: String(name), level: String(level), pass: String(pass) }).slice(0, LOG_DETAIL_MAX),
         }];
-        out.state = { ...state, queue, refusal: null, submission: candidate,
-                      written: [...(state.written || []), { name, level: level ?? null, pass }] };
+        /** @type {JsonList} */
+        const written = [...list(state.written), { name, level: level ?? null, pass }];
+        /* Left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"): agent-harness's RunState states
+           `submission` and `refusal` as `JsonObject | null | undefined`, though its own applyJudgement stores any Json there; `s`
+           stays unstated until it does. */
+        const wrote = (s) => { s.queue = queue; s.refusal = null; s.submission = candidate; s.written = written; };
+        out.state = stateWith(state, wrote);
         return out;
       }
       /* F10's OTHER HALF, OBSERVED RATHER THAN ASSUMED. PL-3 answers a verbatim
@@ -420,15 +506,19 @@ export async function performStep(call, state, runId, model = null, logSeq = nul
          re-running the six checks. This table exists to keep that counter at
          zero, so when it is not zero this member says so on the wire instead of
          letting the budget discover it later. */
-      if (answer.repeated === true) out.verbatim = true;
-      out.refused = { at: "suggest", code: answer.code ?? answer.reason ?? null,
-                      repeated: answer.repeated === true, repeats: answer.repeats ?? 0,
+      if (field(answer, "repeated") === true) out.verbatim = true;
+      out.refused = { at: "suggest", code: field(answer, "code") ?? field(answer, "reason") ?? null,
+                      repeated: field(answer, "repeated") === true, repeats: field(answer, "repeats") ?? 0,
                       /* THE PLANE'S WORDS, UNCHANGED. This member re-words no
                          refusal: the code, the C-number and the DEC-49 canned
                          translation are the plane's. */
                       plane: answer };
-      out.note = localize("agent-steps.work.refused_string_routing_to_adjust", "refused '{String}' — routing to ADJUST, never to a retry", { String: String(String(answer.code ?? answer.reason ?? "?")) });
-      out.state = { ...state, queue, refusal: answer, submission: candidate };
+      out.note = localize("agent-steps.work.refused_string_routing_to_adjust", "refused '{String}' — routing to ADJUST, never to a retry", { String: String(String(field(answer, "code") ?? field(answer, "reason") ?? "?")) });
+      /* Left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"): agent-harness's RunState states
+         `submission` and `refusal` as `JsonObject | null | undefined`, though its own applyJudgement stores any Json there; `s`
+         stays unstated until it does. */
+      const refused = (s) => { s.queue = queue; s.refusal = answer; s.submission = candidate; };
+      out.state = stateWith(state, refused);
       return out;
     }
 
@@ -441,11 +531,12 @@ export async function performStep(call, state, runId, model = null, logSeq = nul
          `nextStep` turns into a DROPPED candidate rather than a resend. */
       const changed = adjustedFrom(state.refusedSubmission ?? null, state.submission ?? null);
       const queue = [...(state.queue || [])];
-      if (changed) queue.unshift(state.submission);
+      /* A submission that is none heads the queue as null: the queue is read only by its length and as JSON. */
+      if (changed) queue.unshift(state.submission ?? null);
       out.note = changed
         ? localize("agent-steps.work.the_submission_was_changed", "the submission was changed in answer to the refusal")
         : localize("agent-steps.work.the_refusal_could_not_be_submission", "the refusal could not be answered by changing the submission; the candidate is dropped");
-      out.state = { ...state, adjusted: changed, queue };
+      out.state = stateWith(state, (s) => { s.adjusted = changed; s.queue = queue; });
       return out;
     }
 
@@ -457,13 +548,19 @@ export async function performStep(call, state, runId, model = null, logSeq = nul
 /** R50–R52 — WHAT EACH ROW OF `PLAN_FLOW` DOES AGAINST THE PLANE. `read` and `dedup` read; `submit` makes the one
  *  write mode `plan` has, `op=optionpropose`; `adjust` is F10 unchanged. No row spawns, requests a capture, suggests
  *  a version or fetches (R50, R53). */
+/** @param {PlaneCall} call @param {RunState} state @param {string} runId @returns {Promise<StepWork>} */
 export async function performPlanStep(call, state, runId) {
+  /** @type {StepWork & {state: RunState, consume: {[bound: string]: number}, note: string | null}} */
   const out = { state, consume: {}, note: null };
   switch (state.step) {
     case "read": {
       /* R51 — UNDER THE RUN'S CREDENTIAL AND NOTHING ELSE. A refused or silent read is UNDETERMINED, carried into every
          proposal's `why`, never an absence and never the segment's end: the plan is proposed to on what could be read. */
-      const reads = [], undetermined = [];
+      /** @type {JsonList} */
+      const reads = [];
+      /** @type {JsonList} */
+      const undetermined = [];
+      /** @type {PlanAsk} */
       const ask = async ({ op, query }) => {
         const got = planeAnswer(await call(op, query), op);
         const id = Object.values(query || {}).filter((v) => v != null && v !== "").join(" ") || null;
@@ -472,13 +569,17 @@ export async function performPlanStep(call, state, runId) {
         reads.push({ op, query, answer: got.result });
         return got.result;
       };
-      let planDoc = null, earlier = [];
+      /** @type {Json} */
+      let planDoc = null;
+      /** @type {JsonList} */
+      let earlier = [];
       if (!state.planId) undetermined.push({ op: "plan", id: null, code: null, why: localize("agent-steps.work.the_run_names_no_plan", "the run names no plan") });
       else {
         const answered = await ask(PLAN_READS.plan(state.planId));
         planDoc = answered && typeof answered === "object" ? (answered.plan ?? answered) : null;
       }
-      const project = planDoc && typeof planDoc.project === "string" && planDoc.project ? planDoc.project : null;
+      const named = field(planDoc, "project");
+      const project = planDoc && typeof named === "string" && named ? named : null;
       if (project) {
         const plans = await ask(PLAN_READS.plans(project));
         /* The earlier plans of the SAME project only: another project's plan is never read, and the run's own plan
@@ -488,7 +589,8 @@ export async function performPlanStep(call, state, runId) {
       for (const r of planDoc ? planSubjectReads(planDoc) : [PLAN_READS.profile()]) {
         const answered = await ask(r);
         if (r.op !== "profiles" || !answered) continue;
-        const view = answered.view && typeof answered.view === "object" ? answered.view : answered;
+        const shown = answered.view;
+        const view = shown && typeof shown === "object" ? shown : answered;
         for (const fact of PROFILE_FACTS)
           if (!(fact in view)) undetermined.push({ op: "profiles", id: fact, code: null,
                                                    why: localize("agent-steps.work.the_plane_s_profile_answer_does", "the plane's profile answer does not publish it") });
@@ -499,10 +601,14 @@ export async function performPlanStep(call, state, runId) {
       /* R51 (T46; N915; action-plans R45): the closing notes of the project's closed plans, as `op=plan`'s `closed`
          block and `op=plans`' `closing_note` answer them, reach the model with the rest of what was read (the compose
          row's facts) and are weighed there; this only counts them, so the trace says what the run had to weigh. */
-      const noted = (n) => (n && typeof n === "object" ? typeof n.note === "string" && n.note.trim() : typeof n === "string" && n.trim());
-      const notes = [planDoc?.closed, ...earlier.map((p) => p?.closing_note)].filter(noted).length;
+      /** @param {Json | undefined} n */
+      const noted = (n) => {
+        const note = field(n, "note");
+        return n && typeof n === "object" ? typeof note === "string" && note.trim() : typeof n === "string" && n.trim();
+      };
+      const notes = [field(planDoc, "closed"), ...earlier.map((p) => field(p, "closing_note"))].filter(noted).length;
       out.note = localize("agent-steps.work.length_read_s_answered_under", "{length} read(s) answered under the run's credential, {length_2} UNDETERMINED (refused, silent or not published) and carried into every proposal's why, never as an absence; {length_3} earlier plan(s) of the same project, {notes} closing note(s) of closed plans among them{v1}", { length: String(reads.length), length_2: String(undetermined.length), length_3: String(earlier.length), notes: String(notes), v1: String(state.origin === "reexamination" ? "; a re-examination after a recorded response, read with it" : "") });
-      out.state = { ...state, planDoc, earlier, reads, undetermined };
+      out.state = stateWith(state, (s) => { s.planDoc = planDoc; s.earlier = earlier; s.reads = reads; s.undetermined = undetermined; });
       return out;
     }
 
@@ -520,13 +626,13 @@ export async function performPlanStep(call, state, runId) {
         if (held?.refused) out.refused = held.refused;
         out.note = localize("agent-steps.work.the_plan_could_not_be", "the plan could NOT be read ({v1}), so {length} candidate(s) were compared against NOTHING and say so rather than being reported new", { v1: String(held?.refused ? localize("agent-steps.work.the_plane_refused_code", "the plane refused '{code}'", { code: String(held.refused.code ?? "?") })
                    : held?.silent ? localize("agent-steps.work.the_plane_was_silent", "the plane was silent") : localize("agent-steps.work.the_run_names_no_plan", "the run names no plan")), length: String(candidates.length) });
-        out.state = { ...state, queue: [...candidates] };
+        out.state = stateWith(state, (s) => { s.queue = [...candidates]; });
         return out;
       }
       const doc = held.result && typeof held.result === "object" ? (held.result.plan ?? held.result) : {};
       const { queue, dropped } = planDedup(candidates, doc);
       out.note = localize("agent-steps.work.length_candidate_s_compared_against", "{length} candidate(s) compared against the plan's options and proposals; {length_2} already held, dropped before any write; {length_3} to propose, in order", { length: String(candidates.length), length_2: String(dropped.length), length_3: String(queue.length) });
-      out.state = { ...state, queue };
+      out.state = stateWith(state, (s) => { s.queue = queue; });
       return out;
     }
 
@@ -537,23 +643,34 @@ export async function performPlanStep(call, state, runId) {
       const queue = [...(state.queue || [])];
       const candidate = queue.shift();
       if (!candidate) return out;
-      const body = { ...candidate, why: whyWithUndetermined(candidate.why, state.undetermined),
-                     plan: state.planId, run: runId };
+      /** @type {JsonObject} */
+      const body = { ...spreadOf(candidate) };
+      body.why = whyWithUndetermined(field(candidate, "why"), undeterminedOf(state.undetermined));
+      body.plan = state.planId;
+      body.run = runId;
       const res = await call("optionpropose", null, body);
       if (!res.reached) return { silent: res };
-      const answer = res.body?.result ?? res.body ?? {};
-      if (res.status === 200 && res.body?.ok === true && answer.ok !== false) {
+      const answer = field(res.body, "result") ?? res.body ?? {};
+      if (res.status === 200 && field(res.body, "ok") === true && field(answer, "ok") !== false) {
         out.submitted = true;
         out.proposed = true;
-        out.note = `proposed '${String(candidate.summary ?? "").slice(0, 80)}'`;
-        out.state = { ...state, queue, refusal: null, submission: candidate };
+        out.note = `proposed '${String(field(candidate, "summary") ?? "").slice(0, 80)}'`;
+        /* Left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"): agent-harness's RunState states
+           `submission` and `refusal` as `JsonObject | null | undefined`, though its own applyJudgement stores any Json there; `s`
+           stays unstated until it does. */
+        const proposed = (s) => { s.queue = queue; s.refusal = null; s.submission = candidate; };
+        out.state = stateWith(state, proposed);
         return out;
       }
-      if (answer.repeated === true) out.verbatim = true;
-      out.refused = { at: "optionpropose", code: answer.code ?? answer.reason ?? null, check: answer.check ?? null,
-                      repeated: answer.repeated === true, plane: answer };
-      out.note = localize("agent-steps.work.refused_string_routing_to_adjust_2", "refused '{String}' — routing to ADJUST, never to a retry", { String: String(String(answer.code ?? answer.reason ?? "?")) });
-      out.state = { ...state, queue, refusal: answer, submission: candidate };
+      if (field(answer, "repeated") === true) out.verbatim = true;
+      out.refused = { at: "optionpropose", code: field(answer, "code") ?? field(answer, "reason") ?? null, check: field(answer, "check") ?? null,
+                      repeated: field(answer, "repeated") === true, plane: answer };
+      out.note = localize("agent-steps.work.refused_string_routing_to_adjust_2", "refused '{String}' — routing to ADJUST, never to a retry", { String: String(String(field(answer, "code") ?? field(answer, "reason") ?? "?")) });
+      /* Left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"): agent-harness's RunState states
+         `submission` and `refusal` as `JsonObject | null | undefined`, though its own applyJudgement stores any Json there; `s`
+         stays unstated until it does. */
+      const refused = (s) => { s.queue = queue; s.refusal = answer; s.submission = candidate; };
+      out.state = stateWith(state, refused);
       return out;
     }
 
@@ -561,11 +678,12 @@ export async function performPlanStep(call, state, runId) {
       /* R25 unchanged: resent only when changed, at the head of the queue, so it keeps its place. */
       const changed = adjustedFrom(state.refusedSubmission ?? null, state.submission ?? null);
       const queue = [...(state.queue || [])];
-      if (changed) queue.unshift(state.submission);
+      /* A submission that is none heads the queue as null: the queue is read only by its length and as JSON. */
+      if (changed) queue.unshift(state.submission ?? null);
       out.note = changed
         ? localize("agent-steps.work.the_proposal_was_changed", "the proposal was changed in answer to the refusal, and keeps its place")
         : localize("agent-steps.work.the_refusal_could_not_be_proposal", "the refusal could not be answered by changing the proposal; it is dropped");
-      out.state = { ...state, adjusted: changed, queue };
+      out.state = stateWith(state, (s) => { s.adjusted = changed; s.queue = queue; });
       return out;
     }
 
@@ -582,6 +700,30 @@ export async function performPlanStep(call, state, runId) {
  *  silent one is UNDETERMINED in `why`; a response this member cannot take apart, an entry the action does not hold,
  *  an entry with no capture and an action of no kind are each UNDETERMINED and named, never an absence. It writes
  *  nothing. */
+/**
+ * @typedef {(read: PlanRead) => Promise<JsonObject | null | undefined>} PlanAsk one of R51's reads, through its one
+ *   door: the answer, or null when it is UNDETERMINED (and so recorded)
+ */
+/** The reads a plan run could not make, as `read` recorded them, each a plain object.
+ *  @param {Json | undefined} v @returns {UndeterminedRead[]} */
+const undeterminedOf = (v) => {
+  /** @type {UndeterminedRead[]} */
+  const out = [];
+  for (const x of list(v)) {
+    const o = objectOf(x);
+    if (!o) continue;
+    /* the members `whyWithUndetermined` reads, as the record holds them */
+    /** @type {UndeterminedRead} */
+    const read = {};
+    if (o.op !== undefined) read.op = o.op;
+    if (o.id !== undefined) read.id = o.id;
+    if (o.code !== undefined) read.code = o.code;
+    out.push(read);
+  }
+  return out;
+};
+
+/** @param {PlanAsk} ask @param {Json | undefined} response @param {JsonList} undetermined @returns {Promise<void>} */
 export async function reexaminationReads(ask, response, undetermined) {
   const m = typeof response === "string" ? RESPONSE_ID.exec(response) : null;
   if (!m) {
@@ -589,19 +731,21 @@ export async function reexaminationReads(ask, response, undetermined) {
                         why: localize("agent-steps.work.the_run_s_recorded_response_names", "the run's recorded response names no action entry this member can read") });
     return;
   }
-  const action = m[1], ord = Number(m[2]);
+  const action = m[1] ?? "", ord = Number(m[2]);
   const answered = await ask({ op: "action", query: { id: action } });
   if (!answered) return;
-  const doc = answered && typeof answered.action === "object" && answered.action ? answered.action : answered;
-  const entry = (Array.isArray(doc.correspondence) ? doc.correspondence : []).find((e) => e && Number(e.ord) === ord);
+  const held = answered.action;
+  const doc = answered && typeof held === "object" && held ? held : answered;
+  const entry = list(field(doc, "correspondence")).find((e) => e && Number(field(e, "ord")) === ord);
   if (!entry)
     undetermined.push({ op: "action", id: response, code: null, why: localize("agent-steps.work.the_action_answered_holds_no", "the action answered holds no such correspondence entry") });
-  else if (typeof entry.artifact_sha === "string" && entry.artifact_sha)
-    await ask({ op: "reading", query: { sha256: entry.artifact_sha } });
+  else if (typeof field(entry, "artifact_sha") === "string" && field(entry, "artifact_sha"))
+    await ask({ op: "reading", query: { sha256: field(entry, "artifact_sha") } });
   else
     undetermined.push({ op: "reading", id: response, code: null,
                         why: localize("agent-steps.work.the_response_is_a_member_s", "the response is a member's account or a non-response, with no capture to read") });
-  const kind = typeof doc.kind === "string" && doc.kind ? doc.kind : null;
+  const stated = field(doc, "kind");
+  const kind = typeof stated === "string" && stated ? stated : null;
   if (kind) await ask({ op: "procedureguides", query: { kind } });
   else undetermined.push({ op: "procedureguides", id: action, code: null, why: localize("agent-steps.work.the_action_answered_names_no", "the action answered names no kind") });
 }
@@ -609,11 +753,14 @@ export async function reexaminationReads(ask, response, undetermined) {
 /** R97 — the targets the plan judgement named for one level, as `agent-harness` R12 takes them, `{id, extent}`. A
  *  target names its subject in `target` (an id), optionally followed by an extent (` ¶n`, `#…`, R100's form); one that
  *  names none, or whose level is another, is not this level's. An internet target's `url` is the fetch's (R18), not a subject. */
+/** @param {RunState} state @param {string} level @returns {JsonList} */
 export function levelTargets(state, level) {
+  /** @type {JsonList} */
   const out = [];
   for (const t of Array.isArray(state.targets) ? state.targets : []) {
-    if (!t || typeof t !== "object" || t.level !== level || typeof t.target !== "string" || !t.target.trim()) continue;
-    const { id, extent } = splitAddress(t.target.trim());
+    const named = field(t, "target");
+    if (!t || typeof t !== "object" || field(t, "level") !== level || typeof named !== "string" || !named.trim()) continue;
+    const { id, extent } = splitAddress(named.trim());
     out.push({ id, extent });
   }
   return out;
@@ -621,6 +768,7 @@ export function levelTargets(state, level) {
 
 /** R100, R102 — a cited address as a record id and the extent after it: the id is the part before the first space,
  *  `#` or `¶`, the extent what follows (` ¶1`, `¶1`, `#p1`, the `¶` kept), or null. */
+/** @param {string} address @returns {{id: string, extent: string | null}} */
 export function splitAddress(address) {
   const at = address.search(/[\s#¶]/);
   if (at <= 0) return { id: address, extent: null };

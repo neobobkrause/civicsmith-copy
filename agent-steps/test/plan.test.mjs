@@ -14,40 +14,100 @@ import "../../bio-plane/test/sandbox.mjs";
 import { MODES, PLAN_FLOW, CONTROL_FLOW, OPTION_KEYS, PLAN_BUDGET_BOUNDS, nextPlanStep, planStopBecause, applyPlanJudgement, planDedup, earlierPlans, whyWithUndetermined, flowFor, resumeFrom, publishableState } from "../../agent-harness/src/harness.mjs";
 /* The plane's ops, as its own declaration states them (`op-declarations`' OPS): a read is not mutating, a write is. */
 const DECLARED = Object.keys(OPS);
-const WRITE_OPS = DECLARED.filter((op) => OPS[op].mutating);
-const READ_OPS = DECLARED.filter((op) => !OPS[op].mutating);
+const WRITE_OPS = Object.entries(OPS).filter(([, o]) => o.mutating).map(([op]) => op);
+const READ_OPS = Object.entries(OPS).filter(([, o]) => !o.mutating).map(([op]) => op);
 import { PLAN_OPS as OPS } from "../src/ops.mjs";
+import { member } from "../src/kinds.mjs";
 import worker from "./shell.mjs";
+/** @import { Json, JsonList, JsonObject, JudgementResult } from '../../agent-harness/src/harness.mjs' */
+/** @import { Ended, TraceStep } from '../src/kinds.mjs' */
+/** @import { PlaneInit } from './shell.mjs' */
+
+/**
+ * @typedef {{[key: string]: Json | undefined, summary: string, category: string, subjects: JsonList, why?: string,
+ *   sources?: JsonList}} Option a candidate as this suite writes it: optionPropose's fields
+ */
+/**
+ * @typedef {{[key: string]: Json | undefined, summary?: string, why?: string, sources?: JsonList, state?: Json,
+ *   consume?: JsonObject, log?: JsonList, bound?: Json}} Sent a request body the module sent the stub, as the stub and
+ *   this suite read it
+ */
+/**
+ * @typedef {Object} Logged one call the stub counted at the binding
+ * @property {string} op
+ * @property {{[k: string]: string}} query
+ * @property {Sent | null} body
+ * @property {string | null} token
+ */
+/**
+ * @typedef {Object} StubCfg what the plane stub is told to hold and answer
+ * @property {Json} [state]
+ * @property {Array<{bound: string, allowed: number, consumed?: number}>} [budget]
+ * @property {string} [mode]
+ * @property {boolean} [noPlan]
+ * @property {JsonObject} [profile]
+ * @property {Array<Json | undefined>} [refuseSummary]
+ * @property {string[]} [silent]
+ * @property {{[op: string]: string}} [refuse]
+ */
+/**
+ * @typedef {Object} RunOut the test shell's `/run` answer, under the wire's names, as this suite reads it
+ * @property {TraceStep[]} [trace]
+ * @property {Ended | null} [ended]
+ * @property {Json} [passes]
+ * @property {number} [submitted]
+ * @property {number} [verbatim_resubmits]
+ * @property {string} [code]
+ * @property {string} [step]
+ * @property {string[]} [fields]
+ */
 
 let pass = 0, fail = 0;
+/** @param {string} label @param {unknown} got @param {unknown} want */
 const t = (label, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `\n         want ${JSON.stringify(want)}\n         got  ${JSON.stringify(got)}`}`);
   ok ? pass++ : fail++;
 };
-const section = (s) => console.log(`\n--- ${s} ---`);
+const section = (/** @type {string} */ s) => console.log(`\n--- ${s} ---`);
+/** What a judgement's refusal names, read as `result.overreach` reads it. @param {JudgementResult} result
+ *  @returns {string[] | undefined} */
+const overreachOf = (result) => ("overreach" in result ? result.overreach : undefined);
+/** The keys of a JSON value, as `Object.keys(v)` reads them: of null a TypeError. @param {Json} v @returns {string[]} */
+const keysOf = (v) => {
+  if (v === null) throw new TypeError("Cannot convert undefined or null to object");
+  return Object.keys(v);
+};
 
 const AIK = "aik-" + "b".repeat(64);
 const PLAN_ID = "PLN-2026-0001";
 const PROJECT = "PROJ-7";
+/** @type {[JsonObject, JsonObject]} */
 const SUBJECTS = [
   { kind: "outcome", determination: "DET-1", standard: "STD-1" },
   { kind: "inquiry", inquiry: "INQ-9", standards: ["STD-2"] },
 ];
+/** @type {Option} */
 const HELD_OPTION = { summary: "Ask the clerk for the minutes", category: "awareness", subjects: [SUBJECTS[0]] };
+/** @type {JsonObject} */
 const PLAN_DOC = { id: PLAN_ID, project: PROJECT, state: "open", title: "the budget plan",
                    subjects: SUBJECTS.map((subject) => ({ subject, support: "established" })),
                    options: [HELD_OPTION], proposals: [] };
+/** @type {JsonObject} */
 const OTHER_PROJECT_PLAN = { id: "PLN-2026-0099", project: "PROJ-OTHER", title: "not this project's" };
+/** @type {JsonObject} */
 const EARLIER_PLAN = { id: "PLN-2025-0003", project: PROJECT, title: "last year's plan" };
 
 /* ------------------------------------------------------------------ the plane stub, counting at the binding */
+/** @param {StubCfg} [cfg] */
 function planeStub(cfg = {}) {
+  /** @type {{log: Logged[], proposals: Array<Sent | null>, status: string, ended: JsonObject | null, state: Json}} */
   const S = { log: [], proposals: [], status: "running", ended: null, state: cfg.state ?? {} };
   const budget = Object.fromEntries((cfg.budget ?? [{ bound: "proposals", allowed: 20 }, { bound: "wallclock", allowed: 600000 },
                                                      { bound: "runtime", allowed: 5000 }])
     .map((b) => [b.bound, { allowed: b.allowed, consumed: b.consumed || 0 }]));
-  const ok = (result) => Response.json({ ok: true, result, store: "scratch", tokenClass: "ai" });
+  const ok = (/** @type {JsonObject} */ result) => Response.json({ ok: true, result, store: "scratch", tokenClass: "ai" });
+  /** @type {{[op: string]: (q: {[k: string]: string}, body: Sent | null) => Response}} */
   const answers = {
     whoami: () => ok({ tokenClass: "ai", session: false, member: null }),
     airun: () => ok({ found: true, session: {
@@ -56,7 +116,7 @@ function planeStub(cfg = {}) {
       principal: { plane: "member:ruth", claude: "member:ruth", ref: "member:ruth", skill: "investigative-session@1" },
       state: S.state, budget: Object.entries(budget).map(([bound, b]) => ({ bound, ...b })) } }),
     airunlog: () => ok({ found: true, entries: [], truncated: false }),
-    plan: () => ok({ ...PLAN_DOC, proposals: S.proposals.map((p) => ({ summary: p.summary, category: p.category, subjects: p.subjects })) }),
+    plan: () => ok({ ...PLAN_DOC, proposals: S.proposals.map((p) => ({ summary: member(p, "summary"), category: member(p, "category"), subjects: member(p, "subjects") })) }),
     plans: () => ok({ plans: [EARLIER_PLAN, OTHER_PROJECT_PLAN, { id: PLAN_ID, project: PROJECT }], truncated: false }),
     determination: (q) => ok({ id: q.id, outcomes: [{ standard: "STD-1", outcome: "noncompliant" }] }),
     standard: (q) => ok({ id: q.id, cite: `Gov. Code § ${q.id}` }),
@@ -85,12 +145,15 @@ function planeStub(cfg = {}) {
   };
   return {
     S,
+    /** @param {string} url @param {PlaneInit} init */
     fetch: async (url, init) => {
       const u = new URL(url);
       const op = u.searchParams.get("op") || "";
       const query = Object.fromEntries([...u.searchParams.entries()].filter(([k]) => !["op", "store", "token"].includes(k)));
+      /** @type {Sent | null} */
       let body = null;
-      if (init && init.body) body = JSON.parse(init.body);
+      /* The module's requests to the plane carry JSON bodies. */
+      if (init && init.body) body = /** @type {Sent} */ (JSON.parse(init.body));
       S.log.push({ op, query, body, token: String(init?.headers?.authorization ?? "").replace(/^Bearer /, "") || null });
       if ((cfg.silent || []).includes(op)) throw new Error("the binding did not answer");
       const staged = (cfg.refuse || {})[op];
@@ -106,24 +169,30 @@ const realFetch = globalThis.fetch;
 let globalFetches = 0;
 globalThis.fetch = async (...args) => { globalFetches += 1; return realFetch(...args); };
 
+/** @param {StubCfg} cfg @param {JsonList} judgements @param {JsonObject} [extra] */
 async function run(cfg, judgements, extra = {}) {
   const plane = planeStub(cfg);
   globalFetches = 0;
   const res = await worker.fetch(new Request("http://agent-worker/run", { method: "POST",
     body: JSON.stringify(withAccount({ run_id: "RUN-P", store: "scratch", credential: AIK, judgements, ...extra })) }),
     { PLANE: plane, VERSION: "test" });
-  return { status: res.status, out: await res.json(), S: plane.S, ops: plane.S.log.map((l) => l.op), fetches: globalFetches };
+  /* The test shell answers its `/run` in JSON, under the wire's names. */
+  return { status: res.status, out: /** @type {RunOut} */ (await res.json()), S: plane.S, ops: plane.S.log.map((l) => l.op), fetches: globalFetches };
 }
+/** @param {() => Promise<void>} fn @returns {Promise<void>} */
 const withPlanDeployed = async (fn) => {
   const was = MODES.plan.deployed;
   MODES.plan.deployed = true;
   try { return await fn(); } finally { MODES.plan.deployed = was; }
 };
 
+/** @type {Option} */
 const A = { summary: "File a records request for the contract", category: "legal", subjects: [SUBJECTS[0]],
             why: "the determination found the contract unposted", sources: ["DET-1", "STD-1"] };
+/** @type {Option} */
 const B = { summary: "Brief the neighbourhood council", category: "grassroots", subjects: [SUBJECTS[1]],
             why: "the inquiry's finding is published", sources: ["INQ-9"] };
+/** @type {Option} */
 const C = { summary: "Write to the reporter who covered it", category: "journalistic", subjects: [SUBJECTS[0]],
             why: "a reporter has covered the matter", sources: ["DET-1"] };
 
@@ -149,7 +218,7 @@ section("R17 · mode plan walks PLAN_FLOW: its own table, one pass, no fan-out")
               for (const budget of [{}, { proposals: { allowed: 1, consumed: 1 } }, { wallclock: { allowed: 5, consumed: 9 } }])
                 for (const resumeAt of [null, "dedup", "compose", "submit"]) {
                   const d = nextPlanStep({ step, mode, queue: q, refusal, adjusted, pass: passN, budget, resumeAt });
-                  if (step !== "close" && !PLAN_FLOW[step].to.includes(d.step)) escapes.push(`${step}->${d.step}`);
+                  if (step !== "close" && !PLAN_FLOW[step]?.to.includes(d.step)) escapes.push(`${step}->${d.step}`);
                 }
   t("R17: nextPlanStep never leaves a row's declared edges (exhaustive over mode, queue, refusal, adjust, pass, budget, resume point)",
     [...new Set(escapes)], []);
@@ -202,7 +271,7 @@ await withPlanDeployed(async () => {
   t("R17: it reads no other project's plans: op=plans is asked for the plan's own project only",
     r.S.log.filter((l) => l.op === "plans").map((l) => l.query.project), [PROJECT]);
   t("R17: and of what op=plans answers, only the same project's earlier plans are kept, never the run's own",
-    earlierPlans({ plans: [EARLIER_PLAN, OTHER_PROJECT_PLAN, { id: PLAN_ID, project: PROJECT }] }, PROJECT, PLAN_ID).map((p) => p.id),
+    earlierPlans({ plans: [EARLIER_PLAN, OTHER_PROJECT_PLAN, { id: PLAN_ID, project: PROJECT }] }, PROJECT, PLAN_ID).map((p) => member(p, "id")),
     [EARLIER_PLAN.id]);
   t("R17: it reads no transcript, no person and nothing on the web: no op outside the declared reads, no fetch",
     [r.ops.filter((op) => !DECLARED.includes(op)), r.fetches], [[], 0]);
@@ -232,6 +301,7 @@ section("R18 · compose, dedup, submit: optionPropose's fields only, strongest f
 {
   t("R18: a candidate carries only optionPropose's fields", OPTION_KEYS,
     ["summary", "detail", "category", "subjects", "addressee", "dates", "tier", "enforces", "lobbying", "why", "sources"]);
+  /** @type {Array<[JsonObject, string[]]>} */
   const overs = [
     [{ candidates: [{ ...A, score: 0.9 }] }, ["candidates[0].score"]],
     [{ candidates: [A, { ...B, rank: 2 }] }, ["candidates[1].rank"]],
@@ -242,17 +312,17 @@ section("R18 · compose, dedup, submit: optionPropose's fields only, strongest f
   ];
   for (const [j, fields] of overs)
     t(`R52: a compose judgement naming ${fields.join(", ")} is refused by name`,
-      [applyPlanJudgement({ step: "compose" }, j).ok, applyPlanJudgement({ step: "compose" }, j).overreach], [false, fields]);
+      [applyPlanJudgement({ step: "compose" }, j).ok, overreachOf(applyPlanJudgement({ step: "compose" }, j))], [false, fields]);
   t("R18: an adjust judgement may carry only the changed submission, itself only optionPropose's fields",
     [applyPlanJudgement({ step: "adjust" }, { submission: A }).ok,
-     applyPlanJudgement({ step: "adjust" }, { submission: { ...A, score: 1 } }).overreach], [true, ["submission.score"]]);
+     overreachOf(applyPlanJudgement({ step: "adjust" }, { submission: { ...A, score: 1 } }))], [true, ["submission.score"]]);
   const d = planDedup([A, { ...HELD_OPTION, why: "again", sources: ["X"] }, B, { ...A, why: "said twice" }],
                       { options: [HELD_OPTION], proposals: [] });
   t("R18: dedup drops a candidate whose {summary, category, subjects} equals an option on the plan, and a repeat of an earlier one",
-    [d.queue.map((c) => c.summary), d.dropped.length], [[A.summary, B.summary], 2]);
+    [d.queue.map((c) => member(c, "summary")), d.dropped.length], [[A.summary, B.summary], 2]);
   t("R18: …and one equal to a proposal already on the plan",
     planDedup([A, B], { options: [], proposals: [{ summary: B.summary, category: B.category, subjects: B.subjects }] }).queue
-      .map((c) => c.summary), [A.summary]);
+      .map((c) => member(c, "summary")), [A.summary]);
 
   await withPlanDeployed(async () => {
     const over = await run({}, [{ candidates: [{ ...A, score: 0.9 }] }]);
@@ -262,21 +332,21 @@ section("R18 · compose, dedup, submit: optionPropose's fields only, strongest f
     const r = await run({}, [{ candidates: [C, { ...HELD_OPTION, why: "held", sources: ["DET-1"] }, A, B] }]);
     const proposes = r.S.log.filter((l) => l.op === "optionpropose");
     t("R18: the duplicate of an option on the plan was dropped before any write: never sent",
-      proposes.some((l) => l.body.summary === HELD_OPTION.summary), false);
+      proposes.some((l) => member(l.body, "summary") === HELD_OPTION.summary), false);
     t("R18: submission order is the judgement's order, one at a time, strongest first",
-      proposes.map((l) => l.body.summary), [C.summary, A.summary, B.summary]);
+      proposes.map((l) => member(l.body, "summary")), [C.summary, A.summary, B.summary]);
     t("R18: each proposal names the run and the run's plan, and carries no score, rank or strength",
-      proposes.map((l) => [l.body.run, l.body.plan, Object.keys(l.body).filter((k) => ![...OPTION_KEYS, "run", "plan"].includes(k))]),
+      proposes.map((l) => [member(l.body, "run"), member(l.body, "plan"), keysOf(l.body).filter((k) => ![...OPTION_KEYS, "run", "plan"].includes(k))]),
       proposes.map(() => ["RUN-P", PLAN_ID, []]));
     t("R18 (control): a distinct candidate was submitted, and the run submitted every candidate it formed",
       [r.out.submitted, r.S.proposals.length], [3, 3]);
     const adj = await run({ refuseSummary: [C.summary] },
                           [{ candidates: [C, A] }, { submission: { ...C, summary: "Write to the outlet's editor" } }]);
     t("R18: adjust follows R13: a refused proposal changed is resent in its own place, ahead of the rest",
-      adj.S.proposals.map((p) => p.summary), ["Write to the outlet's editor", A.summary]);
+      adj.S.proposals.map((p) => member(p, "summary")), ["Write to the outlet's editor", A.summary]);
     const drop = await run({ refuseSummary: [C.summary] }, [{ candidates: [C, A] }, { submission: C }]);
     t("R18: an unchanged answer to a refusal drops it, never resent, and the rest of the queue is still proposed",
-      [drop.S.log.filter((l) => l.op === "optionpropose").map((l) => l.body.summary), drop.out.verbatim_resubmits],
+      [drop.S.log.filter((l) => l.op === "optionpropose").map((l) => member(l.body, "summary")), drop.out.verbatim_resubmits],
       [[C.summary, A.summary], 0]);
     const bound = await run({ budget: [{ bound: "proposals", allowed: 2 }, { bound: "runtime", allowed: 5000 }] },
                             [{ candidates: [A, B, C] }]);
@@ -323,7 +393,7 @@ section("R3, R15 · a plan-mode run resumes at its published state; its state re
   await withPlanDeployed(async () => {
     const r = await run({ state: { step: "submit", pass: 0, queue: [B], candidates: [A, B] } }, []);
     t("R3: a plan-mode run whose last tick published `submit` continues there, proposing what was queued",
-      [r.out.trace?.map((x) => x.step).slice(0, 3), r.S.proposals.map((p) => p.summary)],
+      [r.out.trace?.map((x) => x.step).slice(0, 3), r.S.proposals.map((p) => member(p, "summary"))],
       [["gate-mode", "resume", "submit"], [B.summary]]);
   });
 }
