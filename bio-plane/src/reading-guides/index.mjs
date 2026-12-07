@@ -54,8 +54,13 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { ProposalState } from "../record-grammar/labels.mjs" */
 /** @import { View, GuideItem as ProfileGuideItem } from "../../../jurisdictions/types.mjs" */
 /** @import { GuideRefusal, GuideRefusalCode } from "./checks.mjs" */
-/** @import { GuideItem, ProcedureItem } from "./check.mjs" */
-/** @import { CivicsmithGuide, MeasuredUse } from "./library.mjs" */
+/** @import { GuideItem as CheckedGuideItem, ProcedureItem as CheckedProcedureItem } from "./check.mjs" */
+/** @import { CivicsmithGuide as LibraryGuide, MeasuredUse as LibraryMeasuredUse } from "./library.mjs" */
+
+/** R4: a reading guide's item: a label, what to look for and, where given, where. @typedef {CheckedGuideItem} GuideItem */
+/** R13: a procedure guide's item: a route, an expected reply where given, and its citation. @typedef {CheckedProcedureItem} ProcedureItem */
+/** R1: one of Civicsmith's guides, as the library holds it. @typedef {LibraryGuide} CivicsmithGuide */
+/** R1: the record of measured use that showed a guide works. @typedef {LibraryMeasuredUse} MeasuredUse */
 
 /**
  * The storage a Durable Object hands its modules (`ctx.storage`), the part this module and the providers it builds on
