@@ -9,11 +9,20 @@ import { AiRuns } from "../../../src/ai-runs/index.mjs";
 import { RUN_BOUNDS, CIVICSMITH_TEST_SET } from "../../../src/run-rules/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { WorldBody } from "./world.mjs" */
+/** @import { CloseAnswer, TerminateAnswer, StepEnd, OpenManyArgs, TestBarArgs, GroupTestArgs } from "../../../src/ai-runs/index.mjs" */
 
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
 /** the answer's code, which the test requires it to carry @template {object} T @param {T} r */
 const codeOf = (r) => { assert.ok("code" in r, "the answer carries a code"); return r.code; };
+/** what a run's ending told steps, which the test requires: the run ended, and steps' answer carried
+ *  @param {CloseAnswer | TerminateAnswer | undefined} e @returns {StepEnd} */
+const stepEndOf = (e) => { const ended = present(e); assert.ok(ended.terminated === true, "the run was ended"); return present(ended.step_end); };
+/** how the step ended, which the test requires steps to have been told @param {StepEnd} s */
+const endOf = (s) => { assert.ok("end" in s, "steps was told how the step ended"); return s.end; };
+/** ai-use's figures for a run (whose kinds ai-use does not yet state), which the test requires to be there as an object
+ *  @param {unknown} v @returns {object} */
+const figures = (v) => { assert.ok(typeof v === "object" && v !== null, "the figures are there"); return v; };
 /** A step's place, as steps takes it: the questions it sits on. @typedef {{questions: string[]}} StepPlace */
 
 const CAP = "d".repeat(64);
@@ -85,6 +94,7 @@ test("R73 (K2490): an exploring run names its system step's place and work and i
   assert.equal(w.dump(), mid, "the run steps refused to give a step was not opened");
   /* control: it opens; its step is the system's, made after the open by the run's own identity */
   const x = await w.runs.open(OPEN({ run: "X", origin: "explore", ...own }));
+  assert.ok(x.started, JSON.stringify(x));
   assert.deepEqual([x.started, x.origin, typeof x.step], [true, "explore", "string"], JSON.stringify(x));
   const made = present(f.acts.filter(([a]) => a === "stepCreate").pop())[1];
   assert.deepEqual(made, { ...own, run: "X", by: SYS("X") });
@@ -93,6 +103,7 @@ test("R73 (K2490): an exploring run names its system step's place and work and i
   assert.equal(steps.step({ step: x.step, viewer: "admin" }).doer, "system", "the step is the system's, made by steps");
   /* a member's run of an existing step she sees opens too, naming it and no origin */
   const m = await w.runs.open(OPEN({ run: "S", step: seen }));
+  assert.ok(m.started, JSON.stringify(m));
   assert.deepEqual([m.started, m.step, "origin" in m], [true, seen, false]);
 });
 
@@ -118,20 +129,23 @@ test("R73: a step-run's looks name authority step and its log and rollup read th
   assert.equal(w.runs.log({ run: "V", viewer: "admin" }).entries.length, 1, "no other run's looks");
   const n0 = f.acts.length;
   const c = await w.runs.close({ run: "X", bound: "completed", viewer: "admin", caller: ORG });
-  assert.deepEqual([c.terminated, c.state, c.step_end.told, c.step_end.end], [true, "PRESENT", true, "ended"]);
+  const told = stepEndOf(c);
+  assert.deepEqual([c.terminated, c.state, told.told, endOf(told)], [true, "PRESENT", true, "ended"]);
   assert.deepEqual(f.acts.slice(n0), [["recordProduct", { step: x.step, record: { kind: "capture", id: CAP }, by: SYS("X") }],
                                           ["stepEnd", { step: x.step, end: "ended", by: SYS("X") }]]);
   /* a member's step: its products tied, the step left to her (control for the own step's end above) */
   await w.runs.tick({ run: "S", viewer: "admin", caller: ORG, log: [look("PRESENT", { result_kind: "capture", result_ref: CAP })] });
   const n1 = f.acts.length;
   const cs = await w.runs.close({ run: "S", bound: "completed", viewer: "admin", caller: ORG });
-  assert.equal(cs.step_end.end, null);
+  assert.equal(endOf(stepEndOf(cs)), null);
   assert.deepEqual(f.acts.slice(n1).map(([a]) => a), ["recordProduct"]);
   /* a bound stops an exploring run: its step set aside with the bound's sentence */
   const b = await w.runs.open(OPEN({ run: "B", ...own, work: "another look", bounds: [{ bound: "fetches", allowed: 1 }] }));
+  assert.ok(b.started, JSON.stringify(b));
   const t = await w.runs.tick({ run: "B", viewer: "admin", caller: ORG, consume: { fetches: 1 } });
   assert.ok("ended" in t, "the tick ended the run");
-  assert.equal(t.ended.step_end.end, "set_aside");
+  assert.ok(t.ticked, "the tick happened");
+  assert.equal(endOf(stepEndOf(t.ended)), "set_aside");
   assert.deepEqual(f.acts.at(-1), ["stepEnd", { step: b.step, end: "set_aside", reason: RUN_BOUNDS.fetches, by: SYS("B") }]);
   const n2 = f.acts.length;
   assert.equal("step_end" in (await w.runs.close({ run: "V", bound: "completed", viewer: "admin", caller: ORG })), false);
@@ -147,6 +161,7 @@ test("R74 (B4 (5); J5 (8), (9), (11)): openMany, a member's batch — no member'
   const G = f.world.step({ by: ANN, place: { group: true }, work: "Collect the team's questions" });
   const H = f.world.step({ by: CAT, place: { questions: [QH] } });      // a hidden project's: ann does not see it
   const before = w.dump();
+  /** @param {OpenManyArgs} [o] */
   const batch = (o = {}) => w.runs.openMany({ steps: [A, H, G, C], mode: "check", skillVersion: "bio@1",
     bounds: [{ bound: "fetches", allowed: 1 }], principalPlane: ANN_CRED, actor: ANN, viewer: ANN, at: T0, ...o });
   assert.equal((await batch({ actor: null, principalPlane: ORG })).code, "AI_RUN_NOT_A_MEMBER_ACT");
@@ -169,7 +184,8 @@ test("R74 (B4 (5); J5 (8), (9), (11)): openMany, a member's batch — no member'
   /* the bound ends RUN-<A>-1 alone, setting its own step aside; RUN-<C>-1 runs on */
   const t = await w.runs.tick({ run: `RUN-${A}-1`, viewer: ANN, caller: ANN_CRED, consume: { fetches: 1 } });
   assert.ok("ended" in t, "the tick ended the run");
-  assert.equal(t.ended.step_end.end, "set_aside");
+  assert.ok(t.ticked, "the tick happened");
+  assert.equal(endOf(stepEndOf(t.ended)), "set_aside");
   assert.deepEqual(f.acts.filter(([k]) => k === "stepEnd").map(([, x]) => x.step), [present(runs[0]).system_step]);
   assert.equal(present((await w.runs.read({ run: `RUN-${C}-1`, viewer: ANN })).session).status, "running");
   /* a second batch over the same step mints the next run id */
@@ -181,7 +197,7 @@ test("R75: testBarRecord records a part's result through run-rules' checkTestBar
   const w = world({ bars: [] });
   await w.group("ann");
   const rec = { part: "explore", set: "civicsmith", set_version: 1, false_alarm_rate: 0.12, passed: true, graded_by: "harness", at: T0 };
-  /** @type {{[field: string]: unknown}[]} each a field of the record made unfit */
+  /** @type {TestBarArgs[]} each a field of the record made unfit */
   const unfit = [{ false_alarm_rate: "low" }, { part: "nothing" }, { set_version: "1" }, { passed: "yes" }];
   for (const bad of unfit)
     assert.equal(codeOf(w.runs.testBarRecord({ ...rec, ...bad })), "AI_TEST_BAR_UNFIT", JSON.stringify(bad));
@@ -190,7 +206,7 @@ test("R75: testBarRecord records a part's result through run-rules' checkTestBar
   assert.equal(w.runs.testBarRecord({ ...rec, set: "group", false_alarm_rate: 0.3, passed: false }).ok, true);
   assert.deepEqual(w.runs.testBarRecords().map((r) => [r.part, r.set, r.set_version, r.passed]), [["explore", "civicsmith", 1, true]],
     "a group's set is no gate's input; the version answered as the number the judge reads");
-  /** @type {[{part: string, matter: string, answers: unknown, by: string}, boolean][]} a group's test set, and whether it is taken */
+  /** @type {[GroupTestArgs, boolean][]} a group's test set, and whether it is taken */
   const sets = [[{ part: "explore", matter: "fee rise", answers: { q: "a" }, by: "member:ann" }, true],
                 [{ part: "explore", matter: "", answers: "a", by: "member:ann" }, false],
                 [{ part: "explore", matter: "m", answers: "a", by: "member:nobody" }, false],
@@ -214,6 +230,7 @@ test("R40, R75 (B6; run-rules R19 as amended; J5 (7)): the open deploys a mode o
   await none.group("ann"); none.bundle(INQ);
   const before = none.dump();
   const r = await none.runs.open(OPEN());
+  assert.ok("deployed" in r, "the refusal names what is deployed");
   assert.deepEqual([r.started, r.code, r.deployed], [false, "AI_RUN_MODE_NOT_DEPLOYED", []]);
   assert.equal(none.dump(), before);
   const civic = world({ testSet: CIVICSMITH_TEST_SET, bars: ["check"] });
@@ -238,7 +255,9 @@ test("R76 (K2482; J5 (10)): a run's cost is ai-use's actualOf for the run's id, 
     { final: false, act: "R1", unit: "usd", cost: { usd: 0.5 }, tokens: 1200, calls: 2 });
   assert.equal("cost" in present((await w.runs.read({ run: "R1", viewer: "member:bob" })).session), false);
   const c = await w.runs.close({ run: "R1", bound: "completed", viewer: "member:ann", caller: ORG });
-  assert.equal(c.cost.final, true);
+  const cost = figures(c.cost);
+  assert.ok("final" in cost, "the cost says whether it is final");
+  assert.equal(cost.final, true);
   assert.equal("actual" in present(w.row(`SELECT * FROM ai_runs WHERE run='R1'`)), false
 , "no figures kept on the run (one store)");
   await w.runs.open(OPEN({ run: "R2" }));
@@ -261,7 +280,7 @@ test("R73, R74 over the real steps module (K2490; J5 (8), (9)): an exploring run
   assert.ok(made.ok, "the step is read");
   assert.deepEqual([made.doer, made.enabled_by, made.state], ["system", "member:ann", "planned"]);
   const c = await w.runs.close({ run: "X", bound: "completed", viewer: "admin", caller: ORG });
-  assert.deepEqual([c.terminated, c.state, c.step_end.told], [true, "NEVER_LOOKED", true], JSON.stringify(c));
+  assert.deepEqual([c.terminated, c.state, stepEndOf(c).told], [true, "NEVER_LOOKED", true], JSON.stringify(c));
   assert.equal(steps.step({ step: x.step, viewer: "admin" }).state, "ended");
   /* R74: her own open step, then a batch over it */
   const mine = steps.stepCreate({ place: { questions: [INQ] }, work: "read the council minutes", by: ANN });

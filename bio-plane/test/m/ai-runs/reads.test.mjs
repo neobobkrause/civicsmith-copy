@@ -8,6 +8,7 @@ import { RUN_BOUNDS, RUN_ENDINGS, STANDARD_BASIS, OBSERVATION_STATES, OBSERVATIO
          OBSERVATION_COVERAGE_UNDETERMINED } from "../../../src/run-rules/index.mjs";
 import { AI_RUNS_CONTEXT_CHECKS } from "../../../src/run-rules/index.mjs";
 /** @import { WorldBody } from "./world.mjs" */
+/** @import { OpenArgs, ListAnswer, RunFields } from "../../../src/ai-runs/index.mjs" */
 
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
@@ -88,7 +89,7 @@ test("R19 (N190): rerun_of names the run this run re-runs only when the viewer c
   w.sql.exec(`UPDATE ai_runs SET rerun_of = 'R1' WHERE run = 'R1B'`);
   const list = await w.runs.listInContext({ contextType: "inquiry", contextId: INQ, viewer: "member:dan" });
   assert.ok("runs" in list, "the context's runs are listed");
-  const listed = list.runs;
+  const listed = present(list.runs);
   assert.equal(present(listed.find((r) => present(r).id === "R1B")).rerun_of, "R1");
 });
 
@@ -140,12 +141,13 @@ test("R20: the lens block — manifest in force or stated absent or unreadable, 
 test("R21: the bar — recorded, none-recorded, context-has-no-project, names-no-axis or unreadable, with its sentence; the pair only when recorded, an unnamed axis null, never filled in", async () => {
   const w = await readWorld();
   /* bob, joined to PROJ, reads every case (D54, K2442: the founder outside PROJ reads its runs as absent, asserted below) */
-  /** @param {WorldBody} o */
+  /** @param {OpenArgs} o */
   const std = async (o) => { const run = `S${Math.random()}`; await w.runs.open(OPEN({ run, ...o }));
     if (o.contextId === PROJ) assert.equal((await w.runs.read({ run, viewer: "admin" })).found, false, "D54");
     return present((await w.runs.read({ run, viewer: "member:bob" })).session).standard; };
+  /** @type {OpenArgs} */
   const proj = { contextType: "project", contextId: PROJ, actor: "bob", viewer: "member:bob", principalPlane: "member:bob" };
-  /** @type {[{standardPair?: string, contextType?: string, contextId?: string, actor?: string, viewer?: string, principalPlane?: string}, BarBasis, {capture: string, connection: string | null} | null][]} */
+  /** @type {[OpenArgs, BarBasis, {capture: string, connection: string | null} | null][]} */
   const cases = [
     [{ ...proj, standardPair: '{"capture":"B","connection":" C "}' }, "recorded", { capture: "B", connection: "C" }],
     [{ ...proj, standardPair: '{"capture":"B"}' }, "recorded", { capture: "B", connection: null }],
@@ -166,8 +168,9 @@ test("R21: the bar — recorded, none-recorded, context-has-no-project, names-no
 
 test("R22: the runs in a context — no type C-36.1, an unknown one C-36.2, no id C-36.3; else the visible runs newest first as R19, limit clamped to [1, 1000] (200 by default), with truncated", async () => {
   const w = await readWorld();
-  /** @param {{ok?: unknown, code?: unknown, reason?: unknown, check?: unknown, translation?: unknown}} r @param {ContextCode} code */
+  /** @param {ListAnswer} r @param {ContextCode} code */
   const refused = (r, code) => {
+    assert.ok("code" in r, "the question is refused");
     assert.deepEqual([r.ok, r.code, r.reason, r.check, r.translation], [false, code, code, AI_RUNS_CONTEXT_CHECKS[code].check, AI_RUNS_CONTEXT_CHECKS[code].translation]);
   };
   refused(await w.runs.listInContext({ contextId: INQ, viewer: "admin" }), "AI_RUNS_NO_CONTEXT_TYPE");
@@ -178,8 +181,9 @@ test("R22: the runs in a context — no type C-36.1, an unknown one C-36.2, no i
   const all = await w.runs.listInContext({ contextType: "Inquiry", contextId: INQ, viewer: "member:dan" });
   assert.ok("runs" in all, "the context's runs are listed");
   assert.deepEqual([all.ok, all.context, all.count, all.limit, all.truncated], [true, { type: "inquiry", id: INQ }, 5, 200, false]);
-  assert.deepEqual(all.runs.map((r) => present(r).id), ["N4", "N3", "N2", "N1", "R1"]);
-  assert.deepEqual(all.runs[0], (await w.runs.read({ run: "N4", viewer: "member:dan" })).session);
+  const allRuns = present(all.runs);
+  assert.deepEqual(allRuns.map((r) => present(r).id), ["N4", "N3", "N2", "N1", "R1"]);
+  assert.deepEqual(allRuns[0],(await w.runs.read({ run: "N4", viewer: "member:dan" })).session);
   const two = await w.runs.listInContext({ contextType: "inquiry", contextId: INQ, viewer: "admin", limit: 2 });
   assert.ok("runs" in two, "the context's runs are listed");
   assert.deepEqual([two.count, two.limit, two.truncated], [2, 2, true]);
@@ -237,23 +241,26 @@ test("R24: the log — absent or invisible found false with no entries; entries 
   await w.runs.tick({ run: "R1", viewer: "admin", caller: ORG, log: [look("LOOKED_ABSENT"), look("PRESENT", { result_kind: "capture", result_ref: CAP })] });
   await w.runs.close({ run: "R1", bound: "completed", viewer: "admin", caller: ORG, at: "2026-07-01T00:30:00Z" });
   const l = w.runs.log({ run: "R1", viewer: "member:dan" });
+  assert.ok(l.found, "the run's log is found");
   assert.deepEqual([l.found, l.status, l.limit, l.truncated], [true, "finished", 200, false]);
   assert.deepEqual(l.entries.map((e) => e.seq), [1, 2, 3]);
-  assert.deepEqual(Object.keys(l.entries[0]), ["seq", "at", "level", "subject", "state", "governed", "condition", "bound", "terminal", "detail",
+  assert.deepEqual(Object.keys(present(l.entries[0])), ["seq", "at", "level", "subject", "state", "governed", "condition", "bound", "terminal", "detail",
     "result_kind", "result_ref", "coverage"]);
   assert.deepEqual(l.entries.map((e) => [e.state, e.terminal, e.governed]), [["LOOKED_ABSENT", false, false], ["PRESENT", false, false], ["PRESENT", true, false]]);
-  assert.deepEqual([l.entries[2].result_kind, l.entries[2].result_ref], ["observation", "2"], "the rollup points at entry 2 in this answer");
-  assert.equal(l.entries[1].result_ref, CAP);
+  const rollup = present(l.entries[2]);
+  assert.deepEqual([rollup.result_kind, rollup.result_ref], ["observation", "2"], "the rollup points at entry 2 in this answer");
+  assert.equal(present(l.entries[1]).result_ref, CAP);
   for (const e of l.entries) assert.ok(Object.hasOwn(OBSERVATION_COVERAGE, e.coverage) || e.coverage === OBSERVATION_COVERAGE_UNDETERMINED, e.coverage);
   assert.deepEqual(l.stopped, { bound: "completed", condition: null, at: "2026-07-01T00:30:00Z" });
   assert.deepEqual(l.vocabulary, { states: OBSERVATION_STATES, levels: OBSERVATION_LEVELS, bounds: RUN_BOUNDS, endings: RUN_ENDINGS,
                                    coverage: OBSERVATION_COVERAGE, coverage_undetermined: OBSERVATION_COVERAGE_UNDETERMINED });
   /* the bound: 205 entries against the default, and the clamp */
   await w.runs.tick({ run: "RP", viewer: "member:bob", actor: "bob", caller: "member:bob",
-                      log: Array.from({ length: 205 }, (/** @type {unknown} */ _, i) =>
+                      log: Array.from({ length: 205 }, /** @param {unknown} _ @param {number} i @returns {RunFields | null | undefined} */ (_, i) =>
  look("LOOKED_ABSENT", { detail: `n${i}` })) });
   const d = w.runs.log({ run: "RP", viewer: "member:bob" });
-  assert.deepEqual([d.entries.length, d.limit, d.truncated, d.entries[199].seq, d.entries[199].detail], [200, 200, true, 200, "n199"]);
+  const last = present(d.entries[199]);
+  assert.deepEqual([d.entries.length, d.limit, d.truncated, last.seq, last.detail], [200, 200, true, 200, "n199"]);
   assert.equal(d.stopped, null);
   /** @type {[number | string, number][]} the limit asked, and the one applied */
   const logLimits = [[0, 200], [-1, 1], [1, 1], ["205", 205], [99999, 5000]];
