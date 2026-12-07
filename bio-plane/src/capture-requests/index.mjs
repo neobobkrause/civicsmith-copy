@@ -182,6 +182,8 @@ import { word, localize } from "../setup-words/index.mjs";
  * @property {undefined} [code]
  * @property {undefined} [check]
  * @property {undefined} [translation]
+ * @property {undefined} [fields]
+ * @property {undefined} [site_kind]
  */
 /**
  * One request as every read answers it (R24, R25, R40): its fields less the principals, and the attribution.
@@ -247,15 +249,21 @@ import { word, localize } from "../setup-words/index.mjs";
 /** The fields R46's MEMBER_CAPTURE_ONLY carries beside its row. @typedef {{route: string, request?: string, site_kind?: string, address?: string}} MemberOnlyFields */
 /**
  * R42: a request back in the queue, or its refusal (C-28.18, or R46's MEMBER_CAPTURE_ONLY).
- * @typedef {(RowRefusal & {request: string | null, route?: undefined, site_kind?: undefined}) | (RowRefusal & MemberOnlyFields)
+ * @typedef {(RowRefusal & {request: string | null, route?: undefined, site_kind?: undefined} & NotRequeued)
+ *   | (RowRefusal & MemberOnlyFields & NotRequeued)
  *   | {ok: true, request: string, state: "requested", attempts: number, code: string | null, source_reason: string | null,
  *      expires: string, detail: string, reason?: undefined, check?: undefined, translation?: undefined, route?: undefined,
  *      site_kind?: undefined}} ReturnOfRetry
  */
+/** A retry's fields its refusals have none of. @typedef {{state?: undefined, attempts?: undefined, source_reason?: undefined, expires?: undefined}} NotRequeued */
+/** A records request's fields its refusals have none of.
+ *  @typedef {{citation?: undefined, addressee?: undefined, opened_by?: undefined, opened_at?: undefined, state?: undefined,
+ *             answer?: undefined, answer_capture?: undefined, answer_note?: undefined, answered_by?: undefined,
+ *             answered_at?: undefined, already?: undefined}} NoEntry */
 /** The fields a records request's refusal carries beside its row. @typedef {{request?: string | null, standard?: string, held?: string}} RecordsExtra */
 /** A refusal's fields a records request's answer has none of. @typedef {{reason?: undefined, code?: undefined, check?: undefined, translation?: undefined, detail?: undefined}} NoRefusal */
-/** R51: a records request opened (or the open one), or why not. @typedef {(RowRefusal & RecordsExtra) | StandardsRefused | StandardRefusal | ({ok: true, already: boolean} & RecordsEntry & NoRefusal)} ReturnOfOpen */
-/** R52: a records request's answer recorded, or why not. @typedef {(RowRefusal & RecordsExtra) | ({ok: true} & RecordsEntry & NoRefusal)} ReturnOfAnswer */
+/** R51: a records request opened (or the open one), or why not. @typedef {(RowRefusal & RecordsExtra & NoEntry) | StandardsRefused | StandardRefusal | ({ok: true, already: boolean} & RecordsEntry & NoRefusal)} ReturnOfOpen */
+/** R52: a records request's answer recorded, or why not. @typedef {(RowRefusal & RecordsExtra & NoEntry) | ({ok: true} & RecordsEntry & NoRefusal)} ReturnOfAnswer */
 /** R46: a mark's refusal (C-28.22). @typedef {RowRefusal & {host?: null, already?: undefined, mark?: undefined}} MarkRefusal */
 /** R46: a host marked (or its standing mark), or why not. @typedef {MarkRefusal | ({ok: true, already: boolean, mark: MarkEntry, host?: undefined} & NoRefusal)} ReturnOfMark */
 /** R46: a mark withdrawn, none standing, or why not. @typedef {MarkRefusal | ({ok: true, already: true, host: string, mark?: undefined} & NoRefusal) | ({ok: true, already: false, mark: MarkEntry, host?: undefined} & NoRefusal)} ReturnOfUnmark */
@@ -617,6 +625,10 @@ const markRead = (r) => {
   if (r === null) throw new TypeError(`Cannot read properties of ${r} (reading 'mark')`);
   return r;
 };
+/** A listener registered for R44's notice. @param {unknown} v @returns {v is FiledListener} */
+const isFiledListener = (v) => typeof v === "function";
+/** R45's registered scope check. @param {unknown} v @returns {v is SweepCheck} */
+const isSweepCheck = (v) => typeof v === "function";
 /** A caller's arguments: any object, its members read one by one. @param {unknown} v @returns {v is Args} */
 const isArgs = (v) => !!v && typeof v === "object";
 /** A promise, or anything else with a `then` to call. @typedef {{then: (onFulfilled: null, onRejected: () => void) => unknown}} Thenable */
@@ -672,9 +684,9 @@ export class CaptureRequests {
   /** @type {CaptureRequestsDeps} */
   #deps;
   #draining = false;
-  /** @type {Array<{module: string, fn: FiledListener, seq: number}>} */
+  /** @type {Array<{module: string, fn: unknown, seq: number}>} */
   #filed = [];     // R44: {module, fn, seq}
-  /** @type {{module: string, fn: SweepCheck} | null} */
+  /** @type {{module: string, fn: unknown} | null} */
   #sweepScope = null;   // R45: {module, fn}, link-sweep's scope check
 
   /** `deps`: `record`, `observations`, `governor`, `capture`, `credentials` (each module's instance on this storage),
@@ -956,6 +968,8 @@ export class CaptureRequests {
     for (const l of this.#filed) {
       try {
         if (!written) throw new TypeError(`Cannot read properties of ${written} (reading 'run')`);
+        /* `listenerRefusal` admits only a function. */
+        if (!isFiledListener(l.fn)) continue;
         const r = l.fn({ request: written.request, run: written.run, expires: written.expires });
         if (isThenable(r)) r.then(null, () => {});
       } catch { /* isolated */ }
@@ -1101,7 +1115,8 @@ export class CaptureRequests {
 
   /** R44 (N223, K259): a later module registers once at start for the notice after each request written (R6). Its
    *  refusals are membership's `listenerRefusal` (R81); listeners run in the modules' total order (R83). */
-  /** @param {unknown} module @param {FiledListener} fn @returns {ListenerRefused | {ok: true, module: string}} */
+  /** @param {unknown} module @param {unknown} fn a FiledListener; anything else is refused
+   *  @returns {ListenerRefused | {ok: true, module: string}} */
   onRequestFiled(module, fn) {
     const refused = listenerRefusal(this.#filed, module, fn);
     if (refused) return refused;
@@ -1121,7 +1136,8 @@ export class CaptureRequests {
    *  sweep's `sources`, link-sweep R1), which ride the fetch so `acquisition` judges each redirect against them (its
    *  R31); anything else, a throw included, refuses the request (`reason`, one of `unknown`, `unratified`, `held` or
    *  `out-of-scope`, and `detail` are carried into the refusal when given). */
-  /** @param {unknown} module @param {SweepCheck} fn @returns {ListenerRefused | {ok: true, module: string}} */
+  /** @param {unknown} module @param {unknown} fn a SweepCheck; anything else is refused
+   *  @returns {ListenerRefused | {ok: true, module: string}} */
   registerSweepScope(module, fn) {
     const refused = listenerRefusal(this.#sweepScope, module, fn);
     if (refused) return refused;
@@ -1510,7 +1526,9 @@ export class CaptureRequests {
       return sweepOutOfScope(localize("capture-requests.index.no_scope_check_is_registered", "no scope check is registered in your team's Civicsmith, so nothing can say that {name} is ratified, not held and reaches {address}", { name: String(name), address: String(q.address) }));
     /** @type {unknown} */
     let answered = null;
-    try { answered = await check.fn({ sweep: name, locators: [q.address], run: q.run, target: q.target }); } catch { answered = null; }
+    /* `listenerRefusal` admits only a function. */
+    try { answered = isSweepCheck(check.fn) ? await check.fn({ sweep: name, locators: [q.address], run: q.run, target: q.target }) : null; }
+    catch { answered = null; }
     const a = answered && (typeof answered === "object" || typeof answered === "function") ? sweepVerdictOf(answered)
       : answered ? {} : null;
     /** @type {readonly unknown[]} */
