@@ -2308,7 +2308,7 @@ export function intentOf(host, deps) {
                      money: d.money || (() => moneyOf(host)) });
     i = made;
     instances.set(host, made);
-    record.declarePurge("intent", INTENT_TABLES);
+    record.declarePurge("intent", [...INTENT_TABLES]);
     promotion.registerStep("intent", { check: (c) => made.check(c), project: (c) => made.project(c) });
     record.registerAuditCheck("intent", (image) => made.auditCheck(image));
     registerProjectGrammar(record);
