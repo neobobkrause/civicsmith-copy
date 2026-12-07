@@ -6,7 +6,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, V } from "./fixture.mjs";
 import { calculationsOps, INGEST_INLINE_ROWS } from "../../../src/calculations/index.mjs";
-/** @import { IngestMoneyAnswer } from "../../../src/calculations/index.mjs" */
+/** @import { Calculations, IngestMoneyAnswer } from "../../../src/calculations/index.mjs" */
+/** @import { StandIn } from "./fixture.mjs" */
+/** A value there, not null. @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v != null); return v; };
 
 const FIELDS = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }];
 const SCHEME = { payer: { role: "payer", scheme: "ellery_person" }, payee: { role: "payee", scheme: "ellery_person" }, amount: { role: "amount" } };
@@ -15,6 +18,7 @@ const BIND = { amount: "amount", payer: "payer", payee: "payee", kind: { value: 
 /** An ingest's refusal. @param {IngestMoneyAnswer} r */
 const refusal = (r) => { if (r.ok) assert.fail("refused"); return r; };
 const url = new URL(`http://civic.test/?viewer=${encodeURIComponent(V("bob"))}`);
+/** @param {{ c: Calculations }} w @param {string} binding @param {{ rows: "all" | number[], reason?: string }} body */
 const ingest = (w, binding, body) => calculationsOps(w.c, url, { binding, reason: "the whole ledger is the request's subject", ...body }).moneyingest();
 
 /* a world with a table of `rows` rows and an adopted binding; the table's bytes are not at hand in memory (declared, never read) */
@@ -32,10 +36,11 @@ async function setup(rows) {
 }
 /* counts what is read of the table's chunked bytes from the module's storage (a statement that selects the `chunk` column; a probe that
    selects none reads no byte) */
+/** @param {{ st: StandIn }} w */
 function countTableReads(w) {
   const n = { statements: 0, chars: 0 };
   const real = w.st.sql.exec.bind(w.st.sql);
-  w.st.sql.exec = (q, ...a) => {
+  w.st.sql.exec = (/** @type {string} */ q, /** @type {unknown[]} */ ...a) => {
     const out = real(q, ...a);
     if (!/SELECT\s+chunk\s+FROM calc_table_bytes/i.test(q)) return out;
     const rows = [...out];
@@ -45,8 +50,9 @@ function countTableReads(w) {
   };
   return n;
 }
+/** @param {{ c: Calculations }} w @param {string} key */
 async function drain(w, key) {
-  for (let k = 0; k < 50; k++) { const t = await w.c.ingestTick(); assert.equal(t.ok, true, JSON.stringify(t)); if (w.c.ingestOf(key).state === "done") return; }
+  for (let k = 0; k < 50; k++) { const t = await w.c.ingestTick(); assert.equal(t.ok, true, JSON.stringify(t)); if (present(w.c.ingestOf(key)).state === "done") return; }
   assert.fail("the ingest did not finish");
 }
 
