@@ -191,7 +191,7 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
  *   kept?: Json | undefined,
  *   wrote?: Json | undefined,
  *   written?: Json | undefined,
- *   scope?: JsonObject | null | undefined,
+ *   scope?: Json | undefined,
  *   disagreed?: JsonList | null | undefined,
  *   disagreements?: JsonList | null | undefined,
  *   resumeAt?: Json | undefined,
@@ -910,9 +910,11 @@ export function advance(state, decision) {
   const s = state || {};
   const to = String((decision && decision.step) || "close");
   /* R19: the pairs the step just stated are settled once leaving `compose`, the named list spent with them. */
+  /** @type {RunState} */
   const settled = s.step === "compose"
     ? { disagreed: [...list(s.disagreed), ...disagreementsToSettle(s).map(disagreementKey)], disagreements: [] } : {};
   if (to === "close") return { ...s, ...settled, step: "close" };
+  /** @type {RunState} */
   const next = to === "adjust"
     ? { ...s, step: "adjust", refusedSubmission: s.submission ?? null, adjusted: false }
     : { ...s, step: to, refusal: null, adjusted: false, refusedSubmission: null };
@@ -1157,6 +1159,9 @@ const isPair = (p) => {
 };
 
 /** The keys of a malformed `disagreements` value, as `applyJudgement` names them. */
+/** A settled copy of a pair, as plain data. @param {Disagreement} p @returns {Json} */
+const pairJson = (p) => ({ record: p.record, levels: [...p.levels] });
+
 /** @param {Json | undefined} v @returns {string[]} */
 function badDisagreements(v) {
   if (!Array.isArray(v)) return ["disagreements"];
@@ -1219,7 +1224,7 @@ export function applyJudgement(state, judgement) {
     if (!Object.prototype.hasOwnProperty.call(j, k)) continue;
     if (k === "disagreements") {
       if (String((state || {}).step || "") === "compose")
-        next.disagreements = list(j.disagreements).filter(isPair).map((p) => ({ record: p.record, levels: [...p.levels] }));
+        next.disagreements = list(j.disagreements).filter(isPair).map(pairJson);
     } else next[k] = j[k];
   }
   return { ok: true, state: next };
@@ -1378,6 +1383,9 @@ export const PLAN_JUDGEABLE = { compose: ["candidates"], adjust: ["submission"] 
 /** The one door a plan-mode judgement comes through (R16, R52). `{ok, state}` or `{ok: false, overreach, detail}`,
  *  naming every key it may not carry: a top-level key the row does not judge, and each candidate key outside
  *  `OPTION_KEYS` as `candidates[i].<key>` (a score, a rank or a strength among them). */
+/** A candidate's own copy, its fields only. @param {Json} c @returns {Json} */
+const candidateCopy = (c) => ({ ...record(c) });
+
 /** @param {RunState | null | undefined} state @param {Json | undefined} judgement @returns {JudgementResult} */
 export function applyPlanJudgement(state, judgement) {
   /** @type {JsonObject} */
@@ -1385,6 +1393,7 @@ export function applyPlanJudgement(state, judgement) {
   const step = String((state || {}).step || "");
   const allowed = PLAN_JUDGEABLE[step] || [];
   const overreach = Object.keys(j).filter((k) => !allowed.includes(k));
+  /** @type {string[]} */
   const shapes = [];
   if ("candidates" in j) {
     if (!Array.isArray(j.candidates)) shapes.push("candidates");
@@ -1403,7 +1412,7 @@ export function applyPlanJudgement(state, judgement) {
   /** @type {RunState} */
   const next = { ...state };
   for (const k of allowed) if (Object.prototype.hasOwnProperty.call(j, k)) next[k] = j[k];
-  if ("candidates" in j) next.candidates = list(j.candidates).map((c) => ({ ...record(c) }));
+  if ("candidates" in j) next.candidates = list(j.candidates).map(candidateCopy);
   return { ok: true, state: next };
 }
 
@@ -1437,6 +1446,9 @@ export function planDedup(candidates, plan) {
 /* R51 — THE READS, AS DATA. What `read` asks the plane for: the run's plan, the earlier plans of its project, and per
    subject its record, each through the op the plane declares for it; once per run, the jurisdiction profiles. The op
    names are here and nowhere else, so a change the plane's declarations make is one line. */
+/** @param {Json} id @returns {PlanRead} */
+const standardRead = (id) => ({ op: "standard", query: { id } });
+
 /**
  * @typedef {Object} PlanRead one read a plan run makes: the op and its query
  * @property {string} op
@@ -1460,7 +1472,7 @@ export const PLAN_READS = {
       ];
     if (s.kind === "inquiry")
       return [{ op: "publishededitions", query: { id: s.inquiry } },
-              ...list(s.standards).map((id) => ({ op: "standard", query: { id } }))];
+              ...list(s.standards).map(standardRead)];
     return [];
   },
 };
@@ -1479,7 +1491,7 @@ export function planSubjectReads(plan) {
     const inner = subject && typeof subject === "object" && field(subject, "subject") && typeof field(subject, "subject") === "object"
       ? field(subject, "subject") : subject;
     for (const r of PLAN_READS.subject(inner)) {
-      const key = canonical(r);
+      const key = canonical({ op: r.op, query: r.query });
       if (seen.has(key)) continue;
       seen.add(key);
       out.push(r);

@@ -123,12 +123,12 @@ import { word, localize } from "../../bio-plane/src/setup-words/index.mjs";
 /**
  * @typedef {Object} SpawnPayload the plane's search-half payload for a run; only these fields are read
  * @property {Json | undefined} [run]
- * @property {{type?: Json | undefined, id?: Json | undefined} | null | undefined} [context]
+ * @property {JsonObject | null | undefined} [context]
  * @property {Json | undefined} [mode]
  * @property {Json | undefined} [skill]
  * @property {Json | undefined} [standard_pair]
- * @property {{in_force?: Json | undefined, basis?: Json | undefined, stated?: Json | undefined, pair?: Json | undefined} | null | undefined} [standard]
- * @property {{items?: Json | undefined} | null | undefined} [subjects]
+ * @property {JsonObject | null | undefined} [standard]
+ * @property {JsonObject | null | undefined} [subjects]
  * @property {Json | undefined} [bias]
  */
 /**
@@ -157,18 +157,9 @@ import { word, localize } from "../../bio-plane/src/setup-words/index.mjs";
  * @property {string} rule
  */
 /**
- * @typedef {Object} SpawnContract a sub-session's spawn contract, frozen
- * @property {string} level
- * @property {Json} run
- * @property {{type: Json, id: Json}} context
- * @property {Json} mode
- * @property {Json} skill
- * @property {Json} standard_pair
- * @property {{in_force: Json, basis: Json, stated: Json, pair: Json} | null} standard
- * @property {string[]} scope
- * @property {SpawnSubject[]} subjects
- * @property {string[]} arms
- * @property {SpawnReturns} returns
+ * @typedef {{[key: string]: Json, level: string, run: Json, context: {type: Json, id: Json}, mode: Json, skill: Json,
+ *   standard_pair: Json, standard: {in_force: Json, basis: Json, stated: Json, pair: Json} | null, scope: string[],
+ *   subjects: SpawnSubject[], arms: string[], returns: SpawnReturns}} SpawnContract a sub-session's spawn contract, frozen
  */
 /**
  * @typedef {Object} RefusedReturn a sub-session's return the contract refused
@@ -615,9 +606,12 @@ export function takeReports(returns) {
   const refused = [];
   for (const r of Array.isArray(returns) ? returns : []) {
     const bad = checkReport(r);
-    if (bad) refused.push({ level: r && typeof r === "object" ? (field(r, "level") ?? null) : null,
-                            code: bad.code, detail: bad.detail, ...(bad.fields ? { fields: bad.fields } : {}) });
-    else taken.push(r);
+    if (bad) {
+      /** @type {RefusedReturn} */
+      const row = { level: r && typeof r === "object" ? (field(r, "level") ?? null) : null, code: bad.code, detail: bad.detail };
+      if (bad.fields) row.fields = bad.fields;
+      refused.push(row);
+    } else taken.push(r);
   }
   return { taken, refused };
 }
@@ -687,7 +681,7 @@ export function citedAddresses(reports) {
 /** @param {Array<ResolvedCitation | null> | null | undefined} resolved @returns {Holdings} */
 export function documentHoldings(resolved) {
   /** @type {Map<string, HeldDocument>} */
-  const documents = new Map();
+  const documents = new Map([]);
   /** @type {Array<{citation: Json, address: Json, reason: Json}>} */
   const unchained = [];
   /** @type {Array<{citation: Json, at: Json, code: Json, check: Json}>} */
