@@ -5,7 +5,7 @@
    caller resolves the set (R-3 I-6). */
 import { refuse, isObj, isRefusal, listOf, membersOf, viewerRefusal } from './answer.mjs';
 import { word, localize } from '../setup-words/index.mjs';
-/** @import { Ctx, Refusal } from './answer.mjs' */
+/** @import { Ctx, Refusal, EventReads } from './answer.mjs' */
 
 /**
  * The money facts concerning one event, each cited (R13), or the money reader's refusal for it.
@@ -51,7 +51,9 @@ export function timelineOver(ctx, arg) {
   const events = typeof ctx.events === 'function' ? ctx.events() : ctx.events;
   const money = typeof ctx.money === 'function' ? ctx.money() : ctx.money;
   if (!events || typeof events.timeline !== 'function') return refuse('NOT_AVAILABLE', NO_EVENTS_RECORD);
-  const t = events.timeline({ set, from: a.from ?? null, to: a.to ?? null, viewer: a.viewer });
+  // `events.timeline` states no parameter types yet, so it is read as the reader R13 calls (waits on events).
+  const reader = /** @type {EventReads} the reads R13 makes of events */ (events);
+  const t = reader.timeline ? reader.timeline({ set, from: a.from ?? null, to: a.to ?? null, viewer: a.viewer }) : undefined;
   if (isRefusal(t) || (isObj(t) && t.ok === false)) return t;
   /** @type {EventMoney[]} */
   const out = [];
