@@ -5,7 +5,12 @@
 import "../../bio-plane/test/sandbox.mjs";
 import worker from "../src/index.mjs";
 
+/** The member's refusal, as this test decodes it. @typedef {{code?: unknown}} Refusal */
+/** @param {Response} res @returns {Promise<Refusal>} */
+const refusalOf = async (res) => /** @type {Refusal} */ (await res.json());
+
 let pass = 0, fail = 0;
+/** @param {string} name @param {unknown} got @param {unknown} want */
 const t = (name, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   if (ok) pass += 1; else fail += 1;
@@ -16,11 +21,12 @@ const AIK = "aik-" + "e".repeat(64);
 
 console.log("\n--- R6, R57 · no account: NO_ACCOUNT before any plane write ---");
 {
+  /** @type {string[]} */
   const calls = [];
-  const plane = { fetch: async (url) => { calls.push(String(url)); return Response.json({ ok: true, result: {} }); } };
+  const plane = { fetch: async (/** @type {string} */ url) => { calls.push(String(url)); return Response.json({ ok: true, result: {} }); } };
   const na = await worker.fetch(new Request("http://agent-worker/run", { method: "POST", body: JSON.stringify({
     run_id: "RUN-r107", store: "scratch", credential: AIK }) }), { VERSION: "r107", PLANE: plane });
-  const body = await na.json();
+  const body = await refusalOf(na);
   t("R6, R57: a call with no account is refused NO_ACCOUNT before any plane call", [na.status, body.code, calls.length], [409, "NO_ACCOUNT", 0]);
 }
 

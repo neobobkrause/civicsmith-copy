@@ -12,18 +12,33 @@ import { PLANE_OPS, ASK_PLANE_OPS, ASK_OPS } from "../src/ops.mjs";
 import { driveOne, driveMember, AIK, GRANT, CLAUDE_TOKEN, PACK_VERSION } from "./inprocess.mjs";
 import { MEMBER } from "./account.mjs";
 import { PLANE_OPS_PINNED } from "./owners.mjs";
+/** @import { Recording, StubPack, StubConfig } from "./inprocess.mjs" */
+
+/** The last event of an ask's answer, as this test decodes it. @typedef {{event?: unknown}} AskEvent */
+/** The member's refusal, as this test decodes it. @typedef {{code?: unknown, at?: unknown, plane?: {reason?: unknown}}} Refusal */
+/** @param {string} text @returns {AskEvent} */
+const decodeEvent = (text) => /** @type {AskEvent} */ (JSON.parse(text));
+/** @param {Response} res @returns {Promise<Refusal>} */
+const refusalOf = async (res) => /** @type {Refusal} */ (await res.json());
+/** @template T @param {T} v @returns {T & {}} */
+function must(v) { if (v == null) throw new Error("a value is present"); return v; }
+/** PLANE_OPS read by an op name. @type {{[op: string]: {mutating: boolean, why: string}}} */
+const opTable = PLANE_OPS;
 
 let pass = 0, fail = 0;
+/** @param {string} label @param {unknown} got @param {unknown} want */
 const t = (label, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `\n         want ${JSON.stringify(want)}\n         got  ${JSON.stringify(got)}`}`);
   ok ? pass++ : fail++;
 };
+/** @param {string} s */
 const section = (s) => console.log(`\n--- ${s} ---`);
 
 const ACCOUNT = { kind: "apikey", level: "member", secret: CLAUDE_TOKEN, member: MEMBER };
 const ON = { ...ACCOUNT, suggestions: true };
 /* The draft's pack carries the writing-help layer its draft is instructed by (skills R36); same version as the run's. */
+/** @type {StubPack} */
 const DRAFT_PACK = { id: "investigative-session", edition: "inprocess", version: PACK_VERSION,
   resident: { objective: { text: "find what the record holds" }, disclosable: [] },
   disclosed: { writing_help: { load_when: "a draft", sourcing: "authored", body: "the member's own words" } } };
@@ -33,15 +48,21 @@ const askBody = { question: "who held the seat in March?", grant: GRANT, account
 const draftBody = { task: { op: "writinghelp", act: "noteadd", field: "text" }, told: "I saw the crossing guard leave.",
                     account: ON, grant: GRANT };
 
+/** @param {Recording} rec */
 const ops = (rec) => rec.planeCalls.map((c) => c.op);
+/** @param {Recording} rec @param {string} op */
 const count = (rec, op) => ops(rec).filter((o) => o === op).length;
+/** @param {Recording} rec */
 const packCalls = (rec) => rec.planeCalls.filter((c) => c.op === "agentpack");
-const last = (rec) => rec.answers[rec.answers.length - 1];
-const lastEvent = (rec) => { const lines = last(rec).text.trim().split("\n"); try { return JSON.parse(lines[lines.length - 1]); } catch { return null; } };
+/** @param {Recording} rec */
+const last = (rec) => must(rec.answers[rec.answers.length - 1]);
+/** @param {Recording} rec */
+const lastEvent = (rec) => { const lines = last(rec).text.trim().split("\n"); try { return decodeEvent(must(lines[lines.length - 1])); } catch { return null; } };
 
 const run = await driveOne({ mode: "check" }, "run", runBody);
 const ask = await driveOne({ mode: "check", ask: true }, "ask", askBody);
 const draft = await driveOne({ mode: "check", ask: true, pack: DRAFT_PACK }, "draft", draftBody);
+/** @type {[string, Recording, string][]} */
 const CASES = [["a run", run, AIK], ["an ask", ask, GRANT], ["a draft with a grant", draft, GRANT]];
 
 section("R48 · a run, an ask and a draft read the pack from op=agentpack once, under their credential, and op=affordances never");
@@ -77,6 +98,7 @@ section("R48 · no pack on op=agentpack: a run refused 409 naming pack_absent, a
 
 section("R48 · a plane from before T36-37, whose op=affordances still carries a pack, is never read for it");
 {
+  /** @type {StubConfig} */
   const old = { mode: "check", ask: true, noPack: true, affordancesPack: true, pack: DRAFT_PACK };
   const oldRun = await driveOne({ ...old }, "run", runBody);
   const oldAsk = await driveOne({ ...old }, "ask", askBody);
@@ -91,7 +113,7 @@ section("R48 · a plane from before T36-37, whose op=affordances still carries a
 section("R37 · PLANE_OPS is exactly R37's list, agentpack among the reads, and no call of this member reads op=affordances");
 {
   t("R37, R78: PLANE_OPS' reads and writes are exactly R37's (with R53's plan-mode ops and R78's re-examination reads), agentpack read and affordances absent",
-    [Object.keys(PLANE_OPS).filter((o) => !PLANE_OPS[o].mutating).sort(), Object.keys(PLANE_OPS).filter((o) => PLANE_OPS[o].mutating).sort()],
+    [Object.keys(PLANE_OPS).filter((o) => !must(opTable[o]).mutating).sort(), Object.keys(PLANE_OPS).filter((o) => must(opTable[o]).mutating).sort()],
     PLANE_OPS_PINNED);  /* N1073: read from the owners (owners.mjs) */
   t("R37: an ask's own calls name agentpack for its pack and not affordances, and neither is in ASK_OPS",
     [Object.keys(ASK_PLANE_OPS).sort(), ["agentpack", "affordances"].filter((o) => ASK_OPS.includes(o))],
@@ -116,12 +138,12 @@ section("R59 · a draft with a grant reads the pack by op=agentpack under it; wi
   t("R59: without a grant no plane call is made at all: the pack is the one the door sent beside the draft",
     [last(bare).status, last(bare).out?.ok, bare.planeCalls.length], [200, true, 0]);
   const refusedPack = await (async () => {
-    const binding = { fetch: async (url) => (new URL(url).searchParams.get("op") === "agentpack"
+    const binding = { fetch: async (/** @type {string} */ url) => (new URL(url).searchParams.get("op") === "agentpack"
       ? Response.json({ ok: false, reason: "GRANT_EXPIRED", check: "C-29.30" }, { status: 403 })
       : Response.json({ ok: false }, { status: 400 })) };
     const res = await worker.fetch(new Request("http://agent-worker/draft", { method: "POST", body: JSON.stringify(draftBody) }),
       { PLANE: binding });
-    return { status: res.status, out: await res.json() };
+    return { status: res.status, out: await refusalOf(res) };
   })();
   t("R59: a refused op=agentpack under the grant -> 403 PLANE_REFUSED at agentpack, the plane's body unchanged",
     [refusedPack.status, refusedPack.out.code, refusedPack.out.at, refusedPack.out.plane?.reason], [403, "PLANE_REFUSED", "agentpack", "GRANT_EXPIRED"]);

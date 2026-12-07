@@ -10,12 +10,34 @@ import { askTools } from "../src/ask.mjs";
 import { ANSWER_FIELDS, ANSWER_LABEL, checkAnswer } from "../../bio-plane/src/answers/index.mjs";
 import { MEMBER } from "./account.mjs";
 
+/* ------------------------------------------------------------------ what the stand-ins capture, as this test decodes it */
+
+/** A tool's input schema as a captured model request carries it.
+ *  @typedef {{required?: string[], properties?: {[name: string]: SentSchema}, additionalProperties?: unknown, enum?: unknown}} SentSchema */
+/** A tool as a captured model request carries it. @typedef {{name: string, input_schema?: SentSchema}} SentTool */
+/** A Messages API request as the stub `fetch` captured it. @typedef {{tools?: SentTool[]}} SentBody */
+/** A body the member sent the plane. @typedef {{answer?: unknown}} PlaneBody */
+/** A request the stub plane receives, read wider than the shell sends it. @typedef {{method?: string, headers?: {[name: string]: string}, body?: string}} StubInit */
+/** One line of the member's `/ask` answer. @typedef {{event?: unknown, ok?: unknown, at?: unknown, plane?: {code?: unknown, reason?: unknown, field?: unknown}}} AskLine */
+/** @param {string} text @returns {SentBody} */
+const decodeSent = (text) => /** @type {SentBody} */ (JSON.parse(text));
+/** @param {string} text @returns {PlaneBody} */
+const decodePlaneBody = (text) => /** @type {PlaneBody} */ (JSON.parse(text));
+/** @param {string} text @returns {AskLine} */
+const decodeLine = (text) => /** @type {AskLine} */ (JSON.parse(text));
+/** @template T @param {T} v @returns {T & {}} */
+function must(v) { if (v == null) throw new Error("a value is present"); return v; }
+/** @param {unknown} v @returns {string} */
+function str(v) { if (typeof v !== "string") throw new Error("a string"); return v; }
+
 let pass = 0, fail = 0;
+/** @param {string} label @param {unknown} got @param {unknown} want */
 const t = (label, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `\n         want ${JSON.stringify(want)}\n         got  ${JSON.stringify(got)}`}`);
   ok ? pass++ : fail++;
 };
+/** @param {string} s */
 const section = (s) => console.log(`\n--- ${s} ---`);
 
 const GRANT = "aig-t49-fixture-grant-never-echoed";
@@ -23,16 +45,21 @@ const ACCOUNT = { kind: "apikey", level: "member", secret: "sk-ant-t49-fixture-n
 const PACK = { id: "investigative-session", version: "pack@t49", resident: { objective: "answer from the record" },
                disclosed: { ask: { body: "closed book" } } };
 /* a whole answer in `answers`' contract, nothing held: a clarifying-free absence */
+/** @type {{[field: string]: unknown}} */
 const WHOLE = { question_as_read: "who held the seat in March", clarifying: null, summary: null, sentences: [],
   holdings: [], rules: [], looks: [], bound: null, truncated: false, out_of_view: false, lens: null,
   not_established: [], query: null, next_acts: [], label: ANSWER_LABEL };
 
 function plane() {
+  /** @type {{op: string | null}[]} */
   const calls = [];
+  /** @param {unknown} result */
   const ok = (result) => Response.json({ ok: true, result, tokenClass: "ai", version: "t49" });
-  return { calls, binding: { async fetch(url, init) {
+  return { calls, binding: {
+    /** @param {string} url @param {StubInit} init */
+    async fetch(url, init) {
     const op = new URL(url).searchParams.get("op");
-    let body = null; try { body = init?.body ? JSON.parse(init.body) : null; } catch { body = null; }
+    /** @type {PlaneBody | null} */ let body = null; try { body = init?.body ? decodePlaneBody(init.body) : null; } catch { body = null; }
     calls.push({ op });
     switch (op) {
       case "askceiling": return ok({ ok: true, reached: false });
@@ -45,13 +72,17 @@ function plane() {
   } } };
 }
 
+/** @param {unknown} answerInput */
 async function ask(answerInput) {
-  const p = plane(), seen = [];
+  /** @type {(SentTool[] | undefined)[]} */
+  const seen = [];
+  const p = plane();
   const saved = globalThis.fetch;
-  globalThis.fetch = async (url, init) => {
-    const body = JSON.parse(init.body);
+  globalThis.fetch = async (/** @type {unknown} */ url, /** @type {{body?: unknown} | undefined} */ init) => {
+    const body = decodeSent(str(must(init).body));
     const names = (body.tools || []).map((x) => x.name);
     seen.push(body.tools);
+    /** @param {string} name @param {unknown} input */
     const use = (name, input) => Response.json({ id: "m", type: "message", role: "assistant", stop_reason: "tool_use",
       content: [{ type: "tool_use", id: `u${seen.length}`, name, input }], usage: { input_tokens: 3, output_tokens: 2 } });
     return names.includes("done_reading") ? use("done_reading", { question_as_read: WHOLE.question_as_read })
@@ -61,9 +92,9 @@ async function ask(answerInput) {
     const res = await worker.fetch(new Request("http://agent-worker/ask", { method: "POST",
       body: JSON.stringify({ question: "Who held the seat in March?", grant: GRANT, account: ACCOUNT }) }),
       { VERSION: "t49", PLANE: p.binding });
-    const lines = (await res.text()).trim().split("\n").map((l) => JSON.parse(l));
+    const lines = (await res.text()).trim().split("\n").map((l) => decodeLine(l));
     const tool = seen.flat().find((x) => x?.name === "answer");
-    return { lines, last: lines[lines.length - 1], tool, plane: p.calls };
+    return { lines, last: must(lines[lines.length - 1]), tool, plane: p.calls };
   } finally { globalThis.fetch = saved; }
 }
 
@@ -81,7 +112,8 @@ section("R89 · the answer tool asks for the whole contract, read from answers")
 section("R89 · a field added to the contract appears in both (test double)");
 {
   const double = { fields: Object.freeze([...ANSWER_FIELDS, "added_by_a_double"]), label: "double label" };
-  const schema = askTools(["ask"], double).composing.find((x) => x.name === "answer").input_schema;
+  const answerTool = askTools(["ask"], double).composing.find((x) => x.name === "answer");
+  const schema = must(answerTool).input_schema;
   t("R89: the double's added field is in required and in properties, last", [schema.required.at(-1), Object.keys(schema.properties).at(-1)],
     ["added_by_a_double", "added_by_a_double"]);
   t("R89: the double's label is the label's enum", schema.properties.label.enum, ["double label"]);
