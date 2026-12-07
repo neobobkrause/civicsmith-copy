@@ -70,7 +70,6 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { FactAnswer } from "../promotion/index.mjs" */
 /** @import { Home } from "../provenance/index.mjs" */
 /** @import { AttestationsAnswer } from "../attestation/index.mjs" */
-/** @import { ReadEntityAnswer } from "../entities/index.mjs" */
 /** @import { CaseTensionsOfCase, CaseTensionsHost, Tension } from "../case-tensions/index.mjs" */
 /** @import { InquiryHost } from "../inquiry/index.mjs" */
 /** @import { Storage as ProvenanceStorage } from "../provenance/index.mjs" */
@@ -87,7 +86,8 @@ import { word, localize } from "../setup-words/index.mjs";
 /** promotion R40: the fact `producingGroup` (promotion exports no kind for its instance). @typedef {{fact: (name: unknown, ...args: unknown[]) => FactAnswer}} DocketPromotion */
 /** provenance R4: a capture's home (provenance exports no kind for its instance). @typedef {{homeOf: (captureSha: unknown) => Home | null}} DocketProvenance */
 /** attestation R7: a capture's attestations. @typedef {{attestationsOf: (captureSha: unknown) => AttestationsAnswer}} DocketAttestation */
-/** entities R5: an entity read by key. @typedef {{readEntity: (query?: {entityId?: unknown, viewer?: unknown}) => ReadEntityAnswer}} DocketEntities */
+/** entities R5: what docket reads of an entity, its label and aliases. @typedef {{label: string, aliases: readonly {alias: string, canonical: boolean, withdrawn?: unknown}[]}} EntityRead */
+/** entities R5: an entity read by key, as far as docket reads it. @typedef {{readEntity: (query?: {entityId?: unknown, viewer?: unknown}) => {ok: boolean, found?: boolean, entity?: EntityRead | null}}} DocketEntities */
 /** inquiry R43: a finding's subject entity. @typedef {{subjectEntityOf: (bundleId: unknown) => string | null}} DocketInquiry */
 /** R13: one act told to reevaluation after it commits. @typedef {{kind: "contested" | "withdrawal", case: string, entry: string | null}} DocketAct */
 /** R13: a page asked of the docket's registration. @typedef {{after?: unknown, limit?: unknown}} PageQuery */
@@ -111,12 +111,23 @@ import { word, localize } from "../setup-words/index.mjs";
  *    reevaluation?: DocketReevaluation, publication?: DocketPublication, caseTensions?: DocketCaseTensions, events?: DocketEvents,
  *    projectRoster?: DocketRoster}} DocketOfDeps */
 
+/** R1, R11: `docketFile`'s answer. @typedef {Filed | RecordTakenBack | DocketRefusal | NoSuchCase | RowRefusal | CounselRefusal | Unminted} FileAnswer */
+/** R2: `docketPressure`'s answer. @typedef {Marked | DocketRefusal | RowRefusal} PressureAnswer */
+/** R4: `docketPrepare`'s answer. @typedef {Prepared | DocketRefusal | NoSuchCase | CounselRefusal} PrepareAnswer */
+/** R5: `docketPost`'s answer. @typedef {Posted | DocketRefusal | NoSuchCase | CounselRefusal | PassedRefusal} PostAnswer */
+/** R7: `docketDecline`'s answer. @typedef {Declined | DocketRefusal} DeclineAnswer */
+/** R8: `docketInvitation`'s answer. @typedef {Invitation | DocketRefusal} InvitationAnswer */
+/** R3: `docketOf`'s answer. @typedef {DocketRead | NoSuchCase} ReadAnswer */
+/** R27: `docketPressureMarks`' answer. @typedef {MarksPage | DocketRefusal | Unreadable} MarksAnswer */
+/** R27: `docketPressureOf`'s answer. @typedef {({ok: true} & MarkView) | {ok: true, entry: string | null, pressure: null} | DocketRefusal | Unreadable} PressureOfAnswer */
+/** Any refusal this module answers, its own or one it relays, as far as every one of them carries it.
+ *  @typedef {RefusalExtra & {ok: false, reason: string, detail?: string, code?: string, check?: string, translation?: string}} Refused */
 /** The module's member ops, by door name; each arm answers as its act does.
- *  @typedef {{docketfile: () => Filed | RecordTakenBack | DocketRefusal | NoSuchCase | RowRefusal | CounselRefusal | Unminted,
- *    docketpressure: () => Marked | DocketRefusal | RowRefusal, docket: () => DocketRead | NoSuchCase,
- *    docketprepare: () => Prepared | DocketRefusal | NoSuchCase | CounselRefusal,
- *    docketpost: () => Promise<Posted | DocketRefusal | NoSuchCase | CounselRefusal | PassedRefusal>,
- *    docketdecline: () => Declined | DocketRefusal, docketinvitation: () => Invitation | DocketRefusal}} DocketArms */
+ *  @typedef {{docketfile: () => FileAnswer,
+ *    docketpressure: () => PressureAnswer, docket: () => ReadAnswer,
+ *    docketprepare: () => PrepareAnswer,
+ *    docketpost: () => Promise<PostAnswer>,
+ *    docketdecline: () => DeclineAnswer, docketinvitation: () => InvitationAnswer}} DocketArms */
 /** A registration's answer: recorded, or refused (`ok: false` with the provider's reason). @typedef {{ok: boolean}} Registered */
 /** R1: whom an entry is from, as filed. @typedef {{kind: "subject", entity: string} | {kind: "holder", grant: number} | {kind: "other", name: string}} From */
 /** R1 (T45): what an outcome entry states. @typedef {{kind: string, on: string}} Outcome */
@@ -748,9 +759,9 @@ export class Docket {
   }
 
   /** R1, R11, R13: files a record entry, or, with `takesBack`, takes an earlier record entry back with a reason.
-   *  @param {FileArgs} [args] @returns {Filed | RecordTakenBack | DocketRefusal | NoSuchCase | RowRefusal | CounselRefusal | Unminted} */
+   *  @param {FileArgs} [args] @returns {FileAnswer} */
   docketFile(args) { return withRow(this.#docketFile(args)); }
-  /** @param {FileArgs} [args] @returns {Filed | RecordTakenBack | DocketRefusal | NoSuchCase | RowRefusal | CounselRefusal | Unminted} */
+  /** @param {FileArgs} [args] @returns {FileAnswer} */
   #docketFile({ case: caseId = null, edition = null, kind = null, from = null, capture = null, contests = false,
                proposed = null, reason = null, answers = null, takesBack = null, outcome = null, summary = null, author = null,
                viewer = null } = {}) {
@@ -822,9 +833,9 @@ export class Docket {
   /* ================================================================ R2: the pressure mark */
 
   /** R2: marks a record entry as a threat; appended, never rewriting the entry.
-   *  @param {PressureArgs} [args] @returns {Marked | DocketRefusal | RowRefusal} */
+   *  @param {PressureArgs} [args] @returns {PressureAnswer} */
   docketPressure(args) { return withRow(this.#docketPressure(args)); }
-  /** @param {PressureArgs} [args] @returns {Marked | DocketRefusal | RowRefusal} */
+  /** @param {PressureArgs} [args] @returns {PressureAnswer} */
   #docketPressure({ entry = null, pressure = null, author = null, viewer = null } = {}) {
     const member = this.#member(author);
     const id = str(entry);
@@ -1031,9 +1042,9 @@ export class Docket {
   }
 
   /** R4, R6: the entry that would be published, and nothing changed.
-   *  @param {PrepareArgs} [args] @returns {Prepared | DocketRefusal | NoSuchCase | CounselRefusal} */
+   *  @param {PrepareArgs} [args] @returns {PrepareAnswer} */
   docketPrepare(args) { return withRow(this.#docketPrepare(args)); }
-  /** @param {PrepareArgs} [args] @returns {Prepared | DocketRefusal | NoSuchCase | CounselRefusal} */
+  /** @param {PrepareArgs} [args] @returns {PrepareAnswer} */
   #docketPrepare({ case: caseId = null, kind = null, shelf = null, edition = null, entry = null, summary = null, reason = null,
                   holder = null, takesBack = null, candidate = null, grant = null, order = null, capture = null, viewer = null,
                   by = null } = {}) {
@@ -1139,9 +1150,9 @@ export class Docket {
   }
 
   /** R5: publishes the entry `by` prepared, with its signature.
-   *  @param {PostArgs} [args] @returns {Promise<Posted | DocketRefusal | NoSuchCase | CounselRefusal | PassedRefusal>} */
+   *  @param {PostArgs} [args] @returns {Promise<PostAnswer>} */
   async docketPost(args) { return withRow(await this.#docketPost(args)); }
-  /** @param {PostArgs} [args] @returns {Promise<Posted | DocketRefusal | NoSuchCase | CounselRefusal | PassedRefusal>} */
+  /** @param {PostArgs} [args] @returns {Promise<PostAnswer>} */
   async #docketPost({ digest = null, signature = null, acknowledged = null, by = null, viewer = null } = {}) {
     const nowMs = this.#nowMs();
     const member = this.#member(by);
@@ -1211,9 +1222,9 @@ export class Docket {
   /* ================================================================ R7, R8: declining, and the receipt's invitation */
 
   /** R7: the manager declines a submission that contains redactions; nothing is published.
-   *  @param {DeclineArgs} [args] @returns {Declined | DocketRefusal} */
+   *  @param {DeclineArgs} [args] @returns {DeclineAnswer} */
   docketDecline(args) { return withRow(this.#docketDecline(args)); }
-  /** @param {DeclineArgs} [args] @returns {Declined | DocketRefusal} */
+  /** @param {DeclineArgs} [args] @returns {DeclineAnswer} */
   #docketDecline({ entry = null, reason = null, by = null, viewer = null } = {}) {
     const member = this.#member(by);
     const id = str(entry);
@@ -1248,9 +1259,9 @@ export class Docket {
 
   /** R8: the request to resend a receipted reply without the private person's name, prefilled for a member to send by
    *  their own means. A read: this module sends nothing.
-   *  @param {{entry?: unknown, viewer?: unknown}} [args] @returns {Invitation | DocketRefusal} */
+   *  @param {{entry?: unknown, viewer?: unknown}} [args] @returns {InvitationAnswer} */
   docketInvitation(args) { return withRow(this.#docketInvitation(args)); }
-  /** @param {{entry?: unknown, viewer?: unknown}} [args] @returns {Invitation | DocketRefusal} */
+  /** @param {{entry?: unknown, viewer?: unknown}} [args] @returns {InvitationAnswer} */
   #docketInvitation({ entry = null, viewer = null } = {}) {
     const id = str(entry);
     const r = this.#recordEntry(id);
@@ -1372,9 +1383,9 @@ export class Docket {
   }
 
   /** R3: every entry on all three shelves, oldest first, the core still due and a contesting entry's prompts.
-   *  @param {{case?: unknown, viewer?: unknown}} [args] @returns {DocketRead | NoSuchCase} */
+   *  @param {{case?: unknown, viewer?: unknown}} [args] @returns {ReadAnswer} */
   docketOf(args) { return withRow(this.#docketOf(args)); }
-  /** @param {{case?: unknown, viewer?: unknown}} [args] @returns {DocketRead | NoSuchCase} */
+  /** @param {{case?: unknown, viewer?: unknown}} [args] @returns {ReadAnswer} */
   #docketOf({ case: caseId = null, viewer = null } = {}) {
     const k = this.#caseFor(caseId, viewer);
     if (k.refusal) return k.refusal;
@@ -1506,7 +1517,7 @@ export class Docket {
   /** R27 (T45): each R2 mark in the order made after `after` (a mark's id), read as the plane, at most `limit` (1–1,000,
    *  default 1,000), with `cursor` the last mark answered when more follow; with `kind`, only that kind. Names no member,
    *  writes nothing and never throws: an unreadable table answers `DOCKET_UNREADABLE`, never a short list.
-   *  @param {{kind?: unknown, after?: unknown, limit?: unknown}} [args] @returns {MarksPage | DocketRefusal | Unreadable} */
+   *  @param {{kind?: unknown, after?: unknown, limit?: unknown}} [args] @returns {MarksAnswer} */
   docketPressureMarks({ kind = null, after = null, limit = null } = {}) {
     if (kind !== null && kind !== undefined && kind !== "" && !isOneOf(PRESSURE_KINDS, kind))
       /* DEC-49 REGION is-docket-pressure */
@@ -1535,7 +1546,7 @@ export class Docket {
   /** R27 (T45): the entry's mark, or `pressure: null` when it has none; an entry absent, or whose project `viewer` does
    *  not see in full, is NO_SUCH_DOCKET_ENTRY, one answer; a call naming no member as viewer sees nothing (fail closed).
    *  Names no member, writes nothing and never throws.
-   *  @param {{entry?: unknown, viewer?: unknown}} [args] @returns {({ok: true} & MarkView) | {ok: true, entry: string | null, pressure: null} | DocketRefusal | Unreadable} */
+   *  @param {{entry?: unknown, viewer?: unknown}} [args] @returns {PressureOfAnswer} */
   docketPressureOf({ entry = null, viewer = null } = {}) {
     const id = str(entry);
     try {
