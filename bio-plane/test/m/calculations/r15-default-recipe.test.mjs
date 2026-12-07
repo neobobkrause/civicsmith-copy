@@ -13,13 +13,16 @@ const code = (r) => (r && r.ok === false ? r.reason : "ok");
 async function world() {
   const w = seeded();
   assert.ok(w.c);
+  const c = w.c;
   const t = await w.table(CSV, FIELDS);
-  const send = (kind, extra = {}) => w.c.create({ question: "How many?", period: PERIOD, kind, inputs: [{ name: "input", table: t.sha }], by: V("bob"), ...extra });
+  /** @param {string} kind @param {{ column?: string, part?: string }} [extra] */
+  const send = (kind, extra = {}) => c.create({ question: "How many?", period: PERIOD, kind, inputs: [{ name: "input", table: t.sha }], by: V("bob"), ...extra });
   return { w, t, send };
 }
 
 test("R4 with no recipe, count is the table's row count and total is the sum of the stated column, over a table made by real acts", async () => {
   const { w, send } = await world();
+  assert.ok(w.c);
   const c = await send("count");
   assert.equal(c.ok, true, JSON.stringify(c).slice(0, 300));
   assert.equal(c.results.output.value, "5");
@@ -27,7 +30,9 @@ test("R4 with no recipe, count is the table's row count and total is the sum of 
   assert.equal(t.ok, true, JSON.stringify(t).slice(0, 300));
   assert.equal(t.results.output.value, "400");
   assert.equal(w.count("calculations"), 2);
-  const ev = await w.c.evaluate({ question: "x", period: PERIOD, kind: "total", inputs: [{ name: "input", table: (await world()).t.sha }], column: "amount", viewer: V("bob") });
+  /* the screen's body, its question and period beside what evaluate reads */
+  const body = { question: "x", period: PERIOD, kind: "total", inputs: [{ name: "input", table: (await world()).t.sha }], column: "amount", viewer: V("bob") };
+  const ev = await w.c.evaluate(body);
   assert.equal(ev.ok, true, JSON.stringify(ev).slice(0, 300));
 });
 
@@ -35,6 +40,7 @@ test("R4 with no recipe, total without a column is refused NO_COLUMN naming it, 
   const { w, send } = await world();
   const r = await send("total");
   assert.equal(code(r), "NO_COLUMN");
+  if (r.ok) assert.fail("refused");
   assert.equal(r.field, "column");
   assert.equal(code(await send("share")), "NO_COLUMN");
   assert.equal(code(await send("total", { column: "nope" })), "NO_SUCH_COLUMN");
@@ -57,6 +63,7 @@ test("R4 with no recipe, share, ratio and difference are over the rows whose col
   for (const kind of ["share", "ratio", "difference"]) {
     const x = await send(kind, { column: "dept" });
     assert.equal(code(x), "NO_PART", kind);
+    if (x.ok) assert.fail("refused");
     assert.equal(x.field, "part");
   }
   assert.equal(w.count("calculations"), 3);
@@ -64,6 +71,7 @@ test("R4 with no recipe, share, ratio and difference are over the rows whose col
 
 test("R4 a recipe given is run as before, and a kind that composes none with a non-table input is refused KIND_INPUTS", async () => {
   const { w, t } = await world();
+  assert.ok(w.c);
   const given = await w.c.create({ question: "q", period: PERIOD, kind: "count", inputs: [{ name: "t", table: t.sha }],
     recipe: { method: "bio-calc/1", inputs: [{ name: "t", kind: "table" }], steps: [{ op: "count", from: "t", as: "n" }], output: "n" }, by: V("bob") });
   assert.equal(given.ok, true);
