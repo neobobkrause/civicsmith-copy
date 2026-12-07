@@ -297,12 +297,12 @@ const isTable = (v) => plain(v) && isList(v.fields);
 /** What `money.summable` answers (R12): money's refusal, or the facts summable, with any interfund transfers among them.
  *  @typedef {{ readonly ok: false, readonly reason: string, readonly code: string, readonly refused?: string, readonly detail?: string,
  *    readonly why?: string, readonly facts?: Given } | { readonly ok?: true, readonly interfund?: Given }} SummableAnswer */
-/** R4: what `create` takes. @typedef {{ question?: Given, terms?: GivenRecord | null, period?: Given, inputs?: Given, recipe?: Given,
+/** R4: what `create` takes. @typedef {{ question?: Given, terms?: GivenRecord | null, period?: Given, inputs?: Given, recipe?: unknown,
  *    kind?: Given, threshold?: Given, methodNote?: Given, evidences?: Given, project?: Given, column?: Given, part?: Given, by?: Given }} CreateArgs */
 /** R4: what `create` answers: the calculation recorded with its results, or a refusal.
  *  @typedef {Refused | AppRefusal | MintExhausted | { ok: true, reason?: undefined, calc_id: string | null, kind: Given, result_key: string, results: Results, method_version: string,
  *    computed_at: string, recompute_status: "unchecked" }} CreateAnswer */
-/** R7: what `evaluate` takes. @typedef {{ recipe?: Given, inputs?: Given, viewer?: Given, kind?: Given, threshold?: Given, period?: Given,
+/** R7: what `evaluate` takes. @typedef {{ recipe?: unknown, inputs?: Given, viewer?: Given, kind?: Given, threshold?: Given, period?: Given,
  *    terms?: GivenRecord | null, column?: Given, part?: Given }} EvaluateArgs */
 /** R7: what `evaluate` answers: what `create` would store, writing nothing; or a refusal (its sentence without "Nothing was written").
  *  @typedef {Refused | AppRefusal | { ok: true, writes: "nothing", result_key: string, results: Results, method_version: string, recipe: RecipeShape }} EvaluateAnswer */
