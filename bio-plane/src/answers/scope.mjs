@@ -78,6 +78,8 @@ const COUNT_KEYS = ["count", "total", "n", "resolution_count", "defect_count", "
                     "alias_count"];
 /** @param {unknown} v @returns {v is ReadRecord} */
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
 
 /** A row the scrub removes: it names a tie, is a source-to-person link, or names a hidden bundle.
  *  @param {ReadRecord} obj @param {(id: string) => boolean} hidden @returns {boolean} */
@@ -90,7 +92,7 @@ function tainted(obj, hidden) {
 }
 
 /** A list scrubbed: never dropped whole, its removed rows counted.
- *  @param {unknown[]} node @param {(id: string) => boolean} hidden @returns {{drop: false, value: unknown[], removed: number}} */
+ *  @param {readonly unknown[]} node @param {(id: string) => boolean} hidden @returns {{drop: false, value: unknown[], removed: number}} */
 function scrubList(node, hidden) {
   let removed = 0;
   /** @type {unknown[]} */
@@ -99,7 +101,7 @@ function scrubList(node, hidden) {
     if (typeof x === "string") {
       if (ID.test(x) && (isTie(x) || hidden(x))) { removed++; continue; }
       out.push(x);
-    } else if (plain(x) || Array.isArray(x)) {
+    } else if (plain(x) || isList(x)) {
       const r = scrubNode(x, hidden);
       if (r.drop) { removed++; continue; }
       out.push(r.value);
@@ -110,7 +112,7 @@ function scrubList(node, hidden) {
 
 /** @param {unknown} node @param {(id: string) => boolean} hidden @returns {Scrubbed} */
 function scrubNode(node, hidden) {
-  if (Array.isArray(node)) return scrubList(node, hidden);
+  if (isList(node)) return scrubList(node, hidden);
   if (!plain(node)) return { drop: false, value: node, removed: 0 };
   if (tainted(node, hidden)) return { drop: true };
   /** @type {ReadRecord} */
@@ -121,7 +123,7 @@ function scrubNode(node, hidden) {
       const r = scrubNode(v, hidden);
       if (r.drop) return { drop: true };
       out[k] = r.value;
-    } else if (Array.isArray(v)) {
+    } else if (isList(v)) {
       const r = scrubList(v, hidden);
       removed = Math.max(removed, r.removed);   /* two lists beside one count list the same rows */
       out[k] = r.value;
@@ -138,7 +140,7 @@ function scrubNode(node, hidden) {
 export function scrubRead(answer, hidden = () => false) {
   try {
     const h = (/** @type {string} */ id) => { try { return !!hidden(id); } catch { return true; } };
-    if (!plain(answer) && !Array.isArray(answer)) return answer;
+    if (!plain(answer) && !isList(answer)) return answer;
     const r = scrubNode(answer, h);
     /* the answer handed in, with rows removed: its own kind (R2, case 4: a value handed in through this module's item) */
     return r.drop ? { ok: true, found: false } : /** @type {T} */ (r.value);

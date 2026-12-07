@@ -90,6 +90,8 @@ const RULE_ITEM_KEYS = ["rule_id", "service", "value", "label", "quote", "readin
 const SEP = "\u0000";
 /** @param {unknown} v @returns {v is Plain} */
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
 /** @param {unknown} v @returns {v is string} */
 const filled = (v) => typeof v === "string" && v.trim() !== "";
 /** What a caught value says: its message where it has one, else itself (ARCH's decision "Unknown values a module reads
@@ -130,10 +132,10 @@ function baselineShape(b, f, support) {
   if (!among(BASIS_KINDS, b.basis_kind))
     return malformed(`${f}.basis_kind`, `a baseline names its basis, one of ${BASIS_KINDS.join(", ")}`);
   const rests = b.rests_on;
-  if (!Array.isArray(rests) || !rests.every((id) => support.includes(id)))
+  if (!isList(rests) || !rests.every((id) => support.includes(id)))
     return malformed(`${f}.rests_on`, "a baseline names what it rests on among its sentence's support");
   if (b.basis_kind === "document") {
-    if (!rests.some((id) => /^h/.test(id))) return malformed(`${f}.rests_on`, "a document's baseline rests on a holding");
+    if (!rests.some((id) => /^h/.test(String(id)))) return malformed(`${f}.rests_on`, "a document's baseline rests on a holding");
     if (b.looked !== null && b.looked !== undefined)
       return malformed(`${f}.looked`, "a baseline read from a document was found, so it names no look");
     return null;
@@ -158,11 +160,11 @@ export function sentenceShape(s, f, n) {
   if (!filled(s.text)) return malformed(`${f}.text`, "a sentence's text is a non-empty string");
   if (!among(SENTENCE_KINDS, s.kind)) return malformed(`${f}.kind`, `a sentence's kind is one of ${SENTENCE_KINDS.join(", ")}`);
   const support = s.support;
-  if (!Array.isArray(support) || !support.every(inRange))
+  if (!isList(support) || !support.every(inRange))
     return malformed(`${f}.support`, "a sentence's support names holdings, rule items or looks as h<i>, r<i>, l<i>");
   if (s.kind === "baseline") {
     const baselines = s.baselines;
-    if (!Array.isArray(baselines) || !baselines.length) return malformed(`${f}.baselines`, "a baseline sentence states its baselines");
+    if (!isList(baselines) || !baselines.length) return malformed(`${f}.baselines`, "a baseline sentence states its baselines");
     for (const [i, b] of baselines.entries()) { const bad = baselineShape(b, `${f}.baselines[${i}]`, support); if (bad) return bad; }
     if (!(s.difference === null || filled(s.difference))) return malformed(`${f}.difference`, "difference is null or the difference stated");
   }
@@ -172,9 +174,9 @@ export function sentenceShape(s, f, n) {
 /** R3, R6: null for cited items of the contract's shape, else `ANSWER_MALFORMED`. */
 /** @param {{holdings?: unknown, rules?: unknown, looks?: unknown}} cited @returns {Malformed | null} */
 export function citedShape({ holdings, rules, looks }) {
-  if (!Array.isArray(holdings)) return malformed("holdings", "holdings is a list");
-  if (!Array.isArray(rules)) return malformed("rules", "rules is a list");
-  if (!Array.isArray(looks)) return malformed("looks", "looks is a list");
+  if (!isList(holdings)) return malformed("holdings", "holdings is a list");
+  if (!isList(rules)) return malformed("rules", "rules is a list");
+  if (!isList(looks)) return malformed("looks", "looks is a list");
   for (const [i, h] of holdings.entries()) {
     const f = `holdings[${i}]`;
     if (!plain(h)) return malformed(f, "a holding is {address, quote}");
@@ -257,7 +259,7 @@ function sourceFigures(v, out = new Set()) {
   else if (typeof v === "string") {
     if (/^[+-]?\d[\d,]*(\.\d+)?$/.test(v.trim())) { const n = norm(v.trim().replace(/,/g, "")); if (n !== null) out.add(n); }
     else { const f = /\d/.test(v) && v.length <= 40 ? parseFigure(v) : null; if (f && "value" in f && typeof f.value === "string") out.add(norm(f.value)); }
-  } else if (Array.isArray(v)) for (const x of v) sourceFigures(x, out);
+  } else if (isList(v)) for (const x of v) sourceFigures(x, out);
   else if (plain(v)) for (const x of Object.values(v)) sourceFigures(x, out);
   return out;
 }
@@ -330,7 +332,7 @@ function causeUnestablished(text, readQuotes) {
 function asLog(readLog, viewer) {
   if (readLog instanceof ReadLog) return readLog.viewer === null || viewer === undefined || readLog.viewer === viewer ? readLog : new ReadLog({ viewer: /** @type {string | null} */ (viewer) });
   const log = new ReadLog({ viewer: /** @type {string | null} */ (viewer ?? null) });
-  if (Array.isArray(readLog)) for (const o of readLog) if (o !== null && typeof o === "object") log.add("read", null, o);
+  if (isList(readLog)) for (const o of readLog) if (o !== null && typeof o === "object") log.add("read", null, o);
   return log;
 }
 
@@ -364,6 +366,7 @@ export function judge(sentences, cited, log) {
       || b.rests_on.some((id) => /^h/.test(id) && String(nth(holdings, at(id).i).quote).includes(String(b.value)))).map((b) => String(b.value)) : [];
     const figs = figuresIn(s.text, [...quotes, ...labelled]);
     if (figs.length) {
+      /** @type {Set<string | null>} */
       const sources = new Set();
       for (const x of hs) { const h = nth(holdings, x.i); if (isFigureAddress(h.address)) for (const o of log.objectsAt(h.address)) sourceFigures(o, sources); }
       for (const x of rs) { const r = nth(rules, x.i); if (r.label === "computed_fact") sourceFigures(log.rule(r.rule_id)?.value, sources); }
@@ -383,7 +386,7 @@ export function judge(sentences, cited, log) {
 export function checkSentences(sentences, opts = {}) {
   try {
     const { cited = {}, readLog = null, viewer = undefined } = plain(opts) ? opts : {};
-    if (!Array.isArray(sentences)) return malformed("sentences", "sentences is a list");
+    if (!isList(sentences)) return malformed("sentences", "sentences is a list");
     const c = plain(cited) ? { holdings: cited.holdings ?? [], rules: cited.rules ?? [], looks: cited.looks ?? [] } : null;
     if (!c) return malformed("cited", "cited is {holdings, rules, looks}");
     const bad = citedShape(c);

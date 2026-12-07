@@ -80,6 +80,8 @@ import { word, localize } from "../setup-words/index.mjs";
 
 /** @param {unknown} v @returns {v is Plain} */
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
 /** @param {unknown} v @returns {v is string} */
 const filled = (v) => typeof v === "string" && v.trim() !== "";
 
@@ -139,7 +141,7 @@ function profiles(args, ctx) {
   if (!filled(section) || !(section in view)) return notHeld("meaning", `the active profiles hold no ${section || "section"}`, null);
   const held = view[section];
   let entry = held;
-  if (Array.isArray(held)) {
+  if (isList(held)) {
     if (!filled(args.key)) return notHeld("meaning", `a ${section} entry is asked by its key`, null);
     entry = held.find((/** @type {unknown} */ e) => plain(e) && ENTRY_KEYS.some((k) => e[k] === args.key));
     if (!entry) return notHeld("meaning", `the active profiles hold no ${section} entry ${args.key}`, null);

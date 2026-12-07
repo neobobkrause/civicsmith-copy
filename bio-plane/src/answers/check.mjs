@@ -73,6 +73,8 @@ export const ANSWER_LABEL = "machine work";
 
 /** @param {unknown} v @returns {v is Plain} */
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
 /** @param {unknown} v @returns {v is string} */
 const filled = (v) => typeof v === "string" && v.trim() !== "";
 
@@ -96,9 +98,9 @@ export function shapeRefusal(a) {
   if (!filled(a.question_as_read)) return malformed("question_as_read", "the question as read is a non-empty string");
   if (a.clarifying !== null && !(filled(a.clarifying) && (a.clarifying.match(/\?/g) || []).length <= 1))
     return malformed("clarifying", "clarifying is null or exactly one question");
-  if (!Array.isArray(a.sentences)) return malformed("sentences", "sentences is a list");
+  if (!isList(a.sentences)) return malformed("sentences", "sentences is a list");
   const sentences = a.sentences;
-  for (const f of ["holdings", "rules", "looks"]) if (!Array.isArray(a[f])) return malformed(f, `${f} is a list`);
+  for (const f of ["holdings", "rules", "looks"]) if (!isList(a[f])) return malformed(f, `${f} is a list`);
   const holdings = /** @type {unknown[]} */ (a.holdings), rules = /** @type {unknown[]} */ (a.rules),
         looks = /** @type {unknown[]} */ (a.looks);
   /** @type {{[kind: string]: number}} */
@@ -115,7 +117,7 @@ export function shapeRefusal(a) {
     if (!filled(summary.text)) return malformed("summary.text", "the summary is one line of text");
     if (/\n/.test(summary.text)) return malformed("summary.text", "the summary is one line");
     const rests = summary.rests_on;
-    if (!Array.isArray(rests) || !rests.length || !rests.every((id) => inRange(id, ["s"])))
+    if (!isList(rests) || !rests.length || !rests.every((id) => inRange(id, ["s"])))
       return malformed("summary.rests_on", "the summary names the sentences it rests on, as s<i>");
   }
   for (const [i, s] of sentences.entries()) { const bad = sentenceShape(s, `sentences[${i}]`, n); if (bad) return bad; }
@@ -124,10 +126,10 @@ export function shapeRefusal(a) {
   if (typeof a.truncated !== "boolean") return malformed("truncated", "truncated is true or false");
   if (typeof a.out_of_view !== "boolean") return malformed("out_of_view", "out_of_view is true or false");
   if (!(a.lens === null || typeof a.lens === "string" || plain(a.lens))) return malformed("lens", "lens is null, a name or the lens");
-  if (!Array.isArray(a.not_established)) return malformed("not_established", "not_established is a list");
+  if (!isList(a.not_established)) return malformed("not_established", "not_established is a list");
   if (!(a.query === null || typeof a.query === "string")) return malformed("query", "query is null or the query run");
   const acts = a.next_acts;
-  if (!Array.isArray(acts) || !acts.every(filled)) return malformed("next_acts", "next_acts lists acts by their catalogue ids");
+  if (!isList(acts) || !acts.every(filled)) return malformed("next_acts", "next_acts lists acts by their catalogue ids");
   if (a.label !== ANSWER_LABEL) return malformed("label", `an answer is labelled "${ANSWER_LABEL}"`);
   return null;
 }

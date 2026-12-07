@@ -58,6 +58,7 @@ import { thrownText } from "./sentences.mjs";
 /** @import { RetrievalPort, QueryPort, AccountsPort, CredentialsPort, UseCheck, Answerer, StandingListener } from "./standing.mjs" */
 /** @import { ListenerRefused, NotAnAdmin } from "../member-roster/index.mjs" */
 /** @import { AiUseContext, AiUseStorage } from "../ai-use/index.mjs" */
+/** @import { AiAccounts } from "../ai-accounts/index.mjs" */
 /** @import { NotFound } from "./scope.mjs" */
 
 /** A module `deps` names: the object, or a function answering it on first use. @template S @typedef {S | (() => S) | null | undefined} Dep */
@@ -65,13 +66,6 @@ import { thrownText } from "./sentences.mjs";
 /** What `answersOf` is handed: a Durable Object's context, its storage under `storage` (the host record-core,
  *  membership, ai-accounts and ai-use are made on, as ai-use states it; ARCH's decision "A user states the host its
  *  providers accept"). @typedef {AiUseContext} AnswersContext */
-/**
- * The modules `deps` names, by name, as `dep` answers them: each the object `deps` names, or null where it is absent.
- * Any other name answers what `deps` holds under it.
- * @typedef {((name: "retrieval") => RetrievalPort | null) & ((name: "query") => QueryPort | null)
- *   & ((name: "accounts") => AccountsPort | null) & ((name: "credentials") => CredentialsPort | null)
- *   & ((name: "useCheck") => UseCheck | null) & RuleDeps} AnswersDepOf
- */
 /** The active profiles combined, as `jurisdictions.combine` answers it. @typedef {{ok: boolean, view?: View}} Combined */
 /**
  * The modules and values `answersOf` takes beside its host (each module an object, or a function answering one,
@@ -90,7 +84,7 @@ import { thrownText } from "./sentences.mjs";
  * @property {Dep<CalculationsPort>} [calculations]
  * @property {Dep<RetrievalPort>} [retrieval]
  * @property {QueryPort | null} [query] query-language's `savedForm`, the module's own import when absent
- * @property {Dep<AccountsPort>} [accounts]
+ * @property {Dep<AccountsPort | AiAccounts>} [accounts]
  * @property {Dep<CredentialsPort>} [credentials]
  * @property {UseCheck | null} [useCheck]
  * @property {((list: unknown) => Combined | null) | null} [combine]
@@ -104,6 +98,21 @@ import { thrownText } from "./sentences.mjs";
  * R13: one count, per local day, mode, kind and code.
  * @typedef {{day: string, zone: string | null, mode: string, kind: string, code: string, n: number}} TallyRow
  * @storedrows answers_tallies
+ */
+/**
+ * R15–R18, R28, R34: a standing question as this module reads `standing_questions`.
+ * @typedef {{stq_id: string, author: string, question: string, form_json: string, cadence: string, ends: string,
+ *   created_at: string, ended_at: string | null, ended_by: string | null, next_due: string | null, last_run_at: string | null,
+ *   last_ids_json: string | null, last_occ_json: string | null, last_digest: string | null, find_json: string | null,
+ *   ends_changes_json: string | null}} StandingRow
+ * @storedrows standing_questions
+ */
+/**
+ * R20: a run that found something new, as this module reads `standing_runs` with its question's words and find.
+ * @typedef {{seq: number, stq_id: string, author: string, at: string, new_found: number, finds_json: string | null,
+ *   answer_json: string | null, withheld_json: string | null, held_back_json: string | null, question: string,
+ *   find_json: string | null}} RunRow
+ * @storedrows standing_runs
  */
 /** A refusal of a read made under a grant (R1). @typedef {{ok: false, reason: "GRANT_OP_REFUSED", code: "GRANT_OP_REFUSED", op: unknown, detail: string}} GrantOpRefused */
 /** R7: a rule service's answer as `ruleAnswer` gives it. @typedef {{ok: true, service: unknown, not_held: unknown}
@@ -154,6 +163,8 @@ const LOGS_MAX = 512;
 
 /** @param {unknown} v @returns {v is {[key: string]: unknown}} */
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
 /** @param {unknown} v @returns {v is string} */
 const filled = (v) => typeof v === "string" && v.trim() !== "";
 
@@ -169,17 +180,20 @@ export class Answers {
     /** @type {AnswersDeps} */
     this.deps = deps;
     /** @type {Map<string, unknown>} */
-    this.resolved = new Map();
+    const resolved = new Map();
     /** @type {Map<string | null, ReadLog>} */
-    this.logs = new Map();
+    const logs = new Map();
     /** @type {Map<string, RuleService>} */
-    this.services = new Map();
+    const services = new Map();
+    this.resolved = resolved;
+    this.logs = logs;
+    this.services = services;
     /** @type {{module: string, fn: Answerer} | null} */
     this.answerer = null;
     /** @type {{module: string, fn: StandingListener}[]} */
     this.setListeners = [];
-    /** The modules `deps` names, by name, as `dep` answers them. @type {AnswersDepOf} */
-    this.depOf = /** @type {AnswersDepOf} what `deps` holds under each name, as AnswersDeps states it */ ((n) => this.dep(n));
+    /** The modules a rule service reaches by name, as `dep` answers them. @type {RuleDeps} */
+    this.depOf = /** @type {RuleDeps} what `deps` holds under each name, as AnswersDeps states it */ ((n) => this.dep(n));
     migrateAnswers(this.sql);
   }
 
@@ -202,6 +216,20 @@ export class Answers {
     return v;
   }
 
+  /* The modules `deps` names, each as AnswersDeps states it (what `dep` answers under that name). */
+  /** @returns {RetrievalPort | null} */
+  retrievalDep() { return /** @type {RetrievalPort | null} as AnswersDeps states it */ (this.dep("retrieval")); }
+  /** @returns {QueryPort | null} */
+  queryDep() { return /** @type {QueryPort | null} as AnswersDeps states it */ (this.dep("query")); }
+  /** @returns {AccountsPort | AiAccounts | null} */
+  accountsDep() { return /** @type {AccountsPort | AiAccounts | null} as AnswersDeps states it */ (this.dep("accounts")); }
+  /** @returns {CredentialsPort | null} */
+  credentialsDep() { return /** @type {CredentialsPort | null} as AnswersDeps states it */ (this.dep("credentials")); }
+  /** @returns {DutiesPort | null} */
+  dutiesDep() { return /** @type {DutiesPort | null} as AnswersDeps states it */ (this.dep("duties")); }
+  /** @returns {UseCheck | null} */
+  useCheckDep() { return /** @type {UseCheck | null} as AnswersDeps states it */ (this.dep("useCheck")); }
+
   /** @returns {string} */
   now() {
     const n = this.deps.now;
@@ -213,7 +241,7 @@ export class Answers {
   view() {
     const list = this.record.getSetting("jurisdiction_profiles");
     const comb = this.deps.combine || combineProfiles;
-    const r = comb(Array.isArray(list) ? list : []);
+    const r = comb(isList(list) ? list : []);
     return r && r.ok ? r.view ?? null : null;
   }
   /** The governing time zone, as retrieval answers it (its R69: local-facts' governing value first, then the active
@@ -222,7 +250,7 @@ export class Answers {
   /** @returns {string | null} */
   zone() {
     const own = (/** @type {unknown} */ z) => (filled(z) ? z : null);
-    const r = this.depOf("retrieval");
+    const r = this.retrievalDep();
     if (r && typeof r.zone === "function") { try { return own(r.zone()); } catch { return null; } }
     if (typeof this.deps.zone === "function") { try { return own(this.deps.zone()); } catch { return null; } }
     const v = this.view();
@@ -232,7 +260,7 @@ export class Answers {
    *  reads; without retrieval's, `deps.relations`; or null. */
   /** @returns {unknown} */
   relations() {
-    const r = this.depOf("retrieval");
+    const r = this.retrievalDep();
     const fn = r && typeof r.relations === "function" ? () => r.relations?.() : this.deps.relations;
     try { return typeof fn === "function" ? fn() ?? null : fn ?? null; } catch { return null; }
   }
@@ -284,12 +312,12 @@ export class Answers {
    *  bundle is dropped (fail closed). */
   /** @param {unknown} viewer @param {string} [use] @returns {(id: string) => boolean} */
   hidden(viewer, use = "ask") {
-    const accounts = this.depOf("accounts");
+    const accounts = this.accountsDep();
     /** @type {unknown} */
     let away = null;
     try { away = accounts && typeof accounts.projectsKeptAway === "function" ? accounts.projectsKeptAway({ use }) : null; }
     catch { away = null; }
-    const kept = Array.isArray(away) ? new Set(away) : null;
+    const kept = isList(away) ? new Set(away) : null;
     return (/** @type {string} */ id) => {
       const info = typeof this.record.bundleInfo === "function" ? this.record.bundleInfo(id) : null;
       if (!info) return false;
@@ -406,7 +434,7 @@ export class Answers {
       return { ok: false, reason: "NOT_YOUR_ACCOUNT", code: "NOT_YOUR_ACCOUNT", check: r.check, translation: r.translation,
                detail: `an ask's account is read for an ask or a draft only, not for '${String(use).slice(0, 40)}'. Nothing was used.` };
     }
-    const accounts = this.depOf("accounts");
+    const accounts = this.accountsDep();
     const act = { kind: use, member, ...(project !== null && project !== undefined ? { project } : {}) };
     /** @type {OwnerAnswer | null} */
     let account = null;
@@ -416,7 +444,7 @@ export class Answers {
       return account && account.ok === false ? account
         : { ok: false, reason: "ACCOUNT_UNREADABLE", detail: "the account that would serve this ask could not be read; nothing was used" };
     const owner = S.ownerOf(account, member);
-    const check = this.depOf("useCheck");
+    const check = this.useCheckDep();
     /** @type {OwnerAnswer | null | undefined} */
     let limit;
     try { limit = typeof check === "function" ? await check({ owner, member: S.memberOf(member) ?? member, use,
@@ -453,7 +481,7 @@ export class Answers {
     const zone = this.zone();
     const d = localDay(when.replace(/\.\d+Z$/, "Z"), zone || "UTC");
     const day = typeof d === "string" ? d : when.slice(0, 10);
-    const list = (Array.isArray(codes) ? codes : []).filter(filled).map((c) => c.slice(0, 64));
+    const list = (isList(codes) ? codes : []).filter(filled).map((c) => c.slice(0, 64));
     const add = (/** @type {string} */ kind, /** @type {string} */ code) => this.sql.exec(`INSERT INTO answers_tallies (day, zone, mode, kind, code, n) VALUES (?,?,?,?,?,1)
       ON CONFLICT(day, mode, kind, code) DO UPDATE SET n = n + 1`, day, zone, mode, kind, code);
     this.record.transact(() => {

@@ -19,12 +19,14 @@
 
 /** @param {unknown} v @returns {v is LogRecord} */
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
 const SEP = "\u0000";
 
 /** Every string leaf of a value, in order. @param {unknown} v @param {string[]} [out] @returns {string[]} */
 function stringsOf(v, out = []) {
   if (typeof v === "string") out.push(v);
-  else if (Array.isArray(v)) for (const x of v) stringsOf(x, out);
+  else if (isList(v)) for (const x of v) stringsOf(x, out);
   else if (plain(v)) for (const x of Object.values(v)) stringsOf(x, out);
   return out;
 }
@@ -47,9 +49,11 @@ export class ReadLog {
     /** @type {LogEntry[]} */
     this.entries = [];
     /** @type {Map<string, HeldRule>} */
-    this.rules = new Map();
+    const rules = new Map();
     /** @type {Map<string, LogRecord[]>} */
-    this.index = new Map();
+    const index = new Map();
+    this.rules = rules;
+    this.index = index;
     /** When the log ends, in milliseconds (the grant's life), or null while a caller holds it. @type {number | null} */
     this.expires = null;
   }
@@ -59,17 +63,17 @@ export class ReadLog {
 
   /** @param {unknown} node @returns {void} */
   #indexObject(node) {
-    if (Array.isArray(node)) { for (const x of node) this.#indexObject(x); return; }
+    if (isList(node)) { for (const x of node) this.#indexObject(x); return; }
     if (!plain(node)) return;
     for (const v of Object.values(node)) {
-      const vals = typeof v === "string" ? [v] : Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+      const vals = typeof v === "string" ? [v] : isList(v) ? v.filter((x) => typeof x === "string") : [];
       for (const s of vals) {
         if (!s.trim()) continue;
         let list = this.index.get(s);
         if (!list) { list = []; this.index.set(s, list); }
         if (!list.includes(node)) list.push(node);
       }
-      if (plain(v) || Array.isArray(v)) this.#indexObject(v);
+      if (plain(v) || isList(v)) this.#indexObject(v);
     }
   }
 

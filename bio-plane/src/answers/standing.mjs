@@ -27,12 +27,13 @@ import { KEPT_AWAY_UNREADABLE } from "../ai-accounts/index.mjs";
 import { word } from "../setup-words/index.mjs";
 import { thrownText } from "./sentences.mjs";
 
-/** @import { Answers } from "./index.mjs" */
+/** @import { Answers, StandingRow, RunRow } from "./index.mjs" */
 /** @import { SqlHandle } from "../record-core/index.mjs" */
 /** @import { AnswersRefusal } from "./checks.mjs" */
 /** @import { OwnerAnswer } from "./rules.mjs" */
 /** @import { Withheld, ShownAnswer } from "./check.mjs" */
 /** @import { SavedQueryForm } from "../query.mjs" */
+/** @import { AiAccounts } from "../ai-accounts/index.mjs" */
 
 /** A record read member by member, each member unknown until it is checked. @typedef {{[key: string]: unknown}} Plain */
 /** A find's answer or a selection's, as retrieval answers it, each member read loosely. @typedef {{readonly [member: string]: unknown}} RetrievalAnswer */
@@ -69,21 +70,6 @@ import { thrownText } from "./sentences.mjs";
 /** R15, R28: a standing question's arguments, as the act hands them.
  *  @typedef {{author?: unknown, owner?: unknown, question?: unknown, query?: unknown, find?: unknown, cadence?: unknown, ends?: unknown}} StandingSetArgs */
 /** R16, R20: what held the AI half back, or why a run found nothing. @typedef {{[key: string]: unknown, condition: string}} HeldBack */
-/**
- * R15–R18, R28, R34: a standing question as this module reads `standing_questions`.
- * @typedef {{stq_id: string, author: string, question: string, form_json: string, cadence: string, ends: string,
- *   created_at: string, ended_at: string | null, ended_by: string | null, next_due: string | null, last_run_at: string | null,
- *   last_ids_json: string | null, last_occ_json: string | null, last_digest: string | null, find_json: string | null,
- *   ends_changes_json: string | null}} StandingRow
- * @storedrows standing_questions
- */
-/**
- * R20: a run that found something new, as this module reads `standing_runs` with its question's words and find.
- * @typedef {{seq: number, stq_id: string, author: string, at: string, new_found: number, finds_json: string | null,
- *   answer_json: string | null, withheld_json: string | null, held_back_json: string | null, question: string,
- *   find_json: string | null}} RunRow
- * @storedrows standing_runs
- */
 /** R16, R34: a standing question as its author reads it.
  *  @typedef {{id: string, question: string | null, query: unknown, find?: unknown, cadence: string, ends: string,
  *    ends_changes: unknown, created_at: string, ended: {at: string, by: string | null} | null, last_run_at: string | null,
@@ -148,6 +134,8 @@ const parseList = (s) => /** @type {unknown[] | null} its own column */ (parse(s
 const parseRecord = (s) => /** @type {Plain | null} its own column */ (parse(s));
 /** @param {unknown} v @returns {v is Plain} */
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
 /** Whether a closed list holds a value. @param {readonly unknown[]} list @param {unknown} v @returns {boolean} */
 const among = (list, v) => list.includes(v);
 
@@ -201,7 +189,7 @@ function questionAnswer(r) {
 /** @param {unknown} find @returns {{scope: unknown, kinds: string[] | null, term: string | null}} */
 function findOf(find) {
   if (!plain(find)) return { scope: find ?? null, kinds: null, term: null };
-  const kinds = Array.isArray(find.kinds) ? find.kinds : typeof find.kinds === "string" ? find.kinds.split(",") : [];
+  const kinds = isList(find.kinds) ? find.kinds : typeof find.kinds === "string" ? find.kinds.split(",") : [];
   return { scope: find.scope ?? null, kinds: [...new Set(kinds.map((/** @type {unknown} */ k) => String(k).trim()).filter(Boolean))],
            term: typeof find.term === "string" && find.term.trim() ? find.term.trim() : null };
 }
@@ -219,9 +207,9 @@ export function standingQuestionSet(self, { author = null, owner = null, questio
     return refusal("STANDING_NEEDS_SEARCH", given(query) ? "a standing question keeps a saved query or a find, not both"
       : "a standing question keeps a saved query or a find, and neither was given");
   if (given(find)) return setFind(self, { author, owner, question, find, cadence, ends });
-  const ql = self.depOf("query");
+  const ql = self.queryDep();
   /** @type {Plain} */
-  const asked = typeof query === "string" ? { q: query } : plain(query) || Array.isArray(query) ? /** @type {Plain} the member's own query */ (query) : {};
+  const asked = typeof query === "string" ? { q: query } : plain(query) || isList(query) ? /** @type {Plain} the member's own query */ (query) : {};
   const saved = ql && typeof ql.savedForm === "function"
     ? ql.savedForm({ ...asked, zone: self.zone() }, self.relations()) : { ok: false, reason: "SAVED_QUERY_EMPTY", detail: "no query compiler is reachable" };
   if (!saved || saved.ok !== true) return /** @type {SavedForm} */ (saved);
@@ -253,7 +241,7 @@ export function standingQuestionSet(self, { author = null, owner = null, questio
 function setFind(self, { author, owner, question, find, cadence, ends }) {
   /** @type {{scope: unknown, kinds: string[] | null, term: string | null}} */
   const want = findOf(find);
-  const retrieval = self.depOf("retrieval");
+  const retrieval = self.retrievalDep();
   const stamp = stampOf(memberOf(author));
   const maker = typeof owner === "string" && owner ? owner : stamp;
   /** @param {unknown} e @returns {FindRefused} */
@@ -280,7 +268,7 @@ function setFind(self, { author, owner, question, find, cadence, ends }) {
         : failed("no selection read is reachable");
     } catch (e) { sel = failed(e); }
     if (!sel || sel.ok !== true) return sel;
-    const ids = Array.isArray(sel.members) ? sel.members : [];
+    const ids = isList(sel.members) ? sel.members : [];
     if (ids.length > FIND_IDS)
       return { ok: false, reason: "SCOPE_TOO_LARGE", code: "SCOPE_TOO_LARGE", limit: FIND_IDS, got: ids.length,
                detail: `a standing find keeps a selection as the ids it holds, at most ${FIND_IDS}, and this one holds ${ids.length}` };
@@ -425,7 +413,7 @@ export function standingWake(self, now) {
 /** @param {Answers} self @param {readonly unknown[]} ids @param {string} author @param {string} now
  *  @returns {Promise<{[occurrence: string]: unknown}>} */
 async function occurrenceStates(self, ids, author, now) {
-  const duties = self.depOf("duties");
+  const duties = self.dutiesDep();
   /** @type {{[occurrence: string]: unknown}} */
   const out = {};
   if (!duties || typeof duties.occurrencesOf !== "function") return out;
@@ -445,7 +433,7 @@ async function occurrenceStates(self, ids, author, now) {
  * refusal's code and translation are carried. An ai-accounts that cannot be reached, whose read throws, or that
  * answers neither null nor a refusal, is not a reading of null: kept away, fail closed, carrying
  * `KEPT_AWAY_UNREADABLE`'s row as given (ai-accounts R34), never a code minted here (K231). */
-/** @param {AccountsPort | null} accounts @returns {HeldBack | null} */
+/** @param {AccountsPort | AiAccounts | null} accounts @returns {HeldBack | null} */
 function keptAway(accounts) {
   /** @type {OwnerAnswer | null | undefined} */
   let away;
@@ -495,7 +483,7 @@ async function heldBack(self, r, at) {
   const author = r.author;
   if (self.record.getSetting(STANDING_AI_SETTING) !== true) return { held: { condition: "switch_off", switch: "copy" } };
   if (!self.answerer) return { held: { condition: "not_deployed" } };
-  const accounts = self.depOf("accounts");
+  const accounts = self.accountsDep();
   const away = keptAway(accounts);
   if (away) return { held: away };
   const act = { kind: STANDING_USE, member: author };
@@ -507,7 +495,7 @@ async function heldBack(self, r, at) {
   const level = acct.level === "group" ? "group" : acct.level === "project" ? "project" : "member";
   const owner = ownerOf(acct, author);
   acct = null;   /* the account's key is used by no caller here (ai-accounts R3, R7; agent-model R8) */
-  const check = self.depOf("useCheck");
+  const check = self.useCheckDep();
   /** @type {OwnerAnswer | null | undefined} */
   let limit;
   try { limit = typeof check === "function" ? await check({ owner, member: memberOf(author), use: STANDING_USE, at }) : undefined; }
@@ -517,7 +505,7 @@ async function heldBack(self, r, at) {
   if (limit && limit.ok === false)
     return { held: { condition: "limit", code: limit.code || limit.reason, translation: limit.translation ?? null } };
   /* the grant stays credentials' (its R32), the only read of credentials here */
-  const creds = self.depOf("credentials");
+  const creds = self.credentialsDep();
   /** @type {OwnerAnswer | null} */
   let g = null;
   try { g = await /** @type {CredentialsPort} reached; a missing one throws and holds the AI half back */ (creds).aiGrantMintStanding({ member: author, question: r.question }); } catch { g = null; }
@@ -548,7 +536,7 @@ function matchKey(found) {
 /* R28: one run of a standing find: `findIn` over the whole scope, page by page, under the author's sight now. */
 /** @param {Answers} self @param {StandingRow} r @param {string} now @returns {Promise<RunDone>} */
 async function runFind(self, r, now) {
-  const retrieval = self.depOf("retrieval");
+  const retrieval = self.retrievalDep();
   const want = parseRecord(r.find_json) || {};
   const day = today(self, now);
   const next = nextDueDay(day, r.cadence);
@@ -620,7 +608,7 @@ async function runFind(self, r, now) {
 /** @param {Answers} self @param {StandingRow} r @param {string} now @returns {Promise<RunDone>} */
 async function runOne(self, r, now) {
   if (r.find_json) return runFind(self, r, now);
-  const retrieval = self.depOf("retrieval");
+  const retrieval = self.retrievalDep();
   const form = /** @type {SavedQueryForm | null} its own column, as the saved-query form wrote it */ (parse(r.form_json));
   /** @type {SavedRun | null} */
   let res = null;
