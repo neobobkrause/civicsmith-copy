@@ -44,7 +44,9 @@ function acceptance(accepted = new Set()) {
   /** @param {{legs: ImportedLeg[], viewer: unknown}} args @returns {LegFinding[]} */
   const acceptedLegRefusals = ({ legs, viewer }) => {
     calls.push({ legs: legs.map((l) => `${l.target}@${l.target_edition}`), viewer });
-    return legs.filter((l) => !accepted.has(`${l.target}@${l.target_edition}`)).map((l) => ({
+    /* accepted-work's LegFinding also states `severity` and `edition`; this stand-in's findings carry neither, as the
+       test has always handed them, so each, unchanged, is stated as accepted-work's LegFinding */
+    return legs.filter((l) => !accepted.has(`${l.target}@${l.target_edition}`)).map((l) => /** @type {LegFinding} */ ({
       check: "C-21.4", code: "IMPORTED_NOT_ACCEPTED", translation: "NOT_ACCEPTED", ord: l.ord, ref: l.target,
       detail: `${l.target} is not accepted at edition ${l.target_edition}` }));
   };

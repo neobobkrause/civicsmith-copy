@@ -7,7 +7,8 @@ import { world, block, version, V, MACHINE } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { citationExtent } from "../../../src/content/index.mjs";
-/** @import { BasisVersionsAnswer, PassageLeg } from "../../../src/basis-versions/index.mjs" */
+/** @import { BasisVersionsAnswer, PassageLeg, NarrowAnswer } from "../../../src/basis-versions/index.mjs" */
+/** @import { ContentRowAnswer } from "../../../src/content/index.mjs" */
 /** @import { ConcludeArgs, ConcludeAnswer } from "../../../src/basis-versions/conclude.mjs" */
 /** @import { World, WorldOptions, BlockRow, BlockValue, BlockInput, ReadingFacts } from "./fixture.mjs" */
 /** @import { FrontMap, FrontValue, FrontList } from "../../../src/record-grammar/frontmatter.mjs" */
@@ -372,7 +373,8 @@ function keepsExtent(w, leg) {
   if (!v) assert.fail("no version");
   const got = v.legs.find((l) => l.target_id === leg.target);
   if (!got) assert.fail(`no leg on ${leg.target}`);
-  const row = w.content.contentRow(got.content_id)?.extent;
+  /* content states a row's `extent` as unknown (its stored JSON); it is the extent object, read field by field */
+  const row = /** @type {{readonly [field: string]: unknown}} */ (w.content.contentRow(got.content_id)?.extent);
   for (const [k, val] of Object.entries(citationExtent(leg))) assert.equal(row[k], val, `${k} of the part the answer's leg names`);
 }
 
@@ -415,7 +417,8 @@ test("R58: the same legs composed by appendVersion keep every extent field, in b
     for (const [k, val] of Object.entries(extentOf(leg))) assert.equal(String(field(held, k)), String(val), `${k} of ${leg.extent_kind}`);
     const got = read(w).versions.find((v) => v.name === "composed")?.legs.find((l) => l.target_id === leg.target);
     if (!got) assert.fail(`no leg on ${leg.target}`);
-    const row = w.content.contentRow(got.content_id)?.extent;
+    /* content states a row's `extent` as unknown (its stored JSON); it is the extent object, read field by field */
+    const row = /** @type {{readonly [field: string]: unknown}} */ (w.content.contentRow(got.content_id)?.extent);
     for (const [k, val] of Object.entries(citationExtent(leg))) assert.equal(row[k], val, `${k} of the part ${leg.extent_kind} names`);
   }
 });
@@ -436,7 +439,10 @@ test("R58: narrow copies every other leg with all of its extent fields and takes
   }
   const narrowedLeg = listOf(fmOf(w, Q).basis_version_legs).find((l) => field(l, "version") === "narrowed" && field(l, "target") === SHEET);
   assert.deepEqual([field(narrowedLeg, "extent_kind"), field(narrowedLeg, "extent_sheet"), field(narrowedLeg, "extent_range")], ["sheet-range", "csv", "A2:E2"]);
-  assert.deepEqual(w.content.contentRow(r.narrowed.to.content_id).extent.range, "A2:E2");
+  /* the answer asserted ok above is narrow's own (NarrowAnswer); the part it names is held, so content answers its row,
+     whose `extent` (stated unknown: its stored JSON) is the extent object */
+  const narrowedRow = /** @type {ContentRowAnswer} */ (w.content.contentRow(/** @type {NarrowAnswer} */ (r).narrowed.to.content_id));
+  assert.deepEqual(/** @type {{readonly range?: unknown}} */ (narrowedRow.extent).range, "A2:E2");
 });
 
 test("R51, R3 (K5077): a question of one labelled ground and one unlabelled supporting leg concludes on its own reading — the unlabelled leg is a necessary leg of the version, copied as it stands, and no part is left incomplete", () => {
