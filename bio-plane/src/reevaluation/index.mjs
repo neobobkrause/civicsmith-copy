@@ -121,32 +121,11 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
 /** The storage the instance writes its tables to and reads the read contracts from. @typedef {{sql: SqlHandle}} ReevaluationStorage */
 /** R25: the instance bindings it reads. @typedef {{readonly REEVAL_NOTICE_DELAY_MS?: unknown}} ReevaluationEnv */
 /** K4428: the one structured line a sweep tick writes. @typedef {{event: "notice_sweep", examined: number, unread: number, raised: number}} SweepLogLine */
-/**
- * What the constructor takes: the storage, the three layer-2 modules, and each later module, reached on `host` on
- * first use unless given; `now` the clock (an ISO string), `env` the instance bindings, `log` where a sweep tick's line
- * goes.
- * @typedef {Object} ReevaluationOptions
- * @property {ReevaluationStorage} storage
- * @property {RecordCore} record
- * @property {Membership} membership
- * @property {ReevaluationPromotion} promotion
- * @property {ReevaluationHost} [host]
- * @property {Inquiry | null} [inquiry]
- * @property {Content | null} [content]
- * @property {Connections | null} [connections]
- * @property {ProvenanceService | null} [provenance]
- * @property {Strength | null} [strength]
- * @property {BasisVersions | null} [basisVersions]
- * @property {Contradiction | null} [contradiction]
- * @property {Sources | null} [sources]
- * @property {AcceptedWorkService | null} [acceptedWork]
- * @property {Events | null} [events]
- * @property {Calculations | null} [calculations]
- * @property {Standards | null} [standards]
- * @property {(() => unknown) | null} [now]
- * @property {ReevaluationEnv | null} [env]
- * @property {((line: SweepLogLine) => void) | null} [log]
- */
+/** What the constructor takes: the storage, the three layer-2 modules, and each later module, reached on `host` on
+ *  first use unless given; `now` the clock (an ISO string), `env` the instance bindings, `log` where a sweep tick's line
+ *  goes (the factory's parts, the four first ones required).
+ *  @typedef {ReevaluationFactoryDeps & {storage: ReevaluationStorage, record: RecordCore, membership: Membership,
+ *    promotion: ReevaluationPromotion, readonly host?: ReevaluationHost}} ReevaluationOptions */
 /** What `reevaluationOf` takes beside the host: the constructor's parts, each optional (the factory fills the rest).
  *  @typedef {Object} ReevaluationFactoryDeps
  * @property {ReevaluationStorage} [storage]
@@ -182,7 +161,9 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
 /** An instant as a cause, a move or a row states it, or none. @typedef {string | null | undefined} Instant */
 /** R3, R20: one viewer's sight of an id: the id when it may be seen, null when not; no id is left as none.
  *  @typedef {(id: string | null | undefined) => string | null} Visible */
-/** R15: one ground of an adopted version. @typedef {{ground: string, asserted_by: FrontValue, at: FrontValue, statement?: FrontValue}} GroundRow */
+/** R15: one ground of an adopted version, with the statement its document authored where it authored one.
+ *  @typedef {{readonly ground: string, readonly asserted_by: FrontValue, readonly at: FrontValue}
+ *    | {readonly ground: string, readonly asserted_by: FrontValue, readonly at: FrontValue, readonly statement: FrontValue}} GroundRow */
 /** R4: the dependent's own authored triple. @typedef {{flag: boolean | null, since: string | null, source: string | null}} StoredTriple */
 /** R16: an annotation file, as its writer wrote it; null or anything else holds none of these.
  *  @typedef {{state?: unknown, substantive?: unknown, addressed_at?: unknown, id?: unknown} | null} AnnotationRead */
@@ -249,7 +230,6 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
  * @property {WeakenedAxis[]} [axes]
  * @property {number} [latest_edition]
  * @property {number} [latest_ratified_edition]
- * @property {string} [target]
  */
 /** R16: who closed a cause by a recorded re-evaluation, when, and the note. @typedef {{closed_by: string, closed_at: string, note: string}} ClosedFields */
 /** R16: a cause a member's recorded re-evaluation closed. @typedef {Cause & ClosedFields} ClosedCause */
@@ -258,10 +238,13 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
 /** R27: the side a corrected cause names: a passage at its capture, or a claimed version of an inquiry.
  *  @typedef {{on: "content", content_id: string, capture_sha: string} | {on: "claim", inquiry: string, version: string}} CorrectedSide */
 /** R17: one axis weaker than the edition froze. @typedef {{axis: string, frozen: {state: string, grade: string}, derived: {state: string, grade: string}}} WeakenedAxis */
-/** R2, R16: what has moved under a leg naming one target: whether the record holds it, its state and type, the causes on
- *  its own row, its latest edition (per leg), and the superseders the viewer sees.
- *  @typedef {{held: boolean, state: string | null, object_type: string | null, causes: Cause[],
- *    edition: {latest: number, latest_ratified: number, since: Instant} | null, withheld?: boolean, superseded_by?: string[]}} Moved */
+/** R2, R16: what has moved under a leg naming one target: the record no longer holds it (its deletion the one cause); or
+ *  its state and type, the causes on its own row, its latest edition (per leg), whether a superseder was withheld, and
+ *  the superseders the viewer sees, where any is left.
+ *  @typedef {{held: false, state: null, object_type: null, edition: null, causes: Cause[], withheld?: undefined, superseded_by?: undefined}
+ *    | ({held: true, state: string, object_type: string, causes: Cause[], edition: MovedEdition | null, withheld: boolean}
+ *       & ({superseded_by?: undefined} | {superseded_by: string[]}))} Moved */
+/** R2: a target's latest edition, the greater of the ratified and the authored. @typedef {{latest: number, latest_ratified: number, since: Instant}} MovedEdition */
 /** R29, R32: a kept level move: of an observation, or (R32) of a capture's attesting member.
  *  @typedef {{observation?: string, capture_sha?: string, level_before: string, level_after: string, case_id: string | null,
  *    edition: number | null, at: string}} LevelMove */
@@ -298,20 +281,31 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
 /** R30: the docket as one answer reads it. @typedef {{absent: boolean, ok: boolean, byProject: Map<string, DocketWithdrawal[]>,
  *  pinned: Map<string, {w: DocketWithdrawal, f: DocketPin}[]>, contested: Map<string, DocketContest[]>,
  *  entries: Map<string, DocketWithdrawal | DocketContest>}} DocketRead */
-/** R21, R30: what an answer states of the docket read. @typedef {{docket_absent?: true, docket_why?: string, docket_read?: false, docket_read_why?: string}} DocketFlags */
+/** R21, R30: what an answer states of the docket read: that nothing is registered, that a page could not be read, both,
+ *  or neither. @typedef {{} | DocketAbsent | DocketUnread | (DocketAbsent & DocketUnread)} DocketFlags */
+/** @typedef {{docket_absent: true, docket_why: string}} DocketAbsent */
+/** @typedef {{docket_read: false, docket_read_why: string}} DocketUnread */
 /** R30: the docket reader of one answer. @typedef {{get: () => DocketRead, flags: () => DocketFlags}} DocketReader */
-/** R16, R21: what an answer states of the work-product read. @typedef {{case_parts_absent?: true, case_parts_why?: string, work_products_read?: false, work_products_why?: string}} WorkProductFlags */
+/** R16, R21: what an answer states of the work-product read: that no case parts are registered, that a read failed,
+ *  both, or neither. @typedef {{} | CasePartsAbsent | WorkProductsUnread | (CasePartsAbsent & WorkProductsUnread)} WorkProductFlags */
+/** @typedef {{case_parts_absent: true, case_parts_why: string}} CasePartsAbsent */
+/** @typedef {{work_products_read: false, work_products_why: string}} WorkProductsUnread */
 /** R16 (N457): the work-product reader of one answer. @typedef {{of: (project: string) => Cause[], flags: () => WorkProductFlags}} WorkProducts */
 /** R27–R35: the causes one arm finds on the legs it is handed, keyed `<dependent>\0<target>`. @typedef {{byPair: Map<string, Cause[]>}} ArmCauses */
 /** R31: an acceptance withdrawn, checked. @typedef {{withdrawal: string, import: string | null, edition: number, at: string | null, refs: string[]}} AcceptanceWithdrawal */
 /** R31: accepted work's withdrawals as one answer reads them. @typedef {{absent: boolean, ok: boolean,
  *  byRefEdition: Map<string, AcceptanceWithdrawal[]>, entries: Map<string, AcceptanceWithdrawal>}} AcceptedRead */
-/** R1, R21, R31: what an answer states of accepted work. @typedef {{accepted_work_absent?: true, accepted_work_why?: string, acceptance_read?: false, acceptance_read_why?: string}} AcceptedFlags */
+/** R1, R21, R31: what an answer states of accepted work: that none is registered, that a page could not be read, both,
+ *  or neither. @typedef {{} | AcceptedWorkAbsentFlag | AcceptanceUnread | (AcceptedWorkAbsentFlag & AcceptanceUnread)} AcceptedFlags */
+/** @typedef {{accepted_work_absent: true, accepted_work_why: string}} AcceptedWorkAbsentFlag */
+/** @typedef {{acceptance_read: false, acceptance_read_why: string}} AcceptanceUnread */
 /** R31: the withdrawals reader of one answer. @typedef {{get: () => AcceptedRead, flags: () => AcceptedFlags}} AcceptedReader */
 /** R1: one viewer's sight of imported finding references. @typedef {{seen: (ref: unknown) => boolean, flags: () => AcceptedFlags}} RefSeer */
 /** R33: accepted work's publisher moves as one answer reads them. @typedef {{absent: boolean, ok: boolean,
  *  byImport: Map<string, Move[]>, entries: Map<string, Move>, order: Map<string, number>}} MovesRead */
-/** R21, R33: what an answer states of the publisher moves. @typedef {{accepted_work_absent?: true, accepted_work_why?: string, accepted_work_unreadable?: true, accepted_work_unreadable_why?: string}} MovesFlags */
+/** R21, R33: what an answer states of the publisher moves: that none are kept, that a page could not be read, both, or
+ *  neither. @typedef {{} | AcceptedWorkAbsentFlag | MovesUnread | (AcceptedWorkAbsentFlag & MovesUnread)} MovesFlags */
+/** @typedef {{accepted_work_unreadable: true, accepted_work_unreadable_why: string}} MovesUnread */
 /** R33: the publisher moves reader of one answer. @typedef {{get: () => MovesRead, flags: () => MovesFlags}} MovesReader */
 /** R16: a member's recorded re-evaluation, the latest of its key (`reevaluation_records`).
  *  @typedef {{dependent: string, target: string, source: string, since: string | null, note: string, author: string, at: string}} RecordRow */
@@ -362,8 +356,9 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
 /** R8, R26, R30: a registration recorded. @typedef {{ok: true, module: unknown}} Registration */
 /** R8: an answer a listener that failed is named on, once the act commits. @typedef {{listeners_failed?: unknown[]}} Told */
 /** R7: what the acts that move a target hand `raise`. @typedef {{target?: unknown, source?: unknown, since?: unknown, edition?: unknown, viewer?: unknown}} RaiseArgs */
-/** R7: `raise`'s answer, put whole in the act's reply. @typedef {{source: unknown, since: unknown, edition?: unknown,
- *  raised: LegDependent[], out_of_view?: true, listeners_failed?: unknown[]}} RaiseAnswer */
+/** R7: `raise`'s answer, put whole in the act's reply: the edition where one is named, and `out_of_view` where a
+ *  dependent was withheld. @typedef {{source: unknown, since: unknown, raised: LegDependent[], listeners_failed?: unknown[]}
+ *  & ({} | {edition: unknown}) & ({} | {out_of_view: true})} RaiseAnswer */
 /** R8: one dependent a telling names: a live leg (with its target, and for an imported finding its cited edition, group,
  *  case and words), or a member finding of a contested edition. @typedef {{bundle_id: string, ord?: number | undefined, role?: string | null | undefined,
  *  state?: string | null | undefined, target?: string | undefined, cited_edition?: number | null | undefined,
@@ -373,55 +368,44 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
  * `attribution`, `withdrawal`, `contested`, `acceptance`, `cited_case_moved`, `event_changed`,
  * `calculation_input_changed` or `passage`), its subject, the cause's source and instant, its words and the dependents
  * named; the other members are those its kind states.
- * @typedef {Object} BasisEvent
- * @property {string} kind
- * @property {string | null} subject
- * @property {unknown} source
- * @property {unknown} since
- * @property {string} detail
- * @property {readonly BasisDependent[]} dependents
- * @property {unknown} [edition]
- * @property {string | null} [rung_before]
- * @property {string} [rung_after]
- * @property {string} [level_before]
- * @property {string} [level_after]
- * @property {unknown} [case]
- * @property {string} [change]
- * @property {string | null} [input]
- * @property {number[] | undefined} [withdrawn_editions]
- * @property {string | null} [import]
- * @property {string[]} [refs]
- * @property {string | null} [group]
- * @property {string | null} [move_kind]
- * @property {number | null} [seq]
- * @property {TakenBack | null} [taken_back]
- * @property {{cited: unknown, newer: unknown}} [captures]
- * @property {unknown} [grade]
- * @property {unknown} [affects]
- * @property {string} [notice]
- * @property {Across} [across]
- * @property {unknown} [newer_content]
+ * @typedef {(BasisTelling & {kind: "finding"} & ({} | {edition: unknown}))
+ *   | (BasisTelling & {kind: "source", rung_before: string | null, rung_after: string})
+ *   | (BasisTelling & {kind: "attribution", level_before: string, level_after: string, case: string | null, edition: number | null})
+ *   | (BasisTelling & {kind: "event_changed", change: string})
+ *   | (BasisTelling & {kind: "calculation_input_changed", input: string | null})
+ *   | (BasisTelling & {kind: string, case: string | null}
+ *       & ({withdrawn_editions: number[] | undefined} | {edition: number | null | undefined}))
+ *   | (BasisTelling & {kind: "acceptance", import: string | null, edition: number | null, refs: string[]})
+ *   | (BasisTelling & {kind: "cited_case_moved", import: string | null, group: string | null, case: string | null,
+ *       move_kind: string | null, edition: number | "all" | null, seq: number | null, taken_back: TakenBack | null})
+ *   | (BasisTelling & {kind: "passage", captures: {cited: string, newer: string}, grade: unknown, affects: unknown, notice: string}
+ *       & ({case: {case: string, edition: number | null, project: string | null, owners: (SqlValue | undefined)[]}} | {}
+ *          | {across: Across, newer_content: string | undefined}))} BasisEvent
  */
+/** R8: what every telling carries: its subject, the cause's source and instant, its words and the dependents named.
+ *  @typedef {{subject: string | null, source: unknown, since: unknown, detail: string, dependents: readonly BasisDependent[]}} BasisTelling */
 /** R27, R30, R33: what a listing read is asked: the cursor, the bound and the viewer. @typedef {{after?: unknown, limit?: unknown, viewer?: unknown}} ListArgs */
-/** R9: one named finding's causes now, or absent. @typedef {{id: string, absent: true} | {id: string, state: string | null,
- *  causes: Cause[], superseded_by?: string[], out_of_view?: true}} FindingChange */
+/** R9: one named finding's causes now, or absent. @typedef {{id: string, absent: true} | ({id: string, state: string | null,
+ *  causes: Cause[]} & ({} | {superseded_by: string[]}) & ({} | {out_of_view: true}))} FindingChange */
 /** R9: one named passage's notice now (`content.passageNotice`), or absent. @typedef {{id: string, absent: true} | {id: string,
  *  state: string | undefined, newer: boolean | null | undefined, affects: string | null | undefined,
  *  candidates: {capture_sha: string, grade: string, affects: unknown}[]}} PassageChange */
 /** R9: `changesOf`' answer. @typedef {{ok: true, findings: FindingChange[], contents: PassageChange[],
  *  findings_truncated: boolean, contents_truncated: boolean, limit: number, wrote: false, editions_read: boolean,
  *  corrections_read: boolean, corrections_why?: string} & WorkProductFlags & DocketFlags & AcceptedFlags & MovesFlags} ChangesAnswer */
-/** R27: one (dependent, candidate) a standing corrected cause names. @typedef {{dependent: string, candidate: string | undefined,
- *  kind: string | null | undefined, reason: string | null | undefined, member: string | null | undefined, since: Instant,
- *  inquiry?: string, act?: string, since_why?: string, legs: {target: string, ord: number | undefined, side: CorrectedSide | undefined}[],
- *  detail: string}} CorrectedEntry */
-/** R27: `correctedDependents`' answer. @typedef {{ok: true, entries: CorrectedEntry[], count: number, limit: number,
- *  truncated: boolean, cursor: string | null, wrote: false, corrections_read: boolean, corrections_why?: string,
- *  says: string}} CorrectedDependentsAnswer */
-/** R30: one (dependent, entry) a standing withdrawal or contested cause names. @typedef {{dependent: string, entry: string,
- *  kind: string, case: string | null | undefined, since: Instant, withdrawn_editions?: number[] | undefined,
- *  edition?: number | "all" | null | undefined, legs: {target: string, ord: number | undefined,
- *  edition: number | "all" | null | undefined, sha: string | undefined}[], detail: string}} DocketEntryListed */
+/** R27: one (dependent, candidate) a standing corrected cause names: the mark's members, its inquiry and act where it
+ *  names them, why it states no instant where it states none, and the legs it reaches.
+ *  @typedef {{dependent: string, candidate: string | undefined, kind: string | null | undefined,
+ *  reason: string | null | undefined, member: string | null | undefined, since: Instant,
+ *  legs: {target: string, ord: number | undefined, side: CorrectedSide | undefined}[], detail: string}
+ *  & ({} | {inquiry: string}) & ({} | {act: string}) & ({} | {since_why: string})} CorrectedEntry */
+/** R27: `correctedDependents`' answer, with why the tensions read was not made where it was not (R21).
+ *  @typedef {{ok: true, entries: CorrectedEntry[], count: number, limit: number, truncated: boolean, cursor: string | null,
+ *  wrote: false, corrections_read: boolean, says: string} & ({} | {corrections_why: string})} CorrectedDependentsAnswer */
+/** R30: one (dependent, entry) a standing withdrawal or contested cause names: the editions withdrawn, or the edition
+ *  contested. @typedef {{dependent: string, entry: string, kind: string, case: string | null | undefined, since: Instant,
+ *  legs: DocketLegListed[], detail: string} & ({withdrawn_editions: number[] | undefined} | {edition: number | "all" | null | undefined})} DocketEntryListed */
+/** R30: one leg a withdrawal reaches. @typedef {{target: string, ord: number | undefined, edition: number | "all" | null | undefined, sha: string | undefined}} DocketLegListed */
 /** R30: `docketDependents`' answer. @typedef {{ok: true, entries: DocketEntryListed[], count: number, limit: number,
  *  truncated: boolean, cursor: string | null, wrote: false, says: string} & DocketFlags} DocketDependentsAnswer */
 /** R30, R31, R33, R8: what a telling answers: not told, and why; or told, with the dependents counted (`listeners_failed`
@@ -429,22 +413,26 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
  *  told: true, kind: string, dependents: number, case?: string | null, entry?: string, entry_read?: false,
  *  withdrawal?: string, withdrawal_read?: false, move?: string, move_read?: false, listeners_failed?: unknown[]}
  *  & DocketFlags & AcceptedFlags & MovesFlags)} ToldAnswer */
-/** R33: one (dependent, move) a standing cited_case_moved cause names. @typedef {{dependent: string, move: string,
+/** R33: one (dependent, move) a standing cited_case_moved cause names: what changed for a new edition, the reason for a
+ *  withdrawal. @typedef {{dependent: string, move: string,
  *  import: string | null | undefined, group: string | null | undefined, case: string | null | undefined,
  *  kind: string | null | undefined, edition: number | "all" | null | undefined, seq: number | null | undefined,
- *  date: string | null | undefined, since: Instant, what_changed?: string | null | undefined, reason?: string | null | undefined,
- *  key_listed: boolean | null | undefined, taken_back: TakenBack | null | undefined,
- *  legs: {target: string, ord: number, cited_edition: number | null | undefined}[], detail: string}} CitedEntryListed */
+ *  date: string | null | undefined, since: Instant, key_listed: boolean | null | undefined,
+ *  taken_back: TakenBack | null | undefined, legs: CitedLegListed[], detail: string}
+ *  & ({what_changed: string | null | undefined} | {reason: string | null | undefined})} CitedEntryListed */
+/** R33: one leg a move reaches. @typedef {{target: string, ord: number, cited_edition: number | null | undefined}} CitedLegListed */
 /** R33: `citedCaseDependents`' answer. @typedef {{ok: true, entries: CitedEntryListed[], count: number, limit: number,
  *  truncated: boolean, cursor: string | null, wrote: false, says: string} & MovesFlags & AcceptedFlags} CitedDependentsAnswer */
 /** R10 (C-80): a refusal of the notice's subject, with its catalogue row (DEC-49). @typedef {{ok: false, reason: SubjectCode,
  *  code: SubjectCode, check: string, translation: string, detail: string, target?: string}} SubjectRefusal */
-/** R12, R13: what an audit entry adds where its verdict is undetermined. @typedef {{named_all?: (string | undefined)[],
- *  versions_held?: number, address_norm?: string, capture_sha?: string, at_index?: number | null}} AuditExtra */
-/** R12, R13: one bundle's "changed from" sentence, checked. @typedef {{bundle_id: string, named: string | null | undefined,
- *  verdict: "wrong" | "right" | "undetermined", why?: string, predecessor: {bundle_id: string, capture_sha: string,
- *  first_retrieved: string} | null, named_all?: (string | undefined)[], versions_held?: number, address_norm?: string,
- *  capture_sha?: string, at_index?: number | null, sole_prior?: boolean}} AuditEntry */
+/** R12, R13: what an audit entry adds where its verdict is undetermined: the ids named, the versions held, or the
+ *  version it reads, where it states one. @typedef {{} | {named_all: (string | undefined)[]} | {versions_held: number} | AuditAt} AuditExtra */
+/** R12, R13: the version the record holds for a bundle, and its place in its chain. @typedef {{address_norm: string, capture_sha: string, at_index: number | null}} AuditAt */
+/** R12, R13: one bundle's "changed from" sentence, checked: undetermined, and why; or right or wrong, against the
+ *  predecessor its chain names. @typedef {({bundle_id: string, named: string | null | undefined, verdict: "undetermined",
+ *  why: string, predecessor: null} & AuditExtra) | ({bundle_id: string, named: string | null | undefined,
+ *  verdict: "wrong" | "right", sole_prior: boolean, predecessor: {bundle_id: string, capture_sha: string,
+ *  first_retrieved: string}} & AuditAt)} AuditEntry */
 /** R12, R13: `changedFromAudit`'s answer. @typedef {{ok: true, affected: number, wrong: number, right: number,
  *  undetermined: number, bundles: AuditEntry[], count: number, total: number, limit: number, offset: number,
  *  truncated: boolean, wrote: false, note: string}} AuditAnswer */
@@ -473,10 +461,10 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
  *  | {kind: "case", notice: string, case: string, edition: number | null, project: string | null, ord: number,
  *  part: string, capture_sha: string, newer_capture: string, grade: unknown, affects: unknown,
  *  owners: (SqlValue | undefined)[]}} RaisedNotice */
-/** R14: `raiseNotices`' answer. @typedef {{ok: true, examined: number, chain_unread: number, raised: RaisedNotice[],
- *  count: number, regraded: Regraded[], limit: number, truncated: boolean, cursor: string | null, standards_read?: false,
- *  standards_why?: string, case_parts_absent?: true, case_parts_why?: string, says: string,
- *  listeners_failed?: unknown[]}} RaiseNoticesAnswer */
+/** R14: `raiseNotices`' answer, with what it states where the held standards could not all be read or no case parts are
+ *  registered. @typedef {{ok: true, examined: number, chain_unread: number, raised: RaisedNotice[], count: number,
+ *  regraded: Regraded[], limit: number, truncated: boolean, cursor: string | null, says: string,
+ *  listeners_failed?: unknown[]} & ({} | {standards_read: false, standards_why: string}) & ({} | CasePartsAbsent)} RaiseNoticesAnswer */
 /** R14, R26: a notice as the listing reads it (`reevaluation_notices`, or `reevaluation_case_notices` with its case as
  *  `holder` and its part as `target_id`). @typedef {{kind: "leg" | "case", notice_id: string, holder: string, ord: number,
  *  content_id: string | null, target_id: string, capture_sha: string, newer_capture: string, newer_bundle: string | null,
@@ -486,12 +474,14 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
 /** R36: what links a notice to the version at another address, withheld from a viewer who does not see it.
  *  @typedef {{from_standard?: string, standard?: string, key?: string, portion?: string, via?: AcrossVia,
  *  compared: null, reason: null, why: null}} AcrossWithheld */
-/** R14, R26: a notice as the listing answers it. @typedef {{notice: string, kind: "leg" | "case", holder: string, ord: number,
+/** R14, R26: a notice as the listing answers it: the passage at another address and what links them, for a notice
+ *  raised across addresses (R36); the case, for a case notice (R26).
+ *  @typedef {{notice: string, kind: "leg" | "case", holder: string, ord: number,
  *  content_id: string | null, target: string, capture_sha: string, newer_capture: string | null,
  *  newer_bundle: string | null, grade: string | null, affects: string | null, raised_at: string, state: string,
- *  closed_by: string | null, closed_at: string | null, why: string | null, adopted_version: string | null,
- *  newer_content?: string | null, across?: Across | AcrossWithheld | null,
- *  case?: {case: string, edition: number | null, project: string | null, part: string}}} NoticeView */
+ *  closed_by: string | null, closed_at: string | null, why: string | null, adopted_version: string | null}
+ *  & ({} | {newer_content: string | null, across: Across | AcrossWithheld | null})
+ *  & ({} | {case: {case: string, edition: number | null, project: string | null, part: string}})} NoticeView */
 /** R14: `notices`' answer. @typedef {{ok: true, notices: NoticeView[], count: number, limit: number, truncated: boolean,
  *  cursor: string | null, state: string}} NoticesAnswer */
 /** R25: where the sweep's pass stands (`reevaluation_sweep`). @typedef {{cursor: string | null, pass_began: string | null,
@@ -505,11 +495,12 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
  *  @typedef {{notice?: unknown, why?: unknown, author?: unknown, viewer?: unknown}} ChoiceArgs */
 /** R15: one leg of a version as the adoption writes it, field by field. @typedef {{[field: string]: FrontValue | SqlValue | undefined}} LegFields */
 /** R15: what the adoption's transaction answers: the new version's sha, basis-versions' own refusal as it came with the
- *  notice's id (R38), or this module's own. @typedef {{ok: true, bundleSha: unknown} | ActRefusal | (AppendVersionAnswer & {ok: false, notice: string})} AdoptWritten */
-/** R15: `adoptVersion`'s answer. @typedef {ActRefusal | (AppendVersionAnswer & {ok: false, notice: string}) | {ok: true,
+ *  notice's id (R38), or this module's own. @typedef {{readonly ok: true, readonly bundleSha: unknown} | ActRefusal | (AppendVersionAnswer & {ok: false, notice: string})} AdoptWritten */
+/** R15: `adoptVersion`'s answer, with the grade not carried where the leg held one.
+ *  @typedef {ActRefusal | (AppendVersionAnswer & {ok: false, notice: string}) | ({ok: true,
  *  notice: string, holder: string, ord: number, act: "adopted", author: string, at: string, why: string,
- *  capture_sha: string, newer_capture: string, version: string, state: "suggested", bundleSha: unknown,
- *  grade_not_carried?: {grade: FrontValue | undefined, why: string}, says: string}} AdoptAnswer */
+ *  capture_sha: string, newer_capture: string, version: string, state: "suggested", bundleSha: unknown, says: string}
+ *  & ({} | {grade_not_carried: {grade: FrontValue | undefined, why: string}}))} AdoptAnswer */
 /** R15: `keepVersion`'s answer. @typedef {{ok: true, notice: string, holder: string, ord: number, act: "kept", author: string,
  *  at: string, why: string | null, capture_sha: string, newer_capture: string, says: string}} KeepAnswer */
 /** R16: what a recorded re-evaluation names. @typedef {{dependent?: unknown, target?: unknown, source?: unknown, since?: unknown,
@@ -520,7 +511,7 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
  *  findings: {check: string, detail: string}[]}} PendingRefused */
 /** K3: an op's request body, read member by member. @typedef {{findings?: unknown, contents?: unknown, limit?: unknown,
  *  after?: unknown, notice?: unknown, why?: unknown, dependent?: unknown, target?: unknown, source?: unknown,
- *  since?: unknown, note?: unknown}} OpBody */
+ *  since?: unknown, note?: unknown, author?: unknown, viewer?: unknown}} OpBody */
 /** R10: content's refusal of a passage's notice (its R29), handed back as it came. @typedef {{readonly ok: boolean}} PassageRefusal */
 /** R10, R11: `versionNotice`'s answer: a refusal of its subject, content's own, or the notices.
  *  @typedef {SubjectRefusal | PassageRefusal | {ok: true, target: string | null, content: string | null,
@@ -864,14 +855,18 @@ export class Reevaluation {
   }
 
   /** @returns {void} */
-  migrate() { migrateReevaluation(this.sql); }
+  migrate() { migrateReevaluation({ exec: (query) => this.sql.exec(query) }); }
 
   /* The store's rows a statement reads (this module's own tables, and the read contracts of the header), each as the
      columns the statement names: its receiver states them (`T`, the raw columns by default). */
   /** @template [T=Row] @param {string} q @param {...unknown} a @returns {T[]} */
   #rows(q, ...a) { return /** @type {T[]} the rows, as the statement's columns name them */ ([...this.sql.exec(q, ...a)]); }
   /** @template [T=Row] @param {string} q @param {...unknown} a @returns {T | null} */
-  #one(q, ...a) { for (const r of this.sql.exec(q, ...a)) return /** @type {T} the first row, as its columns name it */ (r); return null; }
+  #one(q, ...a) {
+    /** @type {T[]} */
+    const rows = this.#rows(q, ...a);
+    return rows[0] ?? null;
+  }
   /** @returns {string} */
   #when() { const w = this.now(); return typeof w === "string" && w ? w : stampInstant("second"); }
 
@@ -2755,7 +2750,7 @@ export class Reevaluation {
         const k = `${dep}\u0000${c.entry}`;
         if (!byKey.has(k)) byKey.set(k, { dependent: dep, entry: c.entry, kind: c.source, case: c.case, since: c.since,
           ...(c.source === "withdrawal" ? { withdrawn_editions: c.withdrawn_editions } : { edition: c.edition }),
-          legs: [], detail: c.detail });
+          legs: /** @type {DocketLegListed[]} */ ([]), detail: c.detail });
         if (c.source === "withdrawal") held(byKey, k).legs.push({ target: t, ord: c.ord, edition: c.edition, sha: c.sha });
       }
     }
@@ -2891,7 +2886,7 @@ export class Reevaluation {
         if (!byKey.has(k)) byKey.set(k, { dependent: dep, move: c.move, import: c.import, group: c.group, case: c.case,
           kind: c.kind, edition: c.edition, seq: c.seq, date: c.date, since: c.since,
           ...(c.kind === "edition" ? { what_changed: c.what_changed } : { reason: c.reason }),
-          key_listed: c.key_listed, taken_back: c.taken_back, legs: [], detail: c.detail });
+          key_listed: c.key_listed, taken_back: c.taken_back, legs: /** @type {CitedLegListed[]} */ ([]), detail: c.detail });
         held(byKey, k).legs.push({ target: t, ord: c.ord, cited_edition: c.cited_edition });
       }
     }
@@ -3013,7 +3008,7 @@ export class Reevaluation {
     const memo = new Map(/** @type {[unknown, unknown][]} */ ([]));
     const byId = new Map(rows.map((r) => ["content_id" in r ? r.content_id : undefined, inquiry ? this.content.noticeForRow(r, viewer, memo) : r]));
     const notices = inquiry
-      ? legs.map((l) => l.content_id && byId.has(l.content_id)
+      ? legs.map(/** @returns {object} */ (l) => l.content_id && byId.has(l.content_id)
           ? { ord: l.ord, target: l.target, ...byId.get(l.content_id) }
           : { ord: l.ord, target: l.target, content_id: null, state: "not_asked", newer: null,
               says: null, affects: null,
