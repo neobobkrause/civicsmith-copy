@@ -91,17 +91,241 @@ export { OPS, RATIO_ROUNDING, exactOf } from "./measures.mjs";
 export { CONSEQUENCES_SCHEMA, CONSEQUENCES_TABLES } from "./schema.mjs";
 export { CONSEQUENCES_CHECKS, CONSEQUENCES_WORDS, consequencesWords } from "./checks.mjs";
 
-/** Terms: who or what is affected (R10: a person only as a document names them). */
+/** @import { RecordCore, RecordContext, SqlHandle, Row, TableEntry } from "../record-core/index.mjs" */
+/** @import { Membership, StoreContext } from "../membership/index.mjs" */
+/** @import { PromoteAnswer } from "../promotion/index.mjs" */
+/** @import { ProvenanceService } from "../provenance/index.mjs" */
+/** @import { Content, ContentHost } from "../content/index.mjs" */
+/** @import { Inquiry, InquiryHost } from "../inquiry/index.mjs" */
+/** @import { Strength } from "../strength/index.mjs" */
+/** @import { LegEarningHost } from "../leg-earning/index.mjs" */
+/** @import { Money, Ctx as MoneyHost } from "../money/index.mjs" */
+/** @import { Calculations, CalcHost } from "../calculations/index.mjs" */
+/** @import { Entities, EntitiesHost, EntityView, ReadEntityAnswer } from "../entities/index.mjs" */
+/** @import { BasisVersions, BasisVersionsHost } from "../basis-versions/index.mjs" */
+/** @import { Figure, Precision, Mode } from "../calc-grammar/decimal.mjs" */
+/** @import { ConsequencesCode, CheckRow } from "./checks.mjs" */
+/** @import { FigureMeasure, FigureRange, Op } from "./measures.mjs" */
+
+/* ===================================================================== *
+ * THE MODULE'S SHARED KINDS
+ * ===================================================================== */
+
+/* ---- what a caller hands in (own channel: an op's body, or an argument of an act; each read by this module's own
+   guards) ---- */
+
+/** A value a caller hands in, as JSON carries it through the door; a member it leaves out reads undefined.
+ *  @typedef {string | number | boolean | null | undefined | GivenList | GivenRecord} Given */
+/** @typedef {Given[]} GivenList */
+/** @typedef {{ readonly [key: string]: Given }} GivenRecord */
+/** Who reads: the control plane's stamp (`member:<id>`, `admin`, or a machine's identity); null or absent is an
+ *  internal caller, read as `INTERNAL` where an answer needs one. @typedef {string | null | undefined} Viewer */
+/** Who acts: the control plane's stamp of the author; a member's `member:<id>`, else a machine (R2, R3).
+ *  @typedef {string | null | undefined} Author */
+
+/* ---- the terms (R1, R10) ---- */
+
+/** Terms: what kind of affected (one of `AFFECTED_KINDS`). @typedef {"class" | "fund" | "program" | "service" | "body" | "person" | "other"} AffectedKind */
+/** R1: an office, the role and the body it belongs to. @typedef {{ role: string, body: string }} Office */
+/** R10: a person a document names: the person entity and the content naming them (null where not given).
+ *  @typedef {{ entity: string | null, named_in: string | null }} AffectedPerson */
+/** R1, R10: who or what is affected, canonical (`checkAffected`): its kind (lower-cased, one of `AFFECTED_KINDS`),
+ *  description, an office, and a person on kind `person` alone.
+ *  @typedef {{ kind: string, description: string, role?: Office, person?: AffectedPerson }} Affected */
+/** R1: a measure's range, two exact decimal strings, low not above high. @typedef {{ low: string, high: string }} MeasureRange */
+/** R1: a measure, canonical (`checkMeasure`): its unit (one of `UNITS`), a currency code on money alone, and a value or a
+ *  range as exact decimal strings ("-1200.50"), never a floating-point number; which of the two a state needs is
+ *  R2–R4's, so both are optional here.
+ *  @typedef {{ unit: string, currency?: string, value?: string, range?: MeasureRange }} Measure */
+/** A measure as a part's row holds it (own channel): one recorded before T33 may hold numbers (R6: never rewritten),
+ *  which `measureAsHeld` reads as exact decimal strings.
+ *  @typedef {{ unit: string, currency?: string, value?: string | number | null,
+ *    range?: { low: string | number, high: string | number } | null }} StoredMeasure */
+/** R1: a period, two dates (or instants), `from` not after `to`. @typedef {{ from: string, to: string }} Period */
+
+/* ---- the basis (R2–R4) ---- */
+
+/** R2: one operand as given: a figure in a cited passage (`{content, figure}`), a money fact (`{money}`), or a
+ *  calculation's result named by its key (`{calculation, key}`).
+ *  @typedef {{ content: string, figure: string | null } | { money: string } | { calculation: string, key: string }} OperandGiven */
+/** R2: what an operand is (one of `OPERAND_KINDS`). @typedef {"content" | "money" | "calculation"} OperandKind */
+/** R2: an operand as `operandOf` reads it: its kind, its id, a content operand's figure, a calculation's result key.
+ *  @typedef {{ kind: OperandKind, ref: string, figure?: string | null, key?: string }} Operand */
+/** R2: a computation as given: its operation and its operands. @typedef {{ op: string, operands: OperandGiven[] }} Computation */
+/** R3: an assessment as a revision carries it: its rationale and what it rests on. @typedef {{ rationale: string | null, rests_on: Given }} Assessment */
+/** R4: an undetermined part as a revision carries it: its reason code. @typedef {{ why: string | null }} UndeterminedBasis */
+/** R2–R4: a part's basis as a revision carries it from its row. @typedef {Computation | Assessment | UndeterminedBasis} Basis */
+/** R2: an operand as its row stores it and a part's answer holds it (`#readOperand`'s, less `ok`, `fig` and `lacking`):
+ *  its grade, route and basis as read when recorded, its exact value as calc-grammar read it.
+ *  @typedef {{ kind: OperandKind, ref: string, key?: string, figure?: string | null, capture_sha?: string | null,
+ *    grade: string | null, route: string | null, determined: boolean, basis: string | null, exact?: FigureMeasure }} StoredOperand */
+/** R2 (`RATIO_ROUNDING`): a ratio's stated rounding. @typedef {Readonly<{ places: number, mode: Mode }>} RatioRounding */
+/** R18: a figure computed in figure mode (`#computation`, no measure): computed, with its value as calc-grammar gives it
+ *  and the weakest operand's grade, or undetermined with why.
+ *  @typedef {{ ok: true, state: "computed", op: string, operands: StoredOperand[], figure: FigureMeasure,
+ *      grade: string | null, gradeWhy: string, rounding: RatioRounding | null }
+ *    | { ok: true, state: "undetermined", op: string, operands: StoredOperand[], undeterminedCode: string,
+ *      undeterminedWhy: string }} FigureComputed */
+
+/* ---- causation (R5, R12) ---- */
+
+/** R5: what a part's causation was when recorded: established (a concluded inquiry the reader may see), unproven, or
+ *  not applicable (a zero measure, N257). @typedef {"established" | "unproven" | "not_applicable"} CausationState */
+/** R5: a part's causation as recorded: its state, the inquiry named (or null), and the words.
+ *  @typedef {{ state: CausationState, inquiry: string | null, why: string }} Causation */
+/** R5, DEC-44: a causation inquiry's strength, per axis, never composed, as strength answers its axes.
+ *  @typedef {{ capture: Given, connection: Given, testimony: Given, says: string }} CausationStrength */
+/** R5, R15: a part's causation as answered: its state; the inquiry, words and strength only to a viewer who may see the
+ *  inquiry. @typedef {{ state: string, inquiry?: string | null, why?: string, strength?: CausationStrength }} CausationAnswer */
+
+/* ---- answers ---- */
+
+/** DEC-49: a refusal this module answers: its code (twice: `reason` and `code`), its C-114 row and the member's
+ *  translation where the code is this module's own (`refuse`; a code of an owner R2 answers by, `foreignRefusal`, has
+ *  none), the sentence, and the members that name what was refused.
+ *  @typedef {{ readonly ok: false, readonly reason: string, readonly code: string, readonly check?: string,
+ *    readonly translation?: string, readonly detail: string, readonly [extra: string]: Given }} Refusal */
+/** The members a refusal adds beside its code and sentence. @typedef {{ readonly [extra: string]: Given }} RefusalExtra */
+/** R1: an affected, checked. @typedef {{ ok: true, affected: Affected } | Refusal} AffectedChecked */
+/** R1: a measure, checked: null when none was given. @typedef {{ ok: true, measure: Measure | null } | Refusal} MeasureChecked */
+/** R1: a period, checked. @typedef {{ ok: true, period: Period } | Refusal} PeriodChecked */
+/** R2, R15: one operand as a part's answer shows it: as given, with its exact value, its capture (a content
+ *  operand's) and its grade as recorded.
+ *  @typedef {OperandGiven & { kind: string, value?: Given, range?: Given, precision?: Given, capture?: string | null,
+ *    grade: string | null, route: string | null, determined: boolean }} OperandAnswer */
+/** R9: a part's latest addressed record as answered, or `never_assessed`.
+ *  @typedef {{ state: string, evidence: Given[], reason: string, words?: GivenList, by: string, at: string }
+ *    | { state: "never_assessed", says: string }} AddressedAnswer */
+/** R8: one cause a part's basis changed since it was recorded (a notice, never a recomputation).
+ *  @typedef {{ cause: "newer_capture" | "causation_superseded" | "causation_reopened", operand?: number, why: string }} BasisChange */
+/** R2–R5, R7–R9, R12, R15, R16: one part as `#answer` builds it for one viewer. A person withheld (R16) is
+ *  `{kind: "person"}` alone; `out_of_view: true` says only that something was withheld.
+ *  @typedef {{ id: string, determination: string, standard: string, project: string | null, affected: Given,
+ *    measure: Measure | null, period: Given, state: string, author: string | null, at: string,
+ *    supersedes: string | null, reason: string | null, superseded_by: string | null,
+ *    computation?: { op: string | null, operands: OperandAnswer[], precision?: Given, rounding?: Given, says: string },
+ *    grade?: { grade: string | null, determined: boolean, why: string | null },
+ *    label?: { machine_work: boolean, says: string },
+ *    assessment?: { by: string, at: string, rationale: string | null, rests_on: Given[], says: string },
+ *    undetermined?: { code: string | null, why: string | null, says: string },
+ *    causation: CausationAnswer, addressed: AddressedAnswer, basis_changed?: BasisChange[], out_of_view?: true }} PartAnswer */
+/** R18: one figure of a success record as answered (`figureAnswer`): its label, its computation as given, its operands
+ *  with their grades, and its value or why it is undetermined, labelled as whose work it is.
+ *  @typedef {{ label: string, basis: { op: string, operands: OperandGiven[] }, op: string, operands: GivenRecord[],
+ *    label_says: { machine_work: boolean, says: string }, state: "computed" | "undetermined",
+ *    undetermined?: { code: string, why: string, says: string }, value?: string | undefined, range?: FigureRange,
+ *    precision?: Precision, currency?: string, rounding?: RatioRounding,
+ *    grade?: { grade: string | null, determined: boolean, why: string }, says?: string }} FigureAnswer */
+/** R22: one carry of a record into a case's next edition, as answered. @typedef {{ carried: string, kind: string, case: string, by: string, at: string }} CarryAnswer */
+/** R17–R22: a success record as `#successAnswer` builds it for one viewer (R15: what it may not see leaves its lists).
+ *  @typedef {{ id: string, project: string, matter: Given, statement: string, changed_on: string, evidence: Given[],
+ *    figures: GivenRecord[], sequence: { text: string, key: string, says: string } | null,
+ *    cause: { statement: Given, evidence: Given[] } | null, cause_key?: string, cause_says?: string, author: string,
+ *    at: string, supersedes: string | null, reason: string | null, superseded_by: string | null, live: boolean,
+ *    carries: CarryAnswer[], out_of_view?: true }} SuccessAnswer */
+/** R2, R6: an operand as `operandAsGiven` reads it: a stored row (`OperandRow`, a content operand before T33) or one
+ *  read (`StoredOperand`). @typedef {{ kind?: string | null, ref?: string, content_id?: string, figure?: string | null,
+ *    key?: string, result_key?: string | null }} OperandHeld */
+/** R17, R24: a success record's fields as its row holds them, or as `#successLand` writes them (its author as stamped).
+ *  @typedef {{ id: string, project: string, matter: string | null, statement: string, changed_on: string,
+ *    evidence: string, figures: string, sequence: string | null, cause: string | null, author: string | null,
+ *    at: string, supersedes: string | null, reason: string | null }} SuccessFields */
+/** R1–R6, R14: a part as `#land` writes it, with the fields its basis adds to its document (`doc`): the part's
+ *  document and title are made from it (`partDoc`, `titleOf`).
+ *  @typedef {{ determination: string, standard: Given, project: Given, affected: Affected, measure: Measure | null,
+ *    period: Period, state: string, causation: Causation, author: string, machine: boolean, at: string,
+ *    supersedes: string | null, reason: string | null, readonly [doc: string]: Given }} PartDraft */
+/** R22: an outcome as case-inputs' `carryOutcome` takes it: a passage cited by its content id, a finding by its id.
+ *  @typedef {{ kind: "passage" | "finding", ref: string }} Cite */
+
+/* ---- this module's own rows (own channel: each read back as its table holds it, `./schema.mjs`) ---- */
+
+/** R1–R6, R14: a `consequence_parts` row.
+ *  @typedef {{ bundle_id: string, determination: string, standard: string, project: string | null, affected: string,
+ *    measure: string | null, period: string, state: string, op: string | null, value: string | null,
+ *    grade: string | null, grade_why: string | null, rationale: string | null, rests_on: string | null,
+ *    undetermined_code: string | null, undetermined_why: string | null, causation: string | null,
+ *    causation_state: string, causation_why: string, machine: number, author: string, at: string,
+ *    supersedes: string | null, reason: string | null }} PartRow */
+/** R2: a `consequence_operands` row (`kind`, `result_key` and `exact` null on a row before T33; `number` only there).
+ *  @typedef {{ part_id: string, ord: number, content_id: string, figure: string | null, number: number | null,
+ *    capture_sha: string | null, grade: string | null, route: string | null, determined: number, basis: string | null,
+ *    kind: string | null, result_key: string | null, exact: string | null }} OperandRow */
+/** R9: a `consequence_addressed` row (`words` null on a row before T45).
+ *  @typedef {{ seq: number, part_id: string, state: string, evidence: string, reason: string, author: string,
+ *    at: string, words: string | null }} AddressedRow */
+/** R17–R21: a `success_records` row. @typedef {SuccessFields & { author: string }} SuccessRow */
+/** R22: a `consequence_carries` row.
+ *  @typedef {{ seq: number, record_id: string, kind: string, ref: string | null, case_id: string, outcome: string,
+ *    by: string, at: string }} CarryRow */
+
+/* ---- the modules this one reaches (`deps`) ---- */
+
+/** The store's SQL and the storage that holds it (a Durable Object's, or a test's stand-in). @typedef {{ sql: SqlHandle }} ConsequencesStorage */
+/** What this module calls of promotion (its R1): `promote`. @typedef {{ readonly promote: (pkg: unknown) => PromoteAnswer }} ConsequencesPromotion */
+/** What this module reads of conformance (its R9, R37), which states no kinds of its own yet: each answer read by this
+ *  module's guards. @typedef {{ determinationRead?: (args: { id: Given, viewer: string }) => Given,
+ *    curesOf?: (args: { determination: string, standard: string, viewer: string }) => Given }} ConformanceReads */
+/** What this module reads of people (its R34), which states no kinds of its own yet. @typedef {{ sourceLinkSight: (person: Given) => Given }} PeopleReads */
+/** What this module calls of case-inputs (its R9), which states no kinds of its own yet.
+ *  @typedef {{ carryOutcome: (args: { case: Given, kind: string, text: Given, cites: Cite[], on: Given, by: string | null }) => Given }} CaseInputsReads */
+/** R2: the text of the passage a content id names: a string, `{text}`, or null for one held in a form not read.
+ *  @typedef {(contentId: string) => Given} PassageTextReader */
+/** R19: the reader of the group's own acts `actions` registers: the ids that are its acts. @typedef {(args: { ids: string[], viewer: string }) => Given} OwnActReader */
+/** R19: the one registration of the own-act reader. @typedef {{ module: Given, fn: OwnActReader }} OwnActRegistration */
+/** The host this module is reached on (K171 (17)): a Durable Object state, as this module and every module it makes on
+ *  it read it. @typedef {RecordContext & StoreContext & ContentHost & InquiryHost & LegEarningHost & MoneyHost & CalcHost
+ *    & EntitiesHost & BasisVersionsHost & { storage: ConsequencesStorage }} ConsequencesHost */
+/** The modules this one reaches lazily, each given or made on the host on first use (`Consequences`' getters).
+ *  @typedef {{ host: ConsequencesHost | null, conformance: ConformanceReads | null, content: Content | null,
+ *    provenance: ProvenanceService | null, inquiry: Inquiry | null, strength: Strength | null, money: Money | null,
+ *    calculations: Calculations | null, entities: Entities | null, people: PeopleReads | null,
+ *    caseInputs: CaseInputsReads | null, basisVersions: BasisVersions | null,
+ *    passageText: PassageTextReader | null }} HeldDeps */
+/** What `Consequences` takes: the store and layer 2's modules, and each module it reaches, given (a test's own) or
+ *  made on `host` on first use; `now` the clock for the instants it writes.
+ *  @typedef {{ storage: ConsequencesStorage, record: RecordCore, membership: Membership, promotion: ConsequencesPromotion,
+ *    host?: ConsequencesHost | null, conformance?: ConformanceReads | null, content?: Content | null,
+ *    provenance?: ProvenanceService | null, inquiry?: Inquiry | null, strength?: Strength | null, money?: Money | null,
+ *    calculations?: Calculations | null, entities?: Entities | null, people?: PeopleReads | null,
+ *    caseInputs?: CaseInputsReads | null, basisVersions?: BasisVersions | null,
+ *    passageText?: PassageTextReader | null, now?: (() => string) | null }} ConsequencesDeps */
+/** What `consequencesModule` takes beside the host: any of `ConsequencesDeps`, the rest made on the host.
+ *  @typedef {{ storage?: ConsequencesStorage, record?: RecordCore, membership?: Membership,
+ *    promotion?: ConsequencesPromotion, conformance?: ConformanceReads | null, content?: Content | null,
+ *    provenance?: ProvenanceService | null, inquiry?: Inquiry | null, strength?: Strength | null, money?: Money | null,
+ *    calculations?: Calculations | null, entities?: Entities | null, people?: PeopleReads | null,
+ *    caseInputs?: CaseInputsReads | null, basisVersions?: BasisVersions | null,
+ *    passageText?: PassageTextReader | null, now?: (() => string) | null }} ModuleDeps */
+/** R1: a determination as conformance's read answers it, through `#determination`: its project, its outcome for a
+ *  standard, whether it is live and what supersedes it, and a void determination's causes (conformance R33).
+ *  @typedef {{ id: string, project: Given, outcome: (std: Given) => Given, live: boolean, supersededBy: string | null,
+ *    voided: GivenList | null }} DeterminationView */
+/** R2, R15: whether a calculation is held and visible to the asker. @typedef {{ held: boolean, visible: boolean }} CalcSight */
+/** What one op of this module answers (K3): its act's answer, or a promise of it. @typedef {Given | PromiseLike<Given>} OpAnswer */
+/** K3: this module's ops, as entries of the plane's one route map, each answering its act.
+ *  @typedef {{ consequencerecord: () => OpAnswer, consequencerevise: () => OpAnswer, consequence: () => OpAnswer,
+ *    consequencesof: () => OpAnswer, addressedrecord: () => OpAnswer, addressed: () => OpAnswer,
+ *    successrecord: () => OpAnswer, successrevise: () => OpAnswer, successread: () => OpAnswer,
+ *    successrecords: () => OpAnswer, outcomecarry: () => OpAnswer }} ConsequencesOpMap */
+/** R26: the ops this module declares. @typedef {Readonly<{ consequencerecord: DeclaredOp, consequencerevise: DeclaredOp,
+ *    addressedrecord: DeclaredOp, successrecord: DeclaredOp }>} DeclaredOps */
+/** R26: one declared op: its classes, weight, description and the fields its arm reads.
+ *  @typedef {{ classes: string[], machineClasses?: string[], mutating: boolean, weight: string, description: string,
+ *    fields: { accepts: string[], requires: string[] } }} DeclaredOp */
+
+/** Terms: who or what is affected (R10: a person only as a document names them). @type {readonly AffectedKind[]} */
 export const AFFECTED_KINDS = Object.freeze(["class", "fund", "program", "service", "body", "person", "other"]);
-/** R2: what an operand is: a figure in a cited passage, a money fact, or a calculation's output. */
+/** R2: what an operand is: a figure in a cited passage, a money fact, or a calculation's output. @type {readonly OperandKind[]} */
 export const OPERAND_KINDS = Object.freeze(["content", "money", "calculation"]);
-/** Terms: what a measure counts. */
+/** Terms: what a measure counts. @type {readonly string[]} */
 export const UNITS = Object.freeze(["money", "benefits", "services", "time", "count"]);
-/** Terms: the three states of a part, never composed (R11). */
+/** Terms: the three states of a part, never composed (R11). @type {readonly string[]} */
 export const PART_STATES = Object.freeze(["computed", "assessed", "undetermined"]);
-/** R9: what a member records of a part. */
+/** R9: what a member records of a part. @type {readonly string[]} */
 export const ADDRESSED_STATES = Object.freeze(["addressed", "not_addressed"]);
-/** R4: why a part is undetermined (the requirement's three, and a computation the arithmetic cannot carry out). */
+/** R4: why a part is undetermined (the requirement's three, and a computation the arithmetic cannot carry out), by
+ *  reason code. @type {Readonly<Record<string, string>>} */
 export const UNDETERMINED_WHY = Object.freeze({
   not_in_record: word("consequences.not_in_record"),
   form_not_read: word("consequences.form_not_read"),
@@ -110,50 +334,69 @@ export const UNDETERMINED_WHY = Object.freeze({
 });
 /* R4: why a computation with no measure stated is undetermined (it names no operand, so R15 keeps it). */
 const NO_UNIT = word("consequences.no_unit");
-/** R3: the longest rationale an assessment carries. */
+/** R3: the longest rationale an assessment carries. @type {number} */
 export const RATIONALE_MAX = 2000;
-/** R6: the longest reason a revision of a part carries (conformance R7's bound). */
+/** R6: the longest reason a revision of a part carries (conformance R7's bound). @type {number} */
 export const REASON_MAX = 500;
-/** R9 (T45; v0.2 rule 17): the plain words an `addressed` statement may carry, at most `ADDRESSED_WORDS_MAX` distinct. */
+/** R9 (T45; v0.2 rule 17): the plain words an `addressed` statement may carry, at most `ADDRESSED_WORDS_MAX` distinct.
+ *  @type {readonly string[]} */
 export const ADDRESSED_WORDS = Object.freeze(["remedied", "mitigated", "compensated", "acknowledged", "cannot_be_undone"]);
+/** R9 (T45): how many distinct plain words an `addressed` statement may carry. @type {number} */
 export const ADDRESSED_WORDS_MAX = 5;
-/** R9 (T45): the keys that would state redress as a figure, refused wherever they appear in a statement. */
+/** R9 (T45): the keys that would state redress as a figure, refused wherever they appear in a statement.
+ *  @type {readonly string[]} */
 export const REDRESS_FIGURE_KEYS = Object.freeze(["percent", "percentage", "share", "ratio", "score"]);
-/** R9, R17, R19, R21 (T45): the longest reason or statement a member writes here. */
+/** R9, R17, R19, R21 (T45): the longest reason or statement a member writes here. @type {number} */
 export const STATEMENT_MAX = 2000;
-/** R17 (T45): a success record's caps. */
+/** R17 (T45): a success record's caps. @type {Readonly<{ evidence: number, figures: number, sequence: number }>} */
 export const SUCCESS_LIMITS = Object.freeze({ evidence: 50, figures: 20, sequence: 1000 });
-/** R20 (T45): the longest page of success records. */
+/** R20 (T45): the longest page of success records. @type {number} */
 export const SUCCESS_PAGE_MAX = 200;
-/** R22 (T45): what an outcome carried into a case's next edition is (case-inputs R9's kinds, `case-grammar`'s `OUTCOME_KINDS`). */
+/** R22 (T45): what an outcome carried into a case's next edition is (case-inputs R9's kinds, `case-grammar`'s `OUTCOME_KINDS`).
+ *  @type {Readonly<{ success: "success", addressed: "harm_addressed", cure: "cure" }>} */
 export const CARRY_KINDS = Object.freeze({ success: "success", addressed: "harm_addressed", cure: "cure" });
 /** R19 (T45), R25 (T46): the keys of the sentences a success record's read answers beside its sequence and its absent
- *  cause; their words are `words.json`'s, read by key (`CONSEQUENCES_WORDS`). */
+ *  cause; their words are `words.json`'s, read by key (`CONSEQUENCES_WORDS`). @type {string} */
 export const SEQUENCE_NOT_CAUSE = "consequences.success.sequence_not_cause";
+/** R19 (T45), R25 (T46): the key of the sentence answered for an absent cause. @type {string} */
 export const CAUSE_NOT_STATED = "consequences.success.cause_not_stated";
 
 /* A causation inquiry has concluded when its state is one of these (inquiry R1: `published` is read, never entered). */
+/** @type {ReadonlySet<string | null | undefined>} */
 const CONCLUDED = new Set(["concluded", "published"]);
+/** The identity an internal caller (no viewer) reads as. @type {string} */
 const INTERNAL = `${MACHINE_CLASS_PREFIX}admin`;
 
+/** @param {unknown} v @returns {string | null} the trimmed string, or null for any other value or a blank one */
 const str = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
+/** @param {unknown} v @returns {v is GivenRecord} */
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {Given} v @returns {string} */
 const q = (v) => JSON.stringify(v ?? null);
+/** @param {Given} v @returns {string | null} */
 const json = (v) => (v == null ? null : JSON.stringify(v));
-const parse = (s) => { if (s == null) return null; try { return JSON.parse(s); } catch { return null; } };
+/** Own channel (R2): a JSON column of this module's own rows, decoded. @param {string | null | undefined} s @returns {Given} */
+const parse = (s) => { if (s == null) return null; try { return /** @type {Given} */ (JSON.parse(s)); } catch { return null; } };
+/** @param {unknown} who @returns {boolean} */
 const machine = (who) => !str(who) || isMachineIdentity(str(who));
+/** @param {string} iso @returns {string} */
 const second = (iso) => String(iso).replace(/\.\d+Z$/, "Z");
+/** @param {unknown} t @returns {string} */
 const fold = (t) => String(t).normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
+/** @param {number} n @returns {string} */
 const rand = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const HEX64 = /^[0-9a-f]{64}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/;
 
-/* R10: an entity's live aliases, as entities' read answers them (`{alias, withdrawn}`). */
+/** R10: an entity's live aliases, as entities' read answers them (`{alias, withdrawn}`).
+ *  @param {EntityView} ent @returns {unknown[]} */
 const aliasesOf = (ent) => (Array.isArray(ent.aliases) ? ent.aliases : [])
   .filter((a) => isObj(a) ? !a.withdrawn : typeof a === "string").map((a) => (isObj(a) ? a.alias : a));
 
-/* DEC-49: every refusal carries its code, its C-114 row and the member's translation (`./checks.mjs`). */
+/** DEC-49: every refusal carries its code, its C-114 row and the member's translation (`./checks.mjs`).
+ *  @param {ConsequencesCode} code @param {string} detail @param {RefusalExtra} [extra] @returns {Refusal} */
 function refuse(code, detail, extra = {}) {
+  /** @type {CheckRow | undefined} */
   const row = CONSEQUENCES_CHECKS[code];
   return { ok: false, reason: code, code, ...(row ? { check: row.check, translation: row.translation } : {}), detail,
            ...extra };
@@ -163,39 +406,45 @@ function refuse(code, detail, extra = {}) {
    and its row's `where` names that helper. `wrote` adds the sentence an act that writes ends its refusal with. */
 const NOTHING = " Nothing was written.";
 
-/** R6, R9, R13: no part answers to the id, or the reader may not see it: one answer. */
+/** R6, R9, R13: no part answers to the id, or the reader may not see it: one answer.
+ *  @param {Given} id @param {boolean} [wrote] @returns {Refusal} */
 function noSuchPart(id, wrote = false) {
   return refuse("NO_SUCH_PART", localize("consequences.index.no_consequence_part_answers_to", "no consequence part answers to that id here; one you may not see is answered exactly as one that does not exist.{v1}", { v1: String(wrote ? NOTHING : "") }), { id: id ?? null });
 }
 
-/** R6, R9: the part has a successor, which carries the record forward. */
+/** R6, R9: the part has a successor, which carries the record forward.
+ *  @param {string} id @param {string} next @returns {Refusal} */
 function alreadySuperseded(id, next) {
   return refuse("ALREADY_SUPERSEDED", localize("consequences.index.id_has_been_revised_by", "{id} has been revised by {next}; act on that one.{NOTHING}", { id: String(id), next: String(next), NOTHING: String(NOTHING) }),
                 { id, superseded_by: next });
 }
 
-/** R6: a revision's reason: null when it is stated and within `REASON_MAX` (an addressed record's is R9's own, T45). */
+/** R6: a revision's reason: null when it is stated and within `REASON_MAX` (an addressed record's is R9's own, T45).
+ *  @param {Given} reason @returns {Refusal | null} */
 function reasonRefusal(reason) {
   if (!str(reason)) return refuse("NO_REASON", localize("consequences.index.the_record_says_why", "the record says why.{NOTHING}", { NOTHING: String(NOTHING) }));
-  if (reason.trim().length > REASON_MAX)
+  if (/** @type {string} */ (reason).trim().length > REASON_MAX)
     return refuse("BAD_REASON", localize("consequences.index.a_reason_is_at_most", "a reason is at most {REASON_MAX} characters.{NOTHING}", { REASON_MAX: String(REASON_MAX), NOTHING: String(NOTHING) }));
   return null;
 }
 
-/** R2, R3: a basis this module cannot read as a computation, or an assessment's rests-on that is not a list. */
+/** R2, R3: a basis this module cannot read as a computation, or an assessment's rests-on that is not a list.
+ *  @param {string} why @param {RefusalExtra} [extra] @returns {Refusal} */
 function basisUnreadable(why, extra = {}) {
   return refuse("BASIS_UNREADABLE", `${why}.${NOTHING}`, extra);
 }
 
 /** R2: a refusal R2 answers by its owner's code (calc-grammar's `UNIT_MISMATCH`; money's summation codes): the code
  *  and the owner's words stand, with this act's ending; no row of this module's is attached (DEC-49: the code is
- *  theirs). */
+ *  theirs).
+ *  @param {string} code @param {unknown} why the owner's words @param {RefusalExtra} [extra] @returns {Refusal} */
 function foreignRefusal(code, why, extra = {}) {
   return { ok: false, reason: code, code, detail: `${String(why ?? "").replace(/\.?\s*$/, "")}.${NOTHING}`, ...extra };
 }
 
 /** R9 (T45): the first key, anywhere in a statement, that states redress as a figure (`REDRESS_FIGURE_KEYS`, case
- *  folded); null when none. */
+ *  folded); null when none.
+ *  @param {Given} v @param {number} [depth] @returns {string | null} */
 function redressFigureKey(v, depth = 0) {
   if (depth > 8 || v === null || typeof v !== "object") return null;
   for (const [k, x] of Object.entries(v)) {
@@ -212,20 +461,27 @@ function redressFigureKey(v, depth = 0) {
 
 /** R1, R10: an affected is `{kind, description, role?, person?}`; answers the canonical form or a refusal. Its shape
  *  only: whether a person's entity is a person, and whether the passage names them, is the module's (`#checkPerson`).
- *  A role is an office, `{role, body}`; a `person` belongs to kind `person` alone, `{entity, named_in}` (R10). */
+ *  A role is an office, `{role, body}`; a `person` belongs to kind `person` alone, `{entity, named_in}` (R10).
+ *  @param {Given} a @returns {AffectedChecked} */
 export function checkAffected(a) {
+  /** @type {GivenRecord} */
   const o = isObj(a) ? a : {};
-  const kind = str(o.kind) ? o.kind.trim().toLowerCase() : null;
+  const kind = str(o.kind) ? /** @type {string} */ (o.kind).trim().toLowerCase() : null;
+  /** @param {string} why */
   const unknown = (why) => refuse("AFFECTED_UNKNOWN_KIND", localize("consequences.index.kind_one_of", "{why}: kind one of {kinds}, with a description; an office is {role, body}, and a person {entity, named_in}. Nothing was written.", { why: String(why), kinds: String(AFFECTED_KINDS.join(", ")) }), { kind: kind ?? null });
   if (!isObj(a)) return unknown(localize("consequences.index.an_affected_is_kind", "an affected is {kind, description, role?, person?}"));
-  if (!kind || !AFFECTED_KINDS.includes(kind)) return unknown(localize("consequences.index.is_not_a_kind_of_affected", "{kind} is not a kind of affected", { kind: `"${String(o.kind ?? "")}"` }));
+  if (!kind || !/** @type {readonly string[]} */ (AFFECTED_KINDS).includes(kind)) return unknown(localize("consequences.index.is_not_a_kind_of_affected", "{kind} is not a kind of affected", { kind: `"${String(o.kind ?? "")}"` }));
   if (!str(o.description)) return unknown(localize("consequences.index.an_affected_is_described", "an affected is described"));
   if (o.role != null && (!isObj(o.role) || !str(o.role.role) || !str(o.role.body)))
     return unknown(localize("consequences.index.a_role_is_an_office", "a role is an office, {role, body}: the office and the body it belongs to"));
   if (o.person != null && kind !== "person") return unknown(localize("consequences.index.a_person_is_named_only", 'a person is named only on kind "person", and this is {kind}', { kind: String(kind) }));
-  const role = o.role != null ? { role: o.role.role.trim(), body: o.role.body.trim() } : null;
-  const out = { kind, description: o.description.trim(), ...(role ? { role } : {}) };
+  /* Own channel (case 4): the office and the description, checked above. */
+  const given = /** @type {{ role: Office, description: string }} */ (o);
+  const role = o.role != null ? { role: given.role.role.trim(), body: given.role.body.trim() } : null;
+  /** @type {Affected} */
+  const out = { kind, description: given.description.trim(), ...(role ? { role } : {}) };
   if (kind === "person") {
+    /** @type {GivenRecord} */
     const p = isObj(o.person) ? o.person : {};
     out.person = { entity: str(p.entity), named_in: str(p.named_in) };
   }
@@ -234,13 +490,15 @@ export function checkAffected(a) {
 
 /** R1: a measure is `{unit, currency?, value | range}`, each value an exact decimal read through `calc-grammar`, never
  *  a floating-point number (Terms); answers the canonical form, values as signed decimal strings (value and range both
- *  optional here: which a state needs is R2–R4's), or a refusal. */
+ *  optional here: which a state needs is R2–R4's), or a refusal.
+ *  @param {Given} m @returns {MeasureChecked} */
 export function checkMeasure(m) {
   if (m == null) return { ok: true, measure: null };
-  if (!isObj(m) || !str(m.unit) || !UNITS.includes(m.unit.trim()))
+  if (!isObj(m) || !str(m.unit) || !UNITS.includes(/** @type {string} */ (m.unit).trim()))
     return refuse("MEASURE_UNKNOWN_UNIT", localize("consequences.index.a_measures_unit_is_one", "a measure's unit is one of {UNITS}. Nothing was written.", { UNITS: String(UNITS.join(", ")) }),
                   { unit: isObj(m) ? m.unit ?? null : null });
-  const unit = m.unit.trim();
+  const unit = /** @type {string} */ (m.unit).trim();
+  /** @param {string} why */
   const bad = (why) => refuse("MEASURE_INVALID", localize("consequences.index.why_nothing_was_written", "{why}. Nothing was written.", { why: String(why) }), { unit });
   if (m.currency != null && m.currency !== "") {
     if (unit !== "money") return bad(`a currency belongs to a measure of money, and this one is of ${unit}`);
@@ -249,13 +507,15 @@ export function checkMeasure(m) {
   const hasValue = m.value !== undefined && m.value !== null;
   const hasRange = m.range !== undefined && m.range !== null;
   if (hasValue && hasRange) return bad("a measure carries a value or a range, not both");
-  const out = { unit, ...(str(m.currency) ? { currency: m.currency.trim().toUpperCase() } : {}) };
+  /** @type {Measure} */
+  const out = { unit, ...(str(m.currency) ? { currency: /** @type {string} */ (m.currency).trim().toUpperCase() } : {}) };
   if (hasValue) {
     const v = exactOf(m.value);
     if (v === null) return bad("the value does not read as an exact decimal, such as 1200.50");
     out.value = v;
   }
   if (hasRange) {
+    /** @type {GivenList} */
     const [low0, high0] = Array.isArray(m.range) ? m.range : isObj(m.range) ? [m.range.low, m.range.high] : [];
     const low = exactOf(low0); const high = exactOf(high0);
     if (low === null || high === null) return bad("a range's bounds are two exact decimals, {low, high}");
@@ -266,18 +526,24 @@ export function checkMeasure(m) {
 }
 
 /** A measure as recorded, answered with exact decimal strings: one recorded before T33 held numbers, read now as the
- *  exact decimals of their shortest form (the row is never rewritten, R6, R13). */
+ *  exact decimals of their shortest form (the row is never rewritten, R6, R13).
+ *  @param {StoredMeasure | null | undefined} m @returns {Measure | null} */
 export function measureAsHeld(m) {
   if (!isObj(m)) return m ?? null;
+  /** @param {string | number} x @returns {string} */
   const d = (x) => (typeof x === "number" ? exactOf(x) ?? String(x) : x);
+  /** @type {StoredMeasure} */
   const out = { ...m };
   if (m.value !== undefined && m.value !== null) out.value = d(m.value);
   if (isObj(m.range)) out.range = { low: d(m.range.low), high: d(m.range.high) };
-  return out;
+  /* Own channel: a stored measure with each value now an exact decimal string. */
+  return /** @type {Measure} */ (out);
 }
 
-/** R1: a period is `{from, to}`, two dates (or instants), `from` not after `to`. */
+/** R1: a period is `{from, to}`, two dates (or instants), `from` not after `to`.
+ *  @param {Given} p @returns {PeriodChecked} */
 export function checkPeriod(p) {
+  /** @param {string} why */
   const bad = (why) => refuse("PERIOD_INVALID", localize("consequences.index.why_nothing_was_written_2", "{why}. Nothing was written.", { why: String(why) }));
   if (!isObj(p)) return bad("a period is {from, to}: the dates the consequence ran between");
   const from = str(p.from); const to = str(p.to);
@@ -287,7 +553,8 @@ export function checkPeriod(p) {
   return { ok: true, period: { from, to } };
 }
 
-/** R5 (N257): a measure of zero, value 0 or range [0, 0], states that the part did no harm. */
+/** R5 (N257): a measure of zero, value 0 or range [0, 0], states that the part did no harm.
+ *  @param {StoredMeasure | null | undefined} m @returns {boolean} */
 export function isZeroMeasure(m) {
   const h = measureAsHeld(m);
   if (!isObj(h)) return false;
@@ -295,9 +562,10 @@ export function isZeroMeasure(m) {
   return isObj(h.range) && isZero(h.range.low) && isZero(h.range.high);
 }
 
-/* R5 (N257, K283): a zero measure answers causation `not_applicable`: there is no harm whose following from the act
+/** R5 (N257, K283): a zero measure answers causation `not_applicable`: there is no harm whose following from the act
    needs a finding, and R9 does not count it unproven, so a group's judgment of no consequence can be addressed. An
-   inquiry named is kept, and read again when a revision gives the part a measure that is not zero. */
+   inquiry named is kept, and read again when a revision gives the part a measure that is not zero.
+   @param {Given} inquiryId @returns {Causation} */
 function zeroCausation(inquiryId) {
   return { state: "not_applicable", inquiry: str(inquiryId),
            why: word("consequences.why.measure_zero_part") };
@@ -308,47 +576,71 @@ function zeroCausation(inquiryId) {
  * ===================================================================== */
 
 export class Consequences {
+  /** @type {HeldDeps} */
   #deps;
 
+  /** @param {ConsequencesDeps} [deps] the store, layer 2's modules, and each module reached (`ConsequencesDeps`) */
   constructor({ storage, record, membership, promotion, host = null, conformance = null, content = null,
                 provenance = null, inquiry = null, strength = null, money = null, calculations = null, entities = null,
                 people = null, caseInputs = null, basisVersions = null, passageText = null, now = null } = {}) {
+    /** @type {SqlHandle} the store's SQL, this module's own tables */
     this.sql = storage.sql;
+    /** @type {RecordCore} */
     this.record = record;
+    /** @type {Membership} */
     this.membership = membership;
+    /** @type {ConsequencesPromotion} */
     this.promotion = promotion;
     this.#deps = { host, conformance, content, provenance, inquiry, strength, money, calculations, entities, people,
                    caseInputs, basisVersions, passageText };
+    /** @type {() => string} the clock for the instants it writes */
     this.now = typeof now === "function" ? now : () => stampInstant("second");
   }
 
   /* The modules reached lazily: each is created on the same host on first use, unless a test passed its own. */
+  /** @returns {Content} */
   get content() { return this.#deps.content ||= contentOf(this.#deps.host); }
+  /** @returns {ProvenanceService} */
   get provenance() { return this.#deps.provenance ||= provenanceOf(this.#deps.host); }
+  /** @returns {Inquiry} */
   get inquiry() { return this.#deps.inquiry ||= inquiryOf(this.#deps.host); }
+  /** @returns {Strength} */
   get strength() { return this.#deps.strength ||= strengthOf(this.#deps.host); }
+  /** @returns {ConformanceReads | null} null with neither a host nor a `conformance` given (fail closed) */
   get conformance() { return this.#deps.conformance ||= (this.#deps.host ? conformanceOf(this.#deps.host) : null); }
+  /** @returns {Money | null} */
   get money() { return this.#deps.money ||= (this.#deps.host ? moneyOf(this.#deps.host) : null); }
+  /** @returns {Calculations | null} */
   get calculations() { return this.#deps.calculations ||= (this.#deps.host ? calculationsOf(this.#deps.host) : null); }
+  /** @returns {Entities | null} */
   get entities() { return this.#deps.entities ||= (this.#deps.host ? entitiesOf(this.#deps.host) : null); }
+  /** @returns {PeopleReads | null} */
   get people() { return this.#deps.people ||= (this.#deps.host ? peopleOf(this.#deps.host) : null); }
+  /** @returns {BasisVersions | null} */
   get basisVersions() { return this.#deps.basisVersions ||= (this.#deps.host ? basisVersionsOf(this.#deps.host) : null); }
+  /** @returns {CaseInputsReads | null} */
   get caseInputs() { return this.#deps.caseInputs ||= (this.#deps.host ? caseInputsOf(this.#deps.host) : null); }
 
   /* R19 (T45): the one registered reader of the group's own acts (`actions` fills it). */
+  /** @type {OwnActRegistration | null} */
   #ownActReader = null;
 
+  /** Creates this module's tables (`./schema.mjs`). @returns {void} */
   migrate() { migrateConsequences(this.sql); }
 
+  /** @param {string} qs @param {...unknown} a the statement's bindings @returns {Row[]} */
   #rows(qs, ...a) { return [...this.sql.exec(qs, ...a)]; }
+  /** @param {string} qs @param {...unknown} a the statement's bindings @returns {Row | null} */
   #one(qs, ...a) { for (const r of this.sql.exec(qs, ...a)) return r; return null; }
+  /** @returns {string} */
   #when() { const w = this.now(); return second(typeof w === "string" && w ? w : stampInstant("second")); }
 
   /* R2: the text of the passage an operand names, or null when it is held in a form this module does not read. */
+  /** @param {string} contentId @returns {string | null} */
   #passageText(contentId) {
     try {
       const fn = this.#deps.passageText || (typeof this.content.passageText === "function"
-        ? (id) => this.content.passageText(id) : null);
+        ? /** @param {string} id */ (id) => this.content.passageText(id) : null);
       const t = fn ? fn(contentId) : null;
       return typeof t === "string" ? t : isObj(t) && typeof t.text === "string" ? t.text : null;
     } catch { return null; }
@@ -356,6 +648,7 @@ export class Consequences {
 
   /* R13 (K171 (10)): whether the viewer sees a project's contents: sight first, FULL only. An internal caller (no
      viewer) is not asked; a part outside any project is seen as its determination is. */
+  /** @param {Given} project @param {Viewer} viewer @returns {boolean} */
   #seesProject(project, viewer) {
     if (viewer === null || viewer === undefined || !project) return true;
     return this.membership.sight(project, viewer) === "full";
@@ -365,20 +658,23 @@ export class Consequences {
      supersededBy}`; null when
      absent, invisible, or conformance is not here to answer (fail closed). Read through one adapter so the spelling of
      conformance's answer lives in one place. */
+  /** @param {Given} id @param {Viewer} viewer @returns {DeterminationView | null} */
   #determination(id, viewer) {
     const c = this.conformance;
     if (!str(id) || !c || typeof c.determinationRead !== "function") return null;
+    /** @type {Given} */
     let d;
     try { d = c.determinationRead({ id, viewer: viewer ?? INTERNAL }); } catch { return null; }
     if (!isObj(d) || d.ok === false) return null;
     const body = isObj(d.determination) ? { ...d, ...d.determination } : d;
     const outcomes = body.outcomes ?? body.outcome_per_standard ?? body.standards ?? null;
+    /** @param {Given} std @returns {Given} */
     const outcome = (std) => {
       if (Array.isArray(outcomes)) {
         const o = outcomes.find((x) => isObj(x) && (x.standard === std || x.id === std || (isObj(x.standard) && x.standard.id === std)));
         return o ? o.outcome ?? null : null;
       }
-      if (isObj(outcomes)) { const v = outcomes[std]; return isObj(v) ? v.outcome ?? null : v ?? null; }
+      if (isObj(outcomes)) { const v = outcomes[/** @type {string} */ (std)]; return isObj(v) ? v.outcome ?? null : v ?? null; }
       return null;
     };
     const sup = body.superseded_by ?? body.supersededBy ?? body.links?.superseded_by ?? null;
@@ -386,67 +682,79 @@ export class Consequences {
     const supersededBy = (Array.isArray(sup) ? sup[0] : isObj(sup) ? sup.id : sup) ?? null;
     /* conformance R33: a void determination is answered with `void: {causes}`, derived on its every read. */
     const voided = isObj(body.void) ? (Array.isArray(body.void.causes) ? body.void.causes : []) : null;
-    return { id, project: body.project ?? null, outcome, live, supersededBy: str(supersededBy), voided };
+    return { id: /** @type {string} */ (id), project: body.project ?? null, outcome, live, supersededBy: str(supersededBy), voided };
   }
 
   /* A part's row, or null when absent or in a project the viewer may not see (R13: one answer). */
+  /** @param {Given} id @param {Viewer} viewer @returns {PartRow | null} */
   #part(id, viewer) {
     if (!str(id)) return null;
-    const r = this.#one(`SELECT * FROM consequence_parts WHERE bundle_id=?`, id);
+    /* Own channel: a `consequence_parts` row. */
+    const r = /** @type {PartRow | null} */ (this.#one(`SELECT * FROM consequence_parts WHERE bundle_id=?`, id));
     if (!r || !this.#seesProject(r.project, viewer)) return null;
     return r;
   }
 
-  #successor(id) { return this.#one(`SELECT bundle_id FROM consequence_parts WHERE supersedes=?`, id)?.bundle_id ?? null; }
+  /** @param {string} id @returns {string | null} */
+  #successor(id) { return /** @type {{ bundle_id: string } | null} */ (this.#one(`SELECT bundle_id FROM consequence_parts WHERE supersedes=?`, id))?.bundle_id ?? null; }
 
   /* R5: a named inquiry's causation, as it reads now: established when it is an inquiry the reader may see that has
      concluded and is not superseded; unproven otherwise, with why. */
+  /** @param {Given} inquiryId @param {Viewer} viewer @param {Given} [project] @returns {Causation} */
   #causationNow(inquiryId, viewer, project = null) {
     if (!str(inquiryId))
       return { state: "unproven", inquiry: null,
                why: localize("consequences.index.no_inquiry_is_named_whose", "no inquiry is named whose finding is that the harm follows from the act; sequence alone does not establish it (DEC-14), so the causation is unproven until one concludes") };
     const who = viewer ?? INTERNAL;
-    const info = this.record.bundleInfo(inquiryId);
-    if (!info || !this.membership.inSight(inquiryId, who) || normalizeType(info.type) !== "inquiry")
-      return { state: "unproven", inquiry: inquiryId,
+    /* Own channel (case 4): the inquiry the caller names, a string by the check above. */
+    const named = /** @type {string} */ (inquiryId);
+    const info = this.record.bundleInfo(named);
+    if (!info || !this.membership.inSight(named, who) || normalizeType(info.type) !== "inquiry")
+      return { state: "unproven", inquiry: named,
                why: word("consequences.why.inquiry_named_record") };
-    const head = this.record.head(inquiryId);
+    const head = this.record.head(named);
     const st = head ? head.currentState : null;
-    const sup = this.#supersededBy(inquiryId);
+    const sup = this.#supersededBy(named);
     if (sup.length)
-      return { state: "unproven", inquiry: inquiryId,
+      return { state: "unproven", inquiry: named,
                why: word("consequences.why.inquiry_named_superseded") };
-    if (!this.#concluded(inquiryId, st, project, who))
-      return { state: "unproven", inquiry: inquiryId,
+    if (!this.#concluded(named, st, project, who))
+      return { state: "unproven", inquiry: named,
                why: word("consequences.why.inquiry_named_concluded", { state: String(st ?? word("consequences.why.state")) }) };
-    return { state: "established", inquiry: inquiryId,
+    return { state: "established", inquiry: named,
              why: word("consequences.why.inquiry_named_concluded_finding") };
   }
 
   /* R27: an inquiry is concluded when its own state says so, or when `project` has concluded it (basis-versions R18, R22),
      which leaves the question's state as it was; a project's withdrawal ends it, and a conclusion in another project is none. */
+  /** @param {string} inquiryId @param {string | null | undefined} state @param {Given} project @param {string} viewer @returns {boolean} */
   #concluded(inquiryId, state, project, viewer) {
     if (CONCLUDED.has(state)) return true;
     if (!str(project)) return false;
     try { return !!this.basisVersions?.conclusionOf(project, inquiryId, viewer); } catch { return false; }
   }
 
+  /** @param {string} id @returns {Given[]} */
   #supersededBy(id) {
     try { const s = this.inquiry.supersededBy(id); return Array.isArray(s) ? s : s ? [s] : []; } catch { return []; }
   }
 
   /* R9, R3: an evidence or rests-on id resolves to a content row, or a finding (an inquiry), the author may see. */
+  /** @param {Given} id @param {Viewer} who @returns {boolean} */
   #resolvesEvidence(id, who) {
     if (!str(id)) return false;
-    if (HEX64.test(id)) {
+    /* Own channel (case 4): the id the caller cites, a string by the check above. */
+    const ref = /** @type {string} */ (id);
+    if (HEX64.test(ref)) {
       const row = this.content.contentRow(id);
       return !!row && this.membership.inSight(row.bundle_id, who);
     }
-    const info = this.record.bundleInfo(id);
+    const info = this.record.bundleInfo(ref);
     return !!info && normalizeType(info.type) === "inquiry" && this.membership.inSight(id, who);
   }
 
   /* R3, R9: null when every id resolves (`#resolvesEvidence`); else the refusal naming the ids that do not. */
+  /** @param {GivenList} ids @param {Viewer} who @param {string} what @returns {Refusal | null} */
   #evidenceRefusal(ids, who, what) {
     const unknown = ids.filter((x) => !this.#resolvesEvidence(x, who));
     if (!unknown.length) return null;
@@ -457,7 +765,9 @@ export class Consequences {
   /* R10: a person named as affected is a registered `person` entity (AFFECTED_NOT_A_PERSON, an absent one alike), and
      `named_in` is content of a held capture the author may see whose passage names them: its text holds the entity's
      label or a live alias, white space and case folded (AFFECTED_PERSON_NOT_NAMED). Null when both hold. */
+  /** @param {AffectedPerson} person @param {string} who @returns {Refusal | null} */
   #checkPerson(person, who) {
+    /** @type {ReadEntityAnswer | null} */
     let e = null;
     try { e = person.entity ? this.entities.readEntity({ entityId: person.entity, viewer: who }) : null; } catch { e = null; }
     const ent = e && e.ok !== false && e.found !== false ? e.entity : null;
@@ -465,6 +775,7 @@ export class Consequences {
       return refuse("AFFECTED_NOT_A_PERSON", localize("consequences.index.v1_a_harmed_person_is", "{v1}: a harmed person is a registered person entity.{NOTHING}", { v1: String(person.entity ? localize("consequences.index.entity_is_not_a_person", "{entity} is not a person this record holds", { entity: String(person.entity) })
         : localize("consequences.index.an_affected_person_names", "an affected person names the person entity")), NOTHING: String(NOTHING) }),
         { entity: person.entity ?? null });
+    /** @param {string} why */
     const notNamed = (why) => refuse("AFFECTED_PERSON_NOT_NAMED", localize("consequences.index.why_a_person_is_recorded", "{why}: a person is recorded as affected only as a document in the record names them.{NOTHING}", { why: String(why), NOTHING: String(NOTHING) }), { entity: person.entity, named_in: person.named_in ?? null });
     if (!person.named_in) return notNamed("no passage naming the person is given (named_in)");
     const row = HEX64.test(person.named_in) ? this.content.contentRow(person.named_in) : null;
@@ -483,6 +794,7 @@ export class Consequences {
      link's sight: null when no link is held, so the capture's sight alone decides; else the members every held link
      admits. A person withheld for a link is answered exactly as for a capture the viewer may not see (R16). Without
      people here to answer, whether a link is held is not known, and the person is withheld (fail closed). */
+  /** @param {Given} person @param {Viewer} viewer @returns {boolean} */
   #seesPerson(person, viewer) {
     if (viewer === null || viewer === undefined) return true;
     if (!isObj(person) || !person.entity) return false;
@@ -497,6 +809,7 @@ export class Consequences {
   }
 
   /* R15: whether the viewer may see a money fact (money's own sight, its R21: an unseen fact reads as absent). */
+  /** @param {string} id @param {string} who @returns {boolean} */
   #seesFact(id, who) {
     try {
       const f = this.money ? this.money.readFact({ factId: id, viewer: who }) : null;
@@ -507,11 +820,13 @@ export class Consequences {
   /* R2, R15 (N576): whether a calculation is held and visible to `who`, through calculations' synchronous
      `calcStatusOf` (its R31; R10: one with an input the viewer may not see is withheld whole). One not visible is
      answered exactly as one not held. An internal caller is not asked. */
+  /** @param {string} id @param {string} who @returns {boolean} */
   #seesCalculation(id, who) {
     if (who === INTERNAL) return true;
     return this.#calcStatus(id, who).visible;
   }
 
+  /** @param {string} id @param {string} who @returns {CalcSight} */
   #calcStatus(id, who) {
     try {
       const s = this.calculations ? this.calculations.calcStatusOf({ calcId: id, viewer: who }) : null;
@@ -521,6 +836,7 @@ export class Consequences {
 
   /* R1, R9: a member acting on a part has joined the determination's project (K171 (11): membership's refusal,
      translated); null when the author has, or the part is in no project. */
+  /** @param {Given} project @param {Author} author @param {string} act @returns {Refusal | null} */
   #participantRefusal(project, author, act) {
     if (!project) return null;
     const denied = this.membership.projectAuthority(project, str(author), "joined", act);
@@ -1445,35 +1761,42 @@ export class Consequences {
  * ===================================================================== */
 
 /* What R2's grade sentences call each kind of operand and its grade. */
+/** @type {Readonly<Record<OperandKind, string>>} */
 const NAMED = Object.freeze({ content: "content", money: "money fact", calculation: "calculation" });
+/** @type {Readonly<Record<OperandKind, string>>} */
 const GRADE_OF = Object.freeze({ content: "capture grade", money: "reading grade", calculation: "capture axis" });
 
-/* R2: an operand as given, `{content, figure}`, `{money}` or `{calculation, key}`, to `{kind, ref, figure?, key?}`;
-   null when it is none of them. */
+/** R2: an operand as given, `{content, figure}`, `{money}` or `{calculation, key}`, to `{kind, ref, figure?, key?}`;
+   null when it is none of them.
+   @param {Given} raw @returns {Operand | null} */
 function operandOf(raw) {
   if (!isObj(raw)) return null;
   const kinds = OPERAND_KINDS.filter((k) => raw[k] !== undefined);
-  if (kinds.length !== 1 || !str(raw[kinds[0]])) return null;
-  const kind = kinds[0];
-  const ref = raw[kind].trim();
+  if (kinds.length !== 1 || !str(raw[/** @type {OperandKind} */ (kinds[0])])) return null;
+  /* Own channel (case 4): the one kind named, and its id a string, by the check above. */
+  const kind = /** @type {OperandKind} */ (kinds[0]);
+  const ref = /** @type {string} */ (raw[kind]).trim();
   if (kind === "content")
     return { kind, ref, figure: typeof raw.figure === "string" ? raw.figure : raw.figure == null ? null : String(raw.figure) };
-  if (kind === "calculation") return str(raw.key) ? { kind, ref, key: raw.key.trim() } : null;
+  if (kind === "calculation") return str(raw.key) ? { kind, ref, key: /** @type {string} */ (raw.key).trim() } : null;
   return { kind, ref };
 }
 
-/* R2, R6: an operand as it was given, from a stored row (`consequence_operands`) or a read one, so a revision carries
-   it and the part's document states it. A row before T33 is a content operand. */
+/** R2, R6: an operand as it was given, from a stored row (`consequence_operands`) or a read one, so a revision carries
+   it and the part's document states it. A row before T33 is a content operand.
+   @param {OperandHeld} o @returns {OperandGiven} */
 function operandAsGiven(o) {
   const kind = o.kind || "content";
-  const ref = o.ref ?? o.content_id;
+  /* Own channel: a read operand holds `ref`, a stored row `content_id`. */
+  const ref = /** @type {string} */ (o.ref ?? o.content_id);
   if (kind === "content") return { content: ref, figure: o.figure ?? null };
-  if (kind === "calculation") return { calculation: ref, key: o.key ?? o.result_key };
+  if (kind === "calculation") return { calculation: ref, key: /** @type {string} */ (o.key ?? o.result_key) };
   return { money: ref };
 }
 
-/* R2: a money fact's amount as held (money R8: unsigned, with its sign; a range's bounds unsigned) as a calc-grammar
-   figure in its currency; null when it holds none. */
+/** R2: a money fact's amount as held (money R8: unsigned, with its sign; a range's bounds unsigned) as a calc-grammar
+   figure in its currency; null when it holds none.
+   @param {GivenRecord} f the fact as money's `readFact` answers it @returns {Figure | null} */
 function factFigure(f) {
   const cur = str(f.currency) ? { currency: f.currency } : {};
   const neg = f.sign === "-";
@@ -1487,15 +1810,17 @@ function factFigure(f) {
   return { value: f.amount, sign: neg && !isZero(f.amount) ? "-" : "+", precision, ...cur };
 }
 
-/* R2: a calculation's result named by its key (a step of its results, or `output`) as a calc-grammar figure: a figure,
-   or a ratio's value; null when the key names no figure (a table, a comparison, or an undetermined value). */
+/** R2: a calculation's result named by its key (a step of its results, or `output`) as a calc-grammar figure: a figure,
+   or a ratio's value; null when the key names no figure (a table, a comparison, or an undetermined value).
+   @param {Given} results calculations' `read`'s results @param {string | undefined} key @returns {Figure | null} */
 function resultFigure(results, key) {
   if (!isObj(results) || !str(key)) return null;
   const steps = isObj(results.steps) ? results.steps : {};
-  let x = key === "output" && !(key in steps) ? results.output : steps[key];
+  let x = key === "output" && !(key in steps) ? results.output : steps[/** @type {string} */ (key)];
   for (let i = 0; i < 3 && isObj(x) && !isFigure(x); i++) x = x.value;
   return isFigure(x) ? x : null;
 }
+/** @param {Given} x @returns {boolean} */
 const isFigure = (x) => isObj(x) && typeof x.precision === "string" && (typeof x.value === "string" || typeof x.low === "string");
 
 /* ===================================================================== *
@@ -1503,14 +1828,18 @@ const isFigure = (x) => isObj(x) && typeof x.precision === "string" && (typeof x
  * ===================================================================== */
 
 /* R17, R24: a success record's id prefix (record-grammar R59: sequential) and its object type. */
+/** @type {string} */
 const SUCCESS_PREFIX = "SUC";
+/** @type {string} */
 const SUCCESS_TYPE = "success_record";
 
 /* R24: a success record's object: its title, the member's statement cut to a line. */
+/** @param {SuccessFields} r @returns {string} */
 const successTitle = (r) => `success: ${String(r.statement)}`.replace(/\s+/g, " ").slice(0, 110);
 
-/* R24: a success record's document, a `success_record` record object in its one state, `recorded`, holding the fields
-   its row holds (R17) as recorded; its project in the front matter, so membership R43 fences it as the reads are. */
+/** R24: a success record's document, a `success_record` record object in its one state, `recorded`, holding the fields
+   its row holds (R17) as recorded; its project in the front matter, so membership R43 fences it as the reads are.
+   @param {SuccessFields} r @returns {string} */
 function successDoc(r) {
   const body = { project: r.project, matter: parse(r.matter), statement: r.statement, changed_on: r.changed_on,
     evidence: parse(r.evidence) || [], figures: parse(r.figures) || [], sequence: r.sequence ?? null, cause: parse(r.cause),
@@ -1526,24 +1855,28 @@ function successDoc(r) {
     `Changes: success record recorded${r.supersedes ? `, superseding ${r.supersedes}` : ""}.`, ""].join("\n");
 }
 
-/** R20, R22: no success record answers to the id, or the reader may not see it: one answer. */
+/** R20, R22: no success record answers to the id, or the reader may not see it: one answer.
+ *  @param {Given} id @param {boolean} [wrote] @param {string | null} [why] @returns {Refusal} */
 function noSuchSuccessRecord(id, wrote = false, why = null) {
   return refuse("NO_SUCH_SUCCESS_RECORD", localize("consequences.index.v1_no_success_record_answers", "{v1}no success record answers to that id here; one you may not see is answered exactly as one that does not exist.{v2}", { v1: String(why ? `${why}; ` : ""), v2: String(wrote ? NOTHING : "") }), { id: str(id) });
 }
 
-/** R21, R22: the success record has a successor, which carries the record forward. */
+/** R21, R22: the success record has a successor, which carries the record forward.
+ *  @param {string} id @param {string} next @returns {Refusal} */
 function successSuperseded(id, next) {
   return refuse("SUCCESS_SUPERSEDED", localize("consequences.index.id_has_been_revised_by_2", "{id} has been revised by {next}; act on that one.{NOTHING}", { id: String(id), next: String(next), NOTHING: String(NOTHING) }),
                 { id, superseded_by: next });
 }
 
-/** R22: no standing cure is linked for that determination and standard (the job's reading, J1). */
+/** R22: no standing cure is linked for that determination and standard (the job's reading, J1).
+ *  @param {GivenRecord} k the cure as given, `{determination, standard}` @returns {Refusal} */
 function noCure(k) {
   return refuse("CARRY_NO_CURE", localize("consequences.index.no_standing_cure_is_linked", "no standing cure is linked to {v1} for {v2}.{NOTHING}", { v1: String(str(k.determination) ?? "that determination"), v2: String(str(k.standard) ?? "that standard"), NOTHING: String(NOTHING) }), { determination: str(k.determination), standard: str(k.standard) });
 }
 
-/* R22: the standing link `curesOf` answers for one standard (its R37 answer, K2850: `{standards: [{standard, link,
-   ended}]}`, `link` the standing link `{link, cure, standard, by, at, cure_standing}` or null); null when none stands. */
+/** R22: the standing link `curesOf` answers for one standard (its R37 answer, K2850: `{standards: [{standard, link,
+   ended}]}`, `link` the standing link `{link, cure, standard, by, at, cure_standing}` or null); null when none stands.
+   @param {Given} res @param {string} standard @returns {GivenRecord | null} */
 function standingLink(res, standard) {
   const rows = isObj(res) && Array.isArray(res.standards) ? res.standards : [];
   const row = rows.find((x) => isObj(x) && x.standard === standard);
@@ -1551,12 +1884,15 @@ function standingLink(res, standard) {
 }
 
 /* R22: evidence ids as case-account R5's cites: a passage by its content id, a finding by its id. */
+/** @param {GivenList} ids @returns {Cite[]} */
 const citesOf = (ids) => ids.map((x) => (HEX64.test(String(x)) ? { kind: "passage", ref: String(x) } : { kind: "finding", ref: String(x) }));
 
 /* R22: case-inputs' `by` is the member's own id, the stamp without its `member:` mark. */
-const memberOf = (who) => (str(who) ? str(who).replace(/^member:/, "") : null);
+/** @param {Given} who @returns {string | null} */
+const memberOf = (who) => (str(who) ? /** @type {string} */ (str(who)).replace(/^member:/, "") : null);
 
-/** R17: a real calendar date (`civil-time.isCalendarDate`) or an EDTF band (`civil-time.parseEdtf`). */
+/** R17: a real calendar date (`civil-time.isCalendarDate`) or an EDTF band (`civil-time.parseEdtf`).
+ *  @param {unknown} v @returns {boolean} */
 export function isSuccessDate(v) {
   if (typeof v !== "string" || !v.trim()) return false;
   const t = v.trim();
@@ -1565,16 +1901,18 @@ export function isSuccessDate(v) {
   try { const r = parseEdtf(t); return !!r && !r.refused; } catch { return false; }
 }
 
-/* R20: a matter's canonical form, keys sorted, so `{plan, matter}` matches however it was spelled. */
+/** R20: a matter's canonical form, keys sorted, so `{plan, matter}` matches however it was spelled.
+ *  @param {Given} v @returns {string} */
 function canonical(v) {
   if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
   if (isObj(v)) return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(",")}}`;
   return JSON.stringify(v ?? null);
 }
 
-/* R18: one figure as answered: its label, its computation as given (so a revision recomputes it), the operands shown
+/** R18: one figure as answered: its label, its computation as given (so a revision recomputes it), the operands shown
    with their grades, the value exactly as calc-grammar gives it, the weakest grade named, or undetermined with why;
-   labelled machine work when a machine computed it (R2's label). */
+   labelled machine work when a machine computed it (R2's label).
+   @param {{ readonly label: string }} given @param {FigureComputed} r @param {boolean} byMachine @returns {FigureAnswer} */
 function figureAnswer(given, r, byMachine) {
   const operands = r.operands.map((o) => {
     const exact = o.exact || null;
@@ -1596,7 +1934,8 @@ function figureAnswer(given, r, byMachine) {
            says: word("consequences.says.calc_grammar_exact") };
 }
 
-/* R15 for a figure's grade sentence: renumbered among the operands answered, or the finding with no place or id. */
+/** R15 for a figure's grade sentence: renumbered among the operands answered, or the finding with no place or id.
+ *  @param {GivenRecord} g a stored figure's grade @param {Map<number, number>} place @returns {Given} */
 function figureGradeWhy(g, place) {
   if (typeof g.why !== "string") return g.why;
   const t = renumbered(g.why, place);
@@ -1609,18 +1948,20 @@ function figureGradeWhy(g, place) {
  * R15: THE SENTENCES A PART RECORDED ABOUT ITS OPERANDS, AS ONE VIEWER READS THEM
  * ===================================================================== */
 
-/* A sentence naming operands by their recorded places (`operand 1`, `operand is 1`), each renumbered to its place among
-   the operands answered (`place`); null when it names one withheld. With nothing withheld every place is its own. */
+/** A sentence naming operands by their recorded places (`operand 1`, `operand is 1`), each renumbered to its place among
+   the operands answered (`place`); null when it names one withheld. With nothing withheld every place is its own.
+   @param {Given} text @param {Map<number, number>} place @returns {string | null} */
 function renumbered(text, place) {
   let gone = false;
-  const t = String(text).replace(/\b(operand (?:is )?)(\d+)/g, (m, w, n) => {
+  const t = String(text).replace(/\b(operand (?:is )?)(\d+)/g, /** @param {string} m @param {string} w @param {string} n */ (m, w, n) => {
     if (!place.has(Number(n))) { gone = true; return m; }
     return `${w}${place.get(Number(n))}`;
   });
   return gone ? null : t;
 }
 
-/* R2's grade sentence: renumbered, or, when the operand it names was withheld, the same finding with no place or id. */
+/** R2's grade sentence: renumbered, or, when the operand it names was withheld, the same finding with no place or id.
+ *  @param {PartRow} r @param {Map<number, number>} place @returns {string | null} */
 function gradeWhyFor(r, place) {
   if (r.grade_why == null) return r.grade_why;
   const t = renumbered(r.grade_why, place);
@@ -1630,11 +1971,13 @@ function gradeWhyFor(r, place) {
     : localize("consequences.index.the_weakest_operands_capture_grade", "the weakest operand's capture grade is {grade}; a computation is as strong as its weakest figure (DEC-21)", { grade: String(r.grade) });
 }
 
-/* R4's sentence: `<why the part is undetermined>: <what the computation lacked>`. With an operand withheld, the second
+/** R4's sentence: `<why the part is undetermined>: <what the computation lacked>`. With an operand withheld, the second
    clause stays only when it names an answered operand (renumbered) or no operand at all; one about a withheld
-   operand, or one that counts or orders the operands (the arithmetic's own sentences), goes, and R4's why stands. */
+   operand, or one that counts or orders the operands (the arithmetic's own sentences), goes, and R4's why stands.
+   @param {PartRow} r an undetermined part's row @param {Map<number, number>} place @param {boolean} withheld @returns {string | null} */
 function undeterminedWhyFor(r, place, withheld) {
-  const head = UNDETERMINED_WHY[r.undetermined_code];
+  /* Own channel: an undetermined part's row holds its reason code. */
+  const head = UNDETERMINED_WHY[/** @type {string} */ (r.undetermined_code)];
   const why = r.undetermined_why;
   if (!withheld || !head || typeof why !== "string" || !why.startsWith(`${head}: `)) return why;
   const detail = why.slice(head.length + 2);
@@ -1648,13 +1991,16 @@ function undeterminedWhyFor(r, place, withheld) {
 
 /* R16 (DEC-78): a person the part names never enters its document or title, which are fenced by the project's sight
    alone; the part's own reads answer them, to a viewer R16 admits. */
+/** @type {string} */
 const PERSON_IN_TABLE = localize("consequences.index.a_person_a_document", "a person a document names: answered by this module's reads only to a viewer who may see the passage naming them (R16)");
 
+/** @param {PartDraft} p @returns {string} */
 function titleOf(p) {
   if (p.affected.kind === "person") return word("consequences.text.person_named_record");
   return `${p.affected.kind}: ${p.affected.description}`.replace(/\s+/g, " ").slice(0, 110);
 }
 
+/** @param {string} id @param {PartDraft} p @returns {string} */
 function partDoc(id, p) {
   const { causation, ...rest } = p;
   const body = { ...rest, causation: { state: causation.state, inquiry: causation.inquiry },
@@ -1677,12 +2023,16 @@ function partDoc(id, p) {
  * HOW THE MODULE IS REACHED
  * ===================================================================== */
 
+/** @type {WeakMap<object, Consequences>} */
 const instances = new WeakMap();
 
-/** K171 (17): one instance per host, created on the first call with `deps`. */
+/** K171 (17): one instance per host, created on the first call with `deps`.
+ *  @param {ConsequencesHost} host the Durable Object's `ctx` @param {ModuleDeps | null} [deps] read on the first call
+ *  for that host only @returns {Consequences} the same instance for every caller over one host */
 export function consequencesModule(host, deps) {
   let c = instances.get(host);
   if (!c) {
+    /** @type {ModuleDeps} */
     const d = deps || {};
     const storage = d.storage || host.storage;
     const record = d.record || recordOf(host);
@@ -1698,15 +2048,19 @@ export function consequencesModule(host, deps) {
   return c;
 }
 
-/** Which purge declaration names one of this module's tables (record-core R21: each owner declares its own). */
+/** Which purge declaration names one of this module's tables (record-core R21: each owner declares its own).
+ *  @param {string | TableEntry | null | undefined} t a table's name or declaration @returns {boolean} */
 export function consequencesOwns(t) {
   const name = typeof t === "string" ? t : t && t.name;
   return CONSEQUENCES_TABLES.some((x) => (typeof x === "string" ? x : x.name) === name);
 }
 
 /** The module's ops (K3), as entries of the plane's one route map (`plane/store.mjs`, plane R5). `viewer` and `author` are the control plane's stamps,
- *  read from the query after the body, so a caller's own copy never wins. */
+ *  read from the query after the body, so a caller's own copy never wins.
+ *  @param {Consequences} c @param {URL} url the request's URL, its query the stamps and a read's arguments
+ *  @param {unknown} body the request's body (own channel: read only as a record) @returns {ConsequencesOpMap} */
 export function consequencesOps(c, url, body) {
+  /** @param {string} k */
   const qp = (k) => url.searchParams.get(k);
   const b = isObj(body) ? body : {};
   const stamps = { author: qp("author"), viewer: qp("viewer") };
@@ -1732,6 +2086,7 @@ export function consequencesOps(c, url, body) {
 
 /* R26 (T51; K4168; op-declarations R80, op-grades R49): the ops this module serves that the screens send, declared by their owner beside
    the ops map: each row's class, weight and description are the op's existing rows', its fields are what the arm reads. */
+/** @type {DeclaredOps} */
 export const DECLARED_OPS = Object.freeze({
   consequencerecord: { classes: ["admin","member","probe"], mutating: true, weight: "reasoned", description: localize("consequences.declared.consequencerecord", "determination-directed: a member records one consequence part against one standard's noncompliant outcome, keyed by (determination, standard); writes a CONS- bundle"),
     fields: { accepts: ["determination","standard","affected","measure","period","basis","causation"], requires: ["determination","standard","affected","period"] } },
