@@ -357,7 +357,7 @@ test("R28: the sentences the act answers (its bar's detail, and each refusal's t
   const refusals = [byBob(w, { author: "class:ai" }), byBob(w, { capture: "Z" }), byBob(w, { reason: "" })]
     .map((a) => { const r = w.s.projectBarSet(a); assert.ok("translation" in r); return r.translation; });
   for (const t of [ok.bar.detail, ok.previous.detail, gone.bar.detail, ...refusals]) {
-    assert.ok(typeof t === "string" && t.length > 20, t);
+    assert.ok(typeof t === "string" && t.length > 20, String(t));
     assert.deepEqual(analystHits(t), [], t);
   }
 });
@@ -386,7 +386,7 @@ test("R45: two owners read the bar (none); the first sets B/C, the second, passi
   assert.equal(r.code, "BAR_STALE");
   assert.equal(r.check, "C-107.5");
   assert.equal(r.translation, STRENGTH_BAR_CHECKS.BAR_STALE.translation);
-  assert.ok(typeof r.detail === "string" && r.detail.length > 20, r.detail);
+  assert.ok(typeof r.detail === "string" && r.detail.length > 20, String(r.detail));
   assert.deepEqual(r.previous, w.s.projectBar(w.P), "previous is the bar now held, R14's answer");
   assert.equal(r.previous.capture, "B");
   assert.equal(r.previous.connection, "C");
@@ -440,6 +440,7 @@ test("R45: the earlier refusals come first and are unchanged by expected; a malf
   const w = world();
   assert.equal(w.s.projectBarSet(byAlice(w, { capture: "B", connection: "C" })).ok, true);
   const held = w.snapshot(w.P);
+  /** @type {ProjectBarArgs} */
   const stale = { expected: NONE };
   /** @type {Array<[ProjectBarArgs, string]>} */
   const earlier = [[{ author: "class:ai" }, "MACHINE_CANNOT_DECLARE"], [{ project: "PROJ-2026-9999-zzz" }, "NO_SUCH_PROJECT"],
@@ -478,6 +479,6 @@ test("R45, R28: the stale answer's sentence carries no analyst's word and names 
   assert.ok("translation" in r);
   assert.ok("previous" in r);
   assert.ok(typeof r.previous === "object" && r.previous !== null && "detail" in r.previous);
-  for (const t of [r.detail, r.translation, r.previous.detail]) assert.deepEqual(analystHits(t), [], t);
+  for (const t of [r.detail, r.translation, r.previous.detail]) assert.deepEqual(analystHits(t), [], String(t));
   assert.ok(!JSON.stringify(r).includes("alice"), "the answer does not name the earlier writer");
 });

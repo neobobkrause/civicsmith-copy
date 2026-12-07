@@ -15,6 +15,7 @@ import { retrievalOf } from "../../../src/retrieval/index.mjs";
 import { strengthOf, STRENGTH_AXES, STRENGTH_CACHE_FIELDS } from "../../../src/strength/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 /** @import { GroundedPair } from "../../../src/strength/index.mjs" */
+/** @import { FixtureStorage } from "./fixture.mjs" */
 
 const NOW = "2026-09-28T00:00:00.000Z";
 /** @param {string} ddl @returns {string[]} */
@@ -24,6 +25,7 @@ const statements = (ddl) => ddl.split("\n").filter((l) => !l.trim().startsWith("
 /* A host holding the record, membership and inquiry's own tables, and nothing handed to strength. */
 function bareHost() {
   const st = storage();
+  /** @type {{ readonly storage: FixtureStorage }} */
   const host = { storage: st };
   for (const t of statements(RECORD_SCHEMA)) st.db.exec(t);
   for (const t of statements(PROVENANCE_SCHEMA)) st.db.exec(t);
@@ -178,7 +180,7 @@ test("R33 (K1307): with no acceptedWork given, a ref is read through accepted-wo
   /** @type {unknown[]} */
   const asked = [];
   const reg = acceptedWorkOf(h.host).registerAcceptedWork("case-import", {
-    finding: (a) => { asked.push(a); return { ref: a.ref, group: "g2", case: "C-1", edition: a.edition, finding: "INQ-2026-0500-a",
+    finding: (/** @type {{ readonly ref?: unknown, readonly edition?: unknown }} */ a) => { asked.push(a); return { ref: a.ref, group: "g2", case: "C-1", edition: a.edition, finding: "INQ-2026-0500-a",
                                              pair: { capture: "C", connection: "B" }, acceptance: null }; },
     openFlags: () => ({ flags: [], complete: true }), withdrawals: () => ({ withdrawals: [], cursor: null }) });
   assert.ok(reg && reg.ok !== false, JSON.stringify(reg));
@@ -197,7 +199,7 @@ test("R1, R37 (K1612): with no reader given, the earned registry, the cap and th
   h.bundle("INQ-2026-0001-a", "inquiry");
   h.leg("INQ-2026-0001-a", 0, "STD-2026-0001", "standard", { grade: "B", axis: "capture", source: "capture" });
   const earned = legEarningOf(h.host).earned(null, ["STD-2026-0001"]);
-  assert.equal(earned.earned.capture["STD-2026-0001"].grade ?? null, null, JSON.stringify(earned).slice(0, 300));
+  assert.equal(earned.earned.capture["STD-2026-0001"]?.grade ?? null, null, JSON.stringify(earned).slice(0, 300));
   const p = s.strengthOf("INQ-2026-0001-a");
   assert.ok(p.ok);
   assert.equal(p.capture.state, "undetermined", JSON.stringify(p.capture).slice(0, 300));

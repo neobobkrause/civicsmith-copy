@@ -26,11 +26,10 @@ import { readFactOf, readFactNotFound } from "../money/fixtures.mjs";
  * @typedef {{ exec(q: string, ...args: unknown[]): FixtureRow[] }} FixtureSql
  */
 /**
- * The node:sqlite stand-in for a Durable Object's storage.
- * @typedef {Object} FixtureStorage
- * @property {DatabaseSync} db the database itself
- * @property {FixtureSql} sql
- * @property {<T>(fn: () => T) => T} transactionSync runs `fn` inside a savepoint, rolled back when it throws
+ * The node:sqlite stand-in for a Durable Object's storage: the database itself, its SQL, and `transactionSync`, which
+ * runs `fn` inside a savepoint, rolled back when it throws; no `storage` (it is the storage itself).
+ * @typedef {{ readonly db: DatabaseSync, readonly sql: FixtureSql, readonly transactionSync: <T>(fn: () => T) => T,
+ *   readonly storage?: undefined }} FixtureStorage
  */
 /**
  * A leg of an inquiry's projected basis as the stand-in `inquiry` holds it (inquiry R12, R16); a test may set one with
@@ -46,7 +45,7 @@ import { readFactOf, readFactNotFound } from "../money/fixtures.mjs";
 /** A capture ceiling the stand-in registry holds for a document (leg-earning R1), with what else a test notes on it. @typedef {EarnedEntry & { readonly [member: string]: unknown }} Ceiling */
 /**
  * A calculation's grade facts as the stand-in `calculations` holds them (its R9), seen only by `viewers` when given.
- * @typedef {{ accepted?: boolean, capture?: { readonly grade?: string | null, readonly why?: string },
+ * @typedef {{ accepted?: boolean, capture: { readonly grade?: string | null, readonly why?: string },
  *   inputs?: ReadonlyArray<{ readonly [member: string]: unknown }>, method?: { readonly [member: string]: unknown },
  *   viewers?: string[] }} CalcSpec
  */
@@ -71,7 +70,12 @@ import { readFactOf, readFactNotFound } from "../money/fixtures.mjs";
  */
 /** A line the stand-in `lines` holds (its R10): held at a set of dates, or undetermined at every date. @typedef {{ line_id: string, kind: string, from: string, to: string, at: Set<string> | "undetermined" }} LineSpec */
 /** A person's cluster as the stand-in `people` answers it (its R5). @typedef {{ state: string, members: string[] }} ClusterSpec */
-/** Another group's accepted finding as the stand-in accepted-work holds it (its R1's `finding`), seen only by `viewers` when given. @typedef {{ [member: string]: unknown, viewers?: ReadonlyArray<unknown> }} AcceptedSpec */
+/**
+ * Another group's accepted finding as the stand-in accepted-work holds it (its R1's `finding`), seen only by `viewers`
+ * when given.
+ * @typedef {{ ref: string, import: string, group: unknown, case: unknown, edition: number, finding: unknown,
+ *   manifest_sha: string, result: string, pair: unknown, acceptance: unknown, viewers?: ReadonlyArray<unknown> }} AcceptedSpec
+ */
 /** A step registered with the stand-in promotion (its R39), as `w.promote` runs it. @typedef {{ module: unknown, check?: unknown, project?: ((c: { bundleId: string, promotedType: string, head: null }) => unknown) | null }} RegisteredStep */
 /** A field registered with the stand-in retrieval (its R62). @typedef {{ readonly [member: string]: unknown, module: unknown, field: unknown }} RegisteredField */
 /** `world`'s options. @typedef {{ group?: string | null | undefined, now?: string | undefined }} WorldOptions */
@@ -182,7 +186,8 @@ export function world({ group = "grp-one", now = "2026-09-28T00:00:00.000Z" } = 
         if (ceilings.has(t)) out.capture[t] = { mode: "ceiling", ...ceilings.get(t) };
         const c = connection.get(`${subject}|${t}`);
         if (c) out.connection[t] = { mode: "value", grade: c, why: `${t} resolves to ${subject} at ${c}` };
-        if (testimony.has(t)) out.testimony[t] = { mode: "value", grade: testimony.get(t), why: `${t} is an observation` };
+        const said = testimony.get(t);
+        if (said !== undefined) out.testimony[t] = { mode: "value", grade: said, why: `${t} is an observation` };
       }
       return { subject_entity: subject || null, subject_known: !!subject, earned: out };
     },
@@ -231,8 +236,10 @@ export function world({ group = "grp-one", now = "2026-09-28T00:00:00.000Z" } = 
     },
     events: {
       /** @param {{ eventId: unknown, viewer: string }} args */
-      readEvent: ({ eventId }) => (typeof eventId === "string" && events.has(eventId)
-        ? { ok: true, found: true, event: events.get(eventId) } : { ok: true, found: false }) },
+      readEvent: ({ eventId }) => {
+        const event = typeof eventId === "string" ? events.get(eventId) : undefined;
+        return event ? { ok: true, found: true, event } : { ok: true, found: false };
+      } },
     lines: {
       /** @param {{ entity?: unknown, at?: unknown, kinds?: unknown, viewer?: unknown }} args */
       structureAt: ({ entity, at }) => {
@@ -297,13 +304,15 @@ export function world({ group = "grp-one", now = "2026-09-28T00:00:00.000Z" } = 
       if (aw.mode === "throw") return { unreadable: true };
       const f = accepted.get(`${ref}@${edition}`);
       if (!f) return null;
-      if (viewer != null && Array.isArray(f.viewers) && !f.viewers.includes(viewer)) return null;
+      if (viewer != null && f.viewers !== undefined && !f.viewers.includes(viewer)) return null;
       const { viewers: _v, ...out } = f;
       return out;
     },
   };
   const clock = { now };
-  const s = strengthOf(host, { record, membership, inquiry, versions, promotion, retrieval, acceptedWork, ...upstream,
+  const s = strengthOf(host, { record, membership, inquiry, versions, promotion, retrieval, acceptedWork,
+                               calculations: upstream.calculations, duties: upstream.duties, events: upstream.events,
+                               lines: upstream.lines, people: upstream.people, money: upstream.money,
                                producingGroup: () => group, now: () => clock.now });
 
   const w = {

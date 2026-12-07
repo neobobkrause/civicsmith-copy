@@ -29,8 +29,8 @@ const isOpAnswer = (v) => !!v && typeof v === "object";
 /** @param {unknown} x @param {unknown} y */
 const sameCode = (x, y) => isOpAnswer(x) && isOpAnswer(y) && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
 /* one declared op as the helper reads it: its accepts and requires, copied as the helper's own lists */
-/** @param {{ readonly fields: { readonly accepts: string[], readonly requires: Array<string | string[]> } }} d @returns {OpDeclaration} */
-const declaration = (d) => ({ fields: { accepts: [...d.fields.accepts], requires: [...d.fields.requires] } });
+/** @param {{ readonly fields: { readonly accepts: readonly string[], readonly requires: ReadonlyArray<string | readonly string[]> } }} d @returns {OpDeclaration} */
+const declaration = (d) => ({ fields: { accepts: [...d.fields.accepts], requires: d.fields.requires.map((r) => (typeof r === "string" ? r : [...r])) } });
 /* the project-bar test's world: alice owns P with bob joined; ann an administrator outside it */
 const NOW = "2026-10-13T12:00:00.000Z";
 const EMPTY = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
