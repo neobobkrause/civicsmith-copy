@@ -79,14 +79,12 @@ export { MONITOR_FREQ, INFORMATION_GRAMMAR, checkInformationExtension } from "./
    registered reader) is capture's own, since the later module is never imported (the design part 2, §8). */
 /** @import { RecordCore, SqlHandle, Row, SqlValue, Hid, CountsAnswer, EvidenceBucket, DeclaredTable, TableEntry } from '../record-core/index.mjs' */
 /** @import { ResumableSha256Stream, Sha256Stream } from '../record-grammar/sha256.mjs' */
-/** @import { HostGovernor } from '../host-governor/index.mjs' */
-/** @import { ProvenanceService } from '../provenance/index.mjs' */
-/** @import { Attestation } from '../attestation/index.mjs' */
-/** @import { Credentials } from '../credentials/index.mjs' */
+/** @import { Holds, CaptureGrade as RegisterGrade, Receipt as RegisterReceipt, ReceiptArgs, ReceiptRecorded, Home, HeldCapture } from '../provenance/index.mjs' */
+/** @import { AttestingKey } from '../credentials/index.mjs' */
 /** @import { Membership } from '../membership/index.mjs' */
-/** @import { Acquisition, CaptureEnv, KeepLater, OwedLater, JobEntry, JobAnswer, ReputationScanner, ReputationTool, CaptureStore, AcquireBodyIn, AcquireOpts, AcquireAnswer, Answer as AcquisitionAnswer, UnpackArgs, UnpackAnswer, ArchiveListArgs, ArchiveListAnswer, OpenCapture } from '../acquisition/index.mjs' */
+/** @import { CaptureGovernor, ReceiptSignature, Acquisition, CaptureEnv, KeepLater, OwedLater, JobEntry, JobAnswer, ReputationScanner, ReputationTool, CaptureStore, AcquireBodyIn, AcquireOpts, AcquireAnswer, Answer as AcquisitionAnswer, UnpackArgs, UnpackAnswer, ArchiveListArgs, ArchiveListAnswer, OpenCapture } from '../acquisition/index.mjs' */
 /** The storage this module keeps its tables in: the Durable Object's SQL handle and its synchronous transaction.
- *  @typedef {{sql: SqlHandle, transactionSync: <T>(fn: () => T) => T}} CaptureStorage */
+ *  @typedef {{readonly sql: SqlHandle, readonly transactionSync: <T>(fn: () => T) => T}} CaptureStorage */
 /** What `captureOf` is handed: a Durable Object's state (`{storage}`) or the storage itself. @typedef {{storage: CaptureStorage} | CaptureStorage} CaptureContext */
 /** The evidence bucket binding when it offers R2's own multipart upload (R113), as this module asks it.
  *  @typedef {Object} PartedBucket
@@ -101,14 +99,31 @@ export { MONITOR_FREQ, INFORMATION_GRAMMAR, checkInformationExtension } from "./
 /** The instance's settings this module reads: acquisition's (handed on whole, R73) and the evidence bucket (R113).
  *  @typedef {CaptureEnv & {CAPTURES?: PartedBucket | {[member: string]: unknown} | null | undefined}} CaptureInstanceEnv */
 /** The registrar of the plane's job rows (R109), and the arming of its alarm, as the composition root hands them. @typedef {(e: JobEntry) => JobAnswer | null} Registrar */
-/** What `captureOf` and the constructor read of their options (R58, R73, R90).
+/** What this module asks of provenance's register (its R5, R13, R48, R60, R71), each member but `homeOf` checked before it is called,
+ *  and what it hands on with it: `homeOf` to attestation's seam (when `captureOf` makes attestation's instance) and, with
+ *  `capturesOf`, to acquisition's archive records; each as provenance states it.
+ *  @typedef {Object} CaptureRegister
+ *  @property {(captureSha: unknown) => Home | null} homeOf
+ *  @property {(args?: {sha?: unknown, bundle?: unknown}) => Holds} [registerHolds]
+ *  @property {(captureSha: unknown) => RegisterGrade} [captureGrade]
+ *  @property {(captureShas: unknown) => RegisterGrade[]} [captureGrades]
+ *  @property {(bundleId: unknown) => HeldCapture[]} [capturesOf]
+ *  @property {(args?: {captureSha?: unknown}) => {capture_sha: string | null, rows: RegisterReceipt[], observations: number}} [receiptsOfCapture]
+ *  @property {(args?: ReceiptArgs) => ReceiptRecorded} [recordReceipt] */
+/** What the acquisition act asks of attestation's instance through this module's (`cap.attestation`, its R4): the receipt's signature.
+ *  This module reads none of it.
+ *  @typedef {{signReceipt?: ((q: {captureSha: string, retrievalLocator: string, retrieved: string}) => ReceiptSignature | null | undefined | Promise<ReceiptSignature | null | undefined>) | null | undefined}} CaptureAttestation */
+/** What this module asks of credentials' instance (R69): the attesting keys, none when it answers none. @typedef {{readonly attestingKeys: () => AttestingKey[] | null | undefined}} CaptureCredentials */
+/** What `captureOf` and the constructor read of their options (R58, R73, R90). `record` is handed on whole (to attestation's,
+ *  credentials', membership's and acquisition's instances), so it is record-core's own kind; the governor is only held and handed on to
+ *  the acquisition act (`cap.governor`), so it is the kind that act reads.
  *  @typedef {Object} CaptureOptions
  *  @property {RecordCore | null} [record]
  *  @property {CaptureInstanceEnv | null} [env]
- *  @property {HostGovernor | null} [governor]
- *  @property {ProvenanceService | null} [provenance]
- *  @property {Attestation | null} [attestation]
- *  @property {Credentials | null} [credentials]
+ *  @property {CaptureGovernor | null} [governor]
+ *  @property {CaptureRegister | null} [provenance]
+ *  @property {CaptureAttestation | null} [attestation]
+ *  @property {CaptureCredentials | null} [credentials]
  *  @property {Acquisition | null} [acquisition]
  *  @property {CaptureContext | null} [acquisitionHost]
  *  @property {readonly string[] | null} [ownHosts]
@@ -956,7 +971,7 @@ export class Capture {
     this.core = record ?? null;
     /** @type {CaptureInstanceEnv} */
     this.env = env || {};
-    /** @type {HostGovernor | null} */
+    /** @type {CaptureGovernor | null} */
     this.governor = governor;
     /* R90 (N983): this module's clock, a function answering epoch milliseconds, `Date.now` by default; `captureOf` adopts a
        later caller's (R58). An act that must be judged at the server's instant (`op=sourcereach`) reads it, never a
@@ -968,13 +983,13 @@ export class Capture {
     /* R115: the store's environment as the ops map was handed it, the source of `BIO_NOW_MS` when no clock was handed. */
     /** @type {{readonly [binding: string]: unknown} | null} */
     this.clockEnv = null;
-    /** @type {ProvenanceService | null} */
+    /** @type {CaptureRegister | null} */
     this.provenance = provenance;
     /* R73 (K1224): attestation's instance, which the acquisition act reaches as `cap.attestation` (its R4's
        `signReceipt`). */
-    /** @type {Attestation | null} */
+    /** @type {CaptureAttestation | null} */
     this.attestation = attestation;
-    /** @type {Credentials | null} */
+    /** @type {CaptureCredentials | null} */
     this.credentials = credentials;
     /* R73 (T35; B3, K1953): acquisition's instance for this storage, which keeps its archive records (`acquisition`
        R38–R41) and which the acquisition act reaches as `cap.acquisition`, as it reaches `cap.attestation`. */
@@ -1048,7 +1063,7 @@ export class Capture {
   }
 
   /* credentials' instance for this storage (R69's attesting keys, its R11), reached when first needed. */
-  /** @returns {Credentials} */
+  /** @returns {CaptureCredentials} */
   #credentials() {
     if (!this.credentials) this.credentials = credentialsOf({ storage: this.#storage }, { record: this.core ?? null });
     return this.credentials;
