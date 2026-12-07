@@ -5,7 +5,7 @@ import { world, block, version, merge, inqMd, V, MACHINE } from "./fixture.mjs";
 import { CONCLUDE_ACT_CHECKS } from "../../../src/basis-versions/index.mjs";
 import { actNoBasis } from "../../../src/inquiry/index.mjs";
 /** @import { World, BlockRow } from "./fixture.mjs" */
-/** @import { ConcludeArgs, ConcludeAnswer, ConclusionReceipt, WithdrawReceipt, AdoptedClaim, PriorEntry } from "../../../src/basis-versions/conclude.mjs" */
+/** @import { ConcludeArgs, ConcludeAnswer, ConclusionReceipt, WithdrawReceipt } from "../../../src/basis-versions/conclude.mjs" */
 /** @import { ConclusionRecordEntry } from "../../../src/basis-versions/index.mjs" */
 
 const DOC = "INFO-2026-0001-a", Q = "INQ-2026-0001-q";
@@ -14,23 +14,28 @@ const ALICE = "member:alice";
 /** @type {BlockRow} */
 const ACCEPTED = { state: "accepted", claim: "the council approved it", state_by: ALICE, state_at: T, state_reason: "" };
 
-/** An answer of the conclusion family as these tests read it, member by member: each member of whatever kind holds it, none
- *  where it holds none. @typedef {{readonly ok?: unknown, readonly reason?: unknown, readonly detail?: unknown, readonly check?: unknown,
- *  readonly translation?: unknown, readonly stance?: unknown, readonly from?: unknown, readonly to?: unknown, readonly act?: unknown,
- *  readonly relationship?: unknown, readonly inquiry_moved?: unknown, readonly inquiry_state?: unknown, readonly version?: unknown,
- *  readonly claim?: unknown, readonly falsifier_override?: unknown, readonly commentary?: unknown, readonly prior?: unknown,
- *  readonly history_length?: unknown}} AnswerRead */
-/** @param {ConcludeAnswer} a @returns {AnswerRead} */
-const view = (a) => a;
-/** A receipt as these tests read it: its claim, prior entry and what it withdraws, where it carries them.
- *  @typedef {{readonly claim?: AdoptedClaim, readonly prior?: PriorEntry | null,
- *  readonly withdraws?: {readonly version: string | null, readonly claim: string | null}}} ReceiptRead */
-/** @param {ConclusionReceipt | WithdrawReceipt} a @returns {ReceiptRead} */
-const receipt = (a) => a;
-/** A record entry as these tests read it. @typedef {{readonly claim_state?: unknown, readonly recorded_act?: unknown,
- *  readonly falsifier?: unknown, readonly reason?: unknown}} EntryRead */
-/** @param {ConclusionRecordEntry | null | undefined} e @returns {EntryRead | null | undefined} */
-const entry = (e) => e;
+/** An answer of the conclusion family as these tests read it, member by member, as a property read gives each: the member where
+ *  the answer holds it, none where it holds none. @param {ConcludeAnswer} a */
+const view = (a) => ({
+  ok: a.ok, reason: "reason" in a ? a.reason : undefined, detail: "detail" in a ? a.detail : undefined,
+  check: "check" in a ? a.check : undefined, translation: "translation" in a ? a.translation : undefined,
+  stance: "stance" in a ? a.stance : undefined, from: "from" in a ? a.from : undefined, to: "to" in a ? a.to : undefined,
+  act: "act" in a ? a.act : undefined, relationship: "relationship" in a ? a.relationship : undefined,
+  inquiry_moved: "inquiry_moved" in a ? a.inquiry_moved : undefined, inquiry_state: "inquiry_state" in a ? a.inquiry_state : undefined,
+  version: "version" in a ? a.version : undefined, claim: "claim" in a ? a.claim : undefined,
+  falsifier_override: "falsifier_override" in a ? a.falsifier_override : undefined,
+  commentary: "commentary" in a ? a.commentary : undefined, prior: "prior" in a ? a.prior : undefined,
+  history_length: "history_length" in a ? a.history_length : undefined });
+/** A receipt's claim, prior entry and what it withdraws, as property reads give them: none where it carries none.
+ *  @param {ConclusionReceipt | WithdrawReceipt} a */
+const receipt = (a) => ({ claim: "claim" in a ? a.claim : undefined, prior: "prior" in a ? a.prior : undefined,
+                          withdraws: "withdraws" in a ? a.withdraws : undefined });
+/** A record entry's members these tests read, as property reads give them (none for no entry).
+ *  @param {ConclusionRecordEntry | null | undefined} e */
+const entry = (e) => (e ? { claim_state: "claim_state" in e ? e.claim_state : undefined,
+                            recorded_act: "recorded_act" in e ? e.recorded_act : undefined,
+                            falsifier: "falsifier" in e ? e.falsifier : undefined, reason: "reason" in e ? e.reason : undefined }
+  : e);
 
 /** @param {{versionExtra?: BlockRow, basis?: BlockRow[]}} [opts] */
 function setup({ versionExtra = ACCEPTED, basis = [{ target: DOC, role: "supports" }] } = {}) {
@@ -72,7 +77,7 @@ test("R16: refusals in order — a machine for either act; no conclusion without
   const malformed = [["conclusion", 'has "quotes"'], ["falsifier", "x".repeat(501)], ["commentary", "a\nb"],
                      ["commentary", "x".repeat(501)], ["conclusion", "x".repeat(501)], ["falsifier", "back\\slash"]];
   for (const [k, v] of malformed)
-    assert.equal(view(conclude(w, { project: p, falsifier: "f", ...(k === "conclusion" ? { project: null } : {}), [k]: v })).reason,
+    assert.equal(view(conclude(w, { project: k === "conclusion" ? null : p, falsifier: "f", [k]: v })).reason,
       `BAD_${k.toUpperCase()}`, k);
   assert.equal(view(conclude(w, { target: "", conclusion: "c", falsifier: "f" })).reason, "NO_TARGET");
   assert.equal(view(conclude(w, { target: "INQ-2026-0404-z", conclusion: "c", falsifier: "f" })).reason, "NO_SUCH_BUNDLE");
@@ -112,12 +117,16 @@ test("R17: NO_CLAIM when nothing can be adopted, and NO_BASIS when the adopted v
   assert.deepEqual([view(nb).reason, view(nb).check, typeof view(nb).translation], ["NO_BASIS", "C-33.40", "string"]);
   assert.deepEqual(nb, actNoBasis(view(nb).detail, { target: Q }), "answered through inquiry's one site (its R45)");
   const legless = world(); legless.doc(DOC);
-  legless.inquiry(Q, block({ versions: [{ name: "empty", description: "no legs at all here", relationship: "and", claim: "c", ...ACCEPTED }],
+  /** @type {BlockRow} */
+  const empty = { name: "empty", description: "no legs at all here", relationship: "and", claim: "c", ...ACCEPTED };
+  legless.inquiry(Q, block({ versions: [empty],
     basis: [{ target: DOC, role: "supports" }], refs: [DOC] }));
   const nl = legless.bv.conclude({ target: Q, author: ALICE, viewer: V("alice"), conclusion: "c", falsifier: "f", version: "empty" });
   assert.deepEqual(nl, actNoBasis(view(nl).detail, { target: Q }), "the adopted version has no legs");
   const lp = world(); lp.doc(DOC); lp.member("alice");
-  lp.inquiry(Q, block({ versions: [{ name: "empty", description: "no legs at all here", relationship: "and", claim: "c", ...ACCEPTED }],
+  /** @type {BlockRow} */
+  const emptyToo = { name: "empty", description: "no legs at all here", relationship: "and", claim: "c", ...ACCEPTED };
+  lp.inquiry(Q, block({ versions: [emptyToo],
     basis: [{ target: DOC, role: "supports" }], refs: [DOC] }));
   const pp = lp.project("Team", "alice", [Q], { extra: ["current_versions:", `  - inquiry: "${Q}"`, `    version: "empty"`,
     `    at: "${T}"`, `    by: "${ALICE}"`] });
