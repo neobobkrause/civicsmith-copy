@@ -18,11 +18,12 @@ const REFUSED = [["absent", undefined], ["null", null], ["a number", 7], ["a lis
 test("R1 STANDARD_NO_REASON (C-112.20): a reason absent, not a string, blank or only white space, or over 2,000 characters is refused through its row, in R1's place (after STANDARD_NO_ISSUER, before STANDARD_NO_TEXT), with nothing written: the standard count and the next STD- id unchanged", () => {
   const w = seeded();
   const p = w.passage().contentId;
+  /** @type {{readonly [field: string]: unknown}} */
   const good = { cite: BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", reason: REASON, text: [p],
                  author: V("bob"), viewer: V("bob") };
   const before = w.snapshot();
   for (const [what, reason] of REFUSED) {
-    /** @type {{cite: string, kind: string, issuer: string, reason?: unknown, text: unknown[], author: string, viewer: string}} */
+    /** @type {{[field: string]: unknown}} */
     const call = { ...good, reason };
     if (reason === undefined) delete call.reason;
     const r = w.s.standardDeclare(call);
@@ -62,10 +63,13 @@ test("R1 a reason is admitted up to 2,000 characters, counted as characters (not
   assert.equal(r.ok, true);
   assert.equal(r.reason, words, "the answer carries the reason as given");
   const read = w.s.standardRead({ id: r.id, viewer: V("carol") });
+  if (!read.ok) assert.fail(JSON.stringify(read).slice(0, 300));
   assert.equal(read.reason, words, "standardRead reads it back");
   assert.deepEqual([read.declared_by, read.declared_at], [V("bob"), r.declared_at], "with the declarer and time (R4)");
-  const listed = w.s.standardsIn({ viewer: V("carol"), limit: 200 }).items.find(/** @param {{readonly id: unknown}} x */ (x) => x.id === r.id);
-  assert.equal(listed.reason, words, "standardsIn carries it");
+  const all = w.s.standardsIn({ viewer: V("carol"), limit: 200 });
+  if (!all.ok) assert.fail(JSON.stringify(all).slice(0, 300));
+  const listed = all.items.find(/** @param {{readonly id: unknown}} x */ (x) => x.id === r.id);
+  assert.equal(listed?.reason, words, "standardsIn carries it");
   const file = w.record.readFile(r.id, "bundle.md");
   assert.ok(file && "text" in file);
   assert.match(file.text, /\n## Reason\n\nThe council adopted it in 2019,\nand the permits since cite it\.\n ## Not a heading\n/,
@@ -109,12 +113,14 @@ test("R10 standardAdopt takes the adopting member's own reason as R1's: an adopt
   const text = w.passage().contentId;
   const WHY = "It governs the permits named in the act.";
   for (const proposer of [MACHINE, V("carol")]) {
-    const p = w.s.standardPropose({ cite: BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", text: [text], why: WHY,
-                                    proposer }).proposal;
+    const proposed = w.s.standardPropose({ cite: BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", text: [text], why: WHY,
+                                           proposer });
+    if (!proposed.ok) assert.fail(JSON.stringify(proposed).slice(0, 300));
+    const p = proposed.proposal;
     assert.equal(p.why, WHY);
     const snap = w.snapshot();
     for (const [what, reason] of REFUSED) {
-      /** @type {{proposal: unknown, author: string, viewer: string, reason?: unknown}} */
+      /** @type {{[field: string]: unknown}} */
       const call = { proposal: p.id, author: V("bob"), viewer: V("bob"), reason };
       if (reason === undefined) delete call.reason;
       const r = w.s.standardAdopt(call);
@@ -132,6 +138,7 @@ test("R10 standardAdopt takes the adopting member's own reason as R1's: an adopt
                      "the proposal's why, the proposer's, readable beside it");
     assert.ok(!a.adopted.from_proposal.includes("reason"), "the reason is never taken from the proposal");
     const read = w.s.standardRead({ id: a.id, viewer: V("carol") });
+    if (!read.ok) assert.fail(JSON.stringify(read).slice(0, 300));
     assert.deepEqual([read.reason, read.proposal, read.declared_by], [mine, p.id, V("bob")]);
     /* a second adoption is still refused as adopted, the proposal's state asked before the reason */
     assert.equal(w.s.standardAdopt({ proposal: p.id, author: V("carol") }).reason, "STANDARD_PROPOSAL_ADOPTED");

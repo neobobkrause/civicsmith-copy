@@ -15,6 +15,7 @@ test("R48 lawPropose, delegated to law-relations (its R2): a proposed law relati
   const at = w.passage().contentId, bt = w.passage().contentId, ct = w.passage().contentId;
   const a = w.declare({ cite: "PEBL § 10", text: [at] }).id, b = w.declare({ cite: "PEBL § 20", text: [bt] }).id;
   const court = w.declare({ cite: "9 Marlow 9", kind: "court", text: [ct] }).id;
+  /** @type {{readonly [field: string]: unknown}[]} */
   const asks = [
     { what: "relation", type: "repeals", from: a, to: b, citation: at, effective: "2021-01-01" },
     { what: "link", type: "applies", from: court, to: a, citation: ct },
@@ -93,8 +94,12 @@ test("R32 standardsAt answers the held standards whose instrument key is key, wi
   /* agrees with each standard's own read */
   for (const i of all.items) {
     const r = w.s.standardRead({ id: i.id, viewer: V("carol") });
+    if (!r.ok) assert.fail(JSON.stringify(r).slice(0, 300));
+    if (typeof r.instrument !== "object" || r.instrument === null || Array.isArray(r.instrument)) assert.fail(JSON.stringify(r.instrument));
+    /** @type {unknown} */
+    const key = r.instrument.key;
     assert.deepEqual([i.instrument, i.portion, i.period, i.supersedes, i.superseded_by],
-                     [r.instrument.key, r.portion, r.period, r.supersedes, r.superseded_by], i.id);
+                     [key, r.portion, r.period, r.supersedes, r.superseded_by], String(i.id));
   }
   /* by a portion's content id */
   const wp = w.s.standardsWithPortion({ contentId: t[1], viewer: V("carol") });
@@ -109,7 +114,9 @@ test("R32 standardsAt answers the held standards whose instrument key is key, wi
     assert.deepEqual(w.s.standardsAt({ key: KEY, viewer }).items, [], String(viewer));
     assert.deepEqual(w.s.standardsWithPortion({ contentId: t[1], viewer }).items, [], String(viewer));
     assert.equal(codeOf(w.s.standardRead({ id: v2, viewer })), "NO_SUCH_STANDARD", "R5 reads the same viewer alike");
-    assert.deepEqual(w.s.standardsIn({ viewer }).items, [], "R8 reads the same viewer alike");
+    const listed = w.s.standardsIn({ viewer });
+    if (!listed.ok) assert.fail(JSON.stringify(listed).slice(0, 300));
+    assert.deepEqual(listed.items, [], "R8 reads the same viewer alike");
   }
   /* both write nothing */
   const before = w.snapshot();

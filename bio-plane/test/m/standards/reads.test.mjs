@@ -13,6 +13,8 @@ import { MODULE_ORDER } from "../../../src/membership/index.mjs";
 /** An event id of the test's own, from a word. @param {string} s */
 const EV = (s) => `EVT-2026-${s.padEnd(16, "0").slice(0, 16)}`;
 const KEY = "/eli/xx-port-ellery/selectboard/12";
+/** An answer's reason, where it states one. @param {object} r @returns {unknown} */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
 /** A reference a reading carries, as the fixture's `ref` takes it. @typedef {{ref: string, ref_kind?: string | null, ref_key?: string | null, label?: string | null}} Ref */
 /** A document item of standardsFor. @typedef {{readonly capture_sha: unknown, readonly references: readonly {readonly how: unknown}[]}} CitingItem */
 /** A standard item of standardsFor. @typedef {{readonly standard: unknown, readonly references: readonly {readonly how: unknown}[]}} CitedItem */
@@ -36,32 +38,39 @@ test("R21 standardsFor: for a held standard (or an instrument key) every documen
   doc("near", [{ ref: "code_section:pebl:120", ref_kind: "code_section", ref_key: "pebl:120", label: "P.E. Bylaws 120" }]);
   const P = w.project("Private", "alice");
   const hidden = doc("hidden", [{ ref: "code_section:pebl:12", ref_kind: "code_section", ref_key: "pebl:12", label: "P.E. Bylaws 12" }], P);
+  /** standardsFor's answer; a refusal fails the test, as reading its items would.
+   *  @param {{target?: unknown, limit?: unknown, viewer?: unknown}} args */
+  const citing = (args) => {
+    const r = w.s.standardsFor(args);
+    if (!r.ok) assert.fail(JSON.stringify(r).slice(0, 300));
+    return r;
+  };
   const before = w.snapshot();
-  const r = w.s.standardsFor({ target: std, viewer: V("carol") });
+  const r = citing({ target: std, viewer: V("carol") });
   assert.deepEqual(w.snapshot(), before, "it writes nothing");
   assert.deepEqual(r.items.map(/** @param {CitingItem} i */ (i) => [i.capture_sha, i.references[0]?.how]).sort(),
                    [[byCode.capSha, "code_section"], [byCite.capSha, "instrument_key"]].sort());
   assert.deepEqual([r.of, r.key, r.count, r.truncated], ["standard", KEY, 2, false]);
-  assert.equal(w.s.standardsFor({ target: std, viewer: V("alice") }).count, 3, "its participant sees the fenced document");
-  assert.deepEqual(w.s.standardsFor({ target: KEY, viewer: V("carol") }).items.map(/** @param {CitingItem} i */ (i) => i.capture_sha).sort(),
+  assert.equal(citing({ target: std, viewer: V("alice") }).count, 3, "its participant sees the fenced document");
+  assert.deepEqual(citing({ target: KEY, viewer: V("carol") }).items.map(/** @param {CitingItem} i */ (i) => i.capture_sha).sort(),
                    [byCode.capSha, byCite.capSha].sort(), "by instrument key");
-  assert.deepEqual(w.s.standardsFor({ target: other, viewer: V("carol") }).items.map(/** @param {CitingItem} i */ (i) => [i.capture_sha, i.references[0]?.how]),
+  assert.deepEqual(citing({ target: other, viewer: V("carol") }).items.map(/** @param {CitingItem} i */ (i) => [i.capture_sha, i.references[0]?.how]),
                    [[byFold.capSha, "cite"]], "no key: by its cite, folded");
   /* a document: the standards its readings cite */
-  const d = w.s.standardsFor({ target: byCode.capSha, viewer: V("carol") });
+  const d = citing({ target: byCode.capSha, viewer: V("carol") });
   assert.deepEqual([d.of, d.items.map(/** @param {CitedItem} i */ (i) => [i.standard, i.references[0]?.how])], ["document", [[std, "code_section"]]]);
-  assert.deepEqual(w.s.standardsFor({ target: byCite.bundleId, viewer: V("carol") }).items.map(/** @param {CitedItem} i */ (i) => i.standard), [std], "by bundle");
-  assert.deepEqual(w.s.standardsFor({ target: hidden.capSha, viewer: V("carol") }).items, [], "a hidden document answers nothing");
-  assert.match(w.s.standardsFor({ target: hidden.capSha, viewer: V("carol") }).says, /no document you may see/);
+  assert.deepEqual(citing({ target: byCite.bundleId, viewer: V("carol") }).items.map(/** @param {CitedItem} i */ (i) => i.standard), [std], "by bundle");
+  assert.deepEqual(citing({ target: hidden.capSha, viewer: V("carol") }).items, [], "a hidden document answers nothing");
+  assert.match(citing({ target: hidden.capSha, viewer: V("carol") }).says ?? "", /no document you may see/);
   /* the limit */
   for (let i = 0; i < 3; i++) doc(`more${i}`, [{ ref: "code_section:pebl:12", ref_kind: "code_section", ref_key: "pebl:12" }]);
-  const one = w.s.standardsFor({ target: std, viewer: V("carol"), limit: 1 });
+  const one = citing({ target: std, viewer: V("carol"), limit: 1 });
   assert.deepEqual([one.count, one.limit, one.truncated], [1, 1, true]);
-  assert.equal(w.s.standardsFor({ target: std, viewer: V("carol"), limit: 9999 }).limit, 500);
-  assert.equal(w.s.standardsFor({ target: std, viewer: V("carol") }).limit, 100);
-  assert.equal(w.s.standardsFor({ target: std, viewer: V("carol"), limit: 0 }).limit, 1);
-  assert.equal(w.s.standardsFor({ target: "", viewer: V("carol") }).reason, "STANDARD_NO_ID");
-  assert.equal(w.s.standardsFor({ target: std, viewer: "nobody" }).reason, "NO_SUCH_STANDARD");
+  assert.equal(citing({ target: std, viewer: V("carol"), limit: 9999 }).limit, 500);
+  assert.equal(citing({ target: std, viewer: V("carol") }).limit, 100);
+  assert.equal(citing({ target: std, viewer: V("carol"), limit: 0 }).limit, 1);
+  assert.equal(reasonOf(w.s.standardsFor({ target: "", viewer: V("carol") })), "STANDARD_NO_ID");
+  assert.equal(reasonOf(w.s.standardsFor({ target: std, viewer: "nobody" })), "NO_SUCH_STANDARD");
 });
 
 test("R48 resolveCourtCitation, delegated to law-relations (its R4), answers verified only when a held capture the viewer may see states the citation (a court standard's text stating volume, reporter and page), naming the capture and extent; otherwise not verified, refusing nothing; with lookup and the keyed service on it adds the service's matches labelled as the service's and never verified; switched off it says so; it writes nothing", async () => {
@@ -102,10 +111,12 @@ test("R48 resolveCourtCitation, delegated to law-relations (its R4), answers ver
   /* the keyed lookup */
   serviceOn = false;
   const off = await w.s.resolveCourtCitation({ citation: "6 Cal. 4th 100", viewer: V("carol"), lookup: true });
+  if (!off.lookup) assert.fail(JSON.stringify(off).slice(0, 300));
   assert.deepEqual([off.state, off.lookup.on, off.lookup.reason], ["not verified", false, "KEYED_SERVICE_OFF"]);
-  assert.match(off.lookup.says, /stands without it/);
+  assert.match(off.lookup.says ?? "", /stands without it/);
   serviceOn = true;
   const on = await w.s.resolveCourtCitation({ citation: "6 Cal. 4th 100", viewer: V("carol"), lookup: true });
+  if (!on.lookup) assert.fail(JSON.stringify(on).slice(0, 300));
   assert.deepEqual([on.state, on.verified, on.lookup.on, on.lookup.verified, on.lookup.citations[0].matches[0].case_name],
                    ["not verified", false, true, false, "A v. B"], "the service's matches never verify");
   assert.equal(calls.at(-1)?.viewer, V("carol"), "asked with the member viewer (K1551)");
@@ -160,21 +171,31 @@ test("R48 the module registers once at load as the connection owner `standards` 
   assert.deepEqual(r, { ok: true, failures: [] }, JSON.stringify(r.failures));
   /* the items: shape, grades, evidence */
   const a = w.s.neighbours({ node, at: "2022-06-01T12:00:00Z", viewer: V("carol") });
+  if (!a.items) assert.fail(JSON.stringify(a).slice(0, 300));
+  /** neighbours' items; an answer with none fails the test, as reading them would. @param {Fields} args */
+  const itemsNear = (args) => {
+    const r = w.s.neighbours(args);
+    if (!r.items) assert.fail(JSON.stringify(r).slice(0, 300));
+    return r.items;
+  };
   const byId = new Map(a.items.map(/** @param {NeighbourItem} i @returns {[unknown, NeighbourItem]} */ (i) => [i.id, i]));
   assert.deepEqual([...byId.keys()].sort(), [ids.in, ids.undetermined, ids.link].sort());
   assert.deepEqual([byId.get(ids.in)?.kind, byId.get(ids.link)?.kind, byId.get(ids.in)?.grade.assertion], ["law_refers_to", "court_interprets", "D"]);
   assert.match(String(byId.get(ids.in)?.grade_why), /lowest grade/);
   assert.ok(byId.get(ids.undetermined)?.undetermined?.why);
   /* before the amendment took effect the amending relation is out too: valid from its effective date */
-  assert.ok(!w.s.neighbours({ node, at: "2022-06-01T12:00:00Z", viewer: V("carol") }).items.some(/** @param {{readonly id: unknown}} i */ (i) => i.id === ids.out));
-  assert.ok(w.s.neighbours({ node, at: "2023-06-01T12:00:00Z", viewer: V("carol") }).items.some(/** @param {{readonly id: unknown}} i */ (i) => i.id === ids.out));
+  assert.ok(!itemsNear({ node, at: "2022-06-01T12:00:00Z", viewer: V("carol") }).some(/** @param {{readonly id: unknown}} i */ (i) => i.id === ids.out));
+  assert.ok(itemsNear({ node, at: "2023-06-01T12:00:00Z", viewer: V("carol") }).some(/** @param {{readonly id: unknown}} i */ (i) => i.id === ids.out));
   /* kinds asked, a missing viewer, the registry's own read through the module's load registration */
-  assert.deepEqual(w.s.neighbours({ node, at: "2024-06-01T12:00:00Z", viewer: V("carol"), kinds: ["court_interprets"] }).items.map(/** @param {{readonly id: unknown}} i */ (i) => i.id), [ids.link]);
+  assert.deepEqual(itemsNear({ node, at: "2024-06-01T12:00:00Z", viewer: V("carol"), kinds: ["court_interprets"] }).map(/** @param {{readonly id: unknown}} i */ (i) => i.id), [ids.link]);
   assert.equal(w.s.neighbours({ node, at: "2024-06-01T12:00:00Z" }).refused, "VIEWER_MISSING");
   const via = defaultNeighbours({ owner: CONNECTION_OWNER, node, at: "2022-06-01T12:00:00Z", viewer: V("carol"), host: w.host });
+  if (!("items" in via)) assert.fail(JSON.stringify(via).slice(0, 300));
   assert.deepEqual(via.items.map(/** @param {{readonly id: unknown}} i */ (i) => i.id).sort(), a.items.map(/** @param {{readonly id: unknown}} i */ (i) => i.id).sort(), "the load registration, given the host");
-  assert.equal(defaultNeighbours({ owner: CONNECTION_OWNER, node, at: "2024-06-01T12:00:00Z", viewer: V("carol"), host: {} }).refused, "OWNER_NOT_READY");
-  assert.equal(defaultNeighbours({ owner: CONNECTION_OWNER, node, at: "2024-06-01T12:00:00Z", viewer: V("carol") }).refused, "OWNER_HOST_AMBIGUOUS",
+  const notReady = defaultNeighbours({ owner: CONNECTION_OWNER, node, at: "2024-06-01T12:00:00Z", viewer: V("carol"), host: {} });
+  assert.equal("refused" in notReady ? notReady.refused : undefined, "OWNER_NOT_READY");
+  const ambiguous = defaultNeighbours({ owner: CONNECTION_OWNER, node, at: "2024-06-01T12:00:00Z", viewer: V("carol") });
+  assert.equal("refused" in ambiguous ? ambiguous.refused : undefined, "OWNER_HOST_AMBIGUOUS",
                "several instances in this isolate and no host named (K1563 (1))");
 });
 
@@ -182,10 +203,20 @@ test("R48 neighbours, delegated to law-relations (its R7): for an event node, it
   const { w, meeting, fenced } = ownerWorld();
   const at = "2022-05-05T18:00:00Z", day = "2022-05-05";
   const a = w.s.neighbours({ node: meeting, at, viewer: V("carol") });
+  if (!a.items) assert.fail(JSON.stringify(a).slice(0, 300));
+  /** neighbours' items; an answer with none fails the test, as reading them would. @param {Fields} args */
+  const itemsNear = (args) => {
+    const r = w.s.neighbours(args);
+    if (!r.items) assert.fail(JSON.stringify(r).slice(0, 300));
+    return r.items;
+  };
   const reg = createRegistry();
   const own = connectionOwnerOf(w.s);
-  assert.equal(reg.registerOwner(own).ok, true);
-  assert.equal(reg.neighbours({ owner: CONNECTION_OWNER, node: meeting, at, viewer: V("carol") }).items.length, a.items.length,
+  const registered = reg.registerOwner(own);
+  assert.equal("ok" in registered ? registered.ok : undefined, true);
+  const judged = reg.neighbours({ owner: CONNECTION_OWNER, node: meeting, at, viewer: V("carol") });
+  if (!("items" in judged)) assert.fail(JSON.stringify(judged).slice(0, 300));
+  assert.equal(judged.items.length, a.items.length,
                "the registry judges the answer conforming");
   const ids = new Set(a.items.map(/** @param {{readonly to: unknown}} i */ (i) => i.to));
   assert.ok(a.items.length >= 5, JSON.stringify(a).slice(0, 600));
@@ -193,20 +224,22 @@ test("R48 neighbours, delegated to law-relations (its R7): for an event node, it
     assert.equal(i.kind, "in_force_at_event");
     assert.deepEqual(i.derived, { method: IN_FORCE_METHOD, inputs: [meeting, i.to], as_of: day });
     assert.equal(i.id, derivedId({ kind: i.kind, from: meeting, to: i.to, as_of: day, method: IN_FORCE_METHOD }));
-    assert.equal(i.in_force.state, w.s.inForceAt({ standard: i.to, date: day }).state);
+    const f = w.s.inForceAt({ standard: i.to, date: day });
+    if (!f.ok) assert.fail(JSON.stringify(f).slice(0, 300));
+    assert.equal(i.in_force.state, f.state);
     assert.ok(i.in_force.state !== "not_in_force");
     assert.equal(reg.checkConnection(i).ok, true, JSON.stringify(reg.checkConnection(i)));
   }
   /* a standard not in force on the event's date is not answered */
   const gone = w.declare({ cite: "PEBL § 90", period: { from: "2010-01-01", to: "2011-01-01" } }).id;
-  assert.ok(!w.s.neighbours({ node: meeting, at, viewer: V("carol") }).items.some(/** @param {{readonly to: unknown}} i */ (i) => i.to === gone));
+  assert.ok(!itemsNear({ node: meeting, at, viewer: V("carol") }).some(/** @param {{readonly to: unknown}} i */ (i) => i.to === gone));
   assert.ok(!ids.has(gone));
   /* undetermined in force: returned, marked */
-  const open = a.items.find(/** @param {{readonly in_force: {readonly state: unknown}}} i */ (i) => i.in_force.state === "undetermined");
+  const open = a.items.find(/** @param {{readonly id: unknown, readonly in_force?: {readonly state: unknown}, readonly undetermined?: {readonly why: unknown}}} i */ (i) => i.in_force?.state === "undetermined");
   assert.ok(open && open.undetermined && open.undetermined.why, "an undetermined in-force answer is marked");
-  assert.deepEqual(w.s.neighbours({ node: fenced, at, viewer: V("carol") }).items, [], "an event the viewer may not read");
-  assert.ok(w.s.neighbours({ node: fenced, at, viewer: V("alice") }).items.length > 0);
-  assert.deepEqual(w.s.neighbours({ node: EV("nothing"), at, viewer: V("carol") }).items, []);
+  assert.deepEqual(itemsNear({ node: fenced, at, viewer: V("carol") }), [], "an event the viewer may not read");
+  assert.ok(itemsNear({ node: fenced, at, viewer: V("alice") }).length > 0);
+  assert.deepEqual(itemsNear({ node: EV("nothing"), at, viewer: V("carol") }), []);
 });
 
 test("R29 the move to layer 5 changes no answer: with a promotion step, a projection and a committed listener registered for every module of layers 5–8, a standard's promotion answers the same with the same checks, and the steps run in membership's MODULE_ORDER, standards' own check in its place among them", async () => {

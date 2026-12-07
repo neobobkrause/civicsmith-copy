@@ -46,7 +46,9 @@ test("R18 a declaration composes and keeps its instrument key; a declared instru
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   assert.deepEqual([r.instrument.state, r.instrument.key], ["composed", "/eli/xx-port-ellery/selectboard/12"]);
   assert.deepEqual(r.portion, { path: "12(a)", content_id: b });
-  assert.deepEqual(w.s.standardRead({ id: r.id, viewer: V("carol") }).instrument, r.instrument, "read back");
+  const back = w.s.standardRead({ id: r.id, viewer: V("carol") });
+  if (!back.ok) assert.fail(JSON.stringify(back).slice(0, 300));
+  assert.deepEqual(back.instrument, r.instrument, "read back");
   /* the declared instrument: the composed key is accepted, any other refused naming the field */
   assert.equal(w.declare({ instrument: "/eli/xx-port-ellery/selectboard/12" }).ok, true);
   const before = w.snapshot();
@@ -77,6 +79,7 @@ test("R19 requires lists the portion's passages that state what it requires, amo
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   assert.deepEqual(r.requires, [a.contentId]);
   const read = w.s.standardRead({ id: r.id, viewer: V("carol") });
+  if (!read.ok) assert.fail(JSON.stringify(read).slice(0, 300));
   assert.deepEqual(read.requires_quoted, [{ content_id: a.contentId, text: words }], "quoted, never paraphrased");
   for (const requires of [[w.passage().contentId], [], "x", [7]])
     assert.deepEqual([codeOf(w.declare({ text: [b], requires })), w.declare({ text: [b], requires }).field], ["STANDARD_FIELD_INVALID", "requires"]);
@@ -113,7 +116,9 @@ test("R12 R18 R19 the fields R18–R19 add are the act's own; any other is still
   const w = seeded();
   const t = w.passage().contentId;
   assert.deepEqual(w.declare({ merit: 1 }).rejected, ["merit"]);
-  const p = w.s.standardPropose({ cite: BYLAW, why: "w", proposer: V("carol"), text: [t] }).proposal;
+  const proposed = w.s.standardPropose({ cite: BYLAW, why: "w", proposer: V("carol"), text: [t] });
+  if (!proposed.ok) assert.fail(JSON.stringify(proposed).slice(0, 300));
+  const p = proposed.proposal;
   const a = w.s.standardAdopt({ proposal: p.id, author: V("bob"), kind: "ordinance", issuer: "S", reason: REASON,
                                 portion: { path: "12(c)", content_id: t }, copy: "codifier" });
   assert.equal(a.ok, true, JSON.stringify(a).slice(0, 300));

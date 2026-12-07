@@ -24,11 +24,16 @@ test("R9 a proposal is stored apart from standards, labelled by proposalLabel(pr
   assert.deepEqual([b.proposal.state, b.proposal.machine_work], ["member_proposed", false]);
   assert.equal(w.count("standards"), before, "a proposal is never a standard");
   assert.equal(w.count("standard_proposals"), 2, "stored apart");
-  assert.equal(w.s.standardsIn({ viewer: V("carol") }).count, 0, "never listed");
-  assert.equal(w.s.standardRead({ id: m.proposal.id, viewer: V("carol") }).reason, "NO_SUCH_STANDARD", "never read as one");
+  const listed = w.s.standardsIn({ viewer: V("carol") });
+  if (!listed.ok) assert.fail(JSON.stringify(listed).slice(0, 300));
+  assert.equal(listed.count, 0, "never listed");
+  const unread = w.s.standardRead({ id: m.proposal.id, viewer: V("carol") });
+  if (!("reason" in unread)) assert.fail(JSON.stringify(unread).slice(0, 300));
+  assert.equal(unread.reason, "NO_SUCH_STANDARD", "never read as one");
   /* its refusals, each with its row */
+  /** @type {{readonly [field: string]: unknown}} */
   const good = { cite: BYLAW, why: "Because.", proposer: V("carol") };
-  /** @type {[object, "STANDARD_WHY_INVALID" | "STANDARD_PROPOSER_UNNAMED" | "STANDARD_NO_CITE" | "STANDARD_KIND_UNKNOWN" | "STANDARD_TEXT_UNRESOLVED" | "STANDARD_ACT_INVALID" | "STANDARD_FIELD_UNKNOWN"][]} */
+  /** @type {[{readonly [field: string]: unknown}, "STANDARD_WHY_INVALID" | "STANDARD_PROPOSER_UNNAMED" | "STANDARD_NO_CITE" | "STANDARD_KIND_UNKNOWN" | "STANDARD_TEXT_UNRESOLVED" | "STANDARD_ACT_INVALID" | "STANDARD_FIELD_UNKNOWN"][]} */
   const cases = [
     [{ ...good, why: "x".repeat(WHY_MAX + 1) }, "STANDARD_WHY_INVALID"], [{ ...good, why: " " }, "STANDARD_WHY_INVALID"],
     [{ ...good, proposer: "" }, "STANDARD_PROPOSER_UNNAMED"], [{ ...good, cite: "" }, "STANDARD_NO_CITE"],
@@ -38,6 +43,7 @@ test("R9 a proposal is stored apart from standards, labelled by proposalLabel(pr
   const snap = w.snapshot();
   for (const [call, code] of cases) {
     const r = w.s.standardPropose(call);
+    if (!("check" in r)) assert.fail(JSON.stringify(r).slice(0, 300));
     assert.equal(r.reason, code, JSON.stringify(call).slice(0, 80));
     assert.equal(r.check, STANDARDS_CHECKS[code].check);
   }
@@ -47,8 +53,10 @@ test("R9 a proposal is stored apart from standards, labelled by proposalLabel(pr
 test("R9 R10 standardAdopt is R1 by a member naming the proposal: the standard records the proposal it came from, the proposal its adoption, and a proposal is adopted at most once", () => {
   const w = seeded();
   const text = w.passage().contentId;
-  const p = w.s.standardPropose({ cite: BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", text: [text],
-                                  why: "It governs permits.", proposer: MACHINE }).proposal;
+  const proposed = w.s.standardPropose({ cite: BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", text: [text],
+                                         why: "It governs permits.", proposer: MACHINE });
+  if (!proposed.ok) assert.fail(JSON.stringify(proposed).slice(0, 300));
+  const p = proposed.proposal;
   /* a machine never adopts */
   assert.equal(w.s.standardAdopt({ proposal: p.id, author: MACHINE }).reason, "MACHINE_CANNOT_DECLARE_STANDARD");
   assert.equal(w.s.standardAdopt({ proposal: "STDP-2026-9999", author: V("bob") }).reason, "STANDARD_NO_SUCH_PROPOSAL");
@@ -62,7 +70,9 @@ test("R9 R10 standardAdopt is R1 by a member naming the proposal: the standard r
   assert.equal(a.proposal, p.id, "the standard records the proposal it came from");
   assert.deepEqual([a.cite, a.kind, a.issuer, a.text, a.declared_by], [BYLAW, "ordinance", "Port Ellery Selectboard", [text], V("bob")]);
   assert.deepEqual(a.adopted.from_proposal, ["cite", "kind", "issuer", "text"], "the fields taken from the proposal are named");
-  assert.equal(w.s.standardRead({ id: a.id, viewer: V("carol") }).proposal, p.id);
+  const read = w.s.standardRead({ id: a.id, viewer: V("carol") });
+  if (!read.ok) assert.fail(JSON.stringify(read).slice(0, 300));
+  assert.equal(read.proposal, p.id);
   assert.deepEqual(w.rows(`SELECT proposal_id, standard_id, adopted_by FROM standard_adoptions`),
                    [{ proposal_id: p.id, standard_id: a.id, adopted_by: V("bob") }], "the proposal records its adoption");
   /* adopted at most once; the proposal records its adoption and the refusal names it */
@@ -73,7 +83,9 @@ test("R9 R10 standardAdopt is R1 by a member naming the proposal: the standard r
   assert.equal(again.check, STANDARDS_CHECKS.STANDARD_PROPOSAL_ADOPTED.check);
   assert.deepEqual(w.snapshot(), snap);
   /* a member's own fields win over the proposal's, and the answer says none came from it */
-  const q = w.s.standardPropose({ cite: "MCBC 2024-1", why: "A commitment.", proposer: V("carol") }).proposal;
+  const proposedQ = w.s.standardPropose({ cite: "MCBC 2024-1", why: "A commitment.", proposer: V("carol") });
+  if (!proposedQ.ok) assert.fail(JSON.stringify(proposedQ).slice(0, 300));
+  const q = proposedQ.proposal;
   const b = w.s.standardAdopt({ proposal: q.id, author: V("bob"), reason: REASON, cite: "MCBC 2024-2", kind: "commitment",
                                 issuer: "Marlow County Commission", text: [text] });
   assert.equal(b.ok, true);
@@ -81,9 +93,11 @@ test("R9 R10 standardAdopt is R1 by a member naming the proposal: the standard r
   assert.deepEqual(b.adopted.from_proposal, []);
   /* a proposal naming no text (R9): stored, and saying so; the adopting member must name it (R2) */
   const bare = w.s.standardPropose({ cite: BYLAW, why: "Maybe.", proposer: MACHINE });
+  if (!bare.ok) assert.fail(JSON.stringify(bare).slice(0, 300));
   assert.deepEqual([bare.ok, bare.text_held], [true, false]);
   assert.match(bare.says, /stored with no captured text, and cannot be adopted until a member names/);
-  assert.equal(w.s.standardPropose({ cite: BYLAW, why: "With text.", proposer: MACHINE, text: [text] }).text_held, undefined);
+  const withText = w.s.standardPropose({ cite: BYLAW, why: "With text.", proposer: MACHINE, text: [text] });
+  assert.equal("text_held" in withText ? withText.text_held : undefined, undefined);
   const r = bare.proposal;
   assert.equal(w.s.standardAdopt({ proposal: r.id, author: V("bob"), kind: "ordinance", issuer: "Selectboard", reason: REASON }).reason,
                "STANDARD_NO_TEXT");
