@@ -6,7 +6,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, OPEN, PROJ, ORG } from "./world.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { World, WorldBody } from "./world.mjs" */
+/** @import { World } from "./world.mjs" */
+/** @import { OpenArgs, OpenAnswer } from "../../../src/ai-runs/index.mjs" */
 
 const PLN = "PLN-2026-0001";
 /** The sight of an organisation `ai` credential's run (`class:ai`): a machine viewer sees every project, so the gate alone judges the actor. */
@@ -24,14 +25,14 @@ async function gateWorld() {
 }
 let n = 0;
 /** What `planAsk` hands `open`: the stamped author as principal, Claude principal, actor and viewer alike. */
-/** @param {World} w @param {string} actor @param {WorldBody} [over] */
+/** @param {World} w @param {string} actor @param {OpenArgs} [over] */
 const ask = (w, actor, over = {}) => {
   const m = actor.replace(/^member:/, "").split("/")[0];
   return w.runs.open(OPEN({ run: `RP${n++}`, contextType: "project", contextId: PROJ, mode: "plan", plan: PLN,
     label: word("action-plans.label.asking_assistant_options"), principalPlane: `member:${m}`, principalClaude: `member:${m}`,
     bounds: [{ bound: "proposals", allowed: 5 }], actor, viewer: `member:${m}`, ...over }));
 };
-/** @param {{readonly started?: unknown, readonly code?: unknown}} r @param {string} what */
+/** @param {OpenAnswer} r @param {string} what */
 const refusedNotMember = (r, what) => {
   assert.equal(r.started, false, what);
   assert.equal(r.code, "AI_RUN_NOT_PROJECT_MEMBER", `${what}: ${JSON.stringify(r).slice(0, 160)}`);
@@ -68,6 +69,7 @@ test("R81 (control): an actor that names no member over a project is judged as b
   for (const actor of [null, "", "   "]) {
     const r = await w.runs.open(OPEN({ run: `RE${n++}`, contextType: "project", contextId: PROJ, mode: "check",
       principalClaude: "member:owner", actor, viewer: MACHINE }));
+    assert.equal(r.started, true, String(actor));
     assert.deepEqual([r.started, r.projectGate.applied, r.projectGate.ground], [true, false, "NO_MEMBER_BEHIND_CALLER"], String(actor));
   }
 });
@@ -81,6 +83,7 @@ test("R81: a tick and a close with the actor member:<id> (and member:<id>/<token
   for (const form of FORMS("joiner")) {
     const t = await tick(form);
     assert.ok("projectGate" in t);
+    assert.equal(t.ticked, true, form);
     assert.deepEqual([t.ticked, t.projectGate.applied, t.projectGate.ground], [true, true, "PARTICIPANT"], form);
   }
   /* she leaves: every form is refused at the tick and at the close, and the run is still running */

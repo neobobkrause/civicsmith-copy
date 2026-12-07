@@ -7,19 +7,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, OPEN, INQ, PROJ } from "./world.mjs";
 import { AI_RUNS_CHECKS } from "../../../src/run-rules/index.mjs";
-/** @import { World, WorldBody } from "./world.mjs" */
+/** @import { World } from "./world.mjs" */
+/** @import { OpenArgs, OpenAnswer, OpenCheckArgs, RunEntries, JsonFields } from "../../../src/ai-runs/index.mjs" */
 
 /**
  * The refusal codes these tests expect of an open, each a key of `AI_RUNS_CHECKS`.
  * @typedef {"AI_RUN_PLAN_REQUIRED" | "AI_RUN_PLAN_NEEDS_MEMBER" | "AI_RUN_PLAN_NO_SEARCH" | "AI_RUN_ORIGIN_UNKNOWN"
  *   | "AI_RUN_REEXAM_NEEDS_RESPONSE" | "AI_RUN_REEXAM_OPEN"} ReexamCode
  */
-/** The members of an open's answer `refused` reads. @typedef {{readonly started?: unknown, readonly code?: unknown, readonly check?: unknown, readonly translation?: unknown}} OpenRefusal */
-/** What a registered open check is handed, the member these tests read. @typedef {{readonly origin: unknown}} CheckAsked */
 
 const PLN = "PLN-2026-0001";
 const RSP = "COR-2026-0007";
+/** @type {OpenArgs} */
 const BOB = { contextType: "project", contextId: PROJ, actor: "bob", viewer: "member:bob", principalPlane: "member:bob" };
+/** @type {RunEntries} */
 const PROPOSALS = [{ bound: "proposals", allowed: 5 }];
 
 /** @param {unknown[]} [heard] */
@@ -31,14 +32,14 @@ async function planWorld(heard = []) {
   w.runs.registerOpenCheck("action-plans", "plan", /** @param {unknown} a */ (a) => { heard.push(a); return null; });
   return w;
 }
-/** @param {OpenRefusal} r @param {ReexamCode} code */
+/** @param {OpenAnswer} r @param {ReexamCode} code */
 function refused(r, code) {
   const row = AI_RUNS_CHECKS[code];
   assert.ok(row, `${code} has a row in run-rules' table`);
   assert.deepEqual([r.started, r.code, r.check, r.translation], [false, code, row.check, row.translation],
     JSON.stringify(r).slice(0, 200));
 }
-/** @param {World} w @param {WorldBody} [o] */
+/** @param {World} w @param {OpenArgs} [o] */
 const reexam = (w, o = {}) => w.runs.open(OPEN({ mode: "plan", plan: PLN, ...BOB, bounds: PROPOSALS,
                                                  origin: "reexamination", response: RSP, ...o }));
 
@@ -66,6 +67,7 @@ test("R77: a planning run's origin other than reexamination (or none) AI_RUN_ORI
   const held = w.dump();
   const again = await reexam(w, { run: "X2" });
   refused(again, "AI_RUN_REEXAM_OPEN");
+  assert.ok("plan" in again && "response" in again);
   assert.deepEqual([again.plan, again.response], [PLN, RSP]);
   /* asked whatever the caller's sight: another member of the project, the same plan and response */
   assert.equal(w.dump(), held, "nothing written");
@@ -131,8 +133,9 @@ test("R77, R47: the registered check receives origin and response (null for a me
   const v = world({ deployedModes: ["check", "plan"] });
   await v.group("ann", "bob");
   v.project(PROJ, "ann", { joined: ["bob"] });
+  /** @type {JsonFields} */
   const no = { ok: false, code: "PLAN_NOT_OPEN", check: "C-124.61", translation: "t" };
-  v.runs.registerOpenCheck("action-plans", "plan", /** @param {CheckAsked} a */ (a) => (a.origin === "reexamination" ? no : null));
+  v.runs.registerOpenCheck("action-plans", "plan", /** @param {OpenCheckArgs} a */ (a) => (a.origin === "reexamination" ? no : null));
   const before = v.dump();
   const r = await reexam(v, { run: "X1" });
   assert.deepEqual(r, { run: "X1", started: false, ...no });

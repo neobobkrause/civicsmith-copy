@@ -4,25 +4,23 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, OPEN, INQ, PROJ, ORG } from "./world.mjs";
 import { AI_RUNS_CHECKS } from "../../../src/run-rules/index.mjs";
-/** @import { WorldBody } from "./world.mjs" */
-
-/** The members of a refusal `tooLarge` reads. @typedef {{readonly code?: unknown, readonly check?: unknown, readonly translation?: unknown, readonly bytes?: unknown, readonly limit?: unknown}} TooLarge */
-/** What a run-opened listener is told, the member these tests read. @typedef {{readonly run: unknown}} Opened */
+/** @import { TickArgs, OpenAnswer, TickAnswer, RunOpened, RunFields } from "../../../src/ai-runs/index.mjs" */
 
 const LIMIT = 262144;
 const ROW = AI_RUNS_CHECKS.AI_RUN_STATE_TOO_LARGE;
 /** @param {unknown} state @returns {number} */
 const bytesOf = (state) => Buffer.byteLength(JSON.stringify(state), "utf8");
 /** A state whose JSON is exactly `n` bytes: `{"s":"…"}` is eight bytes around the string. */
-/** @param {number} n */
+/** @param {number} n @returns {RunFields} */
 const sized = (n) => ({ s: "x".repeat(n - 8) });
 /** A state whose JSON is `n` bytes of which most are three-byte characters, so its UTF-16 length is about a third. */
-/** @param {number} n */
+/** @param {number} n @returns {RunFields} */
 const wide = (n) => { const k = Math.floor((n - 8) / 3); return { s: "€".repeat(k) + "x".repeat(n - 8 - 3 * k) }; };
 
-/** @param {TooLarge} r @param {unknown} state */
+/** @param {OpenAnswer | TickAnswer} r @param {unknown} state */
 function tooLarge(r, state) {
   assert.deepEqual([r.code, r.check, r.translation], ["AI_RUN_STATE_TOO_LARGE", "C-22.18", ROW.translation], JSON.stringify(r).slice(0, 200));
+  assert.ok("bytes" in r && "limit" in r);
   assert.deepEqual([r.bytes, r.limit], [bytesOf(state), LIMIT]);
 }
 
@@ -32,12 +30,13 @@ test("R45: the open refuses a state over the ceiling after R3 over the bounds an
   w.bundle(INQ);
   /** @type {unknown[]} */
   const heard = [];
-  w.runs.onRunOpened("scheduler", /** @param {Opened} e */ (e) => heard.push(e.run));
+  w.runs.onRunOpened("scheduler", /** @param {RunOpened} e */ (e) => heard.push(e.run));
   const before = w.dump();
   const big = wide(LIMIT + 1);
   const r = await w.runs.open(OPEN({ state: big, bounds: [{ bound: "fetches", allowed: 2 }] }));
   assert.equal(r.started, false);
   tooLarge(r, big);
+  assert.ok("note" in r);
   assert.equal(typeof r.note, "string");
   /* R3 over the bounds is asked first; R8 before both */
   assert.equal((await w.runs.open(OPEN({ state: big, bounds: [{ bound: "fetches", allowed: -1 }] }))).code, "AI_RUN_CONSUME_INVALID");
@@ -63,8 +62,9 @@ test("R45: the tick refuses a state over the ceiling after R3 over consume, writ
   w.project(PROJ, "ann", { joined: ["bob"] });
   await w.runs.open(OPEN({ state: { todo: [1] }, bounds: [{ bound: "fetches", allowed: 5 }] }));
   await w.runs.open(OPEN({ run: "RP", contextType: "project", contextId: PROJ, actor: "bob", viewer: "member:bob", principalPlane: "member:bob" }));
+  /** @type {RunFields} */
   const look = { level: "document", subject: "https://example.org/a", state: "LOOKED_ABSENT", detail: "none there" };
-  /** @param {WorldBody} [o] */
+  /** @param {TickArgs} [o] */
   const tick = (o = {}) => w.runs.tick({ run: "R1", viewer: "admin", caller: ORG, at: "2026-07-01T00:05:00Z", ...o });
   const big = wide(LIMIT + 1);
   const before = w.dump();
