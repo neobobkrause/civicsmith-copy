@@ -6,6 +6,16 @@
 
 import { word } from '../setup-words/index.mjs';
 
+/**
+ * One row: its check, the site that mints it, and its translation.
+ * @typedef {{check: string, where: string, translation: string}} AcceptedWorkCheckRow
+ */
+/**
+ * R6: the module's two rows, by code.
+ * @typedef {{IMPORTED_NOT_ACCEPTED: AcceptedWorkCheckRow, ACCEPTED_WORK_UNREADABLE: AcceptedWorkCheckRow}} AcceptedWorkChecks
+ */
+
+/** @type {AcceptedWorkChecks} */
 export const ACCEPTED_WORK_CHECKS = {
   IMPORTED_NOT_ACCEPTED: {
     check: 'C-21.4',
