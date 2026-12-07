@@ -3536,13 +3536,13 @@ export function compile({ q = "", viewer = null, sort = null, dir = null,
  * check is made against what the caller will run it with: a T33 field the caller can read is not a drop. Neither is
  * kept in the form. Pure; never throws.
  * ------------------------------------------------------------------------- */
-/** The form a standing question keeps (R30), or a refusal naming why (a `SavedForm`). Pure; never throws. The answer's
- *  kind is not yet stated as `@returns`: the suite reads `form`, `reason` and `warnings` without first asking `ok`.
+/** The form a standing question keeps (R30), or a refusal naming why. Pure; never throws.
  *  @param {unknown} [query] `{q, implicitOp, sort, dir, zone}`; anything else in it is not kept
- *  @param {unknown} [relation] `compile`'s second argument */
+ *  @param {unknown} [relation] `compile`'s second argument
+ *  @returns {SavedForm} */
 export function savedForm(query = {}, relation = null) {
   /** @param {"SAVED_QUERY_EMPTY" | "SAVED_QUERY_DROPS" | "SAVED_QUERY_SELECTION"} reason @param {string} detail
-   *  @param {string[]} [warnings] */
+   *  @param {string[]} [warnings] @returns {SavedForm} */
   const refuse = (reason, detail, warnings = []) => ({ ok: false, reason, detail, warnings });
   try {
     const o = query && typeof query === "object" ? query : {};

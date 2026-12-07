@@ -2,17 +2,24 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, everyStatement } from "./fixture.mjs";
 import { compile, cachedNotes, viewerPredicate, GATE_MARK, FIELDS } from "../../../src/query.mjs";
+/** @import { CompileArgs, FieldRelation, Relation } from '../../../src/query.mjs' */
+/** @import { World } from './fixture.mjs' */
 
 const V = "class:member";
 /* Relations of the caller's own naming, none of them retrieval's, inquiry's or strength's: nothing here may assume a
    later module's names. `capture` and `connection` share one table, as strength's cache holds both. */
+/** @type {FieldRelation} */
+const LEGS_REL = { table: "rel_legs", key: "owner", col: "n_legs" };
+/** @type {Readonly<Record<string, FieldRelation>>} */
 const FIELDS_REL = {
-  legs: { table: "rel_legs", key: "owner", col: "n_legs" },
+  legs: LEGS_REL,
   capture: { table: "rel_strength", key: "bid", col: "cap_letter" },
   connection: { table: "rel_strength", key: "bid", col: "conn_letter" },
 };
+/** @type {Relation} */
 const PROJ = { table: "proj_rel", key: "pid" };
 
+/** @param {World} w @returns {World} */
 function corpus(w) {
   w.member("ann");
   w.bundle("Q1", { type: "inquiry", title: "water main", body: "the water main broke", current_state: "open",
@@ -45,6 +52,7 @@ const QUERIES = ["", "capture:A", "capture:b", "capture:<=B", "connection:C", "c
 const ROWS = [null, "leg", "passage"];
 /* A machine credential, a member, the founder and an administrator (D54), and no viewer. */
 const VIEWERS = [V, "member:ann", "admin", "member:erin", null];
+/** @type {CompileArgs[]} */
 const OPTS = [{}, { sort: "capture", dir: "asc" }, { sort: "connection", dir: "desc" }, { sort: "legs", dir: "asc" },
   { sort: "legs" }, { facets: ["capture", "connection", "legs", "type"] }, { facets: ["legs", "state"] },
   { ids: ["Q1", "Q3", "PR"] }];
@@ -56,8 +64,8 @@ test("R26 a field held in a later module's table is read through the relation th
     { name: "fields and projection", held: corpus(world({ projection: PROJ, fields: FIELDS_REL })),
       second: { projection: PROJ, fields: FIELDS_REL } },
     /* A field named with no relation is read where it stands: here only `legs` has one. */
-    { name: "legs alone", held: corpus(world({ fields: { legs: FIELDS_REL.legs } })),
-      second: { fields: { legs: FIELDS_REL.legs } } },
+    { name: "legs alone", held: corpus(world({ fields: { legs: LEGS_REL } })),
+      second: { fields: { legs: LEGS_REL } } },
   ];
   let compared = 0;
   for (const { name, held, second } of cases)
@@ -65,6 +73,7 @@ test("R26 a field held in a later module's table is read through the relation th
       for (const q of QUERIES)
         for (const rows of ROWS)
           for (const o of OPTS) {
+            /** @type {CompileArgs} */
             const opts = { q, viewer, rows, ...o };
             const plain = compile(opts), named = compile(opts, second);
             const label = `${name} ${JSON.stringify(opts)}`;
@@ -78,31 +87,44 @@ test("R26 a field held in a later module's table is read through the relation th
             assert.deepEqual(b.map(([k]) => k), a.map(([k]) => k), label);
             const gate = viewerPredicate(viewer);
             b.forEach(([shape, s], i) => {
+              const was = a[i];
+              assert.ok(was !== undefined, `${shape} ${label}`);
               /* The same rows, in the same order, though no named column is on `bundles` in `held`; `facetScan` is
                  unordered (it is tallied, R14), so its rows compare as a multiset. */
-              const got = held.all(s), want = flat.all(a[i][1]);
+              const got = held.all(s), want = flat.all(was[1]);
+              /** @template T @param {ReadonlyArray<T>} rs */
               const bag = (rs) => rs.map((r) => JSON.stringify(r)).sort();
               if (shape === "facetScan") assert.deepEqual(bag(got), bag(want), `${shape} ${label}`);
               else assert.deepEqual(got, want, `${shape} ${label}`);
               /* R8: the gate unchanged, every mark the one gate's. */
               assert.equal(s.sql.split(GATE_MARK).length - 1, s.sql.split(gate.sql).length - 1, `${shape} ${label}`);
-              assert.equal(s.sql.split(GATE_MARK).length - 1, a[i][1].sql.split(GATE_MARK).length - 1, `${shape} ${label}`);
+              assert.equal(s.sql.split(GATE_MARK).length - 1, was[1].sql.split(GATE_MARK).length - 1, `${shape} ${label}`);
               compared++;
             });
           }
   assert.ok(compared > 10000, `${compared} statements compared`);
   /* D54 through the relations: the hidden PR is withheld from the founder and an administrator as from ann, on a
      filter, a sort and a facet over a named field; the discoverable PD is theirs, and not ann's. */
+  /** @type {Array<[string, string[]]>} */
+  const sights = [[V, ["PD", "PR"]], ["member:ann", []], ["admin", ["PD"]], ["member:erin", ["PD"]]];
   for (const { held, second } of cases)
-    for (const [viewer, want] of [[V, ["PD", "PR"]], ["member:ann", []], ["admin", ["PD"]], ["member:erin", ["PD"]]]) {
+    for (const [viewer, want] of sights) {
+      /** @param {CompileArgs} o */
       const projects = (o) => held.all(compile({ q: "capture:<=B type:project", viewer, ...o }, second).statements.page())
         .map((r) => r.bundle_id).sort();
       assert.deepEqual(projects({}), want, viewer);
       assert.deepEqual(projects({ sort: "legs" }), want, `${viewer} sorted`);
-      const facet = held.all(compile({ q: "type:project", viewer, facets: ["capture"] }, second).statements.facets()[0]);
-      assert.equal(facet.reduce((n, r) => n + r.n, 0), want.length, `${viewer} faceted`);
+      const first = compile({ q: "type:project", viewer, facets: ["capture"] }, second).statements.facets()[0];
+      assert.ok(first !== undefined, `${viewer} faceted`);
+      const facet = held.all(first);
+      assert.equal(facet.reduce((n, r) => {
+        const count = r.n;
+        assert.ok(typeof count === "number", `${viewer} faceted`);
+        return n + count;
+      }, 0), want.length, `${viewer} faceted`);
     }
   /* The relations are read only when given, and only by the caller's names. */
+  /** @param {string} q @param {unknown} second @param {CompileArgs} [o] */
   const reads = (q, second, o = {}) => everyStatement(compile({ q, viewer: V, ...o }, second)).map(([, s]) => s.sql).join("\n");
   assert.ok(!/rel_legs|rel_strength/.test(reads("capture:A legs:2", {}, { sort: "legs", facets: ["capture"] })));
   assert.ok(/rel_legs/.test(reads("legs:2", { fields: FIELDS_REL })), "a filter reads the relation");
@@ -110,11 +132,14 @@ test("R26 a field held in a later module's table is read through the relation th
   assert.ok(/rel_legs/.test(reads("", { fields: FIELDS_REL }, { sort: "legs", facets: ["type"] })), "a sort reads it");
   /* R17: `capture` and `connection` stay cached and `legs` exact, whoever holds the column. */
   const p = compile({ q: "capture:A connection:B legs:2", viewer: V, sort: "legs", facets: ["legs"] }, { fields: FIELDS_REL });
+  const capture = FIELDS.capture, connection = FIELDS.connection;
+  assert.ok(capture !== undefined && connection !== undefined);
   assert.deepEqual(cachedNotes(p.cached).map((n) => [n.field, n.column, n.via]),
-    [["capture", FIELDS.capture.col, ["filter"]], ["connection", FIELDS.connection.col, ["filter"]]]);
+    [["capture", capture.col, ["filter"]], ["connection", connection.col, ["filter"]]]);
 });
 
 test("R26 the relation's names are the caller's and member input still moves only args (R7)", () => {
+  /** @param {string} q @returns {Array<[string, string]>} */
   const sqlOf = (q) => everyStatement(compile({ q, viewer: V, rows: "leg", sort: "capture",
     facets: ["capture", "legs"] }, { fields: FIELDS_REL })).map(([k, s]) => [k, s.sql]);
   const base = sqlOf('capture:"B" legs:>"1" connection:"C"');
@@ -126,6 +151,7 @@ test("R26 the relation's names are the caller's and member input still moves onl
 });
 
 test("R26 a relation that is not three identifiers, a name that is not a field, or fields that are not a map, is ignored with a warning and the field read as before", () => {
+  /** @type {CompileArgs} */
   const opts = { q: "capture:A legs:>1", viewer: V, rows: "leg", sort: "connection", facets: ["capture", "legs"] };
   const plain = everyStatement(compile(opts));
   const bad = [
@@ -137,7 +163,7 @@ test("R26 a relation that is not three identifiers, a name that is not a field, 
     [{ strength: { table: "t", key: "k", col: "c" } }, 'fields: "strength" is not a field; ignored'],
     [{ leg: { table: "t", key: "k", col: "c" } }, 'fields: "leg" is not a field; ignored'],
     ["legs", "fields: not a map of fields to relations; every field is read as before"],
-    [[FIELDS_REL.legs], "fields: not a map of fields to relations; every field is read as before"],
+    [[LEGS_REL], "fields: not a map of fields to relations; every field is read as before"],
     [7, "fields: not a map of fields to relations; every field is read as before"],
   ];
   for (const [fields, warning] of bad) {
@@ -146,7 +172,7 @@ test("R26 a relation that is not three identifiers, a name that is not a field, 
     assert.deepEqual(everyStatement(p), plain, JSON.stringify(fields));
   }
   /* One bad entry does not spoil a good one. */
-  const mixed = compile(opts, { fields: { legs: FIELDS_REL.legs, capture: { table: "x" } } });
+  const mixed = compile(opts, { fields: { legs: LEGS_REL, capture: { table: "x" } } });
   assert.deepEqual(mixed.warnings, ['fields: "capture" is not a table, a key and a column; read as before']);
   assert.ok(everyStatement(mixed).some(([, s]) => s.sql.includes("rel_legs")));
   for (const none of [undefined, null, {}, { fields: null }, { fields: {} }, { projection: null }])
