@@ -3,16 +3,24 @@
    retrieval's single-bundle answer (N405, its R56); and the entry grammar judged with the grammars registered with
    record-core, as promotion's gate judges it (R2, R17). Driven through the real promotion, retrieval and record-core. */
 import test from "node:test";
-import { word } from "../../../src/setup-words/index.mjs";
+import { word, localize } from "../../../src/setup-words/index.mjs";
 import assert from "node:assert/strict";
-import { world, inquiryMd, V, LEGACY_BUNDLE_COLUMNS } from "./fixture.mjs";
+import { world, inquiryMd, V, LEGACY_BUNDLE_COLUMNS, searched, registrationRefused, bundleAnswer } from "./fixture.mjs";
 import { INQUIRY_GRAMMARS } from "../../../src/inquiry-grammar/index.mjs";
 import { BUNDLE_FACTS, LEGS_RELATION, INQUIRY_TABLES, SUBJECT_COLUMN, moveBundleFacts, moveSubjectEntity, checkInquiryEntry }
   from "../../../src/inquiry/index.mjs";
+/** @import { Finding } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { BundleGrammar } from "../../../src/record-grammar/bundle.mjs" */
+/** @import { Row as StandInRow, World } from "./fixture.mjs" */
+
+/** `v`, which reading a member of would throw on if missing; a missing one fails here.
+ *  @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { if (v === null || v === undefined) assert.fail("missing"); return v; };
 
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b";
 const Q = "INQ-2026-0001-q", R = "INQ-2026-0002-r", E = "INQ-2026-0003-e", P = "INQ-2026-0004-p";
 const C1 = "INQ-2026-0005-a", C2 = "INQ-2026-0006-b";
+/** This module's own facts row for `id`. @param {World} w @param {string} id */
 const facts = (w, id) => w.row(`SELECT inquiry_basis_count AS n, inquiry_superseded_by AS by FROM ${BUNDLE_FACTS} WHERE bundle_id=?`, id);
 
 test("R36 R12 the leg count and the superseded-by index are held in this module's own table, one row per bundle, declared to purge; never on bundles", () => {
@@ -29,20 +37,20 @@ test("R36 R12 the leg count and the superseded-by index are held in this module'
   for (const c of ["inquiry_basis_count", "inquiry_superseded_by"]) assert.ok(!bcols.includes(c), `${c} is not written on bundles`);
   /* a revision re-derives the count; a division writes the index on the parent, and the children count their own legs */
   assert.equal(w.promote(Q, inquiryMd(Q, { legs: [{ target: A }, { target: B, role: "cuts_against" }, { target: A, note: "again" }] })).ok, true);
-  assert.equal(facts(w, Q).n, 3);
+  assert.equal(present(facts(w, Q)).n, 3);
   const r = w.k.divide({ target: Q, reason: "two", viewer: "admin", author: V("alice"),
     children: [{ id: C1, question: "A?", legs: [0, 2] }, { id: C2, question: "B?", legs: [1] }] });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   assert.deepEqual(facts(w, Q), { n: 3, by: `${C1},${C2}` });
   assert.deepEqual(w.k.supersededBy(Q), [C1, C2]);
-  assert.deepEqual([facts(w, C1).n, facts(w, C2).n], [2, 1]);
+  assert.deepEqual([present(facts(w, C1)).n, present(facts(w, C2)).n], [2, 1]);
   assert.deepEqual(w.k.supersededBy(C1), [], "nothing supersedes a child");
   assert.deepEqual(w.rows(`SELECT bundle_id FROM ${BUNDLE_FACTS} ORDER BY bundle_id`).map((x) => x.bundle_id), [Q, E, C1, C2].sort(),
     "one row for each inquiry, none for a document");
   /* purge clears the bundle's row */
   w.record.purge({ bundleId: E });
   assert.equal(facts(w, E), null);
-  assert.equal(w.k.writeSupersededBy("INQ-2026-0099-none").length, 0, "an id with no bundle writes nothing");
+  assert.equal(present(w.k.writeSupersededBy("INQ-2026-0099-none")).length, 0, "an id with no bundle writes nothing");
   assert.equal(facts(w, "INQ-2026-0099-none"), null);
 });
 
@@ -63,8 +71,8 @@ test("R36 a store written before T18: its migration moves the leg count and the 
   assert.deepEqual([facts(w, Q), facts(w, P)], [{ n: 2, by: null }, { n: 0, by: `${C1},${C2}` }]);
   assert.equal(w.promote(Q, inquiryMd(Q, { legs: [{ target: A }] })).ok, true);
   w.k.migrate();
-  assert.equal(facts(w, Q).n, 1);
-  assert.equal(w.row(`SELECT inquiry_basis_count FROM bundles WHERE bundle_id=?`, Q).inquiry_basis_count, 2,
+  assert.equal(present(facts(w, Q)).n, 1);
+  assert.equal(present(w.row(`SELECT inquiry_basis_count FROM bundles WHERE bundle_id=?`, Q)).inquiry_basis_count, 2,
     "the column left on such a store is inert: nothing writes it");
   assert.equal(moveBundleFacts(w.st.sql), 0, "a table already written is never overwritten");
   /* a store whose bundles never had the columns copies nothing */
@@ -78,7 +86,7 @@ test("R36 R40 N136's rest: a store written before T19 has its subject entity mov
   w.inquiry(Q, { subject: "ENT-2026-0001", legs: [{ target: A }] });
   w.inquiry(R, { subject: "ENT-2026-0002" });
   w.inquiry(E);
-  const subj = (id) => w.row(`SELECT ${SUBJECT_COLUMN} AS s FROM ${BUNDLE_FACTS} WHERE bundle_id=?`, id)?.s ?? null;
+  const subj = (/** @type {string} */ id) => w.row(`SELECT ${SUBJECT_COLUMN} AS s FROM ${BUNDLE_FACTS} WHERE bundle_id=?`, id)?.s ?? null;
   assert.equal(SUBJECT_COLUMN, "inquiry_subject_entity", "the name it had on bundles");
   assert.deepEqual([subj(Q), subj(R), subj(E)], ["ENT-2026-0001", "ENT-2026-0002", null]);
   /* as a T18 store holds it: the subject on bundles, this module's table without the column */
@@ -95,7 +103,7 @@ test("R36 R40 N136's rest: a store written before T19 has its subject entity mov
   assert.equal(w.promote(Q, inquiryMd(Q, { legs: [{ target: A }] })).ok, true);
   w.k.migrate();
   assert.equal(subj(Q), null);
-  assert.equal(w.row(`SELECT ${SUBJECT_COLUMN} AS s FROM bundles WHERE bundle_id=?`, Q).s, "ENT-2026-0001",
+  assert.equal(present(w.row(`SELECT ${SUBJECT_COLUMN} AS s FROM bundles WHERE bundle_id=?`, Q)).s, "ENT-2026-0001",
     "the column left on bundles is inert: nothing writes it");
   /* called again by hand it copies the same values onto the same rows; a store whose bundles never had the column copies nothing */
   assert.equal(moveSubjectEntity(w.st.sql), 2);
@@ -109,7 +117,7 @@ test("R36 the leg count is registered with retrieval as the `legs` field's colum
   w.inquiry(R, { legs: [{ target: A }] });
   w.inquiry(E);
   assert.deepEqual(LEGS_RELATION, { table: BUNDLE_FACTS, key: "bundle_id", col: "inquiry_basis_count" });
-  const ids = (q, extra = {}) => w.retrieval.search({ q, viewer: "admin", mode: "ids", facets: false, ...extra }).ids;
+  const ids = (/** @type {string} */ q, /** @type {object} */ extra = {}) => searched(w.retrieval.search({ q, viewer: "admin", mode: "ids", facets: false, ...extra })).ids;
   assert.deepEqual(ids("legs:>1"), [Q]);
   assert.deepEqual(ids("legs:1"), [R]);
   assert.deepEqual(ids("legs:0"), [E]);
@@ -119,7 +127,7 @@ test("R36 the leg count is registered with retrieval as the `legs` field's colum
   assert.equal(w.promote(R, inquiryMd(R, { legs: [{ target: A }, { target: B }, { target: A, note: "n" }] })).ok, true);
   assert.deepEqual(ids("legs:>2"), [R]);
   /* the field is registered once: a second registration of it is refused, naming this module */
-  const again = w.retrieval.registerField("someone", "legs", LEGS_RELATION);
+  const again = registrationRefused(w.retrieval.registerField("someone", "legs", LEGS_RELATION));
   assert.deepEqual([again.ok, again.reason, again.declaredBy], [false, "FIELD_DECLARED", "inquiry"]);
 });
 
@@ -129,46 +137,54 @@ test("R49 R12 N405 the migrated arm of surfaced_in: a migration replay's creatio
   assert.equal(w.promote(M, inquiryMd(M), null, { migrationReplay: { capture: "c".repeat(64), promotion: "P-1" } }).ok, true);
   w.inquiry(Q);
   const m = w.k.migratedSurfacing(M);
-  assert.deepEqual({ ...m, migrated: { ...m.migrated, at: typeof m.migrated.at } },
+  const shown = present(m);
+  assert.deepEqual({ ...shown, migrated: { ...shown.migrated, at: typeof shown.migrated.at } },
     { recorded: false, stated: word("inquiry.stated.recorded_migrated_drive"), run: null, lens: null,
       migrated: { capture: "c".repeat(64), promotion: "P-1", at: "string" } });
   assert.equal(w.k.migratedSurfacing(Q), null, "a question created on this plane is not a migration");
   for (const x of [null, "", 7, {}, A, "INQ-2026-0099-x"]) assert.equal(w.k.migratedSurfacing(x), null, String(x));
   /* on the single-bundle answer, through retrieval's own read */
-  const pm = await w.retrieval.projection({ bundleId: M, viewer: "admin" });
-  assert.deepEqual(pm.surfaced_in, m);
+  const pm = bundleAnswer(await w.retrieval.projection({ bundleId: M, viewer: "admin" }));
+  assert.deepEqual(present(pm).surfaced_in, m);
   const pq = await w.retrieval.projection({ bundleId: Q, viewer: "admin" });
   assert.equal(Object.hasOwn(pq, "surfaced_in"), false, "this arm adds nothing for a question that is not a migration");
   const pa = await w.retrieval.projection({ bundleId: A, viewer: "admin" });
   assert.equal(Object.hasOwn(pa, "surfaced_in"), false, "nor for a document");
   assert.equal(await w.retrieval.projection({ bundleId: M, viewer: null }), null, "the answer it decorates stays gated");
   /* one registration per module */
-  assert.equal(w.retrieval.registerProjectionDecoration("inquiry", () => ({})).reason, "DECORATION_DECLARED");
+  assert.equal(registrationRefused(w.retrieval.registerProjectionDecoration("inquiry", () => ({}))).reason, "DECORATION_DECLARED");
   /* never throws, even over a store that cannot answer */
-  const real = w.st.sql.exec;
-  w.st.sql.exec = () => { throw new Error("gone"); };
+  /* the test's own storage stand-in, whose SQL the test replaces for the read and puts back */
+  /** @type {{exec: (q: string, ...args: unknown[]) => StandInRow[]}} */
+  const sql = w.st.sql;
+  const real = sql.exec;
+  sql.exec = () => { throw new Error("gone"); };
   assert.equal(w.k.migratedSurfacing(M), null);
-  w.st.sql.exec = real;
+  sql.exec = real;
 });
 
 test("R11 the entry grammar judged with the grammars registered with record-core, as promotion's gate judges it; one that throws is an error naming its module", async () => {
   const w = world();
   const good = inquiryMd("INQ-2026-0009-z");
   const bad = good.replace("surfaced_by: human", "surfaced_by: robot");
+  /* inquiry-grammar's own C-2.8 finding on that surfacing, in its words */
+  const surfacedRobot = localize("inquiry-grammar.grammar.surfaced_by_surfaced_by_is_p",
+    "who surfaced this inquiry is '{surfaced_by}', which is not one of: agent, human", { surfaced_by: "robot" });
   /* with nothing registered, inquiry-grammar's own arms (C-2.8, C-6.1, C-15.1) */
   assert.deepEqual(await w.k.checkEntry(good), await checkInquiryEntry(good));
-  assert.ok((await w.k.checkEntry(bad)).some((x) => x.check === "C-2.8" && /surfaced_by/.test(x.message)));
+  assert.ok((await w.k.checkEntry(bad)).some((/** @type {Finding} */ x) => x.check === "C-2.8" && x.message === surfacedRobot));
   /* a grammar claiming C-2.8 runs in inquiry-grammar's arm's place, over the same document */
+  /** @type {unknown[]} */
   const seen = [];
   assert.equal(w.record.registerGrammar("inquiry-arm-under-test", { ids: ["C-2.8"], arm: (ctx, found) => {
     seen.push(ctx.folderName); found.push({ check: "C-2.8", severity: "error", message: "judged by the registered grammar" });
   } }).ok, true);
   const f = await w.k.checkEntry(bad);
   assert.deepEqual(seen, ["INQ-2026-0009-z"]);
-  assert.ok(f.some((x) => x.message === "judged by the registered grammar"));
-  assert.ok(!f.some((x) => /surfaced_by/.test(x.message)), "inquiry-grammar's C-2.8 arm is not also run");
-  assert.ok(f.some((x) => x.check === "C-15.1"), "the slots no registration claims are still filled by inquiry-grammar's arms");
-  assert.ok((await checkInquiryEntry(bad)).some((x) => /surfaced_by/.test(x.message)),
+  assert.ok(f.some((/** @type {Finding} */ x) => x.message === "judged by the registered grammar"));
+  assert.ok(!f.some((/** @type {Finding} */ x) => x.message === surfacedRobot), "inquiry-grammar's C-2.8 arm is not also run");
+  assert.ok(f.some((/** @type {Finding} */ x) => x.check === "C-15.1"), "the slots no registration claims are still filled by inquiry-grammar's arms");
+  assert.ok((await checkInquiryEntry(bad)).some((x) => x.message === surfacedRobot),
     "the module-level face with no grammars named runs inquiry-grammar's own");
   assert.deepEqual(await checkInquiryEntry(bad, { grammars: [...w.record.grammars(), ...INQUIRY_GRAMMARS.filter((g) => !g.ids.includes("C-2.8"))] }),
     f, "the face passes the grammars it is given");
@@ -176,14 +192,14 @@ test("R11 the entry grammar judged with the grammars registered with record-core
   const w2 = world();
   assert.equal(w2.record.registerGrammar("thrower", { ids: ["C-2.99"], arm: () => { throw new Error("boom"); } }).ok, true);
   const t = await w2.k.checkEntry(good);
-  assert.ok(t.some((x) => x.check === "thrower" && /threw/.test(x.message) && /boom/.test(x.message)), JSON.stringify(t));
+  assert.ok(t.some((/** @type {Finding} */ x) => x.check === "thrower" && /threw/.test(x.message) && /boom/.test(x.message)), JSON.stringify(t));
   /* a record that cannot answer its registrations: an error, never read as none */
   const real = w2.record.grammars;
   w2.record.grammars = () => { throw new Error("unreadable"); };
   const u = await w2.k.checkEntry(good);
   w2.record.grammars = real;
-  assert.deepEqual(u.map((x) => x.check), ["C-2.8"]); assert.match(u[0].message, /could not be read/);
+  assert.deepEqual(u.map((/** @type {Finding} */ x) => x.check), ["C-2.8"]); assert.match(present(u[0]).message, /could not be read/);
   /* a malformed list handed to the face is judged as nothing passed */
-  const m = await checkInquiryEntry(good, { grammars: "not a list" });
-  assert.deepEqual(m.map((x) => x.check), ["C-2.8"]); assert.ok(m[0].message.startsWith(word("inquiry.message.entry_requirements_judged", { message: "" }).trim().replace(/:$/, "")));
+  const m = await checkInquiryEntry(good, { grammars: /** @type {readonly BundleGrammar[]} a malformed list, on purpose */ (/** @type {unknown} */ ("not a list")) });
+  assert.deepEqual(m.map((x) => x.check), ["C-2.8"]); assert.ok(present(m[0]).message.startsWith(word("inquiry.message.entry_requirements_judged", { message: "" }).trim().replace(/:$/, "")));
 });
