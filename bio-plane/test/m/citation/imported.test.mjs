@@ -11,20 +11,56 @@ import { acceptedWorkOf } from "../../../src/accepted-work/index.mjs";
 import { importedFindingRef } from "../../../src/inquiry-grammar/index.mjs";
 import { noSuchProject } from "../../../src/membership/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
+/** @import { ImportedAnswer, WithdrawnAnswer } from "../../../src/citation/index.mjs" */
+/** @import { FindingArgs, OpenFlag } from "../../../src/accepted-work/index.mjs" */
+/** @import { FrontList, FrontMap, FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
+/** The fields of an address the door is called at, as the test writes them. @typedef {{readonly [field: string]: string | number | null | undefined}} Fields */
 
-const IMP = "c".repeat(64), FIND = "INFO-2026-0007-x", REF = importedFindingRef(IMP, FIND);
+const IMP = "c".repeat(64), FIND = "INFO-2026-0007-x", REF = importedFindingRef(IMP, FIND) ?? assert.fail("the ref is spelled");
 const Q = "INQ-2026-0001-q", ED = 3;
 const ANN = { viewer: V("ann"), author: V("ann"), identity: V("ann") };
 const INHERITS = localize("citation.index.imported_inherits_publication", "citing this inherits the fact of publication, not the credibility of its content");
 const ALREADY = localize("citation.index.imported_already_cited", "this question already rests on that finding; nothing was written. Moving to a later edition is the re-evaluation's act, not a second leg.");
 
+/* A document's front matter, which must parse. */
+/** @param {FrontMap | null} fm @returns {FrontMap} */
+const frontOf = (fm) => {
+  if (!fm) assert.fail("no front matter");
+  return fm;
+};
+/* A document's front-matter list under `key`, which must be a list. */
+/** @param {FrontMap | null} fm @param {string} key @returns {FrontList} */
+const listOf = (fm, key) => {
+  const v = frontOf(fm)[key];
+  if (!Array.isArray(v)) assert.fail(`no ${key} list: ${JSON.stringify(fm)}`);
+  return v;
+};
+/* One row of such a list, which must be a map. */
+/** @param {FrontValue | undefined} v @returns {FrontMap} */
+const rowOf = (v) => {
+  if (v === null || v === undefined || typeof v !== "object" || Array.isArray(v)) assert.fail(`not a row: ${JSON.stringify(v)}`);
+  return v;
+};
+/* The refusal code an answer carries, none for an act done. */
+/** @param {ImportedAnswer | WithdrawnAnswer} r @returns {unknown} */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
+/* The codes of the findings a refusal carries. The findings are the write's (inquiry's leg check, relayed through
+   promotion's refusal, which states its members unknown): they are read for their codes only. */
+/** @param {ImportedAnswer} r @returns {unknown[]} */
+const findingCodes = (r) => {
+  const findings = /** @type {{code?: unknown}[] | undefined} */ ("findings" in r ? r.findings : undefined);
+  assert.ok(findings, JSON.stringify(r).slice(0, 300));
+  return findings.map((f) => f.code);
+};
+
 /* A question, and another team's finding at edition 3 that this team has not (yet) accepted. */
 function setup() {
   const w = world({ inquiry: true });
   w.inquiry(Q);
+  /** @type {{accepted: boolean, flags: OpenFlag[]}} */
   const stand = { accepted: false, flags: [] };
   const reg = acceptedWorkOf(w.host).registerAcceptedWork("case-import", {
-    finding: ({ ref, edition }) => (ref === REF && edition === ED
+    finding: (/** @type {FindingArgs} */ { ref, edition }) => (ref === REF && edition === ED
       ? { ref, import: IMP, group: "other-group", case: "CASE-2026-0004-c", edition: ED, finding: FIND, pair: { capture: "B", connection: "C" },
           acceptance: stand.accepted ? { by: "member:zed", at: "2026-09-27T10:00:00Z", reason: "the other team's audit held", checked: [], gaps: [] } : null }
       : null),
@@ -33,12 +69,20 @@ function setup() {
   });
   assert.ok(reg && reg.ok !== false, JSON.stringify(reg));
   /* the ops as the door calls them: the fields in the address */
-  const call = (op, fields) => {
-    const q = new URLSearchParams(Object.entries(fields).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, String(v)]));
-    return citationOps(w.cit, new URL(`http://x/?${q}`))[op]();
+  /* the address: `fields`, and `more` over them (a field `more` names again takes its value in its place, as a spread does) */
+  /** @param {Fields} fields @param {Fields} [more] @returns {URL} */
+  const at = (fields, more = {}) => {
+    const all = new Map(Object.entries(fields));
+    for (const [k, v] of Object.entries(more)) all.set(k, v);
+    const q = new URLSearchParams([...all].filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, String(v)]));
+    return new URL(`http://x/?${q}`);
   };
-  const cite = (more = {}) => call("citeimported", { inquiry: Q, import: IMP, finding: FIND, edition: ED, role: "supports", note: "the audit is public", ...ANN, ...more });
-  const withdraw = (more = {}) => call("withdrawimported", { inquiry: Q, import: IMP, finding: FIND, reason: "the case was re-opened", ...ANN, ...more });
+  /** @param {"citeimported" | "withdrawimported"} op @param {Fields} fields @returns {ImportedAnswer | WithdrawnAnswer} */
+  const call = (op, fields) => citationOps(w.cit, at(fields))[op]();
+  /** @param {Fields} [more] @returns {ImportedAnswer} */
+  const cite = (more = {}) => citationOps(w.cit, at({ inquiry: Q, import: IMP, finding: FIND, edition: ED, role: "supports", note: "the audit is public", viewer: ANN.viewer, author: ANN.author, identity: ANN.identity }, more)).citeimported();
+  /** @param {Fields} [more] @returns {WithdrawnAnswer} */
+  const withdraw = (more = {}) => citationOps(w.cit, at({ inquiry: Q, import: IMP, finding: FIND, reason: "the case was re-opened", viewer: ANN.viewer, author: ANN.author, identity: ANN.identity }, more)).withdrawimported();
   return { w, stand, call, cite, withdraw };
 }
 
@@ -49,21 +93,25 @@ test("R16: an accepted edition is cited as one leg of the question's basis (targ
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
   assert.deepEqual([r.cited, r.alreadyCited, r.citingObjectType, r.role, r.gradesFilled], [[REF], [], "inquiry", "supports", 0]);
   assert.deepEqual(r.legs, [{ target: REF, target_edition: ED, role: "supports" }]);
-  assert.equal(r.bundleSha, w.record.head(Q).bundleSha);
-  assert.deepEqual(w.fm(Q).basis, [{ target: REF, role: "supports", target_edition: ED, note: "the audit is public" }]);
-  assert.deepEqual(w.fm(Q).references, [], "an imported leg is not listed in references[]");
+  const head = w.record.head(Q);
+  assert.ok(head, "the question's head");
+  assert.equal(r.bundleSha, head.bundleSha);
+  assert.deepEqual(frontOf(w.fm(Q)).basis, [{ target: REF, role: "supports", target_edition: ED, note: "the audit is public" }]);
+  assert.deepEqual(frontOf(w.fm(Q)).references, [], "an imported leg is not listed in references[]");
   /* the receipt's origin: what the other team's case published, and what the leg inherits */
   assert.deepEqual(r.origin, { group: "other-group", case: "CASE-2026-0004-c", edition: ED, finding: FIND,
                                acceptance: { by: "member:zed", at: "2026-09-27T10:00:00Z", reason: "the other team's audit held" }, openFlags: 0 });
   assert.equal(r.inherits, INHERITS);
   /* read back through the record's own reads: the leg is there at that edition, stating no grade, axis or source */
-  const leg = w.inquiryModule.basisFor(Q).legs.find((l) => l.target_id === REF);
-  assert.ok(leg, JSON.stringify(w.inquiryModule.basisFor(Q)).slice(0, 400));
+  const inq = w.inquiryModule;
+  assert.ok(inq, "inquiry is booted");
+  const leg = inq.basisFor(Q).legs.find((l) => l.target_id === REF);
+  assert.ok(leg, JSON.stringify(inq.basisFor(Q)).slice(0, 400));
   assert.deepEqual([leg.role, leg.grade, leg.grade_axis, leg.grade_source], ["supports", null, null, null]);
   /* the Session Log entry names the author, the ref, the edition, the role and the note */
   const log = w.md(Q).slice(w.md(Q).indexOf("## Session Log"));
-  for (const part of [V("ann"), REF, `edition ${ED}`, "supports", "the audit is public"]) assert.ok(log.includes(part), part);
-  assert.equal(w.fm(Q).last_updated, STAMP);
+  for (const part of [V("ann"), REF, `edition ${ED}`, "supports", "the audit is public"]) assert.ok(log.includes(String(part)), String(part));
+  assert.equal(frontOf(w.fm(Q)).last_updated, STAMP);
 });
 
 test("R16: a flag open on the edition is counted in the receipt's origin, and a cuts_against leg is written as the member said", () => {
@@ -72,8 +120,8 @@ test("R16: a flag open on the edition is counted in the receipt's origin, and a 
   stand.flags = [{ flag: "F1", finding: FIND, issue: "x", at: "2026-09-28T00:00:00Z" }, { flag: "F2", finding: FIND, issue: "y", at: "2026-09-28T00:00:00Z" }];
   const r = cite({ role: "cuts_against", note: "" });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
-  assert.equal(r.origin.openFlags, 2);
-  assert.equal(w.fm(Q).basis[0].role, "cuts_against");
+  assert.equal(r.origin?.openFlags, 2);
+  assert.equal(rowOf(listOf(w.fm(Q), "basis")[0]).role, "cuts_against");
 });
 
 test("R16: an edition this team has not accepted is refused IMPORTED_NOT_ACCEPTED inside BASIS_REFUSED with the document unchanged, and the same call lands once it is accepted", () => {
@@ -83,32 +131,32 @@ test("R16: an edition this team has not accepted is refused IMPORTED_NOT_ACCEPTE
   const refused = cite();
   assert.equal(refused.ok, false);
   assert.equal(refused.reason, "BASIS_REFUSED");
-  assert.deepEqual(refused.findings.map((f) => f.code), ["IMPORTED_NOT_ACCEPTED"]);
+  assert.deepEqual(findingCodes(refused), ["IMPORTED_NOT_ACCEPTED"]);
   assert.equal(w.md(Q), bytes, "the document is unchanged");
   assert.deepEqual(w.snapshot(), before, "nothing was written");
   /* the control: after the acceptance, the very same call lands */
   stand.accepted = true;
   const landed = cite();
   assert.equal(landed.ok, true, JSON.stringify(landed).slice(0, 300));
-  assert.equal(w.fm(Q).basis.length, 1);
+  assert.equal(listOf(w.fm(Q), "basis").length, 1);
 });
 
 test("R16: an edition or an import the other team's case does not hold is refused IMPORTED_NOT_ACCEPTED alike, and an unreadable acceptance ACCEPTED_WORK_UNREADABLE, inside BASIS_REFUSED", () => {
   const { w, stand, cite } = setup();
   stand.accepted = true;
   const other = cite({ edition: 4 });
-  assert.equal(other.reason, "BASIS_REFUSED");
-  assert.deepEqual(other.findings.map((f) => f.code), ["IMPORTED_NOT_ACCEPTED"]);
+  assert.equal(reasonOf(other), "BASIS_REFUSED");
+  assert.deepEqual(findingCodes(other), ["IMPORTED_NOT_ACCEPTED"]);
   const elsewhere = cite({ import: "d".repeat(64) });
-  assert.deepEqual(elsewhere.findings.map((f) => f.code), ["IMPORTED_NOT_ACCEPTED"]);
+  assert.deepEqual(findingCodes(elsewhere), ["IMPORTED_NOT_ACCEPTED"]);
   /* unreadable: a world whose acceptance cannot be read (no registration on the host) */
   const bare = world({ inquiry: true });
   bare.inquiry(Q);
-  const r = citationOps(bare.cit, new URL(`http://x/?${new URLSearchParams({ inquiry: Q, import: IMP, finding: FIND, edition: ED, role: "supports", ...ANN })}`)).citeimported();
-  assert.equal(r.reason, "BASIS_REFUSED");
-  assert.deepEqual(r.findings.map((f) => f.code), ["ACCEPTED_WORK_UNREADABLE"]);
-  assert.equal(bare.fm(Q).basis, undefined);
-  assert.equal(w.fm(Q).basis, undefined);
+  const r = citationOps(bare.cit, new URL(`http://x/?${new URLSearchParams({ inquiry: Q, import: IMP, finding: FIND, edition: String(ED), role: "supports", viewer: ANN.viewer, author: ANN.author, identity: ANN.identity })}`)).citeimported();
+  assert.equal(reasonOf(r), "BASIS_REFUSED");
+  assert.deepEqual(findingCodes(r), ["ACCEPTED_WORK_UNREADABLE"]);
+  assert.equal(frontOf(bare.fm(Q)).basis, undefined);
+  assert.equal(frontOf(w.fm(Q)).basis, undefined);
 });
 
 test("R16: a question already holding a leg on the finding answers ok with alreadyCited and its edition and writes nothing; a later edition is not a second leg", () => {
@@ -117,12 +165,14 @@ test("R16: a question already holding a leg on the finding answers ok with alrea
   assert.equal(cite().ok, true);
   const snap = w.snapshot();
   const again = cite();
+  assert.ok(again.ok === true, JSON.stringify(again).slice(0, 300));
   assert.deepEqual([again.ok, again.cited, again.alreadyCited, again.edition, again.rowVersion], [true, [], [REF], ED, null]);
   assert.equal(again.detail, ALREADY);
   const later = cite({ edition: 4 });
+  assert.ok(later.ok === true, JSON.stringify(later).slice(0, 300));
   assert.deepEqual([later.ok, later.cited, later.alreadyCited, later.edition], [true, [], [REF], ED], "the held leg stays at its own edition");
   assert.deepEqual(w.snapshot(), snap, "nothing written");
-  assert.equal(w.fm(Q).basis.length, 1);
+  assert.equal(listOf(w.fm(Q), "basis").length, 1);
 });
 
 test("R16: refusals in order, each writing nothing: a machine or unnamed author, the citing object (absent, unseen, not a question), the ref, the edition, the role, the note", () => {
@@ -132,11 +182,12 @@ test("R16: refusals in order, each writing nothing: a machine or unnamed author,
   const hiddenQ = "INQ-2026-0002-h";
   w.put(hiddenQ, inqMd(hiddenQ, [`project: ${proj}`]));
   const snap = w.snapshot();
-  const code = (a) => a.reason;
+  const code = reasonOf;
   /* MACHINE_CANNOT_CITE_IMPORTED comes before every other judgement */
   for (const author of [undefined, "", "class:daemon", "admin"]) {
     const r = cite({ author, inquiry: "INQ-2026-9999-nope", edition: "0" });
     assert.equal(code(r), "MACHINE_CANNOT_CITE_IMPORTED", `author ${JSON.stringify(author)}`);
+    assert.ok("check" in r && "translation" in r, JSON.stringify(r).slice(0, 300));
     assert.equal(r.check, CITE_IMPORTED_CHECKS.MACHINE_CANNOT_CITE_IMPORTED.check);
     assert.equal(r.translation, CITE_IMPORTED_CHECKS.MACHINE_CANNOT_CITE_IMPORTED.translation);
   }
@@ -144,6 +195,7 @@ test("R16: refusals in order, each writing nothing: a machine or unnamed author,
   assert.deepEqual(cite({ inquiry: "INQ-2026-9999-nope" }), noSuchProject("INQ-2026-9999-nope"));
   const notQ = cite({ inquiry: proj });
   assert.equal(code(notQ), "NOT_AN_INQUIRY");
+  assert.ok("check" in notQ, JSON.stringify(notQ).slice(0, 300));
   assert.equal(notQ.check, CITE_CHECKS.NOT_AN_INQUIRY.check);
   /* a question belonging to ann's hidden case, which vera may not see, answers as an absent one */
   const VERA = V("vera");
@@ -151,40 +203,47 @@ test("R16: refusals in order, each writing nothing: a machine or unnamed author,
   /* the ref, the edition, the role, the note: each in this order, naming its own code and row */
   const badRef = cite({ finding: "not an id", edition: "0", role: undefined });
   assert.equal(code(badRef), "IMPORTED_REF_MALFORMED");
+  assert.ok("check" in badRef, JSON.stringify(badRef).slice(0, 300));
   assert.equal(badRef.check, CITE_IMPORTED_CHECKS.IMPORTED_REF_MALFORMED.check);
   assert.equal(code(cite({ import: "short", edition: "0" })), "IMPORTED_REF_MALFORMED");
   for (const edition of ["0", "-1", "1.5", "three", "", undefined]) {
     const r = cite({ edition, role: undefined });
     assert.equal(code(r), "IMPORTED_EDITION_MALFORMED", `edition ${edition}`);
+    assert.ok("check" in r, JSON.stringify(r).slice(0, 300));
     assert.equal(r.check, CITE_IMPORTED_CHECKS.IMPORTED_EDITION_MALFORMED.check);
   }
   const noRole = cite({ role: undefined, note: "x".repeat(300) });
   assert.equal(code(noRole), "NO_ROLE");
+  assert.ok("roles" in noRole, JSON.stringify(noRole).slice(0, 300));
   assert.deepEqual(noRole.roles, ["supports", "cuts_against"]);
   assert.equal(code(cite({ role: "decides", note: "x".repeat(300) })), "BAD_ROLE");
   for (const note of ["x".repeat(201), 'a "quote"', "a \\ slash", "two\nlines"]) {
     const r = cite({ note });
     assert.equal(code(r), "BAD_NOTE", note.slice(0, 20));
+    assert.ok("check" in r, JSON.stringify(r).slice(0, 300));
     assert.equal(r.check, CITE_CHECKS.BAD_NOTE.check);
   }
   assert.deepEqual(w.snapshot(), snap, "none of them wrote");
   /* the control: the very call without a fault lands, on the question ann may see as on the one she may not */
   assert.equal(cite().ok, true);
   assert.equal(cite({ inquiry: hiddenQ }).ok, true);
-  assert.equal(call("citeimported", { inquiry: Q, import: IMP, finding: FIND, edition: ED, role: "supports", ...ANN }).alreadyCited[0], REF);
+  const held = call("citeimported", { inquiry: Q, import: IMP, finding: FIND, edition: ED, role: "supports", viewer: ANN.viewer, author: ANN.author, identity: ANN.identity });
+  assert.ok(held.ok === true && "alreadyCited" in held, JSON.stringify(held).slice(0, 300));
+  assert.equal(held.alreadyCited[0], REF);
 });
 
 test("R16: a document whose basis block cannot be extended in place is refused UNSPLICEABLE_BASIS, one that does not parse by its readability refusal, and one that would pass 1 MiB CITATION_TOO_LARGE; nothing is written", () => {
   const { w, stand } = setup();
   stand.accepted = true;
   const doc = w.md(Q);
-  const run = (text) => w.withDocument(Q, text).citeImported({ inquiry: Q, import: IMP, finding: FIND, edition: ED, role: "supports", ...ANN });
+  /** @param {string | null} text @returns {ImportedAnswer} */
+  const run = (text) => w.withDocument(Q, text).citeImported({ inquiry: Q, import: IMP, finding: FIND, edition: ED, role: "supports", viewer: ANN.viewer, author: ANN.author, identity: ANN.identity });
   const snap = w.snapshot();
   const inline = run(doc.replace("references: []", "references: []\nbasis: pending"));
-  assert.equal(inline.reason, "UNSPLICEABLE_BASIS");
-  assert.equal(run(null).reason, "NO_BUNDLE_MD");
-  assert.equal(run("no frontmatter at all").reason, "UNPARSEABLE_FRONTMATTER");
-  assert.equal(run(doc.replace("references: []", "references: []\nfiller: " + "x".repeat(1_048_576))).reason, "CITATION_TOO_LARGE");
+  assert.equal(reasonOf(inline), "UNSPLICEABLE_BASIS");
+  assert.equal(reasonOf(run(null)), "NO_BUNDLE_MD");
+  assert.equal(reasonOf(run("no frontmatter at all")), "UNPARSEABLE_FRONTMATTER");
+  assert.equal(reasonOf(run(doc.replace("references: []", "references: []\nfiller: " + "x".repeat(1_048_576)))), "CITATION_TOO_LARGE");
   assert.deepEqual(w.snapshot(), snap);
   /* the control: the same shape with `basis: []` takes the leg */
   assert.equal(run(doc.replace("references: []", "references: []\nbasis: []")).ok, true);
@@ -198,18 +257,25 @@ test("R17: cite then withdraw leaves basisFor without the leg and the Session Lo
   const gone = withdraw();
   assert.equal(gone.ok, true, JSON.stringify(gone).slice(0, 400));
   assert.deepEqual([gone.withdrawn, gone.editions, gone.why, gone.citingObjectType], [[REF], [ED], "the case was re-opened", "inquiry"]);
-  assert.equal(w.inquiryModule.basisFor(Q).legs.some((l) => l.target_id === REF), false);
-  assert.deepEqual(w.fm(Q).basis, [], "an empty block, not a missing one");
+  const inq = w.inquiryModule;
+  assert.ok(inq, "inquiry is booted");
+  assert.equal(inq.basisFor(Q).legs.some((l) => l.target_id === REF), false);
+  assert.deepEqual(frontOf(w.fm(Q)).basis, [], "an empty block, not a missing one");
   const log = w.md(Q).slice(w.md(Q).indexOf("## Session Log"));
-  for (const part of [V("ann"), REF, `edition ${ED}`, "the case was re-opened"]) assert.ok(log.includes(part), part);
-  assert.equal(w.fm(Q).last_updated, STAMP);
+  for (const part of [V("ann"), REF, `edition ${ED}`, "the case was re-opened"]) assert.ok(log.includes(String(part)), String(part));
+  assert.equal(frontOf(w.fm(Q)).last_updated, STAMP);
   /* history keeps the earlier bytes */
-  const history = Object.entries(w.record.readImage(Q)).filter(([path]) => path.startsWith("_history/bundle_")).map(([, text]) => text);
-  assert.ok(history.some((text) => text.includes(`target: ${REF}`)), "a snapshot holds the leg");
+  const image = w.record.readImage(Q);
+  assert.ok(image, "the question's image");
+  const history = Object.entries(image).filter(([path]) => path.startsWith("_history/bundle_")).map(([, text]) => text);
+  assert.ok(history.some((text) => {
+    if (typeof text !== "string") assert.fail("a snapshot held as a blob");
+    return text.includes(`target: ${REF}`);
+  }), "a snapshot holds the leg");
   assert.ok(withLeg.includes(`target: ${REF}`));
   /* and it can be cited again: the control that the withdrawal left the question as it was before */
   assert.equal(cite().ok, true);
-  assert.equal(w.fm(Q).basis.length, 1);
+  assert.equal(listOf(w.fm(Q), "basis").length, 1);
 });
 
 test("R17: withdrawing one leg leaves the question's other legs untouched, byte for byte", () => {
@@ -217,13 +283,13 @@ test("R17: withdrawing one leg leaves the question's other legs untouched, byte 
   w.info("INFO-2026-0001-doc");
   stand.accepted = true;
   return w.select(["INFO-2026-0001-doc"]).then((handle) => {
-    assert.equal(w.cit.cite({ project: Q, handle, owner: "o", ...ANN, role: "supports", note: "mine" }).ok, true);
+    assert.equal(w.cit.cite({ project: Q, handle, owner: "o", viewer: ANN.viewer, author: ANN.author, identity: ANN.identity, role: "supports", note: "mine" }).ok, true);
     assert.equal(cite().ok, true);
-    const before = w.fm(Q).basis;
+    const before = listOf(w.fm(Q), "basis");
     assert.equal(before.length, 2);
     assert.equal(withdraw().ok, true);
-    assert.deepEqual(w.fm(Q).basis, [before[0]]);
-    assert.deepEqual(w.fm(Q).references.map((e) => e.target), ["INFO-2026-0001-doc"]);
+    assert.deepEqual(frontOf(w.fm(Q)).basis, [before[0]]);
+    assert.deepEqual(listOf(w.fm(Q), "references").map((e) => rowOf(e).target), ["INFO-2026-0001-doc"]);
   });
 });
 
@@ -232,26 +298,26 @@ test("R17: refusals in order, each writing nothing: a machine, the citing object
   stand.accepted = true;
   w.info("INFO-2026-0001-doc");
   const handle = await w.select(["INFO-2026-0001-doc"]);
-  assert.equal(w.cit.cite({ project: Q, handle, owner: "o", ...ANN, role: "supports" }).ok, true);
+  assert.equal(w.cit.cite({ project: Q, handle, owner: "o", viewer: ANN.viewer, author: ANN.author, identity: ANN.identity, role: "supports" }).ok, true);
   assert.equal(cite().ok, true);
   const proj = w.project("A case", "ann");
   const snap = w.snapshot();
-  assert.equal(withdraw({ author: "class:daemon" }).reason, "MACHINE_CANNOT_CITE_IMPORTED");
+  assert.equal(reasonOf(withdraw({ author: "class:daemon" })), "MACHINE_CANNOT_CITE_IMPORTED");
   assert.deepEqual(withdraw({ inquiry: "INQ-2026-9999-nope" }), noSuchProject("INQ-2026-9999-nope"));
-  assert.equal(withdraw({ inquiry: proj }).reason, "NOT_AN_INQUIRY");
-  for (const reason of [undefined, "", "   "]) assert.equal(withdraw({ reason }).reason, "NO_REASON");
-  for (const reason of ["x".repeat(161), 'a "quote"', "a \\ slash", "two\nlines"]) assert.equal(withdraw({ reason }).reason, "BAD_REASON", reason.slice(0, 20));
+  assert.equal(reasonOf(withdraw({ inquiry: proj })), "NOT_AN_INQUIRY");
+  for (const reason of [undefined, "", "   "]) assert.equal(reasonOf(withdraw({ reason })), "NO_REASON");
+  for (const reason of ["x".repeat(161), 'a "quote"', "a \\ slash", "two\nlines"]) assert.equal(reasonOf(withdraw({ reason })), "BAD_REASON", reason.slice(0, 20));
   /* NOT_CITED: a finding the question does not rest on, an ordinary target, a ref that cannot be spelled */
-  assert.equal(withdraw({ finding: "INFO-2026-0008-y" }).reason, "NOT_CITED");
-  assert.equal(withdraw({ finding: "INFO-2026-0001-doc", import: "e".repeat(64) }).reason, "NOT_CITED");
-  assert.equal(withdraw({ finding: "not an id" }).reason, "NOT_CITED");
+  assert.equal(reasonOf(withdraw({ finding: "INFO-2026-0008-y" })), "NOT_CITED");
+  assert.equal(reasonOf(withdraw({ finding: "INFO-2026-0001-doc", import: "e".repeat(64) })), "NOT_CITED");
+  assert.equal(reasonOf(withdraw({ finding: "not an id" })), "NOT_CITED");
   assert.deepEqual(w.snapshot(), snap, "none of them wrote");
   /* sever still moves the ordinary leg, and cannot take the imported one back */
-  const sev = w.cit.sever({ project: Q, handle, owner: "o", ...ANN, reason: "wrong edition" });
+  const sev = w.cit.sever({ project: Q, handle, owner: "o", viewer: ANN.viewer, author: ANN.author, identity: ANN.identity, reason: "wrong edition" });
   assert.equal(sev.ok, true, JSON.stringify(sev).slice(0, 300));
   const impHandle = await w.select([REF]);
-  assert.equal(w.cit.sever({ project: Q, handle: impHandle, owner: "o", ...ANN, reason: "no" }).ok, false);
-  assert.equal(w.fm(Q).basis.some((l) => l.target === REF), true, "the imported leg is still there");
+  assert.equal(w.cit.sever({ project: Q, handle: impHandle, owner: "o", viewer: ANN.viewer, author: ANN.author, identity: ANN.identity, reason: "no" }).ok, false);
+  assert.equal(listOf(w.fm(Q), "basis").some((l) => rowOf(l).target === REF), true, "the imported leg is still there");
   /* the control: the withdrawal works */
   assert.equal(withdraw().ok, true);
 });
@@ -261,9 +327,11 @@ test("R17: a question that cannot be revised is refused as any write to it is, t
   stand.accepted = true;
   w.info("INFO-2026-0001-doc");
   return w.select(["INFO-2026-0001-doc"]).then((handle) => {
-    assert.equal(w.cit.cite({ project: Q, handle, owner: "o", ...ANN, role: "supports" }).ok, true);
+    assert.equal(w.cit.cite({ project: Q, handle, owner: "o", viewer: ANN.viewer, author: ANN.author, identity: ANN.identity, role: "supports" }).ok, true);
     assert.equal(cite().ok, true);
-    const divided = w.inquiryModule.divide({ target: Q, reason: "two questions", viewer: ANN.viewer, author: ANN.author,
+    const inq = w.inquiryModule;
+    assert.ok(inq, "inquiry is booted");
+    const divided = inq.divide({ target: Q, reason: "two questions", viewer: ANN.viewer, author: ANN.author,
       children: [{ id: "INQ-2026-0010-a", question: "First half?", legs: [0] }, { id: "INQ-2026-0011-b", question: "Second half?", legs: [1] }] });
     assert.ok(divided && divided.ok, JSON.stringify(divided).slice(0, 300));
     const snap = w.snapshot();
