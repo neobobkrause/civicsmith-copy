@@ -5,7 +5,9 @@
 import { seeded, V } from "../fixture.mjs";
 
 const FIELDS = [{ name: "id", type: "string" }, { name: "dept", type: "string" }, { name: "note", type: "string" }, { name: "amount", type: "number" }];
+/** A CSV of about `mib` MiB over FIELDS. @param {number} mib @returns {string} */
 export function csv(mib) {
+  /** @param {number} i */
   const line = (i) => `r${i},d${i % 20},${"note ".repeat(14)}${i % 97},${i % 1000}`;
   const lines = [FIELDS.map((f) => f.name).join(",")];
   let size = 0;

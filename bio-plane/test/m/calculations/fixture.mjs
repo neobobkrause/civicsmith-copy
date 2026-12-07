@@ -10,6 +10,7 @@ import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { membershipOf, listenerRefusal } from "../../../src/membership/index.mjs";
 import { promotionOf } from "../../../src/promotion/index.mjs";
 import { contentOf } from "../../../src/content/index.mjs";
+import { provenanceOf } from "../../../src/provenance/index.mjs";
 import { entitiesOf } from "../../../src/entities/index.mjs";
 import { eventsOf } from "../../../src/events/index.mjs";
 import { standardsOf } from "../../../src/standards/index.mjs";
@@ -336,7 +337,9 @@ function makeWorld({ now = NOW, construct = true, profiles = [PROFILE], evidence
     onReading: () => ({ ok: true }),
   };
   const content = contentOf(host, { record, membership, extraction, now: () => clock.now });
-  const prov = content.provenance;
+  /* content states its provenance as the part it reads; the instance is the host's own, which provenanceOf answers (K61) */
+  const prov = provenanceOf(host);
+  if (prov !== content.provenance) throw new Error("fixture: content's provenance is not the host's");
   prov.migrate();
   content.migrate();
   /* retrieval, real (K1593), built before any document is promoted so its projection follows every promotion */

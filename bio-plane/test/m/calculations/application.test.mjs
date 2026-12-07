@@ -17,6 +17,7 @@ const code = (r) => (r && r.ok === false ? r.reason : "ok");
 const PERIOD = { from: "2025-01-01", to: "2026-12-31" };
 /** @param {{ [name: string]: string }} params */
 const url = (params) => new URL(`https://plane.test/?${new URLSearchParams(params)}`);
+/** A figure's value, or what was handed when it is no figure. @param {unknown} f @returns {unknown} */
 const num = (f) => (f && typeof f.value === "string" ? f.value : f);
 
 /* A world whose calculations reads the providers. */
