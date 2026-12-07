@@ -1,11 +1,13 @@
 /* ai-runs' tables (R38, R49, R50, R53; Bob's ruling 3, "each module owns its tables"), moved from `schema.mjs` at the
  * module's extraction (T40-8, K624: the use counter and the ceilings moved to `ai-use`, which declares and migrates them, its R7). `lens_at_open`, `rerun_of` and `plan` (R46) are additive columns of the store's migration; they are part of the
  * table here, and `migrate` adds them to a table created before them. */
+/** @type {readonly string[]} */
 export const AI_RUNS_TABLES = Object.freeze(["ai_runs", "ai_run_bounds", "inquiry_run_surfacings",
   "ai_mode_verifications", "ai_run_looks", "ai_test_bar", "ai_group_tests"]);
 /* T41 (T41-23): `step` and `origin` (R73), and `own_step` ('1' when `step` is the run's own system step, made by this
    module after the open, R73, R74) are additive columns, added by `migrate` to a table created before them. A run's
    cost is not kept here: its figures are `ai-use`'s, one store (R76, K2482). */
+/** @type {readonly string[]} */
 export const AI_RUNS_ADDED_COLUMNS = Object.freeze(["lens_at_open", "rerun_of", "plan", "step", "origin", "own_step",
   /* R77 (T45): a re-examination run's response, stored verbatim; NULL for every other run */
   "response",
@@ -14,6 +16,7 @@ export const AI_RUNS_ADDED_COLUMNS = Object.freeze(["lens_at_open", "rerun_of", 
   /* R89 (T50): the project a run was opened in, recorded at the open and never changed; NULL for a run opened with none */
   "project"]);
 
+/** @type {string} */
 export const AI_RUNS_SCHEMA = `
 
 -- IS-6 / INVESTIGATIVE-SESSION.md §11: THE RUN IS AN OBJECT, and it is built on

@@ -10,12 +10,25 @@ import { stepsWorld } from "../steps/fixtures.mjs";
 import { AI_RUN_MODE_WRITES } from "../../../src/ai-runs/index.mjs";
 import { AI_RUN_WRITES } from "../../../src/credentials/index.mjs";
 import { AI_RUNS_CHECKS, CIVICSMITH_TEST_SET, untestedLabel } from "../../../src/run-rules/index.mjs";
+/** @import { World, WorldEnv, WorldOptions, WorldOpAnswer, AgentAnswer, AgentWorker } from "./world.mjs" */
+/** @import { OpenAnswer, OpenArgs, DispatchMemberArgs } from "../../../src/ai-runs/index.mjs" */
 
+/**
+ * `memberWorld`'s options: how ann's act is served (`signin`, `apikey` or `group`), the run's mode, whether her session
+ * (`session`) or a credential of hers (`credential`) opens it, bindings over the world's own, and the world's options.
+ * @typedef {{account?: string, mode?: string, principal?: string, env?: WorldEnv, opts?: WorldOptions}} MemberWorldOptions
+ */
+
+/** @type {WorldEnv} a test instance's pair of bindings */
 const PAIR = { CIVICSMITH_TEST_INSTANCE: "biosmoke7", INSTANCE_NAME: "biosmoke7" };
 const EMPTY = CIVICSMITH_TEST_SET;          // Civicsmith's own set, v1 with no matters: no bar can be held on it
+/** What a read answers where the test holds it is there: a row, a session, an entry. @template T @param {T | null | undefined} v @returns {T} */
+const held = (v) => { assert.ok(v, "held"); return v; };
+/** @param {OpenAnswer | WorldOpAnswer} r an open's answer, by the act or through the op */
 const refusedMode = (r) => assert.deepEqual([r.started, r.code, r.check], [false, "AI_RUN_MODE_NOT_DEPLOYED", "C-109.1"],
   JSON.stringify(r).slice(0, 300));
 
+/** @param {WorldEnv} env @param {WorldOptions} [opts] */
 async function testWorld(env, opts = {}) {
   const w = world({ env, testSet: EMPTY, bars: [], ...opts });
   await w.group("ann");
@@ -24,6 +37,7 @@ async function testWorld(env, opts = {}) {
 }
 
 test("R78: testInstance() is true exactly when the environment's CIVICSMITH_TEST_INSTANCE is a string equal to its INSTANCE_NAME, both non-empty; false otherwise and when either cannot be read", async () => {
+  /** @type {[WorldEnv, boolean][]} */
   const cases = [
     [PAIR, true],
     [{ CIVICSMITH_TEST_INSTANCE: "biosmoke8", INSTANCE_NAME: "biosmoke7" }, false],
@@ -38,6 +52,7 @@ test("R78: testInstance() is true exactly when the environment's CIVICSMITH_TEST
   ];
   for (const [env, want] of cases) assert.equal(world({ env }).runs.testInstance(), want, JSON.stringify(env));
   /* an environment that cannot be read answers false, never throws */
+  /** @type {{[binding: string]: unknown}} */
   const unreadable = {};
   Object.defineProperty(unreadable, "CIVICSMITH_TEST_INSTANCE", { get() { throw new Error("unreadable"); } });
   unreadable.INSTANCE_NAME = "biosmoke7";
@@ -49,7 +64,7 @@ test("R78: partAdmitted answers run-rules' partAdmittedOn on what this record ho
   assert.deepEqual(off.runs.partAdmitted("check"), { admitted: false, untested: null });
   const on = await testWorld(PAIR);
   assert.deepEqual(on.runs.partAdmitted("check"), { admitted: true, untested: untestedLabel("check") });
-  assert.equal(on.runs.partAdmitted("check").untested.kind, "untested");
+  assert.equal(held(on.runs.partAdmitted("check").untested).kind, "untested");
   /* the chain stands: investigate is not admitted until check is verified live, even on a test instance */
   assert.deepEqual(on.runs.partAdmitted("investigate"), { admitted: false, untested: null });
   /* a bar held: admitted unlabelled whatever the instance (the label follows the bar, not the instance) */
@@ -65,14 +80,16 @@ test("R78, R40, R10, R19, R28: an open in mode check on Civicsmith's empty set o
   const o = await w.runs.open(OPEN());
   assert.equal(o.started, true, JSON.stringify(o));
   assert.deepEqual(o.untested, label, "R10's answer carries the label");
-  assert.deepEqual(JSON.parse(w.row(`SELECT untested FROM ai_runs WHERE run='R1'`).untested), { ...label },
+  const recorded = held(w.row(`SELECT untested FROM ai_runs WHERE run='R1'`)).untested;
+  assert.ok(typeof recorded === "string", "the label recorded as JSON text");
+  assert.deepEqual(JSON.parse(recorded), { ...label },
     "recorded at the open (R32)");
-  assert.deepEqual((await w.runs.read({ run: "R1", viewer: "admin" })).session.untested, label, "R19's session.untested");
-  assert.deepEqual(w.runs.runFor("R1", "admin").untested, label, "R28's runFor carries the label");
+  assert.deepEqual(held((await w.runs.read({ run: "R1", viewer: "admin" })).session).untested, label, "R19's session.untested");
+  assert.deepEqual(held(w.runs.runFor("R1", "admin")).untested, label, "R28's runFor carries the label");
   /* recorded, never derived later: the instance ceasing to be a test instance does not remove the run's label */
   w.runs.env = {};
-  assert.deepEqual((await w.runs.read({ run: "R1", viewer: "admin" })).session.untested, label);
-  assert.deepEqual(w.runs.runFor("R1", "admin").untested, label);
+  assert.deepEqual(held((await w.runs.read({ run: "R1", viewer: "admin" })).session).untested, label);
+  assert.deepEqual(held(w.runs.runFor("R1", "admin")).untested, label);
   /* controls: not a test instance, refused C-109.1, nothing written */
   for (const env of [{ CIVICSMITH_TEST_INSTANCE: "biosmoke8", INSTANCE_NAME: "biosmoke7" },
                      { CIVICSMITH_TEST_INSTANCE: "", INSTANCE_NAME: "biosmoke7" },
@@ -99,15 +116,19 @@ test("R78, R10, R19, R28: a run the bar admitted carries no label — untested i
   const w = world({ env: PAIR });
   await w.group("ann"); w.bundle(INQ);
   const o = await w.runs.open(OPEN());
+  assert.equal(o.started, true, JSON.stringify(o));
   assert.deepEqual([o.started, o.untested], [true, null]);
-  assert.equal((await w.runs.read({ run: "R1", viewer: "admin" })).session.untested, null);
-  assert.equal(w.runs.runFor("R1", "admin").untested, null);
-  assert.equal(w.row(`SELECT untested FROM ai_runs WHERE run='R1'`).untested, null);
+  assert.equal(held((await w.runs.read({ run: "R1", viewer: "admin" })).session).untested, null);
+  assert.equal(held(w.runs.runFor("R1", "admin")).untested, null);
+  assert.equal(held(w.row(`SELECT untested FROM ai_runs WHERE run='R1'`)).untested, null);
 });
 
 test("R78, R23's input: an exploring run's origin is judged with investigate's admission through partAdmitted — refused while check is unverified even on a test instance; once check is verified live, admitted on the exception; control: the same record on a non-test instance stays refused", async () => {
+  /** @type {OpenArgs} */
   const own = { origin: "explore", place: stepsWorld().place, work: "find the fee schedule" };
-  for (const [env, opens] of [[PAIR, true], [{}, false]]) {
+  /** @type {[WorldEnv, boolean][]} a test instance, and not one */
+  const instances = [[PAIR, true], [{}, false]];
+  for (const [env, opens] of instances) {
     const w = world({ env, testSet: EMPTY, bars: [], steps: stepsWorld().steps });
     await w.group("ann"); w.bundle(INQ);
     assert.equal((await w.runs.open(OPEN({ run: "S", ...own }))).code, env === PAIR ? "AI_RUN_EXPLORE_NOT_DEPLOYABLE" : "AI_RUN_MODE_NOT_DEPLOYED");
@@ -133,9 +154,12 @@ const SHAPE = /^aik-[0-9a-f]{64}$/;
 /** A world where ann's run is hers (`principal` `member:ann`, opened by her session, or `member:ann/tok-m`, on a credential
  *  of hers minted before T47), with the agent-worker binding `aw`; `account` is how ann's act is served: her own held
  *  sign-in (`signin`), her API-key reference (`apikey`), or the group's key (`group`). */
+/** @param {AgentWorker | null} aw @param {MemberWorldOptions} [options] */
 async function memberWorld(aw, { account = "signin", mode = "check", principal = "session", env = {}, opts = {} } = {}) {
-  const w = world({ env: { AGENT_WORKER: aw, STORE: { idFromName: (n) => `id:${n}` }, AI_RUN_DISPATCH_WAIT_MS: "50", ...env },
-                    ...(mode === "plan" ? { deployedModes: ["check", "plan"] } : {}), ...opts });
+  /** @type {WorldOptions} the modes a plan run needs deployed */
+  const modes = mode === "plan" ? { deployedModes: ["check", "plan"] } : {};
+  const w = world({ env: { AGENT_WORKER: aw, STORE: { idFromName: (/** @type {string} */ n) => `id:${n}` }, AI_RUN_DISPATCH_WAIT_MS: "50", ...env },
+                    ...modes, ...opts });
   await w.group("ann", "bob", { noAccount: ["ann", "bob"] });
   if (account === "signin") await w.signin("ann");
   if (account === "apikey") await w.account("ann");
@@ -150,7 +174,7 @@ async function memberWorld(aw, { account = "signin", mode = "check", principal =
     const m = w.credentials.aiCredentialMint({ who: "ann", tokenId: "tok-m", secretSha: sha(TOKEN_M), principalKind: "member",
       taskScope: "investigative", writes: ["airuntick"], note: "ann's own key" });
     assert.equal(m.ok, true, JSON.stringify(m));
-    const c = w.credentials.aiCredentialLook({ secretSha: sha(TOKEN_M) }).credential;
+    const c = held(w.credentials.aiCredentialLook({ secretSha: sha(TOKEN_M) }).credential);
     stamp = `${c.principal}/${c.tokenId}`;
   }
   w.ctx.id = { equals: (x) => x === "id:bio" };
@@ -167,11 +191,14 @@ async function memberWorld(aw, { account = "signin", mode = "check", principal =
   }
   return { w, stamp };
 }
+/** @param {World} w */
 const runLog = (w) => w.rows(`SELECT * FROM observation_log WHERE authority_kind='run' AND authority='R1' ORDER BY seq`);
 /** The run credentials credentials R63 recorded for `run`, oldest first. */
+/** @param {World} w @param {string} [run] */
 const runCreds = (w, run = "R1") => w.rows(`SELECT token_id, secret_sha, principal, scope_writes, run, revoked_at FROM ai_credentials
                                              WHERE run = ? ORDER BY rowid`, run);
 /** Every row of every table the dispatch could touch, for "the token enters no record". */
+/** @param {World} w */
 const everything = (w) => w.rows(`SELECT name FROM sqlite_master WHERE type='table'`)
   .map((t) => JSON.stringify(w.rows(`SELECT * FROM "${t.name}"`))).join("\n");
 
@@ -179,18 +206,21 @@ test("R18 (T47; N955; credentials R63): a check run opened by her session is dis
   const aw = agentWorker();
   const { w } = await memberWorld(aw);
   const d = await w.runs.dispatchMemberRun({ run: "R1", by: "member:ann", at: "2026-07-01T00:01:00Z" });
-  assert.deepEqual([d.found, d.dispatched, d.dispatch.state], [true, true, "DISPATCHED"], JSON.stringify(d));
+  assert.deepEqual([d.found, d.dispatched, held(d.dispatch).state], [true, true, "DISPATCHED"], JSON.stringify(d));
   assert.equal(aw.calls.length, 1);
-  assert.equal(aw.calls[0].url, "https://agent-worker/run");
-  const sent = aw.calls[0].body;
+  assert.equal(held(aw.calls[0]).url, "https://agent-worker/run");
+  const sent = held(aw.calls[0]).body;
   assert.match(sent.credential, SHAPE, "the minted token in the gate's shape");
   assert.deepEqual({ ...sent, credential: "·" }, { run_id: "R1", store: "bio", credential: "·",
     account: { kind: "signin", level: "member", secret: SIGNIN_TOKEN("ann"), member: "member:ann", suggestions: false } });
   const creds = runCreds(w);
   assert.equal(creds.length, 1, "one credential minted for the segment");
-  assert.deepEqual([creds[0].principal, creds[0].run, creds[0].secret_sha, JSON.parse(creds[0].scope_writes), creds[0].revoked_at],
+  const cred0 = held(creds[0]);
+  const scope = cred0.scope_writes;
+  assert.ok(typeof scope === "string", "the writes held as JSON text");
+  assert.deepEqual([cred0.principal, cred0.run, cred0.secret_sha, JSON.parse(scope), cred0.revoked_at],
                    ["member:ann", "R1", sha(sent.credential), [...AI_RUN_MODE_WRITES.check], null]);
-  const look = w.credentials.aiCredentialLook({ secretSha: sha(sent.credential) }).credential;
+  const look = held(w.credentials.aiCredentialLook({ secretSha: sha(sent.credential) }).credential);
   assert.deepEqual([look.principal, look.principalKind, look.run, look.revoked], ["member:ann", "member", "R1", false]);
   assert.equal(JSON.stringify(sent).includes("bob"), false, "no other member's account or credential");
   assert.equal(JSON.stringify(d).includes(sent.credential), false, "the token is never answered");
@@ -203,7 +233,7 @@ test("R18 (T47): a second dispatch mints anew, revoking the run's earlier segmen
   assert.equal((await w.runs.dispatchMemberRun({ run: "R1", by: "member:ann" })).dispatched, true);
   assert.equal((await w.runs.dispatchMemberRun({ run: "R1", by: "member:ann" })).dispatched, true);
   assert.equal(aw.calls.length, 2);
-  assert.notEqual(aw.calls[0].body.credential, aw.calls[1].body.credential, "minted anew");
+  assert.notEqual(held(aw.calls[0]).body.credential, held(aw.calls[1]).body.credential, "minted anew");
   const creds = runCreds(w);
   assert.equal(creds.length, 2);
   assert.deepEqual(creds.map((c) => c.revoked_at !== null), [true, false], "at most one live per run");
@@ -223,7 +253,10 @@ test("R18 (T47): a plan run's segment credential holds exactly airuntick, option
   assert.equal(d.dispatched, true, JSON.stringify(d));
   assert.deepEqual(aw.calls.map((c) => c.body.account), [{ kind: "signin", level: "member", secret: SIGNIN_TOKEN("ann"),
                                                           member: "member:ann", suggestions: false }]);
-  assert.deepEqual(JSON.parse(runCreds(w)[0].scope_writes).sort(), ["airunclose", "airuntick", "optionpropose"]);
+  const writes = held(runCreds(w)[0]).scope_writes;
+  assert.ok(typeof writes === "string", "the writes held as JSON text");
+  assert.deepEqual(/** @type {string[]} credentials' row holds a JSON list of write names, decoded where read */ (JSON.parse(writes)).sort(),
+    ["airunclose", "airuntick", "optionpropose"]);
 });
 
 test("R18 (T47) controls: a `credential` in the request changes nothing and is never read; a mint refused AI_KEPT_AWAY is answered unchanged and sends nothing; a mint that throws or answers nothing is withheld CREDENTIAL_RECORD_SILENT", async () => {
@@ -231,7 +264,9 @@ test("R18 (T47) controls: a `credential` in the request changes nothing and is n
   const aw = agentWorker();
   const { w } = await memberWorld(aw);
   for (const credential of [TOKEN_M, "not-a-token", { toString() { throw new Error("read"); } }]) {
-    const d = await w.runs.dispatchMemberRun({ run: "R1", by: "member:ann", credential });
+    /** @type {DispatchMemberArgs & {credential: unknown}} a field the dispatch does not take */
+    const asked = { run: "R1", by: "member:ann", credential };
+    const d = await w.runs.dispatchMemberRun(asked);
     assert.equal(d.dispatched, true, JSON.stringify(d));
   }
   assert.equal(aw.calls.length, 3);
@@ -278,6 +313,7 @@ test("R18 (T46, T47) controls: another member's `by` is AI_RUN_NOT_PRINCIPAL; ab
   const aw = agentWorker();
   const { w, stamp } = await memberWorld(aw);
   const before = w.dump();
+  /** @param {DispatchMemberArgs} o */
   const disp = (o) => w.runs.dispatchMemberRun({ run: "R1", by: "member:ann", ...o });
   const notPrincipal = await disp({ by: "member:bob" });
   assert.deepEqual([notPrincipal.dispatched, notPrincipal.code, notPrincipal.check],
@@ -318,7 +354,7 @@ test("R18 (T46, T47) controls: another member's `by` is AI_RUN_NOT_PRINCIPAL; ab
 
 test("R18 (T46; K2920): a run of a mode other than check or plan on her own sign-in is withheld MEMBER_RUN_MODE_NOT_ADMITTED, nothing sent", async () => {
   const aw = agentWorker();
-  const w = world({ env: { AGENT_WORKER: aw, STORE: { idFromName: (n) => `id:${n}` } }, deployedModes: ["check", "investigate"] });
+  const w = world({ env: { AGENT_WORKER: aw, STORE: { idFromName: (/** @type {string} */ n) => `id:${n}` } }, deployedModes: ["check", "investigate"] });
   await w.group("ann", { noAccount: ["ann"] });
   await w.signin("ann");
   w.ctx.id = { equals: (x) => x === "id:bio" };
@@ -342,26 +378,33 @@ test("R18 (T46; K2920): a run of a mode other than check or plan on her own sign
 test("R18 (T46): the wake still withholds a member's own sign-in run as MEMBER_PRINCIPAL_RUN, no call counted; and a dispatch at her act whose call is refused or incomplete appends the wake's one entry saying the run is still resumable, one still running at the bound appends nothing", async () => {
   const aw = agentWorker();
   const { w } = await memberWorld(aw);
+  /** @type {{R1: [{request: string, state: string, woken?: boolean}]}} the one request, woken once marked */
   const reqs = { R1: [{ request: "q1", state: "captured" }] };
   w.runs.registerWaitSource("capture-requests", { tickMs: () => 5000, holds: () => [], woken: () => (reqs.R1[0].woken ? [] : ["R1"]),
     completions: () => reqs.R1.filter((q) => !q.woken), markWoken: () => { reqs.R1[0].woken = true; } });
   const woke = await w.runs.wake(Date.parse("2026-07-01T00:00:10Z"));
-  assert.deepEqual([woke.wakes[0].resume, woke.dispatched], ["MEMBER_PRINCIPAL_RUN", 0]);
+  assert.deepEqual([held(woke.wakes[0]).resume, woke.dispatched], ["MEMBER_PRINCIPAL_RUN", 0]);
   assert.equal(aw.calls.length, 0);
   assert.equal(runCreds(w).length, 0, "the wake mints nothing");
   // fixtures-contract: agent-worker dispatch-refusal
-  for (const answer of [{ status: 400, body: { ok: false, reason: "BAD_BODY", code: "BAD_BODY", worker: "agent-worker", detail: "d" } }, "throw"]) {
+  /** @type {AgentAnswer[]} a refusal, and a network that fails */
+  const answers = [{ status: 400, body: { ok: false, reason: "BAD_BODY", code: "BAD_BODY", worker: "agent-worker", detail: "d" } }, "throw"];
+  for (const answer of answers) {
     const x = await memberWorld(agentWorker(answer));
     const r = await x.w.runs.dispatchMemberRun({ run: "R1", by: "member:ann" });
-    assert.deepEqual([r.dispatched, r.dispatch.state], [false, answer === "throw" ? "SILENT" : "REFUSED"]);
+    assert.deepEqual([r.dispatched, held(r.dispatch).state], [false, answer === "throw" ? "SILENT" : "REFUSED"]);
     const rows = runLog(x.w);
     assert.equal(rows.length, 1);
-    assert.match(rows[0].detail, /did not complete .*still resumable/);
+    const detail = held(rows[0]).detail;
+    assert.ok(typeof detail === "string", "the entry's detail is text");
+    assert.match(detail, /did not complete .*still resumable/);
   }
   const slow = await memberWorld(agentWorker("hang"));
   const r = await slow.w.runs.dispatchMemberRun({ run: "R1", by: "member:ann" });
-  assert.deepEqual([r.dispatched, r.dispatch.state, runLog(slow.w).length], [false, "SILENT", 1], "R82: no acceptance within the bound");
-  assert.match(runLog(slow.w)[0].detail, /did not complete .*still resumable/);
+  assert.deepEqual([r.dispatched, held(r.dispatch).state, runLog(slow.w).length], [false, "SILENT", 1], "R82: no acceptance within the bound");
+  const slowDetail = held(runLog(slow.w)[0]).detail;
+  assert.ok(typeof slowDetail === "string", "the entry's detail is text");
+  assert.match(slowDetail, /did not complete .*still resumable/);
 });
 
 test("R14 (T47; N955; credentials R63): after the exit commits a run's ending, every segment credential minted for it is revoked — by a close, a tick that exhausts a bound, and the reaper alike; another run's stays live; a credentials call that throws never changes the exit or its answer", async () => {
@@ -371,15 +414,15 @@ test("R14 (T47; N955; credentials R63): after the exit commits a run's ending, e
   const o2 = await w.runs.open(OPEN({ run: "R2", principalPlane: stamp, principalClaude: "member:ann", actor: "member:ann", viewer: "member:ann" }));
   assert.equal(o2.started, true);
   await w.runs.dispatchMemberRun({ run: "R2", by: "member:ann" });
-  assert.deepEqual([runCreds(w, "R1")[0].revoked_at, runCreds(w, "R2")[0].revoked_at], [null, null]);
+  assert.deepEqual([held(runCreds(w, "R1")[0]).revoked_at, held(runCreds(w, "R2")[0]).revoked_at], [null, null]);
   const c = await w.runs.close({ run: "R1", bound: "completed", caller: stamp, viewer: "member:ann", actor: "member:ann" });
   assert.equal(c.terminated, true);
-  assert.notEqual(runCreds(w, "R1")[0].revoked_at, null, "the close revokes R1's");
-  assert.equal(runCreds(w, "R2")[0].revoked_at, null, "another run's stays live");
-  assert.equal(w.credentials.aiCredentialLook({ secretSha: runCreds(w, "R1")[0].secret_sha }).credential.revoked, true);
+  assert.notEqual(held(runCreds(w, "R1")[0]).revoked_at, null, "the close revokes R1's");
+  assert.equal(held(runCreds(w, "R2")[0]).revoked_at, null, "another run's stays live");
+  assert.equal(held(w.credentials.aiCredentialLook({ secretSha: held(runCreds(w, "R1")[0]).secret_sha }).credential).revoked, true);
   /* the reaper's ending (the dispatch extended R2's lease from the real clock, R83) */
-  assert.equal(w.runs.reap(Date.now() + 3600000).reaped.find((x) => x.run === "R2").terminated, true);
-  assert.notEqual(runCreds(w, "R2")[0].revoked_at, null);
+  assert.equal(held(w.runs.reap(Date.now() + 3600000).reaped.find((x) => x.run === "R2")).terminated, true);
+  assert.notEqual(held(runCreds(w, "R2")[0]).revoked_at, null);
   /* a tick that exhausts a bound */
   const t = await memberWorld(agentWorker());
   const o3 = await t.w.runs.open(OPEN({ run: "R3", principalPlane: t.stamp, principalClaude: "member:ann", actor: "member:ann",
@@ -387,14 +430,16 @@ test("R14 (T47; N955; credentials R63): after the exit commits a run's ending, e
   assert.equal(o3.started, true);
   await t.w.runs.dispatchMemberRun({ run: "R3", by: "member:ann" });
   const tk = await t.w.runs.tick({ run: "R3", consume: { fetches: 1 }, caller: t.stamp, viewer: "member:ann", actor: "member:ann" });
+  assert.ok("ended" in tk, JSON.stringify(tk));
+  assert.equal(tk.ticked, true, JSON.stringify(tk));
   assert.equal(tk.ended && tk.ended.terminated, true, JSON.stringify(tk));
-  assert.notEqual(runCreds(t.w, "R3")[0].revoked_at, null);
+  assert.notEqual(held(runCreds(t.w, "R3")[0]).revoked_at, null);
   /* control: the credentials call throws — the ending and its answer are as they would be */
   const x = await memberWorld(agentWorker());
   x.w.credentials.aiRunCredentialsEnd = () => { throw new Error("store gone"); };
   const ok = await x.w.runs.close({ run: "R1", bound: "completed", caller: x.stamp, viewer: "member:ann", actor: "member:ann" });
   assert.deepEqual([ok.terminated, ok.status, ok.bound], [true, "finished", "completed"]);
-  assert.equal(x.w.row(`SELECT status FROM ai_runs WHERE run='R1'`).status, "finished");
+  assert.equal(held(x.w.row(`SELECT status FROM ai_runs WHERE run='R1'`)).status, "finished");
 });
 
 test("R79 (T47; K3060 D10, K3068): a sentinel sign-in token held for the payer reaches the stub agent-worker's account.secret and no record or answer; control: an apikey account is unchanged", async () => {
@@ -402,25 +447,26 @@ test("R79 (T47; K3060 D10, K3068): a sentinel sign-in token held for the payer r
   const { w } = await memberWorld(aw);
   const d = await w.runs.dispatchMemberRun({ run: "R1", by: "member:ann" });
   assert.equal(d.dispatched, true);
-  assert.deepEqual([aw.calls[0].body.account.kind, aw.calls[0].body.account.secret], ["signin", SIGNIN_TOKEN("ann")]);
+  assert.deepEqual([held(aw.calls[0]).body.account.kind, held(aw.calls[0]).body.account.secret], ["signin", SIGNIN_TOKEN("ann")]);
   assert.equal(everything(w).includes(SIGNIN_TOKEN("ann")), false, "the sentinel enters no record");
   assert.equal(JSON.stringify(d).includes(SIGNIN_TOKEN("ann")), false, "nor the answer");
   /* control: an API key is carried as before, through the wake's dispatch of an organisation run (scheduler.test.mjs holds
      the rest of that path) */
   const TOKEN = "instance-ai-secret-value-7f3c";
   const aw2 = agentWorker();
-  const x = world({ env: { AGENT_WORKER: aw2, INSTANCE_AI_TOKEN: TOKEN, STORE: { idFromName: (n) => `id:${n}` }, AI_RUN_DISPATCH_WAIT_MS: "50" } });
+  const x = world({ env: { AGENT_WORKER: aw2, INSTANCE_AI_TOKEN: TOKEN, STORE: { idFromName: (/** @type {string} */ n) => `id:${n}` }, AI_RUN_DISPATCH_WAIT_MS: "50" } });
   await x.group("ann");
   x.bundle(INQ);
   x.credentials.aiCredentialMint({ who: "admin", tokenId: "tok-org", secretSha: sha(TOKEN), principalKind: "organisation",
     taskScope: "investigative", writes: ["airuntick"], note: "the instance's key" });
-  const cred = x.credentials.aiCredentialLook({ secretSha: sha(TOKEN) }).credential;
+  const cred = held(x.credentials.aiCredentialLook({ secretSha: sha(TOKEN) }).credential);
   x.ctx.id = { equals: (v) => v === "id:bio" };
   await x.runs.open(OPEN({ principalPlane: `${cred.principal}/${cred.tokenId}` }));
+/** @type {[{request: string, state: string, woken?: boolean}]} the one request, woken once marked */
   const reqs = [{ request: "q1", state: "captured" }];
   x.runs.registerWaitSource("capture-requests", { tickMs: () => 5000, holds: () => [], woken: () => (reqs[0].woken ? [] : ["R1"]),
     completions: () => reqs.filter((q) => !q.woken), markWoken: () => { reqs[0].woken = true; } });
   await x.runs.wake(Date.parse("2026-07-01T00:00:10Z"));
-  assert.deepEqual(aw2.calls[0].body.account, { kind: "apikey", level: "member", secret: "secret-of-ann", member: "member:ann",
+  assert.deepEqual(held(aw2.calls[0]).body.account, { kind: "apikey", level: "member", secret: "secret-of-ann", member: "member:ann",
                                                 suggestions: false });
 });
