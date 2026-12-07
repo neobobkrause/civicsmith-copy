@@ -67,7 +67,9 @@ import "../../bio-plane/test/sandbox.mjs";
 import { LEVELS, REPORTING_LEVEL, emptyLevelCandidates } from "../../agent-harness/src/harness.mjs";
 /* agent-harness R18 (T50): an absence is written only for a level the shell shows was read over a document, so these
    direct calls state it the way the shell does: one read of each level, three documents in scope. */
-const SCOPE = Object.fromEntries(LEVELS.map((l) => [l, { reads: 1, documents: 3 }]));
+/** @type {JsonObject} */
+const SCOPE = {};
+for (const l of LEVELS) SCOPE[l] = { reads: 1, documents: 3 };
 import { REPORT_KEYS, checkReport } from "../../agent-harness/src/subsession.mjs";
 /* T19 (rule 1): the version-name grammar and the placeholder predicate are basis-versions' (its R1). */
 import { VERSION_NAME_RE, isBoilerplate } from "../../bio-plane/src/basis-versions/index.mjs";
@@ -76,8 +78,26 @@ import { SUGGEST_KINDS, SUGGEST_LEVELS } from "../../bio-plane/src/run-productio
 import { reportsAs } from "../../bio-plane/src/skilldoctrine.mjs";
 import { OBSERVATION_LEVELS } from "../../bio-plane/src/run-rules/index.mjs";
 import { WIRE_KINDS, WIRE_LEVELS, DESCRIPTION_MIN } from "../../agent-steps/test/plane-suggest.mjs";
+/** @import { LevelEmptyCandidate, Json, JsonObject } from "../../agent-harness/src/harness.mjs" */
+
+/**
+ * A candidate this suite writes out by hand, beside the ones the table composes: the old spellings and a legal
+ * non-empty-level one.
+ * @typedef {Object} WrittenCandidate
+ * @property {string} kind
+ * @property {string} name
+ * @property {string} [level]
+ * @property {string} [observed_at]
+ * @property {string | null} description
+ */
+
+/** @template T @param {readonly T[]} list @param {number} i @returns {T} */
+function nth(list, i) { const v = list[i]; if (v === undefined) throw new TypeError(`item ${i} is absent`); return v; }
+/** Whether `list` holds `v`; an absent `v` is held by no list of strings. @param {readonly string[]} list @param {string | undefined} v */
+const holds = (list, v) => v !== undefined && list.includes(v);
 
 let pass = 0, fail = 0;
+/** @param {string} label @param {unknown} got @param {unknown} want */
 const t = (label, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `\n         want ${JSON.stringify(want)}\n         got  ${JSON.stringify(got)}`}`);
@@ -90,7 +110,9 @@ const t = (label, got, want) => {
  * composed candidate carries, and NOTHING ELSE — see the header. It returns the
  * list of refusals a deployed plane would raise, in the order it would raise
  * them, so an assertion can say WHICH refusal and not merely "refused". */
+/** @param {LevelEmptyCandidate | WrittenCandidate | undefined} c @returns {string[]} */
 function wireRefusals(c) {
+  /** @type {string[]} */
   const out = [];
   const kind = String(c?.kind ?? "").trim();
   /* is-suggest-shape */
@@ -110,7 +132,7 @@ function wireRefusals(c) {
 
 /* THE CORPUS, PRINTED AND FLOORED. A headline totality assertion over an empty
    fixture has passed in this repository three times. */
-const REPORTS = LEVELS.map((l, i) => ({ level: l, state: "LOOKED_ABSENT", observed_at: `log:${i + 1}` }));
+const REPORTS = LEVELS.map(/** @returns {Json} */ (l, i) => ({ level: l, state: "LOOKED_ABSENT", observed_at: `log:${i + 1}` }));
 const CANDIDATES = emptyLevelCandidates({ reports: REPORTS, scope: SCOPE }, "INQ-1");
 console.log(`\ncorpus: ${LEVELS.length} level(s) reported LOOKED_ABSENT -> ${CANDIDATES.length} candidate(s)`);
 for (const c of CANDIDATES) console.log(`  ${JSON.stringify({ name: c.name, kind: c.kind, level: c.level })}`);
@@ -142,7 +164,7 @@ console.log("\n--- W3 · EACH FIELD AGAINST THE PLANE'S OWN EXPRESSION, so a gre
       c.name.includes(":"), false);
     t(`'${c.name}' names a kind the catalogue holds`,
       Object.prototype.hasOwnProperty.call(SUGGEST_KINDS, c.kind), true);
-    t(`'${c.name}' names a level SUGGEST_LEVELS holds`, SUGGEST_LEVELS.includes(c.level), true);
+    t(`'${c.name}' names a level SUGGEST_LEVELS holds`, holds(SUGGEST_LEVELS, c.level), true);
     t(`'${c.name}' carries an observation-log address`,
       typeof c.observed_at === "string" && c.observed_at.trim() !== "", true);
     t(`'${c.name}' is not filler by the plane's OWN predicate`, isBoilerplate(c.description), false);
@@ -162,7 +184,7 @@ console.log("\n--- W4 · THE TWO VOCABULARIES, PINNED TO THE PLANE IN BOTH DIREC
   t("REPORTING_LEVEL is TOTAL over LEVELS — every level has a reporting spelling",
     LEVELS.filter((l) => !REPORTING_LEVEL[l]), []);
   t("every reporting spelling is one the plane holds",
-    LEVELS.map((l) => REPORTING_LEVEL[l]).filter((s) => !SUGGEST_LEVELS.includes(s)), []);
+    LEVELS.map((l) => REPORTING_LEVEL[l]).filter((s) => !holds(SUGGEST_LEVELS, s)), []);
   t("the pairing is exactly the one the plane's OWN bridge produces (skilldoctrine reportsAs)",
     LEVELS.map((l) => REPORTING_LEVEL[l]), LEVELS.map((l) => reportsAs(l)));
   t("and it is a CEILING too: the two vocabularies cover the same four levels",
@@ -189,7 +211,7 @@ console.log("\n--- W5 · WHY `description` HAD TO BE COMPOSED: a REPORT has no s
     checkReport({ level: "meaning", state: "LOOKED_ABSENT", observed_at: "log:1" }), null);
 
   /* COMPOSED, NOT SUBSTITUTED. Every word is a fact the report carried. */
-  const c = CANDIDATES[0];
+  const c = nth(CANDIDATES, 0);
   t("the composed description names the level it is about", c.description.includes("meaning"), true);
   t("and the observation-log address that establishes it", c.description.includes("log:1"), true);
   t("and the question it belongs to, as \"this question\" and never its record id (agent-harness R13)", [c.description.includes("this question"), c.description.includes("INQ-1")], [true, false]);
@@ -200,9 +222,9 @@ console.log("\n--- W6 · THE MODEL'S SUMMARY IS NEVER SUBSTITUTED (NOR, SINCE ag
   /* A model that writes "n/a" must not be able to turn the instrument's own
      object back into filler — which is what a bare `description: r.summary`
      would have done, one field further along the same defect. */
-  const withSummary = emptyLevelCandidates(
+  const withSummary = nth(emptyLevelCandidates(
     { reports: [{ level: "meaning", state: "LOOKED_ABSENT", observed_at: "log:1",
-                  summary: "four searches, no minutes published since March" }], scope: SCOPE }, "INQ-1")[0];
+                  summary: "four searches, no minutes published since March" }], scope: SCOPE }, "INQ-1"), 0);
   /* agent-harness R14: the summary is the model's free prose and may carry record ids, so it is no longer appended; the
      description is the table's own sentence and stays whole whatever the model wrote. */
   t("a real summary is not carried through (agent-harness R14), and the composed sentence stands",
