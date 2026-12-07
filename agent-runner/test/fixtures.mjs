@@ -4,11 +4,30 @@
  * with the trace and trace_detail the image adds. */
 import { stubSdk, success, request, startRunner, conversation, MEMBER } from './helpers.mjs';
 import { GOOD_CODE } from './stubs/claude-values.mjs';
+/** @import { RunnerHandle, PostAnswer, RunnerAnswer, StubSdk, StubMessage, TestRequest, Frame } from './helpers.mjs' */
+
+/**
+ * @typedef {Object} SigninCase how a sign-in route's code is reached: the stubbed binary's mode and the steps over the wire
+ * @property {string} mode
+ * @property {(r: RunnerHandle) => Promise<PostAnswer>} step
+ */
+/**
+ * @typedef {Object} ConversationCase how a conversation code is reached: the SDK it runs on and the request it is sent
+ * @property {() => StubSdk} sdk
+ * @property {() => TestRequest} request
+ */
+/**
+ * @typedef {Object} RunnerRefusal the runner's real refusal for a code
+ * @property {number | null} status the HTTP status for a sign-in route's code; null for a conversation code
+ * @property {RunnerAnswer | Frame} body the JSON answer (`{ok: false, code, detail, trace, trace_detail}`), or the
+ *   conversation's final frame (`{ok: false, code, detail}`)
+ */
 
 const OTHER = 'member-0b42';
 const SIGNIN_HELD = { mode: 'ok' };
 
 // The sign-in route codes (src/signin.mjs, src/entry.mjs): each step over the wire, after whatever it needs to be refused.
+/** @type {{ [code: string]: SigninCase }} */
 const SIGNIN = {
   BAD_REQUEST: { ...SIGNIN_HELD, step: (r) => r.post('/signin', 'not a JSON object') },
   BAD_MEMBER: { ...SIGNIN_HELD, step: (r) => r.post('/signin', { member: '' }) },
@@ -35,9 +54,11 @@ const SIGNIN = {
 };
 
 // The conversation codes (src/runner.mjs): each conversation request over the connection, the SDK doubled where it must end so.
+/** @type {StubMessage} */
 const authAssistant = { type: 'assistant', error: 'authentication_failed', message: { content: [{ type: 'text', text: 'Invalid API key · Please run /login' }] } };
 const authRetry = { type: 'system', subtype: 'api_retry', attempt: 1, max_retries: 10, retry_delay_ms: 500, error_status: 401, error: 'authentication_failed' };
 // The SDK's stream: the messages given before the query's result, as Claude Code would send them.
+/** @type {(msgs: StubMessage[], result: StubMessage) => StubSdk} */
 const sdkYielding = (msgs, result) => {
   const { sdk } = stubSdk(async () => result);
   const query = sdk.query;
@@ -46,6 +67,7 @@ const sdkYielding = (msgs, result) => {
   })();
   return sdk;
 };
+/** @type {{ [code: string]: ConversationCase }} */
 const CONVERSATION = {
   NO_CREDENTIAL: { sdk: () => stubSdk(async () => success()).sdk, request: () => request({ credential: { kind: 'apikey', member: MEMBER, secret: 'x' } }) },
   SIGNIN_NOT_HELD: { sdk: () => stubSdk(async () => success()).sdk, request: () => request({ credential: { kind: 'signin', member: MEMBER } }) },
@@ -62,9 +84,15 @@ const CONVERSATION = {
  *  BAD_MEMBER, NO_SIGNIN_WAITING, BAD_CODE, NOT_THIS_MEMBER, ATTEMPT_SUPERSEDED, SIGNIN_ADDRESS_UNEXPECTED, SIGNIN_UNAVAILABLE,
  *  SIGNIN_REFUSED, NO_CREDENTIAL, SIGNIN_NOT_HELD, SIGNIN_TOKEN_REFUSED, MAX_TURNS, SDK_ERROR. Any other code throws: the runner gives
  *  no such refusal (SIGNOUT_FAILED has no code path in this image, and RUNNER_NOT_STARTED belongs to the Worker's class, not the image). */
+/**
+ * @param {string} code
+ * @returns {Promise<RunnerRefusal>}
+ * @throws {Error} when the runner gives no refusal with that code, or answers another
+ */
 export async function runnerRefusal(code) {
-  if (Object.hasOwn(SIGNIN, code)) {
-    const { mode, step } = SIGNIN[code];
+  const signinCase = Object.hasOwn(SIGNIN, code) ? SIGNIN[code] : undefined;
+  if (signinCase) {
+    const { mode, step } = signinCase;
     const r = await startRunner(stubSdk(async () => success()).sdk, { mode });
     try {
       const { status, body } = await step(r);
@@ -72,11 +100,13 @@ export async function runnerRefusal(code) {
       return { status, body };
     } finally { await r.stop(); }
   }
-  if (Object.hasOwn(CONVERSATION, code)) {
-    const { sdk, request: req } = CONVERSATION[code];
+  const conversationCase = Object.hasOwn(CONVERSATION, code) ? CONVERSATION[code] : undefined;
+  if (conversationCase) {
+    const { sdk, request: req } = conversationCase;
     const r = await startRunner(sdk());
     try {
       const { final } = await conversation(r.base, req());
+      if (final === undefined) throw new TypeError('Cannot read properties of undefined (reading \'code\')');
       if (final.code !== code) throw new Error(`runnerRefusal: the runner answered ${final.code} for ${code}`);
       return { status: null, body: final };
     } finally { await r.stop(); }
