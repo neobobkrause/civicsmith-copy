@@ -14,7 +14,7 @@ import { machinePassageUnchecked } from "../../../src/inquiry/index.mjs";
 const DOC = "INFO-2026-0001-a", DOC2 = "INFO-2026-0002-b", Q = "INQ-2026-0001-q";
 const T = "2026-09-27T00:00:00Z", ALICE = "member:alice";
 const UNCHECKED = machinePassageUnchecked("probe");
-/** @import { PassageLeg, PassageVerdict, VersionActAnswer } from "../../../src/basis-versions/index.mjs" */
+/** @import { PassageLeg, PassageVerdict, VersionActAnswer, VersionActArgs, NarrowArgs, RowFields } from "../../../src/basis-versions/index.mjs" */
 /** @import { World } from "./fixture.mjs" */
 
 /** A call's members, read member by member. @typedef {{readonly [field: string]: unknown}} Fields */
@@ -52,9 +52,9 @@ function read({ taken = false } = {}) {
   const fn = (a) => {
     calls.push(JSON.parse(JSON.stringify(a)));
     const bad = a.legs.filter((l) => l.target === DOC);
-    return bad.length && !fn.taken
-      ? { ok: false, reason: "PROPOSAL_NOT_TAKEN_UP", code: "PROPOSAL_NOT_TAKEN_UP", legs: bad.map((l) => [l.version, l.ord]) }
-      : null;
+    if (bad.length && !fn.taken)
+      return { ok: false, reason: "PROPOSAL_NOT_TAKEN_UP", code: "PROPOSAL_NOT_TAKEN_UP", legs: bad.map((l) => [l.version, l.ord]) };
+    return null;
   };
   fn.taken = taken;
   fn.calls = calls;
@@ -158,7 +158,9 @@ test("R49: a machine's own suggested version (appendVersion, R28) is never asked
   const fn = read();
   w.bv.onMachinePassage("run-productions", fn);
   assert.equal(w.inquiry(Q, block({})).ok, true);
+  /** @type {RowFields} */
   const leg = { target: DOC, role: "supports", ground: "main", extent_kind: "document" };
+  /** @type {RowFields} */
   const ground = { ground: "main", asserted_by: "none:independent-sufficiency", at: T };
   const m = w.bv.appendVersion({ target: Q, author: MACHINE, at: T, version: { name: "machine", description: "a machine's proposal",
     relationship: "and" }, grounds: [ground], legs: [leg] });
@@ -178,12 +180,14 @@ test("R49: versionAccept of a version a machine authored asks the read over its 
   const fn = read();
   w.bv.onMachinePassage("run-productions", fn);
   assert.equal(w.inquiry(Q, block({})).ok, true);
+  /** @type {RowFields} */
   const ground = { ground: "main", asserted_by: "none:independent-sufficiency", at: T };
   assert.equal(w.bv.appendVersion({ target: Q, author: MACHINE, at: T, version: { name: "machine", description: "a machine's proposal",
     relationship: "and", author: MACHINE }, grounds: [ground],
     legs: [{ target: DOC2, role: "supports", ground: "main" }, { target: DOC, role: "supports", ground: "main" }] }).ok, true);
   assert.deepEqual(fn.calls, []);
   const before = state(w);
+  /** @type {VersionActArgs} */
   const args = { target: Q, version: "machine", author: ALICE, viewer: V("alice") };
   const pre = w.bv.versionAccept({ ...args, preview: true });
   assert.deepEqual([pre.ok, pre.reason, refused(pre).legs, pre.wrote], [false, "PROPOSAL_NOT_TAKEN_UP", [["machine", 1]], false]);
@@ -221,6 +225,7 @@ test("R49: narrow's new version is asked over its legs, the narrowed one carryin
   assert.equal(w.inquiry(Q, block(version("first", [DOC]))).ok, true);
   fn.taken = false;
   const before = state(w);
+  /** @type {NarrowArgs} */
   const args = { target: Q, version: "first", ord: 0, author: ALICE, viewer: V("alice"), name: "first narrowed",
                  description: "points at page three, where the vote is recorded",
                  extent: { extent_kind: "pdf-page", extent_page: "2" } };

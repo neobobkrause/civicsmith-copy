@@ -8,13 +8,11 @@ import { listenerRefusal } from "../../../src/membership/index.mjs";
 
 const DOC = "INFO-2026-0001-a", DOC2 = "INFO-2026-0002-b", Q = "INQ-2026-0001-q", Q2 = "INQ-2026-0002-r";
 const T = "2026-09-27T00:00:00Z", ALICE = "member:alice";
-/** @import { NarrowArgs, NarrowAnswer, NarrowCandidatesAnswer, BasisVersionsRefusal, RelayedRefusal, AppendVersionAnswer,
- *            BasisVersionsAnswer, VersionView, CandidateRead, ProposedPassages } from "../../../src/basis-versions/index.mjs" */
+/** @import { NarrowArgs, NarrowCandidatesAnswer, BasisVersionsRefusal, BasisVersionsAnswer, VersionView, CandidateRead,
+ *            ProposedPassages } from "../../../src/basis-versions/index.mjs" */
 /** @import { SqlValue } from "../../../src/record-core/index.mjs" */
 /** @import { World } from "./fixture.mjs" */
 
-/** What the narrowing reads and acts answer, and `appendVersion`'s answer.
- *  @typedef {NarrowAnswer | NarrowCandidatesAnswer | BasisVersionsRefusal | RelayedRefusal | AppendVersionAnswer} Answered */
 /** A value's members, read member by member. @typedef {{readonly [field: string]: unknown}} Fields */
 /** What a primitive names of the members read here: none. @type {Fields} */
 const NONE = {};
@@ -40,26 +38,6 @@ const listOf = (v) => {
 /** The `i`th item of a list; a missing one fails the test here, as reading its member would.
  *  @template T @param {readonly T[]} list @param {number} i @returns {T} */
 const at = (list, i) => present(list[i]);
-/** A member an answer names, as reading it answers (undefined where it names none).
- *  @param {Answered} r
- *  @param {"reason" | "check" | "relation" | "version" | "derived_from" | "state" | "ord" | "chosen_from" | "narrowed"
- *          | "grade_not_carried" | "version_content"} k
- *  @returns {unknown} */
-const said = (r, k) => {
-  switch (k) {
-    case "reason": return "reason" in r ? r.reason : undefined;
-    case "check": return "check" in r ? r.check : undefined;
-    case "relation": return "relation" in r ? r.relation : undefined;
-    case "version": return "version" in r ? r.version : undefined;
-    case "derived_from": return "derived_from" in r ? r.derived_from : undefined;
-    case "state": return "state" in r ? r.state : undefined;
-    case "ord": return "ord" in r ? r.ord : undefined;
-    case "chosen_from": return "chosen_from" in r ? r.chosen_from : undefined;
-    case "narrowed": return "narrowed" in r ? r.narrowed : undefined;
-    case "grade_not_carried": return "grade_not_carried" in r ? r.grade_not_carried : undefined;
-    case "version_content": return "version_content" in r ? r.version_content : undefined;
-  }
-};
 /** The candidate list `narrowCandidates` answers; a refusal lists none to read, and fails the test here.
  *  @param {NarrowCandidatesAnswer | BasisVersionsRefusal} r @returns {NarrowCandidatesAnswer} */
 const answered = (r) => {
@@ -92,11 +70,13 @@ const narrowArgs = (o) => ({ target: Q, version: "first", ord: 0, author: ALICE,
 
 test("R24: both locate the citation — no inquiry (absent or invisible), no such version, no such leg, no part", () => {
   const { w } = setup();
-  /** @type {((a: NarrowArgs) => Answered)[]} */
-  const reads = [(a) => w.bv.narrow(a), (a) => w.bv.narrowCandidates(a)];
-  for (const f of reads) {
-    /** @param {NarrowArgs} o */
-    const c = (o) => { const r = f(narrowArgs(o)); return [said(r, "reason"), said(r, "check")]; };
+  /* narrow, then narrowCandidates: each answer's reason and check */
+  /** @type {((o: NarrowArgs) => unknown[])[]} */
+  const both = [
+    (o) => { const r = w.bv.narrow(narrowArgs(o)); return ["reason" in r ? r.reason : undefined, "check" in r ? r.check : undefined]; },
+    (o) => { const r = w.bv.narrowCandidates(narrowArgs(o)); return ["reason" in r ? r.reason : undefined, "check" in r ? r.check : undefined]; },
+  ];
+  for (const c of both) {
     assert.deepEqual(c({ target: "" }), ["NARROW_NO_INQUIRY", "C-50.1"]);
     assert.deepEqual(c({ target: DOC }), ["NARROW_NO_INQUIRY", "C-50.1"]);
     assert.deepEqual(c({ viewer: "nobody" }), ["NARROW_NO_INQUIRY", "C-50.1"]);
@@ -142,7 +122,7 @@ test("R25: narrowCandidates writes nothing and lists, per source and at most 50 
 test("R26: narrow refuses a machine, a bad extent, no extent, another capture, the leg grammar, a part not narrower, a bad name, and no description", () => {
   const { w, cap } = setup();
   /** @param {NarrowArgs} o */
-  const c = (o) => { const r = w.bv.narrow(narrowArgs(o)); return [said(r, "reason"), said(r, "check")]; };
+  const c = (o) => { const r = w.bv.narrow(narrowArgs(o)); return ["reason" in r ? r.reason : undefined, "check" in r ? r.check : undefined]; };
   assert.deepEqual(c({ author: MACHINE }), ["NARROW_NOT_A_MEMBER", "C-50.5"]);
   assert.deepEqual(c({ author: "" }), ["NARROW_NOT_A_MEMBER", "C-50.5"]);
   assert.deepEqual(c({ extent: { page: "2" } }), ["NARROW_BAD_EXTENT", "C-50.7"], "an unknown field");
@@ -156,7 +136,8 @@ test("R26: narrow refuses a machine, a bad extent, no extent, another capture, t
   assert.deepEqual(c({ extent: { content_id: "0".repeat(64) } }), ["NARROW_BAD_EXTENT", "C-50.7"], "an unknown content id");
   assert.deepEqual(c({ extent: {} }), ["NARROW_NO_EXTENT", "C-50.6"]);
   assert.deepEqual(c({ extent: { content_id: other } }), ["NARROW_OTHER_CAPTURE", "C-50.8"]);
-  assert.equal(said(w.bv.narrow(narrowArgs({ extent: { extent_kind: "dom" } })), "reason"), "BASIS_REFUSED");
+  const dom = w.bv.narrow(narrowArgs({ extent: { extent_kind: "dom" } }));
+  assert.equal("reason" in dom ? dom.reason : undefined, "BASIS_REFUSED");
   assert.deepEqual(c({ extent: { extent_kind: "document" } }), ["NARROW_NOT_NARROWER", "C-50.9"]);
   assert.deepEqual(c({ name: "" }), ["NARROW_NAME", "C-50.10"]);
   assert.deepEqual(c({ name: "first" }), ["NARROW_NAME", "C-50.10"], "taken");
@@ -185,9 +166,9 @@ test("R25, R26 (N99): narrower is content's extentRelation — an envelope item 
   const r = w.bv.narrow(narrowArgs({ name: "creator", description: "points at who the file says made it",
                                      extent: { content_id: env } }));
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
-  assert.equal(fieldsOf(fieldsOf(said(r, "narrowed")).to).content_id, env);
+  assert.equal(fieldsOf(fieldsOf("narrowed" in r ? r.narrowed : undefined).to).content_id, env);
   const back = w.bv.narrow(narrowArgs({ version: "creator", name: "creator again", extent: { content_id: env } }));
-  assert.deepEqual([said(back, "reason"), said(back, "relation")], ["NARROW_NOT_NARROWER", "same"], "the item itself is not narrower than itself");
+  assert.deepEqual(["reason" in back ? back.reason : undefined, "relation" in back ? back.relation : undefined], ["NARROW_NOT_NARROWER", "same"], "the item itself is not narrower than itself");
   /* the machine's marks go through the same relation */
   w.st.sql.exec(`UPDATE content SET minted_by='class:ai' WHERE content_id=?`, env);
   const c = answered(w.bv.narrowCandidates(narrowArgs()));
@@ -200,17 +181,20 @@ test("R27: narrow writes a new version, suggested, derived_from the old, identic
   w.readRef(cap, DOC, "entity:council", 2);
   const r = w.bv.narrow(narrowArgs());
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
-  const from = fieldsOf(fieldsOf(said(r, "narrowed")).from);
-  assert.deepEqual([said(r, "version"), said(r, "derived_from"), said(r, "state"), said(r, "ord"), fieldsOf(said(r, "chosen_from")).source, from.unchanged, from.content_id],
+  const narrowed = fieldsOf("narrowed" in r ? r.narrowed : undefined);
+  const from = fieldsOf(narrowed.from);
+  assert.deepEqual(["version" in r ? r.version : undefined, "derived_from" in r ? r.derived_from : undefined,
+                    "state" in r ? r.state : undefined, "ord" in r ? r.ord : undefined,
+                    fieldsOf("chosen_from" in r ? r.chosen_from : undefined).source, from.unchanged, from.content_id],
                    ["first narrowed", "first", "suggested", 0, "reading", true, cid]);
-  assert.equal(fieldsOf(fieldsOf(said(r, "narrowed")).to).capture_sha, cap);
-  assert.equal(said(r, "grade_not_carried"), null, "the old leg carried no grade");
+  assert.equal(fieldsOf(narrowed.to).capture_sha, cap);
+  assert.equal("grade_not_carried" in r ? r.grade_not_carried : undefined, null, "the old leg carried no grade");
   const v = versionsOf(w.bv.basisVersions({ id: Q, viewer: V("alice") }));
   assert.deepEqual(v.map((x) => [x.name, x.state, x.derived_from, x.claim]), [["first", "suggested", null, "the claim"], ["first narrowed", "suggested", "first", "the claim"]]);
   assert.equal(present(w.row(`SELECT composition FROM inquiry_basis_versions WHERE name='first'`)).composition, oldComp, "the old version is untouched");
   const legs = at(v, 1).legs;
   assert.deepEqual(legs.map((l) => l.target_id), [DOC, Q2], "identical but for the one leg");
-  assert.equal(at(legs, 0).content_id, fieldsOf(fieldsOf(said(r, "narrowed")).to).content_id);
+  assert.equal(at(legs, 0).content_id, fieldsOf(narrowed.to).content_id);
   assert.match(at(v, 1).composition, new RegExp(`leg_capture\\t0\\t${cap}`), "pinned to the old leg's capture");
   assert.match(textOf(w.text(Q)), /\| Narrowed a citation \| member:alice\n[\s\S]*Chosen from a machine proposal \(reading\)\./);
   /* a graded leg: the grade is not carried */
@@ -219,7 +203,7 @@ test("R27: narrow writes a new version, suggested, derived_from the old, identic
     grounds: [{ version: "g", ground: "main", asserted_by: ALICE, at: T }],
     legs: [{ version: "g", target: DOC, role: "supports", ground: "main", grade: "B", grade_axis: "capture", grade_source: "capture" }] }));
   const g = w2.bv.narrow(narrowArgs({ version: "g" }));
-  assert.deepEqual([g.ok, fieldsOf(said(g, "grade_not_carried")).was, said(g, "chosen_from")], [true, { grade: "B", grade_axis: "capture", grade_source: "capture" }, null]);
+  assert.deepEqual([g.ok, fieldsOf("grade_not_carried" in g ? g.grade_not_carried : undefined).was, "chosen_from" in g ? g.chosen_from : undefined], [true, { grade: "B", grade_axis: "capture", grade_source: "capture" }, null]);
   assert.equal(present(w2.row(`SELECT grade FROM inquiry_basis_version_legs WHERE name='first narrowed'`)).grade, null);
 });
 
@@ -234,14 +218,16 @@ test("R28: appendVersion appends one version, its grounds and legs, in suggested
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
   const row = w.row(`SELECT state, hidden, kind, run, claim, derived_from FROM inquiry_basis_versions WHERE name='machine'`);
   assert.deepEqual(row, { state: "suggested", hidden: 0, kind: "basis-version", run: "RUN-1", claim: null, derived_from: null });
-  assert.ok(listOf(said(r, "version_content")).some((x) => fieldsOf(x).version === "machine"));
+  assert.ok(listOf("version_content" in r ? r.version_content : undefined).some((x) => fieldsOf(x).version === "machine"));
   assert.match(textOf(w.text(Q)), /  - name: "machine"\n    kind: "basis-version"\n    description: "a machine's proposal"\n    claim: null\n    relationship: "and"\n    state: "suggested"\n    hidden: false\n    derived_from: null\n    run: "RUN-1"\n/);
   assert.match(textOf(w.text(Q)), /\| Suggestion \| class:ai\nTrigger: op=suggest/);
   const judged = w.bv.appendVersion({ target: Q, author: ALICE, version: { name: "bad", description: "no relationship", relationship: "xor" },
     grounds: [], legs: [] });
-  assert.equal(said(judged, "reason"), "BASIS_VERSION_REFUSED", "R6 judges it");
-  assert.deepEqual([said(w.bv.appendVersion({ target: "INQ-2026-0404-z", version: {} }), "reason"),
-                    said(w.bv.appendVersion({ target: DOC, version: {} }), "reason")], ["NO_SUCH_BUNDLE", "NOT_AN_INQUIRY"]);
+  assert.equal("reason" in judged ? judged.reason : undefined, "BASIS_VERSION_REFUSED", "R6 judges it");
+  const none = w.bv.appendVersion({ target: "INQ-2026-0404-z", version: {} });
+  const notInq = w.bv.appendVersion({ target: DOC, version: {} });
+  assert.deepEqual(["reason" in none ? none.reason : undefined, "reason" in notInq ? notInq.reason : undefined],
+                   ["NO_SUCH_BUNDLE", "NOT_AN_INQUIRY"]);
 });
 
 test("R40: onCandidates registers one extract source; a malformed or second registration is refused through membership's listenerRefusal (LISTENER_MALFORMED; LISTENER_DECLARED naming the holder); with none the extract arm lists nothing", () => {

@@ -17,7 +17,7 @@ import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 /** @import { World } from "./fixture.mjs" */
 /** A value node:sqlite binds. @typedef {null | number | bigint | string | Uint8Array} SqlInput */
 
-/** The bundles a caller may not see, as SQL with its bindings. @typedef {{sql: string, args: readonly unknown[]}} HidSql */
+/** The bundles a caller may not see, as SQL with its bindings. @typedef {{readonly sql: string, readonly args: readonly unknown[]}} HidSql */
 /** A statement runner: one statement, its bindings, the rows it answers. @typedef {{exec: (query: string, ...bindings: unknown[]) => readonly Row[]}} TestSql */
 /** The two figures. @typedef {{basisVersions: number, basisVersionLegs: number}} Figures2 */
 

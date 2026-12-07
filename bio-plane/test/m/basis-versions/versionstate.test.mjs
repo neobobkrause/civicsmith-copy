@@ -33,7 +33,7 @@ import { world, block, version, merge, V, MACHINE } from "./fixture.mjs";
 import { VERSION_MACHINE, VERSION_ACT_TO, VERSION_ACT_CHECKS, BASIS_VERSION_CHECKS, versionNeedsReason }
   from "../../../src/basis-versions/index.mjs";
 /** @import { VersionAct, VersionActArgs, VersionActAnswer, VersionView, BasisVersionsAnswer, BasisVersionsRefusal } from "../../../src/basis-versions/index.mjs" */
-/** @import { World, BlockInput } from "./fixture.mjs" */
+/** @import { World, BlockInput, BlockRow } from "./fixture.mjs" */
 
 const DOC = "INFO-2026-0001-a", DOC2 = "INFO-2026-0002-b", Q = "INQ-2026-0001-q", Q2 = "INQ-2026-0002-r";
 const Q3 = "INQ-2026-0003-s";
@@ -90,7 +90,7 @@ const METHOD = (w, verb, a) => {
     case "hide": return w.bv.versionHide(a);
   }
 };
-/** @param {VersionState} state @param {string} [reason] */
+/** @param {VersionState} state @param {string} [reason] @returns {BlockRow} */
 const moved = (state, reason = "set by hand") => ({ state, state_by: ALICE, state_at: T, state_reason: reason });
 /** The versions `op=basisversions` answers; a refusal has none to find, and fails the test here.
  *  @param {BasisVersionsAnswer | BasisVersionsRefusal} a @returns {VersionView[]} */
@@ -404,8 +404,9 @@ test("R12, R35 (DEC-49): every refusal the six acts can send is driven out of th
   const w = oddWorld();
   const p = w.project("Team", "alice", [Q]);
   const stranger = w.project("Stranger", "alice", []);
-  /** @type {Map<string, unknown>} */
-  const wire = new Map();
+  /** @type {[string, unknown][]} */
+  const none = [];
+  const wire = new Map(none);
   /** @param {VersionActAnswer} r */
   const drive = (r) => {
     assert.equal(r.ok, false, JSON.stringify(r).slice(0, 200));
@@ -414,6 +415,7 @@ test("R12, R35 (DEC-49): every refusal the six acts can send is driven out of th
     assert.ok(typeof code === "string", `a code that is no catalogue key: ${JSON.stringify(code)}`);
     wire.set(code, refused(r).check);
   };
+  /** @type {VersionActArgs} */
   const base = { author: ALICE, viewer: V("alice"), identity: ALICE };
   drive(w.bv.versionAccept({ ...base, version: OPENING }));
   drive(w.bv.versionAccept({ ...base, target: DOC, version: OPENING }));

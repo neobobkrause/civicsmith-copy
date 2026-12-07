@@ -15,13 +15,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, block, version, merge, V } from "./fixture.mjs";
-/** @import { VersionActAnswer } from "../../../src/basis-versions/index.mjs" */
-/** @import { ConcludeAnswer } from "../../../src/basis-versions/conclude.mjs" */
-/** @import { World } from "./fixture.mjs" */
+/** @import { VersionActAnswer, VersionActArgs } from "../../../src/basis-versions/index.mjs" */
+/** @import { ConcludeAnswer, ConcludeArgs } from "../../../src/basis-versions/conclude.mjs" */
+/** @import { World, BlockRow } from "./fixture.mjs" */
 
 /** What either act answers. @typedef {VersionActAnswer | ConcludeAnswer} ActAnswer */
-/** The fields a test's request sets over an act's own. @typedef {{preview?: string, commentary?: string, author?: string,
- *  viewer?: string, identity?: string}} ActOptions */
+/** The fields a test's request sets over an act's own: either act's arguments. @typedef {VersionActArgs & ConcludeArgs} ActOptions */
 /** vera's request at project X for one act. @typedef {(w: World, X: string, o?: ActOptions) => ActAnswer} Act */
 /** The two acts by name. @typedef {"versioncurrent" | "conclude"} ActName */
 
@@ -51,6 +50,7 @@ const T = "2026-09-27T00:00:00Z";
 const ALICE = "member:alice", VERA = "member:vera";
 const NEVER = "PROJ-2026-0000-never-minted";
 const TITLE_P = "Discoverable sewer project", TITLE_H = "Always hidden project";
+/** @type {BlockRow} */
 const ACCEPTED = { state: "accepted", claim: "the council approved it", state_by: ALICE, state_at: T, state_reason: "" };
 const STANDS = ["current_versions:", `  - inquiry: "${Q}"`, `    version: "first"`, `    at: "${T}"`, `    by: "${ALICE}"`];
 /* C-70.1's whole shape: the refusal's own fields, and the id and name (membership R44, R77). */
@@ -116,7 +116,9 @@ test("R33, R13, R16: at a DISCOVERABLE project the viewer cannot see, versioncur
   assert.equal(own && own.check, "C-70.1", "membership places vera at EXISTENCE");
   const before = shas(w, Q, P, H);
   for (const [name, f] of ACT_LIST) {
-    for (const o of [{}, name === "versioncurrent" ? { preview: "1" } : { commentary: "we agree" }]) {
+    /** @type {ActOptions[]} */
+    const opts = [{}, name === "versioncurrent" ? { preview: "1" } : { commentary: "we agree" }];
+    for (const o of opts) {
       const r = f(w, P, o);
       assert.deepEqual(r, own, `${name}: relayed unchanged`);
       assert.deepEqual([r.ok, said(r, "reason"), said(r, "code"), said(r, "check"), r.project, said(r, "name")],
@@ -150,9 +152,11 @@ test("R33, R13, R16: a HIDDEN project beside a discoverable one still answers as
 test("R13, R16 (controls): EXISTENCE is only for the caller outside — the owner still acts on her discoverable project, and an administrator (full sight) is answered by the joined fence, never C-70.1", () => {
   const { w, P } = setup();
   setting(w, P, "discoverable");
+  /** @type {ActOptions} */
   const ruth = { author: "member:ruth", viewer: "member:ruth", identity: "member:ruth" };
   const rc = ACTS.versioncurrent(w, P, ruth), rn = ACTS.conclude(w, P, ruth);
   assert.deepEqual([said(rc, "reason"), said(rn, "reason")], ["PROJECT_ACT_NOT_A_PARTICIPANT", "PROJECT_ACT_NOT_A_PARTICIPANT"]);
+  /** @type {ActOptions} */
   const own = { author: ALICE, viewer: ALICE, identity: ALICE };
   const cur = ACTS.versioncurrent(w, P, own);
   assert.deepEqual([cur.ok, cur.project, cur.to], [true, P, "accepted"]);

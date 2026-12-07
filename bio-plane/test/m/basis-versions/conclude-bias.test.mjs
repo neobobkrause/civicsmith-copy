@@ -16,7 +16,7 @@ import { biasOf } from "../../../src/bias/index.mjs";
 /** @import { ConcludeArgs, ConcludeAnswer } from "../../../src/basis-versions/conclude.mjs" */
 /** @import { ConclusionRecordEntry, BasisVersionsAnswer, BasisVersionsRefusal } from "../../../src/basis-versions/index.mjs" */
 /** @import { StatementInForce, StatementInForceArgs, ScopeType } from "../../../src/bias/index.mjs" */
-/** @import { World } from "./fixture.mjs" */
+/** @import { World, BlockRow } from "./fixture.mjs" */
 
 /** Each statement id's in_force answer. @typedef {{[statement: string]: boolean | null}} Lens */
 /** bias R49 as the test controls it: its lens, the calls it was asked, and its answer.
@@ -87,6 +87,7 @@ const isScope = (v) => isFields(v) && (v.type === "instance" || v.type === "proj
 
 const DOC = "INFO-2026-0001-ledger", Q = "INQ-2026-0001-transfers", T = "2026-09-27T00:00:00Z";
 const RUTH = "member:ruth", CLAIM = "The transfer bypassed the council vote.";
+/** @type {BlockRow} */
 const ACC = { state: "accepted", state_by: RUTH, state_at: T, state_reason: "", claim: CLAIM };
 const SHA = "f".repeat(64);
 const STANDS = ["current_versions:", `  - inquiry: "${Q}"`, `    version: "first"`, `    at: "${T}"`, `    by: "${RUTH}"`];
