@@ -11,6 +11,10 @@ import { FILE_ENGINE, Calculations } from "../../../src/calculations/index.mjs";
 import { fresh, bundle, bucket, doc, sha } from "../extraction/fixture.mjs";
 import { registeredHomes } from "../provenance/fixtures.mjs";
 /** @import { GradeFactsAnswer, InputGrade, ReadAnswer, ReadTableAnswer } from "../../../src/calculations/index.mjs" */
+/** @import { Content } from "../../../src/content/index.mjs" */
+/** @import { Captured, DocumentOpts, ExtractionStore, PlainRow } from "./fixture.mjs" */
+/** The part of a world `cellRow` reads. @typedef {{ document(bytes: string, opts?: DocumentOpts): Captured, ex: ExtractionStore, content: Content }} CellWorld */
+/** What a test makes `content.cellsAt` answer, and how often it was asked. @typedef {{ cellsAt: ((id: string) => unknown) | null, asked: number }} Behave */
 
 const PERIOD = { from: "2025-01-01", to: "2026-12-31" };
 const F = [{ name: "dept", type: "string" }, { name: "amount", type: "number" }];
@@ -18,6 +22,7 @@ const SUM = R([{ op: "sum", from: "t", field: "amount", as: "s" }], "s");
 const CHAIN = [{ step: "layer", tier: 1, container: "xlsx", cap: null, measured_by: null, calibration: null }];
 const DIFF = R([{ op: "difference", a: "x", b: "y", as: "d" }], "d", [{ name: "x", kind: "figure" }, { name: "y", kind: "figure" }]);
 /* a sheet-cell content row on a fresh document */
+/** @param {CellWorld} w @param {string} cell */
 const cellRow = (w, cell) => {
   const book = w.document(`workbook ${cell} ${Math.random()}`);
   w.ex.readings[book.capSha] = { pageCount: 1, chain: CHAIN, textContainer: { sheets: ["S"] }, reading: { cells: { S: [] } } };
@@ -33,19 +38,21 @@ const found = (r) => { if (!r.ok || !r.found) assert.fail("the calculation is re
 const foundTable = (r) => { if (!r.ok || !r.found) assert.fail("the table is read"); return r; };
 /** A list's member at `i`, there. @template T @param {readonly T[]} list @param {number} i @returns {T} */
 const at = (list, i) => { const v = list.at(i); assert.ok(v !== undefined); return v; };
+/** @returns {Promise<void>} */
 const later = () => new Promise((r) => setImmediate(r));
 
 /* A world whose calculations reads a content provider whose `cellsAt` is `behave.cellsAt` (a promise, as content's now is). */
 function world() {
   const w = seeded({ construct: false });
+  /** @type {Behave} */
   const behave = { cellsAt: null, asked: 0 };
   const content = new Proxy(w.content, { get: (t, k) => (k === "cellsAt"
-    ? async (id) => { behave.asked++; await later(); return behave.cellsAt ? behave.cellsAt(id) : t.cellsAt(id); }
+    ? async (/** @type {string} */ id) => { behave.asked++; await later(); return behave.cellsAt ? behave.cellsAt(id) : t.cellsAt(id); }
     : typeof t[k] === "function" ? t[k].bind(t) : t[k]) });
   w.c = w.build({ content });
-  w.behave = behave;
-  return w;
+  return Object.assign(w, { behave });
 }
+/** @param {number} rows @param {{ formula?: boolean }} [opts] */
 const cellList = (rows, { formula = false } = {}) => {
   const out = [];
   for (let r = 1; r <= rows; r++) for (let c = 0; c < 4; c++) {
@@ -105,8 +112,10 @@ test("R9 (G41): a cellsAt that answers cells_truncated, or that fails, when a fi
   const tbl = await w.c.declareTable({ source: w.sheet([], "A1:B3"), schema: { fields: F }, header: ["dept", "amount"], by: V("bob") });
   w.behave.cellsAt = () => ({ cells: [{ source: { kind: "sheet-cell", cell: "B3" }, value: "31", type: "n" }] });
   assert.equal(tbl.ok, true);
-  for (const [label, behaviour] of [["truncated", () => ({ cells: null, cells_truncated: true, reason: "cells_truncated" })],
-                                    ["rejected", () => { throw new Error("the held bytes could not be read"); }]]) {
+  /** @type {[string, (id: string) => unknown][]} each way a later cellsAt fails */
+  const failures = [["truncated", () => ({ cells: null, cells_truncated: true, reason: "cells_truncated" })],
+                    ["rejected", () => { throw new Error("the held bytes could not be read"); }]];
+  for (const [label, behaviour] of failures) {
     const row = cellRow(w, "B3");
     /* the figure's value is read first (it answers), then the engine read fails: the create stores the undetermined mark */
     let n = 0;
@@ -183,7 +192,9 @@ test("R1 (G41): a range over the cells limit, answered cells_truncated, is a sta
 
 test("R1 (G41): a small sheet's table and grading are unchanged by the asynchronous cellsAt (control)", async () => {
   const w = world();
-  const cells = [["A1", "dept"], ["B1", "amount"], ["A2", "parks"], ["B2", "12"], ["A3", "roads"], ["B3", "30"]]
+  /** @type {[string, string][]} each cell's address and value */
+  const laid = [["A1", "dept"], ["B1", "amount"], ["A2", "parks"], ["B2", "12"], ["A3", "roads"], ["B3", "30"]];
+  const cells = laid
     .map(([cell, value]) => ({ source: { cell }, value, type: "s" }));
   w.behave.cellsAt = null;   /* the real content, over the fixture's reading */
   const t = await w.c.declareTable({ source: w.sheet(cells, "A1:B3"), schema: { fields: F }, header: ["dept", "amount"], by: V("bob") });
@@ -275,7 +286,8 @@ test("R1 R52 (G41, seam): a sheet-cell figure of the last row of the 1 MB CSV is
   assert.match(JSON.stringify(a), /0\.75/, "1.00 less 0.25");
 });
 
+/** @param {{ rows(q: string, ...a: unknown[]): PlainRow[] }} w @param {string} capSha */
 function doc1Bundle(w, capSha) {
-  const r = w.rows(`SELECT bundle_id FROM bundles WHERE bundle_id LIKE 'INFO-%' ORDER BY rowid DESC LIMIT 1`)[0];
+  const r = at(w.rows(`SELECT bundle_id FROM bundles WHERE bundle_id LIKE 'INFO-%' ORDER BY rowid DESC LIMIT 1`), 0);
   return r.bundle_id;
 }
