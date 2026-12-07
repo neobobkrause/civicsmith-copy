@@ -4,16 +4,23 @@ import assert from "node:assert/strict";
 import { seeded, V, MACHINE, UNKNOWN_CITE, REASON } from "./fixture.mjs";
 import { WORD } from "./words.mjs";
 import { STANDARDS_CHECKS, PAGE_MAX, IN_FORCE_STATES, noSuchStandard } from "../../../src/standards/index.mjs";
+/** @import { StandardDeclared, StandardRecorded, Why } from "../../../src/standards/index.mjs" */
 
 /** An answer's reason, where it states one. @param {object} r @returns {unknown} */
 const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
+/** The standard a declaration recorded; a refusal fails the test, as reading the standard would.
+ *  @param {StandardDeclared} r @returns {StandardRecorded} */
+const held = (r) => (r.ok ? r : assert.fail(JSON.stringify(r).slice(0, 300)));
+/** A reason the answer gives as a sentence; one given keyed fails the test, as reading it as text would.
+ *  @param {Why} why @returns {string} */
+const sentence = (why) => (typeof why === "string" ? why : assert.fail(JSON.stringify(why).slice(0, 300)));
 /** A listed standard, with R7's answer where `at` asks for it. @typedef {{readonly in_force?: {readonly state: unknown}}} InForceItem */
 
 test("R5 standardRead answers R1's fields, R3's source, the declarer and time, both ends of a supersession, and for each text passage its standing and whether a newer capture of its document holds it, moving nothing; STANDARD_NO_ID (N269: coded, R5's NO_ID); an absent id and any id for a viewer naming no member are NO_SUCH_STANDARD, one answer", () => {
   const w = seeded();
   const a = w.passage("statute", { address: "https://ex.org/code" });
   const b = w.passage("other");
-  const r = w.declare({ text: [a.contentId, b.contentId], period: { from: "2021-01-01", to: null } });
+  const r = held(w.declare({ text: [a.contentId, b.contentId], period: { from: "2021-01-01", to: null } }));
   /* a newer capture of the first passage's document, at the same address */
   w.passage("statute-v2", { address: "https://ex.org/code", retrieved: "2026-09-20T00:00:00Z" });
   const before = w.snapshot();
@@ -62,10 +69,10 @@ test("R5 standardRead answers R1's fields, R3's source, the declarer and time, b
 
 test("R7 inForce answers in_force, not_in_force or undetermined with why: not_in_force only when a stated bound excludes the date, undetermined when a bound needed is null, never a default", () => {
   const w = seeded();
-  const both = w.declare({ period: { from: "2020-01-01", to: "2020-12-31" } }).id;
-  const fromOnly = w.declare({ period: { from: "2020-01-01", to: null } }).id;
-  const toOnly = w.declare({ period: { from: null, to: "2020-12-31" } }).id;
-  const none = w.declare({ period: null }).id;
+  const both = held(w.declare({ period: { from: "2020-01-01", to: "2020-12-31" } })).id;
+  const fromOnly = held(w.declare({ period: { from: "2020-01-01", to: null } })).id;
+  const toOnly = held(w.declare({ period: { from: null, to: "2020-12-31" } })).id;
+  const none = held(w.declare({ period: null })).id;
   const cases = [
     [both, "2020-06-01", "in_force"], [both, "2020-01-01", "in_force"], [both, "2020-12-31", "in_force"],
     [both, "2019-12-31", "not_in_force"], [both, "2021-01-01", "not_in_force"],
@@ -79,14 +86,14 @@ test("R7 inForce answers in_force, not_in_force or undetermined with why: not_in
     assert.equal(r.state, state, `${id} on ${date}`);
     assert.ok(IN_FORCE_STATES.includes(r.state));
     assert.equal(typeof r.why, "string");
-    assert.ok(r.why.length > 10);
+    assert.ok(sentence(r.why).length > 10);
   }
   const unstated = w.s.inForce(none, "2020-06-01");
   if (!unstated.ok) assert.fail(JSON.stringify(unstated).slice(0, 300));
-  assert.match(unstated.why, /does not state when it came into force or when it ceased/);
+  assert.match(sentence(unstated.why), /does not state when it came into force or when it ceased/);
   const open = w.s.inForce(fromOnly, "2025-01-01");
   if (!open.ok) assert.fail(JSON.stringify(open).slice(0, 300));
-  assert.match(open.why, /ceased to be in force/);
+  assert.match(sentence(open.why), /ceased to be in force/);
   for (const date of ["2020-02-30", "20200101", null, ""])
     assert.equal(reasonOf(w.s.inForce(both, date)), "STANDARD_DATE_INVALID", String(date));
   assert.equal(reasonOf(w.s.inForce("STD-2026-9999-x", "2020-01-01")), "NO_SUCH_STANDARD");
@@ -101,12 +108,14 @@ test("R7 inForce answers in_force, not_in_force or undetermined with why: not_in
 test("R8 standardsIn lists what its filters admit, in id order, at most 200 a page (a lower limit honoured, a higher not), truncated measured one past the page; with at, each carries R7's answer and not_in_force ones are left out", () => {
   const w = seeded();
   const text = w.passage().contentId;
+  /** @type {string[]} */
   const ids = [];
   for (let i = 0; i < PAGE_MAX + 3; i++)
-    ids.push(w.s.standardDeclare({ cite: `PEBL § ${i}`, kind: i % 2 ? "ordinance" : "statute", issuer: "Selectboard", reason: REASON, text,
-                                   period: { from: "2020-01-01", to: i % 3 === 0 ? "2020-12-31" : null }, author: V("bob") }).id);
+    ids.push(held(w.s.standardDeclare({ cite: `PEBL § ${i}`, kind: i % 2 ? "ordinance" : "statute", issuer: "Selectboard", reason: REASON, text,
+                                   period: { from: "2020-01-01", to: i % 3 === 0 ? "2020-12-31" : null }, author: V("bob") })).id);
   /** standardsIn's page; a refusal fails the test, as reading its page would.
-   *  @param {{at?: unknown, kind?: unknown, source?: unknown, cite?: unknown, family?: unknown, after?: unknown, limit?: unknown, viewer?: unknown}} args */
+   *  @param {{at?: string | null, kind?: string | null, source?: string | null, cite?: string | null, family?: string | null,
+   *           after?: string | null, limit?: number | string | null, viewer?: string | null}} args */
   const listed = (args) => {
     const r = w.s.standardsIn(args);
     if (!r.ok) assert.fail(JSON.stringify(r).slice(0, 300));
@@ -118,12 +127,12 @@ test("R8 standardsIn lists what its filters admit, in id order, at most 200 a pa
   assert.equal(PAGE_MAX, 200);
   assert.deepEqual([all.count, all.limit, all.truncated, all.cursor], [200, 200, true, ids[199]]);
   assert.deepEqual(all.items.map(/** @param {{readonly id: unknown}} x */ (x) => x.id), [...ids].sort().slice(0, 200), "id order");
-  const rest = listed({ viewer: V("carol"), after: all.cursor });
+  const rest = listed({ viewer: V("carol"), after: all.cursor ?? null });
   assert.deepEqual([rest.count, rest.truncated, rest.cursor], [3, false, null]);
   assert.equal(listed({ viewer: V("carol"), limit: 500 }).count, 200, "a higher limit is not honoured");
   const five = listed({ viewer: V("carol"), limit: 5 });
   assert.deepEqual([five.count, five.limit, five.truncated], [5, 5, true], "a lower limit is honoured");
-  assert.equal(listed({ viewer: V("carol"), limit: 203 - 0, after: ids[2] }).count, 200);
+  assert.equal(listed({ viewer: V("carol"), limit: 203 - 0, after: ids[2] ?? null }).count, 200);
   /* filters */
   const ord = listed({ viewer: V("carol"), kind: "ordinance", limit: 200 });
   assert.ok(ord.items.every(/** @param {{readonly kind: unknown}} x */ (x) => x.kind === "ordinance"));
@@ -132,7 +141,7 @@ test("R8 standardsIn lists what its filters admit, in id order, at most 200 a pa
   assert.deepEqual(listed({ viewer: V("carol"), cite: "pebl § 20" }).items.map(/** @param {{readonly cite: unknown}} x */ (x) => x.cite),
                    ["PEBL § 20", "PEBL § 200", "PEBL § 201", "PEBL § 202"], "cite, case-insensitive, a part of the citation");
   assert.equal(listed({ viewer: V("carol"), source: "Port Ellery Bylaws" }).count, 200);
-  const u = w.s.standardDeclare({ cite: UNKNOWN_CITE, kind: "statute", issuer: "X", reason: REASON, text, author: V("bob") });
+  const u = held(w.s.standardDeclare({ cite: UNKNOWN_CITE, kind: "statute", issuer: "X", reason: REASON, text, author: V("bob") }));
   assert.deepEqual(listed({ viewer: V("carol"), source: "undetermined" }).items.map(/** @param {{readonly id: unknown}} x */ (x) => x.id), [u.id]);
   assert.equal(listed({ viewer: V("carol"), source: "No Such Source" }).count, 0);
   /* at: R7's answer on each; not_in_force left out, undetermined kept and stated */
@@ -152,7 +161,7 @@ test("R8 standardsIn lists what its filters admit, in id order, at most 200 a pa
 
 test("R17 noSuchStandard is the one answer to one condition, no standard the caller may read: {ok: false, reason and code NO_SUCH_STANDARD, check and translation its row's (C-112.10, its where naming this function), standard as asked or null, detail one fixed sentence}; extra adds a caller's fields and never replaces these; R5 and R7 answer through it; it writes nothing and never throws", () => {
   const w = seeded();
-  const r = w.declare();
+  const r = held(w.declare());
   const row = STANDARDS_CHECKS.NO_SUCH_STANDARD;
   assert.equal(row.check, "C-112.10");
   assert.match(row.where, /\bnoSuchStandard > is-standard-held$/, "its one row names this function");

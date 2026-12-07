@@ -10,6 +10,12 @@ import { MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
 /** @import { World } from "./fixture.mjs" */
 
 /** The refusals these tests look for: standards' own, and the two membership's listenerRefusal answers. @typedef {"COMMITMENT_AS_HEARD" | "COMMITMENT_OWN_LETTER" | "STANDARD_NO_SUCH_PROPOSAL" | "LISTENER_MALFORMED" | "LISTENER_DECLARED"} Code */
+/** A refusal's content ids, where it names them. @param {object} r @returns {unknown} */
+const contentIdsOf = (r) => ("content_ids" in r ? r.content_ids : undefined);
+/** A refusal's passages of the group's own sending, where it names them. @param {object} r @returns {unknown} */
+const ownSendingOf = (r) => ("own_sending" in r ? r.own_sending : undefined);
+/** A refusal's passages heard, where it names them. @param {object} r @returns {unknown} */
+const asHeardOf = (r) => ("as_heard" in r ? r.as_heard : undefined);
 /** An answer's refusal code, or "ok". @param {object} r @returns {unknown} */
 const codeOf = (r) => (r && "ok" in r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
 /** @param {object} r @param {Code} code */
@@ -45,10 +51,10 @@ test("R52 a commitment held text whose every text content id is an extent of a m
   const before = w.snapshot();
   const one = commitment(w, { text: [a.contentId] });
   refusalRow(one, "COMMITMENT_AS_HEARD");
-  assert.deepEqual(one.content_ids, [a.contentId]);
+  assert.deepEqual(contentIdsOf(one), [a.contentId]);
   const two = commitment(w, { text: [a.contentId, b.contentId] });
   refusalRow(two, "COMMITMENT_AS_HEARD");
-  assert.deepEqual(two.content_ids, [a.contentId, b.contentId], "every content id named");
+  assert.deepEqual(contentIdsOf(two), [a.contentId, b.contentId], "every content id named");
   /* a found extent (R47) of the observation is the same content id: refused alike */
   refusalRow(commitment(w, { text: [{ capture_sha: a.capSha, extent: PAGE0 }] }), "COMMITMENT_AS_HEARD");
   assert.deepEqual(w.snapshot(), before, "nothing is written");
@@ -73,7 +79,7 @@ test("R52 a commitment held cited whose cited_by is an extent of a member's auth
   const before = w.snapshot();
   const r = commitment(w, { held: "cited", text: [], cited_by: { captureSha: a.capSha, extent: PAGE0 } });
   refusalRow(r, "COMMITMENT_AS_HEARD");
-  assert.deepEqual(r.content_ids, [a.contentId]);
+  assert.deepEqual(contentIdsOf(r), [a.contentId]);
   assert.deepEqual(w.snapshot(), before, "nothing is written");
   const ok = commitment(w, { held: "cited", text: [], cited_by: { captureSha: letter.capSha, extent: PAGE0 } });
   assert.equal(ok.ok, true, JSON.stringify(ok).slice(0, 300));
@@ -114,7 +120,7 @@ test("R53 registerOwnSendingCheck takes one registration whoever makes it, throu
   const letter = w.passage("commission-letter");
   assert.equal(commitment(w, { text: [letter.contentId] }).ok, true);
   assert.deepEqual(asked, [{ captureSha: letter.capSha }], "asked with the capture's digest");
-  asked.length = 0;
+  asked.splice(0);
   assert.equal(w.declare({ text: [letter.contentId] }).ok, true);
   assert.deepEqual(asked, [], "another kind is never asked");
 });
@@ -130,7 +136,7 @@ test("R53 a commitment whose every text row is of a capture the registered check
     const before = w.snapshot();
     const r = commitment(w, { text: [ours.contentId] });
     refusalRow(r, "COMMITMENT_OWN_LETTER");
-    assert.deepEqual([r.content_ids, r.own_sending, r.as_heard], [[ours.contentId], [ours.contentId], []], what);
+    assert.deepEqual([contentIdsOf(r), ownSendingOf(r), asHeardOf(r)], [[ours.contentId], [ours.contentId], []], what);
     assert.deepEqual(w.snapshot(), before, `${what}: nothing is written`);
   }
   /* the control: the same capture answered false is held */
@@ -151,7 +157,7 @@ test("R53 R52 rows of the group's own sending and members' accounts together are
   const before = w.snapshot();
   const both = commitment(w, { text: [a.contentId, ours.contentId] });
   refusalRow(both, "COMMITMENT_OWN_LETTER");
-  assert.deepEqual([both.content_ids, both.own_sending, both.as_heard], [[a.contentId, ours.contentId], [ours.contentId], [a.contentId]]);
+  assert.deepEqual([contentIdsOf(both), ownSendingOf(both), asHeardOf(both)], [[a.contentId, ours.contentId], [ours.contentId], [a.contentId]]);
   refusalRow(commitment(w, { text: [a.contentId] }), "COMMITMENT_AS_HEARD");   // every row heard: still R52's code
   const cited = commitment(w, { held: "cited", text: [], cited_by: { captureSha: ours.capSha, extent: PAGE0 } });
   refusalRow(cited, "COMMITMENT_OWN_LETTER");

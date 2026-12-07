@@ -8,14 +8,22 @@ import { seeded, V, BYLAW, REASON, sha } from "./fixture.mjs";
 import { WORD, HAS } from "./words.mjs";
 import { STANDARDS_CHECKS, COPY_STATES, FORCES, POLICY_FORCES, ACCESS_STATES } from "../../../src/standards/index.mjs";
 /** @import { World } from "./fixture.mjs" */
+/** @import { StandardDeclared, StandardRecorded, Why } from "../../../src/standards/index.mjs" */
 
 const PAGE0 = { kind: "pdf-page", page: 0 };
+/** The standard a declaration recorded; a refusal fails the test, as reading the standard would.
+ *  @param {StandardDeclared} r @returns {StandardRecorded} */
+const held = (r) => (r.ok ? r : assert.fail(JSON.stringify(r).slice(0, 300)));
+/** A reason the answer gives as a sentence; one given keyed fails the test, as reading it as text would.
+ *  @param {Why} why @returns {string} */
+const sentence = (why) => (typeof why === "string" ? why : assert.fail(JSON.stringify(why).slice(0, 300)));
 const HSO = "HSO 4/21 para 3", MHS = "MHS 101-2020 edition";
 /** The policy these tests declare, before a test's own fields. @type {{readonly [field: string]: unknown}} */
 const POLICY = { cite: HSO, kind: "policy", issuer: "Harbour Master" };
 /** @template D @param {World<D>} w @param {{readonly [field: string]: unknown}} [extra] @returns {D} */
 const policy = (w, extra = {}) => w.declare({ ...POLICY, ...extra });
-const codeOf = (/** @type {{readonly ok: boolean, readonly reason?: unknown}} */ r) => (r && r.ok === false ? r.reason : "ok");
+/** An answer's refusal code, or "ok". @param {{readonly ok: boolean}} r @returns {unknown} */
+const codeOf = (r) => (r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
 /** The proposal carol makes, before a test's own fields. @type {{readonly [field: string]: unknown}} */
 const PROPOSAL = { cite: BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", why: "It governs permits.", proposer: V("carol"),
                    viewer: V("carol") };
@@ -81,7 +89,7 @@ test("R59 R45 a provision's force says what label.standardforce.<force> says, a 
   const t = w.passage("hso", { text: words });
   const holder = w.entity("Harbour Master");
   const crit = w.passage("crit", { text: "Criteria are in Schedule B." });
-  const std = policy(w, { text: [t.contentId, crit.contentId], portion: { path: "3", content_id: t.contentId } }).id;
+  const std = held(policy(w, { text: [t.contentId, crit.contentId], portion: { path: "3", content_id: t.contentId } })).id;
   /** @type {{readonly [field: string]: unknown}} */
   const base = { standard: std, portion: "3", citation: t.contentId, reason: REASON, author: V("bob"), viewer: V("bob") };
   /** @type {{readonly [field: string]: unknown}} */
@@ -114,30 +122,30 @@ test("R59 R45 access, the copy's state, a policy's owner, a standard held cited 
   for (const access of ACCESS_STATES) {
     const own = w.passage(`own-${access}`);
     w.actors[own.capSha] = [V("bob")];
-    assert.equal(w.declare({ kind: "standard", cite: `${MHS}-${access}`, access, text: [own.contentId] }).says.access, WORD(`label.standardaccess.${access}`), access);
+    assert.equal(held(w.declare({ kind: "standard", cite: `${MHS}-${access}`, access, text: [own.contentId] })).says.access, WORD(`label.standardaccess.${access}`), access);
   }
-  assert.equal(w.declare({ kind: "standard", cite: MHS }).says.access, undefined, "none stated: no access words");
-  for (const copy of COPY_STATES) assert.equal(w.declare({ copy }).says.copy, WORD(`label.standardcopy.${copy}`), copy);
-  assert.equal(policy(w).says.owner, WORD("standard.policy.owner", { issuer: "Harbour Master" }));
-  const cited = w.declare({ held: "cited", text: [], cited_by: { captureSha: c.capSha, extent: PAGE0 } });
-  assert.equal(cited.says.held, WORD("label.standardheld.cited"));
-  assert.equal(cited.says.cited_by_words, WORD("standard.held.cited.by", { source: WORD("standard.source.capture", { capture: c.capSha.slice(0, 12), extent: "page 1" }) }));
-  const absent = w.declare({ held: "absent", text: [], search: { places: ["the clerk", { captureSha: c.capSha, extent: PAGE0 }] } });
-  assert.equal(absent.says.held, WORD("label.standardheld.absent"));
-  assert.equal(absent.says.searched_words, WORD("standard.held.absent.searched", {
+  assert.equal(held(w.declare({ kind: "standard", cite: MHS })).says.access, undefined, "none stated: no access words");
+  for (const copy of COPY_STATES) assert.equal(held(w.declare({ copy })).says.copy, WORD(`label.standardcopy.${copy}`), copy);
+  assert.equal(held(policy(w)).says.owner, WORD("standard.policy.owner", { issuer: "Harbour Master" }));
+  const cited = held(w.declare({ held: "cited", text: [], cited_by: { captureSha: c.capSha, extent: PAGE0 } }));
+  assert.equal("held" in cited.says ? cited.says.held : undefined, WORD("label.standardheld.cited"));
+  assert.equal("cited_by_words" in cited.says ? cited.says.cited_by_words : undefined, WORD("standard.held.cited.by", { source: WORD("standard.source.capture", { capture: c.capSha.slice(0, 12), extent: "page 1" }) }));
+  const absent = held(w.declare({ held: "absent", text: [], search: { places: ["the clerk", { captureSha: c.capSha, extent: PAGE0 }] } }));
+  assert.equal("held" in absent.says ? absent.says.held : undefined, WORD("label.standardheld.absent"));
+  assert.equal("searched_words" in absent.says ? absent.says.searched_words : undefined, WORD("standard.held.absent.searched", {
     where: `the clerk, ${WORD("standard.source.capture", { capture: c.capSha.slice(0, 12), extent: "page 1" })}` }));
-  const ordinance = w.declare();
+  const ordinance = held(w.declare());
   assert.equal(ordinance.says.owner, undefined);
-  assert.equal(ordinance.says.held, undefined);
-  assert.equal(ordinance.says.searched_words, undefined);
+  assert.equal("held" in ordinance.says ? ordinance.says.held : undefined, undefined);
+  assert.equal("searched_words" in ordinance.says ? ordinance.says.searched_words : undefined, undefined);
 });
 
 test("R59 R45 binding says standard.binding.binds, .benchmark or .unknown with the body's label, and standard.binding.body.none when the record names no body; control: a read with no body asked still answers", () => {
   const w = seeded();
   const body = w.entity("Port Ellery Selectboard");
-  const own = w.declare({ issuer: body, period: { from: "2020-01-01", to: "2040-12-31" } }).id;
-  const std = w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: null } }).id;
-  const law = w.declare({ cite: "Some Code § 4", kind: "statute", issuer: "State", period: { from: "2020-01-01", to: "2040-12-31" } }).id;
+  const own = held(w.declare({ issuer: body, period: { from: "2020-01-01", to: "2040-12-31" } })).id;
+  const std = held(w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: null } })).id;
+  const law = held(w.declare({ cite: "Some Code § 4", kind: "statute", issuer: "State", period: { from: "2020-01-01", to: "2040-12-31" } })).id;
   /** @param {string} standard @param {string | null} [b] */
   const at = (standard, b = body) => {
     const r = w.s.bindsAt({ standard, body: b, date: "2025-01-01", viewer: V("carol") });
@@ -162,13 +170,13 @@ test("R59 R45 a policy kept from the public says standard.notpublic and who can 
   assert.equal(np.ok, true, JSON.stringify(np).slice(0, 300));
   assert.equal(np.says.public, WORD("standard.notpublic"));
   assert.equal(np.says.release_by_words, WORD("standard.notpublic.releaseby", { who: "alice" }));
-  const open = w.declare();
+  const open = held(w.declare());
   assert.equal(open.says.public, undefined);
   assert.equal(open.says.release_by_words, undefined);
   /* the note, and the withheld text for a reader who is not a member */
   const own = w.passage("paid", { text: "Section 4 applies." });
   w.actors[own.capSha] = [V("bob")];
-  const pay = w.declare({ kind: "standard", cite: MHS, access: "paywalled", text: [own.contentId], requires: [own.contentId] });
+  const pay = held(w.declare({ kind: "standard", cite: MHS, access: "paywalled", text: [own.contentId], requires: [own.contentId] }));
   const read = w.s.standardRead({ id: pay.id, viewer: V("carol") });
   if (!read.ok) assert.fail(JSON.stringify(read).slice(0, 300));
   assert.equal(read.says.note, WORD("standard.note"));
@@ -177,7 +185,7 @@ test("R59 R45 a policy kept from the public says standard.notpublic and who can 
   assert.equal("text_withheld" in machine ? machine.text_withheld : undefined, WORD("standard.text.withheld"));
   /* a version known in force through a date, from a source named in words */
   const src = w.passage("portal", { address: "https://ex.org/portal", retrieved: "2026-09-01T18:00:00Z" });
-  const std = w.declare({ cite: "PEBL § 90", period: { from: "2020-01-01", to: null } }).id;
+  const std = held(w.declare({ cite: "PEBL § 90", period: { from: "2020-01-01", to: null } })).id;
   const rec = w.s.inForceThroughRecord({ standard: std, through: "2026-09-01", source: { captureSha: src.capSha, extent: PAGE0 },
                                          reason: REASON, author: V("bob"), viewer: V("bob") });
   assert.equal(rec.ok, true, JSON.stringify(rec).slice(0, 300));
@@ -191,14 +199,14 @@ test("R59 R45 a policy kept from the public says standard.notpublic and who can 
 test("R45 K5148 a why names the recording member as a value, never a member: stamp inside the sentence", () => {
   const w = seeded();
   const src = w.passage("portal", { address: "https://ex.org/portal", retrieved: "2026-09-01T18:00:00Z" });
-  const std = w.declare({ cite: "PEBL § 91", period: { from: "2020-01-01", to: null } }).id;
+  const std = held(w.declare({ cite: "PEBL § 91", period: { from: "2020-01-01", to: null } })).id;
   const rec = w.s.inForceThroughRecord({ standard: std, through: "2026-09-01", source: { captureSha: src.capSha, extent: PAGE0 },
                                          reason: REASON, author: V("bob"), viewer: V("bob") });
   assert.equal(rec.ok, true, JSON.stringify(rec).slice(0, 300));
   const on = w.s.inForceAt({ standard: std, date: "2026-09-01", viewer: V("carol") });
   if (!on.ok) assert.fail(JSON.stringify(on).slice(0, 300));
-  assert.equal(on.why.includes("member:"), false, "no stamp in the sentence");
-  assert.ok(on.why.includes("bob"), "the member is named");
+  assert.equal(sentence(on.why).includes("member:"), false, "no stamp in the sentence");
+  assert.ok(sentence(on.why).includes("bob"), "the member is named");
   if (!("in_force_through" in on) || !on.in_force_through) assert.fail(JSON.stringify(on).slice(0, 300));
   assert.equal(on.in_force_through.says.includes("member:"), false, "the record's own words draw no stamp either");
 });
@@ -221,7 +229,7 @@ test("R60 'Hold this as a standard' on an uncited passage of a held capture land
   const doc = w.declare({ cite: "PEBL § 22", text: [{ capture_sha: p.capSha, extent: { kind: "document" } }] });
   assert.equal(doc.ok, true, JSON.stringify(doc).slice(0, 300));
   const rows2 = w.count("content");
-  const again = w.declare({ cite: "PEBL § 23", text: [match], author: V("carol"), viewer: V("carol") });
+  const again = held(w.declare({ cite: "PEBL § 23", text: [match], author: V("carol"), viewer: V("carol") }));
   assert.deepEqual([again.ok, again.text], [true, r.text]);
   assert.equal(w.count("content"), rows2, "nothing minted for a row already held");
   assert.equal(w.content.contentRow(r.text[0]).mint.by, V("bob"), "the first minter stays");
@@ -264,7 +272,7 @@ test("R60 STANDARD_TEXT_UNRESOLVED stays for a capture not held, one the author 
   const refused = (/** @type {{capture_sha: string, extent: {kind: string, page: number}}} */ text) => {
     const r = w.declare({ text: [text], author: V("carol"), viewer: V("carol") });
     assert.equal(codeOf(r), "STANDARD_TEXT_UNRESOLVED", JSON.stringify(r).slice(0, 200));
-    assert.equal(r.translation, STANDARDS_CHECKS.STANDARD_TEXT_UNRESOLVED.translation);
+    assert.equal("translation" in r ? r.translation : undefined, STANDARDS_CHECKS.STANDARD_TEXT_UNRESOLVED.translation);
     assert.equal(w.count("content"), rows);
   };
   refused({ capture_sha: secret.capSha, extent: page1 });

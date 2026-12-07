@@ -6,20 +6,27 @@ import { seeded, V, REASON } from "./fixture.mjs";
 import { WORD } from "./words.mjs";
 import { standardsOps } from "../../../src/standards/index.mjs";
 /** @import { World } from "./fixture.mjs" */
+/** @import { StandardDeclared, StandardRecorded } from "../../../src/standards/index.mjs" */
 
 const MHS = "MHS 101-2020 edition";
 const PAGE0 = { kind: "pdf-page", page: 0 };
-const codeOf = (/** @type {{readonly ok: boolean, readonly reason?: unknown}} */ r) => (r && r.ok === false ? r.reason : "ok");
+/** The standard a declaration recorded; a refusal fails the test, as reading the standard would.
+ *  @param {StandardDeclared} r @returns {StandardRecorded} */
+const held = (r) => (r.ok ? r : assert.fail(JSON.stringify(r).slice(0, 300)));
+/** The part a refusal names as at fault, where it names one. @param {object} r @returns {unknown} */
+const endOf = (r) => ("end" in r ? r.end : undefined);
+/** An answer's refusal code, or "ok". @param {{readonly ok: boolean}} r @returns {unknown} */
+const codeOf = (r) => (r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
 /** @param {World<unknown>} w @param {string} iso */
 const later = (w, iso) => { w.clock.now = iso; };
 
 /* a standard to be bound, an adopting ordinance, an imposing law, two bodies */
-/** @template I @param {World<{readonly id: I}>} w */
+/** @param {World<StandardDeclared>} w */
 function scene(w) {
-  const std = w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: null } }).id;
+  const std = held(w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: null } })).id;
   const adoptingPassage = w.passage().contentId, lawPassage = w.passage().contentId;
-  const ordinance = w.declare({ cite: "PEBL § 80", text: [adoptingPassage], issuer: "Port Ellery Selectboard" }).id;
-  const law = w.declare({ cite: "PEBL § 81", text: [lawPassage], issuer: "Port Ellery Selectboard" }).id;
+  const ordinance = held(w.declare({ cite: "PEBL § 80", text: [adoptingPassage], issuer: "Port Ellery Selectboard" })).id;
+  const law = held(w.declare({ cite: "PEBL § 81", text: [lawPassage], issuer: "Port Ellery Selectboard" })).id;
   return { std, adoptingPassage, lawPassage, ordinance, law, selectboard: w.entity("Port Ellery Selectboard"),
            schools: w.entity("Marlow Schools Board") };
 }
@@ -77,7 +84,7 @@ test("R63 R37 a binding record whose adopting act or law is a standard the viewe
   const act = w.declare({ cite: "HSO 4/21 para 3", kind: "policy", issuer: "Harbour Master", text: [hidden.contentId],
                           author: V("alice"), viewer: V("alice") });
   assert.equal(act.ok, true, JSON.stringify(act).slice(0, 300));
-  const std = w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: null } }).id;
+  const std = held(w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: null } })).id;
   const a = w.s.adoptionRecord({ standard: std, act: act.id, edition: "2020", from: "2021-07-01", mode: "voluntary",
                                  citation: hidden.contentId, reason: REASON, author: V("alice"), viewer: V("alice") });
   assert.equal(a.ok, true, JSON.stringify(a).slice(0, 300));
@@ -101,7 +108,7 @@ test("R64 R40 an adoption whose act is an event the record holds, with its citat
   const e = w.events.createEvent({ kind: "meeting", concerns: [body], by: V("bob"),
                                    attestations: [{ captureSha: p.capSha, extent: PAGE0 }] });
   assert.equal(e.ok, true, JSON.stringify(e).slice(0, 300));
-  const std = w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: null } }).id;
+  const std = held(w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: null } })).id;
   const adopt = (/** @type {{readonly [field: string]: unknown}} */ extra = {}) => {
     /** @type {{readonly [field: string]: unknown}} */
     const fields = { standard: std, act: e.event_id, edition: "2020", from: "2022-01-01", mode: "by_reference",
@@ -126,8 +133,8 @@ test("R64 R40 an adoption whose act is an event the record holds, with its citat
   assert.equal(before2021.state, "undetermined", "before it");
   /* controls: an event the record does not hold, a citation no content row answers, and each writes nothing */
   const before = w.snapshot();
-  assert.equal(w.s.adoptionRecord({ standard: std, act: "EVT-2026-9999", edition: "2020", from: "2022-01-01", mode: "by_reference",
-                                    citation: p.contentId, reason: REASON, author: V("bob"), viewer: V("bob") }).end, "act");
+  assert.equal(endOf(w.s.adoptionRecord({ standard: std, act: "EVT-2026-9999", edition: "2020", from: "2022-01-01", mode: "by_reference",
+                                          citation: p.contentId, reason: REASON, author: V("bob"), viewer: V("bob") })), "act");
   assert.equal(codeOf(adopt({ citation: "CNT-none" })), "ADOPTION_NO_CITATION");
   assert.deepEqual(w.snapshot(), before);
 });

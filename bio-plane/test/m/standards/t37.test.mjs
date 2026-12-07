@@ -6,16 +6,23 @@ import assert from "node:assert/strict";
 import { seeded, V, REASON } from "./fixture.mjs";
 import { WORD } from "./words.mjs";
 /** @import { World } from "./fixture.mjs" */
+/** @import { StandardDeclared, StandardRecorded, AdoptionRecorded } from "../../../src/standards/index.mjs" */
 
 const PAGE0 = { kind: "pdf-page", page: 0 };
 const MHS = "MHS 101-2020 edition";
+/** The standard a declaration recorded; a refusal fails the test, as reading the standard would.
+ *  @param {StandardDeclared} r @returns {StandardRecorded} */
+const held = (r) => (r.ok ? r : assert.fail(JSON.stringify(r).slice(0, 300)));
+/** The adoption an adoptionRecord recorded; a refusal fails the test, as reading the adoption would.
+ *  @param {AdoptionRecorded} r */
+const adoptionOf = (r) => (r.ok ? r.adoption : assert.fail(JSON.stringify(r).slice(0, 300)));
 
 /* a body (an entity), its adopting ordinance, and an adoption of `standard` by it from `from` */
-/** @template I @param {World<{readonly id: I}>} w */
+/** @param {World<StandardDeclared>} w */
 function adopter(w) {
   const body = w.entity("Port Ellery Selectboard");
   const at = w.passage().contentId;
-  const act = w.declare({ cite: "PEBL § 80", text: [at], issuer: body }).id;
+  const act = held(w.declare({ cite: "PEBL § 80", text: [at], issuer: body })).id;
   /** @param {string} standard @param {string | {event: string, edge: string}} from @param {string} [edition] */
   const adopt = (standard, from, edition = "2020") =>
     w.s.adoptionRecord({ standard, act, edition, from, mode: "by_reference", citation: at, reason: REASON, author: V("bob"),
@@ -26,7 +33,7 @@ function adopter(w) {
 test("R43 R20 an adopted standard binds the body only while its version is in force: adopted, then ended, it binds no longer (not_in_force after its stated end, never binds); before the adoption a standard is a benchmark", () => {
   const w = seeded();
   const { body, adopt } = adopter(w);
-  const std = w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: "2025-12-31" } }).id;
+  const std = held(w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: "2025-12-31" } })).id;
   const a = adopt(std, "2022-01-01");
   assert.equal(a.ok, true, JSON.stringify(a).slice(0, 300));
   const b = (/** @type {string} */ date) => {
@@ -38,7 +45,7 @@ test("R43 R20 an adopted standard binds the body only while its version is in fo
   const on = b("2024-06-01");
   assert.equal(on.state, "binds");
   assert.match(on.why, new RegExp(`adopted it \\(${a.adoption.id}\\), effective 2022-01-01, and it is in force on 2024-06-01`));
-  assert.ok(on.rests_on.some((/** @type {{readonly adoption?: unknown}} */ x) => x.adoption === a.adoption.id), "names the adoption it rests on");
+  assert.ok(on.rests_on.some((x) => ("adoption" in x ? x.adoption : undefined) === a.adoption.id), "names the adoption it rests on");
   assert.equal(b("2025-12-31").state, "binds", "the last day of its period");
   /* adopted, then ended: the version is not in force, so the adoption no longer puts it in force */
   const ended = b("2026-01-01");
@@ -48,9 +55,9 @@ test("R43 R20 an adopted standard binds the body only while its version is in fo
   assert.equal(ended.state, "benchmark", "a standard kind nothing puts in force is a benchmark, never binding");
   if (!("says" in ended)) assert.fail(JSON.stringify(ended).slice(0, 300));
   assert.equal(ended.says.binding, WORD("standard.binding.benchmark", { body: "Port Ellery Selectboard" }));
-  assert.ok(ended.rests_on.some((/** @type {{readonly adoption?: unknown}} */ x) => x.adoption === a.adoption.id));
+  assert.ok(ended.rests_on.some((x) => ("adoption" in x ? x.adoption : undefined) === a.adoption.id));
   /* an adopted ordinance (a law kind) that has ended is undetermined as to binding, never a benchmark and never binds */
-  const law = w.declare({ cite: "PEBL § 90", issuer: "State", period: { from: "2020-01-01", to: "2023-12-31" } }).id;
+  const law = held(w.declare({ cite: "PEBL § 90", issuer: "State", period: { from: "2020-01-01", to: "2023-12-31" } })).id;
   assert.equal(adopt(law, "2021-01-01").ok, true);
   const lb = (/** @type {string} */ date) => {
     const r = w.s.bindsAt({ standard: law, body, date, viewer: V("carol") });
@@ -60,7 +67,7 @@ test("R43 R20 an adopted standard binds the body only while its version is in fo
   assert.deepEqual([lb("2022-01-01"), lb("2024-01-01")], ["binds", "undetermined"]);
   /* an adoption whose start is not read: undetermined, never binds */
   const nowhen = w.event();
-  const std2 = w.declare({ cite: "MHS 202", kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: "2030-12-31" } }).id;
+  const std2 = held(w.declare({ cite: "MHS 202", kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: "2030-12-31" } })).id;
   assert.equal(adopt(std2, { event: nowhen, edge: "start" }).ok, true);
   const unread = w.s.bindsAt({ standard: std2, body, date: "2025-01-01" });
   if (!unread.ok) assert.fail(JSON.stringify(unread).slice(0, 300));
@@ -70,7 +77,7 @@ test("R43 R20 an adopted standard binds the body only while its version is in fo
 test("R43 R51 adopted with a recorded through, the standard binds up to through and is undetermined after it (no end is stated, never not_in_force or binds); a withdrawn record counts for nothing", () => {
   const w = seeded();
   const { body, adopt } = adopter(w);
-  const std = w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: null } }).id;
+  const std = held(w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: null } })).id;
   assert.equal(adopt(std, "2022-01-01").ok, true);
   const src = w.passage("portal", { address: "https://ex.org/portal", retrieved: "2026-09-01T18:00:00Z" });
   const rec = w.s.inForceThroughRecord({ standard: std, through: "2026-09-01", source: { captureSha: src.capSha, extent: PAGE0 },
@@ -97,17 +104,18 @@ test("R43 R51 adopted with a recorded through, the standard binds up to through 
 test("R43 R20 adopted with no end stated and no record of it in force, whether the standard binds is undetermined, never binds by default, naming the adoption and why", () => {
   const w = seeded();
   const { body, adopt } = adopter(w);
-  const std = w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: null } }).id;
+  const std = held(w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: null } })).id;
   const a = adopt(std, "2022-01-01");
+  if (!a.ok) assert.fail(JSON.stringify(a).slice(0, 300));
   const r = w.s.bindsAt({ standard: std, body, date: "2024-06-01", viewer: V("carol") });
   if (!r.ok) assert.fail(JSON.stringify(r).slice(0, 300));
   assert.equal(r.state, "undetermined");
   assert.match(r.why, new RegExp(`adopted it \\(${a.adoption.id}\\), effective 2022-01-01, and the record does not state when it ceased`));
-  assert.ok(r.rests_on.some((/** @type {{readonly adoption?: unknown}} */ x) => x.adoption === a.adoption.id));
+  assert.ok(r.rests_on.some((x) => ("adoption" in x ? x.adoption : undefined) === a.adoption.id));
   if (!("says" in r)) assert.fail(JSON.stringify(r).slice(0, 300));
   assert.notEqual(r.says.binding, WORD("standard.binding.binds", { body: "Port Ellery Selectboard" }));
   /* no start stated either: still undetermined */
-  const open = w.declare({ cite: "MHS 303", kind: "standard", issuer: "MHSI", period: { from: null, to: null } }).id;
+  const open = held(w.declare({ cite: "MHS 303", kind: "standard", issuer: "MHSI", period: { from: null, to: null } })).id;
   assert.equal(adopt(open, "2022-01-01").ok, true);
   const unstarted = w.s.bindsAt({ standard: open, body, date: "2024-06-01" });
   if (!unstarted.ok) assert.fail(JSON.stringify(unstarted).slice(0, 300));
@@ -118,9 +126,9 @@ test("R43 R20 an imposition binds only while both the imposing law and the impos
   const w = seeded();
   const body = w.entity("Port Ellery Selectboard");
   const lawText = w.passage().contentId;
-  const law = w.declare({ cite: "PEBL § 70", text: [lawText], issuer: "State", period: { from: "2020-01-01", to: "2040-12-31" } }).id;
+  const law = held(w.declare({ cite: "PEBL § 70", text: [lawText], issuer: "State", period: { from: "2020-01-01", to: "2040-12-31" } })).id;
   const impose = (/** @type {string} */ standard) => w.s.impositionRecord({ standard, body, law, citation: lawText, reason: REASON, author: V("bob"), viewer: V("bob") });
-  const ended = w.declare({ cite: "Some Code § 4", kind: "statute", issuer: "State", period: { from: "2020-01-01", to: "2024-12-31" } }).id;
+  const ended = held(w.declare({ cite: "Some Code § 4", kind: "statute", issuer: "State", period: { from: "2020-01-01", to: "2024-12-31" } })).id;
   assert.equal(impose(ended).ok, true);
   /** @param {string} standard @param {string} date */
   const b = (standard, date) => {
@@ -130,12 +138,12 @@ test("R43 R20 an imposition binds only while both the imposing law and the impos
   };
   const on = b(ended, "2024-06-01");
   assert.equal(on.state, "binds");
-  assert.ok(on.rests_on.some((/** @type {{readonly law?: unknown}} */ x) => x.law === law));
+  assert.ok(on.rests_on.some((x) => ("law" in x ? x.law : undefined) === law));
   assert.equal(b(ended, "2025-06-01").state, "undetermined", "a law nothing puts in force: undetermined, never binds");
-  const policy = w.declare({ cite: "Board Rule A12", kind: "policy", issuer: "Marlow Schools Board", period: { from: "2020-01-01", to: "2024-12-31" } }).id;
+  const policy = held(w.declare({ cite: "Board Rule A12", kind: "policy", issuer: "Marlow Schools Board", period: { from: "2020-01-01", to: "2024-12-31" } })).id;
   assert.equal(impose(policy).ok, true);
   assert.deepEqual([b(policy, "2024-06-01").state, b(policy, "2025-06-01").state], ["binds", "benchmark"]);
-  const open = w.declare({ cite: "Board Rule B7", kind: "policy", issuer: "Marlow Schools Board", period: { from: "2020-01-01", to: null } }).id;
+  const open = held(w.declare({ cite: "Board Rule B7", kind: "policy", issuer: "Marlow Schools Board", period: { from: "2020-01-01", to: null } })).id;
   assert.equal(impose(open).ok, true);
   const u = b(open, "2025-06-01");
   assert.equal(u.state, "undetermined");
@@ -146,9 +154,9 @@ test("R43 R20 an incorporated standard binds only while its own version is in fo
   const w = seeded();
   const body = w.entity("Port Ellery Selectboard");
   const bt = w.passage().contentId;
-  const own = w.declare({ cite: "PEBL § 30", text: [bt], issuer: body, period: { from: "2020-01-01", to: "2040-12-31" } }).id;
-  const ended = w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: "2024-12-31" } }).id;
-  const open = w.declare({ cite: "MHS 404", kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: null } }).id;
+  const own = held(w.declare({ cite: "PEBL § 30", text: [bt], issuer: body, period: { from: "2020-01-01", to: "2040-12-31" } })).id;
+  const ended = held(w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: "2024-12-31" } })).id;
+  const open = held(w.declare({ cite: "MHS 404", kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: null } })).id;
   for (const to of [ended, open])
     assert.equal(w.s.lawRelate({ type: "incorporates", from: own, to, citation: bt, edition: "2020", reason: REASON, author: V("bob") }).ok, true);
   /** @param {string} standard @param {string} date */
@@ -159,7 +167,7 @@ test("R43 R20 an incorporated standard binds only while its own version is in fo
   };
   const on = b(ended, "2024-06-01");
   assert.equal(on.state, "binds");
-  assert.ok(on.rests_on.some((/** @type {{readonly incorporated_by?: unknown}} */ x) => x.incorporated_by === own));
+  assert.ok(on.rests_on.some((x) => ("incorporated_by" in x ? x.incorporated_by : undefined) === own));
   assert.equal(b(ended, "2025-06-01").state, "benchmark", "the incorporated version ended");
   const u = b(open, "2025-06-01");
   assert.equal(u.state, "undetermined");
@@ -175,7 +183,7 @@ test("R40 R43 an adoption whose act is an event stores the body: the one entity 
     assert.equal(e.ok, true, JSON.stringify(e).slice(0, 300));
     return e.event_id;
   };
-  const std = w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: "2025-12-31" } }).id;
+  const std = held(w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: "2025-12-31" } })).id;
   const adopt = (/** @type {string} */ act) => w.s.adoptionRecord({ standard: std, act, edition: "2020", from: "2022-01-01", mode: "by_reference",
                                               citation: p.contentId, reason: REASON, author: V("bob"), viewer: V("bob") });
   const a = adopt(meeting([body]));
@@ -193,6 +201,6 @@ test("R40 R43 an adoption whose act is an event stores the body: the one entity 
     return r;
   };
   assert.deepEqual([edition().state, edition().adoption.id], ["in_force", a.adoption.id]);
-  assert.equal(adopt(meeting([body, other])).adoption.body, null, "two bodies: none guessed");
-  assert.equal(adopt(meeting([])).adoption.body, null, "none");
+  assert.equal(adoptionOf(adopt(meeting([body, other]))).body, null, "two bodies: none guessed");
+  assert.equal(adoptionOf(adopt(meeting([]))).body, null, "none");
 });

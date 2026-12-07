@@ -33,12 +33,14 @@ test("R9 a proposal is stored apart from standards, labelled by proposalLabel(pr
   /* its refusals, each with its row */
   /** @type {{readonly [field: string]: unknown}} */
   const good = { cite: BYLAW, why: "Because.", proposer: V("carol") };
+  /** The good proposal with the fields given over it. @param {{readonly [field: string]: unknown}} over @returns {{readonly [field: string]: unknown}} */
+  const goodWith = (over) => ({ ...good, ...over });
   /** @type {[{readonly [field: string]: unknown}, "STANDARD_WHY_INVALID" | "STANDARD_PROPOSER_UNNAMED" | "STANDARD_NO_CITE" | "STANDARD_KIND_UNKNOWN" | "STANDARD_TEXT_UNRESOLVED" | "STANDARD_ACT_INVALID" | "STANDARD_FIELD_UNKNOWN"][]} */
   const cases = [
-    [{ ...good, why: "x".repeat(WHY_MAX + 1) }, "STANDARD_WHY_INVALID"], [{ ...good, why: " " }, "STANDARD_WHY_INVALID"],
-    [{ ...good, proposer: "" }, "STANDARD_PROPOSER_UNNAMED"], [{ ...good, cite: "" }, "STANDARD_NO_CITE"],
-    [{ ...good, kind: "opinion" }, "STANDARD_KIND_UNKNOWN"], [{ ...good, text: ["f".repeat(64)] }, "STANDARD_TEXT_UNRESOLVED"],
-    [{ ...good, act: 7 }, "STANDARD_ACT_INVALID"], [{ ...good, merit: "high" }, "STANDARD_FIELD_UNKNOWN"],
+    [goodWith({ why: "x".repeat(WHY_MAX + 1) }), "STANDARD_WHY_INVALID"], [goodWith({ why: " " }), "STANDARD_WHY_INVALID"],
+    [goodWith({ proposer: "" }), "STANDARD_PROPOSER_UNNAMED"], [goodWith({ cite: "" }), "STANDARD_NO_CITE"],
+    [goodWith({ kind: "opinion" }), "STANDARD_KIND_UNKNOWN"], [goodWith({ text: ["f".repeat(64)] }), "STANDARD_TEXT_UNRESOLVED"],
+    [goodWith({ act: 7 }), "STANDARD_ACT_INVALID"], [goodWith({ merit: "high" }), "STANDARD_FIELD_UNKNOWN"],
   ];
   const snap = w.snapshot();
   for (const [call, code] of cases) {
@@ -79,7 +81,8 @@ test("R9 R10 standardAdopt is R1 by a member naming the proposal: the standard r
   const snap = w.snapshot();
   const again = w.s.standardAdopt({ proposal: p.id, author: V("carol") });
   assert.equal(again.reason, "STANDARD_PROPOSAL_ADOPTED");
-  assert.deepEqual([again.proposal, again.standard], [p.id, a.id]);
+  if (again.ok) assert.fail(JSON.stringify(again).slice(0, 300));
+  assert.deepEqual(["proposal" in again ? again.proposal : undefined, "standard" in again ? again.standard : undefined], [p.id, a.id]);
   assert.equal(again.check, STANDARDS_CHECKS.STANDARD_PROPOSAL_ADOPTED.check);
   assert.deepEqual(w.snapshot(), snap);
   /* a member's own fields win over the proposal's, and the answer says none came from it */

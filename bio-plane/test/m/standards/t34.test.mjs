@@ -5,16 +5,23 @@ import assert from "node:assert/strict";
 import { seeded, V, MACHINE, REASON } from "./fixture.mjs";
 import { isPortionPath, PORTION_PATH_MAX } from "../../../src/standards/index.mjs";
 import { proposalLabel } from "../../../src/record-grammar/labels.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { StandardDeclared, StandardRecorded } from "../../../src/standards/index.mjs" */
 
 /** An answer's refusal code, or "ok". @param {object | null | undefined} r @returns {unknown} */
 const codeOf = (r) => (r && "ok" in r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
+/** The standard a declaration recorded; a refusal fails the test, as reading the standard would.
+ *  @param {StandardDeclared} r @returns {StandardRecorded} */
+const held = (r) => (r.ok ? r : assert.fail(JSON.stringify(r).slice(0, 300)));
+/** A refusal's field, where it names one. @param {object} r @returns {unknown} */
+const fieldOf = (r) => ("field" in r ? r.field : undefined);
 const KEY = "/eli/xx-port-ellery/selectboard/12";
 
 test("R48 lawPropose, delegated to law-relations (its R2): a proposed law relation, court link or treatment is labelled through record-grammar's proposalLabel(proposer, \"law_relation\") (its R49), never the standard subject, for a machine and a member proposer alike", () => {
   const w = seeded();
   const at = w.passage().contentId, bt = w.passage().contentId, ct = w.passage().contentId;
-  const a = w.declare({ cite: "PEBL § 10", text: [at] }).id, b = w.declare({ cite: "PEBL § 20", text: [bt] }).id;
-  const court = w.declare({ cite: "9 Marlow 9", kind: "court", text: [ct] }).id;
+  const a = held(w.declare({ cite: "PEBL § 10", text: [at] })).id, b = held(w.declare({ cite: "PEBL § 20", text: [bt] })).id;
+  const court = held(w.declare({ cite: "9 Marlow 9", kind: "court", text: [ct] })).id;
   /** @type {{readonly [field: string]: unknown}[]} */
   const asks = [
     { what: "relation", type: "repeals", from: a, to: b, citation: at, effective: "2021-01-01" },
@@ -26,7 +33,9 @@ test("R48 lawPropose, delegated to law-relations (its R2): a proposed law relati
     const other = proposalLabel(proposer, "standard");
     assert.notEqual(want.says, other.says, "the two subjects say different things");
     for (const ask of asks) {
-      const p = w.s.lawPropose({ ...ask, why: "Read in the minutes.", proposer });
+      /** @type {{readonly [field: string]: unknown}} */
+      const said = { why: "Read in the minutes.", proposer };
+      const p = w.s.lawPropose({ ...ask, ...said });
       assert.equal(p.ok, true, JSON.stringify(p).slice(0, 300));
       assert.deepEqual([p.proposal.by, p.proposal.state, p.proposal.machine_work, p.proposal.label],
                        [want.by, want.state, want.machine_work, want.says], `${ask.what} by ${proposer}`);
@@ -53,22 +62,20 @@ test("R31 isPortionPath answers true exactly for a string non-blank once trimmed
     const t = w.passage().contentId;
     const r = w.declare({ text: [t], portion: { path, content_id: t } });
     assert.equal(codeOf(r) === "ok", isPortionPath(path), JSON.stringify(path).slice(0, 30));
-    if (!isPortionPath(path)) assert.deepEqual([r.reason, r.field], ["STANDARD_FIELD_INVALID", "portion"]);
+    if (!isPortionPath(path)) assert.deepEqual([r.reason, fieldOf(r)], ["STANDARD_FIELD_INVALID", "portion"]);
   }
 });
 
 /* Versions of one instrument, at two portions, with a supersession, and one standard at another key. */
-/** @param {{readonly passage: (name?: string, options?: {page?: number, address?: string | null, retrieved?: string, text?: string | null}) => {readonly contentId: unknown},
- *   readonly declare: (fields?: {readonly [field: string]: unknown}) => {readonly id: T}}} w
- *  @template T */
+/** @param {World<StandardDeclared>} w */
 function versions(w) {
   const t = Array.from({ length: 5 }, () => w.passage().contentId);
-  const v1 = w.declare({ text: [t[0]], portion: { path: "12(a)", content_id: t[0] }, period: { from: "2010-01-01", to: "2019-12-31" } }).id;
-  const v2 = w.declare({ text: [t[1]], portion: { path: "12(a)", content_id: t[1] }, period: { from: "2020-01-01", to: null },
-                         supersedes: v1 }).id;
-  const v3 = w.declare({ text: [t[2]], portion: { path: "12(b)", content_id: t[2] } }).id;
-  const whole = w.declare({ text: [t[3]] }).id;
-  const elsewhere = w.declare({ cite: "PEBL § 40", text: [t[4]], portion: { path: "12(a)", content_id: t[4] } }).id;
+  const v1 = held(w.declare({ text: [t[0]], portion: { path: "12(a)", content_id: t[0] }, period: { from: "2010-01-01", to: "2019-12-31" } })).id;
+  const v2 = held(w.declare({ text: [t[1]], portion: { path: "12(a)", content_id: t[1] }, period: { from: "2020-01-01", to: null },
+                         supersedes: v1 })).id;
+  const v3 = held(w.declare({ text: [t[2]], portion: { path: "12(b)", content_id: t[2] } })).id;
+  const whole = held(w.declare({ text: [t[3]] })).id;
+  const elsewhere = held(w.declare({ cite: "PEBL § 40", text: [t[4]], portion: { path: "12(a)", content_id: t[4] } })).id;
   return { t, v1, v2, v3, whole, elsewhere };
 }
 

@@ -8,6 +8,7 @@ import { WORD } from "./words.mjs";
 import { STANDARDS_CHECKS, STANDARDS_TABLES, standardsOps } from "../../../src/standards/index.mjs";
 import { EXTRACTION_CHECKS } from "../../../src/extraction/index.mjs";
 import { canonicalExtent } from "../../../src/content/index.mjs";
+/** @import { StandardDeclared, StandardRecorded, Why } from "../../../src/standards/index.mjs" */
 
 /** An act's or a read's fields, as a test hands them. @typedef {{readonly [field: string]: unknown}} Fields */
 /** What the fixture's `passage` takes beside a name. @typedef {{page?: number, address?: string | null, retrieved?: string, text?: string | null}} PassageOptions */
@@ -24,18 +25,29 @@ const refusalRow = (r, code) => {
   const o = r ?? {};
   assert.deepEqual(["check" in o ? o.check : undefined, "translation" in o ? o.translation : undefined], [row.check, row.translation], code);
 };
+/** The standard a declaration recorded; a refusal fails the test, as reading the standard would.
+ *  @param {StandardDeclared} r @returns {StandardRecorded} */
+const held = (r) => (r.ok ? r : assert.fail(JSON.stringify(r).slice(0, 300)));
+/** A reason the answer gives as a sentence; one given keyed fails the test, as matching it would.
+ *  @param {Why} why @returns {string} */
+const sentence = (why) => (typeof why === "string" ? why : assert.fail(JSON.stringify(why).slice(0, 300)));
 const PAGE0 = { kind: "pdf-page", page: 0 };
 const HSO = "HSO 4/21 para 3";
+/** The policy these tests declare, before a test's own fields. @type {Fields} */
+const POLICY = { cite: HSO, kind: "policy", issuer: "Harbour Master" };
 /** @template T @param {{readonly declare: (fields?: Fields) => T}} w @param {Fields} [extra] @returns {T} */
-const policy = (w, extra = {}) => w.declare({ cite: HSO, kind: "policy", issuer: "Harbour Master", ...extra });
+const policy = (w, extra = {}) => w.declare({ ...POLICY, ...extra });
 /* a source checked on 2026-09-01 (18:00Z, 15:00 in the profile's zone), with a receipt */
 /** @template T @param {{readonly passage: (name?: string, options?: PassageOptions) => T}} w @param {string} [name] @returns {T} */
 const checkedSource = (w, name = "portal") => w.passage(name, { address: `https://ex.org/${name}`, retrieved: "2026-09-01T18:00:00Z" });
 /** @template T @param {{readonly s: {readonly inForceThroughRecord: (args?: Fields) => T}}} w @param {unknown} standard @param {string} day
  *  @param {{readonly capSha: string}} src @param {Fields} [extra] @returns {T} */
-const through = (w, standard, day, src, extra = {}) =>
-  w.s.inForceThroughRecord({ standard, through: day, source: { captureSha: src.capSha, extent: PAGE0 }, reason: REASON,
-                             author: V("bob"), viewer: V("bob"), ...extra });
+const through = (w, standard, day, src, extra = {}) => {
+  /** @type {Fields} */
+  const fields = { standard, through: day, source: { captureSha: src.capSha, extent: PAGE0 }, reason: REASON,
+                   author: V("bob"), viewer: V("bob") };
+  return w.s.inForceThroughRecord({ ...fields, ...extra });
+};
 
 test("R38 version_basis reads each named capture's receipts through provenance.receiptsOfCapture (R60) and never every receipt, answering exactly as before", () => {
   /** @type {unknown[]} */
@@ -49,13 +61,14 @@ test("R38 version_basis reads each named capture's receipts through provenance.r
   const v2 = w.passage("p-v2", { address: "https://ex.org/policy", retrieved: "2025-03-20T12:00:00Z" });
   const elsewhere = w.passage("p-x", { address: "https://ex.org/other", retrieved: "2025-02-01T12:00:00Z" });
   w.passage("p-y", { address: "https://ex.org/unrelated", retrieved: "2025-02-02T12:00:00Z" });
-  const old = policy(w, { text: [v1.contentId], period: { from: "2020-01-01", to: null } }).id;
+  const old = held(policy(w, { text: [v1.contentId], period: { from: "2020-01-01", to: null } })).id;
   for (const captures of [[v1.capSha, elsewhere.capSha], [v2.capSha, v1.capSha]])
     refusalRow(policy(w, { text: [v2.contentId], supersedes: old, version_basis: { captures } }), "VERSION_BASIS_INVALID");
   asked.splice(0);
   const neu = policy(w, { text: [v2.contentId], supersedes: old, period: { from: null, to: null },
                           version_basis: { captures: [v1.capSha, v2.capSha] } });
   assert.equal(neu.ok, true, JSON.stringify(neu).slice(0, 300));
+  if (!neu.ok || !neu.version_basis) assert.fail(JSON.stringify(neu).slice(0, 300));
   assert.deepEqual(asked.sort(), [v1.capSha, v2.capSha].sort(), "only the two named captures' receipts are read");
   assert.equal(everyRead, 0, "every receipt is never read");
   assert.deepEqual([neu.version_basis.address, neu.version_basis.after, neu.version_basis.through],
@@ -65,14 +78,14 @@ test("R38 version_basis reads each named capture's receipts through provenance.r
   assert.equal(before.state, "not_in_force");
   const between = w.s.inForceAt({ standard: neu.id, date: "2025-02-15" });
   if (!between.ok) assert.fail(JSON.stringify(between).slice(0, 300));
-  assert.match(between.why, /changed between the captures of 2025-01-10 and 2025-03-20/);
+  assert.match(sentence(between.why), /changed between the captures of 2025-01-10 and 2025-03-20/);
 });
 
 test("R50 inForceThroughRecord: refusals in order (MACHINE_CANNOT_DECLARE_STANDARD, NO_SUCH_STANDARD, FORCE_TEXT_NOT_HELD, THROUGH_INVALID, THROUGH_NO_SOURCE, THROUGH_AFTER_CHECK, STANDARD_NO_REASON), each writing nothing; checked retrieved against the receipt's last day, an upload kept as stated; append-only with who, when and why; withdraw (NO_SUCH_RECORD, STANDARD_NO_REASON, a repeat already) and inForceThroughOf; R5 answers the standing ones", () => {
   const w = seeded();
   const src = checkedSource(w);
   const upload = w.passage("upload");
-  const s = w.declare({ period: { from: "2020-01-01", to: null } }).id;
+  const s = held(w.declare({ period: { from: "2020-01-01", to: null } })).id;
   const cited = w.declare({ held: "cited", text: undefined, cited_by: { captureSha: src.capSha, extent: PAGE0 } });
   assert.equal(cited.ok, true, JSON.stringify(cited).slice(0, 300));
   const P = w.project("Private", "carol");
@@ -170,7 +183,7 @@ test("R50 R37 a record takes its standard's sight: a policy held at a hidden pro
   const leaked = w.passage("leaked");
   w.st.sql.exec(`UPDATE content SET bundle_id=? WHERE content_id=?`, P, leaked.contentId);
   w.st.sql.exec(`UPDATE bundles SET project=? WHERE bundle_id=?`, P, leaked.bundleId);
-  const pol = policy(w, { text: [leaked.contentId], period: { from: "2020-01-01", to: null }, author: V("alice"), viewer: V("alice") });
+  const pol = held(policy(w, { text: [leaked.contentId], period: { from: "2020-01-01", to: null }, author: V("alice"), viewer: V("alice") }));
   /** recordedBy's answer where it lists items; a refusal fails the test, as reading its items would.
    *  @param {{captureSha?: unknown, extent?: unknown, limit?: unknown, viewer?: unknown}} args */
   const recorded = (args) => {
@@ -197,7 +210,7 @@ test("R51 R7 R43 a version with no stated end, known in force through a date, an
   const w = seeded();
   const body = w.entity("Port Ellery Selectboard");
   const src = checkedSource(w);
-  const s = w.declare({ issuer: body, period: { from: "2020-01-01", to: null } }).id;
+  const s = held(w.declare({ issuer: body, period: { from: "2020-01-01", to: null } })).id;
   /** @param {string} d @param {unknown} [id] */
   const at = (d, id = s) => {
     const r = w.s.inForceAt({ standard: id, date: d, viewer: V("carol") });
@@ -218,7 +231,7 @@ test("R51 R7 R43 a version with no stated end, known in force through a date, an
   assert.equal(at("2020-01-01").state, "in_force");
   const after = at("2026-09-02");
   assert.equal(after.state, "undetermined", "the day after through");
-  assert.match(after.why, /does not state when it ceased to be in force/);
+  assert.match(sentence(after.why), /does not state when it ceased to be in force/);
   assert.equal(at("2019-12-31").state, "not_in_force");
   /* R7, the alias, answers exactly R20's state and why */
   const alias = w.s.inForce(s, "2026-09-01");
@@ -243,7 +256,7 @@ test("R51 R7 R43 a version with no stated end, known in force through a date, an
   const unrecorded = at("2026-06-01");
   assert.equal("in_force_through" in unrecorded ? unrecorded.in_force_through : undefined, undefined);
   /* a stated end decides as before, the record answered beside it */
-  const ended = w.declare({ period: { from: "2020-01-01", to: "2025-12-31" } }).id;
+  const ended = held(w.declare({ period: { from: "2020-01-01", to: "2025-12-31" } })).id;
   through(w, ended, "2025-06-01", src);
   assert.equal(at("2026-01-01", ended).state, "not_in_force");
   const endedAt = at("2026-01-01", ended);
@@ -251,14 +264,14 @@ test("R51 R7 R43 a version with no stated end, known in force through a date, an
   assert.equal(endedAt.in_force_through.through, "2025-06-01");
   /* an end event with no when is an end not stated: the record decides up to through */
   const nowhen = w.event();
-  const evEnd = w.declare({ period: { from: "2020-01-01", to: null }, period_basis: { to: { event: nowhen, edge: "start" } } }).id;
+  const evEnd = held(w.declare({ period: { from: "2020-01-01", to: null }, period_basis: { to: { event: nowhen, edge: "start" } } })).id;
   assert.equal(at("2026-01-01", evEnd).state, "undetermined");
   through(w, evEnd, "2026-09-01", src);
   assert.equal(at("2026-01-01", evEnd).state, "in_force");
   assert.equal(at("2026-09-02", evEnd).state, "undetermined");
   /* an override in force answers overridden */
   const bt = w.passage("base-text");
-  const base2 = policy(w, { text: [bt.contentId], portion: { path: "12(a)", content_id: bt.contentId }, period: { from: "2020-01-01", to: null } }).id;
+  const base2 = held(policy(w, { text: [bt.contentId], portion: { path: "12(a)", content_id: bt.contentId }, period: { from: "2020-01-01", to: null } })).id;
   through(w, base2, "2026-09-01", src);
   const ot = w.passage("override-text");
   const ov = policy(w, { cite: "HSO 9/25 para 1", text: [ot.contentId], portion: { path: "3", content_id: ot.contentId },
@@ -268,16 +281,16 @@ test("R51 R7 R43 a version with no stated end, known in force through a date, an
   assert.equal(at("2025-06-01", base2).state, "in_force");
   /* codifier lag: a codifier's copy current through an earlier day, no later version held */
   const banner = w.passage("banner").contentId;
-  const cod = w.declare({ period: { from: "2020-01-01", to: null }, copy: "codifier", text: [banner],
-                          current_through: { date: "2026-03-01", basis: banner } }).id;
+  const cod = held(w.declare({ period: { from: "2020-01-01", to: null }, copy: "codifier", text: [banner],
+                          current_through: { date: "2026-03-01", basis: banner } })).id;
   through(w, cod, "2026-09-01", src);
   assert.equal(at("2026-02-01", cod).state, "in_force");
-  assert.match(at("2026-06-01", cod).why, /versions after 2026-03-01 not held/);
+  assert.match(sentence(at("2026-06-01", cod).why), /versions after 2026-03-01 not held/);
   /* two versions of one key both covering the date: undetermined, naming them */
-  const v1 = policy(w, { cite: "HSO 7/22 para 2", period: { from: "2020-01-01", to: null } });
+  const v1 = held(policy(w, { cite: "HSO 7/22 para 2", period: { from: "2020-01-01", to: null } }));
   const key = v1.instrument.key;
   assert.ok(key, JSON.stringify(v1.instrument));
-  const v2 = policy(w, { cite: "HSO 7/22 para 2", period: { from: "2026-01-01", to: "2030-12-31" } });
+  const v2 = held(policy(w, { cite: "HSO 7/22 para 2", period: { from: "2026-01-01", to: "2030-12-31" } }));
   const neither = w.s.inForceAt({ key, date: "2025-06-01", viewer: V("carol") });
   if (!neither.ok) assert.fail(JSON.stringify(neither).slice(0, 300));
   assert.equal(neither.state, "undetermined", "v1 open-ended, v2 not yet");
@@ -314,11 +327,13 @@ test("R49 recordedBy answers, in events R49's shape, every row of this module ci
                         current_through: { date: "2026-08-01", basis: c }, period: { from: "2020-01-01", to: null },
                         period_basis: { from: { passage: c } } });
   assert.equal(A.ok, true, JSON.stringify(A).slice(0, 400));
+  if (!A.ok) assert.fail(JSON.stringify(A).slice(0, 400));
   w.clock.now = "2026-09-11T00:00:00.000Z";
   const B = w.declare({ text: [c], author: V("carol"), viewer: V("carol") });
   const C = w.declare({ held: "cited", text: undefined, cited_by: { captureSha: X, extent: PAGE0 } });
   const D = w.declare({ held: "absent", text: undefined, search: { places: ["the city portal", { captureSha: X, extent: PAGE0 }], answer: { captureSha: X, extent: PAGE0 } } });
   assert.deepEqual([B.ok, C.ok, D.ok], [true, true, true], JSON.stringify([B, C, D]).slice(0, 400));
+  if (!B.ok || !C.ok || !D.ok) assert.fail(JSON.stringify([B, C, D]).slice(0, 400));
   const f = w.s.forceDeclare({ standard: A.id, portion: "1", force: "discretionary", holder: body, criteria: c, citation: c, reason: REASON,
                                author: V("bob"), viewer: V("bob") });
   assert.equal(f.ok, true, JSON.stringify(f).slice(0, 300));
@@ -357,7 +372,8 @@ test("R49 recordedBy answers, in events R49's shape, every row of this module ci
     assert.deepEqual([i.module, i.extent, i.relation], ["standards", page, null]);
   }
   /** @param {unknown} record @param {string} field */
-  const item = (record, field) => r.items.find(/** @param {{readonly record: unknown, readonly field: unknown}} i */ (i) => i.record === record && i.field === field);
+  const item = (record, field) => r.items.find(/** @param {{readonly record: unknown, readonly field: unknown}} i */ (i) => i.record === record && i.field === field)
+    ?? assert.fail(`no item ${String(record)} ${field}`);
   assert.deepEqual([item(A.id, "text").by, item(A.id, "text").at, item(A.id, "text").withdrawn], [V("bob"), "2026-09-10T00:00:00Z", true],
                    "a superseded standard is marked withdrawn");
   assert.deepEqual([item(B.id, "text").by, item(B.id, "text").withdrawn], [V("carol"), false]);
@@ -368,7 +384,8 @@ test("R49 recordedBy answers, in events R49's shape, every row of this module ci
   assert.deepEqual(order, [...order].sort((a, b) => (a.join("\u0000") < b.join("\u0000") ? -1 : 1)));
   /* a withdrawn record is marked */
   w.s.inForceThroughWithdraw({ record: rec.record.id, reason: REASON, author: V("bob") });
-  assert.equal(recorded({ captureSha: X, viewer: V("carol") }).items.find(/** @param {{readonly record: unknown}} i */ (i) => i.record === rec.record.id).withdrawn, true);
+  assert.equal((recorded({ captureSha: X, viewer: V("carol") }).items.find(/** @param {{readonly record: unknown}} i */ (i) => i.record === rec.record.id)
+                ?? assert.fail("no item for the record")).withdrawn, true);
   /* with an extent: same, narrower and wider only, each with its relation */
   assert.deepEqual([...new Set(recorded({ captureSha: X, extent: PAGE0, viewer: V("carol") }).items.map(/** @param {{readonly relation: unknown}} i */ (i) => i.relation))], ["same"]);
   const whole = recorded({ captureSha: X, extent: { kind: "document" }, viewer: V("carol") });
@@ -412,9 +429,9 @@ test("R49 version_basis cites each capture whole, as document, and a hidden capt
   const w = seeded();
   const v1 = w.passage("p-v1", { address: "https://ex.org/policy", retrieved: "2025-01-10T12:00:00Z" });
   const v2 = w.passage("p-v2", { address: "https://ex.org/policy", retrieved: "2025-03-20T12:00:00Z" });
-  const old = policy(w, { text: [v1.contentId], period: { from: "2020-01-01", to: null } }).id;
-  const neu = policy(w, { text: [v2.contentId], supersedes: old, period: { from: null, to: null },
-                          version_basis: { captures: [v1.capSha, v2.capSha] } });
+  const old = held(policy(w, { text: [v1.contentId], period: { from: "2020-01-01", to: null } })).id;
+  const neu = held(policy(w, { text: [v2.contentId], supersedes: old, period: { from: null, to: null },
+                               version_basis: { captures: [v1.capSha, v2.capSha] } }));
   /** recordedBy's answer where it lists items; a refusal fails the test, as reading its items would.
    *  @param {{captureSha?: unknown, extent?: unknown, limit?: unknown, viewer?: unknown}} args */
   const recorded = (args) => {
