@@ -22,7 +22,7 @@ import { investigationOf, INVESTIGATION_TABLES } from "../../../src/investigatio
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { PersonWarningFn, BasisVersionsPart, InquiryPart, CaptureRequestsPart } from "../../../src/investigation/index.mjs" */
 /** @import { ConclusionRecordEntry } from "../../../src/basis-versions/index.mjs" */
-/** @import { QuestionWait, DocumentWait, PersonWarning } from "../../../src/inquiry/index.mjs" */
+/** @import { QuestionWait, DocumentWait, DocumentWaitEntry, PersonWarning } from "../../../src/inquiry/index.mjs" */
 /** @import { StepCreateArgs } from "../../../src/steps/index.mjs" */
 /** @import { ProjectQuestion } from "../../../src/basis-versions/index.mjs" */
 /** @import { RequestView } from "../../../src/capture-requests/index.mjs" */
@@ -92,7 +92,7 @@ const conclusionEntry = (project, inquiry, e) => ({ project, inquiry, relationsh
 const questionWait = (d) => ({ index: d.index, text: d.text, description: "", date: d.date, state: d.state, set_by_handle: null, set_at: NOW });
 /** A question's document waits a test sets, as inquiry R58 answers them. @param {string} question @param {DocWait[]} waits @returns {DocumentWait & {projects: unknown}} */
 const documentWait = (question, waits) => ({ question, inquiry_state: "open", state: waits.length ? "waiting" : "none",
-  waits: waits.map((w) => ({ document: w.document, by: w.by, reason: w.reason, at: w.at })), history: [], projects: [] });
+  waits: waits.map(/** @returns {DocumentWaitEntry} */ (w) => ({ document: w.document, by: w.by, reason: w.reason, at: w.at })), history: [], projects: [] });
 /** An open capture request a test sets, as capture-requests R23 answers one. @param {RequestRow} r @param {string} target @param {string} state @returns {RequestView} */
 const requestView = (r, target, state) => ({ request: r.request, run: null, target, address: "https://example.org/", host: "example.org", purpose: "",
   ua_mode: "", state, code: null, detail: null, capture_sha: null, attempts: 0, requested_at: NOW, updated: NOW, expires: NOW, captured_at: null,

@@ -44,7 +44,7 @@ import { INVESTIGATION_SCHEMA, INVESTIGATION_TABLES } from "./schema.mjs";
 import { INVESTIGATION_CHECKS } from "./checks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
-/** @import { RecordCore, SqlValue, Row, MintExhausted, TableEntry } from "../record-core/index.mjs" */
+/** @import { RecordCore, SqlValue, Row, MintExhausted } from "../record-core/index.mjs" */
 /** @import { Acceptance } from "../record-grammar/acceptance.mjs" */
 /** @import { PromoteAnswer } from "../promotion/index.mjs" */
 /** @import { ProposalState } from "../record-grammar/labels.mjs" */
@@ -522,7 +522,7 @@ export class Investigation {
     /* R10: working material, never carried in any export to the public; the group's own administrators may export it;
        every row goes with its project. */
     const base = { purge: "clear", expunge: "none", export: "admin-only", sight: "bundle", derive: "stored", version_chain: false };
-    const d = this.#record.declareTable(OWNER, INVESTIGATION_TABLES.map(/** @returns {string | TableEntry} */ (t) => ({ ...base, name: t.name, keys: [...t.keys] })));
+    const d = this.#record.declareTable(OWNER, INVESTIGATION_TABLES.map((t) => ({ ...base, name: t.name, keys: [...t.keys] })));
     if (d && d.ok === false) throw new Error(`investigation: declareTable refused: ${d.reason}`);
     this.#declared = true;
     return { ok: true };
