@@ -171,8 +171,7 @@ async function caseCeremony(req, stub, ctx, later) {
        token classes, so a fifth binding admitted to this op later is refused without anybody remembering this line. */
     if (!viaSession)
       return json(operatorCaseRefusal(cls), 403);
-    /** @type {CaseRatifyBody | null} the act's own request, decoded here and checked below */
-    const body = /** @type {CaseRatifyBody | null} */ (await req.json().catch(() => null));
+    const body = /** @type {CaseRatifyBody | null} the act's own request, decoded here and checked below */ (await req.json().catch(() => null));
     if (!body?.caseId || !Number.isInteger(body?.edition) || !body?.expectedSha
         || typeof body?.sig !== "string")
       return json({ ok: false, reason: "MALFORMED",
