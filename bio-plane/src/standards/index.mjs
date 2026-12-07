@@ -97,6 +97,7 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
 /** @import { StepContext } from '../promotion/index.mjs' */
 /** @import { SqlHandle, SqlRow } from './schema.mjs' */
 /** @import { SeriesCitation } from '../idspaces.mjs' */
+/** @import { InstrumentKeyAnswer } from './instrument.mjs' */
 
 /** An object, read member by member. @typedef {{readonly [member: string]: unknown}} Obj */
 /** The storage this module reads its own tables through: the Durable Object's `ctx.storage`. @typedef {{readonly sql: SqlHandle}} StandardsStorage */
@@ -186,6 +187,56 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
  * @property {string | null} read
  * @property {string} [says]
  * @property {string} [why]
+ */
+/** The family a citation's series reading gives, read, declared or undetermined (R33).
+ * @typedef {{state: string, key: null, family_key: null, why: string | null}
+ *   | {state: string, key: string, series: string, number: string, family_key: string | null, label: string | null,
+ *      differs?: {read: {key: string, series: string, number: string}, says: string}}} Family */
+/** A searched place or answer that is a held capture's passage (R34). @typedef {{captureSha: string, extent: unknown}} HeldPassage */
+/** What a standard held `cited` or `absent` names (R34): where it is cited, or the searches made.
+ * @typedef {{captureSha: string, extent: Obj, content_id: unknown, bundle_id: unknown}
+ *   | {places: Array<string | HeldPassage | null>, request: string | null, answer: HeldPassage | null}} HeldAs */
+/** A period bound given as a cited passage or an enactment event (R19). @typedef {{passage: string} | {event: string, edge: "start" | "end"}} PeriodBound */
+/** What a period's bounds rest on (R19). @typedef {{from?: PeriodBound, to?: PeriodBound}} PeriodBasis */
+/** A standard's sight as declared (R37). @typedef {{class: "group"} | {class: "bundle", bundles: unknown[]}} DeclaredSight */
+/**
+ * A target of a commitment, policy or standard (R42).
+ * @typedef {Object} Target
+ * @property {{words: string, content_id: string}} metric
+ * @property {{comparator: unknown, value: string, unit: string, as_read: unknown}} threshold
+ * @property {Period | {recurrence: string, content_id: string}} period
+ * @property {string} definition
+ * @property {string} [definition_says]
+ */
+/**
+ * A declaration's fields once every check of R1 has passed, as `#write` records them (R1-R4, R18-R19, R33-R47).
+ * @typedef {Object} DeclaredFields
+ * @property {string} cite
+ * @property {string} kind
+ * @property {string} issuer
+ * @property {unknown} reason
+ * @property {string[]} texts
+ * @property {Period} period
+ * @property {string | null} supersedes
+ * @property {string} held
+ * @property {HeldAs | null} held_detail
+ * @property {InstrumentKeyAnswer} instrument
+ * @property {{path: string, content_id: string} | null} portion
+ * @property {string[]} requires
+ * @property {CopyAnswer} copy
+ * @property {{date: unknown, basis: string} | null} current_through
+ * @property {PeriodBasis | null} period_basis
+ * @property {Family} family
+ * @property {VersionBasis | null} version_basis
+ * @property {Override[]} overrides
+ * @property {{kind: string, citation: string} | null} force_source
+ * @property {Designated} designation
+ * @property {Designated} edition
+ * @property {string | null} issuer_entity
+ * @property {string | null} access
+ * @property {Target | null} target
+ * @property {string | null} question
+ * @property {DeclaredSight} sight
  */
 
 export { STANDARDS_CHECKS, REFUSAL_WORDS } from "./checks.mjs";
@@ -501,7 +552,7 @@ export class Standards {
        transaction: a refusal anywhere takes the minted rows back with it (record-core R32), and nothing is minted. */
     return this.record.transact(() => {
       const d = this.#declareRefusal(a);
-      if (d.ok === false) return d;
+      if (!("fields" in d)) return d;   /* `entities`' refusal states its `ok` as a boolean */
       return this.#write(d.fields, str(a.author), a.viewer ?? null, null);
     });
   }
@@ -551,7 +602,7 @@ export class Standards {
     const law = this.#lawFields(a, cite, texts, period, viewer);
     if (law.ok === false) return law;
     const t35 = this.#t35Fields(a, { cite, kind, issuer, texts, period, supersedes, viewer, copy: law.fields.copy });
-    if (t35.ok === false) return t35;
+    if (!("fields" in t35)) return t35;   /* `entities`' refusal states its `ok` as a boolean */
     /* R52, R53: after every refusal R1 lists, before anything is written */
     const heard = this.#commitmentRefusal(kind, heldAs.held, texts, heldAs.detail);
     if (heard) return heard;
@@ -940,28 +991,31 @@ export class Standards {
   #designationFields(a, f, recognised) {
     const read = { designation: recognised ? `${recognised.label ? `${recognised.label} ` : ""}${recognised.normal ?? recognised.number}` : null,
                    edition: recognised && typeof recognised.edition === "string" ? recognised.edition : null };
-    /** @type {{[field: string]: Designated}} */
-    const out = {};
-    /** @type {Array<["designation" | "edition", number]>} */
-    const bounds = [["designation", DESIGNATION_MAX], ["edition", EDITION_MAX]];
-    for (const [field, max] of bounds) {
+    /* one field as declared and as read, or null when the declared one is malformed */
+    /** @param {"designation" | "edition"} field @param {number} max @returns {Designated | null} */
+    const one = (field, max) => {
       const d = a[field];
-      if (d != null && (typeof d !== "string" || !d.trim() || [...d].length > max))
-        return refuseFieldInvalid(field, `is the ${field} as written, at most ${max} characters`);
+      if (d != null && (typeof d !== "string" || !d.trim() || [...d].length > max)) return null;
       const value = d != null ? d.trim() : read[field];
-      out[field] = { value, declared: d != null, read: read[field],
-                     ...(d != null && read[field] !== null && read[field] !== value
-                       ? { says: word("standards.says.recorded_declared_citation_reads", { read: String(read[field]) }) } : {}),
-                     ...(value === null ? { why: field === "edition" ? word("standards.why.edition_stated_none")
-                                                                     : word("standards.why.citation_states_designation") } : {}) };
-    }
+      return { value, declared: d != null, read: read[field],
+               ...(d != null && read[field] !== null && read[field] !== value
+                 ? { says: word("standards.says.recorded_declared_citation_reads", { read: String(read[field]) }) } : {}),
+               ...(value === null ? { why: field === "edition" ? word("standards.why.edition_stated_none")
+                                                               : word("standards.why.citation_states_designation") } : {}) };
+    };
+    /** @param {"designation" | "edition"} field @param {number} max */
+    const bad = (field, max) => refuseFieldInvalid(field, `is the ${field} as written, at most ${max} characters`);
+    const designation = one("designation", DESIGNATION_MAX);
+    if (!designation) return bad("designation", DESIGNATION_MAX);
+    const edition = one("edition", EDITION_MAX);
+    if (!edition) return bad("edition", EDITION_MAX);
     let issuerEntity = null;
     if (/^ENT-/.test(f.issuer)) {
       const e = this.#entity(f.issuer, f.viewer);
       if (!e) return noSuchEntity(f.issuer, { field: "issuer" });
       issuerEntity = f.issuer;
     }
-    return { ok: OK, fields: { designation: out.designation, edition: out.edition, issuer_entity: issuerEntity } };
+    return { ok: OK, fields: { designation, edition, issuer_entity: issuerEntity } };
   }
 
   /* An entity the viewer may read (`entities.readEntity`), or null. */
@@ -1013,6 +1067,7 @@ export class Standards {
   /** @param {Obj} a @param {DeclareBase} f */
   #targetField(a, f) {
     if (a.target == null) return { ok: OK, target: null };
+    /** @param {string} field @param {string} why */
     const bad = (field, why) => {
       /* DEC-49 REGION is-target-form */
       return refusal("TARGET_INVALID", `a target's ${field} ${why}. Nothing was written.`, { field });
@@ -1068,7 +1123,7 @@ export class Standards {
   }
 
   /* R37: a policy whose text is filed in a project's bundle is held with that bundle's sight; any other, group. */
-  /** @param {unknown} kind @param {string[]} texts */
+  /** @param {unknown} kind @param {string[]} texts @returns {DeclaredSight} */
   #sightOf(kind, texts) {
     if (kind !== "policy") return { class: "group" };
     /** @type {Set<unknown>} */
@@ -1146,13 +1201,16 @@ export class Standards {
                    + "and the captured passage stating it, which you may read");
       currentThrough = { date: c.date, basis: c.basis.trim() };
     }
+    /** @type {PeriodBasis | null} */
     let periodBasis = null;
     if (a.period_basis != null) {
       const pb = a.period_basis;
       if (!isObj(pb) || Object.keys(pb).some((k) => k !== "from" && k !== "to"))
         return bad("period_basis", "is {from?, to?}, each a cited passage {passage} or an enactment event {event, edge}");
       periodBasis = {};
-      for (const side of ["from", "to"]) {
+      /** @type {Array<"from" | "to">} */
+      const sides = ["from", "to"];
+      for (const side of sides) {
         const b = pb[side];
         if (b == null) continue;
         if (isObj(b) && typeof b.passage === "string" && Object.keys(b).length === 1 && this.#heldFor(b.passage, viewer))
@@ -1191,7 +1249,7 @@ export class Standards {
 
   /* R1, R10: the one write. The id is allocated, the document promoted and the rows written in one transaction, so a
      refusal anywhere leaves nothing (record-core R32). */
-  /** @param {unknown} f @param {unknown} author @param {unknown} viewer @param {unknown} proposalId */
+  /** @param {DeclaredFields} f @param {string} author @param {unknown} viewer @param {string | null} proposalId */
   #write(f, author, viewer, proposalId) {
     return this.record.transact(() => {
       const at = this.#when();
@@ -1208,6 +1266,7 @@ export class Standards {
       } finally { this.#writing = null; }
       if (!r || !r.ok) return r;
       /* one row, written once (R14): R1, R3, R4, R10's fields, R18–R19's, and T35's (R33–R42, R47) */
+      /** @type {{[column: string]: unknown}} the columns, each written here */
       const cols = {
         standard_id: id, cite: f.cite, kind: f.kind, issuer: f.issuer, period_from: f.period.from, period_to: f.period.to,
         supersedes: f.supersedes, source_json: JSON.stringify(source), proposal_id: proposalId, declared_by: author,
@@ -2843,7 +2902,7 @@ export class Standards {
     /* R60: one transaction, as `standardDeclare`'s: a found extent minted while checking is taken back by a refusal */
     const r = this.record.transact(() => {
       const d = this.#declareRefusal(fields);
-      if (d.ok === false) return d;
+      if (!("fields" in d)) return d;   /* `entities`' refusal states its `ok` as a boolean */
       return this.#write(d.fields, str(a.author), a.viewer ?? null, p.proposal_id);
     });
     if (!r || !r.ok) return r;
