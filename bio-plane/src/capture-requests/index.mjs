@@ -653,6 +653,9 @@ const isFiledListener = (v) => typeof v === "function";
 const isSweepCheck = (v) => typeof v === "function";
 /** A caller's arguments: any object, its members read one by one. @param {unknown} v @returns {v is Args} */
 const isArgs = (v) => !!v && typeof v === "object";
+/** Whether `v` is a list (`Array.isArray`), whose entries are read one by one, each as unknown.
+ *  @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
 /** A promise, or anything else with a `then` to call. @typedef {{then: (onFulfilled: null, onRejected: () => void) => unknown}} Thenable */
 /** Whether a listener's answer has a `then` to call (R44: its rejection is swallowed where it lands).
  *  @param {unknown} v @returns {v is Thenable} */
@@ -759,7 +762,7 @@ export class CaptureRequests {
     return o.observe(entry, at, 0);
   }
   /** @param {string} m @returns {number} */
-  #rank(m) { const order = this.#deps.order; const o = Array.isArray(order) ? order : MODULE_ORDER; const i = o.indexOf(m); return i === -1 ? Infinity : i; }
+  #rank(m) { const order = this.#deps.order; const o = isList(order) ? order : MODULE_ORDER; const i = o.indexOf(m); return i === -1 ? Infinity : i; }
 
   /* ==================================================================== *
    * R1–R9 — THE DOOR. It writes a row. It fetches NOTHING.
@@ -1466,12 +1469,12 @@ export class CaptureRequests {
     /** @type {unknown} */
     let answer;
     try { answer = rank(items, now); } catch { return read; }
-    if (!Array.isArray(answer)) return read;
+    if (!isList(answer)) return read;
     /** @type {Array<RequestRow | undefined>} */
     const order = [];
     /** @type {Set<number>} */
     const taken = new Set(/** @type {number[]} */ ([]));
-    for (const x of /** @type {unknown[]} */ (answer)) {
+    for (const x of answer) {
       const i = x && typeof x === "object" && PLACE in x ? x[PLACE] : undefined;
       if (typeof i === "number" && Number.isInteger(i) && !taken.has(i)) { taken.add(i); order.push(read[i]); }
     }
@@ -1583,7 +1586,7 @@ export class CaptureRequests {
     const a = answered && (typeof answered === "object" || typeof answered === "function") ? sweepVerdictOf(answered)
       : answered ? {} : null;
     /** @type {readonly unknown[]} */
-    const given = a && a.ok === true && Array.isArray(a.scope) ? a.scope : [];
+    const given = a && a.ok === true && isList(a.scope) ? a.scope : [];
     /** @type {string[]} */
     const scope = [];
     for (const p of given) if (typeof p === "string" && p !== "") scope.push(p);
@@ -1931,7 +1934,7 @@ export class CaptureRequests {
     const iso = at || stampInstant("second", this.#nowMs());
     let marked = 0;
     /** @type {readonly unknown[]} */
-    const named = Array.isArray(requests) ? requests : [];
+    const named = isList(requests) ? requests : [];
     for (const id of named) {
       /* R56: a member's request has no run to wake, so it is never stamped as one's completion. */
       const r = this.#request(`SELECT request FROM capture_requests WHERE request = ? AND run_woken_at IS NULL AND run IS NOT NULL
@@ -2029,7 +2032,7 @@ export class CaptureRequests {
       const given = isArgs(a) ? a : {};
       const { captures = [], viewer = null, asks = [] } = given;
       /** @type {readonly unknown[]} */
-      const listed = Array.isArray(captures) ? captures : [];
+      const listed = isList(captures) ? captures : [];
       /** @type {string[]} */
       const named = [];
       for (const x of listed) if (typeof x === "string" && x) named.push(x);
@@ -2047,7 +2050,7 @@ export class CaptureRequests {
         }
       }
       /** @type {readonly unknown[]} */
-      const asked = Array.isArray(asks) ? asks : [];
+      const asked = isList(asks) ? asks : [];
       for (const k of asked) {
         if (!k || typeof k !== "object") continue;
         const question = "question" in k ? k.question : undefined;

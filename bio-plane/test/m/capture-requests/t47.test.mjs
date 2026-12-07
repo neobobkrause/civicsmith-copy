@@ -241,8 +241,8 @@ test("R56 R48's captured-for reader names a member's request under a question, w
   mine(w, { address: "https://a.example.org/x" });
   mine(w, { address: "https://b.example.org/x", target: "INQ-1" });
   await w.cr.drain({});
-  const fn = w.capture.readers.find((r) => r.slot === "captured-for").fn;
-  assert.deepEqual(fn({ document: "D", captures: [sha("one")], viewer: V("ann") }).questions.map((/** @type {{question: unknown, asker: unknown}} */ q) => [q.question, q.asker]),
+  const fn = present(w.capture.readers.find((r) => r.slot === "captured-for"), "the captured-for reader").fn;
+  assert.deepEqual(present(fn({ document: "D", captures: [sha("one")], viewer: V("ann") }), "the reader's answer").questions.map((/** @type {{question: unknown, asker: unknown}} */ q) => [q.question, q.asker]),
                    [["INQ-1", ANN]]);
 });
 

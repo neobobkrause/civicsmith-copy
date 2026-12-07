@@ -18,7 +18,7 @@ import { stepsOf } from "../../../src/steps/index.mjs";
 import { normalizeAddress, fragmentOf } from "../../../src/subresources.mjs";
 /** @import { GovernorEnv } from "../../../src/host-governor/index.mjs" */
 /** @import { Steps } from "../../../src/steps/index.mjs" */
-/** @import { RequestRow, CaptureArmBody, CaptureRequestFields, WaitSource } from "../../../src/capture-requests/index.mjs" */
+/** @import { RequestRow, CaptureArmBody, CaptureRequestFields, WaitSource, CapturedForArgs, CapturedFor } from "../../../src/capture-requests/index.mjs" */
 
 /** A value a column of this storage's tables holds, as node:sqlite hands it back (no table here holds a blob).
  *  @typedef {string | number | bigint | null} StoredValue */
@@ -56,6 +56,10 @@ import { normalizeAddress, fragmentOf } from "../../../src/subresources.mjs";
 /** What this module hands `capture`'s arm beside the body (R15), as `CaptureArm.acquire` states it.
  *  @typedef {{cls: string, member: boolean, storeName: string, captureRequest: CaptureRequestFields}} ArmOpts */
 /** One call the arm was handed: the body and the options. @typedef {{body: unknown, opts: ArmOpts}} ArmCall */
+/** capture's `captured-for` reader as this module registers it (capture R83). @typedef {(a: CapturedForArgs) => CapturedFor | null} CapturedForReader */
+/** One reader registered in capture's slot, as the arm records it. @typedef {{slot: string, module: string, fn: CapturedForReader}} ReaderRegistration */
+/** The arm's registration of a reader in capture's slot, as `CaptureArm.registerReader` states it.
+ *  @typedef {(kind: string, module: string, read: CapturedForReader) => unknown} RegisterReader */
 /** What the arm answers a fire: the status and the body this module reads, with what else a test's answer carries.
  *  @typedef {{status?: unknown, body?: (CaptureArmBody & {readonly [member: string]: unknown}) | null}} ArmAnswer */
 /** A scripted answer: one as it is, one yet to settle, or one made from the call.
@@ -145,13 +149,17 @@ export function captureStage() {
   const arm = captureArm();
   /** @type {ArmCall[]} each call capture-requests handed the arm, as the arm records it */
   const calls = arm.calls;
+  /** @type {ReaderRegistration[]} each reader capture-requests registered, as the arm records it */
+  const readers = arm.readers;
+  /** @type {RegisterReader} */
+  const registerReader = arm.registerReader;
   /** @type {Map<string, Scripted | Scripted[]>} the answers scripted for an address, one or each in turn */
-  const script = new Map();
+  const script = new Map(/** @type {Array<[string, Scripted | Scripted[]]>} */ ([]));
   let throwing = false;
   return {
-    calls, script, readers: arm.readers,
+    calls, script, readers,
     /* capture R83's slot: capture's own registration, each recorded with the module's own `fn` to be driven. */
-    registerReader: arm.registerReader,
+    registerReader,
     throwNext() { throwing = true; },
     /** @param {{locator?: string}} body @param {ArmOpts} opts @returns {Promise<ArmAnswer>} */
     async acquire(body, opts) {

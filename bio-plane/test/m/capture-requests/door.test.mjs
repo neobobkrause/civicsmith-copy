@@ -323,5 +323,7 @@ test("R44 onRequestFiled: a malformed registration or a second by one module is 
   assert.equal(w.ask().already, true);
   w.ask({ run: "R-NONE" });
   assert.deepEqual(heard, [], "no row written, nobody told");
-  await new Promise((r) => setImmediate(r));
+  /** @type {Promise<void>} */
+  const turn = new Promise((r) => setImmediate(r));
+  await turn;
 });
