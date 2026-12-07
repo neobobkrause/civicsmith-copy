@@ -4,6 +4,13 @@ import assert from "node:assert/strict";
 import { contentContextFor } from "./fixtures.mjs";
 import { world, LAYER } from "./fixture.mjs";
 
+/** The sha the fixture seeded under `name`. @param {{shas: {[name: string]: string}}} f @param {string} name @returns {string} */
+const shaOf = (f, name) => {
+  const s = f.shas[name];
+  if (s === undefined) assert.fail(`the fixture seeded no capture ${name}`);
+  return s;
+};
+
 const CHAIN = [{ step: "layer", tier: 1, container: "pdf", cap: null, measured_by: null, calibration: null }];
 
 test("R11, R42 (fixture contentContextFor): captureFor and contentContextFor answer the seeded captures as the real module does", () => {
@@ -11,13 +18,13 @@ test("R11, R42 (fixture contentContextFor): captureFor and contentContextFor ans
   assert.equal(f.captureFor("INFO-1"), f.shas.a);
   assert.equal(f.captureFor("INFO-2"), f.shas.b);
   assert.equal(f.captureFor("INFO-9"), null, "a bundle holding no capture answers null");
-  const ctx = f.contentContextFor(f.shas.a);
+  const ctx = f.contentContextFor(shaOf(f, "a"));
   assert.deepEqual(ctx.chain, CHAIN);
   assert.equal(ctx.pageCount, 3);
-  assert.deepEqual(f.contentContextFor(f.shas.b).chain, LAYER, "no chain named: one unscoped text layer");
+  assert.deepEqual(f.contentContextFor(shaOf(f, "b")).chain, LAYER, "no chain named: one unscoped text layer");
   /* the same answers as the module over a world seeded by hand */
   const w = world(); const cap = w.cap("a"); w.doc("INFO-1", [cap]); w.read(cap.sha, { chain: CHAIN, pageCount: 3 });
-  assert.deepEqual(f.contentContextFor(f.shas.a), w.content.contentContextFor(cap.sha));
+  assert.deepEqual(f.contentContextFor(shaOf(f, "a")), w.content.contentContextFor(cap.sha));
 });
 
 test("R12, R7 (fixture contentContextFor): refusedMint is the real mint's refusal of a page past the capture's count, and an in-range mint is real too", () => {
@@ -26,7 +33,7 @@ test("R12, R7 (fixture contentContextFor): refusedMint is the real mint's refusa
   assert.equal(r.ok, false);
   assert.equal(r.code, "CONTENT_EXTENT_OUT_OF_RANGE");
   assert.equal(r.check, "C-45.1");
-  const ok = f.mint({ bundleId: "INFO-1", captureSha: f.shas.a, extent: { kind: "pdf-page", page: 1 }, mintedBy: "plane" });
+  const ok = f.mint({ bundleId: "INFO-1", captureSha: shaOf(f, "a"), extent: { kind: "pdf-page", page: 1 }, mintedBy: "plane" });
   assert.equal(ok.ok, true);
   assert.equal(ok.minted, true);
   assert.throws(() => contentContextFor({}).refusedMint(), /needs one capture/);

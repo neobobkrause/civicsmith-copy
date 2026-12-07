@@ -12,25 +12,48 @@ import { xlsx } from "./realread.mjs";
 import { registeredHomes } from "../provenance/fixtures.mjs";
 import { contentOf } from "../../../src/content/index.mjs";
 import { heldTextAt, normUnits } from "../../../src/content/notice.mjs";
+/** @import { MintAnswer } from "../../../src/content/index.mjs" */
+/** @import { Extent } from "../../../src/content/extent-core.mjs" */
+/** @import { Fields } from "../../../src/extraction/index.mjs" */
+
+/** The content id of a mint that found or minted its row; anything else fails the test here. @param {MintAnswer} r @returns {string} */
+const mintedId = (r) => {
+  if (!("content_id" in r)) assert.fail(`expected a mint, got ${JSON.stringify(r)}`);
+  return r.content_id;
+};
+/** A passage's text, held; a passage not held fails the test here. @param {string | null} t @returns {string} */
+const heldText = (t) => {
+  if (t === null) assert.fail("expected the passage's text, got null");
+  return t;
+};
+/** A unit's extent, which a held unit has. @param {Extent | null} e @returns {Extent} */
+const extentOf = (e) => {
+  if (e === null) assert.fail("expected a unit's extent, got null");
+  return e;
+};
 
 const CAP = 128 * 1024;
-/** `n` data rows under a header, the fields of each a function of its row; one in `multi` has a quoted line break. */
+/** `n` data rows under a header, the fields of each a function of its row; one in `multi` has a quoted line break.
+ *  @param {number} n @param {{multi?: number}} [opts] @returns {string[][]} */
 function rowsOf(n, { multi = 0 } = {}) {
   const rows = [["id", "name", "amount", "note"]];
   for (let i = 0; i < n; i++)
     rows.push([String(i), `name ${i}`, `${(i * 37) % 9973}.${i % 100}`, multi && i % multi === 0 ? `council line one ${i}\nline two ${i}` : `council note ${i} budget line`]);
   return rows;
 }
+/** @param {string[][]} rows @returns {string} */
 const csvOf = (rows) => rows.map((r) => r.map((f) => (/[",\n]/.test(f) ? `"${f.replace(/"/g, '""')}"` : f)).join(",")).join("\n") + "\n";
-/** The text a reader gives a sheet: each row's cells tab-joined, a line break inside a quoted field kept. */
+/** The text a reader gives a sheet: each row's cells tab-joined, a line break inside a quoted field kept. @param {string[][]} rows @returns {string} */
 const textOf = (rows) => rows.map((r) => r.join("\t")).join("\n");
-/** Rows until the sheet text is `target` characters (the CSV's row text is what the unit cap counts). */
+/** Rows until the sheet text is `target` characters (the CSV's row text is what the unit cap counts).
+ *  @param {number} target @param {{multi?: number}} [opts] @returns {string[][]} */
 function rowsToSize(target, opts) {
   let n = 1;
   for (let lo = 0, hi = 200000; lo < hi;) { const mid = (lo + hi + 1) >> 1; if (textOf(rowsOf(mid, opts)).length <= target) lo = mid; else hi = mid - 1; n = lo; }
   return rowsOf(n, opts);
 }
 
+/** @param {Uint8Array} bytes @param {{format: string, ct: string}} kind */
 async function home(bytes, { format, ct }) {
   const evidence = bucket();
   const d = sha(bytes);
@@ -42,17 +65,20 @@ async function home(bytes, { format, ct }) {
   bundle(w.s, "INFO-1");
   await evidence.put(`bio/captures/${d}`, bytes);
   const document = doc({ digest: d, bytes: bytes.length, ct, format, fromText: format === "csv" });
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
+  const provenanceText = JSON.stringify({ documents: [document] });
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: provenanceText, sha256: sha(provenanceText) } : null);
+  /** @type {Fields | undefined} */
   let out;
   do out = await w.x.readHeld({ sha: d, kind: "reading", storeName: "bio", env: {} }); while (out && out.more);
   assert.deepEqual([out.ok, out.read], [true, true], JSON.stringify(out).slice(0, 300));
   const content = contentOf(w.ctx, { record: w.core, membership: w.membership, extraction: w.x,
-                                    provenance: { capturesOf: () => [], onTestimony: () => ({ ok: true }) } });
+                                    provenance: { capturesOf: () => [], versionChain: () => assert.fail("this test's provenance holds no version chain"), onTestimony: () => ({ ok: true }) } });
   content.migrate();
   const whole = content.mint({ bundleId: "INFO-1", captureSha: d, extent: { kind: "document" }, mintedBy: "member:bo" });
   assert.equal(whole.ok, true, JSON.stringify(whole));
-  return { w, d, content, id: whole.content_id };
+  return { w, d, content, id: mintedId(whole) };
 }
+/** @param {string[][]} rows */
 const csvHome = (rows) => home(new TextEncoder().encode(csvOf(rows)), { format: "csv", ct: "text/csv" });
 
 test("R61 (G128g): the text of a comma CSV over the unit cap is its lines once each: the repeated header of every later block is not a data line", async () => {
@@ -65,6 +91,7 @@ test("R61 (G128g): the text of a comma CSV over the unit cap is its lines once e
   assert.equal(units.state, "whole");
   const text = content.passageText(id);
   assert.equal(text, textOf(rows), "every row once, in order, the header once");
+  if (text === null) assert.fail("expected the passage's text, got null");
   assert.equal(text.split("\n").filter((l) => l === "id\tname\tamount\tnote").length, 1);
 });
 
@@ -76,7 +103,9 @@ test("R61 (G128g): a CSV with quoted line breaks keeps every line of a record an
 });
 
 test("R61 (G128g): the controls: a sheet just under the cap is one unit and one just over is two blocks, each read as the file's lines once", async () => {
-  for (const [target, blocks] of [[CAP - 1024, 1], [CAP + 1024, 2]]) {
+  /** @type {[number, number][]} */
+  const sizes = [[CAP - 1024, 1], [CAP + 1024, 2]];
+  for (const [target, blocks] of sizes) {
     const rows = rowsToSize(target);
     const { d, w, content, id } = await csvHome(rows);
     assert.equal(w.x.unitsOf(d).units.length, blocks, `${target} characters`);
@@ -102,18 +131,29 @@ test("R22 (G4, walk B10a): a cited range of a later block is read back from the 
   const units = w.x.unitsOf(d).units;
   assert.ok(units.length >= 3, `the sheet is held as blocks (${units.length} units)`);
   const header = "id\tname\tamount\tnote";
-  const mintAt = (u) => content.mint({ bundleId: "INFO-1", captureSha: d, extent: u.extent, mintedBy: "member:bo" });
+  /** @param {{extent: Extent | null}} u */
+  const mintAt = (u) => content.mint({ bundleId: "INFO-1", captureSha: d, extent: extentOf(u.extent), mintedBy: "member:bo" });
+  /** @param {number} k */
+  const unitAt = (k) => {
+    const u = units[k];
+    if (!u) assert.fail(`expected unit ${k} of ${units.length}`);
+    return u;
+  };
   /* block 1 keeps the header: it is the sheet's first row, not a repeat */
-  const first = mintAt(units[0]);
+  const first = mintAt(unitAt(0));
   assert.equal(first.ok, true, JSON.stringify(first));
-  assert.ok(content.passageText(first.content_id).startsWith(`${header}\n`), "block 0 keeps its header");
+  assert.ok(heldText(content.passageText(mintedId(first))).startsWith(`${header}\n`), "block 0 keeps its header");
   for (const k of [1, units.length - 1]) {
-    const e = units[k].extent;
-    const m = mintAt(units[k]);
+    const e = extentOf(unitAt(k).extent);
+    const m = mintAt(unitAt(k));
     assert.equal(m.ok, true, JSON.stringify(m));
-    const text = content.passageText(m.content_id);
+    const text = content.passageText(mintedId(m));
     assert.notEqual(text, null, `block ${k} is held`);
-    const [r0, r1] = e.range.split(":").map((a) => Number(a.replace(/[^0-9]/g, "")));
+    if (text === null) assert.fail(`block ${k} is held`);
+    const range = e.range;
+    if (typeof range !== "string") assert.fail(`expected block ${k}'s range, got ${JSON.stringify(range)}`);
+    const [r0, r1] = range.split(":").map((a) => Number(a.replace(/[^0-9]/g, "")));
+    if (r0 === undefined || r1 === undefined) assert.fail(`expected a range of two corners, got ${range}`);
     const lines = text.split("\n");
     assert.equal(lines[0], textOf(rows).split("\n")[r0 - 1], `block ${k} begins at the range's first row (${e.range}), not the header`);
     assert.equal(lines.length, r1 - r0 + 1, "its line count equals the range's rows");
