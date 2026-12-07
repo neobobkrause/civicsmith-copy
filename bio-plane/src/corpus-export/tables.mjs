@@ -23,6 +23,33 @@
  * removed content and nothing more. */
 import { createSha256 } from "../record-grammar/index.mjs";
 import { word, localize } from "../setup-words/index.mjs";
+/** @import { SqlHandle, SqlValue, Row, DeclaredTable, RecordCore } from '../record-core/index.mjs' */
+
+/** An object's own fields, read by name; any field it does not hold reads as undefined. @typedef {{readonly [field: string]: unknown}} Fields */
+/** R8: a row's key as `after` names it: the one key column's value, or each key column's value in key order. @typedef {SqlValue | undefined | Array<SqlValue | undefined>} RowKey */
+/**
+ * R8: one page from `after`.
+ * @typedef {Object} Page
+ * @property {Row[]} rows the page's rows, in key order
+ * @property {unknown} after the key the page was asked from, as given
+ * @property {unknown} last the key `after` names for the next page: the last row's, or `after` when the page is empty
+ * @property {boolean} more whether the table holds rows past this page
+ */
+/** R8: a page's statement in the manifest. @typedef {{index: number, rows: number, bytes: number, sha256: string, after: unknown}} PageStatement */
+/** R7: a declared table's classes, as the manifest names them. @typedef {{purge: string, expunge: string, export: string, sight: string, derive: string, version_chain: boolean}} Classes */
+/** R9: a tombstone as it travels in a carried table's place. @typedef {{table: string, key: {[column: string]: string | number} | null, ground: string, at: string}} CarriedTombstone */
+/**
+ * R7: a derived-rebuildable table's rule.
+ * @typedef {{owner: string, key: string[] | null, from: string[] | null, rebuild: string}} Rule
+ */
+/**
+ * R7–R9: one declared table's entry in the manifest: named (`export: "never"`), its rule (derived-rebuildable), or its rows
+ * in pages.
+ * @typedef {{owner: string, table: string, classes: Classes, carried: "named", rows: null, pages: never[], why: string}
+ *   | {owner: string, table: string, classes: Classes, carried: "rule", rows: null, pages: never[], rule: Rule}
+ *   | {owner: string, table: string, classes: Classes, carried: "rows", admin_only?: true, held: boolean, key: string[],
+ *      page_bound: {rows: number, bytes: number}, rows: number, pages: PageStatement[], tombstones: CarriedTombstone[]}} ManifestTable
+ */
 
 /** R8: the page bound, set from the measured paging cost (job record, T33-61). */
 export const PAGE_ROWS = 1000;
@@ -30,10 +57,13 @@ export const PAGE_BYTES = 256 * 1024;
 /* How many rows one read asks for while a page is built. */
 const CHUNK = 500;
 const te = new TextEncoder();
+/** @param {Uint8Array} u8 @returns {string} */
 const hexOf = (u8) => { let s = ""; for (const b of u8) s += b.toString(16).padStart(2, "0"); return s; };
 
 /** Canonical JSON: object keys sorted, no whitespace; bytes as `{"$bytes": hex}`; a bigint as its decimal string; a
- *  number that is not finite as null. The one spelling of a page's rows, on both sides of the export. */
+ *  number that is not finite as null. The one spelling of a page's rows, on both sides of the export.
+ *  @param {unknown} v any value
+ *  @returns {string} */
 export function canonical(v) {
   if (v === null || v === undefined) return "null";
   if (typeof v === "string" || typeof v === "boolean") return JSON.stringify(v);
@@ -41,54 +71,79 @@ export function canonical(v) {
   if (typeof v === "bigint") return JSON.stringify(String(v));
   if (v instanceof Uint8Array) return `{"$bytes":${JSON.stringify(hexOf(v))}}`;
   if (v instanceof ArrayBuffer) return canonical(new Uint8Array(v));
-  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
-  if (typeof v === "object")
+  if (isList(v)) return `[${v.map(canonical).join(",")}]`;
+  if (isFields(v))
     return `{${Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(",")}}`;
   return "null";
 }
 
-/** A page's canonical bytes. */
+/** A list, read element by element. @typedef {ReadonlyArray<unknown>} List */
+/** @param {unknown} x @returns {x is List} */
+function isList(x) { return Array.isArray(x); }
+/** An object, read field by field. @param {unknown} x @returns {x is Fields} */
+function isFields(x) { return typeof x === "object" && x !== null; }
+
+/** A page's canonical bytes.
+ *  @param {{table: string, owner: string, index: number, rows: ReadonlyArray<Row>}} page
+ *  @returns {Uint8Array} */
 export function pageBytes({ table, owner, index, rows }) {
   return te.encode(canonical({ table, owner, index, rows }));
 }
 
+/** @param {unknown} name @returns {string} */
 const quote = (name) => `"${String(name).replace(/"/g, '""')}"`;
 
 /** One declared table's rows, paged (R8). `sql` is the store's; `decl` one entry of `declaredTables()`. */
 export class TablePager {
+  /** @param {SqlHandle} sql @param {DeclaredTable} decl */
   constructor(sql, decl) {
+    /** @type {SqlHandle} */
     this.sql = sql;
+    /** @type {string} */
     this.owner = decl.module;
+    /** @type {string} */
     this.table = decl.name;
     const cols = this.#rows(`PRAGMA table_info(${quote(this.table)})`);
+    /** @type {boolean} */
     this.held = cols.length > 0;
-    const pk = cols.filter((c) => Number(c.pk) > 0).sort((a, b) => Number(a.pk) - Number(b.pk)).map((c) => c.name);
+    const pk = cols.filter((c) => Number(c.pk) > 0).sort((a, b) => Number(a.pk) - Number(b.pk)).map((c) => String(c.name));
     /* Key order: the primary key's columns, or `rowid` (read under an alias no column takes, and never carried). */
+    /** @type {boolean} */
     this.byRowid = pk.length === 0;
+    /** @type {string[]} */
     this.key = this.byRowid ? ["rowid"] : pk;
   }
 
+  /** @param {string} q @param {...unknown} a @returns {Row[]} */
   #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
 
   /* The next `limit` rows after the key `after` (null: from the first), in key order. */
+  /** @param {unknown} after @param {number} limit @returns {Row[]} */
   #after(after, limit) {
     const order = this.byRowid ? "rowid" : this.key.map(quote).join(", ");
     const select = this.byRowid ? `SELECT rowid AS "$key", * FROM ${quote(this.table)}` : `SELECT * FROM ${quote(this.table)}`;
     if (after == null) return this.#rows(`${select} ORDER BY ${order} LIMIT ?`, limit);
-    const vals = Array.isArray(after) ? after : [after];
+    const vals = isList(after) ? after : [after];
     const cmp = this.key.length === 1 ? `${order} > ?` : `(${order}) > (${vals.map(() => "?").join(", ")})`;
     return this.#rows(`${select} WHERE ${cmp} ORDER BY ${order} LIMIT ?`, ...vals, limit);
   }
 
   /* A row's key, as `after` names it; and the row as it travels (the rowid alias left out). */
-  #keyOf(r) { return this.byRowid ? r.$key : this.key.length === 1 ? r[this.key[0]] : this.key.map((k) => r[k]); }
+  /** @param {Row} r @returns {RowKey} */
+  #keyOf(r) { const [first] = this.key; return this.byRowid ? r.$key : this.key.length === 1 && first !== undefined ? r[first] : this.key.map((k) => r[k]); }
+  /** @param {Row} r @returns {Row} */
   #content(r) { if (!this.byRowid) return r; const { $key, ...rest } = r; return rest; }
 
   /** One page from `after`: `{rows, after, last}`, `last` the key `after` names for the next page (null when the table
-   *  ends here). It reads at most one chunk past the page. */
+   *  ends here). It reads at most one chunk past the page.
+   *  @param {unknown} after
+   *  @returns {Page} */
   page(after) {
+    /** @type {Row[]} */
     const rows = [];
-    let size = 0, from = after, last = after;
+    /** @type {unknown} */
+    let from = after, last = after;
+    let size = 0;
     for (;;) {
       const got = this.#after(from, CHUNK);
       for (const r of got) {
@@ -104,11 +159,15 @@ export class TablePager {
     }
   }
 
-  /** Every page's statement for the manifest, built one page at a time; `{rows, pages}`. */
+  /** Every page's statement for the manifest, built one page at a time; `{rows, pages}`.
+   *  @returns {{rows: number, pages: PageStatement[]}} */
   survey() {
     if (!this.held) return { rows: 0, pages: [] };
+    /** @type {PageStatement[]} */
     const pages = [];
-    let after = null, total = 0;
+    /** @type {unknown} */
+    let after = null;
+    let total = 0;
     for (let index = 0; ; index++) {
       const p = this.page(after);
       if (!p.rows.length) break;
@@ -122,7 +181,9 @@ export class TablePager {
   }
 }
 
-/** R7, R9: one table's entry in the manifest. */
+/** R7, R9: one table's entry in the manifest.
+ *  @param {SqlHandle} sql @param {DeclaredTable} decl @param {RecordCore | null | undefined} record
+ *  @returns {ManifestTable} */
 export function tableEntry(sql, decl, record) {
   const classes = { purge: decl.purge, expunge: decl.expunge, export: decl.export, sight: decl.sight, derive: decl.derive,
                     version_chain: decl.version_chain };
@@ -144,9 +205,12 @@ export function tableEntry(sql, decl, record) {
            tombstones: tombstonesOf(record, decl.name) };
 }
 
-/** R9: the tombstones record-core lists for a table, each as `{table, key, ground, at}`. */
+/** R9: the tombstones record-core lists for a table, each as `{table, key, ground, at}`.
+ *  @param {RecordCore | null | undefined} record @param {string} table
+ *  @returns {CarriedTombstone[]} */
 export function tombstonesOf(record, table) {
   if (!record || typeof record.tombstones !== "function") return [];
+  /** @type {CarriedTombstone[]} */
   const out = [];
   let after = 0;
   for (;;) {
