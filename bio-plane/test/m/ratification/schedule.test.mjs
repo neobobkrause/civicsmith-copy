@@ -22,6 +22,9 @@ import { scheduleRefusals } from "../publish-schedule/fixtures.mjs";
 /** @import { DoStub, AssembleArgs } from "../../../src/ratification/finding.mjs" */
 /** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
 /** @import { FmObject, FixtureRow, PlaneReply, PlaneOptions } from "./fixture.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** One attribution row as a stand-in states it. @typedef {{observation?: string, capture?: string, level: string | null,
  *  shown?: string | null, why?: string | null}} AttrRow */
@@ -99,7 +102,7 @@ async function setup({ raw = [], reader = true, mutate = (d) => d, worker = null
   w.member("alice", { signer: key }); w.member("bo");
   const P = w.project("Team", "alice", { joined: ["bo"] });
   w.inquiry(Q1);
-  w.bv.conc.set(w.key(P, Q1), OWN);
+  w.bv.conc.set(w.key(P, Q1), unstated(OWN));
   const conc = w.r.caseConclusionFor(P, Q1, V("alice"), "open");
   const doc = mutate(cleanCase({ caseId: CASE, edition: 1, project: P, members: [{ id: Q1, pin: w.sha(Q1) }] }));
   const text = fmText(doc, { raw: ["case_conclusions:", ...caseConclusionRowLines(Q1, conc), ...raw], body: CASE_BODY });
@@ -118,9 +121,9 @@ async function setup({ raw = [], reader = true, mutate = (d) => d, worker = null
   const body = { caseId: CASE, edition: 1, docSha, sigArmored: sig, attestorKey: key.keyB64, attestorMember: "alice",
                  gateVersion: "g1", deliveredBy: "member:alice", at: AT };
   /** @param {CaseAct} fn @param {unknown} b @param {PlaneOptions} [o] */
-  const op = async (fn, b, o = {}) => { const p = plane(w, o); const res = replyOf(await fn(p.request(b), p.stub, p.ctx)); return { ...res, p }; };
+  const op = async (fn, b, o = {}) => { const p = plane(w, o); const res = replyOf(await fn(p.request(b), unstated(p.stub), p.ctx)); return { ...res, p }; };
   /** A waiting edition as publish-schedule holds it. @param {HeldChecked | undefined} checked @returns {WaitingEntry} */
-  const entry = (checked) => ({ case: CASE, edition: 1, doc_sha: docSha, signature: sig, signer: "alice",
+  const entry = (checked) => unstated({ case: CASE, edition: 1, doc_sha: docSha, signature: sig, signer: "alice",
                                 delivered_by: "member:alice", at: { ...AT, zone: "America/Halifax" }, publish_at: LATER,
                                 state: "waiting", checked });
   return { w, P, key, other, docSha, sig, text, body, scheduled, registered, holdAsked, op, entry, facts };
@@ -220,7 +223,7 @@ test("R40, R3: R3's refusals before its commit are op=publishat's (MALFORMED, CA
   assert.equal(notOwner.reason, "CASE_SIGNER_NOT_AN_OWNER");
   s.w.bv.conc.delete(s.w.key(s.P, Q1));
   assert.equal(at(s.body).reason, "CASE_CONCLUSION_MOVED");
-  s.w.bv.conc.set(s.w.key(s.P, Q1), OWN);
+  s.w.bv.conc.set(s.w.key(s.P, Q1), unstated(OWN));
   s.w.st.sql.exec(`INSERT INTO cases (case_id, project_id, opened) VALUES (?, ?, ?)`, CASE, "PROJ-2026-9999-other", NOW);
   assert.equal(at(s.body).reason, "CASE_PRODUCTION_DIVERGED");
   s.w.st.sql.exec(`DELETE FROM cases`);
@@ -369,7 +372,7 @@ test("R42, R46: a check signing passed that refuses at the time (the conclusion 
   let out = await s.w.r.publishScheduled(s.entry(checked), LATER);
   assert.deepEqual(stopsOf(out).map((x) => [x.code, x.check, x.cause?.code]), [["SCHEDULED_CHECK_REFUSED", "C-58.10", "CASE_CONCLUSION_MOVED"]]);
   assert.equal(firstStop(out).cause?.translation, rowOf("CASE_CONCLUSION_MOVED").translation);
-  s.w.bv.conc.set(s.w.key(s.P, Q1), OWN);
+  s.w.bv.conc.set(s.w.key(s.P, Q1), unstated(OWN));
   out = await s.w.r.publishScheduled({ ...s.entry(checked), signature: await signCase(s.other, CASE, 1, s.docSha) }, LATER);
   assert.match(String(firstStop(out).cause?.code), /^SIG_/);
   s.w.st.sql.exec(`UPDATE signers SET status='revoked'`);
@@ -421,7 +424,7 @@ test("R43: at start this module creates publish-schedule and registers R42 once 
 test("R3: an edition publish-schedule holds waiting is refused PUBLISH_AT_ALREADY_SET naming its set time, nothing written; the same signature and at again through op=publishat answer publish-schedule R1's own answer", async () => {
   const s = await setup();
   const waiting = { case: CASE, edition: 1, state: "waiting", at: { ...AT, zone: "America/Halifax" }, publish_at: LATER, checked: { sources: "x" } };
-  s.w.schedule.scheduledEditions = ({ case: c, state }) => ({ editions: c === CASE && state === "waiting" ? [waiting] : [], cursor: null });
+  s.w.schedule.scheduledEditions = ({ case: c, state }) => ({ editions: unstated(c === CASE && state === "waiting" ? [waiting] : []), cursor: null });
   /** @type {ActRead} */
   const r = await s.w.r.ratifyCaseDocument(s.body);
   assert.deepEqual([r.ok, r.reason, r.publish_at, r.at], [false, "PUBLISH_AT_ALREADY_SET", LATER, waiting.at]);
@@ -489,7 +492,7 @@ test("R6, R39 (with R42): a retry of the same signature on an edition committed 
   const s = await setup();
   assert.equal(storeRead(s.w.op("publishat", {}, s.body)).ok, true);
   assert.equal(publishedOf(await s.w.r.publishScheduled(s.entry(present(s.scheduled[0]).checked ?? undefined), LATER)), true);
-  s.w.publication.caseEditionState = () => ({ caseId: CASE, edition: 1, complete: true, manifest_sha: null });
+  s.w.publication.caseEditionState = () => unstated({ caseId: CASE, edition: 1, complete: true, manifest_sha: null });
   const res = await s.op(caseRatifyOp, { caseId: CASE, edition: 1, expectedSha: s.docSha, sig: s.sig });
   assert.equal(res.status, 200, JSON.stringify(res.body));
   assert.equal(res.body.existed, true);
@@ -500,9 +503,9 @@ test("R6, R39 (with R42): a retry of the same signature on an edition committed 
 test("R32, R40: ratificationOp routes publishat; any other op is not this module's", async () => {
   const s = await setup();
   const p = plane(s.w);
-  const res = replyOf(await present(ratificationOp("publishat", p.request({ caseId: CASE, edition: 1, expectedSha: s.docSha, sig: s.sig, at: AT }), p.stub, p.ctx)));
+  const res = replyOf(await present(ratificationOp("publishat", p.request({ caseId: CASE, edition: 1, expectedSha: s.docSha, sig: s.sig, at: AT }), unstated(p.stub), p.ctx)));
   assert.equal(res.status, 200);
-  assert.equal(ratificationOp("publishatmove", p.request({}), p.stub, p.ctx), null);
+  assert.equal(ratificationOp("publishatmove", p.request({}), unstated(p.stub), p.ctx), null);
 });
 
 /* R42, R39 (T37; N757; K2206): where the publisher reaches the published bucket, R39's copy follows its commit as it
@@ -514,7 +517,7 @@ test("R42, R39: at its time, with the bucket reachable, the publisher copies eac
   /** @type {Map<string, Uint8Array>} */
   const published = new Map();
   const env = { CAPTURES: bucketOver(captures), PUBLISHED: bucketOver(published) };
-  const s = await setup({ worker: { env, storeName: "s" } });
+  const s = await setup({ worker: { env: unstated(env), storeName: "s" } });
   const A = "a1".repeat(32), D = "d4".repeat(32), E = "e5".repeat(32);
   const real = s.w.publication.commitCaseEdition;
   s.w.publication.commitCaseEdition = (a) => ({ ...answered(real(a)), materials: [{ sha: A, held: "evidence" }, { sha: D, held: "derived" },

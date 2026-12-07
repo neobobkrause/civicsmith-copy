@@ -18,6 +18,9 @@ import { caseConclusionRowLines } from "../../../src/ratification/index.mjs";
 /** @import { GateFinding } from "../../../src/gate.mjs" */
 /** @import { Holds, RegisteredRow } from "../../../src/provenance/index.mjs" */
 /** @import { PlaneWorld, PlaneReply } from "./fixture.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** The case document facts a test steers, with the attribution and signers it sets beside them.
  *  @typedef {CaseDocumentFacts & {attribution: {reached: string[], legacy: string[], stated: string[], current: string[]},
@@ -76,8 +79,8 @@ async function caseWorld() {
   const P = w.project("Team", "alice");
   const Q = "INQ-2026-0001-first", CASE = "CASE-2026-0001";
   w.inquiry(Q);
-  w.bv.conc.set(w.key(P, Q), { version: "first", claim: "c", falsifier: "f", falsifier_override: null,
-                               by: "member:alice", at: "2026-09-27T10:00:00Z" });
+  w.bv.conc.set(w.key(P, Q), unstated({ version: "first", claim: "c", falsifier: "f", falsifier_override: null,
+                               by: "member:alice", at: "2026-09-27T10:00:00Z" }));
   const conc = w.r.caseConclusionFor(P, Q, V("alice"), "open");
   const text = fmText(cleanCase({ caseId: CASE, edition: 1, project: P, members: [{ id: Q, pin: w.sha(Q) }] }),
                       { raw: ["case_conclusions:", ...caseConclusionRowLines(Q, conc)], body: CASE_BODY });
@@ -110,7 +113,7 @@ const HELD = "c".repeat(64);
 /** @returns {Promise<Made>} */
 async function probeWorld() {
   const made = await ratifyWorld();
-  made.w.registers.set(made.body.bundleId, [{ capture_sha: HELD, path: "snapshots/a.pdf", bytes: 3, authored: 0 }]);
+  made.w.registers.set(made.body.bundleId, unstated([{ capture_sha: HELD, path: "snapshots/a.pdf", bytes: 3, authored: 0 }]));
   return made;
 }
 
@@ -144,11 +147,11 @@ async function drive(relay, answer, handed) {
   const { w, body } = await relay.make();
   w.ops[relay.op] = () => answer();
   const p = plane(w);
-  p.ctx.doAnswer = doAnswer;
+  p.ctx.doAnswer = unstated(doAnswer);
   p.ctx.storeSilent = silent;
   delete p.ctx.storeRefusal;
   Object.assign(p.ctx, handed(p.ctx.json));
-  const res = await relay.run(p.request(body), p.stub, p.ctx);
+  const res = await relay.run(p.request(body), unstated(p.stub), p.ctx);
   return { res: replyOf(res), p, w };
 }
 const PARALLEL = ["casetestimony", "caseapproval", "casegate"];
@@ -224,9 +227,9 @@ test("R17: an answer is the handler's own to read — every relay answered, each
   for (const make of [caseWorld, ratifyWorld]) {
     const { w, body } = await make();
     const p = plane(w);
-    p.ctx.doAnswer = doAnswer;
+    p.ctx.doAnswer = unstated(doAnswer);
     p.ctx.storeSilent = silent;
-    const res = replyOf(await (make === caseWorld ? caseRatifyOp : ratifyOp)(p.request(body), p.stub, p.ctx));
+    const res = replyOf(await (make === caseWorld ? caseRatifyOp : ratifyOp)(p.request(body), unstated(p.stub), p.ctx));
     assert.equal(res.status, 200, wire(res).slice(0, 400));
     assert.equal(res.body.ok, true);
   }
@@ -246,17 +249,17 @@ test("R17 (N354, N417): the gate's silence or refusal (`ratifygate`, where the r
       const { w, body } = await probeWorld();
       if (holds) w.holds.set(HELD, holds);
       const p = plane(w);
-      p.ctx.doAnswer = doAnswer;
+      p.ctx.doAnswer = unstated(doAnswer);
       p.ctx.storeSilent = silent;
       delete p.ctx.storeRefusal;
       Object.assign(p.ctx, handed(p.ctx.json));
-      return replyOf(await ratifyOp(p.request(body), p.stub, p.ctx));
+      return replyOf(await ratifyOp(p.request(body), unstated(p.stub), p.ctx));
     };
     const answered = await run(null);
     assert.deepEqual([answered.status, answered.body.reason], [409, "GATE_REFUSED"], label);
     assert.deepEqual(answered.body.findings?.filter((f) => f.check.startsWith("PLANE_")).map((f) => [f.check, f.where?.sha256]),
       [["PLANE_MISSING_BYTES", HELD]], `${label}: the negative control`);
-    const inParts = await run({ ok: true, sha: HELD, asked: true, parts: null, registered: true, acquired: true });
+    const inParts = await run(unstated({ ok: true, sha: HELD, asked: true, parts: null, registered: true, acquired: true }));
     assert.deepEqual(inParts.body.findings?.filter((f) => f.check.startsWith("PLANE_")).map((f) => f.check),
       ["PLANE_HELD_IN_PARTS"], `${label}: an answered receipt still reads as held in parts`);
   }

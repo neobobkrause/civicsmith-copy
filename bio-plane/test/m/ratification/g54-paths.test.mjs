@@ -27,6 +27,9 @@ import { assembleCaseContainerRefusal } from "../public-read/fixtures.mjs";
 /** @import { Publication } from "../../../src/publication/index.mjs" */
 /** @import { FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
 /** @import { InlineFile, BlobFile } from "../../../src/record-core/index.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** A copy's statement as the act's answer carries it. @typedef {{r2?: string, reason?: string, detail?: string}} PublishedRead */
 /** The case file's statement as the act's answer carries it. @typedef {{ok?: boolean, reason?: string, code?: string,
@@ -117,7 +120,7 @@ async function house({ worker = null, steer = {} } = {}) {
   /** @param {number} n @returns {Promise<Edition>} */
   const edition = async (n) => {
     const caseId = `CASE-2026-${String(6000 + n)}`, q = `INQ-2026-${String(6000 + n)}-lead`;
-    w.promote(q, cleanInqMd(q)); w.bv.conc.set(w.key(P, q), OWN);
+    w.promote(q, cleanInqMd(q)); w.bv.conc.set(w.key(P, q), unstated(OWN));
     const conc = caseConclusionRowLines(q, w.r.caseConclusionFor(P, q, V("iris"), "open"));
     const text = fmText(cleanCase({ caseId, edition: 1, project: P, members: [{ id: q, pin: w.sha(q) }] }),
                         { raw: ["case_conclusions:", ...conc], body: CASE_BODY });
@@ -140,7 +143,7 @@ async function house({ worker = null, steer = {} } = {}) {
   const act = async (fn, b, o = {}, tweak = () => {}) => {
     const p = plane(w, { ...as("iris"), ...o });
     tweak(p);
-    const res = await fn(p.request(b), p.stub, p.ctx);
+    const res = await fn(p.request(b), unstated(p.stub), p.ctx);
     return { status: res.status, body: bodyOf(res), p };
   };
   return { w, P, iris, edition, editions, act };
@@ -302,7 +305,7 @@ test("R6, R57: op=ratify — the last member's copy that throws is stated in the
   w.publication.commitEdition = () => ({ ok: true, existed: false, edition: 1, caseId: "CASE-2026-0001", case: cs });
   /** @param {(p: Tweakable) => void} [tweak] @returns {Promise<Acted>} */
   const run = async (tweak = () => {}) => { const p = plane(w); tweak(p);
-    const res = await ratifyOp(p.request({ bundleId: DOC, expectedSha: sha, sig }), p.stub, p.ctx); return { status: res.status, body: bodyOf(res), p }; };
+    const res = await ratifyOp(p.request({ bundleId: DOC, expectedSha: sha, sig }), unstated(p.stub), p.ctx); return { status: res.status, body: bodyOf(res), p }; };
   /** @type {FailureArgs[]} */
   const recorded = [];
   /** @param {FailureArgs} a @returns {Promise<RecorderAnswer>} */
@@ -340,16 +343,16 @@ test("R6, R42, R57: the scheduled publisher completing two editions keeps both o
     const real = s.w.r.publish.bind(s.w.r);
     /* a sha several cases pin ratifies with no sole case (`containerCases`, IC-74): here the edition and one more */
     s.w.r.publish = (m) => { const p = real(m);
-      if (!two) return p;
+      if (!two) return unstated(p);
       const sole = committedOf(p);
-      return { ...sole, case: undefined, containerCases: [sole.case, { case_id: "CASE-2026-9999", caseId: "CASE-2026-9999", edition: 1, complete: true, manifest_sha: null }] }; };
+      return unstated({ ...sole, case: undefined, containerCases: [sole.case, { case_id: "CASE-2026-9999", caseId: "CASE-2026-9999", edition: 1, complete: true, manifest_sha: null }] }); };
     /** @type {ScheduledOutcome | null} */
     let spied = null;
     const publisher = s.w.r.publishScheduled.bind(s.w.r);
     s.w.r.publishScheduled = async (entry, now) => (spied = await publisher(entry, now));
     const r = await s.act(publishAtOp, e.body({ at: AT }));
     assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 400));
-    const due = await s.w.schedule.publishDue(new Date(Date.parse(r.body.publish_at) + 3600e3).toISOString());
+    const due = await unstated(s.w.schedule).publishDue(new Date(Date.parse(r.body.publish_at) + 3600e3).toISOString());
     assert.equal(due.taken[0].state, "published", JSON.stringify(due.taken[0]).slice(0, 400));
     const outcome = publishedOutcome(spied);
     assert.equal(outcome.published, true);
@@ -387,7 +390,7 @@ test("R6, R57: the scheduled publisher's assembly that throws is recorded for th
   s.w.r.publishScheduled = async (entry, now) => (spied = await publisher(entry, now));
   const r = await s.act(publishAtOp, e.body({ at: AT }));
   assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 300));
-  await s.w.schedule.publishDue(new Date(Date.parse(r.body.publish_at) + 3600e3).toISOString());
+  await unstated(s.w.schedule).publishDue(new Date(Date.parse(r.body.publish_at) + 3600e3).toISOString());
   const outcome = publishedOutcome(spied);
   assert.equal(outcome.published, true);
   assert.deepEqual(present(outcome.after.containers).map((c) => [c.case, c.built, c.code]), [[e.caseId, false, "UNKNOWN"]]);

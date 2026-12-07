@@ -14,6 +14,9 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
 /** @import { GateFinding } from "../../../src/gate.mjs" */
 /** @import { FmObject, FmValue, FmMap, FmScalar, PlaneReply, PlaneOptions, SigningKey } from "./fixture.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** The case document facts a test steers, with the attribution and signers it sets beside them.
  *  @typedef {CaseDocumentFacts & {attribution: unknown, signers: AttestingKey[]}} SteeredFacts */
@@ -65,7 +68,7 @@ async function setup({ mutate = (d) => d, edition = 1, conclusions = true, body 
   w.member("alice", { signer: key }); w.member("bo"); w.member("eve");
   const P = w.project("Team", "alice", { joined: ["bo"] });
   w.inquiry(Q1);
-  w.bv.conc.set(w.key(P, Q1), OWN);
+  w.bv.conc.set(w.key(P, Q1), unstated(OWN));
   const conc = w.r.caseConclusionFor(P, Q1, V("alice"), "open");
   const text = fmText(mutate(cleanCase({ caseId: CASE, edition, project: P, members: [{ id: Q1, pin: w.sha(Q1) }] })),
                       { raw: conclusions ? ["case_conclusions:", ...caseConclusionRowLines(Q1, conc)] : [], body });
@@ -83,7 +86,7 @@ async function setup({ mutate = (d) => d, edition = 1, conclusions = true, body 
   const act = async (o = {}, body = { caseId: CASE, edition, expectedSha: docSha, sig }) => {
     w.pub.facts.set(`${CASE}#${edition}`, facts());
     const p = plane(w, o);
-    return replyOf(await caseRatifyOp(p.request(body), p.stub, p.ctx));
+    return replyOf(await caseRatifyOp(p.request(body), unstated(p.stub), p.ctx));
   };
   /* the commit, the store half, signed by `signer` and delivered by `deliveredBy` */
   /** @param {string} [signer] @param {string} [deliveredBy] */
@@ -182,7 +185,7 @@ test("R18: C-53.12, C-92.10 and C-92.11 over publication's attribution facts for
   const s = await setup();
   /** @type {AttrStandIn} */
   let attr = { reached: [OBS], legacy: [OBS], stated: [], current: [{ observation: OBS, level: null, why: "no choice made" }] };
-  s.w.caseTensions.attributionFacts = () => attr;
+  s.w.caseTensions.attributionFacts = () => unstated(attr);
   const all = s.preflight();
   assert.deepEqual(reasons(all), ["TESTIMONY_CASE_UNPUBLISHABLE", "ATTRIBUTION_UNCHOSEN", "ATTRIBUTION_STATEMENT_STALE"]);
   /** @type {Step[]} */
@@ -237,7 +240,7 @@ test("R18: CASE_SIGNER_NOT_AN_OWNER is the commit's own, for a signer who is not
 
 test("R18: C-65.1 is the commit's own, compared against the bytes given and read for the signer", async () => {
   const s = await setup();
-  s.w.bv.conc.set(s.w.key(s.P, Q1), { ...OWN, version: "second", at: "2026-09-28T00:00:00Z" });
+  s.w.bv.conc.set(s.w.key(s.P, Q1), unstated({ ...OWN, version: "second", at: "2026-09-28T00:00:00Z" }));
   const got = listed(s.preflight(), "CASE_CONCLUSION_MOVED");
   assert.equal(got.check, "C-65.1");
   assert.deepEqual(got, (await s.commit()));
@@ -282,10 +285,10 @@ test("R18: the case gate's findings, as the act's GATE_REFUSED, with the previou
 
 test("R18: every refusal that holds is listed, each asked on its own, in R18's order", async () => {
   const s = await setup({ mutate: (d) => ({ ...d, case_scope: "" }) });
-  s.w.caseTensions.attributionFacts = () => ({ reached: [OBS, OBS2], legacy: [OBS], stated: [],
+  s.w.caseTensions.attributionFacts = () => unstated({ reached: [OBS, OBS2], legacy: [OBS], stated: [],
     current: [{ observation: OBS, level: null, why: "none" }, { observation: OBS2, level: "group", shown: "g", why: null }] });
   s.w.corroboration.set(Q1, [TIP]);
-  s.w.bv.conc.set(s.w.key(s.P, Q1), { ...OWN, version: "second" });
+  s.w.bv.conc.set(s.w.key(s.P, Q1), unstated({ ...OWN, version: "second" }));
   const pf = s.preflight({ signer: "eve", viewer: "class:ai" });
   assert.deepEqual([pf.ok, "ready" in pf ? pf.ready : undefined], [true, false]);
   assert.deepEqual(reasons(pf), ORDER);
@@ -298,7 +301,7 @@ test("R35, R2, R18: a member resting on group- or project-level testimony streng
     const stated = [{ observation: OBS2, level, shown: "g" }];
     /** @type {AttrStandIn} */
   let attr = { reached: [OBS2], legacy: [], stated, current: [{ ...present(stated[0]), why: null }] };
-    s.w.caseTensions.attributionFacts = () => attr;
+    s.w.caseTensions.attributionFacts = () => unstated(attr);
     s.w.corroboration.set(Q1, [{ ...TIP, level }]);
     const pf = s.preflight();
     assert.deepEqual(reasons(pf), ["ANONYMOUS_TESTIMONY_UNCORROBORATED"], level);
@@ -320,13 +323,13 @@ test("R35, R2, R18: a member resting on group- or project-level testimony streng
     assert.equal((await s.act()).body.reason, "ATTRIBUTION_STATEMENT_STALE");
     attr = { ...attr, stated };
     /* negative controls: an independent corroborating leg lets it pass */
-    s.w.corroboration.set(Q1, [{ ...TIP, level, state: "corroborated", corroborated_by: [1] }]);
+    s.w.corroboration.set(Q1, unstated([{ ...TIP, level, state: "corroborated", corroborated_by: [1] }]));
     assert.deepEqual(refusalsOf(s.preflight()), []);
     assert.equal((await s.act()).status, 200);
   }
   /* a document recording no conclusion row for the member: its live basis, `version` null */
   const nc = await setup({ conclusions: false });
-  nc.w.caseTensions.attributionFacts = () => ({ reached: [OBS2], legacy: [], stated: [{ observation: OBS2, level: "group", shown: "g" }],
+  nc.w.caseTensions.attributionFacts = () => unstated({ reached: [OBS2], legacy: [], stated: [{ observation: OBS2, level: "group", shown: "g" }],
                                                current: [{ observation: OBS2, level: "group", shown: "g", why: null }] });
   nc.w.corroboration.set(Q1, [TIP]);
   nc.preflight();
@@ -334,7 +337,7 @@ test("R35, R2, R18: a member resting on group- or project-level testimony streng
   for (const level of ["cover", "name"]) {
     const s = await setup();
     const stated = [{ observation: OBS2, level, shown: "x" }];
-    s.w.caseTensions.attributionFacts = () => ({ reached: [OBS2], legacy: [], stated, current: [{ ...stated[0], why: null }] });
+    s.w.caseTensions.attributionFacts = () => unstated({ reached: [OBS2], legacy: [], stated, current: [{ ...stated[0], why: null }] });
     s.w.corroboration.set(Q1, [TIP]);
     assert.deepEqual(refusalsOf(s.preflight()), [], level);
     assert.equal(s.w.corroborationAsked.length, 0, `a leg at ${level} is not asked`);
@@ -349,7 +352,7 @@ test("R2, R18, R14: an off-the-record capture whose attesting member chose no le
   const s = await setup();
   /** @type {AttrStandIn} */
   let attr = { reached: [], legacy: [], stated: [], current: [{ capture: CAP, level: null, why: "no choice made" }] };
-  s.w.caseTensions.attributionFacts = () => attr;
+  s.w.caseTensions.attributionFacts = () => unstated(attr);
   assert.deepEqual(reasons(s.preflight()), ["ATTRIBUTION_UNCHOSEN", "ATTRIBUTION_STATEMENT_STALE"]);
   const un = listed(s.preflight(), "ATTRIBUTION_UNCHOSEN");
   assert.deepEqual(un.unchosen, [{ capture: CAP, why: "no choice made" }]);
@@ -382,7 +385,7 @@ test("R35, R2, R18, R14: a member resting on a document whose off-the-record cap
   for (const level of ["group", "project"]) {
     const s = await setup();
     const stated = [{ capture: CAP, level, shown: "g" }];
-    s.w.caseTensions.attributionFacts = () => ({ reached: [], legacy: [], stated, current: [{ ...stated[0], why: null }] });
+    s.w.caseTensions.attributionFacts = () => unstated({ reached: [], legacy: [], stated, current: [{ ...stated[0], why: null }] });
     s.w.corroboration.set(Q1, [{ ...LEG, level }]);
     const pf = s.preflight();
     assert.deepEqual(reasons(pf), ["ANONYMOUS_TESTIMONY_UNCORROBORATED"], level);
@@ -403,7 +406,7 @@ test("R35, R2, R18, R14: a member resting on a document whose off-the-record cap
   /* testimony and evidence together are named side by side */
   const both = await setup();
   const stated = [{ observation: OBS2, level: "group", shown: "g" }, { capture: CAP, level: "project", shown: "p" }];
-  both.w.caseTensions.attributionFacts = () => ({ reached: [OBS2], legacy: [], stated, current: stated.map((x) => ({ ...x, why: null })) });
+  both.w.caseTensions.attributionFacts = () => unstated({ reached: [OBS2], legacy: [], stated, current: stated.map((x) => ({ ...x, why: null })) });
   both.w.corroboration.set(Q1, [TIP, LEG]);
   assert.deepEqual(listed(both.preflight(), "ANONYMOUS_TESTIMONY_UNCORROBORATED").uncorroborated,
                    [{ member: Q1, observation: OBS2 }, { member: Q1, document: DOC }]);
@@ -411,7 +414,7 @@ test("R35, R2, R18, R14: a member resting on a document whose off-the-record cap
   for (const level of ["cover", "name"]) {
     const s = await setup();
     const st = [{ capture: CAP, level, shown: "x" }];
-    s.w.caseTensions.attributionFacts = () => ({ reached: [], legacy: [], stated: st, current: [{ ...st[0], why: null }] });
+    s.w.caseTensions.attributionFacts = () => unstated({ reached: [], legacy: [], stated: st, current: [{ ...st[0], why: null }] });
     s.w.corroboration.set(Q1, [LEG]);
     assert.deepEqual(refusalsOf(s.preflight()), [], level);
     assert.equal(s.w.corroborationAsked.length, 0, `a capture at ${level} is not asked`);
@@ -479,7 +482,7 @@ test("R19: a signature by a member's self-registered key verifies exactly as an 
     const p = plane(s.w);
     const docSha = present(s.w.sha(DOC));
     return replyOf(await ratifyOp(p.request({ bundleId: DOC, expectedSha: docSha, sig: await signBundle(key, DOC, docSha) }),
-                                  p.stub, p.ctx));
+                                  unstated(p.stub), p.ctx));
   };
   s.w.credentials.signerRevokeOwn({ keyB64: own.keyB64, by: "alice" });
   const revoked = await run(own);

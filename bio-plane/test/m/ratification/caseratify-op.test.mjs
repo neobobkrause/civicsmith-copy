@@ -14,6 +14,9 @@ import { caseConclusionRowLines, RATIFY_MACHINE_FENCE_CHECKS as FENCE, RATIFY_TE
 /** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
 /** @import { GateFinding } from "../../../src/gate.mjs" */
 /** @import { FmObject, PlaneReply, PlaneOptions } from "./fixture.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** One attribution row as a stand-in states it. @typedef {{observation?: string, capture?: string, level: string | null,
  *  shown?: string | null, why?: string | null}} AttrRow */
@@ -47,7 +50,7 @@ async function setup({ mutate = (d) => d } = {}) {
   w.member("alice", { signer: key }); w.member("bo");
   const P = w.project("Team", "alice", { joined: ["bo"] });
   w.inquiry(Q1);
-  w.bv.conc.set(w.key(P, Q1), OWN);
+  w.bv.conc.set(w.key(P, Q1), unstated(OWN));
   const conc = w.r.caseConclusionFor(P, Q1, V("alice"), "open");
   const doc = mutate(cleanCase({ caseId: CASE, edition: 1, project: P, members: [{ id: Q1, pin: w.sha(Q1) }] }));
   const text = fmText(doc, { raw: ["case_conclusions:", ...caseConclusionRowLines(Q1, conc)], body: CASE_BODY });
@@ -61,7 +64,7 @@ async function setup({ mutate = (d) => d } = {}) {
   /** @param {unknown} [body] @param {PlaneOptions} [o] */
   const run = async (body = { caseId: CASE, edition: 1, expectedSha: docSha, sig }, o = {}) => {
     const p = plane(w, o);
-    const res = replyOf(await caseRatifyOp(p.request(body), p.stub, p.ctx));
+    const res = replyOf(await caseRatifyOp(p.request(body), unstated(p.stub), p.ctx));
     return { ...res, p };
   };
   return { w, P, key, other, docSha, sig, facts, run };
@@ -161,7 +164,7 @@ test("R2: the store half's refusal is relayed; a store that does not answer refu
 
 test("R6: a case complete at its document's ratification has its container assembled once, by the one assembly", async () => {
   const { w, run } = await setup();
-  const state = { complete: true, manifest_sha: null, edition: 1, findings: [] };
+  const state = unstated({ complete: true, manifest_sha: null, edition: 1, findings: [] });
   const real = w.publication.commitCaseEdition;
   w.publication.commitCaseEdition = (a) => ({ ...answered(real(a)), state });
   const r = await run();
@@ -177,11 +180,11 @@ test("R2, R4: the ceremonies' dispatch answers op=caseratify and op=ratify throu
   const body = { caseId: CASE, edition: 1, expectedSha: docSha, sig };
   const direct = await run(body, { aiCred: { tokenId: "t1" }, cls: "ai" });
   const p = plane(w, { aiCred: { tokenId: "t1" }, cls: "ai" });
-  const via = replyOf(await present(ratificationOp("caseratify", p.request(body), p.stub, p.ctx)));
+  const via = replyOf(await present(ratificationOp("caseratify", p.request(body), unstated(p.stub), p.ctx)));
   assert.deepEqual([via.status, via.body], [direct.status, direct.body]);
-  const ratify = replyOf(await present(ratificationOp("ratify", p.request({}), p.stub, p.ctx)));
+  const ratify = replyOf(await present(ratificationOp("ratify", p.request({}), unstated(p.stub), p.ctx)));
   assert.deepEqual([ratify.status, ratify.body.reason], [403, "MACHINE_CANNOT_RATIFY"]);
-  for (const op of ["publish", "gatefacts", "release", "", undefined]) assert.equal(ratificationOp(/** @type {string} an op of no name, on purpose */ (/** @type {unknown} */ (op)), p.request({}), p.stub, p.ctx), null, String(op));
+  for (const op of ["publish", "gatefacts", "release", "", undefined]) assert.equal(ratificationOp(/** @type {string} an op of no name, on purpose */ (/** @type {unknown} */ (op)), p.request({}), unstated(p.stub), p.ctx), null, String(op));
   assert.deepEqual(p.fetched, [], "nothing was asked of the store");
 });
 
@@ -209,7 +212,7 @@ test("R39: each evidence-held material is copied by its SHA-256 after the commit
   const bytesA = new TextEncoder().encode("document A, whole");
   const p1 = plane(w);
   p1.captures.set(`s/captures/${A}`, bytesA);
-  const first = replyOf(await caseRatifyOp(p1.request(body), p1.stub, p1.ctx));
+  const first = replyOf(await caseRatifyOp(p1.request(body), unstated(p1.stub), p1.ctx));
   assert.deepEqual([first.status, first.body.ok], [200, true], JSON.stringify(first.body).slice(0, 300));
   assert.deepEqual(first.body.materials_copied, { copied: 1, present: 0, missing: [B] });
   assert.deepEqual(p1.published.get(`s/published/${A}`), bytesA, "copied by its SHA-256, byte for byte");
@@ -223,7 +226,7 @@ test("R39: each evidence-held material is copied by its SHA-256 after the commit
   const p2 = plane(w);
   p2.published.set(`s/published/${A}`, bytesA);
   p2.captures.set(`s/captures/${B}`, new TextEncoder().encode("document B"));
-  const retry = replyOf(await caseRatifyOp(p2.request(body), p2.stub, p2.ctx));
+  const retry = replyOf(await caseRatifyOp(p2.request(body), unstated(p2.stub), p2.ctx));
   assert.deepEqual([retry.status, retry.body.ok, retry.body.existed], [200, true, true]);
   assert.deepEqual(retry.body.materials_copied, { copied: 1, present: 1, missing: [] });
   assert.deepEqual(asked, [[CASE, 1]]);
@@ -232,7 +235,7 @@ test("R39: each evidence-held material is copied by its SHA-256 after the commit
   const p3 = plane(w);
   p3.captures.set(`s/captures/${A}`, bytesA); p3.captures.set(`s/captures/${B}`, bytesA);
   p3.ctx.env.PUBLISHED.put = async () => { throw new Error("bucket refused"); };
-  const failed = replyOf(await caseRatifyOp(p3.request(body), p3.stub, p3.ctx));
+  const failed = replyOf(await caseRatifyOp(p3.request(body), unstated(p3.stub), p3.ctx));
   assert.deepEqual([failed.status, failed.body.ok, failed.body.materials_copied], [200, true, { copied: 0, present: 0, missing: [A, B] }]);
   /* negative control: a commit holding nothing in the evidence store copies nothing */
   const none = await setup();
@@ -255,7 +258,7 @@ test("R39: a derived (obscured copy) material is copied from where case-carriage
   p1.captures.set(`s/captures/${A}`, new TextEncoder().encode("document A"));
   p1.captures.set(obscuredCopyKey("s", D), copyD);
   p1.captures.set(`s/captures/${E}`, original);   /* only under captures/: a derived item is never read from there */
-  const first = replyOf(await caseRatifyOp(p1.request(body), p1.stub, p1.ctx));
+  const first = replyOf(await caseRatifyOp(p1.request(body), unstated(p1.stub), p1.ctx));
   assert.deepEqual([first.status, first.body.ok], [200, true], JSON.stringify(first.body).slice(0, 300));
   assert.deepEqual(first.body.materials_copied, { copied: 2, present: 0, missing: [E] }, "counted with the evidence-held one");
   assert.deepEqual(p1.published.get(`s/published/${D}`), copyD, "the copy's bytes, by its SHA-256");
@@ -266,7 +269,7 @@ test("R39: a derived (obscured copy) material is copied from where case-carriage
   const p2 = plane(w);
   p2.published.set(`s/published/${A}`, new Uint8Array([1])); p2.published.set(`s/published/${D}`, copyD);
   p2.captures.set(obscuredCopyKey("s", E), new TextEncoder().encode("the obscured copy E"));
-  const retry = replyOf(await caseRatifyOp(p2.request(body), p2.stub, p2.ctx));
+  const retry = replyOf(await caseRatifyOp(p2.request(body), unstated(p2.stub), p2.ctx));
   assert.deepEqual([retry.status, retry.body.ok, retry.body.existed, retry.body.materials_copied],
     [200, true, true, { copied: 1, present: 2, missing: [] }]);
   assert.equal(w.pub.committed.length, 1, "the retry commits nothing");

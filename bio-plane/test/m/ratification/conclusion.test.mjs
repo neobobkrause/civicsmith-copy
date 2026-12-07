@@ -7,6 +7,9 @@ import assert from "node:assert/strict";
 import { world, caseMd, V } from "./fixture.mjs";
 import { caseConclusionRowLines, fmSafe } from "../../../src/ratification/index.mjs";
 /** @import { CaseConclusion, RecordedConclusion, NotConcluded, ConclusionRowSource, CaseRelationRead } from "../../../src/ratification/index.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
@@ -27,13 +30,13 @@ const OWN = { version: "first", claim: "the council approved it", falsifier: "th
 
 function setup() {
   const w = world();
-  w.bv.drawing.set(Q, Object.assign([{ id: P }, { id: OTHER }], { bound: 32, truncated: false }));
+  w.bv.drawing.set(Q, unstated(Object.assign([{ id: P }, { id: OTHER }], { bound: 32, truncated: false })));
   return w;
 }
 
 test("R1: the project's own conclusion answers concluded, relationship project, with its reading, claim, falsifier and author", () => {
   const w = setup();
-  w.bv.conc.set(w.key(P, Q), OWN);
+  w.bv.conc.set(w.key(P, Q), unstated(OWN));
   const c = recorded(w.r.caseConclusionFor(P, Q, V("alice"), "open"));
   assert.deepEqual([c.state, c.relationship, c.project, c.inquiry, c.version], ["concluded", "project", P, Q, "first"]);
   assert.deepEqual(c.claim, { state: "adopted", text: OWN.claim, version: "first", detail: null });
@@ -43,15 +46,15 @@ test("R1: the project's own conclusion answers concluded, relationship project, 
 
 test("R1: with no project entry the question's own conclusion answers concluded, relationship no_project", () => {
   const w = setup();
-  w.bv.np.set(Q, { claim: { state: "adopted", text: "it was approved", version: "v1" }, falsifier: "f",
-                   relationship_detail: "concluded in its own bytes" });
+  w.bv.np.set(Q, unstated({ claim: { state: "adopted", text: "it was approved", version: "v1" }, falsifier: "f",
+                   relationship_detail: "concluded in its own bytes" }));
   for (const pid of [P, "", null]) {
     const c = recorded(w.r.caseConclusionFor(pid, Q, V("alice"), "concluded"));
     assert.deepEqual([c.state, c.relationship, c.project, c.version, c.detail],
       ["concluded", "no_project", null, "v1", "concluded in its own bytes"], String(pid));
     assert.deepEqual(c.claim, { state: "adopted", text: "it was approved", version: "v1", detail: null });
   }
-  w.bv.np.set(Q, { claim: { state: "undetermined", detail: "the reading moved" }, relationship_detail: "d" });
+  w.bv.np.set(Q, unstated({ claim: { state: "undetermined", detail: "the reading moved" }, relationship_detail: "d" }));
   const u = w.r.caseConclusionFor(P, Q, V("alice"), "open");
   assert.deepEqual(u.claim, { state: "undetermined", text: null, version: null, detail: "the reading moved" });
 });
@@ -63,30 +66,30 @@ test("R1: not_concluded names why — one arm per why, and a project conclusion 
   assert.equal(why(P), "project_has_never_concluded");
   assert.equal(why(""), "no_project_named");
   assert.equal(why(null), "no_project_named");
-  w.bv.rec.set(w.key(P, Q), { history: [{}, {}], stance: { act: "withdrawn", version: "first", at: "t" } });
+  w.bv.rec.set(w.key(P, Q), unstated({ history: [{}, {}], stance: { act: "withdrawn", version: "first", at: "t" } }));
   assert.equal(why(P), "project_withdrew_its_conclusion");
-  w.bv.rec.set(w.key(P, Q), { history: [{}], stance: { act: "retracted-by-a-later-plane", version: null, at: "t" } });
+  w.bv.rec.set(w.key(P, Q), unstated({ history: [{}], stance: { act: "retracted-by-a-later-plane", version: null, at: "t" } }));
   assert.equal(why(P), "project_stance_undetermined");
-  w.bv.conc.set(w.key(P, Q), OWN);
+  w.bv.conc.set(w.key(P, Q), unstated(OWN));
   for (const s of ["deferred", "dismissed", "divided", "draft", null, undefined])
     assert.equal(((c) => ("why" in c ? c.why : undefined))(w.r.caseConclusionFor(P, Q, V("alice"), s)), "question_not_case_bearing", String(s));
   const nc = notConcluded(w.r.caseConclusionFor(P, Q, V("alice"), "deferred"));
   assert.deepEqual([nc.state, nc.inquiry_state, nc.concluded_elsewhere], ["not_concluded", "deferred", []]);
   assert.deepEqual(nc.claim, { state: "undetermined", text: null, version: null, detail: null });
-  w.bv.np.set(Q, { claim: { state: "adopted", text: "t", version: "v" }, relationship_detail: "d" });
+  w.bv.np.set(Q, unstated({ claim: { state: "adopted", text: "t", version: "v" }, relationship_detail: "d" }));
   assert.equal(w.r.caseConclusionFor(P, Q, V("alice"), "open").relationship, "project", "the project arm is asked first");
 });
 
 test("R1: another project's conclusion is reported beside, never as this project's, with the bound of the projects read", () => {
   const w = setup();
-  w.bv.conc.set(w.key(OTHER, Q), { version: "theirs", at: "2026-09-26T00:00:00Z" });
+  w.bv.conc.set(w.key(OTHER, Q), unstated({ version: "theirs", at: "2026-09-26T00:00:00Z" }));
   w.bv.rec.set(w.key(P, Q), { history: [], stance: null });
   const c = notConcluded(w.r.caseConclusionFor(P, Q, V("alice"), "open"));
   assert.equal(c.state, "not_concluded");
   assert.deepEqual(c.concluded_elsewhere, [{ project: OTHER, version: "theirs", at: "2026-09-26T00:00:00Z" }]);
   assert.deepEqual([c.concluded_elsewhere_bounds.projects_bound, c.concluded_elsewhere_bounds.projects_truncated], [32, false]);
   assert.match(c.concluded_elsewhere_bounds.detail, /ABSENCE over a truncated/);
-  w.bv.drawing.set(Q, Object.assign([{ id: P }], { bound: 32, truncated: true }));
+  w.bv.drawing.set(Q, unstated(Object.assign([{ id: P }], { bound: 32, truncated: true })));
   assert.equal(notConcluded(w.r.caseConclusionFor(P, Q, V("alice"), "open")).concluded_elsewhere_bounds.projects_truncated, true);
 });
 

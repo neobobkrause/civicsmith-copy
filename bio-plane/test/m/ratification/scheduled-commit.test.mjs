@@ -19,6 +19,9 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { CaseDocumentFacts, CaseCommit, MemberStop } from "../../../src/ratification/index.mjs" */
 /** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
 /** @import { FixtureRow, PlaneReply } from "./fixture.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** The case document facts a test steers, with the attribution and signers it sets beside them.
  *  @typedef {CaseDocumentFacts & {attribution: {reached: string[], legacy: string[], stated: string[], current: string[]},
@@ -79,7 +82,7 @@ async function signedForLater() {
   w.r.registerHoldReader({ holdsOn: () => ({ held: false }) });
   const P = w.project("Team", "alice");
   w.inquiry(Q1);
-  w.bv.conc.set(w.key(P, Q1), OWN);
+  w.bv.conc.set(w.key(P, Q1), unstated(OWN));
 
   /* the photo: a capture of an information bundle, held in the evidence store, registered (provenance's `register`
      read contract) and recorded with an image's type */
@@ -135,12 +138,12 @@ test("R42 (T39, T40; N811, DEC-187 (4)): a photo's mark withdrawn after signing 
   s.w.publication.commitCaseEdition = (a) => { const c = real(a); answered.push(c); return c; };
   const wd = await s.cc.obscureMarkWithdraw({ captureSha: s.p, mark: s.m2.mark, reason: "not a plate after all", by: V("alice") });
   assert.equal(wd.ok, true, JSON.stringify(wd));
-  const due = await s.w.schedule.publishDue(s.pastItsTime);
+  const due = await unstated(s.w.schedule).publishDue(s.pastItsTime);
   assert.equal(due.ok, true, JSON.stringify(due));
   assert.equal(due.taken.length, 1);
   const [taken] = due.taken;
   assert.equal(taken.state, "stopped", JSON.stringify(taken));
-  const commitsOwn = commitRefused(answered.at(-1));
+  const commitsOwn = unstated(commitRefused(answered.at(-1)));
   assert.equal(commitsOwn.reason, "PHOTO_MARKS_CHANGED_SINCE", JSON.stringify(commitsOwn));
   /* publication R33 (T40; DEC-187 (4)): after signing, C-122.6's sentence is the design stream's, by key, `{photo}` filled */
   const template = SIGNED_WORDS.split(/\{photo\}/).map((/** @type {string} */ x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
@@ -153,7 +156,7 @@ test("R42 (T39, T40; N811, DEC-187 (4)): a photo's mark withdrawn after signing 
                    [commitsOwn.code, commitsOwn.check, commitsOwn.translation], "the commit's own code, check and translation");
   assert.match(stop.cause.detail, /photo/);
   /* publish-schedule R2 records the stop with that cause, as listed (its R4) */
-  const listed = s.w.schedule.scheduledEditions({ case: CASE });
+  const listed = unstated(s.w.schedule).scheduledEditions({ case: CASE });
   const entry = (present(listed).editions || []).find((e) => Number(e.edition) === 1);
   assert.equal(present(entry).state, "stopped", JSON.stringify(listed));
   nothingCommitted(s.w);
@@ -162,7 +165,7 @@ test("R42 (T39, T40; N811, DEC-187 (4)): a photo's mark withdrawn after signing 
 test("R42 (T39), R43 (N823): negative control: with the marks as signed, publishDue past the time publishes the same waiting edition through the publisher this module registered with the publish-schedule it created on the host", async () => {
   const s = await signedForLater();
   assert.equal(s.w.schedule, publishScheduleOf(s.w.host), "the one publish-schedule of this host, created by this module");
-  const due = await s.w.schedule.publishDue(s.pastItsTime);
+  const due = await unstated(s.w.schedule).publishDue(s.pastItsTime);
   assert.equal(due.taken.length, 1);
   assert.equal(due.taken[0].state, "published", JSON.stringify(due.taken[0]));
   assert.equal(s.w.count("published_cases"), 1);
@@ -183,7 +186,7 @@ const BOTH = { ...PHOTO_REFUSAL, caseId: CASE, edition: 1, refusals: [PHOTO_REFU
 test("R42 (T39; K2370): a commit refusing both C-122.6 and C-122.7 stops the waiting edition with one SCHEDULED_CHECK_REFUSED entry per refusal, each cause that refusal's own code, check and translation, in the commit's order; nothing committed", async () => {
   const s = await signedForLater();
   s.w.publication.commitCaseEdition = () => BOTH;
-  const due = await s.w.schedule.publishDue(s.pastItsTime);
+  const due = await unstated(s.w.schedule).publishDue(s.pastItsTime);
   const [taken] = due.taken;
   assert.equal(taken.state, "stopped", JSON.stringify(taken));
   assert.deepEqual(taken.reasons.map((/** @type {MemberStop} */ x) => [x.code, x.check, x.translation]),
@@ -195,7 +198,7 @@ test("R42 (T39; K2370): a commit refusing both C-122.6 and C-122.7 stops the wai
   /* one refusal alone, with no `refusals` list, is one entry */
   const one = await signedForLater();
   one.w.publication.commitCaseEdition = () => ({ ...DOCUMENT_REFUSAL, caseId: CASE, edition: 1 });
-  const [t1] = (await one.w.schedule.publishDue(one.pastItsTime)).taken;
+  const [t1] = (await unstated(one.w.schedule).publishDue(one.pastItsTime)).taken;
   assert.deepEqual(t1.reasons.map((/** @type {MemberStop} */ x) => [x.code, x.cause?.code, x.cause?.check]),
                    [["SCHEDULED_CHECK_REFUSED", "DOCUMENT_COPY_CHANGED_SINCE", "C-122.7"]]);
   nothingCommitted(one.w);
@@ -209,7 +212,7 @@ test("R3 (T39; K2370): op=caseratify's answer relays the commit's refusals as th
   const store = await s.w.r.ratifyCaseDocument(signed);
   assert.deepEqual(store, BOTH);
   const p = plane(s.w);
-  const res = await caseRatifyOp(p.request({ caseId: CASE, edition: 1, expectedSha: s.docSha, sig: s.sig }), p.stub, p.ctx);
+  const res = await caseRatifyOp(p.request({ caseId: CASE, edition: 1, expectedSha: s.docSha, sig: s.sig }), unstated(p.stub), p.ctx);
   const answer = bodyOf(res);
   assert.equal(res.status, 409, JSON.stringify(answer));
   assert.deepEqual([answer.reason, answer.check, answer.refusals], [BOTH.reason, BOTH.check, BOTH.refusals]);

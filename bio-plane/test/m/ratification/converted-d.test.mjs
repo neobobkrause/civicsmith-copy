@@ -25,6 +25,9 @@ import { word, localize } from "../../../src/setup-words/index.mjs";
 /** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
 /** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
 /** @import { PlaneReply, PlaneOptions, FmObject, FmValue } from "./fixture.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** The act's answer as these tests read it (the Worker half's reply body, or the store half's answer): every member any
  *  of its arms may hold that the tests read. @typedef {{ok?: boolean, reason?: string, check?: string, tokenClass?: unknown,
@@ -110,7 +113,7 @@ const FOUNDER = { session: { role: "admin" }, viewer: "member:admin" };
  *  @template S, C @param {unknown} w @param {{request: (body: object) => Request, stub: S, ctx: C}} p @param {string} bundleId
  *  @param {string | null} expectedSha @param {string} sig @returns {Promise<Replied>} */
 const ratify = async (w, p, bundleId, expectedSha, sig) =>
-  replied(await ratifyOp(p.request({ bundleId, expectedSha, sig }), p.stub, p.ctx));
+  replied(await ratifyOp(p.request({ bundleId, expectedSha, sig }), unstated(p.stub), unstated(p.ctx)));
 
 /* ================================================================= test/ratify.test.mjs
    T17 row: ratification R6 (a multi-part bundle copies every part, each part's sha verifying), R6 (a bundle in no
@@ -147,7 +150,7 @@ async function target() {
   };
   const v1 = reviseTarget(infoRev(1));
   const live = reviseTarget(infoRev(2));
-  w.registers.set(ID, [{ capture_sha: CAP_SHA, path: "snapshots/evidence.bin", bytes: CAP.length }]);
+  w.registers.set(ID, unstated([{ capture_sha: CAP_SHA, path: "snapshots/evidence.bin", bytes: CAP.length }]));
   w.evidence.set(`bio/captures/${CAP_SHA}`, CAP);
   w.pub.resting.set(ID, [{ case_id: CASE, finding: "INQ-2026-7003-finding", project: P }]);
   /** @param {PlaneOptions} [o] */
@@ -209,7 +212,7 @@ test("R4 (ratify): before anything publishes — no signature is MALFORMED, an a
     [{ bundleId: ID, expectedSha: live, sig: await signBundle(iris, ID, v1) }, 403, "SIG_BAD_SIGNATURE"],
   ];
   for (const [body, status, reason] of cases) {
-    const r = replied(await ratifyOp(p.request(body), p.stub, p.ctx));
+    const r = replied(await ratifyOp(p.request(body), unstated(p.stub), p.ctx));
     assert.deepEqual([r.status, r.body.ok, r.body.reason], [status, false, reason], reason);
   }
   assert.equal(p.published.size, 0);
@@ -305,7 +308,7 @@ test("R4, R12 (ratify): the operator's bearer token carrying a member's VALID si
 async function caseWorld({ members: ids = ["INQ-2026-9128-lead", "INQ-2026-9128-second"], steered = true } = {}) {
   const s = await people();
   const { w, P } = s;
-  for (const q of ids) { w.promote(q, cleanInqMd(q)); w.bv.conc.set(w.key(P, q), OWN); }
+  for (const q of ids) { w.promote(q, cleanInqMd(q)); w.bv.conc.set(w.key(P, q), unstated(OWN)); }
   const members = ids.map((id) => ({ id, pin: w.sha(id) }));
   /** @param {string} q @returns {Readonly<ConclusionRowSource>} */
   const recorded = (q) => w.r.caseConclusionFor(P, q, V("iris"), "open");
@@ -323,7 +326,7 @@ async function caseWorld({ members: ids = ["INQ-2026-9128-lead", "INQ-2026-9128-
   /** @param {PlaneOptions} o @param {{[field: string]: unknown}} [body] */
   const caseRatify = async (o, body = { caseId: CASE, edition: 1, expectedSha: docSha, sig }) => {
     const p = plane(w, o);
-    return { ...replied(await caseRatifyOp(p.request(body), p.stub, p.ctx)), p };
+    return { ...replied(await caseRatifyOp(p.request(body), unstated(p.stub), p.ctx)), p };
   };
   return { ...s, ids, members, text, docSha, sig, caseRatify };
 }
@@ -342,7 +345,7 @@ test("R2, R12 (deliverer): iris SIGNS and the FOUNDER's session DELIVERS at op=c
 
 test("R2, R12 (deliverer): a member of NO project carrying iris's valid signature at op=caseratify is answered NO_CASE_DOCUMENT exactly as for a case that does not exist, and nothing is committed; the owner's session carrying it commits", async () => {
   const { w, caseRatify, docSha, sig } = await caseWorld({ steered: false });
-  delete w.publication.caseDocumentFacts;   /* publication's real facts read, which answers only to standing */
+  delete unstated(w.publication).caseDocumentFacts;   /* publication's real facts read, which answers only to standing */
   const vera = await caseRatify(as("vera"));
   assert.deepEqual([vera.status, vera.body.ok, vera.body.reason], [404, false, "NO_CASE_DOCUMENT"]);
   const never = await caseRatify(as("vera"), { caseId: "CASE-2026-0404", edition: 1, expectedSha: docSha, sig });
@@ -453,7 +456,7 @@ test("R8 (grounds): stripped of the grouped member's rows the case document draw
 test("R2, R8 (grounds): op=caseratify's gate runs the same arm over the document at the signed sha with each member's basis at its pin — the stripped document is GATE_REFUSED by it, the whole one commits", async () => {
   for (const strip of [true, false]) {
     const { w, P, iris } = await people();
-    w.promote(GQ, cleanInqMd(GQ)); w.bv.conc.set(w.key(P, GQ), OWN);
+    w.promote(GQ, cleanInqMd(GQ)); w.bv.conc.set(w.key(P, GQ), unstated(OWN));
     const d = { ...cleanCase({ caseId: CASE, edition: 1, project: P, members: [{ id: GQ, pin: w.sha(GQ) }] }) };
     d.case_strength = [{ target: GQ, axis: "capture", state: "graded", grade: "B" }, { target: GQ, axis: "connection", state: "graded", grade: "A" }];
     d.case_strength_grounds = strip ? [] : GROUND_ROWS;
@@ -462,12 +465,12 @@ test("R2, R8 (grounds): op=caseratify's gate runs the same arm over the document
     const text = fmText(d, { raw: ["case_conclusions:", ...caseConclusionRowLines(GQ, conc)],
                              body: CASE_BODY });
     const docSha = w.caseDoc(CASE, 1, text);
-    w.pub.facts.set(`${CASE}#1`, { ok: true, doc: { case_id: CASE, edition: 1, doc_sha: docSha, text },
+    w.pub.facts.set(`${CASE}#1`, unstated({ ok: true, doc: { case_id: CASE, edition: 1, doc_sha: docSha, text },
       attribution: { reached: [], legacy: [], stated: [], current: [] }, signers: w.credentials.attestingKeys(),
-      memberBasis: { [GQ]: GROUNDED }, priorCase: null });
+      memberBasis: { [GQ]: GROUNDED }, priorCase: null }));
     const p = plane(w, as("iris"));
     const r = replied(await caseRatifyOp(p.request({ caseId: CASE, edition: 1, expectedSha: docSha, sig: await signCase(iris, CASE, 1, docSha) }),
-                                 p.stub, p.ctx));
+                                 unstated(p.stub), p.ctx));
     if (strip) {
       assert.deepEqual([r.status, r.body.reason], [409, "GATE_REFUSED"]);
       assert.ok(present(r.body.findings).some((x) => x.check === "C-2.8" && /requires published_strength_grounds/.test(x.detail)),
@@ -497,7 +500,7 @@ const FIND_A = "INQ-2026-0001-first", FIND_B = "INQ-2026-0002-second";
 async function twoFindingCase() {
   const s = await people();
   const { w, P, iris } = s;
-  for (const q of [FIND_A, FIND_B]) { w.promote(q, cleanInqMd(q)); w.bv.conc.set(w.key(P, q), OWN); }
+  for (const q of [FIND_A, FIND_B]) { w.promote(q, cleanInqMd(q)); w.bv.conc.set(w.key(P, q), unstated(OWN)); }
   const members = [{ id: FIND_A, pin: w.sha(FIND_A) }, { id: FIND_B, pin: w.sha(FIND_B), role: "supporting" }];
   /** @type {[string, Readonly<ConclusionRowSource> | null][]} */
   const rows = members.map((m) => [m.id, w.r.caseConclusionFor(P, m.id, V("iris"), "open")]);
