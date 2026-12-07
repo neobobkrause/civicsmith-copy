@@ -5,19 +5,29 @@ import { seeded, world, V, MACHINE, BYLAW, REASON } from "./fixture.mjs";
 import { STANDARDS_CHECKS, STANDARD_KINDS, STANDARDS_TABLES } from "../../../src/standards/index.mjs";
 import { get as profileOf } from "../../../../jurisdictions/index.mjs";
 /** @import { FixtureRow } from "./fixture.mjs" */
+/** @import { Standards } from "../../../src/standards/index.mjs" */
 
 const TABLES = ["standards", "standard_texts", "standard_proposals", "standard_adoptions", "standard_forces",
                 "standard_force_withdrawals", "standard_force_proposals", "standard_overrides", "standard_releases",
                 "standard_body_adoptions", "standard_impositions", "standard_benchmarks", "standard_in_force_through",
                 "standard_in_force_through_withdrawals"];
 
+/** The instance the world built: `seeded()` always builds it. @param {{s: Standards | null}} w @returns {Standards} */
+const built = (w) => w.s ?? assert.fail("seeded() builds the instance");
+/** A standard as carol reads it, where it is answered: a refusal fails the test here. @param {Standards} s @param {string} id */
+const readAsCarol = (s, id) => {
+  const r = s.standardRead({ id, viewer: V("carol") });
+  if (!r.ok) return assert.fail(`standardRead answers ${id}: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+};
+
 test("R11 nothing a machine writes is a standard: R1 and R10 by a member are its only writers; a raw promotion of a standard, by a member or a machine, and any revision of one are refused STANDARD_WRITTEN_ELSEWHERE; a replay is admitted", () => {
   const w = seeded();
   const text = w.passage().contentId;
-  assert.equal(w.s.standardDeclare({ cite: BYLAW, kind: "ordinance", issuer: "S", reason: REASON, text, author: MACHINE }).reason, "MACHINE_CANNOT_DECLARE_STANDARD");
-  const p = w.s.standardPropose({ cite: BYLAW, why: "w", proposer: MACHINE });
+  assert.equal(built(w).standardDeclare({ cite: BYLAW, kind: "ordinance", issuer: "S", reason: REASON, text, author: MACHINE }).reason, "MACHINE_CANNOT_DECLARE_STANDARD");
+  const p = built(w).standardPropose({ cite: BYLAW, why: "w", proposer: MACHINE });
   assert.equal(p.ok, true, "a machine proposes");
-  assert.equal(w.s.standardAdopt({ proposal: p.proposal.id, reason: REASON, author: MACHINE }).reason, "MACHINE_CANNOT_DECLARE_STANDARD");
+  assert.equal(built(w).standardAdopt({ proposal: p.proposal.id, reason: REASON, author: MACHINE }).reason, "MACHINE_CANNOT_DECLARE_STANDARD");
   assert.equal(w.count("standards"), 0);
   const r = w.declare();
   const file = w.record.readFile(r.id, "bundle.md");
@@ -51,27 +61,32 @@ test("R12 no service accepts or answers a judgment of a standard's merit: a fiel
   const text = w.passage().contentId;
   const good = { cite: BYLAW, kind: "ordinance", issuer: "S", reason: REASON, text, author: V("bob") };
   for (const extra of [{ merit: "strong" }, { desirable: true }, { rating: 3 }, { weight: 1 }]) {
-    const r = w.s.standardDeclare({ ...good, ...extra });
+    const r = built(w).standardDeclare({ ...good, ...extra });
     assert.equal(r.reason, "STANDARD_FIELD_UNKNOWN", Object.keys(extra)[0]);
     assert.deepEqual(r.rejected, Object.keys(extra));
     assert.equal(r.check, STANDARDS_CHECKS.STANDARD_FIELD_UNKNOWN.check);
   }
-  const p = w.s.standardPropose({ cite: BYLAW, why: "w", proposer: V("carol") }).proposal;
-  assert.equal(w.s.standardAdopt({ proposal: p.id, author: V("bob"), reason: REASON, merit: "high" }).reason, "STANDARD_FIELD_UNKNOWN");
+  const proposed = built(w).standardPropose({ cite: BYLAW, why: "w", proposer: V("carol") });
+  if (!proposed.ok) return assert.fail(`standardPropose answers: ${JSON.stringify(proposed).slice(0, 300)}`);
+  const p = proposed.proposal;
+  assert.equal(built(w).standardAdopt({ proposal: p.id, author: V("bob"), reason: REASON, merit: "high" }).reason, "STANDARD_FIELD_UNKNOWN");
   assert.deepEqual(STANDARD_KINDS, ["statute", "regulation", "ordinance", "court", "policy", "commitment", "standard"]);
-  const r = w.s.standardDeclare(good);
+  const r = built(w).standardDeclare(good);
   const keys = new Set(["ok", "id", "cite", "kind", "issuer", "reason", "text", "period", "source", "declared_by", "declared_at",
                         "supersedes", "superseded_by", "proposal", "bundleSha", "texts", "says", "instrument", "portion",
                         "requires", "copy", "current_through", "period_basis", "requires_quoted", "family", "owner", "held",
                         "version_basis", "overrides", "force_source", "designation", "edition", "designation_read", "edition_read", "access", "target", "question",
                         "sight", "in_force_through", "bindings"]);
-  for (const answer of [r, w.s.standardRead({ id: r.id, viewer: V("carol") }), w.s.standardsIn({ viewer: V("carol") }).items[0]])
+  const read = built(w).standardRead({ id: r.id, viewer: V("carol") });
+  const page = built(w).standardsIn({ viewer: V("carol") });
+  if (!page.ok) return assert.fail(`standardsIn answers: ${JSON.stringify(page).slice(0, 300)}`);
+  for (const answer of [r, read, page.items[0] ?? assert.fail("the standard is listed")])
     for (const k of Object.keys(answer)) assert.ok(keys.has(k), `an answer carries only what the record holds: ${k}`);
   const words = /\b(merit|desirab|good law|bad law|unjust|fair|rating|score)\w*/i;
-  const outward = [...Object.values(STANDARDS_CHECKS).map((c) => c.translation), w.s.standardRead({ id: r.id, viewer: V("carol") }).says.note];
+  const outward = [...Object.values(STANDARDS_CHECKS).map((c) => c.translation), readAsCarol(built(w), r.id).says.note];
   /* the only mentions are the two that say the record holds none */
   const denials = /never whether it is a good one|never a view of its merit/g;
-  for (const t of outward) assert.ok(!words.test(t.replace(denials, "")), t);
+  for (const t of outward) assert.ok(!words.test((t ?? assert.fail("every outward text is written")).replace(denials, "")), t);
 });
 
 test("R13 a fact the profile does not supply is undetermined, never a default; no place is named in this module's behaviour or outward text; the tests run against the test profile", () => {
@@ -87,9 +102,15 @@ test("R13 a fact the profile does not supply is undetermined, never a default; n
   if (!oakland) return assert.fail("the oakland-alameda profile is held");
   const places = oakland.covers.flatMap((c) => c.split(/[ ,]+/)).filter((x) => x.length > 3);
   const u = t.declare({ cite: "Unmatched § 9" });
+  const noteOfM = readAsCarol(built(t), m.id).says.note;
+  const inForce = built(t).inForce(m.id, "2021-01-01");
+  if (!inForce.ok) return assert.fail(`inForce answers: ${JSON.stringify(inForce).slice(0, 300)}`);
+  const inForceWhy = inForce.why;
+  const proposed = built(t).standardPropose({ cite: BYLAW, why: "w", proposer: V("carol") });
+  if (!proposed.ok) return assert.fail(`standardPropose answers: ${JSON.stringify(proposed).slice(0, 300)}`);
+  const proposedSays = proposed.says;
   const texts = [...Object.values(STANDARDS_CHECKS).map((c) => c.translation), u.source.why,
-                 t.s.standardRead({ id: m.id, viewer: V("carol") }).says.note, t.s.inForce(m.id, "2021-01-01").why,
-                 t.s.standardPropose({ cite: BYLAW, why: "w", proposer: V("carol") }).says];
+                 noteOfM, inForceWhy, proposedSays];
   for (const s of texts) for (const place of [...places, "Oakland", "Alameda"]) assert.ok(!s.includes(place), `${place} in: ${s}`);
 });
 
@@ -102,11 +123,11 @@ test("R14 declarations, supersessions, proposals and adoptions are append-only, 
   const acts = [
     () => w.declare({ text }),
     () => w.declare({ text, supersedes: firstOf("SELECT standard_id FROM standards").standard_id }),
-    () => w.s.standardPropose({ cite: BYLAW, why: "w", proposer: MACHINE }),
-    () => w.s.standardAdopt({ proposal: firstOf("SELECT proposal_id FROM standard_proposals").proposal_id, author: V("bob"),
+    () => built(w).standardPropose({ cite: BYLAW, why: "w", proposer: MACHINE }),
+    () => built(w).standardAdopt({ proposal: firstOf("SELECT proposal_id FROM standard_proposals").proposal_id, author: V("bob"),
                               kind: "ordinance", issuer: "S", reason: REASON, text }),
-    () => w.s.standardRead({ id: firstOf("SELECT standard_id FROM standards").standard_id, viewer: V("carol") }),
-    () => w.s.standardsIn({ viewer: V("carol"), at: "2021-01-01" }),
+    () => built(w).standardRead({ id: firstOf("SELECT standard_id FROM standards").standard_id, viewer: V("carol") }),
+    () => built(w).standardsIn({ viewer: V("carol"), at: "2021-01-01" }),
   ];
   let prev = mine();
   for (const act of acts) {
@@ -176,7 +197,9 @@ test("R16 constructing the instance creates every table it declares to purge, so
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   assert.equal(s.standardRead({ id: r.id, viewer: V("carol") }).ok, true);
   assert.equal(s.inForce(r.id, "2021-01-01").ok, true);
-  assert.equal(s.standardsIn({ viewer: V("carol") }).count, 1);
+  const page = s.standardsIn({ viewer: V("carol") });
+  if (!page.ok) return assert.fail(`standardsIn answers: ${JSON.stringify(page).slice(0, 300)}`);
+  assert.equal(page.count, 1);
   const p = s.standardPropose({ cite: BYLAW, why: "w", proposer: MACHINE });
   assert.equal(p.ok, true);
   assert.equal(s.standardAdopt({ proposal: p.proposal.id, author: V("bob"), kind: "ordinance", issuer: "S", reason: REASON, text }).ok, true);

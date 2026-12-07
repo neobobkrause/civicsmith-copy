@@ -4,14 +4,17 @@ import assert from "node:assert/strict";
 import { seeded, world, V, MACHINE, BYLAW, UNKNOWN_CITE, TEST_PROFILE, REASON, profile, src } from "./fixture.mjs";
 import { STANDARDS_CHECKS, STANDARD_KINDS } from "../../../src/standards/index.mjs";
 /** @import { StandardSource } from "../../../../jurisdictions/types.mjs" */
+/** @import { Standards } from "../../../src/standards/index.mjs" */
 
 /** An answer's refusal code, or "ok" where it is no refusal. @param {object | null | undefined} r @returns {unknown} */
 const codeOf = (r) => (r && "ok" in r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
+/** The instance the world built: `seeded()` always builds it. @param {{s: Standards | null}} w @returns {Standards} */
+const built = (w) => w.s ?? assert.fail("seeded() builds the instance");
 
 test("R1 refusals in order, each with a negative control: MACHINE_CANNOT_DECLARE_STANDARD (R1's MACHINE_CANNOT_DECLARE), STANDARD_NO_CITE, STANDARD_KIND_UNKNOWN, STANDARD_NO_ISSUER, STANDARD_NO_REASON, STANDARD_NO_TEXT, STANDARD_TEXT_UNRESOLVED, STANDARD_PERIOD_INVALID, STANDARD_SUPERSEDES_UNKNOWN; each carries its row, and nothing is written", () => {
   const w = seeded();
   const p = w.passage().contentId;
-  /** @type {{[field: string]: unknown}} */
+  /** @type {{cite: string, kind: string, issuer: string, reason: string, text: string[], period: {from: string, to: null}, author: string, viewer: string, supersedes?: undefined}} */
   const good = { cite: BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", reason: REASON, text: [p],
                  period: { from: "2020-01-01", to: null }, author: V("bob"), viewer: V("bob") };
   /* every condition broken at once: the first in R1's order answers, then each fixed in turn reveals the next */
@@ -26,7 +29,7 @@ test("R1 refusals in order, each with a negative control: MACHINE_CANNOT_DECLARE
   /** @type {{[field: string]: unknown}} */
   const call = { ...bad };
   for (const [field, code] of order) {
-    const r = w.s.standardDeclare(call);
+    const r = built(w).standardDeclare(call);
     assert.equal(codeOf(r), code, `${field}: expected ${code}`);
     assert.equal(r.check, STANDARDS_CHECKS[code].check);
     assert.equal(r.translation, STANDARDS_CHECKS[code].translation);
@@ -37,19 +40,19 @@ test("R1 refusals in order, each with a negative control: MACHINE_CANNOT_DECLARE
   }
   assert.deepEqual(w.snapshot(), before, "a refused declaration writes nothing");
   delete call.supersedes;
-  assert.equal(w.s.standardDeclare(call).ok, true, "the negative control: every field good, it is recorded");
+  assert.equal(built(w).standardDeclare(call).ok, true, "the negative control: every field good, it is recorded");
   /* each condition's edges */
-  assert.equal(codeOf(w.s.standardDeclare({ ...good, author: "" })), "MACHINE_CANNOT_DECLARE_STANDARD", "an empty author");
-  assert.equal(codeOf(w.s.standardDeclare({ ...good, author: "class:daemon" })), "MACHINE_CANNOT_DECLARE_STANDARD");
-  assert.equal(codeOf(w.s.standardDeclare({ ...good, cite: "x".repeat(201) })), "STANDARD_NO_CITE", "over 200 characters");
-  assert.equal(w.s.standardDeclare({ ...good, cite: "x".repeat(200) }).ok, true, "200 characters is admitted");
-  for (const kind of STANDARD_KINDS) assert.equal(w.s.standardDeclare({ ...good, kind }).ok, true, kind);
-  assert.equal(codeOf(w.s.standardDeclare({ ...good, text: "not-held" })), "STANDARD_TEXT_UNRESOLVED");
-  assert.equal(w.s.standardDeclare({ ...good, text: "not-held" }).content_id, "not-held", "names the id");
+  assert.equal(codeOf(built(w).standardDeclare({ ...good, author: "" })), "MACHINE_CANNOT_DECLARE_STANDARD", "an empty author");
+  assert.equal(codeOf(built(w).standardDeclare({ ...good, author: "class:daemon" })), "MACHINE_CANNOT_DECLARE_STANDARD");
+  assert.equal(codeOf(built(w).standardDeclare({ ...good, cite: "x".repeat(201) })), "STANDARD_NO_CITE", "over 200 characters");
+  assert.equal(built(w).standardDeclare({ ...good, cite: "x".repeat(200) }).ok, true, "200 characters is admitted");
+  for (const kind of STANDARD_KINDS) assert.equal(built(w).standardDeclare({ ...good, kind }).ok, true, kind);
+  assert.equal(codeOf(built(w).standardDeclare({ ...good, text: "not-held" })), "STANDARD_TEXT_UNRESOLVED");
+  assert.equal(built(w).standardDeclare({ ...good, text: "not-held" }).content_id, "not-held", "names the id");
   for (const period of [{ from: "2020-02-30" }, { from: "2021-01-01", to: "2020-12-31" }, { to: "2020/01/01" }, "2020", { since: "2020-01-01" }])
-    assert.equal(codeOf(w.s.standardDeclare({ ...good, period })), "STANDARD_PERIOD_INVALID", JSON.stringify(period));
+    assert.equal(codeOf(built(w).standardDeclare({ ...good, period })), "STANDARD_PERIOD_INVALID", JSON.stringify(period));
   for (const period of [undefined, null, {}, { from: null, to: null }, { from: "2020-01-01", to: "2020-01-01" }])
-    assert.equal(w.s.standardDeclare({ ...good, period }).ok, true, JSON.stringify(period));
+    assert.equal(built(w).standardDeclare({ ...good, period }).ok, true, JSON.stringify(period));
 });
 
 test("R2 a standard's text is one or more content ids of captured passages, kept in order; none is refused and no standard is held without a capture of its text", () => {
@@ -147,16 +150,20 @@ test("R4 the answer and every later read carry who declared it and when, by this
   const r = w.declare();
   assert.deepEqual([r.declared_by, r.declared_at], [V("bob"), "2026-10-02T09:30:15Z"]);
   w.clock.now = "2026-10-05T00:00:00.000Z";
-  const read = w.s.standardRead({ id: r.id, viewer: V("carol") });
+  const read = built(w).standardRead({ id: r.id, viewer: V("carol") });
+  if (!read.ok) return assert.fail(`standardRead answers: ${JSON.stringify(read).slice(0, 300)}`);
   assert.deepEqual([read.declared_by, read.declared_at], [V("bob"), "2026-10-02T09:30:15Z"]);
-  const listed = w.s.standardsIn({ viewer: V("carol") }).items[0];
+  const page = built(w).standardsIn({ viewer: V("carol") });
+  if (!page.ok) return assert.fail(`standardsIn answers: ${JSON.stringify(page).slice(0, 300)}`);
+  const listed = page.items[0];
+  if (!listed) return assert.fail("the standard is listed");
   assert.deepEqual([listed.declared_by, listed.declared_at], [V("bob"), "2026-10-02T09:30:15Z"]);
   /* a correction is a new standard; the first is unchanged */
-  const before = w.s.standardRead({ id: r.id, viewer: V("carol") });
+  const before = built(w).standardRead({ id: r.id, viewer: V("carol") });
   const fix = w.declare({ cite: "PEBL § 12(a)", supersedes: r.id, author: V("carol"), viewer: V("carol") });
   assert.equal(fix.ok, true);
   assert.notEqual(fix.id, r.id);
-  const after = w.s.standardRead({ id: r.id, viewer: V("carol") });
+  const after = built(w).standardRead({ id: r.id, viewer: V("carol") });
   assert.deepEqual({ ...after, superseded_by: null, texts: null }, { ...before, superseded_by: null, texts: null });
   /* no service edits a standard (R11 refuses the raw revision) */
   const head = w.record.head(r.id);
@@ -173,10 +180,11 @@ test("R6 supersedes names an earlier standard: the earlier stays readable and bo
   const old = w.declare();
   const next = w.declare({ supersedes: old.id });
   assert.equal(next.supersedes, old.id);
-  const oldRead = w.s.standardRead({ id: old.id, viewer: V("carol") });
+  const oldRead = built(w).standardRead({ id: old.id, viewer: V("carol") });
   assert.equal(oldRead.ok, true, "the earlier stays readable");
   assert.deepEqual([oldRead.supersedes, oldRead.superseded_by], [null, next.id]);
-  const nextRead = w.s.standardRead({ id: next.id, viewer: V("carol") });
+  const nextRead = built(w).standardRead({ id: next.id, viewer: V("carol") });
+  if (!nextRead.ok) return assert.fail(`standardRead answers: ${JSON.stringify(nextRead).slice(0, 300)}`);
   assert.deepEqual([nextRead.supersedes, nextRead.superseded_by], [old.id, null]);
   const text = w.passage().contentId;
   const before = w.snapshot();
@@ -188,7 +196,9 @@ test("R6 supersedes names an earlier standard: the earlier stays readable and bo
   /* the later one may be superseded in turn */
   const third = w.declare({ supersedes: next.id });
   assert.equal(third.ok, true);
-  assert.equal(w.s.standardRead({ id: next.id, viewer: V("carol") }).superseded_by, third.id);
+  const nextAgain = built(w).standardRead({ id: next.id, viewer: V("carol") });
+  if (!nextAgain.ok) return assert.fail(`standardRead answers: ${JSON.stringify(nextAgain).slice(0, 300)}`);
+  assert.equal(nextAgain.superseded_by, third.id);
   assert.equal(w.declare({ supersedes: "" }).supersedes, null, "an empty supersedes names none");
 });
 
