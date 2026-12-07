@@ -87,6 +87,16 @@ const parse = (s) => { try { return typeof s === "string" ? JSON.parse(s) : s ??
 const day = (iso) => (typeof iso === "string" && iso.length >= 10 ? iso.slice(0, 10) : null);
 /** @param {unknown} x @returns {x is List} */
 function isList(x) { return Array.isArray(x); }
+/** An object read field by field; a field it does not hold reads as undefined. @typedef {{readonly [field: string]: unknown}} Fields */
+/** @param {unknown} x @returns {x is Fields} */
+function isFields(x) { return typeof x === "object" && x !== null; }
+/* A member of a value as the language reads it: undefined where the value holds none, and reading one of null or
+   undefined throws, as the language does. */
+/** @param {unknown} v @param {string} name @returns {unknown} */
+function member(v, name) {
+  if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v} (reading '${name}')`);
+  return isFields(v) ? v[name] : undefined;
+}
 /* A properties object with only the values held: every list empty or of nulls is left out. */
 /** @template V @param {Record<string, V>} o @returns {Props} */
 function props(o) {
@@ -273,9 +283,9 @@ function eventCitation(e) {
   return (e.attestations || []).map((a) => (a.capture_sha ? held({ capture_sha: a.capture_sha, extent: parse(a.extent) ?? a.extent ?? null })
                                                          : { testimony: word("events.text.member_testimony") }));
 }
-/** @param {{readonly citation: string, readonly basis: {readonly form?: unknown, readonly captureSha?: unknown, readonly capture_sha?: unknown, readonly extent?: unknown}}} l @returns {unknown} */
-const lineCitation = (l) => held({ citation: l.citation, capture_sha: l.basis && (l.basis.captureSha || l.basis.capture_sha),
-                                   extent: l.basis && l.basis.extent });
+/** @param {{readonly citation: string, readonly basis: unknown}} l @returns {unknown} */
+const lineCitation = (l) => held({ citation: l.citation, capture_sha: l.basis && (member(l.basis, "captureSha") || member(l.basis, "capture_sha")),
+                                   extent: l.basis && member(l.basis, "extent") });
 /** @param {{readonly citation: string, readonly source: {readonly capture_sha?: unknown, readonly extent?: unknown, readonly fact?: unknown}}} f @returns {unknown} */
 const factCitation = (f) => held({ citation: f.citation, capture_sha: f.source && f.source.capture_sha, extent: f.source && f.source.extent,
                                    source_fact: f.source && f.source.fact });
@@ -315,7 +325,7 @@ function ftmEvent(src) {
     const role = (r) => parts.filter((p) => p.role === r).map((p) => p.entity_id);
     const when = e.when && typeof e.when === "object" ? e.when : null;
     const one = when && when.precision === "day" && when.value ? when.value : null;
-    ids.push(...parts.map((p) => p.entity_id), ...(e.concerns || []).map((/** @type {any} */ c) => c.id || c.end_id || c));
+    ids.push(...parts.map((p) => p.entity_id), ...(e.concerns || []).map((/** @type {unknown} */ c) => member(c, "id") || member(c, "end_id") || c));
     items.push({ id: e.event_id, schema: "Event", record_id: e.event_id, citation: eventCitation(e),
       properties: props({ summary: `${e.kind} (${e.status})`, date: one, startDate: one ? null : when && when.start,
         endDate: one ? null : when && when.end, location: e.where, organizer: role("organizer"),
@@ -395,7 +405,7 @@ function ocel2(src) {
   for (const e of src.events()) {
     const when = e.when && typeof e.when === "object" ? e.when : null;
     const rel = [...(e.participants || []).filter((p) => !p.superseded).map((p) => ({ objectId: p.entity_id, qualifier: p.role })),
-                 ...(e.concerns || []).map((/** @type {any} */ c) => ({ objectId: c.id || c.end_id || c, qualifier: "concerns" }))]
+                 ...(e.concerns || []).map((/** @type {unknown} */ c) => ({ objectId: member(c, "id") || member(c, "end_id") || c, qualifier: "concerns" }))]
       .filter((r) => typeof r.objectId === "string");
     rel.forEach((r) => objectIds.add(r.objectId));
     types.set(e.kind, true);
@@ -469,7 +479,7 @@ function ocds(src, at) {
     return e ? { id: e.entity_id, name: e.label, roles: [role] } : null;
   };
   const releases = src.facts().map((f) => {
-    const contract = (f.concerns || []).map((/** @type {any} */ c) => (typeof c === "string" ? c : c.id || c.concerns)).map((id) => src.entity(id))
+    const contract = (f.concerns || []).map((/** @type {unknown} */ c) => (typeof c === "string" ? c : member(c, "id") || member(c, "concerns"))).map((id) => src.entity(id))
       .find((e) => e && e.kind === "contract");
     const payer = party(f.from, "payer"), payee = party(f.to, "payee");
     const value = { amount: Number(signed(f)), currency: f.currency };
@@ -551,9 +561,10 @@ function measured(body, format) {
 /** How many items a rendering holds (for its log row). `body` is the one `render` answered for `format`.
  *  @param {string} format @param {Body} body @returns {number} */
 export function itemsOf(format, body) {
-  if (format === "ocel2") { const b = /** @type {Ocel2Body} */ (body); return b.events.length + b.objects.length; }
-  if (format === "popolo") { const b = /** @type {PopoloBody} */ (body); return b.persons.length + b.organizations.length + b.posts.length + b.memberships.length; }
-  if (format === "ocds") return /** @type {OcdsBody} */ (body).releases.length;
-  if (format === "fdp") return /** @type {FdpBody} */ (body).resources[0].data.length;
-  return /** @type {FtmBody} */ (body).entities.length;
+  /* each body holds the lists of its own standard, the one `render` made for `format` */
+  if (format === "ocel2" && "objects" in body) return body.events.length + body.objects.length;
+  if (format === "popolo" && "persons" in body) return body.persons.length + body.organizations.length + body.posts.length + body.memberships.length;
+  if (format === "ocds" && "releases" in body) return body.releases.length;
+  if (format === "fdp" && "resources" in body) return body.resources[0].data.length;
+  return "entities" in body ? body.entities.length : 0;
 }
