@@ -19,8 +19,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, inquiryMd, V } from "./fixture.mjs";
 import { checkInquiryEntry, deriveInquiryTitle, inquiryQuestionOf, INQUIRY_TABLES } from "../../../src/inquiry/index.mjs";
-import { word } from "../../../src/setup-words/index.mjs";
-/** @import { Inquiry } from "../../../src/inquiry/index.mjs" */
+import { word, localize } from "../../../src/setup-words/index.mjs";
+/** @import { Inquiry, ActRefusal } from "../../../src/inquiry/index.mjs" */
 /** @import { FrontValue, FrontMap, FrontList } from "../../../src/record-grammar/frontmatter.mjs" */
 
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
@@ -32,6 +32,14 @@ const map = (v) => {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return assert.fail(`not a map: ${JSON.stringify(v)}`);
   return v;
 };
+/** An act's answer the test requires to be accepted: its accepted arm, or the test fails here.
+ *  @template {{ok: true}} T @param {T | ActRefusal} r @returns {T} */
+const accepted = (r) => { if (!r.ok) assert.fail(`refused: ${JSON.stringify(r).slice(0, 300)}`); return r; };
+/** An act's answer the test requires to be refused: its refusal, or the test fails here.
+ *  @template {{ok: true}} T @param {T | ActRefusal} r @returns {ActRefusal} */
+const refused = (r) => { if (r.ok) assert.fail(`expected a refusal: ${JSON.stringify(r).slice(0, 300)}`); return r; };
+/** A value the test reads as text: a string, or the test fails here. @param {unknown} v @returns {string} */
+const str = (v) => { if (typeof v !== "string") assert.fail(`not a string: ${typeof v}`); return v; };
 /** What `onRaised`'s listener is told. @typedef {{target: string, cause: string, since: string}} RaisedNotice */
 /** A leg as the fixture's documents state it. @typedef {{target: string, role?: string, grade?: string, grade_axis?: string,
  *  grade_source?: string, ground?: string, author?: string, date?: string}} Leg */
@@ -96,7 +104,8 @@ test("R2 the entry requirements judge inquiry@1 and the legacy PROB/focus spelli
   assert.match(present(focusOpen[0]).message, /current_state 'open' is not legal for focus \(legal: surfaced, elevated, deferred, dismissed\)/);
   const robot = await w.k.checkEntry(focusMd("PROB-2026-0711-legacy", { type: "problem", schema: "problem@1" })
     .replace("surfaced_by: agent", "surfaced_by: robot"));
-  assert.deepEqual(checks(robot), ["C-2.8"]); assert.match(present(robot[0]).message, /surfaced_by 'robot' is not one of: agent, human/);
+  assert.deepEqual(checks(robot), ["C-2.8"]); assert.equal(present(robot[0]).message, localize("inquiry-grammar.grammar.surfaced_by_surfaced_by_is_p",
+    "who surfaced this inquiry is '{surfaced_by}', which is not one of: agent, human", { surfaced_by: "robot" }));
   /* inquiry@1's headings under the focus spelling are judged by focus's heading set, not passed as an inquiry's */
   const crossed = await checkInquiryEntry(fullInquiryMd("FOCUS-2026-0713-crossed").replace("object_type: inquiry", "object_type: focus")
     .replace("schema: inquiry@1", "schema: focus@1"));
@@ -132,10 +141,10 @@ test("R1 R20 R21 R2 dispose moves inquiry@1 and a legacy surfaced problem alike:
   assert.deepEqual(w.raisedCalls.map((c) => [c.target, c.cause]), [[LEGACY, "deferred"]], "the deferral raises for it as for any inquiry");
   /* negative controls: deferred -> deferred is not an edge; a document that is not an inquiry is still refused */
   w.select("l-again", [LEGACY]);   /* the first selection moved with the act (retrieval R20) */
-  const again = w.k.dispose({ handle: "l-again", to: "deferred", reason: "later", viewer: "admin", owner: "o", author: V("alice") });
+  const again = refused(w.k.dispose({ handle: "l-again", to: "deferred", reason: "later", viewer: "admin", owner: "o", author: V("alice") }));
   assert.equal(again.reason, "ILLEGAL_TRANSITION"); assert.deepEqual(again.offenders.map((/** @type {{id: string}} */ o) => o.id), [LEGACY]);
   w.doc(A); w.select("x", [A]);
-  const ni = w.k.dispose({ handle: "x", to: "deferred", reason: "later", viewer: "admin", owner: "o", author: V("alice") });
+  const ni = refused(w.k.dispose({ handle: "x", to: "deferred", reason: "later", viewer: "admin", owner: "o", author: V("alice") }));
   assert.equal(ni.reason, "NOT_INQUIRIES"); assert.deepEqual(ni.offenders, [A]);
 });
 
@@ -145,10 +154,10 @@ test("R12 a legacy focus document's basis is projected as an inquiry's: its legs
   assert.equal(w.promote(F, focusMd(F, { refs: [A], legs: [A] })).ok, true);
   const b = w.k.basisFor(F);
   assert.equal(b.ok, true);
-  assert.deepEqual(b.legs.map((/** @type {{ord: number, target_id: string, target_type: string, role: string}} */ l) => [l.ord, l.target_id, l.target_type, l.role]), [[0, A, "information", "supports"]]);
-  assert.deepEqual(w.k.restingOn(A).dependents.map((/** @type {Dependent} */ d) => [d.bundle_id, d.ord, d.status]), [[F, 0, "confirmed"]]);
+  assert.deepEqual(present(b.legs).map((/** @type {{ord: number, target_id: string, target_type: string, role: string}} */ l) => [l.ord, l.target_id, l.target_type, l.role]), [[0, A, "information", "supports"]]);
+  assert.deepEqual(present(w.k.restingOn(A).dependents).map((/** @type {Dependent} */ d) => [d.bundle_id, d.ord, d.status]), [[F, 0, "confirmed"]]);
   /* negative control: the projection is re-derived from the legacy document's bytes, so a revision with no basis holds none */
-  const noBasis = w.text(F).replace("basis:\n  - target: INFO-2026-0001-a\n    role: supports\n", "");
+  const noBasis = present(w.text(F)).replace("basis:\n  - target: INFO-2026-0001-a\n    role: supports\n", "");
   assert.notEqual(noBasis, w.text(F));
   assert.equal(w.promote(F, noBasis).ok, true);
   assert.deepEqual(w.k.basisFor(F).legs, []);
@@ -190,7 +199,7 @@ test("R12 R49 a creation admitted as a migration replay records its capture and 
     { capture: CAP, promotion: "20260707T010000Z_rec17300", at: "string" }, "the answer names the capture and the Drive promotion");
   assert.equal(Object.hasOwn(x, "surfaced_in"), false, "and carries no run");
   assert.equal(w.count("inquiry_migration_replays"), 1, "one migration-replay row");
-  const m = w.k.migratedSurfacing(M);
+  const m = present(w.k.migratedSurfacing(M));
   assert.deepEqual([m.recorded, m.stated, m.run, m.lens, m.migrated.capture, m.migrated.promotion, m.migrated.at],
     [false, word("inquiry.stated.recorded_migrated_drive"), null, null, CAP, "20260707T010000Z_rec17300", x.migration_replay.at]);
   const p = await w.retrieval.projection({ bundleId: M, viewer: "admin" });
@@ -199,7 +208,7 @@ test("R12 R49 a creation admitted as a migration replay records its capture and 
   /* a replay whose promotion key is absent still records the capture, the key null */
   const K = "PROB-2026-9173-no-key";
   assert.equal(w.promote(K, inquiryMd(K), null, { replay: true, migrationReplay: { capture: "d".repeat(64) } }).migration_replay.promotion, null);
-  assert.equal(w.k.migratedSurfacing(K).migrated.promotion, null);
+  assert.equal(present(w.k.migratedSurfacing(K)).migrated.promotion, null);
   /* negative controls: none of these writes a row */
   const S = "INQ-2026-9173-surfaced";
   const s = w.promote(S, inquiryMd(S), null, { assistantPrincipal: "class:ai", migrationReplay: { capture: CAP, promotion: "P" } });
@@ -208,7 +217,7 @@ test("R12 R49 a creation admitted as a migration replay records its capture and 
   assert.equal(w.k.migratedSurfacing(S), null);
   const rev = w.promote(M, inquiryMd(M, { question: "Did it happen twice?" }), undefined, { migrationReplay: { capture: "e".repeat(64), promotion: "P2" } });
   assert.equal(rev.ok, true); assert.equal(Object.hasOwn(rev, "migration_replay"), false, "a revision records none");
-  assert.equal(w.k.migratedSurfacing(M).migrated.capture, CAP, "and the creation's row is not overwritten");
+  assert.equal(present(w.k.migratedSurfacing(M)).migrated.capture, CAP, "and the creation's row is not overwritten");
   const D = "INFO-2026-9173-doc";
   w.doc(D);
   const plain = "INQ-2026-9173-plain";
@@ -285,7 +294,7 @@ function listenLikeReevaluation(w) {
   const calls = [];
   const r = w.k.onRaised("reevaluation", (/** @type {RaisedNotice} */ { target, cause, since }) => {
     calls.push({ target, cause, since });
-    return w.k.restingOn(target).dependents.map((/** @type {Dependent} */ d) => ({ bundle_id: d.bundle_id, ord: d.ord, status: d.status }));
+    return present(w.k.restingOn(target).dependents).map((/** @type {Dependent} */ d) => ({ bundle_id: d.bundle_id, ord: d.ord, status: d.status }));
   });
   assert.equal(r.ok, true);
   return calls;
@@ -313,21 +322,21 @@ const disp = (w, ids, to, reason) => { w.select(`h-${ids.join()}-${to}`, ids);
 test("R20 R21 R42 dismissing a question a published case rests on is refused CITED, naming the leg; deferring it raises the obligation on that leg", () => {
   const { w, calls } = obligationWorld();
   const sha = present(w.record.head(MOVED)).bundleSha;
-  const dis = disp(w, [MOVED], "dismissed", "we are not pursuing this");
+  const dis = refused(disp(w, [MOVED], "dismissed", "we are not pursuing this"));
   assert.deepEqual([dis.ok, dis.reason], [false, "CITED"]);
   assert.deepEqual(dis.offenders.map((/** @type {{id: string, citedBy: Dependent[]}} */ o) => [o.id, o.citedBy.map((c) => [c.bundle_id, c.ord])]), [[MOVED, [[CASE, 2]]]],
     "the offender named down to the leg's ordinal");
-  assert.match(dis.detail, /sever the citation with a reason/); assert.match(dis.detail, /DEFER instead/);
+  assert.match(str(dis.detail), /sever the citation with a reason/); assert.match(str(dis.detail), /DEFER instead/);
   assert.equal(present(w.record.head(MOVED)).bundleSha, sha, "nothing moved"); assert.equal(present(w.fm(MOVED)).current_state, "open");
   assert.deepEqual(calls, NO_CALLS, "a refused act raises nothing");
   /* the reversible act raises it instead */
   w.clock.now = "2026-09-28T02:00:00Z";
-  const def = disp(w, [MOVED], "deferred", "waiting on the records request");
+  const def = accepted(disp(w, [MOVED], "deferred", "waiting on the records request"));
   assert.equal(def.ok, true); assert.equal(present(w.fm(MOVED)).current_state, "deferred");
   assert.deepEqual(calls.map((c) => [c.target, c.cause]), [[MOVED, "deferred"]]);
-  assert.equal(def.reevaluation.source, "deferred"); assert.equal(def.reevaluation.since, present(calls[0]).since);
-  assert.equal(typeof def.reevaluation.since, "string"); assert.ok(def.reevaluation.since.length > 0);
-  assert.deepEqual(def.reevaluation.raised, [{ bundle_id: CASE, ord: 2, status: "confirmed", target: MOVED }],
+  assert.equal(present(def.reevaluation).source, "deferred"); assert.equal(present(def.reevaluation).since, present(calls[0]).since);
+  assert.equal(typeof present(def.reevaluation).since, "string"); assert.ok(str(present(def.reevaluation).since).length > 0);
+  assert.deepEqual(present(def.reevaluation).raised, [{ bundle_id: CASE, ord: 2, status: "confirmed", target: MOVED }],
     "the act names what it put a second look on, each dependent with the member that raised it");
   assert.equal(Object.hasOwn(def, "reevaluation_absent"), false);
   /* the case's leg is not moved for anybody */
@@ -336,18 +345,18 @@ test("R20 R21 R42 dismissing a question a published case rests on is refused CIT
 
 test("R23 R20 a working dependent blocks division and dismissal alike, by name; deferring it raises the obligation on the working dependent", () => {
   const { w, calls } = obligationWorld();
-  const div = w.k.divide({ target: BLOCKED, reason: "This was two questions and mixing them held both down.", viewer: "admin", author: V("rosa"),
-    children: [{ id: KID_A, question: "Who held the delegation?", legs: [0] }, { id: KID_B, question: "Who signed the memo itself?", legs: [0] }] });
+  const div = refused(w.k.divide({ target: BLOCKED, reason: "This was two questions and mixing them held both down.", viewer: "admin", author: V("rosa"),
+    children: [{ id: KID_A, question: "Who held the delegation?", legs: [0] }, { id: KID_B, question: "Who signed the memo itself?", legs: [0] }] }));
   assert.deepEqual([div.ok, div.reason], [false, "CITED"]);
   assert.deepEqual(div.offenders.map((/** @type {{bundle_id: string, ord: number, state: string}} */ o) => [o.bundle_id, o.ord, o.state]), [[WORKING, 1, "open"]], "the leg's ordinal and its state");
-  assert.match(div.detail, /sever the citation with a reason/);
+  assert.match(str(div.detail), /sever the citation with a reason/);
   assert.deepEqual([w.record.head(KID_A), w.record.head(KID_B), present(w.fm(BLOCKED)).current_state], [null, null, "open"], "nothing was written");
-  const dis = disp(w, [BLOCKED], "dismissed", "not our fight");
+  const dis = refused(disp(w, [BLOCKED], "dismissed", "not our fight"));
   assert.deepEqual([dis.ok, dis.reason, dis.offenders[0].citedBy.map((/** @type {Dependent} */ c) => c.bundle_id)], [false, "CITED", [WORKING]], "by the same predicate");
   assert.deepEqual(calls, NO_CALLS);
-  const def = disp(w, [BLOCKED], "deferred", "waiting on the delegation file");
+  const def = accepted(disp(w, [BLOCKED], "deferred", "waiting on the delegation file"));
   assert.equal(def.ok, true);
-  assert.deepEqual(def.reevaluation.raised.map((/** @type {Dependent} */ x) => x.bundle_id), [WORKING]);
+  assert.deepEqual(present(def.reevaluation).raised.map((/** @type {Dependent} */ x) => x.bundle_id), [WORKING]);
   assert.deepEqual(calls.map((c) => [c.target, c.cause]), [[BLOCKED, "deferred"]]);
 });
 
@@ -356,10 +365,10 @@ test("R23 R25 R42 a question whose only dependent is a published case divides, a
   assert.deepEqual(w.k.restsOnLive(MOVED).frozen.map((/** @type {Dependent} */ l) => [l.bundle_id, l.ord]), [[CASE, 2]]);
   assert.deepEqual(w.k.restsOnLive(MOVED).confirmed, [], "a published dependent is frozen, not working");
   w.clock.now = "2026-09-28T03:00:00Z";
-  const div = w.k.divide({ target: MOVED, reason: "This was two questions: whether it was authorised, and who signed it.",
+  const div = accepted(w.k.divide({ target: MOVED, reason: "This was two questions: whether it was authorised, and who signed it.",
     viewer: "admin", author: V("rosa"),
     children: [{ id: KID_A, question: "Was the FY2024 transfer authorised by anyone?", legs: [0] },
-               { id: KID_B, question: "Did anyone with delegated authority sign it?", legs: [0] }] });
+               { id: KID_B, question: "Did anyone with delegated authority sign it?", legs: [0] }] }));
   assert.equal(div.ok, true, JSON.stringify(div).slice(0, 400));
   assert.equal(present(w.fm(MOVED)).current_state, "divided");
   assert.deepEqual(calls.map((c) => [c.target, c.cause, c.since]), [[MOVED, "supersession", div.at]]);
@@ -369,9 +378,9 @@ test("R23 R25 R42 a question whose only dependent is a published case divides, a
   /* negative control: with no module registered, the division answers without the field and says so */
   const w2 = world(); w2.doc(X);
   w2.inquiry(MOVED, { legs: [{ target: X }] });
-  const d2 = w2.k.divide({ target: MOVED, reason: "two", viewer: "admin", author: V("rosa"),
-    children: [{ id: KID_A, question: "A?", legs: [0] }, { id: KID_B, question: "B?", legs: [0] }] });
-  assert.equal(d2.ok, true); assert.equal(d2.reevaluation, undefined); assert.match(d2.reevaluation_absent, /no module/);
+  const d2 = accepted(w2.k.divide({ target: MOVED, reason: "two", viewer: "admin", author: V("rosa"),
+    children: [{ id: KID_A, question: "A?", legs: [0] }, { id: KID_B, question: "B?", legs: [0] }] }));
+  assert.equal(d2.ok, true); assert.equal(d2.reevaluation, undefined); assert.match(str(d2.reevaluation_absent), /no module/);
 });
 
 test("R42 a severed dependent still receives the obligation, marked severed; only the exact recorded withdrawal narrows", () => {
@@ -382,10 +391,10 @@ test("R42 a severed dependent still receives the obligation, marked severed; onl
   w.inquiry(SEV, { legs: [{ target: T }], refs: [{ target: T, rel: "cites", status: "severed" }] });
   w.inquiry(ODD, { legs: [{ target: T }], refs: [{ target: T, rel: "cites", status: "Severed" }] });
   const calls = listenLikeReevaluation(w);
-  const def = disp(w, [T], "deferred", "later");
+  const def = accepted(disp(w, [T], "deferred", "later"));
   assert.equal(def.ok, true);
   assert.deepEqual(calls.map((c) => c.target), [T]);
-  assert.deepEqual(def.reevaluation.raised.map((/** @type {Dependent} */ x) => [x.bundle_id, x.ord, x.status]),
+  assert.deepEqual(present(def.reevaluation).raised.map((/** @type {Dependent} */ x) => [x.bundle_id, x.ord, x.status]),
     [[DEP, 0, "confirmed"], [ODD, 0, "confirmed"], [SEV, 0, "severed"]],
     "severance discharges support, never connection: the severed leg is named, not filtered out; `Severed` is not the recorded word");
 });
