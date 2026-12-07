@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { world, inquiryMd, V, MACHINE } from "./fixture.mjs";
 import { REEVALUATION_ACT_CHECKS, CAUSE_SOURCES } from "../../../src/reevaluation/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
-/** @import { World, WorldOptions, InquiryOptions } from "./fixture.mjs" */
+/** @import { World, WorldOptions, InquiryOptions, EarnedOverride } from "./fixture.mjs" */
 /** @import { ReevaluationsAnswer, FindingChange, Obligation, ActRefusal, RecordAnswer } from "../../../src/reevaluation/index.mjs" */
 /** @import { StrengthAnswer } from "../../../src/strength/index.mjs" */
 
@@ -251,10 +251,17 @@ test("R4: reeval from the first cause; the dependent's stored triple beside it, 
   assert.deepEqual(present(owed(w2.r.reevaluations({ viewer: ADMIN })).obligations[0]).stored, { flag: null, since: null, source: null });
 });
 
+/** Every target earns at most C (a replay's capture). @type {EarnedOverride} */
+const earnsC = (subject, targets) => {
+  /** @type {{[target: string]: {mode: string, grade: string, why: string}}} */
+  const capture = {};
+  for (const t of targets) capture[t] = { mode: "ceiling", grade: "C", why: "a replay earns C" };
+  return { earned: { capture } };
+};
+
 test("R5: a capture letter on a leg whose target is not an inquiry is bounded by what the target earns; both fields always present", () => {
   const w = base({
-    earnedOverride: (subject, targets) => ({ earned: { capture: Object.fromEntries(targets.map((t) =>
-      [t, { mode: "ceiling", grade: "C", why: "a replay earns C" }])) } }),
+    earnedOverride: earnsC,
     dep: { legs: [{ target: T }, { target: DOC, grade: "B", grade_axis: "capture", grade_source: "capture" }] },
   });
   w.doc("INFO-2026-0002-moved");
@@ -265,8 +272,7 @@ test("R5: a capture letter on a leg whose target is not an inquiry is bounded by
     "role", "status", "target_edition"].sort());
   assert.deepEqual([leg.grade, leg.grade_authored, leg.grade_why], [null, null, null], "an ungraded leg: nothing invented");
   /* the capture leg on the document, when the document is the moved target */
-  const w3 = world({ earnedOverride: (s, targets) => ({ earned: { capture: Object.fromEntries(targets.map((t) =>
-    [t, { mode: "ceiling", grade: "C", why: "a replay earns C" }])) } }) });
+  const w3 = world({ earnedOverride: earnsC });
   w3.doc(DOC, null, {});
   w3.inquiry(DEP, { legs: [{ target: DOC, grade: "B", grade_axis: "capture", grade_source: "capture" }] });
   w3.redoc(DOC, ["source_status: modified"]);
