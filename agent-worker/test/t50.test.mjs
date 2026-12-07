@@ -6,6 +6,7 @@
  *
  * Every arm that admits has its refusing counterpart beside it (K874). Nothing here reads the member's source text; the
  * one question about the bundle is asked of a fresh build of it (R109). */
+import { mock } from "node:test";
 import worker, { CheckRecord } from "../src/index.mjs";
 import { remoteBindings, REMOTE_VERSION } from "./remote.mjs";
 import { MEMBER } from "./account.mjs";
@@ -32,7 +33,7 @@ import { discoverMembers, buildMember } from "../../bio-plane/scripts/fleet-bund
  *  @property {SentAnswer} [answer] @property {LogEntry[]} [log] @property {string[]} [ids] @property {UsageEntry[]} [usage]
  *  @property {{runtime?: unknown}} [consume] @property {unknown} [name] */
 /** One request that reached the stub plane.
- *  @typedef {{op: string, query: {[name: string]: string}, body: PlaneBody | null, token: string | null, arrived: number, returned: number | null}} PlaneCall */
+ *  @typedef {{op: string, query: URLSearchParams, body: PlaneBody | null, token: string | null, arrived: number, returned: number | null}} PlaneCall */
 /** How the stub plane answers. @typedef {Object} PlaneCfg
  *  @property {number} [delay] @property {(i: number) => boolean} [keep] @property {number} [maxPasses] @property {unknown} [state]
  *  @property {string[]} [refuseIds] @property {boolean} [refuseReads] @property {(number | null)[]} [scopeSeq] @property {number} [seq]
@@ -115,6 +116,11 @@ const PACK = { id: "investigative-session", version: "pack@t50",
   disclosed: { ask: LAYER("closed book"), writing_help: LAYER("writing help") } };
 /** @param {number} ms @returns {Promise<void>} */
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/* When the stand-ins and the stream's reader saw a thing, as an order: each stamp is one more than the last, so a stamp
+ * taken later is greater. No clock is read; R113 asserts only which came first. */
+let stamps = 0;
+/** @returns {number} */
+const stamp = () => (stamps += 1);
 /** @param {unknown} c */
 const textOf = (c) => (typeof c === "string" ? c : JSON.stringify(c));
 
@@ -135,14 +141,14 @@ function plane(cfg = {}) {
     async fetch(url, init) {
     const u = new URL(url);
     const op = u.searchParams.get("op") || "";
-    const query = Object.fromEntries([...u.searchParams.entries()].filter(([k]) => !["op", "store"].includes(k)));
+    const query = u.searchParams;
     /** @type {PlaneBody | null} */
     let body = null; try { body = typeof init?.body === "string" ? decodePlaneBody(init.body) : null; } catch { body = null; }
     /** @type {PlaneCall} */
-    const call = { op, query, body, token: String(init?.headers?.authorization ?? "").replace(/^Bearer /, "") || null, arrived: Date.now(), returned: null };
+    const call = { op, query, body, token: String(init?.headers?.authorization ?? "").replace(/^Bearer /, "") || null, arrived: stamp(), returned: null };
     calls.push(call);
     if (cfg.delay) await sleep(cfg.delay);
-    call.returned = Date.now();
+    call.returned = stamp();
     switch (op) {
       case "whoami": return ok({ tokenClass: "ai", session: false, member: null });
       case "agentpack": return Response.json({ ok: true, fences: [], pack: PACK, store: "scratch", tokenClass: "ai" });
@@ -175,17 +181,17 @@ function plane(cfg = {}) {
         return ok({ ok: true, arm: "leg", rows: [], scope: { documents: cfg.scopeSeq ? cfg.scopeSeq[Math.min(cfg.seq = (cfg.seq ?? -1) + 1, cfg.scopeSeq.length - 1)] : (cfg.scopeDocuments ?? 3), documents_with_rows: 0, documents_without_rows: 3 }, count: 0 });
       }
       case "search": {
-        const id = /id:"([^"]+)"/.exec(query.q ?? "")?.[1];
+        const id = /id:"([^"]+)"/.exec(query.get("q") ?? "")?.[1];
         if (id) return ok({ hits: (cfg.hitIds ?? [A, B, C]).includes(id) ? [{ bundle_id: id, source_locator: ADDR(id) }] : [] });
         return ok({ hits: [{ bundle_id: "INFO-2026-0009-x", n: 1 }, { bundle_id: "INFO-2026-0009-y", n: 2 }] });
       }
       case "versionchain": {
-        const address = query.address ?? "";
+        const address = query.get("address") ?? "";
         const id = address.split("/").pop();
         return ok({ address_norm: address.replace(/^https:\/\//, ""), total: 1, truncated: false,
                     versions: [{ capture_sha: "a".repeat(64), bundle_id: id, first_retrieved: "2026-10-01" }] });
       }
-      case "entity": return ok({ id: query.id, name: "somebody" });
+      case "entity": return ok({ id: query.get("id") ?? undefined, name: "somebody" });
       case "frontier": return ok({ rows: [{ id: "r1" }] });
       default: return ok({ op, rows: [] });
     }
@@ -218,10 +224,10 @@ function model({ reads = [], cites = null, delay = 0, custom = null, reportFor =
   const fn = async (url, init) => {
     const body = decodeSent(str(must(init).body));
     /** @type {ModelCall} */
-    const call = { start: Date.now(), end: null, body };
+    const call = { start: stamp(), end: null, body };
     calls.push(call);
     if (delay) await sleep(delay);
-    call.end = Date.now();
+    call.end = stamp();
     const names = (body.tools || []).map((x) => x.name);
     const did = (body.messages || []).flatMap((m) => (Array.isArray(m.content) ? m.content : []))
       .filter((b) => b.type === "tool_use" && b.name === "read").length;
@@ -303,20 +309,20 @@ function hostile() {
 /** @param {string} path @param {unknown} body @param {DriveOpts} [opts] */
 async function drive(path, body, { planeCfg = {}, modelCfg = {}, remoteCfg = {}, remoteGate = {}, env = {}, noRemote = false, method = "POST" } = {}) {
   const p = plane(planeCfg), m = model(modelCfg), r = remote(remoteCfg), h = hostile();
-  const saved = globalThis.fetch;
-  globalThis.fetch = m.fn;
+  mock.method(globalThis, "fetch", m.fn);
   try {
     /** @type {DriveEnv} */
     const bound = { VERSION: "t50", PLANE: p.binding, RUNNER: h, ...(noRemote ? {} : { ...remoteBindings(r, remoteGate) }), ...env };
-    const res = await worker.fetch(new Request(`http://agent-worker/${path}`,
-      method === "GET" ? { method } : { method, body: typeof body === "string" ? body : JSON.stringify(body) }),
-      bound);
+    const url = `http://agent-worker/${path}`;
+    const req = method === "GET" ? new Request(url, { method })
+      : new Request(url, { method, body: typeof body === "string" ? body : JSON.stringify(body) });
+    const res = await worker.fetch(req, bound);
     const text = await res.text();
     const lines = res.headers.get("content-type") === "application/x-ndjson" ? text.trim().split("\n").map((l) => decodeEvent(l)) : null;
     /** @type {Answered | null} */
     let out = null; if (!lines) try { out = decodeAnswer(text); } catch { out = null; }
     return { status: res.status, text, lines, out, plane: p.calls, model: m.calls, remote: r, local: h.calls };
-  } finally { globalThis.fetch = saved; }
+  } finally { mock.restoreAll(); }
 }
 /** @param {{lines: AskEvent[] | null}} r */
 const last = (r) => (r.lines ? r.lines[r.lines.length - 1] : null);
@@ -415,7 +421,9 @@ section("R110, R111 · the member's check record is kept in this member's own st
   const rec = new CheckRecord({ storage: { get: async (k) => storage.get(k), put: async (k, v) => { storage.set(k, v); } } });
   /** @param {string} method @param {unknown} [body] @param {string} [path] */
   const call = async (method, body, path = "/check") => {
-    const res = await rec.fetch(new Request(`http://check${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
+    const url = `http://check${path}`;
+    const res = await rec.fetch(body === undefined ? new Request(url, { method })
+      : new Request(url, { method, body: JSON.stringify(body) }));
     return { status: res.status, out: await checkAnswerOf(res) };
   };
   t("R110: a member with no passed check is stated unchecked, with no version", await call("GET"), { status: 200, out: { ok: true, checked: false, version: null } });
@@ -465,8 +473,7 @@ section("R113 · an ask's progress reaches the caller as it is written");
   /** @param {PlaneCfg} planeCfg */
   const timed = async (planeCfg) => {
     const p = plane({ delay: DELAY, ...planeCfg }), m = model({ reads, delay: DELAY }), r = remote(), h = hostile();
-    const saved = globalThis.fetch;
-    globalThis.fetch = m.fn;
+    mock.method(globalThis, "fetch", m.fn);
     try {
       /** @type {DriveEnv} */
       const bound = { VERSION: "t50", PLANE: p.binding, RUNNER: h, ...remoteBindings(r) };
@@ -483,11 +490,11 @@ section("R113 · an ask's progress reaches the caller as it is written");
         buf += dec.decode(value, { stream: true });
         for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) {
           const line = buf.slice(0, i); buf = buf.slice(i + 1);
-          if (line) got.push({ at: Date.now(), ev: decodeEvent(line) });
+          if (line) got.push({ at: stamp(), ev: decodeEvent(line) });
         }
       }
       return { status: res.status, type: res.headers.get("content-type"), got, plane: p.calls, model: m.calls };
-    } finally { globalThis.fetch = saved; }
+    } finally { mock.restoreAll(); }
   };
 
   const r = await timed({ keep: (i) => i === 0 });
@@ -639,14 +646,14 @@ section("R116 · a disagreement between levels is stated and read once, never lo
     ? ["judge_compose", { ...(candidates ? { candidates: [{ name: `c${used("judge_compose")}`, level: "documents", description: "d" }] } : {}),
                           disagreements: pairs }] : null);
   /** @param {{plane: PlaneCall[]}} r */
-  const passages = (r) => r.plane.filter((c) => c.op === "meaningrows" && c.query.rows === "passage");
+  const passages = (r) => r.plane.filter((c) => c.op === "meaningrows" && c.query.get("rows") === "passage");
   /** @param {{plane: PlaneCall[]}} r */
   const stated = (r) => r.plane.filter((c) => c.op === "airuntick").flatMap((c) => c.body?.log || []).filter((e) => e.disagree);
   const PAIR = { record: A, levels: ["meaning", "content"] };
 
   const one = await drive("run", { ...RUN, account: APIKEY }, { noRemote: true, modelCfg: { custom: composeNaming([PAIR]) } });
   t("R116: a judgement naming one pair gives one passage read of that record, through the one reader (op=meaningrows, rows=passage, ids=[record])",
-    [passages(one).length, passages(one)[0]?.body, passages(one)[0]?.query.snippet], [1, { ids: [A] }, "64"]);
+    [passages(one).length, passages(one)[0]?.body, passages(one)[0]?.query.get("snippet")], [1, { ids: [A] }, "64"]);
   t("R116: and one entry, at the first level named, LOOKED_INDETERMINATE, saying which levels disagree about which record and that it was read, with the disagreement as data",
     stated(one).map((e) => [e.level, e.state, e.disagree, /meaning and content disagree about INFO-2026-0001-a/.test(e.detail), /read at passage grain/.test(e.detail)]),
     [["meaning", "LOOKED_INDETERMINATE", { record: A, levels: ["meaning", "content"] }, true, true]]);
