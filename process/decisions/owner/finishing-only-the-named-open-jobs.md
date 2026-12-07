@@ -1,0 +1,4 @@
+### Subject: Finishing only the named open jobs
+Rule now: ARCH starts no job other than restarting conformance, consequences, action-records, actions and action-clocks, and does not refill a freed slot; it finishes and merges those five and review, case-check, action-holds and action-replies. The owner gave this in the coordinator's session (7 Dec 2026, about 23:31 UTC), so that the open conversions are merged before the process and its records are repaired; passed to ARCH as typed. case-authoring, capture and people stay parked.
+- 7 Dec 2026: "Instruction: start no job other than restarting conformance, consequences, action-records, actions and action-clocks; do not refill a freed slot. Finish and merge those five and review, case-check, action-holds and action-replies."
+Shown to the owner: not yet.
