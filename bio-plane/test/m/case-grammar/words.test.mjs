@@ -11,27 +11,51 @@ import * as CG from "../../../src/case-grammar/index.mjs";
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { caseFileFixture, editionInput, OBSCURED_LABEL, COPY_CLEANED_LABEL, ACCOUNT } from "./casefile-fixture.mjs";
 import { doc, sha, NOW } from "./helpers.mjs";
+/** @import { FixtureCaseFile, FixtureOptions } from "./casefile-fixture.mjs" */
 
+/**
+ * A file of the recorded case file, as the golden holds it.
+ * @typedef {{path: string, content: string}} GoldenFile
+ */
+/**
+ * The recorded `/7` edition (`./complete-v7-golden.json`): its input, its HTML and that HTML's digest.
+ * @typedef {{sha256: string, html: string, input: {files: GoldenFile[]}}} Golden
+ */
 const V8 = "bio-case-document/8";
 const V7 = "bio-case-document/7";
 const EARLIER = [7, 6, 5, 4, 3, 2, 1].map((v) => `bio-case-document/${v}`);
+/** @param {string} s */
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+/** @param {string} t */
 const sha256 = (t) => createHash("sha256").update(t).digest("hex");
+/** @type {FixtureOptions} */
 const RICH = { t33: true, photo: true, plainPhoto: true, memberDoc: true, t41: true, grading: "bio-grading/3" };
+/** The case document's text among a case file's files, which every case file here carries.
+ *  @param {ReadonlyMap<string, string>} files @returns {string} */
+const caseMdOf = (files) => {
+  const text = files.get("case.md");
+  assert.ok(text !== undefined);
+  return text;
+};
+/** @param {FixtureCaseFile} caseFile */
 const render = ({ manifest, files }) => CG.completeEditionOf(editionInput(manifest, files));
 /* the edition of a case file whose workbook row was not recomputed, with the case document's own digest (printed in the
    notice, and different between two formats) named, not shown */
+/** @param {FixtureCaseFile} caseFile */
 const notRecomputed = ({ manifest, files }) => {
   const wb = new Map(files);
-  wb.set("case.md", files.get("case.md").replace('recompute: \'"differs"\'', 'recompute: \'"not_recomputed"\''));
-  return render({ manifest, files: wb }).replace(sha256(wb.get("case.md")), "<case document sha>");
+  wb.set("case.md", caseMdOf(files).replace('recompute: \'"differs"\'', 'recompute: \'"not_recomputed"\''));
+  return render({ manifest, files: wb }).replace(sha256(caseMdOf(wb)), "<case document sha>");
 };
 /* "group" made "team" in the reader's words; text a document carries as data (a row's label) is not this module's, so it is
    held aside while the words are substituted */
 const DATA = [OBSCURED_LABEL, COPY_CLEANED_LABEL, ...ACCOUNT.map((r) => r.text)].map(esc);
 /* the case document's own digest differs between the two (its format line), and is printed in the notice */
-const unsha = (html, files) => html.replace(sha256(files.get("case.md")), "<case document sha>");
+/** @param {string} html @param {ReadonlyMap<string, string>} files */
+const unsha = (html, files) => html.replace(sha256(caseMdOf(files)), "<case document sha>");
+/** @param {FixtureCaseFile} f */
 const plain = (f) => unsha(render(f), f.files);
+/** @param {string} html */
 const teamed = (html) => {
   let h = html;
   DATA.forEach((d, i) => { h = h.split(d).join(`\u0000${i}\u0000`); });
@@ -39,6 +63,7 @@ const teamed = (html) => {
   DATA.forEach((d, i) => { h = h.split(`\u0000${i}\u0000`).join(d); });
   return h;
 };
+/** @param {string} html */
 const wordsIn = (html) => html.match(/\bgroup\b/gi) ?? [];
 
 test("R33 CASE_DOCUMENT_FORMAT is /8 and /7 stays accepted: caseWordsOf answers group for /7 and every earlier accepted format, team for /8 and later, and team for a document stating no readable format", () => {
@@ -54,9 +79,14 @@ test("R33 CASE_DOCUMENT_FORMAT is /8 and /7 stays accepted: caseWordsOf answers 
   assert.equal(CG.caseWordsOf({ format: V7 }), "group");
   assert.equal(CG.caseWordsOf({ format: CG.CASE_DOCUMENT_FORMAT }), "team");
   /* /8 states exactly what /7 states: every predicate answers the same for both, and for /6 */
-  for (const pred of [CG.caseDocumentStatesMemberBlocks, CG.caseDocumentRequiresDisclosures, CG.caseDocumentRequiresV4Disclosures,
-                      CG.caseDocumentRequiresTensionSection, CG.caseDocumentRequiresMaterials])
-    assert.equal(pred({ format: V8 }), pred({ format: V7 }), pred.name);
+  /** @type {[string, (fm: unknown) => boolean][]} each predicate with its written-out name */
+  const named = [["caseDocumentStatesMemberBlocks", CG.caseDocumentStatesMemberBlocks],
+                 ["caseDocumentRequiresDisclosures", CG.caseDocumentRequiresDisclosures],
+                 ["caseDocumentRequiresV4Disclosures", CG.caseDocumentRequiresV4Disclosures],
+                 ["caseDocumentRequiresTensionSection", CG.caseDocumentRequiresTensionSection],
+                 ["caseDocumentRequiresMaterials", CG.caseDocumentRequiresMaterials]];
+  for (const [name, pred] of named)
+    assert.equal(pred({ format: V8 }), pred({ format: V7 }), name);
 });
 
 test("R33 the two sets are frozen in the module: group is exactly today's words, team is the same sentences with team for group, and neither is read from a table", () => {
@@ -68,14 +98,24 @@ test("R33 the two sets are frozen in the module: group is exactly today's words,
   assert.equal(CG.RECOMPUTE_WORDS.not_recomputed, CG.WORDS.group.notRecomputed);
   assert.equal(CG.OBSCURED_WORDS.original, CG.WORDS.group.original);
   /* team is group with team for group, in every sentence, and the identifier-as-word is the only other difference */
+  /** @param {string} s */
   const asTeam = (s) => s.replace(/\bgroup/g, "team").replace(/\bGroup/g, "Team");
+  /** @param {unknown} v @returns {v is (...args: string[]) => unknown} */
+  const isCall = (v) => typeof v === "function";
+  /** @param {unknown} v @returns {v is {readonly [key: string]: unknown}} */
+  const isMap = (v) => v !== null && typeof v === "object";
+  /** @param {unknown} g @param {unknown} t @param {string} at @returns {void} */
   const walk = (g, t, at) => {
     if (typeof g === "string") return assert.equal(t, asTeam(g), at);
-    if (typeof g === "function") {
+    if (isCall(g)) {
       if (at.endsWith("levelWord")) return;
       const args = [["a", "b"], ["x", "y"]].find((a) => a.length === g.length) ?? ["a", "b"].slice(0, g.length);
-      return assert.equal(t(...args), asTeam(g(...args)), at);
+      assert.ok(isCall(t), at);
+      const said = g(...args);
+      assert.ok(typeof said === "string", at);
+      return assert.equal(t(...args), asTeam(said), at);
     }
+    assert.ok(isMap(g) && isMap(t), at);
     assert.deepEqual(Object.keys(t), Object.keys(g), at);
     for (const k of Object.keys(g)) walk(g[k], t[k], `${at}.${k}`);
   };
@@ -88,10 +128,13 @@ test("R33 the two sets are frozen in the module: group is exactly today's words,
 });
 
 test("R33 R14 a /7 case file stored before this change re-renders to its recorded SHA-256, with Civicsmith and the light-only declaration as before; so does every earlier format's words", () => {
-  const GOLDEN = JSON.parse(readFileSync(new URL("./complete-v7-golden.json", import.meta.url), "utf8"));
+  /* this module's own recorded edition, decoded */
+  const GOLDEN = /** @type {Golden} */ (JSON.parse(readFileSync(new URL("./complete-v7-golden.json", import.meta.url), "utf8")));
   assert.equal(GOLDEN.sha256, "1a890aaf04d906d40787ebfb646640e6415db2cd5c49b59f8d795fdad4a1b2d3");
   assert.equal(sha256(GOLDEN.html), GOLDEN.sha256, "the recorded edition is the recorded digest");
-  assert.match(GOLDEN.input.files.find((f) => f.path === "case.md").content, /\nformat: bio-case-document\/7\n/);
+  const recorded = GOLDEN.input.files.find((f) => f.path === "case.md");
+  assert.ok(recorded);
+  assert.match(recorded.content, /\nformat: bio-case-document\/7\n/);
   const html = CG.completeEditionOf(GOLDEN.input);
   assert.equal(html, GOLDEN.html, "byte for byte");
   assert.equal(sha256(html), GOLDEN.sha256);
@@ -113,7 +156,9 @@ test("R33 R14 a /7 case file stored before this change re-renders to its recorde
 test("R33 R14 a /8 case file renders the /7 render with team for group in the reader's sentences, and no other change; a /8 render holds no group in reader text", () => {
   const f7 = caseFileFixture({ ...RICH, format: V7 });
   const f8 = caseFileFixture({ ...RICH, format: V8 });
-  for (const [a, b] of [[plain(f7), plain(f8)], [notRecomputed(f7), notRecomputed(f8)]]) {
+  /** @type {[string, string][]} each /7 render beside its /8 render */
+  const renders = [[plain(f7), plain(f8)], [notRecomputed(f7), notRecomputed(f8)]];
+  for (const [a, b] of renders) {
     assert.equal(a.includes('<meta name="color-scheme" content="light">') && b.includes('<meta name="color-scheme" content="light">'), true);
     assert.equal(b, teamed(a), "the /7 render with team for group, and nothing else");
     assert.notEqual(a, b);
@@ -133,7 +178,7 @@ test("R33 R14 a /8 case file renders the /7 render with team for group in the re
   assert.equal(b.includes(esc("Attested by a member of the team, credited to the team, on 2026-09-30T00:00:00Z.")), true);
   assert.equal(a.includes(esc("Attested by a member of the group, credited to the group, on 2026-09-30T00:00:00Z.")), true);
   const proj = new Map(f8.files);
-  proj.set("case.md", f8.files.get("case.md").replace('level: "group"', 'level: "project"'));
+  proj.set("case.md", caseMdOf(f8.files).replace('level: "group"', 'level: "project"'));
   const projHtml = render({ manifest: f8.manifest, files: proj });
   assert.equal(projHtml.includes(esc("Attested by a member of the team, credited to the project, on 2026-09-30T00:00:00Z.")), true);
   /* the title and the notice for a manifest naming no group */
@@ -154,7 +199,9 @@ test("R33 R14 controls: a /7 document's rendering is unchanged after /8 is the f
   for (const s of CG.lensClosingSentencesOf({ format: V7 })) assert.equal(h7.includes(esc(s)), true, "a /7 body's closing sentences are found in its print");
   const h8 = render(caseFileFixture({ ...RICH, format: V8 }));
   for (const s of CG.lensClosingSentencesOf({ format: V8 })) assert.equal(h8.includes(esc(s)), true, "and a /8 body's");
-  assert.equal(h8.includes(esc(CG.LENS_CLOSING_SENTENCES[1])), false, "the /7 sentence is not in a /8 print");
+  const secondClosing = CG.LENS_CLOSING_SENTENCES[1];
+  assert.ok(secondClosing !== undefined);
+  assert.equal(h8.includes(esc(secondClosing)), false, "the /7 sentence is not in a /8 print");
   assert.deepEqual([...CG.lensClosingSentencesOf({ format: V7 })], [...CG.LENS_CLOSING_SENTENCES]);
   for (const format of EARLIER) assert.deepEqual([...CG.lensClosingSentencesOf({ format })], [...CG.LENS_CLOSING_SENTENCES], format);
   assert.equal(CG.lensClosingSentencesOf({ format: V8 })[0], CG.LENS_CLOSING_SENTENCES[0], "the first sentence is the same in both");
@@ -184,6 +231,7 @@ test("R33 R2 the attribution body is spelled in the words of the version it is g
   /* a /7 prepared document re-authored later keeps its /7 words, read from its own front matter */
   const draft = doc(V7, CG.attributionFrontmatterLines(rows), CG.attributionBodyLines(rows, V7));
   const drafted = parseFrontmatter(draft).data;
+  assert.ok(drafted);
   assert.equal(drafted.format, V7);
   assert.equal(CG.attributionBodyLines(rows, drafted.format).join("\n"), old, "re-authored from its own format");
   assert.equal(draft.includes("a member of this group"), true);
@@ -213,7 +261,9 @@ test("R33 R9 the lens section is spelled in the words of the version it is given
     assert.deepEqual(b.slice(0, -4), a.slice(0, -4), "the none and undetermined sentences name no group");
   }
   /* the section's body is read back as before: lensOf is the one reading, whatever the words */
-  assert.equal(CG.lensOf({ format: V8, ...{ lens_statements: [], lens_citations: [] } }).statements.length, 0);
+  const lens = CG.lensOf({ format: V8, ...{ lens_statements: [], lens_citations: [] } });
+  assert.ok(lens);
+  assert.equal(lens.statements.length, 0);
 });
 
 test("R33 R27 R28 a source's not-recorded sentence is spelled in the words of the document's format, and a stored row is compared with the sentence of the version its document states", () => {

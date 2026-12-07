@@ -7,6 +7,7 @@ import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import * as CG from "../../../src/case-grammar/index.mjs";
 import { doc } from "./helpers.mjs";
 
+/** @param {string} text */
 const fmOf = (text) => { const p = parseFrontmatter(text); assert.deepEqual(p.findings, [], "the grammar reads every line"); return p.data; };
 
 const PEOPLE = [
@@ -41,8 +42,14 @@ test("R21 the people: and member_ties: blocks are spelled byte for byte as case-
   const both = fmOf(doc(CG.CASE_DOCUMENT_FORMAT, [...PEOPLE_BYTES, ...TIE_BYTES]));
   assert.deepEqual([CG.peopleOf(both), CG.memberTiesOf(both)], [PEOPLE, TIES]);
   /* flat rows */
-  assert.deepEqual(both.people.map((r) => Object.keys(r)), PEOPLE.map(() => [...CG.PEOPLE_FIELDS]));
-  assert.deepEqual(both.member_ties.map((r) => Object.keys(r)), TIES.map(() => [...CG.MEMBER_TIE_FIELDS]));
+  assert.ok(both);
+  const people = both.people;
+  const ties = both.member_ties;
+  assert.ok(Array.isArray(people) && Array.isArray(ties));
+  assert.deepEqual(people.map((r) => { assert.ok(typeof r === "object" && r !== null); return Object.keys(r); }),
+                   PEOPLE.map(() => [...CG.PEOPLE_FIELDS]));
+  assert.deepEqual(ties.map((r) => { assert.ok(typeof r === "object" && r !== null); return Object.keys(r); }),
+                   TIES.map(() => [...CG.MEMBER_TIE_FIELDS]));
 });
 
 test("R21 every field reads back a string or null: a quote, backslash or line break in a quoted value is made safe on one line; a value written bare reads as its string; a field not handed is null", () => {
