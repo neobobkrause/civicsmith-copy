@@ -6,9 +6,11 @@ import { seeded, world, V, MACHINE, BYLAW, REASON } from "./fixture.mjs";
 import { STANDARDS_CHECKS, REASON_MAX, standardsOps } from "../../../src/standards/index.mjs";
 import { STANDARDS_SCHEMA } from "../../../src/standards/schema.mjs";
 
-const codeOf = (r) => (r && r.ok === false ? r.reason : "ok");
+/** An answer's refusal code, or "ok". @param {object | null | undefined} r @returns {unknown} */
+const codeOf = (r) => (r && "ok" in r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
 const ROW = STANDARDS_CHECKS.STANDARD_NO_REASON;
 /* A reason R1 refuses, each a negative control of the next test's admitted ones. */
+/** @type {[string, unknown][]} */
 const REFUSED = [["absent", undefined], ["null", null], ["a number", 7], ["a list", ["words"]], ["an object", { why: "x" }],
                  ["true", true], ["empty", ""], ["blank", "   "], ["only white space", " \n\t "],
                  ["2,001 characters", "r".repeat(REASON_MAX + 1)]];
@@ -20,6 +22,7 @@ test("R1 STANDARD_NO_REASON (C-112.20): a reason absent, not a string, blank or 
                  author: V("bob"), viewer: V("bob") };
   const before = w.snapshot();
   for (const [what, reason] of REFUSED) {
+    /** @type {{cite: string, kind: string, issuer: string, reason?: unknown, text: unknown[], author: string, viewer: string}} */
     const call = { ...good, reason };
     if (reason === undefined) delete call.reason;
     const r = w.s.standardDeclare(call);
@@ -61,10 +64,11 @@ test("R1 a reason is admitted up to 2,000 characters, counted as characters (not
   const read = w.s.standardRead({ id: r.id, viewer: V("carol") });
   assert.equal(read.reason, words, "standardRead reads it back");
   assert.deepEqual([read.declared_by, read.declared_at], [V("bob"), r.declared_at], "with the declarer and time (R4)");
-  const listed = w.s.standardsIn({ viewer: V("carol"), limit: 200 }).items.find((x) => x.id === r.id);
+  const listed = w.s.standardsIn({ viewer: V("carol"), limit: 200 }).items.find(/** @param {{readonly id: unknown}} x */ (x) => x.id === r.id);
   assert.equal(listed.reason, words, "standardsIn carries it");
-  const doc = w.record.readFile(r.id, "bundle.md").text;
-  assert.match(doc, /\n## Reason\n\nThe council adopted it in 2019,\nand the permits since cite it\.\n ## Not a heading\n/,
+  const file = w.record.readFile(r.id, "bundle.md");
+  assert.ok(file && "text" in file);
+  assert.match(file.text, /\n## Reason\n\nThe council adopted it in 2019,\nand the permits since cite it\.\n ## Not a heading\n/,
                "the document holds it whole in its own section, a heading-like line set in");
   /* the reason is the declarer's, and each standard keeps its own */
   const other = w.declare({ reason: "A second reason.", author: V("carol"), viewer: V("carol") });
@@ -110,13 +114,14 @@ test("R10 standardAdopt takes the adopting member's own reason as R1's: an adopt
     assert.equal(p.why, WHY);
     const snap = w.snapshot();
     for (const [what, reason] of REFUSED) {
+      /** @type {{proposal: unknown, author: string, viewer: string, reason?: unknown}} */
       const call = { proposal: p.id, author: V("bob"), viewer: V("bob"), reason };
       if (reason === undefined) delete call.reason;
       const r = w.s.standardAdopt(call);
       assert.deepEqual([r.reason, r.check, r.translation], ["STANDARD_NO_REASON", "C-112.20", ROW.translation], `${proposer}: ${what}`);
     }
     assert.deepEqual(w.snapshot(), snap, "nothing written: no standard, no adoption");
-    assert.equal(w.rows(`SELECT COUNT(*) AS n FROM standard_adoptions WHERE proposal_id=?`, p.id)[0].n, 0, "the proposal still unadopted");
+    assert.equal(w.rows(`SELECT COUNT(*) AS n FROM standard_adoptions WHERE proposal_id=?`, p.id)[0]?.n, 0, "the proposal still unadopted");
     /* the reasoned adoption: the adopter's reason recorded, the proposer's why answered beside it as theirs */
     const mine = `I hold the selectboard to it (${proposer}).`;
     const a = w.s.standardAdopt({ proposal: p.id, author: V("bob"), viewer: V("bob"), reason: mine });

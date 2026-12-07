@@ -5,6 +5,8 @@ import { seeded, V, MACHINE, UNKNOWN_CITE, REASON } from "./fixture.mjs";
 import { WORD } from "./words.mjs";
 import { STANDARDS_CHECKS, PAGE_MAX, IN_FORCE_STATES, noSuchStandard } from "../../../src/standards/index.mjs";
 
+/** A listed standard, with R7's answer where `at` asks for it. @typedef {{readonly in_force?: {readonly state: unknown}}} InForceItem */
+
 test("R5 standardRead answers R1's fields, R3's source, the declarer and time, both ends of a supersession, and for each text passage its standing and whether a newer capture of its document holds it, moving nothing; STANDARD_NO_ID (N269: coded, R5's NO_ID); an absent id and any id for a viewer naming no member are NO_SUCH_STANDARD, one answer", () => {
   const w = seeded();
   const a = w.passage("statute", { address: "https://ex.org/code" });
@@ -21,7 +23,7 @@ test("R5 standardRead answers R1's fields, R3's source, the declarer and time, b
   assert.deepEqual(read.source, r.source);
   assert.deepEqual([read.declared_by, read.declared_at, read.supersedes, read.superseded_by, read.proposal],
                    [V("bob"), r.declared_at, null, null, null]);
-  assert.deepEqual(read.texts.map((t) => t.content_id), [a.contentId, b.contentId]);
+  assert.deepEqual(read.texts.map(/** @param {{readonly content_id: unknown}} t */ (t) => t.content_id), [a.contentId, b.contentId]);
   const [ta, tb] = read.texts;
   assert.deepEqual(ta.standing, w.content.standings([a.contentId])[a.contentId], "content's standing, as content answers it");
   assert.equal(ta.standing.stale, false);
@@ -42,6 +44,7 @@ test("R5 standardRead answers R1's fields, R3's source, the declarer and time, b
     }
   assert.equal(STANDARDS_CHECKS.STANDARD_NO_ID.check, "C-112.11");
   /* absent, and any id for a viewer the record admits to nothing: one answer */
+  /** @param {object} x */
   const strip = (x) => ({ ...x, id: null, standard: null });
   const absent = w.s.standardRead({ id: "STD-2026-9999-ordinance", viewer: V("carol") });
   assert.equal(absent.reason, "NO_SUCH_STANDARD");
@@ -97,7 +100,7 @@ test("R8 standardsIn lists what its filters admit, in id order, at most 200 a pa
   assert.deepEqual(w.snapshot(), before, "the list writes nothing");
   assert.equal(PAGE_MAX, 200);
   assert.deepEqual([all.count, all.limit, all.truncated, all.cursor], [200, 200, true, ids[199]]);
-  assert.deepEqual(all.items.map((x) => x.id), [...ids].sort().slice(0, 200), "id order");
+  assert.deepEqual(all.items.map(/** @param {{readonly id: unknown}} x */ (x) => x.id), [...ids].sort().slice(0, 200), "id order");
   const rest = w.s.standardsIn({ viewer: V("carol"), after: all.cursor });
   assert.deepEqual([rest.count, rest.truncated, rest.cursor], [3, false, null]);
   assert.equal(w.s.standardsIn({ viewer: V("carol"), limit: 500 }).count, 200, "a higher limit is not honoured");
@@ -106,22 +109,22 @@ test("R8 standardsIn lists what its filters admit, in id order, at most 200 a pa
   assert.equal(w.s.standardsIn({ viewer: V("carol"), limit: 203 - 0, after: ids[2] }).count, 200);
   /* filters */
   const ord = w.s.standardsIn({ viewer: V("carol"), kind: "ordinance", limit: 200 });
-  assert.ok(ord.items.every((x) => x.kind === "ordinance"));
+  assert.ok(ord.items.every(/** @param {{readonly kind: unknown}} x */ (x) => x.kind === "ordinance"));
   assert.equal(ord.count, 101);
   assert.equal(w.s.standardsIn({ viewer: V("carol"), kind: "guideline" }).reason, "STANDARD_KIND_UNKNOWN");
-  assert.deepEqual(w.s.standardsIn({ viewer: V("carol"), cite: "pebl § 20" }).items.map((x) => x.cite),
+  assert.deepEqual(w.s.standardsIn({ viewer: V("carol"), cite: "pebl § 20" }).items.map(/** @param {{readonly cite: unknown}} x */ (x) => x.cite),
                    ["PEBL § 20", "PEBL § 200", "PEBL § 201", "PEBL § 202"], "cite, case-insensitive, a part of the citation");
   assert.equal(w.s.standardsIn({ viewer: V("carol"), source: "Port Ellery Bylaws" }).count, 200);
   const u = w.s.standardDeclare({ cite: UNKNOWN_CITE, kind: "statute", issuer: "X", reason: REASON, text, author: V("bob") });
-  assert.deepEqual(w.s.standardsIn({ viewer: V("carol"), source: "undetermined" }).items.map((x) => x.id), [u.id]);
+  assert.deepEqual(w.s.standardsIn({ viewer: V("carol"), source: "undetermined" }).items.map(/** @param {{readonly id: unknown}} x */ (x) => x.id), [u.id]);
   assert.equal(w.s.standardsIn({ viewer: V("carol"), source: "No Such Source" }).count, 0);
   /* at: R7's answer on each; not_in_force left out, undetermined kept and stated */
   const at = w.s.standardsIn({ viewer: V("carol"), at: "2022-06-01", limit: 200, after: null });
-  assert.ok(at.items.every((x) => x.in_force && x.in_force.state !== "not_in_force"));
-  assert.ok(!at.items.some((x) => x.period.to === "2020-12-31"), "those ended in 2020 are left out");
-  assert.ok(at.items.every((x) => x.in_force.state === "undetermined"), "no end stated: undetermined, stated");
+  assert.ok(at.items.every(/** @param {InForceItem} x */ (x) => x.in_force && x.in_force.state !== "not_in_force"));
+  assert.ok(!at.items.some(/** @param {{readonly period: {readonly to: unknown}}} x */ (x) => x.period.to === "2020-12-31"), "those ended in 2020 are left out");
+  assert.ok(at.items.every(/** @param {InForceItem} x */ (x) => x.in_force?.state === "undetermined"), "no end stated: undetermined, stated");
   const in2020 = w.s.standardsIn({ viewer: V("carol"), at: "2020-06-01", kind: "statute", limit: 200 });
-  assert.ok(in2020.items.some((x) => x.in_force.state === "in_force"));
+  assert.ok(in2020.items.some(/** @param {InForceItem} x */ (x) => x.in_force?.state === "in_force"));
   assert.equal(w.s.standardsIn({ viewer: V("carol"), at: "2019-06-01" }).count, 1, "only the one with no period");
   assert.equal(w.s.standardsIn({ viewer: V("carol"), at: "June 2020" }).reason, "STANDARD_DATE_INVALID");
   /* a viewer the record admits to nothing is listed nothing */
@@ -153,7 +156,7 @@ test("R17 noSuchStandard is the one answer to one condition, no standard the cal
                                       translation: "t", standard: "STD-Y", detail: "mine" });
   assert.deepEqual([e.ok, e.reason, e.code, e.check, e.translation, e.standard, e.detail],
                    [false, "NO_SUCH_STANDARD", "NO_SUCH_STANDARD", row.check, row.translation, "STD-X", a.detail]);
-  assert.equal(e.determination, "DET-1");
+  assert.equal("determination" in e ? e.determination : undefined, "DET-1");
   /* it never throws, whatever it is handed */
   const hostile = new Proxy({}, { ownKeys() { throw new Error("no"); } });
   for (const extra of [null, undefined, 7, "s", [1, 2], hostile, { a: 1 }])
