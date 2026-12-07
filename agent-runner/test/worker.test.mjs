@@ -8,6 +8,7 @@ import { parseJsonc } from '../../bio-plane/scripts/jsonc.mjs';
 
 // R35 (N1197, K3611): the class answers every request 410 and passes nothing to its container, so the tests that drive
 // its `fetch` are suspended, not deleted; they run again when R35 is lifted.
+/** The options `test` takes. @type {{skip?: boolean | string, todo?: boolean | string, timeout?: number}} */
 const SUSPENDED = { skip: 'suspended while R35 holds: the class answers 410 and passes nothing to its container' };
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -77,7 +78,7 @@ test('R12 the conversation\'s WebSocket upgrade passes through: R1–R4 answer t
   const h = await hosted(async (call, { callTool }) => { await callTool('search', { q: 'minutes' }); return success(); });
   try {
     const req = request({ max_turns: 3 });
-    const through = await conversationThrough(h.runner, req, (tu) => { relays.push(tu); return { content: 'two hits' }; });
+    const through = await conversationThrough(h.runner, req, /** @param {Relay} tu */ (tu) => { relays.push(tu); return { content: 'two hits' }; });
     assert.equal(through.status, 101);
     const direct = await conversation(h.image.base, req, () => ({ content: 'two hits' }));
     /** @param {readonly {tool_use?: object}[]} fs */
