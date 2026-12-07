@@ -5,6 +5,7 @@
  * plane's own `checkAnswer`, so a refused answer is refused by the plane's check, not by a stub's opinion.
  *
  * Every arm that admits has its refusing counterpart beside it (K874). */
+import { mock } from "node:test";
 import worker from "../src/index.mjs";
 import { askTools } from "../src/ask.mjs";
 import { ANSWER_FIELDS, ANSWER_LABEL, checkAnswer } from "../../bio-plane/src/answers/index.mjs";
@@ -77,8 +78,7 @@ async function ask(answerInput) {
   /** @type {(SentTool[] | undefined)[]} */
   const seen = [];
   const p = plane();
-  const saved = globalThis.fetch;
-  globalThis.fetch = async (/** @type {unknown} */ url, /** @type {{body?: unknown} | undefined} */ init) => {
+  mock.method(globalThis, "fetch", async (/** @type {unknown} */ url, /** @type {{body?: unknown} | undefined} */ init) => {
     const body = decodeSent(str(must(init).body));
     const names = (body.tools || []).map((x) => x.name);
     seen.push(body.tools);
@@ -87,7 +87,7 @@ async function ask(answerInput) {
       content: [{ type: "tool_use", id: `u${seen.length}`, name, input }], usage: { input_tokens: 3, output_tokens: 2 } });
     return names.includes("done_reading") ? use("done_reading", { question_as_read: WHOLE.question_as_read })
                                           : use("answer", answerInput);
-  };
+  });
   try {
     const res = await worker.fetch(new Request("http://agent-worker/ask", { method: "POST",
       body: JSON.stringify({ question: "Who held the seat in March?", grant: GRANT, account: ACCOUNT }) }),
@@ -95,7 +95,7 @@ async function ask(answerInput) {
     const lines = (await res.text()).trim().split("\n").map((l) => decodeLine(l));
     const tool = seen.flat().find((x) => x?.name === "answer");
     return { lines, last: must(lines[lines.length - 1]), tool, plane: p.calls };
-  } finally { globalThis.fetch = saved; }
+  } finally { mock.restoreAll(); }
 }
 
 section("R89 · the answer tool asks for the whole contract, read from answers");

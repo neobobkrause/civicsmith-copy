@@ -4,15 +4,20 @@
  * the default export `fetch(request, env)`; the users' hand-built values must equal it. Where the real answer differs from
  * a user's value, the real one wins and the user changes (see the record's report). A member's sentence (`detail`) is
  * checked as present, never copied (K3810). */
+import { mock } from "node:test";
 import worker from "../src/index.mjs";
 import { MEMBER } from "./account.mjs";
 import { remoteBindings } from "./remote.mjs";
 /** @import { StubNamespace } from "./remote.mjs" */
+/** @import { PlaneResponse } from "../src/index.mjs" */
 
 /** The member's answer, as this test decodes it: the fields it reads, and every key it carries.
  *  @typedef {{ok?: unknown, reason?: unknown, code?: unknown, worker?: unknown, detail?: unknown, ending?: unknown, model_error?: unknown, model_status?: unknown, [key: string]: unknown}} Answered */
 /** One call's answer, and what reached the plane. @typedef {{status: number, body: Answered, planeCalls: string[]}} Called */
 /** The wire shape of a refusal, as `shape` states it. @typedef {{status: number, ok: unknown, reason: unknown, code: unknown, worker: unknown, detail: boolean, extra: string[]}} Shape */
+/** The plane's answer to any call made here, as the member reads a plane's answer: 500, with the body {ok: false}.
+ *  @returns {PlaneResponse} */
+const planeRefusal = () => ({ status: 500, json: async () => ({ ok: false }) });
 /** @param {Response} res @returns {Promise<Answered>} */
 const answerOf = async (res) => /** @type {Answered} */ (await res.json());
 
@@ -38,13 +43,13 @@ const ns = { idFromName: (n) => ({ n }), get: () => ({ fetch: async () => Respon
 async function call(path, body, model = async () => new Response("<html>", { status: 502 })) {
   /** @type {string[]} */
   const planeCalls = [];
-  const saved = globalThis.fetch;
-  globalThis.fetch = model;
+  mock.method(globalThis, "fetch", model);
   try {
+    const { REMOTE, CHECKS } = remoteBindings(ns);
     const res = await worker.fetch(new Request(`http://agent-worker/${path}`, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) }),
-      { PLANE: { fetch: async (u) => { planeCalls.push(String(u)); return Response.json({ ok: false }, { status: 500 }); } }, ...remoteBindings(ns) });
+      { PLANE: { fetch: async (u) => { planeCalls.push(String(u)); return planeRefusal(); } }, REMOTE, CHECKS });
     return { status: res.status, body: await answerOf(res), planeCalls };
-  } finally { globalThis.fetch = saved; }
+  } finally { mock.restoreAll(); }
 }
 /** The wire shape of a refusal: its status, its code and the keys it carries, its `detail` only as a non-empty sentence.
  *  @param {Called} r @returns {Shape} */

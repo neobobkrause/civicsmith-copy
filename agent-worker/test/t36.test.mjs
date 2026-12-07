@@ -119,7 +119,8 @@ section("R37 · PLANE_OPS is exactly R37's list, agentpack among the reads, and 
     [Object.keys(ASK_PLANE_OPS).sort(), ["agentpack", "affordances"].filter((o) => ASK_OPS.includes(o))],
     [["agentpack", "askceiling", "askcheck", "askusage"], []]);
   const { drives } = await driveMember();
-  const every = [...Object.values(drives), run, ask, draft];
+  /* every drive, in the order `drives` holds them */
+  const every = [drives.supplied, drives.model, drives.plan, drives.second, drives.edges, drives.ask, run, ask, draft];
   t("R37: across a supplied run, a model run, a plan run, the refusals, an ask and a draft, no request named op=affordances",
     [every.reduce((n, r) => n + r.planeCalls.length, 0) > 50, every.flatMap((r) => ops(r)).filter((o) => o === "affordances")],
     [true, []]);

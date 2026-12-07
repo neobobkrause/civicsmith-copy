@@ -8,6 +8,7 @@
  * `plan` is deployed since T46 (R53, Bob's K2892, made with run-rules R14). The arms written before then still wrap
  * their drives in `withPlanDeployed` (now a no-op that restores what it found); one arm turns `MODES.plan` off IN THIS
  * PROCESS ONLY to show the gate reads `MODES` and nothing else, and no request field can change it (R42). */
+import { mock } from "node:test";
 import { ACCOUNT, MEMBER, ACCOUNT_SECRET, withAccount } from "./account.mjs";
 import "../../bio-plane/test/sandbox.mjs";
 
@@ -147,18 +148,17 @@ function planeStub(cfg = {}) {
 }
 
 /* Every global fetch this member makes in a run is counted: mode `plan` makes none (R50). */
-const realFetch = fetch;
-let globalFetches = 0;
-globalThis.fetch = /** @param {[input: string | URL | Request, init?: {}]} args @returns {Promise<Response>} */ async (...args) => { globalFetches += 1; return realFetch(...args); };
+/* The runner's mock keeps the global fetch's own behaviour and counts each call. */
+const counted = mock.method(globalThis, "fetch");
 
 /** @param {StubCfg} cfg @param {unknown[]} judgements @param {{[field: string]: unknown}} [extra] */
 async function run(cfg, judgements, extra = {}) {
   const plane = planeStub(cfg);
-  globalFetches = 0;
+  const fetchesBefore = counted.mock.callCount();
   const res = await worker.fetch(new Request("http://agent-worker/run", { method: "POST",
     body: JSON.stringify(withAccount({ run_id: "RUN-P", store: "scratch", credential: AIK, judgements, ...extra })) }),
     { PLANE: plane, VERSION: "test" });
-  return { status: res.status, out: await answerOf(res), S: plane.S, ops: plane.S.log.map((l) => l.op), fetches: globalFetches };
+  return { status: res.status, out: await answerOf(res), S: plane.S, ops: plane.S.log.map((l) => l.op), fetches: counted.mock.callCount() - fetchesBefore };
 }
 /** @template T @param {() => Promise<T>} fn @returns {Promise<T>} */
 const withPlanDeployed = async (fn) => {
@@ -202,6 +202,6 @@ section("R53 · PLANE_OPS gains exactly mode plan's ops; plan is deployed by its
     "mode-not-deployed");
 }
 
-globalThis.fetch = realFetch;
+mock.restoreAll();
 console.log(`\nplan: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -10,6 +10,7 @@
  * the sign-in's `standing` use off (no grant minted, or the plane refusing the grant), so a check that admitted
  * everything, or refused everything, fails here. `test/t41.control.mjs` breaks the source and finds this suite red.
  */
+import { mock } from "node:test";
 import worker from "../src/index.mjs";
 import { CASCADE_ORDER, LEVEL_KINDS, resolveClaudeCascade, cascadeToken } from "../src/cascade.mjs";
 import { MEMBER } from "./account.mjs";
@@ -184,7 +185,7 @@ function runner() {
     /** @type {{[event: string]: Listener[]}} */
     const on = {};
     /** @param {unknown} m */
-    const emit = (m) => setTimeout(() => (on.message || []).forEach((f) => f({ data: JSON.stringify(m) })), 0);
+    const emit = (m) => queueMicrotask(() => (on.message || []).forEach((f) => f({ data: JSON.stringify(m) })));
     const ws = {
       accept() {}, close() {},
       /** @param {SocketEventName} type @param {Listener} fn */
@@ -208,8 +209,7 @@ function runner() {
 /** @param {string} path @param {unknown} body @param {{planeCfg?: PlaneCfg}} [options] */
 async function drive(path, body, { planeCfg = {} } = {}) {
   const p = plane(planeCfg), m = model(), r = runner();
-  const saved = globalThis.fetch;
-  globalThis.fetch = m.fn;
+  mock.method(globalThis, "fetch", m.fn);
   try {
     const req = new Request(`http://agent-worker/${path}`, { method: "POST", body: JSON.stringify(body) });
     const { REMOTE, CHECKS } = remoteBindings(r);
@@ -220,7 +220,7 @@ async function drive(path, body, { planeCfg = {} } = {}) {
     /** @type {Answer | null} */
     let out = null; if (!lines) try { out = answerOf(text); } catch { out = null; }
     return { status: res.status, text, lines, out, plane: p.calls, model: m.calls, runner: r };
-  } finally { globalThis.fetch = saved; }
+  } finally { mock.restoreAll(); }
 }
 /** @param {unknown} account @param {object} [extra] */
 const runBody = (account, extra = {}) => ({ run_id: "RUN-41", store: "scratch", credential: AIK, account, ...extra });

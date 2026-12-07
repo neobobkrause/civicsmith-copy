@@ -19,6 +19,7 @@
  * `op=agentpack`, four sub-sessions reading through `meaningrows`), and a PLAN run (R50–R53: mode `plan` deployed in
  * THIS PROCESS ONLY, by the edit R42 names, and restored) — plus the refusals before any plane call and the two other
  * routes. NOT a `.test.mjs`: an instrument the suites share, not a suite. */
+import { mock } from "node:test";
 import worker from "../src/index.mjs";
 import { MODES } from "../../agent-harness/src/harness.mjs";
 import { ASK_OPS, ASK_PLANE_OPS } from "../src/ops.mjs";
@@ -133,8 +134,11 @@ function planeStub(rec, cfg) {
     /** @type {PlaneBody | null} */
     let body = null;
     if (init && typeof init.body === "string") { try { body = decodePlaneBody(init.body); } catch { body = null; } }
+    /** @type {{[name: string]: string}} */
+    const query = {};
+    for (const [name, value] of u.searchParams) query[name] = value;
     rec.planeCalls.push({ url: String(url), origin: u.origin, op, token: String(init?.headers?.authorization ?? "").replace(/^Bearer /, "") || null,
-                          method: init?.method || "GET", query: Object.fromEntries(u.searchParams.entries()), body });
+                          method: init?.method || "GET", query, body });
     switch (op) {
       case "whoami": return ok({ tokenClass: "ai", session: false, member: null });
       case "airun": return ok({ run: u.searchParams.get("run"), found: true, session: {
@@ -261,20 +265,25 @@ function modelAnswer(body) {
 
 /** @template T @param {Recording} rec @param {() => Promise<T>} fn @returns {Promise<T>} */
 async function withGlobalFetch(rec, fn) {
-  const saved = globalThis.fetch;
-  globalThis.fetch = async (/** @type {string | URL | Request} */ url, /** @type {{headers?: Headers | {[name: string]: string}, body?: unknown} | undefined} */ init) => {
+  /** The model API's stand-in, recording each egress.
+   *  @param {string | URL | Request} url @param {{headers?: Headers | {[name: string]: string}, body?: unknown}} [init] @returns {Promise<Response>} */
+  const modelApi = async (url, init) => {
     const body = init && typeof init.body === "string" ? decodeModelBody(init.body) : decodeModelBody("{}");
     rec.globalFetches.push({ url: String(url), key: plainHeader(init?.headers, "x-api-key") ?? null });
     const a = modelAnswer(body);
     return Response.json({ id: "msg", type: "message", role: "assistant", content: a.content,
                            stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 } });
   };
-  try { return await fn(); } finally { globalThis.fetch = saved; }
+  mock.method(globalThis, "fetch", modelApi);
+  try { return await fn(); } finally { mock.restoreAll(); }
 }
 
 /** @param {Recording} rec @param {StubConfig} cfg @param {string} path @param {DriveInit} init @param {Vars} [vars] */
 async function ask(rec, cfg, path, init, vars) {
-  const res = await worker.fetch(new Request(`http://agent-worker/${path}`, init), envFor(rec, cfg, vars));
+  const url = `http://agent-worker/${path}`;
+  const request = init.body === undefined ? new Request(url, { method: init.method })
+    : new Request(url, { method: init.method, body: init.body });
+  const res = await worker.fetch(request, envFor(rec, cfg, vars));
   const text = await res.text();
   /** @type {Answered | null} */
   let out = null; try { out = decodeAnswer(text); } catch { out = null; }
@@ -357,8 +366,8 @@ export async function driveMember() {
     account: { kind: "apikey", level: "member", secret: CLAUDE_TOKEN, member: MEMBER } })));
 
   const all = recorder();
-  for (const [name, r] of Object.entries(drives)) {
-    if (name === "ask") continue;
+  /* every drive but the ask, in the order `drives` holds them */
+  for (const r of [drives.supplied, drives.model, drives.plan, drives.second, drives.edges]) {
     r.envKeys.forEach((k) => all.envKeys.add(k));
     r.planeProps.forEach((k) => all.planeProps.add(k));
     all.forbiddenTouched.push(...r.forbiddenTouched);
