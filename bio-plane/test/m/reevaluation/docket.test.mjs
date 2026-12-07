@@ -83,7 +83,10 @@ const refused = (a) => { assert.ok(!a.ok, "refused"); return a; };
 
 test("R30: one registration; a malformed one is LISTENER_MALFORMED and a second LISTENER_DECLARED, both membership's (its R81)", () => {
   const w = world();
-  for (const fns of [null, {}, { withdrawals: () => ({}) }, { contested: () => ({}) }, { withdrawals: 1, contested: () => ({}) }])
+  /* Malformed on purpose, to prove the refusal; handed on unstated, as raise.test.mjs's `unstated` does. */
+  /** @type {any[]} */
+  const malformed = [null, {}, { withdrawals: () => ({}) }, { contested: () => ({}) }, { withdrawals: 1, contested: () => ({}) }];
+  for (const fns of malformed)
     assert.equal(regRefused(w.r.registerDocket("docket", fns)).reason, "LISTENER_MALFORMED", JSON.stringify(fns));
   assert.equal(regRefused(w.r.registerDocket("", { withdrawals: () => ({}), contested: () => ({}) })).reason, "LISTENER_MALFORMED");
   docket(w);
