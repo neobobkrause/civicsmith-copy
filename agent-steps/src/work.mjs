@@ -494,7 +494,11 @@ export async function performStep(call, state, runId, model = null, logSeq) {
         }];
         /** @type {JsonList} */
         const written = [...list(state.written), { name, level: level ?? null, pass }];
-        out.state = stateWith(state, (s) => { s.queue = queue; s.refusal = null; s.submission = candidate; s.written = written; });
+        /* Left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"): agent-harness's RunState states
+           `submission` and `refusal` as `JsonObject | null | undefined`, though its own applyJudgement stores any Json there; `s`
+           stays unstated until it does. */
+        const wrote = (s) => { s.queue = queue; s.refusal = null; s.submission = candidate; s.written = written; };
+        out.state = stateWith(state, wrote);
         return out;
       }
       /* F10's OTHER HALF, OBSERVED RATHER THAN ASSUMED. PL-3 answers a verbatim
@@ -510,7 +514,11 @@ export async function performStep(call, state, runId, model = null, logSeq) {
                          translation are the plane's. */
                       plane: answer };
       out.note = localize("agent-steps.work.refused_string_routing_to_adjust", "refused '{String}' — routing to ADJUST, never to a retry", { String: String(String(field(answer, "code") ?? field(answer, "reason") ?? "?")) });
-      out.state = stateWith(state, (s) => { s.queue = queue; s.refusal = answer; s.submission = candidate; });
+      /* Left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"): agent-harness's RunState states
+         `submission` and `refusal` as `JsonObject | null | undefined`, though its own applyJudgement stores any Json there; `s`
+         stays unstated until it does. */
+      const refused = (s) => { s.queue = queue; s.refusal = answer; s.submission = candidate; };
+      out.state = stateWith(state, refused);
       return out;
     }
 
@@ -647,14 +655,22 @@ export async function performPlanStep(call, state, runId) {
         out.submitted = true;
         out.proposed = true;
         out.note = `proposed '${String(field(candidate, "summary") ?? "").slice(0, 80)}'`;
-        out.state = stateWith(state, (s) => { s.queue = queue; s.refusal = null; s.submission = candidate; });
+        /* Left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"): agent-harness's RunState states
+           `submission` and `refusal` as `JsonObject | null | undefined`, though its own applyJudgement stores any Json there; `s`
+           stays unstated until it does. */
+        const proposed = (s) => { s.queue = queue; s.refusal = null; s.submission = candidate; };
+        out.state = stateWith(state, proposed);
         return out;
       }
       if (field(answer, "repeated") === true) out.verbatim = true;
       out.refused = { at: "optionpropose", code: field(answer, "code") ?? field(answer, "reason") ?? null, check: field(answer, "check") ?? null,
                       repeated: field(answer, "repeated") === true, plane: answer };
       out.note = localize("agent-steps.work.refused_string_routing_to_adjust_2", "refused '{String}' — routing to ADJUST, never to a retry", { String: String(String(field(answer, "code") ?? field(answer, "reason") ?? "?")) });
-      out.state = stateWith(state, (s) => { s.queue = queue; s.refusal = answer; s.submission = candidate; });
+      /* Left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"): agent-harness's RunState states
+         `submission` and `refusal` as `JsonObject | null | undefined`, though its own applyJudgement stores any Json there; `s`
+         stays unstated until it does. */
+      const refused = (s) => { s.queue = queue; s.refusal = answer; s.submission = candidate; };
+      out.state = stateWith(state, refused);
       return out;
     }
 
