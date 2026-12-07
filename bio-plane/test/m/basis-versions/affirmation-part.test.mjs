@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, block, version, merge, V } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { World } from "./fixture.mjs" */
+/** @import { World, BlockInput } from "./fixture.mjs" */
 /** @import { VersionActArgs, VersionActAnswer, BasisVersionsRefusal, RelayedRefusal } from "../../../src/basis-versions/index.mjs" */
 
 const D1 = "INFO-2026-0001-a", D2 = "INFO-2026-0002-b", D3 = "INFO-2026-0003-c", Q = "INQ-2026-0001-q";
@@ -16,6 +16,7 @@ function setup() {
   const w = world();
   for (const d of [D1, D2, D3]) w.doc(d);
   w.member("alice");
+  /** @type {BlockInput} */
   const three = {
     versions: [{ name: "three routes", description: "three separate routes to the same answer", relationship: "or", state: "suggested",
                  hidden: false, derived_from: null, author: ALICE, at: T }],

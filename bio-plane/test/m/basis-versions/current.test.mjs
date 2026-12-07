@@ -15,13 +15,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, block, version, merge, inqMd, projMd, V } from "./fixture.mjs";
 import { basisVersionsOps } from "../../../src/basis-versions/index.mjs";
-/** @import { World } from "./fixture.mjs" */
+/** @import { World, BlockRow } from "./fixture.mjs" */
 /** @import { VersionActArgs, BasisVersionsAnswer, BasisVersionsRefusal } from "../../../src/basis-versions/index.mjs" */
 
 const DOC = "INFO-2026-0001-a", DOC2 = "INFO-2026-0002-b", DOC3 = "INFO-2026-0003-c";
 const Q = "INQ-2026-0001-q", FOC = "FOCUS-2026-0002-legacy";
 const T = "2026-09-27T00:00:00Z", NOW = "2026-09-28T01:00:00Z";
 const ALICE = "member:alice";
+/** @type {BlockRow} */
 const ACC = { state: "accepted", state_by: ALICE, state_at: T, state_reason: "" };
 
 /* A question with two accepted readings and two suggested ones (one hidden), and four projects: A and B cite it, C never
@@ -41,7 +42,8 @@ function setup() {
 const current = (w, project, version, target = Q, o = {}) =>
   w.bv.versionCurrent({ target, version, project, author: ALICE, viewer: V("alice"), identity: ALICE, ...o });
 /** @param {World} w @param {string} [project] */
-const read = (w, project) => w.bv.basisVersions({ id: Q, viewer: V("alice"), ...(project ? { project } : {}) });
+const read = (w, project) => (project ? w.bv.basisVersions({ id: Q, viewer: V("alice"), project })
+  : w.bv.basisVersions({ id: Q, viewer: V("alice") }));
 /** The read's answer: one that is a refusal fails here, as each check of the members it answers would.
  *  @param {BasisVersionsAnswer | BasisVersionsRefusal} a @returns {BasisVersionsAnswer} */
 const answered = (a) => { if (!a.ok) assert.fail(JSON.stringify(a).slice(0, 300)); return a; };

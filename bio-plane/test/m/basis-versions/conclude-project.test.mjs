@@ -23,7 +23,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, block, version, merge, inqMd, V } from "./fixture.mjs";
-/** @import { World } from "./fixture.mjs" */
+/** @import { World, BlockRow } from "./fixture.mjs" */
 /** @import { BasisVersionsAnswer, BasisVersionsRefusal, RelayedRefusal } from "../../../src/basis-versions/index.mjs" */
 /** @import { ConcludeArgs, ConcludeAnswer } from "../../../src/basis-versions/conclude.mjs" */
 
@@ -38,6 +38,7 @@ const CLAIM_NP = "The ledger shows the transfer was booked before the council me
 const CLAIM_L = "The legacy question has a claimed answer.";
 const LEGACY_TEXT = "The legacy transfer was authorised.";
 const VA = "paper trail", VB = "the audit", VN = "no claim stated", VNP = "booked early", VL = "legacy reading";
+/** @type {BlockRow} */
 const ACC = { state: "accepted", state_by: RUTH, state_at: T, state_reason: "" };
 
 /* a project's current_versions block, one row per [inquiry, version] */
@@ -77,7 +78,8 @@ const conclude = (w, o) => w.bv.conclude({ author: RUTH, viewer: V("ruth"), iden
  *  @param {BasisVersionsAnswer | BasisVersionsRefusal} a @returns {BasisVersionsAnswer} */
 const answered = (a) => { if (!a.ok) assert.fail(JSON.stringify(a).slice(0, 300)); return a; };
 /** @param {World} w @param {string} id @param {string} [project] */
-const read = (w, id, project) => answered(w.bv.basisVersions({ id, viewer: V("ruth"), limit: 50, ...(project ? { project } : {}) }));
+const read = (w, id, project) => answered(project ? w.bv.basisVersions({ id, viewer: V("ruth"), limit: 50, project })
+  : w.bv.basisVersions({ id, viewer: V("ruth"), limit: 50 }));
 /** A conclusion for a project: an answer that is a refusal, a withdrawal or the no-project relationship's fails here, as
  *  each check of the members a project's conclusion answers would.
  *  @param {ConcludeAnswer} r */

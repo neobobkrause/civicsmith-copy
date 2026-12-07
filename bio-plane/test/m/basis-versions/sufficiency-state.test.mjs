@@ -39,7 +39,8 @@ const BLANK_SPELLINGS = ["", "   ", "\t", null, undefined];
 const onePart = (by) => ({
   id: Q,
   basis_versions: [{ name: "v1", description: "one part, composed by a run", relationship: "and", state: "suggested", hidden: false, at: T }],
-  basis_version_grounds: [{ version: "v1", ground: "whole", ...(by === undefined ? {} : { asserted_by: by }), at: T }],
+  basis_version_grounds: [by === undefined ? { version: "v1", ground: "whole", at: T }
+    : { version: "v1", ground: "whole", asserted_by: by, at: T }],
   basis_version_legs: [{ version: "v1", target: DOC, role: "supports", ground: "whole" }],
 });
 /* A two-part version whose grounds are asserted by `a` and `b`. */

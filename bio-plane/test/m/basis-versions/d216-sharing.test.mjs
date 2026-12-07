@@ -55,7 +55,8 @@ function setup() {
  *  @param {BasisVersionsAnswer | BasisVersionsRefusal} a @returns {BasisVersionsAnswer} */
 const answered = (a) => { if (!a.ok) assert.fail(JSON.stringify(a).slice(0, 300)); return a; };
 /** @param {World} w @param {string} [project] */
-const read = (w, project) => answered(w.bv.basisVersions({ id: Q, viewer: V("alice"), ...(project ? { project } : {}) }));
+const read = (w, project) => answered(project ? w.bv.basisVersions({ id: Q, viewer: V("alice"), project })
+  : w.bv.basisVersions({ id: Q, viewer: V("alice") }));
 /** @param {World} w @param {string} project @param {string} version */
 const current = (w, project, version) =>
   w.bv.versionCurrent({ target: Q, version, project, author: ALICE, viewer: V("alice"), identity: ALICE });
