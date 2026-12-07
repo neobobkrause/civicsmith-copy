@@ -6,30 +6,44 @@ import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, standardsOps } from "../../../src/standards/index.mjs";
 import { seeded, V, REASON } from "./fixture.mjs";
-const sameCode = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
+/** @import { OpFields } from "../../declared-ops.mjs" */
+/** An answer of this module's ops, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
+/** The ops these tests run. @typedef {"standardinforce" | "standarddeclare" | "standardadopt" | "lawrelate" | "courtlink"} Op */
+/** The world the calls run in, with the ids the sample fields stand for.
+ *  @typedef {{s: unknown, at: string, bt: string, ct: string, a: string, b: string, court: string, proposal: string}} Env */
+/** @param {unknown} v @returns {v is Answer} */
+const isAnswer = (v) => typeof v === "object" && v !== null;
+/** @param {unknown} x @param {unknown} y */
+const sameCode = (x, y) => isAnswer(x) && isAnswer(y) && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
 /* a world with two ordinances, a court decision and a proposal; the ids stand for the sample ones */
+/** @returns {Promise<Env>} */
 const mkEnv = async () => {
   const w = seeded();
-  w.at = w.passage().contentId; w.bt = w.passage().contentId; w.ct = w.passage().contentId;
-  w.a = w.declare({ cite: "PEBL § 10", text: [w.at] }).id;
-  w.b = w.declare({ cite: "PEBL § 20", text: [w.bt] }).id;
-  w.court = w.declare({ cite: "Doe v. Roe", kind: "court", issuer: "Supreme Court", text: [w.ct] }).id;
-  w.proposal = w.s.standardPropose({ cite: "PEBL § 77", kind: "ordinance", issuer: "Port Ellery Selectboard", why: "the team holds the town to it", proposer: V("carol"), viewer: V("carol") }).proposal.id;
-  return w;
+  const at = w.passage().contentId, bt = w.passage().contentId, ct = w.passage().contentId;
+  const a = w.declare({ cite: "PEBL § 10", text: [at] }).id;
+  const b = w.declare({ cite: "PEBL § 20", text: [bt] }).id;
+  const court = w.declare({ cite: "Doe v. Roe", kind: "court", issuer: "Supreme Court", text: [ct] }).id;
+  const proposal = w.s.standardPropose({ cite: "PEBL § 77", kind: "ordinance", issuer: "Port Ellery Selectboard", why: "the team holds the town to it", proposer: V("carol"), viewer: V("carol") }).proposal.id;
+  return Object.assign(w, { at, bt, ct, a, b, court, proposal });
 };
+/** @param {OpFields} f @param {OpFields} m @returns {OpFields} */
 const swap = (f, m) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, k in m ? m[k] : v]));
 
 /* a refusal names a field by its code (the table; an entry {code, end} also needs the answer to carry that end) or, as the default does, by the field as a whole word of its code or detail */
+/** @param {unknown} v @returns {string} */
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
-const named = (codes, strict = false) => (answer, field) => {
-  if (!answer || typeof answer !== "object") return false;
-  const hit = (c) => (typeof c === "string" ? answer.code === c || answer.reason === c || answer.error === c
+/** @param {{[field: string]: (string | {code: string, end: string})[]}} codes @param {boolean} [strict] */
+const named = (codes, strict = false) => /** @param {unknown} answer @param {string} field */ (answer, field) => {
+  if (!isAnswer(answer)) return false;
+  const hit = /** @param {string | {code: string, end: string}} c */ (c) => (typeof c === "string" ? answer.code === c || answer.reason === c || answer.error === c
     : (answer.code === c.code || answer.reason === c.code) && Object.entries(c).every(([k, v]) => k === "code" || answer[k] === v));
   if ((codes[field] || []).some(hit)) return true;
   return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([answer.code, answer.detail].map(words).join(" "));
 };
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
-const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (given) => {
+/** @param {Op} op @param {{[stamp: string]: string}} [stamps] @param {(() => Promise<Env>) | null} [setup]
+ *  @param {((url: URL, fields: OpFields, env: Env, op: Op) => unknown) | null} [invoke] @param {((given: OpFields, env: Env) => OpFields) | null} [adapt] */
+const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => /** @param {OpFields} given */ async (given) => {
   const env = setup ? await setup() : await (mkEnv());
   const fields = adapt ? adapt(given, env) : given;
   const q = new URLSearchParams({ op, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { seeded, V, REASON } from "./fixture.mjs";
 import { IN_FORCE_STATES } from "../../../src/standards/index.mjs";
 
+/** An event id the record does not hold. @param {string} s @returns {string} */
 const EV = (s) => `EVT-2026-${s.padEnd(16, "0").slice(0, 16)}`;
 
 test("R20 inForceAt for one standard answers {state, why, standard, version} through civil-time.validAt over its period: a bound given as an enactment event is read from the event's when; an event with no when, a band, one not held or no events module wired answers undetermined with why; never a default; it writes nothing and never throws", () => {
@@ -46,6 +47,7 @@ test("R20 with an instrument key, the version whose period covers the date answe
   const v1 = w.declare({ text: [t], period: { from: "2010-01-01", to: "2019-12-31" }, portion: { path: "12(a)", content_id: t } }).id;
   const v2 = w.declare({ text: [t], period: { from: "2020-01-01", to: "2029-12-31" }, portion: { path: "12(a)", content_id: t } }).id;
   const key = "/eli/xx-port-ellery/selectboard/12";
+  /** @param {string} date @param {{portion?: string}} [extra] */
   const at = (date, extra = {}) => w.s.inForceAt({ key, date, ...extra });
   assert.deepEqual([at("2015-06-01").state, at("2015-06-01").standard], ["in_force", v1]);
   assert.deepEqual([at("2025-06-01").state, at("2025-06-01").standard], ["in_force", v2]);
@@ -135,11 +137,11 @@ test("R8 with at, standardsIn carries R7's answer, relations and event bounds in
     assert.equal(w.s.lawRelate({ type: "repeals", from: ids[5], to: old, citation: amend, effective: "2020-01-01", reason: REASON,
                                  author: V("bob"), viewer: V("bob") }).ok, true);
   const page = w.s.standardsIn({ viewer: V("carol"), at: "2021-01-01", limit: 2 });
-  assert.deepEqual(page.items.map((x) => x.id), ids.slice(3, 5));
+  assert.deepEqual(page.items.map(/** @param {{id: string}} x */ (x) => x.id), ids.slice(3, 5));
   assert.deepEqual([page.count, page.truncated, page.cursor], [2, true, ids[4]]);
-  assert.ok(page.items.every((x) => x.in_force.state === "undetermined"));
+  assert.ok(page.items.every(/** @param {{in_force: {state: string}}} x */ (x) => x.in_force.state === "undetermined"));
   const rest = w.s.standardsIn({ viewer: V("carol"), at: "2021-01-01", limit: 2, after: page.cursor });
-  assert.deepEqual([rest.items.map((x) => x.id), rest.truncated], [[ids[5]], false]);
+  assert.deepEqual([rest.items.map(/** @param {{id: string}} x */ (x) => x.id), rest.truncated], [[ids[5]], false]);
   assert.equal(w.s.standardsIn({ viewer: V("carol"), at: "2015-01-01" }).count, 6);
 });
 

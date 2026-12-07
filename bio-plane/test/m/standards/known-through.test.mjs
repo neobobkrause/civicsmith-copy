@@ -5,12 +5,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, V, REASON } from "./fixture.mjs";
 import { standardsOps } from "../../../src/standards/index.mjs";
+/** @import { Standards } from "../../../src/standards/index.mjs" */
+/** A passage `w.passage` mints: its content id, its document and its capture. @typedef {{contentId: string, bundleId: string, capSha: string}} Passage */
+/** What these tests use of the fixture's world. @typedef {{s: Standards, passage: (name: string, options: {address: string, retrieved: string}) => Passage}} World */
 
 const PAGE0 = { kind: "pdf-page", page: 0 };
+/** @param {World} w @param {string} [name] */
 const checkedSource = (w, name = "portal") => w.passage(name, { address: `https://ex.org/${name}`, retrieved: "2026-09-01T18:00:00Z" });
+/** @param {World} w @param {string} standard @param {string} day @param {Passage} src */
 const through = (w, standard, day, src) =>
   w.s.inForceThroughRecord({ standard, through: day, source: { captureSha: src.capSha, extent: PAGE0 }, reason: REASON,
                              author: V("bob"), viewer: V("bob") });
+/** @param {World} w @param {string} id @param {string} date */
 const door = (w, id, date) =>
   standardsOps(w.s, new URL(`https://plane.test/?id=${id}&date=${date}&viewer=${encodeURIComponent(V("carol"))}`), {}).standardinforce();
 
@@ -18,10 +24,12 @@ test("R7 R20 standardinforce and inForceAt carry known_through {through, source:
   const w = seeded();
   const src = checkedSource(w);
   const s = w.declare({ period: { from: "2020-01-01", to: null } }).id;
+  /** @param {string} d @param {string} [id] */
   const at = (d, id = s) => w.s.inForceAt({ standard: id, date: d, viewer: V("carol") });
   assert.equal(door(w, s, "2026-09-01").known_through, undefined, "control: no record yet, none carried");
   const rec = through(w, s, "2026-09-01", src);
   assert.equal(rec.ok, true, JSON.stringify(rec).slice(0, 300));
+  if (!("record" in rec)) return assert.fail("the record is made: its answer carries it");
   const want = { through: "2026-09-01", source: { captureSha: src.capSha, extent: PAGE0 }, by: V("bob") };
   const alias = door(w, s, "2026-09-01");
   assert.equal(alias.state, "in_force");
