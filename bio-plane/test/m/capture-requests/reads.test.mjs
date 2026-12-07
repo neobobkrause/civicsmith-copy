@@ -8,6 +8,9 @@ import { captureRequestAttribution, captureRequestsOps, CAPTURE_REQUEST_TTL_MS, 
 import { RENDER_CAPTURE_CHECKS } from "../../../src/acquisition/index.mjs";
 /** @import { Refusal, CaptureRequestAnswer, RequestPage, WaitSource } from "../../../src/capture-requests/index.mjs" */
 /** @import { Hid } from "../../../src/record-core/index.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** `v`, failing the test when it is null or undefined. @template T @param {T | null | undefined} v @param {string} what @returns {T} */
 const present = (v, what) => { if (v === null || v === undefined) assert.fail(`${what} is present`); return v; };
@@ -194,9 +197,9 @@ test("R28 bundlesOf answers a request's target and lead inquiry (either absent w
   const row = (authority) => ({ actor_class: "plane", actor: null, authority_kind: "sweep", authority, level: "document",
     subject_kind: "address", subject: "https://x/", state: "LOOKED_ABSENT", governed: false, condition: null, bound: null,
     result_kind: null, result_ref: null, detail: null });
-  assert.equal(w.obs.rowVisible(row(a), V("ann")), true);
-  assert.equal(w.obs.rowVisible(row(hidden), V("ann")), false);
-  assert.equal(w.obs.rowVisible(row(hidden), V("inner")), true);
+  assert.equal(w.obs.rowVisible(unstated(row(a)), V("ann")), true);
+  assert.equal(w.obs.rowVisible(unstated(row(hidden)), V("ann")), false);
+  assert.equal(w.obs.rowVisible(unstated(row(hidden)), V("inner")), true);
 });
 
 test("R29 waits answers a run's outstanding requests (requested or draining, unexpired) and its completions not yet told it (captured, refused and expired with run_woken_at null), each bounded by 25; markWoken stamps them", async () => {

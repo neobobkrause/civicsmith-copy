@@ -19,6 +19,9 @@ import { normalizeAddress, fragmentOf } from "../../../src/subresources.mjs";
 /** @import { GovernorEnv } from "../../../src/host-governor/index.mjs" */
 /** @import { Steps } from "../../../src/steps/index.mjs" */
 /** @import { RequestRow, CaptureArmBody, CaptureRequestFields, WaitSource, CapturedForArgs, CapturedFor } from "../../../src/capture-requests/index.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** A value a column of this storage's tables holds, as node:sqlite hands it back (no table here holds a blob).
  *  @typedef {string | number | bigint | null} StoredValue */
@@ -288,7 +291,7 @@ export function world({ env = ENV, configured, credentials = true, group = "test
   if (order !== undefined) deps.order = order;
   if (standards !== undefined) deps.standards = standards;
   deps.steps = stepsOf_;
-  const cr = captureRequestsOf(host, deps);
+  const cr = captureRequestsOf(host, unstated(deps));
   cr.migrate();
   const w = {
     st, host, record, membership, promotion, obs, governor, creds, capture, runs, cr, clock, waitRegs, agents, asked,
