@@ -5,10 +5,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, OPEN, INQ, ORG, T0 } from "./world.mjs";
 import { AI_RUNS_CHECKS, RUN_MODES } from "../../../src/run-rules/index.mjs";
+/** @import { OpenAnswer, VerificationAnswer, VerificationArgs } from "../../../src/ai-runs/index.mjs" */
 
 /**
- * A refusal of this module's acts as these checks read it: its code and its row, each perhaps absent.
- * @typedef {{readonly code?: unknown, readonly check?: unknown, readonly translation?: unknown}} RefusalRead
+ * A refusal of this module's acts as these checks read it: an open's or a verification's answer, its code and row read from it.
+ * @typedef {OpenAnswer | VerificationAnswer} RefusalRead
  */
 /**
  * A code of run-rules' table of this module's checks.
@@ -34,6 +35,7 @@ test("R40 (K1606): an open refuses `ask` (deployed apart, and no run) by C-109.1
   const before = w.dump();
   const ask = await w.runs.open(OPEN({ mode: "ask" }));
   refused(ask, "AI_RUN_MODE_NOT_DEPLOYED");
+  assert.ok("deployed" in ask, JSON.stringify(ask).slice(0, 300));
   assert.deepEqual(ask.deployed, ["check"], "investigate is flagged but not yet deployable; ask is no run");
   refused(await w.runs.open(OPEN({ mode: "investigate" })), "AI_RUN_MODE_NOT_DEPLOYED");
   assert.equal(w.dump(), before);
@@ -61,7 +63,7 @@ test("R40 (K1606; run-rules R19): verificationRecord writes verification_recorde
   const w = await vWorld(["check", "investigate"]);
   await w.runs.open(OPEN({ run: "C1" }));
   const before = w.dump() + JSON.stringify(w.rows(`SELECT * FROM ai_mode_verifications`));
-  /** @param {{mode?: string, run?: string, by?: string | null, evidence?: string[] | string}} o @param {string} field */
+  /** @param {VerificationArgs} o @param {string} field */
   const unfit = (o, field) => { const r = w.runs.verificationRecord({ mode: "check", run: "C1", evidence: EVIDENCE, by: "member:ann", at: T0, ...o });
     refused(r, "AI_RUN_VERIFICATION_UNFIT"); assert.equal(r.field, field, JSON.stringify(o)); };
   unfit({ mode: "ask" }, "mode");

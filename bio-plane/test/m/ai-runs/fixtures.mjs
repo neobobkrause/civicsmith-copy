@@ -4,7 +4,8 @@
 import { world, OPEN, INQ, PROJ, ORG, T0, agentWorker } from "./world.mjs";
 import { AI_RUN_MODE_WRITES } from "../../../src/ai-runs/index.mjs";
 import { ceilingRefusal } from "../ai-use/fixtures.mjs";
-/** @import { World, WorldOpAnswer } from "./world.mjs" */
+/** @import { World, WorldOpAnswer, WorldQuery } from "./world.mjs" */
+/** @import { OpenArgs } from "../../../src/ai-runs/index.mjs" */
 
 /**
  * An answer `must` reads: refused where absent, `ok: false` or `started: false`.
@@ -108,9 +109,11 @@ export async function airunRefusal() {
   await w.group("ann", "bob");
   w.project(PROJ, "ann");
   w.bundle(INQ);
+  /** @type {OpenArgs} */
   const ann = { principalPlane: "member:ann", principalClaude: "member:ann", actor: "member:ann", viewer: "member:ann" };
   must(await w.runs.open(OPEN({ run: "R1", ...ann })), "open on a question");
   must(await w.runs.open(OPEN({ run: "R2", contextType: "project", contextId: PROJ, ...ann })), "open in a project");
+  /** @type {WorldQuery} the stamps of bob's call */
   const bob = { principal: "member:bob", actor: "member:bob", viewer: "member:bob" };
   return {
     run: "R1", hiddenRun: "R2",

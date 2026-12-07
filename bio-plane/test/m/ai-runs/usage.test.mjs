@@ -11,10 +11,11 @@ import { world, OPEN, INQ, PROJ, ANN, ORG, T0, USAGE, sha, agentWorker } from ".
 import { aiUseOf, AI_USE_TABLES } from "../../../src/ai-use/index.mjs";
 import { AI_RUNS_CHECKS } from "../../../src/run-rules/index.mjs";
 /** @import { World, WorldOptions, WorldBody } from "./world.mjs" */
+/** @import { OpenAnswer, TickAnswer, OpenArgs } from "../../../src/ai-runs/index.mjs" */
 
 /**
- * A refusal as these checks read it: its code, its row and its words, each perhaps absent.
- * @typedef {{readonly code?: unknown, readonly check?: unknown, readonly translation?: unknown, readonly detail?: unknown}} RefusalRead
+ * A refusal as these checks read it: an open's or a tick's answer, its code, row and words read from it.
+ * @typedef {OpenAnswer | TickAnswer} RefusalRead
  */
 /**
  * A code of run-rules' table of this module's checks.
@@ -187,6 +188,7 @@ test("R52 (B5): open asks ai-use.useCheck for the paying account and the member'
   const o = await w.runs.open(OPEN({ run: "R2", at: at("00:03:00") }));
   assert.equal(o.started, false);
   limitReached(o);
+  assert.ok("scope" in o && "unit" in o && "period" in o, JSON.stringify(o).slice(0, 300));
   assert.deepEqual([o.whose, o.scope, o.unit, o.period, o.use], ["own", "overall", "calls", "day", "run"]);
   assert.equal("ok" in o, false, "the open's own shape: `started: false` leads");
   assert.equal(all(w), before, "nothing written");
@@ -210,6 +212,7 @@ test("R52 (B11, K2516): a monthly limit reached refuses the open and the tick AI
   const o = await w.runs.open(OPEN({ run: "R2", at: "2026-07-20T00:00:00Z" }));
   assert.equal(o.started, false);
   limitReached(o);
+  assert.ok("period" in o, JSON.stringify(o).slice(0, 300));
   assert.equal(o.period, "month");
   const t = await w.runs.tick({ run: "R1", viewer: "admin", caller: ORG, at: "2026-07-20T00:00:00Z" });
   assert.equal(t.ticked, false);
@@ -292,6 +295,9 @@ test("R76: read and close answer the run's cost (ai-use.actualOf for the run) to
   await w.runs.tick({ run: "R1", viewer: "admin", caller: ORG, at: at("00:05:00"), usage: [call("check", {}, 2)] });
   /* the owner: ann's own account pays */
   const mine = held((await w.runs.read({ run: "R1", viewer: ANN })).session);
+  /* R76: the cost is ai-use's figures, whose kinds that module does not yet state: each read where it is held */
+  assert.ok(typeof mine.cost === "object" && mine.cost !== null && "final" in mine.cost && "owner" in mine.cost
+    && "calls" in mine.cost && "tokens" in mine.cost && "cost" in mine.cost, JSON.stringify(mine.cost));
   assert.deepEqual(mine.cost && [mine.cost.final, mine.cost.owner, mine.cost.calls, mine.cost.tokens, mine.cost.cost],
     [false, "member:ann", 2, 1200, { usd: 0.012 }], JSON.stringify(mine.cost));
   /* the negative control: others who see the run, the founder and another administrator among them */
@@ -303,8 +309,12 @@ test("R76: read and close answer the run's cost (ai-use.actualOf for the run) to
   /* close, read by its viewer: the owner is answered the final cost */
   const closed = await w.runs.close({ run: "R1", bound: "completed", caller: ORG, viewer: ANN, at: at("00:06:00") });
   assert.equal(closed.terminated, true, JSON.stringify(closed).slice(0, 300));
+  assert.ok("cost" in closed && typeof closed.cost === "object" && closed.cost !== null && "final" in closed.cost
+    && "calls" in closed.cost && "cost" in closed.cost, JSON.stringify(closed).slice(0, 300));
   assert.deepEqual([closed.cost.final, closed.cost.calls, closed.cost.cost], [true, 2, { usd: 0.012 }]);
-  assert.equal(held((await w.runs.read({ run: "R1", viewer: ANN })).session).cost.final, true);
+  const ended = held((await w.runs.read({ run: "R1", viewer: ANN })).session).cost;
+  assert.ok(typeof ended === "object" && ended !== null && "final" in ended, JSON.stringify(ended));
+  assert.equal(ended.final, true);
   assert.equal("cost" in held((await w.runs.read({ run: "R1", viewer: "member:bob" })).session), false);
   /* a close whose viewer is not the paying account's owner answers no cost key */
   await w.runs.open(OPEN({ run: "R2" }));
@@ -312,7 +322,9 @@ test("R76: read and close answer the run's cost (ai-use.actualOf for the run) to
   const other = await w.runs.close({ run: "R2", bound: "completed", caller: ORG, viewer: "admin", at: at("00:08:00") });
   assert.equal(other.terminated, true);
   assert.equal("cost" in other, false);
-  assert.equal(held((await w.runs.read({ run: "R2", viewer: ANN })).session).cost.final, true, "the owner still reads it");
+  const still = held((await w.runs.read({ run: "R2", viewer: ANN })).session).cost;
+  assert.ok(typeof still === "object" && still !== null && "final" in still, JSON.stringify(still));
+  assert.equal(still.final, true, "the owner still reads it");
 });
 
 test("R52, R19: a run carries the account of the member whose act started it — the session member, else the member a member-kind key acts for, else the member a machine credential names — recorded as principal_claude (the paying owner) and principal_claude_ref (the member), both answered by R19's principal; with no member's act AI_RUN_NOT_A_MEMBER_ACT (run-rules R18, K1606), with none held AI_NO_ACCOUNT, before anything is written", async () => {
@@ -327,13 +339,14 @@ test("R52, R19: a run carries the account of the member whose act started it —
   const named = await w.runs.open(OPEN({ principalClaude: "member:dan" }));
   assert.equal(named.started, false);
   refused(named, "AI_NO_ACCOUNT");
+  assert.ok(typeof named.translation === "string" && typeof named.detail === "string", JSON.stringify(named).slice(0, 300));
   assert.equal(COST.test(named.translation + named.detail), false);
   assert.equal(all(w), before, "nothing written");
   /* after the earlier refusals: a malformed request is still its own refusal */
   assert.equal((await w.runs.open(OPEN({ principalClaude: "instance", skillVersion: "" }))).code, "AI_RUN_SKILL_VERSION_UNNAMED");
   assert.equal((await w.runs.open(OPEN({ principalClaude: "instance", rerunOf: "R404" }))).code, "AI_RUN_RERUN_UNKNOWN");
   /* the account member, in each case */
-  /** @param {string} run @param {WorldBody} o */
+  /** @param {string} run @param {OpenArgs} o */
   const opened = async (run, o) => { const r = await w.runs.open(OPEN({ run, ...o })); assert.equal(r.started, true, JSON.stringify(r));
     return w.row(`SELECT principal_claude, principal_claude_ref FROM ai_runs WHERE run=?`, run); };
   const bob = { principal_claude: "member:bob", principal_claude_ref: "member:bob" };
@@ -348,7 +361,7 @@ test("R52, R19: a run carries the account of the member whose act started it —
 test("R52 (K1755): a member with no account of their own is served by the group's API key while it is held and on — the run opens as that member's act (principal_claude the group's key, principal_claude_ref the member), its use counted to the group's account and that member, held by the group account's limits; the key off or removed, AI_NO_ACCOUNT; ai-accounts' other refusals (the key's notice unread) relayed as given; nothing written on any refusal", async () => {
   const w = await useWorld();
   const C = w.aiAccounts;
-  /** @param {string} run @param {WorldBody} [over] */
+  /** @param {string} run @param {OpenArgs} [over] */
   const danOpen = (run, over = {}) => w.runs.open(OPEN({ run, contextType: "project", contextId: PROJ, actor: "dan", viewer: "member:dan",
                                                           principalPlane: "member:dan", ...over }));
   /* no key yet: dan has no assistant */
@@ -397,7 +410,7 @@ test("R52 (K1755): a member with no account of their own is served by the group'
 test("R52 (T41; ai-accounts R11): a run over a project whose own account is held and on is paid by the project (principal_claude project:<id>, principal_claude_ref the member), its use counted to the project's account and that member, its cost answered to the project's owner and not to the member whose act it is; without the project's account the member's own pays", async () => {
   const w = await useWorld();
   const C = w.aiAccounts;
-  /** @param {string} run @param {WorldBody} [over] */
+  /** @param {string} run @param {OpenArgs} [over] */
   const bobOpen = (run, over = {}) => w.runs.open(OPEN({ run, contextType: "project", contextId: PROJ, actor: "bob", viewer: "member:bob",
                                                           principalPlane: "member:bob", ...over }));
   /* the control: no project account, bob's own pays */
@@ -422,7 +435,9 @@ test("R52 (T41; ai-accounts R11): a run over a project whose own account is held
   assert.deepEqual(w.rows(`SELECT owner, member, use, calls FROM ai_usage WHERE owner LIKE 'project:%'`),
     [{ owner: `project:${PROJ}`, member: "bob", use: "run", calls: 2 }]);
   /* R76: the cost to the project's owner, not to bob, whose act it is */
-  assert.equal(held((await w.runs.read({ run: "P1", viewer: ANN })).session).cost.owner, `project:${PROJ}`);
+  const paid = held((await w.runs.read({ run: "P1", viewer: ANN })).session).cost;
+  assert.ok(typeof paid === "object" && paid !== null && "owner" in paid, JSON.stringify(paid));
+  assert.equal(paid.owner, `project:${PROJ}`);
   assert.equal("cost" in held((await w.runs.read({ run: "P1", viewer: "member:bob" })).session), false);
   /* the project's own limits hold the run */
   limit(w, `project:${PROJ}`, "member:ann", { amount: 2 });
@@ -448,7 +463,7 @@ test("R72, R18: a provider's refusal for a spent limit (429 enforced_spend_limit
     woken: () => (reqs[0].woken ? [] : ["R1"]), completions: () => (reqs[0].woken ? [] : [{ request: "q1", state: "captured" }]),
     markWoken: () => { reqs[0].woken = true; } });
   const k = await x.runs.wake(Date.parse(at("00:00:10")));
-  const d = k.wakes[0].dispatch;
+  const d = held(held(k.wakes[0]).dispatch);
   assert.deepEqual([d.state, d.provider_limit, k.dispatched], ["LIMIT", true, 0], JSON.stringify(d));
   assert.equal(aw.calls.length, 1, "the dispatch was made, carrying ann's account");
   assert.equal(held(aw.calls[0]).body.account.member, "member:ann");
@@ -472,8 +487,9 @@ test("R72, R18: a provider's refusal for a spent limit (429 enforced_spend_limit
     woken: () => (reqs2[0].woken ? [] : ["R1"]), completions: () => (reqs2[0].woken ? [] : [{ request: "q1", state: "captured" }]),
     markWoken: () => { reqs2[0].woken = true; } });
   const k2 = await y.runs.wake(Date.parse(at("00:00:10")));
-  assert.equal(k2.wakes[0].dispatch.state, "REFUSED");
-  assert.equal("provider_limit" in k2.wakes[0].dispatch, false);
+  const d2 = held(held(k2.wakes[0]).dispatch);
+  assert.equal(d2.state, "REFUSED");
+  assert.equal("provider_limit" in d2, false);
 });
 
 test("R53: the module's tables are declared explicitly through record-core's declareTable, ai_runs, ai_run_bounds and inquiry_run_surfacings with a run's sight, as R38 purges them; the counter and the limits are no longer this module's (ai-use R7), and a bundle's purge leaves them", async () => {

@@ -10,7 +10,8 @@ import { stepsWorld } from "../steps/fixtures.mjs";
 import { AI_RUN_MODE_WRITES } from "../../../src/ai-runs/index.mjs";
 import { AI_RUN_WRITES } from "../../../src/credentials/index.mjs";
 import { AI_RUNS_CHECKS, CIVICSMITH_TEST_SET, untestedLabel } from "../../../src/run-rules/index.mjs";
-/** @import { World, WorldEnv, WorldOptions, WorldBody, AgentAnswer, AgentWorker } from "./world.mjs" */
+/** @import { World, WorldEnv, WorldOptions, WorldOpAnswer, AgentAnswer, AgentWorker } from "./world.mjs" */
+/** @import { OpenAnswer, OpenArgs, DispatchMemberArgs } from "../../../src/ai-runs/index.mjs" */
 
 /**
  * `memberWorld`'s options: how ann's act is served (`signin`, `apikey` or `group`), the run's mode, whether her session
@@ -18,11 +19,12 @@ import { AI_RUNS_CHECKS, CIVICSMITH_TEST_SET, untestedLabel } from "../../../src
  * @typedef {{account?: string, mode?: string, principal?: string, env?: WorldEnv, opts?: WorldOptions}} MemberWorldOptions
  */
 
+/** @type {WorldEnv} a test instance's pair of bindings */
 const PAIR = { CIVICSMITH_TEST_INSTANCE: "biosmoke7", INSTANCE_NAME: "biosmoke7" };
 const EMPTY = CIVICSMITH_TEST_SET;          // Civicsmith's own set, v1 with no matters: no bar can be held on it
 /** What a read answers where the test holds it is there: a row, a session, an entry. @template T @param {T | null | undefined} v @returns {T} */
 const held = (v) => { assert.ok(v, "held"); return v; };
-/** @param {{readonly started?: unknown, readonly code?: unknown, readonly check?: unknown}} r */
+/** @param {OpenAnswer | WorldOpAnswer} r an open's answer, by the act or through the op */
 const refusedMode = (r) => assert.deepEqual([r.started, r.code, r.check], [false, "AI_RUN_MODE_NOT_DEPLOYED", "C-109.1"],
   JSON.stringify(r).slice(0, 300));
 
@@ -114,6 +116,7 @@ test("R78, R10, R19, R28: a run the bar admitted carries no label — untested i
   const w = world({ env: PAIR });
   await w.group("ann"); w.bundle(INQ);
   const o = await w.runs.open(OPEN());
+  assert.equal(o.started, true, JSON.stringify(o));
   assert.deepEqual([o.started, o.untested], [true, null]);
   assert.equal(held((await w.runs.read({ run: "R1", viewer: "admin" })).session).untested, null);
   assert.equal(held(w.runs.runFor("R1", "admin")).untested, null);
@@ -121,6 +124,7 @@ test("R78, R10, R19, R28: a run the bar admitted carries no label — untested i
 });
 
 test("R78, R23's input: an exploring run's origin is judged with investigate's admission through partAdmitted — refused while check is unverified even on a test instance; once check is verified live, admitted on the exception; control: the same record on a non-test instance stays refused", async () => {
+  /** @type {OpenArgs} */
   const own = { origin: "explore", place: stepsWorld().place, work: "find the fee schedule" };
   /** @type {[WorldEnv, boolean][]} a test instance, and not one */
   const instances = [[PAIR, true], [{}, false]];
@@ -152,8 +156,10 @@ const SHAPE = /^aik-[0-9a-f]{64}$/;
  *  sign-in (`signin`), her API-key reference (`apikey`), or the group's key (`group`). */
 /** @param {AgentWorker | null} aw @param {MemberWorldOptions} [options] */
 async function memberWorld(aw, { account = "signin", mode = "check", principal = "session", env = {}, opts = {} } = {}) {
+  /** @type {WorldOptions} the modes a plan run needs deployed */
+  const modes = mode === "plan" ? { deployedModes: ["check", "plan"] } : {};
   const w = world({ env: { AGENT_WORKER: aw, STORE: { idFromName: (/** @type {string} */ n) => `id:${n}` }, AI_RUN_DISPATCH_WAIT_MS: "50", ...env },
-                    ...(mode === "plan" ? { deployedModes: ["check", "plan"] } : {}), ...opts });
+                    ...modes, ...opts });
   await w.group("ann", "bob", { noAccount: ["ann", "bob"] });
   if (account === "signin") await w.signin("ann");
   if (account === "apikey") await w.account("ann");
@@ -200,7 +206,7 @@ test("R18 (T47; N955; credentials R63): a check run opened by her session is dis
   const aw = agentWorker();
   const { w } = await memberWorld(aw);
   const d = await w.runs.dispatchMemberRun({ run: "R1", by: "member:ann", at: "2026-07-01T00:01:00Z" });
-  assert.deepEqual([d.found, d.dispatched, d.dispatch.state], [true, true, "DISPATCHED"], JSON.stringify(d));
+  assert.deepEqual([d.found, d.dispatched, held(d.dispatch).state], [true, true, "DISPATCHED"], JSON.stringify(d));
   assert.equal(aw.calls.length, 1);
   assert.equal(held(aw.calls[0]).url, "https://agent-worker/run");
   const sent = held(aw.calls[0]).body;
@@ -258,7 +264,9 @@ test("R18 (T47) controls: a `credential` in the request changes nothing and is n
   const aw = agentWorker();
   const { w } = await memberWorld(aw);
   for (const credential of [TOKEN_M, "not-a-token", { toString() { throw new Error("read"); } }]) {
-    const d = await w.runs.dispatchMemberRun({ run: "R1", by: "member:ann", credential });
+    /** @type {DispatchMemberArgs & {credential: unknown}} a field the dispatch does not take */
+    const asked = { run: "R1", by: "member:ann", credential };
+    const d = await w.runs.dispatchMemberRun(asked);
     assert.equal(d.dispatched, true, JSON.stringify(d));
   }
   assert.equal(aw.calls.length, 3);
@@ -305,7 +313,7 @@ test("R18 (T46, T47) controls: another member's `by` is AI_RUN_NOT_PRINCIPAL; ab
   const aw = agentWorker();
   const { w, stamp } = await memberWorld(aw);
   const before = w.dump();
-  /** @param {WorldBody} o */
+  /** @param {DispatchMemberArgs} o */
   const disp = (o) => w.runs.dispatchMemberRun({ run: "R1", by: "member:ann", ...o });
   const notPrincipal = await disp({ by: "member:bob" });
   assert.deepEqual([notPrincipal.dispatched, notPrincipal.code, notPrincipal.check],
@@ -384,7 +392,7 @@ test("R18 (T46): the wake still withholds a member's own sign-in run as MEMBER_P
   for (const answer of answers) {
     const x = await memberWorld(agentWorker(answer));
     const r = await x.w.runs.dispatchMemberRun({ run: "R1", by: "member:ann" });
-    assert.deepEqual([r.dispatched, r.dispatch.state], [false, answer === "throw" ? "SILENT" : "REFUSED"]);
+    assert.deepEqual([r.dispatched, held(r.dispatch).state], [false, answer === "throw" ? "SILENT" : "REFUSED"]);
     const rows = runLog(x.w);
     assert.equal(rows.length, 1);
     const detail = held(rows[0]).detail;
@@ -393,7 +401,7 @@ test("R18 (T46): the wake still withholds a member's own sign-in run as MEMBER_P
   }
   const slow = await memberWorld(agentWorker("hang"));
   const r = await slow.w.runs.dispatchMemberRun({ run: "R1", by: "member:ann" });
-  assert.deepEqual([r.dispatched, r.dispatch.state, runLog(slow.w).length], [false, "SILENT", 1], "R82: no acceptance within the bound");
+  assert.deepEqual([r.dispatched, held(r.dispatch).state, runLog(slow.w).length], [false, "SILENT", 1], "R82: no acceptance within the bound");
   const slowDetail = held(runLog(slow.w)[0]).detail;
   assert.ok(typeof slowDetail === "string", "the entry's detail is text");
   assert.match(slowDetail, /did not complete .*still resumable/);
@@ -423,6 +431,7 @@ test("R14 (T47; N955; credentials R63): after the exit commits a run's ending, e
   await t.w.runs.dispatchMemberRun({ run: "R3", by: "member:ann" });
   const tk = await t.w.runs.tick({ run: "R3", consume: { fetches: 1 }, caller: t.stamp, viewer: "member:ann", actor: "member:ann" });
   assert.ok("ended" in tk, JSON.stringify(tk));
+  assert.equal(tk.ticked, true, JSON.stringify(tk));
   assert.equal(tk.ended && tk.ended.terminated, true, JSON.stringify(tk));
   assert.notEqual(held(runCreds(t.w, "R3")[0]).revoked_at, null);
   /* control: the credentials call throws — the ending and its answer are as they would be */

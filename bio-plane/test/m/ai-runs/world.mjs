@@ -21,7 +21,10 @@ import { aiRunsOf, aiRunsOps } from "../../../src/ai-runs/index.mjs";
 /** @import { AiAccounts, ReferenceSet } from "../../../src/ai-accounts/index.mjs" */
 /** @import { PromoteAnswer, FactFn, FactRegistered, Refusal as PromotionRefusal, StepCheck, StepProjection, Registered as StepRegistered } from "../../../src/promotion/index.mjs" */
 /** @import { BiasService, Adopted } from "../../../src/bias/index.mjs" */
-/** @import { AiRuns, OpenArgs } from "../../../src/ai-runs/index.mjs" */
+/** @import { AiRuns, OpenArgs, RunsDeps } from "../../../src/ai-runs/index.mjs" */
+/** @import { RetrievalDeps } from "../../../src/retrieval/index.mjs" */
+/** @import { MigratedSurfacing } from "../../../src/inquiry/index.mjs" */
+/** @import { Steps } from "../../../src/steps/index.mjs" */
 
 /**
  * A value a row of the world's store holds: text, a number or null (no table here holds bytes).
@@ -72,10 +75,10 @@ import { aiRunsOf, aiRunsOps } from "../../../src/ai-runs/index.mjs";
  * holding a passing record on it.
  * @typedef {Object} WorldOptions
  * @property {WorldEnv} [env]
- * @property {unknown} [inquiry]
+ * @property {{migratedSurfacing?: (bundleId: unknown) => MigratedSurfacing | null} | null} [inquiry] inquiry's migration-replay reader, or a stand-in at it
  * @property {string[] | undefined} [deployedModes]
  * @property {string | null} [zone]
- * @property {unknown} [steps]
+ * @property {unknown} [steps] a stand-in at steps' interface (its `Steps` is a class a stand-in cannot be)
  * @property {unknown} [aiUse]
  * @property {WorldTestSet} [testSet]
  * @property {readonly string[]} [bars]
@@ -315,9 +318,22 @@ export function world({ env = {}, inquiry = undefined, deployedModes = undefined
   const bias = biasOf(ctx, { env });
   /* `zone`: the group's governing time zone as retrieval answers it (its R69), from an active profile's `time_zone`. */
   if (zone) record.setSetting("jurisdiction_profiles", ["zone-profile"], "admin");
-  retrievalOf(ctx, zone ? { combine: () => ({ ok: true, view: { time_zone: { value: zone } } }), localFacts: null } : undefined).migrate();
-  const runs = aiRunsOf(ctx, env, { inquiry, ...(deployedModes ? { deployedModes } : {}), ...(steps ? { steps } : {}),
-                                    ...(aiUse ? { aiUse } : {}), testSet });
+  /* a stand-in combination naming the zone alone, where jurisdictions' View states a whole profile: retrieval reads only
+     the zone of it here */
+  retrievalOf(ctx, zone ? /** @type {RetrievalDeps} a stand-in view of the zone alone (R16: a place) */ (/** @type {unknown} */
+    ({ combine: () => ({ ok: true, view: { time_zone: { value: zone } } }), localFacts: null })) : undefined).migrate();
+  /** @type {RunsDeps} */
+  const modesDep = deployedModes ? { deployedModes } : {};
+  /** @type {RunsDeps} */
+  const aiUseDep = aiUse ? { aiUse } : {};
+  /* absent, no member at all: the source reads `deps.inquiry` alone (`|| inquiryOf`), so absent and undefined are one */
+  /** @type {RunsDeps} */
+  const inquiryDep = inquiry === undefined ? {} : { inquiry };
+  /* a test's stand-in at steps' interface, where RunsDeps states steps' class (R16: a place, until a kind of the members
+     ai-runs calls is stated) */
+  /** @type {RunsDeps} */
+  const stepsDep = steps ? { steps: /** @type {Steps} a stand-in at steps' interface */ (steps) } : {};
+  const runs = aiRunsOf(ctx, env, { ...inquiryDep, ...modesDep, ...stepsDep, ...aiUseDep, testSet });
   runs.migrate();
   for (const part of bars)
     runs.testBarRecord({ part, set: testSet.id, set_version: testSet.version, false_alarm_rate: 0, passed: true,
