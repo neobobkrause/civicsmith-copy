@@ -1,26 +1,40 @@
 /* case-carriage — the materials a case edition holds at its commit (R1), the list read back (R2) and a held text read
    by its SHA-256 (R3); DEC-112 (3), (4), K1315, K1316, K1317. Copied in meaning from `publication` R57's arms
    (`test/m/publication/t28.test.mjs`), driven here at this module's interface with its own fixture. */
-import { test } from "node:test";
+import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { world, caseFm, sha, NOW } from "./fixture.mjs";
 import { extractedTextOf } from "../../../src/case-grammar/index.mjs";
 import { UNHELD_MAX } from "../../../src/case-carriage/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { UnitsGiven } from "./fixture.mjs" */
+
+/** A test world. @typedef {ReturnType<typeof world>} World */
+/** What a test sets over a `materials:` row. @typedef {{text_sha?: unknown, included?: unknown}} RowOver */
+
+/** A value the test goes on to read, or a throw where it is missing.
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => { if (v === undefined || v === null) throw new TypeError(what + " is missing"); return v; };
+/** A text the test goes on to read, or a throw where it is not one. @param {unknown} v @param {string} what @returns {string} */
+const text = (v, what) => { if (typeof v !== "string") throw new TypeError(what + " is not a text"); return v; };
+/** case-grammar's extracted text of units it can spell. @param {unknown} units @returns {string} */
+const extracted = (units) => must(extractedTextOf(units), "the extracted text");
 
 const DOC = "INFO-2026-0001-minutes", CASE = "CASE-2026-0001";
 const UNITS = [{ seq: 0, extent: { kind: "document" }, ref: "¶1", text: "The minutes say so.", truncated: false }];
-const EXTRACTED = extractedTextOf(UNITS);
+const EXTRACTED = extracted(UNITS);
 const LATER = "2026-09-28T09:00:00Z";
+/** @param {string} ref @param {unknown} s @param {RowOver} [over] */
 const docRow = (ref, s, over = {}) => ({ ref, kind: "document", sha: s, text_sha: null, origin: null, archived_copy: null,
                                          included: true, rests_under: "load_bearing", ...over });
+/** @param {string} ref @param {unknown} s @param {RowOver} [over] */
 const obsRow = (ref, s, over = {}) => ({ ref, kind: "observation", sha: s, text_sha: null, origin: null, archived_copy: null,
                                          included: true, rests_under: "load_bearing", ...over });
-const KEPT = ["published_material_texts", "published_case_materials"];
-const len = (t) => Buffer.byteLength(t);
+const len = (/** @type {string} */ t) => Buffer.byteLength(t);
 
 /* A blob-backed live file: record-core's `files` row with no inline content (its R13 then answers its blob reference). */
-const blobFile = (w, bundleId, path, blob, bytes) =>
+const blobFile = (/** @type {World} */ w, /** @type {string} */ bundleId, /** @type {string} */ path, /** @type {string} */ blob,
+                  /** @type {number} */ bytes) =>
   w.st.sql.exec(`INSERT INTO files (bundle_id, path, content, blob_sha, bytes, sha256) VALUES (?, ?, NULL, ?, ?, ?)`,
                 bundleId, path, blob, bytes, blob);
 
@@ -41,18 +55,18 @@ test("R1 holdMaterials holds, by SHA-256, each included document's bytes and who
   assert.deepEqual(r.files, [
     { sha256: docSha, ref: DOC, path: `materials/${docSha}`, kind: "document", bytes: len(`the text of ${DOC}`) },
     { sha256: sha(EXTRACTED), ref: DOC, path: `materials/${sha(EXTRACTED)}`, kind: "extracted_text", bytes: len(EXTRACTED) },
-    { sha256: obs.sha, ref: obs.id, path: `materials/${obs.sha}`, kind: "observation", bytes: len(obs.text) }]);
+    { sha256: obs.sha, ref: obs.id, path: `materials/${obs.sha}`, kind: "observation", bytes: len(must(obs.text, "the observation's text")) }]);
   /* each text written once to published_material_texts, with its UTF-8 length and the instant given */
   assert.deepEqual(w.rows(`SELECT sha256, kind, text, bytes, published FROM published_material_texts ORDER BY rowid`), [
     { sha256: docSha, kind: "document", text: `the text of ${DOC}`, bytes: len(`the text of ${DOC}`), published: NOW },
     { sha256: sha(EXTRACTED), kind: "extracted_text", text: EXTRACTED, bytes: len(EXTRACTED), published: NOW },
-    { sha256: obs.sha, kind: "observation", text: obs.text, bytes: len(obs.text), published: NOW }]);
-  for (const row of w.rows(`SELECT sha256, text FROM published_material_texts`)) assert.equal(sha(row.text), row.sha256);
+    { sha256: obs.sha, kind: "observation", text: obs.text, bytes: len(must(obs.text, "the observation's text")), published: NOW }]);
+  for (const row of w.rows(`SELECT sha256, text FROM published_material_texts`)) assert.equal(sha(text(row.text, "a held text")), row.sha256);
   /* the list, written once for the edition, in the order held */
   assert.deepEqual(w.rows(`SELECT case_id, edition, ord, sha256, held FROM published_case_materials ORDER BY ord`),
                    r.materials.map((m, i) => ({ case_id: CASE, edition: 1, ord: i, sha256: m.sha, held: m.held })));
   /* nothing at all for the material not included: no text, no file, not asked of extraction */
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM published_material_texts WHERE sha256=?`, annex).n, 0);
+  assert.equal(must(w.row(`SELECT COUNT(*) AS n FROM published_material_texts WHERE sha256=?`, annex), "the row").n, 0);
   assert.equal(r.files.some((f) => f.sha256 === annex), false);
   assert.equal(w.unitCalls.includes(annex), false);
   /* "true" as a string counts as included; a front matter object read as case-grammar R12 reads it */
@@ -109,20 +123,21 @@ test("R1 each material it cannot hold at its stated digest is answered unheld, n
   assert.deepEqual(r.unheld.map((u) => [u.ref, u.kind, u.sha256]), [
     [DOC, "document", null], [DOC, "document", "not-a-digest"], [obs.id, "observation", null],
     ["INFO-2026-0404-gone", "document", sha("never captured")], [DOC, "document", orphan], [DOC, "document", wrong],
-    ["INFO-2026-0405-obs", "observation", sha("no such words")], [obs.id, "observation", rows[7].sha]]);
+    ["INFO-2026-0405-obs", "observation", sha("no such words")], [obs.id, "observation", must(rows[7], "the eighth row").sha]]);
   for (const u of r.unheld) assert.ok(typeof u.why === "string" && u.why.length > 10, JSON.stringify(u));
   assert.deepEqual(w.snapshot(), before, "nothing held, so nothing written, not even the edition's list");
   assert.deepEqual(w.cc.heldMaterialsOf(CASE, 1), []);
 });
 
 test("R1 a document's extracted text is held only when the index is whole, holds a unit, none truncated, and its SHA-256 is the row's text_sha; each other case is answered unheld under text_sha", () => {
+  /** @type {[string, UnitsGiven | null | "throws", string | null, boolean][]} */
   const cases = [
     ["partial", { units: UNITS, state: "partial" }, sha(EXTRACTED), false],
     ["none", { units: [], state: "none" }, sha(EXTRACTED), false],
     ["never indexed", null, sha(EXTRACTED), false],
-    ["whole but empty", { units: [], state: "whole" }, sha(extractedTextOf([])), false],
+    ["whole but empty", { units: [], state: "whole" }, sha(extracted([])), false],
     ["a unit truncated", { units: [...UNITS, { seq: 1, extent: null, ref: "¶2", text: "cut", truncated: true }], state: "whole" },
-     sha(extractedTextOf([...UNITS, { seq: 1, extent: null, ref: "¶2", text: "cut", truncated: true }])), false],
+     sha(extracted([...UNITS, { seq: 1, extent: null, ref: "¶2", text: "cut", truncated: true }])), false],
     ["another digest", { units: UNITS, state: "whole" }, sha("something else"), false],
     ["no text_sha", { units: UNITS, state: "whole" }, null, false],
     ["unitsOf throws", "throws", sha(EXTRACTED), false],
@@ -131,7 +146,7 @@ test("R1 a document's extracted text is held only when the index is whole, holds
   for (const [label, index, textSha, held] of cases) {
     const w = world();
     const docSha = w.doc(DOC);
-    if (index === "throws") w.cc.extraction.unitsOf = () => { throw new Error("down"); };
+    if (index === "throws") mock.method(w.cc.extraction, "unitsOf", () => { throw new Error("down"); });
     else if (index) w.units.set(docSha, index);
     const r = w.cc.holdMaterials(caseFm({ materials: [docRow(DOC, docSha, { text_sha: textSha })] }), { caseId: CASE, edition: 1, at: NOW });
     assert.deepEqual(r.materials[0], { sha: docSha, held: "inline" }, `${label}: the document itself is held`);
@@ -142,7 +157,7 @@ test("R1 a document's extracted text is held only when the index is whole, holds
     } else {
       assert.equal(r.materials.length, 1, label);
       assert.deepEqual(r.unheld.map((u) => [u.ref, u.kind, u.sha256]), [[DOC, "extracted_text", textSha ? textSha.toLowerCase() : null]], label);
-      assert.equal(w.row(`SELECT COUNT(*) AS n FROM published_material_texts WHERE kind='extracted_text'`).n, 0, label);
+      assert.equal(must(w.row(`SELECT COUNT(*) AS n FROM published_material_texts WHERE kind='extracted_text'`), "the row").n, 0, label);
     }
   }
 });
@@ -193,16 +208,16 @@ test("R1 a SHA-256 is held once per call and named in files once for each ref th
   assert.deepEqual(r.materials, [{ sha: docSha, held: "inline" }]);
   assert.deepEqual(r.files.map((f) => [f.sha256, f.ref, f.kind]), [[docSha, DOC, "document"], [docSha, "INFO-2026-0003-copy", "document"]],
                    "once per ref: the same ref twice is named once");
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM published_material_texts WHERE sha256=?`, docSha).n, 1);
-  const kept = w.snapshot(KEPT);
+  assert.equal(must(w.row(`SELECT COUNT(*) AS n FROM published_material_texts WHERE sha256=?`, docSha), "the row").n, 1);
+  const kept = w.snapshot();
   /* again, for the same edition, with more materials and a later instant: nothing new is written */
   const again = w.cc.holdMaterials(caseFm({ materials: [docRow(DOC, docSha), docRow("INFO-2026-0002-annex", annex)] }),
                                    { caseId: CASE, edition: 1, at: LATER });
   assert.deepEqual(again.materials, [{ sha: docSha, held: "inline" }, { sha: annex, held: "inline" }], "answered as held");
   assert.deepEqual(w.cc.heldMaterialsOf(CASE, 1), [{ sha: docSha, held: "inline" }], "the edition's list is not rewritten");
-  assert.equal(w.row(`SELECT published FROM published_material_texts WHERE sha256=?`, docSha).published, NOW, "nor the text");
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM published_material_texts WHERE sha256=?`, annex).n, 1, "a new text is held");
-  assert.deepEqual(JSON.parse(w.snapshot(KEPT).published_case_materials), JSON.parse(kept.published_case_materials));
+  assert.equal(must(w.row(`SELECT published FROM published_material_texts WHERE sha256=?`, docSha), "the row").published, NOW, "nor the text");
+  assert.equal(must(w.row(`SELECT COUNT(*) AS n FROM published_material_texts WHERE sha256=?`, annex), "the row").n, 1, "a new text is held");
+  assert.deepEqual(JSON.parse(must(w.snapshot().published_case_materials, "the list")), JSON.parse(must(kept.published_case_materials, "the list")));
   /* another edition gets its own list */
   w.cc.holdMaterials(caseFm({ materials: [docRow("INFO-2026-0002-annex", annex)] }), { caseId: CASE, edition: 2, at: LATER });
   assert.deepEqual(w.cc.heldMaterialsOf(CASE, 2), [{ sha: annex, held: "inline" }]);
@@ -210,7 +225,7 @@ test("R1 a SHA-256 is held once per call and named in files once for each ref th
   w.clock.now = "2026-09-29T00:00:00Z";
   const fresh = w.doc("INFO-2026-0004-late");
   w.cc.holdMaterials(caseFm({ materials: [docRow("INFO-2026-0004-late", fresh)] }), { caseId: CASE, edition: 3 });
-  assert.equal(w.row(`SELECT published FROM published_material_texts WHERE sha256=?`, fresh).published, "2026-09-29T00:00:00Z");
+  assert.equal(must(w.row(`SELECT published FROM published_material_texts WHERE sha256=?`, fresh), "the row").published, "2026-09-29T00:00:00Z");
 });
 
 test("R1 writes inside the caller's transaction and opens none of its own: a failure after it in the caller's transaction leaves nothing", () => {
@@ -219,14 +234,14 @@ test("R1 writes inside the caller's transaction and opens none of its own: a fai
   let opened = 0;
   const inner = w.st.transactionSync.bind(w.st);
   w.st.transactionSync = (fn) => { opened++; return inner(fn); };
-  const before = w.snapshot(KEPT);
+  const before = w.snapshot();
   assert.throws(() => w.record.transact(() => {
     const r = w.cc.holdMaterials(caseFm({ materials: [docRow(DOC, docSha)] }), { caseId: CASE, edition: 1, at: NOW });
     assert.deepEqual(r.materials, [{ sha: docSha, held: "inline" }]);
     assert.equal(opened, 1, "only the caller's transaction is open");
     throw new Error("the commit fails after it");
   }), /the commit fails after it/);
-  assert.deepEqual(w.snapshot(KEPT), before, "rolled back with the caller's");
+  assert.deepEqual(w.snapshot(), before, "rolled back with the caller's");
   opened = 0;
   w.cc.holdMaterials(caseFm({ materials: [docRow(DOC, docSha)] }), { caseId: CASE, edition: 1, at: NOW });
   assert.equal(opened, 0, "called outside a transaction, it opens none");
@@ -263,7 +278,7 @@ test("R1 (DEC-149) each why a member reads names the group's Civicsmith as \"you
     word("case-carriage.miss.group_civicsmith_holds_whole")]);
   w.st.sql.exec(`DROP TABLE published_material_texts`);
   const broken = w.cc.holdMaterials(caseFm({ materials: [docRow(DOC, docSha)] }), { caseId: CASE, edition: 2, at: NOW });
-  assert.equal(broken.unheld[0].why, word("case-carriage.why.group_civicsmith_record"));
+  assert.equal(must(broken.unheld[0], "the first unheld").why, word("case-carriage.why.group_civicsmith_record"));
   assert.doesNotMatch(JSON.stringify([r, broken]), /\b(this|the) (copy|instance|plane)\b/i);
 });
 
@@ -302,7 +317,7 @@ test("R3 publishedMaterialText answers a text R1 held, its SHA-256 read case-ins
   w.cc.holdMaterials(caseFm({ materials: [docRow(DOC, docSha), obsRow(obs.id, obs.sha)] }), { caseId: CASE, edition: 1, at: NOW });
   const before = w.snapshot();
   assert.deepEqual(w.cc.publishedMaterialText(docSha), { found: true, sha256: docSha, kind: "document", text: `the text of ${DOC}` });
-  assert.deepEqual(w.cc.publishedMaterialText(` ${obs.sha.toUpperCase()} `), { found: true, sha256: obs.sha, kind: "observation", text: obs.text });
+  assert.deepEqual(w.cc.publishedMaterialText(` ${text(obs.sha, "the observation's digest").toUpperCase()} `), { found: true, sha256: obs.sha, kind: "observation", text: obs.text });
   assert.deepEqual(w.cc.publishedMaterialText(working), { found: false }, "held in the record, never by a commit");
   for (const s of [sha("nothing"), "", null, undefined, 42, {}]) assert.deepEqual(w.cc.publishedMaterialText(s), { found: false });
   assert.deepEqual(w.snapshot(), before, "writes nothing");
