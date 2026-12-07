@@ -120,7 +120,7 @@ test("R53 registerOwnSendingCheck takes one registration whoever makes it, throu
   const letter = w.passage("commission-letter");
   assert.equal(commitment(w, { text: [letter.contentId] }).ok, true);
   assert.deepEqual(asked, [{ captureSha: letter.capSha }], "asked with the capture's digest");
-  asked.length = 0;
+  asked.splice(0);
   assert.equal(w.declare({ text: [letter.contentId] }).ok, true);
   assert.deepEqual(asked, [], "another kind is never asked");
 });

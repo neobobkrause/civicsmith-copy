@@ -22,7 +22,8 @@ const HSO = "HSO 4/21 para 3", MHS = "MHS 101-2020 edition";
 const POLICY = { cite: HSO, kind: "policy", issuer: "Harbour Master" };
 /** @template D @param {World<D>} w @param {{readonly [field: string]: unknown}} [extra] @returns {D} */
 const policy = (w, extra = {}) => w.declare({ ...POLICY, ...extra });
-const codeOf = (/** @type {{readonly ok: boolean, readonly reason?: unknown}} */ r) => (r && r.ok === false ? r.reason : "ok");
+/** An answer's refusal code, or "ok". @param {{readonly ok: boolean}} r @returns {unknown} */
+const codeOf = (r) => (r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
 /** The proposal carol makes, before a test's own fields. @type {{readonly [field: string]: unknown}} */
 const PROPOSAL = { cite: BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", why: "It governs permits.", proposer: V("carol"),
                    viewer: V("carol") };

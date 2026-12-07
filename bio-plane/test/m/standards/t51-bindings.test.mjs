@@ -15,7 +15,8 @@ const PAGE0 = { kind: "pdf-page", page: 0 };
 const held = (r) => (r.ok ? r : assert.fail(JSON.stringify(r).slice(0, 300)));
 /** The part a refusal names as at fault, where it names one. @param {object} r @returns {unknown} */
 const endOf = (r) => ("end" in r ? r.end : undefined);
-const codeOf = (/** @type {{readonly ok: boolean, readonly reason?: unknown}} */ r) => (r && r.ok === false ? r.reason : "ok");
+/** An answer's refusal code, or "ok". @param {{readonly ok: boolean}} r @returns {unknown} */
+const codeOf = (r) => (r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
 /** @param {World<unknown>} w @param {string} iso */
 const later = (w, iso) => { w.clock.now = iso; };
 
