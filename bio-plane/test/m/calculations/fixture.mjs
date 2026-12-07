@@ -28,7 +28,7 @@ import * as eventsFixtures from "../events/fixtures.mjs";
 /** @import { Events } from "../../../src/events/index.mjs" */
 /** @import { Standards } from "../../../src/standards/index.mjs" */
 /** @import { HeldCells } from "../../../src/extraction/index.mjs" */
-/** @import { Calculations, Given, GivenRecord, CalculationsDeps, DeclareTableArgs, TableAnswer } from "../../../src/calculations/index.mjs" */
+/** @import { Calculations, Given, GivenRecord, CalculationsDeps, DeclareTableArgs, IngestFact, TableAnswer } from "../../../src/calculations/index.mjs" */
 
 /* ---- the fixture's kinds ---- */
 
@@ -355,11 +355,11 @@ function makeWorld({ now = NOW, construct = true, profiles = [PROFILE], evidence
   const realMoney = moneyOf(host, { record, membership, entities, provenance: prov, events, now: () => clock.now,
     calculations: { bindingOf: (k) => (c ? c.bindingOf(k) : null) } });
   if (typeof realMoney.migrate === "function") realMoney.migrate();
-  /** @type {unknown[]} the facts calculations asked money to write */
+  /** @type {IngestFact[]} the facts calculations asked money to write (its R14) */
   const calls = [];
   const money = {
     real: realMoney, calls,
-    /** @param {unknown} f */
+    /** @param {IngestFact} f */
     recordFact: (f) => { calls.push(f); return realMoney.recordFact(f); },
     /** @param {{ factId?: unknown, viewer?: unknown }} a */
     readFact: (a) => realMoney.readFact(a),
