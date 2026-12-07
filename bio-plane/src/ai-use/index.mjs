@@ -199,8 +199,8 @@ export { AI_USE_CHECKS, AI_USE_WORDS, LIMIT_WORD_BY_SCOPE, UNJUDGED_WORD, WHOSE_
  * `NOT_YOUR_CEILING`), the detail, and what each code names beside them.
  * @typedef {Object} UseRefusal
  * @property {false} ok
- * @property {string} reason
- * @property {string} code
+ * @property {RefusalCode} reason
+ * @property {RefusalCode} code
  * @property {string | null} check
  * @property {string | null} translation
  * @property {string} detail
