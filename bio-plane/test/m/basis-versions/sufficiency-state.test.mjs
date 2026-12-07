@@ -34,13 +34,18 @@ const MACHINE_SPELLINGS = [
   ...ACTOR_CLASSES, ...NON_MEMBER_AUTHORS, "TOKEN:member", "Class:AI"];
 const BLANK_SPELLINGS = ["", "   ", "\t", null, undefined];
 
+/* The one ground of a one-part version, asserted by `by` (undefined: the field absent). */
+/** @param {string | null | undefined} by @returns {FrontMap} */
+const wholeGround = (by) => {
+  if (by === undefined) return { version: "v1", ground: "whole", at: T };
+  return { version: "v1", ground: "whole", asserted_by: by, at: T };
+};
 /* A one-part version whose single ground is asserted by `by` (undefined: the field absent). */
 /** @param {string | null | undefined} by @returns {FrontMap} */
 const onePart = (by) => ({
   id: Q,
   basis_versions: [{ name: "v1", description: "one part, composed by a run", relationship: "and", state: "suggested", hidden: false, at: T }],
-  basis_version_grounds: [by === undefined ? { version: "v1", ground: "whole", at: T }
-    : { version: "v1", ground: "whole", asserted_by: by, at: T }],
+  basis_version_grounds: [wholeGround(by)],
   basis_version_legs: [{ version: "v1", target: DOC, role: "supports", ground: "whole" }],
 });
 /* A two-part version whose grounds are asserted by `a` and `b`. */

@@ -40,6 +40,8 @@ const LEGACY_TEXT = "The legacy transfer was authorised.";
 const VA = "paper trail", VB = "the audit", VN = "no claim stated", VNP = "booked early", VL = "legacy reading";
 /** @type {BlockRow} */
 const ACC = { state: "accepted", state_by: RUTH, state_at: T, state_reason: "" };
+/** An accepted reading's row stating `claim`. @param {string} claim @returns {BlockRow} */
+const claimed = (claim) => ({ ...ACC, claim });
 
 /* a project's current_versions block, one row per [inquiry, version] */
 /** @param {...[string, string]} pairs */
@@ -50,17 +52,17 @@ function setup() {
   const w = world({ now: NOW });
   for (const d of [LEDGER, MINUTES, AUDIT]) w.doc(d);
   w.member("ruth");
-  const q = w.inquiry(Q, block(merge(version(VA, [LEDGER, MINUTES], { ...ACC, claim: CLAIM_A }),
-    version(VB, [AUDIT], { ...ACC, claim: CLAIM_B }), version(VN, [LEDGER], ACC),
+  const q = w.inquiry(Q, block(merge(version(VA, [LEDGER, MINUTES], claimed(CLAIM_A)),
+    version(VB, [AUDIT], claimed(CLAIM_B)), version(VN, [LEDGER], ACC),
     { basis: [{ target: LEDGER, role: "supports" }, { target: MINUTES, role: "supports" }], refs: [LEDGER, MINUTES, AUDIT] })),
     { author: RUTH });
   assert.equal(q.ok, true, JSON.stringify(q).slice(0, 300));
-  const np = w.inquiry(NP, block(merge(version(VNP, [LEDGER], { ...ACC, claim: CLAIM_NP }),
+  const np = w.inquiry(NP, block(merge(version(VNP, [LEDGER], claimed(CLAIM_NP)),
     { basis: [{ target: LEDGER, role: "supports" }], refs: [LEDGER] })), { author: RUTH });
   assert.equal(np.ok, true, JSON.stringify(np).slice(0, 300));
   /* LEG is concluded IN ITS OWN BYTES, the legacy shape the act can no longer write; its reading VL is accepted */
   const leg = w.promotion.promote({ bundleId: LEG, base: null, snapKey: "legacy", author: RUTH, meta: { object_type: "inquiry" },
-    files: [{ path: "bundle.md", text: inqMd(LEG, [...block(merge(version(VL, [LEDGER], { ...ACC, claim: CLAIM_L }),
+    files: [{ path: "bundle.md", text: inqMd(LEG, [...block(merge(version(VL, [LEDGER], claimed(CLAIM_L)),
       { basis: [{ target: LEDGER, role: "supports" }], refs: [LEDGER] })),
       `conclusion: "${LEGACY_TEXT}"`, 'falsifier: "a rescinding minute"'], { state: "concluded" }) }] });
   assert.equal(leg.ok, true, JSON.stringify(leg).slice(0, 300));
@@ -225,7 +227,7 @@ test("R23: a hand-authored adoption naming a reading the question DOES carry, wh
   w.doc(LEDGER);
   /** @param {string} id @param {string} claim */
   const put = (id, claim) => w.promotion.promote({ bundleId: id, base: null, snapKey: id, author: RUTH, meta: { object_type: "inquiry" },
-    files: [{ path: "bundle.md", text: inqMd(id, [...block(merge(version(VNP, [LEDGER], { ...ACC, claim: CLAIM_NP }),
+    files: [{ path: "bundle.md", text: inqMd(id, [...block(merge(version(VNP, [LEDGER], claimed(CLAIM_NP)),
       { basis: [{ target: LEDGER, role: "supports" }], refs: [LEDGER] })),
       'conclusion: "It was booked early."', 'falsifier: "a later booking entry"',
       `conclusion_version: "${VNP}"`, `conclusion_claim: "${claim}"`], { state: "concluded" }) }] });
