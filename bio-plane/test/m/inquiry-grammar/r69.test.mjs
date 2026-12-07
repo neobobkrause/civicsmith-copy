@@ -6,6 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GOLDEN } from "./fixture.mjs";
+/** @import { GoldenFinding } from "./fixture.mjs" */
 
 const THIS_MODULE = /^C-(2\.8|6\.1|6\.3|15\.1|21\.2|21\.3|54\.1|3[23]\.\d+)$/;
 const NAMES = [
@@ -16,14 +17,26 @@ const NAMES = [
   /\bkind:/,                                      // a stored kind
   /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/,           // a stored code: NO_SIBLING_DISCLOSURE, LEAD_NOT_EVIDENCE
 ];
+/** The first name the sweep finds in `text`, or undefined. @param {string} text @returns {RegExp | undefined} */
 const named = (text) => NAMES.find((rx) => rx.test(text));
 
 /* every finding of this module's checks in the recorded answers, in every section that records findings */
-function findingsOf(value, out = []) {
-  if (Array.isArray(value)) {
-    if (value.every((x) => x && typeof x === "object" && "check" in x && "message" in x)) out.push(...value);
+/** A list in the recorded answers, its items not yet read. @typedef {readonly unknown[]} List */
+/** An object in the recorded answers, its members not yet read. @typedef {{readonly [member: string]: unknown}} Members */
+/** @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
+/** @param {unknown} v @returns {v is Members} */
+const isMap = (v) => !!v && typeof v === "object";
+/** A recorded finding: what the golden file holds as one (its own file, decoded here; R2).
+ *  @param {unknown} x @returns {x is GoldenFinding} */
+const isFinding = (x) => !!x && typeof x === "object" && "check" in x && "message" in x;
+/** This module's reader of its recorded answers (golden.json), exported as such: every finding a part of them holds.
+ *  @param {unknown} value @param {GoldenFinding[]} [out] @returns {GoldenFinding[]} */
+export function findingsOf(value, out = []) {
+  if (isList(value)) {
+    if (value.every(isFinding)) out.push(...value);
     else value.forEach((x) => findingsOf(x, out));
-  } else if (value && typeof value === "object") {
+  } else if (isMap(value)) {
     for (const v of Object.values(value)) findingsOf(v, out);
   }
   return out;
@@ -31,9 +44,13 @@ function findingsOf(value, out = []) {
 
 test("R69 the corpus: no finding this module words names a field, a stored code or a decision id, in its message or any repair", () => {
   /* the bundles also record record-grammar's own references findings (C-6.1, C-6.3): those are not this module's words */
-  const findings = Object.entries(GOLDEN).flatMap(([section, value]) => findingsOf(value)
+  /** @type {unknown} the recorded answers, read section by section */
+  const golden = GOLDEN;
+  if (!isMap(golden)) assert.fail("golden.json records its answers by section");
+  const findings = Object.entries(golden).flatMap(([section, value]) => findingsOf(value)
     .filter((x) => THIS_MODULE.test(x.check) && !(section === "bundles" && /^C-6\./.test(x.check))));
   assert.ok(findings.length > 100, `the sweep reads the module's recorded findings (${findings.length})`);
+  /** @type {string[]} */
   const bad = [];
   for (const x of findings) {
     for (const text of [x.message, ...(x.repairs ?? [])]) {

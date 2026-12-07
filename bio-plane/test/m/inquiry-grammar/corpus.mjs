@@ -9,6 +9,24 @@
    (branch `snapshot/pre-refactor-2026-09-25`, or `tranche/T19` before this job's merge). Re-pinned once since, at T35
    (INQUIRY-GRAMMAR #8; K1972): `content`'s C-2.8 `CONTENT_EXTENT_NO_PRODUCER` sentence reads "Nothing produces a dom
    address yet" (DEC-149's wording, T35-26), the only difference from the findings as recorded. */
+/** @import { FrontValue, FrontList, FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
+
+/* The corpus's kinds: a front-matter value as record-grammar parses it; the fields a document is written from, where
+   `undefined` drops a field; a registry pair a leg case runs under; a bundle case (an inquiry's fields over the default,
+   or the kind of document it is). */
+/** @typedef {{readonly [field: string]: FrontValue | undefined}} Fields */
+/** @typedef {readonly [object | null, object | null]} Registries `[publishedRegistry, earnedRegistry]` */
+/** @typedef {Fields | "info" | "info-supersedes" | "project"} BundleCase */
+
+/** One object of the members of each part in turn, as `{...a, ...b}` makes it: a later part's member takes an earlier
+ *  one's value and keeps its place.
+ *  @template V @param {...{readonly [field: string]: V}} parts @returns {{[field: string]: V}} */
+export function merge(...parts) {
+  /** @type {{[field: string]: V}} */
+  const out = {};
+  for (const part of parts) for (const [k, v] of Object.entries(part)) out[k] = v;
+  return out;
+}
 
 const T0 = "2026-07-01T00:00:00Z";
 export const INFO = "INFO-2026-0001-a", INFO2 = "INFO-2026-0002-b", INFO3 = "INFO-2026-0003-obs";
@@ -18,6 +36,7 @@ const LEAD = "LEAD-2026-0101-abc123", THEME = "THEME-2026-0101-abc123";
 const CID = "a".repeat(64);
 
 /* ---- the restricted front-matter grammar, written (record-grammar R7, R8) ---- */
+/** @param {FrontValue} v @returns {string} */
 const scalar = (v) => {
   if (v === null) return "null";
   if (typeof v === "number" || typeof v === "boolean") return String(v);
@@ -25,6 +44,7 @@ const scalar = (v) => {
   const s = String(v);
   return s === "" || /[:#"'\[\]{},]|^\s|\s$|^(null|true|false|~|-?\d+(\.\d+)?)$/.test(s) ? JSON.stringify(s) : s;
 };
+/** @param {Fields} fields @returns {string} */
 function frontmatter(fields) {
   const lines = ["---"];
   for (const [k, v] of Object.entries(fields)) {
@@ -32,6 +52,7 @@ function frontmatter(fields) {
     if (Array.isArray(v) && v.length && v.every((x) => x && typeof x === "object" && !Array.isArray(x))) {
       lines.push(`${k}:`);
       for (const item of v) {
+        if (!item || typeof item !== "object" || Array.isArray(item)) continue;   // never: every item is a map
         Object.entries(item).filter(([, x]) => x !== undefined).forEach(([ik, iv], j) =>
           lines.push(`${j === 0 ? "  - " : "    "}${ik}: ${scalar(iv)}`));
       }
@@ -48,27 +69,31 @@ function frontmatter(fields) {
 
 const INQ_BODY = "\n## Question\n\nIs it?\n\n## What It Rests On\n\n## Conclusion\n\n## What Would Falsify This\n\n"
   + "## Session Log\n\n## Review Notes\n";
-const refsTo = (...ids) => ids.map((target) => ({ target, rel: "cites", status: "confirmed" }));
+/** @param {...string} ids @returns {FrontList} */
+const refsTo = (...ids) => ids.map(/** @returns {FrontValue} */ (target) => ({ target, rel: "cites", status: "confirmed" }));
 
 /** An inquiry's `bundle.md`: the core and inquiry fields, each over-ridable (`undefined` drops one). */
+/** @param {string} id @param {Fields} [over] @returns {string} */
 export function inquiryDoc(id, over = {}) {
   const legs = over.basis;
-  const targets = Array.isArray(legs) ? [...new Set(legs.filter((l) => l && typeof l === "object" && typeof l.target === "string"
-    && /^(INFO|INQ)-/.test(l.target)).map((l) => l.target))] : [];
-  return frontmatter({ id, object_type: "inquiry", schema: "inquiry@1", title: "A question", current_state: "open",
+  const targets = Array.isArray(legs) ? [...new Set(legs.flatMap((l) => l && typeof l === "object" && !Array.isArray(l)
+    && typeof l.target === "string" && /^(INFO|INQ)-/.test(l.target) ? [l.target] : []))] : [];
+  return frontmatter(merge({ id, object_type: "inquiry", schema: "inquiry@1", title: "A question", current_state: "open",
     prior_state: null, created: T0, last_updated: T0, group: "test-group", surfaced_by: "human",
     references: targets.length ? refsTo(...targets) : undefined,
-    recheck_triggers: [{ text: "when the audit lands", description: "the controller's audit is due" }],
-    ...over }) + INQ_BODY;
+    recheck_triggers: [{ text: "when the audit lands", description: "the controller's audit is due" }] },
+    over)) + INQ_BODY;
 }
-const infoDoc = (id, over = {}) => frontmatter({ id, object_type: "information", schema: "information@1", title: "A report",
+/** @param {string} id @param {Fields} [over] @returns {string} */
+const infoDoc = (id, over = {}) => frontmatter(merge({ id, object_type: "information", schema: "information@1", title: "A report",
   current_state: "collected", prior_state: null, created: T0, last_updated: T0, group: "test-group",
   criticality: "supporting", source_status: "unchanged",
   source: { locator: "https://docs.example.org/report.pdf", authority: "publisher", retrieved: T0 },
-  monitoring: { enabled: true, frequency: "weekly" }, ...over })
+  monitoring: { enabled: true, frequency: "weekly" } }, over))
   + "\n## Summary\n\n## Provenance Notes\n\n## Session Log\n\n## Review Notes\n";
-const projDoc = (id, over = {}) => frontmatter({ id, object_type: "project", schema: "project@1", title: "A project",
-  current_state: "forming", prior_state: null, created: T0, last_updated: T0, group: "test-group", ...over })
+/** @param {string} id @param {Fields} [over] @returns {string} */
+const projDoc = (id, over = {}) => frontmatter(merge({ id, object_type: "project", schema: "project@1", title: "A project",
+  current_state: "forming", prior_state: null, created: T0, last_updated: T0, group: "test-group" }, over))
   + "\n## Thesis Summary\n\n## Open Questions\n\n## Ruled Out\n\n## Session Log\n\n## Review Notes\n";
 
 /* ---- the registries a real caller injects (record-grammar R39) ---- */
@@ -92,7 +117,7 @@ export const EARNED = {
 const EARNED_NO_SUBJECT = { ...EARNED, subject_entity: null };
 
 /* ---- legs: one per arm of the leg grammar (R4, R5) ---- */
-const g = (grade, grade_axis, grade_source, more = {}) => ({ grade, grade_axis, grade_source, ...more });
+/** @type {{readonly [name: string]: FrontList}} */
 export const LEG_CASES = {
   "clean": [{ target: INFO, role: "supports" }],
   "two-legs-one-target": [{ target: INFO, role: "supports" }, { target: INFO, role: "cuts_against" }],
@@ -106,17 +131,17 @@ export const LEG_CASES = {
   "not-referenced": [{ target: INFO, role: "supports" }],
   "inquiry-target": [{ target: INQ, role: "supports" }],
   "bad-role": [{ target: INFO, role: "maybe" }, { target: INFO }],
-  "bad-vocab": [{ target: INFO, role: "supports", ...g("E", "smell", "guess") }],
+  "bad-vocab": [{ target: INFO, role: "supports", grade: "E", grade_axis: "smell", grade_source: "guess" }],
   "graded-no-axis-source": [{ target: INFO, role: "supports", grade: "C" }],
-  "capture-on-inquiry": [{ target: INQ, role: "supports", ...g("B", "capture", "capture") },
-                         { target: INQ, role: "supports", ...g("B", "capture", "inherited") }],
-  "testimony-on-inquiry": [{ target: INQ, role: "supports", ...g("D", "testimony", "testimony") }],
-  "capture-authored": [{ target: INFO, role: "supports", ...g("B", "capture", "testimony") },
-                       { target: INFO, role: "supports", ...g("B", "capture", "hunch", { author: "member:a", date: "2026-07-01" }) }],
-  "hunch": [{ target: INFO, role: "supports", ...g("B", "connection", "hunch") },
-            { target: INFO, role: "supports", ...g("B", "connection", "hunch", { author: " ", date: "July" }) },
-            { target: INFO, role: "supports", ...g("A", "connection", "hunch", { author: "member:a", date: "2026-07-01" }) }],
-  "testimony-not-d": [{ target: INFO, role: "supports", ...g("B", "connection", "testimony") }],
+  "capture-on-inquiry": [{ target: INQ, role: "supports", grade: "B", grade_axis: "capture", grade_source: "capture" },
+                         { target: INQ, role: "supports", grade: "B", grade_axis: "capture", grade_source: "inherited" }],
+  "testimony-on-inquiry": [{ target: INQ, role: "supports", grade: "D", grade_axis: "testimony", grade_source: "testimony" }],
+  "capture-authored": [{ target: INFO, role: "supports", grade: "B", grade_axis: "capture", grade_source: "testimony" },
+                       { target: INFO, role: "supports", grade: "B", grade_axis: "capture", grade_source: "hunch", author: "member:a", date: "2026-07-01" }],
+  "hunch": [{ target: INFO, role: "supports", grade: "B", grade_axis: "connection", grade_source: "hunch" },
+            { target: INFO, role: "supports", grade: "B", grade_axis: "connection", grade_source: "hunch", author: " ", date: "July" },
+            { target: INFO, role: "supports", grade: "A", grade_axis: "connection", grade_source: "hunch", author: "member:a", date: "2026-07-01" }],
+  "testimony-not-d": [{ target: INFO, role: "supports", grade: "B", grade_axis: "connection", grade_source: "testimony" }],
   "source-no-grade": [{ target: INFO, role: "supports", grade_source: "testimony" },
                       { target: INFO, role: "supports", grade_source: "resolution" },
                       { target: INFO, role: "supports", grade_source: "capture", grade: null }],
@@ -127,37 +152,38 @@ export const LEG_CASES = {
   "content-id-bad": [{ target: INFO, role: "supports", content_id: "abc" }, { target: INFO, role: "supports", content_id: 9 }],
   "content-id-and-extent": [{ target: INFO, role: "supports", content_id: CID, extent_kind: "pdf-page", extent_page: 0 }],
   "content-id-ok": [{ target: INFO, role: "supports", content_id: CID }],
-  "testimony-capture-graded": [{ target: INFO3, role: "supports", ...g("C", "capture", "capture") }],
-  "testimony-axis-letter": [{ target: INFO3, role: "supports", ...g("C", "testimony", "testimony") }],
-  "testimony-axis-source": [{ target: INFO3, role: "supports", ...g("D", "testimony", "resolution") }],
-  "testimony-axis-ok": [{ target: INFO3, role: "supports", ...g("D", "testimony", "testimony") }],
-  "testimony-not-authored": [{ target: INFO, role: "supports", ...g("D", "testimony", "testimony") }],
-  "earned-wrong-axis": [{ target: INFO, role: "supports", ...g("B", "capture", "resolution") },
-                        { target: INFO, role: "supports", ...g("B", "connection", "capture") }],
-  "earned-resolution-inquiry": [{ target: INQ, role: "supports", ...g("B", "connection", "resolution") }],
-  "earned-value": [{ target: INFO, role: "supports", ...g("B", "connection", "resolution") },
-                   { target: INFO, role: "supports", ...g("A", "connection", "resolution") }],
-  "earned-none": [{ target: INFO2, role: "supports", ...g("B", "connection", "resolution") },
-                  { target: "INFO-2026-0099-none", role: "supports", ...g("C", "capture", "capture") }],
-  "earned-ceiling": [{ target: INFO, role: "supports", ...g("A", "capture", "capture") },
-                     { target: INFO, role: "supports", ...g("C", "capture", "capture") }],
-  "earned-undetermined": [{ target: INFO2, role: "supports", ...g("C", "capture", "capture") }],
-  "earned-authored-silent": [{ target: INFO3, role: "supports", ...g("D", "capture", "capture") }],
-  "inherited-not-published": [{ target: INQ, role: "supports", ...g("C", "connection", "inherited", { target_edition: 1 }) }],
-  "inherited-on-evidence": [{ target: INFO2, role: "supports", ...g("B", "capture", "inherited", { target_edition: 1 }) }],
+  "testimony-capture-graded": [{ target: INFO3, role: "supports", grade: "C", grade_axis: "capture", grade_source: "capture" }],
+  "testimony-axis-letter": [{ target: INFO3, role: "supports", grade: "C", grade_axis: "testimony", grade_source: "testimony" }],
+  "testimony-axis-source": [{ target: INFO3, role: "supports", grade: "D", grade_axis: "testimony", grade_source: "resolution" }],
+  "testimony-axis-ok": [{ target: INFO3, role: "supports", grade: "D", grade_axis: "testimony", grade_source: "testimony" }],
+  "testimony-not-authored": [{ target: INFO, role: "supports", grade: "D", grade_axis: "testimony", grade_source: "testimony" }],
+  "earned-wrong-axis": [{ target: INFO, role: "supports", grade: "B", grade_axis: "capture", grade_source: "resolution" },
+                        { target: INFO, role: "supports", grade: "B", grade_axis: "connection", grade_source: "capture" }],
+  "earned-resolution-inquiry": [{ target: INQ, role: "supports", grade: "B", grade_axis: "connection", grade_source: "resolution" }],
+  "earned-value": [{ target: INFO, role: "supports", grade: "B", grade_axis: "connection", grade_source: "resolution" },
+                   { target: INFO, role: "supports", grade: "A", grade_axis: "connection", grade_source: "resolution" }],
+  "earned-none": [{ target: INFO2, role: "supports", grade: "B", grade_axis: "connection", grade_source: "resolution" },
+                  { target: "INFO-2026-0099-none", role: "supports", grade: "C", grade_axis: "capture", grade_source: "capture" }],
+  "earned-ceiling": [{ target: INFO, role: "supports", grade: "A", grade_axis: "capture", grade_source: "capture" },
+                     { target: INFO, role: "supports", grade: "C", grade_axis: "capture", grade_source: "capture" }],
+  "earned-undetermined": [{ target: INFO2, role: "supports", grade: "C", grade_axis: "capture", grade_source: "capture" }],
+  "earned-authored-silent": [{ target: INFO3, role: "supports", grade: "D", grade_axis: "capture", grade_source: "capture" }],
+  "inherited-not-published": [{ target: INQ, role: "supports", grade: "C", grade_axis: "connection", grade_source: "inherited", target_edition: 1 }],
+  "inherited-on-evidence": [{ target: INFO2, role: "supports", grade: "B", grade_axis: "capture", grade_source: "inherited", target_edition: 1 }],
   "published-ungraded": [{ target: PUB, role: "supports", grade_source: "inherited" }, { target: PUB, role: "supports" }],
-  "published-own-grade": [{ target: PUB, role: "supports", ...g("C", "connection", "hunch", { author: "member:a", date: "2026-07-01" }) }],
-  "inherited-no-edition": [{ target: PUB, role: "supports", ...g("C", "connection", "inherited") }],
-  "inherited-no-such-edition": [{ target: PUB, role: "supports", ...g("C", "connection", "inherited", { target_edition: 3 }) }],
-  "inherited-axis-state": [{ target: PUB, role: "supports", ...g("D", "testimony", "inherited", { target_edition: 1 }) },
-                           { target: PUB, role: "supports", ...g("C", "capture", "inherited", { target_edition: 2 }) },
-                           { target: PUB, role: "supports", ...g("C", "testimony", "inherited", { target_edition: 2 }) }],
-  "inherited-stronger": [{ target: PUB, role: "supports", ...g("B", "connection", "inherited", { target_edition: 1 }) },
-                         { target: PUB, role: "supports", ...g("C", "connection", "inherited", { target_edition: 1 }) }],
-  "inherited-bad-axis": [{ target: PUB, role: "supports", ...g("C", "smell", "inherited", { target_edition: 1 }) }],
+  "published-own-grade": [{ target: PUB, role: "supports", grade: "C", grade_axis: "connection", grade_source: "hunch", author: "member:a", date: "2026-07-01" }],
+  "inherited-no-edition": [{ target: PUB, role: "supports", grade: "C", grade_axis: "connection", grade_source: "inherited" }],
+  "inherited-no-such-edition": [{ target: PUB, role: "supports", grade: "C", grade_axis: "connection", grade_source: "inherited", target_edition: 3 }],
+  "inherited-axis-state": [{ target: PUB, role: "supports", grade: "D", grade_axis: "testimony", grade_source: "inherited", target_edition: 1 },
+                           { target: PUB, role: "supports", grade: "C", grade_axis: "capture", grade_source: "inherited", target_edition: 2 },
+                           { target: PUB, role: "supports", grade: "C", grade_axis: "testimony", grade_source: "inherited", target_edition: 2 }],
+  "inherited-stronger": [{ target: PUB, role: "supports", grade: "B", grade_axis: "connection", grade_source: "inherited", target_edition: 1 },
+                         { target: PUB, role: "supports", grade: "C", grade_axis: "connection", grade_source: "inherited", target_edition: 1 }],
+  "inherited-bad-axis": [{ target: PUB, role: "supports", grade: "C", grade_axis: "smell", grade_source: "inherited", target_edition: 1 }],
 };
 
 /* The registries each leg case runs under: `[publishedRegistry, earnedRegistry]`; every case also runs with both null. */
+/** @type {{readonly [variant: string]: Registries}} */
 export const REGISTRY_VARIANTS = {
   both: [PUBLISHED, EARNED],
   nosubject: [PUBLISHED, EARNED_NO_SUBJECT],
@@ -165,14 +191,16 @@ export const REGISTRY_VARIANTS = {
 };
 
 /* The front matter a leg case is judged in: its legs, and references to every well-formed target. */
+/** @param {string} name @param {FrontList} legs @returns {FrontMap} */
 export function legFm(name, legs) {
-  const targets = [...new Set(legs.filter((l) => l && typeof l === "object" && typeof l.target === "string"
-    && /^(INFO|INQ)-\d/.test(l.target)).map((l) => l.target))];
+  const targets = [...new Set(legs.flatMap((l) => l && typeof l === "object" && !Array.isArray(l) && typeof l.target === "string"
+    && /^(INFO|INQ)-\d/.test(l.target) ? [l.target] : []))];
   return { id: SELF, object_type: "inquiry", references: name === "not-referenced" ? [] : refsTo(...targets), basis: legs };
 }
 
 /* ---- grounds (DEC-32): front matter beside the legs ---- */
 const AT = "2026-07-01T00:00:00Z";
+/** @type {{readonly [name: string]: Fields}} */
 export const GROUND_CASES = {
   "no-basis-no-grounds": { basis: undefined },
   "no-basis-with-grounds": { basis: undefined, grounds: [{ ground: "a", asserted_by: "member:a", at: AT }] },
@@ -192,6 +220,7 @@ export const GROUND_CASES = {
 };
 
 /* ---- supersession and the division disclosure (C-6.1) ---- */
+/** @type {{readonly [name: string]: FrontMap | null}} */
 export const SUPERSEDE_CASES = {
   "none": { id: SELF, object_type: "inquiry" },
   "edge-no-reason": { id: SELF, object_type: "inquiry", references: [{ target: INQ, rel: "supersedes" }],
@@ -214,16 +243,22 @@ export const SUPERSEDE_CASES = {
 };
 
 /* ---- whole bundles, judged by record-grammar's `checkBundle` (R1–R3, R6) ---- */
-const div = (over = {}) => ({ reason: "two questions", apportioned_by: "member:alice", at: AT,
-  into: ["INQ-2026-0010-a", "INQ-2026-0011-b"], ...over });
+/** @param {FrontMap} [over] @returns {FrontMap} */
+const div = (over = {}) => merge({ reason: "two questions", apportioned_by: "member:alice", at: AT,
+  into: ["INQ-2026-0010-a", "INQ-2026-0011-b"] }, over);
+/** @type {FrontList} */
 const twoLegs = [{ target: INFO, role: "supports" }, { target: INFO2, role: "cuts_against" }];
+/** @type {FrontList} */
 const rows = [{ ord: 0, target: INFO, role: "supports", to: "INQ-2026-0010-a" },
               { ord: 1, target: INFO2, role: "cuts_against", to: "INQ-2026-0011-b" }];
-const concluded = (over) => ({ current_state: "concluded", prior_state: "open", conclusion: "it is", falsifier: "a ledger",
-  basis: [{ target: INFO, role: "supports" }], ...over });
+/** @param {Fields} over @returns {Fields} */
+const concluded = (over) => merge({ current_state: "concluded", prior_state: "open", conclusion: "it is", falsifier: "a ledger",
+  basis: [{ target: INFO, role: "supports" }] }, over);
+/** @type {Fields} */
 const VERSIONS = { basis_versions: [{ name: "first", relationship: "and", state: "suggested" }],
   basis_version_legs: [{ version: "first", target: INFO, role: "supports" }] };
 
+/** @type {{readonly [id: string]: BundleCase}} */
 export const BUNDLE_CASES = {
   "INQ-2026-0100-clean": {},
   "INQ-2026-0101-surfacedby": { surfaced_by: "robot" },
@@ -266,9 +301,9 @@ export const BUNDLE_CASES = {
     basis: [{ target: INFO, role: "supports", grade: "A", grade_axis: "connection", grade_source: "resolution" },
             { target: PUB, role: "supports", grade: "B", grade_axis: "connection", grade_source: "inherited", target_edition: 1 },
             { target: INFO3, role: "supports", grade: "C", grade_axis: "testimony", grade_source: "testimony" }] },
-  "INQ-2026-0129-versions": { ...VERSIONS },
-  "INQ-2026-0130-versions-entry": { surfaced_by: "robot", subject_entity: "nope", ...VERSIONS,
-                                    basis: [{ target: INFO, role: "maybe", ground: "a" }] },
+  "INQ-2026-0129-versions": merge(VERSIONS),
+  "INQ-2026-0130-versions-entry": merge({ surfaced_by: "robot", subject_entity: "nope" }, VERSIONS,
+                                    { basis: [{ target: INFO, role: "maybe", ground: "a" }] }),
   "INQ-2026-0131-versions-bad": { basis_versions: [{ name: "", relationship: "xor" }], basis_version_legs: [{ version: "zz", target: LEAD }] },
   /* R19 (T51; N1216): a version name outside the form (65 characters) is VERSION_NAME_MALFORMED, not a duplicate; a name
      another version of the question already carries is VERSION_NAME_NOT_UNIQUE, and a valid unique name (0129) neither. */
@@ -287,6 +322,7 @@ export const BUNDLE_CASES = {
 /* ---- legs on another group's finding (R11; N522): new at T28, so no golden entry; their tests state findings by hand ---- */
 export const IMPORT = "f".repeat(64);
 export const REF = `imported:${IMPORT}/INQ-2026-0042-src`;
+/** @type {{readonly [id: string]: Fields}} */
 export const IMPORTED_BUNDLE_CASES = {
   "INQ-2026-0200-imported-clean": { current_state: "concluded", prior_state: "open", conclusion: "it is", falsifier: "a ledger",
     references: refsTo(INFO), basis: [{ target: REF, role: "supports", target_edition: 2 }, { target: INFO, role: "cuts_against" }] },
@@ -294,7 +330,8 @@ export const IMPORTED_BUNDLE_CASES = {
     basis: [{ target: REF, role: "maybe", grade: "B", grade_axis: "connection", grade_source: "inherited", content_id: CID }] },
 };
 
-/** The files of a bundle case. */
+/** The files of a bundle case.
+ *  @param {string} id @returns {Map<string, string>} */
 export function bundleFiles(id) {
   const c = BUNDLE_CASES[id] ?? IMPORTED_BUNDLE_CASES[id];
   if (c === "info") return new Map([["bundle.md", infoDoc(id)]]);
@@ -304,8 +341,27 @@ export function bundleFiles(id) {
 }
 
 /* ---- the lead checker's own cases (R5) ---- */
+/** @type {{readonly [name: string]: FrontValue}} */
 export const LEAD_LEG_CASES = {
   "target": { target: LEAD }, "target-spaced": { target: `  ${LEAD}  ` }, "content-id": { target: INFO, content_id: LEAD },
   "both": { target: LEAD, content_id: LEAD }, "near": { target: "LEAD-2026-01-abc" }, "upper": { target: "LEAD-2026-0101-ABC" },
   "number": { target: 5 }, "null": null, "string": LEAD, "array": [LEAD], "info": { target: INFO }, "empty": {},
 };
+
+/** The registries a variant names; a variant the corpus does not hold fails the test here.
+ *  @param {string} variant @returns {Registries} */
+export function registriesOf(variant) {
+  const registries = REGISTRY_VARIANTS[variant];
+  if (!registries) throw new RangeError(`no registry variant ${variant}`);
+  return registries;
+}
+
+/** The front matter record-grammar would parse from a document written from `fields`: a field `undefined` drops is left
+ *  out, as `frontmatter` leaves it out of the document.
+ *  @param {Fields} fields @returns {FrontMap} */
+export function frontMap(fields) {
+  /** @type {FrontMap} */
+  const out = {};
+  for (const [k, v] of Object.entries(fields)) if (v !== undefined) out[k] = v;
+  return out;
+}
