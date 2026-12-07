@@ -7,17 +7,47 @@ import { toolContent } from "./reads.mjs";
 import { loggable, conditionFault } from "./entries.mjs";
 import { planeAnswer, meaningRead } from "./plane.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
+import { field } from "./kinds.mjs";
+/** @import { Json, JsonList, JsonObject, RunState } from '../../agent-harness/src/harness.mjs' */
+/** @import { SpawnContract } from '../../agent-harness/src/subsession.mjs' */
+/** @import { Asked, Dropped, LogSeq, ModelEnd, ModelHalf, PlaneCall, PlaneRefusal } from './kinds.mjs' */
 
 /** agent-harness R7 — THE SUB-SESSIONS. Each gets a fresh transcript (nothing shared with the parent or another level), its
  *  frozen contract, the contract's `scope` as its only plane tool, and `report` as its answer. Its look is logged
  *  at its level, and that entry's address is the report's `observed_at`. A sub-session that returns no report is
  *  named, never read as an absence. */
+/**
+ * @typedef {{[key: string]: Json | undefined, level: string, code: string, detail: string}} NoReport a sub-session that
+ *   ended without calling `report`; plain JSON
+ */
+/**
+ * @typedef {Object} SubsessionsRun what the sub-sessions did: `silent`, `model` or `stopped` when the segment cannot go
+ *   on, else the reports, the sub-sessions that made none, the drops of bytes and what each level read
+ * @property {Asked} [silent]
+ * @property {ModelEnd} [model]
+ * @property {Json} [stopped]
+ * @property {JsonList} [reports]
+ * @property {NoReport[]} [refused]
+ * @property {Dropped[]} [dropped]
+ * @property {JsonObject} [scope]
+ */
+/**
+ * @param {PlaneCall} call @param {RunState} state @param {string} runId @param {ModelHalf} model
+ * @param {LogSeq | null} logSeq @param {SpawnContract[]} contracts
+ * @returns {Promise<SubsessionsRun>}
+ */
 export async function runSubsessions(call, state, runId, model, logSeq, contracts) {
-  const reports = [], refused = [], dropped = [];
+  /** @type {JsonList} */
+  const reports = [];
+  /** @type {NoReport[]} */
+  const refused = [];
+  /** @type {Dropped[]} */
+  const dropped = [];
   /* agent-harness R18 (T50; N1169): WHAT EACH LEVEL'S SUB-SESSION READ, set here and nowhere else, from the plane's own
      four-level statement of each read it made (`retrieval` R13: `scope.documents`), never from a report's words and never
      by a judgement. `reads` counts the reads that answered; `documents` is the greatest the statements gave (R118), and is left out
      when none stated one, so the table (which fails closed) writes no absence for that level. */
+  /** @type {{[level: string]: {reads: number, documents: number | null}}} */
   const scope = {};
   for (const contract of contracts) {
     const got = await converse({
@@ -32,29 +62,35 @@ export async function runSubsessions(call, state, runId, model, logSeq, contract
       role: "subsession",
       /* R94 (agent-model R18): the report is checked as `checkReport` will check it, less its location (the log gives
          that after, so its absence is never handed back), and a refusal goes back once with its detail to be rewritten. */
-      checkFinal: (input) => {
+      checkFinal: (/** @type {Json | undefined} */ input) => {
         const notObject = input == null || typeof input !== "object" || Array.isArray(input);
         const { observed_at: _located, ...said } = notObject ? {} : input;
-        const bad = checkReport(notObject ? input : { ...said, level: contract.level, observed_at: "log:0" });
+        /** @type {JsonObject} */
+        const shown = { ...said };
+        shown.level = contract.level;
+        shown.observed_at = "log:0";
+        const bad = checkReport(notObject ? input : shown);
         /* R117: and a `condition` the record has no word for is handed back once, after the report's shape. */
         return bad ? { code: bad.code, detail: bad.detail } : conditionFault(notObject ? {} : input);
       },
-      onTool: async (name, input) => {
+      onTool: async (/** @type {string} */ name, /** @type {JsonObject} */ input) => {
         if (!contract.scope.includes(name))
           return { content: localize("agent-steps.subsessions.string_is_not_in_this", "'{String}' is not in this sub-session's scope ({scope})", { String: String(String(name)), scope: String(contract.scope.join(", ")) }), error: true };
         const lim = Math.min(50, Math.max(1, Math.floor(Number(input.limit)) || 20));
         /* R96: `ids` limits a read to named records: at most 20, each a non-empty string, others dropped. */
-        const ids = (Array.isArray(input.ids) ? input.ids : [])
-          .filter((x) => typeof x === "string" && x.length > 0).slice(0, 20);
+        /** @type {JsonList} */
+        const named = [];
+        for (const x of Array.isArray(input.ids) ? input.ids : []) if (typeof x === "string" && x.length > 0) named.push(x);
+        const ids = named.slice(0, 20);
         const r = await meaningRead(call, { q: String(input.q ?? ""), rows: String(input.rows ?? ""), limit: lim,
                                             ids: ids.length ? ids : null });
         if (r.silent) return { halt: { planeSilent: r.silent } };
         if (!r.refused) {
           const seen = (scope[contract.level] ??= { reads: 0, documents: null });
-          const documents = r.result?.scope?.documents;
+          const documents = field(r.result?.scope, "documents");
           seen.reads += 1;
           /* R118: the greatest `documents` any read stated; a read that stated none adds nothing. */
-          if (Number.isInteger(documents) && documents >= 0) seen.documents = seen.documents === null ? documents : Math.max(seen.documents, documents);
+          if (typeof documents === "number" && Number.isInteger(documents) && documents >= 0) seen.documents = seen.documents === null ? documents : Math.max(seen.documents, documents);
         }
         /* R61, R63: what the plane answers reaches the sub-session only as this tool's result, text only. */
         const told = toolContent(r.refused ? (r.refused.plane ?? { code: r.refused.code }) : r.result);
@@ -72,6 +108,7 @@ export async function runSubsessions(call, state, runId, model, logSeq, contract
       continue;
     }
     const { observed_at: _ignored, ...said } = got.answer;
+    /** @type {JsonObject} */
     const report = { ...said, level: contract.level };
     /* R117: a second `condition` outside the vocabulary is taken as none; `loggable` below says what was stated. */
     const statedCondition = typeof report.condition === "string" ? report.condition : null;
@@ -88,8 +125,10 @@ export async function runSubsessions(call, state, runId, model, logSeq, contract
         detail: String(typeof report.summary === "string" ? report.summary : "").slice(0, 500),
       });
       if (governedDowngrade && report.state === governedDowngrade) report.state = "LOOKED_INDETERMINATE";
-      const tick = planeAnswer(await call("airuntick", null,
-        { run: runId, log: [entry], ...(logSeq?.wall ? { consume: { wallclock: logSeq.wall.spend() } } : {}) }), "airuntick");
+      /** @type {JsonObject} */
+      const sent = { run: runId, log: [entry] };
+      if (logSeq?.wall) sent.consume = { wallclock: logSeq.wall.spend() };
+      const tick = planeAnswer(await call("airuntick", null, sent), "airuntick");
       if (tick.silent) return { silent: tick.silent };
       const t = tick.result ?? {};
       const bad = Array.isArray(t.refused) ? t.refused : [];
@@ -97,9 +136,12 @@ export async function runSubsessions(call, state, runId, model, logSeq, contract
          a tick refused whole (`ticked: false` with its code). */
       const whole = t.found === false || (t.ticked === false && t.code != null);
       if (tick.refused || bad.length || whole) {
-        for (const r of tick.refused ? [tick.refused] : whole ? [t] : bad)
+        /** @type {Array<PlaneRefusal | Json>} */
+        const faults = tick.refused ? [tick.refused] : whole ? [t] : bad;
+        for (const r of faults)
           logSeq?.refused({ at: "airuntick.log", step: "fanout", to: "collect", level: contract.level,
-                            code: r?.code ?? r?.reason ?? null, check: r?.check ?? null, plane: r?.plane ?? r ?? null });
+                            code: field(r, "code") ?? field(r, "reason") ?? null, check: field(r, "check") ?? null,
+                            plane: field(r, "plane") ?? r ?? null });
       } else {
         logSeq?.landed();
         if (seq != null) report.observed_at = `log:${seq}`;
@@ -107,7 +149,14 @@ export async function runSubsessions(call, state, runId, model, logSeq, contract
     }
     reports.push(report);
   }
-  return { reports, refused, dropped,
-           scope: Object.fromEntries(Object.entries(scope).map(([level, v]) =>
-             [level, { reads: v.reads, ...(v.documents !== null ? { documents: v.documents } : {}) }])) };
+  /* Each level once, as `spawnContract` names it. */
+  /** @type {JsonObject} */
+  const read = {};
+  for (const [level, v] of Object.entries(scope)) {
+    /** @type {JsonObject} */
+    const seen = { reads: v.reads };
+    if (v.documents !== null) seen.documents = v.documents;
+    read[level] = seen;
+  }
+  return { reports, refused, dropped, scope: read };
 }
