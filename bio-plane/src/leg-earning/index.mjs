@@ -37,6 +37,19 @@ import { word, localize } from "../setup-words/index.mjs";
 
 export { LEG_EARNING_SCHEMA, LEG_EARNING_TABLES, migrateLegEarning } from "./schema.mjs";
 
+/** @import { RecordCore, RecordContext, SqlValue } from "../record-core/index.mjs" */
+/** @import { Membership } from "../membership/index.mjs" */
+/** @import { Content, ContentHost, MintAnswer, TranscriptionCeiling } from "../content/index.mjs" */
+/** @import { Connections } from "../connections/index.mjs" */
+/** @import { Entities, EntitiesStorage, EntityView } from "../entities/index.mjs" */
+/** @import { CaptureGrade } from "../provenance/index.mjs" */
+/** @import { Standards } from "../standards/index.mjs" */
+/** @import { Duties, DutiesHost, Derivation, OccTrigger, OccDue, OccurrencesAnswer } from "../duties/index.mjs" */
+/** @import { FactAnswer } from "../promotion/index.mjs" */
+/** @import { FrontValue, FrontMap } from "../record-grammar/frontmatter.mjs" */
+/** @import { Chain } from "../textchain.mjs" */
+/** @import { SqlExec } from "./schema.mjs" */
+
 /** R3: how many legs one `earnedBasis` read backfills, and how many targets it answers. */
 export const LEG_BACKFILL_MAX = 50;
 export const EARNED_TARGETS_MAX = 200;
@@ -65,11 +78,24 @@ export const AUTHORED_ROUTE_WORDS = Object.freeze({
   [UPLOAD_VIA]: word("leg-earning.freeze.uploaded_member"),
   unrecorded: word("leg-earning.unrecorded"),
 });
+/** R16: the words `AUTHORED_ROUTE_WORDS` names a route by, each of its three names written out; undefined for any other.
+ *  @param {unknown} v @returns {string | undefined} */
+const routeWordOf = (v) => {
+  switch (v) {
+    case DOORBELL_VIA: return AUTHORED_ROUTE_WORDS[DOORBELL_VIA];
+    case UPLOAD_VIA: return AUTHORED_ROUTE_WORDS[UPLOAD_VIA];
+    case "unrecorded": return AUTHORED_ROUTE_WORDS.unrecorded;
+    default: return undefined;
+  }
+};
+/** @param {ReadonlyArray<unknown>} vias @returns {string} */
 const authoredRouteWords = (vias) => {
+  /** @type {ReadonlyArray<unknown>} */
   const order = Object.keys(AUTHORED_ROUTE_WORDS);
+  /** @param {unknown} v @returns {number} */
   const rank = (v) => { const i = order.indexOf(v); return i === -1 ? order.length : i; };
   return [...new Set(vias)].sort((a, b) => rank(a) - rank(b) || String(a).localeCompare(String(b)))
-    .map((v) => AUTHORED_ROUTE_WORDS[v] ?? word("leg-earning.map.received_route", { v: String(v) })).join("; ");
+    .map((v) => routeWordOf(v) ?? word("leg-earning.map.received_route", { v: String(v) })).join("; ");
 };
 
 /** R8, R9: the viewer this module reads a held standard and a duty's occurrences as: a machine credential, which sees
@@ -80,25 +106,131 @@ const SYSTEM_READER = "class:daemon";
 
 /* §8.1's rank (entities' `gradeRank`): A strongest. */
 const GRADE_RANK = gradeRank;
+/** @param {string | null | undefined} s @returns {unknown} */
 const safeJson = (s) => { try { return s == null ? null : JSON.parse(s); } catch { return null; } };
 /** R3 (N522): a leg's target that is an imported finding reference (`inquiry-grammar` R11), another group's finding
  *  rather than a bundle of this record: never in `references[]`, no content row, projected as spelled. */
+/** @param {unknown} t @returns {boolean} */
 const isImportedRef = (t) => typeof t === "string" && parseImportedFindingRef(t) !== null;
 /** R8: a target that is a held standard (`STD-`, record-grammar's `ID_TABLE`). */
-const isStandardId = (t) => typeof t === "string" && normalizeType(OBJECT_TYPES[t.split("-")[0]]) === "standard";
+/** @param {unknown} t @returns {boolean} */
+const isStandardId = (t) => typeof t === "string" && normalizeType(OBJECT_TYPES[t.split("-")[0] ?? ""]) === "standard";
 /** R12: the type a target's prefix names, as the column `target_type` holds it ("" for none). */
-const targetTypeOf = (t) => normalizeType(OBJECT_TYPES[String(t).split("-")[0]]) ?? "";
+/** @param {unknown} t @returns {string} */
+const targetTypeOf = (t) => normalizeType(OBJECT_TYPES[String(t).split("-")[0] ?? ""]) ?? "";
+
+/* ------------------------------------------------------------------ the kinds this module states and reads */
+
+/** @typedef {{ sql: SqlExec }} StorageDep the storage this module reads and writes its own table through */
+/** @typedef {{ fact(name: unknown, ...args: unknown[]): FactAnswer }} PromotionDep the promotion facade this module uses (promotion exports no kind for its instance) */
+/** @typedef {{ captureGrade(captureSha: unknown): CaptureGrade }} ProvenanceDep the provenance facade this module uses (provenance exports no kind for its instance) */
+/** @typedef {RecordContext & ContentHost & DutiesHost & { storage: EntitiesStorage & StorageDep }} LegEarningHost the host (a Durable Object's state, K61) every module this one reaches on it accepts */
+/**
+ * @typedef {{ readonly storage: StorageDep, readonly record: RecordCore, readonly membership: Membership,
+ *   readonly promotion: PromotionDep, readonly content: Content, readonly connections?: Connections | null,
+ *   readonly entities?: Entities | null, readonly provenance?: ProvenanceDep | null, readonly standards?: Standards | null,
+ *   readonly duties?: Duties | null, readonly host?: LegEarningHost | null, readonly now?: (() => string) | null }} Deps
+ *   the constructor's argument
+ */
+/**
+ * @typedef {{ readonly storage?: StorageDep, readonly record?: RecordCore, readonly membership?: Membership,
+ *   readonly promotion?: PromotionDep, readonly content?: Content, readonly connections?: Connections | null,
+ *   readonly entities?: Entities | null, readonly provenance?: ProvenanceDep | null, readonly standards?: Standards | null,
+ *   readonly duties?: Duties | null, readonly host?: LegEarningHost | null, readonly now?: (() => string) | null }} LegEarningDeps
+ *   what a caller of `legEarningOf` may hand in on the first call; each absent one is made on the host (`host` is
+ *   always the one `legEarningOf` is called with)
+ */
+/** @typedef {{ readonly [column: string]: unknown }} StoredRow a row a statement reads */
+/** @typedef {{ ok: false, reason: string, detail: string }} LegRefusal a refusal that says why */
+/** @typedef {{ ok: false, reason: string, target: string }} NoSuchBundle a target the viewer may not see, answered as absent (R11) */
+/** @typedef {{ readonly mode?: unknown, readonly grade?: string | null, readonly why?: string | null }} EarnedEntryRead an entry of the earned registry as `legCapped` reads it */
+/** @typedef {{ grade: string | null, why: string }} LegCap R2: the cap a stated letter meets */
+/** @typedef {{ ord?: unknown, target?: unknown, role?: unknown, grade?: unknown, grade_axis?: unknown, grade_source?: unknown, note?: unknown, at?: unknown, ground?: unknown, content_id?: unknown }} BasisLegInput R12: one projected leg as `writeBasis` is handed it */
+/** @typedef {{ ok: true, id: string, projects: string[], limit: number, cursor: string | null | undefined }} ProjectsPage R13: one page of the projects drawing on a question */
+/** @typedef {{ id: string, name: string | null }} ProjectShown R14 */
+/** @typedef {{ ok: true, id: string, projects: ProjectShown[], truncated: boolean }} ProjectsShown R14 */
+/** @typedef {{ bundle_id: string, ord: number, role: string | null, state: string | null }} LiveLeg R17: a leg resting on a target, with its citer's state */
+/** @typedef {{ confirmed: LiveLeg[], frozen: LiveLeg[], severed: LiveLeg[], all: LiveLeg[] }} LiveLegs */
+/** @typedef {{ ok: true, content_id: string, minted: boolean, backfilled: boolean }} LegContentHeld a leg's content row */
+/** @typedef {{ ok: true, content_id: null, minted: boolean, backfilled: boolean, null_case: string, why: string }} LegContentNull which of the two nulls a leg met (IC-83's AMENDMENT 2) */
+/** @typedef {LegRefusal | LegContentHeld | LegContentNull | MintAnswer} LegContentAnswer what `ensureLegContent` answers (content's refusal passed on whole) */
+/** @typedef {{ state: string, by: string, capture: string | null }} LegVersionPinned */
+/** @typedef {{ state: string, capture: string | null }} LegVersionOnly */
+/** @typedef {{ state: string, resolved_capture: string | null, captures_held: number, detail: string }} LegVersionUndetermined */
+/** @typedef {LegVersionPinned | LegVersionOnly | LegVersionUndetermined} LegVersion REC-220: which version a leg rests on */
+/** @typedef {{ ord: number, target: string, target_type: string, content_id: string | null, why_no_content?: unknown, backfilled?: boolean, null_case?: string | null, version?: LegVersion }} EarnedLeg R3: one leg as `earnedBasis` answers it */
+/** @typedef {{ grade: string, capture_sha: string, captures: number, mode?: string, why?: string }} ConnectionEntry R1: a target's earned connection grade */
+/** @typedef {{ mode: string, grade: null, captures: number, authored: number, determined: boolean, undetermined_because: string, empty_level: string, why: string }} CaptureAuthored MK-1 CASE 0: a member's authored observation */
+/** @typedef {{ mode: string, grade: string, captures: number, why: string, ceiling: string }} CaptureCeiling CASE 1, 3: the fetched ceiling */
+/** @typedef {CaptureCeiling & { stated_as: string, route_basis: string[] }} CaptureCeilingAuthored K538: the ceiling, stated as authored */
+/** @typedef {{ mode: string, grade: null, captures: number, determined: boolean, undetermined_because: string, empty_level: string, why: string, ceiling: string }} CaptureUndetermined CASE 2, N82: undetermined, the empty level named */
+/** @typedef {{ mode: string, grade: string | null, captures: number, bounded_by: string, why: string, ceiling: string }} CaptureBounded N82, CASE 3: bounded by the route or the fidelity */
+/** @typedef {{ mode: string, axis: string, standard: string, grade: null, determined: boolean, undetermined_because: string, why: string, ceiling: string }} StandardUndetermined R8: a held standard undetermined */
+/** @typedef {StandardUndetermined & { captures: number }} StandardUndeterminedCounted */
+/** @typedef {StandardUndetermined & { check: string, translation: string }} StandardNoText */
+/** @typedef {{ mode: string, axis: string, standard: string, grade: string | null, captures: number, why: string, ceiling: string }} StandardCeiling R8: a held standard's ceiling */
+/** @typedef {StandardCeiling & { bounded_by: string }} StandardCeilingBounded */
+/** @typedef {StandardUndetermined | StandardUndeterminedCounted | StandardNoText} StandardUndeterminedEntry */
+/** @typedef {CaptureAuthored | CaptureCeiling | CaptureCeilingAuthored | CaptureUndetermined | CaptureBounded | StandardUndeterminedEntry | StandardCeiling | StandardCeilingBounded} CaptureEntry R1, R8: a target's earned capture ceiling */
+/** @typedef {{ mode: string, grade: string, authored: number, why: string }} TestimonyEntry MK-2: a target's testimony grade */
+/** @typedef {{ grain: string, from: string, why: string }} StandingCapture a content row's capture axis as content answers it */
+/** @typedef {{ grain: string, mode: string, capture_sha: SqlValue }} PassageBase */
+/** @typedef {PassageBase & { grade: null, determined: boolean, undetermined_because: string, empty_level: string, why: string }} PassageUnmeasured R15: undetermined until measured or checked */
+/** @typedef {PassageBase & { grade: null, determined: boolean, undetermined_because: string, by: string[], why: string }} PassageUnruled R15: attested, its route ungraded */
+/** @typedef {PassageBase & { grade: string, determined: boolean, determinant: string, by: string[], why: string }} PassageAttested R15: attested, the capture's own grade */
+/** @typedef {PassageAttested & { stated_as: string, route_basis: string[] }} PassageAttestedAuthored */
+/** @typedef {PassageUnmeasured | PassageUnruled | PassageAttested | PassageAttestedAuthored} PassageCapture R15: a passage of an AI transcription's capture axis, at the passage's grain */
+/**
+ * @typedef {Object} StandingRead a content row's standing as content's `standings` answers it, of which this module reads
+ *   and answers these members (content exports no name for its kind), its capture axis replaced at a passage (R15)
+ * @property {SqlValue} bundle_id
+ * @property {SqlValue} capture_sha
+ * @property {SqlValue} ref
+ * @property {SqlValue} cited_as
+ * @property {{ readonly [member: string]: unknown }} extent
+ * @property {Chain | null} chain
+ * @property {TranscriptionCeiling} transcription
+ * @property {StandingCapture | PassageCapture} capture
+ * @property {{ readonly [k: string]: unknown }} [connection]
+ */
+/** @typedef {{ mode: string, grade: null, duty: string | null, key: string | null }} OccurrenceBase */
+/** @typedef {OccurrenceBase & { determined: boolean, undetermined_because: string, why: string }} OccurrenceUnread R9: no derivation read */
+/** @typedef {OccurrenceUnread & { as_of: string }} OccurrenceNotDerived R9: the duty derives no such occurrence */
+/** @typedef {OccurrenceBase & { derivation: Derivation | null, state: string | null, as_of: string, trigger: OccTrigger | null, due: OccDue | null }} OccurrenceDerived */
+/** @typedef {OccurrenceDerived & { determined: boolean, undetermined_because: string, why: string }} OccurrenceUndetermined */
+/** @typedef {OccurrenceDerived & { determined: boolean, why: string }} OccurrenceDetermined */
+/** @typedef {OccurrenceUnread | OccurrenceNotDerived | OccurrenceUndetermined | OccurrenceDetermined} OccurrenceEntry R9: what the record derives for a leg on a duty occurrence */
+/**
+ * @typedef {Object} EarnedAxes R1: the registry's entries by axis, each keyed by target (content's by content row)
+ * @property {{ [target: string]: ConnectionEntry }} connection
+ * @property {{ [target: string]: CaptureEntry }} capture
+ * @property {{ [target: string]: TestimonyEntry }} [testimony]
+ * @property {{ [contentId: string]: StandingRead }} [content]
+ * @property {{ [ref: string]: OccurrenceEntry }} [occurrence]
+ */
+/** @typedef {{ subject_entity: string | null, subject_label: string | null, subject_known: boolean, earned: EarnedAxes }} Earned R1: the earned registry */
+/** @typedef {{ n: number, bound: string | null, transcribed: number, authored: number, byteBest: string | null, unruled: number, measured: number, authoredRoutes: string[], authoredVias: Array<string | null | undefined> }} BundleTally */
+/** @typedef {{ byteGrade: string | null, authoredRoute: string | null | undefined, authoredVia: string | null | undefined, transcribed: boolean, bound: string | null }} CaptureLetter R1: one capture's letter */
+/** @typedef {{ ord: number, target_id: string, target_type: string, role: string, grade: string | null, grade_axis: string | null, grade_source: string | null, note: string | null, at: string | null, ground: string | null }} BasisLegRow R4: a projected leg as `basisFor` answers it */
+/** @typedef {LegRefusal | { ok: true, bundleId: string, legs: BasisLegRow[], limit: number, truncated: boolean } | { ok: true, bundleId: string, legs: BasisLegRow[] }} BasisAnswer R4 */
+/** @typedef {{ bundle_id: string, ord: number, role: string, grade: string | null, grade_axis: string | null, grade_source: string | null, status: string }} Dependent R5: a leg resting on a target */
+/** @typedef {LegRefusal | { ok: true, targetId: string, dependents: Dependent[] }} RestingOnAnswer R5 */
+/** @typedef {Earned & { ok: true, bundleId: string, asked: string[], legs: EarnedLeg[], backfill_truncated?: boolean, legs_out_of_view?: boolean, out_of_view?: boolean, detail: string }} EarnedBasis R3 */
+/** @typedef {LegRefusal | NoSuchBundle | (NoSuchBundle & { detail: string }) | EarnedBasis} EarnedBasisAnswer R3 */
+/** @typedef {{ basis: () => BasisAnswer, restson: () => RestingOnAnswer, earnedbasis: () => EarnedBasisAnswer }} LegEarningRoutes K3: the routes this module answers */
 
 /** R2: ONE leg's capture letter against what the record can earn for its target (the registry's own entry). Null when
  *  the stated grade is within it (or the registry states no ceiling); otherwise the earned grade and why; a ceiling the
  *  record cannot determine answers a null grade with the reason. */
+/** @param {unknown} stated the leg's stated capture letter @param {EarnedEntryRead | null | undefined} earned the registry's entry
+ *  for its target @param {unknown} targetId @returns {LegCap | null} */
 export function legCapped(stated, earned, targetId) {
   if (!earned || earned.mode !== "ceiling") return null;
   if (earned.grade == null)
     return { grade: null,
              why: earned.why
                ?? word("leg-earning.why.document_capture_support") };
-  if (GRADE_RANK[stated] <= GRADE_RANK[earned.grade]) return null;
+  if ((GRADE_RANK[String(stated)] ?? NaN) <= (GRADE_RANK[earned.grade] ?? NaN)) return null;
   /* The letters are interpolated and never typed: the grade vocabulary is their one home. */
   return { grade: earned.grade,
            why: word("leg-earning.why.record_support_leg", { grade: String(earned.grade), target_id: String(targetId), stated: String(stated), why: String(`${earned.why ?? ""}`.trimEnd()) }) };
@@ -107,37 +239,71 @@ export function legCapped(stated, earned, targetId) {
 /* ------------------------------------------------------------------ the module */
 
 export class LegEarning {
+  /** @type {{ connections: Connections | null, entities: Entities | null, provenance: ProvenanceDep | null, standards: Standards | null, duties: Duties | null, host: LegEarningHost | null }} */
   #deps;
 
+  /** @param {Deps} deps */
   constructor({ storage, record, membership, promotion, content, connections = null, entities = null, provenance = null,
-                standards = null, duties = null, host = null, now } = {}) {
+                standards = null, duties = null, host = null, now } = /** @type {Deps} */ ({})) {
+    /** @type {StorageDep} */
     this.storage = storage;
+    /** @type {SqlExec} */
     this.sql = storage.sql;
+    /** @type {RecordCore} */
     this.record = record;
+    /** @type {Membership} */
     this.membership = membership;
+    /** @type {PromotionDep} */
     this.promotion = promotion;
+    /** @type {Content} */
     this.content = content;
     this.#deps = { connections, entities, provenance, standards, duties, host };
+    /** @type {() => string} */
     this.now = typeof now === "function" ? now : () => stampInstant("second");
     migrateLegEarning(this.sql);
   }
 
   /* The modules reached lazily: each is created on the same host on first use, unless a test passed its own. */
-  get connections() { return this.#deps.connections ||= connectionsOf(this.#deps.host); }
-  get entities() { return this.#deps.entities ||= entitiesOf(this.#deps.host); }
-  get provenance() { return this.#deps.provenance ||= provenanceOf(this.#deps.host); }
-  get standards() { return this.#deps.standards ||= standardsOf(this.#deps.host); }
-  get duties() { return this.#deps.duties ||= dutiesOf(this.#deps.host); }
+  /** The host the lazy modules are made on: `legEarningOf` always hands one; a caller that hands none hands each lazy
+   *  module itself. @returns {LegEarningHost} */
+  #host() { return /** @type {LegEarningHost} */ (this.#deps.host); }
+  /** @returns {Connections} */
+  get connections() { return this.#deps.connections ||= connectionsOf(this.#host()); }
+  /** @returns {Entities} */
+  get entities() { return this.#deps.entities ||= entitiesOf(this.#host()); }
+  /** @returns {ProvenanceDep} */
+  get provenance() { return this.#deps.provenance ||= provenanceOf(this.#host()); }
+  /** @returns {Standards} */
+  get standards() { return this.#deps.standards ||= standardsOf(this.#host(), undefined); }
+  /** @returns {Duties} */
+  get duties() { return this.#deps.duties ||= dutiesOf(this.#host()); }
 
-  #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
-  #one(q, ...a) { for (const r of this.sql.exec(q, ...a)) return r; return null; }
+  /**
+   * The rows one statement reads, decoded as the row kind `R` its columns are: this module's own table (`schema.mjs`),
+   * and the columns of `bundles`, `refs`, `files`, `register`, `readings`, `reading_text_source` and `content` it reads.
+   * @template {StoredRow} R
+   * @param {string} q @param {...unknown} a @returns {R[]}
+   */
+  #rows(q, ...a) {
+    /* What the store answers is read back and decoded here, by the statement's row kind. */
+    const rows = /** @type {unknown} */ ([...this.sql.exec(q, ...a)]);
+    return /** @type {R[]} */ (rows);
+  }
+  /** @template {StoredRow} R @param {string} q @param {...unknown} a @returns {R | null} */
+  #one(q, ...a) {
+    for (const r of this.sql.exec(q, ...a)) { const row = /** @type {unknown} */ (r); return /** @type {R} */ (row); }
+    return null;
+  }
+  /** @returns {string} */
   #when() { const w = this.now(); return typeof w === "string" && w ? w : stampInstant("second"); }
 
   /** The table and its added columns (R12). Idempotent: every boot; the constructor runs it too. */
+  /** @returns {void} */
   migrate() { migrateLegEarning(this.sql); }
 
   /* A published case's member (promotion's fact `caseMember`, publication's). Unprovided, it counts as a member: the
      conservative arm, which refuses the act rather than moving a case. */
+  /** @param {string} id @returns {boolean} */
   #caseMember(id) {
     const f = this.promotion.fact("caseMember", id);
     return f.ok ? !!f.value : true;
@@ -151,6 +317,8 @@ export class LegEarning {
    *  the row's place; a row whose target is not a string is unprojectable and skipped (its ord is kept for the rest).
    *  `target_type` is derived here from the target's prefix, never taken from a caller. Asked inside the caller's
    *  transaction (the promotion's); answers the number of legs written. */
+  /** @param {unknown} bundleId @param {Array<BasisLegInput | null | undefined> | null} [legs]
+   *  @returns {LegRefusal | { ok: true, bundleId: string, written: number }} */
   writeBasis(bundleId, legs = []) {
     if (typeof bundleId !== "string" || !bundleId) return { ok: false, reason: "NO_ID", detail: localize("leg-earning.index.write_basis_requires_bundle_id", "writeBasis requires a bundle id") };
     const list = Array.isArray(legs) ? legs : [];
@@ -159,6 +327,7 @@ export class LegEarning {
     for (let i = 0; i < list.length; i++) {
       const l = list[i];
       if (!l || typeof l !== "object" || typeof l.target !== "string") continue;
+      /** @param {unknown} v @returns {string | null} */
       const str = (v) => (v === undefined || v === null ? null : String(v));
       this.sql.exec(
         `INSERT INTO inquiry_basis (bundle_id,ord,target_id,target_type,role,grade,grade_axis,grade_source,note,at,ground,content_id)
@@ -179,16 +348,18 @@ export class LegEarning {
    *  `PROJECTS_DRAWING_MAX`, the first by id, the list carrying `truncated` when one more draws on it (N183). The
    *  candidates are read a page at a time, one past the bound, and a severed citer takes no slot, so the bound never
    *  decides whether more than one project draws on it. */
+  /** @param {string | null | undefined} id @returns {string[] & { truncated?: boolean }} */
   projectsDrawingOn(id) {
+    /** @type {string[] & { truncated?: boolean }} */
     const out = [];
     out.truncated = false;
     if (!id) return out;
     let after = "";
     for (;;) {
-      const page = this.#rows(
+      const page = /** @type {{ p: string }[]} */ (this.#rows(
         `SELECT DISTINCT r.bundle_id AS p FROM refs r JOIN bundles b ON b.bundle_id = r.bundle_id
           WHERE r.target_id=? AND r.kind='cites' AND b.object_type='project' AND r.bundle_id > ?
-          ORDER BY r.bundle_id LIMIT ?`, id, after, PROJECTS_DRAWING_MAX + 1);
+          ORDER BY r.bundle_id LIMIT ?`, id, after, PROJECTS_DRAWING_MAX + 1));
       for (const r of page) {
         after = r.p;
         if (this.connections.edgeSevered(r.p, id, "cites")) continue;
@@ -204,16 +375,18 @@ export class LegEarning {
    *  most `limit` (a positive integer, at most `PROJECTS_PAGE_MAX`, default `PROJECTS_PAGE_DEFAULT`), with `cursor` the
    *  last id answered when more draw on it, else null. A severed citer takes no slot. In-process only: no op routes
    *  to it, and R7's bound stays for R7's callers. */
+  /** @param {{ id?: unknown, after?: unknown, limit?: unknown }} [args] @returns {LegRefusal | ProjectsPage} */
   projectsDrawingOnPaged({ id, after = null, limit = null } = {}) {
     if (typeof id !== "string" || !id) return { ok: false, reason: "NO_ID", detail: "projectsDrawingOnPaged requires an id" };
-    const n = Number.isInteger(limit) && limit > 0 ? Math.min(limit, PROJECTS_PAGE_MAX) : PROJECTS_PAGE_DEFAULT;
+    const n = typeof limit === "number" && Number.isInteger(limit) && limit > 0 ? Math.min(limit, PROJECTS_PAGE_MAX) : PROJECTS_PAGE_DEFAULT;
+    /** @type {string[]} */
     const projects = [];
     let from = typeof after === "string" ? after : "";
     for (;;) {
-      const page = this.#rows(
+      const page = /** @type {{ p: string }[]} */ (this.#rows(
         `SELECT DISTINCT r.bundle_id AS p FROM refs r JOIN bundles b ON b.bundle_id = r.bundle_id
           WHERE r.target_id=? AND r.kind='cites' AND b.object_type='project' AND r.bundle_id > ?
-          ORDER BY r.bundle_id LIMIT ?`, id, from, n + 1);
+          ORDER BY r.bundle_id LIMIT ?`, id, from, n + 1));
       for (const r of page) {
         from = r.p;
         if (this.connections.edgeSevered(r.p, id, "cites")) continue;
@@ -230,13 +403,18 @@ export class LegEarning {
    *  project is never answered, named or counted: it takes no slot and never sets `truncated`, so the answer is the
    *  same whether or not one draws. At most `PROJECTS_SHOWN_MAX`, the first by id, with `truncated` when one more
    *  would be shown. Read over R13's pages, so every project drawing on it is considered. */
+  /** @param {{ id?: unknown, viewer?: unknown }} [args] @returns {LegRefusal | NoSuchBundle | ProjectsShown} */
   projectsShownOn({ id, viewer = null } = {}) {
     if (typeof id !== "string" || !id) return { ok: false, reason: "NO_ID", detail: "projectsShownOn requires an id" };
     if (!this.membership.inSight(id, viewer)) return { ok: false, reason: "NO_SUCH_BUNDLE", target: id };
+    /** @type {ProjectShown[]} */
     const projects = [];
+    /** @type {string | null | undefined} */
     let after = null;
     for (;;) {
       const page = this.projectsDrawingOnPaged({ id, after, limit: PROJECTS_PAGE_MAX });
+      /* `id` is a non-empty string (checked above), so R13 answers a page: shown here, never reached. */
+      if (!page.ok) return page;
       for (const p of page.projects) {
         if (this.membership.visibilityOf(p) === "hidden") continue;
         if (this.membership.sight(p, viewer) === "none") continue;
@@ -277,28 +455,39 @@ export class LegEarning {
    *  `citation` R25 records per passage (`status: severed`; absent or `confirmed` is live). A leg that records none
    *  (a citer written before R25, or a leg of a document whose entry was severed whole) is read by the document's
    *  `references[]` edge, as before. `own` caches each citer's parsed basis for one read. */
+  /** @param {string} bundleId @param {number} ord @param {string} targetId
+   *  @param {Map<string, FrontValue[] | null>} own @returns {boolean} */
   #legSevered(bundleId, ord, targetId, own) {
     if (!own.has(bundleId)) {
       const md = this.record.readFile(bundleId, "bundle.md");
+      /** @type {FrontValue[] | null} */
       let basis = null;
-      if (md && typeof md.text === "string") {
+      if (md && "text" in md && typeof md.text === "string") {
         const b = parseFrontmatter(md.text).data?.basis;
         if (Array.isArray(b)) basis = b;
       }
       own.set(bundleId, basis);
     }
-    const leg = own.get(bundleId)?.[ord];
-    if (leg && typeof leg === "object" && leg.target === targetId && typeof leg.status === "string")
+    const ownLegs = own.get(bundleId);
+    const leg = ownLegs == null ? undefined : ownLegs[ord];
+    if (leg && typeof leg === "object" && !Array.isArray(leg) && leg.target === targetId && typeof leg.status === "string")
       return leg.status === "severed";
     return this.connections.edgeSevered(bundleId, targetId);
   }
 
+  /** @param {string} id @returns {LiveLegs} */
   restsOnLive(id) {
-    const confirmed = [], severed = [], frozen = [], own = new Map();
-    for (const r of this.#rows(
+    /** @type {LiveLeg[]} */
+    const confirmed = [];
+    /** @type {LiveLeg[]} */
+    const severed = [];
+    /** @type {LiveLeg[]} */
+    const frozen = [];
+    const own = new Map(/** @type {Array<[string, FrontValue[] | null]>} */ ([]));
+    for (const r of /** @type {{ bundle_id: string, ord: number, role: string | null, current_state: string | null, object_type: string | null }[]} */ (this.#rows(
       `SELECT ib.bundle_id, ib.ord, ib.role, b.current_state, b.object_type
          FROM inquiry_basis ib JOIN bundles b ON b.bundle_id = ib.bundle_id
-        WHERE ib.target_id=? ORDER BY ib.bundle_id, ib.ord`, id)) {
+        WHERE ib.target_id=? ORDER BY ib.bundle_id, ib.ord`, id))) {
       const leg = { bundle_id: r.bundle_id, ord: r.ord, role: r.role || null,
                     state: r.current_state };
       if (r.current_state === "divided") continue;
@@ -348,10 +537,11 @@ export class LegEarning {
    *  content" is written about the information arm); a leg whose target
    *  information object the record holds no bytes for has nothing to address.
    *  Both answer null and say which. */
+  /** @param {string} bundleId @param {number} ord @returns {LegContentAnswer} */
   ensureLegContent(bundleId, ord) {
-    const leg = this.#one(
+    const leg = /** @type {{ bundle_id: string, ord: number, target_id: string, target_type: string, content_id: string | null } | null} */ (this.#one(
       `SELECT bundle_id, ord, target_id, target_type, content_id
-         FROM inquiry_basis WHERE bundle_id=? AND ord=?`, bundleId, ord);
+         FROM inquiry_basis WHERE bundle_id=? AND ord=?`, bundleId, ord));
     if (!leg) return { ok: false, reason: "NO_LEG",
                        detail: localize("leg-earning.index.no_basis_leg_ord_on", "no basis leg {ord} on {bundleId}", { ord: String(ord), bundleId: String(bundleId) }) };
     if (leg.content_id)
@@ -413,19 +603,20 @@ export class LegEarning {
    *  precisely because the id is a pure function of the leg. R3's test
    *  (`test/m/leg-earning/earned-basis.test.mjs`) drives the bound over 51 legs and
    *  the next read's continuation. */
+  /** @param {string} bundleId @param {EarnedLeg[]} legs @returns {{ ran: number, truncated: boolean }} */
   #backfillLegContent(bundleId, legs) {
     const need = legs.filter((l) => !l.content_id);
     const run = need.slice(0, LEG_BACKFILL_MAX);
     if (!run.length) return { ran: 0, truncated: false };
-    const outcomes = new Map();
+    const outcomes = new Map(/** @type {Array<[number, LegContentAnswer]>} */ ([]));
     this.record.transact(() => {
       for (const l of run) outcomes.set(l.ord, this.ensureLegContent(bundleId, l.ord));
     });
     for (const l of run) {
       const o = outcomes.get(l.ord);
       if (!o || !o.ok) { l.why_no_content = o && o.detail ? o.detail : null; continue; }
-      if (o.content_id) { l.content_id = o.content_id; l.backfilled = !!o.backfilled; }
-      else { l.null_case = o.null_case || null; l.why_no_content = o.why || null; }
+      if (o.content_id) { l.content_id = o.content_id; l.backfilled = !!("backfilled" in o && o.backfilled); }
+      else { l.null_case = ("null_case" in o && o.null_case) || null; l.why_no_content = ("why" in o && o.why) || null; }
     }
     return { ran: run.length, truncated: need.length > run.length };
   }
@@ -493,6 +684,8 @@ export class LegEarning {
    *  function just built rather than recomputed — so the two grains cannot
    *  disagree, which is the same reason this is ONE function with three
    *  consumers in the first place. */
+  /** @param {string | null | undefined} subjectEntity @param {string[]} [targetIds] @param {Array<string | null>} [contentIds]
+   *  @returns {Earned} */
   earned(subjectEntity, targetIds = [], contentIds = []) {
     const asked = [...new Set((Array.isArray(targetIds) ? targetIds : [])
       .filter((t) => typeof t === "string" && t))];
@@ -502,9 +695,11 @@ export class LegEarning {
     const occurrenceIds = asked.filter((t) => !isStandardId(t) && parseOccurrenceRef(t) !== null);
     const ids = asked.filter((t) => !standardIds.includes(t) && !occurrenceIds.includes(t));
     const ent = subjectEntity
-      ? (() => { const r = this.entities.readEntity({ entityId: subjectEntity });
-                 return r && r.found && r.entity ? r.entity : null; })()
+      ? (() => {
+          const r = this.entities.readEntity({ entityId: subjectEntity });
+                 return r && r.ok && r.found && r.entity ? r.entity : null; })()
       : null;
+    /** @type {Earned} */
     const out = { subject_entity: subjectEntity || null,
                   subject_label: ent ? ent.label : null,
                   subject_known: !!ent,
@@ -551,11 +746,13 @@ export class LegEarning {
            quietly meaning something new. */
         if (!["A", "B", "C"].includes(c.grade)) continue;
         const cur = out.earned.connection[c.bundle_id];
-        if (!cur || GRADE_RANK[c.grade] > GRADE_RANK[cur.grade])
+        if (!cur || (GRADE_RANK[c.grade] ?? NaN) > (GRADE_RANK[cur.grade] ?? NaN))
           out.earned.connection[c.bundle_id] = { grade: c.grade, capture_sha: c.capture_sha, captures: 0 };
       }
-      for (const c of perCapture.values())
-        if (c.bundle_id && out.earned.connection[c.bundle_id]) out.earned.connection[c.bundle_id].captures++;
+      for (const c of perCapture.values()) {
+        const held = c.bundle_id ? out.earned.connection[c.bundle_id] : undefined;
+        if (held) held.captures++;
+      }
       for (const [id, e] of Object.entries(out.earned.connection))
         /* mode 'value': `resolutions` holds the grade ITSELF, so the leg must
            state this letter and no other. */
@@ -591,8 +788,8 @@ export class LegEarning {
      * would have read as this item working. */
     /* The scan sits in the `for` header for an instrument that read loops by their spelling (provenance: REC-88's
        `derivation-bounds.test.mjs`, deleted in T20); hoisted to a `const`, the query, rows and work are the same. */
-    const perBundle = new Map();
-    for (const r of this.#rows(
+    const perBundle = new Map(/** @type {Array<[string, BundleTally]>} */ ([]));
+    for (const r of /** @type {{ bundle_id: string | null, capture_sha: string, chain: string | null, authored: number | null }[]} */ (this.#rows(
       `SELECT u.bundle_id AS bundle_id, u.capture_sha AS capture_sha, ts.chain AS chain,
               (SELECT ra.authored FROM register ra WHERE ra.capture_sha = u.capture_sha) AS authored FROM (
          SELECT bundle_id, capture_sha FROM register WHERE bundle_id IN (SELECT value FROM json_each(?))
@@ -600,12 +797,14 @@ export class LegEarning {
          SELECT bundle_id, capture_sha FROM readings WHERE bundle_id IN (SELECT value FROM json_each(?))
        ) u LEFT JOIN reading_text_source ts ON ts.capture_sha = u.capture_sha`,
       /* D-443: the list is bound TWICE, so one variable per id failed from ~50 targets (D-36). */
-      JSON.stringify(ids), JSON.stringify(ids))) {
+      JSON.stringify(ids), JSON.stringify(ids)))) {
       if (!r.bundle_id) continue;
-      if (!perBundle.has(r.bundle_id))
-        perBundle.set(r.bundle_id, { n: 0, bound: null, transcribed: 0, authored: 0, byteBest: null, unruled: 0,
-                                     measured: 0, authoredRoutes: [], authoredVias: [] });
-      const e = perBundle.get(r.bundle_id);
+      let e = perBundle.get(r.bundle_id);
+      if (!e) {
+        e = { n: 0, bound: null, transcribed: 0, authored: 0, byteBest: null, unruled: 0,
+              measured: 0, authoredRoutes: [], authoredVias: [] };
+        perBundle.set(r.bundle_id, e);
+      }
       /* MK-1 / D-184: A MEMBER'S AUTHORED WORDS ARE NOT A CAPTURE ON THIS AXIS.
          The capture axis measures the act of reading a document in (DEC-21's
          amendment); nobody read these bytes in from anywhere, so they contribute
@@ -800,10 +999,12 @@ export class LegEarning {
      its author's letter under the ceiling, stated as authored, never as measured; which of the two it was is answered
      as `authoredRoute`. The bound is `captureBound`'s over the capture's text chain (DEC-4's arithmetic has one home,
      there): a letter, or null for undetermined. */
+  /** @param {unknown} captureSha @param {string | null} chainJson @returns {CaptureLetter} */
   #captureLetter(captureSha, chainJson) {
     const chain = safeJson(chainJson);
+    /** @type {{ determined?: boolean, grade?: string | null, basis?: string, ceiling?: string, route?: string }} */
     const cg = this.provenance.captureGrade(captureSha) || {};
-    const authored = !(cg.determined && cg.grade) && AUTHORED_ROUTE_BASES.includes(cg.basis);
+    const authored = !(cg.determined && cg.grade) && AUTHORED_ROUTE_BASES.includes(cg.basis ?? "");
     const byteGrade = cg.determined && cg.grade ? cg.grade : authored ? (cg.ceiling || EARNED_CAPTURE_CEILING) : null;
     return { byteGrade, authoredRoute: authored ? cg.basis : null,
              authoredVia: authored ? (cg.basis === "CAPTURE_ROUTE_UNRECORDED" ? "unrecorded" : cg.route) : null,
@@ -819,6 +1020,7 @@ export class LegEarning {
      the row's own chain: content's standing answers `determinant: "attestation"`), where it is the capture's own grade,
      from how its bytes came in (`#captureLetter` with no chain): an authored route stated as authored, an unruled one
      undetermined. Every other row is left as content answers it. */
+  /** @param {StandingRead} st @returns {void} */
   #aiPassageCeiling(st) {
     if (!st || st.cited_as === "bytes" || !Array.isArray(st.chain)) return;
     const page = st.extent && Number.isInteger(st.extent.page) ? st.extent.page : null;
@@ -848,6 +1050,7 @@ export class LegEarning {
 
   /* R8, R9: the entries a held standard and a duty occurrence earn, added to `out` (an `occurrence` map only when an
      occurrence was asked about, on the `testimony` map's rule: every other caller's answer is unchanged). */
+  /** @param {Earned} out @param {string[]} standardIds @param {string[]} occurrenceIds @returns {Earned} */
   #earnHeld(out, standardIds, occurrenceIds) {
     for (const id of standardIds) out.earned.capture[id] = this.#standardCeiling(id);
     if (occurrenceIds.length) {
@@ -865,12 +1068,14 @@ export class LegEarning {
    *  `legCapped` caps a stated capture letter to it and refuses any against an undetermined one. A standard holding no
    *  captured text answers undetermined with `STANDARD_NO_TEXT`'s reason; one the record does not hold, undetermined
    *  with `NO_SUCH_STANDARD`. Never throws. */
+  /** @param {string} id @returns {CaptureEntry} */
   #standardCeiling(id) {
     const ceiling = word("leg-earning.ceiling.grade_reachable_capture", { unreachable_capture_grade: String(UNREACHABLE_CAPTURE_GRADE) });
+    /** @param {string} because @param {string} why @param {{} | { captures: number } | { check: string, translation: string }} [extra]
+     *  @returns {StandardUndeterminedEntry} */
     const undetermined = (because, why, extra = {}) => ({ mode: "ceiling", axis: "capture", standard: id, grade: null,
       determined: false, undetermined_because: because, why, ...extra, ceiling });
-    let read;
-    try { read = this.standards.standardRead({ id, viewer: SYSTEM_READER }); } catch { read = null; }
+    const read = (() => { try { return this.standards.standardRead({ id, viewer: SYSTEM_READER }); } catch { return null; } })();
     if (!read || read.ok !== true)
       return undetermined("NO_SUCH_STANDARD", localize("leg-earning.index.the_record_holds_no_standard", "the record holds no standard {id}, so what a leg resting on it may claim about how its text was captured is undetermined. A leg may state NO capture grade; it may not state a letter.", { id: String(id) }));
     const noText = () => {
@@ -881,11 +1086,14 @@ export class LegEarning {
       .map((cid) => { try { return this.content.contentRow(cid); } catch { return null; } })
       .map((r) => (r && typeof r.capture_sha === "string" && r.capture_sha ? r.capture_sha : null)).filter(Boolean))];
     if (!caps.length) return noText();
-    const rows = this.#rows(
+    const rows = /** @type {{ capture_sha: string, chain: string | null, authored: number | null }[]} */ (this.#rows(
       `SELECT c.value AS capture_sha, ts.chain AS chain,
               (SELECT ra.authored FROM register ra WHERE ra.capture_sha = c.value) AS authored
-         FROM json_each(?) c LEFT JOIN reading_text_source ts ON ts.capture_sha = c.value`, JSON.stringify(caps));
-    let weakest = null, bounded = null;
+         FROM json_each(?) c LEFT JOIN reading_text_source ts ON ts.capture_sha = c.value`, JSON.stringify(caps)));
+    /** @type {string | null} */
+    let weakest = null;
+    /** @type {string | null} */
+    let bounded = null;
     for (const r of rows) {
       if (r.authored === 1)
         return undetermined("CAPTURE_AXIS_AUTHORED", localize("leg-earning.index.id_s_text_is_held", "{id}'s text is held in a member's authored words, which nobody read in from anywhere: the capture axis does not apply to it, and a leg may state no letter on it.", { id: String(id) }),
@@ -915,20 +1123,29 @@ export class LegEarning {
    *  it. Read as of the module's clock, over `duties`' own window, as a machine credential (the registry gates
    *  nothing, R1). A duty the record does not hold, an occurrence the duty does not derive in that window, and an occurrence
    *  `duties` answers undetermined are each answered `determined: false` with the reason. Never throws. */
+  /** @param {string} ref @returns {OccurrenceEntry} */
   #occurrenceDerivation(ref) {
-    const parsed = parseOccurrenceRef(ref) || {};
-    const base = { mode: "derived", grade: null, duty: parsed.duty ?? null, key: parsed.key ?? null };
+    const parsed = parseOccurrenceRef(ref);
+    /** @type {OccurrenceBase} */
+    const base = { mode: "derived", grade: null, duty: parsed?.duty ?? null, key: parsed?.key ?? null };
+    /** @param {string} because @param {string} why @param {{} | { as_of: string }} [extra] @returns {OccurrenceUnread | OccurrenceNotDerived} */
     const undetermined = (because, why, extra = {}) => ({ ...base, determined: false, undetermined_because: because,
                                                           why, ...extra });
-    let r;
-    try { r = this.duties.occurrencesOf({ dutyId: parsed.duty, asOf: this.#when(), viewer: SYSTEM_READER }); }
-    catch (e) { r = { ok: false, reason: "DUTIES_UNREADABLE", detail: String(e && e.message || e).slice(0, 200) }; }
+    const r = (/** @returns {OccurrencesAnswer | LegRefusal} */ () => {
+      try { return this.duties.occurrencesOf({ dutyId: parsed?.duty, asOf: this.#when(), viewer: SYSTEM_READER }); }
+      catch (e) {
+        /* Read only for its message (its own catch: ARCH's unknown-values decision, case 2). */
+        const caught = /** @type {{ message?: unknown } | null | undefined} */ (e);
+        return { ok: false, reason: "DUTIES_UNREADABLE", detail: String(caught && caught.message || e).slice(0, 200) };
+      }
+    })();
     if (!r || r.ok !== true)
       return undetermined(r && r.reason ? r.reason : "NO_SUCH_DUTY", localize("leg-earning.index.the_record_could_not_derive", "the record could not derive {ref}: {v1}. Its derivation is undetermined.", { ref: String(ref), v1: String((r && (r.detail || r.reason)) || "duties answered nothing") }));
-    const occ = (Array.isArray(r.occurrences) ? r.occurrences : []).find((o) => o && o.key === parsed.key);
+    const occ = (Array.isArray(r.occurrences) ? r.occurrences : []).find((o) => o && o.key === parsed?.key);
     if (!occ)
-      return undetermined("OCCURRENCE_NOT_DERIVED", localize("leg-earning.index.duty_derives_no_occurrence_key", "{duty} derives no occurrence {key} between {from} and {to} as of {as_of}, so this leg's derivation is undetermined{v1}.", { duty: String(parsed.duty), key: String(parsed.key), from: String(r.from), to: String(r.to), as_of: String(r.as_of), v1: String(Array.isArray(r.source_errors) && r.source_errors.length ? " (a source of its triggers could not be read whole)" : "") }),
+      return undetermined("OCCURRENCE_NOT_DERIVED", localize("leg-earning.index.duty_derives_no_occurrence_key", "{duty} derives no occurrence {key} between {from} and {to} as of {as_of}, so this leg's derivation is undetermined{v1}.", { duty: String(parsed?.duty), key: String(parsed?.key), from: String(r.from), to: String(r.to), as_of: String(r.as_of), v1: String(Array.isArray(r.source_errors) && r.source_errors.length ? " (a source of its triggers could not be read whole)" : "") }),
         { as_of: r.as_of });
+    /** @type {OccurrenceDerived} */
     const derived = { ...base, derivation: occ.derivation ?? null, state: occ.state ?? null, as_of: r.as_of,
                       trigger: occ.trigger ?? null, due: occ.due ?? null };
     if (occ.state === "undetermined")
@@ -942,6 +1159,8 @@ export class LegEarning {
      document declares, over the targets this document's basis names. Takes the
      frontmatter because at promote time the bytes are the only authority — the
      projection column is written from them a few lines later. */
+  /** @param {{ readonly subject_entity?: unknown } | null | undefined} fm
+   *  @param {Array<{ readonly target?: unknown } | null | undefined> | null | undefined} legs @returns {Earned} */
   earnedForDoc(fm, legs) {
     const subject = fm && typeof fm.subject_entity === "string" && fm.subject_entity
       ? fm.subject_entity : null;
@@ -962,6 +1181,7 @@ export class LegEarning {
    *
    * Returns the full cycle path [bundleId, target, ..., bundleId] for the
    * refusal to name, or null. */
+  /** @param {string} bundleId @param {ReadonlyArray<string>} targets @returns {string[] | null} */
   cyclePath(bundleId, targets) {
     for (const t of targets) {
       const path = [bundleId, t];
@@ -970,9 +1190,10 @@ export class LegEarning {
     }
     return null;
   }
+  /** @param {string} from @param {string} goal @param {Set<string>} seen @param {string[]} path @returns {string[] | null} */
   #basisReach(from, goal, seen, path) {
-    const next = this.#rows(
-      `SELECT target_id FROM inquiry_basis WHERE bundle_id=? AND target_type='inquiry' ORDER BY ord`, from);
+    const next = /** @type {{ target_id: string }[]} */ (this.#rows(
+      `SELECT target_id FROM inquiry_basis WHERE bundle_id=? AND target_type='inquiry' ORDER BY ord`, from));
     for (const r of next) {
       if (r.target_id === goal) return [...path, goal];
       if (seen.has(r.target_id)) continue;
@@ -988,14 +1209,15 @@ export class LegEarning {
      authority. */
   /* R4 (B4, STRENGTH #1): `limit`, a positive integer, bounds the read in SQL (at most `limit` legs, the first by
      ord, `truncated` measured by reading one more); without it the basis is read whole, as a walk over it needs. */
+  /** @param {string | null | undefined} bundleId @param {{ limit?: unknown }} [opts] @returns {BasisAnswer} */
   basisFor(bundleId, { limit = null } = {}) {
     if (!bundleId) return { ok: false, reason: "NO_ID", detail: "basis requires ?id=" };
     const cols = `ord, target_id, target_type, role, grade, grade_axis, grade_source, note, at, ground`;
-    if (Number.isInteger(limit) && limit > 0) {
-      const rows = this.#rows(`SELECT ${cols} FROM inquiry_basis WHERE bundle_id=? ORDER BY ord LIMIT ?`, bundleId, limit + 1);
+    if (typeof limit === "number" && Number.isInteger(limit) && limit > 0) {
+      const rows = /** @type {BasisLegRow[]} */ (this.#rows(`SELECT ${cols} FROM inquiry_basis WHERE bundle_id=? ORDER BY ord LIMIT ?`, bundleId, limit + 1));
       return { ok: true, bundleId, legs: rows.slice(0, limit), limit, truncated: rows.length > limit };
     }
-    const legs = this.#rows(`SELECT ${cols} FROM inquiry_basis WHERE bundle_id=? ORDER BY ord`, bundleId);
+    const legs = /** @type {BasisLegRow[]} */ (this.#rows(`SELECT ${cols} FROM inquiry_basis WHERE bundle_id=? ORDER BY ord`, bundleId));
     return { ok: true, bundleId, legs };
   }
 
@@ -1003,6 +1225,7 @@ export class LegEarning {
      REC-17's re-evaluation obligation — as ONE indexed lookup on
      inquiry_basis_target, never a graph walk. Answers for an INFO- target and
      for an INQ- target alike, because a leg to an inquiry is the same edge. */
+  /** @param {string | null | undefined} targetId @returns {RestingOnAnswer} */
   restingOn(targetId) {
     if (!targetId) return { ok: false, reason: "NO_ID", detail: "restson requires ?id=" };
     /* D-280, site (d) — `#restsOnLive`'s UNCONFIRMED TWIN. `inquiry_basis` is a
@@ -1015,10 +1238,10 @@ export class LegEarning {
        here would make a READ disagree with the table it reads, and a caller
        that wants the live set has `#restsOnLive`'s ops. Additive: no row and no
        field is removed (IC-61). */
-    const own = new Map();
-    const dependents = this.#rows(
+    const own = new Map(/** @type {Array<[string, FrontValue[] | null]>} */ ([]));
+    const dependents = /** @type {{ bundle_id: string, ord: number, role: string, grade: string | null, grade_axis: string | null, grade_source: string | null }[]} */ (this.#rows(
       `SELECT bundle_id, ord, role, grade, grade_axis, grade_source
-       FROM inquiry_basis WHERE target_id=? ORDER BY bundle_id, ord`, targetId)
+       FROM inquiry_basis WHERE target_id=? ORDER BY bundle_id, ord`, targetId))
       .map((d) => ({ ...d,
         status: this.#legSevered(d.bundle_id, d.ord, targetId, own) ? "severed" : "confirmed" }));
     return { ok: true, targetId, dependents };
@@ -1042,38 +1265,42 @@ export class LegEarning {
    *  A leg onto a question (no bytes, DEC-21) or one whose document the record holds no capture of gets
    *  no `version`; its `null_case` already says which. TWO set-based reads, never one per leg (the
    *  derivation-bounds class): the document's bytes once, one grouped count per CHUNK of targets, one content read per chunk of ids. */
+  /** @param {string} id @param {EarnedLeg[]} legs @returns {void} */
   #legVersions(id, legs) {
     const docs = legs.filter((l) => normalizeType(l.target_type) === "information");
     if (!docs.length) return;
-    const md = this.#one(`SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, id);
+    const md = /** @type {{ content: string | null } | null} */ (this.#one(`SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, id));
     const bytesLegs = md && md.content !== null ? (parseFrontmatter(md.content).data?.basis || []) : [];
     /* CHUNKED under D-36's ~100-variable ceiling (`ID_CHUNK`): the count names
        each chunk TWICE (both halves of the union), so it takes half a chunk at a time. */
     const targets = [...new Set(docs.map((l) => l.target))];
-    const held = new Map();
+    const held = new Map(/** @type {Array<[string, number]>} */ ([]));
     const half = Math.floor(ID_CHUNK / 2);
     for (let i = 0; i < targets.length; i += half) {
       const part = targets.slice(i, i + half), qs = part.map(() => "?").join(",");
-      for (const r of this.#rows(
+      for (const r of /** @type {{ t: string, n: number }[]} */ (this.#rows(
         `SELECT bundle_id AS t, COUNT(DISTINCT capture_sha) AS n FROM (
            SELECT bundle_id, capture_sha FROM register WHERE bundle_id IN (${qs})
            UNION ALL
            SELECT bundle_id, capture_sha FROM readings WHERE bundle_id IN (${qs}))
-         GROUP BY bundle_id`, ...part, ...part)) held.set(r.t, r.n);
+         GROUP BY bundle_id`, ...part, ...part))) held.set(r.t, r.n);
     }
     const cids = [...new Set(docs.map((l) => l.content_id).filter(Boolean))];
-    const capOf = new Map();
+    const capOf = new Map(/** @type {Array<[string, string]>} */ ([]));
     for (let i = 0; i < cids.length; i += ID_CHUNK) {
       const part = cids.slice(i, i + ID_CHUNK);
-      for (const r of this.#rows(
+      for (const r of /** @type {{ content_id: string, capture_sha: string }[]} */ (this.#rows(
         `SELECT content_id, capture_sha FROM content WHERE content_id IN (${part.map(() => "?").join(",")})`,
-        ...part)) capOf.set(r.content_id, r.capture_sha);
+        ...part))) capOf.set(r.content_id, r.capture_sha);
     }
     for (const l of docs) {
       const n = held.get(l.target) || 0;
       if (!n) continue;
-      const bl = bytesLegs[l.ord] && typeof bytesLegs[l.ord] === "object" && bytesLegs[l.ord].target === l.target
-        ? bytesLegs[l.ord] : {};
+      const atOrd = bytesLegs !== null && typeof bytesLegs === "object"
+        ? (Array.isArray(bytesLegs) ? bytesLegs[l.ord] : bytesLegs[String(l.ord)]) : undefined;
+      /** @type {FrontMap} */
+      const bl = atOrd && typeof atOrd === "object" && !Array.isArray(atOrd) && atOrd.target === l.target
+        ? atOrd : {};
       const cap = l.content_id ? capOf.get(l.content_id) ?? null : null;
       const pin = typeof bl.extent_capture === "string" && bl.extent_capture.trim() ? "extent_capture"
                 : legContentId(bl) ? "content_id" : null;
@@ -1086,10 +1313,11 @@ export class LegEarning {
 
   /* R3: the subject entity an inquiry's own document declares (`subject_entity`, trimmed), or null for none or an
      unreadable document; never throws. */
+  /** @param {string} id @returns {string | null} */
   #subjectOf(id) {
     try {
       const md = this.record.readFile(id, "bundle.md");
-      const fm = md && typeof md.text === "string" ? parseFrontmatter(md.text).data : null;
+      const fm = md && "text" in md && typeof md.text === "string" ? parseFrontmatter(md.text).data : null;
       const s = fm && typeof fm.subject_entity === "string" ? fm.subject_entity.trim() : "";
       return s || null;
     } catch { return null; }
@@ -1097,6 +1325,7 @@ export class LegEarning {
 
   /** R3, R11: the earned registry over an inquiry's legs as `viewer` may read it, each document leg with its content
    *  row (backfilled, bounded) and which capture it rests on. */
+  /** @param {{ id?: string | null, targets?: unknown, viewer?: unknown }} [args] @returns {EarnedBasisAnswer} */
   earnedBasis({ id, targets = null, viewer = null } = {}) {
     if (!id) return { ok: false, reason: "NO_ID", detail: "earnedbasis requires ?id=<inquiry>" };
     if (!this.membership.inSight(id, viewer)) return { ok: false, reason: "NO_SUCH_BUNDLE", target: id };
@@ -1107,10 +1336,11 @@ export class LegEarning {
                detail: localize("leg-earning.index.id_is_a_normalizetype_an", "{id} is a {normalizeType}. An earned basis grade is a fact about an INQUIRY's legs — what each candidate target earns against the question's subject — and only an inquiry has a basis.", { id: String(id), normalizeType: String(normalizeType(b.object_type)) }) };
     const asked = targets
       ? String(targets).split(",").map((s) => s.trim()).filter(Boolean).slice(0, EARNED_TARGETS_MAX)
-      : this.#rows(`SELECT DISTINCT target_id FROM inquiry_basis WHERE bundle_id=? ORDER BY target_id`, id)
+      : /** @type {{ target_id: string }[]} */ (this.#rows(`SELECT DISTINCT target_id FROM inquiry_basis WHERE bundle_id=? ORDER BY target_id`, id))
           .map((r) => r.target_id);
     /* R3 (N522): a leg on an imported finding reference is a line of the question's own document, which the viewer
        sees (checked above); it is no bundle for the gate to ask, and it earns nothing here. */
+    /** @param {string} t @returns {boolean} */
     const sees = (t) => isImportedRef(t) || this.membership.inSight(t, viewer);
     const visible = asked.filter(sees);
     const withheld = visible.length !== asked.length;
@@ -1141,11 +1371,12 @@ export class LegEarning {
      * not see is DROPPED, and the fact that something was dropped is stated with
      * no id and no count — op=backlinks' posture, which this op already takes
      * for `asked`. */
-    const legRows = this.#rows(
+    const legRows = /** @type {{ ord: number, target_id: string, target_type: string, content_id: string | null }[]} */ (this.#rows(
       `SELECT ord, target_id, target_type, content_id FROM inquiry_basis
-        WHERE bundle_id=? ORDER BY ord`, id);
+        WHERE bundle_id=? ORDER BY ord`, id));
     const legsVisible = legRows.filter((l) => sees(l.target_id));
     const legsWithheld = legsVisible.length !== legRows.length;
+    /** @type {EarnedLeg[]} */
     const legs = legsVisible.map((l) => ({ ord: l.ord, target: l.target_id,
                                            target_type: l.target_type, content_id: l.content_id }));
     /* IC-84 (4): THE BACKFILL, WIRED HERE AND NOWHERE ELSE.
@@ -1205,13 +1436,16 @@ export class LegEarning {
 
 }
 
+/** @type {WeakMap<LegEarningHost, LegEarning>} */
 const instances = new WeakMap();
 
 /** The one leg-earning instance for `host` (the Durable Object's `ctx`); `deps` are read on the first call only. At
- *  creation the table exists (R12) and is declared to record-core. */
+ *  creation the table exists (R12) and is declared to record-core.
+ *  @param {LegEarningHost} host @param {LegEarningDeps | null} [deps] @returns {LegEarning} */
 export function legEarningOf(host, deps) {
   let k = instances.get(host);
   if (!k) {
+    /** @type {LegEarningDeps} */
     const d = deps || {};
     const record = d.record || recordOf(host);
     const membership = d.membership || membershipOf(host, { record });
@@ -1226,6 +1460,7 @@ export function legEarningOf(host, deps) {
 }
 
 /** Which declaration names this module's table (record-core R21: each owner declares its own). */
+/** @param {string | { readonly name?: unknown } | null | undefined} t @returns {boolean} */
 export function legEarningOwns(t) {
   const name = typeof t === "string" ? t : t && t.name;
   return LEG_EARNING_TABLES.some((x) => x.name === name);
@@ -1234,7 +1469,9 @@ export function legEarningOwns(t) {
 /* The Durable Object routes this module answers (K3), as entries of plane's op map, for `plane` to take when `inquiry`'s
    job (T33-45) re-points them here. `url` carries the control plane's stamps (`viewer`). R4: `basis` and `restson` are
    in-process reads the control plane routes to no member; R3's `earnedbasis` is gated by the viewer. */
+/** @param {LegEarning} k @param {URL} url @returns {LegEarningRoutes} */
 export function legEarningOps(k, url) {
+  /** @param {string} key @returns {string | null} */
   const q = (key) => url.searchParams.get(key);
   return {
     basis: () => k.basisFor(q("id")),

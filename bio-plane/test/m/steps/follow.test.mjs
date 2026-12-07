@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, ANN, BOB, CAT, DAN, OUT, AI, P1, PH, Q, QP1, QH } from "./fixture.mjs";
+/** @import { LaterFoundRow } from "../../../src/steps/index.mjs" */
 
 test("R16: questionFollow records a member's own choice on a question she may see, answered to her alone; nothing names, lists or counts followers", () => {
   const w = world();
@@ -164,7 +165,7 @@ test("R23: laterFound's `at` is compared as an instant, never as a string (an en
   assert.equal(w.s.laterFound({ viewer: ANN, at: "2026-10-09T18:30:00.000Z" }).found.length, 1, "the same instant, spelled with milliseconds");
   assert.equal(w.s.laterFound({ viewer: ANN, at: "2026-10-09T18:29:59.999Z" }).found.length, 0, "the negative control: an instant before it");
   assert.equal(w.s.laterFound({ viewer: ANN }).truncated, false);
-  const e = w.rows(`SELECT * FROM step_later_found`)[0];
+  const e = /** @type {LaterFoundRow} the entry just found */ (w.rows(`SELECT * FROM step_later_found`)[0]);
   w.st.db.exec("BEGIN");
   for (let i = 1; i <= LATER_FOUND_SCAN; i++)
     w.st.sql.exec(`INSERT INTO step_later_found (step_id, look_seq, observation_seq, at, looked_at) VALUES (?,?,?,?,?)`, id, e.look_seq + i, e.observation_seq, e.at, e.looked_at);
@@ -186,7 +187,7 @@ test("R23 (T47): laterFound answers {ok, found, truncated}, reading at most LATE
   w.capture("3".repeat(64), "INFO-2026-0006-t");
   w.observationLog.observe({ actor_class: "plane", authority_kind: "acquire", authority: "INFO-2026-0006-t", level: "document",
     subject_kind: "address", subject: "https://example.org/t.pdf", state: "PRESENT", result_kind: "capture", result_ref: "3".repeat(64), detail: "new" });
-  const e = w.rows(`SELECT * FROM step_later_found`)[0];
+  const e = /** @type {LaterFoundRow} the entry just found */ (w.rows(`SELECT * FROM step_later_found`)[0]);
   /* the store holds 5,000 entries, each its own look of the step answered by the same arrival */
   w.st.db.exec("BEGIN");
   for (let i = 1; i < LATER_FOUND_SCAN; i++)

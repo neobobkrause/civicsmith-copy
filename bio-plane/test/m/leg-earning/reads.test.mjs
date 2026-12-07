@@ -6,6 +6,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, inquiryMd } from "./fixture.mjs";
 import { PROJECTS_DRAWING_MAX, legEarningOps } from "../../../src/leg-earning/index.mjs";
+/** @import { BasisAnswer, RestingOnAnswer, EarnedBasisAnswer, Dependent } from '../../../src/leg-earning/index.mjs' */
+
+/* Each read answers a refusal or its success arm; a test reads the arm it drove the read to, and fails here, naming
+   the answer, where it met the other. Neither changes what runs. */
+/** @param {BasisAnswer} r */
+const legsAnswered = (r) => { if (!r.ok) assert.fail(JSON.stringify(r)); return r; };
+/** @param {RestingOnAnswer} r @returns {Dependent[]} */
+const dependents = (r) => { if (!r.ok) assert.fail(JSON.stringify(r)); return r.dependents; };
+/** @param {BasisAnswer | RestingOnAnswer | EarnedBasisAnswer} r @returns {string} */
+const reason = (r) => { if (r.ok) assert.fail(JSON.stringify(r).slice(0, 400)); return r.reason; };
 
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b";
 
@@ -13,10 +23,10 @@ test("R4 basisFor answers the projected legs in order; restingOn every leg namin
   const w = world(); w.doc(A); w.doc(B);
   w.inquiry("INQ-2026-0001-q", { legs: [{ target: B }, { target: A, role: "cuts_against" }] });
   w.inquiry("INQ-2026-0002-r", { legs: [{ target: A }], refs: [{ target: A, rel: "cites", status: "severed" }] });
-  assert.equal(w.k.basisFor(null).reason, "NO_ID");
-  assert.deepEqual(w.k.basisFor("INQ-2026-0001-q").legs.map((l) => [l.ord, l.target_id, l.role]), [[0, B, "supports"], [1, A, "cuts_against"]]);
-  assert.equal(w.k.restingOn(null).reason, "NO_ID");
-  assert.deepEqual(w.k.restingOn(A).dependents.map((d) => [d.bundle_id, d.ord, d.status]),
+  assert.equal(reason(w.k.basisFor(null)), "NO_ID");
+  assert.deepEqual(legsAnswered(w.k.basisFor("INQ-2026-0001-q")).legs.map((l) => [l.ord, l.target_id, l.role]), [[0, B, "supports"], [1, A, "cuts_against"]]);
+  assert.equal(reason(w.k.restingOn(null)), "NO_ID");
+  assert.deepEqual(dependents(w.k.restingOn(A)).map((d) => [d.bundle_id, d.ord, d.status]),
     [["INQ-2026-0001-q", 1, "confirmed"], ["INQ-2026-0002-r", 0, "severed"]]);
 });
 
@@ -27,7 +37,7 @@ test("R17 restingOn and restsOnLive read each leg's own status: one severed pass
   const Q = "INQ-2026-0001-q", R = "INQ-2026-0002-r", S = "INQ-2026-0003-s", P = "INQ-2026-0004-p";
   /* two passages of A, the second severed: the document's entry stays confirmed (a leg is live) */
   w.inquiry(Q, { legs: [{ target: A }, { target: A, role: "cuts_against", status: "severed" }] });
-  assert.deepEqual(w.k.restingOn(A).dependents.map((d) => [d.bundle_id, d.ord, d.status]),
+  assert.deepEqual(dependents(w.k.restingOn(A)).map((d) => [d.bundle_id, d.ord, d.status]),
     [[Q, 0, "confirmed"], [Q, 1, "severed"]]);
   const live = w.k.restsOnLive(A);
   assert.deepEqual(live.confirmed.map((l) => [l.bundle_id, l.ord]), [[Q, 0]]);
@@ -36,26 +46,30 @@ test("R17 restingOn and restsOnLive read each leg's own status: one severed pass
   w.inquiry(R, { legs: [{ target: A, status: "severed" }, { target: A, role: "cuts_against", status: "severed" }],
                  refs: [{ target: A, rel: "cites", status: "severed" }] });
   assert.deepEqual(w.k.restsOnLive(A).all.filter((l) => l.bundle_id === R), []);
-  assert.deepEqual(w.k.restingOn(A).dependents.filter((d) => d.bundle_id === R).map((d) => d.status), ["severed", "severed"]);
+  assert.deepEqual(dependents(w.k.restingOn(A)).filter((d) => d.bundle_id === R).map((d) => d.status), ["severed", "severed"]);
   /* control: a leg recording no status of its own is read by the document's edge, as before */
   w.inquiry(S, { legs: [{ target: A }], refs: [{ target: A, rel: "cites", status: "severed" }] });
-  assert.deepEqual(w.k.restingOn(A).dependents.filter((d) => d.bundle_id === S).map((d) => d.status), ["severed"]);
+  assert.deepEqual(dependents(w.k.restingOn(A)).filter((d) => d.bundle_id === S).map((d) => d.status), ["severed"]);
   assert.deepEqual(w.k.restsOnLive(A).severed.filter((l) => l.bundle_id === S).length, 1);
 });
 
 test("R4 basisFor with a limit reads at most that many legs in SQL, the first by ord, and says it was cut", () => {
   const w = world(); w.doc(A);
   w.inquiry("INQ-2026-0001-q", { legs: Array.from({ length: 5 }, () => ({ target: A })) });
-  const cut = w.k.basisFor("INQ-2026-0001-q", { limit: 3 });
+  const cut = legsAnswered(w.k.basisFor("INQ-2026-0001-q", { limit: 3 }));
+  if (!("limit" in cut)) assert.fail(JSON.stringify(cut));
   assert.deepEqual([cut.legs.map((l) => l.ord), cut.limit, cut.truncated], [[0, 1, 2], 3, true]);
-  const whole = w.k.basisFor("INQ-2026-0001-q", { limit: 5 });
+  const whole = legsAnswered(w.k.basisFor("INQ-2026-0001-q", { limit: 5 }));
+  if (!("truncated" in whole)) assert.fail(JSON.stringify(whole));
   assert.deepEqual([whole.legs.length, whole.truncated], [5, false]);
-  assert.equal(w.k.basisFor("INQ-2026-0001-q").legs.length, 5);
-  assert.equal(w.k.basisFor("INQ-2026-0001-q").truncated, undefined, "unbounded, the answer is unchanged");
-  for (const bad of [0, -1, 1.5, "2"]) assert.equal(w.k.basisFor("INQ-2026-0001-q", { limit: bad }).legs.length, 5, String(bad));
+  assert.equal(legsAnswered(w.k.basisFor("INQ-2026-0001-q")).legs.length, 5);
+  const unbounded = legsAnswered(w.k.basisFor("INQ-2026-0001-q"));
+  assert.equal("truncated" in unbounded ? unbounded.truncated : undefined, undefined, "unbounded, the answer is unchanged");
+  for (const bad of [0, -1, 1.5, "2"]) assert.equal(legsAnswered(w.k.basisFor("INQ-2026-0001-q", { limit: bad })).legs.length, 5, String(bad));
 });
 
 test("R5 restsOnLive: a divided citer skipped, a severed one severed, a case member's frozen, the rest confirmed", () => {
+  /** @type {Set<string>} */
   const caseMembers = new Set();
   const w = world({ caseMembers }); w.doc(A);
   const T = "INQ-2026-0009-t";
@@ -101,12 +115,13 @@ test("R6 the walk terminates over a shared sub-basis (each inquiry visited once)
   const w = world();
   const ids = Array.from({ length: 12 }, (_, i) => `INQ-2026-01${String(i).padStart(2, "0")}-n`);
   /* a ladder in which every rung rests on both rungs below it: a path count exponential in depth, a node count linear */
-  for (let i = 0; i < ids.length; i++)
-    w.inquiry(ids[i], { legs: i >= 2 ? [{ target: ids[i - 1] }, { target: ids[i - 2] }] : [] });
+  for (const [i, id] of ids.entries())
+    w.inquiry(id, { legs: i >= 2 ? ids.slice(i - 2, i).reverse().map((target) => ({ target })) : [] });
+  /** @type {unknown[]} */
   const seen = [];
   const sql = w.st.sql, exec = sql.exec;
   sql.exec = (q, ...a) => { if (/target_type='inquiry'/.test(q)) seen.push(a[0]); return exec.call(sql, q, ...a); };
-  assert.equal(w.k.cyclePath("INQ-2026-0999-x", [ids.at(-1)]), null);
+  assert.equal(w.k.cyclePath("INQ-2026-0999-x", ids.slice(-1)), null);
   sql.exec = exec;
   assert.equal(seen.length, new Set(seen).size, "no inquiry's legs are read twice");
   assert.equal(w.k.cyclePath("INQ-2026-0001-p", [`imported:${"c".repeat(64)}/INFO-2026-0007-x`]), null);
@@ -123,6 +138,7 @@ test("R7 the projects drawing on a question are read at most 32, the first by id
   const d2 = w.k.projectsDrawingOn(Q2);
   assert.deepEqual([[...d2], d2.truncated], [two.sort(), false]);
   /* Q1: 34 projects draw on it, over every project whatever any viewer sees */
+  /** @type {string[]} */
   const all = [];
   for (let i = 0; i < 34; i++) all.push(w.project(`P${i}`, i % 2 ? "bob" : "alice", [Q1]));
   const d1 = w.k.projectsDrawingOn(Q1);
@@ -144,25 +160,29 @@ test("R3 earnedBasis lists a leg on an imported finding reference as the questio
     .map((x) => [x.ord, x.target_id, x.content_id === null]), [[0, A, false], [1, IMP, true]], "projected as spelled");
   const e = w.k.earnedBasis({ id: P, viewer: "admin" });
   assert.equal(e.ok, true, JSON.stringify(e).slice(0, 400));
+  if (!e.ok) assert.fail(JSON.stringify(e).slice(0, 400));
   assert.equal(e.legs_out_of_view, undefined); assert.equal(e.out_of_view, undefined);
   const leg = e.legs.find((l) => l.ord === 1);
+  if (!leg) assert.fail("no leg at ord 1");
+  if (typeof leg.why_no_content !== "string") assert.fail(`why_no_content is not words: ${JSON.stringify(leg.why_no_content)}`);
   assert.equal(leg.target, IMP); assert.equal(leg.content_id, null); assert.equal(leg.null_case, "IMPORTED_TARGET");
   assert.match(leg.why_no_content, /another team's finding/);
   assert.equal(leg.version, undefined, "no version: this record holds no capture of it");
   assert.ok(e.asked.includes(IMP));
   assert.equal(e.earned.connection[IMP], undefined); assert.equal(e.earned.capture[IMP], undefined);
-  assert.equal(w.k.ensureLegContent(P, 1).null_case, "IMPORTED_TARGET");
-  assert.deepEqual(w.k.restingOn(IMP).dependents.map((d) => [d.bundle_id, d.ord]), [[P, 1]], "named like any target");
+  const held = w.k.ensureLegContent(P, 1);
+  assert.equal("null_case" in held ? held.null_case : undefined, "IMPORTED_TARGET");
+  assert.deepEqual(dependents(w.k.restingOn(IMP)).map((d) => [d.bundle_id, d.ord]), [[P, 1]], "named like any target");
   /* a viewer who may not see the question is answered as for an absent one (R11), the ref included */
-  assert.equal(w.k.earnedBasis({ id: P, viewer: null }).reason, "NO_SUCH_BUNDLE");
+  assert.equal(reason(w.k.earnedBasis({ id: P, viewer: null })), "NO_SUCH_BUNDLE");
 });
 
 test("R3 R4 the routes plane takes after inquiry's job: basis, restson and earnedbasis answer as the reads do, the viewer from the stamp", () => {
   const w = world(); w.doc(A);
   w.inquiry("INQ-2026-0001-q", { legs: [{ target: A }] });
-  const ops = (q) => legEarningOps(w.k, new URL(`http://x/?${q}`));
+  const ops = (/** @type {string} */ q) => legEarningOps(w.k, new URL(`http://x/?${q}`));
   assert.deepEqual(ops("id=INQ-2026-0001-q").basis(), w.k.basisFor("INQ-2026-0001-q"));
   assert.deepEqual(ops(`id=${A}`).restson(), w.k.restingOn(A));
   assert.equal(ops("id=INQ-2026-0001-q&viewer=admin").earnedbasis().ok, true);
-  assert.equal(ops("id=INQ-2026-0001-q").earnedbasis().reason, "NO_SUCH_BUNDLE", "no stamp, no sight");
+  assert.equal(reason(ops("id=INQ-2026-0001-q").earnedbasis()), "NO_SUCH_BUNDLE", "no stamp, no sight");
 });
