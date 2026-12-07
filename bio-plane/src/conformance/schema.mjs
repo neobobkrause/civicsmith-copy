@@ -4,6 +4,7 @@
  * (R22), and a proposal is stored apart from determinations and never turned into one (R12). Each is keyed to the bundle it is about and declared to record-core's purge (K23), so a purge
  * of that bundle clears its rows. */
 
+/** @type {string} */
 export const CONFORMANCE_SCHEMA = `
 -- R1, R7, R17: ONE ROW PER DETERMINATION. determination_id is the id of its
 -- record object (a CONF- bundle promoted through promotion, R17). The act is
@@ -194,7 +195,8 @@ CREATE TABLE IF NOT EXISTS comparison_proposal_uses (
 `;
 
 /** R16 (K23): each table keyed to the bundle it is about, so a single-bundle purge clears its rows. A determination's
- *  rows go with its own bundle; a project's purge takes its determinations' head rows and its proposals. */
+ *  rows go with its own bundle; a project's purge takes its determinations' head rows and its proposals.
+ *  @type {readonly {name: string, keys: string[]}[]} */
 export const CONFORMANCE_TABLES = Object.freeze([
   { name: "determinations", keys: ["determination_id", "project_id"] },
   { name: "determination_standards", keys: ["determination_id"] },

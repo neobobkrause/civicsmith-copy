@@ -55,6 +55,7 @@ const at = (fn, region) => `src/conformance/index.mjs ${fn} > ${region}`;
    standing link, this cure's or another's). */
 const TAKEN_CODES = Object.freeze(["NO_FINDINGS", "DETERMINATION_NOT_ADOPTABLE", "MACHINE_CANNOT_LINK_CURE",
   "CURE_TARGET_NOT_NONCOMPLIANT", "CURE_NOT_COMPLIANT", "CURE_OTHER_OFFICE", "CURE_NOT_LATER"]);
+/** Each taken row's translation, by its key `refusal.<CODE>`. @type {Readonly<{[key: string]: string}>} */
 export const CONFORMANCE_WORDS = Object.freeze(Object.fromEntries(
   TAKEN_CODES.map((code) => [`refusal.${code}`, word(`refusal.${code}`)])));
 /** @param {string} code @returns {string | undefined} */

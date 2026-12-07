@@ -88,17 +88,18 @@ export { CONFORMANCE_SCHEMA, CONFORMANCE_TABLES } from "./schema.mjs";
 
 /** @import { RecordCore, RecordContext, SqlHandle, Row, SqlValue, BundleInfo } from "../record-core/index.mjs" */
 /** @import { Content, ContentHost, ContentRowAnswer } from "../content/index.mjs" */
-/** @import { Inquiry, InquiryHost, ContradictionLink } from "../inquiry/index.mjs" */
+/** @import { Inquiry, InquiryHost, ContradictionLink, ReadRefusal, StateHistory } from "../inquiry/index.mjs" */
 /** @import { Strength } from "../strength/index.mjs" */
 /** @import { Reevaluation } from "../reevaluation/index.mjs" */
 /** @import { Publication } from "../publication/index.mjs" */
-/** @import { Standards } from "../standards/index.mjs" */
-/** @import { Contradiction, ContradictionHost } from "../contradiction/index.mjs" */
+/** @import { Standards, BindsAnswer, InForceAtAnswer, Refused as StandardsRefused } from "../standards/index.mjs" */
+/** @import { Contradiction, ContradictionHost, Shown, ShownSource, SideKind } from "../contradiction/index.mjs" */
+/** @import { ProposalLabel } from "../record-grammar/labels.mjs" */
 /** @import { Events } from "../events/index.mjs" */
-/** @import { Entities, EntitiesStorage } from "../entities/index.mjs" */
-/** @import { Calculations, CalcHost, Results } from "../calculations/index.mjs" */
+/** @import { Entities, EntitiesStorage, ReadEntityAnswer } from "../entities/index.mjs" */
+/** @import { Calculations, CalcHost, Results, ReadAnswer } from "../calculations/index.mjs" */
 /** @import { CaseCheck } from "../case-check/index.mjs" */
-/** @import { AcceptedWorkService, LegFinding } from "../accepted-work/index.mjs" */
+/** @import { AcceptedWorkService, LegFinding, PublisherMove, AcceptedFinding, AcceptedWorkAbsent, AcceptedWorkUnreadable } from "../accepted-work/index.mjs" */
 /** @import { CaseImport } from "../case-import/index.mjs" */
 /** @import { StepCheck, StepContext, PromoteAnswer } from "../promotion/index.mjs" */
 /** @import { ConformanceRefusal } from "./checks.mjs" */
@@ -183,7 +184,7 @@ export { CONFORMANCE_SCHEMA, CONFORMANCE_TABLES } from "./schema.mjs";
 /** A question of a determination (R6). @typedef {{question: string, inquiry: string | null}} QuestionNamed */
 /** A question as written, with its inquiry (R6). @typedef {{question: string, inquiry: string | null, opened: boolean}} QuestionWritten */
 /** A cause stated (R22). @typedef {{statement: string, evidence: string[]}} Cause */
-/** R7: the supersession asked, its predecessor and reason. @typedef {{ok: true, prev: DeterminationRow | null, reason?: string}} Supersession */
+/** R7: the supersession asked, its predecessor and reason. @typedef {{ok: true, prev: DeterminationRow | null, reason?: string | null}} Supersession */
 /** R27: a standard's bindingness on the act's body, as read.
  *  @typedef {{body: unknown, body_label: unknown, cite: unknown, binds: boolean | "undetermined", why: unknown,
  *    rests_on: unknown[], label: string}} Binding */
@@ -202,94 +203,159 @@ export { CONFORMANCE_SCHEMA, CONFORMANCE_TABLES } from "./schema.mjs";
  *    proposer?: unknown, contradiction?: unknown, viewer?: unknown, [key: string]: unknown}} ComparisonInput */
 /** R24: one read's sight, noting what it withholds. @typedef {{withheld: boolean, sees(id: string): boolean | undefined,
  *    seesContent(cid: unknown): boolean | undefined, contents(list: unknown): unknown[], mark<A extends object>(answer: A): A & {out_of_view?: true}}} Sight */
-/** R10: a cause standing on a determination. @typedef {{kind: string, subject: string, source: string, since: string | null,
+/** R10: a cause standing on a determination. @typedef {{kind: string, subject: string, source: string, since: unknown,
  *    detail?: string | null, affects?: unknown}} FlagCause */
 /** R33: a void cause. @typedef {{finding: string, cause: string, what: string, date: unknown, check?: string | null,
  *    why?: unknown, edition?: unknown, at?: unknown}} VoidCause */
-/** R33: a void determination's parts. @typedef {{causes: VoidCause[], says: string}} Void */
+/** R33: a void determination's parts. @typedef {{causes: VoidCause[], says: string}} VoidRead */
 /** A pinned finding's basis as read now (R2, R9, R31–R34). @typedef {{kind: string, case: unknown, edition: unknown, [member: string]: unknown}} Basis */
 /** A pinned finding as read now. @typedef {{basis: Basis, frozen?: unknown, live?: unknown, hidden: boolean}} PinRead */
+/** R27, R29: a comparison row as a determination's read answers it.
+ *  @typedef {{requires: string, did: string | {calc: unknown, result_key: unknown}, reading: string, reading_says?: string,
+ *    measure?: StoredMeasure, content: unknown[]}} RowAnswer */
+/** R9: one standard of a determination as read: its outcome (undetermined while void, R33, the recorded one beside it),
+ *  whether it was in force, its bindingness (R27), its rows and any disagreement with them (R4).
+ *  @typedef {{standard: string, outcome: string, recorded_outcome?: string, in_force: string, in_force_why: string | null,
+ *    body: string | null, binds: unknown, binds_why: unknown, binds_rests_on: unknown[], label: string | null,
+ *    rows: RowAnswer[], disagreement: string | null}} StandardAnswer */
+/** R11: what `determinationsFor` takes: the filters, the page, and the viewer, each as a caller sends it.
+ *  @typedef {{project?: unknown, act?: unknown, standard?: unknown, finding?: unknown, outcome?: unknown, live?: unknown,
+ *    void?: unknown, after?: unknown, limit?: unknown, viewer?: unknown}} DeterminationsQuery */
+/** R9, R12: one read by id. @typedef {{id?: unknown, viewer?: unknown}} ReadQuery */
+/** R21: what `comparisonFacts` takes. @typedef {{contradiction?: unknown, standardSide?: unknown, viewer?: unknown}} FactsQuery */
+/** R36: what `cureLink` takes. @typedef {{determination?: unknown, standard?: unknown, cure?: unknown, reason?: unknown,
+ *    author?: unknown, viewer?: unknown}} CureLinkInput */
+/** R36: what `cureUnlink` takes. @typedef {{link?: unknown, reason?: unknown, author?: unknown, viewer?: unknown}} CureUnlinkInput */
+/** R37: what `curesOf` takes. @typedef {{determination?: unknown, standard?: unknown, viewer?: unknown}} CuresQuery */
+/** R12, R29: a comparison row as a proposal holds it. @typedef {{standard: string | null, requires: string | null,
+ *    did: string | null, reading: string | null, content: string[], measure?: Measure}} ProposedRow */
+/** R27: a standard's bindingness as a proposal stores it. @typedef {{standard: string, body?: unknown, binds?: unknown,
+ *    why?: unknown, rests_on?: unknown, label?: unknown}} StoredBinding */
+/** R12, R29: a comparison row as a proposal stores it. @typedef {{standard: string | null, requires?: unknown, did?: unknown,
+ *    reading?: unknown, content?: unknown, measure?: StoredMeasure}} StoredProposedRow */
+/** R12, R21: a contradiction inquiry the viewer may see, and the candidate it took up.
+ *  @typedef {{ok: true, inquiry: string, candidate: string, resolution: Obj | null}} ContradictionTaken */
+/* ---- the answers of the reads and acts ---- */
+
+/** R25, R26: the actor of a recorded act. @typedef {{role: string, body: string, entity_id: string | null, entity_why?: string}} ActorView */
+/** R9, R25, R26: the act as recorded: from T33 its event and `when`; a pre-T33 act its description, date and period, and
+ *  `act_unaliased` with the sentence while no event is linked.
+ *  @typedef {{id: string, event: string, actor: ActorView, evidence: unknown, when: unknown}
+ *    | {id: string, event: string | null, actor: ActorView, evidence: unknown, when: null, description: string,
+ *       at: string | null, period: {from: string | null, to: string | null} | null, act_unaliased?: boolean, act_says?: string}} ActView */
+/** R11: one determination on a page. @typedef {{id: string, project: string, act: ActView,
+ *    outcomes: {standard: string, outcome: string, recorded_outcome?: string}[],
+ *    findings: {finding: string, case: unknown, edition: unknown, version_sha: string | null, role: string | null}[],
+ *    void?: VoidRead, author: string, at: string, supersedes: string | null, superseded_by: string | null, live: boolean,
+ *    out_of_view?: true}} DeterminationItem */
+/** R11: `determinationsFor`'s page. @typedef {{ok: true, items: DeterminationItem[], limit: number, truncated: boolean,
+ *    cursor: string | null}} DeterminationsPage */
+/** R36: a link's ending. @typedef {{reason: string | null, by: string | null, at: string | null}} Ended */
+/** R37: one cure link as read, its cure's standing read now. @typedef {{link: string, cure: string, standard: string,
+ *    by: string, at: string, reason: string | null, cure_standing: boolean, cure_why?: string}} CureLinkView */
+/** R37: per standard, the standing link and the ended ones. @typedef {{standard: string, link: CureLinkView | null,
+ *    ended: (CureLinkView & {ended: Ended})[]}} CuredBy */
+/** R37: a standing link naming this determination as the cure. @typedef {{link: string, determination: string,
+ *    standard: string, by: string, at: string}} CureNaming */
+/** R37: `curesOf`'s answer. @typedef {{ok: true, determination: string, standards: CuredBy[], cures: CureNaming[],
+ *    out_of_view?: true}} CuresAnswer */
+/** R36: `cureLink`'s answer: the cures as read, the link appended (its id as record-core mints it). @typedef {CuresAnswer
+ *    & {link: unknown, wrote: true}} CureLinked */
+/** R36: `cureUnlink`'s answer. @typedef {{ok: true, wrote: boolean, link: string, ended: Ended}} CureUnlinked */
+/** R12, R27: a proposal's standard's bindingness as read at the proposal. @typedef {{standard: string, body: unknown,
+ *    binds: unknown, binds_why: unknown, binds_rests_on: unknown[], label: unknown}} ProposalBinding */
+/** R12, R24: a proposal as the viewer may see it. @typedef {{id: string, project: string, act: unknown, standards: string[],
+ *    bindings: ProposalBinding[], rows: unknown[], questions: unknown[], proposer: string | null,
+ *    label: ProposalLabel<string | null>, machine_work: boolean, at: string, says: string,
+ *    drawn_on_by: {determination: string, at: string}[], contradiction?: string | null, out_of_view?: true}} ProposalView */
+/** R12: `comparisonRead`'s answer. @typedef {{ok: true, proposal: ProposalView}} ComparisonAnswer */
+/** R21: one side of the candidate, as a fact. @typedef {{kind: SideKind, text: string | null, note: unknown,
+ *    source: ShownSource, content_id: unknown, ref: unknown, date: string | null, doctype: string | null,
+ *    capture_sha: unknown, stale: boolean | null}} SideFact */
+/** R21: `comparisonFacts`' answer. @typedef {{ok: true, wrote: false, contradiction: string, candidate: string,
+ *    standard_side: "a" | "b", rows: {requires: SideFact, did: SideFact, origin: "record", machine_work: false}[],
+ *    resolution: Obj | null, concluded: boolean, says: string}} FactsAnswer */
 /** A memo of a page's reads, each asked once (R11). @typedef {Map<string, unknown>} Memo */
 
-/** R1, R4: the three outcomes, each given per standard by the member. */
+/** R1, R4: the three outcomes, each given per standard by the member. @type {readonly string[]} */
 export const OUTCOMES = Object.freeze(["compliant", "noncompliant", "unclear"]);
-/** R1: a comparison row's reading. */
+/** R1: a comparison row's reading. @type {readonly string[]} */
 export const READINGS = Object.freeze(["aligns", "diverges", "open"]);
-/** R8: the keys no input or answer carries. */
+/** R8: the keys no input or answer carries. @type {readonly string[]} */
 export const SIGNIFICANCE_KEYS = Object.freeze(["significance", "severity", "priority", "urgency", "rank", "score"]);
-/** R7: the longest reason a supersession carries. */
+/** R7: the longest reason a supersession carries. @type {number} */
 export const REASON_MAX = 500;
-/** R11: the most determinations one page lists. */
+/** R11: the most determinations one page lists. @type {number} */
 export const DETERMINATIONS_PAGE_MAX = 200;
-/** The most of each part one determination or comparison carries (bounds, so every write and read is bounded). */
+/** The most of each part one determination or comparison carries (bounds, so every write and read is bounded). @type {Readonly<{findings: number, standards: number, rows: number, questions: number, evidence: number}>} */
 export const LIMITS = Object.freeze({ findings: 50, standards: 50, rows: 200, questions: 20, evidence: 50 });
-/* Whether `v` is one of `list`'s members (`includes`, over a value of any kind). @param {readonly unknown[]} list @param {unknown} v @returns {boolean} */
+/** Whether `v` is one of `list`'s members (`includes`, over a value of any kind). @param {readonly unknown[]} list @param {unknown} v @returns {boolean} */
 const has = (list, v) => list.includes(v);
 /* LIMITS by part, read by a part's name. */
 const LIMIT_OF = new Map(Object.entries(LIMITS));
-/** The longest text of one part (a description, a row's `requires` or `did`, a question), in characters. */
+/** The longest text of one part (a description, a row's `requires` or `did`, a question), in characters. @type {number} */
 export const TEXT_MAX = 4000;
-/** R12: the sentence every proposal is answered with. */
+/** R12: the sentence every proposal is answered with. @type {string} */
 export const PROPOSAL_SAYS = word("conformance.comparison_determination_sets");
-/** R10: the sentence beside the flag. */
+/** R10: the sentence beside the flag. @type {string} */
 export const FLAG_SAYS = word("conformance.notice_something_determination");
-/** R22: the longest cause statement, in characters. */
+/** R22: the longest cause statement, in characters. @type {number} */
 export const CAUSE_MAX = 2000;
-/** R22: the sentence a determination with no cause reads. */
+/** R22: the sentence a determination with no cause reads. @type {string} */
 export const CAUSE_NOT_ESTABLISHED = word("conformance.cause_established");
-/** R22: the keys no determination carries: a recommendation is a proposed action, recorded by `actions`. */
+/** R22: the keys no determination carries: a recommendation is a proposed action, recorded by `actions`. @type {readonly string[]} */
 export const RECOMMENDATION_KEYS = Object.freeze(["recommendation", "policy"]);
-/** R21: the sentence every answer of `comparisonFacts` carries. */
+/** R21: the sentence every answer of `comparisonFacts` carries. @type {string} */
 export const FACTS_SAY = word("conformance.facts_record_holds");
-/** R9: the sentence beside `outcomes_differ` (DEC-84 item 3): a statement, with no duty. */
+/** R9: the sentence beside `outcomes_differ` (DEC-84 item 3): a statement, with no duty. @type {string} */
 export const OUTCOMES_DIFFER_SAYS = word("conformance.outcomes_differ_standard");
 
-/** R25: the event roles read beside the act as who took part in it (K1465), never as its actor. */
+/** R25: the event roles read beside the act as who took part in it (K1465), never as its actor. @type {readonly string[]} */
 export const ACT_ROLES = Object.freeze(["decider", "author", "signatory", "implementer"]);
-/** R25: the sentence beside those participants. */
+/** R25: the sentence beside those participants. @type {string} */
 export const PARTICIPANTS_SAY = word("conformance.people_record_states");
-/** R25: the sentence an actor with no office entity carries. */
+/** R25: the sentence an actor with no office entity carries. @type {string} */
 export const NO_OFFICE_ENTITY = localize("conformance.index.no_office_entity_is_held", "no office entity is held for this role and body, so the actor stands as the office's role and body only");
-/** R26: the sentence an actor recorded before T33 carries (no actor then carried an entity). */
+/** R26: the sentence an actor recorded before T33 carries (no actor then carried an entity). @type {string} */
 export const ACTOR_BEFORE_ENTITIES = word("conformance.actor_recorded_act");
-/** R26: the sentence an act no member has yet linked to an event carries. */
+/** R26: the sentence an act no member has yet linked to an event carries. @type {string} */
 export const UNALIASED_SAYS = word("conformance.act_recorded_acts");
 
-/** R28: the entity kinds a comparison's actor may be: an office, or an organisation of any sector (K1453). */
+/** R28: the entity kinds a comparison's actor may be: an office, or an organisation of any sector (K1453). @type {readonly string[]} */
 export const ACTOR_KINDS = Object.freeze(["office", "institution", "body", "movement"]);
-/** R27 (K1723): the words never used of an act against a standard that does not bind its body (whole words, any case). */
+/** R27 (K1723): the words never used of an act against a standard that does not bind its body (whole words, any case). @type {readonly string[]} */
 export const NONCONFORMING_WORDS = Object.freeze(["violated", "violates", "violation", "nonconforming", "non-conforming",
   "nonconformity", "nonconformance"]);
 const NONCONFORMING_RE = new RegExp(`(?<![A-Za-z0-9-])(${NONCONFORMING_WORDS.join("|")})(?![A-Za-z0-9-])`, "i");
-/** R27: how a `diverges` reading against a benchmark is answered (never as a breach). */
+/** R27: how a `diverges` reading against a benchmark is answered (never as a breach). @type {string} */
 export const BELOW_BENCHMARK = word("conformance.below_benchmark");
-/** R27: a standard's bindingness on a determination recorded before bindingness was read. */
+/** R27: a standard's bindingness on a determination recorded before bindingness was read. @type {string} */
 export const BINDS_NOT_READ = word("conformance.recorded_whether_standard");
-/** R29: the sentence beside a measure (DEC-145 (8): what the office does, never "practice"). */
+/** R29: the sentence beside a measure (DEC-145 (8): what the office does, never "practice"). @type {string} */
 export const MEASURE_SAYS = word("conformance.office_measured_calculation");
 /** R29: what a measure row's `did` holds in words. */
 /** @param {unknown} calc @returns {string} */
 const measureWords = (calc) => word("conformance.office_measured", { calc: String(calc) });
 
 const ACT_RE = idPattern("ACT");
-/** R32: an accepted finding's label. */
+/** R32: an accepted finding's label. @type {string} */
 export const ACCEPTED_SAYS = word("conformance.group_finding_accepted");
 /** R32 (K2832; DEC-328 (6)): what an accepted finding reads while the source's identity and stake are not recorded at
- *  import; the key `case-import.group_fields_none`, read by key (plan rule 6). */
+ *  import; the key `case-import.group_fields_none`, read by key (plan rule 6). @type {string} */
 export const SOURCE_FACTS_UNRECORDED = word("case-import.group_fields_none");
 /** R39 (N951; DEC-328 (6)): the label beside an accepted finding's identity and stake read from what case-import
- *  recorded at import; the key `case-import.group_fields_label`, read by key. */
+ *  recorded at import; the key `case-import.group_fields_label`, read by key. @type {string} */
 export const SOURCE_DECLARATION_SAYS = word("case-import.group_fields_label");
-/** R33: the sentence beside a void determination. */
+/** R33: the sentence beside a void determination. @type {string} */
 export const VOID_SAYS = word("conformance.finding_determination_rests");
 /* R33: the most pages of publisher moves one read takes (200 each). */
 const MOVE_PAGES_MAX = 50;
 /* R11, R33: the most batches of 200 one page filtered by `void` reads. */
 const VOID_SCAN_BATCHES = 50;
 const THREW = Symbol("threw");
-/** R35 (T45): the input keys that would adopt another group's determination. */
+/** R35 (T45): the input keys that would adopt another group's determination. @type {readonly string[]} */
 export const ADOPTION_KEYS = Object.freeze(["adopts", "imported_determination", "source_determination"]);
-/** R2 (T45): the three kinds of finding a determination rests on. */
+/** R2 (T45): the three kinds of finding a determination rests on. @type {readonly string[]} */
 export const FINDING_KINDS = Object.freeze(["published", "checked_held", "accepted"]);
 /* R32: an imported finding reference, as inquiry-grammar R11 spells it (`imported:<import>/<finding>`); its import. */
 const IMPORTED_REF_RE = /^imported:([^/\s]+)\/(\S+)$/;
@@ -301,10 +367,10 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 /** @param {unknown} v @returns {string | null} */
 const str = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
+/** The ids `list` names, each read as `str` reads it, the empty ones left out. @param {readonly unknown[]} list @returns {string[]} */
+const strs = (list) => list.map(str).filter((x) => x !== null);
 /** An object, not a list, read member by member: a caller's input, this module's own decoded text, or a value it was
  *  handed (R2). @param {unknown} v @returns {v is Obj} */
-/* The ids `list` names, each read as `str` reads it, the empty ones left out. @param {readonly unknown[]} list @returns {string[]} */
-const strs = (list) => list.map(str).filter((x) => x !== null);
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 /** @param {unknown} v @returns {string | null} */
 const text = (v) => (typeof v === "string" && v.trim() && v.length <= TEXT_MAX ? v.trim() : null);
@@ -326,7 +392,12 @@ const rand = (n) => Math.random().toString(36).slice(2, 2 + n).padEnd(n, "0");
 /** @param {unknown} v @param {Set<string>} [found] @param {number} [depth] @returns {Set<string>} */
 function significanceKeys(v, found = new Set(), depth = 0) {
   if (depth > 12 || found.size > 20) return found;
-  if (Array.isArray(v)) { for (const x of v.slice(0, 500)) significanceKeys(x, found, depth + 1); return found; }
+  if (Array.isArray(v)) {
+    /** @type {readonly unknown[]} */
+    const list = v;
+    for (const x of list.slice(0, 500)) significanceKeys(x, found, depth + 1);
+    return found;
+  }
   if (isObj(v))
     for (const [k, x] of Object.entries(v).slice(0, 200)) {
       if (SIGNIFICANCE_KEYS.includes(String(k).toLowerCase())) found.add(k);
@@ -339,7 +410,12 @@ function significanceKeys(v, found = new Set(), depth = 0) {
 /** @param {unknown} v @param {Set<string>} [found] @param {number} [depth] @returns {Set<string>} */
 function recommendationKeys(v, found = new Set(), depth = 0) {
   if (depth > 12 || found.size > 20) return found;
-  if (Array.isArray(v)) { for (const x of v.slice(0, 500)) recommendationKeys(x, found, depth + 1); return found; }
+  if (Array.isArray(v)) {
+    /** @type {readonly unknown[]} */
+    const list = v;
+    for (const x of list.slice(0, 500)) recommendationKeys(x, found, depth + 1);
+    return found;
+  }
   if (isObj(v))
     for (const [k, x] of Object.entries(v).slice(0, 200)) {
       if (RECOMMENDATION_KEYS.includes(String(k).toLowerCase())) found.add(k);
@@ -352,7 +428,11 @@ function recommendationKeys(v, found = new Set(), depth = 0) {
 /** @param {unknown} v @param {number} [depth] @returns {boolean} */
 function namesOutcome(v, depth = 0) {
   if (depth > 12) return false;
-  if (Array.isArray(v)) return v.slice(0, 500).some((x) => namesOutcome(x, depth + 1));
+  if (Array.isArray(v)) {
+    /** @type {readonly unknown[]} */
+    const list = v;
+    return list.slice(0, 500).some((x) => namesOutcome(x, depth + 1));
+  }
   if (isObj(v))
     return Object.entries(v).slice(0, 200).some(([k, x]) =>
       ["outcome", "outcomes", "verdict"].includes(String(k).toLowerCase()) || namesOutcome(x, depth + 1));
@@ -557,8 +637,7 @@ export class Conformance {
 
   /* R12, R21 (inquiry R48): a contradiction inquiry the viewer may see, and the candidate it took up. Absent, unseen
      and a plain inquiry are one answer. */
-  /** @param {unknown} id @param {unknown} viewer
-   *  @returns {{ok: true, inquiry: string, candidate: string, resolution: Obj | null} | Refusal} */
+  /** @param {unknown} id @param {unknown} viewer @returns {ContradictionTaken | Refusal} */
   #contradictionInquiry(id, viewer) {
     const iid = str(id);
     /** @type {BundleInfo | null} */
@@ -595,7 +674,7 @@ export class Conformance {
     /** @type {Obj | null} */
     let a = isObj(act) ? act : null;
     if (!a && str(supersedes)) {
-      const prev = /** @type {DeterminationRow | null} */ (this.#one(`SELECT * FROM determinations WHERE determination_id=? AND project_id=?`, str(supersedes), project));
+      const prev = /** @type {DeterminationRow | null} this module's own row */ (this.#one(`SELECT * FROM determinations WHERE determination_id=? AND project_id=?`, str(supersedes), project));
       if (prev) a = { event: prev.act_event ?? prev.act_id, evidence: safeJson(prev.act_evidence, []),
                       actor: { role: prev.act_role, body: prev.act_body, ...(prev.act_entity ? { entity_id: prev.act_entity } : {}) } };
     }
@@ -609,10 +688,11 @@ export class Conformance {
       /* END DEC-49 REGION is-act-complete */
     };
     const e = this.#actEvent(given, project, viewer);
-    if (!e.ok || !("act" in e)) return e;
+    if (!("event" in e)) return e;   // a refusal: only the read carries its event
     a = e.act;
     const ev = e.event;
     const actor = isObj(a.actor) ? a.actor : {};
+    /** @type {string | null} */
     let entity = null;
     if (actor.entity_id !== undefined && actor.entity_id !== null) {
       entity = str(actor.entity_id);
@@ -634,12 +714,15 @@ export class Conformance {
     if (unheld.length)
       return incomplete("evidence", "the act names content the record does not hold.", { unresolved: unheld.slice(0, 20) });
     if (!entity && this.officeEntityOf) {
+      /** @type {string | null} */
       let found = null;
       try { found = str(this.officeEntityOf({ role, body })); } catch { found = null; }
       if (found && this.#isOffice(found)) entity = found;
     }
-    return { ok: true, act: { event: ev.event_id, kind: ev.kind ?? null, when: ev.when ?? null, why: ev.why ?? null,
-                              actor: { role, body, entity_id: entity }, evidence: [...new Set(held)] } };
+    /** @type {{ok: true, act: Act}} */
+    const made = { ok: true, act: { event: ev.event_id, kind: ev.kind ?? null, when: ev.when ?? null, why: ev.why ?? null,
+                                    actor: { role, body, entity_id: entity }, evidence: [...new Set(held)] } };
+    return made;
   }
 
   /* R25, R26 (and R28's comparison): the act's event. `event` (or a pre-T33 `id`) may be an `ACT-` id, resolved through
@@ -658,9 +741,9 @@ export class Conformance {
     if (ACT_RE.test(named)) {
       let f = null;
       try { f = this.events.eventForAct(named); } catch { f = null; }
-      const recorded = /** @type {DeterminationRow | null} */ (this.#one(`SELECT * FROM determinations WHERE act_id=? AND project_id=? ORDER BY determination_id DESC
+      const recorded = /** @type {DeterminationRow | null} this module's own row */ (this.#one(`SELECT * FROM determinations WHERE act_id=? AND project_id=? ORDER BY determination_id DESC
                                   LIMIT 1`, named, project));
-      if (!f || !f.found || !("event_id" in f) || !str(f.event_id)) {
+      if (!f || !f.found || !("event_id" in f) || !f.event_id || !str(f.event_id)) {
         if (!recorded) return noSuchEvent(named, { act: named });
         /* DEC-49 REGION is-act-aliased */
         return refusal("ACT_NOT_AN_EVENT", `${named} was recorded before acts were events, and no event is linked to it `
@@ -687,7 +770,7 @@ export class Conformance {
   /** @param {unknown} act @param {string | null} project @param {unknown} viewer */
   #comparedAct(act, project, viewer) {
     const e = this.#actEvent(isObj(act) ? act : {}, project, viewer);
-    if (!e.ok || !("act" in e)) return e;
+    if (!("event" in e)) return e;   // a refusal: only the read carries its event
     const actor = isObj(e.act.actor) ? e.act.actor : {};
     const role = text(actor.role), body = text(actor.body);
     /** @type {string | null} */
@@ -715,20 +798,24 @@ export class Conformance {
         + "role and body, never by a person. Nothing was written.", { part: "actor" });
       /* END DEC-49 REGION is-act-complete */
     } else if (this.officeEntityOf) {
+      /** @type {string | null} */
       let found = null;
       try { found = str(this.officeEntityOf({ role, body })); } catch { found = null; }
       if (found && this.#isOffice(found)) { entity = found; kind = "office"; }
     }
     const ev = e.event;
     const evidence = Array.isArray(e.act.evidence) ? strs(e.act.evidence) : [];
-    return { ok: true, act: { event: ev.event_id, kind: ev.kind ?? null, when: ev.when ?? null, why: ev.why ?? null,
-                              actor: { role, body, entity_id: entity, entity_kind: kind }, evidence: [...new Set(evidence)] } };
+    /** @type {{ok: true, act: ComparedAct}} */
+    const made = { ok: true, act: { event: ev.event_id, kind: ev.kind ?? null, when: ev.when ?? null, why: ev.why ?? null,
+                                    actor: { role, body, entity_id: entity, entity_kind: kind }, evidence: [...new Set(evidence)] } };
+    return made;
   }
 
   /* R25, R28: the kind of the entity `id` names, or null when the record holds none. */
   /** @param {string | null} id */
   #entityKind(id) {
     if (!id) return null;
+    /** @type {ReadEntityAnswer | null} */
     let r = null;
     try { r = this.entities.readEntity({ entityId: id, viewer: "class:daemon" }); } catch { r = null; }
     return r && r.ok !== false && r.found !== false && isObj(r.entity) ? r.entity.kind ?? null : null;
@@ -800,6 +887,7 @@ export class Conformance {
       sees(id) {
         const v = once(`b:${id}`, () => {
           if (self.membership.inSight(id, viewer)) return true;
+          /** @type {BundleInfo | null} */
           let info = null;
           try { info = self.record.bundleInfo(id); } catch { info = null; }
           return !info;
@@ -809,6 +897,7 @@ export class Conformance {
       },
       seesContent(cid) {
         const v = once(`c:${cid}`, () => {
+          /** @type {ContentRowAnswer | null} */
           let row = null;
           try { row = self.content.contentRow(cid); } catch { row = null; }
           return !row || self.membership.inSight(row.bundle_id, viewer);
@@ -816,7 +905,11 @@ export class Conformance {
         if (!v) this.withheld = true;
         return v;
       },
-      contents(list) { return (Array.isArray(list) ? list : []).filter((cid) => this.seesContent(cid)); },
+      contents(list) {
+        /** @type {readonly unknown[]} */
+        const all = Array.isArray(list) ? list : [];
+        return all.filter((cid) => this.seesContent(cid));
+      },
       mark(answer) { return this.withheld ? { ...answer, out_of_view: true } : answer; },
     };
   }
@@ -940,17 +1033,17 @@ export class Conformance {
   /** @param {FindingNamed} f @param {unknown} viewer @returns {Pin | Refusal | null} */
   #acceptedPin(f, viewer) {
     const edition = f.edition;
-    /** @type {readonly (LegFinding | {code: "ACCEPTED_WORK_UNREADABLE", check: null, translation: null, detail: string})[] | null} */
+    /** @type {(LegFinding | {code: "ACCEPTED_WORK_UNREADABLE", check: null, translation: null, detail: string})[] | null} */
     let found = [];
     try { found = this.acceptedWork.acceptedLegRefusals({ legs: [{ target: f.finding, target_edition: edition, ord: 0 }],
                                                             viewer }); } catch { found = null; }
     if (!Array.isArray(found)) found = [{ code: "ACCEPTED_WORK_UNREADABLE", check: null, translation: null,
                                           detail: word("reevaluation.why.accepted_work_read") }];
-    if (found.length) {
-      const x = found[0];
+    for (const x of found) {   // the first refusal, accepted-work's own (its R3)
       return { ok: false, reason: x.code, code: x.code, check: x.check, translation: x.translation,
                detail: `${x.detail}. Nothing was written.`, finding: f.finding, edition: edition ?? null };
     }
+    /** @type {AcceptedFinding | AcceptedWorkAbsent | AcceptedWorkUnreadable | null} */
     let a = null;
     try { a = this.acceptedWork.acceptedFinding({ ref: f.finding, edition, viewer }); } catch { a = null; }
     if (!isObj(a) || !("acceptance" in a) || !isObj(a.acceptance)) return null;
@@ -1012,6 +1105,7 @@ export class Conformance {
     /** @type {unknown} */
     let bodyLabel = body;
     if (body) {
+      /** @type {ReadEntityAnswer | null} */
       let e = null;
       try { e = this.entities.readEntity({ entityId: body, viewer: "class:daemon" }); } catch { e = null; }
       if (e && e.ok !== false && e.found !== false && isObj(e.entity) && str(e.entity.label)) bodyLabel = e.entity.label;
@@ -1025,6 +1119,7 @@ export class Conformance {
       const answers = dates.map((d) => {
         if (!d.date) return { state: "undetermined", why: d.why, rests_on: [] };
         if (!body) return { state: "undetermined", why: word("conformance.why.act_names_body"), rests_on: [] };
+        /** @type {BindsAnswer | null} */
         let r = null;
         try { r = this.standards.bindsAt({ standard: id, body, date: d.date, viewer }); } catch { r = null; }
         if (!isObj(r) || r.ok === false || !has(["binds", "benchmark", "undetermined"], r.state))
@@ -1092,6 +1187,7 @@ export class Conformance {
   /** @param {Obj} did @returns {Promise<MeasureAnswer>} */
   async #measureOf(did, viewer) {
     const calc = str(did.calc);
+    /** @type {ReadAnswer | null} */
     let r = null;
     try { r = calc ? await this.calculations.read({ calcId: calc, viewer }) : null; } catch { r = null; }
     if (!isObj(r) || r.ok === false || !r.found)
@@ -1126,6 +1222,7 @@ export class Conformance {
   /** @param {string} id @param {string} date @param {unknown} viewer
    *  @returns {{date: string | null, answer: unknown, why: unknown}} */
   #inForce(id, date, viewer) {
+    /** @type {StandardsRefused | InForceAtAnswer | null} */
     let r = null;
     try { r = this.standards.inForceAt({ standard: id, date, viewer }); } catch { r = null; }
     const got = r;
@@ -1180,9 +1277,14 @@ export class Conformance {
   }
 
   /* R6: the questions, each `{question, inquiry?}`: an inquiry the author may see, or a new one opened in the act. */
+  /** @param {unknown} questions @param {unknown[]} outcomes @param {unknown} author
+   *  @returns {{ok: true, questions: QuestionNamed[]} | Refusal} */
   #readQuestions(questions, outcomes, author) {
+    /** @type {unknown[]} */
     const list = Array.isArray(questions) ? questions : [];
+    /** @type {QuestionNamed[]} */
     const out = [];
+    /** @param {string} detail @param {Obj} [extra] */
     const bad = (detail, extra = {}) => {
       /* DEC-49 REGION is-question-named */
       const which = { ...extra };
@@ -1191,6 +1293,7 @@ export class Conformance {
       /* END DEC-49 REGION is-question-named */
     };
     for (const [i, x] of list.entries()) {
+      /** @type {Obj} */
       const item = isObj(x) ? x : { question: x };
       const question = text(item.question);
       if (!question) return bad(`question ${i} states no question.`, { question: i });
@@ -1210,10 +1313,12 @@ export class Conformance {
   /* R7: `supersedes` names an earlier determination of the same act in the same project, not yet superseded, with a
      reason: an absent one is `CONFORMANCE_NO_REASON`, one over REASON_MAX characters or not text
      `CONFORMANCE_BAD_REASON` (N233, K264; R23: this module's own codes, never progressions' `NO_REASON`/`BAD_REASON`). */
+  /** @param {unknown} supersedes @param {unknown} reason @param {Act} act @param {string | null} project @param {unknown} viewer
+   *  @returns {Supersession | Refusal} */
   #supersession(supersedes, reason, act, project, viewer) {
     const id = str(supersedes);
     if (!id) return { ok: true, prev: null };
-    const prev = this.#one(`SELECT * FROM determinations WHERE determination_id=?`, id);
+    const prev = /** @type {DeterminationRow | null} this module's own row */ (this.#one(`SELECT * FROM determinations WHERE determination_id=?`, id));
     if (!prev || prev.project_id !== project || this.membership.sight(prev.project_id, viewer) !== Membership.SIGHT_FULL)
       return noSuchDetermination(id, { supersedes: id });
     /* R7, R25: the same act is the same event, an `ACT-` alias resolved; a predecessor whose act no member has linked
@@ -1227,12 +1332,13 @@ export class Conformance {
     const bad = this.#reasonRefusal(why, "superseding a determination", { supersedes: id });
     if (bad) return bad;
     /* R7, R20: superseded at most once; the successor is in the same project, which the viewer sees in full. */
-    const by = this.#one(`SELECT superseded_by FROM determination_supersessions WHERE superseded=?`, id);
+    const by = /** @type {{superseded_by: string} | null} this module's own row */ (this.#one(`SELECT superseded_by FROM determination_supersessions WHERE superseded=?`, id));
     if (by) return determinationSuperseded(id, by.superseded_by, { supersedes: id });
     return { ok: true, prev, reason: why };
   }
 
   /* R7, R11, R26: the event a determination's act is, an `ACT-` id resolved through its alias; null for one not aliased. */
+  /** @param {ActColumns} r @param {Map<string, string | null> | null} [acts] @returns {string | null} */
   #eventOfRow(r, acts = null) {
     if (r.act_event) return r.act_event;
     if (!ACT_RE.test(String(r.act_id ?? ""))) return r.act_id ?? null;
@@ -1241,11 +1347,13 @@ export class Conformance {
 
   /* R26: the event an `ACT-` id is an alias of (`events.eventForAct`), or null when none is linked. With `acts`, a
      page's memo (R11), each distinct id is asked once. */
+  /** @param {string} actId @param {Map<string, string | null> | null} [acts] @returns {string | null} */
   #aliasOf(actId, acts = null) {
-    if (acts && acts.has(actId)) return acts.get(actId);
+    const known = acts ? acts.get(actId) : undefined;   // a held alias is a string or null, never undefined
+    if (acts && acts.has(actId)) return known ?? null;
     let f = null;
     try { f = this.events.eventForAct(actId); } catch { f = null; }
-    const event = f && f.found && str(f.event_id) ? f.event_id : null;
+    const event = f && f.found && "event_id" in f && f.event_id && str(f.event_id) ? f.event_id : null;
     if (acts) acts.set(actId, event);
     return event;
   }
@@ -1257,7 +1365,12 @@ export class Conformance {
   /** R1–R8: a member's determination that `act` is compliant, noncompliant or unclear against each named standard,
    *  resting on findings `project` has published. Refusals in R1's order, then R12's proposal and R7's supersession. The
    *  determination and every inquiry it opens land together or not at all (R6). */
+  /* Its answer is left unstated (the conversion's ARCH rule): it relays events' `noSuchEvent`, whose answer events does not
+     yet state. It answers the determination as `determinationRead` reads it with `wrote: true`, or a refusal; a Promise of
+     that when a row states a measure (R29). */
+  /** @param {DeterminationInput} [input] */
   determine(input = {}) {
+    /** @type {unknown[]} */
     const rows = isObj(input) && Array.isArray(input.rows) ? input.rows : [];
     if (!rows.some((r) => isObj(r) && isObj(r.did))) return this.#determine(input, null);
     /* R30: every refusal that needs no measure is asked first, and answered at once, so a refused act reads no
@@ -1271,9 +1384,12 @@ export class Conformance {
 
   /* R1's refusals that need no measure, in R1's order (R30): a machine or empty author, the project unseen, the author
      not joined, then R18's size cap (the cause's evidence with it). Answers the first refusal, or null. */
+  /** @param {DeterminationInput} input @returns {Refusal | null} */
   #determineHead(input) {
+    /** @type {DeterminationInput} */
+    const given = isObj(input) ? input : {};
     const { project = null, act = null, findings = null, standards = null, rows = null, questions = null, cause = null,
-            author = null } = isObj(input) ? input : {};
+            author = null } = given;
     const viewer = input && input.viewer != null ? input.viewer : author;
     const byMachine = this.#refuseMachine(author);
     if (byMachine) return byMachine;
@@ -1286,9 +1402,12 @@ export class Conformance {
       || this.#sizeRefusal({ evidence: isObj(cause) && Array.isArray(cause.evidence) ? cause.evidence : null }, "cause");
   }
 
+  /** @param {DeterminationInput} input @param {(MeasureAnswer | null)[] | null} measures */
   #determine(input, measures) {
+    /** @type {DeterminationInput} */
+    const given = isObj(input) ? input : {};
     const { project = null, act = null, findings = null, standards = null, rows = null, questions = null,
-            supersedes = null, reason = null, proposal = null, cause = null, author = null } = isObj(input) ? input : {};
+            supersedes = null, reason = null, proposal = null, cause = null, author = null } = given;
     const viewer = input && input.viewer != null ? input.viewer : author;
     const head = this.#determineHead(input);
     if (head) return head;
@@ -1296,7 +1415,7 @@ export class Conformance {
     const adopted = this.#refuseAdoption(input);
     if (adopted) return adopted;
     const a = this.#actOf(act, pid, supersedes, viewer);
-    if (!a.ok) return a;
+    if (!a.ok || !("act" in a)) return a;
     const f = this.#pinFindings(findings, pid, viewer);
     if (!f.ok) return f;
     const s = this.#readStandards(standards, a.act, viewer);
@@ -1306,7 +1425,7 @@ export class Conformance {
     for (const x of s.standards) {
       const outcomes = [...new Set(x.outcomes)];
       /* DEC-49 REGION is-outcome-stated */
-      if (outcomes.length !== 1 || !OUTCOMES.includes(outcomes[0]))
+      if (outcomes.length !== 1 || !has(OUTCOMES, outcomes[0]))
         return refusal("OUTCOME_UNKNOWN", `${x.standard} carries ${outcomes.length > 1 ? "two outcomes" : "no outcome"}: `
           + `each standard carries one of ${OUTCOMES.join(", ")}. Nothing was written.`, { standard: x.standard });
       /* END DEC-49 REGION is-outcome-stated */
@@ -1332,7 +1451,9 @@ export class Conformance {
           localize("conformance.index.whether_standard_binds_v1_is", "whether {standard} binds {v1} is undetermined ({v2}), and an act is found noncompliant only against a standard that binds its body: settle it on the standard's page first. Nothing was written.", { standard: String(b.cite ?? x.standard), v1: String(b.body_label ?? b.body ?? "the body"), v2: String(b.why ? reasonText(b.why) : "not recorded") }), { standard: x.standard, body: b.body, binds: b.binds });
       /* END DEC-49 REGION is-standard-binding-determined */
     }
-    const said = (Array.isArray(questions) ? questions : []).map((x) => (isObj(x) ? x.question : x));
+    /** @type {unknown[]} */
+    const asked = Array.isArray(questions) ? questions : [];
+    const said = asked.map((x) => (isObj(x) ? x.question : x));
     const worded = this.#benchmarkWords([...r.rows.map((x) => ({ standard: x.standard, texts: [x.requires, x.measure ? null : x.did] })),
       ...s.standards.map((x) => ({ standard: x.standard, texts: said }))], bindings);
     if (worded) return worded;
@@ -1355,13 +1476,18 @@ export class Conformance {
 
   /* R6, R16, R17: one outer transaction: each new inquiry, then the determination's own promotion, then this module's
      rows. A refused promotion refuses the whole act, and nothing is written, no id spent (record-core R32). */
+  /** @param {{project: string | null, act: {act: Act}, pins: Pin[], standards: StandardRead[], rows: ComparisonRow[],
+   *    questions: QuestionNamed[], sup: Supersession, proposal: string | null, cause: Cause | null, author: string | null,
+   *    viewer: unknown}} parts */
   #write({ project, act, pins, standards, rows, questions, sup, proposal, cause, author, viewer }) {
     const at = this.#when();
     const year = at.slice(0, 4);
+    /** @type {string | null} */
     let id = null;
     const out = this.record.transact(() => {
       id = `${this.record.allocId("CONF", year).id}-determination`;
       const theAct = { ...act.act, id: act.act.event };
+      /** @type {QuestionWritten[]} */
       const qs = [];
       for (const x of questions) {
         if (x.inquiry) { qs.push({ ...x, opened: false }); continue; }
@@ -1370,6 +1496,7 @@ export class Conformance {
         qs.push({ question: x.question, inquiry: opened.bundleId, opened: true });
       }
       this.#writing.add(id);
+      /** @type {PromoteAnswer | undefined} */
       let p;
       try {
         p = this.promotion.promote({ bundleId: id, base: null, snapKey: `${at.replace(/[-:]/g, "")}_${rand(4)}`, author,
@@ -1422,6 +1549,8 @@ export class Conformance {
   /* R6: a new inquiry, `open`, titled from the question, through promotion (so inquiry's own check runs), in `project`:
      its front matter states it (promotion R53), so membership fences it by that project's sight (R15, R24), as well as
      this module's rows and its Session Log naming it. */
+  /** @param {string} question @param {unknown} determination @param {string | null} project @param {string | null} author
+   *  @param {unknown} viewer @param {string} at @returns {PromoteAnswer} */
   #openInquiry(question, determination, project, author, viewer, at) {
     const id = `${this.record.allocId("INQ", at.slice(0, 4)).id}-question`;
     const title = deriveInquiryTitle(question) ?? question.slice(0, 120);
@@ -1449,9 +1578,23 @@ export class Conformance {
      stake are read from case-import as `viewer`; a list (R11) answers no basis and reads none. Answers `{pins:
      Map(finding row → {basis, frozen?, hidden}), causes}`. Every read is fail-closed: one that cannot complete is a
      cause `unreadable`, never not-void. Writes nothing. */
+  /** @param {{project_id: string, at: string}} r @param {FindingRow[]} findingRows @param {unknown} viewer @param {Memo} [memo]
+   *  @param {boolean} [sourceFacts] @returns {{pins: Map<FindingRow, PinRead>, causes: VoidCause[]}} */
   #bases(r, findingRows, viewer, memo = new Map(), sourceFacts = false) {
-    const once = (key, ask) => { if (!memo.has(key)) { let v; try { v = ask(); } catch { v = THREW; } memo.set(key, v); } return memo.get(key); };
-    const causes = [], pins = new Map();
+    /** @param {string} key @param {() => unknown} ask @returns {unknown} */
+    const once = (key, ask) => {
+      if (!memo.has(key)) {
+        /** @type {unknown} */
+        let v;
+        try { v = ask(); } catch { v = THREW; }
+        memo.set(key, v);
+      }
+      return memo.get(key);
+    };
+    /** @type {VoidCause[]} */
+    const causes = [];
+    /** @type {Map<FindingRow, PinRead>} */
+    const pins = new Map();
     for (const x of findingRows) {
       const kind = x.basis || "published";
       if (kind === "published") {
@@ -1463,9 +1606,9 @@ export class Conformance {
         const st = once(`check:${x.check_id}`, () => this.caseCheck.caseCheckOf({ check: x.check_id }));
         const fenced = viewer == null ? null
           : once(`check:${x.check_id}:${viewer}`, () => this.caseCheck.caseCheckOf({ check: x.check_id, viewer }));
-        const hidden = viewer != null && (!isObj(fenced) || fenced === THREW || fenced.ok === false);
+        const hidden = viewer != null && (fenced === THREW || !isObj(fenced) || fenced.ok === false);
         const held = { kind: "checked_held", case: x.case_id, edition: Number(x.edition), ...check };
-        if (!isObj(st) || st === THREW || st.ok === false) {
+        if (st === THREW || !isObj(st) || st.ok === false) {
           causes.push({ finding: x.finding_id, cause: "unreadable", what: word("conformance.held_check_read"), date: null });
           pins.set(x, { basis: held, hidden });
         } else if (st.state === "published") {
@@ -1538,11 +1681,13 @@ export class Conformance {
      recorded none (an edition imported before T50); nothing is composed and no `identity` key is expected of the answer. Null when
      `group_fields` is null, the import cannot be read, or the read throws (the caller then answers identity null, stake
      undetermined, matter_stake undetermined). (N995, K3038) R4 answers no date of the source edition, so no `edition_date` is read here. */
+  /** @param {string | null} imp @param {number} ed @param {unknown} viewer @param {(key: string, ask: () => unknown) => unknown} once */
   #sourceFacts(imp, ed, viewer, once) {
     const facts = once(`imp:${imp}:${ed}:${viewer}`, () => this.caseImport.importedCase({ import: imp, edition: ed, viewer }));
-    const e = isObj(facts) && facts !== THREW && facts.ok !== false && isObj(facts.edition) ? facts.edition : null;
+    const e = facts !== THREW && isObj(facts) && facts.ok !== false && isObj(facts.edition) ? facts.edition : null;
     const gf = e && Number(e.edition) === ed && isObj(e.group_fields) ? e.group_fields : null;
     if (!gf) return null;
+    /** @param {string} k @returns {unknown} */
     const field = (k) => (Object.hasOwn(gf, k) && gf[k] !== undefined ? gf[k] : null);
     return { identity: { group: field("group"), name: field("name"), domain: field("domain"),
                          domain_verified_at: field("domain_verified_at"), read_at: field("read_at") },
@@ -1552,12 +1697,16 @@ export class Conformance {
 
   /* R33: every publisher move this copy recorded (accepted-work R8), page by page, bounded; null when they cannot be
      read (none registered, a failed read, or more than the bound). */
+  /** @returns {PublisherMove[] | null} */
   #allMoves() {
+    /** @type {PublisherMove[]} */
     const out = [];
+    /** @type {unknown} */
     let after = null;
     for (let page = 0; page < MOVE_PAGES_MAX; page++) {
       const r = this.acceptedWork.publisherMoves({ after, limit: 200 });
-      if (!isObj(r) || r.absent || r.unreadable || !Array.isArray(r.moves)) return null;
+      if (!isObj(r) || ("absent" in r && r.absent) || ("unreadable" in r && r.unreadable) || !("moves" in r)
+          || !Array.isArray(r.moves)) return null;
       out.push(...r.moves);
       if (!r.cursor) return out;
       after = r.cursor;
@@ -1566,11 +1715,13 @@ export class Conformance {
   }
 
   /* R33: the void answer's parts, or null when nothing voids it. */
+  /** @param {VoidCause[]} causes @returns {VoidRead | null} */
   static voidOf(causes) { return causes.length ? { causes, says: VOID_SAYS } : null; }
 
   /* R15: the determination's row when the viewer sees its project in full, else null (absent and unseen alike). */
+  /** @param {unknown} id @param {unknown} viewer @returns {DeterminationRow | null} */
   #seen(id, viewer) {
-    const r = str(id) ? this.#one(`SELECT * FROM determinations WHERE determination_id=?`, str(id)) : null;
+    const r = str(id) ? /** @type {DeterminationRow | null} this module's own row */ (this.#one(`SELECT * FROM determinations WHERE determination_id=?`, str(id))) : null;
     return r && this.membership.sight(r.project_id, viewer) === Membership.SIGHT_FULL ? r : null;
   }
 
@@ -1593,15 +1744,17 @@ export class Conformance {
    *  the act, a row or the cause, and a cause of the flag whose subject is one; `out_of_view: true` says only that
    *  something was. What is authored on the determination stands: `outcomes_differ` is over every standard (DEC-84 item
    *  3: a statement, with no duty), and `basis_changed` stands while any cause is left. */
+  /* Its answer is left unstated (the conversion's ARCH rule): `event` is events' read, whose kind events does not yet state. */
+  /** @param {ReadQuery} [query] */
   determinationRead({ id = null, viewer = null } = {}) {
     const r = this.#seen(id, viewer);
     if (!r) return noSuchDetermination(str(id));
     const did = r.determination_id;
     const seen = this.#sight(viewer);
-    const rows = this.#rows(`SELECT * FROM determination_rows WHERE determination_id=? ORDER BY ord LIMIT ?`,
-                            did, LIMITS.rows);
-    const all = this.#rows(`SELECT * FROM determination_standards WHERE determination_id=? ORDER BY ord LIMIT ?`,
-                           did, LIMITS.standards);
+    const rows = /** @type {ComparisonRowRow[]} this module's own rows */ (this.#rows(`SELECT * FROM determination_rows WHERE determination_id=? ORDER BY ord LIMIT ?`,
+                            did, LIMITS.rows));
+    const all = /** @type {StandardRow[]} this module's own rows */ (this.#rows(`SELECT * FROM determination_standards WHERE determination_id=? ORDER BY ord LIMIT ?`,
+                           did, LIMITS.standards));
     const differ = new Set(all.map((s) => s.outcome)).size > 1;
     const standards = all.filter((s) => seen.sees(s.standard_id)).map((s) => {
       const mine = rows.filter((x) => x.standard_id === s.standard_id);
@@ -1612,12 +1765,15 @@ export class Conformance {
         : s.outcome === "compliant" && readings.includes("diverges")
           ? word("conformance.row_reads_diverges") : null;
       const b = bindingRead(s);
-      return { standard: s.standard_id, outcome: s.outcome, in_force: s.in_force, in_force_why: s.in_force_why, ...b,
+      /** @type {StandardAnswer} */
+      const answer = { standard: s.standard_id, outcome: s.outcome, in_force: s.in_force, in_force_why: s.in_force_why, ...b,
                rows: mine.map((x) => rowRead(x, b.binds, seen)), disagreement };
+      return answer;
     });
-    const pinned = this.#rows(`SELECT * FROM determination_findings WHERE determination_id=? ORDER BY ord LIMIT ?`,
-                              did, LIMITS.findings);
+    const pinned = /** @type {FindingRow[]} this module's own rows */ (this.#rows(`SELECT * FROM determination_findings WHERE determination_id=? ORDER BY ord LIMIT ?`,
+                              did, LIMITS.findings));
     const bases = this.#bases(r, pinned, viewer, new Map(), true);
+    /** @param {unknown} p */
     const pair = (p) => (isObj(p) ? { capture: axisOf(p.capture), connection: axisOf(p.connection), testimony: axisOf(p.testimony) }
                                   : null);
     const findings = pinned.filter((x) => seen.sees(x.finding_id)).filter((x) => {
@@ -1625,26 +1781,27 @@ export class Conformance {
       return true;
     }).map((x) => {
       const b = bases.pins.get(x);
+      /** @type {unknown} */
       let live = null;
       if (b.basis.kind === "accepted") live = b.live ?? null;
       else { try { live = this.strength.inquiryStrength({ id: x.finding_id, viewer }); } catch { live = null; } }
       const frozen = b.frozen !== undefined ? b.frozen : safeJson(x.frozen, null);
       return { finding: x.finding_id, case: b.basis.case, edition: b.basis.edition, version_sha: x.version_sha,
-               role: x.role, frozen: pair(frozen), live: live && live.ok !== false ? pair(live) : null, basis: b.basis };
+               role: x.role, frozen: pair(frozen), live: isObj(live) && live.ok !== false ? pair(live) : null, basis: b.basis };
     });
     const voided = Conformance.voidOf(bases.causes);
     /* A question's text is authored on the determination and stands; an inquiry the viewer may not see loses its key. */
-    const questions = this.#rows(`SELECT * FROM determination_questions WHERE determination_id=? ORDER BY ord LIMIT ?`,
-                                 did, LIMITS.questions).map((x) => ({ question: x.question,
+    const questions = /** @type {QuestionRow[]} this module's own rows */ (this.#rows(`SELECT * FROM determination_questions WHERE determination_id=? ORDER BY ord LIMIT ?`,
+                                 did, LIMITS.questions)).map((x) => ({ question: x.question,
       ...(x.inquiry_id && !seen.sees(x.inquiry_id) ? {} : { inquiry: x.inquiry_id }), opened: x.opened === 1 }));
-    const by = this.#one(`SELECT * FROM determination_supersessions WHERE superseded=?`, did);
+    const by = /** @type {SupersessionRow | null} this module's own row */ (this.#one(`SELECT * FROM determination_supersessions WHERE superseded=?`, did));
     const flag = this.#flag(r, viewer);
     if (flag.withheld) seen.withheld = true;
     const act = this.#actView(r, seen);
     const event = this.#eventRead(act.event, viewer, seen);
-    const cz = this.#one(`SELECT statement, evidence FROM determination_causes WHERE determination_id=?`, did);
+    const cz = /** @type {{statement: string, evidence: string} | null} this module's own row */ (this.#one(`SELECT statement, evidence FROM determination_causes WHERE determination_id=?`, did));
     const cause = cz ? { statement: cz.statement,
-                         evidence: seen.contents(safeJson(cz.evidence, []).slice(0, LIMITS.evidence)) } : null;
+                         evidence: seen.contents(/** @type {string[]} this module's own JSON */ (safeJson(cz.evidence, [])).slice(0, LIMITS.evidence)) } : null;
     if (voided) for (const s of standards) Object.assign(s, { outcome: "undetermined", recorded_outcome: s.outcome });
     const cures = this.#curesRead(did, viewer, seen);
     return seen.mark({ ok: true, id: did, project: r.project_id, act, event,
@@ -1664,10 +1821,16 @@ export class Conformance {
      R24: a cause whose subject `viewer` may not see (a finding, a standard, a passage) is left out whole, its detail with
      it, as is every cause of a standard whose read is refused; a superseding standard the viewer may not see takes the
      cause's `detail` with it. `withheld` says something was left out. Answers `{causes, withheld}`. */
+  /** @param {DeterminationRow} r @param {unknown} viewer @returns {{causes: FlagCause[], withheld: boolean}} */
   #flag(r, viewer) {
-    const causes = [], keys = new Set();
+    /** @type {FlagCause[]} */
+    const causes = [];
+    /** @type {Set<string>} */
+    const keys = new Set();
     const seen = this.#sight(viewer);
+    /** @param {FlagCause} c */
     const visible = (c) => (c.kind === "passage" ? seen.seesContent(c.subject) : seen.sees(c.subject));
+    /** @param {FlagCause} c */
     const add = (c) => {
       const k = `${c.kind}|${c.subject}|${c.source}`;
       if (keys.has(k) || !visible(c)) return;
@@ -1676,23 +1839,24 @@ export class Conformance {
     };
     /* reevaluation names a finding's supersession `supersession` (its R2); the record's answer below names it
        `superseded`, so the one cause is named once, in this module's word. The notice is stored as it was told. */
-    for (const x of this.#rows(`SELECT * FROM determination_flags WHERE determination_id=? ORDER BY at, kind, subject
-                                LIMIT 200`, r.determination_id))
+    for (const x of /** @type {FlagRow[]} this module's own rows */ (this.#rows(`SELECT * FROM determination_flags WHERE determination_id=? ORDER BY at, kind, subject
+                                LIMIT 200`, r.determination_id)))
       add({ kind: x.kind, subject: x.subject,
             source: x.kind === "finding" && x.source === "supersession" ? "superseded" : x.source,
             since: x.since || null, detail: x.detail ?? null });
-    const pins = this.#rows(`SELECT * FROM determination_findings WHERE determination_id=? ORDER BY ord LIMIT ?`,
-                            r.determination_id, LIMITS.findings);
+    const pins = /** @type {FindingRow[]} this module's own rows */ (this.#rows(`SELECT * FROM determination_findings WHERE determination_id=? ORDER BY ord LIMIT ?`,
+                            r.determination_id, LIMITS.findings));
     for (const p of pins) {
       if (!seen.sees(p.finding_id)) continue;
       let by = [];
       try { by = this.inquiry.supersededBy(p.finding_id) || []; } catch { by = []; }
       if (by.length) add({ kind: "finding", subject: p.finding_id, source: "superseded", since: null,
                            detail: `${p.finding_id} is superseded` });
+      /** @type {ReadRefusal | StateHistory | null} */
       let h = null;
       try { h = this.inquiry.stateHistory(p.finding_id); } catch { h = null; }
       const reopened = (h && h.ok && Array.isArray(h.transitions) ? h.transitions : [])
-        .filter((t) => ["open", "surfaced"].includes(t.to) && t.from && t.from !== t.to && t.at
+        .filter((t) => has(["open", "surfaced"], t.to) && t.from && t.from !== t.to && t.at
                        && instantOrder(t.at, r.at) >= 0).pop();
       if (reopened) add({ kind: "finding", subject: p.finding_id, source: "reopened", since: reopened.at,
                           detail: `${p.finding_id} was reopened` });
@@ -1704,9 +1868,10 @@ export class Conformance {
                        detail: `${p.case_id} is published at edition ${later.edition}; this determination pins edition `
                              + `${p.edition}` });
     }
-    const passages = new Set(safeJson(r.act_evidence, []));
-    for (const s of this.#rows(`SELECT standard_id FROM determination_standards WHERE determination_id=? ORDER BY ord
-                                LIMIT ?`, r.determination_id, LIMITS.standards)) {
+    /** @type {Set<string>} */
+    const passages = new Set(/** @type {string[]} this module's own JSON */ (safeJson(r.act_evidence, [])));
+    for (const s of /** @type {{standard_id: string}[]} this module's own rows */ (this.#rows(`SELECT standard_id FROM determination_standards WHERE determination_id=? ORDER BY ord
+                                LIMIT ?`, r.determination_id, LIMITS.standards))) {
       if (!seen.sees(s.standard_id)) continue;
       let read = null;
       try { read = this.standards.standardRead({ id: s.standard_id, viewer }); } catch { read = null; }
@@ -1716,14 +1881,18 @@ export class Conformance {
         add({ kind: "standard", subject: s.standard_id, source: "superseded", since: null,
               ...(this.membership.inSight(next, viewer) ? { detail: `${s.standard_id} is superseded by ${next}` }
                                                          : (seen.withheld = true, {})) });
-      for (const t of (Array.isArray(read.text) ? read.text : []).slice(0, LIMITS.evidence))
-        if (typeof t === "string") passages.add(t); else if (isObj(t) && str(t.content_id ?? t.id)) passages.add(str(t.content_id ?? t.id));
+      /** @type {readonly unknown[]} */
+      const texts = Array.isArray(read.text) ? read.text : [];
+      for (const t of texts.slice(0, LIMITS.evidence)) {
+        const named = isObj(t) ? str(t.content_id ?? t.id) : null;
+        if (typeof t === "string") passages.add(t); else if (isObj(t) && named) passages.add(named);
+      }
     }
     for (const cid of [...passages].slice(0, 2 * LIMITS.evidence)) {
       if (!seen.seesContent(cid)) continue;
       let n = null;
       try { n = this.content.passageNotice({ contentId: cid, viewer }); } catch { n = null; }
-      if (n && n.ok !== false && n.newer && ["affected", "undetermined"].includes(n.affects))
+      if (n && n.ok !== false && "newer" in n && n.newer && "affects" in n && has(["affected", "undetermined"], n.affects))
         add({ kind: "passage", subject: cid, source: "newer_capture", since: null, affects: n.affects,
               detail: n.affects === "affected" ? "a newer capture of its document does not carry this passage"
                                                : "a newer capture of its document may not carry this passage" });
@@ -1735,6 +1904,7 @@ export class Conformance {
    *  measured by reading one past; only those in projects the viewer sees in full (R15). A page's reads do not grow
    *  with its items (N841): supersessions, standards and findings are read once for the page, each `ACT-` alias and
    *  each id's sight once per distinct id. */
+  /** @param {DeterminationsQuery} [query] @returns {DeterminationsPage | Refusal} */
   determinationsFor({ project = null, act = null, standard = null, finding = null, outcome = null, live = null,
                       void: voidAsked = null, after = null, limit = null, viewer = null } = {}) {
     const pid = str(project);
@@ -1742,11 +1912,16 @@ export class Conformance {
     const cap = Number.isInteger(Number(limit)) && Number(limit) >= 1
       ? Math.min(Number(limit), DETERMINATIONS_PAGE_MAX) : DETERMINATIONS_PAGE_MAX;
     const gate = viewerPredicate(viewer);
-    const where = [`d.determination_id > ?`, `(${gate.sql})`], args = [str(after) ?? "", ...gate.args];
+    const where = [`d.determination_id > ?`, `(${gate.sql})`];
+    const start = str(after) ?? "";
+    /** @type {unknown[]} */
+    const args = [start, ...gate.args];
     if (pid) { where.push(`d.project_id = ?`); args.push(pid); }
+    /** @type {Map<string, string | null>} */
     const acts = new Map();   // R11: the page's `ACT-` aliases, each distinct id asked once
-    if (str(act)) {
-      const ids = this.#actIds(str(act), acts);
+    const actId = str(act);
+    if (actId) {
+      const ids = this.#actIds(actId, acts);
       where.push(`d.act_id IN (${ids.map(() => "?").join(",")})`);
       args.push(...ids);
     }
@@ -1772,33 +1947,46 @@ export class Conformance {
        until it is full, bounded (VOID_SCAN_BATCHES): a page cut short by the bound is truncated at the last read. */
     const wantVoid = voidAsked === true || voidAsked === "true" || voidAsked === "1" ? true
       : voidAsked === false || voidAsked === "false" || voidAsked === "0" ? false : null;
+    /** @type {Memo} */
     const memo = new Map();
+    /** This module's own rows, each naming its determination, by determination; each caller states the rows' kind.
+     *  @param {string} sql @param {string[]} ids @returns {Map<string, OfDetermination[]>} */
     const byItem = (sql, ids) => {
+      /** @type {Map<string, OfDetermination[]>} */
       const out = new Map();
       if (!ids.length) return out;
-      for (const x of this.#rows(sql, JSON.stringify(ids))) {
-        if (!out.has(x.determination_id)) out.set(x.determination_id, []);
-        out.get(x.determination_id).push(x);
+      for (const x of /** @type {OfDetermination[]} this module's own rows */ (this.#rows(sql, JSON.stringify(ids)))) {
+        const held = out.get(x.determination_id);
+        if (held) held.push(x); else out.set(x.determination_id, [x]);
       }
       return out;
     };
     const FINDINGS_SQL = `SELECT * FROM determination_findings WHERE determination_id IN (SELECT value FROM json_each(?))
                           ORDER BY determination_id, ord`;
-    const select = (from, n) => this.#rows(
+    /** @param {string} from @param {number} n @returns {DeterminationRow[]} */
+    const select = (from, n) => /** @type {DeterminationRow[]} this module's own rows */ (this.#rows(
       `SELECT d.* FROM determinations d JOIN bundles b ON b.bundle_id = d.project_id
-        WHERE ${where.join(" AND ")} ORDER BY d.determination_id LIMIT ?`, from, ...args.slice(1), n);
-    let listed = [], truncated = false, findingsOf = new Map(), causesOf = new Map(), scanCursor = null;
+        WHERE ${where.join(" AND ")} ORDER BY d.determination_id LIMIT ?`, from, ...args.slice(1), n));
+    /** @type {DeterminationRow[]} */
+    let listed = [];
+    let truncated = false;
+    /** @type {Map<string, FindingRow[]>} */
+    let findingsOf = new Map();
+    /** @type {Map<string, VoidCause[]>} */
+    const causesOf = new Map();
+    /** @type {string | null} */
+    let scanCursor = null;
     if (wantVoid === null) {
-      const page = select(args[0], cap + 1);
+      const page = select(start, cap + 1);
       truncated = page.length > cap;
       listed = page.slice(0, cap);
-      findingsOf = byItem(FINDINGS_SQL, listed.map((r) => r.determination_id));
+      findingsOf = /** @type {Map<string, FindingRow[]>} this module's own rows */ (byItem(FINDINGS_SQL, listed.map((r) => r.determination_id)));
     } else {
-      let from = args[0];
+      let from = start;
       for (let batch = 0; ; batch++) {
         if (batch >= VOID_SCAN_BATCHES) { truncated = true; scanCursor = from; break; }
         const rows = select(from, DETERMINATIONS_PAGE_MAX);
-        const fo = byItem(FINDINGS_SQL, rows.map((r) => r.determination_id));
+        const fo = /** @type {Map<string, FindingRow[]>} this module's own rows */ (byItem(FINDINGS_SQL, rows.map((r) => r.determination_id)));
         for (const r of rows) {
           const causes = this.#bases(r, (fo.get(r.determination_id) || []).slice(0, LIMITS.findings), null, memo).causes;
           if ((causes.length > 0) !== wantVoid) continue;
@@ -1813,10 +2001,11 @@ export class Conformance {
     }
     /* R11 (N841): the page's supersessions, standards and findings are each read once for the page, never per item */
     const ids = listed.map((r) => r.determination_id);
-    const supersededBy = byItem(`SELECT superseded AS determination_id, superseded_by FROM determination_supersessions
-                                 WHERE superseded IN (SELECT value FROM json_each(?))`, ids);
-    const outcomesOf = byItem(`SELECT determination_id, standard_id, outcome FROM determination_standards
-                               WHERE determination_id IN (SELECT value FROM json_each(?)) ORDER BY determination_id, ord`, ids);
+    const supersededBy = /** @type {Map<string, {determination_id: string, superseded_by: string}[]>} this module's own rows */ (byItem(`SELECT superseded AS determination_id, superseded_by FROM determination_supersessions
+                                 WHERE superseded IN (SELECT value FROM json_each(?))`, ids));
+    const outcomesOf = /** @type {Map<string, {determination_id: string, standard_id: string, outcome: string}[]>} this module's own rows */ (byItem(`SELECT determination_id, standard_id, outcome FROM determination_standards
+                               WHERE determination_id IN (SELECT value FROM json_each(?)) ORDER BY determination_id, ord`, ids));
+    /** @type {Map<string, boolean>} */
     const sight = new Map();
     /* R24: each item withholds whole what the viewer may not see and states `out_of_view: true` itself; the page never. */
     const items = listed.map((r) => {
@@ -1844,15 +2033,17 @@ export class Conformance {
 
   /* R11, R26: the act ids that name the same act as `act`: the event an `ACT-` alias resolves to, and every pre-T33
      `ACT-` id this module holds that resolves to that event (bounded); an id not aliased names only itself. */
+  /** @param {string} act @param {Map<string, string | null> | null} [acts] @returns {string[]} */
   #actIds(act, acts = null) {
+    /** @type {string | null} */
     let event = act;
     if (ACT_RE.test(act)) {
       event = this.#aliasOf(act, acts);
       if (!event) return [act];
     }
     const out = new Set([act, event]);
-    for (const r of this.#rows(`SELECT DISTINCT act_id FROM determinations WHERE act_event IS NULL AND act_id LIKE 'ACT-%'
-                                ORDER BY act_id LIMIT 1000`))
+    for (const r of /** @type {{act_id: string}[]} this module's own rows */ (this.#rows(`SELECT DISTINCT act_id FROM determinations WHERE act_event IS NULL AND act_id LIKE 'ACT-%'
+                                ORDER BY act_id LIMIT 1000`)))
       if (this.#eventOfRow(r, acts) === event) out.add(r.act_id);
     return [...out];
   }
@@ -1865,7 +2056,11 @@ export class Conformance {
    *  made it and whether it is machine work, and answered with the sentence that it is not a determination. It carries
    *  rows and questions and never an outcome. It may name `contradiction`, the contradiction inquiry it came from
    *  (inquiry R48, N345): the proposal records the link, and still carries no outcome. */
+  /* Its answer is left unstated (the conversion's ARCH rule): it relays events' `noSuchEvent`, whose answer events does not
+     yet state. It answers `{ok: true, proposal, wrote: true}` or a refusal; a Promise of that when a row states a measure. */
+  /** @param {ComparisonInput} [input] */
   comparisonPropose(input = {}) {
+    /** @type {unknown[]} */
     const rows = isObj(input) && Array.isArray(input.rows) ? input.rows : [];
     if (!rows.some((r) => isObj(r) && isObj(r.did))) return this.#propose(input, null);
     /* R30: the project and the cap are asked first, and answered at once, so a refused comparison reads no calculation;
@@ -1877,17 +2072,22 @@ export class Conformance {
   }
 
   /* R12's refusals that need no measure, in order (R30): the project unseen, then R18's cap. Answers one, or null. */
+  /** @param {ComparisonInput} input @returns {Refusal | null} */
   #proposeHead(input) {
-    const { project = null, act = null, standards = null, rows = null, questions = null, proposer = null }
-      = isObj(input) ? input : {};
+    /** @type {ComparisonInput} */
+    const given = isObj(input) ? input : {};
+    const { project = null, act = null, standards = null, rows = null, questions = null, proposer = null } = given;
     const viewer = input && input.viewer != null ? input.viewer : proposer;
     return this.#projectRefusal(str(project), viewer)
       || this.#sizeRefusal({ standards, rows, questions, evidence: isObj(act) ? act.evidence : null });
   }
 
+  /** @param {ComparisonInput} input @param {(MeasureAnswer | null)[] | null} measures */
   #propose(input, measures) {
+    /** @type {ComparisonInput} */
+    const given = isObj(input) ? input : {};
     const { project = null, act = null, standards = null, rows = null, questions = null, proposer = null,
-            contradiction = null } = isObj(input) ? input : {};
+            contradiction = null } = given;
     const viewer = input && input.viewer != null ? input.viewer : proposer;
     const pid = str(project);
     const head = this.#proposeHead(input);
@@ -1899,6 +2099,7 @@ export class Conformance {
     /* END DEC-49 REGION is-proposal-outcomeless */
     const sig = this.#refuseSignificance(input);
     if (sig) return sig;
+    /** @type {ContradictionTaken | Refusal | null} */
     let from = null;
     if (contradiction !== null && contradiction !== undefined) {
       from = this.#contradictionInquiry(contradiction, viewer);
@@ -1906,25 +2107,34 @@ export class Conformance {
     }
     /* R25, R28: the act read as a determination reads it, its actor an office or an organisation, never a person */
     const a = this.#comparedAct(act, pid, viewer);
-    if (!a.ok) return a;
+    if (!a.ok || !("act" in a)) return a;
     const theAct = a.act;
-    const stds = (Array.isArray(standards) ? standards : []).map((x) => (isObj(x) ? str(x.standard ?? x.id) : str(x)))
-      .filter(Boolean);
+    /** @type {unknown[]} */
+    const stdList = Array.isArray(standards) ? standards : [];
+    const stds = stdList.map((x) => (isObj(x) ? str(x.standard ?? x.id) : str(x)))
+      .filter((x) => x !== null);
+    /** @type {ProposedRow[]} */
     const rs = [];
-    for (const [i, x] of (Array.isArray(rows) ? rows : []).entries()) {
+    /** @type {unknown[]} */
+    const rowList = Array.isArray(rows) ? rows : [];
+    for (const [i, x] of rowList.entries()) {
       if (!isObj(x)) continue;
-      let did = text(x.did), measure = null;
+      let did = text(x.did);
+      /** @type {Measure | null} */
+      let measure = null;
       if (isObj(x.did)) {
         const m = measures ? measures[i] : null;
         if (m && m.ok === false) return { ...m, row: i };
-        if (m && m.ok) { measure = m.measure; did = measureWords(measure.calc); }
+        if (m && m.ok) { measure = m.measure; did = measureWords(m.measure.calc); }
       }
       rs.push({ standard: str(x.standard), requires: text(x.requires), did,
-                reading: READINGS.includes(x.reading) ? x.reading : null,
+                reading: typeof x.reading === "string" && READINGS.includes(x.reading) ? x.reading : null,
                 content: Array.isArray(x.content) ? strs(x.content).slice(0, LIMITS.evidence) : [],
                 ...(measure ? { measure } : {}) });
     }
-    const qs = (Array.isArray(questions) ? questions : []).map((x) => (isObj(x) ? x : { question: x }))
+    /** @type {unknown[]} */
+    const qList = Array.isArray(questions) ? questions : [];
+    const qs = qList.map(/** @returns {Obj} */ (x) => (isObj(x) ? x : { question: x }))
       .map((x) => ({ question: text(x.question), inquiry: str(x.inquiry) })).filter((x) => x.question);
     /* R27: each standard's bindingness on the act's body, read here and never taken from the proposal */
     const bindings = this.#bindings(stds, theAct, viewer);
@@ -1935,6 +2145,7 @@ export class Conformance {
                                                                    rests_on: b.rests_on, label: b.label }));
     const at = this.#when();
     const who = str(proposer);
+    /** @type {unknown} */
     let id = null;
     this.record.transact(() => {
       id = this.record.allocId("CMP", at.slice(0, 4)).id;
@@ -1947,13 +2158,14 @@ export class Conformance {
                        VALUES (?,?,?,?)`, id, from.inquiry, from.candidate, at);
       return { ok: true };
     });
-    return { ok: true, proposal: this.#proposalView(this.#one(`SELECT * FROM comparison_proposals WHERE proposal_id=?`, id),
-                                                    viewer), wrote: true };
+    const written = /** @type {ProposalRow} this module's own row, written above */ (this.#one(`SELECT * FROM comparison_proposals WHERE proposal_id=?`, id));
+    return { ok: true, proposal: this.#proposalView(written, viewer), wrote: true };
   }
 
   /** R12: one proposal, its label and the determinations that drew on it; absent, unseen and another project's alike. */
+  /** @param {ReadQuery} [query] @returns {ComparisonAnswer | (ConformanceRefusal & {proposal: string | null})} */
   comparisonRead({ id = null, viewer = null } = {}) {
-    const r = str(id) ? this.#one(`SELECT * FROM comparison_proposals WHERE proposal_id=?`, str(id)) : null;
+    const r = str(id) ? /** @type {ProposalRow | null} this module's own row */ (this.#one(`SELECT * FROM comparison_proposals WHERE proposal_id=?`, str(id))) : null;
     if (!r || this.membership.sight(r.project_id, viewer) !== Membership.SIGHT_FULL) return refuseNoSuchComparison(id);
     return { ok: true, proposal: this.#proposalView(r, viewer) };
   }
@@ -1962,24 +2174,27 @@ export class Conformance {
      an evidence content id of the act or a row, and a question's `inquiry`, the same; a `contradiction` the viewer may
      not see is left out (not null) and the proposal states `out_of_view: true`. One naming none keeps `contradiction:
      null`. */
+  /** @param {ProposalRow} r @param {unknown} viewer @returns {ProposalView} */
   #proposalView(r, viewer) {
     const label = proposalLabel(r.proposer ?? null, "comparison");
-    const uses = this.#rows(`SELECT determination_id, at FROM comparison_proposal_uses WHERE proposal_id=?
-                             ORDER BY determination_id LIMIT ?`, r.proposal_id, DETERMINATIONS_PAGE_MAX);
-    const from = this.#one(`SELECT inquiry_id FROM comparison_proposal_contradictions WHERE proposal_id=?`, r.proposal_id);
+    const uses = /** @type {{determination_id: string, at: string}[]} this module's own rows */ (this.#rows(`SELECT determination_id, at FROM comparison_proposal_uses WHERE proposal_id=?
+                             ORDER BY determination_id LIMIT ?`, r.proposal_id, DETERMINATIONS_PAGE_MAX));
+    const from = /** @type {{inquiry_id: string} | null} this module's own row */ (this.#one(`SELECT inquiry_id FROM comparison_proposal_contradictions WHERE proposal_id=?`, r.proposal_id));
     const seen = this.#sight(viewer);
-    const act = safeJson(r.act, null);
-    const hidden = new Set(safeJson(r.standards, []).filter((s) => !seen.sees(s)));
+    /* this module's own JSON, as `#propose` stores it */
+    const act = /** @type {Obj | null} */ (safeJson(r.act, null));
+    const hidden = new Set(/** @type {string[]} */ (safeJson(r.standards, [])).filter((s) => !seen.sees(s)));
     /* R27: each standard's bindingness as read at the proposal (one proposed before T35 read none: undetermined) */
-    const held = safeJson(r.bindings, null);
-    const bindings = safeJson(r.standards, []).filter((sid) => !hidden.has(sid)).map((sid) => {
+    const held = /** @type {StoredBinding[] | null} */ (safeJson(r.bindings, null));
+    const bindings = /** @type {string[]} */ (safeJson(r.standards, [])).filter((sid) => !hidden.has(sid)).map((sid) => {
       const b = Array.isArray(held) ? held.find((x) => isObj(x) && x.standard === sid) : null;
       return b ? { standard: sid, body: b.body ?? null, binds: b.binds, binds_why: b.why ?? null,
                    binds_rests_on: Array.isArray(b.rests_on) ? b.rests_on : [], label: b.label ?? null }
         : { standard: sid, body: null, binds: "undetermined", binds_why: BINDS_NOT_READ, binds_rests_on: [], label: null };
     });
-    const bindsOf = (sid) => (bindings.find((b) => b.standard === sid) || {}).binds;
-    const rows = safeJson(r.rows, []).filter((x) => !isObj(x) || !x.standard || (!hidden.has(x.standard) && seen.sees(x.standard)))
+    /** @param {string | null} sid */
+    const bindsOf = (sid) => bindings.find((b) => b.standard === sid)?.binds;
+    const rows = /** @type {StoredProposedRow[]} */ (safeJson(r.rows, [])).filter((x) => !isObj(x) || !x.standard || (!hidden.has(x.standard) && seen.sees(x.standard)))
       .map((x) => {
         if (!isObj(x)) return x;
         const says = readingSays(x.reading, bindsOf(x.standard));
@@ -1988,7 +2203,7 @@ export class Conformance {
                  ...(says ? { reading_says: says } : {}),
                  ...(Array.isArray(x.content) ? { content: seen.contents(x.content) } : {}) };
       });
-    const questions = safeJson(r.questions, []).map((x) => {
+    const questions = /** @type {{question: unknown, inquiry?: string | null}[]} */ (safeJson(r.questions, [])).map((x) => {
       if (!isObj(x) || !x.inquiry || seen.sees(x.inquiry)) return x;
       const { inquiry: _i, ...rest } = x;
       return rest;
@@ -1996,7 +2211,7 @@ export class Conformance {
     const link = from ? (seen.sees(from.inquiry_id) ? { contradiction: from.inquiry_id } : {}) : { contradiction: null };
     return seen.mark({ id: r.proposal_id, project: r.project_id,
              act: isObj(act) ? { ...act, evidence: seen.contents(act.evidence) } : act,
-             standards: safeJson(r.standards, []).filter((s) => !hidden.has(s)), bindings,
+             standards: /** @type {string[]} */ (safeJson(r.standards, [])).filter((s) => !hidden.has(s)), bindings,
              rows, questions, proposer: r.proposer ?? null, label,
              machine_work: label.machine_work, at: r.at, says: PROPOSAL_SAYS,
              drawn_on_by: uses.map((u) => ({ determination: u.determination_id, at: u.at })), ...link });
@@ -2009,6 +2224,7 @@ export class Conformance {
    *  the question's resolution when it is concluded. R12's refusal applies. It writes nothing.
    *    {ok, wrote: false, contradiction, candidate, standard_side, rows: [{requires, did, origin: "record",
    *     machine_work: false}], resolution: null | {kind, …}, concluded, says} */
+  /** @param {FactsQuery} [query] @returns {FactsAnswer | ContradictionTaken | Refusal} */
   comparisonFacts({ contradiction = null, standardSide = null, viewer = null } = {}) {
     const from = this.#contradictionInquiry(contradiction, viewer);
     if (!from.ok) return from;
@@ -2024,12 +2240,13 @@ export class Conformance {
     /* A candidate whose two sides the viewer may not both see is no question they may see as one taken up from a
        contradiction (contradiction R10): one answer, which says nothing of an unseen side. */
     if (!cand || !isObj(cand.a) || !isObj(cand.b)) return this.#contradictionInquiry(null, viewer);
+    /** @param {Shown} x */
     const fact = (x) => ({ kind: x.kind ?? null, text: this.#sideText(x), note: x.note ?? null, source: x.source ?? null,
                            content_id: x.content_id ?? null, ref: x.ref ?? null, date: x.date ?? null,
                            doctype: x.doctype ?? null, capture_sha: x.capture_sha ?? null, stale: x.stale ?? null });
-    const other = side === "a" ? "b" : "a";
     return { ok: true, wrote: false, contradiction: from.inquiry, candidate: from.candidate, standard_side: side,
-             rows: [{ requires: fact(cand[side]), did: fact(cand[other]), origin: "record", machine_work: false }],
+             rows: [{ requires: fact(side === "a" ? cand.a : cand.b), did: fact(side === "a" ? cand.b : cand.a), origin: "record",
+                      machine_work: false }],
              resolution: from.resolution, concluded: !!from.resolution, says: FACTS_SAY };
   }
 
@@ -2037,6 +2254,7 @@ export class Conformance {
      `content.passageText` answers them (its R46), `null` where it answers `null` (a stale row, text not held whole);
      a claim or stance side names no passage and keeps its claim's words as contradiction shows them. Asked only of a
      side this viewer already sees (the caller's R12 gate); a read that throws is `null`, never guessed. */
+  /** @param {Shown} x @returns {string | null} */
   #sideText(x) {
     const cid = str(x.content_id);
     if (!cid) return typeof x.text === "string" ? x.text : null;
@@ -2048,13 +2266,15 @@ export class Conformance {
    * ===================================================================== */
 
   /* R33: the void causes of determination row `r`, read as the plane (the state is the record's, never a viewer's). */
+  /** @param {DeterminationRow} r @param {Memo} [memo] @returns {VoidCause[]} */
   #voidCauses(r, memo = new Map()) {
-    const pins = this.#rows(`SELECT * FROM determination_findings WHERE determination_id=? ORDER BY ord LIMIT ?`,
-                            r.determination_id, LIMITS.findings);
+    const pins = /** @type {FindingRow[]} this module's own rows */ (this.#rows(`SELECT * FROM determination_findings WHERE determination_id=? ORDER BY ord LIMIT ?`,
+                            r.determination_id, LIMITS.findings));
     return this.#bases(r, pins, null, memo).causes;
   }
 
   /* R36: the dates an act row is read at (R3's reading of its event's `when`; a pre-T33 act its recorded date or period). */
+  /** @param {DeterminationRow} r @returns {(string | null)[]} */
   static #actDates(r) {
     if (r.act_event) return Conformance.datesOf({ when: safeJson(r.act_when, null) }).map((d) => d.date);
     if (r.act_at) return [r.act_at];
@@ -2062,6 +2282,7 @@ export class Conformance {
   }
 
   /* R36: an empty or machine author. */
+  /** @param {unknown} author @returns {Refusal | null} */
   #refuseCureMachine(author) {
     /* DEC-49 REGION is-cure-member */
     if (!str(author) || isMachineIdentity(author))
@@ -2072,9 +2293,11 @@ export class Conformance {
   }
 
   /* R36: the refusals that compare the two determinations, in order, each over rows already seen and live. */
+  /** @param {DeterminationRow} t @param {DeterminationRow} c @param {string | null} standard @returns {Refusal | null} */
   #cureRefusal(t, c, standard) {
-    const outcomeOf = (id) => this.#one(`SELECT outcome FROM determination_standards WHERE determination_id=? AND
-                                          standard_id=? ORDER BY ord LIMIT 1`, id, standard);
+    /** @param {string} id */
+    const outcomeOf = (id) => /** @type {{outcome: string} | null} this module's own row */ (this.#one(`SELECT outcome FROM determination_standards WHERE determination_id=? AND
+                                          standard_id=? ORDER BY ord LIMIT 1`, id, standard));
     const target = outcomeOf(t.determination_id), cure = outcomeOf(c.determination_id);
     /* DEC-49 REGION is-cure-target-noncompliant */
     if (!target || target.outcome !== "noncompliant")
@@ -2096,7 +2319,8 @@ export class Conformance {
     /* END DEC-49 REGION is-cure-same-office */
     const td = Conformance.#actDates(t), cd = Conformance.#actDates(c);
     const known = td.length && cd.length && td.every(Boolean) && cd.every(Boolean);
-    const later = known && cd.reduce((a, b) => (a < b ? a : b)) > td.reduce((a, b) => (a > b ? a : b));
+    const tds = td.filter((d) => d !== null), cds = cd.filter((d) => d !== null);   // when known, each list whole
+    const later = known && cds.reduce((a, b) => (a < b ? a : b)) > tds.reduce((a, b) => (a > b ? a : b));
     /* DEC-49 REGION is-cure-later */
     if (!later)
       return refusal("CURE_NOT_LATER", known
@@ -2116,14 +2340,16 @@ export class Conformance {
   }
 
   /* R36: the link standing for a determination and standard (appended and not ended), or null. */
+  /** @param {string} determination @param {string | null} standard @returns {CureRow | null} */
   #standingLink(determination, standard) {
-    return this.#one(`SELECT * FROM determination_cures c WHERE c.determination_id=? AND c.standard_id=? AND NOT EXISTS
+    return /** @type {CureRow | null} this module's own row */ (this.#one(`SELECT * FROM determination_cures c WHERE c.determination_id=? AND c.standard_id=? AND NOT EXISTS
                       (SELECT 1 FROM determination_cure_ends e WHERE e.link_id=c.link_id) ORDER BY c.link_id DESC LIMIT 1`,
-                     determination, standard);
+                     determination, standard));
   }
 
   /** R36: a member records that the live determination `cure` is the curing act of `determination`'s noncompliant
    *  outcome for `standard`. Refusals in R36's order, each writing nothing; the link is appended, never edited. */
+  /** @param {CureLinkInput} [input] @returns {CureLinked | Refusal} */
   cureLink({ determination = null, standard = null, cure = null, reason = undefined, author = null, viewer = null } = {}) {
     const v = viewer ?? author;
     const byMachine = this.#refuseCureMachine(author);
@@ -2147,6 +2373,7 @@ export class Conformance {
     const sid = str(standard);
     const unfit = this.#cureRefusal(t, c, sid);
     if (unfit) return unfit;
+    /** @type {string | null} */
     let why = null;
     if (reason !== undefined && reason !== null) {
       /* the optional reason, when given, is R7's form; a blank one is none */
@@ -2156,6 +2383,7 @@ export class Conformance {
       why = why || null;
     }
     const at = this.#when();
+    /** @type {unknown} */
     let id = null;
     this.record.transact(() => {
       id = this.record.allocId("CURE", at.slice(0, 4)).id;
@@ -2167,11 +2395,13 @@ export class Conformance {
   }
 
   /* R7, R23, R36: a reason as given: trimmed text, "" when absent, null when not text. */
+  /** @param {unknown} reason @returns {string | null} */
   static #reason(reason) { return typeof reason === "string" ? reason.trim() : reason == null ? "" : null; }
 
   /* R7, R23, R36: the one site of this module's reason codes: an absent reason is `CONFORMANCE_NO_REASON`, one over
      REASON_MAX characters or not text `CONFORMANCE_BAD_REASON` (N233, K264; never progressions' NO_REASON/BAD_REASON).
      `why` is `#reason`'s answer; `act` names the act in the detail. */
+  /** @param {string | null} why @param {string} act @param {Obj} extra @returns {Refusal | null} */
   #reasonRefusal(why, act, extra) {
     /* DEC-49 REGION is-reason-given */
     if (why === "")
@@ -2189,19 +2419,20 @@ export class Conformance {
   /** R36: a member ends a cure link, saying why (R7's reason). The ending is appended; the link stays readable. A link
    *  absent or on a determination the viewer may not see answers through `noSuchDetermination`; one already ended
    *  answers its ending and writes nothing. */
+  /** @param {CureUnlinkInput} [input] @returns {CureUnlinked | Refusal} */
   cureUnlink({ link = null, reason = undefined, author = null, viewer = null } = {}) {
     const v = viewer ?? author;
     const byMachine = this.#refuseCureMachine(author);
     if (byMachine) return byMachine;
-    const l = str(link) ? this.#one(`SELECT * FROM determination_cures WHERE link_id=?`, str(link)) : null;
+    const l = str(link) ? /** @type {CureRow | null} this module's own row */ (this.#one(`SELECT * FROM determination_cures WHERE link_id=?`, str(link))) : null;
     const t = l ? this.#seen(l.determination_id, v) : null;
-    if (!t) return noSuchDetermination(null, { link: str(link) });
+    if (!l || !t) return noSuchDetermination(null, { link: str(link) });
     const notJoined = this.#participantRefusal(t.project_id, author);
     if (notJoined) return notJoined;
     const why = Conformance.#reason(reason);
     const bad = this.#reasonRefusal(why, "ending a cure link", { link: l.link_id });
     if (bad) return bad;
-    const ended = this.#one(`SELECT * FROM determination_cure_ends WHERE link_id=?`, l.link_id);
+    const ended = /** @type {CureEndRow | null} this module's own row */ (this.#one(`SELECT * FROM determination_cure_ends WHERE link_id=?`, l.link_id));
     if (ended) return { ok: true, wrote: false, link: l.link_id, ended: endedView(ended) };
     const at = this.#when();
     this.record.transact(() => {
@@ -2210,12 +2441,13 @@ export class Conformance {
       return { ok: true };
     });
     return { ok: true, wrote: true, link: l.link_id,
-             ended: endedView(this.#one(`SELECT * FROM determination_cure_ends WHERE link_id=?`, l.link_id)) };
+             ended: endedView(/** @type {CureEndRow} this module's own row, written above */ (this.#one(`SELECT * FROM determination_cure_ends WHERE link_id=?`, l.link_id))) };
   }
 
   /* R37: one link as answered, its cure's standing read now (superseded or void: not standing, with why). */
+  /** @param {CureRow} l @param {unknown} viewer @param {Memo} memo @returns {CureLinkView} */
   #linkView(l, viewer, memo) {
-    const c = this.#one(`SELECT * FROM determinations WHERE determination_id=?`, l.cure_id);
+    const c = /** @type {DeterminationRow | null} this module's own row */ (this.#one(`SELECT * FROM determinations WHERE determination_id=?`, l.cure_id));
     const by = this.#one(`SELECT superseded_by FROM determination_supersessions WHERE superseded=?`, l.cure_id);
     const causes = c ? this.#voidCauses(c, memo) : [];
     const why = !c ? word("conformance.curing_determination_held") : by ? word("conformance.curing_determination_superseded")
@@ -2227,14 +2459,18 @@ export class Conformance {
   /* R9, R37: `cured_by` (per standard, the standing link and the ended ones) and `cures` (the standing links naming this
      determination as the cure), as `viewer` may see them: a link whose other determination the viewer may not see is
      withheld whole (R24). */
+  /** @param {string} did @param {unknown} viewer @param {Sight} seen @param {string | null} [standard]
+   *  @returns {{cured_by: CuredBy[], cures: CureNaming[]}} */
   #curesRead(did, viewer, seen, standard = null) {
+    /** @type {Memo} */
     const memo = new Map();
-    const stds = this.#rows(`SELECT standard_id FROM determination_standards WHERE determination_id=? ORDER BY ord LIMIT ?`,
-                            did, LIMITS.standards).map((x) => x.standard_id)
+    const stds = /** @type {{standard_id: string}[]} this module's own rows */ (this.#rows(`SELECT standard_id FROM determination_standards WHERE determination_id=? ORDER BY ord LIMIT ?`,
+                            did, LIMITS.standards)).map((x) => x.standard_id)
       .filter((sid, i, a) => a.indexOf(sid) === i && (!standard || sid === standard) && seen.sees(sid));
-    const links = this.#rows(`SELECT c.*, e.reason AS end_reason, e.by AS end_by, e.at AS end_at FROM determination_cures c
+    const links = /** @type {CureLinkRow[]} this module's own rows */ (this.#rows(`SELECT c.*, e.reason AS end_reason, e.by AS end_by, e.at AS end_at FROM determination_cures c
                               LEFT JOIN determination_cure_ends e ON e.link_id=c.link_id WHERE c.determination_id=?
-                              ORDER BY c.link_id LIMIT 1000`, did);
+                              ORDER BY c.link_id LIMIT 1000`, did));
+    /** @param {string} id */
     const visible = (id) => { const ok = !!this.#seen(id, viewer); if (!ok) seen.withheld = true; return ok; };
     const cured_by = stds.map((sid) => {
       const mine = links.filter((l) => l.standard_id === sid && visible(l.cure_id));
@@ -2243,8 +2479,8 @@ export class Conformance {
                ended: mine.filter((l) => l.end_at).map((l) => ({ ...this.#linkView(l, viewer, memo),
                  ended: { reason: l.end_reason, by: l.end_by, at: l.end_at } })) };
     });
-    const cures = this.#rows(`SELECT * FROM determination_cures c WHERE c.cure_id=? AND NOT EXISTS (SELECT 1 FROM
-                               determination_cure_ends e WHERE e.link_id=c.link_id) ORDER BY c.link_id LIMIT 1000`, did)
+    const cures = /** @type {CureRow[]} this module's own rows */ (this.#rows(`SELECT * FROM determination_cures c WHERE c.cure_id=? AND NOT EXISTS (SELECT 1 FROM
+                               determination_cure_ends e WHERE e.link_id=c.link_id) ORDER BY c.link_id LIMIT 1000`, did))
       .filter((l) => visible(l.determination_id))
       .map((l) => ({ link: l.link_id, determination: l.determination_id, standard: l.standard_id, by: l.by, at: l.at }));
     return { cured_by, cures };
@@ -2252,6 +2488,7 @@ export class Conformance {
 
   /** R37: per standard of `determination` (or the one named), the standing cure link or null, and the ended links
    *  apart with their reasons; a cure the viewer may not see is withheld whole (R24). Writes nothing. */
+  /** @param {CuresQuery} [query] @returns {CuresAnswer | NoSuchDetermination} */
   curesOf({ determination = null, standard = null, viewer = null } = {}) {
     const r = this.#seen(determination, viewer);
     if (!r) return noSuchDetermination(str(determination));
@@ -2267,16 +2504,17 @@ export class Conformance {
   /** R10: reevaluation's `onBasisChanged` listener. A finding's move flags every determination pinning it; a passage's
    *  newer capture (affected or undetermined) flags every determination whose act it evidences. Recorded once; the
    *  determination itself is not touched. */
+  /** @param {unknown} event reevaluation's notice (its R8) @returns {{flagged: number}} */
   basisChanged(event) {
     if (!isObj(event) || !str(event.subject)) return { flagged: 0 };
     const kind = event.kind === "passage" ? "passage" : "finding";
-    if (kind === "passage" && !["affected", "undetermined"].includes(event.affects)) return { flagged: 0 };
+    if (kind === "passage" && !has(["affected", "undetermined"], event.affects)) return { flagged: 0 };
     const subject = str(event.subject);
     const ids = kind === "finding"
-      ? this.#rows(`SELECT DISTINCT determination_id FROM determination_findings WHERE finding_id=?
-                    ORDER BY determination_id LIMIT 1000`, subject)
-      : this.#rows(`SELECT d.determination_id FROM determinations d, json_each(d.act_evidence) e WHERE e.value=?
-                    ORDER BY d.determination_id LIMIT 1000`, subject);
+      ? /** @type {OfDetermination[]} this module's own rows */ (this.#rows(`SELECT DISTINCT determination_id FROM determination_findings WHERE finding_id=?
+                    ORDER BY determination_id LIMIT 1000`, subject))
+      : /** @type {OfDetermination[]} this module's own rows */ (this.#rows(`SELECT d.determination_id FROM determinations d, json_each(d.act_evidence) e WHERE e.value=?
+                    ORDER BY d.determination_id LIMIT 1000`, subject));
     const at = this.#when();
     const source = str(event.source) ?? (kind === "passage" ? "newer_capture" : "changed");
     const since = str(event.since) ?? "";
@@ -2293,6 +2531,7 @@ export class Conformance {
 
   /** R13, R17 (promotion R39): a determination is written only by `determine`, and never revised: any other promotion
    *  of a `determination` (a raw `op=promote`, a revision) is refused. A migration replay is not asked. */
+  /** @param {StepContext} c the promotion's context @returns {ConformanceRefusal & {bundleId: string} | null} */
   check(c) {
     const type = normalizeType(c && c.promotedType);
     if (type !== "determination" || c.replay || this.#writing.has(c.bundleId)) return null;
@@ -2306,6 +2545,7 @@ export class Conformance {
 
 /* R3, R27: a `why` in words. A reason is `{key, vars}` (events R54, civil-time's), drawn by its key through the word
    table; a string is already words; nothing is never `[object Object]`. */
+/** @param {unknown} why @returns {string} */
 function reasonText(why) {
   if (typeof why === "string") return why;
   if (isObj(why) && typeof why.key === "string") {
@@ -2315,6 +2555,7 @@ function reasonText(why) {
 }
 
 /* R27 (DEC-145 (2)): a standard's bindingness on the body in the members' words. */
+/** @param {unknown} binds @param {unknown} bodyLabel @returns {string} */
 function bindingLabel(binds, bodyLabel) {
   if (binds === true) return `Standard · binds ${bodyLabel}`;
   if (binds === false) return word("standard.binding.benchmark", { body: String(bodyLabel) });
@@ -2322,10 +2563,11 @@ function bindingLabel(binds, bodyLabel) {
 }
 
 /* R27: a determination's standard's bindingness as recorded (a row written before T35 read none: undetermined). */
+/** @param {StandardRow} s @returns {{body: string | null, binds: unknown, binds_why: unknown, binds_rests_on: unknown[], label: string | null}} */
 function bindingRead(s) {
   if (s.binds == null) return { body: null, binds: "undetermined", binds_why: BINDS_NOT_READ, binds_rests_on: [], label: null };
   const binds = safeJson(s.binds, "undetermined");
-  const basis = safeJson(s.binds_basis, {}) || {};
+  const basis = /** @type {StoredBasis} this module's own JSON, as `#write` stores it */ (safeJson(s.binds_basis, {}) || {});
   return { body: s.body ?? null, binds, binds_why: basis.why ?? null,
            binds_rests_on: Array.isArray(basis.rests_on) ? basis.rests_on : [],
            label: str(basis.label) ?? bindingLabel(binds, s.body ?? "the body") };
@@ -2333,8 +2575,9 @@ function bindingRead(s) {
 
 /* R1, R27, R29: one comparison row as answered: a `diverges` against a benchmark says so (`reading_says`); a measure
    is answered with its calculation's result, denominator, population and derivation as held. */
+/** @param {ComparisonRowRow} x @param {unknown} binds @param {Sight} seen @returns {RowAnswer} */
 function rowRead(x, binds, seen) {
-  const measure = safeJson(x.measure, null);
+  const measure = /** @type {StoredMeasure | null} this module's own JSON, as `#write` stores it */ (safeJson(x.measure, null));
   const says = readingSays(x.reading, binds);
   return { requires: x.requires, did: measure ? { calc: measure.calc, result_key: measure.result_key } : x.did,
            reading: x.reading, ...(says ? { reading_says: says } : {}), ...(measure ? { measure } : {}),
@@ -2342,6 +2585,7 @@ function rowRead(x, binds, seen) {
 }
 
 /* R27: a row's reading as answered: `diverges` against a benchmark is "below the benchmark", never a breach. */
+/** @param {unknown} reading @param {unknown} binds @returns {string | null} */
 const readingSays = (reading, binds) => (binds === false && reading === "diverges" ? BELOW_BENCHMARK : null);
 
 /* R19, R20: each code's fixed fields; a caller's `extra` adds its own and never replaces one of these. */
@@ -2351,7 +2595,9 @@ const DETERMINATION_SUPERSEDED_DETAIL = "that determination has been superseded,
   + "and not acted on once superseded. The one that superseded it is the determination to use.";
 const NO_SUCH_DETERMINATION_FIXED = ["ok", "reason", "code", "check", "translation", "determination", "detail"];
 const DETERMINATION_SUPERSEDED_FIXED = [...NO_SUCH_DETERMINATION_FIXED, "superseded_by"];
+/** @param {unknown} v @returns {string | null} */
 const asId = (v) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 200) : null);
+/** @param {unknown} extra @param {readonly string[]} fixed @returns {{[key: string]: unknown}} */
 function ownFields(extra, fixed) {
   try {
     return extra && typeof extra === "object" && !Array.isArray(extra)
@@ -2362,6 +2608,10 @@ function ownFields(extra, fixed) {
 /** R19 (N309, K275): the one answer to "no determination the caller may see answers to `determinationId`", absent and
  *  unseen alike (R9, R15). Every module that answers this condition answers through it; it writes nothing and never
  *  throws. `determination` is the id as asked (null when none); `detail` is fixed, the same for every caller. */
+/** @typedef {{ok: false, reason: "NO_SUCH_DETERMINATION", code: "NO_SUCH_DETERMINATION", check: string,
+ *    translation: string | undefined, determination: string | null, detail: string, [member: string]: unknown}} NoSuchDetermination */
+/** @param {unknown} determinationId the id as asked @param {unknown} [extra] a caller's own fields, beside the fixed ones
+ *  @returns {NoSuchDetermination} */
 export function noSuchDetermination(determinationId, extra = null) {
   const own = ownFields(extra, NO_SUCH_DETERMINATION_FIXED);
   /* DEC-49 REGION is-determination-seen */
@@ -2376,6 +2626,11 @@ export function noSuchDetermination(determinationId, extra = null) {
  *  R10). `superseded_by` is the determination that superseded it, as the caller passes it (null when the caller cannot
  *  read it). R7's second supersession and every later module's act on a superseded determination answer through it; it
  *  writes nothing and never throws. */
+/** @typedef {{ok: false, reason: "DETERMINATION_SUPERSEDED", code: "DETERMINATION_SUPERSEDED", check: string,
+ *    translation: string | undefined, determination: string | null, superseded_by: string | null, detail: string,
+ *    [member: string]: unknown}} DeterminationSuperseded */
+/** @param {unknown} determinationId @param {unknown} [supersededBy] @param {unknown} [extra] a caller's own fields
+ *  @returns {DeterminationSuperseded} */
 export function determinationSuperseded(determinationId, supersededBy = null, extra = null) {
   const own = ownFields(extra, DETERMINATION_SUPERSEDED_FIXED);
   /* DEC-49 REGION is-determination-live */
@@ -2394,8 +2649,14 @@ const DETERMINATION_VOID_FIXED = [...NO_SUCH_DETERMINATION_FIXED, "causes"];
 /** R33 (T45): the one answer to "the determination `determinationId` names is void" (a finding it rests on no longer
  *  stands). `causes` as R9 answers them (a list; anything else is answered as none given). Every later act that refuses
  *  a void determination answers through it; it writes nothing and never throws. */
+/** @typedef {{ok: false, reason: "DETERMINATION_VOID", code: "DETERMINATION_VOID", check: string,
+ *    translation: string | undefined, determination: string | null, causes: unknown[], detail: string,
+ *    [member: string]: unknown}} DeterminationVoid */
+/** @param {unknown} determinationId @param {unknown} [causes] R9's causes; anything but a list is none given
+ *  @param {unknown} [extra] a caller's own fields @returns {DeterminationVoid} */
 export function determinationVoided(determinationId, causes = null, extra = null) {
   const own = ownFields(extra, DETERMINATION_VOID_FIXED);
+  /** @type {unknown[]} */
   let list = [];
   try { list = Array.isArray(causes) ? causes.slice(0, LIMITS.findings * 4) : []; } catch { list = []; }
   /* DEC-49 REGION is-determination-standing */
@@ -2407,9 +2668,11 @@ export function determinationVoided(determinationId, causes = null, extra = null
 }
 
 /* R36: a link's ending as answered. */
+/** @param {Ended} e @returns {Ended} */
 const endedView = (e) => ({ reason: e.reason, by: e.by, at: e.at });
 
 /* R18: the one "no such comparison" answer, absent, unseen and another project's alike. */
+/** @param {unknown} id @returns {ConformanceRefusal & {proposal: string | null}} */
 function refuseNoSuchComparison(id) {
   /* DEC-49 REGION is-comparison-seen */
   return refusal("NO_SUCH_COMPARISON", "no comparison answers to that id in this project. One you may not see answers "
@@ -2418,6 +2681,7 @@ function refuseNoSuchComparison(id) {
 }
 
 /* R3, R17: the act event's `when` in words, as the author read it. */
+/** @param {unknown} w @param {unknown} why @returns {string} */
 function whenWords(w, why) {
   if (w === null || w === undefined) return `placed nowhere${why ? ` (${oneLine(reasonText(why))})` : ""}`;
   if (!isObj(w)) return `its date undetermined${why ? ` (${oneLine(reasonText(why))})` : ""}`;
@@ -2427,6 +2691,10 @@ function whenWords(w, why) {
 
 /* R17: the determination's own document, the record's word on it, as promotion stores it (history, audit, export). Its
    front matter carries the core fields every record document states; its body states every part in words. */
+/** The parts a determination's document states (R17). @typedef {{id: unknown, project: string | null, act: Act & {id: string},
+ *    pins: Pin[], standards: StandardRead[], rows: ComparisonRow[], questions: QuestionWritten[], sup: Supersession,
+ *    proposal: string | null, cause?: Cause | null, author: string | null, at: string}} DeterminationDocParts */
+/** @param {DeterminationDocParts} parts @returns {string} the document, as promotion stores it */
 export function determinationDoc({ id, project, act, pins, standards, rows, questions, sup, proposal, cause = null, author,
                                    at }) {
   const title = `Determination: the ${oneLine(act.kind ?? "act")} ${act.event}`;
@@ -2444,7 +2712,7 @@ export function determinationDoc({ id, project, act, pins, standards, rows, ques
       ? ` (whether it was in force is undetermined: ${oneLine(s.in_force_why)})` : ""}`), "",
     "## Comparison", "",
     ...rows.map((r) => {
-      const binds = (standards.find((s) => s.standard === r.standard) || {}).binds;
+      const binds = standards.find((s) => s.standard === r.standard)?.binds;
       return word("conformance.requires_done_reading", { standard: String(r.standard), requires: String(oneLine(r.requires)), did: String(oneLine(r.did)), measure: String(r.measure ? ` (${r.measure.calc}${r.measure.result_key ? `, result ${r.measure.result_key}` : ""})` : ""), reading_says: String(readingSays(r.reading, binds) ?? r.reading), content: String(r.content.length ? ` Shown by: ${r.content.join(", ")}.` : "") });
     }), "",
     "## Findings", "",
@@ -2459,29 +2727,35 @@ export function determinationDoc({ id, project, act, pins, standards, rows, ques
   return lines.join("\n");
 }
 
+/** @type {WeakMap<ConformanceHost, Conformance>} */
 const instances = new WeakMap();
 
 /** K61: the one instance per host. At creation: its tables, their purge declaration (K23), its step with promotion
- *  (R13, R17) and its listener with reevaluation (R10). */
+ *  (R13, R17) and its listener with reevaluation (R10).
+ *  @param {ConformanceHost} host the Durable Object's `ctx` @param {ConformanceOfDeps | null} [deps] read on the first call
+ *  for that host only @returns {Conformance} the same instance for every caller over one host */
 export function conformanceOf(host, deps) {
   let c = instances.get(host);
   if (!c) {
+    /** @type {ConformanceOfDeps} */
     const d = deps || {};
     const storage = d.storage || host.storage;
     const record = d.record || recordOf(host);
     const membership = d.membership || membershipOf(host, { record });
     const promotion = d.promotion || promotionOf(host, { record, membership });
-    c = new Conformance({ ...d, host, storage, record, membership, promotion });
-    instances.set(host, c);
-    c.migrate();
+    const made = new Conformance({ ...d, host, storage, record, membership, promotion });
+    c = made;
+    instances.set(host, made);
+    made.migrate();
     record.declarePurge("conformance", CONFORMANCE_TABLES);
-    promotion.registerStep("conformance", { check: (x) => c.check(x) });
-    c.reevaluation.onBasisChanged("conformance", (e) => c.basisChanged(e));
+    promotion.registerStep("conformance", { check: (x) => made.check(x) });
+    made.reevaluation.onBasisChanged("conformance", /** @param {unknown} e */ (e) => made.basisChanged(e));
   }
   return c;
 }
 
 /** Which purge declaration names one of this module's tables (record-core R21: each owner declares its own). */
+/** @param {string | {name?: unknown} | null | undefined} t a table purge names: its name, or its entry @returns {boolean} */
 export function conformanceOwns(t) {
   const name = typeof t === "string" ? t : t && t.name;
   return CONFORMANCE_TABLES.some((x) => x.name === name);
@@ -2490,9 +2764,22 @@ export function conformanceOwns(t) {
 /** The module's ops (K3), as entries of the plane's op map (`plane`'s store, `src/plane/store.mjs`, spreads them).
  *  `author`, `viewer` are the control plane's stamps, read from the query after the body, so a caller's own copy never
  *  wins. */
+/** The ops' table (K3): each op's arm, answering as the method it calls answers. `determine`, `determination` and
+ *  `comparisonpropose` answer what their methods answer, left unstated until events states its event read and
+ *  `noSuchEvent`.
+ *  @typedef {{determine: () => unknown, determination: () => unknown, determinations: () => DeterminationsPage | Refusal,
+ *    curelink: () => CureLinked | Refusal, cureunlink: () => CureUnlinked | Refusal,
+ *    cures: () => CuresAnswer | NoSuchDetermination, comparisonpropose: () => unknown,
+ *    comparison: () => ComparisonAnswer | (ConformanceRefusal & {proposal: string | null}),
+ *    comparisonfacts: () => FactsAnswer | ContradictionTaken | Refusal}} ConformanceOpsTable */
+/** The request's URL, whose query the arms read. @typedef {{searchParams: {get(name: string): string | null}}} OpsUrl */
+/** @param {Conformance} c the instance the arms call @param {OpsUrl} url the request, carrying the control plane's stamps
+ *  @param {unknown} body the request's body, as the door parsed it @returns {ConformanceOpsTable} */
 export function conformanceOps(c, url, body) {
+  /** @param {string} k */
   const qp = (k) => url.searchParams.get(k);
-  const b = body && typeof body === "object" ? body : {};
+  /* the op's own request body, as JSON carries it (R2: this module's own door) */
+  const b = /** @type {Obj} */ (body && typeof body === "object" ? body : {});
   const stamped = { author: qp("author"), viewer: qp("viewer") };
   return {
     determine: () => c.determine({ ...b, ...stamped }),
@@ -2517,6 +2804,9 @@ export function conformanceOps(c, url, body) {
 
 /* R42 (T51; K4168; op-declarations R80, op-grades R49): the ops this module serves that the screens send, declared by their owner beside
    the ops map: each row's class, weight and description are the op's existing rows', its fields are what the arm reads. */
+/** An op's declaration (op-declarations R80). @typedef {{classes: string[], mutating: boolean, weight: string, description: string,
+ *    fields: {accepts: string[], requires: string[]}}} DeclaredOp */
+/** @type {Readonly<{determine: DeclaredOp}>} */
 export const DECLARED_OPS = Object.freeze({
   determine: { classes: ["admin","member","probe"], mutating: true, weight: "reasoned", description: localize("conformance.declared.determine", "act-directed: a member determines a government act against named standards on published findings, keyed by (project, act); writes a CONF- bundle"),
     fields: { accepts: ["project","act","findings","standards","rows","questions","supersedes","reason","proposal","cause"], requires: ["project","act","findings","standards","rows"] } },
