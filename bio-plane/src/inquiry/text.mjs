@@ -9,7 +9,7 @@
  *  is absent. */
 import { localize } from "../setup-words/index.mjs"
 
-/** @param {string} text @param {string} key @param {string} value @returns {string} */
+/** @param {string} text @param {string} key @param {unknown} value written as its text @returns {string} */
 export function setScalar(text, key, value) {
   const lines = text.split("\n");
   const end = lines.indexOf("---", 1);
@@ -21,7 +21,7 @@ export function setScalar(text, key, value) {
 
 /** `setScalar` for a key that may not be there yet: presence is decided by LOOKING (REC-14), and an absent key is opened
  *  immediately before the closing fence, so writing a key its existing value never appends a duplicate (C-2.1). */
-/** @param {string} text @param {string} key @param {string} value @returns {string} */
+/** @param {string} text @param {string} key @param {unknown} value written as its text @returns {string} */
 export function setOrAddScalar(text, key, value) {
   const lines = text.split("\n");
   if (lines[0] !== "---") return text;
@@ -34,7 +34,7 @@ export function setOrAddScalar(text, key, value) {
 
 /** Append one entry to the `state_history` block (absent, inline-empty or populated); null for any other shape, so
  *  the act refuses rather than guesses (C-4.2: a prior_state names an entry the document carries). */
-/** @typedef {{ timestamp: string, from_state: string, to_state: string, blurb: string, author: string }} StateHistoryEntry */
+/** A transition, each field written as its text. @typedef {{ timestamp: unknown, from_state: unknown, to_state: unknown, blurb: unknown, author: unknown }} StateHistoryEntry */
 /** @param {string} text @param {StateHistoryEntry} e @returns {string | null} */
 export function appendStateHistory(text, e) {
   const lines = text.split("\n");
@@ -116,7 +116,7 @@ export function appendSessionLog(text, entry) {
  *  is basis[i]'s label, or null to remove any it has. A splice and not a rewrite of the block, because a leg carries
  *  authored fields (a grade, its source, a hunch's author and date, a note) this act has no business restating. An
  *  entry count that differs from `byOrd` means the ordinals do not address the entries in front of it: null. */
-/** @param {string} text @param {readonly (string | null)[]} byOrd @returns {string | null} */
+/** @param {string} text @param {readonly unknown[]} byOrd each leg's label, written as its text, or null for none @returns {string | null} */
 export function spliceBasisGround(text, byOrd) {
   const lines = text.split("\n");
   if (lines[0] !== "---") return null;

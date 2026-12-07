@@ -63,7 +63,7 @@ import { partitionOfDoc, loggedChanges } from "./partition.mjs";
 import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlock, setSection, appendSessionLog,
          spliceBasisGround, blockEntries, fmSafe, rand } from "./text.mjs";
 /** @import { RecordCore, SqlHandle, InlineFile, BlobFile } from "../record-core/index.mjs" */
-/** @import { StepContext, PromoteAnswer, FactAnswer } from "../promotion/index.mjs" */
+/** @import { StepContext, PromoteAnswer, FactAnswer, StepRefusal } from "../promotion/index.mjs" */
 /** @import { ListenerRefused } from "../member-roster/index.mjs" */
 /** @import { Content, StaleNotice } from "../content/index.mjs" */
 /** @import { Connections } from "../connections/index.mjs" */
@@ -138,6 +138,12 @@ import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlo
  * @property {(() => unknown) | null} [view]
  * @property {() => unknown} [now]
  */
+/**
+ * An act's refusal: `ok` false, its code, and the fields that refusal names (what it refused and why), with its
+ * catalogue row's check and translation where the code has one (DEC-49).
+ * @typedef {{ ok: false, reason: string, code?: string, check?: string, translation?: string, key?: string, detail?: unknown, [field: string]: unknown }} OwnRefusal
+ */
+/** An act's refusal: its own, or a promotion's it passes on as promotion answered it (a step's refusal among them). @typedef {OwnRefusal | StepRefusal} ActRefusal */
 /** A refusal or an act's answer, read by `withRow` for its code. @typedef {{ ok?: unknown, reason?: unknown, check?: unknown }} Coded */
 /** A row a refusal code has: its check id and canned translation, and its words' key where it has one. @typedef {{ check: string, translation: string, key?: string }} CodedRow */
 /** A row of the module's own tables, as SQLite hands it back. @typedef {Record<string, unknown>} OwnRow */
@@ -480,7 +486,7 @@ export function personWarning(args = {}) {
 
 /* The files of a bundle other than bundle.md, carried unchanged into its next promotion. */
 /** @typedef {{ path: unknown, text?: unknown, blobSha?: unknown, bytes: unknown, sha256: unknown }} CarriedFile */
-/** @param {SqlHandle} sql @param {string} bundleId @returns {CarriedFile[]} */
+/** @param {SqlHandle} sql @param {unknown} bundleId @returns {CarriedFile[]} */
 function carriedFiles(sql, bundleId) {
   /** @type {CarriedFile[]} */
   const carried = [];
@@ -572,7 +578,9 @@ const messageOf = (e) => (isObj(e) ? e.message : undefined);
 
 /** R21, R25: what `reevaluation`'s obligation is asked. @typedef {{ target: unknown, cause: unknown, since: unknown, viewer: unknown }} RaiseArgs */
 /** R21, R25: `reevaluation`'s obligation: the dependents raised (a list), or `{raised, listeners_failed?}`. @typedef {(args: RaiseArgs) => unknown} RaisedListener */
-/** R28: `strength`'s pair for a question. @typedef {(inquiryId: string) => unknown} GroundedListener */
+/** R28: one axis of `strength`'s pair. @typedef {{ state: string, grade?: string | null }} StrengthAxis */
+/** R28: `strength`'s pair for a question, as `onGrounded` asks its listener to answer it. @typedef {{ capture: StrengthAxis, connection: StrengthAxis, testimony?: StrengthAxis }} StrengthPairAnswer */
+/** R28: `strength`'s pair for a question. @typedef {(inquiryId: unknown) => StrengthPairAnswer | null | undefined} GroundedListener */
 /** R54: what `onWaitSet`'s listener is told. @typedef {{ inquiry: string, date: string, set_by: string | null }} WaitSetNotice */
 /** R54: scheduler's arming notice. @typedef {(notice: WaitSetNotice) => unknown} WaitSetListener */
 /** R62: what the machine-passage read is asked. @typedef {{ legs: Passage[], author: string | null, viewer: string | null }} MachinePassageArgs */
@@ -682,25 +690,25 @@ export class Inquiry {
   migrate() {
     migrateInquiry(this.sql);
     if (this.#rows(`PRAGMA table_info(refs)`).length > 0)
-      for (const r of this.#rows(`SELECT DISTINCT target_id FROM refs WHERE kind='supersedes'`))
+      for (const r of /** @type {Array<{ target_id: string }>} */ (this.#rows(`SELECT DISTINCT target_id FROM refs WHERE kind='supersedes'`)))
         this.writeSupersededBy(r.target_id);
   }
 
   /* ---------------------------------------------------------------- facts from later modules (N56, promotion R40) */
 
   /* A published case's member cannot be divided, re-grouped or set down (R35). Unprovided, it is refused, never false. */
-  /** @param {string} id @returns {{ member: boolean, unavailable?: undefined } | { unavailable: FactAnswer, member?: undefined }} */
+  /** @param {unknown} id @returns {{ member: boolean, unavailable?: undefined } | { unavailable: FactAnswer, member?: undefined }} */
   #caseMemberFact(id) {
     const f = this.promotion.fact("caseMember", id);
     return f.ok ? { member: !!f.value } : { unavailable: f };
   }
-  /** @param {string} id @returns {boolean} */
+  /** @param {unknown} id @returns {boolean} */
   #caseMember(id) {
     const f = this.#caseMemberFact(id);
     /* An unanswered fact counts as a member: the conservative arm, which refuses the act rather than moving a case. */
     return f.unavailable ? true : f.member;
   }
-  /** @param {string} bundleId @param {unknown[]} targets @returns {unknown} */
+  /** @param {unknown} bundleId @param {unknown[]} targets @returns {unknown} */
   #publishedRegistry(bundleId, targets) {
     const f = this.promotion.fact("publishedRegistry", bundleId, targets);
     return f.ok ? f.value : null;
@@ -822,7 +830,7 @@ export class Inquiry {
     const r = this.#raise(target, cause, since, viewer);
     return Inquiry.#reevaluation(cause, since, r === null ? null : [r]);
   }
-  /** @param {string} id @returns {unknown} */
+  /** @param {unknown} id @returns {StrengthPairAnswer | null} */
   #strength(id) {
     const reg = this.#onGrounded;
     if (!reg) return null;
@@ -830,7 +838,7 @@ export class Inquiry {
   }
 
   /* D-436 / C-64.1: a creation this act would make cannot name the group that produced it. */
-  /** @param {string} act @param {string} detail */
+  /** @param {string} act @param {string} detail @returns {OwnRefusal} */
   #groupUndetermined(act, detail) {
     /* DEC-49 REGION is-group-undetermined */
     const row = PROMOTION_ROW_CHECKS.GROUP_UNDETERMINED;
@@ -971,7 +979,7 @@ export class Inquiry {
           return withRow({ ok: false, reason: "SELF_BASIS", path: [bundleId, bundleId],
                            detail: localize("inquiry.index.bundleid_cannot_rest_on_itself", "{bundleId} cannot rest on itself: a question is not evidence for its own answer", { bundleId: String(bundleId) }) });
       const inqTargets = [...new Set(basisLegs
-        .filter((l) => typeof l.target === "string" && normalizeType(OBJECT_TYPES[l.target.split("-")[0]]) === "inquiry")
+        .filter((l) => typeof l.target === "string" && normalizeType(OBJECT_TYPES[l.target.split("-")[0] ?? ""]) === "inquiry")
         .map((l) => l.target))];
       /* R29: leg-earning's one cycle walk (its R6) */
       const cycle = this.legEarning.cyclePath(bundleId, inqTargets);
@@ -1557,7 +1565,7 @@ export class Inquiry {
    *  reopening is written there by promotion's `reopen`). */
   /**
    * @typedef {{ at: FrontValue, from: FrontValue, to: FrontValue, by: FrontValue, reason: FrontValue }} Transition
-   * @typedef {{ ok: false, reason: string, target?: string }} ReadRefusal
+   * @typedef {{ ok: false, reason: string, target?: unknown }} ReadRefusal
    * @typedef {{ ok: true, id: string, transitions: Transition[], projects?: unknown, projects_truncated?: true, projects_undetermined?: string }} StateHistory
    */
   /** @param {string} id @param {unknown} [viewer] @returns {ReadRefusal | StateHistory} */
@@ -1884,13 +1892,13 @@ export class Inquiry {
 
   /** R60 (H38): `{projects}` for question `id` read by `viewer` (leg-earning R14's answer for her), as every read of a
    *  question here answers it; `{projects: null, projects_undetermined}` when it cannot be read. Never throws. */
-  /** @param {string} id @param {unknown} viewer @returns {ProjectsField} */
+  /** @param {unknown} id @param {unknown} viewer @returns {ProjectsField} */
   projectsOf(id, viewer) { return this.#projectsField(id, viewer); }
 
   /* R60 (H38): the `projects` field of a read answering a question to `viewer`: leg-earning R14's answer for that viewer,
      `{projects, projects_truncated?}`, or `{projects: null, projects_undetermined}` when it cannot be read (never an
      empty list in its place). */
-  /** @param {string} question @param {unknown} viewer @returns {ProjectsField} */
+  /** @param {unknown} question @param {unknown} viewer @returns {ProjectsField} */
   #projectsField(question, viewer) {
     const r = this.#projectsShown(question, viewer);
     if (r === null)
@@ -2206,7 +2214,14 @@ export class Inquiry {
    * `disposition_reason` for both target states, so a disposition without one
    * produces a bundle the catalog rejects. Refusing here is the difference
    * between refusing a write and writing something that fails its own checks. */
+  /**
+   * @typedef {{ handle?: unknown, to?: unknown, reason?: unknown, viewer?: unknown, owner?: unknown, author?: unknown }} DisposeArgs
+   * @typedef {{ ok: true, to: string, reason: string, handle: unknown, disposed: string[], weight: "refuse", drift: unknown,
+   *   reevaluation_absent?: string, reevaluation?: { source: unknown, since: unknown, raised: unknown[] } }} Disposed
+   */
+  /** @param {DisposeArgs} [args] @returns {Disposed | ActRefusal} */
   dispose(args = {}) { return withRow(this.#dispose(args || {})); }
+  /** @param {DisposeArgs} args @returns {Disposed | ActRefusal} */
   #dispose({ handle, to, reason = "", viewer = null, owner = null, author = null } = {}) {
     /* DISPOSITIONS is progressions' one list (its R35), and a word outside it is answered by progressions'
        `notADisposition`, the one site that mints NOT_A_DISPOSITION with its row, C-100.20 (N285, K275): this act
@@ -2219,7 +2234,7 @@ export class Inquiry {
     const INQUIRY_STATES = STATES.inquiry.legal;
     const LEGAL = STATES.inquiry.edges;
 
-    if (!INQUIRY_STATES.includes(to))
+    if (typeof to !== "string" || !INQUIRY_STATES.includes(to))
       return { ok: false, reason: "BAD_TARGET_STATE", to, legal: INQUIRY_STATES,
                detail: localize("inquiry.index.an_inquirys_state_is_one", "an inquiry's state is one of {INQUIRY_STATES}", { INQUIRY_STATES: String(INQUIRY_STATES.join(", ")) }) };
     /* R20 (N285): the one answer to a word that is no disposition, minted in `progressions.notADisposition`. */
@@ -2243,8 +2258,12 @@ export class Inquiry {
     /* Refused WHOLE, offenders named, never narrowed to the valid subset. The
        operator picked a set; disposing part of it decides something they did
        not. Same rule cite applies to a selection carrying a non-Information. */
-    const offenders = [], illegal = [], published = [];
+    /** @type {string[]} */
+    const offenders = [];
+    /** @type {Array<{ id: string, from: string }>} */
+    const illegal = [], published = [];
     for (const id of sel.members) {
+      /** @type {{ object_type: string, current_state: string } | null} */
       const b = this.#one(`SELECT object_type, current_state FROM bundles WHERE bundle_id=?`, id);
       /* Judged by the NORMALIZED type through the catalog's own map, so a
          legacy `focus` or `problem` row (should one predate the boot
@@ -2309,6 +2328,7 @@ export class Inquiry {
        ever answer while its frozen strength still reads. That is the harm this
        item's second negative control produces on purpose. */
     if (to === "dismissed") {
+      /** @type {Array<{ id: string, citedBy: unknown }>} */
       const cited = [];
       for (const id of sel.members) {
         const rests = this.legEarning.restsOnLive(id);
@@ -2329,7 +2349,10 @@ export class Inquiry {
        set as undetermined, naming no project and saying nothing about whether any draws (fail closed). `divide` and
        `ground` stay shared acts, because they change what the question is. */
     /* DEC-49 REGION is-dispose-drawn-on */
-    const drawn = [], unread = [];
+    /** @type {Array<{ id: string, projects: ShownProject[], truncated?: true }>} */
+    const drawn = [];
+    /** @type {string[]} */
+    const unread = [];
     for (const id of sel.members) {
       const shown = this.#projectsShown(id, viewer);
       if (shown === null) { unread.push(id); continue; }
@@ -2347,13 +2370,16 @@ export class Inquiry {
     /* END DEC-49 REGION is-dispose-drawn-on */
 
     const when = this.#when();
+    /** @type {string[]} */
     const disposed = [];
     /* R22: THE WHOLE SET MOVES OR NONE OF IT DOES. Every member's promotion runs inside ONE record-core transaction
        (its R32: a nested promotion joins it), so a refusal after the first rolls back every member already moved. */
-    const refusal = this.record.transact(() => {
+    const refusal = this.record.transact(/** @returns {ActRefusal | null} */ () => {
       for (const id of sel.members) {
+        /** @type {{ content: string | null } | null} record-core's row, read as the legacy store's splice read it */
         const liveMd = this.#one(`SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, id);
-        const cur = this.#one(`SELECT bundle_sha, current_state FROM bundles WHERE bundle_id=?`, id);
+        /* the member's row, read in the transaction that judged it above */
+        const cur = /** @type {{ bundle_sha: string, current_state: string }} */ (this.#one(`SELECT bundle_sha, current_state FROM bundles WHERE bundle_id=?`, id));
         if (!liveMd || liveMd.content === null)
           return { ok: false, reason: "NO_DOCUMENT", bundleId: id,
                    detail: localize("inquiry.index.this_inquiry_has_no_readable", "this inquiry has no readable bundle.md, so its state cannot be moved; nothing was moved") };
@@ -2388,13 +2414,15 @@ export class Inquiry {
     /* REC-17 / D-5, the OTHER half: a REVERSIBLE act raises the obligation (R21), a query derived from the state this
        act just moved and told to the actor; nothing is written to the dependents. `dismissed` raises none: a cited
        inquiry cannot be dismissed at all. */
+    /** @type {ReevaluationField | {}} */
     let reevaluation = {};
     if (to === "deferred") {
+      /** @type {Raise[] | null} */
       let raises = [];
       for (const id of disposed) {
         const r = this.#raise(id, "deferred", when, viewer);
         if (r === null) { raises = null; break; }
-        raises.push({ ...r, raised: r.raised.map((d) => ({ ...d, target: id })) });
+        raises.push({ ...r, raised: r.raised.map(/** @param {{} | null | undefined} d a dependent as reevaluation answers it */ (d) => ({ ...d, target: id })) });
       }
       reevaluation = Inquiry.#reevaluation("deferred", when, raises);
     }
@@ -2406,6 +2434,8 @@ export class Inquiry {
      name}], truncated}`, never a hidden one, or null when the read cannot be had (no such read, a throw, or no list).
      R14's answer is taken as a list, or as an object carrying `projects`; each entry as `{id, name}` (an entry that is a
      bare id is taken as its id with no name). */
+  /** @typedef {{ id: string, name: string | null }} ShownProject */
+  /** @param {unknown} id @param {unknown} viewer @returns {{ projects: ShownProject[], truncated: boolean } | null} */
   #projectsShown(id, viewer) {
     try {
       const le = this.legEarning;
@@ -2413,9 +2443,14 @@ export class Inquiry {
       const r = le.projectsShownOn({ id, viewer });
       const list = Array.isArray(r) ? r : r && typeof r === "object" && Array.isArray(r.projects) ? r.projects : null;
       if (!list) return null;
-      const projects = list.map((p) => (typeof p === "string" ? { id: p, name: null }
-        : p && typeof p === "object" && typeof p.id === "string" ? { id: p.id, name: typeof p.name === "string" ? p.name : null }
-        : null)).filter(Boolean);
+      /** @type {ShownProject[]} */
+      const projects = [];
+      for (const p of list) {
+        const shown = typeof p === "string" ? { id: p, name: null }
+          : isObj(p) && typeof p.id === "string" ? { id: p.id, name: typeof p.name === "string" ? p.name : null }
+          : null;
+        if (shown) projects.push(shown);
+      }
       return { projects, truncated: !!(r && r.truncated) };
     } catch { return null; }
   }
@@ -2423,14 +2458,23 @@ export class Inquiry {
   /** R39, R11, R23 (T33-45; K617, K1505): the earned registry and the resting-on reads moved by copy to `leg-earning`
    *  (its R1–R7); each name below answers exactly what leg-earning's does, so importers not yet re-pointed read through
    *  them (plan Rules (9) item 4). This module asks leg-earning directly. */
+  /** @param {unknown} id */
   projectsDrawingOn(id) { return this.legEarning.projectsDrawingOn(id); }
+  /** @param {unknown} id */
   restsOnLive(id) { return this.legEarning.restsOnLive(id); }
+  /** @param {unknown} bundleId @param {unknown} ord */
   ensureLegContent(bundleId, ord) { return this.legEarning.ensureLegContent(bundleId, ord); }
+  /** @param {unknown} subjectEntity @param {unknown[]} [targetIds] @param {unknown[]} [contentIds] */
   earned(subjectEntity, targetIds = [], contentIds = []) { return this.legEarning.earned(subjectEntity, targetIds, contentIds); }
+  /** @param {unknown} fm @param {unknown} legs */
   earnedForDoc(fm, legs) { return this.legEarning.earnedForDoc(fm, legs); }
+  /** @param {unknown} bundleId @param {unknown} targets */
   cyclePath(bundleId, targets) { return this.legEarning.cyclePath(bundleId, targets); }
+  /** @param {unknown} bundleId @param {unknown} [opts] */
   basisFor(bundleId, opts = {}) { return this.legEarning.basisFor(bundleId, opts); }
+  /** @param {unknown} targetId */
   restingOn(targetId) { return this.legEarning.restingOn(targetId); }
+  /** @param {unknown} [args] */
   earnedBasis(args = {}) { return this.legEarning.earnedBasis(args); }
 
   /* REC-16: DIVIDING an inquiry. open|surfaced|concluded -> `divided`, which is
@@ -2486,7 +2530,19 @@ export class Inquiry {
    * THE MACHINE IS THE CATALOG'S, through vocabFor over the DECLARED spelling,
    * so a legacy focus/problem document — whose own vocabulary has no `divided`
    * — is refused rather than quietly given a state its contract never had. */
+  /**
+   * @typedef {{ target?: unknown, reason?: unknown, children?: unknown, viewer?: unknown, author?: unknown }} DivideArgs
+   * @typedef {{ id: string, question: string, siblings: string[], legs: number[], bundleSha: unknown }} DividedChild
+   * @typedef {{ ord: number, target: FrontValue, role: FrontValue, to: string[] | undefined }} Apportioned
+   * @typedef {{ ok: true, target: unknown, from: string, to: "divided", terminal: true, bundleSha: unknown, into: string[],
+   *   children: DividedChild[], apportionment: Apportioned[], cuts_against: number, reason: string, apportioned_by: string,
+   *   at: string, weight: "single", next: string, reevaluation_absent?: string,
+   *   reevaluation?: { source: unknown, since: unknown, raised: unknown[] } }} Divided
+   * @typedef {{ id: string, q: string, sibs: string[], mine: number[], legs: FrontMap[], text: string }} DividePlan
+   */
+  /** @param {DivideArgs} [args] @returns {Divided | ActRefusal} */
   divide(args = {}) { return withRow(this.#divide(args || {})); }
+  /** @param {DivideArgs} args @returns {Divided | ActRefusal} */
   #divide({ target, reason = "", children = null, viewer = null, author = null } = {}) {
     const who = String(author ?? "").trim();
     /* DEC-49 REGION is-machine-divide — REC-64/C-32.7. The fence alone. */
@@ -2509,6 +2565,7 @@ export class Inquiry {
        inquiry the viewer may not see answers NO_SUCH_BUNDLE, identical to an
        absent one, so the refusal discloses nothing. */
     const gate = viewerPredicate(viewer);
+    /** @type {{ bundle_id: string, object_type: string, current_state: string, bundle_sha: string, group_id: string | null } | null} */
     const b = this.#one(
       `SELECT b.bundle_id, b.object_type, b.current_state, b.bundle_sha, b.group_id FROM bundles b
        WHERE b.bundle_id=? AND (${gate.sql})`, target, ...gate.args);
@@ -2517,11 +2574,13 @@ export class Inquiry {
       return { ok: false, reason: "NOT_AN_INQUIRY", target, object_type: b.object_type,
                detail: localize("inquiry.index.dividing_splits_a_question_and", "dividing splits a question, and only an inquiry carries one.") };
 
+    /** @type {{ content: string | null } | null} */
     const liveMd = this.#one(`SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, target);
     if (!liveMd || liveMd.content === null)
       return { ok: false, reason: "NO_DOCUMENT", target,
                detail: localize("inquiry.index.this_inquiry_has_no_readable_2", "this inquiry has no readable bundle.md, so its state cannot be moved") };
     const parentText = liveMd.content;
+    /** @type {FrontMap} */
     const fm = parseFrontmatter(parentText).data || {};
 
     /* PUBLISHED_CANNOT_DIVIDE, refused BY NAME and BEFORE the generic edge
@@ -2582,19 +2641,19 @@ export class Inquiry {
 
     /* THE CHILDREN, and the apportionment they carry. Both AUTHORED: nothing
        here proposes a split, guesses a question, or distributes a leg. */
-    const kids = Array.isArray(children) ? children.filter((c) => c && typeof c === "object") : [];
+    const kids = isList(children) ? children.filter(isObj) : [];
     if (kids.length < 2)
       return { ok: false, reason: "TOO_FEW_CHILDREN", target, got: kids.length,
                detail: localize("inquiry.index.a_division_produces_at_least", "a division produces at least TWO questions. One child is a rename and zero is a deletion, and neither is what dividing claims about the parent.") };
     const ids = kids.map((c) => String(c.id ?? "").trim());
     for (const id of ids)
-      if (!BUNDLE_ID_RE.test(id) || normalizeType(OBJECT_TYPES[id.split("-")[0]]) !== "inquiry")
+      if (!BUNDLE_ID_RE.test(id) || normalizeType(OBJECT_TYPES[id.split("-")[0] ?? ""]) !== "inquiry")
         return { ok: false, reason: "BAD_CHILD_ID", target, child: id,
                  detail: localize("inquiry.index.each_child_is_named_with", "each child is named with a canonical INQ- id: a division produces questions, and the id grammar is what makes them addressable by everything that will cite them.") };
     if (new Set(ids).size !== ids.length)
       return { ok: false, reason: "BAD_CHILD_ID", target, children: ids,
                detail: localize("inquiry.index.two_children_carry_the_same", "two children carry the same id: a leg apportioned to a child named twice has one home, not two.") };
-    if (ids.includes(target))
+    if (among(ids, target))
       return { ok: false, reason: "BAD_CHILD_ID", target,
                detail: localize("inquiry.index.a_divisions_child_cannot_be", "a division's child cannot be the parent itself: the parent is terminal and the children are what carry the question forward.") };
     for (const id of ids) {
@@ -2617,13 +2676,15 @@ export class Inquiry {
        legal by design (D4 — one document, two legs) and keying on the target
        would let one assignment discharge two legs. A leg may land on ONE child
        or on BOTH; what it may not do is land nowhere. */
-    const legs = Array.isArray(fm.basis) ? fm.basis.filter((l) => l && typeof l === "object") : [];
+    const legs = Array.isArray(fm.basis) ? mapEntries(fm.basis) : [];
     if (!legs.length)
       return { ok: false, reason: "NO_APPORTIONMENT", target, orphans: [],
                detail: localize("inquiry.index.this_inquiry_rests_on_nothing", "this inquiry rests on nothing, so there is nothing to apportion and both children would inherit nothing. A standing objective with no legs is not two questions yet (DEC-22); it is one question nobody has gathered anything for.") };
+    /** @type {Map<number, string[]>} */
     const homes = new Map();               // ord -> [child ids], in children order
-    for (let k = 0; k < kids.length; k++) {
-      const raw = Array.isArray(kids[k].legs) ? kids[k].legs : null;
+    for (const [k, kid] of kids.entries()) {
+      const idk = ids[k] ?? "";
+      const raw = isList(kid.legs) ? kid.legs : null;
       if (!raw || !raw.length)
         return { ok: false, reason: "NO_APPORTIONMENT", target, child: ids[k],
                  detail: localize("inquiry.index.v1_was_apportioned_no_leg", "{v1} was apportioned no leg of the parent's basis. A child that inherits nothing is a NEW question, not a half of this one — open it as its own inquiry rather than calling it a division.", { v1: String(ids[k]) }) };
@@ -2632,16 +2693,18 @@ export class Inquiry {
         if (!Number.isInteger(ord) || ord < 0 || ord >= legs.length)
           return { ok: false, reason: "BAD_APPORTIONMENT", target, child: ids[k], ord: o,
                    detail: localize("inquiry.index.a_leg_is_apportioned_by", "a leg is apportioned by its ORDINAL in the parent's basis (0..{v1}); '{o}' names none. Ordinals rather than targets, because one document legitimately carries two legs (D4).", { v1: String(legs.length - 1), o: String(o) }) };
-        if (!homes.has(ord)) homes.set(ord, []);
-        if (!homes.get(ord).includes(ids[k])) homes.get(ord).push(ids[k]);
+        let home = homes.get(ord);
+        if (!home) { home = []; homes.set(ord, home); }
+        if (!home.includes(idk)) home.push(idk);
       }
     }
+    /** @type {number[]} */
     const orphans = [];
     for (let i = 0; i < legs.length; i++) if (!homes.has(i)) orphans.push(i);
     if (orphans.length) {
-      const cutting = orphans.filter((i) => legs[i].role === "cuts_against");
+      const cutting = orphans.filter((i) => legs[i]?.role === "cuts_against");
       return { ok: false, reason: "NO_APPORTIONMENT", target,
-               orphans: orphans.map((i) => ({ ord: i, target: legs[i].target ?? null, role: legs[i].role ?? null })),
+               orphans: orphans.map((i) => ({ ord: i, target: legs[i]?.target ?? null, role: legs[i]?.role ?? null })),
                cuts_against_orphans: cutting.length,
                detail: localize("inquiry.index.every_leg_gets_a_home", "every leg gets a home. {length} leg(s) were apportioned to no child{v1}. Division RE-HOMES material and only severance REMOVES it, which is why dividing cannot do severance's work at a discount (R4): apportion them, or sever them with a reason, which is the act that takes material out of a question.", { length: String(orphans.length), v1: String(cutting.length ? localize("inquiry.index.and_of_them_cut_against", ", and {cutting} of them CUT AGAINST this inquiry", { cutting: String(cutting.length) }) : "") }) };
     }
@@ -2672,21 +2735,24 @@ export class Inquiry {
     const rawLegs = basisRows && basisRows.length === allBasis.length
       ? allBasis.flatMap((l, i) => (l && typeof l === "object" ? [basisRows[i]] : [])) : null;
     const ordGround = legs.map((l) => (typeof l.ground === "string" && l.ground.trim() ? l.ground.trim() : null));
+    /** @type {Map<string, number[]>} */
     const groupOrds = new Map();
     ordGround.forEach((g, i) => { if (g !== null) groupOrds.set(g, [...(groupOrds.get(g) || []), i]); });
     const groundRows = blockEntries(parentText, "grounds");
-    const rawGrounds = groundRows && Array.isArray(fm.grounds) && groundRows.length === fm.grounds.length
-      ? groundRows.map((lines, i) => ({ lines,
-          label: fm.grounds[i] && typeof fm.grounds[i].ground === "string" ? fm.grounds[i].ground.trim() : null }))
+    const fmGrounds = fm.grounds;
+    const rawGrounds = groundRows && Array.isArray(fmGrounds) && groundRows.length === fmGrounds.length
+      ? groundRows.map((lines, i) => { const g = fmGrounds[i]; return { lines,
+          label: isObj(g) && typeof g.ground === "string" ? g.ground.trim() : null }; })
         .filter((r) => r.label !== null)
       : null;
+    /** @type {DividePlan[]} */
     const plans = [];
-    for (let k = 0; k < kids.length; k++) {
-      const id = ids[k];
-      const q = String(kids[k].question).trim();
+    for (const [k, kid] of kids.entries()) {
+      const id = ids[k] ?? "";
+      const q = String(kid.question).trim();
       const sibs = ids.filter((x) => x !== id);
       const mine = [...homes.entries()].filter(([, to]) => to.includes(id)).map(([ord]) => ord).sort((x, y) => x - y);
-      const childLegs = mine.map((ord) => legs[ord]);
+      const childLegs = mine.map((ord) => legs[ord] ?? {});
       let text = parentText;
       text = setScalar(text, "id", id);
       text = setScalar(text, "title", `"${fmSafe(deriveInquiryTitle(q) ?? q)}"`);
@@ -2758,17 +2824,18 @@ export class Inquiry {
          (a document written before R85) is held to the same whole-group rule. */
       const keepGroups = grouped && !!rawGrounds && mine.some((ord) => ordGround[ord] !== null)
         && mine.every((ord) => (ordGround[ord] === null ? true
-          : groupOrds.get(ordGround[ord]).every((o) => mine.includes(o))
+          : (groupOrds.get(ordGround[ord] ?? "") ?? []).every((o) => mine.includes(o))
             && rawGrounds.some((r) => r.label === ordGround[ord])));
+      /** @param {number} ord @returns {string[]} */
       const legLines = (ord) => {
         const seg = rawLegs ? rawLegs[ord] : null;
-        const lines = seg || legRebuilt(legs[ord]);
+        const lines = seg || legRebuilt(legs[ord] ?? {});
         return keepGroups ? lines : lines.filter((ln) => !/^\s+ground:/.test(ln));
       };
       text = setOrAddBlock(text, "basis", mine.flatMap(legLines));
       if (keepGroups) {
         const labels = new Set(mine.map((ord) => ordGround[ord]));
-        text = setOrAddBlock(text, "grounds", rawGrounds.filter((r) => labels.has(r.label)).flatMap((r) => r.lines));
+        text = setOrAddBlock(text, "grounds", (rawGrounds ?? []).filter((r) => labels.has(r.label)).flatMap((r) => r.lines));
       } else if (!grouped && Array.isArray(fm.grounds) && fm.grounds.length === 0) {
         /* R85: a parent answered with no ground at all (`grounds: []`) passes that answer on; the child does not read as
            never partitioned */
@@ -2822,7 +2889,9 @@ export class Inquiry {
      * saying "the disclosure is not checked during the act that produces
      * disclosures" is the hole this whole item exists to close. */
     for (const pl of plans) {
+      /** @type {FrontMap} */
       const cf = parseFrontmatter(pl.text).data || {};
+      /** @type {Finding[]} */
       const findings = [];
       supersedesEdgeFindings(cf, findings);
       divisionDisclosureFindings(cf, findings);
@@ -2875,11 +2944,12 @@ export class Inquiry {
        `role` is carried on the row so the account is readable without joining it
        back to basis[]: what a reader checks first is where the legs that CUT
        AGAINST the case went. */
+    /** @type {string[][]} */
     const rows = [];
-    for (let i = 0; i < legs.length; i++)
-      for (const to of homes.get(i))
-        rows.push([`  - ord: ${i}`, `    target: ${legs[i].target}`,
-                   `    role: ${legs[i].role ?? "supports"}`, `    to: ${to}`]);
+    for (const [i, leg] of legs.entries())
+      for (const to of homes.get(i) ?? [])
+        rows.push([`  - ord: ${i}`, `    target: ${leg.target}`,
+                   `    role: ${leg.role ?? "supports"}`, `    to: ${to}`]);
     text = setOrAddBlock(text, "division_apportionment", rows.flat());
     text = setScalar(text, "last_updated", `"${when}"`);
     /* The account in the BODY as well as the frontmatter, the op=publish
@@ -2892,7 +2962,7 @@ export class Inquiry {
       word("inquiry.set_section.divided", { when, who, ids: ids.join(", "), why }), "",
       word("inquiry.set_section.where_leg_went"), "",
       ...legs.map((l, i) => `- ${l.target}${l.role === "cuts_against" ? " (cuts against)" : ""} -> `
-                          + `${homes.get(i).join(", ")}`)]);
+                          + `${(homes.get(i) ?? []).join(", ")}`)]);
 
     const entry = localize("inquiry.index.session_when_divided_who_trigger", "### Session {when} | Divided | {who}\nTrigger: op=inquirydivide on {target}\nChanges: state {current_state} to divided (terminal).\nInto: {ids}\nReason: {why}\nApportioned: {length} leg(s), {length_2} placement(s), {length_3} cutting against.\n", { when: String(when), who: String(who), target: String(target), current_state: String(b.current_state), ids: String(ids.join(", ")), why: String(why), length: String(legs.length), length_2: String(rows.length), length_3: String(legs.filter((l) => l.role === "cuts_against").length) });
     const at = text.indexOf("## Session Log");
@@ -2906,9 +2976,11 @@ export class Inquiry {
     /* R26: THE PARENT AND EVERY CHILD LAND TOGETHER OR NONE DOES. The parent is written first (a child's disclosure is
        checked against the parent's own `division.into`), and every promotion runs inside ONE record-core transaction
        (its R32), so a child refused after the parent rolls the parent back with it. */
+    /** @type {PromoteAnswer | null} */
     let promoted = null;
+    /** @type {DividedChild[]} */
     const created = [];
-    const refused = this.record.transact(() => {
+    const refused = this.record.transact(/** @returns {ActRefusal | null} */ () => {
       promoted = this.#promote({
           bundleId: target, base: b.bundle_sha, snapKey: `${when.replace(/[-:]/g, "")}_${rand(4)}`,
           author: who,
@@ -2941,9 +3013,11 @@ export class Inquiry {
       return null;
     });
     if (refused) return refused;
+    /* what the transaction's first promotion answered (assigned inside it) */
+    const landed = /** @type {PromoteAnswer | null} */ (promoted);
 
     return { ok: true, target, from: b.current_state, to: "divided", terminal: true,
-             bundleSha: promoted.bundleSha,
+             bundleSha: landed && landed.ok ? landed.bundleSha : undefined,
              into: ids, children: created,
              apportionment: legs.map((l, i) => ({ ord: i, target: l.target ?? null,
                role: l.role ?? "supports", to: homes.get(i) })),
@@ -3054,7 +3128,16 @@ export class Inquiry {
    * keeps it: the pair AS IT STOOD BEFORE the act and after it, written into
    * the Session Log entry beside the reason, and returned to the caller.
    */
+  /**
+   * @typedef {{ target?: unknown, grounds?: FrontValue, reason?: unknown, viewer?: unknown, author?: unknown }} GroundArgs
+   * @typedef {{ ground: FrontValue | undefined, legs: number[], statement: string | null, asserted_by: string, at: string, carried_forward: boolean }} GroundRow
+   * @typedef {{ ok: true, target: unknown, act: "restructured" | "authored", grouped: boolean, grounds: GroundRow[], legs: number,
+   *   reason: string | null, asserted_by: string, at: string, weight: "single", bundleSha: unknown, next: string,
+   *   strength?: { before: StrengthPairAnswer, after: StrengthPairAnswer }, strength_absent?: string }} Grounded
+   */
+  /** @param {GroundArgs} [args] @returns {Grounded | ActRefusal} */
   ground(args = {}) { return withRow(this.#ground(args || {})); }
+  /** @param {GroundArgs} args @returns {Grounded | ActRefusal} */
   #ground({ target, grounds, reason = "", viewer = null, author = null } = {}) {
     const who = String(author ?? "").trim();
     /* DEC-49 REGION is-machine-ground — REC-64/C-32.8. The fence alone. */
@@ -3073,6 +3156,7 @@ export class Inquiry {
        inquiry the viewer may not see answers NO_SUCH_BUNDLE, identical to an
        absent one, so the refusal discloses nothing. */
     const gate = viewerPredicate(viewer);
+    /** @type {{ bundle_id: string, object_type: string, current_state: string, bundle_sha: string } | null} */
     const b = this.#one(
       `SELECT b.bundle_id, b.object_type, b.current_state, b.bundle_sha FROM bundles b
        WHERE b.bundle_id=? AND (${gate.sql})`, target, ...gate.args);
@@ -3095,14 +3179,16 @@ export class Inquiry {
         + "supersede it. Re-deriving its strength now would move a number its children's own disclosure already points "
         + "at. Restructure the CHILD that carries the half you mean.", { target });
 
+    /** @type {{ content: string | null } | null} */
     const liveMd = this.#one(`SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, target);
     if (!liveMd || liveMd.content === null)
       return { ok: false, reason: "NO_DOCUMENT", target,
                detail: localize("inquiry.index.this_inquiry_has_no_readable_3", "this inquiry has no readable bundle.md, so its structure cannot be authored") };
     let text = liveMd.content;
+    /** @type {FrontMap} */
     const fm = parseFrontmatter(text).data || {};
     const all = Array.isArray(fm.basis) ? fm.basis : [];
-    const legs = all.filter((l) => l && typeof l === "object");
+    const legs = mapEntries(all);
     if (!legs.length)
       /* D-484: routed through the ONE governed site (see `actNoBasis`). */
       return actNoBasis(localize("inquiry.index.a_grouping_is_a_partition", "a grouping is a partition OF THE LEGS, and this question rests on nothing yet. Cite what it rests on first (op=cite); an assertion that nothing is enough on its own is not a thing the record can hold."), { target });
@@ -3114,9 +3200,10 @@ export class Inquiry {
        projection of it and never a second place to state it (D-21). */
     const standingLabel = legs.map((l) => typeof l.ground === "string" && l.ground.trim() ? l.ground.trim() : null);
     const standingRows = Array.isArray(fm.grounds) ? fm.grounds : [];
+    /** @type {Map<string, FrontMap>} */
     const standingByLabel = new Map();
     for (const r of standingRows)
-      if (r && typeof r === "object" && typeof r.ground === "string" && !standingByLabel.has(r.ground))
+      if (isObj(r) && typeof r.ground === "string" && !standingByLabel.has(r.ground))
         standingByLabel.set(r.ground, r);
     /* THE DISTINCTION, decided here and from the record alone. Any standing
        label OR any standing `grounds` key — even an empty or malformed one —
@@ -3141,12 +3228,14 @@ export class Inquiry {
     if (!Array.isArray(grounds))
       return { ok: false, reason: "BAD_PARTITION", target,
                detail: "grounds must be an ARRAY of groups, each { ground, legs: [ord, ...] }" };
+    /** @type {Array<FrontValue | null | undefined>} */
     const nextLabel = new Array(legs.length).fill(null);
+    /** @type {Map<number, FrontValue | undefined>} */
     const claimed = new Map();          // ord -> the label that claimed it
+    /** @type {Array<{ label: FrontValue | undefined, ords: number[], statement: string | null }>} */
     const asked = [];                   // [{ label, ords, statement }] in the caller's own order
-    for (let i = 0; i < grounds.length; i++) {
-      const row = grounds[i];
-      if (!row || typeof row !== "object" || Array.isArray(row))
+    for (const [i, row] of grounds.entries()) {
+      if (!isObj(row) || Array.isArray(row))
         return { ok: false, reason: "BAD_PARTITION", target, at: i,
                  detail: localize("inquiry.index.grounds_i_is_not_an", "grounds[{i}] is not an object", { i: String(i) }) };
       const label = typeof row.ground === "string" ? row.ground.trim() : row.ground;
@@ -3159,16 +3248,19 @@ export class Inquiry {
           || stmt.length > EDGE_REASON_MAX || /["\\\r\n]/.test(stmt)))
         return { ok: false, reason: "BAD_STATEMENT", target, at: i,
                  detail: localize("inquiry.index.grounds_i_statement_is_at", "grounds[{i}].statement is at most {EDGE_REASON_MAX} characters and cannot contain a quote, a backslash, or a newline: the restricted frontmatter grammar has no escapes", { i: String(i), EDGE_REASON_MAX: String(EDGE_REASON_MAX) }) };
+      /** @type {number[]} */
+      const given = [];
       for (const raw of ords) {
-        if (!Number.isInteger(raw) || raw < 0 || raw >= legs.length)
+        if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 0 || raw >= legs.length)
           return { ok: false, reason: "BAD_PARTITION", target, at: i, ord: raw ?? null, legs: legs.length,
                    detail: localize("inquiry.index.grounds_i_legs_names_ord", "grounds[{i}].legs names ord {v1}, and this question has legs 0..{v2}. An ordinal that addresses no leg groups nothing.", { i: String(i), v1: String(JSON.stringify(raw) ?? "null"), v2: String(legs.length - 1) }) };
         /* R85 (K4194): a leg that cuts against is not a reason for the answer, so no ground holds one; it is left
            unlabelled. Refused here, naming the leg, so the member is told which leg and why: the finding is the
            refusal's, never the bare code. */
-        if (legs[raw].role === "cuts_against")
+        const rawLeg = legs[raw] ?? {};
+        if (rawLeg.role === "cuts_against")
           return { ok: false, reason: "BASIS_REFUSED", target, ord: raw,
-                   findings: [{ check: "C-2.8", ord: raw, target: typeof legs[raw].target === "string" ? legs[raw].target : null,
+                   findings: [{ check: "C-2.8", ord: raw, target: typeof rawLeg.target === "string" ? rawLeg.target : null,
                      detail: localize("inquiry.index.grounds_i_legs_names_ord_which_cuts", "grounds[{i}].legs names ord {raw}, which cuts against this answer. A ground says its legs carry the answer on their own, and a leg that cuts against is not a reason for it: leave it out of every ground, and it stays in the basis as it is.", { i: String(i), raw: String(raw) }),
                      repairs: [localize("inquiry.index.take_ord_raw_out_of", "take ord {raw} out of grounds[{i}].legs", { raw: String(raw), i: String(i) })] }],
                    detail: localize("inquiry.index.this_partition_names_a_leg", "this partition names a leg that cuts against the answer, and a ground holds only legs that carry it. Nothing was written.") };
@@ -3178,14 +3270,18 @@ export class Inquiry {
                    detail: localize("inquiry.index.basis_raw_is_claimed_by", "basis[{raw}] is claimed by two groups. A leg belongs to exactly ONE group: a leg that is needed whatever else holds is NECESSARY, and the honest way to say so is to leave the reasons ungrouped — an ungrouped basis is read as no stronger than its weakest leg, which is the conservative reading.", { raw: String(raw) }) };
         claimed.set(raw, label);
         nextLabel[raw] = label;
+        given.push(raw);
       }
-      asked.push({ label, ords: [...ords].sort((x, y) => x - y), statement: stmt });
+      asked.push({ label, ords: given.sort((x, y) => x - y), statement: stmt });
     }
 
     /* ------------------------------------------- the stamp, and what carries */
     const when = this.#when();
-    const ordsOf = (label) => standingLabel.reduce((a, g, i) => (g === label ? [...a, i] : a), []);
+    /** @param {FrontValue | undefined} label @returns {number[]} */
+    const ordsOf = (label) => standingLabel.reduce((a, g, i) => (g === label ? [...a, i] : a), /** @type {number[]} */ ([]));
+    /** @param {readonly unknown[]} a @param {readonly unknown[]} c @returns {boolean} */
     const same = (a, c) => a.length === c.length && a.every((v, i) => v === c[i]);
+    /** @type {GroundRow[]} */
     const rowsOut = asked.map((a) => {
       const prior = typeof a.label === "string" ? standingByLabel.get(a.label) : undefined;
       const priorStmt = prior && typeof prior.statement === "string" ? prior.statement : null;
@@ -3230,15 +3326,18 @@ export class Inquiry {
        has passed GROUND_LABEL_RE — no quotes, no colons, no newlines — before
        any of it is written into a restricted-grammar block. */
     const grouped = nextLabel.some((g) => g !== null);
-    const candidate = { ...fm,
+    /* the candidate document: the standing one with the caller's labels as given (R2: the act's own request), which
+       the grammar judges below */
+    const candidate = /** @type {FrontMap} */ ({ ...fm,
       basis: legs.map((l, i) => {
         if (nextLabel[i] === null) { const { ground, ...rest } = l; return rest; }
         return { ...l, ground: nextLabel[i] };
-      }) };
-    /* R85: no ground is still an answer (DEC-32 clause 4): every supporting leg is necessary, and the document holds it as
-       `grounds: []`, distinct from a question never partitioned */
-    candidate.grounds = rowsOut.map((r) => ({ ground: r.ground,
-      asserted_by: r.asserted_by, at: r.at, ...(r.statement === null ? {} : { statement: r.statement }) }));
+      }),
+      /* R85: no ground is still an answer (DEC-32 clause 4): every supporting leg is necessary, and the document holds it
+         as `grounds: []`, distinct from a question never partitioned */
+      grounds: rowsOut.map((r) => ({ ground: r.ground,
+        asserted_by: r.asserted_by, at: r.at, ...(r.statement === null ? {} : { statement: r.statement }) })) });
+    /** @type {Finding[]} */
     const bf = [];
     checkInquiryBasis(candidate, bf, this.#publishedRegistry(target,
       legs.map((l) => l.target).filter((t) => typeof t === "string")),
@@ -3277,6 +3376,7 @@ export class Inquiry {
     /* MK-2: the testimony axis joins the line ONLY when it carries something —
        the freeze's rule (publishCase), so an ordinary question's log reads
        byte for byte as it always did. */
+    /** @param {StrengthPairAnswer} p @returns {string} */
     const w = (p) => `capture ${p.capture.state === "graded" ? p.capture.grade : p.capture.state}, `
                    + `connection ${p.connection.state === "graded" ? p.connection.grade : p.connection.state}`
                    + (p.testimony && p.testimony.state !== "unrated"
@@ -3292,8 +3392,11 @@ export class Inquiry {
 
     /* R65: the act and the pair after it are recorded in the promotion's own transaction (the Session Log, being part of
        the bytes promoted, cannot hold the pair after), so a refusal after the write leaves neither. */
-    let promoted = null, after = null;
-    const refused = this.record.transact(() => {
+    /** @type {PromoteAnswer | null} */
+    let promoted = null;
+    /** @type {StrengthPairAnswer | null} */
+    let after = null;
+    const refused = this.record.transact(/** @returns {ActRefusal | null} */ () => {
       promoted = this.#promote({
       bundleId: target, base: b.bundle_sha, snapKey: `${when.replace(/[-:]/g, "")}_${rand(4)}`,
       author: who,
@@ -3308,6 +3411,7 @@ export class Inquiry {
       });
       if (!promoted.ok) return { ...promoted, target };
       after = this.#strength(target);
+      /** @param {StrengthPairAnswer | null} v @returns {string | null} */
       const json = (v) => (v ? JSON.stringify(v) : null);
       this.sql.exec(`INSERT INTO inquiry_ground_changes (bundle_id, at, by, act, reason, groups, strength_before, strength_after)
                      VALUES (?,?,?,?,?,?,?,?)`, target, when, who, restructure ? "restructured" : "authored",
@@ -3316,6 +3420,9 @@ export class Inquiry {
       return null;
     });
     if (refused) return refused;
+    /* what the transaction's promotion and the pair after it answered (assigned inside it) */
+    const landed = /** @type {PromoteAnswer | null} */ (promoted);
+    const afterNow = /** @type {StrengthPairAnswer | null} */ (after);
 
     /* `weight: "single"` for conclude's reason, and here it is load-bearing
        rather than conventional: one question's structure is authored at a time,
@@ -3324,14 +3431,14 @@ export class Inquiry {
     return { ok: true, target, act: restructure ? "restructured" : "authored",
              grouped, grounds: rowsOut, legs: legs.length,
              reason: restructure ? why : null, asserted_by: who, at: when, weight: "single",
-             bundleSha: promoted.bundleSha,
+             bundleSha: landed && landed.ok ? landed.bundleSha : undefined,
              /* DEC-32 clause 6's noticing material, returned as well as
                 recorded. NOT a judgement: the act reports what the pair was and
                 what it is, and says nothing about why the member moved. */
              /* MK-2: every axis, from the one list — a third axis moved by a
                 restructure is the same noticing material as the other two. */
-             ...(before && after
-               ? { strength: { before, after } }
+             ...(before && afterNow
+               ? { strength: { before, after: afterNow } }
                : { strength_absent: word("inquiry.strength_absent") }),
              next: grouped
                ? word("inquiry.next.group_strength_weakest")
@@ -3348,6 +3455,11 @@ export class Inquiry {
    *  pair now; where no module answers strength, the pairs are null and `strength_absent` says so (R28). A question the
    *  viewer may not see, or that is no question, is answered as an absent one (R33). A divided or published question is
    *  read. Writes nothing; never throws. */
+  /**
+   * @typedef {{ ok: true, id: string, changes: LoggedChange[] | Array<Record<string, unknown>>, strength_now: StrengthPairAnswer | null,
+   *   strength_absent?: string } & DocPartition & ProjectsField} Partition
+   */
+  /** @param {{ id?: unknown, viewer?: unknown }} [args] @returns {Partition | ReadRefusal} */
   partitionOf({ id = null, viewer = null } = {}) {
     try {
       if (!id || typeof id !== "string" || this.membership.inSight(id, viewer) !== true)
@@ -3355,12 +3467,13 @@ export class Inquiry {
       const info = this.record.bundleInfo(id);
       if (!info) return { ok: false, reason: "NO_SUCH_BUNDLE", target: id };
       if (normalizeType(info.type) !== "inquiry") return { ok: false, reason: "NOT_AN_INQUIRY", target: id };
-      const md = this.record.readFile(id, "bundle.md");
-      const fm = md && typeof md.text === "string" ? parseFrontmatter(md.text).data : null;
+      const md = textOf(this.record.readFile(id, "bundle.md"));
+      const fm = typeof md === "string" ? parseFrontmatter(md).data : null;
       if (!fm || typeof fm !== "object") return { ok: false, reason: "NO_DOCUMENT", target: id };
+      /** @type {Array<{ at: string, by: string, act: string, reason: string | null, groups: string, strength_before: string | null, strength_after: string | null }>} */
       const rows = this.#rows(`SELECT * FROM inquiry_ground_changes WHERE bundle_id=? ORDER BY change_id`, id);
       const held = new Set(rows.map((r) => `${r.at}\u0000${r.by}`));
-      const changes = [...loggedChanges(md.text, (at, by) => held.has(`${at}\u0000${by}`)),
+      const changes = [...loggedChanges(md, (at, by) => held.has(`${at}\u0000${by}`)),
         ...rows.map((r) => ({ at: r.at, by: r.by, act: r.act, reason: r.reason ?? null, groups: safeJson(r.groups) ?? [],
           strength_before: safeJson(r.strength_before), strength_after: safeJson(r.strength_after),
           strength_after_recorded: true }))];
@@ -3373,8 +3486,10 @@ export class Inquiry {
   /* R43: the inquiry's recorded subject, the column R12 writes from the document into this module's table (R40), or
      null; never throws. The bytes stay the authority: the write path and the gate read the document's own
      `subject_entity` (`earnedForDoc`), because at promote time the column has not been written yet. */
+  /** @param {string} bundleId @returns {string | null} */
   subjectEntityOf(bundleId) {
     try {
+      /** @type {{ inquiry_subject_entity: string | null } | null} */
       const row = this.#one(`SELECT inquiry_subject_entity FROM ${BUNDLE_FACTS} WHERE bundle_id=?`, bundleId);
       return row && row.inquiry_subject_entity ? row.inquiry_subject_entity : null;
     } catch { return null; }
@@ -3382,9 +3497,14 @@ export class Inquiry {
 
 }
 
+/** @type {WeakMap<object, Inquiry>} */
 const instances = new WeakMap();
 
-/** The one inquiry instance for `host` (the Durable Object's `ctx`); `deps` are read on the first call only. */
+/** A row retrieval's answers hand a decoration (its R56, R78), the members read here. @typedef {{ object_type?: unknown, bundle_id?: unknown } | null | undefined} DecoratedRow */
+/** What retrieval hands a decoration beside the row (its R56, R78), the member read here. @typedef {{ viewer?: unknown } | null | undefined} DecorationContext */
+
+/** The one inquiry instance for `host` (the Durable Object's `ctx`); `deps` are read on the first call only.
+ *  @param {InquiryHost} host @param {InquiryDeps} [deps] @returns {Inquiry} */
 export function inquiryOf(host, deps) {
   let k = instances.get(host);
   if (!k) {
@@ -3393,38 +3513,39 @@ export function inquiryOf(host, deps) {
     const membership = d.membership || membershipOf(host, { record });
     const promotion = d.promotion || promotionOf(host, { record, membership });
     const content = d.content || contentOf(host, { record, membership });
-    k = new Inquiry({ ...d, host, storage: d.storage || host.storage, record, membership, promotion, content });
-    instances.set(host, k);
+    const made = new Inquiry({ ...d, host, storage: d.storage || host.storage, record, membership, promotion, content });
+    k = made;
+    instances.set(host, made);
     /* R12 (K1505 (2)): leg-earning, which creates and declares `inquiry_basis`, exists before any promotion projects */
-    void k.legEarning;
+    void made.legEarning;
     record.declareTable("inquiry", INQUIRY_DECLARATIONS.map((d) => ({ ...d })));
     /* K783 (record-core R69, R45): the audit's context for each bundle's checks, the earned registry over the legs its
        basis projects (R13), null for a bundle resting on nothing. */
     if (typeof record.registerAuditContext === "function")
       record.registerAuditContext("inquiry", (id) => {
-        const targets = [...k.sql.exec(`SELECT target_id FROM inquiry_basis WHERE bundle_id=?`, id)].map((r) => r.target_id);
-        return { earnedRegistry: targets.length ? k.legEarning.earned(k.subjectEntityOf(id), targets) : null };
+        const targets = [...made.sql.exec(`SELECT target_id FROM inquiry_basis WHERE bundle_id=?`, id)].map((r) => r.target_id);
+        return { earnedRegistry: targets.length ? made.legEarning.earned(made.subjectEntityOf(id), targets) : null };
       });
-    promotion.registerStep("inquiry", { check: (c) => k.check(c), project: (c) => k.project(c) });
-    if (typeof content.onStale === "function") content.onStale("inquiry", (notice) => k.staled(notice));
+    promotion.registerStep("inquiry", { check: (c) => made.check(c), project: (c) => made.project(c) });
+    if (typeof content.onStale === "function") content.onStale("inquiry", (notice) => made.staled(notice));
     /* R36 (N136): the `legs` field read from this module's table (retrieval R62); N405: the migrated arm of
        `surfaced_in` on retrieval's single-bundle answer (its R56). Retrieval is created at start before any module
        reaches this one; a stand-in that offers neither registration is left alone. */
-    const retrieval = k.retrieval;
+    const retrieval = made.retrieval;
     if (retrieval && typeof retrieval.registerField === "function")
       retrieval.registerField("inquiry", "legs", LEGS_RELATION);
     if (retrieval && typeof retrieval.registerProjectionDecoration === "function")
-      retrieval.registerProjectionDecoration("inquiry", (row, ctx) => {
+      retrieval.registerProjectionDecoration("inquiry", /** @param {DecoratedRow} row @param {DecorationContext} ctx */ (row, ctx) => {
         if (!row || normalizeType(row.object_type) !== "inquiry") return {};
-        const m = k.migratedSurfacing(row.bundle_id);
+        const m = made.migratedSurfacing(row.bundle_id);
         /* R60 (H38): the question's document, read by a viewer, answers the projects R14 shows her */
         return { ...(m ? { surfaced_in: m } : {}), ...k.projectsOf(row.bundle_id, ctx && ctx.viewer) };
       });
     /* R60 (T42; N830; retrieval R78): a question's row in a `search` page answers the projects R14 shows the viewer; a
        row that is no question gains nothing. Synchronous, one entry per hit, keys R6's hit does not hold. */
     if (retrieval && typeof retrieval.registerSearchDecoration === "function")
-      retrieval.registerSearchDecoration("inquiry", (hits, ctx) => hits.map((h) =>
-        (h && normalizeType(h.object_type) === "inquiry" ? k.projectsOf(h.bundle_id, ctx && ctx.viewer) : null)));
+      retrieval.registerSearchDecoration("inquiry", /** @param {DecoratedRow[]} hits @param {DecorationContext} ctx */ (hits, ctx) => hits.map((h) =>
+        (h && normalizeType(h.object_type) === "inquiry" ? made.projectsOf(h.bundle_id, ctx && ctx.viewer) : null)));
   }
   return k;
 }
@@ -3432,6 +3553,7 @@ export function inquiryOf(host, deps) {
 /** R52 (2) (K861, plane R10): the resolver `retrieval`'s `registerLegGrades` takes, `(legs) => grades`, over the one
  *  instance for `host` (reached when the resolver is called, not when it is built). `plane` registers it under this
  *  module's name, `inquiry`; this module registers it nowhere itself. */
+/** @param {InquiryHost} host @returns {(legs: unknown) => unknown[]} */
 export function inquiryLegGrades(host) {
   return (legs) => inquiryOf(host).legGrades(legs);
 }
@@ -3440,6 +3562,7 @@ export function inquiryLegGrades(host) {
  *  bias under this module's kind, `finding` (`registerWorkProducts("finding", inquiryFindings(host, bias))`, bias R33),
  *  as it registers R52's shares; the module registers nothing itself. Binds `bias` as the instance a finding's lens is
  *  read from (`bindBias`). The source reaches the one instance for `host` when it is asked. */
+/** @param {InquiryHost} host @param {BiasService | null} [bias] @returns {FindingWorkProducts} */
 export function inquiryFindings(host, bias = null) {
   if (bias) inquiryOf(host).bindBias(bias);
   const src = () => inquiryOf(host).workProducts();
@@ -3448,13 +3571,19 @@ export function inquiryFindings(host, bias = null) {
 }
 
 /** Which purge declaration names one of this module's tables (record-core R21: each owner declares its own). */
+/** @param {unknown} t a table's name, or its declaration @returns {boolean} */
 export function inquiryOwns(t) {
-  const name = typeof t === "string" ? t : t && t.name;
-  return INQUIRY_TABLES.includes(name);
+  const name = typeof t === "string" ? t : t && /** @type {{ name?: unknown }} a declaration, read for its name */ (t).name;
+  return among(INQUIRY_TABLES, name);
 }
 
 /* R86 (T51; K4168, K4202; op-declarations R80, op-grades R49): the ops this module serves that the screens send, declared by their
    owner beside the ops map: each row's class, weight and description are the op's existing rows', its fields are what the arm reads. */
+/**
+ * R86: one op this module serves that the screens send, as op-declarations reads it.
+ * @typedef {{ classes: string[], mutating: boolean, weight: string, description: string, fields: { accepts: string[], requires: string[] } }} DeclaredOp
+ */
+/** @type {Readonly<{ inquirydivide: DeclaredOp, inquiryground: DeclaredOp }>} */
 export const DECLARED_OPS = Object.freeze({
   inquirydivide: { classes: ["admin","member","probe"], mutating: true, weight: "reasoned", description: "act.inquirydivide.does",
     fields: { accepts: ["target","reason","children"], requires: ["target","reason","children"] } },
@@ -3465,9 +3594,25 @@ export const DECLARED_OPS = Object.freeze({
 /* The Durable Object routes this module answers (K3), as entries of plane's op map. `url` carries the control
    plane's stamps (`viewer`, `owner`, `author`); `body` the authored material. The stamps are spread AFTER the body, so a
    caller's `author` in the body is overwritten, never honoured, and a caller's `asserted_by`/`at` reach no act. */
+/**
+ * The ops this module answers, each answering what its act or read does.
+ * @typedef {Object} InquiryOpsTable
+ * @property {() => unknown} basis
+ * @property {() => unknown} restson
+ * @property {() => unknown} earnedbasis
+ * @property {() => Disposed | ActRefusal} dispose
+ * @property {() => Divided | ActRefusal} inquirydivide
+ * @property {() => Grounded | ActRefusal} inquiryground
+ * @property {() => Partition | ReadRefusal} inquirypartition
+ * @property {() => QuestionWaits} questionwaits
+ * @property {() => WaitLooked | WaitLookRefused} waitlook
+ */
+/** @param {Inquiry} k @param {URL} url the request, carrying the control plane's stamps @param {unknown} body the authored material @returns {InquiryOpsTable} */
 export function inquiryOps(k, url, body) {
+  /** @param {string} key */
   const q = (key) => url.searchParams.get(key);
-  const b = body && typeof body === "object" ? body : {};
+  /* the op's own request body, as JSON carries it (R2: this module's own door) */
+  const b = /** @type {Readonly<Record<string, FrontValue>>} */ (body && typeof body === "object" ? body : {});
   return {
     /* R16: in-process reads; the control plane routes neither (Suggestions). */
     basis: () => k.basisFor(q("id")),
