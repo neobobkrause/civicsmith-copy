@@ -208,8 +208,11 @@ test("R31: refusals - an ingest key rides a table row source alone; markIngest t
 
 test("R31: a fact with a key is otherwise the fact without one, field for field", () => {
   const a = tabled(), b = tabled();
-  const ra = a.one(`SELECT * FROM money_facts WHERE fact_id=?`, factIdOf(ingestFact(a, "ING-1", 1)));
-  const rb = b.one(`SELECT * FROM money_facts WHERE fact_id=?`, factIdOf(ingestFact(b, null, 1)));
+  const ida = factIdOf(ingestFact(a, "ING-1", 1)), idb = factIdOf(ingestFact(b, null, 1));
+  assert.ok(typeof ida === "string" && typeof idb === "string");
+  const ra = a.one(`SELECT * FROM money_facts WHERE fact_id=?`, ida);
+  const rb = b.one(`SELECT * FROM money_facts WHERE fact_id=?`, idb);
+  assert.ok(ra && rb);
   /** @param {Record<string, unknown>} row */
   const strip = ({
  fact_id: _f, at: _a, source_ingest: _i, from_entity: _1, to_entity: _2, from_fund: _3, to_fund: _4, sight_bundle: _5, ...rest }) => rest;

@@ -130,7 +130,7 @@ test("R25 compared: a budget figure is answered beside the paid figure sharing i
   assert.equal(r.budget_only, false);
   assert.equal(/"(sum|total|merged|net)"/.test(JSON.stringify(r)), false, "nothing summed or merged");
   assert.deepEqual([row(lone).compared, row(lone).budget_only], [[], true]);
-  assert.equal("compared" in row(paid), false, "an actual fact is not compared");
+  assert.equal(Object.keys(row(paid)).includes("compared"), false, "an actual fact is not compared");
   assert.equal(s.one(`SELECT count(*) AS n FROM money_facts`).n, before);
   // a withdrawn actual fact is never counted (R7)
   s.m.withdrawFact({ factId: paid, reason: "duplicate", by: ANN });

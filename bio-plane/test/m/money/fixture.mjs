@@ -14,7 +14,9 @@ import { eventsOf } from "../../../src/events/index.mjs";
 import { Lines } from "../../../src/lines/index.mjs";
 import { createRegistry } from "../../../src/connection-grammar/index.mjs";
 import { Money } from "../../../src/money/index.mjs";
-/** @import { SqlRow } from "../../../src/money/index.mjs" */
+/** @import { SqlRow, EntitiesServices } from "../../../src/money/index.mjs" */
+/** @import { EntitiesServices as LinesEntities } from "../../../src/lines/index.mjs" */
+/** @import { PromotionPort } from "../../../src/provenance/index.mjs" */
 
 /** A value a test binds to a statement's `?`: a boolean is bound as 1 or 0, undefined as null.
  *  @typedef {string | number | bigint | null | boolean | undefined} Bound */
@@ -88,7 +90,9 @@ export function world({ events = true, lines = true, calculations = true, now = 
   record.migrate();
   const membership = membershipOf(host, { record });
   membership.migrate();
-  const promotion = { registerStep: () => ({ ok: true }), registerFact: () => ({ ok: true }), onCommitted: () => ({ ok: true }) };
+  /* A stand-in: provenance only registers its step on it here, and these tests promote nothing through it. */
+  const promotion = /** @type {PromotionPort} a stand-in for promotion */ (/** @type {unknown} */ (
+    { registerStep: () => ({ ok: true }), registerFact: () => ({ ok: true }), onCommitted: () => ({ ok: true }) }));
   const prov = provenanceOf(host, { record, membership, promotion, now: () => "2026-09-27T00:00:00Z" });
   prov.migrate();
   record.setSetting("jurisdiction_profiles", ["test-port-ellery"], "test");
@@ -97,18 +101,21 @@ export function world({ events = true, lines = true, calculations = true, now = 
   content.migrate();
   const e = new Entities(st, { record, membership, provenance: prov });
   e.migrate();
+  /* entities is unconverted: its inferred kinds do not yet meet the services lines and money state for it. */
+  const eForLines = /** @type {LinesEntities} entities, unconverted */ (/** @type {unknown} */ (e));
+  const eForMoney = /** @type {EntitiesServices} entities, unconverted */ (/** @type {unknown} */ (e));
   let tick = 0;
   const evClock = () => new Date(Date.UTC(2026, 9, 1, 0, 0, tick++)).toISOString();
   const ev = eventsOf(host, { record, membership, provenance: prov, content, extraction: content.extraction, entities: e, now: evClock });
   ev.migrate();
-  const ln = new Lines(st, { record, provenance: prov, content, entities: e, events: ev, registry: createRegistry(), now: evClock });
+  const ln = new Lines(st, { record, provenance: prov, content, entities: eForLines, events: ev, registry: createRegistry(), now: evClock });
   ln.migrate();
   /* calculations' bindings, K1563 (6): bindingOf(key) → {adopted, table, roles, capture_sha} | null. */
   /** @type {Map<string, TestBinding>} */
   const bindings = new Map(/** @type {[string, TestBinding][]} */ ([]));
   const calc = calculations ? { bindingOf: /** @param {string} key */ (key) => bindings.get(key) ?? null } : null;
   let clock = 0;
-  const m = new Money(st, { record, membership, entities: e, provenance: prov, events: events ? ev : null, lines: lines ? ln : null, calculations: calc,
+  const m = new Money(st, { record, membership, entities: eForMoney, provenance: prov, events: events ? ev : null, lines: lines ? ln : null, calculations: calc,
     now: now || (() => new Date(Date.UTC(2026, 9, 6, 0, 0, clock++)).toISOString().replace(/\.\d{3}Z$/, "Z")) });
   m.migrate();
   const w = {

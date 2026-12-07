@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, sha, MACHINE, ANN } from "./fixture.mjs";
 import { makeRecord, makeMembership, promotionOver, registeredSteps } from "../promotion/fixtures.mjs";
+/** @import { StepContext } from "../../../src/promotion/index.mjs" */
 import { moneyOps, MONEY_KINDS, PHASES, STAGES, BASES, PRECISIONS, SET_PURPOSES, FUND_TYPES, BALANCE_FAMILIES,
   CONNECTION_WORD } from "../../../src/money/index.mjs";
 
@@ -61,17 +62,23 @@ test("R5 facts projected from a promoted bundle's reading ride promotion's step,
   assert.equal(s.m.joinPromotion(p), true);
   assert.equal(s.m.joinPromotion(p), false, "joined once");
   const [{ check, project }] = registeredSteps(p);
+  assert.ok(check && project);
+  /** A member of a step's answer, read as the step hands it (promotion states it unknown). @param {unknown} v @param {string} k */
+  const pick = (v, k) => (v !== null && typeof v === "object" && k in v ? /** @type {Record<string, unknown>} */ (v)[k] : undefined);
   const { by: _by, ...good } = s.fact();
   /** @param {unknown[]} facts */
-  const ctx = (facts) => ({ bundleId: "INFO-1", author: ANN, files: [{ path: "data/money.json", text: JSON.stringify({ facts }) }] });
+  const ctx = (facts) => /** @type {StepContext} money's step reads only the bundle, its author and its files */ (/** @type {unknown} */ (
+    { bundleId: "INFO-1", author: ANN, files: [{ path: "data/money.json", text: JSON.stringify({ facts }) }] }));
   const bad = check(ctx([good, { ...good, kind: "spending" }]));
-  assert.deepEqual([bad.ok, bad.reason, bad.fact_index], [false, "UNKNOWN_MONEY_KIND", 1]);
+  assert.deepEqual([pick(bad, "ok"), pick(bad, "reason"), pick(bad, "fact_index")], [false, "UNKNOWN_MONEY_KIND", 1]);
   assert.equal(check(ctx([good])), null);
   const out = project(ctx([good]));
-  assert.equal(out.money_facts.length, 1);
+  const written = pick(out, "money_facts");
+  assert.ok(Array.isArray(written));
+  assert.equal(written.length, 1);
   assert.equal(project(ctx([good])), null, "a re-promotion writes nothing again");
   assert.equal(s.one(`SELECT count(*) AS n FROM money_facts`)?.n, 1);
-  assert.equal(check({ files: [] }), null);
+  assert.equal(check(/** @type {StepContext} a context with no files */ (/** @type {unknown} */ ({ files: [] }))), null);
 });
 
 test("R22 Civicsmith's own words in money never say ledger, diverted, misused, unauthorised or conflict, rank payees, or name a place", () => {

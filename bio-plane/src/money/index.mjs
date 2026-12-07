@@ -376,7 +376,8 @@ export function moneyOf(ctx, opts = {}) {
     const membership = opts.membership ?? membershipOf(ctx, { record });
     m = new Money(storage, { ...opts, record, membership,
       entities: opts.entities ?? (() => /** @type {EntitiesServices} entities, unconverted */ (entitiesOf(ctx, { record, membership }))),
-      provenance: opts.provenance ?? (() => provenanceOf(ctx)),
+      /* provenance states a state as its host; a bare storage handed here reaches it as it always has (reported to ARCH). */
+      provenance: opts.provenance ?? (() => provenanceOf(/** @type {DoState} as provenance states its host */ (ctx))),
       events: opts.events ?? (() => /** @type {EventsServices} events, unconverted */ (eventsOf(ctx, { record, membership }))),
       lines: opts.lines ?? (() => linesOf(ctx, { record })) });
     instances.set(storage, m);
@@ -1000,15 +1001,19 @@ export class Money {
   /* ---- R23: the change notice ---- */
 
   /** R23: a later module registers once; listeners run in the modules' total order inside the writing transaction.
-   *  @param {string} module @param {(notice: Notice) => unknown} fn */
+   *  Any value is taken and checked: a malformed registration is refused through `membership.listenerRefusal`.
+   *  @param {unknown} module @param {unknown} fn */
   onFactChanged(module, fn) {
     const refused = listenerRefusal(this.#listeners, module, fn);
     if (refused) return refused;
-    this.#listeners.push({ module, fn, seq: this.#listeners.length });
+    /* `listenerRefusal` answers null only for a module's name and a function. */
+    const name = /** @type {string} checked by listenerRefusal */ (module);
+    const listener = /** @type {(notice: Notice) => unknown} checked by listenerRefusal */ (fn);
+    this.#listeners.push({ module: name, fn: listener, seq: this.#listeners.length });
     /** @param {string} m */
     const rank = (m) => { const i = MODULE_ORDER.indexOf(m); return i === -1 ? Infinity : i; };
     this.#listeners.sort((a, b) => (rank(a.module) - rank(b.module)) || (a.seq - b.seq));
-    return { ok: true, module };
+    return { ok: true, module: name };
   }
   /** @param {Notice[]} notices @returns {Refusal | null} */
   #tell(notices) {

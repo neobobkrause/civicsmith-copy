@@ -172,8 +172,10 @@ test("R15 authorityChain walks the authorises relations toward the fact's event,
   for (const h of chain.hops) {
     assert.ok(h.citation, "each hop carries its relation's attestation");
     assert.equal(typeof h.relation_id, "number");
-    assert.equal(h.grade.assertion, "D", "a member's testimony is graded D (events R7)");
-    assert.equal(h.grade.ends.length, 2);
+    const g = h.grade;
+    assert.ok(g !== null && typeof g === "object" && "assertion" in g && "ends" in g && Array.isArray(g.ends));
+    assert.equal(g.assertion, "D", "a member's testimony is graded D (events R7)");
+    assert.equal(g.ends.length, 2);
   }
   assert.equal(chain.authorising_held, true);
 });
