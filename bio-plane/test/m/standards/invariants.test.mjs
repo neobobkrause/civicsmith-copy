@@ -5,7 +5,7 @@ import { seeded, world, V, MACHINE, BYLAW, REASON } from "./fixture.mjs";
 import { STANDARDS_CHECKS, STANDARD_KINDS, STANDARDS_TABLES } from "../../../src/standards/index.mjs";
 import { get as profileOf } from "../../../../jurisdictions/index.mjs";
 /** @import { FixtureRow } from "./fixture.mjs" */
-/** @import { Standards } from "../../../src/standards/index.mjs" */
+/** @import { Standards, StandardDeclared } from "../../../src/standards/index.mjs" */
 
 const TABLES = ["standards", "standard_texts", "standard_proposals", "standard_adoptions", "standard_forces",
                 "standard_force_withdrawals", "standard_force_proposals", "standard_overrides", "standard_releases",
@@ -14,6 +14,8 @@ const TABLES = ["standards", "standard_texts", "standard_proposals", "standard_a
 
 /** The instance the world built: `seeded()` always builds it. @param {{s: Standards | null}} w @returns {Standards} */
 const built = (w) => w.s ?? assert.fail("seeded() builds the instance");
+/** The standard recorded; a refusal fails the test, as reading the standard's fields would. @param {StandardDeclared} r */
+const rec = (r) => (r.ok ? r : assert.fail(`standardDeclare answers: ${JSON.stringify(r).slice(0, 300)}`));
 /** A standard as carol reads it, where it is answered: a refusal fails the test here. @param {Standards} s @param {string} id */
 const readAsCarol = (s, id) => {
   const r = s.standardRead({ id, viewer: V("carol") });
@@ -29,7 +31,7 @@ test("R11 nothing a machine writes is a standard: R1 and R10 by a member are its
   assert.equal(p.ok, true, "a machine proposes");
   assert.equal(built(w).standardAdopt({ proposal: p.proposal.id, reason: REASON, author: MACHINE }).reason, "MACHINE_CANNOT_DECLARE_STANDARD");
   assert.equal(w.count("standards"), 0);
-  const r = w.declare();
+  const r = rec(w.declare());
   const file = w.record.readFile(r.id, "bundle.md");
   if (!file || !("text" in file)) return assert.fail("the standard's document is held, inline");
   const doc = file.text;
@@ -59,19 +61,22 @@ test("R11 nothing a machine writes is a standard: R1 and R10 by a member are its
 test("R12 no service accepts or answers a judgment of a standard's merit: a field outside each act's own is refused STANDARD_FIELD_UNKNOWN by name, the seven kinds are the whole vocabulary, and no answer carries a judgment", () => {
   const w = seeded();
   const text = w.passage().contentId;
+  /** @type {{readonly [field: string]: unknown}} */
   const good = { cite: BYLAW, kind: "ordinance", issuer: "S", reason: REASON, text, author: V("bob") };
-  for (const extra of [{ merit: "strong" }, { desirable: true }, { rating: 3 }, { weight: 1 }]) {
+  /** @type {{readonly [field: string]: unknown}[]} */
+  const extras = [{ merit: "strong" }, { desirable: true }, { rating: 3 }, { weight: 1 }];
+  for (const extra of extras) {
     const r = built(w).standardDeclare({ ...good, ...extra });
     assert.equal(r.reason, "STANDARD_FIELD_UNKNOWN", Object.keys(extra)[0]);
-    assert.deepEqual(r.rejected, Object.keys(extra));
-    assert.equal(r.check, STANDARDS_CHECKS.STANDARD_FIELD_UNKNOWN.check);
+    assert.deepEqual("rejected" in r ? r.rejected : undefined, Object.keys(extra));
+    assert.equal("check" in r ? r.check : undefined, STANDARDS_CHECKS.STANDARD_FIELD_UNKNOWN.check);
   }
   const proposed = built(w).standardPropose({ cite: BYLAW, why: "w", proposer: V("carol") });
   if (!proposed.ok) return assert.fail(`standardPropose answers: ${JSON.stringify(proposed).slice(0, 300)}`);
   const p = proposed.proposal;
   assert.equal(built(w).standardAdopt({ proposal: p.id, author: V("bob"), reason: REASON, merit: "high" }).reason, "STANDARD_FIELD_UNKNOWN");
   assert.deepEqual(STANDARD_KINDS, ["statute", "regulation", "ordinance", "court", "policy", "commitment", "standard"]);
-  const r = built(w).standardDeclare(good);
+  const r = rec(built(w).standardDeclare(good));
   const keys = new Set(["ok", "id", "cite", "kind", "issuer", "reason", "text", "period", "source", "declared_by", "declared_at",
                         "supersedes", "superseded_by", "proposal", "bundleSha", "texts", "says", "instrument", "portion",
                         "requires", "copy", "current_through", "period_basis", "requires_quoted", "family", "owner", "held",
@@ -91,17 +96,17 @@ test("R12 no service accepts or answers a judgment of a standard's merit: a fiel
 
 test("R13 a fact the profile does not supply is undetermined, never a default; no place is named in this module's behaviour or outward text; the tests run against the test profile", () => {
   const w = seeded({ profiles: null });
-  const r = w.declare({ cite: "Any Code § 1" });
+  const r = rec(w.declare({ cite: "Any Code § 1" }));
   assert.deepEqual([r.source.state, typeof r.source.why], ["undetermined", "string"]);
   assert.equal(r.source.level, undefined, "no level is invented");
   const t = seeded();
-  const m = t.declare();
+  const m = rec(t.declare());
   assert.equal(m.source.profile, "test-port-ellery", "the facts come from the test profile's data");
   /* no place in the module's outward text: its translations, its sentences and every why it composes */
   const oakland = profileOf("oakland-alameda");
   if (!oakland) return assert.fail("the oakland-alameda profile is held");
   const places = oakland.covers.flatMap((c) => c.split(/[ ,]+/)).filter((x) => x.length > 3);
-  const u = t.declare({ cite: "Unmatched § 9" });
+  const u = rec(t.declare({ cite: "Unmatched § 9" }));
   const noteOfM = readAsCarol(built(t), m.id).says.note;
   const inForce = built(t).inForce(m.id, "2021-01-01");
   if (!inForce.ok) return assert.fail(`inForce answers: ${JSON.stringify(inForce).slice(0, 300)}`);
@@ -150,7 +155,7 @@ test("R14 declarations, supersessions, proposals and adoptions are append-only, 
 
 test("R15 a standard is a record object of its own type: promoted through promotion outside any project, with history, audit and export like an inquiry; a correction is a new standard that supersedes it", async () => {
   const w = seeded();
-  const r = w.declare();
+  const r = rec(w.declare());
   assert.match(r.id, /^STD-2026-\d{4}-ordinance$/);
   assert.deepEqual(w.record.bundleInfo(r.id), { id: r.id, type: "standard", title: BYLAW, project: null },
                    "a bundle of type standard, outside any project (K171 (12))");
@@ -175,7 +180,7 @@ test("R15 a standard is a record object of its own type: promoted through promot
   /* seen as every member sees a bundle outside a project */
   assert.equal(w.membership.inSight(r.id, V("carol")), true);
   /* a correction is a new standard naming it */
-  const fix = w.declare({ supersedes: r.id });
+  const fix = rec(w.declare({ supersedes: r.id }));
   assert.equal(w.fm(fix.id)?.supersedes, r.id);
   assert.equal(w.record.head(r.id)?.rowVersion, 1, "the first is never revised");
 });

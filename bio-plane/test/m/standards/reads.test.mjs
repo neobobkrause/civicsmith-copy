@@ -9,12 +9,15 @@ import { STANDARDS_TABLES, CONNECTION_KINDS, CONNECTION_OWNER, IN_FORCE_METHOD, 
 import { ownerConformance, createRegistry, derivedId, kindOf as defaultKindOf, neighbours as defaultNeighbours }
   from "../../../src/connection-grammar/index.mjs";
 import { MODULE_ORDER } from "../../../src/membership/index.mjs";
+/** @import { StandardDeclared } from "../../../src/standards/index.mjs" */
 
 /** An event id of the test's own, from a word. @param {string} s */
 const EV = (s) => `EVT-2026-${s.padEnd(16, "0").slice(0, 16)}`;
 const KEY = "/eli/xx-port-ellery/selectboard/12";
 /** An answer's reason, where it states one. @param {object} r @returns {unknown} */
 const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
+/** A declared standard's id; a refusal fails the test, as reading by no id would. @param {StandardDeclared} r @returns {string} */
+const idOf = (r) => (r.ok ? r.id : assert.fail(`standardDeclare answers: ${JSON.stringify(r).slice(0, 300)}`));
 /** A reference a reading carries, as the fixture's `ref` takes it. @typedef {{ref: string, ref_kind?: string | null, ref_key?: string | null, label?: string | null}} Ref */
 /** A document item of standardsFor. @typedef {{readonly capture_sha: unknown, readonly references: readonly {readonly how: unknown}[]}} CitingItem */
 /** A standard item of standardsFor. @typedef {{readonly standard: unknown, readonly references: readonly {readonly how: unknown}[]}} CitedItem */
@@ -23,8 +26,8 @@ const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
 
 test("R21 standardsFor: for a held standard (or an instrument key) every document whose reading cites it, by its recognised key (a code section, or a cite read through R3's patterns) or its cite, each saying how; for a document, the held standards its readings cite; a document the viewer may not see is neither answered nor counted; limit clamped 1–500 (default 100), truncated by reading one past", () => {
   const w = seeded();
-  const std = w.declare({ cite: "PEBL § 12" }).id;
-  const other = w.declare({ cite: "Some Code § 4" }).id;
+  const std = idOf(w.declare({ cite: "PEBL § 12" }));
+  const other = idOf(w.declare({ cite: "Some Code § 4" }));
   /** @param {string} name @param {Ref[]} refs @param {string | null} [project] */
   const doc = (name, refs, project = null) => {
     const p = w.passage(name);
@@ -38,11 +41,18 @@ test("R21 standardsFor: for a held standard (or an instrument key) every documen
   doc("near", [{ ref: "code_section:pebl:120", ref_kind: "code_section", ref_key: "pebl:120", label: "P.E. Bylaws 120" }]);
   const P = w.project("Private", "alice");
   const hidden = doc("hidden", [{ ref: "code_section:pebl:12", ref_kind: "code_section", ref_key: "pebl:12", label: "P.E. Bylaws 12" }], P);
-  /** standardsFor's answer; a refusal fails the test, as reading its items would.
-   *  @param {{target?: unknown, limit?: unknown, viewer?: unknown}} args */
+  /** standardsFor's answer for a standard or an instrument key; a refusal or another answer fails the test, as reading its
+   *  fields would. @param {{target?: unknown, limit?: unknown, viewer?: unknown}} args */
   const citing = (args) => {
     const r = w.s.standardsFor(args);
-    if (!r.ok) assert.fail(JSON.stringify(r).slice(0, 300));
+    if (!r.ok || !("of" in r) || r.of === "document") return assert.fail(JSON.stringify(r).slice(0, 300));
+    return r;
+  };
+  /** standardsFor's answer for a document; a refusal or another answer fails the test, as reading its fields would.
+   *  @param {{target?: unknown, limit?: unknown, viewer?: unknown}} args */
+  const cited = (args) => {
+    const r = w.s.standardsFor(args);
+    if (!r.ok || !("of" in r) || r.of !== "document") return assert.fail(JSON.stringify(r).slice(0, 300));
     return r;
   };
   const before = w.snapshot();
@@ -57,11 +67,11 @@ test("R21 standardsFor: for a held standard (or an instrument key) every documen
   assert.deepEqual(citing({ target: other, viewer: V("carol") }).items.map(/** @param {CitingItem} i */ (i) => [i.capture_sha, i.references[0]?.how]),
                    [[byFold.capSha, "cite"]], "no key: by its cite, folded");
   /* a document: the standards its readings cite */
-  const d = citing({ target: byCode.capSha, viewer: V("carol") });
+  const d = cited({ target: byCode.capSha, viewer: V("carol") });
   assert.deepEqual([d.of, d.items.map(/** @param {CitedItem} i */ (i) => [i.standard, i.references[0]?.how])], ["document", [[std, "code_section"]]]);
-  assert.deepEqual(citing({ target: byCite.bundleId, viewer: V("carol") }).items.map(/** @param {CitedItem} i */ (i) => i.standard), [std], "by bundle");
-  assert.deepEqual(citing({ target: hidden.capSha, viewer: V("carol") }).items, [], "a hidden document answers nothing");
-  assert.match(citing({ target: hidden.capSha, viewer: V("carol") }).says ?? "", /no document you may see/);
+  assert.deepEqual(cited({ target: byCite.bundleId, viewer: V("carol") }).items.map(/** @param {CitedItem} i */ (i) => i.standard), [std], "by bundle");
+  assert.deepEqual(cited({ target: hidden.capSha, viewer: V("carol") }).items, [], "a hidden document answers nothing");
+  assert.match(cited({ target: hidden.capSha, viewer: V("carol") }).says ?? "", /no document you may see/);
   /* the limit */
   for (let i = 0; i < 3; i++) doc(`more${i}`, [{ ref: "code_section:pebl:12", ref_kind: "code_section", ref_key: "pebl:12" }]);
   const one = citing({ target: std, viewer: V("carol"), limit: 1 });
@@ -87,7 +97,7 @@ test("R48 resolveCourtCitation, delegated to law-relations (its R4), answers ver
   let serviceOn;
   const w = seeded({ citationLookup: lookup, keyedStore: () => ({ on: serviceOn }) });
   const opinion = w.passage("opinion", { text: "The court so held. Reported at 5 Cal. 4th 100." });
-  const std = w.declare({ cite: "Doe v. Roe", kind: "court", issuer: "Supreme Court", text: [opinion.contentId] }).id;
+  const std = idOf(w.declare({ cite: "Doe v. Roe", kind: "court", issuer: "Supreme Court", text: [opinion.contentId] }));
   const P = w.project("Private", "alice");
   const sealed = w.passage("sealed", { text: "See 410 U.S. 113." });
   w.st.sql.exec(`UPDATE content SET bundle_id=? WHERE content_id=?`, P, sealed.contentId);
@@ -130,12 +140,12 @@ function ownerWorld() {
   const P = w.project("Private", "alice");
   const t = () => w.passage().contentId;
   const st = [t(), t(), t(), t(), t()];
-  const node = w.declare({ cite: "PEBL § 12", text: [st[0]], period: { from: "2010-01-01", to: "2030-12-31" } }).id;
-  const inside = w.declare({ cite: "PEBL § 13", text: [st[1]], period: { from: "2010-01-01", to: "2030-12-31" } }).id;
-  const open = w.declare({ cite: "PEBL § 14", text: [st[2]], period: { from: "2010-01-01", to: null } }).id;
-  const later = w.declare({ cite: "PEBL § 15", text: [st[3]], period: { from: "2023-01-01", to: "2030-12-31" } }).id;
+  const node = idOf(w.declare({ cite: "PEBL § 12", text: [st[0]], period: { from: "2010-01-01", to: "2030-12-31" } }));
+  const inside = idOf(w.declare({ cite: "PEBL § 13", text: [st[1]], period: { from: "2010-01-01", to: "2030-12-31" } }));
+  const open = idOf(w.declare({ cite: "PEBL § 14", text: [st[2]], period: { from: "2010-01-01", to: null } }));
+  const later = idOf(w.declare({ cite: "PEBL § 15", text: [st[3]], period: { from: "2023-01-01", to: "2030-12-31" } }));
   const ct = t();
-  const court = w.declare({ cite: "1 Marlow 1", kind: "court", text: [ct], period: { from: "2015-01-01", to: "2030-12-31" } }).id;
+  const court = idOf(w.declare({ cite: "1 Marlow 1", kind: "court", text: [ct], period: { from: "2015-01-01", to: "2030-12-31" } }));
   /** @param {string} type @param {unknown} from @param {unknown} to @param {unknown} citation @param {string} [effective] @param {string} [by] */
   const rel = (type, from, to, citation, effective, by = "bob") => {
     const r = w.s.lawRelate({ type, from, to, citation, effective, reason: REASON, author: V(by), viewer: V(by) });
@@ -152,7 +162,7 @@ function ownerWorld() {
   const hidden = w.passage();
   w.st.sql.exec(`UPDATE content SET bundle_id=? WHERE content_id=?`, P, hidden.contentId);
   w.st.sql.exec(`UPDATE bundles SET project=? WHERE bundle_id=?`, P, hidden.bundleId);
-  const fencedFrom = w.declare({ cite: "PEBL § 16", text: [hidden.contentId], period: { from: "2010-01-01", to: "2030-12-31" }, author: V("alice"), viewer: V("alice") }).id;
+  const fencedFrom = idOf(w.declare({ cite: "PEBL § 16", text: [hidden.contentId], period: { from: "2010-01-01", to: "2030-12-31" }, author: V("alice"), viewer: V("alice") }));
   const fencedId = rel("defines", fencedFrom, node, hidden.contentId, undefined, "alice");
   const withdrawn = rel("excepts", inside, node, st[1]);
   w.s.lawWithdraw({ relation: withdrawn, reason: "recorded twice", author: V("bob") });
@@ -231,7 +241,7 @@ test("R48 neighbours, delegated to law-relations (its R7): for an event node, it
     assert.equal(reg.checkConnection(i).ok, true, JSON.stringify(reg.checkConnection(i)));
   }
   /* a standard not in force on the event's date is not answered */
-  const gone = w.declare({ cite: "PEBL § 90", period: { from: "2010-01-01", to: "2011-01-01" } }).id;
+  const gone = idOf(w.declare({ cite: "PEBL § 90", period: { from: "2010-01-01", to: "2011-01-01" } }));
   assert.ok(!itemsNear({ node: meeting, at, viewer: V("carol") }).some(/** @param {{readonly to: unknown}} i */ (i) => i.to === gone));
   assert.ok(!ids.has(gone));
   /* undetermined in force: returned, marked */
@@ -272,11 +282,12 @@ test("R29 the move to layer 5 changes no answer: with a promotion step, a projec
   /* standards' own check runs in its place: a raw promotion of a standard is refused by it, so the checks of the
      modules after it in the order never run, and those before it do */
   ran.splice(0);
-  const file = w.record.readFile(r.id, "bundle.md");
+  const id = idOf(r);
+  const file = w.record.readFile(id, "bundle.md");
   assert.ok(file && "text" in file);
   const doc = file.text;
   const raw = w.promotion.promote({ bundleId: "STD-2026-0099-ordinance", base: null, snapKey: "raw", author: V("bob"),
-                                    files: [{ path: "bundle.md", text: doc.replaceAll(r.id, "STD-2026-0099-ordinance") }], meta: {} });
+                                    files: [{ path: "bundle.md", text: doc.replaceAll(id, "STD-2026-0099-ordinance") }], meta: {} });
   assert.equal(raw.reason, "STANDARD_WRITTEN_ELSEWHERE");
   const at = MODULE_ORDER.indexOf("standards");
   assert.deepEqual(order("check"), expected.filter((m) => MODULE_ORDER.indexOf(m) < at));
@@ -296,8 +307,8 @@ test("R14 R16 R48 every table is declared explicitly through record-core.declare
     assert.deepEqual({ purge: d.purge, expunge: d.expunge, export: d.export, sight: d.sight, derive: d.derive, version_chain: d.version_chain }, { purge: "clear", expunge: "none", export: "admin-only", sight: "group", derive: "stored", version_chain: true }, d.name);
   /* append-only: a relation, its withdrawal and a treatment leave every earlier row as it was */
   const t1 = w.passage().contentId, t2 = w.passage().contentId;
-  const a = s.standardDeclare({ cite: "PEBL § 1", kind: "ordinance", issuer: "S", reason: REASON, text: [t1], author: V("bob"), viewer: V("bob") }).id;
-  const b = s.standardDeclare({ cite: "PEBL § 2", kind: "ordinance", issuer: "S", reason: REASON, text: [t2], author: V("bob"), viewer: V("bob") }).id;
+  const a = idOf(s.standardDeclare({ cite: "PEBL § 1", kind: "ordinance", issuer: "S", reason: REASON, text: [t1], author: V("bob"), viewer: V("bob") }));
+  const b = idOf(s.standardDeclare({ cite: "PEBL § 2", kind: "ordinance", issuer: "S", reason: REASON, text: [t2], author: V("bob"), viewer: V("bob") }));
   const snap = () => Object.fromEntries(["law_relations", "law_withdrawals"].map((t) => [t, w.rows(`SELECT * FROM ${t}`)]));
   const r = s.lawRelate({ type: "amends", from: b, to: a, citation: t2, effective: "2020-01-01", reason: REASON, author: V("bob"), viewer: V("bob") });
   const one = snap();
@@ -315,7 +326,7 @@ test("R14 R16 R48 every table is declared explicitly through record-core.declare
 test("R20 R21 R48 the ops map holds (the law ops kept, each delegated) the new acts and reads, reading stamps from the URL and acts' fields from the body", async () => {
   const w = seeded();
   const t = w.passage().contentId, u = w.passage().contentId;
-  const a = w.declare({ text: [t] }).id, b = w.declare({ cite: "PEBL § 30", text: [u] }).id;
+  const a = idOf(w.declare({ text: [t] })), b = idOf(w.declare({ cite: "PEBL § 30", text: [u] }));
   /** @param {string} q */
   const url = (q) => new URL(`https://plane.test/?viewer=${encodeURIComponent(V("bob"))}&${q}`);
   /** @param {string} q @param {object} [body] */
