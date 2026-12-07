@@ -13,7 +13,7 @@ test("R1, R98: a period with no zone is read in the team's stated zone when no p
   const w = seeded();
   w.record.setSetting(PROFILES, [], "test");
   const none = w.m.recordFact(w.fact({ period: PERIOD }));
-  assert.deepEqual([none.ok, none.code], [false, "MONEY_BAD_PERIOD"], "control: no profile, no team zone");
+  assert.deepEqual([none.ok, "code" in none ? none.code : undefined], [false, "MONEY_BAD_PERIOD"], "control: no profile, no team zone");
   const said = localFactsOf(w.host).factConfirm({ path: TEAM_ZONE_PATH, act: "correct", value: "America/Halifax",
     how: "the team's administrator chose it", source: "stated by the team's administrator", by: "member:ann", viewer: "member:ann" });
   assert.equal(said.ok, true);
