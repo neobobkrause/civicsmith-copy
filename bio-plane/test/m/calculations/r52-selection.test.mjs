@@ -2,10 +2,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, V, R, saved } from "./fixture.mjs";
+/** @import { Calculations, ReadAnswer } from "../../../src/calculations/index.mjs" */
 
+/** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
+/** What `read` answers of a calculation found. @param {ReadAnswer} r */
+const found = (r) => { if (!r.ok || !r.found) assert.fail("the calculation is read"); return r; };
+/** A list's member at `i`, there. @template T @param {readonly T[]} list @param {number} i @returns {T} */
+const at = (list, i) => { const v = list.at(i); assert.ok(v !== undefined); return v; };
 const PERIOD = { from: "2025-04-01", to: "2027-03-31" };
 const COUNT = R([{ op: "count", from: "held", as: "n" }], "n", [{ name: "held", kind: "table" }]);
+/** @param {{ c: Calculations }} w @param {string} set @param {string} [by] */
 const ask = (w, set, by = V("bob")) => w.c.create({ question: "How many are held?", period: PERIOD, kind: "count", inputs: [{ name: "held", set }], recipe: COUNT, by });
 
 async function held() {
@@ -25,9 +32,10 @@ test("R52 a held selection is a set input: create with {name: 'held', set: <hand
   const frozen = await w.c.freezeSet({ query: saved("wombat"), by: V("bob") });
   assert.deepEqual(frozen.ids, [...docs].sort(), "the same two ids");
   assert.equal(frozen.already, true, "create froze the selection's ids as a record set with the query's sha");
-  const r = await w.c.read({ calcId: c.calc_id, viewer: V("bob") });
-  assert.equal(r.calculation.inputs[0].sha, frozen.set, "read names the frozen set's sha");
-  assert.equal(r.calculation.inputs[0].set, frozen.set, "the stored input names the frozen set, not a handle that expires");
+  if (!frozen.ok) assert.fail(frozen.detail);
+  const r = found(await w.c.read({ calcId: c.calc_id, viewer: V("bob") }));
+  assert.equal(at(r.calculation.inputs, 0).sha, frozen.set, "read names the frozen set's sha");
+  assert.equal(at(r.calculation.inputs, 0).set, frozen.set, "the stored input names the frozen set, not a handle that expires");
   /* reproducible from the frozen set: the selection released, the calculation still recomputes */
   assert.equal((await w.retrieval.selectionRelease({ handle, owner: V("bob") })).ok, true);
   assert.equal((await w.c.recompute({ calcId: c.calc_id })).agrees, true);
@@ -47,12 +55,14 @@ test("R52 a handle that does not resolve is refused as retrieval R19 answers it,
   const { w, handle } = await held();
   const notYours = await ask(w, handle, V("carol"));
   assert.equal(code(notYours), "SELECTION_NOT_YOURS");
+  if (notYours.ok) assert.fail("refused");
   assert.equal(notYours.input, "held");
   assert.match(notYours.detail, /held/);
   assert.equal(code(await ask(w, "sel-unknown-handle")), "NO_SUCH_SELECTION");
   assert.equal((await w.retrieval.selectionRelease({ handle, owner: V("bob") })).ok, true);
   const released = await ask(w, handle);
   assert.equal(code(released), "NO_SUCH_SELECTION");
+  if (released.ok) assert.fail("refused");
   assert.equal(released.input, "held");
   assert.equal((await w.c.freezeSet({ query: saved("wombat"), by: V("bob") })).already, undefined, "nothing was frozen by a refused create");
   /* control: a set sha that is not held is still NO_SUCH_INPUT */
