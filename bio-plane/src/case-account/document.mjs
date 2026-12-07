@@ -6,12 +6,22 @@
 
 import { word, localize } from "../setup-words/index.mjs";
 
+/** R7: one review comment the publisher chose to carry: its reviewer, its words and when, each null when not known.
+ *  @typedef {{reviewer: string | null, text: string | null, at: string | null}} CarriedComment */
+/** R7: the comments a case document carries, and how many were left out (null: undetermined).
+ *  @typedef {{readonly comments?: readonly CarriedComment[] | null, readonly left_out?: number | null}} ReviewCommentsBody */
+/* `Array.isArray`, as a check that narrows a read-only list to its own items. */
+/** @param {unknown} x @returns {x is ReadonlyArray<unknown>} */
+const isList = (x) => Array.isArray(x);
+
 /** R7 (D61): the review comments the publisher chose to carry, in words a reader reads: each with its reviewer and when,
  *  and how many were left out, or that the count is undetermined. No section when the reader was never asked and no
- *  comment is carried (`given` null). An objection is here only when the publisher chose it. */
+ *  comment is carried (`given` null). An objection is here only when the publisher chose it.
+ *  @param {ReviewCommentsBody | null | undefined} given
+ *  @returns {string[]} */
 export function reviewCommentBodyLines(given) {
   if (!given) return [];
-  const comments = Array.isArray(given.comments) ? given.comments : [];
+  const comments = isList(given.comments) ? given.comments : [];
   const left = given.left_out;
   return ["## What Reviewers Said", "",
     ...(comments.length
