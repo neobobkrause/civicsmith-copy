@@ -196,7 +196,7 @@ test("R28 a whole edition removed is withheld on every route that serves its byt
   for (const f of files) assert.equal((await routeBytes(s, f.sha256)).status, 200, `${f.path} is served before the order`);
   /* bytes of each file, to look for in every withheld answer */
   /** @type {Map<unknown, Uint8Array>} */
-  const held = new Map();
+  const held = new Map([]);
   for (const f of files) held.set(f.sha256, (await routeBytes(s, f.sha256)).body);
   s.w.stamps.stamp({ case: CASE, editions: [1], entry: ENTRY, effect: "remove" });
   for (const f of files) {

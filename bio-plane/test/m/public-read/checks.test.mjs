@@ -14,15 +14,43 @@ import { bindPublishedPlane, publishedRoutes } from "../../../src/publication/wo
 import { publicReadDoorOp } from "../../../src/public-read/door.mjs";
 import { CONTAINER_MAX_BYTES } from "../../../src/container.mjs";
 
+/** @import { CheckRow } from "../../../src/public-read/checks.mjs" */
+/** @import { Bucket, Query } from "./fixture.mjs" */
+
+/** A refusal this module answers, decoded from its own bytes (R2), as `seen` reads it.
+ *  @typedef {{ok: unknown, reason: string, code: unknown, check: unknown, translation: unknown}} RefusalRead */
+/** The Worker's publishedcase, decoded, its first finding's body read. @typedef {{findings: {body: {state: unknown}}[]}} WorkerCaseRead */
+
 const { rowOf } = CHECKS;
+/* the three families, each by its written-out name */
+/** @type {[string, {[code: string]: CheckRow}][]} */
+const FAMILIES = [["CASE_RESOLUTION_CHECKS", CHECKS.CASE_RESOLUTION_CHECKS], ["PUBLISHED_STORE_CHECKS", CHECKS.PUBLISHED_STORE_CHECKS],
+                  ["PUBLISHED_READ_CHECKS", CHECKS.PUBLISHED_READ_CHECKS]];
+const FAMILY = new Map(FAMILIES);
+/** A family's rows; as reading the rows of nothing, a TypeError where the module holds no such family. @param {string} fam */
+const familyOf = (fam) => {
+  const rows = FAMILY.get(fam);
+  if (!rows) throw new TypeError(`no family ${fam}`);
+  return rows;
+};
+/** The first of a list, as reading a member of it reads it: a TypeError where the list is empty.
+ *  @template T @param {T[]} list @param {string} what @returns {T} */
+const firstOf = (list, what) => {
+  const first = list[0];
+  if (first === undefined) throw new TypeError(`${what} lists nothing`);
+  return first;
+};
+/** @param {object} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 bindPublishedPlane({
   json, STORE_SILENT_REASON: "STORE_DID_NOT_ANSWER", STORE_SILENT_DETAIL: "silent", PUBLISHED_STORE: "bio",
-  doAnswer: async (res) => { let out = null; try { out = await (await res).json(); } catch { out = null; }
-                             return out && out.ok === true ? { answered: true, result: out.result } : { answered: false }; },
+  doAnswer: async (res) => { /** @type {unknown} */ let out = null; try { out = await (await res).json(); } catch { out = null; }
+                             return out && typeof out === "object" && "ok" in out && out.ok === true
+                               ? { answered: true, result: "result" in out ? out.result : undefined } : { answered: false }; },
   storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502),
   requiredArgument: (op, argument, shape, error) => ({ ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error }),
 });
+/** @param w the world (publication's fixture world, unstated) @param {{PUBLISHED?: Bucket}} env @param {string} op @param {Query} q */
 const call = async (w, env, op, q) => {
   const url = new URL(`https://plane/?op=${op}`);
   for (const [k, v] of Object.entries(q)) url.searchParams.set(k, String(v));
@@ -52,6 +80,7 @@ const MOVED = {
     /* C-98.11 (R28; J1 (6)): a row minted here in T33, its stamp by a release T34's (K1504). */
     WITHHELD_BY_COURT_ORDER: ["C-98.11", "src/publication/worker.mjs withheldByCourtOrder > is-withheld-by-court-order"] },
 };
+/** @param {string} s */
 const digest = (s) => createHash("sha256").update(s).digest("hex").slice(0, 16);
 
 const F = "INQ-2026-0001";
@@ -71,31 +100,36 @@ async function published() {
   return { w, env, pin, proj };
 }
 /* A further case edition whose recorded manifest is `bytes`, in the bucket under its hash. */
+/** @param w the world (publication's fixture world, unstated) @param {{PUBLISHED: Bucket}} env @param {Uint8Array} bytes */
 function manifestAt(w, env, bytes) {
   const n = w.count("published_cases") + 1;
   w.st.sql.exec(`INSERT INTO published_cases (case_id, edition, opened) VALUES ('CASE-2026-0001', ?, '2026-09-28T00:00:00Z')`, n);
   const s = sha(Buffer.from(bytes));
+  /** @type {unknown} */
   let manifest; try { manifest = JSON.parse(new TextDecoder().decode(bytes)); } catch { manifest = { unreadable: true }; }
   assert.equal(w.p.recordCaseManifest({ caseId: "CASE-2026-0001", edition: n, manifest, manifestSha: s }).ok, true);
   env.PUBLISHED.m.set(`bio/published/${s}`, bytes);
   return s;
 }
+/** @param {unknown} o */
 const enc = (o) => new TextEncoder().encode(typeof o === "string" ? o : JSON.stringify(o));
 
 test("R17 R28 the module holds C-44.2, C-68.5 and C-98.1–C-98.11 in its own table, under their family names, each number, where and translation as moved; rowOf answers them and throws for any other code", () => {
   const families = Object.keys(CHECKS).filter((k) => /_CHECKS$/.test(k)).sort();
   assert.deepEqual(families, Object.keys(MOVED).sort(), "exactly the three families");
   for (const [fam, rows] of Object.entries(MOVED)) {
-    assert.deepEqual(Object.keys(CHECKS[fam]).sort(), Object.keys(rows).sort(), fam);
+    assert.deepEqual(Object.keys(familyOf(fam)).sort(), Object.keys(rows).sort(), fam);
     for (const [code, [check, where, t]] of Object.entries(rows)) {
-      const row = CHECKS[fam][code];
+      const row = familyOf(fam)[code];
+      /* as `Object.keys` of nothing: a TypeError where the family holds no such code (the assertion above holds it) */
+      if (!row) throw new TypeError(`${fam} holds no ${code}`);
       assert.deepEqual(Object.keys(row).sort(), ["check", "translation", "where"], code);
       assert.deepEqual([row.check, row.where, row.translation], [check, where, word(`refusal.${code}`)], `${code}: number, where unchanged, translation read by key`);
       assert.deepEqual(rowOf(code), { code, check, translation: row.translation }, code);
     }
   }
   /* no row id is held twice in the table */
-  const ids = families.flatMap((f) => Object.values(CHECKS[f]).map((r) => r.check));
+  const ids = families.flatMap((f) => Object.values(familyOf(f)).map((r) => r.check));
   assert.equal(new Set(ids).size, ids.length);
   /* any other code throws: another module's code, a prototype name, nothing */
   for (const other of ["ATTRIBUTION_NO_LEVEL", "SOURCE_CONSENT_WITHDRAWN", "STORE_DID_NOT_ANSWER", "NOT_FOUND",
@@ -104,8 +138,11 @@ test("R17 R28 the module holds C-44.2, C-68.5 and C-98.1–C-98.11 in its own ta
 });
 
 test("R17 every refusal the module answers with one of these codes, at every site that raises it, carries its row from here", async () => {
-  const got = new Map();
-  const seen = (body, where) => {
+  /** @type {Map<string, number>} */
+  const got = new Map([]);
+  /** @param {unknown} answer this module's own answer, decoded (R2) @param {string} where */
+  const seen = (answer, where) => {
+    const body = /** @type {RefusalRead} */ (answer);
     assert.equal(body.ok, false, where);
     const row = rowOf(body.reason);
     assert.deepEqual([body.code, body.check, body.translation], [row.code, row.check, row.translation], where);
@@ -144,17 +181,26 @@ test("R17 every refusal the module answers with one of these codes, at every sit
   /* the bytes: C-98.2 at publishedbytes and at publishedcase's finding body; C-68.5 at both */
   env.PUBLISHED.m.delete(`bio/published/${pin}`);
   seen(await (await call(w, env, "publishedbytes", { sha256: pin })).json(), "publishedbytes OBJECT_MISSING");
-  const body = (await (await call(w, env, "publishedcase", { id: "CASE-2026-0001", edition: 1 })).json()).findings[0].body;
+  const body = firstOf(/** @type {WorkerCaseRead} */ (await (await call(w, env, "publishedcase", { id: "CASE-2026-0001", edition: 1 })).json()).findings,
+                       "the Worker's publishedcase").body;
   assert.equal(body.state, "unavailable");
   seen({ ok: false, ...body }, "publishedcase body OBJECT_MISSING");
   seen(await (await call(w, {}, "publishedbytes", { sha256: pin })).json(), "publishedbytes NO_PUBLISHED_STORE");
-  const ub = (await (await call(w, {}, "publishedcase", { id: "CASE-2026-0001", edition: 1 })).json()).findings[0].body;
+  const ub = firstOf(/** @type {WorkerCaseRead} */ (await (await call(w, {}, "publishedcase", { id: "CASE-2026-0001", edition: 1 })).json()).findings,
+                     "the Worker's publishedcase").body;
   seen({ ok: false, ...ub }, "publishedcase body NO_PUBLISHED_STORE");
   /* C-98.10: an unregistered public read, at the store op and through the door (R18) */
   seen(w.read("publicread", { name: "nosuchread" }), "publicread PUBLIC_READ_NOT_REGISTERED");
   const nr = await publicReadDoorOp("publicread", new URL("https://plane/?op=publicread&name=nosuchread"), env, stubOf(w),
     { json, storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502), storeRefusal: () => null,
-      requiredArgument: () => ({}), doAnswer: async (res) => ({ answered: true, result: (await (await res).json()).result }) });
+      requiredArgument: () => ({}), doAnswer: async (res) => {
+        const out = await (await res).json();
+        /* as reading `.result` of nothing: a TypeError where the reply's body is null */
+        if (out === null || out === undefined) throw new TypeError("the store's reply has no body");
+        return { answered: true, result: typeof out === "object" && "result" in out ? out.result : undefined };
+      } });
+  /* as reading `.status` of null: a TypeError where the door answered nothing */
+  if (!nr) throw new TypeError("the door answered nothing for publicread");
   assert.equal(nr.status, 404);
   seen(await nr.json(), "door publicread PUBLIC_READ_NOT_REGISTERED");
   assert.equal(rowOf("PUBLIC_READ_NOT_REGISTERED").translation, word("refusal.PUBLIC_READ_NOT_REGISTERED"));
