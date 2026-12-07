@@ -32,6 +32,7 @@ test("R18 every exclusion naming the target is answered, read a page at a time, 
                 "completeness_excluded:", ...Array.from({ length: 600 }, (_, i) => [`  - target: ${A}`, `    description: "d${i}"`, '    reason: "r"']).flat()];
   w.inquiry("INQ-2026-0001-q", { extra: excl });
   w.inquiry("INQ-2026-0002-r", { extra: excl.slice(0, 5 + 3 * 450) });
+  /** @type {number[]} the rows each paged statement answered */
   const seen = [];
   const sql = w.st.sql, exec = sql.exec;
   sql.exec = (q, ...a) => { const r = exec.call(sql, q, ...a); if (/FROM inquiry_exclusions x/.test(q)) seen.push(r.length); return r; };
