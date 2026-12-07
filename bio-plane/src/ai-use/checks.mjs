@@ -9,7 +9,11 @@
 
 import { word } from '../setup-words/index.mjs';
 
+/** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/ai-use/index.mjs ${fn} > ${region}`;
+
+/** Whose account a refusal names (R3, R6, R13): the group's, a project's, or the member's own.
+ *  @typedef {"group" | "project" | "own"} WhoseKind */
 
 /* R13 (DEC-188 (7); T43, N856, N862: DEC-189, DEC-190; T44, N859, N869, N876: DEC-191, DEC-192): the words of
    `words.json` (`docs/development/ux-substrate/screens/words.json`) this module's refusals and its Ask item read, each `en`
@@ -91,12 +95,17 @@ export const MONTH_WORD = Object.freeze(['january', 'february', 'march', 'april'
   'september', 'october', 'november', 'december'].map((m) => `date.month.${m}`));
 export const LIMIT_FIELD_WORD = Object.freeze(Object.fromEntries(['owner', 'scope', 'unit', 'period', 'amount', 'inclusive',
   'use', 'count'].map((f) => [f, `ai.limitfield.${f}`])));
+/** R13: the key of a use's words inside a sentence. @param {string} use @returns {string} */
 export const useInlineWord = (use) => `ai.use.${use}.inline`;
+/** R13: the key of a use's words at a sentence's start. @param {string} use @returns {string} */
 export const useNameWord = (use) => `ai.use.${use}.name`;
 
-/* R13: one sentence filled by key: each `{name}` of `fills` replaced by its value, as given, never read as a replacement
+/** R13: one sentence filled by key: each `{name}` of `fills` replaced by its value, as given, never read as a replacement
    pattern (a `$` in a member's own words, the Ask item's `{what}`, stays as written). A placeholder not in `fills` is
-   left for the screen. */
+   left for the screen.
+   @param {string} sentence
+   @param {{[name: string]: unknown}} fills
+   @returns {string} */
 export function fillWords(sentence, fills) {
   return Object.entries(fills).reduce((s, [k, v]) => s.split(`{${k}}`).join(String(v)), sentence);
 }
