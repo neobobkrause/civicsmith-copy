@@ -68,6 +68,7 @@ test("R36: an accepted calculation leg counts on the capture axis at the weakest
   assert.equal((await w.c.accept({ calcId: b, by: V("carol") })).ok, true);
   assert.equal((await w.c.accept({ calcId: d, by: V("carol") })).ok, true);
   const facts = w.c.gradeFactsOf({ calcId: b, viewer: V("carol") });
+  assert.ok(facts.found);
   const p = s.candidatePair({ legs: [{ target: b }] }).pair;
   assert.ok(p?.capture);
   assert.deepEqual(axesOf(p), [["capture", "graded", facts.capture.grade], ["connection", "unrated", null], ["testimony", "unrated", null]]);
@@ -94,6 +95,7 @@ test("R36: an accepted calculation leg counts on the capture axis at the weakest
 
 test("R36, R6, R35, R32: strengthOf and gradingFacts read the same grade, recomputePair over the facts agrees, and inquiryStrength withholds a calculation calculations withholds from the viewer (its R10) while the grade stays the record's", async () => {
   const { w, s, ask, b, h } = await calcWorld();
+  assert.ok(typeof b === "string" && typeof h === "string");
   for (const [c, by] of [[b, "carol"], [h, "alice"]]) assert.equal((await w.c.accept({ calcId: c, by: V(by) })).ok, true);
   ask("INQ-2026-0001-a", [b, h]);
   const p = s.strengthOf("INQ-2026-0001-a");
