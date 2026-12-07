@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, block, version, merge, inqMd, V } from "./fixture.mjs";
+/** @import { BlockRow } from "./fixture.mjs" */
 import { BASIS_VERSIONS_LIMIT_DEFAULT, BASIS_VERSIONS_LIMIT_MAX, BASIS_VERSION_LEGS_MAX, PROJECTS_DRAWING_MAX,
          TESTIMONY_REACH_DEPTH, PROJECT_QUESTIONS_MAX } from "../../../src/basis-versions/index.mjs";
 
@@ -36,7 +37,9 @@ test("R8: no id is BASIS_VERSIONS_NO_INQUIRY (C-25.17); not an inquiry is BASIS_
 test("R9: at most 200 by default and 1,000 at most, whole or absent, each with at most 500 legs, leg_count and legs_complete; total and truncated; hidden versions returned flagged; composition, who moved it and why, affirmed parts, regroup", () => {
   const w = setup();
   assert.deepEqual([BASIS_VERSIONS_LIMIT_DEFAULT, BASIS_VERSIONS_LIMIT_MAX, BASIS_VERSION_LEGS_MAX], [200, 1000, 500]);
-  const vs = merge(...Array.from({ length: 3 }, (_, i) => version(`v${i}`, [DOC], i === 1 ? { hidden: true } : {})),
+  /** @type {BlockRow} */
+  const hiddenRow = { hidden: true };
+  const vs = merge(...Array.from({ length: 3 }, (_, i) => version(`v${i}`, [DOC], i === 1 ? hiddenRow : {})),
     version("moved", [DOC], { state: "rejected", state_by: "member:bo", state_at: T, state_reason: "does not hold up",
                               affirmed_parts: "a\tb" }));
   assert.equal(w.inquiry(Q, block(vs)).ok, true);
