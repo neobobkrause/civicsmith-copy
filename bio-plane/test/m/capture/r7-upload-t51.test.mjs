@@ -46,8 +46,9 @@ const slowBucket = () => {
   /* the length the bytes carry (a buffer and a stream carry none, which costs NaN as before) */
   /** @param {string} k @param {BucketBytes} bytes @param {BucketPutOptions} [o] */
   b.put = async (k, bytes, o) => { clock.ms += cost(typeof bytes === "string" ? bytes.length : bytes instanceof Uint8Array ? bytes.length : Number.NaN); return put(k, bytes, o); };
-  /** @param {string} k @param {{readonly range?: ByteRange | null | undefined} | null} [o] */
-  b.get = async (k, o) => { const r = await get(k, o); if (r) clock.ms += cost(o && o.range ? Math.min(o.range.length, r.size) : r.size); return r; };
+  /* a range handed as the request's headers names no length, which costs NaN */
+  /** @param {string} k @param {{readonly range?: ByteRange | Headers | null | undefined} | null} [o] */
+  b.get = async (k, o) => { const r = await get(k, o); if (r) clock.ms += cost(o && o.range ? Math.min(o.range instanceof Headers ? Number.NaN : o.range.length, r.size) : r.size); return r; };
   return Object.assign(b, { clock });
 };
 /** @param {SlowBucket} [b] @returns {Setup} */

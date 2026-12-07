@@ -5,7 +5,7 @@
    (a rejected fetch carrying `remote: true`). R73 (the act's answer). */
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { H } from "./fixture.mjs";
+import { H, unreached } from "./fixture.mjs";
 import { captureOp } from "../../../src/capture/ops.mjs";
 import { readerFor } from "./reader.mjs";
 
@@ -61,6 +61,7 @@ const door = (stubs) => {
   const store = () => { const s = stubs[Math.min(n++, stubs.length - 1)]; assert.ok(s !== undefined); return s; };
   /** @type {Handlers} */
   const h = { json, storeSilent, doAnswer, storageAbsent: () => json({}, 503), cls: "member", member: true, sessMember: "member:ann", storeName: "bio",
+    requiredArgument: unreached("requiredArgument"), key: unreached("key"),
     readAcquired: readerFor({ doAnswer, storeSilent }) };
   return { store, calls: () => n, run: () => captureOp("acquire", post(), new URL("https://p/?op=acquire"), env, store, h) };
 };
@@ -115,6 +116,7 @@ test("R73 G27 (fix round 6, control): a read that answers is not retried, and a 
   let reads = 0;
   /** @type {Handlers} */
   const h2 = { json, storeSilent, doAnswer, storageAbsent: () => json({}, 503), cls: "member", member: true, sessMember: "member:ann", storeName: "bio",
+    requiredArgument: unreached("requiredArgument"), key: unreached("key"),
     /** @param {AcquireAnswer} answer */
     readAcquired: async (answer) => { reads++; return { body: { ...answer, reading_pending: true } }; } };
   const r = await captureOp("acquire", post(), new URL("https://p/?op=acquire"), env, () => chosen, h2);
@@ -129,6 +131,7 @@ test("R73 G27 (fix round 6): a readAcquired that itself throws is retried on a f
   let attempts = 0;
   /** @type {Handlers} */
   const h = { json, storeSilent, doAnswer, storageAbsent: () => json({}, 503), cls: "member", member: true, sessMember: "member:ann", storeName: "bio",
+    requiredArgument: unreached("requiredArgument"), key: unreached("key"),
     /** @param {AcquireAnswer} answer @param {Stub} st */
     readAcquired: async (answer, st) => { attempts++; if (st !== fresh) throw Object.assign(new Error("stub broken"), { remote: true }); return readerFor({ doAnswer, storeSilent })(answer, st); } };
   const b = await replyOf(await quiet(() => captureOp("acquire", post(), new URL("https://p/?op=acquire"), env, store, h)));
@@ -145,6 +148,7 @@ const doorWith = (answerBody) => {
   let reads = 0, stores = 0;
   /** @type {Handlers} */
   const h = { json, storeSilent, doAnswer, storageAbsent: () => json({}, 503), cls: "member", member: true, sessMember: "member:ann", storeName: "bio",
+    requiredArgument: unreached("requiredArgument"), key: unreached("key"),
     /** @param {AcquireAnswer} answer */
     readAcquired: async (answer) => { reads++; return { body: { ...answer, document: { ...answer.document, reading: { read: true } } } }; } };
   return { reads: () => reads, stores: () => stores, run: () => captureOp("acquire", post(), new URL("https://p/?op=acquire"), env, () => { stores++; return acquireStub; }, h) };

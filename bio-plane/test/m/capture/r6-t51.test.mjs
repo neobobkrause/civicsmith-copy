@@ -6,7 +6,7 @@
    bound of the look), R73 (the act's answer). */
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { fresh, bucket, network, receipt, sha, governor, provenance, H } from "./fixture.mjs";
+import { fresh, bucket, network, receipt, sha, governor, provenance, H, unreached } from "./fixture.mjs";
 import * as acquisition from "../../../src/acquisition/index.mjs";
 import { acquisitionOf } from "../../../src/acquisition/index.mjs";
 import { provenance as acquisitionProvenance } from "../acquisition/fixture.mjs";
@@ -107,7 +107,7 @@ function nullFormat(n) {
   const head = b.head.bind(b);
   b.head = /** @param {string} k */ async (k) => { calls.head++; return head(k); };
   const get = b.get.bind(b);
-  b.get = /** @param {string} k @param {{readonly range?: ByteRange | null | undefined} | null} [o] */ async (k, o) => { calls.get++; return get(k, o); };
+  b.get = /** @param {string} k @param {{readonly range?: ByteRange | Headers | null | undefined} | null} [o] */ async (k, o) => { calls.get++; return get(k, o); };
   const f = fresh({ evidence: b, env: {} });
   for (const t of PROVENANCE_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").split(";")) if (t.trim()) f.s.db.exec(t);
   /** @type {string[]} */
@@ -264,7 +264,8 @@ const kept = { ok: true, existed: false, document: { file: "f", locator: "https:
 /** @returns {Stub} */
 const acquireStore = () => ({ fetch: async () => json({ ok: true, result: { status: 200, body: kept } }) });
 /** @param {() => Promise<ReadResult>} readAcquired @returns {Handlers} */
-const parts = (readAcquired) => ({ json, storeSilent, doAnswer, storageAbsent: () => json({}, 503), cls: "member", member: true, sessMember: "member:ann", storeName: "bio", readAcquired });
+const parts = (readAcquired) => ({ json, storeSilent, doAnswer, storageAbsent: () => json({}, 503), cls: "member", member: true, sessMember: "member:ann", storeName: "bio",
+                                   requiredArgument: unreached("requiredArgument"), key: unreached("key"), readAcquired });
 const post = () => new Request("https://p/?op=acquire", { method: "POST", body: JSON.stringify({ locator: "https://t.example/d" }) });
 /* an evidence store bound, never read or written by the acquire (which asks only that one is bound) */
 /** @type {OpEnv} */

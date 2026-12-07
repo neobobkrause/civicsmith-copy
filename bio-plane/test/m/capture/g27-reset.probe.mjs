@@ -16,6 +16,9 @@ import { Miniflare } from "miniflare";
 import { captureOp } from "../../../src/capture/ops.mjs";
 import { readerFor } from "./reader.mjs";
 /** @import { Answered, Handlers } from '../../../src/capture/ops.mjs' */
+/* op=capture's helpers, which an acquire never reaches: each throws, naming itself. */
+/** @param {string} name @returns {() => never} */
+const unreached = (name) => () => { throw new Error(`unreached: ${name} was reached`); };
 /** The probe object's envelope, as its own `/acquire` and `/extractread` write it. @typedef {{ok?: unknown, result: {status?: number, body?: unknown} & {[k: string]: unknown}}} ProbeEnvelope */
 /** The door's answer to the acquire, as this probe reads it. @typedef {{document: {reading?: unknown}, reading_pending?: unknown}} ReadAnswer */
 
@@ -61,6 +64,7 @@ try {
   /** @type {Handlers} */
   const h = { json, storeSilent: (/** @type {string} */ op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502), doAnswer, storageAbsent: () => json({}, 503),
     cls: "member", member: true, sessMember: "member:ann", storeName: "bio",
+    requiredArgument: unreached("requiredArgument"), key: unreached("key"),
     readAcquired: readerFor({ doAnswer, storeSilent: (/** @type {string} */ op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502) }) };
   const quiet = mock.property(console, "error", () => {});
   /** @type {Response | null | undefined} */

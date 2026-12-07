@@ -32,7 +32,8 @@ import { createSha256 } from "../record-grammar/index.mjs";
 /** @typedef {(op: string, name: string, form: string, detail: string) => {[k: string]: unknown}} RequiredArgumentFn */
 /** The Durable Object stub an op is scoped to.
  *  @typedef {{readonly fetch: (url: string, init?: {method?: string, headers?: {[k: string]: string}, body?: string}) => Promise<Response>}} Stub */
-/** An object the evidence store (R2's bucket) holds under a digest key. @typedef {{size: number, body: ReadableStream<Uint8Array>}} CaptureObject */
+/** An object the evidence store (R2's bucket) holds under a digest key, its body handed to the Response as it is (R2's stream, or bytes).
+ *  @typedef {{size: number, body: ReadableStream<Uint8Array> | Uint8Array}} CaptureObject */
 /** The evidence store by digest (the R2 bucket) this instance's `env` binds.
  *  (`get` is handed the request's headers as the range, when it asks one.)
  *  @typedef {{readonly get: (key: string, opts?: {readonly range: Headers}) => Promise<CaptureObject | null>,
@@ -55,7 +56,7 @@ import { createSha256 } from "../record-grammar/index.mjs";
  *  @typedef {Object} Handlers
  *  @property {JsonFn} json
  *  @property {StoreSilentFn} storeSilent
- *  @property {StoreRefusalFn} storeRefusal
+ *  @property {StoreRefusalFn | undefined} [storeRefusal] checked before it is called (`relayUnanswered`)
  *  @property {DoAnswerFn} doAnswer
  *  @property {StorageAbsentFn} storageAbsent
  *  @property {RequiredArgumentFn} requiredArgument
@@ -65,7 +66,7 @@ import { createSha256 } from "../record-grammar/index.mjs";
  *  @property {boolean | undefined} [member]
  *  @property {string | undefined} [sessMember]
  *  @property {string | null | undefined} [viewer]
- *  @property {string | null | undefined} [trace]
+ *  @property {unknown} [trace] read only when it is a printable string (`acquireOp`)
  *  @property {Ledger | null | undefined} [ledger]
  *  @property {Bounds | null | undefined} [bounds]
  *  @property {(answer: AcquireAnswer, store: Stub) => Promise<ReadResult>} readAcquired */
@@ -162,10 +163,12 @@ function putTooLarge(size, request, bound, { storeName, cls }) {
  *  request-body entry of `PLATFORM_FIGURES`) is refused 413 naming its size and the figure before one byte is read, and a body that goes past it while it streams is
  *  refused and cancelled. The body is held ONCE (the old read held the request's buffer and a copy for the digest): its bytes are collected into one buffer as they
  *  arrive, hashed as they arrive, and put; the byte `ledger` (`runtime-limits`; none handed, none counted) counts what is held and is empty again when the put is
- *  answered. `bounds` only lowers the figures (a scaled bound for a test).
+ *  answered. `bounds` only lowers the figures (a scaled bound for a test). Every answer but the object's bytes is what the
+ *  caller's `json` or `storageAbsent` answers, handed back as it is (the control plane's helpers answer a Response).
+ *  @template J, A
  *  @param {Request} req @param {URL} url @param {OpEnv} env
- *  @param {{json: JsonFn, storageAbsent: StorageAbsentFn, requiredArgument: RequiredArgumentFn, key: (sha: string) => string, storeName: string, cls: string, ledger?: Ledger | null, bounds?: Bounds | null}} h
- *  @returns {Promise<Response>} */
+ *  @param {{json: (body: unknown, status?: number) => J, storageAbsent: (op: string, detail: string) => A, requiredArgument: RequiredArgumentFn, key: (sha: string) => string, storeName: string, cls: string, ledger?: Ledger | null | undefined, bounds?: Bounds | null | undefined}} h
+ *  @returns {Promise<J | A | Response>} */
 export async function captureObjectOp(req, url, env, { json, storageAbsent, requiredArgument, key, storeName, cls, ledger = null, bounds = null }) {
   if (typeof env.CAPTURES?.get !== "function") return storageAbsent("capture", "R2 is not configured on this instance");
   const sha = (url.searchParams.get("sha256") || "").toLowerCase();
@@ -297,7 +300,7 @@ const TRACE_VALUE = /^[\x21-\x7e]{1,200}$/;
  *  (a refusal, a silence) or `{answer}`, the filed capture's answer, which `extraction` reads from the stored primary
  *  itself (`acquisition` R8, K49; N103: no second read of the primary here).
  *  @param {Request} req @param {OpEnv} env @param {Stub} store
- *  @param {{json: JsonFn, storeSilent: StoreSilentFn, storeRefusal?: StoreRefusalFn | undefined, storageAbsent: StorageAbsentFn, doAnswer: DoAnswerFn, cls: string, member?: boolean | undefined, sessMember?: string | undefined, storeName: string, trace?: string | null | undefined, viewer?: string | null | undefined}} h
+ *  @param {{json: JsonFn, storeSilent: StoreSilentFn, storeRefusal?: StoreRefusalFn | undefined, storageAbsent: StorageAbsentFn, doAnswer: DoAnswerFn, cls: string, member?: boolean | undefined, sessMember?: string | undefined, storeName: string, trace?: unknown, viewer?: string | null | undefined}} h
  *  @returns {Promise<{response: Response} | {answer: AcquireAnswer}>} */
 export async function acquireOp(req, env, store, { json, storeSilent, storeRefusal, storageAbsent, doAnswer, cls, member, sessMember,
                                                     storeName, trace = null, viewer = null }) {

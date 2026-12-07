@@ -1,7 +1,7 @@
 /* capture's published fixtures (K4990, K4993, K4995, K5044): each is made by capture's real code when a test runs and never stored. A later module's test
    takes the answer from here instead of hand-building capture's answer (a refusal with a code, a scripted arm, an unreadable set-aside history). Each is
    checked by `fixtures.test.mjs`, which calls it and compares the real answer. A test that needs the instance itself takes it from the fixture's return. */
-import { fresh, bucket, network, sha, H, register, receipt, governor, granted, newKey, sshsign, signer } from "./fixture.mjs";
+import { fresh, bucket, network, sha, H, register, receipt, governor, granted, newKey, sshsign, signer, unreached } from "./fixture.mjs";
 import { Capture, captureAccountStatement } from "../../../src/capture/index.mjs";
 import { NS_RATIFY } from "../../../src/sshsig.mjs";
 import { ARCHIVE_SAVE_BASE, TSA_ENDPOINTS } from "../../../src/tsa.mjs";
@@ -23,7 +23,7 @@ const ENV = { INSTANCE_NAME: "inst", VERSION: "9.9.9" };
 export async function acquireRefusal({ code = "RENDER_DEFERRED", locator = "https://r.example/page" } = {}) {
   const w = code === "RENDER_NO_RENDERER" ? fresh({ evidence: bucket(), env: ENV })
     : code === "RENDER_HOST_COOLING_OFF"
-      ? fresh({ evidence: bucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9", RENDERER: { fetch: async () => new Response("{}") } }, gov: { governorAdmit: () => ({ admitted: false, reason: "cooling_off", retry_in_ms: 5000 }), governorReport: () => ({ recorded: true }), isHeld: () => false } })
+      ? fresh({ evidence: bucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9", RENDERER: { fetch: async () => new Response("{}") } }, gov: { governorAdmit: () => ({ admitted: false, reason: "cooling_off", retry_in_ms: 5000 }), governorReport: () => ({ recorded: true }), governorConfig: unreached("governorConfig"), isHeld: () => false } })
       : fresh({ evidence: bucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9", RENDERER: { fetch: async () => new Response("{}") } } });
   if (code === "RENDER_DEFERRED") w.c.renderAdmit = () => { throw new Error("the allowance cannot be read"); };
   if (!["RENDER_DEFERRED", "RENDER_NO_RENDERER", "RENDER_HOST_COOLING_OFF"].includes(code)) throw new Error(`acquireRefusal: no render refusal ${code}`);

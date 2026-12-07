@@ -2,7 +2,7 @@
    at one site with its own row (C-118.1) under its own code, `EVIDENCE_NOT_HELD`, and R21's get answering through it. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bucket, fresh, sha } from "./fixture.mjs";
+import { bucket, fresh, sha, unreached } from "./fixture.mjs";
 import { captureOps } from "../../../src/capture/index.mjs";
 import { evidenceAbsent, captureObjectOp, captureOp } from "../../../src/capture/ops.mjs";
 import { CAPTURE_CHECKS } from "../../../src/capture/checks.mjs";
@@ -10,6 +10,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 
 const TRANSLATION = word("refusal.EVIDENCE_NOT_HELD");
 /** @import { Capture } from '../../../src/capture/index.mjs' */
+/** @import { Handlers } from '../../../src/capture/ops.mjs' */
 /** The helpers op=capture is handed here: the envelope, the key of a digest, the stamps, and no ledger or bounds.
  *  @typedef {{json: (o: unknown, status?: number) => Response, storageAbsent: () => Response, requiredArgument: () => {}, key: (s: string) => string,
  *    storeName: string, cls: string, ledger?: null, bounds?: null}} ObjectHelpers */
@@ -80,8 +81,10 @@ test("R63 R21: op=capture's get of an absent object answers through evidenceAbse
    is tested at its own interface (`m/extraction`); no path answers under the generic `NOT_FOUND` word. */
 test("R63 R21 R68 (N347, N1062): every path of capture that finds no evidence object held answers evidenceAbsent's one body, EVIDENCE_NOT_HELD under C-118.1 with its translation, and none answers NOT_FOUND: op=capture's get (a range too), op=capture through captureOp, reattest as a service and as op=reattest, with an evidence store and with none", async () => {
   const d = sha("never stored"), b = bucket();
-  /** @type {ObjectHelpers} */
-  const h = { json, storageAbsent: () => json({}, 503), requiredArgument: () => ({}), key: /** @param {string} x */ (x) => `bio/captures/${x}`, storeName: "bio", cls: "member" };
+  /* op=capture's helpers; captureOp is also handed the envelope's other helpers and the reader, which op=capture never reaches */
+  /** @type {Handlers} */
+  const h = { json, storageAbsent: () => json({}, 503), requiredArgument: () => ({}), key: /** @param {string} x */ (x) => `bio/captures/${x}`, storeName: "bio", cls: "member",
+              storeSilent: unreached("storeSilent"), doAnswer: unreached("doAnswer"), readAcquired: unreached("readAcquired") };
   /** @type {[string, number, unknown, {[k: string]: unknown}][]} */
   const answers = [];
   /* a get, or one asking a range (no headers: a get of the whole) */

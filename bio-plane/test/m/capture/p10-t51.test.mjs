@@ -13,10 +13,10 @@ import { PROVENANCE_SCHEMA } from "../../../src/provenance/schema.mjs";
 /** @import { Capture } from "../../../src/capture/index.mjs" */
 /** @import { AcquireAnswer } from "../../../src/acquisition/index.mjs" */
 /** @import { FixtureProvenance } from "../acquisition/fixture.mjs" */
-/** @import { ByteRange } from "./fixture.mjs" */
+/** @import { ByteRange, FixtureStorage } from "./fixture.mjs" */
 /** What the page asked of the store and the examination. @typedef {{head: number, get: number, exam: Map<unknown, number>, touched: Set<string>}} Calls */
 /** The parts of a world the helpers below use.
- *  @typedef {{c: Capture, b: {held: Map<string, Uint8Array>}, s: {sql: {exec: (q: string, ...args: (string | number | null)[]) => {[column: string]: unknown}[]}}, prov: FixtureProvenance, registered: string[], calls: Calls}} World */
+ *  @typedef {{c: Capture, b: {held: Map<string, Uint8Array>}, s: FixtureStorage, prov: FixtureProvenance, registered: string[], calls: Calls}} World */
 
 const ADMIN = "class:admin";
 /** @param {number} ms @returns {Promise<void>} */
@@ -43,7 +43,7 @@ function world({ latency = 0, exam = 0 } = {}) {
   const head = b.head.bind(b);
   b.head = /** @param {string} k */ async (k) => { calls.head++; calls.touched.add(k); if (latency) await sleep(latency); return head(k); };
   const get = b.get.bind(b);
-  b.get = /** @param {string} k @param {{readonly range?: ByteRange | null | undefined} | null} [o] */ async (k, o) => { calls.get++; calls.touched.add(k); if (latency) await sleep(latency); return get(k, o); };
+  b.get = /** @param {string} k @param {{readonly range?: ByteRange | Headers | null | undefined} | null} [o] */ async (k, o) => { calls.get++; calls.touched.add(k); if (latency) await sleep(latency); return get(k, o); };
   const f = fresh({ evidence: b, env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
   for (const t of PROVENANCE_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").split(";")) if (t.trim()) f.s.db.exec(t);
   /** @type {string[]} */
