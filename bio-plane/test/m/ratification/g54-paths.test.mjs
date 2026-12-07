@@ -331,7 +331,7 @@ test("R6, R42, R57: the scheduled publisher completing two editions keeps both o
     const captures = new Map();
     /** @type {Map<string, Uint8Array>} */
     const published = new Map();
-    const env = { CAPTURES: bucketOver(captures), PUBLISHED: bucketOver(published) };
+    const env = unstated({ CAPTURES: bucketOver(captures), PUBLISHED: bucketOver(published) });
     /** @type {AssembleArgs[]} */
     const calls = [];
     /** @type {RatificationWorker} */
@@ -372,7 +372,7 @@ test("R6, R57: the scheduled publisher's assembly that throws is recorded for th
   const captures = new Map();
   /** @type {Map<string, Uint8Array>} */
   const published = new Map();
-  const env = { CAPTURES: bucketOver(captures), PUBLISHED: bucketOver(published) };
+  const env = unstated({ CAPTURES: bucketOver(captures), PUBLISHED: bucketOver(published) });
   env.PUBLISHED.put = async () => { throw new Error("bucket refused (injected)"); };
   /** @type {FailureArgs[]} */
   const recorded = [];
@@ -433,7 +433,7 @@ async function owedHouse(n = 3, { worker: extra = {}, steer: steerExtra = {} } =
   const captures = new Map();
   /** @type {Map<string, Uint8Array>} */
   const published = new Map();
-  const env = { CAPTURES: bucketOver(captures), PUBLISHED: bucketOver(published) };
+  const env = unstated({ CAPTURES: bucketOver(captures), PUBLISHED: bucketOver(published) });
   /** @type {{ledger?: StandInLedger}} */
   const holder = {};
   /** @type {RatificationWorker} */
@@ -579,7 +579,7 @@ test("G54 SEAM (publication, public-read): the real ledger and the real assembly
   const captures = new Map();
   /** @type {Map<string, Uint8Array>} */
   const published = new Map();
-  const env = { CAPTURES: bucketOver(captures), PUBLISHED: bucketOver(published) };
+  const env = unstated({ CAPTURES: bucketOver(captures), PUBLISHED: bucketOver(published) });
   /** @type {DoStub} */
   const door = { async fetch(u, init) {
     const req = u instanceof Request ? u : new Request(u, init);

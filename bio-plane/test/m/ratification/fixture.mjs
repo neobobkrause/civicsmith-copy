@@ -38,6 +38,11 @@ import { holdsRegister } from "../provenance/fixtures.mjs";
 /** @import { AuthorityDecision } from "../../../src/provenance/register-checks.mjs" */
 /** @import { Corroboration } from "../../../src/strength/index.mjs" */
 
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). Here: the plane's in-memory buckets, which
+ *  hand bytes where the Worker's bucket (RatifyEnv) hands a stream, and whose replies are plain objects, not Responses. @param v */
+const unstated = (v) => v;
+
 /** A value node:sqlite binds to a statement's parameter. @typedef {null | number | bigint | string | Uint8Array} Bindable */
 /** A row as the stand-in storage answers it, column by column: none of the tables these tests build holds a blob, so no
  *  column holds bytes (the rows record-core, membership, provenance and this module read).
@@ -616,7 +621,7 @@ export function plane(w, { session = { role: "member:alice" }, viaSession = true
   const bucket = bucketOver;
   /** @param {unknown} body @param {number} [status] @returns {PlaneReply} */
   const json = (body, status = 200) => ({ status, body });
-  const ctx = {
+  const ctx = unstated({
     env: { CAPTURES: bucket(captures), PUBLISHED: bucket(published) }, json, storeName: "s", // fixtures-contract: answer-envelope door-helpers
     /** @param {unknown} p @returns {Promise<PlaneAnswer>} */
     doAnswer: async (p) => { const v = await p; return v === SILENT ? { answered: false } : { answered: true, result: v }; },
@@ -630,7 +635,7 @@ export function plane(w, { session = { role: "member:alice" }, viaSession = true
     /** @template G @param {unknown} image @param {G} gate @returns {G} */
     withBiasChecks: (image, gate) => gate,
     STORE_SILENT_REASON: "STORE_SILENT", STORE_SILENT_DETAIL: "the store did not answer",
-  };
+  });
   /** @param {unknown} body */
   const request = (body) => new Request("http://plane/op", { method: "POST",
     body: typeof body === "string" ? body : JSON.stringify(body) });
