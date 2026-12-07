@@ -13,12 +13,12 @@ import { makeZip } from "../../make-zip.mjs";
 import { byteLedger, PLATFORM_FIGURES } from "../../../src/byte-ledger.mjs";
 import { CAPTURE_MAX } from "../../../src/acquisition/index.mjs";
 import { Capture, PARTED_PART_BYTES, PARTED_UPLOAD_TTL_MS } from "../../../src/capture/index.mjs";
-/** @import { UploadBytes, CaptureStorage, OpsFields } from "../../../src/capture/index.mjs" */
+/** @import { UploadBytes, CaptureStorage, OpsFields, PartedPut, UploadFenceRefusal, PartedRefusal } from "../../../src/capture/index.mjs" */
 /** @import { Ledger } from "../../../src/capture/ops.mjs" */
 import { createResumableSha256 } from "../../../src/record-grammar/index.mjs";
 
 /** @import { DatabaseSync } from "node:sqlite" */
-/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+/** @import { RecordCore, JsonValue } from "../../../src/record-core/index.mjs" */
 
 const MiB = 1024 * 1024;
 const STATEMENT = "a file the clerk handed me at the counter";
@@ -51,7 +51,7 @@ const streamOf = (bytes, chunk = 700) => {
 function r2Bucket({ minPart = 0 } = {}) {
   const base = bucket();
   /** @type {Map<string, HeldUpload>} */
-  const uploads = new Map(); let seq = 0;
+  const uploads = new Map([]); let seq = 0;
   /** @type {MultipartLog} */
   const mp = { created: [], parts: [], completed: [], aborted: [], minPart };
   /** @param {string} id */
@@ -93,7 +93,12 @@ function r2Bucket({ minPart = 0 } = {}) {
   return {
     ...base, mp,
     /** @param {string} key */
-    createMultipartUpload: async (key) => { const id = `u${++seq}`; uploads.set(id, { key, parts: new Map(), state: "open" }); mp.created.push(id); return handle(id); },
+    createMultipartUpload: async (key) => {
+      const id = `u${++seq}`;
+      /** @type {Map<number, Uint8Array>} */
+      const parts = new Map([]);
+      uploads.set(id, { key, parts, state: "open" }); mp.created.push(id); return handle(id);
+    },
     /** @param {string} key @param {string} id */
     resumeMultipartUpload: (key, id) => { const h = handle(id); if (h.key !== key) throw new Error("wrong key"); return h; },
     openUploads: () => [...uploads.values()].filter((u) => u.state === "open").length,
@@ -170,7 +175,9 @@ const put = (c, up, i, part, extra = {}) => c.putUploadPart({ upload: up, index:
 async function send(w, bytes, { by = "m1", size = 1000, beginExtra = {} } = {}) {
   const b = size !== 1000 ? await begin(w.c, bytes, { by, bounds: { request: size }, ...beginExtra }) : await begin(w.c, bytes, { by, ...beginExtra });
   if (!b.ok) return { b };
-  const ps = partsOf(bytes, size), puts = [];
+  const ps = partsOf(bytes, size);
+  /** @type {(PartedPut | UploadFenceRefusal | PartedRefusal)[]} */
+  const puts = [];
   for (let i = 0; i < ps.length; i++) puts.push(await w.c.putUploadPart({ upload: b.upload, index: i, bytes: nth(ps, i), sha256: sha(nth(ps, i)), by }));
   const done = await w.c.completePartedUpload({ upload: b.upload, parts: ps.map((p) => sha(p)), by, at: AT });
   return { b, puts, done, ps };
@@ -191,14 +198,17 @@ test("R113 (G127f): a file of three parts over the injected cap is begun, its pa
   assert.equal(done.ok, true, JSON.stringify(done).slice(0, 300));
   const whole = sha(file);
   /* ONE whole under the whole digest, made by R2's own multipart upload; no part is an object of its own */
-  assert.equal(sha(w.b.held.get(keyOf(whole))), whole);
+  const held = w.b.held.get(keyOf(whole));
+  assert.ok(held);
+  assert.equal(sha(held), whole);
   assert.deepEqual([...w.b.held.keys()], [keyOf(whole)], "no part is stored as an object");
   assert.deepEqual([w.b.mp.created.length, w.b.mp.completed.length, w.b.mp.aborted.length], [1, 1, 0]);
   /* the identity is the whole's, never a part's (G127a, R108) */
   assert.ok(done.document);
   assert.deepEqual([done.capture.sha256, done.document.capture.sha256, done.document.locator, done.receipt.address], [whole, whole, `upload:${whole}`, `upload:${whole}`]);
   assert.equal("parts" in done.document, false, "the whole is one object, so the document names no parts");
-  assert.deepEqual(w.c.provenance.receipts.map((r) => r.captureSha), [whole], "one receipt, under the whole");
+  assert.ok(w.prov);
+  assert.deepEqual(w.prov.receipts.map((r) => r.captureSha), [whole], "one receipt, under the whole");
   assert.deepEqual(w.c.captureAccountsOf(whole).actors.map((a) => a.actor), ["m1"]);
   for (const p of partsOf(file, 1000)) assert.equal(w.c.captureAccountsOf(sha(p)).actors.length, 0, "no actor under a part's digest");
   /* ONE job row, in the filing transaction, armed after the commit */
@@ -226,7 +236,9 @@ test("R113 (control): a file under the cap still goes in one request, unchanged:
   const r = await w.c.uploadCapture({ bytes: file, statement: STATEMENT, by: "m1", at: AT, bounds: SCALE });
   assert.equal(r.ok, true);
   assert.deepEqual([w.b.mp.created.length, w.b.mp.parts.length, w.c.captureAccountsOf(sha(file)).actors.length], [0, 0, 1]);
-  assert.equal(sha(w.b.held.get(keyOf(sha(file)))), sha(file));
+  const held = w.b.held.get(keyOf(sha(file)));
+  assert.ok(held);
+  assert.equal(sha(held), sha(file));
 });
 
 test("R113 (the digest of all the bytes): the whole's digest is hashed in order across the parts, never a part's: a first part's digest declared as the whole is refused at the completion, the upload aborted and nothing held; two equal parts are two parts", async () => {
@@ -691,7 +703,8 @@ test("R113 (the same file again): bytes the evidence store already holds are beg
   assert.ok(again.ok);
   assert.deepEqual([again.ok, again.existed, again.capture.sha256, w.b.mp.created.length], [true, true, sha(file), before]);
   assert.deepEqual(j.rows().map((r) => [r.kind, r.sha]), [["reading", sha(file)]], "one row");
-  assert.deepEqual(w.c.provenance.receipts.map((r) => r.captureSha), [sha(file), sha(file)], "both receipts under the whole");
+  assert.ok(w.prov);
+  assert.deepEqual(w.prov.receipts.map((r) => r.captureSha), [sha(file), sha(file)], "both receipts under the whole");
   /* control: an object of the same digest and another size is not "held": a fresh multipart upload is begun */
   const v = setup();
   v.b.held.set(keyOf(sha(file)), new Uint8Array(3));
@@ -728,7 +741,9 @@ test("R113 (L: R2's own rules at the real part size): a 105 MiB file, past the r
   const done = await w.c.completePartedUpload({ upload: b.upload, parts: ps.map((p) => sha(p)), by: "m1", at: AT });
   assert.equal(done.ok, true, JSON.stringify(done).slice(0, 300));
   assert.deepEqual([done.capture.sha256, done.capture.bytes], [sum, total]);
-  assert.equal(sha(w.b.held.get(keyOf(sum))), sum);
+  const held = w.b.held.get(keyOf(sum));
+  assert.ok(held);
+  assert.equal(sha(held), sum);
   assert.deepEqual([w.b.held.size, w.b.mp.created.length, w.b.mp.completed.length], [1, 1, 1]);
 });
 
@@ -749,7 +764,8 @@ test("R113 (the ops): the four ops are declared and routed with the stamps the d
   const ops = (o, body) => captureOps(w.c, url(o), body, w.c.env, { bounds: { request: 1000 }, key: keyOf });
   const b = await ops({ by: "m1" }, { sha256: sha(file), bytes: 2500, statement: STATEMENT, by: "m2" }).captureuploadbegin();
   assert.equal(b.ok, true);
-  assert.equal(w.c.provenance.receipts.length, 0);
+  assert.ok(w.prov);
+  assert.equal(w.prov.receipts.length, 0);
   assert.equal(w.s.db.prepare(`SELECT by FROM parted_uploads`).get()?.by, "m1", "the stamp, not the body's `by`");
   for (let i = 0; i < 3; i++) {
     const r = await ops({ by: "m1", upload: b.upload, index: String(i), sha256: sha(nth(ps, i)) }, nth(ps, i)).captureuploadpart();
@@ -758,7 +774,10 @@ test("R113 (the ops): the four ops are declared and routed with the stamps the d
   const gone = await ops({ by: "m1" }, { sha256: sha(varied(2500, 19)), bytes: 2500, statement: STATEMENT }).captureuploadbegin();
   assert.ok(gone.ok);
   assert.deepEqual(await ops({ by: "m1" }, { upload: gone.upload }).captureuploadabort(), { ok: true, aborted: true });
-  const done = await ops({ by: "m1" }, { upload: b.upload, parts: ps.map((p) => sha(p)) }).captureuploadcomplete();
+  /** @type {JsonValue[]} */
+  const digests = [];
+  for (const p of ps) digests.push(sha(p));
+  const done = await ops({ by: "m1" }, { upload: b.upload, parts: digests }).captureuploadcomplete();
   assert.ok(done.ok);
   assert.deepEqual([done.ok, done.capture.sha256], [true, sha(file)]);
 });
