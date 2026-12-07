@@ -15,6 +15,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, block, merge, V } from "./fixture.mjs";
 import { basisVersionsOps } from "../../../src/basis-versions/index.mjs";
+/** @import { World, BlockInput } from "./fixture.mjs" */
+/** @import { BasisVersionsAnswer, BasisVersionsRefusal } from "../../../src/basis-versions/index.mjs" */
 
 const LEDGER = "INFO-2026-3000-ledger", MINUTES = "INFO-2026-3000-minutes", AUDIT = "INFO-2026-3000-audit";
 const Q = "INQ-2026-3000-sewer-transfers";
@@ -23,6 +25,8 @@ const ALICE = "member:alice";
 const ONE = "opening account", TWO = "the audit alone";
 
 /* Two readings of one question: the first two legs graded on both axes, the second one leg. */
+/** @param {string} name @param {string} description @param {string} ground
+ *  @param {[target: string, grade: string, axis: string, source: string][]} legs @returns {BlockInput} */
 function reading(name, description, ground, legs) {
   return {
     versions: [{ name, description, relationship: "and", state: "suggested", hidden: false, derived_from: null,
@@ -47,9 +51,15 @@ function setup() {
   const b = w.project("Budget", "alice", [Q]);
   return { w, a, b };
 }
-const read = (w, project) => w.bv.basisVersions({ id: Q, viewer: V("alice"), ...(project ? { project } : {}) });
+/** The read's answer: one that is a refusal fails here, as each check of the members it answers would.
+ *  @param {BasisVersionsAnswer | BasisVersionsRefusal} a @returns {BasisVersionsAnswer} */
+const answered = (a) => { if (!a.ok) assert.fail(JSON.stringify(a).slice(0, 300)); return a; };
+/** @param {World} w @param {string} [project] */
+const read = (w, project) => answered(w.bv.basisVersions({ id: Q, viewer: V("alice"), ...(project ? { project } : {}) }));
+/** @param {World} w @param {string} project @param {string} version */
 const current = (w, project, version) =>
   w.bv.versionCurrent({ target: Q, version, project, author: ALICE, viewer: V("alice"), identity: ALICE });
+/** @param {World} w @param {string} project */
 const stance = (w, project) => read(w, project).current ?? null;
 
 test("R11: op=basisversions answers the same version set whichever project is named — the same readings, legs, grades, descriptions, totals and bounds — before and after the two projects stand on different readings; only the project's CURRENT differs", () => {
@@ -58,15 +68,17 @@ test("R11: op=basisversions answers the same version set whichever project is na
   /* vacuity guards: the shared set is non-empty, named, and carries its legs */
   assert.deepEqual(rA.versions.map((v) => v.name).sort(), [ONE, TWO]);
   assert.deepEqual(rA.versions.map((v) => v.legs.length).sort(), [1, 2]);
-  assert.deepEqual(rA.versions.find((v) => v.name === ONE).legs.map((l) => [l.target_id, l.grade_authored]),
+  assert.deepEqual(rA.versions.find((v) => v.name === ONE)?.legs.map((l) => [l.target_id, "grade_authored" in l ? l.grade_authored : undefined]),
                    [[LEDGER, "B"], [MINUTES, "C"]]);
+  /** @param {BasisVersionsAnswer} x @param {BasisVersionsAnswer} y */
   const same = (x, y) => {
     assert.deepEqual(x.versions, y.versions);
     assert.deepEqual([x.total, x.count, x.truncated, x.limit, x.offset], [y.total, y.count, y.truncated, y.limit, y.offset]);
   };
   same(rA, rB); same(rA, rNone);
   /* the same through the dispatch entry, the project named in the query string */
-  const op = (p) => basisVersionsOps(w.bv, new URL(`https://x/?id=${Q}&viewer=${encodeURIComponent(V("alice"))}${p ? `&project=${p}` : ""}`), {}).basisversions();
+  /** @param {string} [p] */
+  const op = (p) => answered(basisVersionsOps(w.bv, new URL(`https://x/?id=${Q}&viewer=${encodeURIComponent(V("alice"))}${p ? `&project=${p}` : ""}`), {}).basisversions());
   same(op(a), op(b)); same(op(a), rA);
   /* diverge */
   for (const v of [ONE, TWO]) assert.equal(w.bv.versionAccept({ target: Q, version: v, author: ALICE, viewer: V("alice") }).ok, true, v);
@@ -108,7 +120,9 @@ test("R13, R15, R31: projects drawing on one question may stand on different rea
 
   /* a third project that does not draw on the question is refused; once it cites it, it may agree with A */
   assert.equal(current(w, c, ONE).reason, "VERSION_CURRENT_UNRELATED");
-  const cited = w.revise(c, w.text(c).replace("references: []",
+  const cText = w.text(c);
+  assert.ok(cText !== null, "the project is held");
+  const cited = w.revise(c, cText.replace("references: []",
     ["references:", "  - rel: cites", `    target: ${Q}`, "    status: confirmed", '    note: ""'].join("\n")), { type: "project" });
   assert.equal(cited.ok, true, JSON.stringify(cited).slice(0, 300));
   before = shas();
@@ -119,19 +133,22 @@ test("R13, R15, R31: projects drawing on one question may stand on different rea
   assert.deepEqual([stance(w, a)?.version, stance(w, b)?.version, stance(w, c)?.version], [ONE, TWO, ONE],
                    "two projects agree, the other still differs");
   for (const p of [a, b, c])
-    assert.equal((w.text(p).match(new RegExp(`inquiry: "${Q}"`, "g")) ?? []).length, 1, `one current_versions row on ${p}`);
+    assert.equal((w.text(p)?.match(new RegExp(`inquiry: "${Q}"`, "g")) ?? []).length, 1, `one current_versions row on ${p}`);
 
   /* the question itself never moved and holds no stance */
   assert.equal(w.sha(Q), qSha);
   assert.equal(w.text(Q), qText);
+  assert.ok(qText !== null, "the question is held");
   assert.equal(qText.includes("current_versions"), false);
 
   /* B severs its citation: the row stays (recorded, not deleted) but B may no longer move its stance */
-  const sev = w.revise(b, w.text(b).replace("status: confirmed", "status: severed"), { type: "project" });
+  const bText = w.text(b);
+  assert.ok(bText !== null, "the project is held");
+  const sev = w.revise(b, bText.replace("status: confirmed", "status: severed"), { type: "project" });
   assert.equal(sev.ok, true, JSON.stringify(sev).slice(0, 300));
   const bSha = w.sha(b);
   const refused = current(w, b, ONE);
-  assert.deepEqual([refused.ok, refused.reason, refused.check], [false, "VERSION_CURRENT_UNRELATED", "C-25.30"]);
+  assert.deepEqual([refused.ok, refused.reason, "check" in refused ? refused.check : undefined], [false, "VERSION_CURRENT_UNRELATED", "C-25.30"]);
   assert.equal(w.sha(b), bSha, "a refused act writes nothing");
   assert.equal(w.sha(Q), qSha);
 });
