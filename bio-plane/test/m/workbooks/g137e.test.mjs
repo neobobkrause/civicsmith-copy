@@ -37,9 +37,10 @@ const stdoutOf = (v) => (v && typeof v === "object" && "stdout" in v ? v.stdout 
 const run = promisify(execFile);
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PRELOAD = join(HERE, "../../platform-sqlite.mjs");
+/** A test's context, as these tests use it. @typedef {{after: (fn: () => void) => void, diagnostic: (message: string) => void}} TestContext */
 const MiB = 1048576;
 
-/** @param {NodeTestContext} t @param {Shape} shape @param {string} job @returns {Promise<ChildOut>} */
+/** @param {TestContext} t @param {Shape} shape @param {string} job @returns {Promise<ChildOut>} */
 async function inChild(t, shape, job) {
   const dir = mkdtempSync(join(tmpdir(), "x20-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -70,7 +71,7 @@ test("R20 the add's three bounds are READ_BOUNDS rows read through boundOf, the 
 });
 
 /** SHEET X20 for a workbook of `n` cells: accepted, its first three constants bound and agreeing, every read and the
- *  recompute answering. @param {NodeTestContext} t @param {number} n */
+ *  recompute answering. @param {TestContext} t @param {number} n */
 async function x20(t, n) {
   const f = S.exact(n);
   assert.equal(f.cells, n);

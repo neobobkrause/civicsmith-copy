@@ -25,7 +25,7 @@ const str = (v) => { if (typeof v !== "string") throw new TypeError(`expected a 
 
 
 const tag = () => ({ Z99: { s: `${Math.random()}` } });
-/** A sheet as the fixture's `xlsx` builds it. @typedef {{name: string, cells: object, hidden?: boolean, hiddenRows?: number[], hiddenCols?: number[][]}} SheetSpec */
+/** @import { SheetSpec } from "./fixture.mjs" */
 /** @param {SheetSpec[]} sheets */
 async function lintOf(sheets) {
   const w = await seeded({}, xlsx(sheets));

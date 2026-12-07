@@ -86,7 +86,9 @@ test("R1 addWorkbook refuses in order NO_SHA, CAPTURE_NOT_HELD, NO_QUESTION, NO_
   assert.equal(at(read, "workbook", "period"), "FY2025");
   assert.equal(at(read, "workbook", "project"), w.P);
   assert.equal(at(read, "workbook", "author"), V("bob"));
-  assert.equal(at(read, "workbook", "origin", "bundle_id"), w.prov.homeOf(cap).bundleId, "the origin as provenance states it");
+  const home = w.prov.homeOf(cap);
+  if (!home) throw new TypeError("the capture has a home");
+  assert.equal(at(read, "workbook", "origin", "bundle_id"), home.bundleId, "the origin as provenance states it");
   assert.equal(at(read, "workbook", "origin", "route"), w.prov.captureGrade(cap).route);
   assert.equal(rec(await w.wb.addWorkbook({ ...good, by: V("carol") })).already, true, "a repeat");
   assert.equal(w.count("workbooks"), 1);
@@ -168,7 +170,9 @@ test("R13 a workbook whose project, capture or any bound source the viewer may n
     assert.deepEqual(absentOf(r), absent, "bob may not see the bound extent");
   /* the capture: its home moved into a project bob may not see */
   const w3 = await seeded();
-  w3.st.sql.exec(`UPDATE bundles SET project=? WHERE bundle_id=?`, w3.project("Private", "alice"), w3.prov.homeOf(w3.cap).bundleId);
+  const home3 = w3.prov.homeOf(w3.cap);
+  if (!home3) throw new TypeError("the capture has a home");
+  w3.st.sql.exec(`UPDATE bundles SET project=? WHERE bundle_id=?`, w3.project("Private", "alice"), home3.bundleId);
   w3.membership.reindexProjectSight();
   assert.deepEqual(absentOf(await w3.wb.readWorkbook({ ...w3.at, viewer: V("carol") })), absent, "a capture out of sight");
   /* a machine viewer sees it */

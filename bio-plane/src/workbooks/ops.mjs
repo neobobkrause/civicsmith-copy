@@ -65,7 +65,7 @@ export function workbooksOps(workbooks, url, body) {
     /* the bytes travel as base64, never raw octets, as content's crop does (its R32) */
     workbookexport: async () => {
       const r = await workbooks.exportRecipe({ calcId: q("calc"), viewer: q("viewer") });
-      if (!r || !r.found) return r;
+      if (!r || !("found" in r) || !r.found) return r;
       if (!("bytes" in r)) return r;
       const { bytes, ...rest } = r;
       return { ...rest, bytes_base64: base64(bytes) };

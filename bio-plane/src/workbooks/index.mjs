@@ -27,7 +27,7 @@ import { buildExport } from "./export.mjs";
 import { XLSX_CONTENT_TYPE, XLSX_MAX_COLUMNS } from "./xlsxwrite.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 import { boundOf, statement } from "../read-bounds.mjs";
-/** @import { RecordCore, RecordContext, RecordStorage, SqlHandle, SqlValue } from "../record-core/index.mjs" */
+/** @import { RecordCore, RecordStorage, SqlHandle, SqlValue } from "../record-core/index.mjs" */
 /** @import { Membership } from "../membership/index.mjs" */
 /** @import { Content } from "../content/index.mjs" */
 /** @import { Home, PartsNamed, CaptureGrade, Origin } from "../provenance/index.mjs" */
@@ -49,7 +49,9 @@ import { boundOf, statement } from "../read-bounds.mjs";
  *  @typedef {{record?: RecordCore, membership?: Membership, provenance?: ProvenanceReader | null, content?: Content | null,
  *    calculations?: CalculationsReader | null, recompute?: Engine | null, bytesOf?: BytesOf | null, now?: (() => string) | null}} WorkbooksDeps */
 /** The host: a Durable Object's state (`{storage}`) or its storage itself, with the plane's engine call.
- *  @typedef {(RecordContext | RecordStorage) & {readonly recompute?: Engine | null}} WorkbooksHost */
+ *  The storage holds its SQL (`storage.sql`), which the module's tables live in.
+ *  @typedef {({readonly storage: HostStorage} | HostStorage) & {readonly recompute?: Engine | null}} WorkbooksHost */
+/** A host's storage: record-core's, holding its SQL. @typedef {RecordStorage & {readonly sql: unknown}} HostStorage */
 /** Every refusal (R1–R11, R13, R22), with the figures each states beside it. @typedef {{ok: false, reason: string, detail: string}} Refusal */
 /** A workbook row as `workbooks` holds it. @typedef {{capture_sha: string, project: string, question: string, period: string, origin: string, author: string, at: string, facts: string}} WorkbookRow */
 /** A workbook row read back, its JSON read. @typedef {{capture_sha: string, project: string, question: string, period: unknown, origin: unknown, author: string, at: string, facts: Facts}} Workbook */
@@ -76,6 +78,10 @@ import { boundOf, statement } from "../read-bounds.mjs";
 const member = (v, k) => (v && typeof v === "object" && k in v ? Reflect.get(v, k) : undefined);
 /** @param {unknown} v @returns {v is unknown[]} */
 const isList = (v) => Array.isArray(v);
+/* the provenance content holds (its `provenance`, the one instance on the host), as this module reads it */
+/** @param {unknown} v @returns {v is ProvenanceReader} */
+const isProvenanceReader = (v) => !!v && typeof member(v, "homeOf") === "function" && typeof member(v, "partsNamed") === "function"
+  && typeof member(v, "captureGrade") === "function" && typeof member(v, "originOf") === "function";
 /* a range this module stored (`A1:B2` or `A1`, R3), as its two corners; a stored range is always two readable corners */
 /** @param {string} range @returns {[{row: number, col: number}, {row: number, col: number}]} */
 const corners = (range) => {
@@ -225,7 +231,7 @@ export function workbooksOf(ctx, deps = {}) {
 }
 
 export class Workbooks {
-  /** @type {RecordStorage} */ storage;
+  /** @type {HostStorage} */ storage;
   /** @type {SqlHandle} */ sql;
   /** @type {RecordCore} */ record;
   /** @type {Membership} */ membership;
@@ -235,13 +241,14 @@ export class Workbooks {
   /** @type {Engine | null} */ engine;
   /** @type {(sha: string) => Promise<Uint8Array | null> | Uint8Array | null} */ bytesOf;
   /** @type {() => string} */ now;
-  /** @param {WorkbooksDeps & {storage: RecordStorage}} deps */
+  /** @param {WorkbooksDeps & {storage: HostStorage}} deps */
   constructor({ storage, record, membership, provenance, content, calculations = null, recompute = null, bytesOf = null, now }) {
     this.storage = storage;
     this.sql = /** @type {SqlHandle} */ (storage.sql);
     this.record = record || recordOf({ storage });
     this.membership = membership || membershipOf({ storage }, { record: this.record });
-    this.provenance = provenance || (content && content.provenance) || null;
+    const contentProvenance = content ? member(content, "provenance") : null;
+    this.provenance = provenance || (isProvenanceReader(contentProvenance) ? contentProvenance : null);
     this.content = content || null;
     this.calculations = calculations;
     this.engine = typeof recompute === "function" ? recompute : null;

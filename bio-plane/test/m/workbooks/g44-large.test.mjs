@@ -38,10 +38,11 @@ const run = promisify(execFile);
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PRELOAD = join(HERE, "../../platform-sqlite.mjs");
 const MB = 1e6;
+/** A test's context, as these tests use it. @typedef {{after: (fn: () => void) => void, diagnostic: (message: string) => void}} TestContext */
 const MiB = 1048576;
 
 /** One job in a capped child: the lines it printed, as an object; `alive` when it reached its last line.
- *  @param {NodeTestContext} t @param {Shape | null} shape @param {string} job @param {string | number} [extra] @returns {Promise<ChildOut>} */
+ *  @param {TestContext} t @param {Shape | null} shape @param {string} job @param {string | number} [extra] @returns {Promise<ChildOut>} */
 async function inChild(t, shape, job, extra = "") {
   const dir = mkdtempSync(join(tmpdir(), "g44-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
