@@ -175,9 +175,12 @@ import {
  *
  * What the Worker is bound with, and what this shell hands itself between its pieces. A binding is judged where it is
  * used (R1, R91, R109), so each is stated as the shell reads it. */
-/** A request to the plane, as this shell builds it (R60). @typedef {{method?: string, headers: {[name: string]: string}, body?: string}} PlaneInit */
+/** A request's headers, by name. @typedef {{[name: string]: string}} HeaderList */
+/** A request this shell sends with a body. @typedef {{method: string, headers: HeaderList, body: string}} PostInit */
+/** A request to the plane, as this shell builds it (R60): a read with its headers only, or a write with its body.
+ *  @typedef {{headers: HeaderList} | PostInit} PlaneInit */
 /** The plane's service binding (R35, R47). @typedef {{fetch: (url: string, init: PlaneInit) => Promise<Response>}} PlaneBinding */
-/** A run's segment driver, as its namespace hands it out (R91). @typedef {{fetch: (url: string, init: PlaneInit) => Promise<Response>}} SegmentStub */
+/** A run's segment driver, as its namespace hands it out (R91). @typedef {{fetch: (url: string, init: PostInit) => Promise<Response>}} SegmentStub */
 /** The segment drivers' namespace (R91). @typedef {{idFromName: (name: string) => unknown, get: (id: unknown) => SegmentStub}} SegmentNamespace */
 /**
  * The Worker's bindings and vars this shell reads; a var arrives as the platform binds it and is read as a number.
@@ -363,8 +366,9 @@ async function askPlane(env, op, credential, store, query = null, body = null) {
   let url = `${PLANE_ORIGIN}/?op=${op}${store == null ? "" : `&store=${encodeURIComponent(store)}`}`;
   for (const [k, v] of Object.entries(query || {}))
     if (v != null && v !== "") url += `&${k}=${encodeURIComponent(String(v))}`;
-  /** @type {{[name: string]: string}} */
-  const headers = credential ? { authorization: `Bearer ${credential}` } : {};
+  /** @type {HeaderList} */
+  const headers = {};
+  if (credential) headers.authorization = `Bearer ${credential}`;
   const plane = env.PLANE;
   let res;
   try {
@@ -438,8 +442,8 @@ const isList = (v) => Array.isArray(v);
 /** A field of a value as it arrived: `v?.[name]` for an object, else nothing. @param {unknown} v @param {string} name @returns {unknown} */
 const fieldOf = (v, name) => (isArrived(v) ? v[name] : undefined);
 /** R6's shape, judged field by field in this order: `account` as R6 admits it.
- *  @param {Arrived} a @returns {a is Arrived & Account} */
-const isAccount = (a) => isKind(a.kind)
+ *  @param {unknown} a @returns {a is Account} */
+const isAccount = (a) => isArrived(a) && isKind(a.kind)
       && isLevel(a.level) && LEVEL_KINDS[a.level].some((k) => k === a.kind)
       && typeof a.member === "string" && !!a.member
       && (a.level === "project"
@@ -455,7 +459,7 @@ async function accountOf(body) {
   const a = body.account;
   if (a === undefined || a === null)
     return { refusal: refusal("NO_ACCOUNT", word("refusal.NO_ACCOUNT"), 409, { capability: "unavailable" }) };
-  if (!isArrived(a) || !isAccount(a))
+  if (!isAccount(a))
     return { refusal: refusal("BAD_ACCOUNT",
       localize("agent-worker.index.account_is_the_account_that", "account is the account that serves the member's act: {shape}, kind one of {kinds}, level one of {levels} (the team's account an API key only), and member the member whose act it serves; a project's account names its project, and no other does; a signin account is the member's own, its secret the token held for that member, and its suggestions switch, when sent, is true or false. What arrived is not one, and this member judges only what it is handed.", { shape: "{kind, level, secret, member}", kinds: ACCOUNT_KINDS.join(", "), levels: CASCADE_ORDER.join(", ") }),
       400, { field: "account" }) };
@@ -524,7 +528,8 @@ async function handleRun(req, env) {
      Durable Object, which runs it from an alarm whether or not the plane is still connected, and this answers 202 at
      once (ai-runs R82 waits only for this). With none bound (an instance not yet installed with it), the segment runs
      on this request and answers R28, as it always did; both paths end with the `segment_end` tick. */
-  if (segmentsBound(env)) {
+  const segments = segmentsOf(env);
+  if (segments) {
     let before;
     try {
       before = await segmentAnswer(env, checked, body, asked.body, doorTrace(req), null, true);
@@ -536,12 +541,13 @@ async function handleRun(req, env) {
     if (!("ready" in before)) return before.response;
     let res;
     try {
-      const stub = env.SEGMENTS.get(env.SEGMENTS.idFromName(runId));
+      const stub = segments.get(segments.idFromName(runId));
       const traced = doorTrace(req);
-      res = await stub.fetch("http://segment/start", { method: "POST", headers: {
-        "content-type": "application/json",
-        ...(traced.trace ? { [TRACE_HEADER]: traced.trace } : {}),
-        ...(traced.memberRef ? { [MEMBER_REF_HEADER]: traced.memberRef } : {}) },
+      /** @type {HeaderList} */
+      const headers = { "content-type": "application/json" };
+      if (traced.trace) headers[TRACE_HEADER] = traced.trace;
+      if (traced.memberRef) headers[MEMBER_REF_HEADER] = traced.memberRef;
+      res = await stub.fetch("http://segment/start", { method: "POST", headers,
         body: JSON.stringify({ body, whoami: asked.body }) });
     } catch (e) {
       return refusal("SEGMENT_NOT_ACCEPTED",
@@ -641,11 +647,16 @@ async function runSegment(env, checked, body, whoami, traced, deadline = null, b
 }
 
 /** R91: the codes of R28's `refusals`, each named once, in order. */
-/** @param {unknown} c @returns {c is string} */
-const isCode = (c) => typeof c === "string" && c !== "";
 /** @param {unknown} list @returns {string[]} */
-const refusalCodes = (list) => [...new Set((isList(list) ? list : []).map((r) => (isArrived(r) ? (r.code ?? r.reason) : undefined))
-  .filter(isCode))];
+function refusalCodes(list) {
+  /** @type {string[]} */
+  const codes = [];
+  for (const r of isList(list) ? list : []) {
+    const c = isArrived(r) ? (r.code ?? r.reason) : undefined;
+    if (typeof c === "string" && c) codes.push(c);
+  }
+  return [...new Set(codes)];
+}
 
 /**
  * @param {Env} env @param {Checked} checked @param {Arrived} body @param {unknown} whoami @param {Traced} traced
@@ -818,8 +829,9 @@ async function assistantReady(env, account) {
    segment bound and the plane dispatches the next (ai-runs R84), never as a killed handler. A second segment of a run
    whose segment is still held or running is refused `SEGMENT_RUNNING`: two would race the run's published state. */
 const DEFAULT_SEGMENT_WALL_MS = 10 * 60 * 1000;
-/** @param {Env} env @returns {env is Env & {SEGMENTS: SegmentNamespace}} */
-const segmentsBound = (env) => typeof env.SEGMENTS?.idFromName === "function" && typeof env.SEGMENTS?.get === "function";
+/** The segment drivers' namespace when it is bound as one, else null. @param {Env} env @returns {SegmentNamespace | null} */
+const segmentsOf = (env) => (typeof env.SEGMENTS?.idFromName === "function" && typeof env.SEGMENTS?.get === "function"
+  ? env.SEGMENTS : null);
 /** @param {Env} env @returns {number} */
 const segmentWallMs = (env) => (Number(env.MAX_SEGMENT_MS) > 0 ? Number(env.MAX_SEGMENT_MS) : DEFAULT_SEGMENT_WALL_MS);
 
