@@ -6,7 +6,7 @@ import { RUN_BOUNDS, RUN_ENDINGS, RUN_STATUS, RUN_NEVER_STARTED, runStatusFor, S
          checkBound, checkConsume, PLANE_COUNTED_BOUNDS, PLANE_DECIDED_BOUNDS, finishedBound, projectGate,
          PROJECT_GATE_GROUNDS, runConsultsProjects, checkRunContextKind, runPrincipalOf, runPrincipalGate,
          checkSkillVersion, parseSkillVersion, translationOf, AI_RUN_CHECKS } from "../../../src/run-rules/index.mjs";
-import { refusal } from "./helpers.mjs";
+import { refusal, keysOf } from "./helpers.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
 const BOUNDS = ["fetches", "subsessions", "wallclock", "runtime", "mints", "surfaces", "proposals", "pages", "lease"];
@@ -23,7 +23,9 @@ test("R1: the bounds and endings are exactly the named ones; runStatusFor answer
   /* control: running is never an answer about a run that ended */
   for (const x of [...BOUNDS, ...ENDINGS, "running"]) assert.notEqual(runStatusFor(x), "running");
   /* every bound and ending carries its sentence (converted from airun ARM V6 and skillsequencing: the ending texts) */
-  for (const v of Object.values({ ...RUN_BOUNDS, ...RUN_ENDINGS, ...STANDARD_BASIS, ...RUN_CONTEXTS })) {
+  const sentences = [...keysOf(RUN_BOUNDS).map((k) => RUN_BOUNDS[k]), ...keysOf(RUN_ENDINGS).map((k) => RUN_ENDINGS[k]),
+                     ...keysOf(STANDARD_BASIS).map((k) => STANDARD_BASIS[k]), ...keysOf(RUN_CONTEXTS).map((k) => RUN_CONTEXTS[k])];
+  for (const v of sentences) {
     assert.equal(typeof v, "string");
     assert.ok(v.length >= 10, v);
   }
@@ -39,11 +41,14 @@ test("R2: checkBound passes every bound and ending and refuses any other name as
   for (const b of [null, undefined, "", " ", "fetch", "LEASE", "__proto__", "constructor", "toString", 3, {}])
     refusal(checkBound(b), "AI_RUN_BOUND_UNNAMED");
   const r = checkBound("fetch");
+  assert.ok(r);
   assert.equal(r.check, "C-22.5");
   /* converted from airun's C-22.5 detail arm: the sentence names what was sent and what is legal */
   assert.match(r.detail, /^'fetch' names no bound and no ending/);
   for (const n of [...BOUNDS, ...ENDINGS]) assert.ok(r.detail.includes(n), n);
-  assert.match(checkBound(null).detail, /^'\(absent\)'/);
+  const absent = checkBound(null);
+  assert.ok(absent);
+  assert.match(absent.detail, /^'\(absent\)'/);
 });
 
 test("R3: checkConsume — a non-map/non-list shape or an unknown bound C-22.15; any figure for lease, or a caller's non-zero mints/surfaces, C-22.14; an absent or zero declared allowance C-22.16; a figure not a non-negative safe integer C-22.13", () => {
@@ -81,9 +86,9 @@ test("R3: checkConsume — a non-map/non-list shape or an unknown bound C-22.15;
   refusal(checkConsume([{ bound: "fetches", allowed: 3, consumed: -1 }], { list: true }), "AI_RUN_CONSUME_INVALID");
   refusal(checkConsume([{ bound: "mints", allowed: 3, consumed: 1 }], { list: true }), "AI_RUN_BOUND_PLANE_COUNTED");
   /* the first refusal wins, in the order given, and it names its bound */
-  assert.equal(checkConsume({ fetches: -1, nope: 1 }, { map: true }).code, "AI_RUN_CONSUME_INVALID");
-  assert.equal(checkConsume({ nope: 1, fetches: -1 }, { map: true }).code, "AI_RUN_BOUND_UNKNOWN");
-  assert.equal(checkConsume({ nope: 1 }, { map: true }).bound, "nope");
+  assert.equal(checkConsume({ fetches: -1, nope: 1 }, { map: true })?.code, "AI_RUN_CONSUME_INVALID");
+  assert.equal(checkConsume({ nope: 1, fetches: -1 }, { map: true })?.code, "AI_RUN_BOUND_UNKNOWN");
+  assert.equal(checkConsume({ nope: 1 }, { map: true })?.bound, "nope");
   /* never throws: options that are not an object are no options */
   for (const o of [null, 3]) assert.equal(checkConsume([["fetches", 1]], o), null);
 });
@@ -95,8 +100,9 @@ test("R13: proposals is a bound after surfaces, counted by the plane — a calle
   assert.equal(runStatusFor("proposals"), "stopped");
   assert.equal(checkBound("proposals"), null);
   for (const v of [1, 5, 6]) {
-    const r = refusal(checkConsume({ proposals: v }, { map: true }), "AI_RUN_BOUND_PLANE_COUNTED");
-    assert.equal(r.bound, "proposals");
+    const r = checkConsume({ proposals: v }, { map: true });
+    refusal(r, "AI_RUN_BOUND_PLANE_COUNTED");
+    assert.equal(r?.bound, "proposals");
     refusal(checkConsume([{ bound: "proposals", allowed: 9, consumed: v }], { list: true }), "AI_RUN_BOUND_PLANE_COUNTED");
   }
   assert.equal(checkConsume({ proposals: 0 }, { map: true }), null);
@@ -109,8 +115,9 @@ test("R13: proposals is a bound after surfaces, counted by the plane — a calle
   assert.equal(finishedBound([{ bound: "proposals", allowed: 5, consumed: 5 }, { bound: "surfaces", allowed: 1, consumed: 1 }]), "surfaces");
   assert.equal(finishedBound([{ bound: "proposals", allowed: 5, consumed: 5 }], { expired: true }), "proposals");
   /* the caller-spendable bounds named in C-22.15's detail leave out every plane-counted and plane-decided bound */
-  const detail = checkConsume({ nope: 1 }, { map: true }).detail;
-  assert.match(detail, /fetches, subsessions, wallclock, runtime \(/);
+  const unknown = checkConsume({ nope: 1 }, { map: true });
+  assert.ok(unknown);
+  assert.match(unknown.detail, /fetches, subsessions, wallclock, runtime \(/);
   /* control */
   refusal(checkConsume({ proposal: 1 }, { map: true }), "AI_RUN_BOUND_UNKNOWN");
 });
@@ -148,9 +155,11 @@ test("R5: runPrincipalGate compares caller and principal with a member credentia
                                      [null, "member:ann"], ["member:ann", null], [null, null], ["member:ann", "class:ai/tok1"]])
     refusal(runPrincipalGate({ caller, principal }), "AI_RUN_NOT_PRINCIPAL");
   const plain = runPrincipalGate({ caller: "member:bob", principal: "member:ann" });
+  assert.ok(plain);
   assert.equal(plain.check, "C-22.12");
   assert.match(plain.detail, /^ticking or closing a run is its principal's act/);
   const named = runPrincipalGate({ caller: "member:bob", principal: "member:ann", act: word("ai-runs.act.opening_question_under") });
+  assert.ok(named);
   assert.match(named.detail, /^opening a question under a run is its principal's act/);
   /* never throws: a call with no object is refused, never thrown on */
   for (const x of [null, undefined, 3, "x"]) refusal(runPrincipalGate(x), "AI_RUN_NOT_PRINCIPAL");
@@ -170,7 +179,9 @@ test("R6: projectGate — no actor passes unapplied (NO_MEMBER_BEHIND_CALLER); a
   }
   const joined = projectGate({ actor: "ann", contextType: "project", contextId: "P", projects: ["P"], projectsJoined: ["P"] });
   assert.deepEqual([joined.permitted, joined.applied, joined.ground, joined.why], [true, true, "PARTICIPANT", PROJECT_GATE_GROUNDS.PARTICIPANT]);
-  const out = refusal(projectGate({ actor: "ann", contextType: "project", contextId: "P-SECRET", projects: ["Q-HIDDEN"], projectsJoined: [] }), "AI_RUN_NOT_PROJECT_MEMBER");
+  const out = projectGate({ actor: "ann", contextType: "project", contextId: "P-SECRET", projects: ["Q-HIDDEN"], projectsJoined: [] });
+  refusal(out, "AI_RUN_NOT_PROJECT_MEMBER");
+  assert.ok(out.ok === false);
   assert.equal(out.check, "C-22.8");
   assert.equal(out.permitted, undefined, "a refusal carries no second verdict field");
   assert.ok(out.detail.includes("project P-SECRET"), "the detail names only what the caller sent");
@@ -189,7 +200,7 @@ test("R7: checkRunContextKind — a context type outside RUN_CONTEXTS, or a cont
                             ["__proto__", "__proto__"], ["inquiry", "project"], ["project", "inquiry"], ["inquiry", null],
                             ["project", undefined]])
     refusal(checkRunContextKind({ contextType: t, contextId: "X", found }), "AI_RUN_NO_SUCH_CONTEXT");
-  assert.equal(checkRunContextKind({ contextType: "inquiry", found: "project" }).check, "C-22.11");
+  assert.equal(checkRunContextKind({ contextType: "inquiry", found: "project" })?.check, "C-22.11");
   const absent = checkRunContextKind({ contextType: "project", contextId: "P", found: null });
   const other = checkRunContextKind({ contextType: "project", contextId: "P", found: "inquiry" });
   assert.deepEqual(absent, other, "an absent, a hidden and a mismatched context are one answer");
@@ -200,11 +211,13 @@ test("R8: checkSkillVersion — a blank version, or one not <pack>@<edition>, is
   for (const v of [null, undefined, "", "   ", 3, "3", "bio", "bio@", "@1", "bio@1@2", "bio @1", "bio@ 1", {}, ["bio@1"]])
     refusal(checkSkillVersion(v), "AI_RUN_SKILL_VERSION_UNNAMED");
   for (const v of ["bio@1", " bio@1 ", "someone-elses-pack@2026.1+abc", "x@y", "never-written@0"]) assert.equal(checkSkillVersion(v), null, v);
-  assert.equal(checkSkillVersion(null).check, "C-22.7");
+  assert.equal(checkSkillVersion(null)?.check, "C-22.7");
   /* converted from skillpack's R8 arm: the refusal's note quotes the value it refused */
-  assert.match(checkSkillVersion("3").detail, /^'3' names no pack/);
-  assert.match(checkSkillVersion(" bio @1 ").detail, /^'bio @1' names no pack/);
-  assert.match(checkSkillVersion("").detail, /named no skill version/);
+  const three = checkSkillVersion("3"), spaced = checkSkillVersion(" bio @1 "), blank = checkSkillVersion("");
+  assert.ok(three && spaced && blank);
+  assert.match(three.detail, /^'3' names no pack/);
+  assert.match(spaced.detail, /^'bio @1' names no pack/);
+  assert.match(blank.detail, /named no skill version/);
   assert.deepEqual(parseSkillVersion("bio@3+d1"), { pack: "bio", edition: "3", digest: "d1" });
   assert.deepEqual(parseSkillVersion(" bio@3 "), { pack: "bio", edition: "3", digest: null });
   for (const v of ["3", "", null]) assert.equal(parseSkillVersion(v), null);

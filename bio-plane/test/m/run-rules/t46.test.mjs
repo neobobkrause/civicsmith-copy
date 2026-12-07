@@ -15,12 +15,16 @@ import { localize } from "../../../src/setup-words/index.mjs";
 
 const EMPTY = Object.freeze({ id: "fixture", version: 2, matters: Object.freeze([]) });
 const FULL = Object.freeze({ id: "fixture", version: 2, matters: Object.freeze([{ id: "M1" }]) });
-const bar = (part, set = FULL, extra = {}) => ({ part, set: set.id, set_version: set.version, false_alarm_rate: 0,
-                                                 passed: true, graded_by: "harness", at: "2026-10-12T00:00:00Z", ...extra });
+/** A passed record on FULL, `extra` overriding its fields. @param {string} part @param {object} [extra] */
+const bar = (part, extra = {}) => ({ part, set: FULL.id, set_version: FULL.version, false_alarm_rate: 0,
+                                   passed: true, graded_by: "harness", at: "2026-10-12T00:00:00Z", ...extra });
+/** @param {string} mode */
 const ver = (mode) => ({ mode, run: `RUN-${mode}`, verified_by: "member:ann", at: "t", evidence: "op=audit clean" });
 const CHAIN = DEPLOYMENT_SEQUENCE.order.filter((m) => !Object.prototype.hasOwnProperty.call(DEPLOYMENT_SEQUENCE.deploys_apart, m));
 /** A part whose chain is not met with no verification held: a chain mode after the first. */
+/** @param {string} p */
 const chainBlocked = (p) => CHAIN.indexOf(p) > 0;
+/** @param {string} part */
 const labelOf = (part) => ({ kind: "untested", part, set: CIVICSMITH_TEST_SET.id, set_version: CIVICSMITH_TEST_SET.version,
                              words: "ai.label.untested" });
 
@@ -49,7 +53,7 @@ test("R29: on an empty set with testInstance exactly true, partAdmittedOn admits
   }
   /* control: only the literal true is a test instance */
   for (const opts of [{ testInstance: false }, {}, undefined, null, { testInstance: "yes" }, { testInstance: "true" },
-                      { testInstance: 1 }, { testInstance: [true] }, { testInstance: { on: true } }, Object.create({ testInstance: true }),
+                      { testInstance: 1 }, { testInstance: [true] }, { testInstance: { on: true } }, { __proto__: { testInstance: true } },
                       "testInstance", true])
     for (const p of TEST_BAR_PARTS)
       assert.deepEqual(partAdmittedOn(EMPTY, p, {}, opts), { admitted: false, untested: null }, `${p} ${JSON.stringify(opts)}`);
@@ -78,7 +82,7 @@ test("R29: the label follows the bar, not the instance — a passed record on a 
       assert.deepEqual(partAdmittedOn(FULL, p, held, opts), { admitted: true, untested: null }, `${p} ${JSON.stringify(opts)}`);
   }
   for (const extra of [{ passed: false }, { set: "group:oak" }, { set_version: 1 }, { false_alarm_rate: 2 }]) {
-    const held = { testBars: [bar("ask", FULL, extra)] };
+    const held = { testBars: [bar("ask", extra)] };
     assert.deepEqual(partAdmittedOn(FULL, "ask", held, { testInstance: true }), { admitted: true, untested: labelOf("ask") }, JSON.stringify(extra));
     assert.deepEqual(partAdmittedOn(FULL, "ask", held, { testInstance: false }), { admitted: false, untested: null }, JSON.stringify(extra));
   }
@@ -107,7 +111,7 @@ test("R29: the exception never sets or reads a deploy flag and never counts as a
 
 test("R29: partAdmitted(part, held, opts) is partAdmittedOn on Civicsmith's set; never throws, anything that is not a part answered not admitted", () => {
   for (const p of TEST_BAR_PARTS) for (const opts of [{ testInstance: true }, {}])
-    for (const held of [{}, { verifications: CHAIN.map(ver), testBars: [bar(p, CIVICSMITH_TEST_SET)] }])
+    for (const held of [{}, { verifications: CHAIN.map(ver), testBars: [bar(p, { set: CIVICSMITH_TEST_SET.id, set_version: CIVICSMITH_TEST_SET.version })] }])
       assert.deepEqual(partAdmitted(p, held, opts), partAdmittedOn(CIVICSMITH_TEST_SET, p, held, opts), p);
   for (const p of ["", "draft", "nope", null, undefined, 3, ["ask"]])
     for (const opts of [{ testInstance: true }, undefined])
@@ -134,7 +138,11 @@ test("R30: partRefusal(part) is AI_PART_NOT_DEPLOYED (C-22.29, the next free C-2
   assert.equal(partAdmitted("ask", {}).admitted, false);
   assert.equal(partAdmitted("ask", {}, { testInstance: true }).admitted, true);
   /* never throws: a part that is not a string is named as its first 40 characters */
-  for (const x of [null, undefined, 3, "x".repeat(99), {}]) assert.equal(refusal(partRefusal(x), "AI_PART_NOT_DEPLOYED").part.length <= 40, true);
+  for (const x of [null, undefined, 3, "x".repeat(99), {}]) {
+    const named = refusal(partRefusal(x), "AI_PART_NOT_DEPLOYED").part;
+    assert.ok(typeof named === "string", String(x));
+    assert.equal(named.length <= 40, true);
+  }
   /* the next free number: C-22.28 was the last taken, and no retired number is reused */
   const c22 = Object.values(AI_RUN_CHECKS).map((r) => r.check).filter((c) => c.startsWith("C-22.")).map((c) => Number(c.slice(5)));
   assert.equal(c22.filter((n) => n > 28).sort().join(), "29,30,31", "29 R30's, 30 R32's, 31 R35's");
@@ -205,7 +213,9 @@ test("R31: C-109.13 and C-109.14 take their translations from words.json's refus
                                                    "refusal.MEMBER_RUN_MODE_NOT_ADMITTED",
                                                    "refusal.LEVEL_EMPTY_NO_DOCUMENT_IN_SCOPE"]);
   for (const [key, en] of Object.entries(RUN_RULES_WORDS)) assert.equal(en, WORD(key), `${key} is the list's word, verbatim`);
-  for (const [code, n] of [["AI_RUN_REEXAM_NEEDS_RESPONSE", "C-109.13"], ["AI_RUN_REEXAM_OPEN", "C-109.14"]]) {
+  /** @type {Array<["AI_RUN_REEXAM_NEEDS_RESPONSE" | "AI_RUN_REEXAM_OPEN", string]>} */
+  const rows = [["AI_RUN_REEXAM_NEEDS_RESPONSE", "C-109.13"], ["AI_RUN_REEXAM_OPEN", "C-109.14"]];
+  for (const [code, n] of rows) {
     const row = AI_RUN_PLAN_CHECKS[code];
     assert.equal(row.translation, WORD(`refusal.${code}`), code);
     assert.equal(row.translation, RUN_RULES_WORDS[`refusal.${code}`], code);
