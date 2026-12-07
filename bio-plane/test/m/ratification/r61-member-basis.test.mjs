@@ -5,12 +5,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, cleanCase, fmText, CASE_BODY, V } from "./fixture.mjs";
+/** @import { MemberBasis } from "../../../src/ratification/index.mjs" */
+
+/** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
+const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
+/** The member basis this module handed the case gate, as this module built it. @param {object | null | undefined} b
+ *  @returns {MemberBasis | null | undefined} */
+const basisHanded = (b) => /** @type {MemberBasis | null | undefined} this module's own member basis */ (b);
 
 const CASE = "CASE-2026-0061";
 const M = "INQ-2026-0061-member", L = "INQ-2026-0061-leg", N = "INQ-2026-0061-other";
 const PIN = "ab".repeat(32), PIN_N = "cd".repeat(32), PIN_GONE = "ef".repeat(32);
 
 /* a member's bytes at its pin: one live leg, and `references` as the record holds them (`severed` or not, or none) */
+/** @param {string[]} references */
 const memberText = (references) => [
   "---", `id: ${M}`, "object_type: inquiry", "schema: inquiry@1",
   "basis:", `  - target: ${L}`, "    ground: first-hand", "    stance: supports",
@@ -21,6 +29,7 @@ const memberText = (references) => [
 const SEVERED = ["references:", `  - target: ${L}`, "    status: severed"];
 const LIVE = ["references:", `  - target: ${L}`, "    status: live"];
 
+/** @param {string} pinnedText */
 function setup(pinnedText) {
   const w = world();
   w.member("alice");
@@ -28,10 +37,12 @@ function setup(pinnedText) {
   const text = fmText(doc, { body: CASE_BODY });
   const bytes = new Map([[`${M}@${PIN}`, pinnedText]]);
   const real = w.record.textAtSha.bind(w.record);
-  w.record.textAtSha = (id, sha) => (bytes.has(`${id}@${sha}`) ? bytes.get(`${id}@${sha}`) : real(id, sha));
+  w.record.textAtSha = (id, sha) => (bytes.get(`${id}@${sha}`) ?? real(id, sha));
+  /** @type {(MemberBasis | null | undefined)[]} */
   const handed = [];
   const runCaseGate = w.promotion.runCaseGate.bind(w.promotion);
-  w.promotion.runCaseGate = (a) => { handed.push(a.memberBasis); return runCaseGate(a); };
+  w.promotion.runCaseGate = (a) => { handed.push(basisHanded(present(a).memberBasis)); return runCaseGate(a); };
+  /** @param {string} t */
   const preflight = (t) => w.r.caseRatifyPreflight({ text: t, signer: "alice", viewer: V("alice") });
   return { w, text, handed, preflight };
 }
@@ -51,14 +62,14 @@ test("R61: the case gate is handed a member's {basis, references} at its pinned 
 test("R61 (control): a member whose pinned bytes hold a live reference is handed that reference too, status live", () => {
   const { text, handed, preflight } = setup(memberText(LIVE));
   preflight(text);
-  assert.deepEqual(handed[0][M].references, [{ target: L, status: "live" }]);
-  assert.equal(handed[0][M].basis.length, 1);
+  assert.deepEqual(present(present(handed[0])[M]).references, [{ target: L, status: "live" }]);
+  assert.equal(present(present(handed[0])[M]).basis.length, 1);
 });
 
 test("R61 (control): a member whose pinned bytes name no references is handed an empty reference list beside its basis", () => {
   const { text, handed, preflight } = setup(memberText([]));
   preflight(text);
-  assert.deepEqual(handed[0][M], {
+  assert.deepEqual(present(handed[0])[M], {
     basis: [{ target: L, ground: "first-hand", stance: "supports" }],
     references: [],
   });
