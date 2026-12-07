@@ -69,7 +69,7 @@ export function storage() {
   const sql = {
     /** @param {string} q @param {...unknown} args @returns {Cursor} */
     exec(q, ...args) {
-      const literal = [...q.matchAll(/\b(?:GLOB|LIKE)\s+'((?:[^']|'')*)'/gi)].map((m) => m[1].replace(/''/g, "'"));
+      const literal = [...q.matchAll(/\b(?:GLOB|LIKE)\s+'((?:[^']|'')*)'/gi)].map((m) => (m[1] ?? "").replace(/''/g, "'"));
       const bound = /\b(?:GLOB|LIKE)\s+\?|\b(?:glob|like)\s*\(/i.test(q) ? args.filter((a) => typeof a === "string") : [];
       if ([...literal, ...bound].some((p) => Buffer.byteLength(p) > WORKERD_PATTERN_CAP))
         throw new Error("LIKE or GLOB pattern too complex");
@@ -276,7 +276,7 @@ export const STD = "STD-2026-0001-held", STD_HIDDEN = "STD-2026-0002-hidden";
  * @typedef {Object} StandardsStandIn
  * @property {{id: unknown, viewer: unknown}[]} asked
  * @property {boolean} broken
- * @property {(args: {id: string, viewer: string}) => ReturnType<Standards["standardRead"]> | {ok: true, id: string}} standardRead
+ * @property {(args: {id: string, viewer: string}) => {readonly ok: boolean}} standardRead the real answer, or a read held
  */
 /** @returns {StandardsStandIn} */
 export function standardsStandIn() {
