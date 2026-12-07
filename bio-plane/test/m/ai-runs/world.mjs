@@ -21,7 +21,7 @@ import { aiRunsOf, aiRunsOps } from "../../../src/ai-runs/index.mjs";
 /** @import { AiAccounts, ReferenceSet } from "../../../src/ai-accounts/index.mjs" */
 /** @import { PromoteAnswer, FactFn, FactRegistered, Refusal as PromotionRefusal, StepCheck, StepProjection, Registered as StepRegistered } from "../../../src/promotion/index.mjs" */
 /** @import { BiasService, Adopted } from "../../../src/bias/index.mjs" */
-/** @import { AiRuns } from "../../../src/ai-runs/index.mjs" */
+/** @import { AiRuns, OpenArgs } from "../../../src/ai-runs/index.mjs" */
 
 /**
  * A value a row of the world's store holds: text, a number or null (no table here holds bytes).
@@ -437,7 +437,7 @@ export function world({ env = {}, inquiry = undefined, deployedModes = undefined
 
 /** An open's arguments, well formed unless overridden: an organisation credential's run over `INQ`, started by ann's
  *  act and carried by her account (R52). */
-/** @param {WorldBody} [over] */
+/** @param {OpenArgs} [over] @returns {OpenArgs} */
 export const OPEN = (over = {}) => ({ run: "R1", contextType: "inquiry", contextId: INQ, principalPlane: ORG,
   principalClaude: ANN, skillVersion: "bio@1", viewer: "admin", at: T0, ...over });
 
