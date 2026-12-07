@@ -49,7 +49,7 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
 
 /** @import { JsonValue, JsonList, JsonRecord, Hid, MintExhausted } from "../record-core/index.mjs" */
 /** @import { Membership, SqlValue } from "../membership/index.mjs" */
-/** @import { StoreBinding } from "../store-place.mjs" */
+/** @import { StoreBinding, StoreEnv } from "../store-place.mjs" */
 /** @import { ManifestBundle, RerunAnswer } from "../bias/index.mjs" */
 /** @import { MigratedSurfacing } from "../inquiry/index.mjs" */
 /** @import { StepContext, Obj as PromotionPackage } from "../promotion/index.mjs" */
@@ -2856,7 +2856,7 @@ export class AiRuns {
     const ns = this.env && this.env.STORE;
     if (!ns || typeof ns.idFromName !== "function" || !this.ctx.id || typeof this.ctx.id.equals !== "function")
       return null;
-    for (const name of ["bio", "scratch"]) if (this.ctx.id.equals(storeId(this.env, name))) return name;
+    for (const name of ["bio", "scratch"]) if (this.ctx.id.equals(storeId(/** @type {StoreEnv<RunsObjectId, RunsStoreStub>} `STORE` was checked above through `ns` */ (this.env), name))) return name;
     return null;
   }
 
@@ -2909,7 +2909,7 @@ export class AiRuns {
       try { return credentialsOf(this.ctx).aiCredentialLook({ secretSha: sha }); } catch { return null; }
     }
     try {
-      const res = await storeStub(this.env || {}, "bio").fetch(`http://do/aicredentiallook?sha=${sha}`);
+      const res = await storeStub(/** @type {StoreEnv<RunsObjectId, RunsStoreStub>} with no `STORE` the call throws and is caught below */ (this.env || {}), "bio").fetch(`http://do/aicredentiallook?sha=${sha}`);
       const out = /** @type {{ok?: unknown, result?: CredentialSeen | null} | null} the `bio` object's `aicredentiallook` answer */ (await res.json().catch(() => null));
       return out && out.ok === true ? out.result : null;
     } catch { return null; }
