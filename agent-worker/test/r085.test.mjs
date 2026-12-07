@@ -11,6 +11,7 @@
  * plane: the caller takes the 202 and goes away, and the plane still sees the segment's ticks and its `segment_end`. */
 import "../../bio-plane/test/sandbox.mjs";
 import { readFileSync } from "node:fs";
+import { mock } from "node:test";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import worker from "../src/index.mjs";
@@ -166,31 +167,32 @@ function modelAnswer(body) {
 async function modelRun(planeCfg, answer = modelAnswer) {
   /** @type {Rec} */
   const rec = { calls: [], landed: [], requests: [] };
-  const saved = globalThis.fetch;
-  globalThis.fetch = /** @param {string | URL | Request} url @param {{body?: unknown}} [init] */ async (url, init) => {
+  mock.method(globalThis, "fetch", /** @param {string | URL | Request} url @param {{body?: unknown}} [init] */ async (url, init) => {
     const sent = apiBodyOf(bodyText(init));
     rec.requests.push(sent);
     return Response.json({ id: "msg", type: "message", role: "assistant",
       content: answer(sent), stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 } });
-  };
+  });
   try {
     const res = await worker.fetch(new Request("http://agent-worker/run", { method: "POST", body: JSON.stringify({
       run_id: "RUN-r085", store: "scratch", credential: AIK, account: ACCOUNT }) }),
       { VERSION: "r085", PLANE: planeStub(rec, planeCfg) });
     return { status: res.status, out: await answerOf(res), rec };
-  } finally { globalThis.fetch = saved; }
+  } finally { mock.restoreAll(); }
 }
 
 console.log("\n--- R92 · a check run's tick entries and its sub-agents' reports reach the log ---");
 {
   /* THE CAUSE, at the plane's own predicate: the entries this member used to send. */
-  const raw = { authority_kind: "run", authority: "RUN-r085", actor_class: "machine", level: "meaning",
-                subject_kind: "unstated", subject: "sub-session meaning -> report", state: "LOOKED_ABSENT",
-                governed: false, condition: FREE, detail: "nothing at this level", terminal: false };
+  /** The plane's own check of that entry, built afresh each time with the `condition` and `governed` given.
+   *  @param {string | null} condition @param {boolean} governed */
+  const checkRaw = (condition, governed) => checkObservation({ authority_kind: "run", authority: "RUN-r085",
+    actor_class: "machine", level: "meaning", subject_kind: "unstated", subject: "sub-session meaning -> report",
+    state: "LOOKED_ABSENT", governed, condition, detail: "nothing at this level", terminal: false });
   t("R92 (the cause): the entry a model's free condition made is refused by the plane's own check, C-22.4",
-    [checkObservation(raw)?.code, checkObservation(raw)?.check], ["AI_RUN_CONDITION_UNKNOWN", "C-22.4"]);
+    [checkRaw(FREE, false)?.code, checkRaw(FREE, false)?.check], ["AI_RUN_CONDITION_UNKNOWN", "C-22.4"]);
   t("R92 (the cause): so is a governed look stating a definitive state, C-22.2",
-    checkObservation({ ...raw, condition: null, governed: true })?.code, "AI_LOG_GOVERNED_ABSENCE");
+    checkRaw(null, true)?.code, "AI_LOG_GOVERNED_ABSENCE");
 
   const { status, out, rec } = await modelRun({ tick: "real" });
   const levelsLooked = out.fanout?.levels?.length ?? 0;
@@ -275,6 +277,9 @@ const { Miniflare } = await (async () => {
   return await import(pathToFileURL(resolved).href);
 })();
 const WORKER_SRC_PATH = fileURLToPath(new URL("../src/index.mjs", import.meta.url));
+/** A pause between two reads of what the fake plane recorded, while the workerd process runs on.
+ *  @param {number} ms @returns {Promise<void>} */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* The fake plane: answers a check run's ops, records every call, and serves the record at `op=__calls`. */
 const FAKE_PLANE = `
@@ -337,7 +342,7 @@ try {
   /** @type {SeenCall[]} */
   let seen = [];
   for (let i = 0; i < 100 && !seen.some((c) => c.op === "airuntick" && c.body?.segment_end); i += 1) {
-    await new Promise((r) => setTimeout(r, 100));
+    await sleep(100);
     seen = await calls();
   }
   const ticks = seen.filter((c) => c.op === "airuntick");
@@ -360,7 +365,7 @@ try {
   /** @type {SeenCall[]} */
   let mine = [];
   for (let i = 0; i < 100 && !mine.some((c) => c.body?.segment_end); i += 1) {
-    await new Promise((r) => setTimeout(r, 100));
+    await sleep(100);
     mine = (await calls()).slice(n0).filter((c) => c.op === "airuntick");
   }
   t("R91: a segment stopped on its own bound (max_steps) is accepted and ends `by` null, not done, with no error",
@@ -387,7 +392,7 @@ try {
   /** @type {SeenCall[]} */
   let chain = [];
   for (let i = 0; i < 100 && !chain.some((c) => c.op === "__continued"); i += 1) {
-    await new Promise((r) => setTimeout(r, 100));
+    await sleep(100);
     chain = (await calls()).slice(n1);
   }
   t("R93: the first segment is accepted, and the segment the plane dispatches from inside its segment_end tick is accepted too (202)",
@@ -395,7 +400,7 @@ try {
     [202, 202, null]);
   /* The continuation then runs: a second segment_end follows (the chain is dispatched once). */
   for (let i = 0; i < 100 && chain.filter((c) => c.body?.segment_end).length < 2; i += 1) {
-    await new Promise((r) => setTimeout(r, 100));
+    await sleep(100);
     chain = (await calls()).slice(n1);
   }
   t("R93: …and the dispatched segment runs to its own segment_end", chain.filter((c) => c.body?.segment_end).length, 2);
