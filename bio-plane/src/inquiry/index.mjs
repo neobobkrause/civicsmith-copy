@@ -65,7 +65,7 @@ import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlo
 /** @import { RecordCore, SqlHandle, InlineFile, BlobFile } from "../record-core/index.mjs" */
 /** @import { StepContext, PromoteAnswer, FactAnswer, StepRefusal } from "../promotion/index.mjs" */
 /** @import { ListenerRefused } from "../member-roster/index.mjs" */
-/** @import { Content, StaleNotice } from "../content/index.mjs" */
+/** @import { Content } from "../content/index.mjs" */
 /** @import { Connections } from "../connections/index.mjs" */
 /** @import { Entities, EntitiesStorage } from "../entities/index.mjs" */
 /** @import { Retrieval } from "../retrieval/index.mjs" */
@@ -77,7 +77,7 @@ import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlo
 /** @import { BiasService } from "../bias/index.mjs" */
 /** @import { FrontMap, FrontValue, Finding } from "../record-grammar/frontmatter.mjs" */
 /** @import { BundleGrammar, BundleContext } from "../record-grammar/bundle.mjs" */
-/** @import { DocPartition, LoggedChange } from "./partition.mjs" */
+/** @import { DocPartition, LoggedChange, StrengthPair } from "./partition.mjs" */
 /** @import { InquiryCheckRow } from "./checks.mjs" */
 
 /**
@@ -587,6 +587,24 @@ const messageOf = (e) => (isObj(e) ? e.message : undefined);
  * @typedef {{ source: string, since: string, raised: R[], listeners_failed?: unknown[] }} Reevaluation
  */
 /** R42: an act's `reevaluation` field, or its absence. @template [R=unknown] @typedef {{ reevaluation_absent: string } | { reevaluation: Reevaluation<R> }} ReevaluationField */
+/**
+ * R65: a group of a change `partitionOf` answers: a logged change's (`statement`, `asserted_by` and `at` null), or one the
+ * table holds as `ground` wrote it (its ground absent where the row named none).
+ * @typedef {{ ground?: FrontValue, statement: string | null, asserted_by: string | null, at: string | null, legs: number[] }} ChangeGroup
+ */
+/**
+ * R65: a change `partitionOf` answers: one read from the Session Log (`LoggedChange`), or one the table holds, with both
+ * pairs as `strength` answered them at the act and `strength_after_recorded` true.
+ * @typedef {Object} PartitionChange
+ * @property {string} at
+ * @property {string} by
+ * @property {string} act
+ * @property {string | null} reason
+ * @property {ChangeGroup[]} groups
+ * @property {StrengthPair | StrengthPairAnswer | null} strength_before
+ * @property {StrengthPair | StrengthPairAnswer | null} strength_after
+ * @property {boolean} strength_after_recorded
+ */
 /** R21 (dispose): a dependent a deferral raised, as the listener answered it, with the member it was raised for (`target`). @typedef {{ target: string, readonly [member: string]: unknown }} RaisedDependent */
 
 /* ------------------------------------------------------------------ the module */
@@ -3481,7 +3499,7 @@ export class Inquiry {
    *  viewer may not see, or that is no question, is answered as an absent one (R33). A divided or published question is
    *  read. Writes nothing; never throws. */
   /**
-   * @typedef {{ ok: true, id: string, changes: LoggedChange[] | Array<{ [key: string]: unknown }>, strength_now: StrengthPairAnswer | null,
+   * @typedef {{ ok: true, id: string, changes: PartitionChange[], strength_now: StrengthPairAnswer | null,
    *   strength_absent?: string } & DocPartition & ProjectsField} Partition
    */
   /** @param {{ id?: unknown, viewer?: unknown }} [args] @returns {Partition | ReadRefusal} */
@@ -3499,8 +3517,10 @@ export class Inquiry {
       const rows = this.#rows(`SELECT * FROM inquiry_ground_changes WHERE bundle_id=? ORDER BY change_id`, id);
       const held = new Set(rows.map((r) => `${r.at}\u0000${r.by}`));
       const changes = [...loggedChanges(md, (at, by) => held.has(`${at}\u0000${by}`)),
-        ...rows.map((r) => ({ at: r.at, by: r.by, act: r.act, reason: r.reason ?? null, groups: safeJson(r.groups) ?? [],
-          strength_before: safeJson(r.strength_before), strength_after: safeJson(r.strength_after),
+        ...rows.map((r) => ({ at: r.at, by: r.by, act: r.act, reason: r.reason ?? null,
+          groups: /** @type {ChangeGroup[]} the groups this module's `ground` wrote as JSON */ (safeJson(r.groups) ?? []),
+          strength_before: /** @type {StrengthPairAnswer | null} the pair this module's `ground` wrote as JSON */ (safeJson(r.strength_before)),
+          strength_after: /** @type {StrengthPairAnswer | null} the pair this module's `ground` wrote as JSON */ (safeJson(r.strength_after)),
           strength_after_recorded: true }))];
       const now = this.#strength(id);
       return { ok: true, id, ...partitionOfDoc(fm), changes, strength_now: now,
