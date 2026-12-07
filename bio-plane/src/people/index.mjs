@@ -34,30 +34,212 @@ import { SHIPPED_CHECKS, CHECK_MACHINE, conditionError, hypothesisNamed, evaluat
 export { PEOPLE_SCHEMA, PEOPLE_TABLES } from "./schema.mjs";
 export { SHIPPED_CHECKS, HOP_KINDS, HOPS_MAX, conditionError, evaluatePerson } from "./checks.mjs";
 
+/* ---- the kinds this module's interface states (S4) ---- */
+
+/** @import { RecordCore, ExpungeArgs } from "../record-core/index.mjs" */
+/** @import { Membership, NoSuchProjectRefusal } from "../membership/index.mjs" */
+/** @import { Lines } from "../lines/index.mjs" */
+/** @import { Sources } from "../sources/index.mjs" */
+/** @import { ProvenanceService } from "../provenance/index.mjs" */
+/** @import { Registry } from "../connection-grammar/index.mjs" */
+/** @import { Entities } from "../entities/index.mjs" */
+/** @import { Events } from "../events/index.mjs" */
+/** @import { Money } from "../money/index.mjs" */
+/** @import { Duties } from "../duties/index.mjs" */
+/** @import { Content } from "../content/index.mjs" */
+/** @import { DateTime, Undetermined, Refusal as CivilRefusal } from "../civil-time/kinds.mjs" */
+/** @import { LawfulDemand, IdentifierScheme } from "../../../jurisdictions/types.mjs" */
+/** @import { Readers, Condition, Match } from "./checks.mjs" */
+
+/** A value in one of this module's own SQL rows, as the store hands it over. @typedef {string | number | bigint | null} SqlValue */
+/** One row the store's SQL reads, column name to value. @typedef {{ readonly [column: string]: SqlValue }} SqlRow */
+/** The store's SQL handle this module uses (`ctx.storage.sql`, or a test's stand-in).
+ *  @typedef {{ exec(query: string, ...bindings: unknown[]): Iterable<SqlRow, undefined, undefined> }} SqlHandle */
+/** A Durable Object's storage: its SQL handle, and the transaction record-core runs its work in. `storage` reads
+ *  undefined on it, telling it from a state.
+ *  @typedef {{ sql: SqlHandle, transactionSync?: <T>(fn: () => T) => T, storage?: undefined }} PeopleStorage */
+/** A Durable Object state. @typedef {{ storage: PeopleStorage }} PeopleState */
+/** What a caller reaches this module over: a storage, or the state that holds one (K61). @typedef {PeopleStorage | PeopleState} PeopleCtx */
+/** A provider's instance held directly, or made on first use by calling it. @template T @typedef {T | (() => T)} Lazy */
+/**
+ * The services `peopleOf` and the constructor read on the first call (K61, K1563 (1)): each used module's instance, or
+ * a function answering it on first use; `registry` (connection-grammar's; the default one when absent) and `now`.
+ * @typedef {{ record?: RecordCore, membership?: Membership, entities?: Lazy<Entities> | null,
+ *   provenance?: Lazy<ProvenanceService> | null, content?: Lazy<Content> | null, sources?: Lazy<Sources> | null,
+ *   events?: Lazy<Events> | null, lines?: Lazy<Lines> | null, money?: Lazy<Money> | null, duties?: Lazy<Duties> | null,
+ *   registry?: Registry | null, now?: (() => string) | null }} PeopleDeps
+ */
+/** An object read member by member. @typedef {{ readonly [member: string]: unknown }} Members */
+
+/**
+ * A reason (R40): a word's key and its fills, drawn through `word(key, vars)`. @typedef {{ key: string, vars: WhyVars }} Why
+ */
+/** The fills of a reason this module words. @typedef {{ readonly [name: string]: string | number }} WhyVars */
+/** A reason an owner answered as a key, with its fills as the owner gave them (R40). @typedef {{ readonly key: string, readonly vars?: unknown }} KeyedWhy */
+/** A reason an owner answered and this module passes on as it answered it (R40): its sentence, or a keyed object.
+ *  @typedef {string | KeyedWhy} OwnerWhy */
+/** `{undetermined, why}` of a validity this module could not settle (R14, R40). @typedef {{ undetermined: true, why: Why | OwnerWhy }} Unsettled */
+/** A validity judged at a date. @typedef {"in" | "out" | Unsettled} Judged */
+
+/**
+ * The extra fields a refusal carries beyond its code and detail.
+ * @typedef {{ end?: string, entity_id?: string | null, kinds?: ReadonlyArray<string> | { a: unknown, b: unknown },
+ *   bases?: ReadonlyArray<string>, condition?: string, basis?: string, cause?: string, code?: string, check?: unknown,
+ *   translation?: unknown, claim_id?: unknown, question?: string | null, bound?: string, fact_id?: unknown,
+ *   grounds?: ReadonlyArray<string>, correction?: string, demand_kinds?: ReadonlyArray<string>, id?: unknown,
+ *   argument?: string, source?: unknown, hypothesis?: string, version?: unknown, levels?: ReadonlyArray<string>,
+ *   tie_id?: unknown }} RefusalExtra
+ */
+/** What this module reads of the active jurisdiction profiles' combined view (jurisdictions R12–R16).
+ *  @typedef {{ readonly lawful_demands?: ReadonlyArray<LawfulDemand>, readonly identifier_schemes?: ReadonlyArray<IdentifierScheme> }} ProfilesView */
+/** A scheme identifier an entity holds (entities R44), as this module compares it.
+ *  @typedef {{ scheme: string, id: unknown, normal: string, valid: Members | null }} Identifier */
+/** A validity as this module stores it in `valid_json` (R9). @typedef {{ from: unknown, to: unknown, precision: string, zone: string }} StoredValidity */
+/** Why a citation is refused (R9; R1's evidence): its code and detail, or content's own refusal of the extent.
+ *  @typedef {Members & { reason: unknown, detail: unknown }} CitationRefusal */
+/** A claim as the reads answer it (R1, R5). @typedef {{ claim_id: string, a: string, b: string, kind: string, basis: string,
+ *  grade: string, why: string, evidence: unknown, note: string, project: string | null,
+ *  valid: { from: string | null, to: string | null }, by: string | null, at: string,
+ *  withdrawn: { by: string | null, at: string, reason: string | null } | null }} ClaimView */
+/** The identity cluster as a viewer sees it (R5, R6). @typedef {{ state: "linked" | "undetermined", why?: Why,
+ *  members: string[], links: ClaimView[], unsure: ClaimView[], not_same_as: ClaimView[], truncated: boolean }} Cluster */
+/** What an act's withdrawal takes (R4, R11, R20). @typedef {{ reason?: unknown, by?: unknown }} WithdrawArgs */
+/** What `claimIdentity` takes (R1–R3), each member as the caller hands it.
+ *  @typedef {{ a?: unknown, b?: unknown, kind?: unknown, basis?: unknown, evidence?: unknown, project?: unknown,
+ *    note?: unknown, by?: unknown }} ClaimArgs */
+/** A birth or death fact a candidates comparison reads (R7). @typedef {{ fact_id: string, kind: string, value: string,
+ *  capture_sha: string, question: string | null }} LifeFact */
+/** What a person's record holds for a candidates comparison (R7). @typedef {{ names: unknown[], identifiers: Identifier[],
+ *  posts: Array<{ line_id: unknown, to: unknown }>, life: LifeFact[] }} Profile */
+/** What `recordPersonFact` takes (R9, R10), each member as the caller hands it.
+ *  @typedef {{ person?: unknown, kind?: unknown, value?: unknown, valid?: unknown, citation?: unknown, question?: unknown,
+ *    by?: unknown }} PersonFactArgs */
+/** What `expunge` takes (R12), each member as the caller hands it.
+ *  @typedef {{ id?: unknown, ground?: unknown, demandKind?: unknown, order?: unknown, reason?: unknown, by?: unknown }} PersonExpungeArgs */
+/** The two tables a person fact is held in (R9, R10). @typedef {"person_facts" | "person_contacts"} FactTable */
+/** A person fact as the reads answer it (R9, R10). @typedef {{ fact_id: string, member: string, kind: string, value: string,
+ *  valid: unknown, question: string | null, citation: { captureSha: string, extent: unknown }, grade: string | null,
+ *  by: string | null, at: string, withdrawn: { by: string | null, at: string, reason: string | null } | null,
+ *  publishable?: false }} FactView */
+/** The key of a row an expunge removes (R12). @typedef {{ source: string, person: string } | { fact_id: string }
+ *  | { claim_id: string } | { tie_id: string }} ExpungeKey */
+/** The row an expunge removes (R12), by its table and key. @typedef {{ table: "source_person_links", key: { source: string, person: string } }
+ *  | { table: FactTable, key: { fact_id: string } } | { table: "identity_claims", key: { claim_id: string } }
+ *  | { table: "member_ties", key: { tie_id: string } }} ExpungeTarget */
+/** An item of `recordedBy`, with the canonical extent it is ordered by. @typedef {RecordedByItem & { canonical: string | undefined }} RecordedItem */
+/** A line as a read answers it, naming the cluster member it is held on (R13, R15); each member as lines answered it.
+ *  @typedef {{ member: string, line_id: unknown, kind: unknown, from: unknown, to: unknown, capacity: unknown,
+ *    title: string | null, valid: unknown, grade: { assertion: unknown, ends: unknown }, citation: unknown,
+ *    current_through?: string }} LineItem */
+/** An issuer's scheme identifier as a credential answers it (R15). @typedef {{ scheme: string, id: unknown, valid: Members | null }} IssuerId */
+/** A credential's issuer identifier (the first in the profile's scheme order, and all of them when more than one), or
+ *  null with why (R15); it carries nothing of the line it is set beside (no `current_through`).
+ *  @typedef {{ issuer_identifier: null, issuer_identifier_why: string, current_through?: never }
+ *  | { issuer_identifier: IssuerId, issuer_identifiers?: IssuerId[], current_through?: never }} IssuerFields */
+/** A statement or act of the cluster's (R16), each member as events answered it.
+ *  @typedef {{ event_id: string, kind: unknown, when: unknown, members: string[], as: string[] }} StatementItem */
+/** A money fact of an interest (R15), each member as money answered it. @typedef {{ member: string, side: "payee" | "payer",
+ *  fact_id: unknown, kind: unknown, amount: unknown, as_read: unknown, currency: unknown, period: unknown, from: unknown,
+ *  to: unknown, grade: unknown, source: unknown, citation: unknown }} MoneyItem */
+/** What the directory counts of an entity's mentions (R37). @typedef {{ documents: Set<SqlValue | undefined>,
+ *  questions: Set<SqlValue | undefined>, projects: Set<SqlValue | undefined>, newest: string | null }} Tally */
+/** A directory row's order key, as its cursor carries it (R37). @typedef {{ mine: boolean, newest_added: string | null, entity: string }} DirectoryKey */
+/** A person holding an office today (R41). @typedef {{ entity: string, label: unknown }} Holder */
+/** A post a person holds today, with its office and body (R37). @typedef {{ line_id: unknown, title: string | null, capacity: unknown,
+ *  office: { entity: unknown, label: unknown }, body: { entity: unknown, label: unknown } | null }} DirectoryPost */
+/** Who a directory row is today (R37, R38): an organisation's kind, sector and note with who wrote it, or a person's
+ *  posts. @typedef {{ kind: unknown, sector: unknown, note: unknown, note_by: string | null, machine: boolean }
+ *  | { posts: DirectoryPost[] }} DirectoryToday */
+/** A directory row's look (R37, R38, R41): its name, the words `q` matches, its posts and who it is today.
+ *  @typedef {{ name: unknown, words: string[], posts: DirectoryPost[], today: DirectoryToday, holders?: Holder[] }} DirectoryLook */
+/** A row the directory follows (R37). @typedef {DirectoryKey & { kind: SqlValue | undefined, t: Tally, look?: DirectoryLook }} DirectoryRow */
+/** A post a staffing read answers (R18), each member as lines answered it. @typedef {{ unit: string, person: unknown,
+ *  line_id: unknown, capacity: unknown, valid: unknown, grade: { assertion: unknown, ends: unknown }, citation: unknown }} StaffItem */
+/** A check's result as `op=interestchecks` answers it and R25's listeners are told it (R24): the machine's, "Noticed".
+ *  @typedef {{ result_id: string, check: string, version: number, name: string, project: string | null, derivation: unknown,
+ *    denominator: { label: string, counted: number | null }, at: string, by: string, layer: string, label: string,
+ *    mark: string, detail: string }} ResultView */
+/** What a `neighbours` read is handed (connection-grammar R6–R8), each member as the walk hands it; `host` the state
+ *  the default registry's entry reads through. @typedef {{ node?: unknown, kinds?: unknown, at?: unknown, page?: unknown,
+ *  viewer?: unknown, scope?: unknown, host?: unknown }} NeighboursIn */
+/** One hop in connection-grammar's shape (R26): a claim, evidentiary, its evidence and grade the claim's.
+ *  @typedef {{ id: string, from: string, to: string, kind: string, owner: string, valid: { from: string | null, to: string | null,
+ *    precision: string, zone: string }, evidence: Array<{ source: string, extent: unknown, end: string } | { source: string, statement: string }>,
+ *    grade: { assertion: string, ends: string[] }, derived: null, why: string, undetermined?: { why: KeyedWhy | Why } }} Hop */
+/** Who withdrew an act, when and why (R4, R11, R20). @typedef {{ by: string | null, at: string, reason: string | null }} Withdrawn */
+/** events R49's two own refusals (K2116): their code, and no catalogue row.
+ *  @typedef {{ ok: false, refused: string, code: string, reason: string, why: string }} ShapeRefusal */
+/** An item `recordedBy` answers (R36; events R49's shape). @typedef {{ module: string, record: string, kind: string, field: string,
+ *  extent: unknown, relation: unknown, by: string | null, at: string, withdrawn: boolean }} RecordedByItem */
+/** A row of the directory's page (R37, R41). @typedef {{ entity: string, kind: SqlValue | undefined, name: unknown,
+ *  today: DirectoryToday, documents: number, questions: number, projects: number, newest_added: string | null,
+ *  mine: boolean, holders?: Holder[] | undefined }} DirectoryEntry */
+/** A member's tie as its member and administrators read it (R20). @typedef {{ tie_id: string, member: string, entity: string,
+ *  kind: string, note: string, attribution: string, at: string, withdrawn: Withdrawn | null }} TieView */
+/** A check as `checkResults` answers it (R24): gated with why, or its open results.
+ *  @typedef {{ check: string, version: number, name: string, machine: boolean, denominator: string }
+ *    & ({ gated: true, reason: string } | { gated: false, results: ResultView[], count: number, truncated: boolean })} CheckResults */
+/** A check as `listChecks` answers it (R22). @typedef {{ check: string, version: number, name: string, condition: unknown,
+ *  denominator: string, project: string | null, machine: boolean, by: string | null, at: string, open: boolean }} CheckView */
+/* The rows of this module's own tables (schema.mjs), as its statements read them back. */
+/** An `identity_claims` row (R1–R4). @typedef {{ claim_id: string, a: string, b: string, kind: string, basis: string,
+ *  grade: string, why: string, evidence_json: string | null, note: string, project: string | null, valid_from: string | null,
+ *  valid_to: string | null, by_actor: string | null, at: string, withdrawn_by: string | null, withdrawn_at: string | null,
+ *  withdrawn_reason: string | null }} ClaimRow */
+/** A `person_facts` or `person_contacts` row (R9). @typedef {{ fact_id: string, person: string, kind: string, value: string,
+ *  valid_json: string, capture_sha: string, extent_json: string, by_actor: string | null, at: string,
+ *  withdrawn_by: string | null, withdrawn_at: string | null, withdrawn_reason: string | null, question: string | null }} FactRow */
+/** A `member_ties` row (R20). @typedef {{ tie_id: string, member: string, entity: string, kind: string, note: string,
+ *  attribution: string, at: string, withdrawn_by: string | null, withdrawn_at: string | null, withdrawn_reason: string | null }} TieRow */
+/** A `source_person_links` row (R21). @typedef {{ source: string, person: string, evidence: string, sight_json: string,
+ *  by_actor: string | null, at: string }} LinkRow */
+/** An `interest_checks` row (R22). @typedef {{ check_id: string, version: number, name: string, condition_json: string,
+ *  denominator: string, project: string | null, machine: number, by_actor: string | null, at: string }} CheckRow */
+/** An `interest_check_gates` row (R24). @typedef {{ check_id: string, version: number, gold_set: string,
+ *  false_alarm_rate: number, by_actor: string | null, at: string }} GateRow */
+/** An `interest_check_results` row (R23). @typedef {{ result_id: string, check_id: string, version: number,
+ *  project: string | null, derivation_json: string, denominator: string, told: number, at: string }} ResultRow */
+/** A statement's one-column `SELECT 1 AS x` row: something is held. @typedef {{ x: number }} HeldRow */
+/** A refusal this module answers: a false `ok`, its code, a detail sentence, and the extras.
+ *  @typedef {{ ok: false, reason: string, detail: string } & RefusalExtra} Refusal */
+
 const MODULE = "people";
 
 /* The closed vocabularies (R1, R9, R20, R12). */
+/** A claim's basis (R2). @typedef {"identifier" | "corroborated_name" | "name" | "testimony"} ClaimBasis */
+/** @type {ReadonlyArray<string>} */
 export const CLAIM_KINDS = Object.freeze(["same_as", "not_same_as", "unsure"]);
+/** @type {ReadonlyArray<ClaimBasis>} */
 export const CLAIM_BASES = Object.freeze(["identifier", "corroborated_name", "name", "testimony"]);
 /* R2 (K1488): each basis earns exactly one grade. */
+/** @type {Readonly<{ identifier: "A", corroborated_name: "B", name: "C", testimony: "D" }>} */
 export const BASIS_GRADE = Object.freeze({ identifier: "A", corroborated_name: "B", name: "C", testimony: "D" });
 /* R1, R7 (I-32, DEC-384): the entity kinds an identity claim can join: persons and the organisation kinds, two of one kind. */
+/** @type {ReadonlyArray<string>} */
 export const CLAIM_ENTITY_KINDS = Object.freeze(["person", ...ORGANISATION_KINDS]);
+/** @type {ReadonlyArray<string>} */
 export const FACT_KINDS = Object.freeze(["name", "birth", "death", "locality", "address", "contact"]);
+/** @type {ReadonlyArray<string>} */
 export const CONTACT_KINDS = Object.freeze(["address", "contact"]);
 /* R9 (C7, K4303): the fact kinds an organisation (institution, body, movement) takes; birth, death and locality are a person's. */
+/** @type {ReadonlyArray<string>} */
 export const ORGANISATION_FACT_KINDS = Object.freeze(["name", "address", "contact"]);
+/** @type {ReadonlyArray<string>} */
 export const TIE_KINDS = Object.freeze(["employer", "relative", "business", "other"]);
 /* R20 (K1490; case-disclosures R27): the attribution levels a member chooses for a tie's disclosure. */
+/** @type {ReadonlyArray<string>} */
 export const ATTRIBUTION_LEVELS = Object.freeze(["group", "project", "cover", "name"]);
+/** @type {ReadonlyArray<string>} */
 export const EXPUNGE_GROUNDS = Object.freeze(["unlawful", "confidential", "court_order", "lawful_demand"]);
 /* R26 (K1486): the members' words for the identity kinds. */
+/** @type {ReadonlyArray<{ kind: string, word: string, class: string }>} */
 export const IDENTITY_KIND_WORDS = Object.freeze([
   { kind: "same_as", word: "same person?", class: "evidentiary" },
   { kind: "not_same_as", word: word("label.identityclaimkinds.not_same_as"), class: "evidentiary" },
   { kind: "unsure", word: word("label.identityclaimkinds.unsure"), class: "evidentiary" },
 ]);
 /* R29 (K1471, K1473, K1486): words no outward text of this module uses. */
+/** @type {ReadonlyArray<string>} */
 export const FORBIDDEN_WORDS = Object.freeze(["knows", "conflict", "suspicious", "most connected"]);
 
 /* The bounds. R5: a cluster's members and claims; R17: every list a read answers; R7: candidates. */
@@ -75,10 +257,17 @@ export const DIRECTORY_MAX = 200;
 export const DIRECTORY_Q_MAX = 200;
 /* R41 (DEC-330 A50): `show` also lists the record's other kinds; `everything` is every kind of entities R1 but `proceeding`, which
    has its screen of its own. `both` (people and organisations) stays the default. */
+/** What a directory shows (R37, R41). @typedef {"both" | "people" | "organisations" | "offices" | "ordinances" | "contracts" | "funds" | "sources" | "everything"} DirectoryShow */
+/** @type {ReadonlyArray<DirectoryShow>} */
 export const DIRECTORY_SHOW = Object.freeze(["both", "people", "organisations", "offices", "ordinances", "contracts", "funds", "sources", "everything"]);
 export const DIRECTORY_HOLDERS_MAX = 5;
+/** @type {ReadonlyArray<number>} */
 export const DIRECTORY_SINCE = Object.freeze([30, 90, 365]);
+/** @type {ReadonlyArray<string>} */
 const ORG_KINDS = ORGANISATION_KINDS;
+/** @type {Readonly<{ people: ReadonlyArray<string>, organisations: ReadonlyArray<string>, both: ReadonlyArray<string>,
+ *  offices: ReadonlyArray<string>, ordinances: ReadonlyArray<string>, contracts: ReadonlyArray<string>, funds: ReadonlyArray<string>,
+ *  sources: ReadonlyArray<string>, everything: ReadonlyArray<string> }>} */
 const SHOW_KINDS = Object.freeze({
   people: ["person"], organisations: [...ORG_KINDS], both: ["person", ...ORG_KINDS], offices: ["office"], ordinances: ["ordinance"],
   contracts: ["contract"], funds: ["fund", "program"], sources: ["source"], everything: ENTITY_KINDS.filter((k) => k !== "proceeding"),
@@ -90,60 +279,107 @@ export const GATE_RATE_MAX = 0.2;
 export const HINT_MARK = word("mark.hint.label");
 export const HINT_DETAIL = word("people.check_noticed_hint", { hint_mark: String(HINT_MARK) });
 /* R2 (K1488): the people line kinds a name match is corroborated by. */
+/** @type {ReadonlyArray<string>} */
 const STATEMENT_ROLES = Object.freeze(["decider", "signatory", "implementer", "author"]);
 const TEXT_MAX = 2000;
+/** @type {ReadonlyArray<string>} */
+const RELATIONS = ["same", "narrower", "wider"];
+/** @type {ReadonlyArray<FactTable>} */
+const FACT_TABLES = ["person_facts", "person_contacts"];
+/** @type {ReadonlyArray<string>} */
+const PRECISIONS = ["day", "minute", "second", "edtf"];
+/** @type {ReadonlyArray<string>} */
+const EDGES = ["start", "end"];
 /* The machine's reading viewer: a machine credential sees every row (membership R43), for evaluating checks. */
 const MACHINE_VIEWER = "class:daemon";
 
+/** @param {unknown} v @returns {v is string} */
 const filled = (v) => typeof v === "string" && v.trim() !== "";
+/** @param {unknown} v @returns {v is Members} */
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @returns {v is ReadonlyArray<unknown>} */
+const isList = (v) => Array.isArray(v);
+/* Whether `v` is one of `list` (`includes`, which never matches a value of another type). */
+/** @template {string | number} T @param {ReadonlyArray<T>} list @param {unknown} v @returns {v is T} */
+const oneOf = (list, v) => list.some((x) => x === v);
+/* A condition `conditionError` accepts (R22). */
+/** @param {unknown} c @returns {c is Condition} */
+const isCondition = (c) => !conditionError(c);
+/** @param {unknown} v @param {number} [max] @returns {string} */
 const clean = (v, max = TEXT_MAX) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+/** @param {string} reason @param {string} detail @param {RefusalExtra} [extra] @returns {Refusal} */
 const refuse = (reason, detail, extra = {}) => ({ ok: false, reason, detail, ...extra });
 /* R40 (N1226): an undetermined answer's reason is a key with its fills, `{key, vars}`, drawn through `word(key, vars)`;
    never English. A reason an owner answers (civil-time, lines, events, duties) is passed on as that owner answers it. */
+/** @param {string} key @param {WhyVars} [vars] @returns {Why} */
 const why = (key, vars = {}) => ({ key, vars });
-const answered = (w) => filled(w) || (isObj(w) && filled(w.key));
+/** @param {unknown} w @returns {w is KeyedWhy} */
+const isKeyed = (w) => isObj(w) && filled(w.key);
+/** @param {unknown} w @returns {w is OwnerWhy} */
+const answered = (w) => filled(w) || isKeyed(w);
 /* R40 (K3865): the sentence a reason reads as, through `word`, for a composed key's `{why}` fill (lines R21 takes its
    owner's reason as text); an owner's sentence is itself, and a key `word` cannot read is null. */
+/** @param {unknown} w @returns {string | null} */
 const sentenceOf = (w) => {
   if (filled(w)) return w;
-  try { return isObj(w) && filled(w.key) ? word(w.key, w.vars ?? {}) : null; } catch { return null; }
+  try { return isKeyed(w) ? word(w.key, isObj(w.vars) ? w.vars : {}) : null; } catch { return null; }
 };
 /* R40 (connection-grammar R6): a hop's undetermined reason is a `{key, vars}`; an owner's reason that is no key is the
    owner's failure to say why, answered with `key` instead. */
-const keyedReason = (w, key) => (isObj(w) && filled(w.key) ? w : why(key));
+/** @param {unknown} w @param {string} key @returns {KeyedWhy | Why} */
+const keyedReason = (w, key) => (isKeyed(w) ? w : why(key));
 /* N617: every act is recorded under the control plane's stamp; a row never carries a null `by`. */
+/** @param {string} what @returns {Refusal} */
 const noBy = (what) => refuse("NO_BY", `${what} is recorded under the act's stamped author (by); with none, nothing was written`);
-const json = (v) => { try { return JSON.parse(v); } catch { return null; } };
+/* This module's own JSON columns, read back (a NULL column reads as JSON's null, as `JSON.parse` reads it). */
+/** @param {string | null | undefined} v @returns {unknown} */
+const json = (v) => { try { return JSON.parse(String(v)); } catch { return null; } };
+/* An owner's list answer: its items, or none for a refusal. Each item is an object its owner answered. */
+/** @param {unknown} r @returns {ReadonlyArray<Members>} */
 const listOf = (r) => {
-  if (!r || r.ok === false) return [];
-  for (const k of ["items", "lines", "events", "facts", "duties", "statements", "identifiers"]) if (Array.isArray(r[k])) return r[k];
-  return Array.isArray(r) ? r : [];
+  if (!r || (isObj(r) && r.ok === false)) return [];
+  if (isObj(r)) for (const k of ["items", "lines", "events", "facts", "duties", "statements", "identifiers"]) { const v = r[k]; if (isList(v)) return v.filter(isObj); }
+  return isList(r) ? r.filter(isObj) : [];
 };
+/** @param {Members} l @returns {unknown} */
 const lineId = (l) => l.line_id ?? l.id ?? null;
+/** @param {Members} l @returns {unknown} */
 const lineFrom = (l) => l.from ?? l.from_entity ?? null;
+/** @param {Members} l @returns {unknown} */
 const lineTo = (l) => l.to ?? l.to_entity ?? null;
+/** @param {Members} e @returns {unknown} */
 const eventId = (e) => e.event_id ?? e.id ?? null;
+/** @param {Members} f @returns {unknown} */
 const factIdOf = (f) => f.fact_id ?? f.id ?? null;
+/** @param {unknown} p @returns {unknown} */
 const partyEntity = (p) => (isObj(p) ? p.entity ?? null : typeof p === "string" ? p : null);
-const roleNames = (roles) => (Array.isArray(roles) ? roles.map((r) => (isObj(r) ? r.role : r)).filter(filled) : []);
+/** @param {unknown} roles @returns {string[]} */
+const roleNames = (roles) => (isList(roles) ? roles.map((r) => (isObj(r) ? r.role : r)).filter(filled) : []);
 /* The `by` of an act as a member id: a machine stamp names no member. */
+/** @param {unknown} by @returns {string | null} */
 const memberOf = (by) => (typeof by !== "string" || !by.trim() || isMachineIdentity(by) ? null
   : by.startsWith("member:") ? by.slice(7) || null : by.trim());
 /* The member a viewer names: the founder's two spellings, `member:<id>`, or none (a machine, or no viewer). */
+/** @param {unknown} viewer @returns {string | null} */
 const viewerMember = (viewer) => (viewer === "admin" ? "admin"
   : typeof viewer === "string" && viewer.startsWith("member:") && viewer.length > 7 ? viewer.slice(7) : null);
 /* A bound of one list (R17): at most `max`, `truncated` when one more was there. */
+/** @template T @param {ReadonlyArray<T>} items @param {number} [max] @param {boolean} [truncated] @returns {{ items: T[], truncated: boolean }} */
 const bounded = (items, max = READ_LIST_MAX, truncated = false) =>
   ({ items: items.slice(0, max), truncated: truncated || items.length > max });
 
+/** @type {WeakMap<object, People>} */
 const instances = new WeakMap();
+/** @type {Set<WeakRef<People>>} */
 const live = new Set();           /* R26 (K1563 (1)): every instance made in this isolate, weakly held */
 
 /** K61, K1563 (1): the one People for a Durable Object's storage. `deps` is read on the first call only: `record`,
  *  `membership`, `entities`, `provenance`, `content`, `sources`, `events`, `lines`, `money`, `duties` (each the real
  *  module on the same host when not given, reached on first use; a dep given as a function is called once, then), and
- *  `registry` (connection-grammar's; the default one when absent), `now`. */
+ *  `registry` (connection-grammar's; the default one when absent), `now`.
+ *  @param {PeopleCtx} ctx a Durable Object state (`{storage}`) or its storage
+ *  @param {PeopleDeps | null} [deps]
+ *  @returns {People} the same instance for every caller over one storage */
 export function peopleOf(ctx, deps = {}) {
   const storage = ctx && ctx.storage ? ctx.storage : ctx;
   let p = instances.get(storage);
@@ -152,73 +388,135 @@ export function peopleOf(ctx, deps = {}) {
     const record = d.record ?? recordOf(ctx);
     const membership = d.membership ?? membershipOf(ctx, { record });
     const real = {
+      /** @type {() => Entities} */
       entities: () => entitiesOf(ctx, { record, membership }),
+      /** @type {() => ProvenanceService} */
       provenance: () => provenanceOf(ctx),
+      /** @type {() => Content} */
       content: () => contentOf(ctx, { record, membership }),
+      /** @type {() => Sources} */
       sources: () => sourcesOf(ctx, { record, membership }),
+      /** @type {() => Events} */
       events: () => eventsOf(ctx, { record, membership }),
+      /** @type {() => Lines} */
       lines: () => linesOf(ctx, { record }),
+      /** @type {() => Money} */
       money: () => moneyOf(ctx, { record, membership }),
+      /** @type {() => Duties} */
       duties: () => dutiesOf(ctx, { record, membership }),
     };
-    const pick = (k) => (d[k] !== undefined && d[k] !== null ? d[k] : real[k]);
-    p = new People(storage, { ...d, record, membership, entities: pick("entities"), provenance: pick("provenance"),
-                              content: pick("content"), sources: pick("sources"), events: pick("events"), lines: pick("lines"),
-                              money: pick("money"), duties: pick("duties") });
+    p = new People(storage, { ...d, record, membership,
+                              entities: d.entities !== undefined && d.entities !== null ? d.entities : real.entities,
+                              provenance: d.provenance !== undefined && d.provenance !== null ? d.provenance : real.provenance,
+                              content: d.content !== undefined && d.content !== null ? d.content : real.content,
+                              sources: d.sources !== undefined && d.sources !== null ? d.sources : real.sources,
+                              events: d.events !== undefined && d.events !== null ? d.events : real.events,
+                              lines: d.lines !== undefined && d.lines !== null ? d.lines : real.lines,
+                              money: d.money !== undefined && d.money !== null ? d.money : real.money,
+                              duties: d.duties !== undefined && d.duties !== null ? d.duties : real.duties });
     instances.set(storage, p);
   }
   return p;
 }
 
+/** The options the constructor reads (`peopleOf` makes each when absent): `record`, `membership`, and the `entities`,
+ *  `events` and `lines` services this module always reads through, always given.
+ *  @typedef {PeopleDeps & { record: RecordCore, membership: Membership, entities: Lazy<Entities>, events: Lazy<Events>,
+ *    lines: Lazy<Lines>, money: Lazy<Money> }} PeopleOpts */
+/** A registration of R19's, R25's or R35's: the module, its function and the order it came in. @template F
+ *  @typedef {{ module: string, fn: F, seq: number }} Listening */
+/** A roster source (R19): asked with the organisation, date and viewer of a staffing read.
+ *  @typedef {(args: { organisation: string, at: unknown, viewer: unknown }) => unknown} RosterSource */
+/** A result listener (R25). @typedef {(notice: { result: ResultView }) => unknown} ResultListener */
+/** A checks-changed listener (R35). @typedef {(notice: { check: string, project: string | null }) => unknown} ChangedListener */
+
 export class People {
-  #sql; #record; #membership;
-  #deps = {};            /* the used modules' services, each an instance or a function answering it on first use */
-  #registry; #now; #declared = false;
+  /** @type {SqlHandle} */ #sql;
+  /** @type {RecordCore} */ #record;
+  /** @type {Membership} */ #membership;
+  /* the used modules' services, each an instance or a function answering it on first use */
+  /** @type {Lazy<Entities>} */ #entitiesDep;
+  /** @type {Lazy<ProvenanceService> | null} */ #provenanceDep;
+  /** @type {Lazy<Content> | null} */ #contentDep;
+  /** @type {Lazy<Sources> | null} */ #sourcesDep;
+  /** @type {Lazy<Events>} */ #eventsDep;
+  /** @type {Lazy<Lines>} */ #linesDep;
+  /** @type {Lazy<Money>} */ #moneyDep;
+  /** @type {Lazy<Duties> | null} */ #dutiesDep;
+  /** @type {Registry} */ #registry;
+  /** @type {() => string} */ #now;
+  #declared = false;
+  /** @type {Listening<RosterSource>[]} */
   #roster = [];          /* R19: {module, fn, seq} in the modules' order */
+  /** @type {Listening<ResultListener>[]} */
   #onResult = [];        /* R25: {module, fn, seq} */
+  /** @type {Listening<ChangedListener>[]} */
   #onChanged = [];       /* R35: {module, fn, seq} */
 
-  constructor(storage, { record, membership, entities, provenance = null, content = null, sources = null, events = null,
-                         lines = null, money = null, duties = null, registry = null, now = null } = {}) {
+  /** @param {PeopleStorage} storage @param {PeopleOpts} [opts] */
+  constructor(storage, { record, membership, entities, provenance = null, content = null, sources = null, events,
+                         lines, money, duties = null, registry = null, now = null } = /** @type {PeopleOpts} */ ({})) {
     this.#sql = storage.sql;
     this.#record = record;
     this.#membership = membership;
-    this.#deps = { entities, provenance, content, sources, events, lines, money, duties };
+    /* an absent `events`, `lines` or `money` reads as none (null), as an absent `entities` does */
+    this.#entitiesDep = entities; this.#provenanceDep = provenance; this.#contentDep = content; this.#sourcesDep = sources;
+    this.#eventsDep = events; this.#linesDep = lines; this.#moneyDep = money; this.#dutiesDep = duties;
     this.#now = typeof now === "function" ? now : () => new Date().toISOString();
     this.#registry = registry || defaultRegistry;
     this.#registerOwner(!registry);
   }
 
-  #dep(name) { const d = this.#deps[name]; return typeof d === "function" ? (this.#deps[name] = d()) : d ?? null; }
-  get #entities() { return this.#dep("entities"); }
-  get #provenance() { return this.#dep("provenance"); }
-  get #content() { return this.#dep("content"); }
-  get #sources() { return this.#dep("sources"); }
-  get #events() { return this.#dep("events"); }
-  get #lines() { return this.#dep("lines"); }
-  get #money() { return this.#dep("money"); }
-  get #duties() { return this.#dep("duties"); }
+  /* Each used module's service: a function given is called once, on first use, and its answer kept. */
+  get #entities() { const d = this.#entitiesDep; return typeof d === "function" ? (this.#entitiesDep = d()) : d ?? null; }
+  get #provenance() { const d = this.#provenanceDep; return typeof d === "function" ? (this.#provenanceDep = d()) : d ?? null; }
+  get #content() { const d = this.#contentDep; return typeof d === "function" ? (this.#contentDep = d()) : d ?? null; }
+  get #sources() { const d = this.#sourcesDep; return typeof d === "function" ? (this.#sourcesDep = d()) : d ?? null; }
+  get #events() { const d = this.#eventsDep; return typeof d === "function" ? (this.#eventsDep = d()) : d ?? null; }
+  get #lines() { const d = this.#linesDep; return typeof d === "function" ? (this.#linesDep = d()) : d ?? null; }
+  get #money() { const d = this.#moneyDep; return typeof d === "function" ? (this.#moneyDep = d()) : d ?? null; }
+  get #duties() { const d = this.#dutiesDep; return typeof d === "function" ? (this.#dutiesDep = d()) : d ?? null; }
 
-  #rows(q, ...a) { return [...this.#sql.exec(q, ...a)]; }
-  #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
+  /* The rows of a statement over this module's own tables, decoded as the row kind it reads (its own channel, R2). */
+  /** @template [T=never] @param {string} q @param {unknown[]} a @returns {T[]} */
+  #rows(q, ...a) {
+    /** @type {unknown[]} the rows as the store hands them back, before they are decoded */
+    const held = [...this.#sql.exec(q, ...a)];
+    return /** @type {T[]} */ (held);
+  }
+  /** @template [T=never] @param {string} q @param {unknown[]} a @returns {T | null} */
+  #one(q, ...a) { /** @type {T[]} */ const r = this.#rows(q, ...a); return r.length ? r[0] ?? null : null; }
+  /* Whether a statement over this module's own tables reads any row (`#one` answers a row, or null). */
+  /** @param {string} q @param {unknown[]} a @returns {boolean} */
+  #has(q, ...a) { return this.#rows(q, ...a).length > 0; }
+  /* The rows of a statement reading another module's tables by their read contracts (entities', record-core's,
+     provenance's), each read member by member. */
+  /** @param {string} q @param {unknown[]} a @returns {SqlRow[]} */
+  #foreignRows(q, ...a) { return [...this.#sql.exec(q, ...a)]; }
 
   /* ===================================================================== *
    * BOOT (R33, R6, R22)
    * ===================================================================== */
 
-  /** This module's tables at every boot, idempotent; the declarations (R33) once; the shipped checks (R22) once. */
+  /** This module's tables at every boot, idempotent; the declarations (R33) once; the shipped checks (R22) once.
+   *  @returns {void} @throws {Error} when record-core refuses its tables (`declare`) */
   migrate() {
     const bare = PEOPLE_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
     for (const st of bare.split(";")) { const t = st.trim(); if (t) this.#sql.exec(t); }
     /* a store made before a column was added gains it in place (R9's question, T35) */
     for (const [table, column, decl] of ADDITIVE_COLUMNS)
-      if (!this.#rows(`PRAGMA table_info(${table})`).some((r) => r.name === column)) this.#sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`);
+    {
+      /** @type {Array<{ name: string }>} */
+      const columns = this.#rows(`PRAGMA table_info(${table})`);
+      if (!columns.some((r) => r.name === column)) this.#sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`);
+    }
     this.declare();
     this.#installShipped();
   }
 
   /** R33: every table declared explicitly through record-core's `declareTable`, the cluster cache derived-rebuildable
-   *  with its rebuild (R6; record-core R77). Once per instance; a refusal is a wiring defect and throws. */
+   *  with its rebuild (R6; record-core R77). Once per instance; a refusal is a wiring defect and throws.
+   *  @returns {{ ok: true, already: true } | { ok: true }} @throws {Error} when record-core refuses them */
   declare() {
     if (this.#declared) return { ok: true, already: true };
     const r = this.#record.declareTable(MODULE, [...PEOPLE_TABLES.map((t) => ({ ...t })),
@@ -232,7 +530,7 @@ export class People {
   /* R22 (K1491): the machine's shipped checks, held once each as version 1 by the machine's stamp. */
   #installShipped() {
     for (const c of SHIPPED_CHECKS) {
-      if (this.#one(`SELECT 1 AS x FROM interest_checks WHERE name=? AND machine=1`, c.name)) continue;
+      if (this.#has(`SELECT 1 AS x FROM interest_checks WHERE name=? AND machine=1`, c.name)) continue;
       const at = this.#now();
       this.#record.transact(() => {
         const { id } = this.#record.allocId("CHK", at.slice(0, 4));
@@ -249,32 +547,43 @@ export class People {
    * sight. Every withheld item answers exactly as an absent one.
    * ===================================================================== */
 
+  /** @param {unknown} viewer @returns {boolean} */
   #denied(viewer) { return viewerPredicate(viewer).scope === "DENY"; }
+  /** @returns {Refusal} */
   static #noViewer() {
     return refuse("NO_VIEWER", "a read names the member reading, stamped by the control plane; with none, nothing is answered");
   }
+  /** @param {unknown} project @param {unknown} viewer @returns {boolean} */
   #seesProject(project, viewer) {
     if (!filled(project)) return !this.#denied(viewer);
     return this.#membership.inSight(project, viewer) === true;
   }
+  /** @param {unknown} captureSha */
   #homeOf(captureSha) {
     try { return this.#provenance && typeof this.#provenance.homeOf === "function" ? this.#provenance.homeOf(captureSha) : null; }
     catch { return null; }
   }
+  /** @param {unknown} captureSha @param {unknown} viewer @returns {boolean} */
   #seesCapture(captureSha, viewer) {
     if (this.#denied(viewer)) return false;
     const home = this.#homeOf(captureSha);
     return !!home && this.#membership.inSight(home.bundleId, viewer) === true;
   }
+  /** @param {unknown} memberId @returns {boolean} */
   #isAdmin(memberId) {
     return filled(memberId) && typeof this.#membership.isAdministrator === "function" && this.#membership.isAdministrator(memberId) === true;
   }
-  /* R25: a row of another module the viewer may read, asked of its owner (absent answers alike). */
+  /* R25: a row of another module the viewer may read, asked of its owner (absent answers alike); an owner not given
+     answers as none. */
+  /** @param {unknown} row @param {unknown} viewer @returns {boolean} */
   #rowVisible(row, viewer) {
+    if (!isObj(row)) return false;   /* reading a member of a row that is no object answers false, as a failed read does */
     try {
-      if (row.module === "lines") { const r = this.#lines.readLine({ lineId: row.id, viewer }); return !!(r && r.ok !== false && r.found !== false); }
-      if (row.module === "events") { const r = this.#events.readEvent({ eventId: row.id, viewer }); return !!(r && r.ok !== false && r.found !== false); }
-      if (row.module === "money") { const r = this.#money.readFact({ factId: row.id, viewer }); return !!(r && r.ok !== false && r.found !== false); }
+      /** @type {unknown} */
+      let r;
+      if (row.module === "lines") { r = this.#lines.readLine({ lineId: row.id, viewer }); return !!r && !(isObj(r) && (r.ok === false || r.found === false)); }
+      if (row.module === "events") { r = this.#events.readEvent({ eventId: row.id, viewer }); return !!r && !(isObj(r) && (r.ok === false || r.found === false)); }
+      if (row.module === "money") { r = this.#money?.readFact({ factId: row.id, viewer }); return !!r && !(isObj(r) && (r.ok === false || r.found === false)); }
     } catch { return false; }
     return false;
   }
@@ -284,63 +593,85 @@ export class People {
    * ===================================================================== */
 
   /* The registered entity, or null. */
+  /** @param {unknown} id @returns {Members | null} */
   #entity(id) {
     try {
+      /** @type {unknown} */
       const r = this.#entities.readEntity({ entityId: id });
-      return r && r.found ? r.entity : null;
+      return isObj(r) && r.found && isObj(r.entity) ? r.entity : null;
     } catch { return null; }
   }
   /* R1, R9: a person's refusals: NO_SUCH_ENTITY then NOT_A_PERSON, each naming the end when `end` is given. */
+  /** @param {unknown} id @param {string | null} [end] */
   #personRefusal(id, end = null) {
     const extra = end ? { end } : {};
     if (!filled(id) || !this.#entities.has(id)) return noSuchEntity(id ?? null, extra);
     const e = this.#entity(id);
-    if (!e || e.kind !== "person")
-      return refuse("NOT_A_PERSON", `${id} is registered as ${e ? `a ${e.kind}` : "something"}, not a person`, { entity_id: id, ...extra });
+    if (!e || e.kind !== "person") {
+      const detail = `${id} is registered as ${e ? `a ${e.kind}` : "something"}, not a person`;
+      return end ? refuse("NOT_A_PERSON", detail, { entity_id: id, end }) : refuse("NOT_A_PERSON", detail, { entity_id: id });
+    }
     return null;
   }
   /* R1, R7 (I-32): the refusals for an end of a claim or a candidates read: NO_SUCH_ENTITY, then NOT_A_PERSON for a kind no
      claim joins (the code is kept); the entity's kind answers `kind` on success. */
+  /** @param {unknown} id @param {string | null} [end] */
   #claimableRefusal(id, end = null) {
     const extra = end ? { end } : {};
     if (!filled(id) || !this.#entities.has(id)) return noSuchEntity(id ?? null, extra);
     const e = this.#entity(id);
-    if (!e || !CLAIM_ENTITY_KINDS.includes(e.kind))
-      return refuse("NOT_A_PERSON", localize("people.index.registered_no_claim_joins", "{id} is registered as {what}, which no identity claim joins (a person or an organisation)", { id: String(id), what: String(e ? `a ${e.kind}` : "something") }), { entity_id: id, ...extra });
+    if (!e || !oneOf(CLAIM_ENTITY_KINDS, e.kind)) {
+      const detail = localize("people.index.registered_no_claim_joins", "{id} is registered as {what}, which no identity claim joins (a person or an organisation)", { id: String(id), what: String(e ? `a ${e.kind}` : "something") });
+      return end ? refuse("NOT_A_PERSON", detail, { entity_id: id, end }) : refuse("NOT_A_PERSON", detail, { entity_id: id });
+    }
     return null;
   }
   /* The live names of a person, as their aliases stand in the registry. */
+  /** @param {unknown} id @returns {unknown[]} */
   #names(id) {
     const e = this.#entity(id);
-    return e && Array.isArray(e.aliases) ? e.aliases.filter((a) => !a.withdrawn).map((a) => a.alias) : [];
+    return e && isList(e.aliases) ? e.aliases.filter((a) => !(isObj(a) && a.withdrawn)).map((a) => (isObj(a) ? a.alias : undefined)) : [];
   }
   /* The other entities of the same kind holding a fold of one of `id`'s names (entities R6), with the name each shares. */
+  /** @param {unknown} id @param {unknown} [kind] @returns {Map<unknown, unknown>} */
   #sharingName(id, kind = "person") {
-    const out = new Map();
+    const out = new Map(/** @type {Array<[unknown, unknown]>} */ ([]));
     for (const name of this.#names(id)) {
+      /** @type {unknown} */
       let r;
       try { r = this.#entities.entitiesByAlias({ alias: name }); } catch { r = null; }
-      for (const e of r && Array.isArray(r.entities) ? r.entities : []) {
-        if (e.entity_id !== id && e.kind === kind && !out.has(e.entity_id)) out.set(e.entity_id, name);
+      for (const e of isObj(r) && isList(r.entities) ? r.entities : []) {
+        if (isObj(e) && e.entity_id !== id && e.kind === kind && !out.has(e.entity_id)) out.set(e.entity_id, name);
       }
     }
     return out;
   }
   /* The scheme identifiers an entity holds (entities R44), not withdrawn, each {scheme, id, normal, valid}. */
+  /** @param {unknown} id @returns {Identifier[]} */
   #identifiers(id) {
+    /** @type {unknown} */
     let r;
     try { r = typeof this.#entities.identifiersOf === "function" ? this.#entities.identifiersOf(id) : null; } catch { r = null; }
-    return listOf(r).filter((x) => isObj(x) && !x.withdrawn && filled(x.scheme) && (filled(x.id) || filled(x.normal)))
-      .map((x) => ({ scheme: x.scheme, id: x.id ?? x.normal, normal: String(x.normal ?? x.id).trim().toLowerCase(),
-                     valid: isObj(x.valid) ? x.valid : null }));
+    /** @type {Identifier[]} */
+    const out = [];
+    for (const x of listOf(r)) {
+      const scheme = x.scheme;
+      if (!x.withdrawn && filled(scheme) && (filled(x.id) || filled(x.normal)))
+        out.push({ scheme, id: x.id ?? x.normal, normal: String(x.normal ?? x.id).trim().toLowerCase(), valid: isObj(x.valid) ? x.valid : null });
+    }
+    return out;
   }
+  /** @returns {ProfilesView} */
   #view() {
     const ids = typeof this.#record.getSetting === "function" ? this.#record.getSetting("jurisdiction_profiles") : null;
     const c = combine(Array.isArray(ids) ? ids : []);
-    return c && c.ok ? c.view : {};
+    /** @type {ProfilesView} none: the profiles name nothing */
+    const none = {};
+    return c && c.ok && c.view ? c.view : none;
   }
 
   /* A date asked as a day, a minute, an instant or a date-time value, as civil-time reads it. */
+  /** @param {unknown} at @param {unknown} [zone] */
   static #dateOf(at, zone = "UTC") {
     if (isObj(at)) return at;
     if (typeof at !== "string") return null;
@@ -353,15 +684,17 @@ export class People {
      lines R7) stays so. `currentThrough` is the day an open-ended `holds` line is stated current through (lines R21): at
      a date no later than it the line is `in`, and after it stays undetermined. Event bounds are read as their owner
      answers them, with the resolved edge as their `at`. */
+  /** @param {unknown} valid @param {unknown} at @param {unknown} [currentThrough] @returns {Judged} */
   static #judge(valid, at, currentThrough = null) {
     if (!isObj(valid)) return { undetermined: true, why: why("people.why.validity_stated") };
     if (valid.undetermined) return { undetermined: true, why: answered(valid.why) ? valid.why : why("people.why.owner_settle_validity") };
     const v = { from: valid.from ?? null, to: valid.to ?? null, precision: valid.precision || "day", zone: valid.zone || "UTC" };
+    /** @param {{ from: unknown, to: unknown, precision: unknown, zone: unknown }} x @returns {Judged} */
     const judge = (x) => {
       try {
         const r = validAt({ valid: x, basis: null }, People.#dateOf(at, x.zone));
         if (r === "in" || r === "out") return r;
-        if (r && r.refused) return { undetermined: true, why: answered(r.why) ? r.why : why("people.why.owner_settle_validity") };
+        if (r && "refused" in r && r.refused) return { undetermined: true, why: answered(r.why) ? r.why : why("people.why.owner_settle_validity") };
         return { undetermined: true, why: r && answered(r.why) ? r.why : why("people.why.owner_settle_validity") };
       } catch { return { undetermined: true, why: why("people.why.owner_settle_validity") }; }
     };
@@ -373,25 +706,31 @@ export class People {
     return { undetermined: true, why: owner !== null ? why("lines.why.stated_current_through", { why: owner, day: currentThrough }) : r.why };
   }
   /* R9: a validity as civil-time's value, or the bound it refuses. */
+  /** @param {unknown} valid @returns {{ refused: "valid" | "precision" | "from" | "to", why: string } | { refused?: undefined, valid: StoredValidity }} */
   static #validity(valid) {
     if (!isObj(valid)) return { refused: "valid", why: "a validity is {from, to, precision, zone}" };
     const precision = valid.precision || "day";
-    if (!["day", "minute", "second", "edtf"].includes(precision)) return { refused: "precision", why: word("people.why.precision", { precision: String(precision) }) };
+    if (!oneOf(PRECISIONS, precision)) return { refused: "precision", why: word("people.why.precision", { precision: String(precision) }) };
     const zone = filled(valid.zone) ? valid.zone : "UTC";
-    for (const side of ["from", "to"]) {
+    /** @type {ReadonlyArray<"from" | "to">} */
+    const sides = ["from", "to"];
+    for (const side of sides) {
       const b = valid[side];
       if (b === null || b === undefined) continue;
       if (isObj(b)) {
         if (b.value !== undefined && b.event !== undefined) return { refused: side, why: word("people.why.bound_gives_value") };
-        if (filled(b.event) && ["start", "end"].includes(b.edge)) continue;
+        if (filled(b.event) && oneOf(EDGES, b.edge)) continue;
         if (b.value === undefined) return { refused: side, why: word("people.why.event_bound_names") };
       }
       const value = isObj(b) ? b.value : b;
       if (typeof value !== "string") return { refused: side, why: word("people.why.bound_date_value") };
+      /** @type {{ earliest: string | null, latest: string | null } | CivilRefusal} */
       let r;
-      try { r = bounds({ value, precision: isObj(b) && b.precision ? b.precision : precision, zone: isObj(b) && b.zone ? b.zone : zone }); }
-      catch (e) { r = { refused: "DATE_INVALID", why: String((e && e.message) || e) }; }
-      if (r && r.refused) return { refused: side, why: r.why };
+      /* the caller's bound, handed to civil-time as the caller gave it (its own argument, R2 case 4): civil-time states
+         its precision and zone as text, and refuses one it cannot read */
+      try { r = bounds(/** @type {DateTime} */ ({ value, precision: isObj(b) && b.precision ? b.precision : precision, zone: isObj(b) && b.zone ? b.zone : zone })); }
+      catch (e) { r = { refused: "DATE_INVALID", why: String((isObj(e) && e.message) || e) }; }
+      if (r && "refused" in r && r.refused) return { refused: side, why: r.why };
     }
     return { valid: { from: valid.from ?? null, to: valid.to ?? null, precision, zone } };
   }
@@ -399,6 +738,7 @@ export class People {
   /* R9 (T35; N698, DEC-164 (4), K1941): a citation as `{captureSha, extent}`, or a match a find answered (retrieval
      R73: `{kind, words, capture_sha, extent, origin}`), read as its capture and extent and nothing else, so being found
      changes no refusal, no grade and no sight. Anything else answers as given, for the refusal to name. */
+  /** @param {unknown} c @returns {unknown} */
   static #cited(c) {
     if (!isObj(c)) return c;
     if (filled(c.captureSha)) return { captureSha: c.captureSha, extent: c.extent };
@@ -406,26 +746,29 @@ export class People {
     return c;
   }
   /* A citation `{captureSha, extent}`: a capture the record holds, and an extent content judges (R9; R1's evidence). */
+  /** @param {unknown} c @param {string} what @returns {CitationRefusal | null} */
   #citationRefusal(c, what) {
     if (!isObj(c) || !filled(c.captureSha) || !isObj(c.extent))
       return { reason: "NO_CITATION", detail: `${what} cites a captured document and a part of it: {captureSha, extent}` };
     if (!this.#homeOf(c.captureSha))
       return { reason: "NO_CITATION", detail: `${what} names no captured document the record holds` };
     /* content's own judgment of the extent against that capture (content R-extent checks), as lines reads a passage */
+    /** @type {unknown} */
     let bad;
     try {
       canonicalExtent(c.extent);
       const ctx = this.#content && typeof this.#content.contentContextFor === "function" ? this.#content.contentContextFor(c.captureSha) : {};
       bad = checkContentExtent(c.extent, ctx);
-    } catch (e) { bad = { reason: "CONTENT_EXTENT_UNREADABLE", detail: String((e && e.message) || e) }; }
-    if (bad) return { ...bad, reason: bad.reason || bad.code || "NO_CITATION", detail: bad.detail || `${what}'s extent is not a part of that capture` };
+    } catch (e) { bad = { reason: "CONTENT_EXTENT_UNREADABLE", detail: String((isObj(e) && e.message) || e) }; }
+    if (isObj(bad)) return { ...bad, reason: bad.reason || bad.code || "NO_CITATION", detail: bad.detail || `${what}'s extent is not a part of that capture` };
     return null;
   }
   /* The capture axis of a cited fact (provenance R24–R27): its letter, or null where it is not determined. */
+  /** @param {unknown} captureSha @returns {string | null} */
   #captureGrade(captureSha) {
     try {
       const g = this.#provenance && typeof this.#provenance.captureGrade === "function" ? this.#provenance.captureGrade(captureSha) : null;
-      return g && BASIS_GRADES.includes(g.grade) ? g.grade : null;
+      return g && oneOf(BASIS_GRADES, g.grade) ? g.grade : null;
     } catch { return null; }
   }
 
@@ -433,18 +776,21 @@ export class People {
    * IDENTITY CLAIMS (R1–R4; K1488). Linked, never merged (R28).
    * ===================================================================== */
 
-  /** R1–R3. */
+  /** R1–R3. A claim between two registered entities of one kind, its grade earned from its basis.
+   *  @param {ClaimArgs} [args] */
   claimIdentity({ a, b, kind, basis, evidence = null, project = null, note, by = null } = {}) {
     if (!filled(a) || !filled(b)) return refuse("NO_ENDS", "a claim names two person records by id: a and b");
     if (a === b) return refuse("SELF_CLAIM", "a claim is between two distinct person records");
-    for (const [id, end] of [[a, "a"], [b, "b"]]) { const r = this.#claimableRefusal(id, end); if (r) return r; }
+    /** @type {Array<[string, string]>} */
+    const ends = [[a, "a"], [b, "b"]];
+    for (const [id, end] of ends) { const r = this.#claimableRefusal(id, end); if (r) return r; }
     /* I-32: a claim joins two entities of one kind; a person and an organisation, or two kinds of organisation, are not one thing */
-    const kindA = this.#entity(a).kind, kindB = this.#entity(b).kind;
+    const kindA = this.#entity(a)?.kind, kindB = this.#entity(b)?.kind;
     if (kindA !== kindB)
       return refuse("KIND_MISMATCH", localize("people.index.claim_joins_one_kind", "a claim joins two entities of one kind; {a} is a {kind_a} and {b} is a {kind_b}. Nothing was written", { a: String(a), kind_a: String(kindA), b: String(b), kind_b: String(kindB) }), { kinds: { a: kindA, b: kindB } });
-    if (!CLAIM_KINDS.includes(kind))
+    if (!oneOf(CLAIM_KINDS, kind))
       return refuse("UNKNOWN_CLAIM_KIND", `a claim's kind is one of ${CLAIM_KINDS.join(", ")}`, { kinds: [...CLAIM_KINDS] });
-    if (!CLAIM_BASES.includes(basis))
+    if (!oneOf(CLAIM_BASES, basis))
       return refuse("UNKNOWN_BASIS", `a claim's basis is one of ${CLAIM_BASES.join(", ")}; its grade is earned from it`, { bases: [...CLAIM_BASES] });
     const machine = isMachineIdentity(by);
     /* R3 (K1443, K1470): the machine records only an identifier claim from source-native data at both ends. */
@@ -452,34 +798,37 @@ export class People {
                     || !filled(evidence.a.captureSha) || !filled(evidence.b.captureSha)))
       return refuse("MACHINE_CLAIM_REFUSED", "the machine records only an identifier claim from source-native data with "
         + "identifiers at both ends; any other claim is a member's act");
-    const hasEvidence = isObj(evidence) && Object.keys(evidence).length > 0;
+    const given = isObj(evidence) ? evidence : null;
+    const hasEvidence = given !== null && Object.keys(given).length > 0;
     if (basis !== "testimony" && !hasEvidence)
       return refuse("NO_EVIDENCE", `a ${basis} claim carries its evidence: each end's cited record and what it rests on`);
     const why = clean(note);
     if (!why) return refuse("NO_NOTE", "a claim carries a note in the claimant's own words");
-    if (filled(project) && !(this.#record.bundleInfo(project) && this.#record.bundleInfo(project).type === "project"))
+    if (filled(project) && !(this.#record.bundleInfo(project) && this.#record.bundleInfo(project)?.type === "project"))
       return noSuchProject(project);
     for (const end of ["a", "b"]) {
-      if (!hasEvidence || evidence[end] === undefined) continue;
-      const bad = this.#citationRefusal(evidence[end], `the evidence for ${end}`);
-      if (bad) return refuse("NO_EVIDENCE", bad.detail || `the evidence for ${end} is not a citation the record holds`, { end, cause: bad.reason });
-      if (evidence[end].date !== undefined && !isCalendarDate(evidence[end].date))
+      if (!given || !hasEvidence || given[end] === undefined) continue;
+      const cited = given[end];
+      const bad = this.#citationRefusal(cited, `the evidence for ${end}`);
+      if (bad) return { ok: false, reason: "NO_EVIDENCE", detail: bad.detail || `the evidence for ${end} is not a citation the record holds`, end, cause: bad.reason };
+      /* a citation the record holds is an object (#citationRefusal) */
+      if (isObj(cited) && cited.date !== undefined && !isCalendarDate(cited.date))
         return refuse("NO_EVIDENCE", `the evidence for ${end} states a date that is not a calendar day`, { end });
     }
-    const earned = this.#earn(basis, a, b, hasEvidence ? evidence : {});
+    const earned = this.#earn(basis, a, b, given && hasEvidence ? given : {});
     if (earned.failed)
       return refuse("IDENTITY_GRADE_UNEARNED", `a ${basis} claim earns grade ${BASIS_GRADE[basis]} only when ${earned.failed}; nothing was written`,
                     { condition: earned.failed, basis });
     if (!filled(by)) return noBy("a claim");
     const grade = BASIS_GRADE[basis];
-    const dates = hasEvidence ? [evidence.a?.date, evidence.b?.date].filter((d) => isCalendarDate(d)).sort() : [];
+    const dates = given && hasEvidence ? [isObj(given.a) ? given.a.date : undefined, isObj(given.b) ? given.b.date : undefined].filter((d) => isCalendarDate(d)).sort() : [];
     const [vf, vt] = dates.length === 2 ? dates : [null, null];
     const sentence = People.#why(kind, grade, earned.because);
     const at = this.#now();
     const stamp = String(by);
     const out = this.#record.transact(() => {
       const r = this.#record.allocId("IDC", at.slice(0, 4));
-      if (!r || r.ok === false) return r;
+      if (!r || ("ok" in r && r.ok === false)) return r;
       this.#sql.exec(`INSERT INTO identity_claims (claim_id,a,b,kind,basis,grade,why,evidence_json,note,project,valid_from,valid_to,by_actor,at)
                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, r.id, a, b, kind, basis, grade, sentence,
                      hasEvidence ? JSON.stringify(evidence) : null, why, filled(project) ? project : null, vf, vt, stamp, at);
@@ -490,6 +839,7 @@ export class People {
   }
 
   /* R2 (K1488): Civicsmith's sentence, "claimed the same person, grade B, because ...", never "is the same person". */
+  /** @param {string} kind @param {string} grade @param {string | undefined} because @returns {string} */
   static #why(kind, grade, because) {
     const said = kind === "same_as" ? word("label.identityclaimkinds.same_as") : kind === "not_same_as" ? word("label.identityclaimkinds.not_same_as")
       : word("people.claimed_unsure_whether");
@@ -497,21 +847,26 @@ export class People {
   }
 
   /* R2: the grade's condition, met (`because`) or failed (`failed`, naming the condition). */
+  /** @param {ClaimBasis} basis @param {string} a @param {string} b @param {Members} ev
+   *  @returns {{ because: string, failed?: undefined } | { failed: string, because?: undefined }} */
   #earn(basis, a, b, ev) {
     if (basis === "testimony") return { because: word("people.member_testified_words") };
-    const shared = this.#sharingName(a, this.#entity(a).kind).get(b);
+    const shared = this.#sharingName(a, this.#entity(a)?.kind).get(b);
     if (basis === "name") {
       if (!shared) return { failed: word("people.two_records_share") };
       return { because: word("people.records_carry_name", { shared: String(shared) }) };
     }
-    const dA = ev.a && ev.a.date, dB = ev.b && ev.b.date;
+    /* an end's date, as `ev.a && ev.a.date` reads it: a falsy end is itself, any other end that is no object has none */
+    const dA = isObj(ev.a) ? ev.a.date : ev.a && undefined, dB = isObj(ev.b) ? ev.b.date : ev.b && undefined;
     if (!isCalendarDate(dA)) return { failed: word("people.evidence_states_date") };
     if (!isCalendarDate(dB)) return { failed: word("people.evidence_states_date_cited") };
     if (basis === "identifier") {
       const want = isObj(ev.identifier) && filled(ev.identifier.scheme) && filled(ev.identifier.id) ? ev.identifier : null;
       if (!want) return { failed: word("people.evidence_names_scheme") };
       const norm = String(want.id).trim().toLowerCase();
-      for (const [id, end, day] of [[a, "a", dA], [b, "b", dB]]) {
+      /** @type {Array<[string, string, unknown]>} */
+      const ends = [[a, "a", dA], [b, "b", dB]];
+      for (const [id, end, day] of ends) {
         const held = this.#identifiers(id).find((x) => x.scheme === want.scheme && x.normal === norm);
         if (!held) return { failed: word("people.holds_scheme_identifier", { end: String(end), scheme: String(want.scheme), id: String(want.id) }) };
         if (held.valid && People.#judge(held.valid, day) !== "in")
@@ -524,10 +879,19 @@ export class People {
     if (!shared) return { failed: word("people.two_records_share") };
     const ls = isObj(ev.lines) ? ev.lines : null;
     if (!ls || !filled(ls.a) || !filled(ls.b)) return { failed: localize("people.index.evidence_names_cited_line", "the evidence names the cited line held by each record (lines: {a, b})") };
-    const read = (id) => { try { const r = this.#lines.readLine({ lineId: id, viewer: MACHINE_VIEWER }); return r && r.found ? r.line ?? r : null; } catch { return null; } };
+    /** @param {string} id @returns {Members | null} */
+    const read = (id) => {
+      try {
+        /** @type {unknown} */
+        const r = this.#lines.readLine({ lineId: id, viewer: MACHINE_VIEWER });
+        const l = isObj(r) && r.found ? r.line ?? r : null;
+        return isObj(l) ? l : null;
+      } catch { return null; }
+    };
     const la = read(ls.a), lb = read(ls.b);
     if (!la || la.withdrawn) return { failed: word("people.line_held_withdrawn", { first: String(ls.a) }) };
     if (!lb || lb.withdrawn) return { failed: word("people.line_held_withdrawn", { first: String(ls.b) }) };
+    /** @param {Members} l @param {string} p @returns {unknown} */
     const otherOf = (l, p) => (lineFrom(l) === p ? lineTo(l) : lineTo(l) === p ? lineFrom(l) : undefined);
     const oa = otherOf(la, a), ob = otherOf(lb, b);
     if (oa === undefined) return { failed: word("people.line_end", { first: String(ls.a) }) };
@@ -538,10 +902,13 @@ export class People {
     return { because: word("people.records_carry_name_holds", { shared: String(shared), kind: String(la.kind), oa: String(oa), d_a: String(dA), d_b: String(dB) }) };
   }
 
-  /** R4: a claim withdrawn, never edited or deleted; it links nothing after. No entities row moves (R28). */
+  /** R4: a claim withdrawn, never edited or deleted; it links nothing after. No entities row moves (R28).
+   *  @param {WithdrawArgs & { claimId?: unknown }} [args]
+   *  @returns {Refusal | { ok: true, already: true, claim_id: unknown, withdrawn: Withdrawn } | { ok: true, claim_id: unknown, withdrawn: Withdrawn }} */
   withdrawIdentityClaim({ claimId, reason, by = null } = {}) {
     const why = clean(reason);
     if (!why) return refuse("NO_REASON", "a withdrawal says why the claim was wrong; it is kept beside the claim");
+    /** @type {{ claim_id: string, withdrawn_by: string | null, withdrawn_at: string | null, withdrawn_reason: string | null } | null} */
     const c = filled(claimId) ? this.#one(`SELECT claim_id, withdrawn_by, withdrawn_at, withdrawn_reason FROM identity_claims WHERE claim_id=?`, claimId) : null;
     if (!c) return refuse("NO_SUCH_CLAIM", "no identity claim with that id is held", { claim_id: claimId ?? null });
     if (c.withdrawn_at)
@@ -562,11 +929,20 @@ export class People {
 
   /* R6: the cache's rows from the claims they derive from: every person an unwithdrawn claim names, with the least id
      of its same_as component. */
+  /** @returns {Array<{ entity_id: string, component: string }>} */
   #clusterRows() {
-    const parent = new Map();
-    const find = (x) => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+    const parent = new Map(/** @type {Array<[string, string]>} */ ([]));
+    /** @param {string} x @returns {string} */
+    const find = (x) => {
+      /* every id met is a key, and every parent a key, so each `get` here finds its entry */
+      for (let p = parent.get(x); p !== undefined && p !== x; p = parent.get(x)) { const g = parent.get(p) ?? p; parent.set(x, g); x = g; }
+      return x;
+    };
+    /** @param {string} x */
     const add = (x) => { if (!parent.has(x)) parent.set(x, x); };
-    for (const c of this.#rows(`SELECT a, b, kind FROM identity_claims WHERE withdrawn_at IS NULL`)) {
+    /** @type {Array<{ a: string, b: string, kind: string }>} */
+    const claims = this.#rows(`SELECT a, b, kind FROM identity_claims WHERE withdrawn_at IS NULL`);
+    for (const c of claims) {
       add(c.a); add(c.b);
       if (c.kind === "same_as") {
         const ra = find(c.a), rb = find(c.b);
@@ -576,37 +952,54 @@ export class People {
     /* Roots are joined smaller-first, so each component's root is its least id. */
     return [...parent.keys()].sort().map((x) => ({ entity_id: x, component: find(x) }));
   }
+  /** @returns {{ ok: true, rows: number }} */
   #rebuildCluster() { return this.#record.rebuildDerived(MODULE, CLUSTER_TABLE, null); }
 
   /* R5, R6: the cluster `entityId` sits in, as `viewer` sees it. Fail-closed: a stale or missing cache row, or one whose
      component differs from the claims' own, answers `undetermined` with why, never a stale cluster. */
+  /** @param {string} entityId @param {unknown} viewer @returns {Cluster} */
   #cluster(entityId, viewer) {
-    const alone = (state, why = null) => ({ state, ...(why ? { why } : {}), members: [entityId], links: [], unsure: [],
+    /** @param {"linked" | "undetermined"} state @param {Why | null} [why] @returns {Cluster} */
+    const alone = (state, why = null) => ({ state, ...(why ? { why } : undefined), members: [entityId], links: [], unsure: [],
                                             not_same_as: [], truncated: false });
-    if (!this.#one(`SELECT 1 AS x FROM identity_claims WHERE (a=? OR b=?) AND withdrawn_at IS NULL LIMIT 1`, entityId, entityId))
+    if (!this.#has(`SELECT 1 AS x FROM identity_claims WHERE (a=? OR b=?) AND withdrawn_at IS NULL LIMIT 1`, entityId, entityId))
       return alone("linked");
     const held = this.#record.readDerived(MODULE, CLUSTER_TABLE, entityId);
     if (!held || held.stale) return alone("undetermined", why("people.identity_cluster_cache"));
-    const cached = new Set(this.#rows(`SELECT entity_id FROM identity_cluster WHERE component=?`, held.row.component).map((r) => r.entity_id));
+    /** @type {Array<{ entity_id: string }>} */
+    const inCache = this.#rows(`SELECT entity_id FROM identity_cluster WHERE component=?`, held.row.component);
+    const cached = new Set(inCache.map((r) => r.entity_id));
     const live = new Set([entityId]);
     for (let frontier = [entityId]; frontier.length;) {
+      /** @type {string[]} */
       const next = [];
-      for (const x of frontier)
-        for (const c of this.#rows(`SELECT a, b FROM identity_claims WHERE (a=? OR b=?) AND kind='same_as' AND withdrawn_at IS NULL`, x, x))
+      for (const x of frontier) {
+        /** @type {Array<{ a: string, b: string }>} */
+        const joined = this.#rows(`SELECT a, b FROM identity_claims WHERE (a=? OR b=?) AND kind='same_as' AND withdrawn_at IS NULL`, x, x);
+        for (const c of joined)
           for (const y of [c.a, c.b]) if (!live.has(y)) { live.add(y); next.push(y); }
+      }
       frontier = next;
     }
     const sameAs = cached.size === live.size && [...live].every((x) => cached.has(x));
     if (!sameAs) return alone("undetermined", why("people.identity_cluster_cache_differs"));
     /* The viewer's own component: only the claims it may see join (R31), bounded (R5). */
+    /** @param {ClaimRow} c @returns {boolean} */
     const seen = (c) => this.#seesProject(c.project, viewer);
-    const members = new Set([entityId]), links = [], claimIds = new Set();
+    /** @type {ClaimView[]} */
+    const links = [];
+    const members = new Set([entityId]);
+    /** @type {Set<string>} */
+    const claimIds = new Set();
     let truncated = false;
     for (let frontier = [entityId]; frontier.length && !truncated;) {
+      /** @type {string[]} */
       const next = [];
       for (const x of frontier) {
-        const rows = this.#rows(`SELECT * FROM identity_claims WHERE (a=? OR b=?) AND kind='same_as' AND withdrawn_at IS NULL
-                                 ORDER BY claim_id`, x, x).filter(seen);
+        /** @type {ClaimRow[]} */
+        const held = this.#rows(`SELECT * FROM identity_claims WHERE (a=? OR b=?) AND kind='same_as' AND withdrawn_at IS NULL
+                                 ORDER BY claim_id`, x, x);
+        const rows = held.filter(seen);
         for (const c of rows) {
           if (claimIds.has(c.claim_id)) continue;
           if (claimIds.size >= CLUSTER_CLAIMS_MAX) { truncated = true; break; }
@@ -623,21 +1016,28 @@ export class People {
       frontier = next;
     }
     const ids = [...members].sort();
+    /** @param {ClaimRow} c @returns {boolean} */
     const inside = (c) => members.has(c.a) && members.has(c.b);
+    /** @param {string} kind @returns {ClaimRow[]} */
     const touching = (kind) => {
+      /** @type {ClaimRow[]} */
       const out = [];
-      for (const x of ids)
-        for (const c of this.#rows(`SELECT * FROM identity_claims WHERE (a=? OR b=?) AND kind=? AND withdrawn_at IS NULL ORDER BY claim_id`, x, x, kind))
+      for (const x of ids) {
+        /** @type {ClaimRow[]} */
+        const held = this.#rows(`SELECT * FROM identity_claims WHERE (a=? OR b=?) AND kind=? AND withdrawn_at IS NULL ORDER BY claim_id`, x, x, kind);
+        for (const c of held)
           if (seen(c) && !out.some((o) => o.claim_id === c.claim_id)) out.push(c);
+      }
       return out;
     };
     const apart = touching("not_same_as").filter(inside).map(People.#claimView);
     const unsure = touching("unsure").map(People.#claimView);
     return { state: apart.length ? "undetermined" : "linked",
-             ...(apart.length ? { why: why("people.why.claim_joins_two", { apart: apart.map((c) => c.claim_id).join(", ") }) } : {}),
+             ...(apart.length ? { why: why("people.why.claim_joins_two", { apart: apart.map((c) => c.claim_id).join(", ") }) } : undefined),
              members: ids, links, unsure, not_same_as: apart, truncated };
   }
 
+  /** @param {ClaimRow} c @returns {ClaimView} */
   static #claimView(c) {
     return { claim_id: c.claim_id, a: c.a, b: c.b, kind: c.kind, basis: c.basis, grade: c.grade, why: c.why,
              evidence: c.evidence_json == null ? null : json(c.evidence_json), note: c.note, project: c.project ?? null,
@@ -645,44 +1045,48 @@ export class People {
              withdrawn: c.withdrawn_at ? { by: c.withdrawn_by, at: c.withdrawn_at, reason: c.withdrawn_reason } : null };
   }
 
-  /** R5. */
+  /** R5: the identity cluster of a person as the viewer sees it, every link a recorded claim.
+   *  @param {{ entityId?: unknown, viewer?: unknown }} [args] */
   identityOf({ entityId, viewer = null } = {}) {
     if (!filled(entityId)) return noEntity("an identity cluster is read for one person, by its entity id");
     if (this.#denied(viewer)) return People.#noViewer();
     if (!this.#entities.has(entityId)) return { ok: true, found: false, entity_id: entityId };
     const c = this.#cluster(entityId, viewer);
-    return { ok: true, found: true, entity_id: entityId, state: c.state, ...(c.why ? { why: c.why } : {}),
+    return { ok: true, found: true, entity_id: entityId, state: c.state, ...(c.why ? { why: c.why } : undefined),
              members: c.members, links: c.links, unsure: c.unsure, not_same_as: c.not_same_as, truncated: c.truncated,
              limits: { members: CLUSTER_MEMBERS_MAX, claims: CLUSTER_CLAIMS_MAX },
              detail: "each link is a recorded claim with its grade and why; two records stay two ids, linked and never merged" };
   }
 
   /* R13: the members a read gathers over, as the viewer sees the cluster; an undetermined cluster joins nothing. */
+  /** @param {string} entityId @param {unknown} viewer */
   #over(entityId, viewer) {
     const c = this.#cluster(entityId, viewer);
     const members = c.state === "linked" ? c.members : [entityId];
-    return { cluster: { state: c.state, ...(c.why ? { why: c.why } : {}), members: c.members, truncated: c.truncated }, members };
+    return { cluster: { state: c.state, ...(c.why ? { why: c.why } : undefined), members: c.members, truncated: c.truncated }, members };
   }
 
   /* ===================================================================== *
    * CANDIDATES (R7, R8; D167). Explained field by field; no probability, score or rank.
    * ===================================================================== */
 
-  /** R7. */
+  /** R7: the records that share a name or an identifier with a person's, compared field by field; nothing scored.
+   *  @param {{ entityId?: unknown, limit?: unknown, viewer?: unknown }} [args] */
   samePersonCandidates({ entityId, limit = CANDIDATES_DEFAULT, viewer = null } = {}) {
     if (!filled(entityId)) return noEntity("candidates are read for one person, by its entity id");
     if (this.#denied(viewer)) return People.#noViewer();
     const bad = this.#claimableRefusal(entityId);
     if (bad) return bad;
-    const kind = this.#entity(entityId).kind;
+    const kind = this.#entity(entityId)?.kind;
     const cap = Math.max(1, Math.min(Math.floor(Number(limit)) || CANDIDATES_DEFAULT, CANDIDATES_MAX));
     const found = new Set(this.#sharingName(entityId, kind).keys());
     for (const idf of this.#identifiers(entityId)) {
+      /** @type {unknown} */
       let r;
       try { r = typeof this.#entities.entityByIdentifier === "function" ? this.#entities.entityByIdentifier({ scheme: idf.scheme, id: idf.id }) : null; }
       catch { r = null; }
       /* entities R44: one holder, or `undetermined` with every candidate holding it; each is a candidate here */
-      const others = isObj(r) && Array.isArray(r.candidates) ? r.candidates
+      const others = isObj(r) && isList(r.candidates) ? r.candidates
         : [isObj(r) ? r.entity_id ?? (isObj(r.entity) ? r.entity.entity_id : null) : typeof r === "string" ? r : null];
       for (const other of others)
         if (filled(other) && other !== entityId) { const e = this.#entity(other); if (e && e.kind === kind) found.add(other); }
@@ -697,16 +1101,24 @@ export class People {
   }
 
   /* R7: what a person's record holds for the comparison: names, identifiers, posts and life facts. */
+  /** @param {unknown} id @param {unknown} viewer @returns {Profile} */
   #profile(id, viewer) {
-    const posts = listOf(this.#lines ? this.#lines.linesOf({ entity: id, kinds: ["holds"], direction: "from", limit: READ_LIST_MAX, viewer }) : null)
-      .filter((l) => !l.withdrawn).map((l) => ({ line_id: lineId(l), to: lineTo(l) }));
-    const life = this.#rows(`SELECT fact_id, kind, value, capture_sha, question FROM person_facts WHERE person=? AND kind IN ('birth','death')
-                             AND withdrawn_at IS NULL ORDER BY fact_id`, id).filter((f) => this.#seesCapture(f.capture_sha, viewer))
+    /** @type {unknown} */
+    const held = this.#lines ? this.#lines.linesOf({ entity: id, kinds: ["holds"], direction: "from", limit: READ_LIST_MAX, viewer }) : null;
+    const posts = listOf(held).filter((l) => !l.withdrawn).map((l) => ({ line_id: lineId(l), to: lineTo(l) }));
+    /** @type {LifeFact[]} */
+    const facts = this.#rows(`SELECT fact_id, kind, value, capture_sha, question FROM person_facts WHERE person=? AND kind IN ('birth','death')
+                             AND withdrawn_at IS NULL ORDER BY fact_id`, id);
+    const life = facts.filter((f) => this.#seesCapture(f.capture_sha, viewer))
       .map((f) => ({ ...f, question: this.#questionFor(f, viewer) }));
     return { names: this.#names(id), identifiers: this.#identifiers(id), posts, life };
   }
+  /** @param {Profile} p @param {Profile} q */
   static #compareProfiles(p, q) {
+    /** @param {unknown} s @returns {string} */
     const fold = (s) => String(s).trim().replace(/\s+/g, " ").toLowerCase();
+    /** @template T @param {unknown} agree @param {unknown} differ @param {unknown} any @param {T} rows
+     *  @returns {{ state: "absent" | "differs" | "agrees", rows: T }} */
     const field = (agree, differ, any, rows) => ({ state: !any ? "absent" : differ ? "differs" : agree ? "agrees" : "differs", rows });
     const pn = new Set(p.names.map(fold)), qn = q.names.map(fold);
     const names = field(qn.some((n) => pn.has(n)), false, p.names.length && q.names.length, { this: p.names, candidate: q.names });
@@ -716,6 +1128,7 @@ export class People {
     const identifiers = field(idAgree, idDiffer, common.length > 0, { this: p.identifiers, candidate: q.identifiers });
     const pTo = new Set(p.posts.map((l) => l.to));
     const posts = field(q.posts.some((l) => pTo.has(l.to)), false, p.posts.length && q.posts.length, { this: p.posts, candidate: q.posts });
+    /** @param {string} kind */
     const lifeOf = (kind) => {
       const a = p.life.filter((f) => f.kind === kind), b = q.life.filter((f) => f.kind === kind);
       const agree = a.some((x) => b.some((y) => fold(y.value) === fold(x.value)));
@@ -726,9 +1139,14 @@ export class People {
     return { names, identifiers, posts, life };
   }
 
-  /** R8: whether every compared field of a candidate agrees (the M-P6 measure's numerator and denominator). */
+  /** R8: whether every compared field of a candidate agrees (the M-P6 measure's numerator and denominator).
+   *  @param {unknown} candidate one of `samePersonCandidates`' candidates @returns {boolean}
+   *  @throws {TypeError} when a field of the candidate is null or undefined, as reading its state does */
   static agreesEverywhere(candidate) {
-    return isObj(candidate) && isObj(candidate.fields) && Object.values(candidate.fields).every((f) => f.state === "agrees");
+    return isObj(candidate) && isObj(candidate.fields) && Object.values(candidate.fields).every((f) => {
+      if (f === null || f === undefined) throw new TypeError(`Cannot read properties of ${f} (reading 'state')`);
+      return isObj(f) && f.state === "agrees";
+    });
   }
 
   /* ===================================================================== *
@@ -736,17 +1154,18 @@ export class People {
    * ===================================================================== */
 
   /** R9, R10. The citation may be an extent a find answered (R73's match); `question`, optional, is an inquiry bundle
-   *  the actor may see, kept beside the fact (DEC-164 (5)). */
+   *  the actor may see, kept beside the fact (DEC-164 (5)).
+   *  @param {PersonFactArgs} [args] */
   recordPersonFact({ person, kind, value, valid, citation: given, question = null, by = null } = {}) {
     const citation = People.#cited(given);
     if (!filled(person)) return noSuchEntity(person ?? null);
     /* R9: a person or an organisation; an organisation takes only ORGANISATION_FACT_KINDS (C7, K4303) */
     const bad = this.#claimableRefusal(person);
     if (bad) return bad.reason === "NOT_A_PERSON" ? this.#personRefusal(person) : bad;
-    if (!FACT_KINDS.includes(kind)) return refuse("UNKNOWN_FACT_KIND", `a person fact is one of ${FACT_KINDS.join(", ")}`, { kinds: [...FACT_KINDS] });
-    if (this.#entity(person).kind !== "person" && !ORGANISATION_FACT_KINDS.includes(kind))
+    if (!oneOf(FACT_KINDS, kind)) return refuse("UNKNOWN_FACT_KIND", `a person fact is one of ${FACT_KINDS.join(", ")}`, { kinds: [...FACT_KINDS] });
+    if (this.#entity(person)?.kind !== "person" && !oneOf(ORGANISATION_FACT_KINDS, kind))
       return refuse("NOT_A_PERSON", localize("people.index.org_fact_kinds", "{id} is an organisation, which takes a name, address or contact fact; a {kind} fact is a person's", { id: String(person), kind: String(kind) }), { entity_id: person });
-    const contact = CONTACT_KINDS.includes(kind);
+    const contact = oneOf(CONTACT_KINDS, kind);
     /* R10 (K1485 row 9, K1493): an address or contact enters only by a member's act, never an import. */
     if (contact && (isMachineIdentity(by) || !memberOf(by)))
       return refuse("CONTACT_NOT_IMPORTED", "an address or contact is recorded only by a member's own act from a cited document; "
@@ -754,7 +1173,9 @@ export class People {
     const v = clean(value, 400);
     if (!v) return refuse("NO_VALUE", "a person fact carries its value as the cited document states it");
     const cite = this.#citationRefusal(citation, "a person fact");
-    if (cite) return refuse(cite.reason, cite.detail, cite.code ? { code: cite.code, check: cite.check, translation: cite.translation } : {});
+    if (cite) return { ok: false, reason: cite.reason, detail: cite.detail, ...(cite.code ? { code: cite.code, check: cite.check, translation: cite.translation } : undefined) };
+    /* a citation #citationRefusal accepts is an object */
+    const cited = isObj(citation) ? citation : {};
     const vv = People.#validity(valid);
     if (vv.refused) return refuse("BAD_VALIDITY", `the validity's ${vv.refused} is refused: ${vv.why}`, { bound: vv.refused });
     const asked = question === null || question === undefined || question === "" ? null : question;
@@ -766,22 +1187,25 @@ export class People {
     const table = contact ? "person_contacts" : "person_facts";
     return this.#record.transact(() => {
       const r = this.#record.allocId("PFA", at.slice(0, 4));
-      if (!r || r.ok === false) return r;
+      if (!r || ("ok" in r && r.ok === false)) return r;
       this.#sql.exec(`INSERT INTO ${table} (fact_id,person,kind,value,valid_json,capture_sha,extent_json,by_actor,at,question)
-                      VALUES (?,?,?,?,?,?,?,?,?,?)`, r.id, person, kind, v, JSON.stringify(vv.valid), citation.captureSha,
-                     JSON.stringify(citation.extent), stamp, at, asked);
-      return { ok: true, fact_id: r.id, person, kind, value: v, valid: vv.valid, question: asked, at, ...(contact ? { publishable: false } : {}) };
+                      VALUES (?,?,?,?,?,?,?,?,?,?)`, r.id, person, kind, v, JSON.stringify(vv.valid), cited.captureSha,
+                     JSON.stringify(cited.extent), stamp, at, asked);
+      return { ok: true, fact_id: r.id, person, kind, value: v, valid: vv.valid, question: asked, at, ...(contact ? { publishable: false } : undefined) };
     });
   }
 
-  /** R11 (DEC-19): a wrong fact corrected forward: kept, marked withdrawn with who, when and why. */
+  /** R11 (DEC-19): a wrong fact corrected forward: kept, marked withdrawn with who, when and why.
+   *  @param {WithdrawArgs & { factId?: unknown }} [args]
+   *  @returns {Refusal | { ok: true, already: true, fact_id: unknown, withdrawn: Withdrawn } | { ok: true, fact_id: unknown, withdrawn: Withdrawn }} */
   withdrawPersonFact({ factId, reason, by = null } = {}) {
     const why = clean(reason);
     if (!why) return refuse("NO_REASON", "a withdrawal says why the fact was wrong; it is kept beside the fact");
     const table = this.#factTable(factId);
     if (!table) return refuse("NO_SUCH_FACT", "no person fact with that id is held", { fact_id: factId ?? null });
+    /** @type {FactRow | null} */
     const f = this.#one(`SELECT * FROM ${table} WHERE fact_id=?`, factId);
-    if (f.withdrawn_at)
+    if (f?.withdrawn_at)
       return { ok: true, already: true, fact_id: factId, withdrawn: { by: f.withdrawn_by, at: f.withdrawn_at, reason: f.withdrawn_reason } };
     if (!filled(by)) return noBy("a withdrawal");
     const at = this.#now(), stamp = String(by);
@@ -789,6 +1213,7 @@ export class People {
     return { ok: true, fact_id: factId, withdrawn: { by: stamp, at, reason: why } };
   }
   /* R9: the viewer an act's stamp reads as: a member's session, or the machine's own credential. */
+  /** @param {unknown} by @returns {string | null} */
   static #actorViewer(by) {
     if (!filled(by)) return null;
     if (isMachineIdentity(by)) return by;
@@ -797,45 +1222,58 @@ export class People {
   }
   /* R9 (record-core R37): a bundle the record holds whose object_type is inquiry, which `viewer` may see; an absent and
      an unseen one answer alike. */
+  /** @param {unknown} id @param {unknown} viewer @returns {boolean} */
   #questionSeen(id, viewer) {
     if (!filled(id) || this.#denied(viewer)) return false;
     const b = this.#record.bundleInfo(id);
     return !!b && b.type === "inquiry" && this.#membership.inSight(id, viewer) === true;
   }
   /* R9: a fact's question as `viewer` may read it: withheld as absent (null) from a viewer who may not see it. */
+  /** @param {{ question: string | null }} f @param {unknown} viewer @returns {string | null} */
   #questionFor(f, viewer) { return filled(f.question) && this.#questionSeen(f.question, viewer) ? f.question : null; }
+  /** @param {unknown} factId @returns {FactTable | null} */
   #factTable(factId) {
     if (!filled(factId)) return null;
-    for (const t of ["person_facts", "person_contacts"]) if (this.#one(`SELECT 1 AS x FROM ${t} WHERE fact_id=?`, factId)) return t;
+    for (const t of FACT_TABLES) if (this.#has(`SELECT 1 AS x FROM ${t} WHERE fact_id=?`, factId)) return t;
     return null;
   }
+  /** @param {FactRow} f @param {boolean} contact @param {unknown} viewer @returns {FactView} */
   #factView(f, contact, viewer) {
     return { fact_id: f.fact_id, member: f.person, kind: f.kind, value: f.value, valid: json(f.valid_json), question: this.#questionFor(f, viewer),
              citation: { captureSha: f.capture_sha, extent: json(f.extent_json) }, grade: this.#captureGrade(f.capture_sha),
              by: f.by_actor, at: f.at, withdrawn: f.withdrawn_at ? { by: f.withdrawn_by, at: f.withdrawn_at, reason: f.withdrawn_reason } : null,
-             ...(contact ? { publishable: false } : {}) };
+             ...(contact ? { publishable: false } : undefined) };
   }
   /* R9, R10, R31 (R44: `withdrawn` asks for the withdrawn ones instead): a person's unwithdrawn facts the viewer may see (each follows its citing capture). */
+  /** @param {unknown} person @param {unknown} viewer @param {boolean} [withdrawn] @returns {FactView[]} */
   #factsOf(person, viewer, withdrawn = false) {
+    /** @type {FactView[]} */
     const out = [];
-    for (const [table, contact] of [["person_facts", false], ["person_contacts", true]])
-      for (const f of this.#rows(`SELECT * FROM ${table} WHERE person=? AND withdrawn_at IS ${withdrawn ? "NOT " : ""}NULL ORDER BY at, fact_id`, person))
+    /** @type {Array<[FactTable, boolean]>} */
+    const tables = [["person_facts", false], ["person_contacts", true]];
+    for (const [table, contact] of tables) {
+      /** @type {FactRow[]} */
+      const facts = this.#rows(`SELECT * FROM ${table} WHERE person=? AND withdrawn_at IS ${withdrawn ? "NOT " : ""}NULL ORDER BY at, fact_id`, person);
+      for (const f of facts)
         if (this.#seesCapture(f.capture_sha, viewer)) out.push(this.#factView(f, contact, viewer));
+    }
     return out;
   }
 
   /** R12 (K1493; record-core R79): a value removed, leaving a tombstone, only on the grounds K1493 lists and only by an
-   *  administrator. Any other wish to correct is a withdrawal (R11). */
+   *  administrator. Any other wish to correct is a withdrawal (R11).
+   *  @param {PersonExpungeArgs} [args] */
   expunge({ id, ground, demandKind = null, order = null, reason, by = null } = {}) {
     const who = memberOf(by);
     if (!who || !this.#isAdmin(who)) return notAnAdmin(by ?? null, "removing a person fact, claim, tie or source link");
-    if (!EXPUNGE_GROUNDS.includes(ground) || (ground === "court_order" && !filled(order)))
+    if (!oneOf(EXPUNGE_GROUNDS, ground) || (ground === "court_order" && !filled(order)))
       return refuse("EXPUNGE_GROUND_REFUSED", `a value is removed only as unlawful to hold, confidential, under a recorded court `
         + `order (naming it) or under a lawful demand the jurisdiction lists; anything else is corrected forward by withdrawing it `
         + `(op=personfactwithdraw, op=identitywithdraw, op=membertiewithdraw)`, { grounds: [...EXPUNGE_GROUNDS], correction: "withdraw" });
     if (ground === "lawful_demand") {
-      const kinds = (Array.isArray(this.#view().lawful_demands) ? this.#view().lawful_demands : []).map((d) => d && d.kind).filter(filled);
-      if (!kinds.includes(demandKind))
+      const listed = this.#view().lawful_demands;
+      const kinds = (isList(listed) ? this.#view().lawful_demands ?? [] : []).map((d) => d && d.kind).filter(filled);
+      if (!oneOf(kinds, demandKind))
         return refuse("DEMAND_KIND_UNLISTED", `the active jurisdiction profiles list no lawful demand of that kind; they list `
           + `${kinds.length ? kinds.join(", ") : "none"}`, { demand_kinds: kinds });
     }
@@ -845,34 +1283,50 @@ export class People {
     if (!target) return refuse("PERSON_ITEM_NOT_HELD", localize("people.index.person_item_not_held", "No person fact, identity claim, member tie or source link here answers to that id. Nothing was removed."), { id: id ?? null });
     return this.#record.transact(() => {
       /* R12 (K5148): the person a removed fact was on, kept apart from its value so the person read can show the marker */
-      const onPerson = target.table === "person_facts" || target.table === "person_contacts"
-        ? this.#one(`SELECT person FROM ${target.table} WHERE fact_id=?`, target.key.fact_id) : null;
-      const r = this.#record.expunge({ module: MODULE, table: target.table, key: target.key, ground,
-                                       ...(ground === "court_order" ? { order } : {}), ...(ground === "lawful_demand" ? { demandKind } : {}), by: who });
+      const factKey = target.table === "person_facts" || target.table === "person_contacts" ? target.key : null;
+      /** @type {{ person: string } | null} */
+      const onPerson = factKey ? this.#one(`SELECT person FROM ${target.table} WHERE fact_id=?`, factKey.fact_id) : null;
+      const r = this.#record.expunge(People.#expungeArgs(target.table, target.key, ground, order, demandKind, who));
       if (!r || r.ok === false) return r;
       if (target.table === "identity_claims") this.#rebuildCluster();
-      if (onPerson) this.#sql.exec(`INSERT OR REPLACE INTO person_removals (fact_id, person, tbl) VALUES (?,?,?)`, target.key.fact_id, onPerson.person, target.table);
+      if (onPerson && factKey) this.#sql.exec(`INSERT OR REPLACE INTO person_removals (fact_id, person, tbl) VALUES (?,?,?)`, factKey.fact_id, onPerson.person, target.table);
       /* N617: the link's replaced versions hold the same value, so they go with it, under the same ground */
       let removed = r.removed;
       if (target.table === "source_person_links"
-          && this.#one(`SELECT 1 AS x FROM source_person_link_history WHERE source=? AND person=?`, target.key.source, target.key.person)) {
-        const h = this.#record.expunge({ module: MODULE, table: "source_person_link_history", key: target.key, ground,
-                                         ...(ground === "court_order" ? { order } : {}), ...(ground === "lawful_demand" ? { demandKind } : {}), by: who });
+          && this.#has(`SELECT 1 AS x FROM source_person_link_history WHERE source=? AND person=?`, target.key.source, target.key.person)) {
+        const h = this.#record.expunge(People.#expungeArgs("source_person_link_history", target.key, ground, order, demandKind, who));
         if (!h || h.ok === false) throw new Error(`people: record-core refused the link's history: ${h && h.reason}`);
         removed += h.removed;
       }
       return { ok: true, removed, tombstone: r.tombstone, reason: why };
     });
   }
+  /* R12 (record-core R79): what record-core's expunge is handed: the order only on a court order, the demand's kind only
+     on a lawful demand, each in that place among the rest. */
+  /** @param {string} table @param {ExpungeKey} key @param {string} ground @param {unknown} order
+   *  @param {unknown} demandKind @param {string} by @returns {ExpungeArgs} */
+  static #expungeArgs(table, key, ground, order, demandKind, by) {
+    /** @type {ExpungeArgs} */
+    const args = { module: MODULE, table, key, ground };
+    if (ground === "court_order") args.order = order;
+    if (ground === "lawful_demand") args.demandKind = demandKind;
+    args.by = by;
+    return args;
+  }
   /* R12 (K5148): a tombstone {ground, at, by} for each fact removed from any of `members`, never the value, in the order
      removed. The tombstones are record-core's (R79); `person_removals` says whose they were. */
+  /** @param {string[]} members @returns {{ items: Array<{ ground: string, at: string, by: string }>, truncated: boolean }} */
   #removedOn(members) {
     const ids = JSON.stringify(members);
-    const own = new Map(this.#rows(`SELECT fact_id, tbl FROM person_removals WHERE person IN (SELECT value FROM json_each(?))`, ids)
-      .map((r) => [r.fact_id, r.tbl]));
+    /** @type {Array<{ fact_id: string, tbl: string }>} */
+    const removals = this.#rows(`SELECT fact_id, tbl FROM person_removals WHERE person IN (SELECT value FROM json_each(?))`, ids);
+    /** @type {Array<[unknown, string]>} */
+    const pairs = removals.map((r) => [r.fact_id, r.tbl]);
+    const own = new Map(pairs);
+    /** @type {Array<{ ground: string, at: string, by: string, seq: number, table: string }>} */
     const out = [];
     if (!own.size) return { items: out, truncated: false };
-    for (const table of ["person_facts", "person_contacts"]) {
+    for (const table of FACT_TABLES) {
       for (let after = 0; ;) {
         const page = this.#record.tombstones({ table, after, limit: 200 });
         for (const t of page.tombstones) if (t.key && own.get(t.key.fact_id) === table) out.push({ ground: t.ground, at: t.at, by: t.by, seq: t.seq, table });
@@ -884,16 +1338,17 @@ export class People {
     const r = bounded(out.map(({ ground, at, by }) => ({ ground, at, by })));
     return { items: r.items, truncated: r.truncated };
   }
+  /** @param {unknown} id @returns {ExpungeTarget | null} */
   #expungeTarget(id) {
     if (isObj(id) && filled(id.source) && filled(id.person)) {
-      return this.#one(`SELECT 1 AS x FROM source_person_links WHERE source=? AND person=?`, id.source, id.person)
+      return this.#has(`SELECT 1 AS x FROM source_person_links WHERE source=? AND person=?`, id.source, id.person)
         ? { table: "source_person_links", key: { source: id.source, person: id.person } } : null;
     }
     if (!filled(id)) return null;
     const t = this.#factTable(id);
     if (t) return { table: t, key: { fact_id: id } };
-    if (this.#one(`SELECT 1 AS x FROM identity_claims WHERE claim_id=?`, id)) return { table: "identity_claims", key: { claim_id: id } };
-    if (this.#one(`SELECT 1 AS x FROM member_ties WHERE tie_id=?`, id)) return { table: "member_ties", key: { tie_id: id } };
+    if (this.#has(`SELECT 1 AS x FROM identity_claims WHERE claim_id=?`, id)) return { table: "identity_claims", key: { claim_id: id } };
+    if (this.#has(`SELECT 1 AS x FROM member_ties WHERE tie_id=?`, id)) return { table: "member_ties", key: { tie_id: id } };
     return null;
   }
 
@@ -909,8 +1364,11 @@ export class People {
    *  gone; a member's tie, the protected source link and a check's result cite no capture and are never items, so a
    *  held link answers exactly as none. Writes nothing; never throws; an in-process read, not an op. */
   /* events R49 (K2116, K231): the shape's two own refusals, carrying their code and no catalogue row. */
+  /** @param {string} code @param {string} why @returns {ShapeRefusal} */
   static #shapeRefusal(code, why) { return { ok: false, refused: code, code, reason: code, why }; }
 
+  /** @param {{ captureSha?: unknown, extent?: unknown, limit?: unknown, viewer?: unknown }} [args]
+   *  @returns {ShapeRefusal | Refusal | { ok: true, module: string, capture_sha: string, items: ReadonlyArray<RecordedByItem>, truncated: boolean }} */
   recordedBy({ captureSha, extent = null, limit = null, viewer = null } = {}) {
     if (viewer === undefined || viewer === null || (typeof viewer === "string" && viewer.trim() === ""))
       return People.#shapeRefusal("VIEWER_MISSING", "a read names the member reading, stamped by the control plane; with none, nothing is answered");
@@ -921,36 +1379,52 @@ export class People {
     const n = Number(limit);
     const cap = limit === null || limit === undefined || limit === "" || !Number.isFinite(n) ? RECORDED_BY_DEFAULT
       : Math.max(1, Math.min(Math.floor(n), RECORDED_BY_MAX));
+    /** @type {{ ok: true, module: string, capture_sha: string }} */
     const head = { ok: true, module: MODULE, capture_sha: captureSha };
     try {
       if (!this.#seesCapture(captureSha, viewer)) return { ...head, items: [], truncated: false };
+      /** @type {RecordedItem[]} */
       const items = [];
+      /** @param {string} record @param {string} kind @param {string} field @param {unknown} given @param {string | null} by
+       *  @param {string} at @param {unknown} withdrawn */
       const put = (record, kind, field, given, by, at, withdrawn) => {
         const cited = isObj(given) ? given : { kind: "document" };   /* a citation naming no part is the document (content R5) */
+        /** @type {unknown} */
         let relation = null;
         if (want !== null) {
           relation = extentRelation(want, cited);
-          if (!["same", "narrower", "wider"].includes(relation)) return;
+          if (!oneOf(RELATIONS, relation)) return;
         }
         const canonical = canonicalExtent(cited);
         items.push({ module: MODULE, record, kind, field, extent: json(canonical), relation, by: by ?? null, at,
                      withdrawn: !!withdrawn, canonical });
       };
-      for (const table of ["person_facts", "person_contacts"])
-        for (const f of this.#rows(`SELECT fact_id, extent_json, by_actor, at, withdrawn_at FROM ${table} WHERE capture_sha=?`, captureSha))
+      for (const table of FACT_TABLES) {
+        /** @type {Array<{ fact_id: string, extent_json: string, by_actor: string | null, at: string, withdrawn_at: string | null }>} */
+        const facts = this.#rows(`SELECT fact_id, extent_json, by_actor, at, withdrawn_at FROM ${table} WHERE capture_sha=?`, captureSha);
+        for (const f of facts)
           put(f.fact_id, "person_fact", "citation", json(f.extent_json), f.by_actor, f.at, f.withdrawn_at);
-      for (const c of this.#rows(`SELECT claim_id, evidence_json, project, by_actor, at, withdrawn_at FROM identity_claims
-                                  WHERE instr(evidence_json, ?) > 0`, captureSha)) {
+      }
+      /** @type {Array<{ claim_id: string, evidence_json: string | null, project: string | null, by_actor: string | null, at: string, withdrawn_at: string | null }>} */
+      const claims = this.#rows(`SELECT claim_id, evidence_json, project, by_actor, at, withdrawn_at FROM identity_claims
+                                  WHERE instr(evidence_json, ?) > 0`, captureSha);
+      for (const c of claims) {
         if (!this.#seesProject(c.project, viewer)) continue;
         const ev = json(c.evidence_json);
-        for (const end of ["a", "b"])
-          if (isObj(ev) && isObj(ev[end]) && ev[end].captureSha === captureSha)
-            put(c.claim_id, "identity_claim", "evidence", ev[end].extent, c.by_actor, c.at, c.withdrawn_at);
+        for (const end of ["a", "b"]) {
+          const cited = isObj(ev) ? ev[end] : undefined;
+          if (isObj(ev) && isObj(cited) && cited.captureSha === captureSha)
+            put(c.claim_id, "identity_claim", "evidence", cited.extent, c.by_actor, c.at, c.withdrawn_at);
+        }
       }
+      /** @param {RecordedItem} x @returns {Array<string | undefined>} */
       const key = (x) => [x.canonical, x.record, x.field];
+      /* `<` as the language reads it: an absent side is less than nothing */
+      /** @param {string | undefined} p @param {string | undefined} q @returns {boolean} */
+      const lt = (p, q) => p !== undefined && q !== undefined && p < q;
       items.sort((x, y) => {
         const a = key(x), b = key(y);
-        for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+        for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return lt(a[i], b[i]) ? -1 : 1;
         return 0;
       });
       return { ...head, items: items.slice(0, cap).map(({ canonical: _c, ...item }) => item), truncated: items.length > cap };
@@ -964,37 +1438,52 @@ export class People {
    * ===================================================================== */
 
   /* The common opening of a read: the entity named, the viewer stamped, the person registered. */
+  /** @param {unknown} entityId @param {unknown} viewer @param {string} what */
   #readOpen(entityId, viewer, what) {
     if (!filled(entityId)) return { refusal: noEntity(`${what} is read for one person, by its entity id`) };
     if (this.#denied(viewer)) return { refusal: People.#noViewer() };
     if (!this.#entities.has(entityId)) return { refusal: { ok: true, found: false, entity_id: entityId } };
-    return null;
+    return { refusal: null, entityId };
   }
   /* A line as a read answers it, naming the cluster member it is held on (R13). */
+  /** @param {Members} l @param {string} member @returns {LineItem} */
   static #lineItem(l, member) {
+    const through = People.#through(l);
     return { member, line_id: lineId(l), kind: l.kind, from: lineFrom(l), to: lineTo(l), capacity: l.capacity ?? null,
              title: People.#title(l), valid: l.valid ?? null, grade: { assertion: l.assertion ?? null, ends: l.ends ?? null },
-             citation: l.basis ?? null, ...(People.#through(l) ? { current_through: People.#through(l) } : {}) };
+             citation: l.basis ?? null, ...(through ? { current_through: through } : undefined) };
   }
   /* R15 (N573): a holds line's title as its basis words it (lines' `title`), or null, "not stated"; never one composed
      from the office or the capacity. */
+  /** @param {Members} l @returns {string | null} */
   static #title(l) { return l.kind === "holds" && filled(l.title) ? l.title : null; }
   /* lines R21: the day an open-ended holds line is stated current through, as its owner answers it to this viewer. */
+  /** @param {unknown} l @returns {string | null} */
   static #through(l) { return isObj(l) && isObj(l.current_through) && filled(l.current_through.day) ? l.current_through.day : null; }
   /* Every unwithdrawn line of the members, of these kinds, from the member's end; `truncated` when an owner's list was cut. */
+  /** @param {ReadonlyArray<string>} members @param {ReadonlyArray<string>} kinds @param {unknown} viewer
+   *  @returns {{ items: LineItem[], truncated: boolean }} */
   #linesOver(members, kinds, viewer) {
+    /** @type {LineItem[]} */
     const items = [];
     let truncated = false;
     for (const m of members) {
+      /** @type {unknown} */
       const r = this.#lines.linesOf({ entity: m, kinds, direction: "from", limit: READ_LIST_MAX, viewer });
-      if (r && r.truncated) truncated = true;
-      for (const l of listOf(r)) if (!l.withdrawn && kinds.includes(l.kind)) items.push(People.#lineItem(l, m));
+      if (isObj(r) && r.truncated) truncated = true;
+      for (const l of listOf(r)) if (!l.withdrawn && oneOf(kinds, l.kind)) items.push(People.#lineItem(l, m));
     }
     return { items, truncated };
   }
   /* Items split by their validity at `at`: `in` answered, `undetermined` apart with why, `out` left out (R14). */
+  /** @template {{ valid?: unknown, current_through?: unknown }} T
+   *  @param {ReadonlyArray<T>} items @param {unknown} at @param {(x: T) => unknown} [validOf]
+   *  @returns {{ held: T[], undetermined: Array<T & { undetermined: { why: Why | OwnerWhy } }> }} */
   static #atDate(items, at, validOf = (x) => x.valid) {
-    const held = [], undetermined = [];
+    /** @type {T[]} */
+    const held = [];
+    /** @type {Array<T & { undetermined: { why: Why | OwnerWhy } }>} */
+    const undetermined = [];
     for (const x of items) {
       const j = People.#judge(validOf(x), at, x.current_through ?? null);
       if (j === "in") held.push(x);
@@ -1003,35 +1492,50 @@ export class People {
     return { held, undetermined };
   }
   /* R15: validity order, earliest `from` first (civil-time.compare), unstated or unsettled last, then by id. */
+  /** @template {{ valid?: unknown, line_id?: unknown, fact_id?: unknown }} T @param {ReadonlyArray<T>} items @returns {T[]} */
   static #byValidity(items) {
-    const fromOf = (x) => (isObj(x.valid) && typeof x.valid.from === "string" ? { value: x.valid.from, precision: x.valid.precision || "day", zone: x.valid.zone || "UTC" } : null);
+    /* the `from` of a validity as its owner states it, handed to civil-time as stated: a precision or zone it cannot
+       read is its refusal, ordered last */
+    /** @param {T} x @returns {DateTime | null} */
+    const fromOf = (x) => (isObj(x.valid) && typeof x.valid.from === "string" ? /** @type {DateTime} */ ({ value: x.valid.from, precision: x.valid.precision || "day", zone: x.valid.zone || "UTC" }) : null);
     return [...items].sort((x, y) => {
       const a = fromOf(x), b = fromOf(y);
-      if (a && b) { let c; try { c = compare(a, b); } catch { c = null; } if (c === "before") return -1; if (c === "after") return 1; }
+      if (a && b) {
+        /** @type {"before" | "after" | Undetermined | CivilRefusal | null} */
+        let c;
+        try { c = compare(a, b); } catch { c = null; }
+        if (c === "before") return -1;
+        if (c === "after") return 1;
+      }
       else if (a) return -1;
       else if (b) return 1;
       return String(x.line_id ?? x.fact_id ?? "").localeCompare(String(y.line_id ?? y.fact_id ?? ""));
     });
   }
 
-  /** R13, R14. */
+  /** R13, R14: a person as of a date, over the identity cluster: names, facts, posts held, duties, claims.
+   *  @param {{ entityId?: unknown, at?: unknown, viewer?: unknown }} [args] */
   personAt({ entityId, at, viewer = null } = {}) {
     const o = this.#readOpen(entityId, viewer, "a person as of a date");
-    if (o) return o.refusal;
+    if (o.refusal) return o.refusal;
     if (at === undefined || at === null || at === "") return refuse("NO_DATE", "a person is read as of a date (at)");
-    const { cluster, members } = this.#over(entityId, viewer);
+    const { cluster, members } = this.#over(o.entityId, viewer);
     const names = members.flatMap((m) => this.#names(m).map((name) => ({ member: m, name, from: "registry" })));
     const facts = People.#atDate(members.flatMap((m) => this.#factsOf(m, viewer)), at);
     const posts = this.#linesOver(members, ["holds"], viewer);
     const postsAt = People.#atDate(posts.items, at);
     /* duties R7, R8: the person's duties as obligor, each with `in_force` at the date; a withdrawn duty or one not in
        force then binds nothing, and one whose in-force answer is not settled is listed undetermined with its reason */
-    const duties = [], dutiesUnsettled = [];
+    /** @type {Array<Members & { member: string }>} */
+    const duties = [];
+    /** @type {Array<Members & { member: string, undetermined: { why: Why | OwnerWhy } }>} */
+    const dutiesUnsettled = [];
     let dutiesTruncated = false;
     const day = typeof at === "string" ? at : isObj(at) && typeof at.value === "string" ? at.value : null;
     for (const m of members) {
+      /** @type {unknown} */
       const r = this.#duties ? this.#duties.dutiesOf({ entity: m, as: "obligor", at: day, limit: READ_LIST_MAX, viewer }) : null;
-      if (r && r.truncated) dutiesTruncated = true;
+      if (isObj(r) && r.truncated) dutiesTruncated = true;
       for (const x of listOf(r)) {
         if (x.withdrawn) continue;
         const state = isObj(x.in_force) ? x.in_force.state : null;
@@ -1061,8 +1565,12 @@ export class People {
      cluster the read states, R13), same_as, not_same_as and unsure alike, in R1's and R2's words, ordered by `at` then
      `claim_id`, at most R5's 1,000, `truncated` by reading one past. A claim inside a project the viewer may not see is
      skipped before it is counted. Writes nothing. */
+  /** @param {string[]} members @param {unknown} viewer */
   #claimsOn(members, viewer) {
     const ids = JSON.stringify(members);
+    /** @type {Array<{ claim_id: SqlValue | undefined, a: SqlValue | undefined, b: SqlValue | undefined, kind: SqlValue | undefined,
+     *    basis: SqlValue | undefined, grade: SqlValue | undefined, why: SqlValue | undefined, by: SqlValue | undefined,
+     *    at: SqlValue | undefined }>} */
     const items = [];
     let truncated = false;
     for (const c of this.#sql.exec(`SELECT claim_id, a, b, kind, basis, grade, why, project, by_actor, at FROM identity_claims
@@ -1075,26 +1583,28 @@ export class People {
     return { items, truncated };
   }
 
-  /** R13, R15: every holds line of the cluster, in and out of government, in validity order. */
+  /** R13, R15: every holds line of the cluster, in and out of government, in validity order.
+   *  @param {{ entityId?: unknown, viewer?: unknown }} [args] */
   careerOf({ entityId, viewer = null } = {}) {
     const o = this.#readOpen(entityId, viewer, "a career");
-    if (o) return o.refusal;
-    const { cluster, members } = this.#over(entityId, viewer);
+    if (o.refusal) return o.refusal;
+    const { cluster, members } = this.#over(o.entityId, viewer);
     const r = this.#linesOver(members, ["holds"], viewer);
     const c = bounded(People.#byValidity(r.items), READ_LIST_MAX, r.truncated);
     return { ok: true, found: true, entity_id: entityId, cluster, career: c.items, truncated: c.truncated, limit: READ_LIST_MAX };
   }
 
-  /** R13, R15: education and credentials, each credential with its issuer's scheme identifier. */
+  /** R13, R15: education and credentials, each credential with its issuer's scheme identifier.
+   *  @param {{ entityId?: unknown, at?: unknown, viewer?: unknown }} [args] */
   credentialsOf({ entityId, at = null, viewer = null } = {}) {
     const o = this.#readOpen(entityId, viewer, "a person's credentials");
-    if (o) return o.refusal;
-    const { cluster, members } = this.#over(entityId, viewer);
+    if (o.refusal) return o.refusal;
+    const { cluster, members } = this.#over(o.entityId, viewer);
     const r = this.#linesOver(members, ["educated_at", "credentialed_by"], viewer);
     const schemes = this.#view().identifier_schemes;
-    let items = r.items.map((l) => (l.kind === "credentialed_by" ? { ...l, ...this.#issuerIdentifier(l.to, schemes) } : l));
-    let undetermined = [];
-    if (at !== null && at !== undefined && at !== "") { const s = People.#atDate(items, at); items = s.held; undetermined = s.undetermined; }
+    const all = r.items.map((l) => (l.kind === "credentialed_by" ? { ...l, ...this.#issuerIdentifier(l.to, schemes) } : l));
+    const s = at !== null && at !== undefined && at !== "" ? People.#atDate(all, at) : null;
+    const items = s ? s.held : all, undetermined = s ? s.undetermined : [];
     const c = bounded(People.#byValidity(items), READ_LIST_MAX, r.truncated), u = bounded(undetermined);
     return { ok: true, found: true, entity_id: entityId, cluster, credentials: c.items, undetermined: u.items,
              truncated: { credentials: c.truncated, undetermined: u.truncated }, limit: READ_LIST_MAX };
@@ -1103,35 +1613,45 @@ export class People {
   /* R15 (N574): the issuer's scheme identifier as entities holds it (its R43), under a scheme the active profiles name
      for the issuer's kind (jurisdictions R52, R61), the profile's scheme order first; null with why where the profiles
      name none or the issuer holds none, never a guess. */
+  /** @param {unknown} issuer @param {ReadonlyArray<IdentifierScheme> | undefined} schemes @returns {IssuerFields} */
   #issuerIdentifier(issuer, schemes) {
     const e = filled(issuer) ? this.#entity(issuer) : null;
     if (!e) return { issuer_identifier: null, issuer_identifier_why: word("people.issuer_registered_entity") };
-    const named = (Array.isArray(schemes) ? schemes : [])
-      .filter((s) => isObj(s) && filled(s.scheme) && Array.isArray(s.entity_kinds) && s.entity_kinds.includes(e.kind)).map((s) => s.scheme);
+    /** @type {string[]} */
+    const named = [];
+    for (const s of isList(schemes) ? schemes : [])
+      if (isObj(s) && filled(s.scheme) && isList(s.entity_kinds) && oneOf(s.entity_kinds, e.kind)) named.push(s.scheme);
     if (!named.length)
       return { issuer_identifier: null, issuer_identifier_why: word("people.active_jurisdiction_profiles", { kind: String(e.kind) }) };
     const held = this.#identifiers(issuer).filter((x) => named.includes(x.scheme))
       .sort((x, y) => (named.indexOf(x.scheme) - named.indexOf(y.scheme)) || x.normal.localeCompare(y.normal));
-    if (!held.length)
+    const first = held[0];
+    if (!held.length || !first)
       return { issuer_identifier: null, issuer_identifier_why: word("people.issuer_holds_identifier", { named: String(named.join(", ")), plural: String(named.length > 1 ? "s" : "") }) };
+    /** @param {Identifier} x @returns {IssuerId} */
     const one = ({ scheme, id, valid }) => ({ scheme, id, valid });
-    return { issuer_identifier: one(held[0]), ...(held.length > 1 ? { issuer_identifiers: held.map(one) } : {}) };
+    return { issuer_identifier: one(first), ...(held.length > 1 ? { issuer_identifiers: held.map(one) } : undefined) };
   }
 
   /** R13, R15: interests held as lines, and the money where the person is payee of income or a gift, or payer of a
-   *  contribution. Facts, never a total. */
+   *  contribution. Facts, never a total.
+   *  @param {{ entityId?: unknown, at?: unknown, viewer?: unknown }} [args] */
   interestsOf({ entityId, at = null, viewer = null } = {}) {
     const o = this.#readOpen(entityId, viewer, "a person's interests");
-    if (o) return o.refusal;
-    const { cluster, members } = this.#over(entityId, viewer);
+    if (o.refusal) return o.refusal;
+    const { cluster, members } = this.#over(o.entityId, viewer);
     const r = this.#linesOver(members, ["owns_interest_in"], viewer);
-    let lines = r.items, undetermined = [];
+    let lines = r.items;
+    /** @type {Array<LineItem & { undetermined: { why: Why | OwnerWhy } }>} */
+    let undetermined = [];
     if (at !== null && at !== undefined && at !== "") { const s = People.#atDate(lines, at); lines = s.held; undetermined = s.undetermined; }
+    /** @type {MoneyItem[]} */
     const money = [];
     let moneyTruncated = false;
     for (const m of members) {
+      /** @type {unknown} */
       const q = this.#money ? this.#money.moneyOf({ entity: m, kinds: ["income", "gift", "contribution"], limit: READ_LIST_MAX, viewer }) : null;
-      if (q && q.truncated) moneyTruncated = true;
+      if (isObj(q) && q.truncated) moneyTruncated = true;
       for (const f of listOf(q)) {
         if (f.withdrawn) continue;
         const payee = partyEntity(f.to), payer = partyEntity(f.from);
@@ -1150,12 +1670,14 @@ export class People {
 
   /** R13, R16: statements and acts (decider, signatory, implementer, author; K1465), merged in events' order,
    *  three-valued: two events whose order the record does not settle are answered as such, never placed. */
+  /** @param {{ entityId?: unknown, from?: unknown, to?: unknown, viewer?: unknown }} [args] */
   statementsOf({ entityId, from = null, to = null, viewer = null } = {}) {
     const o = this.#readOpen(entityId, viewer, "a person's statements and acts");
-    if (o) return o.refusal;
-    const { cluster, members } = this.#over(entityId, viewer);
-    const byId = new Map();
+    if (o.refusal) return o.refusal;
+    const { cluster, members } = this.#over(o.entityId, viewer);
+    const byId = new Map(/** @type {Array<[string, StatementItem]>} */ ([]));
     let truncated = false;
+    /** @param {Members} e @param {string} m @param {ReadonlyArray<string>} as */
     const put = (e, m, as) => {
       const id = eventId(e);
       if (!filled(id)) return;
@@ -1165,21 +1687,26 @@ export class People {
       byId.set(id, held);
     };
     /* events R27, R33: placed events, and apart those placed nowhere (no `when`); both are the member's */
-    const all = (r) => [...listOf(r), ...(r && Array.isArray(r.placed_nowhere) ? r.placed_nowhere : [])];
+    /** @param {unknown} r @returns {Members[]} */
+    const all = (r) => [...listOf(r), ...(isObj(r) && isList(r.placed_nowhere) ? r.placed_nowhere.filter(isObj) : [])];
     for (const m of members) {
+      /** @type {unknown} */
       const s = this.#events.statementsOf({ entity: m, from, to, limit: READ_LIST_MAX, viewer });
-      if (s && s.truncated) truncated = true;
+      if (isObj(s) && s.truncated) truncated = true;
       for (const e of all(s)) put(e, m, ["statement"]);
+      /** @type {unknown} */
       const acts = this.#events.eventsFor({ entity: m, from, to, limit: READ_LIST_MAX, viewer });
-      if (acts && acts.truncated) truncated = true;
+      if (isObj(acts) && acts.truncated) truncated = true;
       for (const e of all(acts)) {
         const roles = roleNames(e.roles).filter((r) => STATEMENT_ROLES.includes(r));
         if (roles.length) put(e, m, roles);
       }
     }
     const items = [...byId.values()];
+    /** @param {StatementItem} a @param {StatementItem} b @returns {unknown} */
     const seq = (a, b) => { try { return this.#events.sequence({ a: a.event_id, b: b.event_id }); } catch { return { undetermined: true, why: why("people.why.record_settle_order") }; } };
-    const memo = new Map();
+    const memo = new Map(/** @type {Array<[string, unknown]>} */ ([]));
+    /** @param {StatementItem} a @param {StatementItem} b @returns {unknown} */
     const order = (a, b) => {
       const k = `${a.event_id}\u0000${b.event_id}`;
       if (!memo.has(k)) memo.set(k, seq(a, b));
@@ -1192,12 +1719,15 @@ export class People {
       if (v === "after") return 1;
       return a.event_id.localeCompare(b.event_id);
     });
+    /** @type {Array<{ a: string, b: string, why: Why | OwnerWhy }>} */
     const unsettled = [];
     for (let i = 1; i < items.length; i++) {
-      const s = order(items[i - 1], items[i]);
+      const before = items[i - 1], after = items[i];
+      if (!before || !after) continue;   /* never: both are within the list */
+      const s = order(before, after);
       const v = typeof s === "string" ? s : isObj(s) ? s.order ?? s.answer ?? null : null;
       if (v !== "before" && v !== "after")
-        unsettled.push({ a: items[i - 1].event_id, b: items[i].event_id, why: isObj(s) && answered(s.why) ? s.why : why("people.why.record_settle_order") });
+        unsettled.push({ a: before.event_id, b: after.event_id, why: isObj(s) && answered(s.why) ? s.why : why("people.why.record_settle_order") });
     }
     const b = bounded(items, READ_LIST_MAX, truncated);
     return { ok: true, found: true, entity_id: entityId, cluster, items: b.items, order_undetermined: unsettled.filter((u) =>
@@ -1213,19 +1743,25 @@ export class People {
 
   /** R37: the directory a member scans before knowing a name. Writes nothing; a malformed argument is refused naming
    *  it; a project the viewer may not see counts as nothing and is never named. */
+  /** @param {{ q?: unknown, show?: unknown, office?: unknown, namedIn?: unknown, since?: unknown, cursor?: unknown,
+   *    limit?: unknown, viewer?: unknown }} [args]
+   *  @returns {Refusal | { ok: true, following: number, in_your_projects: number, rows: DirectoryEntry[], limit: number,
+   *    truncated: boolean, cursor: string | null, detail: string }} */
   peopleDirectory({ q = null, show = null, office = null, namedIn = null, since = null, cursor = null, limit = null, viewer = null } = {}) {
     if (this.#denied(viewer)) return People.#noViewer();
+    /** @param {unknown} v @returns {boolean} */
     const absent = (v) => v === null || v === undefined || v === "";
+    /** @param {string} argument @param {string} why @returns {Refusal} */
     const bad = (argument, why) => refuse("BAD_ARGUMENT", `${argument}: ${why}; nothing was read`, { argument });
     if (!absent(q) && (typeof q !== "string" || q.length > DIRECTORY_Q_MAX)) return bad("q", `a name or office, at most ${DIRECTORY_Q_MAX} characters`);
     const shown = absent(show) ? "both" : show;
-    if (!DIRECTORY_SHOW.includes(shown)) return bad("show", `one of ${DIRECTORY_SHOW.join(", ")}`);
-    if (!absent(office) && !(filled(office) && ORG_KINDS.includes(this.#entity(office)?.kind)))
+    if (!oneOf(DIRECTORY_SHOW, shown)) return bad("show", `one of ${DIRECTORY_SHOW.join(", ")}`);
+    if (!absent(office) && !(filled(office) && oneOf(ORG_KINDS, this.#entity(office)?.kind)))
       return bad("office", "the entity id of a body the record follows (an organisation)");
     const named = absent(namedIn) ? "any" : namedIn;
     if (!filled(named)) return bad("namedIn", "any, mine, or a project's id");
     const days = absent(since) ? null : Number(since);
-    if (days !== null && !DIRECTORY_SINCE.includes(days)) return bad("since", `one of ${DIRECTORY_SINCE.join(", ")} days`);
+    if (days !== null && !oneOf(DIRECTORY_SINCE, days)) return bad("since", `one of ${DIRECTORY_SINCE.join(", ")} days`);
     const cap = absent(limit) ? DIRECTORY_DEFAULT : Number(limit);
     if (!Number.isInteger(cap) || cap < 1 || cap > DIRECTORY_MAX) return bad("limit", `a whole number from 1 to ${DIRECTORY_MAX}`);
     const after = absent(cursor) ? null : People.#cursorKey(cursor);
@@ -1236,25 +1772,29 @@ export class People {
     const member = viewerPredicate(viewer).member;
     const kinds = SHOW_KINDS[shown];
     const marks = kinds.map(() => "?").join(",");
-    const followed = this.#rows(`SELECT entity_id, kind FROM entities WHERE kind IN (${marks}) ORDER BY entity_id`, ...kinds);
+    const followed = this.#foreignRows(`SELECT entity_id, kind FROM entities WHERE kind IN (${marks}) ORDER BY entity_id`, ...kinds);
     /* The mentions the viewer may see (membership R88: one rule), each with its bundle's type and project and its
        capture's registration (provenance R48). */
     const hid = hiddenBundles(viewer);
-    const mentions = this.#rows(`SELECT r.entity_id, r.capture_sha, r.bundle_id, b.object_type, b.project, g.registered
+    const mentions = this.#foreignRows(`SELECT r.entity_id, r.capture_sha, r.bundle_id, b.object_type, b.project, g.registered
         FROM resolutions r JOIN entities e ON e.entity_id = r.entity_id
         LEFT JOIN bundles b ON b.bundle_id = r.bundle_id LEFT JOIN register g ON g.capture_sha = r.capture_sha
         WHERE e.kind IN (${marks})${hid ? ` AND r.bundle_id NOT IN ${hid.sql}` : ""}`, ...kinds, ...(hid ? hid.args : []));
-    const seen = new Map(), works = new Map();
+    const seen = new Map(/** @type {Array<[unknown, boolean]>} */ ([]));
+    const works = new Map(/** @type {Array<[SqlValue | undefined, boolean]>} */ ([]));
+    /** @param {unknown} p @returns {boolean | undefined} */
     const projectSeen = (p) => { if (!seen.has(p)) seen.set(p, this.#membership.inSight(p, viewer) === true); return seen.get(p); };
+    /** @param {SqlValue | undefined} p @returns {boolean | undefined} */
     const worksOn = (p) => {
       if (!works.has(p)) {
+        /** @type {{ state: unknown } | null} */
         let s = null;
         try { s = member && typeof this.#membership.participation === "function" ? this.#membership.participation(p, member) : null; } catch { s = null; }
         works.set(p, !!s && s.state === "joined");
       }
       return works.get(p);
     };
-    const tally = new Map();
+    const tally = new Map(/** @type {Array<[SqlValue | undefined, Tally]>} */ ([]));
     for (const m of mentions) {
       let t = tally.get(m.entity_id);
       if (!t) tally.set(m.entity_id, t = { documents: new Set(), questions: new Set(), projects: new Set(), newest: null });
@@ -1268,17 +1808,22 @@ export class People {
     }
     const cutoff = days === null ? null : new Date(Date.parse(nowIso) - days * 86400000).toISOString();
     const wantProject = named !== "any" && named !== "mine" ? (projectSeen(named) ? named : null) : undefined;
-    const qn = absent(q) ? null : q.trim().replace(/\s+/g, " ").toLowerCase();
+    const qn = absent(q) || typeof q !== "string" ? null : q.trim().replace(/\s+/g, " ").toLowerCase();
+    /** @type {DirectoryRow[]} */
     const rows = [];
     for (const e of followed) {
-      const t = tally.get(e.entity_id) || { documents: new Set(), questions: new Set(), projects: new Set(), newest: null };
+      const entity = e.entity_id;
+      if (typeof entity !== "string") continue;   /* entities' ids are text (its R1): never */
+      /** @type {Tally} */
+      const t = tally.get(entity) || { documents: new Set(), questions: new Set(), projects: new Set(), newest: null };
       const mine = [...t.projects].some(worksOn);
       if (named === "mine" && !mine) continue;
       if (wantProject !== undefined && !(wantProject && t.projects.has(wantProject))) continue;
       if (cutoff !== null && !(t.newest && t.newest >= cutoff)) continue;
-      const row = { entity: e.entity_id, kind: e.kind, mine, newest_added: t.newest, t };
+      /** @type {DirectoryRow} */
+      const row = { entity, kind: e.kind, mine, newest_added: t.newest, t };
       if (qn !== null || office !== null) {
-        const look = this.#directoryLook(e, today, viewer);
+        const look = this.#directoryLook({ entity_id: entity, kind: e.kind }, today, viewer);
         if (office !== null && !look.posts.some((x) => x.office.entity === office || x.body?.entity === office)) continue;
         if (qn !== null && !look.words.some((w) => w.includes(qn))) continue;
         row.look = look;
@@ -1292,7 +1837,7 @@ export class People {
       const look = r.look || this.#directoryLook({ entity_id: r.entity, kind: r.kind }, today, viewer);
       return { entity: r.entity, kind: r.kind, name: look.name, today: look.today, documents: r.t.documents.size,
                questions: r.t.questions.size, projects: r.t.projects.size, newest_added: r.newest_added, mine: r.mine,
-               ...(r.kind === "office" ? { holders: look.holders } : {}) };
+               ...(r.kind === "office" ? { holders: look.holders } : undefined) };
     });
     const last = page.length ? rest[page.length - 1] : null;
     const truncated = rest.length > cap;
@@ -1302,6 +1847,7 @@ export class People {
   }
 
   /* R37: the order: named in the viewer's projects first, then the newest added first (never added last), then by id. */
+  /** @param {DirectoryKey} a @param {DirectoryKey} b @returns {number} */
   static #directoryOrder(a, b) {
     if (a.mine !== b.mine) return a.mine ? -1 : 1;
     if (a.newest_added !== b.newest_added) {
@@ -1311,22 +1857,29 @@ export class People {
     }
     return a.entity < b.entity ? -1 : a.entity > b.entity ? 1 : 0;
   }
+  /** @param {DirectoryKey} r @returns {string} */
   static #cursorOf(r) { return Buffer.from(JSON.stringify([r.mine ? 1 : 0, r.newest_added, r.entity])).toString("base64url"); }
   /* A cursor's order key, or false when it is not one this read answered. */
+  /** @param {unknown} c @returns {DirectoryKey | false} */
   static #cursorKey(c) {
     if (typeof c !== "string" || c.length > 400) return false;
+    /** @type {unknown} the cursor this read answered, decoded (its own channel) */
     let k;
     try { k = JSON.parse(Buffer.from(c, "base64url").toString("utf8")); } catch { return false; }
-    if (!Array.isArray(k) || k.length !== 3 || ![0, 1].includes(k[0]) || !(k[1] === null || typeof k[1] === "string") || !filled(k[2])) return false;
-    return { mine: k[0] === 1, newest_added: k[1], entity: k[2] };
+    if (!isList(k) || k.length !== 3) return false;
+    const [mine, newest, entity] = k;
+    if (!oneOf([0, 1], mine) || !(newest === null || typeof newest === "string") || !filled(entity)) return false;
+    return { mine: mine === 1, newest_added: newest, entity };
   }
 
   /* R37: who a row is today: a person's posts held on `today` (lines' holds, with the body each office is a post in or
      part of), an organisation's kind, sector and the registry's note; with its name and the words `q` matches. */
+  /** @param {{ entity_id: string, kind: unknown }} e @param {string} today @param {unknown} viewer @returns {DirectoryLook} */
   #directoryLook(e, today, viewer) {
+    /** @type {Members} */
     const ent = this.#entity(e.entity_id) || {};
     const name = ent.label ?? null;
-    const words = [name, ...(Array.isArray(ent.aliases) ? ent.aliases.filter((a) => !a.withdrawn).map((a) => a.alias) : [])]
+    const words = [name, ...(isList(ent.aliases) ? ent.aliases.filter((a) => !(isObj(a) && a.withdrawn)).map((a) => (isObj(a) ? a.alias : undefined)) : [])]
       .filter(filled).map((s) => s.trim().replace(/\s+/g, " ").toLowerCase());
     /* R38 (N1050): beside the note, who wrote it (entities' declared_by) and whether that author is a machine identity,
        so a screen tells setup's seeding from a member's words without reading the note's text */
@@ -1334,16 +1887,24 @@ export class People {
       const noteBy = filled(ent.declared_by) ? ent.declared_by : null;
       return { name, words, posts: [], today: { kind: e.kind, sector: ent.sector ?? null, note: ent.note ?? null, note_by: noteBy,
                                                 machine: isMachineIdentity(noteBy) === true },
-               ...(e.kind === "office" ? { holders: this.#holdersOf(e.entity_id, today, viewer) } : {}) };
+               ...(e.kind === "office" ? { holders: this.#holdersOf(e.entity_id, today, viewer) } : undefined) };
     }
+    /** @param {unknown} id @returns {{ entity: unknown, label: unknown } | null} */
     const label = (id) => { const x = filled(id) ? this.#entity(id) : null; return x ? { entity: id, label: x.label ?? null } : null; };
+    /** @param {Members} l @returns {boolean} */
     const heldOn = (l) => !l.withdrawn && People.#judge(l.valid, today, People.#through(l)) === "in";
+    /** @type {DirectoryPost[]} */
     const posts = [];
-    for (const l of listOf(this.#lines ? this.#lines.linesOf({ entity: e.entity_id, kinds: ["holds"], direction: "from", limit: READ_LIST_MAX, viewer }) : null)) {
+    /** @type {unknown} */
+    const held = this.#lines ? this.#lines.linesOf({ entity: e.entity_id, kinds: ["holds"], direction: "from", limit: READ_LIST_MAX, viewer }) : null;
+    for (const l of listOf(held)) {
       if (l.kind !== "holds" || lineFrom(l) !== e.entity_id || !heldOn(l)) continue;
       const office = label(lineTo(l)) || { entity: lineTo(l), label: null };
+      /** @type {{ entity: unknown, label: unknown } | null} */
       let body = null;
-      for (const u of listOf(this.#lines.linesOf({ entity: office.entity, kinds: ["post_in", "part_of"], direction: "from", limit: READ_LIST_MAX, viewer })))
+      /** @type {unknown} */
+      const above = this.#lines.linesOf({ entity: office.entity, kinds: ["post_in", "part_of"], direction: "from", limit: READ_LIST_MAX, viewer });
+      for (const u of listOf(above))
         if (lineFrom(u) === office.entity && heldOn(u)) { body = label(lineTo(u)); if (body) break; }
       posts.push({ line_id: lineId(l), title: People.#title(l), capacity: l.capacity ?? null, office, body });
     }
@@ -1353,9 +1914,12 @@ export class People {
 
   /* R41: the persons holding an office today, at most DIRECTORY_HOLDERS_MAX, by entity id: a `holds` line to it whose
      validity civil-time does not rule `out` at `today` (an open end is not out), as the viewer sees the line. */
+  /** @param {string} office @param {string} today @param {unknown} viewer @returns {Holder[]} */
   #holdersOf(office, today, viewer) {
-    const found = new Map();
-    for (const l of listOf(this.#lines ? this.#lines.linesOf({ entity: office, kinds: ["holds"], direction: "to", limit: READ_LIST_MAX, viewer }) : null)) {
+    const found = new Map(/** @type {Array<[string, Holder]>} */ ([]));
+    /** @type {unknown} */
+    const held = this.#lines ? this.#lines.linesOf({ entity: office, kinds: ["holds"], direction: "to", limit: READ_LIST_MAX, viewer }) : null;
+    for (const l of listOf(held)) {
       const who = lineFrom(l);
       if (l.withdrawn || l.kind !== "holds" || lineTo(l) !== office || !filled(who) || found.has(who)) continue;
       if (People.#judge(l.valid, today, People.#through(l)) === "out") continue;
@@ -1369,38 +1933,50 @@ export class People {
    * STAFFING (R18, R19)
    * ===================================================================== */
 
-  /** R19: one roster source per module, asked in the modules' total order. */
+  /** R19: one roster source per module, asked in the modules' total order.
+   *  @param {string} module the registering module @param {RosterSource} source */
   registerRosterSource(module, source) { return People.#listen(this.#roster, module, source); }
-  /** R25: told of each new gated-open result, once. */
+  /** R25: told of each new gated-open result, once.
+   *  @param {string} module the registering module @param {ResultListener} fn */
   onCheckResult(module, fn) { return People.#listen(this.#onResult, module, fn); }
+  /* membership's one refusal of a malformed or second registration (its listenerRefusal), else recorded in order */
+  /** @template F @param {Listening<F>[]} list @param {string} module @param {F} fn */
   static #listen(list, module, fn) {
     const refused = listenerRefusal(list, module, fn);
     if (refused) return refused;
     list.push({ module, fn, seq: list.length });
+    /** @param {string} m @returns {number} */
     const rank = (m) => { const i = MODULE_ORDER.indexOf(m); return i === -1 ? Infinity : i; };
     list.sort((a, b) => (rank(a.module) - rank(b.module)) || (a.seq - b.seq));
     return { ok: true };
   }
 
   /** R18: the persons holding a holds line to the organisation or its parts at `at`, and beside them each roster source's
-   *  answer with its level. Roster rows are never copied into lines. */
+   *  answer with its level. Roster rows are never copied into lines.
+   *  @param {{ organisation?: unknown, at?: unknown, viewer?: unknown }} [args] */
   staffingAt({ organisation, at, viewer = null } = {}) {
     if (!filled(organisation)) return noEntity("staffing is read for one organisation, by its entity id");
     if (this.#denied(viewer)) return People.#noViewer();
     if (!this.#entities.has(organisation)) return noSuchEntity(organisation);
     if (at === undefined || at === null || at === "") return refuse("NO_DATE", "staffing is read as of a date (at)");
     const units = [organisation];
+    /** @type {unknown} */
     const s = this.#lines.structureAt({ entity: organisation, at, kinds: ["part_of"], viewer });
-    const parts = isObj(s) ? (Array.isArray(s.held) ? s.held : listOf(s)) : [];
-    for (const l of parts) if (l.kind === "part_of" && lineTo(l) === organisation && filled(lineFrom(l)) && !units.includes(lineFrom(l))) units.push(lineFrom(l));
-    const held = [], undetermined = [];
+    const parts = isObj(s) ? (isList(s.held) ? s.held.filter(isObj) : listOf(s)) : [];
+    for (const l of parts) { const from = lineFrom(l); if (l.kind === "part_of" && lineTo(l) === organisation && filled(from) && !units.includes(from)) units.push(from); }
+    /** @type {StaffItem[]} */
+    const held = [];
+    /** @type {Array<StaffItem & { undetermined: { why: Why | OwnerWhy } }>} */
+    const undetermined = [];
     let truncated = false;
     for (const u of units) {
+      /** @type {unknown} */
       const r = this.#lines.linesOf({ entity: u, kinds: ["holds"], direction: "to", limit: READ_LIST_MAX, viewer });
-      if (r && r.truncated) truncated = true;
+      if (isObj(r) && r.truncated) truncated = true;
       for (const l of listOf(r)) {
         if (l.withdrawn || l.kind !== "holds" || lineTo(l) !== u) continue;
         const j = People.#judge(l.valid, at, People.#through(l));
+        /** @type {StaffItem} */
         const item = { unit: u, person: lineFrom(l), line_id: lineId(l), capacity: l.capacity ?? null, valid: l.valid ?? null,
                        grade: { assertion: l.assertion ?? null, ends: l.ends ?? null }, citation: l.basis ?? null };
         if (j === "in") held.push(item); else if (j !== "out") undetermined.push({ ...item, undetermined: { why: j.why } });
@@ -1408,7 +1984,7 @@ export class People {
     }
     const rosters = this.#roster.length ? this.#roster.map(({ module, fn }) => {
       try { return { source: module, level: word("people.held_table_read", { module: String(module) }), answer: fn({ organisation, at, viewer }) }; }
-      catch (e) { return { source: module, failed: true, level: word("people.held_table_read", { module: String(module) }), error: String((e && e.message) || e).slice(0, 200) }; }
+      catch (e) { return { source: module, failed: true, level: word("people.held_table_read", { module: String(module) }), error: String((isObj(e) && e.message) || e).slice(0, 200) }; }
     }) : [{ source: null, level: word("people.held_as_a_table_not") }];
     const h = bounded(held, READ_LIST_MAX, truncated), u = bounded(undetermined);
     return { ok: true, organisation, at, units, staff: h.items, undetermined: u.items, rosters,
@@ -1419,31 +1995,34 @@ export class People {
    * MEMBERS' TIES (R20; K1490)
    * ===================================================================== */
 
-  /** R20: a member's own tie, by their own act; there is no field naming another member. */
+  /** R20: a member's own tie, by their own act; there is no field naming another member.
+   *  @param {{ entity?: unknown, kind?: unknown, note?: unknown, attribution?: unknown, by?: unknown }} [args] */
   declareTie({ entity, kind, note, attribution, by = null } = {}) {
     const member = memberOf(by);
     if (!member) return refuse("MEMBER_ACT_ONLY", "a tie is declared by the member it is theirs, stamped from their session; the machine declares none");
     if (!filled(entity)) return noEntity("a tie names the registered entity it is to, by its id");
     if (!this.#entities.has(entity)) return noSuchEntity(entity);
-    if (!TIE_KINDS.includes(kind)) return refuse("UNKNOWN_TIE_KIND", `a tie is one of ${TIE_KINDS.join(", ")}`, { kinds: [...TIE_KINDS] });
+    if (!oneOf(TIE_KINDS, kind)) return refuse("UNKNOWN_TIE_KIND", `a tie is one of ${TIE_KINDS.join(", ")}`, { kinds: [...TIE_KINDS] });
     const n = clean(note);
     if (!n) return refuse("NO_NOTE", "a tie carries a note in the member's own words");
-    if (!ATTRIBUTION_LEVELS.includes(attribution))
+    if (!oneOf(ATTRIBUTION_LEVELS, attribution))
       return refuse("UNKNOWN_ATTRIBUTION", `a tie's disclosure is at one of ${ATTRIBUTION_LEVELS.join(", ")}`, { levels: [...ATTRIBUTION_LEVELS] });
     const at = this.#now();
     return this.#record.transact(() => {
       const r = this.#record.allocId("MTI", at.slice(0, 4));
-      if (!r || r.ok === false) return r;
+      if (!r || ("ok" in r && r.ok === false)) return r;
       this.#sql.exec(`INSERT INTO member_ties (tie_id,member,entity,kind,note,attribution,at) VALUES (?,?,?,?,?,?,?)`,
                      r.id, member, entity, kind, n, attribution, at);
       return { ok: true, tie_id: r.id, member, entity, kind, attribution, at };
     });
   }
 
-  /** R20: a tie withdrawn by its member (or an administrator); kept, marked withdrawn. Another's tie answers as absent. */
+  /** R20: a tie withdrawn by its member (or an administrator); kept, marked withdrawn. Another's tie answers as absent.
+   *  @param {WithdrawArgs & { tieId?: unknown }} [args] */
   withdrawTie({ tieId, reason, by = null } = {}) {
     const why = clean(reason);
     if (!why) return refuse("NO_REASON", "a withdrawal says why; it is kept beside the tie");
+    /** @type {TieRow | null} */
     const t = filled(tieId) ? this.#one(`SELECT * FROM member_ties WHERE tie_id=?`, tieId) : null;
     const who = memberOf(by);
     if (!t || !who || (t.member !== who && !this.#isAdmin(who))) return refuse("NO_SUCH_TIE", "no tie of yours answers to that id", { tie_id: tieId ?? null });
@@ -1454,31 +2033,39 @@ export class People {
   }
 
   /* R20: may this viewer read `member`'s ties: that member, or an administrator. */
+  /** @param {string} member @param {unknown} viewer @returns {boolean} */
   #seesTies(member, viewer) {
     const v = viewerMember(viewer);
     return !!v && (v === member || this.#isAdmin(v));
   }
+  /** @param {TieRow} t @returns {TieView} */
   static #tieView(t) {
     return { tie_id: t.tie_id, member: t.member, entity: t.entity, kind: t.kind, note: t.note, attribution: t.attribution, at: t.at,
              withdrawn: t.withdrawn_at ? { by: t.withdrawn_by, at: t.withdrawn_at, reason: t.withdrawn_reason } : null };
   }
 
-  /** R20: a member's ties, to them and administrators; any other viewer is answered exactly as for no tie. */
+  /** R20: a member's ties, to them and administrators; any other viewer is answered exactly as for no tie.
+   *  @param {{ member?: unknown, viewer?: unknown }} [args]
+   *  @returns {{ ok: true, member: string | null, count: number, ties: TieView[], truncated?: boolean }} */
   tiesOf({ member, viewer = null } = {}) {
     const m = filled(member) ? (member.startsWith("member:") ? member.slice(7) : member) : viewerMember(viewer);
     if (!filled(m) || !this.#seesTies(m, viewer)) return { ok: true, member: m ?? null, count: 0, ties: [] };
+    /** @type {TieRow[]} */
     const rows = this.#rows(`SELECT * FROM member_ties WHERE member=? ORDER BY at, tie_id LIMIT ?`, m, READ_LIST_MAX + 1);
     return { ok: true, member: m, count: Math.min(rows.length, READ_LIST_MAX), ties: rows.slice(0, READ_LIST_MAX).map(People.#tieView),
              truncated: rows.length > READ_LIST_MAX };
   }
 
-  /** R20: for `case-disclosures`, the member's unwithdrawn ties to any of the entities, each with its attribution level. */
+  /** R20: for `case-disclosures`, the member's unwithdrawn ties to any of the entities, each with its attribution level.
+   *  @param {{ entities?: unknown, member?: unknown, viewer?: unknown }} [args]
+   *  @returns {{ ok: true, member: string | null, ties: TieView[] }} */
   tiesConcerning({ entities, member, viewer = null } = {}) {
     const m = filled(member) ? (member.startsWith("member:") ? member.slice(7) : member) : null;
-    const want = Array.isArray(entities) ? entities.filter(filled) : [];
+    const want = isList(entities) ? entities.filter(filled) : [];
     if (!m || !this.#seesTies(m, viewer) || !want.length) return { ok: true, member: m, ties: [] };
-    const ties = this.#rows(`SELECT * FROM member_ties WHERE member=? AND withdrawn_at IS NULL ORDER BY at, tie_id`, m)
-      .filter((t) => want.includes(t.entity)).map(People.#tieView);
+    /** @type {TieRow[]} */
+    const rows = this.#rows(`SELECT * FROM member_ties WHERE member=? AND withdrawn_at IS NULL ORDER BY at, tie_id`, m);
+    const ties = rows.filter((t) => want.includes(t.entity)).map(People.#tieView);
     return { ok: true, member: m, ties };
   }
 
@@ -1486,7 +2073,8 @@ export class People {
    * THE PROTECTED SOURCE LINK (R21; DEC-78 item 5, K1484 row 18)
    * ===================================================================== */
 
-  /** R21. */
+  /** R21: a link from a source to a person, read only by the members it lists.
+   *  @param {{ source?: unknown, person?: unknown, evidence?: unknown, sight?: unknown, by?: unknown }} [args] */
   linkSourceToPerson({ source, person, evidence, sight, by = null } = {}) {
     if (!memberOf(by)) return refuse("MEMBER_ACT_ONLY", "a source is linked to a person only by a member's own act");
     if (!filled(source) || !this.#sourceHeld(source, by)) return refuse("NO_SUCH_SOURCE", "no source with that id is held", { source: source ?? null });
@@ -1494,11 +2082,12 @@ export class People {
     if (bad) return bad;
     const ev = clean(evidence);
     if (!ev) return refuse("NO_EVIDENCE", "a link from a source to a person carries its evidence");
-    const list = Array.isArray(sight) ? [...new Set(sight.filter(filled).map((s) => (s.startsWith("member:") ? s.slice(7) : s)))] : [];
+    const list = isList(sight) ? [...new Set(sight.filter(filled).map((s) => (s.startsWith("member:") ? s.slice(7) : s)))] : [];
     if (!list.length) return refuse("NO_SIGHT_LIST", "a link from a source to a person names the members who may read it");
     const at = this.#now(), stamp = String(by);
     /* N617: a later link of the same pair governs; the one it replaces is kept, with who replaced it and when */
     return this.#record.transact(() => {
+      /** @type {LinkRow | null} */
       const prior = this.#one(`SELECT * FROM source_person_links WHERE source=? AND person=?`, source, person);
       if (prior) {
         this.#sql.exec(`INSERT INTO source_person_link_history (source,person,evidence,sight_json,by_actor,at,replaced_by,replaced_at)
@@ -1507,45 +2096,54 @@ export class People {
       }
       this.#sql.exec(`INSERT INTO source_person_links (source,person,evidence,sight_json,by_actor,at) VALUES (?,?,?,?,?,?)`,
                      source, person, ev, JSON.stringify(list), stamp, at);
-      return { ok: true, source, person, sight: list, at, ...(prior ? { replaced: { by: prior.by_actor, at: prior.at } } : {}) };
+      return { ok: true, source, person, sight: list, at, ...(prior ? { replaced: { by: prior.by_actor, at: prior.at } } : undefined) };
     });
   }
   /* sources R9: a source the linking member may read (its own refusal answers alike for an absent one). */
+  /** @param {string} id @param {unknown} by @returns {boolean} */
   #sourceHeld(id, by) {
     try {
       if (!this.#sources || typeof this.#sources.rungOf !== "function") return false;
+      /** @type {unknown} */
       const r = this.#sources.rungOf({ source: id, viewer: `member:${memberOf(by)}` });
-      return !!r && r.ok !== false && r.reason !== "NO_SUCH_SOURCE";
+      return !!r && !(isObj(r) && (r.ok === false || r.reason === "NO_SUCH_SOURCE"));
     } catch { return false; }
   }
 
-  /** R21: the links on a source or a person, to a listed member only; to anyone else exactly as if none were held. */
+  /** R21: the links on a source or a person, to a listed member only; to anyone else exactly as if none were held.
+   *  @param {{ source?: unknown, person?: unknown, viewer?: unknown }} [args]
+   *  @returns {Refusal | { ok: true, count: number, links: Array<{ source: string, person: string, evidence: string,
+   *    sight: unknown, by: string | null, at: string }> }} */
   sourceLinksOf({ source = null, person = null, viewer = null } = {}) {
     if (!filled(source) && !filled(person))
       return refuse("NO_LINK_SUBJECT", localize("people.index.link_read_names_source_or_person", "A source link is read for one source (source_id) or one person (person); this read names neither."));
     const v = viewerMember(viewer);
+    /** @type {LinkRow[]} */
     const rows = filled(source) ? this.#rows(`SELECT * FROM source_person_links WHERE source=? ORDER BY person`, source)
       : filled(person) ? this.#rows(`SELECT * FROM source_person_links WHERE person=? ORDER BY source`, person) : [];
-    const links = rows.filter((r) => !!v && (json(r.sight_json) || []).includes(v))
+    const links = rows.filter((r) => { if (!v) return false; const l = json(r.sight_json) || []; return isList(l) && l.includes(v); })
       .map((r) => ({ source: r.source, person: r.person, evidence: r.evidence, sight: json(r.sight_json), by: r.by_actor, at: r.at }));
     return { ok: true, count: links.length, links };
   }
-
   /** R34 (N600): for other modules' code only, never an op and never answered to a viewer: null when no source link to
    *  `person` is held, else the members every held link to that person admits (the intersection of their sight lists).
    *  Synchronous; writes nothing; never throws; an unregistered or malformed id answers null. A store it cannot read
-   *  answers [], a link admitting no one: fail closed, never "no link". */
+   *  answers [], a link admitting no one: fail closed, never "no link".
+   *  @param {unknown} person @returns {string[] | null} */
   sourceLinkSight(person) {
     if (!filled(person)) return null;
     try {
+      /** @type {Array<{ sight_json: string }>} */
       const rows = this.#rows(`SELECT sight_json FROM source_person_links WHERE person=? ORDER BY source`, person);
       if (!rows.length) return null;
+      /** @type {string[] | null} */
       let admitted = null;
       for (const r of rows) {
-        const list = (Array.isArray(json(r.sight_json)) ? json(r.sight_json) : []).filter(filled);
+        const l = json(r.sight_json);
+        const list = (isList(l) ? l : []).filter(filled);
         admitted = admitted === null ? [...new Set(list)] : admitted.filter((m) => list.includes(m));
       }
-      return admitted.sort();
+      return admitted === null ? [] : admitted.sort();
     } catch { return []; }
   }
 
@@ -1553,7 +2151,8 @@ export class People {
    * INTEREST CHECKS (R22–R25; K1491, K1473). The hypothesis layer: never a fact, never stored on a person.
    * ===================================================================== */
 
-  /** R22: a member's own check, a new check or a new version of one. */
+  /** R22: a member's own check, a new check or a new version of one.
+   *  @param {{ name?: unknown, condition?: unknown, denominator?: unknown, project?: unknown, check?: unknown, by?: unknown }} [args] */
   defineCheck({ name, condition, denominator, project = null, check = null, by = null } = {}) {
     const n = clean(name, 200);
     if (!n) return refuse("NO_NAME", "a check carries a name");
@@ -1563,12 +2162,13 @@ export class People {
     if (err) return refuse("BAD_CONDITION", err);
     const den = clean(denominator, 400);
     if (!den) return refuse("NO_DENOMINATOR", "a check names the set it counts against");
-    if (filled(project) && !(this.#record.bundleInfo(project) && this.#record.bundleInfo(project).type === "project")) return noSuchProject(project);
+    if (filled(project) && !(this.#record.bundleInfo(project) && this.#record.bundleInfo(project)?.type === "project")) return noSuchProject(project);
     if (!filled(by)) return noBy("a check");
     const machine = isMachineIdentity(by) ? 1 : 0;
     const at = this.#now(), stamp = String(by);
     const proj = filled(project) ? project : null;
     if (filled(check)) {
+      /** @type {{ v: number | null, m: number | null } | null} */
       const prior = this.#one(`SELECT MAX(version) AS v, MAX(machine) AS m FROM interest_checks WHERE check_id=?`, check);
       if (!prior || prior.v == null) return refuse("NO_SUCH_CHECK", "no check with that id is held", { check });
       const v = Number(prior.v) + 1;
@@ -1580,21 +2180,23 @@ export class People {
     }
     const out = this.#record.transact(() => {
       const r = this.#record.allocId("CHK", at.slice(0, 4));
-      if (!r || r.ok === false) return r;
+      if (!r || ("ok" in r && r.ok === false)) return r;
       this.#sql.exec(`INSERT INTO interest_checks (check_id,version,name,condition_json,denominator,project,machine,by_actor,at)
                       VALUES (?,1,?,?,?,?,?,?,?)`, r.id, n, JSON.stringify(condition), den, proj, machine, stamp, at);
       return { ok: true, check: r.id, version: 1, at };
     });
-    if (out && out.ok) this.#changed(out.check, proj);
+    if (out && out.ok) this.#changed(String(out.check), proj);
     return out;
   }
 
   /** R35 (N605): told once, after the act, that a check was defined, given a new version, or switched in a project, so
-   *  `scheduler` re-arms its wake for R23's consumer. */
+   *  `scheduler` re-arms its wake for R23's consumer.
+   *  @param {string} module the registering module @param {ChangedListener} fn */
   onChecksChanged(module, fn) { return People.#listen(this.#onChanged, module, fn); }
   /* R35: each listener called with {check, project} once the act has committed (record-core's `afterCommit`: at once
      outside a transaction, after the outermost one inside it, never when it rolls back); a throwing one never undoes the
      act, and the notice writes nothing. */
+  /** @param {string} check @param {string | null} project */
   #changed(check, project) {
     if (!this.#onChanged.length) return;
     const notice = { check, project: project ?? null };
@@ -1602,9 +2204,11 @@ export class People {
     if (typeof this.#record.afterCommit === "function") this.#record.afterCommit(tell); else tell();
   }
 
-  /** R22: any check switched off (or on again) in one project by a member of that project. */
+  /** R22: any check switched off (or on again) in one project by a member of that project.
+   *  @param {{ check?: unknown, project?: unknown, on?: unknown, by?: unknown }} [args]
+   *  @returns {Refusal | NoSuchProjectRefusal<unknown> | { ok: true, check: string, project: string, on: boolean, at: string }} */
   switchCheck({ check, project, on, by = null } = {}) {
-    if (!filled(check) || !this.#one(`SELECT 1 AS x FROM interest_checks WHERE check_id=?`, check))
+    if (!filled(check) || !this.#has(`SELECT 1 AS x FROM interest_checks WHERE check_id=?`, check))
       return refuse("NO_SUCH_CHECK", "no check with that id is held", { check: check ?? null });
     const who = memberOf(by);
     if (!filled(project) || !who || !this.#membership.inSight(project, `member:${who}`)) return noSuchProject(project ?? null);
@@ -1614,30 +2218,39 @@ export class People {
     this.#changed(check, project);
     return { ok: true, check, project, on, at };
   }
+  /** @param {string} check @param {unknown} project @returns {boolean} */
   #onIn(check, project) {
     if (!filled(project)) return true;
+    /** @type {{ is_on: number } | null} */
     const r = this.#one(`SELECT is_on FROM interest_check_switches WHERE check_id=? AND project=? ORDER BY seq DESC LIMIT 1`, check, project);
     return !r || Number(r.is_on) === 1;
   }
   /* A check's latest version, the one evaluated. */
+  /** @returns {CheckRow[]} */
   #latest() {
     return this.#rows(`SELECT c.* FROM interest_checks c JOIN (SELECT check_id, MAX(version) AS v FROM interest_checks GROUP BY check_id) l
                         ON l.check_id = c.check_id AND l.v = c.version ORDER BY c.check_id`);
   }
   /* Switched on: off only where every project that has switched it has switched it off and it belongs to none. */
+  /** @param {CheckRow} c @returns {boolean} */
   #switchedOn(c) {
     if (filled(c.project)) return this.#onIn(c.check_id, c.project);
-    const projects = this.#rows(`SELECT DISTINCT project FROM interest_check_switches WHERE check_id=?`, c.check_id).map((r) => r.project);
+    /** @type {Array<{ project: string }>} */
+    const switched = this.#rows(`SELECT DISTINCT project FROM interest_check_switches WHERE check_id=?`, c.check_id);
+    const projects = switched.map((r) => r.project);
     return !projects.length || projects.some((p) => this.#onIn(c.check_id, p));
   }
   /* R24 (K1504; K1505 (8)): a machine check's version is open only past its gate; a member's check shows at once. */
+  /** @param {CheckRow} c @returns {boolean} */
   #gateOpen(c) {
     if (!Number(c.machine)) return true;
+    /** @type {{ false_alarm_rate: number } | null} */
     const g = this.#one(`SELECT false_alarm_rate FROM interest_check_gates WHERE check_id=? AND version=?`, c.check_id, c.version);
     return !!g && Number(g.false_alarm_rate) <= GATE_RATE_MAX;
   }
 
   /* The readers a check's evaluation reads through. */
+  /** @returns {Readers} */
   #readers() {
     return { lines: this.#lines, events: this.#events, money: this.#money,
              sectorIs: (id, sector) => {
@@ -1651,7 +2264,8 @@ export class People {
   /** R23: every switched-on check over the held persons, within the budget, resuming where it stopped. A pass ends at
    *  the last person and records its denominator (the persons holding a fact of the first end); the next call starts a
    *  fresh pass, so a changed fact is evaluated again. A computation, never a model run; matches go to the checks' own
-   *  result table with their derivation and denominator. */
+   *  result table with their derivation and denominator.
+   *  @param {{ budgetMs?: unknown }} [args] @returns {{ ok: true, evaluated: number, remaining: boolean }} */
   evaluateChecks({ budgetMs = 1000 } = {}) {
     const started = Date.now();
     const budget = Math.max(0, Number(budgetMs) || 0);
@@ -1660,18 +2274,21 @@ export class People {
     for (const c of this.#latest()) {
       if (!this.#switchedOn(c)) continue;
       const condition = json(c.condition_json);
-      if (conditionError(condition)) continue;
+      if (!isCondition(condition)) continue;
+      /** @type {{ after: string, base: number, done_base: number | null } | null} */
       const cur = this.#one(`SELECT after, base, done_base FROM interest_check_cursor WHERE check_id=? AND version=?`, c.check_id, c.version);
       let after = cur ? cur.after : "", base = cur ? Number(cur.base) : 0;
       const doneBase = cur && cur.done_base != null ? Number(cur.done_base) : null;
+      /** @param {string} a @param {number} b @param {number | null} done */
       const save = (a, b, done) => this.#sql.exec(`INSERT INTO interest_check_cursor (check_id,version,after,base,done_base) VALUES (?,?,?,?,?)
                         ON CONFLICT(check_id, version) DO UPDATE SET after=excluded.after, base=excluded.base, done_base=excluded.done_base`,
                         c.check_id, c.version, a, b, done);
       for (;;) {
         if (evaluated > 0 && Date.now() - started >= budget) { remaining = true; break; }
-        const next = this.#one(`SELECT entity_id FROM entities WHERE entity_id > ? ORDER BY entity_id LIMIT 1`, after);
+        const next = this.#foreignRows(`SELECT entity_id FROM entities WHERE entity_id > ? ORDER BY entity_id LIMIT 1`, after)[0] ?? null;
         if (!next) { save("", 0, base); break; }
-        after = next.entity_id;
+        /* entities' ids are text (its R1), and a NULL id is never greater than `after` */
+        after = String(next.entity_id);
         const e = this.#entity(after);
         if (e && e.kind === "person") {
           const r = evaluatePerson(readers, after, condition, MACHINE_VIEWER);
@@ -1686,22 +2303,27 @@ export class People {
     return { ok: true, evaluated, remaining };
   }
 
+  /** @param {CheckRow} c @param {Match} m */
   #recordResult(c, m) {
     const derivation = { check: c.check_id, version: Number(c.version), ...m.derivation, rows: m.rows };
     const id = sha256HexSync(canonicalJson({ check: c.check_id, version: Number(c.version), rows: m.rows }));
-    if (this.#one(`SELECT 1 AS x FROM interest_check_results WHERE result_id=?`, id)) return;
+    if (this.#has(`SELECT 1 AS x FROM interest_check_results WHERE result_id=?`, id)) return;
     this.#sql.exec(`INSERT INTO interest_check_results (result_id,check_id,version,project,derivation_json,denominator,told,at)
                     VALUES (?,?,?,?,?,?,0,?)`, id, c.check_id, Number(c.version), c.project ?? null, JSON.stringify(derivation), c.denominator, this.#now());
     if (this.#gateOpen(c)) this.#tell(c, id);
   }
   /* R23: a result's denominator: the set it counts against, and its size over the last completed pass (null before one
      completes, never a partial count shown as whole). */
+  /** @param {ResultRow} r @returns {{ label: string, counted: number | null }} */
   #denominator(r) {
+    /** @type {{ done_base: number | null } | null} */
     const cur = this.#one(`SELECT done_base FROM interest_check_cursor WHERE check_id=? AND version=?`, r.check_id, Number(r.version));
     return { label: r.denominator, counted: cur && cur.done_base != null ? Number(cur.done_base) : null };
   }
   /* R25: each listener told once of a gated-open result. */
+  /** @param {CheckRow} c @param {string} resultId */
   #tell(c, resultId) {
+    /** @type {ResultRow | null} */
     const r = this.#one(`SELECT * FROM interest_check_results WHERE result_id=? AND told=0`, resultId);
     if (!r) return;
     this.#sql.exec(`UPDATE interest_check_results SET told=1 WHERE result_id=?`, resultId);
@@ -1710,16 +2332,19 @@ export class People {
   }
   /* R24 (DEC-131): the one view of a result, answered by `op=interestchecks` and told to R25's listeners alike, so the
      mark reaches a member wherever the result does. */
+  /** @param {ResultRow} r @param {CheckRow} c @returns {ResultView} */
   #resultView(r, c) {
     return { result_id: r.result_id, check: r.check_id, version: Number(r.version), name: c.name, project: r.project ?? null,
              derivation: json(r.derivation_json), denominator: this.#denominator(r), at: r.at,
              by: "the machine's", layer: "hypothesis", label: "Noticed", mark: HINT_MARK, detail: HINT_DETAIL };
   }
 
-  /** R24: a machine check version's gate, by an administrator: its gold set and measured false-alarm rate. */
+  /** R24: a machine check version's gate, by an administrator: its gold set and measured false-alarm rate.
+   *  @param {{ check?: unknown, version?: unknown, goldSet?: unknown, falseAlarmRate?: unknown, by?: unknown }} [args] */
   recordCheckGate({ check, version, goldSet, falseAlarmRate, by = null } = {}) {
     const who = memberOf(by);
     if (!who || !this.#isAdmin(who)) return notAnAdmin(by ?? null, "recording a check's measured gate");
+    /** @type {CheckRow | null} */
     const c = filled(check) ? this.#one(`SELECT * FROM interest_checks WHERE check_id=? AND version=?`, check, Number(version)) : null;
     if (!c) return refuse("NO_SUCH_CHECK", "no check version with that id is held", { check: check ?? null, version: version ?? null });
     const gold = clean(goldSet);
@@ -1730,6 +2355,7 @@ export class People {
     const at = this.#now(), stamp = String(by), v = Number(version);
     /* N617: a later measurement governs; the one it replaces is kept, with who replaced it and when */
     this.#record.transact(() => {
+      /** @type {GateRow | null} */
       const prior = this.#one(`SELECT * FROM interest_check_gates WHERE check_id=? AND version=?`, check, v);
       if (prior) {
         this.#sql.exec(`INSERT INTO interest_check_gate_history (check_id,version,gold_set,false_alarm_rate,by_actor,at,replaced_by,replaced_at)
@@ -1741,27 +2367,35 @@ export class People {
       return { ok: true };
     });
     const open = this.#gateOpen(c);
-    if (open) for (const r of this.#rows(`SELECT result_id FROM interest_check_results WHERE check_id=? AND version=? AND told=0`, check, Number(version)))
-      this.#tell(c, r.result_id);
+    if (open) {
+      /** @type {Array<{ result_id: string }>} */
+      const untold = this.#rows(`SELECT result_id FROM interest_check_results WHERE check_id=? AND version=? AND told=0`, check, Number(version));
+      for (const r of untold) this.#tell(c, r.result_id);
+    }
     return { ok: true, check, version: Number(version), false_alarm_rate: rate, open, at };
   }
 
   /** R24, R25: a check version's results once open, each the machine's, "Noticed", in the hypothesis layer. A result
-   *  resting on any row the viewer may not see is withheld whole and not counted. */
+   *  resting on any row the viewer may not see is withheld whole and not counted.
+   *  @param {{ project?: unknown, check?: unknown, viewer?: unknown }} [args]
+   *  @returns {Refusal | { ok: true, checks: CheckResults[] }} */
   checkResults({ project = null, check = null, viewer = null } = {}) {
     if (this.#denied(viewer)) return People.#noViewer();
     if (filled(project) && !this.#seesProject(project, viewer)) return { ok: true, checks: [] };
     const checks = this.#latest().filter((c) => (!filled(check) || c.check_id === check) && this.#seesProject(c.project, viewer)
       && (!filled(project) || this.#onIn(c.check_id, project)));
-    const out = checks.map((c) => {
+    const out = checks.map(/** @returns {CheckResults} */ (c) => {
       const head = { check: c.check_id, version: Number(c.version), name: c.name, machine: !!Number(c.machine), denominator: c.denominator };
       if (!this.#gateOpen(c)) return { ...head, gated: true, reason: word("people.check_false_alarm", { gate_rate_max: String(GATE_RATE_MAX * 100) }) };
+      /** @type {ResultView[]} */
       const results = [];
       let truncated = false;
-      for (const r of this.#rows(`SELECT * FROM interest_check_results WHERE check_id=? AND version=? ORDER BY result_id`, c.check_id, Number(c.version))) {
+      /** @type {ResultRow[]} */
+      const held = this.#rows(`SELECT * FROM interest_check_results WHERE check_id=? AND version=? ORDER BY result_id`, c.check_id, Number(c.version));
+      for (const r of held) {
         if (!this.#seesProject(r.project, viewer)) continue;
         const d = json(r.derivation_json);
-        const rows = isObj(d) && Array.isArray(d.rows) ? d.rows : [];
+        const rows = isObj(d) && isList(d.rows) ? d.rows : [];
         if (!rows.every((row) => this.#rowVisible(row, viewer))) continue;
         if (results.length >= READ_LIST_MAX) { truncated = true; break; }
         results.push(this.#resultView(r, c));
@@ -1771,10 +2405,14 @@ export class People {
     return { ok: true, checks: out };
   }
 
-  /** R22: the checks with their versions, for the switch and the gate. */
+  /** R22: the checks with their versions, for the switch and the gate.
+   *  @param {{ viewer?: unknown }} [args]
+   *  @returns {Refusal | { ok: true, checks: CheckView[] }} */
   listChecks({ viewer = null } = {}) {
     if (this.#denied(viewer)) return People.#noViewer();
-    return { ok: true, checks: this.#rows(`SELECT * FROM interest_checks ORDER BY check_id, version`).filter((c) => this.#seesProject(c.project, viewer))
+    /** @type {CheckRow[]} */
+    const all = this.#rows(`SELECT * FROM interest_checks ORDER BY check_id, version`);
+    return { ok: true, checks: all.filter((c) => this.#seesProject(c.project, viewer))
       .map((c) => ({ check: c.check_id, version: Number(c.version), name: c.name, condition: json(c.condition_json), denominator: c.denominator,
                      project: c.project ?? null, machine: !!Number(c.machine), by: c.by_actor, at: c.at, open: this.#gateOpen(c) })) };
   }
@@ -1785,58 +2423,72 @@ export class People {
 
   /* R26: a registry the caller hands in (a test's own) takes this instance directly; the default registry's entry is
      made once at load (below) and reads through `host`. */
+  /** @param {boolean} isDefault */
   #registerOwner(isDefault) {
     live.add(new WeakRef(this));
     if (isDefault) return;
-    this.#registry.registerOwner({ owner: MODULE, kinds: IDENTITY_KIND_WORDS.map((k) => ({ ...k })), neighbours: (args) => this.neighbours(args) });
+    this.#registry.registerOwner({ owner: MODULE, kinds: IDENTITY_KIND_WORDS.map((k) => ({ ...k })),
+                                   neighbours: (/** @type {NeighboursIn} */ args) => this.neighbours(args) });
   }
 
   /** R26 (K1563 (1)): the instance a load-time registration reads through: the one for `host` when the walk passes it,
-   *  else the isolate's one instance, else none (`OWNER_HOST_AMBIGUOUS`). */
+   *  else the isolate's one instance, else none (`OWNER_HOST_AMBIGUOUS`).
+   *  @param {unknown} host a Durable Object state or its storage, as the walk passes it @returns {People | null} */
   static forHost(host) {
     if (host) {
-      const storage = host.storage ? host.storage : host;
-      return instances.get(storage) || null;
+      const storage = isObj(host) && host.storage ? host.storage : host;
+      /* only an object is a storage this isolate made an instance for */
+      return (typeof storage === "object" && storage !== null ? instances.get(storage) : undefined) || null;
     }
+    /** @type {People[]} */
     const alive = [];
     for (const r of live) { const p = r.deref(); if (p) alive.push(p); else live.delete(r); }
-    return alive.length === 1 ? alive[0] : null;
+    return alive.length === 1 ? alive[0] ?? null : null;
   }
 
   /** R26: each visible, unwithdrawn claim on `node` as one hop in connection-grammar's shape, evidentiary, its evidence
-   *  and grade the claim's. */
+   *  and grade the claim's.
+   *  @param {NeighboursIn} [args]
+   *  @returns {{ refused: string, why: string } | { items: Hop[], hub?: undefined, next?: number }
+   *    | { items: Hop[], hub: { set_size: number, why: string, why_key: Why } }} */
   neighbours({ node, kinds = null, at, page = null, viewer, scope = null, host: _host = null } = {}) {
     if (viewer === undefined || viewer === null || viewer === "")
       return { refused: "VIEWER_MISSING", why: localize("people.index.read_names_member", "a read names the member reading; an absent viewer is neither an administrator nor the public") };
-    const want = Array.isArray(kinds) ? kinds.filter((k) => CLAIM_KINDS.includes(k)) : [...CLAIM_KINDS];
+    /** @type {string[]} */
+    const want = isList(kinds) ? kinds.filter((k) => oneOf(CLAIM_KINDS, k)).map(String) : [...CLAIM_KINDS];
     if (!filled(node) || this.#denied(viewer) || !want.length) return { items: [] };
-    const rows = this.#rows(`SELECT * FROM identity_claims WHERE (a=? OR b=?) AND withdrawn_at IS NULL ORDER BY claim_id`, node, node)
-      .filter((c) => want.includes(c.kind) && this.#seesProject(c.project, viewer));
+    /** @type {ClaimRow[]} */
+    const held = this.#rows(`SELECT * FROM identity_claims WHERE (a=? OR b=?) AND withdrawn_at IS NULL ORDER BY claim_id`, node, node);
+    const rows = held.filter((c) => want.includes(c.kind) && this.#seesProject(c.project, viewer));
+    /** @type {Hop[]} */
     const items = [];
     for (const c of rows) {
       const valid = { from: c.valid_from ?? null, to: c.valid_to ?? null, precision: "day", zone: "UTC" };
       const j = People.#judge(valid, at);
       if (j === "out") continue;
-      const ev = json(c.evidence_json) || {};
-      const cited = ["a", "b"].filter((e) => isObj(ev[e]) && filled(ev[e].captureSha))
-        .map((e) => ({ source: ev[e].captureSha, extent: ev[e].extent ?? null, end: e }));
+      const evidenceOf = json(c.evidence_json) || {};
+      /* a claim's evidence is the object it was written as (`claimIdentity`) */
+      const ev = isObj(evidenceOf) ? evidenceOf : {};
+      /** @type {Array<{ source: string, extent: unknown, end: string }>} */
+      const cited = [];
+      for (const e of ["a", "b"]) { const x = ev[e]; if (isObj(x) && filled(x.captureSha)) cited.push({ source: x.captureSha, extent: x.extent ?? null, end: e }); }
       const evidence = cited.length ? cited : [{ source: `testimony:${c.by_actor ?? "a member"}`, statement: c.note }];
       /* R40 (N1226; connection-grammar R6): an undetermined hop's reason is its `{key, vars}`, passed on as civil-time answers it */
       items.push({ id: c.claim_id, from: c.a, to: c.b, kind: c.kind, owner: MODULE, valid, evidence,
                    grade: { assertion: c.grade, ends: [c.grade, c.grade] }, derived: null, why: c.why,
-                   ...(j === "in" ? {} : { undetermined: { why: keyedReason(j.why, "people.why.owner_settle_validity") } }) });
+                   ...(j === "in" ? undefined : { undetermined: { why: keyedReason(j.why, "people.why.owner_settle_validity") } }) });
     }
     if (items.length > BOUNDS.hub)
       return { items: [], hub: { set_size: items.length, why: word("people.why.person_end_identity", { hub: BOUNDS.hub }),
              why_key: why("people.why.person_end_identity", { hub: BOUNDS.hub }) } };
-    const start = Number.isInteger(page) && page > 0 ? page : 0;
+    const start = typeof page === "number" && Number.isInteger(page) && page > 0 ? page : 0;
     const slice = items.slice(start, start + BOUNDS.fanout);
-    return { items: slice, ...(start + BOUNDS.fanout < items.length ? { next: start + BOUNDS.fanout } : {}) };
+    return { items: slice, ...(start + BOUNDS.fanout < items.length ? { next: start + BOUNDS.fanout } : undefined) };
   }
 }
 
 /* R26 (K1563 (1)): registered once at load with connection-grammar's default registry, the plane's. */
-defaultRegistry.registerOwner({ owner: MODULE, kinds: IDENTITY_KIND_WORDS.map((k) => ({ ...k })), neighbours: (args) => {
+defaultRegistry.registerOwner({ owner: MODULE, kinds: IDENTITY_KIND_WORDS.map((k) => ({ ...k })), neighbours: (/** @type {NeighboursIn} */ args) => {
   const p = People.forHost(args && args.host);
   if (!p) return { refused: "OWNER_HOST_AMBIGUOUS",
                    why: word("people.why.people_neighbors_needs") };
@@ -1845,9 +2497,14 @@ defaultRegistry.registerOwner({ owner: MODULE, kinds: IDENTITY_KIND_WORDS.map((k
 
 /** R27: the route arms, keyed by op name, each a function of no arguments answering what its service answers; the
  *  stamps (`viewer` in the query, `by` in the body) are the control plane's. Which credential reaches each op is
- *  `op-declarations`'. */
+ *  `op-declarations`'.
+ *  @param {People} p @param {URL} url the request's address, its query read by name @param {unknown} body the request's body
+ *  @returns {{ readonly [op: string]: () => unknown }} */
 export function peopleOps(p, url, body) {
+  /** @param {string} k */
   const q = (k) => url.searchParams.get(k);
+  /* the op's request body (its own channel, R2): an object, each member read as the act's argument reads it */
+  /** @returns {object} */
   const b = () => (body && typeof body === "object" ? body : {});
   return {
     identityclaim: () => p.claimIdentity(b()),
