@@ -7,30 +7,54 @@ import { INQUIRY_MACHINE, BASIS_ROLES, checkInquiryBasis, checkInquiryEntry, che
          supersedesEdgeFindings, divisionDisclosureFindings, deriveInquiryTitle, inquiryQuestionOf, INQUIRY_ROWS,
          GROUND_LABEL_RE } from "../../../src/inquiry/index.mjs";
 import { inquiryMd } from "./fixture.mjs";
+/** @import { Finding, FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
 
-const errs = (fn) => { const f = []; fn(f); return f.filter((x) => x.severity === "error"); };
+/** The error findings `fn` pushes. @param {(findings: Finding[]) => unknown} fn @returns {Finding[]} */
+const errs = (fn) => {
+  /** @type {Finding[]} */
+  const f = [];
+  fn(f);
+  return f.filter((x) => x.severity === "error");
+};
+/** The item at `i` of a list the test has shown holds it; a missing one fails the test here.
+ *  @template T @param {readonly T[]} xs @param {number} i @returns {T} */
+const nth = (xs, i) => {
+  const x = xs[i];
+  if (x === undefined) assert.fail(`no item ${i} in ${JSON.stringify(xs)}`);
+  return x;
+};
+/** A leg as these tests write it: a front-matter map with its target. @typedef {FrontMap & {target: string}} Leg */
+/** @param {FrontMap} fm @param {unknown} [pub] @param {unknown} [earned] @returns {Finding[]} */
 const basisErrs = (fm, pub = null, earned = null) => errs((f) => checkInquiryBasis(fm, f, pub, earned));
 const INFO = "INFO-2026-0001-a", INFO2 = "INFO-2026-0002-b", INQ = "INQ-2026-0003-c";
+/** A front matter citing each leg's target. @param {Leg[]} legs @param {FrontMap} [extra] @returns {FrontMap} */
 const fmWith = (legs, extra = {}) => ({ id: "INQ-2026-0009-z", object_type: "inquiry",
   references: [...new Set(legs.map((l) => l.target))].map((t) => ({ target: t, rel: "cites", status: "confirmed" })),
   basis: legs, ...extra });
 
 test("R1 the machine: open/surfaced to deferred, dismissed, concluded or divided; divided terminal; published never entered", () => {
   const E = INQUIRY_MACHINE.edges;
-  for (const s of ["open", "surfaced"]) for (const t of ["deferred", "dismissed", "concluded", "divided"]) assert.ok(E[s].includes(t), `${s}->${t}`);
+  /** A state's edges, which the machine holds for each state the test names. @param {string} s @returns {string[]} */
+  const edgesOf = (s) => {
+    const out = E[s];
+    assert.ok(out, `the machine has edges from ${s}`);
+    return out;
+  };
+  for (const s of ["open", "surfaced"]) for (const t of ["deferred", "dismissed", "concluded", "divided"]) assert.ok(edgesOf(s).includes(t), `${s}->${t}`);
   for (const s of ["deferred", "dismissed"]) {
-    for (const t of ["open", "surfaced"]) assert.ok(E[s].includes(t), `${s}->${t}`);
-    assert.ok(E[s].includes(s === "deferred" ? "dismissed" : "deferred"));
-    assert.ok(!E[s].includes(s), "a move to the state a document is in is not an edge");
-    assert.ok(!E[s].includes("concluded") && !E[s].includes("divided"));
+    for (const t of ["open", "surfaced"]) assert.ok(edgesOf(s).includes(t), `${s}->${t}`);
+    assert.ok(edgesOf(s).includes(s === "deferred" ? "dismissed" : "deferred"));
+    assert.ok(!edgesOf(s).includes(s), "a move to the state a document is in is not an edge");
+    assert.ok(!edgesOf(s).includes("concluded") && !edgesOf(s).includes("divided"));
   }
-  for (const t of ["open", "surfaced", "deferred", "dismissed", "divided"]) assert.ok(E.concluded.includes(t), `concluded->${t}`);
+  for (const t of ["open", "surfaced", "deferred", "dismissed", "divided"]) assert.ok(edgesOf("concluded").includes(t), `concluded->${t}`);
   assert.deepEqual(E.divided, [], "divided is terminal");
-  for (const s of Object.keys(E)) assert.ok(!E[s].includes("published"), `published is never entered from ${s}`);
+  for (const s of Object.keys(E)) assert.ok(!edgesOf(s).includes("published"), `published is never entered from ${s}`);
   assert.deepEqual(BASIS_ROLES, ["supports", "cuts_against"]);
 });
 
 test("R2 entry requirements: surfaced_by, a disposition's reason, a conclusion's leg and falsifier, the subject's shape", async () => {
+  /** @param {string} md @param {string} [needle] */
   const bad = async (md, needle) => {
     const f = await checkInquiryEntry(md);
     assert.ok(f.some((x) => x.check === "C-2.8" && (!needle || x.message.includes(needle))),
@@ -41,6 +65,7 @@ test("R2 entry requirements: surfaced_by, a disposition's reason, a conclusion's
   await bad(inquiryMd("INQ-2026-0009-z").replace("surfaced_by: human", "surfaced_by: robot"), "surfaced_by");
   await bad(inquiryMd("INQ-2026-0009-z", { state: "deferred", disposition: '""' }), "disposition_reason");
   await bad(inquiryMd("INQ-2026-0009-z", { state: "dismissed", disposition: '""' }), "disposition_reason");
+  /** @param {string[]} extra */
   const concluded = (extra) => inquiryMd("INQ-2026-0009-z", { state: "concluded", extra });
   await bad(concluded(['conclusion: ""', 'falsifier: "x"']), "conclusion");
   await bad(concluded(['conclusion: "it is"', 'falsifier: "x"']), "leg");
@@ -57,6 +82,7 @@ test("R2 entry requirements: surfaced_by, a disposition's reason, a conclusion's
 
 test("R3 divided: a division block (reason, a named apportioner, an ISO at, two children) and every leg homed", async () => {
   const legs = [{ target: INFO }, { target: INFO2, role: "cuts_against" }];
+  /** @param {string[]} division @param {string[]} rows */
   const div = (division, rows) => inquiryMd("INQ-2026-0009-z", { state: "divided", legs, extra: [...division, ...rows] });
   const good = ["division:", '  reason: "two questions"', "  apportioned_by: member:alice", '  at: "2026-09-27T00:00:00Z"',
                 "  into: [INQ-2026-0010-a, INQ-2026-0011-b]"];
@@ -64,6 +90,7 @@ test("R3 divided: a division block (reason, a named apportioner, an ISO at, two 
                 "  - ord: 1", `    target: ${INFO2}`, "    role: cuts_against", "    to: INQ-2026-0011-b"];
   const f0 = await checkInquiryEntry(div(good, rows));
   assert.deepEqual(f0.filter((x) => /divi|apportion/i.test(x.message)), [], JSON.stringify(f0.map((x) => x.message)));
+  /** @param {string} md @param {RegExp} re */
   const has = async (md, re) => { const f = await checkInquiryEntry(md); assert.ok(f.some((x) => re.test(x.message)), `${re}: ${JSON.stringify(f.map((x) => x.message)).slice(0, 500)}`); };
   await has(inquiryMd("INQ-2026-0009-z", { state: "divided", legs }), /division/);
   await has(div(good.map((l) => l.replace("member:alice", "class:daemon")), rows), /apportioned_by|machine/);
@@ -87,13 +114,14 @@ test("R4 a leg: canonical target in references, vocabularies, graded legs name a
   assert.ok(basisErrs(fmWith([{ target: INFO, role: "supports", grade: "C", grade_axis: "testimony", grade_source: "testimony" }]), null,
     { earned: { connection: {}, capture: {}, testimony: { [INFO]: { grade: "D", mode: "value" } } } }).length, "testimony is D and no other");
   const lead = errs((f) => checkInquiryBasis(fmWith([{ target: "LEAD-2026-0001-abc", role: "supports" }]), f, null, null));
-  assert.equal(lead[0].check, "C-54.1", "a lead is refused by name before any other complaint");
+  assert.equal(nth(lead, 0).check, "C-54.1", "a lead is refused by name before any other complaint");
   assert.equal(lead.length, 1);
   const theme = errs((f) => checkInquiryBasis(fmWith([{ target: "THEME-2026-0927-abcd", role: "supports" }]), f, null, null));
-  assert.equal(theme[0].check, "C-81.1", "a theme is refused by name first");
+  assert.equal(nth(theme, 0).check, "C-81.1", "a theme is refused by name first");
 });
 
 test("R5 a leg's part: a content id of 64 lowercase hex, never both a content id and an extent", () => {
+  /** @param {FrontMap} leg */
   const e = (leg) => errs((f) => checkLegExtentGrammar(leg, "basis[0]", "C-2.8", f));
   assert.equal(e({ target: INFO, content_id: "a".repeat(64) }).length, 0);
   assert.ok(e({ target: INFO, content_id: "A".repeat(64) }).length);
@@ -103,6 +131,7 @@ test("R5 a leg's part: a content id of 64 lowercase hex, never both a content id
 });
 
 test("R6 earned arms: testimony only where the registry holds an authored observation; resolution and capture never above earned; an unreadable registry refuses", () => {
+  /** @param {string} grade @param {string} axis @param {string} source @param {FrontMap} [extra] */
   const leg = (grade, axis, source, extra = {}) => fmWith([{ target: INFO, role: "supports", grade, grade_axis: axis, grade_source: source, ...extra }], { subject_entity: "ENT-2026-0001" });
   const reg = { subject_entity: "ENT-2026-0001", earned: { connection: { [INFO]: { grade: "B", mode: "value" } },
                                                          capture: { [INFO]: { grade: "B", mode: "ceiling" } } } };
@@ -126,18 +155,21 @@ test("R7 an inherited leg rests on a published case at an edition the registry h
   /* the published registry as the check reads it: each edition's axes, each {state, grade} */
   const pub = { [INQ]: { object_type: "inquiry", editions: { 1: { capture: { state: "graded", grade: "C" },
                                                                  connection: { state: "graded", grade: "C" } } } } };
+  /** @param {FrontMap} extra */
   const fm = (extra) => fmWith([{ target: INQ, role: "supports", grade_source: "inherited", target_edition: 1, ...extra }]);
   assert.deepEqual(basisErrs(fm({ grade: "C", grade_axis: "connection" }), pub), [], "the frozen grade itself is inherited");
   assert.deepEqual(basisErrs(fm({ grade: "D", grade_axis: "capture" }), pub), [], "a weaker one too");
   const over = basisErrs(fm({ grade: "A", grade_axis: "connection" }), pub);
   assert.deepEqual(over.map((x) => x.check), ["C-21.2"]);
-  assert.match(over[0].message, /whose frozen connection strength is C/);
+  assert.match(nth(over, 0).message, /whose frozen connection strength is C/);
   assert.ok(basisErrs(fm({ target_edition: 9 }), pub).length, "an edition the registry does not hold");
   assert.ok(basisErrs(fmWith([{ target: INFO, role: "supports", grade_source: "inherited" }]), pub).length, "inherited rests on a published case");
 });
 
 test("R8 grounds: a supporting leg may name a ground or be necessary beside them; each label declared once by a named member at an ISO instant; none empty", () => {
+  /** @type {[Leg, Leg]} */
   const legs = [{ target: INFO, role: "supports", ground: "g1" }, { target: INFO2, role: "supports", ground: "g2" }];
+  /** @type {[FrontMap, FrontMap]} */
   const g = [{ ground: "g1", asserted_by: "member:alice", at: "2026-09-27T00:00:00Z" }, { ground: "g2", asserted_by: "member:alice", at: "2026-09-27T00:00:00Z" }];
   assert.equal(basisErrs(fmWith(legs, { grounds: g })).length, 0);
   assert.equal(basisErrs(fmWith([legs[0], { target: INFO2, role: "supports" }], { grounds: [g[0]] })).length, 0,
@@ -157,6 +189,7 @@ test("R9 supersedes names a canonical target and a reason; a child names its par
   assert.equal(errs((f) => supersedesEdgeFindings({ references: [{ target: INQ, rel: "supersedes", reason: "split" }] }, f)).length, 0);
   assert.ok(errs((f) => supersedesEdgeFindings({ references: [{ target: INQ, rel: "supersedes" }] }, f)).length, "no reason");
   assert.ok(errs((f) => supersedesEdgeFindings({ references: [{ target: "nope", rel: "supersedes", reason: "r" }] }, f)).length, "not canonical");
+  /** @param {FrontMap} extra @returns {FrontMap} */
   const child = (extra) => ({ id: "INQ-2026-0010-a", object_type: "inquiry", references: [{ target: INQ, rel: "supersedes", reason: "r" }], ...extra });
   assert.equal(errs((f) => divisionDisclosureFindings(child({ division_parent: INQ, division_siblings: ["INQ-2026-0011-b"] }), f)).length, 0);
   assert.ok(errs((f) => divisionDisclosureFindings(child({}), f)).length, "no division_parent");
@@ -171,6 +204,7 @@ test("R10 the title is the question's first non-empty line, folded, cut at a wor
   assert.equal(deriveInquiryTitle("   \n "), null);
   const long = Array.from({ length: 40 }, (_, i) => `word${i}`).join(" ");
   const t = deriveInquiryTitle(long);
+  assert.ok(t !== null, "a title is derived");
   assert.ok(t.length <= 120 && t.endsWith("…") && long.startsWith(t.slice(0, -1).trimEnd()), t);
   assert.equal(inquiryQuestionOf(inquiryMd("INQ-2026-0009-z", { question: "What changed?" })).trim(), "What changed?");
   assert.equal(inquiryQuestionOf("---\nid: x\n---\n\n## Other\n\nno\n"), "");
@@ -183,8 +217,10 @@ test("R38 R4 the rows the module mints are inquiry-grammar's, read with their id
     STANDARD_LEG_AXIS: "C-2.8", CALCULATION_LEG_MALFORMED: "C-2.8", OCCURRENCE_LEG_MALFORMED: "C-2.8",
     DERIVED_LEG_MALFORMED: "C-2.8", BIAS_APPLICATION_MALFORMED: "C-2.8" });
   for (const r of Object.values(INQUIRY_ROWS)) assert.ok(typeof r.translation === "string" && r.translation.length > 20);
+  /** @type {Finding[]} */
   const f = []; assert.equal(leadLegFindings("basis[0]", { target: "LEAD-2026-0001-abc" }, f), true);
-  assert.equal(f[0].check, "C-54.1");
+  assert.equal(nth(f, 0).check, "C-54.1");
+
 });
 
 /* R31 (MK-5) is NOT YET MET, deferred by K181: no module defines an opinion element or its id yet, so there is
@@ -195,13 +231,20 @@ test("R4 R5 R8 R9 R38 the grammar face re-exports inquiry-grammar's and record-g
   const face = await import("../../../src/inquiry/index.mjs");
   const IG = await import("../../../src/inquiry-grammar/index.mjs");
   const RG = await import("../../../src/record-grammar/index.mjs");
-  for (const n of ["checkInquiryBasis", "checkLegExtentGrammar", "leadLegFindings", "supersedesEdgeFindings",
-                   "divisionDisclosureFindings", "GROUND_LABEL_RE", "checkInquiryExtension"])
+  /** @type {("checkInquiryBasis" | "checkLegExtentGrammar" | "leadLegFindings" | "supersedesEdgeFindings" | "divisionDisclosureFindings" | "GROUND_LABEL_RE" | "checkInquiryExtension")[]} */
+  const fromIG = ["checkInquiryBasis", "checkLegExtentGrammar", "leadLegFindings", "supersedesEdgeFindings",
+                  "divisionDisclosureFindings", "GROUND_LABEL_RE", "checkInquiryExtension"];
+  for (const n of fromIG)
     assert.equal(face[n], IG[n], n);
-  for (const n of ["BASIS_ROLES", "INQUIRY_TITLE_MAX", "deriveInquiryTitle", "inquiryQuestionOf"]) assert.equal(face[n], RG[n], n);
+  /** @type {("BASIS_ROLES" | "INQUIRY_TITLE_MAX" | "deriveInquiryTitle" | "inquiryQuestionOf")[]} */
+  const fromRG = ["BASIS_ROLES", "INQUIRY_TITLE_MAX", "deriveInquiryTitle", "inquiryQuestionOf"];
+  for (const n of fromRG) assert.equal(face[n], RG[n], n);
   assert.equal(face.INQUIRY_MACHINE, RG.STATES.inquiry);
   assert.equal(INQUIRY_ROWS, IG.INQUIRY_GRAMMAR_CHECKS, "R38: inquiry-grammar's rows, read");
-  for (const code of ["NOT_INQUIRIES", "SELF_BASIS", "BASIS_CYCLE", "MACHINE_CANNOT_DIVIDE", "MACHINE_CANNOT_GROUND", "LEAD_NOT_EVIDENCE"])
+  /** @type {("NOT_INQUIRIES" | "SELF_BASIS" | "BASIS_CYCLE" | "MACHINE_CANNOT_DIVIDE" | "MACHINE_CANNOT_GROUND" | "LEAD_NOT_EVIDENCE")[]} */
+  const codes = ["NOT_INQUIRIES", "SELF_BASIS", "BASIS_CYCLE", "MACHINE_CANNOT_DIVIDE", "MACHINE_CANNOT_GROUND", "LEAD_NOT_EVIDENCE"];
+  for (const code of codes)
+
     assert.ok(INQUIRY_ROWS[code] && INQUIRY_ROWS[code].check && INQUIRY_ROWS[code].translation, code);
   /* R17: with no grammars named, the face judges with inquiry-grammar's own arms */
   const bad = inquiryMd("INQ-2026-0009-z").replace("surfaced_by: human", "surfaced_by: robot");
