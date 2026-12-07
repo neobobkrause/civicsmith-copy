@@ -186,8 +186,8 @@ export function world({ gate = true, now = null, strictConclude = false } = {}) 
   const entities = entitiesOf(host, { record, membership, provenance: prov, now: tick });
   entities.migrate();
   const connections = { themeLegFindings: () => [], edgeSevered: () => false, portionGrades: () => ({}), portionAxes: () => ({}) };
-  const k = inquiryOf(host, { record, membership, promotion, content, connections, entities, provenance: prov,
-                              retrieval: { selectionResolve: noSelection().selectionResolve }, now: tick });
+  const k = inquiryOf(host, { record, membership, promotion, content, connections: unstated(connections), entities, provenance: unstated(prov),
+                              retrieval: unstated({ selectionResolve: noSelection().selectionResolve }), now: tick });
   k.migrate();
   migrateBasisVersions(st.sql);
   for (const [id, cover] of [["m1", "Cover m1"], ["m2", "Cover m2"], ["m3", "Cover m3"], ["outsider", "Cover outsider"]])

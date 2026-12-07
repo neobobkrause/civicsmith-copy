@@ -13,6 +13,9 @@ import { CONTRADICTION_CANDIDATE_CHECKS, DISMISSAL_REASONS, TEXT_CAPS } from "..
 
 const ROWS = CONTRADICTION_CANDIDATE_CHECKS;
 /** @import { CandidateCheck } from "../../../src/contradiction/index.mjs" */
+/** A value past the kind the module states for it, handed as it is: its kind left unstated, as the test hands what a
+ *  caller may send outside the stated domain (ARCH: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 /** @param {object} r the answer, which `refusedWith` reads for its refusal's members @param {CandidateCheck} code */
 const refused = (r, code) => refusedWith(assert, ROWS[code], r, code);
 /** The value itself; where it is missing the test fails here, as reading a member of it would.
@@ -288,7 +291,7 @@ test("R35: a promotion refusal is relayed whole, and nothing is written", () => 
   assert.equal(w.c.takeUp({ candidate: duty, question: "Q?", frame: "a", viewer: M1, author: M1 }).ok, true);
   /* inquiry's C-2.17: a second contradiction inquiry naming the same candidate is refused at the one door */
   const first = w.k.inquiryOfCandidate(duty);
-  const text = present(w.text(first), "replace").replace(/^id: .*$/m, "id: INQ-2026-0999-dup");
+  const text = present(w.text(present(first, "replace")), "replace").replace(/^id: .*$/m, "id: INQ-2026-0999-dup");
   const dup = w.promotion.promote({ bundleId: "INQ-2026-0999-dup", base: null, snapKey: "dup", author: M1,
                                     files: [{ path: "bundle.md", text }], meta: { object_type: "inquiry" } });
   assert.equal(dup.ok, false);
@@ -366,7 +369,7 @@ test("R36 (T51, B5): resolve on a freshly taken-up question concludes in one act
   const call = present(w.bv.concludeCalls.at(-1), "reading");
   assert.deepEqual([call.reading, call.version, call.conclusion], [words, "", words]);
   const link = present(w.k.contradictionLink(present(up.ok !== false ? up.inquiry : undefined, "candidate")), "candidate");
-  assert.equal(shown(w, link.candidate).state, "resolved");
+  assert.equal(shown(w, present(link.candidate, "state")).state, "resolved");
   /* a blank or whitespace version is no version */
   const blank = fresh("K4");
   assert.equal(resolve(blank, { conclusion: words, version: "   " }).ok, true);
@@ -380,12 +383,12 @@ test("R36 (T51, B5): resolve on a freshly taken-up question concludes in one act
   for (const conclusion of ["too short", "x".repeat(501), "", null]) {
     const r = resolve(bad, { conclusion });
     assert.equal(r.ok, false, String(conclusion).slice(0, 20));
-    assert.equal(r.code, "BAD_READING", String(conclusion).slice(0, 20));
+    assert.equal("code" in r ? r.code : undefined, "BAD_READING", String(conclusion).slice(0, 20));
     assert.deepEqual([head().bundleSha, w.count("contradiction_acts")], before);
   }
   /* control: a version it does not carry is still NO_CLAIM, relayed whole, and no reading is sent with it */
   const nope = resolve(bad, { conclusion: words, version: "nope" });
-  assert.equal(nope.code, "NO_CLAIM");
+  assert.equal("code" in nope ? nope.code : undefined, "NO_CLAIM");
   assert.equal(present(w.bv.concludeCalls.at(-1), "reading").reading, undefined);
   /* control: a named accepted version adopts that claim, whatever the conclusion's length */
   w.bv.accepted.add(`${badId}|v1`);
@@ -450,7 +453,7 @@ test("R56 (N365): candidateSidesSeen answers true exactly when R36's NOT_A_CONTR
     /* the act asks the same: an incomplete resolution is refused after C-93.27, never by it, where the read says true */
     const r = w.c.resolve({ inquiry, resolution: { kind: "misquote" }, conclusion: "c", viewer, author: M1 });
     assert.equal(r.ok, false);
-    assert.equal(r.code === "NOT_A_CONTRADICTION_INQUIRY", !want, JSON.stringify([inquiry, viewer, r.code]));
+    assert.equal(("code" in r ? r.code : undefined) === "NOT_A_CONTRADICTION_INQUIRY", !want, JSON.stringify([inquiry, viewer, "code" in r ? r.code : undefined]));
   }
   /* an inquiry the viewer may not see: the same false */
   const hq = "PROJ-2026-0010-q"; w.project(hq, ["m2"]);
@@ -475,9 +478,9 @@ test("R37: recommend — R13's first four through the run gate, then coordinates
   const notPrincipal = call({ caller: "member:else" });
   assert.equal("code" in notPrincipal ? notPrincipal.code : undefined, "AI_RUN_NOT_PRINCIPAL");
   refused(call({ run: "RUN-2026-0002" }), "CANDIDATE_RUN_NOT_RUNNING");
-  for (const coordinates of [null, [], "scope"]) refused(call({ coordinates }), "RECOMMEND_NO_COORDINATES");
+  for (const coordinates of [null, [], "scope"]) refused(call({ coordinates: unstated(coordinates) }), "RECOMMEND_NO_COORDINATES");
   for (const bad of [[{ coordinate: "standard", reason: "r" }], [{ coordinate: "precision", reason: "r" }], [{ coordinate: "a", reason: "r" }], [null]])
-    refused(call({ coordinates: bad }), "RECOMMEND_COORDINATE_UNKNOWN");
+    refused(call({ coordinates: unstated(bad) }), "RECOMMEND_COORDINATE_UNKNOWN");
   for (const reason of [null, "", "  "]) refused(call({ coordinates: [{ coordinate: "scope", reason }] }), "RECOMMEND_NO_REASON");
   refused(call({ candidate: sha("none") }), "RECOMMEND_CANDIDATE_NOT_STANDING");
   refused(call({ candidate: cand(w, "K4", "precision") }), "RECOMMEND_CANDIDATE_NOT_STANDING");
@@ -543,6 +546,6 @@ test("R38: a non-replay promotion naming a candidate this module does not hold, 
   assert.equal(promote("INQ-2026-0502-c", hc, { actorViewer: M2 }).ok, true);
   /* a held, seen candidate passes; a replay is not asked */
   assert.equal(promote("INQ-2026-0503-d", duty).ok, true);
-  assert.equal(w.c.promotionCheck({ replay: true, docFm: { contradiction: { candidate: sha("x") } } }), null);
-  assert.equal(w.c.promotionCheck({ docFm: { title: "no link" } }), null);
+  assert.equal(w.c.promotionCheck(unstated({ replay: true, docFm: { contradiction: { candidate: sha("x") } } })), null);
+  assert.equal(w.c.promotionCheck(unstated({ docFm: { title: "no link" } })), null);
 });

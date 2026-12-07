@@ -6,6 +6,9 @@ import assert from "node:assert/strict";
 import { world, MEMBER } from "./fixture.mjs";
 import { contradictionOf, contradictionOps } from "../../../src/contradiction/index.mjs";
 /** @import { Refused } from '../../../src/contradiction/index.mjs' */
+/** A value past the kind the module states for it, handed as it is: its kind left unstated, as the test hands what a
+ *  caller may send outside the stated domain (ARCH: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** The answer where it is no refusal: a test that reads an answer's members fails on a refusal anyway.
  *  @template {object} T @param {T | Refused} r @returns {T} */
@@ -17,7 +20,7 @@ test("K61: contradictionOf answers one instance per storage, reading its options
   const w = world();
   const a = contradictionOf(w.host, { record: w.record, extraction: w.x });
   assert.equal(contradictionOf(w.host), a);
-  assert.equal(contradictionOf(w.host.storage), a);
+  assert.equal(contradictionOf(unstated(w.host.storage)), a);
   assert.notEqual(contradictionOf(world().host, { record: w.record, extraction: w.x }), a);
 });
 

@@ -87,6 +87,11 @@ const hasMembers = (v) => !!v && (typeof v === "object" || typeof v === "functio
 /** @type {(e: unknown) => unknown} */
 const messageOf = (e) => (e && (typeof e === "object" || typeof e === "function") && "message" in e ? e.message : undefined);
 
+/** A provider's value past the kind this file can state, read as it is: its kind left unstated until the provider
+ *  states what this file hands it, or until this module's own run-time change (ARCH: a conversion leaves unstated what
+ *  a provider cannot yet take). @param v */
+const unstated = (v) => v;
+
 /** A value a column holds or a statement binds, as the storage's SQL hands it over. @typedef {string | number | bigint | null} SqlValue */
 /** One row a statement answers, column name to value. @typedef {Readonly<Record<string, SqlValue>>} SqlRow */
 /** A column's value as a row read answers it: undefined for a column the row does not hold. @typedef {SqlValue | undefined} Cell */
@@ -542,7 +547,9 @@ const live = new Set();
  *  `record` is reached on first use. A test may pass its own. The promotion check (R38) is registered here, once.
  *  @param {ContradictionHost} ctx @param {ContradictionOpts} [opts] @returns {Contradiction} */
 export function contradictionOf(ctx, opts = {}) {
-  const storage = ctx && ctx.storage ? ctx.storage : ctx;
+  /* A bare storage handed in place of the host is read as it is: the host's stated domain (K61) does not take one. */
+  /** @type {ContradictionStorage} */
+  const storage = ctx && ctx.storage ? ctx.storage : unstated(ctx);
   let c = instances.get(storage);
   if (!c) {
     const record = opts.record ?? recordOf(ctx);
@@ -584,7 +591,7 @@ export function inquiryServices(ctx) {
     DISSOLVED_BY: m.DISSOLVED_BY, RESOLUTION_KINDS: m.RESOLUTION_KINDS, NORM_CANONS: m.NORM_CANONS,
     resolutionFamily: m.resolutionFamily, resolutionLines: m.resolutionLines,
     deriveInquiryTitle: m.deriveInquiryTitle,
-    contradictionLink: (id) => { const i = inst(); return typeof i.contradictionLink === "function" ? i.contradictionLink(id) : null; },
+    contradictionLink: (id) => { const i = inst(); return typeof i.contradictionLink === "function" ? unstated(i.contradictionLink(id)) : null; },
     inquiryOfCandidate: (cand) => { const i = inst(); return typeof i.inquiryOfCandidate === "function" ? i.inquiryOfCandidate(cand) : null; },
   };
 }
@@ -845,7 +852,7 @@ export class Contradiction {
     if (readingRow) {
       const x = this.#x();
       const r = x && typeof x.readingOf === "function" ? x.readingOf(captureSha) : null;
-      const reading = r && r.reading && typeof r.reading === "object" ? r.reading : null;
+      const reading = r && r.reading && typeof r.reading === "object" ? unstated(r.reading) : null;
       stated = reading && typeof reading.date === "string" && reading.date.trim() ? reading.date.trim() : null;
     }
     const match = stated ? vs.filter((v) => v.value === stated) : [];
@@ -1171,7 +1178,8 @@ export class Contradiction {
         const stances = [];
         for (const pr of projects) {
           const st = bv.conclusionOf(pr.id, r.id, viewer);
-          const text = st ? (typeof st.claim === "string" ? st.claim : st.claim && typeof st.claim.text === "string" ? st.claim.text : null) : null;
+          const claim = st ? unstated(st.claim) : null;
+          const text = st ? (typeof claim === "string" ? claim : claim && typeof claim.text === "string" ? claim.text : null) : null;
           if (!st || text === null || !text.trim()) continue;
           found.concluded_stances = true;
           stances.push({ project: pr.id, version: st.version ?? null, claim: text });
@@ -2963,7 +2971,7 @@ export class Contradiction {
       const id = `${this.#record.allocId("INQ", String(when).slice(0, 4)).id}-contradiction`;
       const doc = this.#takeUpDocument(id, row, question.trim(), frame, who, when);
       if (!doc) return Contradiction.#noSuch(localize("contradiction.index.side_no_longer_held", "a side of this contradiction is no longer held"));
-      const promoted = p.promote({ bundleId: id, base: null, snapKey: `takeup_${String(when).replace(/[-:.]/g, "")}_${rand(4)}`,
+      const promoted = /** @type {PromotionServices} its null left unstated */ (unstated(p)).promote({ bundleId: id, base: null, snapKey: `takeup_${String(when).replace(/[-:.]/g, "")}_${rand(4)}`,
         author: who, actorIdentity: who, actorViewer: viewer,
         files: [{ path: "bundle.md", text: doc.text }],
         meta: { object_type: "inquiry", title: doc.title, current_state: "open", prior_state: null,
@@ -2982,7 +2990,7 @@ export class Contradiction {
   #liveFiles(id) {
     const paths = this.#record.livePaths(id) || [];
     return paths.map((path) => {
-      const f = this.#record.readFile(id, path);
+      const f = unstated(this.#record.readFile(id, path));
       return f && typeof f.text === "string" ? { path, text: f.text } : { path, blobSha: f.blobSha, bytes: f.bytes };
     });
   }
@@ -3037,14 +3045,15 @@ export class Contradiction {
       const md = files.find((f) => f.path === "bundle.md");
       if (!head || !md || !("text" in md) || typeof md.text !== "string")
         return Contradiction.#notContradictionInquiry(localize("contradiction.index.document_not_text_detail", "the question's document is not held as text"));
-      let lines = i.resolutionLines(res);
+      /** @type {string[] | string | null} */
+      let lines = unstated(i).resolutionLines(res);
       lines = Array.isArray(lines) ? lines : String(lines ?? "").split("\n").filter(Boolean);
       if (!lines.length || !/^resolution:/.test(lines[0] ?? "")) /* lines is not empty there */ lines = ["resolution:", ...lines.map((l) => `  ${l.replace(/^\s*/, "")}`)];
       let text = setFrontmatterLines(md.text, "resolution", lines);
       text = setOrAddScalar(text, "last_updated", `"${when}"`);
       text = appendSessionLog(text, localize("contradiction.index.resolution_recorded", "- {when} · {who} · resolution recorded as {kind} (contradiction {candidate})",
                                              { when, who, kind: fmSafe(res.kind), candidate: row.candidate }));
-      const written = this.#p().promote({ bundleId: id, base: head.bundleSha, snapKey: `resolve_${String(when).replace(/[-:.]/g, "")}_${rand(4)}`,
+      const written = /** @type {PromotionServices} its null left unstated */ (unstated(this.#p())).promote({ bundleId: id, base: head.bundleSha, snapKey: `resolve_${String(when).replace(/[-:.]/g, "")}_${rand(4)}`,
         author: who, actorIdentity: who, actorViewer: viewer,
         files: files.map((f) => (f.path === "bundle.md" ? { path: "bundle.md", text } : f)),
         meta: { object_type: "inquiry", last_updated: when } });
@@ -3052,7 +3061,7 @@ export class Contradiction {
       /* R36: no named version means no reading to adopt on a freshly taken-up question, so the member's conclusion is her
          own reading, accepted and concluded on in one act (`basis-versions` R51; its BAD_READING reaches her). */
       const named = typeof version === "string" ? version.trim() : "";
-      const concluded = this.#b().conclude({ target: id, conclusion: conclusion ?? "", version: named,
+      const concluded = /** @type {BasisVersions} its null left unstated */ (unstated(this.#b())).conclude({ target: id, conclusion: conclusion ?? "", version: named,
         ...(named ? {} : { reading: String(conclusion ?? "") }),
         falsifier: falsifier ?? "", noFalsifier: !!noFalsifier, viewer, author: who, identity: who });
       if (concluded.ok === false) return concluded;
@@ -3091,7 +3100,7 @@ export class Contradiction {
        a bundle not seen and a capture never read stay one answer. */
     const unit = canon ? this.#readUnit(capture, canon, viewer) : null;
     if (!unit) return missing(localize("contradiction.index.flag_passage_unheld", "no passage you can see is held there"));
-    const ctx = this.#ct().contentContextFor(capture, { searched: false });
+    const ctx = unstated(this.#ct()).contentContextFor(capture, { searched: false });
     if (checkContentExtent(extent, ctx)) return missing(localize("contradiction.index.flag_passage_unheld", "no passage you can see is held there"));
     /* END DEC-49 REGION is-flag-no-passage */
     return { row: { content_id: null, capture_sha: capture, bundle_id: unit.bundle_id, ref: describeExtent(extent),
@@ -3159,7 +3168,7 @@ export class Contradiction {
     const rows = this.#record.transact(() => [x, y].map((r, k) => {
       const mint = mints[k];
       if (!mint) return r;
-      const m = this.#ct().mint({ bundleId: r?.bundle_id, captureSha: r?.capture_sha, extent: mint.extent, mintedBy: who, at: stamp });
+      const m = unstated(this.#ct()).mint({ bundleId: r?.bundle_id, captureSha: r?.capture_sha, extent: mint.extent, mintedBy: who, at: stamp });
       return m.ok ? this.#one(`SELECT content_id, capture_sha, bundle_id, ref, extent_kind, stale FROM content WHERE content_id=?`, m.content_id) : null;
     }));
     const [rx, ry] = rows; /* the two passages' rows */
@@ -3195,7 +3204,7 @@ export class Contradiction {
                                  OR (a_ref=? AND a_version=? AND b_ref=? AND b_version=?) ORDER BY seq`,
                             a.ref, a.version, b.ref, b.version, b.ref, b.version, a.ref, a.version)
       .map((r) => ({ id: r.candidate, row: this.#candidate(r.candidate) }))
-      .map((c) => ({ ...c, view: this.#view(c.row) }))
+      .map((c) => ({ ...c, view: this.#view(unstated(c.row)) }))
       .find((c) => c.view.weight !== "not_shown" && this.#sideSeen(c.row.a, viewer) && this.#sideSeen(c.row.b, viewer));
     if (held)
       return { ok: true, already: true, wrote: false, candidate: held.id, state: held.view.state,

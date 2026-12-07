@@ -10,6 +10,9 @@ import { Contradiction, CONTRADICTION_CANDIDATE_CHECKS, CONTRADICTION_PAIR_CHECK
          CONTRADICTION_TABLES } from "../../../src/contradiction/index.mjs";
 /** @import { Pair, Refused, CandidateCheck } from "../../../src/contradiction/index.mjs" */
 /** @import { World, WorldOpts } from "./fixture.mjs" */
+/** A value past the kind the module states for it, handed as it is: its kind left unstated, as the test hands what a
+ *  caller may send outside the stated domain (ARCH: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** What a call of `propose` here sets beyond its defaults, as a caller may hand it (R13 refuses what is malformed).
  *  @typedef {{run?: unknown, proposedBy?: unknown, viewer?: unknown, caller?: unknown, at?: string, proposals?: never}} ProposeExtra */
@@ -292,7 +295,7 @@ test("R21: the run gate is registered once; with none registered the run checks 
   const good = one(w, "K2");
   refused(propose(w, [good]), "CANDIDATE_NO_RUN");
   assert.deepEqual(reasonOf(w.c.registerRunGate("", () => null)), "RUN_GATE_MALFORMED");
-  assert.deepEqual(reasonOf(w.c.registerRunGate("ai-runs", "gate")), "RUN_GATE_MALFORMED");
+  assert.deepEqual(reasonOf(w.c.registerRunGate("ai-runs", unstated("gate"))), "RUN_GATE_MALFORMED");
   /** @type {unknown[][]} */
   const calls = [];
   const answers = [{ found: false, running: true, refusal: null },

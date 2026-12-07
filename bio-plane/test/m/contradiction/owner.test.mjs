@@ -12,6 +12,9 @@ import { CONNECTION_OWNER, CONNECTION_KIND, CONNECTION_KINDS, OWNER_REGISTRATION
          Contradiction } from "../../../src/contradiction/index.mjs";
 /** @import { Refused, PairsAnswer, Pair, TensionNeighbours } from "../../../src/contradiction/index.mjs" */
 /** @import { World } from "./fixture.mjs" */
+/** A value past the kind the module states for it, handed as it is: its kind left unstated, as the test hands what a
+ *  caller may send outside the stated domain (ARCH: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 const AT = "2026-10-06";
 /** @param {World} w @param {string} node @param {{kinds?: string[], page?: {after: string}, viewer?: unknown}} [extra]
@@ -115,12 +118,12 @@ test("R58, connection-grammar R7: a candidate whose side the viewer may not see 
 test("R58: through the registry — the host is passed through to its instance; with none, the isolate's one instance, else OWNER_HOST_AMBIGUOUS; every answer conforms", () => {
   const w = seeded();
   cand(w, "K2", "record");
-  const r = defaultRegistry.neighbours({ owner: "contradiction", node: IQ.a, at: AT, viewer: M1, scope: null, host: w.host });
+  const r = defaultRegistry.neighbours(unstated({ owner: "contradiction", node: IQ.a, at: AT, viewer: M1, scope: null, host: w.host }));
   assert.equal(itemsOf(r).length, 1, JSON.stringify(r).slice(0, 300));
   assert.equal(itemsOf(ownerNeighbours({ node: IQ.a, at: AT, viewer: M1, scope: null, host: w.host.storage })).length, 1);
   /* several records are open in this test isolate, so a read naming no host cannot say whose it reads */
   assert.equal(refusedOf(ownerNeighbours({ node: IQ.a, at: AT, viewer: M1, scope: null })), "OWNER_HOST_AMBIGUOUS");
-  assert.equal(refusedOf(ownerNeighbours({ node: IQ.a, at: AT, viewer: M1, scope: null, host: { storage: {} } })), "OWNER_HOST_AMBIGUOUS");
+  assert.equal(refusedOf(ownerNeighbours({ node: IQ.a, at: AT, viewer: M1, scope: null, host: unstated({ storage: {} }) })), "OWNER_HOST_AMBIGUOUS");
 });
 
 test("R58, connection-grammar R6: paging is stable and complete, and a node over the hub bound is named by its size with no items", () => {

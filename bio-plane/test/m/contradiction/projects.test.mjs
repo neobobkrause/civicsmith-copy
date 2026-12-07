@@ -13,6 +13,9 @@ import { MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
 
 const ROWS = CONTRADICTION_CANDIDATE_CHECKS;
 /** @import { CandidateCheck } from "../../../src/contradiction/index.mjs" */
+/** A value past the kind the module states for it, handed as it is: its kind left unstated, as the test hands what a
+ *  caller may send outside the stated domain (ARCH: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 /** @param {object} r the answer, which `refusedWith` reads for its refusal's members @param {CandidateCheck} code */
 const refused = (r, code) => refusedWith(assert, ROWS[code], r, code);
 /** The value itself; where it is missing the test fails here, as reading a member of it would.
@@ -331,7 +334,7 @@ test("R53: respond — R51's first seven, not before opt-in, a text, its cap, a 
                      [{ email: "a@b" }, "email"], [{ email: "a@b.org, c@d.org" }, "email"],
                      [{ email: `${"a".repeat(EMAIL_MAX)}@b.org` }, "email"]];
   for (const [disclose, part] of malformed) {
-    const r = say({ disclose });
+    const r = say({ disclose: unstated(disclose) });
     refused(r, "DISCLOSURE_MALFORMED");
     assert.equal("part" in r ? r.part : undefined, part);
   }
