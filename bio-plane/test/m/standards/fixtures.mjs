@@ -29,9 +29,11 @@ export function bindsAt({ date = "2025-01-01" } = {}) {
 /** @template I @param {World<{readonly ok?: unknown, readonly id: I}>} w @param {{readonly [field: string]: unknown}} [over] */
 function heldPolicy(w, over = {}) {
   const passage = w.passage();
-  const held = must(w.declare({ cite: "Administrative Instruction 9.1, §2", kind: "policy", issuer: "Public Works",
-                                designation: "AI 9.1", edition: "2023", access: "free", text: [passage.contentId],
-                                requires: [passage.contentId], period: { from: "2023-01-01", to: null }, ...over }), "policy");
+  /** @type {{readonly [field: string]: unknown}} */
+  const fields = { cite: "Administrative Instruction 9.1, §2", kind: "policy", issuer: "Public Works", designation: "AI 9.1",
+                   edition: "2023", access: "free", text: [passage.contentId], requires: [passage.contentId],
+                   period: { from: "2023-01-01", to: null } };
+  const held = must(w.declare({ ...fields, ...over }), "policy");
   return { id: held.id, contentId: passage.contentId };
 }
 

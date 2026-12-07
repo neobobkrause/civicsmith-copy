@@ -24,9 +24,11 @@ function world() {
   return { w, P, Q };
 }
 
-/** @param {World<unknown>} w @param {{project?: string | null, text?: string[], why?: string}} extra */
-const propose = (w, extra) => w.s.standardPropose({ cite: BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", why: "It governs permits.", proposer: V("carol"),
-                                                    viewer: V("carol"), ...extra });
+/** The proposal carol makes, before a test's own fields. @type {{readonly [field: string]: unknown}} */
+const PROPOSAL = { cite: BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", why: "It governs permits.", proposer: V("carol"),
+                   viewer: V("carol") };
+/** @param {World<unknown>} w @param {{readonly [field: string]: unknown}} extra */
+const propose = (w, extra) => w.s.standardPropose({ ...PROPOSAL, ...extra });
 
 /* the refusal membership answers a read naming a project the viewer does not see whole */
 /** @param {{readonly ok: boolean}} r @param {"NO_SUCH_PROJECT" | "PROJECT_SEEN_NOT_A_PARTICIPANT"} code @param {string | null} project */
@@ -214,7 +216,7 @@ test("R57 a page is at most limit (default 50, clamped 1 to 200), truncated by r
   const { w, P } = world();
   /** @type {unknown[]} */
   const ids = [];
-  /** @param {{project?: string | null, text?: string[], why?: string}} extra */
+  /** @param {{readonly [field: string]: unknown}} extra */
   const proposedId = (extra) => {
     const r = propose(w, extra);
     if (!r.ok) assert.fail(JSON.stringify(r).slice(0, 300));

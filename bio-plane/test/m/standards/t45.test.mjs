@@ -21,8 +21,10 @@ const refusalRow = (r, code) => {
 };
 const PAGE0 = { kind: "pdf-page", page: 0 };
 const LAYER = [{ step: "layer", tier: 1, container: "pdf", cap: null, measured_by: null, calibration: null }];
+/** The commitment these tests declare, before a test's own fields. @type {{readonly [field: string]: unknown}} */
+const COMMITMENT = { cite: "MCBC 2024-7", kind: "commitment", issuer: "Marlow County Commission" };
 /** @template D @param {World<D>} w @param {{readonly [field: string]: unknown}} [extra] @returns {D} */
-const commitment = (w, extra = {}) => w.declare({ cite: "MCBC 2024-7", kind: "commitment", issuer: "Marlow County Commission", ...extra });
+const commitment = (w, extra = {}) => w.declare({ ...COMMITMENT, ...extra });
 
 /* A member's firsthand observation of what was said (provenance R28, `testify`), and a passage of it minted as content. */
 /** @param {World<unknown> & {readonly prov: {readonly testify: (args: {words: string, observedAt: string, author: string}) => {readonly ok: unknown, readonly capture_sha: string, readonly bundle_id: string}},
