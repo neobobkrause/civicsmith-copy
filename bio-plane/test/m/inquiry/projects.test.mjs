@@ -7,6 +7,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Inquiry } from "../../../src/inquiry/index.mjs" */
+/** @import { Retrieval } from "../../../src/retrieval/index.mjs" */
+/** The parts of the fixture's world these helpers use. @typedef {{k: Inquiry, retrieval: Retrieval}} World */
 
 const Q = "INQ-2026-6001-q", R = "INQ-2026-6002-r";
 
@@ -21,6 +24,7 @@ function setup() {
   assert.equal(r.ok, true, JSON.stringify(r));
   return { w, open, hidden };
 }
+/** @param {World} w @param {string} id @param {string} viewer */
 const reads = async (w, id, viewer) => ({
   document: (await w.retrieval.projection({ bundleId: id, viewer }))?.projects,
   stateHistory: w.k.stateHistory(id, viewer).projects,
@@ -57,8 +61,9 @@ test("R60 negative controls: a read that answers no question to a member carries
 
 /* R60 (T42; N830; retrieval R78): the question's row in a `search` page, through the decoration this module registers
    with retrieval at start. */
+/** @param {World} w @param {string} id @param {string} viewer @param {{[option: string]: unknown}} [extra] */
 const searchRow = (w, id, viewer, extra = {}) =>
-  w.retrieval.search({ q: "", viewer, sort: "title", limit: 200, ...extra }).hits?.find((h) => h.bundle_id === id);
+  w.retrieval.search({ q: "", viewer, sort: "title", limit: 200, ...extra }).hits?.find((/** @type {{bundle_id?: unknown}} */ h) => h.bundle_id === id);
 
 test("R60 a question's row in a search page carries projects for the viewer, never a hidden one; a row that is no question carries none", () => {
   const { w, open, hidden } = setup();
@@ -67,7 +72,7 @@ test("R60 a question's row in a search page carries projects for the viewer, nev
   for (const viewer of [V("alice"), V("bob"), V("carol")]) {
     assert.deepEqual(searchRow(w, Q, viewer).projects, [{ id: open, name: "Open books" }], viewer);
     assert.deepEqual(searchRow(w, R, viewer).projects, [], `${viewer}: drawn on only by a hidden project`);
-    const named = JSON.stringify(w.retrieval.search({ q: "", viewer, limit: 200 }).hits.map((h) => h.projects ?? null));
+    const named = JSON.stringify(w.retrieval.search({ q: "", viewer, limit: 200 }).hits.map((/** @type {{projects?: unknown}} */ h) => h.projects ?? null));
     assert.doesNotMatch(named, new RegExp(hidden), "the hidden project is never named in a row's projects");
     /* negative control: a document that is no question gains no key */
     const d = searchRow(w, D, viewer);
