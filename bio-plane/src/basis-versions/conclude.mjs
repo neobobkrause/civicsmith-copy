@@ -128,8 +128,9 @@ function conclusionBiasApplied(raw) {
     ? { ...e, statement: e.statement.trim() } : e));
   /** @type {Finding[]} */
   const findings = [];
-  biasAppliedFindings("the conclusion", trimmed, findings, { effects: CONCLUSION_BIAS_EFFECTS, checkId: row.check });
-  if (findings.length) return bad(findings[0]?.message ?? findings[0]?.detail ?? localize("basis-versions.conclude.bias_applied_is_malformed", "bias_applied is malformed"), findings);
+  /* inquiry-grammar's biasAppliedFindings states a FrontValue; it judges any value's shape (a caller's list, unchecked) */
+  biasAppliedFindings("the conclusion", /** @type {FrontValue} */ (trimmed), findings, { effects: CONCLUSION_BIAS_EFFECTS, checkId: row.check });
+  if (findings.length) return bad(findings[0]?.message ?? localize("basis-versions.conclude.bias_applied_is_malformed", "bias_applied is malformed"), findings);
   return { entries: trimmed.map((e) => ({ statement: e.statement, effect: e.effect })) };
 }
 
@@ -287,7 +288,8 @@ export class ConcludeFamily {
     /* a conclusion rests on the adopted reading's legs, and without a project also on the live basis C-2.8 requires;
        NO_BASIS is minted at inquiry's one site (its R45, D-484, N186) */
     if (adopted.leg_count < 1 || (!pid && legs.length < 1))
-      return actNoBasis(noBasisDetail(), { target });
+      /* inquiry's actNoBasis states no answer kind (its `ok` reads as boolean); it always answers `ok: false` */
+      return /** @type {RelayedRefusal} */ (actNoBasis(noBasisDetail(), { target }));
 
     if (pid && projRow) {
       const forced = this.#biasInForce(bias.entries, pid, target, viewer);
@@ -405,7 +407,8 @@ export class ConcludeFamily {
       const cites = refs.flatMap(frontMapOrNone).filter((x) => x.rel === "cites" && String(x.target ?? "").trim() === t);
       return !(cites.length && cites.every((x) => x.status === "severed"));
     });
-    if (!live.length) return actNoBasis(noBasisDetail(), { target });
+    /* inquiry's actNoBasis states no answer kind (its `ok` reads as boolean); it always answers `ok: false` */
+    if (!live.length) return /** @type {RelayedRefusal} */ (actNoBasis(noBasisDetail(), { target }));
     const taken = new Set((Array.isArray(fm.basis_versions) ? fm.basis_versions : [])
       .map((r) => fmSafe(asFrontMap(r)?.name ?? "")));
     let n = 1;

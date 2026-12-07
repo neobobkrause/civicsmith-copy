@@ -468,7 +468,9 @@ export class BasisVersions {
       into = division && typeof division === "object" && !Array.isArray(division) && Array.isArray(division.into)
         ? division.into.filter((x) => typeof x === "string") : [];
     } catch { into = []; }
-    return dividedCannotRestructure(localize("basis-versions.index.bundle_id_was_divided_v1", "{bundle_id} was divided{v1}, and its children carry the question on, so its document is closed: no revision of it lands, whatever it changes (a leg severed, reinstated or added, a conclusion, a grouping). Work on the child that carries the part you mean. Nothing was written.", { bundle_id: String(b.bundle_id), v1: String(into.length ? ` into ${into.join(", ")}` : "") }), { ...extra, target: b.bundle_id, ...(into.length ? { children: into } : {}) });
+    /* inquiry's `dividedCannotRestructure` states no answer kind (its `ok` reads as boolean); it always answers
+       `ok: false`, so its refusal is stated as the RelayedRefusal it is */
+    return /** @type {RelayedRefusal} */ (dividedCannotRestructure(localize("basis-versions.index.bundle_id_was_divided_v1", "{bundle_id} was divided{v1}, and its children carry the question on, so its document is closed: no revision of it lands, whatever it changes (a leg severed, reinstated or added, a conclusion, a grouping). Work on the child that carries the part you mean. Nothing was written.", { bundle_id: String(b.bundle_id), v1: String(into.length ? ` into ${into.join(", ")}` : "") }), { ...extra, target: b.bundle_id, ...(into.length ? { children: into } : {}) }));
   }
 
   /** @param {string} id @param {unknown} viewer @returns {boolean} */
@@ -481,7 +483,8 @@ export class BasisVersions {
   /** @param {string} id @returns {string | null} */
   #doc(id) {
     const f = this.record.readFile(id, "bundle.md");
-    return f && typeof f.text === "string" ? f.text : null;
+    /* record-core: an InlineFile always carries a string `text`, a BlobFile none */
+    return f && "text" in f ? f.text : null;
   }
 
   /* ---- the one write: a new revision of a document through promotion (R14, R15, R18, R19, R27, R28) ---- */
@@ -494,7 +497,7 @@ export class BasisVersions {
       if (path === "bundle.md") continue;
       const f = this.record.readFile(bundleId, path);
       if (!f) continue;
-      carried.push(typeof f.text === "string"
+      carried.push("text" in f
         ? { path, text: f.text, bytes: new TextEncoder().encode(f.text).length, sha256: f.sha256 }
         : { path, blobSha: f.blobSha, sha256: f.sha256, bytes: f.bytes });
     }
@@ -1873,7 +1876,7 @@ export class BasisVersions {
           { content_id: String(legFields.content_id) });
       if (chosenRow.bundle_id !== src.leg.target || chosenRow.capture_sha !== src.row.capture_sha)
         return refusal("NARROW_OTHER_CAPTURE",
-          localize("basis-versions.index.the_citation_rests_on_target", "the citation rests on {target} as captured at {capture_sha}…, and the part named is {v1}.", { target: String(src.leg.target), capture_sha: String(src.row.capture_sha.slice(0, 12)), v1: String(chosenRow.bundle_id === src.leg.target
+          localize("basis-versions.index.the_citation_rests_on_target", "the citation rests on {target} as captured at {capture_sha}…, and the part named is {v1}.", { target: String(src.leg.target), capture_sha: String(/** @type {string} */ (src.row.capture_sha).slice(0, 12)), v1: String(chosenRow.bundle_id === src.leg.target
             ? localize("basis-versions.index.in_a_different_copy_of", "in a DIFFERENT copy of it ({capture}…)", { capture: String(chosenRow.capture_sha).slice(0, 12) })
             : localize("basis-versions.index.in_a_different_document_bundle", "in a different document ({bundle_id})", { bundle_id: String(chosenRow.bundle_id) })) }),
           { from_capture: src.row.capture_sha, to_capture: chosenRow.capture_sha, to_bundle: chosenRow.bundle_id });
@@ -1969,7 +1972,7 @@ export class BasisVersions {
                        unchanged: !!fromRow && fromRow.content_id === src.row.content_id },
                to: toRow
                  ? { content_id: toRow.content_id, ref: toRow.ref, extent: toRow.extent,
-                     capture_sha: toRow.capture_sha, mint: mintLabel(toRow.minted_by) }
+                     capture_sha: toRow.capture_sha, mint: mintLabel(/** @type {string | null} */ (toRow.minted_by)) }
                  : { content_id: null, ref: describeExtent(newExtent), extent: newExtent },
              },
              chosen_from: matched ? { source: matched.source, machine_work: true, says: matched.says } : null,
@@ -2026,8 +2029,10 @@ export function basisVersionsOf(host, deps) {
         : (id, o) => (own ||= inquiryOf(host, { record, membership, promotion, content })).basisFor(id, o),
     };
     /* R3 (N522): accepted-work's instance (its R3 is an instance method, K1307), unless a test passes its own */
+    /* the same members as before; accepted-work's AcceptedWorkDeps states no `membership` and reads none */
+    const acceptedWorkDeps = { record, membership, promotion };
     const acceptedWork = d.acceptedWork && typeof d.acceptedWork.acceptedLegRefusals === "function" ? d.acceptedWork
-      : acceptedWorkOf(host, { record, membership, promotion });
+      : acceptedWorkOf(host, acceptedWorkDeps);
     /* R48: bias's instance on the same host (its R49), reached on first use so this module's start creates none */
     /** @type {BiasSource} */
     const bias = d.bias || (() => biasOf(host, { record, membership, promotion }));
@@ -2035,9 +2040,12 @@ export function basisVersionsOf(host, deps) {
                              promotion, content });
     instances.set(host, bv);
     const made = bv;
-    record.declarePurge("basis-versions", BASIS_VERSIONS_TABLES);
+    /* record-core's declarePurge states a mutable array; it only reads the list, so the frozen tables are stated as one */
+    record.declarePurge("basis-versions", /** @type {string[]} */ (BASIS_VERSIONS_TABLES));
     registerBasisVersionGrammar(record);   /* R43: the version grammar in the C-2.8 slot, after inquiry-grammar's */
-    promotion.registerStep("basis-versions", { check: (c) => made.check(c), project: (c) => made.project(c) });
+    /* promotion's StepContext states `docFm` as a record of unknown; it hands the parsed front matter (a FrontMap) */
+    promotion.registerStep("basis-versions", { check: (c) => made.check(/** @type {VersionStepContext} */ (c)),
+                                               project: (c) => made.project(/** @type {VersionStepContext} */ (c)) });
     if (d.retrieval) d.retrieval.registerProjectionDecoration("basis-versions",
       /** @param {{readonly bundle_id?: unknown, readonly object_type?: unknown} | null | undefined} row @param {{viewer?: unknown}} [o] */
       (row, o) => made.projectionDecoration(row, o));
