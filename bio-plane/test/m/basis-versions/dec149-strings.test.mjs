@@ -31,7 +31,8 @@ function setup() {
 test("R22 DEC-149: an entry naming an act the module does not know says your group's Civicsmith does not know it", () => {
   const { w, p } = setup();
   const [h] = w.bv.conclusionRecordOf(p, Q, V("alice")).history;
-  assert.deepEqual([h.act, h.state], ["unrecognised", "undetermined"]);
+  assert.deepEqual([h?.act, h?.state], ["unrecognised", "undetermined"]);
+  assert.ok(h?.act === "unrecognised", "the entry is the unrecognised one (as above)");
   assert.equal(typeof h.detail, "string");
   assert.doesNotMatch(h.detail, NAMES_THE_PLANE);
 });
@@ -40,18 +41,20 @@ test("R16 DEC-149: FALSIFIER_AND_NONE_STATED says your group's Civicsmith will n
   const { w } = setup();
   const r = w.bv.conclude({ target: Q, conclusion: "c", falsifier: "f", noFalsifier: "1", version: "first",
                             author: ALICE, viewer: V("alice"), identity: ALICE });
+  assert.ok(!r.ok, "a refusal (as the reason below says)");
   assert.equal(r.reason, "FALSIFIER_AND_NONE_STATED");
   assert.equal(typeof r.detail, "string");
-  assert.doesNotMatch(r.detail, NAMES_THE_PLANE);
+  assert.doesNotMatch(String(r.detail), NAMES_THE_PLANE);
 });
 
 test("R20 DEC-149: NOTHING_TO_WITHDRAW over an unreadable latest entry says your group's Civicsmith cannot read it", () => {
   const { w, p } = setup();
   const r = w.bv.conclude({ withdraw: true, target: Q, project: p, reason: "we got it wrong",
                             author: ALICE, viewer: V("alice"), identity: ALICE });
+  assert.ok(!r.ok, "a refusal (as the reason below says)");
   assert.deepEqual([r.reason, r.stance], ["NOTHING_TO_WITHDRAW", "undetermined"]);
-  assert.ok(r.detail.includes(p) && r.detail.includes(Q), "it names the project and the question");
-  assert.doesNotMatch(r.detail, NAMES_THE_PLANE);
+  assert.ok(String(r.detail).includes(p) && String(r.detail).includes(Q), "it names the project and the question");
+  assert.doesNotMatch(String(r.detail), NAMES_THE_PLANE);
 });
 
 test("R35 DEC-149: no refusal row of this module names the group's Civicsmith as this instance, plane, server or copy", () => {
