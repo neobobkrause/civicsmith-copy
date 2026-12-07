@@ -9,19 +9,28 @@
 import assert from "node:assert/strict";
 import { planeWorld, NOW, V, sha, SIG } from "./fixture.mjs";
 
+/** A finding a case pins, at its head. @typedef {{target: string, version_sha: string | null}} PinnedRole */
+/** One case of `houses`: its edition, its finding and the document the finding rests on. @typedef {{case: string, edition: number, finding: string, doc: string, roles: PinnedRole[]}} HouseCase */
+/** What the user holds (`restingOf`): a published finding, the projects whose cases pin it, the captures it rests on. @typedef {{finding: string, projects: string[], digests: string[]}} HeldFinding */
+
+/** @param {number} ms @returns {string} */
 const iso = (ms) => new Date(ms).toISOString();
+/** @template {{ok?: unknown} | null | undefined} T @param {T} r @param {string} what @returns {T} `r`, refused unless it is accepted */
 const must = (r, what) => {
   if (!r || r.ok !== true) throw new Error(`fixture ${what} refused: ${JSON.stringify(r).slice(0, 300)}`);
   return r;
 };
+/** @param {PinnedRole[]} roles */
 const roster = (roles) => roles.map((r) => ({ bundle_id: r.target, version_sha: r.version_sha, role: "load_bearing" }));
 
 /* A world with one member, one project, and `n` cases, each over its own finding resting on its own document; none
-   prepared yet. */
+   prepared yet. `complete(c, {at})` makes one of them complete. */
+/** @param {number} n */
 function houses(n) {
   const w = planeWorld();
   w.member("olive");
   const project = w.project("Parks", "olive");
+  /** @type {HouseCase[]} */
   const cases = [];
   for (let i = 1; i <= n; i++) {
     const doc = `INFO-2026-000${i}-minutes`, finding = `INQ-2026-000${i}`;
@@ -29,23 +38,32 @@ function houses(n) {
     w.inquiry(finding, { legs: [{ target: doc }] });
     cases.push({ case: `CASE-2026-000${i}`, edition: 1, finding, doc, roles: [{ target: finding, version_sha: w.head(finding) }] });
   }
-  return { w, project, cases };
+  /* A case edition prepared (R21), committed (R22) and its finding published: the edition is complete. */
+  /** @param {HouseCase} c @param {{at?: string}} [options] @returns {void} */
+  const complete = (c, { at = NOW } = {}) => {
+    must(w.prepare(c.case, c.edition, { project, roles: c.roles }), "prepare");
+    must(w.signCase(c.case, c.edition, { project, roster: roster(c.roles), at }), "signCase");
+    must(w.signFinding(c.finding, { at }), "signFinding");
+    const state = w.p.caseEditionState(c.case, c.edition);
+    if (state === null) throw new TypeError("Cannot read properties of null (reading 'complete')");
+    assert.equal(state.complete, true);
+  };
+  return { w, project, cases, complete };
 }
 
-/* A case edition prepared (R21), committed (R22) and its finding published: the edition is complete. */
-function complete(w, project, c, { at = NOW } = {}) {
-  must(w.prepare(c.case, c.edition, { project, roles: c.roles }), "prepare");
-  must(w.signCase(c.case, c.edition, { project, roster: roster(c.roles), at }), "signCase");
-  must(w.signFinding(c.finding, { at }), "signFinding");
-  assert.equal(w.p.caseEditionState(c.case, c.edition).complete, true);
-}
+/** @param {HouseCase[]} cases @returns {HouseCase} the first; a TypeError where there is none */
+const firstOf = (cases) => {
+  const c = cases[0];
+  if (c === undefined) throw new TypeError("Cannot read properties of undefined (reading 'case')");
+  return c;
+};
 
 /** R1, R2 (REC-130): `caseDocumentFacts` as the module answers it for an edition with no document (`NO_CASE_DOCUMENT`), for an
  *  unsigned document read by a viewer with standing in its project and by one without (a stranger gets the absent answer,
  *  the same object), and for the document once signed. */
 export function caseDocumentFacts() {
   const { w, project, cases } = houses(1);
-  const [c] = cases;
+  const c = firstOf(cases);
   const owner = V("olive"), stranger = V("nobody");
   const absentCase = "CASE-2026-0404";
   const absent = w.p.caseDocumentFacts(absentCase, 1, owner);
@@ -56,19 +74,21 @@ export function caseDocumentFacts() {
   const signed = w.p.caseDocumentFacts(c.case, c.edition, stranger);
   return { world: w, project, case: c.case, edition: c.edition, absentCase, owner, stranger,
            absent, unsigned, unseen, signed,
-           facts: (caseId, edition, viewer) => w.p.caseDocumentFacts(caseId, edition, viewer) };
+           facts: (/** @type {unknown} */ caseId, /** @type {unknown} */ edition, /** @type {unknown} */ viewer) => w.p.caseDocumentFacts(caseId, edition, viewer) };
 }
 
 /** R15 (G54): the real ledger of the case file over `editions` complete case editions (the real commit), `record` the
  *  Worker's store-internal hop `recordcasefile`, `owed({now, limit})` and `nextAt()` the one owed rule, `manifest(case, edition, {built})` the
  *  real `recordCaseManifest` (`built: true` records the file built in the same call, K5084). `refusals` are the ledger's own refusals, made by the real writer: a state it does not know
  *  (`MALFORMED`), an edition it does not hold (`NO_SUCH_CASE_EDITION`), and `built` before any manifest is recorded
- *  (`NO_MANIFEST`). The build's own refusals (`MATERIAL_MISSING`, `BUCKET_FAILED`) are `public-read`'s. */
+ *  (`NO_MANIFEST`). The build's own refusals (`MATERIAL_MISSING`, `BUCKET_FAILED`) are `public-read`'s.
+ *  @param {{editions?: number, at?: string}} [options] */
 export function caseFileLedger({ editions = 1, at = NOW } = {}) {
-  const { w, project, cases } = houses(editions);
-  for (const c of cases) complete(w, project, c, { at });
+  const { w, project, cases, complete } = houses(editions);
+  for (const c of cases) complete(c, { at });
+  /** @param {unknown} a */
   const record = (a) => w.op("recordcasefile", {}, a);
-  const [first] = cases;
+  const first = firstOf(cases);
   const refusals = {
     malformed: record({ caseId: first.case, edition: 1, state: "bogus", at }),
     noEdition: record({ caseId: "CASE-2026-0404", edition: 1, state: "building", at }),
@@ -76,11 +96,11 @@ export function caseFileLedger({ editions = 1, at = NOW } = {}) {
   };
   return {
     world: w, project, cases, record, refusals,
-    owed: ({ now, limit } = {}) => w.p.caseFilesOwed({ now: typeof now === "number" ? iso(now) : now, limit }),
+    owed: (/** @type {{now?: number | string, limit?: unknown}} */ { now, limit } = {}) => w.p.caseFilesOwed({ now: typeof now === "number" ? iso(now) : now, limit }),
     nextAt: () => w.p.caseFileNextAt(),
-    manifest: (caseId, edition = 1, { built } = {}) => w.p.recordCaseManifest({ caseId, edition, manifest: { files: [] },
+    manifest: (/** @type {string} */ caseId, edition = 1, /** @type {{built?: boolean}} */ { built } = {}) => w.p.recordCaseManifest({ caseId, edition, manifest: { files: [] },
       manifestSha: sha(`manifest ${caseId} ${edition}`), bytes: 5, ...(built === undefined ? {} : { built }) }),
-    state: (caseId, edition = 1) => w.row(`SELECT casefile_state AS state, casefile_attempts AS attempts,
+    state: (/** @type {string} */ caseId, edition = 1) => w.row(`SELECT casefile_state AS state, casefile_attempts AS attempts,
       casefile_attempted_at AS at, casefile_why AS why FROM published_cases WHERE case_id=? AND edition=?`, caseId, edition),
   };
 }
@@ -92,16 +112,25 @@ export function caseFileLedger({ editions = 1, at = NOW } = {}) {
 export function publicationWorld() {
   const w = planeWorld();
   w.member("olive");
-  const projects = new Map(), cases = new Map();
+  /** @type {Map<string, string>} */
+  const projects = new Map();
+  /** @type {Map<string, string>} */
+  const cases = new Map();
   let n = 0;
+  /** @param {string} title @returns {string} the project's id, made when first named */
   const projectOf = (title) => {
-    if (!projects.has(title)) projects.set(title, w.project(title, "olive"));
-    return projects.get(title);
+    const held = projects.get(title);
+    if (held !== undefined) return held;
+    const made = w.project(title, "olive");
+    projects.set(title, made);
+    return made;
   };
   const world = {
     world: w, publication: w.p, projects,
-    captureOf: (doc) => sha(`the text of ${doc}`),
-    rest({ finding, docs = [], project = "Parks" } = {}) {
+    captureOf: (/** @type {string} */ doc) => sha(`the text of ${doc}`),
+    /** @param {{finding: string, docs?: string[], project?: string}} options
+     *  @returns {{case: string, finding: string, project: string, captures: string[]}} */
+    rest({ finding, docs = [], project = "Parks" }) {
       const proj = projectOf(project);
       for (const d of docs) if (!w.row(`SELECT 1 AS h FROM register WHERE bundle_id=?`, d)) w.doc(d);
       if (!w.head(finding)) w.inquiry(finding, { legs: docs.map((target) => ({ target })) });
@@ -123,15 +152,22 @@ export function publicationWorld() {
  *  signature) resting on exactly the captures `digests` names, each a document of the register holding that sha, served
  *  by a `serve` edge of the finding. A digest two findings name is one capture. `restingCapturesOf` answers as the real
  *  module does (pages, cursor, `findings_truncated`), over the project ids named; `publication` is the real instance, so
- *  a user takes `restingOf(held).publication` where it takes publication. */
+ *  a user takes `restingOf(held).publication` where it takes publication.
+ *  @param {HeldFinding[]} [held] */
 export function restingOf(held = []) {
   const w = planeWorld();
   w.member("olive");
-  const docs = new Map(), seen = new Set();
+  /** @type {Map<string, string>} */
+  const docs = new Map();
+  /** @type {Set<string>} */
+  const seen = new Set();
   let n = 0, c = 0;
+  /** @param {string} digest @returns {string} the document holding that capture, made when first named */
   const docOf = (digest) => {
-    if (!docs.has(digest)) { const id = `INFO-2026-${String(++n).padStart(4, "0")}-resting`; w.doc(id, { digest }); docs.set(digest, id); }
-    return docs.get(digest);
+    const held = docs.get(digest);
+    if (held !== undefined) return held;
+    const id = `INFO-2026-${String(++n).padStart(4, "0")}-resting`; w.doc(id, { digest }); docs.set(digest, id);
+    return id;
   };
   for (const { finding, projects, digests } of held) {
     if (seen.has(finding)) throw new Error(`fixture restingOf: finding ${finding} named twice`);
@@ -148,16 +184,17 @@ export function restingOf(held = []) {
     must(w.signFinding(finding, { sig: SIG(c + 10), edges: ids.map((to) => ({ to, kind: "cites", disclosure: "serve" })) }),
          "signFinding");
   }
-  return { world: w, publication: w.p, restingCapturesOf: (q) => w.p.restingCapturesOf(q) };
+  return { world: w, publication: w.p, restingCapturesOf: (/** @type {{after?: unknown, limit?: unknown} | undefined} */ q) => w.p.restingCapturesOf(q) };
 }
 
 /** R62 (docket's `stampEdition`): the module's two refusals of a stamp, made by the real writer: `NO_SUCH_CASE_EDITION` for a
  *  case holding no ratified edition, and `STAMP_NO_ORDER` for a ratified edition when no court-order source confirms the
  *  entry. `stamp` is the call, as docket makes it. */
 export function stampEditionRefusal() {
-  const { w, project, cases } = houses(1);
-  const [c] = cases;
-  complete(w, project, c);
+  const { w, cases, complete } = houses(1);
+  const c = firstOf(cases);
+  complete(c);
+  /** @param {{case?: unknown, caseId?: unknown, editions?: unknown, entry?: unknown, effect?: unknown, parts?: unknown}} a */
   const stamp = (a) => w.p.stampEdition(a);
   return {
     world: w, case: c.case, edition: c.edition, stamp,
@@ -172,6 +209,6 @@ export function storeCaseDocumentRefusal() {
   return {
     world: w,
     refused: w.p.storeCaseDocument({ case: "CASE-2026-0001", edition: 1, text: "", author: V("olive"), at: NOW }),
-    store: (a) => w.p.storeCaseDocument(a),
+    store: (/** @type {{case?: unknown, caseId?: unknown, edition?: unknown, text?: unknown, author?: unknown, at?: unknown}} */ a) => w.p.storeCaseDocument(a),
   };
 }
