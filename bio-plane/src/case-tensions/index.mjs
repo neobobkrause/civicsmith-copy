@@ -56,7 +56,7 @@ import { word, localize } from "../setup-words/index.mjs";
 export { ATTRIBUTION_ACT_CHECKS, rowOf } from "./checks.mjs";
 export { CASE_TENSIONS_SCHEMA, CASE_TENSIONS_TABLES, migrateCaseTensions } from "./schema.mjs";
 
-/** @import { RecordCore, SqlHandle, Row, SqlValue, Refusal as RecordRefusal } from "../record-core/index.mjs" */
+/** @import { RecordCore, SqlHandle, Row, SqlValue, Refusal as RecordRefusal, BundleHead, InlineFile, BlobFile } from "../record-core/index.mjs" */
 /** @import { Membership } from "../membership/index.mjs" */
 /** @import { FactAnswer, StepProjection } from "../promotion/index.mjs" */
 /** @import { BasisVersionsHost } from "../basis-versions/index.mjs" */
@@ -92,7 +92,7 @@ export { CASE_TENSIONS_SCHEMA, CASE_TENSIONS_TABLES, migrateCaseTensions } from 
 /** R4: one member of an edition's roster. @typedef {{bundle_id: string, version_sha: string | null}} RosterRow */
 /** R4: a case's latest ratified edition. @typedef {{case_id: string, edition: number, project_id?: string | null}} LatestRow */
 /** R7: the members of an attestation row the chooser's re-authoring reads (case-grammar R12's row).
- *  @typedef {{by_kind?: unknown, ref?: unknown, sha?: unknown, by?: unknown, level?: unknown}} AttestationFields */
+ *  @typedef {Readonly<{by_kind?: unknown, ref?: unknown, sha?: unknown, by?: unknown, level?: unknown, signature?: unknown}>} AttestationFields */
 /** R5, R7: the lines one re-authored section takes. @typedef {{frontmatter: string[], body: string[]}} SectionLines */
 /** R5, R7: `publication` R21's splice of one section of an unsigned document still at `docSha`.
  *  @typedef {{caseId: string, edition: number, docSha: string, section: "attribution" | "attestations", lines: SectionLines}} SpliceArgs */
@@ -106,13 +106,13 @@ export { CASE_TENSIONS_SCHEMA, CASE_TENSIONS_TABLES, migrateCaseTensions } from 
 /** The registered provider, with the module that registered it. @typedef {PublicationProvider & {module: string}} HeldProvider */
 
 /** What a `CaseTensions` is made with: its storage and layer-2 services, and the modules it reaches lazily unless given.
- *  @typedef {{storage: CaseTensionsStorage, record: RecordCore, membership: Membership, promotion: PromotionServices,
+ *  @typedef {Readonly<{storage: CaseTensionsStorage, record: RecordCore, membership: Membership, promotion: PromotionServices,
  *    host?: CaseTensionsHost | null, basisVersions?: ReachServices | null, contradiction?: ContradictionServices | null,
- *    capture?: CaptureServices | null, now?: (() => string) | null}} CaseTensionsDeps */
+ *    capture?: CaptureServices | null, now?: (() => string) | null}>} CaseTensionsDeps */
 /** What `caseTensionsOf` is handed: each service, else reached on the host.
- *  @typedef {{storage?: CaseTensionsStorage, record?: RecordCore, membership?: Membership, promotion?: PromotionServices,
+ *  @typedef {Readonly<{storage?: CaseTensionsStorage, record?: RecordCore, membership?: Membership, promotion?: PromotionServices,
  *    basisVersions?: ReachServices | null, contradiction?: ContradictionServices | null, capture?: CaptureServices | null,
- *    now?: (() => string) | null}} CaseTensionsFactoryDeps */
+ *    now?: (() => string) | null}>} CaseTensionsFactoryDeps */
 
 /** R2: one flag raised. @typedef {{case_id: string, edition: number, bundle_id: string, pinned_sha: string, revised_sha: string,
  *  project_id: string | null, since: string}} RaisedFlag */
@@ -124,6 +124,8 @@ export { CASE_TENSIONS_SCHEMA, CASE_TENSIONS_TABLES, migrateCaseTensions } from 
 /** R5, R7: one statement of an edition's attribution. `shown` is what the level publishes; at `group`, `promotion`'s fact
  *  `producingGroup` as it answers it. @typedef {{capture?: string, observation?: string, level: Cell | null, shown: unknown,
  *  chosen_at_edition: number | null, why: string | null}} AttributionStatement */
+/** R5, R7: what a refusal of the act carries beside its row. @typedef {Readonly<{allowed?: readonly string[], limit?: number,
+ *  capture?: string, observation?: string | null, caseId?: string | null, edition?: number | null}>} RefusalExtra */
 /** R5, R7: a refusal of the attribution act. @typedef {{ok: false, reason: AttributionCode, code: AttributionCode, check: string,
  *  translation: string, detail: string, allowed?: readonly string[], limit?: number, capture?: string,
  *  observation?: string | null, caseId?: string | null, edition?: number | null}} AttributionRefusal */
@@ -131,13 +133,15 @@ export { CASE_TENSIONS_SCHEMA, CASE_TENSIONS_TABLES, migrateCaseTensions } from 
  *  observation: string | null, caseId: string, edition: number, level: string, shown: unknown, reason: SqlValue,
  *  previous: {level: Cell, edition: number} | null, case_document: SpliceOutcome, attestations?: SpliceOutcome,
  *  stated: string}} AttributeAnswer */
-/** R4: a tension found after publication. @typedef {{case: string, edition: number, member: string, candidate: string,
+/** R4: a tension found after publication. @typedef {Readonly<{case: string, edition: number, member: string, candidate: string,
  *  state: State | null, unseen_other_side?: boolean, side?: Shown | null, a?: Shown | null, b?: Shown | null, kind?: string,
- *  explanation?: string | null, depth: number}} Tension */
-/** R4: a member whose read was not made whole. @typedef {{member: string, undetermined?: boolean, truncated?: boolean, why?: string}} UnreadMember */
+ *  explanation?: string | null, depth: number}>} Tension */
+/** R4: a disclosed candidate the reads no longer answer. @typedef {Readonly<{case: string, edition: number, candidate: string,
+ *  resolved_since: boolean}>} ResolvedSince */
+/** R4: a member whose read was not made whole. @typedef {Readonly<{member: string, undetermined?: boolean, truncated?: boolean, why?: string}>} UnreadMember */
 /** R4: one case edition's tensions since publication.
  *  @typedef {{case: string, edition: number, project: string | null, tensions: Tension[],
- *    resolved_since: {case: string, edition: number, candidate: string, resolved_since: boolean}[], unread?: UnreadMember[]}} CaseTensionsOfCase */
+ *    resolved_since: ResolvedSince[], unread?: UnreadMember[]}} CaseTensionsOfCase */
 /** The module's op arms (K1122's pattern). @typedef {{caseflags: () => CaseFlagsAnswer, attribute: () => AttributeAnswer}} CaseTensionsArms */
 
 /** @param {unknown} v @returns {v is readonly unknown[]} */
@@ -235,6 +239,7 @@ export class CaseTensions {
   /* A held bundle's current `bundle_sha`, from record-core, or null. */
   /** @param {string} bundleId @returns {string | null} */
   #headSha(bundleId) {
+    /** @type {BundleHead | null} */
     let h = null;
     try { h = this.record.head(bundleId); } catch { h = null; }
     return h && typeof h.bundleSha === "string" ? h.bundleSha : null;
@@ -243,6 +248,7 @@ export class CaseTensions {
   /* A live file's inline text as `{content}` (record-core R13), or null when it is not held inline. */
   /** @param {string} bundleId @param {string} path @returns {{content: string} | null} */
   #fileText(bundleId, path) {
+    /** @type {InlineFile | BlobFile | null} */
     let f = null;
     try { f = this.record.readFile(bundleId, path); } catch { f = null; }
     return f && "text" in f && typeof f.text === "string" ? { content: f.text } : null;
@@ -342,6 +348,7 @@ export class CaseTensions {
   #caseTensionsOne(prov, caseId, edition, projectId) {
     const d = prov.caseDocument(caseId, edition);
     const doc = d && d.signed && typeof d.text === "string" ? d : null;
+    /** @type {Set<string>} */
     const disclosed = doc ? disclosedCandidates(doc.text) : new Set();
     /** @type {(SqlValue | undefined)[]} */
     let owners = [];
@@ -351,8 +358,9 @@ export class CaseTensions {
     const members = prov.members(caseId, edition);
     if (!Array.isArray(members)) throw new Error("the provider answered no roster");
     /** @type {Tension[]} */ const tensions = [];
-    /** @type {CaseTensionsOfCase["resolved_since"]} */ const resolvedSince = [];
+    /** @type {ResolvedSince[]} */ const resolvedSince = [];
     /** @type {UnreadMember[]} */ const unread = [];
+    /** @type {Set<string>} */
     const answered = new Set();
     for (const m of members) {
       if (!m.version_sha) { unread.push({ member: m.bundle_id, undetermined: true, why: word("case-tensions.why.version_pinned") }); continue; }
@@ -360,6 +368,7 @@ export class CaseTensions {
       const byCandidate = new Map();
       let undetermined = false, truncated = false;
       for (const viewer of viewers) {
+        /** @type {RecordOnRead | null} */
         let r = null;
         try { r = this.contradiction.unresolvedRecordOn({ finding: m.bundle_id, sha: m.version_sha, viewer }); }
         catch { r = null; }
@@ -529,7 +538,7 @@ export class CaseTensions {
         ORDER BY since, case_id, edition, bundle_id
         LIMIT ?`, ...args, cap + 1);
     const truncated = rows.length > cap;
-    if (truncated) rows.length = cap;
+    if (truncated) rows.splice(cap);
     const flags = rows.map((r) => ({
       case_id: r.case_id, edition: r.edition, bundle_id: r.bundle_id,
       pinned_sha: r.pinned_sha, revised_sha: r.revised_sha,
@@ -614,6 +623,7 @@ export class CaseTensions {
      (case-grammar R1) states with no basis, the Withheld statement, in the document's order, once each. */
   /** @param {unknown} docText @returns {string[]} */
   #capturesReachedBy(docText) {
+    /** @type {readonly Readonly<{capture: FrontValue, basis: FrontValue}>[] | null} */
     let rows = null;
     try { rows = caseDocumentBlocks(String(docText || "")).sources; } catch { rows = null; }
     return [...new Set((Array.isArray(rows) ? rows : [])
@@ -742,9 +752,7 @@ export class CaseTensions {
    *  @returns {AttributeAnswer} */
   attributeObservation({ caseId = null, edition = null, observation = null, capture = null, level = null, reason = null,
                          by = null } = {}) {
-    /** @param {AttributionCode} code @param {string} detail
-     *  @param {{allowed?: readonly string[], limit?: number, capture?: string, observation?: string | null,
-     *    caseId?: string | null, edition?: number | null}} [extra] @returns {AttributionRefusal} */
+    /** @param {AttributionCode} code @param {string} detail @param {RefusalExtra} [extra] @returns {AttributionRefusal} */
     const refusal = (code, detail, extra) => {
       const row = ATTRIBUTION_ACT_CHECKS[code];
       return { ok: false, reason: code, code, check: row.check, translation: row.translation,
@@ -785,6 +793,7 @@ export class CaseTensions {
        below before anything is written). */
     const doc = cid && Number.isInteger(ed) && ed >= 1 ? this.#doc(cid, ed) : null;
     const reg = obs ? this.#one(`SELECT author FROM register WHERE bundle_id=? AND authored=1 LIMIT 1`, obs) : null;
+    /** @type {RefusalExtra} */
     const named = cap ? { capture: cap } : { observation: obs || null };
     /* DEC-49 REGION is-attribute-author */
     if (cap) {
@@ -867,12 +876,15 @@ export class CaseTensions {
   #reauthorCaptureAttestation(caseId, edition, cap, who, level, me) {
     const doc = this.#doc(caseId, edition);
     if (!doc || doc.signed) return { reauthored: false, why: word("case-tensions.why.unsigned_case_document") };
+    /** @type {Readonly<{materials: readonly Readonly<{ref: FrontValue, sha: FrontValue}>[] | null,
+     *    attestations: readonly AttestationFields[] | null}> | null} */
     let m = null;
     try { m = materialsOf(parseFrontmatter(doc.text).data || {}); } catch { m = null; }
     const rows = m && Array.isArray(m.attestations) ? m.attestations : null;
     /** @type {Set<unknown>} */
-    const refs = new Set((m && Array.isArray(m.materials) ? m.materials : [])
-      .filter((x) => x && String(x.sha || "").toLowerCase() === cap).map((x) => x.ref));
+    const refs = new Set();
+    for (const x of (m && Array.isArray(m.materials) ? m.materials : []))
+      if (x && String(x.sha || "").toLowerCase() === cap) refs.add(x.ref);
     /** @param {unknown} v @returns {string} */
     const bare = (v) => String(v ?? "").replace(/^member:/, "");
     /** @param {AttestationFields | null | undefined} r */
@@ -882,6 +894,7 @@ export class CaseTensions {
           || [bare(who), me.handle, me.cover].filter(Boolean).includes(bare(r.by)));
     if (!rows || !rows.some(mine))
       return { reauthored: false, why: word("case-tensions.why.case_document_states") };
+    /** @type {string | null} */
     let signature = null;
     try {
       const accounts = (this.capture.captureAccountsOf(cap).accounts || []).filter((a) => bare(a.by) === bare(who));
