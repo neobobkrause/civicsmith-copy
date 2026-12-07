@@ -35,7 +35,35 @@ import { isPublicHttpsLocator } from "../../bio-plane/src/record-grammar/locator
 import { runPrincipalGate } from "../../bio-plane/src/run-rules/index.mjs";
 import { INQUIRY_PREFIXES } from "./plane-suggest.mjs";
 import { CAPTURE_REQUEST_ADDRESS_MAX as CAPTURE_REQUEST_ADDRESS_MAX_VALUE } from "../../bio-plane/src/capture-requests/index.mjs";
+/** @import { Refusal } from "../../bio-plane/src/run-rules/index.mjs" */
 
+/** The wire codes this branch refuses by, each a member of capture-requests' `CAPTURE_REQUEST_CHECKS`.
+ *  @typedef {"CAPTURE_REQUEST_NO_RUN" | "CAPTURE_REQUEST_NOT_PUBLIC" | "CAPTURE_REQUEST_NOT_AN_INQUIRY"
+ *    | "CAPTURE_REQUEST_ADDRESS_TOO_LONG" | "CAPTURE_REQUEST_ADDRESS_NOT_HELD"} CaptureWireCode */
+/** The run a capture-request mock holds: each member a JavaScript expression over the mock's own state.
+ *  @typedef {Object} CaptureRunExprs
+ *  @property {string} principal the token of the principal that opened the run
+ *  @property {string} status the run's status
+ */
+/** What `captureRequestBranch` is handed.
+ *  @typedef {Object} CaptureBranchOptions
+ *  @property {CaptureRunExprs} [run] required in effect: a mock with no run throws
+ *  @property {readonly string[]} [held] the addresses the record holds; absent is `HELD_ADDRESSES`
+ */
+/** One refusal row as the branch answers with it.
+ *  @typedef {Object} CaptureWireRow
+ *  @property {CaptureWireCode} code
+ *  @property {CaptureWireCode} reason
+ *  @property {string} check
+ *  @property {string} translation
+ */
+
+/** The catalog rows this branch answers with, read out of capture-requests' `CAPTURE_REQUEST_CHECKS`.
+ *  @type {{CAPTURE_REQUEST_NO_RUN: {readonly check: string, readonly where: string, readonly translation: string},
+ *          CAPTURE_REQUEST_NOT_PUBLIC: {readonly check: string, readonly where: string, readonly translation: string},
+ *          CAPTURE_REQUEST_NOT_AN_INQUIRY: {readonly check: string, readonly where: string, readonly translation: string},
+ *          CAPTURE_REQUEST_ADDRESS_TOO_LONG: {readonly check: string, readonly where: string, readonly translation: string},
+ *          CAPTURE_REQUEST_ADDRESS_NOT_HELD: {readonly check: string, readonly where: string, readonly translation: string}}} */
 export const CAPTURE_WIRE_CHECKS = {
   CAPTURE_REQUEST_NO_RUN: CAPTURE_REQUEST_CHECKS.CAPTURE_REQUEST_NO_RUN,
   CAPTURE_REQUEST_NOT_PUBLIC: CAPTURE_REQUEST_CHECKS.CAPTURE_REQUEST_NOT_PUBLIC,
@@ -44,21 +72,30 @@ export const CAPTURE_WIRE_CHECKS = {
   CAPTURE_REQUEST_ADDRESS_NOT_HELD: CAPTURE_REQUEST_CHECKS.CAPTURE_REQUEST_ADDRESS_NOT_HELD,
 };
 /** capture-requests R49: the addresses the mock's record holds (a receipt's address or a held capture's link). The
- *  suites' runs request only these, so a request they file is one the plane would take. */
+ *  suites' runs request only these, so a request they file is one the plane would take.
+ *  @type {readonly string[]} */
 export const HELD_ADDRESSES = Object.freeze(["https://example.org/a", "https://example.org/b", "https://example.org/cal",
   "https://example.org/minutes", "https://example.org/council/minutes"]);
 export { CAPTURE_REQUEST_ADDRESS_MAX } from "../../bio-plane/src/capture-requests/index.mjs";
+/** @param {CaptureWireCode} code @returns {CaptureWireRow} */
 const row = (code) => ({ code, reason: code, check: CAPTURE_WIRE_CHECKS[code].check,
                          translation: CAPTURE_WIRE_CHECKS[code].translation });
+/** @type {Refusal | null} */
 const NOT_PRINCIPAL = runPrincipalGate({ caller: "fl12-caller", principal: "fl12-owner",
                                          act: "requesting a capture under a run" });
 
 /** The branch, as source. Expects the mock's `op`, `body`, `url` and `S` locals; `run.principal` and
- *  `run.status` are expressions over the mock's own state. Accepted requests are kept in `S.requests`. */
+ *  `run.status` are expressions over the mock's own state. Accepted requests are kept in `S.requests`.
+ *  @param {CaptureBranchOptions} [options]
+ *  @returns {string} */
 export const captureRequestBranch = ({ run, held = HELD_ADDRESSES } = {}) => {
   if (!run || !run.principal || !run.status)
     throw new Error("plane-capturerequest.mjs: captureRequestBranch needs { run: { principal, status } }. "
       + "A capture-request mock with no run answers a question the plane refuses.");
+  /* Two different principals, so run-rules' gate answers its refusal (C-22.12); the branch reads it below. */
+  const notPrincipal = NOT_PRINCIPAL;
+  if (!notPrincipal)
+    throw new TypeError("plane-capturerequest.mjs: runPrincipalGate answered no refusal for two different principals.");
   return `
     /* FL-12: DERIVED FROM THE PLANE by test/plane-capturerequest.mjs — it reads \`address\`, as the
        plane does, and refuses by the plane's codes in the plane's order. Its header lists what it
@@ -73,9 +110,9 @@ export const captureRequestBranch = ({ run, held = HELD_ADDRESSES } = {}) => {
         return refused(${JSON.stringify(row("CAPTURE_REQUEST_NO_RUN"))}, { run: null });
       if ((req.headers.get("authorization") || "").replace(/^Bearer /, "") !== (${run.principal}))
         return Response.json({ ok: true, result: { ok: false,
-          reason: ${JSON.stringify(NOT_PRINCIPAL.code)}, code: ${JSON.stringify(NOT_PRINCIPAL.code)},
-          check: ${JSON.stringify(NOT_PRINCIPAL.check)}, translation: ${JSON.stringify(NOT_PRINCIPAL.translation)},
-          detail: ${JSON.stringify(NOT_PRINCIPAL.detail)}, run: runId,
+          reason: ${JSON.stringify(notPrincipal.code)}, code: ${JSON.stringify(notPrincipal.code)},
+          check: ${JSON.stringify(notPrincipal.check)}, translation: ${JSON.stringify(notPrincipal.translation)},
+          detail: ${JSON.stringify(notPrincipal.detail)}, run: runId,
           note: "a capture request names a run its caller holds. Nothing was requested or written" } });
       if ((${run.status}) !== "running")
         return refused(${JSON.stringify(row("CAPTURE_REQUEST_NO_RUN"))}, { run: runId });

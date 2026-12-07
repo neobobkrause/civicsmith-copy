@@ -19,6 +19,16 @@
  * PROVISIONAL, carried to Bob: §4.6's reading of `name` as the handle (C-92.9). */
 import { word } from '../setup-words/index.mjs';
 
+/** R9: one refusal's catalogue row. @typedef {{check: string, where: string, translation: string}} AttributionCheckRow */
+/** R9: the act's rows, by code.
+ *  @typedef {{ATTRIBUTION_NOT_A_MEMBER: AttributionCheckRow, ATTRIBUTION_NO_LEVEL: AttributionCheckRow,
+ *    ATTRIBUTION_LEVEL_UNKNOWN: AttributionCheckRow, ATTRIBUTION_NOT_AN_OBSERVATION: AttributionCheckRow,
+ *    ATTRIBUTION_NOT_THE_AUTHOR: AttributionCheckRow, ATTRIBUTION_AUTHOR_NOT_ACTIVE: AttributionCheckRow,
+ *    ATTRIBUTION_NOT_REACHED: AttributionCheckRow, ATTRIBUTION_EDITION_RATIFIED: AttributionCheckRow,
+ *    ATTRIBUTION_NAME_NO_HANDLE: AttributionCheckRow, ATTRIBUTION_NO_REASON: AttributionCheckRow}} AttributionActChecks */
+/** R9: a refusal code of the act. @typedef {keyof AttributionActChecks} AttributionCode */
+
+/** @type {AttributionActChecks} */
 export const ATTRIBUTION_ACT_CHECKS = {
   ATTRIBUTION_NOT_A_MEMBER: {
     check: 'C-92.1',
@@ -76,10 +86,15 @@ export const ATTRIBUTION_ACT_CHECKS = {
   },
 };
 
+/* The rows by code, so a code that is not one of them has none. */
+const ROWS = new Map(Object.entries(ATTRIBUTION_ACT_CHECKS));
+
 /** A refusal from this module's rows: `reason` and `code` one literal, with its check and translation. The code is a
- *  string literal at every call site (DEC-49); a code with no row here is a defect and throws, loudly. */
+ *  string literal at every call site (DEC-49); a code with no row here is a defect and throws, loudly.
+ *  @param {string} code @returns {{code: string, check: string, translation: string}}
+ *  @throws {Error} when the code has no row */
 export function rowOf(code) {
-  const row = ATTRIBUTION_ACT_CHECKS[code];
+  const row = ROWS.get(code);
   if (!row || typeof row.translation !== "string" || !row.translation)
     throw new Error(`case-tensions: ${code} has no row with a canned translation (DEC-49)`);
   return { code, check: row.check, translation: row.translation };
