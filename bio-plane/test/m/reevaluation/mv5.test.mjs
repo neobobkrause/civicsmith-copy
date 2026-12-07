@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
 import { world, realUpstreams, V } from "./fixture.mjs";
 import { EVENT_CHANGED } from "../../../src/reevaluation/index.mjs";
+/** @import { BasisEvent } from "../../../src/reevaluation/index.mjs" */
 
 const EVENTS = 240, CITED_EVERY = 4, DEPENDENTS = 3, CPU_BOUND_MS = 30000;
 
@@ -16,6 +17,7 @@ test("R34 R18 M-V5: a synthetic re-import moving every followed event once write
   const w = world({ upstreams: realUpstreams });
   w.member("alice");
   const ev = w.up.events;
+  /** @type {string[]} */
   const ids = [];
   for (let i = 0; i < EVENTS; i++) {
     const day = String(1 + (i % 28)).padStart(2, "0"), month = String(1 + Math.floor(i / 28) % 12).padStart(2, "0");
@@ -43,6 +45,7 @@ test("R34 R18 M-V5: a synthetic re-import moving every followed event once write
     if (out.kept) { heard.kept++; heard.dependents += out.dependents; }
     return out;
   };
+  /** @type {BasisEvent[]} */
   const told = [];
   w.r.onBasisChanged("count", (x) => { if (x.kind === EVENT_CHANGED) told.push(x); });
   w.clock.now = "2026-10-01T00:00:00Z";
@@ -62,6 +65,7 @@ test("R34 R18 M-V5: a synthetic re-import moving every followed event once write
   const read0 = performance.now();
   const all = w.r.reevaluations({ viewer: "class:admin" });
   const readMs = performance.now() - read0;
+  assert.ok(all.ok, "the read answered");
   assert.equal(all.count, deps);
   t.diagnostic(`M-V5: ${EVENTS} events re-imported, ${cited} cited (${DEPENDENTS} dependents each): tellings ${heard.calls}, `
     + `rows ${rows} (${(rows / EVENTS).toFixed(2)} per event), dependents named ${heard.dependents} `
