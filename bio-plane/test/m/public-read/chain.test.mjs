@@ -17,8 +17,11 @@ const nap = () => new Promise((r) => setTimeout(r, 2));
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 bindPublishedPlane({
   json, STORE_SILENT_REASON: "STORE_DID_NOT_ANSWER", STORE_SILENT_DETAIL: "silent", PUBLISHED_STORE: "bio",
-  doAnswer: async (res) => { /** @type {unknown} */ let out = null; try { out = await (await res).json(); } catch { out = null; }
-                             return okOf(out) === true ? { answered: true, result: resultOf(out) } : { answered: false }; },
+  doAnswer: async (res) => {
+    /** @type {unknown} */
+    let out = null;
+    try { out = await (await res).json(); } catch { out = null; }
+    return okOf(out) === true ? { answered: true, result: resultOf(out) } : { answered: false }; },
   storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502),
   requiredArgument: (op, argument, shape, error) => ({ ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error }),
 });
