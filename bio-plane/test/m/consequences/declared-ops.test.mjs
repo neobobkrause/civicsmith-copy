@@ -5,27 +5,44 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, consequencesOps } from "../../../src/consequences/index.mjs";
-import { world, V } from "./fixture.mjs";
-const sameCode = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
+import { world, V, inHand, landed } from "./fixture.mjs";
+/** @import { Consequences } from "../../../src/consequences/index.mjs" */
+/** @import { World } from "./fixture.mjs" */
+/** @typedef {{ readonly [member: string]: unknown }} Answer an op's answer, read member by member */
+/** @typedef {{ [field: string]: unknown }} Fields the fields one call sends */
+/** What a call runs over: a world, with its determination (`D`), the figure it cites (`cid`) and the part recorded (`part`).
+ *  @typedef {World & { D: string, cid: string, part: string }} Env */
+/** The ops this file holds true. @typedef {"consequencerecord" | "consequencerevise" | "addressedrecord" | "successrecord"} OpName */
+/** A refusal's code a field is named by, or the code with the members the answer must also carry (`whyHas`: words its
+ *  why holds). @typedef {string | { code: string, readonly [member: string]: string }} CodeEntry */
+/** @param {unknown} v @returns {v is Answer} */
+const isAnswer = (v) => !!v && typeof v === "object";
+/** @param {unknown} x @param {unknown} y @returns {unknown} */
+const sameCode = (x, y) => x && y && isAnswer(x) && isAnswer(y) && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
 const S = "STD-2026-0001-law", DOC = "INFO-2026-0001-budget", INQ = "INQ-2026-0001-cause";
 /* a determination of a noncompliant standard, one recorded part of it, and a figure to cite; their ids stand for the sample ones */
+/** @returns {Promise<Env>} */
 const mkEnv = async () => {
   const w = world();
-  w.D = w.determination("CONF-2026-0001-act", w.P, { [S]: "noncompliant" });
-  w.cid = w.figure(DOC, "Restored 100");
+  const D = w.determination("CONF-2026-0001-act", w.P, { [S]: "noncompliant" });
+  const cid = w.figure(DOC, "Restored 100");
   w.inquiryAt(INQ, "open", { target: DOC });
   w.inquiryAt(INQ, "concluded", { target: DOC, prior: "open" });
-  w.part = w.c.consequenceRecord({ determination: w.D, standard: S, affected: { kind: "fund", description: "f" }, period: { from: "2026-01-01", to: "2026-12-31" },
-    measure: { unit: "money", value: 10 }, basis: { rationale: "r" }, causation: INQ, author: V("alice") }).id;
-  return w;
+  const part = landed(inHand(w.c.consequenceRecord({ determination: D, standard: S, affected: { kind: "fund", description: "f" }, period: { from: "2026-01-01", to: "2026-12-31" },
+    measure: { unit: "money", value: 10 }, basis: { rationale: "r" }, causation: INQ, author: V("alice") }))).id;
+  return Object.assign(w, { D, cid, part });
 };
+/** @param {Fields} f @param {Env} env @returns {Fields} */
 const real = (f, env) => ({ ...f, ...("id" in f ? { id: env.part } : {}), ...("determination" in f ? { determination: env.D } : {}),
   ...("project" in f ? { project: env.P } : {}), ...("evidence" in f ? { evidence: [env.cid] } : {}) });
 
 /* a refusal names a field by its code (the table; an entry {code, end} also needs the answer to carry that end, and {code, whyHas} its why to hold those words; a refusal may be answered as refused) or, as the default does, by the field as a whole word of its code or detail */
+/** @param {unknown} v @returns {string} */
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
+/** @param {{ [field: string]: CodeEntry[] }} codes @param {boolean} [strict] @returns {(answer: unknown, field: string) => boolean} */
 const named = (codes, strict = false) => (answer, field) => {
-  if (!answer || typeof answer !== "object") return false;
+  if (!isAnswer(answer)) return false;
+  /** @param {CodeEntry} c @returns {boolean} */
   const hit = (c) => (typeof c === "string" ? answer.code === c || answer.reason === c || answer.error === c || answer.refused === c
     : (answer.code === c.code || answer.reason === c.code || answer.refused === c.code)
       && Object.entries(c).every(([k, v]) => k === "code" || (k === "whyHas" ? String(answer.why ?? answer.detail ?? "").includes(v) : answer[k] === v)));
@@ -33,6 +50,9 @@ const named = (codes, strict = false) => (answer, field) => {
   return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([answer.code, answer.detail].map(words).join(" "));
 };
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
+/** @param {OpName} op @param {{ [stamp: string]: string }} [stamps] @param {(() => Promise<Env>) | null} [setup]
+ *  @param {((url: URL, fields: Fields, env: Env, op: OpName) => unknown) | null} [invoke]
+ *  @param {((given: Fields, env: Env) => Fields) | null} [adapt] @returns {(given: Fields) => Promise<unknown>} */
 const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (given) => {
   const env = setup ? await setup() : await (mkEnv());
   const fields = adapt ? adapt(given, env) : given;
