@@ -15,6 +15,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, block, version, merge, inqMd, projMd, V } from "./fixture.mjs";
 import { basisVersionsOps } from "../../../src/basis-versions/index.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { VersionActArgs, BasisVersionsAnswer, BasisVersionsRefusal } from "../../../src/basis-versions/index.mjs" */
 
 const DOC = "INFO-2026-0001-a", DOC2 = "INFO-2026-0002-b", DOC3 = "INFO-2026-0003-c";
 const Q = "INQ-2026-0001-q", FOC = "FOCUS-2026-0002-legacy";
@@ -35,35 +37,43 @@ function setup() {
   const C = w.project("Unrelated", "alice", []), SEV = w.project("Withdrawn", "alice", [], { severed: [Q] });
   return { w, A, B, C, SEV };
 }
+/** @param {World} w @param {string} project @param {string} version @param {string} [target] @param {VersionActArgs} [o] */
 const current = (w, project, version, target = Q, o = {}) =>
   w.bv.versionCurrent({ target, version, project, author: ALICE, viewer: V("alice"), identity: ALICE, ...o });
+/** @param {World} w @param {string} [project] */
 const read = (w, project) => w.bv.basisVersions({ id: Q, viewer: V("alice"), ...(project ? { project } : {}) });
+/** The read's answer: one that is a refusal fails here, as each check of the members it answers would.
+ *  @param {BasisVersionsAnswer | BasisVersionsRefusal} a @returns {BasisVersionsAnswer} */
+const answered = (a) => { if (!a.ok) assert.fail(JSON.stringify(a).slice(0, 300)); return a; };
 
 test("R9, R11: the version set is project-independent — op=basisversions answers the same non-empty versions, states, compositions, total and paging whichever project is named or none, and naming a project adds only the project's own fields", () => {
   const { w, A, B, C, SEV } = setup();
   assert.equal(current(w, A, "opening account").ok, true);
   assert.equal(current(w, B, "the audit alone").ok, true);
-  const anon = read(w);
+  const anon = answered(read(w));
   assert.deepEqual(anon.versions.map((v) => [v.name, v.state, v.hidden]),
     [["opening account", "accepted", false], ["the audit alone", "accepted", false], ["composed by hand", "suggested", false],
      ["read elsewhere", "suggested", true]], "the non-empty guard: four readings, the hidden one returned flagged");
+  /** @param {BasisVersionsAnswer} a */
   const common = ({ current: _c, conclusion: _k, conclusion_stance: _s, conclusion_history: _h, ...rest }) => rest;
   for (const p of [A, B, C, SEV, "PROJ-2026-0404-none"]) {
-    const named = read(w, p);
+    const named = answered(read(w, p));
     assert.deepEqual(common(named), anon, `the same versions and envelope with project ${p}`);
     assert.deepEqual(Object.keys(named).filter((k) => !(k in anon)).sort(),
       ["conclusion", "conclusion_history", "conclusion_stance", "current"], `only the project's fields are added for ${p}`);
   }
-  assert.deepEqual([read(w, A).current.version, read(w, B).current.version], ["opening account", "the audit alone"],
+  assert.deepEqual([answered(read(w, A)).current?.version, answered(read(w, B)).current?.version], ["opening account", "the audit alone"],
     "two projects on two readings, one version set");
   /* through the op, the project a query parameter */
+  /** @param {string} [p] */
   const op = (p) => basisVersionsOps(w.bv, new URL(`https://x/?id=${Q}&viewer=${encodeURIComponent(V("alice"))}&limit=50`
     + (p ? `&project=${p}` : "")), {}).basisversions();
-  assert.deepEqual(common(op(A)).versions, common(op(B)).versions);
+  assert.deepEqual(common(answered(op(A))).versions, common(answered(op(B))).versions);
   assert.deepEqual(op(A).versions, op().versions);
-  assert.equal(op(A).versions.length, 4);
+  assert.equal(answered(op(A)).versions.length, 4);
   /* the same page whichever project is named */
-  const page = (p) => w.bv.basisVersions({ id: Q, viewer: V("alice"), limit: 2, offset: 1, project: p });
+  /** @param {string} p */
+  const page = (p) => answered(w.bv.basisVersions({ id: Q, viewer: V("alice"), limit: 2, offset: 1, project: p }));
   assert.deepEqual([page(A).versions.map((v) => v.name), page(A).truncated], [["the audit alone", "composed by hand"], true]);
   assert.deepEqual(page(A).versions, page(B).versions);
 });
@@ -80,6 +90,7 @@ test("R11: a named project that stands on nothing answers `current: null`, prese
   assert.deepEqual(read(w, A).current, { project: A, version: "opening account", at: NOW, by: ALICE });
   /* a revision of the project's document without the row: the stance goes with its bytes (no second place states it) */
   const text = w.text(A);
+  assert.ok(text !== null, "the project is held");
   const stripped = text.replace(/current_versions:\n(?: {2}- .*\n| {4}.*\n)+/, "");
   assert.notEqual(stripped, text, "the row was found in the project's bytes");
   const rv = w.revise(A, stripped, { type: "project" });
@@ -91,25 +102,27 @@ test("R11: a named project that stands on nothing answers `current: null`, prese
 test("R13, R15, R31: the receipt names the act, project and version; one project's act moves no other project's stance and no version's state; re-pointing replaces the project's one row for the question", () => {
   const { w, A, B } = setup();
   const qSha = w.sha(Q), bSha = w.sha(B);
-  const statesBefore = read(w).versions.map((v) => [v.name, v.state, v.hidden, v.composition]);
+  const statesBefore = answered(read(w)).versions.map((v) => [v.name, v.state, v.hidden, v.composition]);
   const act = current(w, A, "opening account", Q, { reason: "the team agreed" });
   assert.deepEqual([act.ok, act.act, act.project, act.version, act.target, act.moves_state, act.from, act.to],
     [true, "current", A, "opening account", Q, false, "accepted", "accepted"]);
   assert.equal(read(w, B).current, null, "B's stance did not move when A's did");
   assert.equal(w.sha(B), bSha, "B's bytes did not move");
   assert.equal(w.sha(Q), qSha, "the question's bytes did not move");
-  assert.deepEqual(read(w).versions.map((v) => [v.name, v.state, v.hidden, v.composition]), statesBefore,
+  assert.deepEqual(answered(read(w)).versions.map((v) => [v.name, v.state, v.hidden, v.composition]), statesBefore,
     "a stance is not a state: no version moved");
   /* B diverges, then converges: each act re-points B's one row */
   assert.equal(current(w, B, "the audit alone").ok, true, "a different reading of the same question refuses nothing");
-  assert.deepEqual([read(w, A).current.version, read(w, B).current.version], ["opening account", "the audit alone"]);
+  assert.deepEqual([answered(read(w, A)).current?.version, answered(read(w, B)).current?.version], ["opening account", "the audit alone"]);
   assert.equal(current(w, B, "opening account").ok, true);
-  assert.deepEqual([read(w, A).current.version, read(w, B).current.version], ["opening account", "opening account"]);
-  const rows = w.text(B).split("\n").filter((l) => l.startsWith("  - inquiry: "));
+  assert.deepEqual([answered(read(w, A)).current?.version, answered(read(w, B)).current?.version], ["opening account", "opening account"]);
+  const bText = w.text(B);
+  assert.ok(bText !== null, "the project is held");
+  const rows = bText.split("\n").filter((l) => l.startsWith("  - inquiry: "));
   assert.deepEqual(rows, [`  - inquiry: "${Q}"`], "one row for the question, replaced, never appended");
-  assert.equal((w.text(B).match(/\| Stands on \|/g) || []).length, 2, "each act its own Session Log entry");
+  assert.equal((bText.match(/\| Stands on \|/g) || []).length, 2, "each act its own Session Log entry");
   assert.equal(w.sha(Q), qSha, "still the question's bytes unmoved");
-  assert.deepEqual(read(w).versions.map((v) => [v.name, v.state]), statesBefore.map(([n, s]) => [n, s]));
+  assert.deepEqual(answered(read(w)).versions.map((v) => [v.name, v.state]), statesBefore.map(([n, s]) => [n, s]));
 });
 
 test("R13, R15: a legacy focus-typed question is an inquiry to the acts — its reading is accepted and made current like any other — and a project standing on two questions holds one row for each, read separately", () => {
@@ -119,7 +132,7 @@ test("R13, R15: a legacy focus-typed question is an inquiry to the acts — its 
   const f = w.promotion.promote({ bundleId: FOC, base: null, snapKey: "focus-1", author: ALICE,
     files: [{ path: "bundle.md", text }], meta: { object_type: "focus" } });
   assert.equal(f.ok, true, JSON.stringify(f).slice(0, 300));
-  assert.deepEqual(w.bv.basisVersions({ id: FOC, viewer: V("alice") }).versions.map((v) => v.name), ["legacy reading"]);
+  assert.deepEqual(answered(w.bv.basisVersions({ id: FOC, viewer: V("alice") })).versions.map((v) => v.name), ["legacy reading"]);
   const acc = w.bv.versionAccept({ target: FOC, version: "legacy reading", author: ALICE, viewer: V("alice"), reason: "the evidence holds" });
   assert.deepEqual([acc.ok, acc.to], [true, "accepted"]);
   /* A draws on both questions */
@@ -128,9 +141,11 @@ test("R13, R15: a legacy focus-typed question is an inquiry to the acts — its 
   assert.equal(current(w, A, "opening account").ok, true);
   const leg = current(w, A, "legacy reading", FOC);
   assert.deepEqual([leg.ok, leg.target, leg.project, leg.version], [true, FOC, A, "legacy reading"]);
-  assert.deepEqual([w.bv.currentOf(A, Q, V("alice")).version, w.bv.currentOf(A, FOC, V("alice")).version],
+  assert.deepEqual([w.bv.currentOf(A, Q, V("alice"))?.version, w.bv.currentOf(A, FOC, V("alice"))?.version],
     ["opening account", "legacy reading"]);
-  assert.deepEqual(w.text(A).split("\n").filter((l) => l.startsWith("  - inquiry: ")), [`  - inquiry: "${Q}"`, `  - inquiry: "${FOC}"`]);
+  const aText = w.text(A);
+  assert.ok(aText !== null, "the project is held");
+  assert.deepEqual(aText.split("\n").filter((l) => l.startsWith("  - inquiry: ")), [`  - inquiry: "${Q}"`, `  - inquiry: "${FOC}"`]);
   assert.deepEqual(w.bv.basisVersions({ id: FOC, viewer: V("alice"), project: A }).current,
     { project: A, version: "legacy reading", at: NOW, by: ALICE });
   /* negative control: B does not draw on the legacy question */
