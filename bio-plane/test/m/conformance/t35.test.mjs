@@ -3,15 +3,14 @@
    at its interface, over the real standards (its `bindsAt`), entities and events, and calculations' read as stated. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scene, V, MACHINE } from "./fixture.mjs";
+import { scene, V, MACHINE, unstated } from "./fixture.mjs";
 import { CONFORMANCE_CHECKS, NONCONFORMING_WORDS, BELOW_BENCHMARK, BINDS_NOT_READ, MEASURE_SAYS, ACTOR_KINDS }
   from "../../../src/conformance/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 
-/** What these tests read of an act's answer: whether it landed and, refused, its code and its row; or the Promise the
- *  act's stated answer allows (R29), which these calls never answer.
- *  @typedef {{ ok: boolean, reason?: unknown, check?: unknown } | PromiseLike<unknown>} Answered */
-/** The answer is the refusal `code`, with its row where the module has one. @param {Answered} r @param {string} code */
+/** The answer is the refusal `code`, with its row where the module has one. `r`, the act's answer, is left unstated (the
+ *  conversion's ARCH rule): its stated kind allows a Promise (R29) that these tests read without narrowing.
+ *  @param r @param {string} code */
 const refused = (r, code) => {
   assert.equal(r.ok, false, `expected ${code}, got ${JSON.stringify(r).slice(0, 300)}`);
   assert.equal(r.reason, code);
@@ -97,9 +96,11 @@ test("R27: noncompliant against a standard that does not bind the body is STANDA
 
 test("R27: a row or question of a benchmark that calls the act violated, a violation or nonconforming (whole words, any case) is BENCHMARK_CALLED_NONCONFORMING (C-113.33), for a determination and a comparison; the same words against a standard that binds are accepted", () => {
   const { w, std, proj, bench, input, row } = benchScene();
-  /** A determination against the benchmark, with `over`'s parts. @param {{ rows?: unknown[], questions?: { question: string }[], standards?: unknown[] }} over */
+  /* `over` is left unstated in `det` and `cmp` (the conversion's ARCH rule): the loop below hands each a part read from a
+     list of unlike parts, which only a run-time change to the test would narrow. */
+  /** A determination against the benchmark, with `over`'s parts. @param over */
   const det = (over) => input({ standards: [{ standard: bench, outcome: "compliant" }], rows: [row()], ...over });
-  /** A machine's comparison against the benchmark, with `over`'s parts. @param {{ rows?: unknown, questions?: { question: string }[], standards?: unknown[] }} over */
+  /** A machine's comparison against the benchmark, with `over`'s parts. @param over */
   const cmp = (over) => ({ project: proj, act: input().act, standards: [bench], rows: [row()], proposer: MACHINE, viewer: MACHINE, ...over });
   assert.deepEqual(NONCONFORMING_WORDS, ["violated", "violates", "violation", "nonconforming", "non-conforming", "nonconformity", "nonconformance"]);
   for (const word of NONCONFORMING_WORDS)
@@ -160,7 +161,7 @@ test("R28: a comparison may compare the act of an office or an organisation of a
                             proposer: V("pat"), viewer: V("pat") });
   for (const [kind, sector] of [["office", null], ["institution", "company"], ["institution", "nonprofit"], ["body", "government"],
                                 ["movement", "association"]]) {
-    const id = w.entity(kind, `An ${kind} ${sector ?? ""}`.trim(), sector ?? undefined);
+    const id = w.entity(unstated(kind), `An ${kind} ${sector ?? ""}`.trim(), sector ?? undefined);
     const p = w.c.comparisonPropose(cmp({ entity_id: id }));
     assert.equal(p.ok, true, `${kind}: ${JSON.stringify(p).slice(0, 300)}`);
     assert.deepEqual([p.proposal.act.actor.entity_id, p.proposal.act.actor.entity_kind], [id, kind]);

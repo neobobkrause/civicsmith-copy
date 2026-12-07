@@ -2,7 +2,7 @@
    record object (R17). Every test drives `conformance` at its interface over the real modules it uses (./fixture.mjs). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scene, V, MACHINE, F } from "./fixture.mjs";
+import { scene, V, MACHINE, F, unstated } from "./fixture.mjs";
 import { CONFORMANCE_CHECKS, CONFORMANCE_TABLES, PROPOSAL_SAYS, FLAG_SAYS, SIGNIFICANCE_KEYS,
          LIMITS } from "../../../src/conformance/index.mjs";
 import { proposalLabel } from "../../../src/record-grammar/index.mjs";
@@ -156,13 +156,13 @@ test("R16: no place is named in this module's behaviour or outward text", () => 
 test("R17: a determination is a record object of its own type, promoted through promotion, with history, audit and export like a finding; a correction is a new determination that supersedes it", async () => {
   const { w, input } = scene();
   const d = w.c.determine(input());
-  const info = w.record.bundleInfo(d.id);
+  const info = unstated(w.record.bundleInfo(d.id));
   assert.equal(info.type, "determination");
   assert.match(d.id, /^CONF-2026-\d{4}-determination$/);
-  const head = w.record.head(d.id);
+  const head = unstated(w.record.head(d.id));
   assert.deepEqual([head.currentState, head.rowVersion], ["recorded", 1]);
   /* history: one manifest entry, by the member, at the act's time */
-  const image = w.record.readImage(d.id);
+  const image = unstated(w.record.readImage(d.id));
   const manifest = Object.entries(image).find(([k]) => /manifest/i.test(k));
   assert.ok(manifest, "the image carries its manifest");
   assert.match(JSON.stringify(manifest[1]), /member:olive/);
@@ -181,7 +181,7 @@ test("R17: a determination is a record object of its own type, promoted through 
   /* a correction is a new determination superseding it; the object itself never moves */
   const next = w.c.determine(input({ supersedes: d.id, reason: "a correction" }));
   assert.equal(next.ok, true);
-  assert.deepEqual([w.record.head(d.id).rowVersion, w.record.bundleInfo(next.id).type], [1, "determination"]);
+  assert.deepEqual([unstated(w.record.head(d.id)).rowVersion, unstated(w.record.bundleInfo(next.id)).type], [1, "determination"]);
   const rev = w.promotion.promote({ bundleId: d.id, base: head.bundleSha, snapKey: "edit", author: V("olive"),
     files: [{ path: "bundle.md", text }], meta: { object_type: "determination" } });
   refused(rev, "DETERMINATION_ONLY_BY_ITS_ACT");

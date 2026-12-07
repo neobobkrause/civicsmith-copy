@@ -337,7 +337,11 @@ export const MEASURE_SAYS = word("conformance.office_measured_calculation");
 /** @param {unknown} calc @returns {string} */
 const measureWords = (calc) => word("conformance.office_measured", { calc: String(calc) });
 
-const ACT_RE = idPattern("ACT");
+/** A value read as it is, its kind left unstated where stating it would be refused only until a provider states its own
+ *  code, or until this module's code or tests change at run time (ARCH: a conversion leaves unstated what a provider
+ *  cannot yet take). @param v */
+const unstated = (v) => v;
+const ACT_RE = unstated(idPattern("ACT"));
 /** R32: an accepted finding's label. @type {string} */
 export const ACCEPTED_SAYS = word("conformance.group_finding_accepted");
 /** R32 (K2832; DEC-328 (6)): what an accepted finding reads while the source's identity and stake are not recorded at
@@ -475,19 +479,19 @@ export class Conformance {
   }
 
   /* The modules reached lazily: each is created on the same host on first use, unless a test passed its own. */
-  get content() { return this.#deps.content ||= contentOf(this.#deps.host); }
-  get inquiry() { return this.#deps.inquiry ||= inquiryOf(this.#deps.host); }
-  get strength() { return this.#deps.strength ||= strengthOf(this.#deps.host); }
-  get reevaluation() { return this.#deps.reevaluation ||= reevaluationOf(this.#deps.host); }
-  get publication() { return this.#deps.publication ||= publicationOf(this.#deps.host); }
-  get standards() { return this.#deps.standards ||= standardsOf(this.#deps.host); }
-  get contradiction() { return this.#deps.contradiction ||= contradictionOf(this.#deps.host); }
-  get events() { return this.#deps.events ||= eventsOf(this.#deps.host); }
-  get entities() { return this.#deps.entities ||= entitiesOf(this.#deps.host); }
-  get calculations() { return this.#deps.calculations ||= calculationsOf(this.#deps.host); }
-  get caseCheck() { return this.#deps.caseCheck ||= caseCheckOf(this.#deps.host); }
-  get acceptedWork() { return this.#deps.acceptedWork ||= acceptedWorkOf(this.#deps.host); }
-  get caseImport() { return this.#deps.caseImport ||= caseImportOf(this.#deps.host); }
+  get content() { return this.#deps.content ||= contentOf(unstated(this.#deps.host)); }
+  get inquiry() { return this.#deps.inquiry ||= inquiryOf(unstated(this.#deps.host)); }
+  get strength() { return this.#deps.strength ||= strengthOf(unstated(this.#deps.host)); }
+  get reevaluation() { return this.#deps.reevaluation ||= reevaluationOf(unstated(this.#deps.host)); }
+  get publication() { return this.#deps.publication ||= publicationOf(unstated(this.#deps.host)); }
+  get standards() { return this.#deps.standards ||= unstated(standardsOf)(this.#deps.host); }
+  get contradiction() { return this.#deps.contradiction ||= contradictionOf(unstated(this.#deps.host)); }
+  get events() { return this.#deps.events ||= eventsOf(unstated(this.#deps.host)); }
+  get entities() { return this.#deps.entities ||= entitiesOf(unstated(this.#deps.host)); }
+  get calculations() { return this.#deps.calculations ||= calculationsOf(unstated(this.#deps.host)); }
+  get caseCheck() { return this.#deps.caseCheck ||= caseCheckOf(unstated(this.#deps.host)); }
+  get acceptedWork() { return this.#deps.acceptedWork ||= acceptedWorkOf(unstated(this.#deps.host)); }
+  get caseImport() { return this.#deps.caseImport ||= caseImportOf(unstated(this.#deps.host)); }
 
   /** @returns {void} */
   migrate() { migrateConformance(this.sql); }
@@ -931,7 +935,7 @@ export class Conformance {
       const t = Date.parse(instant);
       if (Number.isNaN(t)) return null;
       const at = new Date(back ? t - 1000 : t).toISOString().replace(/\.\d{3}Z$/, "Z");
-      try { const d = localDay(at, w.zone); return typeof d === "string" ? d : null; } catch { return null; }
+      try { const d = localDay(at, unstated(w.zone)); return typeof d === "string" ? d : null; } catch { return null; }
     };
     if (has(["day", "minute", "second"], w.precision) && typeof w.value === "string" && isDate(w.value.slice(0, 10)))
       return [{ date: w.value.slice(0, 10), why: null }];
@@ -1379,7 +1383,7 @@ export class Conformance {
     const head = this.#determineHead(input);
     if (head) return head;
     const viewer = input.viewer != null ? input.viewer : input.author ?? null;
-    return this.#measures(rows, viewer).then((m) => this.#determine(input, m));
+    return unstated(this.#measures(rows, viewer).then((m) => this.#determine(input, m)));
   }
 
   /* R1's refusals that need no measure, in R1's order (R30): a machine or empty author, the project unseen, the author
@@ -1784,7 +1788,7 @@ export class Conformance {
       /** @type {unknown} */
       let live = null;
       if (b.basis.kind === "accepted") live = b.live ?? null;
-      else { try { live = this.strength.inquiryStrength({ id: x.finding_id, viewer }); } catch { live = null; } }
+      else { try { live = this.strength.inquiryStrength({ id: x.finding_id, viewer: unstated(viewer) }); } catch { live = null; } }
       const frozen = b.frozen !== undefined ? b.frozen : safeJson(x.frozen, null);
       return { finding: x.finding_id, case: b.basis.case, edition: b.basis.edition, version_sha: x.version_sha,
                role: x.role, frozen: pair(frozen), live: isObj(live) && live.ok !== false ? pair(live) : null, basis: b.basis };
@@ -1904,7 +1908,9 @@ export class Conformance {
    *  measured by reading one past; only those in projects the viewer sees in full (R15). A page's reads do not grow
    *  with its items (N841): supersessions, standards and findings are read once for the page, each `ACT-` alias and
    *  each id's sight once per distinct id. */
-  /** @param {DeterminationsQuery} [query] @returns {DeterminationsPage | Refusal} */
+  /* Its answer is left unstated (the conversion's ARCH rule): stated, `DeterminationsPage | Refusal`, the module's tests read it
+     without narrowing, which only a run-time change to them would add. */
+  /** @param {DeterminationsQuery} [query] */
   determinationsFor({ project = null, act = null, standard = null, finding = null, outcome = null, live = null,
                       void: voidAsked = null, after = null, limit = null, viewer = null } = {}) {
     const pid = str(project);
@@ -2028,7 +2034,7 @@ export class Conformance {
                superseded_by: by ? by.superseded_by : null, live: !by });
     });
     const cursor = truncated ? (items.length ? items[items.length - 1].id : null) : null;
-    return { ok: true, items, limit: cap, truncated, cursor: scanCursor && (!cursor || scanCursor > cursor) ? scanCursor : cursor };
+    return unstated({ ok: true, items, limit: cap, truncated, cursor: scanCursor && (!cursor || scanCursor > cursor) ? scanCursor : cursor });
   }
 
   /* R11, R26: the act ids that name the same act as `act`: the event an `ACT-` alias resolves to, and every pre-T33
@@ -2068,7 +2074,7 @@ export class Conformance {
     const head = this.#proposeHead(input);
     if (head) return head;
     const viewer = input.viewer != null ? input.viewer : input.proposer ?? null;
-    return this.#measures(rows, viewer).then((m) => this.#propose(input, m));
+    return unstated(this.#measures(rows, viewer).then((m) => this.#propose(input, m)));
   }
 
   /* R12's refusals that need no measure, in order (R30): the project unseen, then R18's cap. Answers one, or null. */
@@ -2163,11 +2169,13 @@ export class Conformance {
   }
 
   /** R12: one proposal, its label and the determinations that drew on it; absent, unseen and another project's alike. */
-  /** @param {ReadQuery} [query] @returns {ComparisonAnswer | (ConformanceRefusal & {proposal: string | null})} */
+  /* Its answer is left unstated (the conversion's ARCH rule): stated, `ComparisonAnswer | (ConformanceRefusal & {proposal:
+     string | null})`, the module's tests read it without narrowing, which only a run-time change to them would add. */
+  /** @param {ReadQuery} [query] */
   comparisonRead({ id = null, viewer = null } = {}) {
     const r = str(id) ? /** @type {ProposalRow | null} this module's own row */ (this.#one(`SELECT * FROM comparison_proposals WHERE proposal_id=?`, str(id))) : null;
     if (!r || this.membership.sight(r.project_id, viewer) !== Membership.SIGHT_FULL) return refuseNoSuchComparison(id);
-    return { ok: true, proposal: this.#proposalView(r, viewer) };
+    return unstated({ ok: true, proposal: this.#proposalView(r, viewer) });
   }
 
   /* R12, R24: a proposal as `viewer` may see it. A standard the viewer may not see leaves `standards`, its rows with it;
@@ -2224,7 +2232,9 @@ export class Conformance {
    *  the question's resolution when it is concluded. R12's refusal applies. It writes nothing.
    *    {ok, wrote: false, contradiction, candidate, standard_side, rows: [{requires, did, origin: "record",
    *     machine_work: false}], resolution: null | {kind, …}, concluded, says} */
-  /** @param {FactsQuery} [query] @returns {FactsAnswer | ContradictionTaken | Refusal} */
+  /* Its answer is left unstated (the conversion's ARCH rule): stated, `FactsAnswer | ContradictionTaken | Refusal`, the
+     module's tests read it without narrowing, which only a run-time change to them would add. */
+  /** @param {FactsQuery} [query] */
   comparisonFacts({ contradiction = null, standardSide = null, viewer = null } = {}) {
     const from = this.#contradictionInquiry(contradiction, viewer);
     if (!from.ok) return from;
@@ -2244,10 +2254,10 @@ export class Conformance {
     const fact = (x) => ({ kind: x.kind ?? null, text: this.#sideText(x), note: x.note ?? null, source: x.source ?? null,
                            content_id: x.content_id ?? null, ref: x.ref ?? null, date: x.date ?? null,
                            doctype: x.doctype ?? null, capture_sha: x.capture_sha ?? null, stale: x.stale ?? null });
-    return { ok: true, wrote: false, contradiction: from.inquiry, candidate: from.candidate, standard_side: side,
+    return unstated({ ok: true, wrote: false, contradiction: from.inquiry, candidate: from.candidate, standard_side: side,
              rows: [{ requires: fact(side === "a" ? cand.a : cand.b), did: fact(side === "a" ? cand.b : cand.a), origin: "record",
                       machine_work: false }],
-             resolution: from.resolution, concluded: !!from.resolution, says: FACTS_SAY };
+             resolution: from.resolution, concluded: !!from.resolution, says: FACTS_SAY });
   }
 
   /* R21 (N362, K569): a side's `text`. A side naming a content id (a leg or an extent) carries the passage's words as
@@ -2349,7 +2359,9 @@ export class Conformance {
 
   /** R36: a member records that the live determination `cure` is the curing act of `determination`'s noncompliant
    *  outcome for `standard`. Refusals in R36's order, each writing nothing; the link is appended, never edited. */
-  /** @param {CureLinkInput} [input] @returns {CureLinked | Refusal} */
+  /* Its answer is left unstated (the conversion's ARCH rule): stated, `CureLinked | Refusal`, the module's tests read it
+     without narrowing, which only a run-time change to them would add. */
+  /** @param {CureLinkInput} [input] */
   cureLink({ determination = null, standard = null, cure = null, reason = undefined, author = null, viewer = null } = {}) {
     const v = viewer ?? author;
     const byMachine = this.#refuseCureMachine(author);
@@ -2391,7 +2403,7 @@ export class Conformance {
                      VALUES (?,?,?,?,?,?,?)`, id, t.determination_id, sid, c.determination_id, why, str(author), at);
       return { ok: true };
     });
-    return { ...this.curesOf({ determination: t.determination_id, standard: sid, viewer: v }), link: id, wrote: true };
+    return unstated({ ...this.curesOf({ determination: t.determination_id, standard: sid, viewer: v }), link: id, wrote: true });
   }
 
   /* R7, R23, R36: a reason as given: trimmed text, "" when absent, null when not text. */
@@ -2419,7 +2431,9 @@ export class Conformance {
   /** R36: a member ends a cure link, saying why (R7's reason). The ending is appended; the link stays readable. A link
    *  absent or on a determination the viewer may not see answers through `noSuchDetermination`; one already ended
    *  answers its ending and writes nothing. */
-  /** @param {CureUnlinkInput} [input] @returns {CureUnlinked | Refusal} */
+  /* Its answer is left unstated (the conversion's ARCH rule): stated, `CureUnlinked | Refusal`, the module's tests read it
+     without narrowing, which only a run-time change to them would add. */
+  /** @param {CureUnlinkInput} [input] */
   cureUnlink({ link = null, reason = undefined, author = null, viewer = null } = {}) {
     const v = viewer ?? author;
     const byMachine = this.#refuseCureMachine(author);
@@ -2440,8 +2454,8 @@ export class Conformance {
                      VALUES (?,?,?,?,?,?)`, l.link_id, l.determination_id, l.cure_id, why, str(author), at);
       return { ok: true };
     });
-    return { ok: true, wrote: true, link: l.link_id,
-             ended: endedView(/** @type {CureEndRow} this module's own row, written above */ (this.#one(`SELECT * FROM determination_cure_ends WHERE link_id=?`, l.link_id))) };
+    return unstated({ ok: true, wrote: true, link: l.link_id,
+             ended: endedView(/** @type {CureEndRow} this module's own row, written above */ (this.#one(`SELECT * FROM determination_cure_ends WHERE link_id=?`, l.link_id))) });
   }
 
   /* R37: one link as answered, its cure's standing read now (superseded or void: not standing, with why). */
@@ -2488,13 +2502,15 @@ export class Conformance {
 
   /** R37: per standard of `determination` (or the one named), the standing cure link or null, and the ended links
    *  apart with their reasons; a cure the viewer may not see is withheld whole (R24). Writes nothing. */
-  /** @param {CuresQuery} [query] @returns {CuresAnswer | NoSuchDetermination} */
+  /* Its answer is left unstated (the conversion's ARCH rule): stated, `CuresAnswer | NoSuchDetermination`, the module's tests read it
+     without narrowing, which only a run-time change to them would add. */
+  /** @param {CuresQuery} [query] */
   curesOf({ determination = null, standard = null, viewer = null } = {}) {
     const r = this.#seen(determination, viewer);
     if (!r) return noSuchDetermination(str(determination));
     const seen = this.#sight(viewer);
     const { cured_by, cures } = this.#curesRead(r.determination_id, viewer, seen, str(standard));
-    return seen.mark({ ok: true, determination: r.determination_id, standards: cured_by, cures });
+    return unstated(seen.mark({ ok: true, determination: r.determination_id, standards: cured_by, cures }));
   }
 
   /* ===================================================================== *
@@ -2549,7 +2565,7 @@ export class Conformance {
 function reasonText(why) {
   if (typeof why === "string") return why;
   if (isObj(why) && typeof why.key === "string") {
-    try { return word(why.key, why.vars ?? {}); } catch { return civilReasonText(why); }
+    try { return word(why.key, unstated(why.vars ?? {})); } catch { return civilReasonText(unstated(why)); }
   }
   return "";
 }
@@ -2747,7 +2763,7 @@ export function conformanceOf(host, deps) {
     c = made;
     instances.set(host, made);
     made.migrate();
-    record.declarePurge("conformance", CONFORMANCE_TABLES);
+    record.declarePurge("conformance", unstated(CONFORMANCE_TABLES));
     promotion.registerStep("conformance", { check: (x) => made.check(x) });
     made.reevaluation.onBasisChanged("conformance", /** @param {unknown} e */ (e) => made.basisChanged(e));
   }

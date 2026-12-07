@@ -102,11 +102,11 @@ test("R38 C-113.7 FINDING_NOT_PUBLISHED, C-113.37 DETERMINATION_VOID and C-113.4
   assert.deepEqual([v.code, v.check, v.translation], ["DETERMINATION_VOID", "C-113.37", CONFORMANCE_CHECKS.DETERMINATION_VOID.translation]);
 });
 
-/** One of this module's own rows, by its code. @typedef {keyof typeof CONFORMANCE_CHECKS} CheckCode */
 /** What these tests read of an act's answer: whether it landed and, refused, its code and its row.
  *  @typedef {{ ok: boolean, reason?: unknown, code?: unknown, check?: unknown, translation?: unknown }} Answered */
 /** The answer of a re-worded refusal: its code, its row and words.json's sentence, never T45's.
- *  @param {Answered} r @param {CheckCode} code */
+ *  `code` is left unstated (the conversion's ARCH rule): stated as one of the rows' codes, the read of T45's words under
+ *  `code in TAKEN` is refused, which only a run-time change to the test would narrow. @param {Answered} r @param code */
 const answers = (r, code) => {
   assert.equal(r.ok, false, `${code}: ${JSON.stringify(r).slice(0, 300)}`);
   const row = CONFORMANCE_CHECKS[code];

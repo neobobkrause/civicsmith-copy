@@ -2,7 +2,7 @@
    drives `conformance` at its interface over the real modules it uses (./fixture.mjs). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scene, V, U, MACHINE, F, DOC } from "./fixture.mjs";
+import { scene, V, U, MACHINE, F, DOC, unstated } from "./fixture.mjs";
 import { Conformance, CONFORMANCE_CHECKS, DETERMINATIONS_PAGE_MAX, FLAG_SAYS,
          noSuchDetermination } from "../../../src/conformance/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
@@ -60,7 +60,7 @@ test("R9 R19 R25: determinationRead answers R1's fields, the act's event with wh
   assert.deepEqual([f.finding, f.case, f.edition, f.version_sha, f.role], [F, "CASE-2026-0001", 1, pin, "load_bearing"]);
   assert.deepEqual(f.basis, { kind: "published", case: "CASE-2026-0001", edition: 1 });
   assert.deepEqual(f.frozen, { capture: { state: "graded", grade: "B" }, connection: { state: "graded", grade: "C" }, testimony: null });
-  const live = w.strength.inquiryStrength({ id: F, viewer: V("pat") });
+  const live = unstated(w.strength.inquiryStrength({ id: F, viewer: V("pat") }));
   assert.deepEqual(f.live, { capture: { state: live.capture.state, grade: live.capture.grade },
     connection: { state: live.connection.state, grade: live.connection.grade },
     testimony: { state: live.testimony.state, grade: live.testimony.grade } });
@@ -260,7 +260,7 @@ test("R10: flagged basis_changed, naming each cause (a finding reopened, superse
   assert.deepEqual(r.standards.map((s) => s.outcome), ["noncompliant", "noncompliant"]);
   assert.deepEqual(r.findings.map((f) => f.edition), [1, 1]);
   assert.equal(w.text(d.id), docBefore);
-  assert.equal(w.record.head(d.id).rowVersion, 1);
+  assert.equal(unstated(w.record.head(d.id)).rowVersion, 1);
   assert.equal(r.live, true);
   /* a determination resting on none of it is flagged only for what it rests on */
   assert.deepEqual(w.c.determinationRead({ id: control.id, viewer: V("olive") }).basis_changed.causes

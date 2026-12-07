@@ -6,7 +6,7 @@
    stand-ins ./fixture.mjs describes. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scene, V, MACHINE, F, DOC } from "./fixture.mjs";
+import { scene, V, MACHINE, F, DOC, unstated } from "./fixture.mjs";
 import { Conformance, CONFORMANCE_CHECKS, FINDING_KINDS, ADOPTION_KEYS, ACCEPTED_SAYS, SOURCE_FACTS_UNRECORDED, VOID_SAYS,
          REASON_MAX, determinationVoided, noSuchDetermination, determinationSuperseded } from "../../../src/conformance/index.mjs";
 import { ACCEPTED_WORK_CHECKS } from "../../../src/accepted-work/index.mjs";
@@ -413,7 +413,7 @@ test("R24 R31 R32: a pinned held check or accepted finding the viewer may not se
   const c = new Conformance({ storage: w.st, record: w.record, membership: w.membership, promotion: w.promotion, host: w.host,
     content: w.content, inquiry: w.k, strength: w.strength, reevaluation: w.reevaluation, publication: w.publication,
     standards: w.standards, events: w.events, entities: w.entities, caseCheck: fenced, acceptedWork: w.acceptedWork,
-    caseImport: { importedCase: () => ({ ok: false }) }, now: () => w.clock.now });
+    caseImport: unstated({ importedCase: () => ({ ok: false }) }), now: () => w.clock.now });
   const pat = c.determinationRead({ id: d.id, viewer: V("pat") });
   assert.deepEqual([pat.findings.map((f) => f.finding), pat.out_of_view], [[F], true]);
   for (const gone of [H, ref]) assert.equal(JSON.stringify(pat.findings).includes(gone), false, gone);

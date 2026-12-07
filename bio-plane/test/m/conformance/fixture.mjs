@@ -95,6 +95,7 @@ import { concludeAct } from "../basis-versions/fixtures.mjs";
  *  determination, the act's event and its signer.
  *  @typedef {{ w: World, proj: string, ev: Evidence, pin: string | null, std: string, input: (over?: Over) => SceneInput,
  *    act: string, signer: string }} Scene */
+/** A date as events takes one written out: its value, precision and zone. @typedef {{ value: string, precision: string, zone: string }} DateGiven */
 /** A participant of an event as `event` takes one. @typedef {{ entityId: string, role: string }} Participant */
 /** A case document's role, as `caseDoc` writes it. @typedef {{ target: string, version_sha: string | null, edition?: number, role?: string }} CaseRole */
 /** A case document's strength row, as `caseDoc` writes it. @typedef {{ target: string, axis: string, grade: string, state?: string }} CaseStrength */
@@ -107,9 +108,10 @@ import { concludeAct } from "../basis-versions/fixtures.mjs";
 /** The stand-in's lapse reads, as the test sets them. @typedef {{ sources: { source: string }[], accepted: unknown, marks: unknown[], fail: boolean }} Lapse */
 /** A finding the case-import stand-in holds under "ref|edition". @typedef {{ [member: string]: unknown }} HeldFinding */
 /** A publisher move as the stand-in records it (accepted-work R8's shape).
- *  @typedef {{ move: string, import: string, group: string, case: string, kind: string, edition: number, seq: number, date: string,
- *    at: string, what_changed: string | null, reason: string | null, key_listed: boolean, taken_back: string | null }} Move */
-/** An import's edition facts as the stand-in holds them under "import|edition". @typedef {{ group_fields?: { [member: string]: unknown } | null }} HeldEdition */
+ *  @typedef {{ move: string, import: string, group: string, case: string, kind: string, edition: number | string, seq: number, date: string,
+ *    at: string, what_changed: string | null, reason: string | null, key_listed: boolean, taken_back: TakenBack }} Move */
+/** What a move says of its taking back: none, the move taken back, or its seq and date. @typedef {string | { seq: number, date: string } | null} TakenBack */
+/** An import's edition facts as the stand-in holds them under "import|edition". @typedef {{ group_fields?: { [member: string]: unknown } | null, [member: string]: unknown }} HeldEdition */
 /** The imports the case-import stand-in holds, and how it fails.
  *  @typedef {{ findings: Map<string, HeldFinding>, moves: Move[], editions: Map<string, HeldEdition>, hiddenFrom: string[], fail: boolean,
  *    caseFail: boolean, caseReads: (string | null)[] }} Imports */
@@ -124,6 +126,9 @@ export const sha = (s) => createHash("sha256").update(typeof s === "string" ? Bu
 /** A value bound to a statement's `?`: a boolean as 1 or 0, undefined as null, any other as handed (SQLite judges it).
  *  @param {unknown} v @returns {unknown} */
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/** A value read as it is, its kind left unstated where stating it would be refused only until a provider states its own
+ *  code, or until a test changes at run time (ARCH: a conversion leaves unstated what a provider cannot yet take). @param v */
+export const unstated = (v) => v;
 
 /* The plane's shape (K316, K313): workerd's `sql.exec` answers a cursor (iterable once, `toArray()`, `one()`), not an
    array, so `[0]` or `.length` of it is undefined; and it refuses a LIKE or GLOB pattern over 50 bytes ("LIKE or GLOB
@@ -248,10 +253,10 @@ export function world({ group = "test-group" } = {}) {
   promotion.registerFact("producingGroup", "instance-setup", () => group);
   const ex = readings();
   const content = contentOf(host, { record, membership, extraction: ex.provider, now });
-  content.provenance.migrate();
+  unstated(content.provenance).migrate();
   content.migrate();
   const k = inquiryOf(host, { record, membership, promotion, content, now,
-                              retrieval: { selectionResolve: noSelection().selectionResolve } });
+                              retrieval: unstated({ selectionResolve: noSelection().selectionResolve }) });
   k.migrate();
   k.entities.migrate();
   k.connections.migrate();
@@ -284,8 +289,8 @@ export function world({ group = "test-group" } = {}) {
     projectQuestions: () => ({ items: [], cursor: null }),
     /** @param {ConcludeGiven} args */
     conclude(args) {
-      const head = record.head(args.target);
-      const text = record.readFile(args.target, "bundle.md").text
+      const head = unstated(record.head(args.target));
+      const text = unstated(record.readFile(args.target, "bundle.md")).text
         .replace(/^current_state: .*$/m, "current_state: concluded")
         .replace(/^prior_state: .*$/m, `prior_state: ${head.currentState}`)
         .replace(/\n---\n/, `\nconclusion: "${args.conclusion}"\nfalsifier: "${args.falsifier || "a record showing otherwise"}"\n---\n`);
@@ -295,8 +300,8 @@ export function world({ group = "test-group" } = {}) {
       return r.ok ? concludeAct({ kind: "concluded", target: args.target }) : r;
     },
   };
-  const contradiction = contradictionOf(host, { record, membership, promotion, basisVersions: bv, entities: {},
-    extraction: { readingOf: (s) => ex.provider.readingOf(s) }, inquiry: inquiryServices(host), now });
+  const contradiction = contradictionOf(host, { record, membership, promotion, basisVersions: unstated(bv), entities: unstated({}),
+    extraction: unstated({ readingOf: (s) => ex.provider.readingOf(s) }), inquiry: inquiryServices(host), now });
   contradiction.migrate();
   /* ai-runs' gate, standing in: the one run `RUN` is running, and anyone may propose under it. */
   contradiction.registerRunGate("test", (id) => (id === RUN ? { found: true, running: true, refusal: null }
@@ -336,7 +341,7 @@ export function world({ group = "test-group" } = {}) {
     /** @param {CaseGiven} a */
     publishCase: (a) => {
       const caseId = a.caseId, edition = a.edition ?? 1;
-      const roles = (a.targets || []).map((t) => ({ target: t, version_sha: record.head(t).bundleSha, edition, role: "load_bearing" }));
+      const roles = (a.targets || []).map((t) => ({ target: t, version_sha: unstated(record.head(t)).bundleSha, edition, role: "load_bearing" }));
       const text = caseDoc(caseId, edition, { project: a.project, roles });
       const st = publication.storeCaseDocument({ case: caseId, edition, text, author: a.author ?? V("olive"), at: NOW });
       if (!st.ok) return st;
@@ -392,8 +397,8 @@ export function world({ group = "test-group" } = {}) {
   };
   /** @type {Conformance} */
   const c = conformanceOf(host, { record, membership, promotion, content, inquiry: k, strength, reevaluation,
-                                  publication, standards, contradiction, events, entities, calculations, now,
-                                  caseCheck, acceptedWork, caseImport,
+                                  publication, standards, contradiction, events, entities, calculations: unstated(calculations), now,
+                                  caseCheck, acceptedWork, caseImport: unstated(caseImport),
                                   officeEntityOf: (/** @type {{ role: string, body: string }} */ { role, body }) => offices.get(`${role}|${body}`) ?? null });
   const w = {
     st, host, record, membership, promotion, content, k, strength, reevaluation, publication, standards, contradiction, c,
@@ -467,7 +472,7 @@ export function world({ group = "test-group" } = {}) {
     },
     /** A capture retrieved from `address` at `retrieved`. @param {string} capSha @param {string} address @param {string} retrieved */
     at(capSha, address, retrieved) {
-      content.provenance.recordReceipt({ address: `https://${address}`, addressNorm: address, captureSha: capSha, retrieved });
+      unstated(content.provenance).recordReceipt({ address: `https://${address}`, addressNorm: address, captureSha: capSha, retrieved });
     },
     /** A passage of a capture, minted as content. Answers its content id.
      *  @param {string} bundleId @param {string} capSha @param {{ kind: string, page: number }} [extent] @returns {string} */
@@ -496,7 +501,7 @@ export function world({ group = "test-group" } = {}) {
       return out;
     },
     /** A document's own date, `value`, as events holds it: a member's dated fact at the evidence's passage (its R1).
-     *  Answers its id. @param {Evidence} ev @param {string} value @param {{ kind?: string }} [opts] @returns {string} */
+     *  Answers its id. @param {Evidence} ev @param {string | DateGiven} value @param {{ kind?: string }} [opts] @returns {string} */
     dated(ev, value, { kind = "issued" } = {}) {
       const r = events.recordDatedFact({ captureSha: ev.cap.sha, extent: { kind: "pdf-page", page: 1 }, kind, value,
                                          method: "a member's reading of the document", by: V("alice") });
@@ -509,11 +514,11 @@ export function world({ group = "test-group" } = {}) {
       const r = entities.createEntity({ kind, label, note: `The ${kind} ${label}, registered for the test.`,
                                         declaredBy: V("olive"), ...(sector ? { sector } : {}) });
       if (!r.ok) throw new Error(`fixture entity refused: ${JSON.stringify(r).slice(0, 300)}`);
-      return r.entity_id;
+      return unstated(r.entity_id);
     },
     /** An event the record attests: by `ev`'s dated fact at `date` (or its passage, undated, when `date` is null), with
      *  `participants` `[{entityId, role}]` stated by the same attestation. Answers its id.
-     *  @param {Evidence} ev @param {{ kind?: string, date?: string | null, participants?: Participant[], by?: string }} [opts]
+     *  @param {Evidence} ev @param {{ kind?: string, date?: string | DateGiven | null, participants?: Participant[], by?: string }} [opts]
      *  @returns {string} */
     event(ev, { kind = "order", date = "2026-03-02", participants = [], by = V("olive") } = {}) {
       const attestation = date ? { datedFactId: w.dated(ev, date) }
@@ -537,7 +542,7 @@ export function world({ group = "test-group" } = {}) {
       const holder = `INQ-2026-${tag}-tension`;
       w.inquiry(holder, { legs: [{ target: rule.doc, role: "supports", content_id: rule.content },
                                  { target: act.doc, role: "cuts_against", content_id: act.content }] });
-      const pair = contradiction.pairs({ key: "K1", viewer: MACHINE }).pairs
+      const pair = unstated(contradiction.pairs({ key: "K1", viewer: MACHINE })).pairs
         .find((p) => p.a.inquiry === holder && p.b.inquiry === holder);
       if (!pair) throw new Error(`fixture: no K1 pair formed over ${holder}`);
       const pr = contradiction.propose({ run: RUN, proposedBy: MACHINE, viewer: MACHINE, caller: MACHINE,
@@ -548,7 +553,7 @@ export function world({ group = "test-group" } = {}) {
       if (!up.ok) throw new Error(`fixture take-up refused: ${JSON.stringify(up).slice(0, 400)}`);
       /* the candidate's own sides, `a` and `b` as contradiction orders them (its R15) and shows them (its R25) */
       const shown = contradiction.candidatesFor({ on: { candidate }, viewer: MACHINE }).candidates[0];
-      return { inquiry: up.inquiry, candidate, rule, act, sides: { a: shown.a, b: shown.b } };
+      return { inquiry: up.inquiry, candidate, rule, act, sides: unstated({ a: shown.a, b: shown.b }) };
     },
     /** An inquiry through promotion (so inquiry's check and projection run); `legs` as inquiry's grammar.
      *  @param {string} id @param {InquiryOpts} [opts] */
@@ -569,7 +574,7 @@ export function world({ group = "test-group" } = {}) {
     /** The bundle's bundle.md text, or null. @param {string} id @returns {string | null} */
     text: (id) => { const f = record.readFile(id, "bundle.md"); return (f && "text" in f ? f.text : undefined) ?? null; },
     /** The bundle's frontmatter, or null. @param {string} id */
-    fm: (id) => { const t = w.text(id); return t ? parseFrontmatter(t).data : null; },
+    fm: (id) => { const t = w.text(id); return t ? unstated(parseFrontmatter(t).data) : null; },
     /** A finding published in a ratified edition of `caseId` owned by `project`, its pin the finding's current sha, with
      *  its frozen pair `strength` (rows `{axis, grade}`), through publication's R21 and R22 as case-authoring and
      *  ratification call them. Answers the pin.
@@ -624,7 +629,7 @@ export function world({ group = "test-group" } = {}) {
     },
     /** A publisher move recorded by the stand-in (accepted-work R8's shape).
      *  @param {string} imp
-     *  @param {{ kind?: string, edition?: number, at?: string, date?: string, caseId?: string, taken_back?: string | null }} [opts]
+     *  @param {{ kind?: string, edition?: number | string, at?: string, date?: string, caseId?: string, taken_back?: TakenBack }} [opts]
      *  @returns {Move} */
     move(imp, { kind = "withdrawal", edition = 1, at = "2026-10-01T00:00:00Z", date = "2026-09-30", caseId = "CASE-2026-0900",
                 taken_back = null } = {}) {

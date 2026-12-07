@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 /** @import { World } from "./fixture.mjs" */
 /** @import { Events, When } from "../../../src/events/index.mjs" */
-import { scene, storage, V, MACHINE } from "./fixture.mjs";
+import { scene, storage, V, MACHINE, unstated } from "./fixture.mjs";
 import { Conformance, CONFORMANCE_CHECKS, ACT_ROLES, PARTICIPANTS_SAY, NO_OFFICE_ENTITY, ACTOR_BEFORE_ENTITIES,
          UNALIASED_SAYS } from "../../../src/conformance/index.mjs";
 import { migrateConformance } from "../../../src/conformance/schema.mjs";
@@ -34,7 +34,7 @@ const over = (w, events) => new Conformance({ storage: w.st, record: w.record, m
   reevaluation: w.reevaluation, publication: w.publication, standards: w.standards, contradiction: w.contradiction,
   entities: w.entities, events, now: () => w.clock.now });
 /** `t` with the members `overrides` names replaced, its other methods bound to it.
- *  @template {object} T @param {T} t @param {{[member: string]: unknown}} overrides @returns {T} */
+ *  @template {object} T @param {T} t @param {{[member: string | symbol]: unknown}} overrides @returns {T} */
 const proxied = (t, overrides) => new Proxy(t, { get: (o, p) => (p in overrides ? overrides[p]
   : typeof o[p] === "function" ? o[p].bind(o) : o[p]) });
 
@@ -103,7 +103,7 @@ test("R25: ACTOR_NOT_AN_OFFICE (C-113.30) for an entity_id that is not an office
   assert.equal(/** @type {{act_entity: string | null}} */ (w.row(`SELECT act_entity FROM determinations WHERE determination_id=?`, d.id)).act_entity, office);
   /* no determination names a person as its actor */
   for (const r of /** @type {Array<{act_entity: string}>} */ (w.rows(`SELECT act_entity FROM determinations WHERE act_entity IS NOT NULL`)))
-    assert.equal(w.entities.readEntity({ entityId: r.act_entity }).entity.kind, "office");
+    assert.equal(unstated(w.entities.readEntity({ entityId: r.act_entity })).entity.kind, "office");
 });
 
 test("R25: an absent entity_id is filled from the office entity seeded for that role and body (the bridge); with none held the actor stands as {role, body, entity_id: null}, stated so", () => {

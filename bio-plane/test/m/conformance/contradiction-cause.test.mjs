@@ -4,7 +4,7 @@
    is formed, proposed and taken up through contradiction's own doors (`w.contradicted`). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scene, V, MACHINE, F, DOC } from "./fixture.mjs";
+import { scene, V, MACHINE, F, DOC, unstated } from "./fixture.mjs";
 import { Conformance, CONFORMANCE_CHECKS, CAUSE_MAX, CAUSE_NOT_ESTABLISHED, RECOMMENDATION_KEYS, FACTS_SAY,
          OUTCOMES_DIFFER_SAYS, LIMITS } from "../../../src/conformance/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
@@ -13,11 +13,9 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { Contradiction } from "../../../src/contradiction/index.mjs" */
 /** @import { Content } from "../../../src/content/index.mjs" */
 
-/** What these tests read of an act's answer: whether it landed and, refused, its code and its row; or the Promise the
- *  act's stated answer allows (R29), which these calls never answer.
- *  @typedef {{ ok: boolean, reason?: unknown, code?: unknown, check?: unknown, translation?: unknown } | PromiseLike<unknown>} Answered */
 /** One of this module's own rows, by its code. @typedef {keyof typeof CONFORMANCE_CHECKS} CheckCode */
-/** The answer is the refusal `code`, with its row. @param {Answered} r @param {CheckCode} code */
+/** The answer is the refusal `code`, with its row. `r`, the act's answer, is left unstated (the conversion's ARCH rule):
+ *  its stated kind allows a Promise (R29) that these tests read without narrowing. @param r @param {CheckCode} code */
 const refused = (r, code) => {
   assert.equal(r.ok, false, `expected ${code}, got ${JSON.stringify(r).slice(0, 300)}`);
   assert.equal(r.reason, code, JSON.stringify(r).slice(0, 300));
@@ -55,7 +53,7 @@ test("R1 R22: R22's refusals follow SIGNIFICANCE_IS_A_MEMBERS_JUDGMENT in R1's o
   const steps = [
     ["SIGNIFICANCE_IS_A_MEMBERS_JUDGMENT", (x) => { const { score: _s, ...rest } = x; return rest; }],
     ["CAUSE_UNSTATED", (x) => ({ ...x, cause: { statement: "The notice rule was not in the department's checklist.", evidence: [] } })],
-    ["CAUSE_NOT_EVIDENCED", (x) => ({ ...x, cause: { ...x.cause, evidence: [ev.content] } })],
+    ["CAUSE_NOT_EVIDENCED", (x) => ({ ...x, cause: { ...unstated(x.cause), evidence: [ev.content] } })],
     ["RECOMMENDATION_IS_AN_ACTION", (x) => { const { recommendation: _r, ...rest } = x; return rest; }],
     ["NO_SUCH_COMPARISON", (x) => { const { proposal: _p, ...rest } = x; return rest; }],
   ];

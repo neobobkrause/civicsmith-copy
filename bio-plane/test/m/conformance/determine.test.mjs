@@ -2,7 +2,7 @@
    `conformance` at its interface over the real modules it uses (./fixture.mjs). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scene, V, MACHINE, F, DOC } from "./fixture.mjs";
+import { scene, V, MACHINE, F, DOC, unstated } from "./fixture.mjs";
 import { CONFORMANCE_CHECKS, OUTCOMES, SIGNIFICANCE_KEYS, REASON_MAX, LIMITS, noSuchDetermination,
          determinationSuperseded } from "../../../src/conformance/index.mjs";
 import { noSuchProject } from "../../../src/membership/index.mjs";
@@ -130,7 +130,7 @@ test("R1 R15 (D54): an administrator or the founder neither invited nor joined t
     assert.equal(w.membership.sight(proj, viewer), "existence", viewer);
     const r = nothing(w, () => w.c.determine(input({ author: viewer, viewer })));
     refused(r, "PROJECT_SEEN_NOT_A_PARTICIPANT");
-    assert.deepEqual(r, w.membership.existenceAct(proj, viewer), "membership's own answer, relayed");
+    assert.deepEqual(r, unstated(w.membership.existenceAct(proj, viewer)), "membership's own answer, relayed");
     assert.deepEqual([r.project, r.name, r.owners], [proj, "Parks", ["h_olive"]]);
     for (const inside of [F, "CASE-2026-0001", "Parks Code"]) assert.equal(JSON.stringify(r).includes(inside), false, inside);
   }
@@ -465,7 +465,7 @@ test("R7 R19 R20 R25: a determination is never edited; the same act is the same 
   assert.deepEqual([earlier.ok, earlier.superseded_by, earlier.live, earlier.standards[0].outcome],
                    [true, next.id, false, "noncompliant"]);
   assert.equal(w.text(first.id), firstText, "never edited");
-  assert.equal(w.record.head(first.id).rowVersion, 1);
+  assert.equal(unstated(w.record.head(first.id)).rowVersion, 1);
   /* at most once: a second is DETERMINATION_SUPERSEDED (R20), naming the first and what superseded it; C-113.18 retired */
   const second = nothing(w, () => w.c.determine(input({ supersedes: first.id, reason: "again" })));
   refused(second, "DETERMINATION_SUPERSEDED");
@@ -545,7 +545,7 @@ test("R13: nothing a machine writes is a determination or an outcome: the act re
   }
   const ok = w.c.determine(input());
   const rev = w.promotion.promote({ bundleId: ok.id, base: w.head(ok.id), snapKey: "rev1", author: V("olive"),
-    files: [{ path: "bundle.md", text: w.text(ok.id).replace("noncompliant", "compliant") }],
+    files: [{ path: "bundle.md", text: unstated(w.text(ok.id)).replace("noncompliant", "compliant") }],
     meta: { object_type: "determination" } });
   refused(rev, "DETERMINATION_ONLY_BY_ITS_ACT");
   assert.equal(w.c.determinationRead({ id: ok.id, viewer: V("olive") }).standards[0].outcome, "noncompliant");

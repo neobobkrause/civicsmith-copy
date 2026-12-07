@@ -4,7 +4,7 @@
    `inForceThroughWithdraw`, `bindsAt` and `inForceAt`), entities and events. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scene, V } from "./fixture.mjs";
+import { scene, V, unstated } from "./fixture.mjs";
 import { CONFORMANCE_CHECKS } from "../../../src/conformance/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { Over, SceneInput } from "./fixture.mjs" */
@@ -54,7 +54,7 @@ test("R27 R3: a determination noncompliant against a standard with no stated end
   assert.equal(rec.through, D);
   assert.equal(rec.checked, "stated");
   /* standards' own answers, which R27 and R3 read */
-  assert.equal(w.standards.bindsAt({ standard: open, body: "Parks Department", date: D, viewer: V("olive") }).state, "binds");
+  assert.equal(unstated(w.standards.bindsAt({ standard: open, body: "Parks Department", date: D, viewer: V("olive") })).state, "binds");
   const d = w.c.determine(at(D, "noncompliant"));
   assert.equal(d.ok, true, JSON.stringify(d).slice(0, 400));
   const [s] = d.standards;
@@ -63,7 +63,7 @@ test("R27 R3: a determination noncompliant against a standard with no stated end
   assert.match(s.binds_why, /in force on 2026-03-02/);
   /* R3: in force on the act's day, from the record, nothing stated beside it */
   assert.deepEqual([s.in_force, s.in_force_why], ["in_force", null]);
-  const why = w.standards.inForceAt({ standard: open, date: D, viewer: V("olive") }).why ?? "";
+  const why = unstated(w.standards.inForceAt({ standard: open, date: D, viewer: V("olive") })).why ?? "";
   /* standards' sentence is its key `standard.inforce.known`, never a copy of its words (K3677) */
   assert.equal(why, word("standard.inforce.known", { through: D, source: rec.source.says, author: String(rec.by).replace(/^member:/, "") }));
   /* the read answers the same as the act did */
@@ -73,7 +73,7 @@ test("R27 R3: a determination noncompliant against a standard with no stated end
 
 test("R27: noncompliant on an act the day after the recorded through date is STANDARD_BINDING_UNDETERMINED (C-113.45), bindingness undetermined, its detail saying no end is stated, writing nothing; noncompliant on an act within it is the negative control", () => {
   const { w, open, at } = throughScene();
-  assert.equal(w.standards.bindsAt({ standard: open, body: "Parks Department", date: NEXT, viewer: V("olive") }).state, "undetermined");
+  assert.equal(unstated(w.standards.bindsAt({ standard: open, body: "Parks Department", date: NEXT, viewer: V("olive") })).state, "undetermined");
   const asked = at(NEXT, "noncompliant");
   const r = nothing(w, () => w.c.determine(asked));
   refused(r, "STANDARD_BINDING_UNDETERMINED");
@@ -100,7 +100,7 @@ test("R27: once the member's record is withdrawn, noncompliant on the act at the
   const wd = w.standards.inForceThroughWithdraw({ record: rec.id, reason: "The portal page was a cached copy.",
                                                  author: V("olive"), viewer: V("olive") });
   assert.equal(wd.ok, true, JSON.stringify(wd).slice(0, 300));
-  assert.equal(w.standards.bindsAt({ standard: open, body: "Parks Department", date: D, viewer: V("olive") }).state, "undetermined");
+  assert.equal(unstated(w.standards.bindsAt({ standard: open, body: "Parks Department", date: D, viewer: V("olive") })).state, "undetermined");
   const r = nothing(w, () => w.c.determine(at(D, "noncompliant")));
   refused(r, "STANDARD_BINDING_UNDETERMINED");
   assert.deepEqual([r.standard, r.body, r.binds], [open, "Parks Department", "undetermined"]);

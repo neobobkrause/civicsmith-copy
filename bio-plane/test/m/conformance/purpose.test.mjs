@@ -6,14 +6,12 @@
    interface over the real modules it uses (./fixture.mjs). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scene, V, MACHINE, F, DOC } from "./fixture.mjs";
+import { scene, V, MACHINE, F, DOC, unstated } from "./fixture.mjs";
 import { OUTCOMES } from "../../../src/conformance/index.mjs";
 /** @import { Row } from "./fixture.mjs" */
 
-/** What these tests read of an act's answer: whether it landed and, refused, its code; or the Promise the act's stated
- *  answer allows (R29), which these calls never answer.
- *  @typedef {{ ok: boolean, reason?: unknown } | PromiseLike<unknown>} Answered */
-/** The answer is the refusal `code`. @param {Answered} r @param {string} code */
+/** The answer is the refusal `code`. `r`, the act's answer, is left unstated (the conversion's ARCH rule): its stated
+ *  kind allows a Promise (R29) that these tests read without narrowing. @param r @param {string} code */
 const refused = (r, code) => {
   assert.equal(r.ok, false, `expected ${code}, got ${JSON.stringify(r).slice(0, 300)}`);
   assert.equal(r.reason, code, JSON.stringify(r).slice(0, 300));
@@ -106,7 +104,7 @@ test("Purpose (D55) R6 R9: an unclear determination names its open questions and
     /* the inquiry it opens is the project's (R6, R15): the record holds it in the project, so who cannot see the project
        cannot see the question (an outsider, and under D54 an administrator or the founder neither invited nor joined);
        a participant and a machine credential see it (negative control) */
-    assert.equal(w.record.bundleInfo(q.inquiry).project, proj);
+    assert.equal(unstated(w.record.bundleInfo(q.inquiry)).project, proj);
     for (const viewer of [V("quinn"), V("ron"), "admin"]) assert.equal(w.membership.inSight(q.inquiry, viewer), false, viewer);
     for (const viewer of [V("pat"), V("olive"), MACHINE]) assert.equal(w.membership.inSight(q.inquiry, viewer), true, viewer);
   }
@@ -129,7 +127,7 @@ test("Purpose (D55) R2 R5 R9 R10 R11 R17: a compliant determination is recorded 
   /* the same record object: a promoted determination bundle with its history, one version each */
   for (const d of [nc, c]) {
     const fm = w.fm(d.id);
-    assert.deepEqual([fm.object_type, fm.current_state, w.record.head(d.id).rowVersion], ["determination", "recorded", 1]);
+    assert.deepEqual([fm.object_type, fm.current_state, unstated(w.record.head(d.id)).rowVersion], ["determination", "recorded", 1]);
   }
   /* the same rows held, column for column: only the outcome and the row's reading differ */
   /** The row without the columns in which the two may differ. @param {Row} r */
@@ -151,7 +149,9 @@ test("Purpose (D55) R2 R5 R9 R10 R11 R17: a compliant determination is recorded 
   /* the same notice when the basis changes: a later edition of the pinned finding flags both alike */
   w.inquiry(F, { legs: [{ target: DOC }], question: "Revised?" });
   w.publish(F, proj, { edition: 2 });
-  /** @param {{ ok: boolean, id?: unknown } | PromiseLike<unknown>} d */
+  /* `d`, an act's answer, is left unstated (the conversion's ARCH rule): its stated kind allows a Promise (R29) that
+     this test reads without narrowing. */
+  /** @param d */
   const causes = (d) => w.c.determinationRead({ id: d.id, viewer: V("pat") }).basis_changed.causes
     .map((x) => `${x.kind}:${x.subject}:${x.source}`);
   assert.deepEqual(causes(c), causes(nc));
