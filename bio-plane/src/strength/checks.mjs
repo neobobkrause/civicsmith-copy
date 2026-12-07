@@ -13,6 +13,16 @@
 import { VERSION_STATES } from "../basis-versions/index.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
+/**
+ * One row of a refusal this module answers: its check number, where in `strength` it is refused, and the member's
+ * translation (DEC-49).
+ * @typedef {Object} CheckRow
+ * @property {string} check the catalogue row, `C-<family>.<n>`
+ * @property {string} where the function and region that refuse it
+ * @property {string} translation the member's sentence
+ */
+
+/** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/strength/index.mjs ${fn} > ${region}`;
 
 /* ===========================================================================
@@ -41,6 +51,17 @@ const at = (fn, region) => `src/strength/index.mjs ${fn} > ${region}`;
  * vocabulary is the analyst's and a member who must learn it to read a strength
  * will read a worse strength.
  * ========================================================================= */
+/** @type {Readonly<{
+ *   VERSION_STRENGTH_NO_INQUIRY: CheckRow,
+ *   VERSION_STRENGTH_NOT_AN_INQUIRY: CheckRow,
+ *   VERSION_STRENGTH_NO_VERSION: CheckRow,
+ *   VERSION_STRENGTH_NO_SUCH_VERSION: CheckRow,
+ *   VERSION_STRENGTH_UNKNOWN_STATE: CheckRow,
+ *   VERSION_STRENGTH_STATE_EXCLUDED: CheckRow,
+ *   VERSION_STRENGTH_COMPOSED: CheckRow,
+ *   VERSION_STRENGTH_UNFILTERED: CheckRow,
+ *   VERSION_STRENGTH_TOO_MANY_STATES: CheckRow,
+ * }>} */
 export const VERSION_STRENGTH_CHECKS = Object.freeze({
   VERSION_STRENGTH_NO_INQUIRY: {
     check: 'C-30.1',
@@ -120,6 +141,7 @@ export const VERSION_STRENGTH_CHECKS = Object.freeze({
    member adopted, never a number a machine proposed and nobody stood behind.
    DERIVED from `VERSION_STATES` rather than typed beside it, so a vocabulary
    that moves cannot leave this naming a state that no longer exists. */
+/** @type {string[]} */
 export const VERSION_STRENGTH_DEFAULT_STATES =
   VERSION_STATES.filter((s) => s === 'accepted');
 
@@ -128,6 +150,7 @@ export const VERSION_STRENGTH_DEFAULT_STATES =
    and the one over a version alike, and is NAMED as a hunch. Until K102 the live pair counted a hunch at its stated
    grade (DEC-15's "composes normally") while this altitude did not, so two strengths of one reading could differ; Bob
    ruled for §12 (K102), and both reads now take the rule from here. HUNCH DEBT still refuses publication. */
+/** @type {string[]} */
 export const VERSION_STRENGTH_INERT_SOURCES = ['hunch'];
 
 /* ===========================================================================
@@ -142,6 +165,17 @@ export const VERSION_STRENGTH_INERT_SOURCES = ['hunch'];
  * process's id tool, since retired) rather than taken as C-30.n: the op is a second door onto `#independenceOf`, not a second
  * strength read, and none of these refusals is a statement about a strength.
  * =========================================================================== */
+/** @type {Readonly<{
+ *   PARTITION_INDEPENDENCE_NO_INQUIRY: CheckRow,
+ *   PARTITION_INDEPENDENCE_NOT_AN_INQUIRY: CheckRow,
+ *   PARTITION_INDEPENDENCE_UNREADABLE: CheckRow,
+ *   PARTITION_INDEPENDENCE_UNKNOWN_LEG: CheckRow,
+ *   PARTITION_INDEPENDENCE_LEG_TWICE: CheckRow,
+ *   PARTITION_INDEPENDENCE_NOT_TOTAL: CheckRow,
+ *   PARTITION_INDEPENDENCE_TOO_MANY_LEGS: CheckRow,
+ *   PARTITION_INDEPENDENCE_TWO_SUBJECTS: CheckRow,
+ *   PARTITION_INDEPENDENCE_NO_SUCH_VERSION: CheckRow,
+ * }>} */
 export const PARTITION_INDEPENDENCE_CHECKS = Object.freeze({
   PARTITION_INDEPENDENCE_NO_INQUIRY: {
     check: 'C-71.1',
@@ -199,6 +233,14 @@ export const PARTITION_INDEPENDENCE_CHECKS = Object.freeze({
  * succeeded under a complete payload when its predicate was neutered (D-229). C-107.1 is K102's: the default a new
  * project starts from is set by an active administrator, as an organisation-wide AI key is (membership R62).
  * =========================================================================== */
+/** @type {Readonly<{
+ *   MACHINE_CANNOT_DECLARE: CheckRow,
+ *   STRENGTH_BAR_NOT_ADMIN: CheckRow,
+ *   BAD_GRADE: CheckRow,
+ *   BAR_NO_REASON: CheckRow,
+ *   PROJECT_BAR_NO_REASON: CheckRow,
+ *   BAR_STALE: CheckRow,
+ * }>} */
 export const STRENGTH_BAR_CHECKS = Object.freeze({
   MACHINE_CANNOT_DECLARE: {
     check: 'C-32.9',

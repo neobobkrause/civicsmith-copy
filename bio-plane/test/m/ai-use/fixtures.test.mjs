@@ -11,6 +11,7 @@ const AT = "2026-10-09T12:00:00Z";
 
 test("fixtures ceilingRefusal R3 R13: the real useCheck over a spent daily ceiling is AI_LIMIT_REACHED (check C-143.1) with the use's sentence filled, naming the project and no cost; the next local day it is null", async () => {
   const r = await ceilingRefusal();
+  assert.ok(r);
   assert.deepEqual([r.ok, r.code, r.check, r.whose, r.scope, r.unit, r.period], [false, "AI_LIMIT_REACHED", "C-143.1", "project", "ask", "calls", "day"]);
   assert.equal(r.translation, word("ai.refused.limit", { whose: word("ai.whose.project"), period: word("ai.period.day"),
     use: word("ai.use.ask.inline"), when: word("ai.when.day") }));
@@ -36,5 +37,8 @@ test("fixtures-contract use-check R3: while a member's transcribe limit is spent
   assert.equal(judge(), null, "control: nothing spent, judged null");
   w.count("member:ann", "ann", "transcribe");
   const real = judge();
-  assert.deepEqual(Object.fromEntries(Object.keys(USE_CHECK_REFUSAL).map((k) => [k, real[k]])), USE_CHECK_REFUSAL);
+  assert.ok(real);
+  /* the members the contract states, each by its name, in the contract's order */
+  assert.deepEqual({ ok: real.ok, code: real.code, check: real.check, translation: real.translation, detail: real.detail },
+    USE_CHECK_REFUSAL);
 });
