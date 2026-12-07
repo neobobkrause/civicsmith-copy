@@ -32,6 +32,7 @@ Written only by ARCH (Process4 build text 2, section 8). One line per subject be
 - The facility list — arch/the-facility-list.md
 - Stated types that claim more than the code hands back — arch/stated-types-that-claim-more-than-the-code-hands-back.md
 - Host facilities that modules' tests use — arch/host-facilities-that-modules-tests-use.md
+- test-support's helpers reach out as tests do — arch/test-support-s-helpers-reach-out-as-tests-do.md
 - The declared-operations checks in op-grades' tests — arch/the-declared-operations-checks-in-op-grades-tests.md
 - Language facilities the tool leaves unclassified — arch/language-facilities-the-tool-leaves-unclassified.md
 - The fleet workers are boundary modules; build and release scripts reach out as tests do — arch/the-fleet-workers-are-boundary-modules-build-and-release-scripts-reach-out-as-te.md
