@@ -11,9 +11,11 @@ const HEADER = F.map((f) => f.name);
 /** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
 const declare = (w, source, extra = {}) => w.c.declareTable({ source, schema: { fields: F }, header: HEADER, by: V("bob"), ...extra });
+/** @param {string} a @param {string} v */
 const cell = (a, v) => ({ source: { kind: "sheet-cell", cell: a }, value: v, type: "s" });
 const COLS = ["A", "B", "C", "D", "E"];
 /* a block of rows from sheet row `first`; "" is a cell the reader lists none of */
+/** @param {string[][]} rows @param {number} [first] */
 const cellsOf = (rows, first = 1) => rows.flatMap((r, i) => r.flatMap((v, c) => (v === "" ? [] : [cell(`${COLS[c]}${first + i}`, v)])));
 const readRows = async (w, sha) => (await w.c.readTable({ sha, viewer: V("bob"), limit: 1000 })).page.rows;
 
@@ -57,11 +59,14 @@ test("R47 (G182) each money fact cites the sheet's own row (source.row), the bla
   for (const id of ["P100", "P003", "P004", "P005", "P006"]) w.person(`Person ${id}`, id);
   const t = await w.c.declareTable({ source: w.sheet(cellsOf(SHEET.map((r) => [...r]), 1).concat([]), "A1:D5"), schema: { fields }, header: HEADER, roles, by: V("bob") });
   assert.equal(code(t), "ok", JSON.stringify(t).slice(0, 300));
+  if (!t.ok) assert.fail(t.detail);
   const b = w.c.adoptBinding({ table: t.sha, roles: { amount: "amount", payer: "payer", payee: "payee", kind: { value: "payment" }, phase: { value: "actual" },
     stage: { value: "paid" }, basis: { value: "cash" }, currency: { value: "USD" }, period: { value: "FY2025-26" } }, by: V("bob") });
   /* table rows 1, 3 and 0 (P003, P005 and P100 with an empty payee, refused) are asked for */
+  if (!b.ok) assert.fail(b.detail);
   const r = await w.c.ingestMoney({ binding: b.binding, rows: [0, 1, 3], by: V("bob") });
   assert.equal(r.ok, true);
+  if (!("written" in r)) assert.fail("the rows are ingested, not started in the background");
   assert.deepEqual(r.written.map((x) => x.row), [1, 3], JSON.stringify(r.not_written));
   assert.deepEqual(w.money.calls.map((c) => c.source.row), [3, 5], "the sheet's rows 3 and 5 (the header is row 1, the blank row 4)");
   /* control: a CSV table keeps its position as the row */
@@ -69,6 +74,7 @@ test("R47 (G182) each money fact cites the sheet's own row (source.row), the bla
   const cb = w.c.adoptBinding({ table: csvT.sha, roles: { amount: "amount", payer: "payer", payee: "payee", kind: { value: "payment" }, phase: { value: "actual" },
     stage: { value: "paid" }, basis: { value: "cash" }, currency: { value: "USD" }, period: { value: "FY2025-26" } }, by: V("bob") });
   w.money.calls.length = 0;
+  if (!cb.ok) assert.fail(cb.detail);
   await w.c.ingestMoney({ binding: cb.binding, rows: [0], by: V("bob") });
   assert.equal(w.money.calls[0].source.row, 0);
 });

@@ -6,10 +6,15 @@ import assert from "node:assert/strict";
 import { seeded, V } from "./fixture.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
 
+/** @param {{ locale?: string }} [extra] */
 const AMOUNT = (extra = {}) => ({ name: "amount", type: "string", ...extra });
+/** @param {{ locale?: string }} [extra] */
 const fields = (extra) => [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, AMOUNT(extra)];
 const roles = { payer: { role: "payer", scheme: "ellery_person" }, payee: { role: "payee", scheme: "ellery_person" }, amount: { role: "amount" } };
+/** @param {string} v */
 const quote = (v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+/** A record's member by name, there. @template T @param {{ [name: string]: T }} rec @param {string} name @returns {T} */
+const at = (rec, name) => { const v = rec[name]; assert.ok(v !== undefined, name); return v; };
 const BIND = { kind: { value: "payment" }, phase: { value: "actual" }, stage: { value: "paid" }, basis: { value: "cash" }, currency: { value: "USD" },
   period: { value: "2025-07-01/2026-06-30" } };
 
@@ -21,9 +26,11 @@ async function ingest(w, cells, { amountField = {}, bind = {} } = {}) {
   const t = await w.table(text, fields(amountField), { roles });
   const b = w.c.adoptBinding({ table: t.sha, roles: { amount: "amount", payer: "payer", payee: "payee", ...BIND, ...bind }, by: V("bob") });
   assert.equal(b.ok, true, JSON.stringify(b));
+  if (!b.ok) assert.fail("the binding is adopted");
   w.money.calls.length = 0;
   const r = await w.c.ingestMoney({ binding: b.binding, rows: cells.map((_, i) => i), by: V("bob") });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
+  if (!("written" in r)) assert.fail("the rows are ingested, not started in the background");
   return { facts: w.money.calls, written: r.written, notWritten: Object.fromEntries(r.not_written.map((n) => [n.row, n])) };
 }
 
@@ -50,7 +57,7 @@ test("R49 (G182) separators follow the source's stated locale (the amount column
   const de = await ingest(w2, ["1,234", "1.234", "1.234,56"], { amountField: { locale: "de-DE" } });
   assert.deepEqual(de.facts.map((f) => f.amount), ["1.234", "1234", "1234.56"], "the source's stated locale wins over the team's");
   const strict = await ingest(seeded(), ["1.234,56"], { amountField: { locale: "en-GB" } });
-  assert.equal(strict.notWritten[0].reason, "AMOUNT_NOT_READ", "a figure the stated locale does not read is not read, never re-guessed");
+  assert.equal(at(strict.notWritten, "0").reason, "AMOUNT_NOT_READ", "a figure the stated locale does not read is not read, never re-guessed");
 });
 
 test("R49 (G182) with no locale stated by the source or the team, 1.234,56 and 1 234,56 and 1,5 are read by their shape, and 1,234 and 1.234 (which the two conventions read differently) are stated undetermined, never guessed", async () => {
@@ -74,6 +81,7 @@ test("R49 (G182) an XLSX date serial is a date: a date-formatted cell the reader
   const w = seeded();
   assert.ok(w.c);
   const F = [{ name: "when", type: "date" }, { name: "amount", type: "string" }];
+  /** @param {string} a @param {string} v @param {{ type?: string, serial?: string }} [extra] */
   const c = (a, v, extra = {}) => ({ source: { kind: "sheet-cell", cell: a }, value: v, type: "s", ...extra });
   const cells = [c("A1", "when"), c("B1", "amount"), c("A2", "2024-01-15", { type: "date", serial: "45306" }), c("B2", "5"), c("A3", "45306", { type: "number" }), c("B3", "6")];
   const t = await w.c.declareTable({ source: w.sheet(cells, "A1:B3"), schema: { fields: F }, header: ["when", "amount"], by: V("bob") });
