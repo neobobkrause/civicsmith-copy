@@ -35,6 +35,9 @@ const list = (v) => {
   if (!isList(v)) throw new TypeError("not a list");
   return v;
 };
+/** What spreading `v` into an object copies: an object's own members, a string's characters by index, nothing of any
+ *  other value. @param {unknown} v @returns {object} */
+const spreadOf = (v) => (typeof v === "string" ? { ...v.split("") } : v && typeof v === "object" ? v : {});
 /** What a table of this file's, by ref, holds at `ref`; every ref it is read at is one it was built with, and as handing
  *  on nothing, a TypeError where it holds none. @template T @param {{readonly [ref: string]: T}} o @param {string} ref @returns {T} */
 const heldAt = (o, ref) => {
@@ -280,7 +283,7 @@ test("R23 a marked photo and a photo with nothing to obscure each travel only as
 
 test("R23 R3 R5 no route of this module serves a photo's original, marked or not, though the published bucket and the evidence store hold its bytes: publishedbytes answers NO_PUBLISHED_PART, the same bytes as for a hash never published, in raw and container form; verify answers it unpublished; publishedcase and the published manifest name only the copy; the copy answers by its hash", async () => {
   const { w, env, m, shas, copies } = await scene();
-  const never = rec(await (await call(w, env, "publishedbytes", { sha256: sha("never existed anywhere") })).json());
+  const never = await (await call(w, env, "publishedbytes", { sha256: sha("never existed anywhere") })).json();
   for (const ref of [MARKED, PLAIN]) {
     /** @type {{format?: string, part?: number}[]} */
     const asks = [{}, { format: "zip" }, { format: "zip", part: 1 }];
@@ -290,7 +293,7 @@ test("R23 R3 R5 no route of this module serves a photo's original, marked or not
       const b = rec(await r.json());
       assert.equal(b.reason, "NO_PUBLISHED_PART");
       assert.equal(b.check, "C-98.1");
-      if (!q.format) assert.deepEqual({ ...b, sha256: null }, { ...never, sha256: null }, "as a hash never published");
+      if (!q.format) assert.deepEqual({ ...b, sha256: null }, { ...spreadOf(never), sha256: null }, "as a hash never published");
     }
     const v = w.pr.verifySha(heldAt(shas, ref));
     assert.equal(v.published, false, `${ref}: verify`);
