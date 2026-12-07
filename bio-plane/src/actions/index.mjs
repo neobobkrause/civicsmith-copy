@@ -942,6 +942,11 @@ export class Actions {
   }
 
   /* K57's small helpers, copied from the retired legacy store at the extraction; this module keeps its own copy. */
+  /**
+   * A `state_history` entry as `#appendStateHistory` writes it: its instant, and the rest written as text.
+   * @typedef {{ timestamp: string, from_state: unknown, to_state: unknown, blurb: unknown, author: unknown }} StateHistoryLine
+   */
+  /** @param {string} text a document @param {StateHistoryLine} e @returns {string | null} null when it cannot be spliced */
   static #appendStateHistory(text, e) {
     const lines = text.split("\n");
     if (lines[0] !== "---") return null;
@@ -953,35 +958,47 @@ export class Actions {
                    `    blurb: "${e.blurb}"`,
                    `    author: ${e.author}`];
     let at = -1;
-    for (let i = 1; i < end; i++) if (/^state_history:/.test(lines[i])) { at = i; break; }
+    for (let i = 1; i < end; i++) if (/^state_history:/.test(lines[i] ?? "")) { at = i; break; }
     if (at === -1) return [...lines.slice(0, end), "state_history:", ...block, ...lines.slice(end)].join("\n");
-    const rest = lines[at].slice("state_history:".length).trim();
+    /* `at` is a line found above, so it is held. */
+    const rest = (lines[at] ?? "").slice("state_history:".length).trim();
     if (rest === "[]") return [...lines.slice(0, at), "state_history:", ...block, ...lines.slice(at + 1)].join("\n");
     if (rest !== "") return null;
     let last = at;
     for (let i = at + 1; i < end; i++) {
-      if (/^\s/.test(lines[i]) && lines[i].trim() !== "") last = i;
+      /* `i` is below `end`, a line held. */
+      const l = lines[i] ?? "";
+      if (/^\s/.test(l) && l.trim() !== "") last = i;
       else break;
     }
     return [...lines.slice(0, last + 1), ...block, ...lines.slice(last + 1)].join("\n");
   }
+  /** @param {string} text a document @param {string} key @param {unknown} value written as text @returns {string} */
   static #setScalar(text, key, value) {
     const lines = text.split("\n");
     const end = lines.indexOf("---", 1);
     for (let i = 1; i < (end === -1 ? lines.length : end); i++) {
-      if (lines[i].startsWith(key + ":")) { lines[i] = `${key}: ${value}`; return lines.join("\n"); }
+      /* `i` is below the count of lines, a line held. */
+      if ((lines[i] ?? "").startsWith(key + ":")) { lines[i] = `${key}: ${value}`; return lines.join("\n"); }
     }
     return text;
   }
+  /** @param {string} text a document @param {string} key @param {unknown} value written as text @returns {string} */
   static #setOrAddScalar(text, key, value) {
     const lines = text.split("\n");
     if (lines[0] !== "---") return text;
     const end = lines.indexOf("---", 1);
     if (end === -1) return text;
     for (let i = 1; i < end; i++)
-      if (lines[i].startsWith(key + ":")) { lines[i] = `${key}: ${value}`; return lines.join("\n"); }
+      if ((lines[i] ?? "").startsWith(key + ":")) { lines[i] = `${key}: ${value}`; return lines.join("\n"); }
     return [...lines.slice(0, end), `${key}: ${value}`, ...lines.slice(end)].join("\n");
   }
+  /**
+   * A `references` entry as `#spliceReferences` writes it, each part written as text.
+   * @typedef {{ readonly rel: unknown, readonly target: unknown, readonly status: unknown, readonly note?: unknown }} ReferenceLine
+   */
+  /** @param {string} text a document @param {readonly ReferenceLine[]} additions @returns {string | null} null when it cannot
+   *  be spliced */
   static #spliceReferences(text, additions) {
     const lines = text.split("\n");
     if (lines[0] !== "---") return null;
@@ -990,24 +1007,30 @@ export class Actions {
     const block = additions.map((a) =>
       localize("actions.index.rel_rel_target_target_status", "  - rel: {rel}\n    target: {target}\n    status: {status}\n    note: \"{v1}\"", { rel: String(a.rel), target: String(a.target), status: String(a.status), v1: String(a.note ?? "") }));
     let ref = -1;
-    for (let i = 1; i < end; i++) if (/^references:/.test(lines[i])) { ref = i; break; }
+    for (let i = 1; i < end; i++) if (/^references:/.test(lines[i] ?? "")) { ref = i; break; }
     if (ref === -1) return [...lines.slice(0, end), "references:", ...block, ...lines.slice(end)].join("\n");
-    const rest = lines[ref].slice("references:".length).trim();
+    /* `ref` is a line found above, so it is held. */
+    const rest = (lines[ref] ?? "").slice("references:".length).trim();
     if (rest === "[]") return [...lines.slice(0, ref), "references:", ...block, ...lines.slice(ref + 1)].join("\n");
     if (rest !== "") return null;
     let last = ref;
     for (let i = ref + 1; i < end; i++) {
-      if (lines[i].trim() === "") continue;
-      if (/^\s/.test(lines[i])) { last = i; continue; }
+      /* `i` is below `end`, a line held. */
+      const l = lines[i] ?? "";
+      if (l.trim() === "") continue;
+      if (/^\s/.test(l)) { last = i; continue; }
       break;
     }
     return [...lines.slice(0, last + 1), ...block, ...lines.slice(last + 1)].join("\n");
   }
+  /** @param {unknown} s @returns {string} */
   static #fmSafe(s) { return String(s ?? "").replace(/[\r\n]+/g, " ").replace(/["\\]/g, "'").trim(); }
+  /** @param {number} [n] how many random bytes @returns {string} their hex */
   static #rand(n = 32) {
     return [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
   }
   /* One Session Log appender for this module's writers. */
+  /** @param {string} text a document @param {string} entry @returns {string} */
   static #appendSessionLog(text, entry) {
     const at = text.indexOf("## Session Log");
     if (at < 0) return localize("actions.index.text_session_log_entry", "{text}\n## Session Log\n\n{entry}", { text: String(text), entry: String(entry) });
@@ -1016,6 +1039,12 @@ export class Actions {
     return text.slice(0, cut) + entry + "\n" + text.slice(cut);
   }
   /* A revision of `id` through promotion, carrying every other live file (R14, R16, R18, R24). */
+  /**
+   * @param {string} id @param {string} text the new `bundle.md` @param {FrontMap} fm its front matter
+   * @param {Row} b the bundle's `bundles` row @param {string} when @param {string} who
+   * @param {{ readonly viewer?: unknown, readonly [mark: string]: unknown }} [marks] the package's further members
+   * @param {string | null} [state] @returns {PromoteAnswer}
+   */
   #revise(id, text, fm, b, when, who, marks = {}, state = null) {
     const bytes = new TextEncoder().encode(text);
     return this.promotion.promote({
@@ -1031,20 +1060,51 @@ export class Actions {
 
   /* ================================================================ the write: promotion's step (R1–R3, R7, R11, R33) */
 
-  /** R2: the governing-laws block as one comparable value (`[]` and absent are one state). */
+  /** @import { StepContext, StepRefusal } from "../promotion/index.mjs" */
+  /** @import { NoSuchEntityRefusal, NotAProceedingRefusal } from "../entities/index.mjs" */
+  /**
+   * An action's front matter as the write's arms read it: promotion's `docFm` (the document's parsed front matter, stated
+   * there as an object read member by member), or the held document's `FrontMap`; each field guarded where it is read.
+   * @typedef {{ readonly [field: string]: unknown }} FmRead
+   */
+  /**
+   * A grammar finding as an arm of action-grammar pushes it, and as `findingsOf` reads it.
+   * @typedef {{ check: string, severity: string, message: string, code?: string, repairs?: string[] }} GrammarFinding
+   */
+  /** A grammar finding that carries its code (`overrideGroundFindings` codes each one it pushes).
+   *  @typedef {{ check: string, severity: string, message: string, code: string, repairs?: string[] }} CodedFinding */
+  /** A finding this module states itself at the write: its check and its sentence, and the repairs where it names them.
+   *  @typedef {{ check: string, detail: string, repairs?: string[] }} WriteFinding */
+  /** A list, read entry by entry (`Array.isArray`). @param {unknown} v @returns {v is readonly unknown[]} */
+  static #isList(v) { return Array.isArray(v); }
+  /** An object, read member by member (`v && typeof v === "object"`). @param {unknown} v @returns {v is FmRead} */
+  static #isRead(v) { return !!v && typeof v === "object"; }
+  /** A value whose members a read reaches (`v.x` of a truthy value that is an object or a function; a truthy scalar holds
+   *  none). @param {unknown} v @returns {v is FmRead} */
+  static #isMember(v) { return !!v && (typeof v === "object" || typeof v === "function"); }
+
+  /** R2: the governing-laws block as one comparable value (`[]` and absent are one state).
+   *  @param {FmRead | null | undefined} fm @returns {string} */
   static #lawsKey(fm) {
     if (!fm || typeof fm !== "object") return "unreadable";
     const g = fm.governing_laws;
-    const l = Array.isArray(g) && g.length ? g : (g === undefined || g === null || (Array.isArray(g) && !g.length)) ? null : g;
+    const l = Actions.#isList(g) && g.length ? g : (g === undefined || g === null || (Actions.#isList(g) && !g.length)) ? null : g;
     return JSON.stringify([l, fm.governing_laws_by ?? null, fm.governing_laws_at ?? null]);
   }
 
   /* D-149 / C-73.1 (R2) — AN ACTION'S GOVERNING LAWS ARE SET BY `op=actionlaws` AND BY NOTHING ELSE. Asked of every
      creation and revision of an action, replay included: any difference not carried under LAWS_ACT is refused. */
+  /** @param {unknown} head promotion's head row of the bundle (null for a creation) @returns {unknown} its `type`, as
+   *  `head.type` reads it of a truthy value */
+  static #headType(head) {
+    return (typeof head === "object" || typeof head === "function") && head !== null && "type" in head ? head.type : undefined;
+  }
+  /** @param {StepContext} c @param {FrontMap | null} heldFm @param {FmRead | null} nextFm @param {boolean | null} isAction
+   *  @returns {ActionRefusal | null} */
   #lawsFence(c, heldFm, nextFm, isAction) {
     const { pkg, bundleId, head } = c;
-    const heldAction = head && normalizeType(head.type) === "action";
-    if (pkg[LAWS_ACT] || !(heldAction || (!head && isAction))) return null;
+    const heldAction = head && normalizeType(Actions.#headType(head)) === "action";
+    if ((LAWS_ACT in pkg && pkg[LAWS_ACT]) || !(heldAction || (!head && isAction))) return null;
     const was = head ? Actions.#lawsKey(heldFm) : JSON.stringify([null, null, null]);
     const now = Actions.#lawsKey(nextFm);
     /* DEC-49 REGION is-promote-governing-laws */
@@ -1061,6 +1121,11 @@ export class Actions {
    * tier fence (`act` false) and `actionRiskTier` (`act` true). At the write it asks a CHANGE, never a presence: a
    * machine may carry a member's tier forward unchanged, and may leave undetermined a tier no member ever set; it may
    * not set one, change one, or drop a member's 1, 2 or 3. At the act a machine is refused whatever it asks for. */
+  /**
+   * @param {{ who: string, nextTier: unknown, heldTier: unknown, cur: boolean, act: boolean }} asked the author, the tier
+   *   stated and the one held (action-grammar's `riskTierState`), whether a version is held, and whether the act asks
+   * @returns {ActionRefusal | null}
+   */
   #machineRiskTierRefusal({ who, nextTier, heldTier, cur, act }) {
     const heldSet = heldTier === 1 || heldTier === 2 || heldTier === 3;
     /* DEC-49 REGION is-machine-set-risk-tier */
@@ -1075,13 +1140,18 @@ export class Actions {
   }
 
   /* REC-214 / C-90.1 (R1) — AFTER INTAKE, A TIER CHANGES THROUGH `op=actionrisktier` AND NOTHING ELSE. */
+  /** @param {StepContext} c @param {FrontMap | null} heldFm @param {FmRead} nextFm @param {string} who
+   *  @returns {ActionRefusal | null} */
   #tierFence(c, heldFm, nextFm, who) {
     const { pkg, bundleId, head } = c;
+    /** @type {unknown} action-grammar's tier state: 1, 2, 3, "undetermined", or null (its kind is unstated there) */
     const nextTier = riskTierState(nextFm.risk_tier);
+    /** @type {unknown} as `nextTier`, of the held version */
     const heldTier = riskTierState(heldFm ? heldFm.risk_tier : undefined);
     const machine = this.#machineRiskTierRefusal({ who, nextTier, heldTier, cur: !!head, act: false });
     if (machine) return machine;
-    if (pkg[RISK_TIER_ACT]) return null;
+    if (RISK_TIER_ACT in pkg && pkg[RISK_TIER_ACT]) return null;
+    /** @param {FmRead | null} x @returns {string} */
     const histKey = (x) => JSON.stringify(x && typeof x === "object" && x.risk_tier_history !== undefined
                                           && x.risk_tier_history !== null ? x.risk_tier_history : []);
     const tierMoved = head ? nextTier !== heldTier : false;
@@ -1099,7 +1169,10 @@ export class Actions {
   }
 
   /* D-689 / C-32.20 (R5): a machine or unstamped author may not state `law` on a creation, nor change or remove it. */
+  /** @param {FrontMap | null} heldFm @param {FmRead} nextFm @param {string} who @param {boolean} creation
+   *  @returns {ActionRefusal | null} */
   #machineRecordsLawRefusal(heldFm, nextFm, who, creation) {
+    /** @param {FmRead | null} fm @returns {string | null} */
     const lawOf = (fm) => (fm && typeof fm.law === "string" && fm.law.trim() ? fm.law.trim() : null);
     const was = creation ? null : lawOf(heldFm), now = lawOf(nextFm);
     /* DEC-49 REGION is-machine-state-records-law */
@@ -1114,6 +1187,9 @@ export class Actions {
 
   /* R6, R7, R9, R10, R33: the C-2.10 arms enforced at the write (C-73.6, C-101), each by its own name, carrying the
      arm's own findings. A MISSING counterparty and a pending entry PAST its date land; the audit reports them (R51). */
+  /* Its answer is left unstated: the law arm's refusal is action-grammar's `recordsLawRefusal`, whose kind (its `ok`
+     read as a boolean) only action-grammar can state; the rest are `ActionRefusal` or null. */
+  /** @param {StepContext} c @param {FrontMap | null} heldFm @param {FmRead} nextFm @param {string} who */
   #writeArms(c, heldFm, nextFm, who) {
     const { head, writer, operation } = c;
     const creation = !head;
@@ -1124,7 +1200,9 @@ export class Actions {
     const kindMoved = creation || !heldFm || heldFm.action_kind !== nextFm.action_kind;
     if (kindMoved) {
       const kinds = this.kinds();
-      if (!kinds.includes(nextFm.action_kind))
+      /** @type {readonly unknown[]} the kinds offered, asked of the value stated */
+      const offered = kinds;
+      if (!offered.includes(nextFm.action_kind))
         return refuse("ACTION_KIND_UNKNOWN", localize("actions.index.action_kind_string_is_not", "action_kind '{String}' is not a kind your team's Civicsmith offers: one of {kinds}. Nothing was written.", { String: String(String(nextFm.action_kind).slice(0, 40)), kinds: String(kinds.join(", ")) }), { legal: kinds });
     }
     /* END DEC-49 REGION is-promote-action-kind */
@@ -1137,53 +1215,70 @@ export class Actions {
     const cp = nextFm.counterparty;
     const cpMoved = creation || !heldFm || JSON.stringify(heldFm.counterparty ?? null) !== JSON.stringify(cp ?? null);
     if (cpMoved && cp !== undefined && cp !== null) {
+      /** @type {GrammarFinding[]} */
       const cf = [];
       counterpartyFindings(nextFm, cf);
       /* R9: a NEW named office states its role and body (the earlier `{state: named, name}` reads, never written). */
-      const office = cp && typeof cp === "object" && !Array.isArray(cp) && cp.state === "named"
+      const office = Actions.#isRead(cp) && !Array.isArray(cp) && cp.state === "named"
         && (cp.kind === undefined || cp.kind === null || cp.kind === "office")
         && !(typeof cp.role === "string" && cp.role.trim() && typeof cp.body === "string" && cp.body.trim());
       /* R9: never a private individual: an `entity_id` the subject registry holds as a person (entities R5). */
-      const eid = cp && typeof cp === "object" && !Array.isArray(cp) && typeof cp.entity_id === "string" ? cp.entity_id.trim() : "";
+      const eid = Actions.#isRead(cp) && !Array.isArray(cp) && typeof cp.entity_id === "string" ? cp.entity_id.trim() : "";
       const eidKind = !cf.length && eid ? this.#entityKind(eid) : null;
       if (!cf.length && eid && eidKind === "person")
         cf.push({ check: "C-2.10", severity: "error", message: localize("actions.index.counterparty_entity_id_eid_names", "counterparty.entity_id '{eid}' names a person in the subject registry: an action is addressed to an office, an organisation or an audience, never a private individual (R9, arm: person)", { eid: String(eid.slice(0, 40)) }) });
       /* R9 (K1484 row 5; B1a.14): an office arm's entity id names an office entity the registry holds. */
       else if (!cf.length && eid && addresseeIsOffice(cp) && eidKind !== "office")
         cf.push({ check: "C-2.10", severity: "error", message: localize("actions.index.counterparty_entity_id_eid_names_2", "counterparty.entity_id '{eid}' names {v1}: an office addressee's entity is an office entity (R9, arm: office)", { eid: String(eid.slice(0, 40)), v1: String(eidKind ? `an entity of kind ${eidKind}` : "no entity the subject registry holds") }) });
+      /* the first finding, held exactly when `cf` holds any */
+      const first = cf[0];
       if (cf.length || office)
-        return refuse("COUNTERPARTY_REFUSED", cf.length ? cf[0].message
+        return refuse("COUNTERPARTY_REFUSED", first ? first.message
           : localize("actions.index.a_named_counterparty_is_an", "a named counterparty is an office, stated by its official role and the body it belongs to (R9). Nothing was written."),
           { findings: findingsOf(cf.length ? cf : [{ check: "C-2.10", severity: "error", message: "counterparty names no office (role and body)" }]) });
     }
     /* END DEC-49 REGION is-promote-counterparty */
     /* DEC-49 REGION is-promote-action-resolution */
-    if (nextFm.current_state === "resolved" && !RESOLUTIONS.includes(nextFm.resolution))
+    /** @type {readonly unknown[]} the resolutions, asked of the value stated */
+    const resolutions = RESOLUTIONS;
+    if (nextFm.current_state === "resolved" && !resolutions.includes(nextFm.resolution))
       return refuse("ACTION_RESOLUTION_REFUSED", localize("actions.index.a_resolved_action_names_how", "a resolved action names how it ended: one of {RESOLUTIONS}. Nothing was written.", { RESOLUTIONS: String(RESOLUTIONS.join(", ")) }), { legal: RESOLUTIONS });
     /* END DEC-49 REGION is-promote-action-resolution */
     /* DEC-49 REGION is-promote-clock */
     const clock = nextFm.clock;
     if (clock !== undefined && clock !== null) {
+      /** @type {WriteFinding[]} */
       const bad = [];
-      if (!Array.isArray(clock)) bad.push({ check: "C-11.1", detail: "clock is not a list of entries" });
+      if (!Actions.#isList(clock)) bad.push({ check: "C-11.1", detail: "clock is not a list of entries" });
       else clock.forEach((e, i) => {
-        if (!e || typeof e !== "object" || !e.text || !e.description) bad.push({ check: "C-11.1", detail: `clock[${i}] lacks the {text, description} shape` });
+        if (!Actions.#isRead(e) || !e.text || !e.description) bad.push({ check: "C-11.1", detail: `clock[${i}] lacks the {text, description} shape` });
         else {
-          if (!/^\d{4}-\d{2}-\d{2}$/.test(e.date || "")) bad.push({ check: "C-11.1", detail: localize("actions.index.clock_i_date_date_is", "clock[{i}].date '{date}' is not YYYY-MM-DD", { i: String(i), date: String(e.date) }) });
+          /* `test` reads its argument as `String` does (front matter holds no symbol). */
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(String(e.date || ""))) bad.push({ check: "C-11.1", detail: localize("actions.index.clock_i_date_date_is", "clock[{i}].date '{date}' is not YYYY-MM-DD", { i: String(i), date: String(e.date) }) });
           if (typeof e.basis !== "string" || !e.basis.trim()) bad.push({ check: "C-11.1", detail: `clock[${i}] has no basis (the statute, order, or commitment the date derives from)` });
-          if (!["pending", "met", "overdue", "waived"].includes(e.status)) bad.push({ check: "C-11.1", detail: `clock[${i}].status '${e.status}' is not one of: pending, met, overdue, waived` });
+          /** @type {readonly unknown[]} */
+          const statuses = ["pending", "met", "overdue", "waived"];
+          if (!statuses.includes(e.status)) bad.push({ check: "C-11.1", detail: `clock[${i}].status '${e.status}' is not one of: pending, met, overdue, waived` });
         }
       });
-      if (bad.length) return refuse("CLOCK_REFUSED", bad[0].detail, { findings: bad });
+      /* the first finding, held exactly when `bad` holds any */
+      const first = bad[0];
+      if (first) return refuse("CLOCK_REFUSED", first.detail, { findings: bad });
     }
     /* END DEC-49 REGION is-promote-clock */
     /* DEC-49 REGION is-promote-clock-mechanical */
     if (!creation && (!who || isMachineIdentity(who) || writer === "mechanical")) {
       /* R33, R98, R100 (K1444 (iii)): "passed" on the local day of the action's zone; with none held no entry has passed. */
-      const nowMs = this.#nowMs(null), zone = actionZone(heldFm || nextFm, this.governingView());
+      /* `nextFm` is this action's own document's front matter: record-grammar's `FrontMap`, as promotion parsed it from
+         the bundle's `bundle.md` (or `check` did), carried by promotion as an object read by member; read here as its own
+         bundle's file (ARCH: unknown values a module reads from its own channel, case 3). */
+      const nowMs = this.#nowMs(null),
+        zone = actionZone(heldFm || /** @type {FrontMap} this action's own document's front matter */ (nextFm), this.governingView());
       const today = localToday(nowMs, zone) ?? "0000-00-00";
-      const heldClock = heldFm && Array.isArray(heldFm.clock) ? heldFm.clock : [];
-      const nextClock = Array.isArray(clock) ? clock : [];
+      /* the held `clock[]` itself, or none (`clockItems`: `heldFm && Array.isArray(heldFm.clock) ? heldFm.clock : []`) */
+      const heldClock = clockItems(heldFm);
+      /** @type {readonly unknown[]} */
+      const nextClock = Actions.#isList(clock) ? clock : [];
       const recheck = writer === "mechanical" && operation === "deadline-recheck";
       /* R98 (N922): a pending entry carrying a time of day is also moved once that instant has passed in its zone. */
       const moved = clockMovesNotMechanical(heldClock, nextClock, today).filter((m) => !(m.from === "pending"
@@ -1198,25 +1293,34 @@ export class Actions {
   }
 
   /* R33: a clock entry with its status left out, so a comparison sees every other key. */
+  /** @param {unknown} e a clock entry @returns {string} */
   static #clockShape(e) {
-    if (!e || typeof e !== "object") return JSON.stringify(e ?? null);
+    if (!Actions.#isRead(e)) return JSON.stringify(e ?? null);
     return JSON.stringify(Object.keys(e).filter((k) => k !== "status").sort().map((k) => [k, e[k]]));
   }
 
   /** R8, R74 (T45): the premise override a document states, `{ground, reason}`, or null when it states none. The bytes
    *  hold the ground flat on the override (`ground_kind`, `ground_citation`, `ground_date`, `ground_what`,
    *  `ground_when`: the restricted grammar holds no map inside a map; K2849), presented as R74's object by
-   *  action-grammar's `premiseOverrideOf`; `ground` is null for an override written before T45 with its reason alone. */
+   *  action-grammar's `premiseOverrideOf`; `ground` is null for an override written before T45 with its reason alone.
+   *  Writes nothing.
+   *  @param {unknown} fm an action's front matter (anything else states no override)
+   *  @returns {{ ground: unknown, reason: string } | null} `ground` as action-grammar's `premiseOverrideOf` presents it (its
+   *    kind is unstated there) */
   static overrideOf(fm) {
-    const o = fm && typeof fm === "object" ? fm.premise_override : null;
-    if (!(o && typeof o === "object" && !Array.isArray(o) && typeof o.reason === "string" && o.reason.trim())) return null;
-    return { ground: premiseOverrideOf(o).ground, reason: o.reason.trim() };
+    const o = Actions.#isRead(fm) ? fm.premise_override : null;
+    /* the override read by member where it is a map */
+    const held = Actions.#isRead(o) && !Array.isArray(o) ? o : null;
+    if (!(held && typeof held.reason === "string" && held.reason.trim())) return null;
+    return { ground: premiseOverrideOf(held).ground, reason: held.reason.trim() };
   }
 
   /* R8 (K600 (a)), R74 (T45), R9 (D1): the premise override and a breach action's addressee. The override is stated by
      a member on the write that first sets `breach: true`, with a ground and a reason, and then never edited, removed or
      added; a breach action that states its addressee addresses an office. */
+  /** @param {FrontMap | null} heldFm @param {FmRead} nextFm @param {string} who @returns {ActionRefusal | null} */
   #overrideAndAddressee(heldFm, nextFm, who) {
+    /** @param {FmRead | null} fm @returns {string} */
     const key = (fm) => JSON.stringify(fm && fm.premise_override !== undefined ? fm.premise_override : null);
     const held = key(heldFm), next = key(nextFm);
     if (held !== next) {
@@ -1232,9 +1336,11 @@ export class Actions {
           ? "this write edits or removes the action's premise override. It is stated once and kept as it was. Nothing was written."
           : "a premise override is stated on the creation or revision that first marks the action a breach, and on no "
             + "other write. Nothing was written.");
-      const keys = o && typeof o === "object" && !Array.isArray(o) ? Object.keys(o) : null;
-      if (!keys || keys.some((k) => k !== "reason" && !OVERRIDE_KEYS.includes(k)) || typeof o.reason !== "string"
-          || !o.reason.trim() || o.reason.length > NOTE_MAX || /["\\\r\n]/.test(o.reason))
+      /* the override read by member where it is a map; `keys` is held exactly when `stated` is */
+      const stated = Actions.#isRead(o) && !Array.isArray(o) ? o : null;
+      const keys = stated ? Object.keys(stated) : null;
+      if (!stated || !keys || keys.some((k) => k !== "reason" && !OVERRIDE_KEYS.includes(k)) || typeof stated.reason !== "string"
+          || !stated.reason.trim() || stated.reason.length > NOTE_MAX || /["\\\r\n]/.test(stated.reason))
         return refuse("PREMISE_OVERRIDE_REFUSED", `premise_override is {ground, reason}: the reason 1 to ${NOTE_MAX} `
           + "characters with no quote, backslash or line break, and nothing else beside them. Nothing was written.",
           { max: NOTE_MAX });
@@ -1243,26 +1349,32 @@ export class Actions {
          names both and carries the quick route (a case of one finding run through every publication check, on which a
          member may determine; `action-clocks` answers the deadline's window beside it, reconciliation R16); a malformed
          ground is refused by the grammar's first finding, naming the part. */
+      /** @type {CodedFinding[]} */
       const found = [];
       overrideGroundFindings(Actions.overrideOf(nextFm), found);
       const errors = found.filter((x) => x.severity === "error");
+      /* the first error, held exactly when `errors` holds any */
+      const first = errors[0];
       /* DEC-49 REGION is-override-ground */
-      if (errors.length)
-        return refuse(errors[0].code, localize("actions.index.message_nothing_was_written", "{message}. Nothing was written.", { message: String(errors[0].message) }), { findings: findingsOf(errors),
-          ...(errors[0].code === "OVERRIDE_NO_GROUND" ? { grounds: [...OVERRIDE_GROUNDS], quick_route: { ...QUICK_ROUTE } } : {}) });
+      if (first)
+        return refuse(first.code, localize("actions.index.message_nothing_was_written", "{message}. Nothing was written.", { message: String(first.message) }), { findings: findingsOf(errors),
+          ...(first.code === "OVERRIDE_NO_GROUND" ? { grounds: [...OVERRIDE_GROUNDS], quick_route: { ...QUICK_ROUTE } } : {}) });
       /* END DEC-49 REGION is-override-ground */
     }
     const cp = nextFm.counterparty;
     /* DEC-49 REGION is-breach-addressee */
     if (nextFm.breach === true && cp !== undefined && cp !== null && !addresseeIsOffice(cp))
-      return refuse("ADDRESSEE_NOT_AN_OFFICE", localize("actions.index.an_action_recorded_for_a", "an action recorded for a breach is addressed to the office responsible, by its official role and body; this one is addressed to {v1}. Nothing was written.", { v1: String(cp && typeof cp === "object" && cp.state === "named" ? `a ${cp.kind}` : `${cp && cp.state ? `an addressee ${cp.state}` : "no office"}`) }), { counterparty_state: cp && typeof cp === "object" ? cp.state ?? null : null });
+      return refuse("ADDRESSEE_NOT_AN_OFFICE", localize("actions.index.an_action_recorded_for_a", "an action recorded for a breach is addressed to the office responsible, by its official role and body; this one is addressed to {v1}. Nothing was written.", { v1: String(Actions.#isRead(cp) && cp.state === "named" ? `a ${cp.kind}` : `${Actions.#isRead(cp) && cp.state ? `an addressee ${cp.state}` : "no office"}`) }), { counterparty_state: Actions.#isRead(cp) ? cp.state ?? null : null });
     /* END DEC-49 REGION is-breach-addressee */
     return null;
   }
 
   /* R45 (D5), R46 (Bob's ruling 1 of 2026-09-29): the group's contact, set or changed by a member and naming one; the
      plan and option an action was started from, set on its creation and never changed or removed. */
+  /** @param {StepContext} c @param {FrontMap | null} heldFm @param {FmRead} nextFm @param {string} who
+   *  @returns {ActionRefusal | null} */
   #contactAndPlan(c, heldFm, nextFm, who) {
+    /** @param {string} k @returns {boolean} */
     const same = (k) => JSON.stringify(heldFm && heldFm[k] !== undefined ? heldFm[k] : null)
       === JSON.stringify(nextFm[k] !== undefined ? nextFm[k] : null);
     if (!same("contact")) {
@@ -1271,10 +1383,12 @@ export class Actions {
         return refuse("MACHINE_CANNOT_SET_CONTACT", localize("actions.index.the_teams_contact_for_an", "the team's contact for an action is a member's choice; a machine credential may not set or change it. Nothing was written."));
       /* END DEC-49 REGION is-machine-contact */
       const id = contactId(nextFm.contact);
+      /** @type {unknown} membership's answer, read only for whether it names a member */
       let facts = null;
       if (id) { try { facts = this.membership.memberFacts(id); } catch { facts = null; } }
       if ((nextFm.contact !== undefined && nextFm.contact !== null) && !facts) return contactNotAMember();
     }
+    /** @param {FmRead} fm @param {string} k @returns {boolean} */
     const has = (fm, k) => fm && fm[k] !== undefined && fm[k] !== null && fm[k] !== "";
     /* DEC-49 REGION is-plan-link */
     if (c.head) {
@@ -1296,8 +1410,14 @@ export class Actions {
      changed only by a member and naming a record the author may see: a standard through `standards.standardRead`
      (`NO_SUCH_STANDARD`, minted by `standards.noSuchStandard`), a proceeding through the registry (`NO_SUCH_ENTITY`,
      minted by `entities.noSuchEntity`; another kind through `entities.notAProceeding`, R104). Asked only when the value moved. */
+  /** @param {FrontMap | null} heldFm @param {FmRead} nextFm @param {string} who @param {unknown} viewer */
   #heldLinks(heldFm, nextFm, who, viewer) {
-    const val = (fm, k) => (fm && typeof fm[k] === "string" && fm[k].trim() ? fm[k].trim() : fm && fm[k] !== undefined && fm[k] !== null && fm[k] !== "" ? fm[k] : null);
+    /* a field's value, trimmed where it is text; null where it is absent, null or empty */
+    /** @param {FmRead | null} fm @param {string} k @returns {unknown} */
+    const val = (fm, k) => {
+      const v = fm ? fm[k] : undefined;
+      return fm && typeof v === "string" && v.trim() ? v.trim() : fm && v !== undefined && v !== null && v !== "" ? v : null;
+    };
     const lawStd = val(nextFm, "law_standard");
     if (JSON.stringify(val(heldFm, "law_standard")) !== JSON.stringify(lawStd)) {
       if (!who || isMachineIdentity(who))
@@ -1329,6 +1449,7 @@ export class Actions {
     return null;
   }
   /* R65: null when `id` is a registered entity of kind `proceeding`, else the refusal. */
+  /** @param {unknown} id @returns {NoSuchEntityRefusal | NotAProceedingRefusal | null} */
   #proceedingRefusal(id) {
     const pid = typeof id === "string" ? id.trim() : "";
     const kind = pid ? this.#entityKind(pid) : null;
@@ -1344,7 +1465,9 @@ export class Actions {
      is judged before any write: a machine or unstamped author may not (R72: what a request asks the records for is a
      member's statement; a machine proposes it, `action-records` R3); then `action-records.seeksRefusal` (R70, its R10). Asked only when `seeks` moved, so a later
      revision is never refused for a progression's later version. */
+  /** @param {FrontMap | null} heldFm @param {FmRead} nextFm @param {string} who */
   #seeksFence(heldFm, nextFm, who) {
+    /** @param {FmRead | null} fm @returns {string} */
     const key = (fm) => JSON.stringify(fm && fm.seeks !== undefined && fm.seeks !== null ? fm.seeks : null);
     if (key(heldFm) === key(nextFm)) return null;
     /* DEC-49 REGION is-machine-state-seeks */
@@ -1358,11 +1481,22 @@ export class Actions {
   }
 
   /* T45: the errors of an action-grammar arm (R15, R20–R23), as the refusal reads them. */
-  static #errors(list) { return (Array.isArray(list) ? list : []).filter((x) => x && x.severity === "error"); }
-  static #pushed(fn, ...args) { const out = []; fn(...args, out); return Actions.#errors(out); }
+  /** @param {readonly GrammarFinding[] | null | undefined} list an arm's findings @returns {GrammarFinding[]} */
+  static #errors(list) { return (Actions.#isList(list) ? list : []).filter((x) => x && x.severity === "error"); }
+  /** @param {(...args: unknown[]) => unknown} fn an arm of action-grammar, which pushes its findings into its last argument
+   *  @param {...unknown} args its arguments before that @returns {GrammarFinding[]} */
+  static #pushed(fn, ...args) {
+    /** @type {GrammarFinding[]} */
+    const out = [];
+    fn(...args, out);
+    return Actions.#errors(out);
+  }
   /* T45: the refusal minted from a grammar arm's first finding, every finding carried; `dflt` when it names no code. */
+  /** @param {GrammarFinding[]} errors @param {string} dflt @param {ActionRefusalExtra} [extra] @returns {ActionRefusal | null} */
   static #fromFindings(errors, dflt, extra = {}) {
-    return errors.length ? refuse(errors[0].code || dflt, errors[0].message, { findings: findingsOf(errors), ...extra }) : null;
+    /* the first error, held exactly when `errors` holds any */
+    const first = errors[0];
+    return first ? refuse(first.code || dflt, first.message, { findings: findingsOf(errors), ...extra }) : null;
   }
 
   /* T45 (R33, R77–R79, R82, R86, R94; R81, R83 at the write): the fields an action states beside its addressee, each
@@ -1370,10 +1504,14 @@ export class Actions {
      unstamped author states none of them (R33); each shape is action-grammar's (R20–R23), each refusal minted here from
      its first finding; what only the record can answer (an entity's kind, a member, an action the author may see) is
      asked here. */
+  /** @param {StepContext} c @param {FrontMap | null} heldFm @param {FmRead} nextFm @param {string} who
+   *  @param {unknown} viewer */
   #t45Fields(c, heldFm, nextFm, who, viewer) {
     const machine = !who || isMachineIdentity(who);
+    /** @param {string} k @returns {boolean} */
     const moved = (k) => JSON.stringify(heldFm && heldFm[k] !== undefined ? heldFm[k] : null)
       !== JSON.stringify(nextFm[k] !== undefined ? nextFm[k] : null);
+    /** @param {string} k @returns {boolean} */
     const stated = (k) => nextFm[k] !== undefined && nextFm[k] !== null;
     /* R77: copied offices, checked as the counterparty is; never the addressee. */
     if (moved("copied")) {
@@ -1384,8 +1522,8 @@ export class Actions {
       if (stated("copied")) {
         const r = Actions.#fromFindings(Actions.#pushed(copiedFindings, nextFm), "COUNTERPARTY_REFUSED");
         if (r) return r;
-        const bad = (Array.isArray(nextFm.copied) ? nextFm.copied : []).map((e, i) => ({ e, i }))
-          .find(({ e }) => e && typeof e.entity_id === "string" && e.entity_id.trim()
+        const bad = (Actions.#isList(nextFm.copied) ? nextFm.copied : []).map((e, i) => ({ e, i }))
+          .find(({ e }) => Actions.#isRead(e) && typeof e.entity_id === "string" && e.entity_id.trim()
             && (this.#entityKind(e.entity_id.trim()) === "person"
                 || (addresseeIsOffice(e) && this.#entityKind(e.entity_id.trim()) !== "office")));
         if (bad) return refuse("COUNTERPARTY_REFUSED", localize("actions.index.copied_i_entity_id_names", "copied[{i}].entity_id names a person or no office the subject registry holds: a copied office is an office, never a private individual (R77, R9). Nothing was written.", { i: String(bad.i) }),
@@ -1401,13 +1539,16 @@ export class Actions {
       if (stated("partners")) {
         const r = Actions.#fromFindings(Actions.#pushed(partnersFindings, nextFm), "PARTNERS_REFUSED");
         if (r) return r;
-        const list = Array.isArray(nextFm.partners) ? nextFm.partners : [];
+        const list = Actions.#isList(nextFm.partners) ? nextFm.partners : [];
+        /** @type {readonly unknown[]} the organisation kinds, asked of the kind the registry answers (or none) */
+        const organisations = ORGANISATION_KINDS;
         for (let i = 0; i < list.length; i++) {
-          const eid = list[i] && typeof list[i].entity_id === "string" ? list[i].entity_id.trim() : "";
+          const partner = list[i];
+          const eid = Actions.#isRead(partner) && typeof partner.entity_id === "string" ? partner.entity_id.trim() : "";
           if (!eid) continue;
           const kind = this.#entityKind(eid);
           /* DEC-49 REGION is-partners-entity */
-          if (!ORGANISATION_KINDS.includes(kind))
+          if (!organisations.includes(kind))
             return refuse("PARTNERS_REFUSED", `partners[${i}].entity_id names ${kind ? `an entity of kind ${kind}` : "no entity "
               + "the subject registry holds"}: a partner is an organisation, never a person. Nothing was written.`,
               { entry: i, findings: [{ check: "C-2.10", detail: `partners[${i}].entity_id is not an organisation (R78)` }] });
@@ -1447,20 +1588,23 @@ export class Actions {
           { bundleId: c.bundleId }), "FOLLOWS_ACTION_REFUSED");
         if (r) return r;
         const f = nextFm.follows_action;
-        const target = f && typeof f === "object" && typeof f.action === "string" ? f.action.trim() : "";
+        const target = Actions.#isRead(f) && typeof f.action === "string" ? f.action.trim() : "";
         const b = target ? this.#visibleAction(target, viewer) : null;
         if (!b || normalizeType(b.object_type) !== "action") return noSuchAction(target || null);
       }
     }
     /* R81, R83, R94: the fields of an entry new or changed in this version (speaker, office_status, found_elsewhere). */
     const heldLedger = heldFm && Array.isArray(heldFm.correspondence) ? heldFm.correspondence : [];
-    const ledger = Array.isArray(nextFm.correspondence) ? nextFm.correspondence : [];
+    const ledger = Actions.#isList(nextFm.correspondence) ? nextFm.correspondence : [];
     for (let i = 0; i < ledger.length; i++) {
       const e = ledger[i];
-      if (!e || typeof e !== "object" || JSON.stringify(e) === JSON.stringify(heldLedger[i] ?? null)) continue;
+      if (!Actions.#isRead(e) || JSON.stringify(e) === JSON.stringify(heldLedger[i] ?? null)) continue;
       if (!ENTRY_FIELD_KEYS.some((k) => e[k] !== undefined) && !Object.keys(e).some(isMinutesKey)) continue;
+      /* the held entry's speaker, as `held.speaker ?? null` reads it of a truthy entry (none of a list or a scalar) */
+      const held = heldLedger[i];
+      const heldSpeaker = held && typeof held === "object" && !Array.isArray(held) ? held.speaker ?? null : null;
       const r = this.#entryFieldRefusal(ledger, i, nextFm.action_kind, who,
-        JSON.stringify(e.speaker ?? null) !== JSON.stringify(heldLedger[i] ? heldLedger[i].speaker ?? null : null));
+        JSON.stringify(e.speaker ?? null) !== JSON.stringify(heldSpeaker));
       if (r) return r;
     }
     return null;
@@ -1469,8 +1613,13 @@ export class Actions {
   /* R81, R83, R94 (T45): an entry's T45 fields, as the act and the write judge them: a speaker set by a member only and
      naming one (`contactNotAMember`), then action-grammar's R22 over the entry with the governing view's response
      statuses for the action's kind. */
+  /* Its callers hand an entry that is an object (`#t45Fields` asks it of one; `actionCorrespond` of the one it builds), so
+     the guard below is never taken. */
+  /** @param {readonly unknown[]} ledger the action's `correspondence[]` @param {number} i the entry's place
+   *  @param {unknown} kind the action's kind @param {string} who @param {boolean} speakerMoved */
   #entryFieldRefusal(ledger, i, kind, who, speakerMoved) {
     const e = ledger[i];
+    if (!Actions.#isRead(e)) return null;
     if (speakerMoved && e.speaker !== undefined && e.speaker !== null) {
       /* DEC-49 REGION is-machine-contact-speaker */
       if (!who || isMachineIdentity(who))
@@ -1491,6 +1640,7 @@ export class Actions {
     if (r) return r;
     if (speakerMoved && e.speaker !== undefined && e.speaker !== null) {
       const id = contactId(e.speaker);
+      /** @type {unknown} membership's answer, read only for whether it names a member */
       let facts = null;
       if (id) { try { facts = this.membership.memberFacts(id); } catch { facts = null; } }
       if (!facts) return contactNotAMember({ field: `correspondence[${i}].speaker` });
@@ -1498,12 +1648,31 @@ export class Actions {
     return null;
   }
 
+  /**
+   * An extent as this module holds and hands on a passage's: content's extent, read member by member.
+   * @typedef {{ readonly [member: string]: unknown }} ExtentRead
+   */
+  /**
+   * R108: the minutes as the act is given them, their shape judged (`#minutesGiven`): the meeting and the date trimmed, the
+   * passage's capture as 64 lowercase hex digits and its extent an object; the content row's id once it is minted
+   * (`#minutesRefusal`).
+   * @typedef {{ meeting: string, date: string, passage: { captureSha: string, extent: ExtentRead, content_id?: string } }} GivenMinutes
+   */
+  /**
+   * R108: the minutes an entry holds, as `minutesOf` presents them: each part as the entry holds it (null where it holds
+   * none), the extent as content's `citationExtent` reads the flat one.
+   * @typedef {{ meeting: unknown, date: unknown, passage: { captureSha: unknown, extent: ExtentRead, content_id: unknown } }} EntryMinutes
+   */
+  /** R108: the flat keys an entry holds minutes under (`#minutesKept`), each a token, a number or four numbers.
+   *  @typedef {{ [key: string]: string | number | readonly unknown[] }} MinutesFields */
   /** R108 (T51): the minutes an entry holds, `{meeting, date, passage: {captureSha, extent}}`, from the flat keys the bytes
    *  carry (`minutes_meeting`, `minutes_date`, `minutes_capture`, `minutes_extent_*`; K2849), the extent read by content's
-   *  one reader of a flat extent (`citationExtent`); null for an entry holding none. Pure; never throws. */
+   *  one reader of a flat extent (`citationExtent`); null for an entry holding none. Pure; never throws.
+   *  @param {unknown} e an entry (anything else holds none) @returns {EntryMinutes | null} */
   static minutesOf(e) {
     try {
-      if (!e || typeof e !== "object" || !Object.keys(e).some(isMinutesKey)) return null;
+      if (!Actions.#isRead(e) || !Object.keys(e).some(isMinutesKey)) return null;
+      /** @type {{ [field: string]: unknown }} the leg, as content's `citationExtent` reads a flat extent */
       const leg = { extent_kind: e.minutes_extent_kind };
       for (const f of [...MINUTES_EXTENT_FIELDS, "rect"])
         if (e[`minutes_extent_${f}`] !== undefined) leg[`extent_${f}`] = e[`minutes_extent_${f}`];
@@ -1515,16 +1684,21 @@ export class Actions {
 
   /* R108: the minutes as the act is given them, an object or its JSON: `{meeting, date, passage: {captureSha, extent}}`.
      Only the shape is judged here (`{ok: false}`, which `actionCorrespond` answers as `BAD_MINUTES`). */
+  /** @param {unknown} v the minutes as the act is given them (its own argument, judged here)
+   *  @returns {{ ok: true, minutes: GivenMinutes | null } | { ok: false, minutes?: undefined }} */
   static #minutesGiven(v) {
     if (v === null || v === undefined || v === "") return { ok: true, minutes: null };
+    /** @type {unknown} */
     let m = v;
     if (typeof m === "string") { try { m = JSON.parse(m); } catch { m = null; } }
+    /** @param {unknown} x @returns {x is string} */
     const line = (x) => typeof x === "string" && x.trim() !== "" && x.trim().length <= MINUTES_MEETING_MAX && !/["\\\r\n]/.test(x);
-    const sha = m && typeof m === "object" && m.passage && typeof m.passage.captureSha === "string"
+    /* `m.passage`, read by member where it is truthy and may hold members (a truthy scalar holds neither part) */
+    const sha = Actions.#isRead(m) && Actions.#isMember(m.passage) && typeof m.passage.captureSha === "string"
       ? m.passage.captureSha.trim().replace(/^sha256:/, "").toLowerCase() : "";
-    const ext = m && typeof m === "object" && m.passage ? m.passage.extent : null;
-    if (!m || typeof m !== "object" || Array.isArray(m) || !line(m.meeting) || typeof m.date !== "string"
-        || !/^[0-9a-f]{64}$/.test(sha) || !ext || typeof ext !== "object" || Array.isArray(ext))
+    const ext = Actions.#isRead(m) && Actions.#isMember(m.passage) ? m.passage.extent : null;
+    if (!Actions.#isRead(m) || Array.isArray(m) || !line(m.meeting) || typeof m.date !== "string"
+        || !/^[0-9a-f]{64}$/.test(sha) || !Actions.#isRead(ext) || Array.isArray(ext))
       return { ok: false };
     return { ok: true, minutes: { meeting: m.meeting.trim(), date: m.date.trim(), passage: { captureSha: sha, extent: ext } } };
   }
@@ -1533,11 +1707,16 @@ export class Actions {
      them (`MINUTES_NOT_PUBLIC_COMMENT`); the passage cites a capture the author sees, an unseen one answered as an absent one
      (`NO_SUCH_BUNDLE`), at an extent content's grammar admits (its refusals, as content answers them), and one the entry can
      hold flat. */
+  /** A refusal another module answers for the passage (content's, or the absent capture's), relayed as it came.
+   *  @typedef {{ readonly ok: false, readonly [field: string]: unknown }} ForeignRefusal */
+  /** @param {GivenMinutes} minutes @param {string} viewer the author's viewer
+   *  @returns {{ foreign: ForeignRefusal } | { bad: "passage", foreign?: undefined } | null} */
   #minutesRefusal(minutes, viewer) {
     const { captureSha, extent } = minutes.passage;
     const gate = viewerPredicate(viewer);
-    const home = this.#one(`SELECT r.bundle_id FROM register r JOIN bundles b ON b.bundle_id = r.bundle_id
-        WHERE r.capture_sha=? AND (${gate.sql}) LIMIT 1`, captureSha, ...gate.args);
+    const home = /** @type {{ bundle_id: string } | null} this module's own query: the capture's bundle, a `bundles` id */
+      (this.#one(`SELECT r.bundle_id FROM register r JOIN bundles b ON b.bundle_id = r.bundle_id
+        WHERE r.capture_sha=? AND (${gate.sql}) LIMIT 1`, captureSha, ...gate.args));
     if (!home) return { foreign: { ok: false, reason: "NO_SUCH_BUNDLE", target: captureSha } };
     const context = this.content.contentContextFor(captureSha);
     const bad = checkContentExtent(extent, context);
@@ -1557,8 +1736,10 @@ export class Actions {
 
   /* R108: the flat keys an entry holds `minutes` under; an extent field that is not a plain token, a number or four numbers
      is left out, so `#minutesRefusal`'s read-back finds the extent changed and refuses. */
+  /** @param {GivenMinutes} minutes @returns {MinutesFields} */
   static #minutesKept(minutes) {
     const x = minutes.passage.extent;
+    /** @type {MinutesFields} */
     const out = { minutes_meeting: minutes.meeting, minutes_date: minutes.date, minutes_capture: minutes.passage.captureSha,
                   minutes_extent_kind: String(x.kind),
                   ...(minutes.passage.content_id ? { minutes_content_id: minutes.passage.content_id } : {}) };
@@ -1566,7 +1747,8 @@ export class Actions {
       const v = x[f];
       if (v === undefined || v === null || v === "") continue;
       const text = typeof v === "string" && v.length <= MINUTES_MEETING_MAX && !/["\\\r\n]/.test(v);
-      if (typeof v === "number" || text || (f === "rect" && Array.isArray(v) && v.length === 4 && v.every((n) => typeof n === "number")))
+      if (typeof v === "number" || (typeof v === "string" && text)
+          || (f === "rect" && Actions.#isList(v) && v.length === 4 && v.every((n) => typeof n === "number")))
         out[`minutes_extent_${f}`] = v;
     }
     return out;
@@ -1575,10 +1757,21 @@ export class Actions {
   /** R81, R83, R94 (T45): an entry with its T45 fields as R22 names them: `office_status: {words, status?}` and
    *  `found_elsewhere: {kind, note?}` from the flat keys the bytes hold (`office_words`, `office_status`,
    *  `found_elsewhere`, `found_elsewhere_note`; J2's reading), `speaker` as written. Other keys as they are. */
+  /**
+   * An entry as `entryFields` presents it: its other members as held, and its T45 fields and minutes as R22 and R108
+   * name them where it holds them.
+   * @typedef {{ [field: string]: unknown, minutes?: EntryMinutes, pressure?: { kind?: unknown, note?: unknown },
+   *             office_status?: { words?: unknown, status?: unknown }, found_elsewhere?: { kind?: unknown, note?: unknown } }} PresentedEntry
+   */
+  /**
+   * @template T
+   * @param {T} e an entry (any other value is answered as it is) @returns {T | PresentedEntry}
+   */
   static entryFields(e) {
-    if (!e || typeof e !== "object") return e;
+    if (!Actions.#isRead(e)) return e;
     const { office_words, office_status, found_elsewhere, found_elsewhere_note, pressure_kind, pressure_note, ...held } = e;
     const rest = Object.fromEntries(Object.entries(held).filter(([k]) => !isMinutesKey(k)));
+    /** @type {PresentedEntry} */
     const out = { ...rest };
     const minutes = Actions.minutesOf(e);
     if (minutes) out.minutes = minutes;
@@ -1596,9 +1789,10 @@ export class Actions {
 
   /* R3 (N237, K351): a document holding more legs or entries than the projection reads is refused where it is authored
      or revised, with the count and the limit; a replay is never asked (the projection skips it whole). */
+  /** @param {FmRead} fm @returns {ActionRefusal | null} */
   #tooLarge(fm) {
-    const legs = Array.isArray(fm.action_basis) ? fm.action_basis.length : 0;
-    const ledger = Array.isArray(fm.correspondence) ? fm.correspondence.length : 0;
+    const legs = Actions.#isList(fm.action_basis) ? fm.action_basis.length : 0;
+    const ledger = Actions.#isList(fm.correspondence) ? fm.correspondence.length : 0;
     if (legs <= ACTION_LEGS_MAX && ledger <= ACTION_LEDGER_MAX) return null;
     const part = legs > ACTION_LEGS_MAX ? "action_basis" : "correspondence";
     const count = part === "action_basis" ? legs : ledger;
@@ -1608,10 +1802,13 @@ export class Actions {
     /* END DEC-49 REGION is-action-too-large */
   }
 
-  /** R1–R3, R5–R8, R33: this module's check, run inside every promotion before the write (promotion R39). */
+  /** R1–R3, R5–R8, R33: this module's check, run inside every promotion before the write (promotion R39): null, or the
+   *  refusal that refuses the promotion as it came. Writes nothing.
+   *  @param {StepContext} c the promotion's context, as promotion hands it to a registered step */
   check(c) {
     const { pkg, meta, author, bundleId, files, head } = c;
     const md = (files || []).find((f) => f && f.path === "bundle.md");
+    /** @type {FmRead | null} promotion's parsed front matter, else this module's own parse of the document */
     const nextFm = c.docFm && typeof c.docFm === "object" ? c.docFm
       : (md && typeof md.text === "string" ? parseFrontmatter(md.text).data : null);
     const heldFm = head ? this.#heldFm(bundleId) : null;
@@ -1633,30 +1830,35 @@ export class Actions {
       if (premise) return premise;
       const link = this.#contactAndPlan(c, heldFm, nextFm, who);
       if (link) return link;
-      const t33 = this.#heldLinks(heldFm, nextFm, who, pkg.actorViewer ?? pkg.viewer ?? c.viewer ?? (who || null));
+      /* the act's viewer: the session's (`actorViewer`), else the package's, else a `viewer` the context carries, else the
+         author (each use below read it so; nothing between them changes it) */
+      const actor = pkg.actorViewer ?? pkg.viewer ?? ("viewer" in c ? c.viewer : undefined) ?? (who || null);
+      const t33 = this.#heldLinks(heldFm, nextFm, who, actor);
       if (t33) return t33;
       const seeks = this.#seeksFence(heldFm, nextFm, who);
       if (seeks) return seeks;
-      const t45 = this.#t45Fields(c, heldFm, nextFm, who, pkg.actorViewer ?? pkg.viewer ?? c.viewer ?? (who || null));
+      const t45 = this.#t45Fields(c, heldFm, nextFm, who, actor);
       if (t45) return t45;
       const large = this.#tooLarge(nextFm);
       if (large) return large;
       /* REC-24: the legs (ACTION_BASIS_REFUSED), the ledger (CORRESPONDENCE_REFUSED) and what only the record can
          resolve — a leg or a hash naming nothing it holds. */
+      /** @type {GrammarFinding[]} */
       const af = []; actionBasisFindings(nextFm, af);
       if (af.some((x) => x.severity === "error")) return refuse("ACTION_BASIS_REFUSED", undefined, { findings: findingsOf(af) });
+      /** @type {GrammarFinding[]} */
       const cf = []; correspondenceFindings(nextFm, cf);
       if (cf.some((x) => x.severity === "error")) return refuse("CORRESPONDENCE_REFUSED", undefined, { findings: findingsOf(cf) });
-      for (const leg of (Array.isArray(nextFm.action_basis) ? nextFm.action_basis : [])) {
-        if (!leg || typeof leg.target !== "string") continue;
+      for (const leg of (Actions.#isList(nextFm.action_basis) ? nextFm.action_basis : [])) {
+        if (!Actions.#isRead(leg) || typeof leg.target !== "string") continue;
         if (!this.#one(`SELECT bundle_id FROM bundles WHERE bundle_id=?`, leg.target)
-            && !(leg.kind === "rests_on" && this.#successRecord(leg.target, pkg.actorViewer ?? pkg.viewer ?? c.viewer ?? (who || null))))
+            && !(leg.kind === "rests_on" && this.#successRecord(leg.target, actor)))
           return refuse("ACTION_BASIS_REFUSED", undefined, { target: leg.target, findings: [{ check: "C-2.10",
             detail: `action_basis target '${leg.target}' does not resolve in this store: an action that names why it `
                   + "exists names something that exists, or it points a reader at nothing while claiming a reason" }] });
       }
-      for (const e of (Array.isArray(nextFm.correspondence) ? nextFm.correspondence : [])) {
-        if (!e || typeof e.artifact_sha !== "string" || !e.artifact_sha.trim()) continue;
+      for (const e of (Actions.#isList(nextFm.correspondence) ? nextFm.correspondence : [])) {
+        if (!Actions.#isRead(e) || typeof e.artifact_sha !== "string" || !e.artifact_sha.trim()) continue;
         const sha = e.artifact_sha.trim().replace(/^sha256:/, "").toLowerCase();
         if (!this.#one(`SELECT capture_sha FROM register WHERE capture_sha=?`, sha))
           return refuse("CORRESPONDENCE_REFUSED", undefined, { artifact_sha: sha, findings: [{ check: "C-2.10",
@@ -1666,15 +1868,16 @@ export class Actions {
       /* R8 (K256, N271): the determination is read as the act's viewer sees it: the session's viewer the control plane
          stamps on `op=promote` (`actorViewer`, promotion's "For callers"), else the viewer this module's own acts pass;
          a write that names neither reads as its author. */
-      const breach = this.#breachRefusal(nextFm, pkg.actorViewer ?? pkg.viewer ?? c.viewer ?? (who || null));
+      const breach = this.#breachRefusal(nextFm, actor);
       if (breach) return breach;
     }
     /* REC-24 (g) / C-6.1: a responds_to edge's shape from the catalogue, its resolution from the record. */
     if (nextFm && typeof nextFm === "object" && !pkg.replay) {
+      /** @type {GrammarFinding[]} */
       const rf = []; respondsToEdgeFindings(nextFm, rf);
       if (rf.some((x) => x.severity === "error")) return refuse("RESPONDS_TO_REFUSED", undefined, { findings: findingsOf(rf) });
-      for (const r of (Array.isArray(nextFm.references) ? nextFm.references : [])) {
-        if (!r || typeof r !== "object" || r.rel !== "responds_to") continue;
+      for (const r of (Actions.#isList(nextFm.references) ? nextFm.references : [])) {
+        if (!Actions.#isRead(r) || r.rel !== "responds_to") continue;
         if (!this.#one(`SELECT bundle_id FROM bundles WHERE bundle_id=?`, r.target))
           return refuse("RESPONDS_TO_REFUSED", undefined, { target: r.target, findings: [{ check: "C-6.1",
             detail: `responds_to target '${r.target}' does not resolve in this store: this document claims to be `
@@ -1687,6 +1890,8 @@ export class Actions {
   /* R8 (e), R93 (T45): the live success record `id` names, as the viewer reads it (`consequences.successRecordRead`, its
      R20), or null when it names none the viewer may see, none is live, or no success record can be read here. Its answer
      nests the record under `success`, where `live` and `superseded_by` stand (a superseded record reads ok with live false). */
+  /** @param {unknown} id the id a leg names @param {unknown} viewer the viewer the act reads as
+   *  @returns {object | null} the live success record as consequences answers it, or none */
   #successRecord(id, viewer) {
     const cons = this.consequences;
     if (!cons || typeof cons.successRecordRead !== "function" || typeof id !== "string" || !SUCCESS_RECORD_ID_RE.test(id)) return null;
@@ -1701,23 +1906,30 @@ export class Actions {
      conformance provider the determination cannot be read, and the write is refused, never passed. Each leg is asked
      superseded, then void, then noncompliant (J1 1: a void determination reads every outcome undetermined); the act
      passes on any leg that is all three, else the first condition found in that order answers. */
+  /** @param {FrontMap} fm the action's front matter @param {unknown} viewer the viewer the act reads as
+   *  @returns {object | null} the refusal (conformance's, or `refuse`'s), or none */
   #breachRefusal(fm, viewer) {
     if (fm.breach !== true) return null;
     /* R8 (K600 (a)), R74: a member's premise override, judged by `#overrideAndAddressee` before this, stands in for the
        determination; it is disclosed on everything prepared from the action (`filings` R24, R75 here). */
     if (Actions.overrideOf(fm)) return null;
-    const legs = (Array.isArray(fm.action_basis) ? fm.action_basis : [])
-      .filter((l) => l && typeof l === "object" && l.kind === "rests_on" && typeof l.target === "string");
+    const legs = Actions.#restsOnTargets(fm);
     const conf = this.conformance;
     const readable = !!conf && typeof conf.determinationRead === "function";
-    let superseded = null, voided = null, notNoncompliant = null;
-    for (const l of (readable ? legs : [])) {
+    /** @type {{ id: string, by: unknown } | null} */
+    let superseded = null;
+    /** @type {{ id: string, causes: unknown } | null} */
+    let voided = null;
+    /** @type {string | null} */
+    let notNoncompliant = null;
+    /* `readable` holds only where `conf` is held, so the legs are read only then. */
+    if (conf && readable) for (const target of legs) {
       let d = null;
-      try { d = conf.determinationRead({ id: l.target, viewer }); } catch { d = null; }
+      try { d = conf.determinationRead({ id: target, viewer }); } catch { d = null; }
       if (!d || d.ok === false) continue;
-      if (d.live === false || d.superseded_by) { superseded ||= { id: l.target, by: d.superseded_by ?? null }; continue; }
-      if (d.void) { voided ||= { id: l.target, causes: Array.isArray(d.void.causes) ? d.void.causes : [] }; continue; }
-      if (!Actions.#noncompliant(d)) { notNoncompliant ||= l.target; continue; }
+      if (d.live === false || d.superseded_by) { superseded ||= { id: target, by: d.superseded_by ?? null }; continue; }
+      if (d.void) { voided ||= { id: target, causes: Array.isArray(d.void.causes) ? d.void.causes : [] }; continue; }
+      if (!Actions.#noncompliant(d)) { notNoncompliant ||= target; continue; }
       return null;
     }
     /* N312 (K275): the condition is conformance's, and its answer is minted there (its R20). */
@@ -1739,19 +1951,32 @@ export class Actions {
     /* END DEC-49 REGION is-breach-determination */
   }
   /* R8 (a): a determination noncompliant for at least one standard, as `determinationRead` answers its outcomes. */
+  /** @param {{ readonly ok?: unknown, readonly outcomes?: readonly ({ readonly outcome?: unknown } | null | undefined)[] }} d
+   *  conformance's answer, read by member @returns {boolean} */
   static #noncompliant(d) {
     return (Array.isArray(d.outcomes) ? d.outcomes : []).some((o) => o && o.outcome === "noncompliant");
   }
+  /* R8, R75, R76, R93: the targets of an action's `rests_on` legs, in order: each `action_basis` entry that is a map
+     whose `kind` is `rests_on` and whose `target` is a string. */
+  /** @param {FrontMap | null | undefined} fm the action's front matter @returns {string[]} */
+  static #restsOnTargets(fm) {
+    /** @type {string[]} */
+    const out = [];
+    const legs = fm ? fm.action_basis : null;
+    for (const l of (Array.isArray(legs) ? legs : []))
+      if (l && typeof l === "object" && !Array.isArray(l) && l.kind === "rests_on" && typeof l.target === "string") out.push(l.target);
+    return out;
+  }
   /* R8, R75, R76, R93: each `rests_on` leg's determination as the viewer reads it, `{id, d}`; legs naming none skipped. */
+  /** @param {FrontMap | null | undefined} fm the action's front matter @param {unknown} viewer the viewer the read is as */
   #legDeterminations(fm, viewer) {
     const conf = this.conformance;
     if (!conf || typeof conf.determinationRead !== "function") return [];
     const out = [];
-    for (const l of (Array.isArray(fm && fm.action_basis) ? fm.action_basis : [])) {
-      if (!l || typeof l !== "object" || l.kind !== "rests_on" || typeof l.target !== "string") continue;
+    for (const target of Actions.#restsOnTargets(fm)) {
       let d = null;
-      try { d = conf.determinationRead({ id: l.target, viewer }); } catch { d = null; }
-      if (d && d.ok !== false) out.push({ id: l.target, d });
+      try { d = conf.determinationRead({ id: target, viewer }); } catch { d = null; }
+      if (d && d.ok !== false) out.push({ id: target, d });
     }
     return out;
   }
@@ -1759,19 +1984,26 @@ export class Actions {
   /** R3, R11: this module's projection, in the promotion's transaction after the write: legs, ledger and quotes
    *  replaced whole from the document. A malformed replayed entry is skipped, never half-written. It reads at most
    *  `ACTION_LEGS_MAX` legs and `ACTION_LEDGER_MAX` entries (N237): a replayed document holding more is skipped whole,
-   *  its rows cleared and none written, never half-projected (the write refuses one, `#tooLarge`). */
+   *  its rows cleared and none written, never half-projected (the write refuses one, `#tooLarge`).
+   *  @param {import("../promotion/index.mjs").StepContext} c promotion's step context (its R39)
+   *  @returns {null} no keys join the promotion's answer */
   project(c) {
     const { bundleId, promotedType } = c;
-    const fm = c.docFm;
+    const docFm = c.docFm;
     /* R11: a leg's pinned capture is kept as it was first stamped; a leg new in this version is stamped now. The rows
        held are this projection's own, so never more than it writes. */
-    const held = new Map(this.#rows(`SELECT target_id, kind, extent_capture FROM action_basis WHERE bundle_id=?
-      ORDER BY ord LIMIT ?`, bundleId, ACTION_LEGS_MAX)
-      .map((r) => [`${r.target_id}\u0000${r.kind}`, r.extent_capture]));
+    /** @type {{ target_id: string, kind: string, extent_capture: string | null }[]} */
+    const heldRows = /** @type {{ target_id: string, kind: string, extent_capture: string | null }[]} this module's own
+      `action_basis` rows (R2) */ (this.#rows(`SELECT target_id, kind, extent_capture FROM action_basis WHERE bundle_id=?
+      ORDER BY ord LIMIT ?`, bundleId, ACTION_LEGS_MAX));
+    const held = new Map(heldRows.map((r) => [`${r.target_id}\u0000${r.kind}`, r.extent_capture]));
     this.sql.exec(`DELETE FROM action_basis WHERE bundle_id=?`, bundleId);
     this.sql.exec(`DELETE FROM correspondence WHERE bundle_id=?`, bundleId);
     this.sql.exec(`DELETE FROM action_quotes WHERE bundle_id=?`, bundleId);
-    if (promotedType !== "action" || !fm || typeof fm !== "object") return null;
+    if (promotedType !== "action" || !docFm || typeof docFm !== "object") return null;
+    /* The action's own document, as promotion's context carries its front matter (`parseFrontmatter`'s map; R2: this
+       module's own record, decoded as such). */
+    const fm = /** @type {FrontMap} the action's own front matter */ (docFm);
     /* R8: who stated the premise override and when, stamped once, the first time a version carries it. */
     const ov = Actions.overrideOf(fm);
     if (ov) this.sql.exec(`INSERT INTO action_overrides (bundle_id, reason, ground, stated_by, at) VALUES (?,?,?,?,?)
@@ -1781,8 +2013,9 @@ export class Actions {
        differs from the latest held; never rewritten (R36). */
     for (const [field, value, reason] of [["press_terms", fm.press_terms ?? null, null],
                                           ["reply_owed", fm.reply_owed ?? null, fm.reply_owed_reason ?? null]]) {
-      const last = this.#one(`SELECT seq, value FROM action_field_history WHERE bundle_id=? AND field=? ORDER BY seq DESC
-        LIMIT 1`, bundleId, field);
+      const last = /** @type {{ seq: number, value: string } | null} this module's own `action_field_history` row (R2) */
+        (this.#one(`SELECT seq, value FROM action_field_history WHERE bundle_id=? AND field=? ORDER BY seq DESC
+        LIMIT 1`, bundleId, field));
       const v = JSON.stringify(value);
       if (last ? last.value === v : value === null) continue;
       this.sql.exec(`INSERT INTO action_field_history (bundle_id, field, seq, value, reason, by, at) VALUES (?,?,?,?,?,?,?)`,
@@ -1794,8 +2027,9 @@ export class Actions {
     const alegs = Array.isArray(fm.action_basis) ? fm.action_basis : [];
     for (let i = 0; i < alegs.length; i++) {
       const leg = alegs[i];
-      if (!leg || typeof leg.target !== "string") continue;
-      const type = normalizeType(OBJECT_TYPES[leg.target.split("-")[0]]) ?? "";
+      /* a leg that is no map names no target */
+      if (!leg || typeof leg !== "object" || Array.isArray(leg) || typeof leg.target !== "string") continue;
+      const type = normalizeType(OBJECT_TYPES[String(leg.target.split("-")[0])]) ?? "";
       const key = `${leg.target}\u0000${typeof leg.kind === "string" ? leg.kind : ""}`;
       let pinned = typeof leg.extent_capture === "string" && /^[0-9a-f]{64}$/.test(leg.extent_capture) ? leg.extent_capture : null;
       if (!pinned && held.has(key)) pinned = held.get(key) ?? null;
@@ -1810,23 +2044,29 @@ export class Actions {
     for (let i = 0; i < entries.length; i++) {
       const e = entries[i];
       if (!e || typeof e !== "object") continue;
-      const sha = typeof e.artifact_sha === "string" && e.artifact_sha.trim()
-        ? e.artifact_sha.trim().replace(/^sha256:/, "").toLowerCase() : null;
+      /* An entry that is a list holds none of the keys read through `m` (no list member is named so); its `at` is read
+         off the entry itself, as before. */
+      /** @type {FrontMap} */
+      const m = Array.isArray(e) ? {} : e;
+      const sha = typeof m.artifact_sha === "string" && m.artifact_sha.trim()
+        ? m.artifact_sha.trim().replace(/^sha256:/, "").toLowerCase() : null;
       const reg = sha ? this.#one(`SELECT bundle_id FROM register WHERE capture_sha=?`, sha) : null;
       this.sql.exec(
         `INSERT INTO correspondence (bundle_id,ord,direction,at,medium,party,artifact_bundle_id,artifact_sha,account,author,recorded_at)
          VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-        bundleId, i, typeof e.direction === "string" ? e.direction : "", e.at != null ? String(e.at) : "",
-        typeof e.medium === "string" ? e.medium : null, typeof e.party === "string" ? e.party : null,
-        reg ? reg.bundle_id : (typeof e.artifact_bundle_id === "string" ? e.artifact_bundle_id : null), sha,
-        typeof e.account === "string" && e.account.trim() ? e.account : null,
-        typeof e.author === "string" && e.author.trim() ? e.author : null,
-        typeof e.recorded_at === "string" ? e.recorded_at : null);
+        bundleId, i, typeof m.direction === "string" ? m.direction : "", e.at != null ? String(e.at) : "",
+        typeof m.medium === "string" ? m.medium : null, typeof m.party === "string" ? m.party : null,
+        reg ? reg.bundle_id : (typeof m.artifact_bundle_id === "string" ? m.artifact_bundle_id : null), sha,
+        typeof m.account === "string" && m.account.trim() ? m.account : null,
+        typeof m.author === "string" && m.author.trim() ? m.author : null,
+        typeof m.recorded_at === "string" ? m.recorded_at : null);
     }
+    /** @type {string | null} the counterparty's name as action-grammar reads it (R3, R9, R27) */
     const cpName = counterpartyName(fm.counterparty);
     for (let i = 0; i < entries.length; i++) {
       const e = entries[i];
-      if (!isQuoteEntry(e) || quoteFindings(entries, i).length) continue;
+      /* a quote entry (`isQuoteEntry`) is a map */
+      if (!isQuoteEntry(e) || !e || typeof e !== "object" || Array.isArray(e) || quoteFindings(entries, i).length) continue;
       this.sql.exec(
         `INSERT INTO action_quotes (bundle_id,ord,amount,value,currency,basis,answers_ord,revises_ord,counterparty,at)
          VALUES (?,?,?,?,?,?,?,?,?,?)`,
@@ -1841,15 +2081,20 @@ export class Actions {
   }
 
   /** R51: the audit's action arm over one bundle image (record-core R59): C-2.10's arms and C-11.1 over an action,
-   *  and C-6.1's `responds_to` arm over any document. */
+   *  and C-6.1's `responds_to` arm over any document.
+   *  @param {{ readonly files?: Map<string, unknown> | null } | null | undefined} image the bundle's image as record-core
+   *  hands it (its R59's `AuditImage`), of which this reads its files alone @returns {Finding[]} the grammar's findings */
   audit(image) {
     const files = image && image.files instanceof Map ? image.files : null;
+    /* the file as held: text, or (read as before) bytes */
     const md = files ? files.get("bundle.md") : null;
     const text = typeof md === "string" ? md : md instanceof Uint8Array ? new TextDecoder().decode(md) : null;
     if (text === null) return [];
+    /** @type {FrontMap | null} */
     let fm = null;
     try { fm = parseFrontmatter(text).data; } catch { fm = null; }
     if (!fm || typeof fm !== "object") return [];
+    /** @type {Finding[]} */
     const findings = [];
     respondsToEdgeFindings(fm, findings);
     if (fm.object_type === "action")
@@ -1907,6 +2152,15 @@ export class Actions {
    * this op neither suppresses it nor quietly marks it met — that would be the
    * machine authoring the answer to the question the deadline asked. Overdue is
    * DERIVED on read (see #actionDerived) and what to do about it is the member's. */
+  /**
+   * `actionMove`'s arguments (REC-24 (c)), each as the caller sends it (`op=actionmove` hands its query's values): the
+   * action, the state it moves to, the member's reason, the resolution on a move to `resolved` (each read as text), and
+   * the control plane's stamps.
+   * @typedef {{ target?: string | null | undefined, to?: string | null | undefined, reason?: unknown,
+   *             resolution?: unknown, viewer?: unknown,
+   *             author?: unknown }} ActionMoveArgs
+   */
+  /** @param {ActionMoveArgs} [args] */
   actionMove({ target, to, reason = "", resolution = "", viewer = null, author = null } = {}) {
     const who = String(author ?? "").trim();
     /* DEC-49 REGION is-machine-move-action — REC-64/C-32.3. The fence alone. */
@@ -1952,10 +2206,13 @@ export class Actions {
        contract it was authored under and not by the type its id prefix implies. */
     const spec = vocabFor(STATES, fm.object_type ?? b.object_type);
     const legal = spec?.legal || [];
-    if (!legal.includes(to))
+    /* `legal` lists states, each a string: nothing else is one of them. */
+    if (typeof to !== "string" || !legal.includes(to))
       return { ok: false, reason: "BAD_TARGET_STATE", to, target, legal,
                detail: `an action's state is one of ${legal.join(", ")}` };
-    const legalFrom = (spec?.edges?.[b.current_state]) || [];
+    /* The edges are keyed by state, each a string: a state read as anything else names no edge. */
+    const heldState = b.current_state;
+    const legalFrom = (typeof heldState === "string" ? spec?.edges?.[heldState] : undefined) || [];
     if (!legalFrom.includes(to))
       return { ok: false, reason: "ILLEGAL_TRANSITION", to, target, from: b.current_state,
                object_type: fm.object_type ?? b.object_type, legal_from: legalFrom,
@@ -2075,6 +2332,20 @@ export class Actions {
    * (DUE_CITE_NOT_GOVERNING), and only here: see the catalog's comment for why
    * the document-level rule does not. No due date is ever computed. An entry
    * with no lifecycle parameter writes exactly the bytes it wrote before. */
+  /**
+   * `actionCorrespond`'s arguments (REC-24 (d)), each as the caller sends it (`op=actioncorrespond` hands its query's
+   * values and its body's fields): the action and the entry's direction; the date, medium, party, capture and account,
+   * the quote's and the lifecycle's values (each read as text); the T45 fields, the minutes and the pressure mark (each an
+   * object or its JSON, guarded here); and the control plane's stamps.
+   * @typedef {{ target?: string | null | undefined, direction?: string | null | undefined, at?: unknown,
+   *             medium?: unknown, party?: unknown,
+   *             artifactSha?: unknown, account?: unknown, quoteAmount?: unknown, quoteCurrency?: unknown,
+   *             quoteBasis?: unknown, quoteAnswers?: unknown, quoteRevises?: unknown, stage?: unknown, follows?: unknown,
+   *             outcome?: unknown, exemptions?: unknown, dueBy?: unknown, dueCite?: unknown, speaker?: unknown,
+   *             officeStatus?: unknown, foundElsewhere?: unknown, minutes?: unknown, pressure?: unknown,
+   *             viewer?: unknown, author?: unknown }} ActionCorrespondArgs
+   */
+  /** @param {ActionCorrespondArgs} [args] */
   actionCorrespond({ target, direction = "", at = "", medium = "", party = "",
                      artifactSha = "", account = "", quoteAmount = "", quoteCurrency = "",
                      quoteBasis = "", quoteAnswers = "", quoteRevises = "",
@@ -2088,7 +2359,8 @@ export class Actions {
     if (!target)
       return { ok: false, reason: "NO_TARGET", detail: "one entry at a time: pass target=<action id>" };
     /* DEC-49 REGION is-correspond-direction — C-33.5 stays this act's own, its region drawn around the direction alone. */
-    if (!CORRESPONDENCE_DIRECTIONS.includes(direction))
+    /* the directions are strings: nothing else is one of them */
+    if (typeof direction !== "string" || !CORRESPONDENCE_DIRECTIONS.includes(direction))
       return { ok: false, reason: "BAD_DIRECTION", legal: CORRESPONDENCE_DIRECTIONS, direction,
                detail: localize("actions.index.direction_is_one_of_correspondence", "direction is one of {CORRESPONDENCE_DIRECTIONS}. A reply that never came is recorded as no_response with the date it was due, not omitted (DEC-13).", { CORRESPONDENCE_DIRECTIONS: String(CORRESPONDENCE_DIRECTIONS.join(", ")) }) };
     /* END DEC-49 REGION is-correspond-direction */
@@ -2104,7 +2376,9 @@ export class Actions {
     if (sha && direction === "no_response")
       return { ok: false, reason: "NO_RESPONSE_HAS_NO_BYTES", target,
                detail: localize("actions.index.nothing_arrived_so_there_are", "nothing arrived, so there are no bytes to hash. A non-response is recorded as a named account with its date (DEC-13).") };
-    for (const [name, v] of [["account", acct], ["medium", String(medium ?? "")], ["party", String(party ?? "")]])
+    /** @type {[string, string][]} */
+    const notes = [["account", acct], ["medium", String(medium ?? "")], ["party", String(party ?? "")]];
+    for (const [name, v] of notes)
       if (v.length > NOTE_MAX || /["\\\r\n]/.test(v))
         return { ok: false, reason: `BAD_${name.toUpperCase()}`,
                  detail: `${name} is at most ${NOTE_MAX} characters and cannot contain a quote, `
@@ -2115,22 +2389,37 @@ export class Actions {
     const minutesGiven = Actions.#minutesGiven(minutes);
     /* D-148: the quote, as the entry will carry it. Only keys a caller SENT are
        written, so an entry with no quote parameter is byte-identical to before. */
+    /** @type {{ [key: string]: string }} */
     const quote = {};
-    for (const [k, v] of [["quote_amount", quoteAmount], ["quote_currency", quoteCurrency],
-                          ["quote_basis", quoteBasis], ["quote_answers", quoteAnswers],
-                          ["quote_revises", quoteRevises]]) {
+    /** @type {[string, unknown][]} */
+    const quoteGiven = [["quote_amount", quoteAmount], ["quote_currency", quoteCurrency],
+                        ["quote_basis", quoteBasis], ["quote_answers", quoteAnswers],
+                        ["quote_revises", quoteRevises]];
+    for (const [k, v] of quoteGiven) {
       const t = String(v ?? "").trim();
       if (t) quote[k] = t;
     }
     /* D-147: the lifecycle keys, likewise only those a caller SENT. */
+    /** @type {{ [key: string]: string }} */
     const life = {};
-    for (const [k, v] of [["stage", stage], ["follows", follows], ["outcome", outcome],
-                          ["exemptions", exemptions], ["due_by", dueBy], ["due_cite", dueCite]]) {
+    /** @type {[string, unknown][]} */
+    const lifeGiven = [["stage", stage], ["follows", follows], ["outcome", outcome],
+                       ["exemptions", exemptions], ["due_by", dueBy], ["due_cite", dueCite]];
+    for (const [k, v] of lifeGiven) {
       const t = String(v ?? "").trim();
       if (t) life[k] = t;
     }
+    /* The two catalogues' rows, each read by its code. */
+    /** @type {{ readonly [code: string]: Readonly<{ check: string, translation: string }> | undefined }} */
+    const quoteRows = QUOTE_CHECKS;
+    /** @type {{ readonly [code: string]: Readonly<{ check: string, translation: string }> | undefined }} */
+    const lifeRows = LIFECYCLE_CHECKS;
+    /** A refusal by a code of `QUOTE_CHECKS` or `LIFECYCLE_CHECKS`, with its row; every code it is asked has one (a code
+     *  with none fails as reading its row's `check` always has).
+     *  @param {string} code @param {string} detail @param {ActionRefusalExtra} [extra] */
     const refusal = (code, detail, extra) => {
-      const row = QUOTE_CHECKS[code] || LIFECYCLE_CHECKS[code];
+      const row = quoteRows[code] || lifeRows[code];
+      if (!row) throw new TypeError("Cannot read properties of undefined (reading 'check')");
       return { ok: false, reason: code, code, check: row.check, translation: row.translation,
                target, detail, ...(extra || {}) };
     };
@@ -2138,7 +2427,9 @@ export class Actions {
        a stage carries are written quoted into a grammar with no escapes; the four
        tokens are bare, so each must be the token its grammar names before any
        byte is spliced (the grammar below judges which token). */
-    for (const [k, max] of [["exemptions", NOTE_MAX], ["due_cite", CITATION_MAX]])
+    /** @type {[string, number][]} */
+    const lifeTexts = [["exemptions", NOTE_MAX], ["due_cite", CITATION_MAX]];
+    for (const [k, max] of lifeTexts)
       if (life[k] !== undefined && (life[k].length > max || /["\\\r\n]/.test(life[k])))
         return refusal("LIFECYCLE_TEXT_UNWRITABLE",
           `${k} is at most ${max} characters and cannot contain a quote, a backslash, or a newline: the `
@@ -2183,8 +2474,10 @@ export class Actions {
     let minutesFields = {};
     /* DEC-49 REGION is-minutes */
     if (minutes !== null && minutes !== undefined && minutes !== "") {
+      /** @param {string} detail */
       const badMinutes = (detail) => refuse("BAD_MINUTES", detail, { target, max: MINUTES_MEETING_MAX });
-      if (!minutesGiven.ok)
+      /* minutes given (not empty) are judged `ok` only with the minutes they hold */
+      if (!minutesGiven.ok || !minutesGiven.minutes)
         return badMinutes(localize("actions.index.minutes_are_the_meeting_one", "minutes are a meeting, a date and a passage: the meeting named on one line of 1 to 200 characters with no quote or backslash, the day it was held, and the passage of the minutes as a capture and the part of it. Nothing was written."));
       const held = this.#heldFm(target);
       if (direction !== "received" || !held || held.action_kind !== PUBLIC_COMMENT || !this.kinds().includes(PUBLIC_COMMENT))
@@ -2209,7 +2502,7 @@ export class Actions {
     /* THE COURTESY LOCK, under the acting member. */
     const lease = this.record.acquireLease(target, who, CORRESPOND_LEASE_MS);
     if (!lease.ok)
-      return { ok: false, reason: "LEASE_HELD", target, heldBy: lease.heldBy, until: lease.until,
+      return { ok: false, reason: "LEASE_HELD", target, heldBy: lease.heldBy, until: "until" in lease ? lease.until : undefined,
                detail: "another member is writing to this action right now. The ledger is append-only, so a "
                      + "second writer would not lose an entry — but it would interleave two accounts of the "
                      + "same exchange with no way to tell which was written first." };
@@ -2256,6 +2549,7 @@ export class Actions {
     const qf = quoteFindings([...ledgerNow, entryFm], ord);
     if (qf.length) {
       this.#releaseLease(target, who);
+      /** @param {string} c */
       const has = (c) => qf.find((x) => x.code === c);
       const all = { findings: qf };
       /* DEC-49 REGION is-quote-grammar — D-148/C-72.1-5. The first finding, by the
@@ -2276,6 +2570,7 @@ export class Actions {
     const lf = lifecycleFindings([...ledgerNow, entryFm], ord);
     if (lf.length) {
       this.#releaseLease(target, who);
+      /** @param {string} c */
       const has = (c) => lf.find((x) => x.code === c);
       const all = { findings: lf };
       /* DEC-49 REGION is-lifecycle-grammar — D-147/C-94.1-9. The first finding, by
@@ -2305,9 +2600,10 @@ export class Actions {
        citation can be one of it, so the date cannot be stated yet — the refusal
        says to state the laws first. Nothing is inferred from the kind. */
     const cited = life.due_cite;
-    const listed = governingLawsOf(fm).laws.map((l) => l.citation);
-    const onList = cited ? listed.includes(cited) : true;
-    if (!onList) {
+    /** @type {string[]} the stated laws' citations, each a text (action-grammar's one reader, D-149) */
+    const listed = governingLawsOf(fm).laws.map((/** @type {{ citation: string }} a stated law */ l) => l.citation);
+    /* a due date stated with no citation names none to be on the list */
+    if (cited && !listed.includes(cited)) {
       this.#releaseLease(target, who);
       /* DEC-49 REGION is-lifecycle-due-cite — D-147/C-94.10. */
       return refusal("DUE_CITE_NOT_GOVERNING",
@@ -2393,14 +2689,31 @@ export class Actions {
      id; `officeStatus` `{words, status?}` and `foundElsewhere` `{kind, note?}`, each an object or its JSON. Their shape is
      action-grammar's R22, asked with the ledger before any byte is spliced; what the restricted grammar cannot hold in
      its quoted text (a quote or backslash, which R22's line rule lets through) is refused here first by R22's code. */
+  /**
+   * An entry's T45 field as the act is given it (`officeStatus`, `foundElsewhere`), read by member: an object, or the mark
+   * `bad` where it is not one (R2: the act's own argument, guarded here).
+   * @typedef {{ readonly bad?: unknown, readonly words?: unknown, readonly status?: unknown, readonly kind?: unknown,
+   *             readonly note?: unknown }} EntryT45Given
+   */
+  /**
+   * An entry's T45 fields, flat as the bytes hold them (K2849).
+   * @typedef {{ speaker?: string, office_words?: string, office_status?: string, found_elsewhere?: string,
+   *             found_elsewhere_note?: string }} EntryT45Fields
+   */
+  /** @param {unknown} speaker @param {unknown} officeStatus @param {unknown} foundElsewhere
+   *  @returns {{ ok: true, fields: EntryT45Fields } | ActionRefusal} */
   static #entryT45(speaker, officeStatus, foundElsewhere) {
+    /** @param {unknown} v @returns {EntryT45Given | null} */
     const obj = (v) => {
       if (v === null || v === undefined || v === "") return null;
       if (typeof v === "string") { try { v = JSON.parse(v); } catch { return { bad: true }; } }
       return v && typeof v === "object" && !Array.isArray(v) ? v : { bad: true };
     };
+    /** @param {unknown} v @returns {v is string | undefined} */
     const text = (v) => v === undefined || (typeof v === "string" && !/["\\\r\n]/.test(v));
+    /** @param {unknown} v @returns {boolean} */
     const tok = (v) => v === undefined || /^[A-Za-z0-9_.:-]{1,200}$/.test(String(v));
+    /** @type {EntryT45Fields} */
     const fields = {};
     const sp = String(speaker ?? "").trim();
     if (sp) fields.speaker = sp;
@@ -2415,30 +2728,40 @@ export class Actions {
       return refuse("FOUND_ELSEWHERE_REFUSED", "found_elsewhere is {kind, note?}: a kind and a note with no quote, backslash "
         + "or line break. Nothing was written.");
     /* END DEC-49 REGION is-entry-writable */
-    if (os && os.words !== undefined) fields.office_words = os.words;
+    /* each text below passed `text` above, or the act was refused */
+    if (os && os.words !== undefined && text(os.words)) fields.office_words = os.words;
     if (os && os.status !== undefined) fields.office_status = String(os.status);
     if (fe) fields.found_elsewhere = String(fe.kind);
-    if (fe && fe.note !== undefined) fields.found_elsewhere_note = fe.note;
+    if (fe && fe.note !== undefined && text(fe.note)) fields.found_elsewhere_note = fe.note;
     return { ok: true, fields };
   }
   /* R25: the T45 fields of an entry, presented as R22 names them. */
+  /** @param {EntryT45Fields} e */
   static #presentedT45(e) {
     const p = Actions.entryFields(e);
     return { ...(p.office_status ? { office_status: p.office_status } : {}),
              ...(p.found_elsewhere ? { found_elsewhere: p.found_elsewhere } : {}) };
   }
 
-  /** R48: a pressure mark as given (`{kind, note}`, or its JSON), trimmed, or null when it is not one. */
+  /**
+   * R48: a pressure mark as `actionCorrespond` judges it: its kind and note trimmed, and the note as given.
+   * @typedef {{ kind: string, note: string, raw: string }} PressureMark
+   */
+  /** R48: a pressure mark as given (`{kind, note}`, or its JSON), trimmed, or null when it is not one.
+   *  @param {unknown} p the act's own argument, guarded here (R2) @returns {PressureMark | null} */
   static #pressureOf(p) {
     let v = p;
     if (typeof v === "string") { try { v = JSON.parse(v); } catch { return null; } }
     if (!v || typeof v !== "object" || Array.isArray(v)) return null;
-    return { kind: typeof v.kind === "string" ? v.kind.trim() : "", note: typeof v.note === "string" ? v.note.trim() : "",
-             raw: typeof v.note === "string" ? v.note : "" };
+    /** @type {{ readonly kind?: unknown, readonly note?: unknown }} the mark, read by member */
+    const m = v;
+    return { kind: typeof m.kind === "string" ? m.kind.trim() : "", note: typeof m.note === "string" ? m.note.trim() : "",
+             raw: typeof m.note === "string" ? m.note : "" };
   }
 
   /* R48 (K597 (1); `action-holds` R1): the conditions on a pressure mark stated at `actionCorrespond`; `actionPressure` is
      `action-holds`' since T45 and judges its own. */
+  /** @param {{ who: string, mark: PressureMark | null, direction: string }} given @returns {ActionRefusal | null} */
   #pressureRefusal({ who, mark, direction }) {
     /* DEC-49 REGION is-pressure */
     if (!who || isMachineIdentity(who))
@@ -2455,11 +2778,19 @@ export class Actions {
 
   /** R47: `actionCreate` is the same write as a promotion of an action document (R1–R3, R5–R11, R45, R46 and action-grammar R3 and R6 at the act): the plane
    *  mints the action's id and writes it into the document; the refusals are the promotion's. Answers `{ok, id}`. */
+  /**
+   * `actionCreate`'s arguments (R47), each as the caller sends it (`op=actioncreate` hands its body's `document` and its
+   * query's stamps): the action's `bundle.md` (text; anything else is none), and the control plane's stamps.
+   * @typedef {{ document?: unknown, viewer?: unknown, author?: unknown }} ActionCreateArgs
+   */
+  /** @param {ActionCreateArgs} [args] */
   actionCreate({ document = null, viewer = null, author = null } = {}) {
     const text = typeof document === "string" ? document : null;
+    /** @type {FrontMap | null} */
     let fm = null;
     try { fm = text ? parseFrontmatter(text).data : null; } catch { fm = null; }
-    if (!fm || typeof fm !== "object" || normalizeType(fm.object_type) !== "action")
+    /* a front matter is read only from a text */
+    if (!text || !fm || typeof fm !== "object" || normalizeType(fm.object_type) !== "action")
       return { ok: false, reason: "NOT_AN_ACTION", detail: "op=actioncreate takes an action's bundle.md, whose object_type "
         + "is action. Nothing was written." };
     const when = stampInstant("second", this.#nowMs(null));
@@ -2470,6 +2801,8 @@ export class Actions {
     const who = String(author ?? "").trim();
     /* R9 (K1484 row 5): an office arm stating no entity id has it filled from the office entity held for its role and
        body (the bridge), here where this module writes the bytes; written without one, and said so, when none is. */
+    /** @type {{ role: string | null, body: string | null, level: string | null, entity_id: string | null,
+     *            legacy: boolean } | null} the counterparty as an office, as action-grammar reads it (R9) */
     const office = counterpartyOffice(fm.counterparty);
     let addressee = null;
     if (office && !office.legacy && !office.entity_id) {
@@ -3303,9 +3636,13 @@ export class Actions {
 
   /* R75 (T45; N828, N883; v0.2 rule 3): one disclosure per distinct held check and per distinct accepted source edition
      among the live determinations' findings (conformance R9's `basis`, read as the viewer reads each determination,
-     J1 8), and the override's; published findings carry none. */
+     J1 8), and the override's; published findings carry none. `live` is `#legDeterminations`' answer: each `d` is
+     conformance's `determinationRead` answer, read by member (it waits on conformance's stated kinds). */
+  /** @param {FrontMap} fm the action's front matter @param {unknown} id the action's id, bound as `#overrideRead` binds it */
   #disclosures(fm, live, id) {
-    const out = [], seen = new Set();
+    const out = [];
+    /** @type {Set<string>} */
+    const seen = new Set();
     for (const { d } of live)
       for (const f of Array.isArray(d.findings) ? d.findings : []) {
         const b = f && f.basis && typeof f.basis === "object" ? f.basis : null;
@@ -3330,32 +3667,58 @@ export class Actions {
   }
 
   /* R86 (T45): the actions the viewer may see that state they follow `id`. */
+  /** An action's id and its held `bundle.md` text, as this module's own query over record-core's `bundles` and `files`
+   *  answers them (its read contract, R37: both TEXT; a NULL content is never selected).
+   *  @typedef {{ bundle_id: string, content: string }} ActionDocRow */
+  /** @param {unknown} id the action's id @param {unknown} viewer
+   *  @returns {{ action: string, ord?: FrontValue }[]} each following action, with the entry it states it follows */
   #followedBy(id, viewer) {
     if (viewer === null || viewer === undefined || viewer === "") return [];
     const gate = viewerPredicate(viewer);
+    /** @type {{ action: string, ord?: FrontValue }[]} */
     const out = [];
-    for (const r of this.#rows(`SELECT b.bundle_id, f.content FROM bundles b JOIN files f ON f.bundle_id = b.bundle_id
+    /* The rows this module's own query answers, decoded as `ActionDocRow` (R37). */
+    const rows = /** @type {ActionDocRow[]} */ (this.#rows(`SELECT b.bundle_id, f.content FROM bundles b JOIN files f ON f.bundle_id = b.bundle_id
         AND f.path = 'bundle.md' WHERE b.object_type = 'action' AND (${gate.sql}) AND f.content LIKE '%follows_action%'
-        ORDER BY b.bundle_id`, ...gate.args)) {
+        ORDER BY b.bundle_id`, ...gate.args));
+    for (const r of rows) {
+      /** @type {FrontMap | null} */
       let fm = null;
       try { fm = parseFrontmatter(r.content).data; } catch { fm = null; }
       const f = fm && fm.follows_action;
-      if (f && typeof f === "object" && f.action === id) out.push({ action: r.bundle_id, ...(f.ord !== undefined ? { ord: f.ord } : {}) });
+      if (f && typeof f === "object" && Actions.#memberOf(f, "action") === id) {
+        const ord = Actions.#memberOf(f, "ord");
+        out.push({ action: r.bundle_id, ...(ord !== undefined ? { ord } : {}) });
+      }
     }
     return out;
   }
+  /** A member of a front-matter value that is an object, read by name as `v[k]` reads it: a map's entry, and none of a
+   *  list (no name this module reads so is a list's own). @param {FrontMap | FrontList} v @param {string} k
+   *  @returns {FrontValue | undefined} */
+  static #memberOf(v, k) { return Array.isArray(v) ? undefined : v[k]; }
+  /** Whether `v` is a list (`Array.isArray`), its items unknown. @param {unknown} v @returns {v is readonly unknown[]} */
+  static #isList(v) { return Array.isArray(v); }
 
   /** R9, R64, R65: "the action's date": the first `sent` entry's day, else the day it was created; null when neither
-   *  is a calendar day. Answered with its basis. */
+   *  is a calendar day. Answered with its basis.
+   *  @param {FrontMap | null | undefined} fm the action's front matter
+   *  @returns {{ date: string | null, basis: string }} the day (`YYYY-MM-DD`) and the sentence saying what it is */
   static actionDate(fm) {
-    const sent = (Array.isArray(fm && fm.correspondence) ? fm.correspondence : [])
-      .find((e) => e && typeof e === "object" && e.direction === "sent" && isCalendarDate(String(e.at ?? "").slice(0, 10)));
-    if (sent) return { date: String(sent.at).slice(0, 10), basis: word("actions.why.first_sent_correspondence") };
-    const c = typeof (fm && fm.created) === "string" ? fm.created.slice(0, 10) : "";
+    const ledger = fm && fm.correspondence;
+    const sent = (Array.isArray(ledger) ? ledger : [])
+      .find((e) => e && typeof e === "object" && !Array.isArray(e) && e.direction === "sent"
+        && isCalendarDate(String(e.at ?? "").slice(0, 10)));
+    /* `sent` is an entry found above, so where it is held it is a map. */
+    if (sent && typeof sent === "object" && !Array.isArray(sent))
+      return { date: String(sent.at).slice(0, 10), basis: word("actions.why.first_sent_correspondence") };
+    const created = fm && fm.created;
+    const c = typeof created === "string" ? created.slice(0, 10) : "";
     return isCalendarDate(c) ? { date: c, basis: word("actions.why.day_action_created") }
       : { date: null, basis: word("actions.why.action_states_date") };
   }
 
+  /** @param {FrontMap} fm the action's front matter @param {unknown} viewer */
   #t33Read(fm, viewer) {
     const asOf = Actions.actionDate(fm);
     const date = asOf.date;
@@ -3371,7 +3734,8 @@ export class Actions {
       else {
         let h = null;
         try { h = this.lines ? this.lines.holderAt({ office: stated.entity_id, at: date, viewer }) : null; } catch { h = null; }        holder = !h ? { holder: null, undetermined: true, why: { key: "actions.dated_lines_read", vars: {} } }
-          : h.ok === false ? { holder: null, undetermined: true, why: { key: "actions.dated_lines_read", vars: {} }, refused: h.reason }
+          : h.ok === false ? { holder: null, undetermined: true, why: { key: "actions.dated_lines_read", vars: {} },
+                               refused: "reason" in h ? h.reason : undefined }
           : h.holder ? { holder: h.holder, line: h.line ? h.line.line_id : null, capacity: h.capacity ?? null }
           : { holder: null, undetermined: true, why: h.why, ...(h.lines ? { lines: h.lines } : {}) };
       }
@@ -3382,16 +3746,23 @@ export class Actions {
     /* R64: each law naming a held standard, with that standard's in-force state on the action's date. */
     const named = [];
     for (const l of Array.isArray(fm.governing_laws) ? fm.governing_laws : [])
-      if (l && typeof l === "object" && typeof l.standard === "string" && l.standard.trim())
+      if (l && typeof l === "object" && !Array.isArray(l) && typeof l.standard === "string" && l.standard.trim())
         named.push({ law: "governing", level: l.level ?? null, citation: l.citation ?? null, standard: l.standard.trim() });
     if (typeof fm.law_standard === "string" && fm.law_standard.trim())
       named.push({ law: "records", citation: typeof fm.law === "string" ? fm.law : null, standard: fm.law_standard.trim() });
     const law_standards = named.map((n) => {
       if (this.records.standardSeen(n.standard, viewer))
         return { ...n, in_force: null, says: word("actions.says.standard_read_answers") };
+      /** @type {StandardsRefused | InForceAtAnswer | null} */
       let f = null;
-      try { f = date ? this.standards.inForceAt({ standard: n.standard, date, viewer }) : null; } catch { f = null; }
-      return { ...n, in_force: f ? { state: f.state ?? "undetermined", why: f.why ?? null, on: date }
+      /* No standards on this host answers null, as the read of a null one always did (its throw caught). */
+      try {
+        if (date) { const standards = this.standards; f = standards ? standards.inForceAt({ standard: n.standard, date, viewer }) : null; }
+        else f = null;
+      } catch { f = null; }
+      /* Each member read where the answer holds it, as a read of it by name always was (none: undefined). */
+      return { ...n, in_force: f ? { state: (typeof f === "object" && "state" in f ? f.state : undefined) ?? "undetermined",
+                                     why: (typeof f === "object" && "why" in f ? f.why : undefined) ?? null, on: date }
                                  : { state: "undetermined", why: date ? word("actions.why.standard_period_read") : asOf.basis, on: date } };
     });
     /* R65: the proceeding, with its status on the action's date. */
@@ -3402,8 +3773,11 @@ export class Actions {
       try { st = date && this.events ? this.events.proceedingStatusAt({ proceeding: pid, at: date, viewer }) : null; } catch { st = null; }
       proceeding = { entity_id: pid, on: date,
                      status: !st ? { stage: "undetermined", why: date ? word("actions.why.events_read") : asOf.basis }
-                       : st.ok === false ? { stage: "undetermined", why: st.detail || st.reason }
-                       : { stage: st.stage, ...(st.why ? { why: st.why } : {}), ...(st.label ? { label: st.label } : {}) } };
+                       : st.ok === false ? { stage: "undetermined",
+                                             why: ("detail" in st ? st.detail : undefined) || ("reason" in st ? st.reason : undefined) }
+                       : { stage: typeof st === "object" && "stage" in st ? st.stage : undefined,
+                           ...(typeof st === "object" && "why" in st && st.why ? { why: st.why } : {}),
+                           ...(typeof st === "object" && "label" in st && st.label ? { label: st.label } : {}) } };
     }
     return { as_of_date: asOf, addressee, law_standards, proceeding };
   }
@@ -3412,24 +3786,30 @@ export class Actions {
    *  the viewer may see whose `seeks` (action-grammar's `seeksOf`) names that progression, entity and stage and whose
    *  correspondence holds a `received` entry with outcome `none_exists`, each `{action, ord, at}` (the entry's position
    *  and date), oldest first, at most 50. No viewer sees none. Writes nothing and never throws; a read that fails
-   *  answers `[]`, so no stage is met this way. */
+   *  answers `[]`, so no stage is met this way.
+   *  @param {{ progression?: unknown, entity?: unknown, stage?: unknown, viewer?: unknown }} [ask] the stage asked of, and
+   *  the reader's stamp; any part not a non-empty string answers `[]`
+   *  @returns {{ action: string, ord: number, at: string | null }[]} */
   noneExistsFor({ progression = null, entity = null, stage = null, viewer = null } = {}) {
     try {
       const want = [progression, entity, stage];
       if (want.some((x) => typeof x !== "string" || !x) || viewer === null || viewer === undefined || viewer === "") return [];
       const gate = viewerPredicate(viewer);
-      const rows = this.#rows(`SELECT b.bundle_id, f.content FROM bundles b
+      /* The rows this module's own query answers, decoded as `ActionDocRow` (R37). */
+      const rows = /** @type {ActionDocRow[]} */ (this.#rows(`SELECT b.bundle_id, f.content FROM bundles b
         JOIN files f ON f.bundle_id = b.bundle_id AND f.path = 'bundle.md'
         WHERE b.object_type = 'action' AND (${gate.sql}) AND f.content LIKE '%none_exists%' AND f.content LIKE '%seeks%'
-        ORDER BY b.bundle_id`, ...gate.args);
+        ORDER BY b.bundle_id`, ...gate.args));
+      /** @type {{ action: string, ord: number, at: string | null }[]} */
       const out = [];
       for (const r of rows) {
+        /** @type {FrontMap | null} */
         let fm = null;
         try { fm = parseFrontmatter(r.content).data; } catch { fm = null; }
         if (!fm || typeof fm !== "object" || fm.action_kind !== "records_request") continue;
         if (!seeksOf(fm).some((x) => x.progression === progression && x.entity === entity && x.stage === stage)) continue;
         (Array.isArray(fm.correspondence) ? fm.correspondence : []).forEach((e, ord) => {
-          if (e && typeof e === "object" && e.direction === "received" && e.outcome === "none_exists")
+          if (e && typeof e === "object" && !Array.isArray(e) && e.direction === "received" && e.outcome === "none_exists")
             out.push({ action: r.bundle_id, ord, at: e.at === undefined || e.at === null ? null : String(e.at) });
         });
       }
@@ -3441,10 +3821,13 @@ export class Actions {
 
   /* R8: the override as the document states it, stamped with who and when from this module's table; null when the
      document states none. */
+  /** @param {unknown} id the action's id @param {FrontMap | null | undefined} fm the action's front matter */
   #overrideRead(id, fm) {
     const o = Actions.overrideOf(fm);
     if (!o) return null;
-    const r = this.#one(`SELECT stated_by, at FROM action_overrides WHERE bundle_id=?`, id);
+    /* A row of this module's own table (`ActionOverrideRow`), its two columns read. */
+    const r = /** @type {{ stated_by: string | null, at: string } | null} */ (
+      this.#one(`SELECT stated_by, at FROM action_overrides WHERE bundle_id=?`, id));
     return { ground: o.ground, reason: o.reason, by: r ? r.stated_by : null, at: r ? r.at : null,
              /* R74: an override written before T45 reads as written, its ground not stated, never re-asked. */
              ...(o.ground ? {} : { ground_not_stated: T45_SENTENCES.ground_not_stated }),
@@ -3452,31 +3835,42 @@ export class Actions {
   }
 
   /* R5: the recorded author class of the action's creation (record-core R15–R16's manifest, first by `seq`): a law
-     written before C-32.20's fence was written with the action, and since the fence no machine can state one. */
+     written before C-32.20's fence was written with the action, and since the fence no machine can state one. The
+     manifest's entries are read as parsed (they wait on a reader of record-core's). */
+  /** @param {string} id the action's id @param {FrontMap | null | undefined} fm the action's front matter
+   *  @returns {string | null} */
   #lawAuthor(id, fm) {
     if (!fm || typeof fm.law !== "string" || !fm.law.trim()) return null;
     let entries = [];
     try {
       const im = this.record.readImage(id);
       const m = im ? im["_history/manifest.json"] : null;
-      entries = (JSON.parse(typeof m === "string" ? m : m && m.text ? m.text : "{}").entries) || [];
+      const text = typeof m === "string" ? m : m && "text" in m && m.text ? String(m.text) : "{}";
+      entries = (JSON.parse(text).entries) || [];
     } catch { entries = []; }
     const first = [...entries].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))[0];
     return first && typeof first.author === "string" ? first.author : null;
   }
 
-  /** R29: one action's block (R25) for a viewer. */
+  /** R29: one action's block (R25) for a viewer.
+   *  @param {{ id?: unknown, viewer?: unknown, now?: unknown }} [args] the action's id, the reader's stamp, and the as-of
+   *  instant (milliseconds, as `#nowMs` reads it); an id no action the viewer may see answers to is answered `NO_SUCH_ACTION` */
   actionRead({ id, viewer = null, now = null } = {}) {
+    /* Its own argument (ARCH case 4): an action's id is the text the store holds it by; a value of any other kind names no
+       action the store holds, and is answered as none below, as it always was. */
+    const key = /** @type {string} */ (id);
     /* R106 (T50; N1178): an id no action the caller may see answers to (absent, invisible, or a bundle that is no action)
        is answered through R43, `NO_SUCH_ACTION`, the same bytes for the three. */
-    const b = id ? this.#visibleAction(id, viewer) : null;
+    const b = key ? this.#visibleAction(key, viewer) : null;
     if (!b || normalizeType(b.object_type) !== "action") return noSuchAction(id ?? null);
-    const fm = this.#heldFm(id) || {};
-    const d = this.derived({ bundle_id: id }, now, viewer);
+    /** @type {FrontMap} */
+    const fm = this.#heldFm(key) || {};
+    const d = this.derived({ bundle_id: key }, now, viewer);
     /* R29 (K248): R25's keys, and the document's own values its users read (filings, escalation). */
     /* R102 (T48; N1035, K3145): the action's project (`record-core` R34, null when none) and title (the document's, as held). */
+    /** @type {string | null} */
     let project = null;
-    try { project = this.record.bundleInfo(id)?.project ?? null; } catch { project = null; }
+    try { project = this.record.bundleInfo(key)?.project ?? null; } catch { project = null; }
     return { ok: true, id, current_state: b.current_state, ...d, project,
              title: typeof fm.title === "string" ? fm.title : null,
              counterparty: fm.counterparty ?? null, clock: Array.isArray(fm.clock) ? fm.clock : [],
@@ -3485,16 +3879,21 @@ export class Actions {
              law: typeof fm.law === "string" ? fm.law : null, breach: fm.breach === true,
              /* K248, B4 (filings R9's chronology): the state moves in order, each {state, at, by}. */
              state_history: (Array.isArray(fm.state_history) ? fm.state_history : [])
-               .filter((e) => e && typeof e === "object")
-               .map((e) => ({ state: e.to_state ?? null, at: e.timestamp ?? null, by: e.author ?? null })) };
+               .flatMap((e) => (e && typeof e === "object"
+                 ? [{ state: Actions.#memberOf(e, "to_state") ?? null, at: Actions.#memberOf(e, "timestamp") ?? null,
+                      by: Actions.#memberOf(e, "author") ?? null }] : [])) };
   }
 
-  /** R30: visible actions by filters, in id order, at most 200 per page, `truncated` by reading one past. */
+  /** R30: visible actions by filters, in id order, at most 200 per page, `truncated` by reading one past.
+   *  @param {{ determination?: unknown, counterparty?: unknown, state?: unknown, kind?: unknown, after?: unknown,
+   *            limit?: unknown, proceeding?: unknown, basis_void?: unknown, follows?: unknown, viewer?: unknown }} [filters]
+   *  each filter as asked (absent, null or empty filters nothing), the page's cursor and size, and the reader's stamp */
   actionsFor({ determination = null, counterparty = null, state = null, kind = null, after = null, limit = null,
                proceeding = null, basis_void = null, follows = null, viewer = null } = {}) {
     const max = clampLimit(limit, ACTIONS_PAGE_MAX, ACTIONS_PAGE_MAX);
     const gate = viewerPredicate(viewer);
     const where = [`b.object_type='action'`, `(${gate.sql})`, `b.bundle_id>?`], fixed = [...gate.args];
+    /** @type {string[]} */
     const tail = [];
     if (state) { where.push(`b.current_state=?`); tail.push(String(state)); }
     if (determination) { where.push(`EXISTS (SELECT 1 FROM action_basis l WHERE l.bundle_id=b.bundle_id AND l.kind='rests_on' AND l.target_id=?)`); tail.push(String(determination)); }
@@ -3503,33 +3902,38 @@ export class Actions {
     /* kind and counterparty are read from the document, so the page is filled by reading on in id order. */
     let from = after ? String(after) : "";
     for (;;) {
-      const rows = this.#rows(`SELECT b.bundle_id, b.current_state FROM bundles b WHERE ${where.join(" AND ")}
-        ORDER BY b.bundle_id LIMIT ?`, ...fixed, from, ...tail, max + 1);
+      /* The rows this module's own query answers over record-core's `bundles` (R37: both TEXT, NOT NULL). */
+      const rows = /** @type {{ bundle_id: string, current_state: string }[]} */ (this.#rows(`SELECT b.bundle_id, b.current_state FROM bundles b WHERE ${where.join(" AND ")}
+        ORDER BY b.bundle_id LIMIT ?`, ...fixed, from, ...tail, max + 1));
       for (const r of rows) {
         from = r.bundle_id;
+        /** @type {FrontMap} */
         const fm = this.#heldFm(r.bundle_id) || {};
         if (kind && fm.action_kind !== kind) continue;
         if (counterparty && counterpartyName(fm.counterparty) !== counterparty) continue;
         /* R65: the actions belonging to a proceeding. */
         if (proceeding && fm.proceeding !== proceeding) continue;
         /* R86 (T45): the actions that follow `follows`. */
-        if (follows && !(fm.follows_action && typeof fm.follows_action === "object" && fm.follows_action.action === follows)) continue;
+        if (follows && !(fm.follows_action && typeof fm.follows_action === "object" && !Array.isArray(fm.follows_action)
+                         && fm.follows_action.action === follows)) continue;
         /* R76 (T45): the actions resting on a determination conformance answers void, derived on this read. */
         const voids = basis_void === true || basis_void === "true"
           ? this.#legDeterminations(fm, viewer).filter(({ d }) => d.void).map(({ id: x, d }) =>
               ({ determination: x, causes: Array.isArray(d.void.causes) ? d.void.causes : [] })) : null;
         if (voids && !voids.length) continue;
         if (out.length === max) { truncated = true; break; }
-        const cp = fm.counterparty && typeof fm.counterparty === "object" ? fm.counterparty : null;
+        /* A map, or null: a list or a scalar states no member, as a read of one by name never found any. */
+        const cp = fm.counterparty && typeof fm.counterparty === "object" && !Array.isArray(fm.counterparty) ? fm.counterparty : null;
         out.push({ id: r.bundle_id, state: r.current_state, kind: fm.action_kind ?? null,
-                   counterparty: counterpartyName(fm.counterparty), counterparty_state: fm.counterparty?.state ?? null,
+                   counterparty: counterpartyName(fm.counterparty), counterparty_state: (cp ? cp.state : undefined) ?? null,
                    /* R9 (T45): a press addressee's holder, kept inside the group: the read and this list only. */
                    ...(cp && cp.kind === "press" && typeof cp.holder === "string" && cp.holder.trim() ? { holder: { name: cp.holder.trim() } } : {}),
                    ...(voids ? { basis_void: voids } : {}), confidential: this.records.confidential(r.bundle_id) });
       }
       if (truncated || rows.length <= max) break;
     }
-    const cursor = out.length ? out[out.length - 1].id : null;
+    const last = out[out.length - 1];
+    const cursor = last ? last.id : null;
     return { ok: true, items: out, limit: max, truncated, cursor,
              ...(determination && !this.conformance ? { determination_read: "undetermined",
                  says: word("actions.says.legs_matched_determination") } : {}) };
@@ -3538,14 +3942,19 @@ export class Actions {
   /** R62 (A ORG): the offices the record holds as `custodian_of` or `responsible_for` a subject (an entity, or a record
    *  the action rests on, read through the entities its captures resolve to at an established grade), each as R9's
    *  office arm with the line it rests on and that line's two grades, valid on the action's date or today
-   *  (`lines.structureAt`); undetermined ones apart, with why. A suggestion: it writes nothing and sets nothing. */
+   *  (`lines.structureAt`); undetermined ones apart, with why. A suggestion: it writes nothing and sets nothing. The
+   *  lines' `held` and `undetermined` items are read by member as lines answers them (they wait on lines' stated kinds).
+   *  @param {{ action?: unknown, subject?: unknown, viewer?: unknown }} [ask] the action whose date is read (none: today),
+   *  the subject (an `ENT-` id, or a record's id; not a non-empty string refuses `NO_SUBJECT`), and the reader's stamp */
   addresseeSuggest({ action = null, subject = null, viewer = null } = {}) {
     const subj = typeof subject === "string" ? subject.trim() : "";
     /* DEC-49 REGION is-addressee-subject */
     if (!subj) return refuse("NO_SUBJECT", "an addressee is suggested for a subject: an entity (ENT-) or a record the "
       + "action rests on. Nothing was read.");
     /* END DEC-49 REGION is-addressee-subject */
-    let at = null, basis = "today";
+    /** @type {string | null} */
+    let at = null;
+    let basis = "today";
     if (action) {
       const b = this.#visibleAction(String(action), viewer);
       if (!b) return { ok: false, reason: "NO_SUCH_BUNDLE", target: action };
@@ -3554,6 +3963,7 @@ export class Actions {
       if (d.date) { at = d.date; basis = d.basis; }
     }
     if (!at) at = localToday(this.#nowMs(null), zoneOf(this.place())) ?? instantOf(this.#nowMs(null));
+    /** @type {string[]} */
     let entities;
     if (ENTITY_ID_RE.test(subj)) {
       const kind = this.#entityKind(subj);
@@ -3561,7 +3971,7 @@ export class Actions {
       /* R111 (amends R62): a subject that is itself an office is the office, answered as named. */
       if (kind === "office") {
         const r = this.entities.readEntity({ entityId: subj });
-        const role = r && r.found && r.entity ? r.entity.label : null;
+        const role = r && typeof r === "object" && "found" in r && r.found && r.entity ? r.entity.label : null;
         const { body, why } = this.#officeBody(subj, at, viewer);
         const named = body ? [{ addressee: { state: "named", kind: "office", role, body, entity_id: subj }, concerns: subj, line: null }] : [];
         return { ok: true, subject: subj, at, at_basis: basis, offices: named,
@@ -3573,15 +3983,19 @@ export class Actions {
       const b = this.#visibleAction(subj, viewer);
       if (!b) return { ok: false, reason: "NO_SUCH_BUNDLE", target: subj };
       try {
-        entities = this.#rows(`SELECT DISTINCT entity_id FROM resolutions WHERE bundle_id=? AND established=1 ORDER BY entity_id LIMIT 51`, subj)
+        /* The rows this module's own query answers over the resolutions' read contract (`entity_id` TEXT). */
+        entities = /** @type {{ entity_id: string }[]} */ (this.#rows(`SELECT DISTINCT entity_id FROM resolutions WHERE bundle_id=? AND established=1 ORDER BY entity_id LIMIT 51`, subj))
           .map((r) => r.entity_id);
       } catch { entities = []; }
     }
     const lines = this.lines;
     const offices = [], undetermined = [];
+    /** @type {Set<string>} */
     const seen = new Set();
-    const label = (id) => { let r = null; try { r = this.entities.readEntity({ entityId: id }); } catch { r = null; }
-                            return r && r.found && r.entity ? r.entity.label : null; };
+    /** @param {unknown} id @returns {string | null} */
+    const label = (id) => { /** @type {ReadEntityAnswer | null} */ let r = null; try { r = this.entities.readEntity({ entityId: id }); } catch { r = null; }
+                            return r && typeof r === "object" && "found" in r && r.found && r.entity ? r.entity.label : null; };
+    /** @param {unknown} office */
     const bodyOf = (office) => this.#officeBody(office, at, viewer);
     for (const e of entities.slice(0, 50)) {
       let r = null;
@@ -3606,27 +4020,35 @@ export class Actions {
                : word("actions.says.record_holds_custodian") };
   }
 
-  /* R62, R111: the body an office is a post in on a day (`lines.structureAt`, `post_in`), or why none is read. */
+  /* R62, R111: the body an office is a post in on a day (`lines.structureAt`, `post_in`), or why none is read. No lines
+     on this host reads none, as the read of a null one always did (its throw caught). The lines' `held` items are read
+     by member as lines answers them (they wait on lines' stated kinds). */
+  /** @param {unknown} office @param {unknown} at @param {unknown} viewer */
   #officeBody(office, at, viewer) {
     let r = null;
-    try { r = this.lines.structureAt({ entity: office, at, kinds: ["post_in"], viewer }); } catch { r = null; }
+    try { const lines = this.lines; r = lines ? lines.structureAt({ entity: office, at, kinds: ["post_in"], viewer }) : null; } catch { r = null; }
     const held = r && r.ok ? (r.held || []).filter((l) => l.from === office) : [];
     return held.length === 1 ? { body: this.#entityLabel(held[0].to) } : { why: held.length ? word("actions.why.office_held_body")
       : word("actions.why.line_date_places") };
   }
+  /** @param {unknown} id @returns {string | null} */
   #entityLabel(id) {
+    /** @type {ReadEntityAnswer | null} */
     let r = null;
     try { r = this.entities.readEntity({ entityId: id }); } catch { r = null; }
-    return r && r.found && r.entity ? r.entity.label : null;
+    return r && typeof r === "object" && "found" in r && r.found && r.entity ? r.entity.label : null;
   }
 
   /* R66, R67: the visible actions, each with its document, in id order (the sources read the group's own acts). */
+  /** @param {unknown} viewer @returns {{ id: string, fm: FrontMap }[]} */
   #visibleActions(viewer) {
     if (viewer === null || viewer === undefined || viewer === "") return [];
     const gate = viewerPredicate(viewer);
-    return this.#rows(`SELECT b.bundle_id FROM bundles b WHERE b.object_type='action' AND (${gate.sql}) ORDER BY b.bundle_id`,
-      ...gate.args).map((r) => ({ id: r.bundle_id, fm: this.#heldFm(r.bundle_id) || {} }));
+    /* The rows this module's own query answers over record-core's `bundles` (R37: `bundle_id` TEXT, NOT NULL). */
+    return /** @type {{ bundle_id: string }[]} */ (this.#rows(`SELECT b.bundle_id FROM bundles b WHERE b.object_type='action' AND (${gate.sql}) ORDER BY b.bundle_id`,
+      ...gate.args)).map((r) => ({ id: r.bundle_id, fm: this.#heldFm(r.bundle_id) || {} }));
   }
+  /** @param {unknown} day @param {unknown} from @param {unknown} to @returns {boolean} */
   static #inWindow(day, from, to) {
     const d = String(day ?? "").slice(0, 10);
     if (!isCalendarDate(d)) return false;
@@ -3642,32 +4064,44 @@ export class Actions {
    *  matter (`project-roster.projectScope`, its R23), an action never sent (plan deliberation), nor a move before the
    *  action's first sending; no item carries a contact, speaker, press holder, promise, pressure note or hold. Under
    *  `audience: "public"` it answers the group's outward acts only (its sent entries and its moves from the first
-   *  sending; J1 9), each marked `public: true` (case-authoring R57). */
+   *  sending; J1 9), each marked `public: true` (case-authoring R57).
+   *  @param {{ set?: unknown, from?: unknown, to?: unknown, limit?: unknown, viewer?: unknown, audience?: unknown }} [ask]
+   *  the entities asked of (a list, or their ids comma-joined), the window's two days, the page size, the reader's stamp
+   *  and the audience (`"public"`, or any other value for the group)
+   *  @returns {{ at: string, kind: string, ref: string, label: string, public?: boolean }[]} */
   eventSource({ set = null, from = null, to = null, limit = null, viewer = null, audience = null } = {}) {
-    const ids = new Set((Array.isArray(set) ? set : typeof set === "string" ? set.split(",") : []).map((x) => String(x).trim()).filter(Boolean));
+    /** @type {readonly unknown[]} */
+    const asked = Actions.#isList(set) ? set : typeof set === "string" ? set.split(",") : [];
+    const ids = new Set(asked.map((x) => String(x).trim()).filter(Boolean));
     const max = clampLimit(limit, 100, 500);
     const pub = audience === "public";
+    /** @type {{ at: string, kind: string, ref: string, label: string, public?: boolean }[]} */
     const items = [];
     if (!ids.size) return items;
     for (const { id, fm } of this.#visibleActions(viewer)) {
       const office = counterpartyOffice(fm.counterparty);
       const ends = [office && office.entity_id, typeof fm.proceeding === "string" ? fm.proceeding : null,
-                    ...(Array.isArray(fm.action_basis) ? fm.action_basis : []).map((l) => (l && typeof l.target === "string" ? l.target : null))];
+                    ...(Array.isArray(fm.action_basis) ? fm.action_basis : []).map((l) => {
+                      /* A scalar or a list states no `target`, as a read of one by name never found any. */
+                      const target = l && typeof l === "object" ? Actions.#memberOf(l, "target") : undefined;
+                      return typeof target === "string" ? target : null;
+                    })];
       if (!ends.some((x) => x && ids.has(x))) continue;
       const ledger = Array.isArray(fm.correspondence) ? fm.correspondence : [];
-      const firstSent = ledger.filter((e) => e && typeof e === "object" && e.direction === "sent")
-        .map((e) => String(e.at ?? "").slice(0, 10)).filter(isCalendarDate).sort()[0];
+      const firstSent = ledger.flatMap((e) => (e && typeof e === "object" && !Array.isArray(e) && e.direction === "sent"
+        ? [String(e.at ?? "").slice(0, 10)] : [])).filter(isCalendarDate).sort()[0];
       /* R66 (T47; N961): confidential is `action-records.confidential` (its R5). */
       if (!firstSent || this.records.confidential(id) || this.#counselMatter(id)) continue;
       ledger.forEach((e, ord) => {
-        if (!e || typeof e !== "object" || !Actions.#inWindow(e.at, from, to)) return;
+        /* A list's `at` is no day (`#inWindow` reads none in it), so a list is passed over here as it always was. */
+        if (!e || typeof e !== "object" || Array.isArray(e) || !Actions.#inWindow(e.at, from, to)) return;
         if (pub && e.direction !== "sent") return;
         items.push({ at: String(e.at).slice(0, 10), kind: `correspondence_${e.direction}`, ref: `${id}#correspondence/${ord}`,
                      label: `${e.direction === "sent" ? "we sent" : e.direction === "received" ? "we received" : "no response recorded"}`
                        + ` (${counterpartyName(fm.counterparty) ?? "addressee undetermined"})`, ...(pub ? { public: true } : {}) });
       });
       (Array.isArray(fm.state_history) ? fm.state_history : []).forEach((h, i) => {
-        if (!h || typeof h !== "object" || !Actions.#inWindow(h.timestamp, from, to)) return;
+        if (!h || typeof h !== "object" || Array.isArray(h) || !Actions.#inWindow(h.timestamp, from, to)) return;
         if (String(h.timestamp).slice(0, 10) < firstSent) return;
         items.push({ at: String(h.timestamp), kind: "move", ref: `${id}#move/${i}`,
                      label: word("actions.label.moved_action", { from_state: String(h.from_state), to_state: String(h.to_state) }), ...(pub ? { public: true } : {}) });
@@ -3678,6 +4112,7 @@ export class Actions {
   }
   /* R66 (T45; reconciliation R8): whether the action's project (record-core R34) is a counsel matter (project-roster
      R23). A project that cannot be read is read as one, so nothing of a counsel matter is answered by chance. */
+  /** @param {string} id the action's id @returns {boolean} */
   #counselMatter(id) {
     try {
       const project = this.record.bundleInfo(id)?.project ?? null;
@@ -3688,21 +4123,33 @@ export class Actions {
     } catch { return true; }
   }
 
+  /** A duty as R67 reads it, by member: its obligor office and its trigger (duties' `ListenedDuty` is handed in).
+   *  @typedef {{ readonly obligor?: unknown, readonly trigger?: unknown }} TriggerDutyRead */
   /** R67 (K1466; duties R16): the items that trigger a body's response duty: each `sent` correspondence entry of an
    *  action of the duty's trigger kinds (`trigger.action_kinds`, else `records_request`) addressed to the duty's obligor
-   *  office, `{ref, date, label}`, within `from`–`to`. An action the viewer may not see contributes nothing. */
+   *  office, `{ref, date, label}`, within `from`–`to`. An action the viewer may not see contributes nothing.
+   *  @param {{ duty?: TriggerDutyRead | null, from?: unknown, to?: unknown, viewer?: unknown }} [ask] the duty (its
+   *  obligor and trigger read by member; none, or no string obligor, answers `[]`), the window's two days and the
+   *  reader's stamp
+   *  @returns {{ ref: string, date: string, label: string }[]} */
   triggerSource({ duty = null, from = null, to = null, viewer = null } = {}) {
     const obligor = duty && typeof duty.obligor === "string" ? duty.obligor : null;
-    if (!obligor) return [];
-    const t = duty.trigger && typeof duty.trigger === "object" ? duty.trigger : {};
-    const kinds = Array.isArray(t.action_kinds) && t.action_kinds.length ? t.action_kinds
+    /* `obligor` is read off `duty`, so where it is held `duty` is too. */
+    if (!obligor || !duty) return [];
+    /* Its own argument's trigger (ARCH case 4), an object, read by member for the action kinds it may name. */
+    const t = /** @type {{ readonly action_kinds?: unknown, readonly action_kind?: unknown }} */ (
+      duty.trigger && typeof duty.trigger === "object" ? duty.trigger : {});
+    /** @type {readonly unknown[]} */
+    const kinds = Actions.#isList(t.action_kinds) && t.action_kinds.length ? t.action_kinds
       : typeof t.action_kind === "string" ? [t.action_kind] : ["records_request"];
+    /** @type {{ ref: string, date: string, label: string }[]} */
     const out = [];
     for (const { id, fm } of this.#visibleActions(viewer)) {
       const office = counterpartyOffice(fm.counterparty);
       if (!kinds.includes(fm.action_kind) || !office || office.entity_id !== obligor) continue;
       (Array.isArray(fm.correspondence) ? fm.correspondence : []).forEach((e, ord) => {
-        if (!e || e.direction !== "sent" || !Actions.#inWindow(e.at, from, to)) return;
+        /* A scalar or a list is no `sent` entry, as a read of one's `direction` never found one. */
+        if (!e || typeof e !== "object" || Array.isArray(e) || e.direction !== "sent" || !Actions.#inWindow(e.at, from, to)) return;
         out.push({ ref: `${id}#correspondence/${ord}`, date: String(e.at).slice(0, 10),
                    label: word("actions.label.group_sent", { action_kind: String(fm.action_kind), counterparty: String(counterpartyName(fm.counterparty)) }) });
       });
@@ -3715,36 +4162,52 @@ export class Actions {
 
   /** R95 (T45; Actions D21; v0.2 rule 16): `registerResponseListener(module, fn)`, one registration per module (K31's
    *  pattern, `membership.listenerRefusal`). After a `received` entry is promoted by `actionCorrespond`, each `fn({action,
-   *  ord, project, recorder, at})` is called once, after the write's transaction. */
+   *  ord, project, recorder, at})` is called once, after the write's transaction.
+   *  @param {unknown} module the registering module's name (a non-empty string, else refused)
+   *  @param {(notice: ResponseNotice) => unknown} fn the listener (any other value is refused)
+   *  @returns membership's `listenerRefusal` answer where it refuses, else `{ok: true, module}` */
   registerResponseListener(module, fn) {
     const refused = listenerRefusal(this.#responseListeners, module, fn, { slot: "response_listener" });
     if (refused) return refused;
     this.#responseListeners.push({ module, fn });
     return { ok: true, module };
   }
+  /** A response listener's answer as R95 reads it: a thenable's `then`, where it has one.
+   *  @typedef {{ readonly then?: (onFulfilled: null, onRejected: (e: unknown) => void) => unknown }} HeardAnswer */
   /* R95: a listener that throws is logged and never undoes or refuses the entry; a Promise's rejection likewise. */
+  /** @param {{ action: string, ord: number, recorder: string, at: string }} entry the received entry's action, place in
+   *  its ledger, recorder and day */
   #tellResponse({ action, ord, recorder, at }) {
     if (!this.#responseListeners.length) return;
+    /** @type {string | null} */
     let project = null;
     try { project = this.record.bundleInfo(action)?.project ?? null; } catch { project = null; }
     for (const l of this.#responseListeners) {
       try {
-        const r = l.fn({ action, ord, project, recorder, at });
+        /* A listener's answer, handed back to this module (ARCH case 2), read only for its `then`. */
+        const r = /** @type {HeardAnswer | null | undefined} */ (l.fn({ action, ord, project, recorder, at }));
         if (r && typeof r.then === "function") r.then(null, (e) => Actions.#logListener(l.module, e));
       } catch (e) { Actions.#logListener(l.module, e); }
     }
   }
+  /** @param {unknown} module the listener's module @param {unknown} e what it threw, or its rejection */
   static #logListener(module, e) {
-    try { console.error(`actions: response listener of ${module} threw: ${String(e && e.message || e).slice(0, 200)}`); } catch { /* the entry stands */ }
+    /* A value this module catches (ARCH case 2), read only for its message. */
+    const err = /** @type {{ readonly message?: unknown } | null | undefined} */ (e);
+    try { console.error(`actions: response listener of ${module} threw: ${String(err && err.message || err).slice(0, 200)}`); } catch { /* the entry stands */ }
   }
 
   /** R92 (T45; N892 (a); Actions D28a; v0.2 rule 21): the group's open actions the viewer may see addressed to the same
    *  office as `counterparty` (an addressee, or its JSON) or as `action`'s addressee: equal `entity_id`, else equal role
    *  and body. Each with its kind, state, first sent date and whether its reply is overdue (R12), and the count of
-   *  overdue replies. Facts, never a block: no act is refused on it. */
+   *  overdue replies. Facts, never a block: no act is refused on it.
+   *  @param {{ counterparty?: unknown, action?: unknown, viewer?: unknown }} [ask] the addressee (or its JSON), else the
+   *  action whose addressee is read, and the reader's stamp */
   openItemsWith({ counterparty = null, action = null, viewer = null } = {}) {
+    /** @type {unknown} its own argument, or what its JSON decodes to (ARCH case 4), read by action-grammar's `counterpartyOffice` */
     let cp = counterparty;
     if (typeof cp === "string") { try { cp = JSON.parse(cp); } catch { cp = null; } }
+    /** @type {string | null} */
     let self = null;
     if (!cp && action) {
       const b = this.#visibleAction(String(action), viewer);
@@ -3758,16 +4221,21 @@ export class Actions {
     if (!office || office.legacy)
       return { ok: true, items: [], overdue_replies: 0, truncated: false, ...T45_SENTENCES.openitems_not_office };
     const now = this.#nowMs(null), view = this.governingView();
+    /** @type {{ action: string, kind: FrontValue, state: FrontValue, first_sent: string | null, clock_overdue: boolean | null }[]} */
     const items = [];
     let truncated = false;
     for (const { id, fm } of this.#visibleActions(viewer)) {
       if (id === self || !Actions.#sameOffice(office, counterpartyOffice(fm.counterparty))) continue;
-      const st = this.#one(`SELECT current_state FROM bundles WHERE bundle_id=?`, id);
+      /* A row this module's own query answers over record-core's `bundles` (R37: `current_state` TEXT, NOT NULL). */
+      const st = /** @type {{ current_state: string } | null} */ (this.#one(`SELECT current_state FROM bundles WHERE bundle_id=?`, id));
       const state = st ? st.current_state : fm.current_state ?? null;
       if (state === "resolved" || state === "abandoned") continue;
       if (items.length === OPEN_ITEMS_MAX) { truncated = true; break; }
-      const sent = (Array.isArray(fm.correspondence) ? fm.correspondence : []).find((e) => e && e.direction === "sent");
-      items.push({ action: id, kind: fm.action_kind ?? null, state, first_sent: sent ? String(sent.at).slice(0, 10) : null,
+      /* A scalar or a list is no `sent` entry, as a read of one's `direction` never found one; so a `sent` held is a map. */
+      const sent = (Array.isArray(fm.correspondence) ? fm.correspondence : [])
+        .find((e) => e && typeof e === "object" && !Array.isArray(e) && e.direction === "sent");
+      items.push({ action: id, kind: fm.action_kind ?? null, state,
+                   first_sent: sent && typeof sent === "object" && !Array.isArray(sent) ? String(sent.at).slice(0, 10) : null,
                    clock_overdue: actionOverdue(fm, now, view) });
     }
     return { ok: true, office: { role: office.role, body: office.body, entity_id: office.entity_id ?? null }, items,
@@ -3775,6 +4243,9 @@ export class Actions {
              says: word("actions.says.group_open_actions") };
   }
   /* R92: R9's office equality: equal entity ids where both state one, else equal role and body. */
+  /** An office as R92 reads one, by member (action-grammar's `counterpartyOffice` answer).
+   *  @typedef {{ readonly role?: unknown, readonly body?: unknown, readonly entity_id?: unknown, readonly legacy?: unknown }} OfficeRead */
+  /** @param {OfficeRead | null | undefined} a @param {OfficeRead | null | undefined} b @returns {boolean} */
   static #sameOffice(a, b) {
     if (!a || !b || b.legacy) return false;
     if (a.entity_id && b.entity_id) return a.entity_id === b.entity_id;
@@ -3782,15 +4253,22 @@ export class Actions {
   }
 
   /** R97 (T45; consequences R19): of `ids`, those that are an action bundle of this instance or the capture of one of its
-   *  `sent` entries, whatever the viewer; it names nothing back but what it was given, and throws only when it cannot read. */
+   *  `sent` entries, whatever the viewer; it names nothing back but what it was given, and throws only when it cannot read.
+   *  @param {{ ids?: unknown }} [ask] the ids asked of (a list; its items not non-empty strings, and any other value, ask none)
+   *  @returns {string[]} the asked ids, trimmed, once each, that are the group's own acts
+   *  @throws {Error} as the store's read throws, when it cannot read */
   ownActIds({ ids = [] } = {}) {
-    const asked = [...new Set((Array.isArray(ids) ? ids : []).filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim()))];
+    const asked = [...new Set((Actions.#isList(ids) ? ids : [])
+      .flatMap((x) => (typeof x === "string" && x.trim() ? [x.trim()] : [])))];
     return asked.filter((x) => this.#one(`SELECT 1 AS y FROM bundles WHERE bundle_id=? AND object_type='action'`, x)
       || this.#one(`SELECT 1 AS y FROM correspondence WHERE direction='sent' AND artifact_sha=?`,
                    x.replace(/^sha256:/, "").toLowerCase()));
   }
   /** R97 (T45; standards R53): whether `captureSha` is the capture of one of this instance's `sent` entries; throws only
-   *  when it cannot read (standards then reads the capture as the group's own). */
+   *  when it cannot read (standards then reads the capture as the group's own).
+   *  @param {{ captureSha?: unknown }} [ask] the capture's digest (`sha256:` prefixed or bare; not a non-empty string: false)
+   *  @returns {boolean}
+   *  @throws {Error} as the store's read throws, when it cannot read */
   ownSending({ captureSha = null } = {}) {
     const sha = typeof captureSha === "string" ? captureSha.trim().replace(/^sha256:/, "").toLowerCase() : "";
     if (!sha) return false;
