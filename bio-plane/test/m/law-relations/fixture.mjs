@@ -9,6 +9,7 @@
    record-core's (type `standard`), so `readable` is membership's sight over it, as `standards` reads it. The refusals
    named "the host's" are minted here as plain coded answers, so a test can tell them from this module's own rows.
    Nothing here creates a `standards` table: every service runs with none held (R13). No place is named (R17). */
+import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes } from "node:crypto";
 import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
@@ -20,6 +21,7 @@ import { LawRecords, weakestCeiling } from "../../../src/law-relations/index.mjs
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { LawHost, StoreRow, Viewer, StandardRow, InForce, EventDay, LookupAnswer, HostRefusal, Fields } from "../../../src/law-relations/index.mjs" */
 /** @import { SqlBinding } from "../../../src/law-relations/schema.mjs" */
+/** @import { LawRefusal } from "../../../src/law-relations/checks.mjs" */
 
 /**
  * A value a test binds to a statement: the module's own, a boolean (stored 1 or 0), or none (stored null).
@@ -284,3 +286,21 @@ export function seeded(opts) {
 /** @param {unknown} r */
 export const codeOf = (r) => (typeof r === "object" && r !== null && "ok" in r && r.ok === false
   ? ("reason" in r ? r.reason : undefined) : "ok");
+
+/** A refusal, this module's or the host's: an answer whose `ok` is false.
+ *  @param {unknown} r @returns {r is LawRefusal | HostRefusal} */
+const isRefusal = (r) => typeof r === "object" && r !== null && "ok" in r && r.ok === false;
+
+/** The answer of an act or read that answered, failing the test with the refusal where it refused.
+ *  @template T @param {T | LawRefusal | HostRefusal} r @returns {T} */
+export function answered(r) {
+  if (isRefusal(r)) assert.fail(`refused: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+
+/** The refusal an act or read answered, failing the test where it answered.
+ *  @template T @param {T | LawRefusal | HostRefusal} r @returns {LawRefusal | HostRefusal} */
+export function refused(r) {
+  if (!isRefusal(r)) assert.fail(`answered: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
