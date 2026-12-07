@@ -2314,7 +2314,12 @@ export class Inquiry {
         told.push({ inquiry: id, raised: r.raised });
         raises.push(r);
       }
-      return { citing, told, since, ...(raises ? Inquiry.#reevaluation("restaled", since, raises) : {}) };
+      /* R42: the `reevaluation` field where every raise answered (its one member, as `#reevaluation` makes it); none where
+         a raise was not had */
+      if (!raises) return { citing, told, since };
+      const field = Inquiry.#reevaluation("restaled", since, raises);
+      return "reevaluation" in field ? { citing, told, since, reevaluation: field.reevaluation }
+        : { citing, told, since, reevaluation_absent: field.reevaluation_absent };
     } catch { return { citing: [], failed: true }; }
   }
 
@@ -2537,7 +2542,8 @@ export class Inquiry {
        act just moved and told to the actor; nothing is written to the dependents. `dismissed` raises none: a cited
        inquiry cannot be dismissed at all. */
     /** @type {ReevaluationField<RaisedDependent> | {}} */
-    let reevaluation = {};
+    /** @type {ReevaluationField<RaisedDependent> | null} */
+    let reevaluation = null;
     if (to === "deferred") {
       /** @type {Raise<RaisedDependent>[] | null} */
       let raises = [];
@@ -2548,8 +2554,12 @@ export class Inquiry {
       }
       reevaluation = Inquiry.#reevaluation("deferred", when, raises);
     }
-    return { ok: true, to, reason: why, handle, disposed: disposed.sort(), weight: "refuse", drift: sel.drift,
-             ...reevaluation };
+    /** @type {Disposed} */
+    const done = { ok: true, to, reason: why, handle, disposed: disposed.sort(), weight: "refuse", drift: sel.drift };
+    /* R42: a deferral's `reevaluation` field (its one member, as `#reevaluation` makes it); another state has none */
+    if (reevaluation && "reevaluation" in reevaluation) done.reevaluation = reevaluation.reevaluation;
+    else if (reevaluation) done.reevaluation_absent = reevaluation.reevaluation_absent;
+    return done;
   }
 
   /* R39, R60 (H38; leg-earning R14): the projects drawing on question `id` that `viewer` is shown, `{projects: [{id,
