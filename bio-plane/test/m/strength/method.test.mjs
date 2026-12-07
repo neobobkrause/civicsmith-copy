@@ -9,6 +9,9 @@ import { world, MACHINE } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { GRADING_METHOD_VERSION, GRADING_METHOD_VERSIONS, gradingMethodText, recomputePair, STRENGTH_AXES,
          DEPTH_BOUND, PRODUCT_NAME } from "../../../src/strength/index.mjs";
+/** @import { RecomputeArgs, RecomputedPair } from "../../../src/strength/method.mjs" */
+/** @import { GroundAnswer } from "../../../src/strength/arithmetic.mjs" */
+/** @import { FindingArgs } from "../../../src/strength/index.mjs" */
 
 const V = GRADING_METHOD_VERSION;
 /* The version T28 published, before the calculation, standard and occurrence legs (R36–R38). */
@@ -25,9 +28,11 @@ test("R31: GRADING_METHOD_VERSION names the method; gradingMethodText answers it
   assert.ok(Object.isFrozen(GRADING_METHOD_VERSIONS));
   const text = gradingMethodText(V);
   assert.equal(typeof text, "string");
+  assert.ok(text);
   assert.ok(text.includes(V), "the text names its version");
   /* Complete enough to recompute by hand: every rule of R1–R5, R29, R30, R33 and R34 is stated. */
-  for (const [rule, re] of [
+  /** @type {Array<[string, RegExp]>} */
+  const rules = [
     ["two strengths, never combined (R18)", /never combined into one figure/],
     ["a leg counts for the strength its grade names (R1)", /counts only for the strength its grade names/],
     ["the capture ceiling (R1)", /capture grade is never above what the record holds/],
@@ -55,10 +60,15 @@ test("R31: GRADING_METHOD_VERSION names the method; gradingMethodText answers it
     ["no text: undetermined (R37)", /holds no text at that version, the strength is undetermined/],
     ["an occurrence: the weaker of the rule's text and the trigger's record (R38)", /weaker of the text of the\s+rule in force and the record of the date that started it/],
     ["the occurrence's state never grades it (R38)", /met, late or overdue is stated beside\s+the grade and never changes it/],
-  ]) assert.match(text, re, rule);
-  assert.equal(text.split("\n").at(-1).slice(0, 4), "12. ", "what is named stays last");
+  ];
+  for (const [rule, re] of rules) assert.match(text, re, rule);
+  const last = text.split("\n").at(-1);
+  assert.ok(last !== undefined);
+  assert.equal(last.slice(0, 4), "12. ", "what is named stays last");
   /* Version 1's words do not state the new legs: they are version 2's. */
-  assert.doesNotMatch(gradingMethodText(V1), /calculation|held standard|obligation/);
+  const words1 = gradingMethodText(V1);
+  assert.ok(words1);
+  assert.doesNotMatch(words1, /calculation|held standard|obligation/);
   for (const bad of [undefined, null, "", "bio-grading/0", "bio-grading/5", 1, {}, [V], "toString", "__proto__"])
     assert.equal(gradingMethodText(bad), null, String(bad));
   assert.equal(gradingMethodText(V), text, "the same version always the same words");
@@ -67,26 +77,38 @@ test("R31: GRADING_METHOD_VERSION names the method; gradingMethodText answers it
 /* R31 (DEC-124; K1365 (1)): the words `gradingMethodText(GRADING_METHOD_VERSION)` answered before T31, as SHA-256 of
    their UTF-8 bytes (3,085 characters, measured on `job/T31/strength` before the change). */
 const PRE_T31_SHA256 = "85cac7dd2794e8d0970f7f9aa6846b61523775bb6a258597132d5b86c9e77c08";
+/** @param {string} t */
 const sha = (t) => createHash("sha256").update(t, "utf8").digest("hex");
 
 test("R31: with \"CivicOS\" gradingMethodText answers byte for byte the text version 1 answered before T31; with no product it names Civicsmith; the name is the only difference, so either name states the same method", () => {
   const old = gradingMethodText(V1, "CivicOS");
+  assert.ok(old);
   assert.equal(sha(old), PRE_T31_SHA256, "a bio-case-document/6 edition re-renders byte for byte");
   assert.equal(old.length, 3085);
   assert.equal(old.split("\n")[0], `How CivicOS grades a finding (method ${V1}).`);
   assert.equal(PRODUCT_NAME, "Civicsmith");
   const now = gradingMethodText(V);
+  assert.ok(now);
   assert.equal(now.split("\n")[0], `How Civicsmith grades a finding (method ${V}).`);
   assert.equal(gradingMethodText(V, "Civicsmith"), now);
   /* A missing product, or one that is not a name, is read as "Civicsmith"; it never throws. */
   for (const missing of [undefined, null, "", "   ", 7, {}, ["CivicOS"], true])
     assert.equal(gradingMethodText(V, missing), now, String(missing));
   /* The name given is used as given, and is the only thing that differs: the method is the same. */
-  assert.equal(gradingMethodText(V, "Another Name").split("\n")[0], `How Another Name grades a finding (method ${V}).`);
+  const another = gradingMethodText(V, "Another Name");
+  assert.ok(another);
+  assert.equal(another.split("\n")[0], `How Another Name grades a finding (method ${V}).`);
+  /** @param {string} t */
   const body = (t) => t.split("\n").slice(1).join("\n");
-  for (const name of ["CivicOS", "Another Name", undefined]) assert.equal(body(gradingMethodText(V, name)), body(now), String(name));
+  for (const name of ["CivicOS", "Another Name", undefined]) {
+    const named = gradingMethodText(V, name);
+    assert.ok(named);
+    assert.equal(body(named), body(now), String(name));
+  }
   assert.notEqual(gradingMethodText(V1), old, "negative control: the two names render different words");
-  assert.equal(gradingMethodText(V1, "Civicsmith").split("\n").slice(1).join("\n"), old.split("\n").slice(1).join("\n"));
+  const v1Civicsmith = gradingMethodText(V1, "Civicsmith");
+  assert.ok(v1Civicsmith);
+  assert.equal(v1Civicsmith.split("\n").slice(1).join("\n"), old.split("\n").slice(1).join("\n"));
   assert.notEqual(sha(now), PRE_T31_SHA256);
   /* An unknown version answers null whatever name is given. */
   for (const bad of [undefined, "bio-grading/5", "toString"]) {
@@ -103,9 +125,13 @@ const PINNED_WORDS = [
   [V2, "Civicsmith", "1890017737cf2b4e5455771894238bab3ada1a84eeb3b11775e09a2b8dd25420"],
 ];
 test("R31 (T51-54): versions 1 and 2 keep their words byte for byte; version 3 is version 2 with the team named \"team\" and nothing else changed", () => {
-  for (const [version, product, hash] of PINNED_WORDS)
-    assert.equal(sha(gradingMethodText(version, product)), hash, `${version} under ${product}`);
+  for (const [version, product, hash] of PINNED_WORDS) {
+    const pinned = gradingMethodText(version, product);
+    assert.ok(pinned);
+    assert.equal(sha(pinned), hash, `${version} under ${product}`);
+  }
   const words3 = gradingMethodText(V3, "CivicOS");
+  assert.ok(words3);
   assert.equal(words3.split("\n")[0], `How CivicOS grades a finding (method ${V3}).`);
   assert.match(words3, /another team's case that this team has accepted/);
   assert.match(words3, /credited only to the team or the project/);
@@ -118,6 +144,7 @@ test("R31 (T51-54): versions 1 and 2 keep their words byte for byte; version 3 i
 
 test("R31 (T51; K4213): version 4 is version 3's words with the cutting-leg rule added as 11, and what is named is 12", () => {
   const words4 = gradingMethodText(V, "CivicOS");
+  assert.ok(words4);
   assert.equal(words4.split("\n")[0], `How CivicOS grades a finding (method ${V}).`);
   const rule = words4.match(/^11\. Legs that cut against the finding\..*$/m);
   assert.ok(rule, "rule 11 states the cutting-leg rule");
@@ -135,7 +162,9 @@ test("R32: any version this module has not published is UNKNOWN_METHOD_VERSION, 
     assert.equal(r.reason, "UNKNOWN_METHOD_VERSION", String(version));
     assert.deepEqual(r.versions, [V1, V2, V3, V]);
   }
-  assert.equal(recomputePair().reason, "UNKNOWN_METHOD_VERSION");
+  const none = recomputePair();
+  assert.ok(!none.ok);
+  assert.equal(none.reason, "UNKNOWN_METHOD_VERSION");
   for (const legs of [null, "x", [null, 1, "a", {}, { target: 5, grade: "Z", grade_axis: "nowhere" }], [{ kind: "inquiry", target: "INQ-1" }]]) {
     const r = recomputePair({ legs, version: V, levels: "nonsense" });
     assert.equal(r.ok, true, JSON.stringify(legs));
@@ -190,6 +219,7 @@ test("R32: from the facts a case file states, recomputePair gives the live pair'
     const id = `INQ-2026-00${k++}-a`;
     w.inquiry(id, legs);
     const live = w.s.strengthOf(id);
+    assert.ok(live.ok);
     const facts = factsOf(w, w.basis.get(id));
     const before = JSON.stringify(facts);
     const r = recomputePair({ legs: facts, version: V });
@@ -209,8 +239,10 @@ test("R32, R33: a leg on another group's finding recomputes from the accepted_wo
   const r = recomputePair({ version: V, legs: [
     { target: ref, kind: "imported", answer: { capture: "B", connection: { state: "graded", grade: "C" } }, another_groups: ag },
     { target: "INFO-2026-0001-a", kind: "document", grade: "A", grade_axis: "connection", grade_source: "resolution" }] });
+  assert.ok(r.ok);
   assert.equal(r.capture.grade, "B");
   assert.equal(r.connection.grade, "C");
+  assert.ok(r.connection.weakest);
   assert.equal(r.connection.weakest.target_id, ref);
   assert.deepEqual(r.connection.weakest.another_groups, ag);
   assert.equal(r.testimony.state, "unrated");
@@ -235,26 +267,32 @@ test("R32, R29, R34: given levels, recomputePair judges anonymous legs from the 
   const doc = { target: "INFO-2026-0002-a", kind: "document", grade: "B", grade_axis: "connection", grade_source: "resolution",
                 origins: ["bundle:d", "capture:d"], origins_complete: true };
   const levels = { "INFO-2026-0001-observation": "group" };
-  assert.equal(recomputePair({ version: V, levels, legs: [obs] }).testimony.state, "unrated");
-  assert.equal(recomputePair({ version: V, levels, legs: [obs, doc] }).testimony.grade, "D");
-  assert.equal(recomputePair({ version: V, levels, legs: [obs, { ...doc, origins: ["capture:o"] }] }).testimony.state, "unrated", "a shared origin");
-  assert.equal(recomputePair({ version: V, levels, legs: [obs, { ...doc, origins_complete: false }] }).testimony.state, "unrated", "an origin list cut short");
-  assert.equal(recomputePair({ version: V, levels, legs: [obs, { ...doc, origins: undefined }] }).testimony.state, "unrated", "no origins stated");
+  /** R32's pair at a version this module published: the answer is a pair, never a refusal.
+   *  @param {RecomputeArgs} args @returns {RecomputedPair} */
+  const recomputed = (args) => { const r = recomputePair(args); assert.ok(r.ok); return r; };
+  assert.equal(recomputed({ version: V, levels, legs: [obs] }).testimony.state, "unrated");
+  assert.equal(recomputed({ version: V, levels, legs: [obs, doc] }).testimony.grade, "D");
+  assert.equal(recomputed({ version: V, levels, legs: [obs, { ...doc, origins: ["capture:o"] }] }).testimony.state, "unrated", "a shared origin");
+  assert.equal(recomputed({ version: V, levels, legs: [obs, { ...doc, origins_complete: false }] }).testimony.state, "unrated", "an origin list cut short");
+  assert.equal(recomputed({ version: V, levels, legs: [obs, { ...doc, origins: undefined }] }).testimony.state, "unrated", "no origins stated");
   /* A named observation by another member's key bears it out; by the same key it does not. */
   const named = { ...obs, target: "INFO-2026-0003-observation", origins: ["bundle:n"], author_key: "k2" };
   const lv2 = { ...levels, "INFO-2026-0003-observation": "cover" };
-  const anonInert = (r) => r.testimony.not_load_bearing.some((m) => m.target_id === obs.target && /credited anonymously/.test(m.why));
-  assert.equal(anonInert(recomputePair({ version: V, levels: lv2, legs: [obs, named] })), false);
-  assert.equal(anonInert(recomputePair({ version: V, levels: lv2, legs: [obs, { ...named, author_key: "k1" }] })), true);
-  assert.equal(anonInert(recomputePair({ version: V, levels: lv2, legs: [obs, { ...named, author_key: undefined }] })), true, "no key stated");
+  /** @param {RecomputedPair} r */
+  const anonInert = (r) => r.testimony.not_load_bearing.some((m) => m.target_id === obs.target && /credited anonymously/.test(String(m.why)));
+  assert.equal(anonInert(recomputed({ version: V, levels: lv2, legs: [obs, named] })), false);
+  assert.equal(anonInert(recomputed({ version: V, levels: lv2, legs: [obs, { ...named, author_key: "k1" }] })), true);
+  assert.equal(anonInert(recomputed({ version: V, levels: lv2, legs: [obs, { ...named, author_key: undefined }] })), true, "no key stated");
   /* R34: a document whose stated capture is anonymous. */
   const knock = { ...doc, target: "INFO-2026-0004-a", origins: ["bundle:k", "capture:knock"], captures: ["knock"] };
   const lv3 = { knock: "project" };
-  const alone = recomputePair({ version: V, levels: lv3, legs: [knock] });
+  const alone = recomputed({ version: V, levels: lv3, legs: [knock] });
   assert.equal(alone.connection.state, "unrated");
-  assert.equal(alone.connection.not_load_bearing[0].why, word("strength.uncorroborated_evidence_why"));
-  assert.equal(recomputePair({ version: V, levels: lv3, legs: [knock, doc] }).connection.grade, "B");
-  assert.deepEqual(recomputePair({ version: V, levels: lv3, legs: [knock] }).levels, lv3);
+  const inert = alone.connection.not_load_bearing[0];
+  assert.ok(inert);
+  assert.equal(inert.why, word("strength.uncorroborated_evidence_why"));
+  assert.equal(recomputed({ version: V, levels: lv3, legs: [knock, doc] }).connection.grade, "B");
+  assert.deepEqual(recomputed({ version: V, levels: lv3, legs: [knock] }).levels, lv3);
 });
 
 /* R35's world: every arm the walk resolves against the record, in one basis. */
@@ -294,13 +332,17 @@ test("R35: recomputePair over gradingFacts answers the pair strengthOf answers, 
     assert.equal(f.method, V);
     assert.equal(f.wrote, false);
     const r = recomputePair({ legs: JSON.parse(JSON.stringify(f.legs)), levels, version: f.method });
+    assert.ok(r.ok);
+    assert.ok(live.ok);
     assert.deepEqual(axesOf(r), axesOf(live), JSON.stringify(levels));
-    for (const a of STRENGTH_AXES) assert.deepEqual(r[a].grounds?.map((g) => [g.ground, g.state, g.grade]),
-                                                    live[a].grounds?.map((g) => [g.ground, g.state, g.grade]), a);
+    for (const a of STRENGTH_AXES) assert.deepEqual(r[a].grounds?.map((/** @type {GroundAnswer} */ g) => [g.ground, g.state, g.grade]),
+                                                    live[a].grounds?.map((/** @type {GroundAnswer} */ g) => [g.ground, g.state, g.grade]), a);
     assert.equal(r.hunches_left_out, live.hunches_left_out);
   }
   const f = w.s.gradingFacts({ inquiry: "INQ-2026-0001-a", viewer: MACHINE });
+  assert.ok(f.ok);
   const by = Object.fromEntries(f.legs.map((l, i) => [i, l]));
+  assert.ok(by[0] && by[1] && by[3] && by[4] && by[5] && by[7] && by[8]);
   assert.equal(by[0].grade, "C", "a capture letter under its ceiling");
   assert.equal(by[1].grade, null, "an undetermined ceiling: the leg claims nothing, as the walk counts it");
   assert.equal(by[4].kind, "observation");
@@ -310,8 +352,15 @@ test("R35: recomputePair over gradingFacts answers the pair strengthOf answers, 
   assert.equal(by[3].origins_complete, true);
   assert.ok(by[3].origins.includes("address:https://example.test/knock"));
   assert.equal(by[7].kind, "inquiry");
-  assert.equal(by[7].answer.connection.grade, "B");
-  assert.deepEqual([by[8].kind, by[8].target, by[8].target_edition, by[8].answer.connection], ["imported", REF, 2, "C"]);
+  const answer7 = by[7].answer;
+  assert.ok(answer7 && "connection" in answer7);
+  const connection7 = answer7.connection;
+  assert.ok(connection7 && typeof connection7 === "object" && "grade" in connection7);
+  assert.equal(connection7.grade, "B");
+  const answer8 = by[8].answer;
+  assert.ok(answer8 && "connection" in answer8);
+  assert.deepEqual([by[8].kind, by[8].target, by[8].target_edition, answer8.connection], ["imported", REF, 2, "C"]);
+  assert.ok(by[8].another_groups);
   assert.equal(by[8].another_groups.case, "CASE-1");
 });
 
@@ -325,14 +374,22 @@ test("R35: over a named version, recomputePair answers versionStrength's pair; r
     { target: "INQ-2026-0002-a", ground: "" }]);
   const v = w.s.versionStrength({ id: "INQ-2026-0001-a", version: "v1", viewer: MACHINE });
   const f = w.s.gradingFacts({ inquiry: "INQ-2026-0001-a", version: "v1", viewer: MACHINE });
+  assert.ok(f.ok);
+  assert.ok(v.ok);
   assert.equal(f.version, "v1");
   assert.deepEqual(axesOf(recomputePair({ legs: f.legs, version: V })), axesOf(v.pair));
+  /** @param {FindingArgs} a */
   const g = (a) => w.s.gradingFacts({ viewer: MACHINE, ...a });
-  assert.equal(g({}).reason, "NO_ID");
+  const noId = g({});
+  assert.ok(!noId.ok);
+  assert.equal(noId.reason, "NO_ID");
   assert.deepEqual(g({ inquiry: "INQ-2026-0099-a" }), { ok: false, reason: "NO_SUCH_BUNDLE", target: "INQ-2026-0099-a" });
   assert.deepEqual(g({ inquiry: "INQ-2026-0001-a", viewer: "nobody" }), { ok: false, reason: "NO_SUCH_BUNDLE", target: "INQ-2026-0001-a" });
-  assert.equal(g({ inquiry: "INFO-2026-0001-a" }).reason, "NOT_AN_INQUIRY");
+  const notInq = g({ inquiry: "INFO-2026-0001-a" });
+  assert.ok(!notInq.ok);
+  assert.equal(notInq.reason, "NOT_AN_INQUIRY");
   const nv = g({ inquiry: "INQ-2026-0001-a", version: "nope" });
+  assert.ok(!nv.ok && "check" in nv);
   assert.deepEqual([nv.reason, nv.check], ["VERSION_STRENGTH_NO_SUCH_VERSION", "C-30.4"]);
 });
 
@@ -346,10 +403,12 @@ test("R35: a leg the viewer may not see is withheld whole and out_of_view says s
   const dump = () => JSON.stringify(w.rows(`SELECT name FROM sqlite_master ORDER BY name`)) + JSON.stringify(w.rows(`SELECT * FROM bundles`));
   const before = dump();
   const carol = w.s.gradingFacts({ inquiry: "INQ-2026-0001-a", viewer: "member:carol" });
+  assert.ok(carol.ok);
   assert.deepEqual(carol.legs.map((l) => l.target), ["INFO-2026-0001-a"]);
   assert.equal(carol.out_of_view, true);
   assert.ok(!JSON.stringify(carol).includes("PROJ-2026-0042-hid"));
   const alice = w.s.gradingFacts({ inquiry: "INQ-2026-0001-a", viewer: "member:alice" });
+  assert.ok(alice.ok);
   assert.equal(alice.legs.length, 2);
   assert.equal(alice.out_of_view, undefined);
   assert.equal(dump(), before);
