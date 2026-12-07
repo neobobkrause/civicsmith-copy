@@ -3,7 +3,7 @@
    retrieval's single-bundle answer (N405, its R56); and the entry grammar judged with the grammars registered with
    record-core, as promotion's gate judges it (R2, R17). Driven through the real promotion, retrieval and record-core. */
 import test from "node:test";
-import { word } from "../../../src/setup-words/index.mjs";
+import { word, localize } from "../../../src/setup-words/index.mjs";
 import assert from "node:assert/strict";
 import { world, inquiryMd, V, LEGACY_BUNDLE_COLUMNS } from "./fixture.mjs";
 import { INQUIRY_GRAMMARS } from "../../../src/inquiry-grammar/index.mjs";
@@ -11,6 +11,7 @@ import { BUNDLE_FACTS, LEGS_RELATION, INQUIRY_TABLES, SUBJECT_COLUMN, moveBundle
   from "../../../src/inquiry/index.mjs";
 /** @import { Row } from "../../../src/record-core/index.mjs" */
 /** @import { Finding } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { Row as StandInRow } from "./fixture.mjs" */
 
 /** `v`, which reading a member of would throw on if missing; a missing one fails here.
  *  @template T @param {T | null | undefined} v @returns {T} */
@@ -49,7 +50,7 @@ test("R36 R12 the leg count and the superseded-by index are held in this module'
   /* purge clears the bundle's row */
   w.record.purge({ bundleId: E });
   assert.equal(facts(w, E), null);
-  assert.equal(w.k.writeSupersededBy("INQ-2026-0099-none").length, 0, "an id with no bundle writes nothing");
+  assert.equal(present(w.k.writeSupersededBy("INQ-2026-0099-none")).length, 0, "an id with no bundle writes nothing");
   assert.equal(facts(w, "INQ-2026-0099-none"), null);
 });
 
@@ -136,7 +137,8 @@ test("R49 R12 N405 the migrated arm of surfaced_in: a migration replay's creatio
   assert.equal(w.promote(M, inquiryMd(M), null, { migrationReplay: { capture: "c".repeat(64), promotion: "P-1" } }).ok, true);
   w.inquiry(Q);
   const m = w.k.migratedSurfacing(M);
-  assert.deepEqual({ ...m, migrated: { ...m.migrated, at: typeof m.migrated.at } },
+  const shown = present(m);
+  assert.deepEqual({ ...shown, migrated: { ...shown.migrated, at: typeof shown.migrated.at } },
     { recorded: false, stated: word("inquiry.stated.recorded_migrated_drive"), run: null, lens: null,
       migrated: { capture: "c".repeat(64), promotion: "P-1", at: "string" } });
   assert.equal(w.k.migratedSurfacing(Q), null, "a question created on this plane is not a migration");
@@ -152,19 +154,25 @@ test("R49 R12 N405 the migrated arm of surfaced_in: a migration replay's creatio
   /* one registration per module */
   assert.equal(w.retrieval.registerProjectionDecoration("inquiry", () => ({})).reason, "DECORATION_DECLARED");
   /* never throws, even over a store that cannot answer */
-  const real = w.st.sql.exec;
-  w.st.sql.exec = () => { throw new Error("gone"); };
+  /* the test's own storage stand-in, whose SQL the test replaces for the read and puts back */
+  /** @type {{exec: (q: string, ...args: unknown[]) => StandInRow[]}} */
+  const sql = w.st.sql;
+  const real = sql.exec;
+  sql.exec = () => { throw new Error("gone"); };
   assert.equal(w.k.migratedSurfacing(M), null);
-  w.st.sql.exec = real;
+  sql.exec = real;
 });
 
 test("R11 the entry grammar judged with the grammars registered with record-core, as promotion's gate judges it; one that throws is an error naming its module", async () => {
   const w = world();
   const good = inquiryMd("INQ-2026-0009-z");
   const bad = good.replace("surfaced_by: human", "surfaced_by: robot");
+  /* inquiry-grammar's own C-2.8 finding on that surfacing, in its words */
+  const surfacedRobot = localize("inquiry-grammar.grammar.surfaced_by_surfaced_by_is_p",
+    "who surfaced this inquiry is '{surfaced_by}', which is not one of: agent, human", { surfaced_by: "robot" });
   /* with nothing registered, inquiry-grammar's own arms (C-2.8, C-6.1, C-15.1) */
   assert.deepEqual(await w.k.checkEntry(good), await checkInquiryEntry(good));
-  assert.ok((await w.k.checkEntry(bad)).some((/** @type {Finding} */ x) => x.check === "C-2.8" && /surfaced_by/.test(x.message)));
+  assert.ok((await w.k.checkEntry(bad)).some((/** @type {Finding} */ x) => x.check === "C-2.8" && x.message === surfacedRobot));
   /* a grammar claiming C-2.8 runs in inquiry-grammar's arm's place, over the same document */
   /** @type {unknown[]} */
   const seen = [];
@@ -174,9 +182,9 @@ test("R11 the entry grammar judged with the grammars registered with record-core
   const f = await w.k.checkEntry(bad);
   assert.deepEqual(seen, ["INQ-2026-0009-z"]);
   assert.ok(f.some((/** @type {Finding} */ x) => x.message === "judged by the registered grammar"));
-  assert.ok(!f.some((/** @type {Finding} */ x) => /surfaced_by/.test(x.message)), "inquiry-grammar's C-2.8 arm is not also run");
+  assert.ok(!f.some((/** @type {Finding} */ x) => x.message === surfacedRobot), "inquiry-grammar's C-2.8 arm is not also run");
   assert.ok(f.some((/** @type {Finding} */ x) => x.check === "C-15.1"), "the slots no registration claims are still filled by inquiry-grammar's arms");
-  assert.ok((await checkInquiryEntry(bad)).some((x) => /surfaced_by/.test(x.message)),
+  assert.ok((await checkInquiryEntry(bad)).some((x) => x.message === surfacedRobot),
     "the module-level face with no grammars named runs inquiry-grammar's own");
   assert.deepEqual(await checkInquiryEntry(bad, { grammars: [...w.record.grammars(), ...INQUIRY_GRAMMARS.filter((g) => !g.ids.includes("C-2.8"))] }),
     f, "the face passes the grammars it is given");
@@ -190,7 +198,7 @@ test("R11 the entry grammar judged with the grammars registered with record-core
   w2.record.grammars = () => { throw new Error("unreadable"); };
   const u = await w2.k.checkEntry(good);
   w2.record.grammars = real;
-  assert.deepEqual(u.map((/** @type {Finding} */ x) => x.check), ["C-2.8"]); assert.match(u[0].message, /could not be read/);
+  assert.deepEqual(u.map((/** @type {Finding} */ x) => x.check), ["C-2.8"]); assert.match(present(u[0]).message, /could not be read/);
   /* a malformed list handed to the face is judged as nothing passed */
   const m = await checkInquiryEntry(good, { grammars: "not a list" });
   assert.deepEqual(m.map((x) => x.check), ["C-2.8"]); assert.ok(present(m[0]).message.startsWith(word("inquiry.message.entry_requirements_judged", { message: "" }).trim().replace(/:$/, "")));
