@@ -3,8 +3,12 @@
  * Each is made by hypotheses' real code when
  * it is called, over a fresh `world()`, never stored; `fixtures.test.mjs` checks each against the real code. */
 import { world, ANN, INQ, E1, E2 } from "./fixture.mjs";
+/** @import { Held, Revised, Withdrawn, InquiryHypotheses, HypothesesRefusal } from "../../../src/hypotheses/index.mjs" */
+/** @import { MintExhausted } from "../../../src/record-core/index.mjs" */
+/** @import { World } from "./fixture.mjs" */
 
 /* A world with the inquiry INQ and one hypothesis Ann holds in it: its id, and the world. */
+/** @returns {{w: World, id: string}} */
 function held(statement = "They act together.") {
   const w = world();
   w.bundle(INQ);
@@ -12,14 +16,14 @@ function held(statement = "They act together.") {
   return { w, id };
 }
 
-/** hold's ok answer: `{ok, hypothesis_id, kind, label, at}` (R1). */
+/** hold's ok answer: `{ok, hypothesis_id, kind, label, at}` (R1). @returns {Held | HypothesesRefusal | MintExhausted} */
 export function holdAnswer() {
   const w = world();
   w.bundle(INQ);
   return w.h.hold({ inquiry: INQ, kind: "relation", statement: "They act together.", about: { from: E1, to: E2 }, by: ANN });
 }
 
-/** hold's refusals the screens draw (R1), each named by its code. */
+/** hold's refusals the screens draw (R1), each named by its code. @returns {{[code: string]: Held | HypothesesRefusal | MintExhausted}} */
 export function holdRefusals() {
   const w = world();
   w.bundle(INQ);
@@ -35,13 +39,13 @@ export function holdRefusals() {
   };
 }
 
-/** revise's ok answer: the new statement and a reason, the hypothesis keeping its id (R2). */
+/** revise's ok answer: the new statement and a reason, the hypothesis keeping its id (R2). @returns {Revised | HypothesesRefusal} */
 export function reviseAnswer() {
   const { w, id } = held();
   return w.h.revise({ hypothesisId: id, statement: "They act together, at the same hour.", reason: "the log shows it", by: ANN });
 }
 
-/** revise's refusals the screens draw, each named by its code (R2). */
+/** revise's refusals the screens draw, each named by its code (R2). @returns {{[code: string]: Revised | HypothesesRefusal}} */
 export function reviseRefusals() {
   const { w, id } = held();
   const withdrawn = held();
@@ -56,20 +60,20 @@ export function reviseRefusals() {
   };
 }
 
-/** withdraw's ok answer: the hypothesis marked withdrawn, with who, when and why (R2). */
+/** withdraw's ok answer: the hypothesis marked withdrawn, with who, when and why (R2). @returns {Withdrawn | HypothesesRefusal} */
 export function withdrawAnswer() {
   const { w, id } = held();
   return w.h.withdraw({ hypothesisId: id, reason: "mistaken", by: ANN });
 }
 
-/** withdraw's answer to a second withdrawal: ok, already, with the first withdrawal (R2). */
+/** withdraw's answer to a second withdrawal: ok, already, with the first withdrawal (R2). @returns {Withdrawn | HypothesesRefusal} */
 export function withdrawAlreadyAnswer() {
   const { w, id } = held();
   w.h.withdraw({ hypothesisId: id, reason: "mistaken", by: ANN });
   return w.h.withdraw({ hypothesisId: id, reason: "mistaken again", by: ANN });
 }
 
-/** withdraw's refusals the screens draw, each named by its code (R2). */
+/** withdraw's refusals the screens draw, each named by its code (R2). @returns {{[code: string]: Withdrawn | HypothesesRefusal}} */
 export function withdrawRefusals() {
   const { w, id } = held();
   const base = { hypothesisId: id, reason: "mistaken", by: ANN };
@@ -80,7 +84,7 @@ export function withdrawRefusals() {
   };
 }
 
-/** The world the list is read over (R3): the inquiry INQ, with a hypothesis Ann holds live and one she holds and withdraws. */
+/** The world the list is read over (R3): the inquiry INQ, with a hypothesis Ann holds live and one she holds and withdraws. @returns {World} */
 export function listWorld() {
   const w = world();
   w.bundle(INQ);
@@ -91,12 +95,14 @@ export function listWorld() {
 }
 
 /** The list `op=hypotheses` answers for a question (R3): a live hypothesis and a withdrawn one, the system's proposals
- *  beside them under their heading (none here, R16). Made by `hypothesesOf` over `listWorld()`, each call. */
+ *  beside them under their heading (none here, R16). Made by `hypothesesOf` over `listWorld()`, each call.
+ *  @returns {InquiryHypotheses | HypothesesRefusal} */
 export function listAnswer() {
   return listWorld().h.hypothesesOf({ inquiry: INQ, viewer: ANN });
 }
 
-/** The list for a question that holds no hypothesis: the empty list, the proposals' heading still beside it (R3). */
+/** The list for a question that holds no hypothesis: the empty list, the proposals' heading still beside it (R3).
+ *  @returns {InquiryHypotheses | HypothesesRefusal} */
 export function emptyListAnswer() {
   const w = world();
   w.bundle(INQ);
