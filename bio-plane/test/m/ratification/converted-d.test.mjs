@@ -21,8 +21,6 @@ import { caseConclusionRowLines, checkCaseDocument } from "../../../src/ratifica
 import { GATE_VERSION, CATALOG_VERSION } from "../../../src/promotion/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 /** @import { CaseDocumentFacts, ConclusionRowSource } from "../../../src/ratification/index.mjs" */
-/** @import { DoStub } from "../../../src/ratification/finding.mjs" */
-/** @import { RatifyCtx } from "../../../src/ratification/ops.mjs" */
 /** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 /** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
 /** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
@@ -35,8 +33,6 @@ import { word, localize } from "../../../src/setup-words/index.mjs";
  *  published?: {shas?: number, copied?: number, alreadyPresent?: number, r2?: string},
  *  case?: {complete?: boolean, awaiting?: unknown, findings?: unknown}}} ActRead */
 /** A reply as these tests read it: its status and the act's answer. @typedef {{status: number, body: ActRead}} Replied */
-/** What the stand-in plane hands the Worker half, as these tests pass it on. @typedef {{request: (body: object) => Request,
- *  stub: DoStub, ctx: RatifyCtx}} PlaneHandle */
 /** What this module handed publication's `commitEdition`, as this module built it (read for the members the tests name).
  *  @typedef {{bundleId: string, attestorMember: string, deliveredBy: string | null, gateVersion: string,
  *  shas: {path: string, kind: string, sha256: string}[]}} CommitHanded */
@@ -110,8 +106,9 @@ const as = (who) => ({ session: { role: `member:${who}` }, viewer: V(who) });
 /* The founder's session row is `admin`; the viewer string the control plane folds it to is not what names the
    deliverer (deliverer.test's arm (d)), so it is given the folded spelling on purpose. */
 const FOUNDER = { session: { role: "admin" }, viewer: "member:admin" };
-/** @param {unknown} w @param {PlaneHandle} p @param {string} bundleId @param {string | null} expectedSha @param {string} sig
- *  @returns {Promise<Replied>} */
+/** The stand-in plane's stub and context are handed on to the Worker half as the plane made them.
+ *  @template S, C @param {unknown} w @param {{request: (body: object) => Request, stub: S, ctx: C}} p @param {string} bundleId
+ *  @param {string | null} expectedSha @param {string} sig @returns {Promise<Replied>} */
 const ratify = async (w, p, bundleId, expectedSha, sig) =>
   replied(await ratifyOp(p.request({ bundleId, expectedSha, sig }), p.stub, p.ctx));
 
