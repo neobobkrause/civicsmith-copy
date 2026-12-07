@@ -5,7 +5,7 @@
    `detail`, beside its code, which the shell never draws) stay in source. A refusal row's key is `refusal.<CODE>`. */
 import { word } from "../setup-words/index.mjs";
 
-/** Every key this module reads. */
+/** Every key this module reads. @type {readonly string[]} */
 export const WORD_KEYS = Object.freeze([
   "question-explorer.capture_page_act",
   "question-explorer.explorer_false_alarm",
@@ -33,19 +33,26 @@ export const WORD_KEYS = Object.freeze([
   "refusal.EXPLORE_RUN_ENDED",
 ]);
 
+/** @type {ReadonlySet<string>} */
 const KEYS = new Set(WORD_KEYS);
 /* The keys `say` has answered since the module loaded, so a test that drives the module can show every key is read
    (behaviour, never the source's text). */
+/** @type {Set<string>} */
 const asked = new Set();
+/** @returns {Set<string>} a copy of the keys `say` has answered */
 export const keysRead = () => new Set(asked);
 
 /** The English of one of this module's keys, `vars` filling its placeholders (`word`, setup-words R11). A key outside
- *  `WORD_KEYS` is a programming fault and throws, so the list above is the module's whole vocabulary. */
+ *  `WORD_KEYS` is a programming fault and throws, so the list above is the module's whole vocabulary.
+ *  @param {string} key
+ *  @param {{readonly [name: string]: unknown}} [vars]
+ *  @returns {string}
+ *  @throws {Error} when the key is not one of `WORD_KEYS` */
 export function say(key, vars = {}) {
   if (!KEYS.has(key)) throw new Error(`question-explorer: ${key} is not one of this module's word keys`);
   asked.add(key);
   return word(key, vars);
 }
 
-/** A refusal row's `translation`: its code's words (`refusal.<CODE>`). */
+/** A refusal row's `translation`: its code's words (`refusal.<CODE>`). @param {string} code @returns {string} */
 export const rowWord = (code) => say(`refusal.${code}`);

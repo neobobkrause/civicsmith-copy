@@ -1330,9 +1330,9 @@
       "path": "process/decisions/owner/halting-development.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 4342,
+      "bytes": 4264,
       "header": null,
-      "lines": 22,
+      "lines": 23,
       "last_section": null,
       "homes": [
         {
@@ -1394,9 +1394,9 @@
       "path": "process/decisions/owner/process-version.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 10874,
+      "bytes": 11644,
       "header": null,
-      "lines": 38,
+      "lines": 40,
       "last_section": null,
       "homes": [
         {
@@ -1442,9 +1442,9 @@
       "path": "process/decisions/owner/slots.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 4219,
+      "bytes": 4839,
       "header": null,
-      "lines": 19,
+      "lines": 21,
       "last_section": null,
       "homes": [
         {
@@ -1458,9 +1458,9 @@
       "path": "process/decisions/owner/stopping-for-an-account-switch.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 2607,
+      "bytes": 3031,
       "header": null,
-      "lines": 11,
+      "lines": 14,
       "last_section": null,
       "homes": [
         {

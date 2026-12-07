@@ -14,7 +14,11 @@ import * as CG from "../../../src/case-grammar/index.mjs";
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { caseDocument, manifestFor, editionInput } from "./casefile-fixture.mjs";
 import { sha } from "./helpers.mjs";
+/** @import { ListedFile } from "./casefile-fixture.mjs" */
 
+/** A file handed to `golden`: its path, as the grammar spells it, and its text. @typedef {readonly [string | null, string]} HandedFile */
+
+/** @param {string} s @returns {number} */
 const bytesOf = (s) => Buffer.byteLength(s, "utf8");
 const REF = "INFO-2026-0004-photo";
 const ORIGINAL = "JPEG the original, faces visible";
@@ -22,9 +26,25 @@ const COPY = "JPEG the copy, faces covered";
 const SECOND = "%PDF the second capture of the same source";
 const LABEL = "Faces and plates obscured for publication; the group holds the original";
 
-/* the fixture's case document with its `materials:` block replaced by `rows` (and no attestations) */
+/** A path the grammar spells for this script's own key; one it does not spell stops the script.
+ *  @param {string | null} path @returns {string} */
+const spelled = (path) => {
+  if (path === null) throw new TypeError("the grammar spells no path for the script's key");
+  return path;
+};
+/** The kind the grammar reads from a path this script lists; a path it reads nothing from stops the script.
+ *  @param {string} path @returns {string} */
+const kindOf = (path) => {
+  const entry = CG.caseFileEntryOf(path);
+  if (entry === null) throw new TypeError(`the grammar reads no kind from ${path}`);
+  return entry.kind;
+};
+
+/** the fixture's case document with its `materials:` block replaced by `rows` (and no attestations)
+ *  @param {readonly object[]} rows @returns {string} */
 function documentWith(rows) {
   const lines = caseDocument().split("\n");
+  /** @type {string[]} */
   const out = [];
   let skipping = false;
   for (const line of lines) {
@@ -40,24 +60,32 @@ function documentWith(rows) {
   return out.join("\n");
 }
 
+/** @param {readonly object[]} rows @param {ReadonlyArray<HandedFile>} extra */
 function golden(rows, extra) {
+  /** @type {Map<string, string>} */
   const text = new Map([
-    [CG.caseFilePath("case_document"), documentWith(rows)],
-    [CG.caseFilePath("case_signature"), "-----BEGIN SSH SIGNATURE-----\nAAAA\n-----END SSH SIGNATURE-----\n"],
-    ...extra,
+    [spelled(CG.caseFilePath("case_document")), documentWith(rows)],
+    [spelled(CG.caseFilePath("case_signature")), "-----BEGIN SSH SIGNATURE-----\nAAAA\n-----END SSH SIGNATURE-----\n"],
   ]);
+  for (const [path, t] of extra) text.set(spelled(path), t);
+  /** @param {ReadonlyMap<string, string>} m @returns {ListedFile[]} */
   const listed = (m) => [...m].map(([path, t]) => ({ path, sha256: sha(t), bytes: bytesOf(t), part: 1,
-                                                     kind: CG.caseFileEntryOf(path).kind }));
+                                                     kind: kindOf(path) }));
   const over = { format: "bio-case-file/3" };
   const edition = CG.completeEditionOf(editionInput(manifestFor(listed(text), over), text));
-  text.set(CG.caseFilePath("complete_edition"), edition);
+  text.set(spelled(CG.caseFilePath("complete_edition")), edition);
   const manifest = manifestFor(listed(text), over);
-  const given = CG.materialsOf(parseFrontmatter(text.get("case.md")).data).materials;
+  const caseMd = text.get("case.md");
+  if (caseMd === undefined) throw new TypeError("the case file carries no case.md");
+  const read = CG.materialsOf(parseFrontmatter(caseMd).data);
+  if (read === null) throw new TypeError("the case document's materials are not read back");
+  const given = read.materials;
   return { manifest, check_with_rows: CG.caseFileManifestCheck(manifest, { materials: given }),
            check_without_rows: CG.caseFileManifestCheck(manifest), complete_edition: edition,
            complete_edition_sha256: createHash("sha256").update(edition).digest("hex") };
 }
 
+/** @param {object} over */
 const row = (over) => ({ ref: REF, kind: "document", sha: sha(ORIGINAL), text_sha: null, origin: "a member's capture",
                          archived_copy: null, included: false, rests_under: "load_bearing", ...over });
 

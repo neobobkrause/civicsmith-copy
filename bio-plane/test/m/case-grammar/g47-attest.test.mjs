@@ -7,15 +7,22 @@ import assert from "node:assert/strict";
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import * as CG from "../../../src/case-grammar/index.mjs";
 import { doc, sha, NOW } from "./helpers.mjs";
+/** @import { AttestationRead } from "../../../src/case-grammar/materials.mjs" */
 
+/** @param {string} text */
 const fmOf = (text) => { const p = parseFrontmatter(text); assert.deepEqual(p.findings, [], "the grammar reads every line"); return p.data; };
 const V8 = CG.CASE_DOCUMENT_FORMAT;
 const V9 = "bio-case-document/9";
 const SOURCE = "INFO-2026-0001-faq";
 const CAPS = [sha("capture one"), sha("capture two"), sha("capture three")];
 const WHEN = ["2026-01-11T00:00:00Z", "2026-02-22T00:00:00Z", "2026-03-30T00:00:00Z"];
+/** The attestation rows `materialsOf` reads, asserted read (it answers null for front matter it cannot read).
+ *  @param {unknown} fm @returns {AttestationRead[]} */
+const attestationsOf = (fm) => { const read = CG.materialsOf(fm); assert.ok(read && read.attestations, "the rows are read"); return read.attestations; };
+/** @param {number} i */
 const MAT = (i) => ({ ref: SOURCE, kind: "document", sha: CAPS[i], text_sha: sha(`text ${i}`), origin: "https://www.foia.gov/faq.html",
   archived_copy: `https://archive.example/${i}`, included: true, rests_under: "load_bearing", title: "FOIA: frequently asked questions" });
+/** @param {number} i @param {Readonly<{ref?: string, sha?: string | undefined}>} [over] */
 const ATT = (i, over = {}) => [
   { ref: SOURCE, by_kind: "member", by: null, level: "group", at: WHEN[i], signature: null, recorded_in: null, ...over },
   { ref: SOURCE, by_kind: "co_attestation", by: `archive-${i + 1}`, level: null, at: WHEN[i], signature: "TST", recorded_in: `TSA-${i + 1}`, ...over }];
@@ -29,12 +36,12 @@ test("R12 (G47) a row handed a sha is written with it after recorded_in and read
   assert.equal(CG.MATERIAL_ATTESTATION_SHA_FIELD, "sha");
   const lines = CG.materialAttestationLines([{ ...OLD_ROW, sha: CAPS[1] }]);
   assert.deepEqual(lines, [...OLD_LINES, `    sha: "${CAPS[1]}"`]);
-  const back = CG.materialsOf(fmOf(doc(V9, [...CG.materialsLines([MAT(1)]), ...lines]))).attestations;
+  const back = attestationsOf(fmOf(doc(V9, [...CG.materialsLines([MAT(1)]), ...lines])));
   assert.deepEqual(back, [{ ...OLD_ROW, sha: CAPS[1] }]);
   /* a row of every kind carries it the same way */
   const all = [...ATT(0, { sha: CAPS[0] }), { ref: SOURCE, by_kind: "group", by: "lakeshore-tenants", sha: CAPS[0] },
                { ref: SOURCE, by_kind: "project", by: "PROJ-2026-0001-parks", at: NOW, recorded_in: SOURCE, sha: CAPS[0] }];
-  const read = CG.materialsOf(fmOf(doc(V9, [...CG.materialsLines([MAT(0)]), ...CG.materialAttestationLines(all)]))).attestations;
+  const read = attestationsOf(fmOf(doc(V9, [...CG.materialsLines([MAT(0)]), ...CG.materialAttestationLines(all)])));
   assert.deepEqual(read.map((r) => r.sha), [CAPS[0], CAPS[0], CAPS[0], CAPS[0]]);
 });
 
@@ -47,12 +54,12 @@ test("R12 (G47) control: a row without a sha is written byte for byte as before 
   /* in one block, a row with and a row without: each is written as its own kind of row */
   const mixed = CG.materialAttestationLines([OLD_ROW, { ...OLD_ROW, sha: CAPS[0] }, OLD_ROW]);
   assert.equal(mixed.filter((l) => l.includes("sha:")).length, 1);
-  assert.deepEqual(CG.materialsOf(fmOf(doc(V8, [...CG.materialsLines([MAT(0)]), ...mixed]))).attestations.map((r) => r.sha), [null, CAPS[0], null]);
+  assert.deepEqual(attestationsOf(fmOf(doc(V8, [...CG.materialsLines([MAT(0)]), ...mixed]))).map((r) => r.sha), [null, CAPS[0], null]);
   /* a case signed before the field reads sha null on every row, whatever the row's kind */
-  const old = CG.materialsOf(fmOf(doc(V8, [...CG.materialsLines([MAT(0)]), ...CG.materialAttestationLines(ATT(0))]))).attestations;
+  const old = attestationsOf(fmOf(doc(V8, [...CG.materialsLines([MAT(0)]), ...CG.materialAttestationLines(ATT(0))])));
   assert.deepEqual(old.map((r) => r.sha), [null, null]);
-  assert.equal(CG.materialsOf({ format: V8, material_attestations: [{ ref: "R", sha: "null" }, { ref: "S", sha: 4 }] })
-    .attestations.map((r) => r.sha).join("|"), "|");
+  assert.equal(attestationsOf({ format: V8, material_attestations: [{ ref: "R", sha: "null" }, { ref: "S", sha: 4 }] })
+    .map((r) => r.sha).join("|"), "|");
   assert.doesNotThrow(() => CG.materialsOf({ format: V8, material_attestations: [{ ref: "R", get sha() { throw new Error("boom"); } }] }));
   assert.doesNotThrow(() => CG.materialAttestationLines([{ ...OLD_ROW, get sha() { throw new Error("boom"); } }]));
 });
@@ -73,11 +80,14 @@ test("R1 R12 (G47) a document carrying any attestation sha declares bio-case-doc
   }
   assert.deepEqual([...CG.CASE_DOCUMENT_FORMATS_ACCEPTED], [V9, V8, "bio-case-document/7", "bio-case-document/6", "bio-case-document/5",
     "bio-case-document/4", "bio-case-document/3", "bio-case-document/2", "bio-case-document/1"]);
-  const preds = [CG.caseDocumentStatesMemberBlocks, CG.caseDocumentRequiresDisclosures, CG.caseDocumentRequiresV4Disclosures,
-                 CG.caseDocumentRequiresTensionSection, CG.caseDocumentRequiresMaterials];
-  for (const p of preds) assert.equal(p({ format: V9 }), p({ format: V8 }), p.name);
+  /* each predicate with its written-out name, for the message of a failed comparison */
+  /** @type {[string, (fm: unknown) => boolean][]} */
+  const preds = [["caseDocumentStatesMemberBlocks", CG.caseDocumentStatesMemberBlocks],
+    ["caseDocumentRequiresDisclosures", CG.caseDocumentRequiresDisclosures], ["caseDocumentRequiresV4Disclosures", CG.caseDocumentRequiresV4Disclosures],
+    ["caseDocumentRequiresTensionSection", CG.caseDocumentRequiresTensionSection], ["caseDocumentRequiresMaterials", CG.caseDocumentRequiresMaterials]];
+  for (const [name, p] of preds) assert.equal(p({ format: V9 }), p({ format: V8 }), name);
   assert.equal(CG.caseDocumentRequiresMaterials({ format: V9 }), true);
-  for (const p of preds) assert.equal(p({ format: "bio-case-document/10" }), false);
+  for (const [, p] of preds) assert.equal(p({ format: "bio-case-document/10" }), false);
   /* the words and the name /8 states: team words, Civicsmith */
   assert.equal(CG.caseWordsOf({ format: V9 }), "team");
   assert.equal(CG.editionProductOf({ format: V9 }), CG.PRODUCT_NAMES.current);
@@ -87,13 +97,17 @@ test("R1 R12 (G47) a document carrying any attestation sha declares bio-case-doc
 });
 
 /* a case file of three captures of one source, as the complete edition reads it */
+/** @param {string} format @param {unknown} attestations @param {unknown} [materials] */
 const editionOf = (format, attestations, materials = [0, 1, 2].map(MAT)) => {
   const text = doc(format, [...CG.materialsLines(materials), ...CG.materialAttestationLines(attestations)]);
   return CG.completeEditionOf({ format: "bio-case-file/3", group: "lakeshore-tenants", case: "CASE-2026-0001", edition: 1,
     case_document_sha: sha(text), keys: [], files: [{ path: CG.caseFilePath("case_document"), sha256: sha(text), bytes: text.length, content: text }] });
 };
+/** @param {string} s */
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+/** @param {string} html */
 const materialsPart = (html) => html.slice(html.indexOf("<h2>3. "), html.indexOf("<h2>4. "));
+/** @param {string} html */
 const entriesOf = (html) => materialsPart(html).split("<h3>").slice(1);
 const WORDS = CG.WORDS.team;
 
@@ -111,7 +125,9 @@ test("R14 R12 (G47) the page of three captures of one source shows each capture 
     assert.ok(entry.includes(esc(WORDS.attestedMember(WORDS.levelWord("group"), `, on ${WHEN[i]}`))), `entry ${i}: its own member line`);
     for (const j of [0, 1, 2].filter((k) => k !== i)) {
       assert.equal(entry.includes(`archive-${j + 1}`), false, `entry ${i} shows nothing of capture ${j}'s co-archive`);
-      assert.equal(entry.includes(WHEN[j]), false, `entry ${i} shows nothing of capture ${j}'s timestamp`);
+      const when = WHEN[j];
+      assert.ok(when);
+      assert.equal(entry.includes(when), false, `entry ${i} shows nothing of capture ${j}'s timestamp`);
     }
     assert.equal((entry.match(/<li>/g) || []).length, 8, "its own six lines and its two attestations, once each");
   });
@@ -122,15 +138,21 @@ test("R14 R12 (G47) controls: a document whose rows carry no sha joins by ref as
   const bare = entriesOf(editionOf(V8, [0, 1, 2].flatMap((i) => ATT(i))));
   assert.equal(bare.length, 3);
   for (const entry of bare) {
-    const lines = [...entry.matchAll(/<li>([^<]*)<\/li>/g)].map((m) => m[1]).filter((l) => WHEN.some((w) => l.includes(w)));
+    const lines = [...entry.matchAll(/<li>([^<]*)<\/li>/g)].map((m) => m[1]).filter((l) => l !== undefined && WHEN.some((w) => l.includes(w)));
     assert.equal(lines.length, 6, "the three captures' lines, under each");
-    for (const i of [0, 1, 2]) assert.ok(entry.includes(`archive-${i + 1}`) && entry.includes(WHEN[i]));
+    for (const i of [0, 1, 2]) {
+      const when = WHEN[i];
+      assert.ok(when);
+      assert.ok(entry.includes(`archive-${i + 1}`) && entry.includes(when));
+    }
   }
   /* mixed: a row with a sha is joined to its capture alone, a row without by ref */
   const mixed = entriesOf(editionOf(V9, [...ATT(0, { sha: CAPS[0] }), ...ATT(1)]));
-  assert.ok(mixed[0].includes("archive-1") && mixed[0].includes("archive-2"), "capture 0: its own and the ref's");
-  assert.equal(mixed[1].includes("archive-1"), false, "capture 1: not capture 0's");
-  assert.ok(mixed[1].includes("archive-2") && mixed[2].includes("archive-2"));
+  const [m0, m1, m2] = mixed;
+  assert.ok(m0 !== undefined && m1 !== undefined && m2 !== undefined);
+  assert.ok(m0.includes("archive-1") && m0.includes("archive-2"), "capture 0: its own and the ref's");
+  assert.equal(m1.includes("archive-1"), false, "capture 1: not capture 0's");
+  assert.ok(m1.includes("archive-2") && m2.includes("archive-2"));
   /* three sources, one capture each, no sha: each its own lines, and the sha-free bytes are what a sha-free document renders */
   const three = [0, 1, 2].map((i) => ({ ...MAT(i), ref: `${SOURCE}-${i}` }));
   const own = entriesOf(editionOf(V8, [0, 1, 2].flatMap((i) => ATT(i, { ref: `${SOURCE}-${i}` })), three));
