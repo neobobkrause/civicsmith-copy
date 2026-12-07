@@ -1687,6 +1687,8 @@ export class Actions {
   /* R8 (e), R93 (T45): the live success record `id` names, as the viewer reads it (`consequences.successRecordRead`, its
      R20), or null when it names none the viewer may see, none is live, or no success record can be read here. Its answer
      nests the record under `success`, where `live` and `superseded_by` stand (a superseded record reads ok with live false). */
+  /** @param {unknown} id the id a leg names @param {unknown} viewer the viewer the act reads as
+   *  @returns {object | null} the live success record as consequences answers it, or none */
   #successRecord(id, viewer) {
     const cons = this.consequences;
     if (!cons || typeof cons.successRecordRead !== "function" || typeof id !== "string" || !SUCCESS_RECORD_ID_RE.test(id)) return null;
@@ -1701,23 +1703,30 @@ export class Actions {
      conformance provider the determination cannot be read, and the write is refused, never passed. Each leg is asked
      superseded, then void, then noncompliant (J1 1: a void determination reads every outcome undetermined); the act
      passes on any leg that is all three, else the first condition found in that order answers. */
+  /** @param {FrontMap} fm the action's front matter @param {unknown} viewer the viewer the act reads as
+   *  @returns {object | null} the refusal (conformance's, or `refuse`'s), or none */
   #breachRefusal(fm, viewer) {
     if (fm.breach !== true) return null;
     /* R8 (K600 (a)), R74: a member's premise override, judged by `#overrideAndAddressee` before this, stands in for the
        determination; it is disclosed on everything prepared from the action (`filings` R24, R75 here). */
     if (Actions.overrideOf(fm)) return null;
-    const legs = (Array.isArray(fm.action_basis) ? fm.action_basis : [])
-      .filter((l) => l && typeof l === "object" && l.kind === "rests_on" && typeof l.target === "string");
+    const legs = Actions.#restsOnTargets(fm);
     const conf = this.conformance;
     const readable = !!conf && typeof conf.determinationRead === "function";
-    let superseded = null, voided = null, notNoncompliant = null;
-    for (const l of (readable ? legs : [])) {
+    /** @type {{ id: string, by: unknown } | null} */
+    let superseded = null;
+    /** @type {{ id: string, causes: unknown } | null} */
+    let voided = null;
+    /** @type {string | null} */
+    let notNoncompliant = null;
+    /* `readable` holds only where `conf` is held, so the legs are read only then. */
+    if (conf && readable) for (const target of legs) {
       let d = null;
-      try { d = conf.determinationRead({ id: l.target, viewer }); } catch { d = null; }
+      try { d = conf.determinationRead({ id: target, viewer }); } catch { d = null; }
       if (!d || d.ok === false) continue;
-      if (d.live === false || d.superseded_by) { superseded ||= { id: l.target, by: d.superseded_by ?? null }; continue; }
-      if (d.void) { voided ||= { id: l.target, causes: Array.isArray(d.void.causes) ? d.void.causes : [] }; continue; }
-      if (!Actions.#noncompliant(d)) { notNoncompliant ||= l.target; continue; }
+      if (d.live === false || d.superseded_by) { superseded ||= { id: target, by: d.superseded_by ?? null }; continue; }
+      if (d.void) { voided ||= { id: target, causes: Array.isArray(d.void.causes) ? d.void.causes : [] }; continue; }
+      if (!Actions.#noncompliant(d)) { notNoncompliant ||= target; continue; }
       return null;
     }
     /* N312 (K275): the condition is conformance's, and its answer is minted there (its R20). */
@@ -1739,19 +1748,32 @@ export class Actions {
     /* END DEC-49 REGION is-breach-determination */
   }
   /* R8 (a): a determination noncompliant for at least one standard, as `determinationRead` answers its outcomes. */
+  /** @param {{ readonly ok?: unknown, readonly outcomes?: readonly ({ readonly outcome?: unknown } | null | undefined)[] }} d
+   *  conformance's answer, read by member @returns {boolean} */
   static #noncompliant(d) {
     return (Array.isArray(d.outcomes) ? d.outcomes : []).some((o) => o && o.outcome === "noncompliant");
   }
+  /* R8, R75, R76, R93: the targets of an action's `rests_on` legs, in order: each `action_basis` entry that is a map
+     whose `kind` is `rests_on` and whose `target` is a string. */
+  /** @param {FrontMap | null | undefined} fm the action's front matter @returns {string[]} */
+  static #restsOnTargets(fm) {
+    /** @type {string[]} */
+    const out = [];
+    const legs = fm ? fm.action_basis : null;
+    for (const l of (Array.isArray(legs) ? legs : []))
+      if (l && typeof l === "object" && !Array.isArray(l) && l.kind === "rests_on" && typeof l.target === "string") out.push(l.target);
+    return out;
+  }
   /* R8, R75, R76, R93: each `rests_on` leg's determination as the viewer reads it, `{id, d}`; legs naming none skipped. */
+  /** @param {FrontMap | null | undefined} fm the action's front matter @param {unknown} viewer the viewer the read is as */
   #legDeterminations(fm, viewer) {
     const conf = this.conformance;
     if (!conf || typeof conf.determinationRead !== "function") return [];
     const out = [];
-    for (const l of (Array.isArray(fm && fm.action_basis) ? fm.action_basis : [])) {
-      if (!l || typeof l !== "object" || l.kind !== "rests_on" || typeof l.target !== "string") continue;
+    for (const target of Actions.#restsOnTargets(fm)) {
       let d = null;
-      try { d = conf.determinationRead({ id: l.target, viewer }); } catch { d = null; }
-      if (d && d.ok !== false) out.push({ id: l.target, d });
+      try { d = conf.determinationRead({ id: target, viewer }); } catch { d = null; }
+      if (d && d.ok !== false) out.push({ id: target, d });
     }
     return out;
   }
