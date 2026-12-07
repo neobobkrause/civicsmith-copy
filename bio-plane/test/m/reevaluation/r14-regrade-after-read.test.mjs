@@ -5,10 +5,33 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, U } from "./fixture.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { RaiseNoticesAnswer, NoticeView, VersionNoticeAnswer } from "../../../src/reevaluation/index.mjs" */
 
 const OLD = "INFO-2026-0001-old", NEW = "INFO-2026-0002-new", OTHER = "INFO-2026-0003-other", Q = "INQ-2026-0001-q";
 const NOW = Date.parse("2026-09-28T02:00:00Z");
 const ADMIN = "class:admin", ALICE = "member:alice";
+
+/** A sweep tick's answer, once the sweep ran (it was pending).
+ *  @param {{pending: false} | RaiseNoticesAnswer} a @returns {RaiseNoticesAnswer} */
+function ran(a) {
+  assert.ok("raised" in a, "the sweep ran");
+  return a;
+}
+
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+
+/** The grade of the first newer capture of the first notice the pull read answers.
+ *  @param {VersionNoticeAnswer} a @returns {unknown} */
+function firstCandidateGrade(a) {
+  assert.ok("notices" in a, "the pull read answers notices");
+  const n = a.notices[0];
+  assert.ok(n && "candidates" in n && isList(n.candidates), "a notice with its candidates");
+  const c = n.candidates[0];
+  assert.ok(typeof c === "object" && c !== null && "grade" in c, "a candidate with its grade");
+  return c.grade;
+}
 
 /** A question resting on page 2 of an older capture; the newer capture `b` of the same address is filed, received and NOT
  *  yet read, and the sweep has raised its notice (undetermined). */
@@ -23,17 +46,21 @@ function raisedUnread() {
   w.r.noticeSweep(NOW);
   w.doc(NEW, [b]);
   w.at(b.sha, "ex.org/doc", "2026-09-20T00:00:00Z");
-  const first = w.r.noticeSweep(NOW + 1);
+  const first = ran(w.r.noticeSweep(NOW + 1));
   assert.deepEqual(first.raised.map((n) => [n.newer_capture, n.grade, n.affects]), [[b.sha, "UNDETERMINED", "undetermined"]]);
   const [n] = w.r.notices({ viewer: ADMIN }).notices;
+  assert.ok(n, "one notice");
   assert.equal(n.affects, "undetermined");
   return { w, a, b, n };
 }
 
+/** The one notice of a state the listing answers. @param {World} w @param {string} [state] @returns {NoticeView} */
 const only = (w, state = "open") => {
   const l = w.r.notices({ viewer: ADMIN, state }).notices;
   assert.equal(l.length, 1, `one ${state} notice`);
-  return l[0];
+  const [one] = l;
+  assert.ok(one, `one ${state} notice`);
+  return one;
 };
 
 test("R41 R14 (G89): the copy is read after the raise, the next tick re-grades the open notice through notices(): affected, the same notice, still open, no second one", () => {
@@ -47,7 +74,7 @@ test("R41 R14 (G89): the copy is read after the raise, the next tick re-grades t
   assert.equal(now.state, "open");
   assert.equal(now.affects, "affected");
   assert.notEqual(now.grade, "UNDETERMINED");
-  assert.equal(now.grade, w.r.versionNotice({ target: Q, viewer: ADMIN }).notices[0].candidates[0].grade, "as the pull read answers");
+  assert.equal(now.grade, firstCandidateGrade(w.r.versionNotice({ target: Q, viewer: ADMIN })), "as the pull read answers");
   assert.equal(w.count("reevaluation_notices"), 1);
   const again = w.r.raiseNotices();
   assert.deepEqual([again.count, again.regraded.length], [0, 0], "a reading already followed writes nothing");
@@ -62,7 +89,7 @@ test("R41 R25 (G89): the tick that runs the sweep (noticeSweep) re-grades in the
   /* the reading is neither a receipt nor a filing; the sweep is pending because the open notice now reads otherwise */
   assert.equal(w.r.noticeSweepDue(NOW + 3), NOW + 3);
   assert.equal(w.r.noticeSweepWake(NOW + 3), NOW + 3 + 1000);
-  const tick = w.r.noticeSweep(NOW + 3);
+  const tick = ran(w.r.noticeSweep(NOW + 3));
   assert.deepEqual([tick.count, tick.chain_unread], [0, 0]);
   assert.equal(only(w).affects, "affected");
   assert.equal(only(w).notice, n.notice);
