@@ -764,7 +764,7 @@ const isMachinePassageListener = (v) => typeof v === "function";
  */
 /** @typedef {{ id: string, name: string | null }} ShownProject */
 /**
- * @typedef {{ target?: unknown, reason?: unknown, children?: unknown, viewer?: unknown, author?: unknown }} DivideArgs
+ * @typedef {{ target?: string | null, reason?: unknown, children?: unknown, viewer?: unknown, author?: unknown }} DivideArgs
  * @typedef {{ id: string, question: string, siblings: string[], legs: number[], bundleSha: unknown }} DividedChild
  * @typedef {{ ord: number, target: FrontValue, role: FrontValue, to: string[] | undefined }} Apportioned
  * @typedef {{ ok: true, target: unknown, from: string, to: "divided", terminal: true, bundleSha: unknown, into: string[],
@@ -846,7 +846,7 @@ export class Inquiry {
   }
   /* R11: the held standards a leg may rest on (reached on first use; the host has built it at start). */
   /** @returns {Standards | null} */
-  get standards() { return this.#deps.standards ||= (this.#deps.host ? standardsOf(this.#deps.host) : null); }
+  get standards() { return this.#deps.standards ||= (this.#deps.host ? standardsOf(this.#deps.host, undefined) : null); }
   /* R11 (T34-29): whether a `CALC-` is held, visible and accepted (calculations R31), reached on first use. */
   /** @returns {InquiryCalculations | null} */
   get calculations() { return this.#deps.calculations ||= (this.#deps.host ? calculationsOf(this.#deps.host) : null); }
@@ -3752,7 +3752,7 @@ export function inquiryOps(k, url, body) {
     earnedbasis: () => k.earnedBasis({ id: q("id"), targets: q("targets"), viewer: q("viewer") }),
     dispose: () => k.dispose({ handle: q("handle"), to: q("to"), reason: q("reason"), viewer: q("viewer"),
                                owner: q("owner"), author: q("author") }),
-    inquirydivide: () => k.divide({ ...b, target: q("target") || b.target, viewer: q("viewer"), author: q("author") }),
+    inquirydivide: () => k.divide({ ...b, target: q("target") || /** @type {string | null} */ (b.target ?? null), viewer: q("viewer"), author: q("author") }),
     inquiryground: () => k.ground({ ...b, target: q("target") || b.target, viewer: q("viewer"), author: q("author") }),
     /* R65 (T50; N1124): a question's partition with the history of its changes */
     inquirypartition: () => k.partitionOf({ id: q("id") || b.id, viewer: q("viewer") }),
