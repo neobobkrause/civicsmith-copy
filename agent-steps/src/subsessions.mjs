@@ -10,7 +10,18 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 import { field } from "./kinds.mjs";
 /** @import { Json, JsonList, JsonObject, RunState } from '../../agent-harness/src/harness.mjs' */
 /** @import { SpawnContract } from '../../agent-harness/src/subsession.mjs' */
-/** @import { Asked, Dropped, LogSeq, ModelEnd, ModelHalf, PlaneCall, PlaneRefusal } from './kinds.mjs' */
+/** @import { Asked, Dropped, LogSeq, ModelEnd, ModelHalf, PlaneCall, PlaneHalt, PlaneRefusal } from './kinds.mjs' */
+/** @import { JsonObject as ModelJsonObject, ToolAnswer } from '../../agent-model/src/outcome.mjs' */
+
+/* Left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"): a value handed to or taken from
+   `agent-model` where its stated kinds cannot yet take what its own code takes, or where this module's guarantee is
+   held outside this function, passed on as it is. Where: the run's mode, which agent-model states as a string
+   (`ConverseArgs.mode`) though its code reads any value (`isMode`); a final call's input and a report, which agent-model
+   states with its own `Json`, a kind that admits any object, so they cannot be held as plain JSON (agent-harness'
+   `Json`); and the pack, which agent-model's `subsessionSystem` takes as a `Pack` and the model half holds as
+   `JsonObject | null`, set by `driveHarness` before any step runs a sub-session, which this function cannot show
+   without a run-time check of its own. Each stays unstated until agent-model states its own code. */
+const unstated = (v) => v;
 
 /** agent-harness R7 — THE SUB-SESSIONS. Each gets a fresh transcript (nothing shared with the parent or another level), its
  *  frozen contract, the contract's `scope` as its only plane tool, and `report` as its answer. Its look is logged
@@ -50,64 +61,73 @@ export async function runSubsessions(call, state, runId, model, logSeq, contract
   /** @type {{[level: string]: {reads: number, documents: number | null}}} */
   const scope = {};
   for (const contract of contracts) {
+    /* R94 (agent-model R18): the report is checked as `checkReport` will check it, less its location (the log gives
+       that after, so its absence is never handed back), and a refusal goes back once with its detail to be rewritten.
+       Its input is left unstated (above). */
+    const checkFinal = (input) => {
+      const notObject = input == null || typeof input !== "object" || Array.isArray(input);
+      const { observed_at: _located, ...said } = notObject ? {} : input;
+      /** @type {JsonObject} */
+      const shown = { ...said };
+      shown.level = contract.level;
+      shown.observed_at = "log:0";
+      const bad = checkReport(notObject ? input : shown);
+      /* R117: and a `condition` the record has no word for is handed back once, after the report's shape. */
+      return bad ? { code: bad.code, detail: bad.detail } : conditionFault(notObject ? {} : input);
+    };
+    /** @param {string} name @param {ModelJsonObject} input @returns {Promise<ToolAnswer<PlaneHalt>>} */
+    const onTool = async (name, input) => {
+      if (!contract.scope.includes(name))
+        return { content: localize("agent-steps.subsessions.string_is_not_in_this", "'{String}' is not in this sub-session's scope ({scope})", { String: String(String(name)), scope: String(contract.scope.join(", ")) }), error: true };
+      const lim = Math.min(50, Math.max(1, Math.floor(Number(input.limit)) || 20));
+      /* R96: `ids` limits a read to named records: at most 20, each a non-empty string, others dropped. */
+      /** @type {JsonList} */
+      const named = [];
+      for (const x of Array.isArray(input.ids) ? input.ids : []) if (typeof x === "string" && x.length > 0) named.push(x);
+      const ids = named.slice(0, 20);
+      const r = await meaningRead(call, { q: String(input.q ?? ""), rows: String(input.rows ?? ""), limit: lim,
+                                          ids: ids.length ? ids : null });
+      if (r.silent) return { halt: { planeSilent: r.silent } };
+      if (!r.refused) {
+        const seen = (scope[contract.level] ??= { reads: 0, documents: null });
+        const documents = field(r.result?.scope, "documents");
+        seen.reads += 1;
+        /* R118: the greatest `documents` any read stated; a read that stated none adds nothing. */
+        if (typeof documents === "number" && Number.isInteger(documents) && documents >= 0) seen.documents = seen.documents === null ? documents : Math.max(seen.documents, documents);
+      }
+      /* R61, R63: what the plane answers reaches the sub-session only as this tool's result, text only. */
+      const told = toolContent(r.refused ? (r.refused.plane ?? { code: r.refused.code }) : r.result);
+      dropped.push(...told.dropped.map((d) => ({ ...d, path: `${contract.level}: ${d.path}` })));
+      if (r.refused) return { content: told.content, error: true };
+      return { content: told.content };
+    };
     const got = await converse({
-      reference: model.reference, runner: model.runner, mode: state.mode, meter: model.meter, ...model.traced,
+      reference: model.reference, runner: model.runner, mode: unstated(state.mode), meter: model.meter, ...model.traced,
       /* R61: the contract's fields from the record (the run, its context, mode, skill) reach the sub-session only as
          `read_facts`' result (`subsessionOpening`); its system carries the pack and the table's own fields. */
-      system: subsessionSystem(model.pack, contract),
+      system: subsessionSystem(unstated(model.pack), contract),
       messages: subsessionOpening(contract),
       tools: subsessionTools(contract),
       finalTool: "report",
       /* R95 (agent-model R19): a check's sub-sessions, and no other conversation, run as sub-sessions. */
       role: "subsession",
-      /* R94 (agent-model R18): the report is checked as `checkReport` will check it, less its location (the log gives
-         that after, so its absence is never handed back), and a refusal goes back once with its detail to be rewritten. */
-      checkFinal: (/** @type {Json | undefined} */ input) => {
-        const notObject = input == null || typeof input !== "object" || Array.isArray(input);
-        const { observed_at: _located, ...said } = notObject ? {} : input;
-        /** @type {JsonObject} */
-        const shown = { ...said };
-        shown.level = contract.level;
-        shown.observed_at = "log:0";
-        const bad = checkReport(notObject ? input : shown);
-        /* R117: and a `condition` the record has no word for is handed back once, after the report's shape. */
-        return bad ? { code: bad.code, detail: bad.detail } : conditionFault(notObject ? {} : input);
-      },
-      onTool: async (/** @type {string} */ name, /** @type {JsonObject} */ input) => {
-        if (!contract.scope.includes(name))
-          return { content: localize("agent-steps.subsessions.string_is_not_in_this", "'{String}' is not in this sub-session's scope ({scope})", { String: String(String(name)), scope: String(contract.scope.join(", ")) }), error: true };
-        const lim = Math.min(50, Math.max(1, Math.floor(Number(input.limit)) || 20));
-        /* R96: `ids` limits a read to named records: at most 20, each a non-empty string, others dropped. */
-        /** @type {JsonList} */
-        const named = [];
-        for (const x of Array.isArray(input.ids) ? input.ids : []) if (typeof x === "string" && x.length > 0) named.push(x);
-        const ids = named.slice(0, 20);
-        const r = await meaningRead(call, { q: String(input.q ?? ""), rows: String(input.rows ?? ""), limit: lim,
-                                            ids: ids.length ? ids : null });
-        if (r.silent) return { halt: { planeSilent: r.silent } };
-        if (!r.refused) {
-          const seen = (scope[contract.level] ??= { reads: 0, documents: null });
-          const documents = field(r.result?.scope, "documents");
-          seen.reads += 1;
-          /* R118: the greatest `documents` any read stated; a read that stated none adds nothing. */
-          if (typeof documents === "number" && Number.isInteger(documents) && documents >= 0) seen.documents = seen.documents === null ? documents : Math.max(seen.documents, documents);
-        }
-        /* R61, R63: what the plane answers reaches the sub-session only as this tool's result, text only. */
-        const told = toolContent(r.refused ? (r.refused.plane ?? { code: r.refused.code }) : r.result);
-        dropped.push(...told.dropped.map((d) => ({ ...d, path: `${contract.level}: ${d.path}` })));
-        return r.refused ? { content: told.content, error: true } : { content: told.content };
-      },
+      checkFinal,
+      onTool,
     });
     model.spent(got, state.mode);
-    if (got.planeSilent) return { silent: got.planeSilent };
-    if (got.silent || got.refused) return { model: got };
-    if (got.stopped) return { stopped: got.stopped };
-    if (!got.answer) {
+    if ("planeSilent" in got && got.planeSilent) return { silent: got.planeSilent };
+    if (("silent" in got && got.silent) || ("refused" in got && got.refused)) {
+      /** @type {ModelEnd} */
+      const ended = got;
+      return { model: ended };
+    }
+    if ("stopped" in got && got.stopped) return { stopped: got.stopped };
+    if (!("answer" in got && got.answer)) {
       refused.push({ level: contract.level, code: "SUBSESSION_NO_REPORT",
                      detail: "the sub-session ended without calling report; its level is UNDETERMINED, not empty" });
       continue;
     }
-    const { observed_at: _ignored, ...said } = got.answer;
+    const { observed_at: _ignored, ...said } = unstated(got.answer);
     /** @type {JsonObject} */
     const report = { ...said, level: contract.level };
     /* R117: a second `condition` outside the vocabulary is taken as none; `loggable` below says what was stated. */

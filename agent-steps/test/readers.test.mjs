@@ -13,6 +13,7 @@ import { MEANING_ARMS } from "./plane-meaning.mjs";
 import { member } from "../src/kinds.mjs";
 /** @import { Json, JsonList, JsonObject } from '../../agent-harness/src/harness.mjs' */
 /** @import { Asked, Clocked, DriveOptions, Host } from '../src/index.mjs' */
+/** @import { Meter } from '../../agent-model/src/model.mjs' */
 /** @import { WorldInit } from './world.mjs' */
 
 let pass = 0, fail = 0;
@@ -101,11 +102,12 @@ section("R46 · the pack's suggestions layer is loadable only when the switch th
 
 section("R47 · the model half keeps the usage of each conversation until it is reported");
 {
-  const meter = { turns: 0 };
+  /** @type {Meter} a model half's meter, handed on unread */
+  const meter = { turns: 0, turnsBound: 0, bytes: 0, bytesBound: 0, stopped: null };
   const half = modelHalf({ reference: { kind: "apikey", key: "k" }, runner: null, meter, suggestions: true, traced: { trace: "t" } });
   t("R47: the half's shape: reference, runner, meter, suggestions, traced, pack null, layers and messages empty",
     [half.reference, half.runner, half.meter === meter, half.suggestions, half.traced, half.pack, half.layers, half.messages], [{ kind: "apikey", key: "k" }, null, true, true, { trace: "t" }, null, [], []]);
-  t("R47: suggestions is true only when === true", [modelHalf({ suggestions: "yes" }).suggestions, modelHalf({}).suggestions, modelHalf({ suggestions: false }).suggestions], [false, false, false]);
+  t("R47: suggestions is true only when === true", [modelHalf({ meter, suggestions: "yes" }).suggestions, modelHalf({ meter }).suggestions, modelHalf({ meter, suggestions: false }).suggestions], [false, false, false]);
   half.spent({ usage: { in: 1 }, model: "m-own", effort: "low", calls: 3 }, "check");
   half.spent({ usage: { in: 2 } }, "check");
   half.spent({ usage: { in: 3 } }, "plan");
@@ -115,7 +117,7 @@ section("R47 · the model half keeps the usage of each conversation until it is 
   t("R47: one entry per conversation that states usage: its own model/effort/calls, else the mode's model, null effort, null calls; none for one that states none",
     drained, [{ mode: "check", model: "m-own", effort: "low", usage: { in: 1 }, calls: 3 }, { mode: "check", model: MODEL_FOR_MODE.check, effort: null, usage: { in: 2 }, calls: null },
               { mode: "plan", model: MODEL_FOR_MODE.plan, effort: null, usage: { in: 3 }, calls: null }]);
-  t("R47: drain empties the list, and nothing outlives the half", [half.drain(), modelHalf({}).drain()], [[], []]);
+  t("R47: drain empties the list, and nothing outlives the half", [half.drain(), modelHalf({ meter }).drain()], [[], []]);
   t("R47 (control): `calls` absent is null, never invented", drained[1]?.calls, null);
   half.spent({ usage: { in: 4 }, model: undefined }, "unknown-mode");
   t("R47: a mode with no model and no stated one leaves model null", half.drain()[0]?.model, null);

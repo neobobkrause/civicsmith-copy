@@ -14,6 +14,7 @@ import { field, list, member, record as objectOf, spreadOf, stateWith } from "./
 /** @import { Json, JsonList, JsonObject, RunState } from '../../agent-harness/src/harness.mjs' */
 /** @import { Clocked, Dropped, Drive, DriveOptions, Ended, Host, LogSeq, PlaneCall, PlaneRefusal, Refused, SegmentEnd, Ticked, TraceStep, Wall } from './kinds.mjs' */
 /** @import { RunContext, RunSession } from '../../agent-harness/src/harness.mjs' */
+/** @import { JsonObject as ModelJsonObject, ToolAnswer } from '../../agent-model/src/outcome.mjs' */
 
 /** The run as `runContextTarget` reads it: its context's kind, id and questions. A session or a context that is not a
  *  plain object holds none, as reading `context`, `type` or `id` off it found none.
@@ -43,6 +44,15 @@ const contextOf = (session) => {
  * this member's own fault read as a fact about the record, which is REC-52's
  * rule and the one this Worker already applies to a silent plane. */
 export const MAX_STEPS = 400;
+
+/* Left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"): a value handed to or taken from
+   `agent-model` where its stated kinds cannot yet take what its own code takes, passed on as it is. Where: the run's mode
+   and step, which agent-model states as strings (`ConverseArgs.mode`, `RowState`'s `mode` and `step`, `openRow`'s `step`)
+   though its code reads any value (`isMode`, `String(step)`); the row's facts, a final call's input and an answer, which
+   agent-model states with its own `Json`, a kind that admits any object, so they cannot be held as plain JSON
+   (agent-harness' `Json`); and a tool's answer, whose `content` agent-model states never absent though its
+   `toolResultContent` answers an absent one as null. Each stays unstated until agent-model states its own code. */
+const unstated = (v) => v;
 
 /* R99 — the clock `wallclock` is measured on: `env.CLOCK` when a function (a test injects one), else `Date.now`. */
 /** @param {Clocked | null | undefined} env @returns {number} */
@@ -326,24 +336,27 @@ export async function driveHarness(host, env, { runId, store, credential, judgem
       /* R61 (F5; agent-model R12): THE ROW'S FACTS ARE RECORD TEXT, AND REACH THE MODEL ONLY AS A TOOL'S RESULT.
          `openRow` appends the row's own prompt (the step and the row) and then the facts it judges over as the result of
          `read_facts` (which `converse` answers again from the transcript if the model calls it), text only (R63). */
-      const { content: facts, dropped } = toolContent(rowFacts(state, LEVELS));
+      const { content: facts, dropped } = toolContent(unstated(rowFacts(unstated(state), LEVELS)));
       factsDropped = dropped;
-      openRow(model.messages, state.step, row, facts);
+      openRow(model.messages, unstated(state.step), row, facts);
+      const half = model;
+      /** @param {string} name @param {ModelJsonObject} input @returns {Promise<ToolAnswer>} */
+      const onTool = async (name, input) => {
+        if (name === "load_layer") return unstated(loadLayer(half, unstated(input)));
+        return { content: localize("agent-steps.drive.this_step_is_judged_by", "this step is judged by judge_{step}", { step: String(state.step) }), error: true };
+      };
       const got = await converse({
-        reference: model.reference, runner: model.runner, mode: state.mode, meter: model.meter, system: model.system,
+        reference: model.reference, runner: model.runner, mode: unstated(state.mode), meter: model.meter, system: model.system,
         messages: model.messages, tools: model.tools, finalTool: `judge_${state.step}`, ...model.traced,
         /* R117: a `condition` outside the record's vocabulary is handed back once, on the two rows that carry one. */
-        checkFinal: JUDGED_WITH_CONDITION.has(String(state.step)) ? conditionFault : undefined,
-        onTool: async (/** @type {string} */ name, /** @type {Json | undefined} */ input) => {
-          if (name === "load_layer") return loadLayer(model, input);
-          return { content: localize("agent-steps.drive.this_step_is_judged_by", "this step is judged by judge_{step}", { step: String(state.step) }), error: true };
-        },
+        checkFinal: JUDGED_WITH_CONDITION.has(String(state.step)) ? unstated(conditionFault) : undefined,
+        onTool,
       });
       model.spent(got, state.mode);
-      if (got.silent) return { refusal: modelSilent(got.silent, runId) };
-      if (got.refused) return { refusal: modelRefused(got.refused, runId) };
-      if (got.stopped) { segmentStopped = got.stopped; break; }
-      if (got.answer) judgement = got.answer;
+      if ("silent" in got && got.silent) return { refusal: modelSilent(got.silent, runId) };
+      if ("refused" in got && got.refused) return { refusal: modelRefused(got.refused, runId) };
+      if ("stopped" in got && got.stopped) { segmentStopped = got.stopped; break; }
+      if ("answer" in got && got.answer) judgement = unstated(got.answer);
     } else if (row && row.judged && !model && jx < judgements.length) {
       judgement = judgements[jx];
       jx += 1;
@@ -364,8 +377,9 @@ export async function driveHarness(host, env, { runId, store, credential, judgem
     const work = planMode ? await performPlanStep(call, state, runId)
       : await performStep(call, state, runId, model, logSeq);
     if (work.silent) return { refusal: planeSilent(work.silent) };
-    if (work.model?.silent) return { refusal: modelSilent(work.model.silent, runId) };
-    if (work.model?.refused) return { refusal: modelRefused(work.model.refused, runId) };
+    const modelEnded = work.model;
+    if (modelEnded && "silent" in modelEnded && modelEnded.silent) return { refusal: modelSilent(modelEnded.silent, runId) };
+    if (modelEnded && "refused" in modelEnded && modelEnded.refused) return { refusal: modelRefused(modelEnded.refused, runId) };
     /* D-611: the segment's turns or bytes ran out inside the step. The SEGMENT stops; the run does not, and what
        the step already logged stays logged. */
     if (work.stopped) { segmentStopped = work.stopped; break; }

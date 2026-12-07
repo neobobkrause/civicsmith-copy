@@ -6,6 +6,8 @@
  * state is changed member by member through `stateWith`. */
 /** @import { Json, JsonList, JsonObject, RunState } from '../../agent-harness/src/harness.mjs' */
 /** @import { Refusal } from '../../agent-harness/src/subsession.mjs' */
+/** @import { Meter } from '../../agent-model/src/model.mjs' */
+/** @import { ConverseEnd, Message, Refused as ModelRefused, RefusedEnd, SilentEnd, Tool, Usage } from '../../agent-model/src/outcome.mjs' */
 
 /**
  * @typedef {Object} Asked what `host.askPlane` answers (R43): `{reached: true, status, body}` when the plane answered,
@@ -47,14 +49,15 @@
  * @property {(refused: JsonObject, runId: string) => Response} modelRefused
  */
 /**
- * @typedef {{[key: string]: Json | undefined, mode: Json | undefined, model: Json, effort: Json, usage: Json,
- *   calls: Json}} UsageEntry the usage of one conversation, kept until it is reported (R47); plain JSON
+ * @typedef {{[key: string]: Json | undefined, mode: Json | undefined, model: Json, effort: Json, usage: Usage | Json,
+ *   calls: Json}} UsageEntry the usage of one conversation, kept until it is reported (R47); plain JSON, its `usage` as
+ *   `agent-model` states it
  */
 /**
  * @typedef {Object} ModelHalfArgs what `modelHalf` is handed
  * @property {JsonObject | null | undefined} [reference] the account reference the calls are served under
  * @property {object | null | undefined} [runner] the shell's runner binding, handed to `agent-model` unread
- * @property {object | undefined} [meter] the segment's meter (`agent-model`'s `segmentMeter`), handed to `agent-model`
+ * @property {Meter} meter the segment's meter (`agent-model`'s `segmentMeter`), handed to `agent-model`
  *   unread
  * @property {Json | undefined} [suggestions]
  * @property {JsonObject} [traced]
@@ -63,16 +66,28 @@
  * @typedef {Object} ModelHalf a segment's, an ask's or a draft's model state (R47)
  * @property {JsonObject | null | undefined} reference
  * @property {object | null | undefined} runner
- * @property {object | undefined} meter
+ * @property {Meter} meter
  * @property {boolean} suggestions
  * @property {JsonObject} traced
  * @property {JsonObject | null} pack
  * @property {string[]} layers
- * @property {JsonList} messages
- * @property {Json} [system]
- * @property {object[]} [tools] the tools `agent-model` offers the model, handed to it unread
- * @property {(got: JsonObject | null | undefined, mode: Json | undefined) => void} spent
+ * @property {Message[]} messages
+ * @property {string} [system]
+ * @property {Readonly<Tool>[]} [tools] the tools `agent-model` offers the model, handed to it unread
+ * @property {(got: Spent, mode: Json | undefined) => void} spent
  * @property {() => UsageEntry[]} drain the usage entries kept, emptied
+ */
+/** @typedef {{planeSilent: Asked}} PlaneHalt how a sub-session's tool call ends its conversation: the plane was silent */
+/**
+ * @typedef {Object} UsageStated a plain object that states a conversation's usage as an ending does
+ * @property {Json | undefined} [usage]
+ * @property {Json | undefined} [model]
+ * @property {Json | undefined} [effort]
+ * @property {Json | undefined} [calls]
+ */
+/**
+ * @typedef {ConverseEnd<PlaneHalt> | UsageStated | null | undefined} Spent what `spent` reads the usage of: how a
+ *   conversation ended (`agent-model`'s `converse`), or a plain object that states the same members
  */
 /**
  * @typedef {Object} Dropped a field of an answer that held a file's bytes (R45)
@@ -89,8 +104,8 @@
  *   bound, its condition, and who ended it (`SEGMENT_END_BY`); plain JSON
  */
 /**
- * @typedef {{[key: string]: Json | undefined, silent?: JsonObject, refused?: JsonObject}} ModelEnd a conversation that
- *   ended silent or refused, as the step hands it to the shell's `modelSilent` and `modelRefused`
+ * @typedef {SilentEnd | RefusedEnd | ModelRefused} ModelEnd a conversation that ended silent or refused (`agent-model`'s
+ *   ending, handed on whole), as the step hands its `silent` or `refused` to the shell's `modelSilent` and `modelRefused`
  */
 /**
  * @typedef {Object} Wall the segment's wall time, as the `wallclock` bound measures it (R99)

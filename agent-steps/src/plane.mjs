@@ -126,7 +126,8 @@ export function modelHalf({ reference, runner, meter, suggestions, traced = {} }
       /* R98: the model `converse` answers for that conversation (agent-model R21), the mode's only when it states none.
          R112 (N1168): and the `effort` its requests carried (the same answer), as requested; `usage` and `calls` as the
          end states them, `null` where it states none, never invented here. */
-      if (got && got.usage) pending.push({ mode, model: got.model ?? MODEL_FOR_MODE[String(mode)] ?? null, effort: got.effort ?? null,
+      if (got && "usage" in got && got.usage) pending.push({ mode, model: ("model" in got ? got.model : undefined) ?? MODEL_FOR_MODE[String(mode)] ?? null,
+                                           effort: ("effort" in got ? got.effort : undefined) ?? null,
                                            usage: got.usage, calls: got.calls === undefined ? null : got.calls });
     },
     drain() { return pending.splice(0, pending.length); },
