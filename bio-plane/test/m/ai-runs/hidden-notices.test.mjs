@@ -5,6 +5,17 @@ import { world, OPEN, INQ, PROJ, ORG, T0 } from "./world.mjs";
 import { hiddenRuns } from "../../../src/ai-runs/index.mjs";
 import { MODULE_ORDER, hiddenBundles } from "../../../src/membership/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
+/** @import { WorldValue } from "./world.mjs" */
+
+/** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
+const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
+/** the answer's code, which the test requires it to carry @template {object} T @param {T} r */
+const codeOf = (r) => { assert.ok("code" in r, "the answer carries a code"); return r.code; };
+/**
+ * An open's fields over the well-formed ones: the context, and the member whose act it is.
+ * @typedef {{contextType?: string, contextId?: string, actor?: string, viewer?: string, principalPlane?: string}} OpenOver
+ */
+/** What a listener hears when a run opens. @typedef {{run: string, contextType: string, contextId: string, expires: string}} RunOpened */
 
 const HIDDEN = "PROJ-2026-0009", SHOWN = "PROJ-2026-0010";
 
@@ -18,6 +29,7 @@ async function hiddenWorld() {
   /* D54's control: a discoverable project, which an administrator outside it still sees */
   w.project(SHOWN, "ann", { discoverable: true });
   const look = { level: "document", subject: "https://example.org/x", state: "LOOKED_ABSENT", detail: "no" };
+  /** @type {[string, OpenOver][]} each run and its open's fields */
   const opened = [
     ["RI", {}],
     ["RP", { contextType: "project", contextId: PROJ, actor: "bob", viewer: "member:bob", principalPlane: "member:bob" }],
@@ -32,6 +44,7 @@ async function hiddenWorld() {
   /* a run stored before REC-153, over a context bundle this record does not hold, and a row naming no run at all */
   w.sql.exec(`INSERT INTO ai_runs (run, status, context_type, context_id, principal_plane, principal_claude, created, updated,
               expires, state) VALUES ('RX', 'running', 'inquiry', 'INQ-2026-0404', ?, 'instance', ?, ?, ?, '{}')`, ORG, T0, T0, T0);
+  /** @param {string} authorityKind @param {string | null} authority */
   const copy = (authorityKind, authority) => w.sql.exec(
     `INSERT INTO observation_log (at, actor_class, actor, authority_kind, authority, level, subject_kind, subject, state,
        governed, terminal, detail) SELECT at, actor_class, actor, ?, ?, level, subject_kind, subject, state, governed,
@@ -65,6 +78,7 @@ test("R42: hiddenRuns(viewer) is the one tail over the run id that leaves out ex
     }
   }
   /* the cases spelled out */
+  /** @param {unknown} viewer */
   const sees = (viewer) => { const t = hiddenRuns(viewer);
     return [...new Set(w.rows(`SELECT authority FROM observation_log WHERE authority_kind = 'run'${t.sql}`, ...t.args).map((r) => r.authority))].sort(); };
   assert.deepEqual(sees("member:dan"), ["RI"], "neither project is dan's, and RX's context is held by nothing");
@@ -96,6 +110,7 @@ test("R42 (K333): hiddenRuns(viewer, column) is the same predicate over a column
     assert.deepEqual(Object.keys(t), ["sql", "args"]);
     const machine = typeof viewer === "string" && viewer.startsWith(MACHINE_CLASS_PREFIX);
     const kept = w.rows(`SELECT run FROM ai_run_bounds WHERE 1=1${t.sql} ORDER BY run`, ...t.args).map((r) => r.run);
+    /** @type {(WorldValue | undefined)[]} */
     const want = [];
     for (const run of w.rows(`SELECT run FROM ai_run_bounds ORDER BY run`).map((r) => r.run))
       if (machine || (await w.runs.read({ run, viewer })).found === true) want.push(run);
@@ -103,7 +118,9 @@ test("R42 (K333): hiddenRuns(viewer, column) is the same predicate over a column
     /* the same args as the observation_log form: one predicate */
     assert.deepEqual(t.args, hiddenRuns(viewer).args, String(viewer));
     const side = w.rows(`SELECT run FROM side WHERE 1=1${t.sql} ORDER BY run`, ...t.args).map((r) => r.run);
-    assert.deepEqual(side, machine ? [null, "RH", "RI"] : want.filter((r) => ["RI", "RH"].includes(r)), `NULL names no run: ${String(viewer)}`);
+    /** @type {(WorldValue | undefined)[]} */
+    const both = ["RI", "RH"];
+    assert.deepEqual(side, machine ? [null, "RH", "RI"] : want.filter((r) => both.includes(r)), `NULL names no run: ${String(viewer)}`);
   }
   assert.deepEqual(w.rows(`SELECT run FROM ai_run_bounds WHERE 1=1${hiddenRuns("member:dan", "run").sql} ORDER BY run`,
     ...hiddenRuns("member:dan", "run").args).map((r) => r.run), ["RI"]);
@@ -125,8 +142,10 @@ test("R38, R42 (D-113, D-486): the figures of this module's tables are registere
   for (const [q, run] of [[INQ, "RI"], [HIDDEN, "RH"], ["INQ-2026-0404", "RX"]])
     w.sql.exec(`INSERT INTO inquiry_run_surfacings (bundle_id, run, principal, at) VALUES (?, ?, ?, ?)`, q, run, ORG, T0);
   const KEYS = ["aiRuns", "aiRunBounds", "inquiryRunSurfacings", "aiRunLog"];
+  /** @param {{readonly [figure: string]: number | null}} all */
   const mine = (all) => Object.fromEntries(KEYS.map((k) => [k, all[k]]));
-  const c = (q, ...a) => w.row(q, ...a).c;
+  /** @param {string} q @param {...unknown} a */
+  const c = (q, ...a) => present(w.row(q, ...a)).c;
   const whole = { aiRuns: 5, aiRunBounds: 5, inquiryRunSurfacings: 3, aiRunLog: c(`SELECT count(*) c FROM observation_log WHERE authority_kind = 'run'`) };
   assert.deepEqual(mine(w.record.counts(null)), whole, "no sight: whole");
   assert.deepEqual(Object.keys(w.record.counts(null)).filter((k) => KEYS.includes(k)), KEYS, "registered, in this order");
@@ -136,6 +155,7 @@ test("R38, R42 (D-113, D-486): the figures of this module's tables are registere
     const got = mine(w.record.counts(hid));
     assert.deepEqual(got, mine(w.runs.counts(hid)), String(viewer));
     const runs = hiddenRuns(viewer, "run"), log = hiddenRuns(viewer);
+    /** @param {string} col @returns {[string, unknown[]]} */
     const hidden = (col) => (hid ? [` AND COALESCE(${col}, '') NOT IN ${hid.sql}`, hid.args] : ["", []]);
     const [rs, ra] = hidden("context_id"), [ss, sa] = hidden("bundle_id");
     assert.deepEqual(got, {
@@ -151,27 +171,34 @@ test("R38, R42 (D-113, D-486): the figures of this module's tables are registere
   assert.deepEqual(mine(w.record.counts(hiddenBundles(""))), { aiRuns: 1, aiRunBounds: 0, inquiryRunSurfacings: 1, aiRunLog: 0 },
     "a refused viewer sees no run (fail closed)");
   const again = w.record.registerCounts("ai-runs", ["aiRuns"], () => ({}));
-  assert.equal(again.code, "COUNTS_DECLARED");
+  assert.equal(codeOf(again), "COUNTS_DECLARED");
 });
 
 test("R43: onRunOpened — one registration per module, a malformed or second one refused by membership's listenerRefusal; after each successful open commits every listener is called once, in the modules' total order, with {run, contextType, contextId, expires}; a listener that throws or rejects changes neither the run nor the answer", async () => {
   const w = world();
   await w.group("ann");
   w.bundle(INQ);
+  /** @type {[string, RunOpened, unknown?][]} each listener heard, what it heard, and what it read */
   const heard = [];
-  for (const [m, f] of [["", () => {}], [null, () => {}], ["scheduler", null], ["scheduler", "fn"]]) {
+  /* the same list under a second name, read after the assertions on `heard` have narrowed that name to their answers */
+  const heardSince = heard;
+  /** @type {[string | null, unknown][]} a module and a listener, one of them malformed */
+  const malformed = [["", () => {}], [null, () => {}], ["scheduler", null], ["scheduler", "fn"]];
+  for (const [m, f] of malformed) {
     const r = w.runs.onRunOpened(m, f);
+    assert.ok("code" in r, String(m));
     assert.deepEqual([r.ok, r.code, r.reason], [false, "LISTENER_MALFORMED", "LISTENER_MALFORMED"], String(m));
   }
   /* registered out of order, heard in MODULE_ORDER: monitoring before scheduler before tasks */
-  assert.deepEqual(w.runs.onRunOpened("tasks", (e) => { heard.push(["tasks", e]); throw new Error("boom"); }), { ok: true, module: "tasks" });
-  assert.deepEqual(w.runs.onRunOpened("scheduler", async (e) => {
+  assert.deepEqual(w.runs.onRunOpened("tasks", (/** @type {RunOpened} */ e) => { heard.push(["tasks", e]); throw new Error("boom"); }), { ok: true, module: "tasks" });
+  assert.deepEqual(w.runs.onRunOpened("scheduler", async (/** @type {RunOpened} */ e) => {
     /* committed before the notice: the run is readable from inside the listener */
     heard.push(["scheduler", e, (await w.runs.read({ run: e.run, viewer: "admin" })).found]);
     throw new Error("rejected");
   }), { ok: true, module: "scheduler" });
-  assert.deepEqual(w.runs.onRunOpened("monitoring", (e) => heard.push(["monitoring", e])), { ok: true, module: "monitoring" });
+  assert.deepEqual(w.runs.onRunOpened("monitoring", (/** @type {RunOpened} */ e) => heard.push(["monitoring", e])), { ok: true, module: "monitoring" });
   const again = w.runs.onRunOpened("scheduler", () => {});
+  assert.ok("code" in again, "a second registration is refused");
   assert.deepEqual([again.ok, again.code, again.module], [false, "LISTENER_DECLARED", "scheduler"]);
   assert.ok(MODULE_ORDER.indexOf("monitoring") < MODULE_ORDER.indexOf("scheduler")
     && MODULE_ORDER.indexOf("scheduler") < MODULE_ORDER.indexOf("tasks"));
@@ -188,8 +215,10 @@ test("R43: onRunOpened — one registration per module, a malformed or second on
   const event = { run: "R1", contextType: "inquiry", contextId: INQ, expires: "2026-07-01T00:01:00Z" };
   assert.deepEqual(heard, [["monitoring", event], ["scheduler", event, true], ["tasks", event]]);
   assert.equal(r.expires, event.expires);
-  assert.equal(w.row(`SELECT status FROM ai_runs WHERE run = 'R1'`).status, "running");
+  assert.equal(present(w.row(`SELECT status FROM ai_runs WHERE run = 'R1'`)).status, "running");
+
   /* the next open is heard again, once each */
   await w.runs.open(OPEN({ run: "R2" }));
-  assert.deepEqual(heard.slice(3).map(([m, e]) => [m, e.run]), [["monitoring", "R2"], ["scheduler", "R2"], ["tasks", "R2"]]);
+  assert.deepEqual(heardSince.slice(3).map(([m, e]) => [m, e.run]),
+ [["monitoring", "R2"], ["scheduler", "R2"], ["tasks", "R2"]]);
 });
