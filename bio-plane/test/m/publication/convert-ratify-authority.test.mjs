@@ -13,6 +13,11 @@ import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 const G = "INQ-2026-9470-lead", INFO = "INFO-2026-9470-memo";
 const G2a = "INFO-2026-9470-signer", G2b = "INFO-2026-9470-deliverer", G3 = "INFO-2026-9470-served";
 const NOT_CITED = "INFO-2026-9470-uncited";
+/** @param {unknown} v @returns {v is object} */
+const isObj = (v) => typeof v === "object" && v !== null;
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** @param {string} id @param {string | null} pin */
 const roster = (id, pin) => [{ bundle_id: id, version_sha: pin, role: "load_bearing" }];
 
 /* G rests on four bundles: INFO by a basis leg (`cites`) and G2a, G2b, G3 by reference only (`relates_to`, no basis leg). */
@@ -32,8 +37,13 @@ const RESTING = [INFO, G2a, G2b, G3];
 test("R38 what a ratified case's finding rests on is the published graph's serve edges: every reference counts, a relates_to as a basis leg does, and a prepared (unsigned) case contributes nothing", () => {
   const { w, proj, pin } = fourResting();
   /* the finding's own bytes: one basis leg, four references */
-  const fm = parseFrontmatter(w.text(G)).data;
-  assert.deepEqual(fm.basis.map((l) => l.target), [INFO]);
+  const gText = w.text(G);
+  assert.ok(gText !== null);
+  const fm = parseFrontmatter(gText).data;
+  assert.ok(fm);
+  const basis = fm.basis;
+  assert.ok(Array.isArray(basis));
+  assert.deepEqual(basis.map((l) => { assert.ok(isObj(l) && !Array.isArray(l)); return l.target; }), [INFO]);
   const serve = publishedGraphEdges(fm).filter((e) => e.disclosure === "serve");
   assert.deepEqual(serve.map((e) => [e.to, e.kind]).sort(),
     [[INFO, "cites"], [G2a, "relates_to"], [G2b, "relates_to"], [G3, "relates_to"]].sort());
@@ -59,8 +69,11 @@ test("R38 identity: the graph a ratified finding is published with is the same s
   assert.equal(w.signCase("CASE-2026-9470", 1, { project: proj, signer: "iris", roster: roster(G, pin) }).ok, true);
   /* G3 is published first (as the evidence before its finding), then G with its graph read at the pinned bytes */
   assert.equal(w.signFinding(G3, { signer: "iris", sig: SIG(3) }).ok, true);
-  const edges = publishedGraphEdges(parseFrontmatter(w.text(G)).data);
+  const gText = w.text(G);
+  assert.ok(gText !== null);
+  const edges = publishedGraphEdges(parseFrontmatter(gText).data);
   const fin = w.signFinding(G, { signer: "iris", edges });
+  assert.ok("edges" in fin);
   assert.deepEqual([fin.ok, fin.edges], [true, { serve: 1, name: 0, held: 3, dropped: 0 }]);
   const servedOrHeld = [
     ...w.rows(`SELECT to_bundle FROM published_edges WHERE from_bundle=? AND disclosure='serve'`, G),
@@ -70,6 +83,7 @@ test("R38 identity: the graph a ratified finding is published with is the same s
   assert.deepEqual(w.rows(`SELECT to_bundle FROM published_edges WHERE from_bundle=? AND disclosure='serve'`, G).map((r) => r.to_bundle), [G3]);
   /* its own basis document published after it: the held reference becomes a served edge; the two others stay held */
   const after = w.signFinding(INFO, { signer: "iris", sig: SIG(4) });
+  assert.ok("heldLinked" in after);
   assert.deepEqual([after.ok, after.heldLinked], [true, 1]);
   assert.deepEqual(w.rows(`SELECT to_bundle FROM published_edges WHERE from_bundle=? AND disclosure='serve' ORDER BY to_bundle`, G)
     .map((r) => r.to_bundle), [G3, INFO].sort());
@@ -101,8 +115,12 @@ test("R7 R38 the reads C-58.3 is built on answer byte-identically whether or not
     editions: w.p.publishedEditionsOf({ finding: XB }),
   });
   const before = reads();
-  assert.equal(JSON.parse(before).rests.findings.length, 0);
-  assert.deepEqual(Object.keys(JSON.parse(before).caseRegistry), ["CASE-2026-9473"], "the guard: a ratified case answers");
+  /** @type {unknown} */
+  const held = JSON.parse(before);
+  assert.ok(isObj(held) && "rests" in held && isObj(held.rests) && "findings" in held.rests && isList(held.rests.findings)
+            && "caseRegistry" in held && isObj(held.caseRegistry));
+  assert.equal(held.rests.findings.length, 0);
+  assert.deepEqual(Object.keys(held.caseRegistry), ["CASE-2026-9473"], "the guard: a ratified case answers");
   /* a project vic is in no part of, whose finding cites XB by reference, prepares (does not sign) a case over it */
   const hidden = w.project("Hidden", "iris");
   w.inquiry(HF, { refs: [{ target: XB, rel: "relates_to" }] });

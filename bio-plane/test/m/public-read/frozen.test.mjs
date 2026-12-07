@@ -7,6 +7,7 @@ import { world, SIG } from "./fixture.mjs";
 import { hasWord, word } from "../../../src/setup-words/index.mjs";
 import { rowOf } from "../../../src/public-read/checks.mjs";
 import { PUBLIC_READ_OWN_OPS } from "../../../src/public-read/reads.mjs";
+/** @import { FrozenCase, PublishedFinding } from "../../../src/public-read/index.mjs" */
 
 const F = "INQ-2026-0001", G = "INQ-2026-0002", DOC = "INFO-2026-0001-minutes";
 const C1 = "CASE-2026-0001", C2 = "CASE-2026-0002";
@@ -42,7 +43,7 @@ test("R38 a finding two cases pin answers one entry for each, in case order, eac
   const { w, pin, proj, proj2 } = twoCases();
   const r = w.read("publishedfrozen", { id: F });
   assert.deepEqual([r.ok, r.id, r.detail], [true, F, word("public-read.frozen.detail.cases")]);
-  assert.deepEqual(r.cases.map((c) => [c.case_id, c.edition, c.project]), [[C1, 1, proj], [C2, 1, proj2]]);
+  assert.deepEqual(r.cases.map(/** @param {FrozenCase} c */ (c) => [c.case_id, c.edition, c.project]), [[C1, 1, proj], [C2, 1, proj2]]);
   const [a, b] = r.cases;
   assert.deepEqual([a.finding, b.finding], [{ edition: 1, bundle_sha: pin }, { edition: 1, bundle_sha: pin }],
                    "the finding edition is the member's own, never the case's");
@@ -65,9 +66,9 @@ test("R38 each entry's pair is what `publishedCase` of that case and edition ans
   const { w } = twoCases();
   const r = w.read("publishedfrozen", { id: F });
   for (const c of r.cases) {
-    const f = w.pr.publishedCase({ id: c.case_id, edition: c.edition }).findings.find((x) => x.bundle_id === F);
+    const f = w.pr.publishedCase({ id: c.case_id, edition: c.edition }).findings.find(/** @param {PublishedFinding} x */ (x) => x.bundle_id === F);
     for (const row of f.strength) assert.deepEqual(c.strength[row.axis], row, `${c.case_id} ${row.axis}`);
-    assert.deepEqual(Object.keys(c.strength).sort(), f.strength.map((x) => x.axis).sort());
+    assert.deepEqual(Object.keys(c.strength).sort(), f.strength.map(/** @param {{axis: unknown}} x */ (x) => x.axis).sort());
     assert.deepEqual(c.signed_by, w.pr.publishedCase({ id: c.case_id }).document.attestor);
     assert.deepEqual(c.finding_signed_by, f.attestor);
   }
@@ -83,15 +84,15 @@ test("R38 `pinned` is read from the bytes: a pin-less member answers null, never
   w.prepare(C2, 1, { project: proj, roles: [{ target: F, version_sha: null }], strength: [{ target: F, axis: "capture", grade: "A" }] });
   assert.equal(w.signCase(C2, 1, { project: proj, roster: [{ bundle_id: F, version_sha: null, role: "load_bearing" }] }).ok, true);
   const r = w.read("publishedfrozen", { id: F });
-  const none = r.cases.find((c) => c.case_id === C2);
+  const none = r.cases.find(/** @param {FrozenCase} c */ (c) => c.case_id === C2);
   assert.deepEqual([none.version_sha, none.pinned, none.finding.bundle_sha], [null, null, pin]);
-  assert.equal(r.cases.find((c) => c.case_id === C1).pinned, true);
+  assert.equal(r.cases.find(/** @param {FrozenCase} c */ (c) => c.case_id === C1).pinned, true);
   /* a third case pins other bytes than the ones the finding's edition 1 is published at */
   const other = "ab".repeat(32);
   w.prepare("CASE-2026-0003", 1, { project: proj, roles: [{ target: F, version_sha: other, edition: 1 }],
                                     strength: [{ target: F, axis: "capture", grade: "C" }] });
   assert.equal(w.signCase("CASE-2026-0003", 1, { project: proj, roster: [{ bundle_id: F, version_sha: other, role: "load_bearing" }] }).ok, true);
-  const bad = w.read("publishedfrozen", { id: F }).cases.find((c) => c.case_id === "CASE-2026-0003");
+  const bad = w.read("publishedfrozen", { id: F }).cases.find(/** @param {FrozenCase} c */ (c) => c.case_id === "CASE-2026-0003");
   assert.deepEqual([bad.pinned, bad.version_sha, bad.finding], [false, other, { edition: 1, bundle_sha: pin }]);
   assert.equal(bad.strength.capture.grade, "C", "the pair is still that case's own reading, with the pin check beside it");
 });
@@ -105,13 +106,13 @@ test("R38 a finding in no case answers `cases: []` and says so; an edition not y
   assert.equal(loose.detail, word("public-read.frozen.detail.none"), "and its statement is not the one a case-holding answer makes");
   /* a case edition prepared but never signed has no published row: it pins nothing here */
   w.prepare(C2, 1, { project: proj, roles, strength: [{ target: F, axis: "capture", grade: "A" }] });
-  assert.deepEqual(w.read("publishedfrozen", { id: F }).cases.map((c) => c.case_id), [C1], "an unsigned preparation is not listed");
+  assert.deepEqual(w.read("publishedfrozen", { id: F }).cases.map(/** @param {FrozenCase} c */ (c) => c.case_id), [C1], "an unsigned preparation is not listed");
   assert.equal(w.read("publishedfrozen", { id: F }).cases[0].finding.bundle_sha, pin);
   /* a case whose pin names bytes nothing published holds and whose document states an edition nothing published holds pins no
      published edition of this finding */
   w.prepare("CASE-2026-0005", 1, { project: proj, roles: [{ target: F, version_sha: "cd".repeat(32), edition: 9 }] });
   assert.equal(w.signCase("CASE-2026-0005", 1, { project: proj, roster: [{ bundle_id: F, version_sha: "cd".repeat(32), role: "load_bearing" }] }).ok, true);
-  assert.deepEqual(w.read("publishedfrozen", { id: F }).cases.map((c) => c.case_id), [C1], "a pin naming nothing published is not listed");
+  assert.deepEqual(w.read("publishedfrozen", { id: F }).cases.map(/** @param {FrozenCase} c */ (c) => c.case_id), [C1], "a pin naming nothing published is not listed");
   w.inquiry(G);
   w.prepare("CASE-2026-0004", 1, { project: proj, roles: [{ target: G, version_sha: w.head(G) }] });
   assert.equal(w.signCase("CASE-2026-0004", 1, { project: proj, roster: [{ bundle_id: G, version_sha: w.head(G), role: "load_bearing" }] }).ok, true);
@@ -193,11 +194,14 @@ test("R38 the four sentences it says are read from the word table by key, and ea
   const { w, proj, roles } = twoCases({ second: false });
   /* strength_detail: a case edition recording no pair for the finding */
   w.prepare(C2, 1, { project: proj, roles, strength: [] });
-  assert.equal(w.signCase(C2, 1, { project: proj, roster: [{ bundle_id: F, version_sha: roles[0].version_sha, role: "load_bearing" }] }).ok, true);
-  const none = w.read("publishedfrozen", { id: F }).cases.find((c) => c.case_id === C2);
+  /* as reading a member of nothing, a TypeError where twoCases named no role */
+  const role = roles[0];
+  if (!role) throw new TypeError("twoCases named no role");
+  assert.equal(w.signCase(C2, 1, { project: proj, roster: [{ bundle_id: F, version_sha: role.version_sha, role: "load_bearing" }] }).ok, true);
+  const none = w.read("publishedfrozen", { id: F }).cases.find(/** @param {FrozenCase} c */ (c) => c.case_id === C2);
   assert.deepEqual([none.strength, none.strength_detail], [null, word("public-read.frozen.strength_detail.none")]);
   /* signer_detail: no signed case document is held, so the signer is unstated */
   w.st.sql.exec(`UPDATE case_documents SET ratified_at=NULL WHERE case_id=? AND edition=1`, C2);
-  const unsigned = w.read("publishedfrozen", { id: F }).cases.find((c) => c.case_id === C2);
+  const unsigned = w.read("publishedfrozen", { id: F }).cases.find(/** @param {FrozenCase} c */ (c) => c.case_id === C2);
   assert.deepEqual([unsigned.signed_by, unsigned.signer_detail], [null, word("public-read.frozen.signer_detail.unstated")]);
 });

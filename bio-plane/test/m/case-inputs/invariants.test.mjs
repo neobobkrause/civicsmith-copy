@@ -10,6 +10,9 @@ import { caseInputsOf, caseInputsOps, CASE_INPUTS_TABLES, CASE_INPUTS_SCHEMA, ST
          CASE_INPUTS_WORDS, OPEN_REQUESTS_UNREAD_SENTENCE, openRequestLine, withheldWriterStated, ackBodyLines,
          statementSha } from "../../../src/case-inputs/index.mjs";
 import { list as listProfiles } from "../../../../jurisdictions/index.mjs";
+/** @import { FixtureHost, StoredRow } from "./fixture.mjs" */
+/** @import { CaseInputsDeps, OpenRequestsProvider, WhatChangedProposed } from "../../../src/case-inputs/index.mjs" */
+/** @import { AckList } from "../../../src/case-inputs/document.mjs" */
 
 const TABLES = ["statement_acknowledgements", "what_changed_drafts", "carried_outcomes", "carried_outcome_withdrawals"];
 const OUTCOME = { kind: "success", text: "The council published the amended minutes.", cites: [], on: "2026-09-20" };
@@ -25,7 +28,7 @@ function bareHost() {
   membership.migrate();
   return { host, record, membership };
 }
-const tablesOf = (host) => host.storage.sql.exec(`SELECT name FROM sqlite_master WHERE type='table'`).map((r) => r.name);
+const tablesOf = (/** @type {FixtureHost} */ host) => host.storage.sql.exec(`SELECT name FROM sqlite_master WHERE type='table'`).map((r) => r.name);
 
 function setup() {
   const w = world();
@@ -48,7 +51,7 @@ test("R11: the four tables are declared whole to record-core's purge as working 
   assert.equal(w.ci.acknowledgeStatement({ viewer: V("bo"), caseId: pub.caseId, edition: 1, reason: WORDS }).ok, true);
   w.ratify(pub, P);
   assert.equal(w.ci.proposeWhatChanged({ case: pub.caseId, text: "t", proposedBy: "bo", viewer: V("bo") }).ok, true);
-  const o = w.ci.carryOutcome({ case: pub.caseId, ...OUTCOME, by: "alice" }).outcome;
+  const o = /** @type {{ok: true, outcome: string}} */ (w.ci.carryOutcome({ case: pub.caseId, ...OUTCOME, by: "alice" })).outcome;
   assert.equal(w.ci.withdrawCarriedOutcome({ outcome: o, reason: "wrong", by: "alice" }).ok, true);
   assert.deepEqual(TABLES.map((t) => w.count(t)), [1, 1, 1, 1]);
   const one = w.record.purge({ bundleId: P });
@@ -79,7 +82,7 @@ test("R16: caseInputsOf answers the one instance for a host — every caller for
   const c = caseInputsOf(host, { record, membership });
   for (const t of TABLES) assert.ok(tablesOf(host).includes(t), t);
   assert.equal(caseInputsOf(host), c, "the same instance");
-  assert.equal(caseInputsOf(host, { record: null, membership: null }), c, "later deps are not a second creation");
+  assert.equal(caseInputsOf(host, /** @type {CaseInputsDeps} */ (/** @type {unknown} */ ({ record: null, membership: null }))), c, "later deps are not a second creation");
   assert.equal(record.declaredTables().filter((d) => d.module === "case-inputs").length, 5, "declared once");
   const other = bareHost();
   assert.notEqual(caseInputsOf(other.host, { record: other.record, membership: other.membership }), c);
@@ -121,7 +124,7 @@ test("R16: the tables are created with the DDL case-authoring created them by, C
   caseInputsOf(host, { record, membership });
   assert.ok(host.storage.sql.exec(`PRAGMA table_info(statement_acknowledgements)`).some((c) => c.name === "reason"), "added");
   const after = TABLES.map((t) => host.storage.sql.exec(`SELECT * FROM ${t}`));
-  assert.deepEqual(after[0], [{ ...JSON.parse(before[0])[0], reason: null }], "the old row kept, its reason null, never filled");
+  assert.deepEqual(after[0], [{ .../** @type {StoredRow[]} */ (JSON.parse(/** @type {string} */ (before[0])))[0], reason: null }], "the old row kept, its reason null, never filled");
   assert.deepEqual(after.slice(1).map((r) => JSON.stringify(r)), before.slice(1), "every other row kept as it was");
   /* the DDL is case-authoring's: the same four CREATE TABLE IF NOT EXISTS and their two indexes */
   assert.deepEqual([...CASE_INPUTS_SCHEMA.matchAll(/CREATE (TABLE|INDEX) IF NOT EXISTS (\w+)/g)].map((m) => m[2]),
@@ -132,7 +135,7 @@ test("R16: the tables are created with the DDL case-authoring created them by, C
 test("R16 (K3): caseInputsOps publishes exactly the five ops, statementack, whatchangedpropose, whatchangeddrafts and (T51, R20, R23) casedetailsset and casedetails, one arm each, each answering exactly what its service answers; viewer and author are the query's stamps", () => {
   const { w, P } = setup();
   const pub = w.prepare(P, "alice");
-  const url = (q) => new URL(`http://do/x?${q}`);
+  const url = (/** @type {string} */ q) => new URL(`http://do/x?${q}`);
   assert.deepEqual(Object.keys(caseInputsOps(w.ci, url(""), null)).sort(), ["casedetails", "casedetailsset", "statementack", "whatchangeddrafts", "whatchangedpropose"]);
   /* statementack: draft, case, edition, bySecret and reason from the query, the viewer its stamp */
   const viaOp = caseInputsOps(w.ci, url(`case=${pub.caseId}&edition=1&viewer=${encodeURIComponent(V("bo"))}&reason=${encodeURIComponent(WORDS)}`),
@@ -146,8 +149,8 @@ test("R16 (K3): caseInputsOps publishes exactly the five ops, statementack, what
   assert.equal(none.reason, "STATEMENT_ACK_NO_REASON", "a body's reason is not read: the arm reads the query (R1)");
   /* whatchangedpropose and whatchangeddrafts: the case's sight is the viewer stamp's */
   w.ratify(pub, P);
-  const p = caseInputsOps(w.ci, url(`case=${pub.caseId}&viewer=${encodeURIComponent(V("bo"))}&author=bo`), { text: "words", proposedBy: "cy" })
-    .whatchangedpropose();
+  const p = /** @type {WhatChangedProposed} */ (caseInputsOps(w.ci, url(`case=${pub.caseId}&viewer=${encodeURIComponent(V("bo"))}&author=bo`), { text: "words", proposedBy: "cy" })
+    .whatchangedpropose());
   assert.deepEqual([p.ok, p.draft.label.by], [true, "bo"]);
   assert.deepEqual(caseInputsOps(w.ci, url(`case=${pub.caseId}&viewer=${encodeURIComponent(V("bo"))}`), null).whatchangeddrafts(),
                    w.ci.whatChangedDrafts({ case: pub.caseId, viewer: V("bo") }));
@@ -156,6 +159,7 @@ test("R16 (K3): caseInputsOps publishes exactly the five ops, statementack, what
 test("R15: no place is named in this module's behaviour or outward text — every answer and refusal it writes, the lines it renders and every row's words name no place a jurisdiction profile covers", () => {
   /* the places the profiles cover, read through jurisdictions' interface (its R1: each held profile's `covers`), never
      scraped from the profiles' source (K1545) */
+  /** @type {Set<string>} */
   const places = new Set();
   for (const p of listProfiles())
     for (const c of p.covers) {
@@ -165,10 +169,11 @@ test("R15: no place is named in this module's behaviour or outward text — ever
   assert.ok(places.size >= 4, "the profiles name places");
   const { w, P } = setup();
   w.draft("DRAFT-2026-0001", P, { statement: STATEMENT }, { statementBy: "bo" });
+  /** @type {string[]} */
   const said = [];
-  const say = (x) => said.push(JSON.stringify(x));
+  const say = (/** @type {unknown} */ x) => said.push(JSON.stringify(x));
   const pub = w.prepare(P, "alice", { draft: "DRAFT-2026-0001" });
-  say(w.docOf(pub.caseId, 1).text);
+  say(/** @type {StoredRow} */ (w.docOf(pub.caseId, 1)).text);
   say(w.ci.acknowledgeStatement({ viewer: V("cy"), caseId: pub.caseId, edition: 1, reason: "read" }));
   say(w.ci.acknowledgeStatement({ viewer: V("cy"), draft: "DRAFT-2026-0001", reason: "read" }));
   say(w.ci.acknowledgeStatement({ viewer: V("bo"), draft: "DRAFT-2026-0001", reason: "read" }));
@@ -183,10 +188,10 @@ test("R15: no place is named in this module's behaviour or outward text — ever
   for (const over of [{ by: "class:daemon" }, { kind: "x" }, { on: "x" }, { case: "CASE-2026-0404" }])
     say(w.ci.carryOutcome({ case: pub.caseId, ...OUTCOME, by: "alice", ...over }));
   say(w.ci.withdrawCarriedOutcome({ outcome: "OUTC-2026-0000", reason: "r", by: "alice" }));
-  say(w.ci.registerOpenRequests("x", {}));
+  say(w.ci.registerOpenRequests("x", /** @type {OpenRequestsProvider} */ ({})));
   say(openRequestLine({ whom: "the office", asked_at: "2026-09-01", window_closes: null, answers: null }));
   say(withheldWriterStated(1, null)); say(withheldWriterStated(0, "bo"));
-  say(ackBodyLines({ rows: [], unbound: 1, unboundWriterUndetermined: 1, link: { draft: "D", by: "a", at: "t" } }, P));
+  say(ackBodyLines(/** @type {AckList} */ (/** @type {unknown} */ ({ rows: [], unbound: 1, unboundWriterUndetermined: 1, link: { draft: "D", by: "a", at: "t" } })), P));
   say(Object.values(STATEMENT_ACK_CHECKS)); say(Object.values(CARRIED_OUTCOME_CHECKS)); say(CASE_INPUTS_WORDS);
   say(OPEN_REQUESTS_UNREAD_SENTENCE);
   const all = said.join("\n");

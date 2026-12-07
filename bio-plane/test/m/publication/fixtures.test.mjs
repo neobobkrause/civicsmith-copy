@@ -7,9 +7,17 @@ import { CASEFILE_GRACE_MS } from "../../../src/publication/index.mjs";
 import { NOW } from "./fixture.mjs";
 
 const T0 = Date.parse(NOW);
+/** @param {unknown} v @returns {v is object} */
+const isObj = (v) => typeof v === "object" && v !== null;
+/** @param {unknown} v @returns {[unknown, unknown]} an op's answer's `ok` and `reason` */
+const okAndReason = (v) => {
+  assert.ok(isObj(v) && "ok" in v && "reason" in v);
+  return [v.ok, v.reason];
+};
 
 test("R1 R2 fixtures: caseDocumentFacts answers NO_CASE_DOCUMENT for an edition with no document and for a viewer with no standing in an unsigned one, the same answer, and the stored document to its owner and, once signed, to anyone", () => {
   const f = caseDocumentFacts();
+  assert.ok("caseId" in f.absent && "doc" in f.unsigned && "doc" in f.signed);
   assert.deepEqual([f.absent.ok, f.absent.reason, f.absent.caseId, f.absent.edition], [false, "NO_CASE_DOCUMENT", f.absentCase, 1]);
   assert.deepEqual([f.unseen.ok, f.unseen.reason], [false, "NO_CASE_DOCUMENT"], "absent and invisible are one answer");
   assert.equal(f.unsigned.ok, true);
@@ -25,24 +33,30 @@ test("R15 fixtures: caseFileLedger is the real ledger over complete editions: ow
   assert.equal(l.cases.length, 2);
   assert.equal(l.nextAt() !== null, true);
   assert.deepEqual(l.owed({ now: T0 + CASEFILE_GRACE_MS }).map((x) => x.case), l.cases.map((c) => c.case));
-  assert.deepEqual([l.refusals.malformed.ok, l.refusals.malformed.reason], [false, "MALFORMED"]);
-  assert.deepEqual([l.refusals.noEdition.ok, l.refusals.noEdition.reason], [false, "NO_SUCH_CASE_EDITION"]);
-  assert.deepEqual([l.refusals.noManifest.ok, l.refusals.noManifest.reason], [false, "NO_MANIFEST"]);
+  assert.deepEqual(okAndReason(l.refusals.malformed), [false, "MALFORMED"]);
+  assert.deepEqual(okAndReason(l.refusals.noEdition), [false, "NO_SUCH_CASE_EDITION"]);
+  assert.deepEqual(okAndReason(l.refusals.noManifest), [false, "NO_MANIFEST"]);
   const [a, b] = l.cases;
-  assert.equal(l.record({ caseId: a.case, edition: 1, state: "building", at: new Date(T0).toISOString() }).attempts, 1);
+  assert.ok(a && b);
+  const building = l.record({ caseId: a.case, edition: 1, state: "building", at: new Date(T0).toISOString() });
+  assert.ok(isObj(building) && "attempts" in building);
+  assert.equal(building.attempts, 1);
   assert.equal(l.manifest(a.case).ok, true);
-  assert.equal(l.record({ caseId: a.case, edition: 1, state: "built", at: new Date(T0 + 1).toISOString() }).state, "built");
-  assert.equal(l.state(a.case).state, "built");
+  const built = l.record({ caseId: a.case, edition: 1, state: "built", at: new Date(T0 + 1).toISOString() });
+  assert.ok(isObj(built) && "state" in built);
+  assert.equal(built.state, "built");
+  assert.equal(l.state(a.case)?.state, "built");
   assert.deepEqual(l.owed({ now: T0 + 1e9 }).map((x) => x.case), [b.case], "a built edition is never owed");
 });
 
 test("R15 fixtures: caseFileLedger's manifest takes built, recording the real manifest and the case file built in one call; without it the ledger is as before; a malformed built is the real MALFORMED", () => {
   const l = caseFileLedger({ editions: 2 });
   const [a, b] = l.cases;
+  assert.ok(a && b);
   assert.equal(l.manifest(a.case, 1, { built: true }).ok, true);
-  assert.equal(l.state(a.case).state, "built");
+  assert.equal(l.state(a.case)?.state, "built");
   assert.equal(l.manifest(b.case).ok, true);
-  assert.equal(l.state(b.case).state, null, "without built the ledger is left alone");
+  assert.equal(l.state(b.case)?.state, null, "without built the ledger is left alone");
   const bad = l.manifest(b.case, 1, { built: "true" });
   assert.deepEqual([bad.ok, bad.reason], [false, "MALFORMED"]);
 });
@@ -69,6 +83,7 @@ test("R21 fixtures: storeCaseDocumentRefusal is the real MALFORMED of a document
 });
 
 test("R42 fixtures: restingOf makes the named findings rest on exactly the named captures by the real acts, and restingCapturesOf answers them with the named projects, paged as the real module pages", () => {
+  /** @param {string} s */
   const d = (s) => s.repeat(64).slice(0, 64);
   const [a, b, c] = [d("a"), d("b"), d("c")];
   const r = restingOf([{ finding: "INQ-2026-0001", projects: ["PROJ-2026-0002-f"], digests: [a, b] },

@@ -2,7 +2,8 @@
    the states are answered as states, each with its key, never as a fault. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { standard, args, F1, F2 } from "./fixture.mjs";
+import { standard, args, F1, F2, seen } from "./fixture.mjs";
+/** @import { CheckStateAnswer } from "../../../src/case-check/index.mjs" */
 import { caseCheckOwns, stateKey, VOID_CAUSES, CASE_CHECK_CHECKS } from "../../../src/case-check/index.mjs";
 
 const CASE = "CASE-2026-0001";
@@ -39,6 +40,7 @@ test("R4: declared to record-core's purge as working material: the whole-store p
 
 test("R4: no answer composes a case-level strength, and none names a place", () => {
   const w = standard();
+  /** @type {unknown[]} every answer, read only as text */
   const answers = [w.c.checkAndHold(args([F1, F2])), w.c.caseCheckOf({ case: CASE }), w.c.heldFindingVersions({ finding: F1 }),
                    w.c.caseCheckOf({ case: CASE, viewer: "member:out" }), w.c.heldFindingVersions({ finding: "" })];
   w.move(F1);
@@ -52,19 +54,22 @@ test("R5: held, void (each why) and undetermined are answered as states, never f
   assert.deepEqual(VOID_CAUSES, ["document_replaced", "member_moved", "source_lapsed", "accepted_work_lapsed", "marks_lapsed"]);
   const w = standard();
   w.c.checkAndHold(args([F1]));
-  const seen = [];
-  const look = () => { const a = w.c.caseCheckOf({ case: CASE }); seen.push(a); return a; };
+  /** @type {CheckStateAnswer[]} */
+  const looked = [];
+  const look = () => { const a = seen(w.c.caseCheckOf({ case: CASE })); looked.push(a); return a; };
   assert.equal(look().key, "case.check.held");
   w.cc.sources = [{ capture: "c" }]; assert.equal(look().key, "case.check.void.source_lapsed"); w.cc.sources = [];
   w.cc.accepted = { withdrawn: [], undisclosed: [] }; assert.equal(look().key, "case.check.void.accepted_work_lapsed"); w.cc.accepted = null;
   w.cc.marks = [{ ref: "p" }]; assert.equal(look().key, "case.check.void.marks_lapsed"); w.cc.marks = [];
   w.cc.marks = "?"; assert.equal(look().key, "case.check.undetermined"); w.cc.marks = [];
   w.move(F1); assert.equal(look().key, "case.check.void.member_moved");
-  w.reauthor(CASE, 1); assert.deepEqual(look().keys, ["case.check.void.document_replaced", "case.check.void.member_moved"]);
-  for (const a of seen) {
+  w.reauthor(CASE, 1); const both = look(); assert.deepEqual("keys" in both ? both.keys : undefined, ["case.check.void.document_replaced", "case.check.void.member_moved"]);
+  for (const a of looked) {
     assert.equal(a.ok, true);
-    for (const k of ["reason", "code", "translation"]) assert.equal(a[k], undefined, `${a.state}: no ${k}`);
-    assert.match(a.check, /^CHK-/, "check is the check's id, never a row");
+    assert.equal("reason" in a ? a.reason : undefined, undefined, `${a.state}: no reason`);
+    assert.equal("code" in a ? a.code : undefined, undefined, `${a.state}: no code`);
+    assert.equal("translation" in a ? a.translation : undefined, undefined, `${a.state}: no translation`);
+    assert.match(String(a.check), /^CHK-/, "check is the check's id, never a row");
   }
   assert.deepEqual(VOID_CAUSES.map((c) => stateKey("void", c)), VOID_CAUSES.map((c) => `case.check.void.${c}`));
   assert.deepEqual([stateKey("held"), stateKey("undetermined"), stateKey("published"), stateKey("none")],

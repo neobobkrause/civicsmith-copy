@@ -5,6 +5,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, infoMd } from "./fixture.mjs";
+/** @import { AuthorityDecision } from "../../../src/provenance/register-checks.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 const B = "INFO-2026-0001-a";
 const CAP = "c".repeat(64);
@@ -15,12 +19,13 @@ const DOC = { file: "a.txt", locator: "https://example.org/a", retrieved: "2026-
               origin: { kind: "named_request" }, provenance_chain: [{ hop: 1, who: "the publisher" }] };
 
 /* The C-18.9 findings the gate answers for this bundle at verified, with the record's standing decision (or none). */
+/** @param {AuthorityDecision | null} standing */
 async function c189(standing) {
   const w = world();
   if (standing) w.provenance.standing.set(CAP, standing);
   const md = infoMd(B).replace("current_state: collected", "current_state: verified");
   const image = { "bundle.md": md, "data/provenance.json": JSON.stringify({ documents: [DOC] }) };
-  const gate = await w.r.ratifyGate({ bundleId: B, image, knownIds: new Set([B]), registers: [],
+  const gate = await w.r.ratifyGate({ bundleId: B, image, knownIds: unstated(new Set([B])), registers: [],
                                       publishedRegistry: null, publishedCaseRegistry: null, earnedRegistry: null });
   return gate.findings.filter((x) => x.check === "C-18.9");
 }

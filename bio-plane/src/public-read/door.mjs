@@ -26,6 +26,40 @@ import { publishedRoutes } from "../publication/worker.mjs";
 import { PUBLIC_READ_NAME, PUBLIC_READ_RESERVED_PARAMS, PUBLIC_READ_NOT_REGISTERED, DOCKET_FEED_MEDIA_TYPE } from "./reads.mjs";
 import { creditPage } from "./credit.mjs";
 
+/**
+ * A Durable Object's reply that is an answer, as the door's `doAnswer` opens it: the store's `result`, and its status and
+ * envelope.
+ * @typedef {Object} DoorAnswered
+ * @property {true} answered
+ * @property {false} [refused] never set on an answer
+ * @property {undefined} [correlation] never set on an answer
+ * @property {unknown} result the store's answer, as the store sent it
+ * @property {{status: number, body: object}} [reply]
+ */
+/**
+ * A Durable Object's reply that is no answer: `refused` for the store's own refusal (with its `reply`), `correlation`
+ * naming a silence's logged stack.
+ * @typedef {Object} DoorUnanswered
+ * @property {false} answered
+ * @property {boolean} [refused]
+ * @property {undefined} [result]
+ * @property {string} [correlation]
+ * @property {{status: number, body: object}} [reply]
+ */
+/** A Durable Object's reply as the door's `doAnswer` opens it. @typedef {DoorAnswered | DoorUnanswered} DoorAnswer */
+/**
+ * The door's own helpers, handed in by the door that asks this module (`control-plane`'s, later in the order).
+ * @typedef {Object} DoorHelpers
+ * @property {(body: object, status: number) => Response} json an answer at a status
+ * @property {(op: string, argument: string, shape: string, error?: string) => object} requiredArgument the
+ *   required-argument refusal's fields, spread into an answer
+ * @property {(op: string, correlation?: string) => Response} storeSilent a reply that is no answer
+ * @property {(out: DoorAnswer) => Response} storeRefusal the store's own refusal, relayed
+ * @property {(reply: Promise<Response>) => Promise<DoorAnswer>} doAnswer opens a Durable Object's reply
+ * @property {string[] | ReadonlySet<string> | null} [publicReads] the registered reads the door routes as ops of their own
+ */
+
+/** @type {readonly string[]} */
 export const PUBLIC_READ_DOOR_OPS = Object.freeze(["verify", "publishedmanifest", "publishedlist", "publishedcase", "publishedbytes",
                                                    "publicread", "docketpublic", "docketfeed", "credit"]);
 
@@ -34,7 +68,13 @@ export const PUBLIC_READ_DOOR_OPS = Object.freeze(["verify", "publishedmanifest"
  *  `case` is forwarded (and, R25, `captures=omit` for the docket), and no header. No `case` is the required-argument
  *  refusal (400). A case the docket answers null for is the store's `NOT_PUBLISHED`, relayed at 404 exactly as `op=publishedcase` relays it for an absent case, so
  *  the two answers are the same bytes. R9: the store's own refusal through `storeRefusal`; a reply that is no answer is
- *  `storeSilent`'s. */
+ *  `storeSilent`'s.
+ *  @param {string} op `docketpublic` or `docketfeed`
+ *  @param {URL} url the caller's address; only `case` and `captures` are read
+ *  @param env the Worker's environment, a host value handed on to `publishedRoutes` (unstated: no product type)
+ *  @param stub the published store's Durable Object stub, a host value (unstated: no product type)
+ *  @param {DoorHelpers} helpers
+ *  @returns {Promise<Response>} */
 export async function publicReadDoorDocket(op, url, env, stub, { json, requiredArgument, storeSilent, storeRefusal, doAnswer }) {
   const c = (url.searchParams.get("case") || "").trim();
   if (!c)
@@ -49,18 +89,25 @@ export async function publicReadDoorDocket(op, url, env, stub, { json, requiredA
   if (!out.answered) return storeSilent(op, out.correlation);
   const r = out.result;
   /* An answer with nothing in it is a silence wearing an answer's envelope (as at `publishedcase`), never a claim. */
-  if (!r || typeof r !== "object" || typeof r.ok !== "boolean") return storeSilent(op);
-  if (!r.ok) return json({ ok: false, ...r }, 404);
+  if (!r || typeof r !== "object" || typeof ("ok" in r ? r.ok : undefined) !== "boolean") return storeSilent(op);
+  if (!("ok" in r && r.ok)) return json({ ok: false, ...r }, 404);
   if (op === "docketpublic") return json(r, 200);
-  if (typeof r.feed !== "string") return storeSilent(op);
-  return new Response(r.feed, { status: 200, headers: {
+  const feed = "feed" in r ? r.feed : undefined;
+  if (typeof feed !== "string") return storeSilent(op);
+  return new Response(feed, { status: 200, headers: {
     "content-type": DOCKET_FEED_MEDIA_TYPE, "access-control-allow-origin": "*" } });
 }
 
 /** R18: one registered read, relayed from the published store under R10's terms. A name that is not a read's spelling
  *  is the required-argument refusal (400); an unregistered name is the store's `PUBLIC_READ_NOT_REGISTERED`, relayed at
  *  404; a read's own refusal at 400; the read's answer at 200, as `{ok: true, read, module, result}`. R9: the store's
- *  own refusal is relayed through `storeRefusal`, and a reply that is no answer is `storeSilent`'s. */
+ *  own refusal is relayed through `storeRefusal`, and a reply that is no answer is `storeSilent`'s.
+ *  @param {unknown} name the read's name; anything but a read's spelling is refused
+ *  @param {URL} url the caller's address; of its query, every parameter but the reserved ones is forwarded
+ *  @param env the Worker's environment, a host value handed on to `publishedRoutes` (unstated: no product type)
+ *  @param stub the published store's Durable Object stub, a host value (unstated: no product type)
+ *  @param {DoorHelpers} helpers
+ *  @returns {Promise<Response>} */
 export async function publicReadDoorRead(name, url, env, stub, { json, requiredArgument, storeSilent, storeRefusal, doAnswer }) {
   if (typeof name !== "string" || !PUBLIC_READ_NAME.test(name))
     return json({ ok: false, ...requiredArgument("publicread", "name", "<a registered read's name: lowercase letters and digits>"),
@@ -73,11 +120,19 @@ export async function publicReadDoorRead(name, url, env, stub, { json, requiredA
   if (!out.answered) return storeSilent("publicread", out.correlation);
   const r = out.result;
   /* An answer with nothing in it is a silence wearing an answer's envelope (as at `publishedcase`), never a claim. */
-  if (!r || typeof r !== "object" || typeof r.ok !== "boolean") return storeSilent("publicread");
-  if (r.ok === false) return json(r, r.reason === PUBLIC_READ_NOT_REGISTERED ? 404 : 400);
+  if (!r || typeof r !== "object" || typeof ("ok" in r ? r.ok : undefined) !== "boolean") return storeSilent("publicread");
+  if ("ok" in r && r.ok === false) return json(r, ("reason" in r ? r.reason : undefined) === PUBLIC_READ_NOT_REGISTERED ? 404 : 400);
   return json(r, 200);
 }
 
+/** The door's public-read ops: one of `PUBLIC_READ_DOOR_OPS`, or a registered read the door names, answered; null for
+ *  any other op, so the door asks it and goes on.
+ *  @param {unknown} op
+ *  @param {URL} url
+ *  @param env the Worker's environment, a host value handed on to `publishedRoutes` (unstated: no product type)
+ *  @param stub the published store's Durable Object stub, a host value (unstated: no product type)
+ *  @param {DoorHelpers} helpers
+ *  @returns {Promise<Response | null>} */
 export async function publicReadDoorOp(op, url, env, stub, helpers) {
   const { json, requiredArgument, storeSilent, storeRefusal, doAnswer, publicReads } = helpers;
   /* REC-22: THE PUBLIC READ PATH. Anyone, no token, no session, and — the
@@ -119,7 +174,8 @@ export async function publicReadDoorOp(op, url, env, stub, helpers) {
     const out = await doAnswer(stub.fetch(new Request(`http://do/verify?sha256=${sha}`)));
     if (out.refused) return storeRefusal(out);
     if (!out.answered) return storeSilent("verify", out.correlation);
-    return json({ ok: true, ...out.result }, 200);
+    /* R2 (1): this module's own op answered by its own store side, read as the object it answers */
+    return json({ ok: true, .../** @type {object} */ (out.result) }, 200);
   }
   /* Section 8.2. Anyone, no token, no session, and nothing to withhold.
      Published material is content-addressed and its hashes are public, so
@@ -150,7 +206,8 @@ export async function publicReadDoorOp(op, url, env, stub, helpers) {
     const out = await doAnswer(stub.fetch(new Request("http://do/publishedlist")));
     if (out.refused) return storeRefusal(out);
     if (!out.answered) return storeSilent("publishedlist", out.correlation);
-    return json({ ok: true, ...out.result }, 200);
+    /* R2 (1): this module's own op answered by its own store side, read as the object it answers */
+    return json({ ok: true, .../** @type {object} */ (out.result) }, 200);
   }
   if (op === "publishedcase" || op === "publishedbytes") return publishedRoutes({ op, url, env, stub });
   /* R21: the docket and its feed, by case. */

@@ -12,6 +12,8 @@ import { world, V } from "./fixture.mjs";
 import { accountShaped, reviewCommentBodyLines, REVIEW_COMMENTS_INCLUDED_MAX, ACCOUNT_SENTENCES_MAX, ACCOUNT_CITES_MAX,
          COMPLETENESS_MAX } from "../../../src/case-account/index.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
+/** @import { AccountSentence, ProposeArgs, CommentsRead } from "../../../src/case-account/index.mjs" */
+/** @import { ReviewCommentsBody } from "../../../src/case-account/document.mjs" */
 
 const Q = "INQ-2026-0001-q", DOC = "INFO-2026-0001-a", RUN = "RUN-2026-0001", CASE = "CASE-2026-0001", AI = "class:ai";
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "../../../src/case-account");
@@ -40,8 +42,9 @@ function setup() {
 
 test("R17 (DEC-327): every key it names is held by the list, and the account's shape refuses in the key's words with the sentence's number and the bounds filled; control: a well-formed account and statement cites are no refusal", () => {
   for (const k of KEYS) assert.equal(hasWord(k), true, k);
-  const s = (o) => ({ text: "A.", cites: [], ...o });
-  const said = (account, sc, count = 1) => accountShaped(account, sc, count).detail;
+  const s = (/** @type {{readonly [field: string]: unknown}} */ o = {}) => ({ text: "A.", cites: [], ...o });
+  /** @param {unknown} account @param {unknown} [sc] @param {number} [count] */
+  const said = (account, sc, count = 1) => { const r = accountShaped(account, sc, count); return "detail" in r && r.detail; };
   assert.equal(said("x"), word("refusal.BAD_ACCOUNT.list"));
   assert.equal(said(Array.from({ length: ACCOUNT_SENTENCES_MAX + 1 }, () => s())), word("refusal.BAD_ACCOUNT.toomany", { max: String(ACCOUNT_SENTENCES_MAX) }));
   assert.equal(said([s(), null]), word("refusal.BAD_ACCOUNT.sentence", { n: "2" }));
@@ -60,15 +63,22 @@ test("R17 (DEC-327): every key it names is held by the list, and the account's s
 
 test("R17 (DEC-327): the drafts and the judgment refuse in the key's words — NO_SUCH_CASE, NO_SUCH_RUN, ACCEPT_MUST_REAUTHOR, ACCOUNT_CHECK_UNDETERMINED (a throw's diagnostic is not in them); control: a draft that exists and a judgment that answers are no refusal", () => {
   const { w } = setup();
-  const propose = (a) => w.cacc.accountPropose({ case: CASE, framing: "time_order", text: "First the award.", run: RUN, proposedBy: AI, viewer: AI, ...a });
-  assert.equal(propose({ case: "CASE-2026-9999" }).detail, word("refusal.NO_SUCH_CASE"));
-  assert.equal(w.cacc.accountDrafts({ case: "CASE-2026-9999", viewer: V("alice") }).detail, word("refusal.NO_SUCH_CASE"));
-  assert.equal(propose({ run: "RUN-2026-0404" }).detail, word("refusal.NO_SUCH_RUN"));
-  const d = propose({}).draft;
+  const propose = (/** @type {ProposeArgs} */ a) => w.cacc.accountPropose({ case: CASE, framing: "time_order", text: "First the award.", run: RUN, proposedBy: AI, viewer: AI, ...a });
+  const caseless = propose({ case: "CASE-2026-9999" });
+  assert.equal("detail" in caseless && caseless.detail, word("refusal.NO_SUCH_CASE"));
+  const listless = w.cacc.accountDrafts({ case: "CASE-2026-9999", viewer: V("alice") });
+  assert.equal("detail" in listless && listless.detail, word("refusal.NO_SUCH_CASE"));
+  const runless = propose({ run: "RUN-2026-0404" });
+  assert.equal("detail" in runless && runless.detail, word("refusal.NO_SUCH_RUN"));
+  const proposed = propose({});
+  if (proposed.ok !== true) assert.fail("the draft is proposed");
+  const d = proposed.draft;
   assert.equal(propose({}).ok, true, "control: the run exists");
-  assert.equal(w.cacc.accountDraftJudged(d.id, CASE, [{ text: "First the award.", cites: [] }]).detail,
+  /* sentences handed without `bias_statement`, as a caller may (read as none): cast, the values unchanged */
+  const unedited = w.cacc.accountDraftJudged(d.id, CASE, /** @type {AccountSentence[]} */ (/** @type {unknown} */ ([{ text: "First the award.", cites: [] }])));
+  assert.equal("detail" in unedited && unedited.detail,
                word("refusal.ACCEPT_MUST_REAUTHOR.account"));
-  assert.equal(w.cacc.accountDraftJudged(d.id, CASE, [{ text: "The award came first.", cites: [] }]).ok, true, "control: edited words are taken up");
+  assert.equal(w.cacc.accountDraftJudged(d.id, CASE, /** @type {AccountSentence[]} */ (/** @type {unknown} */ ([{ text: "The award came first.", cites: [] }]))).ok, true, "control: edited words are taken up");
   const args = { sentences: [{ text: "A.", cites: [], bias_statement: null }], statementCites: null, drafted: null, statement: null,
                  justification: null, excluded: [], changed: null, prepared: [], reached: null, lens: null, caseId: CASE, viewer: V("alice") };
   w.judgeAccount = () => { throw new Error("down"); };
@@ -79,24 +89,30 @@ test("R17 (DEC-327): the drafts and the judgment refuse in the key's words — N
 
 test("R17 (DEC-327): the reviewers' comments and a member's own text refuse in the key's words — BAD_REVIEW_COMMENTS with the bound, REVIEW_COMMENTS_UNREAD, REVIEW_COMMENT_NOT_FOUND, MACHINE_CANNOT_CHECK_ADVOCACY, ADVOCACY_NOT_OWN_PROJECT; control: the same acts well-formed answer ok", () => {
   const { w, P, MINE } = setup();
+  /** @type {() => CommentsRead} */
   let read = () => [{ comment_id: "RVC-1", reviewer: "bo", text: "Fine.", at: "2026-09-27T10:00:00Z" }];
   w.cacc.registerReviewComments(() => read());
+  /** @param {unknown} rc */
   const chosen = (rc) => w.cacc.reviewCommentsChosen(rc, CASE, 2, V("alice"), null);
-  assert.equal(chosen({ included: "x" }).detail, word("refusal.BAD_REVIEW_COMMENTS", { max: String(REVIEW_COMMENTS_INCLUDED_MAX) }));
-  assert.equal(chosen({ included: ["RVC-9"] }).detail, word("refusal.REVIEW_COMMENT_NOT_FOUND"));
+  /** @param {unknown} rc */
+  const chosenDetail = (rc) => { const r = chosen(rc); return "detail" in r && r.detail; };
+  assert.equal(chosenDetail({ included: "x" }), word("refusal.BAD_REVIEW_COMMENTS", { max: String(REVIEW_COMMENTS_INCLUDED_MAX) }));
+  assert.equal(chosenDetail({ included: ["RVC-9"] }), word("refusal.REVIEW_COMMENT_NOT_FOUND"));
   assert.equal(chosen({ included: ["RVC-1"] }).ok, true, "control: a found id is carried");
   read = () => null;
-  assert.equal(chosen({ included: ["RVC-1"] }).detail, word("refusal.REVIEW_COMMENTS_UNREAD"));
+  assert.equal(chosenDetail({ included: ["RVC-1"] }), word("refusal.REVIEW_COMMENTS_UNREAD"));
   const text = [{ text: "The council met.", cites: [] }];
-  assert.equal(w.cacc.advocacyCheck({ author: null, project: MINE, sentences: text, viewer: V("alice") }).detail,
+  const machine = w.cacc.advocacyCheck({ author: null, project: MINE, sentences: text, viewer: V("alice") });
+  assert.equal("detail" in machine && machine.detail,
                word("refusal.MACHINE_CANNOT_CHECK_ADVOCACY"));
-  assert.equal(w.cacc.advocacyCheck({ author: V("alice"), project: P, sentences: text, viewer: V("alice") }).detail,
+  const notOwn = w.cacc.advocacyCheck({ author: V("alice"), project: P, sentences: text, viewer: V("alice") });
+  assert.equal("detail" in notOwn && notOwn.detail,
                word("refusal.ADVOCACY_NOT_OWN_PROJECT"));
   assert.equal(w.cacc.advocacyCheck({ author: V("alice"), project: MINE, sentences: text, viewer: V("alice") }).ok, true, "control: her own project");
 });
 
 test("R17 (DEC-327; K1333) the signed reviewers' section is byte-identical to what every earlier edition was signed with: its SHA-256 for each case is recorded and never regenerated, the left-out count and the two placeholders read from their frozen rows; control: a changed byte changes the digest", () => {
-  const digest = (given) => createHash("sha256").update(reviewCommentBodyLines(given).join("\n")).digest("hex");
+  const digest = (/** @type {ReviewCommentsBody} */ given) => createHash("sha256").update(reviewCommentBodyLines(given).join("\n")).digest("hex");
   assert.equal(digest({ comments: [{ reviewer: "bo", text: "The dates\nhold.", at: "2026-09-27T10:00:00Z" }, { reviewer: null, text: "Fine.", at: null }], left_out: 1 }),
                "d93104f663ba5510b6f475ed87c67538d85dc35cb12d8f6961f73f649cc750b4", "one left out, both placeholders");
   assert.equal(digest({ comments: [{ reviewer: "the auditor", text: "I object to the scope.", at: "2026-09-27T11:00:00Z" }], left_out: 3 }),
@@ -110,8 +126,8 @@ test("R17 (DEC-327; K1333) the signed reviewers' section is byte-identical to wh
 });
 
 test("R17 (DEC-327) control: no refusal here answers a sentence of its own but the two start-up wiring errors (MALFORMED, REVIEW_COMMENTS_DECLARED) — every `detail:` in the source is read by `word` or `localize`, a scan; negative control: the scan sees a planted sentence", () => {
-  const spoken = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
-  const literals = (t) => [...spoken(t).matchAll(/\bdetail:\s*(["'`])/g)].length;
+  const spoken = (/** @type {string} */ t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+  const literals = (/** @type {string} */ t) => [...spoken(t).matchAll(/\bdetail:\s*(["'`])/g)].length;
   const index = readFileSync(join(SRC, "index.mjs"), "utf8");
   assert.equal(literals(index), 2, "the two inline wiring errors");
   assert.equal(literals(readFileSync(join(SRC, "checks.mjs"), "utf8")), 0);

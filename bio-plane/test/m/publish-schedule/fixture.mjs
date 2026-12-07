@@ -8,10 +8,20 @@ import { publishScheduleOf, publishScheduleOps } from "../../../src/publish-sche
 
 export { V, SIG, KEY, NOW, MACHINE, infoMd };
 
+/** @import { PublishSchedule, PublicationDoors } from "../../../src/publish-schedule/index.mjs" */
+/** @import { MoveAnswer, EditionsAnswer } from "../../../src/publish-schedule/schedule.mjs" */
+/** @typedef {"publishatmove" | "publishatcancel" | "publishschedule"} ScheduleOpName */
+/** The op runner this world gives: the control plane's query and the body as JSON.
+ *  @typedef {(name: ScheduleOpName, query?: {[key: string]: string | number | null | undefined}, body?: unknown) => MoveAnswer | EditionsAnswer} ScheduleOp */
+/** `publication`'s test world with this module's instance and its ops. @typedef {ReturnType<typeof planeWorld> & {ps: PublishSchedule, op: ScheduleOp}} ScheduleWorld */
+
+/** @param {object} [opts] publication's world's options @returns {ScheduleWorld} */
 export function world(opts = {}) {
-  const w = planeWorld(opts);
-  w.ps = publishScheduleOf(w.host, { storage: w.st, record: w.record, membership: w.membership, publication: w.p,
-                                     now: () => w.clock.now });
+  /* publication's world, which this module's test world extends with `ps` and `op` below (the same object). */
+  const w = /** @type {ScheduleWorld} */ (planeWorld(opts));
+  w.ps = publishScheduleOf(w.host, { storage: w.st, record: w.record, membership: w.membership,
+                                     publication: /** @type {PublicationDoors} */ (w.p), now: () => w.clock.now });
+  /** @type {ScheduleOp} */
   w.op = (name, query = {}, body = null) => {
     const url = new URL(`http://do/${name}`);
     for (const [k, v] of Object.entries(query)) if (v != null) url.searchParams.set(k, String(v));

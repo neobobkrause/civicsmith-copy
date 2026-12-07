@@ -38,34 +38,96 @@ import { PUBLISH_SCHEDULE_DECLARATIONS, migratePublishSchedule } from "./schema.
 import * as schedule from "./schedule.mjs";
 import { localize } from "../setup-words/index.mjs";
 
+/** @import { RecordCore, SqlHandle, Row, Refusal as RecordRefusal } from "../record-core/index.mjs" */
+/** @import { Membership } from "../membership/index.mjs" */
+/** @import { LocalFacts } from "../local-facts/index.mjs" */
+/** @import { ScheduleEntry, PublishEntry, PublisherAnswer, MoveArgs, CancelArgs, ScheduleArgs, ScheduledEditionsArgs, ScheduleAnswer, MoveAnswer, EditionsAnswer, DueAnswer, WaitingEdition, SignerOf, ScheduleRefusal } from "./schedule.mjs" */
+
 export { SCHEDULED_EDITIONS_MAX, SCHEDULE_STATES, SCHEDULED_CHECK_UNAVAILABLE, CASE_FILE_MAX, CASE_FILE_CODE_MAX } from "./schedule.mjs";
 export { PUBLISH_SCHEDULE_SCHEMA, PUBLISH_SCHEDULE_TABLES, PUBLISH_SCHEDULE_DECLARATIONS } from "./schema.mjs";
 export { PUBLISH_SCHEDULE_CHECKS } from "./checks.mjs";
 
+/** @param {unknown} v @returns {string} */
 const str = (v) => (typeof v === "string" && v.trim() ? v.trim() : "");
 
+/**
+ * R2: the one publisher of a waiting edition, as `ratification` registers it. It may answer at once or with a Promise.
+ * @typedef {{publishScheduled: (entry: PublishEntry, now: string) => PublisherAnswer | Promise<PublisherAnswer>}} ScheduledPublisherArg
+ */
+/** R2: the publisher as held, with the module that registered it. @typedef {{module: string, publishScheduled: (entry: PublishEntry, now: string) => PublisherAnswer | Promise<PublisherAnswer>}} ScheduledPublisher */
+/** R6: what a listener is told. @typedef {{publishAt: string | null}} PublishWakeNotice */
+/** R6: one registered listener. @typedef {{module: string, fn: (notice: PublishWakeNotice) => unknown}} PublishListener */
+/** R2: a refusal of a publisher's registration. @typedef {{ok: false, reason: "PROVIDER_MALFORMED" | "PROVIDER_DECLARED", detail: string, module?: string}} RegistrationRefusal */
+/** R6: membership's refusal of a listener, as `listenerRefusal` answers it. @typedef {NonNullable<ReturnType<typeof listenerRefusal>>} ListenerRefused */
+/**
+ * R8: what `publication` R77 takes: the source it reads a waiting edition through.
+ * @typedef {{module: string, isWaiting: (caseId: unknown, edition: unknown) => boolean, signedAtOf: (caseId: unknown, edition: unknown) => string | null, signerOf: (caseId: unknown, edition: unknown) => SignerOf | null}} WaitingEditionsSource
+ */
+/** R8: publication R77's answer to the registration, as this module keeps it. @typedef {{readonly ok?: boolean, readonly reason?: string}} WaitingSourceAnswer */
+/**
+ * What this module reads of `publication`: its R1 standing and its R77 registration (offered once T41-36 merges).
+ * @typedef {Object} PublicationDoors
+ * @property {(doc: Row, viewer: string | null) => boolean} hasCaseStanding a `case_documents` row (`case_id`, `edition`, `text`), read under its R40
+ * @property {(source: WaitingEditionsSource) => WaitingSourceAnswer} [registerWaitingEditions]
+ */
+/** The host's storage, as `publishScheduleOf` reads it. @typedef {{sql: SqlHandle}} ScheduleStorage */
+/**
+ * The instance's dependencies (each reached through its factory on the same host unless given).
+ * @typedef {Object} ScheduleDeps
+ * @property {ScheduleStorage} storage
+ * @property {RecordCore} record
+ * @property {Membership} membership
+ * @property {PublicationDoors} publication
+ * @property {(() => LocalFacts | null) | null} [localFacts]
+ * @property {(() => string) | null | undefined} [now] the clock, an ISO string
+ */
+/**
+ * What `publishScheduleOf` takes: each absent dependency is made on the host.
+ * @typedef {Object} ScheduleDepsArg
+ * @property {ScheduleStorage} [storage]
+ * @property {RecordCore} [record]
+ * @property {Membership} [membership]
+ * @property {PublicationDoors} [publication]
+ * @property {LocalFacts | null} [localFacts] the instance, or null for none
+ * @property {(() => string) | null} [now]
+ */
+/** The host `publishScheduleOf` keys its instance by. @typedef {{storage: ScheduleStorage}} ScheduleHost */
+
 export class PublishSchedule {
+  /** @type {ScheduledPublisher | null} */
   #publisher = null;        // R2 (K1790): {module, publishScheduled}, filled once by ratification
+  /** @type {PublishListener[]} */
   #publishListeners = [];   // R6 (K1816): [{module, fn}], one per module
+  /** @type {{ok: true} | RecordRefusal | null} */
   purgeDeclaration = null;  // R10: record-core's answer to this module's declaration, set at creation
+  /** @type {WaitingSourceAnswer | null} */
   waitingSource = null;     // R8: publication R77's answer to this module's registration, or null when R77 is not offered
 
+  /** @type {() => LocalFacts | null} */
   #localFacts = () => null;
 
-  constructor({ storage, record, membership, publication, localFacts = null, now = null } = {}) {
+  /** @param {ScheduleDeps} deps */
+  constructor({ storage, record, membership, publication, localFacts = null, now = null }) {
+    /** @type {SqlHandle} */
     this.sql = storage.sql;
+    /** @type {RecordCore} */
     this.record = record;
+    /** @type {Membership} */
     this.membership = membership;
+    /** @type {PublicationDoors} */
     this.publication = publication;
     if (typeof localFacts === "function") this.#localFacts = localFacts;
+    /** @type {() => string} the clock, an ISO string */
     this.now = typeof now === "function" ? now : () => new Date().toISOString();
   }
 
-  /** R1: `local-facts`' instance, which answers the governing zone (its R2), or null when none is made. */
+  /** R1: `local-facts`' instance, which answers the governing zone (its R2), or null when none is made.
+   *  @returns {LocalFacts | null} */
   localFacts() {
     try { return this.#localFacts(); } catch { return null; }
   }
 
+  /** @returns {void} */
   migrate() { migratePublishSchedule(this.sql); }
 
   /* ---------------------------------------------------------------- R2, R6: the registrations */
@@ -76,11 +138,14 @@ export class PublishSchedule {
    *  assembled (G54), stored at settle and stated as `case_file_at_settle`; an answer without it states `unknown`. Called as
    *  `registerScheduledPublisher(publisher)` or `registerScheduledPublisher(module, publisher)`; a second registration is
    *  refused `PROVIDER_DECLARED`, one without the door `PROVIDER_MALFORMED`. With none, a due edition is stopped
-   *  `SCHEDULED_CHECK_UNAVAILABLE` and never published unchecked. */
+   *  `SCHEDULED_CHECK_UNAVAILABLE` and never published unchecked.
+   *  @param {unknown} moduleOrPublisher the module's name, or the publisher (`ScheduledPublisherArg`)
+   *  @param {unknown} [maybePublisher] the publisher, after the module's name
+   *  @returns {{ok: true, module: string} | RegistrationRefusal} */
   registerScheduledPublisher(moduleOrPublisher, maybePublisher = undefined) {
     const pub = typeof moduleOrPublisher === "string" ? maybePublisher : moduleOrPublisher;
-    const module = typeof moduleOrPublisher === "string" ? str(moduleOrPublisher) : str(pub && pub.module) || "unnamed";
-    if (!pub || typeof pub !== "object" || typeof pub.publishScheduled !== "function")
+    const module = typeof moduleOrPublisher === "string" ? str(moduleOrPublisher) : str(pub && typeof pub === "object" && "module" in pub ? pub.module : undefined) || "unnamed";
+    if (!pub || typeof pub !== "object" || !isPublisher(pub))
       return { ok: false, reason: "PROVIDER_MALFORMED", detail: "the scheduled publisher gives the door publishScheduled" };
     if (this.#publisher)
       return { ok: false, reason: "PROVIDER_DECLARED", module: this.#publisher.module,
@@ -88,51 +153,68 @@ export class PublishSchedule {
     this.#publisher = { module, publishScheduled: pub.publishScheduled };
     return { ok: true, module };
   }
-  /** R2: the registered publisher, or null. */
+  /** R2: the registered publisher, or null. @returns {ScheduledPublisher | null} */
   scheduledPublisher() { return this.#publisher; }
 
   /** R6 (K1811, K1816; answers R27's model): one listener per module, refused through `membership.listenerRefusal`,
    *  told `{publishAt}` (R2's `publishWake()` as it then stands) once after an edition is set to wait (R1), its time
-   *  moved or cancelled (R3), or a due edition taken (R2), so `scheduler` re-arms its alarm. Writes nothing. */
+   *  moved or cancelled (R3), or a due edition taken (R2), so `scheduler` re-arms its alarm. Writes nothing.
+   *  @param {unknown} module @param {unknown} fn `(notice: PublishWakeNotice) => unknown`
+   *  @returns {{ok: true, module: string} | ListenerRefused | null} null never in practice: `listenerRefusal` refuses
+   *  every module that is not a text and every fn that is not a function */
   onPublishScheduled(module, fn) {
     const bad = listenerRefusal(this.#publishListeners, module, fn);
-    if (bad) return bad;
+    if (bad || typeof module !== "string" || !isListenerFn(fn)) return bad;
     this.#publishListeners.push({ module, fn });
     return { ok: true, module };
   }
-  /* R6: the listeners, for ./schedule.mjs. */
+  /** R6: the listeners, for ./schedule.mjs. @returns {PublishListener[]} */
   publishListeners() { return this.#publishListeners; }
 
   /* ---------------------------------------------------------------- R1–R5, R7, R8 (./schedule.mjs) */
 
+  /** R1. @param {ScheduleArgs} [a] @returns {ScheduleAnswer} */
   scheduleEdition(a) { return schedule.scheduleEdition(this, a); }
+  /** R2. @returns {string | null} */
   publishWake() { return schedule.publishWake(this); }
+  /** R2. @param {unknown} [now] @returns {Promise<DueAnswer>} */
   publishDue(now) { return schedule.publishDue(this, now); }
+  /** R3. @param {MoveArgs} [a] @returns {MoveAnswer} */
   publishAtMove(a) { return schedule.publishAtMove(this, a); }
+  /** R3. @param {CancelArgs} [a] @returns {MoveAnswer} */
   publishAtCancel(a) { return schedule.publishAtCancel(this, a); }
+  /** R4. @param {ScheduledEditionsArgs} [a] @returns {EditionsAnswer} */
   scheduledEditions(a) { return schedule.scheduledEditions(this, a); }
-  /** R1: the group's time zone as R1 reads it (local-facts first, then the profiles), or null. */
+  /** R1: the group's time zone as R1 reads it (local-facts first, then the profiles), or null. @returns {string | null} */
   groupZone() { return schedule.groupZone(this); }
-  /** R7 (N681): the case's waiting edition, or null, for `case-authoring` (its R58, R59). */
+  /** R7 (N681): the case's waiting edition, or null, for `case-authoring` (its R58, R59).
+   *  @param {unknown} caseId @returns {WaitingEdition | null} */
   waitingEditionOf(caseId) { return schedule.waitingEditionOf(this, caseId); }
-  /** R8: whether a case edition waits (`publication` R21's waiting clause). */
+  /** R8: whether a case edition waits (`publication` R21's waiting clause). @param {unknown} caseId @param {unknown} edition @returns {boolean} */
   isWaiting(caseId, edition) { return schedule.isWaiting(this, caseId, edition); }
-  /** R5, R8: a waiting case edition's signing instant, or null. */
+  /** R5, R8: a waiting case edition's signing instant, or null. @param {unknown} caseId @param {unknown} edition @returns {string | null} */
   signedAtOf(caseId, edition) { return schedule.signedAtOf(this, caseId, edition); }
-  /** R8 (K2529): a waiting case edition's `{signer, delivered_by}`, or null. */
+  /** R8 (K2529): a waiting case edition's `{signer, delivered_by}`, or null. @param {unknown} caseId @param {unknown} edition @returns {SignerOf | null} */
   signerOf(caseId, edition) { return schedule.signerOf(this, caseId, edition); }
 
-  /** R8: the source `publication` R77 takes, its two doors bound to this instance. */
+  /** R8: the source `publication` R77 takes, its two doors bound to this instance. @returns {WaitingEditionsSource} */
   waitingEditions() {
     return { module: "publish-schedule", isWaiting: (c, e) => this.isWaiting(c, e), signedAtOf: (c, e) => this.signedAtOf(c, e),
              signerOf: (c, e) => this.signerOf(c, e) };
   }
 }
 
+/** @param {object} pub @returns {pub is ScheduledPublisherArg} */
+const isPublisher = (pub) => "publishScheduled" in pub && typeof pub.publishScheduled === "function";
+/** @param {unknown} fn @returns {fn is (notice: PublishWakeNotice) => unknown} */
+const isListenerFn = (fn) => typeof fn === "function";
+
+/** @type {WeakMap<object, PublishSchedule>} */
 const instances = new WeakMap();
 
 /** The one instance for a host (K61). The first call creates it with `deps`, creates `scheduled_editions`, declares it
- *  (R10), and registers R8's source with `publication` once it offers `registerWaitingEditions` (its R77; K2483). */
+ *  (R10), and registers R8's source with `publication` once it offers `registerWaitingEditions` (its R77; K2483).
+ *  @param {ScheduleHost} host @param {ScheduleDepsArg | null} [deps] @returns {PublishSchedule} */
 export function publishScheduleOf(host, deps) {
   let ps = instances.get(host);
   if (!ps) {
@@ -140,9 +222,10 @@ export function publishScheduleOf(host, deps) {
     const storage = d.storage || host.storage;
     const record = d.record || recordOf(host);
     const membership = d.membership || membershipOf(host, { record });
+    /** @type {PublicationDoors} */
     const publication = d.publication || publicationOf(host, { record, membership });
     /* R1: the governing zone is local-facts' (its R2), made on first read as retrieval R69 makes it; a test passes its own. */
-    const localFacts = d.localFacts !== undefined ? () => d.localFacts
+    const localFacts = d.localFacts !== undefined ? () => d.localFacts ?? null
                                                   : () => localFactsOf(host, { storage, record, membership });
     ps = new PublishSchedule({ storage, record, membership, publication, localFacts, now: d.now });
     instances.set(host, ps);
@@ -160,9 +243,13 @@ export function publishScheduleOf(host, deps) {
 
 /** The module's ops (K3), as entries of the plane's op map (`plane/store.mjs`). R3, R4 (DEC-147): `by` and `viewer` the
  *  control plane's stamps, read from the query, so a caller's own copy in a body never wins; an absent viewer is no
- *  viewer at all, never the plane's whole read. */
+ *  viewer at all, never the plane's whole read.
+ *  @param {PublishSchedule} ps @param {URL} url @param {unknown} body the request's body, this module's own door (R2)
+ *  @returns {{publishatmove: () => MoveAnswer, publishatcancel: () => MoveAnswer, publishschedule: () => EditionsAnswer}} */
 export function publishScheduleOps(ps, url, body) {
+  /** @param {string} k */
   const q = (k) => url.searchParams.get(k);
+  /** @type {{case?: unknown, edition?: unknown, at?: unknown}} the op's own body, decoded here (R2) */
   const b = body && typeof body === "object" ? body : {};
   return {
     publishatmove: () => ps.publishAtMove({ case: b.case, edition: b.edition, at: b.at, by: q("by") }),
