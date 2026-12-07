@@ -8,6 +8,18 @@ import assert from "node:assert/strict";
 import { world, V, MACHINE } from "./fixture.mjs";
 import * as holds from "../../../src/action-holds/index.mjs";
 import * as grammar from "../../../src/action-grammar/index.mjs";
+/** @import { PressureMarked, HoldsRefusal } from "../../../src/action-holds/index.mjs" */
+/** @import { FrontMap, FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
+
+/** The reason an act answered, none for a mark written. @param {PressureMarked | HoldsRefusal} r @returns {string | undefined} */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
+/** A field of an action's `i`th correspondence entry, as its front matter holds it; none where there is no such entry.
+ *  @param {FrontMap | null} fm @param {number} i @param {string} k @returns {FrontValue | undefined} */
+const entryField = (fm, i, k) => {
+  const list = fm ? fm.correspondence : undefined;
+  const entry = Array.isArray(list) ? list[i] : undefined;
+  return entry && typeof entry === "object" && !Array.isArray(entry) ? entry[k] : undefined;
+};
 
 const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b";
 const M = V("alice");
@@ -19,12 +31,13 @@ test("R1 pressure: marked on a received entry by a member, with actionCorrespond
   w.action(B);
   const P = { kind: "legal", note: "a letter threatening a suit" };
   /* at actions' act: the mark stated with the entry lands in this module's table, read here alike */
+  /** @param {{pressure: {kind: string, note: string}}} x */
   const c = (x) => w.a.actionCorrespond({ target: A, direction: "received", at: "2026-09-03", artifactSha: s, viewer: M, author: M, ...x });
   w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-02", account: "asked", viewer: M, author: M });
   const at = c({ pressure: P });
   assert.deepEqual([at.ok, at.ord, at.pressure], [true, 1, P]);
   /* (K2849) a mark stated with the entry stays on the entry, flat, and is read here through actions.actionRead */
-  assert.deepEqual([w.fm(A).correspondence[1].pressure_kind, w.fm(A).correspondence[1].pressure_note], ["legal", P.note]);
+  assert.deepEqual([entryField(w.fm(A), 1, "pressure_kind"), entryField(w.fm(A), 1, "pressure_note")], ["legal", P.note]);
   assert.equal(w.rows(`SELECT COUNT(*) AS n FROM action_pressure WHERE bundle_id=?`, A)[0].n, 0, "not in this module's table");
   const stated = w.h.pressureFor({ action: A, viewer: M }).items[0];
   assert.deepEqual([stated.arrived, stated.kind, stated.note, stated.by, stated.at],
@@ -35,6 +48,7 @@ test("R1 pressure: marked on a received entry by a member, with actionCorrespond
   assert.deepEqual(w.h.holdsDue({ viewer: M }).items, [], "which takes it off the list");
   /* later, by actionPressure */
   w.a.actionCorrespond({ target: A, direction: "received", at: "2026-09-04", artifactSha: s, viewer: M, author: M });
+  /** @param {object} x */
   const X = (x) => w.h.actionPressure({ target: A, ord: 2, pressure: { kind: "retaliation", note: "funding cut" }, viewer: M, author: M, ...x });
   const mach = X({ author: MACHINE });
   assert.deepEqual([mach.reason, mach.check], ["MACHINE_CANNOT_MARK_PRESSURE", "C-117.14"], "the shape rows stay action-grammar's");
@@ -77,10 +91,10 @@ test("R1 pressure: marked on a received entry by a member, with actionCorrespond
   /* the op, with the stamps the control plane makes */
   const op = holds.actionHoldsOps(w.h, new URL(`https://x/?target=${B}&ord=0&pressure_kind=other&pressure_note=n&viewer=${M}&author=${M}`), null)
     .actionpressure();
-  assert.equal(op.reason, "PRESSURE_NO_ENTRY");
+  assert.equal(reasonOf(op), "PRESSURE_NO_ENTRY");
   const viaBody = holds.actionHoldsOps(w.h, new URL(`https://x/?viewer=${M}&author=${MACHINE}`),
     { target: A, ord: 2, pressure: P, author: M }).actionpressure();
-  assert.equal(viaBody.reason, "MACHINE_CANNOT_MARK_PRESSURE", "the author is the stamp, never the body's");
+  assert.equal(reasonOf(viaBody), "MACHINE_CANNOT_MARK_PRESSURE", "the author is the stamp, never the body's");
   /* purged with the action */
   w.record.purge({ bundleId: A });
   assert.equal(w.rows(`SELECT COUNT(*) AS n FROM action_pressure WHERE bundle_id=?`, A)[0].n, 0);

@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, MACHINE, received } from "./fixture.mjs";
 import * as holds from "../../../src/action-holds/index.mjs";
+/** @import { Coded, HoldArgs, HoldReleaseArgs } from "../../../src/action-holds/index.mjs" */
 
 const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b", C = "ACTN-2026-0003-c", I = "INFO-2026-0001-d";
 const ALICE = V("alice"), BOB = V("bob"), CAROL = V("carol");
@@ -26,17 +27,21 @@ function ground() {
   w.docIn("INFO-2026-0002-j", P2);
   for (const [id, ord, who] of [[A, 0, ALICE], [A, 1, ALICE], [B, 0, ALICE], [B, 1, ALICE], [C, 0, CAROL]])
     w.mark(id, ord, "legal", who);
+  /** @param {string} target @param {number} ord @param {string} who @param {HoldArgs} [extra] */
   const hold = (target, ord, who, extra = {}) =>
     w.h.actionHold({ target, ord, hold: "in_place", reason: "preserving", viewer: who, author: who, ...extra });
+  /** @param {string} target @param {number} ord @param {string} who @param {HoldReleaseArgs} [extra] */
   const release = (target, ord, who, extra = {}) =>
     w.h.actionHoldRelease({ target, ord, reason: "the matter closed", viewer: who, author: who, ...extra });
   return { w, P1, P2, P3, P4, hold, release };
 }
+/** @param {string[]} xs */
 const sorted = (xs) => [...xs].sort();
 /* Everything the holds could write. */
 const state = (w) => JSON.stringify(["action_holds", "action_hold_projects", "action_pressure", "hold_notices",
   "pressure_records", "manifest", "bundles"].map((t) => w.rows(`SELECT * FROM ${t} ORDER BY rowid`)));
 /* A catalogue-backed refusal carries this module's row (C-149), minted at the region the row's `where` names. */
+/** @param {Coded} r @param {keyof typeof holds.ACTION_HOLDS_CHECKS} code @param {string} check @param {string} region */
 function row(r, code, check, region) {
   const rows = holds.ACTION_HOLDS_CHECKS;
   assert.ok(rows[code], `${code}: action-holds holds its row`);
@@ -46,6 +51,7 @@ function row(r, code, check, region) {
 
 test("R2 actionHold: refusals in R2's order, each with its row (C-149.1-.4, .8) and a negative control; nothing written", () => {
   const { w, P1, P3, P4, hold } = ground();
+  /** @param {HoldArgs} [x] */
   const H = (x) => hold(A, 0, ALICE, x);
   /* each refusal, given everything after it wrong as well, so the order is the one R2 states */
   const worse = { target: "", hold: "kept", reason: "", projects: "nonsense" };
@@ -131,6 +137,7 @@ test("R2 in_place then released: both statements kept, the latest stands; pressu
   assert.deepEqual([holds.actionHoldsOps(w.h, url, null).actionholdrelease().ok, rows()], [true, 4]);
   const viaBody = holds.actionHoldsOps(w.h, new URL(`https://x/?viewer=${ALICE}&author=${MACHINE}`),
     { target: A, ord: 0, hold: "in_place", reason: "x" }).actionhold();
+  if (viaBody.ok) assert.fail(JSON.stringify(viaBody));
   assert.equal(viaBody.reason, "MACHINE_CANNOT_SET_HOLD", "the author is the stamp, never the body's");
   w.record.purge({ bundleId: A });
   assert.equal(rows(), 0);
@@ -171,6 +178,7 @@ test("R2 R13 a hold records the place's own project and those named; it covers e
 
 test("R5 actionHoldRelease: refusals in R5's order (C-149.5), a release with none stated, and restarted recorded whatever the author sees", () => {
   const { w, P1, P2, hold, release } = ground();
+  /** @param {HoldReleaseArgs} [x] */
   const R = (x) => release(A, 0, ALICE, x);
   assert.deepEqual([R({ author: MACHINE, target: "", reason: "" }), R({ author: "", target: "", reason: "" }),
     R({ target: "", reason: "" }), R({ reason: 'a"b', target: "ACTN-2026-0404-x" }), R({ target: "ACTN-2026-0404-x", ord: 9 }),
@@ -199,9 +207,14 @@ test("R5 actionHoldRelease: refusals in R5's order (C-149.5), a release with non
   assert.deepEqual(w.h.holdsReleased({ viewer: ALICE }).items.find((x) => x.action === B).restarted, [P1]);
   /* the op, with the control plane's stamps; the author is the stamp, never the body's */
   hold(A, 0, ALICE);
+  /** @param {string} q @param {unknown} body */
   const op = (q, body) => holds.actionHoldsOps(w.h, new URL(`https://x/?${q}`), body).actionholdrelease();
-  assert.equal(op(`viewer=${ALICE}&author=${MACHINE}`, { target: A, ord: 0, reason: "x", author: ALICE }).reason, "MACHINE_CANNOT_SET_HOLD");
-  assert.deepEqual(op(`target=${A}&ord=0&reason=done&viewer=${ALICE}&author=${ALICE}`, null).restarted, [P1]);
+  const byMachine = op(`viewer=${ALICE}&author=${MACHINE}`, { target: A, ord: 0, reason: "x", author: ALICE });
+  if (byMachine.ok) assert.fail(JSON.stringify(byMachine));
+  assert.equal(byMachine.reason, "MACHINE_CANNOT_SET_HOLD");
+  const released = op(`target=${A}&ord=0&reason=done&viewer=${ALICE}&author=${ALICE}`, null);
+  if (!("restarted" in released)) assert.fail(JSON.stringify(released));
+  assert.deepEqual(released.restarted, [P1]);
 });
 
 test("R6 holdReleasePreview: refusals in R6's order; restarts what no other hold covers, the viewer's share with out_of_view; equals what the release records; writes nothing", () => {
@@ -234,6 +247,7 @@ test("R6 holdReleasePreview: refusals in R6's order; restarts what no other hold
   /* the op: A0 held again records its own project alone (P2 left with its release) */
   hold(A, 0, ALICE);
   const op = holds.actionHoldsOps(w.h, new URL(`https://x/?target=${A}&ord=0&viewer=${ALICE}`), null).actionholdpreview();
+  if (!("restarts" in op)) assert.fail(JSON.stringify(op));
   assert.deepEqual([op.hold, op.restarts], ["in_place", [P1]]);
 });
 
@@ -274,9 +288,12 @@ test("R7 projectHolds: 1 to 50 distinct project ids (C-149.4); held with since a
   assert.deepEqual([Q([P2]).ok, Q([P2]).reason], [false, "HOLDS_UNREADABLE"]);
   w.st.db.exec(`ALTER TABLE away RENAME TO action_hold_projects`);
   /* the op, as a list in the body or ids in the query */
+  /** @param {string} q @param {unknown} body */
   const op = (q, body) => holds.actionHoldsOps(w.h, new URL(`https://x/?${q}`), body).projectholds();
-  assert.deepEqual(op(`viewer=${ALICE}`, { projects: [P1] }).projects[0].held, true);
-  assert.deepEqual(op(`projects=${P1},${P2}&viewer=${ALICE}`, null).projects.map((p) => p.held), [true, false]);
+  const inBody = op(`viewer=${ALICE}`, { projects: [P1] }), inQuery = op(`projects=${P1},${P2}&viewer=${ALICE}`, null);
+  if (!inBody.ok || !inQuery.ok) assert.fail(JSON.stringify([inBody, inQuery]));
+  assert.deepEqual(inBody.projects[0]?.held, true);
+  assert.deepEqual(inQuery.projects.map((p) => p.held), [true, false]);
 });
 
 test("R8 holdsReleased: each release that ended a hold in place, with its placers and the restarted the viewer may name; never an invisible action; pages with cursor", () => {

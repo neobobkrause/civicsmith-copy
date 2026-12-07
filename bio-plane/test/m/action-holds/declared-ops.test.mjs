@@ -6,10 +6,21 @@ import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, actionHoldsOps } from "../../../src/action-holds/index.mjs";
 import { world, V, received } from "./fixture.mjs";
-const sameCode = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
+/** @import { OpFields } from "../../declared-ops.mjs" */
+/** @import { ActionHoldsOps } from "../../../src/action-holds/index.mjs" */
+/** What an answer says, as `sameCode` compares it: whether it is ok, and its code, else its reason; none of a value that
+ *  is no object. @param {unknown} v @returns {[unknown, unknown]} */
+const said = (v) => {
+  if (v === null || typeof v !== "object") return [undefined, undefined];
+  const code = "code" in v ? v.code : undefined;
+  return ["ok" in v ? v.ok : undefined, code ?? ("reason" in v ? v.reason : undefined)];
+};
+/** @param {unknown} x @param {unknown} y */
+const sameCode = (x, y) => x && y && said(x)[0] === said(y)[0] && said(x)[1] === said(y)[1];
 const ALICE = V("alice");
 const A = "ACTN-2026-0001-a";
 /* alice's project holding an action with two received entries; with `held`, a hold already in place on the action */
+/** @param {boolean} [held] */
 const mkWorld = (held = false) => {
   const w = world();
   w.P = w.project("alice");
@@ -21,24 +32,48 @@ const mkWorld = (held = false) => {
   return w;
 };
 /* the named fields that point at a place are filled with the place the world holds */
+/** @param {OpFields} fields */
 const placed = (fields, env) => Object.fromEntries(Object.entries(fields).map(([k, v]) => [k,
   k === "target" ? A : k === "project" ? env.P : k === "place" ? { target: A } : v]));
 
 /* a refusal names a field by its code (the table) or, as the default does, by the field as a whole word of its code or detail */
+/** @param {unknown} v @returns {string} */
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
-const named = (codes, strict = false) => (answer, field) => {
-  if (!answer || typeof answer !== "object") return false;
+/** @param {{readonly [field: string]: string[]}} codes @param {boolean} [strict]
+ *  @returns {(answer: unknown, field: string) => boolean} */
+const named = (codes, strict = false) => (given, field) => {
+  if (!given || typeof given !== "object") return false;
+  const answer = { field: "field" in given ? given.field : undefined, argument: "argument" in given ? given.argument : undefined,
+    code: "code" in given ? given.code : undefined, reason: "reason" in given ? given.reason : undefined,
+    error: "error" in given ? given.error : undefined, detail: "detail" in given ? given.detail : undefined };
   if (answer.field === field || answer.argument === field || (typeof answer.field === "string" && answer.field.startsWith(field + "."))) return true;
   if ((codes[field] || []).some((c) => answer.code === c || answer.reason === c || answer.error === c)) return true;
   return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([answer.code, answer.detail].map(words).join(" "));
 };
+/** The op named, run on the ops as the door builds them. @param {ActionHoldsOps} ops @param {string} op */
+const run = (ops, op) => {
+  switch (op) {
+    case "actionhold": return ops.actionhold();
+    case "actionholdrelease": return ops.actionholdrelease();
+    case "actionholdpreview": return ops.actionholdpreview();
+    case "holdnoticesent": return ops.holdnoticesent();
+    case "actionpressure": return ops.actionpressure();
+    case "pressurerecord": return ops.pressurerecord();
+    case "holdsplaced": return ops.holdsplaced();
+    default: return assert.fail(`no op ${op} in this module's ops`);
+  }
+};
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
-const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (given) => {
+/** @param {string} op @param {{readonly [stamp: string]: string}} [stamps] */
+const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => /** @param {OpFields} given */ async (given) => {
   const env = setup ? await setup() : await (mkWorld());
   const fields = adapt ? adapt(given, env) : given;
-  const q = new URLSearchParams({ op, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });
+  const q = new URLSearchParams();
+  q.set("op", op);
+  for (const [k, v] of Object.entries(stamps)) q.set(k, v);
+  for (const [k, v] of Object.entries(fields)) q.set(k, typeof v === "string" ? v : String(JSON.stringify(v)));
   const url = new URL("http://x/?" + q);
-  return invoke ? await invoke(url, fields, env, op) : await (actionHoldsOps(env.h, url, fields)[op]());
+  return invoke ? await invoke(url, fields, env, op) : await (run(actionHoldsOps(env.h, url, fields), op));
 };
 
 test("R20 action-holds declares actionhold: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
