@@ -110,11 +110,18 @@ import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlo
  * @property {Standards | null} [standards]
  * @property {Duties | null} [duties]
  * @property {LegEarning | null} [legEarning]
- * @property {Calculations | null} [calculations]
+ * @property {InquiryCalculations | null} [calculations]
  * @property {Capture | null} [capture]
  * @property {BiasService | null} [bias]
  * @property {(() => unknown) | null} [view]
  * @property {() => unknown} [now]
+ */
+/** R11 (calculations R31): what the leg check asks calculations' status read. @typedef {{ calcId: string, viewer: unknown }} CalcStatusAsk */
+/**
+ * R11: the calculations an instance asks (calculations' module, or any object): its synchronous status read
+ * `calcStatusOf`, where it has one, whose answer is taken only as `{held, visible, accepted}`, each a boolean; an object
+ * offering no such read, or another answer, reads as not determined.
+ * @typedef {Calculations | { calcStatusOf?: (ask: CalcStatusAsk) => unknown, readonly [member: string]: unknown }} InquiryCalculations
  */
 /**
  * What the class is built from: `InquiryDeps` with the five modules every instance holds, and its host.
@@ -131,7 +138,7 @@ import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlo
  * @property {Standards | null} [standards]
  * @property {Duties | null} [duties]
  * @property {LegEarning | null} [legEarning]
- * @property {Calculations | null} [calculations]
+ * @property {InquiryCalculations | null} [calculations]
  * @property {Capture | null} [capture]
  * @property {BiasService | null} [bias]
  * @property {InquiryHost | null} [host]
@@ -565,6 +572,9 @@ const among = (list, v) => list.includes(v);
 const mapEntries = (list) => /** @type {FrontMap[]} the document's own map entries */ (list.filter((l) => l && typeof l === "object"));
 /** @type {Array<"held" | "visible" | "accepted">} */
 const CALC_STATUS_KEYS = ["held", "visible", "accepted"];
+/** R11: a status read's answer (an object) that is `{held, visible, accepted}`, each a boolean (calculations R31).
+ *  @param {{ [key: string]: unknown }} s @returns {s is { held: boolean, visible: boolean, accepted: boolean }} */
+const isCalcStatus = (s) => !CALC_STATUS_KEYS.some((k) => typeof s[k] !== "boolean");
 /** A caught value's `message`, read only for the words it carries (R2). @param {unknown} e @returns {unknown} */
 const messageOf = (e) => (isObj(e) ? e.message : undefined);
 /** One raise's record (R42): the dependents raised, each `R`. @template [R=unknown] @typedef {{ raised: R[], failed: unknown[], answer: { [key: string]: unknown } | null }} Raise */
@@ -619,7 +629,7 @@ const messageOf = (e) => (isObj(e) ? e.message : undefined);
  * @property {Standards | null} standards
  * @property {Duties | null} duties
  * @property {LegEarning | null} legEarning
- * @property {Calculations | null} calculations
+ * @property {InquiryCalculations | null} calculations
  * @property {Capture | null} capture
  * @property {InquiryHost | null} host
  */
@@ -686,7 +696,7 @@ export class Inquiry {
   /** @returns {Standards | null} */
   get standards() { return this.#deps.standards ||= (this.#deps.host ? standardsOf(this.#deps.host) : null); }
   /* R11 (T34-29): whether a `CALC-` is held, visible and accepted (calculations R31), reached on first use. */
-  /** @returns {Calculations | null} */
+  /** @returns {InquiryCalculations | null} */
   get calculations() { return this.#deps.calculations ||= (this.#deps.host ? calculationsOf(this.#deps.host) : null); }
   /* R58 (T34-29): the set-asides and restores recorded with a question (capture R84), reached on first use. */
   /** @returns {Capture | null} */
@@ -1142,7 +1152,7 @@ export class Inquiry {
       const calc = this.calculations;
       if (!calc || typeof calc.calcStatusOf !== "function") return null;
       const s = calc.calcStatusOf({ calcId, viewer });
-      if (!s || typeof s !== "object" || CALC_STATUS_KEYS.some((k) => typeof s[k] !== "boolean")) return null;
+      if (!isObj(s) || !isCalcStatus(s)) return null;
       return { held: s.held, visible: s.visible, accepted: s.accepted };
     } catch { return null; }
   }
