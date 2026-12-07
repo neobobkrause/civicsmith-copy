@@ -57,7 +57,7 @@ export { CASEFILE_SENTENCES } from "./casefile-words.mjs";
 import { delivererOf } from "../deliverer.mjs";
 import { PUBLIC_READ_NAME, PUBLIC_READ_PARAM, PUBLIC_READ_OWN_OPS, PUBLIC_READ_RESERVED_PARAMS,
          DOCKET_FEED_MEDIA_TYPE } from "./reads.mjs";
-/** @import { RecordCore, SqlHandle, JsonValue } from "../record-core/index.mjs" */
+/** @import { RecordCore, SqlHandle, SqlValue, Row, JsonValue } from "../record-core/index.mjs" */
 /** @import { FrontMap } from "../record-grammar/frontmatter.mjs" */
 /** @import { Publication } from "../publication/index.mjs" */
 /** @import { Docket } from "../docket/index.mjs" */
@@ -85,11 +85,44 @@ import { PUBLIC_READ_NAME, PUBLIC_READ_PARAM, PUBLIC_READ_OWN_OPS, PUBLIC_READ_R
  * @property {Membership | (() => Membership | null) | null} [members] default: `membershipOf(host)`, reached at the read
  */
 /** R3, R19: a signed document's front matter and body. @typedef {{fm: FrontMap, body: string}} SignedParts */
+/** R38: the published finding edition a case's pin names, and its bytes' hash. @typedef {{edition: number, bundle_sha: unknown}} FrozenFinding */
+/**
+ * R38: what one published case edition froze for a question: the case and its dates (R29) and withdrawal (R20); the
+ * finding the pin names and whether the pin matches its bytes; that case's pair by axis and where it was read from;
+ * its signers, by handle (R41); or, withheld by an order, none of the pair or signers (R28).
+ * @typedef {Object} FrozenCase
+ * @property {SqlValue | undefined} case_id
+ * @property {number} edition
+ * @property {unknown} project
+ * @property {SqlValue | null} signed_at
+ * @property {SqlValue | null} published_at
+ * @property {unknown} withdrawn
+ * @property {FrozenFinding} finding
+ * @property {SqlValue | null} version_sha
+ * @property {boolean | null} pinned
+ * @property {{capture: Fields | null, connection: Fields | null, testimony?: Fields | undefined} | null} strength
+ * @property {unknown} strength_from
+ * @property {string} [strength_detail]
+ * @property {unknown} signed_by
+ * @property {unknown} delivered_by
+ * @property {unknown} finding_signed_by
+ * @property {string} [signer_detail]
+ * @property {unknown} withheld
+ */
+/**
+ * R32: a `container` record the commit registered: its own hash and text (where read), and the archive it names as
+ * holding its member, by SHA-256.
+ * @typedef {{sha?: SqlValue | undefined, text?: string | null, archive: string}} ContainerRecord
+ */
+/** REC-170: one ratified case edition's own frozen pair for a finding, as its document states it (`publication`'s
+ *  `caseDocMemberFrozen`). @typedef {{case_id: SqlValue | undefined, edition: number, strength: unknown}} FrozenPairOfCase */
 /** A refusal this module answers: its reason and the sentence that says why. @typedef {{ok: false, reason: string, detail: string}} PlainRefusal */
 
 /* CPDF-10: a column `publication` WROTE as JSON, read back; null rather than a throw on a malformed value. */
-/** @param {string | null | undefined} s @returns {unknown} */
-const safeJson = (s) => { try { return s == null ? null : JSON.parse(s); } catch { return null; } };
+/** @param {unknown} s @returns {unknown} */
+const safeJson = (s) => { try { return s == null ? null : JSON.parse(String(s)); } catch { return null; } };
+/* `JSON.parse` reads its argument as `String` does (a column's value, as SQLite hands it over), so `String` here
+   changes no answer and no error. */
 /** @param {unknown} v @returns {string} */
 const str = (v) => (typeof v === "string" && v.trim() ? v.trim() : "");
 
@@ -260,12 +293,10 @@ const withheldRow = (row, orders) => (orders && orders.length
 /* R28: a case edition row with its stamps, if any (`court_orders`); an edition withheld whole states no scope, bias
    acknowledgement (nor the other content keys named) and says why. Unchanged when the edition has no stamp. */
 /**
- * @template {{readonly case_id?: unknown, readonly edition?: unknown}} R
- * @template O
- * @param {R} row
- * @param {{readonly editions: {get(key: string): {readonly orders: O, readonly whole: unknown} | undefined}}} index what the orders in force withhold (`#withheldIndex`)
+ * @param {Fields} row a case edition's row
+ * @param {{readonly editions: {get(key: string): {readonly orders: unknown, readonly whole: unknown} | undefined}}} index what the orders in force withhold (`#withheldIndex`)
  * @param {string[]} content the row's other content keys an edition withheld whole states as null
- * @returns {R | (R & {court_orders: O}) | (R & {court_orders: O, withheld: {whole: true, detail: string}})}
+ * @returns {Fields}
  */
 function withheldCase(row, index, content) {
   const w = index.editions.get(`${row.case_id}\u0000${Number(row.edition)}`);
@@ -712,10 +743,13 @@ export class PublicRead {
      team's own screens name her (`interface-shell` R111), never her id. A value that is no member's id (an undetermined
      deliverer, a review grant's id) stays as it is; a roster that cannot be read names her by the plain word, so no id
      is left on the page. */
+  /** @template V @param {V} value @param {Map<string, string>} cache each value already named, by itself @returns {V | string} */
   #handleOf(value, cache) {
     if (typeof value !== "string" || !value) return value;
-    if (cache.has(value)) return cache.get(value);
+    const known = cache.get(value);
+    if (known !== undefined) return known;
     const id = value.startsWith("member:") ? value.slice("member:".length) : value;
+    /** @type {string} */
     let named = value;
     try {
       const m = this.#members();
@@ -729,45 +763,57 @@ export class PublicRead {
   }
 
   /* R41 (3): a stamp (an object) with the members it names under `keys` named by handle, every other field as it is. */
+  /** @template S @param {S} s @param {string[]} keys @param {Map<string, string>} cache @returns {S | Fields} */
   #stampedByHandle(s, keys, cache) {
-    return s && typeof s === "object" && !Array.isArray(s)
-      ? { ...s, ...Object.fromEntries(keys.filter((k) => Object.hasOwn(s, k)).map((k) => [k, this.#handleOf(s[k], cache)])) } : s;
+    return isFields(s) && typeof s === "object" && !Array.isArray(s)
+      ? { ...s, ...Object.fromEntries(keys.filter((k) => Object.hasOwn(s, k)).map((k) => entryOf(k, this.#handleOf(s[k], cache)))) } : s;
   }
 
   /* R41 (3): a completeness block with its writer, publisher and the members who read the statement named by handle. */
+  /** @template C @param {C} c @param {Map<string, string>} cache @returns {C | Fields} */
   #completenessByHandle(c, cache) {
-    if (!c || typeof c !== "object" || Array.isArray(c)) return c;
+    if (!isFields(c) || typeof c !== "object" || Array.isArray(c)) return c;
     return { ...this.#stampedByHandle(c, ["author", "statement_by"], cache),
-      ...(Array.isArray(c.acknowledgements)
-        ? { acknowledgements: c.acknowledgements.map((x) => (x && x.kind === "recipient" ? x : this.#stampedByHandle(x, ["by"], cache))) } : {}) };
+      ...(isList(c.acknowledgements)
+        ? { acknowledgements: c.acknowledgements.map((x) => (isFields(x) && x.kind === "recipient" ? x : this.#stampedByHandle(x, ["by"], cache))) } : {}) };
   }
 
   /* R41 (3): `publishedCase`'s answer with each member it names, by handle: the case's writer and publisher and those who
      read the statement (`completeness`), each finding's attestor and who delivered it, the case document's signer and
      its deliverer, and who acknowledged each disclosed contradiction. The signed bytes (`document.text`), the manifest and
      the blocks read from them are answered as signed. The same people are named as before and no others. */
+  /**
+   * @template {{readonly completeness?: unknown, readonly findings: readonly {readonly attestor?: unknown, readonly delivered_by?: unknown}[],
+   *   readonly document?: unknown, readonly tensions?: unknown}} A
+   * @param {A} a `publishedCase`'s answer
+   */
   #byHandle(a) {
-    const cache = new Map();
+    /** @type {Map<string, string>} */
+    const cache = new Map([]);
+    /** @param {unknown} s @param {string[]} keys */
     const stamp = (s, keys) => this.#stampedByHandle(s, keys, cache);
+    const doc = a.document;
     return { ...a,
       completeness: this.#completenessByHandle(a.completeness, cache),
       findings: a.findings.map((f) => ({ ...f, attestor: stamp(f.attestor, ["member"]), delivered_by: stamp(f.delivered_by, ["member"]) })),
-      document: a.document && typeof a.document === "object" && !a.document.withheld
-        ? { ...a.document, attestor: stamp(a.document.attestor, ["member"]), delivered_by: stamp(a.document.delivered_by, ["member"]) }
-        : a.document,
-      tensions: Array.isArray(a.tensions) ? a.tensions.map((t) => stamp(t, ["acknowledged_by"])) : a.tensions };
+      document: isFields(doc) && typeof doc === "object" && !doc.withheld
+        ? { ...doc, attestor: stamp(doc.attestor, ["member"]), delivered_by: stamp(doc.delivered_by, ["member"]) }
+        : doc,
+      tensions: isList(a.tensions) ? a.tensions.map((t) => stamp(t, ["acknowledged_by"])) : a.tensions };
   }
 
   /* R20 (DEC-116 item 7): the stamp of the docket withdrawal naming one edition of a case, or null when none names it
      (and for anything that is not a case). Read from `docket.withdrawalOf` (its R12), never composed: its `seq`, `date`
      and `reason` as the docket answers them, and `entry`, the link to the withdrawal entry: its `seq`, the docket's id
      for it (`<case>#<seq>`), its digest and the fixed address the docket is served at (R21). */
+  /** @param {unknown} theCase @param {unknown} edition */
   #withdrawnStamp(theCase, edition) {
     if (!theCase || edition == null) return null;
     const w = this.docket.withdrawalOf({ case: theCase, edition: Number(edition) });
     if (!w) return null;
+    /* `String` as `encodeURIComponent` reads its argument: a case id read from `published_cases` */
     return { seq: w.seq, date: w.date, reason: w.reason,
-             entry: { seq: w.seq, id: w.entry ?? null, digest: w.digest ?? null, docket: docketAddress(theCase) } };
+             entry: { seq: w.seq, id: w.entry ?? null, digest: w.digest ?? null, docket: docketAddress(String(theCase)) } };
   }
 
   /** 8.2: published-record reconstruction, requiring NOTHING.
@@ -810,8 +856,8 @@ export class PublicRead {
          FROM published_bundles p ORDER BY p.bundle_id, p.edition`)
         .map((r) => {
           const row = { ...r,
-            strength: r.strength ? JSON.parse(r.strength) : null,
-            required: r.required ? JSON.parse(r.required) : null };
+            strength: r.strength ? JSON.parse(String(r.strength)) : null,
+            required: r.required ? JSON.parse(String(r.required)) : null };
           /* ===== REC-170 / BIO_Publication_v0_1.md §3 rule 12 (b)–(d), with IC-74: WHERE THE
              RATIFIED CASE DOCUMENTS PINNING THESE BYTES STATE DIFFERENT FROZEN PAIRS, THE ROW
              SERVES EVERY CASE'S PAIR, EACH NAMED BY ITS CASE, AND NO SCALAR. ======================
@@ -889,7 +935,8 @@ export class PublicRead {
          in this record's own UI. */
       production: localize("public-read.index.a_case_is_a_production", "DEC-72: a case is a PRODUCTION OF A PROJECT, and the standard of evidence it was held to is that project's, told to the publishing act at the time it was made. Where `project_id` is null NO PROJECT IS RECORDED as this case's publisher — the case was published before this model, and an absent owner is not a claim that it had none, it is this record saying it does not know. Where a member's `role` is null NOBODY DESIGNATED that member load-bearing or supporting, so nothing here says whether the case rests on it: a designation is authored by the publisher and is never derived, so the record will not supply one it was not given. Where `version_sha` is null the member was rostered without a version being pinned, and the finding it names may have moved since. None of the three is a gap in this answer; each is a state of the record. Where a case edition's `bar` is null NO STANDARD OF EVIDENCE IS RECORDED for it, and that is NOT a bar of zero: the edition predates the case carrying its own bar, or none was ever declared, and a case that cleared no declared standard says so. AND THE JOIN BETWEEN `caseMembers` AND `published` IS `version_sha` TO `bundle_sha`, NEVER EDITION TO EDITION: `caseMembers.edition` is the CASE's edition and `published.edition` is the FINDING's own, and since the artifact flip a member of a case's edition 2 may be at its own edition 1. A join on the two numbers does not fail — it silently drops the members the pin exists to name."),
       /* R23 (T38): the original of a material carried as its copy is not listed, as it is not served (`verifySha`). */
-      shas: ((rows, originals) => rows.filter((r) => !originals.has(r.sha256)))(
+      /* (every original is a string, so a hash that is none is never one) */
+      shas: ((rows, originals) => rows.filter((r) => !(typeof r.sha256 === "string" && originals.has(r.sha256))))(
         this.#rows(`SELECT sha256, bundle_id, path, kind, bytes, published FROM published_shas ORDER BY published`),
         this.#copiedOriginals([{ kind: "archive" }])),
       /* REC-170: the one null on a finding row that is not "nothing was signed". */
@@ -911,16 +958,20 @@ export class PublicRead {
          JOIN published_cases c ON c.case_id=m.case_id AND c.edition=m.edition
         WHERE m.version_sha IS NOT NULL
         ORDER BY m.bundle_id, m.version_sha, m.case_id, m.edition`);
-    const groups = new Map();
+    /** @type {Map<string, Row[]>} */
+    const groups = new Map([]);
     for (const p of pins) {
       const k = `${p.bundle_id}\u0000${p.version_sha}`;
-      if (!groups.has(k)) groups.set(k, []);
-      groups.get(k).push(p);
+      const group = groups.get(k);
+      if (group) group.push(p);
+      else groups.set(k, [p]);
     }
     const docs = new Map();
-    const out = new Map();
+    /** @type {Map<string, FrozenPairOfCase[]>} */
+    const out = new Map([]);
     for (const [k, ps] of groups) {
       if (ps.length < 2) continue;
+      /** @type {FrozenPairOfCase[]} */
       const stated = [];
       for (const p of ps) {
         const dk = `${p.case_id}\u0000${Number(p.edition)}`;
@@ -937,9 +988,12 @@ export class PublicRead {
 
   /* 7a: answers ONLY from the published projection. Working material is not
      consulted, so there is nothing to leak: a hash that was never ratified
-     is indistinguishable from a hash that never existed. */
-  verifySha(sha) {
-    sha = lowerSha(sha);
+     is indistinguishable from a hash that never existed.
+     R5: `sha256` is the hash asked, lower-cased when it is 64 hexadecimal digits, else as given; `matches` are its rows
+     of `published_shas` (`bundle_id`, `path`, `kind`, `published`), in `published` order. */
+  /** @template S @param {S} given the hash asked @returns {{published: boolean, sha256: S | string, matches: Row[]}} */
+  verifySha(given) {
+    const sha = lowerSha(given);
     const matches = this.#rows(
       `SELECT bundle_id, path, kind, published FROM published_shas WHERE sha256=? ORDER BY published`, sha);
     /* R23 (T38): the original of a material carried as its copy answers as a hash never published, whatever registered it (R3's NO_PUBLISHED_PART
@@ -956,6 +1010,7 @@ export class PublicRead {
      case), and, when `matches` (the published projection's rows for what is asked, or every row) include an archive, each
      archive the projection shows holding one of them, outward. A signed document never changes, so each edition's
      document is read once per instance. */
+  /** @param {readonly {readonly kind?: unknown}[]} [matches] @returns {Set<string>} */
   #copiedOriginals(matches = []) {
     for (const e of this.#rows(`SELECT case_id, edition FROM published_cases`)) {
       const k = `${e.case_id}\u0000${Number(e.edition)}`;
@@ -963,18 +1018,20 @@ export class PublicRead {
       const state = this.publication.caseEditionState(e.case_id, Number(e.edition));
       const doc = state ? signedParts(state.document) : null;
       if (!doc) continue;
-      const rows = (materialsOf(doc.fm) || {}).materials;
+      const read = materialsOf(doc.fm);
+      const rows = read ? read.materials : undefined;
       this.#originalsByEdition.set(k, (Array.isArray(rows) ? rows : []).filter((r) => r && r.obscured != null)
         .flatMap((r) => [r.sha, r.text_sha]).map((s) => String(s ?? "").toLowerCase()).filter((s) => HEX64.test(s)));
     }
     const originals = new Set([...this.#originalsByEdition.values()].flat());
     if (!originals.size || !matches.some((m) => m && m.kind === "archive")) return originals;
-    const records = new Map();
+    /** @type {Map<string, ContainerRecord>} */
+    const records = new Map([]);
     for (const r of this.#rows(`SELECT DISTINCT sha256 FROM published_shas WHERE kind='container'`)) {
       const c = safeJson(heldText(this.publication.publishedMaterialText(r.sha256)));
-      const member = c && typeof c.member_sha256 === "string" ? c.member_sha256.toLowerCase() : null;
-      const archive = c && typeof c.archive_sha256 === "string" ? c.archive_sha256.toLowerCase() : null;
-      if (member && HEX64.test(archive ?? "") && !records.has(member)) records.set(member, { archive });
+      const member = isFields(c) && typeof c.member_sha256 === "string" ? c.member_sha256.toLowerCase() : null;
+      const archive = isFields(c) && typeof c.archive_sha256 === "string" ? c.archive_sha256.toLowerCase() : null;
+      if (member && archive !== null && HEX64.test(archive) && !records.has(member)) records.set(member, { archive });
     }
     for (const a of this.#archivesHolding(originals, { records })) originals.add(a);
     return originals;
@@ -986,7 +1043,9 @@ export class PublicRead {
      divergence from DATA-MODEL 2.4.4 — so a public index is not N+1 reads of
      the bytes to learn what each case is called. */
   publishedList() {
-    const index = this.#withheldIndex(), handles = new Map(); // R41 (3): members named by handle
+    const index = this.#withheldIndex();
+    /** @type {Map<string, string>} */
+    const handles = new Map([]); // R41 (3): members named by handle
     return { bundles: this.#rows(
       `SELECT bundle_id, edition, title, bundle_sha, ratified_at, attestor_member, delivered_by, gate_version
        FROM published_bundles ORDER BY bundle_id, edition`)
@@ -1027,13 +1086,16 @@ export class PublicRead {
      attestor, time and gate version, and with the frozen assertion and the
      frozen PAIR the group signed. This is what makes "edition 1 still answers"
      checkable rather than merely stated. */
+  /** @template B @param {B} bundleId the finding's id */
   publishedEditions(bundleId) {
     if (!bundleId) return { ok: false, reason: "NO_ID", detail: "publishededitions requires ?id=" };
     const rows = this.#rows(
       `SELECT bundle_id, edition, title, bundle_sha, ratified_at, attestor_key, attestor_member,
               delivered_by, gate_version, sig_armored, strength, required
        FROM published_bundles WHERE bundle_id=? ORDER BY edition`, bundleId);
-    const index = this.#withheldIndex(), handles = new Map(); // R41 (3): members named by handle
+    const index = this.#withheldIndex();
+    /** @type {Map<string, string>} */
+    const handles = new Map([]); // R41 (3): members named by handle
     /* REC-44: `completeness` is no longer here and that is the correction — it
        is a CASE assertion, so it is fetched from the case each edition belongs
        to rather than repeated on every member finding of it. */
@@ -1078,18 +1140,20 @@ export class PublicRead {
                               : {}),
                scope: c && !caseWhole ? (c.scope ?? null) : null,
                bias_acknowledgement: c && !caseWhole ? (c.bias_acknowledgement ?? null) : null,
-               completeness: c && c.completeness && !caseWhole ? this.#completenessByHandle(JSON.parse(c.completeness), handles) : null,
+               completeness: c && c.completeness && !caseWhole ? this.#completenessByHandle(JSON.parse(String(c.completeness)), handles) : null,
                ...(caseWhole ? { case_withheld: { orders: index.editions.get(`${cm.case_id}\u0000${Number(cm.edition)}`).orders,
                                                   detail: WITHHELD_SENTENCE } } : {}),
-               strength: r.strength ? JSON.parse(r.strength) : null,
-               required: r.required ? JSON.parse(r.required) : null }, index.bySha.get(r.bundle_sha));
+               strength: r.strength ? JSON.parse(String(r.strength)) : null,
+               required: r.required ? JSON.parse(String(r.required)) : null }, index.bySha.get(r.bundle_sha));
     }) };
   }
 
   /** R42 (fix round 4, C48/N6; RC-R10): the one builder of a published case's public address, `/app/published/<case>/<edition>`
    *  written as the shell's route opens it (the subject one encoded part, as the screens' own links write it). `null` for a case
    *  or an edition that holds no row in the published projection (an edition prepared or signed and not published is none), and
-   *  for a case or edition not named. Reads the projection only (R10). */
+   *  for a case or edition not named. Reads the projection only (R10).
+   *  @param {{readonly case?: unknown, readonly edition?: unknown}} [asked] the case and its edition
+   *  @returns {string | null} */
   publishedAddress({ case: caseId = null, edition = null } = {}) {
     const id = typeof caseId === "string" ? caseId.trim() : "";
     const n = typeof edition === "number" || (typeof edition === "string" && /^\d+$/.test(edition.trim())) ? Number(edition) : NaN;
@@ -1112,7 +1176,8 @@ export class PublicRead {
    *  A finding in no case answers `cases: []`; no id is `NO_ID`; an id nothing published answers is `publishedCase`'s
    *  `NOT_PUBLISHED` for an absent case, byte for byte (R14). One set-based read of the pins and one `caseEditionState` per
    *  case edition; no finding's bytes are fetched. Reads the published projection only (R10, R16), writes nothing and
-   *  never throws on what it reads. */
+   *  never throws on what it reads.
+   *  @param {{readonly id?: unknown}} [asked] `id`, the question's record id */
   publishedFrozen({ id = null } = {}) {
     const want = str(id);
     if (!want) return { ok: false, reason: "NO_ID", detail: "publishedfrozen requires ?id=" };
@@ -1122,7 +1187,10 @@ export class PublicRead {
       `SELECT m.case_id, m.edition, m.version_sha FROM published_case_members m
          JOIN published_cases c ON c.case_id=m.case_id AND c.edition=m.edition
         WHERE m.bundle_id=? ORDER BY m.case_id, m.edition`, want);
-    const cases = [], handles = new Map();
+    /** @type {FrozenCase[]} */
+    const cases = [];
+    /** @type {Map<string, string>} */
+    const handles = new Map([]);
     for (const pin of pins) {
       const ced = Number(pin.edition);
       const state = this.publication.caseEditionState(pin.case_id, ced);
@@ -1136,13 +1204,26 @@ export class PublicRead {
       const row = held ? null : Number.isInteger(stated && stated.edition)
         ? this.#one(`SELECT edition, bundle_sha, attestor_key, attestor_member, strength FROM published_bundles
                       WHERE bundle_id=? AND edition=?`, want, stated.edition) : null;
-      if (!held && !row) continue;
-      const finding = held
-        ? { edition: Number(held.edition), bundle_sha: held.bundle_sha }
-        : { edition: Number(row.edition), bundle_sha: row.bundle_sha };
-      const pair = held ? held.strength : stated.strength;
-      const from = held ? held.frozen_from : "case_document";
-      const attestor = held ? held.attestor : { member: row.attestor_member, key_b64: row.attestor_key };
+      /* the finding the pin names: the member held, else the edition the document states, published; else none */
+      /** @type {FrozenFinding} */
+      let finding;
+      /** @type {unknown} */
+      let pair;
+      /** @type {unknown} */
+      let from;
+      /** @type {unknown} */
+      let attestor;
+      if (held) {
+        finding = { edition: Number(held.edition), bundle_sha: held.bundle_sha };
+        pair = held.strength;
+        from = held.frozen_from;
+        attestor = held.attestor;
+      } else if (row) {
+        finding = { edition: Number(row.edition), bundle_sha: row.bundle_sha };
+        pair = stated.strength;
+        from = "case_document";
+        attestor = { member: row.attestor_member, key_b64: row.attestor_key };
+      } else continue;
       const version = pin.version_sha ?? null;
       const dates = this.#one(`SELECT signed_at, published_at FROM published_cases WHERE case_id=? AND edition=?`,
                               pin.case_id, ced);
@@ -1151,13 +1232,15 @@ export class PublicRead {
       const withheld = (mine && mine.whole) || docBy
         ? { whole: !!(mine && mine.whole), document: true, orders: mine && mine.whole ? mine.orders : docBy,
             detail: WITHHELD_SENTENCE } : null;
-      const rows = Array.isArray(pair) ? pair.filter((a) => a && typeof a.axis === "string") : [];
+      /* each axis row of the pair, in order */
+      const rows = isList(pair) ? pair.flatMap((a) => (isFields(a) && typeof a.axis === "string" ? [a] : [])) : [];
       const strength = withheld || !rows.length ? null
         : { capture: rows.find((a) => a.axis === "capture") ?? null, connection: rows.find((a) => a.axis === "connection") ?? null,
             ...(rows.some((a) => a.axis === "testimony") ? { testimony: rows.find((a) => a.axis === "testimony") } : {}) };
       /* R41 (3), as `publishedCase` names a member: by her handle, never her id (the page that draws the question names its
          signers from here). */
-      const signer = (a) => (a && (a.member != null || a.key_b64 != null)
+      /** @param {unknown} a */
+      const signer = (a) => (isFields(a) && (a.member != null || a.key_b64 != null)
         ? this.#stampedByHandle({ member: a.member ?? null, key_b64: a.key_b64 ?? null }, ["member"], handles) : null);
       const signedBy = withheld || !state.document ? null : signer(state.document.attestor);
       const findingBy = signer(attestor);
