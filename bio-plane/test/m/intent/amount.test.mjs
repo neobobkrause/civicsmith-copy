@@ -49,7 +49,7 @@ const all = (r) => { const c = computed(r); return [...c.instances.meeting, ...c
 /** @param {ProgressAnswer} r @param {string} id @returns {Listed} */
 const row = (r, id) => { const x = all(r).find((x) => x.entity_id === id); assert.ok(x, id); return x; };
 /** The amount answered beside an instance. @param {ProgressAnswer} r @param {string} id @returns {AmountAnswer} */
-const amountOf = (r, id) => { const a = amountOf(r, id); assert.ok(a, id); return a; };
+const amountOf = (r, id) => { const a = row(r, id).amount; assert.ok(a, id); return a; };
 /** Why an instance is undetermined. @param {ProgressAnswer} r @param {string} id @returns {string} */
 const whyOf = (r, id) => { const x = row(r, id); assert.ok("why" in x && typeof x.why === "string", id); return x.why; };
 
