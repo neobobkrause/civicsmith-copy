@@ -176,8 +176,6 @@ export const bucketOver = (m) => ({
  *  @typedef {[string | symbol, ...unknown[]]} DoorCall */
 /** A member a proxy reads off its target or off the real module, unread. @typedef {{[member: string | symbol]: unknown}} Members */
 /** A function a proxy hands on, called with what the caller handed it. @typedef {(...a: unknown[]) => unknown} Callable */
-/** A conclusion the test sets for a project on a question (`w.bv.conc`), as basis-versions' record entry states it.
- *  @typedef {ConcludedRecordEntry} HeldConclusion */
 /** `openSeals`' arguments. @typedef {{case: string, edition: number}} SealArgs */
 /** A money fact the test sets by its id (`w.moneyFacts`), its sides by name. @typedef {{readonly [side: string]: MoneySide | null | undefined}} MoneyFact */
 /** One of the store half's op arms (`ratificationOps`, R32). @typedef {"gatefacts" | "ratifygate" | "casegate" | "caseratify"
@@ -203,12 +201,13 @@ const levelsOf = (v) => {
  *  @typedef {{steer?: {readonly [method: string]: unknown}, worker?: RatificationWorker | null,
  *    carriage?: {readonly [dep: string]: unknown} | null, schedule?: ScheduleServices | null,
  *    retrieval?: RetrievalServices | null}} WorldOptions */
-/** A register's capture, by hash, as `w.holds` sets it (provenance R5's `registerHolds`). @typedef {Holds} HeldCapture */
 /** A member of an object, read by a name the proxy was asked: what it holds, unread.
  *  @param {object} o @param {string | symbol} k @returns {unknown} */
 const memberOf = (o, k) => /** @type {Members} every object's members, read by name */ (o)[k];
 /** A member that is a function, as a proxy hands it on. @param {unknown} v @returns {v is Callable} */
 const callable = (v) => typeof v === "function";
+/** A member of the real module, a method bound to it. @param {object} o @param {string | symbol} k @returns {unknown} */
+const boundOf = (o, k) => { const v = memberOf(o, k); return callable(v) ? v.bind(o) : v; };
 
 /** @param {WorldOptions} [options] */
 export function world({ steer = {}, worker = null, carriage = null, schedule = null, retrieval = null } = {}) {
@@ -239,7 +238,7 @@ export function world({ steer = {}, worker = null, carriage = null, schedule = n
 
   /* basis-versions (R1's four reads, R7's reach), as the test sets them */
   /** @type {{conc: Map<string, ConcludedRecordEntry>, rec: Map<string, ConclusionRecord>, np: Map<string, NoProjectConclusion>,
-   *    drawing: Map<string, ProjectsDrawing>, reach: {self: string[], via: {finding: string, observation: string}[]}}} */
+   *    drawing: Map<unknown, ProjectsDrawing>, reach: {self: string[], via: {finding: string, observation: string}[]}}} */
   const bv = { conc: new Map(), rec: new Map(), np: new Map(), drawing: new Map(), reach: { self: [], via: [] } };
   /** @param {unknown} p @param {unknown} q @returns {string} */
   const key = (p, q) => `${p}\u0000${q}`;
@@ -248,7 +247,7 @@ export function world({ steer = {}, worker = null, carriage = null, schedule = n
     conclusionOf: (p, q) => bv.conc.get(key(p, q)) ?? null,
     conclusionRecordOf: (p, q) => bv.rec.get(key(p, q)) ?? { history: [], stance: null },
     noProjectConclusionOf: (q) => bv.np.get(q) ?? null,
-    projectsDrawingOn: (q) => bv.drawing.get(String(q)) ?? Object.assign([], { bound: 32, truncated: false }),
+    projectsDrawingOn: (q) => bv.drawing.get(q) ?? Object.assign([], { bound: 32, truncated: false }),
     testimonyReach: () => bv.reach,
   };
   /* provenance's register rows and inquiry's earned registry, for R7 */
@@ -327,9 +326,7 @@ export function world({ steer = {}, worker = null, carriage = null, schedule = n
   /* Each member a steered one, else the real module's (a method bound to it), every function call recorded in `calls`. */
   const publication = /** @type {PublicationServices} the proxy answers every member of the real publication, a steered one first */ (new Proxy(steered, {
     get(t, k) {
-      const real = memberOf(realPub, k);
-      const fn = Object.prototype.hasOwnProperty.call(t, k) ? t[k]
-        : callable(real) ? real.bind(realPub) : real;
+      const fn = Object.prototype.hasOwnProperty.call(t, k) ? t[k] : boundOf(realPub, k);
       return callable(fn) ? (/** @type {unknown[]} */ ...a) => { calls.push([k, ...a]); return fn(...a); } : fn;
     },
   }));
@@ -342,9 +339,7 @@ export function world({ steer = {}, worker = null, carriage = null, schedule = n
   const steeredTensions = { attributionStatedFor: () => false, observationsNamingAuthor: () => [] };
   const caseTensions = /** @type {TensionServices} the proxy answers every member of the real case-tensions, a steered one first */ (new Proxy(steeredTensions, {
     get(t, k) {
-      const real = memberOf(realTensions, k);
-      const fn = Object.prototype.hasOwnProperty.call(t, k) ? t[k]
-        : callable(real) ? real.bind(realTensions) : real;
+      const fn = Object.prototype.hasOwnProperty.call(t, k) ? t[k] : boundOf(realTensions, k);
       return callable(fn) ? (/** @type {unknown[]} */ ...a) => { calls.push([k, ...a]); return fn(...a); } : fn;
     },
   }));

@@ -6,6 +6,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, caseMd, V } from "./fixture.mjs";
 import { caseConclusionRowLines, fmSafe } from "../../../src/ratification/index.mjs";
+/** @import { CaseConclusion, RecordedConclusion, NotConcluded, ConclusionRowSource, CaseRelationRead } from "../../../src/ratification/index.mjs" */
+
+/** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
+const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
+/** An answer the test requires to be concluded, or the test fails here. @param {CaseConclusion} c @returns {RecordedConclusion} */
+const recorded = (c) => { if (c.state !== "concluded") return assert.fail(`not concluded: ${JSON.stringify(c)}`); return c; };
+/** An answer the test requires to be not concluded, or the test fails here. @param {CaseConclusion} c @returns {NotConcluded} */
+const notConcluded = (c) => { if (c.state !== "not_concluded") return assert.fail(`concluded: ${JSON.stringify(c)}`); return c; };
+/** A conclusion as these tests hand `editionsRecordingConclusion` and write as a case document's row: a row source, with
+ *  the state `caseConclusionFor` answered. @typedef {ConclusionRowSource & {state: string}} Concluded */
+/** What these tests use of the world. @typedef {{caseDoc: (caseId: string, edition: number, text: string) => unknown}} W */
 
 const P = "PROJ-2026-0001-team", Q = "INQ-2026-0001-q", OTHER = "PROJ-2026-0002-other";
 const OWN = { version: "first", claim: "the council approved it", falsifier: "the minutes say otherwise",
@@ -20,7 +31,7 @@ function setup() {
 test("R1: the project's own conclusion answers concluded, relationship project, with its reading, claim, falsifier and author", () => {
   const w = setup();
   w.bv.conc.set(w.key(P, Q), OWN);
-  const c = w.r.caseConclusionFor(P, Q, V("alice"), "open");
+  const c = recorded(w.r.caseConclusionFor(P, Q, V("alice"), "open"));
   assert.deepEqual([c.state, c.relationship, c.project, c.inquiry, c.version], ["concluded", "project", P, Q, "first"]);
   assert.deepEqual(c.claim, { state: "adopted", text: OWN.claim, version: "first", detail: null });
   assert.deepEqual([c.falsifier, c.falsifier_override, c.by, c.at], [OWN.falsifier, null, OWN.by, OWN.at]);
@@ -32,7 +43,7 @@ test("R1: with no project entry the question's own conclusion answers concluded,
   w.bv.np.set(Q, { claim: { state: "adopted", text: "it was approved", version: "v1" }, falsifier: "f",
                    relationship_detail: "concluded in its own bytes" });
   for (const pid of [P, "", null]) {
-    const c = w.r.caseConclusionFor(pid, Q, V("alice"), "concluded");
+    const c = recorded(w.r.caseConclusionFor(pid, Q, V("alice"), "concluded"));
     assert.deepEqual([c.state, c.relationship, c.project, c.version, c.detail],
       ["concluded", "no_project", null, "v1", "concluded in its own bytes"], String(pid));
     assert.deepEqual(c.claim, { state: "adopted", text: "it was approved", version: "v1", detail: null });
@@ -44,7 +55,8 @@ test("R1: with no project entry the question's own conclusion answers concluded,
 
 test("R1: not_concluded names why — one arm per why, and a project conclusion wins over the question's own", () => {
   const w = setup();
-  const why = (pid, state = "open") => w.r.caseConclusionFor(pid, Q, V("alice"), state).why;
+  /** the answer's why (none on a concluded answer) @param {string | null} pid @param {string} [state] */
+  const why = (pid, state = "open") => { const c = w.r.caseConclusionFor(pid, Q, V("alice"), state); return "why" in c ? c.why : undefined; };
   assert.equal(why(P), "project_has_never_concluded");
   assert.equal(why(""), "no_project_named");
   assert.equal(why(null), "no_project_named");
@@ -54,8 +66,8 @@ test("R1: not_concluded names why — one arm per why, and a project conclusion 
   assert.equal(why(P), "project_stance_undetermined");
   w.bv.conc.set(w.key(P, Q), OWN);
   for (const s of ["deferred", "dismissed", "divided", "draft", null, undefined])
-    assert.equal(w.r.caseConclusionFor(P, Q, V("alice"), s).why, "question_not_case_bearing", String(s));
-  const nc = w.r.caseConclusionFor(P, Q, V("alice"), "deferred");
+    assert.equal(((c) => ("why" in c ? c.why : undefined))(w.r.caseConclusionFor(P, Q, V("alice"), s)), "question_not_case_bearing", String(s));
+  const nc = notConcluded(w.r.caseConclusionFor(P, Q, V("alice"), "deferred"));
   assert.deepEqual([nc.state, nc.inquiry_state, nc.concluded_elsewhere], ["not_concluded", "deferred", []]);
   assert.deepEqual(nc.claim, { state: "undetermined", text: null, version: null, detail: null });
   w.bv.np.set(Q, { claim: { state: "adopted", text: "t", version: "v" }, relationship_detail: "d" });
@@ -66,32 +78,35 @@ test("R1: another project's conclusion is reported beside, never as this project
   const w = setup();
   w.bv.conc.set(w.key(OTHER, Q), { version: "theirs", at: "2026-09-26T00:00:00Z" });
   w.bv.rec.set(w.key(P, Q), { history: [], stance: null });
-  const c = w.r.caseConclusionFor(P, Q, V("alice"), "open");
+  const c = notConcluded(w.r.caseConclusionFor(P, Q, V("alice"), "open"));
   assert.equal(c.state, "not_concluded");
   assert.deepEqual(c.concluded_elsewhere, [{ project: OTHER, version: "theirs", at: "2026-09-26T00:00:00Z" }]);
   assert.deepEqual([c.concluded_elsewhere_bounds.projects_bound, c.concluded_elsewhere_bounds.projects_truncated], [32, false]);
   assert.match(c.concluded_elsewhere_bounds.detail, /ABSENCE over a truncated/);
   w.bv.drawing.set(Q, Object.assign([{ id: P }], { bound: 32, truncated: true }));
-  assert.equal(w.r.caseConclusionFor(P, Q, V("alice"), "open").concluded_elsewhere_bounds.projects_truncated, true);
+  assert.equal(notConcluded(w.r.caseConclusionFor(P, Q, V("alice"), "open")).concluded_elsewhere_bounds.projects_truncated, true);
 });
 
 /* ---- editionsRecordingConclusion ---- */
 
 const M = "INQ-2026-0002-member";
 const PIN = "a".repeat(64);
+/** @type {Concluded} */
 const concluded = { state: "concluded", relationship: "project", project: P, version: "first",
                     claim: { state: "adopted", text: "the council approved it" }, falsifier: "f",
                     falsifier_override: null, by: "member:alice", at: "2026-09-27T10:00:00Z" };
+/** @param {W} w @param {string} caseId @param {number} edition @param {[string, ConclusionRowSource | null][]} conclusions */
 const doc = (w, caseId, edition, conclusions) => w.caseDoc(caseId, edition, caseMd({
   caseId, edition, project: P, members: [{ id: M, pin: PIN }], conclusions, rowLines: caseConclusionRowLines }));
 
 test("R1: an edition recording the same project conclusion is `same`; any field of the entry moved is not", () => {
   const w = setup();
   doc(w, "CASE-2026-0001", 1, [[M, concluded]]);
+  /** @type {CaseRelationRead} */
   const rel = { pinned: [{ case_id: "CASE-2026-0001", edition: 1 }] };
   const r = w.r.editionsRecordingConclusion(M, rel, concluded);
   assert.deepEqual(r.same.map((e) => [e.case_id, e.edition, e.state]), [["CASE-2026-0001", 1, "ratified"]]);
-  assert.deepEqual(r.pinned[0].recorded, { relationship: "project", project: P, version: "first", claim_state: "adopted",
+  assert.deepEqual(present(r.pinned[0]).recorded, { relationship: "project", project: P, version: "first", claim_state: "adopted",
     claim: "the council approved it", concluded_by: "member:alice", concluded_at: "2026-09-27T10:00:00Z" });
   for (const moved of [{ version: "second" }, { claim: { state: "adopted", text: "another claim" } }, { falsifier: "g" },
                        { by: "member:bo" }, { at: "2026-09-28T00:00:00Z" }, { project: OTHER },
@@ -101,15 +116,17 @@ test("R1: an edition recording the same project conclusion is `same`; any field 
 
 test("R1: for the no-project relationship the pin is the comparison — an edition recording no_project or nothing is `same`", () => {
   const w = setup();
+  /** @type {Concluded} */
   const np = { state: "concluded", relationship: "no_project", project: null, version: "v1",
                claim: { state: "adopted", text: "t" }, falsifier: "f" };
   doc(w, "CASE-2026-0001", 1, [[M, { ...np, version: "an older reading" }]]);
   doc(w, "CASE-2026-0002", 1, []);
   doc(w, "CASE-2026-0003", 1, [[M, concluded]]);
+  /** @type {CaseRelationRead} */
   const rel = { pinned: [1, 2, 3].map((i) => ({ case_id: `CASE-2026-000${i}`, edition: 1 })) };
   const r = w.r.editionsRecordingConclusion(M, rel, np);
   assert.deepEqual(r.same.map((e) => e.case_id), ["CASE-2026-0001", "CASE-2026-0002"]);
-  assert.equal(r.pinned[1].recorded, null, "an edition that recorded nothing is summarised as null");
+  assert.equal(present(r.pinned[1]).recorded, null, "an edition that recorded nothing is summarised as null");
   assert.equal(w.r.editionsRecordingConclusion(M, rel, concluded).same.map((e) => e.case_id).join(), "CASE-2026-0003");
 });
 

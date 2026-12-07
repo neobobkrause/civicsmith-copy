@@ -25,7 +25,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** R41: each part as it is recorded, read only by canonical JSON. @typedef {{sources?: unknown, ties?: unknown,
  *  holds?: unknown, approvals?: unknown, signer_key?: unknown}} CheckedParts */
 /** A reader's answer that is a list: the bare list, or the list under its name in an answer that is not a refusal.
- *  @template T @typedef {readonly T[] | {readonly ok?: boolean, readonly [name: string]: readonly T[] | boolean | undefined}
+ *  @template T @typedef {readonly T[] | {readonly ok?: boolean, readonly [name: string]: readonly T[] | boolean | string | null | undefined}
  *    | null | undefined} ListAnswer */
 /** R41: a `sources:` row as `sourcesLapsed` answers it, or as the document states it. @typedef {{readonly capture?: unknown,
  *  readonly stated?: unknown, readonly basis?: unknown}} SourceKey */

@@ -26,7 +26,6 @@ const mf = new Miniflare({
 after(() => mf.dispose());
 /** @import { RequestInit } from "miniflare" */
 /** @import { StoreNamespace, G54Stub, Counts } from "./g54-entry.mjs" */
-/** @import { CaseContainer } from "../../../src/ratification/finding.mjs" */
 /** @import { SweepOutcome } from "../../../src/ratification/casefile.mjs" */
 
 /** What the object's `/g54/seed` route answers: the edition it laid, its one finding and that finding's pin.
@@ -34,8 +33,11 @@ after(() => mf.dispose());
 /** What the object's `/g54/state` route answers: the edition's state, the bucket's objects and the ledger's row.
  *  @typedef {{complete: boolean, manifest_sha: string | null, awaiting: string[] | null, objects: number,
  *    ledger: {state: string | null, attempts: number | null, why: string | null}}} EditionState */
+/** The block's statement as the `/g54w/run` route writes it, the members the tests read: the case file's manifest hash, files,
+ *  parts and part addresses, or its failure (`ok` false), and nothing it threw. @typedef {{ok?: boolean, manifest_sha?: string | null,
+ *  files?: number, parts?: number, part_addresses?: {bytes?: number}[]}} Statement */
 /** What the Worker's `/g54w/run` route answers: the block's statement, what the caller recorded and the bucket's counts.
- *  @typedef {{out: CaseContainer, recorded: string[], counts: Counts}} Run */
+ *  @typedef {{out: Statement, recorded: string[], counts: Counts}} Run */
 /** What the Worker's `/g54w/flag` route answers: what the completing act had done when its caller left.
  *  @typedef {{committed?: boolean, after?: boolean}} Flag */
 
@@ -91,33 +93,41 @@ test("G54 L: with nothing faulty the block builds the case file, records its man
 
 /* each fault: the block states it and never throws, and the edition stays complete (the sweep owes it); what the ledger says of
    it is the providers' (SEAM) */
-const FAULTS = [
-  ["put_throws", "a bucket put that throws after the commit", null],
-  ["manifest_put_throws", "a put that throws only for the manifest's own bytes", "recorded"],
-  ["record_silent", "a store that does not answer recordcasemanifest", null],
-];
-for (const [fault, what, manifest] of FAULTS) {
-  test(`G54 L (${fault}): ${what} is stated by the block, never a throw; the edition stays complete without a built case file`, { timeout: 120_000 }, async () => {
-    const s = await seeded();
-    await completed(s);
-    const r = await workerRun(`run?case=${s.caseId}&fault=${fault}`);
-    assert.equal(r.out.ok, false, `stated: ${JSON.stringify(r.out).slice(0, 200)}`);
-    assert.equal("threw" in r.out, false);
-    const st = await doState(`state?case=${s.caseId}&edition=1`);
-    console.log(`# G54 L (${fault}): the block answered ${JSON.stringify(r.out).slice(0, 140)}; manifest_sha ${st.manifest_sha ? "recorded" : "null"}; recorded by the caller ${JSON.stringify(r.recorded)}`);
-    assert.equal(st.complete, true);
-    assert.equal(st.manifest_sha !== null, manifest === "recorded");
-  });
-  test(`G54 L SEAM (${fault}): the failure is recorded for the edition in publication's ledger (state failed, with its step and code)`, { timeout: 120_000 }, async () => {
-    const s = await seeded();
-    await completed(s);
-    await workerRun(`run?case=${s.caseId}&fault=${fault}`);
-    const st = await doState(`state?case=${s.caseId}&edition=1`);
-    assert.equal(st.ledger.state, "failed", JSON.stringify(st.ledger));
-    assert.ok(whyOf(st.ledger.why).code, "a stable code");
-    assert.equal(st.ledger.attempts, 2, "the assembly records building, then failed: two attempts");
-  });
-}
+/* one case per fault and claim, each with its name written out (S12) */
+/** @param {string} fault @param {string | null} manifest */
+const stated = async (fault, manifest) => {
+  const s = await seeded();
+  await completed(s);
+  const r = await workerRun(`run?case=${s.caseId}&fault=${fault}`);
+  assert.equal(r.out.ok, false, `stated: ${JSON.stringify(r.out).slice(0, 200)}`);
+  assert.equal("threw" in r.out, false);
+  const st = await doState(`state?case=${s.caseId}&edition=1`);
+  console.log(`# G54 L (${fault}): the block answered ${JSON.stringify(r.out).slice(0, 140)}; manifest_sha ${st.manifest_sha ? "recorded" : "null"}; recorded by the caller ${JSON.stringify(r.recorded)}`);
+  assert.equal(st.complete, true);
+  assert.equal(st.manifest_sha !== null, manifest === "recorded");
+};
+/** @param {string} fault */
+const ledgered = async (fault) => {
+  const s = await seeded();
+  await completed(s);
+  await workerRun(`run?case=${s.caseId}&fault=${fault}`);
+  const st = await doState(`state?case=${s.caseId}&edition=1`);
+  assert.equal(st.ledger.state, "failed", JSON.stringify(st.ledger));
+  assert.ok(whyOf(st.ledger.why).code, "a stable code");
+  assert.equal(st.ledger.attempts, 2, "the assembly records building, then failed: two attempts");
+};
+test("G54 L (put_throws): a bucket put that throws after the commit is stated by the block, never a throw; the edition stays complete without a built case file", { timeout: 120_000 },
+  () => stated("put_throws", null));
+test("G54 L SEAM (put_throws): the failure is recorded for the edition in publication's ledger (state failed, with its step and code)", { timeout: 120_000 },
+  () => ledgered("put_throws"));
+test("G54 L (manifest_put_throws): a put that throws only for the manifest's own bytes is stated by the block, never a throw; the edition stays complete without a built case file", { timeout: 120_000 },
+  () => stated("manifest_put_throws", "recorded"));
+test("G54 L SEAM (manifest_put_throws): the failure is recorded for the edition in publication's ledger (state failed, with its step and code)", { timeout: 120_000 },
+  () => ledgered("manifest_put_throws"));
+test("G54 L (record_silent): a store that does not answer recordcasemanifest is stated by the block, never a throw; the edition stays complete without a built case file", { timeout: 120_000 },
+  () => stated("record_silent", null));
+test("G54 L SEAM (record_silent): the failure is recorded for the edition in publication's ledger (state failed, with its step and code)", { timeout: 120_000 },
+  () => ledgered("record_silent"));
 
 test("G54 L (cancel): a request its caller cancels after the commit — under Miniflare the block runs to its end and builds the case file (the platform's cancellation is not shown here; the sweep covers it either way)", { timeout: 120_000 }, async () => {
   const s = await seeded();
@@ -180,6 +190,6 @@ test("G54 L (measure): an edition of 120 documents of 330 KiB (about 40 MB of ma
   assert.match(String(r.out.manifest_sha), /^[0-9a-f]{64}$/, JSON.stringify(r.out).slice(0, 300));
   const bytes = (r.out.part_addresses || []).reduce((n, p) => n + (p.bytes || 0), 0);
   console.log(`# G54 L measure: files ${r.out.files}, parts ${r.out.parts}, case-file bytes ${bytes}; the block asked the bucket for get ${r.counts.get}, head ${r.counts.head}, put ${r.counts.put}, bytes read ${r.counts.bytes}`);
-  assert.ok(r.out.files >= 240, `every document and every text is a file (${r.out.files})`);
+  assert.ok(Number(r.out.files) >= 240, `every document and every text is a file (${r.out.files})`);
   assert.ok(bytes >= 120 * 330 * 1024, `the material's bytes are in the case file (${bytes})`);
 });

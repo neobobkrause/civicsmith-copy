@@ -60,8 +60,8 @@ import { word, localize } from "../setup-words/index.mjs";
 /** What `release` is handed (R20–R27). @typedef {{sql: SqlHandle, promotion: PromoteServices, retrieval: SelectionServices,
  *  contradiction: CandidateServices}} ReleaseDeps */
 /** R20: the release's arguments; `author`, `viewer` and `owner` are the control plane's stamps.
- *  @typedef {{handle?: string | null, acknowledgment?: string | null, mitigation?: string | null, viewer?: string | null,
- *    owner?: string | null, author?: string | null}} ReleaseArgs */
+ *  @typedef {{handle?: string | null | undefined, acknowledgment?: string | null | undefined, mitigation?: string | null | undefined, viewer?: string | null | undefined,
+ *    owner?: string | null | undefined, author?: string | null | undefined}} ReleaseArgs */
 /** R22: the classes a member can fail, in the order they are asked. @typedef {"NOT_INFORMATION" | "ILLEGAL_TRANSITION"
  *  | "CRUCIAL_IN_BATCH" | "CONTESTED_IN_BATCH" | "ENTRY_REQUIREMENTS"} FailClass */
 /** R22: a failing member as the refusal lists it: its id, with its state for an illegal transition and what is missing

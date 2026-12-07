@@ -13,6 +13,28 @@ import { world, plane, newKey, signBundle, signCase, cleanInfoMd, cleanCase, fmT
 import { caseRatifyOp, publishAtOp } from "../../../src/ratification/ops.mjs";
 import { caseConclusionRowLines } from "../../../src/ratification/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { CaseDocumentFacts, RestingFinding } from "../../../src/ratification/index.mjs" */
+/** @import { ReuseReport } from "../../../src/ratification/finding.mjs" */
+/** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
+/** @import { PlaneReply, PlaneWorld, FixtureBucket } from "./fixture.mjs" */
+
+/** One sitting member's answer as these tests read it: its finding and its reuse report.
+ *  @typedef {{bundleId: string, reuse: ReuseReport}} SittingRead */
+/** The case act's answer as these tests read it: its outcome, its reason, the member a refusal names, the materials' copy,
+ *  the container and the sitting; every other member it may hold is read only by name. @typedef {{ok?: boolean,
+ *  reason?: string, member?: string, materials_copied?: unknown, container?: unknown, sitting: SittingRead[],
+ *  [member: string]: unknown}} CaseActRead */
+/** The case document facts a test steers, with the attribution and signers it sets beside them.
+ *  @typedef {CaseDocumentFacts & {attribution: {reached: string[], legacy: string[], stated: string[], current: string[]},
+ *    signers: AttestingKey[]}} SteeredFacts */
+/** A member of the sitting as the request names it. @typedef {{id: string, sha: string | null, signature: string}} SittingMember */
+/** One call the counted plane logged: its name, and where it started and ended in the one logical sequence.
+ *  @typedef {{name: string, start: number, end: number | null}} LoggedCall */
+/** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
+const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
+/** The act's answer the Worker half relays, as this module's own op writes it (its own channel), from the reply the
+ *  stand-in plane's `json` built. @param {PlaneReply} res @returns {CaseActRead} */
+const bodyOf = (res) => /** @type {CaseActRead} this module's own answer */ (res.body);
 
 const CASE = "CASE-2026-0102";
 const OWN = { version: "first", claim: "the transfer was authorised", falsifier: "an adopted resolution forbidding it",
@@ -23,6 +45,7 @@ const CHAIN_BAR = 6;
 const nap = () => new Promise((r) => setTimeout(r, 2));
 const GOLDEN_KEYS = ["attestor", "caseId", "container", "deliveredBy", "edition", "materials_copied", "next", "ok", "sitting", "store", "tokenClass"];
 
+/** @param {string} id @returns {string} */
 function cleanInqMd(id) {
   const question = `Was the transfer ${id} authorised?`;
   return ["---", `id: ${id}`, "object_type: inquiry", "schema: inquiry@1", `title: "${question}"`,
@@ -45,7 +68,9 @@ async function sitting() {
   for (const q of FINDINGS) { w.promote(q, cleanInqMd(q)); w.bv.conc.set(w.key(P, q), OWN); }
   for (const e of EVIDENCE) {
     w.promote(e, cleanInfoMd(e), "information");
-    w.pub.resting.set(e, [{ case_id: CASE, finding: FINDINGS[0], project: P }]);
+    /** @type {RestingFinding} */
+    const resting = { case_id: CASE, finding: present(FINDINGS[0]), project: P };
+    w.pub.resting.set(e, [resting]);
   }
   /* a reused part the member's finding carries, to be re-fetched at ratification (CAP-4): an address that is no public https one,
      so the check states it unavailable without a network call, in its three store hops (reusedparts, capturelimit, recordreuseverdicts) */
@@ -55,21 +80,28 @@ async function sitting() {
   const text = fmText(cleanCase({ caseId: CASE, edition: 1, project: P, members: FINDINGS.map((id) => ({ id, pin: w.sha(id) })) }),
                       { raw: ["case_conclusions:", ...conc], body: CASE_BODY });
   const docSha = w.caseDoc(CASE, 1, text, { owner: P });
-  w.pub.facts.set(`${CASE}#1`, { ok: true, doc: { case_id: CASE, edition: 1, doc_sha: docSha, text },
+  /** @type {SteeredFacts} */
+  const facts = { ok: true, doc: { case_id: CASE, edition: 1, doc_sha: docSha, text },
     attribution: { reached: [], legacy: [], stated: [], current: [] },
-    signers: w.credentials.attestingKeys(), memberBasis: null, priorCase: null });
+    signers: w.credentials.attestingKeys(), memberBasis: null, priorCase: null };
+  w.pub.facts.set(`${CASE}#1`, facts);
   const sig = await signCase(iris, CASE, 1, docSha);
+  /** @type {SittingMember[]} */
   const members = [];
-  for (const id of [...FINDINGS, ...EVIDENCE]) members.push({ id, sha: w.sha(id), signature: await signBundle(iris, id, w.sha(id)) });
+  for (const id of [...FINDINGS, ...EVIDENCE]) members.push({ id, sha: w.sha(id), signature: await signBundle(iris, id, present(w.sha(id))) });
   return { w, docSha, sig, members, body: { caseId: CASE, edition: 1, expectedSha: docSha, sig, members } };
 }
 
 /* the plane whose every store call and bucket call waits and is logged with a start and an end in one logical sequence */
+/** @param {PlaneWorld} w */
 function counted(w) {
   const p = plane(w, { session: { role: "member:iris" }, viewer: V("iris") });
+  /** @type {LoggedCall[]} */
   const calls = [];
   let seq = 0;
+  /** @template T @param {string} name @param {() => Promise<T>} fn @returns {Promise<T>} */
   const logged = async (name, fn) => {
+    /** @type {LoggedCall} */
     const c = { name, start: seq++, end: null };
     calls.push(c);
     await nap();
@@ -77,16 +109,19 @@ function counted(w) {
   };
   const real = p.stub.fetch.bind(p.stub);
   p.stub.fetch = (u, init) => logged("do:" + new URL(u instanceof Request ? u.url : u).pathname.slice(1), () => real(u, init));
-  for (const bucket of ["CAPTURES", "PUBLISHED"]) {
-    const b = p.ctx.env[bucket];
-    p.ctx.env[bucket] = Object.fromEntries(["head", "get", "put"].map((k) => [k, (...a) => logged(`${bucket}.${k}`, () => b[k](...a))]));
-  }
+  /** @param {string} bucket @param {FixtureBucket} b @returns {FixtureBucket} */
+  const loggedBucket = (bucket, b) => ({ head: (k) => logged(`${bucket}.head`, () => b.head(k)),
+    get: (k) => logged(`${bucket}.get`, () => b.get(k)), put: (k, v) => logged(`${bucket}.put`, () => b.put(k, v)) });
+  p.ctx.env.CAPTURES = loggedBucket("CAPTURES", p.ctx.env.CAPTURES);
+  p.ctx.env.PUBLISHED = loggedBucket("PUBLISHED", p.ctx.env.PUBLISHED);
   return { p, calls };
 }
 
 /* the longest run of calls each beginning after the one before it ended */
+/** @param {LoggedCall[]} calls @returns {number} */
 function chainOf(calls) {
   const order = [...calls].sort((a, b) => a.start - b.start);
+  /** @type {Map<LoggedCall, number>} */
   const depth = new Map();
   for (const c of order) depth.set(c, 1 + Math.max(0, ...order.filter((d) => d.end !== null && d.end < c.start).map((d) => depth.get(d) ?? 0)));
   return Math.max(0, ...depth.values());
@@ -96,7 +131,7 @@ test("R60, R6 (fix round 10, cause 27a): the case signed in a sitting with a reu
   const s = await sitting();
   const t = counted(s.w);
   const res = await caseRatifyOp(t.p.request(s.body), t.p.stub, t.p.ctx);
-  assert.deepEqual([res.status, res.body.ok], [200, true], JSON.stringify(res.body).slice(0, 400));
+  assert.deepEqual([res.status, bodyOf(res).ok], [200, true], JSON.stringify(res.body).slice(0, 400));
   const chain = chainOf(t.calls);
   if (process.env.CHAIN_DEBUG) console.log(t.calls.map((c) => `${c.name}[${c.start}-${c.end}]`).join(" "));
   assert.ok(chain <= CHAIN_BAR, `the longest chain awaited one after another is ${chain} (bar ${CHAIN_BAR}): ${t.calls.map((c) => c.name).join(" ")}`);
@@ -106,15 +141,17 @@ test("R60, R6 (fix round 10, cause 27a): the case signed in a sitting with a reu
 test("R60, R6 (control): the answer is the one as before: the golden keys, materials_copied, the container, each member's reuse report, the phases once each in order", async () => {
   const s = await sitting();
   const t = counted(s.w);
+  /** @type {string[]} */
   const phases = [];
-  t.p.ctx.stateTiming = (name) => phases.push(name);
+  t.p.ctx.stateTiming = (/** @type {string} */ name) => phases.push(name);
   const res = await caseRatifyOp(t.p.request(s.body), t.p.stub, t.p.ctx);
-  assert.equal(res.body.ok, true, JSON.stringify(res.body).slice(0, 400));
-  assert.deepEqual(Object.keys(res.body).filter((k) => GOLDEN_KEYS.includes(k)).sort(), GOLDEN_KEYS.filter((k) => k in res.body).sort());
-  assert.deepEqual(res.body.materials_copied, { copied: 0, present: 0, missing: [] });
-  assert.deepEqual(res.body.container, { manifest_sha: "m".repeat(64), zip: "z" });
-  assert.deepEqual(res.body.sitting.map((m) => m.bundleId), s.members.map((m) => m.id));
-  for (const m of res.body.sitting) {
+  const answer = bodyOf(res);
+  assert.equal(answer.ok, true, JSON.stringify(answer).slice(0, 400));
+  assert.deepEqual(Object.keys(answer).filter((k) => GOLDEN_KEYS.includes(k)).sort(), GOLDEN_KEYS.filter((k) => k in answer).sort());
+  assert.deepEqual(answer.materials_copied, { copied: 0, present: 0, missing: [] });
+  assert.deepEqual(answer.container, { manifest_sha: "m".repeat(64), zip: "z" });
+  assert.deepEqual(answer.sitting.map((m) => m.bundleId), s.members.map((m) => m.id));
+  for (const m of answer.sitting) {
     assert.equal(m.reuse.reused_parts, 1, "the reused part is re-fetched and stated");
     assert.equal(m.reuse.unavailable, 1);
   }
@@ -127,12 +164,12 @@ test("R60, R6 (control): the reads started before the case's facts are answered 
   const missing = await caseRatifyOp(t.p.request({ ...s.body, caseId: "CASE-2026-9999" }), t.p.stub, t.p.ctx);
   assert.equal(missing.status, 404);
   const stale = await caseRatifyOp(counted(s.w).p.request({ ...s.body, expectedSha: "0".repeat(64) }), t.p.stub, t.p.ctx);
-  assert.deepEqual([stale.status, stale.body.reason], [409, "CASE_RATIFY_STALE"]);
+  assert.deepEqual([stale.status, bodyOf(stale).reason], [409, "CASE_RATIFY_STALE"]);
   const bad = s.members.map((m, i) => (i === 1 ? { ...m, signature: "not a signature" } : m));
   const u = counted(s.w);
   const refused = await caseRatifyOp(u.p.request({ ...s.body, members: bad }), u.p.stub, u.p.ctx);
-  assert.match(refused.body.reason, /^SIG_/);
-  assert.equal(refused.body.member, s.members[1].id);
+  assert.match(String(bodyOf(refused).reason), /^SIG_/);
+  assert.equal(bodyOf(refused).member, present(s.members[1]).id);
   assert.equal(s.w.count("published_cases"), 0);
   assert.equal(s.w.count("published_bundles"), 0);
   assert.equal(u.p.fetched.includes("caseratify"), false, "the commit hop was never made");
@@ -142,6 +179,6 @@ test("R60, R40 (control): op=publishat reads the sitting's members together with
   const s = await sitting();
   const t = counted(s.w);
   const res = await publishAtOp(t.p.request({ ...s.body, at: { date: "2026-10-09", time: "09:30" } }), t.p.stub, t.p.ctx);
-  assert.ok(res.status === 200 || typeof res.body.reason === "string", JSON.stringify(res.body).slice(0, 300));
+  assert.ok(res.status === 200 || typeof bodyOf(res).reason === "string", JSON.stringify(res.body).slice(0, 300));
   assert.ok(chainOf(t.calls) <= CHAIN_BAR, `chain ${chainOf(t.calls)}`);
 });

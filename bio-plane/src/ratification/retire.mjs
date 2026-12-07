@@ -45,8 +45,8 @@ import { localize } from "../setup-words/index.mjs";
 /** What `retire` is handed (R28–R31). @typedef {{sql: SqlHandle, promotion: PromoteServices, retrieval: SelectionServices,
  *  connections: CitationServices}} RetireDeps */
 /** R28: the retirement's arguments; `author`, `viewer` and `owner` are the control plane's stamps.
- *  @typedef {{handle?: string | null, reason?: string | null, viewer?: string | null, owner?: string | null,
- *    author?: string | null}} RetireArgs */
+ *  @typedef {{handle?: string | null | undefined, reason?: string | null | undefined, viewer?: string | null | undefined, owner?: string | null | undefined,
+ *    author?: string | null | undefined}} RetireArgs */
 /** R29: an item that cannot move to retired, with the state it is in. @typedef {{id: MemberId, from: Cell}} IllegalOffender */
 /** R33: an item still cited, with its live citers. @typedef {{id: MemberId, citedBy: string[]}} CitedOffender */
 /** R28–R31: the retirement's answer. @typedef {{ok: false, reason: "NO_REASON" | "BAD_REASON", detail: string}

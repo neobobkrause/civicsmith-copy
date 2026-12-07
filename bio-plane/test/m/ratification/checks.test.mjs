@@ -46,29 +46,35 @@ test("R14: the inquiry grammar a record runs (C-2.8's inquiry arm) asks no case-
 /* Every row family this module exports (an object whose entries carry a `check`), named by export, that holds the code
    or the check id: read over the whole module, so no family's name is assumed. Each row has one home here (T19 rule 1:
    the catalogue's copies go with its tables). */
+/** @param {string} code @param {string} check */
 const familiesHolding = (code, check) => Object.entries(R)
   .filter(([, fam]) => fam && typeof fam === "object" && !Array.isArray(fam)
     && Object.values(fam).some((row) => typeof row?.check === "string"))
   .filter(([, fam]) => Object.hasOwn(fam, code) || Object.values(fam).some((row) => row?.check === check))
   .map(([name]) => name);
 
+/** The row families the test names, each written out (S3). @typedef {"RATIFY_MACHINE_FENCE_CHECKS" | "RATIFY_TESTIMONY_CHECKS"
+ *  | "RATIFY_ATTRIBUTION_CHECKS" | "CASE_CONCLUSION_CHECKS" | "RATIFY_SCOPE_CHECKS"} Family */
+/** Each named family's rows as the test expects them, code to check id. @typedef {{readonly [code: string]: string}} WantRows */
+
 test("R14, R46: C-32.12–C-32.15, C-53.10–C-53.12, C-58.1–C-58.11, C-65.1 and C-92.10–C-92.12 held here with their codes, ids and translations, each row in one family of this module", () => {
-  const want = {
-    RATIFY_MACHINE_FENCE_CHECKS: { MACHINE_CANNOT_RATIFY: "C-32.12", MACHINE_CANNOT_RATIFY_CASE: "C-32.13",
-                                   OPERATOR_TOKEN_CANNOT_RATIFY: "C-32.14", OPERATOR_TOKEN_CANNOT_RATIFY_CASE: "C-32.15" },
-    RATIFY_TESTIMONY_CHECKS: { TESTIMONY_UNPUBLISHABLE: "C-53.10", TESTIMONY_CITED_UNPUBLISHABLE: "C-53.11",
-                               TESTIMONY_CASE_UNPUBLISHABLE: "C-53.12" },
-    RATIFY_ATTRIBUTION_CHECKS: { ATTRIBUTION_UNCHOSEN: "C-92.10", ATTRIBUTION_STATEMENT_STALE: "C-92.11",
-                                 ATTRIBUTION_UNSTATED: "C-92.12" },
-    CASE_CONCLUSION_CHECKS: { CASE_CONCLUSION_MOVED: "C-65.1" },
-    RATIFY_SCOPE_CHECKS: { RATIFY_PROJECT_BUNDLE: "C-58.1", RATIFY_FINDING_NOT_IN_A_RATIFIED_CASE: "C-58.2",
-                           RATIFY_NOT_EVIDENCE_OF_A_RATIFIED_CASE: "C-58.3", CONTESTED_IN_BATCH: "C-58.4",
-                           ANONYMOUS_TESTIMONY_UNCORROBORATED: "C-58.5", SCHEDULE_UNCHECKABLE: "C-58.6",
-                           SCHEDULED_SOURCES_CHANGED: "C-58.7", SCHEDULED_TIES_CHANGED: "C-58.8",
-                           SCHEDULED_HOLD_CHANGED: "C-58.9", SCHEDULED_CHECK_REFUSED: "C-58.10",
-                           APPROVAL_MISSING: "C-58.11" },
-  };
-  for (const [fam, rows] of Object.entries(want)) {
+  /** @type {[Family, WantRows][]} */
+  const want = [
+    ["RATIFY_MACHINE_FENCE_CHECKS", { MACHINE_CANNOT_RATIFY: "C-32.12", MACHINE_CANNOT_RATIFY_CASE: "C-32.13",
+                                      OPERATOR_TOKEN_CANNOT_RATIFY: "C-32.14", OPERATOR_TOKEN_CANNOT_RATIFY_CASE: "C-32.15" }],
+    ["RATIFY_TESTIMONY_CHECKS", { TESTIMONY_UNPUBLISHABLE: "C-53.10", TESTIMONY_CITED_UNPUBLISHABLE: "C-53.11",
+                                  TESTIMONY_CASE_UNPUBLISHABLE: "C-53.12" }],
+    ["RATIFY_ATTRIBUTION_CHECKS", { ATTRIBUTION_UNCHOSEN: "C-92.10", ATTRIBUTION_STATEMENT_STALE: "C-92.11",
+                                    ATTRIBUTION_UNSTATED: "C-92.12" }],
+    ["CASE_CONCLUSION_CHECKS", { CASE_CONCLUSION_MOVED: "C-65.1" }],
+    ["RATIFY_SCOPE_CHECKS", { RATIFY_PROJECT_BUNDLE: "C-58.1", RATIFY_FINDING_NOT_IN_A_RATIFIED_CASE: "C-58.2",
+                              RATIFY_NOT_EVIDENCE_OF_A_RATIFIED_CASE: "C-58.3", CONTESTED_IN_BATCH: "C-58.4",
+                              ANONYMOUS_TESTIMONY_UNCORROBORATED: "C-58.5", SCHEDULE_UNCHECKABLE: "C-58.6",
+                              SCHEDULED_SOURCES_CHANGED: "C-58.7", SCHEDULED_TIES_CHANGED: "C-58.8",
+                              SCHEDULED_HOLD_CHANGED: "C-58.9", SCHEDULED_CHECK_REFUSED: "C-58.10",
+                              APPROVAL_MISSING: "C-58.11" }],
+  ];
+  for (const [fam, rows] of want) {
     assert.deepEqual(Object.fromEntries(Object.entries(R[fam]).map(([k, v]) => [k, v.check])), rows, fam);
     for (const [code, v] of Object.entries(R[fam])) {
       assert.match(v.where, /^src\/ratification\/(ops|index|refusals|release|schedule)\.mjs \w+ > is-[a-z-]+$/, code);

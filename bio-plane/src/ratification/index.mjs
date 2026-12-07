@@ -351,9 +351,9 @@ export { CASEFILE_SWEEP_EDITIONS, CASEFILE_SWEEP_FILES, CASEFILE_SWEEP_BYTES } f
 /** R3: the act's own facts, beside the signed bytes. @typedef {{sigArmored: string, attestorKey: string | null,
  *  attestorMember?: string | null | undefined, gateVersion: string | null, deliveredBy?: string | null | undefined}} CaseSigning */
 /** R37: the sealed weeks' opening, held for after the commit. @typedef {{seals: Promise<SealsAnswer> | null}} SealsHold */
-/** R37: `network-notices`' `openSeals` answer, as this module reads it. @typedef {{ok?: boolean, opened?: boolean,
+/** R37: `network-notices`' `openSeals` answer, as this module reads it. @typedef {{ok?: boolean, opened?: boolean | readonly string[],
  *  reason?: string, detail?: string} | null | undefined} SealsRead */
-/** R37: the opening's answer, or the failure stated. @typedef {{ok?: boolean, opened?: boolean, reason?: string,
+/** R37: the opening's answer, or the failure stated. @typedef {{ok?: boolean, opened?: boolean | readonly string[], reason?: string,
  *  detail?: string}} SealsAnswer */
 /** R3: a malformed act. @typedef {{ok: false, reason: "MALFORMED", plan?: never}} MalformedRefusal */
 /** R3: an act carrying no signature. @typedef {{ok: false, reason: "CASE_UNSIGNED", caseId: string, edition: number,

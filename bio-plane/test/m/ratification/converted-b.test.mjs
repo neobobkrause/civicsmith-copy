@@ -21,11 +21,44 @@ import { checkCaseDocument, completenessFields, caseMemberFindings, isCaseMember
          RATIFY_SCOPE_CHECKS as SCOPE } from "../../../src/ratification/index.mjs";
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { caseDocumentStatesMemberBlocks } from "../../../src/publication/checks.mjs";
+/** @import { CaseDocumentFacts, PinnedEdition } from "../../../src/ratification/index.mjs" */
+/** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
+/** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { PlaneReply, PlaneOptions, FmObject, FmValue, FmMap } from "./fixture.mjs" */
+
+/** The act's answer as these tests read it (the Worker half's reply body, or a store-half arm's answer): every member any
+ *  of its arms may hold that the tests read. @typedef {{ok?: boolean, reason?: string, check?: string, translation?: string,
+ *  edition?: unknown, bundleId?: unknown, highest?: unknown, unchosen?: unknown, detail?: string, tokenClass?: unknown,
+ *  attestor?: {member?: unknown} | string}} ActRead */
+/** A reply as these tests read it: its status and the act's answer. @typedef {{status: number, body: ActRead}} Replied */
+/** The case document facts a test steers, with the attribution and signers it sets beside them.
+ *  @typedef {CaseDocumentFacts & {attribution: {reached: string[], legacy: string[],
+ *    stated: {observation: string, level: string | null, shown: string | null}[],
+ *    current: {observation: string, level: string | null, why?: string, shown?: string | null}[]},
+ *    signers: AttestingKey[]}} SteeredFacts */
+/** A pin as these tests set it: the edition, and the role the old suites wrote beside it. @typedef {PinnedEdition & {role: string}} RoledPin */
+/** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
+const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
+/** The act's answer the Worker half relays, as this module's own op writes it (its own channel), from the reply the
+ *  stand-in plane's `json` built. @param {PlaneReply} res @returns {Replied} */
+const replied = (res) => ({ status: res.status, body: /** @type {ActRead} this module's own answer */ (res.body) });
+/** A store-half arm's answer (`w.op`), which the test requires to be settled, read as this module's own op answers it.
+ *  @param {unknown} v @returns {ActRead} */
+const opRead = (v) => {
+  if (typeof v !== "object" || v === null || v instanceof Promise) return assert.fail(`not a settled answer: ${String(v)}`);
+  return /** @type {ActRead} this module's own op answer */ (v);
+};
+/** A front-matter map the test built, which it requires to be one. @param {FmValue | undefined} v @returns {FmMap} */
+const fmMap = (v) => {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return assert.fail(`not a map: ${JSON.stringify(v)}`);
+  return v;
+};
 
 const Q1 = "INQ-2026-0001-first", CASE = "CASE-2026-0001";
 const DOC = "INFO-2026-0001-report", OBS = "INFO-2026-0007-observation";
 const OWN = { version: "first", claim: "the council approved it", falsifier: "f", falsifier_override: null,
               by: "member:alice", at: "2026-09-27T10:00:00Z" };
+/** @param {FmObject} fm @returns {FrontMap} */
 const bytesOf = (fm) => parseFrontmatter(fmText(fm, { body: CASE_BODY })).data || {};
 
 /* ================================================================= publish.test.mjs (ratification R8, R9; R2, R3; R5) */
@@ -47,9 +80,10 @@ const FRESH_X = [{ target: "INFO-2026-1400-left-out", description: "the FY2023 c
 
 /** Edition 3 of a case as op=publish authors it (/5), freshly authored, with `over` applied to its completeness block
  *  and top-level fields; parsed back from its bytes. */
+/** @param {{completeness?: FmMap, [field: string]: FmValue}} [o] */
 function edition3({ completeness = {}, ...over } = {}) {
-  const d = cleanCase({ caseId: CASE, edition: 3, project: "PROJ-2026-0001-auditor", members: [{ id: Q1, pin: "a".repeat(64) }] });
-  d.completeness = { ...d.completeness, statement: FRESH_S, subject_position: "sought_and_answered",
+  const d = { ...cleanCase({ caseId: CASE, edition: 3, project: "PROJ-2026-0001-auditor", members: [{ id: Q1, pin: "a".repeat(64) }] }) };
+  d.completeness = { ...fmMap(d.completeness), statement: FRESH_S, subject_position: "sought_and_answered",
                      subject_justification: FRESH_J, ...completeness };
   d.completeness_excluded = FRESH_X;
   d.bias_acknowledgement = FRESH_B;
@@ -57,6 +91,8 @@ function edition3({ completeness = {}, ...over } = {}) {
 }
 const CTX3 = { caseId: CASE, edition: 3, body: CASE_BODY };
 const PRIOR2 = { edition: 2, statement: STMT2, bias_acknowledgement: BACK2 };
+/** @param {FrontMap} fm @param {{caseId: string, edition: number, body: string, priorCase?: {edition: number, statement: string,
+ *  bias_acknowledgement: string}}} [ctx] */
 const c21 = (fm, ctx = { ...CTX3, priorCase: PRIOR2 }) => checkCaseDocument(fm, ctx).filter((e) => e.check === "C-21.1");
 
 test("R8 (publish): the freshly authored /6 edition draws no finding at all, against the previous edition", () => {
@@ -98,7 +134,9 @@ test("R8 (publish): C-21.1 — both reprinted draw two findings, one per field; 
 
 test("R9 (publish): completenessFields is the one shape C-21.1 compares, a string per asserted field — statement, justification and exclusion list each compare equal only when carried forward byte-identical; the stamps and the position are not in it", () => {
   const prior = completenessFields({ completeness: { statement: STMT2, subject_justification: JUST2 }, completeness_excluded: EX2 });
+  /** @type {("statement" | "subject_justification" | "excluded")[]} */
   const fields = ["statement", "subject_justification", "excluded"];
+  /** @param {{completeness: {readonly [field: string]: unknown}, completeness_excluded: readonly unknown[]}} fm */
   const carried = (fm) => { const now = completenessFields(fm); return fields.filter((k) => now[k] === prior[k]); };
   const fresh = { completeness: { statement: FRESH_S, subject_justification: FRESH_J, author: "alice", at: NOW,
                                   subject_position: "sought_and_answered" }, completeness_excluded: FRESH_X };
@@ -122,8 +160,10 @@ test("R8, R9 (publish, DEC-13): each of the three declared subject positions dra
       published_strength: [{ axis: "capture", state: "unrated", grade: null }, { axis: "connection", state: "unrated", grade: null }] }),
       [], `the case-member arm, ${p}`);
   }
-  for (const [label, completeness] of [["undeclared", { subject_position: "" }], ["not a position", { subject_position: "contacted" }],
-                                       ["no justification", { subject_justification: " " }]]) {
+  /** @type {[string, FmMap][]} */
+  const cases = [["undeclared", { subject_position: "" }], ["not a position", { subject_position: "contacted" }],
+                 ["no justification", { subject_justification: " " }]];
+  for (const [label, completeness] of cases) {
     const found = checkCaseDocument(edition3({ completeness }), CTX3);
     assert.deepEqual([...new Set(found.map((e) => e.check))].sort(), ["C-2.8", "C-41.10"], label);
     assert.ok(found.some((e) => e.check === "C-41.10" && /subject_(position|justification)/.test(e.message)), label);
@@ -131,6 +171,7 @@ test("R8, R9 (publish, DEC-13): each of the three declared subject positions dra
 });
 
 /* The case ceremony's world (caseratify-op.test.mjs's), with `mutate` applied to the /5 document before it is stored. */
+/** @param {{mutate?: (d: FmObject) => FmObject}} [opts] */
 async function caseWorld({ mutate = (d) => d } = {}) {
   const w = world();
   const key = await newKey(), other = await newKey();
@@ -142,19 +183,21 @@ async function caseWorld({ mutate = (d) => d } = {}) {
   const doc = mutate(cleanCase({ caseId: CASE, edition: 1, project: P, members: [{ id: Q1, pin: w.sha(Q1) }] }));
   const text = fmText(doc, { raw: ["case_conclusions:", ...caseConclusionRowLines(Q1, conc)], body: CASE_BODY });
   const docSha = w.caseDoc(CASE, 1, text);
+  /** @type {SteeredFacts} */
   const facts = { ok: true, doc: { case_id: CASE, edition: 1, doc_sha: docSha, text },
                   attribution: { reached: [], legacy: [], stated: [], current: [] },
                   signers: w.credentials.attestingKeys(), memberBasis: null, priorCase: null };
   w.pub.facts.set(`${CASE}#1`, facts);
   const sig = await signCase(key, CASE, 1, docSha);
   const body = { caseId: CASE, edition: 1, expectedSha: docSha, sig };
-  const run = async (b = body, o = {}) => { const p = plane(w, o); return { ...(await caseRatifyOp(p.request(b), p.stub, p.ctx)), p }; };
+  /** @param {{[field: string]: unknown}} [b] @param {PlaneOptions} [o] */
+  const run = async (b = body, o = {}) => { const p = plane(w, o); return { ...replied(await caseRatifyOp(p.request(b), p.stub, p.ctx)), p }; };
   return { w, P, key, other, docSha, sig, body, facts, run };
 }
 
 test("R2, R3 (publish, DEC-13): a case under each declared subject position — a deliberate not_sought with an empty exclusion list among them — ratifies exactly like any other", async () => {
   for (const p of SUBJECT_POSITIONS) {
-    const { w, run } = await caseWorld({ mutate: (d) => ({ ...d, completeness: { ...d.completeness, subject_position: p },
+    const { w, run } = await caseWorld({ mutate: (d) => ({ ...d, completeness: { ...fmMap(d.completeness), subject_position: p },
                                                           completeness_excluded: [] }) });
     const r = await run();
     assert.deepEqual([r.status, r.body.ok, r.body.edition], [200, true, 1], `${p}: ${JSON.stringify(r.body).slice(0, 300)}`);
@@ -169,19 +212,23 @@ test("R5 (publish): ratifying a finding's revised bytes, which no ratified case 
   const P = w.project("Team", "alice");
   w.inquiry(Q1);
   w.st.sql.exec(`INSERT INTO cases (case_id, project_id, opened) VALUES (?, ?, ?)`, CASE, P, NOW);
-  const sha1 = w.sha(Q1);
-  w.pub.pins.set(`${Q1}@${sha1}`, [{ case_id: CASE, edition: 1, role: "load_bearing" }]);
+  const sha1 = present(w.sha(Q1));
+  /** @type {RoledPin[]} */
+  const pins = [{ case_id: CASE, edition: 1, role: "load_bearing" }];
+  w.pub.pins.set(`${Q1}@${sha1}`, pins);
+  /** @param {string | null} s */
   const args = (s) => ({ bundleId: Q1, bundleSha: s, attestorKey: "KEY", attestorMember: "alice", gateVersion: "plane-gate/1.0",
                          sigArmored: "-----BEGIN SSH SIGNATURE-----\nAAAA\n-----END SSH SIGNATURE-----\n",
                          shas: [{ sha256: s, path: "bundle.md", kind: "bundle", bytes: 10 }], edges: [], deliveredBy: V("alice") });
-  assert.equal(w.op("publish", {}, args(sha1)).ok, true, "the pinned bytes cross (the negative control)");
+  assert.equal(opRead(w.op("publish", {}, args(sha1))).ok, true, "the pinned bytes cross (the negative control)");
   const row = w.row(`SELECT * FROM published_bundles WHERE bundle_id=?`, Q1);
   /* Each revision is the pinned bytes with one `edition` key, never one stacked on the last revision's (the write door
      refuses a front-matter key written twice, promotion R38's C-2.1). */
-  const pinned = w.record.readFile(Q1, "bundle.md").text;
+  const file = present(w.record.readFile(Q1, "bundle.md"));
+  const pinned = "text" in file ? file.text : assert.fail("the pinned bundle.md is held as text");
   for (const n of [2, 1]) {
     w.promote(Q1, pinned.replace(/^---\n/, `---\nedition: ${n}\n`));
-    const r = w.op("publish", {}, args(w.sha(Q1)));
+    const r = opRead(w.op("publish", {}, args(w.sha(Q1))));
     assert.deepEqual([r.ok, r.reason, r.check, r.translation, r.highest],
       [false, "RATIFY_FINDING_NOT_IN_A_RATIFIED_CASE", "C-58.2", SCOPE.RATIFY_FINDING_NOT_IN_A_RATIFIED_CASE.translation, undefined], `edition ${n}`);
   }
@@ -199,8 +246,10 @@ async function ratifyWorld() {
   w.promote(OBS, cleanInfoMd(OBS), "information");
   w.promote(DOC, cleanInfoMd(DOC), "information");
   for (const id of [OBS, DOC]) w.pub.resting.set(id, [{ case_id: CASE, finding: Q1, project: P }]);
-  const body = async (id) => ({ bundleId: id, expectedSha: w.sha(id), sig: await signBundle(key, id, w.sha(id)) });
-  const run = async (b, o = {}) => { const p = plane(w, o); return { ...(await ratifyOp(p.request(b), p.stub, p.ctx)), p }; };
+  /** @param {string} id */
+  const body = async (id) => ({ bundleId: id, expectedSha: w.sha(id), sig: await signBundle(key, id, present(w.sha(id))) });
+  /** @param {{[field: string]: unknown}} b @param {PlaneOptions} [o] */
+  const run = async (b, o = {}) => { const p = plane(w, o); return { ...replied(await ratifyOp(p.request(b), p.stub, p.ctx)), p }; };
   return { w, P, key, body, run };
 }
 
@@ -231,17 +280,20 @@ test("R5 (testify): a finding resting on the observation, directly or through an
   const P = w.project("Team", "alice");
   const F1 = "INQ-2026-5301-rests-on-obs", F2 = "INQ-2026-5301-rests-on-f1";
   w.inquiry(F1); w.inquiry(F2);
+  /** @param {string} id */
   const args = (id) => ({ bundleId: id, bundleSha: w.sha(id), attestorKey: "KEY", attestorMember: "alice",
                           gateVersion: "plane-gate/1.0", sigArmored: "-----BEGIN SSH SIGNATURE-----\nAAAA\n-----END SSH SIGNATURE-----\n",
                           shas: [{ sha256: w.sha(id), path: "bundle.md", kind: "bundle", bytes: 10 }], edges: [], deliveredBy: V("alice") });
   for (const id of [F1, F2]) {
-    const r = w.op("publish", {}, args(id));
+    const r = opRead(w.op("publish", {}, args(id)));
     assert.deepEqual([r.ok, r.reason, r.check], [false, "RATIFY_FINDING_NOT_IN_A_RATIFIED_CASE", "C-58.2"], id);
   }
   assert.equal(w.count("published_bundles"), 0);
   w.st.sql.exec(`INSERT INTO cases (case_id, project_id, opened) VALUES (?, ?, ?)`, CASE, P, NOW);
-  w.pub.pins.set(`${F1}@${w.sha(F1)}`, [{ case_id: CASE, edition: 1, role: "load_bearing" }]);
-  assert.equal(w.op("publish", {}, args(F1)).ok, true, "the negative control: pinned by a ratified case, it crosses");
+  /** @type {RoledPin[]} */
+  const pins = [{ case_id: CASE, edition: 1, role: "load_bearing" }];
+  w.pub.pins.set(`${F1}@${w.sha(F1)}`, pins);
+  assert.equal(opRead(w.op("publish", {}, args(F1))).ok, true, "the negative control: pinned by a ratified case, it crosses");
 });
 
 test("R2 (testify, testimonyaxis): op=caseratify on a case whose finding rests on an observation whose author chose no level is ATTRIBUTION_UNCHOSEN (C-92.10), naming the observation, before the signature is weighed; nothing is committed or published", async () => {
@@ -252,7 +304,7 @@ test("R2 (testify, testimonyaxis): op=caseratify on a case whose finding rests o
     assert.deepEqual([r.status, r.body.reason, r.body.check, r.body.translation],
       [409, "ATTRIBUTION_UNCHOSEN", "C-92.10", ATTRIBUTION.ATTRIBUTION_UNCHOSEN.translation]);
     assert.deepEqual(r.body.unchosen, [{ observation: OBS, why: "no choice made" }]);
-    assert.match(r.body.detail, new RegExp(OBS));
+    assert.match(present(r.body.detail), new RegExp(OBS));
     assert.deepEqual([r.p.published.size, r.p.assembled.length], [0, 0]);
   }
   assert.equal(w.pub.committed.length, 0);
@@ -270,12 +322,14 @@ test("R8, R9 (testimonyaxis): C-2.8's case arm over a /6 document with a three-r
   const basis = [{ target: "INFO-2026-5302-upload", role: "supports", grade: "B", grade_axis: "capture", grade_source: "capture" },
                  { target: OBS, role: "supports", grade: "D", grade_axis: "testimony", grade_source: "testimony" }];
   const three = [["capture", "graded", "B"], ["connection", "unrated", null], ["testimony", "graded", "D"]];
+  /** @param {(string | null)[][]} rows */
   const docWith = (rows) => {
-    const d = cleanCase({ caseId: CASE, edition: 1, project: "PROJ-2026-5302-publisher", members: [{ id: M, pin: "a".repeat(64) }] });
+    const d = { ...cleanCase({ caseId: CASE, edition: 1, project: "PROJ-2026-5302-publisher", members: [{ id: M, pin: "a".repeat(64) }] }) };
     d.case_strength = rows.map(([axis, state, grade]) => ({ target: M, axis, state, grade, weakest: null, load_bearing: 0,
                                                            population: 2, detail: "x" }));
     return bytesOf(d);
   };
+  /** @param {FrontMap} fm @param {readonly FrontMap[]} [b] */
   const c28 = (fm, b = basis) => checkCaseDocument(fm, { caseId: CASE, edition: 1, memberBasis: { [M]: b } })
     .filter((x) => x.check === "C-2.8" && /published_strength/.test(x.message))
     .map((x) => { assert.match(x.message, new RegExp(`^case document, member ${M}: `)); return x.code ?? "uncoded"; });
@@ -288,7 +342,7 @@ test("R8, R9 (testimonyaxis): C-2.8's case arm over a /6 document with a three-r
   assert.deepEqual(c28(docWith(three.slice(0, 2)), basis.filter((l) => l.grade_axis !== "testimony")), [], "the historic shape");
   assert.deepEqual(c28(docWith([...three, ["score", "graded", "A"]])), ["uncoded"]);
   assert.deepEqual(c28(docWith([...three, ["testimony", "graded", "D"]])), ["uncoded"]);
-  assert.deepEqual(c28(docWith([three[0], three[2]])), ["uncoded"]);
+  assert.deepEqual(c28(docWith([present(three[0]), present(three[2])])), ["uncoded"]);
   assert.deepEqual(checkCaseDocument(docWith(three.slice(0, 2)), { caseId: CASE, edition: 1, memberBasis: null })
     .filter((x) => x.code === "testimony-axis-unfrozen"), [], "an absent member basis leaves the testimony arm unasked");
 });
@@ -308,7 +362,7 @@ test("R4 (operator-attest): C-32.14 — every bearer class, carrying a registere
     const r = await run(b, { viaSession: false, cls });
     assert.deepEqual([r.status, r.body.reason, r.body.check, r.body.tokenClass, r.body.translation],
       [403, "OPERATOR_TOKEN_CANNOT_RATIFY", "C-32.14", cls, FENCE.OPERATOR_TOKEN_CANNOT_RATIFY.translation], cls);
-    assert.ok(r.body.detail.includes(`\`${cls}\`-class`), cls);
+    assert.ok(present(r.body.detail).includes(`\`${cls}\`-class`), cls);
     assert.deepEqual([r.p.fetched, r.p.published.size], [[], 0], cls);
   }
   assert.equal(w.count("published_bundles"), 0, "no bearer class published the finding");
@@ -323,17 +377,20 @@ test("R2 (operator-attest): C-32.15 — every bearer class, carrying a registere
     const r = await run(body, { viaSession: false, cls });
     assert.deepEqual([r.status, r.body.reason, r.body.check, r.body.tokenClass, r.body.translation],
       [403, "OPERATOR_TOKEN_CANNOT_RATIFY_CASE", "C-32.15", cls, FENCE.OPERATOR_TOKEN_CANNOT_RATIFY_CASE.translation], cls);
-    assert.ok(r.body.detail.includes(`\`${cls}\`-class`), cls);
+    assert.ok(present(r.body.detail).includes(`\`${cls}\`-class`), cls);
     assert.deepEqual(r.p.fetched, [], cls);
   }
   assert.equal(w.pub.committed.length, 0, "no bearer class committed the case");
   const own = await run(body);
-  assert.deepEqual([own.status, own.body.ok, own.body.attestor.member], [200, true, "alice"], "over-strictness");
+  const attestor = own.body.attestor;
+  assert.deepEqual([own.status, own.body.ok, typeof attestor === "object" ? attestor.member : undefined], [200, true, "alice"], "over-strictness");
   assert.equal(w.pub.committed.length, 1);
 });
 
 test("R4, R2 (operator-attest): C-32.14's and C-32.15's translations are the rows' own and are what each refusal carries, distinct from the machine fence's", () => {
-  for (const code of ["OPERATOR_TOKEN_CANNOT_RATIFY", "OPERATOR_TOKEN_CANNOT_RATIFY_CASE"]) {
+  /** @type {("OPERATOR_TOKEN_CANNOT_RATIFY" | "OPERATOR_TOKEN_CANNOT_RATIFY_CASE")[]} */
+  const codes = ["OPERATOR_TOKEN_CANNOT_RATIFY", "OPERATOR_TOKEN_CANNOT_RATIFY_CASE"];
+  for (const code of codes) {
     assert.ok(typeof FENCE[code].translation === "string" && FENCE[code].translation.length > 60, code);
   }
   assert.notEqual(FENCE.OPERATOR_TOKEN_CANNOT_RATIFY.translation, FENCE.MACHINE_CANNOT_RATIFY.translation);

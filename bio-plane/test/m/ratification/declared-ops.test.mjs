@@ -11,37 +11,70 @@ import { world as retrievalWorld, V, sha, infoMd } from "../retrieval/fixture.mj
 import { ratificationOf } from "../../../src/ratification/index.mjs";
 import { contradictionOf } from "../../../src/contradiction/index.mjs";
 import { canonicalJson } from "../../../src/record-grammar/index.mjs";
+/** @import { Ratification } from "../../../src/ratification/index.mjs" */
+/** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
+const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
+/** The fields of a call, by name, as the test gives them. @typedef {{[field: string]: unknown}} Fields */
+/** What a release or retire call runs over: this module's instance and the selection's handle. @typedef {{r: Ratification, handle: string}} Env */
+/** The reply the test's own plane built (`plane`'s `ctx.json`: a status and this module's op's JSON body), which the Worker
+ *  half hands back as its Response; the test states what it built. @typedef {{status: number, body: object}} Reply */
+/** @param {Response} res @returns {Reply} */
+const replyOf = (res) => /** @type {Reply} */ (/** @type {unknown} */ (res));
 const OWNER = "o", WHO = V("ann");
 const DATASET = JSON.stringify({ v: 1 });
-const HASH = `sha256:${sha(canonicalJson(JSON.parse(DATASET)))}`;
+const HASH = `sha256:${sha(present(canonicalJson(JSON.parse(DATASET))))}`;
 const FULL = [{ path: "data/dataset.json", text: DATASET }, { path: "snapshots/capture.html", text: "<html/>" }];
 const BODY = "\n## Summary\n\nA posting.\n\n## Session Log\n\n### Session 2026-07-02T00:00:00Z | Formation | assisted\nTrigger: intake\nChanges: created.\n\n## Review Notes\n";
-const sameCode = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
+/* test-support's `declaredOpHolds` (its R15) states `refusedNaming` and `same` as taking `unknown`, so these read each
+   answer's members from an unknown by `in`; the answers are this module's own op replies. */
+/** @param {unknown} v @returns {{ok: unknown, code: unknown, reason: unknown}} the members `sameCode` reads */
+const parts = (v) => (typeof v === "object" && v !== null
+  ? { ok: "ok" in v ? v.ok : undefined, code: "code" in v ? v.code : undefined, reason: "reason" in v ? v.reason : undefined }
+  : { ok: undefined, code: undefined, reason: undefined });
+/** @param {unknown} x @param {unknown} y */
+const sameCode = (x, y) => { const px = parts(x), py = parts(y);
+  return x && y && px.ok === py.ok && (px.code ?? px.reason) === (py.code ?? py.reason); };
 /* retrieval's world with this module over it, one collected document ready to be released, and a selection holding it */
+/** @returns {Promise<Env>} */
 const mkSelection = async () => {
   const w = retrievalWorld();
   contradictionOf(w.host).migrate();
-  w.r = ratificationOf(w.host, { storage: w.st, record: w.record, membership: w.membership, promotion: w.promotion, retrieval: w.retrieval, publication: {} });
+  const r = ratificationOf(w.host, { storage: w.st, record: w.record, membership: w.membership, promotion: w.promotion, retrieval: w.retrieval, publication: {} });
   const id = "INFO-2026-0001-a";
   const text = infoMd(id, { content_hash: HASH }).replace(/\n## Summary[\s\S]*$/, BODY);
   const res = w.promotion.promote({ bundleId: id, base: null, snapKey: "r1", author: WHO, replay: false,
     files: [{ path: "bundle.md", text }, ...FULL], meta: { object_type: "information", criticality: "supporting" } });
   assert.equal(res.ok, true, JSON.stringify(res).slice(0, 300));
-  w.handle = (await w.retrieval.selectionCreate({ owner: OWNER, viewer: WHO, ids: [id] })).handle;
-  return w;
+  const made = await w.retrieval.selectionCreate({ owner: OWNER, viewer: WHO, ids: [id] });
+  if (!made.ok) return assert.fail(`selection refused: ${JSON.stringify(made)}`);
+  return { r, handle: made.handle };
 };
 /* the real selection stands for the one the call names */
+/** @param {Fields} fields @param {Env} env @returns {Fields} */
 const real = (fields, env) => ("handle" in fields ? { ...fields, handle: env.handle } : fields);
 
 /* a refusal names a field by its code (the table) or, as the default does, by the field as a whole word of its code or detail */
+/** @param {unknown} v */
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
-const named = (codes, strict = false) => (answer, field) => {
+/** @param {{[field: string]: string[]}} codes @param {boolean} [strict] */
+const named = (codes, strict = false) => (/** @type {unknown} */ answer, /** @type {string} */ field) => {
   if (!answer || typeof answer !== "object") return false;
-  if ((codes[field] || []).some((c) => answer.code === c || answer.reason === c || answer.error === c)) return true;
-  return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([answer.code, answer.detail].map(words).join(" "));
+  /** @param {string} c */
+  const hit = (c) => ("code" in answer && answer.code === c) || ("reason" in answer && answer.reason === c)
+    || ("error" in answer && answer.error === c);
+  if ((codes[field] || []).some(hit)) return true;
+  const code = "code" in answer ? answer.code : undefined, detail = "detail" in answer ? answer.detail : undefined;
+  return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([code, detail].map(words).join(" "));
 };
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
-const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (given) => {
+/**
+ * @param {"release" | "retire"} op
+ * @param {{[k: string]: string}} [stamps]
+ * @param {(() => Promise<Env>) | null} [setup]
+ * @param {((url: URL, fields: Fields, env: Env, op: string) => unknown) | null} [invoke]
+ * @param {((given: Fields, env: Env) => Fields) | null} [adapt]
+ */
+const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (/** @type {Fields} */ given) => {
   const env = setup ? await setup() : await (mkSelection());
   const fields = adapt ? adapt(given, env) : given;
   const q = new URLSearchParams({ op, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });
@@ -79,8 +112,9 @@ test("R54 ratification declares caseratify: its requires alone raise no refusal 
     memberBasis: null, priorCase: null });
   const sig = await signCase(key, CASE, 1, docSha);
   /* the call as the door runs it: the Worker half, over the request's body, with the member's session */
-  const call = async (fields) => { const p = plane(w); const res = await caseRatifyOp(p.request(fields), p.stub, p.ctx);
-                                   return { status: res.status, ...res.body }; };
+  const call = async (/** @type {Fields} */ fields) => { const p = plane(w);
+    const res = replyOf(await caseRatifyOp(p.request(fields), p.stub, p.ctx));
+    return { status: res.status, ...res.body }; };
   await declaredOpHolds({ op: "caseratify", declaration: DECLARED_OPS.caseratify, call, same: sameCode,
                           values: { caseId: CASE, edition: 1, expectedSha: docSha, sig },
                           outside: ["undeclared_field_caseratify"] });
@@ -104,8 +138,9 @@ test("R53 ratification declares publishat (K5196): its requires alone raise no r
   /* R45: publishat needs a litigation-hold reader registered (none, its answer is SCHEDULE_UNCHECKABLE, not a field) */
   w.r.registerHoldReader({ holdsOn: () => ({ held: false }) });
   /* the call as the door runs it: the Worker half of publishat, over the request's body, with the member's session */
-  const call = async (fields) => { const p = plane(w); const res = await publishAtOp(p.request(fields), p.stub, p.ctx);
-                                   return { status: res.status, ...res.body }; };
+  const call = async (/** @type {Fields} */ fields) => { const p = plane(w);
+    const res = replyOf(await publishAtOp(p.request(fields), p.stub, p.ctx));
+    return { status: res.status, ...res.body }; };
   await declaredOpHolds({ op: "publishat", declaration: DECLARED_OPS.publishat, call, same: sameCode,
                           values: { caseId: CASE, edition: 1, expectedSha: docSha, sig, at: { date: "2026-12-01", time: "09:00" } },
                           outside: ["undeclared_field_publishat"] });

@@ -11,6 +11,7 @@ const M = "INQ-2026-0061-member", L = "INQ-2026-0061-leg", N = "INQ-2026-0061-ot
 const PIN = "ab".repeat(32), PIN_N = "cd".repeat(32), PIN_GONE = "ef".repeat(32);
 
 /* a member's bytes at its pin: one live leg, and `references` as the record holds them (`severed` or not, or none) */
+/** @param {string[]} references */
 const memberText = (references) => [
   "---", `id: ${M}`, "object_type: inquiry", "schema: inquiry@1",
   "basis:", `  - target: ${L}`, "    ground: first-hand", "    stance: supports",
@@ -21,6 +22,7 @@ const memberText = (references) => [
 const SEVERED = ["references:", `  - target: ${L}`, "    status: severed"];
 const LIVE = ["references:", `  - target: ${L}`, "    status: live"];
 
+/** @param {string} pinnedText */
 function setup(pinnedText) {
   const w = world();
   w.member("alice");
@@ -28,10 +30,11 @@ function setup(pinnedText) {
   const text = fmText(doc, { body: CASE_BODY });
   const bytes = new Map([[`${M}@${PIN}`, pinnedText]]);
   const real = w.record.textAtSha.bind(w.record);
-  w.record.textAtSha = (id, sha) => (bytes.has(`${id}@${sha}`) ? bytes.get(`${id}@${sha}`) : real(id, sha));
+  w.record.textAtSha = (id, sha) => (bytes.get(`${id}@${sha}`) ?? real(id, sha));
   const handed = [];
   const runCaseGate = w.promotion.runCaseGate.bind(w.promotion);
   w.promotion.runCaseGate = (a) => { handed.push(a.memberBasis); return runCaseGate(a); };
+  /** @param {string} t */
   const preflight = (t) => w.r.caseRatifyPreflight({ text: t, signer: "alice", viewer: V("alice") });
   return { w, text, handed, preflight };
 }

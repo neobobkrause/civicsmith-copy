@@ -32,11 +32,20 @@ function withHistory(names, place = (n) => RecordCore.snapPath(n, KEY)) {
 /** @param {BundleInput} b */
 const c122 = async (b) => (await checkBundle(b, { grammars: STUBS })).findings.filter((f) => f.check === "C-12.2");
 
-for (const name of NAMES)
-  test(`R59 parity: the copy of ${name} at RecordCore.snapPath's path is found, and maps to its manifest entry`, async () => {
-    const found = await c122(withHistory([name]));
-    assert.deepEqual(found, [], JSON.stringify(found));
-  });
+/* one case per name of NAMES, each with its name written out (S12) */
+/** @param {string} name */
+const parity = async (name) => {
+  const found = await c122(withHistory([name]));
+  assert.deepEqual(found, [], JSON.stringify(found));
+};
+test("R59 parity: the copy of bundle.md at RecordCore.snapPath's path is found, and maps to its manifest entry", () => parity("bundle.md"));
+test("R59 parity: the copy of data/x.json at RecordCore.snapPath's path is found, and maps to its manifest entry", () => parity("data/x.json"));
+test("R59 parity: the copy of snapshots/upload-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa at RecordCore.snapPath's path is found, and maps to its manifest entry", () => parity(`snapshots/upload-${SHA}`));
+test("R59 parity: the copy of a/b/c at RecordCore.snapPath's path is found, and maps to its manifest entry", () => parity("a/b/c"));
+test("R59 parity: the copy of a.b/c at RecordCore.snapPath's path is found, and maps to its manifest entry", () => parity("a.b/c"));
+test("R59 parity: the copy of a.b/c.txt at RecordCore.snapPath's path is found, and maps to its manifest entry", () => parity("a.b/c.txt"));
+test("R59 parity: the copy of noext at RecordCore.snapPath's path is found, and maps to its manifest entry", () => parity("noext"));
+test("R59 parity: the copy of x.tar.gz at RecordCore.snapPath's path is found, and maps to its manifest entry", () => parity("x.tar.gz"));
 
 test("R59 parity: every name in one entry together, and control: a copy at any other path is found missing", async () => {
   assert.deepEqual(await c122(withHistory(NAMES)), []);

@@ -17,6 +17,45 @@ import * as publicationWorker from "../../../src/publication/worker.mjs";
 import { publicationOps } from "../../../src/publication/index.mjs";
 import { publicReadOf, publicReadOps } from "../../../src/public-read/index.mjs";
 import { assembleCaseContainerRefusal } from "../public-read/fixtures.mjs";
+/** @import { CaseDocumentFacts, RestingFinding, ScheduledOutcome } from "../../../src/ratification/index.mjs" */
+/** @import { AssembleArgs, FailureArgs, CaseState, CaseContainer } from "../../../src/ratification/finding.mjs" */
+/** @import { SweepAttempt, OwedEdition } from "../../../src/ratification/casefile.mjs" */
+/** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
+/** @import { PlaneReply, PlaneOptions, FixtureBucket, FixtureStorage, WorldOptions } from "./fixture.mjs" */
+/** @import { Publication } from "../../../src/publication/index.mjs" */
+
+/** A copy's statement as the act's answer carries it. @typedef {{r2?: string, reason?: string, detail?: string}} PublishedRead */
+/** The case file's statement as the act's answer carries it. @typedef {{ok?: boolean, reason?: string, code?: string,
+ *  manifest_sha?: string | null}} ContainerRead */
+/** The acts' answers as these tests read them: the outcome, whether the act existed, the materials' copy, the edition's
+ *  schedule, each sitting member's copy, the finding's copy and the case file. @typedef {{ok?: boolean, existed?: boolean,
+ *  materials_copied?: unknown, publish_at: string, sitting: {published: PublishedRead}[], published: PublishedRead,
+ *  container: ContainerRead}} ActRead */
+/** The case document facts a test steers, with the attribution and signers it sets beside them.
+ *  @typedef {CaseDocumentFacts & {attribution: {reached: string[], legacy: string[], stated: string[], current: string[]},
+ *    signers: AttestingKey[]}} SteeredFacts */
+/** A member of a sitting as the request names it. @typedef {{id: string, sha: string, signature: string}} SittingMember */
+/** What a test adds to an edition's request. @typedef {{members?: SittingMember[] | undefined, at?: {date: string, time: string}}} BodyExtra */
+/** One edition `house` lays: its case, its finding, the document's sha and signature, its member, and its request.
+ *  @typedef {{n: number, caseId: string, q: string, docSha: string, sig: string, member: SittingMember,
+ *    body: (extra?: BodyExtra) => object}} Edition */
+/** What a stand-in recorder of a failure answers. @typedef {{ok: boolean, code?: string}} RecorderAnswer */
+/** The plane's members a test changes before the act: the published bucket, the assembly and the recorder handed to the act,
+ *  and the evidence bucket's bytes. @typedef {{ctx: {env: {PUBLISHED: FixtureBucket}, assembleCaseContainer?: ((a: AssembleArgs) => Promise<CaseContainer>) | null,
+ *    recordCaseFileFailure?: ((a: FailureArgs) => Promise<RecorderAnswer | undefined>) | null}, captures: Map<string, Uint8Array>,
+ *    assembled: unknown[]}} Tweakable */
+/** An act's reply, its answer read, and the plane it ran on. @typedef {{status: number, body: ActRead, p: Tweakable}} Acted */
+/** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
+const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
+/** The act's answer the Worker half relays, as this module's own op writes it (its own channel), from the reply the
+ *  stand-in plane's `json` built. @param {PlaneReply} res @returns {ActRead} */
+const bodyOf = (res) => /** @type {ActRead} this module's own answer */ (res.body);
+/** What this module's act handed the plane's stand-in assembly, each call's arguments. @param {Tweakable} p @returns {AssembleArgs[]} */
+const assembledBy = (p) => /** @type {AssembleArgs[]} this module's own act built them */ (p.assembled);
+/** A caught error's message, as this module's act handed the error on. @param {unknown} e */
+const messageOf = (e) => (e instanceof Error ? e.message : undefined);
+/** The scheduled publisher's outcome, which the test requires to be published. @param {ScheduledOutcome | null} o */
+const publishedOutcome = (o) => { const v = present(o); if (!("published" in v)) return assert.fail(`stopped: ${JSON.stringify(v)}`); return v; };
 
 const { caseConclusionRowLines, CASEFILE_SWEEP_EDITIONS, CASEFILE_SWEEP_FILES, CASEFILE_SWEEP_BYTES } = ratification;
 /* public-read's refusals of the case-file assembly, from its published fixture: the real answers, made once for this file */
@@ -25,10 +64,10 @@ const REFUSED = { MATERIAL_MISSING: REFUSALS.materialMissing, BUCKET_FAILED: REF
 const OWN = { version: "first", claim: "the transfer was authorised", falsifier: "an adopted resolution forbidding it",
               falsifier_override: null, by: "member:iris", at: "2026-09-27T10:00:00Z" };
 const AT = { date: "2026-10-09", time: "09:30" };
-const as = (who) => ({ session: { role: `member:${who}` }, viewer: V(who) });
+const as = (/** @type {string} */ who) => ({ session: { role: `member:${who}` }, viewer: V(who) });
 const A = "a1".repeat(32), B = "b2".repeat(32);
 
-const cleanInqMd = (id) => ["---", `id: ${id}`, "object_type: inquiry", "schema: inquiry@1", `title: "Was ${id} authorised?"`,
+const cleanInqMd = (/** @type {string} */ id) => ["---", `id: ${id}`, "object_type: inquiry", "schema: inquiry@1", `title: "Was ${id} authorised?"`,
   "current_state: open", "prior_state: null", `created: "2026-07-01T00:00:00Z"`, `last_updated: "2026-07-01T00:00:00Z"`,
   "produced_by:", "  mode: human", "  capability_tier: none", "group: test-group", "references: []",
   "state_history: []", "annotations_open: 0", "reeval_pending: false", "visuals: []", "surfaced_by: human",
@@ -39,6 +78,7 @@ const cleanInqMd = (id) => ["---", `id: ${id}`, "object_type: inquiry", "schema:
 
 /* iris owns a project and signs; each `edition(n)` is a case of one finding, stored unsigned and ready for a sitting of that
    finding with the case's signature, which is the act that completes it. */
+/** @param {WorldOptions} [o] */
 async function house({ worker = null, steer = {} } = {}) {
   const w = world({ worker, steer });
   const iris = await newKey();
@@ -46,7 +86,9 @@ async function house({ worker = null, steer = {} } = {}) {
   w.record.setSetting("jurisdiction_profiles", ["test-port-ellery"], V("iris"));
   w.r.registerHoldReader({ holdsOn: () => ({ held: false }) });
   const P = w.project("Team", "iris");
+  /** @type {Edition[]} */
   const editions = [];
+  /** @param {number} n @returns {Promise<Edition>} */
   const edition = async (n) => {
     const caseId = `CASE-2026-${String(6000 + n)}`, q = `INQ-2026-${String(6000 + n)}-lead`;
     w.promote(q, cleanInqMd(q)); w.bv.conc.set(w.key(P, q), OWN);
@@ -54,37 +96,68 @@ async function house({ worker = null, steer = {} } = {}) {
     const text = fmText(cleanCase({ caseId, edition: 1, project: P, members: [{ id: q, pin: w.sha(q) }] }),
                         { raw: ["case_conclusions:", ...conc], body: CASE_BODY });
     const docSha = w.caseDoc(caseId, 1, text, { owner: P });
-    w.pub.facts.set(`${caseId}#1`, { ok: true, doc: { case_id: caseId, edition: 1, doc_sha: docSha, text },
+    /** @type {SteeredFacts} */
+    const facts = { ok: true, doc: { case_id: caseId, edition: 1, doc_sha: docSha, text },
       attribution: { reached: [], legacy: [], stated: [], current: [] }, signers: w.credentials.attestingKeys(),
-      memberBasis: null, priorCase: null });
+      memberBasis: null, priorCase: null };
+    w.pub.facts.set(`${caseId}#1`, facts);
     const sig = await signCase(iris, caseId, 1, docSha);
-    const member = { id: q, sha: w.sha(q), signature: await signBundle(iris, q, w.sha(q)) };
+    const pin = present(w.sha(q));
+    /** @type {SittingMember} */
+    const member = { id: q, sha: pin, signature: await signBundle(iris, q, pin) };
     const e = { n, caseId, q, docSha, sig, member, body: (extra = {}) => ({ caseId, edition: 1, expectedSha: docSha, sig, members: [member], ...extra }) };
     editions.push(e);
     return e;
   };
+  /** @param {typeof caseRatifyOp} fn @param {unknown} b @param {PlaneOptions} [o] @param {(p: Tweakable) => void} [tweak]
+   *  @returns {Promise<Acted>} */
   const act = async (fn, b, o = {}, tweak = () => {}) => {
     const p = plane(w, { ...as("iris"), ...o });
     tweak(p);
-    return { ...(await fn(p.request(b), p.stub, p.ctx)), p };
+    const res = await fn(p.request(b), p.stub, p.ctx);
+    return { status: res.status, body: bodyOf(res), p };
   };
   return { w, P, iris, edition, editions, act };
 }
 
+/** Why an attempt did not build, as the stand-in ledger keeps it. @typedef {{code: string, step: string, error?: string}} LedgerWhy */
+/** The stand-in ledger's row for an edition. @typedef {{state?: string, why?: LedgerWhy | null | undefined, attempts: number,
+ *  next_at?: number, at?: unknown}} LedgerRow */
+/** A row as the owed read sees it: none held is none of these. @typedef {{state?: string, why?: LedgerWhy | null | undefined,
+ *  attempts?: number, next_at?: number}} SeenRow */
+/** An attempt recorded through publication's writer, as the stand-in keeps it. @typedef {{caseId: string, edition: number,
+ *  state: string, why?: LedgerWhy | null | undefined, at?: unknown}} RecordedAttempt */
+/** One owed edition, as the stand-in ledger answers it. @typedef {{case: string | number | bigint | null,
+ *  edition: string | number | bigint | null, attempts: number, state: string | null, why: LedgerWhy | null, next_at: string}} OwedRow */
+/** A refusal the stand-in assembly answers from public-read's fixture, by its code. @typedef {"MATERIAL_MISSING" | "BUCKET_FAILED"} RefusedCode */
+/** The case file the stand-in assembly answers: public-read's refusal, or a built one with its part addresses.
+ *  @typedef {CaseContainer | {manifest_sha: string, files: number, part_addresses: {index: number, bytes: number}[]}} StandInContainer */
+/** The stand-in ledger and assembly, and what a test sets of them: the next refusal, the files and bytes a build states.
+ *  @typedef {{rows: Map<string, LedgerRow>, calls: AssembleArgs[], recorded: RecordedAttempt[], clock: number,
+ *    owedAsked: {now: number, limit: number}[], owed: (a: {now: number, limit: number}) => OwedRow[],
+ *    nextAt: () => string | null, record: (a: RecordedAttempt) => {ok: boolean},
+ *    assemble: (a: AssembleArgs) => Promise<StandInContainer>, absentSeen?: boolean,
+ *    next?: ((a: AssembleArgs) => {code: RefusedCode}) | null, files?: number, bytes?: number}} StandInLedger */
+
 /* What the stand-in assembly leaves in the ledger (a model of public-read's R6 and publication's writer, only as much as the
    sweep reads): the state, the attempts, and `manifest_sha` once built. */
+/** @param {{st: FixtureStorage, realPub: Publication}} w @returns {StandInLedger} */
 function ledgerOn(w) {
+  /** @type {Map<string, LedgerRow>} */
   const rows = new Map();
-  const key = (c, e) => `${c}#${e}`;
+  const key = (/** @type {unknown} */ c, /** @type {unknown} */ e) => `${c}#${e}`;
+  /** @type {StandInLedger} */
   const ledger = {
     rows, calls: [], recorded: [], clock: 0,
     /* publication's `caseFilesOwed` (its ledger, as the plan states the rule): complete, manifest null or the ledger not
        `built`, never `stopped`, due; oldest first. */
     owed({ now, limit }) {
       ledger.owedAsked.push({ now, limit });
+      /** @type {OwedRow[]} */
       const out = [];
       for (const r of w.st.sql.exec(`SELECT case_id, edition FROM published_cases ORDER BY opened, case_id`)) {
         const cs = w.realPub.caseEditionState(r.case_id, r.edition);
+        /** @type {SeenRow} */
         const row = rows.get(key(r.case_id, r.edition)) || {};
         if (!cs || !cs.complete || row.state === "stopped" || row.state === "built") continue;
         if (cs.manifest_sha && !row.state) continue;
@@ -95,12 +168,13 @@ function ledgerOn(w) {
       return out.slice(0, limit);
     },
     owedAsked: [],
-    nextAt: () => { const t = [...rows.values()].map((r) => r.next_at).filter(Boolean); return t.length ? new Date(Math.min(...t)).toISOString() : null; },
+    nextAt: () => { const t = [...rows.values()].flatMap((r) => (r.next_at ? [r.next_at] : [])); return t.length ? new Date(Math.min(...t)).toISOString() : null; },
     record({ caseId, edition, state, why, at }) { ledger.recorded.push({ caseId, edition, state, why, at });
       const row = rows.get(key(caseId, edition)) || { attempts: 0 };
       rows.set(key(caseId, edition), { ...row, state, why, attempts: row.attempts + (state === "stopped" ? 0 : 1), at });
       return { ok: true }; },
     /* public-read's assembly: it builds when nothing is missing and says why not when something is; it records every attempt */
+    /** @returns {Promise<StandInContainer>} */
     assemble: async (a) => {
       ledger.calls.push({ ...a, prior: a.prior });
       const cs = a.cs, id = cs.caseId ?? cs.case_id;
