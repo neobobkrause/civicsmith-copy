@@ -10,7 +10,17 @@
  * K904, K930), and this grammar claims it so (K935). C-2.9's objective arm is not here: it is R1, this module's
  * promotion check and audit check (`./index.mjs`). Pure: no store, no network, no clock. */
 
+/** @import { Finding, FrontMap } from '../record-grammar/frontmatter.mjs' */
+
+/** What the arm reads of `checkBundle`'s context (record-grammar's `BundleContext`): the document's front matter.
+ *  @typedef {{ readonly fm: FrontMap | null }} ProjectContext */
+/** record-core's answer to a grammar's registration (its R67), as this module reads it.
+ *  @typedef {{ ok: true, module: string, ids: string[] } | { ok: false, reason: string, heldBy?: string }} GrammarRegistration */
+/** A record with record-core's grammar seam, as `registerProjectGrammar` reads it.
+ *  @typedef {{ registerGrammar: (module: string, grammar: { ids: string[], arm: typeof checkProjectExtension }) => GrammarRegistration | null | undefined }} GrammarSeam */
+
 /* The catalogue's finding shape, so a finding from this arm is the one the catalogue's arm made. */
+/** @param {string} check @param {'error' | 'warn' | 'info'} severity @param {string} message @returns {Finding} */
 const f = (check, severity, message) => ({ check, severity, message });
 
 /** C-2.9: the reasons a project closes for. */
@@ -18,9 +28,11 @@ export const CLOSED_REASONS = Object.freeze(['resolved', 'superseded', 'abandone
 
 /** R29: C-2.9's `closed_reason` arm, `arm(ctx, findings)` over `checkBundle`'s context; a document of any other type
  *  gets nothing. */
+/** @param {ProjectContext} ctx @param {Finding[]} findings pushed to in place @returns {void} */
 export function checkProjectExtension(ctx, findings) {
   if (ctx.fm?.object_type !== 'project') return;
-  if (ctx.fm.current_state === 'closed' && !CLOSED_REASONS.includes(ctx.fm.closed_reason)) {
+  const reason = ctx.fm.closed_reason;
+  if (ctx.fm.current_state === 'closed' && (typeof reason !== 'string' || !CLOSED_REASONS.includes(reason))) {
     findings.push(f('C-2.9', 'error', `closed state requires closed_reason in: ${CLOSED_REASONS.join(', ')}`));
   }
 }
@@ -31,15 +43,22 @@ export function checkProjectExtension(ctx, findings) {
 export const PROJECT_GRAMMAR = Object.freeze({ module: "intent", ids: Object.freeze(["C-2.9"]),
                                                arm: checkProjectExtension });
 
+/** @type {WeakSet<object>} */
 const registered = new WeakSet();
+/** As `record && typeof record.registerGrammar === "function"` reads it. @param {unknown} v @returns {v is GrammarSeam} */
+const hasSeam = (v) => ((typeof v === "object" && v !== null) || typeof v === "function") && "registerGrammar" in v
+  && typeof v.registerGrammar === "function";
 
 /** R29: registers `PROJECT_GRAMMAR` with `record` through record-core's grammar seam, as `intent`, once per record, at
  *  start (`intentOf`). A record with no seam (a test's stand-in) is left alone; a refusal is a defect of the wiring
  *  (another module holding one of these ids outside the slot, or a malformed entry) and throws, as capture's,
  *  promotion's and inquiry-grammar's do, rather than leave the grammar silently unrun. Answers record-core's answer, or
  *  `null` when nothing was registered. */
+/** @param {unknown} record the record, or a stand-in with no seam
+ *  @returns {GrammarRegistration | null | undefined}
+ *  @throws {Error} when record-core refuses the registration */
 export function registerProjectGrammar(record) {
-  if (!record || typeof record.registerGrammar !== "function" || registered.has(record)) return null;
+  if (!hasSeam(record) || registered.has(record)) return null;
   const answer = record.registerGrammar("intent", { ids: [...PROJECT_GRAMMAR.ids], arm: PROJECT_GRAMMAR.arm });
   if (answer && answer.ok === false)
     throw new Error(`intent: record-core refused the project grammar: ${answer.reason}`

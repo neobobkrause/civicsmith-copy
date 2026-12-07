@@ -10,13 +10,32 @@ import { OBSCURED_LABEL, PUBLISHED_LABEL, MARKS_LAPSED_MAX, PHOTO_ONLY_AS_COPY, 
 import { migrateCaseCarriage } from "../../../src/case-carriage/schema.mjs";
 import { materialsOf } from "../../../src/case-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { CarriageRefusal, MarkAnswer, PhotoMarksAnswer } from "../../../src/case-carriage/index.mjs" */
+/** @import { ListingEntry } from "./fixture.mjs" */
+
+/** A test world. @typedef {ReturnType<typeof world>} World */
+/** What a test sets over a `materials:` row. @typedef {{text_sha?: unknown, included?: unknown, obscured?: unknown}} RowOver */
+/** A file of a test's archive. @typedef {{name: string, data: string | Uint8Array}} ArchiveFile */
+
+/** A value the test goes on to read, or a throw where it is missing.
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => { if (v === undefined || v === null) throw new TypeError(what + " is missing"); return v; };
+/** The digest of the copy an answer names; a throw where it names none, as reading it would.
+ *  @param {CarriageRefusal | MarkAnswer | PhotoMarksAnswer} r @returns {string} */
+const copyOf = (r) => must("copy" in r ? r.copy : undefined, "the copy").sha256;
+/** A member's text, as the test writes it; a throw where it is bytes. @param {string | Uint8Array} v @returns {string} */
+const textOf = (v) => { if (typeof v !== "string") throw new TypeError("a document member is written as text"); return v; };
 
 const CASE = "CASE-2026-0001", PHOTO = "INFO-2026-0020-photo", DOC = "INFO-2026-0001-minutes";
 const OLIVE = V("olive");
+/** @param {string} ref @param {unknown} s @param {RowOver} [over] */
 const docRow = (ref, s, over = {}) => ({ ref, kind: "document", sha: s, text_sha: null, origin: null, archived_copy: null,
                                          included: true, rests_under: "load_bearing", ...over });
+/** @param {string} ref @param {unknown} s @param {unknown} copy @param {RowOver} [over] */
 const obscuredRow = (ref, s, copy, over = {}) => docRow(ref, s, { included: false, obscured: { copy, label: OBSCURED_LABEL }, ...over });
+/** @param {number[]} rect @param {string} [kind] */
 const area = (rect, kind = "person") => ({ rect, kind });
+/** @param {string} ref @param {unknown} s */
 const obsRow = (ref, s) => ({ ref, kind: "observation", sha: s, text_sha: null, origin: null, archived_copy: null,
                               included: true, rests_under: "load_bearing" });
 
@@ -26,12 +45,13 @@ async function scene() {
   const p = w.photo(PHOTO, makePng(20, 20));
   const r = await w.cc.obscureMark({ captureSha: p, areas: [area([1, 1, 6, 6])], by: OLIVE });
   assert.equal(r.ok, true, JSON.stringify(r));
-  return { w, p, copy: r.copy.sha256 };
+  return { w, p, copy: copyOf(r) };
 }
 
 test("R1 case-grammar reads the obscured row this module's tests write (the one spelling), with (T41; K2537) its R12 `marked`: stated, or read by the label when absent; (T47; case-grammar R31) `kind` null on a row stating none", async () => {
   const { p, copy } = await scene();
-  const read = (ob) => materialsOf(caseFm({ materials: [obscuredRow(PHOTO, p, copy, { obscured: ob })] })).materials[0];
+  const read = (/** @type {unknown} */ ob) =>
+    must(must(must(materialsOf(caseFm({ materials: [obscuredRow(PHOTO, p, copy, { obscured: ob })] })), "the blocks").materials, "the materials")[0], "the row");
   const m = read({ copy, label: OBSCURED_LABEL });
   assert.deepEqual(m.obscured, { copy, label: OBSCURED_LABEL, marked: true, kind: null }, "no marked stated: read by its label, non-null");
   assert.equal(m.included, false);
@@ -51,7 +71,7 @@ test("R1 a photo carried as its copy holds the copy alone, held derived, kind ob
                                    timestamp: { token_file: "attestations/stamp.tsr" } }] }), PHOTO);
   w.st.sql.exec(`INSERT INTO files (bundle_id, path, content, blob_sha, bytes, sha256) VALUES (?, 'attestations/stamp.tsr', 'TOKEN', NULL, 5, ?)`, PHOTO, sha("TOKEN"));
   w.units.set(p, { units: [{ seq: 0, extent: null, ref: "¶1", text: "words in the photo", truncated: false }], state: "whole" });
-  const bytes = w.bucket.held.get(`bio/obscured/${copy}`).bytes.length;
+  const bytes = must(w.bucket.held.get(`bio/obscured/${copy}`), "the held copy").bytes.length;
   const r = w.cc.holdMaterials(caseFm({ materials: [obscuredRow(PHOTO, p, copy, { text_sha: sha("words in the photo") })] }),
                                { caseId: CASE, edition: 1, at: NOW });
   assert.deepEqual(r.materials, [{ sha: copy, held: "derived" }]);
@@ -69,10 +89,10 @@ test("R1 a photo carried as its copy holds the copy alone, held derived, kind ob
 test("R1 a copy not held at the digest the row names is answered unheld (kind obscured, why \"the obscured copy is not held\"): an unknown digest, another photo's copy, no digest", async () => {
   const { w, p, copy } = await scene();
   const other = w.photo("INFO-2026-0021-other", makePng(10, 10, () => [200, 10, 10]));
-  const oc = (await w.cc.obscureMark({ captureSha: other, areas: [area([0, 0, 2, 2])], by: OLIVE })).copy.sha256;
-  for (const [label, row, named] of [["unknown", obscuredRow(PHOTO, p, sha("no such copy")), sha("no such copy")],
+  const oc = copyOf(await w.cc.obscureMark({ captureSha: other, areas: [area([0, 0, 2, 2])], by: OLIVE }));
+  for (const [label, row, named] of /** @type {[string, unknown, string | null][]} */ ([["unknown", obscuredRow(PHOTO, p, sha("no such copy")), sha("no such copy")],
                                      ["another photo's copy", obscuredRow(PHOTO, p, oc), oc],
-                                     ["no digest", obscuredRow(PHOTO, p, ""), null]]) {
+                                     ["no digest", obscuredRow(PHOTO, p, ""), null]])) {
     const r = w.cc.holdMaterials(caseFm({ materials: [row] }), { caseId: CASE, edition: 1, at: NOW });
     assert.deepEqual([r.materials, r.files], [[], []], label);
     assert.deepEqual(r.unheld, [{ ref: PHOTO, kind: "obscured", sha256: named, why: word("case-carriage.why.obscured_copy_held") }], label);
@@ -80,8 +100,11 @@ test("R1 a copy not held at the digest the row names is answered unheld (kind ob
   /* negative controls: the copy as written, and its digest read case-insensitively from the front matter */
   assert.deepEqual(w.cc.holdMaterials(caseFm({ materials: [obscuredRow(PHOTO, p, copy)] }), { caseId: CASE, edition: 1, at: NOW }).unheld, []);
   const fm = caseFm({ materials: [obscuredRow(PHOTO, p, copy)] });
-  assert.equal(fm.materials[0].obscured_copy, copy);
-  fm.materials[0].obscured_copy = copy.toUpperCase();
+  const rows = must(fm, "the front matter").materials;
+  const row = Array.isArray(rows) ? rows[0] : undefined;
+  if (typeof row !== "object" || row === null || Array.isArray(row)) throw new TypeError("the first row is missing");
+  assert.equal(row.obscured_copy, copy);
+  row.obscured_copy = copy.toUpperCase();
   assert.deepEqual(w.cc.holdMaterials(fm, { caseId: CASE, edition: 2, at: NOW }).materials, [{ sha: copy, held: "derived" }]);
 });
 
@@ -123,6 +146,7 @@ test("R1 (T38; N779) a row listed included: true whose capture is a photo is not
 
 /* An archive held on its own bundle (evidence only), its listing recorded as acquisition records it, and members of it
    on bundles of their own, each stating its container. */
+/** @param {ArchiveFile[]} entries */
 function archiveScene(entries) {
   const w = world();
   w.member("olive");
@@ -134,8 +158,10 @@ function archiveScene(entries) {
   w.st.sql.exec(`INSERT INTO files (bundle_id, path, content, blob_sha, bytes, sha256) VALUES ('INFO-2026-0010-archive', 'snapshots/a.zip', NULL, ?, ?, ?)`,
                 archiveSha, zip.length, archiveSha);
   w.receipt(archiveSha);   // (T39) fetched by this copy (provenance R62)
+  /** @param {string} id @param {string} name @param {string | Uint8Array} data @param {string | null} contentType @returns {string} */
   const member = (id, name, data, contentType) => {
-    const s = contentType && contentType.startsWith("image/") ? w.photo(id, data, { contentType }) : w.doc(id, { text: data });
+    const s = contentType && contentType.startsWith("image/") ? w.photo(id, typeof data === "string" ? Buffer.from(data) : data, { contentType })
+                                                              : w.doc(id, { text: textOf(data) });
     const path = contentType && contentType.startsWith("image/") ? "snapshots/photo.png" : `snapshots/${id}.txt`;
     w.st.sql.exec(`UPDATE files SET content=? WHERE bundle_id=? AND path='data/provenance.json'`, JSON.stringify({ documents: [{ file: path,
       capture: { method: "unpacked", sha256: s, ...(contentType ? { content_type: contentType } : {}) },
@@ -151,7 +177,7 @@ test("R8 (T38; N779, K2291 (2)) a photo, always carried as its copy, carries non
   const p = member(PHOTO, "photo.png", png, "image/png");
   const notes = member("INFO-2026-0011-notes", "notes.txt", "the notes", null);
   w.listing(archiveSha, [{ name: "photo.png", sha256: p }, { name: "notes.txt", sha256: notes }]);
-  const copy = (await w.cc.obscureMark({ captureSha: p, areas: [area([0, 0, 4, 4])], by: OLIVE })).copy.sha256;
+  const copy = copyOf(await w.cc.obscureMark({ captureSha: p, areas: [area([0, 0, 4, 4])], by: OLIVE }));
   const r = w.cc.holdMaterials(caseFm({ materials: [obscuredRow(PHOTO, p, copy), docRow("INFO-2026-0011-notes", notes)] }),
                                { caseId: CASE, edition: 1, at: NOW });
   assert.deepEqual(r.files.map((f) => [f.kind, f.ref]), [["obscured", PHOTO], ["document", "INFO-2026-0011-notes"],
@@ -171,6 +197,7 @@ test("R8 (T38; N779, K2291 (2)) a photo, always carried as its copy, carries non
 });
 
 test("R8 (T38; K2291 (2)) whether an archive holds an image is judged from its recorded listing, fail closed: an image's name, a filed photo, an unnamed file, a nested archive holding one or never opened, or no listing at all; folders, links and other files do not", async () => {
+  /** @type {[string, ListingEntry[] | ((w: World) => ListingEntry[]) | null, boolean][]} */
   const cases = [
     ["an entry named as an image, never filed", [{ name: "DSC_0001.JPG" }], true],
     ["a filed entry that is a photo, whatever its name", (w) => [{ name: "scan.bin", sha256: w.photo("INFO-2026-0030-ph", makePng(4, 4)) }], true],
@@ -214,21 +241,22 @@ test("R13 marksLapsed answers a row whose copy is no longer the photo's current 
   await w.cc.obscureMark({ captureSha: p, areas: [area([10, 10, 14, 14], "plate")], by: OLIVE });
   assert.deepEqual(w.cc.marksLapsed(fm()), [{ ref: PHOTO, sha: p, kind: "photo", why: word("case-carriage.why.mark_photo_added") }]);
   /* prepared again on the current copy, it stands */
-  const current = w.cc.photoMarks({ captureSha: p, viewer: OLIVE }).copy.sha256;
+  const current = copyOf(w.cc.photoMarks({ captureSha: p, viewer: OLIVE }));
   assert.deepEqual(w.cc.marksLapsed(caseFm({ materials: [obscuredRow(PHOTO, p, current)] })), []);
   /* a withdrawal since (DEC-183 (2)): the copy is re-derived, so the row lapses; withdrawing every mark leaves no copy */
   await w.cc.obscureMarkWithdraw({ captureSha: p, mark: 4, reason: "the plate is the group's own", by: OLIVE });
   assert.deepEqual(w.cc.marksLapsed(caseFm({ materials: [obscuredRow(PHOTO, p, current)] })).map((x) => x.why),
                    [word("case-carriage.why.mark_photo_added")]);
-  const again = w.cc.photoMarks({ captureSha: p, viewer: OLIVE }).copy.sha256;
+  const again = copyOf(w.cc.photoMarks({ captureSha: p, viewer: OLIVE }));
   assert.equal(again, copy, "the marks standing are those of the first copy, so its pixels again");
   assert.deepEqual(w.cc.marksLapsed(caseFm({ materials: [obscuredRow(PHOTO, p, again)] })), []);
   await w.cc.obscureMarkWithdraw({ captureSha: p, mark: 1, reason: "drawn in error", by: OLIVE });
-  assert.equal(w.cc.photoMarks({ captureSha: p, viewer: OLIVE }).copy, null);
+  const pm = w.cc.photoMarks({ captureSha: p, viewer: OLIVE });
+  assert.equal("copy" in pm ? pm.copy : undefined, null);
   assert.deepEqual(w.cc.marksLapsed(caseFm({ materials: [obscuredRow(PHOTO, p, again)] })).map((x) => x.ref), [PHOTO]);
   /* a copy refused since (no current copy) lapses too */
   await w.cc.obscureMark({ captureSha: p, areas: [], by: OLIVE });
-  const now = w.cc.photoMarks({ captureSha: p, viewer: OLIVE }).copy.sha256;
+  const now = copyOf(w.cc.photoMarks({ captureSha: p, viewer: OLIVE }));
   w.st.sql.exec(`INSERT INTO photo_copies (capture, through, sha256, refused_code, at) VALUES (?, 99, NULL, 'IMAGE_DATA_CORRUPT', ?)`, p, NOW);
   assert.deepEqual(w.cc.marksLapsed(caseFm({ materials: [obscuredRow(PHOTO, p, now)] })).map((x) => x.ref), [PHOTO]);
 });
