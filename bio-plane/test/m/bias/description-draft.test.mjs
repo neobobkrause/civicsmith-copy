@@ -6,6 +6,7 @@ import { world, S, WHY } from "./world.mjs";
 import { biasOf } from "../../../src/bias/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { DescriptionDraft, Fields, SqlRow } from "../../../src/bias/index.mjs" */
+/** @import { Membership } from "../../../src/membership/index.mjs" */
 
 const A = "BIAS-2026-0001-a";
 /** A pause of `ms` milliseconds on the real clock.
@@ -128,7 +129,9 @@ test("R48: it writes nothing, installs and adopts nothing (installed false, adop
     /** @type {<T>(fn: () => T) => T} */
     const transactionSync = (fn) => fn();
     return biasOf({ storage: { sql: x.sql, transactionSync } },
-      { record: x.record, membership: { ...healthy, ...m }, promotion: { registerStep() {}, onCommitted() {} }, entities: null });
+      { record: x.record,
+        /* a deliberately partial and broken membership, to show the draft never throws (R48); stated through unknown */
+        membership: /** @type {Membership} */ (/** @type {unknown} */ ({ ...healthy, ...m })), promotion: { registerStep() {}, onCommitted() {} }, entities: null });
   };
   for (const viewer of ["member:mo", "admin"]) assert.equal(over({}).descriptionDraft({ viewer }).offered, true, `control: ${viewer}`);
   /** @type {[Fields, string[]][]} */
