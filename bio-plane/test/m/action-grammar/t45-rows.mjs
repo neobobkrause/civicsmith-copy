@@ -3,8 +3,7 @@
    awaiting T46's stamp. Since T46 (R26; N913) twenty-four of them translate by `words.json`'s `refusal.<CODE>`: `ROWS_NOW`
    below is each row as it now reads, `T45_ROWS` the record of T45's drafts. Since T47 (R28; N961) the `where`s of C-117.39 and
    C-117.48–.52 name `src/action-records/index.mjs`, whose acts raise them now. */
-import { readFileSync } from "node:fs";
-import { word, localize } from "../../../src/setup-words/index.mjs";
+import { word, localize, WORD_ROWS } from "../../../src/setup-words/index.mjs";
 
 export const T45_ROWS = {
   DETERMINATION_NOT_NONCOMPLIANT: {
@@ -173,10 +172,12 @@ export const T46_TAKEN = ["DETERMINATION_NOT_NONCOMPLIANT", "OVERRIDE_NO_GROUND"
   "MACHINE_CANNOT_RECORD_PROMISE", "PROMISE_REFUSED", "FOUND_ELSEWHERE_REFUSED", "SPEAKER_REFUSED", "FOLLOWS_ACTION_REFUSED"];
 export const T46_KEPT = ["OVERRIDE_GROUND_REFUSED", "OFFICE_STATUS_WITHOUT_OUTCOME", "REPLY_OWED_REFUSED", "LAW_STAGE_UNKNOWN"];
 
-/* The design stream's words, read from the file itself (never from the module under test). */
-const WORDS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")).words;
-/** `words.json`'s `en` for `key`, or undefined when it holds none. */
-export const wordsEn = (key) => WORDS.find((w) => w.key === key)?.en;
+/* The design stream's words, read through setup-words' list of words.json's rows (origin "design"; S5), never from the
+   module under test. */
+/** `words.json`'s `en` for `key`, or undefined when it holds none.
+ *  @param {string} key
+ *  @returns {string | undefined} */
+export const wordsEn = (key) => WORD_ROWS.find((r) => r[0] === key && r[5] === "design")?.[1];
 
 /** Each C-117.30–.58 row as it reads since T46: a taken row with `words.json`'s sentence, every other as T45 drafted it. */
 export const ROWS_NOW = Object.fromEntries(Object.entries(T45_ROWS).map(([code, row]) =>
