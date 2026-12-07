@@ -60,8 +60,44 @@ export { ACTION_KINDS, RISK_TIERS, riskTierState, ACTION_BASIS_KINDS, CORRESPOND
 export { PHRASINGS, PHRASING_KINDS, ASSERTION_RESOLUTIONS, PHRASING_MIN, PHRASING_MAX, SENTENCES_MAX, SENTENCE_MAX,
          RESOLUTION_WORDS_MAX, readAs, phrasingsFor, pointOut, assertionResolutionFindings, assertionsUnresolved };
 
+/** @import { Finding } from '../record-grammar/frontmatter.mjs' */
+/** @import { Refusal as CivilRefusal } from '../civil-time/kinds.mjs' */
+
+/** The members of a document, entry or context a caller hands in, each read and guarded here (ARCH, "Unknown values a
+ *  module reads from its own channel", case (4)).
+ *  @typedef {{[key: string]: unknown}} Members */
+/** A list a caller hands in, its items not yet guarded.
+ *  @typedef {ReadonlyArray<unknown>} List */
+/** A truthy object, arrays included (`v && typeof v === 'object'`).
+ *  @param {unknown} v @returns {v is Members} */
+const isObjectLike = (v) => !!v && typeof v === 'object';
+/** A truthy value, whose members `v && v.x` reads (a primitive's members read here are absent).
+ *  @param {unknown} v @returns {v is Members} */
+const isTruthy = (v) => !!v;
+/** A value `v?.x` reads members of: neither null nor undefined (a primitive's members read here are absent).
+ *  @param {unknown} v @returns {v is Members} */
+const hasMembers = (v) => v !== null && v !== undefined;
+/** `Array.isArray`, read as a list of values not yet guarded.
+ *  @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
+/** `list.includes(v)` for a list of texts, asked of a value not yet guarded.
+ *  @param {ReadonlyArray<string>} list @param {unknown} v @returns {boolean} */
+const isOneOf = (list, v) => typeof v === 'string' && list.includes(v);
+/** `v ?? null`: the value as given, or null when it is absent.
+ *  @param {unknown} v @returns {{} | null} */
+const orNull = (v) => (v === undefined || v === null ? null : v);
+/** An id's prefix, the text before its first `-` (`split` always answers at least one part).
+ *  @param {string} id @returns {string} */
+const idPrefix = (id) => id.split('-')[0] ?? '';
+
+/** A row of a check family: its number, the site that raises it, and the sentence a member reads.
+ *  @typedef {{check: string, where: string, translation: string}} CheckRow */
+
 /* The catalogue's finding shape (record-grammar's, its R11), for the arms here. */
+/** @param {string} check @param {'error'|'warn'|'info'} severity @param {string} message
+ *  @param {string[] | null} [repairs] @param {string} [code] @returns {Finding} */
 function f(check, severity, message, repairs, code) {
+  /** @type {Finding} */
   const out = { check, severity, message };
   if (repairs) { out.repairable = true; out.repairs = repairs; }
   if (code) out.code = code;
@@ -71,7 +107,10 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 /* R12 (T33-72; S0-10, B0.8, K1470): the subject registry's key shape is record-grammar's one id table's (`idPattern`, its
    R47), never a copy here: a counter of four or more digits, so `ENT-2026-10000` is a key and every key valid before
    stays valid. The finding's sentence is unchanged, so a document written before T33 reads byte-identically. */
-const ENTITY_ID_RE = idPattern('ENT');
+/* The id table always holds `ENT` (record-grammar's `ID_PREFIXES`), so this never throws; it shows the pattern is there. */
+const ENT_PATTERN = idPattern('ENT');
+if (!ENT_PATTERN) throw new Error("action-grammar: record-grammar's id table holds no ENT pattern");
+const ENTITY_ID_RE = ENT_PATTERN;
 const UNWRITABLE = /["\\\r\n]/;
 
 /* ---------------------------------------------------------------------------------------------- R7: the endings */
@@ -88,16 +127,19 @@ export const RESOLUTIONS = Object.freeze(["complied", "denied", "escalated", "wi
  *  active profiles' combined view (`jurisdictions` R25); no kind, law, office or deadline is written here. */
 export const PRODUCT_KINDS = Object.freeze(["records_request", "request_for_comment", "other"]);
 
-/** R10, R40: the kinds this instance accepts on a creation: the product's own, then the view's `action_kinds`. */
+/** R10, R40: the kinds this instance accepts on a creation: the product's own, then the view's `action_kinds`.
+ *  @param {unknown} view the combined view (`jurisdictions` R25), guarded here
+ *  @returns {string[]} */
 export function actionKinds(view) {
   const out = [...PRODUCT_KINDS];
-  for (const k of (view && Array.isArray(view.action_kinds) ? view.action_kinds : []))
-    if (k && typeof k.kind === "string" && !out.includes(k.kind)) out.push(k.kind);
+  for (const k of (isTruthy(view) && isList(view.action_kinds) ? view.action_kinds : []))
+    if (isTruthy(k) && typeof k.kind === "string" && !out.includes(k.kind)) out.push(k.kind);
   return out;
 }
 
 /** R4, R41: a kind an action was written with before R10 (the legacy suite, `cpra_request` among them) reads as
- *  written: the audit does not flag it and a revision may carry it forward. Only a creation is asked R10. */
+ *  written: the audit does not flag it and a revision may carry it forward. Only a creation is asked R10.
+ *  @param {unknown} kind @returns {boolean} */
 export function kindReadsAsWritten(kind) { return typeof kind === "string" && ACTION_KINDS.includes(kind); }
 
 /* ---------------------------------------------------------------------------------------------- R4–R6: the records law */
@@ -105,12 +147,19 @@ export function kindReadsAsWritten(kind) { return typeof kind === "string" && AC
 /** R4: the longest `law` a records request carries: a citation, never the law's text. */
 export const RECORDS_LAW_MAX = 200;
 
+/** One finding of the records-law arm, as the refusal carries it.
+ *  @typedef {{check: string, detail: string, repairs: string[]}} RecordsLawFinding */
+/** The refusal `recordsLawRefusal` answers: its code, row and sentence, and each finding.
+ *  @typedef {{ok: false, reason: string, code: string, check: string, translation: string, detail: string,
+ *    findings: RecordsLawFinding[]}} RecordsLawRefusal */
 /** R4, R6 (N297, K275): C-2.10's law arm, and the one site that mints `RECORDS_LAW_REFUSED`. `law` is stated only on a
  *  `records_request`, as a string of at most `RECORDS_LAW_MAX` characters with no quote, backslash or line break;
  *  absent reads undetermined. Answers null, or the refusal with its row and each finding (`{check, detail, repairs}`):
- *  the write refuses by it and the audit reports its findings, so the two say one thing. */
+ *  the write refuses by it and the audit reports its findings, so the two say one thing.
+ *  @param {unknown} fm the action's front matter, guarded here
+ *  @returns {RecordsLawRefusal | null} */
 export function recordsLawRefusal(fm) {
-  if (!fm || typeof fm !== "object" || !Object.prototype.hasOwnProperty.call(fm, "law")) return null;
+  if (!isObjectLike(fm) || !Object.prototype.hasOwnProperty.call(fm, "law")) return null;
   const law = fm.law;
   if (law === null || law === undefined || law === "") return null;
   const found = fm.action_kind !== "records_request"
@@ -128,18 +177,28 @@ export function recordsLawRefusal(fm) {
 }
 
 /** R4, R6: the law arm's findings, as the audit reports them (R37), read from `recordsLawRefusal`, each carrying its
- *  code. */
+ *  code.
+ *  @param {unknown} fm the action's front matter, guarded here
+ *  @param {Finding[]} findings pushed to in place
+ *  @returns {void} */
 export function recordsLawFindings(fm, findings) {
   const r = recordsLawRefusal(fm);
   if (r) for (const x of r.findings) findings.push(f(x.check, "error", x.detail, x.repairs, r.code));
 }
 
+/** The records law's state, `recordsLawOf`'s answer.
+ *  @typedef {{state: 'undetermined', law: null, says: string}
+ *    | {state: 'machine_stated', law: string, by: string, says: string}
+ *    | {state: 'stated', law: string, by?: string, says: string}} RecordsLawState */
 /** R5: the records law's state as the record can support it: `stated` by a member, `machine_stated` (written by a
  *  machine credential before C-32.20's fence, read from its recorded author class and never rewritten), or
- *  `undetermined`. `author` is the recorded author of the version that first stated it, when the caller has it. */
+ *  `undetermined`. `author` is the recorded author of the version that first stated it, when the caller has it.
+ *  @param {unknown} fm the action's front matter, guarded here
+ *  @param {string | null} [author] the recorded author's identity; absent or null is none
+ *  @returns {RecordsLawState} */
 export function recordsLawOf(fm, author = null) {
-  const law = fm && typeof fm.law === "string" && fm.law.trim() ? fm.law.trim() : null;
-  if (!fm || fm.action_kind !== "records_request" || !law)
+  const law = isTruthy(fm) && typeof fm.law === "string" && fm.law.trim() ? fm.law.trim() : null;
+  if (!isTruthy(fm) || fm.action_kind !== "records_request" || !law)
     return { state: "undetermined", law: null,
              says: word("action-grammar.says.undetermined_member_stated") };
   if (author && isMachineIdentity(author))
@@ -154,11 +213,14 @@ export function recordsLawOf(fm, author = null) {
 export const SEEKS_MAX = 12;
 export const SEEKS_PART_MAX = 200;
 const SEEKS_PARTS = ["progression", "entity", "stage"];
+/** One stage a records request seeks.
+ *  @typedef {{progression: string, entity: string, stage: string}} SeeksItem */
 
 /* An item is well formed when it is exactly `{progression, entity, stage}`, each a non-empty string of at most
    SEEKS_PART_MAX characters; answers why not, or null. */
+/** @param {unknown} item @returns {string | null} */
 function seeksItemFault(item) {
-  if (!item || typeof item !== "object" || Array.isArray(item)) return "is not a {progression, entity, stage} entry";
+  if (!isBlock(item)) return "is not a {progression, entity, stage} entry";
   const extra = Object.keys(item).filter((k) => !SEEKS_PARTS.includes(k));
   if (extra.length) return `carries ${extra.map((k) => k.slice(0, 40)).join(", ")}: an entry names only its progression, entity and stage`;
   for (const k of SEEKS_PARTS) {
@@ -168,17 +230,26 @@ function seeksItemFault(item) {
   }
   return null;
 }
-const seeksKey = (item) => JSON.stringify(SEEKS_PARTS.map((k) => item[k]));
+/* `seeksItemFault` finds no fault (every fault it answers is a non-empty sentence). */
+/** @param {unknown} item @returns {item is SeeksItem} */
+const isSeeksItem = (item) => seeksItemFault(item) === null;
+/* The parts in SEEKS_PARTS' order, each named. */
+/** @param {SeeksItem} item @returns {string} */
+const seeksKey = (item) => JSON.stringify([item.progression, item.entity, item.stage]);
 
 /** R13: the stages of progression instances a `records_request` asks the records for, as its `seeks` states them: each
  *  well-formed item once, in order, as `{progression, entity, stage}`; `[]` when absent, on another kind, or when `seeks`
- *  is not a list. Pure; never throws. */
+ *  is not a list. Pure; never throws.
+ *  @param {unknown} fm the action's front matter, guarded here
+ *  @returns {SeeksItem[]} */
 export function seeksOf(fm) {
-  if (!fm || typeof fm !== "object" || fm.action_kind !== "records_request" || !Array.isArray(fm.seeks)) return [];
+  if (!isObjectLike(fm) || fm.action_kind !== "records_request" || !isList(fm.seeks)) return [];
+  /** @type {Set<string>} */
   const seen = new Set();
+  /** @type {SeeksItem[]} */
   const out = [];
   for (const item of fm.seeks) {
-    if (seeksItemFault(item)) continue;
+    if (!isSeeksItem(item)) continue;
     const key = seeksKey(item);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -192,28 +263,33 @@ export function seeksOf(fm) {
  *  list of 1 to SEEKS_MAX items; each malformed item; each item repeating an earlier one; each item whose stage `facts`
  *  says its progression does not declare. `facts.stages` is the caller's reading of `progressions` (`actions` R70):
  *  `{[progression]: [stage key, …]}` for a progression it holds, `null` for one it does not; a progression it names no
- *  entry for is not judged here. Absent `seeks` (undefined or null) pushes nothing. It reads no record; never throws. */
+ *  entry for is not judged here. Absent `seeks` (undefined or null) pushes nothing. It reads no record; never throws.
+ *  @param {unknown} fm the action's front matter, guarded here
+ *  @param {unknown} facts the caller's `{stages}`, guarded here
+ *  @param {Finding[]} findings pushed to in place
+ *  @returns {void} */
 export function seeksFindings(fm, facts, findings) {
-  if (!fm || typeof fm !== "object" || fm.seeks === undefined || fm.seeks === null) return;
+  if (!isObjectLike(fm) || fm.seeks === undefined || fm.seeks === null) return;
   const row = ACTION_CATALOGUE_CHECKS.SEEKS_REFUSED;
   const REPAIRS = ["name each stage sought as {progression, entity, stage}, once each, at most twelve, each stage one its progression declares"];
   /* DEC-49 REGION is-seeks */
+  /** @param {string} message @param {string[]} [repairs] */
   const push = (message, repairs = REPAIRS) => findings.push(f(row.check, "error", message, repairs, "SEEKS_REFUSED"));
   if (fm.action_kind !== "records_request") {
     push(localize('action-grammar.checks.seeks_is_stated_on_a', 'seeks is stated on a \'{String}\' action: only a records_request names the stages it asks the records for (R13)', { String: String(String(fm.action_kind).slice(0, 40)) }), ["remove seeks, or make the kind records_request"]);
     return;
   }
-  if (!Array.isArray(fm.seeks) || !fm.seeks.length) {
+  if (!isList(fm.seeks) || !fm.seeks.length) {
     push(localize('action-grammar.checks.seeks_is_not_a_list_of', 'seeks is not a list of 1 to {SEEKS_MAX} {progression, entity, stage} entries (R13)', { SEEKS_MAX: String(SEEKS_MAX) }));
     return;
   }
   if (fm.seeks.length > SEEKS_MAX)
     push(localize('action-grammar.checks.seeks_holds_length_entries_at', 'seeks holds {length} entries; at most {SEEKS_MAX} (R13)', { length: String(fm.seeks.length), SEEKS_MAX: String(SEEKS_MAX) }));
-  const stages = facts && typeof facts === "object" && facts.stages && typeof facts.stages === "object" ? facts.stages : null;
+  const stages = isObjectLike(facts) && isObjectLike(facts.stages) ? facts.stages : null;
+  /** @type {Set<string>} */
   const seen = new Set();
   fm.seeks.forEach((item, i) => {
-    const fault = seeksItemFault(item);
-    if (fault) { push(`seeks[${i}] ${fault} (R13)`); return; }
+    if (!isSeeksItem(item)) { push(`seeks[${i}] ${seeksItemFault(item)} (R13)`); return; }
     const key = seeksKey(item);
     if (seen.has(key)) { push(localize('action-grammar.checks.seeks_i_repeats_an_earlier', 'seeks[{i}] repeats an earlier entry: each stage sought is named once (R13)', { i: String(i) })); return; }
     seen.add(key);
@@ -221,7 +297,7 @@ export function seeksFindings(fm, facts, findings) {
     const declared = stages[item.progression];
     if (declared === null)
       push(localize('action-grammar.checks.seeks_i_progression_progression_is', 'seeks[{i}].progression \'{progression}\' is not a progression this record holds (R13)', { i: String(i), progression: String(item.progression.slice(0, 40)) }));
-    else if (!Array.isArray(declared) || !declared.includes(item.stage))
+    else if (!isList(declared) || !declared.includes(item.stage))
       push(localize('action-grammar.checks.seeks_i_stage_stage_is', 'seeks[{i}].stage \'{stage}\' is not a stage progression \'{progression}\' declares (R13)', { i: String(i), stage: String(item.stage.slice(0, 40)), progression: String(item.progression.slice(0, 40)) }));
   });
   /* END DEC-49 REGION is-seeks */
@@ -235,11 +311,17 @@ export const ADDRESSEE_KINDS = Object.freeze(["office", "press", "organisation",
 /** R9: the longest description of an audience addressee. */
 export const AUDIENCE_DESCRIPTION_MAX = 500;
 
+/** The counterparty as an office: its role and body (either may be absent, not both), its level and subject registry key
+ *  when stated, and whether it was read from the earlier `{state: named, name}` shape.
+ *  @typedef {{role: string | null, body: string | null, level: string | null, entity_id: string | null,
+ *    legacy: boolean}} CounterpartyOffice */
 /** R9: the counterparty as an office, `{role, body}`, from either shape: the office shape as written, or the earlier
  *  `{state: named, name}` read with its name as the office's role and no body. Null for any other addressee: a named
- *  non-office, an audience, an undetermined or absent one. */
+ *  non-office, an audience, an undetermined or absent one.
+ *  @param {unknown} cp the counterparty block, guarded here
+ *  @returns {CounterpartyOffice | null} */
 export function counterpartyOffice(cp) {
-  if (!cp || typeof cp !== "object" || Array.isArray(cp) || cp.state !== "named") return null;
+  if (!isBlock(cp) || cp.state !== "named") return null;
   if (cp.kind !== undefined && cp.kind !== null && cp.kind !== "office") return null;
   const role = typeof cp.role === "string" && cp.role.trim() ? cp.role.trim() : null;
   const body = typeof cp.body === "string" && cp.body.trim() ? cp.body.trim() : null;
@@ -251,42 +333,54 @@ export function counterpartyOffice(cp) {
 }
 
 /** R3, R9, R27: the name a quote's counterparty is matched by: an office as "role, body" (an earlier name as written),
- *  another named addressee as "role, organisation", and none for an audience or an undetermined one. */
+ *  another named addressee as "role, organisation", and none for an audience or an undetermined one.
+ *  @param {unknown} cp the counterparty block, guarded here
+ *  @returns {string | null} */
 export function counterpartyName(cp) {
   const o = counterpartyOffice(cp);
   if (o) return o.legacy || !o.body ? o.role : o.role ? `${o.role}, ${o.body}` : o.body;
-  if (!cp || typeof cp !== "object" || Array.isArray(cp) || cp.state !== "named" || !ADDRESSEE_KINDS.includes(cp.kind)) return null;
+  if (!isBlock(cp) || cp.state !== "named" || !isOneOf(ADDRESSEE_KINDS, cp.kind)) return null;
   const role = typeof cp.role === "string" ? cp.role.trim() : "";
   const org = typeof cp.organisation === "string" ? cp.organisation.trim() : "";
   return role && org ? `${role}, ${org}` : null;
 }
 
-/** R8, R9: whether the addressee is an office (`ADDRESSEE_NOT_AN_OFFICE` asks it of a breach action). */
+/** R8, R9: whether the addressee is an office (`ADDRESSEE_NOT_AN_OFFICE` asks it of a breach action).
+ *  @param {unknown} cp the counterparty block, guarded here
+ *  @returns {boolean} */
 export function addresseeIsOffice(cp) { return !!counterpartyOffice(cp); }
 
 /* ---------------------------------------------------------------------------------------------- R33: the clock's mechanical write */
 
+/** One clock entry whose status moved otherwise than the mechanical write may: its position, and the status it held and
+ *  the status it would hold, each as written (any value), or null when the entry or its status is absent.
+ *  @typedef {{ord: number, from: {} | null, to: {} | null}} ClockMove */
 /** R33 (I-11), R27 (T47; N959): the one machine write to a clock is `deadline-recheck`, which may move a `pending` entry
  *  whose date has passed to `overdue`, and nothing else. Answers, as `[{ord, from, to}]` compared by position, every entry
  *  whose status moved otherwise. This is R33's DATE rule alone: an entry passes once its held `date` is before
  *  `todayIso`'s day, and no time of day is read, so a timed entry (`due_at`, `action-clocks` R3) moved on its own day is
  *  answered like any other; admitting it once its instant has passed is `actions`' own arm (its R98), which filters this
- *  answer. A `todayIso` that names no day passes no entry. */
+ *  answer. A `todayIso` that names no day passes no entry.
+ *  @param {unknown} heldClock the clock as held, guarded here
+ *  @param {unknown} nextClock the clock as the write would leave it, guarded here
+ *  @param {unknown} todayIso today, `YYYY-MM-DD…`; anything else names no day
+ *  @returns {ClockMove[]} */
 export function clockMovesNotMechanical(heldClock, nextClock, todayIso) {
-  const held = Array.isArray(heldClock) ? heldClock : [];
-  const next = Array.isArray(nextClock) ? nextClock : [];
+  const held = isList(heldClock) ? heldClock : [];
+  const next = isList(nextClock) ? nextClock : [];
   /* R27: `todayIso`'s day, or null when it names none (before T47 an absent one read as the text "undefined" or "null",
      after every date, and so passed every entry). */
   const today = typeof todayIso === "string" && DATE_RE.test(todayIso.slice(0, 10)) ? todayIso.slice(0, 10) : null;
+  /** @type {ClockMove[]} */
   const bad = [];
   for (let i = 0; i < Math.max(held.length, next.length); i++) {
     const a = held[i], b = next[i];
-    const sa = a && typeof a === "object" ? a.status : undefined;
-    const sb = b && typeof b === "object" ? b.status : undefined;
+    const sa = isObjectLike(a) ? a.status : undefined;
+    const sb = isObjectLike(b) ? b.status : undefined;
     if (sa === sb) continue;
-    const passed = !!today && a && typeof a.date === "string" && DATE_RE.test(a.date) && a.date < today;
+    const passed = !!today && isTruthy(a) && typeof a.date === "string" && DATE_RE.test(a.date) && a.date < today;
     if (sa === "pending" && sb === "overdue" && passed) continue;
-    bad.push({ ord: i, from: sa ?? null, to: sb ?? null });
+    bad.push({ ord: i, from: orNull(sa), to: orNull(sb) });
   }
   return bad;
 }
@@ -299,6 +393,28 @@ export function clockMovesNotMechanical(heldClock, nextClock, todayIso) {
 export const RISK_TIER_REASON_MAX = 500;
 export const RISK_TIER_HISTORY_MAX = 200;
 
+/** A tier as `riskTierState` answers it.
+ *  @typedef {'undetermined' | 1 | 2 | 3 | null} TierState */
+/** A revision the grammar reads: each part present, `tier` 1, 2 or 3.
+ *  @typedef {{ord: number, readable: true, tier: 1 | 2 | 3, tier_words: string | null, prior: 'undetermined' | 1 | 2 | 3,
+ *    prior_words: string | null, by: string, at: string, reason: string}} ReadTierRevision */
+/** An entry of `risk_tier_history` as `riskTierHistoryOf` answers it: a revision it reads; a block it cannot read as one,
+ *  with the parts it found; or an entry that is not a block, its position alone.
+ *  @typedef {ReadTierRevision
+ *    | {ord: number, readable: false, tier: TierState, tier_words: string | null, prior: TierState,
+ *       prior_words: string | null, by: string | null, at: string | null, reason: string | null}
+ *    | {ord: number, readable: false}} TierRevision */
+/** `riskTierHistoryOf`'s answer. `intake.tier` is undefined when the first entry is not a block.
+ *  @typedef {{current: TierState, current_words: string | null,
+ *    intake: {tier: TierState | undefined, tier_words: string | null, by: null, stated: string},
+ *    revisions: TierRevision[], stated: string}} TierHistory */
+/** The words `RISK_TIERS` holds for a tier, or null: `RISK_TIERS[t] ?? null`, each of its keys named.
+ *  @param {unknown} t @returns {string | null} */
+function tierWords(t) {
+  return (t === 1 ? RISK_TIERS[1] : t === 2 ? RISK_TIERS[2] : t === 3 ? RISK_TIERS[3]
+    : t === 'undetermined' ? RISK_TIERS.undetermined : undefined) ?? null;
+}
+
 /** REC-214: THE ONE READER OF AN ACTION'S TIER HISTORY. The action's read (`op=projection`'s action block), the
  *  act's own answer read this (R8, proved by `test/m/action-grammar/`), so what a surface is shown and what the bytes hold cannot come
  *  apart (UI-104 renders it; REC-215's labelled machine proposal is read BESIDE it and never inside it).
@@ -308,25 +424,32 @@ export const RISK_TIER_HISTORY_MAX = 200;
  *  `risk_tier` with no attribution of its own (UI-85, D-483), so the record cannot say which member stated it,
  *  and saying the action's creator did would be an inference it cannot support. With no revision, `intake` is
  *  the current tier. An entry the grammar cannot read is returned with `readable: false`, never dropped: an
- *  append-only history that silently loses a row is the overwrite this act exists to refuse. */
+ *  append-only history that silently loses a row is the overwrite this act exists to refuse.
+ *  @param {unknown} fm the action's front matter, guarded here
+ *  @returns {TierHistory} */
 export function riskTierHistoryOf(fm) {
-  const raw = fm && Array.isArray(fm.risk_tier_history) ? fm.risk_tier_history : [];
+  const raw = isTruthy(fm) && isList(fm.risk_tier_history) ? fm.risk_tier_history : [];
+  /** @type {TierRevision[]} */
   const revisions = raw.map((e, i) => {
-    if (!e || typeof e !== 'object' || Array.isArray(e)) return { ord: i, readable: false };
+    if (!isBlock(e)) return { ord: i, readable: false };
     const tier = riskTierState(e.tier);
     const prior = riskTierState(e.prior);
     const by = typeof e.by === 'string' && e.by.trim() ? e.by.trim() : null;
     const at = typeof e.at === 'string' && e.at.trim() ? e.at.trim() : null;
     const reason = typeof e.reason === 'string' && e.reason.trim() ? e.reason.trim() : null;
-    return { ord: i, readable: tier !== null && tier !== 'undetermined' && prior !== null && !!by && !!at && !!reason,
-             tier, tier_words: RISK_TIERS[tier] ?? null, prior, prior_words: RISK_TIERS[prior] ?? null,
-             by, at, reason };
+    const readable = tier !== null && tier !== 'undetermined' && prior !== null && !!by && !!at && !!reason;
+    /* The one entry, built alike either way, so the checker sees a readable entry's parts are present. */
+    return readable
+      ? { ord: i, readable, tier, tier_words: tierWords(tier), prior, prior_words: tierWords(prior), by, at, reason }
+      : { ord: i, readable, tier, tier_words: tierWords(tier), prior, prior_words: tierWords(prior), by, at, reason };
   });
-  const current = riskTierState(fm ? fm.risk_tier : undefined);
-  const intakeTier = revisions.length ? revisions[0].prior : current;
+  const current = riskTierState(isTruthy(fm) ? fm.risk_tier : undefined);
+  /* The first entry's `prior`; an entry that is not a block has none (undefined, as it always read). */
+  const first = revisions[0];
+  const intakeTier = revisions.length ? (first && 'prior' in first ? first.prior : undefined) : current;
   return {
-    current, current_words: RISK_TIERS[current] ?? null,
-    intake: { tier: intakeTier, tier_words: RISK_TIERS[intakeTier] ?? null, by: null,
+    current, current_words: tierWords(current),
+    intake: { tier: intakeTier, tier_words: tierWords(intakeTier), by: null,
               stated: intakeTier === 'undetermined'
                 ? word('action-grammar.member_stated_tier')
                 : word('action-grammar.stated_action_created') },
@@ -340,17 +463,19 @@ export function riskTierHistoryOf(fm) {
 /** REC-214: C-2.10's tier-history arm. Judges the SHAPE and the CHAIN — each entry names a member, a time, a
  *  reason, a tier of 1, 2 or 3 and the tier it replaced; each `prior` is the tier the entry before it set; and
  *  the last entry's tier is the tier the document states. A chain that does not close is the record claiming a
- *  history its bytes do not carry. It cannot judge whether a reason is a good one, and does not try. */
+ *  history its bytes do not carry. It cannot judge whether a reason is a good one, and does not try.
+ *  @param {Members} fm @param {Finding[]} findings */
 function riskTierHistoryFindings(fm, findings) {
   if (!Object.prototype.hasOwnProperty.call(fm, 'risk_tier_history') || fm.risk_tier_history === null
-      || (Array.isArray(fm.risk_tier_history) && !fm.risk_tier_history.length)) return;
-  if (!Array.isArray(fm.risk_tier_history)) {
+      || (isList(fm.risk_tier_history) && !fm.risk_tier_history.length)) return;
+  if (!isList(fm.risk_tier_history)) {
     findings.push(f('C-2.10', 'error', 'risk_tier_history is not a list of revisions (REC-214)'));
     return;
   }
   if (fm.risk_tier_history.length > RISK_TIER_HISTORY_MAX)
     findings.push(f('C-2.10', 'error', `risk_tier_history holds ${fm.risk_tier_history.length} entries; at most ${RISK_TIER_HISTORY_MAX}`));
   const h = riskTierHistoryOf(fm);
+  /** @type {ReadTierRevision | null} */
   let prev = null;
   for (const e of h.revisions) {
     if (!e.readable) {
@@ -382,6 +507,11 @@ export const GOVERNING_LAWS_MAX = 12;
    not quote one. */
 export const CITATION_MAX = 200;
 
+/** The governing laws as `governingLawsOf` reads them: stated with who set them and when, or undetermined, with the
+ *  sentence a reader is shown.
+ *  @typedef {{state: 'stated', laws: {level: string, citation: string}[], by: string | null, at: string | null,
+ *    stated: string}
+ *    | {state: 'undetermined', laws: {level: string, citation: string}[], by: null, at: null, stated: string}} GoverningLaws */
 /** D-149: WHICH LAWS GOVERN THIS ACTION, AS THE RECORD CAN SUPPORT IT. The one reader: the action's own read
  *  (`op=projection`'s action block) reads this function (R8, proved by `test/m/action-grammar/`), so the sentence a reader is shown and
  *  the state it describes cannot come apart.
@@ -395,12 +525,15 @@ export const CITATION_MAX = 200;
  *  `cpra_request` IS THE ONE KIND THAT NAMES A LAW, and it is read as exactly that and nothing more: the kind
  *  is its member's statement that the CPRA governs (D-149), so the undetermined sentence names it — and the
  *  LIST stays undetermined, because whether a federal law or a local ordinance also governs is not in the
- *  kind. The document is not rewritten and no citation is synthesised from the kind. */
+ *  kind. The document is not rewritten and no citation is synthesised from the kind.
+ *  @param {unknown} fm the action's front matter, guarded here
+ *  @returns {GoverningLaws} */
 export function governingLawsOf(fm) {
-  const raw = fm && Array.isArray(fm.governing_laws) ? fm.governing_laws : [];
-  const laws = raw.filter((l) => l && typeof l === 'object' && !Array.isArray(l))
+  const raw = isTruthy(fm) && isList(fm.governing_laws) ? fm.governing_laws : [];
+  const laws = raw.filter(isBlock)
     .map((l) => ({ level: String(l.level ?? ''), citation: String(l.citation ?? '') }));
-  if (laws.length) {
+  /* A list was read, so `fm` is a block. */
+  if (laws.length && isTruthy(fm)) {
     return { state: 'stated', laws,
              by: typeof fm.governing_laws_by === 'string' && fm.governing_laws_by ? fm.governing_laws_by : null,
              at: typeof fm.governing_laws_at === 'string' && fm.governing_laws_at ? fm.governing_laws_at : null,
@@ -408,7 +541,7 @@ export function governingLawsOf(fm) {
   }
   /* R41: an action written with an old kind that named a records law reads as written; the sentence says so and
      names no law itself (no outward text of this module names one). */
-  const kindNames = fm && fm.action_kind === 'cpra_request';
+  const kindNames = isTruthy(fm) && fm.action_kind === 'cpra_request';
   return { state: 'undetermined', laws: [], by: null, at: null,
            stated: word('action-grammar.undetermined_member_stated', { value: kindNames ? localize('action-grammar.checks.kind_as_written_named', ' This action\'s kind, as written, named the records law it was made under; the record names no law from it, and nothing else is inferred from the kind.') : '' }) };
 }
@@ -416,12 +549,13 @@ export function governingLawsOf(fm) {
 /** D-149: C-2.10's governing-law arm. Judges the SHAPE of `governing_laws[]` and the coherence of its
  *  attribution; it cannot judge whether a citation is the right law, and says so by not trying — a member
  *  reads the law. Absent or `[]` is the honest undetermined and passes; a list is attributed or it is refused,
- *  because a citation nobody stated is the record asserting a legal frame no member chose. */
+ *  because a citation nobody stated is the record asserting a legal frame no member chose.
+ *  @param {Members} fm @param {Finding[]} findings */
 function governingLawsFindings(fm, findings) {
   const has = Object.prototype.hasOwnProperty.call(fm, 'governing_laws');
   const by = typeof fm.governing_laws_by === 'string' ? fm.governing_laws_by.trim() : '';
   const at = typeof fm.governing_laws_at === 'string' ? fm.governing_laws_at.trim() : '';
-  if (!has || fm.governing_laws === null || (Array.isArray(fm.governing_laws) && !fm.governing_laws.length)) {
+  if (!has || fm.governing_laws === null || (isList(fm.governing_laws) && !fm.governing_laws.length)) {
     if (by || at)
       findings.push(f('C-2.10', 'error',
         'governing_laws is empty and governing_laws_by/_at name an act that set it: an attribution with no '
@@ -429,18 +563,18 @@ function governingLawsFindings(fm, findings) {
         ['set the list with op=actionlaws', 'or remove governing_laws_by and governing_laws_at']));
     return;
   }
-  if (!Array.isArray(fm.governing_laws)) {
+  if (!isList(fm.governing_laws)) {
     findings.push(f('C-2.10', 'error', 'governing_laws is not a list of {level, citation} entries (D-149)'));
     return;
   }
   if (fm.governing_laws.length > GOVERNING_LAWS_MAX)
     findings.push(f('C-2.10', 'error', `governing_laws holds ${fm.governing_laws.length} entries; at most ${GOVERNING_LAWS_MAX}`));
   fm.governing_laws.forEach((l, i) => {
-    if (!l || typeof l !== 'object' || Array.isArray(l)) {
+    if (!isBlock(l)) {
       findings.push(f('C-2.10', 'error', `governing_laws[${i}] is not a {level, citation} entry`)); return;
     }
     /* R31 (`jurisdictions`): the profile's law levels; D-149's `local`, on an action recorded before, reads as written. */
-    if (!LAW_LEVELS.includes(l.level) && l.level !== 'local')
+    if (!isOneOf(LAW_LEVELS, l.level) && l.level !== 'local')
       findings.push(f('C-2.10', 'error', `governing_laws[${i}].level '${l.level}' is not one of: ${LAW_LEVELS.join(', ')}`));
     const c = typeof l.citation === 'string' ? l.citation.trim() : '';
     if (!c) findings.push(f('C-2.10', 'error', `governing_laws[${i}].citation is empty: a law is named by its citation`));
@@ -532,13 +666,16 @@ const COUNTERPARTY_PLACEHOLDER = word('action-grammar.named');
  *  document arrived in answer to an ask, and op=actioncorrespond writes it from
  *  a correspondence entry that already carries the date, the medium, the party
  *  and either the hash or the named account. Demanding prose on top of that
- *  would be asking a member to justify a fact the ledger already holds. */
+ *  would be asking a member to justify a fact the ledger already holds.
+ *  @param {unknown} fm the document's front matter, guarded here
+ *  @param {Finding[]} findings pushed to in place
+ *  @returns {void} */
 export function respondsToEdgeFindings(fm, findings) {
-  const refs = Array.isArray(fm?.references) ? fm.references : [];
+  const refs = hasMembers(fm) && isList(fm.references) ? fm.references : [];
   refs.forEach((r, i) => {
-    if (!r || typeof r !== 'object' || r.rel !== 'responds_to') return;
+    if (!isObjectLike(r) || r.rel !== 'responds_to') return;
     const target = typeof r.target === 'string' ? r.target : '';
-    if (!BUNDLE_ID_RE.test(target) || OBJECT_TYPES[target.split('-')[0]] !== 'action') {
+    if (!BUNDLE_ID_RE.test(target) || OBJECT_TYPES[idPrefix(target)] !== 'action') {
       findings.push(f('C-6.1', 'error',
         `references[${i}] is a responds_to edge whose target '${String(r.target).slice(0, 40)}' is not an ACTION: `
         + `this edge says "this is what came back when we asked", so it points at the ask`,
@@ -557,8 +694,12 @@ export function respondsToEdgeFindings(fm, findings) {
  *  `undetermined` counterparty carrying a name (or an `entity_id`, which names
  *  harder — it points at a registry subject) asserts one while wearing the
  *  label that says it does not. Both are the D-130 move in a different field,
- *  so both are refused here rather than left for a reader to notice. */
+ *  so both are refused here rather than left for a reader to notice.
+ *  @param {unknown} fm the action's front matter, guarded here
+ *  @param {Finding[]} findings pushed to in place
+ *  @returns {void} */
 export function counterpartyFindings(fm, findings) {
+  /** @param {unknown} v @returns {boolean} */
   const isPlaceholder = (v) =>
     typeof v === 'string' && v.trim().toLowerCase() === COUNTERPARTY_PLACEHOLDER;
   const REPAIRS = [
@@ -566,7 +707,7 @@ export function counterpartyFindings(fm, findings) {
     'or describe an audience: counterparty.state = audience with counterparty.description',
     'or state that it is undetermined: counterparty.state = undetermined with an authored counterparty.basis saying why',
   ];
-  const cp = fm && typeof fm === 'object' ? fm.counterparty : undefined;
+  const cp = isObjectLike(fm) ? fm.counterparty : undefined;
 
   /* The pre-REC-23 flat shape, and the one every action written before this
      item carries. Named separately from a missing block because the repair is
@@ -579,14 +720,14 @@ export function counterpartyFindings(fm, findings) {
       REPAIRS));
     return;
   }
-  if (!cp || typeof cp !== 'object' || Array.isArray(cp)) {
+  if (!isBlock(cp)) {
     findings.push(f('C-2.10', 'error',
       'counterparty block is missing: an action names who it is addressed to, or states that it is undetermined and why',
       REPAIRS));
     return;
   }
 
-  if (!COUNTERPARTY_STATES.includes(cp.state)) {
+  if (!isOneOf(COUNTERPARTY_STATES, cp.state)) {
     findings.push(f('C-2.10', 'error',
       `counterparty.state '${cp.state}' is not one of: ${COUNTERPARTY_STATES.join(', ')}`, REPAIRS));
     return;
@@ -597,6 +738,7 @@ export function counterpartyFindings(fm, findings) {
      person. The earlier `{state: named, name}` reads as written, its name as the office's (`counterpartyOffice`), and is
      not refused by the audit; a WRITE that states a new counterparty in that shape is refused at the act (R7). Each
      finding names its arm. */
+  /** @param {unknown} v @returns {string} */
   const str = (v) => (typeof v === 'string' ? v.trim() : '');
   const name = str(cp.name), role = str(cp.role), body = str(cp.body), basis = str(cp.basis);
   const org = str(cp.organisation), description = str(cp.description);
@@ -608,7 +750,7 @@ export function counterpartyFindings(fm, findings) {
         + 'an addressee or a reason (D-130)', REPAIRS));
   if (cp.state === 'named') {
     const kind = cp.kind === undefined || cp.kind === null ? 'office' : cp.kind;
-    if (!ADDRESSEE_KINDS.includes(kind)) {
+    if (!isOneOf(ADDRESSEE_KINDS, kind)) {
       findings.push(f('C-2.10', 'error', localize('action-grammar.checks.counterparty_kind_string_is_not', 'counterparty.kind \'{String}\' is not one of: {ADDRESSEE_KINDS} (R9, arm: kind)', { String: String(String(cp.kind).slice(0, 40)), ADDRESSEE_KINDS: String(ADDRESSEE_KINDS.join(', ')) }), REPAIRS));
       return;
     }
@@ -663,6 +805,7 @@ export function counterpartyFindings(fm, findings) {
  *  C-2.10 finding naming the arm `holder` (`actions` answers it `COUNTERPARTY_REFUSED`, its R9). Absent (or null) pushes
  *  nothing, so every finding on a counterparty without a holder is unchanged. */
 export const HOLDER_NAME_MAX = 200;
+/** @param {Members} cp @param {unknown} arm @param {Finding[]} findings @param {string[]} repairs */
 function holderFindings(cp, arm, findings, repairs) {
   if (cp.holder === undefined || cp.holder === null) return;
   if (arm !== 'press') {
@@ -672,7 +815,7 @@ function holderFindings(cp, arm, findings, repairs) {
   }
   const h = cp.holder;
   const name = typeof h === 'string' ? h
-    : h && typeof h === 'object' && !Array.isArray(h) && Object.keys(h).every((k) => k === 'name') ? h.name : null;
+    : isBlock(h) && Object.keys(h).every((k) => k === 'name') ? h.name : null;
   if (!(typeof name === 'string' && name.trim() && name.length <= HOLDER_NAME_MAX && !UNWRITABLE.test(name)))
     findings.push(f('C-2.10', 'error', localize('action-grammar.checks.counterparty_holder_is_not_the', 'counterparty.holder is not the reporter\'s name, 1 to {HOLDER_NAME_MAX} characters and no quote, backslash or line break (R9, arm: holder)', { HOLDER_NAME_MAX: String(HOLDER_NAME_MAX) }), repairs));
 }
@@ -684,53 +827,87 @@ function holderFindings(cp, arm, findings, repairs) {
  *  `open` (not yet passed, nothing followed), `passed_unanswered`, `followed_by_due`, `followed_after_due`.
  *  It never derives a due date, and it states no rate, pattern or judgement about the body. */
 export const DUE_UNDETERMINED_SAYS = word('action-grammar.undetermined_member_stated_next');
+/** An entry's due date as read: stated, with its citation, whether that is on the list now and its status against
+ *  `today` (`days_past` once it passed unanswered), or undetermined, with the sentence saying so.
+ *  @typedef {{state: 'stated', by: string, cite: string, on_list: boolean,
+ *    status: 'open' | 'passed_unanswered' | 'followed_by_due' | 'followed_after_due', days_past?: number, says?: undefined}
+ *    | {state: 'undetermined', says: string, status?: undefined}} LifecycleDue */
+/** One entry of the lifecycle chain: an entry the grammar cannot read, its position alone; or its stage, the entry it
+ *  follows, the days between, what followed it and its due date. `direction` is as written (any value), or null.
+ *  @typedef {{ord: number, unreadable: true, outcome?: undefined, due?: undefined}
+ *    | {ord: number, direction: {} | null, at: string, stage: string | null, stage_stated: boolean,
+ *       follows: number | null, elapsed_days: number | null, outcome: string | null, exemptions?: string,
+ *       quote?: {amount: string, currency: string}, followed_by: number[], days_since?: number,
+ *       due: LifecycleDue}} LifecycleEntry */
+/** `requestLifecycleOf`'s answer.
+ *  @typedef {{entries: LifecycleEntry[], passed_unanswered: number[], as_of: string, says: string}} RequestLifecycle */
+/** @param {unknown} d @returns {number | null} */
 const dayNumber = (d) => {
   const s = String(d ?? '').slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
   const ms = Date.parse(`${s}T00:00:00Z`);
   return Number.isFinite(ms) ? Math.round(ms / 86400000) : null;
 };
+/** D-147: the lifecycle chain (above).
+ *  @param {unknown} fm the action's front matter, guarded here
+ *  @param {unknown} today the day the chain is read on, `YYYY-MM-DD…`
+ *  @returns {RequestLifecycle} */
 export function requestLifecycleOf(fm, today) {
-  const entries = Array.isArray(fm?.correspondence) ? fm.correspondence : [];
+  const entries = hasMembers(fm) && isList(fm.correspondence) ? fm.correspondence : [];
   const laws = governingLawsOf(fm).laws.map((l) => l.citation);
   const day = String(today ?? '').slice(0, 10);
   const todayN = dayNumber(day);
+  /** @param {unknown} v @returns {string} */
   const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
+  /** @param {unknown} v @param {number} i @returns {number | null} */
   const ordOf = (v, i) => (/^\d+$/.test(str(v)) && Number(str(v)) < i ? Number(str(v)) : null);
+  /** @type {number[][]} */
   const followers = entries.map(() => []);
   entries.forEach((e, i) => {
-    const p = e && typeof e === 'object' ? ordOf(e.follows, i) : null;
-    if (p !== null) followers[p].push(i);
+    const p = isObjectLike(e) ? ordOf(e.follows, i) : null;
+    /* `p` is an earlier position, so its list is there. */
+    if (p !== null) followers[p]?.push(i);
   });
-  const chain = entries.map((e, i) => {
-    if (!e || typeof e !== 'object' || Array.isArray(e)) return { ord: i, unreadable: true };
+  /* Over `followers`, one list per entry in the entries' order, so each entry's followers are read with it. */
+  /** @type {LifecycleEntry[]} */
+  const chain = followers.map((next, i) => {
+    const e = entries[i];
+    if (!isBlock(e)) return { ord: i, unreadable: true };
     const at = str(e.at).slice(0, 10);
     const follows = ordOf(e.follows, i);
-    const prevAt = follows !== null && entries[follows] ? str(entries[follows].at).slice(0, 10) : '';
-    const elapsed = follows !== null && dayNumber(at) !== null && dayNumber(prevAt) !== null
-      ? dayNumber(at) - dayNumber(prevAt) : null;
-    const next = followers[i];
+    const prev = follows !== null ? entries[follows] : undefined;
+    const prevAt = isTruthy(prev) ? str(prev.at).slice(0, 10) : '';
+    /* Each day read once (`dayNumber` is pure). */
+    const atN = dayNumber(at), prevN = dayNumber(prevAt);
+    const elapsed = follows !== null && atN !== null && prevN !== null
+      ? atN - prevN : null;
     const dueBy = str(e.due_by), dueCite = str(e.due_cite);
+    const dueN = dayNumber(dueBy);
+    /** @type {LifecycleDue} */
     let due;
-    if (dueBy && dueCite && dayNumber(dueBy) !== null) {
-      const firstAt = next.length ? str(entries[next[0]].at).slice(0, 10) : '';
+    if (dueBy && dueCite && dueN !== null) {
+      /* The first follower is an entry the chain read as an object (`followers` holds no other). */
+      const firstEntry = next[0] === undefined ? undefined : entries[next[0]];
+      const firstAt = isObjectLike(firstEntry) ? str(firstEntry.at).slice(0, 10) : '';
+      const firstN = dayNumber(firstAt);
+      const passed = !next.length && todayN !== null && dueN < todayN;
       const status = next.length
-        ? (dayNumber(firstAt) !== null && dayNumber(firstAt) <= dayNumber(dueBy) ? 'followed_by_due' : 'followed_after_due')
-        : (todayN !== null && dayNumber(dueBy) < todayN ? 'passed_unanswered' : 'open');
+        ? (firstN !== null && firstN <= dueN ? 'followed_by_due' : 'followed_after_due')
+        : (passed ? 'passed_unanswered' : 'open');
       due = { state: 'stated', by: dueBy, cite: dueCite, on_list: laws.includes(dueCite), status,
-              ...(status === 'passed_unanswered' ? { days_past: todayN - dayNumber(dueBy) } : {}) };
+              ...(passed ? { days_past: todayN - dueN } : {}) };
     } else {
       due = { state: 'undetermined', says: DUE_UNDETERMINED_SAYS };
     }
     return {
-      ord: i, direction: e.direction ?? null, at,
+      ord: i, direction: orNull(e.direction), at,
       stage: str(e.stage) || null, stage_stated: !!str(e.stage),
       follows, elapsed_days: elapsed,
       outcome: str(e.outcome) || null,
       ...(str(e.exemptions) ? { exemptions: str(e.exemptions) } : {}),
       ...(isQuoteEntry(e) ? { quote: { amount: str(e.quote_amount), currency: str(e.quote_currency) } } : {}),
       followed_by: next,
-      ...(!next.length && todayN !== null && dayNumber(at) !== null ? { days_since: todayN - dayNumber(at) } : {}),
+      ...(!next.length && todayN !== null && atN !== null ? { days_since: todayN - atN } : {}),
       due,
     };
   });
@@ -742,6 +919,11 @@ export function requestLifecycleOf(fm, today) {
   };
 }
 
+/** What an action's recorded consequence claims, `consequenceState`'s answer.
+ *  @typedef {{claim: 'outcome' | 'impact', state: 'recorded' | 'unproven' | 'established', determined: boolean,
+ *    grade: null, evidence: string[], description: string, at: string, detail: string}} ConsequenceState */
+/** A `rests_on` leg naming a record that is not an action and not this action's own correspondence's artifact.
+ *  @typedef {{kind: 'rests_on', target: string}} EvidenceLeg */
 /** DEC-14: what an action's recorded consequence CLAIMS, derived rather than
  *  asserted — a pure function over one document, so `actions`' write, the audit
  *  and any read agree by construction instead of by convention.
@@ -766,10 +948,13 @@ export function requestLifecycleOf(fm, today) {
  *  reply we elicited is our own action's output. It is excellent evidence about
  *  the BODY (its non-response is fully claimable, DEC-13) and it is no evidence
  *  at all that our asking CAUSED anything — those are different claims and only
- *  one of them is about us. */
+ *  one of them is about us.
+ *  @param {unknown} fm the action's front matter, guarded here
+ *  @returns {ConsequenceState | null} */
 export function consequenceState(fm) {
-  const c = fm?.consequence;
-  if (!c || typeof c !== 'object' || Array.isArray(c)) return null;
+  const c = hasMembers(fm) ? fm.consequence : undefined;
+  /* A block was read, so `fm` has members. */
+  if (!isBlock(c) || !hasMembers(fm)) return null;
   const claim = c.claim === 'impact' ? 'impact' : 'outcome';
   const description = typeof c.description === 'string' ? c.description.trim() : '';
   const at = typeof c.at === 'string' ? c.at.trim() : '';
@@ -780,13 +965,13 @@ export function consequenceState(fm) {
   }
   /* Our own correspondence's artifacts: elicited by this action, so they are its
      output and not outside evidence for it. */
-  const ownArtifacts = new Set((Array.isArray(fm.correspondence) ? fm.correspondence : [])
-    .map((e) => (e && typeof e === 'object' && typeof e.artifact_bundle_id === 'string') ? e.artifact_bundle_id : null)
+  const ownArtifacts = new Set((isList(fm.correspondence) ? fm.correspondence : [])
+    .map((e) => (isObjectLike(e) && typeof e.artifact_bundle_id === 'string') ? e.artifact_bundle_id : null)
     .filter(Boolean));
-  const evidence = (Array.isArray(fm.action_basis) ? fm.action_basis : [])
-    .filter((l) => l && typeof l === 'object' && l.kind === 'rests_on'
+  const evidence = (isList(fm.action_basis) ? fm.action_basis : [])
+    .filter(/** @param {unknown} l @returns {l is EvidenceLeg} */ (l) => isObjectLike(l) && l.kind === 'rests_on'
                 && typeof l.target === 'string' && BUNDLE_ID_RE.test(l.target)
-                && OBJECT_TYPES[l.target.split('-')[0]] !== 'action'
+                && OBJECT_TYPES[idPrefix(l.target)] !== 'action'
                 && !ownArtifacts.has(l.target))
     .map((l) => l.target);
   if (!evidence.length) {
@@ -822,40 +1007,55 @@ export const REPLY_OWED_REASON_MAX = 500;
 /** R24: the most claims one reply is laid out by. */
 export const BEARING_CLAIMS_MAX = 50;
 
+/** A truthy object that is not an array (`v && typeof v === 'object' && !Array.isArray(v)`).
+ *  @param {unknown} v @returns {v is Members} */
 const isBlock = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+/** @param {unknown} v @returns {boolean} */
 const stated = (v) => v !== undefined && v !== null;
+/** @param {Members} o @param {ReadonlyArray<string>} keys @returns {string[]} */
 const extraKeys = (o, keys) => Object.keys(o).filter((k) => !keys.includes(k)).map((k) => k.slice(0, 40));
 /* A text of 1 to `max` characters, not blank, with no quote, backslash or line break (R8's text rule). */
+/** @param {unknown} v @param {number} max @returns {boolean} */
 const writable = (v, max) => typeof v === 'string' && !!v.trim() && v.length <= max && !UNWRITABLE.test(v);
 /* A local date-time `YYYY-MM-DDTHH:MM` with a real date and a time from 00:00 to 23:59. */
 const LOCAL_MINUTE_RE = /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):[0-5]\d$/;
+/** @param {unknown} v @returns {boolean} */
 const isLocalMinute = (v) => typeof v === 'string' && LOCAL_MINUTE_RE.test(v) && isCalendarDate(v.slice(0, 10));
+/** @param {string} message @param {string} code @param {string[]} [repairs] @returns {Finding} */
 const coded = (message, code, repairs) => f('C-2.10', 'error', message, repairs, code);
 
 /* R15 (K2849): the flat keys a `premise_override` holds in the bytes, the ground's part each carries. */
 const GROUND_KEYS = Object.freeze({ ground_kind: 'kind', ground_citation: 'citation', ground_date: 'date', ground_what: 'what',
   ground_when: 'when' });
+/** A premise override as the reads present it: its reason and its ground, each as given (any value), or null.
+ *  @typedef {{reason: {} | null, ground: {} | null}} PremiseOverride */
 /** R15 (K2849): a `premise_override` as the reads present it, `{reason, ground}`, from its bytes' flat keys (`reason`,
  *  `ground_kind`, `ground_citation`, `ground_date`, or `ground_what`, `ground_when`): `ground` the parts stated, or null
  *  for an override that states none (one written before T45). An override already presented (`ground` a key) is answered
- *  as given; anything not a block answers null. Pure; never throws. */
+ *  as given; anything not a block answers null. Pure; never throws.
+ *  @param {unknown} po the `premise_override` block, guarded here
+ *  @returns {PremiseOverride | null} */
 export function premiseOverrideOf(po) {
   if (!isBlock(po)) return null;
-  if (Object.prototype.hasOwnProperty.call(po, 'ground')) return { reason: po.reason ?? null, ground: po.ground ?? null };
+  if (Object.prototype.hasOwnProperty.call(po, 'ground')) return { reason: orNull(po.reason), ground: orNull(po.ground) };
+  /** @type {Members} */
   const ground = {};
   for (const [k, part] of Object.entries(GROUND_KEYS)) if (stated(po[k])) ground[part] = po[k];
-  return { reason: po.reason ?? null, ground: Object.keys(ground).length ? ground : null };
+  return { reason: orNull(po.reason), ground: Object.keys(ground).length ? ground : null };
 }
 
 /** R15 (T45; N884; Actions D3, D18; v0.2 rule 2): the gate's override ground. `override.ground` is
  *  `{kind: "legal_deadline", citation, date}` or `{kind: "irreversible_act", what, when}`; with none, or of another kind,
  *  `OVERRIDE_NO_GROUND`, naming both grounds; a part missing or malformed, or a key the kind lacks, `OVERRIDE_GROUND_REFUSED`
  *  naming the part, one finding each. `actions` asks it at the write that states an override (its R74) and mints the
- *  refusal from the first finding. Pure; never throws; pushes and answers nothing. */
+ *  refusal from the first finding. Pure; never throws; pushes and answers nothing.
+ *  @param {unknown} override the override as the reads present it, guarded here
+ *  @param {Finding[]} findings pushed to in place
+ *  @returns {void} */
 export function overrideGroundFindings(override, findings) {
   const g = isBlock(override) ? override.ground : undefined;
   /* DEC-49 REGION is-override-ground */
-  if (!isBlock(g) || !OVERRIDE_GROUNDS.includes(g.kind)) {
+  if (!isBlock(g) || !isOneOf(OVERRIDE_GROUNDS, g.kind)) {
     findings.push(coded(`premise_override states no ground: an override rests on one of two grounds, a legal deadline `
       + 'that falls before a determination could be made (legal_deadline: its citation and date) or an imminent '
       + 'irreversible act (irreversible_act: what, and when) (R15)', 'OVERRIDE_NO_GROUND',
@@ -863,6 +1063,7 @@ export function overrideGroundFindings(override, findings) {
     return;
   }
   const parts = g.kind === 'legal_deadline' ? ['kind', 'citation', 'date'] : ['kind', 'what', 'when'];
+  /** @param {string} part @param {string} why */
   const refuse = (part, why) => findings.push(coded(`premise_override.ground.${part} ${why} (R15)`, 'OVERRIDE_GROUND_REFUSED',
     [`state the ${g.kind} ground's ${parts.slice(1).join(' and ')}, and nothing else`]));
   for (const k of extraKeys(g, parts)) refuse(k, `is not a part of a ${g.kind} ground`);
@@ -881,15 +1082,19 @@ export function overrideGroundFindings(override, findings) {
 
 /* R20: the key two addressees are equal by: an office by its `entity_id` when it has one, else its role and body; another
    named addressee by its kind, role and organisation; each compared trimmed and case-folded. */
+/** @param {CounterpartyOffice | null} a @param {CounterpartyOffice | null} b @returns {boolean} */
 function officeEqual(a, b) {
   if (!a || !b) return false;
   if (a.entity_id && b.entity_id) return a.entity_id.trim() === b.entity_id.trim();
+  /** @param {CounterpartyOffice} o */
   const k = (o) => `${(o.role ?? '').toLowerCase()}|${(o.body ?? '').toLowerCase()}`;
   return !!(a.role || a.body) && k(a) === k(b);
 }
+/** @param {Members} cp @returns {string} */
 function addresseeKey(cp) {
   const o = counterpartyOffice(cp);
   if (o) return o.entity_id ? `office:ent:${o.entity_id.trim()}` : `office:${(o.role ?? '').toLowerCase()}|${(o.body ?? '').toLowerCase()}`;
+  /** @param {unknown} v */
   const s = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : '');
   return `${s(cp.kind)}:${s(cp.role)}|${s(cp.organisation)}`;
 }
@@ -897,21 +1102,28 @@ function addresseeKey(cp) {
 /** R20 (T45; N883; Actions D12, D16; v0.2 rule 7 "one action per office addressed, others copied"): `copied`, absent or
  *  0 to `COPIED_MAX` named addressees (never an audience or undetermined), each checked as R8 checks a named counterparty,
  *  the finding naming `copied[i]` (`COUNTERPARTY_REFUSED`), two equal entries or more than `COPIED_MAX` the same; an office
- *  equal to the counterparty's office `COPIED_IS_ADDRESSEE`. Pure; never throws. */
+ *  equal to the counterparty's office `COPIED_IS_ADDRESSEE`. Pure; never throws.
+ *  @param {unknown} fm the action's front matter, guarded here
+ *  @param {Finding[]} findings pushed to in place
+ *  @returns {void} */
 export function copiedFindings(fm, findings) {
   const list = isBlock(fm) ? fm.copied : undefined;
-  if (!stated(list)) return;
+  /* A stated list was read, so `fm` is a block. */
+  if (!stated(list) || !isBlock(fm)) return;
   const REPAIRS = ['copy each other office by its role and body (or a press, organisation or group by role and organisation), once each, at most twenty'];
+  /** @param {string} message */
   const refused = (message) => findings.push(coded(message, 'COUNTERPARTY_REFUSED', REPAIRS));
-  if (!Array.isArray(list)) { refused(`copied is not a list of addressees (R20)`); return; }
+  if (!isList(list)) { refused(`copied is not a list of addressees (R20)`); return; }
   if (list.length > COPIED_MAX) refused(localize('action-grammar.checks.copied_holds_length_addressees_at', 'copied holds {length} addressees; at most {COPIED_MAX} (R20)', { length: String(list.length), COPIED_MAX: String(COPIED_MAX) }));
   const addressee = counterpartyOffice(fm.counterparty);
+  /** @type {Set<string>} */
   const seen = new Set();
   list.forEach((cp, i) => {
     if (!isBlock(cp) || cp.state !== 'named') {
       refused(localize('action-grammar.checks.copied_i_is_not_a', 'copied[{i}] is not a named addressee: an office, a press, organisation or group by role, never an audience or an undetermined one (R20)', { i: String(i) }));
       return;
     }
+    /** @type {Finding[]} */
     const own = [];
     counterpartyFindings({ counterparty: cp }, own);
     if (own.length) { for (const x of own) refused(`copied[${i}]: ${x.message}`); return; }
@@ -928,15 +1140,20 @@ export function copiedFindings(fm, findings) {
 
 /** R20 (T45; N883; Actions D16; v0.2 §6 `partners`): `partners`, absent or 0 to `PARTNERS_MAX` organisations by role,
  *  `{role, organisation, entity_id?}`, role and organisation by R8's text rule, `entity_id` a subject registry key; any
- *  other key (a person's name), or a repeated organisation, `PARTNERS_REFUSED` naming the entry. Pure; never throws. */
+ *  other key (a person's name), or a repeated organisation, `PARTNERS_REFUSED` naming the entry. Pure; never throws.
+ *  @param {unknown} fm the action's front matter, guarded here
+ *  @param {Finding[]} findings pushed to in place
+ *  @returns {void} */
 export function partnersFindings(fm, findings) {
   const list = isBlock(fm) ? fm.partners : undefined;
   if (!stated(list)) return;
   /* DEC-49 REGION is-partners */
+  /** @param {string} message */
   const refused = (message) => findings.push(coded(message, 'PARTNERS_REFUSED',
     ['name each partner organisation once, by {role, organisation} and optionally its entity_id, never a person']));
-  if (!Array.isArray(list)) { refused('partners is not a list of {role, organisation, entity_id?} entries (R20)'); return; }
+  if (!isList(list)) { refused('partners is not a list of {role, organisation, entity_id?} entries (R20)'); return; }
   if (list.length > PARTNERS_MAX) refused(localize('action-grammar.checks.partners_holds_length_entries_at', 'partners holds {length} entries; at most {PARTNERS_MAX} (R20)', { length: String(list.length), PARTNERS_MAX: String(PARTNERS_MAX) }));
+  /** @type {{id: string | null, org: string}[]} */
   const seen = [];
   list.forEach((p, i) => {
     if (!isBlock(p)) { refused(`partners[${i}] is not a {role, organisation, entity_id?} entry (R20)`); return; }
@@ -947,7 +1164,8 @@ export function partnersFindings(fm, findings) {
     if (stated(p.entity_id) && !(typeof p.entity_id === 'string' && ENTITY_ID_RE.test(p.entity_id.trim()))) {
       refused(localize('action-grammar.checks.partners_i_entity_id_string', 'partners[{i}].entity_id \'{String}\' is not a subject registry key (R20)', { i: String(i), String: String(String(p.entity_id).slice(0, 40)) })); return;
     }
-    const me = { id: stated(p.entity_id) ? p.entity_id.trim() : null, org: p.organisation.trim().toLowerCase() };
+    /* Each is a string here: a stated entity_id that is not was refused above, and so was an organisation. */
+    const me = { id: stated(p.entity_id) ? String(p.entity_id).trim() : null, org: String(p.organisation).trim().toLowerCase() };
     if (seen.some((o) => (o.id && me.id ? o.id === me.id : o.org === me.org))) { refused(`partners[${i}] repeats an earlier partner (R20)`); return; }
     seen.push(me);
   });
@@ -957,21 +1175,26 @@ export function partnersFindings(fm, findings) {
 /** R21 (T45; N879; Actions D12; v0.2 rule 8): `press_terms`, absent or `{on_record, embargo_until?, release_at?, note?}`,
  *  `on_record` one of `PRESS_RECORD_TERMS`, the two times local date-times, `note` at most `FIELD_TEXT_MAX` characters by
  *  R8's text rule; malformed or another key `PRESS_TERMS_REFUSED`; on an action whose counterparty is not the press arm
- *  `PRESS_TERMS_NOT_PRESS`. Pure; never throws. */
+ *  `PRESS_TERMS_NOT_PRESS`. Pure; never throws.
+ *  @param {unknown} fm the action's front matter, guarded here
+ *  @param {Finding[]} findings pushed to in place
+ *  @returns {void} */
 export function pressTermsFindings(fm, findings) {
   const t = isBlock(fm) ? fm.press_terms : undefined;
-  if (!stated(t)) return;
+  /* Stated terms were read, so `fm` is a block. */
+  if (!stated(t) || !isBlock(fm)) return;
   /* DEC-49 REGION is-press-terms */
   const cp = fm.counterparty;
   if (!(isBlock(cp) && cp.state === 'named' && cp.kind === 'press'))
     findings.push(coded('press_terms is stated on an action not addressed to the press: press terms are noted on a press '
       + 'action (R21)', 'PRESS_TERMS_NOT_PRESS', ['remove press_terms, or address the action to the press']));
+  /** @param {string} message */
   const refused = (message) => findings.push(coded(message, 'PRESS_TERMS_REFUSED',
     ['state press_terms as {on_record, embargo_until?, release_at?, note?}']));
   if (!isBlock(t)) { refused('press_terms is not a block of {on_record, embargo_until?, release_at?, note?} (R21)'); return; }
   const extra = extraKeys(t, ['on_record', 'embargo_until', 'release_at', 'note']);
   if (extra.length) refused(`press_terms carries ${extra.join(', ')}: it holds on_record, embargo_until, release_at and note (R21)`);
-  if (!PRESS_RECORD_TERMS.includes(t.on_record))
+  if (!isOneOf(PRESS_RECORD_TERMS, t.on_record))
     refused(localize('action-grammar.checks.press_terms_on_record_string', 'press_terms.on_record \'{String}\' is not one of: {PRESS_RECORD_TERMS} (R21)', { String: String(String(t.on_record ?? '').slice(0, 40)), PRESS_RECORD_TERMS: String(PRESS_RECORD_TERMS.join(', ')) }));
   for (const k of ['embargo_until', 'release_at'])
     if (stated(t[k]) && !isLocalMinute(t[k])) refused(localize('action-grammar.checks.press_terms_k_string_is', 'press_terms.{k} \'{String}\' is not a local date and time (YYYY-MM-DDTHH:MM) (R21)', { k: String(k), String: String(String(t[k]).slice(0, 40)) }));
@@ -990,10 +1213,15 @@ export function pressTermsFindings(fm, findings) {
  *  else `FOUND_ELSEWHERE_REFUSED`, and with no `artifact_sha` `FOUND_ELSEWHERE_NEEDS_CAPTURE`;
  *  `speaker` only on a `sent` entry, a member id (`member:<id>` or bare) of 1 to `SPEAKER_MAX` characters, else
  *  `SPEAKER_REFUSED`. An entry with none of the three answers nothing. Answers the C-2.10 findings, each with its code.
- *  Pure; never throws. */
+ *  Pure; never throws.
+ *  @param {unknown} entries the correspondence ledger, guarded here
+ *  @param {number} i the entry's position
+ *  @param {unknown} [facts] the caller's `{responseStatuses}`, guarded here; absent is none
+ *  @returns {Finding[]} */
 export function entryFieldFindings(entries, i, facts) {
+  /** @type {Finding[]} */
   const out = [];
-  if (!Array.isArray(entries)) return out;
+  if (!isList(entries)) return out;
   const e = entries[i];
   if (!isBlock(e)) return out;
   const at = `correspondence[${i}]`;
@@ -1007,16 +1235,16 @@ export function entryFieldFindings(entries, i, facts) {
       out.push(coded(localize('action-grammar.checks.at_office_words_is_not', '{at}.office_words is not the office\'s wording of 1 to {FIELD_TEXT_MAX} characters with no quotation mark, backslash or line break (R22)', { at: String(at), FIELD_TEXT_MAX: String(FIELD_TEXT_MAX) }),
         'OFFICE_STATUS_WITHOUT_OUTCOME', ['quote the office\'s own words as office_words']));
     if (stated(e.office_status)) {
-      const held = isBlock(facts) && Array.isArray(facts.responseStatuses)
+      const held = isBlock(facts) && isList(facts.responseStatuses)
         ? facts.responseStatuses.map((x) => (isBlock(x) ? x.status : x)).filter((x) => typeof x === 'string') : [];
-      if (!held.includes(e.office_status))
+      if (!isOneOf(held, e.office_status))
         out.push(coded(localize('action-grammar.checks.at_office_status_string_is', '{at}.office_status \'{String}\' is not a status the team\'s jurisdiction profile holds for this kind (R22)', { at: String(at), String: String(String(e.office_status).slice(0, 40)) }), 'OFFICE_STATUS_UNKNOWN', ['quote the office\'s words alone, or name a status the profile holds']));
     }
   }
   if (stated(e.found_elsewhere) || stated(e.found_elsewhere_note)) {
     if (e.direction !== 'received')
       out.push(coded(localize('action-grammar.checks.at_carries_found_elsewhere_on', '{at} carries found_elsewhere on a \'{String}\' entry: a response found elsewhere is something received (R22)', { at: String(at), String: String(String(e.direction).slice(0, 40)) }), 'FOUND_ELSEWHERE_REFUSED'));
-    else if (!FOUND_ELSEWHERE_KINDS.includes(e.found_elsewhere)
+    else if (!isOneOf(FOUND_ELSEWHERE_KINDS, e.found_elsewhere)
              || (stated(e.found_elsewhere_note) && !(typeof e.found_elsewhere_note === 'string'
                  && e.found_elsewhere_note.length <= FIELD_TEXT_MAX && !UNWRITABLE.test(e.found_elsewhere_note))))
       out.push(coded(localize('action-grammar.checks.at_found_elsewhere_is_not', '{at}.found_elsewhere is not one of {FOUND_ELSEWHERE_KINDS}, with a found_elsewhere_note of at most {FIELD_TEXT_MAX} characters and no quotation mark, backslash or line break (R22)', { at: String(at), FOUND_ELSEWHERE_KINDS: String(FOUND_ELSEWHERE_KINDS.join(', ')), FIELD_TEXT_MAX: String(FIELD_TEXT_MAX) }), 'FOUND_ELSEWHERE_REFUSED'));
@@ -1027,7 +1255,8 @@ export function entryFieldFindings(entries, i, facts) {
     const sp = e.speaker;
     if (e.direction !== 'sent')
       out.push(coded(localize('action-grammar.checks.at_carries_a_speaker_on', '{at} carries a speaker on a \'{String}\' entry: a speaker spoke for the team in a sending (R22)', { at: String(at), String: String(String(e.direction).slice(0, 40)) }), 'SPEAKER_REFUSED'));
-    else if (!(writable(sp, SPEAKER_MAX) && sp.trim().replace(/^member:/, '')))
+    /* `writable` holds only of a string, so the second test never decides. */
+    else if (!(writable(sp, SPEAKER_MAX) && typeof sp === 'string' && sp.trim().replace(/^member:/, '')))
       out.push(coded(localize('action-grammar.checks.at_speaker_is_not_a', '{at}.speaker is not a member id of 1 to {SPEAKER_MAX} characters (R22)', { at: String(at), SPEAKER_MAX: String(SPEAKER_MAX) }), 'SPEAKER_REFUSED'));
   }
   /* END DEC-49 REGION is-entry-fields */
@@ -1039,7 +1268,11 @@ export function entryFieldFindings(entries, i, facts) {
  *  not at all, else `REPLY_OWED_REFUSED` (K2859: `actions` R82's reason, answered through here);
  *  `follows_action` absent or `{action, ord?}`, `action` an action's record id, `ord` a non-negative integer, else
  *  `FOLLOWS_ACTION_REFUSED`, and equal to `ctx.bundleId` (the document's own id, when the caller has it)
- *  `FOLLOWS_ACTION_SELF`. Pure; never throws. */
+ *  `FOLLOWS_ACTION_SELF`. Pure; never throws.
+ *  @param {unknown} fm the action's front matter, guarded here
+ *  @param {unknown} ctx the caller's `{bundleId?}`, guarded here
+ *  @param {Finding[]} findings pushed to in place
+ *  @returns {void} */
 export function actionFieldFindings(fm, ctx, findings) {
   if (!isBlock(fm)) return;
   /* DEC-49 REGION is-action-fields */
@@ -1055,8 +1288,9 @@ export function actionFieldFindings(fm, ctx, findings) {
   const fa = fm.follows_action;
   if (stated(fa)) {
     const ok = isBlock(fa) && !extraKeys(fa, ['action', 'ord']).length && typeof fa.action === 'string'
-      && BUNDLE_ID_RE.test(fa.action) && OBJECT_TYPES[fa.action.split('-')[0]] === 'action'
-      && (!stated(fa.ord) || (Number.isInteger(fa.ord) && fa.ord >= 0));
+      && BUNDLE_ID_RE.test(fa.action) && OBJECT_TYPES[idPrefix(fa.action)] === 'action'
+      /* `Number.isInteger` holds only of a number, so the type test never decides. */
+      && (!stated(fa.ord) || (Number.isInteger(fa.ord) && typeof fa.ord === 'number' && fa.ord >= 0));
     if (!ok)
       findings.push(coded('follows_action is not {action, ord?}: the record id of the action it follows and, optionally, '
         + 'the position of its entry (R23)', 'FOLLOWS_ACTION_REFUSED', ['name the earlier action by its record id']));
@@ -1070,15 +1304,21 @@ export function actionFieldFindings(fm, ctx, findings) {
 /** R24 (T45; N880; Actions D13; v0.2 rule 16 "laid out claim by claim"): `claims`, 1 to `BEARING_CLAIMS_MAX`
  *  `{claim, bearing, note?}`, `claim` one of `legTargets` (the action's `advances` and `rests_on` targets, handed in), none
  *  twice, `bearing` one of `BEARINGS`, `note` at most `FIELD_TEXT_MAX` characters; each fault `BEARING_REFUSED` naming the
- *  item (its row `action-replies`' C-150, K2845). Asked for a member's layout and a proposal alike. Pure; never throws. */
+ *  item (its row `action-replies`' C-150, K2845). Asked for a member's layout and a proposal alike. Pure; never throws.
+ *  @param {unknown} claims the layout, guarded here
+ *  @param {unknown} legTargets the action's leg targets, guarded here
+ *  @param {Finding[]} findings pushed to in place
+ *  @returns {void} */
 export function bearingFindings(claims, legTargets, findings) {
-  const legs = Array.isArray(legTargets) ? legTargets.filter((x) => typeof x === 'string') : [];
+  const legs = isList(legTargets) ? legTargets.filter((x) => typeof x === 'string') : [];
   /* DEC-49 REGION is-bearing */
+  /** @param {string} message */
   const refused = (message) => findings.push(coded(message, 'BEARING_REFUSED',
     [localize('action-grammar.checks.lay_the_reply_out_once', 'lay the reply out once per claim the action put, each with one of: {BEARINGS}', { BEARINGS: String(BEARINGS.join(', ')) })]));
-  if (!Array.isArray(claims) || !claims.length || claims.length > BEARING_CLAIMS_MAX) {
+  if (!isList(claims) || !claims.length || claims.length > BEARING_CLAIMS_MAX) {
     refused(localize('action-grammar.checks.claims_is_not_a_list_of', 'claims is not a list of 1 to {BEARING_CLAIMS_MAX} {claim, bearing, note?} entries (R24)', { BEARING_CLAIMS_MAX: String(BEARING_CLAIMS_MAX) })); return;
   }
+  /** @type {Set<string>} */
   const seen = new Set();
   claims.forEach((c, i) => {
     const at = `claims[${i}]`;
@@ -1086,7 +1326,7 @@ export function bearingFindings(claims, legTargets, findings) {
     if (typeof c.claim !== 'string' || !legs.includes(c.claim)) { refused(localize('action-grammar.checks.at_claim_string_is_not', '{at}.claim \'{String}\' is not one of the action\'s legs (R24)', { at: String(at), String: String(String(c.claim ?? '').slice(0, 60)) })); return; }
     if (seen.has(c.claim)) { refused(localize('action-grammar.checks.at_repeats_the_claim_claim', '{at} repeats the claim \'{claim}\' (R24)', { at: String(at), claim: String(c.claim.slice(0, 60)) })); return; }
     seen.add(c.claim);
-    if (!BEARINGS.includes(c.bearing)) refused(localize('action-grammar.checks.at_bearing_string_is_not', '{at}.bearing \'{String}\' is not one of: {BEARINGS} (R24)', { at: String(at), String: String(String(c.bearing ?? '').slice(0, 40)), BEARINGS: String(BEARINGS.join(', ')) }));
+    if (!isOneOf(BEARINGS, c.bearing)) refused(localize('action-grammar.checks.at_bearing_string_is_not', '{at}.bearing \'{String}\' is not one of: {BEARINGS} (R24)', { at: String(at), String: String(String(c.bearing ?? '').slice(0, 40)), BEARINGS: String(BEARINGS.join(', ')) }));
     else if (stated(c.note) && !(typeof c.note === 'string' && c.note.length <= FIELD_TEXT_MAX)) refused(localize('action-grammar.checks.at_note_is_longer_than', '{at}.note is longer than {FIELD_TEXT_MAX} characters (R24)', { at: String(at), FIELD_TEXT_MAX: String(FIELD_TEXT_MAX) }));
   });
   /* END DEC-49 REGION is-bearing */
@@ -1094,13 +1334,19 @@ export function bearingFindings(claims, legTargets, findings) {
 
 /* R25: every stage of the records-request lifecycle, either direction. */
 const ALL_STAGES = Object.freeze([...CORRESPONDENCE_STAGES.sent, ...CORRESPONDENCE_STAGES.received]);
+/** A profile's law stage this module knows.
+ *  @typedef {{stage: string}} LawStage */
+/** @param {unknown} item @returns {item is LawStage} */
 const lawStageKnown = (item) => isBlock(item) && typeof item.stage === 'string' && ALL_STAGES.includes(item.stage);
 
 /** R25 (T45; N858; v0.2 §5 "Which stages a law has comes from the profile"; `jurisdictions` R76): one `LAW_STAGE_UNKNOWN`
  *  finding per item of a records law's profile `stages` whose `stage` is not a stage of `CORRESPONDENCE_STAGES`, naming
- *  it; `[]` for a well-formed list, or no list. Pure; never throws. */
+ *  it; `[]` for a well-formed list, or no list. Pure; never throws.
+ *  @param {unknown} stages the law's profile `stages`, guarded here
+ *  @returns {Finding[]} */
 export function lawStagesFindings(stages) {
-  if (!Array.isArray(stages)) return [];
+  if (!isList(stages)) return [];
+  /** @type {Finding[]} */
   const out = [];
   /* DEC-49 REGION is-law-stages */
   stages.forEach((item, i) => {
@@ -1114,20 +1360,24 @@ export function lawStagesFindings(stages) {
 
 /** R25: whether `stage` is one of the law's `stages` (`in_law`, `not_in_law`), or `undetermined` when the stages are not
  *  held (absent, or not a list); never `in_law` by default, and never for a stage `lawStagesFindings` reports. Pure;
- *  never throws. */
+ *  never throws.
+ *  @param {unknown} stage @param {unknown} stages the law's profile `stages`, guarded here
+ *  @returns {'in_law' | 'not_in_law' | 'undetermined'} */
 export function stageInLaw(stage, stages) {
-  if (!Array.isArray(stages)) return 'undetermined';
+  if (!isList(stages)) return 'undetermined';
   return stages.some((item) => lawStageKnown(item) && item.stage === stage) ? 'in_law' : 'not_in_law';
 }
 
 /** R7 (K1444 (iii)): the local day of `nowMs` in `zone` (`civil-time.localDay`), or null with no zone, an unknown one or
  *  an unreadable time: a pending clock entry is past its date only once that day is after the entry's, and with no
- *  local day nothing is past, never the UTC day. */
+ *  local day nothing is past, never the UTC day.
+ *  @param {unknown} nowMs @param {unknown} zone @returns {string | null} */
 function localTodayOf(nowMs, zone) {
   const z = typeof zone === "string" && zone.trim() ? zone.trim() : null;
   const n = Number(nowMs);
   if (!z || !Number.isFinite(n) || Math.abs(n) > 8.64e15) return null;
   const instant = new Date(Math.floor(n / 1000) * 1000).toISOString().replace(".000Z", "Z");
+  /** @type {string | CivilRefusal | null} */
   let d = null;
   try { d = localDay(instant, z); } catch { d = null; }
   return typeof d === "string" ? d : null;
@@ -1135,14 +1385,19 @@ function localTodayOf(nowMs, zone) {
 
 /** R37: C-2.10's action arms and C-11.1 over one action's document, as the audit runs them (`ctx.fm`, `ctx.nowMs`;
  *  `ctx.actionKinds`, the instance's R10 set, when the caller has it; `ctx.zone`, the IANA zone of the action's office
- *  or venue, R7; `ctx.bundleId`, the document's own id, when the caller has it, R23). */
+ *  or venue, R7; `ctx.bundleId`, the document's own id, when the caller has it, R23).
+ *  @param {unknown} ctx the audit's context, guarded here
+ *  @param {Finding[]} findings pushed to in place
+ *  @returns {void} */
 export function checkActionExtension(ctx, findings) {
-  if (ctx?.fm?.object_type !== 'action') return;
+  /* `ctx?.fm?.object_type !== 'action'`. */
+  if (!hasMembers(ctx) || !hasMembers(ctx.fm) || ctx.fm.object_type !== 'action') return;
   const fm = ctx.fm;
   actionBasisFindings(fm, findings);
   correspondenceFindings(fm, findings);
   /* R10: a kind this instance offers; a kind an action was written with before reads as written (R4). */
-  const kinds = Array.isArray(ctx.actionKinds) ? ctx.actionKinds : PRODUCT_KINDS;
+  /** @type {List} */
+  const kinds = isList(ctx.actionKinds) ? ctx.actionKinds : PRODUCT_KINDS;
   if (!kinds.includes(fm.action_kind) && !kindReadsAsWritten(fm.action_kind))
     findings.push(f('C-2.10', 'error', localize('action-grammar.checks.action_kind_action_kind_is', 'action_kind \'{action_kind}\' is not a kind your team\'s Civicsmith offers', { action_kind: String(fm.action_kind) })));
   recordsLawFindings(fm, findings);
@@ -1158,29 +1413,31 @@ export function checkActionExtension(ctx, findings) {
      words a second time inside the same statement that tested them, which is a
      copy at a distance of ten characters and is how a list and its own
      description come to disagree. */
-  if (fm.current_state === 'resolved' && !RESOLUTIONS.includes(fm.resolution)) {
+  if (fm.current_state === 'resolved' && !isOneOf(RESOLUTIONS, fm.resolution)) {
     findings.push(f('C-2.10', 'error', `resolved state requires resolution in: ${RESOLUTIONS.join(', ')}`));
   }
   // C-11: clock discipline
-  const clock = Array.isArray(fm.clock) ? fm.clock : [];
+  const clock = isList(fm.clock) ? fm.clock : [];
   /* R7 (K1444 (iii)): the office's local day, never the UTC day; with no zone, no entry is past its date. */
   const today = localTodayOf(ctx.nowMs ?? Date.now(), ctx.zone);
   const STATUSES = ['pending', 'met', 'overdue', 'waived'];
   for (let i = 0; i < clock.length; i++) {
     const e = clock[i];
-    if (!e || !e.text || !e.description) {
+    if (!isTruthy(e) || !e.text || !e.description) {
       findings.push(f('C-11.1', 'error', `clock[${i}] lacks the dual-audience {text, description} shape`)); continue;
     }
-    if (!DATE_RE.test(e.date || '')) findings.push(f('C-11.1', 'error', localize('action-grammar.checks.clock_i_date_date_is', 'clock[{i}].date \'{date}\' is not YYYY-MM-DD', { i: String(i), date: String(e.date) })));
+    /* A template literal converts as `test` does (ToString). */
+    if (!DATE_RE.test(`${e.date || ''}`)) findings.push(f('C-11.1', 'error', localize('action-grammar.checks.clock_i_date_date_is', 'clock[{i}].date \'{date}\' is not YYYY-MM-DD', { i: String(i), date: String(e.date) })));
     if (typeof e.basis !== 'string' || e.basis.trim() === '') {
       findings.push(f('C-11.1', 'error', `clock[${i}] has no basis (the statute, order, or commitment the date derives from)`, ['supply basis']));
     }
-    if (!STATUSES.includes(e.status)) findings.push(f('C-11.1', 'error', `clock[${i}].status '${e.status}' is not one of: ${STATUSES.join(', ')}`));
+    if (!isOneOf(STATUSES, e.status)) findings.push(f('C-11.1', 'error', `clock[${i}].status '${e.status}' is not one of: ${STATUSES.join(', ')}`));
     /* R7 (T45; N882; Actions D15): who owes the date, when stated; absent reads undetermined, never defaulted. */
-    if (e.owed_by !== undefined && e.owed_by !== null && !CLOCK_OWED_BY.includes(e.owed_by))
+    if (e.owed_by !== undefined && e.owed_by !== null && !isOneOf(CLOCK_OWED_BY, e.owed_by))
       findings.push(f('C-11.1', 'error', `clock[${i}].owed_by '${String(e.owed_by).slice(0, 40)}' is not one of: ${CLOCK_OWED_BY.join(', ')}`,
         [localize('action-grammar.checks.state_who_owes_the_date', 'state who owes the date: the team, the body, or undetermined')]));
-    if (today && DATE_RE.test(e.date || '') && e.date < today && e.status === 'pending') {
+    /* A date that passed the test is a non-empty value; `<` reads it as its text, as the template does. */
+    if (today && DATE_RE.test(`${e.date || ''}`) && `${e.date}` < today && e.status === 'pending') {
       findings.push(f('C-11.1', 'error', `clock[${i}] '${e.text}' is silently past-due (${e.date} < today, status still pending)`,
         ['mark overdue', 'mark met', 'mark waived with reason']));
     }
@@ -1193,7 +1450,7 @@ export function checkActionExtension(ctx, findings) {
   copiedFindings(fm, findings);
   partnersFindings(fm, findings);
   pressTermsFindings(fm, findings);
-  const entries = Array.isArray(fm.correspondence) ? fm.correspondence : [];
+  const entries = isList(fm.correspondence) ? fm.correspondence : [];
   for (let i = 0; i < entries.length; i++)
     for (const x of entryFieldFindings(entries, i)) if (x.code !== 'OFFICE_STATUS_UNKNOWN') findings.push(x);
   actionFieldFindings(fm, { bundleId: ctx.bundleId }, findings);
@@ -1201,6 +1458,7 @@ export function checkActionExtension(ctx, findings) {
 
 /* The action layer's machine fences (C-32.3, C-32.4, C-32.18, C-32.19), split out of legacy-checks' MACHINE_FENCE_CHECKS
    whole, as strength took C-32.9 (K181 (3)). */
+/** @satisfies {{[code: string]: CheckRow}} */
 export const ACTION_FENCE_CHECKS = {
   MACHINE_CANNOT_MOVE_ACTION: {
     check: 'C-32.3',
@@ -1234,6 +1492,7 @@ export const ACTION_FENCE_CHECKS = {
 };
 
 /* C-33.3–C-33.9, split out of legacy-checks' ACT_SHAPE_CHECKS the same way. */
+/** @satisfies {{[code: string]: CheckRow}} */
 export const ACTION_ACT_CHECKS = {
   NO_RESOLUTION: {
     check: 'C-33.3',
@@ -1293,6 +1552,7 @@ export const ACTION_ACT_CHECKS = {
  * T47 (R28; N961, K2982): the helper moved with the governing-law acts to `action-records` (its `lawEntries`), and the four
  * rows' `where` with it; `actions` answers its acts through it.
  * ========================================================================= */
+/** @satisfies {{[code: string]: CheckRow}} */
 export const GOVERNING_LAW_CHECKS = {
   GOVERNING_LAWS_REWRITTEN: {
     check: 'C-73.1',
@@ -1333,6 +1593,7 @@ export const GOVERNING_LAW_CHECKS = {
  * (`quoteFindings`, which C-2.10 also reports over the document, each finding carrying the same code) and of
  * its read. The rule lives in ONE pure function; op=actioncorrespond refuses by these names before anything is
  * written, and op=actionquotes refuses a read that names neither axis. None of them judges a quote. */
+/** @satisfies {{[code: string]: CheckRow}} */
 export const QUOTE_CHECKS = {
   QUOTE_NOT_ON_RECEIVED: {
     check: 'C-72.1',
@@ -1380,6 +1641,7 @@ export const QUOTE_CHECKS = {
  * grammar (`lifecycleFindings`, which C-2.10 also reports over the document, each finding carrying the same code)
  * and the two the op alone can judge: a due date's citation against the action's governing laws as they stand
  * when it is stated, and the writability of the prose a stage carries. None of them encodes a law's clock. */
+/** @satisfies {{[code: string]: CheckRow}} */
 export const LIFECYCLE_CHECKS = {
   STAGE_NOT_OF_DIRECTION: {
     check: 'C-94.1',
@@ -1457,6 +1719,7 @@ export const LIFECYCLE_CHECKS = {
  * revision that changes the tier or edits the history WITHOUT the act is refused, because a member's plain
  * revision from 3 to 1 would otherwise overwrite "do not file without counsel" with nothing recording that it
  * was ever there but an older snapshot. A creation may state a tier (that is intake) and may not state a history. */
+/** @satisfies {{[code: string]: CheckRow}} */
 export const RISK_TIER_REVISION_CHECKS = {
   RISK_TIER_REWRITTEN: {
     check: 'C-90.1',
@@ -1498,6 +1761,7 @@ export const RISK_TIER_REVISION_CHECKS = {
  * and propose one (R19's shape); it may not state, change or remove `law`. A law written before this fence by a
  * machine is read MACHINE-STATED from its recorded author and never rewritten (`recordsLawOf`).
  * ========================================================================= */
+/** @satisfies {{[code: string]: CheckRow}} */
 export const RECORDS_LAW_FENCE_CHECKS = {
   MACHINE_CANNOT_STATE_RECORDS_LAW: {
     check: 'C-32.20',

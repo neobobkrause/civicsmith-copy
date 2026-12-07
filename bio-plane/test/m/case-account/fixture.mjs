@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { inquiryOf, legCapped } from "../../../src/inquiry/index.mjs";
+import { promotionOf } from "../../../src/promotion/index.mjs";
 import { migrateContent } from "../../../src/content/schema.mjs";
 import { EXTRACTION_SCHEMA } from "../../../src/extraction/schema.mjs";
 import { migratePublication } from "../../../src/publication/schema.mjs";
@@ -22,17 +23,113 @@ import { caseAccountOf } from "../../../src/case-account/index.mjs";
 /* retrieval's published fixture (fix round 10): the real retrieval over an empty store, whose `selectionResolve` answers
    NO_SUCH_SELECTION for any handle; `retrieval.selectionResolve` is what this world's inquiry reads. */
 import { noSelection } from "../retrieval/fixtures.mjs";
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+/** @import { Membership } from "../../../src/membership/index.mjs" */
+/** @import { Inquiry, InquiryPromotion } from "../../../src/inquiry/index.mjs" */
+/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
+/** @import { CaseDisclosures } from "../../../src/case-disclosures/index.mjs" */
+/** @import { ProjectRoster } from "../../../src/project-roster/index.mjs" */
+/** @import { BasisVersions, PromotionUse } from "../../../src/basis-versions/index.mjs" */
+/** @import { CaseAccount, CaseAccountDeps, RunsReader, Clock, JudgedRow, Cited, AccountFlag } from "../../../src/case-account/index.mjs" */
 
+/** A value SQLite stores, as node:sqlite binds it. @typedef {null | number | bigint | string | Uint8Array} Bound */
+/** A value the tables these tests read hold, as node:sqlite reads it (none holds a blob). @typedef {null | number | bigint | string} Cell */
+/** A row of the test's database, as node:sqlite reads it. @typedef {{[column: string]: Cell}} Row */
+/** The test's SQL handle: `exec` runs one statement and answers its rows as a list. @typedef {{exec: (q: string, ...args: unknown[]) => Row[]}} TestSql */
+/**
+ * The test's storage: a real SQLite database standing in for a Durable Object's.
+ * @typedef {Object} TestStorage
+ * @property {DatabaseSync} db
+ * @property {TestSql} sql
+ * @property {<T>(fn: () => T) => T} transactionSync
+ * @property {undefined} [storage] it holds no further storage
+ */
+/** The host the world's modules are made for. @typedef {{storage: TestStorage}} TestHost */
+/** A run the test holds, as `w.runs` maps its id. @typedef {{status: string}} HeldRun */
+/** A leg of a cited finding's basis, numbered as the cites are (R6). @typedef {{readonly [member: string]: unknown, ord: number}} HandedLeg */
+/** A cited finding with the members' conclusion on it, as R6 hands it on.
+ *  @typedef {{finding: string, claim: string | null, claim_state: string | null, legs: HandedLeg[]}} HandedConclusion */
+/** R6: what case-account hands case-disclosures' `accountJudged` (its R30), as `w.judged` records each hand-over.
+ *  @typedef {{account: JudgedRow[], statements: JudgedRow[], cited: Cited, lens: unknown, conclusions: HandedConclusion[],
+ *             flags: AccountFlag[], viewer: string | null}} JudgmentHanded */
+/** A test's stand-in for case-disclosures R30's answer. @typedef {(handed: JudgmentHanded) => unknown} JudgeAccount */
+/**
+ * The deps the world hands case-account (`w.deps`): each the real one on the host, or a stand-in the test controls,
+ * unless `world`'s `deps` replaces it.
+ * @typedef {CaseAccountDeps & {record: RecordCore, membership: Membership | null, inquiry: Inquiry | null, runs: RunsReader | null,
+ *   disclosures: CaseDisclosures | null, roster: ProjectRoster | null, versions: BasisVersions | null, now: Clock | null}} WorldDeps
+ */
+/** A leg a finding's basis states: its target, and any further leg fields. @typedef {{target: string, readonly [field: string]: string | number}} Leg */
+/** A capture a document registers. @typedef {{path: string, text: string, sha: string}} Capture */
+/**
+ * A world (`world()`): the real modules case-account reads on one host, `cacc` its one instance there (absent when the
+ * world is made with `create: false`, which a test then creates itself and does not read here), and the helpers a test
+ * writes and reads the record with.
+ * @typedef {Object} WorldParts
+ * @property {TestStorage} st
+ * @property {TestHost} host
+ * @property {RecordCore} record
+ * @property {Membership} membership
+ * @property {Inquiry} inquiry
+ * @property {InquiryPromotion & PromotionUse} promotion the one promotion on the host, as inquiry and basis-versions use it
+ * @property {CaseDisclosures} disclosures
+ * @property {Map<string, HeldRun>} runs
+ * @property {Set<string>} printed
+ * @property {{now: string, ms: string}} clock
+ * @property {ProjectRoster} roster
+ * @property {BasisVersions} versions
+ * @property {CaseAccount} [cacc]
+ * @property {WorldDeps} deps
+ * @property {JudgmentHanded[]} judged
+ * @property {JudgeAccount | null} [judgeAccount]
+ * @property {(q: string, ...a: unknown[]) => Row | null} row
+ * @property {(q: string, ...a: unknown[]) => Row[]} rows
+ * @property {(t: string) => Cell | undefined} count
+ * @property {() => {[table: string]: string}} snapshot
+ * @property {(id: string) => string | null} text
+ * @property {(id: string, opts?: {role?: string}) => void} member
+ * @property {(captureSha: string, bundleId: string, units?: string[]) => void} indexText
+ * @property {(contentId: string, captureSha: string, bundleId: string, para?: number) => void} passage
+ * @property {(id: string, text?: string, opts?: {units?: string[]}) => string} doc
+ * @property {(id: string, legs: Leg[], opts?: {claim?: string | null, state?: string}) => PromoteAnswer} finding
+ * @property {(title: string, owner: string, cites?: string[]) => string} project
+ * @property {(project: string, scope: string, by?: string) => unknown} scope
+ * @property {(project: string, member: string, state?: string, owner?: number) => void} join
+ * @property {(caseId: string, project: string) => void} published
+ * @property {(caseId: string, project: string, opts?: {edition?: number, signed?: boolean}) => void} prepared
+ */
+/** A world, its instance made (`world()`'s answer). @typedef {WorldParts & {cacc: CaseAccount}} World */
+
+/** @param {string | Uint8Array} s @returns {string} */
 export const sha = (s) => createHash("sha256").update(typeof s === "string" ? Buffer.from(s, "utf8") : s).digest("hex");
-const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/** @param {unknown} v @returns {Bound} */
+function bind(v) {
+  if (v === undefined || v === null) return null;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (typeof v === "number" || typeof v === "bigint" || typeof v === "string" || v instanceof Uint8Array) return v;
+  throw new TypeError(`not a value SQLite binds: ${typeof v}`);
+}
 
+/** A row as node:sqlite reads it, each value one the tests' tables hold. @param {{[column: string]: unknown}} r @returns {Row} */
+function cells(r) {
+  /** @type {Row} */
+  const out = {};
+  for (const [k, v] of Object.entries(r)) {
+    if (v === null || typeof v === "number" || typeof v === "bigint" || typeof v === "string") out[k] = v;
+    else throw new TypeError(`column ${k}: not a value these tests' tables hold`);
+  }
+  return out;
+}
+
+/** @returns {TestStorage} */
 export function storage() {
   const db = new DatabaseSync(":memory:");
   let n = 0;
+  /** @type {TestSql} */
   const sql = {
     exec(q, ...args) {
       const st = db.prepare(q);
-      return st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []);
+      return st.columns().length ? st.all(...args.map(bind)).map(cells) : (st.run(...args.map(bind)), []);
     },
   };
   return {
@@ -46,9 +143,11 @@ export function storage() {
   };
 }
 
+/** @param {string} id @returns {string} */
 export const V = (id) => `member:${id}`;
 export const NOW = "2026-09-28T01:00:00Z";
 export const T0 = "2026-09-27T00:00:00Z";
+/** @param {TestStorage} st @param {string} schema */
 const execAll = (st, schema) => {
   for (const s of schema.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").split(";"))
     if (s.trim()) st.db.exec(s);
@@ -56,9 +155,11 @@ const execAll = (st, schema) => {
 
 /** A world: the real modules case-account reads, and `w.cacc`, its one instance on the host. `deps` replaces any of
  *  case-account's own deps (`record`, `inquiry`, `runs`, `disclosures`, `now`); `create: false` leaves it uncreated, so a
- *  test creates it itself. */
+ *  test creates it itself.
+ *  @param {{group?: string, deps?: CaseAccountDeps, create?: boolean}} [opts] @returns {World} */
 export function world({ group = "test-group", deps = {}, create = true } = {}) {
   const st = storage();
+  /** @type {TestHost} */
   const host = { storage: st };
   execAll(st, RECORD_SCHEMA);
   /* The columns inquiry writes on record-core's `bundles` (its R40), which the store's additive list creates today. */
@@ -74,14 +175,16 @@ export function world({ group = "test-group", deps = {}, create = true } = {}) {
   migrateContent(st.sql);
   execAll(st, EXTRACTION_SCHEMA);
   migratePublication(st.sql);
-  const retrieval = noSelection();
+  const retrieval = noSelection().retrieval;
   const inquiry = inquiryOf(host, { record, membership, retrieval, now: () => clock.now });
   inquiry.migrate();
-  const promotion = inquiry.promotion;
+  /* the one promotion on this host, which inquiry made over the same record and membership and joined */
+  const promotion = promotionOf(host, { record, membership });
   promotion.registerFact("producingGroup", "instance-setup", () => group);
   /* case-disclosures (its R30), the real one on this host; `printed` is what bias's `statementInForce` answers in force */
+  /** @type {Set<string>} */
   const printed = new Set();
-  const bias = { statementInForce: ({ statement }) => ({ ok: true, in_force: printed.has(statement) }) };
+  const bias = { statementInForce: (/** @type {{statement: string}} */ { statement }) => ({ ok: true, in_force: printed.has(statement) }) };
   const disclosures = caseDisclosuresOf(host, { storage: st, record, membership, inquiry, bias });
   /* provenance's register, which every promotion writes (its R1), migrated on the one instance content created on this
      host, reached through case-disclosures (no import of a module this one does not use) */
@@ -99,31 +202,38 @@ export function world({ group = "test-group", deps = {}, create = true } = {}) {
     now: () => clock.now });
   versions.migrate();
   /* ai-runs' `runFor` over the test's own runs: a run is seen by every viewer but "nobody" */
+  /** @type {Map<string, HeldRun>} */
   const runs = new Map();
+  /** @type {RunsReader} */
   const aiRuns = { runFor: (id, viewer) => (runs.has(String(id)) && viewer !== "nobody"
-    ? { run: String(id), status: runs.get(String(id)).status, mode: "draft" } : null) };
+    ? { run: String(id), status: runs.get(String(id))?.status, mode: "draft" } : null) };
+  /** @type {JudgmentHanded[]} */
+  const judged = [];
+  /* the one disclosures this world hands case-account: case-disclosures' own, its `accountJudged` recorded in `judged` and
+     answered by `w.judgeAccount` when a test sets one; case-disclosures' values pass through as they come */
+  const judgedDisclosures = new Proxy(disclosures, { get: (t, p) => (p === "accountJudged"
+    ? (/** @type {JudgmentHanded} */ a) => { w.judged.push(a); return w.judgeAccount ? w.judgeAccount(a) : t.accountJudged(a); }
+    : typeof t[p] === "function" ? t[p].bind(t) : t[p]) });
+  /** @type {WorldDeps} */
+  const worldDeps = { record, membership, inquiry, runs: aiRuns, disclosures: judgedDisclosures, roster, versions,
+                      now: (p) => (p === "millisecond" ? clock.ms : clock.now), ...deps };
+  let n = 0;
+  /** @type {WorldParts} */
   const w = {
     st, host, record, membership, inquiry, promotion, disclosures, runs, printed, clock, roster, versions,
     row: (q, ...a) => st.sql.exec(q, ...a)[0] ?? null,
     rows: (q, ...a) => st.sql.exec(q, ...a),
-    count: (t) => st.sql.exec(`SELECT COUNT(*) AS n FROM ${t}`)[0].n,
+    count: (t) => st.sql.exec(`SELECT COUNT(*) AS n FROM ${t}`)[0]?.n,
     snapshot() {
+      /** @type {{[table: string]: string}} */
       const out = {};
       for (const { name } of st.sql.exec(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`))
-        out[name] = JSON.stringify(st.sql.exec(`SELECT * FROM "${name}"`));
+        out[String(name)] = JSON.stringify(st.sql.exec(`SELECT * FROM "${name}"`));
       return out;
     },
-  };
-  w.judged = [];
-  const judgedDisclosures = new Proxy(disclosures, { get: (t, p) => (p === "accountJudged"
-    ? (a) => { w.judged.push(a); return w.judgeAccount ? w.judgeAccount(a) : t.accountJudged(a); }
-    : typeof t[p] === "function" ? t[p].bind(t) : t[p]) });
-  w.deps = { record, membership, inquiry, runs: aiRuns, disclosures: judgedDisclosures, roster, versions,
-             now: (p) => (p === "millisecond" ? clock.ms : clock.now), ...deps };
-  if (create) w.cacc = caseAccountOf(host, w.deps);
-  let n = 0;
-  Object.assign(w, {
-    text: (id) => record.readFile(id, "bundle.md")?.text ?? null,
+    judged,
+    deps: worldDeps,
+    text: (id) => { const f = record.readFile(id, "bundle.md"); return (f && "text" in f ? f.text : undefined) ?? null; },
     member(id, { role = "member" } = {}) {
       st.sql.exec(`INSERT INTO members (member_id, cover, handle, role, status, capabilities, created, updated)
                    VALUES (?, ?, ?, ?, 'active', '["contribute","publish"]', 't', 't')`, id, `Cover ${id}`, `h_${id}`, role);
@@ -190,10 +300,13 @@ export function world({ group = "test-group", deps = {}, create = true } = {}) {
       st.sql.exec(`INSERT INTO case_documents (case_id, edition, doc_sha, text, authored_at, authored_by, sig_armored)
                    VALUES (?,?,?,?,?,?,?)`, caseId, edition, sha(text), text, T0, "alice", signed ? "sig" : null);
     },
-  });
-  return w;
+  };
+  if (create) w.cacc = caseAccountOf(host, w.deps);
+  /* `cacc` is set unless the test asked for none (`create: false`), when the test creates it itself and does not read it here */
+  return /** @type {World} */ (w);
 }
 
+/** @param {string} id @returns {string} */
 export function infoMd(id) {
   return ["---", `id: ${id}`, "object_type: information", "schema: information@1", `title: "Document ${id}"`,
           "current_state: collected", "prior_state: null", `created: "${T0}"`,
@@ -202,9 +315,10 @@ export function infoMd(id) {
 }
 
 /** An inquiry document: `legs` its basis (each cited by a confirmed `cites` reference); concluded in its own bytes, its
- *  reading `first` stating `claim` and adopted by the conclusion when `claim` is given (basis-versions R1–R5, R23). */
+ *  reading `first` stating `claim` and adopted by the conclusion when `claim` is given (basis-versions R1–R5, R23).
+ *  @param {string} id @param {Leg[]} [legs] @param {{claim?: string | null, state?: string}} [opts] @returns {string} */
 export function inqMd(id, legs = [], { claim = null, state = "concluded" } = {}) {
-  const val = (v) => (typeof v === "number" ? String(v) : `${v}`);
+  const val = (/** @type {string | number} */ v) => (typeof v === "number" ? String(v) : `${v}`);
   const refs = [...new Set(legs.map((l) => l.target))];
   return ["---", `id: ${id}`, "object_type: inquiry", "schema: inquiry@1", `title: "Question ${id}"`,
     `current_state: ${state}`, "prior_state: open", `created: "${T0}"`, `last_updated: "${T0}"`, "surfaced_by: human",
@@ -225,6 +339,7 @@ export function inqMd(id, legs = [], { claim = null, state = "concluded" } = {})
     "---", "", "## Question", "", `Was ${id} answered?`, "", "## Session Log", ""].join("\n");
 }
 
+/** @param {string} title @param {string[]} [cites] @returns {string} */
 export function projMd(title, cites = []) {
   return ["---", "object_type: project", "schema: project@1", `title: "${title}"`, "current_state: forming",
           "prior_state: null", `created: "${T0}"`, `last_updated: "${T0}"`,
@@ -234,6 +349,7 @@ export function projMd(title, cites = []) {
           "state_history: []", "---", "", "## Objective", "", "Find out.", "", "## Session Log", ""].join("\n");
 }
 
+/** @param {Capture} c */
 export function provDoc(c) {
   return {
     file: c.path, locator: `https://example.org/${c.path}`, retrieved: T0,

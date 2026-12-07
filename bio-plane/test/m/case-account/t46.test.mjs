@@ -10,7 +10,7 @@ import { caseAccountOps, CASE_ACCOUNT_CHECKS, ADVOCACY_WORDS } from "../../../sr
 import { WORD, HAS } from "./words.mjs";
 
 const DOC = "INFO-2026-0001-a", Q = "INQ-2026-0001-q", MET = "CNT-2026-0001";
-const url = (q) => new URL(`https://plane.example/?${q}`);
+const url = (/** @type {string} */ q) => new URL(`https://plane.example/?${q}`);
 const enc = encodeURIComponent;
 
 function setup() {
@@ -40,7 +40,10 @@ test("R15 caseAccountOps publishes one arm per act and read, advocacycheck and a
 
 test("R15 the advocacycheck arm answers exactly R13's advocacyCheck({project, sentences, author, viewer}): project the query's else the body's, sentences the body's, author the URL's by stamp and viewer the URL's, never the body's", () => {
   const { w, MINE, TEAM } = setup();
+  /** @param {string} q @param {unknown} body */
   const arm = (q, body) => caseAccountOps(w.cacc, url(q), body).advocacycheck();
+  /** The arm's refusal reason (none: false). @param {string} q @param {unknown} body */
+  const armReason = (q, body) => { const r = arm(q, body); return "reason" in r && r.reason; };
   const stamps = `by=${enc(V("alice"))}&viewer=${enc(V("alice"))}`;
   /* project from the query; the body's sentences */
   const a = arm(`project=${MINE}&${stamps}`, { sentences: TEXT });
@@ -49,19 +52,19 @@ test("R15 the advocacycheck arm answers exactly R13's advocacyCheck({project, se
   assert.deepEqual(a, direct, "exactly R13's answer");
   /* project from the body when the query has none; the query's wins over the body's */
   assert.deepEqual(arm(stamps, { project: MINE, sentences: TEXT }), direct);
-  assert.equal(arm(`project=${TEAM}&${stamps}`, { project: MINE, sentences: TEXT }).reason, "ADVOCACY_NOT_OWN_PROJECT");
+  assert.equal(armReason(`project=${TEAM}&${stamps}`, { project: MINE, sentences: TEXT }), "ADVOCACY_NOT_OWN_PROJECT");
   /* the stamps are the URL's: a body cannot set the author or the viewer */
   const before = w.snapshot();
   assert.deepEqual(arm(`project=${MINE}`, { sentences: TEXT, author: V("alice"), by: V("alice"), viewer: V("alice") }),
                    w.cacc.advocacyCheck({ project: MINE, sentences: TEXT, author: null, viewer: null }));
-  assert.equal(arm(`project=${MINE}`, { sentences: TEXT, by: V("alice") }).reason, "MACHINE_CANNOT_CHECK_ADVOCACY");
-  assert.equal(arm(`project=${MINE}&by=${enc(V("alice"))}`, { sentences: TEXT, viewer: V("alice") }).reason, "NO_SUCH_PROJECT");
-  assert.equal(arm(`project=${MINE}&by=${enc(V("bo"))}&viewer=${enc(V("alice"))}`, { sentences: TEXT, author: V("alice") }).reason,
+  assert.equal(armReason(`project=${MINE}`, { sentences: TEXT, by: V("alice") }), "MACHINE_CANNOT_CHECK_ADVOCACY");
+  assert.equal(armReason(`project=${MINE}&by=${enc(V("alice"))}`, { sentences: TEXT, viewer: V("alice") }), "NO_SUCH_PROJECT");
+  assert.equal(armReason(`project=${MINE}&by=${enc(V("bo"))}&viewer=${enc(V("alice"))}`, { sentences: TEXT, author: V("alice") }),
                "ADVOCACY_NOT_OWN_PROJECT", "the by stamp is the author, not the body's");
   /* a body that is not an object carries no sentences, R13's BAD_ACCOUNT */
   for (const body of [null, "text", [TEXT[0]]]) {
     const r = arm(`project=${MINE}&${stamps}`, body);
-    assert.deepEqual([r.reason, r.field], ["BAD_ACCOUNT", "sentences"], JSON.stringify(body));
+    assert.deepEqual(["reason" in r && r.reason, "field" in r && r.field], ["BAD_ACCOUNT", "sentences"], JSON.stringify(body));
   }
   assert.deepEqual(w.snapshot(), before, "each refusal through the arm writes nothing");
 });
@@ -69,16 +72,17 @@ test("R15 the advocacycheck arm answers exactly R13's advocacyCheck({project, se
 test("R15 the advocacychecks arm answers exactly R13's advocacyChecksOf({project, viewer}): project the query's else the body's, viewer the URL's, never the body's; it writes nothing", () => {
   const { w, MINE } = setup();
   w.cacc.advocacyCheck({ project: MINE, sentences: TEXT, author: V("alice"), viewer: V("alice") });
-  const arm = (q, body = null) => caseAccountOps(w.cacc, url(q), body).advocacychecks();
+  const arm = (/** @type {string} */ q, /** @type {unknown} */ body = null) => caseAccountOps(w.cacc, url(q), body).advocacychecks();
   const snap = w.snapshot();
   const mine = w.cacc.advocacyChecksOf({ project: MINE, viewer: V("alice") });
-  assert.equal(mine.checks.length, 1);
+  assert.equal(mine.ok === true && mine.checks.length, 1);
   assert.deepEqual(arm(`project=${MINE}&viewer=${enc(V("alice"))}`), mine);
   assert.deepEqual(arm(`viewer=${enc(V("alice"))}`, { project: MINE }), mine, "the body's project when the query has none");
   /* the viewer is the URL's: a body cannot set it */
   assert.equal(JSON.stringify(arm(`project=${MINE}`, { viewer: V("alice") })),
                JSON.stringify(w.cacc.advocacyChecksOf({ project: MINE, viewer: null })));
-  assert.equal(arm(`project=${MINE}&viewer=${enc(V("bo"))}`, { viewer: V("alice") }).reason, "NO_SUCH_PROJECT");
+  const unseen = arm(`project=${MINE}&viewer=${enc(V("bo"))}`, { viewer: V("alice") });
+  assert.equal("reason" in unseen && unseen.reason, "NO_SUCH_PROJECT");
   assert.deepEqual(w.snapshot(), snap, "writes nothing");
 });
 
@@ -92,7 +96,7 @@ test("R16 C-153.2 ADVOCACY_NOT_OWN_PROJECT takes its translation from words.json
   assert.deepEqual([CASE_ACCOUNT_CHECKS.ADVOCACY_NOT_OWN_PROJECT.check, CASE_ACCOUNT_CHECKS.ADVOCACY_NOT_OWN_PROJECT.where],
                    ["C-153.2", "src/case-account/index.mjs advocacyCheck > is-advocacy-own-project"]);
   /* N1132: words.json holds all three of C-153's codes, so each row's translation is that key's sentence, and no row keeps one of its own */
-  for (const code of ["ACCOUNT_CITES_COUNSEL_MATTER", "ADVOCACY_NOT_OWN_PROJECT", "MACHINE_CANNOT_CHECK_ADVOCACY"]) {
+  for (const code of /** @type {const} */ (["ACCOUNT_CITES_COUNSEL_MATTER", "ADVOCACY_NOT_OWN_PROJECT", "MACHINE_CANNOT_CHECK_ADVOCACY"])) {
     assert.equal(HAS(`refusal.${code}`), true, code);
     assert.equal(CASE_ACCOUNT_CHECKS[code].translation, WORD(`refusal.${code}`), code);
   }
@@ -106,6 +110,7 @@ test("R16 the keyed refusal reached at the interface answers words.json's words 
   const { w, MINE, TEAM } = setup();
   const before = w.snapshot();
   const r = w.cacc.advocacyCheck({ project: TEAM, sentences: TEXT, author: V("alice"), viewer: V("alice") });
+  if (r.ok !== false || !("code" in r)) assert.fail(JSON.stringify(r));
   assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation, r.project],
                    [false, "ADVOCACY_NOT_OWN_PROJECT", "ADVOCACY_NOT_OWN_PROJECT", "C-153.2", WORD("refusal.ADVOCACY_NOT_OWN_PROJECT"), TEAM]);
   assert.equal(r.detail, WORD("refusal.ADVOCACY_NOT_OWN_PROJECT"), "R17: the key's words");
@@ -127,6 +132,7 @@ test("R13 (case-checker R24 as T46 states it): a sentence stating nothing checka
     { text: opinion, cites: [{ kind: "finding", ref: Q }] },
     { text: opinion, cites: [] },
     { text: opinion, cites: [{ kind: "finding", ref: HID }] }] });
+  if (r.ok !== true) assert.fail(JSON.stringify(r));
   assert.deepEqual(r.sentences.map((x) => [x.ord, x.result, x.codes]), [
     [1, "supported", []], [2, "supported", []],
     [3, "not_supported", ["ACCOUNT_SENTENCE_UNSUPPORTED"]], [4, "not_supported", ["ACCOUNT_SENTENCE_UNSUPPORTED"]]]);
@@ -142,29 +148,33 @@ function twoLegs() {
   return s;
 }
 const L = "INQ-2026-0003-l";
-const leg = (ord) => ({ kind: "leg", ref: L, ord });
+const leg = (/** @type {number} */ ord) => ({ kind: "leg", ref: L, ord });
 const AS_SUPPORT = "That record supports the finding.";
 
 test("R6 (K2965): a leg cite and the conclusions handed with it name the same leg — leg n is the basis's nth leg in the holding and in the conclusion's legs alike (ord n), so a sentence reading leg 1 (which supports) as support stands, and the same sentence on leg 2 (which cuts against) is ACCOUNT_CONTRADICTED_BY_RECORD; it holds through the real case-disclosures R30 and case-checker R24", () => {
   const { w } = twoLegs();
-  const basis = w.inquiry.basisFor(L).legs;
+  const read = w.inquiry.basisFor(L);
+  if (read.ok !== true) assert.fail(JSON.stringify(read));
+  const basis = read.legs;
   assert.deepEqual(basis.map((l) => l.role), ["supports", "cuts_against"]);
-  const judge = (ord) => w.cacc.accountJudged({ sentences: [{ text: AS_SUPPORT, cites: [leg(ord)], bias_statement: null }], statementCites: null,
+  const judge = (/** @type {number} */ ord) => w.cacc.accountJudged({ sentences: [{ text: AS_SUPPORT, cites: [leg(ord)], bias_statement: null }], statementCites: null,
     statement: null, justification: null, excluded: [], prepared: [{ id: L }], reached: null, lens: null, caseId: null, viewer: V("alice") });
   const one = judge(1);
   const handed = w.judged.at(-1);
+  if (handed === undefined) assert.fail("a judgment was handed");
   assert.deepEqual(handed.cited.holdings, [{ address: `leg:${L}#1`, quote: JSON.stringify(basis[0]) }], "leg 1 is the first leg");
-  assert.deepEqual(handed.conclusions[0].legs.map((l) => [l.ord, l.role]), [[1, "supports"], [2, "cuts_against"]], "numbered as the cites are");
-  assert.equal(one.results.get(1).includes("ACCOUNT_CONTRADICTED_BY_RECORD"), false, JSON.stringify(one.refusals));
+  assert.deepEqual(handed.conclusions[0]?.legs.map((l) => [l.ord, l.role]), [[1, "supports"], [2, "cuts_against"]], "numbered as the cites are");
+  assert.equal(one.results.get(1)?.includes("ACCOUNT_CONTRADICTED_BY_RECORD"), false, JSON.stringify(one.refusals));
   const two = judge(2);
-  assert.deepEqual(w.judged.at(-1).cited.holdings, [{ address: `leg:${L}#2`, quote: JSON.stringify(basis[1]) }], "leg 2 is the second leg");
-  assert.ok(two.results.get(1).includes("ACCOUNT_CONTRADICTED_BY_RECORD"), JSON.stringify(two.refusals));
+  assert.deepEqual(w.judged.at(-1)?.cited.holdings, [{ address: `leg:${L}#2`, quote: JSON.stringify(basis[1]) }], "leg 2 is the second leg");
+  assert.ok(two.results.get(1)?.includes("ACCOUNT_CONTRADICTED_BY_RECORD"), JSON.stringify(two.refusals));
 });
 
 test("R13 (K2965): in a member's own text the same convention holds — a sentence reading leg 1 (which supports) as support is supported; control: on leg 2 (which cuts against) it is contradicted", () => {
   const { w, MINE } = twoLegs();
   const r = w.cacc.advocacyCheck({ project: MINE, author: V("alice"), viewer: V("alice"),
     sentences: [{ text: AS_SUPPORT, cites: [leg(1)] }, { text: AS_SUPPORT, cites: [leg(2)] }] });
+  if (r.ok !== true) assert.fail(JSON.stringify(r));
   assert.deepEqual(r.sentences.map((x) => [x.ord, x.result, x.codes, x.findings]), [
     [1, "supported", [], [L]], [2, "contradicted", ["ACCOUNT_CONTRADICTED_BY_RECORD"], [L]]]);
 });
@@ -177,7 +187,7 @@ test("R6 (case-disclosures R30's control, T46; N901): through the real case-acco
   const HID = "INQ-2026-0009-h";
   w.finding(HID, [{ target: DOC }]);
   w.st.sql.exec(`UPDATE bundles SET project=? WHERE bundle_id=?`, H, HID);
-  const judge = (ref, text) => w.cacc.accountJudged({ sentences: [{ text, cites: [{ kind: "finding", ref, ord: null }], bias_statement: null }],
+  const judge = (/** @type {string} */ ref, /** @type {string} */ text) => w.cacc.accountJudged({ sentences: [{ text, cites: [{ kind: "finding", ref, ord: null }], bias_statement: null }],
     statementCites: null, statement: null, justification: null, excluded: [], prepared: [], reached: null, lens: null, caseId: null,
     viewer: V("alice") });
   const held = judge(Q, `The finding asks "Was ${Q} answered?"`);

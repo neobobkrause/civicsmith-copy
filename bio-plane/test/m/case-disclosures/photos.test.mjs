@@ -19,6 +19,17 @@ import { COVER_REFUSALS } from "../../../src/image-cover/index.mjs";
 import { CASE_DOCUMENT_FORMAT, materialBlockLines, materialsOf } from "../../../src/case-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
+/** @import { CaseDisclosures, Prepared, MemberRole, MaterialsRefusal } from "../../../src/case-disclosures/index.mjs" */
+/** @import { DisclosureCode } from "../../../src/case-disclosures/checks.mjs" */
+/** @import { MarksAsk } from "./fixture.mjs" */
+
+/** What these tests use of a world. @typedef {{cd: CaseDisclosures, prepared: (ids: readonly string[]) => Prepared[],
+ *  roles: (ids: readonly string[], supporting?: readonly string[]) => MemberRole[]}} Judging */
+/** What these tests use of a world's storage. @typedef {{st: {sql: {exec(q: string, ...args: unknown[]): unknown}}}} Stored */
+/** A mark's withdrawal, as case-carriage R14 states it. @typedef {{by: string, at: string, reason: string}} Withdrawal */
+/** A mark as these tests hand the marks stand-in. @typedef {{mark: string, areas: readonly unknown[], by: string, at: string, withdrawn: Withdrawal | null}} TestMark */
+/** case-carriage R22's `obscured` object, with K2483's key beside it. @typedef {{copy: string, label: string, marked: boolean, kind: string, label_key: string}} Obscured */
+
 const DOC = "INFO-2026-0001-a", DOC2 = "INFO-2026-0002-b", DOC3 = "INFO-2026-0003-c", DOC4 = "INFO-2026-0004-d";
 const Q = "INQ-2026-0001-q", Q2 = "INQ-2026-0002-q";
 const COPY = "c".repeat(64), COPY2 = "d".repeat(64);
@@ -29,34 +40,76 @@ const AT = "2026-09-28T01:00:00Z";
 const AREA_REFUSALS = ["AREA_MALFORMED", "AREA_OUTSIDE"];
 const FORMAT_REFUSALS = Object.keys(COVER_REFUSALS).filter((code) => !AREA_REFUSALS.includes(code));
 const WORDS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
-const wordOf = (key) => (Array.isArray(WORDS) ? WORDS : WORDS.words || Object.values(WORDS).find(Array.isArray)).find((w) => w && w.key === key);
+/** A list, read entry by entry. @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** words.json's entry for `key`, its words and whether they are protected, read member by member; the test holds it is there.
+ *  @param {string} key @returns {{en: string | undefined, protected: unknown}} */
+const wordOf = (key) => {
+  const words = WORDS && typeof WORDS === "object" && "words" in WORDS ? WORDS.words : undefined;
+  const list = isList(WORDS) ? WORDS : isList(words) ? words : WORDS && typeof WORDS === "object" ? Object.values(WORDS).find(isList) : undefined;
+  assert.ok(list, "words.json holds a list of words");
+  const w = list.find((x) => !!x && typeof x === "object" && "key" in x && x.key === key);
+  assert.ok(w && typeof w === "object", key);
+  return { en: "en" in w && typeof w.en === "string" ? w.en : undefined, protected: "protected" in w ? w.protected : undefined };
+};
 const AREA = [{ rect: [0, 0, 8, 8], kind: "person" }];
+/** @param {string} id @param {readonly unknown[]} areas @param {Withdrawal | null} [withdrawn] @returns {TestMark} */
 const mark = (id, areas, withdrawn = null) => ({ mark: id, areas, by: "alice", at: AT, withdrawn });
+/** The entry at `i` of a list, which the test holds is there. @template T @param {readonly T[]} xs @param {number} [i] @returns {T} */
+function at(xs, i = 0) {
+  const x = xs[i];
+  assert.ok(x !== undefined, `entry ${i}`);
+  return x;
+}
+/** @param {MaterialsRefusal | undefined} r @param {DisclosureCode} code */
 function refused(r, code) {
+  assert.ok(r !== undefined, "a refusal");
   assert.equal(r.ok, false, JSON.stringify(r).slice(0, 400));
   assert.deepEqual([r.reason, r.code, r.check, r.translation],
     [code, code, CASE_DISCLOSURE_CHECKS[code].check, CASE_DISCLOSURE_CHECKS[code].translation]);
 }
+/* What a refusal names, each as the refusal that names it holds it; one that names none fails here, as reading it did. */
+/** @param {MaterialsRefusal | undefined} x */
+function uncheckedOf(x) { assert.ok(x && "unchecked" in x, JSON.stringify(x)); return x.unchecked; }
+/** @param {MaterialsRefusal | undefined} x */
+function notCoverableOf(x) { assert.ok(x && "not_coverable" in x, JSON.stringify(x)); return x.not_coverable; }
+/** @param {MaterialsRefusal | undefined} x */
+function undeterminedOf(x) { assert.ok(x && "undetermined" in x, JSON.stringify(x)); return x.undetermined; }
+/** @param {MaterialsRefusal | undefined} x */
+function notPresentableOf(x) { assert.ok(x && "not_presentable" in x, JSON.stringify(x)); return x.not_presentable; }
+/** The photo a refusal names, filling {photo}; undefined for one that names none. @param {MaterialsRefusal | undefined} x */
+const photoOf = (x) => (x && "photo" in x ? x.photo : undefined);
+/** A value past its stated kind, handed as it is: a garbage input whose stated kind case-disclosures' own item does
+ *  not yet widen to (ARCH: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 function setup() { const w = world(); for (const m of ["alice", "bo"]) w.member(m); return w; }
+/** @param {Judging} w @param {readonly string[]} members @param {readonly string[]} [supporting] @param {string} [viewer] */
 const judged = (w, members, supporting = [], viewer = V("alice")) =>
   w.cd.materialsJudged(w.prepared(members), w.roles(members, supporting), viewer);
 /* R6 (T40; DEC-185 (1); K2483): a photo's copy, marked or with nothing to obscure, as R6 answers it; R7's row drops the key */
 /* (T47; R32) case-carriage R22's object, `kind` "photo" included, handed on whole with K2483's key beside it */
+/** @param {string} copy @returns {Obscured} */
 const OB = (copy) => ({ copy, label: OBSCURED_LABEL, marked: true, kind: "photo", label_key: "photo.obscured.label" });
+/** @param {string} copy @returns {Obscured} */
 const PUB = (copy) => ({ copy, label: PUBLISHED_LABEL, marked: false, kind: "photo", label_key: "photo.published.label" });
+/** @param {string} copy @param {boolean} marked */
 const R22 = (copy, marked) => ({ copy, label: marked ? OBSCURED_LABEL : PUBLISHED_LABEL, marked, kind: "photo" });
+/** @param {Obscured} o */
 const rowOf = ({ label_key, ...o }) => o;
+/** @param {Stored} w @param {string} capture @param {string} who */
 const actor = (w, capture, who) => w.st.sql.exec(`INSERT INTO capture_actors (capture_sha, actor, at) VALUES (?, ?, ?)`,
                                                   capture, who, "2026-09-27T10:00:00Z");
 
 test("R22: PHOTO_NOT_COVERABLE's and PHOTO_UNCHECKED's translations are words.json's photo.refused.format and photo.refused.unchecked, read by key, verbatim and protected, {photo} the photo named; PHOTO_WORDS holds each once and R29's words are the same", () => {
-  for (const [key, code] of [["photo.refused.format", "PHOTO_NOT_COVERABLE"], ["photo.refused.unchecked", "PHOTO_UNCHECKED"]]) {
+  /** @type {["photo.refused.format" | "photo.refused.unchecked", "PHOTO_NOT_COVERABLE" | "PHOTO_UNCHECKED"][]} each key, and the code it translates */
+  const keys = [["photo.refused.format", "PHOTO_NOT_COVERABLE"], ["photo.refused.unchecked", "PHOTO_UNCHECKED"]];
+  for (const [key, code] of keys) {
     const w = wordOf(key);
     assert.ok(w, key);
     assert.equal(w.protected, true, key);
     assert.equal(PHOTO_WORDS[key], w.en, key);
     assert.equal(CASE_DISCLOSURE_CHECKS[code].translation, w.en, code);
-    assert.ok(w.en.includes("{photo}"), key);
+    assert.ok(w.en !== undefined && w.en.includes("{photo}"), key);
   }
   assert.deepEqual(Object.keys(PHOTO_WORDS), ["photo.refused.format", "photo.refused.unchecked"]);
   assert.ok(Object.isFrozen(PHOTO_WORDS));
@@ -82,8 +135,8 @@ test("R6: a photo never travels whole — a marked photo with a copy is answered
   assert.deepEqual(r.materials.map((m) => [m.ref, m.sha, m.included, m.obscured]),
     [[DOC, p, false, OB(COPY)], [DOC2, d, true, null], [DOC3, n, false, PUB(COPY2)]]);
   assert.ok(r.materials.every((m) => !m.obscured || typeof m.obscured.label === "string"), "every photo carried is labelled");
-  assert.equal(r.materials[2].held.whole, true, "held whole, and still carried only as its copy");
-  assert.deepEqual(r.materials[0].held.missing, ["extracted_text"], "what is held of the original is still stated");
+  assert.equal(at(r.materials, 2).held.whole, true, "held whole, and still carried only as its copy");
+  assert.deepEqual(at(r.materials, 0).held.missing, ["extracted_text"], "what is held of the original is still stated");
   assert.deepEqual(w.marks.asked, [p, d, n].map((captureSha) => ({ captureSha, viewer: V("alice") })));
   assert.deepEqual(w.snapshot(), before, "nothing written");
   /* supporting only: the same */
@@ -106,9 +159,9 @@ test("R6 (PHOTO_UNCHECKED): an unchecked photo (no standing mark) that any membe
     const r = judged(w, [Q, Q2], supporting);
     assert.equal(r.refusals.length, 1, JSON.stringify(supporting));
     refused(r.refusals[0], "PHOTO_UNCHECKED");
-    assert.deepEqual(r.refusals[0].unchecked, [{ ref: DOC, sha: a, members: [Q, Q2] }, { ref: DOC2, sha: b, members: [Q2] }]);
-    assert.equal(r.refusals[0].photo, `${DOC}, ${DOC2}`);
-    assert.ok(r.refusals[0].detail.includes(a) && r.refusals[0].detail.endsWith(word("consequences.nothing")));
+    assert.deepEqual(uncheckedOf(r.refusals[0]), [{ ref: DOC, sha: a, members: [Q, Q2] }, { ref: DOC2, sha: b, members: [Q2] }]);
+    assert.equal(photoOf(r.refusals[0]), `${DOC}, ${DOC2}`);
+    assert.ok(at(r.refusals, 0).detail.includes(a) && at(r.refusals, 0).detail.endsWith(word("consequences.nothing")));
     assert.deepEqual(r.materials.map((m) => [m.ref, m.included, m.obscured]),
       [[DOC, false, null], [DOC3, false, OB(COPY)], [DOC2, false, null]]);
   }
@@ -117,7 +170,7 @@ test("R6 (PHOTO_UNCHECKED): an unchecked photo (no standing mark) that any membe
   const x = setup(); const q = x.doc(DOC); x.finding(Q, [{ target: DOC }]);
   x.marks.answer(q, { ok: true, capture: q, photo: true, state: "unchecked", marks: [], copy: { sha256: COPY }, refused: { code: "PNG_INTERLACED" } });
   const xr = judged(x, [Q]);
-  assert.deepEqual([xr.refusals.map((r) => r.reason), xr.materials[0].obscured], [["PHOTO_UNCHECKED"], null]);
+  assert.deepEqual([xr.refusals.map((r) => r.reason), at(xr.materials, 0).obscured], [["PHOTO_UNCHECKED"], null]);
   /* negative control: each checked */
   w.marks.photo(a, { state: "nothing_to_obscure", copy: COPY }); w.marks.photo(b, { state: "marked", copy: COPY2 });
   assert.deepEqual(judged(w, [Q, Q2]).refusals, []);
@@ -135,11 +188,11 @@ test("R6 (PHOTO_NOT_COVERABLE): a photo whose cover image-cover refused, for eve
     const r = judged(w, [Q, Q2]);
     assert.equal(r.refusals.length, 1, code);
     refused(r.refusals[0], "PHOTO_NOT_COVERABLE");
-    assert.deepEqual(r.refusals[0].not_coverable, [
+    assert.deepEqual(notCoverableOf(r.refusals[0]), [
       { target: Q, materials: [{ ref: DOC, sha: p, refused: code }, { ref: DOC2, sha: p2, refused: code }] },
       { target: Q2, materials: [{ ref: DOC, sha: p, refused: code }] }], code);
-    assert.equal(r.refusals[0].photo, `${DOC}, ${DOC2}`);
-    assert.ok(r.refusals[0].detail.includes(p) && r.refusals[0].detail.endsWith(word("consequences.nothing")));
+    assert.equal(photoOf(r.refusals[0]), `${DOC}, ${DOC2}`);
+    assert.ok(at(r.refusals, 0).detail.includes(p) && at(r.refusals, 0).detail.endsWith(word("consequences.nothing")));
     assert.deepEqual(r.materials.map((m) => [m.included, m.obscured]), [[false, null], [false, null]],
       `${code} ${state}: never whole, and a copy an earlier mark left is not carried`);
     assert.deepEqual(w.snapshot(), before, `${code}: nothing written`);
@@ -147,27 +200,30 @@ test("R6 (PHOTO_NOT_COVERABLE): a photo whose cover image-cover refused, for eve
     assert.deepEqual(s.refusals, [], code);
     assert.deepEqual(s.materials.map((m) => [m.ref, m.included, m.obscured, m.rests_under]),
       [[DOC, false, null, "supporting"], [DOC2, false, null, "supporting"]]);
-    assert.deepEqual(judged(w, [Q, Q2], [Q]).refusals[0].not_coverable.map((x) => x.target), [Q2]);
+    assert.deepEqual(notCoverableOf(judged(w, [Q, Q2], [Q]).refusals[0]).map((x) => x.target), [Q2]);
   }
 });
 
 test("R6 (PHOTO_MARKS_UNDETERMINED): a document whose marks cannot be read — a read that throws, refuses, or answers a shape R10 does not state (a checked photo with neither copy nor refused cover, a copy that is no SHA-256, an unknown state, a state the standing marks do not give, a mark with no areas) — is refused, naming it, wherever the answer decides what travels (held whole, or relied on by a load-bearing member); the read fails closed: it is never included, even held whole; it writes nothing", () => {
+  /** @param {{state: string, marks?: readonly unknown[], copy?: {sha256: string}}} o @returns {(ask: MarksAsk) => unknown} */
   const ans = (o) => ({ captureSha }) => ({ ok: true, capture: captureSha, photo: true, copy: null, refused: null, ...o });
-  const reads = {
-    throws: () => { throw new Error("down"); },
-    refuses: () => ({ ok: false, reason: "NO_SUCH_PHOTO" }),
-    nothing: () => null,
-    "marked, no copy, no refusal": ans({ state: "marked", marks: [mark("M", AREA)] }),
-    "nothing_to_obscure, no copy, no refusal": ans({ state: "nothing_to_obscure", marks: [mark("M", [])] }),
-    "a copy that is no digest": ans({ state: "marked", marks: [mark("M", AREA)], copy: { sha256: "x" } }),
-    "an unknown state": ans({ state: "blurred", marks: [] }),
-    "no marks list": ans({ state: "unchecked" }),
-    "a mark with no areas": ans({ state: "marked", marks: [{ mark: "M", by: "alice", at: AT }], copy: { sha256: COPY } }),
-    "marked with no mark standing": ans({ state: "marked", marks: [mark("M", AREA, { by: "bo", at: AT, reason: "wrong" })], copy: { sha256: COPY } }),
-    "unchecked with a mark standing": ans({ state: "unchecked", marks: [mark("M", [])] }),
-    "photo not a boolean": ({ captureSha }) => ({ ok: true, capture: captureSha, photo: "yes" }),
-  };
-  for (const [why, read] of Object.entries(reads)) {
+  const throws = () => { throw new Error("down"); }, refuses = () => ({ ok: false, reason: "NO_SUCH_PHOTO" });
+  /** @type {[string, (ask: MarksAsk) => unknown][]} each read, by why */
+  const reads = [
+    ["throws", throws],
+    ["refuses", refuses],
+    ["nothing", () => null],
+    ["marked, no copy, no refusal", ans({ state: "marked", marks: [mark("M", AREA)] })],
+    ["nothing_to_obscure, no copy, no refusal", ans({ state: "nothing_to_obscure", marks: [mark("M", [])] })],
+    ["a copy that is no digest", ans({ state: "marked", marks: [mark("M", AREA)], copy: { sha256: "x" } })],
+    ["an unknown state", ans({ state: "blurred", marks: [] })],
+    ["no marks list", ans({ state: "unchecked" })],
+    ["a mark with no areas", ans({ state: "marked", marks: [{ mark: "M", by: "alice", at: AT }], copy: { sha256: COPY } })],
+    ["marked with no mark standing", ans({ state: "marked", marks: [mark("M", AREA, { by: "bo", at: AT, reason: "wrong" })], copy: { sha256: COPY } })],
+    ["unchecked with a mark standing", ans({ state: "unchecked", marks: [mark("M", [])] })],
+    ["photo not a boolean", ({ captureSha }) => ({ ok: true, capture: captureSha, photo: "yes" })],
+  ];
+  for (const [why, read] of reads) {
     const w = setup();
     const p = w.doc(DOC);
     w.finding(Q, [{ target: DOC }]);
@@ -177,25 +233,25 @@ test("R6 (PHOTO_MARKS_UNDETERMINED): a document whose marks cannot be read — a
       const r = judged(w, [Q], supporting);
       assert.equal(r.refusals.length, 1, why);
       refused(r.refusals[0], "PHOTO_MARKS_UNDETERMINED");
-      assert.deepEqual(r.refusals[0].undetermined.map((u) => [u.ref, u.sha, u.members]), [[DOC, p, [Q]]], why);
-      assert.equal(typeof r.refusals[0].undetermined[0].why, "string");
-      assert.deepEqual([r.materials[0].included, r.materials[0].obscured], [false, null], `${why}: never carried whole`);
+      assert.deepEqual(undeterminedOf(r.refusals[0]).map((u) => [u.ref, u.sha, u.members]), [[DOC, p, [Q]]], why);
+      assert.equal(typeof at(undeterminedOf(r.refusals[0])).why, "string");
+      assert.deepEqual([at(r.materials, 0).included, at(r.materials, 0).obscured], [false, null], `${why}: never carried whole`);
     }
     assert.deepEqual(w.snapshot(), before, `${why}: nothing written`);
   }
   const u = setup(); const up = u.doc(DOC, {}, { indexed: false }); u.finding(Q, [{ target: DOC }]);
-  u.marks.read = reads.refuses;
+  u.marks.read = refuses;
   const sup = judged(u, [Q], [Q]);
   assert.deepEqual([sup.refusals, sup.materials.map((m) => m.included)], [[], [false]]);
   assert.deepEqual(u.cd.photosOf(sup.materials, u.roles([Q], [Q]), V("alice")), { photos: [], unchecked: 0 });
   const lb = judged(u, [Q]);
   assert.deepEqual(lb.refusals.map((r) => r.reason), ["PHOTO_MARKS_UNDETERMINED"]);
-  assert.deepEqual(lb.refusals[0].undetermined.map((x) => x.sha), [up]);
+  assert.deepEqual(undeterminedOf(lb.refusals[0]).map((x) => x.sha), [up]);
   assert.deepEqual(u.cd.photosOf(lb.materials, u.roles([Q]), V("alice")).photos.map((x) => [x.sha, x.unread]), [[up, true]]);
   const n = setup(); n.doc(DOC); n.finding(Q, [{ target: DOC }]);
   assert.deepEqual(judged(n, [Q]).refusals, []);
   const o = setup(); o.doc(DOC); o.st.sql.exec(`UPDATE register SET authored=1 WHERE bundle_id=?`, DOC); o.finding(Q, [{ target: DOC }]);
-  o.marks.read = reads.throws;
+  o.marks.read = throws;
   assert.deepEqual([judged(o, [Q]).refusals, o.marks.asked], [[], []]);
 });
 
@@ -209,13 +265,13 @@ test("R6: a withdrawn mark counts as withdrawn (case-carriage R14) — a photo w
   w.marks.photo(c, { state: "marked", marks: mc, copy: COPY2 });
   w.finding(Q, [{ target: DOC }, { target: DOC2 }, { target: DOC3 }]);
   const r = judged(w, [Q]);
-  assert.deepEqual(r.refusals.map((x) => [x.reason, x.unchecked.map((m) => m.sha)]), [["PHOTO_UNCHECKED", [a]]]);
-  assert.deepEqual(r.materials.map((m) => [m.photo.state, m.obscured]),
+  assert.deepEqual(r.refusals.map((x) => [x.reason, uncheckedOf(x).map((m) => m.sha)]), [["PHOTO_UNCHECKED", [a]]]);
+  assert.deepEqual(r.materials.map((m) => [m.photo?.state, m.obscured]),
     [["unchecked", null], ["nothing_to_obscure", PUB(COPY)], ["marked", OB(COPY2)]]);
-  assert.deepEqual(r.materials.map((m) => m.photo.marks), [ma, mb, mc]);
+  assert.deepEqual(r.materials.map((m) => m.photo?.marks), [ma, mb, mc]);
   /* negative control: the same marks with none withdrawn are marked */
   const x = setup(); const q = x.doc(DOC); x.marks.photo(q, { state: "marked", marks: [mark("M1", AREA)], copy: COPY }); x.finding(Q, [{ target: DOC }]);
-  assert.deepEqual([judged(x, [Q]).refusals, judged(x, [Q]).materials[0].obscured], [[], OB(COPY)]);
+  assert.deepEqual([judged(x, [Q]).refusals, at(judged(x, [Q]).materials, 0).obscured], [[], OB(COPY)]);
 });
 
 test("R6: the refusals in the order R6 states them — RELIED_ON_NOT_PRESENTABLE, PHOTO_MARKS_UNDETERMINED, PHOTO_UNCHECKED, PHOTO_NOT_COVERABLE — each naming only its own materials", () => {
@@ -228,10 +284,10 @@ test("R6: the refusals in the order R6 states them — RELIED_ON_NOT_PRESENTABLE
   const r = judged(w, [Q]);
   assert.deepEqual(r.refusals.map((x) => x.reason),
     ["RELIED_ON_NOT_PRESENTABLE", "PHOTO_MARKS_UNDETERMINED", "PHOTO_UNCHECKED", "PHOTO_NOT_COVERABLE"]);
-  assert.deepEqual(r.refusals[0].not_presentable[0].materials.map((m) => m.sha), [a]);
-  assert.deepEqual(r.refusals[1].undetermined.map((m) => m.sha), [c]);
-  assert.deepEqual(r.refusals[2].unchecked.map((m) => m.sha), [d]);
-  assert.deepEqual(r.refusals[3].not_coverable[0].materials.map((m) => m.sha), [b]);
+  assert.deepEqual(at(notPresentableOf(r.refusals[0])).materials.map((m) => m.sha), [a]);
+  assert.deepEqual(undeterminedOf(r.refusals[1]).map((m) => m.sha), [c]);
+  assert.deepEqual(uncheckedOf(r.refusals[2]).map((m) => m.sha), [d]);
+  assert.deepEqual(at(notCoverableOf(r.refusals[3])).materials.map((m) => m.sha), [b]);
 });
 
 test("R6: photoRead reads R10's answer — no photo, a photo's state over its standing marks, its marks as read, copy and refused cover (a refused cover governing over an earlier copy; an unchecked photo with no copy), and unread for anything else; it never throws", () => {
@@ -266,22 +322,24 @@ test("R7: a photo R6 answers with obscured is written with its original's finger
   w.finding(Q, [{ target: DOC }, { target: DOC2 }, { target: DOC3 }]);
   const reached = judged(w, [Q]);
   const out = w.cd.disclosureBlocks({ reached, project: "PROJ-x", author: "alice", at: AT });
-  const held = reached.materials[0].held;
+  const held = at(reached.materials, 0).held;
   assert.deepEqual(out.materials.rows, [
     { ref: DOC, kind: "document", sha: p, text_sha: held.text_sha, origin: `https://example.org/${DOC}`,
       archived_copy: w.cd.captureFacts(p).co_archive, included: false, rests_under: "load_bearing",
       title: `Document ${DOC}`, obscured: rowOf(OB(COPY)) },
-    { ref: DOC2, kind: "document", sha: d, text_sha: reached.materials[1].held.text_sha, origin: null,
+    { ref: DOC2, kind: "document", sha: d, text_sha: at(reached.materials, 1).held.text_sha, origin: null,
       archived_copy: null, included: true, rests_under: "load_bearing", title: `Document ${DOC2}`, obscured: null },
-    { ref: DOC3, kind: "document", sha: n, text_sha: reached.materials[2].held.text_sha, origin: null,
+    { ref: DOC3, kind: "document", sha: n, text_sha: at(reached.materials, 2).held.text_sha, origin: null,
       archived_copy: null, included: false, rests_under: "load_bearing", title: `Document ${DOC3}`, obscured: rowOf(PUB(COPY2)) }]);
+  /** @param {string} ref */
   const kinds = (ref) => out.materials.attestations.filter((a) => a.ref === ref).map((a) => a.by_kind);
+  /** @param {string} ref */
   const own = (ref) => kinds(ref).filter((k) => k !== "co_attestation");
   assert.deepEqual([own(DOC), own(DOC2)], [["project", "group"], ["project", "group"]], "as any document's");
   /* case-grammar R12, R31: `obscured` written flat and read back as {copy, label, marked, kind} (T40; T47) */
   const fm = w.fm(["---", `format: ${CASE_DOCUMENT_FORMAT}`,
     ...materialBlockLines({ materials: out.materials.rows, attestations: out.materials.attestations }), "---", ""].join("\n"));
-  assert.deepEqual(materialsOf(fm).materials, out.materials.rows);
+  assert.deepEqual(materialsOf(fm)?.materials, out.materials.rows);
 });
 
 test("R29: photosOf answers the ceremony's Photos step over R6's materials — one entry per document whose capture is a photo, in materials order, with who took it, the members relying on it and their roles, its state, marks (with their withdrawals), copy, refused cover and words (photo.refused.unchecked for an unchecked photo, photo.refused.format for a refused cover marked or not, OBSCURED_LABEL for a marked copy, PUBLISHED_LABEL for a copy with nothing to obscure, else null) — and unchecked counts the photos with no standing mark, each blocking signing; it reuses R6's read and writes nothing", () => {
@@ -302,27 +360,28 @@ test("R29: photosOf answers the ceremony's Photos step over R6's materials — o
   const out = w.cd.photosOf(reached.materials, roles, V("alice"));
   assert.equal(w.marks.asked.length, asked, "R6's read, not read again");
   assert.deepEqual(w.snapshot(), before, "nothing written");
-  const marked = w.marks.photoMarks({ captureSha: pm }).marks;
+  const held = w.marks.photoMarks({ captureSha: pm, viewer: undefined });
+  const marked = held && typeof held === "object" && "marks" in held ? held.marks : undefined;
   assert.deepEqual(out.photos.map((p) => [p.ref, p.sha]), [[DOC, pm], [DOC2, pr], [DOC3, pu], ["INFO-2026-0005-e", pn]],
     "a document that is no photo is not listed");
-  assert.deepEqual(out.photos[0], { ref: DOC, sha: pm, taken_by: "bo", dated: "2026-09-27",
+  assert.deepEqual(at(out.photos, 0), { ref: DOC, sha: pm, taken_by: "bo", dated: "2026-09-27",
     relied_on_by: [{ target: Q, role: "load_bearing" }, { target: Q2, role: "supporting" }],
     state: "marked", marks: marked, copy: COPY, refused: null, words: OBSCURED_LABEL, unread: false });
   assert.deepEqual(marked, withdrawn, "the withdrawn mark shown with its withdrawal");
   assert.deepEqual(out.photos.map((p) => p.dated), ["2026-09-27", null, "2026-09-27", null], "R33: the day each was taken, none where no one is held to have taken it");
-  assert.deepEqual([out.photos[1].state, out.photos[1].copy, out.photos[1].refused.code, out.photos[1].words, out.photos[1].taken_by],
+  assert.deepEqual([at(out.photos, 1).state, at(out.photos, 1).copy, at(out.photos, 1).refused?.code, at(out.photos, 1).words, at(out.photos, 1).taken_by],
     ["marked", null, "UNSUPPORTED_JPEG_PROCESS", PHOTO_NOT_COVERABLE_WORDS, null]);
-  assert.deepEqual([out.photos[2].state, out.photos[2].words, out.photos[2].taken_by, out.photos[2].relied_on_by],
+  assert.deepEqual([at(out.photos, 2).state, at(out.photos, 2).words, at(out.photos, 2).taken_by, at(out.photos, 2).relied_on_by],
     ["unchecked", PHOTO_UNCHECKED_WORDS, "alice", [{ target: Q2, role: "supporting" }]]);
-  assert.deepEqual([out.photos[3].state, out.photos[3].copy, out.photos[3].words], ["nothing_to_obscure", COPY2, PUBLISHED_LABEL]);
+  assert.deepEqual([at(out.photos, 3).state, at(out.photos, 3).copy, at(out.photos, 3).words], ["nothing_to_obscure", COPY2, PUBLISHED_LABEL]);
   const gate = wordOf("photo.step.gate").en;
   assert.ok(typeof gate === "string" && out.photos.every((p) => p.words !== gate) && !JSON.stringify(out).includes(gate),
     "the gate sentence is the screens', never this module's answer");
   assert.equal(out.unchecked, 1);
   /* an unchecked photo blocks signing, even reached only by a supporting member, and never travels */
   assert.deepEqual(reached.refusals.map((r) => r.reason), ["PHOTO_UNCHECKED", "PHOTO_NOT_COVERABLE"]);
-  assert.deepEqual(reached.refusals[0].unchecked.map((x) => x.sha), [pu]);
-  assert.equal(reached.materials.find((m) => m.sha === pu).included, false, "never travels");
+  assert.deepEqual(uncheckedOf(reached.refusals[0]).map((x) => x.sha), [pu]);
+  assert.equal(reached.materials.find((m) => m.sha === pu)?.included, false, "never travels");
   /* a refused cover on an unmarked photo carries photo.refused.format too */
   const f = setup(); const fp = f.doc(DOC); f.marks.photo(fp, { state: "nothing_to_obscure", refused: "PNG_INTERLACED" }); f.finding(Q, [{ target: DOC }]);
   assert.deepEqual(f.cd.photosOf(judged(f, [Q]).materials, f.roles([Q]), V("alice")).photos.map((x) => [x.state, x.words]),
@@ -330,7 +389,7 @@ test("R29: photosOf answers the ceremony's Photos step over R6's materials — o
   /* materials without R6's read: read here, as the viewer */
   const bare = reached.materials.map(({ photo, ...m }) => m), from = w.marks.asked.length;
   assert.deepEqual(w.cd.photosOf(bare, roles, V("bo")).photos.map((p) => p.state), ["marked", "marked", "unchecked", "nothing_to_obscure"]);
-  assert.deepEqual(w.marks.asked.slice(from).map((a) => a.viewer), Array(5).fill(V("bo")));
+  assert.deepEqual(w.marks.asked.slice(from).map((a) => a.viewer), Array.from({ length: 5 }, () => V("bo")));
 });
 
 test("R29: a photo whose marks cannot be read is listed state: null, unread: true, as R6 refuses it; garbage in answers what it can and never throws", () => {
@@ -343,9 +402,13 @@ test("R29: a photo whose marks cannot be read is listed state: null, unread: tru
   const out = w.cd.photosOf(reached.materials, w.roles([Q]), V("alice"));
   assert.deepEqual(out, { photos: [{ ref: DOC, sha: p, taken_by: null, dated: null, relied_on_by: [{ target: Q, role: "load_bearing" }],
     state: null, marks: null, copy: null, refused: null, words: null, unread: true }], unchecked: 0 });
-  for (const args of [[], [null, null, null], ["x", 3, {}], [[null, 1, { kind: "document" }, { kind: "document", sha: 5 }], [null]]])
-    assert.deepEqual(w.cd.photosOf(...args), { photos: [], unchecked: 0 }, JSON.stringify(args));
-  const cap = world({ deps: { capture: { captureAccountsOf: () => { throw new Error("down"); } } } });
+  /** @type {unknown[][]} each garbage input, its arguments in order */
+  const garbage = [[], [null, null, null], ["x", 3, {}], [[null, 1, { kind: "document" }, { kind: "document", sha: 5 }], [null]]];
+  for (const args of garbage)
+    assert.deepEqual(w.cd.photosOf(unstated(args[0]), unstated(args[1]), unstated(args[2])), { photos: [], unchecked: 0 }, JSON.stringify(args));
+  /* the read R29 does not reach answers as a missing one did: it throws, caught where it is asked */
+  const down = () => { throw new Error("down"); };
+  const cap = world({ deps: { capture: { captureAccountsOf: down, lateAttestationsOf: down } } });
   cap.member("alice"); const q = cap.doc(DOC); cap.marks.photo(q); cap.finding(Q, [{ target: DOC }]);
   assert.deepEqual(cap.cd.photosOf(judged(cap, [Q]).materials, cap.roles([Q]), V("alice")).photos.map((x) => [x.taken_by, x.state]),
     [[null, "unchecked"]], "a failed actor read states less");
@@ -353,6 +416,7 @@ test("R29: a photo whose marks cannot be read is listed state: null, unread: tru
 });
 
 /* a capture's actor at an instant (`capture_actors`), as `actor` but at any instant, and a malformed one */
+/** @param {Stored} w @param {string} capture @param {string} who @param {string} at */
 const actorAt = (w, capture, who, at) => w.st.sql.exec(`INSERT INTO capture_actors (capture_sha, actor, at) VALUES (?, ?, ?)`, capture, who, at);
 
 test("R33: photosOf answers `dated`, the local day, in the team's zone, of the instant the attesting capture was made — 2026-10-12T23:30:00Z in a Pacific zone is 2026-10-12, and 2026-10-13T03:30:00Z there is still 2026-10-12, never the UTC day; the same instant in another zone is that zone's day; null when there is no zone, no readable instant or no attesting member, and nothing else of the entry changes", () => {
@@ -375,7 +439,7 @@ test("R33: photosOf answers `dated`, the local day, in the team's zone, of the i
   assert.deepEqual(day(), ["2026-10-13", "2026-10-13", "2026-10-12", null, null]);
   /* control: no zone, an unknown zone and a zone read that fails answer null, never a UTC day */
   for (const zone of [null, "", "Not/A_Zone", 7]) {
-    w.team.zone = zone;
+    w.team.zone = unstated(zone);
     assert.deepEqual(day(), [null, null, null, null, null], String(zone));
   }
   const down = world({ deps: { retrieval: { zone: () => { throw new Error("down"); } } } });
@@ -405,38 +469,45 @@ test("R6, R29 over the real case-carriage (its R10–R14): an unchecked photo is
   /* unchecked: no mark */
   let { r, photos } = view();
   assert.deepEqual(r.refusals.map((x) => x.reason), ["PHOTO_UNCHECKED"]);
-  assert.deepEqual(r.refusals[0].unchecked, [{ ref: DOC, sha: p, members: [Q] }]);
+  assert.deepEqual(uncheckedOf(r.refusals[0]), [{ ref: DOC, sha: p, members: [Q] }]);
   assert.deepEqual(r.materials.map((m) => [m.ref, m.included, m.obscured]), [[DOC, false, null], [DOC2, true, null]]);
   assert.deepEqual([photos.unchecked, photos.photos.map((x) => [x.sha, x.state, x.words])], [1, [[p, "unchecked", PHOTO_UNCHECKED_WORDS]]]);
   /* marked: carried as its labelled copy */
-  const m1 = await w.carriage.obscureMark({ captureSha: p, areas: [{ rect: [0, 0, 4, 4], kind: "person" }], by: V("alice") });
+  const carriage = w.carriage;
+  assert.ok(carriage, "the real case-carriage");
+  const m1 = await carriage.obscureMark({ captureSha: p, areas: [{ rect: [0, 0, 4, 4], kind: "person" }], by: V("alice") });
   assert.equal(m1.ok, true, JSON.stringify(m1));
+  const copy1 = m1.copy;
+  assert.ok(copy1, "the mark's copy");
   ({ r, photos } = view());
   assert.deepEqual(r.refusals, []);
-  assert.deepEqual(r.materials[0].obscured, OB(m1.copy.sha256));
-  assert.deepEqual(photos.photos.map((x) => [x.state, x.copy, x.words, x.marks.length]), [["marked", m1.copy.sha256, OBSCURED_LABEL, 1]]);
+  assert.deepEqual(at(r.materials, 0).obscured, OB(copy1.sha256));
+  assert.deepEqual(photos.photos.map((x) => [x.state, x.copy, x.words, x.marks?.length]), [["marked", copy1.sha256, OBSCURED_LABEL, 1]]);
   /* the only mark withdrawn: unchecked again, the withdrawal shown */
-  const wd = await w.carriage.obscureMarkWithdraw({ captureSha: p, mark: String(m1.mark), reason: "it covered the wrong thing", by: V("bo") });
+  const wd = await carriage.obscureMarkWithdraw({ captureSha: p, mark: String(m1.mark), reason: "it covered the wrong thing", by: V("bo") });
   assert.equal(wd.ok, true, JSON.stringify(wd));
   ({ r, photos } = view());
   assert.deepEqual(r.refusals.map((x) => x.reason), ["PHOTO_UNCHECKED"]);
-  assert.deepEqual([r.materials[0].obscured, photos.photos[0].state, photos.photos[0].marks[0].withdrawn.by], [null, "unchecked", V("bo")]);
+  assert.deepEqual([at(r.materials, 0).obscured, at(photos.photos, 0).state, at(at(photos.photos, 0).marks ?? [], 0).withdrawn?.by], [null, "unchecked", V("bo")]);
   /* nothing to obscure: its copy, PUBLISHED_LABEL */
-  const m2 = await w.carriage.obscureMark({ captureSha: p, areas: [], by: V("alice") });
+  const m2 = await carriage.obscureMark({ captureSha: p, areas: [], by: V("alice") });
   assert.equal(m2.ok, true, JSON.stringify(m2));
+  const copy2 = m2.copy;
+  assert.ok(copy2, "the mark's copy");
   ({ r, photos } = view());
   assert.deepEqual(r.refusals, []);
-  assert.deepEqual(r.materials[0].obscured, PUB(m2.copy.sha256));
+  assert.deepEqual(at(r.materials, 0).obscured, PUB(copy2.sha256));
   assert.deepEqual(photos.photos.map((x) => [x.state, x.words]), [["nothing_to_obscure", PUBLISHED_LABEL]]);
   /* a cover refused on a photo marked as having nothing to obscure */
   const p2 = w.doc(DOC3, {}, { name: "c1.png", text: "a second photo" });
   w.finding(Q2, [{ target: DOC3 }]);
   w.cover.refuse = "NOT_A_COVERABLE_FORMAT";
-  const m3 = await w.carriage.obscureMark({ captureSha: p2, areas: [], by: V("alice") });
-  assert.deepEqual([m3.ok, m3.state, m3.refused && m3.refused.code], [true, "nothing_to_obscure", "NOT_A_COVERABLE_FORMAT"]);
+  const m3 = await carriage.obscureMark({ captureSha: p2, areas: [], by: V("alice") });
+  const a3 = "state" in m3 ? m3 : null;
+  assert.deepEqual([m3.ok, a3?.state, a3?.refused && a3.refused.code], [true, "nothing_to_obscure", "NOT_A_COVERABLE_FORMAT"]);
   const r2 = judged(w, [Q2]);
   assert.deepEqual(r2.refusals.map((x) => x.reason), ["PHOTO_NOT_COVERABLE"]);
-  assert.deepEqual(r2.refusals[0].not_coverable, [{ target: Q2, materials: [{ ref: DOC3, sha: p2, refused: "NOT_A_COVERABLE_FORMAT" }] }]);
+  assert.deepEqual(notCoverableOf(r2.refusals[0]), [{ target: Q2, materials: [{ ref: DOC3, sha: p2, refused: "NOT_A_COVERABLE_FORMAT" }] }]);
   assert.deepEqual(w.cd.photosOf(r2.materials, w.roles([Q2]), V("alice")).photos.map((x) => x.words), [PHOTO_NOT_COVERABLE_WORDS]);
   void d;
 });
@@ -453,8 +524,11 @@ test("R7 (K2541; DEC-185 (1)): the case document's body prints a material carrie
   assert.deepEqual(reached.refusals, []);
   const out = w.cd.disclosureBlocks({ reached, project: "PROJ-x", author: "alice", at: AT });
   const lines = carriesBodyLines(w.cd.methodOf(), out.materials, out.group);
-  const line = (ref) => lines.find((l) => l.startsWith(`- ${ref},`));
-  for (const [ref, copy, label] of [[DOC, COPY, OBSCURED_LABEL], [DOC2, COPY2, PUBLISHED_LABEL], [DOC3, "e".repeat(64), COPY_CLEANED_LABEL]]) {
+  /** The body line of `ref`, which the test holds is printed. @param {string} ref */
+  const line = (ref) => { const l = lines.find((x) => x.startsWith(`- ${ref},`)); assert.ok(l !== undefined, ref); return l; };
+  /** @type {[string, string, string][]} each material, its copy and its label */
+  const carried = [[DOC, COPY, OBSCURED_LABEL], [DOC2, COPY2, PUBLISHED_LABEL], [DOC3, "e".repeat(64), COPY_CLEANED_LABEL]];
+  for (const [ref, copy, label] of carried) {
     assert.ok(line(ref).includes(word("case-disclosures.travels_case_copy", { copy, label: "" })), ref);
     assert.ok(line(ref).includes(word("case-disclosures.shown_label", { label })), ref);
     assert.equal(line(ref).includes(word("case-disclosures.included_fingerprint_origin")), false, ref);

@@ -9,6 +9,10 @@ import { planeWorld as world, V } from "./fixture.mjs";
 
 const Q = "INQ-2026-4442", MEMO = "INFO-2026-4442-memo", LEDGER = "INFO-2026-4442-ledger";
 const X = "CASE-2026-0001", B = "CASE-2026-0002", A2 = "CASE-2026-0003";
+/** @param {unknown} v @returns {v is object} */
+const isObj = (v) => typeof v === "object" && v !== null;
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
 
 function shared() {
   const w = world();
@@ -36,21 +40,32 @@ test("R12 excludedBy answers every case whose document excludes the document, ea
   /* nothing was written on the shared finding: its bytes carry no exclusion, so a reader of them would answer nothing */
   assert.equal(w.head(Q), pin, "Q is still at the pin every case froze");
   assert.equal(w.text(Q), qText);
+  assert.ok(qText !== null);
   assert.equal(/^completeness_excluded:/m.test(qText) || /^## What This Excludes$/m.test(qText), false);
   const want = cases.map(({ c, ed, n }) => ({ case_id: c, case_edition: ed, bundle_id: Q, edition: 1, from: "case_document",
     description: `the FY2023 comparison memo (publication ${n})` }));
-  const shape = (rows) => rows.map((r) => ({ case_id: r.case_id, case_edition: r.case_edition, bundle_id: r.bundle_id,
-    edition: r.edition, from: r.from, description: r.description }));
+  /** @param {readonly unknown[]} rows */
+  const shape = (rows) => rows.map((r) => {
+    assert.ok(isObj(r) && "case_id" in r && "case_edition" in r && "bundle_id" in r && "edition" in r && "from" in r
+              && "description" in r);
+    return { case_id: r.case_id, case_edition: r.case_edition, bundle_id: r.bundle_id,
+             edition: r.edition, from: r.from, description: r.description };
+  });
   for (const viewer of [V("iris"), V("bo")]) {
     const by = w.op("excludedby", { id: MEMO, viewer });
+    assert.ok(isObj(by) && "ok" in by && "cases" in by && isList(by.cases));
     assert.equal(by.ok, true);
     /* every row, not a sample: exactly one per case, and no row from anywhere else */
     assert.deepEqual(shape(by.cases), want, `${viewer}: one row per case, on Q at Q's own edition 1`);
-    assert.equal(new Set(by.cases.map((r) => r.case_id)).size, by.cases.length, "no case answers twice");
-    assert.deepEqual(shape(w.p.excludedBy(MEMO, viewer).cases), want, "the method answers as its op");
+    assert.equal(new Set(by.cases.map((r) => { assert.ok(isObj(r) && "case_id" in r); return r.case_id; })).size, by.cases.length,
+                 "no case answers twice");
+    const own = w.p.excludedBy(MEMO, viewer).cases;
+    assert.ok(own, "the method answers as its op");
+    assert.deepEqual(shape(own), want, "the method answers as its op");
   }
   /* B's row: the member's edition (1) is not the case's (2) */
-  const b = w.p.excludedBy(MEMO, V("bo")).cases.find((r) => r.case_id === B);
+  const b = w.p.excludedBy(MEMO, V("bo")).cases?.find((r) => "case_id" in r && r.case_id === B);
+  assert.ok(b && "case_edition" in b);
   assert.deepEqual([b.edition, b.case_edition], [1, 2]);
   /* the unnamed exclusion (no target) names no document, and a document no case excludes answers no case */
   assert.deepEqual(w.p.excludedBy(LEDGER, V("bo")).cases, []);
@@ -64,8 +79,11 @@ test("R12 excludedBy's once-per-case holds as each case lands: before any case, 
   w.inquiry(Q, { legs: [{ target: LEDGER }] });
   const pin = w.head(Q);
   assert.deepEqual(w.p.excludedBy(MEMO, V("bo")).cases, [], "no case yet");
+  /** @type {Array<[string, number]>} */
   const landed = [];
-  for (const [c, ed, proj, n] of [[X, 1, projA, 1], [B, 2, projB, 2], [A2, 1, projA, 3]]) {
+  /** @type {Array<[string, number, string, number]>} */
+  const editions = [[X, 1, projA, 1], [B, 2, projB, 2], [A2, 1, projA, 3]];
+  for (const [c, ed, proj, n] of editions) {
     const roles = [{ target: Q, version_sha: pin, edition: 1 }];
     w.prepare(c, ed, { project: proj, roles, author: "iris", excluded: [{ target: MEMO, description: `memo ${n}` }] });
     /* re-authored before signing (R21's replace): the projection is whole, never doubled */
@@ -74,7 +92,10 @@ test("R12 excludedBy's once-per-case holds as each case lands: before any case, 
       sig: `-----BEGIN SSH SIGNATURE-----\nc${n}\n-----END SSH SIGNATURE-----`,
       roster: [{ bundle_id: Q, version_sha: pin }] }).ok, true);
     landed.push([c, ed]);
-    assert.deepEqual(w.p.excludedBy(MEMO, V("bo")).cases.map((r) => [r.case_id, r.case_edition, r.bundle_id, r.edition, r.from]),
+    assert.deepEqual(w.p.excludedBy(MEMO, V("bo")).cases?.map((r) => {
+      assert.ok("case_id" in r && "case_edition" in r && "from" in r);
+      return [r.case_id, r.case_edition, r.bundle_id, r.edition, r.from];
+    }),
       landed.map(([cc, ee]) => [cc, ee, Q, 1, "case_document"]), `after ${c}: each case once`);
   }
 });

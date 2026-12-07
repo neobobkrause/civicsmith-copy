@@ -10,6 +10,8 @@ import { CaseAccount, CASE_ACCOUNT_CHECKS, ADVOCACY_RESULTS, ADVOCACY_CHECKS_MAX
 import { noSuchProject } from "../../../src/membership/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { checkAccountMalformed } from "../case-checker/fixtures.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { AdvocacyArgs, AdvocacySentence, AccountChecker } from "../../../src/case-account/index.mjs" */
 
 const DOC = "INFO-2026-0001-a", Q = "INQ-2026-0001-q", OPEN = "INQ-2026-0002-q", MET = "CNT-2026-0001";
 const CLAIM = "the award followed the minutes";
@@ -27,8 +29,11 @@ function setup() {
   w.join(TEAM, "bo");
   return { w, MINE, TEAM };
 }
+/** @param {string} ref */
 const passage = (ref) => ({ kind: "passage", ref });
+/** @param {string} ref */
 const finding = (ref) => ({ kind: "finding", ref });
+/** @param {World} w @param {AdvocacyArgs} a */
 const check = (w, a) => w.cacc.advocacyCheck({ author: V("alice"), viewer: V("alice"), ...a });
 
 test("R13 (D11a; v0.2 rule 9): each sentence of a member's own text is answered in order {ord, result, codes, findings} — supported (no code, the findings it cites), not_supported (ACCOUNT_SENTENCE_UNSUPPORTED, ACCOUNT_FACT_NOT_IN_CITED) or contradicted (ACCOUNT_CONTRADICTED_BY_RECORD: a finding's adopted conclusion misstated, or a finding with none stated as determined) — judged by case-checker R24 against what it cites as the author reads it; the text and its result are appended to advocacy_checks and nothing else is written", () => {
@@ -61,7 +66,7 @@ test("R13 (D11a; v0.2 rule 9): each sentence of a member's own text is answered 
     sentences: JSON.stringify(text.map((x) => ({ text: x.text, cites: x.cites.map((c) => ({ ...c, ord: null })) }))),
     result: JSON.stringify(r.sentences), at: w.clock.ms }]);
   /* the record holds the conclusion the sentence misstates: the claim is basis-versions R23's, adopted */
-  assert.equal(w.versions.noProjectConclusionOf(Q).claim.state, "adopted");
+  assert.equal(w.versions.noProjectConclusionOf(Q)?.claim.state, "adopted");
 });
 
 test("R13: refusals in order, each writing nothing — MACHINE_CANNOT_CHECK_ADVOCACY (C-153.3: author absent or a machine identity), NO_SUCH_PROJECT (membership's one answer: absent, naming nothing, not a project, or not seen in full by the viewer), ADVOCACY_NOT_OWN_PROJECT (C-153.2: scope not own, a counsel matter, or the author not joined), BAD_ACCOUNT naming the field (R5's shape, a bias_statement, no sentence); controls: the same act in the member's own project lands", () => {
@@ -69,8 +74,12 @@ test("R13: refusals in order, each writing nothing — MACHINE_CANNOT_CHECK_ADVO
   const COUNSEL = w.project("Counsel", "alice");
   w.scope(COUNSEL, "counsel_matter");
   const ok = [{ text: "The council met on 3 March 2026.", cites: [passage(MET)] }];
-  const row = (k) => [CASE_ACCOUNT_CHECKS[k].check, CASE_ACCOUNT_CHECKS[k].translation];
+  /* C-153's rows, by code, read as the catalogue holds them */
+  const ROWS = new Map(Object.entries(CASE_ACCOUNT_CHECKS));
+  /** @param {string} k */
+  const row = (k) => [ROWS.get(k)?.check, ROWS.get(k)?.translation];
   const before = w.snapshot();
+  /** @type {[AdvocacyArgs, string, string?][]} */
   const cases = [
     /* the machine first, before the project is even asked */
     [{ author: null, project: "PROJ-2026-9999-x", sentences: "x" }, "MACHINE_CANNOT_CHECK_ADVOCACY"],
@@ -97,10 +106,17 @@ test("R13: refusals in order, each writing nothing — MACHINE_CANNOT_CHECK_ADVO
   ];
   for (const [a, reason, field] of cases) {
     const r = check(w, a);
+    assert.equal(r.ok, false, JSON.stringify(a).slice(0, 120));
     assert.deepEqual([r.ok, r.reason], [false, reason], JSON.stringify(a).slice(0, 120));
-    if (CASE_ACCOUNT_CHECKS[reason]) assert.deepEqual([r.code, r.check, r.translation], [reason, ...row(reason)]);
+    if (ROWS.get(reason)) {
+      assert.ok("code" in r);
+      assert.deepEqual([r.code, r.check, r.translation], [reason, ...row(reason)]);
+    }
     if (reason === "NO_SUCH_PROJECT") assert.deepEqual(r, noSuchProject(a.project ?? null), "membership's one answer, byte for byte");
-    if (field) assert.equal(r.field, field);
+    if (field) {
+      assert.ok("field" in r);
+      assert.equal(r.field, field);
+    }
     if (["MACHINE_CANNOT_CHECK_ADVOCACY", "ADVOCACY_NOT_OWN_PROJECT"].includes(reason)) assert.equal(r.detail, word(`refusal.${reason}`), "R17: the key's words");
     else if (reason === "BAD_ACCOUNT") assert.equal(typeof r.detail, "string");
   }
@@ -115,20 +131,31 @@ test("R13: refusals in order, each writing nothing — MACHINE_CANNOT_CHECK_ADVO
   w.scope(COUNSEL, "own");
   assert.equal(check(w, { project: COUNSEL, sentences: ok }).ok, true);
   w.scope(COUNSEL, "none");
-  assert.equal(check(w, { project: COUNSEL, sentences: ok }).reason, "ADVOCACY_NOT_OWN_PROJECT");
+  const back = check(w, { project: COUNSEL, sentences: ok });
+  assert.equal(back.ok, false);
+  assert.equal(back.reason, "ADVOCACY_NOT_OWN_PROJECT");
 });
 
 test("R13: a judgment that throws or answers anything but its departures answers every sentence undetermined, never supported, and is kept as answered; negative control: the real check answers the same text", () => {
   const { w, MINE } = setup();
   const text = [{ text: "The council met on 3 March 2026.", cites: [passage(MET)] }, { text: "The award followed the minutes.", cites: [finding(Q)] }];
-  for (const checker of [{ checkAccount: () => { throw new Error("down"); } }, { checkAccount: () => checkAccountMalformed() },
-                         { checkAccount: () => null }, { checkAccount: () => ({ ok: true }) }]) {
-    const c = new CaseAccount({ storage: w.st, record: w.record, ...w.deps, checker });
+  /** @type {AccountChecker[]} the last two answer what checkAccount never does, so are given its shape through unknown */
+  const checkers = [{ checkAccount: () => { throw new Error("down"); } }, { checkAccount: () => checkAccountMalformed() },
+                    /** @type {AccountChecker} */ (/** @type {unknown} */ ({ checkAccount: () => null })),
+                    /** @type {AccountChecker} */ (/** @type {unknown} */ ({ checkAccount: () => ({ ok: true }) }))];
+  for (const checker of checkers) {
+    /* `record` is w.deps' own (w.record), as the spread made it */
+    const c = new CaseAccount({ storage: w.st, ...w.deps, checker });
     const r = c.advocacyCheck({ project: MINE, sentences: text, author: V("alice"), viewer: V("alice") });
+    assert.equal(r.ok, true, JSON.stringify(r));
     assert.deepEqual(r.sentences.map((x) => [x.result, x.codes]), [["undetermined", []], ["undetermined", []]]);
-    assert.equal(JSON.parse(w.rows(`SELECT result FROM advocacy_checks ORDER BY seq DESC LIMIT 1`)[0].result)[0].result, "undetermined");
+    const kept = /** @type {AdvocacySentence[]} this module's own advocacy_checks.result, decoded where it is read */ (
+      JSON.parse(String(w.rows(`SELECT result FROM advocacy_checks ORDER BY seq DESC LIMIT 1`)[0]?.result)));
+    assert.equal(kept[0]?.result, "undetermined");
   }
-  assert.deepEqual(check(w, { project: MINE, sentences: text }).sentences.map((x) => x.result), ["supported", "supported"]);
+  const real = check(w, { project: MINE, sentences: text });
+  assert.equal(real.ok, true, JSON.stringify(real));
+  assert.deepEqual(real.sentences.map((x) => x.result), ["supported", "supported"]);
 });
 
 test("R13: advocacyChecksOf lists a project's checks newest first, each {author, at, sentences, results}, at most 200 with truncated, only to a viewer with full sight of the project; an outsider, the founder outside it, an absent viewer and an absent project each receive NO_SUCH_PROJECT, byte-identical to membership's one answer for that id; it writes nothing", () => {
@@ -154,13 +181,15 @@ test("R13: advocacyChecksOf lists a project's checks newest first, each {author,
                JSON.stringify(w.cacc.advocacyChecksOf({ project: ABSENT, viewer: V("alice") })).replaceAll(ABSENT, "<id>"));
   assert.deepEqual(w.snapshot(), snap, "writes nothing");
   /* the bound: 200 listed, truncated past it; negative control: exactly 200 is not truncated */
-  for (let i = w.count("advocacy_checks"); i < ADVOCACY_CHECKS_MAX; i++)
+  for (let i = Number(w.count("advocacy_checks")); i < ADVOCACY_CHECKS_MAX; i++)
     w.st.sql.exec(`INSERT INTO advocacy_checks (project_id, author, sentences, result, at) VALUES (?, ?, '[]', '[]', ?)`, MINE, V("alice"), w.clock.ms);
-  assert.deepEqual([w.cacc.advocacyChecksOf({ project: MINE, viewer: V("alice") }).checks.length,
-                    w.cacc.advocacyChecksOf({ project: MINE, viewer: V("alice") }).truncated], [ADVOCACY_CHECKS_MAX, false]);
+  const full = w.cacc.advocacyChecksOf({ project: MINE, viewer: V("alice") });
+  assert.equal(full.ok, true);
+  assert.deepEqual([full.checks.length, full.truncated], [ADVOCACY_CHECKS_MAX, false]);
   check(w, { project: MINE, sentences: [{ text: "Last.", cites: [] }] });
   const over = w.cacc.advocacyChecksOf({ project: MINE, viewer: V("alice") });
-  assert.deepEqual([over.checks.length, over.truncated, over.checks[0].sentences[0].text], [ADVOCACY_CHECKS_MAX, true, "Last."]);
+  assert.equal(over.ok, true);
+  assert.deepEqual([over.checks.length, over.truncated, over.checks[0]?.sentences?.[0]?.text], [ADVOCACY_CHECKS_MAX, true, "Last."]);
 });
 
 test("R13: no mark — no answer carries a signature, digest, stamp, label or id usable outside, and no service of this module offers a check to another module (only advocacyCheck and advocacyChecksOf read or write advocacy_checks)", () => {
@@ -185,8 +214,10 @@ test("R13: the claim a contradicted sentence is judged against is the finding's 
   w.finding(HID, [{ target: DOC }], { claim: CLAIM });
   w.st.sql.exec(`UPDATE bundles SET project=? WHERE bundle_id=?`, H, HID);
   const r = check(w, { project: MINE, sentences: [{ text: "The award never followed the minutes.", cites: [finding(HID)] }] });
-  assert.deepEqual([r.sentences[0].result, r.sentences[0].codes], ["not_supported", ["ACCOUNT_SENTENCE_UNSUPPORTED"]]);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual([r.sentences[0]?.result, r.sentences[0]?.codes], ["not_supported", ["ACCOUNT_SENTENCE_UNSUPPORTED"]]);
   /* negative control: the same sentence on a finding the author sees is contradicted */
   const seen = check(w, { project: MINE, sentences: [{ text: "The award never followed the minutes.", cites: [finding(Q)] }] });
-  assert.equal(seen.sentences[0].result, "contradicted");
+  assert.equal(seen.ok, true, JSON.stringify(seen));
+  assert.equal(seen.sentences[0]?.result, "contradicted");
 });

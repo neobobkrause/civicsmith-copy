@@ -10,11 +10,21 @@ import { world, stubOf, bucket, V, NOW, sha, caseDoc } from "./fixture.mjs";
 import { bindPublishedPlane, publishedRoutes } from "../../../src/publication/worker.mjs";
 import { OBSCURED_LABEL, PUBLISHED_LABEL, COPY_CLEANED_LABEL } from "../../../src/case-carriage/index.mjs";
 
+/* A `materials:` row as these tests hand it to the case document's writer, and its `obscured` object. */
+/** @typedef {{copy: string, label: string | null, kind?: string, marked?: boolean}} ObscuredWritten */
+/** @typedef {{ref: string, kind: string, sha: null, text_sha: null, origin: null, archived_copy: null, included: boolean,
+ *  rests_under: string, obscured?: ObscuredWritten}} RowWritten */
+/* A row of `materials` as this module's published case answers it (the Worker's decoded from its own bytes, R2). */
+/** @typedef {{ref: string, label_key?: unknown, obscured: {label: unknown, kind: unknown} | null}} MaterialRead */
+/** @typedef {{materials: {materials: MaterialRead[]}}} CaseMaterialsRead */
+
+/** @param {object} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 bindPublishedPlane({
   json, STORE_SILENT_REASON: "STORE_DID_NOT_ANSWER", STORE_SILENT_DETAIL: "silent", PUBLISHED_STORE: "bio",
-  doAnswer: async (res) => { let out = null; try { out = await (await res).json(); } catch { out = null; }
-                             return out && out.ok === true ? { answered: true, result: out.result } : { answered: false }; },
+  doAnswer: async (res) => { /** @type {unknown} */ let out = null; try { out = await (await res).json(); } catch { out = null; }
+                             return out && typeof out === "object" && "ok" in out && out.ok === true
+                               ? { answered: true, result: "result" in out ? out.result : undefined } : { answered: false }; },
   storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502),
   requiredArgument: (op, argument, shape, error) => ({ ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error }),
 });
@@ -25,13 +35,16 @@ const AT_MARKER = tableWord("document.cleaned.label");
 /* A re-wording the design stream might make of `COPY_CLEANED_LABEL` after T47. */
 const REWORDED = "Who made this file, and the details of its pictures, were removed before publishing; the group keeps the original";
 
+/** @param {string} ref @param {{included?: boolean, obscured?: ObscuredWritten}} [extra] @returns {RowWritten} */
 const row = (ref, extra = {}) => ({ ref, kind: "document", sha: null, text_sha: null, origin: null,
                                     archived_copy: null, included: true, rests_under: "load_bearing", ...extra });
 /* A copy's row: `kind` is the marker handed to the writer (omitted for an edition signed before T47). */
+/** @param {string} ref @param {string | null} label @param {{kind?: string, marked?: boolean}} [how] */
 const copy = (ref, label, { kind, marked } = {}) => row(ref, { included: false, obscured: {
   copy: sha(`copy of ${ref}`), label, ...(kind !== undefined ? { kind } : {}), ...(marked !== undefined ? { marked } : {}) } });
 
 /* One edition over F whose materials are `rows`, published; answers the store's `publishedCase` and the Worker's. */
+/** @param {RowWritten[]} rows */
 async function published(rows) {
   const w = world(), env = { PUBLISHED: bucket() };
   if (w.p.caseCarriage && typeof w.p.caseCarriage.marksLapsed === "function") w.p.caseCarriage.marksLapsed = () => [];
@@ -52,16 +65,32 @@ async function published(rows) {
   const url = new URL(`https://plane/?op=publishedcase&id=${CASE}`);
   const res = await publishedRoutes({ op: "publishedcase", url, env, stub: stubOf(w) });
   assert.equal(res.status, 200);
-  return { store, worker: await res.json(), text };
+  return { store, worker: /** @type {CaseMaterialsRead} */ (await res.json()), text };
 }
-const byRef = (c) => Object.fromEntries(c.materials.materials.map((r) => [r.ref, r]));
+/** @param {MaterialRead} r @returns {[string, MaterialRead]} */
+const entryOf = (r) => [r.ref, r];
+/** @param {CaseMaterialsRead} c */
+const byRef = (c) => Object.fromEntries(c.materials.materials.map(entryOf));
+/** A row by its ref; as reading a member of nothing, a TypeError where the answer holds none.
+ *  @param {{[ref: string]: MaterialRead}} by @param {string} ref */
+const at = (by, ref) => {
+  const r = by[ref];
+  if (!r) throw new TypeError(`no row ${ref}`);
+  return r;
+};
+/** A row's obscured object; as reading a member of null, a TypeError where it states none. @param {MaterialRead} r */
+const obscuredOf = (r) => {
+  if (r.obscured === null || r.obscured === undefined) throw new TypeError(`${r.ref} states no obscured object`);
+  return r.obscured;
+};
 /* Each answer's keys and labels, store and Worker alike. */
+/** @param {RowWritten[]} rows */
 async function keyed(rows) {
   const { store, worker, text } = await published(rows);
   const s = byRef(store), k = byRef(worker);
   for (const ref of Object.keys(s)) {
-    assert.equal(k[ref].label_key, s[ref].label_key, `${ref}: the Worker relays the store's key`);
-    assert.deepEqual(k[ref].obscured, s[ref].obscured, `${ref}: the Worker relays the signed obscured object`);
+    assert.equal(at(k, ref).label_key, at(s, ref).label_key, `${ref}: the Worker relays the store's key`);
+    assert.deepEqual(at(k, ref).obscured, at(s, ref).obscured, `${ref}: the Worker relays the signed obscured object`);
   }
   return { by: s, text };
 }
@@ -80,7 +109,7 @@ test("R35 a row carried as its copy is keyed by the kind its signed row states: 
   /* the marker is in the signed bytes, one per copy row */
   assert.equal((text.match(/obscured_kind: "?document"?$/gm) || []).length, 3, "the writer states each document marker");
   assert.equal((text.match(/obscured_kind: "?photo"?$/gm) || []).length, 4, "the writer states each photo marker");
-  assert.deepEqual(Object.fromEntries(rows.map((r) => [r.ref, by[r.ref].label_key])), {
+  assert.deepEqual(Object.fromEntries(rows.map((r) => [r.ref, at(by, r.ref).label_key])), {
     "INFO-2026-0050-today": "document.cleaned.label",
     "INFO-2026-0051-reworded": "document.cleaned.label",
     "INFO-2026-0052-atmarker": "document.cleaned.label",
@@ -91,8 +120,11 @@ test("R35 a row carried as its copy is keyed by the kind its signed row states: 
   });
   /* the signed label and kind, answered as signed, never replaced (R13) */
   for (const r of rows) {
-    assert.equal(by[r.ref].obscured.label, r.obscured.label, r.ref);
-    assert.equal(by[r.ref].obscured.kind, r.obscured.kind, r.ref);
+    /* as reading `.label` of nothing: a TypeError where the row handed states none */
+    const written = r.obscured;
+    if (!written) throw new TypeError(`${r.ref} was handed no obscured object`);
+    assert.equal(obscuredOf(at(by, r.ref)).label, written.label, r.ref);
+    assert.equal(obscuredOf(at(by, r.ref)).kind, written.kind, r.ref);
   }
 });
 
@@ -109,7 +141,7 @@ test("R35 a row stating no kind (an edition signed before T47) keys document.cle
   ];
   const { by, text } = await keyed(rows);
   assert.equal(/obscured_kind:/.test(text), false, "no row states a kind");
-  assert.deepEqual(Object.fromEntries(rows.map((r) => [r.ref, by[r.ref].label_key])), {
+  assert.deepEqual(Object.fromEntries(rows.map((r) => [r.ref, at(by, r.ref).label_key])), {
     "INFO-2026-0060-atmarker": "document.cleaned.label",
     "INFO-2026-0061-reworded": "photo.obscured.label",
     "INFO-2026-0062-short": "photo.obscured.label",
@@ -119,7 +151,7 @@ test("R35 a row stating no kind (an edition signed before T47) keys document.cle
     "INFO-2026-0066-photo": "photo.obscured.label",
     "INFO-2026-0067-plain": "photo.published.label",
   });
-  for (const r of rows) assert.equal(by[r.ref].obscured.kind, null, `${r.ref}: no kind stated reads null`);
+  for (const r of rows) assert.equal(obscuredOf(at(by, r.ref)).kind, null, `${r.ref}: no kind stated reads null`);
 });
 
 test("R35 controls: a kind other than the two is written null by the writer and keyed by the frozen words as a row stating none is; the same cleaned row keys alike with and without its marker; a material carried whole has no key", async () => {
@@ -131,13 +163,13 @@ test("R35 controls: a kind other than the two is written null by the writer and 
     row("INFO-2026-0001-minutes"),
   ];
   const { by } = await keyed(rows);
-  assert.equal(by["INFO-2026-0070-other"].obscured.kind, null);
-  assert.equal(by["INFO-2026-0070-other"].label_key, "document.cleaned.label");
-  assert.equal(by["INFO-2026-0071-other2"].label_key, "photo.obscured.label");
-  assert.equal(by["INFO-2026-0072-marked"].label_key, by["INFO-2026-0073-unmarked"].label_key);
-  assert.equal(by["INFO-2026-0072-marked"].label_key, "document.cleaned.label");
-  assert.equal(by["INFO-2026-0001-minutes"].obscured, null);
-  assert.equal(Object.hasOwn(by["INFO-2026-0001-minutes"], "label_key"), false);
+  assert.equal(obscuredOf(at(by, "INFO-2026-0070-other")).kind, null);
+  assert.equal(at(by, "INFO-2026-0070-other").label_key, "document.cleaned.label");
+  assert.equal(at(by, "INFO-2026-0071-other2").label_key, "photo.obscured.label");
+  assert.equal(at(by, "INFO-2026-0072-marked").label_key, at(by, "INFO-2026-0073-unmarked").label_key);
+  assert.equal(at(by, "INFO-2026-0072-marked").label_key, "document.cleaned.label");
+  assert.equal(at(by, "INFO-2026-0001-minutes").obscured, null);
+  assert.equal(Object.hasOwn(at(by, "INFO-2026-0001-minutes"), "label_key"), false);
 });
 
 test("R35 (T48; N1021; K3114) a row whose kind was written null keys as a row stating none: the frozen cleaned-copy words key document.cleaned.label whatever the mark, any other label keys by R3's marked rule; a stated kind is not so read", async () => {
@@ -150,11 +182,11 @@ test("R35 (T48; N1021; K3114) a row whose kind was written null keys as a row st
     copy("INFO-2026-0085-statedphoto", AT_MARKER, { kind: "photo", marked: false }),
   ];
   const { by } = await keyed(rows);
-  for (const r of rows.slice(0, 5)) assert.equal(by[r.ref].obscured.kind, null, `${r.ref}: written null`);
-  assert.equal(by["INFO-2026-0080-frozen"].label_key, "document.cleaned.label");
-  assert.equal(by["INFO-2026-0080-frozen"].label_key, by["INFO-2026-0081-none"].label_key);
-  assert.equal(by["INFO-2026-0082-photo"].label_key, "photo.published.label");
-  assert.equal(by["INFO-2026-0082-photo"].label_key, by["INFO-2026-0083-photo-none"].label_key);
-  assert.equal(by["INFO-2026-0084-markedphoto"].label_key, "photo.obscured.label");
-  assert.equal(by["INFO-2026-0085-statedphoto"].label_key, "photo.published.label", "control: a stated photo kind is the photo rule even under the frozen words");
+  for (const r of rows.slice(0, 5)) assert.equal(obscuredOf(at(by, r.ref)).kind, null, `${r.ref}: written null`);
+  assert.equal(at(by, "INFO-2026-0080-frozen").label_key, "document.cleaned.label");
+  assert.equal(at(by, "INFO-2026-0080-frozen").label_key, at(by, "INFO-2026-0081-none").label_key);
+  assert.equal(at(by, "INFO-2026-0082-photo").label_key, "photo.published.label");
+  assert.equal(at(by, "INFO-2026-0082-photo").label_key, at(by, "INFO-2026-0083-photo-none").label_key);
+  assert.equal(at(by, "INFO-2026-0084-markedphoto").label_key, "photo.obscured.label");
+  assert.equal(at(by, "INFO-2026-0085-statedphoto").label_key, "photo.published.label", "control: a stated photo kind is the photo rule even under the frozen words");
 });

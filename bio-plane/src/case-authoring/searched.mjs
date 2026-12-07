@@ -20,6 +20,52 @@ import { OBSERVATION_LEVELS, OBSERVATION_SUBJECT_KINDS, MEANING_EVIDENCE_IS_ONE_
 import { SEARCHED_SUBJECT_SOURCES } from "../ratification/index.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
+/** @typedef {"searched" | "partial" | "never_looked" | "undetermined" | "no_subjects"} SearchedOutcome R17: a level's
+ *  answer, a key of `SEARCHED_LEVEL_OUTCOMES` */
+/**
+ * @typedef {Object} SearchedSubjectGiven R17: one subject the case names at a level
+ * @property {unknown} [state] its latest observation state, or null for none
+ * @property {unknown} [cause] the section 5.1 key when `state` is none
+ */
+/**
+ * @typedef {Object} SearchedLevelGiven R17: one (level, subject_kind) partition the caller identified from the case
+ * @property {string} level a key of `observation-log`'s `OBSERVATION_LEVELS`; any other is refused
+ * @property {string} subject_kind a key of its `OBSERVATION_SUBJECT_KINDS`; any other is refused
+ * @property {SearchedSubjectGiven[] | null} [subjects] absent or not a list is none
+ * @property {unknown} [unidentified] the referents not resolved to a subject; read as a whole number, zero or more
+ */
+/**
+ * @typedef {Object} SearchedArgs
+ * @property {unknown} [at] the instant computed at; refused unless a non-blank string
+ * @property {unknown} [subjectSource] a key of `SEARCHED_SUBJECT_SOURCES`; any other is refused
+ * @property {SearchedLevelGiven[] | null} [levels] refused unless a list
+ */
+/**
+ * @typedef {Object} SearchedLevel R17: one level's answer, as the document writes it
+ * @property {string} level
+ * @property {string} subject_kind
+ * @property {SearchedOutcome} outcome
+ * @property {number} subjects
+ * @property {number} looked
+ * @property {number} never_looked
+ * @property {number} undetermined
+ * @property {number} unidentified
+ * @property {{ [state: string]: number }} states how many subjects stand at each observation state
+ * @property {boolean} evidence_one_sided
+ * @property {string} detail
+ */
+/**
+ * @typedef {Object} SearchedSummary
+ * @property {string} computed_at
+ * @property {string} subject_source
+ * @property {number} subjects
+ * @property {number} looked
+ * @property {number} unidentified
+ * @property {number} levels_reported
+ */
+/** @typedef {{ ok: true, summary: SearchedSummary, levels: SearchedLevel[] }} SearchedComputed R17: the section, computed */
+/** @typedef {{ ok: false, why: string }} SearchedRefusal R11: the section could not be computed honestly */
+
 /** R17: what a level's answer can be. `no_subjects` and `undetermined` exist so the other three cannot be reached
  *  dishonestly. */
 export const SEARCHED_LEVEL_OUTCOMES = Object.freeze({
@@ -30,6 +76,9 @@ export const SEARCHED_LEVEL_OUTCOMES = Object.freeze({
   no_subjects:  localize("case-authoring.searched.this_case_names_no_subject", "this case names no subject this level could be computed over. This is NOT coverage: zero of zero is not 100%, and a level that reports it is saying the question was not askable here rather than that it was answered"),
 });
 
+/** @type {{ readonly [kind: string]: boolean }} the one-sided table, read by a subject kind the caller names */
+const oneSidedByKind = MEANING_EVIDENCE_IS_ONE_SIDED;
+
 /** R17: the section, computed. Pure; touches no table.
  *
  *  `levels` is one entry per (level, subject_kind) partition the caller identified from the case, each carrying
@@ -38,7 +87,9 @@ export const SEARCHED_LEVEL_OUTCOMES = Object.freeze({
  *  resolved to a subject at all, counted and published rather than dropped).
  *
  *  It answers `{ok: false, why}` rather than a section when it cannot compute honestly (R11): a case document that
- *  cannot say what was searched fails the ceremony rather than publishing a blank. */
+ *  cannot say what was searched fails the ceremony rather than publishing a blank.
+ *  @param {SearchedArgs} [args]
+ *  @returns {SearchedComputed | SearchedRefusal} */
 export function searchedSection({ at = null, subjectSource = null, levels = null } = {}) {
   if (typeof at !== "string" || at.trim() === "")
     return { ok: false, why: word("case-authoring.why.searched_section_requires") };
@@ -49,6 +100,7 @@ export function searchedSection({ at = null, subjectSource = null, levels = null
   if (!Array.isArray(levels))
     return { ok: false, why: word("case-authoring.why.searched_section_requires_levels") };
 
+  /** @type {SearchedLevel[]} */
   const out = [];
   let totalSubjects = 0, totalLooked = 0, totalUnidentified = 0;
 
@@ -67,9 +119,10 @@ export function searchedSection({ at = null, subjectSource = null, levels = null
        entry is one-sided (fail closed). The document and content levels' evidence is two-sided. */
     const oneSided = level === "meaning"
       ? (Object.prototype.hasOwnProperty.call(MEANING_EVIDENCE_IS_ONE_SIDED, String(kind))
-           ? !!MEANING_EVIDENCE_IS_ONE_SIDED[String(kind)] : true)
+           ? !!oneSidedByKind[String(kind)] : true)
       : false;
 
+    /** @type {{ [state: string]: number }} */
     const states = {};
     let looked = 0, neverLooked = 0, undetermined = 0, coerced = 0;
     for (const s of subjects) {
@@ -89,6 +142,7 @@ export function searchedSection({ at = null, subjectSource = null, levels = null
 
     const counted = looked + neverLooked + undetermined;
     /* An unidentified referent caps the level at `partial` however clean the identified half looks. */
+    /** @type {SearchedOutcome} */
     let outcome;
     if (counted === 0 && unidentified === 0)           outcome = "no_subjects";
     else if (counted === 0)                            outcome = "partial";

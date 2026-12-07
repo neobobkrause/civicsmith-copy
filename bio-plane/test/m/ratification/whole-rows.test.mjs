@@ -9,6 +9,24 @@ import { world, plane, newKey, signBundle, cleanInfoMd, sha, V } from "./fixture
 import { world as provenanceWorld, infoMd as provenanceInfoMd } from "../provenance/fixture.mjs";
 import { ratifyOp } from "../../../src/ratification/ops.mjs";
 import { findingShas } from "../../../src/ratification/finding.mjs";
+/** @import { ImageSha } from "../../../src/ratification/finding.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
+
+/** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
+const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
+/** A gate finding's `check`, read by `in` (provenance states the verdict's findings `unknown`); none on one that carries none.
+ *  @param {unknown} f @returns {unknown} */
+const checkOf = (f) => (typeof f === "object" && f !== null && "check" in f ? f.check : undefined);
+/** The reply the test's own plane built (`plane`'s `ctx.json`: a status and this module's op's JSON body), which `ratifyOp`
+ *  hands back as its Response; the test states what it built. @typedef {{status: number, body: unknown}} Reply */
+/** @param {Response} res @returns {Reply} */
+const replyOf = (res) => /** @type {Reply} */ (/** @type {unknown} */ (res));
+/** `op=ratify`'s answer, this module's own op's JSON, decoded for the part-by-part publish it reports.
+ *  @typedef {{published: {parts: unknown}}} RatifyBody */
+/** What this module handed publication's `commitEdition` (its own EditionCommitArgs, recorded by the world's `calls`),
+ *  read for the files its own `findingShas` listed. @typedef {{shas: ImageSha[]}} CommittedEdition */
 
 const DOC = "INFO-2026-0001-report";
 const PARTS = [Buffer.from("alpha ".repeat(30)), Buffer.from("beta ".repeat(44)), Buffer.from("gamma, the last part")];
@@ -45,10 +63,10 @@ async function setup() {
     files: [{ path: "bundle.md", text: cleanInfoMd(DOC) }, { path: "data/provenance.json", text: provenanceDoc }, ...partFiles] });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
   w.pub.resting.set(DOC, [{ case_id: "CASE-2026-0001", finding: "INQ-2026-0001-finding", project: P }]);   /* it crosses as evidence of a ratified case */
-  const head = w.sha(DOC);
+  const head = present(w.sha(DOC));
   const sig = await signBundle(key, DOC, head);
   /* the parts are in the working bucket; no object under the whole's hash */
-  for (const [i, p] of held.entries()) w.evidence.set(`bio/captures/${p.sha256}`, new Uint8Array(PARTS[i]));
+  for (const [i, p] of held.entries()) w.evidence.set(`bio/captures/${p.sha256}`, new Uint8Array(present(PARTS[i])));
   return { w, head, sig, real };
 }
 
@@ -60,15 +78,15 @@ test("R56: gateFacts lists the whole's row (its parts are no rows) and ratifyGat
   assert.deepEqual(gf.registers.map((x) => x.capture_sha), [WHOLE]);
   assert.deepEqual(gf.registers.map((x) => [x.path, x.bytes]), [["snapshots/report.pdf", Buffer.concat(PARTS).length]]);
   const image = w.record.readImage(DOC);
-  const gate = await w.r.ratifyGate({ bundleId: DOC, image, knownIds: new Set([DOC]), registers: gf.registers,
+  const gate = await w.r.ratifyGate({ bundleId: DOC, image, knownIds: unstated(new Set([DOC])), registers: gf.registers,
     publishedRegistry: null, publishedCaseRegistry: null, earnedRegistry: null });
-  assert.deepEqual((gate.findings || []).filter((f) => /^PLANE_|^C-18\./.test(f.check)).map((f) => f.check), [], JSON.stringify(gate.findings));
+  assert.deepEqual((gate.findings || []).filter((f) => /^PLANE_|^C-18\./.test(String(checkOf(f)))).map(checkOf), [], JSON.stringify(gate.findings));
   assert.deepEqual(gate.parted.map(([s, ps]) => [s, ps.map((p) => p.sha256)]), [[WHOLE, held.map((p) => p.sha256)]]);
   /* control: a part gone from the working bucket is still named, whole row or not */
-  w.evidence.delete(`bio/captures/${held[1].sha256}`);
-  const lost = await w.r.ratifyGate({ bundleId: DOC, image, knownIds: new Set([DOC]), registers: gf.registers,
+  w.evidence.delete(`bio/captures/${present(held[1]).sha256}`);
+  const lost = await w.r.ratifyGate({ bundleId: DOC, image, knownIds: unstated(new Set([DOC])), registers: gf.registers,
     publishedRegistry: null, publishedCaseRegistry: null, earnedRegistry: null });
-  assert.ok((lost.findings || []).some((f) => f.check === "PLANE_PART_MISSING"), JSON.stringify(lost.findings));
+  assert.ok((lost.findings || []).some((f) => checkOf(f) === "PLANE_PART_MISSING"), JSON.stringify(lost.findings));
   assert.deepEqual(lost.parted, []);
   assert.ok(real);
 });
@@ -76,13 +94,14 @@ test("R56: gateFacts lists the whole's row (its parts are no rows) and ratifyGat
 test("R56: the part-by-part publish crosses the parts' files only: no file of the whole's row, nothing under the whole's hash, every part verified at the destination", async () => {
   const { w, head, sig } = await setup();
   const p0 = plane(w);
-  for (const [i, p] of held.entries()) p0.captures.set(`s/captures/${p.sha256}`, new Uint8Array(PARTS[i]));
-  const res = await ratifyOp(p0.request({ bundleId: DOC, expectedSha: head, sig }), p0.stub, p0.ctx);
+  for (const [i, p] of held.entries()) p0.captures.set(`s/captures/${p.sha256}`, new Uint8Array(present(PARTS[i])));
+  const res = replyOf(await ratifyOp(p0.request({ bundleId: DOC, expectedSha: head, sig }), unstated(p0.stub), p0.ctx));
   assert.equal(res.status, 200, JSON.stringify(res.body).slice(0, 500));
-  assert.deepEqual(res.body.published.parts, { parts: 3, verified: 3 });
+  assert.deepEqual(/** @type {RatifyBody} */ (res.body).published.parts, { parts: 3, verified: 3 });
   for (const p of held) assert.ok(p0.published.has(`s/published/${p.sha256}`), `part ${p.file} crossed`);
   assert.ok(!p0.published.has(`s/published/${WHOLE}`), "nothing under the whole's hash");
-  const [, a] = w.calls.find((c) => c[0] === "commitEdition");
+  const [, recorded] = present(w.calls.find((c) => c[0] === "commitEdition"));
+  const a = /** @type {CommittedEdition} */ (recorded);
   const files = a.shas.filter((s) => s.kind === "capture" || s.kind === "capture_part");
   assert.deepEqual(files.map((s) => s.path).sort(), held.map((p) => p.file).sort(), "the parts' files, and no path of the whole's row");
   assert.ok(a.shas.every((s) => s.sha256 !== WHOLE && s.path !== "snapshots/report.pdf"));

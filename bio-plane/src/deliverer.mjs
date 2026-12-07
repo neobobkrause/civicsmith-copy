@@ -33,6 +33,8 @@ import { localize } from "./setup-words/index.mjs";
    founder's `admin` role and a member literally enrolled as `admin` into one
    string. Returns null for a role this plane does not issue, and the reads then
    say UNDETERMINED rather than guessing. */
+/** @param {{ role?: unknown } | null | undefined} session the session row the admission block resolved
+ *  @returns {string | null} `founder`, `member:<id>`, or null */
 export function deliveringPrincipal(session) {
   const role = session && typeof session.role === "string" ? session.role : "";
   if (role === "admin") return "founder";
@@ -46,6 +48,12 @@ export const DELIVERER_UNDETERMINED_DETAIL = localize("publication.deliverer.who
 /* The READ shape, from the stored column and from nothing else. One function so
    every read — the finding rows, the case document, the container that travels —
    says the same thing about the same column. */
+/**
+ * R14: who delivered, read from the stored column alone.
+ * @typedef {{ kind: "founder", member: null } | { kind: "member", member: string }
+ *   | { kind: "undetermined", member: null, detail: string }} Deliverer
+ */
+/** @param {unknown} stored the stored `delivered_by` column @returns {Deliverer} */
 export function delivererOf(stored) {
   if (stored === "founder") return { kind: "founder", member: null };
   if (typeof stored === "string" && stored.startsWith("member:") && stored.length > "member:".length)

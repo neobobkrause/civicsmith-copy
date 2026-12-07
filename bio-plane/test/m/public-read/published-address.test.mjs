@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { world } from "./fixture.mjs";
 
 const CASE = "CASE-2026-4783", F = "INQ-2026-4783", DOC = "INFO-2026-4783-faq";
+/** @param {{target: string, version_sha: unknown}[]} roles */
 const roster = (roles) => roles.map((r) => ({ bundle_id: r.target, version_sha: r.version_sha, role: "load_bearing" }));
 
 function publishedWorld() {
@@ -24,6 +25,7 @@ function publishedWorld() {
 }
 
 /* what the shell's route does with an address: `/app/<screen>/<subject>`, the subject decoded once (interface-shell `parse`) */
+/** @param {string} address */
 const opens = (address) => {
   const [, app, screen, ...sub] = address.split("/");
   assert.equal(app, "app");

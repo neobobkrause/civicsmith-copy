@@ -10,7 +10,22 @@
 
 import { word } from '../setup-words/index.mjs';
 
+/** Where a refusal is minted: the function and the region in this module's code.
+ *  @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/review/index.mjs ${fn} > ${region}`;
+
+/** One refusal's catalogue row (R23). @typedef {{readonly check: string, readonly where: string, readonly translation: string}} ReviewCheckRow */
+/** R23: the module's refusal rows, by code.
+ *  @typedef {{readonly MACHINE_CANNOT_REVIEW: ReviewCheckRow, readonly NO_REVIEW_COPY: ReviewCheckRow,
+ *    readonly REVIEW_UNKNOWN_ACT: ReviewCheckRow, readonly REVIEW_NOT_PROJECT_OWNER: ReviewCheckRow,
+ *    readonly REVIEW_NO_PROJECT: ReviewCheckRow, readonly REVIEW_DRAFT_CHANGES_PROJECT: ReviewCheckRow,
+ *    readonly REVIEW_NO_SUCH_CASE: ReviewCheckRow, readonly REVIEW_DRAFT_TOO_LARGE: ReviewCheckRow,
+ *    readonly REVIEW_NO_RECIPIENT: ReviewCheckRow, readonly REVIEW_NO_SECRET: ReviewCheckRow,
+ *    readonly REVIEW_NO_GRANT: ReviewCheckRow, readonly REVIEW_NO_COMMENT_TEXT: ReviewCheckRow,
+ *    readonly APPROVAL_RULE_BAD_APPROVERS: ReviewCheckRow, readonly CASE_NOT_AN_APPROVER: ReviewCheckRow,
+ *    readonly APPROVAL_NO_SUCH_DOCUMENT: ReviewCheckRow, readonly APPROVAL_REASON_TOO_LONG: ReviewCheckRow,
+ *    readonly REVIEW_BAD_UNTIL: ReviewCheckRow, readonly REVIEW_BATCH_TOO_LARGE: ReviewCheckRow}} ReviewChecks */
+/** A refusal code of this module. @typedef {keyof ReviewChecks} ReviewCheckCode */
 
 /* D-448 / C-87 (its number minted 2026-09-24) — THE REVIEW COPY'S ELEVEN REFUSALS (a twelfth, C-87.12, joined them in T12 and retired into record-core's C-59.6 in T13),
  * which reached a member as machine words (`BIO_Publication_v0_1.md` §6A, §6A.4; DEC-49).
@@ -51,6 +66,7 @@ const at = (fn, region) => `src/review/index.mjs ${fn} > ${region}`;
  * its per-site keys (`act`, `caseId`) are UNCHANGED, and `code`, `check` and `translation` join them. That
  * matters here beyond politeness: `index.mjs` branches on `reason === "NO_REVIEW_COPY"` to pick 404 over
  * 400, and a rename would have changed a status code a caller already reads. */
+/** @type {ReviewChecks} */
 export const REVIEW_COPY_CHECKS = Object.freeze({
   /* REC-126 / DEC-31 / IC-145 — THE REVIEW COPY's three authoring acts (draft, grant, revoke) share ONE fence,
      because they are one doctrine: the act is ADDRESSED and ATTRIBUTED (`BIO_Publication_v0_1.md` §6A.2), so the

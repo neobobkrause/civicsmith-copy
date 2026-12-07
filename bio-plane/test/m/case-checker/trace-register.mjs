@@ -4,6 +4,7 @@
 import { registerHooks } from "node:module";
 
 registerHooks({
+  /** @param {string} url @param {object} context @param {(url: string, context: object) => {source?: unknown}} nextLoad */
   load(url, context, nextLoad) {
     const loaded = nextLoad(url, context);
     if (!url.endsWith("/src/setup-words/index.mjs")) return loaded;

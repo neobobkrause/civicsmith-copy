@@ -41,8 +41,21 @@ export const DOCUMENT_WORDS = Object.freeze({
   'document.refused.pending': word('document.refused.pending', { document: '{document}' }),
 });
 
+/** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/case-disclosures/index.mjs ${fn} > ${region}`;
 
+/** One catalogue row of the C-120 family: its check id, the method and region that raise it, and the member's
+ *  translation. @typedef {{check: string, where: string, translation: string}} DisclosureCheck */
+/** The codes of the C-120 family's rows. @typedef {"TENSION_NOT_DISCLOSED" | "DISCLOSURE_NOT_STANDING" | "TENSIONS_UNDETERMINED"
+ *  | "CO_ATTESTATION_UNACKNOWLEDGED" | "SELF_ATTESTED_NO_REASON" | "SELF_ATTESTATION_NOT_STANDING" | "UNCLEARED_HUNCH"
+ *  | "RELIED_ON_NOT_PRESENTABLE" | "ACCEPTED_WORK_NOT_IN_FORCE" | "FLAG_NOT_DISCLOSED" | "FLAGS_UNDETERMINED"
+ *  | "FLAG_DISCLOSURE_NOT_STANDING" | "PERSON_BASIS_UNRECORDED" | "PERSON_BASIS_NOT_STANDING" | "TIE_ATTESTATION_MISSING"
+ *  | "PHOTO_NOT_COVERABLE" | "PHOTO_MARKS_UNDETERMINED" | "PHOTO_UNCHECKED" | "DOCUMENT_COPY_UNDETERMINED"
+ *  | "DOCUMENT_COPY_PENDING" | "DOCUMENT_NOT_CLEANABLE" | "ACCOUNT_SENTENCE_UNSUPPORTED" | "ACCOUNT_FACT_NOT_IN_CITED"
+ *  | "ACCOUNT_CONTRADICTED_BY_RECORD" | "ACCOUNT_BIAS_NOT_PRINTED" | "ACCOUNT_CLAIM_NOT_BIAS" | "ACCOUNT_FLAG_UNANSWERED"
+ *  | "ACCOUNT_CHECK_UNDETERMINED"} DisclosureCode */
+
+/* Each row a `DisclosureCheck`, by its `DisclosureCode`. */
 export const CASE_DISCLOSURE_CHECKS = Object.freeze({
   TENSION_NOT_DISCLOSED: {
     check: 'C-120.1',

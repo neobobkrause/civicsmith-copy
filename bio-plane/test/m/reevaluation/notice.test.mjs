@@ -6,12 +6,14 @@ import { world, V, U, projMd, provDoc } from "./fixture.mjs";
 import { VERSION_NOTICE_SUBJECT_CHECKS, VERSION_NOTICE_LEGS_MAX, CHANGED_FROM_SENTENCE,
          CHANGED_FROM_AUDIT_LIMIT_DEFAULT, CHANGED_FROM_AUDIT_LIMIT_MAX } from "../../../src/reevaluation/index.mjs";
 import { VERSION_NOTICE_STATES, VERSION_NOTICE_GRADES, VERSION_NOTICE_CHECKS } from "../../../src/content/index.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { VersionNoticeAnswer, AuditEntry } from "../../../src/reevaluation/index.mjs" */
 
 const OLD = "INFO-2026-0001-old", NEW = "INFO-2026-0002-new", Q = "INQ-2026-0001-q", OTHER = "INQ-2026-0002-other";
 const ADMIN = "class:admin";
 
 /** A question resting on a passage of an older capture of an address, a newer capture of the same address, a leg on
- *  another question, and a leg on a document with no content row. */
+ *  another question, and a leg on a document with no content row. @param {{newText?: string}} [options] */
 function setup({ newText = "something else entirely" } = {}) {
   const w = world();
   const a = w.cap("a", "old"), b = w.cap("b", "new");
@@ -24,22 +26,31 @@ function setup({ newText = "something else entirely" } = {}) {
   w.inquiry(Q, { legs: [{ target: OLD, content_id: cid }, { target: OTHER }] });
   return { w, a, b, cid };
 }
+/* `fn`'s answer is left unstated: the notices it reads are content's notices, which content does not yet state. */
+/** @param {World} w */
 const quiet = (w, fn) => { const before = w.snapshot(); const r = fn(); assert.deepEqual(w.snapshot(), before, "a read writes nothing"); return r; };
+/** A refusal of the notice's subject (C-80.1, C-80.2). @param {VersionNoticeAnswer} a */
+const subjectRefused = (a) => { assert.ok("check" in a, "the subject is refused"); return a; };
+/** The notices answered. @param {VersionNoticeAnswer} a */
+const noticed = (a) => { assert.ok("notices" in a, "the notices are answered"); return a; };
 
 test("R10: exactly one subject (C-80.1); a target that is not a question the viewer may see (C-80.2); a passage's refusal is content's (C-80.3)", () => {
   const { w, cid } = setup();
   const both = quiet(w, () => w.r.versionNotice({ target: Q, content: cid, viewer: ADMIN }));
   assert.deepEqual([both.ok, both.code, both.check, both.translation], [false, "VERSION_NOTICE_NO_SUBJECT", "C-80.1",
     VERSION_NOTICE_SUBJECT_CHECKS.VERSION_NOTICE_NO_SUBJECT.translation]);
-  assert.equal(w.r.versionNotice({ viewer: ADMIN }).code, "VERSION_NOTICE_NO_SUBJECT");
+  assert.equal(subjectRefused(w.r.versionNotice({ viewer: ADMIN })).code, "VERSION_NOTICE_NO_SUBJECT");
   for (const target of ["INQ-2026-0099-none", OLD]) {
-    const r = w.r.versionNotice({ target, viewer: ADMIN });
-    assert.deepEqual([r.code, r.check, r.target], ["VERSION_NOTICE_NO_INQUIRY", "C-80.2", target]);
+    const r = subjectRefused(w.r.versionNotice({ target, viewer: ADMIN }));
+    assert.deepEqual([r.code, r.check, "target" in r ? r.target : undefined], ["VERSION_NOTICE_NO_INQUIRY", "C-80.2", target]);
   }
-  const unseen = w.r.versionNotice({ target: Q, viewer: "nobody" });
-  const absent = w.r.versionNotice({ target: "INQ-2026-0099-none", viewer: "nobody" });
+  const unseen = subjectRefused(w.r.versionNotice({ target: Q, viewer: "nobody" }));
+  const absent = subjectRefused(w.r.versionNotice({ target: "INQ-2026-0099-none", viewer: "nobody" }));
   assert.deepEqual([unseen.code, unseen.detail.replace(Q, "X")], [absent.code, absent.detail.replace("INQ-2026-0099-none", "X")],
     "absent and invisible alike");
+  // Left unstated by ARCH's decision "A conversion leaves unstated what a provider cannot yet take": content's refusal
+  // is not stated by content yet, so this read waits on content.
+  /** @type {any} */
   const c = w.r.versionNotice({ content: "9".repeat(64), viewer: ADMIN });
   assert.deepEqual([c.code, c.check, c.translation], ["VERSION_NOTICE_NO_CONTENT", "C-80.3",
     VERSION_NOTICE_CHECKS.VERSION_NOTICE_NO_CONTENT.translation]);
@@ -63,18 +74,19 @@ test("R11: a question's legs in order, a passage leg carrying content's notice, 
   assert.deepEqual([one.target, one.content, one.count, one.limit, one.notices[0].content_id], [null, cid, 1, 1, cid]);
   assert.equal(one.notices[0].states, undefined, "the vocabularies ride on the answer once");
   /* limit clamped to 1..200, the applied figure published, truncated measured */
-  const l1 = w.r.versionNotice({ target: Q, limit: 1, viewer: ADMIN });
+  const l1 = noticed(w.r.versionNotice({ target: Q, limit: 1, viewer: ADMIN }));
   assert.deepEqual([l1.limit, l1.count, l1.truncated], [1, 1, true]);
-  assert.equal(w.r.versionNotice({ target: Q, limit: 9999, viewer: ADMIN }).limit, VERSION_NOTICE_LEGS_MAX);
-  assert.equal(w.r.versionNotice({ target: Q, limit: -3, viewer: ADMIN }).limit, 1);
-  assert.equal(w.r.versionNotice({ target: Q, limit: "junk", viewer: ADMIN }).limit, VERSION_NOTICE_LEGS_MAX);
+  assert.equal(noticed(w.r.versionNotice({ target: Q, limit: 9999, viewer: ADMIN })).limit, VERSION_NOTICE_LEGS_MAX);
+  assert.equal(noticed(w.r.versionNotice({ target: Q, limit: -3, viewer: ADMIN })).limit, 1);
+  assert.equal(noticed(w.r.versionNotice({ target: Q, limit: "junk", viewer: ADMIN })).limit, VERSION_NOTICE_LEGS_MAX);
   /* a member sees the same answer */
   w.member("ann");
-  assert.deepEqual(w.r.versionNotice({ target: Q, viewer: V("ann") }).notices.map((n) => n.state),
+  assert.deepEqual(noticed(w.r.versionNotice({ target: Q, viewer: V("ann") })).notices.map((n) => n.state),
     r.notices.map((n) => n.state));
 });
 
-/** A document whose body carries the old writer's sentence naming `named`, holding `captures` at `address`. */
+/** A document whose body carries the old writer's sentence naming `named`, holding `captures` at `address`.
+ *  @param {string} named @returns {string} */
 function sentence(named) { return `${CHANGED_FROM_SENTENCE}${named}). Kept for the record.`; }
 
 test("R12: one verdict per live bundle.md holding the literal: right or wrong by the chain's predecessor; undetermined with its reason", () => {
@@ -95,18 +107,27 @@ test("R12: one verdict per live bundle.md holding the literal: right or wrong by
   w.doc("INFO-2026-0008-two", [c6, w.cap("c7", "v7")], { body: sentence("INFO-2026-0001-first") });
   w.at(c6.sha, "ex.org/c", "2026-09-01T00:00:00Z"); w.at(w.cap("c7", "v7").sha, "ex.org/d", "2026-09-01T00:00:00Z");
   const r = quiet(w, () => w.r.changedFromAudit({}));
-  const by = Object.fromEntries(r.bundles.map((x) => [x.bundle_id, x]));
-  assert.deepEqual([by["INFO-2026-0002-right"].verdict, by["INFO-2026-0002-right"].sole_prior,
-                    by["INFO-2026-0002-right"].predecessor.bundle_id], ["right", true, "INFO-2026-0001-first"]);
-  assert.deepEqual([by["INFO-2026-0003-wrong"].verdict, by["INFO-2026-0003-wrong"].sole_prior,
-                    by["INFO-2026-0003-wrong"].predecessor.bundle_id], ["wrong", false, "INFO-2026-0002-right"]);
-  const why = (id) => [by[id].verdict, by[id].why];
+  /** @type {AuditEntry[]} */
+  const bundles = r.bundles;
+  const by = Object.fromEntries(bundles.map((x) => [x.bundle_id, x]));
+  /** The entry for `id`, present. @param {string} id */
+  const entry = (id) => { const e = by[id]; assert.ok(e !== undefined, `${id} is affected`); return e; };
+  /** The entry for `id`, checked against its chain's predecessor. @param {string} id */
+  const checked = (id) => { const e = entry(id); assert.ok(e.verdict !== "undetermined", `${id} is checked`); return e; };
+  const right = checked("INFO-2026-0002-right"), wrong = checked("INFO-2026-0003-wrong");
+  assert.deepEqual([right.verdict, right.sole_prior, right.predecessor.bundle_id], ["right", true, "INFO-2026-0001-first"]);
+  assert.deepEqual([wrong.verdict, wrong.sole_prior, wrong.predecessor.bundle_id], ["wrong", false, "INFO-2026-0002-right"]);
+  /** @param {string} id */
+  const why = (id) => { const e = entry(id); return [e.verdict, "why" in e ? e.why : undefined]; };
   assert.deepEqual(why("INFO-2026-0004-several"), ["undetermined", "several_named"]);
-  assert.deepEqual(by["INFO-2026-0004-several"].named_all.sort(), ["INFO-2026-0001-first", "INFO-2026-0002-right"]);
+  const several = entry("INFO-2026-0004-several");
+  assert.ok("named_all" in several, "the ids named are listed");
+  assert.deepEqual(several.named_all.sort(), ["INFO-2026-0001-first", "INFO-2026-0002-right"]);
   assert.deepEqual(why("INFO-2026-0005-none"), ["undetermined", "no_named_id"]);
   assert.deepEqual(why("INFO-2026-0006-unheld"), ["undetermined", "no_version_held"]);
   assert.deepEqual(why("INFO-2026-0007-oldest"), ["undetermined", "no_prior_version"]);
-  assert.deepEqual([...why("INFO-2026-0008-two"), by["INFO-2026-0008-two"].versions_held], ["undetermined", "several_versions_held", 2]);
+  const two = entry("INFO-2026-0008-two");
+  assert.deepEqual([...why("INFO-2026-0008-two"), "versions_held" in two ? two.versions_held : undefined], ["undetermined", "several_versions_held", 2]);
   assert.equal(by["INFO-2026-0001-first"], undefined, "a bundle without the literal is not affected");
 });
 
