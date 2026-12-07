@@ -391,7 +391,7 @@ const sameEnv = (a, b) => {
  *  differs from what an earlier caller supplied throws, naming the option. A test may pass its own.
  *  @param {CaptureContext} ctx @param {CaptureOptions} [opts] @returns {Capture} */
 export function captureOf(ctx, opts = {}) {
-  const storage = ctx && "storage" in ctx && ctx.storage ? ctx.storage : /** @type {CaptureStorage} the storage itself */ (ctx);
+  const storage = !ctx || !("storage" in ctx) ? ctx : ctx.storage || ctx;
   let c = instances.get(storage);
   if (!c) {
     const record = opts.record ?? recordOf(ctx), provenance = opts.provenance ?? provenanceOf(ctx);
@@ -459,7 +459,11 @@ function registerGrammar(record) {
 function registerFigures(c) {
   const record = c.core;
   if (!record || typeof record.registerCounts !== "function") return;
-  const answer = record.registerCounts("capture", [...Capture.COUNT_KEYS], (hid) => c.counts(hid));
+  /* the two figures handed back as written, in their order */
+  const answer = record.registerCounts("capture", [...Capture.COUNT_KEYS], (hid) => {
+    const n = c.counts(hid);
+    return { taskQueue: n.taskQueue, sourceReachability: n.sourceReachability };
+  });
   if (answer && answer.ok === false)
     throw new Error(`capture: record-core refused its figures: ${answer.reason}${answer.heldBy ? ` (held by ${answer.heldBy})` : ""}`);
 }
@@ -738,7 +742,7 @@ function thrownWords(e) {
 /** R83: the questions one document was captured for, or why they are not known. @typedef {{questions: HeldQuestion[]} | {questions: null, basis: string}} HeldQuestionsRead */
 /** R77, R79: what a viewer is shown of a list of questions.
  *  @typedef {{questions: {question: string, title: string | null, asker: string | null}[], withheld: string | null}} HeldShown */
-/** A row's source as provenance records it. @typedef {{address: SqlValue, via: HeldCell, retrieved: HeldCell}} HeldSource */
+/** A row's source as provenance records it. @typedef {{readonly address: SqlValue, readonly via: HeldCell, readonly retrieved: HeldCell}} HeldSource */
 /** R77: the capture's own facts a held row answers. @typedef {{actor: string | null, retrieved: string | null, bytes: number | null}} HeldCaptureFacts */
 /** R77 (T51; C14): a `picker` row.
  *  @typedef {Object} HeldPickerRow
@@ -889,8 +893,10 @@ function thrownWords(e) {
  *  @typedef {{host: null, documents: 0, documents_undetermined: 0, assets: SiteChromeAsset[]}
  *    | {host: string, documents: SqlValue, documents_undetermined: SqlValue, threshold: number, assets: SiteChromeAsset[], total: number, limit: number,
  *       truncated: boolean, note: string}} SiteChromeAnswer */
-/** R23: `captureLimit`'s answer: the ceiling's row, or none observed.
- *  @typedef {{readonly [column: string]: SqlValue | boolean | undefined, probeDue: boolean, probeEvery: number}
+/** R23: `captureLimit`'s answer: the ceiling's row (the columns of `capture_limits`, in its order), or none observed.
+ *  @typedef {{runtime: SqlValue | undefined, observed: SqlValue | undefined, observed_at: SqlValue | undefined, first_seen: SqlValue | undefined,
+ *             samples: SqlValue | undefined, since_probe: SqlValue | undefined, previous: SqlValue | undefined, moved_at: SqlValue | undefined,
+ *             probeDue: boolean, probeEvery: number}
  *    | {runtime: string, observed: null, probeDue: true, probeEvery: number}} SiteCeiling */
 /** R23: what `recordCaptureLimit` is asked. @typedef {{readonly runtime?: string, readonly observed?: SqlValue, readonly at?: string | null}} SiteCeilingAsk */
 /** R23: `recordCaptureLimit`'s answer.
@@ -2224,9 +2230,9 @@ export class Capture {
   recordFetchDone(args) {
     try {
       const { session, document, opener, project = null, at = null } = args ?? {};
-      /** @param {unknown} x @returns {x is string} */
-      const text = (x) => typeof x === "string" && x.trim() !== "" && x.length <= 300;
-      if (!text(session) || !text(document)) return { recorded: false };
+      /** @param {string} x @returns {boolean} */
+      const text = (x) => x.trim() !== "" && x.length <= 300;
+      if (typeof session !== "string" || !text(session) || typeof document !== "string" || !text(document)) return { recorded: false };
       if (typeof opener !== "string" || !memberIdOf(opener).trim() || isMachineIdentity(opener)) return { recorded: false };
       if (project !== null && typeof project !== "string") return { recorded: false };
       return this.#tx(() => {
@@ -2768,7 +2774,7 @@ export class Capture {
         total += value.length;
         if (total > HELD_AT_CHECK_MAX) { try { await reader.cancel(); } catch { /* gone */ } return tooLarge(); }
         h.update(value);
-        if (keeping && total <= PROFILE_TEXT_MAX) kept.push(value); else { keeping = false; kept.length = 0; }
+        if (keeping && total <= PROFILE_TEXT_MAX) kept.push(value); else { keeping = false; kept.splice(0); }
       }
     } catch { await outcome("fetch_failed"); return no(localize("capture.index.heldat_not_whole", "the document did not arrive whole, so the source was not looked at")); }
     await outcome("success", res.status);
@@ -4152,7 +4158,8 @@ export class Capture {
     /** @type {Map<string, ChromeTouched>} */
     const touched = new Map(/** @type {[string, ChromeTouched][]} */ ([]));
     /** @type {Set<SqlValue>} */
-    const hosts = new Set(pages.map((p) => p.host));
+    const hosts = new Set(/** @type {SqlValue[]} */ ([]));
+    for (const p of pages) hosts.add(p.host);
     for (const old of this.#rows(`SELECT host, fingerprint FROM site_chrome_refs WHERE source_capture = ?`, sourceCapture)) {
       /* the two columns selected, each there (`?? null` reads nothing absent) */
       touched.set(`${old.host}\u0000${old.fingerprint}`, { host: old.host ?? null, fingerprint: old.fingerprint ?? null }); hosts.add(old.host ?? null);
@@ -4400,11 +4407,11 @@ export class Capture {
   }
 
   /** R46: every live session, for `queue`'s partial-capture condition. Writes nothing, never throws.
-   *  @param {string | number | null | undefined} now an instant, or epoch milliseconds @returns {SessionListed[]} */
+   *  @param {string | number | null} [now] an instant, or epoch milliseconds (none: this instance's clock) @returns {SessionListed[]} */
   liveCaptureSessions(now) {
     try {
       const at = typeof now === "string" ? now : stampSecond(now != null && Number.isFinite(Number(now)) ? Number(now) : this.#instant());
-      return this.#rows(`SELECT * FROM capture_sessions WHERE expires > ? ORDER BY session`, at).map((r) => {
+      return this.#rows(`SELECT * FROM capture_sessions WHERE expires > ? ORDER BY session`, at).map(/** @returns {SessionListed} */ (r) => {
         /** @type {SessionStateKind | null} */
         let state = null;
         try { state = /** @type {SessionStateKind} decodes this module's own `capture_sessions.state` (R2, R16) */ (JSON.parse(String(r.state))); } catch { state = null; }
@@ -4644,7 +4651,10 @@ export class Capture {
    *  @param {string} [runtime] @returns {SiteCeiling} */
   captureLimit(runtime = "subrequests") {
     const r = this.#one(`SELECT * FROM capture_limits WHERE runtime = ?`, runtime);
-    return r ? { ...r, probeDue: Number(r.since_probe) >= PROBE_EVERY, probeEvery: PROBE_EVERY }
+    /* the row's columns, as `capture_limits` holds them (schema.mjs), then the two this read adds */
+    return r ? { runtime: r.runtime, observed: r.observed, observed_at: r.observed_at, first_seen: r.first_seen, samples: r.samples,
+                 since_probe: r.since_probe, previous: r.previous, moved_at: r.moved_at,
+                 probeDue: Number(r.since_probe) >= PROBE_EVERY, probeEvery: PROBE_EVERY }
              : { runtime, observed: null, probeDue: true, probeEvery: PROBE_EVERY };
   }
 
@@ -4985,11 +4995,13 @@ export function captureOps(c, url, body, env, h = {}) {
                                      viewer: q("viewer") ?? "" }),
     heldrestore: () => c.restoreHeld({ ids: body && body.ids, reason: body && body.reason, author: q("by") ?? q("author"),
                                        viewer: q("viewer") ?? "" }),
-    reattest: () => c.reattest({ ...(body || {}), by: q("by") ?? (body && body.by) ?? null }),
+    /* the three fields `reattest` reads, each as the body holds it (an absent one reads as it did) */
+    reattest: () => c.reattest({ captureSha: body?.captureSha, locator: body?.locator, by: q("by") ?? (body && body.by) ?? null }),
     lateattestations: () => c.lateAttestationsOf(q("capture") ?? (body && body.captureSha)),
     /* R98 (K4206): the account's instant is this instance's clock, as `op=sourcereach` takes its own (R90): a body's `at` is
        not read, so a member cannot date an account the signature does not cover. In-process callers may still pass `at`. */
-    captureaccount: () => c.recordCaptureAccount({ ...(body || {}), at: undefined, by: q("by") ?? (body && body.by) }),
+    captureaccount: () => c.recordCaptureAccount({ captureSha: body?.captureSha, text: body?.text, signature: body?.signature,
+                                                    at: undefined, by: q("by") ?? (body && body.by) }),
     /* N388: the accounts answer by the caller's sight; an unstamped call sees nothing (REC-30's fail-closed posture). */
     captureaccounts: () => c.captureAccountsOf(q("capture") ?? (body && body.captureSha), { viewer: q("viewer") ?? "" }),
     /* R113 (fix round 9; G127f): a file past the request-body ceiling sent in parts. `by` is the control plane's stamp, never the body's; `captureuploadpart`'s body is the
