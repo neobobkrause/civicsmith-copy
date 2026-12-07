@@ -6,42 +6,81 @@ import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, peopleOps } from "../../../src/people/index.mjs";
 import { world, ANN, BOSS, doc } from "./fixture.mjs";
-const sameCode = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
+/** @import { OpFields } from "../../declared-ops.mjs" */
+/** @import { People } from "../../../src/people/index.mjs" */
+/** @import { Captured } from "./fixture.mjs" */
+/**
+ * An op's answer as these helpers read it: an object whose `ok`, `code`, `reason`, `error`, `field`, `argument` and
+ * `detail` are read when present, or none.
+ * @typedef {{readonly ok?: unknown, readonly code?: unknown, readonly reason?: unknown, readonly error?: unknown,
+ *            readonly field?: unknown, readonly argument?: unknown, readonly detail?: unknown}} OpAnswer
+ */
+/** What each call is run against: people over a fresh world, its two persons, its capture and the ids of what ann holds.
+ *  @typedef {{ p: People, pa: string, pb: string, cap: Captured, claimId: unknown, tieId: unknown, factId: unknown }} Env */
+/** @param {unknown} v @returns {v is OpAnswer} */
+const isOpAnswer = (v) => !!v && typeof v === "object";
+/** @param {unknown} x @param {unknown} y */
+const sameCode = (x, y) => isOpAnswer(x) && isOpAnswer(y) && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
 const valid = { from: "2020-01-01", to: "2030-12-31", precision: "day", zone: "America/Los_Angeles" };
 /* two persons, a captured document, and one claim, one tie and one fact of ann's, with a source the record holds */
+/** @returns {Env} */
 const mkWorld = () => {
   const w = world();
-  w.pa = w.person("Ola Berg"); w.pb = w.person("Ola Berg");
-  w.cap = w.capture("c");
-  const c = w.p.claimIdentity({ a: w.pa, b: w.pb, kind: "same_as", basis: "testimony", note: "n", by: ANN });
-  const t = w.p.declareTie({ entity: w.pa, kind: "relative", note: "my aunt", attribution: "group", by: ANN });
-  const f = w.p.recordPersonFact({ person: w.pa, kind: "address", value: "9 Hill Rd", valid, citation: doc(w.cap), by: ANN });
-  for (const r of [c, t, f]) if (!r.ok) throw new Error("fixture refused: " + JSON.stringify(r));
-  w.claimId = c.claim_id; w.tieId = t.tie_id; w.factId = f.fact_id;
+  /** @type {string} */
+  const pa = w.person("Ola Berg");
+  /** @type {string} */
+  const pb = w.person("Ola Berg");
+  const cap = w.capture("c");
+  const c = w.p.claimIdentity({ a: pa, b: pb, kind: "same_as", basis: "testimony", note: "n", by: ANN });
+  const t = w.p.declareTie({ entity: pa, kind: "relative", note: "my aunt", attribution: "group", by: ANN });
+  const f = w.p.recordPersonFact({ person: pa, kind: "address", value: "9 Hill Rd", valid, citation: doc(cap), by: ANN });
+  for (const r of [c, t, f]) if (!r?.ok) throw new Error("fixture refused: " + JSON.stringify(r));
+  /* each is ok, so each carries its id */
+  assert.ok(f && "claim_id" in c && "tie_id" in t && "fact_id" in f);
   w.S.add("SRC-2026-0001x");
-  return w;
+  return { p: w.p, pa, pb, cap, claimId: c.claim_id, tieId: t.tie_id, factId: f.fact_id };
 };
 /* the named fields that point at something the world holds are filled with it; the body carries the stamp */
-const held = (by) => (fields, env) => ({ ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k,
+/** @param {string} by */
+const held = (by) =>
+  /** @param {OpFields} fields @param {Env} env @returns {OpFields} */
+  (fields, env) => ({ ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k,
   k === "a" || k === "person" || k === "entity" ? env.pa : k === "b" ? env.pb : k === "citation" ? doc(env.cap) : k === "valid" ? valid
   : k === "claimId" ? env.claimId : k === "tieId" ? env.tieId : k === "id" ? env.factId : k === "source" ? "SRC-2026-0001x"
   : k === "sight" ? ["ann", "boss"] : v])), by });
 
 /* a refusal names a field by its code (the table) or, as the default does, by the field as a whole word of its code or detail */
+/** @param {unknown} v */
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
-const named = (codes, strict = false) => (answer, field) => {
-  if (!answer || typeof answer !== "object") return false;
+/** @param {{ readonly [field: string]: ReadonlyArray<string> }} codes @param {boolean} [strict] */
+const named = (codes, strict = false) =>
+  /** @param {unknown} answer @param {string} field */
+  (answer, field) => {
+  if (!isOpAnswer(answer)) return false;
   if (answer.field === field || answer.argument === field || (typeof answer.field === "string" && answer.field.startsWith(field + "."))) return true;
   if ((codes[field] || []).some((c) => answer.code === c || answer.reason === c || answer.error === c)) return true;
   return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([answer.code, answer.detail].map(words).join(" "));
 };
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
-const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (given) => {
+/**
+ * @param {string} op
+ * @param {{ readonly [stamp: string]: string }} [stamps]
+ * @param {(() => Promise<Env>) | null} [setup]
+ * @param {((url: URL, fields: OpFields, env: Env, op: string) => unknown) | null} [invoke]
+ * @param {((given: OpFields, env: Env) => OpFields) | null} [adapt]
+ */
+const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) =>
+  /** @param {OpFields} given */
+  async (given) => {
   const env = setup ? await setup() : await (mkWorld());
   const fields = adapt ? adapt(given, env) : given;
   const q = new URLSearchParams({ op, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });
   const url = new URL("http://x/?" + q);
-  return invoke ? await invoke(url, fields, env, op) : await (peopleOps(env.p, url, fields)[op]());
+  if (invoke) return await invoke(url, fields, env, op);
+  /* every op these tests ask is an arm people serves */
+  const arm = peopleOps(env.p, url, fields)[op];
+  assert.ok(arm, op);
+  return await (arm());
 };
 
 test("R42 people declares identityclaim: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
