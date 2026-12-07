@@ -100,7 +100,46 @@ import { AI_RUN_CHECKS, DEPLOYMENT_SEQUENCE, DEPLOYED_MODES, DRAFT_MODE, GATE_AD
    reading bound, each read by key, never typed (R23). */
 import { ENQUIRE_MODE, RUN_ORIGINS, DRAFT_REACH, RUN_BOUNDS } from "./run-rules/index.mjs";
 import { word, localize } from "./setup-words/index.mjs";
+/** @import { GuideItem, ProcedureItem } from "./reading-guides/index.mjs" */
 export { DEPLOYMENT_SEQUENCE, GATE_ADDRESS, SEQUENCING_SOURCE, SEQUENCING_ALSO_NAMED_IN };
+
+/* THE KINDS THIS MODULE STATES. What a caller hands in (a published catalogue, a published answer, the guides a run's
+   caller read) is read as `Fields` and shaped by this module's own guards (R2: its own items' arguments); every layer
+   is either its stated absence (R9's form) or its body. */
+/** An object's fields, read as values of no known kind. @typedef {{readonly [field: string]: unknown}} Fields */
+/** An act the published catalogue (`op=affordances`' `catalog`) lists, with a string id; its other fields as
+ *  published, carried unchanged. @typedef {Fields & {readonly id: string}} PublishedAct */
+/** A selector over the published catalogue: an act's id and the requirement that defines it.
+ *  @typedef {Readonly<{id: string, defined_by: string}>} NamedAct */
+/** A named act as a layer carries it: its id, the requirement that defines it, and the catalogue's own entry.
+ *  @typedef {{id: string, defined_by: string, act: PublishedAct}} ReadAct */
+/** The acts a layer names: those a run may use and those it leaves to a member.
+ *  @typedef {{proposes: ReadAct[], leaves_to_a_member: ReadAct[]}} LayerActs */
+/** A clause quoted from canon: its words, the document and the section they are a span of.
+ *  @typedef {Readonly<{text: string, source: string, section: string}>} Clause */
+/** One rule of the Action document's §4: its number, heading and sentences.
+ *  @typedef {Readonly<{rule: number, heading: string, sentences: readonly string[]}>} ActionRule */
+/** An absent layer's body: it carries nothing. @typedef {{readonly [field: string]: never}} NoBody */
+/** A layer's stated absence (R9's form): it loads never, carries nothing, and says why.
+ *  @typedef {{load_when: string, sourcing: string, body: NoBody, absent_because: string}} AbsentLayer */
+/**
+ * A rendered layer: the work that loads it, its sourcing and its body.
+ * @template B
+ * @typedef {{load_when: string, sourcing: string, body: B, absent_because?: never}} Layer
+ */
+/**
+ * One of SK-2's clauses (§14b.4): what the model decides, the rows it judges and defers, and what enforces it or why
+ * nothing does.
+ * @typedef {Object} DoctrineClause
+ * @property {string} id
+ * @property {string} area
+ * @property {string[]} judges
+ * @property {string} decides
+ * @property {string[]} defers
+ * @property {string[]} enforced_by C-numbers, read off their owners' rows by key
+ * @property {string} [unenforced_because] where nothing enforces it
+ * @property {string} why
+ */
 
 /* C-22.7 IS NAMED HERE BY KEY (R25; K194, K333), selected from `run-rules`'
    `AI_RUN_CHECKS` and never copied. `run-rules`, earlier in the order, holds the
@@ -108,9 +147,10 @@ export { DEPLOYMENT_SEQUENCE, GATE_ADDRESS, SEQUENCING_SOURCE, SEQUENCING_ALSO_N
    row with it (its R11; N289). Named in this file rather than beside the re-export of
    `checkSkillVersion` because `skillpack.mjs` imports this one, and the clauses
    below cite the row at load; `skillpack.mjs` re-exports it. */
+/** @type {readonly (keyof typeof AI_RUN_CHECKS)[]} */
 export const SKILL_CHECK_KEYS = Object.freeze(["AI_RUN_SKILL_VERSION_UNNAMED"]);
 export const SKILL_CHECKS = Object.freeze(Object.fromEntries(
-  SKILL_CHECK_KEYS.map((k) => [k, AI_RUN_CHECKS[k]])));
+  SKILL_CHECK_KEYS.map(/** @returns {[string, typeof AI_RUN_CHECKS.AI_RUN_SKILL_VERSION_UNNAMED]} */ (k) => [k, AI_RUN_CHECKS[k]])));
 
 export const JUDGEMENT_ID = "investigative-judgement";
 export const JUDGEMENT_EDITION = "1";
@@ -225,6 +265,8 @@ export const CONTROL_FLOW_AUTHORITY = [
 /** Which authority patterns a piece of skill text trips. Exported so the suite
  *  runs THE SAME function over the real doctrine and over a fixture that must
  *  trip it — never a parallel implementation that agrees at zero cost. */
+/** @param {unknown} text the text scanned; anything else is scanned as empty
+ *  @returns {string[]} the names of the patterns it trips, in `CONTROL_FLOW_AUTHORITY`'s order */
 export function controlFlowAuthority(text) {
   const s = typeof text === "string" ? text : "";
   return CONTROL_FLOW_AUTHORITY.filter((p) => p.re.test(s)).map((p) => p.name);
@@ -253,6 +295,10 @@ export const CONDUCT_CHECK_REGISTRATION = Object.freeze(registerConductCheck(con
 /* Owners' rows, resolved to their C-numbers by key so this file holds no
    number of its own. A row renamed by its owner fails at import rather than
    leaving a stale number that still looks like a citation. */
+/** @type {Readonly<{hunch_needs_author: string, boilerplate: string, unwritable_state: string, not_different: string,
+ *    comparison_incomplete: string, branches_not_independent: string, empty_level_unstated: string,
+ *    leg_unreachable: string, cannot_conclude: string, cannot_ground: string, skill_version: string,
+ *    cannot_publish: string, ground_unasserted: string, strength_composed: string, strength_unfiltered: string}>} */
 const C = {
   /* The leg grammar's number, read from inquiry-grammar's keyed rows since its T33 job keyed three C-2.8 rows (K1609);
      the hunch arms that push it are the same grammar's. */
@@ -266,7 +312,7 @@ const C = {
   leg_unreachable:      SUGGEST_CHECKS.SUGGEST_LEG_UNREACHABLE.check,
   cannot_conclude:      CONCLUDE_ACT_CHECKS.MACHINE_CANNOT_CONCLUDE.check,
   cannot_ground:        INQUIRY_GRAMMAR_CHECKS.MACHINE_CANNOT_GROUND.check,
-  skill_version:        SKILL_CHECKS.AI_RUN_SKILL_VERSION_UNNAMED.check,
+  skill_version:        AI_RUN_CHECKS.AI_RUN_SKILL_VERSION_UNNAMED.check,   /* SKILL_CHECKS' own row */
   /* SK-3's additions, read by KEY exactly as SK-2's are. */
   cannot_publish:       "C-32.6",           /* case-authoring's row, typed — see below */
   ground_unasserted:    BASIS_VERSION_CHECKS.VERSION_GROUND_UNASSERTED.check,
@@ -284,6 +330,7 @@ const C = {
    here, and the holder's own tests assert its row's id equals this
    `cannot_publish`, so a renumbering fails there by name. */
 
+/** @type {DoctrineClause[]} */
 export const CLAUSES = [
   {
     id: "compose-never-mint",
@@ -761,7 +808,7 @@ export const ACTION_RULE_TABLE = Object.freeze([
     ] },
 ].map((r) => Object.freeze({ ...r, sentences: Object.freeze(r.sentences) })));
 
-/** One rule of the table, by its number in §4. */
+/** One rule of the table, by its number in §4. @param {number} n @returns {ActionRule | undefined} */
 const actionRule = (n) => ACTION_RULE_TABLE.find((r) => r.rule === n);
 
 /** The rules of §4 the planning run works under (R28: v0.2 rules 1, 2, 4, 7, 9, 10, 12, 13, 16, 19 and 21; R29: rule
@@ -778,9 +825,11 @@ export const ACTION_RULES = Object.freeze([1, 2, 4, 7, 9, 10, 12, 13, 16, 19, 21
 const STANDARD_PROPOSE = Object.freeze({ id: "standardpropose", defined_by: "standards R9" });
 const STANDARD_ADOPT = Object.freeze({ id: "standardadopt", defined_by: "standards R10" });
 
+const OPTION_PROPOSE = Object.freeze({ id: "optionpropose", defined_by: "action-plans R11" });
+
 export const PLANNING_ACTS = Object.freeze({
   proposes: Object.freeze([
-    Object.freeze({ id: "optionpropose",        defined_by: "action-plans R11" }),
+    OPTION_PROPOSE,
     STANDARD_PROPOSE,
     Object.freeze({ id: "comparisonpropose",    defined_by: "conformance R12" }),
     Object.freeze({ id: "theorypropose",        defined_by: "filings R14" }),
@@ -798,7 +847,7 @@ export const PLANNING_ACTS = Object.freeze({
 /** The act a planning run proposes through (R29): while the plane publishes it
  *  not, the layer is a stated absence and a plan-mode run has nothing to work
  *  under. */
-export const PLANNING_ACT = PLANNING_ACTS.proposes[0].id;
+export const PLANNING_ACT = OPTION_PROPOSE.id;   /* PLANNING_ACTS.proposes[0] */
 
 /* WHAT THE PLANNING RUN READS AND WEIGHS BESIDE THE MATTER (R47; T46, N915; K2848). Named once here as a SELECTOR keyed
    by the requirement that defines it, as the acts above are: `action-plans` is later in the order (P4), so no import
@@ -815,24 +864,51 @@ export const PLANNING_INPUTS = Object.freeze([
 /* THE PUBLISHED CATALOGUE BY ACT ID, the one lookup every act-reading layer
    (R28, R30, R31, R32) selects through; a non-list, or an entry with no string id,
    contributes nothing. */
-const catalogueById = (catalog) => new Map((Array.isArray(catalog) ? catalog : [])
-  .filter((a) => a && typeof a.id === "string").map((a) => [a.id, a]));
+/** A list of values of no known kind, as a caller hands it in. @typedef {readonly unknown[]} List */
+/** @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => Boolean(v) && typeof v === "object";
+/** @param {unknown} catalog @returns {Map<string, PublishedAct>} */
+const catalogueById = (catalog) => new Map((isList(catalog) ? catalog : [])
+  .filter(/** @param {unknown} a @returns {a is PublishedAct} */
+    (a) => Boolean(a && typeof (/** @type {Fields} */ (a)).id === "string"))
+  .map(/** @param {PublishedAct} a @returns {[string, PublishedAct]} */ (a) => [a.id, a]));
 
 /* THE ONE READ OF A NAMED ACT, shared by those layers: the catalogue's own entry,
    unchanged, with the requirement that defines it; an act the layer names and the
    catalogue does not publish throws naming it (R1), so a half layer is never
    rendered as a whole one. `layer` and `proposal` only word the refusal. */
+/** @param {Map<string, PublishedAct>} byId @param {string} layer @param {string} proposal
+ *  @returns {(a: NamedAct) => ReadAct} */
 const actReader = (byId, layer, proposal) => (a) => {
-  if (!byId.has(a.id))
+  const act = byId.get(a.id);   /* absent exactly when the catalogue does not publish it: its entries are objects */
+  if (act === undefined)
     throw new Error(`the ${layer} layer names the act ${a.id} (${a.defined_by}) as the plane `
       + `publishes it and invents none: op=affordances publishes ${proposal} but not this one`);
-  return { id: a.id, defined_by: a.defined_by, act: byId.get(a.id) };
+  return { id: a.id, defined_by: a.defined_by, act };
 };
 
+/** What the planning run reads and weighs beside the matter (R47).
+ *  @typedef {Readonly<{id: string, defined_by: string, answered_in: string, is: string}>} PlanningInput */
+/**
+ * The `action_planning` layer's body (R28, R29, R47).
+ * @typedef {Object} PlanningBody
+ * @property {readonly (ActionRule | undefined)[]} rules
+ * @property {string} source
+ * @property {string} section
+ * @property {LayerActs} acts
+ * @property {readonly PlanningInput[]} inputs
+ * @property {readonly Clause[]} capture
+ * @property {string} note
+ */
 /** THE `action_planning` LAYER over the published catalogue (R28, R29). Absent
  *  in R9's form while the catalogue holds no `PLANNING_ACT`; with it, every
  *  other act named above must be published too, or the render throws naming it
- *  (R1): a half layer is never rendered as a whole one. */
+ *  (R1): a half layer is never rendered as a whole one.
+ *  @param {unknown} catalog the published catalogue; anything but a list publishes no act
+ *  @returns {AbsentLayer | Layer<PlanningBody>}
+ *  @throws {Error} when the planning act is published and another act named above is not */
 export function actionPlanningLayer(catalog) {
   const byId = catalogueById(catalog);
   if (!byId.has(PLANNING_ACT)) return {
@@ -888,9 +964,11 @@ export const FILING_RULES = Object.freeze([1, 3, 11, 13, 14].map(actionRule));
    named once here as a SELECTOR over the published catalogue, as R28's are:
    `filing-templates` is later in the order (P4). `proposes` is the one act a run
    may use; `leaves_to_a_member` the acts a member takes on a template (§4 rule 1). */
+const TEMPLATE_PROPOSE = Object.freeze({ id: "templatepropose", defined_by: "filing-templates R6" });
+
 export const FILING_TEMPLATE_ACTS = Object.freeze({
   proposes: Object.freeze([
-    Object.freeze({ id: "templatepropose", defined_by: "filing-templates R6" }),
+    TEMPLATE_PROPOSE,
   ]),
   leaves_to_a_member: Object.freeze([
     Object.freeze({ id: "templatedraft",   defined_by: "filing-templates R3" }),
@@ -903,12 +981,24 @@ export const FILING_TEMPLATE_ACTS = Object.freeze({
 
 /** The act a run proposes a template's wording through: while the plane
  *  publishes it not, the layer is a stated absence. */
-export const FILING_TEMPLATE_ACT = FILING_TEMPLATE_ACTS.proposes[0].id;
+export const FILING_TEMPLATE_ACT = TEMPLATE_PROPOSE.id;   /* FILING_TEMPLATE_ACTS.proposes[0] */
 
+/**
+ * The `filing_drafting` layer's body (R30).
+ * @typedef {Object} FilingBody
+ * @property {readonly (ActionRule | undefined)[]} rules
+ * @property {string} source
+ * @property {string} section
+ * @property {LayerActs} acts
+ * @property {string} note
+ */
 /** THE `filing_drafting` LAYER over the published catalogue (R30). Absent in R9's
  *  form while the catalogue holds no `FILING_TEMPLATE_ACT`; with it, every other
  *  act named above must be published too, or the render throws naming it, as
- *  R28's does (R1): a half layer is never rendered as a whole one. */
+ *  R28's does (R1): a half layer is never rendered as a whole one.
+ *  @param {unknown} catalog the published catalogue; anything but a list publishes no act
+ *  @returns {AbsentLayer | Layer<FilingBody>}
+ *  @throws {Error} when the template proposal act is published and another act named above is not */
 export function filingDraftingLayer(catalog) {
   const byId = catalogueById(catalog);
   if (!byId.has(FILING_TEMPLATE_ACT)) return {
@@ -965,9 +1055,11 @@ export const EDITION_STATEMENT_CLAUSES = [
    `case-inputs`, `case-authoring` and `ratification` are later in the order (P4). `proposes` is
    the one act a run may use; `leaves_to_a_member` the acts that make a statement
    the group's (§5A). */
+const WHAT_CHANGED_PROPOSE = Object.freeze({ id: "whatchangedpropose", defined_by: "case-inputs R6" });
+
 export const EDITION_STATEMENT_ACTS = Object.freeze({
   proposes: Object.freeze([
-    Object.freeze({ id: "whatchangedpropose", defined_by: "case-inputs R6" }),
+    WHAT_CHANGED_PROPOSE,
   ]),
   leaves_to_a_member: Object.freeze([
     Object.freeze({ id: "publish",    defined_by: "case-authoring R38" }),
@@ -977,12 +1069,24 @@ export const EDITION_STATEMENT_ACTS = Object.freeze({
 
 /** The act a run drafts an edition's statement through: while the plane
  *  publishes it not, the layer is a stated absence. */
-export const EDITION_STATEMENT_ACT = EDITION_STATEMENT_ACTS.proposes[0].id;
+export const EDITION_STATEMENT_ACT = WHAT_CHANGED_PROPOSE.id;   /* EDITION_STATEMENT_ACTS.proposes[0] */
 
+/**
+ * The `edition_statement` layer's body (R31).
+ * @typedef {Object} EditionStatementBody
+ * @property {string[]} clauses
+ * @property {string} source
+ * @property {string} section
+ * @property {LayerActs} acts
+ * @property {string} note
+ */
 /** THE `edition_statement` LAYER over the published catalogue (R31). Absent in
  *  R9's form while the catalogue holds no `EDITION_STATEMENT_ACT`; with it, every
  *  other act named above must be published too, or the render throws naming it,
- *  as R28's does (R1). */
+ *  as R28's does (R1).
+ *  @param {unknown} catalog the published catalogue; anything but a list publishes no act
+ *  @returns {AbsentLayer | Layer<EditionStatementBody>}
+ *  @throws {Error} when the edition statement's proposal act is published and another act named above is not */
 export function editionStatementLayer(catalog) {
   const byId = catalogueById(catalog);
   if (!byId.has(EDITION_STATEMENT_ACT)) return {
@@ -1046,9 +1150,11 @@ export const WIZARD_AUTHORING_CLAUSES = [
    once here as a SELECTOR over the published catalogue, as R28's are:
    `wizard-scripts` is later in the order (P4). `proposes` is the one act a run
    may use; `leaves_to_a_member` the acts that make a script the group's. */
+const WIZARD_PROPOSE = Object.freeze({ id: "wizardpropose", defined_by: "wizard-scripts R5" });
+
 export const WIZARD_AUTHORING_ACTS = Object.freeze({
   proposes: Object.freeze([
-    Object.freeze({ id: "wizardpropose", defined_by: "wizard-scripts R5" }),
+    WIZARD_PROPOSE,
   ]),
   leaves_to_a_member: Object.freeze([
     Object.freeze({ id: "wizarddraft",   defined_by: "wizard-scripts R3" }),
@@ -1060,12 +1166,23 @@ export const WIZARD_AUTHORING_ACTS = Object.freeze({
 
 /** The act a run proposes a wizard script through: while the plane publishes it
  *  not, the layer is a stated absence. */
-export const WIZARD_AUTHORING_ACT = WIZARD_AUTHORING_ACTS.proposes[0].id;
+export const WIZARD_AUTHORING_ACT = WIZARD_PROPOSE.id;   /* WIZARD_AUTHORING_ACTS.proposes[0] */
 
+/**
+ * The `wizard_authoring` layer's body (R32).
+ * @typedef {Object} WizardAuthoringBody
+ * @property {readonly Clause[]} clauses
+ * @property {LayerActs} acts
+ * @property {string} judged_not_coded
+ * @property {string} note
+ */
 /** THE `wizard_authoring` LAYER over the published catalogue (R32). Absent in
  *  R9's form while the catalogue holds no `WIZARD_AUTHORING_ACT`; with it, every
  *  other act named above must be published too, or the render throws naming it,
- *  as R28's does (R1). */
+ *  as R28's does (R1).
+ *  @param {unknown} catalog the published catalogue; anything but a list publishes no act
+ *  @returns {AbsentLayer | Layer<WizardAuthoringBody>}
+ *  @throws {Error} when the wizard script proposal act is published and another act named above is not */
 export function wizardAuthoringLayer(catalog) {
   const byId = catalogueById(catalog);
   if (!byId.has(WIZARD_AUTHORING_ACT)) return {
@@ -1193,7 +1310,7 @@ export const LEGAL_LOOKUP_ACTS = Object.freeze({
 });
 
 /** The act a run proposes a standard through: while the plane publishes it not, the layer is a stated absence. */
-export const LEGAL_LOOKUP_ACT = LEGAL_LOOKUP_ACTS.proposes[0].id;
+export const LEGAL_LOOKUP_ACT = STANDARD_PROPOSE.id;   /* LEGAL_LOOKUP_ACTS.proposes[0] */
 
 /** The mode the law lookup is deployable in (R33; R18's order): the one after the first deployed mode, read from
  *  run-rules' order, never typed. */
@@ -1202,9 +1319,20 @@ export const LEGAL_LOOKUP_MODE =
 
 const LEGAL_LOOKUP_LOAD_WHEN = "the run looks for the law that governs a question, a body or a request";
 
+/**
+ * The `legal_lookup` layer's body (R33).
+ * @typedef {Object} LegalLookupBody
+ * @property {readonly Clause[]} clauses
+ * @property {string | undefined} deployable_in
+ * @property {{proposes: ReadAct[], requests: ReadAct[], leaves_to_a_member: ReadAct[]}} acts
+ * @property {string} note
+ */
 /** THE `legal_lookup` LAYER over the published catalogue (R33). Absent in R9's form while the catalogue holds no
  *  `LEGAL_LOOKUP_ACT`; with it, every other act named above must be published too, or the render throws naming it, as
- *  R28's does (R1). While `LEGAL_LOOKUP_MODE` is not deployed, its `load_when` says so. */
+ *  R28's does (R1). While `LEGAL_LOOKUP_MODE` is not deployed, its `load_when` says so.
+ *  @param {unknown} catalog the published catalogue; anything but a list publishes no act
+ *  @returns {AbsentLayer | Layer<LegalLookupBody>}
+ *  @throws {Error} when the standard proposal act is published and another act named above is not */
 export function legalLookupLayer(catalog) {
   const byId = catalogueById(catalog);
   if (!byId.has(LEGAL_LOOKUP_ACT)) return {
@@ -1216,7 +1344,7 @@ export function legalLookupLayer(catalog) {
   };
   const read = actReader(byId, "legal lookup", "the standard proposal act");
   return {
-    load_when: DEPLOYED_MODES.includes(LEGAL_LOOKUP_MODE) ? LEGAL_LOOKUP_LOAD_WHEN
+    load_when: LEGAL_LOOKUP_MODE !== undefined && DEPLOYED_MODES.includes(LEGAL_LOOKUP_MODE) ? LEGAL_LOOKUP_LOAD_WHEN
       : localize("skills.skilldoctrine.legal_lookup_load_when_it", "{LEGAL_LOOKUP_LOAD_WHEN}; it is deployable only in the {LEGAL_LOOKUP_MODE} mode with a member's account, and the {LEGAL_LOOKUP_MODE_2} mode is not deployed in this edition", { LEGAL_LOOKUP_LOAD_WHEN: String(LEGAL_LOOKUP_LOAD_WHEN), LEGAL_LOOKUP_MODE: String(LEGAL_LOOKUP_MODE), LEGAL_LOOKUP_MODE_2: String(LEGAL_LOOKUP_MODE) }),
     sourcing: "authored",
     body: {
@@ -1257,10 +1385,22 @@ export const ASK_CLAUSES = Object.freeze([
  *  with its check and translation, carried unchanged and never copied (R34). */
 export const ANSWER_CHECKS_KEY = "answer_checks";
 
+/**
+ * The `ask` layer's body (R34).
+ * @typedef {Object} AskBody
+ * @property {readonly Clause[]} clauses
+ * @property {object} checks `answers`' checks as the plane published them, unchanged
+ * @property {string} checks_sourcing
+ * @property {string} next_acts
+ * @property {string} note
+ */
 /** THE `ask` LAYER over what the plane published (R34). Absent in R9's form while `published` carries no `answers`
- *  checks; with them, the checks are carried as published, and next acts are named by their catalogue ids. */
+ *  checks; with them, the checks are carried as published, and next acts are named by their catalogue ids.
+ *  @param {unknown} published the plane's published answer; anything but an object carries no checks
+ *  @returns {AbsentLayer | Layer<AskBody>} */
 export function askLayer(published) {
-  const p = published && typeof published === "object" ? published : {};
+  /** @type {Fields} */
+  const p = isFields(published) ? published : {};
   const checks = p[ANSWER_CHECKS_KEY];
   if (!checks || typeof checks !== "object" || Array.isArray(checks) || Object.keys(checks).length === 0) return {
     load_when: "never, in this edition",
@@ -1293,8 +1433,10 @@ export const SUGGESTION_CLAUSES = Object.freeze([
   DEC27_LIMIT,
 ]);
 
+/** The `suggestions` layer's body (R35). @typedef {{clauses: readonly Clause[], note: string}} SuggestionsBody */
 /** THE `suggestions` LAYER (R35). Always rendered: the switch is read by `agent-worker` for each call, never here, so
- *  the pack and its version are the same for every member; with every switch off by default, it loads for no one. */
+ *  the pack and its version are the same for every member; with every switch off by default, it loads for no one.
+ *  @returns {Layer<SuggestionsBody>} */
 export function suggestionsLayer() {
   return {
     /* (T35; K1841 (2)) The switch also governs writing help's reach (R36); the body is unchanged. */
@@ -1352,9 +1494,11 @@ export const WRITING_HELP_CLAUSES = Object.freeze([
    published catalogue, as R28's are: `wizard-scripts`, `instance-setup` and `membership`'s act are read from the
    catalogue, never imported. `proposes` are the draft acts; `leaves_to_a_member` the act that makes a drafted
    description the group's. */
+const WRITING_HELP = Object.freeze({ id: "writinghelp", defined_by: "wizard-scripts R27" });
+
 export const WRITING_HELP_ACTS = Object.freeze({
   proposes: Object.freeze([
-    Object.freeze({ id: "writinghelp",           defined_by: "wizard-scripts R27" }),
+    WRITING_HELP,
     Object.freeze({ id: "groupdescriptiondraft", defined_by: "instance-setup R65" }),
   ]),
   leaves_to_a_member: Object.freeze([
@@ -1364,11 +1508,22 @@ export const WRITING_HELP_ACTS = Object.freeze({
 
 /** The act a run drafts into a member's own-words field through: while the plane publishes it not, the layer is a
  *  stated absence. */
-export const WRITING_HELP_ACT = WRITING_HELP_ACTS.proposes[0].id;
+export const WRITING_HELP_ACT = WRITING_HELP.id;   /* WRITING_HELP_ACTS.proposes[0] */
 
+/**
+ * The `writing_help` layer's body (R36).
+ * @typedef {Object} WritingHelpBody
+ * @property {readonly Clause[]} clauses
+ * @property {string} mode
+ * @property {LayerActs} acts
+ * @property {string} note
+ */
 /** THE `writing_help` LAYER over the published catalogue (R36). Absent in R9's form while the catalogue holds no
  *  `WRITING_HELP_ACT`; with it, every other act named above must be published too, or the render throws naming it,
- *  as R28's does (R1). */
+ *  as R28's does (R1).
+ *  @param {unknown} catalog the published catalogue; anything but a list publishes no act
+ *  @returns {AbsentLayer | Layer<WritingHelpBody>}
+ *  @throws {Error} when the writing help act is published and another act named above is not */
 export function writingHelpLayer(catalog) {
   const byId = catalogueById(catalog);
   if (!byId.has(WRITING_HELP_ACT)) return {
@@ -1480,10 +1635,12 @@ export const INTERFACE_TRANSLATION_LABELS = PROPOSAL_STATES.translation;
    published catalogue, as R28's are: `instance-setup` is later in the order (P4), and its ops are declared only in L11
    (T37-31), so in T37 a published pack renders this layer as its stated absence. `proposes` is the draft act, with
    its two directions as `instance-setup` R67 names them; `leaves_to_a_member` the acts that make a word the group's. */
+const TRANSLATION_DRAFT = Object.freeze({ id: "translationdraft", defined_by: "instance-setup R67",
+                                           directions: Object.freeze(["to_language", "to_english"]) });
+
 export const INTERFACE_TRANSLATION_ACTS = Object.freeze({
   proposes: Object.freeze([
-    Object.freeze({ id: "translationdraft", defined_by: "instance-setup R67",
-                    directions: Object.freeze(["to_language", "to_english"]) }),
+    TRANSLATION_DRAFT,
   ]),
   leaves_to_a_member: Object.freeze([
     Object.freeze({ id: "translationadopt",   defined_by: "instance-setup (T37-30)" }),
@@ -1493,11 +1650,24 @@ export const INTERFACE_TRANSLATION_ACTS = Object.freeze({
 });
 
 /** The act a run drafts an interface word through: while the plane publishes it not, the layer is a stated absence. */
-export const INTERFACE_TRANSLATION_ACT = INTERFACE_TRANSLATION_ACTS.proposes[0].id;
+export const INTERFACE_TRANSLATION_ACT = TRANSLATION_DRAFT.id;   /* INTERFACE_TRANSLATION_ACTS.proposes[0] */
 
+/**
+ * The `interface_translation` layer's body (R39).
+ * @typedef {Object} InterfaceTranslationBody
+ * @property {readonly Clause[]} clauses
+ * @property {string} mode
+ * @property {typeof INTERFACE_TRANSLATION_LABELS} labels
+ * @property {{proposes: (ReadAct & {directions: readonly string[]})[], leaves_to_a_member: ReadAct[]}} acts
+ * @property {string} held_by_code
+ * @property {string} note
+ */
 /** THE `interface_translation` LAYER over the published catalogue (R39). Absent in R9's form while the catalogue holds
  *  no `INTERFACE_TRANSLATION_ACT`; with it, every other act named above must be published too, or the render throws
- *  naming it, as R28's does (R1). */
+ *  naming it, as R28's does (R1).
+ *  @param {unknown} catalog the published catalogue; anything but a list publishes no act
+ *  @returns {AbsentLayer | Layer<InterfaceTranslationBody>}
+ *  @throws {Error} when the translation draft act is published and another act named above is not */
 export function interfaceTranslationLayer(catalog) {
   const byId = catalogueById(catalog);
   if (!byId.has(INTERFACE_TRANSLATION_ACT)) return {
@@ -1545,7 +1715,8 @@ export function interfaceTranslationLayer(catalog) {
 
 /** The rules of §4 an action draft works under (R45), in §4's order, each the table's own object. */
 /** R45's stated absence of the drafts, named by the acts the catalogue lacks: the one sentence the layer hands on, so a
- *  test compares the layer's answer with it by equality. */
+ *  test compares the layer's answer with it by equality.
+ *  @param {readonly string[]} ids the acts the catalogue lacks @returns {string} */
 export const draftsAbsentSentence = (ids) => localize("skills.skilldoctrine.the_planes_published_catalogue_holds_8", "the plane's published catalogue holds none of the acts {map}, the drafts through which a member asks the assistant to read a prepared text, document an infraction or propose bearings on a reply, so this layer carries no doctrine for work no draft can do.", { map: String(ids.join(", ")) });
 
 export const ACTION_DRAFTING_RULES = Object.freeze([1, 2, 3, 9, 12, 16, 19, 21].map(actionRule));
@@ -1573,11 +1744,27 @@ const ACTION_DRAFTING_LOAD_WHEN = "the member asks the assistant to read a prepa
   + "documentation for an audience, or propose bearings on a reply";
 export const STATUS_REPORT_LOAD_WHEN = "asks the assistant to draft a plan's status report from the items handed to it";
 
+/**
+ * The `action_drafting` layer's body (R45, R48): the status report's task and reach with its act, or its stated absence.
+ * @typedef {Object} ActionDraftingBody
+ * @property {readonly (ActionRule | undefined)[]} rules
+ * @property {string} source
+ * @property {string} section
+ * @property {string} mode
+ * @property {{drafts: ReadAct[], status_report: ReadAct[]}} acts
+ * @property {string} [drafts_absent_because] with none of the three drafts published
+ * @property {{task: string, reach: typeof DRAFT_REACH.statusreport, absent_because?: never}
+ *   | {absent_because: string, task?: never, reach?: never}} status_report
+ * @property {string} note
+ */
 /** THE `action_drafting` LAYER over the published catalogue (R45, R48). R45's stated absence (R9's form) only while the
  *  catalogue holds none of the three acts and no `STATUS_REPORT_ACT`. The three: with any of them, every one must be
  *  published, or the render throws naming the missing one (R1, R39's form), so a half set is never rendered as a whole
  *  one; with none, the body states them absent. The status report: with its act, the task renders and `load_when`
- *  names it; without, the body states it absent. */
+ *  names it; without, the body states it absent.
+ *  @param {unknown} catalog the published catalogue; anything but a list publishes no act
+ *  @returns {AbsentLayer | Layer<ActionDraftingBody>}
+ *  @throws {Error} when one of the three drafts is published and another is not */
 export function actionDraftingLayer(catalog) {
   const byId = catalogueById(catalog);
   const named = ACTION_DRAFTING_ACTS.drafts;
@@ -1662,8 +1849,19 @@ export const READING_TRANSLATION_TASK = "the assistant translates the passage it
   + "stand. The translation is a labelled machine draft for the member who asked, held nowhere; the original stays as "
   + "it was written.";
 
+/**
+ * The `reading_translation` layer's body (R49).
+ * @typedef {Object} ReadingTranslationBody
+ * @property {readonly Clause[]} clauses
+ * @property {string} task
+ * @property {string} mode
+ * @property {{drafts: ReadAct[]}} acts
+ * @property {string} note
+ */
 /** THE `reading_translation` LAYER over the published catalogue (R49). R9's stated absence while the catalogue holds no
- *  `READING_TRANSLATION_ACT`; with it, `authored`, its clauses, the task and the act, the catalogue's own entry. */
+ *  `READING_TRANSLATION_ACT`; with it, `authored`, its clauses, the task and the act, the catalogue's own entry.
+ *  @param {unknown} catalog the published catalogue; anything but a list publishes no act
+ *  @returns {AbsentLayer | Layer<ReadingTranslationBody>} */
 export function readingTranslationLayer(catalog) {
   const byId = catalogueById(catalog);
   if (!byId.has(READING_TRANSLATION_ACT.id)) return {
@@ -1705,19 +1903,34 @@ export function readingTranslationLayer(catalog) {
 /** The text fields of a procedure guide's item R16 reads (`reading-guides` R13: `{route, expect?, citation}`). */
 const PROCEDURE_ITEM_FIELDS = Object.freeze(["route", "expect", "citation"]);
 
+/** A procedure guide as the caller passed it: its id where it has one, its origin, and its items, a list, carried as
+ *  given. @typedef {Fields & {readonly guide?: unknown, readonly origin?: unknown, readonly items: readonly unknown[]}} PassedProcedureGuide */
+/** One procedure guide as the layer carries it. @typedef {{kind: string | null, guide: string | null, origin: {} | null, items: readonly unknown[]}} ProcedureGuideCarried */
+/**
+ * The `procedure_guide` layer's body (R46): each answer's kind, its label as passed, and its guides.
+ * @typedef {Object} ProcedureGuideBody
+ * @property {{kind: string | null, label: {} | null, guides: ProcedureGuideCarried[]}[]} procedures
+ * @property {string} note
+ */
 /** THE `procedure_guide` LAYER over what the caller passed (R46): `procedureGuidesFor`'s answer, `{ok, kind, guides:
  *  [{guide, origin, items}], withheld, label}` (`guide` the guide's id, null for the profile's, whose items may carry
  *  `after`, carried as given; reading-guides R13, K2820, K2825), or a list of them (one per action kind). A guide R13
  *  withheld is not passed in its `guides`, and is not rendered.
  *  A stated absence in R9's form with no guide; with guides, `sourcing` `guide`, each named with its kind and origin in
  *  the answer's order, its items only, and each answer's label carried unchanged. Throws naming the guide and the item
- *  when an item carries a control-flow pattern (R16). */
+ *  when an item carries a control-flow pattern (R16).
+ *  @param {unknown} answers one answer, or a list of them; anything else passes none
+ *  @returns {AbsentLayer | Layer<ProcedureGuideBody>}
+ *  @throws {Error} naming the guide and the item, when an item carries a clause of conduct */
 export function procedureGuideLayer(answers) {
-  const list = Array.isArray(answers) ? answers : answers && typeof answers === "object" ? [answers] : [];
-  const sets = list.filter((a) => a && typeof a === "object").map((a) => ({
+  /** @type {readonly unknown[]} */
+  const list = isList(answers) ? answers : answers && typeof answers === "object" ? [answers] : [];
+  const sets = list.filter(isFields)
+    .map((a) => ({
     kind: typeof a.kind === "string" ? a.kind : null,
     label: a.label ?? null,
-    guides: (Array.isArray(a.guides) ? a.guides : []).filter((g) => g && typeof g === "object" && Array.isArray(g.items)),
+    guides: (isList(a.guides) ? a.guides : []).filter(/** @param {unknown} g @returns {g is PassedProcedureGuide} */
+      (g) => isFields(g) && isList(g.items)),
   })).filter((a) => a.guides.length > 0);
   if (sets.length === 0) return {
     load_when: "never, in this edition",
@@ -1739,10 +1952,11 @@ export function procedureGuideLayer(answers) {
           const id = typeof guide === "string" && guide ? guide : null;
           const name = id ?? (origin === "profile" ? localize("skills.skilldoctrine.the_profiles_guide_for_v1", "the profile's guide for {v1}", { v1: String(kind ?? "an unnamed kind") }) : "an unnamed guide");
           items.forEach((item, i) => {
-            const texts = PROCEDURE_ITEM_FIELDS.map((f) => item?.[f]).filter((t) => typeof t === "string");
+            const it = /** @type {Fields | null | undefined} */ (item);
+            const texts = PROCEDURE_ITEM_FIELDS.map((f) => it?.[f]).filter((t) => typeof t === "string");
             const found = [...new Set(texts.flatMap(controlFlowAuthority))];
             if (found.length > 0)
-              throw new Error(`the procedure guide ${id ?? `(${name})`} item ${i + 1} (${JSON.stringify(item?.route ?? null)}) carries `
+              throw new Error(`the procedure guide ${id ?? `(${name})`} item ${i + 1} (${JSON.stringify(it?.route ?? null)}) carries `
                 + `a clause of conduct (${found.join("; ")}): a guide lists routes and replies to expect, never how the `
                 + "AI may behave");
           });
@@ -1770,6 +1984,7 @@ export function procedureGuideLayer(answers) {
 /** Where the investigation's rules are quoted from: canon, whole (K2420). */
 export const INVESTIGATION_SOURCE = "docs/architecture/BIO_Investigation_v0_1.md";
 
+/** @param {string} section @param {string} text @returns {Clause} */
 const inv = (section, text) => Object.freeze({ text, source: INVESTIGATION_SOURCE, section });
 
 /** R41: the intake interview's six questions, the one frozen list (`investigation` R11 reads it), each a span of §6's
@@ -1860,9 +2075,19 @@ export const ACCOUNT_CHECK_CLAUSES = Object.freeze([
 
 const INSTRUCTION_NOTE = localize("skills.skilldoctrine.this_layer_is_instruction_every_8", "this layer is INSTRUCTION, every clause a quotation of the rules Bob approved in plain language (BIO_Investigation_v0_1.md). What a run proposes is stored apart and labelled as the system's work by the module that keeps it, and becomes the record's only by a member's act, which refuses a machine. A run ignoring every word here gets past nothing.");
 
+/** The `enquire` layer's body (R41).
+ *  @typedef {{mode: string, questions: readonly string[], clauses: readonly Clause[], source: string, note: string}} EnquireBody */
+/** The `explore` layer's body (R42): the origin and mode an explorer's run carries, and the layers it reuses, by key.
+ *  @typedef {{origin: string | undefined, mode: string | undefined, reuses: string[], clauses: readonly Clause[], source: string, note: string}} ExploreBody */
+/** The `reading` layer's body (R42). @typedef {{bound: string, clauses: readonly Clause[], source: string, note: string}} ReadingBody */
+/** The `case_account` layer's body (R44): the draft mode, its reach, and §11's clauses.
+ *  @typedef {{mode: string, reach: typeof DRAFT_REACH.case_account, clauses: readonly Clause[], source: string, note: string}} CaseAccountBody */
+/** The `account_check` layer's body (R44): the draft mode, its reach, and §11's clauses.
+ *  @typedef {{mode: string, reach: typeof DRAFT_REACH.account_check, clauses: readonly Clause[], source: string, note: string}} AccountCheckBody */
 /** THE `enquire` LAYER (R41): the intake interview and planning, a member's words into proposed questions and steps
  *  and a remembered claim into a "find the record" step. Always rendered: it names no act, and the mode's reach and
- *  deployment are `run-rules`' (its R24). */
+ *  deployment are `run-rules`' (its R24).
+ *  @returns {Layer<EnquireBody>} */
 export function enquireLayer() {
   return {
     load_when: "the run interviews a member at intake, or turns a member's words into proposed questions and steps",
@@ -1879,7 +2104,8 @@ export function enquireLayer() {
 }
 
 /** THE `explore` LAYER (R42): the system exploring a question unasked reuses the investigate mode's instructions,
- *  named here by their keys (`judgementLayers()`, never copied), plus the rules for exploring. */
+ *  named here by their keys (`judgementLayers()`, never copied), plus the rules for exploring.
+ *  @returns {Layer<ExploreBody>} */
 export function exploreLayer() {
   return {
     load_when: "the system explores a question no member asked it to, where an account owner has turned exploring on",
@@ -1898,7 +2124,8 @@ export function exploreLayer() {
   };
 }
 
-/** THE `reading` LAYER (R42): reading inside a document the group holds, quote-bound proposals only. */
+/** THE `reading` LAYER (R42): reading inside a document the group holds, quote-bound proposals only.
+ *  @returns {Layer<ReadingBody>} */
 export function readingLayer() {
   return {
     load_when: "the run reads inside a document the group holds, a few pages at a time, or writes a note beside a source",
@@ -1913,7 +2140,8 @@ export function readingLayer() {
   };
 }
 
-/** THE `case_account` LAYER (R44): the system's draft of a case's account, from the case's cited evidence only. */
+/** THE `case_account` LAYER (R44): the system's draft of a case's account, from the case's cited evidence only.
+ *  @returns {Layer<CaseAccountBody>} */
 export function caseAccountLayer() {
   return {
     load_when: "the run drafts a case's written account from its evidence",
@@ -1929,7 +2157,8 @@ export function caseAccountLayer() {
   };
 }
 
-/** THE `account_check` LAYER (R44): the system's flags on a member's account, sentence by sentence. */
+/** THE `account_check` LAYER (R44): the system's flags on a member's account, sentence by sentence.
+ *  @returns {Layer<AccountCheckBody>} */
 export function accountCheckLayer() {
   return {
     load_when: "the run checks each sentence of a member's account of a case against the evidence it cites",
@@ -1955,12 +2184,24 @@ export function accountCheckLayer() {
 /** The text fields of a guide's item R16 reads here: the guide check's own (`reading-guides` R4, `ITEM_FIELDS`). */
 const GUIDE_ITEM_FIELDS = Object.freeze(["label", "look_for", "where"]);
 
+/** A reading guide in force as the caller passed it: the guide, its fields read by this layer, and the kind and origin
+ *  beside it. @typedef {Fields & {readonly guide: Fields, readonly origin?: unknown, readonly kind?: unknown}} PassedReadingGuide */
+/**
+ * The `reading_guide` layer's body (R40): each guide named with its kind and origin, its items as the guide check
+ * passed them.
+ * @typedef {Object} ReadingGuideBody
+ * @property {{kind: {} | null, guide: string, origin: {} | null, items: GuideItem[] | ProcedureItem[]}[]} guides
+ * @property {string} note
+ */
 /** THE `reading_guide` LAYER over the guides the caller passed (R40): a stated absence in R9's form with none; with
  *  them, `sourcing` `guide`, each guide named with its kind and origin, its items only. Throws naming the guide and
- *  the item when an item carries a clause of conduct. */
+ *  the item when an item carries a clause of conduct.
+ *  @param {unknown} answers the guides in force the caller read, a list; anything else passes none
+ *  @returns {AbsentLayer | Layer<ReadingGuideBody>}
+ *  @throws {Error} naming the guide and the item, when the guide check refuses an item or R16 finds conduct in one */
 export function readingGuideLayer(answers) {
-  const guides = (Array.isArray(answers) ? answers : [])
-    .filter((a) => a && typeof a === "object" && a.guide && typeof a.guide === "object");
+  const guides = (isList(answers) ? answers : [])
+    .filter(/** @param {unknown} a @returns {a is PassedReadingGuide} */ (a) => isFields(a) && isFields(a.guide));
   if (guides.length === 0) return {
     load_when: "never, in this edition",
     sourcing: "absent",
@@ -1977,16 +2218,18 @@ export function readingGuideLayer(answers) {
            R16); its refusal names the item, and nothing renders. */
         const checked = checkGuide(guide.items);
         if (!checked || checked.ok !== true)
-          throw new Error(`the reading guide ${name} item ${Number.isInteger(checked?.item) ? checked.item + 1 : "?"} `
+          throw new Error(`the reading guide ${name} item ${typeof checked?.item === "number" && Number.isInteger(checked.item) ? checked.item + 1 : "?"} `
             + `(${JSON.stringify(checked?.label ?? null)}) carries a clause of conduct or is not what to look for: `
             + `${checked?.reason ?? "the guide check refused it"}: ${checked?.detail ?? ""}`);
         const items = checked.items;
         /* R16 again, here, whatever is registered (R40). */
-        items.forEach((item, i) => {
-          const texts = GUIDE_ITEM_FIELDS.map((f) => item?.[f]).filter((t) => typeof t === "string");
+        items.forEach(/** @param {GuideItem | ProcedureItem} item @param {number} i */ (item, i) => {
+          /** @type {{readonly [field: string]: string | undefined}} the item's text fields, by name */
+          const fields = item;
+          const texts = GUIDE_ITEM_FIELDS.map((f) => fields?.[f]).filter((t) => typeof t === "string");
           const found = [...new Set(texts.flatMap(controlFlowAuthority))];
           if (found.length > 0)
-            throw new Error(`the reading guide ${name} item ${i + 1} (${JSON.stringify(item?.label ?? null)}) carries a `
+            throw new Error(`the reading guide ${name} item ${i + 1} (${JSON.stringify(fields?.label ?? null)}) carries a `
               + `clause of conduct (${found.join("; ")}): a guide says what to look for, never how the AI may behave`);
         });
         return { kind: guide.kind ?? kind ?? null, guide: name, origin: origin ?? guide.origin ?? null, items };
@@ -2009,6 +2252,7 @@ export function readingGuideLayer(answers) {
  *  suite PINS the key set to that vocabulary, so a level added, removed or
  *  renamed in `observation-log` fails there by name. The four `fact` words are
  *  quoted from §14.3, in its order, and checked against it (R19, R21). */
+/** @type {{readonly [level: string]: {fact: string, does_not_mean: string}}} */
 const ABSENCE_FACTS = {
   meaning: {
     fact: "nothing derived",
@@ -2039,9 +2283,11 @@ export const FACTS_SOURCE = "docs/architecture/BIO_Content_Framework_v0_10.md";
  *  the log in `OBSERVATION_LEVELS`' spelling and a `level-empty` suggestion in
  *  `SUGGEST_LEVELS`', and the two disagree on one member. Returns null when a
  *  level has no reporting spelling at all, which is a loud failure rather than
- *  a quiet mismatch. */
+ *  a quiet mismatch.
+ *  @param {unknown} level a level in `OBSERVATION_LEVELS`' spelling; anything else reports as nothing
+ *  @returns {string | null} */
 export function reportsAs(level) {
-  return SUGGEST_LEVELS.find((s) => s === level || s === level + "s") ?? null;
+  return SUGGEST_LEVELS.find((s) => s === level || s === /** @type {string} */ (level) + "s") ?? null;
 }
 
 /** THE STATES THAT LICENSE A CONCLUSION, and their complement. Both derived
@@ -2053,19 +2299,38 @@ export const LICENSES_A_CONCLUSION =
 export const LICENSES_NOTHING =
   Object.keys(OBSERVATION_STATES).filter((s) => !DEFINITIVE_STATES.has(s));
 
+/**
+ * One level with its absence discipline: which absence it states, what that does not mean, the level to ask next, how
+ * it is written on each surface, and the states it is stated in.
+ * @typedef {Object} LevelAbsence
+ * @property {string} level
+ * @property {string | undefined} level_is
+ * @property {string | null} states_when_absent
+ * @property {string | null} does_not_mean
+ * @property {string | null | undefined} ask_next null at the end of the chain
+ * @property {string} logged_as
+ * @property {string | null} reported_as
+ * @property {string[]} states
+ * @property {string[]} licenses_a_conclusion
+ * @property {string[]} licenses_nothing
+ */
 /** The four levels with their absence discipline. The ESCALATION is the
  *  vocabulary's OWN ORDER — the next level is the next key — rather than a
  *  second chain this file would have to keep in step; the suite pins that order
- *  against the order §14.3 names the four facts in. */
+ *  against the order §14.3 names the four facts in.
+ *  @returns {{[level: string]: LevelAbsence}} keyed by `OBSERVATION_LEVELS`' keys, in its order */
 export function absenceByLevel() {
   const levels = Object.keys(OBSERVATION_LEVELS);
+  /** @type {{readonly [level: string]: string}} the levels' descriptions, by key */
+  const levelIs = OBSERVATION_LEVELS;
+  /** @type {{[level: string]: LevelAbsence}} */
   const out = {};
   levels.forEach((level, i) => {
     const authored = Object.prototype.hasOwnProperty.call(ABSENCE_FACTS, level)
       ? ABSENCE_FACTS[level] : null;
     out[level] = {
       level,
-      level_is: OBSERVATION_LEVELS[level],
+      level_is: levelIs[level],
       /* WHICH ABSENCE. Null when this file holds no fact for a level the record
          has — an honest hole rather than a level silently sharing another's
          words. */
@@ -2152,6 +2417,20 @@ export const DESCRIPTION_STANDARD = {
  * THE RENDER — SK-2's LAYERS, FOR SK-1's PACK
  * ========================================================================= */
 
+/**
+ * SK-2's, SK-3's and SK-4's layers, each by the work that loads it.
+ * @typedef {Object} JudgementLayers
+ * @property {Layer<{clauses: DoctrineClause[], composition: typeof COMPOSITION}>} composition
+ * @property {Layer<{clauses: DoctrineClause[], standard: typeof DESCRIPTION_STANDARD}>} description
+ * @property {Layer<{clauses: DoctrineClause[], evidence: string}>} search
+ * @property {Layer<{clauses: DoctrineClause[], by_level: {[level: string]: LevelAbsence}}>} absence
+ * @property {Layer<{prohibitions: typeof PROHIBITIONS, permitted_auto_composition: typeof PERMITTED_AUTO_COMPOSITION,
+ *   standing: string, copied_from: string, restated_in: string, note: string}>} prohibitions
+ * @property {Layer<{sequence: typeof DEPLOYMENT_SEQUENCE, gate: typeof GATE_ADDRESS, ruled_in: typeof SEQUENCING_SOURCE,
+ *   restated_in: typeof SEQUENCING_ALSO_NAMED_IN, note: string}>} deployment_sequence
+ * @property {Layer<{clauses: DoctrineClause[], decided_here: string[], decided_by_the_harness: string[],
+ *   table_source: string, note: string}>} judgement_boundary
+ */
 /** THE PROGRESSIVELY-DISCLOSED LAYERS SK-2 CONTRIBUTES (§14b.1). Each names the
  *  work that loads it, in `skillpack.mjs`'s own shape, so the pack merges them
  *  without knowing anything about this file's contents.
@@ -2159,8 +2438,10 @@ export const DESCRIPTION_STANDARD = {
  *  `sourcing` is `authored` throughout and says so: this layer is DOCTRINE, the
  *  slowest-drifting kind, and calling it anything else would hide the fact that
  *  it is prose somebody wrote. Its vocabularies are imported and its authored
- *  sentences are pinned; that is the drift defence, not a sourcing label. */
+ *  sentences are pinned; that is the drift defence, not a sourcing label.
+ *  @returns {JudgementLayers} */
 export function judgementLayers() {
+  /** @param {string} area @returns {DoctrineClause[]} */
   const byArea = (area) => CLAUSES.filter((c) => c.area === area);
   return {
     composition: {

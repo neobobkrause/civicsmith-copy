@@ -4,9 +4,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderPack, packVersion } from "../../../src/skillpack.mjs";
 import { controlFlowAuthority } from "../../../src/skilldoctrine.mjs";
-import { published } from "./fixture.mjs";
+import { published, isList, isFields } from "./fixture.mjs";
 
 const KEYS = ["record_id", "capture_sha", "extent_capture"];
+/** @param {unknown} v @returns {string} */
 const text = (v) => JSON.stringify(v);
 
 test("R51 the composition layer names record_id and capture_sha on a held document, record_id or null on an unchained item, a leg's target as that record_id and its extent_capture as that capture_sha, and a null record_id as not cited as a leg", () => {
@@ -29,11 +30,12 @@ test("R51 the composition layer names record_id and capture_sha on a held docume
 
 test("R51 no text of the note carries control-flow authority (R16, R24)", () => {
   const note = renderPack(published()).disclosed.composition.body.composition.handed_to_compose;
+  /** @type {string[]} */
   const strings = [];
-  (function walk(v) {
+  (/** @param {unknown} v @returns {void} */ function walk(v) {
     if (typeof v === "string") strings.push(v);
-    else if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === "object") Object.values(v).forEach(walk);
+    else if (isList(v)) v.forEach(walk);
+    else if (isFields(v)) Object.values(v).forEach(walk);
   })(note);
   assert.ok(strings.length > 0);
   for (const s of strings) assert.deepEqual(controlFlowAuthority(s), [], s);
@@ -42,7 +44,7 @@ test("R51 no text of the note carries control-flow authority (R16, R24)", () => 
 test("R51 the pack's version moves with the note: it differs from the pack without it", () => {
   const pack = renderPack(published());
   const bare = structuredClone(pack);
-  delete bare.disclosed.composition.body.composition.handed_to_compose;
+  Reflect.deleteProperty(bare.disclosed.composition.body.composition, "handed_to_compose");
   assert.notEqual(packVersion(bare), pack.version);
   assert.equal(packVersion(pack), pack.version, "an unchanged pack keeps its version (R11)");
   assert.equal(renderPack(published()).version, pack.version, "the same inputs render the same pack (R22)");

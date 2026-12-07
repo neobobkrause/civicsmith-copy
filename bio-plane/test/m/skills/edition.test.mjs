@@ -3,14 +3,16 @@ import assert from "node:assert/strict";
 import { renderPack, SOURCING } from "../../../src/skillpack.mjs";
 import { editionStatementLayer, EDITION_STATEMENT_CLAUSES, EDITION_STATEMENT_ACTS, EDITION_STATEMENT_ACT,
          EDITION_STATEMENT_SECTION, PUBLICATION_SOURCE, controlFlowAuthority } from "../../../src/skilldoctrine.mjs";
-import { SRC, read, norm, foundIn, section, canonDocuments, published, stringLiterals } from "./fixture.mjs";
+import { SRC, read, norm, foundIn, section, canonDocuments, published, stringLiterals, valuesOf } from "./fixture.mjs";
 
 /* The acts R31 names, as `op=affordances` would publish them once case-inputs' proposal op lands (op-declarations'
    L11 job): the proposal open to a machine and the member's acts to a session, each an entry of the plane's shape. */
 const PROPOSES = ["whatchangedpropose"];
 const MEMBER = ["publish", "caseratify"];
+/** @param {string} id @param {string} mode */
 const entry = (id, mode) => ({ id, label: `the ${id} act`, weight: null, needs: "contribute", mode, rung: null,
                                rung_absence: null, prompt: null });
+/** @param {string[]} [drop] the ids left out */
 const editionCatalog = (drop = []) => [...published().catalog,
   ...PROPOSES.map((id) => entry(id, "machine")), ...MEMBER.map((id) => entry(id, "session"))]
   .filter((a) => !drop.includes(a.id));
@@ -18,7 +20,8 @@ const LOAD_WHEN = "the run drafts a new edition's statement of what changed in i
 
 /* §5A of the Publication document. */
 const s5A = () => section(read(PUBLICATION_SOURCE), "5A. ");
-const strings = (v) => typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(strings) : [];
+/** Every string a value holds, at any depth. @param {unknown} v @returns {string[]} */
+const strings = (v) => typeof v === "string" ? [v] : valuesOf(v).flatMap(strings);
 
 test("R31 R5 the edition_statement layer, in disclosed after filing_drafting: authored, its load_when R31's sentence, its body §5A's two clauses, each found in §5A by R21's normaliser", () => {
   const { disclosed, resident } = renderPack(published({ catalog: editionCatalog() }));
@@ -48,6 +51,7 @@ test("R31 R5 the edition_statement layer, in disclosed after filing_drafting: au
 test("R31 acts: whatchangedpropose, and the member-only publish and caseratify, each the published catalogue's own entry read by id with the requirement that defines it; each id named once, as a selector (R23)", () => {
   const catalog = editionCatalog();
   const { acts } = renderPack(published({ catalog })).disclosed.edition_statement.body;
+  /** @type {Map<string, unknown>} */
   const byId = new Map(catalog.map((a) => [a.id, a]));
   assert.deepEqual(acts.proposes.map((a) => a.id), PROPOSES);
   assert.deepEqual(acts.leaves_to_a_member.map((a) => a.id), MEMBER);
@@ -56,12 +60,12 @@ test("R31 acts: whatchangedpropose, and the member-only publish and caseratify, 
   /* K3038: the proposal moved from case-authoring R39 to case-inputs R6; the signing act stays case-authoring's. */
   assert.deepEqual(acts.proposes.map((a) => a.defined_by), ["case-inputs R6"]);
   assert.deepEqual(acts.leaves_to_a_member.map((a) => a.defined_by), ["case-authoring R38", "ratification R2"]);
-  assert.equal(acts.proposes[0].act.mode, "machine");
+  assert.equal(acts.proposes[0]?.act.mode, "machine");
   for (const a of acts.leaves_to_a_member) assert.notEqual(a.act.mode, "machine", `${a.id} is left to a member`);
   /* The entries move with the catalogue, never with this module. */
   const relabelled = catalog.map((a) => (a.id === "caseratify" ? { ...a, label: "Ratify, relabelled" } : a));
   const got = editionStatementLayer(relabelled).body.acts.leaves_to_a_member.find((a) => a.id === "caseratify");
-  assert.equal(got.act.label, "Ratify, relabelled");
+  assert.equal(got?.act.label, "Ratify, relabelled");
   const lits = SRC.flatMap((f) => stringLiterals(read(f)));
   for (const id of [...PROPOSES, ...MEMBER]) assert.equal(lits.filter((l) => l === id).length, 1, `${id} is named once`);
   for (const id of [...PROPOSES, ...MEMBER]) assert.ok(!lits.includes(`the ${id} act`));
@@ -90,7 +94,9 @@ test("R31 R9 with no whatchangedpropose published, the layer is a stated absence
     assert.equal(layer.sourcing, "absent");
     assert.equal(SOURCING.edition_statement_unpublished, "absent");
     assert.deepEqual(layer.body, {});
-    assert.match(layer.absent_because, /whatchangedpropose/);
+    const why = layer.absent_because;
+    if (why === undefined) throw new Error("the absent layer states no absent_because");
+    assert.match(why, /whatchangedpropose/);
   }
   /* Today's catalogue (no whatchangedpropose until op-declarations' L11 job), and one holding the member's acts but not
      the proposal: both render, the layer absent. */
