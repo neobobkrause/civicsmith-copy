@@ -77,6 +77,246 @@ import { RISK_TIERS, riskTierState, RESOLUTIONS, CORRESPONDENCE_DIRECTIONS, acti
 import { ACTIONS_TABLES, migrateActions } from "./schema.mjs";
 import { actionRecordsOf, noSuchAction } from "../action-records/index.mjs";
 import { word, localize } from "../setup-words/index.mjs";
+/** @import { RecordCore, RecordContext, SqlHandle, Row, SqlValue } from "../record-core/index.mjs" */
+/** @import { Membership } from "../membership/index.mjs" */
+/** @import { PromoteAnswer, StepCheck, StepProjection } from "../promotion/index.mjs" */
+/** @import { Registered, RegistrationRefused } from "../retrieval/index.mjs" */
+/** @import { Content, ContentHost } from "../content/index.mjs" */
+/** @import { Conformance } from "../conformance/index.mjs" */
+/** @import { Consequences } from "../consequences/index.mjs" */
+/** @import { Asked } from "../project-roster/index.mjs" */
+/** @import { LocalFacts, ViewAnswer } from "../local-facts/index.mjs" */
+/** @import { Entities, ReadEntityAnswer } from "../entities/index.mjs" */
+/** @import { Lines, DoState } from "../lines/index.mjs" */
+/** @import { Events } from "../events/index.mjs" */
+/** @import { Refused as StandardsRefused, InForceAtAnswer } from "../standards/index.mjs" */
+/** @import { Duties, DutiesHost } from "../duties/index.mjs" */
+/** @import { ProgressionRead } from "../progressions/index.mjs" */
+/** @import { ProgressionRefusal, GenericRefusal as ProgressionGenericRefusal } from "../progressions/checks.mjs" */
+/** @import { IntentHost, NoneExistsReader } from "../intent/index.mjs" */
+/** @import { ActionRecords } from "../action-records/index.mjs" */
+/** @import { FrontMap, FrontValue, FrontList, Finding } from "../record-grammar/frontmatter.mjs" */
+/** @import { View, Profile, TimeZone, Giver, Counterparty, ActionKind, Vocabulary, RecordsLaw, LawStage } from "../../../jurisdictions/types.mjs" */
+
+/* ------------------------------------------------------------------ the module's shared kinds
+ * An action's front matter is record-grammar's `FrontMap` (its values `FrontValue`, its lists `FrontList`), as
+ * `parseFrontmatter` decodes it; this module names no kind of its own for it. */
+
+/**
+ * The host an instance is reached on (K61): a Durable Object's state, whose `storage` holds the SQL handle, stated as
+ * the host every provider this module makes on it accepts (record-core, membership, retrieval, content, entities, lines,
+ * standards, duties, progressions, intent; ARCH: a user states the host its providers accept). It is also the key of
+ * the one instance per host.
+ * @typedef {IntentHost & ContentHost & DutiesHost & DoState} ActionsHost
+ */
+/**
+ * The storage this module reads its own tables through (`storage.sql`), handed in or the host's own.
+ * @typedef {{ readonly sql: SqlHandle }} ActionsStorage
+ */
+/**
+ * The instance bindings this module reads: `BIO_NOW_MS`, the instance clock in milliseconds when no clock is handed in
+ * (`#nowMs`). The rest are handed on to `action-records` unread.
+ * @typedef {{ readonly BIO_NOW_MS?: string | number | null | undefined }} ActionsEnv
+ */
+/**
+ * The instance clock handed in: milliseconds, read as `Number(now())` (`#nowMs`).
+ * @typedef {() => number | string | null | undefined} ActionsClock
+ */
+/**
+ * What this module asks of promotion (its class is not exported): the one write path (R47; promotion R39) and the
+ * registration of this module's check and projection (R1–R3, R7, R11, R33).
+ * @typedef {Object} ActionsPromotion
+ * @property {(pkg: unknown) => PromoteAnswer} promote
+ * @property {(module: unknown, step?: { check?: StepCheck | null, project?: StepProjection | null }) => unknown} registerStep
+ */
+/**
+ * What this module asks of retrieval (R12, R25; retrieval R53, R56): the registration of its facts and of its
+ * projection decoration. A test may hand its own seam.
+ * @typedef {Object} ActionsRetrieval
+ * @property {(module: unknown, fn: unknown) => Registered | RegistrationRefused} registerActionFacts
+ * @property {(module: unknown, fn: unknown) => Registered | RegistrationRefused} registerProjectionDecoration
+ */
+/**
+ * R95 (T45): what a response listener is told of a received entry: the action, the entry's place in its ledger, the
+ * action's project (null with none), who recorded it and the day it was received.
+ * @typedef {{ action: string, ord: number, project: string | null, recorder: string, at: string }} ResponseNotice
+ */
+/** R95: a module's response listener, and the module that registered it. @typedef {{ module: unknown, fn: (notice: ResponseNotice) => unknown }} HeldResponseListener */
+/**
+ * What this module asks of standards (R64, R97): whether a standard is in force on a day (`inForceAt`) and the
+ * registration of its own-sending check (its R53); handed on to `action-records` (`standardRead`). A test may hand its own.
+ * @typedef {Object} ActionsStandards
+ * @property {(args?: { key?: unknown, standard?: unknown, portion?: unknown, date?: unknown, viewer?: unknown }) => StandardsRefused | InForceAtAnswer} inForceAt
+ * @property {(module: unknown, fn: unknown) => unknown} [registerOwnSendingCheck]
+ */
+/**
+ * What this module hands on to `action-records` of progressions (R70): its `readProgression` (its R5). A test may hand
+ * its own.
+ * @typedef {Object} ActionsProgressions
+ * @property {(args?: { progressionKey?: unknown, version?: unknown, viewer?: unknown }) => ProgressionRead | ProgressionRefusal | ProgressionGenericRefusal} readProgression
+ */
+/**
+ * What this module asks of intent (R71; intent R33): the registration of its none-exists reader. A test may hand its own.
+ * @typedef {Object} ActionsIntent
+ * @property {(reader: NoneExistsReader) => unknown} registerNoneExistsReader
+ */
+/**
+ * What this module asks of project-roster (R66; its R23): a project's scope. A test may hand its own.
+ * @typedef {Object} ActionsProjectRoster
+ * @property {(projectId: Asked) => { scope: string, since: string | null, by: string | null }} projectScope
+ */
+/**
+ * What `actionsOf` is handed on its first call (K61): each module it uses, else that module's factory on the same host.
+ * `null` for `retrieval`, `events`, `duties`, `consequences`, `standards` or `intent` registers nothing with it; with no
+ * `env` and none handed in, `consequences`, `standards` and `intent` are not made here (R97, R71). `now` is the instance
+ * clock in milliseconds; `env` the instance bindings.
+ * @typedef {Object} ActionsDeps
+ * @property {ActionsStorage} [storage]
+ * @property {RecordCore} [record]
+ * @property {Membership} [membership]
+ * @property {ActionsPromotion} [promotion]
+ * @property {ActionRecords | null} [records]
+ * @property {ActionsRetrieval | null} [retrieval]
+ * @property {Content | null} [content]
+ * @property {Conformance | null} [conformance]
+ * @property {Entities | null} [entities]
+ * @property {Lines | null} [lines]
+ * @property {Events | null} [events]
+ * @property {ActionsStandards | null} [standards]
+ * @property {Duties | null} [duties]
+ * @property {ActionsProgressions | null} [progressions]
+ * @property {Consequences | null} [consequences]
+ * @property {ActionsProjectRoster | null} [projectRoster]
+ * @property {LocalFacts | null} [localFacts]
+ * @property {ActionsIntent | null} [intent]
+ * @property {ActionsClock | null} [now]
+ * @property {ActionsEnv | null} [env]
+ */
+/**
+ * What the class is built from: `ActionsDeps` with the four modules every instance holds, and its host.
+ * @typedef {Object} ActionsParts
+ * @property {ActionsStorage} storage
+ * @property {RecordCore} record
+ * @property {Membership} membership
+ * @property {ActionsPromotion} promotion
+ * @property {ActionsHost} host
+ * @property {ActionRecords | null} [records]
+ * @property {ActionsRetrieval | null} [retrieval]
+ * @property {Content | null} [content]
+ * @property {Conformance | null} [conformance]
+ * @property {Entities | null} [entities]
+ * @property {Lines | null} [lines]
+ * @property {Events | null} [events]
+ * @property {ActionsStandards | null} [standards]
+ * @property {Duties | null} [duties]
+ * @property {ActionsProgressions | null} [progressions]
+ * @property {Consequences | null} [consequences]
+ * @property {ActionsProjectRoster | null} [projectRoster]
+ * @property {LocalFacts | null} [localFacts]
+ * @property {ActionsIntent | null} [intent]
+ * @property {ActionsClock | null} [now]
+ * @property {ActionsEnv | null} [env]
+ */
+/**
+ * The modules an instance reaches beyond its four (`#deps`): each handed in, made on the host at first use, null where
+ * none was handed, or `false` where it could not be made on this host (`#reach`; read as null).
+ * @typedef {Object} ActionsProviders
+ * @property {ActionsHost} host
+ * @property {ActionRecords | null} records
+ * @property {ActionsRetrieval | null} retrieval
+ * @property {Content | null} content
+ * @property {Conformance | false | null | undefined} conformance
+ * @property {Entities | null} entities
+ * @property {Lines | false | null} lines
+ * @property {Events | false | null} events
+ * @property {ActionsStandards | false | null} standards
+ * @property {Duties | false | null} duties
+ * @property {ActionsProgressions | false | null} progressions
+ * @property {Consequences | false | null} consequences
+ * @property {ActionsProjectRoster | false | null} projectRoster
+ * @property {LocalFacts | false | null} localFacts
+ */
+/**
+ * The zone the team states (K5292), set as a view's `time_zone` (`#teamZoned`): its value, with the profile's status,
+ * basis and givers where a profile gave the zone it replaces.
+ * @typedef {{ value: string, status?: string, basis?: string, profile?: string, bases?: Giver[] }} TeamZone
+ */
+/**
+ * A view whose zone is the team's (K5292): the profile view's members, where one is active, with its `time_zone` the
+ * team's; a view of nothing but that zone where none is.
+ * @typedef {{ time_zone: TeamZone, counterparties?: Counterparty[], action_kinds?: ActionKind[],
+ *             vocabulary?: Vocabulary, records_laws?: RecordsLaw[] }} TeamZonedView
+ */
+/**
+ * R10, R68, R100: the view this module reads and hands out (`place()`, `governingView()`, `actionZone`): jurisdictions'
+ * combined `View` (or local-facts' governing view of it), or one whose zone is the team's.
+ * @typedef {View | TeamZonedView} ActionsView
+ */
+/**
+ * A place `zoneOf`, `actionOverdue` and `actionFacts` read a zone from: a view, an IANA zone written out, or none.
+ * @typedef {ActionsView | string | null | undefined} ActionPlace
+ */
+/**
+ * The fields a refusing site adds beside a refusal's code and detail (`refuse`): its own values, under its own keys.
+ * @typedef {{ readonly [field: string]: unknown }} ActionRefusalExtra
+ */
+/**
+ * A refusal this module answers (`refuse`, `withRow`): `ok` false, its code as `reason` (and as `code` once `withRow`
+ * has added its catalogue row), the catalogue row's `check` and `translation` where the catalogue holds one, and a
+ * `detail` sentence; the fields its site adds (`ActionRefusalExtra`) stand beside these.
+ * @typedef {{ ok: false, reason: string, code?: string, check?: string, translation?: string, detail?: string | undefined,
+ *             readonly [field: string]: unknown }} ActionRefusal
+ */
+/**
+ * A finding as an act's refusal lists it (`findingsOf`): the check, its message as `detail`, and its code and repairs
+ * where the finding carries them.
+ * @typedef {{ check: string, detail: string, code?: string, repairs?: string[] }} ActionFinding
+ */
+/**
+ * A clock entry as R12 and R98 read it from an action's `clock[]`: its status, its date, and the basis and time of day
+ * where it states them. Read off the front matter's map; never written as such.
+ * @typedef {{ status?: FrontValue, date?: FrontValue, basis?: FrontValue, due_at?: FrontValue, due_zone?: FrontValue }} ClockEntry
+ */
+/**
+ * An item of an action's `clock[]` as it is read before it is checked: an entry (an object, read by member), or a scalar
+ * the grammar would refuse.
+ * @typedef {ClockEntry | string | number | boolean | null} ClockItem
+ */
+/**
+ * An action's stated counterparty (R9, R24) as this module reads it off the front matter's map: its state and kind, the
+ * office's role and body (or a name), and the registry's `entity_id` where it states one.
+ * @typedef {{ state?: FrontValue, kind?: FrontValue, role?: FrontValue, body?: FrontValue, name?: FrontValue,
+ *             entity_id?: FrontValue }} CounterpartyRead
+ */
+/**
+ * A place `zoneOf` is handed, as it reads one that is an object (R68): its `time_zone`, an object whose `value` states
+ * the zone, or the zone itself. Any other value it is handed states none.
+ * @typedef {{ readonly time_zone?: unknown }} ZonePlace
+ */
+/** A place's `time_zone` that is an object, as `zoneOf` reads it. @typedef {{ readonly value?: unknown }} ZoneHeld */
+/**
+ * R12: the six facts retrieval projects for an action (`actionFacts`), each null where the document states none.
+ * @typedef {{ kind: string | null, risk_tier: 1 | 2 | 3 | null, counterparty_state: string | null,
+ *             resolution: string | null, clock_next: string | null, clock_overdue: boolean | null }} ActionFacts
+ */
+/**
+ * A live file carried byte for byte into a revision (`#carried`; record-core R13, R43): an inline file's text with its
+ * size, or a blob's reference, each with its digest.
+ * @typedef {{ path: string, text: string, bytes: number, sha256: string }
+ *         | { path: string, blobSha: string | null | undefined, sha256: string, bytes: number | undefined }} CarriedFile
+ */
+/** An `action_basis` row (R3; this module's own table). @typedef {{ bundle_id: string, ord: number, target_id: string, target_type: string, kind: string, note: string | null, at: string | null, extent_capture: string | null }} ActionBasisRow */
+/** A `correspondence` row (REC-24 (b); this module's own table). @typedef {{ bundle_id: string, ord: number, direction: string, at: string, medium: string | null, party: string | null, artifact_bundle_id: string | null, artifact_sha: string | null, account: string | null, author: string | null, recorded_at: string | null }} CorrespondenceRow */
+/** An `action_quotes` row (D-148; this module's own table). @typedef {{ bundle_id: string, ord: number, amount: string, value: number | null, currency: string, basis: string | null, answers_ord: number, revises_ord: number | null, counterparty: string | null, at: string }} ActionQuoteRow */
+/** An `action_overrides` row (R8, R74; this module's own table). @typedef {{ bundle_id: string, reason: string, ground: string | null, stated_by: string | null, at: string }} ActionOverrideRow */
+/** An `action_field_history` row (R79, R82; this module's own table). @typedef {{ bundle_id: string, field: string, seq: number, value: string, reason: string | null, by: string | null, at: string }} ActionFieldHistoryRow */
+/**
+ * The body an op of this module is sent (`actionsOps`; its own door, decoded here): each field as the caller sent it.
+ * @typedef {{ readonly target?: unknown, readonly laws?: unknown, readonly tier?: unknown, readonly reason?: unknown,
+ *             readonly speaker?: unknown, readonly office_status?: unknown, readonly found_elsewhere?: unknown,
+ *             readonly minutes?: unknown, readonly pressure?: unknown, readonly document?: unknown, readonly id?: unknown,
+ *             readonly action?: unknown, readonly subject?: unknown, readonly counterparty?: unknown }} ActionsOpsBody
+ */
 
 export { ACTIONS_SCHEMA, ACTIONS_TABLES } from "./schema.mjs";
 /* R107 (T50; N1178): `noSuchAction` is `action-records`' function (its R18), re-exported: one function, one answer, one
@@ -96,11 +336,18 @@ export const ACTIONS_PAGE_MAX = 200;
 /** R3 (N237, K351): the most `action_basis` and `correspondence` entries one action's document holds. */
 export const ACTION_LEGS_MAX = 500;
 export const ACTION_LEDGER_MAX = 500;
+/** The pattern record-grammar's one id table answers for a prefix written out here (`PLN`, `ENT`), which it always holds
+ *  (its R47); were it to hold none, loading this module fails, as reading `.source` of none would.
+ *  @param {RegExp | null} re @returns {RegExp} */
+function heldPattern(re) {
+  if (re === null) throw new TypeError("Cannot read properties of null (reading 'source')");
+  return re;
+}
 /** R46, R61 (S0-5): a plan's id, the core record-grammar's one id table answers for `PLN` (its R47), with or without a
  *  slug (`action-plans` mints it). No pattern of this module's own: a counter of four or more digits is accepted. */
-const PLAN_ID_RE = new RegExp(`^${idPattern("PLN").source.slice(1, -1)}(-[a-z0-9]+)*$`);
+const PLAN_ID_RE = new RegExp(`^${heldPattern(idPattern("PLN")).source.slice(1, -1)}(-[a-z0-9]+)*$`);
 /** R9: an entity id of the registry's `ENT-` form (record-grammar's `idPattern`). */
-const ENTITY_ID_RE = idPattern("ENT");
+const ENTITY_ID_RE = heldPattern(idPattern("ENT"));
 /** R48 (K597 (1)): the kinds of pressure a received entry may be marked with. */
 export const PRESSURE_KINDS = Object.freeze(["legal", "retaliation", "discrediting", "other"]);
 /** R71 (intent R33): the most answers `noneExistsFor` gives. */
@@ -116,6 +363,7 @@ const PUBLIC_COMMENT = "public_comment";
 /* R108: the scalar fields of a passage's extent the entry holds flat (K2849), read back by content's `citationExtent`. */
 const MINUTES_EXTENT_FIELDS = Object.freeze(["ref", "page", "sheet", "cell", "slide", "shape", "para", "run", "range", "table",
   "part", "space", "cited_as"]);
+/** @param {unknown} k @returns {boolean} */
 const isMinutesKey = (k) => typeof k === "string" && k.startsWith("minutes_");
 /* R74: the flat keys a premise override's ground is held under (K2849). */
 /* R81, R83, R94: the flat keys an entry's T45 fields are held under (K2849). */
@@ -134,6 +382,10 @@ export const ACTIONS_WORDS = Object.freeze({
 /* The member-facing sentences T45 added (R74, R82, R92, R93; R87's `actions.scope.published_stays` is `action-records`'
    since T47, its R14), each answered as its key and the words `words.json`
    holds for it (R99): filings and the surfaces render the key, `says` its words. */
+/** A key of `ACTIONS_WORDS` (R99).
+ *  @typedef {"actions.override.ground_not_stated" | "actions.reply.not_owed" | "actions.openitems.not_office"
+ *            | "actions.recognition.promise_only"} ActionsWordKey */
+/** @param {ActionsWordKey} key @returns {Readonly<{ key: ActionsWordKey, says: string }>} */
 const keyed = (key) => Object.freeze({ key, says: ACTIONS_WORDS[key] });
 export const T45_SENTENCES = Object.freeze({
   ground_not_stated: keyed("actions.override.ground_not_stated"),
@@ -142,7 +394,8 @@ export const T45_SENTENCES = Object.freeze({
   recognition_promise_only: keyed("actions.recognition.promise_only"),
 });
 /** R82, R99: the member's reason for `reply_owed: false` as recorded, the `{reason}` beside `actions.reply.not_owed`;
- *  null when none is held. */
+ *  null when none is held.
+ *  @param {FrontMap | null | undefined} fm @returns {string | null} */
 const replyOwedReason = (fm) => (fm && typeof fm.reply_owed_reason === "string" && fm.reply_owed_reason.trim()
   ? fm.reply_owed_reason.trim() : null);
 
@@ -156,12 +409,28 @@ const RISK_TIER_ACT = Symbol("rec214-risk-tier-act");
 /* The catalogue-backed refusals: each carries its code, check and translation (the Provides' "Terms"). */
 const ROWS = Object.assign({}, ACTION_FENCE_CHECKS, ACTION_ACT_CHECKS, GOVERNING_LAW_CHECKS, QUOTE_CHECKS,
   LIFECYCLE_CHECKS, RISK_TIER_REVISION_CHECKS, RECORDS_LAW_FENCE_CHECKS, ACTION_CATALOGUE_CHECKS);
+/** A value `withRow` reads to tell a catalogue-backed refusal: its `ok`, its code, and the row fields it may carry.
+ *  @typedef {{ readonly ok?: unknown, readonly reason?: unknown, readonly code?: unknown, readonly check?: unknown,
+ *              readonly translation?: unknown }} RowedRead */
+/**
+ * A refusal with its catalogue row: `r` itself when it is not a refusal (`ok` false with a string `reason`) or its code
+ * has no row in the catalogue; else a copy of it with `code` (its `reason` where it carries none), and the row's `check`
+ * and `translation` where it carries none. Writes nothing; never throws.
+ * @template T
+ * @param {T} r any value; an act's answer
+ * @returns {T}
+ */
 export function withRow(r) {
-  if (!r || typeof r !== "object" || r.ok !== false || typeof r.reason !== "string") return r;
-  const row = ROWS[r.reason];
+  if (!r || typeof r !== "object") return r;
+  /** @type {RowedRead} */
+  const o = r;
+  if (o.ok !== false || typeof o.reason !== "string") return r;
+  const row = ROWS[o.reason];
   if (!row) return r;
-  return { ...r, code: r.code ?? r.reason, check: r.check ?? row.check, translation: r.translation ?? row.translation };
+  return { ...r, code: o.code ?? o.reason, check: o.check ?? row.check, translation: o.translation ?? row.translation };
 }
+/** @param {string} code @param {string | undefined} detail @param {ActionRefusalExtra | null} [extra]
+ *  @returns {ActionRefusal} */
 const refuse = (code, detail, extra) => withRow({ ok: false, reason: code, detail, ...(extra || {}) });
 
 /* R43 (N217, K275; R107, T50): `noSuchAction`, the one answer to one condition (no action the caller may see answers to
@@ -174,11 +443,17 @@ const refuse = (code, detail, extra) => withRow({ ok: false, reason: code, detai
    sentence; `extra` adds a caller's fields beside these and never replaces one. Writes nothing and never throws. */
 const CONTACT_NOT_A_MEMBER_DETAIL = localize("actions.index.contact_names_a_member_of", "contact names a member of your team by member id, and this one names none. Nothing was written.");
 const CONTACT_NOT_A_MEMBER_FIXED = new Set(["ok", "reason", "code", "check", "translation", "detail"]);
+/**
+ * @param {unknown} [extra] a caller's fields to stand beside the refusal's own (an object; any other value adds none)
+ * @returns {ActionRefusal & { code: string, detail: string }}
+ */
 export function contactNotAMember(extra = null) {
+  /** @type {[string, unknown][]} */
   let own = [];
   try {
     if (extra && typeof extra === "object" && !Array.isArray(extra))
-      own = Object.entries(extra).filter(([k]) => !CONTACT_NOT_A_MEMBER_FIXED.has(k));
+      own = Object.entries(/** @type {ActionRefusalExtra} the caller's own fields, guarded above */ (extra))
+        .filter(([k]) => !CONTACT_NOT_A_MEMBER_FIXED.has(k));
   } catch { own = []; }
   /* DEC-49 REGION is-contact-member */
   const row = ACTION_CATALOGUE_CHECKS.CONTACT_NOT_A_MEMBER;
@@ -186,38 +461,52 @@ export function contactNotAMember(extra = null) {
            translation: row.translation, ...Object.fromEntries(own), detail: CONTACT_NOT_A_MEMBER_DETAIL };
   /* END DEC-49 REGION is-contact-member */
 }
-/** R45 (N427): a stated contact's member id, `member:<id>` or bare, or null. Never throws. */
+/** R45 (N427): a stated contact's member id, `member:<id>` or bare, or null. Never throws.
+ *  @param {unknown} v the stated contact @returns {string | null} */
 export function contactId(v) {
   if (typeof v !== "string" || !v.trim()) return null;
   return v.trim().replace(/^member:/, "");
 }
+/** A grammar's findings (record-grammar's `Finding`, or this module's own of that shape), the errors among them listed.
+ *  @param {{ check: string, severity: string, message: string, code?: string, repairs?: string[] }[]} list
+ *  @returns {ActionFinding[]} */
 const findingsOf = (list) => list.filter((x) => x.severity === "error")
   .map((x) => ({ check: x.check, detail: x.message, ...(x.code ? { code: x.code } : {}), ...(x.repairs ? { repairs: x.repairs } : {}) }));
 
 /* R12, REC-24 (f): the clock, read from the DOCUMENT and never from a second store. The next PENDING deadline is the
    earliest date on a clock[] entry still marked pending. Pure over the frontmatter, so the projection writer, the
    read-time derivation and any later consumer compute one number by construction rather than by agreement. */
-export function actionClockNext(fm) {
-  const pending = (Array.isArray(fm?.clock) ? fm.clock : [])
-    .filter((e) => e && typeof e === "object" && e.status === "pending"
-                && typeof e.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.date))
-    .map((e) => e.date)
-    .sort();
-  return pending.length ? pending[0] : null;
+/** The items of the `clock[]` an action's front matter states (none where it states no list), each read by member where
+ *  it is an object (R12; the caller's front matter, guarded by each reader).
+ *  @param {FrontMap | null | undefined} fm @returns {ClockItem[]} */
+function clockItems(fm) {
+  return Array.isArray(fm?.clock) ? /** @type {ClockItem[]} the caller's clock entries, each guarded where read */ (fm.clock) : [];
 }
-/** An instant of `nowMs`, to the second, in record-grammar's `ISO_TS_RE` form (civil-time reads no other). */
+/** @param {FrontMap | null | undefined} fm an action's front matter @returns {string | null} the next pending date */
+export function actionClockNext(fm) {
+  /** @type {string[]} */
+  const pending = [];
+  for (const e of clockItems(fm))
+    if (e && typeof e === "object" && e.status === "pending"
+        && typeof e.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.date)) pending.push(e.date);
+  pending.sort();
+  return pending.length ? pending[0] ?? null : null;
+}
+/** An instant of `nowMs`, to the second, in record-grammar's `ISO_TS_RE` form (civil-time reads no other).
+ *  @param {unknown} nowMs milliseconds, or what `Number` reads as them (0 where it reads none) @returns {string} */
 export function instantOf(nowMs) {
   const n = Number(nowMs);
   return new Date(Math.floor((Number.isFinite(n) ? n : 0) / 1000) * 1000).toISOString().replace(".000Z", "Z");
 }
 /** R68 (N611, K1681; T47, N960): the IANA zone a place states: a view's (`place()`'s) `time_zone` value, or null when
  *  it states none (none held, or the active profiles disagree, so it is withheld). A string is read as the zone itself.
- *  The read for a module with no office; an action's clock is read in R100's `actionZone`. Writes nothing; never throws. */
+ *  The read for a module with no office; an action's clock is read in R100's `actionZone`. Writes nothing; never throws.
+ *  @param {unknown} place a view, a zone written out, or anything else (which states none) @returns {string | null} */
 export function zoneOf(place) {
   try {
     if (typeof place === "string") return place.trim() || null;
-    const tz = place && typeof place === "object" ? place.time_zone : null;
-    const v = tz && typeof tz === "object" ? tz.value : tz;
+    const tz = place && typeof place === "object" ? /** @type {ZonePlace} the caller's place, read by member */ (place).time_zone : null;
+    const v = tz && typeof tz === "object" ? /** @type {ZoneHeld} the caller's zone, read by member */ (tz).value : tz;
     return typeof v === "string" && v.trim() ? v.trim() : null;
   } catch { return null; }
 }
@@ -226,24 +515,30 @@ export function zoneOf(place) {
  *  gives its addressed office (the counterparty's role and body in `view`'s `counterparties`, R9), or, for an action whose
  *  deadlines run at its kind's venue, the profile that gives that kind (`view`'s `action_kinds`); else `view`'s own
  *  `time_zone` (`zoneOf`); null when none is held, and every local day read through it is then undetermined, never the
- *  UTC day. `view` is the view R10 reads. Writes nothing; never throws. */
+ *  UTC day. `view` is the view R10 reads. Writes nothing; never throws.
+ *  @param {FrontMap | null | undefined} fm the action's front matter
+ *  @param {unknown} view the view R10 reads (anything else states no zone) @returns {string | null} */
 export function actionZone(fm, view) {
   try {
     if (!view || typeof view !== "object") return null;
-    const cp = fm && typeof fm === "object" && fm.counterparty && typeof fm.counterparty === "object" ? fm.counterparty : null;
+    const held = /** @type {ActionsView} the caller's view, read by member */ (view);
+    const cp =/** @type {CounterpartyRead | null} the caller's counterparty map, read by member */
+      (fm && typeof fm === "object" && fm.counterparty && typeof fm.counterparty === "object" ? fm.counterparty : null);
+    /** @type {string | null} */
     let pid = null;
     if (cp && cp.state === "named" && (cp.kind === undefined || cp.kind === null || cp.kind === "office")
         && typeof cp.role === "string" && cp.role.trim()) {
       const role = cp.role.trim(), body = typeof cp.body === "string" ? cp.body.trim() : null;
-      const c = (Array.isArray(view.counterparties) ? view.counterparties : [])
+      const c = (Array.isArray(held.counterparties) ? held.counterparties : [])
         .find((x) => x && x.role === role && (body === null || x.body === body));
       pid = c && typeof c.profile === "string" ? c.profile : null;
     } else {
-      const k = (Array.isArray(view.action_kinds) ? view.action_kinds : [])
+      const k = (Array.isArray(held.action_kinds) ? held.action_kinds : [])
         .find((x) => x && x.kind === (fm && typeof fm === "object" ? fm.action_kind : null) && x.venue);
       pid = k && typeof k.profile === "string" ? k.profile : null;
     }
     if (pid) {
+      /** @type {Profile | null} */
       let p = null;
       try { p = profileOf(pid); } catch { p = null; }
       const z = zoneOf(p);
@@ -252,7 +547,8 @@ export function actionZone(fm, view) {
     return zoneOf(view);
   } catch { return null; }
 }
-/** R12, R25 (K1444 (iii)): the local day of `nowMs` in `zone`, or null with no zone or an unreadable one. */
+/** R12, R25 (K1444 (iii)): the local day of `nowMs` in `zone`, or null with no zone or an unreadable one.
+ *  @param {unknown} nowMs as `instantOf` reads it @param {string | null | undefined} zone @returns {string | null} */
 export function localToday(nowMs, zone) {
   if (!zone) return null;
   const d = localDay(instantOf(nowMs), zone);
@@ -262,8 +558,10 @@ const COB_RE = /close\s+of\s+business/i;
 const WEEKDAY = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 /* R12 (K1444 (iii); civil-time R14): the close of the counterparty office's hours on `day`, `HH:MM`, from the view's
    `counterparties` entry for its role and body; null when the view holds no hours for it, or none that day. */
+/** @param {FrontMap | null | undefined} fm @param {string} day @param {ActionPlace} place @returns {string | null} */
 function closeOf(fm, day, place) {
-  const cp = fm && fm.counterparty && typeof fm.counterparty === "object" ? fm.counterparty : null;
+  const cp = /** @type {CounterpartyRead | null} the caller's counterparty map, read by member */
+    (fm && fm.counterparty && typeof fm.counterparty === "object" ? fm.counterparty : null);
   const list = place && typeof place === "object" && Array.isArray(place.counterparties) ? place.counterparties : [];
   if (!cp) return null;
   const role = typeof cp.role === "string" ? cp.role.trim() : typeof cp.name === "string" ? cp.name.trim() : "";
@@ -272,30 +570,34 @@ function closeOf(fm, day, place) {
   const weekly = office && office.hours && Array.isArray(office.hours.weekly) ? office.hours.weekly : null;
   if (!weekly) return null;
   const [y, m, d] = day.split("-").map(Number);
-  const wd = WEEKDAY[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  const wd = WEEKDAY[new Date(Date.UTC(Number(y), Number(m) - 1, Number(d))).getUTCDay()];
   const closes = weekly.filter((h) => h && h.day === wd && typeof h.close === "string").map((h) => h.close).sort();
-  return closes.length ? closes[closes.length - 1] : null;
+  return closes.length ? closes[closes.length - 1] ?? null : null;
 }
 /** R12 (K1444 (iii)): whether the next pending deadline has passed at `nowMs`, on the local day of the office's zone,
  *  never the UTC day: a deadline is met by anything on its day, and an entry whose basis says "close of business" is
  *  overdue from the close of the office's hours that day (`civil-time.overdueOn`, side `body`). `place` is the
  *  view R10 reads (its `counterparties`, `action_kinds` and `time_zone`), read in R100's `actionZone`, or a zone. True,
- *  false, or null when no zone is held or the comparison is undetermined. */
+ *  false, or null when no zone is held or the comparison is undetermined.
+ *  @param {FrontMap | null | undefined} fm the action's front matter @param {unknown} nowMs as `instantOf` reads it
+ *  @param {ActionPlace} [place] @returns {boolean | null} */
 export function actionOverdue(fm, nowMs, place = null) {
   /* R110: an entry stored `overdue` (R33's mechanical recheck; neither met nor waived) makes the clock overdue whatever
      `clock_next` is, and needs no zone to say so. */
-  if ((Array.isArray(fm?.clock) ? fm.clock : []).some((e) => e && typeof e === "object" && e.status === "overdue")) return true;
+  if (clockItems(fm).some((e) => e && typeof e === "object" && e.status === "overdue")) return true;
   const next = actionClockNext(fm);
   if (!next) return false;
   const zone = typeof place === "string" ? zoneOf(place) : actionZone(fm, place);
   if (!zone) return null;
   const at = instantOf(nowMs);
-  const entries = (Array.isArray(fm.clock) ? fm.clock : [])
-    .filter((e) => e && typeof e === "object" && e.status === "pending" && e.date === next);
+  /** @type {ClockEntry[]} */
+  const entries = [];
+  for (const e of clockItems(fm)) if (e && typeof e === "object" && e.status === "pending" && e.date === next) entries.push(e);
   let undetermined = false;
-  for (const e of entries.length ? entries : [{ date: next }]) {
+  for (const e of entries.length ? entries : [/** @type {ClockEntry} */ ({ date: next })]) {
     const close = typeof e.basis === "string" && COB_RE.test(e.basis) ? closeOf(fm, next, place) : null;
     const due = close ? { value: `${next}T${close}`, precision: "minute", zone } : { value: next, precision: "day", zone };
+    /** @type {unknown} civil-time's answer, read only for its two verdicts */
     let r;
     try { r = overdueOn({ due, at, side: "body" }); } catch { r = null; }
     if (r === "overdue") return true;
@@ -308,22 +610,26 @@ const DUE_AT_RE = /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 /** R98 (T46; N922; `action-clocks` R3, its `dueAtOf`): the instant, in milliseconds, a clock entry's time of day
  *  (`due_at`, `YYYY-MM-DDTHH:MM[:SS]` on the entry's own date) falls at in the entry's `due_zone` where it states one,
  *  else in `zone` (R12's); null for an entry with a date only, or one whose time of day cannot be read, or whose wall
- *  time that zone skips or repeats that day (read by its date alone, never moved early). Pure; never throws. */
+ *  time that zone skips or repeats that day (read by its date alone, never moved early). Pure; never throws.
+ *  @param {ClockItem | undefined} e a clock entry @param {string | null | undefined} zone R12's zone
+ *  @returns {number | null} */
 export function dueInstant(e, zone) {
   try {
     const m = e && typeof e === "object" && typeof e.due_at === "string" ? DUE_AT_RE.exec(e.due_at) : null;
-    if (!m || m[1] !== e.date) return null;
+    /* `m` is read off `e`, so where `m` is held `e` is an entry. */
+    if (!m || !e || typeof e !== "object" || m[1] !== e.date) return null;
     const z = typeof e.due_zone === "string" && e.due_zone.trim() ? e.due_zone.trim() : zone;
     if (typeof z !== "string" || !z) return null;
     const precision = m[3] ? "second" : "minute";
     const b = bounds({ value: m[0], precision, zone: z });
-    const lo = b && typeof b.earliest === "string" ? Date.parse(b.earliest) : NaN;
-    const hi = b && typeof b.latest === "string" ? Date.parse(b.latest) : NaN;
+    const lo = b && "earliest" in b && typeof b.earliest === "string" ? Date.parse(b.earliest) : NaN;
+    const hi = b && "latest" in b && typeof b.latest === "string" ? Date.parse(b.latest) : NaN;
     return Number.isFinite(lo) && hi - lo === (precision === "minute" ? 60000 : 1000) ? lo : null;
   } catch { return null; }
 }
 /* R98: whether a held entry's time of day has passed at `nowMs`: the instant is reached (`monitoring` R34 marks an entry
    due at it). */
+/** @param {ClockItem | undefined} e @param {string | null | undefined} zone @param {number} nowMs @returns {boolean} */
 function timedEntryPassed(e, zone, nowMs) {
   const at = dueInstant(e, zone);
   return at !== null && Number.isFinite(nowMs) && nowMs >= at;
@@ -331,13 +637,18 @@ function timedEntryPassed(e, zone, nowMs) {
 
 /** R12: the six facts retrieval projects for an action, pure; all null for another type or an unparsable document.
  *  `place` is the view R10 reads (or a zone) the caller passes; `clock_overdue` is read in R100's zone, and without one
- *  it is null. */
+ *  it is null.
+ *  @param {unknown} documentText the bundle's `bundle.md` @param {unknown} nowMs as `instantOf` reads it
+ *  @param {ActionPlace} [place] @returns {ActionFacts} */
 export function actionFacts(documentText, nowMs, place = null) {
+  /** @type {ActionFacts} */
   const none = { kind: null, risk_tier: null, counterparty_state: null, resolution: null, clock_next: null, clock_overdue: null };
+  /** @type {FrontMap | null} */
   let fm = null;
   try { fm = typeof documentText === "string" ? parseFrontmatter(documentText).data : null; } catch { fm = null; }
   if (!fm || typeof fm !== "object" || normalizeType(fm.object_type) !== "action") return none;
   const tier = riskTierState(fm.risk_tier);
+  /** @type {FrontMap} */
   const cp = fm.counterparty && typeof fm.counterparty === "object" && !Array.isArray(fm.counterparty) ? fm.counterparty : {};
   return { kind: typeof fm.action_kind === "string" ? fm.action_kind : null,
            risk_tier: tier === 1 || tier === 2 || tier === 3 ? tier : null,
@@ -346,74 +657,122 @@ export function actionFacts(documentText, nowMs, place = null) {
            clock_next: actionClockNext(fm), clock_overdue: actionOverdue(fm, nowMs, place) };
 }
 
+/** @param {unknown} v a page size as asked @param {number} dflt @param {number} max @returns {number} */
 const clampLimit = (v, dflt, max) => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n > 0 ? Math.min(n, max) : dflt; };
 
 export class Actions {
+  /** @type {ActionsProviders} */
   #deps;
   /* R95 (T45): the response listeners, one per module (K31's pattern). */
+  /** @type {HeldResponseListener[]} */
   #responseListeners = [];
 
-  constructor({ storage, record, membership, promotion, host = null, records = null, retrieval = null, content = null,
+  /* `actionsOf` always hands the parts with their host. The two defaults below are the class's from before its kinds were
+     stated: with no parts, or no host, nothing here works (`storage.sql` throws, and no provider is made on a null host),
+     and they stay so that such a call fails as it always has (a run-time change would drop them). */
+  /** @param {ActionsParts} [parts] */
+  constructor({ storage, record, membership, promotion, host = /** @type {ActionsHost} none handed */ (/** @type {unknown} */ (null)),
+                records = null, retrieval = null, content = null,
                 conformance = null, entities = null, lines = null, events = null, standards = null, duties = null,
                 progressions = null, consequences = null, projectRoster = null, localFacts = null, now = null,
-                env = null } = {}) {
+                env = null } = /** @type {ActionsParts} none handed */ (/** @type {unknown} */ ({}))) {
+    /** @type {SqlHandle} the handle this module's own tables are read and written through */
     this.sql = storage.sql;
+    /** @type {RecordCore} */
     this.record = record;
+    /** @type {Membership} */
     this.membership = membership;
+    /** @type {ActionsPromotion} */
     this.promotion = promotion;
     this.#deps = { host, records, retrieval, content, conformance: conformance ?? undefined, entities, lines, events, standards, duties,
                    progressions, consequences, projectRoster, localFacts };
+    /** @type {ActionsEnv} the instance bindings (none: an empty set) */
     this.env = env && typeof env === "object" ? env : {};
+    /** @type {ActionsClock | null} the instance clock handed in, or none */
     this.now = typeof now === "function" ? now : null;
   }
 
+  /** R12, R25: retrieval's registrations, handed in or made on the host at first use. @returns {ActionsRetrieval} */
   get retrieval() { return this.#deps.retrieval ||= retrievalOf(this.#deps.host); }
   /* T47 (N961; split map §3): what this module records apart from the action's document, `action-records` (its R15):
      the proposals, receipts, scopes and promises the read answers (R25, R66, R30), and the four single-site judgments
      (R18, R23, R64, R70). Created at this module's creation (`actionsOf`); a test may pass its own. */
+  /** @returns {ActionRecords} */
   get records() {
     return this.#deps.records ||= actionRecordsOf(this.#deps.host, { storage: { sql: this.sql }, record: this.record,
       membership: this.membership, progressions: this.#deps.progressions || null,
       standards: this.#deps.standards || null, now: this.now, env: this.env });
   }
+  /** R11, R108: content, handed in or made on the host at first use. @returns {Content} */
   get content() { return this.#deps.content ||= contentOf(this.#deps.host); }
   /* R9: the subject registry's `readEntity` (entities R5), for an addressee's `entity_id`. */
+  /** @returns {Entities} */
   get entities() { return this.#deps.entities ||= entitiesOf(this.#deps.host); }
 
   /* R9, R62, R65 (T33-73): the dated lines (`holderAt`, `structureAt`, `linesOf`), the events (`proceedingStatusAt`,
      `registerEventSource`), the held standards (`standardRead`, `inForceAt`) and the duties (`registerTriggerSource`),
      each reached on the same host unless a test passes its own; a host on which one cannot be created answers null, and
-     what it would have answered is answered undetermined, never guessed. */
-  #reach(name, make) {
-    if (this.#deps[name] === undefined || this.#deps[name] === null) {
-      try { this.#deps[name] = make(this.#deps.host); } catch { this.#deps[name] = false; }
+     what it would have answered is answered undetermined, never guessed. `held` reads the module's slot in `#deps`,
+     `keep` sets it. */
+  /**
+   * @template T
+   * @param {() => T | false | null | undefined} held @param {(v: T | false) => void} keep
+   * @param {(host: ActionsHost) => T} make @returns {T | null}
+   */
+  #reach(held, keep, make) {
+    if (held() === undefined || held() === null) {
+      try { keep(make(this.#deps.host)); } catch { keep(false); }
     }
-    return this.#deps[name] || null;
+    return held() || null;
   }
-  get lines() { return this.#reach("lines", (h) => linesOf(h)); }
-  get events() { return this.#reach("events", (h) => eventsOf(h)); }
-  get standards() { return this.#reach("standards", (h) => standardsOf(h)); }
-  get duties() { return this.#reach("duties", (h) => dutiesOf(h)); }
+  /** @returns {Lines | null} */
+  get lines() { return this.#reach(() => this.#deps.lines, (v) => { this.#deps.lines = v; }, (h) => linesOf(h)); }
+  /** @returns {Events | null} */
+  get events() { return this.#reach(() => this.#deps.events, (v) => { this.#deps.events = v; }, (h) => eventsOf(h)); }
+  /** @returns {ActionsStandards | null} */
+  get standards() {
+    return this.#reach(() => this.#deps.standards, (v) => { this.#deps.standards = v; },
+      /** @returns {ActionsStandards} */ (h) => standardsOf(h, undefined));
+  }
+  /** @returns {Duties | null} */
+  get duties() { return this.#reach(() => this.#deps.duties, (v) => { this.#deps.duties = v; }, (h) => dutiesOf(h)); }
   /* R70: the progression definitions (`readProgression`, its R5), reached on the same host unless a test passes its own. */
-  get progressions() { return this.#reach("progressions", (h) => progressionsOf(h)); }
+  /** @returns {ActionsProgressions | null} */
+  get progressions() {
+    return this.#reach(() => this.#deps.progressions, (v) => { this.#deps.progressions = v; },
+      /** @returns {ActionsProgressions} */ (h) => progressionsOf(h));
+  }
   /* T45: the success records and the own-act registration (consequences R19, R20), the projects' scopes (project-roster
      R23) and the group's governing view (local-facts R12), each reached on the same host unless a test passes its own. */
+  /** @returns {Consequences | null} */
   get consequences() {
-    return this.#reach("consequences", (h) => consequencesModule(h, { record: this.record, membership: this.membership,
-                                                                      promotion: this.promotion }));
+    return this.#reach(() => this.#deps.consequences, (v) => { this.#deps.consequences = v; },
+      (h) => consequencesModule(h, { record: this.record, membership: this.membership, promotion: this.promotion }));
   }
-  get projectRoster() { return this.#reach("projectRoster", (h) => projectRosterOf(h, { record: this.record, membership: this.membership })); }
-  get localFacts() { return this.#reach("localFacts", (h) => localFactsOf(h, { record: this.record, membership: this.membership })); }
+  /** @returns {ActionsProjectRoster | null} */
+  get projectRoster() {
+    return this.#reach(() => this.#deps.projectRoster, (v) => { this.#deps.projectRoster = v; },
+      /** @returns {ActionsProjectRoster} */ (h) => projectRosterOf(h, { record: this.record, membership: this.membership }));
+  }
+  /** @returns {LocalFacts | null} */
+  get localFacts() {
+    return this.#reach(() => this.#deps.localFacts, (v) => { this.#deps.localFacts = v; },
+      (h) => localFactsOf(h, { record: this.record, membership: this.membership }));
+  }
 
   /* R9: the kind the registry holds `entityId` as, or null when it holds none or cannot be read. */
+  /** @param {unknown} entityId @returns {string | null} */
   #entityKind(entityId) {
+    /** @type {ReadEntityAnswer | null} */
     let r = null;
     try { r = this.entities.readEntity({ entityId }); } catch { r = null; }
     return r && r.ok && r.found && r.entity && typeof r.entity.kind === "string" ? r.entity.kind : null;
   }
+  /** @param {unknown} entityId @returns {boolean} */
   #namesPerson(entityId) { return this.#entityKind(entityId) === "person"; }
   /* R8, R30: conformance's `determinationRead` (its R9; K252). Reached on the same host unless a test passes its own; a
      host on which it cannot be created answers null, and R8 then refuses, never passes. */
+  /** @returns {Conformance | null} */
   get conformance() {
     if (this.#deps.conformance === undefined || this.#deps.conformance === null) {
       try { this.#deps.conformance = conformanceOf(this.#deps.host); } catch { this.#deps.conformance = false; }
@@ -421,6 +780,7 @@ export class Actions {
     return this.#deps.conformance || null;
   }
 
+  /** Creates this module's tables and adds the columns later rounds added (R11, R74); idempotent. @returns {void} */
   migrate() {
     migrateActions(this.sql);
     /* R11: the leg's pinned capture, on a table created before it had the column. */
@@ -431,11 +791,14 @@ export class Actions {
     if (!ocols.includes("ground")) this.sql.exec(`ALTER TABLE action_overrides ADD COLUMN ground TEXT`);
   }
 
+  /** @param {string} q @param {...unknown} a the bound values @returns {Row[]} */
   #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
+  /** @param {string} q @param {...unknown} a the bound values @returns {Row | null} */
   #one(q, ...a) { for (const r of this.sql.exec(q, ...a)) return r; return null; }
 
   /* The instance clock: an explicit `now` (the caller's as-of), then the injected clock, then `env.BIO_NOW_MS`, then
      the wall. An ABSENT param is null or "" and falls through, never read as the epoch. */
+  /** @param {unknown} explicit the caller's as-of, in milliseconds or what `Number` reads as them @returns {number} */
   #nowMs(explicit) {
     if (explicit !== undefined && explicit !== null && explicit !== "") {
       const e = Number(explicit);
@@ -448,7 +811,9 @@ export class Actions {
   }
 
   /* R10: the active profiles' combined view (record-core R26), or null with none active or none combinable. */
+  /** @returns {View | null | undefined} */
   #view() {
+    /** @type {unknown} record-core's setting, read only as a list of profile ids */
     let ids = null;
     try { ids = this.record.getSetting("jurisdiction_profiles"); } catch { ids = null; }
     if (typeof ids === "string") { try { ids = JSON.parse(ids); } catch { ids = null; } }
@@ -458,16 +823,20 @@ export class Actions {
   }
   /** R68 (K1444 (iii); N611, K1681; T47, N960): the active profiles' combined view as they stand at the call (K1649),
    *  the read for a module with no office (its `time_zone` the group's zone, `zoneOf(place())`), or null when none can
-   *  be read. An action's clock is never read in it: it is read in R100's `actionZone`. Writes nothing; never throws. */
+   *  be read. An action's clock is never read in it: it is read in R100's `actionZone`. Writes nothing; never throws.
+   *  @returns {ActionsView | null | undefined} */
   place() {
     try { return this.#teamZoned(this.#view()); } catch { return null; }
   }
   /* R68, K5292 (jurisdictions R98): `view` with its `time_zone` the team's governing zone: `governingZone` over the active
      profiles and record-core's `team_time_zone` (local-facts R22), so the team's stated zone governs when no profile gives
      one (a view of nothing but that zone then) and a profile's zone stands when no team zone is set. Never throws. */
+  /** @param {ActionsView | null | undefined} view @returns {ActionsView | null | undefined} */
   #teamZoned(view) {
+    /** @type {string | null} */
     let z = null;
     try {
+      /** @type {unknown} record-core's setting, handed to `governingZone` as it reads */
       let ids = this.record.getSetting("jurisdiction_profiles");
       if (typeof ids === "string") { try { ids = JSON.parse(ids); } catch { ids = null; } }
       z = governingZone(ids, this.record.getSetting("team_time_zone"));
@@ -478,29 +847,37 @@ export class Actions {
   /** R10 (T45; N858; reconciliation R7): the view this module reads for kinds, counterparties, venues, records laws and
    *  response statuses: `local-facts.governingView` (its R12), so a group's confirmed rule governs here as in
    *  `action-clocks`; with no group rule it is `combine`'s own answer. A host on which local-facts cannot be reached, or
-   *  a view it cannot answer, reads the combined view. Null with none. */
+   *  a view it cannot answer, reads the combined view. Null with none.
+   *  @returns {View | null | undefined} */
   #governing() {
     const lf = this.localFacts;
+    /** @type {ViewAnswer | null} */
     let v = null;
     try { v = lf && typeof lf.governingView === "function" ? lf.governingView() : null; } catch { v = null; }
     if (v && v.ok === true && v.view && typeof v.view === "object") return v.view;
     return this.#view();
   }
-  /** R10, R100: the view this module reads (`#governing`), for R100's `actionZone`; null with none. Never throws. */
+  /** R10, R100: the view this module reads (`#governing`), for R100's `actionZone`; null with none. Never throws.
+   *  @returns {ActionsView | null | undefined} */
   governingView() {
     try { return this.#teamZoned(this.#governing()); } catch { return null; }
   }
   /* R81 (T45): the response statuses the governing view holds for `kind` (jurisdictions R58, R77: an entry with no
      `applies_to` applies to every kind), as tokens; null when the view holds none. */
+  /** @param {unknown} kind @returns {string[] | null} */
   #responseStatuses(kind) {
     const v = this.#governing();
     const list = v && v.vocabulary && Array.isArray(v.vocabulary.response_statuses) ? v.vocabulary.response_statuses : [];
-    const held = list.filter((s) => s && typeof s.status === "string"
-      && (s.applies_to === undefined || s.applies_to === null || s.applies_to === kind)).map((s) => s.status);
+    /** @type {string[]} */
+    const held = [];
+    for (const s of list)
+      if (s && typeof s.status === "string"
+          && (s.applies_to === undefined || s.applies_to === null || s.applies_to === kind)) held.push(s.status);
     return held.length ? held : null;
   }
   /* R85 (T45; my reading, J1 7): the stages the governing view's records law for `law` lists (jurisdictions R76): the
      entry whose citation is `law`, else whose name is; null when none is matched or it lists none. */
+  /** @param {unknown} law @returns {LawStage[] | null} */
   #lawStages(law) {
     if (typeof law !== "string" || !law.trim()) return null;
     const v = this.#governing();
@@ -510,6 +887,7 @@ export class Actions {
     return e && Array.isArray(e.stages) ? e.stages : null;
   }
   /* R9, R93 (T45): the governing view's entry for an action kind, or null. */
+  /** @param {unknown} kind @returns {ActionKind | null} */
   #kindEntry(kind) {
     const v = this.#governing();
     const list = v && Array.isArray(v.action_kinds) ? v.action_kinds : [];
@@ -518,33 +896,44 @@ export class Actions {
   /** R10, R42 (N231; action-grammar R1's `actionKinds`): the kinds this instance accepts now: the product's own and the active profiles' combined
    *  view. Writes nothing and never throws: a view that cannot be read answers the product's kinds alone. */
   kinds() {
+    /** @type {View | null | undefined} */
     let view = null;
     try { view = this.#governing(); } catch { view = null; }
     try { return actionKinds(view); } catch { return actionKinds(null); }
   }
 
   /* The held version's `bundle_sha`, the compare-and-swap base (record-core R41). */
+  /** @param {string} id @returns {string | null} */
   #baseOf(id) { const h = this.record.head(id); return h ? h.bundleSha : null; }
   /* Every live file but bundle.md, carried byte for byte into a revision (record-core R13, R43). */
+  /** @param {string} id @returns {CarriedFile[]} */
   #carried(id) {
+    /** @type {CarriedFile[]} */
     const out = [];
     for (const path of this.record.livePaths(id) || []) {
       if (path === "bundle.md") continue;
       const f = this.record.readFile(id, path);
       if (!f) continue;
-      out.push(typeof f.text === "string" ? { path, text: f.text, bytes: new TextEncoder().encode(f.text).length, sha256: f.sha256 }
-                                          : { path, blobSha: f.blobSha, sha256: f.sha256, bytes: f.bytes });
+      /* An inline file holds its `text` (record-core R13); a blob holds none. */
+      out.push("text" in f && typeof f.text === "string"
+        ? { path, text: f.text, bytes: new TextEncoder().encode(f.text).length, sha256: f.sha256 }
+        : { path, blobSha: "blobSha" in f ? f.blobSha : undefined, sha256: f.sha256, bytes: "bytes" in f ? f.bytes : undefined });
     }
     return out;
   }
   /* R16 (N261): the courtesy lock is given back through record-core's own release (its R61), which never throws. */
+  /** @param {string} id @param {string} who */
   #releaseLease(id, who) { this.record.releaseLease(id, who); }
+  /** The front matter of `id`'s held `bundle.md`, or null when none is held or it decodes to none.
+   *  @param {string} id @returns {FrontMap | null} */
   #heldFm(id) {
     const f = this.record.readFile(id, "bundle.md");
     if (!f || typeof f.text !== "string") return null;
     const fm = parseFrontmatter(f.text).data;
     return fm && typeof fm === "object" ? fm : null;
   }
+  /** The `bundles` row of `id` (its id, type and state; record-core's read contract, R37) when the viewer may see it, else
+   *  null. @param {string} id @param {unknown} viewer @returns {Row | null} */
   #visibleAction(id, viewer) {
     const gate = viewerPredicate(viewer);
     return this.#one(`SELECT b.bundle_id, b.object_type, b.current_state FROM bundles b WHERE b.bundle_id=? AND (${gate.sql})`,
@@ -3252,76 +3641,101 @@ export class Actions {
 }
 
 /* The acts answer their catalogue-backed refusals with code, check and translation (the Provides' "Terms"). */
-for (const m of ["actionMove", "actionCorrespond", "actionLaws", "actionRiskTier", "actionQuotes", "actionCreate", "check"]) {
-  const fn = Actions.prototype[m];
-  Actions.prototype[m] = function (...a) { return withRow(fn.apply(this, a)); };
-}
+/** An act wrapped so that its answer carries its catalogue row (`withRow`), called as the act itself is.
+ *  @template {unknown[]} A @template R
+ *  @param {(this: Actions, ...a: A) => R} fn @returns {(this: Actions, ...a: A) => R} */
+const rowed = (fn) => function (...a) { return withRow(fn.apply(this, a)); };
+Actions.prototype.actionMove = rowed(Actions.prototype.actionMove);
+Actions.prototype.actionCorrespond = rowed(Actions.prototype.actionCorrespond);
+Actions.prototype.actionLaws = rowed(Actions.prototype.actionLaws);
+Actions.prototype.actionRiskTier = rowed(Actions.prototype.actionRiskTier);
+Actions.prototype.actionQuotes = rowed(Actions.prototype.actionQuotes);
+Actions.prototype.actionCreate = rowed(Actions.prototype.actionCreate);
+Actions.prototype.check = rowed(Actions.prototype.check);
 
+/** @type {WeakMap<ActionsHost, Actions>} */
 const instances = new WeakMap();
 
 /** K61: the one instance per host; at creation it declares its tables, registers its step, audit, facts and
  *  decoration (R3, R12, R25, R36, R51; retrieval R53, R56), its litigation-hold reader (R55; doorbell R3), its reader of
  *  holds over a project (R69; ratification R45) and its none-exists reader (R71; intent R33). */
+/**
+ * @param {ActionsHost} host the Durable Object's state
+ * @param {ActionsDeps} [deps] read on the first call for that host only
+ * @returns {Actions} the same instance for every caller on one host
+ * @throws {Error} when record-core refuses a declaration or registration this module makes at creation (thrown by it)
+ */
 export function actionsOf(host, deps) {
   let a = instances.get(host);
   if (!a) {
+    /** @type {ActionsDeps} */
     const d = deps || {};
     const storage = d.storage || host.storage;
     const record = d.record || recordOf(host);
     const membership = d.membership || membershipOf(host, { record });
+    /** @type {ActionsPromotion} */
     const promotion = d.promotion || promotionOf(host, { record, membership });
-    a = new Actions({ ...d, host, storage, record, membership, promotion });
-    instances.set(host, a);
-    a.migrate();
-    void a.conformance;   /* R8: conformance joins the host before this module's step runs (K252) */
+    const made = new Actions({ ...d, host, storage, record, membership, promotion });
+    a = made;
+    instances.set(host, made);
+    made.migrate();
+    void made.conformance;   /* R8: conformance joins the host before this module's step runs (K252) */
     record.declarePurge("actions", [...ACTIONS_TABLES]);
     /* T47 (N961; split map §7 risk 1): `action-records` is created here, so its six tables exist and are declared at
        every boot, in the same change that drops them from ACTIONS_TABLES (its R15). */
-    void a.records;
-    promotion.registerStep("actions", { check: (c) => a.check(c), project: (c) => a.project(c) });
-    record.registerAuditCheck("actions", (image) => a.audit(image));
-    const retrieval = d.retrieval === null ? null : a.retrieval;
+    void made.records;
+    promotion.registerStep("actions", { check: (c) => made.check(c), project: (c) => made.project(c) });
+    record.registerAuditCheck("actions", (image) => made.audit(image));
+    const retrieval = d.retrieval === null ? null : made.retrieval;
     if (retrieval) {
-      retrieval.registerActionFacts("actions", (md, nowMs) => actionFacts(md, nowMs, a.governingView()));
-      retrieval.registerProjectionDecoration("actions", (row, { nowMs, viewer } = {}) =>
-        (normalizeType(row && row.object_type) === "action" ? { action: a.derived(row, nowMs, viewer ?? null) } : {}));
+      retrieval.registerActionFacts("actions", /** @param {unknown} md @param {unknown} nowMs */
+        (md, nowMs) => actionFacts(md, nowMs, made.governingView()));
+      retrieval.registerProjectionDecoration("actions",
+        /** @param {Row | null | undefined} row @param {{ nowMs?: unknown, viewer?: unknown }} [ctx] */
+        (row, { nowMs, viewer } = {}) =>
+        (normalizeType(row && row.object_type) === "action" ? { action: made.derived(row, nowMs, viewer ?? null) } : {}));
     }
     /* R66, R67 (T33-73): the "what we did" source with events and the trigger source with duties, once per host; a
        registration either refuses (this module's already held) leaves the earlier one standing. A host on which either
        cannot be created registers nothing there. */
-    const events = d.events === null ? null : a.events;
+    const events = d.events === null ? null : made.events;
     if (events && typeof events.registerEventSource === "function")
-      events.registerEventSource("actions", (args) => a.eventSource(args || {}));
-    const duties = d.duties === null ? null : a.duties;
+      events.registerEventSource("actions", (args) => made.eventSource(args || {}));
+    const duties = d.duties === null ? null : made.duties;
     if (duties && typeof duties.registerTriggerSource === "function")
-      duties.registerTriggerSource("actions", (args) => a.triggerSource(args || {}));
+      duties.registerTriggerSource("actions", (args) => made.triggerSource(args || {}));
     /* R97 (T45; consequences R19, standards R53): once per host, the reader of the group's own acts and the check of its
        own sendings, each reached as ratification is (the composition root's environment, or given), so this module never
        makes either before its composer does. A registration either refuses (this module's already held) leaves the
        earlier one standing; a host on which either cannot be created registers nothing there. */
-    const consequences = d.consequences === null || !(d.consequences || d.env) ? null : a.consequences;
+    const consequences = d.consequences === null || !(d.consequences || d.env) ? null : made.consequences;
     if (consequences && typeof consequences.registerOwnActReader === "function")
-      consequences.registerOwnActReader((args) => a.ownActIds(args || {}));
-    const standards = d.standards === null || !(d.standards || d.env) ? null : a.standards;
+      consequences.registerOwnActReader(/** @param {unknown} args */ (args) => made.ownActIds(args || {}));
+    const standards = d.standards === null || !(d.standards || d.env) ? null : made.standards;
     if (standards && typeof standards.registerOwnSendingCheck === "function")
-      standards.registerOwnSendingCheck("actions", (args) => a.ownSending(args || {}));
+      standards.registerOwnSendingCheck("actions", /** @param {unknown} args */ (args) => made.ownSending(args || {}));
     /* R71 (intent R33; K2505): once per host, the reader of records requests answered that no such record exists,
        reached as ratification is (the composition root's environment, or given); a reader already held
        (`NONE_EXISTS_READER_DECLARED`) stands. */
+    /** @type {ActionsIntent | null} */
     let intent = null;
     if (d.intent !== null && (d.intent || d.env)) {
       try { intent = d.intent || intentOf(host); } catch { intent = null; }
     }
     if (intent && typeof intent.registerNoneExistsReader === "function")
-      intent.registerNoneExistsReader((args) => a.noneExistsFor(args || {}));
+      intent.registerNoneExistsReader((args) => made.noneExistsFor(args || {}));
   }
   return a;
 }
 
-/** Which purge declaration names one of this module's tables (record-core R21). */
+/** Which purge declaration names one of this module's tables (record-core R21).
+ *  @param {string | { readonly name?: unknown } | null | undefined} t a table's name, or its declaration
+ *  @returns {boolean} */
 export function actionsOwns(t) {
   const name = typeof t === "string" ? t : t && t.name;
-  return ACTIONS_TABLES.includes(name);
+  /** @type {readonly unknown[]} */
+  const tables = ACTIONS_TABLES;
+  return tables.includes(name);
 }
 
 /* R101: this act's own sentences for the five conditions `action-records` R16 answers, kept as `actionCorrespond` worded them. */
@@ -3341,9 +3755,13 @@ const CORRESPOND_DETAIL = Object.freeze({
 
 /** The module's ops (K3), as entries of the plane's one route map (plane R5: `routes` spreads them in, and
  *  control-plane's `dispatch` answers every store request over it). `viewer`, `author` and `proposer` are the control
- *  plane's stamps, read from the query, so a caller's own copy never wins. */
+ *  plane's stamps, read from the query, so a caller's own copy never wins.
+ *  @param {Actions} a the host's instance @param {URL} url the request's address, its query read
+ *  @param {unknown} body the request's decoded body (an object; any other value reads as none) */
 export function actionsOps(a, url, body) {
+  /** @param {string} k @returns {string | null} */
   const q = (k) => url.searchParams.get(k);
+  /** @type {ActionsOpsBody} */
   const b = body && typeof body === "object" ? body : {};
   return {
     /* R103 (T48; N1040, K3147): this module's own arms only; the plane spreads `actionRecordsOps` (its R45) beside them. */
