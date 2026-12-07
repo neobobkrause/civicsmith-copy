@@ -10,10 +10,14 @@
 import { word, localize } from "../setup-words/index.mjs";
 import { BASIS_VERSION_GRAMMAR_CHECKS, VERSION_KIND_CHECKS, SUFFICIENCY_UNCLAIMED } from "../basis-version-grammar/index.mjs";
 
+/** One refusal row (DEC-49): its C-number, the region of code that raises it, and the member's translation.
+ *  @typedef {{readonly check: string, readonly where: string, readonly translation: string}} CheckRow */
+
 export { VERSION_KIND_CHECKS, SUFFICIENCY_UNCLAIMED };
 
 /* The rows only the store or a read raises: the freeze and the resolve arm of the promotion check (R6), the read's two
    refusals (R8) and the compare's three (R55). Each row's `where` is a region of this module's own code. */
+/** @type {{readonly VERSION_FROZEN: CheckRow, readonly VERSION_LEG_UNRESOLVED: CheckRow, readonly VERSION_COMPARE_NO_INQUIRY: CheckRow, readonly VERSION_COMPARE_NO_VERSION: CheckRow, readonly VERSION_COMPARE_NO_SUCH_VERSION: CheckRow, readonly BASIS_VERSIONS_NO_INQUIRY: CheckRow, readonly BASIS_VERSIONS_NOT_AN_INQUIRY: CheckRow}} */
 const BASIS_VERSION_STORE_CHECKS = {
   /* §6 rule 3, AND IT IS THE ONE REFUSAL THIS FILE CANNOT REACH ON ITS OWN. A
      pure check over one document cannot see what the record already holds under
@@ -87,6 +91,7 @@ const BASIS_VERSION_STORE_CHECKS = {
 
 /* Every refusal of an inquiry's basis versions, one object as before the split: the grammar's rows
    (`basis-version-grammar`) and the store's. */
+/** @type {typeof BASIS_VERSION_GRAMMAR_CHECKS & typeof BASIS_VERSION_STORE_CHECKS} */
 export const BASIS_VERSION_CHECKS = { ...BASIS_VERSION_GRAMMAR_CHECKS, ...BASIS_VERSION_STORE_CHECKS };
 
 /* PL-2 / IS-2 — THE SIX MEMBER OPS' REFUSALS, each with its C-number, its
@@ -99,6 +104,7 @@ export const BASIS_VERSION_CHECKS = { ...BASIS_VERSION_GRAMMAR_CHECKS, ...BASIS_
  * member-facing word — DEC-32's elicitation clause 1 and D-226, the same bound
  * BASIS_VERSION_CHECKS respects one item down, and the suite asserts it of every
  * translation rather than trusting this paragraph. */
+/** @type {{readonly VERSION_ACT_NO_INQUIRY: CheckRow, readonly VERSION_ACT_NOT_AN_INQUIRY: CheckRow, readonly VERSION_ACT_NO_VERSION: CheckRow, readonly VERSION_ACT_NO_SUCH_VERSION: CheckRow, readonly MACHINE_CANNOT_MOVE_VERSION: CheckRow, readonly VERSION_ILLEGAL_TRANSITION: CheckRow, readonly VERSION_NO_REASON: CheckRow, readonly VERSION_REASON_MALFORMED: CheckRow, readonly VERSION_BASIS_CYCLE: CheckRow, readonly VERSION_NOT_ACCEPTED: CheckRow, readonly VERSION_CURRENT_NO_PROJECT: CheckRow, readonly VERSION_CURRENT_UNRELATED: CheckRow, readonly VERSION_ACT_UNWRITABLE: CheckRow, readonly VERSION_AFFIRMATION_INCOMPLETE: CheckRow, readonly PUBLISHED_CANNOT_MOVE_VERSION: CheckRow}} */
 export const VERSION_ACT_CHECKS = {
   VERSION_ACT_NO_INQUIRY: {
     check: 'C-25.20',
@@ -258,6 +264,7 @@ export const VERSION_ACT_CHECKS = {
  * placeholder — *"the contract names the counterparty as 'to be named', which is
  * the defect"* is a perfectly good description of a finding, and refusing it
  * would be the over-strictness arm this item's suite runs. */
+/** @type {string[]} */
 export const BOILERPLATE_FORMS = [
   word('action-grammar.named'), 'tbd', 'to be determined', 'n/a', 'na', 'none', 'null', 'undefined',
   'placeholder', 'todo', 'to do', 'tba', 'xxx', 'text', 'description', 'description here',
@@ -267,6 +274,7 @@ export const BOILERPLATE_FORMS = [
    control left its suite green at 98 of 98 because a rule had two
    implementations and either one absorbed the control. The endpoint imports
    this; nothing re-types the roster. */
+/** @param {unknown} s the text a member wrote; anything but a string is boilerplate @returns {boolean} */
 export function isBoilerplate(s) {
   if (typeof s !== 'string') return true;
   const v = s.trim().toLowerCase().replace(/[.!?]+$/, '').trim();
@@ -280,6 +288,7 @@ export function isBoilerplate(s) {
 
 /* C-32.2 and C-33.1, .2, .33–.37: the conclusion's refusals (R16, R17, R20, R21), this module's rows of the
    catalogue's machine-fence (C-32) and act-shape (C-33) families, whose headers explain why each `where` is a region. */
+/** @type {{readonly MACHINE_CANNOT_CONCLUDE: CheckRow, readonly NO_CONCLUSION: CheckRow, readonly NO_FALSIFIER: CheckRow, readonly FALSIFIER_AND_NONE_STATED: CheckRow, readonly NO_CLAIM: CheckRow, readonly CONCLUSION_IS_THE_CLAIM: CheckRow, readonly BAD_BIAS_APPLIED: CheckRow, readonly NOTHING_TO_WITHDRAW: CheckRow, readonly UNSPLICEABLE_CONCLUSIONS: CheckRow}} */
 export const CONCLUDE_ACT_CHECKS = {
   MACHINE_CANNOT_CONCLUDE: {
     check: 'C-32.2',
@@ -381,6 +390,7 @@ export const CONCLUDE_ACT_CHECKS = {
  * the rows the source reading needs), so a twelfth row would be a refusal no
  * suite can reach — a catalogue entry that could never be named by an assertion.
  * The defensive branch answers `op=cite`'s own `UNSPLICEABLE_BASIS` instead. */
+/** @type {{readonly NARROW_NO_INQUIRY: CheckRow, readonly NARROW_NO_SUCH_VERSION: CheckRow, readonly NARROW_NO_SUCH_LEG: CheckRow, readonly NARROW_NO_PART: CheckRow, readonly NARROW_NOT_A_MEMBER: CheckRow, readonly NARROW_NO_EXTENT: CheckRow, readonly NARROW_BAD_EXTENT: CheckRow, readonly NARROW_OTHER_CAPTURE: CheckRow, readonly NARROW_NOT_NARROWER: CheckRow, readonly NARROW_NAME: CheckRow, readonly NARROW_NO_DESCRIPTION: CheckRow}} */
 export const NARROW_CHECKS = {
   NARROW_NO_INQUIRY: {
     check: 'C-50.1',
