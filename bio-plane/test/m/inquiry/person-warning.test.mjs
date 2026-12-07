@@ -106,7 +106,7 @@ test("R59 at the promotion: a creation or a revision of the question naming a pe
   assert.equal(same.ok, true); assert.equal(same.warning, undefined);
   /* re-worded, still naming her, seen before the act: she went on */
   const seen = w.promote(Q, question(w, Q, "When did Jane Roe sign the paving contract?"), undefined, { personWarningSeen: true });
-  assert.equal(seen.warning.choice, "went_on");
+  assert.equal(present(seen.warning).choice, "went_on");
   assert.deepEqual(rows(w, Q), [[V("alice"), ["Jane Roe"], "warned_at_act"], [V("alice"), ["Jane Roe"], "went_on"]]);
   /* negative controls: a person in a public role, and a question naming nobody, carry none */
   /** @type {Array<[string, string]>} */
@@ -117,7 +117,7 @@ test("R59 at the promotion: a creation or a revision of the question naming a pe
   }
   /* the subject entity is a named entity: a revision naming her as subject warns */
   const subj = w.promote(R, question(w, R, "Did Kim Clerk sign the paving contract?", { subject: roe }));
-  assert.deepEqual(subj.warning.persons.map((/** @type {{label: string}} */ p) => p.label), ["Jane Roe"]);
+  assert.deepEqual(present(subj.warning).persons.map((p) => p.label), ["Jane Roe"]);
   assert.deepEqual(subj.findings ?? [], [], "a warning, never a finding");
   /* purged with its question */
   w.record.purge({ bundleId: Q });
@@ -130,11 +130,11 @@ test("R59 a machine's proposal records the warning pending, and carries it to th
   const Q = "INQ-2026-5911-m";
   const proposed = w.promote(Q, question(w, Q, "Did Jane Roe sign the paving contract?"), null, { author: MACHINE });
   assert.equal(proposed.ok, true);
-  assert.deepEqual([proposed.warning.choice, proposed.warning.viewer], ["pending", undefined]);
+  assert.deepEqual([present(proposed.warning).choice, present(proposed.warning).viewer], ["pending", undefined]);
   /* alice takes it up with a revision that leaves the question alone: the machine's warning is hers now */
   const taken = w.promote(Q, question(w, Q, "Did Jane Roe sign the paving contract?", { extra: ["criticality: supporting"] }),
     undefined, { author: V("alice") });
-  assert.deepEqual([taken.warning.choice, taken.warning.proposed_by_machine, taken.warning.viewer], ["warned_at_act", true, V("alice")]);
+  assert.deepEqual([present(taken.warning).choice, present(taken.warning).proposed_by_machine, present(taken.warning).viewer], ["warned_at_act", true, V("alice")]);
   assert.deepEqual(rows(w, Q), [[MACHINE, ["Jane Roe"], "pending"], [V("alice"), ["Jane Roe"], "warned_at_act"]]);
   /* negative control: told once, her next revision carries none */
   const later = w.promote(Q, question(w, Q, "Did Jane Roe sign the paving contract?", { extra: ["criticality: central"] }),
