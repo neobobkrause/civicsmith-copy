@@ -15,7 +15,7 @@ import { biasNotInForce } from "../../../src/inquiry/index.mjs";
 import { biasOf } from "../../../src/bias/index.mjs";
 /** @import { ConcludeArgs, ConcludeAnswer } from "../../../src/basis-versions/conclude.mjs" */
 /** @import { ConclusionRecordEntry, BasisVersionsAnswer, BasisVersionsRefusal } from "../../../src/basis-versions/index.mjs" */
-/** @import { StatementInForce, StatementInForceArgs, ScopeType } from "../../../src/bias/index.mjs" */
+/** @import { StatementInForce, StatementInForceArgs, ScopeType, BiasHost } from "../../../src/bias/index.mjs" */
 /** @import { World, BlockRow } from "./fixture.mjs" */
 
 /** Each statement id's in_force answer. @typedef {{[statement: string]: boolean | null}} Lens */
@@ -265,7 +265,8 @@ test("R48: op=conclude carries bias_applied from the body (a list) or the query 
 
 test("R48: wired by the factory to the real bias on the same host — with no lens in force a statement is refused and nothing written; a conclusion with none is recorded (control)", () => {
   const { w, P } = setupWith(null);
-  biasOf(w.host, { record: w.record, membership: w.membership, promotion: w.promotion }).migrate();
+  /* the fixture's host (its SQL answers record-core's rows) stated as bias's BiasHost, as the fixture states it per provider */
+  biasOf(/** @type {BiasHost} */ (w.host), { record: w.record, membership: w.membership, promotion: w.promotion }).migrate();
   const before = w.sha(P);
   const r = conclude(w, { project: P, biasApplied: [BOTH[0]] });
   assert.deepEqual([r.ok, said(r, "reason"), said(r, "statement"), said(r, "in_force")], [false, "BIAS_APPLICATION_NOT_IN_FORCE", "p1", false]);

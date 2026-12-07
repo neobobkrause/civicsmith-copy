@@ -26,7 +26,7 @@ import { readingSourceJson, readingOccurrenceKey } from "../../../src/textchain.
 /** @import { RetrievalHost, ObservationReads } from "../../../src/retrieval/index.mjs" */
 /** @import { BasisVersionsHost } from "../../../src/basis-versions/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
-/** @import { PromoteAnswer, ReopenArgs, ReopenAnswer, FactAnswer } from "../../../src/promotion/index.mjs" */
+/** @import { PromoteAnswer, ReopenArgs, ReopenAnswer, FactAnswer, Refusal, Registered, StepCheck, StepProjection, CommittedNotice } from "../../../src/promotion/index.mjs" */
 /** @import { ProvenanceService } from "../../../src/provenance/index.mjs" */
 /** @import { Content } from "../../../src/content/index.mjs" */
 /** @import { ReadingFields } from "../../../src/extraction/index.mjs" */
@@ -52,9 +52,12 @@ import { readingSourceJson, readingOccurrenceKey } from "../../../src/textchain.
 /** The inquiry provider as the test controls it: each target's earned entry (`ceilings`), the targets that close a cycle
  *  (`cycles`), and the calls it was asked (`calls`).
  *  @typedef {{ceilings: {[targetId: string]: EarnedEntry | null}, cycles: {[targetId: string]: boolean}, calls: InquiryCall[]}} InquiryState */
-/** The promotion services a test asks of the world's promotion (its R1, R21, R40), as promotion states them.
+/** The promotion services a test asks of the world's promotion (its R1, R21, R40) and hands on to a module it makes
+ *  (R39, R45: a step, a post-commit listener), as promotion states them.
  *  @typedef {{promote: (pkg: unknown) => PromoteAnswer, reopen: (args?: ReopenArgs) => ReopenAnswer,
- *             fact: (name: unknown, ...args: unknown[]) => FactAnswer}} WorldPromotion */
+ *             fact: (name: unknown, ...args: unknown[]) => FactAnswer,
+ *             registerStep: (module: unknown, step?: {check?: StepCheck | null, project?: StepProjection | null}) => Refusal | Registered,
+ *             onCommitted: (module: unknown, fn: ((notice: CommittedNotice) => unknown) | {} | null | undefined) => Refusal | Registered}} WorldPromotion */
 /** `world`'s options. @typedef {{now?: string, caseMemberFact?: boolean, withRetrieval?: boolean,
  *  acceptedWork?: AcceptedWorkReads | null, bias?: BiasSource}} WorldOptions */
 /**
