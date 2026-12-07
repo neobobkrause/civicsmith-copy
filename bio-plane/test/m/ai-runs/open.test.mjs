@@ -3,6 +3,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, OPEN, INQ, PROJ, ORG, T0 } from "./world.mjs";
 import { AI_RUNS_CHECKS, DEPLOYED_MODES, DEPLOYMENT_SEQUENCE } from "../../../src/run-rules/index.mjs";
+/** @import { WorldBody } from "./world.mjs" */
+
+/**
+ * The refusal codes these tests expect of an open, each a key of `AI_RUNS_CHECKS`.
+ * @typedef {"AI_RUN_NO_CONTEXT" | "AI_RUN_NO_SUCH_CONTEXT" | "AI_RUN_NOT_PROJECT_MEMBER" | "AI_RUN_CAPABILITY_UNAVAILABLE"
+ *   | "AI_RUN_SKILL_VERSION_UNNAMED" | "AI_RUN_BOUND_UNKNOWN" | "AI_RUN_BOUND_NO_ALLOWANCE" | "AI_RUN_BOUND_PLANE_COUNTED"
+ *   | "AI_RUN_CONSUME_INVALID" | "AI_RUN_STATE_TOO_LARGE" | "AI_RUN_ALREADY_OPEN" | "AI_RUN_RERUN_SELF" | "AI_RUN_RERUN_UNKNOWN"
+ *   | "AI_RUN_RERUN_OTHER_CONTEXT" | "AI_RUN_MODE_NOT_DEPLOYED"} OpenCode
+ */
+/** The members of an open's answer `refused` reads. @typedef {{readonly started?: unknown, readonly code?: unknown, readonly check?: unknown, readonly translation?: unknown}} OpenRefusal */
 
 const HIDDEN = "PROJ-2026-0002", OPENP = "PROJ-2026-0003";
 
@@ -17,7 +27,7 @@ async function openWorld() {
   return w;
 }
 
-/** A refusal carrying its row. */
+/** A refusal carrying its row. @param {OpenRefusal} r @param {OpenCode} code */
 function refused(r, code) {
   assert.equal(r.started, false, JSON.stringify(r));
   assert.equal(r.code, code);
@@ -32,6 +42,7 @@ test("R9: the open's refusals in order, nothing written on any — no context, e
   const before = w.dump();
   const bob = { actor: "bob", viewer: "member:bob", principalPlane: "member:bob/t1" };
   const dan = { actor: "dan", viewer: "member:dan", principalPlane: "member:dan" };
+  /** @param {WorldBody} o */
   const code = async (o) => (await w.runs.open(OPEN(o))).code;
   /* no run id, context type or id: C-33.30, asked before anything else */
   for (const o of [{ run: "" }, { contextType: null }, { contextId: "" }, { run: null, contextType: "nonsense", principalPlane: null }])
@@ -92,11 +103,13 @@ test("R10: success writes the run, its bounds, the handed manifest and bar verba
   /* INQ is cited by PROJ (bob sees it) and HIDDEN (he does not): the stated count is the sighted one */
   assert.deepEqual(r.projectGate, { applied: false, ground: "INQUIRY", why: r.projectGate.why, projects: 1 });
   const row = w.row(`SELECT * FROM ai_runs WHERE run='R1'`);
+  assert.ok(row);
   assert.deepEqual([row.status, row.ticks, row.label, row.bias_manifest, row.standard_pair, row.state, row.context_type, row.context_id,
                     row.principal_plane, row.principal_claude, row.skill_version, row.expires],
                    ["running", 1, "fees", handed, bar, '{"todo":[1]}', "inquiry", INQ, "member:bob/t1", "member:bob", "bio@1", "2026-07-01T00:10:00Z"]);
   assert.deepEqual(w.rows(`SELECT bound, allowed, consumed, unit FROM ai_run_bounds WHERE run='R1' ORDER BY bound`),
     [{ bound: "fetches", allowed: 5, consumed: 0, unit: "fetch" }, { bound: "surfaces", allowed: 2, consumed: 0, unit: null }]);
+  assert.ok(typeof row.lens_at_open === "string");
   const atOpen = JSON.parse(row.lens_at_open);
   const now = await w.bias.biasManifest({ scope: "instance", scopeId: "", viewer: "member:bob", limit: 1 });
   assert.deepEqual(atOpen, { in_force: true, statements_sha: now.statements_sha, scope: now.scope ?? null, scope_id: now.scope_id ?? null,
@@ -107,10 +120,16 @@ test("R10: success writes the run, its bounds, the handed manifest and bar verba
   assert.equal(p.expires, "2026-07-01T00:01:00Z");
   assert.deepEqual(p.projectGate.ground, "PARTICIPANT");
   assert.equal("rerun_of" in p, false);
-  assert.equal(JSON.parse(w.row(`SELECT lens_at_open FROM ai_runs WHERE run='R2'`).lens_at_open).scope, "project");
+  const projectRow = w.row(`SELECT lens_at_open FROM ai_runs WHERE run='R2'`);
+  assert.ok(projectRow && typeof projectRow.lens_at_open === "string");
+  const projectLens = JSON.parse(projectRow.lens_at_open);
+  assert.ok(typeof projectLens === "object" && projectLens !== null && "scope" in projectLens);
+  assert.equal(projectLens.scope, "project");
   const rr = await w.runs.open(OPEN({ run: "R3", rerunOf: " R1 ", actor: "bob", viewer: "member:bob", principalPlane: "member:bob" }));
   assert.equal(rr.rerun_of, "R1");
-  assert.equal(w.row(`SELECT rerun_of FROM ai_runs WHERE run='R3'`).rerun_of, "R1");
+  const rerunRow = w.row(`SELECT rerun_of FROM ai_runs WHERE run='R3'`);
+  assert.ok(rerunRow);
+  assert.equal(rerunRow.rerun_of, "R1");
   /* a machine credential: the gate is not applied, and the count is the viewer's */
   const m = await w.runs.open(OPEN({ run: "R4", actor: "", viewer: "member:ann" }));
   assert.deepEqual([m.projectGate.ground, m.projectGate.projects], ["NO_MEMBER_BEHIND_CALLER", 2]);
@@ -125,17 +144,26 @@ test("R32: a run's conditions are recorded at the open and never derived later �
   const w = await openWorld();
   await w.runs.open(OPEN({ biasManifest: "not json at all", standardPair: null, skillVersion: "  bio@7  " }));
   const row = w.row(`SELECT * FROM ai_runs WHERE run='R1'`);
+  assert.ok(row);
   assert.deepEqual([row.bias_manifest, row.standard_pair, row.skill_version], ["not json at all", null, "bio@7"]);
   const lensBefore = row.lens_at_open;
-  assert.equal(JSON.parse(lensBefore).in_force, false);
+  assert.ok(typeof lensBefore === "string");
+  const lensAtOpen = JSON.parse(lensBefore);
+  assert.ok(typeof lensAtOpen === "object" && lensAtOpen !== null && "in_force" in lensAtOpen);
+  assert.equal(lensAtOpen.in_force, false);
   w.lens("BIAS-2026-0001-a");
   await w.runs.tick({ run: "R1", viewer: "admin", caller: ORG, at: "2026-07-01T00:10:00Z" });
   await w.runs.close({ run: "R1", bound: "completed", viewer: "admin", caller: ORG, at: "2026-07-01T00:20:00Z" });
   const after = w.row(`SELECT * FROM ai_runs WHERE run='R1'`);
+  assert.ok(after);
   assert.deepEqual([after.lens_at_open, after.bias_manifest, after.standard_pair], [lensBefore, "not json at all", null]);
   const read = await w.runs.read({ run: "R1", viewer: "admin" });
-  assert.equal(read.session.bias.at_open.in_force, false, "the lens at the open is read back, never recomputed");
-  assert.equal(read.session.bias.now.in_force, true);
+  const session = read.session;
+  assert.ok(session);
+  assert.equal(session.bias.at_open.in_force, false, "the lens at the open is read back, never recomputed");
+  const lensNow = session.bias.now;
+  assert.ok(lensNow);
+  assert.equal(lensNow.in_force, true);
 });
 
 test("R40 (T47; N949): the open refuses a mode that is not a deployed member of the one deployment order — a mode whose own flag in DEPLOYED_MODES is set, check and plan today — by C-109.1, after R8 and before anything is written; no mode opens in the deployed one", async () => {
@@ -159,5 +187,7 @@ test("R40 (T47; N949): the open refuses a mode that is not a deployed member of 
   assert.equal((await w.runs.open(OPEN({ run: "R2", mode: "check" }))).started, true);
   assert.equal((await w.runs.open(OPEN({ run: "R3", mode: " check " }))).started, true);
   assert.deepEqual(w.rows(`SELECT mode FROM ai_runs ORDER BY run`).map((r) => r.mode), ["check", "check", "check"]);
-  assert.equal((await w.runs.read({ run: "R1", viewer: "admin" })).session.mode, "check");
+  const recorded = (await w.runs.read({ run: "R1", viewer: "admin" })).session;
+  assert.ok(recorded);
+  assert.equal(recorded.mode, "check");
 });
