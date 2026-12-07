@@ -8,6 +8,8 @@ import { get as profile } from "../../../../jurisdictions/index.mjs";
 
 const M = V("alice"), BOB = V("bob");
 const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b";
+/** @typedef {{target?: string, entry?: number | string | null | undefined, on?: string | null, from?: string, author?: string | null | undefined, viewer?: string}} ReminderFields what a case hands a reminder act over its own */
+/** @param {"MACHINE_CANNOT_SET_REMINDER" | "NO_SUCH_REMINDER" | "REMINDER_REFUSED"} code */
 const rowOf = (code) => clocks.ACTION_CLOCK_CHECKS[code];
 /* An action with two dated entries, the first past and the second ahead (instance clock 2026-09-28). */
 function setUp() {
@@ -15,6 +17,7 @@ function setUp() {
   w.action(A, ["clock:", ...CLK("2026-09-01"), ...CLK("2026-12-01")]);
   return w;
 }
+/** @param {ReminderFields} x */
 const set = (w, x) => w.c.reminderSet({ target: A, entry: 1, on: "2026-11-20", author: M, viewer: M, ...x });
 
 test("R4 reminderSet: a member sets, changes and removes their own reminder; it is a row of this module's table and the action's document is byte-identical before and after", () => {
@@ -54,6 +57,7 @@ test("R4 refusals in order: MACHINE_CANNOT_SET_REMINDER, NO_SUCH_ACTION (absent,
   w.doc("INFO-2026-0001-d");
   assert.equal(set(w, { target: "INFO-2026-0001-d" }).reason, "NO_SUCH_ACTION");
   assert.equal(set(w, { target: "" }).reason, "NO_SUCH_ACTION");
+  /** @param {ReminderFields} x */
   const arm = (x) => { const r = set(w, x); assert.equal(r.reason, "REMINDER_REFUSED", JSON.stringify(r)); assert.equal(r.check, "C-123.2"); return r.arm; };
   for (const entry of [2, -1, "x", "1.5", null, undefined]) assert.equal(arm({ entry }), "entry", String(entry));
   for (const on of ["soon", "2026-02-30", "2026-1-1", "2026-11-20T00:00:00Z"]) assert.equal(arm({ on }), "on", on);
@@ -109,6 +113,7 @@ test("R5 remindersDue lists each unanswered reminder whose day has come, on a pe
   const w = setUp();
   set(w, { entry: 1, on: "2026-10-01" });
   set(w, { entry: 0, on: "2026-09-29", author: BOB, viewer: BOB });
+  /** @param {string} iso @param {{[member: string]: never}} [x] */
   const at = (iso, x = {}) => w.c.remindersDue({ nowMs: Date.parse(iso), viewer: M, ...x });
   assert.deepEqual(at("2026-09-28T23:59:59Z").items, [], "not before its day");
   assert.deepEqual(at("2026-09-29T02:59:59Z").items, [], "not on the UTC day: the action's local day is still the 28th");
@@ -135,6 +140,7 @@ test("R5 remindersDue lists each unanswered reminder whose day has come, on a pe
 test("R5 (N609) each due item carries `zone`, the zone whose local day its reminder was judged due on; an action whose zone is not held is never due, so carries none", () => {
   const w = setUp();
   set(w, { entry: 0, on: "2026-09-29" });
+  /** @param {string} iso */
   const at = (iso) => w.c.remindersDue({ nowMs: Date.parse(iso), viewer: M }).items.map((x) => [x.on, x.zone]);
   assert.deepEqual(at("2026-09-29T02:59:59Z"), [], "not yet the 29th in America/Halifax");
   assert.deepEqual(at("2026-09-29T03:00:00Z"), [["2026-09-29", "America/Halifax"]]);
@@ -150,6 +156,7 @@ test("R5 pages run in (action, entry, day) order, at most 500, `cursor` and `tru
   const w = world();
   const ids = Array.from({ length: 30 }, (_, i) => `ACTN-2026-${String(i + 1).padStart(4, "0")}-z`);
   for (const id of ids) w.promote(id, actionMd(id, [...CP, "action_kind: other", "clock:", ...CLK("2026-09-01"), ...CLK("2026-09-02", "met"), ...CLK("2026-12-01")]));
+  /** @type {string[]} */
   const want = [];
   for (const id of ids) for (const entry of [2, 1, 0]) for (const day of ["2026-09-21", "2026-09-20"]) {
     assert.equal(w.c.reminderSet({ target: id, entry, on: day, author: M, viewer: M }).ok, true);
@@ -158,10 +165,13 @@ test("R5 pages run in (action, entry, day) order, at most 500, `cursor` and `tru
   w.c.reminderSet({ target: ids[0], entry: 0, on: "2026-09-20", author: BOB, viewer: BOB });
   want.splice(1, 0, `${ids[0]}:0:2026-09-20`);
   want.sort();
+  /** @param {{action: string, ord: number, on: string}} x a due item */
   const k = (x) => `${x.action}:${x.ord}:${x.on}`;
   const before = w.rows(`SELECT COUNT(*) AS n FROM action_reminders WHERE answered_at IS NOT NULL OR removed_at IS NOT NULL`)[0].n;
   for (const limit of [1, 7, 500]) {
+    /** @type {string[]} */
     const seen = [];
+    /** @type {string | null} */
     let after = null;
     for (let n = 0; n < 1000; n++) {
       const p = w.c.remindersDue({ viewer: M, limit, after });
@@ -193,8 +203,9 @@ test("R6 reminderAnswer: the member answers a due reminder with another later da
   const r1 = w.c.reminderAnswer({ target: "ACTN-2026-0404-x", entry: 0, author: MACHINE, viewer: M });
   assert.deepEqual([r1.reason, r1.check], ["MACHINE_CANNOT_SET_REMINDER", "C-123.1"]);
   assert.deepEqual(w.c.reminderAnswer({ target: A, entry: 0, author: M, viewer: "nobody" }), actions.noSuchAction(A));
+  /** @param {ReminderFields} x */
   const none = (x) => w.c.reminderAnswer({ target: A, entry: 0, author: M, viewer: M, ...x });
-  for (const x of [{ entry: 1 }, { entry: 5 }, { entry: "x" }, { author: BOB, viewer: BOB }]) {
+  for (const x of /** @type {ReminderFields[]} each case */ ([{ entry: 1 }, { entry: 5 }, { entry: "x" }, { author: BOB, viewer: BOB }])) {
     const r = none(x);
     assert.deepEqual([r.reason, r.code, r.check, r.translation], ["NO_SUCH_REMINDER", "NO_SUCH_REMINDER", "C-123.3", rowOf("NO_SUCH_REMINDER").translation], JSON.stringify(x));
   }
@@ -249,6 +260,7 @@ test("R8 nothing reminds that no member asked for; a machine never sets, changes
 
 test("R4 R6 the ops reminderset and reminderanswer read the control plane's stamps from the query, never the body's", () => {
   const w = setUp();
+  /** @param {"reminderset" | "reminderanswer"} name @param {string} qs @param {ReminderFields | null} [body] */
   const op = (name, qs, body = null) => clocks.actionClocksOps(w.c, new URL(`https://x/?${qs}`), body)[name]();
   const r = op("reminderset", `target=${A}&entry=0&on=2026-09-20&author=${M}&viewer=${M}`);
   assert.deepEqual(r, { ok: true, target: A, entry: 0, on: "2026-09-20", from: null });
@@ -264,6 +276,7 @@ test("R4 R6 the ops reminderset and reminderanswer read the control plane's stam
 
 test("R4 (N427) reminderRefused(arm, detail, extra?) is exported, the one answer REMINDER_REFUSED is minted through: its row, its arm and detail, a caller's extra fields never replacing them; it writes nothing and never throws", () => {
   const row = rowOf("REMINDER_REFUSED");
+  /** @param {string | null} arm @param {string | null} detail */
   const fixed = (arm, detail) => ({ ok: false, reason: "REMINDER_REFUSED", code: "REMINDER_REFUSED", check: row.check,
                                     translation: row.translation, detail, arm });
   assert.equal(typeof clocks.reminderRefused, "function");
