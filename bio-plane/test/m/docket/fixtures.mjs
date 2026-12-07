@@ -1,7 +1,7 @@
 /* docket's published fixtures (fix round 10, Wave A batch 4; K4990, K4993, K4995, K5044): what a user module's test takes in
    place of docket's answers. Each is made by this module's real code, over the real modules it uses, each time a test calls
    one, and is never stored. A user's test names no id of its own: the ids the real code minted come back with the answers. */
-import { seeded, file, V, MACHINE, CASE, NOW, OTHER_SUBJECT } from "./fixture.mjs";
+import { seeded, file, filed, V, MACHINE, CASE, NOW, OTHER_SUBJECT } from "./fixture.mjs";
 
 const A = V("alice"), B = V("bob");
 
@@ -11,7 +11,8 @@ const A = V("alice"), B = V("bob");
  *  false}`, the answer of a viewer who is shown no case. `read({case, viewer})` is the real call. */
 export function coreDue() {
   const w = seeded();
-  const entry = file(w).entry;
+  const entry = filed(file(w)).entry;
+  /** @param {{case?: unknown, viewer?: unknown}} [q] */
   const read = (q = {}) => w.docket.coreDue(q);
   return {
     world: w, case: CASE, manager: A, entry, read,
@@ -27,9 +28,10 @@ export function coreDue() {
  *  project: both `NO_SUCH_DOCKET_ENTRY`, byte-identical but for the id. `read({entry, viewer})` is the real call. */
 export function docketEntryRead() {
   const w = seeded();
-  const marked = file(w).entry, plain = file(w).entry;
+  const marked = filed(file(w)).entry, plain = filed(file(w)).entry;
   w.docket.docketPressure({ entry: marked, pressure: { kind: "legal", note: "Counsel wrote." }, author: B, viewer: B });
   const absentId = "DKT-2026-9999";
+  /** @param {{entry?: unknown, viewer?: unknown}} q */
   const read = (q) => w.docket.docketPressureOf(q);
   return {
     world: w, case: CASE, manager: A, marked, plain, absentId, read,
@@ -46,14 +48,15 @@ export function docketEntryRead() {
  *  (`DOCKET_UNREADABLE`, never a short list), made on a world of its own. */
 export function pressureMarks() {
   const w = seeded();
+  /** @param {{kind?: unknown, after?: unknown, limit?: unknown}} [q] */
   const read = (q = {}) => w.docket.docketPressureMarks(q);
   const empty = read({});
-  const entry = file(w).entry;
+  const entry = filed(file(w)).entry;
   w.docket.docketPressure({ entry, pressure: { kind: "legal" }, author: B, viewer: B });
   const marked = read({});
   const refused = read({ kind: "rude" });
   const x = seeded();
-  const e = file(x).entry;
+  const e = filed(file(x)).entry;
   x.docket.docketPressure({ entry: e, pressure: { kind: "legal" }, author: B, viewer: B });
   x.st.db.exec(`ALTER TABLE docket_marks RENAME TO docket_marks_gone`);
   const unreadable = x.docket.docketPressureMarks({});
@@ -84,10 +87,10 @@ export function coreDueKinds() {
   w.publish(R, caseR, 2, [{ id: F4, role: "load_bearing" }], { whatChanged: "Dropped a date.", at: NOW + 500 });
   w.tensions.list = [{ member: w.F1, candidate: "CAND-1", state: "open" }, { member: F3, candidate: "CAND-3", state: "open" },
                      { member: F4, candidate: "CAND-4", state: "open" }];
-  const response = file(w).entry;
-  const statementP = file(w, { kind: "statement", capture: w.swept.sha }).entry;
-  const statementQ = file(w, { case: caseQ, edition: 1, kind: "statement", capture: w.swept.sha,
-                               from: { kind: "subject", entity: OTHER_SUBJECT } }, "dave").entry;
+  const response = filed(file(w)).entry;
+  const statementP = filed(file(w, { kind: "statement", capture: w.swept.sha })).entry;
+  const statementQ = filed(file(w, { case: caseQ, edition: 1, kind: "statement", capture: w.swept.sha,
+                               from: { kind: "subject", entity: OTHER_SUBJECT } }, "dave")).entry;
   return { world: w, case: CASE, caseQ, caseR, manager: A, other: V("dave"), hank: V("hank"), response, statementP, statementQ,
            due: w.docket.coreDue({ viewer: A }), otherDue: w.docket.coreDue({ viewer: V("dave") }),
            hankDue: w.docket.coreDue({ viewer: V("hank") }), unseenDue: w.docket.coreDue({ case: caseR, viewer: A }) };

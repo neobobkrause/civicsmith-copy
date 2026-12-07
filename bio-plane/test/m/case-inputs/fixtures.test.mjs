@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { carryOutcome, statementAck, casedetails, casedetailsset, casedetailspublic, casedetailsRelated, casedetailsNone } from "./fixtures.mjs";
 import { CARRIED_OUTCOME_CHECKS, STATEMENT_ACK_CHECKS, CASE_DETAILS_FIELDS, CASE_DETAILS_WORDS, fillWords, fillDetails } from "../../../src/case-inputs/index.mjs";
 import { WORDS, DEAD } from "./fixture.mjs";
+/** @import { StandingDetail, PublicDetail, DetailJsonRecord } from "../../../src/case-inputs/index.mjs" */
 
 test("R9: the carryOutcome fixture answers the real NO_SUCH_CASE for a case nothing published holds, BAD_CARRIED_OUTCOME naming the text for a blank one, and {ok: true, outcome} for a joined member's act", () => {
   const f = carryOutcome();
@@ -56,11 +57,11 @@ test("R23: the casedetails fixture answers the real read of a published case wit
   const { recorded: r } = casedetails();
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   assert.deepEqual(Object.keys(r.details), [...CASE_DETAILS_FIELDS]);
-  assert.equal(r.details.area.stated, true);
-  assert.deepEqual(r.details.area.value, [{ words: "The harbour authority" }]);
-  assert.equal(r.details.contact.stated, true);
-  assert.deepEqual(r.details.contact.value, { kind: "doorbell" });
-  for (const f of ["related", "relationships"]) assert.equal(r.details[f].stated, false, f);
+  assert.equal(/** @type {StandingDetail} */ (r.details.area).stated, true);
+  assert.deepEqual(/** @type {StandingDetail} */ (r.details.area).value, [{ words: "The harbour authority" }]);
+  assert.equal(/** @type {StandingDetail} */ (r.details.contact).stated, true);
+  assert.deepEqual(/** @type {StandingDetail} */ (r.details.contact).value, { kind: "doorbell" });
+  for (const f of ["related", "relationships"]) assert.equal(/** @type {StandingDetail} */ (r.details[f]).stated, false, f);
 });
 
 test("R20, R22: the casedetailsset fixture answers the owner's real set (ok, case, field, value, at) and a joined member's refused set as NOT_THE_PROJECT_OWNER with its module sentence", () => {
@@ -80,9 +81,9 @@ test("R24: the casedetailspublic fixture answers the published case's public rea
   assert.equal(f.published.ok, true, JSON.stringify(f.published).slice(0, 300));
   assert.equal(f.published.group, "test-group");
   assert.equal(f.published.sentence, CASE_DETAILS_WORDS.publicCurrent);
-  assert.equal(f.published.details.area.stated, true);
-  assert.equal(f.published.details.contact.stated, true);
-  assert.equal(f.published.details.related.stated, false);
+  assert.equal(/** @type {PublicDetail} */ (f.published.details.area).stated, true);
+  assert.equal(/** @type {PublicDetail} */ (f.published.details.contact).stated, true);
+  assert.equal(/** @type {PublicDetail} */ (f.published.details.related).stated, false);
   assert.equal(f.unpublished.ok, false);
   assert.equal(f.unpublished.reason, "NOT_PUBLISHED");
   assert.equal(f.unpublished.check, "C-98.8");
@@ -102,38 +103,38 @@ test("R21, R23: the casedetailsRelated fixture's caseDetails is the real read of
   const { recorded: r } = casedetailsRelated();
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   assert.equal(r.published, true);
-  assert.equal(r.details.related.stated, true);
-  assert.deepEqual(r.details.related.value.map((e) => e.relation), ["builds_on", "disagrees_with"]);
-  assert.deepEqual(r.details.related.value, [
+  assert.equal(/** @type {StandingDetail} */ (r.details.related).stated, true);
+  assert.deepEqual(/** @type {DetailJsonRecord[]} */ (/** @type {StandingDetail} */ (r.details.related).value).map((e) => e.relation), ["builds_on", "disagrees_with"]);
+  assert.deepEqual(/** @type {StandingDetail} */ (r.details.related).value, [
     { relation: "builds_on", case_ref: { group: "river-town", case: "CASE-2026-0007", edition: 1 }, words: "Builds on the council's 2025 minutes" },
     { relation: "disagrees_with", url: "https://example.org/housing-study", words: "A competing reading of the same vote" },
   ]);
-  assert.equal(r.details.relationships.stated, false, "relationships is not stated");
-  assert.equal(r.details.relationships.value, null);
+  assert.equal(/** @type {StandingDetail} */ (r.details.relationships).stated, false, "relationships is not stated");
+  assert.equal(/** @type {StandingDetail} */ (r.details.relationships).value, null);
 });
 
 test("R21, R24: the casedetailsRelated fixture's casedetailspublic is the real public read of the same case: ok, the team's slug, related stated with its two works, relationships not stated, and nothing of who set them", () => {
   const { publicRead: p } = casedetailsRelated();
   assert.equal(p.ok, true, JSON.stringify(p).slice(0, 300));
   assert.equal(p.group, "test-group");
-  assert.equal(p.details.related.stated, true);
-  assert.deepEqual(p.details.related.value.map((e) => e.relation), ["builds_on", "disagrees_with"]);
-  assert.equal(p.details.relationships.stated, false);
+  assert.equal(/** @type {PublicDetail} */ (p.details.related).stated, true);
+  assert.deepEqual(/** @type {DetailJsonRecord[]} */ (/** @type {PublicDetail} */ (p.details.related).value).map((e) => e.relation), ["builds_on", "disagrees_with"]);
+  assert.equal(/** @type {PublicDetail} */ (p.details.relationships).stated, false);
   assert.equal(JSON.stringify(p).includes("set_by"), false, "the public read never says who set a detail");
 });
 
 test("R21, R23: the casedetailsNone fixture's caseDetails is the real read of a published case whose relationships are stated {none: true}: ok, relationships stated, related not stated", () => {
   const { recorded: r } = casedetailsNone();
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
-  assert.equal(r.details.relationships.stated, true);
-  assert.deepEqual(r.details.relationships.value, { none: true });
-  assert.equal(r.details.related.stated, false, "related is not stated");
+  assert.equal(/** @type {StandingDetail} */ (r.details.relationships).stated, true);
+  assert.deepEqual(/** @type {StandingDetail} */ (r.details.relationships).value, { none: true });
+  assert.equal(/** @type {StandingDetail} */ (r.details.related).stated, false, "related is not stated");
 });
 
 test("R21, R24: the casedetailsNone fixture's casedetailspublic is the real public read of the same case: ok, relationships stated as {none: true}, related not stated", () => {
   const { publicRead: p } = casedetailsNone();
   assert.equal(p.ok, true, JSON.stringify(p).slice(0, 300));
-  assert.equal(p.details.relationships.stated, true);
-  assert.deepEqual(p.details.relationships.value, { none: true });
-  assert.equal(p.details.related.stated, false);
+  assert.equal(/** @type {PublicDetail} */ (p.details.relationships).stated, true);
+  assert.deepEqual(/** @type {PublicDetail} */ (p.details.relationships).value, { none: true });
+  assert.equal(/** @type {PublicDetail} */ (p.details.related).stated, false);
 });

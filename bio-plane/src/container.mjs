@@ -40,6 +40,37 @@
 import { crc32 } from "./ooxml.mjs";
 import { localize } from "./setup-words/index.mjs";
 
+/**
+ * One file of a container: its path inside the archive and its bytes.
+ * @typedef {Object} ContainerEntry
+ * @property {string} name the path inside the archive
+ * @property {Uint8Array} bytes
+ */
+/**
+ * Where a manifest's parts land inside the archive (its `layout` block, or the format's default).
+ * @typedef {Object} ContainerLayout
+ * @property {string} root the directory the parts sit under: empty, or ending in `/`
+ * @property {string} manifestAt the manifest's path from the archive root
+ * @property {string} partsAt how a part's place is named; `path` by default
+ */
+/**
+ * A container, serialised: its bytes, or a refusal naming why it was not.
+ * @typedef {{ok: true, bytes: Uint8Array}
+ *   | {ok: false, reason: "DUPLICATE_PATH", path: string, detail: string}
+ *   | {ok: false, reason: "CONTAINER_TOO_LARGE", bytes: number, maxBytes: number, detail: string}} SerialisedContainer
+ */
+/**
+ * A manifest's entry list, in the order the container is written, with its layout; or the part that is missing.
+ * @typedef {{ok: true, entries: ContainerEntry[], layout: ContainerLayout}
+ *   | {ok: false, reason: "PART_MISSING", path: string, sha256: string, detail: string}} ContainerEntries
+ */
+
+/** An object or a function: a value whose members are its own to read (any other value's members, the built-in
+ *  prototypes', name none this module reads). @param {unknown} v @returns {v is object} */
+function isObj(v) { return v !== null && (typeof v === "object" || typeof v === "function"); }
+/** @param {unknown} v @returns {v is unknown[]} */
+function isList(v) { return Array.isArray(v); }
+
 /* The bound is on the SERIALISED container, and it is a refusal rather than a
    truncation: a container that came back short would be a container whose
    manifest does not describe it, which is the one thing this artifact may never
@@ -47,6 +78,7 @@ import { localize } from "./setup-words/index.mjs";
    which buffering the whole archive in a Worker's memory stops being obviously
    safe -- and a case that exceeds it is STATED as too large with its own size,
    never silently reduced. */
+/** @type {number} */
 export const CONTAINER_MAX_BYTES = 64 * 1024 * 1024;
 
 const enc = new TextEncoder();
@@ -58,7 +90,9 @@ const enc = new TextEncoder();
 const DOS_TIME = 0;
 const DOS_DATE = 0x0021; // 1980-01-01
 
+/** @param {number} v @returns {number[]} */
 function u16(v) { return [v & 0xff, (v >>> 8) & 0xff]; }
+/** @param {number} v @returns {number[]} */
 function u32(v) { return [v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff]; }
 
 /** Where each part lands inside the archive, read from the manifest's own
@@ -66,16 +100,20 @@ function u32(v) { return [v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 
  *  is relative to the archive root, which is what "the zip carries every part at
  *  its own path with this manifest at the root" says. A manifest that carries no
  *  layout gets the format's default rather than an invention, and the default is
- *  the one REC-14 wrote. */
+ *  the one REC-14 wrote.
+ *  @param {unknown} manifest a manifest as its caller holds it; anything but an object reads as one with no layout
+ *  @returns {ContainerLayout} */
 export function layoutOf(manifest) {
-  const l = (manifest && typeof manifest.layout === "object" && manifest.layout) || {};
+  const m = isObj(manifest) ? manifest : null;
+  const given = m && "layout" in m ? m.layout : undefined;
+  const l = (typeof given === "object" && given) || {};
   /* public-read R6: a case file's part carries its files at their paths under the part's own root (`root: ""`, its
      `caseFilePartLayout`); a container's manifest names its root, or gets the format's default. */
-  const root = typeof l.root === "string" ? l.root : `${manifest?.case || "case"}/`;
+  const root = "root" in l && typeof l.root === "string" ? l.root : `${(m && "case" in m ? m.case : undefined) || "case"}/`;
   return {
     root: root === "" || root.endsWith("/") ? root : root + "/",
-    manifestAt: typeof l.manifest_at === "string" && l.manifest_at ? l.manifest_at : "MANIFEST.json",
-    partsAt: typeof l.parts_at === "string" ? l.parts_at : "path",
+    manifestAt: "manifest_at" in l && typeof l.manifest_at === "string" && l.manifest_at ? l.manifest_at : "MANIFEST.json",
+    partsAt: "parts_at" in l && typeof l.parts_at === "string" ? l.parts_at : "path",
   };
 }
 
@@ -92,8 +130,13 @@ export function layoutOf(manifest) {
  *  two parts claiming one path (which would make the archive say two things
  *  about one name and let a reader resolve it either way). Never throws on bad
  *  input, never returns a partial archive presented as whole.
+ *
+ *  @param {readonly ContainerEntry[]} entries
+ *  @param {{maxBytes?: number}} [options] absent `maxBytes` is CONTAINER_MAX_BYTES
+ *  @returns {SerialisedContainer}
  */
 export function serialiseContainer(entries, { maxBytes = CONTAINER_MAX_BYTES } = {}) {
+  /** @type {Set<string>} */
   const seen = new Set();
   let total = 0;
   for (const e of entries) {
@@ -117,7 +160,9 @@ export function serialiseContainer(entries, { maxBytes = CONTAINER_MAX_BYTES } =
     /* END DEC-49 REGION is-container-too-large */
   }
 
+  /** @type {Uint8Array[]} */
   const chunks = [];
+  /** @type {Uint8Array[]} */
   const central = [];
   let offset = 0;
   for (const e of entries) {
@@ -173,12 +218,20 @@ export function serialiseContainer(entries, { maxBytes = CONTAINER_MAX_BYTES } =
  *
  *  `read(sha)` hands back the bytes for a part, or null when the object is
  *  missing -- a container that cannot be assembled whole is refused with
- *  `PART_MISSING` naming the part, never returned with a hole in it. */
+ *  `PART_MISSING` naming the part, never returned with a hole in it.
+ *
+ *  @param {unknown} manifest a manifest as its caller holds it; a `parts` member that is not a list is no parts, and a
+ *    part with no string `path` and `sha256` is skipped
+ *  @param {Uint8Array} manifestBytes the manifest's own bytes, written first
+ *  @param {(sha256: string) => Promise<Uint8Array | null>} read a part's bytes by hash, or null when missing
+ *  @returns {Promise<ContainerEntries>} */
 export async function containerEntries(manifest, manifestBytes, read) {
   const layout = layoutOf(manifest);
+  /** @type {ContainerEntry[]} */
   const entries = [{ name: layout.manifestAt, bytes: manifestBytes }];
-  for (const part of Array.isArray(manifest?.parts) ? manifest.parts : []) {
-    if (!part || typeof part.path !== "string" || typeof part.sha256 !== "string") continue;
+  const parts = isObj(manifest) && "parts" in manifest ? manifest.parts : undefined;
+  for (const part of isList(parts) ? parts : []) {
+    if (!isObj(part) || !("path" in part) || typeof part.path !== "string" || !("sha256" in part) || typeof part.sha256 !== "string") continue;
     if (part.path === layout.manifestAt) continue;   // the manifest is written once, at the root
     const bytes = await read(part.sha256);
     if (!bytes) {

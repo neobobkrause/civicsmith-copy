@@ -7,9 +7,13 @@ import assert from "node:assert/strict";
 import { world, V, MACHINE, DEAD, STATEMENT, WORDS } from "./fixture.mjs";
 import { STATEMENT_ACK_CHECKS, statementSha, withheldWriterStated, caseInputsOps, migrateCaseInputs }
   from "../../../src/case-inputs/index.mjs";
+/** @import { World, WorldOptions } from "./fixture.mjs" */
+/** @import { AckArgs, CaseInputsRefusal, CaseDocRow, UnsignedDocRow, CaseDraftRow, WriterAsked, StatementAckRow } from "../../../src/case-inputs/index.mjs" */
+/** @import { FrontMap, FrontList } from "../../../src/record-grammar/frontmatter.mjs" */
 
 const S1 = "a".repeat(64), S2 = "b".repeat(64), S3 = "c".repeat(64);
 
+/** @param {WorldOptions} [opts] */
 function setup(opts) {
   const w = world(opts);
   for (const m of ["alice", "bo", "cy", "di", "ed"]) w.member(m);
@@ -18,10 +22,13 @@ function setup(opts) {
   w.join(P, "bo"); w.join(P, "cy"); w.join(P, "ed", "invited");
   return { w, P };
 }
+/** @param {World} w @param {AckArgs} a */
 const ack = (w, a) => w.ci.acknowledgeStatement({ reason: WORDS, ...a });
+/** @param {CaseInputsRefusal} r @param {keyof typeof STATEMENT_ACK_CHECKS} code */
 const refuses = (r, code) => assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation],
   [false, code, code, STATEMENT_ACK_CHECKS[code].check, STATEMENT_ACK_CHECKS[code].translation], JSON.stringify(r).slice(0, 300));
-const docText = (w, c, e) => w.docOf(c, e).text;
+/** @param {World} w @param {string} c @param {number} e */
+const docText = (w, c, e) => /** @type {CaseDocRow} */ (w.docOf(c, e)).text;
 
 test("R1: doors — a recipient through a live grant (a named draft must be the grant's own); a member, of a draft, or of an unsigned case document it has standing in; every other caller receives the review copy's dead answer, byte-identical", () => {
   const { w, P } = setup();
@@ -107,20 +114,21 @@ test("R1 (D54): refusals in order — STATEMENT_ACK_NO_SUBJECT (C-82.2), a signe
 test("R2: keyed by the statement's SHA-256, the project, the case identity and the acknowledger, a repeat answering existed; on an unsigned document it re-authors only that document's list, so its hash moves", () => {
   const { w, P } = setup();
   const pub = w.prepare(P, "alice");
-  const before = w.docOf(pub.caseId, 1);
+  const before = /** @type {UnsignedDocRow} */ (w.docOf(pub.caseId, 1));
   const a1 = ack(w, { viewer: V("bo"), caseId: pub.caseId, edition: 1 });
   assert.equal(a1.ok, true, JSON.stringify(a1).slice(0, 300));
   assert.deepEqual([a1.existed, a1.acknowledgement.kind, a1.acknowledgement.by, a1.acknowledgement.statement_sha,
                     a1.acknowledgement.case_id, a1.acknowledgement.edition, a1.bound_to_a_case],
     [false, "participant", "bo", statementSha(STATEMENT), pub.caseId, 1, true]);
-  const after = w.docOf(pub.caseId, 1);
+  const after = /** @type {UnsignedDocRow} */ (w.docOf(pub.caseId, 1));
   assert.notEqual(after.doc_sha, before.doc_sha, "the document's hash moved");
   assert.deepEqual(a1.case_documents, [{ case_id: pub.caseId, edition: 1, reauthored: true, doc_sha: after.doc_sha,
                                          acknowledged: 1, read: `op=casedocument&case=${pub.caseId}&edition=1` }]);
   const fm = w.fm(after.text);
-  assert.deepEqual([fm.completeness.acknowledged, fm.completeness_acknowledgements.map((a) => [a.kind, a.by])],
+  assert.deepEqual([/** @type {FrontMap} */ (fm.completeness).acknowledged, /** @type {FrontMap[]} */ (fm.completeness_acknowledgements).map((a) => [a.kind, a.by])],
     [1, [["participant", "bo"]]]);
   /* only the list's two runs changed */
+  /** @param {string} t */
   const strip = (t) => t.replace(/  statement_sha:[\s\S]*?completeness_excluded:/, "").replace(/\*\*Who else read this statement\.\*\*[\s\S]*?\n\n## What Was Searched/, "");
   assert.equal(strip(after.text), strip(before.text));
   const again = ack(w, { viewer: V("bo"), caseId: pub.caseId, edition: 1 });
@@ -132,7 +140,7 @@ test("R2: keyed by the statement's SHA-256, the project, the case identity and t
   const o = ack(w, { viewer: V("bo"), caseId: old.caseId, edition: 1 });
   assert.deepEqual([o.ok, o.case_documents[0].reauthored], [true, false]);
   assert.match(o.case_documents[0].why, /authored before acknowledgements were recorded/);
-  assert.equal(w.docOf(old.caseId, 1).doc_sha, old.doc_sha);
+  assert.equal(/** @type {UnsignedDocRow} */ (w.docOf(old.caseId, 1)).doc_sha, old.doc_sha);
 });
 
 test("R2: matched by the identity it was given at, or by the draft named at publication, never by the statement's bytes; every list states acknowledged (zero included), withholds and counts the publisher's and the writer's own rows, withholds and counts every participant row when the writer is undetermined, and counts, never names, readings bindable to no case; nothing about an acknowledgement refuses publication", () => {
@@ -161,10 +169,11 @@ test("R2: matched by the identity it was given at, or by the draft named at publ
   assert.match(bound.listed, /now lists this reading/);
   /* a case of a byte-identical statement lists none of another case's readings */
   const other = w.prepare(P, "alice");
-  assert.deepEqual([other.acks.rows, w.fm(docText(w, other.caseId, 1)).completeness.acknowledged], [[], 0]);
+  assert.deepEqual([other.acks.rows, /** @type {FrontMap} */ (w.fm(docText(w, other.caseId, 1)).completeness).acknowledged], [[], 0]);
   assert.ok(docText(w, other.caseId, 1).includes("**Who else read this statement.** Nobody acknowledged it FOR THIS CASE"),
     "zero is stated, and with unbindable readings held it is not 'nobody but its author'");
   /* the one list: the publisher's and the writer's own withheld and counted; undetermined withholds every participant */
+  /** @param {WriterAsked | null} writer @param {string | null} [exceptAuthor] */
   const list = (writer, exceptAuthor = null) => w.ci.statementAcknowledgements(P, null, 1, STATEMENT, exceptAuthor,
                                                                                 writer, "DRAFT-2026-0001", null);
   const all = list(null);
@@ -176,11 +185,11 @@ test("R2: matched by the identity it was given at, or by the draft named at publ
   const undetermined = list({ by: null });
   assert.deepEqual([undetermined.rows, undetermined.withheldWriterUndetermined, undetermined.withheld_stated],
     [[], 2, withheldWriterStated(2, null)]);
-  assert.match(undetermined.withheld_stated, /UNDETERMINED rather than the writer's own/);
+  assert.match(/** @type {string} */ (undetermined.withheld_stated), /UNDETERMINED rather than the writer's own/);
   /* zero, with nothing held of the sentence: "nobody but its author" */
   const lonely = setup();
   const l = lonely.w.prepare(lonely.P, "alice", { statement: "A sentence nobody else read." });
-  assert.equal(lonely.w.fm(docText(lonely.w, l.caseId, 1)).completeness.acknowledged, 0);
+  assert.equal(/** @type {FrontMap} */ (lonely.w.fm(docText(lonely.w, l.caseId, 1)).completeness).acknowledged, 0);
   assert.ok(docText(lonely.w, l.caseId, 1).includes("**Who else read this statement.** Nobody but its author acknowledged it."));
 });
 
@@ -193,7 +202,7 @@ test("R2: a list names at most STATEMENT_ACK_MAX (500) rows and says so (truncat
                    acknowledger, at, reason) VALUES (?,?,1,?,'participant',?,?,?)`, P, pub.caseId, sha, `m${i}`,
                   `2026-09-28T01:00:00.${String(i).padStart(3, "0")}Z`, WORDS);
   const cut = w.ci.statementAcknowledgements(P, pub.caseId, 1, STATEMENT);
-  assert.deepEqual([cut.rows.length, cut.truncated, cut.rows[0].by, cut.rows[499].by], [500, true, "m0", "m499"]);
+  assert.deepEqual([cut.rows.length, cut.truncated, /** @type {StatementAckRow} */ (cut.rows[0]).by, /** @type {StatementAckRow} */ (cut.rows[499]).by], [500, true, "m0", "m499"]);
   w.st.sql.exec(`DELETE FROM statement_acknowledgements WHERE acknowledger='m500'`);
   const whole = w.ci.statementAcknowledgements(P, pub.caseId, 1, STATEMENT);
   assert.deepEqual([whole.rows.length, whole.truncated], [500, false]);
@@ -224,10 +233,11 @@ test("R2: an acknowledgement answers the edition the draft's identity states —
 });
 
 test("R3: statement_by is the member whose write made the statement's current bytes — the named draft's stamp; else a draft of the project holding that sentence; else the publisher, named as both; drafts disagreeing, or a draft from before the stamp, make it null, stated undetermined; it answers where the name came from and writes nothing", () => {
+  /** @param {(w: World, P: string) => void} setupDrafts @param {string | null} [named] @param {string} [publisher] */
   const writer = (setupDrafts, named = null, publisher = "alice") => {
     const { w, P } = setup();
     setupDrafts(w, P);
-    const d = named ? w.row(`SELECT * FROM case_drafts WHERE draft_id=?`, named) : null;
+    const d = named ? /** @type {CaseDraftRow | null} */ (w.row(`SELECT * FROM case_drafts WHERE draft_id=?`, named)) : null;
     const before = w.snapshot();
     const r = w.ci.statementWriter(P, "CASE-2026-0001", 1, STATEMENT, publisher, d);
     assert.deepEqual(w.snapshot(), before, "it writes nothing");
@@ -280,7 +290,7 @@ test("R3: statement_by is the member whose write made the statement's current by
   const { w, P } = setup();
   w.draft("DRAFT-2026-0001", P, { statement: STATEMENT }, { statementBy: null });
   const p = w.prepare(P, "alice", { draft: "DRAFT-2026-0001" });
-  assert.equal(w.fm(docText(w, p.caseId, 1)).completeness.statement_by, null);
+  assert.equal(/** @type {FrontMap} */ (w.fm(docText(w, p.caseId, 1)).completeness).statement_by, null);
 });
 
 test("R13: every authorship field this module records is a stamp — an acknowledger is the viewer the control plane stamped, a body names nobody — and statement_by is read from the record, never a body's", () => {
@@ -321,7 +331,7 @@ test("R1, R12: STATEMENT_ACK_NO_REASON (C-82.8) — a reason absent, not a strin
   const pub = w.prepare(P, "alice");
   w.draft("DRAFT-2026-0001", P, { statement: STATEMENT }, { statementBy: "alice" });
   w.grant(S1, { grant_id: "RVG-2026-0001", draft_id: "DRAFT-2026-0001", case_id: null, edition: 1, recipient: "the auditor" });
-  const doc = () => w.docOf(pub.caseId, 1).doc_sha;
+  const doc = () => /** @type {UnsignedDocRow} */ (w.docOf(pub.caseId, 1)).doc_sha;
   const sha0 = doc(), n0 = w.count("statement_acknowledgements"), before = w.snapshot();
   /* 2,001 code points, each two UTF-16 units: over by code points; 2,000 of them is not */
   const astral = "\u{1F4DC}";
@@ -354,9 +364,9 @@ test("R1, R12: STATEMENT_ACK_NO_REASON (C-82.8) — a reason absent, not a strin
   assert.deepEqual(w.ci.statementAcknowledgements(P, pub.caseId, 1, STATEMENT).rows.map((x) => x.reason),
     [astral.repeat(2000), "  I read it.  "]);
   /* the document's acknowledgement lines are unchanged: the reason is in the list, not in the bytes */
-  const text = w.docOf(pub.caseId, 1).text;
+  const text = /** @type {UnsignedDocRow} */ (w.docOf(pub.caseId, 1)).text;
   assert.equal(text.includes("I read it."), false);
-  assert.deepEqual(Object.keys(w.fm(text).completeness_acknowledgements[0]).sort(), ["at", "by", "kind", "recipient"]);
+  assert.deepEqual(Object.keys(/** @type {FrontMap} */ (/** @type {FrontList} */ (w.fm(text).completeness_acknowledgements)[0])).sort(), ["at", "by", "kind", "recipient"]);
 });
 
 test("R1, R16: an acknowledgement recorded before DEC-88 has a null reason — the column is added to a table created without it, never filled, and the list reads it as null", () => {
@@ -383,11 +393,12 @@ test("R5: op=statementack takes the grant's secretSha only from the internal req
   const { w, P } = setup();
   w.draft("DRAFT-2026-0001", P, { statement: STATEMENT }, { statementBy: "alice" });
   w.grant(S1, { grant_id: "RVG-2026-0001", draft_id: "DRAFT-2026-0001", case_id: null, edition: 1, recipient: "the auditor" });
+  /** @param {string} s */
   const url = (s) => new URL(`http://do/statementack?bySecret=1&reason=${encodeURIComponent(WORDS)}${s}`);
   const before = w.snapshot();
   /* the digest in the query, with no body, a body without it, or a body whose own is not a string: no door */
-  for (const [u, body] of [[url(`&secretSha=${S1}`), null], [url(`&secretSha=${S1}`), {}], [url(`&secretSha=${S1}`), { secretSha: 7 }],
-                           [url(`&secretSha=${S1}&draft=DRAFT-2026-0001`), { reason: WORDS }], [url(""), null], [url(""), []]])
+  for (const [u, body] of /** @type {[URL, unknown][]} */ ([[url(`&secretSha=${S1}`), null], [url(`&secretSha=${S1}`), {}], [url(`&secretSha=${S1}`), { secretSha: 7 }],
+                           [url(`&secretSha=${S1}&draft=DRAFT-2026-0001`), { reason: WORDS }], [url(""), null], [url(""), []]]))
     assert.deepEqual(caseInputsOps(w.ci, u, body).statementack(), DEAD, `${u.search} ${JSON.stringify(body)}`);
   /* a query's digest never overrides or joins the body's: a body naming a dead grant stays dead whatever the query says */
   assert.deepEqual(caseInputsOps(w.ci, url(`&secretSha=${S1}`), { secretSha: S3 }).statementack(), DEAD);

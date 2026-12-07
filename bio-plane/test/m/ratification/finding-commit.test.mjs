@@ -5,9 +5,38 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, NOW } from "./fixture.mjs";
 import { RATIFY_SCOPE_CHECKS } from "../../../src/ratification/index.mjs";
+/** @import { GateFactsAnswer, GateFactsRead } from "../../../src/ratification/index.mjs" */
+/** @import { FindingCommitArgs, EditionCommitArgs, PublishResult, RestingFinding } from "../../../src/ratification/index.mjs" */
+/** @import { DoorCall } from "./fixture.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
+
+/** `publish`'s answer as these tests read it: every member any of its arms may hold that the tests read.
+ *  @typedef {{ok?: boolean, reason?: string, code?: string, check?: string, translation?: string, detail?: string,
+ *    project?: unknown, existed?: boolean, edition?: unknown}} PublishRead */
+/** What a test sets beside the act's arguments (a field set null is left out of the act, on purpose).
+ *  @typedef {{[field: string]: unknown}} ArgsOverride */
+/** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
+const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
+/** `publish`'s answer, which the test requires to be one. @param {PublishResult} r @returns {PublishRead} */
+const answered = (r) => present(r);
+/** The arguments this module handed publication's `commitEdition` on its `i`th call, as the world recorded them (this
+ *  module's own EditionCommitArgs). @param {readonly DoorCall[]} calls @param {number} i @returns {EditionCommitArgs} */
+const commitArgs = (calls, i) => {
+  const c = calls.filter((x) => x[0] === "commitEdition")[i];
+  if (!c) return assert.fail(`no commitEdition call ${i}`);
+  return /** @type {EditionCommitArgs} what this module handed publication */ (c[1]);
+};
+/** The page a resting read asked from, as this module handed it (`{after}`), or null for none.
+ *  @param {unknown} page @returns {unknown} */
+const afterOf = (page) => (typeof page === "object" && page !== null && "after" in page ? page.after : undefined) ?? null;
 
 const Q = "INQ-2026-0001-finding", DOC = "INFO-2026-0001-evidence";
 const SIG = "-----BEGIN SSH SIGNATURE-----\nAAAA\n-----END SSH SIGNATURE-----\n";
+
+/** Gate facts the test requires to be read: the facts, or the test fails here. @param {GateFactsAnswer} f @returns {GateFactsRead} */
+const factsRead = (f) => { if (!f.ok) return assert.fail(`the facts were refused: ${JSON.stringify(f)}`); return f; };
 
 /* alice owns P; carol owns P2; bo joined P; eve is in no project. */
 function setup() {
@@ -16,14 +45,19 @@ function setup() {
   const P = w.project("Team", "alice", { joined: ["bo"] });
   const P2 = w.project("Other", "carol");
   w.inquiry(Q); w.info(DOC);
+  /** @param {string} id @param {ArgsOverride} [o] */
   const args = (id, o = {}) => ({ bundleId: id, bundleSha: w.sha(id), attestorKey: "KEY", attestorMember: "alice",
                                   gateVersion: "plane-gate/1.0", sigArmored: SIG, shas: [{ sha256: w.sha(id), path: "bundle.md", kind: "bundle", bytes: 10 }],
                                   title: "t", completeness: null, strength: null, edges: [], group: "test-group",
                                   deliveredBy: V("alice"), ...o });
+  /** @param {string} caseId @param {string} project */
   const caseOf = (caseId, project) =>
     w.st.sql.exec(`INSERT INTO cases (case_id, project_id, opened) VALUES (?, ?, ?)`, caseId, project, NOW);
-  return { w, P, P2, args, caseOf, publish: (id, o) => w.r.publish(args(id, o)) };
+  /** @param {string} id @param {ArgsOverride} [o] */
+  const publish = (id, o) => answered(w.r.publish(/** @type {FindingCommitArgs} the act's arguments as the test builds them, malformed on purpose where it says */ (/** @type {unknown} */ (args(id, o)))));
+  return { w, P, P2, args, caseOf, publish };
 }
+/** @param {{count: (t: string) => unknown}} w */
 const edits = (w) => w.count("published_bundles");
 
 test("R5: MALFORMED without the bundle, its sha, the key, the gate version, the signature or the hash list", () => {
@@ -40,7 +74,7 @@ test("R5: a finding at a sha no ratified case pins is C-58.2; anything else no r
   assert.deepEqual([a.reason, a.code, a.check, a.translation],
     ["RATIFY_FINDING_NOT_IN_A_RATIFIED_CASE", "RATIFY_FINDING_NOT_IN_A_RATIFIED_CASE", "C-58.2",
      RATIFY_SCOPE_CHECKS.RATIFY_FINDING_NOT_IN_A_RATIFIED_CASE.translation]);
-  assert.match(a.detail, /op=caseratify\) FIRST/);
+  assert.match(present(a.detail), /op=caseratify\) FIRST/);
   const b = publish(DOC);
   assert.deepEqual([b.reason, b.check], ["RATIFY_NOT_EVIDENCE_OF_A_RATIFIED_CASE", "C-58.3"]);
   assert.equal(edits(w), 0);
@@ -49,7 +83,8 @@ test("R5: a finding at a sha no ratified case pins is C-58.2; anything else no r
 test("R5: a finding a ratified case pins needs caseAuthority for the pinning project: its owner signs, a joined member or the founder delivers", () => {
   const { w, P, publish, caseOf } = setup();
   caseOf("CASE-2026-0001", P);
-  w.pub.pins.set(`${Q}@${w.sha(Q)}`, [{ case_id: "CASE-2026-0001", edition: 1, role: "load_bearing" }]);
+  const pinned = [{ case_id: "CASE-2026-0001", edition: 1, role: "load_bearing" }];
+  w.pub.pins.set(`${Q}@${w.sha(Q)}`, pinned);
   assert.equal(publish(Q, { attestorMember: "bo", deliveredBy: V("bo") }).reason, "CASE_SIGNER_NOT_AN_OWNER");
   assert.equal(publish(Q, { deliveredBy: V("eve") }).reason, "PROJECT_ACT_NOT_A_PARTICIPANT");
   assert.equal(publish(Q, { attestorMember: "carol" }).reason, "CASE_SIGNER_NOT_AN_OWNER");
@@ -65,7 +100,7 @@ test("R5: pinned by several projects' cases, some project passing both questions
   assert.equal(publish(Q, { deliveredBy: "founder" }).ok, true, "P's owner");
   const refused = publish(Q, { attestorMember: "eve", deliveredBy: "founder" });
   assert.deepEqual([refused.reason, refused.project], ["CASE_SIGNER_NOT_AN_OWNER", [P, P2].sort()[0]]);
-  assert.match(refused.detail, /a member of case CASE-2026-000\d edition \d/);
+  assert.match(present(refused.detail), /a member of case CASE-2026-000\d edition \d/);
 });
 
 test("R5: anything else crosses only as the evidence a ratified case's pinned finding rests on, under that project's authority", () => {
@@ -83,7 +118,9 @@ test("R5: anything else crosses only as the evidence a ratified case's pinned fi
 
 /* N308: publication R38 answers a page of at most 1,000 pins with a cursor; the scope arm reads from the start through
    each cursor to null, and no further once a resting finding's project admits the act. */
-const restingReads = (w) => w.calls.filter((c) => c[0] === "ratifiedFindingsRestingOn").map((c) => c[2]?.after ?? null);
+/** @param {{calls: readonly DoorCall[]}} w */
+const restingReads = (w) => w.calls.filter((c) => c[0] === "ratifiedFindingsRestingOn").map((c) => afterOf(c[2]));
+/** @param {number} n @param {{readonly [i: number]: RestingFinding}} at @returns {(RestingFinding | null)[]} */
 const spread = (n, at) => Array.from({ length: n }, (_, i) => at[i] ?? null);
 
 test("R5: over more pins than one page holds, the scope arm reads every page through each cursor to null", () => {
@@ -129,12 +166,12 @@ test("R5: with no resting project admitting, the refusal is the one the whole li
   paged.w.pub.resting.set(DOC, f);
   const b = paged.publish(DOC, eve);
   paged.w.calls.length = 0;
-  paged.w.pub.resting.set(DOC, spread(3000, { 3: f[0], 1200: f[1], 2300: f[2], 2999: f[3] }));
+  paged.w.pub.resting.set(DOC, spread(3000, { 3: present(f[0]), 1200: present(f[1]), 2300: present(f[2]), 2999: present(f[3]) }));
   const a = paged.publish(DOC, eve);
   assert.equal(a.reason, "CASE_SIGNER_NOT_AN_OWNER");
   assert.equal(a.project, [paged.P, paged.P2].sort()[0]);
   for (const x of f.filter((y) => y.project === a.project))
-    assert.ok(a.detail.includes(`${x.finding} of case ${x.case_id}`), x.finding);
+    assert.ok(present(a.detail).includes(`${x.finding} of case ${x.case_id}`), x.finding);
   assert.deepEqual(a, b, "the same refusal as one page answering every finding");
   assert.equal(restingReads(paged.w).length, 3);
   assert.equal(edits(paged.w), 0);
@@ -148,7 +185,7 @@ test("R5, R12: the commit hands publication the signed edition, the pins, the si
   const edges = [{ to: DOC, kind: "reference", disclosure: "serve" }];
   const r = publish(Q, { edition: 2, edges, memberCarriesBlocks: true, strength: [{ axis: "capture" }], deliveredBy: V("bo") });
   assert.deepEqual([r.ok, r.existed, r.edition], [true, false, 2]);
-  const [, a] = w.calls.find((c) => c[0] === "commitEdition");
+  const a = commitArgs(w.calls, 0);
   assert.deepEqual([a.bundleId, a.bundleSha, a.edition, a.edges, a.memberCarriesBlocks, a.group, a.strength],
     [Q, w.sha(Q), 2, edges, true, "test-group", [{ axis: "capture" }]]);
   assert.deepEqual(w.row(`SELECT edition, bundle_sha, attestor_member, delivered_by, gate_version FROM published_bundles WHERE bundle_id=?`, Q),
@@ -158,11 +195,11 @@ test("R5, R12: the commit hands publication the signed edition, the pins, the si
   assert.match(a.at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
   const again = publish(Q, { deliveredBy: null });
   assert.deepEqual([again.existed, again.edition], [true, 2], "a retry of the same bytes answers the edition they carry");
-  const [, b] = w.calls.filter((c) => c[0] === "commitEdition")[1];
+  const b = commitArgs(w.calls, 1);
   assert.equal(b.deliveredBy, null, "never defaulted to the signer");
   assert.equal("edition" in b, false, "an edition the bytes did not name is left to publication");
   assert.equal(w.count("published_bundles"), 1, "nothing new was written");
-  assert.equal(w.row(`SELECT delivered_by FROM published_bundles WHERE bundle_id=?`, Q).delivered_by, V("bo"), "the first delivery stands");
+  assert.equal(w.row(`SELECT delivered_by FROM published_bundles WHERE bundle_id=?`, Q)?.delivered_by, V("bo"), "the first delivery stands");
 });
 
 /* ---- R7 ---- */
@@ -174,14 +211,14 @@ test("R7: gateFacts answers the head, the lists older readers read, the register
   w.st.sql.exec(`INSERT INTO signers (key_b64, member_id, status, added) VALUES (?, 'alice', 'active', 't')`, k.keyB64);
   w.st.sql.exec(`INSERT INTO inquiry_basis (bundle_id, ord, target_id) VALUES (?, 0, ?)`, Q, DOC);
   w.st.sql.exec(`INSERT INTO refs (bundle_id, target_id) VALUES (?, ?), (?, ?)`, Q, DOC, Q, "INFO-2026-0404-gone");
-  w.registers.set(Q, [{ capture_sha: "c".repeat(64), path: "snapshots/a.pdf", bytes: 10, authored: 0 }]);
+  w.registers.set(Q, unstated([{ capture_sha: "c".repeat(64), path: "snapshots/a.pdf", bytes: 10, authored: 0 }]));
   w.bv.reach = { self: [], via: [{ finding: Q, observation: "INFO-2026-0002-obs" }] };
-  w.caseTensions.observationsNamingAuthor = (ids) => ids.map((x) => `legacy:${x}`);
+  w.caseTensions.observationsNamingAuthor = (ids) => /** @type {string[]} the observation ids this module asks about */ (ids).map((x) => `legacy:${x}`);
   w.pub.claims.set(Q, ["CASE-2026-0001"]);
-  const f = w.r.gateFacts(Q, V("eve"));
+  const f = factsRead(w.r.gateFacts(Q, V("eve")));
   assert.equal(f.ok, true);
   assert.deepEqual(f.row, { bundle_id: Q, object_type: "inquiry", current_state: "open", bundle_sha: w.sha(Q) });
-  assert.deepEqual(f.manifest.map((m) => m.kind), [w.row(`SELECT kind FROM manifest WHERE bundle_id=?`, Q).kind]);
+  assert.deepEqual(f.manifest.map((m) => m.kind), [w.row(`SELECT kind FROM manifest WHERE bundle_id=?`, Q)?.kind]);
   assert.deepEqual(f.history, w.st.sql.exec(`SELECT snap_key, sha256 FROM history WHERE bundle_id=? AND path='bundle.md'`, Q));
   assert.deepEqual(f.registers, [{ capture_sha: "c".repeat(64), path: "snapshots/a.pdf", bytes: 10 }]);
   assert.deepEqual([f.testimony, f.testimonyLegacy, f.attributionStated], [w.bv.reach, ["legacy:INFO-2026-0002-obs"], false]);
@@ -208,6 +245,7 @@ test("R7: a bundle the viewer cannot see answers byte-identically to one never m
 test("R7: a project whose existence alone the viewer may see answers membership's existence act (C-70.1)", () => {
   const { w, P } = setup();
   assert.equal(w.membership.projectVisibilitySet({ projectId: P, setting: "discoverable", by: "alice", viewer: V("alice") }).ok, true);
+  /** @type {{ok: boolean, reason?: unknown, check?: unknown, project?: unknown}} */
   const f = w.r.gateFacts(P, V("eve"));
   assert.deepEqual([f.ok, f.reason, f.check, f.project], [false, "PROJECT_SEEN_NOT_A_PARTICIPANT", "C-70.1", P]);
   assert.equal(w.r.gateFacts(P, V("alice")).ok, true);

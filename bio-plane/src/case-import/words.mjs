@@ -5,6 +5,7 @@
    malformed matter stake (DEC-304, DEC-323; K3727); the strings that file marks `unkeyed` (a refusal's `detail`, beside
    its code, which the shell never draws) stay in source. A refusal row's key is `refusal.<CODE>`. */
 import { word } from "../setup-words/index.mjs";
+/** @import { WordVars } from "../setup-words/index.mjs" */
 
 /** Every key this module reads. */
 export const WORD_KEYS = Object.freeze([
@@ -63,20 +64,26 @@ export const WORD_KEYS = Object.freeze([
   "refusal.MACHINE_CANNOT_IMPORT",
 ]);
 
+/** @type {ReadonlySet<string>} */
 const KEYS = new Set(WORD_KEYS);
 /* The keys `say` has answered since the module loaded, so a test that drives the module can show each is read
    (behaviour, never the source's text). */
+/** @type {Set<string>} */
 const asked = new Set();
+/** @returns {Set<string>} */
 export const keysRead = () => new Set(asked);
 
 /** The English of one of this module's keys, `vars` filling its placeholders (`word`, setup-words R11). A key outside
- *  `WORD_KEYS` is a programming fault and throws, so the list above is the module's whole vocabulary. */
+ *  `WORD_KEYS` is a programming fault and throws, so the list above is the module's whole vocabulary.
+ *  @param {string} key one of `WORD_KEYS` @param {WordVars} [vars] absent is no values @returns {string}
+ *  @throws {Error} when `key` is not one of `WORD_KEYS` */
 export function say(key, vars = {}) {
   if (!KEYS.has(key)) throw new Error(`case-import: ${key} is not one of this module's word keys`);
   asked.add(key);
   return word(key, vars);
 }
 
-/** A refusal row's `translation`: its code's words (`refusal.<CODE>`). */
+/** A refusal row's `translation`: its code's words (`refusal.<CODE>`).
+ *  @param {string} code @returns {string} */
 export const rowWord = (code) => say(`refusal.${code}`);
 

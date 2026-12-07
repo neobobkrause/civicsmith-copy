@@ -29,17 +29,33 @@ export const CASE_DETAILS_WORDS = Object.freeze({
   notPublished: localize("case-inputs.details.not_published", "No published edition answers to that case. A case that was never published and an id that never existed are answered alike."),
 });
 
-/** R28: a sentence of `CASE_DETAILS_WORDS` with its `{placeholders}` filled; one not in `fill` stays for the screen. */
-export const fillDetails = (key, fill = {}) => CASE_DETAILS_WORDS[key].replace(/\{([a-z_]+)\}/g, (m, k) =>
+/** A key of `CASE_DETAILS_WORDS`.
+ * @typedef {"machine" | "noSuchCase" | "notOwner" | "fieldUnknown" | "malformed" | "notStated" | "publicCurrent" | "notPublished"} CaseDetailsWordKey */
+/** A value handed in as a detail, read as an object of named parts (R21's shape test).
+ * @typedef {{readonly [part: string]: unknown}} DetailsParts */
+
+/** R28: a sentence of `CASE_DETAILS_WORDS` with its `{placeholders}` filled; one not in `fill` stays for the screen.
+ *  @param {CaseDetailsWordKey} key
+ *  @param {{readonly [name: string]: unknown}} [fill] absent is no values
+ *  @returns {string} */
+export const fillDetails = (key, fill = {}) => CASE_DETAILS_WORDS[key].replace(/\{([a-z_]+)\}/g, (/** @type {string} */ m, /** @type {string} */ k) =>
   (Object.prototype.hasOwnProperty.call(fill, k) ? String(fill[k]) : m));
 
+/** @param {string} v @returns {number} */
 const len = (v) => [...v].length;
+/** @param {unknown} v @returns {v is DetailsParts} */
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @param {number} min @param {number} max @returns {boolean} */
 const oneLine = (v, min, max) => typeof v === "string" && len(v.trim()) >= min && len(v) <= max && !/[\u0000-\u001f\u007f]/.test(v);
+/** @param {object} o @param {readonly string[]} keys @returns {string | undefined} */
 const onlyKeys = (o, keys) => Object.keys(o).find((k) => !keys.includes(k));
 
 /* R21: the first part of `value` not in its field's shape, spelled as the part is (`area[2].words`), or null when the
    value is in shape. `held(entity)` answers whether this team holds the entity. */
+/** @param {string} field the field named; one not of `CASE_DETAILS_FIELDS` is answered as itself
+ *  @param {unknown} value the value handed in
+ *  @param {(entity: string) => boolean} [held] absent holds none
+ *  @returns {string | null} */
 export function detailsShapeProblem(field, value, held = () => false) {
   const L = DETAILS_LIMITS;
   if (field === "area") {
@@ -71,18 +87,18 @@ export function detailsShapeProblem(field, value, held = () => false) {
       if (!isObj(e)) return at;
       const extra = onlyKeys(e, ["relation", "case_ref", "url", "words"]);
       if (extra) return `${at}.${extra}`;
-      if (!RELATIONS.includes(e.relation)) return `${at}.relation`;
+      if (!/** @type {readonly unknown[]} */ (RELATIONS).includes(e.relation)) return `${at}.relation`;
       if (e.case_ref === undefined && e.url === undefined) return `${at}.case_ref`;
       if (e.case_ref !== undefined) {
         const r = e.case_ref;
         if (!isObj(r) || onlyKeys(r, ["group", "case", "edition"])) return `${at}.case_ref`;
         if (typeof r.group !== "string" || !GROUP_SLUG.test(r.group)) return `${at}.case_ref.group`;
         if (typeof r.case !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(r.case) || len(r.case) > L.caseRef) return `${at}.case_ref.case`;
-        if (r.edition !== undefined && !(Number.isInteger(r.edition) && r.edition >= 1)) return `${at}.case_ref.edition`;
+        if (r.edition !== undefined && !(Number.isInteger(r.edition) && /** @type {number} */ (r.edition) >= 1)) return `${at}.case_ref.edition`;
       }
       if (e.url !== undefined) {
         let ok = typeof e.url === "string" && e.url.startsWith("https://") && len(e.url) <= L.relatedUrl && !/\s/.test(e.url);
-        if (ok) { try { ok = new URL(e.url).protocol === "https:"; } catch { ok = false; } }
+        if (ok) { try { ok = new URL(/** @type {string} */ (e.url)).protocol === "https:"; } catch { ok = false; } }
         if (!ok) return `${at}.url`;
       }
       if (e.words !== undefined && !oneLine(e.words, 1, L.relatedWords)) return `${at}.words`;

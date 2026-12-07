@@ -6,6 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, WORDS, STATEMENT } from "./fixture.mjs";
 import * as publicationModule from "../../../src/publication/index.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { AckArgs, UnsignedDocRow } from "../../../src/case-inputs/index.mjs" */
 
 function setup() {
   const w = world();
@@ -14,12 +16,13 @@ function setup() {
   w.join(P, "bo");
   return { w, P };
 }
+/** @param {World} w @param {AckArgs} a */
 const ack = (w, a) => w.ci.acknowledgeStatement({ reason: WORDS, ...a });
 
 test("R2 G47: a splice publication refuses as too large is answered refused, with its `why` and `too_large`; control: a splice that works answers neither", () => {
   const { w, P } = setup();
   const pub = w.prepare(P, "alice");
-  const held = w.docOf(pub.caseId, 1);
+  const held = /** @type {UnsignedDocRow} */ (w.docOf(pub.caseId, 1));
   const splice = w.publication.reauthorSection;
   const refusal = { ok: true, case_id: pub.caseId, edition: 1, doc_sha: held.doc_sha, reauthored: false,
                     too_large: { bytes: 1572900, bound: 1572864 }, why: "a stand-in reason the splice states" };
@@ -29,7 +32,7 @@ test("R2 G47: a splice publication refuses as too large is answered refused, wit
   assert.deepEqual([refused.reauthored, refused.doc_sha, refused.too_large, refused.why],
     [false, held.doc_sha, refusal.too_large, refusal.why], "refused, the hash unmoved, the refusal's own facts");
   assert.equal(refused.read, undefined, "no read of a re-authored document is offered");
-  assert.equal(w.docOf(pub.caseId, 1).text, held.text, "the stored text is unchanged");
+  assert.equal(/** @type {UnsignedDocRow} */ (w.docOf(pub.caseId, 1)).text, held.text, "the stored text is unchanged");
 
   const ok = ack(w, { viewer: V("bo"), caseId: pub.caseId, edition: 1 }).case_documents[0];
   assert.equal(ok.reauthored, true);
@@ -41,17 +44,17 @@ test("R2 G47 (seam, publication R21's bound): through the real publication, an a
   assert.equal(typeof bound, "number", "publication exports CASE_DOCUMENT_BYTES_MAX");
   const { w, P } = setup();
   /* the document sized to sit a few bytes under the bound: the statement is printed twice, front matter and body */
-  const probe = Buffer.byteLength(w.docOf(w.prepare(P, "alice", { statement: "x" }).caseId, 1).text);
+  const probe = Buffer.byteLength(/** @type {UnsignedDocRow} */ (w.docOf(w.prepare(P, "alice", { statement: "x" }).caseId, 1)).text);
   const statement = "x".repeat(1 + Math.floor((bound - probe - 16) / 2));
   const big = w.prepare(P, "alice", { statement });
-  const held = w.docOf(big.caseId, 1);
+  const held = /** @type {UnsignedDocRow} */ (w.docOf(big.caseId, 1));
   assert.ok(Buffer.byteLength(held.text) <= bound && bound - Buffer.byteLength(held.text) < 64, "the stored document sits at the bound");
   const refused = ack(w, { viewer: V("bo"), caseId: big.caseId, edition: 1 }).case_documents[0];
   assert.equal(refused.reauthored, false);
   assert.equal(typeof refused.why, "string");
   assert.equal(typeof refused.too_large?.bytes, "number");
   assert.equal(refused.too_large.bound, bound);
-  assert.equal(w.docOf(big.caseId, 1).text, held.text, "the stored text is unchanged");
+  assert.equal(/** @type {UnsignedDocRow} */ (w.docOf(big.caseId, 1)).text, held.text, "the stored text is unchanged");
 
   const small = w.prepare(P, "alice", { statement: STATEMENT });
   assert.equal(ack(w, { viewer: V("bo"), caseId: small.caseId, edition: 1 }).case_documents[0].reauthored, true);

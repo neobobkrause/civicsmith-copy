@@ -23,3 +23,4 @@ Kept by the coordinator (build text 2, section 8). One line per subject below: i
 - The development dashboard and the state store — owner/the-development-dashboard-and-the-state-store.md
 - Cleaning up the mis-started law-relations and standards jobs — owner/cleaning-up-the-mis-started-law-relations-and-standards-jobs.md
 - Putting a module first — owner/putting-a-module-first.md
+- Keeping case-authoring's session — owner/keeping-case-authoring-s-session.md

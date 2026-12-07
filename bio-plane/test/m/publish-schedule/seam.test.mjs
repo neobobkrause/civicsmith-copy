@@ -10,9 +10,15 @@ import { storage } from "../publication/fixture.mjs";
 import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { publishScheduleOf, PUBLISH_SCHEDULE_DECLARATIONS, SCHEDULED_CHECK_UNAVAILABLE } from "../../../src/publish-schedule/index.mjs";
+import { reasonOf, nth } from "./answers.mjs";
+/** @import { ScheduleWorld } from "./fixture.mjs" */
+/** @import { PublishEntry } from "../../../src/publish-schedule/schedule.mjs" */
+/** @import { WaitingEditionsSource, PublicationDoors, ScheduleHost } from "../../../src/publish-schedule/index.mjs" */
+/** @import { Row } from "../../../src/record-core/index.mjs" */
 
 const CASE = "CASE-2026-0001", CASE2 = "CASE-2026-0002";
 const AT = { date: "2026-10-01", time: "09:00" }, AT_UTC = "2026-10-01T12:00:00Z";
+/** @param {ScheduleWorld} w @param {string} [c] */
 const docOf = (w, c = CASE) => w.row(`SELECT doc_sha FROM case_documents WHERE case_id=? AND edition=1`, c);
 
 function base() {
@@ -25,7 +31,7 @@ function base() {
   assert.equal(w.record.setSetting("jurisdiction_profiles", ["test-port-ellery"], "admin").ok, true);
   const sched = (ps = w.ps, c = CASE) => w.record.transact(() => ps.scheduleEdition({ case: c, edition: 1,
     docSha: docOf(w, c).doc_sha, signature: SIG(1), signer: "olive", deliveredBy: V("olive"), at: AT, checked: {}, by: V("olive") }));
-  const publisher = { publishScheduled(entry, now) {
+  const publisher = { publishScheduled(/** @type {PublishEntry} */ entry, /** @type {string} */ now) {
     const r = w.record.transact(() => w.p.commitCaseEdition({ case: entry.case, edition: entry.edition, project: proj,
       scope: "The question.", roster: roles.map((x) => ({ bundle_id: x.target, version_sha: x.version_sha })),
       sigArmored: entry.signature, attestorKey: KEY, attestorMember: entry.signer, gateVersion: "plane-gate/test",
@@ -37,15 +43,18 @@ function base() {
 
 /* A stand-in publication offering exactly R77's shape (and R1's standing test, the real one's), keeping each
    registration; `r77: false` offers no R77, as today's publication. */
+/** @param {ScheduleWorld} w @param {{r77?: boolean}} [opts] */
 function standIn(w, { r77 = true } = {}) {
+  /** @type {WaitingEditionsSource[]} */
   const got = [];
-  return { got, hasCaseStanding: (doc, viewer) => w.p.hasCaseStanding(doc, viewer),
-           ...(r77 ? { registerWaitingEditions(src) {
+  return { got, hasCaseStanding: (/** @type {Row} */ doc, /** @type {string | null} */ viewer) => w.p.hasCaseStanding(doc, viewer),
+           ...(r77 ? { registerWaitingEditions(/** @type {WaitingEditionsSource} */ src) {
              if (got.length) return { ok: false, reason: "PROVIDER_DECLARED" };
              got.push(src);
              return { ok: true, module: src.module };
            } } : {}) };
 }
+/** @param {ScheduleWorld} w @param {PublicationDoors} publication @param {ScheduleHost} [host] */
 const onHost = (w, publication, host = { storage: w.st }) => publishScheduleOf(host, { storage: w.st, record: w.record,
   membership: w.membership, publication, now: () => w.clock.now });
 
@@ -88,9 +97,9 @@ test("R8 at its creation this module registers once with publication.registerWai
   const ps = onHost(w, pub, host);
   assert.equal(pub.got.length, 1, "registered once, at creation");
   assert.deepEqual(ps.waitingSource, { ok: true, module: "publish-schedule" }, "R77's answer kept");
-  const src = pub.got[0];
+  const src = nth(pub.got);
   assert.equal(src.module, "publish-schedule");
-  assert.deepEqual(Object.keys(src).filter((k) => typeof src[k] === "function").sort(), ["isWaiting", "signedAtOf", "signerOf"]);
+  assert.deepEqual(Object.entries(src).filter(([, v]) => typeof v === "function").map(([k]) => k).sort(), ["isWaiting", "signedAtOf", "signerOf"]);
   assert.equal(onHost(w, pub, host), ps, "one instance per host: never registered twice");
   assert.equal(pub.got.length, 1);
   /* none waits */
@@ -153,6 +162,7 @@ test("R10 scheduled_editions is declared to record-core's purge with the classes
   /* the purge-class arm, in the store as it stands: the declared classes are these, whoever declared them */
   const { w } = base();
   const held = w.record.declaredTables().find((t) => t.name === "scheduled_editions");
+  assert.ok(held, "the table is declared");
   const { module: _m, ...classes } = held;
   assert.deepEqual(classes, want);
   assert.ok(w.ps.purgeDeclaration && typeof w.ps.purgeDeclaration === "object", "the answer kept");
@@ -166,7 +176,7 @@ test("R10 scheduled_editions is declared to record-core's purge with the classes
   assert.deepEqual(mine, { module: "publish-schedule", ...want });
   /* the negative control: a second declaration of the table is refused TABLE_DECLARED, nothing declared */
   const again = f.record.declareTable("other", PUBLISH_SCHEDULE_DECLARATIONS.map((t) => ({ ...t })));
-  assert.equal(again.reason, "TABLE_DECLARED");
+  assert.equal(reasonOf(again), "TABLE_DECLARED");
   assert.equal(f.record.declaredTables().filter((t) => t.name === "scheduled_editions").length, 1);
   /* the whole-store purge clears a waiting row and keeps a published one */
   for (const state of ["waiting", "published", "stopped", "cancelled"])
@@ -179,7 +189,7 @@ test("R10 scheduled_editions is declared to record-core's purge with the classes
 test("R10 (the owner arm; red by name from T41-37's merge until T41-36's, plan rule 4 (13)) in the store the plane builds, scheduled_editions is declared by this module, publication no longer declaring it", () => {
   const { w } = base();
   assert.deepEqual(w.ps.purgeDeclaration, { ok: true });
-  assert.equal(w.record.declaredTables().find((t) => t.name === "scheduled_editions").module, "publish-schedule");
+  assert.equal(w.record.declaredTables().find((t) => t.name === "scheduled_editions")?.module, "publish-schedule");
 });
 
 /* ---------------------------------------------------------------- R11 */
@@ -208,9 +218,10 @@ test("R1 R10 the factory: one instance per host; it creates scheduled_editions w
   assert.equal(publishScheduleOf(w.host), w.ps, "one instance per host");
   w.ps.migrate();
   assert.deepEqual(w.rows(`SELECT * FROM scheduled_editions`), rows, "every boot keeps the rows");
-  const cols = (t) => w.rows(`PRAGMA table_info(${t})`).map((c) => [c.name, c.type, c.notnull, c.dflt_value]);
+  /** @param {string} t */
+  const cols = (t) => w.rows(`PRAGMA table_info(${t})`).map((/** @type {{name: unknown, type: unknown, notnull: unknown, dflt_value: unknown}} */ c) => [c.name, c.type, c.notnull, c.dflt_value]);
   assert.equal(cols("scheduled_editions").length, 20, "publication's 19 columns and R2's case_file (G54), added once");
   assert.deepEqual(cols("scheduled_editions").at(-1), ["case_file", "TEXT", 0, null]);
   const idx = w.rows(`SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='scheduled_editions' AND name NOT LIKE 'sqlite_%' ORDER BY name`);
-  assert.deepEqual(idx.map((r) => r.name), ["scheduled_editions_case", "scheduled_editions_due"]);
+  assert.deepEqual(idx.map((/** @type {{name: unknown}} */ r) => r.name), ["scheduled_editions_case", "scheduled_editions_due"]);
 });

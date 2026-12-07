@@ -10,8 +10,13 @@
  * K2781 (5)). The lists grow only after M-T45-4 measures them over real letters; none of R16's pinned phrasings is
  * removed without a requirement change. */
 
-const deepFreeze = (o) => { for (const v of Object.values(o)) if (v && typeof v === "object") deepFreeze(v); return Object.freeze(o); };
+/** @typedef {{[key: string]: unknown}} Members */
+/** A truthy object, arrays included (`v && typeof v === "object"`). @param {unknown} v @returns {v is Members} */
+const isObjectLike = (v) => !!v && typeof v === "object";
+/** @template {Members} T @param {T} o @returns {Readonly<T>} */
+const deepFreeze = (o) => { for (const v of Object.values(o)) if (isObjectLike(v)) deepFreeze(v); return Object.freeze(o); };
 
+/** @type {Readonly<{en: {assertion: string[], position: string[], own_benefit_ask: string[]}}>} */
 export const PHRASINGS = deepFreeze({
   en: {
     /* R16's pinned list, then the inflections of its verbs (canon's "staff illegally split the contract", S1 §B1). */

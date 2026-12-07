@@ -8,20 +8,33 @@ import { world, stubOf, bucket, SIG, KEY, caseDoc, inquiryMd } from "./fixture.m
 import { rowOf } from "../../../src/public-read/checks.mjs";
 import { bindPublishedPlane, publishedRoutes } from "../../../src/publication/worker.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+import { okOf, resultOf } from "./fixture.mjs";
+/** @import { Bucket, Query } from "./fixture.mjs" */
+/** A test world. @typedef {ReturnType<typeof world>} World */
+/** One case published over a world: the world and the Worker's environment. @typedef {{w: World, env: {PUBLISHED: Bucket}}} Scene */
+/** A finding's page body in the Worker's `publishedcase` answer, as these tests read it.
+ *  @typedef {{state?: unknown, conclusion: string | null, falsifies: string | null, authored: {conclusion?: unknown, falsifier?: unknown}}} FindingBody */
+/** The Worker's `publishedcase` answer, as these tests read it. @typedef {{findings: {body: FindingBody}[]}} PublishedCaseAnswer */
 
+/** @param {unknown} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 bindPublishedPlane({
   json, STORE_SILENT_REASON: "STORE_DID_NOT_ANSWER", STORE_SILENT_DETAIL: "silent", PUBLISHED_STORE: "bio",
-  doAnswer: async (res) => { let out = null; try { out = await (await res).json(); } catch { out = null; }
-                             return out && out.ok === true ? { answered: true, result: out.result } : { answered: false }; },
+  doAnswer: /** @param {Promise<Response> | Response} res */ async (res) => {
+                             /** @type {unknown} */ let out = null; try { out = await (await res).json(); } catch { out = null; }
+                             return out && okOf(out) === true ? { answered: true, result: resultOf(out) } : { answered: false }; },
+  /** @param {string} op */
   storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502),
+  /** @param {string} op @param {string} argument @param {string} shape @param {string} [error] */
   requiredArgument: (op, argument, shape, error) => ({ ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error }),
 });
+/** @param {World} w @param {{PUBLISHED: Bucket}} env @param {Query} q */
 const call = async (w, env, q) => {
   const url = new URL("https://plane/?op=publishedcase");
   for (const [k, v] of Object.entries(q)) url.searchParams.set(k, String(v));
   return publishedRoutes({ op: "publishedcase", url, env, stub: stubOf(w) });
 };
+/** @param {string} t */
 const enc = (t) => new TextEncoder().encode(t);
 
 const CASE = "CASE-2026-2400", F = "INQ-2026-2400-case";
@@ -31,6 +44,8 @@ const CLAIM = "The sewer transfer was authorised by the council.", FALSIFIER = "
 const AUTHORED = "The transfer was authorised.", AUTHORED_F = "A signed minute saying otherwise.";
 
 /* One case over F whose bytes are `md` (an inquiry document), the case document optionally stating F's conclusion row. */
+/** @param {{extra?: string[], section?: {claim: string, falsifier: string} | null, row?: {claim: string, falsifier: string} | null}} [given]
+ *  @returns {Scene} */
 function published({ extra = [], section = null, row = null } = {}) {
   const w = world();
   w.member("olive");
@@ -55,7 +70,17 @@ function published({ extra = [], section = null, row = null } = {}) {
   env.PUBLISHED.m.set(`bio/published/${pin}`, enc(bytes));
   return { w, env };
 }
-const bodyOf = async ({ w, env }) => (await (await call(w, env, { id: F })).json()).findings[0].body;
+/** The first finding's body in the Worker's answer; as reading a member of nothing, a TypeError where it answers none.
+ *  @param {Scene} scene @returns {Promise<FindingBody>} */
+const bodyOf = async ({ w, env }) => {
+  /* R2: the Worker's own answer, decoded */
+  const answer = /** @type {PublishedCaseAnswer} */ (await (await call(w, env, { id: F })).json());
+  const first = answer.findings[0];
+  if (!first) throw new TypeError("the answer holds no finding");
+  return first.body;
+};
+/** A body's words, as calling a string's method on them reads them: a TypeError where they are not a string. @param {unknown} v */
+const text = (v) => { if (typeof v !== "string") throw new TypeError("not a string"); return v; };
 const authored = [`conclusion: "${AUTHORED}"`, `falsifier: "${AUTHORED_F}"`];
 
 test("R39 a concluded finding (words in front matter, no words in the section) answers its claim and falsifier as words, never a heading", async () => {
@@ -63,7 +88,7 @@ test("R39 a concluded finding (words in front matter, no words in the section) a
   assert.equal(b.state, "published");
   assert.equal(b.conclusion, AUTHORED);
   assert.equal(b.falsifies, AUTHORED_F);
-  assert.equal(b.conclusion.includes("##") || b.falsifies.includes("##"), false);
+  assert.equal(text(b.conclusion).includes("##") || text(b.falsifies).includes("##"), false);
   assert.deepEqual([b.authored.conclusion, b.authored.falsifier], [AUTHORED, AUTHORED_F], "`authored` is unchanged");
 });
 

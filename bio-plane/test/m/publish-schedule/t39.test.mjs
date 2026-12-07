@@ -6,10 +6,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, infoMd } from "./fixture.mjs";
 import { rowOf } from "../../../src/publication/checks.mjs";
+import { pageOf, nth } from "./answers.mjs";
+/** @import { PublishEntry } from "../../../src/publish-schedule/schedule.mjs" */
 
 const CASE = "CASE-2026-0001";
 const S1 = "ab".repeat(32), S3 = "ef".repeat(32);
+/** @param {string} ref @param {string} sha @param {string} [why] */
 const DOC = (ref, sha, why = "stale-document-copy") => ({ ref, sha, kind: "document", why });
+/** @param {string} ref @param {string} sha @param {string} [why] */
 const PHOTO = (ref, sha, why = "a mark was withdrawn since the case was prepared") => ({ ref, sha, kind: "photo", why });
 
 function base() {
@@ -42,12 +46,12 @@ test("R2 (T39) publication R57 a waiting edition stopped at its time by C-122.6 
     cc.marksLapsed = () => answer;
     /* ratification's publisher, played as its R42 answers a commit refusal: one entry per refusal, the commit's code and
        translation in `cause` (ratification's own tests judge its entries) */
-    w.ps.registerScheduledPublisher("ratification", { publishScheduled(entry, now) {
+    w.ps.registerScheduledPublisher("ratification", { publishScheduled(/** @type {PublishEntry} */ entry, /** @type {string} */ now) {
       const r = w.record.transact(() => w.p.commitCaseEdition({ case: entry.case, edition: entry.edition, project: proj,
         scope: "The question.", roster, sigArmored: entry.signature, attestorKey: "AAAAC3NzaC1lZDI1NTE5AAAAIKEY",
         attestorMember: entry.signer, gateVersion: "plane-gate/test", deliveredBy: entry.delivered_by, at: now }));
       return r.ok ? { published: true, published_at: now }
-        : { stopped: r.refusals.map((x) => ({ code: "SCHEDULED_CHECK_REFUSED", check: x.check, translation: x.translation,
+        : { stopped: r.refusals.map((/** @type {{check: string, translation: string, code: string}} */ x) => ({ code: "SCHEDULED_CHECK_REFUSED", check: x.check, translation: x.translation,
                                               cause: { code: x.code, translation: x.translation } })) };
     } });
     const before = w.snapshot(["published_cases", "published_case_members", "published_shas", "cases"]);
@@ -58,7 +62,7 @@ test("R2 (T39) publication R57 a waiting edition stopped at its time by C-122.6 
         return { code: "SCHEDULED_CHECK_REFUSED", translation: row.translation, check: row.check,
                  cause: { code, translation: row.translation } }; });
     assert.deepEqual(out.taken, [{ case: CASE, edition: 1, state: "stopped", reasons: want }]);
-    const e = w.ps.scheduledEditions({}).editions[0];
+    const e = nth(pageOf(w.ps.scheduledEditions({})).editions);
     assert.deepEqual([e.state, e.reasons], ["stopped", want], "kept as answered, read back whole");
     assert.deepEqual(w.snapshot(["published_cases", "published_case_members", "published_shas", "cases"]), before, "nothing committed");
   }

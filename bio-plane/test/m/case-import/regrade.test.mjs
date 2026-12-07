@@ -2,11 +2,21 @@
    the door (`op=importregrade`) over a fixture edition with one lowered grade. Every refusal is shown with its negative control. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rowOk, seeded, imp, caseFile, door, V, F1, F2, F3 } from "./fixture.mjs";
+import { rowOk, seeded, imp, caseFile, V, F1, F2, F3 } from "./fixture.mjs";
 import { importedFindingRef } from "../../../src/inquiry-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-import { LENS_LIMIT, LENS_UNDETERMINED, REGRADE_UNTOUCHED, REGRADE_NO_OWN_LENS, againstBar } from "../../../src/case-import/index.mjs";
+import { LENS_LIMIT, LENS_UNDETERMINED, REGRADE_UNTOUCHED, REGRADE_NO_OWN_LENS, againstBar, caseImportOps } from "../../../src/case-import/index.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { RegradeAnswer, RegradedFinding } from "../../../src/case-import/index.mjs" */
 
+/** `importregrade` as the door runs it (the fixture's `door`): the stamp `viewer` in the query, every other field in the body.
+ *  @param {World} w @param {{viewer?: string | null, readonly [field: string]: unknown}} given @returns {RegradeAnswer} */
+const door = (w, { viewer = null, ...fields }) => {
+  const q = new URLSearchParams();
+  if (viewer !== null) q.set("viewer", viewer);
+  return caseImportOps(w.ci, new URL(`http://x/?${q}`), fields).importregrade();
+};
+/** @param {string} grade */
 const g = (grade) => ({ state: "graded", grade });
 const S1 = "scrutiny-official-statements", S2 = "pattern-late-filings";
 /* the edition prints two statements of its lens; F1's capture was lowered from B to C by S1 at its first leg */
@@ -23,10 +33,15 @@ async function setup() {
   w.bar(OWN_BAR);
   const a = await imp(w, caseFile({ apps: APPS, printedLens: PRINTED }));
   assert.equal(a.ok, true, JSON.stringify(a).slice(0, 300));
-  const regrade = (lens, who = "alice", x = {}) => door(w, "importregrade", { viewer: V(who), import: a.import, edition: 1, lens, ...x });
+  /** @param {unknown} lens @param {string} [who] @param {Readonly<Record<string, unknown>>} [x] @returns {RegradeAnswer} */
+  const regrade = (lens, who = "alice", x = {}) => door(w, { viewer: V(who), import: a.import, edition: 1, lens, ...x });
   return { w, a, regrade };
 }
-const by = (r) => Object.fromEntries(r.findings.map((f) => [f.finding, f]));
+/** @param {RegradeAnswer} r @returns {Record<string, RegradedFinding>} */
+const by = (r) => {
+  if (r.ok !== true) return assert.fail(JSON.stringify(r).slice(0, 300));
+  return Object.fromEntries(r.findings.map((f) => [f.finding, f]));
+};
 
 test("R27 as_published moves nothing: every finding is as the source published it, nothing moved, no statement named, and the answer states the checker's limit by its key", async () => {
   const { w, a, regrade } = await setup();
@@ -50,29 +65,33 @@ test("R27 as_published moves nothing: every finding is as the source published i
 test("R27 removed restores the lowered grade and names the statement that moved it, with what it touched and the statement as the edition prints it, against this group's bar and the source's", async () => {
   const { regrade } = await setup();
   const f = by(await regrade("removed"));
-  assert.deepEqual(f[F1].published.pair, { capture: g("C"), connection: g("C") });
-  assert.deepEqual(f[F1].pair, { capture: g("B"), connection: g("C") }, "capture restored to what it was before the statement lowered it");
-  assert.equal(f[F1].moved, true);
-  assert.deepEqual(f[F1].because, [{ statement: S1, kind: "scrutiny", subject: "official statements", text: PRINTED[0].text,
+  const f1 = f[F1], f2 = f[F2];
+  assert.ok(f1 && f2);
+  assert.deepEqual(f1.published.pair, { capture: g("C"), connection: g("C") });
+  assert.deepEqual(f1.pair, { capture: g("B"), connection: g("C") }, "capture restored to what it was before the statement lowered it");
+  assert.equal(f1.moved, true);
+  assert.deepEqual(f1.because, [{ statement: S1, kind: "scrutiny", subject: "official statements", text: PRINTED[0]?.text,
     touched: { target: "leg", ord: 0, effect: "grade_lowered", from: "B", to: "C" } }]);
   /* this group's bar (B, C): short on capture as published, met once restored; the source's bar (B, B) is read beside it */
-  assert.deepEqual(f[F1].published.bar_met, { own: againstBar("load_bearing", { capture: g("C"), connection: g("C") }, OWN_BAR).meets,
+  assert.deepEqual(f1.published.bar_met, { own: againstBar("load_bearing", { capture: g("C"), connection: g("C") }, OWN_BAR).meets,
                                                  source: againstBar("load_bearing", { capture: g("C"), connection: g("C") }, { capture: "B", connection: "B" }).meets });
-  assert.equal(f[F1].published.bar_met.own, false);
-  assert.equal(f[F1].bar_met.own, true);
-  assert.equal(f[F1].bar_met.source, false, "the source's bar is read on connection C, which the restored capture does not change");
+  assert.equal(f1.published.bar_met.own, false);
+  assert.equal(f1.bar_met?.own, true);
+  assert.equal(f1.bar_met?.source, false, "the source's bar is read on connection C, which the restored capture does not change");
   /* control: a finding the file records no application for is not moved and says nothing in the lens touches it */
-  assert.deepEqual([f[F2].moved, f[F2].because, f[F2].stated], [false, [], REGRADE_UNTOUCHED]);
-  assert.deepEqual(f[F2].pair, f[F2].published.pair);
-  assert.equal(f[F1].stated, undefined, "a finding the lens touches carries no such sentence");
+  assert.deepEqual([f2.moved, f2.because, f2.stated], [false, [], REGRADE_UNTOUCHED]);
+  assert.deepEqual(f2.pair, f2.published.pair);
+  assert.equal(f1.stated, undefined, "a finding the lens touches carries no such sentence");
 });
 
 test("R27 the reader's own lens re-weighs under the statements in force here: with the statement in force the lowered grade stands", async () => {
   const { w, regrade } = await setup();
   w.lens.inForce.set(S1, true);
   const f = by(await regrade("own"));
-  assert.equal(f[F1].moved, false, "S1 is in this group's lens, so its application stands as published");
-  assert.deepEqual(f[F1].pair, f[F1].published.pair);
+  const f1 = f[F1];
+  assert.ok(f1);
+  assert.equal(f1.moved, false, "S1 is in this group's lens, so its application stands as published");
+  assert.deepEqual(f1.pair, f1.published.pair);
   /* the lens is the reading member's: asked at scope instance with the viewer */
   assert.deepEqual(w.lens.asked.at(-1), { statement: S1, scope: "instance", viewer: V("alice") });
 });
@@ -82,16 +101,18 @@ test("R27 refusals: another lens is REGRADE_LENS_UNKNOWN naming lens; an import 
   const before = w.snapshot();
   const bad = await regrade("sideways");
   rowOk(bad, "REGRADE_LENS_UNKNOWN");
+  if (bad.ok !== false) assert.fail(JSON.stringify(bad).slice(0, 300));
+  assert.ok(typeof bad.detail === "string");
   assert.match(bad.detail, /\blens\b/);
   rowOk(await regrade(undefined), "REGRADE_LENS_UNKNOWN");
-  const none = await door(w, "importregrade", { viewer: V("alice"), import: "0".repeat(64), edition: 1, lens: "removed" });
+  const none = await door(w, { viewer: V("alice"), import: "0".repeat(64), edition: 1, lens: "removed" });
   rowOk(none, "IMPORT_NO_SUCH_EDITION");
-  const noEdition = await door(w, "importregrade", { viewer: V("alice"), import: a.import, edition: 9, lens: "removed" });
+  const noEdition = await door(w, { viewer: V("alice"), import: a.import, edition: 9, lens: "removed" });
   rowOk(noEdition, "IMPORT_NO_SUCH_EDITION");
   for (const who of ["carol", "dave"]) {
     const r = await regrade("removed", who);
     rowOk(r, "IMPORT_NO_SUCH_EDITION");
-    assert.deepEqual(r, await door(w, "importregrade", { viewer: V(who), import: a.import, edition: 1, lens: "removed" }));
+    assert.deepEqual(r, await door(w, { viewer: V(who), import: a.import, edition: 1, lens: "removed" }));
   }
   assert.equal((await regrade("removed", "carol")).import, a.import, "the refusal names what was asked, as R4's absence does");
   assert.deepEqual(w.snapshot(), before, "nothing written");
@@ -129,10 +150,15 @@ test("R28 a lens that cannot be read answers lens undetermined and, for each fin
   }
   /* control: the same edition read when determined carries moved */
   w.lens.inForce.set(S1, false);
-  assert.equal(Object.hasOwn(by(await regrade("own"))[F1], "moved"), true);
+  const determined = by(await regrade("own"))[F1];
+  assert.ok(determined);
+  assert.equal(Object.hasOwn(determined, "moved"), true);
   /* a re-weighing that cannot be made reads the same way */
   w.lens.throws = true;
   const down = await regrade("removed");
   assert.equal(down.lens, "undetermined");
-  assert.equal(Object.hasOwn(down.findings[0], "moved"), false);
+  if (down.ok !== true) assert.fail(JSON.stringify(down).slice(0, 300));
+  const first = down.findings[0];
+  assert.ok(first);
+  assert.equal(Object.hasOwn(first, "moved"), false);
 });
