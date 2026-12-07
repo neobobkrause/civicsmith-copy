@@ -85,7 +85,7 @@ import { readAmount, fiscalKeyOf } from "./money-cells.mjs";
 /** A table calc-grammar answers streamed (its R22): its fields, and a function answering its rows as arrays of cells.
  *  @typedef {{ readonly fields: readonly { readonly name: string }[], readonly rows: () => Iterable<GivenList> }} StreamedTable */
 /** R4 (K1734): a table answered as row objects. @typedef {{ fields, rows: { [field: string]: Given }[] }} RowTable */
-/** R8: where a recompute first differs from what is stored. @typedef {{ path: string, stored: Computed, recomputed: Computed }} Difference */
+/** R8: where a recompute first differs from what is stored. @typedef {{ path: string, stored, recomputed }} Difference */
 /** R39: a drawn item's standing over its visits. @typedef {"yes" | "no" | "disagree" | "could_not_tell" | "not_visited"} Standing */
 /** R38: a `calc_visits` row (own channel). @typedef {{ draw_key: string, seq: number, project: string | null, item: string, testimony: string,
  *    finding: string, exhibits_json: string, visitor: string, observed_at: string | null, recorded_at: string }} VisitRow */
@@ -2538,7 +2538,7 @@ export class Calculations {
    * ===================================================================== */
 
   /** R11: `onInputChanged(module, fn)`, one registration per module (membership's `listenerRefusal`). */
-  /** @param {string} module @param {(notice: InputNotice) => unknown} fn @returns {ListenerAnswer} */
+  /** @param {string} module @param fn @returns {ListenerAnswer} */
   onInputChanged(module, fn) {
     const r = listenerRefusal(this.#inputListeners, module, fn);
     if (r) return r;
@@ -2870,7 +2870,7 @@ export class Calculations {
 
   /** R14 (G55): `onIngestWork(module, fn)`, one registration per module (membership's `listenerRefusal`): told `{at}` after the commit of an act that
    *  starts a background ingest, as `file-safety` tells its consumers (`onFileWork`). */
-  /** @param {string} module @param {(notice: IngestNotice) => Promise<unknown> | void} fn @returns {ListenerAnswer} */
+  /** @param {string} module @param fn @returns {ListenerAnswer} */
   onIngestWork(module, fn) {
     const r = listenerRefusal(this.#ingestListeners, module, fn);
     if (r) return r;
