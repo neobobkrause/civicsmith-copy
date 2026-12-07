@@ -32,17 +32,20 @@ export { AI_USE_SCHEMA, AI_USE_TABLES } from "./schema.mjs";
 export { AI_USE_CHECKS, AI_USE_WORDS, LIMIT_WORD_BY_SCOPE, UNJUDGED_WORD, WHOSE_WORD, PERIOD_WORD, WHEN_WORD, MONTH_WORD,
   LIMIT_FIELD_WORD, useInlineWord, useNameWord, fillWords } from "./checks.mjs";
 
-/** @import { RecordCore } from "../record-core/index.mjs" */
+/** @import { RecordCore, TableEntry } from "../record-core/index.mjs" */
 /** @import { Membership, SqlHandle, NotTheOwnerRefusal } from "../membership/index.mjs" */
 /** @import { NotAnAdmin } from "../member-roster/index.mjs" */
 /** @import { AiAccounts, Refusal as AccountsRefusal, UsesAnswer } from "../ai-accounts/index.mjs" */
-/** @import { WordKey, WhoseKind } from "./checks.mjs" */
+/** @import { WhoseKind } from "./checks.mjs" */
+/** @import { TableDecl } from "./schema.mjs" */
 
 /**
  * The storage a Durable Object hands its modules (`ctx.storage`), the part this module and the providers it builds on
  * the same storage read: its SQL handle, as membership states it.
  * @typedef {Object} AiUseStorage
  * @property {SqlHandle} sql
+ * @property {<T>(fn: () => T) => T} [transactionSync] the storage's own transaction, where it has one
+ * @property {undefined} [storage] a storage holds no storage of its own
  */
 /**
  * What `aiUseOf` and `AiUse` are handed: a Durable Object's context, its storage under `storage` (the host record-core,
@@ -66,7 +69,8 @@ export { AI_USE_CHECKS, AI_USE_WORDS, LIMIT_WORD_BY_SCOPE, UNJUDGED_WORD, WHOSE_
  * @property {Membership} [membership]
  * @property {AiAccounts} [accounts]
  * @property {CitesReader} [connections]
- * @property {unknown} [zone] the group's zone, or a function answering it; anything but a non-empty string reads as UTC
+ * @property {string | (() => unknown)} [zone] the group's zone, or a function answering it; anything but a non-empty
+ *   string reads as UTC
  * @property {(() => unknown) | null} [now] the instance clock, a function of milliseconds (R17)
  * @property {AiUseEnv | null} [env] the store's environment (R17)
  */
@@ -90,6 +94,7 @@ export { AI_USE_CHECKS, AI_USE_WORDS, LIMIT_WORD_BY_SCOPE, UNJUDGED_WORD, WHOSE_
  * @property {string | null} project_id
  * @property {string | null} set_by
  * @property {string | null} set_at
+ * @storedrows ai_limits
  */
 /**
  * One change to a limit as `ai_limit_history` holds it (R2, R12).
@@ -103,6 +108,7 @@ export { AI_USE_CHECKS, AI_USE_WORDS, LIMIT_WORD_BY_SCOPE, UNJUDGED_WORD, WHOSE_
  * @property {number | null} inclusive
  * @property {string | null} by
  * @property {string} at
+ * @storedrows ai_limit_history
  */
 /**
  * A limit first reached in a period, as `ai_limit_reached` holds it (R5).
@@ -113,6 +119,30 @@ export { AI_USE_CHECKS, AI_USE_WORDS, LIMIT_WORD_BY_SCOPE, UNJUDGED_WORD, WHOSE_
  * @property {string} period
  * @property {string} period_start
  * @property {string} reached_at
+ * @storedrows ai_limit_reached
+ */
+/**
+ * One row of the counter `ai_usage` (R1): one owner's, member's, local day's, use's and mode's figures.
+ * @typedef {Object} UsageRow
+ * @property {string} owner
+ * @property {string} member
+ * @property {string} day
+ * @property {string} use
+ * @property {string} mode
+ * @property {number} calls
+ * @property {number} input_tokens
+ * @property {number} output_tokens
+ * @property {number} cache_read_input_tokens
+ * @property {number} cache_creation_input_tokens
+ * @property {number} cost_micro_usd
+ * @property {number} tokens_unstated
+ * @property {number} cost_unstated
+ * @storedrows ai_usage
+ */
+/**
+ * One migration this module has carried out (R1, R2).
+ * @typedef {{name: string, at: string}} MigrationRow
+ * @storedrows ai_use_migrations
  */
 /**
  * One use's summed figures, as the counter `ai_usage` answers them (R1, R4).
@@ -142,13 +172,16 @@ export { AI_USE_CHECKS, AI_USE_WORDS, LIMIT_WORD_BY_SCOPE, UNJUDGED_WORD, WHOSE_
  * @property {number} cost_unstated
  * @property {string} first_at
  * @property {string} last_at
+ * @storedrows ai_use_acts
  */
+/** R10: the measure of one act an estimate reads. @typedef {{calls: number, tokens: number, cost_micro_usd: number, cost_unstated: number}} ActMeasure */
 /**
  * One model and effort an act's conversations ran at, as `ai_use_act_models` holds it (R15): '' where none was stated.
  * @typedef {Object} ActModelRow
  * @property {string} model
  * @property {string} effort
  * @property {number} calls
+ * @storedrows ai_use_act_models
  */
 /**
  * One exploring ask and its approval, as `ai_explore_asks` holds it (R9).
@@ -159,6 +192,7 @@ export { AI_USE_CHECKS, AI_USE_WORDS, LIMIT_WORD_BY_SCOPE, UNJUDGED_WORD, WHOSE_
  * @property {string | null} asked_at
  * @property {string | null} approved_by
  * @property {string | null} approved_at
+ * @storedrows ai_explore_asks
  */
 /**
  * A refusal this module answers (R8, R13): its code and row (`run-rules`' for `AI_RUN_CONSUME_INVALID` and
@@ -182,12 +216,18 @@ export { AI_USE_CHECKS, AI_USE_WORDS, LIMIT_WORD_BY_SCOPE, UNJUDGED_WORD, WHOSE_
  * @property {string} [owner]
  */
 /**
- * What a refusal names beside its row (`UseRefusal`'s optional members).
+ * What a refusal names beside its row (`UseRefusal`'s optional members), and the sentence it answers.
  * @typedef {Object} RefusalExtra
  * @property {string} [word]
  * @property {string} [field]
+ * @property {true} [unjudged]
+ * @property {WhoseKind | null} [whose]
+ * @property {string | null} [use]
+ * @property {string} [scope]
+ * @property {string} [unit]
+ * @property {string} [period]
+ * @property {string | null} [period_start]
  * @property {string} [owner]
- * @property {WhoseKind} [whose]
  * @property {string} [translation]
  */
 /**
@@ -231,14 +271,13 @@ export { AI_USE_CHECKS, AI_USE_WORDS, LIMIT_WORD_BY_SCOPE, UNJUDGED_WORD, WHOSE_
  * @typedef {{scope: string, unit: string, period: string, amount: number, inclusive: boolean | null, reached: boolean}} BindingLimit
  */
 /**
- * R4 `aiUsageMine`'s answer: a member's own use per paying account and kind of use, for a day or a month.
- * @typedef {Object} MemberUsage
- * @property {true} ok
- * @property {string} member
- * @property {string} [month]
- * @property {string | null} [day]
- * @property {string} zone
- * @property {{owner: string, whose: WhoseKind | null, uses: UseSums[], limits: BindingLimit[]}[]} payers
+ * R4: a member's own use of one paying account, against each limit of it that bound them.
+ * @typedef {{owner: string, whose: WhoseKind | null, uses: UseSums[], limits: BindingLimit[]}} PayerUsage
+ */
+/**
+ * R4 `aiUsageMine`'s answer: a member's own use per paying account and kind of use, for a local day or for a month.
+ * @typedef {{ok: true, member: string, day: string | null, zone: string, payers: PayerUsage[]}
+ *   | {ok: true, member: string, month: string, zone: string, payers: PayerUsage[]}} MemberUsage
  */
 /**
  * R5: one limit first reached in its current period.
@@ -252,7 +291,8 @@ export { AI_USE_CHECKS, AI_USE_WORDS, LIMIT_WORD_BY_SCOPE, UNJUDGED_WORD, WHOSE_
 /** R9 `exploreAsk`'s answer. @typedef {{ok: true, key: string, owner: string, day: string, minted: boolean}} AskMade */
 /**
  * R10: a range of acts' cost: money, or tokens with calls; or "not known yet" (as words) until enough are measured.
- * @typedef {{low: number, high: number, unit: string, measured: number, calls?: {low: number, high: number, unit: string}}} Range
+ * @typedef {{low: number, high: number, unit: string, measured: number}
+ *   | {low: number, high: number, unit: string, calls: {low: number, high: number, unit: string}, measured: number}} Range
  */
 /**
  * R9: one pending ask, with its queue sentence and R10's rough cost.
@@ -331,6 +371,10 @@ const ALL_FIGURES = /** @type {const} */ ([...TOKEN_FIGURES, "total_cost_usd", "
  * @typedef {{mode: unknown, model: unknown, effort: unknown, usage: unknown, calls: unknown}} UseEntry
  */
 /**
+ * What `#used` sums over: one use's (else every use but `excluded`), one member's, and the period's days up to `through`.
+ * @typedef {{use?: string | null, member?: string | null, excluded?: Set<string> | null, through?: string | null}} UsedOptions
+ */
+/**
  * R1: a use counted.
  * @typedef {Object} Counted
  * @property {true} ok
@@ -358,8 +402,6 @@ export const EXPLORE_WHAT_MAX = 2000;
 /** R15 (T50; N1168): an effort a conversation ran at, a lowercase word of at most 16 letters. */
 const EFFORT_WORD = /^[a-z]{1,16}$/;
 
-/** R1, R2: whether `v` is one of `ai-accounts.USE_KINDS` (its R14). @param {unknown} v @returns {v is string} */
-const isUseKind = (v) => typeof v === "string" && USE_KINDS.includes(v);
 /** A caught error's words, read only for its message (ARCH's decision "Unknown values a module reads from its own
  *  channel", case 2): its message where it has one, else the value itself. @param {unknown} err @returns {string} */
 const errorWords = (err) => String(err && typeof err === "object" && "message" in err && err.message || err);
@@ -394,6 +436,18 @@ const whoseOf = (p) => (p.kind === "group" ? "group" : p.kind === "project" ? "p
 const tokensOf = (r) => Number(r.input_tokens) + Number(r.output_tokens) + Number(r.cache_read_input_tokens)
   + Number(r.cache_creation_input_tokens);
 
+/**
+ * Rows of this module's own tables (R7), read by SQL: `tables` names each table the statement reads (its keys), and
+ * the store runs the statement with its bindings.
+ * @carriestable keys
+ * @param {{[table: string]: true}} tables
+ * @param {SqlHandle} store
+ * @param {string} query
+ * @param {...unknown} bindings
+ * @returns {unknown[]}
+ */
+function rowsOf(tables, store, query, ...bindings) { return [...store.exec(query, ...bindings)]; }
+
 /** R13: every sentence and fill this module reads, by its `words.json` key (`AI_USE_WORDS`). */
 const WORDS_BY_KEY = new Map(Object.entries(AI_USE_WORDS));
 /** R13: the words `words.json` holds for `key`. Every key this module reads is one `AI_USE_WORDS` holds, its tests
@@ -411,6 +465,7 @@ function say(key) {
 export class AiUse {
   /** @param {AiUseContext} ctx @param {AiUseDeps} [deps] */
   constructor(ctx, deps = {}) {
+    /** @type {AiUseContext} */
     this.ctx = ctx;
     const storage = ctx && ctx.storage ? ctx.storage : ctx;
     /** @type {SqlHandle} */
@@ -418,19 +473,18 @@ export class AiUse {
     this.#deps = deps || {};
     /* R17 (K5132, K5148): the clock this instance was handed (`now`, a function of milliseconds), and the store's
        environment (`env.BIO_NOW_MS`), set here or by `aiUseOps`; both are read by `#nowMs` */
+    /** @type {(() => unknown) | null} */
     this.clock = typeof this.#deps.now === "function" ? this.#deps.now : null;
+    /** @type {AiUseEnv | null} */
     this.env = this.#deps.env && typeof this.#deps.env === "object" ? this.#deps.env : null;
+    /** @type {RecordCore} */
     this.record = this.#deps.record || recordOf(ctx);
+    /** @type {Membership} */
     this.membership = this.#deps.membership || membershipOf(ctx, { record: this.record });
   }
   /** @type {AiUseDeps} */
   #deps;
 
-  /** Rows of this module's own tables (R7), read by SQL: each row as its table holds it (R2: its own channel).
-   *  @template T @param {string} q @param {...unknown} a @returns {T[]} */
-  #rows(q, ...a) { return /** @type {T[]} its own tables */ ([...this.sql.exec(q, ...a)]); }
-  /** @template T @param {string} q @param {...unknown} a @returns {T | null} */
-  #one(q, ...a) { /** @type {T[]} */ const r = this.#rows(q, ...a); return r.length ? r[0] ?? null : null; }
   /** @returns {AiAccounts} */
   #accounts() { return this.#deps.accounts || aiAccountsOf(this.ctx, { record: this.record, membership: this.membership }); }
   /** @returns {CitesReader} */
@@ -445,8 +499,8 @@ export class AiUse {
    *  old tables dropped (T42; N848), then declared to record-core. Idempotent; run at the first construction
    *  (`aiUseOf`). */
   migrate() {
-    /** @param {string} t @returns {string[]} */
-    const cols = (t) => this.#rows(`PRAGMA table_info(${t})`).map((/** @type {{name: string}} */ r) => r.name);
+    /** @param {string} t the table whose columns the store describes */
+    const cols = (t) => [...this.sql.exec(`PRAGMA table_info(${t})`)].map((r) => r.name);
     const before = cols("ai_usage");
     const carried = before.length && !before.includes("owner");
     if (carried) this.sql.exec(`ALTER TABLE ai_usage RENAME TO ai_usage_before_t40`);
@@ -475,15 +529,15 @@ export class AiUse {
    *  a migrated store holds no table a fresh one lacks; a store whose carry already ran but which still holds the table
    *  drops it here, at its next migration. */
   #carryCeilings() {
-    if (!this.#one(`SELECT name FROM ai_use_migrations WHERE name='ceilings'`)) this.#carryCeilingsOnce();
+    if (!rowsOf({ ai_use_migrations: true }, this.sql, `SELECT name FROM ai_use_migrations WHERE name='ceilings'`).length) this.#carryCeilingsOnce();
     this.sql.exec(`DROP TABLE IF EXISTS ai_ceilings`);
   }
 
   #carryCeilingsOnce() {
     const now = stampInstant("second", this.#nowMs());
-    /** @type {{holder: unknown, tokens: unknown, calls: unknown}[]} the pre-T40 ceilings, as its own table held them */
-    const held = this.#rows(`SELECT name FROM sqlite_master WHERE type='table' AND name='ai_ceilings'`).length
-      ? this.#rows(`SELECT holder, tokens, calls FROM ai_ceilings ORDER BY holder`) : [];
+    /* the pre-T40 ceilings, each column as the store hands it back */
+    const held = [...this.sql.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name='ai_ceilings'`)].length
+      ? [...this.sql.exec(`SELECT holder, tokens, calls FROM ai_ceilings ORDER BY holder`)] : [];
     for (const c of held) {
       const own = typeof c.holder === "string" && c.holder.startsWith("member:") ? parseOwner(c.holder) : null;
       const target = c.holder === "copy" ? { owner: "group", scope: "per_member" } : own ? { owner: own.owner, scope: "overall" } : null;
@@ -504,7 +558,10 @@ export class AiUse {
    *  @throws {Error} when record-core refuses the declaration */
   declareTables() {
     if (this.#declared) return false;
-    const answer = this.record.declareTable("ai-use", AI_USE_TABLES.map((t) => ({ ...t, keys: [...t.keys] })));
+    /** @param {TableDecl} t @returns {string | TableEntry} */
+    const entry = (t) => ({ name: t.name, keys: [...t.keys], purge: t.purge, expunge: t.expunge, export: t.export,
+      sight: t.sight, derive: t.derive, version_chain: t.version_chain });
+    const answer = this.record.declareTable("ai-use", AI_USE_TABLES.map(entry));
     if (answer && answer.ok === false)
       throw new Error(`ai-use: record-core refused its table declaration: ${answer.reason} (${"table" in answer ? answer.table : undefined})`);
     this.#declared = true;
@@ -716,7 +773,7 @@ export class AiUse {
       if (!p) return bad(localize("ai-use.index.the_use_names_no_paying", "the use names no paying account: 'group', 'project:<id>' or 'member:<id>'."));
       const id = memberIdOf(member);
       if (!id) return bad("the use names no member whose act it was.");
-      if (!isUseKind(use)) return bad(`the use '${String(use).slice(0, 40)}' is not a kind of use (${USE_KINDS.join(", ")}).`);
+      if (!(typeof use === "string" && USE_KINDS.includes(use))) return bad(`the use '${String(use).slice(0, 40)}' is not a kind of use (${USE_KINDS.join(", ")}).`);
       if (act !== null && act !== undefined && (typeof act !== "string" || !/^[A-Za-z0-9._:-]{1,128}$/.test(act)))
         return bad("its act is not a run's or an act's id.");
       /* an act is now absent or an id of one character or more */
@@ -798,7 +855,7 @@ export class AiUse {
    *  @param {string} owner @returns {Set<string>} */
   #exclusive(owner) {
     /** @type {{scope: string}[]} */
-    const rows = this.#rows(`SELECT DISTINCT scope FROM ai_limits WHERE owner=? AND inclusive=0`, owner);
+    const rows = /** @type {{scope: string}[]} its own table */ (rowsOf({ ai_limits: true }, this.sql, `SELECT DISTINCT scope FROM ai_limits WHERE owner=? AND inclusive=0`, owner));
     return new Set(rows.map((r) => r.scope));
   }
 
@@ -806,7 +863,7 @@ export class AiUse {
    *  `excluded`), for `member` alone when named, and with `through` only the period's days up to it (R14). `usd` in
    *  whole cents, rounded up so a limit is never reached late.
    *  @param {string} owner @param {string} unit @param {string} period @param {string} day
-   *  @param {{use?: string | null, member?: string | null, excluded?: Set<string> | null, through?: string | null}} [opts]
+   *  @param {UsedOptions} [opts]
    *  @returns {number} */
   #used(owner, unit, period, day, { use = null, member = null, excluded = null, through = null } = {}) {
     const where = [`owner = ?`, AiUse.#inPeriod(period)], args = [owner, day];
@@ -815,8 +872,8 @@ export class AiUse {
     if (member) { where.push("member = ?"); args.push(member); }
     if (!use && excluded && excluded.size) { where.push(localize("ai-use.index.use_not_in_map", "use NOT IN ({map})", { map: String([...excluded].map(() => "?").join(",")) })); args.push(...excluded); }
     /** @type {{t: number, c: number, m: number}} an aggregate answers one row */
-    const r = this.#one(`SELECT COALESCE(SUM(input_tokens + output_tokens + cache_read_input_tokens + cache_creation_input_tokens), 0) t,
-                                COALESCE(SUM(calls), 0) c, COALESCE(SUM(cost_micro_usd), 0) m FROM ai_usage WHERE ${where.join(" AND ")}`, ...args) ?? { t: 0, c: 0, m: 0 };
+    const r = (/** @type {{t: number, c: number, m: number}[]} its own table */ (rowsOf({ ai_usage: true }, this.sql, `SELECT COALESCE(SUM(input_tokens + output_tokens + cache_read_input_tokens + cache_creation_input_tokens), 0) t,
+                                COALESCE(SUM(calls), 0) c, COALESCE(SUM(cost_micro_usd), 0) m FROM ai_usage WHERE ${where.join(" AND ")}`, ...args)))[0] ?? { t: 0, c: 0, m: 0 };
     if (unit === "tokens") return Number(r.t);
     if (unit === "calls") return Number(r.c);
     return Math.ceil(Number(r.m) / 1e4);
@@ -827,19 +884,19 @@ export class AiUse {
    *  @param {string | null} [through] @returns {number} */
   #mostByAMember(owner, unit, period, day, through = null) {
     /** @type {{member: string}[]} */
-    const ids = this.#rows(`SELECT DISTINCT member FROM ai_usage WHERE owner = ? AND ${AiUse.#inPeriod(period)}`, owner, day);
+    const ids = /** @type {{member: string}[]} its own table */ (rowsOf({ ai_usage: true }, this.sql, `SELECT DISTINCT member FROM ai_usage WHERE owner = ? AND ${AiUse.#inPeriod(period)}`, owner, day));
     return ids.reduce((m, r) => Math.max(m, this.#used(owner, unit, period, day, { member: r.member, through })), 0);
   }
 
   /** The limits held for `owner`, every one or one scope's.
    *  @param {string} owner @param {string | null} [scope] @returns {LimitRow[]} */
   #limits(owner, scope = null) {
-    return scope ? this.#rows(`SELECT * FROM ai_limits WHERE owner=? AND scope=? ORDER BY scope, unit, period`, owner, scope)
-      : this.#rows(`SELECT * FROM ai_limits WHERE owner=? ORDER BY scope, unit, period`, owner);
+    return scope ? /** @type {LimitRow[]} its own table */ (rowsOf({ ai_limits: true }, this.sql, `SELECT * FROM ai_limits WHERE owner=? AND scope=? ORDER BY scope, unit, period`, owner, scope))
+      : /** @type {LimitRow[]} its own table */ (rowsOf({ ai_limits: true }, this.sql, `SELECT * FROM ai_limits WHERE owner=? ORDER BY scope, unit, period`, owner));
   }
   /** @param {string} owner @param {string} scope @param {string} unit @param {string} period @returns {LimitRow | null} */
   #limit(owner, scope, unit, period) {
-    return this.#one(`SELECT * FROM ai_limits WHERE owner=? AND scope=? AND unit=? AND period=?`, owner, scope, unit, period);
+    return (/** @type {LimitRow[]} its own table */ (rowsOf({ ai_limits: true }, this.sql, `SELECT * FROM ai_limits WHERE owner=? AND scope=? AND unit=? AND period=?`, owner, scope, unit, period)))[0] ?? null;
   }
 
   /** R3: the first limit of `p` reached for `use` (and `member`) at `ms`, as `{lim, start}`, else null: the use's own,
@@ -849,7 +906,7 @@ export class AiUse {
   #reachedFor(p, use, member, ms) {
     const { day } = this.#dayOf(ms);
     const excluded = this.#exclusive(p.owner);
-    /** @param {LimitRow} lim @param {{use?: string | null, member?: string | null, excluded?: Set<string> | null}} opts */
+    /** @param {LimitRow} lim @param {UsedOptions} opts */
     const over = (lim, opts) => this.#used(p.owner, lim.unit, lim.period, day, opts) >= Number(lim.amount);
     for (const lim of use ? this.#limits(p.owner, use) : [])
       if (over(lim, { use })) return { lim, start: AiUse.#start(lim.period, day) };
@@ -870,8 +927,8 @@ export class AiUse {
     const excluded = this.#exclusive(p.owner);
     for (const lim of this.#limits(p.owner)) {
       const start = AiUse.#start(lim.period, day);
-      if (this.#one(`SELECT owner FROM ai_limit_reached WHERE owner=? AND scope=? AND unit=? AND period=? AND period_start=?`,
-                    p.owner, lim.scope, lim.unit, lim.period, start)) continue;
+      if (rowsOf({ ai_limit_reached: true }, this.sql, `SELECT owner FROM ai_limit_reached WHERE owner=? AND scope=? AND unit=? AND period=? AND period_start=?`,
+                    p.owner, lim.scope, lim.unit, lim.period, start).length) continue;
       const used = lim.scope === "overall" ? this.#used(p.owner, lim.unit, lim.period, day, { excluded })
         : lim.scope === "per_member" ? this.#mostByAMember(p.owner, lim.unit, lim.period, day)
         : this.#used(p.owner, lim.unit, lim.period, day, { use: lim.scope });
@@ -1007,7 +1064,7 @@ export class AiUse {
           stored = amount;
         }
       }
-      const useScope = isUseKind(scope);
+      const useScope = typeof scope === "string" && USE_KINDS.includes(scope);
       if (inclusive !== undefined && inclusive !== null && (!useScope || typeof inclusive !== "boolean"))
         return this.#invalid("inclusive", useScope ? localize("ai-use.index.inclusive_is_true_or_false", "inclusive is true or false.") : localize("ai-use.index.inclusive_is_set_only_for", "inclusive is set only for a limit on one kind of use."));
       /* DEC-49 REGION is-limit-unit-unavailable */
@@ -1043,7 +1100,7 @@ export class AiUse {
     /** @param {string} why */
     const failClosed = (why) => this.#limitReached(p, null, use, null, why);
     if (!p) return failClosed(localize("ai-use.fail_closed.use_names_paying", "the use names no paying account, so its limits cannot be judged."));
-    if (!isUseKind(use)) return failClosed(localize("ai-use.fail_closed.kind_use_limits", "'{use}' is not a kind of use, so its limits cannot be judged.", { use: String(String(use).slice(0, 40)) }));
+    if (!(typeof use === "string" && USE_KINDS.includes(use))) return failClosed(localize("ai-use.fail_closed.kind_use_limits", "'{use}' is not a kind of use, so its limits cannot be judged.", { use: String(String(use).slice(0, 40)) }));
     try {
       if (use === "explore" && this.#exploreOf(p) === "no") return this.#exploreOff(p);
       const hit = this.#reachedFor(p, use, memberIdOf(member), this.#ms(at));
@@ -1078,8 +1135,8 @@ export class AiUse {
     const { day, zone } = this.#dayOf(at);
     const m = typeof month === "string" && /^\d{4}-\d{2}$/.test(month.trim()) ? month.trim() : day.slice(0, 7);
     /** @type {SumsRow[]} */
-    const rows = this.#rows(`SELECT use, ${AiUse.#SUMS} FROM ai_usage WHERE owner = ? AND substr(day, 1, 7) = ?
-                             GROUP BY use ORDER BY use`, p.owner, m);
+    const rows = /** @type {SumsRow[]} its own table */ (rowsOf({ ai_usage: true }, this.sql, `SELECT use, ${AiUse.#SUMS} FROM ai_usage WHERE owner = ? AND substr(day, 1, 7) = ?
+                             GROUP BY use ORDER BY use`, p.owner, m));
     return { ok: true, owner: p.owner, month: m, zone, uses: rows.map((r) => ({ use: r.use, ...AiUse.#sums(r, true) })) };
   }
 
@@ -1095,8 +1152,8 @@ export class AiUse {
     const m = typeof month === "string" && /^\d{4}-\d{2}$/.test(month.trim()) ? month.trim() : null;
     const d = m ? null : typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day.trim()) ? day.trim() : today.day;
     /** @type {SumsRow[]} */
-    const rows = this.#rows(`SELECT owner, use, ${AiUse.#SUMS} FROM ai_usage WHERE member = ? AND
-                             ${m ? "substr(day, 1, 7) = ?" : "day = ?"} GROUP BY owner, use ORDER BY owner, use`, id, m ?? d);
+    const rows = /** @type {SumsRow[]} its own table */ (rowsOf({ ai_usage: true }, this.sql, `SELECT owner, use, ${AiUse.#SUMS} FROM ai_usage WHERE member = ? AND
+                             ${m ? "substr(day, 1, 7) = ?" : "day = ?"} GROUP BY owner, use ORDER BY owner, use`, id, m ?? d));
     const owners = [...new Set(rows.map((r) => r.owner))];
     const payers = owners.map((o) => {
       const p = parseOwner(o);
@@ -1125,7 +1182,7 @@ export class AiUse {
       /** @type {Reached[]} */
       const out = [];
       /** @type {ReachedRow[]} */
-      const held = this.#rows(`SELECT * FROM ai_limit_reached ORDER BY reached_at, owner, scope, unit, period`);
+      const held = /** @type {ReachedRow[]} its own table */ (rowsOf({ ai_limit_reached: true }, this.sql, `SELECT * FROM ai_limit_reached ORDER BY reached_at, owner, scope, unit, period`));
       for (const r of held) {
         const p = parseOwner(r.owner);
         if (!p || r.period_start !== AiUse.#start(r.period, day) || !this.#owns(p, viewer)) continue;
@@ -1168,7 +1225,7 @@ export class AiUse {
       const c = this.#accounts();
       /** @param {{project?: unknown, use?: unknown}} args */
       const keptAway = (args) => { try { return c.aiKeptAway(args); } catch { return KEPT_AWAY_UNREADABLE; } };
-      const away = keptAway({ use: "explore", ...(p.kind === "project" ? { project: p.id } : {}) });
+      const away = p.kind === "project" ? keptAway({ use: "explore", project: p.id }) : keptAway({ use: "explore" });
       if (away) return away;
       if (!this.#inScope(p, question)) return this.#outOfScope(p);
       if (p.kind === "group") {
@@ -1189,7 +1246,7 @@ export class AiUse {
   }
 
 /** @param {Owner} p @param {string} day @returns {boolean} */
-  #approved(p, day) { return !!this.#one(`SELECT approved_at FROM ai_explore_asks WHERE owner=? AND day=? AND approved_at IS NOT NULL`, p.owner, day); }
+  #approved(p, day) { return !!rowsOf({ ai_explore_asks: true }, this.sql, `SELECT approved_at FROM ai_explore_asks WHERE owner=? AND day=? AND approved_at IS NOT NULL`, p.owner, day).length; }
 
   /** R9 `exploreAsk({owner, at, what})`: for an owner whose `explore` is `ask`, records at most one pending ask a local
    *  day stating what is worth exploring (`what`, a statement or a list of the questions); a second ask that day answers
@@ -1210,7 +1267,7 @@ export class AiUse {
     const { day } = this.#dayOf(ms);
     const key = `explore-ask:${p.owner}:${day}`;
     /** @type {{asked_at: string | null} | null} */
-    const held = this.#one(`SELECT asked_at FROM ai_explore_asks WHERE owner=? AND day=?`, p.owner, day);
+    const held = (/** @type {{asked_at: string | null}[]} its own table */ (rowsOf({ ai_explore_asks: true }, this.sql, `SELECT asked_at FROM ai_explore_asks WHERE owner=? AND day=?`, p.owner, day)))[0] ?? null;
     if (held && held.asked_at) return { ok: true, key, owner: p.owner, day, minted: false };
     this.#transact(() => {
       if (held) this.sql.exec(`UPDATE ai_explore_asks SET what=?, asked_at=? WHERE owner=? AND day=?`, text, AiUse.#iso(ms), p.owner, day);
@@ -1233,8 +1290,8 @@ export class AiUse {
       /** @type {PendingAsk[]} */
       const asks = [];
       /** @type {AskRow[]} */
-      const pending = this.#rows(`SELECT * FROM ai_explore_asks WHERE day=? AND asked_at IS NOT NULL AND approved_at IS NULL
-                                  ORDER BY asked_at, owner`, day);
+      const pending = /** @type {AskRow[]} its own table */ (rowsOf({ ai_explore_asks: true }, this.sql, `SELECT * FROM ai_explore_asks WHERE day=? AND asked_at IS NOT NULL AND approved_at IS NULL
+                                  ORDER BY asked_at, owner`, day));
       for (const r of pending) {
         const p = parseOwner(r.owner);
         if (!p || !this.#owns(p, viewer)) continue;
@@ -1264,7 +1321,7 @@ export class AiUse {
     const now = AiUse.#iso(this.#ms(at));
     const who = memberIdOf(by) === "admin" ? "admin" : `member:${memberIdOf(by)}`;
     this.#transact(() => {
-      if (this.#one(`SELECT day FROM ai_explore_asks WHERE owner=? AND day=?`, p.owner, d))
+      if (rowsOf({ ai_explore_asks: true }, this.sql, `SELECT day FROM ai_explore_asks WHERE owner=? AND day=?`, p.owner, d).length)
         this.sql.exec(`UPDATE ai_explore_asks SET approved_by=COALESCE(approved_by, ?), approved_at=COALESCE(approved_at, ?)
                        WHERE owner=? AND day=?`, who, now, p.owner, d);
       else this.sql.exec(`INSERT INTO ai_explore_asks (owner, day, approved_by, approved_at, project_id) VALUES (?, ?, ?, ?, ?)`,
@@ -1272,7 +1329,7 @@ export class AiUse {
       return { ok: true };
     });
     /** @type {{approved_by: string | null, approved_at: string | null} | null} the row this act just wrote */
-    const r = this.#one(`SELECT approved_by, approved_at FROM ai_explore_asks WHERE owner=? AND day=?`, p.owner, d);
+    const r = (/** @type {{approved_by: string | null, approved_at: string | null}[]} its own table */ (rowsOf({ ai_explore_asks: true }, this.sql, `SELECT approved_by, approved_at FROM ai_explore_asks WHERE owner=? AND day=?`, p.owner, d)))[0] ?? null;
     return { ok: true, owner: p.owner, day: d, approved_by: r ? r.approved_by : null, approved_at: r ? r.approved_at : null };
   }
 
@@ -1282,11 +1339,10 @@ export class AiUse {
    *  yet"` under `ESTIMATE_SAMPLE.min`; money when every act in the sample stated a cost, else tokens with calls. */
 /** @param {Owner} p @param {string} use @param {string} mode @param {number} count @returns {Range | string} */
   #estimate(p, use, mode, count) {
-    /** @type {ActRow[]} */
-    const acts = this.#rows(`SELECT calls, tokens, cost_micro_usd, cost_unstated FROM ai_use_acts WHERE owner=? AND use=? AND mode=?
-                             ORDER BY last_at DESC, act DESC LIMIT ?`, p.owner, use, mode, ESTIMATE_SAMPLE.of);
+    const acts = /** @type {ActMeasure[]} its own table */ (rowsOf({ ai_use_acts: true }, this.sql, `SELECT calls, tokens, cost_micro_usd, cost_unstated FROM ai_use_acts WHERE owner=? AND use=? AND mode=?
+                             ORDER BY last_at DESC, act DESC LIMIT ?`, p.owner, use, mode, ESTIMATE_SAMPLE.of));
     if (acts.length < ESTIMATE_SAMPLE.min) return localize("question-explorer.known", "not known yet");
-    /** @param {(a: ActRow) => number} f */
+    /** @param {(a: ActMeasure) => number} f */
     const range = (f) => { const v = acts.map(f); return { low: Math.min(...v) * count, high: Math.max(...v) * count }; };
     if (acts.every((a) => Number(a.cost_unstated) === 0)) {
       const r = range((a) => Number(a.cost_micro_usd));
@@ -1305,7 +1361,7 @@ export class AiUse {
     if (!p) return this.#invalid("owner", localize("ai-use.index.an_estimate_is_for", "an estimate is for 'group', 'project:<id>' or 'member:<id>'."));
     const bar = this.#ownerBar(p, viewer, "read");
     if (bar) return bar;
-    if (!isUseKind(use)) return this.#invalid("use", localize("ai-use.index.an_estimate_names_a_kind", "an estimate names a kind of use ({USE_KINDS}).", { USE_KINDS: String(USE_KINDS.join(", ")) }));
+    if (!(typeof use === "string" && USE_KINDS.includes(use))) return this.#invalid("use", localize("ai-use.index.an_estimate_names_a_kind", "an estimate names a kind of use ({USE_KINDS}).", { USE_KINDS: String(USE_KINDS.join(", ")) }));
     const m = typeof mode === "string" && mode.trim() ? mode.trim() : use;
     const n = count === undefined || count === null ? 1 : count;
     if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 1) return this.#invalid("count", localize("ai-use.index.an_estimates_count_is_a", "an estimate's count is a whole number of one or more."));
@@ -1320,14 +1376,14 @@ export class AiUse {
     const id = typeof run === "string" && run ? run : typeof act === "string" && act ? act : null;
     if (!id || !memberIdOf(viewer)) return { ok: true, found: false };
     /** @type {ActRow[]} */
-    const acts = this.#rows(`SELECT * FROM ai_use_acts WHERE act=? ORDER BY owner`, id);
+    const acts = /** @type {ActRow[]} its own table */ (rowsOf({ ai_use_acts: true }, this.sql, `SELECT * FROM ai_use_acts WHERE act=? ORDER BY owner`, id));
     const rows = acts.filter((r) => { const p = parseOwner(r.owner); return p && this.#owns(p, viewer); });
     const r = rows[0];
     if (!r) return { ok: true, found: false };
     /* R15: the models and efforts its conversations ran at, first seen first, '' read back as null */
     /** @type {ActModelRow[]} */
-    const models = this.#rows(`SELECT model, effort, calls FROM ai_use_act_models WHERE owner = ? AND act = ? ORDER BY seq`,
-      r.owner, id);
+    const models = /** @type {ActModelRow[]} its own table */ (rowsOf({ ai_use_act_models: true }, this.sql, `SELECT model, effort, calls FROM ai_use_act_models WHERE owner = ? AND act = ? ORDER BY seq`,
+      r.owner, id));
     const by_model = models.map((m) => ({ model: m.model === "" ? null : m.model, effort: m.effort === "" ? null : m.effort, calls: Number(m.calls) }));
     return { ok: true, found: true, act: id, owner: r.owner, use: r.use, mode: r.mode, calls: Number(r.calls), tokens: Number(r.tokens),
              tokens_unstated: Number(r.tokens_unstated) > 0,
@@ -1362,7 +1418,7 @@ export class AiUse {
                  used: money(l.unit, used), reached: used >= Number(l.amount), set_by: l.set_by, set_at: l.set_at };
       });
       /** @type {HistoryRow[]} */
-      const changes = this.#rows(`SELECT * FROM ai_limit_history WHERE owner=? ORDER BY seq`, p.owner);
+      const changes = /** @type {HistoryRow[]} its own table */ (rowsOf({ ai_limit_history: true }, this.sql, `SELECT * FROM ai_limit_history WHERE owner=? ORDER BY seq`, p.owner));
       const history = changes.map((h) => ({ change: h.change, scope: h.scope, unit: h.unit, period: h.period, amount: money(h.unit, h.amount),
                        inclusive: h.inclusive === null ? null : !!h.inclusive, by: h.by, at: h.at }));
       return { ok: true, owner: p.owner, zone, limits, history };
@@ -1400,8 +1456,8 @@ export class AiUse {
       const { day, zone } = this.#dayOf(at);
       const span = AiUse.#daysEnding(day, 30);
       /** @type {{day: string, calls: number, micro: number}[]} */
-      const perDay = this.#rows(`SELECT day, SUM(calls) calls, SUM(cost_micro_usd) micro FROM ai_usage
-                                        WHERE owner = ? AND day >= ? AND day <= ? GROUP BY day`, p.owner, span[0], day);
+      const perDay = /** @type {{day: string, calls: number, micro: number}[]} its own table */ (rowsOf({ ai_usage: true }, this.sql, `SELECT day, SUM(calls) calls, SUM(cost_micro_usd) micro FROM ai_usage
+                                        WHERE owner = ? AND day >= ? AND day <= ? GROUP BY day`, p.owner, span[0], day));
       /** @param {{day: string, calls: number, micro: number}} r @returns {[string, {day: string, calls: number, micro: number}]} */
       const entry = (r) => [r.day, r];
       const byDay = new Map(perDay.map(entry));
@@ -1420,8 +1476,8 @@ export class AiUse {
         return { scope: l.scope, unit: l.unit, period: l.period, period_start: AiUse.#start(l.period, day),
                  used: money(l.unit, used), limit: money(l.unit, l.amount) };
       }) : [{ scope: "overall", unit: "usd", period: "month", period_start: AiUse.#start("month", day),
-              used: Number((this.#one(`SELECT COALESCE(SUM(cost_micro_usd), 0) m FROM ai_usage WHERE owner = ? AND
-                                      ${AiUse.#inPeriod("month")} AND day <= ?`, p.owner, day, day) ?? { m: 0 }).m) / 1e6, limit: null }];
+              used: Number(((/** @type {{m: number}[]} its own table */ (rowsOf({ ai_usage: true }, this.sql, `SELECT COALESCE(SUM(cost_micro_usd), 0) m FROM ai_usage WHERE owner = ? AND
+                                      ${AiUse.#inPeriod("month")} AND day <= ?`, p.owner, day, day)))[0] ?? { m: 0 }).m) / 1e6, limit: null }];
       return { ok: true, owner: p.owner, zone, days, periods };
     } catch {
       return { ok: true, owner: p.owner, days: null, periods: null, unreadable: true };
@@ -1469,7 +1525,8 @@ export function aiUseOps(use, url, body, env = null) {
   if (env && typeof env === "object") use.env = env;
   /** @param {string} k */
   const q = (k) => url.searchParams.get(k);
-  /** @type {{owner?: unknown}} the body's fields, each checked by the act it reaches */
+  /** @type {{owner?: unknown, scope?: unknown, unit?: unknown, period?: unknown, amount?: unknown, inclusive?: unknown,
+   *    day?: unknown, at?: unknown, by?: unknown}} the body's fields, each checked by the act it reaches */
   const b = body && typeof body === "object" && !Array.isArray(body) ? body : {};
   return {
     ailimitset: () => use.aiLimitSet({ ...b, by: q("by") }),
