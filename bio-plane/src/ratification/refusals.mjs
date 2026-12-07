@@ -14,7 +14,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** A refusal with its catalogue row (DEC-49): its code, the row's check and translation, and what happened in words.
  *  @typedef {{ok: false, reason: string, code: string, check: string, translation: string, detail: string}} RowRefusal */
 /** R2: a caller refused by how it arrived, naming its class. @typedef {RowRefusal & {op: "caseratify", tokenClass: string}} FenceRefusal */
-/** R2, R3: C-53.12, the observations still naming their author. @typedef {RowRefusal & {caseId: string, edition: number,
+/** R2, R3: C-53.12, the observations still naming their author. @typedef {RowRefusal & {caseId: string | null, edition: number | null,
  *  observations: string[]}} TestimonyCaseRefusal */
 /** One statement of an edition's attribution as the signed-for-review bytes state it (`case-tensions` R5's `stated`).
  *  @typedef {{capture?: string, observation?: string, level: string | null, shown: string | null}} StatedAttribution */
@@ -25,18 +25,18 @@ import { word, localize } from "../setup-words/index.mjs";
  *  current?: readonly AttributionStatement[]}} AttributionFacts */
 /** A row's key: its observation, or its capture where it has no observation and has a capture.
  *  @typedef {{observation: string | undefined} | {capture: string | undefined}} AttributionKey */
-/** R2, R3: C-92.10, each unchosen observation or capture with why. @typedef {RowRefusal & {caseId: string, edition: number,
+/** R2, R3: C-92.10, each unchosen observation or capture with why. @typedef {RowRefusal & {caseId: string | null, edition: number | null,
  *  unchosen: (AttributionKey & {why: string | null})[]}} UnchosenRefusal */
-/** R2, R3: C-92.11, the observations whose statements drifted. @typedef {RowRefusal & {caseId: string, edition: number,
+/** R2, R3: C-92.11, the observations whose statements drifted. @typedef {RowRefusal & {caseId: string | null, edition: number | null,
  *  observations: (string | undefined)[]}} StaleRefusal */
 /** R35: one uncorroborated leg, `{member, observation}` or `{member, document}`, as strength answers it.
  *  @typedef {{member: string, observation?: string, document?: string}} Uncorroborated */
-/** R35: C-58.5. @typedef {RowRefusal & {caseId: string, edition: number, uncorroborated: Uncorroborated[]}} AnonymousTestimonyRefusal */
+/** R35: C-58.5. @typedef {RowRefusal & {caseId: string | null, edition: number | null, uncorroborated: Uncorroborated[]}} AnonymousTestimonyRefusal */
 /** C-65.1: what the project stands on now, for one roster member. @typedef {{state: string, relationship?: string | null,
  *  version?: string | null, why?: string | null}} ConclusionNow */
 /** C-65.1: a roster member whose project conclusion is not the one the document records. @typedef {{target: string,
  *  now: ConclusionNow}} MovedMember */
-/** C-65.1. @typedef {RowRefusal & {caseId: string, edition: number, project: string | null, moved: readonly MovedMember[]}} ConclusionMovedRefusal */
+/** C-65.1. @typedef {RowRefusal & {caseId: string | null, edition: number | null, project: string | null, moved: readonly MovedMember[]}} ConclusionMovedRefusal */
 /** R18: the pre-flight's own refusal, which has no catalogue row. @typedef {{ok: false, reason: "NO_ATTESTING_KEY",
  *  code: "NO_ATTESTING_KEY", signer: string | null, detail: string, remedy: string}} NoAttestingKeyRefusal */
 /** R50: one approval given, by its member, at what it approved (null where it said no instant).
@@ -47,7 +47,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** R50: the rule or the approvals could not be read, and why. @typedef {{unreadable: string, approvers?: undefined,
  *  approvals?: undefined, missing?: undefined}} ApprovalsUnreadable */
 /** R50: `approvalsRead`'s answer where a rule is in force. @typedef {ApprovalsRead | ApprovalsUnreadable} ApprovalsAnswer */
-/** R49: C-58.11. @typedef {RowRefusal & {caseId: string, edition: number, approvalSha: string | null,
+/** R49: C-58.11. @typedef {RowRefusal & {caseId: string | null, edition: number | null, approvalSha: string | null,
  *  approvers: (string | null)[] | null, missing: (string | null)[] | null, not_carried: readonly (string | null)[] | null}} ApprovalMissingRefusal */
 /** R50: what the registered approval reader's `rule()` answers: null, the bare list of approvers, or `{approvers}`.
  *  @typedef {readonly unknown[] | {readonly approvers?: unknown} | null | undefined} ApprovalRule */
@@ -55,7 +55,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** R50: what the reader's `approvals(...)` answers: the list, or `{approvals}`.
  *  @typedef {readonly ApprovalGiven[] | {readonly approvals?: readonly ApprovalGiven[]} | null | undefined} ApprovalsGiven */
 /** R50: the registered approval reader (`review`, its R32), each door of which may throw.
- *  @typedef {{rule(): ApprovalRule, approvals(args: {case: string, edition: number, docSha: string}): ApprovalsGiven}} ApprovalReader */
+ *  @typedef {{rule(): ApprovalRule, approvals(args: {case: string | null, edition: number | null, docSha: string | null}): ApprovalsGiven}} ApprovalReader */
 /** R49 (K2533): one row of a document's own `approvals:` block (`case-grammar` R26). @typedef {{readonly by?: unknown} | null | undefined} CarriedApproval */
 
 /** @param {unknown} v @returns {v is readonly unknown[]} */
@@ -96,7 +96,7 @@ export function operatorCaseRefusal(cls) {
    depth, on an observation that still NAMES ITS AUTHOR in its own files (written before MK-6) does not cross:
    MEMBER-KNOWLEDGE-DESIGN.md §4.1 keeps those fenced, because the level lives outside the bundle and cannot hide a
    name the bundle itself prints. `legacy` is publication's `attributionFacts(doc).legacy`; none answers null. */
-/** @param {string} caseId @param {number} edition @param {readonly string[] | null | undefined} legacy
+/** @param {string | null} caseId @param {number | null} edition @param {readonly string[] | null | undefined} legacy
  *  @returns {TestimonyCaseRefusal | null} */
 export function testimonyCaseRefusal(caseId, edition, legacy) {
   if (!isList(legacy) || !legacy.length) return null;
@@ -123,7 +123,7 @@ export function testimonyCaseRefusal(caseId, edition, legacy) {
 const keyOf = (r) => (r.observation || !r.capture ? { observation: r.observation } : { capture: r.capture });
 /** @param {AttributionRow} r @returns {string | undefined} */
 const idOf = (r) => Object.values(keyOf(r))[0];
-/** @param {string} caseId @param {number} edition @param {AttributionFacts | null | undefined} attr
+/** @param {string | null} caseId @param {number | null} edition @param {AttributionFacts | null | undefined} attr
  *  @returns {UnchosenRefusal | null} */
 export function attributionUnchosenRefusal(caseId, edition, attr) {
   const unchosen = (attr && isList(attr.current) ? attr.current : []).filter((r) => !r.level);
@@ -136,7 +136,7 @@ export function attributionUnchosenRefusal(caseId, edition, attr) {
   /* END DEC-49 REGION is-attribution-unchosen */
 }
 
-/** @param {string} caseId @param {number} edition @param {AttributionFacts | null | undefined} attr
+/** @param {string | null} caseId @param {number | null} edition @param {AttributionFacts | null | undefined} attr
  *  @returns {StaleRefusal | null} */
 export function attributionStaleRefusal(caseId, edition, attr) {
   const current = attr && isList(attr.current) ? attr.current : [];
@@ -164,7 +164,7 @@ export function attributionStaleRefusal(caseId, edition, attr) {
    off-the-record source a member attests at those levels (strength R34; DEC-119 (3)). `offenders` is each `{member,
    observation}` or `{member, document}` strength answers uncorroborated, as the act's store half and the pre-flight
    both compute it (`./index.mjs`); it names no author, attesting member or source. None answers null. */
-/** @param {string} caseId @param {number} edition @param {readonly Uncorroborated[] | null | undefined} offenders
+/** @param {string | null} caseId @param {number | null} edition @param {readonly Uncorroborated[] | null | undefined} offenders
  *  @returns {AnonymousTestimonyRefusal | null} */
 export function anonymousTestimonyRefusal(caseId, edition, offenders) {
   if (!isList(offenders) || !offenders.length) return null;
@@ -179,7 +179,7 @@ export function anonymousTestimonyRefusal(caseId, edition, offenders) {
    still stands on the conclusion it records (INVESTIGATIVE-SESSION.md §7.1 items 4 and 9). `moved` is each roster
    member whose project conclusion is not the one the document records, as `ratifyCaseDocument` and the pre-flight
    both compute it; none answers null. */
-/** @param {string} caseId @param {number} edition @param {string | null} project
+/** @param {string | null} caseId @param {number | null} edition @param {string | null} project
  *  @param {readonly MovedMember[] | null | undefined} moved @returns {ConclusionMovedRefusal | null} */
 export function conclusionMovedRefusal(caseId, edition, project, moved) {
   if (!isList(moved) || !moved.length) return null;
@@ -209,7 +209,7 @@ export function noAttestingKeyRefusal(signer) {
    whose approval is held but not carried in the document's own `approvals:` block (`notCarried`), so a signed file
    proves its own approvals. `read` is `approvalsRead`'s answer: null (no rule, nothing asked) answers null;
    `{unreadable}` refuses too, since an edition is never signed with its approvals unchecked. */
-/** @param {string} caseId @param {number} edition @param {string | null | undefined} approvalSha
+/** @param {string | null} caseId @param {number | null} edition @param {string | null | undefined} approvalSha
  *  @param {ApprovalsAnswer | null | undefined} read @param {readonly (string | null)[]} [notCarried]
  *  @returns {ApprovalMissingRefusal | null} */
 export function approvalMissingRefusal(caseId, edition, approvalSha, read, notCarried = []) {
@@ -246,7 +246,7 @@ export function approvalsNotCarried(read, carried) {
    shape. `rule()` answers null, `{approvers: [ids]}` or the bare list; `approvals(...)` the list or `{approvals}`. */
 /** @param {unknown} v @returns {string | null} */
 const memberOf = (v) => (typeof v === "string" && v.trim() ? v.trim().replace(/^member:/, "") : null);
-/** @param {ApprovalReader | null | undefined} reader @param {{caseId: string, edition: number, docSha: string}} at
+/** @param {ApprovalReader | null | undefined} reader @param {{caseId: string | null, edition: number | null, docSha: string | null}} at
  *  @returns {ApprovalsAnswer | null} */
 export function approvalsRead(reader, { caseId, edition, docSha }) {
   if (!reader) return null;

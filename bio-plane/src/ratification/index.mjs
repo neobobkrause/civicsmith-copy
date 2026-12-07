@@ -90,11 +90,12 @@ export { EDGE_REASON_MAX } from "./retire.mjs";
 export { CHECKED_PARTS, keyFingerprint } from "./schedule.mjs";
 export { CASEFILE_SWEEP_EDITIONS, CASEFILE_SWEEP_FILES, CASEFILE_SWEEP_BYTES } from "./casefile.mjs";
 
-/** @import { RecordCore, SqlHandle, Row, SqlValue, BundleImage } from "../record-core/index.mjs" */
+/** @import { RecordCore, SqlHandle, Row, SqlValue, BundleImage, AuditImage, AuditFinding } from "../record-core/index.mjs" */
 /** @import { Membership, ExistenceRefusal, NotTheOwnerRefusal, RowRefusal as MembershipRefusal, ExtraFields,
  *    SqlBinding } from "../membership/index.mjs" */
-/** @import { Refusal as PromotionRefusal, Registered, StepCheck } from "../promotion/index.mjs" */
-/** @import { CaseCatalogue, CaseGateArgs, GateArgs, GateVerdict, CaptureProbe, GateFinding } from "../gate.mjs" */
+/** @import { Refusal as PromotionRefusal, Registered, StepCheck, StepContext } from "../promotion/index.mjs" */
+/** @import { CaseCatalogue, CaseGateArgs, GateArgs, GateVerdict, CaptureProbe, GateFinding, CaseFinding,
+ *    RegisterRow as GateRegisterRow } from "../gate.mjs" */
 /** @import { RegisteredRow, Holds, CheckedVerdict, HeldPart } from "../provenance/index.mjs" */
 /** @import { Resolve } from "../provenance/register-checks.mjs" */
 /** @import { InquiryHost } from "../inquiry/index.mjs" */
@@ -106,13 +107,14 @@ export { CASEFILE_SWEEP_EDITIONS, CASEFILE_SWEEP_FILES, CASEFILE_SWEEP_BYTES } f
 /** @import { FrontMap, FrontValue, ParsedFrontmatter } from "../record-grammar/frontmatter.mjs" */
 /** @import { AttributionFacts, ApprovalsAnswer, ApprovalReader, RowRefusal, FenceRefusal, TestimonyCaseRefusal,
  *    UnchosenRefusal, StaleRefusal, AnonymousTestimonyRefusal, ConclusionMovedRefusal, NoAttestingKeyRefusal,
- *    ApprovalMissingRefusal, Uncorroborated, MovedMember, CarriedApproval } from "./refusals.mjs" */
-/** @import { ScheduleReads, CheckedAnswer, HoldRead, StopEntry, ScheduleUncheckableRefusal, SourceKey, AcceptedWorkStanding,
- *    ListAnswer, TieRead, MoneyFactRead } from "./schedule.mjs" */
+ *    ApprovalMissingRefusal, Uncorroborated, MovedMember, CarriedApproval, Approval } from "./refusals.mjs" */
+/** @import { ScheduleReads, CheckedAnswer, HoldRead, StopEntry, StopRefusal, ScheduleUncheckableRefusal, SourceKey,
+ *    AcceptedWorkStanding, ListAnswer, TieRead, MoneyFactRead, Changed } from "./schedule.mjs" */
+/** @import { CodeRow } from "./checks.mjs" */
 /** @import { PromoteServices, SelectionServices, CandidateServices, ReleaseArgs, ReleaseAnswer } from "./release.mjs" */
 /** @import { CitationServices, RetireArgs, RetireAnswer } from "./retire.mjs" */
 /** @import { GateFacts, FactsRow, FactsRegister, PublishArgs, PublishAnswer, CaseState, RatifyEnv, DoStub, Assemble,
- *    RecordFailure, ReuseRead, AskInit, ImageSha, FindingCopy, ReuseReport, CaseContainer } from "./finding.mjs" */
+ *    RecordFailure, ReuseRead, AskInit, ImageSha, FindingCopy, ReuseReport, Unanswered, CaseContainer } from "./finding.mjs" */
 /** @import { SweepPublication, SweepOutcome, EditionOutcome, WorkerReach } from "./casefile.mjs" */
 /** @import { MaterialItem } from "./ops.mjs" */
 
@@ -150,7 +152,7 @@ export { CASEFILE_SWEEP_EDITIONS, CASEFILE_SWEEP_FILES, CASEFILE_SWEEP_BYTES } f
  *  levels?: unknown, viewer?: string}): CorroborationAnswer}} StrengthServices */
 /** What this module asks of `money` (R41's money facts). @typedef {{readFact(args: {factId: string | undefined,
  *  viewer: string}): MoneyFactRead}} MoneyServices */
-/** What this module asks of `reevaluation` (R36). @typedef {{levelMoved(args: {[key: string]: string | number}): unknown}} ReevaluationServices */
+/** What this module asks of `reevaluation` (R36). @typedef {{levelMoved(args: {[key: string]: string | number | undefined}): unknown}} ReevaluationServices */
 /** What this module asks of `network-notices` (R37). @typedef {{openSeals(args: {case: string, edition: number}): SealsRead
  *  | Promise<SealsRead>}} NoticeServices */
 /** What this module asks of `people` (R41's ties). @typedef {{tiesConcerning(args: {entities: (string | null | undefined)[],
@@ -160,7 +162,8 @@ export { CASEFILE_SWEEP_EDITIONS, CASEFILE_SWEEP_FILES, CASEFILE_SWEEP_BYTES } f
 /** A waiting edition as `publish-schedule` holds it (its R1) and hands it to R42.
  *  @typedef {{case?: unknown, case_id?: unknown, edition?: unknown, doc_sha?: string | null, docSha?: string | null,
  *    signature?: unknown, sig_armored?: unknown, delivered_by?: string | null, deliveredBy?: string | null,
- *    signer?: unknown, signer_key?: string | null, at?: unknown, publish_at?: unknown, checked?: HeldChecked | null}} WaitingEntry */
+ *    signer?: unknown, signer_key?: string | null, at?: string | null, publish_at?: string | null,
+ *    checked?: HeldChecked | null}} WaitingEntry */
 /** R41, R52: what a waiting edition holds of signing's reads: the parts, and the sitting's members.
  *  @typedef {{[part: string]: string | HeldSittingMember[] | undefined, members?: HeldSittingMember[]}} HeldChecked */
 /** R52: one member of a sitting, held with the waiting edition. @typedef {{id?: unknown, sha?: unknown, signature?: unknown}} HeldSittingMember */
@@ -191,8 +194,10 @@ export { CASEFILE_SWEEP_EDITIONS, CASEFILE_SWEEP_FILES, CASEFILE_SWEEP_BYTES } f
 /** R39's materials, as `publication` answers them: a list, or `{materials}`. @typedef {readonly MaterialRead[]
  *  | {readonly materials?: readonly MaterialRead[] | null} | null | undefined} HeldMaterials */
 /** R39: one material held outside the record's inline text. @typedef {{sha: string, held: string}} CopiedMaterial */
-/** R3: publication R22's case commit's answer. @typedef {{ok?: boolean, reason?: string, existed?: boolean,
- *  materials?: HeldMaterials, state?: CaseState | null, awaiting?: unknown} | null | undefined} CaseCommit */
+/** R3: publication R22's case commit's answer: committed (or a retry's `existed`), or refused.
+ *  @typedef {{ok: true, existed?: boolean, materials?: HeldMaterials, state?: CaseState | null,
+ *    awaiting?: readonly string[] | null}
+ *    | {ok?: false, reason?: string, detail?: string} | null | undefined} CaseCommit */
 /** R3: publication R22's case commit's arguments, from the signed bytes only (R13), the act's own facts beside them.
  *  @typedef {{case: string, edition: number, project: string | null, at: string, scope: string | null,
  *    completeness: CaseCompleteness | null, biasAcknowledgement: string | null, bar: FrontMap | FrontValue[] | null,
@@ -200,7 +205,7 @@ export { CASEFILE_SWEEP_EDITIONS, CASEFILE_SWEEP_FILES, CASEFILE_SWEEP_BYTES } f
  *    deliveredBy: string | null}} CaseCommitArgs */
 /** R5: the finding's commit's arguments, as `publish` hands them to publication R22.
  *  @typedef {{bundleId: string, bundleSha: string, edition?: number, title: unknown, completeness: unknown,
- *    strength: unknown, memberCarriesBlocks: boolean, group: unknown, edges: unknown, shas: unknown[], attestorKey: string,
+ *    strength: unknown, memberCarriesBlocks: boolean, group: unknown, edges: unknown, shas: readonly unknown[], attestorKey: string,
  *    attestorMember: string | null, gateVersion: string, sigArmored: string, deliveredBy: string | null,
  *    at: string}} EditionCommitArgs */
 /** What this module asks of `publication` (its R2, R7, R22, R38, R40, R57, R59, R60).
@@ -282,18 +287,19 @@ export { CASEFILE_SWEEP_EDITIONS, CASEFILE_SWEEP_FILES, CASEFILE_SWEEP_BYTES } f
 
 /** R7: the facts `op=ratify`'s gate reads, with the lists older readers consumed.
  *  @typedef {GateFacts & {manifest: Row[], history: Row[], dangling: (SqlValue | undefined)[]}} GateFactsRead */
-/** R7: a bundle the viewer cannot see, answered as a never-minted id. @typedef {{ok: false, reason: "ABSENT", bundleId: unknown}} AbsentRefusal */
+/** R7: a bundle the viewer cannot see, answered as a never-minted id. @typedef {{ok: false, reason: "ABSENT",
+ *  bundleId: string | null | undefined}} AbsentRefusal */
 /** R7: `gateFacts`' answer. @typedef {GateFactsRead | AbsentRefusal | ExistenceRefusal<string | null | undefined>} GateFactsAnswer */
 /** R4: what the Worker hands `op=ratify`'s gate, read under the ratifier's sight. @typedef {{bundleId?: string,
- *  image?: BundleImage | null, knownIds?: unknown, registers?: unknown, publishedRegistry?: unknown,
+ *  image?: BundleImage | null, knownIds?: readonly string[] | null, registers?: GateRegisterRow[] | null, publishedRegistry?: unknown,
  *  publishedCaseRegistry?: unknown, earnedRegistry?: unknown}} RatifyGateArgs */
 /** R4: a whole-hash register row the gate admitted as held in parts, with the parts the record names.
  *  @typedef {[string, HeldPart[]]} PartedRow */
 /** R4: the gate's verdict, with the C-18 register arms and the rows held in parts. @typedef {CheckedVerdict & {parted: PartedRow[]}} RatifyGateAnswer */
-/** R2: `caseGate`'s arguments. @typedef {{caseId?: unknown, edition?: number, docSha?: unknown, viewer?: unknown,
- *  secretSha?: string | null}} CaseGateQuery */
+/** R2: `caseGate`'s arguments. @typedef {{caseId?: string | null, edition?: number, docSha?: string | null,
+ *  viewer?: string | null, secretSha?: string | null}} CaseGateQuery */
 /** R2: the case document moved since it was reviewed. @typedef {{ok: false, reason: "CASE_RATIFY_STALE", expected: string,
- *  got: unknown, detail: string}} CaseStaleRefusal */
+ *  got: string | null, detail: string}} CaseStaleRefusal */
 
 /** R18: a viewer as the control plane stamps it, or the stamp with a minted agent credential.
  *  @typedef {string | {stamp?: unknown, aiCred?: unknown} | null | undefined} PreflightViewer */
@@ -308,13 +314,14 @@ export { CASEFILE_SWEEP_EDITIONS, CASEFILE_SWEEP_FILES, CASEFILE_SWEEP_BYTES } f
 /** R18's answer. @typedef {{ok: true, ready: boolean, refusals: PreflightRefusal[], publish_at: PublishAtOffer}
  *  | {ok: false, reason: "PREFLIGHT_UNDETERMINED", detail: string}} PreflightAnswer */
 /** `membership`'s `caseAuthority` refusal, as this module relays it.
- *  @typedef {NotTheOwnerRefusal | (MembershipRefusal & {project: string | null, act: string, needs: string})
- *    | (MembershipRefusal & ExtraFields & {project: string | null, signer: SqlBinding})} CaseAuthorityRefusal */
+ *  @typedef {NotTheOwnerRefusal | (MembershipRefusal & {project: SqlBinding, act: string, needs: string})
+ *    | (MembershipRefusal & ExtraFields & {project: SqlBinding, signer: SqlBinding})} CaseAuthorityRefusal */
 
 /** R49: one document's approval digest, R50's reading there, and APPROVAL_MISSING or null.
  *  @typedef {{sha: string | null, read: ApprovalsAnswer | null, refusal: ApprovalMissingRefusal | null}} ApprovalCheck */
 /** R50 (K2533): the approvals in force. @typedef {{ok: true, rule: {approvers: (string | null)[] | undefined} | null,
- *  approvals: unknown, missing: unknown} | {ok: false, reason: "APPROVALS_UNREADABLE", detail: string}} ApprovalsInForce */
+ *  approvals: Approval[] | undefined, missing: (string | null)[] | undefined}
+ *  | {ok: false, reason: "APPROVALS_UNREADABLE", detail: string}} ApprovalsInForce */
 /** A reader registered once at start, or refused. @typedef {{ok: true} | {ok: false, reason: string, detail: string}} ReaderRegistration */
 /** R45: the reader of litigation holds (`actions`, its R58). @typedef {{holdsOn(args: {project: string}): HoldRead}} HoldReader */
 /** R34: R22's examination of one document, as `capture`'s `batch-examination` reader reads it.
@@ -324,15 +331,16 @@ export { CASEFILE_SWEEP_EDITIONS, CASEFILE_SWEEP_FILES, CASEFILE_SWEEP_BYTES } f
 /** D-150: one acknowledgement row, committed from the signed bytes. @typedef {{kind: FrontValue, by: FrontValue,
  *  recipient: FrontValue, at: FrontValue, draft?: string}} Acknowledgement */
 /** REC-212, D-150, REC-217: the completeness assertion as the signed bytes state it.
- *  @typedef {{subject_position: FrontValue, author: FrontValue, statement_by: string | null, statement_by_stated: string,
+ *  @typedef {{statement: string | null, subject_justification: string | null, excluded: string,
+ *    subject_position: FrontValue, author: FrontValue, statement_by: string | null, statement_by_stated: string,
  *    at: FrontValue, acknowledgements: Acknowledgement[] | null,
- *    draft?: {draft_id: string, named_by: FrontValue, named_at: FrontValue}, acknowledgements_truncated: boolean | null,
- *    [field: string]: unknown}} CaseCompleteness */
+ *    draft?: {draft_id: string, named_by: FrontValue, named_at: FrontValue},
+ *    acknowledgements_truncated: boolean | null}} CaseCompleteness */
 /** R3 (DEC-147): an edition that waits, answered with `publish-schedule`'s PUBLISH_AT_ALREADY_SET.
- *  @typedef {{ok: false, reason: "PUBLISH_AT_ALREADY_SET", caseId: string, edition: number, at: unknown,
- *    publish_at: unknown, waiting: WaitingEntry, detail: string}} WaitingRefusal */
+ *  @typedef {{ok: false, reason: "PUBLISH_AT_ALREADY_SET", caseId: string, edition: number, at: string | null,
+ *    publish_at: string | null, waiting: WaitingEntry, detail: string}} WaitingRefusal */
 /** R3: the checks before the commit, passed: what `#commitPlan` commits, read from the stored document's bytes only.
- *  @typedef {{plan: true, id: string, ed: number, doc: Row, fm: FrontMap, roster: string[], rows: RosterRole[],
+ *  @typedef {{plan: true, reason?: never, id: string, ed: number, doc: Row, fm: FrontMap, roster: string[], rows: RosterRole[],
  *    project: string | null, stmtWriter: {by: string | null, stated: string}, completeness: CaseCompleteness | null}} CasePlan */
 /** R3: one `case_roles` row, read from the signed bytes. @typedef {{target: string, role: string,
  *  version_sha: string | null}} RosterRole */
@@ -360,11 +368,11 @@ export { CASEFILE_SWEEP_EDITIONS, CASEFILE_SWEEP_FILES, CASEFILE_SWEEP_BYTES } f
  *    | {ok: false, reason: "CASE_EDITION_ALREADY_RATIFIED" | "CASE_PRODUCTION_DIVERGED", caseId: string, edition: number,
  *      detail: string, declared?: SqlValue | undefined, signed?: string | null}
  *    | CaseAuthorityRefusal | ConclusionMovedRefusal) & {plan?: never} | ExistedAnswer} CasePlanRefusal */
-/** R3: the commit through publication refused, as it answered. @typedef {{ok?: boolean, reason?: string, existed?: boolean,
- *  caseId?: string, edition?: number, plan?: never}} CaseCommitRefusal */
+/** R3: the commit through publication refused, as it answered. @typedef {{ok?: false, reason?: string, detail?: string,
+ *  caseId?: string, edition?: number, existed?: never, plan?: never}} CaseCommitRefusal */
 /** R3: the edition committed. @typedef {{ok: true, existed?: never, caseId: string, edition: number, project: string | null,
  *  roster: string[], statement: {author: FrontValue, by: string | null, stated: string}, completedCase?: CaseState,
- *  evidenceMaterials: CopiedMaterial[], members: RosterEntry[], ratified_at: string, awaiting: readonly unknown[]}} CaseCommitted */
+ *  evidenceMaterials: CopiedMaterial[], members: RosterEntry[], ratified_at: string, awaiting: readonly string[]}} CaseCommitted */
 /** R3's commit's answer. @typedef {CaseCommitRefusal | ExistedAnswer | CaseCommitted} CommitPlanAnswer */
 /** R5: the finding's commit's arguments, as `publish` is handed them (R52's sitting, the Worker's body).
  *  @typedef {{bundleId?: string, bundleSha?: string, attestorKey?: string, attestorMember?: string | null,
@@ -373,26 +381,50 @@ export { CASEFILE_SWEEP_EDITIONS, CASEFILE_SWEEP_FILES, CASEFILE_SWEEP_BYTES } f
  *    memberCarriesBlocks?: boolean}} FindingCommitArgs */
 /** R5: a finding outside every ratified case (C-58.2, C-58.3). @typedef {{ok: false, reason: string, code: string,
  *  check: string, translation: string, detail: string, bundleId: string}} ScopeRefusal */
-/** R5's answer. @typedef {MalformedRefusal | CaseAuthorityRefusal | ScopeRefusal | PublishAnswer} PublishResult */
+/** R5's answer; null only where `caseAuthority`, asked again of a project it refused, answered otherwise.
+ *  @typedef {MalformedRefusal | CaseAuthorityRefusal | ScopeRefusal | PublishAnswer | null} PublishResult */
 /** R52: one member's commit after the case. @typedef {{bundleId: string | undefined, pub: PublishAnswer}} MemberCommitDone */
-/** R52: the sitting's commits, or the first refusal naming its member. @typedef {{ok: true, commits: MemberCommitDone[]}
- *  | {ok: false, member: string | null, reason?: unknown, detail?: unknown}} MembersCommit */
+/** R52: the sitting's commits, or the first refusal naming its member. @typedef {{ok: true, commits: MemberCommitDone[],
+ *  reason?: never} | {ok: false, member: string | null, reason?: string, code?: string,
+ *  detail?: string | PublishAnswer | null}} MembersCommit */
 /** R52 in R42: a held member checked again and prepared for its commit and copy. @typedef {{shas: ImageSha[],
  *  partShaSet: Set<string | null>, partedRows: Map<string, HeldPart[]>, args: PublishArgs}} PreparedMember */
-/** R52 in R42: a held member's stop, or what it commits. @typedef {{stop: StopEntry, prepared?: never}
+/** R42, R52: the cause a stop names, with the sitting's member it is about. @typedef {{code?: string, check?: string,
+ *  translation?: string, detail?: string, findings?: readonly GateFinding[], what?: string[],
+ *  member?: string | null}} MemberCause */
+/** R42: one entry of a stop, naming the sitting's member where it is about one. @typedef {CodeRow & {cause?: MemberCause,
+ *  changed?: readonly Changed[]}} MemberStop */
+/** R52 in R42: a held member's stop, or what it commits. @typedef {{stop: MemberStop, prepared?: never}
  *  | {prepared: PreparedMember, stop?: never}} HeldMemberAnswer */
 /** R42: what a member's copy did after the commit. @typedef {{bundleId: string | undefined, edition: number | null,
  *  existed: boolean, published?: {shas: number, copied: number, alreadyPresent: number, r2: string, parts?: unknown}
  *    | {ok: false, reason: "COPY_FAILED", detail: string}, reuse?: ReuseReport | {ok: false, reason: string, op?: string,
- *    detail: string, note?: string}}} MemberAfter */
+ *    detail: string, note?: string} | ReuseFailed}} MemberAfter */
 /** R42: what happened after the commit, none of which changes the answer. @typedef {{seals: SealsAnswer | null,
  *  materials_copied?: {copied: number, present: number, missing: string[]} | {ok: false, reason: "COPY_FAILED",
  *  detail: string, missing?: never}, members?: MemberAfter[], containers?: EditionOutcome[], container?: CaseContainer,
  *  not_done?: {materials: number, container: boolean, members?: (string | undefined)[], detail: string}}} AfterCommit */
-/** R42's answer: stopped, one entry per cause, or published. @typedef {{stopped: StopEntry[]} | {published: true,
+/** R42's commit inside its transaction: stopped, or committed with the sitting's members.
+ *  @typedef {{ok: false, stopped: MemberStop[]} | (CaseCommitted & {memberCommits?: MemberCommitDone[]})} ScheduledCommit */
+/** R42: the reuse check that threw. @typedef {{ok: false, reason: string, detail: string}} ReuseFailed */
+/** R42's answer: stopped, one entry per cause, or published. @typedef {{stopped: MemberStop[]} | {published: true,
  *  published_at: string, caseId: string, edition: number, after: AfterCommit}} ScheduledOutcome */
 /** R39: one material as `publication` answers it. @typedef {{readonly sha?: unknown, readonly held?: unknown} | null
  *  | undefined} MaterialRead */
+/** The internal request's body, as this module's ops read it (its own door). @typedef {CaseActArgs & FindingCommitArgs
+ *  & RatifyGateArgs & {caseId?: string | null, edition?: unknown, docSha?: string | null, secretSha?: unknown,
+ *  members?: readonly RatifyGateArgs[] | null, handle?: unknown, acknowledgment?: unknown, mitigation?: unknown,
+ *  reason?: unknown}} OpBody */
+/** R2's gate's answer. @typedef {GateVerdict | CaseStaleRefusal | {ok: false, reason: string, detail?: string}} CaseGateAnswer */
+/** R40's answer. @typedef {MalformedRefusal | UnsignedRefusal | CasePlanRefusal | ScheduleAnswer | ScheduleUncheckableRefusal
+ *  | CaseCommitRefusal | MembersCommit} PublishAtAnswer */
+/** R3's answer. @typedef {MalformedRefusal | UnsignedRefusal | WaitingRefusal | MembersCommit
+ *  | ((CasePlanRefusal | CommitPlanAnswer) & {memberCommits?: MemberCommitDone[], seals?: SealsAnswer})} RatifyCaseAnswer */
+/** R32: the module's store-half op arms. @typedef {{gatefacts: () => GateFactsAnswer,
+ *  ratifygate: () => Promise<RatifyGateAnswer | {members: RatifyGateAnswer[]}>, casegate: () => CaseGateAnswer,
+ *  caseratify: () => Promise<RatifyCaseAnswer>, publishat: () => PublishAtAnswer, casetestimony: () => StoreHalfAnswer,
+ *  caseapproval: () => StoreHalfAnswer, publish: () => PublishResult, release: () => ReleaseAnswer,
+ *  retire: () => RetireAnswer}} RatificationArms */
 /** R35, R49 in R2: the act's store half. @typedef {{ok: true, refusal: AnonymousTestimonyRefusal | ApprovalMissingRefusal
  *  | null}} StoreHalfAnswer */
 
@@ -414,6 +446,14 @@ const isWhole = (v) => Number.isInteger(v);
 const isHoldReader = (v) => !!v && typeof v.holdsOn === "function";
 /** @param {{readonly rule?: unknown, readonly approvals?: unknown} | null | undefined} v @returns {v is ApprovalReader} */
 const isApprovalReader = (v) => !!v && typeof v.rule === "function" && typeof v.approvals === "function";
+
+/* An act's arguments, from a sitting's member as the Worker hands it: an object, which `publish` checks itself (its own
+   door, ARCH: unknown values a module reads from its own channel, case 1). */
+/** @param {unknown} m @returns {m is FindingCommitArgs} */
+const isArgs = (m) => !!m && typeof m === "object";
+/* A store reply's `ok`, where it has one, else undefined (the same as reading the member). */
+/** @param {object} v @returns {unknown} */
+const okOf = (v) => ("ok" in v ? v.ok : undefined);
 
 /* The viewer stamp membership mints for an organisation-scoped agent credential (`aiCredentialMint`'s principal). */
 const AGENT_ORGANISATION_STAMP = `${MACHINE_CLASS_PREFIX}ai`;
@@ -900,8 +940,8 @@ export class Ratification {
     /** @type {PartedRow[]} */
     const parted = [];
     const gate = await this.promotion.runGate({
-      bundleId, image: image || {}, knownIds: new Set(Array.isArray(knownIds) ? knownIds : []),
-      registers: Array.isArray(registers) ? registers : [],
+      bundleId, image: image || {}, knownIds: new Set(isList(knownIds) ? knownIds : []),
+      registers: isList(registers) ? registers : [],
       publishedRegistry: publishedRegistry ?? null, publishedCaseRegistry: publishedCaseRegistry ?? null,
       earnedRegistry: earnedRegistry ?? null,
       hasCapture: async (sha) => {
@@ -934,8 +974,7 @@ export class Ratification {
      and over nothing else: the document is re-read at the `docSha` the Worker verified the signature over, and a
      document that moved since answers CASE_RATIFY_STALE. `priorCase` is C-21.1's fact at case altitude and comes from
      the one facts read that has the rows — passing null would not soften C-21.1, it would blind it. */
-  /** @param {CaseGateQuery} [query]
-   *  @returns {GateVerdict | CaseStaleRefusal | {ok: false, reason: string, detail?: string}} */
+  /** @param {CaseGateQuery} [query] @returns {CaseGateAnswer} */
   caseGate({ caseId, edition, docSha, viewer = null, secretSha = null } = {}) {
     const facts = this.publication.caseDocumentFacts(caseId, edition, viewer, secretSha);
     if (!facts || !facts.ok) return facts || { ok: false, reason: "NO_CASE_DOCUMENT" };
@@ -1324,9 +1363,7 @@ export class Ratification {
    *  is the commit's own and nothing is written); then SCHEDULE_UNCHECKABLE (C-58.6) when R41 cannot be read; else, in
    *  this one transaction, `publish-schedule` R1 in place of the commit, its answer relayed as given. The same signature
    *  and `at` again answer its `existed`. Nothing of R3's commit, R36, R37 or R39 happens here: each happens at R42. */
-  /** @param {CaseActArgs} [args]
-   *  @returns {MalformedRefusal | UnsignedRefusal | CasePlanRefusal | ScheduleAnswer | ScheduleUncheckableRefusal
-   *    | CaseCommitRefusal | MembersCommit} */
+  /** @param {CaseActArgs} [args] @returns {PublishAtAnswer} */
   publishAt({ caseId, edition, docSha, sigArmored, attestorKey, attestorMember, gateVersion, deliveredBy = null,
               at = null, members = null } = {}) {
     const id = String(caseId ?? "").trim();
@@ -1351,6 +1388,7 @@ export class Ratification {
           attestorMember: signer, gateVersion, deliveredBy }, stampInstant("millisecond")));
         if (!c || !c.ok) return c || { ok: false, reason: "CASE_PUBLISH_FAILED", caseId: id, edition: ed };
         /* R52: the sitting's members, each through R5's commit after the case, made and rolled back with it */
+        /** @type {MembersCommit | {ok: true, reason?: never}} */
         const m = sitting.length ? this.#commitMembers(sitting) : { ok: true };
         return m.ok ? { ok: false, reason: PASSED } : m;
       });
@@ -1387,7 +1425,7 @@ export class Ratification {
       : stampInstant("millisecond");
     if (!id || !Number.isInteger(ed) || !docSha || typeof sig !== "string")
       return { stopped: [unreadableStop(word("ratification.stopped.waiting_edition_case"))] };
-    /** @type {StopEntry[]} */
+    /** @type {MemberStop[]} */
     const stopped = [];
     /* the signature, against the signers active now */
     const signers = this.credentials.attestingKeys();
@@ -1399,7 +1437,7 @@ export class Ratification {
       stopped.push(refusedStop({ reason: "NO_SIGNERS", detail: localize("ratification.index.no_active_registered_signing_keys", "no active registered signing keys") }));
     else {
       const sv = await verifySshsig(sig, caseRatifyStatement(id, ed, docSha), NS_RATIFY, signers.map((k) => k.key_b64));
-      if (!sv.ok) stopped.push(refusedStop({ reason: `SIG_${sv.reason}`, detail: sv.detail }));
+      if (!sv.ok) stopped.push(refusedStop({ reason: `SIG_${sv.reason}`, detail: "detail" in sv ? sv.detail : undefined }));
       else { keyB64 = sv.keyB64; attestor = signers.find((k) => k.key_b64 === sv.keyB64)?.member_id ?? null; }
     }
     const signer = attestor ?? (entry.signer ? String(entry.signer).replace(/^member:/, "") : null);
@@ -1418,7 +1456,7 @@ export class Ratification {
     }
     /** @type {SealsHold} */
     const hold = { seals: null };
-    const out = this.record.transact(() => {
+    const out = this.record.transact(/** @returns {ScheduledCommit} */ () => {
       const plan = this.#casePlan({ id, ed, docSha, attestorMember: signer, deliveredBy, sigArmored: sig, retry: false });
       const late = plan.plan ? null : /** @type {(string | undefined)[]} */ (["CASE_CONCLUSION_MOVED", "CASE_PRODUCTION_DIVERGED"]).includes(plan.reason);
       if (!plan.plan && !late) stopped.push(refusedStop(plan));
@@ -1480,7 +1518,7 @@ export class Ratification {
     /** @type {AfterCommit} */
     const after = { seals: hold.seals ? await hold.seals : null };
     const w = this.#deps.worker;
-    const commits = "memberCommits" in out && isList(out.memberCommits) ? out.memberCommits : [];
+    const commits = isList(out.memberCommits) ? out.memberCommits : [];
     /* R6 after R52: the case editions complete now, the case's own or one its members' commits completed */
     const toAssemble = editionsToAssemble(out.completedCase, commits);
     if (w && w.env && w.storeName) {
@@ -1502,7 +1540,7 @@ export class Ratification {
           if (w.stub) {
             const rep = await reuseCheck({ env: w.env, ask: askDoor(w.stub), bundleId: c.bundleId,
                                            silentReason: "STORE_DID_NOT_ANSWER", silentDetail: "the store did not answer" })
-              .catch((e) => ({ ok: false, reason: "REUSE_CHECK_FAILED", detail: String(messageOf(e) || e).slice(0, 160) }));
+              .catch(/** @param {unknown} e @returns {ReuseFailed} */ (e) => ({ ok: false, reason: "REUSE_CHECK_FAILED", detail: String(messageOf(e) || e).slice(0, 160) }));
             if (rep) row.reuse = rep;
           }
           after.members.push(row);
@@ -1594,9 +1632,7 @@ export class Ratification {
      outermost commit and is dropped with any refusal or rollback; a retry answering `existed` opens nothing. It is
      async, so the act answers once it settles: its answer is `seals`, and a failure never changes the ceremony's
      answer. It is stated there, and the `working-on-attest` consumer retries the opening. */
-  /** @param {CaseActArgs} [args]
-   *  @returns {Promise<MalformedRefusal | UnsignedRefusal | WaitingRefusal | MembersCommit
-   *    | ((CasePlanRefusal | CommitPlanAnswer) & {memberCommits?: MemberCommitDone[], seals?: SealsAnswer})>} */
+  /** @param {CaseActArgs} [args] @returns {Promise<RatifyCaseAnswer>} */
   async ratifyCaseDocument({ caseId, edition, docSha, sigArmored, attestorKey, attestorMember,
                              gateVersion, deliveredBy = null, members = null } = {}) {
     const id = String(caseId ?? "").trim();
@@ -1633,8 +1669,8 @@ export class Ratification {
      publisher (R42) alike, inside the caller's transaction: a refusal (or, with `retry`, the same signature's `existed`
      answer), else the plan `#commitPlan` commits, read from the stored document's bytes only. Without `retry` an edition
      already ratified is CASE_EDITION_ALREADY_RATIFIED whatever its signature. */
-  /** @param {{id: string, ed: number, docSha: string, attestorMember?: string | null, deliveredBy?: string | null,
-   *    sigArmored: string, retry?: boolean}} args
+  /** @param {{id: string, ed: number, docSha: string, attestorMember?: string | null | undefined,
+   *    deliveredBy?: string | null | undefined, sigArmored: string, retry?: boolean}} args
    *  @returns {CasePlan | CasePlanRefusal} */
   #casePlan({ id, ed, docSha, attestorMember, deliveredBy, sigArmored, retry = false }) {
     const doc = this.#caseDocumentRow(id, ed);
@@ -1762,7 +1798,8 @@ export class Ratification {
        document. A retry with the same signature answers `existed`, another CASE_EDITION_ALREADY_RATIFIED.
        `deliveredBy` is the control plane's reading of the SESSION and is written as handed — never defaulted to
        `attestorMember` (REC-128, R12). */
-    /* the assertion's members, read off a map; an assertion that is not one holds none of these names */
+    /* the assertion's members, read off a map; an assertion that is not one holds none of these names (`at` excepted, a
+       text's own method, so it is still read off the assertion itself) */
     const fc = isFields(fm.completeness) ? fm.completeness : {};
     /** @type {CaseCompleteness | null} */
     const completeness =
@@ -1779,7 +1816,7 @@ export class Ratification {
            which is why the sentence is committed with them rather than derived by each reader. */
         statement_by: stmtWriter.by,
         statement_by_stated: stmtWriter.stated,
-        at: fc.at ?? null,
+        at: fm.completeness.at ?? null,
         /* D-150 / §3 rule 11: THE SIGNED LIST, committed from the signed bytes. NULL — never
            an empty list — for a document authored before acknowledgements were recorded: it
            says nothing about who else read its statement, which is not the same fact as
@@ -1848,6 +1885,7 @@ export class Ratification {
         && (x.observation || x.capture) && x.level && x.level !== "null")).map((x) => [x.observation ? `observation ${x.observation}` : `capture ${x.capture}`,
                                            String(x.level)]));
     };
+    /** @type {Map<string, string>} */
     const was = prior ? levelsIn(prior.text) : new Map();
     for (const [k, to] of prior ? levelsIn(doc.text) : []) {
       const [kind, key] = k.split(" ");
@@ -1917,7 +1955,7 @@ export class Ratification {
     const early = findingFactsRefusal(facts, { bundleId: id, expectedSha: m.sha, statedInSitting });
     if (early) return stop(early.body);
     const sv = await verifySshsig(m.signature, ratifyStatement(id, m.sha), NS_RATIFY, [keyB64]);
-    if (!sv.ok) return stop({ reason: `SIG_${sv.reason}`, detail: sv.detail });
+    if (!sv.ok) return stop({ reason: `SIG_${sv.reason}`, detail: "detail" in sv ? sv.detail : undefined });
     const image = this.record.readImage(id) || {};
     /** @param {SqlValue | undefined} b @returns {boolean} */
     const seen = (b) => { try { return this.membership.inSight(b, viewer) === true; } catch { return false; } };
@@ -1926,6 +1964,7 @@ export class Ratification {
       registers: facts.registers, publishedRegistry: facts.publishedRegistry,
       publishedCaseRegistry: facts.publishedCaseRegistry, earnedRegistry: facts.earnedRegistry });
     const partedRows = new Map(isList(parted) ? parted : []);
+    /** @type {GateVerdict} case-catalogue's C-2.8 arms over the store-half gate */
     const gate = withCaseMemberChecks(image, registerGate, parseFrontmatter);
     if (!gate.ok) return stop({ reason: "GATE_REFUSED", findings: gate.findings });
     const { shas, partShaSet } = await findingShas(image, partedRows, facts.registers);
@@ -1945,7 +1984,7 @@ export class Ratification {
     try { p = Promise.resolve(this.networkNotices.openSeals({ case: caseId, edition })); } catch (e) { p = Promise.reject(e); }
     return p.then((r) => (r && typeof r === "object" && r.ok !== false ? r
                           : unopened(r && r.reason ? r.reason : "OPEN_SEALS_FAILED", r && r.detail ? r.detail : "no answer")),
-                  (e) => unopened("OPEN_SEALS_FAILED", String(messageOf(e) || e).slice(0, 200)));
+                  /** @param {unknown} e */ (e) => unopened("OPEN_SEALS_FAILED", String(messageOf(e) || e).slice(0, 200)));
   }
 
 
@@ -2082,7 +2121,7 @@ export class Ratification {
          publication R22, R35; Bob, K283). The signer is the verified signature's and the deliverer the control
          plane's stamp, each from its one source (R12). */
       return this.publication.commitEdition({
-        bundleId, bundleSha, ...(Number.isInteger(edition) ? { edition } : {}), title, completeness,
+        bundleId, bundleSha, ...(isWhole(edition) ? { edition } : {}), title, completeness,
         strength, memberCarriesBlocks, group, edges, shas, attestorKey, attestorMember: attestorMember ?? null,
         gateVersion, sigArmored, deliveredBy: deliveredBy ?? null, at: stampInstant("millisecond") });
     });
@@ -2091,7 +2130,8 @@ export class Ratification {
   /* ---- R9: C-2.8's case-member arm, registered with promotion (a check before the write) and record-core (audit) ----
      A replay re-states the record's own past verbatim and is exempt, as every registered check is. The refusal
      names each finding with its check. */
-  /** @param {StepContext | null | undefined} c @returns {(RowRefusal & {findings: unknown[]}) | null} */
+  /** @param {StepContext | null | undefined} c
+   *  @returns {(RowRefusal & {findings: {check: string, detail: string, repairs?: string[]}[]}) | null} */
   check(c) {
     if (!c || c.replay || (c.pkg && c.pkg.replay)) return null;
     const md = isList(c.files) ? c.files.find((f) => f && f.path === "bundle.md") : null;
@@ -2099,7 +2139,8 @@ export class Ratification {
     /** @type {FrontMap | null} */
     let fm = null;
     try { fm = parseFrontmatter(md.text).data; } catch { fm = null; }
-    const errs = caseMemberFindings(fm).filter((x) => x.severity === "error");
+    /** @type {CaseFinding[]} case-catalogue's C-2.8 findings that are errors */
+    const errs = caseMemberFindings(fm).filter(/** @param {CaseFinding} x */ (x) => x.severity === "error");
     if (!errs.length) return null;
     return { ok: false, reason: "CASE_MEMBER_REFUSED", ...rowOf("CASE_MEMBER_REFUSED"),
              detail: localize("ratification.index.this_documents_bytes_claim_to", "this document's bytes claim to be a published case member (a frozen published_strength block) and do not carry what a case member must carry. Nothing was written."),
@@ -2180,16 +2221,18 @@ export function ratificationOf(host, deps) {
     const record = d.record || recordOf(host);
     const membership = d.membership || membershipOf(host, { record });
     const promotion = d.promotion || promotionOf(host, { record, membership });
-    r = new Ratification({ ...d, host, storage, record, membership, promotion });
-    instances.set(host, r);
+    /* the instance made here, which `r` holds from now on (a const, so the registrations below read it as made) */
+    const made = new Ratification({ ...d, host, storage, record, membership, promotion });
+    r = made;
+    instances.set(host, made);
     promotion.registerCaseCatalogue("ratification", checkCaseDocument);
     /* R34: R22's own examination, registered once as capture's `batch-examination` reader (its R78). */
-    (d.capture || captureOf(host)).registerReader("batch-examination", "ratification", (id) => r.examine(id));
-    promotion.registerStep("ratification", { check: (c) => r.check(c) });
-    record.registerAuditCheck("ratification", (image) => r.audit(image));
+    (d.capture || captureOf(host)).registerReader("batch-examination", "ratification", /** @param {string} id */ (id) => made.examine(id));
+    promotion.registerStep("ratification", { check: (c) => made.check(c) });
+    record.registerAuditCheck("ratification", (image) => made.audit(image));
     /* R43 (DEC-147; N823): this module creates `publish-schedule` and registers R42 once as the one publisher of a
        waiting edition (its R2). */
-    r.publishSchedule.registerScheduledPublisher({ publishScheduled: (entry, now) => r.publishScheduled(entry, now) });
+    made.publishSchedule.registerScheduledPublisher({ publishScheduled: (entry, now) => made.publishScheduled(entry, now) });
     const seeded = record.registerMintSeed("ratification", MINT_SEED.map((x) => [...x]));
     if (seeded && seeded.ok === false)
       throw new Error(`ratification: record-core refused its mint seed: ${seeded.reason}`);
@@ -2210,8 +2253,8 @@ export function ratificationOf(host, deps) {
 export function ratificationOps(r, url, body) {
   /** @param {string} k @returns {string | null} */
   const q = (k) => url.searchParams.get(k);
-  /** @type {OpBody} the request of an op this module serves, its own door (ARCH: unknown values, case 1) */
-  const b = body && typeof body === "object" ? body : {};
+  /* the request of an op this module serves, decoded here as its own door (ARCH: unknown values, case 1) */
+  const b = /** @type {OpBody} */ (body && typeof body === "object" ? body : {});
   /* R51 (T47; N988): an act's own field, the body's when the body states it as a string, else the query's; never a stamp. */
   /** @param {"handle" | "acknowledgment" | "mitigation" | "reason"} k @returns {string | null} */
   const act = (k) => (typeof b[k] === "string" ? b[k] : q(k));
@@ -2219,7 +2262,7 @@ export function ratificationOps(r, url, body) {
     gatefacts: () => r.gateFacts(q("id"), q("viewer") ?? null),
     /* R52 / R60 (fix round 10): a sitting's members are gated in one call, `{members: [gate body, ...]}`, each answered as its own
        body would be, in the sitting's order; a single body is answered as before. */
-    ratifygate: async () => (Array.isArray(b.members)
+    ratifygate: async () => (isList(b.members)
       ? { members: await Promise.all(b.members.map((m) => r.ratifyGate(m))) }
       : r.ratifyGate(b)),
     casegate: () => r.caseGate({ caseId: b.caseId ?? q("case"), edition: Number(b.edition ?? q("edition")),
@@ -2239,6 +2282,10 @@ export function ratificationOps(r, url, body) {
 
 /* R53 (T51; K4168; op-declarations R80, op-grades R49): the ops this module serves that the screens send, declared by their owner beside
    the ops map: each row's class, weight and description are the op's existing rows', its fields are what the arm reads. */
+/** R53, R54: one op's declaration (op-declarations R80, op-grades R49). @typedef {{classes: string[],
+ *  machineClasses?: string[], mutating: boolean, weight: string, description: string,
+ *  fields: {accepts: string[], requires: string[]}}} DeclaredOp */
+/** @type {Readonly<{release: DeclaredOp, retire: DeclaredOp, caseratify: DeclaredOp, publishat: DeclaredOp}>} */
 export const DECLARED_OPS = Object.freeze({
   release: { classes: ["admin","member","probe"], mutating: true, weight: "reasoned", description: "act.release.does",
     fields: { accepts: ["handle","acknowledgment","mitigation"], requires: ["handle","acknowledgment","mitigation"] } },
