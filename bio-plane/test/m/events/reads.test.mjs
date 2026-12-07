@@ -1,7 +1,7 @@
 /* events: the reads (R26–R34) and sight (R40), at the interface. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, testView, MEMBER, OUTSIDER } from "./fixture.mjs";
+import { world, testView, refusalReason, notAFunction, MEMBER, OUTSIDER } from "./fixture.mjs";
 import { LIMIT_MAX, eventsOps } from "../../../src/events/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { reasonText } from "../../../src/events/reasons.mjs";
@@ -61,10 +61,10 @@ test("R28 R30 timeline: an explicit set (NO_SET when empty), the world's events 
   const p = w.entity("Dee");
   assert.equal(w.ev.timeline({ set: [], viewer: MEMBER }).reason, "NO_SET");
   w.event({ value: "2026-05-05", participants: [{ entityId: p, role: "actor", attestation: 0 }] });
-  assert.equal(w.ev.registerEventSource("actions", ({ set }) => [{ at: "2026-05-06T10:00:00Z", label: "we wrote", ref: "ACTN-2026-0001-x", kind: "letter", set }]).ok, true);
+  assert.equal(w.ev.registerEventSource("actions", (a) => [{ at: "2026-05-06T10:00:00Z", label: "we wrote", ref: "ACTN-2026-0001-x", kind: "letter", set: /** @type {{ set?: unknown }} */ (a).set }]).ok, true);
   assert.equal(w.ev.registerEventSource("escalation", () => { throw new Error("down"); }).ok, true);
-  assert.equal(w.ev.registerEventSource("actions", () => []).reason, "LISTENER_DECLARED");
-  assert.equal(w.ev.registerEventSource("docket", "x").reason, "LISTENER_MALFORMED");
+  assert.equal(refusalReason(w.ev.registerEventSource("actions", () => [])), "LISTENER_DECLARED");
+  assert.equal(refusalReason(w.ev.registerEventSource("docket", notAFunction)), "LISTENER_MALFORMED");
   const t = w.ev.timeline({ set: [p], viewer: MEMBER });
   assert.equal(t.world.label, word("screen.timeline.lane.world"));
   assert.equal(t.world.items.length, 1);
@@ -111,15 +111,16 @@ test("R30 registerEventSource: each source is asked with the timeline's own view
   const p = w.entity("Fen");
   const asked = [];
   /* a source that fails closed: nothing without a viewer, its own items only to the member who may see them */
-  w.ev.registerEventSource("docket", ({ viewer, limit }) => {
+  w.ev.registerEventSource("docket", (a) => {
+    const { viewer, limit } = /** @type {{ viewer?: unknown, limit: number }} */ (a);
     asked.push(viewer);
     if (!viewer) return { items: [] };
     const all = viewer === MEMBER ? [1, 2, 3].map((n) => ({ at: `2026-05-0${n}`, label: `case ${n}`, ref: `CASE-${n}`, kind: "case" })) : [];
     return { items: all.slice(0, limit), truncated: all.length > limit };
   });
   w.ev.registerEventSource("actions", () => ({ items: [{ at: "2026-05-04", label: "one", ref: "A-1", kind: "letter" }], truncated: true }));
-  w.ev.registerEventSource("escalation", ({ viewer }) => [{ at: "2026-05-05", label: String(viewer), ref: "E-1", kind: "escalation" },
-                                                          { at: "2026-05-06", label: "two", ref: "E-2", kind: "escalation" }]);
+  w.ev.registerEventSource("escalation", (a) => [{ at: "2026-05-05", label: String(/** @type {{ viewer?: unknown }} */ (a).viewer), ref: "E-1", kind: "escalation" },
+                                                  { at: "2026-05-06", label: "two", ref: "E-2", kind: "escalation" }]);
   const lane = (t, m) => t.ours.sources.find((s) => s.source === m);
   const mine = w.ev.timeline({ set: [p], viewer: MEMBER });
   assert.deepEqual(asked, [MEMBER], "the viewer passed unchanged");
@@ -237,7 +238,9 @@ test("R40 sight: an event, dated fact or relation is answered only through attes
   assert.equal(w.ev.eventsFor({ entity: p, viewer: OUTSIDER }).count, 0, "nothing hidden is counted");
   assert.equal(w.ev.eventsFor({ entity: p, viewer: "member:bob" }).count, 3);
   assert.equal(w.ev.readEvent({ eventId: mixed }).found, false, "an absent viewer sees nothing");
-  assert.equal(w.ev.datedFactsFor({ captureSha: hidden, viewer: OUTSIDER }).count, 0);
+  const dOut = w.ev.datedFactsFor({ captureSha: hidden, viewer: OUTSIDER });
+  assert.ok("count" in dOut);
+  assert.equal(dOut.count, 0);
   /* an attestation of a capture the actor cannot see is refused as absent */
   assert.equal(w.ev.attest({ eventId: mixed, attestation: { captureSha: hidden, extent: doc }, by: OUTSIDER }).reason, "CAPTURE_NOT_HELD");
   /* tables declared with their classes */

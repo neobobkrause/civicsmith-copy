@@ -2,7 +2,7 @@
    contract's new tables (R47), the question kept beside a recorded row (R48), and R1's found extent, at the interface. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, sha, MEMBER, MACHINE, OUTSIDER } from "./fixture.mjs";
+import { world, sha, got, datedFacts, MEMBER, MACHINE, OUTSIDER } from "./fixture.mjs";
 import { USE_KINDS, OUTCOMES, eventsOps } from "../../../src/events/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
@@ -149,8 +149,9 @@ test("R45 every read answers a use with its facet and its members' words; discre
   /* every read: eventsFor, timeline, statementsOf's lists and the connection owner carry the facet */
   assert.equal(w.ev.eventsFor({ entity: director, viewer: MEMBER }).events.find((e) => e.event_id === d).use.says, u.says);
   assert.equal(w.ev.timeline({ set: [owner], lanes: ["world"], viewer: MEMBER }).world.items.find((e) => e.event_id === d).use.kind, "discretion");
-  const conn = w.ev.neighbours({ node: director, at: { value: "2026-03-04", precision: "day", zone: "America/Halifax" }, viewer: MEMBER, scope: null }).items;
-  assert.equal(conn.find((c) => c.to === d).use.says, u.says);
+  const conn = got(w.ev.neighbours({ node: director, at: { value: "2026-03-04", precision: "day", zone: "America/Halifax" }, viewer: MEMBER, scope: null })).items;
+  const connUse = /** @type {{ says?: unknown } | undefined} */ (conn.find((c) => c.to === d)?.use);
+  assert.equal(connUse?.says, u.says);
   /* sight: a cited passage in a capture the viewer may not see is withheld */
   w.project("PROJ-2026-0001-q", "alice");
   const hidden = paged(w, "fenced memo", ["Our private reason."], { bundleId: "INFO-2026-0004-p", project: "PROJ-2026-0001-q" });
@@ -269,11 +270,11 @@ test("R48 a question given to R1, R43 or R44 is kept beside the row unchanged, a
   assert.equal(f.dated_fact.question, inq);
   const again = fact({ question: inq2 });
   assert.deepEqual([again.already, again.dated_fact.question], [true, inq], "the first question is kept");
-  const facts = (viewer) => w.ev.datedFactsFor({ captureSha: s, viewer }).dated_facts.find((x) => x.dated_fact_id === f.dated_fact.dated_fact_id);
-  assert.equal(facts(MEMBER).question, inq);
-  assert.ok(!("question" in facts(OUTSIDER)), "withheld as absent: no field");
-  const plainFact = w.ev.datedFactsFor({ captureSha: s, viewer: OUTSIDER }).dated_facts.find((x) => x.kind === "signed");
-  assert.equal(plainFact.question, null, "a row recorded with no question answers null");
+  const facts = (viewer) => datedFacts(w.ev.datedFactsFor({ captureSha: s, viewer })).find((x) => x.dated_fact_id === f.dated_fact.dated_fact_id);
+  assert.equal(facts(MEMBER)?.question, inq);
+  assert.ok(!("question" in (facts(OUTSIDER) ?? {})), "withheld as absent: no field");
+  const plainFact = datedFacts(w.ev.datedFactsFor({ captureSha: s, viewer: OUTSIDER })).find((x) => x.kind === "signed");
+  assert.equal(plainFact?.question, null, "a row recorded with no question answers null");
   /* R43, R44 */
   const d = w.ev.recordDiscretion(base({ question: inq })).event_id;
   const a = w.ev.recordAssessment({ provision: { standard: "STD-A" }, attestations: [{ captureSha: s, extent: page(0) }], question: inq2, by: MEMBER }).event_id;
