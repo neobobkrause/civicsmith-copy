@@ -58,6 +58,7 @@ test("R18 workObjective is a member's act only (MACHINE_CANNOT_CHOOSE_THE_QUESTI
   const r = await w.i.workObjective({ reason: "Work the gaps.", project: w.P, author: V("bob"), viewer: V("bob"),
     run: { run: "R-1", principalPlane: "member:bob/tok", principalClaude: "acct", skillVersion: "bio-pack@3",
            bounds: [{ bound: "fetches", allowed: 10 }], contextType: "inquiry", contextId: "INQ-X" } });
+  if ("ok" in r && r.ok === false) assert.fail(JSON.stringify(r));
   assert.ok("started" in r, JSON.stringify(r));
   assert.equal(r.started, true);
   const call = w.calls.open.at(-1);
@@ -141,7 +142,7 @@ test("R23 every read and act naming a project, goal or aspiration the viewer may
   /** @param {(p: string) => { readonly [key: string]: unknown }} fn */
   const pairs = (fn) => [fn(hidden), fn(absent)].map(strip);
   /** @param {(p: string) => { readonly [key: string]: unknown }} fn @param {string} label */
-  const same = (fn, label) => { const [a, b] = pairs(fn); assert.equal(b.reason, "NO_SUCH_PROJECT", label); assert.deepEqual(a, b, label); };
+  const same = (fn, label) => { const [a, b] = pairs(fn); assert.ok(a && b, label); assert.equal(b.reason, "NO_SUCH_PROJECT", label); assert.deepEqual(a, b, label); };
   same((p) => w.i.setCondition({ reason: "Measured by the record.", project: p, condition: COND, author: V("bob"), viewer: V("bob") }), "setCondition");
   same((p) => w.i.progress({ project: p, viewer: V("bob") }), "progress");
   same((p) => w.i.gaps({ project: p, viewer: V("bob") }), "gaps");

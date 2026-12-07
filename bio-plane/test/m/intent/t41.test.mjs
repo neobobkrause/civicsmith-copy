@@ -22,11 +22,17 @@ const fmOf = (w, id) => { const m = w.fm(id); assert.ok(m, id); return m; };
 const textOf = (w, id) => { const t = w.text(id); assert.ok(t !== null, id); return t; };
 /** A front-matter value that is a map. @param {FrontValue | undefined} v @returns {FrontMap} */
 const asMap = (v) => { assert.ok(v && typeof v === "object" && !Array.isArray(v), JSON.stringify(v)); return v; };
-/** The warning an act carried (R32), as each read here expects one. @param {{} | null | undefined} v */
+/** The warning an act carried (R32), as each read here expects one. @param {unknown} v */
 const warningOf = (v) => {
   assert.ok(typeof v === "object" && v !== null && "code" in v && "act" in v && "choice" in v && "persons" in v && "translation" in v,
             JSON.stringify(v));
   return v;
+};
+/** The entities a warning's persons name, in order. @param {unknown} persons */
+const entitiesOf = (persons) => {
+  const items = typeof persons === "object" && persons !== null ? Object.values(persons) : [];
+  assert.ok(Array.isArray(persons), JSON.stringify(persons));
+  return items.map((p) => { assert.ok(p && typeof p === "object" && "entity_id" in p, JSON.stringify(p)); return p.entity_id; });
 };
 /** A meeting instance of progress, by its entity. @param {ProgressComputed} r @param {string} id */
 const meetingOf = (r, id) => { const m = r.instances.meeting.find((x) => x.entity_id === id); assert.ok(m, id); return m; };
@@ -60,8 +66,9 @@ const set = (w, condition, extra = {}) => w.i.setCondition({ reason: "Measured b
  *  @param {unknown} persons the row's `persons`, as this module stored it */
 const personOf = (persons) => {
   const list = JSON.parse(String(persons));
+  const items = typeof list === "object" && list !== null ? Object.values(list) : [];
   assert.ok(Array.isArray(list));
-  const first = list[0];
+  const first = items[0];
   assert.ok(first && typeof first === "object" && "entity_id" in first, JSON.stringify(first));
   return first.entity_id;
 };
@@ -103,10 +110,10 @@ test("R32 a promotion that states a project's objective (its creation) or revise
   const made = w.promotion.promote({ base: null, snapKey: "t41-1", author: V("bob"), ownerMemberId: "bob",
     files: [{ path: "bundle.md", text: projMd("Roe review", "Find out what Jane Roe was paid.") }], meta: { object_type: "project" } });
   assert.equal(made.ok, true, "never refused");
-  assert.ok("warning" in made && made.warning, JSON.stringify(made));
-  assert.equal(made.warning.code, "PERSON_IN_NO_PUBLIC_ROLE");
-  assert.equal(made.warning.act, "objective");
-  assert.deepEqual(made.warning.persons.map((p) => p.entity_id), ["PERSON-1"]);
+  assert.ok("warning" in made, JSON.stringify(made));
+  assert.equal(warningOf(made.warning).code, "PERSON_IN_NO_PUBLIC_ROLE");
+  assert.equal(warningOf(made.warning).act, "objective");
+  assert.deepEqual(entitiesOf(warningOf(made.warning).persons), ["PERSON-1"]);
   const Q = made.bundleId;
   /* a revision leaving the objective alone: nothing asked, nothing recorded */
   const n = warningRows(w).length;
@@ -118,8 +125,8 @@ test("R32 a promotion that states a project's objective (its creation) or revise
   const revised = w.revise(Q, textOf(w, Q).replace(/^objective: .*$/m, 'objective: "Find out who paid Jane Roe."'), V("bob"),
                            { personWarningSeen: true });
   assert.equal(revised.ok, true);
-  assert.ok("warning" in revised && revised.warning, JSON.stringify(revised));
-  assert.equal(revised.warning.choice, "went_on");
+  assert.ok("warning" in revised, JSON.stringify(revised));
+  assert.equal(warningOf(revised.warning).choice, "went_on");
   /* negative controls: an objective naming a person holding a public role, or no person, carries no warning */
   for (const objective of ["Find out what Mayor Doe signed.", "Find out what happened."]) {
     const r = w.revise(Q, textOf(w, Q).replace(/^objective: .*$/m, `objective: "${objective}"`), V("bob"));

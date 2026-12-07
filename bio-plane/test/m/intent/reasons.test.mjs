@@ -169,6 +169,7 @@ test("R18 a reasoned run is opened through ai-runs with the reason recorded on i
     run: { run: "R-OBJ", label: "a caller's own label", principalPlane: "member:bob/t1", principalClaude: "member",
            skillVersion: "bio@1", bounds: [{ bound: "fetches", allowed: 10 }, { bound: "wallclock", allowed: 600000 }],
            at: T0 } });
+  if ("ok" in opened && opened.ok === false) assert.fail(JSON.stringify(opened));
   assert.ok("started" in opened, JSON.stringify(opened));
   assert.equal(opened.started, true, JSON.stringify(opened));
   assert.equal(opened.reason, why.trim());
