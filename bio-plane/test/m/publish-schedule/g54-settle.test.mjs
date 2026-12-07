@@ -9,6 +9,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, SIG, KEY } from "./fixture.mjs";
 import { migratePublishSchedule } from "../../../src/publish-schedule/schema.mjs";
+import { pageOf, entryOf, nth } from "./answers.mjs";
+/** @import { ScheduleWorld } from "./fixture.mjs" */
+/** @import { PublishEntry, Taken, ScheduleEntry } from "../../../src/publish-schedule/schedule.mjs" */
 
 const F = "INQ-2026-0001", CASE = "CASE-2026-0001", CASE2 = "CASE-2026-0002";
 const AT = { date: "2026-10-01", time: "09:00" };
@@ -24,16 +27,21 @@ function base({ cases = [CASE] } = {}) {
   assert.equal(w.record.setSetting("jurisdiction_profiles", ["test-port-ellery"], "admin").ok, true);
   return { w, proj, roles };
 }
+/** @param {ScheduleWorld} w @param {string} c */
 const docOf = (w, c) => w.row(`SELECT doc_sha FROM case_documents WHERE case_id=? AND edition=?`, c, 1);
+/** @param {ScheduleWorld} w @param {string} [c] */
 const sched = (w, c = CASE) => w.record.transact(() => w.ps.scheduleEdition({
   case: c, edition: 1, docSha: docOf(w, c).doc_sha, signature: SIG(1), signer: "olive", deliveredBy: V("olive"),
   at: AT, checked: { sources: [], ties: [], holds: [] }, by: V("olive") }));
+/** @param {ScheduleWorld} w @param {string} [c] */
 const stored = (w, c = CASE) => w.row(`SELECT state, case_file FROM scheduled_editions WHERE case_id=?`, c);
 
 /* ratification's publisher, played: commits through `publication` R22, then answers as told (`after` is what the test
    gives; `throwAfter` makes it throw once the edition is committed). */
+/** @param {ScheduleWorld} w @param {unknown} proj @param {{target: string, version_sha: string | null}[]} roles
+ *  @param {{after?: unknown, throwAfter?: boolean}} [opts] */
 function publisher(w, proj, roles, { after = undefined, throwAfter = false } = {}) {
-  return { publishScheduled(entry, now) {
+  return { publishScheduled(/** @type {PublishEntry} */ entry, /** @type {string} */ now) {
     const r = w.record.transact(() => w.p.commitCaseEdition({ case: entry.case, edition: entry.edition, project: proj,
       scope: "The question.", roster: roles.map((x) => ({ bundle_id: x.target, version_sha: x.version_sha, role: "load_bearing" })),
       sigArmored: entry.signature, attestorKey: KEY, attestorMember: entry.signer, gateVersion: "plane-gate/test",
@@ -53,7 +61,7 @@ test("R2 G54 a publisher's after.containers is stored at settle and returned in 
   assert.deepEqual(out.taken, [{ case: CASE, edition: 1, state: "published", published_at: DUE, case_file_at_settle: containers }]);
   assert.equal(stored(w).state, "published");
   assert.deepEqual(JSON.parse(stored(w).case_file), containers, "stored at settle");
-  assert.deepEqual(w.ps.scheduledEditions({ case: CASE }).editions[0].case_file_at_settle, containers, "R4 answers the row");
+  assert.deepEqual(nth(pageOf(w.ps.scheduledEditions({ case: CASE })).editions).case_file_at_settle, containers, "R4 answers the row");
   /* the list may hold several editions' results, a built one with no code */
   const b = base({ cases: [CASE, CASE2] });
   sched(b.w, CASE); sched(b.w, CASE2);
@@ -70,14 +78,14 @@ test("R2 G54 an absent after, an after without a list, or a list of nothing vali
     sched(w);
     w.ps.registerScheduledPublisher("ratification", publisher(w, proj, roles, { after }));
     const out = await w.ps.publishDue(DUE);
-    assert.equal(out.taken[0].state, "published");
-    assert.equal(out.taken[0].case_file_at_settle, "unknown", String(JSON.stringify(after)));
+    assert.equal(nth(out.taken).state, "published");
+    assert.equal(nth(out.taken).case_file_at_settle, "unknown", String(JSON.stringify(after)));
     assert.equal(JSON.parse(stored(w).case_file), "unknown", "the column holds a value, never null");
   }
   const { w, proj, roles } = base();
   sched(w);
   w.ps.registerScheduledPublisher("ratification", publisher(w, proj, roles, { after: { containers: [] } }));
-  assert.deepEqual((await w.ps.publishDue(DUE)).taken[0].case_file_at_settle, [], "none to assemble is stated as none");
+  assert.deepEqual(nth((await w.ps.publishDue(DUE)).taken).case_file_at_settle, [], "none to assemble is stated as none");
 });
 
 test("R2 G54 a publisher that throws after its commit settles published with the case file unknown, never null; one that stops stores no case file", async () => {
@@ -92,11 +100,11 @@ test("R2 G54 a publisher that throws after its commit settles published with the
     const s = base();
     sched(s.w);
     if (pub) s.w.ps.registerScheduledPublisher("ratification", pub);
-    const t = (await s.w.ps.publishDue(DUE)).taken[0];
+    const t = nth((await s.w.ps.publishDue(DUE)).taken);
     assert.equal(t.state, "stopped");
     assert.equal("case_file_at_settle" in t, false);
     assert.equal(stored(s.w).case_file, null);
-    assert.equal("case_file_at_settle" in s.w.ps.scheduledEditions({}).editions[0], false);
+    assert.equal("case_file_at_settle" in nth(pageOf(s.w.ps.scheduledEditions({})).editions), false);
   }
 });
 
@@ -107,9 +115,10 @@ test("R2 G54 the stored entries are bounded to {case, edition, built, code?}: ot
   const after = { containers: [{ case: CASE, edition: 1, built: false, code: "X".repeat(500), step: "bucket_put", error: "secret text",
                                  detail: "more" }, ...many] };
   w.ps.registerScheduledPublisher("ratification", publisher(w, proj, roles, { after }));
-  const list = (await w.ps.publishDue(DUE)).taken[0].case_file_at_settle;
-  assert.deepEqual(Object.keys(list[0]).sort(), ["built", "case", "code", "edition"]);
-  assert.equal(list[0].code.length <= 64, true);
+  const list = nth((await w.ps.publishDue(DUE)).taken).case_file_at_settle;
+  assert.ok(Array.isArray(list), "a list is stored");
+  assert.deepEqual(Object.keys(nth(list)).sort(), ["built", "case", "code", "edition"]);
+  assert.equal(Number(nth(list).code?.length) <= 64, true);
   assert.equal(list.length <= 50, true);
   assert.equal(stored(w).case_file.includes("secret text"), false);
 });
@@ -129,21 +138,21 @@ test("R2 G54 a row settled before the column reads not_recorded, in the entry an
   migratePublishSchedule(w.st.sql);
   assert.deepEqual(cols(), ["case_file"], "a second boot adds nothing");
   assert.equal(stored(w).case_file, null, "never back-filled");
-  assert.equal(w.ps.scheduledEditions({ case: CASE }).editions[0].case_file_at_settle, "not_recorded");
+  assert.equal(nth(pageOf(w.ps.scheduledEditions({ case: CASE })).editions).case_file_at_settle, "not_recorded");
   /* a settled value is not rewritten by a later take or read */
   w.st.sql.exec(`UPDATE scheduled_editions SET case_file=? WHERE case_id=?`, JSON.stringify(containers), CASE);
   assert.deepEqual((await w.ps.publishDue("2026-10-09T00:00:00Z")).taken, []);
-  assert.deepEqual(w.ps.scheduledEditions({ case: CASE }).editions[0].case_file_at_settle, containers);
+  assert.deepEqual(nth(pageOf(w.ps.scheduledEditions({ case: CASE })).editions).case_file_at_settle, containers);
   assert.deepEqual(JSON.parse(stored(w).case_file), containers);
 });
 
 test("R2 G54 a waiting, cancelled or stopped entry carries no case file, and a published row with no list states unknown (controls)", async () => {
   const { w, proj, roles } = base({ cases: [CASE, CASE2] });
   sched(w, CASE); sched(w, CASE2);
-  const waiting = w.ps.scheduledEditions({}).editions;
+  const waiting = pageOf(w.ps.scheduledEditions({})).editions;
   assert.deepEqual(waiting.map((e) => "case_file_at_settle" in e), [false, false]);
-  assert.equal(w.op("publishatcancel", { by: V("olive") }, { case: CASE2, edition: 1 }).state, "cancelled");
-  assert.equal("case_file_at_settle" in w.ps.scheduledEditions({ case: CASE2 }).editions[0], false);
+  assert.equal(entryOf(w.op("publishatcancel", { by: V("olive") }, { case: CASE2, edition: 1 })).state, "cancelled");
+  assert.equal("case_file_at_settle" in nth(pageOf(w.ps.scheduledEditions({ case: CASE2 })).editions), false);
   w.ps.registerScheduledPublisher("ratification", publisher(w, proj, roles));
   const out = await w.ps.publishDue(DUE);
   assert.deepEqual(out.taken.map((t) => t.case_file_at_settle), ["unknown"]);

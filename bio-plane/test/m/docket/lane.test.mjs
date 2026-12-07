@@ -4,10 +4,13 @@
    viewer, are answered nothing. At the module's interface. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seeded, file, post, fileAndPlace, V, CASE, SUBJECT, NOW, DAY } from "./fixture.mjs";
+import { seeded, file, filed, post, fileAndPlace, V, CASE, SUBJECT, NOW, DAY } from "./fixture.mjs";
+/** @import { Seeded } from "./fixture.mjs" */
 
 const A = V("alice");
+/** @param {Seeded} w @param {{[field: string]: unknown}} [x] */
 const lane = (w, x = {}) => {
+  /* events' timeline states no kinds for its query or answer yet: this read stays unstated, waiting on events */
   const t = w.events.timeline({ set: [SUBJECT], lanes: ["ours"], viewer: A, ...x });
   assert.equal(t.ok, true, JSON.stringify(t).slice(0, 300));
   const s = t.ours.sources.find((y) => y.source === "docket");
@@ -20,7 +23,7 @@ async function withEntries() {
   const w = seeded();
   await fileAndPlace(w);                                              /* #1 response, placed 2026-10-01, received 2026-10-01 */
   w.clock.now = NOW + DAY;
-  const late = file(w).entry;                                         /* filed 2026-10-02 */
+  const late = filed(file(w)).entry;                                         /* filed 2026-10-02 */
   w.clock.now = NOW + 3 * DAY;
   await post(w, { kind: "response", entry: late });                   /* #2 placed 2026-10-04 */
   w.clock.now = NOW + 4 * DAY;
@@ -36,6 +39,7 @@ test("R26 through events' timeline the lane shows a member's cases: each public 
   assert.deepEqual(w.snapshot(), before, "reading the lane writes nothing");
   const direct = w.docket.docketEvents({ set: [SUBJECT], viewer: A });
   assert.ok(direct.items.length === 5, `the source answers five items (${direct.items.length})`);
+  /** @param {{at: string, ref: string, kind: unknown, label: string}} i @returns {string} */
   const key = (i) => `${i.at}|${i.ref}|${i.kind}|${i.label}`;
   assert.deepEqual(s.items.map(key).sort(), direct.items.map(key).sort(), "the lane carries exactly the source's items");
   assert.deepEqual(s.items.map((i) => [i.at, i.ref, i.kind]), [

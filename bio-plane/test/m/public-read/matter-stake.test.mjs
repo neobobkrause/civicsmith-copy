@@ -7,13 +7,18 @@ import assert from "node:assert/strict";
 import { world, publishedSix } from "./fixture.mjs";
 import { PublicRead, DECLARED_STAKE_SETTING } from "../../../src/public-read/index.mjs";
 import { inbandQuartet } from "../../../src/inband.mjs";
+/** A test world. @typedef {ReturnType<typeof world>} World */
 
 const STAKE = "We maintain the park this matter is about.";
 const TEAM = "We report on two parks.";
+/** @param {World} w @param {unknown} projectId @param {string | null} stake */
 const setStake = (w, projectId, stake) => {
   w.st.sql.exec(`INSERT INTO project_stakes (project_id, stake, set_by, at) VALUES (?,?,?,?)`, projectId, stake, "olive",
                 "2026-10-17T00:00:00Z");
 };
+/* the stand-ins for publication, docket, record-core and project-roster stay unstated: PublicReadDeps names their
+   classes, which a stand-in cannot be (waits on each provider's interface kind for what public-read reads of it) */
+/** @param {() => object | null} roster */
 const bare = (roster) => new PublicRead({ storage: { sql: { exec() { throw new Error("no SQL on this path"); } } },
                                           publication: {}, docket: {}, record: { getSetting: () => TEAM }, roster });
 

@@ -8,6 +8,8 @@ import { world, V, SIG } from "./fixture.mjs";
 import { SCHEDULED_CHECK_UNAVAILABLE, PUBLISH_SCHEDULE_CHECKS } from "../../../src/publish-schedule/index.mjs";
 import { rowOf } from "../../../src/publish-schedule/checks.mjs";
 import { hasWord, word } from "../../../src/setup-words/index.mjs";
+import { pageOf, nth } from "./answers.mjs";
+/** @import { PublishEntry } from "../../../src/publish-schedule/schedule.mjs" */
 
 const CASE = "CASE-2026-0001";
 
@@ -45,18 +47,18 @@ test("R7 waitingEditionOf answers the case's one waiting edition as {case, editi
   assert.equal(w.ps.waitingEditionOf(CASE), null, "cancelled");
   sched();
   await w.ps.publishDue("2026-10-01T12:00:00Z");
-  assert.equal(w.ps.scheduledEditions({ case: CASE }).editions.at(-1).state, "stopped");
+  assert.equal(nth(pageOf(w.ps.scheduledEditions({ case: CASE })).editions, -1).state, "stopped");
   assert.equal(w.ps.waitingEditionOf(CASE), null, "stopped");
   const { w: w2, proj, roles, sched: s2 } = waiting();
   s2();
-  w2.ps.registerScheduledPublisher("ratification", { publishScheduled(entry, now) {
+  w2.ps.registerScheduledPublisher("ratification", { publishScheduled(/** @type {PublishEntry} */ entry, /** @type {string} */ now) {
     w2.record.transact(() => w2.p.commitCaseEdition({ case: entry.case, edition: entry.edition, project: proj, scope: "The question.",
       roster: roles.map((x) => ({ bundle_id: x.target, version_sha: x.version_sha })), sigArmored: entry.signature,
       attestorKey: "AAAA", attestorMember: entry.signer, gateVersion: "plane-gate/test", deliveredBy: entry.delivered_by, at: now }));
     return { published: true, published_at: now };
   } });
   await w2.ps.publishDue("2026-10-01T12:00:00Z");
-  assert.equal(w2.ps.scheduledEditions({ case: CASE }).editions[0].state, "published");
+  assert.equal(nth(pageOf(w2.ps.scheduledEditions({ case: CASE })).editions).state, "published");
   assert.equal(w2.ps.waitingEditionOf(CASE), null, "published");
   w2.st.db.exec(`DROP TABLE scheduled_editions`);
   assert.equal(w2.ps.waitingEditionOf(CASE), null, "never throws");
@@ -76,8 +78,8 @@ test("R9 R2 (N687) a waiting edition no publisher could check is stopped with ro
     sched();
     if (pub) w.ps.registerScheduledPublisher("ratification", pub);
     const out = await w.ps.publishDue("2026-10-01T12:00:00Z");
-    assert.deepEqual(out.taken[0].reasons, [{ code: "SCHEDULED_CHECK_UNAVAILABLE", check: "C-122.5",
+    assert.deepEqual(nth(out.taken).reasons, [{ code: "SCHEDULED_CHECK_UNAVAILABLE", check: "C-122.5",
                                               translation: SCHEDULED_CHECK_UNAVAILABLE.translation }]);
-    assert.deepEqual(w.ps.scheduledEditions({}).editions[0].reasons, out.taken[0].reasons, "R4 answers the row");
+    assert.deepEqual(nth(pageOf(w.ps.scheduledEditions({})).editions).reasons, nth(out.taken).reasons, "R4 answers the row");
   }
 });

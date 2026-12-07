@@ -2,7 +2,26 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { coreDue, coreDueKinds, docketEntryRead, pressureMarks } from "./fixtures.mjs";
-import { V, CASE } from "./fixture.mjs";
+import { V, CASE, refused } from "./fixture.mjs";
+/** @import { CoreDue, CoreItem, MarkView, MarksAnswer, MarksPage, PressureOfAnswer } from "../../../src/docket/index.mjs" */
+
+/** R27: the read of a marked entry; any other answer fails the test. @param {PressureOfAnswer} r @returns {{ok: true} & MarkView} */
+function markRead(r) {
+  if (!r.ok || !("kind" in r)) assert.fail(`the entry's mark was not read: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/** R27: a page of marks; a refusal fails the test. @param {MarksAnswer} r @returns {MarksPage} */
+function marksPage(r) {
+  if (!r.ok) assert.fail(`the marks were not read: ${JSON.stringify(r).slice(0, 300)}`);
+  return r;
+}
+/** The one item of `r` that `pick` finds; none fails the test. @param {CoreDue} r @param {(i: CoreItem) => boolean} pick
+ *  @param {string} what @returns {CoreItem} */
+function itemOf(r, pick, what) {
+  const i = r.items.find(pick);
+  assert.ok(i !== undefined, `${what} is due`);
+  return i;
+}
 
 test("R9 fixtures: coreDue is the real answer: the manager's owed response, and for a viewer shown no case an empty read that wrote nothing", () => {
   const f = coreDue();
@@ -16,20 +35,21 @@ test("R9 fixtures: coreDue is the real answer: the manager's owed response, and 
 
 test("R27 fixtures: docketEntryRead is the real read of an entry's mark: its mark, pressure: null, and NO_SUCH_DOCKET_ENTRY alike for an absent and an unseen entry", () => {
   const f = docketEntryRead();
-  assert.deepEqual([f.markedRead.ok, f.markedRead.entry, f.markedRead.kind, f.markedRead.case], [true, f.marked, "legal", CASE]);
+  const markedRead = markRead(f.markedRead);
+  assert.deepEqual([markedRead.ok, markedRead.entry, markedRead.kind, markedRead.case], [true, f.marked, "legal", CASE]);
   assert.deepEqual(f.plainRead, { ok: true, entry: f.plain, pressure: null });
-  for (const r of [f.absent, f.unseen]) assert.deepEqual([r.ok, r.reason], [false, "NO_SUCH_DOCKET_ENTRY"]);
-  assert.equal(JSON.stringify(f.unseen).replace(f.marked, "X"), JSON.stringify(f.absent).replace(f.absentId, "X"), "alike but for the id");
+  for (const r of [f.absent, f.unseen].map(refused)) assert.deepEqual([r.ok, r.reason], [false, "NO_SUCH_DOCKET_ENTRY"]);
+  assert.equal(JSON.stringify(f.unseen).replace(String(f.marked), "X"), JSON.stringify(f.absent).replace(f.absentId, "X"), "alike but for the id");
   assert.deepEqual(f.read({ entry: f.marked, viewer: V("alice") }), f.markedRead, "read is the real call");
 });
 
 test("R27 fixtures: pressureMarks is the real read of the marks: empty with marks: [], one mark once made, a refused kind, and DOCKET_UNREADABLE with no marks key", () => {
   const f = pressureMarks();
   assert.deepEqual(f.empty, { ok: true, marks: [], cursor: null });
-  assert.deepEqual(f.marked.marks.map((m) => [m.entry, m.kind, m.case]), [[f.entry, "legal", CASE]]);
-  assert.deepEqual([f.refused.ok, f.refused.reason], [false, "DOCKET_PRESSURE_REFUSED"]);
+  assert.deepEqual(marksPage(f.marked).marks.map((m) => [m.entry, m.kind, m.case]), [[f.entry, "legal", CASE]]);
+  assert.deepEqual([f.refused.ok, refused(f.refused).reason], [false, "DOCKET_PRESSURE_REFUSED"]);
   assert.equal("marks" in f.refused, false);
-  assert.deepEqual([f.unreadable.ok, f.unreadable.reason], [false, "DOCKET_UNREADABLE"]);
+  assert.deepEqual([f.unreadable.ok, refused(f.unreadable).reason], [false, "DOCKET_UNREADABLE"]);
   assert.equal("marks" in f.unreadable, false);
 });
 
@@ -45,13 +65,16 @@ test("R9 fixtures: coreDueKinds is the real answer over two cases of two project
   assert.ok(f.due.items.every((i) => i.case === f.case), "alice is told of her case alone");
   assert.ok(f.otherDue.items.every((i) => i.case === f.caseQ), "dave is told of his case alone");
   for (const i of [...f.due.items, ...f.otherDue.items]) assert.ok(i.since, `${i.kind} carries its since`);
-  const stmt = (r, ref) => r.items.find((i) => i.kind === "statement" && i.ref === ref);
+  /** @param {CoreDue} r @param {string | null} ref @returns {CoreItem} */
+  const stmt = (r, ref) => itemOf(r, (i) => i.kind === "statement" && i.ref === ref, `statement ${ref}`);
   assert.equal(stmt(f.due, f.statementP).edition, 1);
   assert.equal(stmt(f.otherDue, f.statementQ).edition, 1);
-  const ed = (r, c) => r.items.find((i) => i.kind === "edition" && i.case === c);
+  /** @param {CoreDue} r @param {string} c @returns {CoreItem} */
+  const ed = (r, c) => itemOf(r, (i) => i.kind === "edition" && i.case === c, `${c}'s edition`);
   assert.deepEqual([ed(f.due, f.case).edition, ed(f.due, f.case).what_changed], [2, "Corrected the totals."]);
   assert.deepEqual([ed(f.otherDue, f.caseQ).edition, ed(f.otherDue, f.caseQ).what_changed], [2, "Added a permit."]);
-  const tension = (r, c) => r.items.find((i) => i.kind === "tension" && i.case === c);
+  /** @param {CoreDue} r @param {string} c @returns {CoreItem} */
+  const tension = (r, c) => itemOf(r, (i) => i.kind === "tension" && i.case === c, `${c}'s tension`);
   assert.deepEqual([tension(f.due, f.case).member, tension(f.due, f.case).state], [f.world.F1, "open"]);
   assert.deepEqual([tension(f.otherDue, f.caseQ).ref, tension(f.otherDue, f.caseQ).member, tension(f.otherDue, f.caseQ).state], ["CAND-3", "INQ-2026-0003-permits", "open"]);
   assert.deepEqual(f.world.docket.coreDue({ case: f.caseQ, viewer: V("alice") }).items, [], "a manager of the other project is told of neither");
@@ -65,7 +88,7 @@ test("R9 fixtures: coreDueKinds: a case of a project alice cannot see is told to
   assert.deepEqual(f.hankDue.items.map((i) => `${i.kind}:${i.ref}`).sort(), [`edition:2`, `tension:CAND-4`].sort());
   assert.equal(f.hankDue.count, 2);
   assert.ok(f.hankDue.items.every((i) => i.case === f.caseR), "hank is told of his case alone");
-  const ed = f.hankDue.items.find((i) => i.kind === "edition");
+  const ed = itemOf(f.hankDue, (i) => i.kind === "edition", "hank's edition");
   assert.deepEqual([ed.edition, ed.what_changed], [2, "Dropped a date."]);
   assert.deepEqual(f.unseenDue, { ok: true, items: [], count: 0, wrote: false }, "alice sees no item of a project she is not in");
   assert.deepEqual(f.world.docket.coreDue({ viewer: f.other }).items.filter((i) => i.case === f.caseR), [], "nor does dave");

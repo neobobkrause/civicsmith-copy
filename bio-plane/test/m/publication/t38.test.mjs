@@ -13,17 +13,29 @@ import { planeWorld as world, infoMd, sha, V, NOW } from "./fixture.mjs";
 import { rowOf, CASE_SOURCES_CHECKS, PUBLICATION_WORDS } from "../../../src/publication/checks.mjs";
 import { caseCarriageOf, OBSCURED_LABEL } from "../../../src/case-carriage/index.mjs";
 
+/** @param {unknown} v @returns {v is object} */
+const isObj = (v) => typeof v === "object" && v !== null;
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+
 const WORDS = new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url);
+/** A row of words.json, as these tests read it. @typedef {{protected: unknown, note: unknown, en: string}} Word */
+/** @param {string} key @returns {Word} */
 const word = (key) => {
+  /** @type {unknown} */
   const list = JSON.parse(readFileSync(WORDS, "utf8"));
-  const hits = (Array.isArray(list) ? list : list.words || []).filter((w) => w && w.key === key);
+  const words = isList(list) ? list : isObj(list) && "words" in list && isList(list.words) ? list.words : [];
+  const hits = words.filter((w) => isObj(w) && "key" in w && w.key === key);
   assert.equal(hits.length, 1, `${key} is one word in words.json`);
-  return hits[0];
+  const hit = hits[0];
+  assert.ok(isObj(hit) && "en" in hit && typeof hit.en === "string");
+  return { protected: "protected" in hit ? hit.protected : undefined, note: "note" in hit ? hit.note : undefined, en: hit.en };
 };
 
 test("R33 (T41) C-122.6 PHOTO_MARKS_CHANGED_SINCE's translation is words.json's photo.refused.changed.signed, read by key, verbatim and protected, held once in the C-122 family; not photo.refused.changed, the screens' before signing", () => {
   const w = word("photo.refused.changed.signed");
   assert.equal(w.protected, true);
+  assert.ok(typeof w.note === "string");
   assert.match(w.note, /PHOTO_MARKS_CHANGED_SINCE/);
   assert.equal(PUBLICATION_WORDS["photo.refused.changed.signed"], w.en, "held verbatim, by key");
   assert.deepEqual(rowOf("PHOTO_MARKS_CHANGED_SINCE"), { code: "PHOTO_MARKS_CHANGED_SINCE", check: "C-122.6", translation: w.en });
@@ -40,7 +52,9 @@ test("R57 (T41) R33 every row case-carriage answers lapsed (a mark withdrawn sin
   const proj = w.project("Parks", "olive");
   const p = w.promote("INFO-2026-0101-first", infoMd("INFO-2026-0101-first"), "information");
   assert.equal(p.ok, true, JSON.stringify(p));
-  const roles = [{ target: "INFO-2026-0101-first", version_sha: p.bundleSha }];
+  const pSha = p.bundleSha;
+  assert.ok(typeof pSha === "string");
+  const roles = [{ target: "INFO-2026-0101-first", version_sha: pSha }];
   const roster = roles.map((r) => ({ bundle_id: r.target, version_sha: r.version_sha }));
   const cc = caseCarriageOf(w.host);
   const sha = "ab".repeat(32);
@@ -52,9 +66,10 @@ test("R57 (T41) R33 every row case-carriage answers lapsed (a mark withdrawn sin
   w.prepare("CASE-2026-0001", 1, { project: proj, roles });
   const before = w.snapshot();
   for (const answer of lapses) {
-    cc.marksLapsed = () => answer;
+    cc.marksLapsed = /** @type {any} a stand-in outside case-carriage's stated kind, left unstated (ARCH: "A conversion leaves unstated what a provider cannot yet take"; waits on case-carriage) */ (() => answer);
     const r = w.signCase("CASE-2026-0001", 1, { project: proj, roster });
     assert.equal(r.ok, false);
+    assert.ok("code" in r && "check" in r && "translation" in r && "photos" in r && "photo" in r);
     assert.deepEqual({ reason: r.reason, code: r.code, check: r.check, translation: r.translation },
                      { reason: "PHOTO_MARKS_CHANGED_SINCE", code: "PHOTO_MARKS_CHANGED_SINCE", check: "C-122.6", translation: en });
     assert.deepEqual(r.photos, answer ?? [{ ref: null, sha: null, why: word("publication.why.photos_marks_read").en }]);
@@ -66,9 +81,12 @@ test("R57 (T41) R33 every row case-carriage answers lapsed (a mark withdrawn sin
 });
 
 /* A small RGB PNG (8-bit, not interlaced), never black. */
+/** @param {number} width @param {number} height @returns {Buffer} */
 function png(width, height) {
-  const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
-  const crc = (b) => { let c = 0xffffffff; for (const x of b) c = crcT[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const crcT = Array.from({ length: 256 }, (/** @type {unknown} */ _, /** @type {number} */ n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  /** @param {Buffer} b */
+  const crc = (b) => { let c = 0xffffffff; for (const x of b) c = (crcT[(c ^ x) & 0xff] ?? 0) ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  /** @param {string} t @param {Buffer} d */
   const chunk = (t, d) => { const tb = Buffer.from(t, "latin1"), l = Buffer.alloc(4), c = Buffer.alloc(4);
     l.writeUInt32BE(d.length); c.writeUInt32BE(crc(Buffer.concat([tb, d]))); return Buffer.concat([l, tb, d, c]); };
   const raw = Buffer.alloc((width * 3 + 1) * height);
@@ -81,18 +99,21 @@ function png(width, height) {
 
 test("R57 (T41) R33 over the real case-carriage: a photo carried as the copy its marks derive commits; a mark withdrawn since preparation, or a photo carried whole, refuses the commit PHOTO_MARKS_CHANGED_SINCE with words.json's photo.refused.changed.signed, naming the photo, and nothing is committed", async () => {
   const en = word("photo.refused.changed.signed").en;
-  const held = new Map(), bucket = {
-    put: async (k, b) => { held.set(k, Buffer.from(b)); return { key: k }; },
-    get: async (k) => (held.has(k) ? { arrayBuffer: async () => held.get(k) } : null),
-    head: async (k) => (held.has(k) ? { size: held.get(k).length } : null) };
+  /** @type {Map<string, Buffer>} */
+  const held = new Map();
+  const bucket = {
+    put: async (/** @type {string} */ k, /** @type {Uint8Array} */ b) => { held.set(k, Buffer.from(b)); return { key: k }; },
+    get: async (/** @type {string} */ k) => (held.has(k) ? { arrayBuffer: async () => held.get(k) } : null),
+    head: async (/** @type {string} */ k) => { const b = held.get(k); return b !== undefined ? { size: b.length } : null; } };
   const w = world({ carriage: { bucket, store: "bio" } });
   w.member("olive");
   const proj = w.project("Parks", "olive");
   /* the photo: a capture of an information bundle, held in the evidence store, its provenance an image's */
+  /** @type {Map<string, Buffer>} */
   const evidence = new Map();
-  w.record.evidenceStore = () => ({ head: async (d) => (evidence.has(String(d)) ? { size: evidence.get(String(d)).length } : null),
-                                    get: async (d) => (evidence.has(String(d)) ? { arrayBuffer: async () => evidence.get(String(d)) } : null),
-                                    put: (d, b) => evidence.set(String(d), Buffer.from(b)) });
+  w.record.evidenceStore = () => ({ head: async (d) => { const b = evidence.get(String(d)); return b !== undefined ? { size: b.length } : null; },
+                                    get: async (d) => { const b = evidence.get(String(d)); return b !== undefined ? { arrayBuffer: async () => b } : null; },
+                                    put: async (d, b) => { assert.ok(b instanceof Uint8Array); return evidence.set(String(d), Buffer.from(b)); } });
   const PHOTO = "INFO-2026-0020-photo", bytes = png(20, 20), p = sha(bytes), path = "snapshots/photo.png";
   w.doc(PHOTO);
   w.st.sql.exec(`INSERT INTO register (capture_sha, bundle_id, path, encoding, bytes, registered) VALUES (?, ?, ?, 'binary', ?, ?)`,
@@ -107,20 +128,28 @@ test("R57 (T41) R33 over the real case-carriage: a photo carried as the copy its
   const m1 = await cc.obscureMark({ captureSha: p, areas: [{ rect: [1, 1, 6, 6], kind: "person" }], by: V("olive") });
   const m2 = await cc.obscureMark({ captureSha: p, areas: [{ rect: [10, 10, 15, 15], kind: "plate" }], by: V("olive") });
   assert.equal(m1.ok && m2.ok, true, JSON.stringify([m1, m2]));
+  assert.ok("copy" in m2 && m2.copy, "the second mark leaves a copy");
   const copy = m2.copy.sha256;
 
   const f = w.promote("INFO-2026-0101-first", infoMd("INFO-2026-0101-first"), "information");
+  assert.ok("bundleSha" in f && typeof f.bundleSha === "string");
   const roles = [{ target: "INFO-2026-0101-first", version_sha: f.bundleSha }];
   const roster = roles.map((r) => ({ bundle_id: r.target, version_sha: r.version_sha }));
+  /** @param {{[member: string]: unknown}} over */
   const row = (over) => ({ ref: PHOTO, kind: "document", sha: p, text_sha: null, origin: null, archived_copy: null,
                            rests_under: "load_bearing", ...over });
   const asCopy = row({ included: false, obscured: { copy, label: OBSCURED_LABEL } }), whole = row({ included: true });
+  /** @param {unknown} r @param {RegExp} why */
   const refused = (r, why) => {
+    assert.ok(isObj(r) && "ok" in r && "reason" in r && "code" in r && "check" in r && "translation" in r && "photos" in r
+              && "photo" in r && isList(r.photos));
     assert.deepEqual({ ok: r.ok, reason: r.reason, code: r.code, check: r.check, translation: r.translation },
                      { ok: false, reason: "PHOTO_MARKS_CHANGED_SINCE", code: "PHOTO_MARKS_CHANGED_SINCE", check: "C-122.6", translation: en });
-    assert.deepEqual(r.photos.map((x) => [x.ref, x.sha]), [[PHOTO, p]]);
+    assert.deepEqual(r.photos.map((x) => { assert.ok(isObj(x) && "ref" in x && "sha" in x); return [x.ref, x.sha]; }), [[PHOTO, p]]);
     assert.equal(r.photo, PHOTO);
-    assert.match(r.photos[0].why, why);
+    const first = r.photos[0];
+    assert.ok(isObj(first) && "why" in first && typeof first.why === "string");
+    assert.match(first.why, why);
   };
 
   /* a photo carried whole lapses always, marked or not (N779) */
@@ -139,6 +168,7 @@ test("R57 (T41) R33 over the real case-carriage: a photo carried as the copy its
   assert.deepEqual(w.snapshot(), after, "nothing is committed");
 
   /* negative control: a preparation naming the current copy commits */
+  assert.ok(wd.copy, "the withdrawal leaves a current copy");
   w.prepare("CASE-2026-0003", 1, { project: proj, roles,
     materials: [row({ included: false, obscured: { copy: wd.copy.sha256, label: OBSCURED_LABEL } })] });
   const ok = w.signCase("CASE-2026-0003", 1, { project: proj, roster });
