@@ -6,16 +6,17 @@ import assert from "node:assert/strict";
 import { world, OPEN, INQ, PROJ } from "./world.mjs";
 import { migratedSurfacing } from "../inquiry/fixtures.mjs";
 import { AI_RUNS_CHECKS } from "../../../src/run-rules/index.mjs";
-/** @import { WorldOptions, WorldBody } from "./world.mjs" */
+/** @import { WorldOptions } from "./world.mjs" */
+/** @import { OpenArgs, OpenAnswer, JsonFields } from "../../../src/ai-runs/index.mjs" */
 
 /**
  * The refusal codes these tests expect of an open, each a key of `AI_RUNS_CHECKS`.
  * @typedef {"AI_RUN_PLAN_REQUIRED" | "AI_RUN_PLAN_NEEDS_PROJECT" | "AI_RUN_PLAN_NEEDS_MEMBER" | "AI_RUN_PLAN_NO_SEARCH"
  *   | "AI_RUN_PLAN_UNEXPECTED" | "AI_RUN_MODE_NOT_DEPLOYED" | "AI_RUN_MODE_UNCHECKED"} PlanCode
  */
-/** The members of an open's answer `refused` reads. @typedef {{readonly started?: unknown, readonly code?: unknown, readonly check?: unknown, readonly translation?: unknown}} OpenRefusal */
 
 const PLN = "PLN-2026-0001";
+/** @type {OpenArgs} */
 const BOB = { contextType: "project", contextId: PROJ, actor: "bob", viewer: "member:bob", principalPlane: "member:bob" };
 
 /** @param {WorldOptions} [opts] */
@@ -26,7 +27,7 @@ async function planWorld(opts = {}) {
   w.project(PROJ, "ann", { joined: ["bob"] });
   return w;
 }
-/** @param {OpenRefusal} r @param {PlanCode} code */
+/** @param {OpenAnswer} r @param {PlanCode} code */
 function refused(r, code) {
   assert.deepEqual([r.started, r.code, r.check, r.translation], [false, code, AI_RUNS_CHECKS[code].check, AI_RUNS_CHECKS[code].translation],
     JSON.stringify(r).slice(0, 200));
@@ -35,7 +36,7 @@ function refused(r, code) {
 test("R46: in mode plan — no plan AI_RUN_PLAN_REQUIRED, a context other than project AI_RUN_PLAN_NEEDS_PROJECT, no member AI_RUN_PLAN_NEEDS_MEMBER, a search allowance AI_RUN_PLAN_NO_SEARCH, in that order, nothing written on any; a plan in any other mode AI_RUN_PLAN_UNEXPECTED", async () => {
   const w = await planWorld();
   const before = w.dump();
-  /** @param {WorldBody} o */
+  /** @param {OpenArgs} o */
   const open = (o) => w.runs.open(OPEN({ mode: "plan", ...o }));
   /* each refusal, with every later condition also failing, so the order is what decides */
   refused(await open({ contextType: "inquiry", contextId: INQ, bounds: [{ bound: "fetches", allowed: 2 }] }), "AI_RUN_PLAN_REQUIRED");
@@ -45,6 +46,7 @@ test("R46: in mode plan — no plan AI_RUN_PLAN_REQUIRED, a context other than p
   for (const bound of ["fetches", "subsessions"]) {
     const r = await open({ plan: PLN, ...BOB, bounds: [{ bound: "proposals", allowed: 5 }, { bound, allowed: 1 }] });
     refused(r, "AI_RUN_PLAN_NO_SEARCH");
+    assert.ok("bound" in r);
     assert.equal(r.bound, bound);
   }
   /* a plan in any other mode, today too */
@@ -120,6 +122,7 @@ test("R47: registerOpenCheck — malformed LISTENER_MALFORMED, a second by the s
   const open = () => w.runs.open(OPEN({ mode: "plan", plan: PLN, ...BOB }));
   refused(await open(), "AI_RUN_MODE_UNCHECKED");
   // fixtures-contract: action-plans plan-open-check
+  /** @type {JsonFields} */
   const mine = { ok: false, code: "PLAN_CLOSED", check: "C-124.10", translation: "the plan's own sentence", detail: "d", extra: [1] };
   assert.equal(w.runs.registerOpenCheck("action-plans", "plan", () => mine).ok, true);
   const second = w.runs.registerOpenCheck("action-plans", "check", ok);

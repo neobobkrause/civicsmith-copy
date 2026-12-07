@@ -7,9 +7,11 @@ import { readFileSync } from "node:fs";
 import { world, OPEN, INQ, PROJ, ORG, agentWorker } from "./world.mjs";
 import { stepsWorld } from "../steps/fixtures.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
-/** @import { WorldOptions, WorldBody } from "./world.mjs" */
+/** @import { WorldOptions } from "./world.mjs" */
+/** @import { OpenArgs, TickArgs, OpenAnswer, TickAnswer, CloseAnswer } from "../../../src/ai-runs/index.mjs" */
+/** words-reads.json as this test reads it: ai-runs' entry and the keys it lists. @typedef {{modules: {"ai-runs": {reads: string[]}}}} WordsReads */
 
-const READS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8"))
+const READS = /** @type {WordsReads} the list's own shape, decoded where it is read */ (JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")))
   .modules["ai-runs"].reads;
 const GONE = word("ai-runs.note.run_either_existed");
 
@@ -26,13 +28,17 @@ async function runWorld(opts = {}) {
   await w.group("ann"); w.bundle(INQ);
   return w;
 }
+/** @type {OpenArgs} */
 const mine = { actor: "member:ann", viewer: "member:ann", principalClaude: "member:ann", principalPlane: "member:ann" };
 
 test("R9, R13, R14 (words): the open's, tick's and close's notes are words.json's sentences by key — the refusals the open mints (no context, kind, already open, re-run self, unknown, other context), the tick's (not its principal, ended, figures, state, usage) and the close's (not its principal, already ended)", async () => {
   const w = await runWorld();
   w.bundle("INQ-2026-0002"); w.project(PROJ, "ann");
-  /** @param {{readonly note?: unknown}} r */
-  const note = (r) => r.note;
+  /** @param {OpenAnswer | TickAnswer | CloseAnswer} r */
+  const note = (r) => {
+    assert.ok("note" in r);
+    return r.note;
+  };
   assert.equal(note(await w.runs.open({})), word("ai-runs.note.run_needs_id"));
   assert.equal(note(await w.runs.open(OPEN({ contextType: "inquiry", contextId: PROJ, viewer: "member:ann" }))), word("ai-runs.note.run_context_kind"));
   assert.equal((await w.runs.open(OPEN({ bounds: [{ bound: "fetches", allowed: 5 }] }))).started, true);
@@ -42,7 +48,7 @@ test("R9, R13, R14 (words): the open's, tick's and close's notes are words.json'
   assert.equal(note(await w.runs.open(OPEN({ run: "R2", rerunOf: "R1", contextId: "INQ-2026-0002" }))), word("ai-runs.note.re_run_runs"));
   assert.equal(note(await w.runs.open(OPEN({ run: "R2", mode: "plan" }))), word("consequences.nothing"), "a refusal before anything is written");
   /* the tick */
-  /** @param {WorldBody} o */
+  /** @param {TickArgs} o */
   const tick = (o) => w.runs.tick({ run: "R1", viewer: "admin", caller: ORG, at: "2026-07-01T00:01:00Z", ...o });
   assert.equal(note(await tick({ caller: "class:ai/other" })), word("ai-runs.note.run_driven_principal"));
   assert.equal(note(await tick({ consume: { fetches: -1 } })), word("ai-runs.note.run_budget_moves"));
@@ -67,6 +73,7 @@ test("R73 (words): a system step the steps module refuses is answered with the k
   const w = await runWorld({ steps: f.steps });
   const r = await w.runs.open(OPEN({ place: f.place, work: "  " }));
   assert.equal(r.started, false);
+  assert.ok("note" in r);
   assert.equal(r.note, word("ai-runs.note.run_step_refused"));
   assert.equal(w.count("ai_runs"), 0);
 });
@@ -78,7 +85,10 @@ test("R73 (words): a run's step end that steps cannot be told of reads steps is 
     const w = await runWorld({ steps });
     assert.equal((await w.runs.open(OPEN({ place: f.place, work: "find the fee schedule" }))).started, true);
     const c = await w.runs.close({ run: "R1", bound: "completed", viewer: "admin", caller: ORG });
-    assert.deepEqual([c.terminated, c.step_end.told, c.step_end.reason], [true, false, word(key)]);
+    assert.equal(c.terminated, true);
+    const ending = c.step_end;
+    assert.ok(ending && "reason" in ending);
+    assert.deepEqual([c.terminated, ending.told, ending.reason], [true, false, word(key)]);
   }
 });
 
@@ -92,6 +102,7 @@ test("R18 (words): the member dispatch's notes — not its principal, an ended r
   assert.equal((await w.runs.open(OPEN({ ...mine }))).started, true);
   const other = await w.runs.dispatchMemberRun({ run: "R1", by: "member:bob" });
   assert.equal(other.note, word("ai-runs.note.run_continued_principal"));
+  assert.ok(typeof other.detail === "string");
   assert.ok(other.detail.includes(word("ai-runs.act.continuing_run")), other.detail);
   const sent = await w.runs.dispatchMemberRun({ run: "R1", by: "member:ann" });
   assert.equal(sent.dispatched, true);
@@ -111,7 +122,9 @@ test("R18 (words): the member dispatch's notes — not its principal, an ended r
   x.bundle(INQ);
   await x.runs.open(OPEN({ ...mine }));
   const d = await x.runs.dispatchMemberRun({ run: "R1", by: "member:ann" });
-  assert.deepEqual([d.dispatched, d.dispatch.reason], [false, word("ai-runs.reason.call_did_complete")]);
+  const dispatch = d.dispatch;
+  assert.ok(dispatch);
+  assert.deepEqual([d.dispatched, dispatch.reason], [false, word("ai-runs.reason.call_did_complete")]);
 });
 
 test("R20, R23, R27 (words): the lens block's stated absences, the two halves' fences and a surfacing the reader cannot read are words.json's sentences", async () => {

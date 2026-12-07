@@ -88,7 +88,9 @@ test("R10, R12, R14, R16, R18, R26, R29, R52 (N418): every write of the run's ac
   const k = await w.runs.wake(at("02:00:10"));
   const woke = k.wakes[0];
   assert.ok(woke);
-  assert.deepEqual([k.held, k.woken, woke.dispatch.state], [1, 1, "SILENT"]);
+  const dispatch = woke.dispatch;
+  assert.ok(dispatch);
+  assert.deepEqual([k.held, k.woken, dispatch.state], [1, 1, "SILENT"]);
   assert.equal(w.rows(`SELECT * FROM observation_log WHERE authority='R3'`).length, 2, "the wake's entry and the failed dispatch's");
 
   assert.deepEqual(seen.outside, [], "no write of this module's is made outside record-core's transact");

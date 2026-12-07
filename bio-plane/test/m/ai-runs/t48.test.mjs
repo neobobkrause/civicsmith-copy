@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { world, OPEN, INQ, ORG, sha, agentWorker, SIGNIN_TOKEN } from "./world.mjs";
-/** @import { World, AgentWorker, AgentRunAccount } from "./world.mjs" */
+/** @import { World, AgentWorker, AgentRunAccount, GroupOptions } from "./world.mjs" */
 
 /**
  * `credentials`' account delegates (its R72), by name.
@@ -36,7 +36,11 @@ const at = (s) => Date.parse(`2026-07-01T${s}Z`);
 async function wakeWorld(aw, { account = "apikey", suggestions = false } = {}) {
   const w = world({ env: { AGENT_WORKER: aw, INSTANCE_AI_TOKEN: TOKEN, STORE: { idFromName: /** @param {string} n */ (n) => `id:${n}` },
                            AI_RUN_DISPATCH_WAIT_MS: "50" } });
-  await w.group("ann", account === "apikey" ? {} : { noAccount: ["ann"] });
+  /** @type {GroupOptions} ann connects her own account */
+  const ownAccount = {};
+  /** @type {GroupOptions} ann connects none of her own */
+  const noAccount = { noAccount: ["ann"] };
+  await w.group("ann", account === "apikey" ? ownAccount : noAccount);
   if (account === "group") {
     assert.equal((await w.aiAccounts.groupKeySet({ key: "group-key-secret", by: "admin" })).ok, true);
     assert.equal(w.aiAccounts.groupKeySwitch({ on: true, by: "admin" }).ok, true);
@@ -100,7 +104,9 @@ test("R18, R52, R79 (T48): the wake's decision and dispatch read ai-accounts alo
     const k = await w.runs.wake(at("00:00:10"));
     const woke = k.wakes[0];
     assert.ok(woke);
-    assert.deepEqual([woke.resume, woke.dispatch.state], ["DISPATCH", "DISPATCHED"], `${account} ${suggestions}`);
+    const dispatch = woke.dispatch;
+    assert.ok(dispatch);
+    assert.deepEqual([woke.resume, dispatch.state], ["DISPATCH", "DISPATCHED"], `${account} ${suggestions}`);
     const call = aw.calls[0];
     assert.ok(call);
     assert.deepEqual(call.body.account, want, `${account} ${suggestions}`);
@@ -138,7 +144,9 @@ test("R18, R79, R14 (T48): a member's run dispatched at her act reads her held s
                                          viewer: "member:ann" }))).started, true);
   const asked = silenceDelegates(w);
   const d = await w.runs.dispatchMemberRun({ run: "R1", by: "member:ann" });
-  assert.deepEqual([d.dispatched, d.dispatch.state], [true, "DISPATCHED"], JSON.stringify(d).slice(0, 300));
+  const dispatch = d.dispatch;
+  assert.ok(dispatch, JSON.stringify(d).slice(0, 300));
+  assert.deepEqual([d.dispatched, dispatch.state], [true, "DISPATCHED"], JSON.stringify(d).slice(0, 300));
   const sent = aw.calls[0];
   assert.ok(sent);
   assert.deepEqual(sent.body.account, { kind: "signin", level: "member", secret: SIGNIN_TOKEN("ann"), member: "member:ann",

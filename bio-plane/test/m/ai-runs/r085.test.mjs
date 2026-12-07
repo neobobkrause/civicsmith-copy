@@ -5,11 +5,7 @@ import assert from "node:assert/strict";
 import { world, OPEN, INQ, ORG, T0, agentWorker } from "./world.mjs";
 import { aiRunsOps } from "../../../src/ai-runs/index.mjs";
 /** @import { World, WorldBody, WorldEnv, WorldValue, AgentAnswer, AgentWorker } from "./world.mjs" */
-
-/**
- * A member dispatch's answer, the members these tests read; `run` is on every answer.
- * @typedef {{readonly run?: unknown, readonly dispatched?: unknown, readonly dispatch?: unknown}} DispatchSeen
- */
+/** @import { DispatchMemberAnswer } from "../../../src/ai-runs/index.mjs" */
 
 /** @type {AgentAnswer} */
 const ACCEPTS = { status: 202, body: { accepted: true, run_id: "R1" } };
@@ -40,7 +36,9 @@ test("R82: a dispatch waits only for agent-worker to accept the segment — a wo
   const aw = agentWorker(ACCEPTS);
   const w = await memberRun(aw);
   const r = await w.runs.dispatchMemberRun({ run: "R1", by: "member:ann", at: minutes(3) });
-  assert.deepEqual([r.dispatched, r.dispatch.state, r.dispatch.status], [true, "RUNNING", 202]);
+  const dispatch = r.dispatch;
+  assert.ok(dispatch);
+  assert.deepEqual([r.dispatched, dispatch.state, dispatch.status], [true, "RUNNING", 202]);
   assert.equal(aw.calls.length, 1);
   assert.equal(logOf(w).length, 0, "an accepted segment writes no failure entry");
   const lease = w.row(`SELECT expires FROM ai_runs WHERE run='R1'`);
@@ -49,7 +47,9 @@ test("R82: a dispatch waits only for agent-worker to accept the segment — a wo
   /* control */
   const slow = await memberRun(agentWorker("hang"));
   const c = await slow.runs.dispatchMemberRun({ run: "R1", by: "member:ann" });
-  assert.deepEqual([c.dispatched, c.dispatch.state], [false, "SILENT"]);
+  const silentDispatch = c.dispatch;
+  assert.ok(silentDispatch);
+  assert.deepEqual([c.dispatched, silentDispatch.state], [false, "SILENT"]);
   assert.equal(logOf(slow).length, 1);
   const silent = logOf(slow)[0];
   assert.ok(silent && typeof silent.detail === "string");
@@ -60,11 +60,11 @@ test("R82: the wait for acceptance is ten seconds by default — nothing answers
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const aw = agentWorker("hang");
   const w = await memberRun(aw, { AI_RUN_DISPATCH_WAIT_MS: undefined });
-  /** @type {DispatchSeen | null} */
+  /** @type {DispatchMemberAnswer | null} */
   let out = null;
-  /** `out` as the dispatch left it, read past the narrowing `assert.equal(out, null)` gives it. @returns {DispatchSeen | null} */
+  /** `out` as the dispatch left it, read past the narrowing `assert.equal(out, null)` gives it. @returns {DispatchMemberAnswer | null} */
   const settled = () => out;
-  const p = w.runs.dispatchMemberRun({ run: "R1", by: "member:ann" }).then(/** @param {DispatchSeen} x */ (x) => { out = x; });
+  const p = w.runs.dispatchMemberRun({ run: "R1", by: "member:ann" }).then(/** @param {DispatchMemberAnswer} x */ (x) => { out = x; });
   /* until the call is made (its wait timer is set in the same step), not a fixed number of turns: the sealed key and the mint
      are awaited first, and under load they take as many turns as they take */
   for (let i = 0; i < 100000 && aw.calls.length === 0; i++) await new Promise(/** @param {(value: void) => void} res */ (res) => setImmediate(res));
@@ -109,7 +109,12 @@ test("R84: a segment's end is appended to the run's log at level meaning, subjec
   assert.equal((await w.runs.dispatchMemberRun({ run: "R1", by: "member:ann" })).dispatched, true);
   assert.equal(aw.calls.length, 1);
   const t = await airuntick(w, { segment_end: { by: null, done: false, refusals: ["REPORT_UNLOCATED", "AI_LOG_STATE_UNKNOWN"] } });
-  assert.deepEqual([t.ticked, t.segment_end.next, t.segment_end.dispatch.dispatched, t.segment_end.dispatch.state], [true, "continue", true, "RUNNING"]);
+  assert.equal(t.ticked, true);
+  const segment = t.segment_end;
+  assert.ok(segment);
+  const continued = segment.dispatch;
+  assert.ok(continued);
+  assert.deepEqual([t.ticked, segment.next, continued.dispatched, continued.state], [true, "continue", true, "RUNNING"]);
   assert.equal(aw.calls.length, 2, "the plane dispatched the next segment");
   const next = aw.calls[1];
   assert.ok(next);
@@ -123,12 +128,18 @@ test("R84: a segment's end is appended to the run's log at level meaning, subjec
   assert.match(first.detail, /REPORT_UNLOCATED, AI_LOG_STATE_UNKNOWN/);
   /* control: done */
   const d = await airuntick(w, { segment_end: { by: "the table", done: true, refusals: [] } });
-  assert.deepEqual([d.ticked, d.segment_end.next, d.segment_end.dispatch], [true, "done", undefined]);
+  assert.equal(d.ticked, true);
+  const doneSegment = d.segment_end;
+  assert.ok(doneSegment);
+  assert.deepEqual([d.ticked, doneSegment.next, doneSegment.dispatch], [true, "done", undefined]);
   assert.equal(aw.calls.length, 2, "a segment that ended done is not dispatched again");
   assert.equal(logOf(w).filter((x) => x.subject === "segment -> end").length, 2, "its end is logged all the same");
   /* an error: logged with its code, not dispatched again, the run left to its lease */
   const e = await airuntick(w, { segment_end: { by: null, done: false, refusals: [], error: "PROVIDER_DOWN" } });
-  assert.deepEqual([e.ticked, e.segment_end.next, e.segment_end.dispatch, e.status, e.ended], [true, "error", undefined, "running", undefined]);
+  assert.equal(e.ticked, true);
+  const errorSegment = e.segment_end;
+  assert.ok(errorSegment);
+  assert.deepEqual([e.ticked, errorSegment.next, errorSegment.dispatch, e.status, e.ended], [true, "error", undefined, "running", undefined]);
   assert.equal(aw.calls.length, 2, "a segment that ended in an error is not dispatched again");
   const ends = logOf(w).filter((x) => x.subject === "segment -> end");
   assert.equal(ends.length, 3);
@@ -152,7 +163,12 @@ test("R84: a continuation under R18's principal rules — a run whose principal 
   assert.equal((await w.runs.open(OPEN({ run: "R1" }))).started, true);        // the organisation credential's run, no instance credential held
   const t = await w.runs.tickAndContinue({ run: "R1", viewer: "admin", caller: ORG, segment_end: { by: null, done: false, refusals: [] } });
   assert.ok("segment_end" in t);
-  assert.deepEqual([t.segment_end.next, t.segment_end.dispatch.dispatched, t.segment_end.dispatch.state], ["continue", false, "WITHHELD"]);
+  assert.equal(t.ticked, true);
+  const segment = t.segment_end;
+  assert.ok(segment);
+  const notSent = segment.dispatch;
+  assert.ok(notSent);
+  assert.deepEqual([segment.next, notSent.dispatched, notSent.state], ["continue", false, "WITHHELD"]);
   assert.equal(aw.calls.length, 0, "nothing reached the binding");
   const rows = logOf(w).filter((x) => x.subject === "segment -> end");
   assert.equal(rows.length, 2, "the end, and the continuation not dispatched");
