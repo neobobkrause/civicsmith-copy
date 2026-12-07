@@ -6,28 +6,38 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, V } from "./fixture.mjs";
 import { FILE_ENGINE } from "../../../src/calculations/index.mjs";
-/** @import { ReadTableAnswer } from "../../../src/calculations/index.mjs" */
+/** @import { Calculations, CalculationsDeps, DeclareTableArgs, ReadTableAnswer } from "../../../src/calculations/index.mjs" */
+/** @import { Content } from "../../../src/content/index.mjs" */
+/** @import { DocumentOpts, ExtractionStore, MemoryBucket } from "./fixture.mjs" */
+/** The part of a world these tests' helpers read. @typedef {{ c: Calculations, csv(text: string, opts?: DocumentOpts): string, content: Content,
+ *    ex: ExtractionStore, ev: MemoryBucket | null, build(extra?: CalculationsDeps): Calculations }} CellsWorld */
 
 const F = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }];
 const HEADER = F.map((f) => f.name);
 /** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
+/** @param {CellsWorld} w @param {string} source @param {DeclareTableArgs} [extra] */
 const declare = (w, source, extra = {}) => w.c.declareTable({ source, schema: { fields: F }, header: HEADER, by: V("bob"), ...extra });
 /** What `readTable` answers of a table found. @param {ReadTableAnswer} r */
 const foundTable = (r) => { if (!r.ok || !r.found) assert.fail("the table is read"); return r; };
+/** A list's member at `i`, there. @template T @param {readonly T[]} list @param {number} i @returns {T} */
+const at = (list, i) => { const v = list.at(i); assert.ok(v !== undefined); return v; };
 /** A value there, not null. @template T @param {T | null | undefined} v @returns {T} */
 const present = (v) => { assert.ok(v != null); return v; };
-/** @param {string} a @param {string | undefined} v */
+/** A sheet's cell as the test lays it out. @typedef {{ source: { kind: string, cell: string }, value: string, type: string, formula?: string, cached?: string }} TestCell */
+/** @param {string} a @param {string} v @returns {TestCell} */
 const cell = (a, v) => ({ source: { kind: "sheet-cell", cell: a }, value: v, type: "s" });
 const COLS = ["A", "B", "C"];
 /* the cells of a block of rows, row 1 the header; an empty value is a cell the reader does not list (a spreadsheet lists none) */
-/** @param {(string | undefined)[][]} rows @param {number} [first] */
+/** @param {string[][]} rows @param {number} [first] */
 const cellsOf = (rows, first = 1) => rows.flatMap((r, i) => r.flatMap((v, c) => (v === "" ? [] : [cell(`${COLS[c]}${first + i}`, v)])));
-const readRows = async (w, sha, limit = 1000) => (await w.c.readTable({ sha, viewer: V("bob"), limit })).page.rows;
-/** @param {(string | undefined)[][]} rows @param {string} [sep] */
+/** @param {CellsWorld} w @param {string} sha @param {number} [limit] */
+const readRows = async (w, sha, limit = 1000) => foundTable(await w.c.readTable({ sha, viewer: V("bob"), limit })).page.rows;
+/** @param {string[][]} rows @param {string} [sep] */
 const csvText = (rows, sep = ",") => `${rows.map((r) => r.join(sep)).join("\n")}\n`;
 
 /* the data of SHEET C17: an empty first column, a middle one, a last one, a whole empty row, all inside a small file */
+/** @type {[string, string, string][]} */
 const BODY = [["P100", "", "100"], ["", "P002", "7"], ["P003", "P004", ""], ["", "", ""], ["P005", "P006", "12"]];
 
 test("R45 (G131d): a range whose first column is empty in every row keeps that column: the values after it do not move one column left, and the table is the CSV file's of the same data", async () => {
@@ -55,6 +65,7 @@ test("R45 (G131d): a column empty in the middle of a range, and a whole empty ro
   const empties = body.flat().filter((v) => v === "").length;
   assert.equal(mid.undetermined.count >= empties, true, "every empty cell is counted, none closed up");
   const noEmpty = await declare(w, w.sheet(cellsOf([["P1", "P2", "1"], ["P3", "P4", "2"]], 2), "A2:C3"));
+  if (noEmpty.ok === false) assert.fail("answered, not refused");
   assert.deepEqual(await readRows(w, noEmpty.sha), [["P1", "P2", "1"], ["P3", "P4", "2"]], "control: no empty cell, as before");
   assert.equal(noEmpty.undetermined.count, 0);
 });
@@ -73,13 +84,16 @@ test("R45 (G131d): a range that includes the declared header row, with the empty
 });
 
 /* a document whose index is lines of text (a tab file read as text: one unit a line), not a csv container */
+/** @param {CellsWorld} w @param {string[][]} rows @param {string} sep */
 function lined(w, rows, sep) {
   const text = csvText(rows, sep);
   const id = w.csv(text);
-  const cap = w.content.contentRow(id).capture_sha;
-  w.ex.readings[cap] = { pageCount: 1, captureFormat: "text" };
-  w.ex.units[cap] = { units: rows.map((r, i) => ({ seq: i, extent: { kind: "doc-para", para: i }, ref: `u${i}`, text: r.join(sep), truncated: false })), state: "whole" };
-  w.ev.m.delete(cap);
+  const cap = present(w.content.contentRow(id)).capture_sha;
+  w.ex.readings[String(cap)] = { pageCount: 1, captureFormat: "text" };
+  w.ex.units[String(cap)] = { units: rows.map((r, i) => ({ seq: i, extent: { kind: "doc-para", para: i }, ref: `u${i}`, text: r.join(sep), truncated: false })), state: "whole" };
+  /* the bucket's keys are texts: a capture sha of another kind names none of them */
+  assert.ok(w.ev);
+  if (typeof cap === "string") w.ev.m.delete(cap);
   return id;
 }
 
@@ -103,6 +117,7 @@ test("R45 (G131d): a document extent whose text is lines keeps the empty cells o
 /* ---- R1 (G123f): a range over the call's bound is read on by next_row ---- */
 
 const WINDOW = 4;   /* rows of a window of the provider under test */
+/** @param {CellsWorld} w @param {{ rows: string[][], honours?: boolean, noNext?: boolean, fail?: number | null }} opts */
 function provider(w, { rows, honours = true, noNext = false, fail = null }) {
   /** @type {(number | null)[]} the row each call asked from, null for the range */
   const calls = [];
@@ -174,7 +189,7 @@ test("R9 (G123f): a formula in a later window of a range makes the table's engin
       const lines = rows.slice(from - 2, from - 2 + WINDOW);
       const next = from - 2 + WINDOW < rows.length ? from + WINDOW : null;
       const cells = cellsOf(lines, from);
-      if (from > 2) cells[0] = { ...cells[0], formula: "A2&B2", cached: cells[0].value };   /* a formula only in the later windows */
+      if (from > 2) cells[0] = { ...at(cells, 0), formula: "A2&B2", cached: at(cells, 0).value };   /* a formula only in the later windows */
       return { content_id: id, cells, ...(next !== null ? { cells_truncated: true, next_row: next } : {}) };
     }
     : typeof t[k] === "function" ? t[k].bind(t) : t[k]) });

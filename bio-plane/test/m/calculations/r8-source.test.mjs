@@ -6,7 +6,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, V } from "./fixture.mjs";
-/** @import { ReadTableAnswer } from "../../../src/calculations/index.mjs" */
+/** @import { Calculations, ReadTableAnswer } from "../../../src/calculations/index.mjs" */
+/** @import { Content } from "../../../src/content/index.mjs" */
+/** @import { DocumentOpts, ExtractionStore, MemoryBucket } from "./fixture.mjs" */
+/** The part of a world these tests' helpers read. @typedef {{ c: Calculations, csv(text: string, opts?: DocumentOpts): string, content: Content,
+ *    ex: ExtractionStore, ev: MemoryBucket | null }} SourceWorld */
 
 const F = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }];
 const HEADER = F.map((f) => f.name);
@@ -16,10 +20,13 @@ const code = (r) => (r && r.ok === false ? r.reason : "ok");
 const foundTable = (r) => { if (!r.ok || !r.found) assert.fail("the table is read"); return r; };
 /** A list's member at `i`, there. @template T @param {readonly T[]} list @param {number} i @returns {T} */
 const nth = (list, i) => { const v = list.at(i); assert.ok(v !== undefined); return v; };
+/** A value there, not null. @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v != null); return v; };
 /** @param {number} n */
 const data = (n) => Array.from({ length: n }, (/** @type {unknown} */ _, /** @type {number} */ i) => [`PBs${String(i).padStart(6, "0")}`, "P002", String(1 + (i % 97))]);
 /** @param {string} sep @param {string[][]} rows */
 const joined = (sep, rows) => rows.map((r) => r.join(sep)).join("\n") + "\n";
+/** @param {SourceWorld} w @param {string} id */
 const declare = (w, id) => w.c.declareTable({ source: id, schema: { fields: F }, header: HEADER, by: V("bob") });
 
 /* the units of a reading that cut `rows` (lines after the header) into blocks of `per` lines, the header at the head of every later block */
@@ -35,13 +42,15 @@ function blocksOf(rows, per) {
 }
 
 /* a comma CSV of `rows` captured and minted whole, its reading holding `units` and recorded as a csv; `bytes` false leaves the evidence store without it */
+/** @param {SourceWorld} w @param {string[][]} rows @param {{ per?: number, format?: string, bytes?: boolean, tag?: string }} [opts] */
 function captured(w, rows, { per = 7318, format = "csv", bytes = true, tag = "" } = {}) {
   const text = joined(",", [HEADER, ...rows]) + tag;
   const id = w.csv(text);
-  const cap = w.content.contentRow(id).capture_sha;
-  w.ex.readings[cap] = { pageCount: 1, captureFormat: format };
-  w.ex.units[cap] = { units: blocksOf(rows, per), state: "whole" };
-  if (!bytes) w.ev.m.delete(cap);
+  const cap = present(w.content.contentRow(id)).capture_sha;
+  w.ex.readings[String(cap)] = { pageCount: 1, captureFormat: format };
+  w.ex.units[String(cap)] = { units: blocksOf(rows, per), state: "whole" };
+  /* the bucket's keys are texts: a capture sha of another kind names none of them */
+  if (!bytes) { assert.ok(w.ev); if (typeof cap === "string") w.ev.m.delete(cap); }
   return id;
 }
 

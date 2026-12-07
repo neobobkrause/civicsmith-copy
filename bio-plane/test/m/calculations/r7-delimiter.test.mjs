@@ -5,7 +5,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { seeded, V } from "./fixture.mjs";
-/** @import { ReadTableAnswer } from "../../../src/calculations/index.mjs" */
+/** @import { Calculations, ReadTableAnswer } from "../../../src/calculations/index.mjs" */
+/** @import { DocumentOpts, FieldSpec } from "./fixture.mjs" */
+/** The part of a world `declare` reads. @typedef {{ c: Calculations, csv(text: string, opts?: DocumentOpts): string }} DeclaringWorld */
 
 const F = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }];
 const HEADER = F.map((f) => f.name);
@@ -19,6 +21,7 @@ const at = (list, i) => { const v = list.at(i); assert.ok(v !== undefined); retu
 const data = (n) => Array.from({ length: n }, (/** @type {unknown} */ _, /** @type {number} */ i) => [`P${String(i + 1).padStart(3, "0")}`, "P002", String(10 + (i % 90))]);
 /** @param {string} sep @param {string[][]} rows */
 const joined = (sep, rows) => rows.map((r) => r.join(sep)).join("\n") + "\n";
+/** @param {DeclaringWorld} w @param {string} text @param {string[]} [header] @param {readonly FieldSpec[]} [fields] */
 const declare = (w, text, header = HEADER, fields = F) =>
   w.c.declareTable({ source: w.csv(text), schema: { fields }, header, by: V("bob") });
 
