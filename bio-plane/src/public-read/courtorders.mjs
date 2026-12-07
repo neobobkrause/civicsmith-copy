@@ -19,8 +19,11 @@ import { word } from "../setup-words/index.mjs";
 
 /**
  * One stamp as served (R28): its effect, the parts it names, when it was stamped, and its docket entry. `stamped_at`,
- * the entry's `id` (where the stamp carries it whole) and `digest` are as the stamp carries them.
+ * the entry's `id` (where the stamp carries it whole) and `digest` are as the stamp carries them. Served under a hash it
+ * withholds (`op=withheld`, `PublicRead.withheldOf`), it carries the case and edition it was stamped on, ahead of the rest.
  * @typedef {Object} ServedOrder
+ * @property {string} [case] the case it was stamped on, where it is served under a hash it withholds
+ * @property {number} [edition] that case's edition, likewise
  * @property {string | null} effect one of `remove`, `redact`, `seal`, `unseal`; null for any other
  * @property {string[] | null} parts null for none
  * @property {unknown} stamped_at

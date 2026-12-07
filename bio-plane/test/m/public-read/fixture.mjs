@@ -354,6 +354,8 @@ export function publishedSix({ extra = [], edition = 1, ...opts } = {}) {
   const proj = w.project("Parks", "olive");
   w.inquiry(F);
   w.inquiry(G);
+  /** each finding's id to its head, the hash its pin names (null where it has none, as `publication`'s world answers)
+   *  @type {{[id: string]: string | null}} */
   const pins = { [F]: w.head(F), [G]: w.head(G) };
   const env = { PUBLISHED: bucket() };
   /** @param {number} ed @param {string[]} lines */

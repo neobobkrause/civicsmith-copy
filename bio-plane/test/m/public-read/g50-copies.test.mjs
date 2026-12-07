@@ -38,6 +38,14 @@ import { okOf, resultOf } from "./fixture.mjs";
 const at = (list, i) => { const x = list[i]; if (x === undefined) throw new TypeError(`no item at ${i}`); return x; };
 /** An assembly's manifest hash, as reading `.manifest_sha` of it reads it. @param {object} out */
 const manifestShaOf = (out) => ("manifest_sha" in out ? out.manifest_sha : undefined);
+/** What an assembly names unheld, as reading `.unheld` of it reads it, and then a member of that: a TypeError where it
+ *  names none, as reading a member of nothing is.
+ *  @param {Awaited<ReturnType<typeof assembleCaseContainer>>} out */
+const unheldOf = (out) => {
+  const unheld = "unheld" in out ? out.unheld : undefined;
+  if (unheld === undefined) throw new TypeError("Cannot read properties of undefined (reading the unheld list)");
+  return unheld;
+};
 
 /** @param {unknown} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
@@ -488,7 +496,7 @@ test("R23 G50 (B) a several-ref included document row whose sha is not a sha: it
   assert.equal(m.format, V4);
   assert.deepEqual(plainOf(m, ref), [], "no file at a plain path");
   assert.deepEqual(pathsOf(m, "document"), [`materials/${ref}/${A}/document`, `materials/${ref}/${B}/document`].sort());
-  assert.deepEqual(out.unheld.filter(/** @param {{sha: unknown, ref: unknown, what: unknown}} u */ (u) => u.sha === BAD || u.sha === hex(enc("extracted text of the row that has no sha"))).map(/** @param {{sha: unknown, ref: unknown, what: unknown}} u */ (u) => [u.ref, u.what]).sort(),
+  assert.deepEqual(unheldOf(out).filter(/** @param {{sha: unknown, ref: unknown, what: unknown}} u */ (u) => u.sha === BAD || u.sha === hex(enc("extracted text of the row that has no sha"))).map(/** @param {{sha: unknown, ref: unknown, what: unknown}} u */ (u) => [u.ref, u.what]).sort(),
                    [[ref, "bytes"], [ref, "extracted_text"]].sort());
   assert.deepEqual(caseFileManifestCheck(m, { materials: rowsOf(w) }), []);
 });
@@ -499,7 +507,7 @@ test("R23 G50 (B) a several-ref included observation row whose sha is not a sha:
   assert.equal(m.format, V4);
   assert.deepEqual(plainOf(m, ref), []);
   assert.deepEqual(pathsOf(m, "observation"), [`materials/${ref}/${A}/observation.md`, `materials/${ref}/${B}/observation.md`].sort());
-  assert.deepEqual(out.unheld.filter(/** @param {{sha: unknown, ref: unknown, what: unknown}} u */ (u) => u.sha === BAD).map(/** @param {{sha: unknown, ref: unknown, what: unknown}} u */ (u) => [u.ref, u.what]), [[ref, "text"]]);
+  assert.deepEqual(unheldOf(out).filter(/** @param {{sha: unknown, ref: unknown, what: unknown}} u */ (u) => u.sha === BAD).map(/** @param {{sha: unknown, ref: unknown, what: unknown}} u */ (u) => [u.ref, u.what]), [[ref, "text"]]);
   assert.deepEqual(caseFileManifestCheck(m, { materials: rowsOf(w) }), []);
 });
 
@@ -509,7 +517,7 @@ test("R23 G50 (B) a several-ref copied row whose original's sha is not a sha: it
   assert.equal(m.format, V4);
   assert.deepEqual(plainOf(m, ref), []);
   assert.deepEqual(pathsOf(m, "obscured"), [`materials/${ref}/${A}/obscured`]);
-  assert.deepEqual(out.unheld.filter(/** @param {{sha: unknown, ref: unknown, what: unknown}} u */ (u) => u.sha === CB).map(/** @param {{sha: unknown, ref: unknown, what: unknown}} u */ (u) => [u.ref, u.what]), [[ref, "obscured"]]);
+  assert.deepEqual(unheldOf(out).filter(/** @param {{sha: unknown, ref: unknown, what: unknown}} u */ (u) => u.sha === CB).map(/** @param {{sha: unknown, ref: unknown, what: unknown}} u */ (u) => [u.ref, u.what]), [[ref, "obscured"]]);
   const check = caseFileManifestCheck(m, { materials: rowsOf(w) });
   assert.deepEqual(check.map((d) => d.rule), ["obscured_copy_missing"], "exactly the one departure, for the row that states a copy no file carries");
   assert.ok(at(check, 0).detail.includes(CB));
@@ -541,7 +549,7 @@ test("R23 R5 G50 (B) k = 501: 501 held captures of one ref assemble, each docume
   assert.equal(m.files.filter((f) => f.kind === "document" || f.kind === "extracted_text").length, 1002);
   assert.equal(new Set(m.files.map((f) => f.path)).size, m.files.length, "no path twice");
   assert.deepEqual(caseFileManifestCheck(m, { materials: rowsOf(w) }), []);
-  assert.deepEqual(out.unheld, []);
+  assert.deepEqual("unheld" in out ? out.unheld : undefined, []);
   await everyFileAtItsHash(w, env, out, m);
 });
 

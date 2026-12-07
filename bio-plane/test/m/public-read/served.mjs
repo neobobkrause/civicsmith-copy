@@ -14,6 +14,7 @@ import { serialiseContainer, containerEntries } from "../../../src/container.mjs
 import { inbandQuartet } from "../../../src/inband.mjs";
 
 /** @import { Bucket, Query } from "./fixture.mjs" */
+/** @import { DoorAnswer } from "../../../src/public-read/door.mjs" */
 
 /** @param {unknown} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
@@ -41,8 +42,13 @@ async function doAnswer(res) {
   if (ok === false && reply.status < 500) return { answered: false, refused: true, result: undefined, reply };
   return { answered: false, result: undefined };
 }
-/** @param {{reply: StoreReply}} out @param {object} [extra] */
-const storeRefusal = (out, extra = {}) => json({ ...out.reply.body, ...extra }, out.reply.status);
+/** The store's own refusal, relayed: the door hands it a refused answer, which carries its reply.
+ *  @param {DoorAnswer} out @param {object} [extra] */
+const storeRefusal = (out, extra = {}) => {
+  /* an answer with no reply has no body to read: a TypeError, as reading a member of nothing */
+  if (out.reply === undefined) throw new TypeError("Cannot read properties of undefined (reading 'body')");
+  return json({ ...out.reply.body, ...extra }, out.reply.status);
+};
 /** @param {string} op */
 const storeSilent = (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op, detail: "the store did not answer" }, 502);
 // fixtures-contract: answer-envelope door-helpers
@@ -87,7 +93,8 @@ export async function everyAnswer() {
   put(F);
   const file = await assembleCaseContainer({ env, stub: stubOf(w), storeName: "bio",
     cs: w.p.caseEditionState(CASE, 1, "parks-group"), via: "test" });
-  assert.match(String(file.manifest_sha), /^[0-9a-f]{64}$/, JSON.stringify(file).slice(0, 300));
+  const fileSha = "manifest_sha" in file ? file.manifest_sha : undefined;
+  assert.match(String(fileSha), /^[0-9a-f]{64}$/, JSON.stringify(file).slice(0, 300));
   /* OLD: an edition before /6 over G, packaged as the container */
   w.inquiry(G);
   const pinG = w.head(G);
@@ -97,7 +104,8 @@ export async function everyAnswer() {
   put(G);
   const container = await assembleCaseContainer({ env, stub: stubOf(w), storeName: "bio",
     cs: w.p.caseEditionState(OLD, 1, "parks-group"), via: "test" });
-  assert.match(String(container.manifest_sha), /^[0-9a-f]{64}$/, JSON.stringify(container).slice(0, 300));
+  const containerSha = "manifest_sha" in container ? container.manifest_sha : undefined;
+  assert.match(String(containerSha), /^[0-9a-f]{64}$/, JSON.stringify(container).slice(0, 300));
   /* CASE3 pins F too, so a finding in several cases is refused by name; DOC published as a loose record */
   w.prepare(CASE3, 1, { project: proj, roles: [{ target: F, version_sha: pinF }] });
   w.signCase(CASE3, 1, { project: proj, roster: [{ bundle_id: F, version_sha: pinF }] });
@@ -126,8 +134,8 @@ export async function everyAnswer() {
   for (const q of [{ id: CASE }, { id: OLD }, { id: DOC }, { id: F }, { id: "NOPE" }, {}, { id: H }])
     add(`Worker publishedcase ${JSON.stringify(q)}`, await served(env, w, "worker", "publishedcase", q));
   for (const q of [{ sha256: pinF }, { sha256: NEVER }, { sha256: "xyz" }, { sha256: pinF, format: "zip" },
-                   { sha256: file.manifest_sha }, { sha256: file.manifest_sha, format: "zip", part: 9 },
-                   { sha256: container.manifest_sha }, { sha256: w.head(H) }, { sha256: docSha }])
+                   { sha256: fileSha }, { sha256: fileSha, format: "zip", part: 9 },
+                   { sha256: containerSha }, { sha256: w.head(H) }, { sha256: docSha }])
     add(`Worker publishedbytes ${JSON.stringify(q)}`, await served(env, w, "worker", "publishedbytes", q));
   add("Worker publishedbytes, no store", await served({}, w, "worker", "publishedbytes", { sha256: pinF }));
   /** @type {[string, Query][]} */
@@ -137,11 +145,11 @@ export async function everyAnswer() {
   for (const [op, q] of doorAsks)
     add(`door ${op} ${JSON.stringify(q)}`, await served(env, w, "door", op, q));
   /* the packagings, read back as served */
-  add("the case file's manifest", (await served(env, w, "worker", "publishedbytes", { sha256: file.manifest_sha })).body);
+  add("the case file's manifest", (await served(env, w, "worker", "publishedbytes", { sha256: fileSha })).body);
   add("the case file's assembly", file);
   add("the container's assembly", container);
   /* the container's manifest is served as bytes; read it as a stranger reads it */
-  const raw = env.PUBLISHED.m.get(`bio/published/${container.manifest_sha}`);
+  const raw = env.PUBLISHED.m.get(`bio/published/${containerSha}`);
   add("the container's manifest", JSON.parse(new TextDecoder().decode(raw)));
   /* the refusals the pure halves answer, met at their interface */
   add("a case file not built", await buildCaseFile({ facts: { document: { text: "x", doc_sha: NEVER }, findings: [],
