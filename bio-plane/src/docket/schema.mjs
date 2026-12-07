@@ -67,7 +67,8 @@ export const DOCKET_TABLES = Object.freeze(["docket_record", "docket_marks", "do
 /** (T45) Columns added to a table after it first shipped: a store created before carries them once migrated. */
 const ADDED_COLUMNS = Object.freeze([["docket_record", "outcome_json", "TEXT"], ["docket_record", "summary", "TEXT"]]);
 
-/** Creates the tables, and adds any column a table created earlier lacks; idempotent. */
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+/** Creates the tables, and adds any column a table created earlier lacks; idempotent. @param {SqlHandle} sql @returns {void} */
 export function migrateDocket(sql) {
   const bare = DOCKET_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);

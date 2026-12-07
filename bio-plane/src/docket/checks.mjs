@@ -22,6 +22,7 @@
 
 import { word, localize } from "../setup-words/index.mjs";
 
+/** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/docket/index.mjs ${fn} > ${region}`;
 const FILER = at("#filerRefusal", "is-docket-filer");
 const FORM = at("#formRefusal", "is-docket-form");
@@ -170,7 +171,13 @@ export const DOCKET_CHECKS = Object.freeze({
   },
 });
 
-/** The row a code names, or null for a code this module does not answer. */
+/** A code of this module's own table (R22). @typedef {keyof typeof DOCKET_CHECKS} DocketCode */
+/** DEC-49: a row of the table. @typedef {Readonly<{check: string, where: string, translation: string}>} DocketRow */
+
+/** Whether `code` is a code of this module's own table. @param {PropertyKey} code @returns {code is DocketCode} */
+const isDocketCode = (code) => Object.prototype.hasOwnProperty.call(DOCKET_CHECKS, code);
+
+/** The row a code names, or null for a code this module does not answer. @param {PropertyKey} code @returns {DocketRow | null} */
 export function rowOf(code) {
-  return Object.prototype.hasOwnProperty.call(DOCKET_CHECKS, code) ? DOCKET_CHECKS[code] : null;
+  return isDocketCode(code) ? DOCKET_CHECKS[code] : null;
 }
