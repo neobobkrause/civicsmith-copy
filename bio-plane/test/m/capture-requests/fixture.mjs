@@ -16,9 +16,48 @@ import { credentialsOf } from "../../../src/capture-sources/credentials.mjs";
 import { captureRequestsOf } from "../../../src/capture-requests/index.mjs";
 import { stepsOf } from "../../../src/steps/index.mjs";
 import { normalizeAddress, fragmentOf } from "../../../src/subresources.mjs";
+/** @import { GovernorEnv } from "../../../src/host-governor/index.mjs" */
 
+/** A value a column of this storage's tables holds, as node:sqlite hands it back (no table here holds a blob).
+ *  @typedef {string | number | bigint | null} StoredValue */
+/** A row a statement answers, column to value. @typedef {{readonly [column: string]: StoredValue}} StoredRow */
+/** What node:sqlite binds to a statement's parameter. @typedef {null | number | bigint | string | Uint8Array} Bindable */
+/**
+ * workerd's cursor over a statement's rows: read by iterating it, by `toArray()` (the rows not yet read) or by `one()`
+ * (the one row left, else it throws).
+ * @typedef {{next: () => IteratorResult<StoredRow, undefined>, [Symbol.iterator]: () => Cursor, toArray: () => StoredRow[], one: () => StoredRow}} Cursor
+ */
+/** The storage's SQL: one statement with its bindings, answering a cursor. @typedef {{exec: (q: string, ...args: unknown[]) => Cursor}} TestSql */
+/**
+ * The stand-in storage: its SQL, the node:sqlite database under it (`db`) for a test's own statements, and a
+ * transaction as a savepoint.
+ * @typedef {Object} TestStorage
+ * @property {DatabaseSync} db
+ * @property {TestSql} sql
+ * @property {<T>(fn: () => T) => T} transactionSync runs `fn` as one savepoint, rolled back when it throws
+ */
+/**
+ * What a test hands `world`: the bindings, whether the drain is configured, whether credentials are made, the recorded
+ * producing group, the instance's order and standards, and its own `steps` (null: none). `steps` is left unstated
+ * (any): the real one's kind would refuse the module's tests, which read its answers unnarrowed, and a test's own
+ * stand-in is no `Steps`.
+ * @typedef {Object} WorldOptions
+ * @property {GovernorEnv} [env]
+ * @property {() => unknown} [configured]
+ * @property {boolean} [credentials]
+ * @property {string | null} [group]
+ * @property {string[]} [order]
+ * @property {() => unknown} [standards]
+ * @property {any} [steps]
+ */
+/** A run in the table of runs a test writes (ai-runs' sight, as `runFor` answers it).
+ *  @typedef {{run: string, status: string, principal_plane: string, principal_claude: string, context: string, hiddenFrom: string[]}} HeldRun */
+
+/** @param {string} s @returns {string} */
 export const sha = (s) => createHash("sha256").update(String(s)).digest("hex");
-const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/** @param {unknown} v @returns {Bindable} */
+const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : /** @type {Bindable} a test's own binding, which node:sqlite judges */ (v));
+/** @param {string} id @returns {string} */
 export const V = (id) => `member:${id}`;
 export const MACHINE = "class:member";
 export const T0 = Date.parse("2026-09-28T01:00:00Z");
@@ -31,36 +70,46 @@ export const ENV = { DAEMON_TOKEN: "daemon-token-for-tests", VERSION: "9.9.9", I
    pattern too complex"), which node:sqlite does not (K313). This storage answers as workerd does, so code that indexes
    a cursor or writes a long pattern fails here as it would in the Durable Object (K316). */
 export const WORKERD_PATTERN_CAP = 50;
+/** @param {StoredRow[]} rows @returns {Cursor} */
 export function cursor(rows) {
   let i = 0;
+  /** @type {Cursor} */
   const c = {
-    next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; },
+    next() {
+      const value = rows[i];
+      if (i < rows.length && value !== undefined) { i++; return { done: false, value }; }
+      return { done: true, value: undefined };
+    },
     [Symbol.iterator]() { return c; },
     toArray() { const out = rows.slice(i); i = rows.length; return out; },
     one() {
       const rest = c.toArray();
-      if (rest.length !== 1) throw new Error(`Expected exactly one result from SQL query, but got ${rest.length}`);
-      return rest[0];
+      const only = rest[0];
+      if (rest.length !== 1 || only === undefined) throw new Error(`Expected exactly one result from SQL query, but got ${rest.length}`);
+      return only;
     },
   };
   return c;
 }
 
+/** @returns {TestStorage} */
 export function storage() {
   const db = new DatabaseSync(":memory:");
   let n = 0;
+  /** @type {TestSql} */
   const sql = {
     exec(q, ...args) {
-      const literal = [...q.matchAll(/\b(?:GLOB|LIKE)\s+'((?:[^']|'')*)'/gi)].map((m) => m[1].replace(/''/g, "'"));
+      const literal = [...q.matchAll(/\b(?:GLOB|LIKE)\s+'((?:[^']|'')*)'/gi)].map((m) => (m[1] ?? "").replace(/''/g, "'"));
       const bound = /\b(?:GLOB|LIKE)\s+\?|\b(?:glob|like)\s*\(/i.test(q) ? args.filter((a) => typeof a === "string") : [];
       if ([...literal, ...bound].some((p) => Buffer.byteLength(p) > WORKERD_PATTERN_CAP))
         throw new Error("LIKE or GLOB pattern too complex");
       const st = db.prepare(q);
-      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []));
+      return cursor(st.columns().length ? /** @type {StoredRow[]} the rows of the tables these tests write, none a blob */ (st.all(...args.map(bind)).map((r) => ({ ...r }))) : (st.run(...args.map(bind)), []));
     },
   };
   return {
     db, sql,
+    /** @template T @param {() => T} fn @returns {T} */
     transactionSync(fn) {
       const sp = `sp${n++}`;
       db.exec(`SAVEPOINT ${sp}`);
@@ -94,7 +143,10 @@ export function captureStage() {
 
 /** A filed capture as `capture`'s arm answers one (its R60: the origin is the drain's, `sweep`, when it names one):
  *  the register document with its primary file, digest and size. `bytes` are the served bytes (the address's text by
- *  default). */
+ *  default).
+ *  @param {string} loc
+ *  @param opts the options capture-requests handed the arm, as it states them
+ *  @param {{bytes?: string, existed?: boolean, extra?: {[member: string]: unknown}}} [over] */
 export function filed(loc, opts, { bytes = `bytes of ${loc}`, existed = false, extra = {} } = {}) {
   const s = sha(bytes), n = Buffer.byteLength(bytes);
   const o = opts && opts.captureRequest && opts.captureRequest.origin;
@@ -128,9 +180,11 @@ export async function renderRefusal(code) {
 
 /** A world: the record's modules, the capture stand-in, a table of runs, and capture-requests over them. `group` is
  *  the instance's recorded producing group (promotion R13; null: none recorded). `steps` (R55) is the real `steps` on
- *  this storage, over the same record, membership, promotion and log, unless a test passes its own (K61). */
+ *  this storage, over the same record, membership, promotion and log, unless a test passes its own (K61).
+ *  @param {WorldOptions} [options] */
 export function world({ env = ENV, configured, credentials = true, group = "test-group", order, standards, steps } = {}) {
   const st = storage();
+  /** @type {{readonly storage: TestStorage}} */
   const host = { storage: st };
   const bare = RECORD_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const t of bare.split(";")) if (t.trim()) st.db.exec(t);
@@ -168,8 +222,8 @@ export function world({ env = ENV, configured, credentials = true, group = "test
                                                      now: () => clock.ms }) : null;
   if (creds && typeof creds.migrate === "function") creds.migrate();
   const capture = captureStage();
-  const runs = new Map();
-  const runSight = { runFor: (run, viewer) => {
+  const runs = new Map(/** @type {Array<[string, HeldRun]>} */ ([]));
+  const runSight = { runFor: (/** @type {string} */ run, /** @type {unknown} */ viewer) => {
     const r = runs.get(run);
     if (!r || typeof viewer !== "string" || !/^(member:.+|class:\w+)$/.test(viewer)) return null;
     if (r.hiddenFrom && r.hiddenFrom.includes(viewer)) return null;
@@ -177,10 +231,12 @@ export function world({ env = ENV, configured, credentials = true, group = "test
              context_type: "inquiry", context_id: r.context };
   } };
   /* inquiry R44 as a stand-in: the agent it recorded for an inquiry, or null, and every id the drain asked it about. */
-  const agents = new Map(), asked = [];
-  const inquiry = { memberUserAgent: (id) => { asked.push(id); return agents.has(id) ? agents.get(id) : null; } };
+  const agents = new Map(/** @type {Array<[unknown, string]>} */ ([]));
+  /** @type {unknown[]} */
+  const asked = [];
+  const inquiry = { memberUserAgent: (/** @type {unknown} */ id) => { asked.push(id); return agents.has(id) ? agents.get(id) : null; } };
   const waitRegs = [];
-  const aiRuns = { registerWaitSource: (module, source) => { waitRegs.push({ module, source }); return { ok: true }; } };
+  const aiRuns = { registerWaitSource: (/** @type {string} */ module, source) => { waitRegs.push({ module, source }); return { ok: true }; } };
   const stepsOf_ = steps !== undefined ? steps : stepsOf(host, { record, membership, promotion, observationLog: obs });
   const cr = captureRequestsOf(host, { record, observations: obs, governor, capture, credentials: creds, runs: runSight,
                                        env, now, storeName: "bio", aiRuns, promotion, inquiry,
@@ -192,11 +248,18 @@ export function world({ env = ENV, configured, credentials = true, group = "test
   const w = {
     st, host, record, membership, promotion, obs, governor, creds, capture, runs, cr, clock, waitRegs, agents, asked,
     steps: stepsOf_,
+    /* What these four read is a `StoredRow`; its kind is left unstated (any) here, as the module's tests read its columns
+       unnarrowed (a column as text, a row as present) and stating it would refuse them until they are converted. */
+    /** @type {(q: string, ...a: unknown[]) => any} */
     row: (q, ...a) => st.sql.exec(q, ...a).toArray()[0] ?? null,
+    /** @type {(q: string, ...a: unknown[]) => any[]} */
     rows: (q, ...a) => st.sql.exec(q, ...a).toArray(),
+    /** @type {(id: string) => any} */
     req: (id) => st.sql.exec(`SELECT * FROM capture_requests WHERE request=?`, id).toArray()[0] ?? null,
+    /** @type {() => any[]} */
     log: () => st.sql.exec(`SELECT * FROM observation_log ORDER BY seq`).toArray(),
-    /** A bundle in record-core's `bundles` read contract. */
+    /** A bundle in record-core's `bundles` read contract.
+     *  @param {string} id @param {string} [type] @param {{md?: string | null}} [opts] @returns {string} */
     bundle(id, type = "inquiry", { md = null } = {}) {
       st.sql.exec(`INSERT INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha)
                    VALUES (?, ?, 'g', ?, 'open', 't', 't', 'sha')`, id, type, id);
@@ -206,13 +269,18 @@ export function world({ env = ENV, configured, credentials = true, group = "test
       membership.reindexProjectSight(id);
       return id;
     },
+    /** @param {string} id @returns {string} */
     project(id) { return w.bundle(id, "project"); },
+    /** @param {string} projectId @param {string} memberId @param {string} [state] */
     participant(projectId, memberId, state = "joined") {
       st.sql.exec(`INSERT INTO project_participants (project_id, member_id, state, owner, created, updated)
                    VALUES (?, ?, ?, 0, 't', 't')`, projectId, memberId, state);
       membership.reindexProjectSight(projectId);
     },
-    /** A run in ai-runs' sight, with its principals. */
+    /** A run in ai-runs' sight, with its principals.
+     *  @param {string} id
+     *  @param {{status?: string, plane?: string, claude?: string, context?: string, hiddenFrom?: string[]}} [opts]
+     *  @returns {string} */
     run(id, { status = "running", plane = "member:ann/tok1", claude = "instance", context = "INQ-1", hiddenFrom = [] } = {}) {
       runs.set(id, { run: id, status, principal_plane: plane, principal_claude: claude, context, hiddenFrom });
       return id;
@@ -226,7 +294,10 @@ export function world({ env = ENV, configured, credentials = true, group = "test
     /** R49: the record holds `address`: as an acquisition receipt's address (default), a receipt's retrieval locator
      *  (`as: "retrieval"`, for the receipt of `of`), or a held capture's outbound link (`as: "link"`, its fragment cut
      *  off the address as capture files it). `bundle` files the capture in that bundle (register); none leaves it
-     *  filed in no bundle. Answers the capture's digest. */
+     *  filed in no bundle. Answers the capture's digest.
+     *  @param {string} address
+     *  @param {{as?: string, of?: string, bundle?: string | null, capture?: string | null}} [opts]
+     *  @returns {string} */
     hold(address, { as = "receipt", of = "https://held.example.org/source", bundle = null, capture = null } = {}) {
       const digest = capture || sha(`held ${as} ${address}`);
       if (as === "link") {
@@ -254,6 +325,7 @@ export function world({ env = ENV, configured, credentials = true, group = "test
       return cr.captureRequest({ run: "R-1", address: "https://example.org/a", target: "INQ-1", purpose: "investigate",
                                  ...rest }, { viewer: V("ann"), caller: "member:ann/tok1", ...stamps });
     },
+    /** @param {number} [ms] */
     tick(ms = 60_000) { clock.ms += ms; },
   };
   return w;
