@@ -28,8 +28,14 @@ const decodePlaneBody = (text) => /** @type {PlaneBody} */ (JSON.parse(text));
 const decodeLine = (text) => /** @type {AskLine} */ (JSON.parse(text));
 /** @template T @param {T} v @returns {T & {}} */
 function must(v) { if (v == null) throw new Error("a value is present"); return v; }
-/** A JSON object's fields as read here, or none. @param {unknown} v @returns {{[field: string]: unknown}} */
-function fieldsOf(v) { return v !== null && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v)) : {}; }
+/** A JSON object as read here: its fields by name. @typedef {{[field: string]: unknown}} Fields */
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** A list as read here, its entries not yet judged. @typedef {unknown[]} Listed */
+/** @param {unknown} v @returns {v is Listed} */
+const isList = (v) => Array.isArray(v);
+/** A JSON object's fields as read here, or none. @param {unknown} v @returns {Fields} */
+function fieldsOf(v) { return isFields(v) ? v : {}; }
 /** @param {unknown} v @returns {string} */
 function str(v) { if (typeof v !== "string") throw new Error("a string"); return v; }
 
@@ -118,7 +124,7 @@ section("R89 · a field added to the contract appears in both (test double)");
   /* The tool's schema is stated `object` by agent-worker-routes; read here as the plain JSON the model receives. */
   const schema = fieldsOf(JSON.parse(JSON.stringify(must(answerTool).input_schema)));
   const required = schema.required, properties = fieldsOf(schema.properties);
-  t("R89: the double's added field is in required and in properties, last", [Array.isArray(required) ? required.at(-1) : undefined, Object.keys(properties).at(-1)],
+  t("R89: the double's added field is in required and in properties, last", [isList(required) ? required.at(-1) : undefined, Object.keys(properties).at(-1)],
     ["added_by_a_double", "added_by_a_double"]);
   t("R89: the double's label is the label's enum", fieldsOf(properties.label).enum, ["double label"]);
 }

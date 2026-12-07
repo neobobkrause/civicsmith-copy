@@ -171,6 +171,9 @@ import {
 } from "./cascade.mjs";
 /** @import { CascadeAvailable, CascadeToken, Kind, Level, LevelJudged } from "./cascade.mjs" */
 /** @import { Json } from "../../agent-harness/src/harness.mjs" */
+/** @import { Env as RouteEnv } from "./remote.mjs" */
+/** @import { Traced } from "./signin.mjs" */
+/** @import { Host, Asked } from "../../agent-steps/src/index.mjs" */
 
 /* ------------------------------------------------------------ THE SHELL'S OWN KINDS
  *
@@ -180,24 +183,25 @@ import {
 /** A request this shell sends with a body. @typedef {{method: string, headers: HeaderList, body: string}} PostInit */
 /** A request to the plane, as this shell builds it (R60): a read with its headers only, or a write with its body.
  *  @typedef {{headers: HeaderList} | PostInit} PlaneInit */
-/** What the shell reads of the plane's answer: its status and its body as JSON (REC-52). @typedef {{status: number, json: () => Promise<unknown>}} PlaneResponse */
+/** What the shell reads of the plane's answer: its status and its body as JSON (REC-52). @typedef {{status: number, json: () => Promise<Json>}} PlaneResponse */
 /** The plane's service binding (R35, R47). @typedef {{fetch: (url: string, init: PlaneInit) => Promise<PlaneResponse>}} PlaneBinding */
 /** A run's segment driver, as its namespace hands it out (R91). @typedef {{fetch: (url: string, init: PostInit) => Promise<Response>}} SegmentStub */
 /** The segment drivers' namespace (R91). @typedef {{idFromName: (name: string) => unknown, get: (id: unknown) => SegmentStub}} SegmentNamespace */
 /**
- * The Worker's bindings and vars this shell reads; a var arrives as the platform binds it and is read as a number.
- * @typedef {Object} Env
- * @property {PlaneBinding | undefined} [PLANE] the plane's service binding (R1, R35)
- * @property {unknown} [REMOTE] the remote session's namespace (R109), read by `remote.mjs`
- * @property {unknown} [CHECKS] the members' check records (R110), read by `remote.mjs`
+ * The Worker's bindings and vars this shell reads beside agent-worker-routes' (`remote.mjs`: the plane's service binding
+ * `PLANE`, R1, R35, judged where it is called; the remote session's namespace `REMOTE`, R109; the members' check records
+ * `CHECKS`, R110); a var arrives as the platform binds it and is read as a number.
+ * @typedef {Object} ShellEnv
  * @property {SegmentNamespace | undefined} [SEGMENTS] the segment drivers (R91)
  * @property {unknown} [RUNNER] a binding this shell never reads: every path reaches a runner through `REMOTE` (R109)
  * @property {unknown} [MAX_TURNS_PER_SEGMENT] R7's bound, when a positive number
  * @property {unknown} [MAX_SEGMENT_BYTES] the segment's bytes bound, when a positive number
  * @property {unknown} [MAX_SEGMENT_MS] the segment's wall bound, when a positive number (R91)
  * @property {string} [VERSION] the build's version (R30)
+ * @property {(() => number) | null} [CLOCK] the clock `agent-steps` reads (its R27, R43); this shell reads none
  */
-/** What the plane answered one call: silent, or its status and body (REC-52). @typedef {{reached: false, detail: string} | {reached: true, status: number, body: unknown}} PlaneAsked */
+/** The Worker's bindings and vars: agent-worker-routes' and the shell's own. @typedef {RouteEnv & ShellEnv} Env */
+/** What the plane answered one call: silent, or its status and body (REC-52). @typedef {{reached: false, detail: string} | {reached: true, status: number, body: Json}} PlaneAsked */
 /** A query's arguments as this shell names them to the plane. @typedef {{[name: string]: unknown}} PlaneQuery */
 /**
  * The account a call carries (R6), as the plane sends it and `accountOf` admitted it.
@@ -222,12 +226,11 @@ import {
  * @property {number} bound
  * @property {number} requested
  */
-/** The door's trace and member reference (R87), as `doorTrace` reads them. @typedef {{trace?: string, memberRef?: string}} Traced */
 /** A segment that ran, and how it ended (R91). @typedef {{response: Response, end: SegmentEnd | null}} SegmentRan */
 /** A Durable Object's storage, as the shell's two classes use it. @typedef {{setAlarm: (at: number) => Promise<void>, get: (key: string) => Promise<unknown>, put: (key: string, value: unknown) => Promise<void>}} DurableStorage */
 /** A Durable Object's state. @typedef {{storage: DurableStorage}} DurableState */
 /** The check record's state: its storage read and written, never an alarm (R110). @typedef {{storage: {get: (key: string) => Promise<unknown>, put: (key: string, value: unknown) => Promise<void>}}} CheckState */
-/** R91: a segment's end, as the `segment_end` tick carries it. @typedef {{by?: unknown, done?: unknown, refusals: string[], error?: string}} SegmentEnd */
+/** R91: a segment's end, as the `segment_end` tick carries it. @typedef {{by?: unknown, done?: unknown, refusals: string[]} | {by: unknown, done: unknown, refusals: string[], error: string}} SegmentEnd */
 
 /* THE MODEL HALF (`agent-model`, T33-55; R58). It runs a judgement's turns inside a step, under the account that serves
  * the member's act and the model its mode names (`MODEL_FOR_MODE`), and decides no step; the table still decides every one. */
@@ -377,18 +380,27 @@ async function askPlane(env, op, credential, store, query = null, body = null) {
   /** @type {PlaneResponse} */
   let res;
   try {
-    /* With no binding, the read of its `fetch` throws as it always did, and that is a silence (REC-52). */
+    /* With no binding, or one whose `fetch` is no function, the call throws as it always did, and that is a silence
+       (REC-52): the read of `fetch` before the request is built, the call after it. */
     if (plane === undefined) throw new TypeError("Cannot read properties of undefined (reading 'fetch')");
-    res = await plane.fetch(url, planeInit(headers, body));
+    if (plane === null) throw new TypeError("Cannot read properties of null (reading 'fetch')");
+    const init = planeInit(headers, body);
+    if (!isPlaneBinding(plane)) throw new TypeError("plane.fetch is not a function");
+    res = await plane.fetch(url, init);
   } catch (e) {
     return { reached: false, detail: thrownSays(e).slice(0, 200) };
   }
-  /** @type {unknown} */
+  /** @type {Json} */
   let parsed = null;
   try { parsed = await res.json(); } catch { parsed = null; }
   if (parsed == null) return { reached: false, detail: localize("agent-worker.index.the_plane_answered_status_with", "the plane answered {status} with a body this member could not read as JSON", { status: String(res.status) }) };
   return { reached: true, status: res.status, body: parsed };
 }
+
+/** The plane's service binding: a value whose `fetch` is a function (R1, R35).
+ *  @param {unknown} v @returns {v is PlaneBinding} */
+const isPlaneBinding = (v) => (typeof v === "object" || typeof v === "function") && v !== null
+  && "fetch" in v && typeof v.fetch === "function";
 
 /** A call's request (R60): its headers alone when it has no body, else a POST of the body as JSON, the headers then
  *  `content-type`. @param {HeaderList} headers @param {unknown} body @returns {PlaneInit} */
@@ -413,11 +425,11 @@ const modelRefused = (refused, runId) => refusal("MODEL_REFUSED",
   { run_id: runId, model_status: refused?.status ?? null, model_error: refused?.type ?? null,
     model_message: refused?.message ?? null });
 
-/** @param {{detail: string}} asked @returns {Response} */
+/** @param {Asked} asked @returns {Response} */
 const planeSilent = (asked) => refusal("PLANE_SILENT",
   localize("agent-worker.index.the_plane_could_not_be", "the plane could not be reached, so this member knows nothing about the record and says so. A failure to answer is not an answer, and reporting one as the other would make this member's own fault read as a fact about the record."), 502, { detail_from_binding: asked.detail });
 
-/** @param {string} runId @param {string} store @param {{status: number, body: unknown}} asked @returns {Response} */
+/** @param {string} runId @param {string | null | undefined} store @param {{status: number, body: unknown}} asked @returns {Response} */
 const planeRefused = (runId, store, asked) =>
   json({ ok: false, reason: "PLANE_REFUSED", worker: "agent-worker", run_id: runId, store,
          detail: localize("agent-worker.index.the_plane_refused_this_members", "the plane refused this member's call under the credential it was handed. Its refusal is passed through exactly as the plane worded it."),
@@ -425,6 +437,7 @@ const planeRefused = (runId, store, asked) =>
 
 /* R119, agent-steps R43 — WHAT THE STEPS REACH OF THIS SHELL, and nothing else: the one call to the plane, the shell's
    refusal helper and its four fixed refusals, which carry this member's name and words. */
+/** @type {Host<Env>} */
 const STEPS_HOST = { askPlane, refusal, planeSilent, planeRefused, modelSilent, modelRefused };
 
 /** R6, R32, R57 (K1502, K1503, K1755) — the account a call carries: `{account, cascade}` or `{refusal}`. `account` is
@@ -706,7 +719,9 @@ async function segmentAnswer(env, checked, body, whoami, traced, deadline, prefl
 
   const drive = await driveHarness(STEPS_HOST, env, {
     runId, store, credential, account, model, preflight,
-    judgements: isList(body.judgements) ? body.judgements : [],
+    /* ARCH's decision "A conversion leaves unstated what a provider cannot yet take": the body's judgements are read
+       as they arrived, and agent-harness' JsonList is not shown of them without a run-time check, so they go unstated. */
+    judgements: Array.isArray(body.judgements) ? body.judgements : [],
     maxSteps: Number(body.max_steps) > 0 ? Math.min(Number(body.max_steps), MAX_STEPS) : MAX_STEPS,
     deadline, progress,
   });
