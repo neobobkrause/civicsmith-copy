@@ -11,6 +11,7 @@
 import { viewerPredicate } from "../membership/index.mjs";
 import { localize } from "../setup-words/index.mjs";
 /** @import { RetrievalBrowse } from './index.mjs' */
+/** @import { ViewerGate } from '../membership/index.mjs' */
 /** @import { BrowseMarksEntry, BrowseMarksArgs } from './marks.mjs' */
 
 /**
@@ -65,7 +66,6 @@ import { localize } from "../setup-words/index.mjs";
 /** A row with its instant and whether it awaits review (R12). @typedef {Row & { ms: number, awaiting: boolean }} SetItem */
 /** The rows of record-core's `bundles` a browse reads (its R37). @typedef {{ bundle_id: string, object_type: string, title: unknown, current_state: unknown, last_updated: unknown }} BundleRow */
 /** The rows of the entities' registry a browse reads (`entities` R51). @typedef {{ entity_id: string, kind: string, label: unknown, at: unknown }} EntityRow */
-/** The gate's filter for one viewer (`membership.viewerPredicate`). @typedef {{ scope: string, sql: string, args: (bigint | null | number | string)[] }} Gate */
 
 /* R10: the kinds a browse is narrowed to, the bundle types behind the four that are bundles, and the entity kinds behind
    `entity` (a person; an organisation is an institution, a body or a movement). */
@@ -276,7 +276,7 @@ export class Browser {
   }
 
   /* Every bundle of the kinds asked that the gate passes, and every entity of them, as `{kind, id, title, state, last_changed}`. */
-  /** @param {string[]} wanted @param {Gate} gate @returns {Row[]} */
+  /** @param {string[]} wanted @param {ViewerGate} gate @returns {Row[]} */
   #all(wanted, gate) {
     /** @type {Row[]} */
     const rows = [];
@@ -292,7 +292,7 @@ export class Browser {
   }
 
   /* The same for named ids only, in chunks under the variable bound; an id the gate does not pass is simply absent. */
-  /** @param {string[]} ids @param {string[]} wanted @param {Gate} gate @returns {Row[]} */
+  /** @param {string[]} ids @param {string[]} wanted @param {ViewerGate} gate @returns {Row[]} */
   #byIds(ids, wanted, gate) {
     /** @type {Row[]} */
     const rows = [];
