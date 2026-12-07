@@ -2257,20 +2257,17 @@ function figureOfFact(f) {
 }
 
 /* R16: the question a proposal opens, in words a member can read; an obstacle reads as such (Suggestions). */
-/* A registered source's basis is any JSON it offers: the question reads its `stages_missing` as a list, a TypeError for
-   one held that is not, as joining what has no `join` is. */
-/** @param {Proposal} p @returns {string} */
+/* `p` is left unstated: a registered source's basis is any JSON it offers, and the question reads its
+   `stages_missing` as a list whatever it holds. */
+/** @returns {string} */
 function questionOf(p) {
-  /** @param {string} k */
-  const b = (k) => memberOf(p.basis, k);
+  const b = isObj(p.basis) ? p.basis : {};
   if (p.source === "progressions")
-    return word("intent.stage_missing_flow", { stage_key: String(b("stage_key")), progression_key: String(b("progression_key")) });
-  if (p.kind === GAP_KIND) {
-    const missing = b("stages_missing");
-    if (!missing) return word("intent.strengthen_weakest_link", { progression: String(b("progression")), entity: String(b("entity")) });
-    if (!isList(missing)) throw new TypeError("intent: a proposal's stages_missing is not a list");
-    return word("intent.fill_stages", { stages_missing: String(missing.join(", ")), progression: String(b("progression")), entity: String(b("entity")) });
-  }
+    return word("intent.stage_missing_flow", { stage_key: String(b.stage_key), progression_key: String(b.progression_key) });
+  if (p.kind === GAP_KIND)
+    return b.stages_missing
+      ? word("intent.fill_stages", { stages_missing: String(b.stages_missing.join(", ")), progression: String(b.progression), entity: String(b.entity) })
+      : word("intent.strengthen_weakest_link", { progression: String(b.progression), entity: String(b.entity) });
   return word("intent.finding_show", { key: String(p.key) });
 }
 
