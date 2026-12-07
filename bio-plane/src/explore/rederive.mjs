@@ -7,7 +7,7 @@
    guesses and writes nothing. Over a `chain` (R23), each derived step is re-derived so, and each other step cited. */
 import { derivedId, isRecordId, chainLabel, DECLARED_LABEL, HUNCH_LABEL } from '../connection-grammar/index.mjs';
 import { kindsByOwner, makeReader } from './reader.mjs';
-import { isObj, filled, membersOf, refuse, viewerRefusal, nodeRefusal } from './answer.mjs';
+import { isObj, filled, textOf, listOf, membersOf, refuse, viewerRefusal, nodeRefusal } from './answer.mjs';
 import { word, localize } from '../setup-words/index.mjs';
 /** @import { Registry } from '../connection-grammar/index.mjs' */
 /** @import { Connection, Derived } from '../connection-grammar/shape.mjs' */
@@ -83,7 +83,7 @@ function rederiveOne(ctx, a) {
   if (a.scope !== undefined && a.scope !== null && !(isObj(a.scope) && filled(a.scope.inquiry))) {
     return refuse('BAD_SCOPE', localize('explore.rederive.scope_derived', 'a scope names one inquiry: the inquiry the leg naming the derived connection belongs to'));
   }
-  const scope = isObj(a.scope) && filled(a.scope.inquiry) ? a.scope.inquiry : null;
+  const scope = isObj(a.scope) ? textOf(a.scope.inquiry) : null;
   for (const f of ['kind', 'as_of', 'method', 'id']) if (!filled(a[f])) return no(word('explore.no.stated_derivation_recomputed', { f: String(f) }));
   // Each is now a filled string, and each end a record id.
   const kind = String(a.kind), as_of = String(a.as_of), method = String(a.method), from = String(a.from), to = String(a.to);
@@ -112,8 +112,8 @@ function rederiveOne(ctx, a) {
   return {
     ok: true, matches, recomputed_id: recomputed, id: a.id, held_id: held.id, derivation: held.derived, scope: a.scope ?? null, rests_on: rests,
     declared_or_hunch: rests.some((r) => r.class === 'declared' || r.class === 'hunch'),
-    ...(undetermined.length ? { undetermined: /** @type {true} */ (true) } : {}),
-    ...(why ? { why } : {}),
+    ...(undetermined.length ? { undetermined: /** @type {true} */ (true) } : null),
+    ...(why ? { why } : null),
   };
 }
 
@@ -129,9 +129,10 @@ function inputOf(input, ends) {
     const id = [input.connection, input.id].find(filled);
     return typeof id === 'string' ? { id, hop: !ends.includes(id) } : { id: null, hop: false };
   }
-  if (!filled(input)) return { id: null, hop: false };
-  if (ends.includes(input)) return { id: input, hop: false };
-  return { id: input, hop: isRecordId(input) || DERIVED_ID.test(input) };
+  const text = textOf(input);
+  if (text === null) return { id: null, hop: false };
+  if (ends.includes(text)) return { id: text, hop: false };
+  return { id: text, hop: isRecordId(text) || DERIVED_ID.test(text) };
 }
 
 /**
@@ -140,9 +141,9 @@ function inputOf(input, ends) {
  * @returns {Rest[]}
  */
 function restsOn(ctx, reader, held, ends) {
-  const inputs = held.derived && Array.isArray(held.derived.inputs) ? held.derived.inputs : [];
+  const inputs = listOf(held.derived ? held.derived.inputs : undefined);
   /** @type {Map<string, Connection>} */
-  const byId = new Map();
+  const byId = new Map(/** @type {[string, Connection][]} */ ([]));
   const kinds = ctx.registry.owners().flatMap((o) => o.kinds.map((k) => k.kind));
   for (const node of ends) {
     for (const [owner, ks] of kindsByOwner(ctx.registry, kinds)) {
@@ -190,11 +191,10 @@ function rederiveChain(ctx, a) {
     return refuse('BAD_SCOPE', localize('explore.rederive.scope_chain', 'a scope names one inquiry: the inquiry the leg naming the chain belongs to'));
   }
   const given = a.chain;
-  if (!Array.isArray(given) || given.length < 1 || given.length > CHAIN_MAX) {
+  const steps = listOf(given);
+  if (!Array.isArray(given) || steps.length < 1 || steps.length > CHAIN_MAX) {
     return refuse('BAD_CHAIN', localize('explore.rederive.a_chain_is_a_paths', 'a chain is a path\'s steps in order, 1 to {CHAIN_MAX}', { CHAIN_MAX: String(CHAIN_MAX) }));
   }
-  /** @type {unknown[]} */
-  const steps = given;
   const forms = steps.map((h) => formOf(ctx.registry, h));
   const bad = forms.indexOf(null);
   if (bad !== -1) {
@@ -213,7 +213,8 @@ function rederiveChain(ctx, a) {
   const hops = chain.map((h, i) => {
     if (forms[i] === 'derived') {
       const { kind, from, to, as_of, method, id } = h;
-      return { rederived: /** @type {true} */ (true), ...rederiveOne(ctx, { kind, from, to, as_of, method, id, scope: a.scope ?? null, viewer: a.viewer }) };
+      const one = { rederived: /** @type {true} */ (true), ...rederiveOne(ctx, { kind, from, to, as_of, method, id, scope: a.scope ?? null, viewer: a.viewer }) };
+      return one;
     }
     const k = ctx.registry.kindOf(h.kind);
     if (!k) return { id: h.id, rederived: false, class: null, undetermined: /** @type {true} */ (true), why: word('explore.no.owner_registered_kind', { kind: String(String(h.kind).slice(0, 60)) }) };
@@ -227,5 +228,5 @@ function rederiveChain(ctx, a) {
   const lead = membersOf(chainLabel(labelled)).label === 'lead';
   const undetermined = hops.some((h) => membersOf(h).undetermined === true);
   const matches = !undetermined && hops.every((h) => !h.rederived || ('matches' in h && h.matches === true));
-  return { ok: true, matches, lead, hops, scope: a.scope ?? null, ...(undetermined ? { undetermined: /** @type {true} */ (true) } : {}) };
+  return { ok: true, matches, lead, hops, scope: a.scope ?? null, ...(undetermined ? { undetermined: /** @type {true} */ (true) } : null) };
 }

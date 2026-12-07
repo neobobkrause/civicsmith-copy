@@ -75,12 +75,13 @@ export const HUB_WORDS = word('explore.hub_words');
 /** Group kinds by their owner, in the order asked. @param {Registry} registry @param {string[]} kinds @returns {Map<string, string[]>} */
 export function kindsByOwner(registry, kinds) {
   /** @type {Map<string, string[]>} */
-  const by = new Map();
+  const by = new Map(/** @type {[string, string[]][]} */ ([]));
   for (const kind of kinds) {
     const e = registry.kindOf(kind);
     if (!e) continue;
-    if (!by.has(e.owner)) by.set(e.owner, []);
-    /** @type {string[]} */ (by.get(e.owner)).push(kind);
+    const list = by.get(e.owner) ?? [];
+    if (!by.has(e.owner)) by.set(e.owner, list);
+    list.push(kind);
   }
   return by;
 }
@@ -148,7 +149,7 @@ export function makeReader(ctx, q) {
   /** @param {string} owner @param {string} node @param {Connection[]} items @returns {Connection[]} */
   function withinBounds(owner, node, items) {
     /** @type {Map<string, number>} */
-    const perKind = new Map();
+    const perKind = new Map(/** @type {[string, number][]} */ ([]));
     /** @type {Set<string>} */
     const over = new Set();
     /** @type {Connection[]} */

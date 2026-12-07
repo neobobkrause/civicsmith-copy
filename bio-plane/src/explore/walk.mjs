@@ -9,7 +9,7 @@ import { OBSERVATION_STATES } from '../observation-log/index.mjs';
 import { kindsByOwner, makeReader } from './reader.mjs';
 import { nameEnds } from './labels.mjs';
 import {
-  refuse, isObj, filled, membersOf, viewerRefusal, nodeRefusal, dateRefusal, depthOrRefusal, dateText,
+  refuse, isObj, filled, textOf, listOf, membersOf, viewerRefusal, nodeRefusal, dateRefusal, depthOrRefusal, dateText,
   LEAD_SENTENCE, DECLARED_MARK, HUNCH_MARK, NOT_ASSERTED,
 } from './answer.mjs';
 import { word, localize } from '../setup-words/index.mjs';
@@ -46,7 +46,7 @@ export const PATH_ORDER = word('explore.path_order');
  */
 export function inOrder(paths, opts = {}) {
   /** @type {Map<unknown, T>} */
-  const given = new Map(paths.map((p) => [p, p]));
+  const given = new Map(/** @type {[unknown, T][]} */ (paths.map((p) => [p, p])));
   const ordered = orderPaths(paths, opts);
   if (!Array.isArray(ordered)) throw new TypeError(ordered.why);
   return ordered.flatMap((p) => { const t = given.get(p); return t === undefined ? [] : [t]; });
@@ -60,11 +60,13 @@ export function inOrder(paths, opts = {}) {
  */
 export function resolveKinds(registry, kinds) {
   if (kinds === undefined || kinds === null) return { kinds: registry.owners().flatMap((o) => o.kinds.map((k) => k.kind)) };
+  const list = listOf(kinds);
   if (!Array.isArray(kinds)) return { refusal: refuse('UNKNOWN_KIND', localize('explore.walk.kinds_is_list', 'kinds is a list of the kinds owners registered')) };
   /** @type {string[]} */
   const named = [];
-  for (const k of kinds) {
-    if (!filled(k)) return { refusal: refuse('UNKNOWN_KIND', localize('explore.walk.kinds_is_list', 'kinds is a list of the kinds owners registered')) };
+  for (const entry of list) {
+    const k = textOf(entry);
+    if (k === null) return { refusal: refuse('UNKNOWN_KIND', localize('explore.walk.kinds_is_list', 'kinds is a list of the kinds owners registered')) };
     named.push(k);
   }
   const unknown = named.find((k) => registry.kindOf(k) === null);
@@ -84,12 +86,13 @@ export function checkWalkArgs(registry, a, fromName = 'from') {
   const k = resolveKinds(registry, arg.kinds);
   if (k.refusal) return { refusal: k.refusal };
   const d = depthOrRefusal(arg.depth);
-  if (d.refusal) return { refusal: d.refusal };
+  if ('refusal' in d) return { refusal: d.refusal };
   if (arg.sortBy !== undefined && arg.sortBy !== null && !filled(arg.sortBy)) return { refusal: refuse('UNKNOWN_QUANTITY', localize('explore.walk.sort_by_names', 'sortBy names a quantity a step states')) };
   if (arg.scope !== undefined && arg.scope !== null && !(isObj(arg.scope) && filled(arg.scope.inquiry))) {
     return { refusal: refuse('BAD_SCOPE', localize('explore.walk.scope_names_one', 'a scope names one inquiry: the working inquiry whose hunch steps may be walked')) };
   }
-  const scope = isObj(arg.scope) && filled(arg.scope.inquiry) ? { ...arg.scope, inquiry: arg.scope.inquiry } : null;
+  const inquiry = isObj(arg.scope) ? textOf(arg.scope.inquiry) : null;
+  const scope = isObj(arg.scope) && inquiry !== null ? { ...arg.scope, inquiry } : null;
   return { kinds: k.kinds, depth: d.depth, from: String(arg.from), to: arg.to === undefined || arg.to === null ? undefined : String(arg.to),
     sortBy: arg.sortBy === undefined || arg.sortBy === null ? undefined : String(arg.sortBy), scope };
 }
@@ -115,7 +118,7 @@ export const AT_DEPTH_MAX = 500;
 
 /** The declared hop a step source stands for: its first citation's `relation` (`connections` R69). @param {Connection} h @returns {string | undefined} */
 const relationOf = (h) => {
-  const rel = Array.isArray(h.evidence) ? membersOf(h.evidence[0]).relation : undefined;
+  const rel = membersOf(listOf(h.evidence)[0]).relation;
   return typeof rel === 'string' ? rel : undefined;
 };
 
@@ -140,7 +143,8 @@ function sourcedSteps(registry, r, node, items, kinds) {
   if (!backing.length) return items;
   const backed = new Set(backing.map((b) => b.rel));
   /** @type {Map<Step, Step>} */
-  const marked = new Map(backing.map(({ h, rel }) => [h, { ...h, backs: rel }]));
+  const marked = new Map(/** @type {[Step, Step][]} */ ([]));
+  for (const { h, rel } of backing) marked.set(h, { ...h, backs: rel });
   /** @type {Step[]} */
   const out = [];
   for (const h of items) {
@@ -155,14 +159,14 @@ function sourcedSteps(registry, r, node, items, kinds) {
  * A walk over already-checked arguments.
  * @typedef {Object} WalkSpec
  * @property {string} from
- * @property {string} [to]
+ * @property {string | null} to null: every path found
  * @property {string[]} kinds
  * @property {unknown} at
  * @property {number} depth
- * @property {string} [sortBy]
- * @property {Scope | null} [scope]
+ * @property {string | null} sortBy null: R3's order
+ * @property {Scope | null} scope
  * @property {unknown} viewer
- * @property {'out'} [direction]
+ * @property {'out' | null} direction `out`: a money trail, payer to payee
  */
 /**
  * What the traversal hands its answers (R2, R22).
@@ -192,7 +196,7 @@ export function traverse(ctx, w) {
   /** @type {Map<string, number>} */
   const level = new Map([[w.from, 0]]);
   /** @type {Map<string, Step[]>} */
-  const best = new Map([[w.from, []]]);
+  const best = new Map(/** @type {[string, Step[]][]} */ ([[w.from, []]]));
   /** @type {Step[][]} */
   const found = [];
   let visited = 1;
@@ -215,7 +219,7 @@ export function traverse(ctx, w) {
     /** @type {string[]} */
     const next = [];
     /** @type {Map<string, {parent: string, hop: Step}[]>} */
-    const into = new Map();
+    const into = new Map(/** @type {[string, {parent: string, hop: Step}[]][]} */ ([]));
     level: for (const node of frontier) {
       /** @type {Step[]} */
       let items = [];
@@ -262,7 +266,7 @@ export function traverse(ctx, w) {
 /** What every walk answers about its depth (R22). @param {string[]} atDepth @returns {DepthStop} */
 export function depthStop(atDepth) {
   if (!atDepth.length) return { depth_stopped: false };
-  return { depth_stopped: true, at_depth: atDepth.slice(0, AT_DEPTH_MAX), ...(atDepth.length > AT_DEPTH_MAX ? { at_depth_truncated: /** @type {true} */ (true) } : {}), depth_sentence: DEPTH_SENTENCE };
+  return { depth_stopped: true, at_depth: atDepth.slice(0, AT_DEPTH_MAX), ...(atDepth.length > AT_DEPTH_MAX ? { at_depth_truncated: /** @type {true} */ (true) } : null), depth_sentence: DEPTH_SENTENCE };
 }
 
 /**
@@ -298,7 +302,7 @@ export function depthStop(atDepth) {
  * @property {unknown} at
  * @property {string[]} kinds
  * @property {Scope | null} scope
- * @property {{by: string, quantity?: string, then?: string}} order
+ * @property {{by: string} | {by: string, quantity: string, then: string}} order
  * @property {Path[]} paths
  * @property {Hub[]} hubs
  * @property {Fanout[]} fanout_truncated
@@ -337,28 +341,29 @@ export function walk(ctx, w) {
     const stated = found.some((hops) => hops.some((h) => { const qs = membersOf(h).quantities; return isObj(qs) && typeof qs[by] === 'number'; }));
     if (!stated) return refuse('UNKNOWN_QUANTITY', localize('explore.walk.no_step_in_the_walk', 'no step in the walk states the quantity {sortBy}', { sortBy: String(by) }));
   }
-  described = inOrder(described, by ? { by } : {});
+  described = by ? inOrder(described, { by }) : inOrder(described);
   // Each hop of each path answered carries its two ends' names, read once for the distinct ends (R26).
   const named = nameEnds(ctx, described.flatMap((p) => p.hops), w.viewer);
   /** @type {Path[]} */
-  const paths = described.map((p) => ({ ...p, hops: p.hops.map(named) }));
+  const paths = described.map(({ hops, ...p }) => ({ hops: hops.map(named), ...p }));
   const complete = r.complete();
   const ex = stop ? exhausted({ visited, reason: stop }) : null;
-  return {
-    ok: true, from: w.from, ...(w.to ? { to: w.to } : {}), at: w.at, kinds: w.kinds, scope: w.scope ?? null,
+  const answer = {
+    ok: /** @type {true} */ (true), from: w.from, ...(w.to ? { to: w.to } : null), at: w.at, kinds: w.kinds, scope: w.scope ?? null,
     order: by ? { by, quantity: QUANTITY_OF_PATH, then: PATH_ORDER } : { by: PATH_ORDER },
     paths, hubs, fanout_truncated: fanout, owner_refusals: refusals,
     visited, depth: w.depth, ...depthStop(atDepth), budget_ms, elapsed_ms, owner_calls: r.s.calls, complete, note: NOT_ASSERTED,
-    ...(ex && 'truncated' in ex ? ex : {}),
-    ...(!paths.length ? { absence: absence(w, complete, unread) } : unread.length ? { unread } : {}),
+    ...(ex && 'truncated' in ex ? ex : null),
+    ...(!paths.length ? { absence: absence(w, complete, unread) } : unread.length ? { unread } : null),
   };
+  return answer;
 }
 
 /**
  * One path as the answer gives it: its hops as their owners answered them, its grade (the weakest hop's on each
  * axis), its label, and what holds at the date (R3, R4, R6).
  * @template {Step} H
- * @param {Registry} registry @param {H[]} hops @param {string} [by]
+ * @param {Registry} registry @param {H[]} hops @param {string | null} [by]
  * @returns {PathOf<H>}
  */
 export function describePath(registry, hops, by) {
@@ -377,12 +382,15 @@ export function describePath(registry, hops, by) {
   for (const h of hops) if (isObj(h.undetermined)) undet.push({ hop: h.id, why: h.undetermined.why });
   const last = hops[hops.length - 1];
   const q = by && last !== undefined ? membersOf(membersOf(last).quantities)[by] : undefined;
-  return {
-    hops, grade: chainGrade(hops), label: kind, ...('hops' in label ? { lead: { hops: label.hops, sentence: LEAD_SENTENCE } } : {}),
-    marks, at_date: undet.length ? 'undetermined' : 'in',
-    ...(undet.length ? { undetermined: { hops: undet.map((u) => u.hop), why: undet } } : {}),
-    ...(by ? { quantities: { [by]: last !== undefined && isObj(membersOf(last).quantities) && typeof q === 'number' ? q : null } } : {}),
+  /** @type {'undetermined' | 'in'} */
+  const at_date = undet.length ? 'undetermined' : 'in';
+  const path = {
+    hops, grade: chainGrade(hops), label: kind, ...('hops' in label ? { lead: { hops: label.hops, sentence: LEAD_SENTENCE } } : null),
+    marks, at_date,
+    ...(undet.length ? { undetermined: { hops: undet.map((u) => u.hop), why: undet } } : null),
+    ...(by ? { quantities: { [by]: last !== undefined && isObj(membersOf(last).quantities) && typeof q === 'number' ? q : null } } : null),
   };
+  return path;
 }
 
 /** An answer with no path states its level and what it could not read (R8, D59). @param {WalkSpec} w @param {boolean} complete @param {Unread[]} unread @returns {Absence} */

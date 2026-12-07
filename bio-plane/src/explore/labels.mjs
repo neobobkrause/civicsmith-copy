@@ -19,13 +19,13 @@ export const idKindOf = (id) => (isRecordId(id) ? (id.split('-')[0] ?? null) : n
 /**
  * What `entities.labelsOf` answers for each `ENT-` id among `ids`, as a map to `{label, kind}`; an id the record holds
  * no name for, and any id that is not an entity, is absent. Distinct ids are read once.
- * @param {Ctx} ctx @param {Iterable<string>} ids @param {unknown} viewer
+ * @param {Ctx} ctx @param {readonly string[]} ids @param {unknown} viewer
  * @returns {Map<string, Members>}
  */
 export function readEntities(ctx, ids, viewer) {
   const ents = [...new Set([...ids].filter((id) => idKindOf(id) === 'ENT'))];
   /** @type {Map<string, Members>} */
-  const known = new Map();
+  const known = new Map(/** @type {[string, Members][]} */ ([]));
   const reader = typeof ctx.entities === 'function' ? ctx.entities() : ctx.entities;
   if (!reader || typeof reader.labelsOf !== 'function') return known;
   for (let i = 0; i < ents.length; i += LABELS_PER_READ) {
@@ -43,12 +43,12 @@ export function readEntities(ctx, ids, viewer) {
  * ("{kind} · {date}", the kind alone when it holds none),
  * an `INFO-` node's document title as the `documents` reader's `titlesOf` answers it (reads of at most 500 ids). An end the
  * owner does not answer, or answers with its own id, is absent; no reader leaves every such node unnamed.
- * @param {Ctx} ctx @param {Iterable<string>} ids @param {unknown} viewer
+ * @param {Ctx} ctx @param {readonly string[]} ids @param {unknown} viewer
  * @returns {Map<string, {label: string, kind: null}>}
  */
 export function readNodeNames(ctx, ids, viewer) {
   /** @type {Map<string, {label: string, kind: null}>} */
-  const known = new Map();
+  const known = new Map(/** @type {[string, {label: string, kind: null}][]} */ ([]));
   const distinct = [...new Set(ids)];
   const events = typeof ctx.events === 'function' ? ctx.events() : ctx.events;
   if (events && typeof events.readEvent === 'function') {

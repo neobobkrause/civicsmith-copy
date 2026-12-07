@@ -11,7 +11,7 @@ import { isObj } from './answer.mjs';
 /** A span of instants, each null where unknown (R11). @typedef {{start: string | null, end: string | null}} Span */
 /**
  * Whether spans share an instant (R11): `in`, `out` or `undetermined` with why, and the known part of the shared span.
- * @typedef {{holds: 'in' | 'out', from: string | null, to: string | null} | {holds: 'undetermined', from: string | null, to: string | null, why: string}} Shared
+ * @typedef {{holds: 'in' | 'out' | 'undetermined', from: string | null, to: string | null, why: string | null}} Shared
  */
 
 /**
@@ -78,7 +78,7 @@ export function intersect(spans) {
   const ke = [];
   for (const s of spans) { if (s.start !== null) ks.push(s.start); if (s.end !== null) ke.push(s.end); }
   const from = latest(ks), to = earliest(ke);
-  if (from !== null && to !== null && !before(from, to)) return { holds: 'out', from, to };
-  if (ks.length === spans.length && ke.length === spans.length) return { holds: 'in', from, to };
+  if (from !== null && to !== null && !before(from, to)) return { holds: 'out', from, to, why: null };
+  if (ks.length === spans.length && ke.length === spans.length) return { holds: 'in', from, to, why: null };
   return { holds: 'undetermined', from, to, why: word('explore.why.start_end_stated') };
 }

@@ -31,6 +31,10 @@ import { word, localize } from '../setup-words/index.mjs';
  * @typedef {{holds: 'in' | 'out' | 'undetermined', from: string | null, to: string | null, why?: string | {hop: string, why: unknown}[]}} Intersection
  */
 /**
+ * Whether two steps and the window share an instant, with why where it is not settled (R11).
+ * @typedef {{holds: 'in' | 'out' | 'undetermined', from: string | null, to: string | null, why: string | {hop: string, why: unknown}[] | null}} Holds
+ */
+/**
  * One overlap (R11): the node both reach in one step of the same kind, both steps, their shared span, and the others.
  * @typedef {Object} Overlap
  * @property {string} node
@@ -42,13 +46,14 @@ import { word, localize } from '../setup-words/index.mjs';
  * @property {string} sentence
  */
 /**
- * The overlaps' answer (R11).
- * @typedef {Object} OverlapsAnswer
+ * The overlaps' answer (R11): as of `at`, or within `period`.
+ * @typedef {OverlapsBase & ({at: unknown} | {period: unknown})} OverlapsAnswer
+ */
+/**
+ * @typedef {Object} OverlapsBase
  * @property {true} ok
  * @property {unknown} a
  * @property {unknown} b
- * @property {unknown} [at]
- * @property {unknown} [period]
  * @property {string[]} kinds
  * @property {Overlap[]} overlaps
  * @property {Hub[]} hubs
@@ -113,9 +118,10 @@ function presetWalk(ctx, name, a, extra = {}) {
   const kinds = presetKinds(ctx.registry, name);
   const c = checkWalkArgs(ctx.registry, { ...a, kinds });
   if (c.refusal) return c.refusal;
-  const ans = walk(ctx, { from: c.from, ...(c.to !== undefined ? { to: c.to } : {}), at: a.at, viewer: a.viewer, ...extra, kinds: c.kinds, depth: c.depth, scope: null });
+  const ans = walk(ctx, { from: c.from, to: c.to ?? null, at: a.at, viewer: a.viewer, direction: extra.direction ?? null, kinds: c.kinds, depth: c.depth, sortBy: null, scope: null });
   if ('refused' in ans) return ans;
-  return { preset: name, ...ans, ...(kinds.length ? {} : { preset_note: word('explore.preset_note', { name: String(name) }) }) };
+  const answer = { preset: name, ...ans, ...(kinds.length ? null : { preset_note: word('explore.preset_note', { name: String(name) }) }) };
+  return answer;
 }
 
 /** @param {unknown} a @returns {Members} */
@@ -170,7 +176,7 @@ export function overlaps(ctx, arg) {
   /** Each one-step neighbour of a person: `kind|node` → hops. @param {string} person @returns {Map<string, Connection[]>} */
   const reach = (person) => {
     /** @type {Map<string, Connection[]>} */
-    const m = new Map();
+    const m = new Map(/** @type {[string, Connection[]][]} */ ([]));
     for (const [owner, ks] of byOwner) {
       const items = reader.read(owner, person, ks);
       if (!items) continue;
@@ -194,7 +200,7 @@ export function overlaps(ctx, arg) {
     const [kind = '', node = ''] = key.split('\u0000');
     for (const ha of ra.get(key) ?? []) for (const hb of rb.get(key) ?? []) {
       const both = [spanOfValidity(ha.valid), spanOfValidity(hb.valid)];
-      /** @type {Intersection} */
+      /** @type {Holds} */
       let x = intersect([...both, win]);
       if (x.holds === 'out') continue;
       const span = { start: x.from, end: x.to };
@@ -203,24 +209,25 @@ export function overlaps(ctx, arg) {
         /** @type {{hop: string, why: unknown}[]} */
         const why = [];
         for (const h of [ha, hb]) if (isObj(h.undetermined)) why.push({ hop: h.id, why: h.undetermined.why });
-        x = { ...x, holds: 'undetermined', why };
+        x = { holds: 'undetermined', from: x.from, to: x.to, why };
       }
       // The shared span is the two steps' own; whether it holds is judged at the date or within the period.
       /** @type {Intersection} */
-      const intersection = { holds: x.holds, from: pair.from, to: pair.to, ...(x.why ? { why: x.why } : {}) };
+      const intersection = { holds: x.holds, from: pair.from, to: pair.to };
+      if (x.why) intersection.why = x.why;
       found.push({ node, kind, word: ctx.registry.kindOf(kind)?.word, hops: [ha, hb], intersection,
         others: sharedSet(ctx, reader, { kind, node, span, a: a.a, b: a.b }), sentence: OVERLAP_SENTENCE });
     }
   }
   const named = nameEnds(ctx, found.flatMap((o) => o.hops), a.viewer);
   /** @type {Overlap[]} */
-  const answered = found.map((o) => ({ ...o, hops: o.hops.map(named) }));
+  const answered = found.map((o) => ({ node: o.node, kind: o.kind, word: o.word, hops: o.hops.map(named), intersection: o.intersection, others: o.others, sentence: o.sentence }));
   const s = reader.s;
   return {
     ok: true, a: a.a, b: a.b, ...(a.at !== undefined && a.at !== null ? { at: a.at } : { period: a.period }), kinds, overlaps: answered,
     hubs: s.hubs, fanout_truncated: s.fanout, owner_refusals: s.refusals, owner_calls: s.calls,
     budget_ms: ctx.budget_ms, elapsed_ms: reader.elapsed(), complete: reader.complete(), note: NOT_ASSERTED,
-    ...(s.stop ? { truncated: /** @type {true} */ (true), undetermined: /** @type {true} */ (true), why: word('explore.why.read_used_time') } : {}),
+    ...(s.stop ? { truncated: /** @type {true} */ (true), undetermined: /** @type {true} */ (true), why: word('explore.why.read_used_time') } : null),
   };
 }
 
@@ -252,5 +259,5 @@ function sharedSet(ctx, reader, { kind, node, span, a, b }) {
   }
   for (const o of held) undetermined.delete(o);
   return { held: held.size, undetermined: undetermined.size, words: othersWords(held.size, undetermined.size),
-    ...(reader.s.fanout.length > cutBefore ? { at_least: /** @type {true} */ (true) } : {}) };
+    ...(reader.s.fanout.length > cutBefore ? { at_least: /** @type {true} */ (true) } : null) };
 }

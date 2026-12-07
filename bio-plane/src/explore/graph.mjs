@@ -44,7 +44,7 @@ import { word, localize } from '../setup-words/index.mjs';
  * @property {string} [backs]
  * @property {unknown} [attached_by]
  * @property {unknown} [at]
- * @property {Members} [undetermined]
+ * @property {{why: unknown}} [undetermined]
  */
 /**
  * A place the walk stopped short (R21).
@@ -103,15 +103,18 @@ function stepOf(registry, h, known) {
   const cls = k?.class ?? null;
   const grade = cls === 'declared' ? { assertion: LOWEST_GRADE, ends: [LOWEST_GRADE, LOWEST_GRADE] } : cls === 'hunch' ? null : h.grade;
   const more = membersOf(h);
-  return {
+  /** @type {GraphStep} */
+  const step = {
     id: h.id, from: h.from, to: h.to, from_label: labelIn(known, h.from), to_label: labelIn(known, h.to), kind: h.kind, word: k?.word ?? null, class: cls, grade, evidence: h.evidence, valid: h.valid,
-    ...(cls === 'declared' ? { label: DECLARED_MARK } : cls === 'hunch' ? { label: HUNCH_MARK } : {}),
-    ...(cls === 'derived' ? { derived: h.derived } : {}),
-    ...(h.backs !== undefined ? { backs: h.backs } : {}),
-    ...(more.attached_by !== undefined ? { attached_by: more.attached_by } : {}),
-    ...(more.at !== undefined ? { at: more.at } : {}),
-    ...(isObj(h.undetermined) ? { undetermined: h.undetermined } : {}),
   };
+  // What a step carries beyond the shape, in this order, only where it holds (R6, R24, R25, R4).
+  if (cls === 'declared') step.label = DECLARED_MARK; else if (cls === 'hunch') step.label = HUNCH_MARK;
+  if (cls === 'derived') step.derived = h.derived;
+  if (h.backs !== undefined) step.backs = h.backs;
+  if (more.attached_by !== undefined) step.attached_by = more.attached_by;
+  if (more.at !== undefined) step.at = more.at;
+  if (h.undetermined && isObj(h.undetermined)) step.undetermined = h.undetermined;
+  return step;
 }
 
 /**
@@ -126,7 +129,7 @@ export function neighbourhood(ctx, arg) {
   if (k.refusal) return k.refusal;
   const rings = a.rings === undefined || a.rings === null ? 2 : a.rings;
   if (rings !== 1 && rings !== 2) return refuse('BAD_RINGS', localize('explore.graph.rings_is_one_or_two', 'rings is 1 or 2: the graph shows the records one or two steps from the centre'));
-  const t = traverse(ctx, { from: k.from, at: a.at, viewer: a.viewer, scope: k.scope, kinds: k.kinds, depth: rings });
+  const t = traverse(ctx, { from: k.from, to: null, at: a.at, viewer: a.viewer, scope: k.scope, kinds: k.kinds, depth: rings, sortBy: null, direction: null });
   const s = t.r.s;
   const elapsed_ms = t.r.elapsed();
   const paths = inOrder(t.found);
@@ -154,18 +157,23 @@ export function neighbourhood(ctx, arg) {
   /** @type {Map<string, Members>} */
   const nodeNames = new Map([...known, ...readNodeNames(ctx, nodes.map((n) => n.id), a.viewer)]);
   /** @type {Stop[]} */
-  const stopped = [
-    ...t.atDepth.map((node) => ({ node, why: 'ring' })),
-    ...s.hubs.map((h) => ({ node: h.node, why: 'hub', kind: h.kind, bound: h.bound, set_size: h.set_size })),
-    ...s.fanout.map((f) => ({ node: f.node, why: 'fanout', ...(f.kind ? { kind: f.kind, bound: f.bound } : {}) })),
-    ...(s.stop ? [{ node: s.stop_node, why: s.stop }] : []),
-  ];
+  const stopped = [];
+  for (const node of t.atDepth) stopped.push({ node, why: 'ring' });
+  for (const h of s.hubs) stopped.push({ node: h.node, why: 'hub', kind: h.kind, bound: h.bound, set_size: h.set_size });
+  for (const f of s.fanout) {
+    /** @type {Stop} */
+    const stop = { node: f.node, why: 'fanout' };
+    if (f.kind) { stop.kind = f.kind; if (f.bound !== undefined) stop.bound = f.bound; }
+    stopped.push(stop);
+  }
+  if (s.stop) stopped.push({ node: s.stop_node, why: s.stop });
   const ex = s.stop ? exhausted({ visited: t.visited, reason: s.stop }) : null;
-  return {
-    ok: true, centre: k.from, at: a.at, rings, kinds: k.kinds, scope: a.scope ?? null, nodes: named(nodeNames, nodes), steps, stopped,
-    ...(stopped.length ? { stopped_sentence: STOPPED_SENTENCE } : {}),
+  const answer = {
+    ok: /** @type {true} */ (true), centre: k.from, at: a.at, rings, kinds: k.kinds, scope: a.scope ?? null, nodes: named(nodeNames, nodes), steps, stopped,
+    ...(stopped.length ? { stopped_sentence: STOPPED_SENTENCE } : null),
     ...depthStop(t.atDepth), owner_refusals: s.refusals,
     visited: t.visited, budget_ms: ctx.budget_ms, elapsed_ms, owner_calls: s.calls, complete: t.r.complete(), note: NOT_ASSERTED,
-    ...(ex && 'truncated' in ex ? ex : {}),
+    ...(ex && 'truncated' in ex ? ex : null),
   };
+  return answer;
 }

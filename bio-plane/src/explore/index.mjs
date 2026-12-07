@@ -26,7 +26,10 @@ export { LEAD_SENTENCE } from './answer.mjs';
 export { INPUT_NOT_READ, CHAIN_MAX } from './rederive.mjs';
 /** @import { Registry } from '../connection-grammar/index.mjs' */
 /** @import { EntitiesHost } from '../entities/index.mjs' */
-/** @import { Ctx, Refusal, EventReads, MoneyReads, EntityLabels, Documents } from './answer.mjs' */
+/** @import { Ctx, Refusal, Documents } from './answer.mjs' */
+/** @import { Events } from '../events/index.mjs' */
+/** @import { Money } from '../money/index.mjs' */
+/** @import { Entities } from '../entities/index.mjs' */
 /** @import { WalkAnswer } from './walk.mjs' */
 /** @import { GraphAnswer } from './graph.mjs' */
 /** @import { PresetEntry, PresetAnswer, OverlapsAnswer } from './presets.mjs' */
@@ -36,9 +39,9 @@ export { INPUT_NOT_READ, CHAIN_MAX } from './rederive.mjs';
  * What `exploreOf` is handed beside the host (K1563 (1)).
  * @typedef {Object} ExploreDeps
  * @property {Registry} [registry] the owner registry; the plane's default when absent
- * @property {EventReads | (() => EventReads)} [events] `events`' instance, whose `timeline` R13 composes and whose `readEvent` names R29's event nodes
- * @property {MoneyReads | (() => MoneyReads)} [money] `money`'s instance, whose `moneyOf` R13 composes
- * @property {EntityLabels | (() => EntityLabels)} [entities] `entities`' instance, whose `labelsOf` names R25's nodes
+ * @property {Events | (() => Events)} [events] `events`' instance, whose `timeline` R13 composes and whose `readEvent` names R29's event nodes
+ * @property {Money | (() => Money)} [money] `money`'s instance, whose `moneyOf` R13 composes
+ * @property {Entities | (() => Entities)} [entities] `entities`' instance, whose `labelsOf` names R25's nodes
  * @property {Documents | (() => Documents)} [documents] the reader whose `titlesOf` names R29's document nodes
  * @property {() => number} [now] a clock in milliseconds
  * @property {number} [budget_ms] lowers the budget, never raises it
@@ -80,14 +83,13 @@ export function exploreOf(host, deps = {}) {
   if (money) c.money = money;
   if (entities) c.entities = entities;
   if (deps.documents) c.documents = deps.documents;
-  return Object.freeze({
+  const instance = {
     /** explore({from, to?, kinds?, at, depth?, sortBy?, scope?, viewer}) (R1–R9). @param {unknown} arg */
     explore(arg) {
       const k = checkWalkArgs(c.registry, arg);
       if (k.refusal) return k.refusal;
       const x = membersOf(arg);
-      return walk(c, { from: k.from, ...(k.to !== undefined ? { to: k.to } : {}), at: x.at, ...(k.sortBy !== undefined ? { sortBy: k.sortBy } : {}),
-        scope: k.scope, viewer: x.viewer, kinds: k.kinds, depth: k.depth });
+      return walk(c, { from: k.from, to: k.to ?? null, at: x.at, sortBy: k.sortBy ?? null, scope: k.scope, viewer: x.viewer, kinds: k.kinds, depth: k.depth, direction: null });
     },
     /** neighbourhood({centre, at, rings?, kinds?, scope?, viewer}) (R21): the connection graph's read. @param {unknown} a */
     neighbourhood: (a) => neighbourhood(c, a),
@@ -106,5 +108,7 @@ export function exploreOf(host, deps = {}) {
     rederive: (a) => rederive(c, a),
     /** @param {unknown} a */
     timelineOver: (a) => timelineOver(c, a),
-  });
+  };
+  Object.freeze(instance);
+  return instance;
 }

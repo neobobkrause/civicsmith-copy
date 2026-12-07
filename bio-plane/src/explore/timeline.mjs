@@ -3,7 +3,7 @@
    and payees of the money facts concerning those events (`money`), each item cited, in `events`' order, the lanes
    "what they did" (`world`) and "what we did" (`ours`) kept apart exactly as `events` answers them. It reads no project or inquiry; the
    caller resolves the set (R-3 I-6). */
-import { refuse, isObj, isRefusal, membersOf, viewerRefusal } from './answer.mjs';
+import { refuse, isObj, isRefusal, listOf, membersOf, viewerRefusal } from './answer.mjs';
 import { word, localize } from '../setup-words/index.mjs';
 /** @import { Ctx, Refusal } from './answer.mjs' */
 
@@ -17,7 +17,7 @@ import { word, localize } from '../setup-words/index.mjs';
  */
 /**
  * The timeline over a set (R13): `events`' answer whole, and the money facts concerning its events.
- * @typedef {{ok: true, set: unknown[], timeline: unknown, money: EventMoney[], money_note?: string}} TimelineAnswer
+ * @typedef {{ok: true, set: readonly unknown[], timeline: unknown, money: EventMoney[], money_note?: string}} TimelineAnswer
  */
 
 /** The refusal when the group's Civicsmith holds no events record (R13): read by the timeline and its tests alike. */
@@ -27,8 +27,7 @@ const EVENT_ID = /^EVT-/;
 
 /** The event ids of the world's lane, in `events`' order (`events` R28, R29: `world.items`, then those placed nowhere). @param {unknown} lane @returns {string[]} */
 function eventIdsOf(lane) {
-  /** @type {unknown[]} */
-  const items = isObj(lane) ? [...(Array.isArray(lane.items) ? lane.items : []), ...(Array.isArray(lane.placed_nowhere) ? lane.placed_nowhere : [])] : [];
+  const items = isObj(lane) ? [...listOf(lane.items), ...listOf(lane.placed_nowhere)] : [];
   /** @type {string[]} */
   const ids = [];
   for (const it of items) {
@@ -47,11 +46,12 @@ export function timelineOver(ctx, arg) {
   const a = membersOf(arg);
   const v = viewerRefusal(a.viewer);
   if (v) return v;
-  if (!Array.isArray(a.set) || a.set.length === 0) return refuse('NO_SET', localize('explore.timeline.set_is_over', 'a timeline is over a set of record ids the caller names'));
+  const set = listOf(a.set);
+  if (!Array.isArray(a.set) || set.length === 0) return refuse('NO_SET', localize('explore.timeline.set_is_over', 'a timeline is over a set of record ids the caller names'));
   const events = typeof ctx.events === 'function' ? ctx.events() : ctx.events;
   const money = typeof ctx.money === 'function' ? ctx.money() : ctx.money;
   if (!events || typeof events.timeline !== 'function') return refuse('NOT_AVAILABLE', NO_EVENTS_RECORD);
-  const t = events.timeline({ set: a.set, from: a.from ?? null, to: a.to ?? null, viewer: a.viewer });
+  const t = events.timeline({ set, from: a.from ?? null, to: a.to ?? null, viewer: a.viewer });
   if (isRefusal(t) || (isObj(t) && t.ok === false)) return t;
   /** @type {EventMoney[]} */
   const out = [];
@@ -61,12 +61,11 @@ export function timelineOver(ctx, arg) {
       const got = money.moneyOf({ entity: event, viewer: a.viewer });
       const m = membersOf(got);
       if (isRefusal(got) || (isObj(got) && m.ok === false)) { out.push({ event, refused: m.refused ?? m.reason, why: m.why ?? m.detail }); continue; }
-      /** @type {unknown[]} */
-      const facts = [...(Array.isArray(m.facts) ? m.facts : []), ...(Array.isArray(m.undetermined) ? m.undetermined : [])];
+      const facts = [...listOf(m.facts), ...listOf(m.undetermined)];
       if (!facts.length) continue;
       out.push({ event, facts: facts.map(membersOf).map((f) => ({ fact_id: f.fact_id, payer: f.from, payee: f.to, kind: f.kind, phase: f.phase,
-        ...(f.stage ? { stage: f.stage } : {}), source: f.source, citation: f.citation, grade: f.grade })), ...(m.truncated ? { truncated: /** @type {true} */ (true) } : {}) });
+        ...(f.stage ? { stage: f.stage } : null), source: f.source, citation: f.citation, grade: f.grade })), ...(m.truncated ? { truncated: /** @type {true} */ (true) } : null) });
     }
   }
-  return { ok: true, set: a.set, timeline: t, money: out, ...(wired ? {} : { money_note: word('explore.money_note') }) };
+  return { ok: true, set, timeline: t, money: out, ...(wired ? {} : { money_note: word('explore.money_note') }) };
 }
