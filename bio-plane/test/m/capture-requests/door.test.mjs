@@ -4,8 +4,19 @@ import assert from "node:assert/strict";
 import { world, V, T0 } from "./fixture.mjs";
 import { CAPTURE_REQUEST_TTL_MS, CAPTURE_FIELDS, captureRequestsOps, CAPTURE_REQUEST_CHECKS as CATALOGUE }
   from "../../../src/capture-requests/index.mjs";
+/** @import { Refusal, CaptureRequestAnswer } from "../../../src/capture-requests/index.mjs" */
+/** @import { CaptureRequestCode } from "../../../src/capture-requests/checks.mjs" */
+/** @import { TestStorage, TestSql, StoredRow } from "./fixture.mjs" */
 
-const count = (w) => w.row(`SELECT count(*) AS n FROM capture_requests`).n;
+/** @param {{row: (q: string, ...a: unknown[]) => StoredRow | null}} w the world whose requests are counted */
+const count = (w) => w.row(`SELECT count(*) AS n FROM capture_requests`)?.n;
+/** The door's answer when it accepted the request; a refusal fails the test, as reading its row would.
+ *  @param {Refusal | CaptureRequestAnswer} a @returns {CaptureRequestAnswer} */
+const accepted = (a) => {
+  if (!a.ok) assert.fail(`refused ${a.code}: ${a.detail}`);
+  return a;
+};
+/** @param {Refusal | CaptureRequestAnswer} a @param {CaptureRequestCode} code */
 const refusedWith = (a, code) => {
   assert.equal(a.ok, false);
   assert.equal(a.code, code);
@@ -23,6 +34,7 @@ test("R1 a run absent, unseen or not running is CAPTURE_REQUEST_NO_RUN (C-28.1),
   const hidden = w.ask({ run: "R-HIDDEN" });
   refusedWith(absent, "CAPTURE_REQUEST_NO_RUN");
   refusedWith(hidden, "CAPTURE_REQUEST_NO_RUN");
+  if (absent.ok || hidden.ok) assert.fail("a run absent or unseen was accepted");
   assert.deepEqual({ ...absent, run: null, detail: absent.detail.replace("R-NONE", "X") },
                    { ...hidden, run: null, detail: hidden.detail.replace("R-HIDDEN", "X") });
   refusedWith(w.ask({ run: "" }), "CAPTURE_REQUEST_NO_RUN");
@@ -59,7 +71,7 @@ test("R2 the address must be a public https locator with a readable host (C-28.2
   const a = w.ask({ address: "https://Docs.Example.ORG/Path" });
   assert.equal(a.ok, true);
   assert.equal(a.host, "docs.example.org");
-  assert.equal(w.req(a.request).host, "docs.example.org");
+  assert.equal(w.req(accepted(a).request)?.host, "docs.example.org");
 });
 
 test("R3 the target must be an inquiry the viewer can see (C-28.3), an unseen and an absent one alike; a legacy spelling reads as an inquiry", () => {
@@ -77,6 +89,7 @@ test("R3 the target must be an inquiry the viewer can see (C-28.3), an unseen an
   const hidden = w.ask({ target: "INQ-H" }), absent = w.ask({ target: "INQ-X" });
   refusedWith(hidden, "CAPTURE_REQUEST_NOT_AN_INQUIRY");
   assert.deepEqual(Object.keys(hidden).sort(), Object.keys(absent).sort());
+  if (hidden.ok || absent.ok) assert.fail("an unseen or absent inquiry was accepted");
   assert.equal(hidden.detail.replace("INQ-H", "INQ-X"), absent.detail, "alike but for the id");
   w.run("R-H", { plane: "member:inner/tok3" });
   assert.equal(w.ask({ run: "R-H", target: "INQ-H" }, { viewer: V("inner"), caller: "member:inner/tok3" }).ok, true,
@@ -95,19 +108,21 @@ test("R3 a lead must be another inquiry the viewer can see (C-28.14) and never t
   const a = w.ask({ lead: "INQ-2" });
   assert.equal(a.ok, true);
   assert.equal(a.lead_inquiry, "INQ-2");
-  assert.equal(w.req(a.request).lead_inquiry, "INQ-2");
+  assert.equal(w.req(accepted(a).request)?.lead_inquiry, "INQ-2");
   /* a legacy spelling of a question is a question, as a lead exactly as a target (leadslug's share) */
   w.bundle("FOCUS-L", "focus");
   w.bundle("PROBLEM-L", "problem");
   for (const [lead, address] of [["FOCUS-L", "https://example.org/focus"], ["PROBLEM-L", "https://example.org/problem"]]) {
     const l = w.ask({ lead, address });
-    assert.deepEqual([l.ok, l.lead_inquiry, w.req(l.request).lead_inquiry], [true, lead, lead], lead);
+    assert.deepEqual([l.ok, l.lead_inquiry, w.req(accepted(l).request)?.lead_inquiry], [true, lead, lead], lead);
   }
   /* no lead, or an empty one, is stored and answered as null: never a default */
-  for (const [over, address] of [[{}, "https://example.org/none"], [{ lead: "" }, "https://example.org/empty"],
-                                 [{ lead_inquiry: "   " }, "https://example.org/blank"]]) {
+  /** @type {Array<[{lead?: string, lead_inquiry?: string}, string]>} */
+  const blanks = [[{}, "https://example.org/none"], [{ lead: "" }, "https://example.org/empty"],
+                  [{ lead_inquiry: "   " }, "https://example.org/blank"]];
+  for (const [over, address] of blanks) {
     const n = w.ask({ ...over, address });
-    assert.deepEqual([n.ok, n.lead_inquiry, w.req(n.request).lead_inquiry], [true, null, null], address);
+    assert.deepEqual([n.ok, n.lead_inquiry, w.req(accepted(n).request)?.lead_inquiry], [true, null, null], address);
   }
 });
 
@@ -133,7 +148,7 @@ test("R5 render absent, null or false is the served document, true the rendered 
   const no = w.ask({ address: "https://example.org/f", render: false });
   const yes = w.ask({ address: "https://example.org/r", render: true });
   assert.deepEqual([plain.render, nul.render, no.render, yes.render], [false, false, false, true]);
-  assert.deepEqual([plain, nul, no, yes].map((a) => w.req(a.request).render), [0, 0, 0, 1]);
+  assert.deepEqual([plain, nul, no, yes].map((a) => w.req(accepted(a).request)?.render), [0, 0, 0, 1]);
 });
 
 test("R6 idempotent on (run, address, render): a standing row in requested, draining or captured is answered as it stands and nothing is written", async () => {
@@ -162,20 +177,20 @@ test("R6 idempotent on (run, address, render): a standing row in requested, drai
 test("R6 a new row is written requested, attempts 0, requested_at and updated now, expires now + 24 h, on this instance's clock and never a body's `at`, answered as written", () => {
   const w = world().scene();
   const a = w.ask({ at: "2001-01-01T00:00:00Z", purpose: "  investigate  ", ua_mode: " civicsmith " });
-  const r = w.req(a.request);
+  const r = w.req(accepted(a).request);
   const now = new Date(T0).toISOString().replace(/\.\d+Z$/, "Z");
   const exp = new Date(T0 + CAPTURE_REQUEST_TTL_MS).toISOString().replace(/\.\d+Z$/, "Z");
-  assert.deepEqual([r.state, r.attempts, r.requested_at, r.updated, r.expires], ["requested", 0, now, now, exp]);
-  assert.deepEqual([a.requested_at, a.expires, a.purpose, a.ua_mode, r.ua_mode], [now, exp, "investigate", "civicsmith", "civicsmith"],
+  assert.deepEqual([r?.state, r?.attempts, r?.requested_at, r?.updated, r?.expires], ["requested", 0, now, now, exp]);
+  assert.deepEqual([a.requested_at, a.expires, a.purpose, a.ua_mode, r?.ua_mode], [now, exp, "investigate", "civicsmith", "civicsmith"],
     "the answer is the row as written, not the call as sent");
-  assert.equal(a.target, r.target);
-  assert.equal(a.address, r.address);
+  assert.equal(a.target, r?.target);
+  assert.equal(a.address, r?.address);
 });
 
 test("R7 the id is minted here (CR-<instant>-<random>), never a body's `request`; a held id never makes the door throw", () => {
   const w = world().scene();
   const a = w.ask({ address: "https://example.org/1", request: "CR-MINE" });
-  assert.match(a.request, /^CR-\d{14}-[0-9a-f]{12}$/);
+  assert.match(accepted(a).request, /^CR-\d{14}-[0-9a-f]{12}$/);
   assert.equal(w.req("CR-MINE"), null);
   const b = w.ask({ address: "https://example.org/2", request: a.request });
   assert.equal(b.ok, true);
@@ -191,9 +206,9 @@ test("R8 principal_plane is the caller stamp and principal_claude the run's; nei
   const w = world().scene();
   const a = w.ask({ principal_plane: "member:eve", principal_claude: "eve-pays", caller: "member:eve", purpose: "whatever",
                     ua_mode: "made-up" });
-  const r = w.req(a.request);
-  assert.deepEqual([r.principal_plane, r.principal_claude], ["member:ann/tok1", "instance"]);
-  assert.deepEqual([r.purpose, r.ua_mode], ["whatever", "made-up"], "judged only at the drain (R14)");
+  const r = w.req(accepted(a).request);
+  assert.deepEqual([r?.principal_plane, r?.principal_claude], ["member:ann/tok1", "instance"]);
+  assert.deepEqual([r?.purpose, r?.ua_mode], ["whatever", "made-up"], "judged only at the drain (R14)");
   /* the op handler takes the stamps from the query string only */
   const url = new URL("http://x/capturerequest?viewer=member%3Aann&principal=member%3Aann%2Ftok1");
   w.hold("https://example.org/op"); w.hold("https://example.org/op2");
@@ -201,7 +216,7 @@ test("R8 principal_plane is the caller stamp and principal_claude the run's; nei
                                            purpose: "investigate", viewer: "class:admin", caller: "member:eve" })
     .capturerequest();
   assert.equal(b.ok, true);
-  assert.equal(w.req(b.request).principal_plane, "member:ann/tok1");
+  assert.equal(w.req(accepted(b).request)?.principal_plane, "member:ann/tok1");
   const c = captureRequestsOps(w.cr, new URL("http://x/capturerequest"), { run: "R-1", address: "https://example.org/op2",
     target: "INQ-1", viewer: "class:admin", caller: "member:ann/tok1" }).capturerequest();
   assert.equal(c.code, "CAPTURE_REQUEST_NO_RUN", "a body's viewer is never the viewer");
@@ -209,11 +224,12 @@ test("R8 principal_plane is the caller stamp and principal_claude the run's; nei
 
 test("R9 the door makes no outbound request of any kind and runs no conduct or attribution check", () => {
   const w = world().scene();
+  /** @type {string[]} */
   const touched = [];
   w.capture.acquire = async () => { touched.push("capture"); return {}; };
   const heldBefore = w.governor.isHeld;
   w.governor.isHeld = (...a) => { touched.push("governor"); return heldBefore.apply(w.governor, a); };
-  if (w.creds) w.creds.credentialsForFetch = async () => { touched.push("credentials"); return { credentials: [] }; };
+  if (w.creds) w.creds.credentialsForFetch = async () => { touched.push("credentials"); return { credentials: [], reason: null }; };
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => { touched.push("fetch"); throw new Error("no"); };
   try {
@@ -249,6 +265,7 @@ test("R34 R46 R49 R50 R51 R52 R55 the module's C-28 table is C-28.1–.4, .6–.
     assert.match(r.where, /^src\/capture-requests\/index\.mjs \S+ > is-(capture|records)-[a-z-]+$/, code);
     assert.ok(typeof r.translation === "string" && r.translation.length > 60, code);
   }
+  /** @type {CaptureRequestCode[]} */
   const door = ["CAPTURE_REQUEST_NO_RUN", "CAPTURE_REQUEST_NOT_PUBLIC", "CAPTURE_REQUEST_NOT_AN_INQUIRY",
                 "CAPTURE_REQUEST_CARRIES_A_CAPTURE", "CAPTURE_REQUEST_LEAD_NOT_AN_INQUIRY",
                 "CAPTURE_REQUEST_LEAD_IS_THE_TARGET", "CAPTURE_REQUEST_RENDER_MALFORMED", "CAPTURE_REQUEST_SITE_KIND_UNKNOWN"];
@@ -256,18 +273,20 @@ test("R34 R46 R49 R50 R51 R52 R55 the module's C-28 table is C-28.1–.4, .6–.
   assert.equal("CAPTURE_NOT_DRAINING" in CATALOGUE, false, "C-28.13 is acquisition's (its R1)");
 });
 
+/** @param {{st: TestStorage}} w @returns {TestSql} */
 function st(w) { return w.st.sql; }
 
 test("R6 an in-process caller's stated instant (`at`) sets each request's requested_at and expires, so two requests expire apart; the op never reads `at` from a body", async () => {
   const w = world().scene();
+  /** @param {number} ms */
   const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
   for (const n of [1, 2, 3, 4]) w.hold(`https://example.org/${n}`);
   const a = w.cr.captureRequest({ run: "R-1", address: "https://example.org/1", target: "INQ-1", purpose: "investigate" },
                                 { viewer: V("ann"), caller: "member:ann/tok1", at: T0 - 3_600_000 });
   const b = w.cr.captureRequest({ run: "R-1", address: "https://example.org/2", target: "INQ-1", purpose: "investigate" },
                                 { viewer: V("ann"), caller: "member:ann/tok1", at: iso(T0 + 3_600_000) });
-  assert.deepEqual([w.req(a.request).requested_at, w.req(a.request).expires], [iso(T0 - 3_600_000), iso(T0 - 3_600_000 + CAPTURE_REQUEST_TTL_MS)]);
-  assert.deepEqual([w.req(b.request).requested_at, w.req(b.request).expires], [iso(T0 + 3_600_000), iso(T0 + 3_600_000 + CAPTURE_REQUEST_TTL_MS)]);
+  assert.deepEqual([w.req(accepted(a).request)?.requested_at, w.req(accepted(a).request)?.expires], [iso(T0 - 3_600_000), iso(T0 - 3_600_000 + CAPTURE_REQUEST_TTL_MS)]);
+  assert.deepEqual([w.req(accepted(b).request)?.requested_at, w.req(accepted(b).request)?.expires], [iso(T0 + 3_600_000), iso(T0 + 3_600_000 + CAPTURE_REQUEST_TTL_MS)]);
   /* between the two expiries, one is released and the other drained */
   w.tick(CAPTURE_REQUEST_TTL_MS);
   const d = await w.cr.drain({});
@@ -275,19 +294,20 @@ test("R6 an in-process caller's stated instant (`at`) sets each request's reques
   /* an unreadable `at` is this module's clock */
   const c = w.cr.captureRequest({ run: "R-1", address: "https://example.org/3", target: "INQ-1", purpose: "investigate" },
                                 { viewer: V("ann"), caller: "member:ann/tok1", at: "not a time" });
-  assert.equal(w.req(c.request).requested_at, iso(w.clock.ms));
+  assert.equal(w.req(accepted(c).request)?.requested_at, iso(w.clock.ms));
   /* the op: a body's `at` is not the instant */
   const url = new URL("http://x/capturerequest?viewer=member%3Aann&principal=member%3Aann%2Ftok1");
   const e = captureRequestsOps(w.cr, url, { run: "R-1", address: "https://example.org/4", target: "INQ-1",
                                            purpose: "investigate", at: "2001-01-01T00:00:00Z" }).capturerequest();
-  assert.equal(w.req(e.request).requested_at, iso(w.clock.ms));
+  assert.equal(w.req(accepted(e).request)?.requested_at, iso(w.clock.ms));
 });
 
 test("R44 onRequestFiled: a malformed registration or a second by one module is refused through membership's listenerRefusal; listeners run in the modules' total order, once per written request with {request, run, expires}; an answer already standing notifies nobody; a listener that throws or rejects changes neither row nor answer", async () => {
   const w = world({ order: ["m-first", "m-second", "m-third"] }).scene();
+  /** @type {Array<[string, {request: string, run: string | null, expires: string}]>} */
   const heard = [];
-  assert.deepEqual(w.cr.onRequestFiled("m-second", (n) => { heard.push(["m-second", n]); }), { ok: true, module: "m-second" });
-  assert.equal(w.cr.onRequestFiled("m-first", (n) => { heard.push(["m-first", n]); }).ok, true);
+  assert.deepEqual(w.cr.onRequestFiled("m-second", (/** @type {{request: string, run: string | null, expires: string}} */ n) => { heard.push(["m-second", n]); }), { ok: true, module: "m-second" });
+  assert.equal(w.cr.onRequestFiled("m-first", (/** @type {{request: string, run: string | null, expires: string}} */ n) => { heard.push(["m-first", n]); }).ok, true);
   assert.equal(w.cr.onRequestFiled("m-third", () => { throw new Error("boom"); }).ok, true);
   assert.equal(w.cr.onRequestFiled("m-zz", async () => { throw new Error("late"); }).ok, true);
   for (const [m, fn] of [["", () => {}], [null, () => {}], ["x", null], ["x", "fn"]])
@@ -298,10 +318,12 @@ test("R44 onRequestFiled: a malformed registration or a second by one module is 
   assert.equal(a.ok, true);
   assert.deepEqual(heard, [["m-first", { request: a.request, run: "R-1", expires: a.expires }],
                            ["m-second", { request: a.request, run: "R-1", expires: a.expires }]]);
-  assert.equal(w.req(a.request).state, "requested");
+  assert.equal(w.req(accepted(a).request)?.state, "requested");
   heard.length = 0;
   assert.equal(w.ask().already, true);
   w.ask({ run: "R-NONE" });
   assert.deepEqual(heard, [], "no row written, nobody told");
-  await new Promise((r) => setImmediate(r));
+  /** @type {Promise<void>} */
+  const turn = new Promise((r) => setImmediate(r));
+  await turn;
 });
