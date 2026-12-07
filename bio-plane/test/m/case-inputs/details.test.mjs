@@ -331,7 +331,7 @@ test("R24: a published case with two fields set answers them through public-read
   const P3 = w3.project("Team", "alice");
   const c3 = w3.ratifiedCase(P3, "alice");
   const noGroup = new (/** @type {typeof CaseInputs} */ (w3.ci.constructor))({ storage: w3.st, record: w3.record, membership: w3.membership, host: w3.host,
-    promotion: { fact: () => ({ ok: false }) } });
+    promotion: { fact: () => ({ ok: false, reason: "NO_FACT", code: "NO_FACT", check: "", translation: "", detail: "" }) } });
   assert.equal(noGroup.caseDetailsPublic({ case: c3 }).group, null);
 });
 
