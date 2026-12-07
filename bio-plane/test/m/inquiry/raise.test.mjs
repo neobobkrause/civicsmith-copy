@@ -7,14 +7,35 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Inquiry } from "../../../src/inquiry/index.mjs" */
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+
+/** What `onRaised`'s listener is told. @typedef {{target: string, cause: string, since: string}} RaisedNotice */
+/** reevaluation's answer as the stand-in builds it, its late failures named on it after the commit
+ *  @typedef {{source: string, since: string, raised: {bundle_id: string, ord: number, target?: string}[], listeners_failed?: string[]}} LateAnswer */
+/** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
+const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
+/** What `act` answered, run inside a caller's transaction that itself answers `outcome` (null commits; a refusal rolls
+ *  back). @template T @param {RecordCore} record @param {() => T} act @param {null | {ok: false, reason: string}} [outcome]
+ *  @returns {T} */
+function underTransaction(record, act, outcome = null) {
+  /** @type {T[]} */
+  const got = [];
+  record.transact(() => { got.push(act()); return outcome; });
+  for (const v of got) return v;
+  return assert.fail("the act ran inside the transaction");
+}
 
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b";
 const Q1 = "INQ-2026-0001-q", Q2 = "INQ-2026-0002-r", C1 = "INQ-2026-0003-c", C2 = "INQ-2026-0004-d";
 
 /* reevaluation's shape: the answer handed back at once, its failed listeners named on it only after the commit */
+/** @param {{k: Inquiry, record: RecordCore}} w @param {string[]} [failing] */
 function lateFailures(w, failing = ["intent"]) {
+  /** @type {LateAnswer[]} */
   const answers = [];
-  w.k.onRaised("reevaluation", ({ target, cause, since }) => {
+  w.k.onRaised("reevaluation", (/** @type {RaisedNotice} */ { target, cause, since }) => {
+    /** @type {LateAnswer} */
     const out = { source: cause, since, raised: [{ bundle_id: "DEP", ord: 0, target }] };
     answers.push(out);
     w.record.afterCommit(() => { out.listeners_failed = [...failing]; });
@@ -27,11 +48,11 @@ test("R42 R21 N422 dispose under a caller's transaction: listeners_failed writte
   const w = world(); w.inquiry(Q1); w.inquiry(Q2);
   const answers = lateFailures(w);
   w.select("h", [Q1, Q2]);
-  let r, during;
-  w.record.transact(() => {
-    r = w.k.dispose({ handle: "h", to: "deferred", reason: "later", viewer: "admin", owner: "o", author: V("alice") });
+  let during;
+  const r = underTransaction(w.record, () => {
+    const r = w.k.dispose({ handle: "h", to: "deferred", reason: "later", viewer: "admin", owner: "o", author: V("alice") });
     during = { has: "listeners_failed" in r.reevaluation, keys: Object.keys(r.reevaluation) };
-    return null;
+    return r;
   });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   assert.equal(answers.length, 2);
@@ -49,17 +70,15 @@ test("R42 R25 N422 divide under a caller's transaction carries the late failures
     w.inquiry(Q1, { legs: [{ target: A }, { target: B }] });
     return w;
   };
-  const div = (w) => w.k.divide({ target: Q1, reason: "two questions", viewer: "admin", author: V("alice"),
+  const div = (/** @type {{k: Inquiry}} */ w) => w.k.divide({ target: Q1, reason: "two questions", viewer: "admin", author: V("alice"),
     children: [{ id: C1, question: "First?", legs: [0] }, { id: C2, question: "Second?", legs: [1] }] });
   const w = setup(); lateFailures(w, ["intent", "queue"]);
-  let r;
-  w.record.transact(() => { r = div(w); return null; });
+  const r = underTransaction(w.record, () => div(w));
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   assert.deepEqual(r.reevaluation.listeners_failed, ["intent", "queue"]);
   /* rolled back: the held call is dropped (record-core R66), so the reply names no failure */
   const w2 = setup(); lateFailures(w2);
-  let t;
-  w2.record.transact(() => { t = div(w2); return { ok: false, reason: "CALLER_ROLLED_BACK" }; });
+  const t = underTransaction(w2.record, () => div(w2), { ok: false, reason: "CALLER_ROLLED_BACK" });
   assert.equal(t.ok, true);
   assert.equal(t.reevaluation.listeners_failed, undefined);
   assert.equal("listeners_failed" in t.reevaluation, false);
@@ -68,15 +87,15 @@ test("R42 R25 N422 divide under a caller's transaction carries the late failures
 test("R41 R42 N422 a re-read inside content's transaction carries failures written after it commits, beside a listener that threw", () => {
   const w = world(); const [cap] = w.doc(A);
   w.inquiry(Q1, { legs: [{ target: A }] }); w.inquiry(Q2, { legs: [{ target: A }] });
-  const cid = w.row(`SELECT content_id FROM inquiry_basis WHERE bundle_id=?`, Q1).content_id;
-  w.k.onRaised("reevaluation", ({ target, cause, since }) => {
+  const cid = present(w.row(`SELECT content_id FROM inquiry_basis WHERE bundle_id=?`, Q1)).content_id;
+  w.k.onRaised("reevaluation", (/** @type {RaisedNotice} */ { target, cause, since }) => {
     if (target === Q2) throw new Error("boom");
+    /** @type {LateAnswer} */
     const out = { source: cause, since, raised: [{ bundle_id: "DEP", ord: 0 }] };
     w.record.afterCommit(() => { out.listeners_failed = ["intent"]; });
     return out;
   });
-  let r;
-  w.record.transact(() => { r = w.k.staled({ capture_sha: cap, rows: [{ content_id: cid }] }); return null; });
+  const r = underTransaction(w.record, () => w.k.staled({ capture_sha: cap, rows: [{ content_id: cid }] }));
   assert.deepEqual(r.reevaluation.listeners_failed, ["intent", "reevaluation"],
     "in the order the inquiries were told: the late failure read now, the throw named at once");
   /* outside any transaction the late write happens at once, and the reply reads the same */
