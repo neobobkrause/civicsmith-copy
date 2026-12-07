@@ -23,10 +23,18 @@ function prepared() {
 
 test("R2 caseDocumentFacts' signers are credentials' attesting keys (its R11), the one predicate: an active member's active key attests, a revoked key or a revoked member's does not", () => {
   const { w } = prepared();
-  assert.deepEqual(w.p.caseDocumentFacts("CASE-2026-0001", 1, V("olive")).signers, [], "no key registered: none attests");
-  for (const [key, member] of [[KEY_A, "olive"], [KEY_B, "bo"]])
+  const facts = w.p.caseDocumentFacts("CASE-2026-0001", 1, V("olive"));
+  assert.ok("signers" in facts, "no key registered: none attests");
+  assert.deepEqual(facts.signers, [], "no key registered: none attests");
+  /** @type {Array<[string, string]>} */
+  const keys = [[KEY_A, "olive"], [KEY_B, "bo"]];
+  for (const [key, member] of keys)
     assert.equal(w.credentials.signerAdd({ keyB64: key, memberId: member, comment: "k", by: "adm" }).ok, true);
-  const signers = () => w.p.caseDocumentFacts("CASE-2026-0001", 1, V("olive")).signers;
+  const signers = () => {
+    const held = w.p.caseDocumentFacts("CASE-2026-0001", 1, V("olive"));
+    assert.ok("signers" in held);
+    return held.signers;
+  };
   assert.deepEqual(signers(), w.credentials.attestingKeys());
   assert.deepEqual(signers().map((k) => k.member_id).sort(), ["bo", "olive"]);
   assert.equal(w.credentials.signerSet({ keyB64: KEY_B, status: "revoked", by: "adm" }).ok, true);
@@ -41,15 +49,20 @@ test("R7 the published registry is record-core's audit context (its R69): each a
   w.signCase("CASE-2026-0001", 1, { project: proj, roster: [{ bundle_id: F, version_sha: pin, role: "load_bearing" }] });
   assert.equal(w.signFinding(DOC).ok, true);
   assert.equal(w.signFinding(F).ok, true);
+  /** @type {Map<unknown, unknown>} */
   const seen = new Map();
   assert.equal(w.record.registerAuditCheck("test-observer", (img, ctx) => { seen.set(img.bundleId, ctx.publishedRegistry); return []; }).ok, true);
   const r = await w.record.auditPass({ after: "", limit: 50, visible: () => true });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   assert.deepEqual(seen.get(F), w.p.publishedRegistryFor(F, [DOC]), "the bundle and the target its leg names");
-  assert.deepEqual(Object.keys(seen.get(F)).sort(), [DOC, F].sort());
+  const registry = seen.get(F);
+  assert.ok(typeof registry === "object" && registry !== null);
+  assert.deepEqual(Object.keys(registry).sort(), [DOC, F].sort());
   assert.deepEqual(seen.get(DOC), w.p.publishedRegistryFor(DOC, []));
   assert.deepEqual(seen.get(proj), {}, "an unpublished bundle with no basis: an empty registry, never a failure");
-  assert.equal(w.record.registerAuditContext("publication", () => ({})).reason, "AUDIT_CHECK_DECLARED", "registered once, by this module");
+  const declared = w.record.registerAuditContext("publication", () => ({}));
+  assert.ok("reason" in declared, "registered once, by this module");
+  assert.equal(declared.reason, "AUDIT_CHECK_DECLARED", "registered once, by this module");
 });
 
 test("R40 this module's opaque case ids are mint-ledger seeds (record-core R70): published_cases and published_case_members, so no case id held there is drawn again", () => {
@@ -61,11 +74,12 @@ test("R40 this module's opaque case ids are mint-ledger seeds (record-core R70):
   w.record.seedMintLedger([]);
   assert.deepEqual(held(), ["CASE-2026-4711", "CASE-2026-4712"], "seeded from this module's registration, the caller naming none");
   const again = w.record.registerMintSeed("publication", [["CASE", "published_cases", "case_id"]]);
+  assert.ok("reason" in again, "registered once, at creation");
   assert.equal(again.reason, "MINT_SEED_DECLARED", "registered once, at creation");
 });
 
 test("K706 the evidence-package block is offered only by public-read (its R8): this module's named copy is gone", () => {
   const w = world();
-  assert.equal(w.p.registerEvidenceBlock, undefined);
+  assert.equal("registerEvidenceBlock" in w.p ? w.p.registerEvidenceBlock : undefined, undefined);
   assert.equal("registerEvidenceBlock" in w.p, false);
 });

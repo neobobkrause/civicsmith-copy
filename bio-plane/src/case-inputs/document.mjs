@@ -7,8 +7,40 @@ import { createSha256 } from "../record-grammar/index.mjs";
 import { fmSafe } from "../case-grammar/index.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
+/**
+ * R2: one acknowledgement as the list names it: a joined participant (`by` the member) or a review copy's recipient (`by`
+ * the grant, `recipient` its addressee label); `draft` the draft a no-identity reading was given on, where the list
+ * joins it through the publisher's link (REC-217).
+ * @typedef {Object} AckRow
+ * @property {string} kind "participant" or "recipient"
+ * @property {string} by
+ * @property {string | null} recipient
+ * @property {string} at
+ * @property {string | null} [draft]
+ */
+/**
+ * REC-217: the draft a publisher named as this case edition's draft, by whom and when.
+ * @typedef {Object} AckLink
+ * @property {string} draft
+ * @property {string | null} by
+ * @property {string | null} at
+ */
+/**
+ * R2: the acknowledgement list as the two renderings read it (`statementAcknowledgements` answers one; a document with
+ * no list read yet is `{statementSha: null, truncated: false, rows: []}`).
+ * @typedef {Object} AckList
+ * @property {string | null} statementSha
+ * @property {boolean} truncated
+ * @property {readonly AckRow[]} rows
+ * @property {number} [unbound] absent is none
+ * @property {number} [unboundWriterUndetermined] absent is none
+ * @property {AckLink | null} [link] absent is none
+ */
+
 /** R2: the key an acknowledgement is recorded and matched by: the SHA-256 of the statement exactly as the case
- *  document prints it (`fmSafe`, so a draft's text, an unsigned document's and the act's hash alike). */
+ *  document prints it (`fmSafe`, so a draft's text, an unsigned document's and the act's hash alike).
+ *  @param {unknown} s the statement
+ *  @returns {string} */
 export function statementSha(s) {
   return createSha256().update(new TextEncoder().encode(fmSafe(s))).hex();
 }
@@ -21,6 +53,7 @@ export function statementSha(s) {
  * the blank line that precedes `## What Was Searched`.
  * =========================================================================== */
 
+/** R2: the list's front-matter run. @param {AckList} acks @returns {string[]} */
 export function ackFrontmatterLines(acks) {
   return [
     `  statement_sha: ${acks.statementSha ?? "null"}`,
@@ -41,6 +74,7 @@ export const ACK_PROSE_HEAD = word("case-inputs.ack_prose_head");
 /* REC-194 / §3 rule 13 — THE UNBINDABLE READINGS TRAVEL WITH THE LIST, WHATEVER THE LIST SAYS: counted, never named,
    because naming them is the claim that cannot be made. D-540: a draft-given participant reading while the WRITER is
    undetermined is two unknowns at once, counted in its own sentence and never folded into the first. */
+/** @param {AckList} acks @param {string} project @returns {string[]} */
 function ackUnboundLines(acks, project) {
   const u = acks.unboundWriterUndetermined || 0;
   if (!acks.unbound && !u) return [];
@@ -52,6 +86,7 @@ function ackUnboundLines(acks, project) {
 
 /* REC-217 / §3 rule 13 (BOB #33): THE LINK, IN WORDS, whenever the publisher named a draft, whether or not any reading
    was given on it: the act happened either way and the owner who signs is signing it. */
+/** @param {AckList} acks @returns {string[]} */
 function ackLinkLines(acks) {
   if (!acks.link) return [];
   return ["",
@@ -60,6 +95,7 @@ function ackLinkLines(acks) {
 
 /* NOBODY AND UNDETERMINED ARE DIFFERENT FACTS (REC-194): `acknowledged: 0` is true of this case and is not the whole
    truth when the record holds readings of this exact sentence it cannot bind to this case. */
+/** @param {AckList} acks @param {string} project @returns {string[]} */
 function ackBodyHeadLines(acks, project) {
   return acks.rows.length
     ? [word("case-inputs.document.acknowledged_second_reader", { ack_prose_head: String(ACK_PROSE_HEAD) }), "",
@@ -73,13 +109,17 @@ function ackBodyHeadLines(acks, project) {
       : [localize("case-inputs.document.ack_prose_head_nobody_but", "{ACK_PROSE_HEAD} Nobody but its author acknowledged it. An acknowledgement is never required to publish — a team may be one person — and its absence is stated rather than left for a reader to infer.", { ACK_PROSE_HEAD: String(ACK_PROSE_HEAD) })];
 }
 
+/** R2: the list's prose run. @param {AckList} acks @param {string} project @returns {string[]} */
 export function ackBodyLines(acks, project) {
   return [...ackBodyHeadLines(acks, project), ...ackLinkLines(acks), ...ackUnboundLines(acks, project)];
 }
 
 /** R2 (REC-213): what the review copy's list left out, in one sentence a reader reads. The case document's spelling of
  *  the same obligation is `ackBodyLines`; the two must never disagree about the FACT. Four states, none a fallback. A
- *  recipient's row is never withheld (a grant's holder is never the writer), so this speaks only of participants. */
+ *  recipient's row is never withheld (a grant's holder is never the writer), so this speaks only of participants.
+ *  @param {unknown} withheld how many rows were withheld; anything but a number is none
+ *  @param {unknown} writerBy the writer withheld by, or none (null) when the writer is undetermined
+ *  @returns {string} */
 export function withheldWriterStated(withheld, writerBy) {
   const n = Number(withheld) || 0;
   const rows = `${n} acknowledgement${n === 1 ? "" : "s"}`;

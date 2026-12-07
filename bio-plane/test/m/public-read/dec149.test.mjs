@@ -11,15 +11,33 @@ import assert from "node:assert/strict";
 import { world, stubOf, bucket } from "./fixture.mjs";
 import { rowOf } from "../../../src/public-read/checks.mjs";
 import { bindPublishedPlane, publishedRoutes, publishedObjectMissing } from "../../../src/publication/worker.mjs";
+/** @import { DoorAnswer } from "../../../src/public-read/door.mjs" */
+/** @import { Bucket, Query } from "./fixture.mjs" */
+/** A test world. @typedef {ReturnType<typeof world>} World */
+/** A refusal the Worker answers, as these tests read it. @typedef {{reason?: unknown, translation?: unknown, detail?: unknown}} Refusal */
+/** A finding's body as `op=publishedcase` renders it, as these tests read it.
+ *  @typedef {{state?: unknown, detail: string, translation?: unknown}} RenderedBody */
+/** The Worker's published case, as these tests read it.
+ *  @typedef {{verification: {detail: string}, findings: {body: RenderedBody}[]}} RenderedCase */
 
+/** @param {object} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 bindPublishedPlane({
   json, STORE_SILENT_REASON: "STORE_DID_NOT_ANSWER", STORE_SILENT_DETAIL: "silent", PUBLISHED_STORE: "bio",
-  doAnswer: async (res) => { let out = null; try { out = await (await res).json(); } catch { out = null; }
-                             return out && out.ok === true ? { answered: true, result: out.result } : { answered: false }; },
+  /** @param {Promise<Response>} res @returns {Promise<DoorAnswer>} */
+  doAnswer: async (res) => {
+    /** @type {unknown} */
+    let out = null;
+    try { out = await (await res).json(); } catch { out = null; }
+    return out && typeof out === "object" && "ok" in out && out.ok === true
+      ? { answered: true, result: "result" in out ? out.result : undefined } : { answered: false };
+  },
+  /** @param {string} op */
   storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502),
+  /** @param {string} op @param {string} argument @param {string} shape @param {string} [error] */
   requiredArgument: (op, argument, shape, error) => ({ ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error }),
 });
+/** @param {World} w @param {{PUBLISHED?: Bucket}} env @param {string} op @param {Query} q */
 const call = async (w, env, op, q) => {
   const url = new URL(`https://plane/?op=${op}`);
   for (const [k, v] of Object.entries(q)) url.searchParams.set(k, String(v));
@@ -73,18 +91,19 @@ test("R17 R3 R5 R18 (T34-87, DEC-149) every refusal carrying a re-worded row ans
   assert.deepEqual([nr.reason, nr.translation], ["PUBLIC_READ_NOT_REGISTERED", ROWS.PUBLIC_READ_NOT_REGISTERED]);
   /* the unregistered read's own detail */
   assert.equal(nr.detail, localize("public-read.index.no_public_read_named_stringify", "no public read named {stringify} is registered on this team's Civicsmith, so there is nothing to serve under that name", { stringify: String(JSON.stringify("nosuchread")) }));
-  const never = await (await call(w, env, "publishedbytes", { sha256: "e".repeat(64) })).json();
+  /* R2: this module's own replies (`publishedRoutes`), decoded */
+  const never = /** @type {Refusal} */ (await (await call(w, env, "publishedbytes", { sha256: "e".repeat(64) })).json());
   assert.deepEqual([never.reason, never.translation], ["NO_PUBLISHED_PART", ROWS.NO_PUBLISHED_PART]);
   /* publishedbytes with no published store bound */
   const noStore = await call(w, {}, "publishedbytes", { sha256: pin });
   assert.equal(noStore.status, 503);
-  const ns = await noStore.json();
+  const ns = /** @type {Refusal} */ (await noStore.json());
   assert.deepEqual([ns.reason, ns.translation], ["NO_PUBLISHED_STORE", ROWS.NO_PUBLISHED_STORE]);
   assert.equal(ns.detail, localize("public-read.worker.this_teams_civicsmith_has_no", "this team's Civicsmith has no published object store configured, so its published bytes are not servable. The hash is genuine and this team's Civicsmith cannot hand over the bytes."));
   /* a store bound and no object at the hash */
   assert.equal(publishedObjectMissing().detail, localize("public-read.worker.that_hash_is_published_and", "that hash is published, and this team's Civicsmith holds no bytes for it in its published store, so they cannot be handed over. The hash is genuine."));
   env.PUBLISHED.m.delete(`bio/published/${pin}`);
-  const om = await (await call(w, env, "publishedbytes", { sha256: pin })).json();
+  const om = /** @type {Refusal} */ (await (await call(w, env, "publishedbytes", { sha256: pin })).json());
   assert.deepEqual([om.reason, om.translation, om.detail],
                    ["OBJECT_MISSING", ROWS.OBJECT_MISSING, publishedObjectMissing().detail]);
   for (const r of [np, nr, never, ns, om]) assert.doesNotMatch(JSON.stringify(r), OLD_VOICE);
@@ -99,11 +118,14 @@ test("R3 R4 R5 (T34-87, DEC-149) publishedManifest's detail, publishedCase's cas
   assert.equal(c.ok, true);
   assert.equal(c.case_detail, localize("public-read.index.a_published_case_is_a", "a published case is a CONTAINER over one or more FINDINGS (DEC-44). Each finding carries its OWN conclusion, falsifier, basis and its own frozen PAIR of strengths; the case carries the scope that brought them together, the completeness assertion, and the team's acknowledgement of the bias the case was produced under — the last of these is a DISCLOSURE the reader weighs, never a verdict this team's Civicsmith reached (DEC-20, DEC-46). There is deliberately no case-level strength: composing two findings' strengths into one letter is the substitution R2 forbids."));
   /* the Worker's verification sentence */
-  const served = await (await call(w, env, "publishedcase", { id: CASE })).json();
+  /* R2: this module's own reply (`publishedRoutes`), decoded */
+  const served = /** @type {RenderedCase} */ (await (await call(w, env, "publishedcase", { id: CASE })).json());
   assert.equal(served.verification.detail, localize("public-read.worker.tamper_evident_not_tamper_proof", "tamper-EVIDENT, not tamper-proof: every part is named by sha256 in the manifest, the manifest answers by its own sha256, and EACH FINDING's signature covers that finding's own record sha. Nothing here prevents a modified copy; everything here makes one detectable by anyone holding it, without the cooperation of this team's Civicsmith."));
   /* a finding's body stated unavailable */
   env.PUBLISHED.m.delete(`bio/published/${pin}`);
-  const body = (await (await call(w, env, "publishedcase", { id: CASE })).json()).findings[0].body;
+  const first = /** @type {RenderedCase} */ (await (await call(w, env, "publishedcase", { id: CASE })).json()).findings[0];
+  if (!first) throw new TypeError("Cannot read properties of undefined (reading 'body')");
+  const body = first.body;
   assert.equal(body.state, "unavailable");
   assert.equal(body.detail, localize("public-read.worker.this_teams_civicsmith_cannot_hand", "this team's Civicsmith cannot hand over the bytes of that edition, so its conclusion is not rendered here. It is NOT read from the working record instead: the frozen strength and the rendered body must come from the same bytes."));
   assert.equal(body.translation, ROWS.OBJECT_MISSING);
@@ -131,9 +153,17 @@ test("R17 R3 R4 R5 R6 R7 R18 R21 R30 (T47-29, DEC-149) every member-facing sente
   assert.equal(planted.some(([, s]) => OLD_VOICE.test(s)), true);
   bindPublishedPlane({
     json, STORE_SILENT_REASON: "STORE_DID_NOT_ANSWER", STORE_SILENT_DETAIL: "silent", PUBLISHED_STORE: "bio",
-    doAnswer: async (res) => { let out = null; try { out = await (await res).json(); } catch { out = null; }
-                               return out && out.ok === true ? { answered: true, result: out.result } : { answered: false }; },
+    /** @param {Promise<Response>} res @returns {Promise<DoorAnswer>} */
+    doAnswer: async (res) => {
+      /** @type {unknown} */
+      let out = null;
+      try { out = await (await res).json(); } catch { out = null; }
+      return out && typeof out === "object" && "ok" in out && out.ok === true
+        ? { answered: true, result: "result" in out ? out.result : undefined } : { answered: false };
+    },
+    /** @param {string} op */
     storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502),
+    /** @param {string} op @param {string} argument @param {string} shape @param {string} [error] */
     requiredArgument: (op, argument, shape, error) => ({ ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error }),
   });
 });

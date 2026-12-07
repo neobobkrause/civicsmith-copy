@@ -10,16 +10,23 @@ import { world, stubOf, publishedSix } from "./fixture.mjs";
 import { creditPage, CIVICSMITH_DESCRIPTION, CIVICSMITH_WHO } from "../../../src/public-read/credit.mjs";
 import { publicReadDoorOp, PUBLIC_READ_DOOR_OPS } from "../../../src/public-read/door.mjs";
 import { PUBLIC_READ_OWN_OPS } from "../../../src/public-read/reads.mjs";
+/** @import { DoorHelpers } from "../../../src/public-read/door.mjs" */
+/** @import { Stub } from "./fixture.mjs" */
+/** A store that refuses to be asked, counting each time it was. @typedef {{asked: number, fetch: () => Promise<never>}} Untouchable */
 
 const DESCRIPTION = word("public-read.free_software_groups");
 const WHO = word("public-read.neighborhood_issue_groups");
 const EXPECTED = { ok: true, name: "Civicsmith", description: DESCRIPTION, who: WHO };
 
+/** @param {unknown} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 const fail = () => { throw new Error("the credit page asked the store"); };
+/** @type {DoorHelpers} */
 const HELPERS = { json, requiredArgument: fail, storeSilent: fail, storeRefusal: fail, doAnswer: fail };
 /* A store that refuses to be asked: any fetch of it fails the test. */
-const untouchable = () => { const s = { asked: 0, async fetch() { s.asked++; throw new Error("the store was asked"); } }; return s; };
+/** @returns {Untouchable} */
+const untouchable = () => { /** @type {Untouchable} */ const s = { asked: 0, async fetch() { s.asked++; throw new Error("the store was asked"); } }; return s; };
+/** @param {{[name: string]: unknown}} q @param {object} env @param {Stub | Untouchable} stub @param {DoorHelpers} [helpers] */
 const door = (q, env, stub, helpers = HELPERS) => {
   const url = new URL("https://plane/?op=credit");
   for (const [k, v] of Object.entries(q)) url.searchParams.set(k, String(v));
@@ -45,18 +52,25 @@ test("R30 R10 op=credit is served by the door at 200 with no credential, asking 
   const groups = [world(), world()];
   groups[0].member("olive");
   groups[0].project("Parks", "olive");
+  /** @type {string[]} */
   const bodies = [];
-  for (const [env, stub] of [[{}, untouchable()], [{ PUBLISHED: null }, untouchable()],
-                             [{ GROUP: "another" }, stubOf(groups[0])], [{}, stubOf(groups[1])]]) {
-    for (const q of [{}, { token: "secret-token" }, { store: "scratch" }, { case: "CASE-2026-0001", name: "x" }]) {
+  /** @type {[object, Stub | Untouchable][]} */
+  const callers = [[{}, untouchable()], [{ PUBLISHED: null }, untouchable()],
+                   [{ GROUP: "another" }, stubOf(groups[0])], [{}, stubOf(groups[1])]];
+  for (const [env, stub] of callers) {
+    /** @type {{[name: string]: string}[]} */
+    const queries = [{}, { token: "secret-token" }, { store: "scratch" }, { case: "CASE-2026-0001", name: "x" }];
+    for (const q of queries) {
       const r = await door(q, env, stub);
+      /* as reading a member of nothing, a TypeError where the door answered null */
+      if (!r) throw new TypeError("the door answered null for op=credit");
       assert.equal(r.status, 200);
-      assert.match(r.headers.get("content-type"), /^application\/json/);
+      assert.match(String(r.headers.get("content-type")), /^application\/json/);
       const text = await r.text();
       assert.deepEqual(JSON.parse(text), EXPECTED);
       bodies.push(text);
     }
-    if (typeof stub.asked === "number") assert.equal(stub.asked, 0, "no store was asked");
+    if ("asked" in stub && typeof stub.asked === "number") assert.equal(stub.asked, 0, "no store was asked");
   }
   assert.equal(new Set(bodies).size, 1, "one answer, byte for byte, for every group and every caller");
   /* negative control: the door answers no other op this way, and an op not its own is null */

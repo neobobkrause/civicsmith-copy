@@ -4,19 +4,35 @@
    `fixtures.test.mjs`, which checks the real answer. */
 import { world, V, ADMIN, sha } from "./fixture.mjs";
 
+/** @import { CaseDisclosures, Prepared, MemberRole } from "../../../src/case-disclosures/index.mjs" */
+/** @import { PairsAnswer, Contradiction } from "../../../src/contradiction/index.mjs" */
+/** @import { MarksStandIn, LegSpec, DocOptions } from "./fixture.mjs" */
+
+/** What `judged` reads of a world: its module and the two lists case-authoring would hand it.
+ *  @typedef {{cd: CaseDisclosures, prepared(ids: readonly string[]): Prepared[], roles(ids: readonly string[], supporting?: readonly string[]): MemberRole[]}} JudgedWorld */
+/** What the gates build and read of a test world (`world`), beside what `judged` reads.
+ *  @typedef {JudgedWorld & {member(id: string): void, doc(id: string, extra?: object, options?: DocOptions): string,
+ *    finding(id: string, legs: readonly LegSpec[]): unknown, content(id: string, capture: string, bundle: string): void,
+ *    project(title: string, owner: string, cites?: readonly string[]): string, marks: MarksStandIn,
+ *    runs: Map<string, {status: string, principal: string}>, contradiction: Contradiction}} GateWorld */
+
 const DOC = "INFO-2026-0001-a", DOC2 = "INFO-2026-0002-b";
 const Q = "INQ-2026-0001-q", F = "INQ-2026-0001-f";
 const RUN = "RUN-2026-0001";
 const CA = sha("passage a"), CB = sha("passage b");
 
+/** @returns {GateWorld} */
 function members() { const w = world(); for (const m of ["alice", "bo"]) w.member(m); return w; }
+/** @param {JudgedWorld} w @param {readonly string[]} ids */
 const judged = (w, ids) => w.cd.materialsJudged(w.prepared(ids), w.roles(ids, []), V("alice"));
 
-/** The refusal of `refusals` with `code`, or an error: a fixture that does not raise its refusal has no answer to give. */
+/** The refusal of `refusals` with `code`, or an error: a fixture that does not raise its refusal has no answer to give.
+ *  @template {{reason: string}} R @template {string} C @param {readonly R[]} refusals @param {C} code
+ *  @returns {R & {reason: C}} */
 function first(refusals, code) {
   const r = refusals.find((x) => x && x.reason === code);
   if (!r) throw new Error(`gateRefusal: the world did not raise ${code}: ${JSON.stringify(refusals).slice(0, 300)}`);
-  return r;
+  return /** @type {R & {reason: C}} found by its code */ (r);
 }
 
 /** R2 (C-120.4): a load-bearing Grade B capture neither timestamped nor co-archived, not listed by the owner. */
@@ -27,7 +43,8 @@ function coAttestationUnacknowledged() {
   const resting = w.cd.restingCaptures(w.prepared([Q]));
   const facts = new Map([...new Set(resting.map((r) => r.capture))].map((s) => [s, w.cd.captureFacts(s)]));
   const j = w.cd.selfAttestedJudged(resting, facts, w.roles([Q], []), null);
-  return { capture: b, refusal: first(j.refusals, "CO_ATTESTATION_UNACKNOWLEDGED") };
+  /* the refusals as one list, whichever of the judgment's answers holds them */
+  return { capture: b, refusal: first([...j.refusals], "CO_ATTESTATION_UNACKNOWLEDGED") };
 }
 
 /** R6 (C-120.21): a member document whose copy is still being made, relied on by a load-bearing member. */
@@ -55,13 +72,14 @@ function tensionNotDisclosed() {
   w.finding(F, [{ target: DOC, content_id: CA }, { target: DOC2, role: "cuts_against", content_id: CB }]);
   w.project("Team", "alice", [F]);
   w.runs.set(RUN, { status: "running", principal: "member:alice" });
-  const pair = w.contradiction.pairs({ key: "K1", viewer: ADMIN }).pairs.find((p) => p.inquiry === F);
+  const pair = (/** @type {PairsAnswer} the world's pairs read is answered, not refused */ (w.contradiction.pairs({ key: "K1", viewer: ADMIN }))).pairs.find((p) => p.inquiry === F);
   if (!pair) throw new Error("gateRefusal: no K1 pair formed");
   const proposed = w.contradiction.propose({ run: RUN, proposedBy: "class:ai/t", viewer: ADMIN, caller: "member:alice",
     proposals: [{ key: "K1", a: pair.a, b: pair.b, label: "record", reason: "the machine's reason" }] });
   if (!proposed.ok) throw new Error(`gateRefusal: propose refused: ${JSON.stringify(proposed).slice(0, 300)}`);
   const j = w.cd.tensionsJudged(w.prepared([F]), V("alice"), null);
-  return { candidate: proposed.candidates[0].candidate, refusal: first(j.refusals, "TENSION_NOT_DISCLOSED") };
+  return { candidate: (/** @type {{candidate: string}} the one proposal made a candidate */ (proposed.candidates[0])).candidate,
+           refusal: first([...j.refusals], "TENSION_NOT_DISCLOSED") };
 }
 
 /** R1, R2, R6: the four refusals of the publish pre-flight's gates, each from a world that raises it:

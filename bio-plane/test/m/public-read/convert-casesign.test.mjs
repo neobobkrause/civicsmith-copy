@@ -17,18 +17,48 @@ import { world, stubOf, bucket, V, NOW, sha, legacyCaseCommit } from "./fixture.
 import { bindPublishedPlane, publishedRoutes, assembleCaseContainer } from "../../../src/publication/worker.mjs";
 import { caseRatifyStatement, ratifyStatement, NS_RATIFY } from "../../../src/sshsig.mjs";
 import { readContainer, readPart } from "../../../src/ooxml.mjs";
+/** @import { DoorAnswer } from "../../../src/public-read/door.mjs" */
+/** @import { Bucket, Query } from "./fixture.mjs" */
+/** A test world. @typedef {ReturnType<typeof world>} World */
+/** A signature as the container carries it, as these tests read it. @typedef {{namespace?: unknown, statement?: unknown, armored: string}} SignatureRead */
+/** The container's manifest, decoded, as these tests read it.
+ *  @typedef {{format?: unknown, case?: unknown, edition?: unknown,
+ *    case_document: {doc_sha: string, text: string, signature: SignatureRead, attestor: {key_b64: string}},
+ *    findings: {bundle_id?: unknown, bundle_sha?: unknown, version_sha?: unknown, signature: SignatureRead,
+ *      attestor: {key_b64: string}}[]}} ManifestRead */
+/** The Worker's public case, decoded, as these tests read it.
+ *  @typedef {{findings: {bundle_sha?: unknown, bytes?: unknown, body: {state?: unknown, from_sha?: unknown, question: string}}[]}} RenderedCase */
 
 const HAVE_SSH_KEYGEN = !spawnSync("ssh-keygen", ["-Q"]).error;
 
-class StoreSilent extends Error { constructor(op) { super(op); this.op = op; } }
+class StoreSilent extends Error {
+  /** @param {string} op */
+  constructor(op) {
+    super(op);
+    /** @type {string} */
+    this.op = op;
+  }
+}
+/** @param {object} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
-bindPublishedPlane({
+/* the plane's helpers as the control plane hands them, its `StoreSilent` beside them */
+const PLANE = {
   json, StoreSilent, STORE_SILENT_REASON: "STORE_DID_NOT_ANSWER", STORE_SILENT_DETAIL: "silent", PUBLISHED_STORE: "bio",
-  doAnswer: async (res) => { let out = null; try { out = await (await res).json(); } catch { out = null; }
-                             return out && out.ok === true ? { answered: true, result: out.result } : { answered: false }; },
+  /** @param {Promise<Response>} res @returns {Promise<DoorAnswer>} */
+  doAnswer: async (res) => {
+    /** @type {unknown} */
+    let out = null;
+    try { out = await (await res).json(); } catch { out = null; }
+    return out && typeof out === "object" && "ok" in out && out.ok === true
+      ? { answered: true, result: "result" in out ? out.result : undefined } : { answered: false };
+  },
+  /** @param {string} op */
   storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502),
+  /** @param {string} op @param {string} argument @param {string} shape @param {string} [error] */
   requiredArgument: (op, argument, shape, error) => ({ ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error }),
-});
+};
+bindPublishedPlane(PLANE);
+/** @param {World} w @param {{PUBLISHED?: Bucket}} env @param {string} op @param {Query} q */
 const route = async (w, env, op, q) => {
   const url = new URL(`https://plane/?op=${op}`);
   for (const [k, v] of Object.entries(q)) url.searchParams.set(k, String(v));
@@ -39,10 +69,12 @@ const CASE = "CASE-2026-0001", F = "INQ-2026-0001";
 const QUESTION_1 = "Was the transfer authorised?";
 
 /* A signer with a real ed25519 key: `sign(bytes)` is `ssh-keygen -Y sign -n bio-ratify` over exactly those bytes. */
+/** @param {string} dir @param {string} who */
 function signer(dir, who) {
   execFileSync("ssh-keygen", ["-t", "ed25519", "-N", "", "-C", who, "-f", join(dir, who), "-q"]);
   const keyB64 = readFileSync(join(dir, `${who}.pub`), "utf8").trim().split(/\s+/)[1];
   let n = 0;
+  /** @param {Uint8Array} bytes the statement */
   const sign = (bytes) => {
     const f = join(dir, `${who}-stmt-${++n}`);
     writeFileSync(f, bytes);
@@ -52,6 +84,7 @@ function signer(dir, who) {
   return { keyB64, sign };
 }
 /* The stranger's check: an external binary, the key the artifact names, the statement rebuilt from the artifact. */
+/** @param {string} dir @param {string} statement @param {string} armored @param {string | undefined} keyB64 @param {string} [identity] */
 function sshVerify(dir, statement, armored, keyB64, identity = "iris@bio") {
   const base = join(dir, `v-${Math.random().toString(36).slice(2)}`);
   writeFileSync(`${base}.sig`, armored);
@@ -63,6 +96,7 @@ function sshVerify(dir, statement, armored, keyB64, identity = "iris@bio") {
 
 /* One case over F pinned at its current version, its document signed by iris with a real key, F's own edition signed
    by her too, committed as ratification commits them; F's bytes in the published bucket under their sha. */
+/** @param {string} dir */
 function signedCase(dir) {
   const w = world();
   w.member("iris");
@@ -99,21 +133,26 @@ test("R6 (casesign) the container carries the signed case document — its text,
     const cs = w.p.caseEditionState(CASE, 1, "test-group");
     assert.equal(cs.complete, true);
     const out = await assembleCaseContainer({ env, stub: stubOf(w), storeName: "bio", cs, via: "test" });
-    assert.match(String(out.manifest_sha), /^[0-9a-f]{64}$/, `assembled: ${JSON.stringify(out).slice(0, 300)}`);
+    const manifestSha = "manifest_sha" in out ? out.manifest_sha : undefined;
+    assert.match(String(manifestSha), /^[0-9a-f]{64}$/, `assembled: ${JSON.stringify(out).slice(0, 300)}`);
     /* the public case read names the container it assembled */
-    assert.equal(w.pr.publishedCase({ caseId: CASE }).manifest_sha, out.manifest_sha);
+    assert.equal(w.pr.publishedCase({ caseId: CASE }).manifest_sha, manifestSha);
 
     /* WHAT A STRANGER HOLDS: the zip, by hash, through the public bytes route. Everything below is read out of it. */
-    const zr = await route(w, env, "publishedbytes", { sha256: out.manifest_sha, format: "zip" });
+    const zr = await route(w, env, "publishedbytes", { sha256: manifestSha, format: "zip" });
     assert.equal(zr.status, 200);
     const zip = new Uint8Array(await zr.arrayBuffer());
     const zc = await readContainer(zip);
     assert.equal(zc.ok, true);
     assert.deepEqual(zc.entries.map((e) => e.name), ["MANIFEST.json", `${CASE}/${F}/bundle.md`]);
-    const mBytes = (await readPart(zip, zc, "MANIFEST.json")).bytes;
-    assert.equal(sha(Buffer.from(mBytes)), out.manifest_sha, "the manifest in the zip re-hashes to its own name");
-    const manifest = JSON.parse(new TextDecoder().decode(mBytes));
-    assert.equal(new TextDecoder().decode((await readPart(zip, zc, `${CASE}/${F}/bundle.md`)).bytes), text);
+    const mPart = await readPart(zip, zc, "MANIFEST.json");
+    const mBytes = "bytes" in mPart ? mPart.bytes : undefined;
+    if (!mBytes) throw new TypeError("The first argument must be of type string or an instance of Buffer (received undefined)");
+    assert.equal(sha(Buffer.from(mBytes)), manifestSha, "the manifest in the zip re-hashes to its own name");
+    /* R2: the container's manifest, this module's own bytes (`assembleCaseContainer`), decoded */
+    const manifest = /** @type {ManifestRead} */ (JSON.parse(new TextDecoder().decode(mBytes)));
+    const part = await readPart(zip, zc, `${CASE}/${F}/bundle.md`);
+    assert.equal(new TextDecoder().decode("bytes" in part ? part.bytes : undefined), text);
 
     const cd = manifest.case_document;
     assert.equal(manifest.format, "bio-case-container/6");
@@ -146,6 +185,7 @@ test("R6 (casesign) the container carries the signed case document — its text,
     /* each member's own signature, on its own bytes, verifies too */
     assert.equal(manifest.findings.length, 1);
     const f = manifest.findings[0];
+    if (!f) throw new TypeError("Cannot read properties of undefined (reading 'bundle_id')");
     assert.deepEqual([f.bundle_id, f.bundle_sha, f.version_sha], [F, pin, pin]);
     assert.equal(f.signature.statement, `bio-ratify ${F} ${pin}\n`);
     assert.equal(f.signature.armored, findingArmored);
@@ -198,12 +238,15 @@ test("R3 (casesign) the case is UNMOVED when its member moves on: every public r
     /* and the Worker's public case read renders the finding from the FROZEN bytes, not the working record */
     const r = await route(w, env, "publishedcase", { id: CASE });
     assert.equal(r.status, 200);
-    const c = await r.json();
-    assert.deepEqual([c.findings[0].bundle_sha, c.findings[0].body.state, c.findings[0].body.from_sha],
+    /* R2: this module's own reply (`publishedRoutes`), decoded */
+    const c = /** @type {RenderedCase} */ (await r.json());
+    const c0 = c.findings[0];
+    if (!c0) throw new TypeError("Cannot read properties of undefined (reading 'bundle_sha')");
+    assert.deepEqual([c0.bundle_sha, c0.body.state, c0.body.from_sha],
                      [pin, "published", pin]);
-    assert.ok(c.findings[0].body.question.includes(QUESTION_1));
-    assert.ok(!c.findings[0].body.question.includes("re-read after the budget cycle"), "never the moved question");
-    assert.equal(c.findings[0].bytes, `op=publishedbytes&sha256=${pin}`);
+    assert.ok(c0.body.question.includes(QUESTION_1));
+    assert.ok(!c0.body.question.includes("re-read after the budget cycle"), "never the moved question");
+    assert.equal(c0.bytes, `op=publishedbytes&sha256=${pin}`);
     const b = await route(w, env, "publishedbytes", { sha256: pin });
     assert.equal(await b.text(), text, "the frozen bytes are still what the hash hands over");
   } finally {

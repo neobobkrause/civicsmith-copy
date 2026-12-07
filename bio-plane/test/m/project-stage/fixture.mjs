@@ -11,7 +11,8 @@ export { V, NOW, SIG };
 export function world(opts = {}) {
   const w = planeWorld(opts);
   w.s = projectStageOf(w.host, { record: w.record, membership: w.membership, inquiry: w.k, basisVersions: w.basisVersions });
-  /** One of this module's ops, as the control plane routes it: the query as the control plane stamped it. */
+  /** One of this module's ops, as the control plane routes it: the query as the control plane stamped it.
+   *  @param {"projectstage"} name @param {{readonly [key: string]: unknown}} [query] */
   w.op = (name, query = {}) => {
     const url = new URL(`https://plane.invalid/?op=${name}`);
     for (const [k, v] of Object.entries(query)) if (v != null) url.searchParams.set(k, String(v));

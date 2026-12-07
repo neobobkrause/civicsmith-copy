@@ -11,6 +11,9 @@ import { word } from "../../../src/setup-words/index.mjs";
 import { LENS_FINGERPRINT_SENTENCE, LENS_NONE_IN_FORCE_SENTENCE, LENS_NO_DOCUMENT_SENTENCE,
          LENS_FINGERPRINT_UNDETERMINED_SENTENCE }
   from "../../../src/public-read/index.mjs";
+/** A test world. @typedef {ReturnType<typeof world>} World */
+/** One lens statement of a published case, as these tests read it.
+ *  @typedef {{id: unknown, kind: unknown, subject: unknown, text: unknown, justification: unknown, citations: unknown, withheld: unknown}} LensStatement */
 
 const CASE = "CASE-2026-0001", F = "INQ-2026-0001", DOC = "INFO-2026-0001-minutes", BIAS = "BIAS-2026-0001";
 const FP = "a".repeat(64);
@@ -23,10 +26,13 @@ const STATEMENTS = [
   { bundle: BIAS, id: "s2", kind: "inference", subject: "budget lines", text: "We do not infer intent from a cut.",
     justification: "A cut has many causes.", citations: [{ citation: `${SECRET}-2` }] },
 ];
+/** @param {number} n */
 const STMT = (n) => `Edition ${n} re-pins the finding after the minutes were corrected.`;
 
 /* The fixture's /5 document with the blocks inserted before its closing fence and the sections at the top of its
    body, as `case-authoring` places them (DEC-101: the statement at the top). */
+/* the blocks' kinds wait on case-grammar (WhatChangedGiven, LensSectionGiven are outside its interface files): unstated */
+/** @param {string} caseId @param {number} edition @param {object} opts */
 function docWith(caseId, edition, opts, { whatChanged = null, lens = null, manifest = null } = {}) {
   const text = caseDoc(caseId, edition, { ...opts, format: "bio-case-document/5" });
   const lines = text.split("\n");
@@ -41,6 +47,7 @@ function docWith(caseId, edition, opts, { whatChanged = null, lens = null, manif
 }
 
 /* Case editions 1..n over F, each signed and published; `per(edition)` gives that edition's blocks. */
+/** @param {number} n @param {(edition: number) => object} per */
 function published(n, per) {
   const w = world();
   w.member("olive");
@@ -59,10 +66,12 @@ function published(n, per) {
   }
   return w;
 }
+/** @param {number} ed */
 const both = (ed) => ({ whatChanged: ed > 1 ? { statement: STMT(ed), began_as: "member" } : null,
                         lens: { statements: STATEMENTS }, manifest: { in_force: true, sha: FP } });
 /* these editions are signed in `/5`, so they print `/5`'s words (`case-grammar` R33) */
 const FIVE_CLOSING = lensClosingSentencesOf({ format: "bio-case-document/5" });
+/** @param {World} w @param {number | null} [edition] */
 const read = (w, edition = null) => w.read("publishedcase", { id: CASE, ...(edition ? { edition } : {}) });
 
 test("R3 a /5 edition 2 with both blocks answers `what_changed` at the top and `lens` as signed, through case-grammar's readers", () => {
@@ -73,7 +82,7 @@ test("R3 a /5 edition 2 with both blocks answers `what_changed` at the top and `
   assert.deepEqual(Object.keys(c).slice(0, 6), ["ok", "caseId", "edition", "withdrawn", "docket_last_entry", "what_changed"],
                    "at the top of the answer, beside R20's withdrawal stamp and the docket's last date");
   assert.equal(c.lens.bias_acknowledgement, ACK, "the acknowledgement first");
-  assert.deepEqual(c.lens.statements.map((s) => [s.id, s.kind, s.subject, s.text, s.justification, s.citations, s.withheld]), [
+  assert.deepEqual(c.lens.statements.map(/** @param {LensStatement} s */ (s) => [s.id, s.kind, s.subject, s.text, s.justification, s.citations, s.withheld]), [
     ["s1", "scrutiny", "the city's press office", "We check its releases twice.",
      "Two releases were corrected after publication.", ["INFO-2026-0009", "INFO-2026-0010"], 1],
     ["s2", "inference", "budget lines", "We do not infer intent from a cut.", "A cut has many causes.", [], 1]],
@@ -87,10 +96,10 @@ test("R3 a /5 edition 2 with both blocks answers `what_changed` at the top and `
   assert.equal(c.lens_fingerprint, null);
   assert.equal(c.lens_detail, null);
   /* a statement begun as a machine draft says so, and whether it was adopted as drafted */
-  const d = read(published(2, (ed) => ({ ...both(ed), whatChanged: ed > 1
+  const d = read(published(2, (/** @type {number} */ ed) => ({ ...both(ed), whatChanged: ed > 1
     ? { statement: STMT(ed), began_as: "machine_draft", draft: "DRAFT-7", adopted_as_drafted: true } : null })), 2);
   assert.deepEqual(d.what_changed, { statement: STMT(2), began_as: "machine_draft", draft: "DRAFT-7", adopted_as_drafted: true });
-  const r = read(published(2, (ed) => ({ ...both(ed), whatChanged: ed > 1
+  const r = read(published(2, (/** @type {number} */ ed) => ({ ...both(ed), whatChanged: ed > 1
     ? { statement: STMT(ed), began_as: "machine_draft", draft: "DRAFT-7", adopted_as_drafted: false } : null })), 2);
   assert.equal(r.what_changed.adopted_as_drafted, false);
 });
@@ -105,7 +114,8 @@ test("R3 `what_changed` and `lens` are read from the signed document, never live
   w.st.sql.exec(`UPDATE published_cases SET bias_acknowledgement='CHANGED LIVE' WHERE case_id=?`, CASE);
   const after = read(w, 2);
   const { bias_acknowledgement: _live, ...a } = after;
-  const { bias_acknowledgement: _was, ...b } = JSON.parse(before);
+  /* R2: this module's own answer, as it wrote it above, read back */
+  const { bias_acknowledgement: _was, ...b } = /** @type {{[field: string]: unknown}} */ (JSON.parse(before));
   assert.equal(after.bias_acknowledgement, "CHANGED LIVE", "negative control: the live column did change");
   assert.equal(JSON.stringify(a), JSON.stringify(b), "the answer, the lens and the statement with it, is unchanged");
   assert.equal(after.lens.bias_acknowledgement, ACK);
@@ -122,13 +132,13 @@ test("R3 edition 1 answers no statement; an edition with a successor quotes the 
   assert.equal(e3.successor, null, "the latest edition quotes none");
   assert.equal(e3.latest_edition, 3);
   /* edition 1's own document is not asked for a statement even when it carries one */
-  const odd = published(2, (ed) => ({ ...both(ed), whatChanged: { statement: STMT(ed), began_as: "member" } }));
+  const odd = published(2, (/** @type {number} */ ed) => ({ ...both(ed), whatChanged: { statement: STMT(ed), began_as: "member" } }));
   assert.equal(read(odd, 1).what_changed, null);
   assert.equal(read(odd, 2).what_changed.statement, STMT(2));
 });
 
 test("R3 R13 a document without the \"What changed\" block answers `what_changed: null`, nothing filled in; a successor without one is quoted as null", () => {
-  const w = published(2, (ed) => ({ ...both(ed), whatChanged: null }));
+  const w = published(2, (/** @type {number} */ ed) => ({ ...both(ed), whatChanged: null }));
   const e2 = read(w, 2);
   assert.equal(e2.what_changed, null);
   assert.deepEqual(read(w, 1).successor, { edition: 2, statement: null });
@@ -141,7 +151,7 @@ test("R3 R13 a document without the \"What changed\" block answers `what_changed
 });
 
 test("R3 DEC-103 a document without the lens blocks answers `lens: null`, says it carries only the lens's fingerprint, and gives the manifest's fingerprint", () => {
-  const w = published(2, (ed) => ({ ...both(ed), lens: null }));
+  const w = published(2, (/** @type {number} */ ed) => ({ ...both(ed), lens: null }));
   const c = read(w, 2);
   assert.deepEqual([c.lens, c.lens_fingerprint, c.lens_detail], [null, FP, LENS_FINGERPRINT_SENTENCE]);
   assert.equal(LENS_FINGERPRINT_SENTENCE, word("public-read.edition_carries_lens"));
@@ -170,7 +180,7 @@ test("R3 DEC-103 a document without the lens blocks answers `lens: null`, says i
 test("R3 DEC-103 a withheld citation is counted and named nowhere in the answer", () => {
   const w = published(2, both);
   const c = read(w, 2);
-  assert.deepEqual(c.lens.statements.map((s) => s.withheld), [1, 1]);
+  assert.deepEqual(c.lens.statements.map(/** @param {LensStatement} s */ (s) => s.withheld), [1, 1]);
   const { document: signed, ...built } = c;
   assert.equal(signed.text.includes(SECRET), false, "case-grammar never writes it into the signed bytes");
   assert.equal(JSON.stringify(built).includes(SECRET), false, "and the answer names it nowhere");

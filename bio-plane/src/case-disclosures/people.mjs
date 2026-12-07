@@ -8,20 +8,47 @@
 import { PEOPLE_KINDS } from "../lines/index.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
-/** R25: the closed list of bases a named person is named on (K1483). */
+/** @import { BadCompleteness } from "./accepted.mjs" */
+
+/* ---- the kinds this file reads and answers ---- */
+
+/** R25: a basis a named person is named on (`PERSON_BASES`).
+ *  @typedef {"act_or_position" | "tie" | "interest" | "consent" | "prior_publication" | "private_party"} PersonBasis */
+/** R24: a place of a case document a caller's part may be (`PERSON_PLACES`).
+ *  @typedef {"statement" | "claim" | "lens" | "docket" | "timeline" | "money"} PersonPlace */
+/** R25: a basis' `ref` in its one shape: `{line, event}` for `act_or_position`, an id or a SHA-256 for the others, null
+ *  for `private_party`. @typedef {{line: string, event: string} | string | null} BasisRef */
+/** R25: one person the owner's list gives a basis, by its first entry.
+ *  @typedef {{person: string, ord: number, basis: PersonBasis, ref: BasisRef, words: string | null}} BasisListed */
+/** R25: `basesListed`' answer. @typedef {{ok: true, byPerson: Map<string, BasisListed>} | BadCompleteness} BasesListed */
+/** R28: a place a person is named, as `placesStated` reads it. @typedef {{place?: string | null, where?: string | null}} PlaceStated */
+/** An entry a caller hands in, read member by member (ARCH: unknown values a module reads from its own channel, case 4).
+ *  @typedef {{readonly [member: string]: unknown}} Entry */
+
+/** R25: the closed list of bases a named person is named on (K1483).
+ *  @type {readonly PersonBasis[]} */
 export const PERSON_BASES = Object.freeze(["act_or_position", "tie", "interest", "consent", "prior_publication",
                                            "private_party"]);
-/** R24: the places of a case document a caller's part may be (each finding's subject is read from `prepared`). */
+/** R24: the places of a case document a caller's part may be (each finding's subject is read from `prepared`).
+ *  @type {readonly PersonPlace[]} */
 export const PERSON_PLACES = Object.freeze(["statement", "claim", "lens", "docket", "timeline", "money"]);
 /** R25: the `lines` kinds a `tie` basis may cite: `lines`' people family, its one spelling (`lines` R15). */
 export const TIE_LINE_KINDS = PEOPLE_KINDS;
-/** R27: the attribution levels at which a tie row carries no handle, key or signature (R10's levels). */
+/** R27: the attribution levels at which a tie row carries no handle, key or signature (R10's levels).
+ *  @type {readonly string[]} */
 export const TIE_ANONYMOUS_LEVELS = Object.freeze(["group", "project"]);
 
 const WORDS_MAX = 2000;
 const SHA_RE = /^[0-9a-f]{64}$/;
+/** @param {unknown} v @returns {v is string} */
 const filled = (v) => typeof v === "string" && v.trim() !== "";
-const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @returns {v is Entry} */
+const isObj = (v) => v !== null && typeof v === "object" && !isList(v);
+/** A list as it is handed in, its entries read one by one. @typedef {readonly unknown[]} GivenList */
+/** @param {unknown} v @returns {v is GivenList} */
+const isList = (v) => Array.isArray(v);
+/** One of `PERSON_BASES`. @param {unknown} v @returns {v is PersonBasis} */
+const isBasis = (v) => PERSON_BASES.some((b) => b === v);
 
 /** R25's input: `peopleBases`, `[{person, basis, ref, words?}]`, as a map by person (a person listed twice is listed once,
  *  its first entry kept, the module's convention). Absent or null is none. Any malformed shape is `BAD_COMPLETENESS`
@@ -29,18 +56,22 @@ const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
  *  `person`; a `basis` outside `PERSON_BASES`; a `ref` not of its basis' shape (`act_or_position` `{line, event}`;
  *  `tie` a line id; `interest` a line or money-fact id; `consent` and `prior_publication` a capture's SHA-256;
  *  `private_party` none); words that are not a string, are over 2,000 characters, or hold a double quote, a backslash
- *  or a line break. */
+ *  or a line break.
+ *  @param {unknown} list the owner's list, as the caller hands it
+ *  @returns {BasesListed} */
 export function basesListed(list) {
-  const byPerson = new Map();
+  /** @type {Map<string, BasisListed>} */
+  const byPerson = new Map(/** @type {[string, BasisListed][]} none yet */ ([]));
+  /** @param {string} field @param {string} detail @returns {BadCompleteness} */
   const bad = (field, detail) => ({ ok: false, reason: "BAD_COMPLETENESS", field, detail });
   if (list == null) return { ok: true, byPerson };
-  if (!Array.isArray(list))
+  if (!isList(list))
     return bad("peopleBases", "peopleBases is a list of {person, basis, ref, words?}, one per person the case names");
   for (let i = 0; i < list.length; i++) {
     const d = list[i];
     const at = `peopleBases[${i}]`;
     if (!isObj(d) || !filled(d.person)) return bad(at, `${at} is not {person, basis, ref, words?} naming a person`);
-    if (!PERSON_BASES.includes(d.basis))
+    if (!isBasis(d.basis))
       return bad(`${at}.basis`, `${at}.basis is one of ${PERSON_BASES.join(", ")}`);
     const ref = refShape(d.basis, d.ref);
     if (ref === undefined)
@@ -66,6 +97,7 @@ const REF_WORDS = Object.freeze({
 });
 
 /* A basis' `ref` in its one shape, or undefined when it has another. */
+/** @param {PersonBasis} basis @param {unknown} ref @returns {BasisRef | undefined} */
 function refShape(basis, ref) {
   switch (basis) {
     case "act_or_position":
@@ -83,12 +115,18 @@ function refShape(basis, ref) {
   }
 }
 
-/** R25, R28: a basis' citation, as the people block states it: the kind's own reference, never a judgment of the person. */
+/** R25, R28: a basis' citation, as the people block states it: the kind's own reference, never a judgment of the person.
+ *  `ref` is in its basis' one shape, as `basesListed` answers it.
+ *  @param {string} basis @param {BasisRef} ref
+ *  @returns {string | null} */
 export function basisCitation(basis, ref) {
   switch (basis) {
-    case "act_or_position": return word("case-disclosures.line_held_event", { line: String(ref.line), event: String(ref.event) });
+    case "act_or_position": {
+      const pair = /** @type {{line: string, event: string}} an act_or_position ref is {line, event} (refShape) */ (ref);
+      return word("case-disclosures.line_held_event", { line: String(pair.line), event: String(pair.event) });
+    }
     case "tie": return localize("case-disclosures.people.line_cited", "line {ref}", { ref: String(ref) });
-    case "interest": return /^MNY-/.test(ref) ? localize("case-disclosures.people.money_fact_cited", "money fact {ref}", { ref: String(ref) })
+    case "interest": return /^MNY-/.test(/** @type {string} an interest ref is an id (refShape) */ (ref)) ? localize("case-disclosures.people.money_fact_cited", "money fact {ref}", { ref: String(ref) })
       : localize("case-disclosures.people.line_cited", "line {ref}", { ref: String(ref) });
     case "consent": case "prior_publication": return localize("case-disclosures.people.capture_cited", "capture {ref}", { ref: String(ref) });
     default: return null;
@@ -96,9 +134,11 @@ export function basisCitation(basis, ref) {
 }
 
 /** R28: the places a person is named, as one value of the people block: each `<place> <where>`, in the order R24
- *  answered them, joined by "; ". */
+ *  answered them, joined by "; ".
+ *  @param {readonly PlaceStated[] | null | undefined} places
+ *  @returns {string} */
 export function placesStated(places) {
-  return (Array.isArray(places) ? places : []).map((p) => [p.place, p.where].filter((x) => x != null && x !== "").join(" "))
+  return (isList(places) ? places : []).map((p) => [p.place, p.where].filter((x) => x != null && x !== "").join(" "))
     .filter(Boolean).join("; ");
 }
 

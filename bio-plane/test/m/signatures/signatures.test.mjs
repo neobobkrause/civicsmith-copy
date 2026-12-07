@@ -20,6 +20,8 @@ import vm from "node:vm";
 import * as sshsig from "../../../src/sshsig.mjs";
 import * as tsa from "../../../src/tsa.mjs";
 import { ID_TABLE, idPattern } from "../../../src/record-grammar/index.mjs";
+/** @import { SshsigVerdict, SshsigNo } from "../../../src/sshsig.mjs" */
+/** @import { TimestampVerdict } from "../../../src/tsa.mjs" */
 
 const {
   NS_RELEASE, NS_RATIFY, NS_FLEET, NS_NOTICE, NS_RELEASE_NOTICE, verifySshsig, ratifyStatement, caseRatifyStatement, fleetStatement,
@@ -32,6 +34,7 @@ const {
 
 const te = new TextEncoder();
 const td = new TextDecoder();
+/** @param {string} s */
 const enc = (s) => te.encode(s);
 const HAVE_SSH_KEYGEN = !spawnSync("ssh-keygen", ["-Q"]).error;
 const HAVE_OPENSSL = !spawnSync("openssl", ["version"]).error;
@@ -43,19 +46,34 @@ process.on("exit", () => rmSync(DIR, { recursive: true, force: true }));
 
 /* ------------------------------------------------ an independent SSHSIG signer */
 
+/** @param {...Uint8Array} parts @returns {Uint8Array} */
 const u8 = (...parts) => {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
   return out;
 };
+/** @param {number} n */
 const u32 = (n) => new Uint8Array([(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
+/** @param {string | Uint8Array} v */
 const sstr = (v) => { const b = typeof v === "string" ? enc(v) : v; return u8(u32(b.length), b); };
+/** @param {Uint8Array} bytes */
 const b64 = (bytes) => Buffer.from(bytes).toString("base64");
+/** @param {Uint8Array} blob */
 const armor = (blob) =>
   `-----BEGIN SSH SIGNATURE-----\n${b64(blob).replace(/(.{70})/g, "$1\n")}\n-----END SSH SIGNATURE-----\n`;
+/** @param {string} text */
 const dearmor = (text) => new Uint8Array(Buffer.from(
   text.replace(/-----(BEGIN|END) SSH SIGNATURE-----/g, "").replace(/\s+/g, ""), "base64"));
 
+/**
+ * A throwaway Ed25519 key of the test's own.
+ * @typedef {Object} TestKey
+ * @property {CryptoKey} priv
+ * @property {Uint8Array} raw the 32-byte public key
+ * @property {string} keyB64 the wire public key's base64
+ * @property {string} line the key as an OpenSSH public key line
+ */
+/** @returns {Promise<TestKey>} */
 async function newKey() {
   const kp = await webcrypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
   const raw = new Uint8Array(await webcrypto.subtle.exportKey("raw", kp.publicKey));
@@ -63,7 +81,22 @@ async function newKey() {
   return { priv: kp.privateKey, raw, keyB64: b64(wire), line: `ssh-ed25519 ${b64(wire)} test-key` };
 }
 
+/**
+ * The fields `sign` may set wrong; each absent one is set right.
+ * @typedef {Object} SignFields
+ * @property {string} [hashAlg]
+ * @property {Uint8Array} [reserved]
+ * @property {Uint8Array} [sig]
+ * @property {Uint8Array} [pubBlob]
+ * @property {string} [keyType]
+ * @property {Uint8Array} [pubRaw]
+ * @property {Uint8Array} [sigBlob]
+ * @property {string} [sigType]
+ * @property {string} [magic]
+ * @property {number} [version]
+ */
 /* Builds an SSHSIG blob field by field, so a test can set any field wrong. */
+/** @param {TestKey} key @param {string} namespace @param {Uint8Array} message @param {SignFields} [o] @returns {Promise<string>} */
 async function sign(key, namespace, message, o = {}) {
   const hashAlg = o.hashAlg ?? "sha512";
   const reserved = o.reserved ?? new Uint8Array(0);
@@ -77,10 +110,11 @@ async function sign(key, namespace, message, o = {}) {
 }
 
 /* Flip one bit of the raw Ed25519 signature inside an armored SSHSIG. */
+/** @param {string} armored @param {number} bit */
 function flipSignatureBit(armored, bit) {
   const blob = dearmor(armored);
   const sigAt = blob.length - 64;              /* the signature is the blob's last 64 bytes */
-  blob[sigAt + (bit >> 3)] ^= 1 << (bit & 7);
+  blob[sigAt + (bit >> 3)] = (blob[sigAt + (bit >> 3)] ?? 0) ^ (1 << (bit & 7)); /* as `^=`: an absent byte reads 0 either way */
   return armor(blob);
 }
 
@@ -102,6 +136,7 @@ LWVkMjU1MTkAAABAk3JISyJJOyePcA2Oge+Juv5QR/QDQxZHAsEdPXWR1aXgHZ+Mr4lkQL
 };
 
 /* A fresh ssh-keygen key and signature, in the given namespace and hash. */
+/** @param {string} namespace @param {Uint8Array} message @param {string} [hashalg] */
 function keygenSign(namespace, message, hashalg) {
   const d = mkdtempSync(join(DIR, "kg-"));
   execFileSync("ssh-keygen", ["-t", "ed25519", "-N", "", "-C", "fresh", "-f", join(d, "k"), "-q"]);
@@ -113,6 +148,7 @@ function keygenSign(namespace, message, hashalg) {
 }
 
 /* ssh-keygen's own verdict on a signature. */
+/** @param {string} pubLine @param {string} namespace @param {string} sig @param {Uint8Array} message */
 function keygenVerifies(pubLine, namespace, sig, message) {
   const d = mkdtempSync(join(DIR, "kv-"));
   writeFileSync(join(d, "allowed"), `signer@test ${pubLine.split(/\s+/).slice(0, 2).join(" ")}\n`);
@@ -127,20 +163,31 @@ function keygenVerifies(pubLine, namespace, sig, message) {
 const REASONS_SSHSIG = ["MALFORMED", "NAMESPACE", "UNKNOWN_KEY", "BAD_SIGNATURE", "CRYPTO_UNAVAILABLE"];
 const REASONS_TSA = ["MALFORMED", "REJECTED", "NO_TOKEN", "NOT_BOUND"];
 /* Every "no" these tests see, checked against R29 at the end. */
+/** @type {{ sshsig: SshsigNo[], tsa: TimestampVerdict[] }} */
 const NOES = { sshsig: [], tsa: [] };
+/** @type {(...a: [armored: unknown, message: unknown, expectNamespace: string, allowedKeys: unknown]) => Promise<SshsigVerdict>} */
 const verifyAndLog = async (...a) => {
   const r = await verifySshsig(...a);
   if (!r.ok) NOES.sshsig.push(r);
   return r;
 };
+/** @type {(...a: [bytes: unknown, expectDigestHex: unknown]) => TimestampVerdict} */
 const parseAndLog = (...a) => {
   const r = parseTimestampResponse(...a);
   if (!r.ok) NOES.tsa.push(r);
   return r;
 };
+/** The reason a verdict names; a yes names none, so this reads exactly what `.reason` read.
+ *  @param {SshsigVerdict | TimestampVerdict} v @returns {string | undefined} */
+const reasonOf = (v) => (v.ok ? undefined : v.reason);
+/** `v`, which reading a member of would throw on if missing; a missing one fails here.
+ *  @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { if (v === null || v === undefined) assert.fail("missing"); return v; };
 
 /* ======================================================================= R1 */
 
+/** @typedef {"NS_RELEASE" | "NS_RATIFY" | "NS_FLEET" | "NS_NOTICE" | "NS_DOCKET" | "NS_RELEASE_NOTICE"} NamespaceName */
+/** @type {readonly NamespaceName[]} */
 const NAMESPACES = ["NS_RELEASE", "NS_RATIFY", "NS_FLEET", "NS_NOTICE", "NS_DOCKET", "NS_RELEASE_NOTICE"];
 
 test("R1 the six namespaces are the compiled strings, pairwise distinct, and a signature in one never verifies in another", async () => {
@@ -181,7 +228,7 @@ test("R2 fresh ssh-keygen signatures verify, in sha512 and in sha256", { skip: N
     const f = keygenSign(NS_RATIFY, msg, hashalg);
     const r = await verifyAndLog(f.sig, msg, NS_RATIFY, [f.pub]);
     assert.deepEqual(r, { ok: true, keyB64: f.pub.split(/\s+/)[1], namespace: NS_RATIFY });
-    assert.equal((await verifyAndLog(f.sig, enc(`fresh message ${hashalg}!\n`), NS_RATIFY, [f.pub])).reason,
+    assert.equal(reasonOf(await verifyAndLog(f.sig, enc(`fresh message ${hashalg}!\n`), NS_RATIFY, [f.pub])),
       "BAD_SIGNATURE");
   }
 });
@@ -196,7 +243,7 @@ test("R2 the blob's declared hash decides the inner hash: sha512 and sha256 both
   const signed256 = u8(enc("SSHSIG"), sstr(NS_RELEASE), sstr(new Uint8Array(0)), sstr("sha256"), sstr(h));
   const sig = new Uint8Array(await webcrypto.subtle.sign("Ed25519", KEY.priv, signed256));
   const relabelled = await sign(KEY, NS_RELEASE, msg, { hashAlg: "sha512", sig });
-  assert.equal((await verifyAndLog(relabelled, msg, NS_RELEASE, [KEY.line])).reason, "BAD_SIGNATURE");
+  assert.equal(reasonOf(await verifyAndLog(relabelled, msg, NS_RELEASE, [KEY.line])), "BAD_SIGNATURE");
 });
 
 test("R2 the reserved field is part of the signed bytes", async () => {
@@ -215,7 +262,7 @@ test("R2 allowedKeys: a bare base64 field, a full key line and a principal-prefi
     assert.equal((await verifyAndLog(sig, msg, NS_RATIFY, ["junk", OTHER.line, form])).ok, true);
   }
   for (const notIt of [OTHER.keyB64, OTHER.line, `ssh-rsa ${KEY.keyB64}`, "", "AAAA", KEY.keyB64.slice(0, -4)]) {
-    assert.equal((await verifyAndLog(sig, msg, NS_RATIFY, [notIt])).reason, "UNKNOWN_KEY");
+    assert.equal(reasonOf(await verifyAndLog(sig, msg, NS_RATIFY, [notIt])), "UNKNOWN_KEY");
   }
 });
 
@@ -226,7 +273,7 @@ test("R2 the signature covers exactly the bytes of message, whatever byte view c
     new DataView(msg.buffer, msg.byteOffset, msg.length)];
   for (const v of views) assert.equal((await verifyAndLog(sig, v, NS_RELEASE, [KEY.line])).ok, true);
   for (const other of [enc("exact bytes"), enc("exact bytes\n\n"), enc("Exact bytes\n"), new Uint8Array(0)]) {
-    assert.equal((await verifyAndLog(sig, other, NS_RELEASE, [KEY.line])).reason, "BAD_SIGNATURE");
+    assert.equal(reasonOf(await verifyAndLog(sig, other, NS_RELEASE, [KEY.line])), "BAD_SIGNATURE");
   }
 });
 
@@ -235,6 +282,7 @@ test("R2 the signature covers exactly the bytes of message, whatever byte view c
 test("R3 MALFORMED: bad armor, magic, version, key or signature type or length, or an unknown hash", async () => {
   const msg = enc("malformed\n");
   const good = await sign(KEY, NS_RELEASE, msg);
+  /** @type {{ [name: string]: string }} */
   const cases = {
     "no armor": "just text",
     "armor with no body": "-----BEGIN SSH SIGNATURE-----\n-----END SSH SIGNATURE-----",
@@ -270,8 +318,8 @@ test("R3 NAMESPACE carries expected and got; UNKNOWN_KEY and BAD_SIGNATURE carry
   assert.deepEqual(await verifyAndLog(sig, enc("reasons!\n"), NS_RATIFY, [KEY.line]),
     { ok: false, reason: "BAD_SIGNATURE", keyB64: KEY.keyB64 });
   /* The namespace is judged before the key list, and the key list before the signature. */
-  assert.equal((await verifyAndLog(sig, enc("other"), NS_RELEASE, [])).reason, "NAMESPACE");
-  assert.equal((await verifyAndLog(sig, enc("other"), NS_RATIFY, [])).reason, "UNKNOWN_KEY");
+  assert.equal(reasonOf(await verifyAndLog(sig, enc("other"), NS_RELEASE, [])), "NAMESPACE");
+  assert.equal(reasonOf(await verifyAndLog(sig, enc("other"), NS_RATIFY, [])), "UNKNOWN_KEY");
 });
 
 test("R3 CRYPTO_UNAVAILABLE when the runtime refuses to import the key", async (t) => {
@@ -288,14 +336,16 @@ test("R3 CRYPTO_UNAVAILABLE when the runtime refuses to import the key", async (
 test("R4 verifySshsig never throws, whatever it is given", async () => {
   const msg = enc("never throws\n");
   const good = await sign(KEY, NS_RELEASE, msg);
+  /** @type {unknown[]} */
   const armoreds = [undefined, null, 0, 42, {}, [], "", good, good.replace(/[A-Z]/g, "a"), armor(new Uint8Array(3)),
     { toString() { throw new Error("hostile"); } }];
   const messages = [undefined, null, "a string", 12, {}, [1, 2], msg, new Uint8Array(0)];
   const namespaces = [undefined, null, NS_RELEASE, 7, {}];
   const keyLists = [undefined, null, "a string", [KEY.line], [null, undefined, 3, {}, KEY.line], { length: 2 }];
   for (const a of armoreds) for (const m of messages) for (const n of namespaces) for (const k of keyLists) {
-    let r;
+    let r = /** @type {SshsigVerdict | undefined} */ (undefined);
     await assert.doesNotReject(async () => { r = await verifyAndLog(a, m, n, k); });
+    assert.ok(r !== undefined); /* doesNotReject has run the assignment above: r holds verifySshsig's answer */
     assert.equal(typeof r.ok, "boolean");
     if (!r.ok) assert.ok(REASONS_SSHSIG.includes(r.reason), r.reason);
     if (r.ok) assert.ok(a === good && n === NS_RELEASE && m === msg);
@@ -339,7 +389,7 @@ test("R7 a bundle ratification and a case ratification are never the same bytes,
     assert.ok(bundle.startsWith("bio-ratify ") && kase.startsWith("bio-ratify-case "));
   }
   const sig = await sign(KEY, NS_RATIFY, ratifyStatement("CASE-1", "0".repeat(64)));
-  assert.equal((await verifyAndLog(sig, caseRatifyStatement("CASE-1", 1, "0".repeat(64)), NS_RATIFY, [KEY.line])).reason,
+  assert.equal(reasonOf(await verifyAndLog(sig, caseRatifyStatement("CASE-1", 1, "0".repeat(64)), NS_RATIFY, [KEY.line])),
     "BAD_SIGNATURE");
 });
 
@@ -348,9 +398,9 @@ test("R7 a bundle ratification and a case ratification are never the same bytes,
 const NOTICE_SHA = "0123456789abcdef".repeat(4);
 
 test("R38 noticeStatement is exactly the ASCII line, the same bytes every time", () => {
-  for (const [id, rev] of [["NOTE-2026-4817", 1], ["NOTE-2026-0000", 2], ["WON-2027-9999", 12345],
+  for (const [id, rev] of /** @type {const} */ ([["NOTE-2026-4817", 1], ["NOTE-2026-0000", 2], ["WON-2027-9999", 12345],
     ["N-2026-0001-a-slug-tail", 1], ["NOTE-2026-4817-x", Number.MAX_SAFE_INTEGER], ["NOTE-2026-10000", 1],
-    ["NOTE-2026-48170", 3], ["NOTE-2026-123456789-a-tail", 2]]) {
+    ["NOTE-2026-48170", 3], ["NOTE-2026-123456789-a-tail", 2]])) {
     const out = noticeStatement(id, rev, NOTICE_SHA);
     assert.ok(out instanceof Uint8Array);
     assert.deepEqual([...out], [...Buffer.from(`bio-working-on ${id} ${rev} ${NOTICE_SHA}\n`, "ascii")]);
@@ -364,7 +414,7 @@ test("R38 noticeStatement is exactly the ASCII line, the same bytes every time",
 });
 
 test("R38 noticeStatement throws on a notice id that is not an opaque id, a revision below 1 or not whole, or a sha not 64 lowercase hex", () => {
-  const ok = ["NOTE-2026-4817", 1, NOTICE_SHA];
+  const ok = /** @type {const} */ (["NOTE-2026-4817", 1, NOTICE_SHA]);
   const badIds = [undefined, null, 0, 20264817, {}, [], "", "NOTE", "NOTE-2026", "NOTE-2026-481", "NOTE-2026-999",
     "NOTE-26-4817", "note-2026-4817", "Note-2026-4817", "NOTE-2026-4817 ", " NOTE-2026-4817", "NOTE-2026-4817\n",
     "NOTE 2026-4817", "NOTE-2026-4817-", "NOTE-2026-4817-Slug", "NOTE-2026-4817--x", "NOTE-2026-4817-a b",
@@ -375,8 +425,9 @@ test("R38 noticeStatement throws on a notice id that is not an opaque id, a revi
   const badShas = [undefined, null, 0, "", "0".repeat(63), "0".repeat(65), NOTICE_SHA.toUpperCase(),
     "A" + NOTICE_SHA.slice(1), "g" + NOTICE_SHA.slice(1), ` ${NOTICE_SHA}`, `${NOTICE_SHA}\n`, ["0".repeat(64)],
     Buffer.from(NOTICE_SHA, "hex")];
+  /** @param {unknown[]} args @param {string} why */
   const refuses = (args, why) => assert.throws(() => noticeStatement(...args),
-    (e) => e instanceof Error && e.message.startsWith("noticeStatement: "), why);
+    (/** @type {unknown} */ e) => e instanceof Error && e.message.startsWith("noticeStatement: "), why);
   for (const id of badIds) refuses([id, ok[1], ok[2]], `id ${JSON.stringify(String(id))}`);
   for (const rev of badRevs) refuses([ok[0], rev, ok[2]], `revision ${String(rev)}`);
   for (const sha of badShas) refuses([ok[0], ok[1], sha], `sha ${String(sha)}`);
@@ -393,9 +444,9 @@ test("R38 a notice statement is never the bytes of a ratification, a case ratifi
   assert.notEqual(fleetStatement({ version: "1", plane: PLANE, members: [] }), notice);
   /* A ratification signature over the same fields does not verify as a notice, in either namespace. */
   const rsig = await sign(KEY, NS_RATIFY, ratifyStatement("NOTE-2026-4817", NOTICE_SHA));
-  assert.equal((await verifyAndLog(rsig, noticeStatement("NOTE-2026-4817", 1, NOTICE_SHA), NS_NOTICE, [KEY.line])).reason,
+  assert.equal(reasonOf(await verifyAndLog(rsig, noticeStatement("NOTE-2026-4817", 1, NOTICE_SHA), NS_NOTICE, [KEY.line])),
     "NAMESPACE");
-  assert.equal((await verifyAndLog(rsig, noticeStatement("NOTE-2026-4817", 1, NOTICE_SHA), NS_RATIFY, [KEY.line])).reason,
+  assert.equal(reasonOf(await verifyAndLog(rsig, noticeStatement("NOTE-2026-4817", 1, NOTICE_SHA), NS_RATIFY, [KEY.line])),
     "BAD_SIGNATURE");
 });
 
@@ -411,7 +462,7 @@ test("R37 NS_NOTICE is bio-working-on, distinct from every other namespace, and 
   }
   /* The same statement signed as a ratification is not a notice signature. */
   const asRatify = await sign(KEY, NS_RATIFY, stmt);
-  assert.equal((await verifyAndLog(asRatify, stmt, NS_NOTICE, [KEY.line])).reason, "NAMESPACE");
+  assert.equal(reasonOf(await verifyAndLog(asRatify, stmt, NS_NOTICE, [KEY.line])), "NAMESPACE");
 });
 
 /* ================================================================= R39–R40 */
@@ -419,9 +470,9 @@ test("R37 NS_NOTICE is bio-working-on, distinct from every other namespace, and 
 const DOCKET_SHA = "fedcba9876543210".repeat(4);
 
 test("R40 docketStatement is exactly the ASCII line, the same bytes every time", () => {
-  for (const [id, seq] of [["CASE-2026-3091", 1], ["CASE-2026-0000", 2], ["C-2027-9999", 12345],
+  for (const [id, seq] of /** @type {const} */ ([["CASE-2026-3091", 1], ["CASE-2026-0000", 2], ["C-2027-9999", 12345],
     ["CASE-2026-0001-a-slug-tail", 1], ["CASE-2026-3091-x", Number.MAX_SAFE_INTEGER], ["CASE-2026-10000", 1],
-    ["CASE-2026-30910", 3], ["CASE-2026-123456789-a-tail", 2]]) {
+    ["CASE-2026-30910", 3], ["CASE-2026-123456789-a-tail", 2]])) {
     const out = docketStatement(id, seq, DOCKET_SHA);
     assert.ok(out instanceof Uint8Array);
     assert.deepEqual([...out], [...Buffer.from(`bio-docket ${id} ${seq} ${DOCKET_SHA}\n`, "ascii")]);
@@ -435,7 +486,7 @@ test("R40 docketStatement is exactly the ASCII line, the same bytes every time",
 });
 
 test("R40 docketStatement throws on a case id that is not an opaque id, an entry number below 1 or not whole, or a sha not 64 lowercase hex", () => {
-  const ok = ["CASE-2026-3091", 1, DOCKET_SHA];
+  const ok = /** @type {const} */ (["CASE-2026-3091", 1, DOCKET_SHA]);
   const badIds = [undefined, null, 0, 20263091, {}, [], "", "CASE", "CASE-2026", "CASE-2026-309", "CASE-2026-999",
     "CASE-26-3091", "case-2026-3091", "Case-2026-3091", "CASE-2026-3091 ", " CASE-2026-3091", "CASE-2026-3091\n",
     "CASE 2026-3091", "CASE-2026-3091-", "CASE-2026-3091-Slug", "CASE-2026-3091--x", "CASE-2026-3091-a b",
@@ -446,8 +497,9 @@ test("R40 docketStatement throws on a case id that is not an opaque id, an entry
   const badShas = [undefined, null, 0, "", "0".repeat(63), "0".repeat(65), DOCKET_SHA.toUpperCase(),
     "A" + DOCKET_SHA.slice(1), "g" + DOCKET_SHA.slice(1), ` ${DOCKET_SHA}`, `${DOCKET_SHA}\n`, ["0".repeat(64)],
     Buffer.from(DOCKET_SHA, "hex")];
+  /** @param {unknown[]} args @param {string} why */
   const refuses = (args, why) => assert.throws(() => docketStatement(...args),
-    (e) => e instanceof Error && e.message.startsWith("docketStatement: "), why);
+    (/** @type {unknown} */ e) => e instanceof Error && e.message.startsWith("docketStatement: "), why);
   for (const id of badIds) refuses([id, ok[1], ok[2]], `id ${JSON.stringify(String(id))}`);
   for (const seq of badSeqs) refuses([ok[0], seq, ok[2]], `entry number ${String(seq)}`);
   for (const sha of badShas) refuses([ok[0], ok[1], sha], `sha ${String(sha)}`);
@@ -458,6 +510,7 @@ test("R40 a docket statement's leading token differs from every other statement'
   const id = "CASE-2026-3091";
   const docket = td.decode(docketStatement(id, 1, DOCKET_SHA));
   assert.ok(docket.startsWith("bio-docket "));
+  /** @param {string} s */
   const lead = (s) => s.split(/[ \n]/)[0];
   const others = [td.decode(ratifyStatement(id, DOCKET_SHA)), td.decode(caseRatifyStatement(id, 1, DOCKET_SHA)),
     td.decode(noticeStatement(id, 1, DOCKET_SHA)), fleetStatement({ version: "1", plane: PLANE, members: [] })];
@@ -467,16 +520,16 @@ test("R40 a docket statement's leading token differs from every other statement'
   }
   /* The same fields signed as a ratification, a case ratification or a notice never verify as a docket entry. */
   const stmt = docketStatement(id, 1, DOCKET_SHA);
-  for (const [ns, m] of [[NS_RATIFY, ratifyStatement(id, DOCKET_SHA)], [NS_RATIFY, caseRatifyStatement(id, 1, DOCKET_SHA)],
-    [NS_NOTICE, noticeStatement(id, 1, DOCKET_SHA)]]) {
+  for (const [ns, m] of /** @type {const} */ ([[NS_RATIFY, ratifyStatement(id, DOCKET_SHA)], [NS_RATIFY, caseRatifyStatement(id, 1, DOCKET_SHA)],
+    [NS_NOTICE, noticeStatement(id, 1, DOCKET_SHA)]])) {
     const sig = await sign(KEY, ns, m);
-    assert.equal((await verifyAndLog(sig, stmt, NS_DOCKET, [KEY.line])).reason, "NAMESPACE");
-    assert.equal((await verifyAndLog(sig, stmt, ns, [KEY.line])).reason, "BAD_SIGNATURE");
+    assert.equal(reasonOf(await verifyAndLog(sig, stmt, NS_DOCKET, [KEY.line])), "NAMESPACE");
+    assert.equal(reasonOf(await verifyAndLog(sig, stmt, ns, [KEY.line])), "BAD_SIGNATURE");
   }
   /* And a docket signature is no other statement's: its bytes differ even signed in the docket namespace. */
   const dsig = await sign(KEY, NS_DOCKET, stmt);
   for (const m of [ratifyStatement(id, DOCKET_SHA), caseRatifyStatement(id, 1, DOCKET_SHA), noticeStatement(id, 1, DOCKET_SHA)]) {
-    assert.equal((await verifyAndLog(dsig, m, NS_DOCKET, [KEY.line])).reason, "BAD_SIGNATURE");
+    assert.equal(reasonOf(await verifyAndLog(dsig, m, NS_DOCKET, [KEY.line])), "BAD_SIGNATURE");
   }
 });
 
@@ -486,17 +539,19 @@ const SEQ_PREFIXES = ID_TABLE.filter((e) => e.form === "sequential").map((e) => 
 const ID_CORES = ["2026-0000", "2026-0001", "2026-9999", "2026-10000", "2026-99999", "2026-1234567890123", "0000-0001",
   "2026-000", "2026-1", "2026-", "26-0001", "20266-0001", "2026-0001a", "2026-00 01", "2026--0001", "2026-٠٠٠١"];
 const ID_TAILS = ["", "-a", "-a-b", "-sewer-fund-transfers", "-10000", "-x1-2y", "-", "-A", "-a--b", "-a_b", "-a b", "-a-"];
+/** @param {(id: string, n: number, sha: string) => Uint8Array} fn @param {string} id */
 const statementAccepts = (fn, id) => { try { fn(id, 1, "0".repeat(64)); return true; } catch { return false; } };
 
 test("R38 R40 the id's counter is record-grammar's sequential form: every id is accepted exactly when idPattern accepts its core, any prefix, the slug optional", () => {
   assert.ok(SEQ_PREFIXES.length > 0, "ID_TABLE holds a sequential prefix");
+  /** @param {string} t */
   const slugOk = (t) => t === "" || /^(?:-[a-z0-9]+)+$/.test(t);
   let accepted = 0;
   for (const prefix of [...SEQ_PREFIXES, "NOTE", "CASE", "N", "ZZZZZZZZ"]) {
     for (const core of ID_CORES) for (const tail of ID_TAILS) {
       const id = `${prefix}-${core}${tail}`;
       /* Judged by record-grammar: the core under a sequential prefix of its table, the prefix capitals, the slug ours. */
-      const want = SEQ_PREFIXES.some((p) => idPattern(p).test(`${p}-${core}`)) && /^[A-Z]+$/.test(prefix) && slugOk(tail);
+      const want = SEQ_PREFIXES.some((p) => present(idPattern(p)).test(`${p}-${core}`)) && /^[A-Z]+$/.test(prefix) && slugOk(tail);
       assert.equal(statementAccepts(noticeStatement, id), want, `notice ${id}`);
       assert.equal(statementAccepts(docketStatement, id), want, `docket ${id}`);
       assert.equal(sshsig.OPAQUE_ID_RE.test(id), want, `pattern ${id}`);
@@ -520,8 +575,8 @@ test("R38 R40 the id's counter is record-grammar's sequential form: every id is 
 
 test("R38 R40 the exported pattern is record-grammar's sequential core under any capitals, with the optional slug", () => {
   /* At the interface: the exported pattern is record-grammar's sequential core under any capitals, with the slug. */
-  const p = SEQ_PREFIXES[0];
-  const core = idPattern(p).source;
+  const p = present(SEQ_PREFIXES[0]);
+  const core = present(idPattern(p)).source;
   assert.equal(sshsig.OPAQUE_ID_RE.source, `^[A-Z]+${core.slice(1 + p.length, -1)}(?:-[a-z0-9]+(?:-[a-z0-9]+)*)?$`);
   assert.equal(sshsig.OPAQUE_ID_RE.flags, "");
 });
@@ -539,7 +594,7 @@ test("R39 NS_DOCKET is bio-docket, distinct from every other namespace, and a do
   }
   /* The same statement signed in another namespace is not a docket signature. */
   for (const ns of [NS_RATIFY, NS_NOTICE]) {
-    assert.equal((await verifyAndLog(await sign(KEY, ns, stmt), stmt, NS_DOCKET, [KEY.line])).reason, "NAMESPACE");
+    assert.equal(reasonOf(await verifyAndLog(await sign(KEY, ns, stmt), stmt, NS_DOCKET, [KEY.line])), "NAMESPACE");
   }
 });
 
@@ -612,6 +667,7 @@ test("R41 captureAccountStatement is byte-identical to the spellings capture and
 
 test("R41 a capture account's leading token differs from every other statement's, so it is never the same signed bytes", async () => {
   const id = "REC-2026-0001", sha = CAPTURE_SHA;
+  /** @param {string} s */
   const lead = (s) => s.split(/[ \n]/)[0];
   const others = [td.decode(ratifyStatement(id, sha)), td.decode(caseRatifyStatement(id, 1, sha)),
     td.decode(noticeStatement(id, 1, sha)), td.decode(docketStatement(id, 1, sha)),
@@ -636,13 +692,13 @@ test("R41 a capture account's leading token differs from every other statement's
   const sig = await sign(KEY, NS_RATIFY, stmt);
   assert.deepEqual(await verifyAndLog(sig, stmt, NS_RATIFY, [KEY.line]), { ok: true, keyB64: KEY.keyB64, namespace: NS_RATIFY });
   for (const ns of [NS_RELEASE, NS_FLEET, NS_NOTICE, NS_DOCKET]) {
-    assert.equal((await verifyAndLog(sig, stmt, ns, [KEY.line])).reason, "NAMESPACE");
+    assert.equal(reasonOf(await verifyAndLog(sig, stmt, ns, [KEY.line])), "NAMESPACE");
   }
   /* A ratification or case ratification over the same digest never verifies as an account, nor the reverse. */
   for (const m of [ratifyStatement(id, sha), caseRatifyStatement(id, 1, sha)]) {
     const rsig = await sign(KEY, NS_RATIFY, m);
-    assert.equal((await verifyAndLog(rsig, stmt, NS_RATIFY, [KEY.line])).reason, "BAD_SIGNATURE");
-    assert.equal((await verifyAndLog(sig, m, NS_RATIFY, [KEY.line])).reason, "BAD_SIGNATURE");
+    assert.equal(reasonOf(await verifyAndLog(rsig, stmt, NS_RATIFY, [KEY.line])), "BAD_SIGNATURE");
+    assert.equal(reasonOf(await verifyAndLog(sig, m, NS_RATIFY, [KEY.line])), "BAD_SIGNATURE");
   }
 });
 
@@ -650,14 +706,15 @@ test("R41 a capture account signed by stock ssh-keygen in bio-ratify verifies, a
   const stmt = captureAccountStatement(CAPTURE_SHA, ACCOUNTS[4]);
   const f = keygenSign(NS_RATIFY, stmt);
   assert.deepEqual(await verifyAndLog(f.sig, stmt, NS_RATIFY, [f.pub]), { ok: true, keyB64: f.pub.split(/\s+/)[1], namespace: NS_RATIFY });
-  assert.equal((await verifyAndLog(f.sig, captureAccountStatement(CAPTURE_SHA, ACCOUNTS[4] + "\n"), NS_RATIFY, [f.pub])).reason,
+  assert.equal(reasonOf(await verifyAndLog(f.sig, captureAccountStatement(CAPTURE_SHA, ACCOUNTS[4] + "\n"), NS_RATIFY, [f.pub])),
     "BAD_SIGNATURE");
 });
 
 /* ================================================================== R8–R14 */
 
 const PLANE = { sha256: "p".repeat(64), bytes: 1000, asset: "bio-plane.bundled.mjs" };
-const member = (name, o = {}) => ({
+/** @template {object} O @param {string} name @param {O} [o] */
+const member = (name, o = /** @type {O} */ ({})) => ({
   member: name, sha256: `${name[0]}`.repeat(64), bytes: 10, asset: `${name}.bundled.mjs`,
   compat: { date: "2026-01-01", flags: ["nodejs_compat"] }, services: [], parts: [], ...o,
 });
@@ -702,7 +759,7 @@ test("R10 a member line states compat, flags, services and parts, each sorted, w
     + ` services=AUX:aux,PLANE:bio-plane parts=a.bin:Data:${"1".repeat(64)}:4,b.wasm:CompiledWasm:${"2".repeat(64)}:5`);
   const bare = fleetStatement({ version: "v", plane: PLANE,
     members: [member("bare", { compat: { date: "2025-01-01", flags: [] }, services: undefined, parts: undefined })] });
-  assert.match(bare.split("\n")[3], / compat=2025-01-01\+- services= parts=$/);
+  assert.match(present(bare.split("\n")[3]), / compat=2025-01-01\+- services= parts=$/);
   /* The caller's arrays are not reordered in place. */
   assert.deepEqual(m.compat.flags, ["z_flag", "nodejs_compat", "a_flag"]);
 });
@@ -710,7 +767,7 @@ test("R10 a member line states compat, flags, services and parts, each sorted, w
 test("R11 an unstated compat date is refused by name", () => {
   for (const compat of [undefined, null, {}, { date: "", flags: [] }, { date: 20260101, flags: [] }, { flags: [] }]) {
     assert.throws(() => fleetStatement({ version: "v", plane: PLANE, members: [member("m", { compat })] }),
-      (e) => e instanceof Error && e.message.startsWith("REFUSED [MEMBER_COMPAT_UNSTATED]: "));
+      (/** @type {unknown} */ e) => e instanceof Error && e.message.startsWith("REFUSED [MEMBER_COMPAT_UNSTATED]: "));
   }
 });
 
@@ -718,7 +775,7 @@ test("R12 an unstated flags list is refused by name", () => {
   for (const flags of [undefined, null, "nodejs_compat", {}, 0]) {
     assert.throws(() => fleetStatement({ version: "v", plane: PLANE,
       members: [member("m", { compat: { date: "2026-01-01", flags } })] }),
-    (e) => e instanceof Error && e.message.startsWith("REFUSED [MEMBER_FLAGS_UNSTATED]: "));
+    (/** @type {unknown} */ e) => e instanceof Error && e.message.startsWith("REFUSED [MEMBER_FLAGS_UNSTATED]: "));
   }
 });
 
@@ -726,7 +783,7 @@ test("R13 a part with no module type is refused by name", () => {
   for (const type of [undefined, null, "", 3]) {
     assert.throws(() => fleetStatement({ version: "v", plane: PLANE,
       members: [member("m", { parts: [{ path: "x.bin", type, sha256: "0".repeat(64), bytes: 1 }] })] }),
-    (e) => e instanceof Error && e.message.startsWith("REFUSED [PART_TYPE_UNSTATED]: "));
+    (/** @type {unknown} */ e) => e instanceof Error && e.message.startsWith("REFUSED [PART_TYPE_UNSTATED]: "));
   }
 });
 
@@ -747,6 +804,7 @@ test("R14 the statement is deterministic, and a refusal returns nothing at all",
 /* ================================================================= R15–R16 */
 
 /* The nonce openssl put in a query: the INTEGER after the MessageImprint. */
+/** @param {Uint8Array} der */
 function nonceOf(der) {
   let i = 2 + (der[1] & 0x80 ? der[1] & 0x7f : 0);   /* inside the outer SEQUENCE */
   i += 3;                                             /* version INTEGER 1 */
@@ -773,10 +831,12 @@ test("R15 the request's structure: version 1, SHA-256 imprint, nonce as a minima
   const digest = createHash("sha256").update("x").digest("hex");
   const imprint = [0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00,
     0x04, 0x20, ...Buffer.from(digest, "hex")];
+  /** @param {number[]} nonceDer */
   const expect = (nonceDer) => {
     const body = [0x02, 0x01, 0x01, ...imprint, ...nonceDer, 0x01, 0x01, 0xff];
     return [0x30, body.length, ...body];
   };
+  /** @type {[number[], number[]][]} */
   const cases = [
     [[1, 2, 3, 4, 5, 6, 7, 8], [0x02, 0x08, 1, 2, 3, 4, 5, 6, 7, 8]],
     [[0x80, 0, 0, 0, 0, 0, 0, 1], [0x02, 0x09, 0x00, 0x80, 0, 0, 0, 0, 0, 0, 1]],
@@ -793,6 +853,7 @@ test("R16 a given nonce is used verbatim and returned; an omitted one is 8 fresh
   const digest = "00".repeat(32);
   const nonce = new Uint8Array([9, 8, 7, 6, 5, 4, 3, 2]);
   assert.equal(timestampRequest(digest, nonce).nonce, nonce);
+  /** @type {Set<string>} */
   const seen = new Set();
   for (let i = 0; i < 50; i++) {
     const r = timestampRequest(digest);
@@ -808,17 +869,22 @@ test("R16 a given nonce is used verbatim and returned; an omitted one is 8 fresh
 /* ================================================================= R17–R19 */
 
 /* Hand-built TimeStampResp shapes, for the statuses a real TSA rarely gives. */
+/** @param {number} tag @param {Uint8Array} body */
 const tlv = (tag, body) => {
   const len = body.length < 0x80 ? [body.length]
     : body.length < 0x100 ? [0x81, body.length] : [0x82, body.length >> 8, body.length & 255];
   return new Uint8Array([tag, ...len, ...body]);
 };
+/** @param {number} s */
 const statusInfo = (s) => tlv(0x30, tlv(0x02, new Uint8Array([s])));
+/** @param {number} s @param {Uint8Array} [token] */
 const resp = (s, token) => tlv(0x30, token ? u8(statusInfo(s), token) : statusInfo(s));
 const DIGEST = createHash("sha256").update("the capture").digest("hex");
+/** @param {string} digestHex */
 const fakeToken = (digestHex) => tlv(0x30, u8(tlv(0x06, new Uint8Array([0x2a, 0x86])), tlv(0x04, Buffer.from(digestHex, "hex")))); // fixtures-own: synthetic a hand-built RFC 3161 token for the parser test; no module provides it
 
 /* A real reply from a throwaway TSA made with openssl, when openssl is here. */
+/** @param {string} dataText */
 function opensslReply(dataText) {
   const d = mkdtempSync(join(DIR, "tsa-"));
   writeFileSync(join(d, "tsa.cnf"), [
@@ -830,6 +896,7 @@ function opensslReply(dataText) {
     "signer_digest=sha256", "default_policy=1.2.3.4", "digests=sha256", "ess_cert_id_alg=sha256", ""].join("\n"));
   writeFileSync(join(d, "serial"), "01\n");
   writeFileSync(join(d, "data"), dataText);
+  /** @param {string[]} args */
   const run = (args) => execFileSync("openssl", args, { cwd: d, stdio: "ignore" });
   run(["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-keyout", "tsa.key",
     "-out", "tsa.crt", "-days", "2", "-config", "tsa.cnf"]);
@@ -853,7 +920,7 @@ test("R17 a real granted reply is ok, bound to its digest, and the token is the 
   writeFileSync(tok, r.token);
   assert.doesNotThrow(() => execFileSync("openssl", ["ts", "-reply", "-in", tok, "-token_in", "-text", "-token_out"],
     { stdio: "ignore" }));
-  assert.equal(parseAndLog(reply, createHash("sha256").update("another capture").digest("hex")).reason, "NOT_BOUND");
+  assert.equal(reasonOf(parseAndLog(reply, createHash("sha256").update("another capture").digest("hex"))), "NOT_BOUND");
 });
 
 test("R17 status 0 and 1 carrying a token that holds the digest are ok, with the token returned", () => {
@@ -891,8 +958,9 @@ test("R19 parseTimestampResponse never throws", () => {
   const inputs = [undefined, null, "string", 42, {}, [], [0x30, 0x00], new ArrayBuffer(4), new Uint8Array(0),
     resp(0, fakeToken(DIGEST))];
   for (const b of inputs) for (const d of [undefined, null, DIGEST, 7, {}, "a"]) {
-    let r;
+    let r = /** @type {TimestampVerdict | undefined} */ (undefined);
     assert.doesNotThrow(() => { r = parseAndLog(b, d); });
+    assert.ok(r !== undefined); /* doesNotThrow has run the assignment above: r holds parseTimestampResponse's answer */
     assert.equal(typeof r.ok, "boolean");
   }
   for (let n = 0; n < 2000; n++) {
@@ -932,10 +1000,13 @@ test("R22 the archive save base and service name are compiled and not settable",
 
 /* ================================================================= R23–R24 */
 
-const answer = (headers, url) => ({ headers: new Headers(headers), url });
+/* A stand-in for the archive's Response: only the two members archiveLocatorFrom reads. */
+/** @param {{ [name: string]: string }} headers @param {unknown} url @returns {Response} */
+const answer = (headers, url) => /** @type {Response} */ (/** @type {unknown} */ ({ headers: new Headers(headers), url }));
 const LOC = "https://web.archive.org/web/20260926120000/https://example.org/page";
 
 test("R23 the locator is read from content-location, then location, then the response url", () => {
+  /** @type {[Response, string | null][]} */
   const cases = [
     [answer({ "content-location": "/web/20260926120000/https://example.org/page" }, ""), LOC],
     [answer({ "content-location": LOC }, ""), LOC],
@@ -967,8 +1038,10 @@ test("R24 archiveLocatorFrom never throws", () => {
     assert.doesNotThrow(() => { r = archiveLocatorFrom(res); });
     assert.ok(r === null || typeof r === "string");
   }
-  assert.equal(archiveLocatorFrom({ headers: { get() { throw new Error("no"); } }, url: LOC }), LOC);
-  assert.equal(archiveLocatorFrom({ headers: null, url: LOC }), LOC);
+  /* The requested locator is not read (tsa.mjs); it is stated here as R23 states it. */
+  assert.equal(archiveLocatorFrom(/** @type {Response} */ (/** @type {unknown} */ ({ headers: { get() { throw new Error("no"); } }, url: LOC })),
+    "https://example.org/page"), LOC);
+  assert.equal(archiveLocatorFrom(/** @type {Response} */ (/** @type {unknown} */ ({ headers: null, url: LOC })), "https://example.org/page"), LOC);
 });
 
 /* ===================================================================== R26 */
@@ -1038,11 +1111,12 @@ test("R26 pure and offline: no service fetches or reads a clock, and the endpoin
 
 test("R27 no place is named in any string the module exports", () => {
   const PLACE = /\b(oakland|alameda|berkeley|california|county|city of|state of)\b/i;
+  /** @type {string[]} */
   const strings = [];
   for (const mod of [sshsig, tsa]) {
-    for (const v of Object.values(mod)) {
+    for (const v of /** @type {unknown[]} */ (Object.values(mod))) {
       if (typeof v === "string") strings.push(v);
-      if (Array.isArray(v)) strings.push(...v.filter((x) => typeof x === "string"));
+      if (Array.isArray(v)) strings.push(.../** @type {unknown[]} */ (v).filter((x) => typeof x === "string"));
     }
   }
   strings.push(td.decode(ratifyStatement("a", "b")), td.decode(caseRatifyStatement("a", 1, "b")),
@@ -1069,26 +1143,26 @@ test("R28 (R41 and R47 among the messages) a signature never verifies for anothe
     for (const [j, other] of messages.entries()) {
       const r = await verifyAndLog(sig, other, NS_RATIFY, [KEY.line]);
       assert.equal(r.ok, i === j);
-      if (i !== j) assert.equal(r.reason, "BAD_SIGNATURE");
+      if (i !== j) assert.equal(reasonOf(r), "BAD_SIGNATURE");
     }
     for (const ns of [NS_RELEASE, NS_FLEET, NS_NOTICE, NS_DOCKET, NS_RELEASE_NOTICE, "", "bio-ratify ", "BIO-RATIFY"]) {
-      assert.equal((await verifyAndLog(sig, m, ns, [KEY.line])).reason, "NAMESPACE");
+      assert.equal(reasonOf(await verifyAndLog(sig, m, ns, [KEY.line])), "NAMESPACE");
     }
     /* Every single-bit change to the message is refused. */
     for (let bit = 0; bit < m.length * 8; bit += 3) {
-      const t = m.slice(); t[bit >> 3] ^= 1 << (bit & 7);
-      assert.equal((await verifyAndLog(sig, t, NS_RATIFY, [KEY.line])).reason, "BAD_SIGNATURE");
+      const t = m.slice(); t[bit >> 3] = (t[bit >> 3] ?? 0) ^ (1 << (bit & 7)); /* as `^=`: an absent byte reads 0 either way */
+      assert.equal(reasonOf(await verifyAndLog(sig, t, NS_RATIFY, [KEY.line])), "BAD_SIGNATURE");
     }
   }
   /* Every single-bit change to the signature is refused as BAD_SIGNATURE. */
   const m = enc("tamper the signature\n");
   const sig = await sign(KEY, NS_RELEASE, m);
   for (let bit = 0; bit < 512; bit++) {
-    assert.equal((await verifyAndLog(flipSignatureBit(sig, bit), m, NS_RELEASE, [KEY.line])).reason, "BAD_SIGNATURE", `bit ${bit}`);
+    assert.equal(reasonOf(await verifyAndLog(flipSignatureBit(sig, bit), m, NS_RELEASE, [KEY.line])), "BAD_SIGNATURE", `bit ${bit}`);
   }
   /* A key substituted into someone else's signature does not carry it. */
   const swapped = await sign(OTHER, NS_RELEASE, m, { sig: dearmor(sig).slice(-64) });
-  assert.equal((await verifyAndLog(swapped, m, NS_RELEASE, [KEY.line, OTHER.line])).reason, "BAD_SIGNATURE");
+  assert.equal(reasonOf(await verifyAndLog(swapped, m, NS_RELEASE, [KEY.line, OTHER.line])), "BAD_SIGNATURE");
 });
 
 /* ===================================================================== R29 */
@@ -1108,7 +1182,7 @@ test("R29 every no this module returned in these tests names which kind of no", 
     if (r.reason !== "MALFORMED") assert.equal(typeof r.status, "number");
   }
   for (const reason of REASONS_SSHSIG) assert.ok(NOES.sshsig.some((r) => r.reason === reason), reason);
-  for (const reason of REASONS_TSA) assert.ok(NOES.tsa.some((r) => r.reason === reason), reason);
+  for (const reason of REASONS_TSA) assert.ok(NOES.tsa.some((r) => !r.ok && r.reason === reason), reason);
   /* archiveLocatorFrom's null is its whole answer, documented as such (R23). */
-  assert.equal(archiveLocatorFrom(answer({}, "")), null);
+  assert.equal(archiveLocatorFrom(answer({}, ""), "https://example.org/page"), null);
 });

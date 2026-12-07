@@ -15,16 +15,41 @@ import { bindPublishedPlane, publishedRoutes, assembleCaseContainer } from "../.
 import { readContainer, readPart } from "../../../src/ooxml.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 import { DELIVERER_UNDETERMINED_DETAIL } from "../../../src/deliverer.mjs";
+/** @import { PublishedPlane } from "../../../src/publication/worker.mjs" */
+/** @import { Bucket, Query } from "./fixture.mjs" */
 
-class StoreSilent extends Error { constructor(op) { super(op); this.op = op; } }
+/* What these tests read of this module's own answers (the store's reads, the Worker's routes and the case file's
+   manifest, decoded from its own bytes), each member as the test reads it. */
+/** A row of publishedList. @typedef {{bundle_id: unknown, attestor_member: unknown, delivered_by: unknown}} ListRowRead */
+/** An edition of publishedEditions. @typedef {{edition: unknown, attestor_member: unknown, delivered_by: unknown}} EditionRead */
+/** A signed member as a manifest states it. @typedef {{attestor: {member: unknown}, delivered_by: unknown}} SignedRead */
+/** A case file's manifest, decoded. @typedef {{format: unknown, case_document: SignedRead, findings: SignedRead[], verify: string}} ManifestRead */
+/** The Worker's publishedcase, decoded. @typedef {{findings: {delivered_by: unknown}[], manifest: {case_document: {delivered_by: unknown}}}} WorkerCaseRead */
+/** The first of a list, as reading a member of it reads it: a TypeError where the list is empty.
+ *  @template T @param {T[]} list @param {string} what @returns {T} */
+const firstOf = (list, what) => {
+  const first = list[0];
+  if (first === undefined) throw new TypeError(`${what} lists nothing`);
+  return first;
+};
+
+class StoreSilent extends Error {
+  /** @param {string} op */
+  constructor(op) { super(op); this.op = op; }
+}
+/** @param {object} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
-bindPublishedPlane({
+/** @type {PublishedPlane & {StoreSilent: typeof StoreSilent}} the plane's helpers, and a silence class the binding does not read */
+const HELPERS = {
   json, StoreSilent, STORE_SILENT_REASON: "STORE_DID_NOT_ANSWER", STORE_SILENT_DETAIL: "silent", PUBLISHED_STORE: "bio",
-  doAnswer: async (res) => { let out = null; try { out = await (await res).json(); } catch { out = null; }
-                             return out && out.ok === true ? { answered: true, result: out.result } : { answered: false }; },
+  doAnswer: async (res) => { /** @type {unknown} */ let out = null; try { out = await (await res).json(); } catch { out = null; }
+                             return out && typeof out === "object" && "ok" in out && out.ok === true
+                               ? { answered: true, result: "result" in out ? out.result : undefined } : { answered: false }; },
   storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502),
   requiredArgument: (op, argument, shape, error) => ({ ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error }),
-});
+};
+bindPublishedPlane(HELPERS);
+/** @param w the world (publication's fixture world, unstated) @param {{PUBLISHED?: Bucket}} env @param {string} op @param {Query} q */
 const route = async (w, env, op, q) => {
   const url = new URL(`https://plane/?op=${op}`);
   for (const [k, v] of Object.entries(q)) url.searchParams.set(k, String(v));
@@ -32,10 +57,17 @@ const route = async (w, env, op, q) => {
 };
 
 const FOUNDER_IS = { kind: "founder", member: null };
+/** @param {string} m */
 const MEMBER_IS = (m) => ({ kind: "member", member: m });
-const isUndetermined = (d) => !!d && d.kind === "undetermined" && d.member === null
-  && d.detail === DELIVERER_UNDETERMINED_DETAIL;
-const kindOf = (d) => (d && typeof d === "object") ? (d.kind === "member" ? `member:${d.member}` : d.kind) : `ABSENT(${JSON.stringify(d)})`;
+/* each member read as reading it reads it: undefined where the value is no object or has none */
+/** @param {unknown} d */
+const isUndetermined = (d) => !!d && typeof d === "object" && ("kind" in d ? d.kind : undefined) === "undetermined"
+  && ("member" in d ? d.member : undefined) === null
+  && ("detail" in d ? d.detail : undefined) === DELIVERER_UNDETERMINED_DETAIL;
+/** @param {unknown} d */
+const kindOf = (d) => (d && typeof d === "object")
+  ? (("kind" in d ? d.kind : undefined) === "member" ? `member:${"member" in d ? d.member : undefined}` : ("kind" in d ? d.kind : undefined))
+  : `ABSENT(${JSON.stringify(d)})`;
 
 const CASE = "CASE-2026-0001", LEGACY_CASE = "CASE-2026-0002";
 const LEAD = "INQ-2026-0001", OLD_LEAD = "INQ-2026-0002";
@@ -46,6 +78,8 @@ const VERIFY = localize("public-read.worker.verify_tamper_evident", "tamper-EVID
   + localize("public-read.worker.verify_member_pair_in_document", " Each finding's `strength` and its own `edition` are stated in the CASE DOCUMENT carried above (`case_strength`, `case_roles`), under the case document's signature: publishing wrote nothing on any finding, so its own signature covers the finding as its project concluded it, and the pair is this case's reading of those bytes.");
 
 /* One case edition's commit, as ratification makes it; `deliveredBy` omitted is a legacy commit (no deliverer). */
+/** @param w the world (publication's fixture world, unstated) @param {string} caseId @param {unknown} project
+ *  @param {{bundle_id: string, version_sha: unknown}[]} roster @param {string | undefined} deliveredBy */
 function commitCase(w, caseId, project, roster, deliveredBy) {
   /* A /5 edition, so one signed before T28 (publication R58): its rows as its commit wrote them then. */
   const r = legacyCaseCommit(w, { case: caseId, edition: 1, project,
@@ -54,6 +88,7 @@ function commitCase(w, caseId, project, roster, deliveredBy) {
   assert.equal(r.ok, true, `commitCaseEdition ${caseId}: ${JSON.stringify(r).slice(0, 300)}`);
   return r;
 }
+/** @param w the world (publication's fixture world, unstated) @param {string} bundleId @param {string | undefined} deliveredBy */
 function commitFinding(w, bundleId, deliveredBy) {
   const bundleSha = w.head(bundleId);
   const r = w.record.transact(() => w.p.commitEdition({ bundleId, bundleSha, title: `Finding ${bundleId}`,
@@ -74,9 +109,12 @@ function record() {
   for (const m of ["iris", "gus"]) w.member(m);
   const proj = w.project("Parks", "iris");
   const env = { PUBLISHED: bucket() };
+  /** @param {string} id */
   const put = (id) => env.PUBLISHED.m.set(`bio/published/${w.head(id)}`, new TextEncoder().encode(w.text(id)));
-  for (const [caseId, lead, deliveredCase, deliveredFinding] of [[CASE, LEAD, "founder", V("gus")],
-                                                                 [LEGACY_CASE, OLD_LEAD, undefined, undefined]]) {
+  /** @type {[string, string, string | undefined, string | undefined][]} */
+  const cases = [[CASE, LEAD, "founder", V("gus")],
+                 [LEGACY_CASE, OLD_LEAD, undefined, undefined]];
+  for (const [caseId, lead, deliveredCase, deliveredFinding] of cases) {
     w.inquiry(lead);
     const pin = w.head(lead);
     w.prepare(caseId, 1, { format: "bio-case-document/5", project: proj, roles: [{ target: lead, version_sha: pin }],
@@ -91,19 +129,21 @@ function record() {
   commitFinding(w, OLD_LOOSE, undefined);
   return { w, env, proj };
 }
+/** @param w the world (publication's fixture world, unstated) @param {{PUBLISHED: Bucket}} env @param {string} caseId */
 async function assemble(w, env, caseId) {
   const cs = w.p.caseEditionState(caseId, 1, "test-group");
   assert.equal(cs.complete, true);
   const out = await assembleCaseContainer({ env, stub: stubOf(w), storeName: "bio", cs, via: "test" });
-  assert.match(String(out.manifest_sha), /^[0-9a-f]{64}$/, `assembled ${caseId}: ${JSON.stringify(out).slice(0, 300)}`);
+  assert.match(String("manifest_sha" in out ? out.manifest_sha : undefined), /^[0-9a-f]{64}$/, `assembled ${caseId}: ${JSON.stringify(out).slice(0, 300)}`);
   return out;
 }
 
 test("R2 (deliverer) publishedList and publishedEditions name the signer and, beside it, who DELIVERED — the founder, a member, or undetermined, stated, where nothing was recorded", () => {
   const { w } = record();
   for (const list of [w.pr.publishedList(), w.read("publishedlist")]) {
-    const row = (id) => list.bundles.find((b) => b.bundle_id === id);
-    assert.deepEqual(list.bundles.map((b) => b.bundle_id).sort(), [LOOSE, OLD_LOOSE, LEAD, OLD_LEAD].sort());
+    /** @param {string} id */
+    const row = (id) => list.bundles.find((/** @type {ListRowRead} */ b) => b.bundle_id === id);
+    assert.deepEqual(list.bundles.map((/** @type {ListRowRead} */ b) => b.bundle_id).sort(), [LOOSE, OLD_LOOSE, LEAD, OLD_LEAD].sort());
     assert.deepEqual([row(LEAD).attestor_member, row(LEAD).delivered_by], ["h_iris", MEMBER_IS("h_gus")]);
     assert.deepEqual([row(LOOSE).attestor_member, row(LOOSE).delivered_by], ["h_iris", FOUNDER_IS]);
     for (const id of [OLD_LEAD, OLD_LOOSE]) {
@@ -111,12 +151,12 @@ test("R2 (deliverer) publishedList and publishedEditions name the signer and, be
       assert.ok(isUndetermined(row(id).delivered_by), `${id}: undetermined, never back-filled from iris: ${JSON.stringify(row(id).delivered_by)}`);
     }
     /* THE TABLE: no determined deliverer equals its signer */
-    assert.deepEqual(list.bundles.filter((b) => kindOf(b.delivered_by) === `member:${b.attestor_member}`).map((b) => b.bundle_id), []);
+    assert.deepEqual(list.bundles.filter((/** @type {ListRowRead} */ b) => kindOf(b.delivered_by) === `member:${b.attestor_member}`).map((/** @type {ListRowRead} */ b) => b.bundle_id), []);
   }
   for (const [id, want] of [[LEAD, "member:h_gus"], [LOOSE, "founder"], [OLD_LEAD, "undetermined"], [OLD_LOOSE, "undetermined"]]) {
     for (const eds of [w.pr.publishedEditions(id), w.read("publishededitions", { id })]) {
       assert.equal(eds.ok, true);
-      assert.deepEqual(eds.editions.map((e) => [e.edition, e.attestor_member, kindOf(e.delivered_by)]), [[1, "h_iris", want]]);
+      assert.deepEqual(eds.editions.map((/** @type {EditionRead} */ e) => [e.edition, e.attestor_member, kindOf(e.delivered_by)]), [[1, "h_iris", want]]);
       if (want === "undetermined") assert.ok(isUndetermined(eds.editions[0].delivered_by));
     }
   }
@@ -134,7 +174,7 @@ test("R3 (deliverer) publishedCase states who delivered its case document and ea
     assert.deepEqual([f.bundle_id, f.attestor.member, f.delivered_by], [LEAD, "h_iris", MEMBER_IS("h_gus")]);
     assert.deepEqual([pc.document.attestor.member, pc.document.delivered_by], ["h_iris", FOUNDER_IS]);
     /* the manifest it serves beside the findings: the case document's deliverer is read there, the finding's too */
-    assert.equal(pc.manifest_sha, out.manifest_sha);
+    assert.equal(pc.manifest_sha, "manifest_sha" in out ? out.manifest_sha : undefined);
     assert.deepEqual([pc.manifest.case_document.attestor.member, pc.manifest.case_document.delivered_by], ["iris", FOUNDER_IS]);
     assert.deepEqual([pc.manifest.findings[0].attestor.member, pc.manifest.findings[0].delivered_by], ["iris", MEMBER_IS("gus")]);
   }
@@ -144,7 +184,7 @@ test("R3 (deliverer) publishedCase states who delivered its case document and ea
                    [true, null, "h_iris", FOUNDER_IS]);
   /* the legacy rows: signer named, deliverer undetermined, on the finding, the document and the served manifest */
   const lc = w.pr.publishedCase({ caseId: LEGACY_CASE });
-  assert.equal(lc.manifest_sha, legacyOut.manifest_sha);
+  assert.equal(lc.manifest_sha, "manifest_sha" in legacyOut ? legacyOut.manifest_sha : undefined);
   for (const [who, d, named] of [["finding", lc.findings[0], "h_iris"], ["document", lc.document, "h_iris"],
                                  ["manifest document", lc.manifest.case_document, "iris"], ["manifest finding", lc.manifest.findings[0], "iris"]]) {
     assert.equal(d.attestor.member, named, `${who}: the signer is still named`);
@@ -154,31 +194,35 @@ test("R3 (deliverer) publishedCase states who delivered its case document and ea
   assert.equal(oldLoose.findings[0].attestor.member, "h_iris");
   assert.ok(isUndetermined(oldLoose.findings[0].delivered_by));
   /* the Worker's public case read relays the same */
-  const r = await (await route(w, env, "publishedcase", { id: CASE })).json();
-  assert.deepEqual([kindOf(r.findings[0].delivered_by), kindOf(r.manifest.case_document.delivered_by)], ["member:h_gus", "founder"]);
+  const r = /** @type {WorkerCaseRead} */ (await (await route(w, env, "publishedcase", { id: CASE })).json());
+  assert.deepEqual([kindOf(firstOf(r.findings, "the Worker's publishedcase").delivered_by), kindOf(r.manifest.case_document.delivered_by)], ["member:h_gus", "founder"]);
 });
 
 test("R6 (deliverer) the container a stranger holds carries delivered_by beside every attestor, and its verify sentence says which field the signature covers and which is this group's Civicsmith's record (T34-87, DEC-149: no \"this instance\")", async () => {
   const { w, env } = record();
+  /** @param {unknown} sha256 */
   const readManifest = async (sha256) => {
     const zr = await route(w, env, "publishedbytes", { sha256, format: "zip" });
     assert.equal(zr.status, 200);
     const zip = new Uint8Array(await zr.arrayBuffer());
     const zc = await readContainer(zip);
     assert.equal(zc.ok, true);
-    return JSON.parse(new TextDecoder().decode((await readPart(zip, zc, "MANIFEST.json")).bytes));
+    const part = await readPart(zip, zc, "MANIFEST.json");
+    return /** @type {ManifestRead} */ (JSON.parse(new TextDecoder().decode("bytes" in part ? part.bytes : undefined)));
   };
-  const man = await readManifest((await assemble(w, env, CASE)).manifest_sha);
+  const assembled = await assemble(w, env, CASE);
+  const man = await readManifest("manifest_sha" in assembled ? assembled.manifest_sha : undefined);
   assert.deepEqual([man.format, man.case_document.attestor.member, kindOf(man.case_document.delivered_by),
-                    man.findings[0].attestor.member, kindOf(man.findings[0].delivered_by)],
+                    firstOf(man.findings, "the manifest").attestor.member, kindOf(firstOf(man.findings, "the manifest").delivered_by)],
                    ["bio-case-container/6", "iris", "founder", "iris", "member:gus"]);
   assert.equal(typeof man.verify, "string");
   /* T34-87 (DEC-149; K1821): the voice for a reader with no credential, at worker.mjs' three rows of this sentence */
   assert.equal(man.verify, VERIFY);
   assert.doesNotMatch(man.verify, /this instance|the instance's|this copy|this plane/i);
-  const legacy = await readManifest((await assemble(w, env, LEGACY_CASE)).manifest_sha);
+  const legacyAssembled = await assemble(w, env, LEGACY_CASE);
+  const legacy = await readManifest("manifest_sha" in legacyAssembled ? legacyAssembled.manifest_sha : undefined);
   assert.equal(legacy.format, "bio-case-container/6");
-  for (const d of [legacy.case_document, legacy.findings[0]]) {
+  for (const d of [legacy.case_document, firstOf(legacy.findings, "the legacy manifest")]) {
     assert.equal(d.attestor.member, "iris");
     assert.ok(isUndetermined(d.delivered_by), `the legacy container states undetermined: ${JSON.stringify(d.delivered_by)}`);
   }

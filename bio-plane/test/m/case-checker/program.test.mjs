@@ -15,7 +15,22 @@ import { unresolvableSpecifiers } from "../../../scripts/fleet-bundle.mjs";
 import * as CG from "../../../src/case-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { like, caseFile, keyFor, A, MINUTES, MINUTES_BYTES } from "./fixture.mjs";
+/** @import { CaseCheck, CaseCheckArgs } from "../../../src/case-checker/index.mjs" */
 
+/** A value the test relies on being there: absent, the test fails here, where reading it threw a TypeError before.
+ *  @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { if (v === null || v === undefined) assert.fail("missing"); return v; };
+/** Whether a thrown error is the program's exit with that status, and its standard output, as `e.status` and `e.stdout`
+ *  read them; anything else answers false, as reading its members did (null or undefined fails the test, `present`).
+ *  @param {unknown} e @param {number} status @param {(stdout: string) => boolean} says */
+const exited = (e, status, says) => { const o = present(e); return typeof o === "object" && o !== null && "status" in o && o.status === status
+  && "stdout" in o && typeof o.stdout === "string" && says(o.stdout); };
+/** What the measuring process reports (`measuredReads`): each start measured, the parse counts, the first read's time and
+ *  the two reads. @typedef {{measured: boolean, ms: number, reason?: string}} Measure */
+/** @typedef {{index: Measure, data: Measure, atImport: number, afterFirst: number, afterAll: number, firstMs: number,
+ *  first: string, second: string, same: boolean}} Measured */
+
+/** @param {string} s */
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const P = CC.caseCheckerProgramText();
 
@@ -59,11 +74,14 @@ test("R13 R16 R20 R22: run offline from an empty directory, the program prints e
     cf.parts.forEach((p, i) => writeFileSync(join(dir, `part${i + 1}.zip`), p));
     writeFileSync(join(dir, "minutes.pdf"), MINUTES_BYTES);
     writeFileSync(join(dir, "keys.txt"), `# the group's published keys\n${["group", "alice", "bob"].map((k) => keyFor(k).line).join("\n")}\n`);
+    /** @param {...string} args */
     const run = (...args) => execFileSync(process.execPath, ["case-checker.mjs", ...args], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH } });
-    for (const [args, call] of [
+    /** @type {Array<[string[], CaseCheckArgs]>} */
+    const runs = [
       [["part1.zip", "part2.zip"], { parts: cf.parts }],
       [["part1.zip", "part2.zip", "--document", "minutes.pdf", "--keys", "keys.txt"],
-       { parts: cf.parts, documents: [Buffer.from(MINUTES_BYTES)], keys: ["group", "alice", "bob"].map((k) => keyFor(k).line) }]]) {
+       { parts: cf.parts, documents: [Buffer.from(MINUTES_BYTES)], keys: ["group", "alice", "bob"].map((k) => keyFor(k).line) }]];
+    for (const [args, call] of runs) {
       const out = run(...args);
       const expected = await CC.checkCaseFile(call);
       const lines = out.split("\n");
@@ -74,22 +92,23 @@ test("R13 R16 R20 R22: run offline from an empty directory, the program prints e
     /* R22 in the program: a /2 case file carrying a criteria file, judged offline by the bundled R21 */
     const v2 = caseFile({ criteria: [{ standard: "STD-2026-0001-x", portion: null, designation: "x", edition: "1", issuer: "x", citation: "x",
       access: "paywalled", body: null, binds: false, passages: [], label: "Benchmark · not binding", access_words: word("label.standardaccess.paywalled") }] });
-    writeFileSync(join(dir, "v2.zip"), v2.parts[0]);
-    const v2out = JSON.parse(run("v2.zip").replace(/^[^{]*/s, ""));
+    writeFileSync(join(dir, "v2.zip"), present(v2.parts[0]));
+    const v2out = /** @type {CaseCheck} the program's own answer, decoded */ (JSON.parse(run("v2.zip").replace(/^[^{]*/s, "")));
     assert.equal(v2out.format, "bio-case-file/2");
     assert.equal(canonicalJson(v2out), canonicalJson(await CC.checkCaseFile({ parts: v2.parts })));
-    assert.deepEqual(v2out.standards_use.unjudged.map((u) => [u.standard, u.check]), [["STD-2026-0001-x", "COPYRIGHTED_TEXT_CARRIED"]]);
-    assert.match(P.text.split("\n")[0], /^\/\/ Civicsmith case checker \(bio-case-file\/1, bio-case-file\/2, bio-case-file\/3, bio-case-file\/4\)\./);
+    assert.deepEqual(present(present(v2out.standards_use).unjudged).map((u) => [u.standard, u.check]), [["STD-2026-0001-x", "COPYRIGHTED_TEXT_CARRIED"]]);
+    assert.match(present(P.text.split("\n")[0]), /^\/\/ Civicsmith case checker \(bio-case-file\/1, bio-case-file\/2, bio-case-file\/3, bio-case-file\/4\)\./);
     assert.equal(run("part1.zip", "part2.zip").split("\n")[0], `${A}: ${word("screen.imported.result.part")}`);
-    assert.equal(JSON.parse(run("part1.zip", "part2.zip").replace(/^[^{]*/s, "")).calculations[0].result, "agrees");
+    assert.equal(present(/** @type {CaseCheck} the program's own answer, decoded */ (JSON.parse(run("part1.zip", "part2.zip").replace(/^[^{]*/s, ""))).calculations[0]).result, "agrees");
     /* a file it cannot read: exit status 2, saying so */
-    assert.throws(() => run("nope.zip"), (e) => e.status === 2 && like("case-checker.text.read", { path: "nope.zip" }).test(e.stdout.trimEnd()));
-    assert.throws(() => run(), (e) => e.status === 2 && /usage:/.test(e.stdout));
+    assert.throws(() => run("nope.zip"), /** @param {unknown} e */ (e) => exited(e, 2, (stdout) => like("case-checker.text.read", { path: "nope.zip" }).test(stdout.trimEnd())));
+    assert.throws(() => run(), /** @param {unknown} e */ (e) => exited(e, 2, (stdout) => /usage:/.test(stdout)));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("R13: runProgram, the program's own entry, answers what it prints and its status", async () => {
   const cf = caseFile();
+  /** @type {Map<string | undefined, Uint8Array | undefined>} */
   const files = new Map([["a.zip", cf.parts[0]]]);
   const out = await CC.runProgram(["a.zip"], async (p) => { if (!files.has(p)) throw new Error("no such file"); return files.get(p); });
   assert.equal(out.status, 0);
@@ -101,6 +120,7 @@ test("R13: runProgram, the program's own entry, answers what it prints and its s
 /* R25: a fresh process measures the module's import as bundler R31 measures a global scope (`measureStart`: a fresh import,
  * timed), with every JSON.parse of the program's data counted, then reads the program by each way in: the parse count
  * shows when the program was built from its data. */
+/** @param {string} read @returns {Measured} */
 function measuredReads(read) {
   const here = new URL("../../../", import.meta.url);
   const script = `
@@ -122,11 +142,12 @@ function measuredReads(read) {
     process.stdout.write(JSON.stringify({ index, data, atImport, afterFirst, afterAll: parses, firstMs, first, second, same }));`;
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   assert.equal(r.status, 0, r.stderr);
-  return JSON.parse(r.stdout);
+  return /** @type {Measured} the measuring process's own report, decoded */ (JSON.parse(r.stdout));
 }
 
 test("R25: importing the module builds no text of the program; it is read once, on the first read of the program (caseCheckerProgramText, caseCheckerProgram or the casechecker read), and reused after", async () => {
   const built = await buildProgram();
+  /** @type {{[way: string]: string}} */
   const ways = {
     caseCheckerProgramText: "(m) => m.caseCheckerProgramText().text",
     caseCheckerProgram: "(m) => m.caseCheckerProgram().program",

@@ -10,10 +10,12 @@ import { CITED_PARTS_MAX, RATIFIED_CASES_MAX, RESTING_CAPTURES_MAX, RESTING_FIND
 const F = "INQ-2026-0001", G = "INQ-2026-0002", H = "INQ-2026-0003";
 const DOC1 = "INFO-2026-0001-minutes", DOC2 = "INFO-2026-0002-budget", DOC3 = "INFO-2026-0003-memo",
       DOC4 = "INFO-2026-0004-parent";
+/** @param {string} id @returns {string} */
 const captureOf = (id) => sha(`the text of ${id}`);
 
 /* CASE-2026-0001 edition 1 over F and G at their pins, both published, so the edition is ratified; its signed document
    cites `citations`. */
+/** @param {{citations?: Array<{target: string, version: unknown, capture?: string | null}>, format?: string}} [options] */
 function ratified({ citations = [], format = undefined } = {}) {
   const w = world();
   w.member("olive");
@@ -43,8 +45,10 @@ test("R41 caseCitedParts answers the documents a ratified case edition's signed 
   assert.equal(CITED_PARTS_MAX, 1000);
   for (const r of roles) assert.equal(JSON.stringify(w.p.caseCitedParts({ case: "CASE-2026-0001" }).parts).includes(r.target), false);
   /* a later edition: while unratified the latest ratified one answers; once signed and ratified, it does */
-  w.prepare("CASE-2026-0001", 2, { project: proj, roles: [roles[1]], citations: [{ target: DOC3, version: "pinned", capture: C3 }] });
-  w.signCase("CASE-2026-0001", 2, { project: proj, roster: [{ bundle_id: G, version_sha: roles[1].version_sha }], sig: SIG(8) });
+  const g = roles[1];
+  assert.ok(g);
+  w.prepare("CASE-2026-0001", 2, { project: proj, roles: [g], citations: [{ target: DOC3, version: "pinned", capture: C3 }] });
+  w.signCase("CASE-2026-0001", 2, { project: proj, roster: [{ bundle_id: G, version_sha: g.version_sha }], sig: SIG(8) });
   w.st.sql.exec(`UPDATE published_cases SET ratified_at=NULL WHERE edition=2`);
   assert.equal(w.p.caseCitedParts({ case: "CASE-2026-0001" }).edition, 1);
   assert.equal(w.p.caseCitedParts({ case: "CASE-2026-0001", edition: 2 }).reason, "NO_SUCH_CASE_EDITION");
@@ -65,11 +69,11 @@ test("R41 caseCitedParts answers the documents a ratified case edition's signed 
 test("R41 a document older than /4 signed no citations, so it has no parts; at most CITED_PARTS_MAX, and the answer says so", () => {
   const { w } = ratified({ format: "bio-case-document/3", citations: [{ target: DOC1, version: "pinned", capture: C1 }] });
   assert.deepEqual(w.p.caseCitedParts({ case: "CASE-2026-0001" }).parts, []);
-  const many = Array.from({ length: CITED_PARTS_MAX + 1 }, (_, i) => ({ target: `INFO-2026-${String(i).padStart(5, "0")}`,
+  const many = Array.from({ length: CITED_PARTS_MAX + 1 }, /** @param {unknown} _ @param {number} i */ (_, i) => ({ target: `INFO-2026-${String(i).padStart(5, "0")}`,
                                                                     version: "pinned", capture: sha(`c${i}`) }));
-  const { w: w2 } = ratified({ citations: many });
+  const w2 = ratified({ citations: many }).w;
   const big = w2.p.caseCitedParts({ case: "CASE-2026-0001" });
-  assert.deepEqual([big.parts.length, big.truncated, big.parts[0]], [CITED_PARTS_MAX, true,
+  assert.deepEqual([big.parts?.length, big.truncated, big.parts?.[0]], [CITED_PARTS_MAX, true,
                    { bundle_id: "INFO-2026-00000", capture_sha: sha("c0") }]);
 });
 
@@ -85,6 +89,7 @@ test("R41 R43 are registered together as reevaluation's registerCaseParts (its R
 
 test("R43 ratifiedCases answers the cases holding a ratified edition, in id order after `after`, at most `limit`, the cursor null exactly when no case follows", () => {
   const { w } = ratified();
+  /** @param {string} id @param {string | null} ratifiedAt @param {number} [edition] */
   const add = (id, ratifiedAt, edition = 1) => w.st.sql.exec(
     `INSERT INTO published_cases (case_id, edition, opened, ratified_at) VALUES (?, ?, ?, ?)`, id, edition, NOW, ratifiedAt);
   add("CASE-2026-0005", NOW); add("CASE-2026-0003", NOW); add("CASE-2026-0003", null, 2); add("CASE-2026-0004", null);
@@ -94,8 +99,11 @@ test("R43 ratifiedCases answers the cases holding a ratified edition, in id orde
   assert.deepEqual(w.p.ratifiedCases({}), { ok: true, cases: all, limit: RATIFIED_CASES_MAX, cursor: null });
   assert.equal(RATIFIED_CASES_MAX, 1000);
   /* followed by its cursor to the end, a page at a time */
+  /** @type {string[]} */
   const seen = [];
-  let after = null, pages = 0;
+  /** @type {string | null | undefined} */
+  let after = null;
+  let pages = 0;
   do {
     const page = w.p.ratifiedCases({ after, limit: 3 });
     seen.push(...page.cases);
@@ -122,8 +130,10 @@ function resting() {
   w.signFinding(DOC1, { sig: SIG(4) });
   w.inquiry(F, { legs: [{ target: DOC1 }, { target: DOC2 }] });
   const roles = [{ target: F, version_sha: w.head(F) }];
+  const pin = roles[0];
+  assert.ok(pin);
   w.prepare("CASE-2026-0001", 1, { project: proj, roles });
-  w.signCase("CASE-2026-0001", 1, { project: proj, roster: [{ bundle_id: F, version_sha: roles[0].version_sha }] });
+  w.signCase("CASE-2026-0001", 1, { project: proj, roster: [{ bundle_id: F, version_sha: pin.version_sha }] });
   w.signFinding(F, { sig: SIG(5), edges: [{ to: DOC1, kind: "cites", disclosure: "serve" },
                                            { to: DOC2, kind: "cites", disclosure: "serve" },
                                            { to: DOC4, kind: "division_parent", disclosure: "name" }] });
@@ -134,6 +144,7 @@ function resting() {
 
 test("R42 restingCapturesOf answers each capture a ratified finding's published basis rests on, served or held, with the findings and their owning projects, in capture order", () => {
   const { w, proj, roles } = resting();
+  /** @param {Array<string | null>} xs */
   const byOrder = (xs) => [...xs].sort();
   const got = w.p.restingCapturesOf({});
   assert.deepEqual(got.captures.map((c) => c.capture_sha), byOrder([captureOf(DOC1), captureOf(DOC2)]),
@@ -146,11 +157,13 @@ test("R42 restingCapturesOf answers each capture a ratified finding's published 
   assert.deepEqual(w.p.restingCapturesOf({}).captures.map((c) => c.capture_sha), byOrder([captureOf(DOC1), captureOf(DOC2)]));
   /* a second case of another project pinning F: each capture names both projects; a pre-DEC-72 case, null */
   const other = w.project("Roads", "olive");
+  const pin = roles[0];
+  assert.ok(pin);
   w.prepare("CASE-2026-0002", 1, { project: other, roles });
-  w.signCase("CASE-2026-0002", 1, { project: other, roster: [{ bundle_id: F, version_sha: roles[0].version_sha }] });
-  assert.deepEqual(w.p.restingCapturesOf({}).captures[0].findings, [{ bundle_id: F, projects: byOrder([proj, other]) }]);
+  w.signCase("CASE-2026-0002", 1, { project: other, roster: [{ bundle_id: F, version_sha: pin.version_sha }] });
+  assert.deepEqual(w.p.restingCapturesOf({}).captures[0]?.findings, [{ bundle_id: F, projects: byOrder([proj, other]) }]);
   w.st.sql.exec(`DELETE FROM cases WHERE case_id='CASE-2026-0002'`);
-  assert.deepEqual(w.p.restingCapturesOf({}).captures[0].findings[0].projects, [null, proj]);
+  assert.deepEqual(w.p.restingCapturesOf({}).captures[0]?.findings[0]?.projects, [null, proj]);
   /* a capture homed on a bundle that no longer exists rests nothing */
   w.st.sql.exec(`UPDATE register SET bundle_id='GONE-1' WHERE capture_sha=?`, captureOf(DOC2));
   assert.deepEqual(w.p.restingCapturesOf({}).captures.map((c) => c.capture_sha), [captureOf(DOC1)]);
@@ -159,16 +172,19 @@ test("R42 restingCapturesOf answers each capture a ratified finding's published 
 test("R42 restingCapturesOf pages by capture after `after`, limit clamped to 1â€“1,000, its cursor followed to the end, writing nothing", () => {
   const { w } = resting();
   /* many captures homed on DOC1 */
-  const extra = Array.from({ length: 25 }, (_, i) => sha(`capture ${i}`));
+  const extra = Array.from({ length: 25 }, /** @param {unknown} _ @param {number} i */ (_, i) => sha(`capture ${i}`));
   for (const c of extra)
     w.st.sql.exec(`INSERT INTO register (capture_sha, bundle_id, path, encoding, bytes, registered) VALUES (?, ?, ?, 'utf8', 1, ?)`,
                   c, DOC1, `snapshots/${c}.txt`, NOW);
   const all = [...extra, captureOf(DOC1), captureOf(DOC2)].sort();
   const before = w.snapshot();
+  /** @type {Array<string | null>} */
   const seen = [];
-  let after = null, pages = 0, last = null;
+  /** @type {string | null | undefined} */
+  let after = null;
+  let pages = 0;
   do {
-    last = w.p.restingCapturesOf({ after, limit: 7 });
+    const last = w.p.restingCapturesOf({ after, limit: 7 });
     assert.ok(last.captures.length <= 7);
     seen.push(...last.captures.map((c) => c.capture_sha));
     assert.equal(last.truncated, last.cursor !== null);
@@ -185,13 +201,14 @@ test("R42 restingCapturesOf pages by capture after `after`, limit clamped to 1â€
 
 /* N315: `n` ratified findings resting on DOC1 (a served edge each, a published edition each, rostered by one ratified
    case edition of PROJ-1), and `captures` more captures homed on DOC1 beside its own. Written as the rows R22 writes. */
+/** @param {number} n @param {number} [captures] */
 function crowded(n, captures = 0) {
   const w = world();
   w.member("olive");
   w.doc(DOC1);
   w.st.sql.exec(`INSERT INTO cases (case_id, project_id, opened) VALUES ('CASE-2026-0001', 'PROJ-1', ?)`, NOW);
   w.st.sql.exec(`INSERT INTO published_cases (case_id, edition, opened, ratified_at) VALUES ('CASE-2026-0001', 1, ?, ?)`, NOW, NOW);
-  const ids = Array.from({ length: n }, (_, i) => `INQ-2026-${String(i + 1).padStart(5, "0")}`);
+  const ids = Array.from({ length: n }, /** @param {unknown} _ @param {number} i */ (_, i) => `INQ-2026-${String(i + 1).padStart(5, "0")}`);
   ids.forEach((f, i) => {
     w.st.sql.exec(`INSERT INTO published_case_members (case_id, edition, ord, bundle_id, version_sha, role)
                    VALUES ('CASE-2026-0001', 1, ?, ?, ?, 'load_bearing')`, i, f, sha(f));
@@ -200,7 +217,7 @@ function crowded(n, captures = 0) {
     w.st.sql.exec(`INSERT INTO published_edges (from_bundle, to_bundle, kind, disclosure, published) VALUES (?, ?, 'cites', 'serve', ?)`,
                   f, DOC1, NOW);
   });
-  const extra = Array.from({ length: captures }, (_, i) => sha(`capture ${i}`));
+  const extra = Array.from({ length: captures }, /** @param {unknown} _ @param {number} i */ (_, i) => sha(`capture ${i}`));
   for (const c of extra)
     w.st.sql.exec(`INSERT INTO register (capture_sha, bundle_id, path, encoding, bytes, registered) VALUES (?, ?, ?, 'utf8', 1, ?)`,
                   c, DOC1, `snapshots/${c}.txt`, NOW);
@@ -213,23 +230,23 @@ test("R42 each capture answers at most 200 of its resting findings, in finding i
   const at = crowded(200);
   const one = at.w.p.restingCapturesOf({}).captures;
   assert.equal(one.length, 1);
-  assert.deepEqual(one[0].findings.map((f) => f.bundle_id), at.ids);
-  assert.equal(one[0].findings_truncated, false);
-  assert.deepEqual(one[0].findings[0].projects, ["PROJ-1"]);
+  assert.deepEqual(one[0]?.findings.map((f) => f.bundle_id), at.ids);
+  assert.equal(one[0]?.findings_truncated, false);
+  assert.deepEqual(one[0]?.findings[0]?.projects, ["PROJ-1"]);
   /* one past it: the first 200 by id, and it says more rest on it */
   const over = crowded(201);
   const cut = over.w.p.restingCapturesOf({}).captures[0];
-  assert.deepEqual(cut.findings.map((f) => f.bundle_id), over.ids.slice(0, 200));
-  assert.equal(cut.findings_truncated, true);
+  assert.deepEqual(cut?.findings.map((f) => f.bundle_id), over.ids.slice(0, 200));
+  assert.equal(cut?.findings_truncated, true);
   /* a finding several projects own still counts once toward the bound */
   over.w.st.sql.exec(`INSERT INTO cases (case_id, project_id, opened) VALUES ('CASE-2026-0002', 'PROJ-2', ?)`, NOW);
   over.w.st.sql.exec(`INSERT INTO published_cases (case_id, edition, opened, ratified_at) VALUES ('CASE-2026-0002', 1, ?, ?)`, NOW, NOW);
   over.w.st.sql.exec(`INSERT INTO published_case_members (case_id, edition, ord, bundle_id, version_sha, role)
                       SELECT 'CASE-2026-0002', 1, ord, bundle_id, version_sha, role FROM published_case_members WHERE case_id='CASE-2026-0001'`);
   const both = over.w.p.restingCapturesOf({}).captures[0];
-  assert.equal(both.findings.length, 200);
-  assert.deepEqual(both.findings[0].projects, ["PROJ-1", "PROJ-2"]);
-  assert.equal(both.findings_truncated, true);
+  assert.equal(both?.findings.length, 200);
+  assert.deepEqual(both?.findings[0]?.projects, ["PROJ-1", "PROJ-2"]);
+  assert.equal(both?.findings_truncated, true);
 });
 
 test("R42 a page answers at most 10,000 resting findings, ending at the last capture answered whole, its cursor followed on", () => {

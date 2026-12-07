@@ -6,15 +6,68 @@ import { DOCS, KIND_SETS, SCALARS, NOW, TODAY } from "./corpus.mjs";
 import { leadLegFindings } from "../../../src/inquiry-grammar/grammar.mjs";
 import { themeLegFindings } from "../../../src/connections/checks.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
+/** @import { Finding } from '../../../src/record-grammar/frontmatter.mjs' */
+/** @import { CheckRow } from '../../../src/action-grammar/checks.mjs' */
+/** @import * as AG from '../../../src/action-grammar/index.mjs' */
+
+/** A JSON object's members, any value each. @typedef {{[name: string]: unknown}} Members */
+/** A JSON list, any value each. @typedef {unknown[]} List */
+/** What `pushed` answers: the findings pushed, as JSON holds them, and whether the call answered anything.
+ *  @typedef {{findings: Finding[], answered: boolean}} Pushed */
+/** The audit's findings over one document, by the instance kinds it was handed (`KIND_SETS`).
+ *  @typedef {{none: Finding[], product: Finding[], "test-profile": Finding[]}} AuditAnswer */
+/** What `overDoc` answers over one document: each reader's and arm's answer, as JSON holds it.
+ *  @typedef {{audit: AuditAnswer, actionBasis: Finding[], correspondence: Finding[], quotes: unknown[], lifecycle: unknown[],
+ *    recordsLawRefusal: unknown, recordsLawFindings: Finding[], recordsLawOf: unknown[], riskTierHistoryOf: unknown,
+ *    governingLawsOf: unknown, requestLifecycleOf: unknown, consequenceState: unknown, counterpartyFindings: Finding[],
+ *    respondsTo: Finding[]}} DocAnswer */
+/** A counterparty's three readings. @typedef {{office: unknown, name: unknown, isOffice: boolean}} CounterpartyAnswer */
+/** The scalar readers' answers, by reader.
+ *  @typedef {{riskTierState: unknown[], quoteValue: unknown[], isQuoteEntry: boolean[], lawProposalLabel: unknown[],
+ *    kindReadsAsWritten: boolean[], actionKinds: unknown[], counterparty: CounterpartyAnswer[], clockMoves: unknown[]}} ScalarAnswers */
+/** What `suite` answers: the values and rows by name, each document's answers by id, the scalar readers' answers.
+ *  @typedef {{values: Members, rows: Members, docs: {[id: string]: DocAnswer}, scalars: ScalarAnswers}} SuiteAnswer */
+/** A row as `golden.json` recorded it. @typedef {{[code: string]: CheckRow}} RecordedTable */
+/** One document's answers as `golden.json` recorded them: the audit's by instance kinds, every other by name.
+ *  @typedef {{audit: Members, [part: string]: unknown}} RecordedDoc */
+/** `golden.json`: the suite's answer over the code before the move, read back.
+ *  @typedef {{values: Members, rows: {[table: string]: RecordedTable}, docs: {[id: string]: RecordedDoc}, scalars: Members}} Golden */
+/** The values the module provides by name.
+ *  @typedef {"ACTION_KINDS" | "PRODUCT_KINDS" | "ACTION_BASIS_KINDS" | "CORRESPONDENCE_DIRECTIONS" | "RESOLUTIONS"
+ *    | "CORRESPONDENCE_STAGES" | "CORRESPONDENCE_OUTCOMES" | "DECISION_STAGES" | "LIFECYCLE_KEYS" | "QUOTE_KEYS" | "RISK_TIERS"
+ *    | "RFC_RESPONSE_WINDOW_PRECEDENT" | "LAW_LEVELS" | "RECORDS_LAW_MAX" | "ADDRESSEE_KINDS" | "AUDIENCE_DESCRIPTION_MAX"
+ *    | "RISK_TIER_REASON_MAX" | "RISK_TIER_HISTORY_MAX" | "GOVERNING_LAWS_MAX" | "CITATION_MAX" | "LAW_PROPOSAL_WHY_MAX"
+ *    | "DUE_UNDETERMINED_SAYS"} ValueName */
+/** The module's tables of rows, by name.
+ *  @typedef {"ACTION_FENCE_CHECKS" | "ACTION_ACT_CHECKS" | "GOVERNING_LAW_CHECKS" | "QUOTE_CHECKS" | "LIFECYCLE_CHECKS"
+ *    | "RISK_TIER_REVISION_CHECKS" | "RECORDS_LAW_FENCE_CHECKS" | "ACTION_CATALOGUE_CHECKS"} RowName */
+
+/** @param {unknown} v @returns {v is Members} */
+const isMembers = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+/** @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
+/** @param {unknown} v @returns {v is CheckRow} */
+const isRow = (v) => isMembers(v) && typeof v.check === "string" && typeof v.where === "string" && typeof v.translation === "string";
+/** @param {unknown} v @returns {v is RecordedTable} */
+const isTable = (v) => isMembers(v) && Object.values(v).every(isRow);
+/** @param {unknown} v @returns {v is RecordedDoc} */
+const isRecordedDoc = (v) => isMembers(v) && isMembers(v.audit);
+/** `golden.json`, decoded: this file's own record (R2).
+ *  @param {unknown} v @returns {v is Golden} */
+const isGolden = (v) => isMembers(v) && isMembers(v.values) && isMembers(v.scalars)
+  && isMembers(v.rows) && Object.values(v.rows).every(isTable)
+  && isMembers(v.docs) && Object.values(v.docs).every(isRecordedDoc);
 
 /* R7 (K1444 (iii); T33-72): the audit reads a clock entry's past date on the office's local day, `ctx.zone`. The golden
    file was recorded when it read the UTC day, so the suite hands it `UTC` (a zone, not a place), on which the local day is
    the UTC day and every finding is the recorded one; the local day in other zones is R7's own tests'. */
+/** @type {string} */
 export const ZONE = "UTC";
 
 /* K899 (1) (T20 layer 9): text a member reads says "record" where the code before the move said "bundle"; T34-87
    (DEC-149) re-words three more. T51 (K3949, the words pass) wrote those re-wordings into golden.json once, so the golden
    holds the words the product holds; each old phrase is kept here only to assert that none of them remains. */
+/** @type {string[]} */
 export const REWORDED = [
   "' is not a canonical bundle id",
   "point the edge at the ACTN- bundle whose correspondence this answers",
@@ -32,37 +85,66 @@ export const REWORDED = [
   "record a non-response as direction", "is not a leg block", "not a stage of a",
   /* T51 fix round 10 (R30): the leg label named the list index; the outcome and decision translations named their codes. */
   "action_basis[", ];
+/** `golden.json`'s text, as recorded. @type {string} */
 export const RECORDED = readFileSync(new URL("./golden.json", import.meta.url), "utf8");
-export const GOLDEN = JSON.parse(RECORDED);
+/** `golden.json`, read back; it is refused here when it is not of its recorded form.
+ *  @returns {Golden} */
+const readGolden = () => {
+  const read = JSON.parse(RECORDED);
+  if (!isGolden(read)) throw new Error("golden.json is not the suite's recorded answer");
+  return read;
+};
+/** @type {Golden} */
+export const GOLDEN = readGolden();
 
-/** JSON's view of a value, so a comparison with the golden file sees exactly what it holds. */
+/** JSON's view of a value, so a comparison with the golden file sees exactly what it holds.
+ *  @param {unknown} v @returns {unknown} */
 export const plain = (v) => (v === undefined ? { undefined: true } : JSON.parse(JSON.stringify(v)));
+/** @param {unknown} v @returns {unknown} */
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
-/** The findings `fn(findings)` pushes; it must answer nothing. */
+/** A finding as JSON holds it: each member that is not undefined, copied.
+ *  @param {Finding} f @returns {Finding} */
+const plainFinding = (f) => {
+  /** @type {Finding} */
+  const copy = { check: f.check, severity: f.severity, message: f.message };
+  if (f.repairable !== undefined) copy.repairable = f.repairable;
+  if (f.repairs !== undefined) copy.repairs = [...f.repairs];
+  if (f.code !== undefined) copy.code = f.code;
+  return copy;
+};
+/** The findings `fn(findings)` pushes; it must answer nothing.
+ *  @param {(findings: Finding[]) => unknown} fn
+ *  @returns {Pushed} */
 export function pushed(fn) {
+  /** @type {Finding[]} */
   const findings = [];
   const answer = fn(findings);
-  return { findings: plain(findings), answered: answer !== undefined };
+  return { findings: findings.map(plainFinding), answered: answer !== undefined };
 }
 
-/** The values the module provides by name (R2, R8's bounds), and its rows (R9). */
+/** The values the module provides by name (R2, R8's bounds), and its rows (R9).
+ *  @type {ValueName[]} */
 export const VALUE_NAMES = ["ACTION_KINDS", "PRODUCT_KINDS", "ACTION_BASIS_KINDS", "CORRESPONDENCE_DIRECTIONS", "RESOLUTIONS",
   "CORRESPONDENCE_STAGES", "CORRESPONDENCE_OUTCOMES", "DECISION_STAGES", "LIFECYCLE_KEYS", "QUOTE_KEYS", "RISK_TIERS",
   "RFC_RESPONSE_WINDOW_PRECEDENT", "LAW_LEVELS", "RECORDS_LAW_MAX", "ADDRESSEE_KINDS", "AUDIENCE_DESCRIPTION_MAX",
   "RISK_TIER_REASON_MAX", "RISK_TIER_HISTORY_MAX", "GOVERNING_LAWS_MAX", "CITATION_MAX", "LAW_PROPOSAL_WHY_MAX",
   "DUE_UNDETERMINED_SAYS"];
+/** @type {RowName[]} */
 export const ROW_NAMES = ["ACTION_FENCE_CHECKS", "ACTION_ACT_CHECKS", "GOVERNING_LAW_CHECKS", "QUOTE_CHECKS", "LIFECYCLE_CHECKS",
   "RISK_TIER_REVISION_CHECKS", "RECORDS_LAW_FENCE_CHECKS", "ACTION_CATALOGUE_CHECKS"];
 
-/** Every reader and arm over one document, as `actions` calls them. */
+/** Every reader and arm over one document, as `actions` calls them.
+ *  @param {typeof AG} api the module's face
+ *  @param {unknown} fm the document, any value
+ *  @returns {DocAnswer} */
 export function overDoc(api, fm) {
   const d = () => clone(fm);
-  const entries = Array.isArray(fm?.correspondence) ? fm.correspondence : [];
-  const audit = {};
-  for (const [k, kinds] of Object.entries(KIND_SETS))
-    audit[k] = pushed((f) => api.checkActionExtension({ fm: d(), nowMs: NOW, zone: ZONE, ...(kinds ? { actionKinds: kinds } : {}) }, f)).findings;
+  const entries = isMembers(fm) && isList(fm.correspondence) ? fm.correspondence : [];
+  /** @param {string[] | undefined} kinds */
+  const auditOver = (kinds) =>
+    pushed((f) => api.checkActionExtension({ fm: d(), nowMs: NOW, zone: ZONE, ...(kinds ? { actionKinds: kinds } : {}) }, f)).findings;
   return {
-    audit,
+    audit: { none: auditOver(KIND_SETS.none), product: auditOver(KIND_SETS.product), "test-profile": auditOver(KIND_SETS["test-profile"]) },
     actionBasis: pushed((f) => api.actionBasisFindings(d(), f)).findings,
     correspondence: pushed((f) => api.correspondenceFindings(d(), f)).findings,
     quotes: entries.map((_, i) => plain(api.quoteFindings(clone(entries), i))),
@@ -79,14 +161,23 @@ export function overDoc(api, fm) {
   };
 }
 
-/** The whole suite: values, rows, every document, every scalar reader. */
+/** The whole suite: values, rows, every document, every scalar reader.
+ *  @param {typeof AG} api the module's face
+ *  @returns {SuiteAnswer} */
 export function suite(api) {
+  /** @type {{[id: string]: DocAnswer}} */
   const docs = {};
   for (const [id, fm] of Object.entries(DOCS)) docs[id] = overDoc(api, fm);
+  /** @type {Members} */
+  const values = {};
+  for (const n of VALUE_NAMES) values[n] = plain(api[n]);
+  /** @type {Members} */
+  const rows = {};
+  for (const n of ROW_NAMES) rows[n] = plain(api[n]);
   const S = SCALARS;
   return {
-    values: Object.fromEntries(VALUE_NAMES.map((n) => [n, plain(api[n])])),
-    rows: Object.fromEntries(ROW_NAMES.map((n) => [n, plain(api[n])])),
+    values,
+    rows,
     docs,
     scalars: {
       riskTierState: S.riskTierState.map((v) => plain(api.riskTierState(clone(v)))),
@@ -104,13 +195,23 @@ export function suite(api) {
 
 /** R6, R7, R30 (T51 fix round 10): the lead and theme legs are judged by inquiry-grammar and connections, so what a document
  *  whose leg is one of them answers is read from those providers for the same input and the label this module hands them,
- *  never copied (K3810): the recorded golden holds their wording from before they took the caller's label. */
+ *  never copied (K3810): the recorded golden holds their wording from before they took the caller's label.
+ *  @type {string[]} */
 export const PROVIDER_LEG_DOCS = Object.keys(DOCS).filter((id) => /^leg-(lead|theme)$/.test(id));
+/* inquiry-grammar's `leadLegFindings` takes a leg as `FrontValue | undefined`, which a corpus document's leg (any value) is not
+   stated as, so the leg it is handed is left unstated until it takes any value (ARCH, "A conversion leaves unstated what a
+   provider cannot yet take"). */
+/** @param {string} label @param {Finding[]} findings @returns {boolean} */
+const leadLeg = (label, leg, findings) => leadLegFindings(label, leg, findings);
+/** @param {string} id one of `PROVIDER_LEG_DOCS` @returns {Finding[]} */
 export function providerLegFindings(id) {
+  /** @type {Finding[]} */
   const findings = [];
-  DOCS[id].action_basis.forEach((leg, i) => {
+  const doc = DOCS[id];
+  const legs = isMembers(doc) && isList(doc.action_basis) ? doc.action_basis : [];
+  legs.forEach((leg, i) => {
     const label = localize("action-grammar.grammar.basis_leg_label", "basis leg {i}", { i: String(i) });
-    leadLegFindings(label, leg, findings) || themeLegFindings(label, leg, findings);
+    leadLeg(label, leg, findings) || themeLegFindings(label, leg, findings);
   });
-  return plain(findings);
+  return findings.map(plainFinding);
 }

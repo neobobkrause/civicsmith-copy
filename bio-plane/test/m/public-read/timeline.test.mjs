@@ -9,7 +9,10 @@ import { publishedSix } from "./fixture.mjs";
 import { TIMELINE_SENTENCE } from "../../../src/public-read/index.mjs";
 import { timelineLines } from "../../../src/case-grammar/index.mjs";
 
+/** A timeline item as these tests read it. @typedef {{ord: unknown, when: unknown, label: unknown, ref: unknown, source: unknown}} Item */
+
 /* written as case-authoring writes it: the rows of both lanes, in any order, to case-grammar's one writer */
+/** @param {{they_did: object[], we_did: object[]}} t */
 const line = (t) => timelineLines([...t.we_did, ...t.they_did]);
 const THEY = [
   { lane: "they_did", ord: 0, when: { date: "2026-03-04", precision: "day" }, label: "The council approved the contract",
@@ -26,16 +29,17 @@ test("R27 publishedCase answers the timeline as signed: the two lanes apart, eac
   const { w } = publishedSix({ extra: line({ they_did: THEY, we_did: WE }) });
   const c = w.read("publishedcase", { id: "CASE-2026-0001" });
   assert.equal(c.ok, true, JSON.stringify(c).slice(0, 300));
+  /** @param {Item} i */
   const pick = (i) => [i.ord, i.when, i.label, i.ref, i.source];
   assert.deepEqual(c.timeline.they_did.map(pick), THEY.slice(0, 2).map(pick),
     "what they did, in its order; the undetermined date kept as held, with its bounds");
   assert.deepEqual(c.timeline.we_did.map(pick), WE.map(pick), "what we did, apart");
-  assert.deepEqual(c.timeline.placed_nowhere.they_did.map(pick), [pick(THEY[2])], "placed nowhere, listed apart in its lane");
+  assert.deepEqual(c.timeline.placed_nowhere.they_did.map(pick), THEY.slice(2).map(pick), "placed nowhere, listed apart in its lane");
   assert.deepEqual(c.timeline.placed_nowhere.we_did, []);
   assert.equal(c.timeline.detail, TIMELINE_SENTENCE);
   /* never interleaved: no lane holds another lane's item, and there is no merged list */
-  assert.equal(c.timeline.they_did.some((i) => WE.some((x) => x.ref === i.ref)), false);
-  assert.equal(c.timeline.we_did.some((i) => THEY.some((x) => x.ref === i.ref)), false);
+  assert.equal(c.timeline.they_did.some((/** @type {Item} */ i) => WE.some((x) => x.ref === i.ref)), false);
+  assert.equal(c.timeline.we_did.some((/** @type {Item} */ i) => THEY.some((x) => x.ref === i.ref)), false);
   assert.deepEqual(Object.keys(c.timeline).sort(), ["detail", "placed_nowhere", "they_did", "we_did"]);
 });
 
@@ -44,7 +48,7 @@ test("R27 each edition answers its own frozen timeline (nothing read live); a do
   const one = w.read("publishedcase", { id: "CASE-2026-0001", edition: 1 });
   const two = w.read("publishedcase", { id: "CASE-2026-0001", edition: 2 });
   assert.equal(two.ok, true, JSON.stringify(two).slice(0, 300));
-  assert.deepEqual(two.timeline.they_did.map((i) => i.ref), ["EVT-2026-0001"]);
+  assert.deepEqual(two.timeline.they_did.map((/** @type {Item} */ i) => i.ref), ["EVT-2026-0001"]);
   assert.deepEqual([one.timeline.they_did, one.timeline.we_did], [[], []], "edition 1 signed no timeline");
   assert.deepEqual(one.timeline.placed_nowhere, { they_did: [], we_did: [] });
 });

@@ -7,7 +7,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, readingLines, currentLines } from "../case-authoring/fixture.mjs";
 import { reviewOf } from "../../../src/review/index.mjs";
-import { sha as shaOf } from "./fixture.mjs";
+import { sha as shaOf, drafted, copied } from "./fixture.mjs";
+/** @import { Review, ReviewCopy, ReviewRefusal, DraftList, Finding } from "../../../src/review/index.mjs" */
+/** @import { BasisVersions } from "../../../src/basis-versions/index.mjs" */
 
 const DOC = "INFO-2026-0001-a";
 const Q = "INQ-2026-0001-q", OWN = "INQ-2026-0002-o", NONE = "INQ-2026-0003-n";
@@ -28,13 +30,21 @@ function setup() {
     caseAccount: w.cacc, ratification: w.ratification, now: () => w.clock.ms });
   return { w, P, r };
 }
+/** @param {{basisVersions: BasisVersions}} w @param {{[field: string]: unknown}} o */
 const conclude = (w, o) => w.basisVersions.conclude({ author: "alice", viewer: V("alice"), identity: V("alice"), ...o });
+/** @param {unknown} w @param {Review} r @param {string} P @param {string[]} targets */
 const doors = (w, r, P, targets) => {
   const d = r.act({ act: "draft", author: "alice", project: P, targets });
   assert.equal(d.ok, true, JSON.stringify(d).slice(0, 300));
-  assert.equal(r.act({ act: "grant", author: "alice", draft: d.draftId, recipient: "Reader", secretSha: SECRET }).ok, true);
-  return { member: r.copy({ draft: d.draftId, viewer: V("alice") }), outside: r.copy({ secretSha: SECRET, bySecret: true }) };
+  const { draftId } = drafted(d);
+  assert.equal(r.act({ act: "grant", author: "alice", draft: draftId, recipient: "Reader", secretSha: SECRET }).ok, true);
+  return { member: copied(r.copy({ draft: draftId, viewer: V("alice") })), outside: copied(r.copy({ secretSha: SECRET, bySecret: true })) };
 };
+/** A list the test expects to read, not a refusal. @param {DraftList | ReviewRefusal} l @returns {DraftList} */
+const aList = (l) => { if (l.ok !== true) throw new Error(`expected a list: ${JSON.stringify(l).slice(0, 300)}`); return l; };
+/** A finding the test expects present. @param {Finding | undefined} f */
+const present = (f) => { if (!f || !f.present) throw new Error(`expected a present finding: ${JSON.stringify(f)}`); return f; };
+/** @param {unknown} s */
 const plain = (s) => assert.ok(!/(^|\n)## |Not concluded yet/.test(String(s ?? "")), String(s));
 
 test("R41, R12: a question the project concluded by adopting a reading reads as concluded in the claim's words at the member door, the outside reader's door and in the concluded list; its own bytes hold no conclusion (C46)", () => {
@@ -42,19 +52,23 @@ test("R41, R12: a question the project concluded by adopting a reading reads as 
   assert.ok(!/^conclusion:/m.test(w.text(Q)), "the fixture is the walker's: the question's own bytes hold no conclusion");
   const c = conclude(w, { target: Q, project: P, falsifier: "A court order holding an exemption applies to every record." });
   assert.equal(c.ok, true, JSON.stringify(c).slice(0, 300));
+  assert.ok("inquiry_moved" in c);
   assert.equal(c.inquiry_moved, false);
   assert.ok(!/^conclusion:/m.test(w.text(Q)), "the project's conclusion is its own record, not the question's bytes");
   const { member, outside } = doors(w, r, P, [Q]);
-  for (const [door, copy] of [["member", member], ["recipient", outside]]) {
-    const f = copy.findings[0];
+  /** @type {[string, ReviewCopy][]} */
+  const both = [["member", member], ["recipient", outside]];
+  for (const [door, copy] of both) {
+    const f = present(copy.findings[0]);
     assert.deepEqual([f.present, f.concluded, f.not_concluded], [true, true, null], door);
     assert.equal(f.statement, CLAIM, door);
     assert.equal(f.falsifier, "A court order holding an exemption applies to every record.", door);
     plain(f.statement); plain(f.falsifier);
   }
-  const listed = r.list({ project: P, viewer: V("alice") }).concluded;
+  const listed = aList(r.list({ project: P, viewer: V("alice") })).concluded;
   assert.deepEqual(listed.map((x) => x.inquiry), [Q]);
-  assert.deepEqual([listed[0].findings[0].statement, listed[0].findings[0].concluded, listed[0].findings[0].not_concluded], [CLAIM, true, null]);
+  const lf = present(listed[0]?.findings[0]);
+  assert.deepEqual([lf.statement, lf.concluded, lf.not_concluded], [CLAIM, true, null]);
 });
 
 test("R41, R12: a question concluded by `conclude` with no project reads as concluded in its conclusion's words at both doors (the other conclusion of C46, control)", () => {
@@ -62,8 +76,10 @@ test("R41, R12: a question concluded by `conclude` with no project reads as conc
   const c = conclude(w, { target: OWN, conclusion: OWN_WORDS, falsifier: "A clerk's log dating the answer later.", version: "first" });
   assert.equal(c.ok, true, JSON.stringify(c).slice(0, 300));
   const { member, outside } = doors(w, r, P, [OWN]);
-  for (const [door, copy] of [["member", member], ["recipient", outside]]) {
-    const f = copy.findings[0];
+  /** @type {[string, ReviewCopy][]} */
+  const both = [["member", member], ["recipient", outside]];
+  for (const [door, copy] of both) {
+    const f = present(copy.findings[0]);
     assert.deepEqual([f.concluded, f.not_concluded, f.statement, f.falsifier],
       [true, null, OWN_WORDS, "A clerk's log dating the answer later."], door);
   }
@@ -77,10 +93,13 @@ test("R41: control: a question nobody concluded, and one the project concluded t
   assert.equal(w.basisVersions.withdrawConclusion({ target: OWN, project: P, reason: "restated", who: V("alice"),
     viewer: V("alice"), identity: V("alice") }).ok, true);
   const { member, outside } = doors(w, r, P, [NONE, OWN, Q]);
-  for (const [door, copy] of [["member", member], ["recipient", outside]]) {
-    for (const f of copy.findings) {
+  /** @type {[string, ReviewCopy][]} */
+  const both = [["member", member], ["recipient", outside]];
+  for (const [door, copy] of both) {
+    for (const f of copy.findings.map(present)) {
       assert.deepEqual([f.concluded, f.statement, f.falsifier], [false, null, null], `${door}: ${f.target}`);
       assert.equal(typeof f.not_concluded, "string", door);
+      assert.ok(typeof f.not_concluded === "string");
       assert.ok(!/^#|\n## /.test(f.not_concluded), door);
     }
   }

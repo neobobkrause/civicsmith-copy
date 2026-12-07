@@ -14,29 +14,43 @@ import assert from "node:assert/strict";
 import { world, V, sha } from "./fixture.mjs";
 import { CASE_ACCOUNT_CHECKS, COUNSEL_MATTER } from "../../../src/case-account/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { World, JudgmentHanded } from "./fixture.mjs" */
+/** @import { Holding, JudgeArgs, CounselSentence } from "../../../src/case-account/index.mjs" */
 
 const DOC = "INFO-2026-0001-a", Q = "INQ-2026-0001-q", QC = "INQ-2026-0007-c", DC = "INFO-2026-0007-c";
 const CASE = "CASE-2026-0001", PAID = "CNT-2026-0001", PAIDC = "CNT-2026-0007";
 const NONE = { statement: [], subject_justification: [], excluded: [], what_changed: [] };
+/* `refusals` passes case-disclosures' answers through, not yet converted (`any`): each is read here by what it names */
+/** A refusal among `refusals`, by its code. @typedef {{readonly code?: unknown}} Coded */
+/** A sentence a case-disclosures refusal names. @typedef {{readonly ord?: unknown, readonly kind?: unknown}} Named */
+/** @param {string} ref */
 const finding = (ref) => ({ kind: "finding", ref, ord: null });
+/** @param {string} ref */
 const passage = (ref) => ({ kind: "passage", ref, ord: null });
 
 /* the holdings, as N901's fix would hand them to checkAccount: `[{kind, ref, ord?, text}]` */
+/** @param {readonly Holding[]} holdings */
 const asList = (holdings) => holdings.map((h) => {
   const m = /^(finding|leg|passage|material):(.+?)(?:#(\d+))?$/.exec(h.address);
+  if (!m) throw new Error(`not an address: ${h.address}`);
   return { kind: m[1], ref: m[2], ...(m[3] ? { ord: Number(m[3]) } : {}), text: h.quote };
 });
 /* whether the real case-disclosures R30 reads R6's `cited` itself: a sentence stating the very figure its one holding
    quotes is judged clean only when it does */
+/* case-disclosures is not converted: its accountJudged's parameter is read from its `= null` defaults, so no real
+   hand-over fits it; each is handed on through unknown, as `never`, until its conversion states the type */
+/** @param {World} w */
 const translates = (w) => {
-  const probe = w.disclosures.accountJudged({ account: [{ ord: 1, text: "It paid $40,000.", cites: [passage("CNT-P")], kind: "account",
+  const probe = w.disclosures.accountJudged(/** @type {never} */ (/** @type {unknown} */ ({ account: [{ ord: 1, text: "It paid $40,000.", cites: [passage("CNT-P")], kind: "account",
     bias_statement: null, began_as: "member", draft: null }], statements: [], lens: null, conclusions: [], flags: [], viewer: V("alice"),
-    cited: { holdings: [{ address: "passage:CNT-P", quote: "It paid $40,000." }], rules: [], looks: [] } });
+    cited: { holdings: [{ address: "passage:CNT-P", quote: "It paid $40,000." }], rules: [], looks: [] } })));
   return Array.isArray(probe?.refusals) && probe.refusals.filter(Boolean).length === 0;
 };
+/** @param {World} w */
 const fixedDisclosures = (w) => {
   const own = translates(w);
-  return (a) => w.disclosures.accountJudged(own ? a : { ...a, cited: asList(a.cited.holdings) });
+  return (/** @type {JudgmentHanded} */ a) => w.disclosures.accountJudged(
+    /** @type {never} */ (/** @type {unknown} */ (own ? a : { ...a, cited: asList(a.cited.holdings) })));
 };
 
 function setup() {
@@ -56,6 +70,7 @@ function setup() {
   for (const id of [QC, DC]) w.st.sql.exec(`UPDATE bundles SET project=? WHERE bundle_id=?`, C, id);
   return { w, P, C };
 }
+/** @param {JudgeArgs} [over] */
 const args = (over = {}) => ({ sentences: [{ text: "The fund paid $40,000.", cites: [passage(PAID)], bias_statement: null }],
   statementCites: NONE, drafted: null, statement: "It covers the payment.", justification: null, excluded: [], changed: null,
   prepared: [], reached: { materials: [] }, lens: null, caseId: CASE, viewer: V("alice"), ...over });
@@ -73,12 +88,13 @@ test("R6 (T45; D6c, D63; case-grammar R23 as amended): accountJudged takes outco
   assert.deepEqual(r.rows.map((x) => [x.ord, x.kind, x.outcome ?? null]), [[1, "account", null], [2, "statement", null],
     [3, "what_changed", null], [4, "outcome", "OUT-1"], [5, "outcome", "OUT-2"]]);
   assert.deepEqual(r.rows.slice(3).map((x) => [x.text, x.cites, x.began_as, x.draft, x.bias_statement]), [
-    [outcomes[0].text, [passage(PAID)], "member", null, null], [outcomes[1].text, [], "member", null, null]]);
-  assert.deepEqual(w.judged.at(-1).statements.map((x) => x.kind), ["statement", "what_changed", "outcome", "outcome"]);
+    [outcomes[0]?.text, [passage(PAID)], "member", null, null], [outcomes[1]?.text, [], "member", null, null]]);
+  assert.deepEqual(w.judged.at(-1)?.statements.map((x) => x.kind), ["statement", "what_changed", "outcome", "outcome"]);
   assert.deepEqual([...r.results.keys()], [1, 2, 3, 4, 5]);
   /* negative control: absent, null and [] read as none, rows and results as before */
   for (const none of [undefined, null, []]) {
-    const n = w.cacc.accountJudged(args({ outcomes: none }));
+    /* `undefined` is an absent outcomes stated outright, which JudgeArgs leaves unwritten: given its shape through unknown */
+    const n = w.cacc.accountJudged(args(/** @type {JudgeArgs} */ (/** @type {unknown} */ ({ outcomes: none }))));
     assert.deepEqual([n.rows, [...n.results.entries()], n.refusals], [base.rows, [...base.results.entries()], base.refusals]);
   }
   assert.deepEqual(w.snapshot(), snap, "writes nothing");
@@ -88,12 +104,12 @@ test("R6 (T45): an outcome is judged as a statement is — an outcome whose text
   const { w } = setup();
   w.judgeAccount = fixedDisclosures(w);
   const without = w.cacc.accountJudged(args());
-  assert.equal(without.refusals.some((x) => x.code === "ACCOUNT_FACT_NOT_IN_CITED"), false, JSON.stringify(without.refusals));
+  assert.equal(without.refusals.some((/** @type {Coded} */ x) => x.code === "ACCOUNT_FACT_NOT_IN_CITED"), false, JSON.stringify(without.refusals));
   const r = w.cacc.accountJudged(args({ outcomes: [{ outcome: "OUT-1", text: "The fund repaid $55,000.", cites: [passage(PAID)] }] }));
-  const fact = r.refusals.find((x) => x.code === "ACCOUNT_FACT_NOT_IN_CITED");
+  const fact = r.refusals.find((/** @type {Coded} */ x) => x.code === "ACCOUNT_FACT_NOT_IN_CITED");
   assert.ok(fact, JSON.stringify(r.refusals));
   assert.deepEqual(fact.outcomes, ["OUT-1"]);
-  assert.deepEqual(fact.sentences.map((x) => [x.ord, x.kind]), [[3, "outcome"]]);
+  assert.deepEqual(fact.sentences.map((/** @type {Named} */ x) => [x.ord, x.kind]), [[3, "outcome"]]);
   assert.deepEqual(r.results.get(3), ["ACCOUNT_FACT_NOT_IN_CITED"]);
   assert.deepEqual([r.results.get(1), r.results.get(2)], [[], []]);
   /* the same figure as the passage holds stands */
@@ -104,7 +120,8 @@ test("R6 (T45): an outcome is judged as a statement is — an outcome whose text
   assert.deepEqual(bare.results.get(3), []);
   /* unreadable entries are handed on, and refused */
   for (const bad of [[{ outcome: "OUT-3", text: "  ", cites: [] }], [{ outcome: "OUT-4", text: "Words.", cites: "x" }], ["a story"]]) {
-    const u = w.cacc.accountJudged(args({ outcomes: bad }));
+    /* deliberately unreadable outcomes, given JudgeArgs' shape through unknown */
+    const u = w.cacc.accountJudged(args(/** @type {JudgeArgs} */ (/** @type {unknown} */ ({ outcomes: bad }))));
     assert.equal(u.refusal && u.refusal.reason, "BAD_COMPLETENESS", JSON.stringify(bad));
   }
 });
@@ -125,28 +142,28 @@ test("R14 (T45; N892; v0.2 rule 15): a cite naming a finding, a leg, a passage o
   assert.deepEqual([r.refusal.ok, r.refusal.reason, r.refusal.code, r.refusal.check, r.refusal.translation],
                    [false, "ACCOUNT_CITES_COUNSEL_MATTER", "ACCOUNT_CITES_COUNSEL_MATTER", row.check, row.translation]);
   assert.equal(row.translation, word("refusal.ACCOUNT_CITES_COUNSEL_MATTER"), "read by key");
-  assert.deepEqual(r.refusal.sentences.map((x) => [x.ord, x.cites]), [[1, [`finding:${QC}`, `leg:${QC}#1`]],
+  assert.deepEqual(r.refusal.sentences.map((/** @type {CounselSentence} */ x) => [x.ord, x.cites]), [[1, [`finding:${QC}`, `leg:${QC}#1`]],
     [2, [`passage:${PAIDC}`, `material:${DC}`]]]);
   /* R17 (DEC-327): each named sentence is told in the per-sentence key's words, its number and cites filled; the refusal's own detail is the first's */
-  assert.deepEqual(r.refusal.sentences.map((x) => x.detail), r.refusal.sentences.map((x) =>
+  assert.deepEqual(r.refusal.sentences.map((/** @type {CounselSentence} */ x) => x.detail), r.refusal.sentences.map((/** @type {CounselSentence} */ x) =>
     word("refusal.ACCOUNT_CITES_COUNSEL_MATTER.sentence", { n: String(x.ord), cites: x.cites.join(", ") })));
   assert.equal(r.refusal.detail, r.refusal.sentences[0].detail);
   assert.deepEqual([r.results.get(1), r.results.get(2), r.results.get(3)],
                    [["ACCOUNT_CITES_COUNSEL_MATTER"], ["ACCOUNT_CITES_COUNSEL_MATTER"], []]);
-  assert.deepEqual(w.judged.at(-1).cited.holdings.map((h) => h.address), [`passage:${PAID}`], "no holding for the counsel matter's");
+  assert.deepEqual(w.judged.at(-1)?.cited.holdings.map((h) => h.address), [`passage:${PAID}`], "no holding for the counsel matter's");
   assert.deepEqual(w.cacc.citedFor(sentences, [], reached, V("alice"), P).holdings.map((h) => h.address), [`passage:${PAID}`]);
   assert.deepEqual(w.snapshot(), snap, "writes nothing");
   /* control: the act's own project is read as before (a case of the counsel matter itself) */
   w.published("CASE-2026-0002", C);
   const own = w.cacc.accountJudged(args({ sentences, reached, caseId: "CASE-2026-0002" }));
   assert.equal(own.refusals.length, 0, JSON.stringify(own.refusals));
-  assert.equal(w.judged.at(-1).cited.holdings.length, 5);
+  assert.equal(w.judged.at(-1)?.cited.holdings.length, 5);
   assert.equal(w.cacc.citedFor(sentences, [], reached, V("alice"), C).holdings.length, 5);
   /* control: scope none, read as before */
   w.scope(C, "none");
   const none = w.cacc.accountJudged(args({ sentences, reached }));
   assert.equal(none.refusals.length, 0);
-  assert.equal(w.judged.at(-1).cited.holdings.length, 5);
+  assert.equal(w.judged.at(-1)?.cited.holdings.length, 5);
 });
 
 test("R14: a viewer who cannot see the counsel matter is told nothing of it — its cites have no holding, as any unseen cite, and no counsel refusal names them; the judgment's refusals follow the counsel refusal unchanged, and a judgment undetermined still carries it", () => {
@@ -155,14 +172,14 @@ test("R14: a viewer who cannot see the counsel matter is told nothing of it — 
   const sentences = [{ text: "Counsel found the payment.", cites: [finding(QC)], bias_statement: null }];
   w.judgeAccount = () => ({ ok: true, refusals: [] });
   const cy = w.cacc.accountJudged(args({ sentences, viewer: V("cy") }));
-  assert.deepEqual([cy.refusals, w.judged.at(-1).cited.holdings], [[], []]);
+  assert.deepEqual([cy.refusals, w.judged.at(-1)?.cited.holdings], [[], []]);
   assert.equal(JSON.stringify(cy).includes("counsel"), false);
   /* the counsel refusal first, the judgment's after it */
   const J = { ok: false, reason: "ACCOUNT_SENTENCE_UNSUPPORTED", code: "ACCOUNT_SENTENCE_UNSUPPORTED", sentences: [{ ord: 1 }] };
   w.judgeAccount = () => ({ ok: true, refusals: [J] });
-  assert.deepEqual(w.cacc.accountJudged(args({ sentences })).refusals.map((x) => x.code), ["ACCOUNT_CITES_COUNSEL_MATTER", J.code]);
+  assert.deepEqual(w.cacc.accountJudged(args({ sentences })).refusals.map((/** @type {Coded} */ x) => x.code), ["ACCOUNT_CITES_COUNSEL_MATTER", J.code]);
   w.judgeAccount = () => { throw new Error("down"); };
-  assert.deepEqual(w.cacc.accountJudged(args({ sentences })).refusals.map((x) => x.code),
+  assert.deepEqual(w.cacc.accountJudged(args({ sentences })).refusals.map((/** @type {Coded} */ x) => x.code),
                    ["ACCOUNT_CITES_COUNSEL_MATTER", "ACCOUNT_CHECK_UNDETERMINED"]);
 });
 
@@ -173,9 +190,13 @@ test("R14, R13: in a member's own text a cite into a counsel matter other than t
   w.scope(C, COUNSEL_MATTER);
   const sentences = [{ text: "The fund paid $40,000.", cites: [passage(PAIDC)] }];
   const r = w.cacc.advocacyCheck({ project: MINE, sentences, author: V("alice"), viewer: V("alice") });
+  assert.equal(r.ok, true, JSON.stringify(r));
   assert.deepEqual(r.sentences[0], { ord: 1, result: "not_supported",
     codes: ["ACCOUNT_CITES_COUNSEL_MATTER", "ACCOUNT_SENTENCE_UNSUPPORTED"], findings: [], counsel: [`passage:${PAIDC}`] });
   w.scope(C, "none");
   const n = w.cacc.advocacyCheck({ project: MINE, sentences, author: V("alice"), viewer: V("alice") });
-  assert.deepEqual([n.sentences[0].result, n.sentences[0].codes, "counsel" in n.sentences[0]], ["supported", [], false]);
+  assert.equal(n.ok, true, JSON.stringify(n));
+  const n0 = n.sentences[0];
+  assert.ok(n0);
+  assert.deepEqual([n0.result, n0.codes, "counsel" in n0], ["supported", [], false]);
 });

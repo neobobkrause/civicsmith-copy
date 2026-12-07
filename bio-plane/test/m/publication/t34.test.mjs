@@ -43,9 +43,9 @@ test("R64 stampedEditions answers, in one read, every stamped edition in case an
   for (const c of [CASE, CASE2]) assert.equal(w.signCase(c, 1, { project: proj, roster: roles.map((r) => ({ bundle_id: r.target, version_sha: r.version_sha })) }).ok, true);
   w.prepare(CASE, 2, { project: proj, roles });
   w.signCase(CASE, 2, { project: proj, roster: roles.map((r) => ({ bundle_id: r.target, version_sha: r.version_sha })) });
-  const orders = { [`${CASE2}#7`]: { seq: 7, effect: "seal" }, [`${CASE}#3`]: { seq: 3, effect: "seal" },
-                   [`${CASE}#4`]: { seq: 4, effect: "unseal" }, [`${CASE}#5`]: { seq: 5, effect: "redact" } };
-  w.p.registerOrderSource("docket", { courtOrderOf: (c, e) => orders[`${c}#${e}`] || null });
+  const orders = new Map([[`${CASE2}#7`, { seq: 7, effect: "seal" }], [`${CASE}#3`, { seq: 3, effect: "seal" }],
+                           [`${CASE}#4`, { seq: 4, effect: "unseal" }], [`${CASE}#5`, { seq: 5, effect: "redact" }]]);
+  w.p.registerOrderSource("docket", { courtOrderOf: (/** @type {string} */ c, /** @type {unknown} */ e) => orders.get(`${c}#${String(e)}`) || null });
   /* made out of key order: CASE2 first, then CASE edition 2 before edition 1 */
   w.record.transact(() => w.p.stampEdition({ case: CASE2, editions: [1], entry: 7, effect: "seal" }));
   w.record.transact(() => w.p.stampEdition({ case: CASE, editions: [2], entry: 5, effect: "redact", parts: ["bundle.md"] }));
@@ -57,7 +57,7 @@ test("R64 stampedEditions answers, in one read, every stamped edition in case an
   assert.deepEqual(all.editions.map((e) => [e.case, e.edition]), [[CASE, 1], [CASE, 2], [CASE2, 1]]);
   for (const e of all.editions)
     assert.deepEqual(e.stamps, w.p.stampsOf({ case: e.case, edition: e.edition }).stamps, `${e.case} ${e.edition}`);
-  assert.deepEqual(all.editions[0].stamps.map((s) => s.entry), [4, 3], "in the order made");
+  assert.deepEqual(all.editions[0]?.stamps.map((s) => s.entry), [4, 3], "in the order made");
   w.prepare(CASE2, 2, { project: proj, roles });
   assert.equal(all.editions.some((e) => e.case === CASE2 && e.edition === 2), false, "an edition with no stamp is not listed");
   w.st.db.exec(`DROP TABLE edition_stamps`);
@@ -67,6 +67,7 @@ test("R64 stampedEditions answers, in one read, every stamped edition in case an
 test("R65 publicGroupDescription answers the public exactly membership R110's public answer: the four texts only while the latest visibility is public, else null; never the history, who or when; it writes nothing and never throws", () => {
   const { w } = base();
   assert.deepEqual(w.p.publicGroupDescription(), { description: null }, "none recorded");
+  /** @param {string} visibility */
   const set = (visibility) => assert.equal(w.membership.groupDescriptionSet({ kinds: ["issue", "other"], otherKind: "Tenants",
     focus: "Rents", purpose: "Fair rents", visibility, by: "ann" }).ok, true);
   set("members");
@@ -93,15 +94,19 @@ test("R70 R40 every published case edition answers signed_at and published_at in
   /* published at signing (no source of waiting editions registered: R77) */
   w.signCase(CASE, 1, { project: proj, roster, at: "2026-09-28T02:00:00Z" });
   w.signFinding(F);
-  const d1 = w.p.caseEditionState(CASE, 1).document;
+  const d1 = w.p.caseEditionState(CASE, 1)?.document;
+  assert.ok(d1);
   assert.deepEqual([d1.signed_at, d1.published_at, d1.ratified_at], ["2026-09-28T02:00:00Z", "2026-09-28T02:00:00Z", "2026-09-28T02:00:00Z"]);
   const r1 = w.p.caseDocument(CASE, 1, null);
+  assert.ok("signed_at" in r1);
   assert.deepEqual([r1.signed_at, r1.published_at], ["2026-09-28T02:00:00Z", "2026-09-28T02:00:00Z"]);
   assert.deepEqual(w.rows(`SELECT case_id, signed_at, published_at FROM published_cases ORDER BY case_id`),
                    [{ case_id: CASE, signed_at: "2026-09-28T02:00:00Z", published_at: "2026-09-28T02:00:00Z" }]);
   /* an unsigned preparation answers neither */
   w.prepare(CASE2, 1, { project: proj, roles });
-  assert.deepEqual([w.p.caseDocument(CASE2, 1, "class:daemon").signed_at, w.p.caseDocument(CASE2, 1, "class:daemon").published_at], [null, null]);
+  const u1 = w.p.caseDocument(CASE2, 1, "class:daemon"), u2 = w.p.caseDocument(CASE2, 1, "class:daemon");
+  assert.ok("signed_at" in u1 && "published_at" in u2);
+  assert.deepEqual([u1.signed_at, u2.published_at], [null, null]);
   /* committed before T34: the migration fills its row with its ratification instant in both */
   w.prepare(CASE, 2, { project: proj, roles });
   w.signLegacy(CASE, 2, { project: proj, roster, at: "2026-01-01T00:00:00Z" });
@@ -112,8 +117,9 @@ test("R70 R40 every published case edition answers signed_at and published_at in
   assert.deepEqual(w.row(`SELECT signed_at, published_at FROM published_cases WHERE case_id=? AND edition=2`, CASE),
                    { signed_at: "2026-01-02T00:00:00Z", published_at: "2026-01-02T00:00:00Z" });
   const d3 = w.p.caseDocument(CASE, 2, null);
+  assert.ok("signed_at" in d3);
   assert.deepEqual([d3.signed_at, d3.published_at], ["2026-01-02T00:00:00Z", "2026-01-02T00:00:00Z"]);
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM published_cases WHERE signed_at IS NULL OR published_at IS NULL`).n, 0);
+  assert.equal(w.row(`SELECT COUNT(*) AS n FROM published_cases WHERE signed_at IS NULL OR published_at IS NULL`)?.n, 0);
   migratePublication(w.st.sql);
   assert.deepEqual(w.p.caseDocument(CASE, 2, null), d3, "every later boot changes nothing");
 });

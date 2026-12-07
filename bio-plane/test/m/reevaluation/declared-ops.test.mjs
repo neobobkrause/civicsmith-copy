@@ -7,16 +7,38 @@ import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, reevaluationOps } from "../../../src/reevaluation/index.mjs";
 import { world } from "./fixture.mjs";
 import { inquiryMd, U } from "./fixture.mjs";
-const sameCode = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
+/** @import { World } from "./fixture.mjs" */
+/** @import { OpFields } from "../../declared-ops.mjs" */
+
+/* test-support's `declaredOpHolds` states its answers as `unknown`, so these read an answer's members from an unknown,
+   narrowing each the way any decode of an unknown value does (R2). The answers are this module's own ops' replies. */
+/** @param {unknown} x */
+const okOf = (x) => (typeof x === "object" && x !== null && "ok" in x ? x.ok : undefined);
+/** @param {unknown} x */
+const codeOf = (x) => (typeof x === "object" && x !== null && "code" in x ? x.code : undefined);
+/** @param {unknown} x */
+const reasonOf = (x) => (typeof x === "object" && x !== null && "reason" in x ? x.reason : undefined);
+/** @param {unknown} x */
+const errorOf = (x) => (typeof x === "object" && x !== null && "error" in x ? x.error : undefined);
+/** @param {unknown} x */
+const detailOf = (x) => (typeof x === "object" && x !== null && "detail" in x ? x.detail : undefined);
+/** @param {unknown} x @param {unknown} y */
+const sameCode = (x, y) => x && y && okOf(x) === okOf(y) && (codeOf(x) ?? reasonOf(x)) === (codeOf(y) ?? reasonOf(y));
 
 /* a refusal names a field by its code (the table) or, as the default does, by the field as a whole word of its code or detail */
+/** @param {unknown} v @returns {string} */
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
+/** @param {{[field: string]: string[]}} codes @param {boolean} [strict] @returns {(answer: unknown, field: string) => boolean} */
 const named = (codes, strict = false) => (answer, field) => {
   if (!answer || typeof answer !== "object") return false;
-  if ((codes[field] || []).some((c) => answer.code === c || answer.reason === c || answer.error === c)) return true;
-  return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([answer.code, answer.detail].map(words).join(" "));
+  if ((codes[field] || []).some((c) => codeOf(answer) === c || reasonOf(answer) === c || errorOf(answer) === c)) return true;
+  return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([codeOf(answer), detailOf(answer)].map(words).join(" "));
 };
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
+/** The ops this file runs. @typedef {"versionnotice" | "versionadopt" | "versionkeep" | "reevaluationrecord" | "reevaluations"} RunOp */
+/** @param {RunOp} op @param {{[stamp: string]: string}} [stamps] @param {(() => Promise<World>) | null} [setup]
+ *  @param {((url: URL, fields: OpFields, env: World, op: RunOp) => unknown) | null} [invoke]
+ *  @param {((given: OpFields, env: World) => OpFields) | null} [adapt] @returns {(given: OpFields) => Promise<unknown>} */
 const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (given) => {
   const env = setup ? await setup() : await (world());
   const fields = adapt ? adapt(given, env) : given;
@@ -33,6 +55,8 @@ test("R39 reevaluation declares versionnotice: its requires alone raise no refus
 const OLD = "INFO-2026-0001-old", NEW = "INFO-2026-0002-new", Q = "INQ-2026-0001-q";
 const DOC = "INFO-2026-0001-doc", T = "INQ-2026-0001-target", DEP = "INQ-2026-0002-dep";
 const ADMIN = "class:admin";
+/** The open notice each `withNotice` world raised. @type {WeakMap<World, string>} */
+const noticeIds = new WeakMap();
 /* a question resting (leg 0) on page 2 of an older capture whose newer capture changed that page: one open notice */
 const withNotice = () => {
   const w = world();
@@ -44,7 +68,9 @@ const withNotice = () => {
   w.at(b.sha, "ex.org/doc", "2026-09-20T00:00:00Z");
   const cid = w.passage(OLD, a.sha);
   w.inquiry(Q, { legs: [{ target: OLD, content_id: cid }, { target: NEW }] });
-  w.noticeId = w.r.raiseNotices({}).raised[0].notice;
+  const raised = w.r.raiseNotices({}).raised[0];
+  assert.ok(raised !== undefined, "one notice is raised");
+  noticeIds.set(w, raised.notice);
   return w;
 };
 /* a target question moved to deferred, and a dependent resting on it: one cause standing */
@@ -56,9 +82,12 @@ const withCause = () => {
   w.promote(T, inquiryMd(T, { state: "deferred", disposition: '"set down"' }));
   return w;
 };
-const noticed = (fields, env) => ("notice" in fields ? { ...fields, notice: env.noticeId } : fields);
+/** @param {OpFields} fields @param {World} env @returns {OpFields} */
+const noticed = (fields, env) => ("notice" in fields ? { ...fields, notice: noticeIds.get(env) } : fields);
+/** @param {OpFields} fields @param {World} env @returns {OpFields} */
 const caused = (fields, env) => ({ ...fields, ...("dependent" in fields ? { dependent: DEP } : {}), ...("target" in fields ? { target: T } : {}) });
-const sameCode2 = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
+/** @param {unknown} x @param {unknown} y */
+const sameCode2 = (x, y) => x && y && okOf(x) === okOf(y) && (codeOf(x) ?? reasonOf(x)) === (codeOf(y) ?? reasonOf(y));
 
 test("R40 reevaluation declares adoptversion: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
   await declaredOpHolds({ op: "adoptversion", declaration: DECLARED_OPS["adoptversion"], call: mk("versionadopt", {"author":"member:alice","viewer":"class:admin"}, async () => (withNotice()), null, (fields, env) => (noticed(fields, env))),

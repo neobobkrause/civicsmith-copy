@@ -6,15 +6,29 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { seeded, imp, caseFile, V, SOURCE } from "./fixture.mjs";
 import { GROUP_FIELDS_NONE, GROUP_FIELDS_LABEL, GROUP_FIELD_KEYS, caseImportOps } from "../../../src/case-import/index.mjs";
+/** @import { World, CaseFileBuilt } from "./fixture.mjs" */
+/** @import { ImportAnswer, Imported, EditionInFull } from "../../../src/case-import/index.mjs" */
 
 /* R34's answer as `publishedCase` gives it, read by the caller at `read_at` */
 const FIELDS = { group: SOURCE, name: "The Source Group", domain: "source.example.org", domain_verified_at: "2026-09-30T08:00:00Z",
                  stake: "We campaign for the measure this case examines.", detail: null, read_at: "2026-10-03T11:59:30Z" };
 /* R25: the answer always carries `matter_stake`, `null` for fields given without one */
+/** @param {Readonly<Record<string, unknown>>} gf @returns {Readonly<Record<string, unknown>>} */
 const READ = (gf) => ({ matter_stake: null, ...gf });
+/** @param {World} w @param {unknown} gf @param {CaseFileBuilt} [file] @param {string} [who] @returns {Promise<ImportAnswer>} */
 const withFields = (w, gf, file = caseFile(), who = "alice") =>
   w.ci.importCaseFile({ parts: file.parts, by: V(who), viewer: V(who), groupFields: gf });
-const editionOf = (w, a, edition) => w.ci.importedCase({ import: a.import, edition, viewer: V("bob") }).edition;
+/** @param {World} w @param {ImportAnswer} a @param {number} edition @returns {EditionInFull} */
+const editionOf = (w, a, edition) => {
+  const c = w.ci.importedCase({ import: a.import, edition, viewer: V("bob") });
+  if (c.ok !== true) return assert.fail(JSON.stringify(c).slice(0, 300));
+  return c.edition;
+};
+/** An import's answer, as the import it made (R1). @param {ImportAnswer} r @returns {Imported} */
+const imported = (r) => {
+  if (r.ok !== true || r.existed !== false) return assert.fail(JSON.stringify(r).slice(0, 300));
+  return r;
+};
 
 test("R4 an import given the source's group_fields records them with the edition and importedCase answers them with read_at, labeled as the source's", async () => {
   const w = seeded();
@@ -24,18 +38,20 @@ test("R4 an import given the source's group_fields records them with the edition
   assert.deepEqual(a.group_fields, { recorded: true, read_at: "2026-10-03T11:59:30Z" });
   const e = editionOf(w, a, 1);
   assert.deepEqual(e.group_fields, READ(FIELDS), "every R34 field, as the caller read it, with read_at and matter_stake null");
+  assert.ok(e.group_fields);
   assert.deepEqual(Object.keys(e.group_fields).sort(), [...GROUP_FIELD_KEYS, "matter_stake", "read_at"].sort());
   assert.equal(e.group_fields_label, GROUP_FIELDS_LABEL);
   assert.equal(e.group_fields_note, undefined);
   /* per edition: the editions list answers it too, in importedCase and importedCases alike */
   const c = w.ci.importedCase({ import: a.import, viewer: V("bob") });
-  assert.deepEqual(c.editions[0].group_fields, READ(FIELDS));
-  assert.deepEqual(w.ci.importedCases({ viewer: V("bob") }).imports[0].editions[0].group_fields, READ(FIELDS));
+  if (c.ok !== true) assert.fail(JSON.stringify(c).slice(0, 300));
+  assert.deepEqual(c.editions[0]?.group_fields, READ(FIELDS));
+  assert.deepEqual(w.ci.importedCases({ viewer: V("bob") }).imports[0]?.editions[0]?.group_fields, READ(FIELDS));
   /* a stake that is null (no stake declared) and one undetermined are each kept as given, never conflated */
   for (const stake of [null, "undetermined", { text: "a structured declaration" }]) {
     const w2 = seeded();
     const r = await withFields(w2, { ...FIELDS, stake });
-    assert.deepEqual(editionOf(w2, r, 1).group_fields.stake, stake, JSON.stringify(stake));
+    assert.deepEqual(editionOf(w2, r, 1).group_fields?.stake, stake, JSON.stringify(stake));
   }
   /* an identity R34 answered undetermined (all four null but group) is not this group's to fill: a null group is not the
      manifest's, so nothing is recorded */
@@ -45,14 +61,14 @@ test("R4 an import given the source's group_fields records them with the edition
   /* a read_at is stamped to the second */
   const w4 = seeded();
   const r4 = await withFields(w4, { ...FIELDS, read_at: "2026-10-03T11:59:30.750Z" });
-  assert.equal(editionOf(w4, r4, 1).group_fields.read_at, "2026-10-03T11:59:30Z");
+  assert.equal(editionOf(w4, r4, 1).group_fields?.read_at, "2026-10-03T11:59:30Z");
 });
 
 test("R4 the same import without group_fields answers group_fields: null with its sentence, never a guess", async () => {
   const w = seeded();
   const a = await imp(w);
   assert.equal(a.ok, true);
-  assert.deepEqual(a.group_fields, { recorded: false, why: "none_given" });
+  assert.deepEqual(imported(a).group_fields, { recorded: false, why: "none_given" });
   const e = editionOf(w, a, 1);
   assert.equal(e.group_fields, null);
   assert.equal(e.group_fields_note, GROUP_FIELDS_NONE);
@@ -91,7 +107,7 @@ test("R4 fields naming another group, absent, or not in R34's shape are not reco
   }
   /* the control: the same fields naming the manifest's group are recorded */
   const w = seeded();
-  assert.deepEqual((await withFields(w, FIELDS)).group_fields.recorded, true);
+  assert.deepEqual(imported(await withFields(w, FIELDS)).group_fields.recorded, true);
   assert.equal(w.count("case_import_group_fields"), 1);
 });
 
@@ -112,7 +128,7 @@ test("R4 a repeat import of the same edition writes nothing, whatever fields it 
   const before2 = w.snapshot();
   assert.equal((await withFields(w, { ...later, stake: "changed again" }, caseFile({ edition: 2 }))).existed, true);
   assert.deepEqual(w.snapshot(), before2);
-  assert.deepEqual(editionOf(w, first, 2).group_fields.stake, "a later declaration");
+  assert.deepEqual(editionOf(w, first, 2).group_fields?.stake, "a later declaration");
 });
 
 test("R4 the group_fields arrive through the op's body; a non-member reads absence, the fields with it", async () => {
@@ -123,6 +139,7 @@ test("R4 the group_fields arrive through the op's body; a non-member reads absen
   assert.equal(r.ok, true);
   assert.deepEqual(editionOf(w, r, 1).group_fields, READ(FIELDS));
   const absent = w.ci.importedCase({ import: r.import, viewer: V("carol") });
+  if (absent.ok !== false) assert.fail(JSON.stringify(absent).slice(0, 300));
   assert.equal(absent.reason, "IMPORT_NO_SUCH_EDITION");
   assert.doesNotMatch(JSON.stringify(absent), /The Source Group|group_fields/);
   assert.equal(JSON.stringify(absent), JSON.stringify(seeded().ci.importedCase({ import: r.import, viewer: V("alice") })));

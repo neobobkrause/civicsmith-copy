@@ -82,41 +82,229 @@ import { REVIEW_COPY_CHECKS } from "./checks.mjs";
 import { REVIEW_TABLES, migrateReview } from "./schema.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
+/** @import { RecordCore, Row, SqlValue, SqlHandle, JsonValue, MintExhausted } from "../record-core/index.mjs" */
+/** @import { Membership, ViewerGate, ExistenceRefusal } from "../membership/index.mjs" */
+/** @import { NotAnAdmin } from "../member-roster/index.mjs" */
+/** @import { ProjectBar } from "../strength/index.mjs" */
+/** @import { CaseTensionsHost } from "../case-tensions/index.mjs" */
+/** @import { LegEarningHost } from "../leg-earning/index.mjs" */
+/** @import { ReviewCheckCode } from "./checks.mjs" */
+
+/** The host this module and the modules it reaches are made on (K61): a Durable Object's state, as each provider it
+ *  reaches on it states one. @typedef {LegEarningHost & CaseTensionsHost} ReviewHost */
+/** A refusal this module answers (DEC-49): its code, its catalogue row and the member's translation, beside each site's
+ *  own detail and keys. @typedef {{ok: false, reason: string, code: string, check: string, translation: string,
+ *  detail: string, act?: string, caseId?: string, max?: number}} ReviewRefusal */
+/** A site's own keys beside a refusal's row. @typedef {{act?: string, caseId?: string, max?: number}} RefusalExtra */
+/** A draft's arguments as `op=publish` would take them (R4, R37), each field a JSON value.
+ *  @typedef {{[field: string]: JsonValue}} DraftParams */
+/** A column as a row read answers it: undefined for one the row does not hold. @typedef {SqlValue | undefined} Cell */
+/** A row of `case_drafts` (R26), this module's own table.
+ *  @typedef {{draft_id: string, project_id: string, case_id: string | null, params: string, created_by: string,
+ *  created_at: string, updated_by: string, updated_at: string, statement_by: string | null}} DraftRow */
+/** A row of `review_grants` (R6, R34), this module's own table.
+ *  @typedef {{grant_id: string, draft_id: string, case_id: string | null, edition: number, recipient: string,
+ *  secret_sha: string, issued_by: string, issued_at: string, revoked_by: string | null, revoked_at: string | null,
+ *  until: string | null}} GrantRow */
+/** What a draft's identity is read from (R5): a row naming a case, or none. @typedef {{readonly case_id?: SqlValue | undefined}} DraftCaseRef */
+/** A draft's case identity (R5): the case it names, or null, and the edition it stands at (1 for none).
+ *  @typedef {{caseId: string | null, edition: number}} CaseIdentity */
+/** A live grant and its draft (R8). @typedef {{grant: GrantRow, draft: DraftRow}} LiveGrant */
+/** R13: what `publishCase` is handed: the draft's arguments with the project and the publisher's stamps.
+ *  @typedef {{[field: string]: JsonValue | SqlValue}} PublishArgs */
+/** R13: what `publishCase` answers, as the copy carries it, `ok` among its fields. @typedef {{[field: string]: JsonValue}} PublishAnswer */
+/** R13: the publish gates' refusal, as `missing` carries it. @typedef {{[field: string]: JsonValue}} GateRefused */
+/** R19: what a draft has prepared and published (`case-authoring` R83).
+ *  @typedef {{case: string | null, prepared: number | null, published: {edition: number, address: string} | null}} DraftEditions */
+/** R15: one acknowledgement row of `case-inputs`' list (its R2).
+ *  @typedef {{kind: string, by: string | null, recipient: string | null, at: string, reason: string | null, draft?: string}} AckRow */
+/** R15: `case-inputs`' acknowledgement list (its R2), as this module reads it.
+ *  @typedef {{statementSha: string, truncated: boolean, byWriter: number, withheldWriterUndetermined: number,
+ *  withheld_stated: string | null, rows: AckRow[]}} AckList */
+/** R36, R41: a project's conclusion of a question (`ratification` R1), as this module reads it.
+ *  @typedef {{state: string, relationship: string, claim?: {state: string, text: string | null} | null,
+ *  falsifier?: string | null, at?: string | null, by?: string | null}} CaseConclusion */
+/** R30–R32: the approval rule in force. @typedef {{approvers: string[], set_by: string, set_at: string}} ApprovalRule */
+/** R31: one approval of a document. @typedef {{by: string, at: string, reason: string | null}} ApprovalRow */
+/** R31, R32: the document whose approvals are read. @typedef {{case?: unknown, edition?: unknown, docSha?: unknown}} ApprovalsArgs */
+/** R32: the reader `ratification` R50 takes. @typedef {{rule: () => ApprovalRule | null, approvals: (args: ApprovalsArgs) => ApprovalRow[]}} ApprovalReader */
+/** R33: what the review-comments reader is asked. @typedef {{case?: unknown, edition?: unknown, viewer?: unknown, draft?: unknown, limit?: unknown}} ReviewCommentsArgs */
+/** R33: one comment as a reader of the case sees it.
+ *  @typedef {{comment_id: number, draft_id: string, reviewer: string | null, reviewer_kind: "recipient" | "member", text: string, at: string}} ReviewerComment */
+/** R33: the comments on a case edition's review copies.
+ *  @typedef {{ok: true, kind: "review-comments", case: string | null, edition: number | null, draft: string | null,
+ *  comments: ReviewerComment[], count: number, truncated: boolean, limit: number}} ReviewCommentsAnswer */
+/** R33: a reviewer row a signed document's `review_comments:` block carries (`case-grammar` R25).
+ *  @typedef {{reviewer?: unknown, text?: unknown, at?: unknown}} CarriedComment */
+/** R33: what `case-grammar`'s `reviewCommentsOf` answers, as this module reads it.
+ *  @typedef {{comments?: CarriedComment[], included?: CarriedComment[], review_comments?: CarriedComment[]} | CarriedComment[] | null} CarriedComments */
+/** publication R23: the review provider this module fills.
+ *  @typedef {{draftForMember: (draftId: unknown, viewer: unknown) => DraftRow | null,
+ *  draftIdentity: (draft: DraftCaseRef | null | undefined) => CaseIdentity,
+ *  caseIdentitySentence: (caseId: unknown, edition: unknown, newCase: unknown) => string,
+ *  statedEdition: (ident: CaseIdentity, newCase: unknown) => number | null,
+ *  liveGrant: (secretSha: unknown) => LiveGrant | null,
+ *  grantAdmitsCaseEdition: (secretSha: unknown, caseId: unknown, edition: unknown) => boolean,
+ *  deadAnswer: () => ReviewRefusal}} ReviewProvider */
+
+/** What this module asks of `strength` (its R14; R11). @typedef {{projectBar(projectId: string): ProjectBar}} StrengthServices */
+/** What this module asks of `basis-versions` (its R39; R16).
+ *  @typedef {{testimonyReach(ids: string[]): {self: string[], via: {observation: string}[]}}} ReachServices */
+/** What this module asks of `publication` (its R23). @typedef {{registerReviewProvider(module: string, provider: ReviewProvider): unknown}} PublicationServices */
+/** What this module asks of `case-tensions` (its R6; R16).
+ *  @typedef {{attributionInForce(caseId: string, edition: number, observation: string): unknown}} TensionsServices */
+/** What this module asks of `case-authoring` (its R18, R83; R13, R19).
+ *  @typedef {{publishCase(args: PublishArgs): PublishAnswer | null | undefined,
+ *  draftEditions(args: {caseId: string | null, draft: DraftRow}): {case?: string | null, prepared?: number | null,
+ *  published?: {edition: number, address: string} | null} | null | undefined}} AuthoringServices */
+/** What this module asks of `case-inputs` (its R2; R15).
+ *  @typedef {{statementAcknowledgements(project: string, caseId: string | null, edition: number, statement: JsonValue,
+ *  exceptAuthor: null, writer: {by: string | null}, draft: string): AckList}} InputsServices */
+/** What this module asks of `case-account` (its R7; R33).
+ *  @typedef {{registerReviewComments(fn: (args: ReviewCommentsArgs) => ReviewCommentsAnswer | ReviewRefusal): unknown}} AccountServices */
+/** What this module asks of `ratification` (its R1, R50; R32, R36, R41).
+ *  @typedef {{caseConclusionFor(project: string, inquiry: string, viewer: unknown, state: Cell): CaseConclusion | null | undefined,
+ *  registerApprovalReader(reader: ApprovalReader): unknown}} RatificationServices */
+/** What this module asks of `case-grammar` (its R25, R26; R31, R33).
+ *  @typedef {{approvalSubjectSha(text: unknown): string | null, reviewCommentsOf?: (fm: unknown) => CarriedComments}} GrammarServices */
+/** What this module asks of `local-facts` (its R2, R21; R35).
+ *  @typedef {{factStatus?: (a: {path: string}) => {ok?: boolean, governs?: {value: JsonValue} | null} | null | undefined}} ZoneFacts */
+/** R35: `jurisdictions`' combination of the active profiles (its R41), as this module reads its time zone.
+ *  @typedef {(ids: JsonValue[]) => {ok: boolean, view?: {time_zone?: {value: unknown} | undefined} | undefined} | null} ZoneCombine */
+/** What the module is made with (K61): its storage, record-core and membership, and each module it reaches, which a
+ *  test may pass its own of; `now` the clock for the instants it writes.
+ *  @typedef {{storage: {sql: SqlHandle}, record: RecordCore, membership: Membership, host?: ReviewHost | null,
+ *  strength?: StrengthServices | null, basisVersions?: ReachServices | null, publication?: PublicationServices | null,
+ *  caseTensions?: TensionsServices | null, caseAuthoring?: AuthoringServices | null, caseInputs?: InputsServices | null,
+ *  caseAccount?: AccountServices | null, ratification?: RatificationServices | null, caseGrammar?: GrammarServices | null,
+ *  localFacts?: ZoneFacts | null | undefined, combine?: ZoneCombine | null, now?: (() => unknown) | null}} ReviewDeps */
+/** What `reviewOf` may be handed beside the host: any of `ReviewDeps`, each made on the host when absent.
+ *  @typedef {{storage?: {sql: SqlHandle}, record?: RecordCore, membership?: Membership, strength?: StrengthServices | null,
+ *  basisVersions?: ReachServices | null, publication?: PublicationServices | null, caseTensions?: TensionsServices | null,
+ *  caseAuthoring?: AuthoringServices | null, caseInputs?: InputsServices | null, caseAccount?: AccountServices | null,
+ *  ratification?: RatificationServices | null, caseGrammar?: GrammarServices | null, localFacts?: ZoneFacts | null | undefined,
+ *  combine?: ZoneCombine | null, now?: (() => unknown) | null}} ReviewFactoryDeps */
+
+/** R1–R7, R34–R39: what the three authoring acts take: the act, the control plane's `author` stamp, and the act's fields.
+ *  @typedef {{act?: string, author?: unknown, draft?: unknown, project?: unknown, viewer?: unknown, recipient?: unknown,
+ *  secretSha?: unknown, until?: unknown, grant?: unknown, [field: string]: unknown}} ActArgs */
+/** R4: a draft written. @typedef {{ok: true, draftId: string, project: string, edited: boolean, caseId: string | null,
+ *  edition: number | null, caseIdentity: string, read: string}} DraftAnswer */
+/** R6, R34: a grant issued. @typedef {{ok: true, grantId: string, draftId: string, caseId: string | null,
+ *  edition: number | null, recipient: string, issuedBy: string, issuedAt: string, until: string | null, boundTo: string}} GrantAnswer */
+/** R7: a grant revoked, or its first revocation. @typedef {{ok: true, existed: boolean, grantId: string,
+ *  revokedBy: string | null, revokedAt: string | null}} RevokeAnswer */
+/** R1–R7: an authoring act's answer.
+ *  @typedef {DraftAnswer | GrantAnswer | RevokeAnswer | ReviewRefusal | MintExhausted | ExistenceRefusal<string>} ActAnswer */
+/** R10, R14, R18: what the copy and the comment are read with. @typedef {{draft?: unknown, secretSha?: unknown,
+ *  viewer?: unknown, bySecret?: unknown, limit?: unknown, text?: unknown}} DoorArgs */
+/** R12, R41: one finding as the draft's last editor may see it.
+ *  @typedef {{target: string, present: false, role: JsonValue, detail: string} | {target: string, present: true,
+ *  title: string | null, object_type: Cell, state: Cell, role: JsonValue, text: string | null,
+ *  statement: string | null, falsifier: string | null, concluded: boolean, not_concluded: string | null}} Finding */
+/** R14: one comment the copy serves. @typedef {{comment_id: number, author_kind: string, author: string,
+ *  grant_id: string | null, recipient: string | null, text: string, at: string}} CopyComment */
+/** R14, R35: the recipient's own grant part. @typedef {{grant_id: string, recipient: string, issued_by: string,
+ *  issued_at: string, until: string | null, zone: string | null}} OwnGrant */
+/** R14, R35: one grant of the member door's roster. @typedef {{grant_id: string, case_id: string | null,
+ *  edition: number | null, recipient: string, secret_sha: string, issued_by: string, issued_at: string,
+ *  revoked_by: string | null, revoked_at: string | null, until: string | null, live: boolean, zone: string | null}} RosterGrant */
+/** R17: a dated act the copy carries. @typedef {{at: string, by: string | null, by_kind: string, kind: string}} DatedAct */
+/** R17: the copy's last change. @typedef {{at: string | null, by: string | null, by_kind: string | null,
+ *  kind: string | null, undetermined_within: DatedAct[], stated: string}} LastChange */
+/** R16: one observation the edition would reach. @typedef {{observation: string, chosen: boolean, stated: string}} Observation */
+/** R15, R28: the acknowledgement part. @typedef {{statement_sha: string, acknowledgements: AckRow[], truncated: boolean,
+ *  withheld: number, acknowledgements_by_statement_writer_not_listed?: number,
+ *  acknowledgements_withheld_writer_undetermined?: number, withheld_stated: string | null, act: string,
+ *  act_requires: string[]}} StatementAcks */
+/** R11, R38: the authored fields the copy says back. @typedef {{scope: JsonValue, statement: JsonValue, excluded: JsonValue,
+ *  subjectPosition: JsonValue, subjectJustification: JsonValue, biasAcknowledgement: JsonValue, account: JsonValue,
+ *  whatChanged: JsonValue}} AuthoredFields */
+/** R10–R17, R35, R38, R40: the review copy.
+ *  @typedef {{ok: true, kind: "review-copy", marking: string, published: false, signature: {signed: false, detail: string},
+ *  draft: string, project: string, reader: "recipient" | "member", zone?: string | null,
+ *  case: {case_id: string | null, edition: number | null, identity: string, newCase: boolean}, title: string,
+ *  authored: AuthoredFields, choices: {subject_positions: string[], roles: string[]}, findings: Finding[],
+ *  gates: "passed" | "undetermined" | "refused", missing: GateRefused[], evaluated: string, comments: CopyComment[],
+ *  comments_truncated: boolean, list_limit: number, statement_acknowledgements: StatementAcks,
+ *  observations: Observation[], updated_by: string, updated_at: string, last_change: LastChange,
+ *  statement_by: string | null, statement_by_stated: string, grant?: OwnGrant | undefined, grants?: RosterGrant[] | undefined,
+ *  grants_truncated?: boolean | undefined, required_strength: ProjectBar}} ReviewCopy */
+/** R10, R11 (G12c): many drafts' copies. @typedef {{ok: true, kind: "review-copies", count: number,
+ *  copies: {[draft: string]: ReviewCopy | ReviewRefusal}}} ReviewCopies */
+/** R18: a comment written. @typedef {{ok: true, comment: {comment_id: Cell, draft_id: string, author_kind: string,
+ *  author: string, grant_id: string | null, text: string, at: string}}} CommentAnswer */
+/** R36: a question the project has concluded. @typedef {{inquiry: string, title: Cell, concluded_at: string | null,
+ *  concluded_by: string | null, findings: Finding[]}} ConcludedQuestion */
+/** R19: one draft of the list. @typedef {{draft_id: string, case: {case_id: string | null, edition: number | null,
+ *  identity: string}, created_by: string, created_at: string, updated_by: string, updated_at: string,
+ *  statement_by: string | null, editions: DraftEditions, read: string}} ListedDraft */
+/** R19, R36: a project's drafts. @typedef {{ok: true, kind: "review-drafts", project: string, drafts: ListedDraft[],
+ *  count: number, total: number, limit: number, truncated: boolean, concluded: ConcludedQuestion[],
+ *  concluded_truncated: boolean}} DraftList */
+/** R44: many projects' lists. @typedef {{ok: true, kind: "review-drafts-batch", count: number,
+ *  lists: {[project: string]: DraftList | ReviewRefusal}}} DraftLists */
+/** R43: one project's shared drafts. @typedef {{count: number, newest: string | null}} SharedCount */
+/** R30: the rule set. @typedef {{ok: true, approvers: string[] | null, set_by: string, set_at: string, stated: string}} RuleSetAnswer */
+/** R31: an approval given, or the one held. @typedef {{ok: true, existed: boolean, case: string, edition: number,
+ *  docSha: string, by: string, reason: string | null, at: string}} ApproveAnswer */
+/** R33: a member's comments left out of signed documents. @typedef {{ok: true, kind: "review-comments-left-out",
+ *  member: string | null, items: {key: string, case: string, edition: number, project: string, left_out: number,
+ *  comments: number[]}[], undetermined: number, truncated: boolean, limit: number}} LeftOutAnswer */
+/** K3: the module's ops, as entries of the plane store's op map.
+ *  @typedef {{casedraft: () => ActAnswer, reviewgrant: () => ActAnswer, reviewrevoke: () => ActAnswer,
+ *  reviewcopy: () => ReviewCopy | ReviewCopies | ReviewRefusal, reviewcomment: () => CommentAnswer | ReviewRefusal,
+ *  casedrafts: () => DraftList | DraftLists | ReviewRefusal}} ReviewOps */
+/** R42: one op a screen sends, as declared. @typedef {{readonly classes: readonly string[] | null, readonly mutating: boolean,
+ *  readonly weight: string, readonly description: string, readonly fields: {readonly accepts: readonly string[],
+ *  readonly requires: readonly (string | readonly string[])[]}}} DeclaredOp */
+
 export { REVIEW_COPY_CHECKS } from "./checks.mjs";
 export { REVIEW_SCHEMA, REVIEW_TABLES } from "./schema.mjs";
 
 /** R4, R37 (K4209): the fields of `op=publish` a draft keeps, derived and never hand-listed from `case-authoring`'s R65
  *  (its `AUTHORED_FIELDS` and `ACT_FIELDS`), less the four that are not a draft's arguments: `project` and `draft` name
  *  this module's own act, `viewer` and `author` are the control plane's stamps. Every other field of the act is dropped. */
+/** @type {readonly string[]} */
 export const REVIEW_DRAFT_FIELDS = Object.freeze([...new Set([...AUTHORED_FIELDS, ...ACT_FIELDS])]
   .filter((k) => !["project", "draft", "viewer", "author"].includes(k)));
 /** R3: a draft's arguments as JSON, at most the size `op=publish` would accept. */
+/** @type {number} */
 export const REVIEW_DRAFT_MAX = 64 * 1024;
 /** R18: a comment's trimmed text. */
+/** @type {number} */
 export const REVIEW_TEXT_MAX = 4000;
 /** R6: a recipient's label. */
+/** @type {number} */
 export const REVIEW_RECIPIENT_MAX = 200;
 /** R30: the most approvers one rule names. */
+/** @type {number} */
 export const APPROVERS_MAX = 50;
 /** R31: an approval's reason, trimmed. */
+/** @type {number} */
 export const APPROVAL_REASON_MAX = 4000;
 /** R14, R19, R26: THE COPY'S LISTS ARE BOUNDED AND SAY SO. Comments, grants and drafts are read under this cap (one row
  *  over it to know), and an answer that hit it says so rather than presenting a page as the whole. `case-inputs`,
  *  earlier in the order, reads `case_drafts` under the same bound and keeps its own copy of it, `DRAFTS_READ_MAX`
  *  (its R3; K242). */
+/** @type {number} */
 export const REVIEW_LIST_MAX = 500;
 /** R19 (G12c): the most projects one `casedrafts` read names, and the most drafts one `reviewcopy` read names. A longer
  *  list is refused whole (`REVIEW_BATCH_TOO_LARGE`), never answered in part. */
+/** @type {number} */
 export const REVIEW_BATCH_LISTS_MAX = 50;
+/** @type {number} */
 export const REVIEW_BATCH_COPIES_MAX = 20;
 /** R11: the marking every copy carries. Read by members and by recipients outside the group, so it names no machine
  *  and addresses no one as the group (DEC-149, T34-87). */
+/** @type {string} */
 export const REVIEW_MARKING = word("review.review_marking");
 
 const SECRET_SHA = /^[0-9a-f]{64}$/;
 /* R34: record-core's stamp form, `stampInstant("second" | "millisecond")`: UTC, a `Z`, whole seconds or milliseconds. */
 const STAMP_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/;
 /* R34: a real calendar instant, not a date the stamp's shape only resembles (February 30 reads back as March). */
+/** @param {string} s @returns {boolean} */
 function validInstant(s) {
   const t = Date.parse(s);
   return !Number.isNaN(t) && stampInstant(s.includes(".") ? "millisecond" : "second", t) === s;
@@ -125,12 +313,14 @@ function validInstant(s) {
 /* D-448: ONE CONSTRUCTOR FOR EVERY REFUSAL (REC-79's single-helper shape, as BIO_Assistant_and_AI_Roles_v0_1.md rule 10
    restates DEC-49), reading the canned translation off the row rather than repeating a sentence here. ADDITIVE ON THE
    WIRE: `reason`, each site's own `detail` and its per-site keys, then `code`, `check` and `translation`. */
+/** @param {ReviewCheckCode} code @param {string} detail @param {RefusalExtra} [extra] @returns {ReviewRefusal} */
 function refusal(code, detail, extra) {
   const row = REVIEW_COPY_CHECKS[code];
   return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...(extra || {}) };
 }
 
 /* R10, R19 (G12c): a batch longer than its bound is refused whole, naming the bound. */
+/** @param {number} max @returns {ReviewRefusal} */
 function batchTooLarge(max) {
   /* DEC-49 REGION is-review-batch-too-large */
   return refusal("REVIEW_BATCH_TOO_LARGE",
@@ -142,6 +332,7 @@ function batchTooLarge(max) {
  *  existed, a malformed secret, a draft that does not exist and a draft the caller has no standing in all receive THIS,
  *  built from no argument, so the bytes cannot vary with anything the caller sent or the record holds: a refusal that
  *  said REVOKED would tell the holder their access had existed. */
+/** @returns {ReviewRefusal} */
 export function noReviewCopy() {
   /* DEC-49 REGION is-no-review-copy */
   return refusal("NO_REVIEW_COPY",
@@ -157,6 +348,7 @@ const AUTHORITY = Object.freeze({
   grant: localize("review.index.handing_the_teams_draft_to", "handing the team's draft to someone outside it is the producing project's own act and is wielded by an OWNER of it, as publishing is (DEC-72). An administrator sees every project and directs none of them."),
   revoke: localize("review.index.withdrawing_a_grant_is_the", "withdrawing a grant is the producing project's own act and is wielded by an OWNER of it, as issuing one is (BIO_Publication §6A.2). An administrator sees every project and directs none of them."),
 });
+/** @param {"draft" | "grant" | "revoke"} act @returns {ReviewRefusal} */
 function notReviewOwner(act) {
   /* DEC-49 REGION is-review-authority */
   return refusal("REVIEW_NOT_PROJECT_OWNER",
@@ -170,6 +362,7 @@ function notReviewOwner(act) {
  *  On the wire it would claim more than the record holds: a draft naming no case without `newCase` has its case DERIVED
  *  at publication, and which edition it becomes is undetermined until then. `newCase` is read for truthiness, as
  *  `publishCase` reads it. Pure. */
+/** @param {CaseIdentity} ident @param {unknown} newCase @returns {number | null} */
 export function statedEdition(ident, newCase) {
   return ident.caseId || newCase ? ident.edition : null;
 }
@@ -179,6 +372,7 @@ export function statedEdition(ident, newCase) {
  *  case AND asking for a new one is "the next edition" of nothing: publication refuses the pair together. The sentence
  *  is a member's and a recipient's to read, so it carries no code (the surfaces' DEC-49 guards refuse one on the page).
  *  Pure. */
+/** @param {unknown} caseId @param {unknown} edition @param {unknown} newCase @returns {string} */
 export function caseIdentitySentence(caseId, edition, newCase) {
   if (caseId && newCase)
     return word("review.text.next_edition_draft", { edition: String(edition), case_id: String(caseId) });
@@ -189,9 +383,11 @@ export function caseIdentitySentence(caseId, edition, newCase) {
 
 /* The statement as a case document PRINTS it: the frontmatter-safe normalisation the acknowledgements hash, so two
    spellings the record cannot tell apart are one statement (R4). */
+/** @param {unknown} s @returns {string} */
 const printed = (s) => String(s ?? "").replace(/[\r\n]+/g, " ").replace(/["\\]/g, "'").trim();
 
 /* R14, R19: the caller may ask for less, never for more; an absent or unreadable limit is the ceiling. */
+/** @param {unknown} limit @returns {number} */
 function listCap(limit) {
   const asked = Number.parseInt(String(limit ?? ""), 10);
   return Number.isInteger(asked) && asked >= 1 ? Math.min(asked, REVIEW_LIST_MAX) : REVIEW_LIST_MAX;
@@ -199,11 +395,16 @@ function listCap(limit) {
 
 /* R10, R19 (G12c): the ids a batch names, from a list or a comma-separated string, each once in the order given; blanks and
    anything that is not text are dropped. `null` when the key was not sent at all (the single read applies). */
+/** @param {unknown} v @returns {string[] | null} */
 function idList(v) {
   if (v === undefined || v === null) return null;
-  const raw = Array.isArray(v) ? v : typeof v === "string" ? v.split(",") : [];
+  /** @type {unknown[]} */
+  const raw = isList(v) ? v : typeof v === "string" ? v.split(",") : [];
   return [...new Set(raw.filter((x) => typeof x === "string").map((x) => x.trim()).filter(Boolean))];
 }
+
+/** A list, as the language tells one. @param {unknown} v @returns {v is unknown[]} */
+function isList(v) { return Array.isArray(v); }
 
 /** R17 (REC-200, BOB #32's ruling of 2026-09-23 on §6A.3 point 1): THE COPY CARRIES THE DATE OF ITS LAST CHANGE, the
  *  newest DATED ACT these bytes carry, and only those they carry: the draft's own last edit, a comment served, a grant
@@ -217,8 +418,13 @@ function idList(v) {
  *  THE AUTHOR DOES NOT MOVE WITH IT: the quartet's author stays the draft's `updated_by` (a recipient who comments has
  *  not authored the copy), and `by` here says who made the last change. What the copy draws live and dates nowhere
  *  (finding text, the gates' verdict, the floors) is named in `stated`. */
+/** @param {{draft: DraftRow, comments: CopyComment[], acknowledgements: AckRow[],
+ *    grants: {issued_at: string, issued_by: string, revoked_at?: string | null, revoked_by?: string | null}[]}} served
+ *  @returns {LastChange} */
 function lastChange({ draft, comments, grants, acknowledgements }) {
+  /** @type {DatedAct[]} */
   const cand = [];
+  /** @param {unknown} at @param {string | null | undefined} by @param {string} byKind @param {string} kind */
   const add = (at, by, byKind, kind) => {
     if (typeof at === "string" && at && !Number.isNaN(Date.parse(at)))
       cand.push({ at, by: by ?? null, by_kind: byKind, kind });
@@ -234,18 +440,22 @@ function lastChange({ draft, comments, grants, acknowledgements }) {
   for (const a of acknowledgements)
     add(a.at, a.kind === "recipient" ? a.recipient : a.by,
         a.kind === "recipient" ? "recipient" : "member", "statement acknowledgement");
+  /** @type {DatedAct | null} */
   let last = null;
   for (const c of cand) if (!last || instantOrder(c.at, last.at) > 0) last = c;
+  /** @param {DatedAct} c @returns {string} */
   const who = (c) => `${c.kind === "edit" ? "an edit of the draft" : `a ${c.kind}`} by `
                    + `${c.by ?? "somebody this record does not name"}`;
   const act = !last ? word("review.text.undetermined_bytes_carry")
     : word("review.text.newest_dated_act", { last: String(who(last)) });
   const WHOLE = /T\d{2}:\d{2}:\d{2}Z$/;
+  /** @param {string} at @returns {number} */
   const second = (at) => Math.floor(Date.parse(at) / 1000);
-  const tied = !last ? [] : cand.filter((c) => c !== last && second(c.at) === second(last.at)
-                                             && (WHOLE.test(c.at) || WHOLE.test(last.at)));
-  const tieStated = tied.map((c) => {
-    const [a, b] = WHOLE.test(c.at) ? [c, last] : [last, c];
+  const pick = last;
+  const tied = !pick ? [] : cand.filter((c) => c !== pick && second(c.at) === second(pick.at)
+                                             && (WHOLE.test(c.at) || WHOLE.test(pick.at)));
+  const tieStated = !pick ? "" : tied.map((c) => {
+    const [a, b] = WHOLE.test(c.at) ? [c, pick] : [pick, c];
     const v1 = WHOLE.test(b.at)
       ? localize("review.index.both_were_recorded_to_the_second", "both were recorded to the second")
       : localize("review.index.who_was_recorded_to_the_second", "{who} was recorded to the second", { who: String(who(a)) });
@@ -260,6 +470,7 @@ function lastChange({ draft, comments, grants, acknowledgements }) {
 }
 
 /* R12, R36: a draft's targets as the act took them: a list, or a comma-separated string, else the single `target`. */
+/** @param {DraftParams} params @returns {JsonValue[]} */
 function draftTargets(params) {
   return Array.isArray(params.targets) ? params.targets
        : typeof params.targets === "string" && params.targets.trim() ? params.targets.split(",")
@@ -270,6 +481,7 @@ function draftTargets(params) {
    to the next `## ` heading, or the end) is the team's working record, with its record ids, hashes and members' reasons,
    and never reaches a reader of the copy, whichever door: it is cut from every text answered. Text without such a
    section is answered unchanged. */
+/** @param {string} text @returns {string} */
 function withoutLog(text) {
   const m = /^## Session Log[ \t]*\r?$/m.exec(text);
   if (!m) return text;
@@ -286,7 +498,9 @@ const FALSIFIER_HEADING = HEADINGS.inquiry.find((h) => /Falsify/.test(h));
 
 /* R41 (C46): the text under one heading line of a finding's body, to the next `## ` heading or the end, trimmed; null
    when the heading is absent or its section holds nothing. */
+/** @param {string} text @param {string | undefined} heading @returns {string | null} */
 function sectionOf(text, heading) {
+  if (heading === undefined) return null;
   const m = new RegExp(`^${heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[ \\t]*\\r?$`, "m").exec(text);
   if (!m) return null;
   const rest = text.slice(m.index + m[0].length);
@@ -303,18 +517,22 @@ function sectionOf(text, heading) {
    not concluded yet), never its headings. `falsifier` is what would change it, the front matter's, else the body's
    `## What Would Falsify This` section, else null. `text` is what follows the front matter. A file with no front matter
    answers its words unchanged (less any Session Log). `concluded` says whether a statement was found. */
+/** @param {SqlValue | undefined} content
+ *  @returns {{text: string, statement: string | null, falsifier: string | null, concluded: boolean}} */
 function findingWords(content) {
   const raw = String(content ?? "");
-  let parsed = null;
-  try { parsed = parseFrontmatter(raw); } catch { parsed = null; }
+  const parsed = (() => { try { return parseFrontmatter(raw); } catch { return null; } })();
+  /** @param {string} t */
   const laid = (t) => /^## /m.test(t);
-  if (!parsed || parsed.data === null || typeof parsed.data !== "object") {
+  const data = parsed ? parsed.data : null;
+  if (!parsed || data === null || typeof data !== "object") {
     const text = withoutLog(raw);
     const statement = sectionOf(text, CONCLUSION_HEADING) ?? (laid(text) || !text.trim() ? null : text);
     return { text, statement, falsifier: sectionOf(text, FALSIFIER_HEADING), concluded: statement !== null };
   }
   const body = withoutLog(String(parsed.body ?? "").replace(/^(?:\r?\n)+/, ""));
-  const own = (k) => (typeof parsed.data[k] === "string" && parsed.data[k].trim() ? parsed.data[k].trim() : null);
+  /** @param {string} k @returns {string | null} */
+  const own = (k) => { const v = data[k]; return typeof v === "string" && v.trim() ? v.trim() : null; };
   const statement = own("conclusion") ?? own("statement") ?? sectionOf(body, CONCLUSION_HEADING)
                     ?? (laid(body) || !body.trim() ? null : body);
   return { text: body, statement, falsifier: own("falsifier") ?? sectionOf(body, FALSIFIER_HEADING),
@@ -325,49 +543,76 @@ function findingWords(content) {
 const ROLLBACK = Symbol("review-dry-run");
 
 export class Review {
+  /** @type {{host: ReviewHost | null, storage: {sql: SqlHandle}, strength: StrengthServices | null,
+   *    basisVersions: ReachServices | null, publication: PublicationServices | null, caseTensions: TensionsServices | null,
+   *    caseAuthoring: AuthoringServices | null, caseInputs: InputsServices | null, caseAccount: AccountServices | null,
+   *    ratification: RatificationServices | null, caseGrammar: GrammarServices | null}} */
   #deps;
   #seeded = false;
   /* R35: where the governing time zone is read (local-facts R2; jurisdictions R41 as its fallback). */
-  #localFacts; #combine;
+  /** @type {ZoneFacts | null | undefined} */
+  #localFacts;
+  /** @type {ZoneCombine | null} */
+  #combine;
 
+  /** @param {ReviewDeps} deps */
   constructor({ storage, record, membership, host = null, strength = null, basisVersions = null, publication = null,
                 caseTensions = null, caseAuthoring = null, caseInputs = null, caseAccount = null, ratification = null,
-                caseGrammar: grammar = null, localFacts = undefined, combine = combineProfiles, now = null } = {}) {
+                caseGrammar: grammar = null, localFacts = undefined, combine = combineProfiles, now = null }) {
+    /** @type {SqlHandle} */
     this.sql = storage.sql;
+    /** @type {RecordCore} */
     this.record = record;
+    /** @type {Membership} */
     this.membership = membership;
     this.#deps = { host, storage, strength, basisVersions, publication, caseTensions, caseAuthoring, caseInputs,
                    caseAccount, ratification, caseGrammar: grammar };
     this.#localFacts = localFacts;
     this.#combine = typeof combine === "function" ? combine : null;
+    /** @type {() => unknown} */
     this.now = typeof now === "function" ? now : () => stampInstant("millisecond");
   }
 
+  /* The host the modules are reached on; its null is left unstated: it is reached only when no module was given. */
+  #onHost() { return /** @type {ReviewHost} reached only when no module was given */ (this.#deps.host); }
+
   /* The modules reached lazily: each is created on the same host on first use, unless a test passed its own. */
-  get strength() { return this.#deps.strength ||= strengthOf(this.#deps.host); }
-  get basisVersions() { return this.#deps.basisVersions ||= basisVersionsOf(this.#deps.host); }
+  /** @returns {StrengthServices} */
+  get strength() { return this.#deps.strength ||= strengthOf(this.#onHost()); }
+  /** @returns {ReachServices} */
+  get basisVersions() { return this.#deps.basisVersions ||= basisVersionsOf(this.#onHost()); }
+  /** @returns {PublicationServices} */
   get publication() { return this.#deps.publication ||= publicationOf(this.#deps.host); }
   /* T35-60 (N597): case-tensions, one per host, forwarded the uses this module was given, as publication forwards its. */
+  /** @returns {TensionsServices} */
   get caseTensions() {
-    const { host, storage, basisVersions } = this.#deps;
-    return this.#deps.caseTensions ||= caseTensionsOf(host, { storage, record: this.record, membership: this.membership,
+    const { storage, basisVersions } = this.#deps;
+    return this.#deps.caseTensions ||= caseTensionsOf(this.#onHost(), { storage, record: this.record, membership: this.membership,
                                                               ...(basisVersions ? { basisVersions } : {}) });
   }
+  /** @returns {AuthoringServices} */
   get caseAuthoring() { return this.#deps.caseAuthoring ||= caseAuthoringOf(this.#deps.host); }
   /* R15, R28 (T47; N908): case-inputs' one instance for the host (its R16), which holds the acknowledgement list. */
+  /** @returns {InputsServices} */
   get caseInputs() { return this.#deps.caseInputs ||= caseInputsOf(this.#deps.host); }
   /* R33 (T42-23a): case-account's one instance for the host (its R12), which holds the review-comments reader. */
+  /** @returns {AccountServices} */
   get caseAccount() { return this.#deps.caseAccount ||= caseAccountOf(this.#deps.host); }
+  /** @returns {RatificationServices} */
   get ratification() { return this.#deps.ratification ||= ratificationOf(this.#deps.host); }
   /* case-grammar is pure: its module, unless a test passed its own. */
+  /** @returns {GrammarServices} */
   get caseGrammar() { return this.#deps.caseGrammar || caseGrammar; }
 
+  /** @returns {void} */
   migrate() { migrateReview(this.sql); }
 
   /** R35: the time zone that governs on this instance, as `retrieval` R69 states it: local-facts' governing value (its
    *  R2) for the active profiles' `time_zone`, else the profiles' own (`jurisdictions` R41), else null (never UTC in its
    *  place); two profiles of different zones govern none. Never throws; writes nothing. */
+  /** @returns {string | null} */
   #zone() {
+    /** @param {unknown} z @returns {string | null} */
     const ok = (z) => (typeof z === "string" && z !== "" ? z : null);
     try {
       if (this.#localFacts === undefined) {
@@ -385,18 +630,18 @@ export class Review {
         if (z) return z;
       }
     } catch { /* fall through to the profiles */ }
-    let ids = null;
-    try { ids = this.record.getSetting("jurisdiction_profiles"); } catch { ids = null; }
+    const ids = (() => { try { return this.record.getSetting("jurisdiction_profiles"); } catch { return null; } })();
     if (!Array.isArray(ids) || !ids.length) return null;
     try {
       if (lf && typeof lf.factStatus === "function") {
-        const zones = new Set();
+        /** @type {Set<string>} */
+        const zones = new Set([]);
         for (const id of ids) {
           const r = typeof id === "string" ? lf.factStatus({ path: `${id}/time_zone` }) : null;
           const z = r && r.ok !== false && r.governs ? ok(r.governs.value) : null;
           if (z) zones.add(z);
         }
-        if (zones.size === 1) return [...zones][0];
+        if (zones.size === 1) return [...zones][0] ?? null;
         if (zones.size > 1) return null;
       }
     } catch { /* fall through to the profiles */ }
@@ -413,11 +658,15 @@ export class Review {
      adopted and the falsifier, only while the project's latest act on the question is a conclusion (a withdrawn one, another
      project's and a conclusion written in the question's own bytes are not this project's: those answer the file's words).
      Null when there is none; never throws. */
+  /** @param {string} id @param {Cell} state @param {string} project @param {string} viewer
+   *  @returns {{statement: string, falsifier: string | null} | null} */
   #recorded(id, state, project, viewer) {
     if (!project) return null;
+    /** @type {CaseConclusion | null | undefined} */
     let c = null;
     try { c = this.ratification.caseConclusionFor(project, id, viewer, state); } catch { return null; }
     if (!c || c.state !== "concluded" || c.relationship !== "project") return null;
+    /** @param {unknown} v @returns {string | null} */
     const words = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
     const claim = c.claim && c.claim.state === "adopted" ? words(c.claim.text) : null;
     return claim ? { statement: claim, falsifier: words(c.falsifier) } : null;
@@ -426,17 +675,20 @@ export class Review {
   /* R12: one id as the given reader may see it: present with its type, state, role and text, or absent with its role.
      `by` is the project the draft belongs to and the viewer its findings are read as (the draft's last editor), so a
      question that project concluded answers that conclusion's words (R41). */
+  /** @param {JsonValue | undefined} raw @param {JsonValue | undefined} roles @param {ViewerGate}  gate
+   *  @param {{project: string, viewer: string} | null} [by] @returns {Finding} */
   #finding(raw, roles, gate, by = null) {
     const id = String(raw ?? "").trim();
     /* D-539: THE ROLE IS THE DRAFT'S OWN AUTHORED FACT, said back whether or not the finding can be read, so an edit
        written from the answer does not lose it. It discloses nothing the target id beside it does not. */
-    const role = roles && typeof roles === "object" ? roles[id] ?? null : null;
+    const role = roles && typeof roles === "object" ? /** @type {{[id: string]: JsonValue | undefined}} the draft's own roles */ (roles)[id] ?? null : null;
     const b = this.#one(`SELECT b.bundle_id, b.title, b.object_type, b.current_state FROM bundles b
                          WHERE b.bundle_id=? AND (${gate.sql})`, id, ...gate.args);
     if (!b) return { target: id, present: false, role,
                      detail: localize("review.index.this_draft_names_a_finding", "this draft names a finding its editor cannot read, or one that does not exist.") };
     const md = this.#one(`SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, id);
     /* R41 (L15): a reader reads the finding's own words, never the file's front matter. */
+    /** @type {{text: string | null, statement: string | null, falsifier: string | null, concluded: boolean} | null} */
     let words = md ? findingWords(md.content) : null;
     /* R41 (fix round 4, C46): the project's own conclusion record comes first, as the case document records it. */
     const rec = b.object_type === "inquiry" && by ? this.#recorded(id, b.current_state, by.project, by.viewer) : null;
@@ -456,6 +708,7 @@ export class Review {
    *  a named case reads "Case X, edition N"; a draft that names none reads `review.title.draft` with its scope or, failing
    *  that, its subject (the first finding it names that its editor can read: that finding's title), else
    *  `review.title.untitled`. Reads; never the identity sentence. */
+  /** @param {CaseIdentity} ident @param {DraftParams} params @param {ViewerGate} gate @returns {string} */
   #title(ident, params, gate) {
     if (ident.caseId)
       return localize("review.index.case_edition_title", "Case {case_id}, edition {edition}", { case_id: String(ident.caseId), edition: String(ident.edition) });
@@ -470,16 +723,25 @@ export class Review {
     return scope || subject ? word("review.title.draft", { title: scope || subject }) : word("review.title.untitled");
   }
 
+  /** @param {string} q @param {...unknown} a @returns {Row[]} */
   #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
+  /** @param {string} q @param {...unknown} a @returns {Row | null} */
   #one(q, ...a) { for (const r of this.sql.exec(q, ...a)) return r; return null; }
+  /** @returns {string} */
   #when() { const w = this.now(); return typeof w === "string" && w ? w : stampInstant("millisecond"); }
-  #draftRow(id) { return this.#one(`SELECT * FROM case_drafts WHERE draft_id=?`, String(id ?? "").trim()); }
+  /** @param {unknown} id @returns {DraftRow | null} */
+  #draftRow(id) { return /** @type {DraftRow | null} this module's own table */ (this.#one(`SELECT * FROM case_drafts WHERE draft_id=?`, String(id ?? "").trim())); }
+  /** @param {string} q @param {...unknown} a @returns {GrantRow | null} */
+  #grantRow(q, ...a) { return /** @type {GrantRow | null} this module's own table */ (this.#one(q, ...a)); }
+  /** @param {string} params a draft's stored arguments @returns {DraftParams} */
+  #params(params) { return /** @type {DraftParams} this module's own table */ (JSON.parse(params)); }
 
   /** D-432 (record-core R40): the opaque minter's ledger learns every draft and grant id standing in a live row, at
    *  start and again before this module's first mint, so an id a store minted before the ledger existed is never drawn
    *  twice, even after a purge deletes the row it stood in. At start, on a store whose ledger table is not yet created
    *  (its first boot, when no row can stand), it learns nothing and never throws: a throw at construction would take
    *  the instance down. */
+  /** @returns {void} */
   seedLedger() {
     if (this.#seeded) return;
     try {
@@ -490,10 +752,12 @@ export class Review {
   }
 
   /* publication's `cases` and `published_cases` (R3, R5): a case's owning project, and its highest published edition. */
+  /** @param {string} caseId @returns {Cell | null} */
   #caseProject(caseId) {
     const r = this.#one(`SELECT project_id FROM cases WHERE case_id=?`, caseId);
     return r ? r.project_id : null;
   }
+  /** @param {string} caseId @returns {number} */
   #topEdition(caseId) {
     const r = this.#one(`SELECT MAX(edition) AS m FROM published_cases WHERE case_id=?`, caseId);
     return r && r.m != null ? Number(r.m) : 0;
@@ -504,16 +768,17 @@ export class Review {
    *  `published_case_members`, its R40) and its scope (`published_cases`). A field the act sent, even as `null`, is
    *  the member's own and is never filled. The four statements, the position, the bias acknowledgement and the account are
    *  authored afresh for every edition (DEC-12), so they are not carried. Reads; the case's own rows are never written. */
+  /** @param {DraftParams} params @param {string} caseId @param {Set<string>} sent @returns {void} */
   #fromPublished(params, caseId, sent) {
     const top = this.#topEdition(caseId);
     if (top < 1) return;
     if (!sent.has("targets") && !sent.has("target")) {
-      const members = this.#rows(`SELECT bundle_id, role FROM published_case_members WHERE case_id=? AND edition=?
-                                  ORDER BY ord`, caseId, top);
+      const members = /** @type {{bundle_id: string, role: string | null}[]} publication's read contract, its R40 */ (this.#rows(`SELECT bundle_id, role FROM published_case_members WHERE case_id=? AND edition=?
+                                  ORDER BY ord`, caseId, top));
       if (members.length) {
         params.targets = members.map((m) => m.bundle_id);
         const held = members.filter((m) => m.role);
-        if (!sent.has("roles") && held.length) params.roles = Object.fromEntries(held.map((m) => [m.bundle_id, m.role]));
+        if (!sent.has("roles") && held.length) params.roles = Object.fromEntries(held.map((m) => [m.bundle_id, m.role ?? null]));
       }
     }
     const edition = this.#one(`SELECT scope FROM published_cases WHERE case_id=? AND edition=?`, caseId, top);
@@ -523,6 +788,7 @@ export class Review {
   /** R5: A DRAFT'S CASE IDENTITY IS READ FROM THE PUBLISHED RECORD EVERY TIME, never stored and never taken from the
    *  caller (`publishCase`'s own rule, DEC-12 as DEC-44 rehomes it): a named case stands at its highest published
    *  edition plus one; a draft naming none stands at edition 1, the internal key (see `statedEdition`). */
+  /** @param {DraftCaseRef | null | undefined} draft @returns {CaseIdentity} */
   draftIdentity(draft) {
     const named = String((draft && draft.case_id) ?? "").trim() || null;
     if (!named) return { caseId: null, edition: 1 };
@@ -531,6 +797,7 @@ export class Review {
 
   /* R34: a grant's end date has come: `until` is the instant from which it is dead; none (NULL) never lapses. An `until`
      the record cannot read as an instant is never ranked, so it lapses nothing (the act refuses one at issue). */
+  /** @param {string | null | undefined} until @param {string} at @returns {boolean} */
   #lapsed(until, at) {
     return until != null && instantOrder(until, at) <= 0;
   }
@@ -541,10 +808,11 @@ export class Review {
    *  was published and signed is dead exactly as a revoked one). A malformed fingerprint is never live. R34 (T48): a
    *  grant is dead from its `until` on, as a revoked one; nothing is written when it lapses. Answers
    *  `{grant, draft}` or null. */
+  /** @param {unknown} secretSha @returns {LiveGrant | null} */
   liveGrant(secretSha) {
     const s = String(secretSha ?? "");
     if (!SECRET_SHA.test(s)) return null;
-    const g = this.#one(`SELECT * FROM review_grants WHERE secret_sha=? AND revoked_at IS NULL`, s);
+    const g = this.#grantRow(`SELECT * FROM review_grants WHERE secret_sha=? AND revoked_at IS NULL`, s);
     if (!g || this.#lapsed(g.until, this.#when())) return null;
     const d = this.#draftRow(g.draft_id);
     if (!d) return null;
@@ -554,6 +822,7 @@ export class Review {
   }
 
   /** R8: whether a live grant admits one case edition: it must be bound to exactly that named case and edition. */
+  /** @param {unknown} secretSha @param {unknown} caseId @param {unknown} edition @returns {boolean} */
   grantAdmitsCaseEdition(secretSha, caseId, edition) {
     if (!secretSha) return false;
     const live = this.liveGrant(secretSha);
@@ -562,6 +831,7 @@ export class Review {
   }
 
   /** R9: the draft, when the viewer has standing in its project's drafts; else null. */
+  /** @param {unknown} draftId @param {unknown} viewer @returns {DraftRow | null} */
   draftForMember(draftId, viewer) {
     const d = this.#draftRow(draftId);
     if (!d) return null;
@@ -572,6 +842,7 @@ export class Review {
    *  and the list both CALL it. It is membership's sight predicate over the producing PROJECT bundle: a machine class
    *  compiles unfiltered, an identified member must be a participant (invited or joined) or an active administrator,
    *  and anything the predicate does not recognise is DENY. */
+  /** @param {unknown} projectId @param {unknown} viewer @returns {boolean} */
   seesProjectDrafts(projectId, viewer) {
     const gate = viewerPredicate(viewer);
     if (gate.scope === "DENY") return false;
@@ -581,6 +852,7 @@ export class Review {
   }
 
   /** publication R23: the one review provider this module fills. */
+  /** @returns {ReviewProvider} */
   provider() {
     return {
       draftForMember: (draftId, viewer) => this.draftForMember(draftId, viewer),
@@ -594,6 +866,7 @@ export class Review {
 
   /** R1: THE THREE AUTHORING ACTS ENTER THROUGH ONE DOOR, and the door is where the MACHINE FENCE (C-32.16) stands,
    *  before any act is chosen: the act is ADDRESSED and ATTRIBUTED (§6A.2), so the record must name the person. */
+  /** @param {ActArgs} [args] @returns {ActAnswer} */
   act({ act = "", author = null, ...args } = {}) {
     const who = String(author ?? "").trim();
     /* DEC-49 REGION is-machine-review — REC-126/C-32.16. The fence alone. */
@@ -611,7 +884,8 @@ export class Review {
   }
 
   /* R3, R4: create a draft, or edit one in place. */
-  #draft(who, { draft = null, project = null, viewer = null, ...rest } = {}) {
+  /** @param {string} who @param {ActArgs} args @returns {ActAnswer} */
+  #draft(who, { draft = null, project = null, viewer = null, ...rest }) {
     const proj = String(project ?? "").trim();
     /* REC-149: a NEW draft under a DISCOVERABLE project its caller is outside is refused positionally (C-70.1); every
        other caller keeps the one answer below, which says nothing about whether the project exists. */
@@ -634,19 +908,22 @@ export class Review {
     /* R37 (C3): AN EDIT KEEPS EVERY FIELD IT DOES NOT SEND. The draft's arguments after an edit are the old ones with each
        sent field replaced; a sent `null` or an empty (blank) string clears that field, `caseId: null` the draft's case
        too. An empty list is a value, not a clearing: `excluded: []` is a claim (case-authoring R3), and silence is not. */
+    /** @type {DraftParams} */
     const params = {};
     if (existing) {
-      const held = JSON.parse(existing.params);
-      for (const k of REVIEW_DRAFT_FIELDS) if (k in held) params[k] = held[k];
+      const held = this.#params(existing.params);
+      for (const k of REVIEW_DRAFT_FIELDS) if (k in held) { const v = held[k]; if (v !== undefined) params[k] = v; }
     }
-    const sent = new Set();
+    /** @type {Set<string>} */
+    const sent = new Set([]);
     for (const k of REVIEW_DRAFT_FIELDS) {
       if (rest[k] === undefined) continue;
       sent.add(k);
-      const v = rest[k];
+      const v = /** @type {JsonValue} a field of the act's own request, kept as JSON */ (rest[k]);
       if (v === null || (typeof v === "string" && !v.trim())) delete params[k]; else params[k] = v;
     }
-    const named = typeof params.caseId === "string" && params.caseId.trim() ? params.caseId.trim() : null;
+    const sentCase = params.caseId;
+    const named = typeof sentCase === "string" && sentCase.trim() ? sentCase.trim() : null;
     if (named) {
       if (this.#caseProject(named) !== owning)
         /* DEC-49 REGION is-review-no-such-case */
@@ -667,11 +944,12 @@ export class Review {
        session the act runs as; no caller-supplied field reaches it. An edit that leaves the statement text (as a case
        document would print it) alone leaves the stamp alone; a write supplying a statement to a draft whose author is
        unrecorded stamps it (that member did write the bytes that now stand); an emptied statement has no author. */
-    const priorStatement = existing ? printed(JSON.parse(existing.params).statement ?? "") : "";
+    const priorStatement = existing ? printed(this.#params(existing.params).statement ?? "") : "";
     const nextStatement = printed(params.statement ?? "");
     const statementBy = !nextStatement ? null
       : (existing && nextStatement === priorStatement && existing.statement_by) ? existing.statement_by
       : who;
+    /** @type {string | null} */
     let id;
     if (existing) {
       id = existing.draft_id;
@@ -697,7 +975,8 @@ export class Review {
   }
 
   /* R6: issue a grant bound to the draft's case identity at issue. */
-  #grant(who, { draft = null, recipient = "", secretSha = null, until = null } = {}) {
+  /** @param {string} who @param {ActArgs} args @returns {ActAnswer} */
+  #grant(who, { draft = null, recipient = "", secretSha = null, until = null }) {
     const d = this.#draftRow(draft);
     if (!d || !this.membership.isProjectOwner(d.project_id, who)) return notReviewOwner("grant");
     const to = String(recipient ?? "").trim();
@@ -716,10 +995,12 @@ export class Review {
     /* R34 (T48; N1038; DEC-100): the reader's end date, after R6's refusals: an instant in record-core's stamp form
        (UTC, whole seconds or milliseconds, a real calendar instant) later than this act's own. Absent (null or not sent)
        is a grant live until revoked; an empty string is present, and is no instant. */
-    const end = until === null || until === undefined ? null : until;
+    const given = until === null || until === undefined ? null : until;
     /* DEC-49 REGION is-review-until */
-    if (end !== null && !(typeof end === "string" && STAMP_INSTANT.test(end) && validInstant(end)
-                          && instantOrder(end, when) > 0))
+    const end = given === null ? null
+      : typeof given === "string" && STAMP_INSTANT.test(given) && validInstant(given) && instantOrder(given, when) > 0
+        ? given : undefined;
+    if (end === undefined)
       return refusal("REVIEW_BAD_UNTIL",
                localize("review.index.a_readers_end_date_is", "a reader's end date is an instant in the record's form, after this act's own: YYYY-MM-DDTHH:MM:SSZ or YYYY-MM-DDTHH:MM:SS.sssZ. Nothing was written."));
     /* END DEC-49 REGION is-review-until */
@@ -733,7 +1014,7 @@ export class Review {
     this.sql.exec(`INSERT INTO review_grants (grant_id,draft_id,case_id,edition,recipient,secret_sha,issued_by,issued_at,
                    until) VALUES (?,?,?,?,?,?,?,?,?)`, id, d.draft_id, ident.caseId, ident.edition, to, s, who, when, end);
     /* D-568: the ROW binds at the internal key; the ANSWER states the edition only where the record holds one. */
-    const newCase = !!JSON.parse(d.params).newCase;
+    const newCase = !!this.#params(d.params).newCase;
     return { ok: true, grantId: id, draftId: d.draft_id, caseId: ident.caseId,
              edition: statedEdition(ident, newCase),
              recipient: to, issuedBy: who, issuedAt: when, until: end,
@@ -741,7 +1022,8 @@ export class Review {
   }
 
   /* R7: withdraw a grant, once; a repeat answers the first revocation. */
-  #revoke(who, { grant = null } = {}) {
+  /** @param {string} who @param {ActArgs} args @returns {ActAnswer} */
+  #revoke(who, { grant = null }) {
     const gid = String(grant ?? "").trim();
     /* An ABSENT argument says nothing about what exists, so it is named as the payload complaint it is rather than
        answered as a grant nobody owns. */
@@ -750,8 +1032,8 @@ export class Review {
       return refusal("REVIEW_NO_GRANT",
                "name the grant to withdraw: grant=<the grant id op=reviewgrant answered with>.");
     /* END DEC-49 REGION is-review-grant-named */
-    const g = this.#one(`SELECT g.*, d.project_id FROM review_grants g JOIN case_drafts d ON d.draft_id=g.draft_id
-                         WHERE g.grant_id=?`, gid);
+    const g = /** @type {(GrantRow & {project_id: string}) | null} this module's own tables */ (this.#one(`SELECT g.*, d.project_id FROM review_grants g JOIN case_drafts d ON d.draft_id=g.draft_id
+                         WHERE g.grant_id=?`, gid));
     if (!g || !this.membership.isProjectOwner(g.project_id, who)) return notReviewOwner("revoke");
     if (g.revoked_at)
       return { ok: true, existed: true, grantId: g.grant_id, revokedBy: g.revoked_by, revokedAt: g.revoked_at };
@@ -765,6 +1047,7 @@ export class Review {
      so a dry run as a non-owner editor would answer NOT_THE_PROJECT_OWNER for every such draft and hide the gaps the
      copy exists to show. So: the last editor when they own the project, otherwise its lowest-id owner (deterministic),
      and only for a project with NO owner the editor, whose NOT_THE_PROJECT_OWNER is then the true first gap. */
+  /** @param {DraftRow} row @returns {SqlValue} */
   #publisher(row) {
     if (this.membership.isProjectOwner(row.project_id, row.updated_by)) return row.updated_by;
     const [first] = [...this.membership.projectOwners(row.project_id)].sort();
@@ -776,18 +1059,22 @@ export class Review {
      undone and what survives is the gates' verdict in their own words: a second implementation of the gates here would
      be the second vocabulary §6A.4 forbids. `publishCase` stops at its first refusal and is not rebuilt to collect
      them, so what lies beyond the first is UNDETERMINED rather than absent, and `evaluated` says so. */
+  /** @param {DraftRow} row
+   *  @returns {{gates: "passed" | "undetermined" | "refused", missing: GateRefused[], evaluated: string}} */
   #gates(row) {
-    let out = null;
+    /** @type {{out: PublishAnswer | null | undefined}} the dry run's answer, set inside the transaction */
+    const held = { out: null };
     try {
       this.record.transact(() => {
         const by = this.#publisher(row);
-        out = this.caseAuthoring.publishCase({ ...JSON.parse(row.params), project: row.project_id,
-                                               viewer: `member:${by}`, author: by });
+        held.out = this.caseAuthoring.publishCase({ ...this.#params(row.params), project: row.project_id,
+                                                    viewer: `member:${by}`, author: by });
         throw ROLLBACK;
       });
     } catch (e) {
       if (e !== ROLLBACK) throw e;
     }
+    const out = held.out;
     if (out && out.ok) return { gates: "passed", missing: [],
       evaluated: word("review.evaluated.publish_gate_run") };
     if (!out) return { gates: "undetermined", missing: [],
@@ -799,6 +1086,8 @@ export class Review {
 
   /* R10: the two doors. A recipient through a live grant (a named draft must be the grant's own), or a member with
      standing (R9). Answers `{draft, grant, reader}` or null for the dead answer. */
+  /** @param {DoorArgs} args
+   *  @returns {{draft: DraftRow, grant: GrantRow | null, reader: "recipient" | "member"} | null} */
   #door({ draft, secretSha, viewer, bySecret }) {
     if (bySecret) {
       const live = this.liveGrant(secretSha);
@@ -810,11 +1099,12 @@ export class Review {
   }
 
   /** R10–R17: the review copy (`op=reviewcopy`), or the dead answer. */
+  /** @param {DoorArgs} [args] @returns {ReviewCopy | ReviewRefusal} */
   copy({ draft = null, secretSha = null, viewer = null, bySecret = false, limit = null } = {}) {
     const door = this.#door({ draft, secretSha, viewer, bySecret });
     if (!door) return noReviewCopy();
     const { draft: d, grant, reader } = door;
-    const params = JSON.parse(d.params);
+    const params = this.#params(d.params);
     const ident = this.draftIdentity(d);
     const targets = draftTargets(params);
     /* R12: THE FINDINGS ARE READ AS THE DRAFT'S EDITOR SEES THEM, for both doors: the grant is the editor's act, so a
@@ -823,10 +1113,11 @@ export class Review {
     const findings = targets.map((raw) => this.#finding(raw, params.roles, gate, { project: d.project_id, viewer: `member:${d.updated_by}` }));
     const gates = this.#gates(d);
     const cap = listCap(limit);
-    const commentRows = this.#rows(`SELECT c.comment_id, c.author_kind, c.author, c.grant_id, c.text, c.at,
+    const commentRows = /** @type {{comment_id: number, author_kind: string, author: string, grant_id: string | null,
+      text: string, at: string, recipient: string | null}[]} this module's own tables */ (this.#rows(`SELECT c.comment_id, c.author_kind, c.author, c.grant_id, c.text, c.at,
                                         g.recipient FROM review_comments c
                                  LEFT JOIN review_grants g ON g.grant_id=c.grant_id
-                                 WHERE c.draft_id=? ORDER BY c.comment_id LIMIT ?`, d.draft_id, cap + 1);
+                                 WHERE c.draft_id=? ORDER BY c.comment_id LIMIT ?`, d.draft_id, cap + 1));
     const comments = commentRows.slice(0, cap)
       .map((c) => ({ comment_id: c.comment_id, author_kind: c.author_kind, author: c.author,
                      grant_id: c.grant_id ?? null, recipient: c.author_kind === "recipient" ? c.recipient : null,
@@ -836,15 +1127,16 @@ export class Review {
        grant bound to no case was given at (NULL, 1) for a draft either new or derived, and the row does not record
        which: a live one states the draft's own stated edition, a dead one null (D-568). */
     const zone = this.#zone();
+    /** @type {{grant: OwnGrant, grants?: undefined} | {grants: RosterGrant[], grants_truncated: boolean, grant?: undefined}} */
     let grantPart;
     if (grant) {
       grantPart = { grant: { grant_id: grant.grant_id, recipient: grant.recipient, issued_by: grant.issued_by,
                              issued_at: grant.issued_at, until: grant.until ?? null, zone } };
     } else {
       const lapseAt = this.#when();
-      const grantRows = this.#rows(`SELECT grant_id, case_id, edition, recipient, secret_sha, issued_by, issued_at,
+      const grantRows = /** @type {GrantRow[]} this module's own table */ (this.#rows(`SELECT grant_id, case_id, edition, recipient, secret_sha, issued_by, issued_at,
                                            revoked_by, revoked_at, until FROM review_grants WHERE draft_id=?
-                                    ORDER BY issued_at, grant_id LIMIT ?`, d.draft_id, cap + 1);
+                                    ORDER BY issued_at, grant_id LIMIT ?`, d.draft_id, cap + 1));
       const grants = grantRows.slice(0, cap).map((g) => {
         const live = !g.revoked_at && !this.#lapsed(g.until, lapseAt)
                      && (g.case_id ?? null) === (ident.caseId ?? null) && Number(g.edition) === ident.edition;
@@ -877,7 +1169,8 @@ export class Review {
                                (case-inputs R1, C-82.8; case-authoring R19 before T47). Both doors answer it alike. */
                             act: "op=statementack&draft=" + d.draft_id,
                             act_requires: ["reason"] };
-    return {
+    /** @type {ReviewCopy} */
+    const answer = {
       ok: true, kind: "review-copy", marking: REVIEW_MARKING, published: false,
       signature: { signed: false, detail: "a review copy is never signed. A signature is given only over a case "
                                         + "document at publication (op=caseratify)." },
@@ -917,12 +1210,14 @@ export class Review {
          now, because a draft is not frozen. */
       required_strength: this.strength.projectBar(d.project_id),
     };
+    return answer;
   }
 
   /** R10, R11 (G12c): THE REVIEW COPIES OF MANY DRAFTS IN ONE READ (`op=reviewcopy` with `drafts`): for each draft named, once,
    *  in the order given, exactly the answer the single read gives it, so a draft the reader may not see and one that does
    *  not exist answer the same dead answer, byte for byte. More than `REVIEW_BATCH_COPIES_MAX` ids is refused whole. Writes
    *  nothing. */
+  /** @param {DoorArgs & {drafts?: unknown}} [args] @returns {ReviewCopies | ReviewRefusal} */
   copyMany({ drafts = null, ...args } = {}) {
     const ids = idList(drafts) ?? [];
     if (ids.length > REVIEW_BATCH_COPIES_MAX) return batchTooLarge(REVIEW_BATCH_COPIES_MAX);
@@ -935,6 +1230,7 @@ export class Review {
      `draftEditions`, which finds the preparation by the draft's own id), it stands at that prepared case and edition, and
      its authors' choices for it are read. R5's identity and R8's live-grant predicate are not changed: a grant stays bound
      to the draft's own identity, before the preparation and after it. Reads; never throws. */
+  /** @param {DraftRow} draft @param {CaseIdentity} ident @returns {CaseIdentity} */
   #observedIdentity(draft, ident) {
     if (ident.caseId) return ident;
     const got = this.#editions(ident, draft);
@@ -945,6 +1241,7 @@ export class Review {
      with whether its author has chosen an attribution level for this case edition, never the level itself (that is the
      author's to state, in the case document). A draft naming no case, and with no prepared edition, has no identity a
      level can be keyed to. */
+  /** @param {Finding[]} findings @param {CaseIdentity} ident @returns {Observation[]} */
   #observations(findings, ident) {
     const seen = findings.filter((f) => f.present).map((f) => f.target);
     const r = this.basisVersions.testimonyReach(seen);
@@ -962,6 +1259,7 @@ export class Review {
    *  spelling carrying a project (`member:<id>@<project>`, membership R149) and the founder's bare `admin`; the member's
    *  id, never the spelling. A machine credential, an unrecognised spelling and an absent viewer name none (null): a
    *  comment is a person's. */
+  /** @param {string} viewer @returns {string | null} */
   #commenter(viewer) {
     const gate = viewerPredicate(viewer);
     if (gate.scope !== "participant") return null;
@@ -970,6 +1268,7 @@ export class Review {
 
   /** R18: a comment through R10's doors (`op=reviewcomment`). A recipient's is attributed to the grant, a member's to
    *  the member. */
+  /** @param {DoorArgs} [args] @returns {CommentAnswer | ReviewRefusal} */
   comment({ draft = null, secretSha = null, viewer = null, bySecret = false, text = "" } = {}) {
     const v = String(viewer ?? "");
     const member = this.#commenter(v);
@@ -977,7 +1276,7 @@ export class Review {
     if (!door) return noReviewCopy();
     const { draft: d, grant } = door;
     const kind = grant ? "recipient" : "member";
-    const author = grant ? grant.grant_id : member;
+    const author = grant ? grant.grant_id : String(member);
     const body = String(text ?? "").trim();
     if (!body || body.length > REVIEW_TEXT_MAX)
       /* DEC-49 REGION is-review-comment-text */
@@ -998,6 +1297,7 @@ export class Review {
   /** R19 (REC-198, §6A.4): THE LIST OF A PROJECT'S DRAFTS (`op=casedrafts`), fenced exactly as the single read: a
    *  project that does not exist and a viewer without standing receive the dead answer, so the list is no oracle for
    *  which projects exist or hold drafts. Bounded as R14, `total` counted over the project's drafts. Writes nothing. */
+  /** @param {{project?: unknown, viewer?: unknown, limit?: unknown}} [args] @returns {DraftList | ReviewRefusal} */
   list({ project = null, viewer = null, limit = null } = {}) {
     const pid = String(project ?? "").trim();
     if (!pid || !this.#one(`SELECT 1 AS p FROM bundles WHERE bundle_id=? AND object_type='project'`, pid)
@@ -1005,12 +1305,12 @@ export class Review {
     const cap = listCap(limit);
     const counted = this.#one(`SELECT COUNT(*) AS n FROM case_drafts WHERE project_id=?`, pid);
     const total = counted ? Number(counted.n) : 0;
-    const rows = this.#rows(`SELECT draft_id, case_id, params, created_by, created_at, updated_by, updated_at,
+    const rows = /** @type {DraftRow[]} this module's own table */ (this.#rows(`SELECT draft_id, case_id, params, created_by, created_at, updated_by, updated_at,
                              statement_by FROM case_drafts WHERE project_id=? ORDER BY created_at, draft_id
-                             LIMIT ?`, pid, cap);
+                             LIMIT ?`, pid, cap));
     const drafts = rows.map((d) => {
       const ident = this.draftIdentity(d);
-      const newCase = !!JSON.parse(d.params).newCase;
+      const newCase = !!this.#params(d.params).newCase;
       return { draft_id: d.draft_id,
                case: { case_id: ident.caseId, edition: statedEdition(ident, newCase),
                        identity: caseIdentitySentence(ident.caseId, ident.edition, newCase) },
@@ -1031,6 +1331,7 @@ export class Review {
    *  in the order given, exactly the answer the single read gives it, the dead answer for a project the viewer has no
    *  standing in and for one that does not exist alike. More than `REVIEW_BATCH_LISTS_MAX` ids is refused whole. Writes
    *  nothing. */
+  /** @param {{projects?: unknown, viewer?: unknown, limit?: unknown}} [args] @returns {DraftLists | ReviewRefusal} */
   listMany({ projects = null, ...args } = {}) {
     const ids = idList(projects) ?? [];
     if (ids.length > REVIEW_BATCH_LISTS_MAX) return batchTooLarge(REVIEW_BATCH_LISTS_MAX);
@@ -1041,6 +1342,7 @@ export class Review {
   /* R19 (fix round 3; case-authoring R83, K4363): what a draft has prepared and published, `{prepared, published}` for
      the case identity it stands at, from case-authoring's one read, `draftEditions`. Nulls where it cannot answer, never
      a throw: a list that cannot say states nothing prepared and nothing published. */
+  /** @param {CaseIdentity} ident @param {DraftRow} draft @returns {DraftEditions} */
   #editions(ident, draft) {
     try {
       const got = this.caseAuthoring.draftEditions({ caseId: ident.caseId, draft });
@@ -1055,13 +1357,18 @@ export class Review {
    *  edition has since been published is not counted), and the instant the newest such grant was issued (`null` when none).
    *  A project the viewer may not see, or that does not exist, is `{count: 0, newest: null}`. A draft with several live
    *  grants counts once. Writes nothing. */
+  /** @param {{projectIds?: unknown, viewer?: unknown}} [args] @returns {{[projectId: string]: SharedCount}} */
   sharedDraftsByProject({ projectIds = [], viewer = null } = {}) {
-    const ids = [...new Set((Array.isArray(projectIds) ? projectIds : []).filter((p) => typeof p === "string" && p.trim()).map((p) => p.trim()))];
+    /** @type {unknown[]} */
+    const asked = isList(projectIds) ? projectIds : [];
+    const ids = [...new Set(asked.filter((p) => typeof p === "string" && p.trim()).map((p) => String(p).trim()))];
+    /** @type {{[projectId: string]: SharedCount}} */
     const out = Object.fromEntries(ids.map((p) => [p, { count: 0, newest: null }]));
     const gate = viewerPredicate(viewer);
     if (!ids.length || gate.scope === "DENY") return out;
     /* the plane binds about 100 variables a statement (D-36): 64 ids and the viewer gate's two arguments at most stay under it */
     const CHUNK = 64;
+    /** @type {Cell[]} */
     const seen = [];
     for (let i = 0; i < ids.length; i += CHUNK) {
       const part = ids.slice(i, i + CHUNK);
@@ -1076,18 +1383,21 @@ export class Review {
     for (let i = 0; i < seen.length; i += CHUNK) {
       const part = seen.slice(i, i + CHUNK);
       const q = part.map(() => "?").join(",");
-      const grants = this.#rows(`SELECT g.draft_id, g.case_id AS bound_case, g.edition AS bound_edition, g.issued_at, g.until,
+      const grants = /** @type {{draft_id: string, bound_case: string | null, bound_edition: number, issued_at: string,
+        until: string | null, project_id: string, draft_case: string | null}[]} this module's own tables */ (this.#rows(`SELECT g.draft_id, g.case_id AS bound_case, g.edition AS bound_edition, g.issued_at, g.until,
                                         d.project_id, d.case_id AS draft_case
                                  FROM review_grants g JOIN case_drafts d ON d.draft_id=g.draft_id
-                                 WHERE g.revoked_at IS NULL AND d.project_id IN (${q})`, ...part);
+                                 WHERE g.revoked_at IS NULL AND d.project_id IN (${q})`, ...part));
       const cases = [...new Set(grants.map((g) => g.draft_case).filter(Boolean))];
-      const top = new Map();
+      /** @type {Map<Cell, number>} */
+      const top = new Map([]);
       for (let j = 0; j < cases.length; j += CHUNK) {
         const cq = cases.slice(j, j + CHUNK).map(() => "?").join(",");
         for (const r of this.#rows(`SELECT case_id, MAX(edition) AS m FROM published_cases WHERE case_id IN (${cq}) GROUP BY case_id`,
                                    ...cases.slice(j, j + CHUNK))) top.set(r.case_id, Number(r.m));
       }
-      const drafts = new Map();
+      /** @type {Map<string, {issued_at: string, project: string}>} */
+      const drafts = new Map([]);
       for (const g of grants) {
         if (this.#lapsed(g.until, now)) continue;
         /* R8's identity: the draft's case now (highest published edition plus one; edition 1 for none) against the bound one */
@@ -1100,6 +1410,7 @@ export class Review {
       }
       for (const { issued_at: at, project } of drafts.values()) {
         const row = out[project];
+        if (!row) continue;
         row.count++;
         if (row.newest === null || instantOrder(at, row.newest) > 0) row.newest = at;
       }
@@ -1110,14 +1421,21 @@ export class Review {
   /* R36: the questions the project has concluded (ratification R1's `caseConclusionFor` answers `concluded` for the
      project and the question), each with its findings as R12 reads them for the viewer, oldest conclusion first, at most
      `cap`. The candidates are the questions the project's own document carries `conclusions` rows for. */
+  /** @param {string} pid @param {unknown} viewer @param {number} cap
+   *  @returns {{concluded: ConcludedQuestion[], truncated: boolean}} */
   #concluded(pid, viewer, cap) {
     const doc = this.#one(`SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, pid);
+    /** @type {{[key: string]: unknown}} */
     let fm = {};
     try { fm = doc ? parseFrontmatter(String(doc.content ?? "")).data || {} : {}; } catch { fm = {}; }
-    const rows = Array.isArray(fm.conclusions) ? fm.conclusions : [];
-    const ids = [...new Set(rows.map((r) => (r && typeof r === "object" ? String(r.inquiry ?? "").trim() : "")).filter(Boolean))];
+    const listed = fm.conclusions;
+    /** @type {unknown[]} */
+    const rows = isList(listed) ? listed : [];
+    const ids = [...new Set(rows.map((r) => (r && typeof r === "object" ? String((/** @type {{inquiry?: unknown}} the project's own front matter */ (r)).inquiry ?? "").trim() : "")).filter(Boolean))];
     const gate = viewerPredicate(viewer);
+    /** @type {ConcludedQuestion[]} */
     const found = [];
+    const asViewer = String(viewer ?? "");
     for (const inq of ids) {
       const b = this.#one(`SELECT b.bundle_id, b.title, b.current_state FROM bundles b
                            WHERE b.bundle_id=? AND b.object_type='inquiry' AND (${gate.sql})`, inq, ...gate.args);
@@ -1125,7 +1443,7 @@ export class Review {
       const c = this.ratification.caseConclusionFor(pid, inq, viewer, b.current_state);
       if (!c || c.state !== "concluded" || c.relationship !== "project") continue;
       found.push({ inquiry: inq, title: b.title ?? null, concluded_at: c.at ?? null, concluded_by: c.by ?? null,
-                   findings: [this.#finding(inq, null, gate, { project: pid, viewer })] });
+                   findings: [this.#finding(inq, null, gate, { project: pid, viewer: asViewer })] });
     }
     /* by instant, never by string; an unparseable stamp is not ranked and goes last, keeping its order */
     found.sort((x, y) => {
@@ -1138,26 +1456,33 @@ export class Review {
   /* ---- T41: approvals before signing (D60; R30–R32) and the review comments a case carries (D61; R33) ---- */
 
   /** R30, R32: the rule in force, the latest set appended, or null when none was ever set or the latest turned it off. */
+  /** @returns {ApprovalRule | null} */
   approvalRule() {
-    const r = this.#one(`SELECT approvers, set_by, set_at FROM approval_rules ORDER BY seq DESC LIMIT 1`);
+    const r = /** @type {{approvers: string | null, set_by: string, set_at: string} | null} this module's own table */ (this.#one(`SELECT approvers, set_by, set_at FROM approval_rules ORDER BY seq DESC LIMIT 1`));
     if (!r || r.approvers == null) return null;
-    return { approvers: JSON.parse(r.approvers), set_by: r.set_by, set_at: r.set_at };
+    return { approvers: /** @type {string[]} this module's own table */ (JSON.parse(r.approvers)), set_by: r.set_by, set_at: r.set_at };
   }
 
   /** R30 (D60): an active administrator names the members whose approval every case of the group needs before it is
    *  signed, or turns the rule off with `null` (the default, so a group of one is never blocked). Every set is
    *  appended with who and when; nothing is replaced. */
+  /** @param {{approvers?: unknown, by?: unknown}} [args] @returns {RuleSetAnswer | ReviewRefusal | NotAnAdmin} */
   approvalRuleSet({ approvers, by = null } = {}) {
     const who = String(by ?? "").trim();
     if (!who || isMachineIdentity(who) || !this.membership.isAdministrator(who))
       return notAnAdmin(who || null, localize("review.index.set_the_teams_approval_rule", "set the team's approval rule"));
+    /** @type {string[] | null} */
     let list = null;
     if (approvers !== null) {
-      const ids = Array.isArray(approvers) ? approvers.map((a) => (typeof a === "string" ? a.trim() : "")) : [];
-      list = [...new Set(ids)];
+      /** @type {unknown[]} */
+      const given = isList(approvers) ? approvers : [];
+      const ids = isList(approvers) ? given.map((a) => (typeof a === "string" ? a.trim() : "")) : [];
+      const named = [...new Set(ids)];
+      list = named;
+      /** @param {string} id @returns {boolean} */
       const active = (id) => { const f = id ? this.membership.memberFacts(id) : null; return !!f && f.status === "active"; };
       /* DEC-49 REGION is-approval-rule-approvers */
-      if (!ids.length || list.length > APPROVERS_MAX || !list.every(active))
+      if (!ids.length || named.length > APPROVERS_MAX || !named.every(active))
         return refusal("APPROVAL_RULE_BAD_APPROVERS",
                  localize("review.index.an_approval_rule_names_one", "an approval rule names one or more active members of the team by member id, at most {APPROVERS_MAX}; approvers: null turns the rule off. Nothing was changed.", { APPROVERS_MAX: String(APPROVERS_MAX) }));
       /* END DEC-49 REGION is-approval-rule-approvers */
@@ -1173,6 +1498,8 @@ export class Review {
   /** R31 (D60): a named approver who may see the case's project approves one case edition's document at its
    *  approval digest (K2528); a later document needs a new approval. Not an approver, no rule, a case not seen and a case that does
    *  not exist are one answer. */
+  /** @param {{case?: unknown, edition?: unknown, docSha?: unknown, reason?: unknown, by?: unknown}} [args]
+   *  @returns {ApproveAnswer | ReviewRefusal} */
   caseApprove({ case: caseId = null, edition = null, docSha = null, reason = null, by = null } = {}) {
     const who = String(by ?? "").trim();
     const cid = String(caseId ?? "").trim();
@@ -1202,8 +1529,8 @@ export class Review {
       return refusal("APPROVAL_REASON_TOO_LONG",
                localize("review.index.an_approvals_reason_is_at", "an approval's reason is at most {APPROVAL_REASON_MAX} characters. Nothing was recorded.", { APPROVAL_REASON_MAX: String(APPROVAL_REASON_MAX) }));
     /* END DEC-49 REGION is-approval-reason */
-    const held = this.#one(`SELECT approved_by, reason, at FROM case_approvals
-                            WHERE case_id=? AND edition=? AND doc_sha=? AND approved_by=?`, cid, ed, sha, who);
+    const held = /** @type {{approved_by: string, reason: string | null, at: string} | null} this module's own table */ (this.#one(`SELECT approved_by, reason, at FROM case_approvals
+                            WHERE case_id=? AND edition=? AND doc_sha=? AND approved_by=?`, cid, ed, sha, who));
     if (held) return { ok: true, existed: true, case: cid, edition: ed, docSha: sha, by: held.approved_by,
                        reason: held.reason ?? null, at: held.at };
     const when = this.#when();
@@ -1213,18 +1540,22 @@ export class Review {
   }
 
   /** R31, R32: the approvals of exactly one document, in the order given. */
+  /** @param {ApprovalsArgs} [args] @returns {ApprovalRow[]} */
   approvalsOf({ case: caseId = null, edition = null, docSha = null } = {}) {
-    return this.#rows(`SELECT approved_by, reason, at FROM case_approvals WHERE case_id=? AND edition=? AND doc_sha=?
-                       ORDER BY seq`, String(caseId ?? "").trim(), Number(edition), String(docSha ?? ""))
+    return /** @type {{approved_by: string, reason: string | null, at: string}[]} this module's own table */ (this.#rows(`SELECT approved_by, reason, at FROM case_approvals WHERE case_id=? AND edition=? AND doc_sha=?
+                       ORDER BY seq`, String(caseId ?? "").trim(), Number(edition), String(docSha ?? "")))
       .map((a) => ({ by: a.approved_by, at: a.at, reason: a.reason ?? null }));
   }
 
   /** R32: the reader `ratification` R50 takes, filled once at start. */
+  /** @returns {ApprovalReader} */
   approvalReader() {
     return { rule: () => this.approvalRule(), approvals: (args) => this.approvalsOf(args) };
   }
 
   /* R33: one comment row as a reader of the case sees it: a member by member id, a recipient by the grant's label. */
+  /** @param {{comment_id: number, draft_id: string, author_kind: string, author: string, text: string, at: string,
+   *    recipient: string | null}} c @returns {ReviewerComment} */
   #reviewerRow(c) {
     const recipient = c.author_kind === "recipient";
     return { comment_id: c.comment_id, draft_id: c.draft_id, reviewer: recipient ? c.recipient : c.author,
@@ -1236,6 +1567,7 @@ export class Review {
    *  edition), on a draft of that case's project, and, when `draft` is named (the draft `publishCase` binds), that
    *  draft's comments made while it named no case, which is how a new or derived case's copies are reached. Fenced as
    *  R9: a viewer without standing receives the dead answer. Bounded as R14. Writes nothing. */
+  /** @param {ReviewCommentsArgs} [args] @returns {ReviewCommentsAnswer | ReviewRefusal} */
   reviewCommentsFor({ case: caseId = null, edition = null, viewer = null, draft = null, limit = null } = {}) {
     const cid = String(caseId ?? "").trim() || null;
     const ed = Number(edition);
@@ -1243,9 +1575,12 @@ export class Review {
     const d = draft ? this.#draftRow(draft) : null;
     if (draft && !d) return noReviewCopy();
     if (!project && !d) return noReviewCopy();
-    for (const p of new Set([project, d && d.project_id].filter(Boolean)))
+    for (const p of new Set([project, d ? d.project_id : null].filter(Boolean)))
       if (!this.seesProjectDrafts(p, viewer)) return noReviewCopy();
-    const arms = [], args = [];
+    /** @type {string[]} */
+    const arms = [];
+    /** @type {unknown[]} */
+    const args = [];
     if (project && Number.isInteger(ed) && ed >= 1) {
       arms.push(`(c.case_id=? AND c.edition=? AND d.project_id=?)`);
       args.push(cid, ed, project);
@@ -1258,12 +1593,13 @@ export class Review {
       args.push(d.draft_id);
     }
     const cap = listCap(limit);
-    const rows = !arms.length ? [] : this.#rows(`SELECT c.comment_id, c.draft_id, c.author_kind, c.author, c.text, c.at,
+    const rows = !arms.length ? [] : /** @type {{comment_id: number, draft_id: string, author_kind: string, author: string,
+      text: string, at: string, recipient: string | null}[]} this module's own tables */ (this.#rows(`SELECT c.comment_id, c.draft_id, c.author_kind, c.author, c.text, c.at,
                                                        g.recipient FROM review_comments c
                                                 JOIN case_drafts d ON d.draft_id=c.draft_id
                                                 LEFT JOIN review_grants g ON g.grant_id=c.grant_id
                                                 WHERE ${arms.join(" OR ")} ORDER BY c.comment_id LIMIT ?`,
-                                               ...args, cap + 1);
+                                               ...args, cap + 1));
     const comments = rows.slice(0, cap).map((c) => this.#reviewerRow(c));
     return { ok: true, kind: "review-comments", case: cid, edition: Number.isInteger(ed) ? ed : null,
              draft: d ? d.draft_id : null, comments, count: comments.length, truncated: rows.length > cap,
@@ -1273,6 +1609,7 @@ export class Review {
   /* R33: the comments a signed document carries in its `review_comments:` block (`case-grammar` R25), or null when
      the block cannot be read (no reader, no block, a format before it, or a throw), so a reviewer is never told a
      comment was left out on a guess. */
+  /** @param {SqlValue} text @returns {CarriedComment[] | null} */
   #includedIn(text) {
     const read = this.caseGrammar.reviewCommentsOf;
     if (typeof read !== "function") return null;
@@ -1290,27 +1627,30 @@ export class Review {
    *  names while it named no case) that the document's `review_comments:` block does not carry, one item per case
    *  edition, keyed so it is raised once. A recipient is not a member and is told nothing here. An edition whose block
    *  cannot be read is counted `undetermined`, never told. Writes nothing. */
+  /** @param {{viewer?: unknown, limit?: unknown}} [args] @returns {LeftOutAnswer} */
   reviewCommentsLeftOut({ viewer = null, limit = null } = {}) {
     const v = String(viewer ?? "");
     const member = v.startsWith("member:") ? v.slice("member:".length).trim() : "";
     const cap = listCap(limit);
+    /** @type {LeftOutAnswer} */
     const out = { ok: true, kind: "review-comments-left-out", member: member || null, items: [], undetermined: 0,
                   truncated: false, limit: cap };
     if (!member || isMachineIdentity(member)) return out;
-    const editions = this.#rows(`SELECT DISTINCT pc.case_id, pc.edition, cs.project_id, cd.text, cd.draft_id
+    const editions = /** @type {{case_id: string, edition: number, project_id: string, text: string, draft_id: string | null}[]} publication's read contract, its R40 */ (this.#rows(`SELECT DISTINCT pc.case_id, pc.edition, cs.project_id, cd.text, cd.draft_id
       FROM review_comments c JOIN case_drafts d ON d.draft_id=c.draft_id
       JOIN case_documents cd ON cd.sig_armored IS NOT NULL
         AND ((c.case_id IS NOT NULL AND cd.case_id=c.case_id AND cd.edition=c.edition)
           OR (c.case_id IS NULL AND c.edition=1 AND cd.draft_id=c.draft_id))
       JOIN published_cases pc ON pc.case_id=cd.case_id AND pc.edition=cd.edition
       JOIN cases cs ON cs.case_id=cd.case_id
-      WHERE c.author_kind='member' AND c.author=? ORDER BY pc.case_id, pc.edition`, member);
+      WHERE c.author_kind='member' AND c.author=? ORDER BY pc.case_id, pc.edition`, member));
     for (const e of editions) {
-      const mine = this.#rows(`SELECT c.comment_id, c.draft_id, c.author_kind, c.author, c.text, c.at, NULL AS recipient
+      const mine = /** @type {{comment_id: number, draft_id: string, author_kind: string, author: string, text: string, at: string,
+        recipient: string | null}[]} this module's own tables */ (this.#rows(`SELECT c.comment_id, c.draft_id, c.author_kind, c.author, c.text, c.at, NULL AS recipient
         FROM review_comments c JOIN case_drafts d ON d.draft_id=c.draft_id
         WHERE c.author_kind='member' AND c.author=?
           AND ((c.case_id=? AND c.edition=? AND d.project_id=?) OR (c.draft_id=? AND c.case_id IS NULL AND c.edition=1))
-        ORDER BY c.comment_id`, member, e.case_id, e.edition, e.project_id, e.draft_id ?? null)
+        ORDER BY c.comment_id`, member, e.case_id, e.edition, e.project_id, e.draft_id ?? null))
         .map((c) => this.#reviewerRow(c));
       if (!mine.length) continue;
       const included = this.#includedIn(e.text);
@@ -1327,36 +1667,41 @@ export class Review {
   }
 }
 
+/** @type {WeakMap<ReviewHost, Review>} */
 const instances = new WeakMap();
 
 /** K61: the one instance per host, created on the first call with `deps`. It creates its tables, declares them to
  *  purge (R24), and fills publication's review provider (publication R23), replacing legacy-store's fill (K206),
  *  ratification's approval reader (R32) and case-account's review comments (R33). */
+/** @param {ReviewHost} host @param {ReviewFactoryDeps | null} [deps] @returns {Review} */
 export function reviewOf(host, deps) {
   let r = instances.get(host);
   if (!r) {
+    /** @type {ReviewFactoryDeps} */
     const d = deps || {};
     const storage = d.storage || host.storage;
     const record = d.record || recordOf(host);
     const membership = d.membership || membershipOf(host, { record });
-    r = new Review({ ...d, host, storage, record, membership });
-    instances.set(host, r);
-    r.migrate();
-    record.declarePurge("review", REVIEW_TABLES);
-    r.seedLedger();
-    r.publication.registerReviewProvider("review", r.provider());
+    const made = new Review({ ...d, host, storage, record, membership });
+    r = made;
+    instances.set(host, made);
+    made.migrate();
+    record.declarePurge("review", REVIEW_TABLES.map((t) => ({ ...t, keys: [...t.keys] })));
+    made.seedLedger();
+    made.publication.registerReviewProvider("review", made.provider());
     /* R32 (D60): the approval rule and approvals, read by ratification's gates (its R49, R50). */
-    r.ratification.registerApprovalReader(r.approvalReader());
+    made.ratification.registerApprovalReader(made.approvalReader());
     /* R33 (D61; K2483; T42-23a): the comments on a case's review copies, read for publishCase by case-account (its
        R7), registered there once and never through case-authoring's pass-through, which would register it twice. */
-    r.caseAccount.registerReviewComments((args) => r.reviewCommentsFor(args));
+    made.caseAccount.registerReviewComments((args) => made.reviewCommentsFor(args));
   }
   return r;
 }
 
 /** Which purge declaration names one of this module's tables (record-core R21: each owner declares its own). */
+/** @param {unknown} t @returns {boolean} */
 export function reviewOwns(t) {
-  const name = typeof t === "string" ? t : t && t.name;
+  const name = typeof t === "string" ? t : t && typeof t === "object" && "name" in t ? t.name : undefined;
   return REVIEW_TABLES.some((x) => x.name === name);
 }
 
@@ -1364,9 +1709,12 @@ export function reviewOwns(t) {
  *  plane's stamp (R22): `author`, `viewer` and `bySecret` are read from the query and spread after the body, so a body
  *  naming one is overwritten, never honoured; `secretSha` (a grant's fingerprint) is read from the body only, where the
  *  control plane sets it after removing any a caller sent, and a `secretSha` in the query is never read (R29; N761). */
+/** @param {Review} r @param {URL} url @param {unknown} body @returns {ReviewOps} */
 export function reviewOps(r, url, body) {
+  /** @param {string} k */
   const q = (k) => url.searchParams.get(k);
-  const b = body && typeof body === "object" ? body : {};
+  /** @type {{readonly [field: string]: unknown}} the op's own request (R2) */
+  const b = body && typeof body === "object" ? /** @type {{readonly [field: string]: unknown}} the op's own request */ (body) : {};
   /* R29: the fingerprint's one channel, so no digest travels in an internal address. */
   const sha = b.secretSha ?? null;
   return {
@@ -1403,6 +1751,8 @@ export function reviewOps(r, url, body) {
  *  `secret` in the body; the control plane takes it, sends only its fingerprint as `secretSha` (R29) and drops the field,
  *  so the op as a screen reaches it accepts `secret` though this arm never reads one (a member's call sends none). `casedraft` is
  *  satisfied by a project (a new draft) or a draft (an edit), and keeps the fields a draft keeps (R4, R37). */
+/** @type {Readonly<{casedraft: DeclaredOp, reviewgrant: DeclaredOp, reviewrevoke: DeclaredOp, casedrafts: DeclaredOp,
+ *  reviewcopy: DeclaredOp, reviewcomment: DeclaredOp}>} */
 export const DECLARED_OPS = Object.freeze({
   casedraft: {
     classes: ["admin", "member", "probe"], mutating: true, weight: "reversible",

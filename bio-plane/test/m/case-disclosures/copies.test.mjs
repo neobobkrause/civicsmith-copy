@@ -9,22 +9,32 @@ import { world, V } from "./fixture.mjs";
 import { obscuredRead } from "../../../src/case-disclosures/index.mjs";
 import { OBSCURED_LABEL, PUBLISHED_LABEL, COPY_CLEANED_LABEL } from "../../../src/case-carriage/index.mjs";
 import { CASE_DOCUMENT_FORMAT, materialBlockLines } from "../../../src/case-grammar/index.mjs";
+/** @import { RowMaterial } from "../../../src/case-disclosures/materials.mjs" */
+/** A test world. @typedef {ReturnType<typeof world>} World */
 
 const DOC = "INFO-2026-0001-a", DOC2 = "INFO-2026-0002-b", DOC3 = "INFO-2026-0003-c", DOC4 = "INFO-2026-0004-d";
 const Q = "INQ-2026-0001-q";
 const COPY = "c".repeat(64), COPY2 = "d".repeat(64), COPY3 = "e".repeat(64);
 const AT = "2026-09-28T01:00:00Z";
 const AREA = [{ rect: [0, 0, 8, 8], kind: "person" }];
+/** @param {readonly {rect: number[], kind: string}[]} areas */
 const mark = (areas) => ({ mark: "M", areas, by: "alice", at: AT, withdrawn: null });
+/** @returns {World} */
 function setup() { const w = world(); for (const m of ["alice", "bo"]) w.member(m); return w; }
+/** @param {World} w @param {readonly string[]} [supporting] */
 const judged = (w, supporting = []) => w.cd.materialsJudged(w.prepared([Q]), w.roles([Q], supporting), V("alice"));
 /* the rows R7 writes, and the case document's `materials:` block as case-grammar spells them */
+/** @param {World} w @param {{materials?: readonly RowMaterial[]}} reached */
 function written(w, reached) {
   const out = w.cd.disclosureBlocks({ reached, project: "PROJ-x", author: "alice", at: AT });
   const lines = materialBlockLines({ materials: out.materials.rows, attestations: out.materials.attestations });
   return { rows: out.materials.rows, lines, fm: w.fm(["---", `format: ${CASE_DOCUMENT_FORMAT}`, ...lines, "---", ""].join("\n")) };
 }
+/** The `obscured` member of an answer the marks stand-in gives, read where the answer is an object.
+ *  @param {unknown} a @returns {unknown} */
+const obscuredOf = (a) => (a !== null && typeof a === "object" && "obscured" in a ? a.obscured : undefined);
 /* each material's row in the written block, by its ref: the lines from its `- ref:` to the next */
+/** @param {readonly string[]} lines @param {string} ref @returns {string[] | null} */
 function rowLines(lines, ref) {
   const start = lines.findIndex((l) => l.trim() === `- ref: ${ref}` || l.trim() === `- ref: "${ref}"`);
   if (start < 0) return null;
@@ -42,16 +52,17 @@ test("R32: a cleaned member document's row states obscured_kind document, a mark
   const reached = judged(w);
   assert.deepEqual(reached.refusals, []);
   /* R6: the provider's object, every field unchanged, label_key beside it */
-  const given = { [d]: w.marks.documentCopy(d).obscured, [p]: w.marks.photoMarks({ captureSha: p }).obscured,
-                  [n]: w.marks.photoMarks({ captureSha: n }).obscured };
+  const given = { [d]: obscuredOf(w.marks.documentCopy(d)), [p]: obscuredOf(w.marks.photoMarks({ captureSha: p, viewer: undefined })),
+                  [n]: obscuredOf(w.marks.photoMarks({ captureSha: n, viewer: undefined })) };
   assert.deepEqual(given, {
     [d]: { copy: COPY, label: COPY_CLEANED_LABEL, kind: "document" },
     [p]: { copy: COPY2, label: OBSCURED_LABEL, marked: true, kind: "photo" },
     [n]: { copy: COPY3, label: PUBLISHED_LABEL, marked: false, kind: "photo" } });
-  for (const m of reached.materials.filter((x) => x.obscured)) {
+  for (const m of reached.materials) {
+    if (!m.obscured) continue;
     const { label_key, ...rest } = m.obscured;
-    assert.deepEqual(rest, given[m.sha], m.ref);
-    assert.equal(typeof label_key, "string", m.ref);
+    assert.deepEqual(rest, given[String(m.sha)], String(m.ref));
+    assert.equal(typeof label_key, "string", String(m.ref));
   }
   /* R7: the rows carry the marker */
   const { rows, lines } = written(w, reached);
@@ -61,6 +72,7 @@ test("R32: a cleaned member document's row states obscured_kind document, a mark
     [DOC3, false, { copy: COPY3, label: PUBLISHED_LABEL, marked: false, kind: "photo" }],
     [DOC4, true, null]]);
   /* the signed block states the marker (case-grammar R31) */
+  /** @param {string} ref */
   const kindOf = (ref) => {
     const l = (rowLines(lines, ref) || []).map((x) => x.trim()).find((x) => x.startsWith("obscured_kind:"));
     return l === undefined ? null : l.slice("obscured_kind:".length).trim().replace(/^"(.*)"$/, "$1");
@@ -84,11 +96,13 @@ test("R32: the marker is case-carriage's, never derived from a label's words —
   w.finding(Q, [{ target: DOC }, { target: DOC2 }]);
   const r = judged(w);
   assert.deepEqual(r.refusals, []);
-  assert.deepEqual(written(w, r).rows.map((x) => [x.obscured.label, x.obscured.kind]),
+  assert.deepEqual(written(w, r).rows.map((x) => [x.obscured?.label, x.obscured?.kind]),
     [[OBSCURED_LABEL, "document"], [COPY_CLEANED_LABEL, "photo"]]);
   /* not stated: fails closed */
+  /** @param {unknown} o */
   const photoAnswer = (o) => ({ ok: true, photo: true, state: "marked", marks: [mark(AREA)], copy: { sha256: COPY2 }, refused: null,
                                 ...(o === undefined ? {} : { obscured: o }) });
+  /** @type {{[why: string]: unknown}} */
   const photos = {
     absent: undefined, "not an object": "photo",
     "kind document": { copy: COPY2, label: OBSCURED_LABEL, marked: true, kind: "document" },
@@ -105,10 +119,11 @@ test("R32: the marker is case-carriage's, never derived from a label's words —
     for (const supporting of [[], [Q]]) {
       const j = judged(x, supporting);
       assert.deepEqual(j.refusals.map((y) => y.reason), ["PHOTO_MARKS_UNDETERMINED"], why);
-      assert.deepEqual([j.materials[0].included, j.materials[0].obscured], [false, null], why);
+      assert.deepEqual([j.materials[0]?.included, j.materials[0]?.obscured], [false, null], why);
     }
     assert.deepEqual(x.snapshot(), before, `${why}: nothing written`);
   }
+  /** @type {{[why: string]: unknown}} */
   const documents = {
     absent: { state: "copy", copy: COPY, refused: null, obscured: undefined },
     "kind photo": { state: "copy", copy: COPY, refused: null, obscured: { copy: COPY, label: COPY_CLEANED_LABEL, kind: "photo" } },
@@ -123,15 +138,17 @@ test("R32: the marker is case-carriage's, never derived from a label's words —
     for (const supporting of [[], [Q]]) {
       const j = judged(x, supporting);
       assert.deepEqual(j.refusals.map((y) => y.reason), ["DOCUMENT_COPY_UNDETERMINED"], why);
-      assert.deepEqual([j.materials[0].included, j.materials[0].obscured], [false, null], why);
+      assert.deepEqual([j.materials[0]?.included, j.materials[0]?.obscured], [false, null], why);
     }
     assert.deepEqual(x.snapshot(), before, `${why}: nothing written`);
   }
   /* obscuredRead, the one reading: case-carriage's object unchanged, or null */
   const ok = { copy: COPY, label: COPY_CLEANED_LABEL, kind: "document", extra: 1 };
   assert.equal(obscuredRead(ok, COPY, "document"), ok, "handed on as the same object, whole");
-  assert.equal(obscuredRead({ ...ok, copy: COPY.toUpperCase() }, COPY, "document").copy, COPY.toUpperCase(), "unchanged");
-  for (const [o, kind] of [[null, "document"], [ok, "photo"], [{ ...ok, copy: "x" }, "document"],
-                           [{ copy: COPY2, label: OBSCURED_LABEL, kind: "photo" }, "photo"]])
+  assert.equal(obscuredRead({ ...ok, copy: COPY.toUpperCase() }, COPY, "document")?.copy, COPY.toUpperCase(), "unchanged");
+  /** @type {[{copy: string, label: string, kind: string} | null, string][]} */
+  const refused = [[null, "document"], [ok, "photo"], [{ ...ok, copy: "x" }, "document"],
+                   [{ copy: COPY2, label: OBSCURED_LABEL, kind: "photo" }, "photo"]];
+  for (const [o, kind] of refused)
     assert.equal(obscuredRead(o, o && o.copy === COPY2 ? COPY2 : COPY, kind), null, JSON.stringify(o));
 });

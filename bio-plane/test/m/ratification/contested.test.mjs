@@ -11,23 +11,46 @@ import { contradictionOf } from "../../../src/contradiction/index.mjs";
 import { canonicalJson } from "../../../src/record-grammar/index.mjs";
 import { candidateReads } from "../contradiction/fixtures.mjs";
 
+/** @import { CandidateServices, CandidatesRead, MemberId } from "../../../src/ratification/release.mjs" */
+/** @import { Ratification, RatificationHost } from "../../../src/ratification/index.mjs" */
+/** @import { SelectionMade, SelectionRefused } from "../../../src/retrieval/index.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
+
+/** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
+const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
+/** What `candidatesFor` is asked, as this module asks it (R22's contested arm). @typedef {{on: {bundle: MemberId}, state: string,
+ *  limit: number, viewer: string}} CandidatesAsk */
+/** A release's answer as the tests read it: its outcome and the members they assert on.
+ *  @typedef {Readonly<{ok: unknown, reason?: unknown, code?: unknown, check?: unknown, offenders?: unknown, detail?: unknown,
+ *    released?: unknown}>} ReleaseRead */
+/** The test's world: retrieval's host, the candidates' states and reads the test sets, what was asked, the instance and the
+ *  test's helpers. @typedef {{host: RatificationHost, standing: Map<MemberId, string>, read: ((a: CandidatesAsk) => CandidatesRead) | null,
+ *  asked: CandidatesAsk[], r: Ratification, info: (id: string, opts?: {criticality?: string, files?: {path: string, text: string}[]}) => void,
+ *  release: (ids: string[]) => Promise<ReleaseRead>, head: (id: string) => string | null}} TestWorld */
+
+/** A selection the test requires made: its answer, or the test fails here. @param {SelectionMade | SelectionRefused} s
+ *  @returns {SelectionMade} */
+const selected = (s) => { if (!s.ok) return assert.fail(`selection refused: ${JSON.stringify(s)}`); return s; };
+
 const OWNER = "o";
 const WHO = V("ann");
 const ACK = "Batch of public jobs-board postings, uniform in kind; bulk-release risks weighed.";
 const MIT = "Sampled 12 of 40; checked sender domains and posting dates against the board.";
 const DATASET = JSON.stringify({ v: 1 });
-const HASH = `sha256:${sha(canonicalJson(JSON.parse(DATASET)))}`;
+const HASH = `sha256:${sha(present(canonicalJson(JSON.parse(DATASET))))}`;
 const FULL = [{ path: "data/dataset.json", text: DATASET }, { path: "snapshots/capture.html", text: "<html/>" }];
 const SIDE = "CAND-SECRET-SIDE";
 
 /* `w.standing`: bundle id -> the state of a candidate with a side on it; `w.read`: what the test's `candidatesFor`
-   answers instead (a failed or cut-short read). Every call is kept in `w.asked`. */
+   answers instead (a failed or cut-short read). Every call is kept in `w.asked`. The test's world is its own object
+   over retrieval's world, which it reads and does not write. */
+/** @returns {TestWorld} */
 function setup() {
-  const w = retrievalWorld();
-  contradictionOf(w.host).migrate();
-  w.standing = new Map();
-  w.read = null;
-  w.asked = [];
+  const rw = retrievalWorld();
+  contradictionOf(rw.host).migrate();
+  /** @type {CandidateServices} */
   const contradiction = {
     candidatesFor: (a) => {
       w.asked.push(a);
@@ -36,18 +59,25 @@ function setup() {
       return { ok: true, candidates: st === a.state ? [{ candidate: SIDE, state: st, weight: "lead" }] : [], truncated: false };
     },
   };
-  w.r = ratificationOf(w.host, { storage: w.st, record: w.record, membership: w.membership, promotion: w.promotion,
-                                 retrieval: w.retrieval, contradiction, publication: {} });
   let k = 0;
-  w.info = (id, { criticality = "supporting", files = FULL } = {}) => {
-    const res = w.promotion.promote({ bundleId: id, base: null, snapKey: `c${++k}`, author: WHO,
-      files: [{ path: "bundle.md", text: infoMd(id, { content_hash: HASH, criticality }) }, ...files],
-      meta: { object_type: "information", criticality } });
-    if (!res.ok) throw new Error(`fixture promote refused: ${JSON.stringify(res).slice(0, 300)}`);
+  /** @type {TestWorld} */
+  const w = {
+    host: rw.host,
+    standing: new Map(),
+    read: null,
+    asked: [],
+    r: ratificationOf(rw.host, { storage: rw.st, record: rw.record, membership: rw.membership, promotion: unstated(rw.promotion),
+                                 retrieval: rw.retrieval, contradiction, publication: unstated({}) }),
+    info: (id, { criticality = "supporting", files = FULL } = {}) => {
+      const res = rw.promotion.promote({ bundleId: id, base: null, snapKey: `c${++k}`, author: WHO,
+        files: [{ path: "bundle.md", text: infoMd(id, { content_hash: HASH, criticality }) }, ...files],
+        meta: { object_type: "information", criticality } });
+      if (!res.ok) throw new Error(`fixture promote refused: ${JSON.stringify(res).slice(0, 300)}`);
+    },
+    release: async (ids) => w.r.release({ handle: selected(await rw.retrieval.selectionCreate({ owner: OWNER, viewer: WHO, ids })).handle,
+                                          acknowledgment: ACK, mitigation: MIT, viewer: WHO, owner: OWNER, author: WHO }),
+    head: (id) => rw.record.head(id)?.bundleSha ?? null,
   };
-  w.release = async (ids) => w.r.release({ handle: (await w.retrieval.selectionCreate({ owner: OWNER, viewer: WHO, ids })).handle,
-                                           acknowledgment: ACK, mitigation: MIT, viewer: WHO, owner: OWNER, author: WHO });
-  w.head = (id) => w.record.head(id)?.bundleSha ?? null;
   return w;
 }
 
@@ -129,7 +159,7 @@ test("R34: capture's held list reads R22's own examination: a contested document
   const held = await captureOf(w.host).heldCaptures({ viewer: "class:admin" });
   assert.equal(held.ok, true, JSON.stringify(held).slice(0, 200));
   const by = Object.fromEntries(held.held.map((x) => [x.bundle_id, x]));
-  const elig = (id) => ({ eligible: by[id].eligible, class: by[id].class, reason: by[id].reason });
+  const elig = (/** @type {string} */ id) => ({ eligible: by[id].eligible, class: by[id].class, reason: by[id].reason });
   assert.deepEqual(elig("INFO-2026-0741"),
                    { eligible: false, class: "CONTESTED_IN_BATCH", reason: CLASS_REASONS.CONTESTED_IN_BATCH });
   assert.deepEqual(elig("INFO-2026-0742"),

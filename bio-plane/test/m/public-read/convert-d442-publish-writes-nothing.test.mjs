@@ -17,25 +17,69 @@ import { world, stubOf, bucket, caseDoc, NOW, V } from "./fixture.mjs";
 import { bindPublishedPlane, publishedRoutes, assembleCaseContainer } from "../../../src/publication/worker.mjs";
 import { parseFrontmatter } from "../../../src/record-grammar/frontmatter.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
+/** @import { DoorAnswer } from "../../../src/public-read/door.mjs" */
+/** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { Bucket, Query } from "./fixture.mjs" */
+/** A test world. @typedef {ReturnType<typeof world>} World */
+/** A finding as the Worker's public case route renders it, as these tests read it.
+ *  @typedef {{body: {state?: unknown, from_sha?: unknown, excludes_from?: unknown, excludes: string}, frozen_from?: unknown,
+ *    edition?: unknown, strength?: unknown, grounds?: unknown}} RenderedFinding */
+/** The container's manifest, decoded, as these tests read it.
+ *  @typedef {{findings: {bundle_id?: unknown, bundle_sha?: unknown, version_sha?: unknown, edition?: unknown, strength?: unknown}[],
+ *    case_document: {text: string}, verify: string}} ManifestRead */
 
-class StoreSilent extends Error { constructor(op) { super(op); this.op = op; } }
+class StoreSilent extends Error {
+  /** @param {string} op */
+  constructor(op) {
+    super(op);
+    /** @type {string} */
+    this.op = op;
+  }
+}
+/** @param {object} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
-bindPublishedPlane({
+/* the plane's helpers as the control plane hands them, its `StoreSilent` beside them */
+const PLANE = {
   json, StoreSilent, STORE_SILENT_REASON: "STORE_DID_NOT_ANSWER", STORE_SILENT_DETAIL: "silent", PUBLISHED_STORE: "bio",
-  doAnswer: async (res) => { let out = null; try { out = await (await res).json(); } catch { out = null; }
-                             return out && out.ok === true ? { answered: true, result: out.result } : { answered: false }; },
+  /** @param {Promise<Response>} res @returns {Promise<DoorAnswer>} */
+  doAnswer: async (res) => {
+    /** @type {unknown} */
+    let out = null;
+    try { out = await (await res).json(); } catch { out = null; }
+    return out && typeof out === "object" && "ok" in out && out.ok === true
+      ? { answered: true, result: "result" in out ? out.result : undefined } : { answered: false };
+  },
+  /** @param {string} op */
   storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502),
+  /** @param {string} op @param {string} argument @param {string} shape @param {string} [error] */
   requiredArgument: (op, argument, shape, error) => ({ ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error }),
-});
+};
+bindPublishedPlane(PLANE);
 
 const Q = "INQ-2026-4442-shared";
 const CASE_X = "CASE-2026-4442-x", CASE_B = "CASE-2026-4442-b";
 const MEMO = "INFO-2026-4442-memo";
 const STRENGTH = [{ target: Q, axis: "capture", grade: "B" }, { target: Q, axis: "connection", grade: "C" }];
+/** @param {FrontMap[]} rows */
 const strip = (rows) => rows.map(({ target, ...r }) => r);
+
+/* The rows the front matter lists under `key`, each a map, as the documents these tests write state them; as calling
+   `filter` on what is no list, a TypeError where there is none. */
+/** @param {FrontMap | null} fm @param {string} key @returns {FrontMap[]} */
+function rowsOf(fm, key) {
+  if (!fm) throw new TypeError(`Cannot read properties of null (reading '${key}')`);
+  const list = fm[key];
+  if (!Array.isArray(list)) throw new TypeError(`fm.${key}.filter is not a function`);
+  return list.map((r) => {
+    if (!r || typeof r !== "object" || Array.isArray(r)) throw new TypeError(`a row of ${key} that is no map: ${JSON.stringify(r)}`);
+    return r;
+  });
+}
 
 /* A case document with its own `case_strength_grounds` rows (the fixture's builder writes none), inserted into the
    front matter as case-authoring writes them. */
+/** @param {string} caseId @param {number} edition @param {object} opts
+ *  @param {{target: string, version: string, ground: string}[]} grounds */
 function docWithGrounds(caseId, edition, opts, grounds) {
   const lines = caseDoc(caseId, edition, { format: "bio-case-document/5", ...opts }).split("\n");
   const at = lines.indexOf("completeness:");
@@ -44,6 +88,7 @@ function docWithGrounds(caseId, edition, opts, grounds) {
   return [...lines.slice(0, at), ...rows, ...lines.slice(at)].join("\n");
 }
 
+/** @param {World} w @param {string} caseId @param {string} text */
 function prepare(w, caseId, text) {
   const r = w.p.storeCaseDocument({ case: caseId, edition: 1, text, author: V("iris"), at: NOW });
   assert.equal(r.ok, true, "the case document is stored");
@@ -81,6 +126,7 @@ function sharedFinding() {
   return { w, A, B, PIN, textBefore, fmX: parseFrontmatter(textX).data, fmB: parseFrontmatter(textB).data, env };
 }
 
+/** @param {World} w @param {{PUBLISHED?: Bucket}} env @param {string} op @param {Query} q */
 const route = async (w, env, op, q) => {
   const url = new URL(`https://plane/?op=${op}`);
   for (const [k, v] of Object.entries(q)) url.searchParams.set(k, String(v));
@@ -97,10 +143,10 @@ test("R3 (d442) Q's own bytes carry none of the moved blocks, so a reader left o
 
 test("R3 (d442) publishedCase serves B's member with the pair, grounds and own edition B's case document states, frozen_from case_document, and B's own excludes", () => {
   const { w, PIN, fmB, fmX } = sharedFinding();
-  const wantStrength = strip(fmB.case_strength.filter((r) => r.target === Q));
-  const wantGrounds = strip(fmB.case_strength_grounds.filter((r) => r.target === Q));
+  const wantStrength = strip(rowsOf(fmB, "case_strength").filter((r) => r.target === Q));
+  const wantGrounds = strip(rowsOf(fmB, "case_strength_grounds").filter((r) => r.target === Q));
   assert.equal(wantGrounds.length, 1, "(guard) B's document states a ground");
-  assert.notDeepEqual(wantGrounds, strip(fmX.case_strength_grounds), "(guard) X's grounds differ, so the read names its case");
+  assert.notDeepEqual(wantGrounds, strip(rowsOf(fmX, "case_strength_grounds")), "(guard) X's grounds differ, so the read names its case");
   for (const pc of [w.read("publishedcase", { id: Q, caseId: CASE_B }), w.read("publishedcase", { sha256: PIN, caseId: CASE_B }),
                     w.read("publishedcase", { id: CASE_B }), w.pr.publishedCase({ caseId: CASE_B, edition: 1 })]) {
     assert.deepEqual([pc.ok, pc.caseId, pc.edition], [true, CASE_B, 1]);
@@ -117,7 +163,7 @@ test("R3 (d442) publishedCase serves B's member with the pair, grounds and own e
   }
   /* and case X's read serves X's grounds and X's excludes, from X's document, over the same bytes */
   const px = w.read("publishedcase", { id: Q, caseId: CASE_X }).findings[0];
-  assert.deepEqual([px.frozen_from, px.edition, px.grounds], ["case_document", 1, strip(fmX.case_strength_grounds)]);
+  assert.deepEqual([px.frozen_from, px.edition, px.grounds], ["case_document", 1, strip(rowsOf(fmX, "case_strength_grounds"))]);
   assert.match(px.case_excludes, /\(publication 1\)/);
   /* a finding two cases pin, asked by id or hash with no case named, is refused naming both (C-44.2) */
   const amb = w.read("publishedcase", { id: Q });
@@ -128,15 +174,17 @@ test("R3 (d442) the public case route renders the member's `What This Excludes` 
   const { w, env, PIN, fmB } = sharedFinding();
   const r = await route(w, env, "publishedcase", { id: Q, caseId: CASE_B });
   assert.equal(r.status, 200);
-  const pc = await r.json();
+  /* R2: this module's own reply (`publishedRoutes`), decoded */
+  const pc = /** @type {{findings: RenderedFinding[]}} */ (await r.json());
   const f = pc.findings[0];
+  if (!f) throw new TypeError("Cannot read properties of undefined (reading 'body')");
   assert.deepEqual([f.body.state, f.body.from_sha, f.body.excludes_from], ["published", PIN, "case_document"]);
   assert.equal(typeof f.body.excludes, "string");
   assert.ok(f.body.excludes.includes("This case does not cover the 2025 transfers (publication 2)."),
             "the words are B's case document's section, which Q's own bytes do not carry");
   assert.deepEqual([f.frozen_from, f.edition, f.strength, f.grounds],
-                   ["case_document", 1, strip(fmB.case_strength.filter((x) => x.target === Q)),
-                    strip(fmB.case_strength_grounds.filter((x) => x.target === Q))]);
+                   ["case_document", 1, strip(rowsOf(fmB, "case_strength").filter((x) => x.target === Q)),
+                    strip(rowsOf(fmB, "case_strength_grounds").filter((x) => x.target === Q))]);
 });
 
 test("R6 (d442) the container assembleCaseContainer builds for B's case edition carries, for the member, the case document's pair and the member's own edition, and the case document whole", async () => {
@@ -144,17 +192,20 @@ test("R6 (d442) the container assembleCaseContainer builds for B's case edition 
   const cs = w.p.caseEditionState(CASE_B, 1, "test-group");
   assert.equal(cs.complete, true);
   const out = await assembleCaseContainer({ env, stub: stubOf(w), storeName: "bio", cs, via: "test" });
-  assert.match(String(out.manifest_sha), /^[0-9a-f]{64}$/);
+  const manifestSha = "manifest_sha" in out ? out.manifest_sha : undefined;
+  assert.match(String(manifestSha), /^[0-9a-f]{64}$/);
   const pc = w.read("publishedcase", { id: CASE_B });
-  assert.equal(pc.manifest_sha, out.manifest_sha);
+  assert.equal(pc.manifest_sha, manifestSha);
   /* the container as served by its hash */
-  const r = await route(w, env, "publishedbytes", { sha256: out.manifest_sha });
+  const r = await route(w, env, "publishedbytes", { sha256: manifestSha });
   assert.equal(r.status, 200);
-  const man = JSON.parse(await r.text());
+  /* R2: the container's manifest, this module's own bytes (`assembleCaseContainer`), decoded */
+  const man = /** @type {ManifestRead} */ (JSON.parse(await r.text()));
   assert.deepEqual(man, pc.manifest, "the bytes served are the manifest the case edition recorded");
   assert.equal(man.findings.length, 1);
   const m0 = man.findings[0];
-  const wantStrength = strip(fmB.case_strength.filter((x) => x.target === Q));
+  if (!m0) throw new TypeError("Cannot read properties of undefined (reading 'bundle_id')");
+  const wantStrength = strip(rowsOf(fmB, "case_strength").filter((x) => x.target === Q));
   assert.deepEqual([m0.bundle_id, m0.bundle_sha, m0.version_sha, m0.edition], [Q, PIN, PIN, 1]);
   assert.deepEqual(m0.strength, wantStrength, "the member's pair is the case document's");
   assert.deepEqual(m0.strength, pc.findings[0].strength, "and the same pair the public read serves");
