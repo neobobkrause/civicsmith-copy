@@ -169,8 +169,10 @@ const LOGS_MAX = 512;
 
 /** @param {unknown} v @returns {v is {[key: string]: unknown}} */
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** A function handed in, called with no arguments. @param {unknown} v @returns {v is () => unknown} */
+const isThunk = (v) => typeof v === "function";
 /** An empty map of the kinds stated. @template K, V @returns {Map<K, V>} */
-const emptyMap = () => new Map();
+const emptyMap = () => new Map(/** @type {[K, V][]} */ ([]));
 /** @param {unknown} v @returns {v is readonly unknown[]} */
 const isList = (v) => Array.isArray(v);
 /** @param {unknown} v @returns {v is string} */
@@ -193,8 +195,11 @@ export class Answers {
     const logs = emptyMap();
     /** @type {Map<string, RuleService>} */
     const services = emptyMap();
+    /** @type {Map<string, unknown>} */
     this.resolved = resolved;
+    /** @type {Map<string | null, ReadLog>} */
     this.logs = logs;
+    /** @type {Map<string, RuleService>} */
     this.services = services;
     /** @type {{module: string, fn: Answerer} | null} */
     this.answerer = null;
@@ -219,7 +224,7 @@ export class Answers {
     const d = /** @type {{[name: string]: unknown}} the deps by name */ (this.deps)[name];
     /** @type {unknown} */
     let v = null;
-    try { v = typeof d === "function" ? d() : d ?? null; } catch { v = null; }
+    try { v = isThunk(d) ? d() : d ?? null; } catch { v = null; }
     if (v) this.resolved.set(name, v);
     return v;
   }
@@ -270,7 +275,7 @@ export class Answers {
   relations() {
     const r = this.retrievalDep();
     const fn = r && typeof r.relations === "function" ? () => r.relations?.() : this.deps.relations;
-    try { return typeof fn === "function" ? fn() ?? null : fn ?? null; } catch { return null; }
+    try { return isThunk(fn) ? fn() ?? null : fn ?? null; } catch { return null; }
   }
   /** @param {string} day @param {string} zone @returns {string | null} */
   dayStart(day, zone) { try { const r = dayRange(day, day, zone); return r && "start" in r && r.start ? r.start : null; } catch { return null; } }

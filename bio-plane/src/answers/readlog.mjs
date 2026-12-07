@@ -20,7 +20,7 @@
 /** @param {unknown} v @returns {v is LogRecord} */
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 /** An empty map of the kinds stated. @template K, V @returns {Map<K, V>} */
-const emptyMap = () => new Map();
+const emptyMap = () => new Map(/** @type {[K, V][]} */ ([]));
 /** @param {unknown} v @returns {v is readonly unknown[]} */
 const isList = (v) => Array.isArray(v);
 const SEP = "\u0000";
@@ -54,7 +54,9 @@ export class ReadLog {
     const rules = emptyMap();
     /** @type {Map<string, LogRecord[]>} */
     const index = emptyMap();
+    /** @type {Map<string, HeldRule>} */
     this.rules = rules;
+    /** @type {Map<string, LogRecord[]>} */
     this.index = index;
     /** When the log ends, in milliseconds (the grant's life), or null while a caller holds it. @type {number | null} */
     this.expires = null;
