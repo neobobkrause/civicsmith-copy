@@ -12,7 +12,9 @@ const HEADER = F.map((f) => f.name);
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
 const declare = (w, source, schema = F, header = HEADER) => w.c.declareTable({ source, schema: { fields: schema }, header, by: V("bob") });
 const readRows = async (w, sha, limit = 1000) => (await w.c.readTable({ sha, viewer: V("bob"), limit })).page.rows;
+/** @param {string[]} r */
 const csvLine = (r) => r.map((v) => (/[",\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v)).join(",");
+/** @param {string[][]} rows */
 const csvText = (rows) => `${rows.map(csvLine).join("\n")}\n`;
 
 /* a document whose index is lines of text, each line the cells joined by `sep` (what a reading of a spreadsheet gives) */
@@ -41,9 +43,10 @@ test("R45 (cause 19): a real ODS's lines (the generator's sheet of 200 rows and 
   const w = seeded();
   const g = generate({ kind: "ods", seed: "rw9-B-2a", size: { rows: 200, cols: 6 } });
   const names = g.truth.header[0];
+  assert.ok(names);
   const fields = names.map((name) => ({ name, type: "string" }));
   /* the reading's text is the sheet's rows, each cell of the currency column holding a thousands comma, as every line of the walker's did */
-  const body = Array.from({ length: g.truth.rows }, (_, i) => g.truth.row(i + 1).map((v, c) => (c === 5 && !v.includes(",") ? `$${1000 + i},000.50` : v)));
+  const body = Array.from({ length: g.truth.rows }, (/** @type {unknown} */ _, /** @type {number} */ i) => g.truth.row(i + 1).map((v, c) => (c === 5 && !v.includes(",") ? `$${1000 + i},000.50` : v)));
   assert.ok(body.some((r) => r.some((v) => v.includes(","))), "the sheet holds a cell with a comma");
   const t = await declare(w, lined(w, body, "\t"), fields, names);
   assert.equal(code(t), "ok", JSON.stringify(t).slice(0, 300));
