@@ -5,7 +5,7 @@
    takes (its R55), registered through the real retrieval and read through its leg rows (R12). The pinned values are
    this module's count of `inquiry_migration_replays` as its SQL states it and its leg grades as `legCapped` answers
    them, each over this module's own fixture (they are the values plane answered before plane R10 was met, K923). */
-import test from "node:test";
+import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, inquiryMd } from "./fixture.mjs";
 import { Inquiry, inquiryLegGrades, legCapped } from "../../../src/inquiry/index.mjs";
@@ -143,14 +143,14 @@ test("R52 (2) leg-earning R1: the resolver asks leg-earning's earned once per li
   const asked = [];
   const le = w.k.legEarning;
   const earned = le.earned.bind(le);
-  le.earned = (/** @type {unknown} */ s, /** @type {unknown} */ t, /** @type {unknown} */ c) => { asked.push([s, t, c]); return earned(s, t, c); };
+  mock.method(le, "earned", (/** @type {unknown} */ s, /** @type {unknown} */ t, /** @type {unknown} */ c) => { asked.push([s, t, c]); return earned(s, t, c); });
   try {
     inquiryLegGrades(w.host)([{ grade: "B", target_id: DC }, { grade: "A", target_id: DC }, { grade: "B", target_id: DB }]);
     assert.deepEqual(asked, [[null, [DC, DB], undefined]]);
     asked.length = 0;
     inquiryLegGrades(w.host)([]);
     assert.deepEqual(asked, []);
-  } finally { delete le.earned; }
+  } finally { mock.restoreAll(); }
 });
 
 test("R52 (2) retrieval R55, R12: registered through registerLegGrades as `inquiry`, the resolver caps the leg rows' capture letters, the authored letter beside the earned one; a leg onto a question passes unchanged", () => {
@@ -188,7 +188,7 @@ test("R12 R29 R40 the projection writes inquiry_basis only through leg-earning's
   /** @type {unknown[]} */
   const calls = [];
   const le = w.k.legEarning, write = le.writeBasis.bind(le);
-  le.writeBasis = (/** @type {string} */ id, /** @type {{ord: number, target: string, role: string}[]} */ rows) => { calls.push([id, rows.map((r) => [r.ord, r.target, r.role])]); return write(id, rows); };
+  mock.method(le, "writeBasis", (/** @type {string} */ id, /** @type {{ord: number, target: string, role: string}[]} */ rows) => { calls.push([id, rows.map((r) => [r.ord, r.target, r.role])]); return write(id, rows); });
   try {
     const Q = "INQ-2026-0630-q";
     assert.equal(w.inquiry(Q, { legs: [{ target: DB }, { target: DC, role: "cuts_against" }] }).ok, true);
@@ -198,7 +198,7 @@ test("R12 R29 R40 the projection writes inquiry_basis only through leg-earning's
     calls.length = 0;
     w.doc("INFO-2026-0631-z");
     assert.deepEqual(calls, [["INFO-2026-0631-z", []]]);
-  } finally { delete le.writeBasis; }
+  } finally { mock.restoreAll(); }
 });
 
 test("R11 R29 R39 R52 Rules (9): the moved names are leg-earning's own bindings, and the instance's reads answer exactly what leg-earning's answer", () => {

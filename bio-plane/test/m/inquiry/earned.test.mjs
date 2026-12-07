@@ -5,7 +5,7 @@
    (K617, K1505); what stays is this module's own share. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, V } from "./fixture.mjs";
+import { world, V, present } from "./fixture.mjs";
 import { legCapped, LEG_BACKFILL_MAX, EARNED_TARGETS_MAX } from "../../../src/inquiry/index.mjs";
 import { EARNED_CAPTURE_CEILING, TESTIMONY_GRADE, BASIS_GRADES } from "../../../src/record-grammar/index.mjs";
 
@@ -51,7 +51,7 @@ test("R6 capture: bytes received through the doorbell, never fetched, keep the a
 
 test("R11 K783 the earned registry is this module's audit context (record-core R69): each bundle's checks get the registry over the legs its basis projects, null for one resting on nothing; registered once", async () => {
   const w = world(); w.entity("ENT-2026-0001");
-  const [cap] = w.doc("INFO-2026-0001-a");
+  const cap = present(w.doc("INFO-2026-0001-a")[0], "the capture");   /* `doc` answers one digest per text: one here */
   w.resolve(cap, "INFO-2026-0001-a", "ref", "ENT-2026-0001", "B");
   w.inquiry("INQ-2026-0001-q", { subject: "ENT-2026-0001", legs: [{ target: "INFO-2026-0001-a" }] });
   w.inquiry("INQ-2026-0002-e");

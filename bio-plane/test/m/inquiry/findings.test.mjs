@@ -79,7 +79,7 @@ test("R53 bias R40: a project-lens change raises a debt on a question's finding 
   assert.deepEqual(src.list("", 1), [`finding:${Q0}`], "at most the limit");
   assert.deepEqual(await src.read(`finding:${Q1}`), { context: { type: "project", id: w.P }, principal: "ruth",
     lens: { basis: "at_open", statements_sha: then }, ranUnder: null, rerunOf: null, registered: NOW });
-  assert.equal((await src.read(`finding:${Q0}`)).lens, null, "made under no project lens: undetermined, never filled in");
+  assert.equal(present(await src.read(`finding:${Q0}`)).lens, null, "made under no project lens: undetermined, never filled in");
   assert.equal(await src.read(`finding:${QX}`), null);
   assert.equal(await src.read("RUN-1"), null, "a key of another kind names no finding");
   assert.equal(await src.visible(`finding:${Q1}`, "member:ruth"), true);
@@ -109,7 +109,7 @@ test("R53 bias R40: a project-lens change raises a debt on a question's finding 
   /** @type {{ok: boolean, found: boolean, open?: boolean}} */
   const shown = present(w.bias).biasDebt({ run: `finding:${Q1}`, viewer: "member:ruth" });
   assert.deepEqual([shown.found, shown.open], [true, true]);
-  assert.equal(w.promote(Q1, w.text(Q1).replace("the transfer was made", "the transfer was made in March")).ok, true);
+  assert.equal(w.promote(Q1, present(w.text(Q1)).replace("the transfer was made", "the transfer was made in March")).ok, true);
 });
 
 test("R53 the lens recorded: a re-revision of a concluded question keeps its finding; a host with no bias bound records no lens; a purged project or question takes its finding", async () => {
@@ -122,7 +122,7 @@ test("R53 the lens recorded: a re-revision of a concluded question keeps its fin
   assert.deepEqual(made, { project_id: w.P, lens_state: "recorded", lens_sha: w.lensNow(), principal: "ruth", at: NOW });
   w.clock.now = "2026-09-28T02:00:00Z";
   w.lensAt("adopted", "proposed", "A changed lens.");
-  assert.equal(w.promote(Q, w.text(Q).replace("the transfer was made", "the transfer was made twice")).ok, true);
+  assert.equal(w.promote(Q, present(w.text(Q)).replace("the transfer was made", "the transfer was made twice")).ok, true);
   assert.deepEqual(row(), made, "a revision that stays concluded is not a new finding");
 
   /* a machine's conclusion names no principal */
@@ -147,7 +147,7 @@ test("R53 the lens recorded: a re-revision of a concluded question keeps its fin
   bare.conclude(Q, bare.P);
   assert.deepEqual(bare.row(`SELECT lens_state, lens_sha FROM inquiry_findings WHERE bundle_id=?`, Q),
                    { lens_state: "unreadable", lens_sha: null });
-  assert.equal((await inquiryFindings(bare.host).read(`finding:${Q}`)).lens, null);
+  assert.equal(present(await inquiryFindings(bare.host).read(`finding:${Q}`)).lens, null);
   assert.equal(bare.k.bindBias({}), null, "bindBias takes only a bias instance");
 });
 

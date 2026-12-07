@@ -53,6 +53,8 @@ function setup() {
 }
 /** @param {DocLeg[]} legs */
 const doc = (legs) => inquiryMd(Q, { legs: legs.map((t) => (typeof t === "string" ? { target: t } : t)) });
+/** `r`'s refusal code, where it is a refusal (reading it on an answer reads nothing). @template {object} T @param {T} r */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
 /** The targets of the legs the record holds for the question, in order.
  *  @template {{target_id?: unknown}} R @param {{rows: (q: string, id: string) => R[]}} w @returns {unknown[]} */
 const legsHeld = (w) => w.rows(`SELECT target_id FROM inquiry_basis WHERE bundle_id=? ORDER BY ord`, Q).map((r) => r.target_id);
@@ -60,11 +62,11 @@ const legsHeld = (w) => w.rows(`SELECT target_id FROM inquiry_basis WHERE bundle
 test("R62 the registration: one slot, a malformed registration LISTENER_MALFORMED, a second by any module LISTENER_DECLARED naming the holder", () => {
   const { w, read } = setup();
   for (const [m, fn] of [["", read], [null, read], ["run-productions", null], ["run-productions", "fn"]])
-    assert.equal(w.k.onMachinePassage(m, fn).reason, "LISTENER_MALFORMED", String(m));
+    assert.equal(reasonOf(w.k.onMachinePassage(m, fn)), "LISTENER_MALFORMED", String(m));
   assert.deepEqual(w.k.onMachinePassage("run-productions", read), { ok: true, module: "run-productions" });
   for (const m of ["run-productions", "basis-versions"]) {
     const r = w.k.onMachinePassage(m, read);
-    assert.equal(r.reason, "LISTENER_DECLARED", m);
+    assert.equal(reasonOf(r), "LISTENER_DECLARED", m);
     assert.match(JSON.stringify(r), /run-productions/, "names the holder");
   }
 });

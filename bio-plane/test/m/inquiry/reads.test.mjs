@@ -9,6 +9,8 @@ import { world, inquiryMd, V } from "./fixture.mjs";
 import { INQUIRY_TABLES } from "../../../src/inquiry/index.mjs";
 
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b";
+/** `r`'s refusal code, where it is a refusal (reading it on an answer reads nothing). @template {object} T @param {T} r */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
 
 test("R18 R33 exclusionsNaming answers the exclusions a viewer may see, each with its inquiry, edition, description, reason, author and date", () => {
   const w = world(); w.member("alice"); w.member("bob"); w.doc(A);
@@ -52,17 +54,18 @@ test("R19 stateHistory answers each transition with who took it and when, so a r
   const re = w.promotion.reopen({ target: "INQ-2026-0001-q", reason: "new facts", viewer: "admin", author: V("carol") });
   assert.equal(re.ok, true, JSON.stringify(re).slice(0, 300));
   const h = w.k.stateHistory("INQ-2026-0001-q");
+  if (!h.ok) return assert.fail(`refused: ${h.reason}`);   /* reading a refusal's transitions would throw */
   assert.deepEqual(h.transitions.map((t) => [t.from, t.to, t.by, t.reason]),
     [["open", "deferred", V("alice"), "later"], ["deferred", "open", V("carol"), "new facts"]]);
-  assert.ok(h.transitions.every((t) => /^\d{4}-\d{2}-\d{2}T/.test(t.at)));
-  assert.equal(w.k.stateHistory(null).reason, "NO_ID");
-  assert.equal(w.k.stateHistory("INQ-2026-0099-x").reason, "NO_SUCH_BUNDLE");
+  assert.ok(h.transitions.every((t) => /^\d{4}-\d{2}-\d{2}T/.test(String(t.at))));
+  assert.equal(reasonOf(w.k.stateHistory(null)), "NO_ID");
+  assert.equal(reasonOf(w.k.stateHistory("INQ-2026-0099-x")), "NO_SUCH_BUNDLE");
 });
 
 test("R33 every read naming an inquiry or project the viewer may not see answers exactly as an absent one", () => {
   const w = world(); w.member("alice"); w.member("bob");
   const P = w.project("Closed", "alice");
-  assert.deepEqual(w.k.stateHistory(P, V("bob")), w.k.stateHistory("INQ-2026-0099-x", V("bob")).reason === "NO_SUCH_BUNDLE"
+  assert.deepEqual(w.k.stateHistory(P, V("bob")), reasonOf(w.k.stateHistory("INQ-2026-0099-x", V("bob"))) === "NO_SUCH_BUNDLE"
     ? { ok: false, reason: "NO_SUCH_BUNDLE", target: P } : null);
 });
 

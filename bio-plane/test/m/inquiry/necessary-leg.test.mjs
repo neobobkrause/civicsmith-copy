@@ -3,7 +3,7 @@
    `partitionOf`) over a real document and the real projection; `strength` reads the projection. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, V } from "./fixture.mjs";
+import { world, V, present } from "./fixture.mjs";
 /** @import { Inquiry } from "../../../src/inquiry/index.mjs" */
 /** @import { Row } from "../../../src/record-core/index.mjs" */
 /** @import { FrontValue, FrontList } from "../../../src/record-grammar/frontmatter.mjs" */
@@ -20,13 +20,20 @@ const list = (v) => { if (!Array.isArray(v)) assert.fail(`not a list: ${JSON.str
 
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b", C = "INFO-2026-0003-c";
 const Q = "INQ-2026-0001-q";
-/** @param {{k: Inquiry}} w @param {unknown} grounds @param {object} [extra] */
+/** @param {{k: Inquiry}} w @param {FrontValue} grounds @param {object} [extra] */
 const ground = (w, grounds, extra = {}) => w.k.ground({ target: Q, grounds, viewer: "admin", author: V("alice"), ...extra });
 function twoLegs() {
   const w = world(); w.doc(A); w.doc(B);
   w.inquiry(Q, { legs: [{ target: A }, { target: B }] });
   return w;
 }
+/** Q's partition as `viewer` reads it; a refusal fails here, where reading its members would.
+ *  @param {{k: Inquiry}} w @param {string} viewer */
+const partitionOf = (w, viewer) => {
+  const p = w.k.partitionOf({ id: Q, viewer });
+  if (!p.ok) return assert.fail(`refused: ${p.reason}`);
+  return p;
+};
 /** This module's own projection rows for Q. @param {{rows: (q: string, ...a: string[]) => readonly Row[]}} w */
 const projection = (w) => w.rows(`SELECT ord, role, ground FROM inquiry_basis WHERE bundle_id=? ORDER BY ord`, Q);
 
@@ -47,13 +54,13 @@ test("R8 R85 two supporting legs, one named in a ground and one not, is the same
   const w = twoLegs();
   assert.equal(ground(w, [{ ground: "g2", legs: [1] }]).ok, true);
   assert.deepEqual(projection(w).map((p) => p.ground), [null, "g2"]);
-  const p = w.k.partitionOf({ id: Q, viewer: "admin" });
-  assert.deepEqual([p.grouped, p.groups.map((/** @type {{legs: unknown}} */ g) => g.legs), p.ungrouped], [true, [[1]], [0]]);
+  const p = partitionOf(w, "admin");
+  assert.deepEqual([p.grouped, p.groups.map((g) => g.legs), p.ungrouped], [true, [[1]], [0]]);
 });
 
 test("R8 R85 R65 a saved partition with no ground is held as grounds: [] and reads back as answered, distinct from a question never partitioned", () => {
   const w = twoLegs();
-  const never = w.k.partitionOf({ id: Q, viewer: "admin" });
+  const never = partitionOf(w, "admin");
   assert.deepEqual([never.grouped, never.groups, never.ungrouped, never.answered], [false, [], [0, 1], false]);
   assert.equal(at(w.fm(Q), "grounds"), undefined);
   /* first authorship: nothing was there, so no reason is asked */
@@ -61,11 +68,11 @@ test("R8 R85 R65 a saved partition with no ground is held as grounds: [] and rea
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 500));
   assert.equal(r.act, "authored");
   assert.deepEqual(at(w.fm(Q), "grounds"), [], "held, not removed");
-  assert.match(w.text(Q), /^grounds: \[\]$/m);
+  assert.match(present(w.text(Q), "match"), /^grounds: \[\]$/m);
   assert.deepEqual(projection(w).map((p) => p.ground), [null, null], "every supporting leg is necessary");
-  const p = w.k.partitionOf({ id: Q, viewer: "admin" });
+  const p = partitionOf(w, "admin");
   assert.deepEqual([p.ok, p.grouped, p.answered, p.groups, p.ungrouped], [true, false, true, [], [0, 1]]);
-  assert.deepEqual(p.changes.map((/** @type {{act: unknown, groups: unknown}} */ c) => [c.act, c.groups]), [["authored", []]]);
+  assert.deepEqual(p.changes.map((c) => [c.act, c.groups]), [["authored", []]]);
   /* the same answer again changes nothing */
   assert.equal(ground(w, [], { reason: "again" }).reason, "PARTITION_UNCHANGED");
   /* a ground can then be authored over it (a restructure, with its reason), and the empty answer given again */
@@ -73,7 +80,7 @@ test("R8 R85 R65 a saved partition with no ground is held as grounds: [] and rea
   assert.equal(ground(w, [{ ground: "g1", legs: [0] }], { reason: "the first leg suffices alone" }).ok, true);
   assert.equal(ground(w, [], { reason: "it does not" }).ok, true);
   assert.deepEqual(at(w.fm(Q), "grounds"), []);
-  assert.deepEqual(w.k.partitionOf({ id: Q, viewer: "admin" }).changes.map((/** @type {{act: unknown}} */ c) => c.act), ["authored", "restructured", "restructured"]);
+  assert.deepEqual(partitionOf(w, "admin").changes.map((c) => c.act), ["authored", "restructured", "restructured"]);
 });
 
 /* R85's case (one labelled ground beside one unlabelled necessary leg, concluded on its own reading) is proven by basis-versions'
