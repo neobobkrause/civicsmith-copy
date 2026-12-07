@@ -6,30 +6,67 @@ import { DatabaseSync } from "node:sqlite";
 import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { readingGuidesOf, READING_GUIDES_CHECKS } from "../../../src/reading-guides/index.mjs";
+/** @import { DatabaseSync as Database } from "node:sqlite" */
+/** @import { RecordCore, MintExhausted } from "../../../src/record-core/index.mjs" */
+/** @import { Membership, SqlRow } from "../../../src/membership/index.mjs" */
+/** @import { ReadingGuides, CivicsmithGuide } from "../../../src/reading-guides/index.mjs" */
+/** @import { GuideRefusal, GuideRefusalCode } from "../../../src/reading-guides/checks.mjs" */
 
-const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/** A value bound to a statement: a test's `undefined` is null and a boolean 1 or 0, as the store binds them.
+ *  @param {unknown} v @returns {null | number | bigint | string | Uint8Array} */
+const bind = (v) => {
+  if (v === undefined) return null;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (v === null || typeof v === "string" || typeof v === "number" || typeof v === "bigint" || v instanceof Uint8Array) return v;
+  throw new TypeError(`a test bound a value the store cannot hold: ${typeof v}`);
+};
+/** A row as the store answers it, each column copied; the tables these tests read hold no blob.
+ *  @param {{[column: string]: null | number | bigint | string | Uint8Array}} r @returns {SqlRow} */
+const rowOf = (r) => {
+  /** @type {{[column: string]: string | number | bigint | null}} */
+  const out = {};
+  for (const [k, v] of Object.entries(r)) {
+    if (v instanceof Uint8Array) throw new TypeError(`column ${k} holds a blob, which these tests never store`);
+    out[k] = v;
+  }
+  return out;
+};
 
+/** A statement's rows as workerd's cursor answers them: iterable once, with `toArray`.
+ *  @typedef {{next(): IteratorResult<SqlRow, undefined>, [Symbol.iterator](): TestCursor, toArray(): SqlRow[]}} TestCursor */
+/** The test's storage: the database, its SQL handle and a transaction by savepoint.
+ *  @typedef {{db: Database, sql: {exec(q: string, ...args: unknown[]): TestCursor}, transactionSync<T>(fn: () => T): T}} TestStorage */
+
+/** @param {SqlRow[]} rows @returns {TestCursor} */
 function cursor(rows) {
   let i = 0;
+  /** @type {TestCursor} */
   const c = {
-    next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; },
+    next() {
+      const value = rows[i];
+      if (i < rows.length && value !== undefined) { i++; return { done: false, value }; }
+      return { done: true, value: undefined };
+    },
     [Symbol.iterator]() { return c; },
     toArray() { const out = rows.slice(i); i = rows.length; return out; },
   };
   return c;
 }
 
+/** @returns {TestStorage} */
 export function storage() {
   const db = new DatabaseSync(":memory:");
   let n = 0;
   const sql = {
+    /** @param {string} q @param {...unknown} args @returns {TestCursor} */
     exec(q, ...args) {
       const st = db.prepare(q);
-      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []));
+      return cursor(st.columns().length ? st.all(...args.map(bind)).map(rowOf) : (st.run(...args.map(bind)), []));
     },
   };
   return {
     db, sql,
+    /** @template T @param {() => T} fn @returns {T} */
     transactionSync(fn) {
       const sp = `sp${n++}`;
       db.exec(`SAVEPOINT ${sp}`);
@@ -43,13 +80,29 @@ export const ANN = "member:ann", BOB = "member:bob", CY = "member:cy", REV = "me
 export const MACHINE = "class:ai";
 export const NOW = "2026-10-09T12:00:00.000Z";
 
-/** A whole item and a guide's items. */
+/** A whole item and a guide's items.
+ *  @param {string} [label] @param {string} [look_for] @param {string} [where] @returns {{label: string, look_for: string, where?: string}} */
 export const item = (label = "Fiscal impact", look_for = "Look for the fiscal impact and who pays it", where) =>
   (where === undefined ? { label, look_for } : { label, look_for, where });
 export const ITEMS = [item(), item("Votes", "Note whether the vote was unanimous", "the minutes' record of the vote")];
 
+/**
+ * The world a test drives: the storage, the host, record-core, membership and reading-guides over them, and the reads
+ * and acts the tests share.
+ * @typedef {Object} World
+ * @property {TestStorage} st
+ * @property {{storage: TestStorage}} host
+ * @property {RecordCore} record
+ * @property {Membership} membership
+ * @property {ReadingGuides} g
+ * @property {(q: string, ...a: unknown[]) => SqlRow[]} rows
+ * @property {(t: string) => unknown} count
+ * @property {(args?: {[field: string]: unknown}) => string} draft
+ * @property {(args?: {[field: string]: unknown}) => string} groupGuide
+ */
 /** `slug`: the group's slug (null: none recorded); `civicsmith`: a library of the test's own; `profiles`: the active
- *  jurisdiction profiles, record-core's `jurisdiction_profiles` setting (R13; null: none set). */
+ *  jurisdiction profiles, record-core's `jurisdiction_profiles` setting (R13; null: none set).
+ *  @param {{slug?: string | null, civicsmith?: readonly CivicsmithGuide[], profiles?: string[] | null}} [options] @returns {World} */
 export function world({ slug = "test-group", civicsmith, profiles = ["test-port-ellery"] } = {}) {
   const st = storage();
   const host = { storage: st };
@@ -67,33 +120,39 @@ export function world({ slug = "test-group", civicsmith, profiles = ["test-port-
   let tick = 0;
   const now = () => new Date(Date.parse(NOW) + 1000 * tick++).toISOString();
   const g = readingGuidesOf(host, { record, membership, now, groupSlug: () => slug, ...(civicsmith ? { civicsmith } : {}) });
+  /** @type {World} */
   const w = {
     st, host, record, membership, g,
     rows: (q, ...a) => [...st.sql.exec(q, ...a)],
-    count: (t) => w.rows(`SELECT COUNT(*) AS n FROM ${t}`)[0].n,
+    count: (t) => w.rows(`SELECT COUNT(*) AS n FROM ${t}`)[0]?.n,
     /** Ann's draft of a staff report guide, its id. */
     draft(args = {}) {
-      const r = g.guideDraft({ kind: "staff_report", items: ITEMS, by: ANN, ...args });
-      assert.equal(r.ok, true, JSON.stringify(r));
-      return r.guide;
+      return done(g.guideDraft({ kind: "staff_report", items: ITEMS, by: ANN, ...args })).guide;
     },
     /** Ann's draft, approved by Bob: the group's. */
     groupGuide(args = {}) {
       const id = w.draft(args);
-      const r = g.guideReview({ guide: id, verdict: "approve", by: BOB });
-      assert.equal(r.ok, true, JSON.stringify(r));
+      done(g.guideReview({ guide: id, verdict: "approve", by: BOB }));
       return id;
     },
   };
   return w;
 }
 
-/** A refusal with its row (R11). */
+/** An act's answer where it succeeded: the test fails, showing the refusal, where it did not.
+ *  @template {{ok: true}} T @param {T | GuideRefusal | MintExhausted} r @returns {T} */
+export function done(r) {
+  if (r.ok === true) return r;
+  return assert.fail(JSON.stringify(r));
+}
+
+/** A refusal with its row (R11): any act's answer, each member read where the answer has it.
+ *  @param {object} r @param {GuideRefusalCode} code */
 export function row(r, code) {
-  assert.equal(r.ok, false, JSON.stringify(r));
-  assert.equal(r.reason, code, JSON.stringify(r));
-  assert.equal(r.code, code);
-  assert.equal(r.check, READING_GUIDES_CHECKS[code].check);
-  assert.equal(r.translation, READING_GUIDES_CHECKS[code].translation);
-  assert.equal(typeof r.detail, "string");
+  assert.equal("ok" in r ? r.ok : undefined, false, JSON.stringify(r));
+  assert.equal("reason" in r ? r.reason : undefined, code, JSON.stringify(r));
+  assert.equal("code" in r ? r.code : undefined, code);
+  assert.equal("check" in r ? r.check : undefined, READING_GUIDES_CHECKS[code].check);
+  assert.equal("translation" in r ? r.translation : undefined, READING_GUIDES_CHECKS[code].translation);
+  assert.equal(typeof ("detail" in r ? r.detail : undefined), "string");
 }

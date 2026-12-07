@@ -11,10 +11,14 @@ import { RUN_BOUNDS, RUN_ENDINGS, AI_RUN_CHECKS } from "../../../src/run-rules/i
 import { RECOMMEND_PROMPT, RECOMMEND_PROMPT_SHA256 } from "../../../src/contradiction.mjs";
 import { controlFlowAuthority } from "../../../src/skilldoctrine.mjs";
 import { createHash } from "node:crypto";
-import { ROOT, owners, published } from "./fixture.mjs";
+import { ROOT, owners, published, isFields } from "./fixture.mjs";
+/** @import { JudgementLayers } from '../../../src/skilldoctrine.mjs' */
+/** @import { MachineFence } from '../../../src/skillpack.mjs' */
+/** @import { AnyFields } from './fixture.mjs' */
 
 /* The four kinds, and R40's `guide` (a reading guide's items, passed by the run's caller). */
 const SOURCINGS = new Set(["authored", "imported", "driven", "absent", "guide"]);
+/** @type {readonly (keyof JudgementLayers)[]} */
 const JUDGEMENT_KEYS = ["composition", "description", "search", "absence", "prohibitions",
                         "deployment_sequence", "judgement_boundary"];
 
@@ -35,6 +39,7 @@ const MADE_CATALOGUE = {
 };
 
 test("R1 renderPack throws naming the missing source, and renders nothing, for each empty source, published.fences among them", () => {
+  /** @type {[AnyFields, RegExp][]} */
   const cases = [
     [{ vocabularies: undefined }, /no vocabularies/],
     [{ vocabularies: {} }, /no vocabularies/],
@@ -56,6 +61,7 @@ test("R1 renderPack throws naming the missing source, and renders nothing, for e
 test("R1 the imported levels or absence states empty: renderPack throws and renders nothing", () => {
   /* observation-log's vocabulary cannot be emptied from inside this process, so a child replaces its public
      entry with its own exports but the levels (then states) empty, and drives the same renderPack. */
+  /** @param {string} which */
   const script = (which) => `
     import { mock } from "node:test";
     const real = { ...(await import(${JSON.stringify(join(ROOT, "bio-plane/src/observation-log/index.mjs") + "?real")})) };
@@ -75,6 +81,11 @@ test("R1 the imported levels or absence states empty: renderPack throws and rend
 /* contradiction's prompt and digest cannot be changed from inside this process, so a child replaces its public entry
    with its own exports but those named, and drives the same renderPack (the pattern R1's arm above uses for
    observation-log). It prints the rendered contradiction layer, or what was thrown. */
+/** What the child prints of its render (this test's own channel): the contradiction layer and the version.
+ *  @typedef {{layer: {load_when: string, sourcing: string, body: {recommend_prompt: string, recommend_prompt_sha256: string}},
+ *    version: string}} ChildRender */
+/** @param {AnyFields} over the exports of contradiction's put in place of its own
+ *  @returns {{rendered: ChildRender | null, out: string}} */
 function renderWithContradiction(over) {
   const file = join(ROOT, "bio-plane/src/contradiction.mjs");
   const script = `
@@ -88,14 +99,16 @@ function renderWithContradiction(over) {
     catch (e) { console.log("THREW " + e.message); }`;
   const out = execFileSync(process.execPath, ["--experimental-test-module-mocks", "--no-warnings",
     "--input-type=module", "-e", script], { encoding: "utf8" });
-  const m = /^RENDERED (.*)$/m.exec(out);
-  return m ? { rendered: JSON.parse(m[1]), out } : { rendered: null, out };
+  const json = /^RENDERED (.*)$/m.exec(out)?.[1];
+  return json === undefined ? { rendered: null, out } : { rendered: /** @type {ChildRender} */ (JSON.parse(json)), out };
 }
+/** @param {string} s */
 const sha256 = (s) => createHash("sha256").update(s, "utf8").digest("hex");
 /* The digest contradiction would set once the recommender is measured over the prompt it holds (its R41). */
 const MEASURED = sha256(RECOMMEND_PROMPT);
 
 test("R1 R27 contradiction's recommender prompt absent or blank, or not the prompt its non-null digest measured: renderPack throws naming it and renders nothing", () => {
+  /** @type {[AnyFields, RegExp][]} */
   const cases = [
     [{ RECOMMEND_PROMPT: null }, /exported no RECOMMEND_PROMPT/],
     [{ RECOMMEND_PROMPT: "" }, /exported no RECOMMEND_PROMPT/],
@@ -136,9 +149,13 @@ test("R2 resident holds exactly objective, boundary, four_level, absence, resear
   assert.deepEqual(ABSENCE_ANSWER_SHAPE, ["level", "state", "searched", "not_searched"]);
   assert.deepEqual(resident.absence, { states: OBSERVATION_STATES, sourcing: "imported" });
   assert.equal(resident.absence.states, OBSERVATION_STATES);
-  for (const k of ["objective", "boundary", "four_level", "absence"])
+  /** @type {readonly ("objective" | "boundary" | "four_level" | "absence")[]} */
+  const labelled = ["objective", "boundary", "four_level", "absence"];
+  for (const k of labelled)
     assert.ok(SOURCINGS.has(resident[k].sourcing), `${k} carries a sourcing label`);
-  for (const k of ["objective", "boundary", "four_level"])
+  /** @type {readonly ("objective" | "boundary" | "four_level")[]} */
+  const sourced = ["objective", "boundary", "four_level"];
+  for (const k of sourced)
     assert.ok(resident[k].source, `${k} carries its source`);
 });
 
@@ -163,7 +180,7 @@ test("R3 boundary.fences is published.fences unchanged, member_only_acts is memb
 test("R4 disclosable lists every disclosed key with its load_when, and nothing of any body", () => {
   const { resident, disclosed } = renderPack(published());
   assert.deepEqual(resident.disclosable,
-    Object.keys(disclosed).map((k) => ({ layer: k, load_when: disclosed[k].load_when })));
+    Object.entries(disclosed).map(([k, layer]) => ({ layer: k, load_when: layer.load_when })));
   for (const d of resident.disclosable) assert.deepEqual(Object.keys(d).sort(), ["layer", "load_when"]);
 });
 
@@ -198,7 +215,9 @@ test("R5 disclosed holds the judgement layers, then vocabularies, acts, bounds, 
 
 test("R27 measured, the contradiction layer carries contradiction's RECOMMEND_PROMPT and its digest unchanged, imported; unmeasured, it states its absence and carries no prompt; the version moves with the prompt", () => {
   /* Measured: the digest contradiction sets once its blind fixture has run under the prompt (its R41). */
-  const measured = renderWithContradiction({ RECOMMEND_PROMPT_SHA256: MEASURED }).rendered.layer;
+  const measuredRender = renderWithContradiction({ RECOMMEND_PROMPT_SHA256: MEASURED }).rendered;
+  assert.ok(measuredRender);
+  const measured = measuredRender.layer;
   assert.deepEqual(measured, {
     load_when: "the run judges or recommends on a contradiction candidate's two sides",
     sourcing: "imported",
@@ -215,16 +234,16 @@ test("R27 measured, the contradiction layer carries contradiction's RECOMMEND_PR
     assert.equal(layer.load_when, "never, in this edition");
     assert.equal(layer.sourcing, "absent");
     assert.deepEqual(layer.body, {});
-    assert.match(layer.absent_because, /no measurement/);
-    assert.ok(!JSON.stringify(disclosed).includes(RECOMMEND_PROMPT.split("\n")[0]), "no unmeasured prompt is carried");
+    assert.match(layer.absent_because ?? "", /no measurement/);
+    assert.ok(!JSON.stringify(disclosed).includes(String(RECOMMEND_PROMPT.split("\n")[0])), "no unmeasured prompt is carried");
   } else assert.deepEqual(layer, measured, "contradiction's digest is set: the measured form");
   assert.ok(resident.disclosable.some((d) => d.layer === "contradiction" && d.load_when === layer.load_when));
-  assert.ok(!JSON.stringify(resident).includes(RECOMMEND_PROMPT.split("\n")[0]), "the body is disclosed, never resident");
+  assert.ok(!JSON.stringify(resident).includes(String(RECOMMEND_PROMPT.split("\n")[0])), "the body is disclosed, never resident");
   /* The version is an identity over what was rendered: measured and unmeasured are two packs, and other words another. */
-  const measuredVersion = renderWithContradiction({ RECOMMEND_PROMPT_SHA256: MEASURED }).rendered.version;
+  const measuredVersion = renderWithContradiction({ RECOMMEND_PROMPT_SHA256: MEASURED }).rendered?.version;
   const edited = RECOMMEND_PROMPT + ".";
-  const editedVersion = renderWithContradiction({ RECOMMEND_PROMPT: edited, RECOMMEND_PROMPT_SHA256: sha256(edited) }).rendered.version;
-  const unmeasuredVersion = renderWithContradiction({ RECOMMEND_PROMPT_SHA256: null }).rendered.version;
+  const editedVersion = renderWithContradiction({ RECOMMEND_PROMPT: edited, RECOMMEND_PROMPT_SHA256: sha256(edited) }).rendered?.version;
+  const unmeasuredVersion = renderWithContradiction({ RECOMMEND_PROMPT_SHA256: null }).rendered?.version;
   assert.equal(new Set([measuredVersion, editedVersion, unmeasuredVersion]).size, 3);
   /* The skill holds no gate (R24), and the words it may render carry no control-flow authority (R16). */
   assert.deepEqual(controlFlowAuthority(RECOMMEND_PROMPT), [], "R16: the recommender prompt, read whole");
@@ -250,6 +269,7 @@ test("R7 machineFences: every MACHINE_CANNOT_ row with a translation of every _C
   for (const odd of [undefined, null, 3, "x", [], {}]) assert.deepEqual(machineFences(odd), []);
   /* Over the owners' families, against an independent walk of them (the whole catalogue's walk is dropped: each
      fence's row is tested by its holder, K787). */
+  /** @type {MachineFence[]} */
   const expected = [];
   for (const [family, rows] of Object.entries(owners))
     for (const [code, row] of Object.entries(rows))
@@ -272,6 +292,8 @@ test("R8 memberOnlyActs: every act whose mode is a string other than machine, so
 /* A published screen registry in the plane's shape (`affordances` R37, `wizard-scripts` R13): each screen with the ops
    a step on it may name. */
 const SCREENS = [{ id: "s-home", acts: ["act-b", "act-a"] }, { id: "s-queue", acts: ["act-m"] }, { id: "s-empty", acts: [] }];
+/** A script's step on a screen, naming an act of it or none.
+ *  @param {string} screen @param {string | null} act @param {AnyFields} [more] */
 const step = (screen, act, more = {}) => ({ screen, act, what: "Open it.", why: "It is next.", ...more });
 
 test("R9 with no wizard scripts published, wizard_scripts loads never, is absent, has an empty body and states why", () => {
@@ -284,8 +306,8 @@ test("R9 with no wizard scripts published, wizard_scripts loads never, is absent
       assert.equal(SOURCING.wizard_scripts, "absent");
       assert.deepEqual(layer.body, []);
       assert.equal(typeof layer.absent_because, "string");
-      assert.match(layer.absent_because, /wizard script/);
-      assert.ok(!/recipe/i.test(layer.absent_because), "the retired word is not used");
+      assert.match(layer.absent_because ?? "", /wizard script/);
+      assert.ok(!/recipe/i.test(layer.absent_because ?? ""), "the retired word is not used");
       assert.ok(resident.disclosable.some((d) => d.layer === "wizard_scripts" && d.load_when === "never, in this edition"));
     }
   }
@@ -295,11 +317,10 @@ test("R9 with no wizard scripts published, wizard_scripts loads never, is absent
 });
 
 test("R10 published wizard scripts are carried unchanged, driven, each step a published screen and an op of that screen; any other step, or a script with no steps, fails the render naming the script, the step and the name", () => {
-  const scripts = [
-    { id: "WIZ-1", version: 1, origin: "civicsmith", required: true,
-      steps: [step("s-home", "act-b"), step("s-queue", "act-m"), step("s-home", null, { draft: { text: "words" } })] },
-    { id: "WIZ-2", version: 3, origin: "group", required: false, steps: [step("s-empty", null)] },
-  ];
+  const wiz1 = { id: "WIZ-1", version: 1, origin: "civicsmith", required: true,
+    steps: [step("s-home", "act-b"), step("s-queue", "act-m"), step("s-home", null, { draft: { text: "words" } })] };
+  const wiz2 = { id: "WIZ-2", version: 3, origin: "group", required: false, steps: [step("s-empty", null)] };
+  const scripts = [wiz1, wiz2];
   const pub = published({ screens: SCREENS, wizard_scripts: scripts });
   const { disclosed: { wizard_scripts: layer }, resident } = renderPack(pub);
   assert.deepEqual(layer.body, scripts, "the published scripts, unchanged (none carries a use count or approval, R50)");
@@ -315,6 +336,7 @@ test("R10 published wizard scripts are carried unchanged, driven, each step a pu
   const viaScreen = [{ id: "WIZ-3", steps: [step("s-queue", "op-only-on-screen")] }];
   const screens2 = [...SCREENS, { id: "s-q2" }].map((s) => (s.id === "s-queue" ? { ...s, acts: ["op-only-on-screen"] } : s));
   assert.deepEqual(renderPack(published({ screens: screens2, wizard_scripts: viaScreen })).disclosed.wizard_scripts.body, viaScreen);
+  /** @type {[unknown, RegExp][]} */
   const bad = [
     [[{ id: "WIZ-4", steps: [] }], /wizard script WIZ-4 has no steps/],
     [[{ id: "WIZ-5" }], /wizard script WIZ-5 has no steps/],
@@ -328,17 +350,17 @@ test("R10 published wizard scripts are carried unchanged, driven, each step a pu
     [[{ id: "WIZ-11", steps: [{ act: "act-b" }] }], /WIZ-11 step 1 names the screen undefined/],
     [[{ id: "WIZ-12", steps: [{ screen: "s-home" }] }], /WIZ-12 step 1 names the act undefined/],
     [[{ id: "WIZ-13", steps: [null] }], /WIZ-13 step 1 names the screen null/],
-    [[scripts[0], { id: "WIZ-14", steps: [step("s-queue", "act-b")] }], /WIZ-14 step 1 names the act "act-b"/],
+    [[wiz1, { id: "WIZ-14", steps: [step("s-queue", "act-b")] }], /WIZ-14 step 1 names the act "act-b"/],
   ];
   for (const [ws, re] of bad) {
     assert.throws(() => renderPack(published({ screens: SCREENS, wizard_scripts: ws })), re, String(re));
-    assert.throws(() => renderPack(published({ screens: SCREENS, wizard_scripts: ws })), (e) => e instanceof Error);
+    assert.throws(() => renderPack(published({ screens: SCREENS, wizard_scripts: ws })), (/** @type {unknown} */ e) => e instanceof Error);
   }
   for (const screens of [undefined, null, "x", [], [{ acts: ["act-b"] }, "s-home"]])
     assert.throws(() => renderPack(published({ screens, wizard_scripts: scripts })), /WIZ-1 step 1 names the screen "s-home"/,
       `no published screen ${JSON.stringify(screens)}: every screen is unknown`);
   /* The version moves with a script (R11). */
-  const moved = [{ ...scripts[0], steps: [...scripts[0].steps, step("s-queue", "act-m")] }, scripts[1]];
+  const moved = [{ ...wiz1, steps: [...wiz1.steps, step("s-queue", "act-m")] }, wiz2];
   assert.notEqual(renderPack(pub).version, renderPack(published({ screens: SCREENS, wizard_scripts: moved })).version);
 });
 
@@ -348,8 +370,10 @@ test("R11 packVersion is investigative-session@<edition>+<16 hex>, over the pack
   assert.match(pack.version, re);
   assert.equal(packVersion({ ...pack, version: "anything" }), pack.version, "the version field is excluded");
   const { version, ...rest } = pack;
-  const reordered = Object.fromEntries(Object.entries(rest).reverse());
-  reordered.resident = Object.fromEntries(Object.entries(rest.resident).reverse());
+  /* Every key of the pack and of its resident layer, written out in reverse (R2 and R6 above hold the key sets). */
+  const { objective, boundary, four_level, absence, research_boundary, disclosable } = rest.resident;
+  const reordered = { sourcing: rest.sourcing, disclosed: rest.disclosed,
+    resident: { disclosable, research_boundary, absence, four_level, boundary, objective }, edition: rest.edition, id: rest.id };
   assert.equal(packVersion(reordered), pack.version, "key order at any depth does not move it");
   assert.equal(renderPack(published()).version, pack.version, "the same pack gives the same string");
   const moved = [
@@ -371,8 +395,12 @@ test("R11 packVersion is investigative-session@<edition>+<16 hex>, over the pack
 
 test("R22 pure: no clock, randomness, network or storage is touched, and the same inputs render the same pack byte for byte", () => {
   const saved = { now: Date.now, random: Math.random, fetch: globalThis.fetch, Date: globalThis.Date };
+  /** @param {string} name */
   const trap = (name) => () => { throw new Error(`renderPack touched ${name}`); };
-  let a, b;
+  /** @type {string | undefined} */
+  let a;
+  /** @type {string | undefined} */
+  let b;
   try {
     Date.now = trap("Date.now"); Math.random = trap("Math.random"); globalThis.fetch = trap("fetch");
     globalThis.Date = new Proxy(saved.Date, { construct: trap("new Date"), apply: trap("Date()") });
@@ -394,17 +422,23 @@ test("R26 no place is named in the rendered pack", () => {
 test("R50 two packs differing only in a script's finished, approver, approved or other count of use have equal version, and no such field reaches the body", () => {
   const base = { id: "WIZ-1", version: "WIZ-1@v2", name: "Set up", origin: "civicsmith", required: true, start: "s-home",
                  steps: [step("s-home", "act-b"), step("s-queue", null)] };
+  /** @param {AnyFields} extra */
   const render = (extra) => renderPack(published({ screens: SCREENS, wizard_scripts: [{ ...base, ...extra }] }));
   const a = render({ finished: 0, approver: null });
-  for (const extra of [{ finished: 7, approver: "BOB" }, { finished: 1, approver: { by: "Bob", at: "2026-10-16" } },
-                       { approved: { by: "BOB", at: "2026-10-14" }, started: 3, abandoned: 2, uses: 9, run_count: 4 }]) {
+  /** @type {AnyFields[]} */
+  const extras = [{ finished: 7, approver: "BOB" }, { finished: 1, approver: { by: "Bob", at: "2026-10-16" } },
+                  { approved: { by: "BOB", at: "2026-10-14" }, started: 3, abandoned: 2, uses: 9, run_count: 4 }];
+  for (const extra of extras) {
     const b = render(extra);
     assert.equal(b.version, a.version, JSON.stringify(extra));
     assert.deepEqual(b.disclosed.wizard_scripts.body, a.disclosed.wizard_scripts.body);
   }
   const [w] = a.disclosed.wizard_scripts.body;
+  assert.ok(isFields(w));
   for (const k of ["finished", "approver", "approved"]) assert.equal(k in w, false, k);
-  for (const k of ["id", "version", "name", "origin", "required", "start", "steps"]) assert.deepEqual(w[k], base[k], k);
+  /** @type {readonly ("id" | "version" | "name" | "origin" | "required" | "start" | "steps")[]} */
+  const kept = ["id", "version", "name", "origin", "required", "start", "steps"];
+  for (const k of kept) assert.deepEqual(w[k], base[k], k);
   /* the script itself moving still moves the pack's version (R11) */
   assert.notEqual(render({ version: "WIZ-1@v3" }).version, a.version);
   assert.notEqual(render({ name: "Other" }).version, a.version);

@@ -2,6 +2,11 @@
    PRESENT, RESOLVE and DEC-85. Ids are canonical (a slug tail), so a contradiction inquiry taken up from them passes
    inquiry's grammar at promotion. */
 import { world, sha, MACHINE } from "./fixture.mjs";
+/** @import { World, WorldOpts } from "./fixture.mjs" */
+/** @import assertStrict from "node:assert/strict" */
+/** What `refusedWith` asserts with: node:assert's own `assert` (the strict one every caller imports).
+ *  @typedef {typeof assertStrict} Asserter */
+/** A coordinate the machine recommends, with its reason (R37). @typedef {{ coordinate?: unknown, reason?: unknown }} Coordinate */
 
 export const RUN = "RUN-2026-0001";
 export const PRINCIPAL = "member:m1";
@@ -13,6 +18,8 @@ export const IQ = { a: "INQ-2026-0001-rose", b: "INQ-2026-0002-fell", c: "INQ-20
 export const INFO = { a: "INFO-2026-0001-rule", b: "INFO-2026-0002-act" };
 export const CID = { a: sha("passage a"), b: sha("passage b") };
 
+/** `world()` with the fixture's run, the two inquiries on E1, their documents and readings (see above).
+ *  @param {WorldOpts} [opts] @returns {World} */
 export function seeded(opts = {}) {
   const w = world(opts);
   w.runs.set(RUN, { status: "running", principal: PRINCIPAL });
@@ -30,27 +37,45 @@ export function seeded(opts = {}) {
   return w;
 }
 
-/** Propose the first pair `key` forms (for the machine's sight) with `label`; answers the candidate id. */
+/** Propose the first pair `key` forms (for the machine's sight) with `label`; answers the candidate id.
+ *  @param {World} w @param {string} key @param {string} label
+ *  @param {{ reason?: string, viewer?: string, index?: number }} [opts] @returns {string} */
 export function cand(w, key, label, { reason = "the machine's reason", viewer = MACHINE, index = 0 } = {}) {
-  const p = w.c.pairs({ key, viewer }).pairs[index];
+  const formed = w.c.pairs({ key, viewer });
+  /* a refused read holds no pair list: reading one fails as it always did */
+  if (formed.ok === false) throw new TypeError(`Cannot read properties of undefined (reading '${index}')`);
+  const p = formed.pairs[index];
   if (!p) throw new Error(`no ${key} pair formed`);
   const r = w.c.propose({ run: RUN, proposedBy: "class:ai/tok1", viewer, caller: PRINCIPAL,
                           proposals: [{ key, a: p.a, b: p.b, label, reason }] });
   if (!r.ok) throw new Error(`propose refused: ${JSON.stringify(r).slice(0, 300)}`);
-  return r.candidates[0].candidate;
+  const first = r.candidates[0];
+  /* propose answers each candidate it wrote as its row: a written one always carries its id */
+  if (!first) throw new TypeError("Cannot read properties of undefined (reading 'candidate')");
+  if (typeof first.candidate !== "string") throw new TypeError(`propose answered a candidate with no id: ${JSON.stringify(first).slice(0, 300)}`);
+  return first.candidate;
 }
 
-/** The recommendation door (R37) for a candidate, with the fixture's run. */
+/** The recommendation door (R37) for a candidate, with the fixture's run; `extra` over the fixture's arguments.
+ *  @param {World} w @param {string} candidate @param {readonly Coordinate[] | null} coordinates
+ *  @param {{ run?: string, proposedBy?: string, viewer?: string, caller?: string, at?: string | null, candidate?: never,
+ *    coordinates?: never }} [extra] the door's other arguments (never the candidate or its coordinates, given above) */
 export function recommend(w, candidate, coordinates, extra = {}) {
   return w.c.recommend({ run: RUN, candidate, coordinates, proposedBy: "class:ai/tok1", viewer: MACHINE, caller: PRINCIPAL,
                          ...extra });
 }
 
-/** Assert a refusal carries its code and its row. */
-export function refusedWith(assert, rows, r, code) {
-  assert.equal(r.ok, false, JSON.stringify(r).slice(0, 400));
-  assert.equal(r.code, code, JSON.stringify(r).slice(0, 400));
-  assert.equal(r.reason, code);
-  assert.equal(r.check, rows[code].check);
-  assert.equal(r.translation, rows[code].translation);
+/** Assert a refusal carries its code and its row.
+ *  @template {object} T
+ *  @param {Asserter} assert @param {{ readonly check: string, readonly translation: string } | undefined} row the
+ *    code's row in its catalogue (`CONTRADICTION_CANDIDATE_CHECKS[code]` and its kin) @param {T} r whatever the module
+ *    answered, read for its refusal's members @param {string} code @returns {void} */
+export function refusedWith(assert, row, r, code) {
+  assert.equal("ok" in r ? r.ok : undefined, false, JSON.stringify(r).slice(0, 400));
+  assert.equal("code" in r ? r.code : undefined, code, JSON.stringify(r).slice(0, 400));
+  assert.equal("reason" in r ? r.reason : undefined, code);
+  /* a code the catalogue does not hold fails here, as reading its row always did */
+  if (!row) throw new TypeError(`Cannot read properties of undefined (reading 'check')`);
+  assert.equal("check" in r ? r.check : undefined, row.check);
+  assert.equal("translation" in r ? r.translation : undefined, row.translation);
 }
