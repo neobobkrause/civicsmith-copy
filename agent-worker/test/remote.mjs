@@ -16,7 +16,11 @@ export const REMOTE_VERSION = "remote-test-1";
 /** The gate's instance id: the name asked for, and the wrapped namespace's id once a request passes through. @typedef {{name: string, inner: unknown}} GatedId */
 /** What the stand-ins answer. @typedef {{version?: string, passed?: boolean, checkedVersion?: string}} RemoteOpts */
 
-/** @param {StubNamespace} ns @param {RemoteOpts} [opts] */
+/** `REMOTE` as the suites stand it up. @typedef {{idFromName: (name: string) => GatedId, newUniqueId: () => GatedId, get: (id: GatedId) => StubInstance}} GatedNamespace */
+/** `CHECKS` as the suites stand it up, with the checks it recorded. @typedef {{recorded: {instance: string, body: unknown}[], idFromName: (name: string) => {name: string}, get: (id: {name: string}) => StubInstance}} ChecksNamespace */
+/** The two bindings, to be spread into an `env`. @typedef {{REMOTE: GatedNamespace, CHECKS: ChecksNamespace}} RemoteBindings */
+
+/** @param {StubNamespace} ns @param {RemoteOpts} [opts] @returns {GatedNamespace} */
 export function gated(ns, { version = REMOTE_VERSION } = {}) {
   return {
     /** @param {string} name @returns {GatedId} */
@@ -35,7 +39,7 @@ export function gated(ns, { version = REMOTE_VERSION } = {}) {
   };
 }
 
-/** @param {RemoteOpts} [opts] */
+/** @param {RemoteOpts} [opts] @returns {ChecksNamespace} */
 export function checks({ version = REMOTE_VERSION, passed = true, checkedVersion = version } = {}) {
   /** @type {{instance: string, body: unknown}[]} */
   const recorded = [];
@@ -49,5 +53,5 @@ export function checks({ version = REMOTE_VERSION, passed = true, checkedVersion
     } }) };
 }
 
-/** @param {StubNamespace} ns @param {RemoteOpts} [opts] */
+/** @param {StubNamespace} ns @param {RemoteOpts} [opts] @returns {RemoteBindings} */
 export const remoteBindings = (ns, opts = {}) => ({ REMOTE: gated(ns, opts), CHECKS: checks(opts) });

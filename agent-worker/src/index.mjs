@@ -185,10 +185,10 @@ import {
 /**
  * The Worker's bindings and vars this shell reads; a var arrives as the platform binds it and is read as a number.
  * @typedef {Object} Env
- * @property {PlaneBinding} [PLANE] the plane's service binding (R1, R35)
+ * @property {PlaneBinding | undefined} [PLANE] the plane's service binding (R1, R35)
  * @property {unknown} [REMOTE] the remote session's namespace (R109), read by `remote.mjs`
  * @property {unknown} [CHECKS] the members' check records (R110), read by `remote.mjs`
- * @property {SegmentNamespace} [SEGMENTS] the segment drivers (R91)
+ * @property {SegmentNamespace | undefined} [SEGMENTS] the segment drivers (R91)
  * @property {unknown} [MAX_TURNS_PER_SEGMENT] R7's bound, when a positive number
  * @property {unknown} [MAX_SEGMENT_BYTES] the segment's bytes bound, when a positive number
  * @property {unknown} [MAX_SEGMENT_MS] the segment's wall bound, when a positive number (R91)
