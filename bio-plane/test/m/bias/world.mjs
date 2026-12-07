@@ -72,16 +72,23 @@ export const WHY = "We adopt this lens because the office is a party to matters 
 
 /** A statement, well formed unless overridden.
  *  @param {string} id @param {TestStatement} [over] @returns {TestStatement} */
-export const S = (id, over = {}) => ({ id, kind: "scrutiny", subject: "ENT-2026-0007",
-  text: `Statement ${id}: claims from this office need a second, independent record before they bear load.`,
-  justification: `Why ${id} is held: the office is a party to matters this group examines.`, citations: [],
-  locked: false, ...over });
+export const S = (id, over = {}) => {
+  /** @type {TestStatement} */
+  const made = { id, kind: "scrutiny", subject: "ENT-2026-0007",
+    text: `Statement ${id}: claims from this office need a second, independent record before they bear load.`,
+    justification: `Why ${id} is held: the office is a party to matters this group examines.`, citations: [],
+    locked: false };
+  return { ...made, ...over };
+};
 
 /** A bias set's front matter, well formed unless overridden.
  *  @param {string} id @param {TestFrontMatter} [over] @returns {TestFrontMatter} */
-export const FM = (id, over = {}) => ({
-  id, object_type: "bias", title: `Lens ${id}`, current_state: "draft", prior_state: null,
-  created: T0, last_updated: T0, group: "test-group", statements: [S("s1")], ...over });
+export const FM = (id, over = {}) => {
+  /** @type {TestFrontMatter} */
+  const made = { id, object_type: "bias", title: `Lens ${id}`, current_state: "draft", prior_state: null,
+    created: T0, last_updated: T0, group: "test-group", statements: [S("s1")] };
+  return { ...made, ...over };
+};
 
 /** @param {unknown} v @returns {string} */
 const scalar = (v) => v === null ? "null" : typeof v === "string" ? JSON.stringify(v)
@@ -185,8 +192,10 @@ export function world(opts = {}) {
      *  @param {{residue?: string | null, replay?: boolean, meta?: {readonly [member: string]: unknown}, key?: string | null}} [how] */
     promote(id, fm, { residue = RESIDUE, replay = false, meta = {}, key = null } = {}) {
       const head = record.head(id);
+      /** @type {TestFrontMatter} */
+      const named = { id };
       return promotion.promote({ bundleId: id, base: head ? head.bundleSha : null, snapKey: key || `k${n++}`,
-        author: "member:ann", files: [{ path: "bundle.md", text: biasMd({ ...fm, id }, residue) }], meta,
+        author: "member:ann", files: [{ path: "bundle.md", text: biasMd({ ...fm, ...named }, residue) }], meta,
         ...(replay ? { replay: true } : {}) });
     },
     /** Write a set and move it along the machine to `state` (draft → proposed → adopted), one promotion each.
@@ -201,7 +210,9 @@ export function world(opts = {}) {
       /** @type {string | null} */
       let prior = null;
       for (const st of path) {
-        r = w.promote(id, FM(id, { statements, current_state: st, prior_state: prior, ...over }));
+        /** @type {TestFrontMatter} */
+        const step = { statements, current_state: st, prior_state: prior };
+        r = w.promote(id, FM(id, { ...step, ...over }));
         if (!r.ok) throw new Error(`promote ${id} to ${st}: ${JSON.stringify(r)}`);
         prior = st;
       }

@@ -7,7 +7,7 @@ import { world, S, WHY } from "./world.mjs";
 import { BIAS_CHECKS, INSTANCE_ADOPTION_ACT, INSTANCE_ADOPTION_REMEDY } from "../../../src/bias/index.mjs";
 import { notAnAdmin } from "../../../src/membership/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
-/** @import { AdoptArgs, Manifest, ManifestInForce } from "../../../src/bias/index.mjs" */
+/** @import { AdoptArgs, List, Manifest, ManifestInForce } from "../../../src/bias/index.mjs" */
 
 const A = "BIAS-2026-0001-a", L = "BIAS-2026-0003-locked", J = "BIAS-2026-0000-proj", P = "PROJ-2026-0001-p";
 /** @type {AdoptArgs} */
@@ -32,7 +32,7 @@ const str = (v) => {
   if (typeof v !== "string") throw new TypeError(`not a string: ${String(v)}`);
   return v;
 };
-/** @param {unknown} v @returns {v is readonly unknown[]} */
+/** @param {unknown} v @returns {v is List} */
 const isList = (v) => Array.isArray(v);
 /** @param {unknown} v @returns {v is {readonly [member: string]: unknown}} */
 const isMap = (v) => !!v && typeof v === "object";

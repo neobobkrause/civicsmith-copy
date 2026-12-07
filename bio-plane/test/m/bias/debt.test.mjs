@@ -61,8 +61,10 @@ const rerun = (a) => {
 };
 /** A re-run's outcome; undefined for a discharge, which has none. @param {RerunAnswer | null} a */
 const outcomeOf = (a) => { const x = rerun(a); return x.discharged ? undefined : x.outcome; };
-/** A list's `undetermined` mark; undefined where the answer carries none. @param {Uncleared | SettledAnswer} a */
+/** A list's `undetermined` mark; undefined where the answer carries none. @param {Uncleared} a */
 const undeterminedOf = (a) => "undetermined" in a ? a.undetermined : undefined;
+/** The same, for the settled list. @param {SettledAnswer} a */
+const settledUndeterminedOf = (a) => "undetermined" in a ? a.undetermined : undefined;
 /** A list's `stated`; undefined where the answer carries none. @param {SettledAnswer} a */
 const statedOf = (a) => "stated" in a ? a.stated : undefined;
 
@@ -530,7 +532,7 @@ test("R44: settled answers the debts settled at or after since that the gate adm
   /* never throws: a read that fails answers none, undetermined */
   w.sql.exec(`ALTER TABLE bias_debts RENAME TO gone`);
   const failed = w.bias.settled({ gate: admin, since: "2026-07-01T00:00:00Z" });
-  assert.deepEqual([failed.debts, failed.truncated, undeterminedOf(failed)], [[], false, true]);
+  assert.deepEqual([failed.debts, failed.truncated, settledUndeterminedOf(failed)], [[], false, true]);
   assert.match(statedOf(failed) ?? "", /could not be read/);
 });
 

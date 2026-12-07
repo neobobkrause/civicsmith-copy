@@ -7,7 +7,8 @@ import { BIAS_MANIFEST_LIMIT_MAX, BIAS_MANIFEST_LIMIT_DEFAULT, INSTANCE_ADOPTION
          INSTANCE_ADOPTION_REMEDY, BIAS_ADOPTION_REASON_MAX, BIAS_CHECKS } from "../../../src/bias/index.mjs";
 import { notAnAdmin, MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { AdoptAnswer, AdoptArgs, Manifest, ManifestInForce, SqlRow } from "../../../src/bias/index.mjs" */
+/** @import { AdoptAnswer, AdoptArgs, List, Manifest, ManifestInForce, SqlRow } from "../../../src/bias/index.mjs" */
+/** @import { DeclaredTable, TableEntry } from "../../../src/record-core/index.mjs" */
 /** @import { TestFrontMatter } from "./world.mjs" */
 
 const A = "BIAS-2026-0001-a", B = "BIAS-2026-0002-b", P = "PROJ-2026-0001-p";
@@ -59,8 +60,12 @@ const withPins = (m) => {
   if (!("pins_proposed" in m)) assert.fail(`no pins proposed: ${JSON.stringify(m)}`);
   return m;
 };
-/** @param {unknown} v @returns {v is readonly unknown[]} */
+/** @param {unknown} v @returns {v is List} */
 const isList = (v) => Array.isArray(v);
+
+/** A pause of `ms` milliseconds on the real clock.
+ *  @param {number} ms @returns {Promise<void>} */
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** @param {"draft" | "proposed" | "adopted"} [state] @param {TestFrontMatter} [fm] */
 async function adoptWorld(state = "adopted", fm = {}) {
@@ -109,8 +114,8 @@ test("R11: refusals in order — not authored (C-26.9), not proposed (C-26.10), 
   /** @type {[string, string | null][]} */
   const callers = [["mo", "mo"], ["owner", "owner"], ["x", null]];
   for (const [who, by] of callers) {
-    const ask = by ? { author: who, identity: `member:${by}`, viewer: `member:${by}` } : { author: who, identity: "class:member", viewer: "class:member" };
-    const r = w.bias.biasAdopt({ reason: WHY, bundleId: A, ...ask });
+    const r = w.bias.biasAdopt({ reason: WHY, bundleId: A, author: who, identity: by ? `member:${by}` : "class:member",
+                                 viewer: by ? `member:${by}` : "class:member" });
     assert.deepEqual(r, notAnAdmin(by, INSTANCE_ADOPTION_ACT, { remedy: INSTANCE_ADOPTION_REMEDY, scope: "instance" }), who);
     assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation, r.by, r.scope], [false, "NOT_AN_ADMIN", "NOT_AN_ADMIN", "C-96.1", row.translation, by, "instance"]);
     assert.ok(r.detail.startsWith(INSTANCE_ADOPTION_ACT), r.detail);
@@ -119,7 +124,7 @@ test("R11: refusals in order — not authored (C-26.9), not proposed (C-26.10), 
   }
   assert.match(INSTANCE_ADOPTION_REMEDY, /project you own/);
   assert.match(INSTANCE_ADOPTION_REMEDY, /ask an administrator/);
-  assert.equal(w.ops(`bundleId=${A}&author=mo&identity=member:mo&viewer=member:mo`).biasadopt instanceof Function, true);
+  assert.equal(typeof w.ops(`bundleId=${A}&author=mo&identity=member:mo&viewer=member:mo`).biasadopt === "function", true);
   assert.equal(refusal(await w.ops(`bundleId=${A}&author=mo&identity=member:mo&viewer=member:mo`).biasadopt()).code, "NOT_AN_ADMIN");
   assert.equal(w.dump(), before, "every refusal writes nothing");
   /* who may: the owner for the project, an administrator (the founder or an active admin member) for the instance,
@@ -210,7 +215,7 @@ test("R11, R12: BIAS_ADOPTION_NO_REASON (C-26.21) — a reason absent, not a str
                                      viewer: "member:owner", reason: edge, at: T0 });
   assert.deepEqual([ownerOk.ok, ownerOk.reason], [true, edge], "exactly 2,000 characters is kept");
   await w.bias.noticesDelivered();
-  told.length = 0;
+  told.splice(0);
   /* a re-adoption without a reason: refused the same way, the adoption held unchanged */
   await refusedAll();
   assert.deepEqual(w.rows(`SELECT scope_type, reason FROM bias_adoptions ORDER BY scope_type`),
@@ -372,7 +377,7 @@ test("R23: a successful adoption notifies each registered module once, after the
   assert.deepEqual(seen, [1]);
   /* the op awaits the notice, so an arm lands inside the request */
   let armed = false;
-  w.bias.onLensChange("queue", async () => { await new Promise((r) => setTimeout(r, 5)); armed = true; });
+  w.bias.onLensChange("queue", async () => { await pause(5); armed = true; });
   await w.ops(`bundleId=${A}&reason=${encodeURIComponent(WHY)}&author=admin&identity=member:admin&viewer=member:admin`).biasadopt();
   assert.equal(armed, true);
 });
@@ -478,18 +483,27 @@ test("R30: the tables are declared to record-core's purge — statements by bund
 test("R47: the five tables are declared explicitly through record-core's declareTable, with R30's keying and sight and the default form's other classes", async () => {
   const w = await adoptWorld();
   const mine = w.record.declaredTables().filter((d) => d.module === "bias");
-  const base = { module: "bias", purge: "clear", expunge: "none", export: "admin-only", derive: "stored", version_chain: false };
-  assert.deepEqual(mine, [
-    { ...base, name: "bias_statements", keys: ["bundle_id"], sight: "bundle" },
-    { ...base, name: "bias_adoptions", keys: ["bundle_id", "scope_id"], sight: "bundle" },
-    { ...base, name: "bias_debts", keys: [], sight: "group" },
-    { ...base, name: "bias_debt_settlements", keys: [], sight: "group" },
-    { ...base, name: "bias_debt_sweeps", purge: "exempt", sight: "group" },
-  ]);
+  /** @type {DeclaredTable[]} */
+  const want = [
+    { module: "bias", purge: "clear", expunge: "none", export: "admin-only", derive: "stored", version_chain: false,
+      name: "bias_statements", keys: ["bundle_id"], sight: "bundle" },
+    { module: "bias", purge: "clear", expunge: "none", export: "admin-only", derive: "stored", version_chain: false,
+      name: "bias_adoptions", keys: ["bundle_id", "scope_id"], sight: "bundle" },
+    { module: "bias", purge: "clear", expunge: "none", export: "admin-only", derive: "stored", version_chain: false,
+      name: "bias_debts", keys: [], sight: "group" },
+    { module: "bias", purge: "clear", expunge: "none", export: "admin-only", derive: "stored", version_chain: false,
+      name: "bias_debt_settlements", keys: [], sight: "group" },
+    { module: "bias", purge: "exempt", expunge: "none", export: "admin-only", derive: "stored", version_chain: false,
+      name: "bias_debt_sweeps", sight: "group" },
+  ];
+  assert.deepEqual(mine, want);
   /* explicit, not the default form's: no entry's sight is decided by its keying when read */
   assert.ok(mine.every((d) => ["bundle", "group"].includes(d.sight)));
   /* declared once: a second declaration of any of them is refused, naming this module */
-  const again = w.record.declareTable("other", [{ ...base, name: "bias_debts", sight: "group" }]);
+  /** @type {TableEntry & {module: string}} */
+  const twice = { module: "bias", purge: "clear", expunge: "none", export: "admin-only", derive: "stored", version_chain: false,
+                  name: "bias_debts", sight: "group" };
+  const again = w.record.declareTable("other", [twice]);
   if (again.ok) assert.fail(`declared again: ${JSON.stringify(again)}`);
   assert.deepEqual([again.ok, again.reason, again.declaredBy], [false, "TABLE_DECLARED", "bias"]);
 });

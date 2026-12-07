@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, S, WHY } from "./world.mjs";
 import { biasOf, BIAS_COUNT_KEYS } from "../../../src/bias/index.mjs";
-/** @import { Refusal } from "../../../src/record-core/index.mjs" */
+/** @import { Hid, Refusal } from "../../../src/record-core/index.mjs" */
 
 const A = "BIAS-2026-0001-a", B = "BIAS-2026-0002-b", P = "PROJ-2026-0001-p";
 /** This module's figures out of a counts answer (record-core's, or this module's own).
@@ -28,11 +28,14 @@ test("R46: counts(hid) is registered once at start under biasStatements and bias
   /* record-core's counts answer exactly this module's, with and without the caller's hidden bundles */
   assert.deepEqual(w.bias.counts(), { biasStatements: 3, biasAdoptions: 2 });
   assert.deepEqual(pick(w.record.counts()), w.bias.counts());
+  /** @type {Hid} */
   const hid = { sql: "(?)", args: [P] };
   assert.deepEqual(pick(w.record.counts(hid)), w.bias.counts(hid));
   assert.deepEqual(pick(w.record.counts(hid)), { biasStatements: 3, biasAdoptions: 1 });
   /* a hidden set of bundles leaves out both a statement's and an adoption's rows, as R42 states */
-  assert.deepEqual(pick(w.record.counts({ sql: "(?, ?)", args: [B, A] })), { biasStatements: 0, biasAdoptions: 0 });
+  /** @type {Hid} */
+  const both = { sql: "(?, ?)", args: [B, A] };
+  assert.deepEqual(pick(w.record.counts(both)), { biasStatements: 0, biasAdoptions: 0 });
   /* registered once: the same instance is answered again and registers nothing more; the keys are this module's */
   assert.equal(biasOf(w.ctx), w.bias);
   const again = refused(w.record.registerCounts("bias", [...BIAS_COUNT_KEYS], () => ({})));

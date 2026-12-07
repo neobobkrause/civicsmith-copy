@@ -8,6 +8,7 @@ import { idPattern } from "../../../src/record-grammar/index.mjs";
 import { FM, S, biasMd, RESIDUE, world } from "./world.mjs";
 /** @import { Inhaled, BiasRefusal } from "../../../src/bias/index.mjs" */
 /** @import { TestFrontMatter } from "./world.mjs" */
+/** @import { GateVerdict } from "../../../src/gate.mjs" */
 
 /** The inhale's proposal, where it answered one; a refusal fails the test here.
  *  @param {Inhaled | BiasRefusal} r @returns {Inhaled} */
@@ -20,14 +21,26 @@ const ID = "BIAS-2026-0001-house-lens";
 /** @param {TestFrontMatter} fm @param {string | null} [residue] */
 const errs = (fm, residue = RESIDUE) =>
   checkBiasSet(fm, new Map([["bundle.md", biasMd(fm, residue)]])).filter((x) => x.severity === "error").map((x) => x.check);
-const clean = (over = {}) => FM(ID, { current_state: "adopted", prior_state: "proposed", ...over });
+/** @param {TestFrontMatter} [over] */
+const clean = (over = {}) => {
+  /** @type {TestFrontMatter} */
+  const adopted = { current_state: "adopted", prior_state: "proposed" };
+  return FM(ID, { ...adopted, ...over });
+};
 
 test("R1: only a bundle whose type normalises to bias is judged; any other answers no findings", () => {
   assert.deepEqual(errs(clean()), []);
+  /** @type {TestFrontMatter} */
   const broken = { statements: [{ id: "", kind: "standard", subject: "the mayor", text: "everything from X is false" }] };
-  assert.deepEqual(errs(clean({ object_type: "information", ...broken })), []);
-  assert.deepEqual(errs(clean({ object_type: "inquiry", ...broken })), []);
-  assert.deepEqual(checkBiasSet(null, new Map()), []);
+  /** @type {TestFrontMatter} */
+  const information = { object_type: "information" };
+  /** @type {TestFrontMatter} */
+  const inquiry = { object_type: "inquiry" };
+  assert.deepEqual(errs(clean({ ...information, ...broken })), []);
+  assert.deepEqual(errs(clean({ ...inquiry, ...broken })), []);
+  /** @type {Map<string, string>} */
+  const none = new Map([]);
+  assert.deepEqual(checkBiasSet(null, none), []);
   assert.ok(errs(clean(broken)).length > 0, "the same statements in a bias set are judged");
 });
 
@@ -125,10 +138,12 @@ test("R29: every C-26 row, C-26.1–C-26.19 and C-26.21, is here with its check,
 
 test("R29: C-26.1–C-26.7 run in the audit (record-core R59) and at the ratification gate (withBiasChecks), over the same image", async () => {
   const w = world();
-  const img = { "bundle.md": biasMd(clean({ statements: [S("s1", { text: "The spokesman is a liar." })] })) };
+  const md = biasMd(clean({ statements: [S("s1", { text: "The spokesman is a liar." })] }));
+  const img = { "bundle.md": md };
   assert.deepEqual(checkBiasImage(img).map((x) => x.check), ["C-26.5"]);
-  assert.deepEqual(checkBiasImage(new Map(Object.entries(img))).map((x) => x.check), ["C-26.5"]);
+  assert.deepEqual(checkBiasImage(new Map([["bundle.md", md]])).map((x) => x.check), ["C-26.5"]);
   assert.deepEqual(checkBiasImage({ "bundle.md": { blobSha: "x" } }), [], "a blob-held document is not read");
+  /** @type {GateVerdict} */
   const gate = { gateVersion: "v", ok: true, findings: [], warnings: 0 };
   const g = withBiasChecks(img, gate);
   if (!g) throw new TypeError("Cannot read properties of null (reading 'ok')");

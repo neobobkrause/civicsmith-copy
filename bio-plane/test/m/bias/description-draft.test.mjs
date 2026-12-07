@@ -8,6 +8,9 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { DescriptionDraft, Fields, SqlRow } from "../../../src/bias/index.mjs" */
 
 const A = "BIAS-2026-0001-a";
+/** A pause of `ms` milliseconds on the real clock.
+ *  @param {number} ms @returns {Promise<void>} */
+const pause = (ms) => new Promise((res) => setTimeout(res, ms));
 /** @type {{kinds: unknown, otherKind: unknown, focus: unknown, purpose: unknown, visibility?: unknown, by?: unknown}} member-roster groupDescriptionSet's argument */
 const DESC = { kinds: ["issue", "other"], otherKind: "A records clinic", focus: "The records office and its contracts.",
                purpose: "We exist to read what the office publishes and to say plainly what it shows." };
@@ -94,7 +97,7 @@ test("R48: it writes nothing, installs and adopts nothing (installed false, adop
   w.set(A, [S("s1")], "adopted");
   assert.equal(w.bias.biasAdopt({ reason: WHY, bundleId: A, author: "admin", identity: "member:admin", viewer: "admin" }).ok, true);
   assert.equal(w.membership.groupDescriptionSet({ ...DESC, by: "admin" }).ok, true);
-  await new Promise((res) => setTimeout(res, 0));
+  await pause(0);
   await w.bias.noticesDelivered();
   /** @type {number[]} */
   const told = [];
@@ -106,7 +109,7 @@ test("R48: it writes nothing, installs and adopts nothing (installed false, adop
     const r = w.bias.descriptionDraft({ viewer });
     assert.deepEqual([r.installed, r.adopted, r.writes, r.statements], [false, false, 0, []], viewer);
   }
-  await new Promise((res) => setTimeout(res, 0));
+  await pause(0);
   await w.bias.noticesDelivered();
   assert.equal(tables(w), before, "no row of any table was written");
   assert.deepEqual(told, [], "no lens notice");

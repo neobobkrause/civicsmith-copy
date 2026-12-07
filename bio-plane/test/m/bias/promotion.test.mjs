@@ -5,6 +5,7 @@ import { world, FM, S, sha, biasMd, WHY } from "./world.mjs";
 /** @import { Fields, List, SqlRow } from "../../../src/bias/index.mjs" */
 /** @import { PromoteAnswer, PromoteAccepted, PromoteIdempotent } from "../../../src/promotion/index.mjs" */
 /** @import { BundleHead } from "../../../src/record-core/index.mjs" */
+/** @import { TestFrontMatter } from "./world.mjs" */
 
 /** A bias set's state on the bias machine. @typedef {"draft" | "proposed" | "adopted" | "retired"} BiasState */
 /** Each state of the bias machine to its list of states. @typedef {{draft: string[], proposed: string[], adopted: string[], retired: string[]}} ByState */
@@ -13,6 +14,9 @@ import { world, FM, S, sha, biasMd, WHY } from "./world.mjs";
 const isList = (v) => Array.isArray(v);
 /** @param {unknown} v @returns {v is Fields} */
 const isFields = (v) => typeof v === "object" && v !== null;
+/** A pause of `ms` milliseconds on the real clock.
+ *  @param {number} ms @returns {Promise<void>} */
+const pause = (ms) => new Promise((res) => setTimeout(res, ms));
 
 /** A promotion accepted (or its re-send); a refusal fails the test here.
  *  @param {PromoteAnswer} r @returns {PromoteAccepted | PromoteIdempotent} */
@@ -119,7 +123,9 @@ test("R9: a bias set with any R2–R7 finding is BIAS_REFUSED (C-26.11), each fi
   /* another type is not asked */
   const w5 = world();
   const info = "INFO-2026-0001-x";
-  assert.equal(w5.promote(info, { ...bad, object_type: "information", current_state: "collected" }).reason === "BIAS_REFUSED", false);
+  /** @type {TestFrontMatter} */
+  const collected = { object_type: "information", current_state: "collected" };
+  assert.equal(w5.promote(info, { ...bad, ...collected }).reason === "BIAS_REFUSED", false);
 });
 
 test("R10: the statement rows are replaced by the promoted document's, removed for every type; adopting re-pins every adoption of the bundle to the revision minted, source fields from the same bytes, adopter and instant kept", async () => {
@@ -155,8 +161,10 @@ test("R10: the statement rows are replaced by the promoted document's, removed f
   const B = "BIAS-2026-0002-b";
   assert.equal(w.promote(B, FM(B, { statements: [S("t1")] }), { replay: true }).ok, true);
   assert.equal(w.count("bias_statements"), 2);
+  /** @type {TestFrontMatter} */
+  const information = { object_type: "information" };
   const retyped = w.promotion.promote({ bundleId: B, base: held(w.record.head(B)).bundleSha, snapKey: "retype", author: "member:ann",
-    replay: true, meta: {}, files: [{ path: "bundle.md", text: biasMd({ ...FM(B), object_type: "information" }) }] });
+    replay: true, meta: {}, files: [{ path: "bundle.md", text: biasMd({ ...FM(B), ...information }) }] });
   assert.equal(retyped.ok, true, JSON.stringify(retyped));
   assert.deepEqual(w.rows(`SELECT statement_id FROM bias_statements WHERE bundle_id=?`, B), []);
   assert.equal(sha(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
@@ -172,13 +180,13 @@ test("R23: a promotion that moves a bias set's head notifies each registered mod
   const r = w.promote(A, FM(A));
   assert.equal(r.ok, true);
   assert.deepEqual(seen, [], "not inside the promotion's transaction");
-  await new Promise((res) => setTimeout(res, 0));
+  await pause(0);
   assert.deepEqual([seen, thrown], [[1], 1], "once each, after the write, a throwing listener changing nothing");
   /* a refused promotion notifies nobody; another type's promotion notifies nobody */
   w.promote(A, FM(A, { statements: [S("s1", { text: "The spokesman is a liar." })] }));
   w.promotion.promote({ bundleId: "INFO-2026-0001-x", base: null, snapKey: "i1", author: "member:ann", meta: {},
     files: [{ path: "bundle.md", text: "---\nid: INFO-2026-0001-x\nobject_type: information\ntitle: x\ncurrent_state: collected\ncreated: 2026-07-01T00:00:00Z\nlast_updated: 2026-07-01T00:00:00Z\ngroup: test-group\n---\n" }] });
-  await new Promise((res) => setTimeout(res, 0));
+  await pause(0);
   assert.deepEqual(seen, [1]);
 });
 
