@@ -3,12 +3,17 @@
  * checks the real answer. */
 import { world } from "./fixture.mjs";
 
-/** `browse` answered with no viewer: the real refusal VIEWER_MISSING, as `{ok: false, reason, code, detail}`. */
+/** @import { BrowseAnswer } from '../../../src/retrieval-browse/browse.mjs' */
+/** @import { Registration } from '../../../src/retrieval-browse/marks.mjs' */
+
+/** `browse` answered with no viewer: the real refusal VIEWER_MISSING, as `{ok: false, reason, code, detail}`.
+ *  @returns {BrowseAnswer} */
 export function browseViewerMissing() {
   return world().rb.browse({});
 }
 
-/** `registerBrowseMarks` registered once, then a second time: the real second answer, a refusal LISTENER_DECLARED naming the module. */
+/** `registerBrowseMarks` registered once, then a second time: the real second answer, a refusal LISTENER_DECLARED naming the module.
+ *  @returns {Registration} */
 export function marksRegistrarDeclared() {
   const w = world();
   const read = () => ({ items: [], truncated: false });
