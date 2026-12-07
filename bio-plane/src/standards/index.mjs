@@ -188,6 +188,40 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
  *   | {state: "matched", source: string, kind: string, issuer: string, level: string, level_why?: string,
  *      profile: string | undefined, basis: string,
  *      differs?: Array<{field: "kind" | "issuer", declared: string, source: string, says: string}>}} SourceAnswer */
+/** Why an answer is what it is: a sentence, or a reason `events` or `civil-time` gave, keyed, passed on as given (K3992).
+ *  @typedef {string | WordReason} Why */
+/** A relation that bounds a version's period (R20): the relation, its type and the day it takes effect.
+ *  @typedef {{relation: string, type: string, effective: string}} BoundBy */
+/** A version's period as R20 reads it: its bounds, why a bound is not read, the relations bounding it.
+ *  @typedef {{from: string | null, to: string | null, why: {from?: Why, to?: Why}, bound_by: BoundBy[], unread?: true}} PeriodRead */
+/** The fields of R50's standing record an answer rests on, for a screen to draw (K5178).
+ *  @typedef {{through: string, source: {captureSha: string, extent: JsonValue}, by: string}} KnownThrough */
+/** The latest standing R50 record of a version (R51), with its source and the words naming it.
+ *  @typedef {{record: string, through: string, source: string, by: string, ref: KnownThrough, says: string}} InForceThrough */
+/** The standard whose portion overrides a version on a date (R38). @typedef {{standard: string, portion: string | null}} OverriddenBy */
+/** One version against a date (R20), as the reads inside this module build it.
+ *  @typedef {{state: string, why: Why, period: Period, bound_by: BoundBy[], overridden_by?: OverriddenBy,
+ *             in_force_through?: InForceThrough, known_through?: KnownThrough}} VersionState */
+/** A version as `inForceAt` names it: the standard, its period and, with a standard asked, the relations bounding it.
+ *  @typedef {{standard: string, from: string | null, to: string | null, bound_by?: BoundBy[]}} VersionNamed */
+/**
+ * R20's answer (`inForceAt`): the state on the date and why, the version that decides it or null, and with a key the
+ * key and portion asked and the versions that leave it undetermined.
+ * @typedef {Object} InForceAtAnswer
+ * @property {true} ok
+ * @property {string} date   the date asked, a calendar date (R1, R7)
+ * @property {string} [key]
+ * @property {string | null} [portion]
+ * @property {string} state
+ * @property {Why} why
+ * @property {string | null} standard
+ * @property {VersionNamed | null} version
+ * @property {string[]} [versions]
+ * @property {true} [truncated]
+ * @property {OverriddenBy} [overridden_by]
+ * @property {InForceThrough} [in_force_through]
+ * @property {KnownThrough} [known_through]
+ */
 /** `forceDeclare`'s and `forceConfirm`'s answer (R35). @typedef {Refused | {ok: true, force: ForceAnswer}} ForceDeclared */
 
 /** An object, read member by member. @typedef {{readonly [member: string]: unknown}} Obj */
@@ -1645,13 +1679,14 @@ export class Standards {
 
   /** R7: whether a standard was in force on a date, with why: the alias of R20's `inForceAt({standard: id, date})`,
    *  answering exactly its state and why (Choices 18), so its callers need no change. */
-  /** @param {unknown} id @param {unknown} date */
+  /** @param {unknown} id @param {unknown} date
+   *  @returns {Refused | {ok: true, id: string, date: string, state: string, why: Why, known_through?: KnownThrough}} */
   inForce(id, date) {
     if (!str(id)) return refuseNoId("standardinforce");
     if (!isDate(date)) return refuseDateInvalid(date);
     const r = this.inForceAt({ standard: str(id), date });
     if (r.ok === false) return r;
-    return { ok: OK, id: str(id), date, state: r.state, why: r.why, ...(r.known_through ? { known_through: r.known_through } : {}) };
+    return { ok: OK, id: str(id), date: String(date), state: r.state, why: r.why, ...(r.known_through ? { known_through: r.known_through } : {}) };
   }
 
   /* ===================================================================== *
@@ -1696,8 +1731,9 @@ export class Standards {
      event's when, and its end bounded by each adopted temporal relation that amends, repeals, renumbers or recodifies it
      (the day before its effective date). `{from, to, why: {from?, to?}, bound_by}`; a bound that cannot be read is
      null with why. */
-  /** @param {StandardRow} row @param {unknown} viewer */
+  /** @param {StandardRow} row @param {unknown} viewer @returns {PeriodRead} */
   #periodOf(row, viewer) {
+    /** @type {PeriodRead} */
     const out = { from: row.period_from ?? null, to: row.period_to ?? null, why: {}, bound_by: [] };
     const basis = /** @type {PeriodBasis | null} */ (safeJson(row.period_basis_json)) || {};
     for (const side of ["from", "to"]) {
@@ -1717,7 +1753,7 @@ export class Standards {
   }
 
   /* R20: one version against a date: civil-time.validAt over its period, then a codifier copy's lag. */
-  /** @param {StandardRow} row @param {unknown} date @param {unknown} viewer */
+  /** @param {StandardRow} row @param {unknown} date @param {unknown} viewer @returns {VersionState} */
   #versionAt(row, date, viewer) {
     const v = this.#versionAtState(row, date, viewer);
     /* K5178 (R7): a later rule (R38's version basis or an override) that moves the state off `in_force` leaves no record resting it */
@@ -1725,7 +1761,7 @@ export class Standards {
     return v;
   }
 
-  /** @param {StandardRow} row @param {unknown} date @param {unknown} viewer */
+  /** @param {StandardRow} row @param {unknown} date @param {unknown} viewer @returns {VersionState} */
   #versionAtState(row, date, viewer) {
     /* R34: a standard whose text is not held is never a measure, and never in force */
     if ((row.held || "text") !== "text")
@@ -1752,7 +1788,8 @@ export class Standards {
   /* R38: the override in force on `date` over this version's portion, as `{state, why, overridden_by}`, or null. An
      override whose `until` event has no day, or a revision whose order against the date is not decided, answers
      undetermined, never in force. */
-  /** @param {StandardRow} row @param {unknown} date @param {unknown} viewer */
+  /** @param {StandardRow} row @param {unknown} date @param {unknown} viewer
+   *  @returns {{state: string, why: Why, overridden_by: OverriddenBy} | null} */
   #overriddenAt(row, date, viewer) {
     if (!row.portion_path) return null;
     const os = this.#rows(`SELECT o.standard_id, o.until_json, s.instrument, s.portion_path FROM standard_overrides o
@@ -1784,7 +1821,7 @@ export class Standards {
     return null;
   }
 
-  /** @param {StandardRow} row @param {unknown} date @param {unknown} viewer */
+  /** @param {StandardRow} row @param {unknown} date @param {unknown} viewer @returns {VersionState} */
   #versionAtPeriod(row, date, viewer) {
     const p = this.#periodOf(row, viewer);
     const zone = this.#zone();
@@ -1842,11 +1879,11 @@ export class Standards {
 
   /* R51: the latest `through` among a version's standing records (R50), with its source, author and the words naming it;
      null when none stands. */
-  /** @param {unknown} standardId */
+  /** @param {unknown} standardId @returns {InForceThrough | null} */
   #throughOf(standardId) {
-    const r = this.#one(`SELECT t.* FROM standard_in_force_through t WHERE t.standard_id=? AND NOT EXISTS
+    const r = /** @type {ThroughRow | null | undefined} */ (this.#one(`SELECT t.* FROM standard_in_force_through t WHERE t.standard_id=? AND NOT EXISTS
                            (SELECT 1 FROM standard_in_force_through_withdrawals w WHERE w.record_id=t.record_id)
-                         ORDER BY t.through DESC, t.record_id DESC LIMIT 1`, standardId);
+                         ORDER BY t.through DESC, t.record_id DESC LIMIT 1`, standardId));
     if (!r) return null;
     const source = sourceWords(r.capture_sha, safeJson(r.extent_json));
     return { record: r.record_id, through: r.through, source, by: r.author,
@@ -1857,7 +1894,8 @@ export class Standards {
   /** R20: `inForceAt({key | standard, portion?, date, viewer?})` → `{state, why, standard, version}`. With a standard,
    *  that version; with a key, the version whose period covers the date, two that both cover it or none deciding it
    *  answering undetermined naming them (never the later one preferred). Writes nothing and never throws. */
-  /** @param {{key?: unknown, standard?: unknown, portion?: unknown, date?: unknown, viewer?: unknown}} [args] */
+  /** @param {{key?: unknown, standard?: unknown, portion?: unknown, date?: unknown, viewer?: unknown}} [args]
+   *  @returns {Refused | InForceAtAnswer} */
   inForceAt({ key = null, standard = null, portion = null, date = null, viewer = null } = {}) {
     try {
       if (!str(key) && !str(standard)) return refuseNoId("inforceat");
@@ -1866,27 +1904,28 @@ export class Standards {
         const row = this.#row(str(standard));
         if (!row || (viewer !== null && !this.#readable(row.standard_id, viewer))) return refuseNoSuchStandard(str(standard));
         const v = this.#versionAt(row, date, viewer);
-        return { ok: OK, date, state: v.state, why: v.why, standard: row.standard_id,
+        return { ok: OK, date: String(date), state: v.state, why: v.why, standard: row.standard_id,
                  version: { standard: row.standard_id, ...v.period, bound_by: v.bound_by },
                  ...(v.overridden_by ? { overridden_by: v.overridden_by } : {}),
                  ...(v.in_force_through ? { in_force_through: v.in_force_through } : {}),
                  ...(v.known_through ? { known_through: v.known_through } : {}) };
       }
       const p = portion == null || portion === "" ? null : String(portion);
-      const rows = this.#rows(`SELECT * FROM standards WHERE instrument=? ${p !== null ? "AND portion_path=?" : ""}
-                               ORDER BY standard_id LIMIT ?`, ...(p !== null ? [str(key), p] : [str(key)]), PAGE_MAX + 1)
+      const rows = /** @type {StandardRow[]} */ (this.#rows(`SELECT * FROM standards WHERE instrument=? ${p !== null ? "AND portion_path=?" : ""}
+                               ORDER BY standard_id LIMIT ?`, ...(p !== null ? [str(key), p] : [str(key)]), PAGE_MAX + 1))
         .filter((r) => viewer === null || this.#readable(r.standard_id, viewer));
-      const base = { ok: OK, date, key: str(key), portion: p };
+      const base = { ok: OK, date: String(date), key: str(key), portion: p };   // a date: isDate admitted it above
       if (!rows.length)
         return { ...base, state: "undetermined", standard: null, version: null,
                  why: word("standards.why.version_held_whether", { key: String(str(key)), item: String(p !== null ? ` at ${p}` : "") }) };
       const vs = rows.slice(0, PAGE_MAX).map((r) => ({ id: r.standard_id, ...this.#versionAt(r, date, viewer) }));
       const inn = vs.filter((v) => v.state === "in_force" || v.state === "overridden"), unsure = vs.filter((v) => v.state === "undetermined");
-      if (inn.length === 1 && !unsure.length)
-        return { ...base, state: inn[0].state, why: inn[0].why, standard: inn[0].id, version: { standard: inn[0].id, ...inn[0].period },
-                 ...(inn[0].overridden_by ? { overridden_by: inn[0].overridden_by } : {}),
-                 ...(inn[0].in_force_through ? { in_force_through: inn[0].in_force_through } : {}),
-                 ...(inn[0].known_through ? { known_through: inn[0].known_through } : {}) };
+      const one = inn[0];   // the one version in force, where there is exactly one
+      if (one && inn.length === 1 && !unsure.length)
+        return { ...base, state: one.state, why: one.why, standard: one.id, version: { standard: one.id, ...one.period },
+                 ...(one.overridden_by ? { overridden_by: one.overridden_by } : {}),
+                 ...(one.in_force_through ? { in_force_through: one.in_force_through } : {}),
+                 ...(one.known_through ? { known_through: one.known_through } : {}) };
       if (inn.length > 1)
         return { ...base, state: "undetermined", standard: null, version: null, versions: inn.map((v) => v.id),
                  why: word("standards.why.cover_none_preferred", { inn: String(inn.map((v) => v.id).join(" and ")), date: String(date) }) };
@@ -1897,7 +1936,7 @@ export class Standards {
                why: word("standards.why.held_version_period", { date: String(date), vs: String(vs.map((v) => `${v.id}: ${v.why}`).join("; ")) }),
                ...(rows.length > PAGE_MAX ? { truncated: true } : {}) };
     } catch {
-      return { ok: OK, date, state: "undetermined", standard: null, version: null, why: word("standards.why.versions_read") };
+      return { ok: OK, date: String(date), state: "undetermined", standard: null, version: null, why: word("standards.why.versions_read") };
     }
   }
 
