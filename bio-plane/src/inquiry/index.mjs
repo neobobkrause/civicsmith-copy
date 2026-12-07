@@ -67,7 +67,7 @@ import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlo
 /** @import { ListenerRefused } from "../member-roster/index.mjs" */
 /** @import { Content } from "../content/index.mjs" */
 /** @import { Connections } from "../connections/index.mjs" */
-/** @import { Entities, EntitiesStorage } from "../entities/index.mjs" */
+/** @import { Entities, EntitiesStorage, SqlHandle as EntitiesSql } from "../entities/index.mjs" */
 /** @import { Retrieval } from "../retrieval/index.mjs" */
 /** @import { LegEarning } from "../leg-earning/index.mjs" */
 /** @import { Standards } from "../standards/index.mjs" */
@@ -452,7 +452,7 @@ export function personsInNoPublicRole(args = {}) {
     const hay = ` ${wordsFold(text)} `;
     const raw = typeof text === "string" ? text : "";
     /** @type {Map<string, NamedPerson>} */
-    const out = new Map();
+    const out = new Map([]);
     for (const e of isList(entities) ? entities : []) {
       if (!isObj(e) || e.kind !== "person" || e.public_role === true) continue;
       const id = typeof e.entity_id === "string" ? e.entity_id : "";
@@ -489,6 +489,18 @@ export function personWarning(args = {}) {
 
 /* The files of a bundle other than bundle.md, carried unchanged into its next promotion. */
 /** @typedef {{ path: unknown, text?: unknown, blobSha?: unknown, bytes: unknown, sha256: unknown }} CarriedFile */
+/**
+ * R12, R29: one leg's referent as the projection reports it: the leg, its content row, the extent's kind, whether the row
+ * was minted or carried, and what was undetermined; content's `projectStandings` then writes its standing onto it.
+ * @typedef {{ ord: number, target: string, content_id: string, extent_kind: unknown, minted: boolean, carried: boolean,
+ *   undetermined?: unknown, stale?: unknown, says?: unknown, mint?: unknown, minted_by?: unknown }} ProjectedReferent
+ */
+/**
+ * R12: one leg as the projection hands it to leg-earning's write of `inquiry_basis`, each member as the document states it.
+ * @typedef {{ ord: number, target: string, role: FrontValue | undefined, grade: FrontValue | undefined,
+ *   grade_axis: FrontValue | undefined, grade_source: FrontValue | undefined, note: FrontValue | undefined,
+ *   at: FrontValue | undefined, ground: FrontValue | undefined, content_id: string | null }} ProjectedLeg
+ */
 /** @param {SqlHandle} sql @param {unknown} bundleId @returns {CarriedFile[]} */
 function carriedFiles(sql, bundleId) {
   /** @type {CarriedFile[]} */
@@ -515,7 +527,7 @@ const LEG_FIELDS = ["target", "role", "grade", "grade_axis", "grade_source", "ta
 /** @param {{ [key: string]: unknown }} l @returns {string[]} */
 function legRebuilt(l) {
   /** @param {unknown} v @returns {string} */
-  const val = (v) => (Array.isArray(v) ? `[${v.map((x) => fmSafe(x).replace(/[,[\]]/g, " ")).join(", ")}]`
+  const val = (v) => (isList(v) ? `[${v.map((x) => fmSafe(x).replace(/[,[\]]/g, " ")).join(", ")}]`
     : typeof v === "string" && /[:#"'\[\]{},]|^\s|\s$|^$/.test(v) ? `"${fmSafe(v)}"` : String(v));
   const keys = [...LEG_FIELDS.filter((k) => k !== "target" && k !== "role"),
                 ...Object.keys(l).filter((k) => k === "content_id" || k.startsWith("extent_")).sort()];
@@ -786,11 +798,17 @@ export class Inquiry {
   /** @param {InquiryParts} parts */
   constructor({ storage, record, membership, promotion, content, connections = null, entities = null, retrieval = null,
                 provenance = null, standards = null, duties = null, legEarning = null, calculations = null, capture = null, bias = null, host = null, view = null, now } = {}) {
+    /** @type {EntitiesStorage} */
     this.storage = storage;
+    /** @type {EntitiesSql} */
     this.sql = storage.sql;
+    /** @type {RecordCore} */
     this.record = record;
+    /** @type {Membership} */
     this.membership = membership;
+    /** @type {InquiryPromotion} */
     this.promotion = promotion;
+    /** @type {Content} */
     this.content = content;
     this.#deps = { connections, entities, retrieval, provenance, standards, duties, legEarning, calculations, capture, host };
     this.#bias = bias;
@@ -916,7 +934,9 @@ export class Inquiry {
   #machinePassageRefusal(bundleId, legs, author) {
     if (!this.#onMachinePassage) return null;
     if (typeof author === "string" && isMachineIdentity(author)) return null;
-    const held = new Map();
+    /** @type {Map<string, number>} */
+    const held = new Map([]);
+    /** @type {string | null} */
     let heldText = null;
     try { heldText = textOf(this.record.readFile(bundleId, "bundle.md")) ?? null; } catch { heldText = null; }
     const heldFm = typeof heldText === "string" ? parseFrontmatter(heldText).data : null;
@@ -934,6 +954,7 @@ export class Inquiry {
     const who = typeof author === "string" ? author : null;
     /* DEC-49 REGION is-machine-passage-taken-up */
     const reg = this.#onMachinePassage;
+    /** @type {unknown} */
     let r;
     try { r = reg.fn({ legs: asked, author: who, viewer: who }); }
     catch (e) {
@@ -1019,7 +1040,7 @@ export class Inquiry {
       try { c.state.inquiry.priorText = textOf(this.record.readFile(bundleId, "bundle.md")) ?? null; }
       catch { c.state.inquiry.priorText = null; }
     }
-    const basisMd = Array.isArray(files) ? files.find((f) => f && f.path === "bundle.md") : null;
+    const basisMd = isList(files) ? files.find((f) => f && f.path === "bundle.md") : null;
     const docFm = basisMd && typeof basisMd.text === "string" ? parseFrontmatter(basisMd.text).data : null;
     const isInquiry = promotedType === "inquiry";
     const basisFm = isInquiry ? docFm : null;
@@ -1303,7 +1324,7 @@ export class Inquiry {
       return Object.prototype.hasOwnProperty.call(fm, "surfaced_by") ? JSON.stringify(fm.surfaced_by) : "absent";
     };
     const held = this.record.readFile(bundleId, "bundle.md");
-    const next = Array.isArray(files) ? files.find((f) => f && f.path === "bundle.md") : null;
+    const next = isList(files) ? files.find((f) => f && f.path === "bundle.md") : null;
     const was = surfacedOf(held ? textOf(held) : null);
     const now = surfacedOf(next ? next.text : null);
     /* DEC-49 REGION is-promote-surfaced-by */
@@ -1328,7 +1349,11 @@ export class Inquiry {
     const { pkg, bundleId, meta, promotedType } = stepContext(c);
     const cur = c.head, docFm = c.docFm, isInquiry = promotedType === "inquiry";
     const basisFm = isInquiry ? docFm : null;
-    const basisLegs = basisFm && Array.isArray(basisFm.basis) ? basisFm.basis.filter((l) => l && typeof l === "object") : [];
+    /* the legs of the module's own document, as promotion's context carries its front matter (R2, the module's own
+       bundle): the map entries, decoded as such */
+    /** @type {FrontMap[]} */
+    const basisLegs = basisFm && isList(basisFm.basis)
+      ? /** @type {FrontMap[]} the document's own map entries */ (basisFm.basis.filter((l) => l && typeof l === "object")) : [];
     /* REC-17: the supersedes targets this revision REPLACED (connections R19), the ones it holds now, and this
        bundle's own row (a bundle created after something already superseded it). */
     for (const t of new Set([...refsReplacedOf(c, "supersedes"),
@@ -1341,7 +1366,11 @@ export class Inquiry {
        names the SAME target and extent (and capture, when it names one, REC-220): the record never moves an authored
        edge's target without a member's act (Bob, 2026-09-14). Keyed by (target, extent), never by ord: a member who
        reorders their basis has not re-pointed anything. */
-    const priorContent = new Map(), priorContentAt = new Map();
+    /** @type {Map<string, string>} */
+    const priorContent = new Map([]);
+    /** @type {Map<string, string>} */
+    const priorContentAt = new Map([]);
+    /** @type {Array<{ t: string, cid: string, ext: string | null, cap: string | null }>} */
     const priorRows = this.#rows(
       `SELECT b.target_id AS t, b.content_id AS cid, c.extent AS ext, c.capture_sha AS cap
          FROM inquiry_basis b LEFT JOIN content c ON c.content_id = b.content_id
@@ -1351,18 +1380,24 @@ export class Inquiry {
         priorContent.set(`${r.t}\u0000${r.ext}`, r.cid);
         if (r.cap != null) priorContentAt.set(`${r.t}\u0000${r.ext}\u0000${r.cap}`, r.cid);
       }
+    /** @type {ProjectedReferent[]} */
     const contentProjected = [];
-    const contentPlan = isInquiry ? this.content.citationPlan(basisLegs) : new Map();
     /* R12, R29 (K1505 (2)): the legs as rows, written whole through leg-earning's one write of `inquiry_basis` (its R12),
        which derives each row's target type; a promotion of anything else writes none, clearing any it held. */
+    /** @type {ProjectedLeg[]} */
     const rows = [];
     if (isInquiry) {
-      for (let i = 0; i < basisLegs.length; i++) {
-        const leg = basisLegs[i];
+      /* the referents' plan, asked of an inquiry only (nothing else reads it) */
+      const contentPlan = this.content.citationPlan(basisLegs);
+      for (const [i, leg] of basisLegs.entries()) {
         if (typeof leg.target !== "string") continue;   // a replayed malformed shape: unprojectable
         /* The leg's referent: named outright (taken at its word, REC-84), carried forward, or minted (`plane`) over the
            capture content resolves. A null is stated, never a row invented to fill the column. */
-        let rowId = null, carriedRow = false, minted = false, undetermined = null;
+        /** @type {string | null} */
+        let rowId = null;
+        let carriedRow = false, minted = false;
+        /** @type {unknown} */
+        let undetermined = null;
         const cp = contentPlan.get(i);
         if (cp && cp.isInfo) {
           const ext = cp.extent;
@@ -1397,11 +1432,11 @@ export class Inquiry {
 
     /* REC-14 / C-9: the exclusions, whole, by the same delete-then-insert discipline. */
     this.sql.exec(`DELETE FROM inquiry_exclusions WHERE bundle_id=?`, bundleId);
-    if (isInquiry && basisFm && Array.isArray(basisFm.completeness_excluded)) {
+    if (isInquiry && basisFm && isList(basisFm.completeness_excluded)) {
       const comp = isObj(basisFm.completeness) ? basisFm.completeness : {};
       for (let i = 0; i < basisFm.completeness_excluded.length; i++) {
         const row = basisFm.completeness_excluded[i];
-        if (!row || typeof row !== "object") continue;
+        if (!isObj(row)) continue;
         this.sql.exec(
           `INSERT INTO inquiry_exclusions (bundle_id,ord,edition,target_id,description,reason,author,at)
            VALUES (?,?,?,?,?,?,?,?)`,
@@ -1486,7 +1521,7 @@ export class Inquiry {
         const f = parseFrontmatter(text).data;
         return f && typeof f.title === "string" ? f.title : "";
       };
-      const next = Array.isArray(c.files) ? c.files.find((f) => f && f.path === "bundle.md") : null;
+      const next = isList(c.files) ? c.files.find((f) => f && f.path === "bundle.md") : null;
       const nextQ = questionOf(next && next.text);
       const subject = typeof fm.subject_entity === "string" && fm.subject_entity.trim() ? fm.subject_entity.trim() : null;
       let asked = !cur;
@@ -1532,7 +1567,7 @@ export class Inquiry {
   personFacts(args = {}) {
     const { text = "", subject = null, viewer = null } = isObj(args) ? args : {};
     /** @type {Set<string>} */
-    const ids = new Set();
+    const ids = new Set([]);
     try {
       if (typeof subject === "string" && subject.trim()) ids.add(subject.trim());
       for (const m of (typeof text === "string" ? text : "").matchAll(ENTITY_ID_IN_TEXT)) ids.add(m[0]);
@@ -1544,7 +1579,7 @@ export class Inquiry {
       const trimmed = words.map((x) => x.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""));
       const ents = this.entities;
       /** @type {Set<string>} */
-      const tried = new Set();
+      const tried = new Set([]);
       if (ents && typeof ents.entitiesByAlias === "function")
         for (let i = 0; i < words.length; i++)
           for (let n = 1; n <= PERSON_NAME_WORDS_MAX && i + n <= words.length; n++)
@@ -1582,6 +1617,7 @@ export class Inquiry {
       for (const r of rows) {
         if (r.to_kind === "office" && PUBLIC_ROLE_LINES.office.includes(r.kind)) return true;
         if (r.to_kind === "body" && PUBLIC_ROLE_LINES.government_body.includes(r.kind)) {
+          /** @type {unknown} */
           let sector = null;
           try { const re = this.entities.readEntity({ entityId: r.to_id }); sector = ("entity" in re ? re.entity?.sector : undefined) ?? null; } catch { sector = null; }
           if (sector === "government") return true;
@@ -1806,7 +1842,7 @@ export class Inquiry {
                              ORDER BY wait_id`, bundleId);
     const when = this.#when(), who = setterOf(author);
     /** @type {Set<number>} */
-    const kept = new Set();
+    const kept = new Set([]);
     /** @type {WaitSetNotice[]} */
     const set = [];
     for (const w of stated) {
@@ -1862,6 +1898,7 @@ export class Inquiry {
         view = c && c.ok ? c.view : null;
       }
     } catch { view = null; }
+    /** @type {string | null} */
     let g = null; /* K5292 (jurisdictions R98): the team's governing zone first */
     try { g = governingZone(this.record.getSetting("jurisdiction_profiles"), this.record.getSetting("team_time_zone")); } catch { g = null; }
     const tz = isObj(view) ? view.time_zone : null;
@@ -2100,6 +2137,7 @@ export class Inquiry {
     /** @param {string} why @returns {DocumentWait} */
     const undetermined = (why) => ({ question: id, inquiry_state: inquiryState, state: "undetermined", waits: null,
                                      history: null, why });
+    /** @type {Capture | null} */
     let capture = null;
     try { capture = this.capture; } catch { capture = null; }
     if (!capture || typeof capture.heldActsOf !== "function")
@@ -2107,7 +2145,7 @@ export class Inquiry {
     /** @type {{ [key: string]: unknown }[]} */
     const acts = [];
     /** @type {Map<unknown, boolean>} */
-    const setAside = new Map();
+    const setAside = new Map([]);
     for (let after = null, pages = 0; ; pages++) {
       let r;
       try { r = capture.heldActsOf({ question: id, viewer, limit: HELD_ACTS_PAGE, after }); } catch { r = null; }
@@ -2125,7 +2163,7 @@ export class Inquiry {
     const history = acts.map((a) => ({ document: a.document, act: a.act, reason: a.reason ?? null, by: a.author ?? null,
                                        at: a.at ?? null }));
     /** @type {Map<unknown, DocumentAct>} */
-    const latest = new Map();
+    const latest = new Map([]);
     for (const h of history) latest.set(h.document, h);
     if (WAIT_ENDING_STATES.includes(inquiryState))
       return { question: id, inquiry_state: inquiryState, state: "ended", waits: [], history };
@@ -2735,7 +2773,7 @@ export class Inquiry {
       return { ok: false, reason: "NO_APPORTIONMENT", target, orphans: [],
                detail: localize("inquiry.index.this_inquiry_rests_on_nothing", "this inquiry rests on nothing, so there is nothing to apportion and both children would inherit nothing. A standing objective with no legs is not two questions yet (DEC-22); it is one question nobody has gathered anything for.") };
     /** @type {Map<number, string[]>} */
-    const homes = new Map();               // ord -> [child ids], in children order
+    const homes = new Map([]);               // ord -> [child ids], in children order
     for (const [k, kid] of kids.entries()) {
       const idk = ids[k] ?? "";
       const raw = isList(kid.legs) ? kid.legs : null;
@@ -2790,7 +2828,7 @@ export class Inquiry {
       ? allBasis.flatMap((l, i) => (l && typeof l === "object" ? [basisRows[i]] : [])) : null;
     const ordGround = legs.map((l) => (typeof l.ground === "string" && l.ground.trim() ? l.ground.trim() : null));
     /** @type {Map<string, number[]>} */
-    const groupOrds = new Map();
+    const groupOrds = new Map([]);
     ordGround.forEach((g, i) => { if (g !== null) groupOrds.set(g, [...(groupOrds.get(g) || []), i]); });
     const groundRows = blockEntries(parentText, "grounds");
     const fmGrounds = fm.grounds;
@@ -3248,7 +3286,7 @@ export class Inquiry {
     const standingLabel = legs.map((l) => typeof l.ground === "string" && l.ground.trim() ? l.ground.trim() : null);
     const standingRows = Array.isArray(fm.grounds) ? fm.grounds : [];
     /** @type {Map<string, FrontMap>} */
-    const standingByLabel = new Map();
+    const standingByLabel = new Map([]);
     for (const r of standingRows)
       if (isObj(r) && typeof r.ground === "string" && !standingByLabel.has(r.ground))
         standingByLabel.set(r.ground, r);
@@ -3278,7 +3316,7 @@ export class Inquiry {
     /** @type {Array<FrontValue | null | undefined>} */
     const nextLabel = new Array(legs.length).fill(null);
     /** @type {Map<number, FrontValue | undefined>} */
-    const claimed = new Map();          // ord -> the label that claimed it
+    const claimed = new Map([]);          // ord -> the label that claimed it
     /** @type {Array<{ label: FrontValue | undefined, ords: number[], statement: string | null }>} */
     const asked = [];                   // [{ label, ords, statement }] in the caller's own order
     for (const [i, row] of grounds.entries()) {
