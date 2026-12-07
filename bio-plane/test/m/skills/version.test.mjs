@@ -18,6 +18,7 @@ const ACCEPTED = ["pack@1", "investigative-session@1+0123456789abcdef", "  other
 test("R12 a non-string, empty or all-blank version is refused as C-22.7", () => {
   for (const v of REFUSED_BLANK) {
     const r = checkSkillVersion(v);
+    assert.ok(r, JSON.stringify(v));
     assert.deepEqual(Object.keys(r).sort(), ["check", "code", "detail", "ok", "translation"], JSON.stringify(v));
     assert.equal(r.ok, false);
     assert.equal(r.code, "AI_RUN_SKILL_VERSION_UNNAMED");
@@ -72,6 +73,7 @@ test("R25 C-22.7 is named here by key through run-rules, never copied: its code,
   assert.equal(ROW.check, "C-22.7");
   assert.equal(runRules.translationOf("AI_RUN_SKILL_VERSION_UNNAMED"), ROW.translation, "run-rules resolves the code to this row");
   const r = checkSkillVersion("");
+  assert.ok(r);
   assert.deepEqual([r.code, r.check, r.translation], ["AI_RUN_SKILL_VERSION_UNNAMED", ROW.check, ROW.translation]);
   assert.ok(CLAUSES.some((c) => c.enforced_by.includes(ROW.check)), "the doctrine cites the row by its number");
 });

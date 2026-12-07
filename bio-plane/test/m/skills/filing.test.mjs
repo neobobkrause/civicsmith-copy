@@ -3,14 +3,16 @@ import assert from "node:assert/strict";
 import { renderPack, SOURCING } from "../../../src/skillpack.mjs";
 import { filingDraftingLayer, FILING_RULES, FILING_TEMPLATE_ACTS, FILING_TEMPLATE_ACT, ACTION_RULES, ACTION_RULE_TABLE, ACTION_SOURCE,
          ACTION_SECTION, controlFlowAuthority } from "../../../src/skilldoctrine.mjs";
-import { SRC, read, norm, foundIn, section, canonDocuments, published, stringLiterals } from "./fixture.mjs";
+import { SRC, read, norm, foundIn, section, canonDocuments, published, stringLiterals, valuesOf } from "./fixture.mjs";
 
 /* The acts R30 names, as `op=affordances` would publish them once filing-templates' ops land (L11): the proposal open
    to a machine and the member's acts to a session, each an entry of the plane's shape. */
 const PROPOSES = ["templatepropose"];
 const MEMBER = ["templatedraft", "templaterevise", "templatesubmit", "templatereview", "templateapprove"];
+/** @param {string} id @param {string} mode */
 const entry = (id, mode) => ({ id, label: `the ${id} act`, weight: null, needs: "contribute", mode, rung: null,
                                rung_absence: null, prompt: null });
+/** @param {string[]} [drop] the ids left out */
 const filingCatalog = (drop = []) => [...published().catalog,
   ...PROPOSES.map((id) => entry(id, "machine")), ...MEMBER.map((id) => entry(id, "session"))]
   .filter((a) => !drop.includes(a.id));
@@ -18,8 +20,10 @@ const LOAD_WHEN = "the run proposes a filing template's wording, or critiques on
 
 /* §4 of the Action document, and each numbered rule's own paragraph within it. */
 const s4 = () => section(read(ACTION_SOURCE), "4. The rules");
+/** @param {number} n */
 const ruleText = (n) => (s4().split("\n").find((l) => l.startsWith(`${n}. `)) ?? "");
-const strings = (v) => typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(strings) : [];
+/** Every string a value holds, at any depth. @param {unknown} v @returns {string[]} */
+const strings = (v) => typeof v === "string" ? [v] : valuesOf(v).flatMap(strings);
 
 test("R30 R5 the filing_drafting layer, in disclosed after action_planning: authored, its load_when R30's sentence, its body BIO_Action_v0_2.md §4's rules 1, 3, 11, 13 and 14 (v0.1's rule 7 now rule 14; rule 3, the record check, added), each heading and sentence found in that rule by R21's normaliser", () => {
   const { disclosed, resident } = renderPack(published({ catalog: filingCatalog() }));
@@ -34,8 +38,9 @@ test("R30 R5 the filing_drafting layer, in disclosed after action_planning: auth
   assert.equal(layer.body.source, "docs/architecture/BIO_Action_v0_2.md");
   assert.equal(layer.body.section, ACTION_SECTION);
   assert.ok(canonDocuments().has(ACTION_SOURCE), "the Action document is canon");
-  assert.deepEqual(FILING_RULES.map((r) => r.rule), [1, 3, 11, 13, 14], "exactly rules 1, 3, 11, 13 and 14, in §4's order");
+  assert.deepEqual(FILING_RULES.map((r) => r?.rule), [1, 3, 11, 13, 14], "exactly rules 1, 3, 11, 13 and 14, in §4's order");
   for (const r of FILING_RULES) {
+    if (!r) throw new Error("a rule of FILING_RULES is missing");
     const rule = ruleText(r.rule);
     assert.ok(rule.length > 0, `rule ${r.rule} is in §4`);
     assert.ok(norm(rule).startsWith(`${r.rule}. ${norm(r.heading)}`), `rule ${r.rule}'s heading is its own: ${r.heading}`);
@@ -45,16 +50,16 @@ test("R30 R5 the filing_drafting layer, in disclosed after action_planning: auth
   /* The clauses R30 names: the machine proposes and never acts; what the group sends is checked against its record;
      a missing fact reads undetermined; the venue sets the standard; nothing leaves by a system path, a counsel packet
      never fileable as it stands. */
-  const all = FILING_RULES.flatMap((r) => r.sentences).join(" ");
+  const all = FILING_RULES.flatMap((r) => r?.sentences ?? []).join(" ");
   for (const re of [/never does any of these acts/, /sentence-by-sentence account check/,
                     /one the record contradicts is held back by default/, /a question is never flagged/,
                     /a missing fact reads undetermined, never a default/, /No action is refused for its evidence grade/,
                     /The instance transmits nothing/, /never fileable as it stands/])
     assert.match(all, re);
   /* Rules 1 and 13 are the planning layer's own objects, never a second copy; every rule is the table's own. */
-  assert.equal(FILING_RULES[0], ACTION_RULES.find((r) => r.rule === 1));
-  assert.equal(FILING_RULES[3], ACTION_RULES.find((r) => r.rule === 13));
-  for (const r of FILING_RULES) assert.equal(r, ACTION_RULE_TABLE.find((x) => x.rule === r.rule));
+  assert.equal(FILING_RULES[0], ACTION_RULES.find((r) => r?.rule === 1));
+  assert.equal(FILING_RULES[3], ACTION_RULES.find((r) => r?.rule === 13));
+  for (const r of FILING_RULES) assert.equal(r, ACTION_RULE_TABLE.find((x) => x.rule === r?.rule));
   /* The lookup can miss: a changed word is not found, and v0.1's rule 7 is not v0.2's rule 7. */
   assert.ok(!foundIn(ruleText(14), "The instance transmits everything."));
   assert.ok(!ruleText(7).includes("transmits nothing"), "v0.1's rule 7 is not v0.2's");
@@ -65,6 +70,7 @@ test("R30 R5 the filing_drafting layer, in disclosed after action_planning: auth
 test("R30 acts: templatepropose, and the member-only templatedraft, templaterevise, templatesubmit, templatereview, templateapprove, each the published catalogue's own entry read by id with the requirement that defines it; each id named once, as a selector (R23)", () => {
   const catalog = filingCatalog();
   const { acts } = renderPack(published({ catalog })).disclosed.filing_drafting.body;
+  /** @type {Map<string, unknown>} */
   const byId = new Map(catalog.map((a) => [a.id, a]));
   assert.deepEqual(acts.proposes.map((a) => a.id), PROPOSES);
   assert.deepEqual(acts.leaves_to_a_member.map((a) => a.id), MEMBER);
@@ -73,12 +79,12 @@ test("R30 acts: templatepropose, and the member-only templatedraft, templaterevi
   assert.deepEqual(acts.proposes.map((a) => a.defined_by), ["filing-templates R6"]);
   assert.deepEqual(acts.leaves_to_a_member.map((a) => a.defined_by),
     ["filing-templates R3", "filing-templates R4", "filing-templates R7", "filing-templates R9", "filing-templates R10"]);
-  assert.equal(acts.proposes[0].act.mode, "machine");
+  assert.equal(acts.proposes[0]?.act.mode, "machine");
   for (const a of acts.leaves_to_a_member) assert.notEqual(a.act.mode, "machine", `${a.id} is left to a member`);
   /* The entries move with the catalogue, never with this module. */
   const relabelled = catalog.map((a) => (a.id === "templateapprove" ? { ...a, label: "Approve, relabelled" } : a));
   const got = filingDraftingLayer(relabelled).body.acts.leaves_to_a_member.find((a) => a.id === "templateapprove");
-  assert.equal(got.act.label, "Approve, relabelled");
+  assert.equal(got?.act.label, "Approve, relabelled");
   const lits = SRC.flatMap((f) => stringLiterals(read(f)));
   for (const id of [...PROPOSES, ...MEMBER]) assert.equal(lits.filter((l) => l === id).length, 1, `${id} is named once`);
   assert.equal(FILING_TEMPLATE_ACT, "templatepropose");
@@ -103,7 +109,9 @@ test("R30 R9 with no templatepropose published, the layer is a stated absence in
     assert.equal(layer.sourcing, "absent");
     assert.equal(SOURCING.filing_drafting_unpublished, "absent");
     assert.deepEqual(layer.body, {});
-    assert.match(layer.absent_because, /templatepropose/);
+    const why = layer.absent_because;
+    if (why === undefined) throw new Error("the absent layer states no absent_because");
+    assert.match(why, /templatepropose/);
   }
   /* Today's catalogue, and one holding the member's acts but not the proposal: both render, the layer absent. */
   for (const catalog of [published().catalog, filingCatalog(["templatepropose"])]) {
