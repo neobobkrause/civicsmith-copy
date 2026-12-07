@@ -2,7 +2,8 @@
    over the real record, promotion, retrieval and membership each time a test calls one, never stored. A module that reads
    inquiry takes its answer from here and never builds one by hand. Each export returns the real answers together with the
    ids the real code was given. */
-import { world, inquiryMd, V, MACHINE } from "./fixture.mjs";
+import { world, inquiryMd, V, MACHINE, present } from "./fixture.mjs";
+/** @import { DivideArgs, GroundArgs } from "../../../src/inquiry/index.mjs" */
 
 const A = "INFO-2026-9001-a", B = "INFO-2026-9002-b";
 const Q = "INQ-2026-9001-q", R = "INQ-2026-9002-r", S = "INQ-2026-9003-s", MIGRATED = "INQ-2026-9004-m";
@@ -114,17 +115,17 @@ export function questionWaitsSetAside({ asker = V("alice"), setter = V("bob"), r
   const askerId = asker.slice("member:".length), setterId = setter.slice("member:".length);
   w.member(askerId); w.member(setterId);
   w.inquiry(Q); w.doc(A);
-  w.held.registerReader("captured-for", "capture-requests", /** @param {{document: string}} ask */ ({ document }) => ({ questions: document === A
+  present(w.held, "registerReader").registerReader("captured-for", "capture-requests", /** @param {{document: string}} ask */ ({ document }) => ({ questions: document === A
     ? [{ question: Q, asker, title: "Is the question answered?", visible: true, waiting: true }] : [] }));
   /** @param {string} [viewer] */
   const read = (viewer = asker) => w.k.questionWaits({ question: Q, viewer, asOf: "2026-10-10T12:00:00Z" });
-  must(w.held.setAside({ ids: [A], reason, author: setter, viewer: setter }), "set-aside");
+  must(present(w.held, "setAside").setAside({ ids: [A], reason, author: setter, viewer: setter }), "set-aside");
   const answer = read();
   const hidden = w.project("Setter's own", setterId);
   w.st.sql.exec(`UPDATE bundles SET project=? WHERE bundle_id=?`, hidden, A);
   const hiddenFrom = read();
   w.st.sql.exec(`UPDATE bundles SET project=NULL WHERE bundle_id=?`, A);
-  must(w.held.restoreHeld({ ids: [A], reason: restoreReason, author: asker, viewer: asker }), "restore");
+  must(present(w.held, "restoreHeld").restoreHeld({ ids: [A], reason: restoreReason, author: asker, viewer: asker }), "restore");
   return { inquiry: w.k, question: Q, document: A, asker, setter, reason, restoreReason, answer, hiddenFrom, restored: read() };
 }
 
@@ -140,7 +141,7 @@ export function divideAnswers() {
   w.inquiry(E);
   /** @param {number[]} a @param {number[]} b */
   const kids = (a, b) => [{ id: C1, question: "First half?", legs: a }, { id: C2, question: "Second half?", legs: b }];
-  /** @param {{target?: string, reason?: string, author?: string, children?: {id: string, question: string, legs: number[]}[]}} [extra] */
+  /** @param {DivideArgs} [extra] the members that replace the act's own */
   const act = (extra = {}) => w.k.divide({ target: P, reason: "two questions", children: kids([0], [1]), viewer: "admin",
                                             author: V("alice"), ...extra });
   const childExists = w.k.divide({ target: P, reason: "two questions", viewer: "admin", author: V("alice"),
@@ -166,9 +167,15 @@ export function divideAnswers() {
 export function groundAnswers() {
   const w = world(); w.member("alice"); w.doc(A); w.doc(B);
   w.inquiry(G, { legs: [{ target: A }, { target: B, role: "cuts_against" }] });
-  /** @param {{ground: string, legs: number[]}[] | undefined} grounds @param {{target?: string, reason?: string}} [extra] */
+  /* the partition, where one is given: absent, the act is asked with no `grounds` member at all */
+  /** @param {{ground: string, legs: number[]}[] | undefined} grounds @returns {GroundArgs} */
+  const partitionGiven = (grounds) => {
+    if (grounds === undefined) return {};
+    return { grounds };
+  };
+  /** @param {{ground: string, legs: number[]}[] | undefined} grounds @param {GroundArgs} [extra] the members that replace the act's own */
   const ground = (grounds, extra = {}) =>
- w.k.ground({ target: G, ...(grounds === undefined ? {} : { grounds }), viewer: "admin", author: V("alice"), ...extra });
+ w.k.ground({ target: G, ...partitionGiven(grounds), viewer: "admin", author: V("alice"), ...extra });
   const noPartition = ground(undefined);
   const notAnInquiry = ground([], { target: A });
   const absent = ground([], { target: "INQ-2026-9099-x" });

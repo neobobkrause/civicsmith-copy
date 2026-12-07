@@ -34,7 +34,7 @@ import { captureOf } from "../../../src/capture/index.mjs";
 /** @import { Duties } from "../../../src/duties/index.mjs" */
 /** @import { Calculations } from "../../../src/calculations/index.mjs" */
 /** @import { InquiryCalculations } from "../../../src/inquiry/index.mjs" */
-/** @import { Inquiry, InquiryPromotion, PersonWarning, MigrationReplay } from "../../../src/inquiry/index.mjs" */
+/** @import { Inquiry, InquiryPromotion, InquiryDeps, PersonWarning, MigrationReplay } from "../../../src/inquiry/index.mjs" */
 
 /** A value node:sqlite binds. @typedef {null | number | bigint | string | Uint8Array} SqlBinding */
 /** A value of the test's tables, none of which holds a blob. @typedef {null | number | bigint | string} ColumnValue */
@@ -42,9 +42,16 @@ import { captureOf } from "../../../src/capture/index.mjs";
 /**
  * The storage stand-in: the node:sqlite database, its SQL (answering an array of rows, a statement with no columns an
  * empty one; a test may wrap `exec` to watch the statements and put it back) and its transactions (savepoints, rolled
- * back when `fn` throws).
- * @typedef {{readonly db: DatabaseSync, readonly sql: {exec: (q: string, ...args: unknown[]) => Row[]}, readonly transactionSync: <T>(fn: () => T) => T}} Storage
+ * back when `fn` throws). It holds no `storage` of its own: it is the storage, not a state holding one.
+ * @typedef {{db: DatabaseSync, sql: {exec: (q: string, ...args: unknown[]) => Row[]}, transactionSync: <T>(fn: () => T) => T,
+ *            storage?: never}} Storage
  */
+/**
+ * The host stand-in: a Durable Object's state holding the storage stand-in, with none of the state's other facilities
+ * (`blockConcurrencyWhile`, `waitUntil`).
+ * @typedef {{storage: Storage, blockConcurrencyWhile?: never, waitUntil?: never}} Host
+ */
+/** A text-source chain a capture's reading carries (a list of steps), or null for a reading with none. @typedef {readonly unknown[] | string | null} TextChain */
 /** A basis leg as `inquiryMd` writes it; every member but `target` absent is not written. @typedef {{target: string, role?: string | undefined, grade?: string | undefined, grade_axis?: string | undefined, grade_source?: string | undefined, ground?: string | undefined, author?: string | undefined, date?: string | undefined, note?: string | undefined, content_id?: string | undefined}} Leg */
 /** A reference as `inquiryMd` writes it (`rel` absent is `cites`, `status` absent is `confirmed`). @typedef {{target: string, rel?: string | undefined, status?: string | undefined, reason?: string | undefined}} Ref */
 /** A ground entry as `inquiryMd` writes it. @typedef {{ground: string, asserted_by: string, at: string}} GroundEntry */
@@ -80,7 +87,7 @@ import { captureOf } from "../../../src/capture/index.mjs";
  * stand-in listener was handed, publication's case members, the producing group, and the helpers below.
  * @typedef {Object} World
  * @property {Storage} st
- * @property {{storage: Storage}} host
+ * @property {Host} host
  * @property {RecordCore} record
  * @property {Membership} membership
  * @property {InquiryPromotion} promotion promotion's instance, as inquiry asks it (promotion does not export its own kind)
@@ -102,7 +109,7 @@ import { captureOf } from "../../../src/capture/index.mjs";
  * @property {(q: string, ...a: unknown[]) => Row | null} row the first row `q` answers, or null
  * @property {(q: string, ...a: unknown[]) => Row[]} rows every row `q` answers
  * @property {(t: string) => number} count the rows table `t` holds
- * @property {(id: string, texts?: string[], options?: {via?: string | false | null, chain?: unknown}) => string[]} doc
+ * @property {(id: string, texts?: string[], options?: {via?: string | false | null, chain?: TextChain | ((i: number) => TextChain | undefined)}) => string[]} doc
  *   an information bundle, one capture per text; answers the captures' digests
  * @property {(id: string, opts?: InquiryOpts) => Promoted} inquiry an inquiry, created through promotion
  * @property {(id: string, text: string, base?: string | null, extra?: {[member: string]: unknown} | undefined) => Promoted} promote
@@ -178,6 +185,12 @@ export const LEGACY_BUNDLE_COLUMNS = ["inquiry_basis_count INTEGER", "inquiry_su
 const STRENGTH_COLUMNS = ["inquiry_capture_strength TEXT", "inquiry_capture_state TEXT", "inquiry_connection_strength TEXT",
                           "inquiry_connection_state TEXT"];
 
+/**
+ * `world`'s options, each optional (absent: the default `world` states).
+ * @typedef {{caseMembers?: Set<unknown>, published?: unknown, group?: string, realRetrieval?: boolean, legacyColumns?: boolean,
+ *            bias?: boolean, view?: (() => unknown) | null, standards?: boolean, duties?: Duties | null,
+ *            calculations?: InquiryCalculations | null, capture?: boolean}} WorldOptions
+ */
 /** `calculations`: a stand-in for calculations' status read (R11, its R31). `capture`: the real capture module (R58).
  *  `realRetrieval`: the real retrieval module over the same storage (its selections, its projection's decorations,
  *  its search), instead of the stand-in whose selections the test controls. `legacyColumns`: `bundles` as a store
@@ -186,14 +199,13 @@ const STRENGTH_COLUMNS = ["inquiry_capture_strength TEXT", "inquiry_capture_stat
  *  jurisdiction view the dated waits read their time zone from (R55, R57), a function; absent, the record's own.
  *  `caseMembers` and `published` answer publication's facts; `group` the producing group; `standards` the real standards
  *  module (R11); `duties` is handed to inquiry as given. The answer is the world as built here.
- *  @param {{caseMembers?: Set<unknown>, published?: unknown, group?: string, realRetrieval?: boolean, legacyColumns?: boolean,
- *           bias?: boolean, view?: (() => unknown) | null, standards?: boolean, duties?: Duties | null,
- *           calculations?: InquiryCalculations | null, capture?: boolean}} [options]
+ *  @param {WorldOptions} [options]
  *  @returns {World} */
 export function world({ caseMembers = new Set(), published = null, group = "test-group", realRetrieval = false,
                         legacyColumns = false, bias: withBias = false, view = undefined, standards: withStandards = false,
                         duties = undefined, calculations = undefined, capture: withCapture = false } = {}) {
   const st = storage();
+  /** @type {Host} */
   const host = { storage: st };
   const bare = RECORD_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const t of bare.split(";")) if (t.trim()) st.db.exec(t);
@@ -224,7 +236,7 @@ export function world({ caseMembers = new Set(), published = null, group = "test
   /* R20: the selection is retrieval's own, the real one (K4990); `select(name, members)` makes it through `selectionCreate` and
      the test keeps asking by `name`, which is mapped to the handle the real code minted */
   /** @type {Map<unknown, ColumnValue | undefined>} */
-  const selections = new Map();
+  const selections = new Map([]);
   const log = observationLogOf(host, { record, membership, provenance: prov, extraction });
   log.migrate();
   const real = retrievalOf(host, { record, membership, promotion, extraction, observation: observationOf(log, st.sql), now: () => Date.parse(clock.now) });
@@ -244,10 +256,15 @@ export function world({ caseMembers = new Set(), published = null, group = "test
   /* R58: the real capture module on the same host (its R79, R81, R84), which a test drives through its own acts */
   const held = withCapture ? captureOf(host, { record, provenance: prov }) : null;
   if (held) held.migrate();
-  const k = inquiryOf(host, { record, membership, promotion, content, connections, entities, retrieval, provenance: prov,
-                              now: () => clock.now, ...(view !== undefined ? { view } : {}),
-                              ...(calculations !== undefined ? { calculations } : {}), ...(held ? { capture: held } : {}),
-                              ...(standards ? { standards } : {}), ...(duties !== undefined ? { duties } : {}) });
+  /* each optional module is handed only where given (an absent one is no member at all), in the order written */
+  /** @type {InquiryDeps} */
+  const deps = { record, membership, promotion, content, connections, entities, retrieval, provenance: prov, now: () => clock.now };
+  if (view !== undefined) deps.view = view;
+  if (calculations !== undefined) deps.calculations = calculations;
+  if (held) deps.capture = held;
+  if (standards) deps.standards = standards;
+  if (duties !== undefined) deps.duties = duties;
+  const k = inquiryOf(host, deps);
   k.migrate();
   if (bias) bias.registerWorkProducts("finding", inquiryFindings(host, bias));
   /** @type {RaisedCall[]} */
@@ -269,7 +286,7 @@ export function world({ caseMembers = new Set(), published = null, group = "test
      *  undefined for no reading), gives each capture a reading carrying it, which extraction projects through the
      *  promotion (its R19, R20). `via` (false for none) is the route of each capture's receipt. Answers the captures' digests.
      *  @param {string} id @param {string[]} [texts]
-     *  @param {{via?: string | false | null, chain?: unknown}} [options] @returns {string[]} */
+     *  @param {{via?: string | false | null, chain?: TextChain | ((i: number) => TextChain | undefined)}} [options] @returns {string[]} */
     doc(id, texts = ["the text of " + id], { via = "direct", chain = undefined } = {}) {
       const caps = texts.map((t, i) => ({ path: `snapshots/c${i}.txt`, text: t, sha: sha(t) }));
       const files = [{ path: "bundle.md", text: infoMd(id) }];
