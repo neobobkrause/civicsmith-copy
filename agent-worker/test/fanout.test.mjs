@@ -81,8 +81,32 @@ import { captureRequestBranch } from "../../agent-steps/test/plane-capturereques
 import { REPORTING_LEVEL } from "../../agent-harness/src/harness.mjs";
 import { MEANING_ARM } from "../../agent-steps/src/index.mjs";
 import { OBSERVATION_STATES } from "../../bio-plane/src/run-rules/index.mjs";
+/** @import { SpawnPayload, SpawnContract, Refusal, CitingReport } from "../../agent-harness/src/subsession.mjs" */
+/** @import { Json, JsonObject, JsonList } from "../../agent-harness/src/harness.mjs" */
+
+/* ------------------------------------------------------------------ reading what the contracts answer */
+
+/** @template T @param {T} v @param {string} [what] @returns {T & {}} */
+function must(v, what) { if (v == null) throw new Error(`${what ?? "a value"} is missing`); return v; }
+/** @template T @param {readonly T[]} list @param {number} i @returns {T} */
+function nth(list, i) { const v = list[i]; if (v === undefined) throw new TypeError(`item ${i} is missing`); return v; }
+/** A field of a JSON value, where the value is an object. @param {Json | undefined} v @param {string} k @returns {Json | undefined} */
+const field = (v, k) => (v !== null && typeof v === "object" && !Array.isArray(v) ? v[k] : undefined);
+
+/** @typedef {{ok: true, contract: SpawnContract} | Refusal} SpawnAnswer */
+/** @typedef {{ok: true, contracts: SpawnContract[]} | Refusal} FanOutAnswer */
+/** @param {SpawnAnswer} r */ const contractOf = (r) => ("contract" in r ? r.contract : undefined);
+/** @param {FanOutAnswer} r */ const contractsOf = (r) => ("contracts" in r ? r.contracts : undefined);
+/** @param {SpawnAnswer | FanOutAnswer} r */ const codeOf = (r) => ("code" in r ? r.code : undefined);
+/** @param {SpawnAnswer | FanOutAnswer} r */ const detailOf = (r) => ("detail" in r ? r.detail : undefined);
+/** A payload with fields beside those `SpawnPayload` names, as a test that widens one writes it. @typedef {SpawnPayload & {[key: string]: Json | undefined}} WidePayload */
+/** A report with fields beside those `citedAddresses` reads. @typedef {CitingReport & {[key: string]: Json | undefined}} WideReport */
+
+/** The ops this member declares, by name. */
+const OPS_BY_NAME = new Map(Object.entries(PLANE_OPS));
 
 let pass = 0, fail = 0;
+/** @param {string} label @param {unknown} got @param {unknown} want */
 const t = (label, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `\n         want ${JSON.stringify(want)}\n         got  ${JSON.stringify(got)}`}`);
@@ -101,6 +125,7 @@ const WORKER_SRC = readFileSync(WORKER_SRC_PATH, "utf8");
    that it has no field for a manifest to arrive in UNDER ANY SPELLING, so the
    assertion has to be about the complete set of keys and not about the absence of
    one name — a denylist of one name is exactly the shape §14 warns about. */
+/** @param {unknown} value @param {Set<string>} [into] @returns {Set<string>} */
 function keyTree(value, into = new Set()) {
   if (value === null || typeof value !== "object") return into;
   if (Array.isArray(value)) { for (const v of value) keyTree(v, into); return into; }
@@ -108,6 +133,7 @@ function keyTree(value, into = new Set()) {
   return into;
 }
 
+/** @type {WidePayload} */
 const PAYLOAD = {
   run: "run-1",
   context: { type: "inquiry", id: "INQ-1" },
@@ -127,7 +153,7 @@ console.log("\n--- A1 · THE SPAWN CONTRACT: four levels, no write scope, NO FIE
 {
   const made = spawnContracts(PAYLOAD);
   t("the fan-out composed", made.ok, true);
-  const cs = made.contracts || [];
+  const cs = contractsOf(made) || [];
   t("one contract per level, in LEVELS order", cs.map((c) => c.level), LEVELS);
   t("and there are four of them (the count is the table's, never a judgement's)", cs.length, 4);
 
@@ -156,18 +182,20 @@ console.log("\n--- A1 · THE SPAWN CONTRACT: four levels, no write scope, NO FIE
   /* CONVERTED BY N421 (T19): this read `src/subsession.mjs`' TEXT for `...payload`. At the interface: a payload carrying
      a key the contract does not name at EVERY depth it reads (the top, `context`, `standard`) yields a contract whose
      whole key tree is still exactly the pinned one — which is what "never spread" protects, whatever the code says. */
-  const widened = spawnContract({ level: "meaning", payload: { ...PAYLOAD, unnamed_top: 1,
-    context: { ...PAYLOAD.context, unnamed_context: 1 }, standard: { ...PAYLOAD.standard, unnamed_standard: 1 } } });
+  /** @type {WidePayload} */
+  const widenedPayload = { ...PAYLOAD, unnamed_top: 1,
+    context: { ...PAYLOAD.context, unnamed_context: 1 }, standard: { ...PAYLOAD.standard, unnamed_standard: 1 } };
+  const widened = spawnContract({ level: "meaning", payload: widenedPayload });
   t("nothing in the contract is built by spreading the plane's payload: unnamed keys at every depth ride nowhere",
-    [widened.ok, [...keyTree(widened.contract ?? {})].sort()], [true, tree]);
+    [widened.ok, [...keyTree(contractOf(widened) ?? {})].sort()], [true, tree]);
 
   /* NO WRITE SCOPE, R17, R37 (N402, K575): held against the op declaration this member EXPORTS (`PLANE_OPS`), which
      control-plane pins op by op to its own table, `mutating` flag included (layer 11). This suite no longer parses the
      plane's source: that text moved, and an empty parse passed everything. */
   t("R17: every op a sub-session may name is one this member declares (PLANE_OPS)",
-    SUBSESSION_OPS.filter((op) => !PLANE_OPS[op]), []);
+    SUBSESSION_OPS.filter((op) => !OPS_BY_NAME.get(op)), []);
   t("R17: and this member declares every one of them non-mutating — the sub-session has NO write",
-    SUBSESSION_OPS.filter((op) => PLANE_OPS[op]?.mutating !== false), []);
+    SUBSESSION_OPS.filter((op) => OPS_BY_NAME.get(op)?.mutating !== false), []);
   t("the sub-session's scope is pinned, floor and ceiling", [...SUBSESSION_OPS].sort(), ["meaningrows"]);
   t("the contract publishes that scope and nothing wider",
     cs.map((c) => JSON.stringify(c.scope)).filter((s) => s !== JSON.stringify(SUBSESSION_OPS)), []);
@@ -176,7 +204,7 @@ console.log("\n--- A1 · THE SPAWN CONTRACT: four levels, no write scope, NO FIE
   t("nor is PL-3's write endpoint: the parent holds the only write",
     SUBSESSION_OPS.includes("suggest"), false);
   t("every mutating op this member holds is one no sub-session may name",
-    Object.keys(PLANE_OPS).filter((op) => PLANE_OPS[op].mutating && SUBSESSION_OPS.includes(op)), []);
+    Object.keys(PLANE_OPS).filter((op) => must(OPS_BY_NAME.get(op)).mutating && SUBSESSION_OPS.includes(op)), []);
 
   /* NO CREDENTIAL TRAVELS. A sub-session that held one could act on its own. */
   t("no credential is anywhere in a contract", /aik-/.test(JSON.stringify(cs)), false);
@@ -190,11 +218,11 @@ console.log("\n--- A1 · THE SPAWN CONTRACT: four levels, no write scope, NO FIE
   t("each is deep-frozen", cs.filter((c) => !Object.isFrozen(c) || !Object.isFrozen(c.context)
     || !Object.isFrozen(c.scope) || !Object.isFrozen(c.returns)), []);
   t("so a lens cannot be added to one afterwards",
-    (() => { try { cs[0].bias = { statements_sha: "X" }; } catch { /* frozen throws in strict mode */ }
+    (() => { try { nth(cs, 0).bias = { statements_sha: "X" }; } catch { /* frozen throws in strict mode */ }
              return Object.prototype.hasOwnProperty.call(cs[0], "bias"); })(), false);
   t("nor a sibling's findings pushed into its scope",
-    (() => { try { cs[0].scope.push("suggest"); } catch { /* frozen */ }
-             return cs[0].scope.length; })(), SUBSESSION_OPS.length);
+    (() => { try { nth(cs, 0).scope.push("suggest"); } catch { /* frozen */ }
+             return nth(cs, 0).scope.length; })(), SUBSESSION_OPS.length);
   /* THE FOUR DIFFER IN EXACTLY ONE THING, which is what makes the fan-out a
      fan-out rather than four runs: same brief, different level. */
   const withoutLevel = cs.map((c) => JSON.stringify({ ...c, level: null }));
@@ -215,34 +243,36 @@ console.log("\n--- A2 · THE SECOND WITNESS: a search payload carrying the lens 
   /* PL-12's fence is asserted in the PLANE's suite. This is the party that would
      be harmed by it failing, and a fence proved only at its own site is a fence
      with one witness. */
+  /** @type {SpawnPayload} */
   const leaked = { ...PAYLOAD, bias: { in_force: true, manifest: { statements_sha: "LENS-SHA-1" } } };
   const r = spawnContract({ level: "meaning", payload: leaked });
   t("refused", r.ok, false);
-  t("by name", r.code, "SPAWN_PAYLOAD_CARRIES_LENS");
-  t("and no contract came back", r.contract ?? null, null);
+  t("by name", codeOf(r), "SPAWN_PAYLOAD_CARRIES_LENS");
+  t("and no contract came back", contractOf(r) ?? null, null);
   t("the detail cites §14's rule rather than a preference",
-    /never receives the lens/.test(r.detail ?? ""), true);
+    /never receives the lens/.test(detailOf(r) ?? ""), true);
   t("the whole fan-out refuses — three levels are not spawned while one is refused",
-    [spawnContracts(leaked).ok, spawnContracts(leaked).contracts ?? null], [false, null]);
+    [spawnContracts(leaked).ok, contractsOf(spawnContracts(leaked)) ?? null], [false, null]);
   /* EVEN A NULL LENS IS A FIELD. `bias: null` is the weaker fence store.mjs
      explicitly declined to build: a null field is a field, and a field acquires a
      value the first time somebody thinks they are being helpful. */
   t("a `bias: null` payload is refused too — a null field is still a field",
-    spawnContract({ level: "meaning", payload: { ...PAYLOAD, bias: null } }).code,
+    codeOf(spawnContract({ level: "meaning", payload: { ...PAYLOAD, bias: null } })),
     "SPAWN_PAYLOAD_CARRIES_LENS");
 
   console.log("\n  -- and the other two spawn refusals --");
-  t("a level the run does not search is refused", spawnContract({ level: "vibes", payload: PAYLOAD }).code,
+  t("a level the run does not search is refused", codeOf(spawnContract({ level: "vibes", payload: PAYLOAD })),
     "SPAWN_LEVEL_UNKNOWN");
-  t("an absent level is refused, never defaulted", spawnContract({ payload: PAYLOAD }).code, "SPAWN_LEVEL_UNKNOWN");
+  t("an absent level is refused, never defaulted", codeOf(spawnContract({ payload: PAYLOAD })), "SPAWN_LEVEL_UNKNOWN");
   t("no payload at all is refused rather than composed here",
-    spawnContract({ level: "meaning", payload: null }).code, "SPAWN_PAYLOAD_MISSING");
+    codeOf(spawnContract({ level: "meaning", payload: null })), "SPAWN_PAYLOAD_MISSING");
   t("and the refusal says the conditions are the record's", /run's conditions are the record's/.test(
-    spawnContract({ level: "meaning", payload: null }).detail ?? ""), true);
+    detailOf(spawnContract({ level: "meaning", payload: null })) ?? ""), true);
 }
 
 console.log("\n--- A3 · THE RETURN CONTRACT: a REPORT with a citation, NEVER documents ---");
 {
+  /** @type {JsonObject} */
   const good = { level: "document", state: "PRESENT", observed_at: "log:7",
                  summary: "the 2024 budget names the transfer on p.12",
                  citations: [{ address: "bundle:abc123" }] };
@@ -252,6 +282,7 @@ console.log("\n--- A3 · THE RETURN CONTRACT: a REPORT with a citation, NEVER do
      defeated the architecture — and the rule is an EXACT KEY SET rather than a
      denylist, so it does not matter what the document is called. The corpus is
      PRINTED and floored: an empty corpus would pass this arm triumphantly. */
+  /** @type {[string, JsonObject][]} */
   const documentSpellings = [
     ["bytes", { bytes: "%PDF-1.7 …" }],
     ["body", { body: "<html>the whole page</html>" }],
@@ -380,6 +411,7 @@ console.log("\n--- A3 · THE RETURN CONTRACT: a REPORT with a citation, NEVER do
 
 console.log("\n--- A4 · THE FAN-IN: a refused return is NAMED, and never becomes an absence ---");
 {
+  /** @type {JsonList} */
   const returns = [
     { level: "meaning", state: "LOOKED_ABSENT", observed_at: "log:1" },
     { level: "content", state: "LOOKED_ABSENT", observed_at: "log:2", bytes: "%PDF the whole thing" },
@@ -387,10 +419,10 @@ console.log("\n--- A4 · THE FAN-IN: a refused return is NAMED, and never become
     { level: "internet", state: "LOOKED_ABSENT", observed_at: "log:4" },
   ];
   const { taken, refused } = takeReports(returns);
-  t("three returns honoured the contract", taken.map((r) => r.level), ["meaning", "document", "internet"]);
+  t("three returns honoured the contract", taken.map((r) => field(r, "level")), ["meaning", "document", "internet"]);
   t("one was REFUSED, and the level it came from is named", refused.map((r) => r.level), ["content"]);
   t("with the code that refused it", refused.map((r) => r.code), ["REPORT_UNKNOWN_FIELD"]);
-  t("the refused return is NOT in the working set", taken.filter((r) => r.level === "content"), []);
+  t("the refused return is NOT in the working set", taken.filter((r) => field(r, "level") === "content"), []);
 
   /* THE LOAD-BEARING HALF. The refused report SAID `LOOKED_ABSENT`. If a
      contract violation could fall through to the working set, that word would
@@ -409,7 +441,9 @@ console.log("\n--- A4 · THE FAN-IN: a refused return is NAMED, and never become
   t("and bounded, so a report cannot spend the parent's context on re-reads",
     citedAddresses([{ citations: Array.from({ length: 500 }, (_, i) => ({ address: `a${i}` })) }]).length,
     CITATIONS_MAX);
-  t("nothing cited means nothing re-read", citedAddresses([{ level: "meaning" }]), []);
+  /** @type {WideReport[]} */
+  const uncited = [{ level: "meaning" }];
+  t("nothing cited means nothing re-read", citedAddresses(uncited), []);
   t("and a malformed collection is not a crash", [citedAddresses(null), citedAddresses("x")], [[], []]);
   t("takeReports over nothing is empty rather than an error",
     [takeReports(null).taken, takeReports(null).refused], [[], []]);
@@ -417,6 +451,7 @@ console.log("\n--- A4 · THE FAN-IN: a refused return is NAMED, and never become
 
 console.log("\n--- A5 · OVER-STRICTNESS: correct work in a spelling the contract did not anticipate ---");
 {
+  /** @type {[string, JsonObject][]} */
   const ok = [
     ["the minimum a report can be", { level: "meaning", state: "NEVER_LOOKED" }],
     ["every optional field present", { level: "content", state: "partial", observed_at: "log:9",
@@ -444,18 +479,20 @@ console.log("\n--- A5 · OVER-STRICTNESS: correct work in a spelling the contrac
   const thin = spawnContract({ level: "meaning", payload: { run: "r1" } });
   t("a thin but honest payload still composes", thin.ok, true);
   t("and the absent facts are NULL rather than invented",
-    [(thin.contract || {}).mode, (thin.contract || {}).standard, ((thin.contract || {}).context || {}).id],
+    [contractOf(thin)?.mode, contractOf(thin)?.standard, contractOf(thin)?.context?.id],
     [null, null, null]);
   t("the key set is the same whatever the payload carried",
-    Object.keys(thin.contract ?? {}).sort(), [...SPAWN_KEYS].sort());
+    Object.keys(contractOf(thin) ?? {}).sort(), [...SPAWN_KEYS].sort());
   /* A PAYLOAD CARRYING EXTRA FIELDS OF THE PLANE'S OWN is not an error — the
      contract READS what it names and carries nothing else, so a column added to
      `ai_runs` tomorrow cannot ride through. This is the arm that distinguishes
      "built by literal" from "built by deleting a list of fields". */
+  /** @type {WidePayload} */
+  const widePayload = { ...PAYLOAD, some_new_column: "added to ai_runs next week", another: { deep: 1 } };
   const wide = spawnContract({ level: "meaning",
-    payload: { ...PAYLOAD, some_new_column: "added to ai_runs next week", another: { deep: 1 } } });
+    payload: widePayload });
   t("a payload with new plane-side fields still composes", wide.ok, true);
-  t("and NONE of them rode through", [...keyTree(wide.contract)].filter((k) => /some_new_column|another|deep/.test(k)), []);
+  t("and NONE of them rode through", [...keyTree(contractOf(wide))].filter((k) => /some_new_column|another|deep/.test(k)), []);
 }
 
 console.log(`\nfanout: ${pass} passed, ${fail} failed`);
