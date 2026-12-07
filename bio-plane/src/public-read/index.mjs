@@ -543,7 +543,7 @@ export class PublicRead {
   #members; // R41: () => membership, reached at the read
 
   /** @param {PublicReadParts} parts */
-  constructor({ storage, publication, docket, record = null, roster = null, members = null }) {
+  constructor({ storage, publication, docket, record = null, roster = null, members = null } = {}) {
     /** @type {SqlHandle} the storage's SQL, over `publication`'s tables */
     this.sql = storage.sql;
     /** @type {Publication} */
