@@ -228,7 +228,7 @@ import { readAmount, fiscalKeyOf } from "./money-cells.mjs";
  *  table the viewer may not see answers as an absent one.
  *  @typedef {Refused | { ok: true, found: false, sha: string, page?: undefined } | (TableAnswer & { ok: true, found: true,
  *    table: { sha: string, fields: readonly TableField[], rows: { [column: string]: string | undefined }[] | null, grade_facts: TableGradeFacts },
- *    page: { after: number, limit: number, rows: string[][], truncated: boolean } | { rows: null, why: string } })} ReadTableAnswer */
+ *    page })} ReadTableAnswer */
 /** R3: what `tablesAt` takes. @typedef {{ key?: Given, at?: Given, viewer?: Given }} TablesAtArgs */
 /** R3: a vintage under the key, as `tablesAt` lists it. @typedef {{ sha: string, valid: Validity, superseded_by: string | null, at: string, why?: string | Reason }} ListedVintage */
 /** R3: what `tablesAt` answers: the one vintage valid at the date, or undetermined with why; never the latest by default.
@@ -315,7 +315,7 @@ const isTable = (v) => plain(v) && isList(v.fields);
 /** R8: what `recompute` and `accept` take. @typedef {{ calcId?, by?: Given }} CalcIdArgs */
 /** R8: what `recompute` answers. @typedef {Refused | { ok: true, calc_id: string, agrees: boolean, results: Results | null, differing?: Differing,
  *    refused?: { reason: string, detail: string }, recomputed_at: string }} RecomputeAnswer */
-/** R8: what `accept` answers: accepted (or already), or refused CALC_RECOMPUTE_DIFFERS naming where. @typedef {Refused
+/** R8: what `accept` answers: accepted (or already), or refused CALC_RECOMPUTE_DIFFERS naming where. @typedef {(Refused & { differing? })
  *    | { ok: true, already: true, calc_id: string, accepted_by: string | null, accepted_at: string | null }
  *    | { ok: true, already?: undefined, calc_id: string, accepted_by: string, accepted_at: string, recompute_status: "agrees" }} AcceptAnswer */
 /** A value a caller handed in, present (a member left out defaults to null). @typedef {string | number | boolean | null | GivenList | GivenRecord} Present */
@@ -339,7 +339,7 @@ const isTable = (v) => plain(v) && isList(v.fields);
  *  calculation the viewer may not wholly see answers as an absent one.
  *  @typedef {Refused | { ok: true, found: false, calc_id: string } | { ok: true, found: true,
  *    calculation: { calc_id: string, question: string, period: Period, recipe: RecipeShape, method_version: string, result_key: string,
- *      inputs: ReadInput[], results: { [step: string]: Computed } },
+ *      inputs, results: { [step: string]: Computed } },
  *    calc_id: string, project: string | null, question: string, terms: GivenRecord | null, period: Period, kind: string, inputs: readonly GivenRecord[],
  *    threshold: ThresholdHeld | null, evidences: readonly EvidenceRef[] | null, result_key: string, results: Results, computed_at: string, method_version: string,
  *    method_note: string | null, recompute_status: string, recompute: RecomputeHeld | null, accepted_by: string | null, accepted_at: string | null,
@@ -377,7 +377,7 @@ const isTable = (v) => plain(v) && isList(v.fields);
 /** R14 (G55): an ingest started in the background. @typedef {{ ok: true, ingest: string, binding: string, state: "ingesting", complete: false,
  *    rows_total: number, rows_done: 0, written_count: 0, not_written_count: 0, by: string, asked_by: string, says: string }} IngestStarted */
 /** R14: what `ingestMoney` answers: the rows written and not, the ingest started in the background, or a refusal.
- *  @typedef {Refused | IngestStarted | { ok: true, ingest: string, binding: string, state?: undefined, written: WrittenRow[], not_written: NotWritten[], by: string,
+ *  @typedef {Refused | IngestStarted | { ok: true, ingest: string, binding: string, state?: undefined, written: WrittenRow[], not_written, by: string,
  *    asked_by: string }} IngestMoneyAnswer */
 /** R14 (G55): one slice of a background ingest, done. @typedef {{ ok: true, judged: number, written: number, state: string }} IngestSlice */
 /** R14 (G55): what `ingestTick` answers. @typedef {{ ok: true, ran: false } | { ok: true, ran: true, ingest: string, state: "stopped" }

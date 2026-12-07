@@ -41,7 +41,7 @@ import { word } from "../setup-words/index.mjs";
  * @property {number | null} n
  * @property {string} [why]
  * @property {string} [of]
- * @property {unknown} [share_out_of_order] calc-grammar's share
+ * @property [share_out_of_order] calc-grammar's share
  * @property {number} [late]
  * @property {number} [subjects]
  * @property {true} [capped]

@@ -15,7 +15,7 @@ import { PATTERNS, GATE_MAX_RATE } from "../../../src/calculations/index.mjs";
 const nth = (list, i) => { const v = list.at(i); assert.ok(v !== undefined); return v; };
 /** A value there, not null. @template T @param {T | null | undefined} v @returns {T} */
 const present = (v) => { assert.ok(v != null); return v; };
-/** An occurrence list duties answers, not refused. @param {OccurrencesAnswer} o */
+/** An occurrence list duties answers, not refused. @param o */
 const occurrencesOf = (o) => { if (!o.ok) assert.fail("duties answers the occurrences"); return o.occurrences; };
 /** An evidence answered whole, not withheld. @param {OccurrenceEvidence} e */
 const whole = (e) => { if ("withheld" in e) assert.fail("answered whole"); return e; };

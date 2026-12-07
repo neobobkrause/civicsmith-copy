@@ -286,7 +286,7 @@ test("R1 R52 (G41, seam): a sheet-cell figure of the last row of the 1 MB CSV is
   assert.match(JSON.stringify(a), /0\.75/, "1.00 less 0.25");
 });
 
-/** @param {{ rows(q: string, ...a: unknown[]): PlainRow[] }} w @param {string} capSha */
+/** @param w @param {string} capSha */
 function doc1Bundle(w, capSha) {
   const r = at(w.rows(`SELECT bundle_id FROM bundles WHERE bundle_id LIKE 'INFO-%' ORDER BY rowid DESC LIMIT 1`), 0);
   return r.bundle_id;
