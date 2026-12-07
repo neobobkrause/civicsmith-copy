@@ -21,6 +21,19 @@ import { standardsOf } from "../../../src/standards/index.mjs";
 import { captureOf } from "../../../src/capture/index.mjs";
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
 /** @import { Standards } from "../../../src/standards/index.mjs" */
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+/** @import { Membership } from "../../../src/membership/index.mjs" */
+/** @import { ProvenanceService } from "../../../src/provenance/index.mjs" */
+/** @import { Content } from "../../../src/content/index.mjs" */
+/** @import { Extraction } from "../../../src/extraction/index.mjs" */
+/** @import { Entities } from "../../../src/entities/index.mjs" */
+/** @import { Connections } from "../../../src/connections/index.mjs" */
+/** @import { Retrieval } from "../../../src/retrieval/index.mjs" */
+/** @import { BiasService } from "../../../src/bias/index.mjs" */
+/** @import { Capture } from "../../../src/capture/index.mjs" */
+/** @import { Duties } from "../../../src/duties/index.mjs" */
+/** @import { Calculations } from "../../../src/calculations/index.mjs" */
+/** @import { Inquiry, InquiryPromotion } from "../../../src/inquiry/index.mjs" */
 
 /** A value node:sqlite binds. @typedef {null | number | bigint | string | Uint8Array} SqlBinding */
 /** A value of the test's tables, none of which holds a blob. @typedef {null | number | bigint | string} ColumnValue */
@@ -57,6 +70,50 @@ import { captureOf } from "../../../src/capture/index.mjs";
  * @typedef {{ok: boolean, reason?: string, code?: string, check?: string, translation?: string, detail?: string,
  *            bundleId?: string, current?: unknown, revision?: unknown, findings?: CheckFinding[], content?: LegContent[], path?: string | string[],
  *            [member: string]: unknown}} Promoted
+ */
+/**
+ * The world `world` builds: the storage stand-in and its host, each real module over it (`bias`, `standards` and `held`,
+ * the capture module, null where not asked for), inquiry as `k`, the clock, the selections' names, what `onRaised`'s
+ * stand-in listener was handed, publication's case members, the producing group, and the helpers below.
+ * @typedef {Object} World
+ * @property {Storage} st
+ * @property {{storage: Storage}} host
+ * @property {RecordCore} record
+ * @property {Membership} membership
+ * @property {InquiryPromotion} promotion promotion's instance, as inquiry asks it (promotion does not export its own kind)
+ * @property {ProvenanceService} prov
+ * @property {BiasService | null} bias
+ * @property {Standards | null} standards
+ * @property {Capture | null} held
+ * @property {Extraction} extraction
+ * @property {Content} content
+ * @property {Entities} entities
+ * @property {Connections} connections
+ * @property {Retrieval} retrieval
+ * @property {Inquiry} k
+ * @property {{now: string}} clock
+ * @property {Map<unknown, ColumnValue | undefined>} selections
+ * @property {RaisedCall[]} raisedCalls
+ * @property {Set<unknown>} caseMembers
+ * @property {{value: string}} groupRef
+ * @property {(q: string, ...a: unknown[]) => Row | null} row the first row `q` answers, or null
+ * @property {(q: string, ...a: unknown[]) => Row[]} rows every row `q` answers
+ * @property {(t: string) => number} count the rows table `t` holds
+ * @property {(id: string, texts?: string[], options?: {via?: string | false | null, chain?: unknown}) => string[]} doc
+ *   an information bundle, one capture per text; answers the captures' digests
+ * @property {(id: string, opts?: InquiryOpts) => Promoted} inquiry an inquiry, created through promotion
+ * @property {(id: string, text: string, base?: string | null, extra?: {[member: string]: unknown} | undefined) => Promoted} promote
+ *   a promotion of `text` as `id`'s bundle.md
+ * @property {(id: string) => string | null} text `id`'s bundle.md as stored inline, or null
+ * @property {(title: string, owner: string, cites?: ProjectCite[]) => string} project a project; answers its id
+ * @property {(id: string, options?: {role?: string}) => void} member an active member
+ * @property {(id: string, label?: string) => void} entity a body entity
+ * @property {(capSha: string, bundleId: string, ref: string, entityId: string, grade: string) => void} resolve a resolution
+ * @property {() => void} listen registers the stand-in `onRaised` listener
+ * @property {(fields?: {[field: string]: unknown} | ((contentId: string) => {[field: string]: unknown}), by?: string) => string} standard
+ *   a standard over a fresh document's passage; answers its id
+ * @property {(name: string, members: string[], options?: {moved?: boolean}) => void} select a real selection named `name`
+ * @property {(id: string) => FrontMap | null} fm `id`'s front matter, or null
  */
 
 /** @param {string | Uint8Array} s @returns {string} */
@@ -127,8 +184,9 @@ const STRENGTH_COLUMNS = ["inquiry_capture_strength TEXT", "inquiry_capture_stat
  *  `caseMembers` and `published` answer publication's facts; `group` the producing group; `standards` the real standards
  *  module (R11); `duties` is handed to inquiry as given. The answer is the world as built here.
  *  @param {{caseMembers?: Set<unknown>, published?: unknown, group?: string, realRetrieval?: boolean, legacyColumns?: boolean,
- *           bias?: boolean, view?: unknown, standards?: boolean, duties?: unknown, calculations?: unknown,
- *           capture?: boolean}} [options] */
+ *           bias?: boolean, view?: (() => unknown) | null, standards?: boolean, duties?: Duties | null,
+ *           calculations?: Calculations | null, capture?: boolean}} [options]
+ *  @returns {World} */
 export function world({ caseMembers = new Set(), published = null, group = "test-group", realRetrieval = false,
                         legacyColumns = false, bias: withBias = false, view = undefined, standards: withStandards = false,
                         duties = undefined, calculations = undefined, capture: withCapture = false } = {}) {
@@ -192,6 +250,7 @@ export function world({ caseMembers = new Set(), published = null, group = "test
   /** @type {RaisedCall[]} */
   const raisedCalls = [];
   let n = 0;
+  /** @type {World} */
   const w = {
     st, host, record, membership, promotion, prov, bias, standards, held, extraction, content, entities, connections, retrieval, k, clock, selections, raisedCalls,
     caseMembers, groupRef,
