@@ -6,6 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, block, V, MACHINE } from "./fixture.mjs";
+/** @import { World } from "./fixture.mjs" */
 
 const DOC = "INFO-2026-0001-a", DOC2 = "INFO-2026-0002-b", Q = "INQ-2026-0001-q";
 const T = "2026-09-27T00:00:00Z", ALICE = "member:alice";
@@ -13,13 +14,15 @@ const T = "2026-09-27T00:00:00Z", ALICE = "member:alice";
 function setup() {
   const w = world();
   w.doc(DOC); w.doc(DOC2);
+  /** @type {unknown[]} */
   const calls = [];
-  w.bv.onMachinePassage("run-productions", (a) => { calls.push(JSON.parse(JSON.stringify(a))); return null; });
+  w.bv.onMachinePassage("run-productions", (a) => { calls.push(/** @type {unknown} */ (JSON.parse(JSON.stringify(a)))); return null; });
   assert.equal(w.inquiry(Q, block({})).ok, true);
   return { w, calls };
 }
 
-/* One appended version, its outer author a machine (as run-productions' op=suggest calls it), `version.author` given. */
+/** One appended version, its outer author a machine (as run-productions' op=suggest calls it), `version.author` given.
+ *  @param {World} w @param {string} versionAuthor */
 function append(w, versionAuthor) {
   const r = w.bv.appendVersion({ target: Q, author: MACHINE, at: T,
     version: { name: "proposed", description: "a proposed reading of the evidence", relationship: "and",
@@ -34,8 +37,8 @@ test("R28: appendVersion writes the documented version.author on the version row
   for (const who of [MACHINE, ALICE]) {
     const { w } = setup();
     append(w, who);
-    assert.equal(w.row(`SELECT author FROM inquiry_basis_versions WHERE bundle_id=? AND name='proposed'`, Q).author, who);
-    assert.match(w.text(Q), new RegExp(`\\n  - name: "proposed"\\n    description: "a proposed reading of the evidence"\\n`
+    assert.equal(w.row(`SELECT author FROM inquiry_basis_versions WHERE bundle_id=? AND name='proposed'`, Q)?.author, who);
+    assert.match(w.text(Q) ?? "", new RegExp(`\\n  - name: "proposed"\\n    description: "a proposed reading of the evidence"\\n`
       + `    relationship: "and"\\n    state: "suggested"\\n    hidden: false\\n    author: "${who}"\\n`));
   }
 });
@@ -48,7 +51,7 @@ test("R28: a version appended with a machine version.author, then accepted by a 
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   assert.deepEqual(calls, [{ legs: [{ version: "proposed", ord: 0, target: DOC }, { version: "proposed", ord: 1, target: DOC2 }],
                              author: ALICE, viewer: ALICE }], "asked exactly once, over the version's legs");
-  assert.equal(w.row(`SELECT state FROM inquiry_basis_versions WHERE name='proposed'`).state, "accepted");
+  assert.equal(w.row(`SELECT state FROM inquiry_basis_versions WHERE name='proposed'`)?.state, "accepted");
 });
 
 test("R28 (control): the same version appended with a member's version.author and accepted by a member is not asked", () => {
@@ -57,5 +60,5 @@ test("R28 (control): the same version appended with a member's version.author an
   const r = w.bv.versionAccept({ target: Q, version: "proposed", author: ALICE, viewer: V("alice") });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   assert.deepEqual(calls, [], "not asked: the record does not hold it as machine-authored");
-  assert.equal(w.row(`SELECT state FROM inquiry_basis_versions WHERE name='proposed'`).state, "accepted");
+  assert.equal(w.row(`SELECT state FROM inquiry_basis_versions WHERE name='proposed'`)?.state, "accepted");
 });

@@ -10,17 +10,24 @@ import assert from "node:assert/strict";
 import { world, MACHINE } from "./fixture.mjs";
 import { STRENGTH_AXES } from "../../../src/strength/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { AxisAnswer, NamedMember } from "../../../src/strength/arithmetic.mjs" */
+/** @import { LegInput, AcceptedOptions } from "./fixture.mjs" */
 
+/** @param {unknown} [axis] */
 const OTHER = (axis) => word("strength.text.leg_rests_group", { stated: "CASE-1", stated2: 2, group: "other-group" });
 
 const INQ = "INQ-2026-0001-a";
 const REF = `imported:${"a".repeat(64)}/INQ-2026-0500-a`;
 const PAIR = { capture: { state: "graded", grade: "B" }, connection: { state: "graded", grade: "C" },
                testimony: { state: "unrated", grade: null } };
+/** @param {string} target @param {string} grade @returns {LegInput} */
 const conn = (target, grade) => ({ target, grade, axis: "connection", source: "resolution" });
+/** @param {AxisAnswer} axis @param {string} target @returns {NamedMember | undefined} */
 const memberOn = (axis, target) => [...(axis.weakest ? [axis.weakest] : []), ...axis.not_load_bearing,
                                     ...(axis.undetermined_at ?? [])].find((m) => m.target_id === target);
 
+/** A world holding another group's finding at edition 2, its pair as accepted-work answers it.
+ *  @param {unknown} [pair] @param {AcceptedOptions} [opts] */
 function accepted(pair = PAIR, opts = {}) {
   const w = world();
   w.acceptedFinding(REF, 2, { pair, ...opts });
@@ -34,8 +41,12 @@ test("R33: a leg on an accepted finding contributes, per axis, the grade that ed
   assert.equal(p.ok, true);
   assert.deepEqual(STRENGTH_AXES.map((a) => [a, p[a].state, p[a].grade]),
     [["capture", "graded", "B"], ["connection", "graded", "C"], ["testimony", "unrated", null]]);
-  for (const axis of ["capture", "connection"]) {
+  /** @type {Array<"capture" | "connection">} */
+  const published = ["capture", "connection"];
+  for (const axis of published) {
+    /** @type {NamedMember | null} */
     const m = p[axis].weakest;
+    assert.ok(m);
     assert.equal(m.target_id, REF);
     assert.equal(m.via, "imported");
     assert.equal(m.inherited_from, REF);
@@ -43,7 +54,9 @@ test("R33: a leg on an accepted finding contributes, per axis, the grade that ed
     assert.ok(!("through" in m), "nothing past another group's finding is walked");
     assert.equal(m.why, word("strength.why.counted_grade_accepted", { another_groups: OTHER() }));
   }
-  assert.equal(memberOn(p.testimony, REF).why,
+  const testimonyMember = memberOn(p.testimony, REF);
+  assert.ok(testimonyMember);
+  assert.equal(testimonyMember.why,
     word("strength.why.edition_publishes_grade", { another_groups: OTHER(), axis: "testimony" }));
   /* The edition read is the one the leg names, from the inquiry's authored basis (the projection does not hold it). */
   assert.deepEqual(w.aw.reads.at(-1), { ref: REF, edition: 2, viewer: null });
@@ -53,7 +66,9 @@ test("R33: never stronger than the frozen grade: beside a weaker leg the weakest
   const w = accepted({ capture: "A", connection: "B" });
   w.inquiry(INQ, [{ target: REF, edition: 2 }, conn("INFO-2026-0001-a", "C")]);
   const p = w.s.strengthOf(INQ);
+  assert.ok(p.ok);
   assert.equal(p.connection.grade, "C");
+  assert.ok(p.connection.weakest);
   assert.equal(p.connection.weakest.target_id, "INFO-2026-0001-a");
   assert.equal(p.capture.grade, "A");
   assert.equal(p.testimony.state, "unrated");
@@ -61,11 +76,14 @@ test("R33: never stronger than the frozen grade: beside a weaker leg the weakest
   const s = accepted({ connection: "C" });
   s.inquiry(INQ, [{ target: REF, edition: 2 }, conn("INFO-2026-0001-a", "A")]);
   const q = s.s.strengthOf(INQ);
+  assert.ok(q.ok);
   assert.equal(q.connection.grade, "C");
+  assert.ok(q.connection.weakest);
   assert.equal(q.connection.weakest.target_id, REF);
 });
 
 test("R33: absent, unreadable, null, another edition, or no edition named: the leg is undetermined on every axis, named with why", () => {
+  /** @type {Array<[string, (w: { readonly aw: { mode: string } }) => void, number | null, string]>} */
   const cases = [
     ["nothing registered", (w) => { w.aw.mode = "absent"; }, 2, word("strength.stopped.leg_rests_group_finding")],
     ["the read throws", (w) => { w.aw.mode = "throw"; }, 2, word("strength.stopped.leg_rests_group_finding_read")],
@@ -75,11 +93,17 @@ test("R33: absent, unreadable, null, another edition, or no edition named: the l
   for (const [name, set, edition, why] of cases) {
     const w = accepted();
     set(w);
-    w.inquiry(INQ, [{ target: REF, ...(edition != null ? { edition } : {}) }]);
+    /** @type {LegInput} */
+    const leg = { target: REF };
+    if (edition != null) leg.edition = edition;
+    w.inquiry(INQ, [leg]);
     const p = w.s.strengthOf(INQ);
+    assert.ok(p.ok);
     for (const axis of STRENGTH_AXES) {
       assert.equal(p[axis].state, "undetermined", `${name} ${axis}`);
-      const m = p[axis].undetermined_at.find((x) => x.target_id === REF);
+      /** @type {NamedMember | undefined} */
+      const m = p[axis].undetermined_at.find((/** @type {NamedMember} */ x) => x.target_id === REF);
+      assert.ok(m);
       assert.equal(m.why, why, name);
       assert.equal(m.unknown, true);
       assert.ok(p[axis].detail.includes(word("strength.text.establishes_rests", { unknown: REF })), name);
@@ -91,8 +115,11 @@ test("R33: absent, unreadable, null, another edition, or no edition named: the l
   const u = accepted({ capture: { state: "undetermined" }, connection: "B" });
   u.inquiry(INQ, [{ target: REF, edition: 2 }]);
   const up = u.s.strengthOf(INQ);
+  assert.ok(up.ok);
   assert.equal(up.capture.state, "undetermined");
-  assert.equal(up.capture.undetermined_at[0].why,
+  const stopped = up.capture.undetermined_at?.[0];
+  assert.ok(stopped);
+  assert.equal(stopped.why,
     word("strength.why.edition_publishes_undetermined", { another_groups: OTHER(), axis: "capture" }));
   assert.equal(up.connection.grade, "B");
 });
@@ -111,10 +138,13 @@ test("R33: through a sub-inquiry the accepted grade travels up, and nothing belo
   w.inquiry("INQ-2026-0002-a", [{ target: REF, edition: 2 }]);
   w.inquiry(INQ, [{ target: "INQ-2026-0002-a" }]);
   const p = w.s.strengthOf(INQ);
+  assert.ok(p.ok);
   assert.equal(p.connection.grade, "C");
+  assert.ok(p.connection.weakest);
   assert.equal(p.connection.weakest.inherited_from, "INQ-2026-0002-a");
   assert.equal(p.connection.weakest.through, REF);
   /* The capture registry is never asked about a ref. */
+  /** @type {string[]} */
   const asked = [];
   const real = w.s.inquiry.earned;
   w.s.inquiry = { ...w.s.inquiry, earned: (subj, targets) => { asked.push(...targets); return real(subj, targets); } };
@@ -128,7 +158,9 @@ test("R33: a capture or testimony grade written on a leg to another group's find
   const w = accepted({ connection: "C" });
   w.inquiry(INQ, [{ target: REF, edition: 2, grade: "A", axis: "capture", source: "capture" }]);
   const p = w.s.strengthOf(INQ);
+  assert.ok(p.ok);
   const m = p.capture.not_load_bearing.find((x) => x.target_id === REF && x.via === "leg");
+  assert.ok(m);
   assert.equal(m.why, word("strength.why.target_group_finding", { axis: "capture" }));
   assert.equal(p.capture.state, "unrated");
 });
@@ -144,6 +176,7 @@ test("R33, R6: inquiryStrength withholds another group's finding from a viewer a
   assert.equal(alice.out_of_view, undefined);
   assert.ok(JSON.stringify(alice).includes(REF));
   const carol = w.s.inquiryStrength({ id: INQ, viewer: "member:carol" });
+  assert.ok(carol.ok);
   assert.equal(carol.out_of_view, true);
   assert.ok(!JSON.stringify(carol).includes(REF), "named nowhere, fields or prose");
   assert.ok(!JSON.stringify(carol).includes("other-group"));
@@ -159,23 +192,33 @@ test("R33: versionStrength counts a version's leg on an accepted finding at its 
   w.rows(`UPDATE inquiry_basis_version_legs SET target_edition=2 WHERE bundle_id=? AND name='v1'`, INQ);
   const r = w.s.versionStrength({ id: INQ, version: "v1", viewer: MACHINE });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
+  assert.ok(r.pair.capture && r.pair.connection);
   assert.equal(r.pair.capture.grade, "B");
   assert.equal(r.pair.connection.grade, "C");
-  assert.equal(r.ungraded.find((x) => x.ord === 0).why, word("strength.inert.leg_rests_group"));
+  const first = r.ungraded.find((x) => x.ord === 0);
+  assert.ok(first);
+  assert.equal(first.why, word("strength.inert.leg_rests_group"));
   /* A version leg with no edition stored: undetermined, with why. */
   w.version(INQ, "v2", "accepted", [{ target: REF, ground: "" }]);
   const v2 = w.s.versionStrength({ id: INQ, version: "v2", viewer: MACHINE });
-  assert.equal(v2.pair.connection.state, "undetermined");
-  assert.equal(v2.pair.connection.undetermined_at[0].why, word("strength.stopped.leg_rests_group"));
+  assert.ok(v2.ok);
+  const v2conn = v2.pair.connection;
+  assert.ok(v2conn);
+  assert.equal(v2conn.state, "undetermined");
+  const v2stopped = v2conn.undetermined_at?.[0];
+  assert.ok(v2stopped);
+  assert.equal(v2stopped.why, word("strength.stopped.leg_rests_group"));
 });
 
 test("R33: candidatePair reads a candidate leg's own target_edition", () => {
   const w = accepted();
   const c = w.s.candidatePair({ inquiry: INQ, legs: [{ target: REF, target_edition: 2 }] });
   assert.equal(c.error, null);
+  assert.ok(c.pair.connection?.weakest);
   assert.equal(c.pair.connection.grade, "C");
   assert.equal(c.pair.connection.weakest.via, "imported");
   const none = w.s.candidatePair({ inquiry: INQ, legs: [{ target: REF }] });
+  assert.ok(none.pair?.connection);
   assert.equal(none.pair.connection.state, "undetermined");
 });
 
@@ -185,6 +228,9 @@ test("R33, R29: a leg on another group's finding never bears out an anonymous ob
   w.inquiry(INQ, [{ target: "INFO-2026-0001-observation", grade: "D", axis: "testimony", source: "testimony" },
                   { target: REF, edition: 2 }]);
   const p = w.s.strengthOf(INQ, { levels: { "INFO-2026-0001-observation": "group" } });
+  assert.ok(p.ok);
   assert.equal(p.testimony.state, "unrated");
-  assert.equal(p.testimony.not_load_bearing[0].why, word("strength.uncorroborated_why"));
+  const inert = p.testimony.not_load_bearing[0];
+  assert.ok(inert);
+  assert.equal(inert.why, word("strength.uncorroborated_why"));
 });

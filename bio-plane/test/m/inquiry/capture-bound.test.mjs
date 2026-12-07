@@ -9,11 +9,14 @@
    (K617, K1505); what stays is this module's own share. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, V, inquiryMd } from "./fixture.mjs";
+import { world, V, inquiryMd, present, answered } from "./fixture.mjs";
 import { legCapped } from "../../../src/inquiry/index.mjs";
 import { EARNED_CAPTURE_CEILING, BASIS_GRADES } from "../../../src/record-grammar/index.mjs";
+import { localize } from "../../../src/setup-words/index.mjs";
+/** @import { Promoted, World, Leg } from "./fixture.mjs" */
 
 /* THE CHAINS, each a shape and not an engine: `cap` is a measurement handed in, never a calibration held here. */
+/** @param {string} cap */
 const ocrChain = (cap) => [{ step: "pixels" },
   { step: "ocr", engine: "tesseract", version: "5.3.4", cap, confidence: { basis: "none" } }];
 /* a derivation step carrying no measured cap: the general shape, whatever step kind later carries it */
@@ -42,15 +45,33 @@ function corpus() {
 
 /* A leg on `target` at `grade` on the capture axis (none: no grade stated), promoted as a fresh inquiry. */
 let n = 0;
+/** @param {World} w @param {string} target @param {string | undefined} grade */
 const legOn = (w, target, grade) => {
   const id = `INQ-2026-88${String(++n).padStart(2, "0")}-leg`;
   return w.promote(id, inquiryMdFor(id, target, grade), null);
 };
-const inquiryMdFor = (id, target, grade) => inquiryMd(id, { subject: SUBJECT,
-  legs: [grade === undefined ? { target } : { target, grade, grade_axis: "capture", grade_source: "capture" }] });
+/** @param {string} target @param {string | undefined} grade @returns {Leg} */
+const legFor = (target, grade) => {
+  if (grade === undefined) return { target };
+  return { target, grade, grade_axis: "capture", grade_source: "capture" };
+};
+/** @param {string} id @param {string} target @param {string | undefined} grade */
+const inquiryMdFor = (id, target, grade) => inquiryMd(id, { subject: SUBJECT, legs: [legFor(target, grade)] });
 
+/** @param {Promoted} r */
 const checks = (r) => [...new Set((r.findings || []).map((f) => f.check).filter(Boolean))].sort();
+/** @param {Promoted} r */
 const details = (r) => (r.findings || []).map((f) => String(f.detail ?? ""));
+/* inquiry-grammar's sentence for leg 0 claiming `grade` on `target` above the `earned` letter, up to the reason the record
+   gives (its `why`, composed where the bound is computed), which follows it */
+/** @param {string} grade @param {string} target @param {string} earned @returns {string} */
+const aboveBound = (grade, target, earned) => {
+  const s = localize("inquiry-grammar.grammar.basis_i_states_a_capture_4_p",
+    "basis leg {i} states a capture grade of {grade} for {target}, which is stronger than the {grade_2} the record can earn for it. {why} {v1}",
+    { i: "0", grade, target, grade_2: earned, why: "\u0001", v1: "" });
+  return s.slice(0, s.indexOf("\u0001"));
+};
+/** @param {Promoted} r */
 const repairs = (r) => (r.findings || []).flatMap((f) => f.repairs || []).join(" || ");
 
 test("R6 the write: a capture grade above the fidelity bound is refused by name, naming both letters and the doctrine; at or under it lands", () => {
@@ -58,7 +79,7 @@ test("R6 the write: a capture grade above the fidelity bound is refused by name,
   const above = legOn(w, OCR_C, EARNED_CAPTURE_CEILING);
   assert.equal(above.ok, false); assert.equal(above.reason, "BASIS_REFUSED");
   assert.deepEqual(checks(above), ["C-2.8"]);
-  assert.ok(details(above).some((d) => /STRONGER than the C/.test(d)), details(above).join(" | "));
+  assert.ok(details(above).some((d) => d.startsWith(aboveBound(EARNED_CAPTURE_CEILING, OCR_C, "C"))), details(above).join(" | "));
   assert.ok(details(above).some((d) => /derivation is measured at C/.test(d)));
   assert.ok(details(above).some((d) => /weakest link of byte provenance and transcription fidelity/.test(d)));
   const at = legOn(w, OCR_C, "C");
@@ -90,8 +111,8 @@ test("R6 R32 an unmeasured transcription: any letter refused for claiming, never
   assert.match(repairs(r), /have the transcription measured/);
   const none = legOn(w, UNMEAS, undefined);
   assert.equal(none.ok, true, JSON.stringify(none).slice(0, 400));
-  const legs = w.k.basisFor(none.bundleId).legs;
-  assert.deepEqual(legs.map((l) => [l.target_id, l.grade]), [[UNMEAS, null]], "the leg is named, ungraded, and inert");
+  const legs = present(answered(w.k.basisFor(none.bundleId)).legs, "map");
+  assert.deepEqual(legs.map((/** @type {{readonly target_id?: unknown, readonly grade?: unknown}} */ l) => [l.target_id, l.grade]), [[UNMEAS, null]], "the leg is named, ungraded, and inert");
 });
 
 test("R6 over-strictness: a leg claiming the byte ceiling on publisher-typed or never-read text lands as it always has", () => {

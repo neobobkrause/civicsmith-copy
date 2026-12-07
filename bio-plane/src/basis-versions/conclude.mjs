@@ -12,48 +12,142 @@ import { CONCLUDE_ACT_CHECKS, VERSION_ACT_CHECKS, SUFFICIENCY_UNCLAIMED } from "
 import { fmSafe, quoted, setCurrentVersionRow, appendConclusionEntry } from "./text.mjs";
 import { VERSION_REASON_MAX, drawsOn, LEG_COPY_KEYS } from "./shared.mjs";
 
-/** R51 (K3697): the shortest own reading, the grammar's description floor (C-25.1), since her words are the description. */
+/** @import { Row } from "../record-core/index.mjs" */
+/** @import { PromoteAnswer } from "../promotion/index.mjs" */
+/** @import { StatementInForce, StatementInForceArgs } from "../bias/index.mjs" */
+/** @import { FrontMap, FrontValue, Finding } from "../record-grammar/frontmatter.mjs" */
+/** @import { BiasEntry, ConclusionEntry } from "./text.mjs" */
+/** @import { BasisVersions, HeldBundle, Affirmation, AffirmationIncomplete, AffirmationExtra, BasisVersionsRefusal,
+ *            RelayedRefusal, RowFields, MovedAs, RepromoteArgs } from "./index.mjs" */
+
+/** The instance's private helpers the family is handed (`k`), each the instance's own.
+ *  @typedef {{bv: BasisVersions, visible: (id: string, viewer: unknown) => HeldBundle | null,
+ *            doc: (id: string) => string | null, one: (q: string, ...a: unknown[]) => Row | null,
+ *            repromote: (args: RepromoteArgs) => PromoteAnswer,
+ *            dividedRefusal: (b: HeldBundle | null, extra?: {readonly [field: string]: unknown}) => RelayedRefusal | null,
+ *            affirmation: (declared: string[], raw: unknown) => Affirmation,
+ *            affirmationDetail: (vname: string, incomplete: AffirmationIncomplete) => string,
+ *            affirmationExtra: (target: string, vname: string, incomplete: AffirmationIncomplete) => AffirmationExtra,
+ *            withVersion: (src: string, v: RowFields, grounds: RowFields[] | null | undefined,
+ *                          legs: RowFields[] | null | undefined, moved?: MovedAs | null) => string | null}} ConcludeHelpers */
+/** R16–R21, R48, R51: `conclude`'s arguments, as the op hands them (`withdraw: true` enters the withdrawal).
+ *  @typedef {{target?: string | null | undefined, conclusion?: unknown, falsifier?: unknown, noFalsifier?: unknown, version?: unknown,
+ *            reading?: unknown, affirmed?: unknown, preview?: unknown, project?: unknown, commentary?: unknown,
+ *            reason?: unknown, withdraw?: unknown, biasApplied?: unknown, viewer?: unknown, author?: unknown,
+ *            identity?: unknown}} ConcludeArgs */
+/** R20: `withdrawConclusion`'s arguments; `who` arrives judged by `conclude`'s machine fence.
+ *  @typedef {{target?: string | null | undefined, project?: unknown, reason?: unknown, viewer?: unknown, who?: unknown,
+ *            identity?: unknown}} WithdrawArgs */
+/** §7.1: the claim a conclusion adopted. @typedef {{state: "adopted", text: string, version: string}} AdoptedClaim */
+/** R22: the entry a new one follows, as a receipt names it.
+ *  @typedef {{act: string, version: string | null | undefined, claim: string | null | undefined, at: string | null,
+ *            by: string | null}} PriorEntry */
+/** R18: commentary, the member's words beside the claim, never evidence.
+ *  @typedef {{text: string, by: string, at: string, evidence: false}} Commentary */
+/** R18 (§7.1): a project's conclusion: one appended entry adopting its CURRENT's claim; the question does not move.
+ *  @typedef {{ok: true, target: string, project: string, relationship: "project", to: "concluded", inquiry_state: string,
+ *            inquiry_moved: false, version: string, claim: AdoptedClaim, falsifier: string, basis_legs: number,
+ *            falsifier_override: {by: string, at: string} | null, commentary: Commentary | null,
+ *            bias_applied: BiasEntry[], bias_lens_sha: string | null, prior: PriorEntry | null, history_length: number,
+ *            author: string, at: string, weight: "single"}} ProjectConclusionReceipt */
+/** R19 (§7.1 item 6): the no-project relationship's conclusion: the question moves to `concluded`.
+ *  @typedef {{ok: true, target: string, from: string, to: "concluded", conclusion: string, falsifier: string,
+ *            basis_legs: number, falsifier_override: {by: string, at: string} | null, relationship: "no_project",
+ *            project: null, version: string, claim: AdoptedClaim, author: string, at: string,
+ *            weight: "single"}} NoProjectConclusionReceipt */
+/** R51: an own reading concluded on for a project, which also stands on it.
+ *  @typedef {OwnReadingBase & {project: string, relationship: "project", to: "concluded", inquiry_state: string,
+ *            inquiry_moved: false, current: {project: string, version: string}, commentary: Commentary | null,
+ *            bias_applied: BiasEntry[], bias_lens_sha: string | null, prior: PriorEntry | null,
+ *            history_length: number}} OwnProjectReceipt */
+/** R51: an own reading concluded on with no project: the question moves to `concluded`.
+ *  @typedef {OwnReadingBase & {from: string, to: "concluded", conclusion: string, relationship: "no_project",
+ *            project: null}} OwnNoProjectReceipt */
+/** R14, R51: what an own reading's conclusion would write, asked with `preview`.
+ *  @typedef {(OwnProjectReceipt | OwnNoProjectReceipt) & {preview: true, would: "conclude", wrote: false}} OwnReadingPreview */
+/** R16–R19, R51: a conclusion's receipt.
+ *  @typedef {ProjectConclusionReceipt | NoProjectConclusionReceipt | OwnProjectReceipt | OwnNoProjectReceipt
+ *            | OwnReadingPreview} ConclusionReceipt */
+/** R20: a withdrawal's receipt.
+ *  @typedef {{ok: true, target: string, project: string, relationship: "project", act: "withdrawn", to: "withdrawn",
+ *            inquiry_moved: false, withdraws: {version: string | null, claim: string | null, at: string | null, by: string | null},
+ *            reason: string, history_length: number, author: string, at: string, weight: "single"}} WithdrawReceipt */
+/** R51: what every own-reading receipt carries.
+ *  @typedef {{ok: true, target: string, own_reading: true, version: string, author: string, at: string, weight: "single",
+ *            claim: AdoptedClaim, basis_legs: number, affirmed: string[] | null, falsifier: string,
+ *            falsifier_override: {by: string, at: string} | null}} OwnReadingBase */
+/** R16–R21: the family's answer. @typedef {ConclusionReceipt | WithdrawReceipt | BasisVersionsRefusal | RelayedRefusal} ConcludeAnswer */
+/** R48: the bias applications sent, or the refusal of their shape.
+ *  @typedef {{entries: BiasEntry[], refused?: undefined} | {refused: BasisVersionsRefusal, entries?: undefined}} BiasApplied */
+/** R51: what the own-reading arm is handed, every refusal before it already run.
+ *  @typedef {{target: string, b: HeldBundle, text: string, fm: FrontMap, pid: string, projRow: HeldBundle | null,
+ *            pfm: FrontMap | null, reading: string, concl: string, fals: string, noFals: boolean, comm: string,
+ *            bias: {entries: BiasEntry[]}, who: string, viewer: unknown, affirmed: unknown, preview: boolean}} OwnReadingArgs */
+
+/* A parsed frontmatter value that is a map (an object, not a list), else null: the one test the module's row readers
+   apply. `frontMapOrNone` is the same test as a `flatMap` step, keeping the maps of a list in order. */
+/** @param {FrontValue | undefined} v @returns {FrontMap | null} */
+const asFrontMap = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
+/** @param {FrontValue} v @returns {FrontMap[]} */
+const frontMapOrNone = (v) => { const m = asFrontMap(v); return m ? [m] : []; };
+
+/** R51 (K3697): the shortest own reading, the grammar's description floor (C-25.1), since her words are the description.
+ *  @type {number} */
 export const READING_MIN = 12;
 /** R48: the effects a conclusion's bias application may name (inquiry-grammar R18's shape, a conclusion's own effects;
- *  its caps and encoding are inquiry-grammar's, K2479). */
+ *  its caps and encoding are inquiry-grammar's, K2479). @type {readonly string[]} */
 export const CONCLUSION_BIAS_EFFECTS = Object.freeze(["inference_refused", "scrutiny_raised"]);
 /** R51: the question has nothing for an own reading to rest on (inquiry R45's detail, one text for both doors). */
 const noBasisDetail = () => localize("basis-versions.conclude.a_conclusion_rests_on_something", "a conclusion rests on something. An open inquiry may hold a claim with no legs at all — a standing objective the team means to pursue — but concluding one that rests on nothing would put the record's name to an assertion nothing supports. Add a basis[] leg (and the same target in references[]) first.");
 
 /* R16, R17, R20, R21: a conclusion refusal's row (C-32.2, C-33.x), carried at its site with its code, so the refusal is
    translated wherever it is read (DEC-49). */
+/** @type {(code: keyof typeof CONCLUDE_ACT_CHECKS) => {code: string, check: string, translation: string}} */
 const concludeRow = (code) => ({ code, check: CONCLUDE_ACT_CHECKS[code].check,
                                  translation: CONCLUDE_ACT_CHECKS[code].translation });
 /* R48: a conclusion's `bias_applied`, as a caller sends it (a list, or its JSON from a query string), judged by
    inquiry-grammar R18's one shape check (`biasAppliedFindings`) with a conclusion's own effects and this module's
    C-25.35: `{entries}` (empty when none was sent), each statement trimmed as a member's id is, or `{refused}`. */
+/** @param {unknown} raw @returns {BiasApplied} */
 function conclusionBiasApplied(raw) {
   const row = CONCLUDE_ACT_CHECKS.BAD_BIAS_APPLIED;
+  /** @type {(detail: string, findings?: Finding[]) => {refused: BasisVersionsRefusal, entries?: undefined}} */
   const bad = (detail, findings = []) => ({ refused: { ok: false, reason: "BAD_BIAS_APPLIED", code: "BAD_BIAS_APPLIED",
                                                        check: row.check, translation: row.translation, detail, findings } });
   if (raw === undefined || raw === null || raw === "") return { entries: [] };
+  /** @type {unknown} */
   let list = raw;
   if (typeof raw === "string") {
     try { list = JSON.parse(raw); } catch { return bad(localize("basis-versions.conclude.bias_applied_is_a_json_list", "bias_applied is a JSON list of {statement, effect}, and this is not JSON")); }
   }
   /* a row-shaped object is the grammar's other input form; a caller sends a list */
   if (!Array.isArray(list)) return bad(localize("basis-versions.conclude.bias_applied_is_a_list_of", "bias_applied is a list of {statement, effect}"));
-  const trimmed = list.map((e) => (e && typeof e === "object" && !Array.isArray(e) && typeof e.statement === "string"
+  /** @type {readonly unknown[]} */
+  const items = list;
+  const trimmed = items.map((e) => (e && typeof e === "object" && !Array.isArray(e) && "statement" in e && typeof e.statement === "string"
     ? { ...e, statement: e.statement.trim() } : e));
+  /** @type {Finding[]} */
   const findings = [];
-  biasAppliedFindings("the conclusion", trimmed, findings, { effects: CONCLUSION_BIAS_EFFECTS, checkId: row.check });
-  if (findings.length) return bad(findings[0].message ?? findings[0].detail ?? localize("basis-versions.conclude.bias_applied_is_malformed", "bias_applied is malformed"), findings);
+  /* inquiry-grammar's biasAppliedFindings states a FrontValue; it judges any value's shape (a caller's list, unchecked) */
+  biasAppliedFindings("the conclusion", /** @type {FrontValue} */ (trimmed), findings, { effects: CONCLUSION_BIAS_EFFECTS, checkId: row.check });
+  if (findings.length) return bad(findings[0]?.message ?? localize("basis-versions.conclude.bias_applied_is_malformed", "bias_applied is malformed"), findings);
   return { entries: trimmed.map((e) => ({ statement: e.statement, effect: e.effect })) };
 }
 
 
+/** R16–R21, R48, R51: the conclusion family of one `BasisVersions` instance. */
 export class ConcludeFamily {
-  constructor(k) { this.k = k; }
+  /** @param {ConcludeHelpers} k the instance's helpers */
+  constructor(k) {
+    /** @type {ConcludeHelpers} */
+    this.k = k;
+  }
 
   /** R16–R19 (`op=conclude`). With a project, one dated, authored `concluded` row is appended to the PROJECT's
    *  `conclusions[]` adopting its CURRENT's claim verbatim, and the shared question's bytes do not move (§7.1 item 3).
    *  Without one, the question moves to `concluded` naming the reading whose claim it adopts (item 6). `withdraw: true`
-   *  enters `withdrawConclusion` after the ONE machine fence both acts share (C-32.2). */
+   *  enters `withdrawConclusion` after the ONE machine fence both acts share (C-32.2).
+   *  @param {ConcludeArgs} [args] @returns {ConcludeAnswer} */
   conclude({ target, conclusion = "", falsifier = "", noFalsifier = false, version = "", reading = null, affirmed = null,
              preview = false, project = null, commentary = "", reason = "", withdraw = false, biasApplied = null,
              viewer = null, author = null, identity = null } = {}) {
@@ -95,7 +189,7 @@ export class ConcludeFamily {
     if (hasReading && (ownText.length < READING_MIN || ownText.length > VERSION_REASON_MAX || vname || (comm && !pid)))
       return { ok: false, reason: "BAD_READING", code: "BAD_READING", translation: word("refusal.BAD_READING"),
                detail: localize("basis-versions.conclude.reading_is_reading_min_to", "reading is {READING_MIN} to {VERSION_REASON_MAX} characters{v1}{v2}", { READING_MIN: String(READING_MIN), VERSION_REASON_MAX: String(VERSION_REASON_MAX), v1: String(vname ? localize("basis-versions.conclude.and_it_takes_the_place", ", and it takes the place of version, which was also named") : ""), v2: String(comm && !pid ? localize("basis-versions.conclude.commentary_beside_it_needs_a", "; commentary beside it needs a project") : "") }) };
-    for (const [name, v] of [["conclusion", concl], ["falsifier", fals], ["commentary", comm]])
+    for (const [name, v] of /** @satisfies {[string, string][]} */ ([["conclusion", concl], ["falsifier", fals], ["commentary", comm]]))
       if (v.length > VERSION_REASON_MAX || /["\\\r\n]/.test(v))
         return { ok: false, reason: `BAD_${name.toUpperCase()}`,
                  detail: localize("basis-versions.conclude.name_is_at_most_version", "{name} is at most {VERSION_REASON_MAX} characters and cannot contain a quote, a backslash, or a newline: the restricted frontmatter grammar has no escapes", { name: String(name), VERSION_REASON_MAX: String(VERSION_REASON_MAX) }) };
@@ -117,6 +211,7 @@ export class ConcludeFamily {
     if (text === null)
       return { ok: false, reason: "NO_DOCUMENT", target,
                detail: localize("basis-versions.conclude.this_inquiry_has_no_readable", "this inquiry has no readable bundle.md, so its state cannot be moved") };
+    /** @type {FrontMap} */
     const fm = parseFrontmatter(text).data || {};
     /* THE MAP RULE: the machine is record-grammar's (`STATES`, once the catalogue's), over the DECLARED spelling. A
        project may conclude a question whose own state already reads `concluded` (one relationship's conclusion must
@@ -129,7 +224,10 @@ export class ConcludeFamily {
       return { ok: false, reason: "ILLEGAL_TRANSITION", to: "concluded", target,
                from: b.current_state, object_type: fm.object_type ?? b.object_type,
                detail: localize("basis-versions.conclude.this_is_not_a_legal", "this is not a legal move in the catalog's state table for this document's own vocabulary. An inquiry concludes from open (or its `surfaced` alias); something deferred or dismissed is reopened first, and a legacy focus/problem document has no concluded state at all until its frontmatter is modernized.") };
-    let projRow = null, pfm = null;
+    /** @type {HeldBundle | null} */
+    let projRow = null;
+    /** @type {FrontMap | null} */
+    let pfm = null;
     if (pid) {
       projRow = this.k.visible(pid, viewer);
       if (!projRow) { const existence = this.k.bv.membership.existenceAct(pid, viewer); if (existence) return existence; }
@@ -171,8 +269,9 @@ export class ConcludeFamily {
                  detail: localize("basis-versions.conclude.pid_stands_on_reading_version", "{pid} stands on reading '{version}', not '{vname}'. A project concludes on the reading it stands on (§7.1 item 1): make that reading current first, or conclude without version=.", { pid: String(pid), version: String(cur.version), vname: String(vname.slice(0, 80)) }) };
       want = cur.version;
     }
-    const v = this.k.one(`SELECT name, state, claim, leg_count FROM inquiry_basis_versions WHERE bundle_id=? AND name=?`,
-                        target, want);
+    const v = /** @type {{name: string, state: string, claim: string | null, leg_count: number} | null} */ (
+      this.k.one(`SELECT name, state, claim, leg_count FROM inquiry_basis_versions WHERE bundle_id=? AND name=?`,
+                 target, want));
     const claimText = String(v?.claim ?? "").trim();
     const whose = pid ? word("basis-versions.text.stands_reading", { pid: String(pid) }) : word("basis-versions.text.conclusion_names_reading");
     if (!v || v.state !== "accepted" || !claimText)
@@ -189,9 +288,10 @@ export class ConcludeFamily {
     /* a conclusion rests on the adopted reading's legs, and without a project also on the live basis C-2.8 requires;
        NO_BASIS is minted at inquiry's one site (its R45, D-484, N186) */
     if (adopted.leg_count < 1 || (!pid && legs.length < 1))
-      return actNoBasis(noBasisDetail(), { target });
+      /* inquiry's actNoBasis states no answer kind (its `ok` reads as boolean); it always answers `ok: false` */
+      return /** @type {RelayedRefusal} */ (actNoBasis(noBasisDetail(), { target }));
 
-    if (pid) {
+    if (pid && projRow) {
       const forced = this.#biasInForce(bias.entries, pid, target, viewer);
       if (forced.refused) return forced.refused;
       const lensSha = forced.lensSha;
@@ -232,7 +332,10 @@ export class ConcludeFamily {
 
   /* R48: each statement asked of bias R49 at the project's scope, the acting member as viewer; the first not in force
      (false or undetermined) refused through inquiry R61's one spelling, and nothing written. */
+  /** @param {BiasEntry[]} entries @param {string} pid @param {string} target @param {unknown} viewer
+   *  @returns {{lensSha: string | null, refused?: undefined} | {refused: BasisVersionsRefusal, lensSha?: undefined}} */
   #biasInForce(entries, pid, target, viewer) {
+    /** @type {string | null} */
     let lensSha = null;
     for (const e of entries) {
       const ans = this.#statementInForce({ statement: e.statement, scope: { type: "project", id: pid }, viewer });
@@ -252,6 +355,9 @@ export class ConcludeFamily {
   /* R19: the question's document moved to `concluded` (a state-history entry, the conclusion, the adopted reading and
      its claim, the falsifier or the override pair, a Session Log entry). `refused` when its state history cannot be
      extended in place. */
+  /** @param {string} text @param {HeldBundle} b
+   *  @param {{concl: string, adopted: {version: string, claim: string}, fals: string, noFals: boolean, who: string, when: string}} facts
+   *  @returns {{text: string, refused?: undefined} | {refused: BasisVersionsRefusal, text?: undefined}} */
   static #concludedText(text, b, { concl, adopted, fals, noFals, who, when }) {
     const withHistory = appendStateHistory(text, { timestamp: when, from_state: b.current_state, to_state: "concluded",
                                                    blurb: concl, author: who });
@@ -286,6 +392,7 @@ export class ConcludeFamily {
      conclusion row is appended (one promotion of the question, one of the project); without one the question moves
      to `concluded`. Every refusal of a conclusion stands (the caller has applied R16's in order); one refusal refuses
      all and writes nothing, so every text is built and every check run before the first promotion. */
+  /** @param {OwnReadingArgs} args @returns {ConcludeAnswer} */
   #concludeOwnReading({ target, b, text, fm, pid, projRow, pfm, reading, concl, fals, noFals, comm, bias, who, viewer,
                         affirmed, preview }) {
     if (pid && !drawsOn(pfm, target))
@@ -293,15 +400,17 @@ export class ConcludeFamily {
                detail: localize("basis-versions.conclude.pid_does_not_draw_on_2", "{pid} does not draw on {target}, so it has no stance on it to conclude. Cite the question into the project first.", { pid: String(pid), target: String(target) }) };
     /* the legs the question stands on: its basis legs whose `cites` edge the question has not severed */
     const refs = Array.isArray(fm.references) ? fm.references : [];
-    const live = (Array.isArray(fm.basis) ? fm.basis : []).filter((l) => {
-      if (!l || typeof l !== "object" || typeof l.target !== "string") return false;
+    /** @type {FrontMap[]} the legs the filter keeps are objects */
+    const live = (Array.isArray(fm.basis) ? fm.basis : []).flatMap(frontMapOrNone).filter((l) => {
+      if (typeof l.target !== "string") return false;
       const t = l.target.trim();
-      const cites = refs.filter((x) => x && typeof x === "object" && x.rel === "cites" && String(x.target ?? "").trim() === t);
+      const cites = refs.flatMap(frontMapOrNone).filter((x) => x.rel === "cites" && String(x.target ?? "").trim() === t);
       return !(cites.length && cites.every((x) => x.status === "severed"));
     });
-    if (!live.length) return actNoBasis(noBasisDetail(), { target });
+    /* inquiry's actNoBasis states no answer kind (its `ok` reads as boolean); it always answers `ok: false` */
+    if (!live.length) return /** @type {RelayedRefusal} */ (actNoBasis(noBasisDetail(), { target }));
     const taken = new Set((Array.isArray(fm.basis_versions) ? fm.basis_versions : [])
-      .map((r) => fmSafe(r?.name ?? "")));
+      .map((r) => fmSafe(asFrontMap(r)?.name ?? "")));
     let n = 1;
     while (taken.has(`reading-${n}`)) n++;
     const name = `reading-${n}`;
@@ -314,10 +423,11 @@ export class ConcludeFamily {
     const used = new Set(supporting.map((l) => String(l.ground ?? "").trim()).filter(Boolean));
     const when = this.k.bv.now();
     const grounds = labelled
-      ? (Array.isArray(fm.grounds) ? fm.grounds : []).filter((g) => g && typeof g === "object" && used.has(String(g.ground ?? "").trim()))
+      ? (Array.isArray(fm.grounds) ? fm.grounds : []).flatMap(frontMapOrNone).filter((g) => used.has(String(g.ground ?? "").trim()))
           .map((g) => ({ ground: g.ground, asserted_by: g.asserted_by, at: g.at, statement: g.statement }))
       : supporting.length ? [{ ground: "g1", asserted_by: SUFFICIENCY_UNCLAIMED, at: when }] : [];
     const legs = live.map((l) => {
+      /** @type {{[field: string]: FrontValue | undefined}} */
       const o = {};
       for (const k of LEG_COPY_KEYS) o[k] = k === "ground" && !labelled && l.role !== "cuts_against" ? "g1" : l[k];
       return o;
@@ -340,14 +450,19 @@ export class ConcludeFamily {
     if (qtext === null)
       return { ok: false, reason: "UNSPLICEABLE_BASIS", target,
                detail: localize("basis-versions.conclude.this_questions_version_block_is", "this question's version block is in a shape the restricted frontmatter grammar cannot extend in place, so nothing was written.") };
+    /** @type {ConclusionEntry} */
     const facts = { act: "concluded", version: name, claim: reading, falsifier: fals, noFals, commentary: comm,
                     bias: bias.entries, biasSha: pid && bias.entries.length ? forced.lensSha : null, who, when };
+    /** @type {OwnReadingBase} */
     const base = { ok: true, target, own_reading: true, version: name, author: who, at: when, weight: "single",
                    claim: { state: "adopted", text: reading, version: name }, basis_legs: legs.length,
                    affirmed: aff.parts === null ? null : aff.parts.split("\t"), falsifier: fals,
                    falsifier_override: noFals ? { by: who, at: when } : null };
-    let finish, receipt;
-    if (pid) {
+    /** @type {() => ConcludeAnswer} */
+    let finish;
+    /** @type {OwnProjectReceipt | OwnNoProjectReceipt} */
+    let receipt;
+    if (pid && projRow) {
       /* both rows of the project, built now so a block that cannot take them refuses before anything is written */
       const md = this.k.doc(pid);
       if (md === null)
@@ -405,6 +520,7 @@ export class ConcludeFamily {
 
   /* R48: bias R49's answer, through the instance or function the factory handed; a source that throws or is absent
      answers undetermined (null), which refuses as not in force. */
+  /** @param {StatementInForceArgs} args @returns {StatementInForce | null} */
   #statementInForce(args) {
     try {
       let src = this.k.bv.biasSource;
@@ -415,11 +531,14 @@ export class ConcludeFamily {
 
   /* The conclusion record's ONE writer (R18, R20, R21), paired with `conclusionRecordOf`, its one reader: it only ever
      appends, then promotes the PROJECT. */
+  /** @param {HeldBundle} projectRow @param {string} inquiryId @param {ConclusionEntry} f
+   *  @returns {PromoteAnswer | BasisVersionsRefusal} */
   #setProjectConclusion(projectRow, inquiryId, f) {
     const pid = projectRow.bundle_id;
     const md = this.k.doc(pid);
     if (md === null)
       return { ok: false, reason: "NO_DOCUMENT", detail: localize("basis-versions.conclude.pid_has_no_readable_file", "{pid} has no readable file, so its conclusion cannot be recorded", { pid: String(pid) }) };
+    /** @type {FrontMap} */
     const pfm = parseFrontmatter(md).data || {};
     /* R51: an own reading is also what the project stands on, written in the same promotion as its conclusion */
     let text = f.alsoCurrent ? setCurrentVersionRow(md, inquiryId, f.version, f.who, f.when) : md;
@@ -442,7 +561,8 @@ export class ConcludeFamily {
 
   /** R20 (REC-136): a project withdraws its conclusion by APPENDING a dated, authored `withdrawn` row; the conclusion it
    *  withdraws stays readable beside it (DEC-19). The no-project relationship is not withdrawn here (that is
-   *  `op=reopen`'s). Reached through `conclude` (`withdraw: true`), after its machine fence; `who` arrives judged. */
+   *  `op=reopen`'s). Reached through `conclude` (`withdraw: true`), after its machine fence; `who` arrives judged.
+   *  @param {WithdrawArgs} args @returns {ConcludeAnswer} */
   withdrawConclusion({ target, project = null, reason = "", viewer = null, who, identity = null }) {
     const actor = String(who ?? "").trim();
     if (!actor || isMachineIdentity(actor))

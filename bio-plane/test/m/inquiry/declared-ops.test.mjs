@@ -9,12 +9,21 @@ import { world, V } from "./fixture.mjs";
 
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b";
 const Q = "INQ-2026-0001-q", C1 = "INQ-2026-0002-a", C2 = "INQ-2026-0003-b";
-const sameCode = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
+/**
+ * An op's answer as these helpers read it: an object whose `ok`, `code` and `reason` are read when present.
+ * @typedef {{readonly ok?: unknown, readonly code?: unknown, readonly reason?: unknown}} OpAnswer
+ */
+/** an answer's members as these helpers read them; a value that is no object has none @param {unknown} v @returns {OpAnswer} */
+const asAnswer = (v) => (v && typeof v === "object" ? v : {});
+/** @param {unknown} x @param {unknown} y */
+const sameCode = (x, y) => { const p = asAnswer(x), r = asAnswer(y); return x && y && p.ok === r.ok && (p.code ?? p.reason) === (r.code ?? r.reason); };
 /* a refusal names a field by its code alone */
-const named = (codes) => (answer, field) => !!answer && typeof answer === "object"
-  && (codes[field] || []).some((c) => answer.code === c || answer.reason === c);
+/** @param {{[field: string]: string[]}} codes */
+const named = (codes) => /** @param {unknown} answer @param {string} field */ (answer, field) => !!answer && typeof answer === "object"
+  && (codes[field] || []).some((c) => asAnswer(answer).code === c || asAnswer(answer).reason === c);
 /* the call as the door runs it: the stamps in the address, every field in the body, the arm asked of a fresh owner */
-const mk = (op) => async (fields) => {
+/** @param {"inquirydivide" | "inquiryground"} op */
+const mk = (op) => /** @param {{[field: string]: unknown}} fields */ async (fields) => {
   const w = world(); w.doc(A); w.doc(B);
   w.inquiry(Q, { legs: [{ target: A }, { target: B }] });
   const url = new URL(`http://x/?op=${op}&viewer=admin&author=${encodeURIComponent(V("alice"))}`);
