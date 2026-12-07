@@ -262,6 +262,8 @@ import { readAmount, fiscalKeyOf } from "./money-cells.mjs";
  *  @param {unknown} v @returns {v is BoundTable} */
 const isTable = (v) => plain(v) && isList(v.fields);
 /** R6: a standard's standing, as the threshold or provision holds it. @typedef {{ state: string, why: Given, version?: Given }} Standing6 */
+/** R6: a threshold as a calculation holds it: the member's own members, beside the figure read and the standard's standing.
+ *  @typedef {GivenRecord & { standing?: Standing6 | null }} ThresholdHeld */
 /** What `standards.inForceAt` answers, each member as this module reads it. @typedef {{ readonly ok?: boolean, readonly reason?: string,
  *    readonly detail?: string, readonly why?: Given, readonly state?: string, readonly version?: Given, readonly rests_on?: Given,
  *    readonly answer?: Given, readonly bindingness?: Given }} StandardAnswer */
@@ -339,7 +341,7 @@ const isTable = (v) => plain(v) && isList(v.fields);
  *    calculation: { calc_id: string, question: string, period: Period, recipe: RecipeShape, method_version: string, result_key: string,
  *      inputs: ReadInput[], results: { [step: string]: Computed } },
  *    calc_id: string, project: string | null, question: string, terms: GivenRecord | null, period: Period, kind: string, inputs: readonly GivenRecord[],
- *    threshold: GivenRecord | null, evidences: readonly EvidenceRef[] | null, result_key: string, results: Results, computed_at: string, method_version: string,
+ *    threshold: ThresholdHeld | null, evidences: readonly EvidenceRef[] | null, result_key: string, results: Results, computed_at: string, method_version: string,
  *    method_note: string | null, recompute_status: string, recompute: RecomputeHeld | null, accepted_by: string | null, accepted_at: string | null,
  *    created_by: string, created_at: string, grade: GradeFacts, says: string }} ReadAnswer */
 /** R30 (N576): what `gradeFactsOf` answers. @typedef {{ found: false } | { found: true, accepted: boolean, capture: GradeWhy, inputs: InputGrade[],
@@ -2491,7 +2493,7 @@ export class Calculations {
     const calculation = { calc_id: c.calc_id, question: c.question, period: /** @type {Period} */ (parse(c.period_json)), recipe: /** @type {RecipeShape} */ (parse(c.recipe_json)),
       method_version: c.method_version, result_key: c.result_key, inputs, results: results ? results.steps || {} : {} };
     return { ok: true, found: true, calculation, calc_id: c.calc_id, project: c.project, question: c.question, terms: /** @type {GivenRecord | null} */ (parse(c.terms_json)),
-      period: /** @type {Period} */ (parse(c.period_json)), kind: c.kind, inputs: /** @type {readonly GivenRecord[]} */ (parse(c.inputs_json)), threshold: /** @type {GivenRecord | null} */ (parse(c.threshold_json)),
+      period: /** @type {Period} */ (parse(c.period_json)), kind: c.kind, inputs: /** @type {readonly GivenRecord[]} */ (parse(c.inputs_json)), threshold: /** @type {ThresholdHeld | null} */ (parse(c.threshold_json)),
       evidences: /** @type {readonly EvidenceRef[] | null} */ (parse(c.evidences_json)), result_key: c.result_key, results: /** @type {Results} */ (parse(c.results_json)), computed_at: c.computed_at,
       method_version: c.method_version, method_note: c.method_note ?? null, recompute_status: c.recompute_status,
       recompute: /** @type {RecomputeHeld | null} */ (parse(c.recompute_json)), accepted_by: c.accepted_by ?? null, accepted_at: c.accepted_at ?? null,

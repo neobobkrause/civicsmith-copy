@@ -101,6 +101,7 @@ test("R4 a table result calc-grammar answers streamed is stored and answered as 
     const c = await w.c.create({ question: name, period: PERIOD, kind: "total", inputs: [{ name: "t", table: t.sha }], recipe, by: V("bob") });
     assert.equal(c.ok, true, name);
     assert.ok(Array.isArray(c.results.output.rows), `${name}: rows, not a function`);
+    if (!("result" in asObjects)) assert.fail(`${name}: calc-grammar evaluates the recipe`);   /* JSON.parse of no result throws */
     assert.deepEqual(c.results.output, JSON.parse(JSON.stringify(asObjects.result)), `${name}: the row-object answer's table`);
     if (!c.ok) assert.fail(name);
     const read = await w.c.read({ calcId: c.calc_id, viewer: V("carol") });
