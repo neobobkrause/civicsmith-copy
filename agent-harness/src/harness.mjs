@@ -136,6 +136,116 @@
 import { levelEmptyHolds } from "../../bio-plane/src/run-rules/index.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 
+/* THE KINDS THIS MODULE STATES (coding standard S4). A run state is plain JSON the shell hands in and takes back; the
+   fields the table reads are named, and any other a caller carries rides along unread. */
+/** @typedef {null | boolean | number | string | JsonList | JsonObject} Json plain JSON data */
+/** @typedef {Json[]} JsonList */
+/** @typedef {{[key: string]: Json | undefined}} JsonObject */
+/**
+ * @typedef {Object} Citation one address the parent re-reads by
+ * @property {string} address
+ */
+/**
+ * @typedef {Object} Disagreement a pair of levels that disagree over one record (R19)
+ * @property {string} record
+ * @property {string[]} levels
+ */
+/**
+ * @typedef {Object} UndeterminedRead a read that was refused or silent (R51)
+ * @property {Json} [op]
+ * @property {Json} [id]
+ * @property {Json} [code]
+ */
+/**
+ * @typedef {Object} RunSession the run as the plane's run read publishes it; only its context is read here
+ * @property {RunContext | null | undefined} [context]
+ */
+/**
+ * @typedef {Object} RunContext what the run is about: its kind, its id and, for a project, the questions it cites
+ * @property {Json} [type]
+ * @property {Json} [id]
+ * @property {Json} [questions]
+ */
+/**
+ * @typedef {{
+ *   [key: string]: Json | undefined,
+ *   step?: string | null | undefined,
+ *   pass?: Json | undefined,
+ *   maxPasses?: Json | undefined,
+ *   mode?: Json | undefined,
+ *   bound?: string | null | undefined,
+ *   budget?: Json | undefined,
+ *   targets?: JsonList | null | undefined,
+ *   reports?: JsonList | null | undefined,
+ *   reportsRefused?: JsonList | null | undefined,
+ *   rereads?: Json | undefined,
+ *   holdings?: JsonObject | null | undefined,
+ *   candidates?: JsonList | null | undefined,
+ *   queue?: JsonList | null | undefined,
+ *   submission?: JsonObject | null | undefined,
+ *   refusal?: JsonObject | null | undefined,
+ *   refusedSubmission?: JsonObject | null | undefined,
+ *   adjusted?: Json | undefined,
+ *   passAdded?: Json | undefined,
+ *   composed?: Json | undefined,
+ *   kept?: Json | undefined,
+ *   wrote?: Json | undefined,
+ *   written?: Json | undefined,
+ *   scope?: JsonObject | null | undefined,
+ *   disagreed?: JsonList | null | undefined,
+ *   disagreements?: JsonList | null | undefined,
+ *   resumeAt?: Json | undefined,
+ *   resumeBasis?: Json | undefined,
+ *   resumedFrom?: Json | undefined,
+ *   reads?: JsonList | null | undefined,
+ *   undetermined?: JsonList | null | undefined,
+ *   level?: Json | undefined,
+ *   observed?: Json | undefined,
+ *   governed?: Json | undefined,
+ *   condition?: Json | undefined
+ * }} RunState the run state the shell passes in and receives back
+ */
+/**
+ * @typedef {Object} Decision what the table decides: the step it goes to and why
+ * @property {string} step
+ * @property {string} why
+ * @property {string} [bound]
+ * @property {string} [reason]
+ * @property {boolean} [pass_done]
+ */
+/**
+ * @typedef {Object} DecisionSeen a decision as `stepLog` and `advance` read it; every field may be absent
+ * @property {string | null} [step]
+ * @property {string | null} [why]
+ * @property {string | null} [bound]
+ * @property {boolean | null} [pass_done]
+ */
+/**
+ * @typedef {Object} FlowRow one row of a control-flow table
+ * @property {string} does
+ * @property {string | null} judged
+ * @property {boolean} logs
+ * @property {string[]} to
+ */
+/** @typedef {{[step: string]: FlowRow}} FlowTable */
+/**
+ * @typedef {{[step: string]: FlowRow, "gate-mode": FlowRow, resume: FlowRow, plan: FlowRow, fanout: FlowRow,
+ *   collect: FlowRow, compose: FlowRow, dedup: FlowRow, submit: FlowRow, adjust: FlowRow, "next-pass": FlowRow,
+ *   close: FlowRow}} ControlFlow
+ */
+/**
+ * @typedef {{[step: string]: FlowRow, "gate-mode": FlowRow, resume: FlowRow, read: FlowRow,
+ *   compose: FlowRow, dedup: FlowRow, submit: FlowRow, adjust: FlowRow, close: FlowRow}} PlanFlow
+ */
+/**
+ * @typedef {Object} Mode one mode of the table, and whether it is deployed
+ * @property {boolean} deployed
+ * @property {string} does
+ */
+/**
+ * @typedef {{[mode: string]: Mode, check: Mode, investigate: Mode, extract: Mode, plan: Mode}} Modes
+ */
+
 /* THE FOUR LEVELS, IN FAN-OUT ORDER.
  *
  * CLAUDE.md's standing section: when anything goes looking it "may need to
@@ -181,6 +291,7 @@ export const LEVELS = ["meaning", "content", "document", "internet"];
  * `LEVELS`, that every value is one the plane holds, and that the pairing is the
  * one `reportsAs` produces — floor and ceiling both. A fifth level, or a
  * renamed one, fails this member's suite rather than being refused live. */
+/** @type {Readonly<{[level: string]: string, meaning: "meaning", content: "content", document: "documents", internet: "internet"}>} */
 export const REPORTING_LEVEL = Object.freeze({
   meaning: "meaning", content: "content", document: "documents", internet: "internet",
 });
@@ -193,6 +304,7 @@ export const REPORTING_LEVEL = Object.freeze({
  * what flips it. Flipping it is an EDIT TO THIS FILE under review — which is the
  * point, because a mode that could be enabled by a request parameter would be a
  * gate the caller holds. */
+/** @type {Modes} */
 export const MODES = {
   check:       { deployed: true,
                  does: localize("agent-harness.harness.mode_check_does", "read an EXISTING conclusion adversarially (DEC-24's CHECK role, §2)") },
@@ -268,6 +380,7 @@ export const NOT_OUR_BOUNDS = {
  * carries one is a row where judgement happens, and every row that does not is a
  * row where nothing is up to the model. Read the two columns together and the
  * §14b.4 table is visible as data: what is scripted, and what is judged. */
+/** @type {ControlFlow} */
 export const CONTROL_FLOW = {
   "gate-mode": {
     does:   localize("agent-harness.harness.sk_4s_gate_refuse_a", "SK-4's gate: refuse a mode that is not deployed, before anything is spent"),
@@ -381,18 +494,19 @@ export const FIRST_STEP = "gate-mode";
  *  UNDETERMINED and STATED: a candidate then carries its own target, which the plane bounds, and a
  *  table-made candidate with none is refused by the plane in its own words. `basis` says which of these is
  *  true, so the run's output never implies a target it does not hold. */
+/** @param {RunSession | null | undefined} session @returns {{target: string | null, basis: string}} */
 export function runContextTarget(session) {
   const ctx = session && typeof session === "object" ? session.context : null;
   const type = ctx && typeof ctx.type === "string" ? ctx.type : null;
   const id = ctx && ctx.id != null && String(ctx.id).trim() !== "" ? String(ctx.id).trim() : null;
-  if (!id) return { target: null, basis: localize("agent-harness.harness.undetermined_the_run_read_published", "UNDETERMINED: the run read published no context id") };
+  if (!id || !ctx) return { target: null, basis: localize("agent-harness.harness.undetermined_the_run_read_published", "UNDETERMINED: the run read published no context id") };
   if (type === "project") {
     if (!Array.isArray(ctx.questions))
       return { target: null,
                basis: localize("agent-harness.harness.undetermined_a_run_over_a_project", "UNDETERMINED: a run over a project lands on a question the project confirmed-cites, and the run read does not publish that set; a candidate names its own target, never the project id") };
     const qs = [...new Set(ctx.questions.filter((q) => typeof q === "string" && q.trim() !== "")
-                                        .map((q) => q.trim()))];
-    if (qs.length === 1) return { target: qs[0], basis: localize("agent-harness.harness.the_one_question_the_runs", "the one question the run's project confirmed-cites") };
+                                        .map((q) => String(q).trim()))];
+    if (qs.length === 1) return { target: qs[0] ?? null, basis: localize("agent-harness.harness.the_one_question_the_runs", "the one question the run's project confirmed-cites") };
     if (qs.length === 0)
       return { target: null,
                basis: localize("agent-harness.harness.undetermined_the_runs_project_confirms_no", "UNDETERMINED: the run's project confirmed-cites no question this run can see; a candidate names its own target, never the project id") };
@@ -425,13 +539,24 @@ export function runContextTarget(session) {
  *  the observation-log address that establishes it (`SUGGEST_EMPTY_LEVEL_UNSTATED`).
  *  Absence at one level is not evidence of absence at the next, so one candidate
  *  per empty level and never one for the run. */
+/**
+ * @typedef {Object} LevelEmptyCandidate a level-empty suggestion the table composes (§9)
+ * @property {"level-empty"} kind
+ * @property {string | null} target
+ * @property {string | undefined} level
+ * @property {Json} observed_at
+ * @property {string} name
+ * @property {string} description
+ */
+/** @param {RunState | null | undefined} state @param {string | null} [target] @returns {LevelEmptyCandidate[]} */
 export function emptyLevelCandidates(state, target) {
   const reports = Array.isArray(state?.reports) ? state.reports : [];
   const unscoped = new Set(levelsWithoutScope(state).map((x) => x.level));
+  /** @type {LevelEmptyCandidate[]} */
   const out = [];
   for (const level of LEVELS) {
-    const r = reports.find((x) => x && x.level === level);
-    if (!r || r.state !== "LOOKED_ABSENT" || unscoped.has(level)) continue;
+    const r = reports.find((x) => field(x, "level") === level);
+    if (!r || field(r, "state") !== "LOOKED_ABSENT" || unscoped.has(level)) continue;
     const reported = REPORTING_LEVEL[level];
     out.push({
       kind: "level-empty",
@@ -441,7 +566,7 @@ export function emptyLevelCandidates(state, target) {
       /* THE ADDRESS OF THE SEARCH THAT ESTABLISHES IT. The report carries where
          in the observation log it was written; a level-empty with no address is
          the one shape a later reader cannot check, and PL-3 refuses it. */
-      observed_at: r.observed_at ?? null,
+      observed_at: field(r, "observed_at") ?? null,
       /* D-323 — THE SEPARATOR IS A DASH, AND IT WAS A COLON UNTIL 2026-09-13.
          `VERSION_NAME_RE` is `/^[a-z0-9][a-z0-9 ._-]{0,63}$/i` and has NO COLON
          in it, so `level-empty:<level>` — the name THIS FUNCTION mints, the
@@ -490,7 +615,7 @@ export function emptyLevelCandidates(state, target) {
          in the run's log, which this description points to. */
       /* R13 (R085-23; K3510): the description names the question as "this question", never its record id. The id
          is the plane's to show with the question, and a raw id here reached the reader verbatim (`question.mjs`). */
-      description: localize("agent-harness.harness.this_run_searched_the_reported", "this run searched the {reported} level of this question and found nothing supportable there; the search that establishes it is written in the run's observation log at {String}.", { reported: String(reported), String: String(String(r.observed_at ?? "(no address)")) }),
+      description: localize("agent-harness.harness.this_run_searched_the_reported", "this run searched the {reported} level of this question and found nothing supportable there; the search that establishes it is written in the run's observation log at {String}.", { reported: String(reported), String: String(String(field(r, "observed_at") ?? "(no address)")) }),
     });
   }
   return out;
@@ -501,13 +626,24 @@ export function emptyLevelCandidates(state, target) {
  *  documents}}`, set by the shell from the plane's four-level statement of each read (`retrieval` R13) and never from
  *  a report's words or a judgement: a level with no read, or whose `documents` is below 1, was not looked at, so no
  *  absence is written for it (`emptyLevelCandidates` composes none). A level absent from `scope` has no read. Pure. */
+/**
+ * @typedef {Object} UnscopedLevel a level reported empty over a scope with no document in it, with run-rules R35's answer
+ * @property {string} level
+ * @property {boolean} holds
+ * @property {string} code
+ * @property {string} check
+ * @property {string} translation
+ */
+/** @param {RunState | null | undefined} state @returns {UnscopedLevel[]} */
 export function levelsWithoutScope(state) {
   const reports = list(state?.reports);
+  /** @type {JsonObject} */
   const scope = record(state?.scope) || {};
+  /** @type {UnscopedLevel[]} */
   const out = [];
   for (const level of LEVELS) {
-    const r = reports.find((x) => x && x.level === level);
-    if (!r || r.state !== "LOOKED_ABSENT") continue;
+    const r = reports.find((x) => field(x, "level") === level);
+    if (!r || field(r, "state") !== "LOOKED_ABSENT") continue;
     const read = record(scope[level]);
     const answer = levelEmptyHolds({ scope: read && Number(read.reads) >= 1 ? read : {} });
     if (answer !== true) out.push({ level, ...answer });
@@ -521,6 +657,7 @@ export function levelsWithoutScope(state) {
    reasoning transplanted — a hand-rolled synchronous hash would put a collision
    argument underneath the mechanism that decides whether a caller is told the
    truth about its own submission. */
+/** @param {Json | undefined} value @returns {string} */
 export function canonical(value) {
   if (value === null || typeof value !== "object") return JSON.stringify(value ?? null);
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
@@ -529,6 +666,7 @@ export function canonical(value) {
 
 /** Did `adjust` actually adjust? F10's precondition, as a function so the table
  *  and the suite ask it the same way. */
+/** @param {Json | undefined} before @param {Json | undefined} after @returns {boolean} */
 export function adjustedFrom(before, after) {
   return canonical(before ?? null) !== canonical(after ?? null);
 }
@@ -536,8 +674,9 @@ export function adjustedFrom(before, after) {
 /* A budget row the table can read whatever shape the plane handed back. Absent
    is NOT zero: an unknown allowance must not read as an exhausted one, because
    that would stop a run and name a bound that never bit. */
+/** @param {Json | undefined} budget @param {string} bound @returns {{allowed: number, consumed: number} | null} */
 const allowance = (budget, bound) => {
-  const row = (budget || {})[bound];
+  const row = record(record(budget)?.[bound]);
   if (!row) return null;
   const allowed = Number(row.allowed);
   const consumed = Number(row.consumed) || 0;
@@ -551,7 +690,9 @@ const allowance = (budget, bound) => {
  *  continue past an exhausted budget. Deterministic in its ORDER too: the bounds
  *  are asked in `BUDGET_BOUNDS` order so two runs in the same state name the
  *  same bound, which is what lets a suite pin the answer. */
+/** @param {RunState | null | undefined} state @returns {string | null} */
 export function stopBecause(state) {
+  /** @type {RunState} */
   const s = state || {};
   for (const bound of BUDGET_BOUNDS) {
     const row = allowance(s.budget, bound);
@@ -570,6 +711,7 @@ export function stopBecause(state) {
 export const DEFAULT_MAX_PASSES = 3;
 
 /** The pass limit for a run's `max_passes`: the figure when it is a positive number, else `DEFAULT_MAX_PASSES`. */
+/** @param {Json | undefined} maxPasses @returns {number} */
 export function passLimit(maxPasses) {
   const n = Number(maxPasses);
   return Number.isFinite(n) && n > 0 ? n : DEFAULT_MAX_PASSES;
@@ -577,7 +719,9 @@ export function passLimit(maxPasses) {
 
 /** THE GATE, the first row of either table (R2): a mode that is not deployed closes `mode-not-deployed` before any
  *  bound is consulted; a deployed one goes on to `resume`. Pure. */
+/** @param {RunState | null | undefined} state @returns {Decision} */
 export function gateStep(state) {
+  /** @type {RunState} */
   const s = state || {};
   /* A mode that is not deployed must not even be able to report that it ran out of budget. */
   const key = String(s.mode || "");
@@ -616,6 +760,7 @@ export function gateStep(state) {
  *  Returns `{ step, why }`. `why` is a sentence for the observation log, so the
  *  log says WHERE it stopped and WHY in the table's own words rather than in a
  *  model's — §11's whole argument for the log existing. */
+/** @param {RunState | null | undefined} state @returns {Decision} */
 export function nextStep(state) {
   return nothingWrittenGuard(state || {}, tableStep(state));
 }
@@ -625,10 +770,13 @@ export function nextStep(state) {
    dropped there as already held are on the record, so they are not lost), `wrote` the writes that succeeded; the shell's
    `written` list is honoured too. With no `kept` the figure falls to `composed`. */
 export const NOTHING_WRITTEN = "nothing-written";
+/** @param {Json | undefined} v @returns {number} */
 const countOf = (v) => (Array.isArray(v) ? v.length : Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0);
 
 /** The sentence a close states when a run composed candidates and wrote none, else null. Pure. */
+/** @param {RunState | null | undefined} state @returns {string | null} */
 function nothingWrittenReason(state) {
+  /** @type {RunState} */
   const s = state || {};
   const composed = countOf(s.composed);
   const kept = s.kept === undefined || s.kept === null ? composed : countOf(s.kept);
@@ -637,13 +785,16 @@ function nothingWrittenReason(state) {
   return localize("agent-harness.harness.nothing_written_composed_candidate_s", "nothing written: {composed} candidate(s) composed, {kept} sent to be written, none written{v1}", { composed: String(composed), kept: String(kept), v1: refused });
 }
 
+/** @param {RunState} s @param {Decision} decision @returns {Decision} */
 function nothingWrittenGuard(s, decision) {
   if (decision.step !== "close" || decision.bound !== "completed") return decision;
   const reason = nothingWrittenReason(s);
   return reason ? { ...decision, bound: NOTHING_WRITTEN, reason, why: `${decision.why}; ${reason}` } : decision;
 }
 
+/** @param {RunState | null | undefined} state @returns {Decision} */
 function tableStep(state) {
+  /** @type {RunState} */
   const s = state || {};
   const at = String(s.step || FIRST_STEP);
   const row = CONTROL_FLOW[at];
@@ -667,7 +818,7 @@ function tableStep(state) {
         return { step: s.resumeAt,
                  why: localize("agent-harness.harness.this_runs_last_tick_published", "this run's last tick published its state at '{resumeAt}' with {v1} pass(es) done, and its log carries {v2} observation(s); continuing rather than restarting (§14b.7)", { resumeAt: String(s.resumeAt), v1: String(Number(s.pass) || 0), v2: String(Number(s.resumedFrom) || 0) }) };
       return { step: "plan",
-               why: (s.resumedFrom > 0
+               why: (Number(s.resumedFrom) > 0
                  ? localize("agent-harness.harness.this_runs_log_carries_observations", "this run's log carries {resumedFrom} observation(s); continuing rather than restarting (§14b.7)", { resumedFrom: String(s.resumedFrom) })
                  : localize("agent-harness.harness.this_runs_log_is_empty", "this run's log is empty; starting the first pass"))
                   + (s.resumeBasis ? `. ${s.resumeBasis}` : "") };
@@ -753,7 +904,9 @@ function tableStep(state) {
 /** THE MOVE FROM ONE ROW TO THE NEXT, as the driver applies it. Pure. `adjust` alone carries the refusal and the
  *  bytes that earned it; every other move clears them, so a stale refusal cannot route a later step into an adjust
  *  it did not earn. The pass counter moves on ENTERING `next-pass`: a pass counts when it is done (R3). */
+/** @param {RunState | null | undefined} state @param {DecisionSeen | null | undefined} decision @returns {RunState} */
 export function advance(state, decision) {
+  /** @type {RunState} */
   const s = state || {};
   const to = String((decision && decision.step) || "close");
   /* R19: the pairs the step just stated are settled once leaving `compose`, the named list spent with them. */
@@ -791,8 +944,11 @@ export const RESUMABLE = ["step", "pass", "targets", "reports", "reportsRefused"
                           "composed", "kept", "wrote", "scope", "disagreed"];
 
 /** The scratch a tick publishes: the table's own fields, nothing else. */
+/** @param {RunState | null | undefined} state @returns {RunState} */
 export function resumableState(state) {
+  /** @type {RunState} */
   const s = state || {};
+  /** @type {RunState} */
   const out = {};
   for (const k of RESUMABLE) out[k] = s[k] === undefined ? null : s[k];
   return out;
@@ -813,6 +969,7 @@ export function resumableState(state) {
 export const STATE_RESTART_STEPS = ["next-pass", "close"];
 
 /** The UTF-8 length of a state's JSON: ai-runs R45's measure. */
+/** @param {Json | undefined} state @returns {number} */
 export function stateBytes(state) {
   return new TextEncoder().encode(JSON.stringify(state ?? null)).length;
 }
@@ -820,6 +977,12 @@ export function stateBytes(state) {
 /** `{ state, bytes, restarted }`: the state a tick may publish under `limit`. With no positive limit (the plane
  *  publishes none), the state as it is. `restarted` is null when it fits, else `{ bytes, limit, at }`: the measured
  *  size of the state that did not fit and the step the published one restarts at. */
+/**
+ * @param {RunState | null | undefined} state
+ * @param {Json | undefined} limit
+ * @param {FlowTable} [flow]
+ * @returns {{state: RunState, bytes: number, restarted: {bytes: number, limit: number, at: string} | null}}
+ */
 export function publishableState(state, limit, flow = CONTROL_FLOW) {
   const full = resumableState(state);
   const bytes = stateBytes(full);
@@ -827,18 +990,24 @@ export function publishableState(state, limit, flow = CONTROL_FLOW) {
   if (!(Number.isFinite(ceiling) && ceiling > 0) || bytes <= ceiling) return { state: full, bytes, restarted: null };
   /* `PLAN_FLOW`'s pass restarts at `read` (R6), `CONTROL_FLOW`'s at `plan`. */
   const at = flow === PLAN_FLOW ? (full.step === "close" ? "close" : "read")
-    : (STATE_RESTART_STEPS.includes(full.step) ? full.step : "plan");
+    : (typeof full.step === "string" && STATE_RESTART_STEPS.includes(full.step) ? full.step : "plan");
   const restart = resumableState({ step: at, pass: full.pass, adjusted: false, passAdded: full.passAdded,
     composed: full.composed, kept: full.kept, wrote: full.wrote, scope: full.scope,
     disagreed: full.disagreed });
   return { state: restart, bytes: stateBytes(restart), restarted: { bytes, limit: ceiling, at } };
 }
 
+/** @param {Json | undefined} v @returns {JsonList} */
 const list = (v) => (Array.isArray(v) ? v : []);
+/** @param {Json | undefined} v @returns {JsonObject | null} */
 const record = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
+/** A member of a plain object, or undefined for any other value (as reading it off that value gives).
+ *  @param {Json | undefined} v @param {string} k @returns {Json | undefined} */
+const field = (v, k) => (v !== null && typeof v === "object" && !Array.isArray(v) ? v[k] : undefined);
 
 /** The steps a published state may name for a table to continue from: `resume`'s edges, and for `PLAN_FLOW` also
  *  `compose`, whose reads a state does not carry, so it continues by reading again (R6). */
+/** @param {FlowTable} [flow] @returns {string[]} */
 export const resumeTargets = (flow = CONTROL_FLOW) =>
   (flow === PLAN_FLOW ? [...PLAN_FLOW.resume.to, "compose"] : CONTROL_FLOW.resume.to);
 
@@ -846,6 +1015,11 @@ export const resumeTargets = (flow = CONTROL_FLOW) =>
  *  row `resume` may move to, with the state's table fields; otherwise `at` is null and `basis` says why the run
  *  starts its pass at `plan`: no state published (null, or the empty scratch a run opens with), or one naming no
  *  step this table continues at. */
+/**
+ * @param {Json | undefined} published
+ * @param {FlowTable} [flow]
+ * @returns {{at: string | null, state: RunState | null, basis: string | null}}
+ */
 export function resumeFrom(published, flow = CONTROL_FLOW) {
   const p = record(published);
   if (!p || !Object.prototype.hasOwnProperty.call(p, "step") || p.step == null)
@@ -908,8 +1082,22 @@ export function resumeFrom(published, flow = CONTROL_FLOW) {
 export const PRESENT_UNBACKED_NOTE = localize("agent-harness.harness.the_model_judged_present_at",
   "the model judged PRESENT at this step, but this entry can name nothing that was found, and the record refuses a PRESENT that names nothing (C-22.10) — so it is recorded as LOOKED_INDETERMINATE: a look happened, and the record cannot tell from it that the thing is there");
 
+/**
+ * @typedef {Object} StepLogEntry the observation a control-flow step writes
+ * @property {Json} level
+ * @property {string} subject
+ * @property {Json} state
+ * @property {boolean} governed
+ * @property {Json} condition
+ * @property {boolean} terminal
+ * @property {string | null} bound
+ * @property {string} detail
+ */
+/** @param {RunState | null | undefined} state @param {DecisionSeen | null | undefined} decision @returns {StepLogEntry | null} */
 export function stepLog(state, decision) {
+  /** @type {RunState} */
   const s = state || {};
+  /** @type {DecisionSeen} */
   const d = decision || {};
   /* R26, K148 — A STEP THAT LOOKED AT NOTHING WRITES NO ENTRY. This entry used to default to `NEVER_LOOKED`, and
      the record refuses that state from every member entry (observation-log R3: NEVER_LOOKED is the absence of a
@@ -957,14 +1145,19 @@ export const NOT_JUDGEABLE = ["pass", "maxPasses", "step", "budget", "mode", "bo
    (a free-text key would reach the member's statement). Applied at `compose` only. */
 export const DISAGREEMENTS_MAX = 10;
 
+/** @type {readonly Json[]} */
+const LEVEL_VALUES = LEVELS;
+
+/** @param {Json | undefined} p @returns {p is Disagreement} */
 const isPair = (p) => {
   const x = record(p);
   return !!x && Object.keys(x).every((k) => k === "record" || k === "levels")
     && typeof x.record === "string" && x.record.trim() !== ""
-    && Array.isArray(x.levels) && x.levels.length === 2 && x.levels.every((l) => LEVELS.includes(l)) && x.levels[0] !== x.levels[1];
+    && Array.isArray(x.levels) && x.levels.length === 2 && x.levels.every((l) => LEVEL_VALUES.includes(l)) && x.levels[0] !== x.levels[1];
 };
 
 /** The keys of a malformed `disagreements` value, as `applyJudgement` names them. */
+/** @param {Json | undefined} v @returns {string[]} */
 function badDisagreements(v) {
   if (!Array.isArray(v)) return ["disagreements"];
   const bad = v.slice(DISAGREEMENTS_MAX).map((_, i) => `disagreements[${DISAGREEMENTS_MAX + i}]`);
@@ -974,20 +1167,23 @@ function badDisagreements(v) {
     if (!x) { bad.push(`disagreements[${i}]`); return; }
     for (const k of Object.keys(x)) if (k !== "record" && k !== "levels") bad.push(`disagreements[${i}].${k}`);
     if (!(typeof x.record === "string" && x.record.trim() !== "")) bad.push(`disagreements[${i}].record`);
-    if (!(Array.isArray(x.levels) && x.levels.length === 2 && x.levels.every((l) => LEVELS.includes(l)) && x.levels[0] !== x.levels[1]))
+    if (!(Array.isArray(x.levels) && x.levels.length === 2 && x.levels.every((l) => LEVEL_VALUES.includes(l)) && x.levels[0] !== x.levels[1]))
       bad.push(`disagreements[${i}].levels`);
   });
   return bad;
 }
 
 /** A pair's identity: its record and its two levels, whichever order they were named in. */
+/** @param {Disagreement} p @returns {string} */
 export const disagreementKey = (p) => canonical([p.record, ...[...p.levels].sort()]);
 
 /** R19: the named pairs not yet settled: those of `state.disagreements` whose key is not in `state.disagreed`, each
  *  once, in order, while the run's settled pairs stay at most `DISAGREEMENTS_MAX`. `advance` adds them to `disagreed`
  *  when the step leaves `compose`. A pair adds no candidate, changes no `passAdded` and opens no pass. Pure. */
+/** @param {RunState | null | undefined} state @returns {Disagreement[]} */
 export function disagreementsToSettle(state) {
   const held = new Set(list(state?.disagreed));
+  /** @type {Disagreement[]} */
   const out = [];
   for (const p of list(state?.disagreements)) {
     if (held.size + out.length >= DISAGREEMENTS_MAX) break;
@@ -999,7 +1195,12 @@ export function disagreementsToSettle(state) {
   return out;
 }
 
+/**
+ * @typedef {{ok: true, state: RunState} | {ok: false, overreach: string[], detail: string}} JudgementResult
+ */
+/** @param {RunState | null | undefined} state @param {JsonObject | null | undefined} judgement @returns {JudgementResult} */
 export function applyJudgement(state, judgement) {
+  /** @type {JsonObject} */
   const j = judgement && typeof judgement === "object" ? judgement : {};
   const overreach = Object.keys(j).filter((k) => NOT_JUDGEABLE.includes(k));
   if (overreach.length)
@@ -1012,12 +1213,13 @@ export function applyJudgement(state, judgement) {
       return { ok: false, overreach: bad,
                detail: localize("agent-harness.harness.a_judgements_disagreements_are_at", "a judgement's disagreements are at most {DISAGREEMENTS_MAX} pairs, each a record id and two different levels of {LEVELS} and nothing else; {bad} breaks that.", { DISAGREEMENTS_MAX: String(DISAGREEMENTS_MAX), LEVELS: String(LEVELS.join(", ")), bad: String(bad.join(", ")) }) };
   }
+  /** @type {RunState} */
   const next = { ...state };
   for (const k of JUDGEABLE) {
     if (!Object.prototype.hasOwnProperty.call(j, k)) continue;
     if (k === "disagreements") {
       if (String((state || {}).step || "") === "compose")
-        next.disagreements = j.disagreements.map((p) => ({ record: p.record, levels: [...p.levels] }));
+        next.disagreements = list(j.disagreements).filter(isPair).map((p) => ({ record: p.record, levels: [...p.levels] }));
     } else next[k] = j[k];
   }
   return { ok: true, state: next };
@@ -1036,6 +1238,7 @@ export function applyJudgement(state, judgement) {
  * order to the plane (one submission at a time, a resent candidate keeping its place), so the order the plane stores
  * the run's proposals in is the assistant's order of strength. No candidate carries a score, a rank figure or a
  * strength: `OPTION_KEYS` is an exact key set and a candidate carrying any other key is refused by name. */
+/** @type {PlanFlow} */
 export const PLAN_FLOW = {
   "gate-mode": {
     does:   "the same gate: refuse a mode that is not deployed, before anything is spent",
@@ -1089,6 +1292,7 @@ export const PLAN_FLOW = {
 };
 
 /** Which table a run walks: `PLAN_FLOW` for mode `plan`, `CONTROL_FLOW` for every other word (R6). */
+/** @param {Json | undefined} mode @returns {ControlFlow | PlanFlow} */
 export const flowFor = (mode) => (mode === "plan" ? PLAN_FLOW : CONTROL_FLOW);
 
 /* R6: `stopBecause` asks `proposals` then `wallclock` for this table; `fetches` and `subsessions` are 0 on a plan-mode
@@ -1096,7 +1300,9 @@ export const flowFor = (mode) => (mode === "plan" ? PLAN_FLOW : CONTROL_FLOW);
 export const PLAN_BUDGET_BOUNDS = ["proposals", "wallclock"];
 export const PLAN_MAX_PASSES = 1;
 
+/** @param {RunState | null | undefined} state @returns {string | null} */
 export function planStopBecause(state) {
+  /** @type {RunState} */
   const s = state || {};
   for (const bound of PLAN_BUDGET_BOUNDS) {
     const row = allowance(s.budget, bound);
@@ -1107,7 +1313,9 @@ export function planStopBecause(state) {
 }
 
 /** `PLAN_FLOW` as a function, `nextStep`'s twin. Pure. */
+/** @param {RunState | null | undefined} state @returns {Decision} */
 export function nextPlanStep(state) {
+  /** @type {RunState} */
   const s = state || {};
   const at = String(s.step || FIRST_STEP);
   if (!PLAN_FLOW[at]) return { step: "close", why: localize("agent-harness.harness.at_is_not_a_row_2", "'{at}' is not a row in this table", { at: String(at) }), bound: "completed" };
@@ -1118,6 +1326,7 @@ export function nextPlanStep(state) {
              why: stopped === "completed"
                ? localize("agent-harness.harness.the_plans_one_pass_is_done", "the plan's one pass is done; the loop's termination is the table's and not the model's")
                : localize("agent-harness.harness.the_stopped_budget_is_spent_2", "the '{stopped}' budget is spent. §14b.6: when a bound stops a run, the log says WHICH bound and where", { stopped: String(stopped) }) };
+  /** @param {string} why @returns {Decision} */
   const done = (why) => ({ step: "close", bound: "completed", why, pass_done: true });
   const queue = s.queue || [];
   switch (at) {
@@ -1153,6 +1362,7 @@ export function nextPlanStep(state) {
 }
 
 /** The move, `advance`'s twin for `PLAN_FLOW`: the pass counts when it is done (a `completed` close from a work row). */
+/** @param {RunState | null | undefined} state @param {DecisionSeen | null | undefined} decision @returns {RunState} */
 export function planAdvance(state, decision) {
   const next = advance(state, decision);
   return decision && decision.pass_done ? { ...next, pass: (Number(next.pass) || 0) + 1 } : next;
@@ -1162,12 +1372,15 @@ export function planAdvance(state, decision) {
    candidate: `optionPropose`'s fields (`action-plans` R9's option fields, `why`, `sources`) and nothing else. */
 export const OPTION_KEYS = ["summary", "detail", "category", "subjects", "addressee", "dates", "tier", "enforces",
                             "lobbying", "why", "sources"];
+/** @type {{[step: string]: string[], compose: string[], adjust: string[]}} */
 export const PLAN_JUDGEABLE = { compose: ["candidates"], adjust: ["submission"] };
 
 /** The one door a plan-mode judgement comes through (R16, R52). `{ok, state}` or `{ok: false, overreach, detail}`,
  *  naming every key it may not carry: a top-level key the row does not judge, and each candidate key outside
  *  `OPTION_KEYS` as `candidates[i].<key>` (a score, a rank or a strength among them). */
+/** @param {RunState | null | undefined} state @param {Json | undefined} judgement @returns {JudgementResult} */
 export function applyPlanJudgement(state, judgement) {
+  /** @type {JsonObject} */
   const j = judgement && typeof judgement === "object" && !Array.isArray(judgement) ? judgement : {};
   const step = String((state || {}).step || "");
   const allowed = PLAN_JUDGEABLE[step] || [];
@@ -1187,24 +1400,31 @@ export function applyPlanJudgement(state, judgement) {
   if (overreach.length || shapes.length)
     return { ok: false, overreach: [...overreach, ...shapes],
              detail: localize("agent-harness.harness.a_plan_mode_judgement_at", "a plan-mode judgement at '{step}' may carry only {v1}, and a proposal only {OPTION_KEYS} (optionPropose's fields). {v2} may not be set: the order of the candidates is the only sign of their strength, so no candidate carries a score, a rank or a strength, and the step, the pass, the budget and the plan are the table's.", { step: String(step), v1: String(allowed.join(", ") || "nothing"), OPTION_KEYS: String(OPTION_KEYS.join(", ")), v2: String([...overreach, ...shapes].join(", ")) }) };
+  /** @type {RunState} */
   const next = { ...state };
   for (const k of allowed) if (Object.prototype.hasOwnProperty.call(j, k)) next[k] = j[k];
-  if ("candidates" in j) next.candidates = j.candidates.map((c) => ({ ...c }));
+  if ("candidates" in j) next.candidates = list(j.candidates).map((c) => ({ ...record(c) }));
   return { ok: true, state: next };
 }
 
 /** R52's duplicate: the canonical `{summary, category, subjects}`. */
-export const proposalKey = (o) => canonical({ summary: o?.summary ?? null, category: o?.category ?? null,
-                                               subjects: o?.subjects ?? null });
+/** @param {Json | undefined} o @returns {string} */
+export const proposalKey = (o) => canonical({ summary: field(o, "summary") ?? null, category: field(o, "category") ?? null,
+                                               subjects: field(o, "subjects") ?? null });
 
 /** R52 — dedup, before any write: the candidates whose canonical `{summary, category, subjects}` equals no option or
  *  proposal on the plan, nor an earlier candidate, in their order. `plan` is `op=plan`'s answer (action-plans R6). */
+/** @param {Json | undefined} candidates @param {Json | undefined} plan @returns {{queue: JsonList, dropped: JsonList}} */
 export function planDedup(candidates, plan) {
-  const p = plan && typeof plan === "object" ? plan : {};
-  const pages = Array.isArray(p.planning_runs) ? p.planning_runs.flatMap((r) => list(r?.proposals)) : [];
+  /** @type {JsonObject} */
+  const p = record(plan) || {};
+  const pages = Array.isArray(p.planning_runs) ? p.planning_runs.flatMap((r) => list(field(r, "proposals"))) : [];
   const held = new Set([...list(p.options), ...list(p.proposals), ...pages].filter((o) => o && typeof o === "object")
     .map(proposalKey));
-  const queue = [], dropped = [];
+  /** @type {JsonList} */
+  const queue = [];
+  /** @type {JsonList} */
+  const dropped = [];
   for (const c of list(candidates)) {
     const key = proposalKey(c);
     if (held.has(key)) { dropped.push(c); continue; }
@@ -1217,12 +1437,20 @@ export function planDedup(candidates, plan) {
 /* R51 — THE READS, AS DATA. What `read` asks the plane for: the run's plan, the earlier plans of its project, and per
    subject its record, each through the op the plane declares for it; once per run, the jurisdiction profiles. The op
    names are here and nowhere else, so a change the plane's declarations make is one line. */
+/**
+ * @typedef {Object} PlanRead one read a plan run makes: the op and its query
+ * @property {string} op
+ * @property {JsonObject} query
+ */
+/** @type {{plan: (planId: Json | undefined) => PlanRead, plans: (project: Json | undefined) => PlanRead, profile: () => PlanRead,
+ *          subject: (subject: Json | undefined) => PlanRead[]}} */
 export const PLAN_READS = {
   plan:    (planId) => ({ op: "plan", query: { id: planId } }),
   plans:   (project) => ({ op: "plans", query: { project } }),
   profile: () => ({ op: "profiles", query: {} }),
   subject: (subject) => {
-    const s = subject && typeof subject === "object" ? subject : {};
+    /** @type {JsonObject} */
+    const s = record(subject) || {};
     if (s.kind === "outcome")
       return [
         { op: "determination", query: { id: s.determination } },
@@ -1241,11 +1469,15 @@ export const PLAN_READS = {
 export const PROFILE_FACTS = ["deadlines", "venues", "legal_organisations"];
 
 /** R51 — the reads to make for a plan, in order, each once: the subjects' reads, then the profiles. */
+/** @param {Json | undefined} plan @returns {PlanRead[]} */
 export function planSubjectReads(plan) {
-  const seen = new Set(), out = [];
-  for (const subject of list(plan?.subjects)) {
-    const inner = subject && typeof subject === "object" && subject.subject && typeof subject.subject === "object"
-      ? subject.subject : subject;
+  /** @type {Set<string>} */
+  const seen = new Set();
+  /** @type {PlanRead[]} */
+  const out = [];
+  for (const subject of list(field(plan, "subjects"))) {
+    const inner = subject && typeof subject === "object" && field(subject, "subject") && typeof field(subject, "subject") === "object"
+      ? field(subject, "subject") : subject;
     for (const r of PLAN_READS.subject(inner)) {
       const key = canonical(r);
       if (seen.has(key)) continue;
@@ -1258,19 +1490,21 @@ export function planSubjectReads(plan) {
 }
 
 /** R51 — the plans `op=plans` answered, kept to the SAME project and never the run's own plan. */
+/** @param {Json | undefined} answer @param {Json | undefined} project @param {Json | undefined} planId @returns {JsonList} */
 export function earlierPlans(answer, project, planId) {
-  const items = list(answer?.plans ?? answer?.items);
-  return items.filter((p) => p && typeof p === "object" && (p.project ?? project) === project
-                             && String(p.id ?? p.plan ?? "") !== String(planId ?? ""));
+  const items = list(field(answer, "plans") ?? field(answer, "items"));
+  return items.filter((p) => p && typeof p === "object" && (field(p, "project") ?? project) === project
+                             && String(field(p, "id") ?? field(p, "plan") ?? "") !== String(planId ?? ""));
 }
 
 export const WHY_MAX = 500;
 
 /** R51 — a proposal's `why` carries every read that was refused or silent as UNDETERMINED, never as an absence: the
  *  table appends the sentence, and the model's own words are cut to fit the 500 characters `optionPropose` holds. */
+/** @param {Json | undefined} why @param {UndeterminedRead[] | null | undefined} undetermined @returns {string} */
 export function whyWithUndetermined(why, undetermined) {
   const own = typeof why === "string" ? why.trim() : "";
-  const u = list(undetermined);
+  const u = Array.isArray(undetermined) ? undetermined : [];
   if (!u.length) return own.slice(0, WHY_MAX);
   const note = localize("agent-harness.harness.undetermined_not_absent_map", " UNDETERMINED, not absent: {map}.", { map: String(u.map((x) => `${x.op}${x.id ? ` ${x.id}` : ""} (${x.code ?? "no answer"})`)
     .join("; ")) });

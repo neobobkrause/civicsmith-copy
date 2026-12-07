@@ -99,6 +99,140 @@ import { LEVELS } from "./harness.mjs";
    plane admits. */
 import { CONDITION_KINDS } from "../../bio-plane/src/observation-log/vocabulary.mjs";
 import { word, localize } from "../../bio-plane/src/setup-words/index.mjs";
+/** @import { Json, JsonList, JsonObject } from './harness.mjs' */
+
+/* THE KINDS THIS FILE STATES (coding standard S4). */
+/**
+ * @typedef {Object} Refusal a contract's refusal; `reason` equals `code`
+ * @property {false} ok
+ * @property {string} code
+ * @property {string} reason
+ * @property {string} detail
+ * @property {string[]} [fields]
+ * @property {string} [bound]
+ * @property {number} [limit]
+ * @property {number} [got]
+ */
+/**
+ * @typedef {Object} RefusalExtra what a refusal names beside its code
+ * @property {string[]} [fields]
+ * @property {string} [bound]
+ * @property {number} [limit]
+ * @property {number} [got]
+ */
+/**
+ * @typedef {Object} SpawnPayload the plane's search-half payload for a run; only these fields are read
+ * @property {Json | undefined} [run]
+ * @property {{type?: Json | undefined, id?: Json | undefined} | null | undefined} [context]
+ * @property {Json | undefined} [mode]
+ * @property {Json | undefined} [skill]
+ * @property {Json | undefined} [standard_pair]
+ * @property {{in_force?: Json | undefined, basis?: Json | undefined, stated?: Json | undefined, pair?: Json | undefined} | null | undefined} [standard]
+ * @property {{items?: Json | undefined} | null | undefined} [subjects]
+ * @property {Json | undefined} [bias]
+ */
+/**
+ * @typedef {Object} SpawnArgs what `spawnContract` is handed
+ * @property {Json | undefined} [level]
+ * @property {SpawnPayload | null | undefined} [payload]
+ * @property {Json | undefined} [arms]
+ * @property {Json | undefined} [targets]
+ */
+/**
+ * @typedef {Object} SpawnSubject one subject a sub-session is briefed with (R12)
+ * @property {Json} id
+ * @property {Json} extent
+ * @property {Json} kind
+ */
+/**
+ * @typedef {Object} SpawnReturns what a sub-session may return, as its contract tells it
+ * @property {string[]} keys
+ * @property {string[]} required
+ * @property {string[]} citation_keys
+ * @property {string[]} states
+ * @property {number} summary_max
+ * @property {string[]} conditions
+ * @property {number} citations_max
+ * @property {number} address_max
+ * @property {string} rule
+ */
+/**
+ * @typedef {Object} SpawnContract a sub-session's spawn contract, frozen
+ * @property {string} level
+ * @property {Json} run
+ * @property {{type: Json, id: Json}} context
+ * @property {Json} mode
+ * @property {Json} skill
+ * @property {Json} standard_pair
+ * @property {{in_force: Json, basis: Json, stated: Json, pair: Json} | null} standard
+ * @property {string[]} scope
+ * @property {SpawnSubject[]} subjects
+ * @property {string[]} arms
+ * @property {SpawnReturns} returns
+ */
+/**
+ * @typedef {Object} RefusedReturn a sub-session's return the contract refused
+ * @property {Json} level
+ * @property {string} code
+ * @property {string} detail
+ * @property {string[]} [fields]
+ */
+/**
+ * @typedef {Object} CitationSeen a citation as `citedAddresses` reads it
+ * @property {Json | undefined} [address]
+ */
+/**
+ * @typedef {Object} CitingReport a report as `citedAddresses` reads it
+ * @property {Array<CitationSeen | null> | null | undefined} [citations]
+ */
+/**
+ * @typedef {Object} RefusedRead the plane's refusal of a citation's read
+ * @property {Json | undefined} [at]
+ * @property {Json | undefined} [code]
+ * @property {Json | undefined} [check]
+ */
+/**
+ * @typedef {Object} VersionChain op=versionchain's answer for one address
+ * @property {Json | undefined} [address_norm]
+ * @property {Json | undefined} [total]
+ * @property {Json | undefined} [truncated]
+ * @property {Array<{bundle_id?: Json | undefined} | null> | null | undefined} [versions]
+ */
+/**
+ * @typedef {Object} ResolvedCitation one citation as the shell resolved it
+ * @property {Json | undefined} [citation]
+ * @property {Json | undefined} [address]
+ * @property {Json | undefined} [reason]
+ * @property {Json | undefined} [bundle]
+ * @property {RefusedRead | null | false | undefined} [refused]
+ * @property {VersionChain | null | undefined} [chain]
+ */
+/**
+ * @typedef {Object} HeldDocument one document the citations reach, counted once
+ * @property {string} address_norm
+ * @property {number} versions_held
+ * @property {boolean} truncated
+ * @property {Json[]} cited
+ * @property {Json[]} versions_cited
+ * @property {Json[]} cited_not_listed
+ */
+/**
+ * @typedef {Object} Holdings the documents a run's citations hold, each counted once
+ * @property {number} documents
+ * @property {number} citations
+ * @property {number} versions_cited
+ * @property {number} versions_held
+ * @property {number} unchained
+ * @property {number} undetermined
+ * @property {HeldDocument[]} by_document
+ * @property {Array<{citation: Json, address: Json, reason: Json}>} unchained_items
+ * @property {Array<{citation: Json, at: Json, code: Json, check: Json}>} undetermined_items
+ * @property {string} identity
+ */
+
+/** A member of a plain object, or undefined for any other value (as reading it off that value gives).
+ *  @param {Json | undefined} v @param {string} k @returns {Json | undefined} */
+const field = (v, k) => (v !== null && typeof v === "object" && !Array.isArray(v) ? v[k] : undefined);
 
 /* D-129's five, and this is a COPY of the plane's `OBSERVATION_STATES`, pinned
    to run-rules' export in `test/fanout.test.mjs` and the requirements suite (R44) — the same
@@ -152,6 +286,7 @@ export const CITATIONS_MAX = 20;
 
 /* THE REPORT, AS AN EXACT KEY SET. `true` marks the keys a report must carry;
    the rest are optional and everything absent from this object is REFUSED. */
+/** @type {{[key: string]: boolean, level: boolean, state: boolean, observed_at: boolean, summary: boolean, citations: boolean, governed: boolean, condition: boolean}} */
 export const REPORT_KEYS = {
   level:      true,   /* which of the four this sub-session searched */
   state:      true,   /* D-129 — what the search ESTABLISHED, never a boolean */
@@ -200,6 +335,7 @@ export const SPAWN_KEYS = ["level", "run", "context", "mode", "skill",
 /* R12: the most subjects one contract carries, the payload's and the level's targets together. */
 export const SUBJECTS_MAX = 50;
 
+/** @param {string} code @param {string} detail @param {RefusalExtra} [extra] @returns {Refusal} */
 function refusal(code, detail, extra) {
   return { ok: false, code, reason: code, detail, ...(extra || {}) };
 }
@@ -209,28 +345,33 @@ function refusal(code, detail, extra) {
 /** Deep-freeze, so a contract handed to one sub-session cannot become a channel
  *  to another. §14b.1's "sub-sessions share no state" is not a promise this
  *  member makes; it is a property of the objects it hands out. */
+/** Freezes a value and everything inside it, in place. @param {Json | undefined} value @returns {void} */
 function deepFreeze(value) {
-  if (value === null || typeof value !== "object") return value;
-  for (const k of Object.keys(value)) deepFreeze(value[k]);
-  return Object.freeze(value);
+  if (value === null || typeof value !== "object") return;
+  for (const v of Object.values(value)) deepFreeze(v);
+  Object.freeze(value);
 }
 
 /** R12: the subjects a level's sub-session is briefed with — the payload's `subjects.items` (each read key by key,
  *  `{id, extent, kind}`), then the level's `targets` (each `{id, extent}` as given, `kind: "target"`). Deduplicated
  *  by `id` and `extent` (the first occurrence stays), at most SUBJECTS_MAX. An absent list gives none. */
+/** @param {SpawnPayload} payload @param {Json | undefined} targets @returns {SpawnSubject[]} */
 function subjectsFor(payload, targets) {
   const items = Array.isArray(payload.subjects?.items) ? payload.subjects.items : [];
   const listed = Array.isArray(targets) ? targets : [];
+  /** @type {Set<string>} */
   const seen = new Set();
+  /** @type {SpawnSubject[]} */
   const out = [];
+  /** @param {Json} id @param {Json} extent @param {Json} kind */
   const add = (id, extent, kind) => {
     const key = JSON.stringify([id, extent]);
     if (seen.has(key) || out.length >= SUBJECTS_MAX) return;
     seen.add(key);
     out.push({ id, extent, kind });
   };
-  for (const item of items) add(item?.id ?? null, item?.extent ?? null, item?.kind ?? null);
-  for (const target of listed) add(target?.id ?? null, target?.extent ?? null, "target");
+  for (const item of items) add(field(item, "id") ?? null, field(item, "extent") ?? null, field(item, "kind") ?? null);
+  for (const target of listed) add(field(target, "id") ?? null, field(target, "extent") ?? null, "target");
   return out;
 }
 
@@ -248,6 +389,7 @@ function subjectsFor(payload, targets) {
  *  because a search half that has been handed the lens has already been handed
  *  it, and continuing would mean the run searched under a bias nobody can now
  *  prove it did not use. */
+/** @param {SpawnArgs} [args] @returns {{ok: true, contract: SpawnContract} | Refusal} */
 export function spawnContract({ level, payload, arms, targets } = {}) {
   if (!LEVELS.includes(String(level)))
     return refusal("SPAWN_LEVEL_UNKNOWN",
@@ -264,7 +406,8 @@ export function spawnContract({ level, payload, arms, targets } = {}) {
     return refusal("SPAWN_PAYLOAD_CARRIES_LENS",
       localize("agent-harness.subsession.the_search_half_payload_arrived", "the search-half payload arrived carrying the run's bias manifest. §14: the search half never receives the lens — bias never shapes what is captured or searched, only how conclusions are weighed — and the spawn contract omits it BY CONSTRUCTION, so there should be no field here to read. This member refuses rather than ignoring it: a search half that has been handed the lens has been handed it, and a run that continued could not later prove it did not use it."));
 
-  const contract = deepFreeze({
+  /** @type {SpawnContract} */
+  const contract = {
     /* THE ONE THING THAT DIFFERS BETWEEN THE FOUR, and the reason each
        sub-session searches somewhere rather than everywhere. */
     level: String(level),
@@ -316,7 +459,8 @@ export function spawnContract({ level, payload, arms, targets } = {}) {
       address_max: ADDRESS_MAX,
       rule: localize("agent-harness.subsession.return_a_report_with_a", "return a REPORT with a citation, never documents. The parent re-reads by address."),
     },
-  });
+  };
+  deepFreeze(contract);
 
   return { ok: true, contract };
 }
@@ -326,7 +470,9 @@ export function spawnContract({ level, payload, arms, targets } = {}) {
  *  The count is the TABLE's and not a judgement's — a run that searched three
  *  levels and reported on four is the false-coverage hazard, and taking the count
  *  from `LEVELS` is what makes it uncountable any other way. */
+/** @param {SpawnPayload | null | undefined} payload @returns {{ok: true, contracts: SpawnContract[]} | Refusal} */
 export function spawnContracts(payload) {
+  /** @type {SpawnContract[]} */
   const contracts = [];
   for (const level of LEVELS) {
     const made = spawnContract({ level, payload });
@@ -338,6 +484,7 @@ export function spawnContracts(payload) {
 
 /* -------------------------------------------------------------- THE RETURN */
 
+/** @param {Json | undefined} v @returns {number} */
 const size = (v) => JSON.stringify(v ?? null).length;
 
 /** THE RETURN CONTRACT — IS-9(a), AND THE ITEM'S NAMED NEGATIVE CONTROL LIVES ON
@@ -348,6 +495,7 @@ const size = (v) => JSON.stringify(v ?? null).length;
  *  Returns `null` when the report honours the contract, or a refusal naming what
  *  broke. NULL-TOLERANT THROUGHOUT, on run-rules' recorded reason: a check
  *  that throws cannot NAME what it broke and takes every arm behind it with it. */
+/** @param {Json | undefined} report @returns {Refusal | null} */
 export function checkReport(report) {
   if (report == null || typeof report !== "object" || Array.isArray(report))
     return refusal("REPORT_NOT_AN_OBJECT",
@@ -459,11 +607,15 @@ export const REPORT_MAX_BYTES =
  *  nothing downstream may read it as either an absence or a finding — which is
  *  `CLAUDE.md`'s "undetermined is first-class and must be STATED" applied at the
  *  one place a machine could quietly launder a defect into a claim. */
+/** @param {Json | undefined} returns @returns {{taken: JsonList, refused: RefusedReturn[]}} */
 export function takeReports(returns) {
-  const taken = [], refused = [];
+  /** @type {JsonList} */
+  const taken = [];
+  /** @type {RefusedReturn[]} */
+  const refused = [];
   for (const r of Array.isArray(returns) ? returns : []) {
     const bad = checkReport(r);
-    if (bad) refused.push({ level: r && typeof r === "object" ? (r.level ?? null) : null,
+    if (bad) refused.push({ level: r && typeof r === "object" ? (field(r, "level") ?? null) : null,
                             code: bad.code, detail: bad.detail, ...(bad.fields ? { fields: bad.fields } : {}) });
     else taken.push(r);
   }
@@ -474,7 +626,9 @@ export function takeReports(returns) {
  *  bounded. §14b.1: *"the parent re-reads by address if it needs the bytes."*
  *  Which is a behaviour and not a promise — the driver performs the read, and
  *  the suite observes it arriving at the plane. */
+/** @param {Array<CitingReport | null> | null | undefined} reports @returns {string[]} */
 export function citedAddresses(reports) {
+  /** @type {string[]} */
   const out = [];
   for (const r of Array.isArray(reports) ? reports : [])
     for (const c of Array.isArray(r?.citations) ? r.citations : [])
@@ -530,9 +684,14 @@ export function citedAddresses(reports) {
  * as the driver built it from the plane's answers (`index.mjs`, the `collect`
  * row). PURE, for `harness.mjs`'s reason: the suite can drive every outcome here
  * without a plane, and through the op with one. */
+/** @param {Array<ResolvedCitation | null> | null | undefined} resolved @returns {Holdings} */
 export function documentHoldings(resolved) {
+  /** @type {Map<string, HeldDocument>} */
   const documents = new Map();
-  const unchained = [], undetermined = [];
+  /** @type {Array<{citation: Json, address: Json, reason: Json}>} */
+  const unchained = [];
+  /** @type {Array<{citation: Json, at: Json, code: Json, check: Json}>} */
+  const undetermined = [];
   const list = Array.isArray(resolved) ? resolved : [];
   for (const r of list) {
     if (!r || typeof r !== "object") continue;
@@ -544,7 +703,7 @@ export function documentHoldings(resolved) {
     const chain = r.chain && typeof r.chain === "object" ? r.chain : null;
     const key = chain && typeof chain.address_norm === "string" ? chain.address_norm : "";
     const held = chain ? Number(chain.total) || 0 : 0;
-    if (!key || held < 1) {
+    if (!key || held < 1 || !chain) {
       unchained.push({ citation: r.citation ?? null, address: r.address ?? null,
                        reason: r.reason ?? localize("agent-harness.subsession.the_record_holds_no_captured", "the record holds no captured version at this address") });
       continue;
@@ -585,6 +744,7 @@ export function documentHoldings(resolved) {
 /** The sentence the `collect` row writes into the observation log. Three facts
  *  that must not read alike: documents counted once, items no chain names, and
  *  citations whose document is UNDETERMINED because the plane refused. */
+/** @param {Holdings | null | undefined} h @returns {string} */
 export function holdingsNote(h) {
   if (!h) return "";
   let s = localize("agent-harness.subsession.documents_document_s_held_across", "{documents} document(s) held across {citations} citation(s), each counted ONCE with its versions ({versions_cited} of {versions_held} held version(s) cited, read through op=versionchain)", { documents: String(h.documents), citations: String(h.citations), versions_cited: String(h.versions_cited), versions_held: String(h.versions_held) });
