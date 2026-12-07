@@ -279,6 +279,7 @@ test("R18, R52, R79 (K1514, K1615, K1755; T47, K3068): a woken run is dispatched
   const started = Date.now();
   const running = await slow.runs.wake(at("00:00:10"));
   assert.ok(Date.now() - started < 5000, "the wait is bounded");
-  assert.deepEqual([present(running.wakes[0]).dispatch.state, running.dispatched, logOf(slow).length], ["SILENT", 0, 2]);
+  assert.ok(running.wakes[0], "the run is woken");
+  assert.deepEqual([running.wakes[0].dispatch.state, running.dispatched, logOf(slow).length], ["SILENT", 0, 2]);
   assert.match(String(present(logOf(slow)[1]).detail), /did not complete .*still resumable/);
 });
