@@ -14,7 +14,7 @@ const built = (w) => w.s ?? assert.fail("seeded() builds the instance");
 test("R1 refusals in order, each with a negative control: MACHINE_CANNOT_DECLARE_STANDARD (R1's MACHINE_CANNOT_DECLARE), STANDARD_NO_CITE, STANDARD_KIND_UNKNOWN, STANDARD_NO_ISSUER, STANDARD_NO_REASON, STANDARD_NO_TEXT, STANDARD_TEXT_UNRESOLVED, STANDARD_PERIOD_INVALID, STANDARD_SUPERSEDES_UNKNOWN; each carries its row, and nothing is written", () => {
   const w = seeded();
   const p = w.passage().contentId;
-  /** @type {{cite: string, kind: string, issuer: string, reason: string, text: string[], period: {from: string, to: null}, author: string, viewer: string, supersedes?: undefined}} */
+  /** @type {{[field: string]: unknown}} */
   const good = { cite: BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", reason: REASON, text: [p],
                  period: { from: "2020-01-01", to: null }, author: V("bob"), viewer: V("bob") };
   /* every condition broken at once: the first in R1's order answers, then each fixed in turn reveals the next */
