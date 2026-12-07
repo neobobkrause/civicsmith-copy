@@ -17,7 +17,7 @@ import { ACCOUNT } from "./account.mjs";
  *  @property {string} token the bearer token, or empty
  */
 /** A refusal at the door: a code for an invented one, or the provider's real answer.
- *  @typedef {string | {reason?: unknown, code?: unknown}} WorldRefusal */
+ *  @typedef {string | {readonly reason?: unknown, readonly code?: unknown}} WorldRefusal */
 /** @typedef {(result: unknown, extra?: object) => Response} WorldOk */
 /** @typedef {(codeOrAnswer: WorldRefusal, check?: string) => Response} WorldRefuse */
 /** How a suite configures the fake plane; every member may be absent.
