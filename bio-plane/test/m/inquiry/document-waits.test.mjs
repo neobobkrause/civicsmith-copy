@@ -8,19 +8,19 @@ import assert from "node:assert/strict";
 import { world, inquiryMd, V, MACHINE, present } from "./fixture.mjs";
 import { heldActsUnreadable } from "../capture/fixtures.mjs";
 import { DOCUMENT_WAITS_MAX, WAIT_ENDING_STATES } from "../../../src/inquiry/index.mjs";
-/** @import { World } from "./fixture.mjs" */
+/** @import { World, WorldOptions } from "./fixture.mjs" */
 /** @import { DocumentWait, ProjectsField } from "../../../src/inquiry/index.mjs" */
 
 const Q = "INQ-2026-0901-q", R = "INQ-2026-0902-r";
 const D1 = "INFO-2026-0901-a", D2 = "INFO-2026-0902-b";
 
-/** @param {{waitingOn?: {readonly [document: string]: readonly string[]}}} [args] */
+/** @param {{waitingOn?: {readonly [document: string]: readonly string[]}} & WorldOptions} [args] */
 function setup({ waitingOn = { [D1]: [Q], [D2]: [Q, R] }, ...opts } = {}) {
   const w = world({ capture: true, ...opts });
   w.member("alice"); w.member("bob");
   w.inquiry(Q); w.inquiry(R);
   w.doc(D1); w.doc(D2);
-  present(w.held, "registerReader").registerReader("captured-for", "capture-requests", ({ document }) => ({ questions: (waitingOn[document] || [])
+  present(w.held, "registerReader").registerReader("captured-for", "capture-requests", (/** @type {{document: string}} */ { document }) => ({ questions: (waitingOn[document] || [])
     .map((question) => ({ question, asker: V("alice"), title: `Is ${question} answered?`, visible: true, waiting: true })) }));
   return w;
 }

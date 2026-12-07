@@ -10,6 +10,7 @@ import { world, inquiryMd, present } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { biasNotInForce, INQUIRY_BIAS_CHECKS } from "../../../src/inquiry/index.mjs";
 import { flattenBiasApplied } from "../../../src/inquiry-grammar/index.mjs";
+/** @import { FrontMap, FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
 /** One entry of a list an answer holds (a finding), read member by member. @typedef {{readonly [member: string]: unknown}} Entry */
 
 const LENS = "BIAS-2026-6101-lens";
@@ -36,9 +37,9 @@ function lensWorld() {
   return Object.assign(w, { P });
 }
 /* a leg in front matter's one encoding (inquiry-grammar R18's `flattenBiasApplied`) */
-/** @param {string[]} statements @param {{[member: string]: unknown}} [extra] */
+/** @param {string[]} statements @param {FrontMap} [extra] @returns {FrontMap} */
 const leg = (statements, extra = {}) => ({ target: "INFO-2026-6101-doc", role: "supports",
-  ...flattenBiasApplied(statements.map((statement) => ({ statement, effect: "leg_excluded" }))), ...extra });
+  ...flattenBiasApplied(statements.map(/** @returns {FrontValue} */ (statement) => ({ statement, effect: "leg_excluded" }))), ...extra });
 const ROW = INQUIRY_BIAS_CHECKS.BIAS_APPLICATION_NOT_IN_FORCE;
 
 test("R61 a statement in force for the inquiry's project passes; one not in force is refused BIAS_APPLICATION_NOT_IN_FORCE naming the leg and the statement", () => {
@@ -71,6 +72,7 @@ test("R61 the scope is the inquiry's project, else the instance; the acting memb
 });
 
 test("R61 fail closed: an undetermined answer, a read that throws or answers another shape, and no bias module each refuse; a leg with no bias_applied asks nothing", () => {
+  /** @type {{[name: string]: unknown}} */
   const answers = { undetermined: { ok: true, in_force: null }, shape: { nope: 1 }, nothing: null };
   for (const [name, answer] of [...Object.entries(answers), ["throws", "throw"]]) {
     const w = world();
@@ -83,7 +85,7 @@ test("R61 fail closed: an undetermined answer, a read that throws or answers ano
     assert.match(present(f[0], "detail").detail, /could not be read/, name);
     assert.deepEqual(asked, [{ statement: "s1", scope: { type: "project", id: "PROJ-x" }, viewer: "member:ruth" }], name);
     /* negative control: legs with no application, an entry with no statement, or a key outside the encoding (each the grammar's to refuse) ask nothing */
-    asked.length = 0;
+    asked.splice(0);
     assert.deepEqual(w.k.biasAppliedFindings({ legs: [{ target: "INFO-x" }, { target: "INFO-y", bias_1_effect: "leg_excluded" },
       { target: "INFO-z", bias_1_statement: "", bias_applied: [{ statement: "s1" }] }], project: null, viewer: "member:ruth" }), []);
     assert.deepEqual(asked, [], name);

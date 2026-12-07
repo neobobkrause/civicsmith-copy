@@ -44,10 +44,10 @@ const severed = (text, target) => {
   lines[s] = "    status: severed";
   return lines.join("\n");
 };
-/** The question's legs as the record projects them. @template R @param {{rows: (q: string, id: string) => R[]}} w @param {string} id @returns {R[]} */
+/** The question's legs as the record projects them. @template R @param {{readonly rows: (q: string, id: string) => R[]}} w @param {string} id @returns {R[]} */
 const basisRows = (w, id) => w.rows(`SELECT * FROM inquiry_basis WHERE bundle_id=? ORDER BY ord`, id);
 /** What a refusal must leave as it was: the head, the bytes and the projected legs.
- *  @template R @param {{rows: (q: string, id: string) => R[], text: (id: string) => unknown, record: {head: (id: string) => BundleHead | null}}} w
+ *  @template R @param {{readonly rows: (q: string, id: string) => R[], readonly text: (id: string) => unknown, readonly record: {head: (id: string) => BundleHead | null}}} w
  *  @param {string} id */
 const still = (w, id) => ({ sha: found(w.record.head(id)).bundleSha, text: w.text(id), basis: basisRows(w, id) });
 
@@ -87,6 +87,7 @@ test("R64 every revision of a divided question is refused, whichever door and wh
   const before = still(w, P);
   const held = found(w.text(P));
   assert.match(held, /status: severed/);
+  /** @type {{[what: string]: string}} */
   const revisions = {
     reinstate: held.replace("status: severed", "status: confirmed"),
     "a leg added": held.replace(/^basis:\n/m, `basis:\n  - target: ${B}\n    role: supports\n`),

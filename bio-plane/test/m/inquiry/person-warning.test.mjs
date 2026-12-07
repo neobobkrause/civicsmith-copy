@@ -10,6 +10,10 @@ import { world, inquiryMd, V, MACHINE } from "./fixture.mjs";
 import { linesOf } from "../../../src/lines/index.mjs";
 import { personWarning, personsInNoPublicRole, PUBLIC_ROLE_LINES, INQUIRY_WARNINGS } from "../../../src/inquiry/index.mjs";
 
+/** @import {InquiryOpts} from "./fixture.mjs" */
+/** @import {CreateEntityArgs} from "../../../src/entities/index.mjs" */
+/** What `recordLine` takes, as lines states it. @typedef {{kind?: unknown, from?: unknown, to?: unknown, role?: unknown, capacity?: unknown,
+ *    title?: unknown, valid?: unknown, basis?: unknown, by?: unknown}} LineArgs */
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
 /** A person as the facts name her. @typedef {{entity_id: string, kind: string, label: string, aliases: string[], public_role: boolean}} PersonFact */
@@ -23,17 +27,20 @@ function setup() {
   w.member("alice");
   const lines = linesOf(w.host, { record: w.record, provenance: w.prov, content: w.content, entities: w.entities });
   lines.migrate();
-  const ent = (/** @type {string} */ kind, /** @type {string} */ label, extra = {}) => {
+  /** @param {string} kind @param {string} label @param {CreateEntityArgs} [extra] @returns {string} */
+  const ent = (kind, label, extra = {}) => {
     const r = w.entities.createEntity({ kind, label, note: `${label}, registered for the test`, declaredBy: V("alice"), ...extra });
     assert.equal(r.ok, true, JSON.stringify(r)); return present(r.entity_id);
   };
-  const line = (/** @type {string} */ kind, /** @type {string} */ from, /** @type {string} */ to, extra = {}) => {
+  /** @param {string} kind @param {string} from @param {string} to @param {LineArgs} [extra] @returns {string} */
+  const line = (kind, from, to, extra = {}) => {
     const r = lines.recordLine({ kind, from, to, valid: VALID, basis: { statement: "as the clerk's roster says" }, by: V("alice"), ...extra });
     assert.equal(r.ok, true, JSON.stringify(r)); return r.line_id;
   };
   return { w, lines, ent, line };
 }
-const question = (/** @type {unknown} */ w, /** @type {string} */ id, /** @type {string} */ q, opts = {}) => inquiryMd(id, { question: q, ...opts });
+/** @param {unknown} w @param {string} id @param {string} q @param {InquiryOpts} [opts] */
+const question = (w, id, q, opts = {}) => inquiryMd(id, { question: q, ...opts });
 /* the module's own table, its `persons` column the JSON list it writes */
 const rows = (/** @type {RowsReader} */ w, /** @type {string} */ id) => w.rows(`SELECT by, persons, choice FROM inquiry_person_warnings WHERE bundle_id=? ORDER BY warning_id`, id)
   .map((r) => [r.by, /** @type {{label: string}[]} */ (JSON.parse(/** @type {string} */ (r.persons))).map((p) => p.label), r.choice]);

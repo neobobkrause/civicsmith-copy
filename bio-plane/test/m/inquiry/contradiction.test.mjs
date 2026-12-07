@@ -12,7 +12,7 @@ import { CONTRADICTION_COORDINATES, PLURALITY_DIFFERENCES, DISSOLVED_BY, NORM_CA
   from "../../../src/inquiry/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
-/** @import { Promoted, Row } from "./fixture.mjs" */
+/** @import { Promoted, Row, InquiryOpts } from "./fixture.mjs" */
 
 /** A member map as inquiry's step answers it through the promotion (R39), each member read by the test.
  *  @typedef {{[member: string]: unknown}} Fields */
@@ -64,7 +64,7 @@ const Q = "INQ-2026-0001-q";
 const link = (c = CAND) => ["contradiction:", `  candidate: ${c}`];
 /* a concluded document as `basis-versions`' conclude leaves it (the fields C-2.8 asks for), without a resolution */
 const concluded = ['conclusion: "they differ in scope"', 'falsifier: "a document naming one scope for both"'];
-/** @param {string[]} extra @param {{state?: string, prior?: string}} [opts] */
+/** @param {string[]} extra @param {InquiryOpts} [opts] */
 const doc = (extra, opts = {}) => inquiryMd(Q, { legs: [{ target: A }, { target: B, role: "cuts_against" }], extra, ...opts });
 function setup() { const w = world(); w.doc(A); w.doc(B); return w; }
 /** The codes a refused promotion's findings name. @param {Promoted} r @returns {unknown[]} */
@@ -76,6 +76,7 @@ test("R46 the frozen vocabularies, and each kind's family, null for anything els
   assert.deepEqual([...DISSOLVED_BY].sort(), [...new Set([...CONTRADICTION_COORDINATES, ...PLURALITY_DIFFERENCES, "precision", "opinion"])].sort());
   assert.equal(DISSOLVED_BY.length, new Set(DISSOLVED_BY).size, "a union, each once");
   assert.deepEqual([...NORM_CANONS], ["higher_over_lower", "later_over_earlier", "specific_over_general", "harmonization", "unreconciled"]);
+  /** @type {{[kind: string]: string}} */
   const families = { dissolved: "DISSOLVED", misquote: "CORRECTED", transcription_or_reading_error: "CORRECTED",
     superseded_version: "CORRECTED", corrected: "CORRECTED", double_speak_or_reversal: "GENUINE",
     obligation_against_act: "GENUINE", conflict_of_norms: "GENUINE", irreconcilable: "GENUINE" };
@@ -323,6 +324,7 @@ test("R24 R47 a division's children do not carry the parent's contradiction link
 });
 
 test("R38 C-2.11–C-2.18 are held in this module's own table, each with its code and translation as the requirement words it", () => {
+  /** @type {{[check: string]: [string, string]}} */
   const T = {
     "C-2.11": ["CONTRADICTION_LINK_MALFORMED", word("refusal.CONTRADICTION_LINK_MALFORMED")],
     "C-2.12": ["RESOLUTION_WITHOUT_CONTRADICTION", word("refusal.RESOLUTION_WITHOUT_CONTRADICTION")],

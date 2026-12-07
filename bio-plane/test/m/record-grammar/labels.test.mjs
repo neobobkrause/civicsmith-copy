@@ -38,6 +38,7 @@ test("R38 PROPOSAL_STATES: one frozen table per subject, governing_laws REC-195'
     "plan_option", "communication", "template", "edition_statement", "escalation_reason", "wizard", "law_relation", "translation",
     "case_account", "account_check", "bearing", "status_report"]);
   assert.ok(PROPOSAL_STATES.governing_laws === LAW_PROPOSAL_STATES);
+  /** @type {Set<string>} */
   const said = new Set();
   for (const [subject, t] of Object.entries(PROPOSAL_STATES)) {
     assert.deepEqual(Object.keys(t), STATES3, subject);

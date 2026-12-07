@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, V, MACHINE, present } from "./fixture.mjs";
 /** @import { Inquiry } from "../../../src/inquiry/index.mjs" */
+/** @import { WorldOptions } from "./fixture.mjs" */
 /** @import { FrontValue, FrontList } from "../../../src/record-grammar/frontmatter.mjs" */
 
 /** Member `name` of a frontmatter value, as reading it answers; a missing value fails here, where reading it would throw.
@@ -18,6 +19,7 @@ const at = (v, name) => {
 const list = (v) => { if (!Array.isArray(v)) assert.fail(`not a list: ${JSON.stringify(v)}`); return v; };
 
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b", Q = "INQ-2026-0001-q";
+/** @param {WorldOptions} [opts] */
 function setup(opts = {}) {
   const w = world(opts); w.doc(A); w.doc(B);
   w.inquiry(Q, { legs: [{ target: A }, { target: B }] });
@@ -33,6 +35,7 @@ const refusal = (w, extra = {}) => { const r = g(w, extra); if (r.ok) return ass
 const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
 
 test("R27 R30 refusals in order: a machine or empty author first (C-32.8), then target, partition, sight, type, case, division, document, legs", () => {
+  /** @type {Set<unknown>} */
   const caseMembers = new Set();
   const w = setup({ caseMembers });
   const m = refusal(w, { author: MACHINE });

@@ -8,6 +8,7 @@ import { world, inquiryMd, V, MACHINE } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { WAIT_ENDING_STATES, inquiryOps } from "../../../src/inquiry/index.mjs";
 /** @import { Membership } from "../../../src/membership/index.mjs" */
+/** @import { WorldOptions, InquiryOpts } from "./fixture.mjs" */
 
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
@@ -26,11 +27,12 @@ const Q = "INQ-2026-0701-q", R = "INQ-2026-0702-r";
 const LA = () => ({ time_zone: { value: "America/Los_Angeles" } });
 const trig = (/** @type {Trigger[]} */ list) => ["recheck_triggers:", ...list.flatMap((t) => [`  - text: "${t.text}"`,
   `    description: "${t.description ?? "from the clerk"}"`, ...(t.date ? [`    date: "${t.date}"`] : [])])];
-/** @param {string} id @param {Trigger[]} list @param {{extra?: string[]}} [opts] */
+/** @param {string} id @param {Trigger[]} list @param {InquiryOpts} [opts] */
 const doc = (id, list, opts = {}) => inquiryMd(id, { ...opts, extra: [...trig(list), ...(opts.extra || [])] });
 const waitRows = (/** @type {RowsReader} */ w, /** @type {string} */ id) => w.rows(`SELECT idx, text, description, date, set_by, set_at, ended, ended_by FROM inquiry_dated_waits
                                     WHERE bundle_id=? ORDER BY wait_id`, id);
 
+/** @param {WorldOptions} [opts] */
 function setup(opts = {}) {
   const w = world({ view: LA, ...opts });
   w.member("alice"); w.member("bob");

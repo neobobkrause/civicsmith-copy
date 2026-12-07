@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { inquiryOps } from "../../../src/inquiry/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { Inquiry, ChangeGroup } from "../../../src/inquiry/index.mjs" */
+/** @import { Inquiry, ChangeGroup, GroundArgs } from "../../../src/inquiry/index.mjs" */
+/** @import { WorldOptions } from "./fixture.mjs" */
 
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
@@ -15,14 +16,17 @@ const present = (v) => { assert.ok(v !== undefined && v !== null, "the value rea
 const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
 
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b", Q = "INQ-2026-0001-q";
+/** @param {WorldOptions} [opts] */
 function setup(opts = {}) {
   const w = world(opts); w.doc(A); w.doc(B);
   w.inquiry(Q, { legs: [{ target: A }, { target: B }] });
   return w;
 }
 const pair = (/** @type {string} */ c, n = "undetermined") => ({ capture: { state: "graded", grade: c }, connection: { state: n, grade: null } });
-const P = (/** @type {{k: Inquiry}} */ w, extra = {}) => w.k.partitionOf({ id: Q, viewer: "admin", ...extra });
-const g = (/** @type {{k: Inquiry}} */ w, extra = {}) => w.k.ground({ target: Q, grounds: [{ ground: "g1", legs: [0] }, { ground: "g2", legs: [1] }],
+/** @param {{k: Inquiry}} w @param {{id?: unknown, viewer?: unknown}} [extra] */
+const P = (w, extra = {}) => w.k.partitionOf({ id: Q, viewer: "admin", ...extra });
+/** @param {{k: Inquiry}} w @param {GroundArgs} [extra] */
+const g = (w, extra = {}) => w.k.ground({ target: Q, grounds: [{ ground: "g1", legs: [0] }, { ground: "g2", legs: [1] }],
                                           viewer: "admin", author: V("alice"), ...extra });
 const strengthOf = (/** @type {{k: Inquiry}} */ w, /** @type {Pair[]} */ pairs) => { let i = 0; w.k.onGrounded("strength", () => pairs[Math.min(i++, pairs.length - 1)]); };
 
@@ -74,6 +78,7 @@ test("R65 an ungrouped question answers grouped false and every ordinal ungroupe
 });
 
 test("R65 control: a question the viewer may not see, or that is no question, answers as an absent one; a divided or published question is read", () => {
+  /** @type {Set<unknown>} */
   const caseMembers = new Set();
   const w = setup({ caseMembers });
   const absent = w.k.partitionOf({ id: "INQ-2026-0009-none", viewer: "admin" });
@@ -119,8 +124,8 @@ test("R65 an act made before the table records it is read from the Session Log w
   const c1 = present(old.changes[0]), c2 = present(old.changes[1]);
   assert.deepEqual([c1.at, c1.by, c1.act, c1.reason], ["2026-09-28T01:00:00Z", V("alice"), "authored", null]);
   assert.deepEqual([c2.at, c2.by, c2.act, c2.reason], ["2026-09-28T02:00:00Z", V("bob"), "restructured", "swap them"]);
-  assert.deepEqual(c1.groups.map((/** @type {ChangeGroup} */ x) => [x.ground, x.legs]), [["g1", [0]], ["g2", [1]]]);
-  assert.deepEqual(c2.groups.map((/** @type {ChangeGroup} */ x) => [x.ground, x.legs]), [["g1", [1]], ["g2 b", [0]]]);
+  assert.deepEqual(c1.groups.map(/** @param {ChangeGroup} x @returns {[unknown, number[]]} */ (x) => [x.ground, x.legs]), [["g1", [0]], ["g2", [1]]]);
+  assert.deepEqual(c2.groups.map(/** @param {ChangeGroup} x @returns {[unknown, number[]]} */ (x) => [x.ground, x.legs]), [["g1", [1]], ["g2 b", [0]]]);
   assert.deepEqual([c1.strength_before, c2.strength_before], [pair("C"), pair("B")], "the pair before, as the log holds it");
   assert.deepEqual([c1.strength_after, c2.strength_after], [null, null]);
   assert.deepEqual([c1.strength_after_recorded, c2.strength_after_recorded], [false, false]);
