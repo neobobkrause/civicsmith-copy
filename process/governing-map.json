@@ -1018,7 +1018,7 @@
       "path": "process/decisions/arch/unknown-values-a-module-reads-from-its-own-channel.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 1688,
+      "bytes": 2288,
       "header": null,
       "lines": 4,
       "last_section": null,
