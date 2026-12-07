@@ -427,8 +427,8 @@ export class Citation {
   #citingObject(project, viewer) {
     const id = typeof project === "string" && project ? project : null;
     const h = id !== null ? this.record.head(id) : null;
-    if (h) { const existence = this.membership.existenceAct(project ?? null, viewer); if (existence) return existence; }
-    if (!h || id === null || !this.membership.inSight(project, viewer)) return noSuchProject(project ?? null);
+    if (h) { const existence = this.membership.existenceAct(id, viewer); if (existence) return existence; }
+    if (!h || id === null || !this.membership.inSight(project, viewer)) return noSuchProject(project);
     return { ok: true, head: h, id };
   }
 
