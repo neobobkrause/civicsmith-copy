@@ -84,7 +84,7 @@ import { readAmount, fiscalKeyOf } from "./money-cells.mjs";
  *  @typedef {{ readonly method?: Given, readonly inputs?: readonly unknown[], readonly steps: readonly unknown[], readonly output?: Given }} RecipeShape */
 /** A table calc-grammar answers streamed (its R22): its fields, and a function answering its rows as arrays of cells.
  *  @typedef {{ readonly fields: readonly { readonly name: string }[], readonly rows: () => Iterable<GivenList> }} StreamedTable */
-/** R4 (K1734): a table answered as row objects. @typedef {{ fields: readonly { readonly name: string }[], rows: { [field: string]: Given }[] }} RowTable */
+/** R4 (K1734): a table answered as row objects. @typedef {{ fields, rows: { [field: string]: Given }[] }} RowTable */
 /** R8: where a recompute first differs from what is stored. @typedef {{ path: string, stored: Computed, recomputed: Computed }} Difference */
 /** R39: a drawn item's standing over its visits. @typedef {"yes" | "no" | "disagree" | "could_not_tell" | "not_visited"} Standing */
 /** R38: a `calc_visits` row (own channel). @typedef {{ draw_key: string, seq: number, project: string | null, item: string, testimony: string,
@@ -150,10 +150,10 @@ import { readAmount, fiscalKeyOf } from "./money-cells.mjs";
  *  @typedef {{ storage: CalcStorage } & ContentHost & { storage: ProvenanceStorage }} CalcHost */
 /** The modules this one uses directly, as the constructor takes them, beside the ones `deps` names (`Upstream`).
  *  @typedef {Upstream & { storage: CalcStorage, record: RecordCore, membership: Membership, content: Content, provenance,
- *    combine?: typeof combineProfiles, now?: (() => string) | null, clock?: (() => number) | null, host?: CalcHost | null,
- *    registry?: Readonly<Registry> }} CalculationsOpts */
+ *    combine?, now?: (() => string) | null, clock?: (() => number) | null, host?: CalcHost | null,
+ *    registry? }} CalculationsOpts */
 /** What `calculationsOf` takes beside the host: each module it uses, given or made on the same host.
- *  @typedef {Upstream & { storage?: CalcStorage, record?: RecordCore, membership?: Membership, content?: Content, provenance?: ProvenanceService,
+ *  @typedef {Upstream & { storage?: CalcStorage, record?, membership?: Membership, content?: Content, provenance?: ProvenanceService,
  *    combine?: typeof combineProfiles, now?: (() => string) | null, clock?: (() => number) | null, registry?: Readonly<Registry> }} CalculationsDeps */
 /** A registered listener (R11, R14, R23): its module, and the function told. @template A @template [R=unknown] @typedef {{ module: string, fn: (notice: A) => R }} Listener */
 /** R11: what a listener to changed inputs is told. @typedef {{ calcId: string, input: Given, cause: string }} InputNotice */
@@ -528,6 +528,9 @@ const SHA = /^[0-9a-f]{64}$/;
 const BARE_HANDLE = /^[A-Za-z0-9._-]{1,128}$/;   /* a member id spelled bare, as `testify` stamps an author (K5131) */
 const CALC_RE = idPattern("CALC");
 const MONEY_RE = idPattern("MNY");
+/* An entity id's pattern: record-grammar answers it or null, and states no reader that answers it alone, so it is left unstated here. */
+let ENTITY_RE;
+ENTITY_RE = idPattern("ENT");
 const READ_LIMIT_MAX = 1000;
 const BUILT_IN_KINDS = Object.freeze(["count", "total", "share", "ratio", "difference"]);   /* R4 (K5131): kinds that compose a default recipe */
 const TABLE_CACHE_CHARS = 24 * 1024 * 1024;   /* the held tables' text kept at hand, at most (R1: one 20 MiB table fits) */
@@ -859,7 +862,6 @@ export class Calculations {
     this.storage = storage;
     /** @type {CalcHost | null} */
     this.host = host;
-    /** @type {Readonly<Registry>} */
     this.registry = registry;
     /** @type {SqlHandle} */
     this.sql = storage.sql;
@@ -871,7 +873,6 @@ export class Calculations {
     this.content = content;
     /** @type {ProvenanceService} */
     this.provenance = provenance;
-    /** @type {typeof combineProfiles} */
     this.combine = combine;
     /** @type {Upstream} the modules `deps` names beside the ones above, each an object or a function answering one */
     this.upstream = upstream;
@@ -896,7 +897,6 @@ export class Calculations {
   }
 
   /* The active profiles' combined view, or null (R28: every local fact is profile data). */
-  /** @returns {View | null | undefined} */
   #view() {
     try {
       const ids = this.record.getSetting("jurisdiction_profiles");
@@ -1288,6 +1288,7 @@ export class Calculations {
       row = this.content.contentRow(contentId);
     }
     const src = await this.#sourceRows(row, names);
+    if (!row) throw new TypeError("unreachable: the source rows were read from this content row");   /* never taken: reading the rows read the row */
     if (src.tooLarge) return this.#tooLarge(src.tooLarge);
     if (src.fault) return no("SOURCE_NOT_READ", `${src.fault}. Nothing was written.`, { content_id: contentId, ...(src.transient ? { transient: true } : {}) });
     /** @type {TableBuilder} */
@@ -2682,7 +2683,7 @@ export class Calculations {
       const hit = [];
       if (t) for (const r of t.objects()) if (String(r[spec.crosswalk.from]).trim() === at) hit.push(String(r[spec.crosswalk.to]).trim());
       const ids = [...new Set(hit)];
-      const out = ids.length === 1 && idPattern("ENT").test(String(ids[0])) ? { entity: ids[0] }
+      const out = ids.length === 1 && ENTITY_RE.test(String(ids[0])) ? { entity: ids[0] }
         : { why: ids.length > 1 ? word("calculations.why.maps_entities_crosswalk", { value: String(String(value).slice(0, 64)), ids: String(ids.length) }) : word("calculations.why.crosswalk_maps_entity", { value: String(String(value).slice(0, 64)) }) };
       /* a crosswalk table not held is not an answer about the value */
       if (key !== null && cache && t && cache.size < INGEST_CACHE_MAX) cache.set(key, out);
@@ -2720,7 +2721,7 @@ export class Calculations {
       const spec = declared[roles.fund] || {};
       const raw = String(row[roles.fund]).trim();
       const r = spec.scheme || spec.crosswalk ? this.#resolveParty(spec, raw, resolved)
-        : idPattern("ENT").test(raw) ? { entity: raw } : { why: word("calculations.why.names_registered_fund", { raw: String(raw.slice(0, 64)) }) };
+        : ENTITY_RE.test(raw) ? { entity: raw } : { why: word("calculations.why.names_registered_fund", { raw: String(raw.slice(0, 64)) }) };
       if (!r.entity) return { notWritten: { row: i, reason: "FUND_NOT_IDENTIFIED", detail: r.why } };
       fund = r.entity;
     }
@@ -2974,7 +2975,7 @@ export class Calculations {
         return { ok: true, judged: p - start, written: written.length, state: done ? "done" : "ingesting" };
       });
       if (!out.ok) throw new Error(String(out.detail || out.reason || "the slice was refused"));
-      return { ok: true, ran: true, ingest: r.ingest_key, ...out };
+      return { ok: true, ran: true, ingest: r.ingest_key, judged: out.judged, written: out.written, state: out.state };
     } catch (e) {
       if (!r) return { ok: false, ran: false };
       const failed = r;   /* the ingest whose slice failed */
