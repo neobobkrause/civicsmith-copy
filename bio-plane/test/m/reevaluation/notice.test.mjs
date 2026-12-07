@@ -48,6 +48,9 @@ test("R10: exactly one subject (C-80.1); a target that is not a question the vie
   const absent = subjectRefused(w.r.versionNotice({ target: "INQ-2026-0099-none", viewer: "nobody" }));
   assert.deepEqual([unseen.code, unseen.detail.replace(Q, "X")], [absent.code, absent.detail.replace("INQ-2026-0099-none", "X")],
     "absent and invisible alike");
+  // Left unstated by ARCH's decision "A conversion leaves unstated what a provider cannot yet take": content's refusal
+  // is not stated by content yet, so this read waits on content.
+  /** @type {any} */
   const c = w.r.versionNotice({ content: "9".repeat(64), viewer: ADMIN });
   assert.deepEqual([c.code, c.check, c.translation], ["VERSION_NOTICE_NO_CONTENT", "C-80.3",
     VERSION_NOTICE_CHECKS.VERSION_NOTICE_NO_CONTENT.translation]);
