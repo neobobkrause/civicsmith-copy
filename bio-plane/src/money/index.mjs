@@ -307,7 +307,8 @@ const handed = (r) => /** @type {HandedRefusal} entities' and events' refusals a
  *  it; `detail` keeps this site's particular. A caller's fields never replace them. */
 /** @param {string} code @param {string} detail @param {RefusalExtra} [extra] @returns {Refusal} */
 export function refusal(code, detail, extra = {}) {
-  /* The shared rows are record-grammar's three (its `SharedActChecks`), each named here. */
+  /* The shared rows are the members record-grammar's stated `SharedActChecks` names, each named here; a row it adds
+     changes that stated type, which tells this module. */
   const row = code === "NO_BASIS" || code === "NO_CITATION" || code === "ACCEPT_MUST_REAUTHOR" ? SHARED_ACT_CHECKS[code] : null;
   return { ...extra, ok: false, reason: code, code, ...(row ? { check: row.check, translation: row.translation } : {}), detail };
 }
