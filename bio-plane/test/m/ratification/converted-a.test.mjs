@@ -23,6 +23,9 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
 /** @import { FrontMap, FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
 /** @import { PlaneReply, PlaneOptions, FmObject, FmScalar, SigningKey } from "./fixture.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** The act's answer as these tests read it (the Worker half's reply body, or the store half's answer): every member any
  *  of its arms may hold that the tests read. @typedef {{ok?: boolean, reason?: string, caseId?: string | null,
@@ -69,7 +72,7 @@ async function caseWorld({ mutate = (d) => d, body = CASE_BODY } = {}) {
   w.member("alice", { signer: key }); w.member("bo");
   const P = w.project("Team", "alice", { joined: ["bo"] });
   w.inquiry(Q1);
-  w.bv.conc.set(w.key(P, Q1), OWN);
+  w.bv.conc.set(w.key(P, Q1), unstated(OWN));
   /** @type {Readonly<ConclusionRowSource>} */
   const conc = w.r.caseConclusionFor(P, Q1, V("alice"), "open");
   const doc = mutate(cleanCase({ caseId: CASE, edition: 1, project: P, members: [{ id: Q1, pin: w.sha(Q1) }] }), P);
@@ -84,7 +87,7 @@ async function caseWorld({ mutate = (d) => d, body = CASE_BODY } = {}) {
   /** @param {PlaneOptions} [o] @returns {Promise<Replied>} */
   const run = async (o = {}) => {
     const p = plane(w, o);
-    return replied(await caseRatifyOp(p.request({ caseId: CASE, edition: 1, expectedSha: docSha, sig }), p.stub, p.ctx));
+    return replied(await caseRatifyOp(p.request({ caseId: CASE, edition: 1, expectedSha: docSha, sig }), unstated(p.stub), p.ctx));
   };
   return { w, P, text, docSha, run };
 }
@@ -139,7 +142,7 @@ function commitWorld() {
   const P = w.project("Team", "alice", { joined: ["bo"] });
   const P2 = w.project("Other", "alice");
   w.inquiry(Q1); w.inquiry(Q2);
-  for (const p of [P, P2]) for (const q of [Q1, Q2]) w.bv.conc.set(w.key(p, q), OWN);
+  for (const p of [P, P2]) for (const q of [Q1, Q2]) w.bv.conc.set(w.key(p, q), unstated(OWN));
   const members = [{ id: Q1, pin: w.sha(Q1), role: "load_bearing" }, { id: Q2, pin: w.sha(Q2), role: "supporting" }];
   /** @param {number} edition @param {string} project @param {{id: string, pin: string | null, role: string}[]} [ms] */
   const store = (edition, project, ms = members) => {
@@ -329,7 +332,7 @@ test("R6 (mk6 §2): op=ratify copies to the published store only the bundle's pu
   assert.equal(textOf(image["bundle.md"]).includes("alice"), false, "fixture: the bundle's own file names nobody");
   const p = plane(w);
   const sha = present(w.sha(DOC));
-  const r = await ratifyOp(p.request({ bundleId: DOC, expectedSha: sha, sig: await signBundle(key, DOC, sha) }), p.stub, p.ctx);
+  const r = await ratifyOp(p.request({ bundleId: DOC, expectedSha: sha, sig: await signBundle(key, DOC, sha) }), unstated(p.stub), p.ctx);
   assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 400));
   const published = [...p.published.entries()].map(([k, v]) => ({ k, text: new TextDecoder().decode(v) }));
   assert.deepEqual(published.map((o) => o.k), [`s/published/${sha}`], "the one publishable file, under its hash");
@@ -364,7 +367,7 @@ test("R4, R7 (signer-enrolment §4): the gate's signers are credentials' attesti
   /** @param {string} who @returns {Promise<Replied>} */
   const weigh = async (who) => {
     const p = plane(w);
-    return replied(await ratifyOp(p.request({ bundleId: DOC, expectedSha: sha, sig: await signBundle(present(K[who]), DOC, sha) }), p.stub, p.ctx));
+    return replied(await ratifyOp(p.request({ bundleId: DOC, expectedSha: sha, sig: await signBundle(present(K[who]), DOC, sha) }), unstated(p.stub), p.ctx));
   };
   /** @type {{[who: string]: Replied}} */
   const out = {};

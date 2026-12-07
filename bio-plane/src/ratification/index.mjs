@@ -117,6 +117,9 @@ export { CASEFILE_SWEEP_EDITIONS, CASEFILE_SWEEP_FILES, CASEFILE_SWEEP_BYTES } f
  *    RecordFailure, ReuseRead, AskInit, ImageSha, FindingCopy, ReuseReport, Unanswered, CaseContainer } from "./finding.mjs" */
 /** @import { SweepPublication, SweepOutcome, EditionOutcome, WorkerReach } from "./casefile.mjs" */
 /** @import { MaterialItem } from "./ops.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /* ---- the kinds this module reads, holds and answers ---- */
 
@@ -919,7 +922,8 @@ export class Ratification {
       publishedCaseRegistry: this.publication.publishedCaseRegistryFor(this.publication.caseClaimsOf(bundleId)),
       /* REC-18: what each basis target EARNS, so an earned grade is confirmed at the ratification gate and not only at
          the write. The subject comes from the PROJECTION here (the document is already promoted). */
-      earnedRegistry: this.inquiry.earned(this.inquiry.subjectEntityOf(bundleId), targets),
+      /* unstated: waits on inquiry taking the refs rows' target ids as record-core hands them (SqlValue) */
+      earnedRegistry: this.inquiry.earned(this.inquiry.subjectEntityOf(bundleId), unstated(targets)),
     };
   }
 
@@ -939,15 +943,17 @@ export class Ratification {
     const evidence = this.record.evidenceStore();
     /** @type {PartedRow[]} */
     const parted = [];
+    /* unstated: the bundle id waits on promotion's runGate taking an absent one; hasCapture's answer waits on promotion's
+       CaptureProbe stating the unreadable parts (`{why}`) it is handed, and `h.size` on record-core stating the head's answer */
     const gate = await this.promotion.runGate({
-      bundleId, image: image || {}, knownIds: new Set(isList(knownIds) ? knownIds : []),
+      bundleId: unstated(bundleId), image: image || {}, knownIds: new Set(isList(knownIds) ? knownIds : []),
       registers: isList(registers) ? registers : [],
       publishedRegistry: publishedRegistry ?? null, publishedCaseRegistry: publishedCaseRegistry ?? null,
       earnedRegistry: earnedRegistry ?? null,
-      hasCapture: async (sha) => {
+      hasCapture: unstated(async (/** @type {string} */ sha) => {
         if (!evidence) return { present: false, bytes: 0 };
         const h = await evidence.head(sha);
-        if (h) return { present: true, bytes: h.size };
+        if (h) return { present: true, bytes: unstated(h).size };
         /* D-530: a miss on the whole-hash key is not absence; D-556: the parts this bundle's record names are each
            headed and their digests verified, and the gate admits the row only when all are present and verify. */
         const held = this.provenance.registerHolds({ sha, bundle: bundleId });
@@ -959,7 +965,7 @@ export class Ratification {
           return { present: false, bytes: 0, parts: { named: named.parts, ...v } };
         }
         return { present: false, bytes: 0, ...(held && held.acquired === true ? { heldInParts: true } : {}) };
-      },
+      }),
     });
     /* B5 (T51; K4219; provenance R66): the C-18 register arms run here, where this host's provenance is, with its resolver,
        so a member's recorded decision on a capture's authority is read before the document's own. The Worker holds no
@@ -993,8 +999,9 @@ export class Ratification {
    *  @param {MemberBasis | null | undefined} memberBasis @param {PriorCase | Row | null | undefined} priorCase
    *  @returns {GateVerdict} */
   #caseGateOver(caseId, edition, parsed, memberBasis, priorCase) {
+    /* unstated: waits on promotion's runCaseGate taking a null case id and edition */
     return this.promotion.runCaseGate({
-      caseId, edition,
+      caseId: unstated(caseId), edition: unstated(edition),
       body: typeof parsed.body === "string" ? parsed.body : null,
       memberBasis,
       fm: parsed.data || {},
@@ -1065,7 +1072,8 @@ export class Ratification {
         refusals.push(operatorCaseRefusal(cls));
       }
 
-      const attr = this.caseTensions.attributionFacts({ text: src, case_id: caseId, edition });
+      /* unstated: waits on case-tensions' attributionFacts taking a null case id */
+      const attr = this.caseTensions.attributionFacts(unstated({ text: src, case_id: caseId, edition }));
       for (const r of [testimonyCaseRefusal(caseId, edition, attr.legacy),
                        attributionUnchosenRefusal(caseId, edition, attr),
                        attributionStaleRefusal(caseId, edition, attr),
@@ -1171,7 +1179,8 @@ export class Ratification {
         version: version === undefined || version === null || version === "null" ? null : String(version) });
       for (const l of a && a.ok && isList(a.legs) ? a.legs : [])
         if (l.state === "uncorroborated")
-          out.push(l.kind === "evidence" ? { member: m, document: l.target_id } : { member: m, observation: l.target_id });
+          /* unstated: waits on strength stating a leg's target_id (it hands unknown) */
+          out.push(l.kind === "evidence" ? { member: m, document: unstated(l.target_id) } : { member: m, observation: unstated(l.target_id) });
     }
     return out;
   }
@@ -1182,7 +1191,8 @@ export class Ratification {
   caseTestimony({ caseId = null, edition = null } = {}) {
     const doc = this.#caseDocumentRow(String(caseId ?? ""), edition);
     if (!doc) return { ok: true, refusal: null };
-    const attr = this.caseTensions.attributionFacts({ text: doc.text, case_id: caseId, edition: Number(edition) });
+    /* unstated: waits on case-tensions taking the row's text as record-core hands it, and a null case id */
+    const attr = this.caseTensions.attributionFacts(unstated({ text: doc.text, case_id: caseId, edition: Number(edition) }));
     return { ok: true, refusal: anonymousTestimonyRefusal(caseId, Number(edition),
                                                           this.#uncorroborated(doc.text, attr)) };
   }
@@ -1286,7 +1296,8 @@ export class Ratification {
   /** @param {CasePlan} plan @param {unknown} signer @param {string | null | undefined} keyB64 @param {string} at
    *  @returns {CheckedAnswer} */
   #checkedNow(plan, signer, keyB64, at) {
-    return checkedOf({ text: plan.doc.text, fm: plan.fm, caseId: plan.id, project: plan.project,
+    /* unstated: the document's text waits on record-core stating a TEXT column's value as a string */
+    return checkedOf({ text: unstated(plan.doc.text), fm: plan.fm, caseId: plan.id, project: plan.project,
                        signer: signer === null || signer === undefined ? null : String(signer).replace(/^member:/, ""),
                        keyB64, at, reads: { ...this.#scheduleReads(),
                                             approvals: () => this.#approvals(plan.id, plan.ed,
@@ -1333,7 +1344,8 @@ export class Ratification {
     try {
       if (typeof this.publication.caseEditionState !== "function") return null;
       const doc = this.#caseDocumentRow(id, ed);
-      const fm = doc ? parseFrontmatter(doc.text).data || {} : {};
+      /* unstated: the row's text waits on record-core stating a TEXT column as a string */
+      const fm = doc ? parseFrontmatter(unstated(doc.text)).data || {} : {};
       const first = (isList(fm.case_findings) ? fm.case_findings : []).map((x) => String(x ?? "").trim()).find(Boolean);
       const row = (isList(fm.case_roles) ? fm.case_roles : [])
         .find(/** @param {FrontValue} r @returns {r is FrontMap} */ (r) => isFields(r) && String(r.target ?? "").trim() === first);
@@ -1349,8 +1361,9 @@ export class Ratification {
     const w = this.#deps.worker;
     return sweepCaseFiles({ publication: this.publication, stateOf: (id, ed) => this.#editionState(id, ed),
       materialsOf: (id, ed) => copiedMaterials(this.publication.heldMaterialsOf?.(id, ed)), worker: w, now,
-      assemble: (w && w.assembleCaseContainer) || casefile.assembleCaseContainer,
-      recordFailure: (w && w.recordCaseFileFailure) || casefile.recordCaseFileFailure,
+      /* unstated: waits on publication stating worker.mjs's assembleCaseContainer and recordCaseFileFailure */
+      assemble: (w && w.assembleCaseContainer) || unstated(casefile.assembleCaseContainer),
+      recordFailure: (w && w.recordCaseFileFailure) || unstated(casefile.recordCaseFileFailure),
       textAt: typeof this.record.textAtSha === "function" ? (b, h) => this.record.textAtSha(b, h) : undefined });
   }
 
@@ -1447,7 +1460,8 @@ export class Ratification {
     const members = [];
     if (heldMembers.length && keyB64) {
       const d0 = this.#caseDocumentRow(id, ed);
-      const a0 = d0 ? this.caseTensions.attributionFacts({ text: d0.text, case_id: id, edition: ed }) : null;
+      /* unstated: the row's text waits on record-core stating a TEXT column as a string */
+      const a0 = d0 ? this.caseTensions.attributionFacts({ text: unstated(d0.text), case_id: id, edition: ed }) : null;
       const statedInSitting = statedIn(a0);
       for (const m of heldMembers) {
         const h = await this.#heldMember(m, { statedInSitting, signer, keyB64, deliveredBy });
@@ -1468,7 +1482,8 @@ export class Ratification {
         else if (a.refusal) stopped.push(refusedStop(a.refusal));
       }
       if (doc) {
-        const attr = this.caseTensions.attributionFacts({ text: doc.text, case_id: id, edition: ed });
+        /* unstated: the row's text waits on record-core stating a TEXT column as a string */
+        const attr = this.caseTensions.attributionFacts({ text: unstated(doc.text), case_id: id, edition: ed });
         for (const r of [testimonyCaseRefusal(id, ed, attr.legacy), attributionUnchosenRefusal(id, ed, attr),
                          attributionStaleRefusal(id, ed, attr),
                          anonymousTestimonyRefusal(id, ed, this.#uncorroborated(doc.text, attr))])
@@ -1477,7 +1492,7 @@ export class Ratification {
       /** @type {string | null} */
       let gateVersion = null;
       if (doc && doc.doc_sha === docSha) {
-        const fm = parseFrontmatter(doc.text);
+        const fm = parseFrontmatter(unstated(doc.text));   /* waits on record-core stating a TEXT column as a string */
         const prior = this.#one(`SELECT edition, completeness, bias_acknowledgement FROM published_cases
                                   WHERE case_id=? AND edition<? AND ratified_at IS NOT NULL ORDER BY edition DESC LIMIT 1`, id, ed);
         const gate = this.#caseGateOver(id, ed, fm, this.#memberBasisAtPins(fm.data || {}), prior);
@@ -1538,7 +1553,8 @@ export class Ratification {
                                   ...(cp.partsPublished ? { parts: cp.partsPublished } : {}) }; }
           catch (e) { copyError ??= e; row.published = { ok: false, reason: "COPY_FAILED", detail: errorText(e) }; }
           if (w.stub) {
-            const rep = await reuseCheck({ env: w.env, ask: askDoor(w.stub), bundleId: c.bundleId,
+            /* unstated: a member commit's bundle id may be absent; waits on a run-time change that settles it first */
+            const rep = await reuseCheck({ env: w.env, ask: askDoor(w.stub), bundleId: unstated(c.bundleId),
                                            silentReason: "STORE_DID_NOT_ANSWER", silentDetail: "the store did not answer" })
               .catch(/** @param {unknown} e @returns {ReuseFailed} */ (e) => ({ ok: false, reason: "REUSE_CHECK_FAILED", detail: String(messageOf(e) || e).slice(0, 160) }));
             if (rep) row.reuse = rep;
@@ -1553,8 +1569,9 @@ export class Ratification {
         after.containers = [];
         for (const cs of toAssemble) {
           if (w.stub) {
-            after.container = await assembleEdition({ assemble: w.assembleCaseContainer || casefile.assembleCaseContainer,
-              recordFailure: w.recordCaseFileFailure || casefile.recordCaseFileFailure, env: w.env, stub: w.stub,
+            /* unstated: waits on publication stating worker.mjs's assembleCaseContainer and recordCaseFileFailure */
+            after.container = await assembleEdition({ assemble: w.assembleCaseContainer || unstated(casefile.assembleCaseContainer),
+              recordFailure: w.recordCaseFileFailure || unstated(casefile.recordCaseFileFailure), env: w.env, stub: w.stub,
               storeName: w.storeName, cs, via: "publishscheduled",
               prior: priorOf({ missing: after.materials_copied && isList(after.materials_copied.missing)
                                  ? after.materials_copied.missing : [], copyError }) });
@@ -1685,7 +1702,7 @@ export class Ratification {
        two could come to disagree. Parsed BEFORE the retry check (moved up by
        REC-137) because both of the authority questions below are asked of the
        PUBLISHING PROJECT. */
-    const fm = parseFrontmatter(doc.text).data || {};
+    const fm = parseFrontmatter(unstated(doc.text)).data || {};   /* waits on record-core stating a TEXT column as a string */
     const roster = (isList(fm.case_findings) ? fm.case_findings : [])
       .map((x) => String(x ?? "").trim()).filter(Boolean);
     const rows = (isList(fm.case_roles) ? fm.case_roles : [])
@@ -1816,7 +1833,7 @@ export class Ratification {
            which is why the sentence is committed with them rather than derived by each reader. */
         statement_by: stmtWriter.by,
         statement_by_stated: stmtWriter.stated,
-        at: fm.completeness.at ?? null,
+        at: unstated(fm.completeness).at ?? null,   /* waits on record-grammar stating a frontmatter map's members */
         /* D-150 / §3 rule 11: THE SIGNED LIST, committed from the signed bytes. NULL — never
            an empty list — for a document authored before acknowledgements were recorded: it
            says nothing about who else read its statement, which is not the same fact as
@@ -1880,7 +1897,7 @@ export class Ratification {
                               ORDER BY edition DESC LIMIT 1`, id, ed);
     /** @param {SqlValue | undefined} text @returns {Map<string, string>} */
     const levelsIn = (text) => {
-      const rows = (parseFrontmatter(text).data || {}).observation_attributions;
+      const rows = (parseFrontmatter(unstated(text)).data || {}).observation_attributions;   /* waits on record-core stating a TEXT column */
       return new Map((isList(rows) ? rows : []).filter(/** @param {FrontValue} x @returns {x is FrontMap} */ (x) => !!(isFields(x)
         && (x.observation || x.capture) && x.level && x.level !== "null")).map((x) => [x.observation ? `observation ${x.observation}` : `capture ${x.capture}`,
                                            String(x.level)]));
@@ -1960,12 +1977,14 @@ export class Ratification {
     /** @param {SqlValue | undefined} b @returns {boolean} */
     const seen = (b) => { try { return this.membership.inSight(b, viewer) === true; } catch { return false; } };
     const known = this.#rows(`SELECT bundle_id FROM bundles`).map((r) => r.bundle_id).filter(seen);
-    const { parted, ...registerGate } = await this.ratifyGate({ bundleId: id, image, knownIds: known,
+    /* unstated: the known ids wait on promotion's runGate taking bundle ids as record-core hands them (SqlValue) */
+    const { parted, ...registerGate } = await this.ratifyGate({ bundleId: id, image, knownIds: unstated(known),
       registers: facts.registers, publishedRegistry: facts.publishedRegistry,
       publishedCaseRegistry: facts.publishedCaseRegistry, earnedRegistry: facts.earnedRegistry });
     const partedRows = new Map(isList(parted) ? parted : []);
     /** @type {GateVerdict} case-catalogue's C-2.8 arms over the store-half gate */
-    const gate = withCaseMemberChecks(image, registerGate, parseFrontmatter);
+    /* unstated: waits on case-catalogue's withCaseMemberChecks taking promotion's gate verdict and answering one */
+    const gate = unstated(withCaseMemberChecks(image, unstated(registerGate), parseFrontmatter));
     if (!gate.ok) return stop({ reason: "GATE_REFUSED", findings: gate.findings });
     const { shas, partShaSet } = await findingShas(image, partedRows, facts.registers);
     return { prepared: { shas, partShaSet, partedRows,
@@ -2036,7 +2055,8 @@ export class Ratification {
         /** @type {CaseAuthorityRefusal | null} */
         let refused = null;
         for (const pid of [...byProject.keys()].sort()) {
-          const denied = this.membership.caseAuthority({ project: pid, deliveredBy, signer: attestorMember, act: "ratify",
+          /* unstated: the project id waits on membership taking a row value as record-core hands it */
+          const denied = this.membership.caseAuthority({ project: unstated(pid), deliveredBy, signer: attestorMember, act: "ratify",
             subject: word("ratification.subject.finding_member_case", { bundle_id: String(bundleId), pid: String(byProject.get(pid).join(", ")) }),
             extra: { bundleId } });
           if (!denied) { refused = null; break; }

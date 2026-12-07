@@ -39,6 +39,9 @@ import { localize } from "../setup-words/index.mjs";
 /** @import { PromoteAnswer } from "../promotion/index.mjs" */
 /** @import { SelectionRefused, SelectionAnswer, Drift } from "../retrieval/index.mjs" */
 /** @import { MemberId, Cell, PromoteServices, SelectionServices } from "./release.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** What this module asks of `connections` (R29, R33): the live citations into one item. @typedef {{citesInto(id: string):
  *  {confirmed: string[]}}} CitationServices */
@@ -103,7 +106,8 @@ export function retire({ sql, promotion, retrieval, connections },
     /* Live citations only, through connections' ONE `citesInto` predicate (shared with op=affordances, which
        publishes retire's availability from it, and with promotion R16's `citedBy` fact): a severed edge is a
        recorded decision to stop relying and does not block. */
-    const citedBy = connections.citesInto(id).confirmed;
+    /* unstated: the member id waits on retrieval stating a selection's members as ids (it hands row values) */
+    const citedBy = connections.citesInto(unstated(id)).confirmed;
     if (citedBy.length) cited.push({ id, citedBy });
   }
   if (notInfo.length)
@@ -111,10 +115,11 @@ export function retire({ sql, promotion, retrieval, connections },
              detail: localize("ratification.retire.retirement_moves_an_information_state", "retirement moves an Information state, and this selection carries something else. The set is refused whole rather than narrowed.") };
   if (illegal.length)
     return { ok: false, reason: "ILLEGAL_TRANSITION", to: "retired",
-             offenders: illegal.sort((a, b) => a.id < b.id ? -1 : 1),
+             /* unstated: the ids compare as row values; waits on retrieval stating a selection's members as ids */
+             offenders: illegal.sort((a, b) => unstated(a.id) < unstated(b.id) ? -1 : 1),
              detail: localize("ratification.retire.only_verified_information_may_be", "only verified Information may be retired. Something still collected has not been verified by anyone, and retiring it would skip that step; something already retired has nowhere further to go, because retired is terminal.") };
   if (cited.length)
-    return { ok: false, reason: "CITED", offenders: cited.sort((a, b) => a.id < b.id ? -1 : 1),
+    return { ok: false, reason: "CITED", offenders: cited.sort((a, b) => unstated(a.id) < unstated(b.id) ? -1 : 1),
              detail: RETIRE_CITED_DETAIL };
 
   /* R30: each member retired in the selection's order, at one instant for the call; the writes are per member. */

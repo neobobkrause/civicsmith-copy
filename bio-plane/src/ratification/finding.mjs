@@ -18,6 +18,9 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { CaptureEnv } from "../acquisition/index.mjs" */
 /** @import { GraphEdge } from "../case-grammar/index.mjs" */
 /** @import { AttestingKey } from "../credentials/index.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /* ---- the kinds this module reads, holds and answers ---- */
 
@@ -282,11 +285,13 @@ export function findingPublishArgs({ bundleId, expectedSha, image, shas, sig, ke
   const isCase = normalizeType(ratifiedFm.object_type) === "inquiry" && isCaseMemberBytes(ratifiedFm);
   const edition = isCase && isWhole(ratifiedFm.edition) ? ratifiedFm.edition : 1;
   const frozenStrength = isCase && Array.isArray(ratifiedFm.published_strength) ? ratifiedFm.published_strength : null;
+  /* left unstated: waits on record-grammar stating a frontmatter map's members (FrontValue has no keyed read) */
+  const fmCompleteness = unstated(ratifiedFm.completeness);
   const frozenCompleteness = isCase ? {
     ...completenessFields(ratifiedFm),
-    subject_position: ratifiedFm.completeness?.subject_position ?? null,
-    author: ratifiedFm.completeness?.author ?? null,
-    at: ratifiedFm.completeness?.at ?? null,
+    subject_position: fmCompleteness?.subject_position ?? null,
+    author: fmCompleteness?.author ?? null,
+    at: fmCompleteness?.at ?? null,
   } : null;
   /* REC-22 / R4, D-431: THE PUBLISHED GRAPH, read out of the RATIFIED BYTES through publication's one classification
      (`publishedGraphEdges`): references are candidates for a SERVE edge, admitted only to a published target and held

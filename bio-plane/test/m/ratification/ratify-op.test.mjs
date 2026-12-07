@@ -16,6 +16,9 @@ import { RATIFY_MACHINE_FENCE_CHECKS as FENCE, RATIFY_TESTIMONY_CHECKS as TESTIM
 /** @import { GateFinding } from "../../../src/gate.mjs" */
 /** @import { DoorCall, PlaneReply, PlaneOptions } from "./fixture.mjs" */
 /** @import { InlineFile, BlobFile, ImageBlob } from "../../../src/record-core/index.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** The act's answer as these tests read it (this module's own op). @typedef {{ok?: unknown, reason?: unknown, check?: unknown,
  *  translation?: unknown, tokenClass?: unknown, findings?: GateFinding[], op?: unknown, bundleId?: unknown,
@@ -68,7 +71,7 @@ async function setup() {
   /** @param {unknown} [body] @param {PlaneOptions} [o] */
   const run = async (body = { bundleId: DOC, expectedSha: sha, sig }, o = {}) => {
     const p = plane(w, o);
-    const res = replyOf(await ratifyOp(p.request(body), p.stub, p.ctx));
+    const res = replyOf(await ratifyOp(p.request(body), unstated(p.stub), p.ctx));
     return { ...res, p };
   };
   return { w, P, key, other, sha, sig, run };
@@ -169,13 +172,13 @@ test("R4, R6 (N417, D-556): a whole-hash row the evidence store holds only as th
   const whole = "d".repeat(64);
   for (const held of [true, false]) {
     const { w } = await setup();
-    w.registers.set(DOC, [{ capture_sha: whole, path: "snapshots/a.pdf", bytes: 16, authored: 0 }]);
+    w.registers.set(DOC, unstated([{ capture_sha: whole, path: "snapshots/a.pdf", bytes: 16, authored: 0 }]));
     w.holds.set(whole, { ok: true, sha: whole, asked: true, registered: true, acquired: true,
                          parts: { state: "named", parts: parts.map(({ t, ...p }) => p) } });
     for (const p of held ? parts : parts.slice(0, 1)) w.evidence.set(`bio/captures/${p.sha256}`, enc(p.t));
     const p0 = plane(w);
     for (const p of parts) p0.captures.set(`s/captures/${p.sha256}`, enc(p.t));
-    const res = replyOf(await ratifyOp(p0.request({ bundleId: DOC, expectedSha: w.sha(DOC), sig: SIGNED.get(w) }), p0.stub, p0.ctx));
+    const res = replyOf(await ratifyOp(p0.request({ bundleId: DOC, expectedSha: w.sha(DOC), sig: SIGNED.get(w) }), unstated(p0.stub), p0.ctx));
     if (held) {
       assert.equal(res.status, 200, JSON.stringify(res.body).slice(0, 400));
       assert.deepEqual(present(res.body.published).parts, { parts: 2, verified: 2 });
@@ -214,7 +217,7 @@ test("R4, R6: an owner's signature crosses; every part is copied to the publishe
   assert.deepEqual([a.attestorMember, a.deliveredBy, a.shas], ["alice", V("bo"), [{ sha256: sha, path: "bundle.md", kind: "bundle", bytes: bytesOf(a.shas[0]) }]]);
   assert.equal("edition" in a, false, "an information bundle names no edition");
   const p = r.p;
-  const retry = replyOf(await ratifyOp(p.request({ bundleId: DOC, expectedSha: sha, sig: SIGNED.get(w) }), p.stub, p.ctx));
+  const retry = replyOf(await ratifyOp(p.request({ bundleId: DOC, expectedSha: sha, sig: SIGNED.get(w) }), unstated(p.stub), p.ctx));
   assert.deepEqual(retry.body.published, { shas: 1, copied: 0, alreadyPresent: 1, r2: "ok" }, "an existing key is immutable and skipped");
   assert.deepEqual([retry.status, retry.body.existed], [200, true]);
   assert.equal(w.count("published_bundles"), 1);

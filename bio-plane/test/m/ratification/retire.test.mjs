@@ -19,6 +19,9 @@ import { contradictionOf } from "../../../src/contradiction/index.mjs";
 /** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
 /** @import { FrontValue, FrontMap, FrontList } from "../../../src/record-grammar/frontmatter.mjs" */
 /** @import { World } from "../retrieval/fixture.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
@@ -75,11 +78,11 @@ function setup({ promotion, retrieval } = {}) {
   const citesAsked = [];
   const connections = { citesInto: (/** @type {string} */ id) => { citesAsked.push(id); return cites.get(id) ?? { confirmed: [], severed: [] }; } };
   const made = ratificationOf(rw.host, { storage: rw.st, record: rw.record, membership: rw.membership,
-                                         promotion: rw.promotion, retrieval: rw.retrieval, connections, publication: {} });
+                                         promotion: unstated(rw.promotion), retrieval: rw.retrieval, connections, publication: unstated({}) });
   const r = promotion || retrieval
     ? new Ratification({ storage: rw.st, record: rw.record, membership: rw.membership,
-                         promotion: promotion ? promotion(rw.promotion) : rw.promotion,
-                         retrieval: retrieval ? retrieval(rw.retrieval) : rw.retrieval, connections, host: rw.host })
+                         promotion: unstated(promotion ? promotion(rw.promotion) : rw.promotion),
+                         retrieval: unstated(retrieval ? retrieval(rw.retrieval) : rw.retrieval), connections, host: rw.host })
     : made;
   let k = 0;
   /** A collected Information document carrying every entry requirement unless `files` or `body` say otherwise.
@@ -220,8 +223,8 @@ test("R29, R33: the set is refused whole by the first non-empty class — NOT_IN
 });
 
 test("R29: a member the record no longer holds, met by a resolve that did not drop it, is NOT_INFORMATION, offenders sorted; nothing moves", async () => {
-  const w = setup({ retrieval: () => ({ selectionResolve: () => ({ ok: true, drift: {},
-    members: ["INFO-2026-0718", "INFO-2026-0404", "INFO-2026-0403"] }) }) });
+  const w = setup({ retrieval: unstated(() => ({ selectionResolve: () => ({ ok: true, drift: {},
+    members: ["INFO-2026-0718", "INFO-2026-0404", "INFO-2026-0403"] }) })) });
   w.info("INFO-2026-0718");
   w.st.sql.exec(`UPDATE bundles SET current_state='verified' WHERE bundle_id=?`, "INFO-2026-0718");
   const n = w.retire("h");

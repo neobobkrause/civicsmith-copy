@@ -12,6 +12,9 @@ import * as CC from "../../../src/case-catalogue/checks.mjs";
 import * as RG from "../../../src/record-grammar/index.mjs";
 import { world } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 const M1 = "INQ-2026-0001-first";
 
@@ -35,7 +38,7 @@ test("R14: the inquiry grammar a record runs (C-2.8's inquiry arm) asks no case-
   /* record-grammar's checkBundle with the grammars registered on a record (record-core R67), as promotion's gate runs it */
   const grammars = world().record.grammars();
   assert.ok(grammars.some((g) => g.ids.includes("C-2.8")), "negative control: the record runs a C-2.8 grammar");
-  const r = await RG.checkBundle({ folderName: M1, files: new Map([["bundle.md", text]]) }, { grammars });
+  const r = await RG.checkBundle(unstated({ folderName: M1, files: new Map([["bundle.md", text]]) }), { grammars });
   assert.ok(r.findings.some((x) => x.check === "C-2.8"), "negative control: C-2.8's inquiry arm was asked of these bytes");
   const caseMember = r.findings.filter((x) => x.check === "C-2.8" && /case member/.test(x.message));
   assert.deepEqual(caseMember, [], "the record's grammar does not ask it");

@@ -17,6 +17,9 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
 /** @import { World } from "../retrieval/fixture.mjs" */
 /** @import { FrontValue, FrontMap, FrontList } from "../../../src/record-grammar/frontmatter.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
@@ -74,10 +77,10 @@ function setup({ promotion, contradiction } = {}) {
   const rw = retrievalWorld();
   contradictionOf(rw.host).migrate();
   const made = ratificationOf(rw.host, { storage: rw.st, record: rw.record, membership: rw.membership,
-                                         promotion: rw.promotion, retrieval: rw.retrieval, publication: {} });
+                                         promotion: unstated(rw.promotion), retrieval: rw.retrieval, publication: unstated({}) });
   const r = promotion || contradiction
     ? new Ratification({ storage: rw.st, record: rw.record, membership: rw.membership,
-                         promotion: promotion ? promotion(rw.promotion) : rw.promotion, retrieval: rw.retrieval,
+                         promotion: unstated(promotion ? promotion(rw.promotion) : rw.promotion), retrieval: rw.retrieval,
                          host: rw.host, ...(contradiction ? { contradiction } : {}) })
     : made;
   /** A collected Information document carrying every entry requirement unless `files`, `fields` or `body` say
@@ -115,8 +118,8 @@ test("R20: an absent, blank or machine author is MACHINE_CANNOT_RELEASE (C-32.1)
   w.info("INFO-2026-0500");
   const h = await w.select(["INFO-2026-0500"]);
   const asked = [];
-  const spy = new Ratification({ storage: w.st, record: w.record, membership: w.membership, promotion: w.promotion,
-    host: w.host, retrieval: { selectionResolve: (a) => { asked.push(a); return w.retrieval.selectionResolve(a); } } });
+  const spy = new Ratification({ storage: w.st, record: w.record, membership: w.membership, promotion: unstated(w.promotion),
+    host: w.host, retrieval: unstated({ selectionResolve: (a) => { asked.push(a); return w.retrieval.selectionResolve(a); } }) });
   for (const author of [undefined, null, "", "   ", "member", "token:member", "class:member", "class:ai/t1", "agent"]) {
     const r = read(spy.release({ handle: "no-such-handle", acknowledgment: "", mitigation: "", viewer: WHO, owner: OWNER, author }));
     assert.deepEqual([r.ok, r.reason], [false, "MACHINE_CANNOT_RELEASE"], String(author));
@@ -272,8 +275,8 @@ test("R22: a member no longer held is NOT_INFORMATION; each class's offenders ar
   assert.deepEqual(list(i.offenders).map(idOf), ["INFO-2026-0523", "INFO-2026-0524"]);
   /* a member the record no longer holds, met by a resolve that did not drop it */
   w.info("INFO-2026-0528");
-  const gone = new Ratification({ storage: w.st, record: w.record, membership: w.membership, promotion: w.promotion,
-    retrieval: { selectionResolve: () => ({ ok: true, members: ["INFO-2026-0528", "INFO-2026-0404"], drift: {} }) } });
+  const gone = new Ratification({ storage: w.st, record: w.record, membership: w.membership, promotion: unstated(w.promotion),
+    retrieval: unstated({ selectionResolve: () => ({ ok: true, members: ["INFO-2026-0528", "INFO-2026-0404"], drift: {} }) }) });
   const n = read(gone.release({ handle: "h", acknowledgment: ACK, mitigation: MIT, viewer: WHO, owner: OWNER, author: WHO }));
   assert.deepEqual([n.reason, n.offenders], ["NOT_INFORMATION", ["INFO-2026-0404"]]);
   assert.equal(w.state("INFO-2026-0528"), "collected");

@@ -39,6 +39,9 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { PromoteAnswer } from "../promotion/index.mjs" */
 /** @import { SelectionAnswer, SelectionRefused, Drift, Viewer } from "../retrieval/index.mjs" */
 /** @import { CodeRow } from "./checks.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** A column's value as a row read answers it: undefined for a column the row does not hold. @typedef {SqlValue | undefined} Cell */
 /** A selection's member, as `retrieval` answers it. @typedef {SqlValue | undefined} MemberId */
@@ -159,7 +162,9 @@ export function release(deps,
     const x = examineMember(deps, id);
     if (x) failed[x.class].push(x.offender);
   }
-  /** @param {Offender} a @param {Offender} b @returns {number} */
+  /* its operands left unstated: it sorts only the classes whose offenders carry an id; waits on a run-time change that
+     keeps those classes' lists apart from the bare ids' */
+  /** @returns {number} */
   const byId = (a, b) => (a.id < b.id ? -1 : 1);
   if (failed.NOT_INFORMATION.length)
     return { ok: false, reason: "NOT_INFORMATION", offenders: failed.NOT_INFORMATION.sort(),
@@ -238,7 +243,7 @@ export function examineMember(deps, id) {
   if (b.current_state !== "collected") return fail("ILLEGAL_TRANSITION", { id, from: b.current_state });
   const md = one(sql, `SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, id);
   /** @type {FrontMap} */
-  const fm = md && md.content !== null ? (parseFrontmatter(md.content).data || {}) : {};
+  const fm = md && md.content !== null ? (parseFrontmatter(unstated(md.content)).data || {}) : {};   /* waits on record-core stating a TEXT column */
   /* R22, R27: crucial by the record's column OR by the document's own front matter, whichever says so. The column
      is what the promotion's envelope gave (promotion does not read it from the bytes), so a document declaring
      itself crucial under an envelope that did not would otherwise ride a batch; R24 writes the document's value. */
@@ -294,9 +299,10 @@ export function examineMember(deps, id) {
  *  @param {{sql: SqlHandle, promotion: PromoteServices}} deps @param {MoveArgs} args @returns {MoveAnswer} */
 export function moveMember({ sql, promotion }, { id, when, author, to, blurb, sessionEntry }) {
   const liveMd = one(sql, `SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, id);
-  const cur = one(sql, `SELECT bundle_sha, current_state FROM bundles WHERE bundle_id=?`, id);
+  /* unstated: the bundle's row waits on a run-time change that refuses its absence; its text on record-core stating a TEXT column */
+  const cur = unstated(one(sql, `SELECT bundle_sha, current_state FROM bundles WHERE bundle_id=?`, id));
   if (!liveMd || liveMd.content === null) return { stop: "NO_DOCUMENT" };
-  let text = appendStateHistory(liveMd.content, {
+  let text = appendStateHistory(unstated(liveMd.content), {
     timestamp: when, from_state: cur.current_state, to_state: to, blurb, author });
   if (!text) return { stop: "UNSPLICEABLE_STATE_HISTORY" };
   text = setScalar(text, "prior_state", cur.current_state);

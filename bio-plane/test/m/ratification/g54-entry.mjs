@@ -26,6 +26,9 @@ import * as casefile from "../../../src/publication/worker.mjs";
 
 /** Bytes a bucket is handed: a view of them, or a stream of them. @typedef {Uint8Array | ReadableStream<Uint8Array>} Bytes */
 /** @import { RecordCore, InlineFile, BlobFile } from "../../../src/record-core/index.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** An object the published bucket holds, as R2 answers `get`: its size and its bytes read whole.
  *  @typedef {{size: number, arrayBuffer: () => Promise<ArrayBuffer>}} HeldObject */
@@ -134,9 +137,8 @@ const caseDocText = (caseId, edition, project, target, pin, materials = []) => [
 
 export class G54Held {
   fault = newState();
-  /** @param {DurableObjectState} ctx @param {G54Env} env */
+  /** @param ctx @param {G54Env} env */
   constructor(ctx, env) {
-    /** @type {DurableObjectState} */
     this.ctx = ctx;
     /** @type {G54Env} */
     this.env = { ...env, PUBLISHED: faulty(env.PUBLISHED, this.fault) };
@@ -163,13 +165,13 @@ export class G54Held {
       inquiry: { exclusionsNaming: () => [] }, basisVersions: { testimonyReach: () => none },
       reevaluation: { registerCaseParts: () => ({ ok: true }) } });
     const publishSchedule = publishScheduleOf(host, { storage: st, record, membership, publication, now: () => NOW });
-    const ratification = ratificationOf(host, { storage: st, record, membership, credentials, promotion, provenance: stand,
+    const ratification = ratificationOf(host, { storage: st, record, membership, credentials, promotion, provenance: unstated(stand),
       inquiry: { subjectEntityOf: () => null, earned: () => ({}) },
       basisVersions: { conclusionOf: () => null, conclusionRecordOf: () => ({ history: [], stance: null }), noProjectConclusionOf: () => null,
                        projectsDrawingOn: () => Object.assign([], { bound: 32, truncated: false }), testimonyReach: () => none },
       publication, caseTensions: publication.caseTensionsModule, capture: { registerReader: () => ({ ok: true }) },
       // fixtures-own: platform this entry runs on workerd, where strength's and money's published fixtures build node:sqlite worlds and cannot load; the stand-ins answer the one ok shape the sweep reads (testimony with no legs, a fact not found)
-      strength: { testimonyCorroboration: () => ({ ok: true, legs: [] }) }, reevaluation: { levelMoved: () => ({ ok: true }) },
+      strength: { testimonyCorroboration: () => unstated({ ok: true, legs: [] }) }, reevaluation: { levelMoved: () => ({ ok: true }) },
       networkNotices: { openSeals: async () => ({ ok: true }) }, people: { tiesConcerning: () => ({ ok: true, ties: [] }) },
       money: { readFact: () => ({ ok: true, found: false }) }, publishSchedule,
       worker: { env: this.env, storeName: "bio", stub: { fetch: (u, init) => this.fetch(u instanceof Request ? u : new Request(u, init)) } } });
@@ -277,7 +279,7 @@ async function postCommit(env0, { fault, caseId, edition, waitMs }) {
     const cs = /** @type {CaseState} the object's own `/g54/cs` route answers publication's edition state */ (await (await stub.fetch(`http://do/g54/cs?case=${caseId}&edition=${edition}`)).json());
     /** @type {string[]} */
     const recorded = [];
-    const out = await assembleEdition({ assemble: casefile.assembleCaseContainer,
+    const out = await assembleEdition({ assemble: unstated(casefile.assembleCaseContainer),
       recordFailure: casefile.recordCaseFileFailure ? async (a) => { recorded.push(a.step); return casefile.recordCaseFileFailure(a); } : undefined,
       env, stub, storeName: "bio", cs, via: "caseratify", prior: priorOf({ missing: copied.missing }) });
     return { out, recorded, counts: state.counts };

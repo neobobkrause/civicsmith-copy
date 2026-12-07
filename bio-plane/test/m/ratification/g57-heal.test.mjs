@@ -26,6 +26,9 @@ import { assembleCaseContainerRefusal } from "../public-read/fixtures.mjs";
 /** @import { InlineFile, BlobFile } from "../../../src/record-core/index.mjs" */
 /** @import { Publication } from "../../../src/publication/index.mjs" */
 /** @import { PlaneReply, FixtureBucket, FixtureStorage } from "./fixture.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** A copy's statement as the act's answer carries it. @typedef {{reason?: string}} PublishedRead */
 /** The acts' answers as these tests read them: whether the act existed, each sitting member's copy and the finding's copy.
@@ -144,7 +147,7 @@ async function house({ real = true, bucket = sharedBucket(), worker: extra = {},
   } };
   const env = { CAPTURES: bucketOver(new Map()), PUBLISHED: bucket.bucket };
   /** @type {RatificationWorker} */
-  const worker = { env, storeName: "s", stub: door, ...extra };
+  const worker = { env: unstated(env), storeName: "s", stub: door, ...extra };
   if (real) {
     worker.assembleCaseContainer = async (a) => { spy.assembled.push(a); return publicationWorker.assembleCaseContainer(a); };
     worker.recordCaseFileFailure = (a) => publicationWorker.recordCaseFileFailure(a);
@@ -171,10 +174,10 @@ async function house({ real = true, bucket = sharedBucket(), worker: extra = {},
     set.ctx.env = env;                   /* the acts copy to the very bucket the sweep reads */
     if (real) {
       set.ctx.assembleCaseContainer = (a) => publicationWorker.assembleCaseContainer({ ...a, stub: door });
-      set.ctx.recordCaseFileFailure = (a) => { spy.failures.push(a); return publicationWorker.recordCaseFileFailure({ ...a, stub: door }); };
+      set.ctx.recordCaseFileFailure = (a) => { spy.failures.push(a); return publicationWorker.recordCaseFileFailure(unstated({ ...a, stub: door })); };
     }
     tweak(set);
-    const res = await fn(p.request(b), p.stub, p.ctx);
+    const res = await fn(p.request(b), unstated(p.stub), p.ctx);
     return { status: res.status, body: bodyOf(res), p: set };
   };
   /* a case edition of `k` findings, stored and ready: `caseBody` signs the case alone, `ratifyBody(i)` the i-th finding */
@@ -184,7 +187,7 @@ async function house({ real = true, bucket = sharedBucket(), worker: extra = {},
     /** @type {string[]} */
     const qs = [];
     const n = ++nth, caseId = `CASE-2026-${String(6000 + n)}`;
-    for (let i = 1; i <= k; i++) { const q = `INQ-2026-${6000 + n}-m${i}`; w.promote(q, cleanInqMd(q)); w.bv.conc.set(w.key(P, q), OWN); qs.push(q); }
+    for (let i = 1; i <= k; i++) { const q = `INQ-2026-${6000 + n}-m${i}`; w.promote(q, cleanInqMd(q)); w.bv.conc.set(w.key(P, q), unstated(OWN)); qs.push(q); }
     const conc = qs.flatMap((q) => caseConclusionRowLines(q, w.r.caseConclusionFor(P, q, V("iris"), "open")));
     const text = fmText(cleanCase({ caseId, edition: 1, project: P, members: qs.map((q) => ({ id: q, pin: w.sha(q) })) }),
                         { raw: ["case_conclusions:", ...conc], body: CASE_BODY });
@@ -471,8 +474,8 @@ test("R57 C6: a world whose record provides no textAtSha (the dependency absent)
   /** @type {AssembleArgs[]} */
   const calls = [];
   const out = await sweepCaseFiles({ publication: s.w.publication, stateOf: (id, ed) => present(s.w.publication.caseEditionState)(id, ed, "test-group"),
-    materialsOf: () => [], worker: { env: { PUBLISHED: s.bucket.bucket, CAPTURES: bucketOver(new Map()) }, storeName: "s", stub: s.door }, now: Date.now() + HOUR,
-    assemble: async (a) => { calls.push(a); return publicationWorker.assembleCaseContainer(a); }, recordFailure: publicationWorker.recordCaseFileFailure });
+    materialsOf: () => [], worker: { env: { PUBLISHED: s.bucket.bucket, CAPTURES: unstated(bucketOver(new Map())) }, storeName: "s", stub: s.door }, now: Date.now() + HOUR,
+    assemble: async (a) => { calls.push(a); return publicationWorker.assembleCaseContainer(a); }, recordFailure: unstated(publicationWorker.recordCaseFileFailure) });
   assert.equal(calls.length, 1);
   assert.deepEqual([out.healed ?? [], s.published.has(e.key())], [[], false]);
   assert.equal(s.why(e).code, "FINDING_MISSING");

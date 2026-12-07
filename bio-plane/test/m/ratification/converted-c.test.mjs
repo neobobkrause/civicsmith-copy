@@ -28,6 +28,9 @@ import { recordReuseVerdicts } from "../capture/fixtures.mjs";
 /** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
 /** @import { FrontMap, FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
 /** @import { PlaneReply, PlaneWorld, FixtureStorage, FixtureRow, SigningKey } from "./fixture.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** What the reuse report of a ratify answer holds, as these tests read it. @typedef {{ok?: boolean, reason?: string,
  *  op?: string, note?: string, outcomes?: {address_norm?: string, verdict?: string, observed_sha?: string | null,
@@ -214,8 +217,8 @@ async function caseCeremony() {
   const conc = {};
   for (const id of [LEAD, SUPP]) {
     w.inquiry(id);
-    w.bv.conc.set(w.key(P, id), { version: "first", claim: `the claim of ${id}`, falsifier: "f", falsifier_override: null,
-                                  by: "member:alice", at: "2026-09-27T10:00:00Z" });
+    w.bv.conc.set(w.key(P, id), unstated({ version: "first", claim: `the claim of ${id}`, falsifier: "f", falsifier_override: null,
+                                  by: "member:alice", at: "2026-09-27T10:00:00Z" }));
     conc[id] = w.r.caseConclusionFor(P, id, V("alice"), "open");
   }
   const members = [{ id: LEAD, pin: w.sha(LEAD), role: "load_bearing" }, { id: SUPP, pin: w.sha(SUPP), role: "supporting" }];
@@ -226,7 +229,7 @@ async function caseCeremony() {
     const facts = { ok: true, doc: { case_id: CASE, edition: 1, doc_sha: docSha, text },
                     attribution: { reached: [], legacy: [], stated: [], current: [] },
                     signers: w.credentials.attestingKeys(), memberBasis: { [LEAD]: [], [SUPP]: [] }, priorCase: null };
-    w.pub.facts.set(`${CASE}#1`, facts);
+    w.pub.facts.set(`${CASE}#1`, unstated(facts));
     return docSha;
   };
   const text = publishedCaseText({ caseId: CASE, project: P, members, conclusions: [[LEAD, present(conc[LEAD])], [SUPP, present(conc[SUPP])]] });
@@ -234,7 +237,7 @@ async function caseCeremony() {
   const run = async (docSha) => {
     const p = plane(w);
     return replied(await caseRatifyOp(p.request({ caseId: CASE, edition: 1, expectedSha: docSha, sig: await signCase(key, CASE, 1, docSha) }),
-                        p.stub, p.ctx));
+                        unstated(p.stub), p.ctx));
   };
   return { w, P, text, store, run };
 }
@@ -281,7 +284,7 @@ async function ratifyAs(w, keys, { signer, deliverer, id, image = null }) {
   const p = plane(w, session(deliverer));
   if (image) w.ops.image = image;
   const s = present(w.sha(id));
-  const res = await ratifyOp(p.request({ bundleId: id, expectedSha: s, sig: await signBundle(present(keys[signer]), id, s) }), p.stub, p.ctx);
+  const res = await ratifyOp(p.request({ bundleId: id, expectedSha: s, sig: await signBundle(present(keys[signer]), id, s) }), unstated(p.stub), p.ctx);
   return { ...replied(res), p };
 }
 /** An inquiry the catalogue owes nothing at ratification, citing `refs`. */
@@ -475,7 +478,7 @@ async function reuseRun({ ops = {}, env = {} } = {}) {
     return b === undefined ? new Response("gone", { status: 404 }) : new Response(b, { headers: { "content-type": "text/css" } });
   });
   try {
-    const res = await ratifyOp(p.request({ bundleId: DOC, expectedSha: w.sha(DOC), sig: await signBundle(key, DOC, present(w.sha(DOC))) }), p.stub, p.ctx);
+    const res = await ratifyOp(p.request({ bundleId: DOC, expectedSha: w.sha(DOC), sig: await signBundle(key, DOC, present(w.sha(DOC))) }), unstated(p.stub), p.ctx);
     return { ...replied(res), w, DOC, fetched };
   } finally { mock.restoreAll(); }
 }
@@ -555,7 +558,7 @@ test("R4 (ratify-envelope site 1): a reference the store genuinely does not hold
   /** @param {string} id @returns {Promise<Replied>} */
   const run = async (id) => {
     const p = plane(w);
-    return replied(await ratifyOp(p.request({ bundleId: id, expectedSha: w.sha(id), sig: await signBundle(key, id, present(w.sha(id))) }), p.stub, p.ctx));
+    return replied(await ratifyOp(p.request({ bundleId: id, expectedSha: w.sha(id), sig: await signBundle(key, id, present(w.sha(id))) }), unstated(p.stub), p.ctx));
   };
   const dangling = await run(DANGLER);
   assert.deepEqual([dangling.status, dangling.body.reason, present(dangling.body.findings).map((x) => x.check)], [409, "GATE_REFUSED", ["C-6.2"]]);

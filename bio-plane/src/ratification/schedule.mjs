@@ -37,7 +37,7 @@ import { word, localize } from "../setup-words/index.mjs";
  *  readonly withdrawn?: unknown}} TieRead */
 /** R41: one side of a money fact, by its entity. @typedef {{readonly entity?: string | null}} MoneySide */
 /** R41: a money fact as money answers it, its sides by name (`from`, `to`). @typedef {{readonly ok?: boolean,
- *  readonly found?: unknown, readonly fact?: {readonly [side: string]: MoneySide | null | undefined} | null} | null
+ *  readonly found?: unknown, readonly fact?: {readonly from?: MoneySide | null, readonly to?: MoneySide | null} | null} | null
  *  | undefined} MoneyFactRead */
 /** R45 (actions R69): a project's litigation hold. @typedef {{readonly held?: unknown, readonly since?: unknown,
  *  readonly recorded_by?: unknown} | null | undefined} HoldRead */
@@ -185,7 +185,7 @@ export function checkedOf({ text, fm, caseId, project, signer, keyB64, at, reads
       const f = ask("ties", `money fact ${factId}`, () => reads.readFact({ factId, viewer: `member:${signer}` }));
       if (f === undefined) { ok = false; continue; }
       if (!f || f.ok === false || !f.found || !f.fact) { unreadable.push({ part: "ties", what: `money fact ${factId}` }); ok = false; continue; }
-      for (const side of ["from", "to"]) if (f.fact[side] && str(f.fact[side].entity)) entities.add(f.fact[side].entity);
+      for (const side of /** @type {const} */ (["from", "to"])) if (f.fact[side] && str(f.fact[side].entity)) entities.add(f.fact[side].entity);
     }
     if (ok) {
       const t = entities.size

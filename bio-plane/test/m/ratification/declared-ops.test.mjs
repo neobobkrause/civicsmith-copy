@@ -12,6 +12,9 @@ import { ratificationOf } from "../../../src/ratification/index.mjs";
 import { contradictionOf } from "../../../src/contradiction/index.mjs";
 import { canonicalJson } from "../../../src/record-grammar/index.mjs";
 /** @import { Ratification } from "../../../src/ratification/index.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
 /** The fields of a call, by name, as the test gives them. @typedef {{[field: string]: unknown}} Fields */
@@ -39,7 +42,7 @@ const sameCode = (x, y) => { const px = parts(x), py = parts(y);
 const mkSelection = async () => {
   const w = retrievalWorld();
   contradictionOf(w.host).migrate();
-  const r = ratificationOf(w.host, { storage: w.st, record: w.record, membership: w.membership, promotion: w.promotion, retrieval: w.retrieval, publication: {} });
+  const r = ratificationOf(w.host, { storage: w.st, record: w.record, membership: w.membership, promotion: unstated(w.promotion), retrieval: w.retrieval, publication: unstated({}) });
   const id = "INFO-2026-0001-a";
   const text = infoMd(id, { content_hash: HASH }).replace(/\n## Summary[\s\S]*$/, BODY);
   const res = w.promotion.promote({ bundleId: id, base: null, snapKey: "r1", author: WHO, replay: false,
@@ -102,18 +105,18 @@ test("R54 ratification declares caseratify: its requires alone raise no refusal 
   w.member("alice", { signer: key }); w.member("bo");
   const P = w.project("Team", "alice", { joined: ["bo"] });
   w.inquiry(Q1);
-  w.bv.conc.set(w.key(P, Q1), OWN);
+  w.bv.conc.set(w.key(P, Q1), unstated(OWN));
   const conc = w.r.caseConclusionFor(P, Q1, V("alice"), "open");
   const doc = cleanCase({ caseId: CASE, edition: 1, project: P, members: [{ id: Q1, pin: w.sha(Q1) }] });
   const text = fmText(doc, { raw: ["case_conclusions:", ...caseConclusionRowLines(Q1, conc)], body: CASE_BODY });
   const docSha = w.caseDoc(CASE, 1, text);
-  w.pub.facts.set(`${CASE}#1`, { ok: true, doc: { case_id: CASE, edition: 1, doc_sha: docSha, text },
+  w.pub.facts.set(`${CASE}#1`, unstated({ ok: true, doc: { case_id: CASE, edition: 1, doc_sha: docSha, text },
     attribution: { reached: [], legacy: [], stated: [], current: [] }, signers: w.credentials.attestingKeys(),
-    memberBasis: null, priorCase: null });
+    memberBasis: null, priorCase: null }));
   const sig = await signCase(key, CASE, 1, docSha);
   /* the call as the door runs it: the Worker half, over the request's body, with the member's session */
   const call = async (/** @type {Fields} */ fields) => { const p = plane(w);
-    const res = replyOf(await caseRatifyOp(p.request(fields), p.stub, p.ctx));
+    const res = replyOf(await caseRatifyOp(p.request(fields), unstated(p.stub), p.ctx));
     return { status: res.status, ...res.body }; };
   await declaredOpHolds({ op: "caseratify", declaration: DECLARED_OPS.caseratify, call, same: sameCode,
                           values: { caseId: CASE, edition: 1, expectedSha: docSha, sig },
@@ -126,20 +129,20 @@ test("R53 ratification declares publishat (K5196): its requires alone raise no r
   w.member("alice", { signer: key }); w.member("bo");
   const P = w.project("Team", "alice", { joined: ["bo"] });
   w.inquiry(Q1);
-  w.bv.conc.set(w.key(P, Q1), OWN);
+  w.bv.conc.set(w.key(P, Q1), unstated(OWN));
   const conc = w.r.caseConclusionFor(P, Q1, V("alice"), "open");
   const doc = cleanCase({ caseId: CASE, edition: 1, project: P, members: [{ id: Q1, pin: w.sha(Q1) }] });
   const text = fmText(doc, { raw: ["case_conclusions:", ...caseConclusionRowLines(Q1, conc)], body: CASE_BODY });
   const docSha = w.caseDoc(CASE, 1, text);
-  w.pub.facts.set(`${CASE}#1`, { ok: true, doc: { case_id: CASE, edition: 1, doc_sha: docSha, text },
+  w.pub.facts.set(`${CASE}#1`, unstated({ ok: true, doc: { case_id: CASE, edition: 1, doc_sha: docSha, text },
     attribution: { reached: [], legacy: [], stated: [], current: [] }, signers: w.credentials.attestingKeys(),
-    memberBasis: null, priorCase: null });
+    memberBasis: null, priorCase: null }));
   const sig = await signCase(key, CASE, 1, docSha);
   /* R45: publishat needs a litigation-hold reader registered (none, its answer is SCHEDULE_UNCHECKABLE, not a field) */
   w.r.registerHoldReader({ holdsOn: () => ({ held: false }) });
   /* the call as the door runs it: the Worker half of publishat, over the request's body, with the member's session */
   const call = async (/** @type {Fields} */ fields) => { const p = plane(w);
-    const res = replyOf(await publishAtOp(p.request(fields), p.stub, p.ctx));
+    const res = replyOf(await publishAtOp(p.request(fields), unstated(p.stub), p.ctx));
     return { status: res.status, ...res.body }; };
   await declaredOpHolds({ op: "publishat", declaration: DECLARED_OPS.publishat, call, same: sameCode,
                           values: { caseId: CASE, edition: 1, expectedSha: docSha, sig, at: { date: "2026-12-01", time: "09:00" } },

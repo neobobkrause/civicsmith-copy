@@ -12,6 +12,9 @@ import { networkNoticesOf } from "../../../src/network-notices/index.mjs";
 /** @import { SealsAnswer, SealsRead, CaseDocumentFacts } from "../../../src/ratification/index.mjs" */
 /** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
 /** @import { FixtureRow, SealArgs, PlaneReply } from "./fixture.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** The case act's answer as these tests read it: every member any of its arms may hold that the tests read.
  *  @typedef {{ok?: boolean, reason?: string, seals?: SealsAnswer, caseId?: string | null, edition?: number | null, project?: unknown,
@@ -39,7 +42,7 @@ function setup() {
   w.member("alice");
   const P = w.project("Team", "alice");
   w.inquiry(Q1);
-  w.bv.conc.set(w.key(P, Q1), OWN);
+  w.bv.conc.set(w.key(P, Q1), unstated(OWN));
   const members = [{ id: Q1, pin: w.sha(Q1), role: "load_bearing" }];
   const text = caseMd({ caseId: CASE, edition: 1, project: P, members, rowLines: caseConclusionRowLines,
                         conclusions: [[Q1, w.r.caseConclusionFor(P, Q1, V("alice"), "open")]] });
@@ -102,11 +105,11 @@ test("R37: a refused commit, a rolled-back one and a retry answering existed cal
   assert.equal((await commit({ sigArmored: null })).reason, "CASE_UNSIGNED");
   assert.equal((await commit({ docSha: "f".repeat(64) })).reason, "CASE_RATIFY_STALE");
   assert.equal((await commit({ attestorMember: "bo" })).reason, "CASE_SIGNER_NOT_AN_OWNER");
-  w.bv.conc.set(w.key(P, Q1), { ...OWN, version: "second" });
+  w.bv.conc.set(w.key(P, Q1), unstated({ ...OWN, version: "second" }));
   const moved = await commit();
   assert.equal(moved.reason, "CASE_CONCLUSION_MOVED");
   assert.equal("seals" in moved, false);
-  w.bv.conc.set(w.key(P, Q1), OWN);
+  w.bv.conc.set(w.key(P, Q1), unstated(OWN));
   const real = w.publication.commitCaseEdition;
   w.publication.commitCaseEdition = () => ({ ok: false, reason: "CASE_EDITION_ALREADY_RATIFIED" });
   assert.equal((await commit()).reason, "CASE_EDITION_ALREADY_RATIFIED");
@@ -162,7 +165,7 @@ test("R37: op=caseratify relays `seals`; a throwing openSeals leaves the act's s
     w.member("alice", { signer: key });
     const P = w.project("Team", "alice");
     w.inquiry(Q1);
-    w.bv.conc.set(w.key(P, Q1), OWN);
+    w.bv.conc.set(w.key(P, Q1), unstated(OWN));
     const conc = w.r.caseConclusionFor(P, Q1, V("alice"), "open");
     const doc = cleanCase({ caseId: CASE, edition: 1, project: P, members: [{ id: Q1, pin: w.sha(Q1) }] });
     const text = fmText(doc, { raw: ["case_conclusions:", ...caseConclusionRowLines(Q1, conc)], body: CASE_BODY });
@@ -175,7 +178,7 @@ test("R37: op=caseratify relays `seals`; a throwing openSeals leaves the act's s
     if (fail) w.openSeals = () => { throw new Error("seal store unavailable"); };
     const p = plane(w);
     const res = await caseRatifyOp(p.request({ caseId: CASE, edition: 1, expectedSha: docSha,
-                                               sig: await signCase(key, CASE, 1, docSha) }), p.stub, p.ctx);
+                                               sig: await signCase(key, CASE, 1, docSha) }), unstated(p.stub), p.ctx);
     return { res: { status: res.status, body: bodyOf(res) }, w };
   };
   const good = await run(false), bad = await run(true);

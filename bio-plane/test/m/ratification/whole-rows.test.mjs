@@ -10,6 +10,9 @@ import { world as provenanceWorld, infoMd as provenanceInfoMd } from "../provena
 import { ratifyOp } from "../../../src/ratification/ops.mjs";
 import { findingShas } from "../../../src/ratification/finding.mjs";
 /** @import { ImageSha } from "../../../src/ratification/finding.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
@@ -75,13 +78,13 @@ test("R56: gateFacts lists the whole's row (its parts are no rows) and ratifyGat
   assert.deepEqual(gf.registers.map((x) => x.capture_sha), [WHOLE]);
   assert.deepEqual(gf.registers.map((x) => [x.path, x.bytes]), [["snapshots/report.pdf", Buffer.concat(PARTS).length]]);
   const image = w.record.readImage(DOC);
-  const gate = await w.r.ratifyGate({ bundleId: DOC, image, knownIds: new Set([DOC]), registers: gf.registers,
+  const gate = await w.r.ratifyGate({ bundleId: DOC, image, knownIds: unstated(new Set([DOC])), registers: gf.registers,
     publishedRegistry: null, publishedCaseRegistry: null, earnedRegistry: null });
   assert.deepEqual((gate.findings || []).filter((f) => /^PLANE_|^C-18\./.test(String(checkOf(f)))).map(checkOf), [], JSON.stringify(gate.findings));
   assert.deepEqual(gate.parted.map(([s, ps]) => [s, ps.map((p) => p.sha256)]), [[WHOLE, held.map((p) => p.sha256)]]);
   /* control: a part gone from the working bucket is still named, whole row or not */
   w.evidence.delete(`bio/captures/${present(held[1]).sha256}`);
-  const lost = await w.r.ratifyGate({ bundleId: DOC, image, knownIds: new Set([DOC]), registers: gf.registers,
+  const lost = await w.r.ratifyGate({ bundleId: DOC, image, knownIds: unstated(new Set([DOC])), registers: gf.registers,
     publishedRegistry: null, publishedCaseRegistry: null, earnedRegistry: null });
   assert.ok((lost.findings || []).some((f) => checkOf(f) === "PLANE_PART_MISSING"), JSON.stringify(lost.findings));
   assert.deepEqual(lost.parted, []);
@@ -92,7 +95,7 @@ test("R56: the part-by-part publish crosses the parts' files only: no file of th
   const { w, head, sig } = await setup();
   const p0 = plane(w);
   for (const [i, p] of held.entries()) p0.captures.set(`s/captures/${p.sha256}`, new Uint8Array(present(PARTS[i])));
-  const res = replyOf(await ratifyOp(p0.request({ bundleId: DOC, expectedSha: head, sig }), p0.stub, p0.ctx));
+  const res = replyOf(await ratifyOp(p0.request({ bundleId: DOC, expectedSha: head, sig }), unstated(p0.stub), p0.ctx));
   assert.equal(res.status, 200, JSON.stringify(res.body).slice(0, 500));
   assert.deepEqual(/** @type {RatifyBody} */ (res.body).published.parts, { parts: 3, verified: 3 });
   for (const p of held) assert.ok(p0.published.has(`s/published/${p.sha256}`), `part ${p.file} crossed`);

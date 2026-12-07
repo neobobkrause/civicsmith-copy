@@ -11,6 +11,9 @@ import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 /** @import { MovedMember } from "../../../src/ratification/refusals.mjs" */
 /** @import { GateFinding } from "../../../src/gate.mjs" */
 /** @import { DoorCall } from "./fixture.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** The case act's answer as these tests read it: every member any of its arms may hold that the tests read.
  *  @typedef {{ok?: unknown, reason?: unknown, caseId?: unknown, edition?: unknown, detail?: unknown, got?: unknown,
@@ -46,7 +49,7 @@ function setup({ extra = [], conclusions = true } = {}) {
   for (const m of ["alice", "bo", "eve"]) w.member(m);
   const P = w.project("Team", "alice", { joined: ["bo"] });
   w.inquiry(Q1); w.inquiry(Q2);
-  for (const q of [Q1, Q2]) w.bv.conc.set(w.key(P, q), OWN);
+  for (const q of [Q1, Q2]) w.bv.conc.set(w.key(P, q), unstated(OWN));
   const members = [{ id: Q1, pin: w.sha(Q1), role: "load_bearing" }, { id: Q2, pin: w.sha(Q2), role: "supporting" }];
   /** @type {[string, ConclusionRowSource | null][]} */
   const rows = conclusions ? members.map((m) => [m.id, w.r.caseConclusionFor(P, m.id, V("alice"), "open")]) : [];
@@ -119,14 +122,14 @@ test("R3, R10: a retry with the same signature answers existed and writes nothin
 
 test("R3: CASE_CONCLUSION_MOVED (C-65.1) when a member's project conclusion is not the one the document records; nothing is committed", async () => {
   const { w, P, commit } = setup();
-  w.bv.conc.set(w.key(P, Q2), { ...OWN, version: "second", at: "2026-09-28T00:00:00Z" });
+  w.bv.conc.set(w.key(P, Q2), unstated({ ...OWN, version: "second", at: "2026-09-28T00:00:00Z" }));
   const moved = await commit();
   assert.deepEqual([moved.reason, moved.code, moved.check, moved.translation, moved.project],
     ["CASE_CONCLUSION_MOVED", "CASE_CONCLUSION_MOVED", "C-65.1", CASE_CONCLUSION_CHECKS.CASE_CONCLUSION_MOVED.translation, P]);
   assert.deepEqual(present(moved.moved).map((m) => [m.target, m.now.state, m.now.version]), [[Q2, "concluded", "second"]]);
   assert.equal(present(present(present(moved.moved)[0]).recorded).version, "first");
   w.bv.conc.delete(w.key(P, Q2));
-  w.bv.rec.set(w.key(P, Q2), { history: [{}, {}], stance: { act: "withdrawn", version: "first", at: "t" } });
+  w.bv.rec.set(w.key(P, Q2), unstated({ history: [{}, {}], stance: { act: "withdrawn", version: "first", at: "t" } }));
   const withdrew = await commit();
   assert.deepEqual(present(withdrew.moved).map((m) => [m.target, m.now.state, m.now.why]),
     [[Q2, "not_concluded", "project_withdrew_its_conclusion"]]);
@@ -216,10 +219,10 @@ test("R12, R13: a deliverer not stamped is committed null, never the signer; a d
 test("R3: a case complete at its document's ratification hands the control plane its state for the container", async () => {
   const { w, commit } = setup();
   const state = { complete: true, manifest_sha: null, edition: 1, findings: [] };
-  w.publication.commitCaseEdition = () => ({ ok: true, existed: false, awaiting: [], state });
+  w.publication.commitCaseEdition = () => ({ ok: true, existed: false, awaiting: [], state: unstated(state) });
   assert.deepEqual((await commit()).completedCase, state);
   const { w: w2, commit: c2 } = setup();
-  w2.publication.commitCaseEdition = () => ({ ok: true, existed: false, awaiting: [], state: { ...state, manifest_sha: "m".repeat(64) } });
+  w2.publication.commitCaseEdition = () => ({ ok: true, existed: false, awaiting: [], state: unstated({ ...state, manifest_sha: "m".repeat(64) }) });
   assert.equal((await c2()).completedCase, undefined, "an assembled container is not assembled again");
 });
 
@@ -285,10 +288,10 @@ test("R36: a level that moved between two ratified editions is told to reevaluat
                          extra: attributions([[OA, "name"], [OB, "cover"], [OC, "project"]]), rowLines: caseConclusionRowLines });
   const sha2 = s.w.caseDoc(CASE, 2, text2);
   /* a refused commit tells nothing: the conclusion moved */
-  s.w.bv.conc.set(s.w.key(s.P, Q1), { ...OWN, version: "second" });
+  s.w.bv.conc.set(s.w.key(s.P, Q1), unstated({ ...OWN, version: "second" }));
   assert.equal((await s.commit({ edition: 2, docSha: sha2 })).reason, "CASE_CONCLUSION_MOVED");
   assert.deepEqual(s.w.levelMoves, []);
-  s.w.bv.conc.set(s.w.key(s.P, Q1), OWN);
+  s.w.bv.conc.set(s.w.key(s.P, Q1), unstated(OWN));
   const second = await s.commit({ edition: 2, docSha: sha2 });
   assert.equal(second.ok, true, JSON.stringify(second).slice(0, 300));
   assert.deepEqual(s.w.levelMoves, [{ observation: OA, from: "group", to: "name", case: CASE, edition: 2,

@@ -17,6 +17,9 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { ReuseReport } from "../../../src/ratification/finding.mjs" */
 /** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
 /** @import { PlaneReply, PlaneWorld, FixtureBucket } from "./fixture.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** One sitting member's answer as these tests read it: its finding and its reuse report.
  *  @typedef {{bundleId: string, reuse: ReuseReport}} SittingRead */
@@ -69,7 +72,7 @@ async function sitting() {
   w.record.setSetting("jurisdiction_profiles", ["test-port-ellery"], V("iris"));
   w.r.registerHoldReader({ holdsOn: () => ({ held: false }) });
   const P = w.project("Team", "iris");
-  for (const q of FINDINGS) { w.promote(q, cleanInqMd(q)); w.bv.conc.set(w.key(P, q), OWN); }
+  for (const q of FINDINGS) { w.promote(q, cleanInqMd(q)); w.bv.conc.set(w.key(P, q), unstated(OWN)); }
   for (const e of EVIDENCE) {
     w.promote(e, cleanInfoMd(e), "information");
     /** @type {RestingFinding} */
@@ -134,7 +137,7 @@ function chainOf(calls) {
 test("R60, R6 (fix round 10, cause 27a): the case signed in a sitting with a reused part to re-fetch is a chain of at most 6 awaited calls of this module's own (red: 10)", async () => {
   const s = await sitting();
   const t = counted(s.w);
-  const res = await caseRatifyOp(t.p.request(s.body), t.p.stub, t.p.ctx);
+  const res = await caseRatifyOp(t.p.request(s.body), unstated(t.p.stub), t.p.ctx);
   assert.deepEqual([res.status, bodyOf(res).ok], [200, true], JSON.stringify(res.body).slice(0, 400));
   const chain = chainOf(t.calls);
   if (process.env.CHAIN_DEBUG) console.log(t.calls.map((c) => `${c.name}[${c.start}-${c.end}]`).join(" "));
@@ -148,7 +151,7 @@ test("R60, R6 (control): the answer is the one as before: the golden keys, mater
   /** @type {string[]} */
   const phases = [];
   clockOf(t.p.ctx).stateTiming = (name) => phases.push(name);
-  const res = await caseRatifyOp(t.p.request(s.body), t.p.stub, t.p.ctx);
+  const res = await caseRatifyOp(t.p.request(s.body), unstated(t.p.stub), t.p.ctx);
   const answer = bodyOf(res);
   assert.equal(answer.ok, true, JSON.stringify(answer).slice(0, 400));
   assert.deepEqual(Object.keys(answer).filter((k) => GOLDEN_KEYS.includes(k)).sort(), GOLDEN_KEYS.filter((k) => k in answer).sort());
@@ -165,13 +168,13 @@ test("R60, R6 (control): the answer is the one as before: the golden keys, mater
 test("R60, R6 (control): the reads started before the case's facts are answered change no refusal: a case that does not exist, a stale sha and a bad member signature are refused as before and nothing is committed", async () => {
   const s = await sitting();
   const t = counted(s.w);
-  const missing = await caseRatifyOp(t.p.request({ ...s.body, caseId: "CASE-2026-9999" }), t.p.stub, t.p.ctx);
+  const missing = await caseRatifyOp(t.p.request({ ...s.body, caseId: "CASE-2026-9999" }), unstated(t.p.stub), t.p.ctx);
   assert.equal(missing.status, 404);
-  const stale = await caseRatifyOp(counted(s.w).p.request({ ...s.body, expectedSha: "0".repeat(64) }), t.p.stub, t.p.ctx);
+  const stale = await caseRatifyOp(counted(s.w).p.request({ ...s.body, expectedSha: "0".repeat(64) }), unstated(t.p.stub), t.p.ctx);
   assert.deepEqual([stale.status, bodyOf(stale).reason], [409, "CASE_RATIFY_STALE"]);
   const bad = s.members.map((m, i) => (i === 1 ? { ...m, signature: "not a signature" } : m));
   const u = counted(s.w);
-  const refused = await caseRatifyOp(u.p.request({ ...s.body, members: bad }), u.p.stub, u.p.ctx);
+  const refused = await caseRatifyOp(u.p.request({ ...s.body, members: bad }), unstated(u.p.stub), u.p.ctx);
   assert.match(String(bodyOf(refused).reason), /^SIG_/);
   assert.equal(bodyOf(refused).member, present(s.members[1]).id);
   assert.equal(s.w.count("published_cases"), 0);
@@ -182,7 +185,7 @@ test("R60, R6 (control): the reads started before the case's facts are answered 
 test("R60, R40 (control): op=publishat reads the sitting's members together with the case's facts too, and answers as before", async () => {
   const s = await sitting();
   const t = counted(s.w);
-  const res = await publishAtOp(t.p.request({ ...s.body, at: { date: "2026-10-09", time: "09:30" } }), t.p.stub, t.p.ctx);
+  const res = await publishAtOp(t.p.request({ ...s.body, at: { date: "2026-10-09", time: "09:30" } }), unstated(t.p.stub), t.p.ctx);
   assert.ok(res.status === 200 || typeof bodyOf(res).reason === "string", JSON.stringify(res.body).slice(0, 300));
   assert.ok(chainOf(t.calls) <= CHAIN_BAR, `chain ${chainOf(t.calls)}`);
 });

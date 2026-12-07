@@ -14,6 +14,9 @@ import { candidateReads } from "../contradiction/fixtures.mjs";
 /** @import { CandidateServices, CandidatesRead, MemberId } from "../../../src/ratification/release.mjs" */
 /** @import { Ratification, RatificationHost } from "../../../src/ratification/index.mjs" */
 /** @import { SelectionMade, SelectionRefused } from "../../../src/retrieval/index.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
@@ -63,8 +66,8 @@ function setup() {
     standing: new Map(),
     read: null,
     asked: [],
-    r: ratificationOf(rw.host, { storage: rw.st, record: rw.record, membership: rw.membership, promotion: rw.promotion,
-                                 retrieval: rw.retrieval, contradiction, publication: {} }),
+    r: ratificationOf(rw.host, { storage: rw.st, record: rw.record, membership: rw.membership, promotion: unstated(rw.promotion),
+                                 retrieval: rw.retrieval, contradiction, publication: unstated({}) }),
     info: (id, { criticality = "supporting", files = FULL } = {}) => {
       const res = rw.promotion.promote({ bundleId: id, base: null, snapKey: `c${++k}`, author: WHO,
         files: [{ path: "bundle.md", text: infoMd(id, { content_hash: HASH, criticality }) }, ...files],

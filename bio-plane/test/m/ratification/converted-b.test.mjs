@@ -25,6 +25,9 @@ import { caseDocumentStatesMemberBlocks } from "../../../src/publication/checks.
 /** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
 /** @import { PlaneReply, PlaneOptions, FmObject, FmValue, FmMap } from "./fixture.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** The act's answer as these tests read it (the Worker half's reply body, or a store-half arm's answer): every member any
  *  of its arms may hold that the tests read. @typedef {{ok?: boolean, reason?: string, check?: string, translation?: string,
@@ -178,7 +181,7 @@ async function caseWorld({ mutate = (d) => d } = {}) {
   w.member("alice", { signer: key }); w.member("bo");
   const P = w.project("Team", "alice", { joined: ["bo"] });
   w.inquiry(Q1);
-  w.bv.conc.set(w.key(P, Q1), OWN);
+  w.bv.conc.set(w.key(P, Q1), unstated(OWN));
   /** @type {Readonly<ConclusionRowSource>} */
   const conc = w.r.caseConclusionFor(P, Q1, V("alice"), "open");
   const doc = mutate(cleanCase({ caseId: CASE, edition: 1, project: P, members: [{ id: Q1, pin: w.sha(Q1) }] }));
@@ -192,7 +195,7 @@ async function caseWorld({ mutate = (d) => d } = {}) {
   const sig = await signCase(key, CASE, 1, docSha);
   const body = { caseId: CASE, edition: 1, expectedSha: docSha, sig };
   /** @param {{[field: string]: unknown}} [b] @param {PlaneOptions} [o] */
-  const run = async (b = body, o = {}) => { const p = plane(w, o); return { ...replied(await caseRatifyOp(p.request(b), p.stub, p.ctx)), p }; };
+  const run = async (b = body, o = {}) => { const p = plane(w, o); return { ...replied(await caseRatifyOp(p.request(b), unstated(p.stub), p.ctx)), p }; };
   return { w, P, key, other, docSha, sig, body, facts, run };
 }
 
@@ -250,7 +253,7 @@ async function ratifyWorld() {
   /** @param {string} id */
   const body = async (id) => ({ bundleId: id, expectedSha: w.sha(id), sig: await signBundle(key, id, present(w.sha(id))) });
   /** @param {{[field: string]: unknown}} b @param {PlaneOptions} [o] */
-  const run = async (b, o = {}) => { const p = plane(w, o); return { ...replied(await ratifyOp(p.request(b), p.stub, p.ctx)), p }; };
+  const run = async (b, o = {}) => { const p = plane(w, o); return { ...replied(await ratifyOp(p.request(b), unstated(p.stub), p.ctx)), p }; };
   return { w, P, key, body, run };
 }
 

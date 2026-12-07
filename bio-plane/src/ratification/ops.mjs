@@ -34,6 +34,9 @@ import { localize } from "../setup-words/index.mjs";
 /** @import { BundleImage } from "../record-core/index.mjs" */
 /** @import { HeldPart } from "../provenance/index.mjs" */
 /** @import { GateFinding } from "../gate.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /* ---- the kinds this module reads, holds and answers ---- */
 
@@ -148,8 +151,9 @@ export async function publishAtOp(req, stub, ctx) { return caseCeremony(req, stu
 async function caseCeremony(req, stub, ctx, later) {
   const { env, json, doAnswer, storeSilent, storeRefusal, storeName, cls, aiCred, viaSession,
           sessViewer, sessRights } = ctx;
-  const assembleCaseContainer = ctx.assembleCaseContainer || casefile.assembleCaseContainer;
-  const recordFailure = ctx.recordCaseFileFailure || casefile.recordCaseFileFailure;
+  /* unstated: waits on publication stating worker.mjs's assembleCaseContainer and recordCaseFileFailure */
+  const assembleCaseContainer = ctx.assembleCaseContainer || unstated(casefile.assembleCaseContainer);
+  const recordFailure = ctx.recordCaseFileFailure || unstated(casefile.recordCaseFileFailure);
   const relay = { json, storeRefusal };
   /* R60 (G120): a phase of the act, stated to the door's clock when the door hands one (`stateTiming(name, ms)`); a wait here is an
      await, so the time is real. */
@@ -211,7 +215,8 @@ async function caseCeremony(req, stub, ctx, later) {
        statement about the record — is exactly true. */
     if (factsOut.refused) return storeRefused(factsOut, relay);
     if (!factsOut.answered) return storeSilent("caseratify/facts", factsOut.correlation);
-    const facts = factsOut.result;
+    /* unstated: waits on publication stating caseDocumentFacts' answer, which the store half relays (`casedocfacts`) */
+    const facts = unstated(factsOut.result);
     if (!facts.ok) return json({ ok: false, ...facts, store: storeName, tokenClass: cls }, 404);
 
     /* MK-1 (A) / C-53.12, and MK-7's attribution gate, C-92.10 and C-92.11 (MEMBER-KNOWLEDGE-DESIGN.md §4.1, §4.4),
@@ -298,7 +303,8 @@ async function caseCeremony(req, stub, ctx, later) {
       (prep) => !!prep.response);
     if (refused) return refused.response;
     /* every member was prepared: the first refusal was answered above */
-    const members = preps.map(/** @param {Weighed} prep @returns {Prepared} */ (prep) => prep.prepared);
+    /* unstated: waits on a run-time change that shows each member prepared (the refusal check above guarantees it) */
+    const members = preps.map(/** @param {Weighed} prep @returns {Prepared} */ (prep) => unstated(prep.prepared));
 
     /* REC-128 (R12): the SIGNATURE says who authorised (`attestor`, the verified key's member, null when absent and
        never the session); the SESSION ROW says who delivered (a member, or the founder, DEC-33), never the signature
@@ -313,7 +319,8 @@ async function caseCeremony(req, stub, ctx, later) {
         method: "POST", body: JSON.stringify({
           caseId: facts.doc.case_id, edition: Number(facts.doc.edition), docSha: facts.doc.doc_sha,
           sigArmored: body.sig, attestorKey: sv.keyB64, attestorMember: attestor?.member_id ?? null,
-          gateVersion: gate.gateVersion, deliveredBy, at: { date: body.at.date ?? null, time: body.at.time ?? null },
+          /* unstated: `later` guarantees `at`; waits on a run-time change that narrows it here */
+          gateVersion: gate.gateVersion, deliveredBy, at: { date: unstated(body.at).date ?? null, time: unstated(body.at).time ?? null },
           ...(members.length ? { members: members.map((f) => findingPublishArgs({ ...f, deliveredBy })) } : {}) }) }));
       if (sOut.refused) return storeRefused(sOut, relay);
       if (!sOut.answered) return storeSilent("publishat/schedule", sOut.correlation);
@@ -482,8 +489,9 @@ export async function copyMaterialsDetailed(env, storeName, items) {
 export async function ratifyOp(req, stub, ctx) {
   const { env, json, doAnswer, storeSilent, storeRefusal, storeName, cls, aiCred, viaSession,
           sessViewer, sessRights, withBiasChecks, STORE_SILENT_REASON, STORE_SILENT_DETAIL } = ctx;
-  const assembleCaseContainer = ctx.assembleCaseContainer || casefile.assembleCaseContainer;
-  const recordFailure = ctx.recordCaseFileFailure || casefile.recordCaseFileFailure;
+  /* unstated: waits on publication stating worker.mjs's assembleCaseContainer and recordCaseFileFailure */
+  const assembleCaseContainer = ctx.assembleCaseContainer || unstated(casefile.assembleCaseContainer);
+  const recordFailure = ctx.recordCaseFileFailure || unstated(casefile.recordCaseFileFailure);
   const relay = { json, storeRefusal };
   const op = "ratify";
     /* DEC-49 REGION is-machine-ratify-bundle — REC-123 / C-32.12. The fence alone, first,
@@ -601,7 +609,8 @@ export async function ratifyOp(req, stub, ctx) {
 
 /* `ask(path, init)`, a store read through the control plane's chokepoint, for `reuseCheck`. */
 /** @param {DoStub} stub @param {(reply: Promise<Response>) => Promise<StoreOut>} doAnswer @returns {Ask} */
-const askOf = (stub, doAnswer) => (path, init) => doAnswer(stub.fetch(init ? new Request(path, init) : path));
+/* unstated: the store's answer waits on a run-time change that reads it as a ReuseRead through a check */
+const askOf = (stub, doAnswer) => (path, init) => unstated(doAnswer(stub.fetch(init ? new Request(path, init) : path)));
 
 /* R5: the status of a commit's refusal. */
 /** @param {PublishAnswer | null | undefined} pub @returns {number} */
@@ -740,7 +749,8 @@ export async function weighFinding({ bundleId, expectedSha, sig }, ctx,
   const [imgOut, listOut] = await Promise.all([imgAsk, listAsk]);
   if (imgOut.refused) return { response: storeRefused(imgOut, relay) };
   if (!imgOut.answered) return { response: storeSilent("ratify/image", imgOut.correlation) };
-  const image = imgOut.result;
+  /* unstated: the store half's image waits on record-core stating its BundleImage as the store answers it */
+  const image = unstated(imgOut.result);
   /* The catalog resolves references against the whole store, so it reads which identifiers exist, once. REC-53: a
      silence is refused, never handed to the gate as an empty set; once `answered`, an empty list is a real answer. */
   if (listOut.refused) return { response: storeRefused(listOut, relay) };
@@ -751,13 +761,15 @@ export async function weighFinding({ bundleId, expectedSha, sig }, ctx,
      here is R17's relay, never a finding about the bytes (N354, K477).
      D-556: `parted` names the parts of each whole-hash row the gate admitted as HELD IN PARTS. */
   const gateOut = await gateAsk;
-  if (gateOut.refused) return { response: storeRefused(gateOut, relay) };
+  /* unstated: waits on a run-time change that shows the gate's read issued here */
+  if (gateOut.refused) return { response: storeRefused(unstated(gateOut), relay) };
   if (!gateOut.answered) return { response: storeSilent("ratify/gate", gateOut.correlation) };
   const { parted, ...registerGate } = /** @type {RatifyGateAnswer} the store half's own `ratifygate` answer */ (gateOut.result || {});
   const partedRows = new Map(Array.isArray(parted) ? parted : []);
   /* The C-18 register arms run after the catalogue, over the same image (provenance R42–R46, K72 (4)), and bias's
      C-26.1–C-26.7 over it too (bias R9, K146); R9: C-2.8's case-member arm joins after it over the same image. */
-  const gate = withCaseMemberChecks(image, withBiasChecks(image, registerGate), parseFrontmatter);
+  /* unstated: waits on case-catalogue's withCaseMemberChecks taking bias's gate and answering the verdict it is handed (gateVersion) */
+  const gate = unstated(withCaseMemberChecks(image, unstated(withBiasChecks(image, registerGate)), parseFrontmatter));
   if (!gate.ok)
     return refuse({ ok: false, reason: "GATE_REFUSED", gateVersion: gate.gateVersion, findings: gate.findings }, 409);
   const { shas, partShaSet } = await findingShas(image, partedRows, facts.registers);

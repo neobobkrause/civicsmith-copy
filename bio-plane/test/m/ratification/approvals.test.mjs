@@ -20,6 +20,9 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { DoStub } from "../../../src/ratification/finding.mjs" */
 /** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
 /** @import { PlaneReply, PlaneOptions } from "./fixture.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** The case document facts a test steers, with the attribution and signers it sets beside them.
  *  @typedef {CaseDocumentFacts & {attribution: {reached: string[], legacy: string[], stated: string[], current: string[]},
@@ -76,7 +79,7 @@ async function setup({ reader = true, carry = ["bo", "cy"] } = {}) {
   w.member("alice", { signer: key }); w.member("bo"); w.member("cy");
   const P = w.project("Team", "alice", { joined: ["bo", "cy"] });
   w.inquiry(Q1);
-  w.bv.conc.set(w.key(P, Q1), OWN);
+  w.bv.conc.set(w.key(P, Q1), unstated(OWN));
   const conc = w.r.caseConclusionFor(P, Q1, V("alice"), "open");
   const doc = cleanCase({ caseId: CASE, edition: 1, project: P, members: [{ id: Q1, pin: w.sha(Q1) }] });
   const block = carry ? approvalsLines({ rule: { approvers: ["bo", "cy"], set_by: "member:alice", set_at: "2026-10-01T00:00:00Z" },
@@ -104,11 +107,11 @@ async function setup({ reader = true, carry = ["bo", "cy"] } = {}) {
       { ok: true });
   const req = { caseId: CASE, edition: 1, expectedSha: docSha, sig };
   /** @param {CaseAct} fn @param {unknown} b @param {PlaneOptions} [o] */
-  const op = async (fn, b, o = {}) => { const p = plane(w, o); const res = replyOf(await fn(p.request(b), p.stub, p.ctx)); return { ...res, p }; };
+  const op = async (fn, b, o = {}) => { const p = plane(w, o); const res = replyOf(await fn(p.request(b), unstated(p.stub), p.ctx)); return { ...res, p }; };
   const body = { caseId: CASE, edition: 1, docSha, sigArmored: sig, attestorKey: key.keyB64, attestorMember: "alice",
                  gateVersion: "g1", deliveredBy: "member:alice", at: AT };
   /** A waiting edition as publish-schedule holds it. @param {HeldChecked} checked @returns {WaitingEntry} */
-  const entry = (checked) => ({ case: CASE, edition: 1, doc_sha: docSha, signature: sig, signer: "alice",
+  const entry = (checked) => unstated({ case: CASE, edition: 1, doc_sha: docSha, signature: sig, signer: "alice",
                                 delivered_by: "member:alice", at: { ...AT, zone: "America/Halifax" }, publish_at: LATER,
                                 state: "waiting", checked });
   /** @param {...string} who */
@@ -200,7 +203,7 @@ test("R49: approvals that cannot be read refuse the act APPROVAL_MISSING naming 
   s.w.given = () => ({ approvals: [{ by: "member:bo", at: "2026-10-08T00:00:00Z" }] });
   const p = plane(s.w);
   s.w.ops.caseapproval = () => SILENT;
-  const silent = replyOf(await caseRatifyOp(p.request(s.req), p.stub, p.ctx));
+  const silent = replyOf(await caseRatifyOp(p.request(s.req), unstated(p.stub), p.ctx));
   assert.deepEqual([silent.status, silent.body.op], [502, "caseratify/approval"]);
   assert.equal(committed(s.w), 0);
   delete s.w.ops.caseapproval;

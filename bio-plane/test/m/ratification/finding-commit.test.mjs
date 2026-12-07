@@ -8,6 +8,9 @@ import { RATIFY_SCOPE_CHECKS } from "../../../src/ratification/index.mjs";
 /** @import { GateFactsAnswer, GateFactsRead } from "../../../src/ratification/index.mjs" */
 /** @import { FindingCommitArgs, EditionCommitArgs, PublishResult, RestingFinding } from "../../../src/ratification/index.mjs" */
 /** @import { DoorCall } from "./fixture.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
 
 /** `publish`'s answer as these tests read it: every member any of its arms may hold that the tests read.
  *  @typedef {{ok?: boolean, reason?: string, code?: string, check?: string, translation?: string, detail?: string,
@@ -208,7 +211,7 @@ test("R7: gateFacts answers the head, the lists older readers read, the register
   w.st.sql.exec(`INSERT INTO signers (key_b64, member_id, status, added) VALUES (?, 'alice', 'active', 't')`, k.keyB64);
   w.st.sql.exec(`INSERT INTO inquiry_basis (bundle_id, ord, target_id) VALUES (?, 0, ?)`, Q, DOC);
   w.st.sql.exec(`INSERT INTO refs (bundle_id, target_id) VALUES (?, ?), (?, ?)`, Q, DOC, Q, "INFO-2026-0404-gone");
-  w.registers.set(Q, [{ capture_sha: "c".repeat(64), path: "snapshots/a.pdf", bytes: 10, authored: 0 }]);
+  w.registers.set(Q, unstated([{ capture_sha: "c".repeat(64), path: "snapshots/a.pdf", bytes: 10, authored: 0 }]));
   w.bv.reach = { self: [], via: [{ finding: Q, observation: "INFO-2026-0002-obs" }] };
   w.caseTensions.observationsNamingAuthor = (ids) => /** @type {string[]} the observation ids this module asks about */ (ids).map((x) => `legacy:${x}`);
   w.pub.claims.set(Q, ["CASE-2026-0001"]);

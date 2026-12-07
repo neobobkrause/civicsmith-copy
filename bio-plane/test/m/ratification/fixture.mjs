@@ -67,7 +67,7 @@ const bind = (v) => {
   throw new TypeError(`Provided value cannot be bound to SQLite parameter: ${typeof v}`);
 };
 /** A row node:sqlite handed back, copied column by column; a column holding bytes is a table these tests do not build.
- *  @param {Record<string, NodeSQLOutputValue>} r @returns {FixtureRow} */
+ *  @param r @returns {FixtureRow} */
 const rowOf = (r) => {
   /** @type {{[column: string]: string | number | bigint | null}} */
   const out = {};
