@@ -118,14 +118,16 @@ test("R17: NO_CLAIM when nothing can be adopted, and NO_BASIS when the adopted v
   assert.deepEqual(nb, actNoBasis(view(nb).detail, { target: Q }), "answered through inquiry's one site (its R45)");
   const legless = world(); legless.doc(DOC);
   /** @type {BlockRow} */
-  const empty = { name: "empty", description: "no legs at all here", relationship: "and", claim: "c", ...ACCEPTED };
+  const empty = { name: "empty", description: "no legs at all here", relationship: "and", claim: "c" };
+  Object.assign(empty, ACCEPTED);
   legless.inquiry(Q, block({ versions: [empty],
     basis: [{ target: DOC, role: "supports" }], refs: [DOC] }));
   const nl = legless.bv.conclude({ target: Q, author: ALICE, viewer: V("alice"), conclusion: "c", falsifier: "f", version: "empty" });
   assert.deepEqual(nl, actNoBasis(view(nl).detail, { target: Q }), "the adopted version has no legs");
   const lp = world(); lp.doc(DOC); lp.member("alice");
   /** @type {BlockRow} */
-  const emptyToo = { name: "empty", description: "no legs at all here", relationship: "and", claim: "c", ...ACCEPTED };
+  const emptyToo = { name: "empty", description: "no legs at all here", relationship: "and", claim: "c" };
+  Object.assign(emptyToo, ACCEPTED);
   lp.inquiry(Q, block({ versions: [emptyToo],
     basis: [{ target: DOC, role: "supports" }], refs: [DOC] }));
   const pp = lp.project("Team", "alice", [Q], { extra: ["current_versions:", `  - inquiry: "${Q}"`, `    version: "empty"`,
