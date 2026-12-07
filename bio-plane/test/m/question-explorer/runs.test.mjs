@@ -6,7 +6,8 @@ import { world, entry, sha, capOf, Q, Q2, DOC, DOC2, HDOC, PROJ, HPROJ, ENT, PER
 import { EXPLORE_PERSON_CAP, EXPLORE_CHECKS } from "../../../src/question-explorer/index.mjs";
 import { KEPT_AWAY_UNREADABLE } from "../../../src/ai-accounts/index.mjs";
 /** @import { AiAccounts } from "../../../src/ai-accounts/index.mjs" */
-/** @import { EndAnswer, Ended, ExploreRefusal, Looked, NotTied, CapReached } from "../../../src/question-explorer/index.mjs" */
+/** @import { EndAnswer, Ended, ExploreRefusal, Looked, NotTied, CapReached, NoSuchBundle } from "../../../src/question-explorer/index.mjs" */
+/** @import { ProductionRefusal, PagesRead } from "../../../src/run-productions/index.mjs" */
 
 /** An end's answer where `ai-runs` was asked to close the run (R17): the test fails on any other.
  *  @param {EndAnswer} e @returns {Ended & {ok: boolean, already: false}} */
@@ -16,6 +17,18 @@ const closing = (e) => ("closed" in e ? e : assert.fail(JSON.stringify(e)));
 const endOf = (r) => ("ended" in r && typeof r.ended === "object" ? r.ended : assert.fail(JSON.stringify(r)));
 /** A refusal's code, where the answer has one. @param {object} r @returns {unknown} */
 const codeOf = (r) => ("code" in r ? r.code : undefined);
+/** A read's answer (R13). @typedef {ExploreRefusal | NoSuchBundle | ProductionRefusal | (PagesRead & {step: string})} ReadAnswer */
+/** The pages a read read (R13): the test fails on any other answer. @param {ReadAnswer} r @returns {PagesRead & {step: string}} */
+const pagesOf = (r) => ("pages" in r && r.ok === true ? r : assert.fail(JSON.stringify(r)));
+/** run-productions' refusal of a read, saying how far it read (R13): the test fails on any other answer.
+ *  @param {ReadAnswer} r @returns {ProductionRefusal} */
+const howFar = (r) => (r.ok === false && "read_to" in r ? r : assert.fail(JSON.stringify(r)));
+/** What a read refused for a material limit names (R13): the test fails on any other answer.
+ *  @param {ReadAnswer} r @returns {object} */
+const keptOf = (r) => ("kept_away" in r && typeof r.kept_away === "object" && r.kept_away !== null ? r.kept_away
+  : assert.fail(JSON.stringify(r)));
+/** The use a limit names, where it names one. @param {object} k @returns {unknown} */
+const useOf = (k) => ("use" in k ? k.use : undefined);
 /** Whether a look was at a person (R9), where the answer says. @param {object} r @returns {unknown} */
 const personOf = (r) => ("person" in r ? r.person : undefined);
 
@@ -139,20 +152,20 @@ test("R13: a run reads inside a held document through run-productions R24, a few
   const w = await world().standard();
   w.doc("INFO-2026-0003-c", capOf("long"), { pages: 45 });
   const o = await w.openRun("group");
-  const r1 = w.p.read({ run: o.run, bundleId: "INFO-2026-0003-c", caller: CALLER });
+  const r1 = pagesOf(w.p.read({ run: o.run, bundleId: "INFO-2026-0003-c", caller: CALLER }));
   assert.deepEqual([r1.ok, r1.from, r1.read_to, r1.next_from, r1.step], [true, 0, 5, 5, o.step]);
   assert.equal(r1.pages.length, 5, "a few pages at a time");
   let last = r1;
-  for (let i = 0; i < 7; i++) last = w.p.read({ run: o.run, bundleId: "INFO-2026-0003-c", from: last.next_from, caller: CALLER });
+  for (let i = 0; i < 7; i++) last = pagesOf(w.p.read({ run: o.run, bundleId: "INFO-2026-0003-c", from: last.next_from, caller: CALLER }));
   assert.deepEqual([last.read_to, last.stopped], [40, null]);
-  const past = w.p.read({ run: o.run, bundleId: "INFO-2026-0003-c", from: last.next_from, caller: CALLER });
+  const past = howFar(w.p.read({ run: o.run, bundleId: "INFO-2026-0003-c", from: last.next_from, caller: CALLER }));
   assert.deepEqual([past.code, past.read_to, past.allowed], ["PAGES_BOUND_REACHED", 40, 40], "it says how far it read");
   assert.equal(w.bounds.get(`${o.run}|pages`)?.consumed, 40, "counted as the plane counts mints");
   /* Negative control: the group keeps its material from `read`: run-rules R26's refusal, nothing counted. */
   const w2 = await world().standard();
   const o2 = await w2.openRun("group");
   assert.equal(w2.aiAccounts.aiKeepAwaySet({ on: true, uses: ["read"], reason: "a privileged file", by: "member:dana" }).ok, true);
-  assert.equal(w2.p.read({ run: o2.run, bundleId: DOC, caller: CALLER }).code, "AI_RUN_READ_NO_AI");
+  assert.equal(codeOf(w2.p.read({ run: o2.run, bundleId: DOC, caller: CALLER })), "AI_RUN_READ_NO_AI");
   assert.equal(w2.bounds.get(`${o2.run}|pages`)?.consumed, 0);
   /* A project's own limit on `explore` keeps its documents from exploring; on `read`, run-rules R26's refusal. */
   const w3 = await world().standard();
@@ -163,12 +176,12 @@ test("R13: a run reads inside a held document through run-productions R24, a few
   const o3 = await w3.openRun(`project:${PROJ}`);
   assert.equal(w3.p.read({ run: o3.run, bundleId: HDOC, caller: CALLER }).ok, true);
   assert.equal(w3.aiAccounts.projectAiKeepAwaySet({ project: PROJ, on: true, uses: ["explore"], reason: "kept", by: "member:alice" }).ok, true);
-  assert.equal(w3.p.read({ run: o3.run, bundleId: HDOC, caller: CALLER }).code, "EXPLORE_READ_KEPT_AWAY");
+  assert.equal(codeOf(w3.p.read({ run: o3.run, bundleId: HDOC, caller: CALLER })), "EXPLORE_READ_KEPT_AWAY");
   assert.equal(w3.p.read({ run: o3.run, bundleId: DOC, caller: CALLER }).ok, true, "a document outside that project is not kept");
   assert.equal(w3.aiAccounts.projectAiKeepAwaySet({ project: PROJ, on: true, uses: ["read"], reason: "kept", by: "member:alice" }).ok, true);
-  assert.equal(w3.p.read({ run: o3.run, bundleId: HDOC, caller: CALLER }).code, "AI_RUN_READ_NO_AI");
+  assert.equal(codeOf(w3.p.read({ run: o3.run, bundleId: HDOC, caller: CALLER })), "AI_RUN_READ_NO_AI");
   /* Outside the paying account's sight: answered as absent. */
-  assert.equal(w.p.read({ run: o.run, bundleId: "INFO-2026-0099-z", caller: CALLER }).code, "NO_SUCH_BUNDLE");
+  assert.equal(codeOf(w.p.read({ run: o.run, bundleId: "INFO-2026-0099-z", caller: CALLER })), "NO_SUCH_BUNDLE");
 });
 
 test("R13: what an exploring run proposes while reading is run-productions R21's, under its step (K2502); a proposed connection to a person passes R9's gate first", async () => {
@@ -232,7 +245,7 @@ test("R13: the material limit is read from ai-accounts (its R22's aiKeptAway, as
   held.throws = true;
   const consumed = w.bounds.get(`${o.run}|pages`)?.consumed;
   const r = w.p.read({ run: o.run, bundleId: HDOC, caller: CALLER });
-  assert.deepEqual([r.code, r.kept_away.code, r.kept_away.use], ["EXPLORE_READ_KEPT_AWAY", KEPT_AWAY_UNREADABLE.code, "explore"]);
+  assert.deepEqual([codeOf(r), codeOf(keptOf(r)), useOf(keptOf(r))], ["EXPLORE_READ_KEPT_AWAY", KEPT_AWAY_UNREADABLE.code, "explore"]);
   assert.equal((await w.p.propose({ run: o.run, bundleId: HDOC, fn: "propose-reading", version: "0.1.0", caller: CALLER })).code, "EXPLORE_READ_KEPT_AWAY");
   assert.equal(w.bounds.get(`${o.run}|pages`)?.consumed, consumed, "nothing read");
 });

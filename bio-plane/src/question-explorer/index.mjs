@@ -54,6 +54,8 @@ import { say } from "./words.mjs";
 /** @import { BasisVersions, BasisVersionsHost } from "../basis-versions/index.mjs" */
 /** @import { Steps, StepsHost } from "../steps/index.mjs" */
 /** @import { AiUse, AiUseContext, Range, AskMade, UseRefusal, ExploreGate } from "../ai-use/index.mjs" */
+/** @import { AiRuns, OpenArgs, OpenAnswer, GroupTestResults } from "../ai-runs/index.mjs" */
+/** @import { RunProductions, ProductionRefusal, PagesRead } from "../run-productions/index.mjs" */
 /** @import { UntestedLabel } from "../run-rules/test-bar.mjs" */
 /** @import { Refusal as RunRefusal } from "../run-rules/index.mjs" */
 /** @import { Refusal as CivilRefusal } from "../civil-time/kinds.mjs" */
@@ -76,9 +78,8 @@ import { say } from "./words.mjs";
 /** R1, R3: an instant as a caller hands it: an ISO instant, or milliseconds; absent or null, the module's clock. @typedef {string | number | null} At */
 /**
  * R15: what `questionExplorerOf` reads on its first call beside the host; each provider not given is its factory's on
- * the same host. `connections`, `aiRuns`, `captureRequests` and `runProductions` are unstated until those providers
- * state the answers this module reads (connections' `asserted` and `read` state no ids they take; the others state no
- * kinds yet).
+ * the same host. `connections` and `captureRequests` are unstated until those providers state the answers this module
+ * reads (connections' `asserted` and `read` state no ids they take; capture-requests states no kinds yet).
  * @typedef {Object} QuestionExplorerDeps
  * @property {QuestionExplorerStorage} [storage] absent, the host's
  * @property {RecordCore} [record]
@@ -89,9 +90,9 @@ import { say } from "./words.mjs";
  * @property {Inquiry} [inquiry]
  * @property {LegEarning} [legEarning]
  * @property {BasisVersions} [basisVersions]
- * @property {*} [aiRuns] R3, R7, R11, R12, R16, R17: `open`, `close`, `partAdmitted`, `verifications`, `testBarRecords`, `groupTestResults`
+ * @property {AiRuns} [aiRuns] R3, R7, R11, R12, R16, R17: `open`, `close`, `partAdmitted`, `verifications`, `testBarRecords`, `groupTestResults`
  * @property {*} [captureRequests] R3: `captureRequest`
- * @property {*} [runProductions] R13: `readPages`, `extractPropose`
+ * @property {RunProductions} [runProductions] R13: `readPages`, `extractPropose`
  * @property {Steps} [steps]
  * @property {AiUse} [aiUse]
  * @property {(() => Held) | null} [held] R7: what the record holds for the deploy gate; absent, read from `aiRuns`
@@ -113,9 +114,9 @@ import { say } from "./words.mjs";
  * @property {BasisVersions} basisVersions
  * @property {Steps | null} [steps]
  * @property {AiUse | null} [aiUse]
- * @property {*} aiRuns unstated until ai-runs states its kinds
+ * @property {AiRuns} aiRuns
  * @property {*} [captureRequests] unstated until capture-requests states its kinds
- * @property {*} [runProductions] unstated until run-productions states its kinds
+ * @property {RunProductions | null} [runProductions]
  * @property {(() => Held) | null} [held]
  * @property {TestSet} [testSet]
  * @property {string} [principal]
@@ -317,8 +318,10 @@ export class QuestionExplorer {
     this.steps = steps;
     /** @type {AiUse | null} */
     this.aiUse = aiUse;
+    /** @type {AiRuns} */
     this.aiRuns = aiRuns;
     this.captureRequests = captureRequests;
+    /** @type {RunProductions | null} */
     this.runProductions = runProductions;
     /** @type {string} */
     this.principal = principal;
@@ -774,17 +777,24 @@ export class QuestionExplorer {
     const estimate = this.#estimate(owner, 1, at);
     const run = `XPL-${day}-${sha256HexSync(`${w.question}|${owner}|${at}`).slice(0, 12)}`;
     /* R17: `ai-runs.open` answers asynchronously and is awaited; a run it refuses, or that it fails to open, is no run. */
+    /** @type {OpenAnswer | null} */
     let opened;
     try {
-      opened = await this.aiRuns.open({ run, contextType: "inquiry", contextId: w.question,
+      /* `use` and `enabledBy` go as they always went; ai-runs' `open` reads neither. */
+      /** @type {OpenArgs & {use: string, enabledBy: ExploreLabel}} */
+      const asked = { run, contextType: "inquiry", contextId: w.question,
                                         label: say("question-explorer.label.exploring_question"),
                                         mode: EXPLORE_MODE, origin: EXPLORE_ORIGIN, use: EXPLORE_USE,
                                         place: { questions: [w.question] }, work: EXPLORE_WORK,
                                         principalPlane: this.principal, principalClaude: owner, principalClaudeRef: null,
                                         enabledBy: label, skillVersion: EXPLORE_SKILL, bounds: EXPLORE_BOUNDS.map((b) => ({ bound: b.bound, allowed: b.allowed })),
-                                        at, actor: null, viewer: this.principal });
+                                        at, actor: null, viewer: this.principal };
+      opened = await this.aiRuns.open(asked);
     } catch { opened = null; }
-    if (!opened || opened.ok === false || typeof opened.step !== "string" || !opened.step)
+    /* An answer that is not an object reads no `ok` and no `step`, so it was no run, as before; on an object, a member
+       not in it reads as absent, as before. */
+    if (!opened || !isFields(opened) || ("ok" in opened && opened.ok === false) || !("step" in opened)
+        || typeof opened.step !== "string" || !opened.step)
       return { ok: false, question: w.question, owner, refused: opened };
     const step = opened.step;
     this.sql.exec(`INSERT INTO explore_runs (run, question, owner, step, day, seen, estimate, opened_at)
@@ -979,8 +989,9 @@ export class QuestionExplorer {
    *  (`ai-accounts` R22; run-productions asks `run-rules`' `checkPagesRead`, the one site), and says how far it read.
    *  Asked here first: the document is within the paying account's sight (R3), and no limit keeps it from `explore`.
    *  What it proposes while reading is `run-productions` R21's, under the step this answer names. Its answer is
-   *  run-productions' own, unstated until run-productions states it.
-   *  @param {{run?: string | null, bundleId?: unknown, from?: unknown, caller?: unknown, at?: At}} [args] */
+   *  run-productions' own (`readPages`'), with the step.
+   *  @param {{run?: string | null, bundleId?: unknown, from?: unknown, caller?: unknown, at?: At}} [args]
+   *  @returns {ExploreRefusal | NoSuchBundle | ProductionRefusal | (PagesRead & {step: string})} */
   read({ run, bundleId, from = null, caller = null, at = null } = {}) {
     const d = this.#readable(run, bundleId, caller);
     if (d.refusal) return d.refusal;
@@ -1020,7 +1031,8 @@ export class QuestionExplorer {
    *  passages and connections, each tied to its quote, labelled the system's, under the run's step, minted within its
    *  `mints` bound. Asked here first, as `read` asks; and a proposed connection to a person passes R9 and R10's gate (a
    *  person a member tied, within the run's 20), so the run gathers about no one else by proposing either. Its answer
-   *  is run-productions' own, unstated until run-productions states it.
+   *  is run-productions' own (`extractPropose`'), unstated until run-productions states the `refs`, `connections` and
+   *  `at` its code reads (its `ExtractProposeArgs` states lists and a text, where its code reads any value guarded).
    *  @param {{run?: string | null, bundleId?: unknown, fn?: unknown, version?: unknown, cap?: unknown, refs?: unknown,
    *           connections?: unknown, caller?: unknown, at?: At}} [args] */
   async propose({ run, bundleId, fn, version, cap = null, refs = [], connections = [], caller = null, at = null } = {}) {
@@ -1034,7 +1046,9 @@ export class QuestionExplorer {
     }
     if (!this.runProductions || typeof this.runProductions.extractPropose !== "function")
       return this.#refuse("EXPLORE_NO_RUN", "the proposing door is not in place", { run: r.run });
-    return this.runProductions.extractPropose({ run: r.run, bundleId: id, fn, version, cap, refs, connections, step: r.step,
+    /** @type {*} unstated here until run-productions' `extractPropose` states the arguments its code reads */
+    const productions = this.runProductions;
+    return productions.extractPropose({ run: r.run, bundleId: id, fn, version, cap, refs, connections, step: r.step,
                                                 proposedBy: this.principal, viewer: this.principal,
                                                 caller: caller ?? this.principal, ...(at ? { at } : {}) });
   }
@@ -1052,9 +1066,12 @@ export class QuestionExplorer {
    *  @param {RunRow} r @param {string} end @param {string | null} reason @param {unknown} bound @param {unknown} condition
    *  @param {string} iso @param {unknown} caller @returns {Promise<Ended>} */
   async #end(r, end, reason, bound, condition, iso, caller) {
+    /** @type {*} unstated here until ai-runs' `close` states the condition its code reads: its `CloseArgs` states
+     *  `string | null`, and this module hands the condition `run-rules`' `checkCondition` passed, which may be no text */
+    const runs = this.aiRuns;
     let closed = null;
     try {
-      closed = await this.aiRuns.close({ run: r.run, bound: typeof bound === "string" && runRules.checkBound(bound) === null
+      closed = await runs.close({ run: r.run, bound: typeof bound === "string" && runRules.checkBound(bound) === null
                                            ? bound : "completed",
                                          condition: condition ?? null, stepEnd: end, reason: reason ?? null,
                                          at: iso, actor: null, viewer: this.principal,
@@ -1258,9 +1275,9 @@ export class QuestionExplorer {
   /* ---------------------------------------------------------------- R11: a group's own test investigations */
 
   /** R11: the explorer's results on this group's own test investigations (`ai-runs` R75), with their false-alarm
-   *  rate, to this group's members only. Never read by the gate. Its answer is ai-runs' own, unstated until ai-runs
-   *  states it.
-   *  @param {{viewer?: unknown}} [args] */
+   *  rate, to this group's members only. Never read by the gate. Its answer is ai-runs' own; none for anyone else.
+   *  @param {{viewer?: unknown}} [args]
+   *  @returns {GroupTestResults | {ok: true, part: string, results: never[]} | null} */
   groupTestResults({ viewer = null } = {}) {
     const member = bareMember(viewer);
     const facts = member ? this.membership.memberFacts(member) : null;

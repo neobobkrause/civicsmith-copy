@@ -189,7 +189,7 @@ test("R11: a group's own test investigations measure the explorer too; the resul
   const w = await world().standard();
   w.groupResults = [{ matter: "a test matter", false_alarm_rate: 0.5, passed: false }];
   const r = w.p.groupTestResults({ viewer: "member:alice" });
-  assert.deepEqual(r.results, w.groupResults);
+  assert.deepEqual(r?.results, w.groupResults);
   assert.deepEqual(w.calledAs("groupTestResults")[0], { part: "explore", viewer: "member:alice" });
   assert.equal(w.p.groupTestResults({ viewer: "member:stranger" }), null, "negative control: not a member of the team");
   assert.equal(w.p.groupTestResults({ viewer: CALLER }), null);

@@ -500,7 +500,7 @@ export function world({ gateOpen = true, testSet = TEST_SET, migrate = true, aiA
     inquiry: /** @type {Inquiry} the stand-in, its kind unstated */ (/** @type {unknown} */ (inquiry)),
     legEarning,
     basisVersions: /** @type {BasisVersions} the stand-in, its kind unstated */ (/** @type {unknown} */ (basisVersions)),
-    aiRuns, captureRequests, runProductions,
+    aiRuns: /** @type {AiRuns} the stand-in, its kind unstated */ (/** @type {unknown} */ (aiRuns)), captureRequests, runProductions,
     steps: realSteps, aiUse,
     held: () => { note("held", {}); return { verifications: w.verifications, testBars: w.testBars }; },
     testSet,
