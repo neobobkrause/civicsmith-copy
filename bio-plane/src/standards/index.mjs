@@ -1341,7 +1341,7 @@ export class Standards {
     if (!isObj(th) || !COMPARATORS.includes(th.comparator)) return bad("threshold", `names a comparator, one of ${COMPARATORS.join(", ")}`);
     let fig = null;
     try { fig = typeof th.value === "string" ? parseFigure(th.value) : null; } catch { fig = null; }
-    if (!fig || fig.refused || fig.precision !== "exact")
+    if (!fig || "refused" in fig || fig.precision !== "exact")   /* calc-grammar's refusal always names its code */
       return bad("threshold", "value is an exact decimal, written as the text states it");
     if (typeof th.unit !== "string" || !th.unit.trim() || th.unit.length > EDITION_MAX)
       return bad("threshold", "unit is the unit as the text states it");
@@ -1395,7 +1395,7 @@ export class Standards {
 
   /* `content`'s row for a capture's extent, read and never minted (the id `content` gives that extent under the
      capture's chain), or null; with a viewer, only a row in a document the viewer may see. */
-  /** @param {unknown} captureSha @param {unknown} extent @param {unknown} viewer */
+  /** @param {unknown} captureSha @param {Obj} extent @param {unknown} viewer */
   #extentRow(captureSha, extent, viewer) {
     try {
       const sha = String(captureSha).trim().toLowerCase();
@@ -1417,7 +1417,7 @@ export class Standards {
     const bad = refuseFieldInvalid;
     if (a.instrument != null && a.instrument !== "" && a.instrument !== key.key)
       return bad("instrument", key.key ? `is composed from the profiles as ${key.key}, and a different key was given`
-                                       : `cannot be given: ${key.why}`);
+                                       : `cannot be given: ${"why" in key ? key.why : undefined}`);
     let portion = null;
     if (a.portion != null) {
       const p = a.portion;
@@ -1551,7 +1551,7 @@ export class Standards {
       if (proposalId)
         this.sql.exec(`INSERT INTO standard_adoptions (proposal_id, standard_id, adopted_by, adopted_at) VALUES (?,?,?,?)`,
                       proposalId, id, author, at);
-      return { ok: OK, ...this.#answer(this.#row(id), viewer ?? author), bundleSha: r.bundleSha };
+      return { ok: OK, ...this.#answer(/** @type {StandardRow} the row just written */ (this.#row(id)), viewer ?? author), bundleSha: r.bundleSha };
     });
   }
 
@@ -1625,11 +1625,14 @@ export class Standards {
   }
 
   /* R37: a standard's sight as recorded, with its release. */
-  /** @param {StandardRow} row */
+  /** @param {StandardRow} row
+   *  @returns {{class: "group", bundles?: undefined, released?: undefined}
+   *    | {class: "bundle", bundles: unknown[], released: {by: string, at: string, reason: string} | null}} */
   #sight(row) {
     const s = /** @type {DeclaredSight | null} */ (safeJson(row.sight_json)) || { class: "group" };
     if (s.class !== "bundle") return { class: "group" };
-    const rel = this.#one(`SELECT reason, released_by, released_at FROM standard_releases WHERE standard_id=?`, row.standard_id);
+    const rel = /** @type {{reason: string, released_by: string, released_at: string} | null} its own row, every column NOT NULL */
+      (this.#one(`SELECT reason, released_by, released_at FROM standard_releases WHERE standard_id=?`, row.standard_id));
     return { class: "bundle", bundles: Array.isArray(s.bundles) ? s.bundles : [],
              released: rel ? { by: rel.released_by, at: rel.released_at, reason: rel.reason } : null };
   }
@@ -1637,11 +1640,12 @@ export class Standards {
   /* R37: the projects whose owners may release a standard held at a source's sight, and those owners. */
   /** @param {{bundles: unknown[]}} sight */
   #releaseBy(sight) {
-    /** @type {Set<SqlValue>} */
+    /** @type {Set<string>} */
     const projects = new Set();
     for (const b of sight.bundles || []) {
       const r = this.#one(`SELECT ${PROJECT_OF} AS project FROM bundles b WHERE bundle_id=?`, b);
-      if (r && r.project) projects.add(r.project);
+      /* a TEXT column: its value is text or null (no bundle is written with a binary project) */
+      if (r && typeof r.project === "string" && r.project) projects.add(r.project);
     }
     return [...projects].sort().map((p) => {
       /** @type {(SqlValue | undefined)[]} */
@@ -2784,21 +2788,23 @@ export class Standards {
     if ((row.held || "text") !== "text") return refuseTextNotHeld(sid, row.held);
     const from = this.#periodOf(row, viewer).from;
     /* DEC-49 REGION is-through-date */
-    if (!isCalendarDate(a.through) || (from !== null && a.through < from))
-      return refusal("THROUGH_INVALID", isCalendarDate(a.through)
-        ? `${a.through} is before ${from}, when ${sid} came into force. Nothing was written.`
+    const through = a.through;   /* a day as R50 reads it: `isCalendarDate` is false for anything but text */
+    if (typeof through !== "string" || !isCalendarDate(through) || (from !== null && through < from))
+      return refusal("THROUGH_INVALID", isCalendarDate(through)
+        ? `${through} is before ${from}, when ${sid} came into force. Nothing was written.`
         : "through is a day written YYYY-MM-DD that exists. Nothing was written.",
         { through: typeof a.through === "string" ? a.through.slice(0, 40) : null, from });
     /* END DEC-49 REGION is-through-date */
     const src = a.source;
-    const srcRow = isObj(src) && Object.keys(src).every((k) => k === "captureSha" || k === "extent")
-      && typeof src.captureSha === "string" && isObj(src.extent) ? this.#extentRow(src.captureSha, src.extent, reader) : null;
+    const source = isObj(src) && Object.keys(src).every((k) => k === "captureSha" || k === "extent")
+      && typeof src.captureSha === "string" && isObj(src.extent) ? { captureSha: src.captureSha, extent: src.extent } : null;
+    const srcRow = source ? this.#extentRow(source.captureSha, source.extent, reader) : null;
     /* DEC-49 REGION is-through-sourced */
-    if (!srcRow)
+    if (!source || !srcRow)
       return refusal("THROUGH_NO_SOURCE", "a version known in force through a date names the source checked that day: "
                      + "source {captureSha, extent}, a passage of a held capture you may see. Nothing was written.");
     /* END DEC-49 REGION is-through-sourced */
-    const captureSha = src.captureSha.trim().toLowerCase();
+    const captureSha = source.captureSha.trim().toLowerCase();
     const last = this.#receiptsOf(captureSha).map((r) => r.last_retrieved).filter((x) => typeof x === "string")
       .sort().pop() ?? null;
     let checkedDay = null;
@@ -2806,8 +2812,8 @@ export class Standards {
       try { checkedDay = localDay(last, this.#zone()); } catch { checkedDay = null; }
       if (checkedDay === null) checkedDay = last.slice(0, 10);
       /* DEC-49 REGION is-through-checked */
-      if (a.through > checkedDay)
-        return refusal("THROUGH_AFTER_CHECK", localize("standards.index.the_source_was_last_retrieved", "the source was last retrieved on {checkedDay}, and {through} is after it. Nothing was written.", { checkedDay: String(checkedDay), through: String(a.through) }), { through: a.through, last_retrieved: checkedDay });
+      if (through > checkedDay)
+        return refusal("THROUGH_AFTER_CHECK", localize("standards.index.the_source_was_last_retrieved", "the source was last retrieved on {checkedDay}, and {through} is after it. Nothing was written.", { checkedDay: String(checkedDay), through: String(through) }), { through, last_retrieved: checkedDay });
       /* END DEC-49 REGION is-through-checked */
     }
     const fault = reasonFault(a.reason);
@@ -2817,7 +2823,7 @@ export class Standards {
       const id = `through-${rand(12)}`;
       this.sql.exec(`INSERT INTO standard_in_force_through (record_id, standard_id, through, capture_sha, extent_json, content_id,
                        checked, checked_day, reason, author, at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-                    id, sid, a.through, captureSha, JSON.stringify(src.extent), srcRow.content_id, last ? "retrieved" : "stated",
+                    id, sid, through, captureSha, JSON.stringify(source.extent), srcRow.content_id, last ? "retrieved" : "stated",
                     checkedDay, a.reason, str(a.author), at);
       return { ok: OK, record: this.#throughAnswer(/** @type {ThroughRow} the row just written */ (this.#one(`SELECT * FROM standard_in_force_through WHERE record_id=?`, id))) };
     });
