@@ -8,14 +8,19 @@ import { world, makePng, sha } from "./fixture.mjs";
 import { V } from "./fixture.mjs";
 import { uploadProvenance } from "../capture/fixtures.mjs";
 
+/** A test world. @typedef {ReturnType<typeof world>} World */
+
 const OLIVE = V("olive");
+/** @param {number[]} rect @param {string} [kind] */
 const area = (rect, kind = "person") => ({ rect, kind });
 
 /** An uploaded file: one bundle, the bytes only in the evidence store, filed where the upload's own provenance says it is
  *  (`snapshots/upload-<sha>`), its provenance document capture's `uploadProvenance` for those bytes. `filedAs` files it under
- *  a name instead (a bundle's register path), the document's `file` following it. */
+ *  a name instead (a bundle's register path), the document's `file` following it.
+ *  @param {World} w @param {string} id @param {Uint8Array | string} bytes
+ *  @param {{name?: string, filedAs?: string | null}} [options] @returns {Promise<string>} */
 async function uploaded(w, id, bytes, { name = "street.png", filedAs = null } = {}) {
-  const b = Buffer.from(bytes);
+  const b = typeof bytes === "string" ? Buffer.from(bytes) : Buffer.from(bytes);
   const real = await uploadProvenance({ bytes: b, name });
   const s = real.capture.sha256;
   const path = filedAs ? `snapshots/${filedAs}` : real.file;
