@@ -8,10 +8,14 @@ import { seeded, V, MACHINE, REASON } from "./fixture.mjs";
 import { STANDARDS_CHECKS } from "../../../src/standards/index.mjs";
 import { MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
 
-const codeOf = (r) => (r && r.ok === false ? r.reason : "ok");
+/** An answer of an act, read for its refusal. @typedef {{readonly ok: boolean, readonly reason?: unknown, readonly check?: unknown, readonly translation?: unknown}} Answer */
+/** The refusals these tests look for: standards' own, and the two membership's listenerRefusal answers. @typedef {"COMMITMENT_AS_HEARD" | "COMMITMENT_OWN_LETTER" | "STANDARD_NO_SUCH_PROPOSAL" | "LISTENER_MALFORMED" | "LISTENER_DECLARED"} Code */
+const codeOf = (/** @type {Answer} */ r) => (r && r.ok === false ? r.reason : "ok");
+/** @param {Answer} r @param {Code} code */
 const refusalRow = (r, code) => {
   assert.equal(codeOf(r), code, JSON.stringify(r).slice(0, 300));
-  const row = STANDARDS_CHECKS[code] ?? MEMBERSHIP_CHECKS[code];
+  const row = code === "LISTENER_MALFORMED" || code === "LISTENER_DECLARED" ? MEMBERSHIP_CHECKS[code] : STANDARDS_CHECKS[code];
+  assert.ok(row, code);
   assert.deepEqual([r.check, r.translation], [row.check, row.translation], code);
 };
 const PAGE0 = { kind: "pdf-page", page: 0 };
@@ -93,8 +97,9 @@ test("R53 registerOwnSendingCheck takes one registration whoever makes it, throu
   const w = seeded();
   refusalRow(w.s.registerOwnSendingCheck("", () => false), "LISTENER_MALFORMED");
   refusalRow(w.s.registerOwnSendingCheck("actions", "not a function"), "LISTENER_MALFORMED");
+  /** @type {unknown[]} */
   const asked = [];
-  assert.deepEqual(w.s.registerOwnSendingCheck("actions", (a) => { asked.push(a); return false; }), { ok: true, module: "actions" });
+  assert.deepEqual(w.s.registerOwnSendingCheck("actions", (/** @type {unknown} */ a) => { asked.push(a); return false; }), { ok: true, module: "actions" });
   const second = w.s.registerOwnSendingCheck("other", () => true);
   refusalRow(second, "LISTENER_DECLARED");
   assert.equal(second.module, "actions", "names the holder");
@@ -108,9 +113,10 @@ test("R53 registerOwnSendingCheck takes one registration whoever makes it, throu
 });
 
 test("R53 a commitment whose every text row is of a capture the registered check answers is the group's own sending is refused COMMITMENT_OWN_LETTER, nothing written; one answered false lands (the control); a check that throws or answers anything but true or false is read as true (fail closed)", () => {
-  const answers = { true: () => true, throws: () => { throw new Error("unreadable"); }, "a string": () => "yes",
-                    null: () => null, undefined: () => undefined, "a promise": () => Promise.resolve(false), "a number": () => 1 };
-  for (const [what, answer] of Object.entries(answers)) {
+  /** @type {[string, () => unknown][]} */
+  const answers = [["true", () => true], ["throws", () => { throw new Error("unreadable"); }], ["a string", () => "yes"],
+                   ["null", () => null], ["undefined", () => undefined], ["a promise", () => Promise.resolve(false)], ["a number", () => 1]];
+  for (const [what, answer] of answers) {
     const w = seeded();
     const ours = w.passage("our-confirming-letter");
     assert.equal(w.s.registerOwnSendingCheck("actions", (a) => (a.captureSha === ours.capSha ? answer() : false)).ok, true);
@@ -158,8 +164,11 @@ test("R52 R53 the two rows are standards' own family, after C-112.62, each where
   assert.equal(STANDARDS_CHECKS.NO_SUCH_RECORD.check, "C-112.62");
   assert.equal(STANDARDS_CHECKS.COMMITMENT_AS_HEARD.where, "src/standards/index.mjs #commitmentRefusal > is-commitment-confirmed");
   assert.equal(STANDARDS_CHECKS.COMMITMENT_OWN_LETTER.where, "src/standards/index.mjs #commitmentRefusal > is-commitment-not-own-letter");
-  for (const code of ["COMMITMENT_AS_HEARD", "COMMITMENT_OWN_LETTER"]) {
+  /** @type {("COMMITMENT_AS_HEARD" | "COMMITMENT_OWN_LETTER")[]} */
+  const codes = ["COMMITMENT_AS_HEARD", "COMMITMENT_OWN_LETTER"];
+  for (const code of codes) {
     const t = STANDARDS_CHECKS[code].translation;
+    assert.ok(t !== undefined, code);
     assert.match(t, /Nothing was written\.$/);
     assert.ok(!/merit|desirab|practice|confidential|Oakland|Alameda/i.test(t), t);
   }
@@ -177,7 +186,7 @@ test("R54 standardProposalRead answers one proposal the viewer may see, {ok, pro
   assert.deepEqual(w.s.standardProposalRead({ proposal: p.id, viewer: V("carol") }), { ok: true, proposal: { id: p.id, kind: "commitment", project: null, adoption: null } });
   const absent = w.s.standardProposalRead({ proposal: "STDP-2026-9999", viewer: V("carol") });
   refusalRow(absent, "STANDARD_NO_SUCH_PROPOSAL");
-  const strip = (x) => ({ ...x, proposal: null });
+  const strip = (/** @type {object} */ x) => ({ ...x, proposal: null });
   for (const viewer of [null, undefined, "", "nobody", "member:"])
     assert.deepEqual(strip(w.s.standardProposalRead({ proposal: p.id, viewer })), strip(absent), String(viewer));
   for (const proposal of [null, "", 7, {}]) refusalRow(w.s.standardProposalRead({ proposal, viewer: V("carol") }), "STANDARD_NO_SUCH_PROPOSAL");
