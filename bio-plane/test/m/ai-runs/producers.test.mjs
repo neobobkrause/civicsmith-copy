@@ -9,6 +9,10 @@ import { observationLogOf } from "../../../src/observation-log/index.mjs";
 import { retrievalOf } from "../../../src/retrieval/index.mjs";
 import { contradictionOf } from "../../../src/contradiction/index.mjs";
 import { hiddenRuns } from "../../../src/ai-runs/index.mjs";
+/** @import { RankItem } from "../../../src/bias/index.mjs" */
+
+/** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
+const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
 
 const HIDDEN = "PROJ-2026-0009";
 
@@ -31,8 +35,10 @@ test("R28: runFor answers the run's gating facts (principal_claude, the member w
   assert.deepEqual(w.runs.runFor(" RH ", "member:ann"),
     { run: "RH", status: "running", mode: "check", context_type: "project", context_id: HIDDEN, principal_plane: "member:ann/t1",
       principal_claude: "member:ann", untested: null, project: HIDDEN });
-  for (const [run, viewer] of [["", "admin"], ["  ", "admin"], [null, "admin"], ["R404", "admin"], ["RH", "member:dan"], ["RH", null],
-                               ["R1", "who-knows"], [{ toString() { throw new Error("x"); } }, "admin"]])
+  /** @type {[unknown, string | null][]} a run asked for and the viewer, none of them answered */
+  const unanswered = [["", "admin"], ["  ", "admin"], [null, "admin"], ["R404", "admin"], ["RH", "member:dan"], ["RH", null],
+                      ["R1", "who-knows"], [{ toString() { throw new Error("x"); } }, "admin"]];
+  for (const [run, viewer] of unanswered)
     assert.equal(w.runs.runFor(run, viewer), null, `${typeof run} ${viewer}`);
   assert.equal(w.dump(), before);
 });
@@ -49,24 +55,28 @@ test("R29: boundOf answers one bound's {allowed, consumed} or null; consumeBound
   assert.equal(w.runs.consumeBound("R1", "surfaces", 1), null);
   assert.deepEqual(w.runs.boundOf("R1", "surfaces"), { allowed: 0, consumed: 1 });
   const before = w.dump();
-  for (const n of [-1, 1.5, "2", null, NaN, true]) {
-    const r = w.runs.consumeBound("R1", "mints", n);
+  /** @type {unknown[]} each a figure that is refused */
+  const figures = [-1, 1.5, "2", null, NaN, true];
+  for (const n of figures) {
+    const r = present(w.runs.consumeBound("R1", "mints", n));
     assert.deepEqual([r.code, r.check, r.translation], ["AI_RUN_CONSUME_INVALID", "C-22.13", AI_RUN_CHECKS.AI_RUN_CONSUME_INVALID.translation], String(n));
   }
   assert.equal(w.dump(), before);
   /* inside the caller's transaction: a caller that refuses takes the spend back */
   w.record.transact(() => { w.runs.consumeBound("R1", "mints", 1); return { ok: false, reason: "CALLER_REFUSED" }; });
-  assert.equal(w.runs.boundOf("R1", "mints").consumed, 2);
+  assert.equal(present(w.runs.boundOf("R1", "mints")).consumed, 2);
   /* never ends a run: an exhausted bound ends it at the next tick */
   w.runs.consumeBound("R1", "fetches", 5);
-  assert.equal(w.runs.runFor("R1", "admin").status, "running");
+  assert.equal(present(w.runs.runFor("R1", "admin")).status, "running");
   const t = await w.runs.tick({ run: "R1", viewer: "admin", caller: ORG, at: "2026-07-01T00:05:00Z" });
+  assert.ok("ended" in t, "the tick ended the run");
   assert.deepEqual([t.status, t.ended.bound], ["stopped", "fetches"]);
 });
 
 test("R30: each run is registered with bias as a work product — its context, member principal, lens at the open, the manifest it ran under, its rerun_of, `registered` (its created instant, which bias offers the scheduler's rank as waitingSince) and R19's sight; an unrecorded open or an unreadable instant is undetermined, never filled in", async () => {
   const w = await prodWorld();
   const again = w.bias.registerWorkProducts("ai-run", { list: () => [], read: async () => null, visible: async () => false });
+  assert.ok(!again.ok, "this module holds the registration");
   assert.deepEqual([again.ok, again.reason], [false, "WORK_PRODUCTS_DECLARED"], "this module holds the registration");
   w.lens("BIAS-2026-0001-a");
   const now = await w.bias.biasManifest({ scope: "instance", scopeId: "", viewer: "admin", limit: 1 });
@@ -84,17 +94,18 @@ test("R30: each run is registered with bias as a work product — its context, m
   /* `registered` is the run's own `created`, the open's instant to the second, for every run */
   /* K2442: the read is internal (a machine viewer), so a run over a hidden project no administrator is in (RH) is read
      whole, as every other run is (control: R1, over a question) */
-  assert.deepEqual((await wp.read("RH")).context, { type: "project", id: HIDDEN });
+  assert.deepEqual(present(await wp.read("RH")).context, { type: "project", id: HIDDEN });
   assert.equal((await w.runs.read({ run: "RH", viewer: "admin" })).found, false, "D54: the founder's own read sees it absent");
   for (const run of wp.list("", 50))
-    assert.equal((await wp.read(run)).registered, w.row(`SELECT created FROM ai_runs WHERE run = ?`, run).created, run);
+    assert.equal(present(await wp.read(run)).registered, present(w.row(`SELECT created FROM ai_runs WHERE run = ?`, run)).created, run);
   /* through bias's own door: the sweep offers the scheduler's rank each product's context and its wait (bias R33) */
+  /** @type {RankItem[] | null} what the sweep offered the rank */
   let offered = null;
-  await w.bias.biasDebtSweep(Date.parse("2026-07-01T01:00:00Z"), (items) => { offered = items.map(({ kind, id, waitingSince }) => ({ kind, id, waitingSince })); return items; });
+  await w.bias.biasDebtSweep(Date.parse("2026-07-01T01:00:00Z"), (/** @type {RankItem[]} */ items) => { offered = items.map(({ kind, id, waitingSince }) => ({ kind, id, waitingSince })); return items; });
   assert.deepEqual(offered, [{ kind: "bundle", id: INQ, waitingSince: Date.parse(T0) },
     { kind: "bundle", id: INQ, waitingSince: Date.parse(OPENED) }, { kind: "bundle", id: HIDDEN, waitingSince: Date.parse(T0) }]);
   w.sql.exec(`UPDATE ai_runs SET lens_at_open = '{broken', created = 'not an instant' WHERE run = 'R1'`);
-  const broken = await wp.read("R1");
+  const broken = present(await wp.read("R1"));
   assert.equal(broken.lens, null, "a lens that cannot be read is offered as undetermined");
   assert.equal(broken.registered, null, "an instant that cannot be read is offered as none, never filled in");
   assert.equal(await wp.read("R404"), null);
@@ -108,9 +119,13 @@ test("R36: the hidden-run predicate and the run resolver — retrieval's tail (R
   await w.runs.tick({ run: "RH", viewer: "member:ann", actor: "ann", caller: "member:ann", log: [look] });
   const retrieval = retrievalOf(w.ctx);
   const tail = retrieval.registerHiddenRunTail("queue", () => ({ sql: "", args: [] }));
+  assert.ok(!tail.ok, "the tail is this module's");
   assert.deepEqual([tail.reason, tail.declaredBy], ["TAIL_DECLARED", "ai-runs"]);
-  assert.equal(retrieval.registerProjectionDecoration("ai-runs", () => ({})).reason, "DECORATION_DECLARED");
+  const decoration = retrieval.registerProjectionDecoration("ai-runs", () => ({}));
+  assert.ok(!decoration.ok, "the decoration is this module's");
+  assert.equal(decoration.reason, "DECORATION_DECLARED");
   /* through retrieval's own door: the tail it answers is the one this module registered */
+  /** @param {string} viewer */
   const seen = (viewer) => { const t = retrieval.hiddenRunTail(viewer);
     assert.deepEqual(t, hiddenRuns(viewer));
     return w.rows(`SELECT authority FROM observation_log WHERE 1=1${t.sql} ORDER BY seq`, ...t.args).map((r) => r.authority); };
@@ -123,6 +138,7 @@ test("R36: the hidden-run predicate and the run resolver — retrieval's tail (R
   assert.deepEqual(seen("member:second"), ["R1", "RH"], "control: an invited administrator sees it");
   assert.deepEqual(seen("who-knows"), [], "an unrecognised viewer sees no run, as R19 answers it none");
   const obs = observationLogOf(w.ctx);
+  /** @param {string} run */
   const rowOf = (run) => w.row(`SELECT * FROM observation_log WHERE authority = ?`, run);
   assert.deepEqual([obs.rowVisible(rowOf("RH"), "member:ann"), obs.rowVisible(rowOf("RH"), "member:dan"), obs.rowVisible(rowOf("R1"), "member:dan")],
                    [true, false, true]);
@@ -133,14 +149,20 @@ test("R37: the run gate contradiction offers is filled here from R28 and R5 — 
   const c = contradictionOf(w.ctx);
   const again = c.registerRunGate("run-productions", () => ({ found: false, running: false, refusal: null }));
   assert.deepEqual([again.ok, again.module], [false, "ai-runs"], "one gate, held by this module");
+  /** @param {string} run @param {string} viewer @param {string} caller */
   const g = (run, viewer, caller) => w.runs.runGate(run, viewer, caller, "proposing contradictions under a run");
   assert.deepEqual(g("R1", "admin", ORG), { found: true, running: true, refusal: null, run: w.runs.runFor("R1", "admin") });
-  for (const [run, viewer] of [["", "admin"], ["R404", "admin"], ["RH", "member:dan"]])
+  /** @type {[string, string][]} a run and a viewer it is not found for */
+  const notFound = [["", "admin"], ["R404", "admin"], ["RH", "member:dan"]];
+  for (const [run, viewer] of notFound)
+
     assert.deepEqual(g(run, viewer, ORG), { found: false, running: false, refusal: null, run: null });
   const np = g("R1", "admin", "member:dan");
-  assert.deepEqual([np.found, np.refusal.code, np.refusal.check], [true, "AI_RUN_NOT_PRINCIPAL", "C-22.12"]);
-  assert.match(np.refusal.detail, /^proposing contradictions under a run/);
+  const refusal = present(np.refusal);
+  assert.deepEqual([np.found, refusal.code, refusal.check], [true, "AI_RUN_NOT_PRINCIPAL", "C-22.12"]);
+  assert.match(refusal.detail, /^proposing contradictions under a run/);
   /* through contradiction's own door */
+  /** @param {string} run @param {string} caller @param {string} [viewer] */
   const propose = (run, caller, viewer = "admin") => c.propose({ run, proposals: [], proposedBy: "class:ai/tok-org", viewer, caller, at: T0 });
   assert.equal(propose("R404", ORG).code, "CANDIDATE_NO_RUN");
   assert.equal(propose("RH", "member:ann/t1", "member:dan").code, "CANDIDATE_NO_RUN");
@@ -156,9 +178,13 @@ test("R38: the three tables are declared to record-core's purge — the whole-st
   const Q1 = "INQ-2026-0101", Q2 = "INQ-2026-0102";
   assert.equal(w.surface(Q1, { run: "RS" }).ok, true);
   assert.equal(w.surface(Q2, { run: "RS" }).ok, true);
-  assert.deepEqual(w.record.declarePurge("someone-else", ["ai_runs"]).reason ?? "refused", "TABLE_DECLARED");
+  const declared = w.record.declarePurge("someone-else", ["ai_runs"]);
+  assert.ok(!declared.ok, "the table is this module's");
+  assert.deepEqual(declared.reason ?? "refused", "TABLE_DECLARED");
   const one = w.purge({ bundleId: Q1 });
-  assert.equal(one.removed ? one.removed.inquiry_run_surfacings : one.tables.inquiry_run_surfacings, 1);
+  /** @type {{removed?: {readonly [table: string]: number}, tables?: {readonly [table: string]: number}}} the purge's answer, read in either shape */
+  const purged = one;
+  assert.equal(purged.removed ? purged.removed.inquiry_run_surfacings : present(purged.tables).inquiry_run_surfacings, 1);
   assert.deepEqual(w.rows(`SELECT bundle_id FROM inquiry_run_surfacings`), [{ bundle_id: Q2 }]);
   assert.equal(w.count("ai_runs"), 3);
   w.purge({});
@@ -170,7 +196,8 @@ test("K3: the ops table — each op answers through the module, every identity f
   const o = await w.op("airunopen", { principal: ORG, actor: "", viewer: "admin" },
     { ...OPEN({ run: "OP1" }), principalPlane: "member:forged", viewer: "member:forged", actor: "forged" });
   assert.equal(o.started, true);
-  assert.equal(w.runs.runFor("OP1", "admin").principal_plane, ORG);
+  assert.equal(present(w.runs.runFor("OP1", "admin")).principal_plane, ORG);
+
   const t = await w.op("airuntick", { principal: "member:dan", actor: "dan", viewer: "admin" }, { run: "OP1", caller: ORG });
   assert.equal(t.code, "AI_RUN_NOT_PRINCIPAL", "the body's caller is not believed");
   assert.equal((await w.op("airuntick", { principal: ORG, actor: "", viewer: "admin" }, { run: "OP1" })).ticked, true);
