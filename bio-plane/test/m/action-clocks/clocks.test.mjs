@@ -19,7 +19,7 @@ const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b", C = "ACTN-2026-0003-c";
 const id = /** @param {number} i */ (i) => `ACTN-2026-${String(i).padStart(4, "0")}-z`;
 const key = /** @param {Pending} x */ (x) => `${x.action}:${x.ord}`;
 /* Every entry, by paging from the start through each `cursor` to null. */
-/** @param {{c: ActionClocks}} w @param {{limit?: number, after?: string, before?: string}} opts */
+/** @param {{c: ActionClocks}} w @param {{limit?: number, after?: string, before?: string, viewer?: string}} opts */
 function pages(w, opts) {
   const out = [], seen = [];
   let after = opts.after ?? null;

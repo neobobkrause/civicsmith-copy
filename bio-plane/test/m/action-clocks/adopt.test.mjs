@@ -28,7 +28,7 @@ function setUp(lines = []) {
 /**
  * What a test hands `clockAdopt` over the defaults (the action A, by and seen by a member).
  * @typedef {{proposal?: string | null, target?: string, author?: string | null | undefined, viewer?: string, why?: string,
- *            date?: string, text?: string, description?: string, standard?: string}} AdoptArgs
+ *            date?: string, text?: string, description?: string, standard?: string, owed_by?: string}} AdoptArgs
  */
 const adopt = /** @param {{c: ActionClocks}} w @param {AdoptArgs} x */ (w, x) => w.c.clockAdopt({ target: A, author: M, viewer: M, ...x });
 

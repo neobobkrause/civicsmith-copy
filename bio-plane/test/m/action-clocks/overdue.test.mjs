@@ -13,7 +13,7 @@ const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b", C = "ACTN-2026-0003-c", D 
  *            project: string | null}} Overdue */
 const id = /** @param {number} i */ (i) => `ACTN-2026-${String(i).padStart(4, "0")}-z`;
 const key = /** @param {{action: string, ord: number}} x */ (x) => `${x.action}:${x.ord}`;
-const counts = /** @param {{rows: (q: string) => {readonly [column: string]: unknown}[]}} w */ (w) => ["manifest", "files", "history", "action_reminders", "action_clock_proposals"]
+const counts = /** @param {{rows: (q: string, ...x: unknown[]) => {readonly [column: string]: unknown}[]}} w */ (w) => ["manifest", "files", "history", "action_reminders", "action_clock_proposals"]
   .map((t) => w.rows(`SELECT COUNT(*) AS n FROM ${t}`)[0].n);
 
 test("R3 overdueClocks lists every overdue or past pending entry of open visible actions, with the action's project and its creator; met, waived and future entries and closed actions are not listed; writes nothing", () => {
