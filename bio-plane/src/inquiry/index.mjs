@@ -62,7 +62,7 @@ import { word, localize } from "../setup-words/index.mjs";
 import { partitionOfDoc, loggedChanges } from "./partition.mjs";
 import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlock, setSection, appendSessionLog,
          spliceBasisGround, blockEntries, fmSafe, rand } from "./text.mjs";
-/** @import { RecordCore, SqlHandle, InlineFile, BlobFile, SqlValue as RecordSqlValue } from "../record-core/index.mjs" */
+/** @import { RecordCore, SqlHandle, InlineFile, BlobFile } from "../record-core/index.mjs" */
 /** @import { StepContext, PromoteAnswer, FactAnswer, StepRefusal } from "../promotion/index.mjs" */
 /** @import { ListenerRefused } from "../member-roster/index.mjs" */
 /** @import { Content } from "../content/index.mjs" */
@@ -763,7 +763,6 @@ const isMachinePassageListener = (v) => typeof v === "function";
  *   reevaluation_absent?: string, reevaluation?: Reevaluation<RaisedDependent> }} Disposed
  */
 /** @typedef {{ id: string, name: string | null }} ShownProject */
-/** A member of a retrieval selection, as its answer states one (R20). @typedef {RecordSqlValue | undefined} SelectedId */
 /**
  * @typedef {{ target?: unknown, reason?: unknown, children?: unknown, viewer?: unknown, author?: unknown }} DivideArgs
  * @typedef {{ id: string, question: string, siblings: string[], legs: number[], bundleSha: unknown }} DividedChild
@@ -2395,7 +2394,7 @@ export class Inquiry {
        not. Same rule cite applies to a selection carrying a non-Information. */
     /** @type {string[]} */
     const offenders = [];
-    /** @type {Array<{ id: SelectedId, from: string }>} */
+    /** @type {Array<{ id: string, from: string }>} */
     const illegal = [], published = [];
     for (const id of sel.members) {
       /** @type {{ object_type: string, current_state: string } | null} */
@@ -2463,7 +2462,7 @@ export class Inquiry {
        ever answer while its frozen strength still reads. That is the harm this
        item's second negative control produces on purpose. */
     if (to === "dismissed") {
-      /** @type {Array<{ id: SelectedId, citedBy: unknown }>} */
+      /** @type {Array<{ id: string, citedBy: unknown }>} */
       const cited = [];
       for (const id of sel.members) {
         const rests = this.legEarning.restsOnLive(id);
@@ -2484,7 +2483,7 @@ export class Inquiry {
        set as undetermined, naming no project and saying nothing about whether any draws (fail closed). `divide` and
        `ground` stay shared acts, because they change what the question is. */
     /* DEC-49 REGION is-dispose-drawn-on */
-    /** @type {Array<{ id: SelectedId, projects: ShownProject[], truncated?: true }>} */
+    /** @type {Array<{ id: string, projects: ShownProject[], truncated?: true }>} */
     const drawn = [];
     /** @type {string[]} */
     const unread = [];
@@ -2492,7 +2491,7 @@ export class Inquiry {
       const shown = this.#projectsShown(id, viewer);
       if (shown === null) { unread.push(id); continue; }
       if (shown.projects.length) {
-        /** @type {{ id: SelectedId, projects: ShownProject[], truncated?: true }} */
+        /** @type {{ id: string, projects: ShownProject[], truncated?: true }} */
         const entry = { id, projects: shown.projects };
         if (shown.truncated) entry.truncated = true;   /* a whole list: no member at all */
         drawn.push(entry);
