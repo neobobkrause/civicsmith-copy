@@ -52,9 +52,9 @@ import { captureOf } from "../../../src/capture/index.mjs";
 /** One finding as inquiry's check reports it on a refusal: its check row and what it says. @typedef {{check: string, code?: string, message?: string, [member: string]: unknown}} CheckFinding */
 /**
  * A promotion's answer as these tests read it: promotion's own members, and those inquiry's registered check (a
- * refusal's `findings`, `current`, `revision`) or projection (an acceptance's `content`, R39) joins to it.
+ * refusal's `findings`, `current`, `revision`, a cycle's `path`, a list, where promotion's own refusal names one path) or projection (an acceptance's `content`, R39) joins to it.
  * @typedef {{ok: boolean, reason?: string, code?: string, check?: string, translation?: string, detail?: string,
- *            bundleId?: string, current?: unknown, revision?: unknown, findings?: CheckFinding[], content?: LegContent[],
+ *            bundleId?: string, current?: unknown, revision?: unknown, findings?: CheckFinding[], content?: LegContent[], path?: string | string[],
  *            [member: string]: unknown}} Promoted
  */
 

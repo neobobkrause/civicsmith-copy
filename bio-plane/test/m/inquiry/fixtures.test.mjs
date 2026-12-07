@@ -6,6 +6,7 @@ import { basisForUnread, basisRefusals, datedWaitOf, disposeAct, divideAnswers, 
 import { INQUIRY_GRAMMAR_CHECKS } from "../../../src/inquiry-grammar/index.mjs";
 import { selectionResolve } from "../retrieval/fixtures.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+import { present } from "./fixture.mjs";
 
 test("R16: basisForUnread answers the real basis read for no question (NO_ID) and for one the record does not hold (resting on nothing)", () => {
   const f = basisForUnread();
@@ -18,13 +19,15 @@ test("R16: basisForUnread answers the real basis read for no question (NO_ID) an
 test("R11 R62: basisRefusals answers each refusal of a real promote of a bad basis, with its check, and nothing written", () => {
   const f = basisRefusals();
   assert.deepEqual([f.basisRefused.ok, f.basisRefused.reason], [false, "BASIS_REFUSED"]);
-  assert.ok(f.basisRefused.findings.length >= 1 && f.basisRefused.findings.every((x) => x.check && x.detail));
+  const findings = present(f.basisRefused.findings, "length");
+  assert.ok(findings.length >= 1 && findings.every((x) => x.check && x.detail));
   assert.deepEqual([f.selfBasis.reason, f.selfBasis.check, f.selfBasis.path], ["SELF_BASIS", "C-33.22", [f.question, f.question]]);
   assert.ok(f.selfBasis.translation);
   assert.deepEqual([f.basisCycle.reason, f.basisCycle.check], ["BASIS_CYCLE", "C-33.23"]);
-  assert.equal(f.basisCycle.path[0], f.cycleQuestion);
-  assert.equal(f.basisCycle.path.at(-1), f.cycleQuestion, "the path closes on the question being written");
-  assert.ok(f.basisCycle.path.length >= 3);
+  const path = present(f.basisCycle.path, "0");
+  assert.equal(path[0], f.cycleQuestion);
+  assert.equal(path.at(-1), f.cycleQuestion, "the path closes on the question being written");
+  assert.ok(path.length >= 3);
   assert.deepEqual([f.machinePassageUnchecked.ok, f.machinePassageUnchecked.reason, f.machinePassageUnchecked.code, f.machinePassageUnchecked.check],
     [false, "MACHINE_PASSAGE_UNCHECKED", "MACHINE_PASSAGE_UNCHECKED", "C-2.20"]);
   assert.ok(f.machinePassageUnchecked.translation && f.machinePassageUnchecked.detail);
@@ -40,7 +43,7 @@ test("R20 R21 R22: disposeAct answers the real dispose over a real selection: do
   const retrieval = selectionResolve();
   const handle = await retrieval.selection(["INFO-001"], "o");
   assert.equal(f.notYours.reason, retrieval.resolve({ handle, owner: "someone-else" }).reason);
-  for (const id of f.ids) assert.equal(f.world.fm(id).current_state, "deferred", `${id} moved through the promotion`);
+  for (const id of f.ids) assert.equal(present(f.world.fm(id), "current_state").current_state, "deferred", `${id} moved through the promotion`);
   /* control: the act asked again over the set it moved is the real refusal, the set having moved */
   assert.equal(f.dispose().ok, false);
   const dismissed = disposeAct({ to: "dismissed", reason: "out of scope" });
