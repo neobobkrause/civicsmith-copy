@@ -11,14 +11,13 @@ import * as clocks from "../../../src/action-clocks/index.mjs";
 import { factPath } from "../../../src/local-facts/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { combine, get } from "../../../../jurisdictions/index.mjs";
-/** @import { View, Deadline } from "../../../../jurisdictions/types.mjs" */
+/** @import { View, Profile } from "../../../../jurisdictions/types.mjs" */
 
 /** The value, which the test expects present: a missing one fails the test here, as reading through it would.
  *  @template T @param {T | null | undefined} v @returns {T} */
 const present = (v) => { assert.ok(v !== null && v !== undefined); return v; };
-/** A counterparty as a test writes it: a named office, an audience, or a named non-office.
- *  @typedef {{state: string, role?: string, body?: string, description?: string, kind?: string, organisation?: string}} WrittenCounterparty */
-/** An action's front matter as far as a count reads it. @typedef {{counterparty: WrittenCounterparty, action_kind: string, correspondence: Array<{direction: string, at: string}>}} WrittenFront */
+/** An action's front matter as far as a count reads it; its counterparty (a named office, an audience, or a named non-office)
+ *  is the test's own, handed on unread. @typedef {{counterparty: unknown, action_kind: string, correspondence: Array<{direction: string, at: string}>}} WrittenFront */
 /** A rule as a test writes it, in the profile's form (`jurisdictions` R26). @typedef {{rule: string, days: number, count: string, starts: string, basis: string}} WrittenRule */
 /** What a member's act adds to the fixture's confirmation: another member, and a correction's value and source.
  *  @typedef {{by?: string, viewer?: string, value?: Array<{date: string, name: string}>, source?: string}} ActExtra */
@@ -33,11 +32,12 @@ const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b", C = "ACTN-2026-0003-c", D 
 const TEST = present(combine(["test-port-ellery"]).view);
 /** @type {View} */
 const FIRST = present(combine(["oakland-alameda"]).view);
-/** @param {string} role @param {string} body @returns {WrittenCounterparty} */
+/** @param {string} role @param {string} body @returns {{state: string, role: string, body: string}} */
 const office = (role, body) => ({ state: "named", role, body });
-/** @param {WrittenCounterparty} counterparty @param {string} action_kind @param {string} at @returns {WrittenFront} */
+/** @param {unknown} counterparty @param {string} action_kind @param {string} at @returns {WrittenFront} */
 const fm = (counterparty, action_kind, at) => ({ counterparty, action_kind, correspondence: [{ direction: "sent", at }] });
 const R5 = { rule: "r", days: 5, count: "business", starts: "received", basis: "TEST" };
+/** @type {{readonly [id: string]: Profile}} */
 const OFFICE = { "test-port-ellery": officeCalendarProfile() };
 /** @param {WrittenRule} d @param {WrittenFront} f @param {View} view @param {null} [factOf] none here hands one */
 const count = (d, f, view, factOf) => clocks.computeDeadline(d, f, view, factOf === undefined ? {} : { factOf });
@@ -313,7 +313,7 @@ test("R11 (N689) a list a rule only rolls on is listed; a path a rule and its ob
                      closures: "court", observed: { closures: "court", status: "researched", basis: "TEST" } });
   p.deadlines.push({ ...p.deadlines.find((d) => d.rule === "filing_reply"), rule: "records_plain", applies_to: "records_request",
                      roll: undefined, closures: "town" });
-  p.deadlines = p.deadlines.map((d) => /** @type {Deadline} the test's own JSON of a rule it holds */ (JSON.parse(JSON.stringify(d))));
+  p.deadlines = p.deadlines.map((d) => JSON.parse(JSON.stringify(d)));
   const holidays = present(p.holidays);
   const court26 = present(holidays.find((h) => h.list === "court" && h.year === 2026));
   holidays.push({ ...structuredClone(court26), year: 2027, offices: ["Selectboard"], days: [{ date: "2027-01-01", name: "New Year" }] });
@@ -332,8 +332,8 @@ test("R11 (N689) a list a rule only rolls on is listed; a path a rule and its ob
   assert.deepEqual(r.paths.find((/** @type {PathRead} */ x) => x.path === listPath(2027, "court", ["Selectboard"])).actions.map((/** @type {ActionRead} */ a) => a.action), [B]);
   assert.deepEqual(r.paths.find((/** @type {PathRead} */ x) => x.path === listPath(2026, "court")).actions.map((/** @type {ActionRead} */ a) => a.action), [A, B]);
   /* the pure predicate, at its interface. */
-  assert.deepEqual(clocks.closureListsRead(p.deadlines.find((d) => d.rule === "records_roll")), ["court"]);
-  assert.deepEqual(clocks.closureListsRead(p.deadlines.find((d) => d.rule === "records_plain")), []);
+  assert.deepEqual(clocks.closureListsRead(present(p.deadlines).find((d) => d.rule === "records_roll")), ["court"]);
+  assert.deepEqual(clocks.closureListsRead(present(p.deadlines).find((d) => d.rule === "records_plain")), []);
   assert.deepEqual(clocks.closureListsRead(rule0()), ["town", "court"]);
   for (const x of [null, undefined, 3, "x", {}, { count: "business" }]) assert.deepEqual(clocks.closureListsRead(x), [], String(x));
 });

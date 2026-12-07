@@ -31,9 +31,9 @@ const SRC = "2026-10-05 time-law";
 /** @param {string} day @param {string} [kind] */
 const from = (day, kind = "records_request") => ({ action_kind: kind, counterparty: { state: "audience", description: "the public" },
                                                   correspondence: [{ direction: "sent", at: day }] });
-/** @param {WrittenRule} rule @param {string} day @param {View} [view] */
+/** @template {WrittenRule} R @param {R} rule @param {string} day @param {View} [view] */
 const count = (rule, day, view = FIRST) => clocks.computeDeadline({ basis: SRC, status: "researched", ...rule }, from(day, rule.applies_to), view);
-/** @param {WrittenRule} rule @param {string} day @param {View} [view] */
+/** @template {WrittenRule} R @param {R} rule @param {string} day @param {View} [view] */
 const date = (rule, day, view) => count(rule, day, view).date;
 /* A view whose list `list` lacks the day `day`: the negative control a wrong calendar would give. */
 /** @param {string | undefined} list @param {string} day @returns {View} */
