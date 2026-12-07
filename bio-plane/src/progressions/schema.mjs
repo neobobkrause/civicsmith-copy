@@ -7,6 +7,7 @@
  * store created under an earlier shape to this one: `proposal_dispositions.definition_version` (REC-184), and T33's
  * columns (R37's own-date namings, R39's basis standard). */
 
+/** @type {string} */
 export const PROGRESSIONS_SCHEMA = `
 -- CONSTRUCTS Step 5, SLICE A (FW-8): the PROGRESSION DEFINITION as data (framework
 -- section 8.2, "generalises the connection table rather than sitting beside it"). A
@@ -287,9 +288,24 @@ CREATE INDEX IF NOT EXISTS proposal_dispositions_at ON proposal_dispositions(at)
  *  heads and the decisions carry none, are group-wide and clear only with the whole store. The versions (definition,
  *  stage, thread, exception) and the instances and exceptions they version are version chains (R8, R14, R23); the
  *  other classes are `declarePurge`'s default form's. */
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+/**
+ * One of this module's tables as it declares it to record-core's `declareTable` (its R21, R46).
+ * @typedef {Object} ProgressionTable
+ * @property {string} name
+ * @property {never[]} [keys] present and empty for a table keyed to no bundle
+ * @property {string} purge
+ * @property {string} expunge
+ * @property {string} export
+ * @property {string} derive
+ * @property {string} sight
+ * @property {boolean} version_chain
+ */
 const DEFAULTS = Object.freeze({ purge: "clear", expunge: "none", export: "admin-only", derive: "stored" });
+/** @param {string} name @param {string} sight @param {boolean} version_chain @param {boolean} keyed @returns {Readonly<ProgressionTable>} */
 const table = (name, sight, version_chain, keyed) =>
   Object.freeze({ name, ...(keyed ? {} : { keys: [] }), ...DEFAULTS, sight, version_chain });
+/** @type {ReadonlyArray<Readonly<ProgressionTable>>} */
 export const PROGRESSIONS_TABLES = Object.freeze([
   table("progression_instances", "bundle", true, true), table("progression_exceptions", "bundle", true, true),
   table("progression_thread_placements", "bundle", true, true), table("progression_exception_versions", "bundle", true, true),
@@ -311,6 +327,7 @@ const ADDED = [
 /** Creates the tables and brings an earlier store's shape to this one. REC-184's `definition_version` is NULLABLE AND
  *  NEVER BACK-FILLED: a decision taken before the column existed recorded no version, and the one value a backfill
  *  could reach for is the current version, the very claim the column exists to test. */
+/** @param {SqlHandle} sql the storage's SQL @returns {void} */
 export function migrateProgressions(sql) {
   const bare = PROGRESSIONS_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n")
     .replace(/--[^\n]*/g, "");
