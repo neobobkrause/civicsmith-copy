@@ -34,7 +34,7 @@ const partitionOf = (w, viewer) => {
   if (!p.ok) return assert.fail(`refused: ${p.reason}`);
   return p;
 };
-/** This module's own projection rows for Q. @param {{rows: (q: string, ...a: string[]) => readonly Row[]}} w */
+/** This module's own projection rows for Q. @param {{readonly rows: (q: string, ...a: string[]) => readonly Row[]}} w */
 const projection = (w) => w.rows(`SELECT ord, role, ground FROM inquiry_basis WHERE bundle_id=? ORDER BY ord`, Q);
 
 test("R8 R85 one unlabelled necessary leg beside one labelled ground is stored by ground and the projection holds the label on the grounded leg alone", () => {

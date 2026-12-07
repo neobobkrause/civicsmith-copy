@@ -86,9 +86,8 @@ test("R53 bias R40: a project-lens change raises a debt on a question's finding 
   assert.equal(await src.visible(`finding:${Q1}`, "member:sam"), false, "the question's own sight: sam is not in the project");
 
   /* registered once: a second registration of the kind is bias's refusal */
-  /** @type {{ok: boolean, reason?: string}} */
   const declared = present(w.bias).registerWorkProducts("finding", src);
-  assert.equal(declared.reason, "WORK_PRODUCTS_DECLARED");
+  assert.equal("reason" in declared ? declared.reason : undefined, "WORK_PRODUCTS_DECLARED");
 
   /* the lens unchanged: nothing raised */
   const quiet = await present(w.bias).biasDebtSweep(SWEEP_AT);
@@ -106,9 +105,8 @@ test("R53 bias R40: a project-lens change raises a debt on a question's finding 
                    ["project", w.P, "at_open", then, now, ["ruth"]]);
   assert.equal(present(w.row(`SELECT count(*) AS n FROM bias_debts WHERE run=?`, `finding:${Q0}`)).n, 0, "negative control");
   /* disclosed, and never blocking: the debt reads back, and the question still moves */
-  /** @type {{ok: boolean, found: boolean, open?: boolean}} */
   const shown = present(w.bias).biasDebt({ run: `finding:${Q1}`, viewer: "member:ruth" });
-  assert.deepEqual([shown.found, shown.open], [true, true]);
+  assert.deepEqual([shown.found, "open" in shown ? shown.open : undefined], [true, true]);
   assert.equal(w.promote(Q1, present(w.text(Q1)).replace("the transfer was made", "the transfer was made in March")).ok, true);
 });
 

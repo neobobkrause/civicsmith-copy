@@ -78,6 +78,7 @@ test("R65 an ungrouped question answers grouped false and every ordinal ungroupe
 });
 
 test("R65 control: a question the viewer may not see, or that is no question, answers as an absent one; a divided or published question is read", () => {
+  /** @type {Set<unknown>} */
   const caseMembers = new Set();
   const w = setup({ caseMembers });
   const absent = w.k.partitionOf({ id: "INQ-2026-0009-none", viewer: "admin" });
@@ -123,8 +124,8 @@ test("R65 an act made before the table records it is read from the Session Log w
   const c1 = present(old.changes[0]), c2 = present(old.changes[1]);
   assert.deepEqual([c1.at, c1.by, c1.act, c1.reason], ["2026-09-28T01:00:00Z", V("alice"), "authored", null]);
   assert.deepEqual([c2.at, c2.by, c2.act, c2.reason], ["2026-09-28T02:00:00Z", V("bob"), "restructured", "swap them"]);
-  assert.deepEqual(c1.groups.map((/** @type {ChangeGroup} */ x) => [x.ground, x.legs]), [["g1", [0]], ["g2", [1]]]);
-  assert.deepEqual(c2.groups.map((/** @type {ChangeGroup} */ x) => [x.ground, x.legs]), [["g1", [1]], ["g2 b", [0]]]);
+  assert.deepEqual(c1.groups.map(/** @param {ChangeGroup} x @returns {[unknown, number[]]} */ (x) => [x.ground, x.legs]), [["g1", [0]], ["g2", [1]]]);
+  assert.deepEqual(c2.groups.map(/** @param {ChangeGroup} x @returns {[unknown, number[]]} */ (x) => [x.ground, x.legs]), [["g1", [1]], ["g2 b", [0]]]);
   assert.deepEqual([c1.strength_before, c2.strength_before], [pair("C"), pair("B")], "the pair before, as the log holds it");
   assert.deepEqual([c1.strength_after, c2.strength_after], [null, null]);
   assert.deepEqual([c1.strength_after_recorded, c2.strength_after_recorded], [false, false]);

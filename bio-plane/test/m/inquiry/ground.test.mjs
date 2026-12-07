@@ -35,6 +35,7 @@ const refusal = (w, extra = {}) => { const r = g(w, extra); if (r.ok) return ass
 const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
 
 test("R27 R30 refusals in order: a machine or empty author first (C-32.8), then target, partition, sight, type, case, division, document, legs", () => {
+  /** @type {Set<unknown>} */
   const caseMembers = new Set();
   const w = setup({ caseMembers });
   const m = refusal(w, { author: MACHINE });

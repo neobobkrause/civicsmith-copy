@@ -149,7 +149,7 @@ test("R52 (2) leg-earning R1: the resolver asks leg-earning's earned once per li
   try {
     inquiryLegGrades(w.host)([{ grade: "B", target_id: DC }, { grade: "A", target_id: DC }, { grade: "B", target_id: DB }]);
     assert.deepEqual(asked, [[null, [DC, DB], undefined]]);
-    asked.length = 0;
+    asked.splice(0);
     inquiryLegGrades(w.host)([]);
     assert.deepEqual(asked, []);
   } finally { mock.restoreAll(); }
@@ -197,7 +197,7 @@ test("R12 R29 R40 the projection writes inquiry_basis only through leg-earning's
     assert.deepEqual(calls, [[Q, [[0, DB, "supports"], [1, DC, "cuts_against"]]]]);
     assert.equal(present(w.row(`SELECT inquiry_basis_count AS n FROM inquiry_bundle_facts WHERE bundle_id=?`, Q)).n, 2);
     /* a promotion of anything else writes none */
-    calls.length = 0;
+    calls.splice(0);
     w.doc("INFO-2026-0631-z");
     assert.deepEqual(calls, [["INFO-2026-0631-z", []]]);
   } finally { mock.restoreAll(); }

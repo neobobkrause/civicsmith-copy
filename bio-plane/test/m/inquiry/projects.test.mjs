@@ -26,7 +26,7 @@ function setup() {
 }
 /* Each read's `projects`, in the order read; an answer without the member reads nothing (undefined), and a refusal of
    documentWaits, which has no list to read the first of, fails here. */
-/** @param {World} w @param {string} id @param {string} viewer */
+/** @param {World} w @param {string} id @param {string} viewer @returns {Promise<{[read: string]: unknown}>} each read's `projects` */
 const reads = async (w, id, viewer) => {
   const document = (await w.retrieval.projection({ bundleId: id, viewer }))?.projects;
   const history = w.k.stateHistory(id, viewer);
