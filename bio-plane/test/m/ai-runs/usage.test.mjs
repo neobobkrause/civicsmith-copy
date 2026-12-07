@@ -448,7 +448,7 @@ test("R72, R18: a provider's refusal for a spent limit (429 enforced_spend_limit
     woken: () => (reqs[0].woken ? [] : ["R1"]), completions: () => (reqs[0].woken ? [] : [{ request: "q1", state: "captured" }]),
     markWoken: () => { reqs[0].woken = true; } });
   const k = await x.runs.wake(Date.parse(at("00:00:10")));
-  const d = held(k.wakes[0]).dispatch;
+  const d = k.wakes[0].dispatch;
   assert.deepEqual([d.state, d.provider_limit, k.dispatched], ["LIMIT", true, 0], JSON.stringify(d));
   assert.equal(aw.calls.length, 1, "the dispatch was made, carrying ann's account");
   assert.equal(held(aw.calls[0]).body.account.member, "member:ann");
@@ -472,8 +472,8 @@ test("R72, R18: a provider's refusal for a spent limit (429 enforced_spend_limit
     woken: () => (reqs2[0].woken ? [] : ["R1"]), completions: () => (reqs2[0].woken ? [] : [{ request: "q1", state: "captured" }]),
     markWoken: () => { reqs2[0].woken = true; } });
   const k2 = await y.runs.wake(Date.parse(at("00:00:10")));
-  assert.equal(held(k2.wakes[0]).dispatch.state, "REFUSED");
-  assert.equal("provider_limit" in held(k2.wakes[0]).dispatch, false);
+  assert.equal(k2.wakes[0].dispatch.state, "REFUSED");
+  assert.equal("provider_limit" in k2.wakes[0].dispatch, false);
 });
 
 test("R53: the module's tables are declared explicitly through record-core's declareTable, ai_runs, ai_run_bounds and inquiry_run_surfacings with a run's sight, as R38 purges them; the counter and the limits are no longer this module's (ai-use R7), and a bundle's purge leaves them", async () => {

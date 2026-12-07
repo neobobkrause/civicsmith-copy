@@ -161,7 +161,7 @@ test("R16, R18 (convert d260-resume): each withheld resumption's wake entry says
   await w.runs.open(OPEN({ run: "PAYER", principalPlane: stamp }));
   reqs.PAYER = [{ request: "q4", state: "captured" }];
   const a3 = await w.runs.wake(at("00:00:30"));
-  const p = held(a3.wakes.find((x) => x.run === "PAYER"));
+  const p = a3.wakes.find((x) => x.run === "PAYER");
   assert.deepEqual([p.dispatch.state, p.dispatch.reason, p.dispatch.status], ["REFUSED", "RUN_NAMES_A_DIFFERENT_PAYER", 409]);
   assert.match(said(held(logOf(w, "PAYER").pop()).detail),
     /^Resumption: the dispatch to agent-worker did not complete \(REFUSED: RUN_NAMES_A_DIFFERENT_PAYER\)\. The run was woken and is still resumable/);
