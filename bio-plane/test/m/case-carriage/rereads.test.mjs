@@ -8,6 +8,17 @@ import assert from "node:assert/strict";
 import { world, caseFm, caseText, V, NOW, sha } from "./fixture.mjs";
 import { CaseCarriage, UNDISCLOSED_MAX } from "../../../src/case-carriage/index.mjs";
 import { sourceStatement, unnamedSourceStatement } from "../../../src/case-grammar/index.mjs";
+/** @import { SourcesAnswer } from "../../../src/case-carriage/index.mjs" */
+/** @import { FindingArgs } from "../../../src/accepted-work/index.mjs" */
+
+/** A test world. @typedef {ReturnType<typeof world>} World */
+/** One `sources:` row as case-authoring writes it. @typedef {{capture: string, stated: string | null, basis: unknown}} StatedRow */
+/** A disclosure as a test records it. @typedef {{kind?: string, attribute?: string, value?: string, knownTo?: string,
+ *    evidence?: string | {cite: string}, consent?: boolean}} Disclosure */
+
+/** A value the test goes on to read, or a throw where it is missing.
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const must = (v, what) => { if (v === undefined || v === null) throw new TypeError(what + " is missing"); return v; };
 
 /* ---------------------------------------------------------------- R4 */
 
@@ -19,8 +30,9 @@ const awRow = (over = {}) => ({ member: F, leg_of: F, ref: REF, group: "other-gr
   finding: "INQ-2026-0042-their-finding", manifest_sha: "b".repeat(64),
   pair: { capture: { state: "graded", grade: "B" }, connection: { state: "graded", grade: "C" } }, result: "recreated", gaps: [],
   accepted_by: V("olive"), accepted_at: NOW, reason: "we checked it", ...over });
-const flagRow = (flag, over = {}) => ({ ref: REF, edition: 2, flag, issue: "a date is wrong", flagged_at: NOW, words: "noted",
+const flagRow = (/** @type {string} */ flag, over = {}) => ({ ref: REF, edition: 2, flag, issue: "a date is wrong", flagged_at: NOW, words: "noted",
   acknowledged_by: V("olive"), acknowledged_at: NOW, ...over });
+/** @param {FindingArgs} a @param {unknown} [edition] */
 const accepted = (a, edition = a.edition) => ({ ref: a.ref, import: IMP, group: "other-group", case: "CASE-2026-0042", edition,
   finding: "INQ-2026-0042-their-finding", manifest_sha: "b".repeat(64), result: "recreated", pair: { capture: "B" },
   acceptance: { by: V("olive"), at: NOW, reason: "we checked it", checked: "all of it", gaps: null } });
@@ -37,7 +49,8 @@ test("R4 acceptedWorkLapsed asks accepted-work once per distinct (ref, edition) 
                            ["finding", { ref: REF, edition: 3, viewer: V("olive") }], ["openFlags", { ref: REF, edition: 3, viewer: V("olive") }]]);
   calls.length = 0;
   assert.equal(w.cc.acceptedWorkLapsed(fm, V("olive")), null, "a signer given as member:<id> is read as that member");
-  assert.equal(calls[0][1].viewer, V("olive"));
+  const asked = must(calls[0], "the first read")[1];
+  assert.equal("viewer" in asked ? asked.viewer : undefined, V("olive"));
   assert.deepEqual(w.snapshot(), before);
   /* a document stating no accepted work reads nothing */
   calls.length = 0;
@@ -47,6 +60,7 @@ test("R4 acceptedWorkLapsed asks accepted-work once per distinct (ref, edition) 
 });
 
 test("R4 a row is withdrawn when acceptedFinding answers null, absent, unreadable, no acceptance object, or another edition, or the read throws; each is answered, the rest of the rows still read", () => {
+  /** @type {[string, (a: FindingArgs) => unknown][]} */
   const cases = [
     ["null", () => null],
     ["absent", () => ({ absent: true })],
@@ -74,6 +88,7 @@ test("R4 a row is withdrawn when acceptedFinding answers null, absent, unreadabl
 });
 
 test("R4 a row is withdrawn when openFlagsOn answers not an object, absent, unreadable, complete not true, or flags not a list, or throws; then its flags are not read as undisclosed", () => {
+  /** @type {[string, (a: FindingArgs) => unknown][]} */
   const cases = [
     ["null", () => null],
     ["a string", () => "flags"],
@@ -111,7 +126,7 @@ test("R4 each open flag on a row's edition the flags block does not state is und
   /* the cap: two rows' 205 open flags each name at most 200 */
   assert.equal(UNDISCLOSED_MAX, 200);
   flags = Array.from({ length: 205 }, (_, i) => ({ flag: `FLAG-${i}`, issue: "x", at: NOW }));
-  const r = w.cc.acceptedWorkLapsed(caseFm({ acceptedWork: [awRow(), awRow({ edition: 5 })] }), "olive");
+  const r = must(w.cc.acceptedWorkLapsed(caseFm({ acceptedWork: [awRow(), awRow({ edition: 5 })] }), "olive"), "the lapse");
   assert.deepEqual([r.withdrawn, r.undisclosed.length], [[], 200]);
   assert.deepEqual(r.undisclosed[0], { ref: REF, edition: 2, flag: "FLAG-0", issue: "x" });
 });
@@ -128,6 +143,7 @@ function sourcesWorld() {
   return { w, source };
 }
 /* One disclosure, as a member records it (sources R2), and optionally its consent to the public (R7). */
+/** @param {World} w @param {unknown} source @param {Disclosure} [disclosure] @returns {unknown} */
 function disclose(w, source, { kind = "attribute", attribute = "employer", value = "the water board", knownTo = "group",
                                evidence = "said so at the door", consent = true } = {}) {
   const r = w.src.recordDisclosure({ source, revealed: { kind, ...(kind === "attribute" ? { attribute } : {}), value },
@@ -138,11 +154,12 @@ function disclose(w, source, { kind = "attribute", attribute = "employer", value
   return r.entry;
 }
 /* What case-authoring writes for one capture: each entry publishableAt answers, or the unnamed statement. */
+/** @param {World} w @param {string} capture @param {unknown} source @returns {StatedRow[]} */
 function statedRows(w, capture, source) {
   const p = w.src.publishableAt({ source, audience: "public", at: w.clock.now });
   assert.equal(p.ok, true);
-  const received = w.row(`SELECT received FROM source_knocks WHERE capture_sha=? ORDER BY received, knock_id`, capture).received;
-  return p.entries.length ? p.entries.map((e) => ({ capture, stated: sourceStatement(e), basis: e.basis }))
+  const received = must(w.row(`SELECT received FROM source_knocks WHERE capture_sha=? ORDER BY received, knock_id`, capture), "the knock").received;
+  return p.entries.length ? p.entries.map((/** @type {{basis?: unknown}} */ e) => ({ capture, stated: sourceStatement(e), basis: e.basis }))
                           : [{ capture, stated: unnamedSourceStatement({ capture, received }), basis: null }];
 }
 
@@ -175,11 +192,11 @@ test("R5 every row is judged: each basis, the unnamed statement, several sources
   const rows = [...statedRows(w, CAP, source), ...statedRows(w, CAP, second), ...statedRows(w, CAP2, other)];
   assert.deepEqual(rows.map((x) => x.basis), ["public_elsewhere", "consent", null]);
   assert.deepEqual(w.cc.sourcesLapsed(caseText({ sources: rows }), NOW), [], "every row holds");
-  const lapses = (bad) => w.cc.sourcesLapsed(caseText({ sources: bad }), NOW).map((x) => x.stated);
-  assert.deepEqual(lapses([{ ...rows[0], basis: "consent" }]), [rows[0].stated], "a basis it does not have");
+  const lapses = (/** @type {unknown[]} */ bad) => w.cc.sourcesLapsed(caseText({ sources: bad }), NOW).map((x) => x.stated);
+  assert.deepEqual(lapses([{ ...rows[0], basis: "consent" }]), [must(rows[0], "the first row").stated], "a basis it does not have");
   const stale = unnamedSourceStatement({ capture: CAP2, received: "2020-01-01T00:00:00Z" });
   assert.deepEqual(lapses([{ ...rows[2], stated: stale }]), [stale], "unnamed, at another receipt");
-  assert.deepEqual(lapses([{ ...rows[2], capture: CAP }]), [rows[2].stated], "unnamed, but its capture has sources");
+  assert.deepEqual(lapses([{ ...rows[2], capture: CAP }]), [must(rows[2], "the third row").stated], "unnamed, but its capture has sources");
   assert.deepEqual(lapses([{ capture: sha("no knock"), stated: "an unnamed source", basis: null }]), ["an unnamed source"],
                    "a capture with no knock answers nothing, so its rows lapse");
   const none = sha("no knock");
@@ -196,12 +213,15 @@ test("R5 a source whose answer is not ok with a list of entries, or that throws,
   const { w, source } = sourcesWorld();
   disclose(w, source);
   const rows = statedRows(w, CAP, source);
+  /** @type {[string, (a: unknown) => SourcesAnswer | null][]} */
   const answers = [["not ok", () => ({ ok: false, reason: "NO_SUCH_SOURCE" })], ["no entries list", () => ({ ok: true, entries: null })],
                    ["null", () => null], ["throws", () => { throw new Error("down"); }],
                    ["ok, as the module answers (control)", (a) => w.src.publishableAt(a)]];
   for (const [label, publishableAt] of answers) {
+    /** @type {unknown[]} */
     const asked = [];
-    const cc = new CaseCarriage({ storage: w.st, record: w.record, sources: { publishableAt: (a) => { asked.push(a); return publishableAt(a); } } });
+    const cc = new CaseCarriage({ storage: w.st, record: w.record, sources: { publishableAt: (a) => { asked.push(a); return publishableAt(a); },
+                                                                              sourceChangesSince: () => { throw new Error("not asked"); } } });
     const lapsed = cc.sourcesLapsed(caseText({ sources: rows }), NOW);
     if (label.startsWith("ok")) assert.deepEqual(lapsed, [], label);
     else assert.deepEqual(lapsed.map((x) => x.stated), rows.map((x) => x.stated), label);
@@ -211,8 +231,10 @@ test("R5 a source whose answer is not ok with a list of entries, or that throws,
 
 test("R5 a document stating no sources row answers [], asking nothing: an empty block, no block, an older format, no text", () => {
   const { w } = sourcesWorld();
+  /** @type {unknown[]} */
   const asked = [];
-  const cc = new CaseCarriage({ storage: w.st, record: w.record, sources: { publishableAt: (a) => { asked.push(a); return null; } } });
+  const cc = new CaseCarriage({ storage: w.st, record: w.record, sources: { publishableAt: (a) => { asked.push(a); return null; },
+                                                                            sourceChangesSince: () => { throw new Error("not asked"); } } });
   for (const text of [caseText({ sources: [] }), caseText({}), caseText({ format: "bio-case-document/4",
                       sources: [{ capture: CAP, stated: "x", basis: null }] }), "", null, undefined, 42])
     assert.deepEqual(cc.sourcesLapsed(text, NOW), [], String(text).slice(0, 40));
