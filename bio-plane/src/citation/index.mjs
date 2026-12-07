@@ -64,6 +64,220 @@ export { CITE_CHECKS, CITE_EXTENT_CHECKS, CITE_IMPORTED_CHECKS, CITE_LEG_GRADE_C
 export { spliceEdgeStatus, spliceReferences, spliceBasis, removeBasisLegs, setBasisRole, setLegGrade, legExtentLines } from "./splice.mjs";
 export { RECORDED_LIMIT_DEFAULT, RECORDED_LIMIT_MAX } from "./recorded.mjs";
 
+/* ---- the kinds this module accepts and hands back (S4) ----
+   A kind of another module is that module's to state: record-core's record, membership's gate and refusals, content's
+   and retrieval's instances and the selection's answer, promotion's answer, provenance's home, accepted-work's facts and
+   record-grammar's frontmatter are named here as their owners state them. Where an owner states no kind for an instance
+   (promotion, provenance and accepted-work hand out a class they do not export; `inquiry` states none), the kind is what
+   this module calls of it, its own, as `citationOf`'s caller hands it in. */
+/** @import { RecordCore, BundleHead, SqlHandle, SqlValue, RecordContext } from "../record-core/index.mjs" */
+/** @import { Membership, RowRefusal, NotTheOwnerRefusal, ExistenceRefusal, NoSuchProjectRefusal, StoreContext } from "../membership/index.mjs" */
+/** @import { PromoteAnswer, Refusal as PromotionRefusal, StepRefusal } from "../promotion/index.mjs" */
+/** @import { Content, ContentHost } from "../content/index.mjs" */
+/** @import { Home, PromotionPort } from "../provenance/index.mjs" */
+/** @import { Retrieval, RetrievalHost, RetrievalPromotion, SelectionAnswer, SelectionRefused, Drift } from "../retrieval/index.mjs" */
+/** @import { AcceptedFinding, AcceptedWorkAbsent, AcceptedWorkUnreadable, OpenFlags, AcceptedWorkPromotion } from "../accepted-work/index.mjs" */
+/** @import { FrontMap, FrontValue, Finding } from "../record-grammar/frontmatter.mjs" */
+/** @import { ReferenceEntry, BasisLeg, EdgeChange, LegChange } from "./splice.mjs" */
+/** @import { RecordedArgs, RecordedAnswer, RecordedMemo } from "./recorded.mjs" */
+
+/** A selection's member as retrieval answers it (a bundle id). @typedef {SqlValue | undefined} Member */
+/** R1, R25: a part of a document as a call names it, by `content_id` and `extent_*` fields (EXTENT_PARAMS); none is the
+ *  whole document. @typedef {{readonly [field: string]: FrontValue | undefined}} ExtentBag */
+/** T35: a match "Find in this" answered, as `cite` reads it: its capture and its extent; anything else is not read.
+ *  @typedef {{readonly capture_sha?: unknown, readonly extent?: FrontValue}} FoundMatch */
+/** R8, R24: what `inquiry.earned` answers for a target: on the connection axis a grade and its why; on the capture axis
+ *  its ceiling. @typedef {{grade?: string | null, why?: string | null, mode?: string | null}} EarnedGrade */
+/** R8, R24: `inquiry.earned`'s registry, per axis, per target. @typedef {{subject_entity?: string | null, earned?: {connection?: {readonly [target: string]: EarnedGrade | undefined} | null, capture?: {readonly [target: string]: EarnedGrade | undefined} | null} | null}} EarnedRegistry */
+/** R13: the inquiries `inquiry.restingOn` answers resting on a document. @typedef {{dependents?: readonly {bundle_id: string}[] | null}} RestingOn */
+/** inquiry's services (inquiry R13, R5, R4, R12): the earned registry, the leg-part grammar, the roles, and the leg
+ *  projection read back. One lacking any of the first three refuses citing onto a question `INQUIRY_UNAVAILABLE`.
+ *  @typedef {Object} InquiryServices
+ *  @property {((subject: string | null, targets: readonly Member[], contentIds?: unknown) => EarnedRegistry | null)} [earned]
+ *  @property {((leg: FrontValue | undefined, label: string, checkId: string, findings: Finding[]) => void)} [checkLegExtentGrammar]
+ *  @property {string[]} [BASIS_ROLES]
+ *  @property {((targetId: string) => RestingOn | null)} [restingOn] */
+/** The services `inquiryServices` wires from an instance and inquiry's exports, each present.
+ *  @typedef {Object} WiredInquiry
+ *  @property {(subject: string | null, targets: readonly Member[], contentIds?: unknown) => EarnedRegistry | null} earned
+ *  @property {(leg: FrontValue | undefined, label: string, checkId: string, findings: Finding[]) => void} checkLegExtentGrammar
+ *  @property {string[]} BASIS_ROLES
+ *  @property {(targetId: string) => RestingOn | null} restingOn */
+/** An `inquiry` instance as `inquiryServices` reads it. @typedef {{earned: (subject: string | null, targets: readonly Member[], contentIds?: unknown) => EarnedRegistry | null, restingOn: (targetId: string) => RestingOn | null}} InquiryInstance */
+/** promotion's write, as this module calls it (promotion R1). @typedef {{readonly promote: (pkg: unknown) => PromoteAnswer}} CitationPromotion */
+/** provenance R4: the document a capture is held in. @typedef {{readonly homeOf?: ((captureSha: unknown) => Home | null) | undefined}} CitationProvenance */
+/** accepted-work R2: the facts at an edition, and the flags open on it. @typedef {{readonly acceptedFinding?: ((args?: unknown) => AcceptedFinding | AcceptedWorkAbsent | AcceptedWorkUnreadable | null) | undefined, readonly openFlagsOn?: ((args?: unknown) => AcceptedWorkAbsent | AcceptedWorkUnreadable | OpenFlags) | undefined}} CitationAcceptedWork */
+/** The Durable Object's storage as R13 reads it: its `sql`, where it has one. @typedef {{readonly sql?: SqlHandle | null}} CitationStorage */
+/** K61: what a Citation is made of (see the head of this file). `record`, `membership`, `promotion`, `content` and
+ *  `retrieval` are required; `now` is the clock, milliseconds since the epoch (the wall clock when not a function).
+ *  @typedef {{readonly record: RecordCore, readonly membership: Membership, readonly promotion: CitationPromotion, readonly content: Content,
+ *             readonly retrieval: Retrieval, readonly provenance?: CitationProvenance | null, readonly inquiry?: InquiryServices | null,
+ *             readonly acceptedWork?: CitationAcceptedWork | null, readonly storage?: CitationStorage | null, readonly now?: (() => number) | null}} CitationParts */
+/** K61: `citationOf`'s dependencies, read on the first call only; each provider defaults to its factory on the host.
+ *  `promotion` is promotion as this module writes through it and hands it on to retrieval, provenance and accepted-work.
+ *  @typedef {{readonly record?: RecordCore, readonly membership?: Membership,
+ *             readonly promotion?: CitationPromotion & PromotionPort & AcceptedWorkPromotion & RetrievalPromotion, readonly content?: Content,
+ *             readonly retrieval?: Retrieval, readonly provenance?: CitationProvenance | null, readonly inquiry?: InquiryServices | null,
+ *             readonly acceptedWork?: CitationAcceptedWork | null, readonly storage?: CitationStorage | null, readonly now?: (() => number) | null}} CitationDeps */
+/** K61: the host a Citation is made for, the Durable Object's `ctx`, as its providers' factories take it.
+ *  @typedef {RecordContext & ContentHost & RetrievalHost & {storage: {sql: SqlHandle}}} CitationHost */
+
+/** The citing object, read through sight: its head, and the id it was read by. @typedef {{ok: true, head: BundleHead, id: string}} CitingObject */
+/** The citing object refused: absent or unseen (`membership.noSuchProject`), or seen only to its existence (C-70.1).
+ *  @typedef {ExistenceRefusal<string | null> | NoSuchProjectRefusal<string | null>} CitingRefusal */
+/** The actor is not joined to the project (membership's `projectAuthority`). @typedef {NotTheOwnerRefusal | (RowRefusal & {project: string | null | undefined, act: string, needs: string})} AuthorityRefusal */
+/** The live `bundle.md`, parsed. @typedef {{ok: true, text: string, data: FrontMap}} CitingDocument */
+/** A refusal the write answered, returned unchanged with the act's own fields beside it (inquiry R11).
+ *  @typedef {(PromotionRefusal | StepRefusal) & {project?: string | null | undefined, handle?: string | null | undefined, drift?: Drift | false, inquiry?: string | null | undefined, repairs?: never[]}} WriteRefused */
+/** A refusal the write answered to an act on another team's finding, returned unchanged with the question beside it.
+ *  @typedef {(PromotionRefusal | StepRefusal) & {inquiry: string | null}} ImportedWriteRefused */
+/** A finding the leg grammar answered (R1's BASIS_REFUSED). @typedef {{check: string, code: string | null, detail: string, repairs: string[]}} LegFinding */
+/**
+ * A refusal this module answers itself: `ok` false, its code as `reason` (and `code`, `check` and `translation` where the
+ * code has a catalogue row, R11), its `detail`, and what it names.
+ * @typedef {Object} CitationRefused
+ * @property {false} ok
+ * @property {string} reason
+ * @property {string} [code]
+ * @property {string} [check]
+ * @property {string} [translation]
+ * @property {string} [detail]
+ * @property {string | null | undefined} [project]
+ * @property {string | null | undefined} [handle]
+ * @property {string | null | undefined} [inquiry]
+ * @property {Drift | false} [drift]
+ * @property {string | readonly string[] | null} [got]
+ * @property {readonly string[]} [roles]
+ * @property {readonly Member[]} [offenders]
+ * @property {readonly string[]} [fields]
+ * @property {readonly string[]} [citable]
+ * @property {{[id: string]: FrontMap[]}} [passages]
+ * @property {readonly string[]} [missing]
+ * @property {string} [document]
+ * @property {string} [found_capture]
+ * @property {string | null} [pinned_capture]
+ * @property {string | null} [question]
+ * @property {number} [bytes]
+ * @property {number} [limit]
+ * @property {number} [requested]
+ * @property {number} [roomFor]
+ * @property {LegFinding[]} [findings]
+ * @property {never[]} [repairs]
+ * @property {string} [field]
+ * @property {readonly string[]} [grounds]
+ * @property {string | null} [target]
+ * @property {string} [kind]
+ * @property {string | null} [axis]
+ * @property {string} [grade]
+ * @property {string | null} [ceiling]
+ * @property {string | null} [why]
+ * @property {readonly string[]} [grades]
+ * @property {string | null} [ref]
+ */
+/**
+ * R4, R15, R23, R25: an edge or a leg moved: the members moved (under `severed` or `reinstated`), the reason, the two states,
+ * and the write's digest and row version.
+ * @typedef {Object} MoveDone
+ * @property {true} ok
+ * @property {string | null | undefined} project
+ * @property {string | null | undefined} handle
+ * @property {"refuse"} weight
+ * @property {boolean} moved
+ * @property {Drift} drift
+ * @property {Member[]} [severed]
+ * @property {Member[]} [reinstated]
+ * @property {string} why
+ * @property {readonly string[]} from
+ * @property {string} to
+ * @property {unknown} bundleSha
+ * @property {unknown} rowVersion
+ * @property {{applied: number}} gate
+ * @property {"inquiry"} [citingObjectType]
+ * @property {string} [role]
+ * @property {Member[]} [roleMoved]
+ */
+/** R3: a leg `cite` landed on a question, from the leg it composed. @typedef {{target: string, role: FrontValue | undefined, grade: FrontValue, grade_axis: FrontValue, grade_source: FrontValue, why: FrontValue, pinned_capture: FrontValue, extent?: ReturnType<typeof citationExtent>, content_id?: FrontValue}} CitedLeg */
+/**
+ * R2, R3, R14: what `cite` and `drawQuestion` answer: the members cited and those already cited, the question it was
+ * looked for for, the write's digest and row version (none when nothing was written), and, per arm, the captures pinned
+ * or the legs landed.
+ * @typedef {Object} CiteDone
+ * @property {true} ok
+ * @property {string | null | undefined} project
+ * @property {string | null | undefined} handle
+ * @property {"report"} weight
+ * @property {boolean} moved
+ * @property {Drift | false} drift
+ * @property {Member[]} cited
+ * @property {Member[]} alreadyCited
+ * @property {never[]} severed
+ * @property {string | null} question
+ * @property {unknown} bundleSha
+ * @property {unknown} rowVersion
+ * @property {string} [detail]
+ * @property {{[target: string]: string | null}} [pinned_captures]
+ * @property {{applied: number} | null} [gate]
+ * @property {string | null} [expires]
+ * @property {"inquiry"} [citingObjectType]
+ * @property {string | null} [role]
+ * @property {CitedLeg[]} [legs]
+ * @property {number} [gradesFilled]
+ * @property {number} [gradesUndetermined]
+ */
+/**
+ * R24: a leg graded on the capture axis: the grade, the ceiling it was held to, the grade before, the reason, and the leg.
+ * @typedef {Object} LegGradeDone
+ * @property {true} ok
+ * @property {string | null | undefined} project
+ * @property {"inquiry"} citingObjectType
+ * @property {string} target
+ * @property {string | null} role
+ * @property {string} grade
+ * @property {"capture"} grade_axis
+ * @property {"capture"} grade_source
+ * @property {string} ceiling
+ * @property {string | null} was
+ * @property {string} why
+ * @property {{target: string, role: string | null, grade: string, grade_axis: "capture", grade_source: "capture"}} leg
+ * @property {unknown} bundleSha
+ * @property {unknown} rowVersion
+ */
+/** R16: what the other team's case published, as accepted-work answers it at the edition.
+ *  @typedef {{group: string | null, case: string | null, edition: number, finding: string | null, acceptance: {by: string | null, at: string | null, reason: string | null}, openFlags: number | null}} Origin */
+/**
+ * R16: a question rested on another team's finding (or already resting on it): the leg, the origin, what it inherits.
+ * @typedef {Object} ImportedDone
+ * @property {true} ok
+ * @property {string | null | undefined} inquiry
+ * @property {"inquiry"} citingObjectType
+ * @property {string} [role]
+ * @property {string[]} cited
+ * @property {string[]} alreadyCited
+ * @property {number | null} [edition]
+ * @property {{target: string, target_edition: number, role: string}[]} [legs]
+ * @property {number} [gradesFilled]
+ * @property {Origin | null} [origin]
+ * @property {string} [inherits]
+ * @property {string} [detail]
+ * @property {unknown} bundleSha
+ * @property {unknown} rowVersion
+ */
+/** R17: another team's finding taken back off a question: the editions its legs named, the reason.
+ *  @typedef {{ok: true, inquiry: string | null | undefined, citingObjectType: "inquiry", withdrawn: string[], editions: number[], why: string, bundleSha: unknown, rowVersion: unknown}} WithdrawnDone */
+/** R4, R15: `sever`'s and `reinstate`'s answer. @typedef {MoveDone | CitationRefused | SelectionAnswer | SelectionRefused | CitingRefusal | AuthorityRefusal | WriteRefused} MoveAnswer */
+/** R1–R3: `cite`'s answer. @typedef {CiteDone | CitationRefused | SelectionAnswer | SelectionRefused | CitingRefusal | AuthorityRefusal | WriteRefused} CiteAnswer */
+/** R14: `drawQuestion`'s answer. @typedef {CiteDone | CitationRefused | CitingRefusal | AuthorityRefusal | WriteRefused} DrawAnswer */
+/** R24: `legGrade`'s answer. @typedef {LegGradeDone | CitationRefused | CitingRefusal | WriteRefused} LegGradeAnswer */
+/** R16: `citeImported`'s answer. @typedef {ImportedDone | CitationRefused | CitingRefusal | ImportedWriteRefused} ImportedAnswer */
+/** R17: `withdrawImported`'s answer. @typedef {WithdrawnDone | CitationRefused | CitingRefusal | ImportedWriteRefused} WithdrawnAnswer */
+/** R4, R15 (sever, reinstate): what a call names. @typedef {{project?: string | null, handle?: string | null, viewer?: string | null, owner?: string | null, reason?: string | null, author?: string | null, identity?: string | null, role?: string | null, extent?: ExtentBag | null}} MoveArgs */
+/** R1–R3 (cite): what a call names; `found` is a match "Find in this" answered, read whole (T35). @typedef {{project?: string | null, handle?: string | null, found?: unknown, question?: string | null, viewer?: string | null, owner?: string | null, note?: string | null, author?: string | null, role?: string | null, extent?: ExtentBag | null, identity?: string | null, ground?: string | null}} CiteArgs */
+/** R24 (legGrade): what a call names. @typedef {{project?: string | null, target?: string | null, grade?: string | null, reason?: string | null, author?: string | null, viewer?: string | null, identity?: string | null, extent?: ExtentBag | null}} LegGradeArgs */
+/** R14 (drawQuestion): what a call names. @typedef {{project?: string | null, inquiry?: string | null, note?: string | null, author?: string | null, viewer?: string | null, identity?: string | null}} DrawArgs */
+/** R16 (citeImported): what a call names. @typedef {{inquiry?: string | null, import?: string | null, finding?: string | null, edition?: string | number | null, role?: string | null, note?: string | null, author?: string | null, viewer?: string | null, identity?: string | null}} ImportedArgs */
+/** R17 (withdrawImported): what a call names. @typedef {{inquiry?: string | null, import?: string | null, finding?: string | null, reason?: string | null, author?: string | null, viewer?: string | null, identity?: string | null}} WithdrawArgs */
+/** The ops this module answers, each a thunk over the request (plane R5). @typedef {{cite: () => CiteAnswer, sever: () => MoveAnswer, reinstate: () => MoveAnswer, drawquestion: () => DrawAnswer, leggrade: () => LegGradeAnswer, citeimported: () => ImportedAnswer, withdrawimported: () => WithdrawnAnswer}} CitationOps */
+
 /** R1: citing writes one frontmatter entry per cited record into a single `bundle.md`, so the edges one citing object
  *  can carry are bounded by the inline bound (1 MiB), not by a selection's size. MEASURED at 83 bytes per edge for the
  *  reference block at a 25-character bundle id (2026-07-25, test/cite-scale.mjs); used only to tell a member roughly
@@ -97,19 +311,24 @@ export const EXTENT_PARAMS = Object.freeze({
   extent_part: "text",  extent_cited_as: "text",
   content_id: "text",
 });
+/* Each part field's scalar type, by its name (EXTENT_PARAMS). */
+const PARAM_KINDS = new Map(Object.entries(EXTENT_PARAMS));
 
 /* R22: a leg's (or an incoming part's) part as one comparable string: its content id and extent fields, none for the
    whole document. */
+/** @param {FrontMap | ExtentBag} o @returns {string} */
 function partKey(o) {
   return JSON.stringify(Object.keys(EXTENT_PARAMS).sort()
     .filter((k) => o[k] !== undefined && o[k] !== null && String(o[k]).trim() !== "")
-    .map((k) => [k, Array.isArray(o[k]) ? o[k].join(",") : String(o[k]).trim()]));
+    .map((k) => { const v = o[k]; return [k, Array.isArray(v) ? v.join(",") : String(v).trim()]; }));
 }
 
 /* R1 (T35; N698, DEC-164 (4)): a found match's extent (`content`'s extent grammar, retrieval R73) as the part bag a
    cited extent arrives in: each field `f` as `extent_f`, so the found part meets exactly the refusals a named part
    meets, and a field no part carries (`extent_space`, a nested note) is refused by name (C-45.7), never dropped. */
+/** @param {FrontMap | ExtentBag} extent @returns {{[field: string]: string}} */
 export function foundExtentBag(extent) {
+  /** @type {{[field: string]: string}} */
   const bag = {};
   for (const [k, v] of Object.entries(extent)) {
     if (v === undefined || v === null) continue;
@@ -118,18 +337,27 @@ export function foundExtentBag(extent) {
   return bag;
 }
 
+/** @param {unknown} v @returns {boolean} */
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @returns {boolean} */
 const given = (v) => v !== null && v !== undefined && String(v).trim() !== "";
+/* A frontmatter value that is a map (a leg, a reference entry), else null: `isObj` with its kind. */
+/** @param {FrontValue | undefined} v @returns {FrontMap | null} */
+const mapOf = (v) => (v !== null && v !== undefined && typeof v === "object" && !Array.isArray(v) ? v : null);
+/* A frontmatter value that is a list, else none. */
+/** @param {FrontValue | undefined} v @returns {FrontValue[]} */
+const listOf = (v) => (Array.isArray(v) ? v : []);
 
-/* A refusal with a catalogue row carries the row's check and translation (R1). */
-const rowOf = (family, code) => ({ code, check: family[code].check, translation: family[code].translation });
+/* A refusal with a catalogue row carries the row's code, check and translation (R1), written beside its reason. */
 
 /* R16: a positive whole number, spelled as a number or as digits (the address carries it as text); else null. */
+/** @param {unknown} v @returns {number | null} */
 const editionOf = (v) => {
   if (typeof v === "number") return Number.isInteger(v) && v >= 1 ? v : null;
   return typeof v === "string" && /^[1-9]\d{0,8}$/.test(v.trim()) ? Number(v.trim()) : null;
 };
 
+/** @param {number} n @returns {string} */
 const rand = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 /* ------------------------------------------------------------------ the module */
@@ -137,19 +365,30 @@ const rand = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.
 export class Citation {
   /* R13: each citing object's citations, parsed once per version of its bytes (keyed by its `bundleSha`); memory, not a
      row (R6). */
-  #recorded = new Map();
+  #recorded = new Map(/** @type {[string, RecordedMemo][]} */ ([]));
 
-  constructor({ record, membership, promotion, content, retrieval, provenance = null, inquiry = null, acceptedWork = null, storage = null, now } = {}) {
+  /** @param {CitationParts} parts */
+  constructor({ record, membership, promotion, content, retrieval, provenance = null, inquiry = null, acceptedWork = null, storage = null, now }) {
+    /** @type {RecordCore} */
     this.record = record;
+    /** @type {CitationAcceptedWork | null} */
     this.acceptedWork = acceptedWork;
     /* R13: the store, for one read of record-core's `bundles` contract (its R37); absent, R13 reads it bundle by bundle. */
+    /** @type {SqlHandle | null} */
     this.sql = storage && storage.sql ? storage.sql : null;
+    /** @type {CitationProvenance | null} */
     this.provenance = provenance;
+    /** @type {Membership} */
     this.membership = membership;
+    /** @type {CitationPromotion} */
     this.promotion = promotion;
+    /** @type {Content} */
     this.content = content;
+    /** @type {Retrieval} */
     this.retrieval = retrieval;
+    /** @type {InquiryServices | null} */
     this.inquiry = inquiry;
+    /** @type {() => number} */
     this.now = typeof now === "function" ? now : () => Date.now();
   }
 
@@ -161,7 +400,8 @@ export class Citation {
    *  another door and this one claims nothing about it). `source_status` is not read: a removed or modified source
    *  stays citable, `retired` is the other axis. NEVER viewer-gated: whether a viewer can see the target decides only
    *  a refusal's WORDING, never citability. Asked by `cite` (R1), `reinstate` (R4), and the later modules that offer
-   *  or suggest a citation, so an offer and a refusal cannot answer differently. Never throws. */
+   *  or suggest a citation, so an offer and a refusal cannot answer differently. Never throws.
+   *  @param {unknown} id @returns {boolean} */
   retiredNotCitable(id) {
     try {
       if (typeof id !== "string" || !id) return false;
@@ -173,27 +413,32 @@ export class Citation {
   /* ---- R13 ---- */
 
   /** R13 (T36; N715, DEC-164 (4)): who cited an extent of `captureSha`, in `events` R49's shape, over the legs and `cites`
-   *  edges the citing objects' current bytes hold, each naming who first wrote it. Writes nothing; never throws. */
+   *  edges the citing objects' current bytes hold, each naming who first wrote it. Writes nothing; never throws.
+   *  @param {RecordedArgs} [args] @returns {RecordedAnswer} */
   recordedBy(args = {}) { return recordedBy(this, this.#recorded, args); }
 
   /* ---- the citing object, R1 and R4's shared opening ---- */
 
   /* The citing object, answered through sight BEFORE position (REC-138 / D-426, R9): an existence-only sight is
      `membership`'s C-70.1 (REC-149), and an absent id and one this viewer cannot see give the same answer, which is
-     `membership.noSuchProject`'s (its R78, N146, N208): the code is minted there, never here. */
+     `membership.noSuchProject`'s (its R78, N146, N208): the code is minted there, never here. `id` is the id it was read
+     by, for this module's own reads. */
+  /** @param {string | null | undefined} project @param {unknown} viewer @returns {CitingObject | CitingRefusal} */
   #citingObject(project, viewer) {
-    const h = typeof project === "string" && project ? this.record.head(project) : null;
-    if (h) { const existence = this.membership.existenceAct(project, viewer); if (existence) return existence; }
-    if (!h || !this.membership.inSight(project, viewer)) return noSuchProject(project);
-    return { ok: true, head: h };
+    const id = typeof project === "string" && project ? project : null;
+    const h = id !== null ? this.record.head(id) : null;
+    if (h) { const existence = this.membership.existenceAct(project ?? null, viewer); if (existence) return existence; }
+    if (!h || id === null || !this.membership.inSight(project, viewer)) return noSuchProject(project ?? null);
+    return { ok: true, head: h, id };
   }
 
   /* The live `bundle.md`, parsed (`ok: true`), or its readability refusal, returned as itself so its verdict stands
      at the top level (N196: a refusal nested one level down reads to the D-240 reader as an answer). It reads one
      file, bounded by the inline bound (1 MiB, promotion R48), and publishes no collection. */
+  /** @param {string} project @param {string | null} detail @returns {CitingDocument | CitationRefused} */
   #document(project, detail) {
     const f = this.record.readFile(project, "bundle.md");
-    if (!f || typeof f.text !== "string") return { ok: false, reason: "NO_BUNDLE_MD", project };
+    if (!f || !("text" in f) || typeof f.text !== "string") return { ok: false, reason: "NO_BUNDLE_MD", project };
     const parsed = parseFrontmatter(f.text);
     if (!parsed.data)
       return { ok: false, reason: "UNPARSEABLE_FRONTMATTER", project, ...(detail ? { detail } : {}) };
@@ -204,15 +449,19 @@ export class Citation {
      whole image, so a writer that mentions one file deletes the rest (the default that once destroyed a provenance
      register). Hand-authored, not mechanical: a member citing evidence is authorship, so no writer and no operation
      are claimed. */
+  /** @param {string} project @param {BundleHead} head @param {string} text @param {string} when @param {string | null} author
+   *  @param {FrontMap} fm @param {FrontValue} objectType @returns {PromoteAnswer} */
   #write(project, head, text, when, author, fm, objectType) {
+    /** @type {({path: string, text: string, sha256: string} | {path: string, blobSha: string | null | undefined, sha256: string, bytes: number | undefined})[]} */
     const carried = [];
     for (const path of this.record.livePaths(project) || []) {
       if (path === "bundle.md") continue;
       const f = this.record.readFile(project, path);
       if (!f) continue;
-      carried.push(typeof f.text === "string"
-        ? { path, text: f.text, sha256: f.sha256 }
-        : { path, blobSha: f.blobSha, sha256: f.sha256, bytes: f.bytes });
+      const inline = "text" in f && typeof f.text === "string" ? f : null;
+      carried.push(inline
+        ? { path, text: inline.text, sha256: inline.sha256 }
+        : { path, blobSha: "blobSha" in f ? f.blobSha : undefined, sha256: f.sha256, bytes: "bytes" in f ? f.bytes : undefined });
     }
     const bytes = new TextEncoder().encode(text);
     return this.promotion.promote({
@@ -237,11 +486,15 @@ export class Citation {
    *  naming its target, whatever that entry's relation, which is exactly what `connections.edgeSevered` and
    *  `leg-earning`'s `restsOnLive` read a leg's severance from. A REASON IS REQUIRED by both: the catalogue's own remedy
    *  for a bad edge is "sever with reason" (C-6.1), and State Rules §5.1 has a human confirming or severing. One method
-   *  for both directions and both arms, because they are the same operation over the same grammar. */
+   *  for both directions and both arms, because they are the same operation over the same grammar.
+   *  @param {{project?: string | null | undefined, handle?: string | null | undefined, viewer: string | null, owner: string | null,
+   *           reason: string | null, author: string | null, from: readonly string[], to: string, verb: string,
+   *           resultKey: "severed" | "reinstated", identity?: string | null, role?: string | null, extent?: ExtentBag | null}} args
+   *  @returns {MoveAnswer} */
   #edgeTransition({ project, handle, viewer, owner, reason, author, from, to, verb, resultKey, identity = null, role = null, extent = null }) {
     /* Weight `refuse`, hard-coded exactly as `cite` hard-codes `report`: a caller that could choose the weight would
        make the distinction advisory (R7). */
-    const sel = this.retrieval.selectionResolve({ handle, viewer, owner, weight: "refuse" });
+    const sel = this.retrieval.selectionResolve({ handle: handle ?? null, viewer, owner, weight: "refuse" });
     if (!sel.ok) return sel;
 
     /* Sight is the citing object's, a question's as a case's (R9, R15): an unseen one answers as an absent one. */
@@ -273,31 +526,33 @@ export class Citation {
     const rl = role === null || role === undefined || String(role) === "" ? null : String(role);
     if (rl !== null) {
       if (!onInquiry)
-        return { ok: false, reason: "ROLE_NOT_APPLICABLE", ...rowOf(CITE_CHECKS, "ROLE_NOT_APPLICABLE"), project, handle,
+        return { ok: false, reason: "ROLE_NOT_APPLICABLE", code: "ROLE_NOT_APPLICABLE", check: CITE_CHECKS.ROLE_NOT_APPLICABLE.check, translation: CITE_CHECKS.ROLE_NOT_APPLICABLE.translation, project, handle,
                  got: rl, drift: sel.drift,
                  detail: localize("citation.index.a_role_says_what_material", "a role says what material does for a QUESTION's answer, and this citing object is a case. A case's citation edge carries no role, so this one would be dropped rather than recorded — refused instead, because a field stated in one place and honoured nowhere is how the record and its projections drift apart.") };
-      if (!this.inquiry || !Array.isArray(this.inquiry.BASIS_ROLES))
+      const roles = this.inquiry ? this.inquiry.BASIS_ROLES : undefined;
+      if (!this.inquiry || !Array.isArray(roles))
         return { ok: false, reason: "INQUIRY_UNAVAILABLE", project, handle, drift: sel.drift,
                  detail: localize("citation.index.citing_onto_a_question_needs", "citing onto a question needs the inquiry module's role vocabulary, leg grammar and earned registry, and your team's Civicsmith was created without them, so nothing was written.") };
-      if (!this.inquiry.BASIS_ROLES.includes(rl))
-        return { ok: false, reason: "BAD_ROLE", ...rowOf(CITE_CHECKS, "BAD_ROLE"), project, handle, got: rl,
-                 roles: this.inquiry.BASIS_ROLES.slice(), drift: sel.drift,
-                 detail: localize("citation.index.rl_is_not_a_role", "'{rl}' is not a role a basis leg can carry. The set is closed and is published by op=affordances beside the act: {roles}.", { rl, roles: this.inquiry.BASIS_ROLES.join(", ") }) };
+      if (!roles.includes(rl))
+        return { ok: false, reason: "BAD_ROLE", code: "BAD_ROLE", check: CITE_CHECKS.BAD_ROLE.check, translation: CITE_CHECKS.BAD_ROLE.translation, project, handle, got: rl,
+                 roles: roles.slice(), drift: sel.drift,
+                 detail: localize("citation.index.rl_is_not_a_role", "'{rl}' is not a role a basis leg can carry. The set is closed and is published by op=affordances beside the act: {roles}.", { rl, roles: roles.join(", ") }) };
     }
 
     /* R25: on a question the call names a passage by its part, as `cite` names it. The field names are judged as R1 judges
        them (a part is refused by name, never dropped); a case's edge is the document, so its arm reads no part. */
+    /** @type {ExtentBag} */
     const bag = onInquiry && extent && typeof extent === "object" ? extent : {};
     if (onInquiry) {
       const unknownFields = Object.keys(bag).filter((k) => !(k in EXTENT_PARAMS)).sort();
       if (unknownFields.length)
-        return { ok: false, reason: "UNKNOWN_EXTENT_FIELD", ...rowOf(CITE_EXTENT_CHECKS, "UNKNOWN_EXTENT_FIELD"),
+        return { ok: false, reason: "UNKNOWN_EXTENT_FIELD", code: "UNKNOWN_EXTENT_FIELD", check: CITE_EXTENT_CHECKS.UNKNOWN_EXTENT_FIELD.check, translation: CITE_EXTENT_CHECKS.UNKNOWN_EXTENT_FIELD.translation,
                  project, handle, drift: sel.drift, got: unknownFields, fields: Object.keys(EXTENT_PARAMS),
                  detail: localize("citation.index.this_call_names_fields", "this call names {names}, which this act does not carry, so the record cannot tell what part of the document was meant. It is REFUSED rather than ignored: a field accepted and quietly dropped leaves a citation that looks like the one you made and is not. The fields this act takes are: {fields}.", { names: unknownFields.map((k) => `'${k}'`).join(", "), fields: Object.keys(EXTENT_PARAMS).join(", ") }) };
     }
     const named = onInquiry && partKey(bag) !== partKey({});
     if (named && sel.members.length > 1)
-      return { ok: false, reason: "EXTENT_ON_MANY", ...rowOf(CITE_EXTENT_CHECKS, "EXTENT_ON_MANY"),
+      return { ok: false, reason: "EXTENT_ON_MANY", code: "EXTENT_ON_MANY", check: CITE_EXTENT_CHECKS.EXTENT_ON_MANY.check, translation: CITE_EXTENT_CHECKS.EXTENT_ON_MANY.translation,
                project, handle, offenders: sel.members.slice().sort(), drift: sel.drift,
                detail: localize("citation.index.a_part_of_a_document_is", "a part of a document is a part of ONE document, and this call would write {n} legs. Writing the same page or passage onto each of them would put claims in the record that nobody made — the extent was named once. Cite the one document this part belongs to, and cite the rest separately.", { n: String(sel.members.length) }) };
 
@@ -310,9 +565,10 @@ export class Citation {
     /* THE MIRROR OF `cite`'s CITABILITY TEST (REC-72): a case may cite information or a question, so it may also
        withdraw from and restore either; through `normalizeType`, so a legacy `focus`/`problem` spelling is the
        question it names (the MAP RULE). The whole call is refused rather than narrowed. */
+    /** @type {Member[]} */
     const offenders = [];
     for (const id of sel.members) {
-      const b = this.record.head(id);
+      const b = typeof id === "string" ? this.record.head(id) : null;
       const ty = b ? normalizeType(b.type) : null;
       if (!(ty === "information" || ty === "inquiry")) offenders.push(id);
     }
@@ -328,68 +584,89 @@ export class Citation {
     if (to === "confirmed") {
       const retiredMembers = sel.members.filter((id) => this.retiredNotCitable(id));
       if (retiredMembers.length)
-        return { ok: false, reason: "RETIRED_NOT_CITABLE", ...rowOf(CITE_CHECKS, "RETIRED_NOT_CITABLE"),
+        return { ok: false, reason: "RETIRED_NOT_CITABLE", code: "RETIRED_NOT_CITABLE", check: CITE_CHECKS.RETIRED_NOT_CITABLE.check, translation: CITE_CHECKS.RETIRED_NOT_CITABLE.translation,
                  project, handle, offenders: retiredMembers.sort(), drift: sel.drift,
                  detail: localize("citation.index.the_team_has_retired_these", "the team has RETIRED these since the edge was severed, recording that they are superseded or no longer stand, and reinstating the edge would read to every later member as live support. Cite what superseded them, or re-collect the source as a new record and cite that. The whole call is refused rather than narrowed to the members that are not retired.") };
     }
 
-    const doc = this.#document(project, null);
+    const doc = this.#document(obj.id, null);
     if (!doc.ok) return doc;
 
     /* The entry each member's status lives on. On a case, its `cites` edge. On a question (R15), the `references[]`
        entry naming a leg's target, under any relation (R2 joins a leg's target there unless it is already referenced),
        the first such entry as `connections.edgeSevered` reads it; and only a target the question's basis holds a leg
        on, since a question may reference a document without resting on it (basis ⊆ references, never the reverse). */
-    const legged = new Set(onInquiry && Array.isArray(doc.data.basis)
-      ? doc.data.basis.filter((l) => l && typeof l === "object" && typeof l.target === "string").map((l) => l.target)
+    const legged = new Set(onInquiry
+      ? listOf(doc.data.basis).flatMap((v) => { const l = mapOf(v); return l && typeof l.target === "string" ? [l.target] : []; })
       : []);
-    const current = new Map();
-    for (const r of Array.isArray(doc.data.references) ? doc.data.references : [])
-      if (r && typeof r === "object" && typeof r.target === "string" && (onInquiry ? legged.has(r.target) : r.rel === "cites")
+    const current = new Map(/** @type {[Member, FrontMap][]} */ ([]));
+    for (const v of listOf(doc.data.references)) {
+      const r = mapOf(v);
+      if (r && typeof r.target === "string" && (onInquiry ? legged.has(r.target) : r.rel === "cites")
           && !current.has(r.target))
         current.set(r.target, r);
+    }
 
     /* THE WHOLE SET MOVES OR NONE OF IT DOES. A member in the wrong state means the member is looking at a stale view,
        so the batch is refused by name rather than partially applied: a half-run state change is what weight `refuse`
        exists to prevent. */
+    /** @type {Member[]} */
     const wrong = [];
     /* R25: on a question each selected member's passage is one leg, named by its part (R22's identity). `legAt` maps a
        member to the position in `basis[]` of the leg to move; `legs` is each target's legs with their own status, a leg
        with none read through the document's entry, as every leg written before a passage had a status of its own. */
-    const legAt = new Map();
+    const legAt = new Map(/** @type {[Member, number][]} */ ([]));
     /* K5407: a leg carries `status: "severed"` while severed and none while live. A leg of a document severed before a passage
        had a status of its own (its entry `severed`, no leg of it carrying a status) reads through the entry. */
+    /** @param {FrontMap} leg @param {FrontMap} e @param {CitingDocument} doc_ @returns {FrontValue | undefined} */
     const statusOf = (leg, e, doc_) => {
       if (typeof leg.status === "string" && leg.status !== "") return leg.status;
-      const sibs = (Array.isArray(doc_.data.basis) ? doc_.data.basis : []).filter((l) => l && typeof l === "object" && l.target === leg.target);
+      const sibs = listOf(doc_.data.basis).flatMap((v) => { const l = mapOf(v); return l && l.target === leg.target ? [l] : []; });
       return e.status === "severed" && !sibs.some((l) => typeof l.status === "string" && l.status !== "") ? "severed" : e.status === "severed" ? "confirmed" : e.status;
     };
     if (onInquiry) {
-      const basisAll = Array.isArray(doc.data.basis) ? doc.data.basis : [];
+      const basisAll = listOf(doc.data.basis);
       const mine = partKey(bag);
+      /** @type {{id: Member, parts: FrontMap[]}[]} */
       const ambiguous = [];
+      /** @param {FrontMap} l @returns {FrontMap} the leg's part: each extent field it carries, in EXTENT_PARAMS' order */
+      const partOf = (l) => {
+        /** @type {FrontMap} */
+        const part = {};
+        for (const k of Object.keys(EXTENT_PARAMS)) { const v = l[k]; if (v !== undefined && v !== null && String(v).trim() !== "") part[k] = v; }
+        return part;
+      };
       for (const id of sel.members) {
         const e = current.get(id);
+        /** @type {number[]} */
         const held = [];
-        basisAll.forEach((l, n) => { if (l && typeof l === "object" && l.target === id) held.push(n); });
+        basisAll.forEach((v, n) => { const l = mapOf(v); if (l && l.target === id) held.push(n); });
+        /** @param {number} n @returns {FrontMap} the leg at `n`, one `held` names */
+        const legOf = (n) => mapOf(basisAll[n]) ?? {};
         let at = -1;
-        if (named) at = held.find((n) => partKey(basisAll[n]) === mine) ?? -1;
-        else if (held.length === 1) at = held[0];
-        else if (held.length > 1) { ambiguous.push({ id, parts: held.map((n) => ({ ...Object.fromEntries(Object.keys(EXTENT_PARAMS).filter((k) => basisAll[n][k] !== undefined && basisAll[n][k] !== null && String(basisAll[n][k]).trim() !== "").map((k) => [k, basisAll[n][k]])) })) }); continue; }
-        if (at < 0 || !e || !from.includes(statusOf(basisAll[at], e, doc))) { wrong.push(id); continue; }
+        if (named) at = held.find((n) => partKey(legOf(n)) === mine) ?? -1;
+        else if (held.length === 1) at = held[0] ?? -1;
+        else if (held.length > 1) { ambiguous.push({ id, parts: held.map((n) => partOf(legOf(n))) }); continue; }
+        const st = at < 0 || !e ? undefined : statusOf(legOf(at), e, doc);
+        if (at < 0 || !e || !(typeof st === "string" && from.includes(st))) { wrong.push(id); continue; }
         legAt.set(id, at);
       }
       /* DEC-49 REGION is-which-passage — C-33.65. */
-      if (ambiguous.length)
-        return { ok: false, reason: "WHICH_PASSAGE", ...rowOf(CITE_CHECKS, "WHICH_PASSAGE"), project, handle,
-                 offenders: ambiguous.map((a) => a.id).sort(), passages: Object.fromEntries(ambiguous.map((a) => [a.id, a.parts])),
+      if (ambiguous.length) {
+        /** @type {{[id: string]: FrontMap[]}} */
+        const passages = {};
+        const offenders = ambiguous.map((a) => a.id).sort();
+        for (const a of ambiguous) passages[String(a.id)] = a.parts;
+        return { ok: false, reason: "WHICH_PASSAGE", code: "WHICH_PASSAGE", check: CITE_CHECKS.WHICH_PASSAGE.check, translation: CITE_CHECKS.WHICH_PASSAGE.translation, project, handle,
+                 offenders, passages,
                  drift: sel.drift,
                  detail: localize("citation.index.which_passage", "this question rests on {ids} in more than one passage, and the call did not say which one to move. Name the passage by its part; each passage is listed. Nothing was written.", { ids: ambiguous.map((a) => a.id).sort().join(", ") }) };
+      }
       /* END DEC-49 REGION is-which-passage */
     } else {
       for (const id of sel.members) {
         const e = current.get(id);
-        if (!e || !from.includes(e.status)) wrong.push(id);
+        if (!e || !(typeof e.status === "string" && from.includes(e.status))) wrong.push(id);
       }
     }
     if (wrong.length)
@@ -403,24 +680,29 @@ export class Citation {
        revision is in history and the newest reasoning is what a reader needs first. On a question the entry (the
        document's) moves only when its live legs change from some to none or from none to some (R25); a passage that
        moves beside another live one is recorded by its own leg and the Session Log. */
-    const changes = new Map();
-    const legChanges = new Map();
+    const changes = new Map(/** @type {[Member, EdgeChange][]} */ ([]));
+    const legChanges = new Map(/** @type {[number | undefined, {target: Member, status: string, role?: string}][]} */ ([]));
     for (const id of sel.members) {
       if (onInquiry) {
-        const basisAll = doc.data.basis;
+        const basisAll = listOf(doc.data.basis);
         const at = legAt.get(id);
-        legChanges.set(at, { target: id, status: to, ...(rl !== null ? { role: rl } : {}) });
-        const live = basisAll.some((l, n) => l && typeof l === "object" && l.target === id
-          && (n === at ? to !== "severed" : statusOf(l, current.get(id), doc) !== "severed"));
-        const entryTo = live ? (current.get(id).status === "severed" ? "confirmed" : current.get(id).status) : "severed";
-        if (entryTo === current.get(id).status) continue;
-        const prev = String(current.get(id).note ?? "");
+        /** @type {{target: Member, status: string, role?: string}} */
+        const change = { target: id, status: to };
+        if (rl !== null) change.role = rl;
+        legChanges.set(at, change);
+        /* Every member here holds an entry: one without was refused above. */
+        const entry = current.get(id) ?? {};
+        const live = basisAll.some((v, n) => { const l = mapOf(v); return !!l && l.target === id
+          && (n === at ? to !== "severed" : statusOf(l, entry, doc) !== "severed"); });
+        const entryTo = live ? (entry.status === "severed" ? "confirmed" : entry.status) : "severed";
+        if (entryTo === entry.status) continue;
+        const prev = String(entry.note ?? "");
         let note = (prev ? prev + " | " : "") + `${verb} ${when}: ${why}`;
         if (note.length > EDGE_NOTE_MAX) note = note.slice(note.length - EDGE_NOTE_MAX);
         changes.set(id, { status: entryTo, note });
         continue;
       }
-      const prev = String(current.get(id).note ?? "");
+      const prev = String((current.get(id) ?? {}).note ?? "");
       let note = (prev ? prev + " | " : "") + `${verb} ${when}: ${why}`;
       if (note.length > EDGE_NOTE_MAX) note = note.slice(note.length - EDGE_NOTE_MAX);
       changes.set(id, { status: to, note });
@@ -433,7 +715,11 @@ export class Citation {
 
     /* R23, R25: the named leg's own status, and its role when one was sent, go in the same write; the other legs of the same
        document are not named, so they keep their side, status, grade, part and pin. */
-    let withRole = spliced, roleMoved = [], roleFrom = [];
+    let withRole = spliced;
+    /** @type {Member[]} */
+    const roleMoved = [];
+    /** @type {(FrontValue | undefined)[]} */
+    let roleFrom = [];
     if (onInquiry) {
       const set = setLegStatus(spliced, legChanges);
       if (!set)
@@ -442,7 +728,8 @@ export class Citation {
       withRole = set;
       if (rl !== null)
         for (const [at, ch] of legChanges) {
-          const was = doc.data.basis[at].role;
+          const leg = at === undefined ? undefined : mapOf(listOf(doc.data.basis)[at]);
+          const was = leg ? leg.role : undefined;
           if (was !== rl) { roleMoved.push(ch.target); roleFrom.push(was); }
         }
       roleMoved.sort();
@@ -471,7 +758,7 @@ export class Citation {
     /* The type from the DOCUMENT, as `cite` writes it: byte-identical for a case, correct for a question. The write's
        refusals come back unchanged (a question whose document cannot be revised is refused as any write to it is,
        inquiry R11; R15). */
-    const promoted = this.#write(project, p, text, when, author, doc.data, doc.data.object_type ?? p.type);
+    const promoted = this.#write(obj.id, p, text, when, author, doc.data, doc.data.object_type ?? p.type);
     if (!promoted.ok) return { ...promoted, project, handle, drift: sel.drift };
 
     return { ok: true, project, handle, weight: "refuse", moved: sel.moved, drift: sel.drift,
@@ -484,22 +771,24 @@ export class Citation {
              ...(rl !== null ? { role: rl, roleMoved } : {}) };
   }
 
+  /** R4, R15: sever. @param {MoveArgs} [args] @returns {MoveAnswer} */
   sever({ project, handle, viewer = null, owner = null, reason = "", author = null, identity = null, extent = null } = {}) {
     return this.#edgeTransition({ project, handle, viewer, owner, reason, author, identity, extent,
       from: ["confirmed", "proposed"], to: "severed", verb: "Severed", resultKey: "severed" });
   }
 
+  /** R4, R15, R23: reinstate. @param {MoveArgs} [args] @returns {MoveAnswer} */
   reinstate({ project, handle, viewer = null, owner = null, reason = "", author = null, identity = null, role = null, extent = null } = {}) {
     return this.#edgeTransition({ project, handle, viewer, owner, reason, author, identity, role, extent,
       from: ["severed"], to: "confirmed", verb: "Reinstated", resultKey: "reinstated" });
   }
 
   /* R21: the labels a question's `grounds[]` declares, from its document. */
+  /** @param {string} project @returns {string[]} */
   #declaredGrounds(project) {
     const d = this.#document(project, null);
-    return d.ok && Array.isArray(d.data.grounds)
-      ? d.data.grounds.filter((g) => g && typeof g === "object" && typeof g.ground === "string" && g.ground.trim()).map((g) => g.ground.trim())
-      : [];
+    if (!d.ok) return [];
+    return listOf(d.data.grounds).flatMap((v) => { const g = mapOf(v); return g && typeof g.ground === "string" && g.ground.trim() ? [g.ground.trim()] : []; });
   }
 
   /* ---- cite (R1–R3) ---- */
@@ -516,7 +805,8 @@ export class Citation {
    *     the leg lands THROUGH THE DOCUMENT; a second rule here would be a second answer waiting to disagree.
    *   - IT DOES NOT VALIDATE A LEG beyond routing its part through `inquiry.checkLegExtentGrammar`, the same function
    *     that judges it again at the write.
-   *   - IT ASKS ONE THING ABOUT A TARGET'S STATE, ON BOTH ARMS: whether the group RETIRED it (R5). */
+   *   - IT ASKS ONE THING ABOUT A TARGET'S STATE, ON BOTH ARMS: whether the group RETIRED it (R5).
+   *  @param {CiteArgs} [args] @returns {CiteAnswer} */
   cite({ project = null, handle = null, found = null, question = null, viewer = null, owner = null,
          note = "", author = null, role = null, extent = null, identity = null, ground = null } = {}) {
     /* T35 (N698, DEC-164 (4), (5)): WHAT IS CITED, from ONE source, asked before anything else. A selection (`handle`,
@@ -525,52 +815,59 @@ export class Citation {
        found part meets every refusal below a named part meets, at the same weight (R7). */
     /* DEC-49 REGION is-cite-found — C-45.14-16. */
     const fromFound = found !== null && found !== undefined;
-    const bagGiven = isObj(extent) && Object.values(extent).some(given);
+    const bagGiven = isObj(extent) && !!extent && Object.values(extent).some(given);
     if (fromFound === given(handle) || (fromFound && bagGiven))
-      return { ok: false, reason: "CITE_ONE_SOURCE", ...rowOf(CITE_EXTENT_CHECKS, "CITE_ONE_SOURCE"), project,
+      return { ok: false, reason: "CITE_ONE_SOURCE", code: "CITE_ONE_SOURCE", check: CITE_EXTENT_CHECKS.CITE_ONE_SOURCE.check, translation: CITE_EXTENT_CHECKS.CITE_ONE_SOURCE.translation, project,
                detail: fromFound
                  ? localize("citation.index.this_call_names_a_passage", "this call names a passage found by search and also a selection or a part of a document. A found passage already names its document and its part, so the record could not tell which you meant; nothing was written.")
                  : localize("citation.index.this_call_names_neither", "this call names neither a selection nor a passage found by search, so there is nothing to cite; nothing was written.") };
-    let foundDoc = null, foundCapture = null;
+    /** @type {string | null} */
+    let foundDoc = null;
+    /** @type {string | null} */
+    let foundCapture = null;
+    /* The match arrives whole through this module's own act (T35), and only two members of it are read. */
+    const match = isObj(found) ? /** @type {FoundMatch} */ (found) : null;
     if (fromFound) {
       /* Read for its capture and extent ONLY, never its words: the words are the search's, the part is the record's. */
-      const sha = isObj(found) && typeof found.capture_sha === "string" ? found.capture_sha.trim().toLowerCase() : "";
+      const sha = match && typeof match.capture_sha === "string" ? match.capture_sha.trim().toLowerCase() : "";
+      const foundExtent = match ? mapOf(match.extent) : null;
       const home = /^[0-9a-f]{64}$/.test(sha) && this.provenance && typeof this.provenance.homeOf === "function"
         ? this.provenance.homeOf(sha) : null;
       /* A capture the record holds in no document, and one in a document this viewer may not see, are answered
          alike (R9's rule, retrieval's CAPTURE_NOT_HELD): neither names a document this member can cite. */
       const doc = home && typeof home.bundleId === "string" && this.membership.inSight(home.bundleId, viewer)
         ? home.bundleId : null;
-      if (!doc || !isObj(found.extent) || typeof found.extent.kind !== "string" || !found.extent.kind.trim())
-        return { ok: false, reason: "FOUND_MALFORMED", ...rowOf(CITE_EXTENT_CHECKS, "FOUND_MALFORMED"), project,
+      if (!doc || !foundExtent || typeof foundExtent.kind !== "string" || !foundExtent.kind.trim())
+        return { ok: false, reason: "FOUND_MALFORMED", code: "FOUND_MALFORMED", check: CITE_EXTENT_CHECKS.FOUND_MALFORMED.check, translation: CITE_EXTENT_CHECKS.FOUND_MALFORMED.translation, project,
                  missing: [...(doc ? [] : ["document"]), ...(sha ? [] : ["capture_sha"]),
-                           ...(isObj(found) && isObj(found.extent) && typeof found.extent.kind === "string"
-                               && found.extent.kind.trim() ? [] : ["extent"])],
+                           ...(foundExtent && typeof foundExtent.kind === "string"
+                               && foundExtent.kind.trim() ? [] : ["extent"])],
                  detail: localize("citation.index.a_passage_found_by_search", "a passage found by search is cited by the document it is in, the capture it was found in and its part of that capture, and this one names no document you can see, no capture, or no part; nothing was written.") };
       /* The part was found in THESE bytes; a leg on this document is pinned to `content.captureFor`'s capture (R2,
          REC-220). Where they differ the part would be written against bytes it was not found in. */
       const pinned = this.content.captureFor(doc);
       if (pinned !== sha)
-        return { ok: false, reason: "FOUND_CAPTURE_MOVED", ...rowOf(CITE_EXTENT_CHECKS, "FOUND_CAPTURE_MOVED"), project,
+        return { ok: false, reason: "FOUND_CAPTURE_MOVED", code: "FOUND_CAPTURE_MOVED", check: CITE_EXTENT_CHECKS.FOUND_CAPTURE_MOVED.check, translation: CITE_EXTENT_CHECKS.FOUND_CAPTURE_MOVED.translation, project,
                  document: doc, found_capture: sha, pinned_capture: pinned ?? null,
                  detail: localize("citation.index.this_passage_was_found_in", "this passage was found in capture {sha} of {doc}, and a citation of {doc_2} is pinned to {v1}, so its part could name different words. Nothing was written.", { sha: String(sha), doc: String(doc), doc_2: String(doc), v1: String(pinned ? `capture ${pinned}` : "no capture") }) };
       foundDoc = doc; foundCapture = sha;
-      extent = foundExtentBag(found.extent);
+      extent = foundExtentBag(foundExtent);
     }
     /* END DEC-49 REGION is-cite-found */
 
     /* The question the member looked for it for, optional (DEC-164 (5)): kept in the Session Log and the answer, and
        changing no other judgement. An absent question and one this viewer may not see are answered alike. */
     /* DEC-49 REGION is-cite-question — C-33.52-53. */
+    /** @type {string | null} */
     let questionId = null;
     if (given(question)) {
       const qid = String(question).trim();
       const qh = this.record.head(qid);
       if (!qh || !this.membership.inSight(qid, viewer))
-        return { ok: false, reason: "NO_SUCH_QUESTION", ...rowOf(CITE_CHECKS, "NO_SUCH_QUESTION"), project, question: qid,
+        return { ok: false, reason: "NO_SUCH_QUESTION", code: "NO_SUCH_QUESTION", check: CITE_CHECKS.NO_SUCH_QUESTION.check, translation: CITE_CHECKS.NO_SUCH_QUESTION.translation, project, question: qid,
                  detail: localize("citation.index.no_question_kept_with_it", "no question by that id is one you can see, so this citation cannot be kept with it; nothing was written.") };
       if (normalizeType(qh.type) !== "inquiry")
-        return { ok: false, reason: "NOT_AN_INQUIRY", ...rowOf(CITE_CHECKS, "NOT_AN_INQUIRY"), project, question: qid,
+        return { ok: false, reason: "NOT_AN_INQUIRY", code: "NOT_AN_INQUIRY", check: CITE_CHECKS.NOT_AN_INQUIRY.check, translation: CITE_CHECKS.NOT_AN_INQUIRY.translation, project, question: qid,
                  got: qh.type,
                  detail: localize("citation.index.not_a_question_cited_for", "{qid} is not a question, so it cannot be the question this was cited for; nothing was written.", { qid }) };
       questionId = qid;
@@ -579,11 +876,15 @@ export class Citation {
 
     /* The gate first, so an unknown or someone else's selection is refused before a project is looked at. A found
        match has no selection: its one member is its document, and nothing could have moved (R3). */
+    /** @type {{ok: true, members: readonly Member[], drift: false, moved: false, gate: null, expires: null} | SelectionAnswer | SelectionRefused} */
     const sel = fromFound
       ? { ok: true, members: [foundDoc], drift: false, moved: false, gate: null, expires: null }
       : this.retrieval.selectionResolve({ handle, viewer, owner, weight: "report" });
     if (!sel.ok) return sel;
     if (fromFound) handle = null;
+    /* The members, one list on either source (a found match's one document, or the selection's). */
+    /** @type {readonly Member[]} */
+    const members = sel.members;
 
     const obj = this.#citingObject(project, viewer);
     if (!obj.ok) return obj;
@@ -606,7 +907,7 @@ export class Citation {
     /* DEC-49 REGION is-cite-note — REC-64/C-33.15. */
     const nt = String(note ?? "");
     if (nt.length > NOTE_MAX || /["\\\r\n]/.test(nt))
-      return { ok: false, reason: "BAD_NOTE", ...rowOf(CITE_CHECKS, "BAD_NOTE"),
+      return { ok: false, reason: "BAD_NOTE", code: "BAD_NOTE", check: CITE_CHECKS.BAD_NOTE.check, translation: CITE_CHECKS.BAD_NOTE.translation,
                detail: localize("citation.index.a_note_is_at_most", "a note is at most 200 characters and cannot contain a quote, a backslash, or a newline") };
     /* END DEC-49 REGION is-cite-note */
 
@@ -616,24 +917,26 @@ export class Citation {
        not ignored, on the case arm: a `cites` edge has no role, and a field authored in one place and honoured nowhere
        is the D-21 class in miniature. */
     /* The instance's own wiring, not a member's mistake: the question arm cannot run without inquiry's services. */
-    if (ontoInquiry && (!this.inquiry || typeof this.inquiry.earned !== "function"
-                        || typeof this.inquiry.checkLegExtentGrammar !== "function" || !Array.isArray(this.inquiry.BASIS_ROLES)))
+    const inq = this.inquiry;
+    if (ontoInquiry && (!inq || typeof inq.earned !== "function"
+                        || typeof inq.checkLegExtentGrammar !== "function" || !Array.isArray(inq.BASIS_ROLES)))
       return { ok: false, reason: "INQUIRY_UNAVAILABLE", project, handle, drift: sel.drift,
                detail: localize("citation.index.citing_onto_a_question_needs", "citing onto a question needs the inquiry module's role vocabulary, leg grammar and earned registry, and your team's Civicsmith was created without them, so nothing was written.") };
     /* DEC-49 REGION is-cite-role — REC-64/C-33.16-18. */
     const rl = role === null || role === undefined || String(role) === "" ? null : String(role);
     if (ontoInquiry) {
-      const roles = this.inquiry.BASIS_ROLES;
+      /* The vocabulary checked just above. */
+      const roles = inq && Array.isArray(inq.BASIS_ROLES) ? inq.BASIS_ROLES : [];
       if (rl === null)
-        return { ok: false, reason: "NO_ROLE", ...rowOf(CITE_CHECKS, "NO_ROLE"), project, handle, roles: roles.slice(),
+        return { ok: false, reason: "NO_ROLE", code: "NO_ROLE", check: CITE_CHECKS.NO_ROLE.check, translation: CITE_CHECKS.NO_ROLE.translation, project, handle, roles: roles.slice(),
                  drift: sel.drift,
                  detail: localize("citation.index.a_leg_of_a_questions_basis", "a leg of a question's basis says what the material DOES for the answer, and this call does not say. It is never assumed: a leg that cuts against the case is first-class here, and guessing would put a claim about your own reasoning in the record that you did not make. State role as one of: {roles}.", { roles: roles.join(", ") }) };
       if (!roles.includes(rl))
-        return { ok: false, reason: "BAD_ROLE", ...rowOf(CITE_CHECKS, "BAD_ROLE"), project, handle, got: rl,
+        return { ok: false, reason: "BAD_ROLE", code: "BAD_ROLE", check: CITE_CHECKS.BAD_ROLE.check, translation: CITE_CHECKS.BAD_ROLE.translation, project, handle, got: rl,
                  roles: roles.slice(), drift: sel.drift,
                  detail: localize("citation.index.rl_is_not_a_role", "'{rl}' is not a role a basis leg can carry. The set is closed and is published by op=affordances beside the act: {roles}.", { rl, roles: roles.join(", ") }) };
     } else if (rl !== null) {
-      return { ok: false, reason: "ROLE_NOT_APPLICABLE", ...rowOf(CITE_CHECKS, "ROLE_NOT_APPLICABLE"), project, handle,
+      return { ok: false, reason: "ROLE_NOT_APPLICABLE", code: "ROLE_NOT_APPLICABLE", check: CITE_CHECKS.ROLE_NOT_APPLICABLE.check, translation: CITE_CHECKS.ROLE_NOT_APPLICABLE.translation, project, handle,
                got: rl, drift: sel.drift,
                detail: localize("citation.index.a_role_says_what_material", "a role says what material does for a QUESTION's answer, and this citing object is a case. A case's citation edge carries no role, so this one would be dropped rather than recorded — refused instead, because a field stated in one place and honoured nowhere is how the record and its projections drift apart.") };
     }
@@ -643,9 +946,9 @@ export class Citation {
        label the question does not declare, never dropped. Whether the grouping is whole is the write's. */
     /* DEC-49 REGION is-cite-ground — C-33.58. */
     const gl = given(ground) ? String(ground).trim() : null;
-    const declaredGrounds = ontoInquiry ? this.#declaredGrounds(project) : [];
+    const declaredGrounds = ontoInquiry ? this.#declaredGrounds(obj.id) : [];
     if (gl !== null && !declaredGrounds.includes(gl))
-      return { ok: false, reason: "BAD_GROUND", ...rowOf(CITE_CHECKS, "BAD_GROUND"), project, handle, got: gl,
+      return { ok: false, reason: "BAD_GROUND", code: "BAD_GROUND", check: CITE_CHECKS.BAD_GROUND.check, translation: CITE_CHECKS.BAD_GROUND.translation, project, handle, got: gl,
                grounds: declaredGrounds, drift: sel.drift,
                detail: localize("citation.index.bad_ground", "a new citation can join only a group its question already declares, and this one names {ground}; a case has no groups. Nothing was written.", { ground: gl }) };
     /* END DEC-49 REGION is-cite-ground */
@@ -654,35 +957,37 @@ export class Citation {
        REC-37: a question rests on material or another question, DEC-23). A question citing ITSELF is not caught here:
        that cycle MEANS something and the write names the path it closes (SELF_BASIS). Either way the whole call is
        refused with the offenders named, never filtered down: narrowing a set changes what the member's click meant. */
+    /** @type {Member[]} */
     const offenders = [];
-    for (const id of sel.members) {
-      const b = this.record.head(id);
+    for (const id of members) {
+      const b = typeof id === "string" ? this.record.head(id) : null;
       const ty = b ? normalizeType(b.type) : null;
       if (!(ty === "information" || ty === "inquiry")) offenders.push(id);
     }
-    if (offenders.length)
-      return ontoInquiry
-        /* Its own reason, because on this arm an inquiry IS citable. */
-        ? { ok: false, reason: "NOT_CITABLE", project, handle,
+    if (offenders.length) {
+      /* Its own reason, because on this arm an inquiry IS citable. */
+      if (ontoInquiry)
+        return { ok: false, reason: "NOT_CITABLE", project, handle,
             offenders: offenders.sort(), drift: sel.drift, citable: ["information", "inquiry"],
-            detail: localize("citation.index.a_question_rests_on_material", "a question rests on material or on another question, and nothing else in the record can be a leg of its basis. These members of the selection are neither, and the whole call is refused rather than narrowed to the ones that are.") }
+            detail: localize("citation.index.a_question_rests_on_material", "a question rests on material or on another question, and nothing else in the record can be a leg of its basis. These members of the selection are neither, and the whole call is refused rather than narrowed to the ones that are.") };
         /* The wire string does not move (renaming a reason code is a break, REC-37); `detail` says what is refused
            and `citable` carries the vocabulary. Renaming it is recorded as Bob's decision, not taken here. */
-        : { ok: false, reason: "NOT_INFORMATION", project, handle,
+      return { ok: false, reason: "NOT_INFORMATION", project, handle,
             offenders: offenders.sort(), drift: sel.drift, citable: ["information", "inquiry"],
             detail: localize("citation.index.a_case_rests_on_material", "a case rests on material, or on a question the team is asking. These members of the selection are neither, and the whole call is refused rather than narrowed to the ones that are.") };
+    }
 
     /* DEC-49 REGION is-cite-retired — D-168 / C-33.39. A RETIRED ITEM IS NOT CITABLE (State Rules §4.1): a citation
        made after the retirement is the harm `retire`'s CITED refusal guards, entered by the other door. Asked through
        R5's one predicate. Neither `source_status` (the other axis) nor the edges already written are asked. */
-    const retiredMembers = sel.members.filter((id) => this.retiredNotCitable(id));
+    const retiredMembers = members.filter((id) => this.retiredNotCitable(id));
     if (retiredMembers.length)
-      return { ok: false, reason: "RETIRED_NOT_CITABLE", ...rowOf(CITE_CHECKS, "RETIRED_NOT_CITABLE"),
+      return { ok: false, reason: "RETIRED_NOT_CITABLE", code: "RETIRED_NOT_CITABLE", check: CITE_CHECKS.RETIRED_NOT_CITABLE.check, translation: CITE_CHECKS.RETIRED_NOT_CITABLE.translation,
                project, handle, offenders: retiredMembers.sort(), drift: sel.drift,
                detail: localize("citation.index.the_team_has_retired_these_now", "the team has RETIRED these, recording that they are superseded or no longer stand, and a citation made now would read to every later member as live support. Cite what superseded them, or re-collect the source as a new record and cite that. The whole call is refused rather than narrowed to the members that are not retired.") };
     /* END DEC-49 REGION is-cite-retired */
 
-    const doc = this.#document(project, localize("citation.index.projects_bundle_md_does_not_parse", "the project's own bundle.md does not parse under the restricted grammar"));
+    const doc = this.#document(obj.id, localize("citation.index.projects_bundle_md_does_not_parse", "the project's own bundle.md does not parse under the restricted grammar"));
     if (!doc.ok) return doc;
 
     /* Partition the selection against what the document already carries. SEVERED IS NOT ABSENT: a severed edge is a
@@ -690,27 +995,37 @@ export class Citation {
        (Bob, 2026-07-25). On the inquiry arm ALREADY means "already carries a LEG" (a question can reference a document
        without resting on it; basis ⊆ references, never the reverse). A second leg on the same target is legal by
        design (D4) but is an authored statement, not a repeat of this act, so citing stays safely retryable. */
-    const existing = Array.isArray(doc.data.references) ? doc.data.references : [];
-    const byTarget = new Map();
-    for (const r of existing)
-      if (r && typeof r === "object" && r.rel === "cites" && typeof r.target === "string")
+    const existing = listOf(doc.data.references);
+    const byTarget = new Map(/** @type {[Member, FrontValue | undefined][]} */ ([]));
+    for (const v of existing) {
+      const r = mapOf(v);
+      if (r && r.rel === "cites" && typeof r.target === "string")
         byTarget.set(r.target, r.status);
+    }
     /* EVERY references target whatever its rel, so the inquiry arm never writes a SECOND entry for a target already
        referenced under another relation (C-6.3 asks that a leg's target be in references[], not for a duplicate). */
-    const referenced = new Set(existing
-      .filter((r) => r && typeof r === "object" && typeof r.target === "string").map((r) => r.target));
+    const referenced = new Set(/** @type {Member[]} */ ([]));
+    for (const v of existing) { const r = mapOf(v); if (r && typeof r.target === "string") referenced.add(r.target); }
     /* R22: a document is cited already only under the same PART; the parts the question's legs hold, per target. */
-    const leggedParts = new Map();
-    if (ontoInquiry && Array.isArray(doc.data.basis))
-      for (const l of doc.data.basis)
-        if (l && typeof l === "object" && typeof l.target === "string") {
-          if (!leggedParts.has(l.target)) leggedParts.set(l.target, new Set());
-          leggedParts.get(l.target).add(partKey(l));
+    const leggedParts = new Map(/** @type {[Member, Set<string>][]} */ ([]));
+    if (ontoInquiry)
+      for (const v of listOf(doc.data.basis)) {
+        const l = mapOf(v);
+        if (l && typeof l.target === "string") {
+          let parts = leggedParts.get(l.target);
+          if (!parts) { parts = new Set(); leggedParts.set(l.target, parts); }
+          parts.add(partKey(l));
         }
+      }
     const legged = new Set(leggedParts.keys());
 
-    const severed = [], already = [], add = [];
-    for (const id of sel.members) {
+    /** @type {Member[]} */
+    const severed = [];
+    /** @type {Member[]} */
+    const already = [];
+    /** @type {Member[]} */
+    const add = [];
+    for (const id of members) {
       const st = byTarget.get(id);
       if (st === "severed") severed.push(id);
       else if (ontoInquiry ? legged.has(id) : st !== undefined) already.push(id);
@@ -718,7 +1033,7 @@ export class Citation {
     }
     /* DEC-49 REGION is-cite-severed — REC-64/C-33.19. */
     if (severed.length)
-      return { ok: false, reason: "SEVERED_EDGE", ...rowOf(CITE_CHECKS, "SEVERED_EDGE"), project, handle,
+      return { ok: false, reason: "SEVERED_EDGE", code: "SEVERED_EDGE", check: CITE_CHECKS.SEVERED_EDGE.check, translation: CITE_CHECKS.SEVERED_EDGE.translation, project, handle,
                offenders: severed.sort(), drift: sel.drift,
                detail: localize("citation.index.these_targets_already_carry", "these targets already carry a SEVERED cites edge, which is a recorded decision to cut the dependency, not the absence of one. Citing neither reverses it silently nor skips past it. Reinstating a severance is a separate action that records its own reason.") };
     /* END DEC-49 REGION is-cite-severed */
@@ -731,34 +1046,38 @@ export class Citation {
        byte-identical to one that never heard of parts. AN EMPTY VALUE IS NOT AN AUTHORED ONE; the FIELD NAME is judged
        whatever its value. */
     /* DEC-49 REGION is-cite-extent — REC-97/C-45.7-10. */
+    /** @type {ExtentBag} */
     const bag = extent && typeof extent === "object" ? extent : {};
     const unknownFields = Object.keys(bag).filter((k) => !(k in EXTENT_PARAMS)).sort();
     if (unknownFields.length)
-      return { ok: false, reason: "UNKNOWN_EXTENT_FIELD", ...rowOf(CITE_EXTENT_CHECKS, "UNKNOWN_EXTENT_FIELD"),
+      return { ok: false, reason: "UNKNOWN_EXTENT_FIELD", code: "UNKNOWN_EXTENT_FIELD", check: CITE_EXTENT_CHECKS.UNKNOWN_EXTENT_FIELD.check, translation: CITE_EXTENT_CHECKS.UNKNOWN_EXTENT_FIELD.translation,
                project, handle, drift: sel.drift, got: unknownFields, fields: Object.keys(EXTENT_PARAMS),
                detail: localize("citation.index.this_call_names_fields", "this call names {names}, which this act does not carry, so the record cannot tell what part of the document was meant. It is REFUSED rather than ignored: a field accepted and quietly dropped leaves a citation that looks like the one you made and is not. The fields this act takes are: {fields}.", { names: unknownFields.map((k) => `'${k}'`).join(", "), fields: Object.keys(EXTENT_PARAMS).join(", ") }) };
     const authored = Object.keys(bag).filter((k) => String(bag[k] ?? "").trim() !== "").sort();
     if (authored.length && !ontoInquiry)
-      return { ok: false, reason: "EXTENT_NOT_APPLICABLE", ...rowOf(CITE_EXTENT_CHECKS, "EXTENT_NOT_APPLICABLE"),
+      return { ok: false, reason: "EXTENT_NOT_APPLICABLE", code: "EXTENT_NOT_APPLICABLE", check: CITE_EXTENT_CHECKS.EXTENT_NOT_APPLICABLE.check, translation: CITE_EXTENT_CHECKS.EXTENT_NOT_APPLICABLE.translation,
                project, handle, got: authored, drift: sel.drift,
                detail: localize("citation.index.which_part_of_a_document", "which part of a document a citation rests on is recorded on a leg of a QUESTION's basis, and this citing object is a case. A case's citation edge names the document and has no slot for a page or a passage, so this extent would be dropped rather than recorded — refused instead, for the reason a role is refused here: a field stated in one place and honoured nowhere is how the record and its projections drift apart.") };
     if (authored.length && add.length > 1)
-      return { ok: false, reason: "EXTENT_ON_MANY", ...rowOf(CITE_EXTENT_CHECKS, "EXTENT_ON_MANY"),
+      return { ok: false, reason: "EXTENT_ON_MANY", code: "EXTENT_ON_MANY", check: CITE_EXTENT_CHECKS.EXTENT_ON_MANY.check, translation: CITE_EXTENT_CHECKS.EXTENT_ON_MANY.translation,
                project, handle, offenders: add.slice().sort(), drift: sel.drift,
                detail: localize("citation.index.a_part_of_a_document_is", "a part of a document is a part of ONE document, and this call would write {n} legs. Writing the same page or passage onto each of them would put claims in the record that nobody made — the extent was named once. Cite the one document this part belongs to, and cite the rest separately.", { n: String(add.length) }) };
     /* THE SPELLING FENCE, BAD_NOTE's rule one field down: these values are written as frontmatter scalars. */
+    /** @type {FrontMap} */
     const legFields = {};
     for (const k of authored) {
       const raw = String(bag[k]).trim();
       if (raw.length > EXTENT_VALUE_MAX || /["\\\r\n#]/.test(raw))
-        return { ok: false, reason: "BAD_EXTENT_VALUE", ...rowOf(CITE_EXTENT_CHECKS, "BAD_EXTENT_VALUE"),
+        return { ok: false, reason: "BAD_EXTENT_VALUE", code: "BAD_EXTENT_VALUE", check: CITE_EXTENT_CHECKS.BAD_EXTENT_VALUE.check, translation: CITE_EXTENT_CHECKS.BAD_EXTENT_VALUE.translation,
                  project, handle, field: k, drift: sel.drift,
                  detail: localize("citation.index.k_cannot_be_written_into", "'{k}' cannot be written into the record as it stands: a value describing which part of a document is at most 200 characters and cannot contain a quotation mark, a backslash, a line break or a comment mark. Those characters would reshape the document rather than appear in it.", { k }) };
-      const t = EXTENT_PARAMS[k];
+      const t = PARAM_KINDS.get(k);
       if (t === "int" && /^\d+$/.test(raw)) legFields[k] = parseInt(raw, 10);
       else if (t === "nums") {
         const parts = raw.replace(/^\[|\]$/g, "").split(",").map((s) => s.trim());
-        const nums = parts.map((s) => (/^-?\d+(\.\d+)?$/.test(s) ? parseFloat(s) : NaN));
+        /** @type {FrontValue[]} */
+        const nums = [];
+        for (const s of parts) nums.push(/^-?\d+(\.\d+)?$/.test(s) ? parseFloat(s) : NaN);
         legFields[k] = nums.every((n) => Number.isFinite(n)) ? nums : raw;
       } else legFields[k] = raw;
     }
@@ -768,12 +1087,12 @@ export class Citation {
        document being a part of its own) is a new leg, not a repeat; the same part stays alreadyCited. */
     if (ontoInquiry && already.length) {
       const mine = partKey(legFields);
-      const fresh = already.filter((id) => !leggedParts.get(id).has(mine));
+      const fresh = already.filter((id) => !leggedParts.get(id)?.has(mine));
       if (fresh.length) {
         for (const id of fresh) already.splice(already.indexOf(id), 1);
-        add.splice(0, add.length, ...sel.members.filter((id) => !already.includes(id) && !severed.includes(id)));
+        add.splice(0, add.length, ...members.filter((id) => !already.includes(id) && !severed.includes(id)));
         if (authored.length && add.length > 1)
-          return { ok: false, reason: "EXTENT_ON_MANY", ...rowOf(CITE_EXTENT_CHECKS, "EXTENT_ON_MANY"),
+          return { ok: false, reason: "EXTENT_ON_MANY", code: "EXTENT_ON_MANY", check: CITE_EXTENT_CHECKS.EXTENT_ON_MANY.check, translation: CITE_EXTENT_CHECKS.EXTENT_ON_MANY.translation,
                    project, handle, offenders: add.slice().sort(), drift: sel.drift,
                    detail: localize("citation.index.a_part_of_a_document_is", "a part of a document is a part of ONE document, and this call would write {n} legs. Writing the same page or passage onto each of them would put claims in the record that nobody made — the extent was named once. Cite the one document this part belongs to, and cite the rest separately.", { n: String(add.length) }) };
       }
@@ -785,8 +1104,10 @@ export class Citation {
        byte moves, in the catalogue's own words. The record-only arms (the page set, the chain) are the write's.
        Outside the region above, because `BASIS_REFUSED` is not a row of this module's. */
     if (authored.length) {
+      /** @type {Finding[]} */
       const ef = [];
-      this.inquiry.checkLegExtentGrammar(legFields, localize("citation.index.the_part_of_the_document_label", "the part of the document this citation names"), "C-2.8", ef);
+      /* A part is named only on the question arm, whose services were checked above. */
+      if (inq && typeof inq.checkLegExtentGrammar === "function") inq.checkLegExtentGrammar(legFields, localize("citation.index.the_part_of_the_document_label", "the part of the document this citation names"), "C-2.8", ef);
       const exErrs = ef.filter((x) => x.severity === "error");
       if (exErrs.length)
         return { ok: false, reason: "BASIS_REFUSED", project, handle, drift: sel.drift,
@@ -798,7 +1119,7 @@ export class Citation {
 
     const when = stampInstant("second", this.now());
 
-    if (!sel.members.length)
+    if (!members.length)
       return { ok: false, reason: "EMPTY_SELECTION", project, handle, drift: sel.drift,
                detail: localize("citation.index.this_selection_resolves_to_nothing_to_cite", "this selection resolves to no members, so there is nothing to cite. It may have named ids that do not exist, or its members may have been purged or hidden since it was made.") };
     /* Nothing to do is a SUCCESS that writes nothing: citing must be safely retryable, since drift is reported rather
@@ -813,22 +1134,30 @@ export class Citation {
                         : "") }) };
 
     /* THE WRITE, PER ARM; both go through the document (R6). */
-    let spliced = null, filled = [];
+    /** @type {string | null} */
+    let spliced = null;
+    /** @type {BasisLeg[]} */
+    let filled = [];
     /* REC-219 / D-579(a): a CASE's edge carries the capture the record presents at this act (`content.captureFor`),
        as `extent_capture` in the edge's own bytes, so which bytes a case cited is a fact the record holds rather than
        a question asked again at every later read. Not stamped on a question target (no bytes, DEC-21) or where the
        record holds no capture of the document. */
-    const edgePins = new Map();
+    const edgePins = new Map(/** @type {[Member, string][]} */ ([]));
     if (!ontoInquiry)
       for (const target of add)
-        if (normalizeType(OBJECT_TYPES[String(target).split("-")[0]]) === "information") {
+        if (typeof target === "string" && normalizeType(OBJECT_TYPES[String(target).split("-")[0] ?? ""]) === "information") {
           const pin = this.content.captureFor(target);
           if (pin) edgePins.set(target, pin);
         }
     if (!ontoInquiry) {
       spliced = spliceReferences(
-        doc.text, add.map((target) => ({ rel: "cites", target, status: "confirmed", note: nt,
-                                         ...(edgePins.has(target) ? { extent_capture: edgePins.get(target) } : {}) })));
+        doc.text, add.map((target) => {
+          const pin = edgePins.get(target);
+          /** @type {{rel: string, target: Member, status: string, note: string, extent_capture?: string}} */
+          const entry = { rel: "cites", target, status: "confirmed", note: nt };
+          if (pin !== undefined) entry.extent_capture = pin;
+          return entry;
+        }));
       if (!spliced)
         return { ok: false, reason: "UNSPLICEABLE_REFERENCES", project,
                  detail: localize("citation.index.projects_references_block_extend", "the project's references block is not in a shape this grammar can extend in place. Citing edits only that block and never rewrites the rest of the document.") };
@@ -836,19 +1165,23 @@ export class Citation {
       /* THE SUBJECT COMES FROM THE BYTES, the authority, not from a projection of them. */
       const subject = typeof doc.data.subject_entity === "string" && doc.data.subject_entity.trim() !== ""
         ? doc.data.subject_entity.trim() : null;
-      const reg = this.inquiry.earned(subject, add);
+      /* The registry checked above, on this arm. */
+      const reg = inq && typeof inq.earned === "function" ? inq.earned(subject, add) : null;
       /* REC-220: the capture a document leg rests on, PINNED at the act as `extent_capture` (Bob, 2026-09-25, rule 1:
          a reference is pinned to the version it was made against). Not where the leg names a `content_id` (the id is a
          hash over its capture, already pinned), on a question target, or where the record holds no capture. */
+      /** @param {Member} target @returns {string | null} */
       const pinOf = (target) => {
         if (typeof legFields.content_id === "string" && legFields.content_id.trim()) return null;
-        if (normalizeType(OBJECT_TYPES[target.split("-")[0]]) !== "information") return null;
+        if (typeof target !== "string" || normalizeType(OBJECT_TYPES[target.split("-")[0] ?? ""]) !== "information") return null;
         return this.content.captureFor(target);
       };
-      filled = add.map((target) => {
+      filled = add.map((member) => {
+        /* A selection's member is a bundle id; the leg names it as its text. */
+        const target = String(member);
         const grp = gl !== null ? { ground: gl } : {};
         const earned = reg && reg.earned && reg.earned.connection ? reg.earned.connection[target] : null;
-        const pin = pinOf(target);
+        const pin = pinOf(member);
         const pinned = pin ? { extent_capture: pin } : {};
         /* ONLY THE CONNECTION AXIS IS FILLED: the capture axis's earned value is a ceiling, not a measurement. */
         return earned && earned.grade
@@ -916,9 +1249,16 @@ export class Citation {
                detail: localize("citation.index.citing_this_many_records", "citing this many records at once would push this {object}'s bundle.md past the 1MB inline limit. Every edge is written into the document, so the ceiling is on edges in ONE object, not on the size of a selection. Cite in smaller batches; nothing has been written.", { object: ontoInquiry ? "question" : "case" }) };
     }
 
+    /** @returns {{[target: string]: string | null}} each cited member, in order, and the capture its edge was pinned to */
+    const pinnedCaptures = () => {
+      /** @type {{[target: string]: string | null}} */
+      const pins = {};
+      for (const t of add.slice().sort()) pins[String(t)] = edgePins.get(t) ?? null;
+      return pins;
+    };
     const fm = doc.data;
     /* The type from the DOCUMENT (op=conclude's precedent): byte-identical for a case, correct for a question. */
-    const promoted = this.#write(project, p, text, when, author, fm, fm.object_type ?? p.type);
+    const promoted = this.#write(obj.id, p, text, when, author, fm, fm.object_type ?? p.type);
     /* THE WRITE'S REFUSALS COME BACK UNCHANGED (inquiry R11: BASIS_REFUSED, SELF_BASIS, BASIS_CYCLE; since T42 the
        machine-passage read R11 asks, inquiry R62 with run-productions R25: PROPOSAL_NOT_TAKEN_UP,
        MACHINE_PASSAGE_UNCHECKED; N834): this act composes legs; the write judges them. No seam of its own (K2608). */
@@ -928,22 +1268,25 @@ export class Citation {
 
     return { ok: true, project, handle, weight: "report", moved: sel.moved, drift: sel.drift,
              cited: add.slice().sort(), alreadyCited: already.sort(), severed: [], question: questionId,
-             ...(ontoInquiry ? {} : { pinned_captures: Object.fromEntries(
-               add.slice().sort().map((t) => [t, edgePins.get(t) ?? null])) }),
+             ...(ontoInquiry ? {} : { pinned_captures: pinnedCaptures() }),
              bundleSha: promoted.bundleSha, rowVersion: promoted.rowVersion,
              gate: sel.gate, expires: sel.expires,
              /* R3: what the act landed on the question, per leg, from the leg it composed (never an echo of the
                 request): the role, the grade the RECORD earned with the registry's `why` or an explicit null, the
                 capture it pinned, and the part as written, ABSENT for every leg that names none. */
              ...(ontoInquiry ? { citingObjectType: "inquiry", role: rl,
-                                 legs: filled.map((l) => ({ target: l.target, role: l.role,
-                                   grade: l.grade ?? null, grade_axis: l.grade_axis ?? null,
-                                   grade_source: l.grade_source ?? null, why: l.why ?? null,
-                                   pinned_capture: l.extent_capture ?? null,
-                                   ...(Object.keys(legFields).length
-                                       ? { extent: citationExtent(l),
-                                           ...(l.content_id ? { content_id: l.content_id } : {}) }
-                                       : {}) })),
+                                 legs: filled.map((l) => {
+                                   /** @type {CitedLeg} */
+                                   const leg = { target: l.target, role: l.role,
+                                     grade: l.grade ?? null, grade_axis: l.grade_axis ?? null,
+                                     grade_source: l.grade_source ?? null, why: l.why ?? null,
+                                     pinned_capture: l.extent_capture ?? null };
+                                   if (Object.keys(legFields).length) {
+                                     leg.extent = citationExtent(l);
+                                     if (l.content_id) leg.content_id = l.content_id;
+                                   }
+                                   return leg;
+                                 }),
                                  gradesFilled: filled.filter((l) => l.grade).length,
                                  gradesUndetermined: filled.filter((l) => !l.grade).length }
                              : {}) };
@@ -958,22 +1301,23 @@ export class Citation {
    *  `GRADE_OVER_CEILING` naming the ceiling, so no leg is given a grade the record did not earn (R8). The write
    *  judges the revised document again as it judges every leg (`inquiry` R11). A leg of a kind the record derives, or on
    *  another team's finding, is not the member's to grade; a leg already graded on another axis keeps that grade (a leg
-   *  carries one). A grade is the member's act, so a machine is refused as it is for R16. */
+   *  carries one). A grade is the member's act, so a machine is refused as it is for R16.
+   *  @param {LegGradeArgs} [args] @returns {LegGradeAnswer} */
   legGrade({ project = null, target = null, grade = null, reason = "", author = null, viewer = null, identity = null,
              extent = null } = {}) {
     /* DEC-49 REGION is-leggrade-member */
     if (typeof author !== "string" || !author.trim() || isMachineIdentity(author) || author.trim().toLowerCase() === "admin")
-      return { ok: false, reason: "MACHINE_CANNOT_GRADE_LEG", ...rowOf(CITE_LEG_GRADE_CHECKS, "MACHINE_CANNOT_GRADE_LEG"), project,
+      return { ok: false, reason: "MACHINE_CANNOT_GRADE_LEG", code: "MACHINE_CANNOT_GRADE_LEG", check: CITE_LEG_GRADE_CHECKS.MACHINE_CANNOT_GRADE_LEG.check, translation: CITE_LEG_GRADE_CHECKS.MACHINE_CANNOT_GRADE_LEG.translation, project,
                detail: localize("citation.index.leggrade_member_only", "only a named member says how well your team's copy shows a passage; this came from an automated or unnamed credential, so nothing was written.") };
     const obj = this.#citingObject(project, viewer);
     if (!obj.ok) return obj;
     const p = obj.head;
     if (normalizeType(p.type) !== "inquiry")
-      return { ok: false, reason: "NOT_AN_INQUIRY", ...rowOf(CITE_CHECKS, "NOT_AN_INQUIRY"), project, got: p.type,
+      return { ok: false, reason: "NOT_AN_INQUIRY", code: "NOT_AN_INQUIRY", check: CITE_CHECKS.NOT_AN_INQUIRY.check, translation: CITE_CHECKS.NOT_AN_INQUIRY.translation, project, got: p.type,
                detail: localize("citation.index.leggrade_not_a_question", "{project} is not a question, and a passage is graded where a question rests on it; nothing was written.", { project: String(project) }) };
     const gr = given(grade) ? String(grade).trim() : "";
     if (!BASIS_GRADES.includes(gr))
-      return { ok: false, reason: "BAD_GRADE", ...rowOf(CITE_LEG_GRADE_CHECKS, "BAD_GRADE"), project, got: given(grade) ? String(grade) : null,
+      return { ok: false, reason: "BAD_GRADE", code: "BAD_GRADE", check: CITE_LEG_GRADE_CHECKS.BAD_GRADE.check, translation: CITE_LEG_GRADE_CHECKS.BAD_GRADE.translation, project, got: given(grade) ? String(grade) : null,
                grades: BASIS_GRADES.slice(),
                detail: localize("citation.index.leggrade_bad_grade", "a grade is one letter, {grades}; nothing was written.", { grades: BASIS_GRADES.join(", ") }) };
     /* END DEC-49 REGION is-leggrade-member */
@@ -984,32 +1328,35 @@ export class Citation {
     if (why.length > EDGE_REASON_MAX || /["\\\r\n]/.test(why))
       return { ok: false, reason: "BAD_REASON", project,
                detail: localize("citation.index.a_reason_is_at_most", "a reason is at most {max} characters and cannot contain a quote, a backslash, or a newline: the restricted frontmatter grammar has no escapes, so those would reshape the document rather than appear in it", { max: String(EDGE_REASON_MAX) }) };
-    if (!this.inquiry || typeof this.inquiry.earned !== "function")
+    const inq = this.inquiry;
+    if (!inq || typeof inq.earned !== "function")
       return { ok: false, reason: "INQUIRY_UNAVAILABLE", project,
                detail: localize("citation.index.citing_onto_a_question_needs", "citing onto a question needs the inquiry module's role vocabulary, leg grammar and earned registry, and your team's Civicsmith was created without them, so nothing was written.") };
 
-    const doc = this.#document(project, null);
+    const doc = this.#document(obj.id, null);
     if (!doc.ok) return doc;
     const tg = given(target) ? String(target).trim() : "";
-    const bag = isObj(extent) ? extent : {};
+    /** @type {ExtentBag} */
+    const bag = isObj(extent) && extent ? extent : {};
     const mine = partKey(bag);
-    const basis = Array.isArray(doc.data.basis) ? doc.data.basis : [];
-    const at = basis.findIndex((l) => isObj(l) && l.target === tg && partKey(l) === mine);
+    const basis = listOf(doc.data.basis);
+    const at = basis.findIndex((v) => { const l = mapOf(v); return !!l && l.target === tg && partKey(l) === mine; });
     if (at < 0)
       return { ok: false, reason: "NOT_CITED", project, target: tg || null,
                detail: localize("citation.index.leggrade_not_cited", "this question holds no leg on that passage, so there is nothing to grade. A different part of the same document is a different passage.") };
-    const leg = basis[at];
+    /* The leg found just above (a map). */
+    const leg = mapOf(basis[at]) ?? {};
 
     /* DEC-49 REGION is-leggrade-leg */
     const kind = IMPORTED_FINDING_RE.test(tg) ? "imported" : CALCULATION_REF_RE.test(tg) ? "calculation"
       : OCCURRENCE_REF_RE.test(tg) ? "occurrence" : DERIVED_CONNECTION_ID_RE.test(tg) ? "derived_connection"
-      : normalizeType(OBJECT_TYPES[tg.split("-")[0]]) === "inquiry" ? "question" : null;
+      : normalizeType(OBJECT_TYPES[tg.split("-")[0] ?? ""]) === "inquiry" ? "question" : null;
     if (kind)
-      return { ok: false, reason: "LEG_NOT_GRADABLE", ...rowOf(CITE_LEG_GRADE_CHECKS, "LEG_NOT_GRADABLE"), project, target: tg, kind,
+      return { ok: false, reason: "LEG_NOT_GRADABLE", code: "LEG_NOT_GRADABLE", check: CITE_LEG_GRADE_CHECKS.LEG_NOT_GRADABLE.check, translation: CITE_LEG_GRADE_CHECKS.LEG_NOT_GRADABLE.translation, project, target: tg, kind,
                detail: localize("citation.index.leggrade_not_gradable", "this passage is not one your team holds a copy of, so a member does not grade it: the record works its grade out from what it rests on, or takes it from the other team's edition. Nothing was written.") };
     const held = leg.grade !== undefined && leg.grade !== null && String(leg.grade).trim() !== "";
     if (held && leg.grade_axis !== "capture")
-      return { ok: false, reason: "LEG_GRADE_OTHER_AXIS", ...rowOf(CITE_LEG_GRADE_CHECKS, "LEG_GRADE_OTHER_AXIS"), project, target: tg,
+      return { ok: false, reason: "LEG_GRADE_OTHER_AXIS", code: "LEG_GRADE_OTHER_AXIS", check: CITE_LEG_GRADE_CHECKS.LEG_GRADE_OTHER_AXIS.check, translation: CITE_LEG_GRADE_CHECKS.LEG_GRADE_OTHER_AXIS.translation, project, target: tg,
                axis: leg.grade_axis ?? null, grade: String(leg.grade),
                detail: localize("citation.index.leggrade_other_axis", "this passage already carries a grade of {grade} on the {axis} axis, and a passage carries one grade, so that grade is kept and nothing was written.", { grade: String(leg.grade), axis: String(leg.grade_axis ?? "unstated") }) };
     /* END DEC-49 REGION is-leggrade-leg */
@@ -1017,11 +1364,11 @@ export class Citation {
     /* DEC-49 REGION is-leggrade-ceiling */
     const subject = typeof doc.data.subject_entity === "string" && doc.data.subject_entity.trim() !== ""
       ? doc.data.subject_entity.trim() : null;
-    const reg = this.inquiry.earned(subject, [tg]);
+    const reg = inq.earned(subject, [tg]);
     const ceil = reg && reg.earned && reg.earned.capture ? reg.earned.capture[tg] : null;
-    const ceiling = ceil && ceil.mode === "ceiling" && BASIS_GRADES.includes(ceil.grade) ? ceil.grade : null;
+    const ceiling = ceil && ceil.mode === "ceiling" && typeof ceil.grade === "string" && BASIS_GRADES.includes(ceil.grade) ? ceil.grade : null;
     if (ceiling === null || BASIS_GRADES.indexOf(gr) < BASIS_GRADES.indexOf(ceiling))
-      return { ok: false, reason: "GRADE_OVER_CEILING", ...rowOf(CITE_LEG_GRADE_CHECKS, "GRADE_OVER_CEILING"), project, target: tg, grade: gr,
+      return { ok: false, reason: "GRADE_OVER_CEILING", code: "GRADE_OVER_CEILING", check: CITE_LEG_GRADE_CHECKS.GRADE_OVER_CEILING.check, translation: CITE_LEG_GRADE_CHECKS.GRADE_OVER_CEILING.translation, project, target: tg, grade: gr,
                ceiling, why: ceil && typeof ceil.why === "string" ? ceil.why : null,
                detail: ceiling === null
                  ? localize("citation.index.leggrade_no_ceiling", "the record cannot say how well your team's copy of {target} shows it, so it cannot support any grade here; nothing was written.", { target: tg })
@@ -1045,7 +1392,7 @@ export class Citation {
     if (bytes.length > INLINE_MAX)
       return { ok: false, reason: "CITATION_TOO_LARGE", project, bytes: bytes.length, limit: INLINE_MAX,
                detail: localize("citation.index.leggrade_too_large", "the reason would push this question's bundle.md past the 1MB inline limit; nothing has been written.") };
-    const promoted = this.#write(project, p, text, when, author, doc.data, doc.data.object_type ?? p.type);
+    const promoted = this.#write(obj.id, p, text, when, author, doc.data, doc.data.object_type ?? p.type);
     /* The write's refusals come back unchanged (inquiry R11): it judges the revised leg as it judges every other. */
     if (!promoted.ok) return { ...promoted, project };
     const role = typeof leg.role === "string" ? leg.role : null;
@@ -1062,6 +1409,7 @@ export class Citation {
    *  promoted, the edge and the answer exactly those `cite` writes for a one-member selection naming the question, at
    *  `report` weight (R7). So the case draws on the question (`leg-earning`'s `projectsDrawingOn`) without a member
    *  revising the whole document. Every refusal is one `cite` already answers, with its code and row; it mints none. */
+  /** @param {DrawArgs} [args] @returns {DrawAnswer} */
   drawQuestion({ project = null, inquiry = null, note = "", author = null, viewer = null, identity = null } = {}) {
     /* No selection is resolved, so no `owner` is read: the act names its one member itself. */
     const obj = this.#citingObject(project, viewer);
@@ -1076,7 +1424,7 @@ export class Citation {
 
     const nt = String(note ?? "");
     if (nt.length > NOTE_MAX || /["\\\r\n]/.test(nt))
-      return { ok: false, reason: "BAD_NOTE", ...rowOf(CITE_CHECKS, "BAD_NOTE"),
+      return { ok: false, reason: "BAD_NOTE", code: "BAD_NOTE", check: CITE_CHECKS.BAD_NOTE.check, translation: CITE_CHECKS.BAD_NOTE.translation,
                detail: localize("citation.index.a_note_is_at_most", "a note is at most 200 characters and cannot contain a quote, a backslash, or a newline") };
 
     /* The question, as `cite`'s optional question is judged (R1): an absent one and one this viewer may not see are
@@ -1084,30 +1432,29 @@ export class Citation {
     const qid = given(inquiry) ? String(inquiry).trim() : "";
     const qh = qid ? this.record.head(qid) : null;
     if (!qh || !this.membership.inSight(qid, viewer))
-      return { ok: false, reason: "NO_SUCH_QUESTION", ...rowOf(CITE_CHECKS, "NO_SUCH_QUESTION"), project, question: qid || null,
+      return { ok: false, reason: "NO_SUCH_QUESTION", code: "NO_SUCH_QUESTION", check: CITE_CHECKS.NO_SUCH_QUESTION.check, translation: CITE_CHECKS.NO_SUCH_QUESTION.translation, project, question: qid || null,
                detail: localize("citation.index.no_question_drawn_into_case", "no question by that id is one you can see, so it cannot be drawn into this case; nothing was written.") };
     if (normalizeType(qh.type) !== "inquiry")
-      return { ok: false, reason: "NOT_AN_INQUIRY", ...rowOf(CITE_CHECKS, "NOT_AN_INQUIRY"), project, question: qid,
+      return { ok: false, reason: "NOT_AN_INQUIRY", code: "NOT_AN_INQUIRY", check: CITE_CHECKS.NOT_AN_INQUIRY.check, translation: CITE_CHECKS.NOT_AN_INQUIRY.translation, project, question: qid,
                got: qh.type,
                detail: localize("citation.index.not_a_question_drawn_into", "{qid} is not a question, so it cannot be drawn into this case as one; nothing was written.", { qid }) };
     if (this.retiredNotCitable(qid))
-      return { ok: false, reason: "RETIRED_NOT_CITABLE", ...rowOf(CITE_CHECKS, "RETIRED_NOT_CITABLE"),
+      return { ok: false, reason: "RETIRED_NOT_CITABLE", code: "RETIRED_NOT_CITABLE", check: CITE_CHECKS.RETIRED_NOT_CITABLE.check, translation: CITE_CHECKS.RETIRED_NOT_CITABLE.translation,
                project, handle: null, offenders: [qid], drift: false,
                detail: localize("citation.index.the_team_has_retired_this", "the team has RETIRED this, recording that it is superseded or no longer stands, and drawing on it now would read to every later member as live support. Draw on what superseded it.") };
 
-    const doc = this.#document(project, localize("citation.index.projects_bundle_md_does_not_parse", "the project's own bundle.md does not parse under the restricted grammar"));
+    const doc = this.#document(obj.id, localize("citation.index.projects_bundle_md_does_not_parse", "the project's own bundle.md does not parse under the restricted grammar"));
     if (!doc.ok) return doc;
     /* SEVERED IS NOT ABSENT (R1's rule): a severed edge is a recorded decision, restored by `reinstate` (R4) with its
        own reason, never re-drawn. Any other `cites` edge to it means the case already draws on it. */
-    const edge = (Array.isArray(doc.data.references) ? doc.data.references : [])
-      .find((r) => r && typeof r === "object" && r.rel === "cites" && r.target === qid);
+    const edge = listOf(doc.data.references).map(mapOf)
+      .find((r) => !!r && r.rel === "cites" && r.target === qid);
     if (edge && edge.status === "severed")
-      return { ok: false, reason: "SEVERED_EDGE", ...rowOf(CITE_CHECKS, "SEVERED_EDGE"), project, handle: null,
+      return { ok: false, reason: "SEVERED_EDGE", code: "SEVERED_EDGE", check: CITE_CHECKS.SEVERED_EDGE.check, translation: CITE_CHECKS.SEVERED_EDGE.translation, project, handle: null,
                offenders: [qid], drift: false,
                detail: localize("citation.index.this_case_already_carries", "this case already carries a SEVERED edge to this question, which is a recorded decision to cut the dependency, not the absence of one. Drawing on it again would neither reverse that decision silently nor skip past it. Reinstating a severance is a separate action that records its own reason.") };
-    const base = { ok: true, project, handle: null, weight: "report", moved: false, drift: false };
     if (edge)
-      return { ...base, cited: [], alreadyCited: [qid], severed: [], question: null,
+      return { ok: true, project, handle: null, weight: "report", moved: false, drift: false, cited: [], alreadyCited: [qid], severed: [], question: null,
                bundleSha: p.bundleSha, rowVersion: null,
                detail: localize("citation.index.this_case_already_draws", "this case already draws on this question; nothing was written") };
 
@@ -1129,9 +1476,10 @@ export class Citation {
                requested: 1, bytes: bytes.length, limit: INLINE_MAX,
                roomFor: 0,
                detail: localize("citation.index.drawing_this_question_in_would", "drawing this question in would push this case's bundle.md past the 1MB inline limit. Every edge is written into the document; nothing has been written.") };
-    const promoted = this.#write(project, p, text, when, author, doc.data, doc.data.object_type ?? p.type);
+    const promoted = this.#write(obj.id, p, text, when, author, doc.data, doc.data.object_type ?? p.type);
     if (!promoted.ok) return { ...promoted, project, handle: null, drift: false };
-    return { ...base, cited: [qid], alreadyCited: [], severed: [], question: null, pinned_captures: { [qid]: null },
+    return { ok: true, project, handle: null, weight: "report", moved: false, drift: false,
+             cited: [qid], alreadyCited: [], severed: [], question: null, pinned_captures: { [qid]: null },
              bundleSha: promoted.bundleSha, rowVersion: promoted.rowVersion, gate: null, expires: null };
   }
 
@@ -1139,35 +1487,39 @@ export class Citation {
 
   /* R16, R17: only a named member rests a question on another team's finding or takes it back. A machine is record-grammar's
      whole question (`isMachineIdentity`), and the bare founder's viewer `admin` names no member (membership R43). */
+  /** @param {string | null} author @param {string | null} inquiry @returns {CitationRefused | null} */
   #importedMemberRefusal(author, inquiry) {
     /* DEC-49 REGION is-cite-imported-member */
     if (typeof author !== "string" || !author.trim() || isMachineIdentity(author) || author.trim().toLowerCase() === "admin")
-      return { ok: false, reason: "MACHINE_CANNOT_CITE_IMPORTED", ...rowOf(CITE_IMPORTED_CHECKS, "MACHINE_CANNOT_CITE_IMPORTED"), inquiry,
+      return { ok: false, reason: "MACHINE_CANNOT_CITE_IMPORTED", code: "MACHINE_CANNOT_CITE_IMPORTED", check: CITE_IMPORTED_CHECKS.MACHINE_CANNOT_CITE_IMPORTED.check, translation: CITE_IMPORTED_CHECKS.MACHINE_CANNOT_CITE_IMPORTED.translation, inquiry,
                detail: localize("citation.index.imported_member_only", "only a named member rests a question on another team's finding or takes it back; this came from an automated or unnamed credential, so nothing was written.") };
     /* END DEC-49 REGION is-cite-imported-member */
     return null;
   }
 
   /* The question both acts name, through sight (R9) and then its type. */
+  /** @param {string | null} inquiry @param {string | null} viewer @returns {CitingObject | CitingRefusal | CitationRefused} */
   #importedQuestion(inquiry, viewer) {
     const obj = this.#citingObject(inquiry, viewer);
     if (!obj.ok) return obj;
     if (normalizeType(obj.head.type) !== "inquiry")
-      return { ok: false, reason: "NOT_AN_INQUIRY", ...rowOf(CITE_CHECKS, "NOT_AN_INQUIRY"), inquiry, got: obj.head.type,
+      return { ok: false, reason: "NOT_AN_INQUIRY", code: "NOT_AN_INQUIRY", check: CITE_CHECKS.NOT_AN_INQUIRY.check, translation: CITE_CHECKS.NOT_AN_INQUIRY.translation, inquiry, got: obj.head.type,
                detail: localize("citation.index.imported_not_a_question", "{inquiry} is not a question, and another team's finding is cited from a question; nothing was written.", { inquiry: String(inquiry) }) };
     return obj;
   }
 
   /* R16: what the other team's case published, read once the leg stands, from accepted-work's one door: the group, the
      case, the edition and the acceptance (by, at, reason), and how many flags are open on it. Null when it cannot be read. */
+  /** @param {string} ref @param {number} edition @param {string | null} viewer @returns {Origin | null} */
   #originOf(ref, edition, viewer) {
     const aw = this.acceptedWork;
     if (!aw || typeof aw.acceptedFinding !== "function") return null;
     try {
       const a = aw.acceptedFinding({ ref, edition, viewer });
-      if (!isObj(a) || a.absent === true || a.unreadable === true || !isObj(a.acceptance)) return null;
+      if (!a || !isObj(a) || ("absent" in a && a.absent === true) || ("unreadable" in a && a.unreadable === true)
+          || !("acceptance" in a) || !a.acceptance || !isObj(a.acceptance)) return null;
       const f = typeof aw.openFlagsOn === "function" ? aw.openFlagsOn({ ref, edition, viewer }) : null;
-      const open = isObj(f) && Array.isArray(f.flags) ? f.flags.length : null;
+      const open = f && isObj(f) && "flags" in f && Array.isArray(f.flags) ? f.flags.length : null;
       return { group: a.group ?? null, case: a.case ?? null, edition: a.edition ?? edition, finding: a.finding ?? null,
                acceptance: { by: a.acceptance.by ?? null, at: a.acceptance.at ?? null, reason: a.acceptance.reason ?? null },
                openFlags: open };
@@ -1178,7 +1530,8 @@ export class Citation {
    *  the question's `basis[]`, `target`, `target_edition`, `role` and `note`, nothing else. No grade is written: the leg
    *  is read as the edition publishes it, never stronger (`strength` R33), and the target is not in `references[]`
    *  (`inquiry-grammar` R11). Whether the edition is accepted is not asked here: the write asks it (`accepted-work` R3,
-   *  R4), and its refusal comes back unchanged inside `BASIS_REFUSED`. */
+   *  R4), and its refusal comes back unchanged inside `BASIS_REFUSED`.
+   *  @param {ImportedArgs} [args] @returns {ImportedAnswer} */
   citeImported({ inquiry = null, import: importId = null, finding = null, edition = null, role = null, note = "",
                  author = null, viewer = null, identity = null } = {}) {
     const machine = this.#importedMemberRefusal(author, inquiry);
@@ -1190,37 +1543,37 @@ export class Citation {
     /* DEC-49 REGION is-cite-imported-shape */
     const ref = importedFindingRef(importId, finding);
     if (!ref)
-      return { ok: false, reason: "IMPORTED_REF_MALFORMED", ...rowOf(CITE_IMPORTED_CHECKS, "IMPORTED_REF_MALFORMED"), inquiry,
+      return { ok: false, reason: "IMPORTED_REF_MALFORMED", code: "IMPORTED_REF_MALFORMED", check: CITE_IMPORTED_CHECKS.IMPORTED_REF_MALFORMED.check, translation: CITE_IMPORTED_CHECKS.IMPORTED_REF_MALFORMED.translation, inquiry,
                detail: localize("citation.index.imported_ref_malformed", "the import and the finding named here do not spell another team's finding, so there is nothing to rest the question on; nothing was written.") };
     const ed = editionOf(edition);
     if (ed === null)
-      return { ok: false, reason: "IMPORTED_EDITION_MALFORMED", ...rowOf(CITE_IMPORTED_CHECKS, "IMPORTED_EDITION_MALFORMED"), inquiry, ref,
+      return { ok: false, reason: "IMPORTED_EDITION_MALFORMED", code: "IMPORTED_EDITION_MALFORMED", check: CITE_IMPORTED_CHECKS.IMPORTED_EDITION_MALFORMED.check, translation: CITE_IMPORTED_CHECKS.IMPORTED_EDITION_MALFORMED.translation, inquiry, ref,
                detail: localize("citation.index.imported_edition_malformed", "an edition is a whole number of one or more, the edition of the other team's case your team accepted, because each edition is its own document with its own published grades; nothing was written.") };
     /* END DEC-49 REGION is-cite-imported-shape */
 
-    if (!this.inquiry || !Array.isArray(this.inquiry.BASIS_ROLES))
+    const roles = this.inquiry ? this.inquiry.BASIS_ROLES : undefined;
+    if (!this.inquiry || !Array.isArray(roles))
       return { ok: false, reason: "INQUIRY_UNAVAILABLE", inquiry,
                detail: localize("citation.index.citing_onto_a_question_needs", "citing onto a question needs the inquiry module's role vocabulary, leg grammar and earned registry, and your team's Civicsmith was created without them, so nothing was written.") };
-    const roles = this.inquiry.BASIS_ROLES;
     const rl = role === null || role === undefined || String(role) === "" ? null : String(role);
     if (rl === null)
-      return { ok: false, reason: "NO_ROLE", ...rowOf(CITE_CHECKS, "NO_ROLE"), inquiry, ref, roles: roles.slice(),
+      return { ok: false, reason: "NO_ROLE", code: "NO_ROLE", check: CITE_CHECKS.NO_ROLE.check, translation: CITE_CHECKS.NO_ROLE.translation, inquiry, ref, roles: roles.slice(),
                detail: localize("citation.index.a_leg_of_a_questions_basis", "a leg of a question's basis says what the material DOES for the answer, and this call does not say. It is never assumed: a leg that cuts against the case is first-class here, and guessing would put a claim about your own reasoning in the record that you did not make. State role as one of: {roles}.", { roles: roles.join(", ") }) };
     if (!roles.includes(rl))
-      return { ok: false, reason: "BAD_ROLE", ...rowOf(CITE_CHECKS, "BAD_ROLE"), inquiry, ref, got: rl, roles: roles.slice(),
+      return { ok: false, reason: "BAD_ROLE", code: "BAD_ROLE", check: CITE_CHECKS.BAD_ROLE.check, translation: CITE_CHECKS.BAD_ROLE.translation, inquiry, ref, got: rl, roles: roles.slice(),
                detail: localize("citation.index.rl_is_not_a_role", "'{rl}' is not a role a basis leg can carry. The set is closed and is published by op=affordances beside the act: {roles}.", { rl, roles: roles.join(", ") }) };
     const nt = String(note ?? "");
     if (nt.length > NOTE_MAX || /["\\\r\n]/.test(nt))
-      return { ok: false, reason: "BAD_NOTE", ...rowOf(CITE_CHECKS, "BAD_NOTE"),
+      return { ok: false, reason: "BAD_NOTE", code: "BAD_NOTE", check: CITE_CHECKS.BAD_NOTE.check, translation: CITE_CHECKS.BAD_NOTE.translation,
                detail: localize("citation.index.a_note_is_at_most", "a note is at most 200 characters and cannot contain a quote, a backslash, or a newline") };
 
-    const doc = this.#document(inquiry, localize("citation.index.projects_bundle_md_does_not_parse", "the project's own bundle.md does not parse under the restricted grammar"));
+    const doc = this.#document(obj.id, localize("citation.index.projects_bundle_md_does_not_parse", "the project's own bundle.md does not parse under the restricted grammar"));
     if (!doc.ok) return doc;
     /* Already resting on this finding: ok, nothing written. A later edition is `reevaluation`'s act (DEC-12), not a second leg. */
-    const held = (Array.isArray(doc.data.basis) ? doc.data.basis : []).find((l) => isObj(l) && l.target === ref);
+    const held = listOf(doc.data.basis).map(mapOf).find((l) => !!l && l.target === ref);
     if (held)
       return { ok: true, inquiry, citingObjectType: "inquiry", cited: [], alreadyCited: [ref],
-               edition: Number.isInteger(held.target_edition) ? held.target_edition : null,
+               edition: typeof held.target_edition === "number" && Number.isInteger(held.target_edition) ? held.target_edition : null,
                bundleSha: p.bundleSha, rowVersion: null,
                detail: localize("citation.index.imported_already_cited", "this question already rests on that finding; nothing was written. Moving to a later edition is the re-evaluation's act, not a second leg.") };
 
@@ -1240,7 +1593,7 @@ export class Citation {
       return { ok: false, reason: "CITATION_TOO_LARGE", inquiry, bytes: bytes.length, limit: INLINE_MAX,
                detail: localize("citation.index.imported_would_be_too_large", "resting on this finding would push this question's bundle.md past the 1MB inline limit; nothing has been written.") };
 
-    const promoted = this.#write(inquiry, p, text, when, author, doc.data, doc.data.object_type ?? p.type);
+    const promoted = this.#write(obj.id, p, text, when, author, doc.data, doc.data.object_type ?? p.type);
     /* The write's refusals come back unchanged: BASIS_REFUSED carrying IMPORTED_NOT_ACCEPTED (C-21.4) or ACCEPTED_WORK_UNREADABLE
        (C-21.5) from accepted-work's check, DIVIDED_CANNOT_RESTRUCTURE, the rest of inquiry R11's. */
     if (!promoted.ok) return { ...promoted, inquiry };
@@ -1254,7 +1607,8 @@ export class Citation {
 
   /** R17 (T51; K4189; R15): TAKING THAT LEG BACK. `sever` cannot (an imported leg is not in `references[]`), so this
    *  removes the leg from the live `basis[]` with a Session Log entry; the earlier bytes stay in history and each frozen
-   *  version keeps its copy (`basis-versions` R29). */
+   *  version keeps its copy (`basis-versions` R29).
+   *  @param {WithdrawArgs} [args] @returns {WithdrawnAnswer} */
   withdrawImported({ inquiry = null, import: importId = null, finding = null, reason = "", author = null, viewer = null,
                      identity = null } = {}) {
     const machine = this.#importedMemberRefusal(author, inquiry);
@@ -1271,10 +1625,10 @@ export class Citation {
       return { ok: false, reason: "BAD_REASON",
                detail: localize("citation.index.a_reason_is_at_most", "a reason is at most {max} characters and cannot contain a quote, a backslash, or a newline: the restricted frontmatter grammar has no escapes, so those would reshape the document rather than appear in it", { max: String(EDGE_REASON_MAX) }) };
 
-    const doc = this.#document(inquiry, localize("citation.index.projects_bundle_md_does_not_parse", "the project's own bundle.md does not parse under the restricted grammar"));
+    const doc = this.#document(obj.id, localize("citation.index.projects_bundle_md_does_not_parse", "the project's own bundle.md does not parse under the restricted grammar"));
     if (!doc.ok) return doc;
     const ref = importedFindingRef(importId, finding);
-    const resting = ref !== null && (Array.isArray(doc.data.basis) ? doc.data.basis : []).some((l) => isObj(l) && l.target === ref);
+    const resting = ref !== null && listOf(doc.data.basis).some((v) => { const l = mapOf(v); return !!l && l.target === ref; });
     if (!resting)
       return { ok: false, reason: "NOT_CITED", inquiry, ref,
                detail: localize("citation.index.imported_not_cited", "this question holds no leg on that finding, so there is nothing to take back. A leg on a document or a question is severed, not withdrawn.") };
@@ -1294,7 +1648,7 @@ export class Citation {
     if (bytes.length > INLINE_MAX)
       return { ok: false, reason: "CITATION_TOO_LARGE", inquiry, bytes: bytes.length, limit: INLINE_MAX,
                detail: localize("citation.index.imported_withdraw_too_large", "the reason would push this question's bundle.md past the 1MB inline limit; nothing has been written.") };
-    const promoted = this.#write(inquiry, p, text, when, author, doc.data, doc.data.object_type ?? p.type);
+    const promoted = this.#write(obj.id, p, text, when, author, doc.data, doc.data.object_type ?? p.type);
     if (!promoted.ok) return { ...promoted, inquiry };
     return { ok: true, inquiry, citingObjectType: "inquiry", withdrawn: [ref], editions, why,
              bundleSha: promoted.bundleSha, rowVersion: promoted.rowVersion };
@@ -1303,18 +1657,21 @@ export class Citation {
 
 /* ------------------------------------------------------------------ reaching it */
 
-const instances = new WeakMap();
+const instances = new WeakMap(/** @type {[CitationHost, Citation][]} */ ([]));
 
 /* inquiry's services this module builds against (inquiry R13, R5, R4, and R12's leg projection read back for R13,
    `restingOn`; K2132), from its instance and its exports. */
+/** @param {InquiryInstance} k @returns {WiredInquiry} */
 export function inquiryServices(k) {
   return { earned: (subject, targets, contentIds) => k.earned(subject, targets, contentIds), checkLegExtentGrammar, BASIS_ROLES,
            restingOn: (targetId) => k.restingOn(targetId) };
 }
 
+/** K61. @param {CitationHost} host @param {CitationDeps} [deps] @returns {Citation} */
 export function citationOf(host, deps) {
   let c = instances.get(host);
   if (!c) {
+    /** @type {CitationDeps} */
     const d = deps || {};
     const record = d.record || recordOf(host);
     const membership = d.membership || membershipOf(host, { record });
@@ -1324,12 +1681,13 @@ export function citationOf(host, deps) {
     const inquiry = d.inquiry || inquiryServices(inquiryOf(host, { record, membership, promotion, content }));
     const provenance = d.provenance || provenanceOf(host, { record, membership, promotion });
     const acceptedWork = d.acceptedWork || acceptedWorkOf(host, { record, promotion });
-    c = new Citation({ ...d, storage: d.storage || host.storage, record, membership, promotion, content, retrieval, provenance, inquiry, acceptedWork });
+    const made = new Citation({ ...d, storage: d.storage || host.storage, record, membership, promotion, content, retrieval, provenance, inquiry, acceptedWork });
+    c = made;
     instances.set(host, c);
     /* R13 (retrieval R76): the read registered once, at start, against the one retrieval instance `findIn` runs on (the
        plane's boot reaches this factory before the first request). A stand-in that offers no registration is left alone. */
     if (retrieval && typeof retrieval.registerRecordedBy === "function")
-      retrieval.registerRecordedBy("citation", (a) => c.recordedBy(a));
+      retrieval.registerRecordedBy("citation", (/** @type {RecordedArgs} */ a) => made.recordedBy(a));
   }
   return c;
 }
@@ -1337,24 +1695,33 @@ export function citationOf(host, deps) {
 /* The Durable Object routes this module answers, as entries of the plane's one route map (plane R5: `routes` spreads
    them in, and control-plane's `dispatch` answers every store request over it; K3). `url` carries the control plane's stamps (`viewer`, `owner`, `author`, `identity`); weight is never read
    from the caller (R7). */
+/** @param {unknown} raw @returns {unknown} */
 function foundParam(raw) {
   if (raw === null || raw === undefined) return null;
   if (typeof raw !== "string") return raw;
   try { return JSON.parse(raw); } catch { return raw; }
 }
 
+/** @param {Citation} c @param {URL} url @param {unknown} [body] the POST body, read where it is an object (R20)
+ *  @returns {CitationOps} */
 export function citationOps(c, url, body) {
-  const q = (key) => url.searchParams.get(key);
+  const q = (/** @type {string} */ key) => url.searchParams.get(key);
   /* C31, R20 (K4308): `cite` WRITES, so it takes its fields from the POST body; where the body does not carry one, the
      address's value is still read (a caller not yet moved), and the body wins where both are sent. A call naming no source
      is refused CITE_ONE_SOURCE, writing nothing. The door's stamps (`viewer`, `owner`, `author`, `identity`) stay in the
      address. Weight is read from nowhere (R7). */
-  const b = isObj(body) ? body : {};
+  /* The request this module's own ops serve is its own to read (R20): the body's fields by name. */
+  const b = isObj(body) ? /** @type {{readonly [field: string]: unknown}} */ (body) : {};
+  /** @param {string} key @returns {boolean} */
   const has = (key) => b[key] !== undefined && b[key] !== null;
+  /** @param {string} key @returns {string | null} */
   const s = (key) => (has(key) ? String(b[key]) : q(key));
   const bag = [...url.searchParams].filter(([k]) => k === "content_id" || k.startsWith("extent_"));
-  const part = Object.fromEntries([...bag, ...Object.entries(b).filter(([k]) => k === "content_id" || k.startsWith("extent_"))
-                                                              .map(([k, v]) => [k, v === null || v === undefined ? "" : String(v)])]);
+  /** @type {{[field: string]: string}} */
+  const part = {};
+  for (const [k, v] of bag) part[k] = v;
+  for (const [k, v] of Object.entries(b).filter(([k]) => k === "content_id" || k.startsWith("extent_")))
+    part[k] = v === null || v === undefined ? "" : String(v);
   return {
     cite: () => c.cite({
       project: s("project"), handle: s("handle"), viewer: q("viewer"), owner: q("owner"),
