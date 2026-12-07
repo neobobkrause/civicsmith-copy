@@ -12,7 +12,7 @@ import { CONTRADICTION_COORDINATES, PLURALITY_DIFFERENCES, DISSOLVED_BY, NORM_CA
   from "../../../src/inquiry/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
-/** @import { Promoted, Row } from "./fixture.mjs" */
+/** @import { Promoted, Row, InquiryOpts } from "./fixture.mjs" */
 
 /** A member map as inquiry's step answers it through the promotion (R39), each member read by the test.
  *  @typedef {{[member: string]: unknown}} Fields */
@@ -64,7 +64,7 @@ const Q = "INQ-2026-0001-q";
 const link = (c = CAND) => ["contradiction:", `  candidate: ${c}`];
 /* a concluded document as `basis-versions`' conclude leaves it (the fields C-2.8 asks for), without a resolution */
 const concluded = ['conclusion: "they differ in scope"', 'falsifier: "a document naming one scope for both"'];
-/** @param {string[]} extra @param {{state?: string, prior?: string}} [opts] */
+/** @param {string[]} extra @param {InquiryOpts} [opts] */
 const doc = (extra, opts = {}) => inquiryMd(Q, { legs: [{ target: A }, { target: B, role: "cuts_against" }], extra, ...opts });
 function setup() { const w = world(); w.doc(A); w.doc(B); return w; }
 /** The codes a refused promotion's findings name. @param {Promoted} r @returns {unknown[]} */

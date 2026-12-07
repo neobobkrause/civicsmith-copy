@@ -12,6 +12,7 @@ import { Inquiry, inquiryLegGrades, legCapped } from "../../../src/inquiry/index
 import { hiddenBundles } from "../../../src/membership/index.mjs";
 /** @import { Subquery } from "../../../src/membership/index.mjs" */
 /** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+/** @import { WorldOptions } from "./fixture.mjs" */
 
 /** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
@@ -109,6 +110,7 @@ test("R52 (1) R63: through op=stats' source the figure is the caller's sight, an
    replayed legs stating a letter above each (a replay is exempt from the earned arm at the write, R11, so the stated
    letter stands in the bytes and the ceiling caps it at the read). */
 const DB = "INFO-2026-0610-direct", DC = "INFO-2026-0611-archive", DU = "INFO-2026-0612-unruled", NONE = "INFO-2026-0619-none";
+/** @param {WorldOptions} [opts] */
 function legCorpus(opts = {}) {
   const w = world(opts);
   w.doc(DB, ["direct"]);
