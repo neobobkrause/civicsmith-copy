@@ -40,7 +40,8 @@ test("R3: a version's leg on an imported finding reference passes C-25.10 and C-
   for (const bad of BAD) {
     const b = withRefs("first", [[REF, 2, bad]]);
     const second = b.legs[1];
-    if ("target_edition" in bad && second) delete second.target_edition;
+    if ("target_edition" in bad && typeof second === "object" && second !== null && !Array.isArray(second))
+      delete second.target_edition;
     /** @type {Finding[]} */
     const f = [];
     basisVersionFindings(fmOf(b), f);

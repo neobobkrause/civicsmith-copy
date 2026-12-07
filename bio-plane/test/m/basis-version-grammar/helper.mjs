@@ -2,34 +2,42 @@
    findings of the grammar over it). The module is pure, so no record, promotion or instance is built here; the arms that
    drive a promotion stay in `basis-versions`. */
 import { basisVersionFindings } from "../../../src/basis-version-grammar/index.mjs";
-/** @import { Finding, FrontMap, FrontValue } from '../../../src/record-grammar/frontmatter.mjs' */
+/** @import { Finding, FrontList, FrontMap, FrontValue } from '../../../src/record-grammar/frontmatter.mjs' */
 
 /** The fields a test overrides on the helper's version; one given as undefined is left out, as a missing field is.
  *  @typedef {{[field: string]: FrontValue | undefined}} Overrides */
-/** A block of rows, the fixture's `version`. @typedef {{versions: FrontMap[], grounds: FrontMap[], legs: FrontMap[]}} Block */
+/** A block of rows, the fixture's `version`. @typedef {{versions: FrontList, grounds: FrontList, legs: FrontList}} Block */
 
 export const T = "2026-09-27T00:00:00Z";
 export const DOC = "INFO-2026-0001-a", DOC2 = "INFO-2026-0002-b", Q = "INQ-2026-0001-q", Q2 = "INQ-2026-0002-r";
 
 /** A frontmatter object with one well-formed version, overridable per field.
- *  @param {{v?: Overrides, legs?: FrontMap[] | null, grounds?: FrontMap[] | null, more?: FrontValue[]}} [o]
+ *  @param {{v?: Overrides, legs?: FrontList | null, grounds?: FrontList | null, more?: FrontList}} [o]
  *  @returns {FrontMap} */
 export function fm({ v = {}, legs = null, grounds = null, more = [] } = {}) {
   /** @type {FrontMap} */
-  const base = {};
-  /** @type {Overrides} */
-  const fields = { name: "first", description: "the first account of it", relationship: "and", state: "suggested",
-                   hidden: false, derived_from: null, ...v };
-  for (const k of Object.keys(fields)) { const x = fields[k]; if (x !== undefined) base[k] = x; }
+  const base = { name: "first", description: "the first account of it", relationship: "and", state: "suggested",
+                 hidden: false, derived_from: null };
+  /* each override in turn; one given as undefined leaves the field out */
+  for (const k of Object.keys(v)) { const x = v[k]; if (x === undefined) delete base[k]; else base[k] = x; }
   /* the default rows name the version as `base.name` does; a name left out is a row naming none */
-  const name = base.name;
   /** @type {FrontMap} */
-  const ofVersion = name === undefined ? {} : { version: name };
+  const ground = { ground: "main", asserted_by: "member:alice", at: T };
+  /** @type {FrontMap} */
+  const leg = { target: DOC, role: "supports", ground: "main" };
+  const name = base.name;
+  if (name !== undefined) { ground.version = name; leg.version = name; }
+  /** @type {FrontList} */
+  const versions = [base, ...more];
+  /** @type {FrontList} */
+  const defaultGrounds = [ground];
+  /** @type {FrontList} */
+  const defaultLegs = [leg];
   return {
     id: Q, object_type: "inquiry",
-    basis_versions: [base, ...more],
-    basis_version_grounds: grounds ?? [{ ...ofVersion, ground: "main", asserted_by: "member:alice", at: T }],
-    basis_version_legs: legs ?? [{ ...ofVersion, target: DOC, role: "supports", ground: "main" }],
+    basis_versions: versions,
+    basis_version_grounds: grounds ?? defaultGrounds,
+    basis_version_legs: legs ?? defaultLegs,
   };
 }
 
@@ -47,12 +55,27 @@ export const codes = (x) => findingsOf(x).filter((y) => y.severity === "error").
 /** A well-formed one-part version block over `targets`, named `name`, as frontmatter rows (the fixture's `version`).
  *  @param {string} name @param {readonly FrontValue[]} targets @param {FrontMap} [extra] @returns {Block} */
 export function version(name, targets, extra = {}) {
-  return {
-    versions: [{ name, description: `the reading called ${name}`, relationship: "and", state: "suggested", hidden: false,
-                 derived_from: null, author: "member:alice", at: T, ...extra }],
-    grounds: targets.length ? [{ version: name, ground: "main", asserted_by: "member:alice", at: T }] : [],
-    legs: targets.map((t) => ({ version: name, target: t, role: "supports", ground: "main" })),
-  };
+  /** @type {FrontMap} */
+  const row = { name, description: `the reading called ${name}`, relationship: "and", state: "suggested", hidden: false,
+                derived_from: null, author: "member:alice", at: T };
+  for (const k of Object.keys(extra)) { const x = extra[k]; if (x !== undefined) row[k] = x; }
+  /** @type {FrontList} */
+  const grounds = [];
+  if (targets.length) {
+    /** @type {FrontMap} */
+    const g = { version: name, ground: "main", asserted_by: "member:alice", at: T };
+    grounds.push(g);
+  }
+  /** @type {FrontList} */
+  const legs = [];
+  for (const t of targets) {
+    /** @type {FrontMap} */
+    const l = { version: name, target: t, role: "supports", ground: "main" };
+    legs.push(l);
+  }
+  /** @type {FrontList} */
+  const versions = [row];
+  return { versions, grounds, legs };
 }
 
 /** A block of rows (`version`'s shape) as an inquiry's frontmatter. @param {Block} b @returns {FrontMap} */

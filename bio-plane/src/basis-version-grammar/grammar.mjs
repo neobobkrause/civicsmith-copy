@@ -216,7 +216,7 @@ export function basisVersionFindings(fm, findings) {
   }
 
   /** @type {Map<string, number>} */
-  const byName = new Map();               // name -> index in basis_versions[]
+  const byName = new Map([]);               // name -> index in basis_versions[]
   for (let i = 0; i < rows.length; i++) {
     const v = rows[i];
     if (!v || typeof v !== 'object' || Array.isArray(v)) {
@@ -298,7 +298,7 @@ export function basisVersionFindings(fm, findings) {
   /* THE JOINED ARRAYS. Orphans first, so a typo in `version` is named as a typo
      rather than surfacing three checks later as a version with no legs. */
   /** @type {Map<string, Array<[number, FrontMap]>>} */
-  const legsOf = new Map();               // version name -> [ [index, leg] ]
+  const legsOf = new Map([]);               // version name -> [ [index, leg] ]
   for (let i = 0; i < legRows.length; i++) {
     const l = fieldsOf(legRows[i]);
     const vn = typeof l.version === 'string' ? l.version.trim() : '';
@@ -320,7 +320,7 @@ export function basisVersionFindings(fm, findings) {
      and a duplicate label are each already their own C-25.6 finding below, and a
      version does not earn the licence by declaring its one real part twice. */
   /** @type {Map<string, Set<string>>} */
-  const partsOf = new Map();              // version name -> Set(distinct valid label)
+  const partsOf = new Map([]);              // version name -> Set(distinct valid label)
   for (const row0 of groundRows) {
     const g0 = fieldsOf(row0);
     const vn0 = typeof g0.version === 'string' ? g0.version.trim() : '';
@@ -333,7 +333,7 @@ export function basisVersionFindings(fm, findings) {
   }
 
   /** @type {Map<string, Map<string, number>>} */
-  const groundsOf = new Map();            // version name -> Map(label -> row index)
+  const groundsOf = new Map([]);            // version name -> Map(label -> row index)
   for (let i = 0; i < groundRows.length; i++) {
     const g = fieldsOf(groundRows[i]);
     const vn = typeof g.version === 'string' ? g.version.trim() : '';
@@ -347,7 +347,7 @@ export function basisVersionFindings(fm, findings) {
       continue;
     }
     let declaredOf = groundsOf.get(vn);
-    if (!declaredOf) { declaredOf = new Map(); groundsOf.set(vn, declaredOf); }
+    if (!declaredOf) { declaredOf = new Map([]); groundsOf.set(vn, declaredOf); }
     if (declaredOf.has(label)) {
       push('VERSION_GROUND_UNASSERTED', localize('basis-versions.grammar.basis_version_grounds_i_declares', 'basis_version_grounds[{i}] declares \'{label}\' a second time for version \'{vn}\': one ground, one assertion, one member answering for it', { i: String(i), label: String(label), vn: String(vn) }));
       continue;
@@ -410,7 +410,7 @@ export function basisVersionFindings(fm, findings) {
   /* PER VERSION: the legs, the partition, and the relationship it claims. */
   for (const [name, i] of byName) {
     const legs = legsOf.get(name) || [];
-    const declared = groundsOf.get(name) || new Map();
+    const declared = groundsOf.get(name) || new Map([]);
     /** @type {Set<string>} */
     const labels = new Set();
 
