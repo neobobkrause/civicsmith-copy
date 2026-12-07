@@ -122,11 +122,24 @@ CREATE TABLE IF NOT EXISTS ai_use_migrations (
 );
 `;
 
-const CLASSES = Object.freeze({ purge: "clear", expunge: "none", export: "admin-only", sight: "group", derive: "stored",
-  version_chain: false });
+/**
+ * R7: one table's declaration to record-core (its R21): its name, the columns keying a row to a project, and its classes.
+ * @typedef {Object} TableDecl
+ * @property {string} name
+ * @property {readonly string[]} keys
+ * @property {string} purge
+ * @property {string} expunge
+ * @property {string} export
+ * @property {string} sight
+ * @property {string} derive
+ * @property {boolean} version_chain
+ */
+const CLASSES = { purge: "clear", expunge: "none", export: "admin-only", sight: "group", derive: "stored",
+  version_chain: false };
 
 /* R7: each table's declaration. `keys: []` is cleared by the whole-store purge only; `keys: ["project_id"]` also by the
    purge of the project the row names. */
+/** @type {readonly TableDecl[]} */
 export const AI_USE_TABLES = Object.freeze([
   { name: "ai_usage", keys: [] },
   { name: "ai_use_acts", keys: [] },
@@ -136,4 +149,8 @@ export const AI_USE_TABLES = Object.freeze([
   { name: "ai_limit_history", keys: ["project_id"] },
   { name: "ai_limit_reached", keys: ["project_id"] },
   { name: "ai_explore_asks", keys: ["project_id"] },
-].map((t) => Object.freeze({ ...t, keys: Object.freeze([...t.keys]), ...CLASSES })));
+].map((t) => {
+  /** @type {TableDecl} */
+  const d = { ...t, keys: Object.freeze([...t.keys]), ...CLASSES };
+  return Object.freeze(d);
+}));

@@ -4,13 +4,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { standard, usage } from "./fixture.mjs";
+/** @import { World } from "./fixture.mjs" */
 
 const AT = "2026-10-09T12:00:00Z";
+/** @param {World} w */
 const counter = (w) => w.rows(`SELECT * FROM ai_usage ORDER BY owner, member, day, use, mode`);
 
 test("R15 two conversations under one act answer two by_model entries, first seen first, their calls summed per model and effort (claude-sonnet-5-5 low twice, claude-opus-5-5 medium once: 2 and 1 calls); the act's calls are their sum", async () => {
   const w = await standard();
-  const conv = (model, effort) => w.u.countUsage({ owner: "member:ann", member: "ann", use: "run", mode: "run", model, effort,
+  const conv = (/** @type {string} */ model, /** @type {string} */ effort) => w.u.countUsage({ owner: "member:ann", member: "ann", use: "run", mode: "run", model, effort,
     usage: usage(10, 2), calls: 1, at: AT, act: "RUN-R15" });
   for (const r of [conv("claude-sonnet-5-5", "low"), conv("claude-opus-5-5", "medium"), conv("claude-sonnet-5-5", "low")]) assert.equal(r.ok, true);
   const a = w.u.actualOf({ run: "RUN-R15", viewer: "ann" });
@@ -40,9 +42,9 @@ test("R15 an effort is a lowercase word of at most 16 letters, or null where non
   for (const effort of ["Low!", "MEDIUM", "abcdefghijklmnopq", "", " low", 3, true]) {
     const r = w.u.countUsage({ owner: "member:ann", member: "ann", use: "run", mode: "run", model: "m", effort, usage: usage(1),
       calls: 1, at: AT, act: "RUN-BAD" });
-    assert.deepEqual([r.ok, r.code], [false, "AI_RUN_CONSUME_INVALID"], JSON.stringify(effort));
+    assert.deepEqual([r.ok, "code" in r ? r.code : undefined], [false, "AI_RUN_CONSUME_INVALID"], JSON.stringify(effort));
     const ask = w.u.countAskUsage({ member: "ann", mode: "ask", model: "m", effort, usage: usage(1), calls: 1, at: AT, owner: "member:ann" });
-    assert.deepEqual([ask.ok, ask.code], [false, "AI_RUN_CONSUME_INVALID"], JSON.stringify(effort));
+    assert.deepEqual([ask.ok, "code" in ask ? ask.code : undefined], [false, "AI_RUN_CONSUME_INVALID"], JSON.stringify(effort));
   }
   assert.equal(w.snapshot(), before, "nothing was counted, measured or recorded");
   /* the boundary: sixteen letters pass, and a stated effort counts */
@@ -63,7 +65,9 @@ test("R15 an entry stating neither model nor effort is kept as {model: null, eff
     { model: null, effort: "low", calls: 2 },
   ]);
   /* negative control: a model's name and an effort's word are each kept as stated, never swapped */
-  assert.notDeepEqual(w.u.actualOf({ run: "RUN-N", viewer: "ann" }).by_model[1], { model: null, effort: "claude-haiku-5-5", calls: 1 });
+  const byModel = w.u.actualOf({ run: "RUN-N", viewer: "ann" }).by_model;
+  assert.ok(byModel);
+  assert.notDeepEqual(byModel[1], { model: null, effort: "claude-haiku-5-5", calls: 1 });
 });
 
 test("R15 a count without an act keeps no model or effort measure: the act table holds only acts' own rows (negative control)", async () => {
