@@ -12,18 +12,25 @@ import { combine } from "../../../../jurisdictions/index.mjs";
 const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b", C = "ACTN-2026-0003-c";
 const M = V("alice");
 const TWO = ["test-port-ellery", "oakland-alameda"];
+/** @param {string[]} ids */
 const view = (ids) => combine(ids).view;
 const HALIFAX = "America/Halifax", LA = "America/Los_Angeles";
 /* An office the test profile gives (Halifax), one oakland-alameda gives (Los Angeles), and one no profile gives. */
+/** @param {string} role @param {string} body @returns {string[]} */
 const office = (role, body) => ["counterparty:", "  state: named", `  role: ${role}`, `  body: ${body}`];
 const HAL = office("Town Clerk", "City of Port Ellery");
 const LAX = office("Controller", "Finance Department");
 const NONE = office("Town Clerk", "Town of Port Ellery");
 const UNDET = ["counterparty:", "  state: undetermined", "  basis: not yet known"];
+/** An action's front matter as the parser reads `cp`'s lines and its kind.
+ *  @param {readonly string[]} cp @param {string} [kind] @returns {{action_kind: string, counterparty?: {[part: string]: string}}} */
 const fm = (cp, kind = "other") => {
+  /** @type {{action_kind: string, counterparty?: {[part: string]: string}}} */
   const o = { action_kind: kind };
+  /** @param {number} i */
+  const line = (i) => cp[i] ?? assert.fail(`no line ${i} of the counterparty`);
   if (cp === UNDET) o.counterparty = { state: "undetermined", basis: "not yet known" };
-  else o.counterparty = { state: "named", role: cp[2].slice(8), body: cp[3].slice(8) };
+  else o.counterparty = { state: "named", role: line(2).slice(8), body: line(3).slice(8) };
   return o;
 };
 /* A pending entry due on 28 September. */
@@ -71,7 +78,7 @@ test("R100 R12 actionFacts' clock_overdue is judged in the action's zone: an off
   assert.equal(actions.actionFacts(hal, BETWEEN, v).clock_overdue, true, "already the 29th in Halifax");
   assert.equal(actions.actionFacts(lax, AFTER, v).clock_overdue, true, "the 29th in Los Angeles");
   /* the facts retrieval projects are the same read */
-  const facts = w.reg.facts[0].fn;
+  const facts = (w.reg.facts[0] ?? assert.fail("no facts registered")).fn;
   assert.deepEqual([facts(lax, BETWEEN).clock_overdue, facts(hal, BETWEEN).clock_overdue, facts(lax, AFTER).clock_overdue],
     [false, true, true]);
   /* the group's zone alone (R68) states none: undetermined, never the UTC day */
@@ -81,7 +88,7 @@ test("R100 R12 actionFacts' clock_overdue is judged in the action's zone: an off
   const one = world();
   const p = one.a.place();
   for (const at of [BETWEEN, AFTER])
-    assert.equal(one.reg.facts[0].fn(lax, at).clock_overdue, actions.actionFacts(lax, at, actions.zoneOf(p)).clock_overdue);
+    assert.equal((one.reg.facts[0] ?? assert.fail("no facts registered")).fn(lax, at).clock_overdue, actions.actionFacts(lax, at, actions.zoneOf(p)).clock_overdue);
 });
 
 test("R100 R25 R92 the read's clock_overdue and lifecycle day, and openItemsWith's clock_overdue, are read in the action's zone", () => {
@@ -92,16 +99,17 @@ test("R100 R25 R92 the read's clock_overdue and lifecycle day, and openItemsWith
   const sent = w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-01", account: "we sent it", dueBy: "2026-09-28",
                                       dueCite: "Code s.1", viewer: M, author: M });
   assert.equal(sent.ok, true, JSON.stringify(sent).slice(0, 300));
-  const due = (r) => r.lifecycle.entries.find((e) => e.ord === 0).due.status;
+  /** @param r an answer of actionRead, its kind actions' own, left unstated until actions states it */
+  const due = (r) => r.lifecycle.entries.find((/** @type {{ord: unknown}} */ e) => e.ord === 0).due.status;
   const early = w.a.actionRead({ id: A, viewer: M, now: BETWEEN });
   assert.deepEqual([early.ok, early.clock_overdue, due(early)], [true, false, "open"], "the 28th in Los Angeles");
   const late = w.a.actionRead({ id: A, viewer: M, now: AFTER });
   assert.deepEqual([late.clock_overdue, due(late)], [true, "passed_unanswered"], "the 29th in Los Angeles");
   w.clock.ms = BETWEEN;
-  assert.equal(w.a.openItemsWith({ action: B, viewer: M }).items.find((x) => x.action === A).clock_overdue, false);
+  assert.equal(w.a.openItemsWith({ action: B, viewer: M }).items.find((/** @type {{action: unknown}} */ x) => x.action === A).clock_overdue, false);
   w.clock.ms = AFTER;
   const open = w.a.openItemsWith({ action: B, viewer: M });
-  assert.deepEqual([open.items.find((x) => x.action === A).clock_overdue, open.overdue_replies], [true, 1]);
+  assert.deepEqual([open.items.find((/** @type {{action: unknown}} */ x) => x.action === A).clock_overdue, open.overdue_replies], [true, 1]);
   /* the control: an office no profile gives reads no zone, so its clock is undetermined, never the UTC day */
   assert.equal(w.promote(C, actionMd(C, [...NONE, "action_kind: other", ...DUE])).ok, true);
   assert.equal(w.a.actionRead({ id: C, viewer: M, now: AFTER }).clock_overdue, null);
@@ -109,8 +117,10 @@ test("R100 R25 R92 the read's clock_overdue and lifecycle day, and openItemsWith
 
 test("R100 R51 the audit's action arm is handed the action's zone: a pending entry is past its date on that local day", () => {
   const w = world({ profiles: TWO });
+  /** @param {string} md */
   const image = (md) => ({ files: new Map([["bundle.md", md]]) });
-  const past = (md) => w.a.audit(image(md)).some((f) => /2026-09-28/.test(String(f.message)) && /past|overdue|passed/i.test(String(f.message)));
+  /** @param {string} md */
+  const past = (md) => w.a.audit(image(md)).some((/** @type {{message: unknown}} */ f) => /2026-09-28/.test(String(f.message)) && /past|overdue|passed/i.test(String(f.message)));
   w.clock.ms = BETWEEN;
   const lax = actionMd(A, [...LAX, "action_kind: other", ...DUE]), hal = actionMd(B, [...HAL, "action_kind: other", ...DUE]);
   assert.equal(past(lax), false, "still the 28th in Los Angeles");
@@ -122,7 +132,8 @@ test("R100 R51 the audit's action arm is handed the action's zone: a pending ent
 test("R100 R98 R33 the mechanical clock write judges a timed entry, and a date-only entry, in the action's zone; refused before it, moved after", () => {
   const w = world({ profiles: TWO });
   const recheck = { writer: "mechanical", operation: "deadline-recheck" };
-  const overdue = (id) => w.promote(id, w.text(id).replace("status: pending", "status: overdue"), { author: MACHINE, extra: recheck });
+  /** @param {string} id */
+  const overdue = (id) => w.promote(id, (w.text(id) ?? assert.fail(`${id} holds no bundle.md`)).replace("status: pending", "status: overdue"), { author: MACHINE, extra: recheck });
   assert.equal(w.promote(A, actionMd(A, [...LAX, "action_kind: other", ...DUE, "    due_at: 2026-09-28T17:00"])).ok, true);
   assert.equal(w.promote(B, actionMd(B, [...LAX, "action_kind: other", ...DUE])).ok, true);
   w.clock.ms = Date.parse("2026-09-28T23:59:00Z");        /* 16:59 in Los Angeles; 20:59 in Halifax */

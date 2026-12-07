@@ -1,11 +1,23 @@
 /* actions at the write: its check and projection inside every promotion (R1–R11, R33), driven through promotion. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, V, MACHINE, actionMd, CP, realDetermination } from "./fixture.mjs";
+import { world, V, MACHINE, actionMd, CP, realDetermination, present } from "./fixture.mjs";
 import { determinationRead } from "../conformance/fixtures.mjs";
+/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
 
 const A = "ACTN-2026-0001-a";
+/** @param {string[]} lines @param {{state?: string}} [opts] */
 const md = (lines, opts) => actionMd(A, [...CP, "action_kind: records_request", ...lines], opts);
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/* a refusal's findings, as the test reads them: an answer with none (or none that is a list) fails here, where reading
+   their count would fail the test anyway */
+/** @param {PromoteAnswer} r @returns {readonly unknown[]} */
+const findingsOf = (r) => {
+  const f = "findings" in r ? r.findings : undefined;
+  if (!isList(f)) assert.fail(`no findings: ${JSON.stringify(r).slice(0, 300)}`);
+  return f;
+};
 
 test("R1 a machine may not state, change or drop a member's tier; carrying it forward lands (C-32.19)", () => {
   const w = world();
@@ -15,8 +27,8 @@ test("R1 a machine may not state, change or drop a member's tier; carrying it fo
   assert.equal(u.ok, true, "an unset tier left unset lands, even unstamped");
   assert.equal(w.a.actionRiskTier({ target: A, tier: 2, reason: "exposure", viewer: V("alice"), author: V("alice") }).ok, true);
   const text = w.text(A);
-  assert.equal(w.promote(A, text.replace("An action.", "An action, revised."), { author: MACHINE }).ok, true, "carried forward");
-  const drop = w.promote(A, w.text(A).replace(/^risk_tier: 2$/m, "risk_tier: undetermined"), { author: MACHINE });
+  assert.equal(w.promote(A, present(text, "replace").replace("An action.", "An action, revised."), { author: MACHINE }).ok, true, "carried forward");
+  const drop = w.promote(A, present(w.text(A), "replace").replace(/^risk_tier: 2$/m, "risk_tier: undetermined"), { author: MACHINE });
   assert.equal(drop.reason, "MACHINE_CANNOT_SET_RISK_TIER");
   /* D-505: the envelope cannot hide the document's own type. */
   const env = w.st.sql;
@@ -29,7 +41,7 @@ test("R1 a machine may not state, change or drop a member's tier; carrying it fo
 test("R1 a member's revision may not change the tier or its history outside the act (C-90.1)", () => {
   const w = world();
   w.action(A, ["risk_tier: 3"]);
-  const r = w.promote(A, w.text(A).replace(/^risk_tier: 3$/m, "risk_tier: 1"));
+  const r = w.promote(A, present(w.text(A), "replace").replace(/^risk_tier: 3$/m, "risk_tier: 1"));
   assert.equal(r.reason, "RISK_TIER_REWRITTEN"); assert.equal(r.check, "C-90.1");
   const c = w.promote("ACTN-2026-0003-c", actionMd("ACTN-2026-0003-c", [...CP, "action_kind: other",
     "risk_tier_history:", "  - tier: 2", "    prior: 1", '    by: "member:alice"', '    at: "2026-09-01T00:00:00Z"', '    reason: "x"']));
@@ -44,7 +56,7 @@ test("R1 legs, ledger and responds_to are refused by name, each with findings (C
   assert.equal(w.promote(A, md(["action_basis:", "  - target: INFO-2026-0404-gone", "    kind: rests_on"])).reason, "ACTION_BASIS_REFUSED", "a target the record does not hold");
   const rfc = w.promote(A, actionMd(A, [...CP, "action_kind: request_for_comment"]));
   assert.equal(rfc.reason, "ACTION_BASIS_REFUSED", "a request for comment names its inquiries and a clock entry (DEC-13)");
-  assert.ok(rfc.findings.length >= 2);
+  assert.ok(findingsOf(rfc).length >= 2);
   const both = w.promote(A, md(["correspondence:", "  - direction: sent", "    at: 2026-09-02", `    artifact_sha: ${"a".repeat(64)}`, '    account: "x"', "    author: member:alice"]));
   assert.equal(both.reason, "CORRESPONDENCE_REFUSED");
   const unreg = w.promote(A, md(["correspondence:", "  - direction: received", "    at: 2026-09-02", `    artifact_sha: ${"b".repeat(64)}`, "    author: member:alice"]));
@@ -63,10 +75,10 @@ test("R2 governing laws change only through the act, replay included (C-73.1)", 
   assert.equal(c.reason, "GOVERNING_LAWS_REWRITTEN"); assert.equal(c.check, "C-73.1");
   w.action(A);
   assert.equal(w.a.actionLaws({ target: A, laws: [{ level: "city", citation: "Bylaw 4" }], viewer: V("alice"), author: V("alice") }).ok, true);
-  const edit = w.text(A).replace('citation: "Bylaw 4"', 'citation: "Bylaw 5"');
+  const edit = present(w.text(A), "replace").replace('citation: "Bylaw 4"', 'citation: "Bylaw 5"');
   assert.equal(w.promote(A, edit).reason, "GOVERNING_LAWS_REWRITTEN");
   assert.equal(w.promote(A, edit, { extra: { replay: true } }).reason, "GOVERNING_LAWS_REWRITTEN", "replay is not exempt");
-  assert.equal(w.promote(A, w.text(A).replace("An action.", "Revised.")).ok, true, "carried forward lands");
+  assert.equal(w.promote(A, present(w.text(A), "replace").replace("An action.", "Revised.")).ok, true, "carried forward lands");
 });
 
 test("R3 legs, ledger and quotes are replaced whole from the document; no server time but recorded_at", () => {
@@ -79,10 +91,10 @@ test("R3 legs, ledger and quotes are replaced whole from the document; no server
   const legs = w.rows(`SELECT * FROM action_basis WHERE bundle_id=?`, A);
   assert.deepEqual(legs.map((l) => [l.ord, l.target_id, l.target_type, l.kind, l.note, l.at]), [[0, "INFO-2026-0001-d", "information", "rests_on", "why", "2026-09-01"]]);
   const led = w.rows(`SELECT * FROM correspondence WHERE bundle_id=? ORDER BY ord`, A);
-  assert.equal(led.length, 2); assert.equal(led[1].artifact_bundle_id, "INFO-2026-0001-d"); assert.equal(led[0].recorded_at, null);
+  assert.equal(led.length, 2); assert.equal(present(led[1], "artifact_bundle_id").artifact_bundle_id, "INFO-2026-0001-d"); assert.equal(present(led[0], "recorded_at").recorded_at, null);
   const q = w.rows(`SELECT * FROM action_quotes WHERE bundle_id=?`, A);
-  assert.equal(q.length, 1); assert.equal(q[0].value, 12.5); assert.equal(q[0].counterparty, "Town Clerk, Town of Port Ellery");
-  w.promote(A, w.text(A).replace(/action_basis:\n  - target: INFO-2026-0001-d\n    kind: rests_on\n    note: "why"\n    date: 2026-09-01\n/, ""));
+  assert.equal(q.length, 1); assert.equal(present(q[0], "value").value, 12.5); assert.equal(present(q[0], "counterparty").counterparty, "Town Clerk, Town of Port Ellery");
+  w.promote(A, present(w.text(A), "replace").replace(/action_basis:\n  - target: INFO-2026-0001-d\n    kind: rests_on\n    note: "why"\n    date: 2026-09-01\n/, ""));
   assert.equal(w.rows(`SELECT * FROM action_basis WHERE bundle_id=?`, A).length, 0, "replaced whole");
 });
 
@@ -90,7 +102,7 @@ test("R6 R41 law rides a records_request only, a citation (action-grammar R3), r
   const w = world();
   assert.equal(w.promote(A, actionMd(A, [...CP, "action_kind: other", 'law: "Act 1"'])).reason, "RECORDS_LAW_REFUSED");
   const long = w.promote(A, md([`law: "${"x".repeat(201)}"`]));
-  assert.equal(long.reason, "RECORDS_LAW_REFUSED"); assert.equal(long.check, "C-73.6"); assert.ok(long.findings.length);
+  assert.equal(long.reason, "RECORDS_LAW_REFUSED"); assert.equal(long.check, "C-73.6"); assert.ok(findingsOf(long).length);
   assert.equal(w.promote(A, md(['law: "Freedom of Records Act (test) s.3"'])).ok, true);
   assert.equal(w.a.actionRead({ id: A, viewer: V("alice") }).records_law.state, "stated");
   /* an action written before with a kind no longer offered reads byte-identically (a replay holds it). */
@@ -106,11 +118,11 @@ test("R5 a machine may not state, change or remove a records law; one stated bef
   const m = w.promote(A, md(['law: "Act"']), { author: MACHINE });
   assert.equal(m.reason, "MACHINE_CANNOT_STATE_RECORDS_LAW"); assert.equal(m.check, "C-32.20");
   assert.equal(w.promote(A, md([]), { author: MACHINE }).ok, true, "a machine may create one stating no law");
-  assert.equal(w.promote(A, w.text(A).replace("action_kind: records_request", 'action_kind: records_request\nlaw: "Act"'), { author: MACHINE }).reason, "MACHINE_CANNOT_STATE_RECORDS_LAW");
+  assert.equal(w.promote(A, present(w.text(A), "replace").replace("action_kind: records_request", 'action_kind: records_request\nlaw: "Act"'), { author: MACHINE }).reason, "MACHINE_CANNOT_STATE_RECORDS_LAW");
   const old = "ACTN-2026-0006-m";
   w.promote(old, actionMd(old, [...CP, "action_kind: records_request", 'law: "Act"']), { author: MACHINE, extra: { replay: true } });
   assert.equal(w.a.actionRead({ id: old, viewer: MACHINE }).records_law.state, "machine_stated");
-  assert.equal(w.promote(old, w.text(old).replace('law: "Act"\n', ""), { author: MACHINE }).reason, "MACHINE_CANNOT_STATE_RECORDS_LAW", "removal is a change");
+  assert.equal(w.promote(old, present(w.text(old), "replace").replace('law: "Act"\n', ""), { author: MACHINE }).reason, "MACHINE_CANNOT_STATE_RECORDS_LAW", "removal is a change");
 });
 
 test("R7 R9 R10 the five C-101 arms at the write; a missing counterparty and a past pending entry land", () => {
@@ -120,7 +132,7 @@ test("R7 R9 R10 the five C-101 arms at the write; a missing counterparty and a p
   assert.equal(w.promote(A, actionMd(A, [...CP, "action_kind: bylaw_complaint"])).ok, true, "the profile's kind (R10)");
   const nop = world({ profiles: null });
   assert.equal(nop.promote(A, actionMd(A, [...CP, "action_kind: bylaw_complaint"])).reason, "ACTION_KIND_UNKNOWN", "no profile: product kinds only");
-  const B = "ACTN-2026-0007-b", mdB = (l, o) => actionMd(B, ["action_kind: other", ...l], o);
+  const B = "ACTN-2026-0007-b", mdB = (/** @type {string[]} */ l, /** @type {{state?: string} | undefined} */ o = undefined) => actionMd(B, ["action_kind: other", ...l], o);
   assert.equal(w.promote(B, mdB([...CP, 'risk_tier: "2"'])).reason, "RISK_TIER_REFUSED");
   assert.equal(w.promote(B, mdB(["counterparty: City Clerk"])).reason, "COUNTERPARTY_REFUSED");
   assert.equal(w.promote(B, mdB(["counterparty:", "  state: named", "  role: to be named", "  body: Town"])).reason, "COUNTERPARTY_REFUSED");
@@ -129,7 +141,7 @@ test("R7 R9 R10 the five C-101 arms at the write; a missing counterparty and a p
   assert.equal(w.promote(B, mdB(["counterparty:", "  state: undetermined"])).reason, "COUNTERPARTY_REFUSED");
   assert.equal(w.promote(B, mdB([...CP, "  entity_id: PERSON-1"])).reason, "COUNTERPARTY_REFUSED");
   assert.equal(w.promote(B, mdB([...CP], { state: "resolved" })).reason, "ACTION_RESOLUTION_REFUSED");
-  const clk = (l) => mdB([...CP, "clock:", ...l]);
+  const clk = (/** @type {string[]} */ l) => mdB([...CP, "clock:", ...l]);
   assert.equal(w.promote(B, clk(['  - text: "t"', "    date: 2026-01-01", "    basis: s", "    status: pending"])).reason, "CLOCK_REFUSED");
   assert.equal(w.promote(B, clk(['  - text: "t"', '    description: "d"', "    date: 2026-1-1", "    basis: s", "    status: pending"])).reason, "CLOCK_REFUSED");
   assert.equal(w.promote(B, clk(['  - text: "t"', '    description: "d"', "    date: 2026-01-01", "    status: pending"])).reason, "CLOCK_REFUSED");
@@ -157,7 +169,7 @@ test("R8 a breach action rests on a live determination the author may see, read 
       { author: f.viewer, extra: { replay: true } });
     assert.equal(r.ok, true, JSON.stringify(r));
   }
-  const leg = (id) => md(["breach: true", "action_basis:", `  - target: ${id}`, "    kind: rests_on"]);
+  const leg = (/** @type {string} */ id) => md(["breach: true", "action_basis:", `  - target: ${id}`, "    kind: rests_on"]);
   assert.equal(x.promote(A, leg(D1), { author: f.viewer }).reason, "DETERMINATION_SUPERSEDED");
   assert.equal(x.promote(A, leg(D2), { author: f.viewer }).ok, true, "a live determination");
 });
@@ -166,32 +178,32 @@ test("R11 a leg onto a document pins the capture presented at the write; a later
   const w = world();
   const s1 = w.doc("INFO-2026-0001-d");
   w.action(A, ["action_basis:", "  - target: INFO-2026-0001-d", "    kind: rests_on"]);
-  const pinned = () => w.row(`SELECT extent_capture FROM action_basis WHERE bundle_id=?`, A).extent_capture;
+  const pinned = () => present(w.row(`SELECT extent_capture FROM action_basis WHERE bundle_id=?`, A), "extent_capture").extent_capture;
   assert.equal(pinned(), s1);
   w.captures.set("INFO-2026-0001-d", "c".repeat(64));
-  w.promote(A, w.text(A).replace("An action.", "Revised."));
+  w.promote(A, present(w.text(A), "replace").replace("An action.", "Revised."));
   assert.equal(pinned(), s1, "a later capture does not change it");
   const B = "ACTN-2026-0009-r";
   w.captures.delete("INFO-2026-0001-d");
   w.promote(B, actionMd(B, [...CP, "action_kind: other", "action_basis:", "  - target: INFO-2026-0001-d", "    kind: rests_on"]));
   w.captures.set("INFO-2026-0001-d", s1);
-  w.promote(B, w.text(B).replace("An action.", "Revised."));
+  w.promote(B, present(w.text(B), "replace").replace("An action.", "Revised."));
   const leg = w.a.actionRead({ id: B, viewer: V("alice") }).basis[0];
   assert.equal(leg.extent_capture, null); assert.equal(leg.version, "undetermined");
 });
 
 test("R33 a machine revision moves only a past pending entry to overdue, by the mechanical recheck (C-117.1)", () => {
   const w = world();
-  const clock = (st, d = "2026-01-01") => ["clock:", '  - text: "t"', '    description: "d"', `    date: ${d}`, "    basis: s", `    status: ${st}`];
+  const clock = (/** @type {string} */ st, d = "2026-01-01") => ["clock:", '  - text: "t"', '    description: "d"', `    date: ${d}`, "    basis: s", `    status: ${st}`];
   w.action(A, clock("pending"));
   const recheck = { writer: "mechanical", operation: "deadline-recheck" };
-  const met = w.promote(A, w.text(A).replace("status: pending", "status: met"), { author: MACHINE, extra: recheck });
+  const met = w.promote(A, present(w.text(A), "replace").replace("status: pending", "status: met"), { author: MACHINE, extra: recheck });
   assert.equal(met.reason, "CLOCK_STATUS_NOT_MECHANICAL"); assert.equal(met.check, "C-117.1");
-  const re = w.promote(A, w.text(A).replace("date: 2026-01-01", "date: 2026-12-01"), { author: MACHINE });
+  const re = w.promote(A, present(w.text(A), "replace").replace("date: 2026-01-01", "date: 2026-12-01"), { author: MACHINE });
   assert.equal(re.reason, "CLOCK_STATUS_NOT_MECHANICAL", "a machine never re-dates an entry");
   const B = "ACTN-2026-0010-f";
   w.action(B, clock("pending", "2027-01-01"));
-  assert.equal(w.promote(B, w.text(B).replace("status: pending", "status: overdue"), { author: MACHINE, extra: recheck }).reason,
+  assert.equal(w.promote(B, present(w.text(B), "replace").replace("status: pending", "status: overdue"), { author: MACHINE, extra: recheck }).reason,
     "CLOCK_STATUS_NOT_MECHANICAL", "a future date is not past");
 });
 
