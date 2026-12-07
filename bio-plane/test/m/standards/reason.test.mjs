@@ -5,6 +5,14 @@ import assert from "node:assert/strict";
 import { seeded, world, V, MACHINE, BYLAW, REASON } from "./fixture.mjs";
 import { STANDARDS_CHECKS, REASON_MAX, standardsOps } from "../../../src/standards/index.mjs";
 import { STANDARDS_SCHEMA } from "../../../src/standards/schema.mjs";
+/** @import { StandardDeclared, StandardRecorded } from "../../../src/standards/index.mjs" */
+
+/** An act's fields, as a test hands them. @typedef {{readonly [field: string]: unknown}} Fields */
+/** The standard a declaration recorded; a refusal fails the test, as reading the standard would.
+ *  @param {StandardDeclared} r @returns {StandardRecorded} */
+const held = (r) => (r.ok ? r : assert.fail(JSON.stringify(r).slice(0, 300)));
+/** A refusal's member the catalogue does not state, where it carries it. @param {object} r @returns {unknown} */
+const maxCharsOf = (r) => ("max_chars" in r ? r.max_chars : undefined);
 
 /** An answer's refusal code, or "ok". @param {object | null | undefined} r @returns {unknown} */
 const codeOf = (r) => (r && "ok" in r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
@@ -23,28 +31,36 @@ test("R1 STANDARD_NO_REASON (C-112.20): a reason absent, not a string, blank or 
                  author: V("bob"), viewer: V("bob") };
   const before = w.snapshot();
   for (const [what, reason] of REFUSED) {
+    /** @type {Fields} */
+    const given = { reason };
     /** @type {{[field: string]: unknown}} */
-    const call = { ...good, reason };
+    const call = { ...good, ...given };
     if (reason === undefined) delete call.reason;
     const r = w.s.standardDeclare(call);
+    if (r.ok) assert.fail(JSON.stringify(r).slice(0, 300));
     assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, "STANDARD_NO_REASON", "STANDARD_NO_REASON",
                      "C-112.20", ROW.translation], what);
     assert.equal(typeof r.detail, "string", what);
-    assert.equal(r.max_chars, REASON_MAX, what);
+    assert.equal(maxCharsOf(r), REASON_MAX, what);
   }
   assert.deepEqual(w.snapshot(), before, "a refused declaration writes nothing, no id spent");
   assert.equal(w.count("standards"), 0);
   /* R1's order: the issuer, and every refusal before it, is asked first; the reason before the text and what follows */
-  const noReason = { ...good, reason: " " };
-  assert.equal(codeOf(w.s.standardDeclare({ ...noReason, issuer: "" })), "STANDARD_NO_ISSUER", "an issuer missing is still refused first");
-  assert.equal(codeOf(w.s.standardDeclare({ ...noReason, kind: "opinion" })), "STANDARD_KIND_UNKNOWN");
-  assert.equal(codeOf(w.s.standardDeclare({ ...noReason, cite: "" })), "STANDARD_NO_CITE");
-  assert.equal(codeOf(w.s.standardDeclare({ ...noReason, author: MACHINE })), "MACHINE_CANNOT_DECLARE_STANDARD");
-  assert.equal(codeOf(w.s.standardDeclare({ ...noReason, text: [] })), "STANDARD_NO_REASON", "asked before the text");
-  assert.equal(codeOf(w.s.standardDeclare({ ...noReason, text: "not-held" })), "STANDARD_NO_REASON");
-  assert.equal(codeOf(w.s.standardDeclare({ ...noReason, period: { from: "2020-13-01" } })), "STANDARD_NO_REASON");
-  assert.equal(codeOf(w.s.standardDeclare({ ...noReason, supersedes: "STD-1999-0001-x" })), "STANDARD_NO_REASON");
-  assert.equal(codeOf(w.s.standardDeclare({ ...good, text: [] })), "STANDARD_NO_TEXT", "with a reason, the text is asked next");
+  /** @type {Fields} */
+  const blank = { reason: " " };
+  /** R1's declaration with a blank reason and the fields given. @param {Fields} over */
+  const noReason = (over) => w.s.standardDeclare({ ...good, ...blank, ...over });
+  assert.equal(codeOf(noReason({ issuer: "" })), "STANDARD_NO_ISSUER", "an issuer missing is still refused first");
+  assert.equal(codeOf(noReason({ kind: "opinion" })), "STANDARD_KIND_UNKNOWN");
+  assert.equal(codeOf(noReason({ cite: "" })), "STANDARD_NO_CITE");
+  assert.equal(codeOf(noReason({ author: MACHINE })), "MACHINE_CANNOT_DECLARE_STANDARD");
+  assert.equal(codeOf(noReason({ text: [] })), "STANDARD_NO_REASON", "asked before the text");
+  assert.equal(codeOf(noReason({ text: "not-held" })), "STANDARD_NO_REASON");
+  assert.equal(codeOf(noReason({ period: { from: "2020-13-01" } })), "STANDARD_NO_REASON");
+  assert.equal(codeOf(noReason({ supersedes: "STD-1999-0001-x" })), "STANDARD_NO_REASON");
+  /** @type {Fields} */
+  const noText = { text: [] };
+  assert.equal(codeOf(w.s.standardDeclare({ ...good, ...noText })), "STANDARD_NO_TEXT", "with a reason, the text is asked next");
   assert.deepEqual(w.snapshot(), before);
   /* the negative control: the first standard recorded takes the first STD- number, so none was spent by a refusal */
   const r = w.s.standardDeclare(good);
@@ -99,8 +115,8 @@ test("R1 the reason reaches the act through the ops map whole, and a standard re
   assert.ok(!cols().includes("reason"));
   const s = old.build();
   assert.ok(cols().includes("reason"), "construction migrates the table forward (R16)");
-  const r = s.standardDeclare({ cite: BYLAW, kind: "ordinance", issuer: "S", reason: REASON, text: old.passage().contentId,
-                                author: V("bob"), viewer: V("bob") });
+  const r = held(s.standardDeclare({ cite: BYLAW, kind: "ordinance", issuer: "S", reason: REASON, text: old.passage().contentId,
+                                     author: V("bob"), viewer: V("bob") }));
   assert.equal(r.reason, REASON);
   old.st.sql.exec(`UPDATE standards SET reason=NULL WHERE standard_id=?`, r.id);
   assert.equal(s.standardRead({ id: r.id, viewer: V("carol") }).reason, null, "none recorded reads null, never invented");
@@ -124,6 +140,7 @@ test("R10 standardAdopt takes the adopting member's own reason as R1's: an adopt
       const call = { proposal: p.id, author: V("bob"), viewer: V("bob"), reason };
       if (reason === undefined) delete call.reason;
       const r = w.s.standardAdopt(call);
+      if (r.ok) assert.fail(JSON.stringify(r).slice(0, 300));
       assert.deepEqual([r.reason, r.check, r.translation], ["STANDARD_NO_REASON", "C-112.20", ROW.translation], `${proposer}: ${what}`);
     }
     assert.deepEqual(w.snapshot(), snap, "nothing written: no standard, no adoption");

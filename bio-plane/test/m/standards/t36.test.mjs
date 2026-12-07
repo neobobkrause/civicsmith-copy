@@ -33,16 +33,21 @@ const held = (r) => (r.ok ? r : assert.fail(JSON.stringify(r).slice(0, 300)));
 const sentence = (why) => (typeof why === "string" ? why : assert.fail(JSON.stringify(why).slice(0, 300)));
 const PAGE0 = { kind: "pdf-page", page: 0 };
 const HSO = "HSO 4/21 para 3";
+/** The policy these tests declare, before a test's own fields. @type {Fields} */
+const POLICY = { cite: HSO, kind: "policy", issuer: "Harbour Master" };
 /** @template T @param {{readonly declare: (fields?: Fields) => T}} w @param {Fields} [extra] @returns {T} */
-const policy = (w, extra = {}) => w.declare({ cite: HSO, kind: "policy", issuer: "Harbour Master", ...extra });
+const policy = (w, extra = {}) => w.declare({ ...POLICY, ...extra });
 /* a source checked on 2026-09-01 (18:00Z, 15:00 in the profile's zone), with a receipt */
 /** @template T @param {{readonly passage: (name?: string, options?: PassageOptions) => T}} w @param {string} [name] @returns {T} */
 const checkedSource = (w, name = "portal") => w.passage(name, { address: `https://ex.org/${name}`, retrieved: "2026-09-01T18:00:00Z" });
 /** @template T @param {{readonly s: {readonly inForceThroughRecord: (args?: Fields) => T}}} w @param {unknown} standard @param {string} day
  *  @param {{readonly capSha: string}} src @param {Fields} [extra] @returns {T} */
-const through = (w, standard, day, src, extra = {}) =>
-  w.s.inForceThroughRecord({ standard, through: day, source: { captureSha: src.capSha, extent: PAGE0 }, reason: REASON,
-                             author: V("bob"), viewer: V("bob"), ...extra });
+const through = (w, standard, day, src, extra = {}) => {
+  /** @type {Fields} */
+  const fields = { standard, through: day, source: { captureSha: src.capSha, extent: PAGE0 }, reason: REASON,
+                   author: V("bob"), viewer: V("bob") };
+  return w.s.inForceThroughRecord({ ...fields, ...extra });
+};
 
 test("R38 version_basis reads each named capture's receipts through provenance.receiptsOfCapture (R60) and never every receipt, answering exactly as before", () => {
   /** @type {unknown[]} */
