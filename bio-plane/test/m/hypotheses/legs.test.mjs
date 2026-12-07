@@ -82,7 +82,9 @@ test("R5 every promotion of an inquiry with a leg whose target is a hypothesis i
   /** @param {string} b @returns {string} */
   const shaOf = (b) => { const head = w.record.head(b); if (head === null) throw new Error(`no head for ${b}`); return head.bundleSha; };
   const sha = shaOf(id);
-  for (const legs of [[{ target: hyp }], [{ target: "INFO-2026-0001-doc" }, { target: hyp, role: "weakens" }], [{ target: "HYP-2026-0404" }]]) {
+  /** @type {Leg[][]} */
+  const cases = [[{ target: hyp }], [{ target: "INFO-2026-0001-doc" }, { target: hyp, role: "weakens" }], [{ target: "HYP-2026-0404" }]];
+  for (const legs of cases) {
     const r = w.promote(id, legs);
     assert.equal(r.reason, "BASIS_REFUSED");
     assert.equal(findingsOf(r).length, 1);

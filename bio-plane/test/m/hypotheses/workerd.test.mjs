@@ -33,7 +33,6 @@ const options = () => ({
 /** @typedef {{json(): Promise<unknown>}} R23Response */
 /** @typedef {{fetch(url: string, init?: {method: string, body: string}): Promise<R23Response>}} R23Stub */
 /** @typedef {{idFromName(name: string): unknown, get(id: unknown): R23Stub}} R23Namespace */
-/** @typedef {{getDurableObjectNamespace(binding: string): Promise<R23Namespace>, dispose(): Promise<void>}} R23Miniflare */
 /** An object, read member by member. @typedef {{readonly [key: string]: unknown}} Obj */
 /**
  * What `GET /r23` answers (`workerd-entry.mjs`): the notes tables as stored, row by row, and what workerd answered a
@@ -50,12 +49,16 @@ const isObjList = (v) => isList(v) && v.every(isObj);
 /** @param {unknown} v @returns {Obj[]} */
 const objs = (v) => { if (!isObjList(v)) throw new TypeError(`not a list of objects: ${JSON.stringify(v)}`); return v; };
 
-/** @type {R23Miniflare} */
 let mf = new Miniflare(options());
 after(async () => { await mf.dispose(); });
 
 /** @param {string} binding */
-const stub = async (binding) => { const ns = await mf.getDurableObjectNamespace(binding); return ns.get(ns.idFromName("bio")); };
+const stub = async (binding) => {
+  /** @type {unknown} */
+  const raw = await mf.getDurableObjectNamespace(binding);
+  const ns = /** @type {R23Namespace} the namespace Miniflare answers for the binding */ (raw);
+  return ns.get(ns.idFromName("bio"));
+};
 /** @param {string} binding @returns {Promise<StoreJson>} */
 const store = async (binding) => {
   const v = await (await (await stub(binding)).fetch("http://plane/r23")).json();
