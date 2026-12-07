@@ -10,15 +10,16 @@ import { localize, word } from "../../../src/setup-words/index.mjs";
 const M = V("alice");
 const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b", C = "ACTN-2026-0003-c", D = "ACTN-2026-0004-d";
 /* One clock entry of a basis kind, with its own keys. */
-const E = (date, status, kind, extra = []) => [`  - text: "t"`, '    description: "d"', `    date: ${date}`, '    basis: "the group\'s plan"',
+const E = /** @param {string} date @param {string} status @param {string | null} kind @param {string[]} [extra] */ (date, status, kind, extra = []) => [`  - text: "t"`, '    description: "d"', `    date: ${date}`, '    basis: "the group\'s plan"',
   `    status: ${status}`, ...(kind ? [`    basis_kind: ${kind}`] : []), ...extra];
-const rests = (t) => ["action_basis:", `  - target: ${t}`, "    kind: rests_on"];
-const exact = (v) => ({ value: String(v), sign: "+", precision: "exact", label: "computed fact" });
+const rests = /** @param {string} t */ (t) => ["action_basis:", `  - target: ${t}`, "    kind: rests_on"];
+/** An entry of `lateness`'s answer, as read here. @typedef {{action: string, ord: number, state: string}} LateEntry */
+/** An entry `lateness` names as not counted, as read here. @typedef {{action: string, ord: number, why: string}} NotCounted */
+const exact = /** @param {number} v */ (v) => ({ value: String(v), sign: "+", precision: "exact", label: "computed fact" });
 
 function setUp() {
   const d = determinations([ALICE]);
-  const w = world({ conformance: d.conformance });
-  w.project = d.project;
+  const w = Object.assign(world({ conformance: d.conformance }), { project: d.project });
   w.doc(d.live);
   w.action(A, ["clock:",
     ...E("2026-09-10", "met", "window", ["    met_on: 2026-09-09"]),          /* 0 on time: met the day before */
@@ -59,12 +60,12 @@ test("R15 lateness counts the group's own entries (owed_by: group, whatever thei
                                  { action: C, ord: 0, date: "2026-09-11", days_late: 2, met_on: "2026-09-13" }]);
   assert.deepEqual(r.pending_past, exact(2), "A:2, a dependency, and A:10, a rule the group owes");
   assert.deepEqual(r.denominator, exact(9), "A:0–2, A:6, A:10, A:11, B:0, C:0, C:1: the counted entries (A:3 is dated after the period)");
-  assert.deepEqual(r.entries.map((x) => [x.action, x.ord, x.state]),
+  assert.deepEqual(r.entries.map((/** @type {LateEntry} */ x) => [x.action, x.ord, x.state]),
     [[A, 0, "on_time"], [A, 1, "late"], [A, 2, "pending_past"], [A, 6, "waived"], [A, 10, "pending_past"], [A, 11, "on_time"],
      [B, 0, "on_time"], [C, 0, "late"], [C, 1, "on_time"]]);
   /* T45 controls: a body's commitment (A:8) and a stated date not marked the group's (A:9) are never counted. */
-  for (const ord of [4, 8, 9]) assert.ok(!r.entries.some((x) => x.action === A && x.ord === ord), `A:${ord}`);
-  assert.deepEqual(r.not_counted.map((x) => [x.action, x.ord, x.why]), [
+  for (const ord of [4, 8, 9]) assert.ok(!r.entries.some((/** @type {LateEntry} */ x) => x.action === A && x.ord === ord), `A:${ord}`);
+  assert.deepEqual(r.not_counted.map((/** @type {NotCounted} */ x) => [x.action, x.ord, x.why]), [
     [A, 5, localize("action-clocks.why.entry_names_basis", "the entry names no basis kind and no owed_by, so whether it is the team's own is not stated")],
     [D, 0, localize("action-clocks.why.met_day_met", "met, and the day it was met is not held")]]);
   /* the method is calc-grammar's: its recipe and trace answered, the counts its exact outputs. */
@@ -73,12 +74,12 @@ test("R15 lateness counts the group's own entries (owed_by: group, whatever thei
   assert.deepEqual(w.rows(`SELECT (SELECT COUNT(*) FROM manifest) AS m, (SELECT COUNT(*) FROM action_reminders) AS r, (SELECT COUNT(*) FROM action_clock_proposals) AS p`), before, "writes nothing");
   /* the period bounds it, the project narrows it. */
   const sept10 = w.c.lateness({ from: "2026-09-10", to: "2026-09-12", viewer: M });
-  assert.deepEqual(sept10.entries.map((x) => [x.action, x.ord]), [[A, 0], [A, 1], [C, 0], [C, 1]]);
+  assert.deepEqual(sept10.entries.map((/** @type {LateEntry} */ x) => [x.action, x.ord]), [[A, 0], [A, 1], [C, 0], [C, 1]]);
   const p1 = w.c.lateness({ from: "2026-09-01", to: "2026-09-30", project: w.project, viewer: M });
   assert.deepEqual([p1.on_time.value, p1.late.value, p1.pending_past.value, p1.denominator.value], ["2", "1", "2", "6"]);
   /* a period reaching A:3's date counts it, not yet due. */
   const oct = w.c.lateness({ from: "2026-10-01", to: "2026-10-31", viewer: M });
-  assert.deepEqual([oct.entries.map((x) => [x.action, x.ord, x.state]), oct.denominator.value], [[[A, 3, "not_yet_due"]], "1"]);
+  assert.deepEqual([oct.entries.map((/** @type {LateEntry} */ x) => [x.action, x.ord, x.state]), oct.denominator.value], [[[A, 3, "not_yet_due"]], "1"]);
   /* nothing visible: zeros, each still a computed fact. */
   const none = w.c.lateness({ from: "2026-09-01", to: "2026-09-30", viewer: "nobody" });
   assert.deepEqual([none.on_time, none.denominator, none.entries], [exact(0), exact(0), []]);
@@ -87,7 +88,7 @@ test("R15 lateness counts the group's own entries (owed_by: group, whatever thei
 test("R15 never a finding about government: no rule entry the group does not owe is counted, no counterparty is named, nothing is raised; a malformed period is refused", () => {
   const w = setUp();
   const r = w.c.lateness({ from: "2026-09-01", to: "2026-09-30", viewer: M });
-  assert.ok(!r.entries.some((x) => x.action === A && x.ord === 4) && !r.not_counted.some((x) => x.ord === 4 && x.action === A), "a rule entry the group does not owe is not counted, nor listed");
+  assert.ok(!r.entries.some((/** @type {LateEntry} */ x) => x.action === A && x.ord === 4) && !r.not_counted.some((/** @type {NotCounted} */ x) => x.ord === 4 && x.action === A), "a rule entry the group does not owe is not counted, nor listed");
   const text = JSON.stringify(r);
   for (const word of ["Town Clerk", "Port Ellery", "counterparty", "violation", "breach", "noncompli"]) assert.ok(!text.includes(word), word);
   assert.equal(r.says, word("action-clocks.says.index_group_deadlines"));

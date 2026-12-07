@@ -10,12 +10,16 @@ import { world, V, MACHINE, actionMd, CP, CLK, officeCalendarProfile } from "./f
 import * as clocks from "../../../src/action-clocks/index.mjs";
 import { get as profile, combine } from "../../../../jurisdictions/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
+/** @import { ActionClocks } from "../../../src/action-clocks/index.mjs" */
+/** @import { Skipped } from "../../../src/civil-time/kinds.mjs" */
 
 const M = V("alice");
 const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b", C = "ACTN-2026-0003-c";
-const id = (i) => `ACTN-2026-${String(i).padStart(4, "0")}-z`;
-const key = (x) => `${x.action}:${x.ord}`;
+/** An entry of `pendingClocks`' answer, as read here. @typedef {{action: string, ord: number}} Pending */
+const id = /** @param {number} i */ (i) => `ACTN-2026-${String(i).padStart(4, "0")}-z`;
+const key = /** @param {Pending} x */ (x) => `${x.action}:${x.ord}`;
 /* Every entry, by paging from the start through each `cursor` to null. */
+/** @param {{c: ActionClocks}} w @param {{limit?: number, after?: string, before?: string}} opts */
 function pages(w, opts) {
   const out = [], seen = [];
   let after = opts.after ?? null;
@@ -65,7 +69,7 @@ test("R1 pendingClocks reads at most 500 actions a page in id order after `after
   for (let i = 1; i <= 501; i++)
     x.promote(id(i), actionMd(id(i), [...CP, "action_kind: other", "clock:", ...CLK(i === 501 ? "2026-01-01" : "2026-02-01")]));
   const q1 = x.c.pendingClocks({ before: "2026-01-15", viewer: M });
-  assert.deepEqual([q1.items.map((e) => e.action), q1.truncated, q1.cursor], [[id(501)], false, null]);
+  assert.deepEqual([q1.items.map((/** @type {Pending} */ e) => e.action), q1.truncated, q1.cursor], [[id(501)], false, null]);
   /* and a page that reads no action says so: no cursor, nothing follows. */
   assert.deepEqual([x.c.pendingClocks({ before: "2026-01-15", viewer: M, after: id(501) }).cursor,
                     x.c.pendingClocks({ before: "2026-01-15", viewer: M, after: id(501) }).truncated], [null, false]);
@@ -95,11 +99,11 @@ test("R1 (N311) a page runs in (action, position) order and may end inside an ac
 
 test("R1 (N311) an action with more pending clock entries than a page (500) is read whole across pages", () => {
   const w = world();
-  const many = (n) => ["clock:", ...Array.from({ length: n }, (_, i) => CLK(`2026-0${1 + (i % 9)}-0${1 + (i % 9)}`)).flat()];
+  const many = /** @param {number} n */ (n) => ["clock:", ...Array.from({ length: n }, (_, i) => CLK(`2026-0${1 + (i % 9)}-0${1 + (i % 9)}`)).flat()];
   w.action(A, many(501));
   w.action(B, ["clock:", ...CLK("2026-03-03")]);
   const p1 = w.c.pendingClocks({ before: "2026-10-01", viewer: M });
-  assert.deepEqual([p1.items.length, new Set(p1.items.map((x) => x.action)).size, p1.truncated, p1.cursor, p1.limit],
+  assert.deepEqual([p1.items.length, new Set(p1.items.map((/** @type {Pending} */ x) => x.action)).size, p1.truncated, p1.cursor, p1.limit],
     [500, 1, true, `${A}#499`, 500]);
   const p2 = w.c.pendingClocks({ before: "2026-10-01", after: p1.cursor, viewer: M });
   assert.deepEqual([p2.items.map(key), p2.truncated, p2.cursor], [[`${A}:500`, `${B}:0`], false, null]);
@@ -120,7 +124,7 @@ test("R2 clockPropose computes from the profile's deadline through civil-time, s
   const pe = profile("test-port-ellery");
   const dl = pe.deadlines.find((d) => d.applies_to === "records_request");
   w.action(A);
-  const P = (x) => w.c.clockPropose({ target: A, rule: dl.rule, proposer: MACHINE, viewer: MACHINE, ...x });
+  const P = /** @param {{proposer?: string, target?: string, rule?: string | null | undefined, viewer?: string}} x */ (x) => w.c.clockPropose({ target: A, rule: dl.rule, proposer: MACHINE, viewer: MACHINE, ...x });
   const und = P({});
   assert.equal(und.ok, true); assert.equal(und.proposal.entry.date, null, "no start event in the ledger");
   assert.ok([word("action-clocks.why.action_ledger_holds"), word("action-clocks.why.action_ledger_holds_sent")].includes(und.proposal.undetermined));
@@ -146,17 +150,17 @@ test("R2 clockPropose computes from the profile's deadline through civil-time, s
   assert.equal(p.proposal.key, `${dl.rule}@${MACHINE}`);
   /* civil-time's trace is answered with it: the rule, its citation, the list counted on, the Sunday skipped (C-2). */
   assert.deepEqual([p.proposal.trace.rule, p.proposal.trace.citation, p.proposal.trace.closures], [dl.rule, dl.citation, "town"]);
-  assert.deepEqual(p.proposal.trace.skipped.map((x) => x.day), ["2026-09-06"]);
+  assert.deepEqual(p.proposal.trace.skipped.map((/** @type {Skipped} */ x) => x.day), ["2026-09-06"]);
   /* the extension is computed, never ignored (C-2): 5 more business days from Mon 7: Tue 8 … Sat 12. */
   assert.equal(p.proposal.extension.due.value, "2026-09-12");
   /* the body's observed practice ('court') is answered beside the rule, labelled, never as it. */
-  assert.deepEqual(p.proposal.observed.map((o) => [o.label, o.closures, o.date]), [["observed practice", "court", "2026-09-07"]]);
+  assert.deepEqual(p.proposal.observed.map((/** @type {{label: string, closures: string, date: string | null}} */ o) => [o.label, o.closures, o.date]), [["observed practice", "court", "2026-09-07"]]);
   assert.equal(w.text(A), before, "the action's document is unchanged");
   assert.equal(w.fm(A).clock, undefined, "never written into clock[]");
   const row = w.rows(`SELECT * FROM action_clock_proposals WHERE bundle_id=?`, A);
   assert.equal(row.length, 1, "a restatement replaces the proposer's own row");
   assert.equal(row[0].proposed_by, MACHINE); assert.deepEqual(JSON.parse(row[0].entry_json), p.proposal.entry);
-  assert.deepEqual(JSON.parse(row[0].trace_json).trace, p.proposal.trace, "the trace is kept with the proposal");
+  assert.deepEqual((/** @type {{trace?: unknown}} this module's own row, read back */ (JSON.parse(row[0].trace_json))).trace, p.proposal.trace, "the trace is kept with the proposal");
   /* a member's proposal is labelled as one, and is a second row. */
   const mine = w.c.clockPropose({ target: A, rule: dl.rule, proposer: M, viewer: M });
   assert.deepEqual([mine.proposal.state, mine.proposal.machine_work], ["member_proposed", false]);
@@ -203,8 +207,8 @@ test("R2 a rule held without a primary source is no basis (UNMEASURED, K1445): a
 test("R2 a business-day count runs on the profile's weekend and holiday calendar through civil-time (C-2), and is undetermined, with why, where it reaches a year the calendar does not list or the profile holds no weekend; a calendar count adds days", () => {
   const d = { rule: "r", units: "days", amount: 5, count: "business", starts: "received", basis: "TEST" };
   const view = combine(["test-port-ellery"]).view;
-  const fm = (at) => ({ correspondence: [{ direction: "sent", at }] });
-  const ds = ({ date, start }) => ({ date, start });   /* R10's `calendar` statement is its own test's (calendar.test.mjs) */
+  const fm = /** @param {string} at */ (at) => ({ correspondence: [{ direction: "sent", at }] });
+  const ds = /** @param {{date: unknown, start?: unknown}} d */ ({ date, start }) => ({ date, start });   /* R10's `calendar` statement is its own test's (calendar.test.mjs) */
   /* Wednesday 2026-07-01, the profile's weekend Sunday alone: Thu 2, (Fri 3 a holiday for all offices), Sat 4, (Sun 5),
      Mon 6, Tue 7, Wed 8. A weekend in code (Saturday too) would give the 9th. */
   assert.deepEqual(ds(clocks.computeDeadline(d, fm("2026-07-01"), view)), { date: "2026-07-08", start: "2026-07-01" });

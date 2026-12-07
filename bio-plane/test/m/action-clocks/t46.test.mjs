@@ -9,13 +9,16 @@ import * as clocks from "../../../src/action-clocks/index.mjs";
 import * as actions from "../../../src/actions/index.mjs";
 import { get } from "../../../../jurisdictions/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
+/** @import { Actions } from "../../../src/actions/index.mjs" */
 
 const M = V("alice"), BOB = V("bob");
 const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b";
-const key = (x) => `${x.action}:${x.ord}`;
+/** An item of `pendingClocks` or `overdueClocks`, as read here.
+ *  @typedef {{action: string, ord: number, due_at: string | null, due_zone: string | null}} Due */
+const key = /** @param {{action: string, ord: number}} x */ (x) => `${x.action}:${x.ord}`;
 /* One clock entry with its own keys. */
-const E = (date, extra = []) => [`  - text: "t"`, '    description: "d"', `    date: ${date}`, "    basis: Act s.2", "    status: pending", ...extra];
-const sent = (w, id, at) => assert.equal(w.actions.actionCorrespond({ target: id, direction: "sent", at, account: "sent", viewer: M, author: M }).ok, true);
+const E = /** @param {string} date @param {string[]} [extra] */ (date, extra = []) => [`  - text: "t"`, '    description: "d"', `    date: ${date}`, "    basis: Act s.2", "    status: pending", ...extra];
+const sent = /** @param {{actions: Actions}} w @param {string} id @param {string} at */ (w, id, at) => assert.equal(w.actions.actionCorrespond({ target: id, direction: "sent", at, account: "sent", viewer: M, author: M }).ok, true);
 
 test("R19 each pendingClocks item carries due_at and due_zone as R3's do: a timed entry its instant and zone (the entry's due_zone, else the action's zone); control: a date-only entry answers both null; R1's refusal, order and paging unchanged", () => {
   const w = world();
@@ -32,10 +35,12 @@ test("R19 each pendingClocks item carries due_at and due_zone as R3's do: a time
     { action: B, ord: 0, date: "2026-09-05", basis: "Act s.2", text: "t", past: true, due_at: null, due_zone: null }],
     "the entry's zone, else the action's; a time that is no time of day is none");
   /* the same instant R3 answers for the same entry. */
-  const over = Object.fromEntries(w.c.overdueClocks({ viewer: M }).items.map((x) => [key(x), [x.due_at, x.due_zone]]));
+  const over = Object.fromEntries(w.c.overdueClocks({ viewer: M }).items.map((/** @type {Due} */ x) => [key(x), [x.due_at, x.due_zone]]));
   for (const x of r.items) assert.deepEqual([x.due_at, x.due_zone], over[key(x)], key(x));
   /* R1 unchanged: paging through each cursor reaches every entry in order, and the refusal is its own. */
+  /** @type {Due[]} */
   const seen = [];
+  /** @type {string | null} */
   let after = null;
   for (;;) {
     const p = w.c.pendingClocks({ before: "2026-10-01", limit: 2, after, viewer: M });
@@ -48,7 +53,7 @@ test("R19 each pendingClocks item carries due_at and due_zone as R3's do: a time
   /* an entry whose action has no zone held: a timed entry stating none answers its time and a null zone. */
   const bare = world({ profiles: null });
   bare.action(A, ["clock:", ...E("2026-09-03", ['    due_at: "2026-09-03T12:00"'])]);
-  assert.deepEqual(bare.c.pendingClocks({ before: "2026-10-01", viewer: M }).items.map((x) => [x.due_at, x.due_zone]), [["2026-09-03T12:00", null]]);
+  assert.deepEqual(bare.c.pendingClocks({ before: "2026-10-01", viewer: M }).items.map((/** @type {Due} */ x) => [x.due_at, x.due_zone]), [["2026-09-03T12:00", null]]);
 });
 
 test("R19 an entry a member states with a time, and one adopted from a count due at the close of business, answer their instant in pendingClocks", () => {
@@ -64,7 +69,7 @@ test("R19 an entry a member states with a time, and one adopted from a count due
   sent(w, C, "2026-09-01");
   const p = w.c.clockPropose({ target: C, rule: "registry_answer", proposer: M, viewer: M });
   assert.equal(w.c.clockAdopt({ target: C, proposal: p.proposal.key, author: M, viewer: M }).ok, true);
-  const by = Object.fromEntries(w.c.pendingClocks({ before: "2026-10-01", viewer: M }).items.map((x) => [key(x), [x.due_at, x.due_zone]]));
+  const by = Object.fromEntries(w.c.pendingClocks({ before: "2026-10-01", viewer: M }).items.map((/** @type {Due} */ x) => [key(x), [x.due_at, x.due_zone]]));
   assert.deepEqual(by, { [`${A}:0`]: [null, null], [`${A}:1`]: ["2026-09-10T16:30", "America/Halifax"],
                          [`${C}:0`]: ["2026-09-04T12:00", "America/Halifax"] });
   assert.deepEqual([w.fm(C).clock[0].due_at, w.fm(C).clock[0].due_zone], ["2026-09-04T12:00", "America/Halifax"]);
@@ -80,7 +85,7 @@ test("R20 clockProposalsFor answers the standing proposals on a visible action, 
   const p = w.c.clockPropose({ target: A, rule: "records_answer", proposer: MACHINE, viewer: MACHINE });
   const r = w.c.clockProposalsFor({ action: A, viewer: M });
   assert.deepEqual([r.ok, r.action, r.limit, r.truncated], [true, A, 500, false]);
-  assert.deepEqual(r.proposals.map((x) => x.key), [`records_answer@${MACHINE}`, `records_answer@${BOB}`], "in (rule, proposer) order");
+  assert.deepEqual(r.proposals.map((/** @type {{key: string}} */ x) => x.key), [`records_answer@${MACHINE}`, `records_answer@${BOB}`], "in (rule, proposer) order");
   const [mach, mine] = r.proposals;
   assert.deepEqual([mach.key, mach.rule, mach.date, mach.undetermined, mach.basis, mach.proposed_by, mach.proposed_at],
     [p.proposal.key, "records_answer", "2026-09-07", null, p.proposal.entry.basis, MACHINE, "2026-09-28T12:00:00Z"]);
@@ -93,7 +98,7 @@ test("R20 clockProposalsFor answers the standing proposals on a visible action, 
   assert.equal(mine.undetermined, u.proposal.undetermined);
   /* the key it answers is the one clockadopt takes; once adopted, it no longer stands (control). */
   assert.equal(w.c.clockAdopt({ target: A, proposal: mach.key, author: M, viewer: M }).ok, true);
-  assert.deepEqual(w.c.clockProposalsFor({ action: A, viewer: M }).proposals.map((x) => x.key), [u.proposal.key]);
+  assert.deepEqual(w.c.clockProposalsFor({ action: A, viewer: M }).proposals.map((/** @type {{key: string}} */ x) => x.key), [u.proposal.key]);
   /* a restatement stands again. */
   w.c.clockPropose({ target: A, rule: "records_answer", proposer: MACHINE, viewer: MACHINE });
   assert.equal(w.c.clockProposalsFor({ action: A, viewer: M }).proposals.length, 2);
@@ -118,7 +123,7 @@ test("R20 at most 500 proposals are answered, truncated stated; the op clockprop
   const r = w.c.clockProposalsFor({ action: A, viewer: M });
   assert.deepEqual([r.proposals.length, r.truncated, r.limit, clocks.CLOCK_PROPOSALS_MAX], [500, true, 500, 500]);
   assert.equal(r.proposals[499].key, `records_answer@${V("m499")}`);
-  const op = (qs, body = null) => clocks.actionClocksOps(w.c, new URL(`https://x/?${qs}`), body).clockproposals();
+  const op = /** @param {string} qs @param {{viewer?: string, action?: string} | null} [body] */ (qs, body = null) => clocks.actionClocksOps(w.c, new URL(`https://x/?${qs}`), body).clockproposals();
   assert.deepEqual(op(`action=${A}`, { viewer: M }), actions.noSuchAction(A), "a viewer in the body is not the stamp");
   const o = op(`viewer=${M}`, { action: A });
   assert.deepEqual([o.ok, o.proposals.length, o.truncated], [true, 500, true]);

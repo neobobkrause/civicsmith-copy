@@ -8,11 +8,15 @@ import { world, V, MACHINE, CLK } from "./fixture.mjs";
 import * as clocks from "../../../src/action-clocks/index.mjs";
 import * as actions from "../../../src/actions/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
+/** @import { ActionClocks } from "../../../src/action-clocks/index.mjs" */
 
 const M = V("alice"), BOB = V("bob");
+/** An item's `basis_of` (R7), as read here.
+ *  @typedef {{kind: string | null, standard?: {id: string, state: string, why: string | null}}} BasisOf */
 const A = "ACTN-2026-0001-a";
-const rowOf = (code) => clocks.ACTION_CLOCK_CHECKS[code];
+const rowOf = /** @param {"MACHINE_CANNOT_ADOPT_CLOCK" | "CLOCK_PROPOSAL_UNDETERMINED"} code */ (code) => clocks.ACTION_CLOCK_CHECKS[code];
 /* An action sent on Tue 2026-09-01, its records_answer proposed by a machine: due Mon 2026-09-07. */
+/** @param {string[]} [lines] */
 function setUp(lines = []) {
   const w = world();
   w.action(A, lines);
@@ -21,7 +25,12 @@ function setUp(lines = []) {
   assert.equal(p.proposal.entry.date, "2026-09-07");
   return { w, key: p.proposal.key, p };
 }
-const adopt = (w, x) => w.c.clockAdopt({ target: A, author: M, viewer: M, ...x });
+/**
+ * What a test hands `clockAdopt` over the defaults (the action A, by and seen by a member).
+ * @typedef {{proposal?: string | null, target?: string, author?: string | null | undefined, viewer?: string, why?: string,
+ *            date?: string, text?: string, description?: string, standard?: string}} AdoptArgs
+ */
+const adopt = /** @param {{c: ActionClocks}} w @param {AdoptArgs} x */ (w, x) => w.c.clockAdopt({ target: A, author: M, viewer: M, ...x });
 
 test("R13 a member adopts a standing proposal in one act: the entry, with its basis and trace, is appended to clock[] by a revision of the action; the proposal is recorded adopted with who and when; from then it is tracked like any other", () => {
   const { w, key } = setUp();
@@ -38,11 +47,11 @@ test("R13 a member adopts a standing proposal in one act: the entry, with its ba
   assert.deepEqual(r.entry, Object.fromEntries(Object.entries(e).filter(([k]) => k in r.entry)), "the answer is the entry written");
   const row = w.rows(`SELECT adopted_by, adopted_at, adopted_ord, trace_json FROM action_clock_proposals WHERE bundle_id=? AND proposed_by=?`, A, MACHINE)[0];
   assert.deepEqual([row.adopted_by, row.adopted_at, row.adopted_ord], [M, "2026-09-28T12:00:00Z", 0]);
-  assert.ok(JSON.parse(row.trace_json).trace.skipped.length === 1, "the whole trace stays with the proposal");
+  assert.ok((/** @type {{trace: {skipped: unknown[]}}} this module's own row, read back */ (JSON.parse(row.trace_json))).trace.skipped.length === 1, "the whole trace stays with the proposal");
   /* actions' read answers it; R1 and R3 read it like any other entry (K1440: tracked and told once, whatever its basis). */
   assert.equal(w.actions.actionRead({ id: A, viewer: M }).clock.length, 1);
-  assert.deepEqual(w.c.pendingClocks({ before: "2026-10-01", viewer: M }).items.map((x) => [x.action, x.ord, x.date]), [[A, 0, "2026-09-07"]]);
-  assert.deepEqual(w.c.overdueClocks({ viewer: M }).items.map((x) => [x.ord, x.basis_of.kind]), [[0, "rule"]]);
+  assert.deepEqual(w.c.pendingClocks({ before: "2026-10-01", viewer: M }).items.map((/** @type {{action: string, ord: number, date: string}} */ x) => [x.action, x.ord, x.date]), [[A, 0, "2026-09-07"]]);
+  assert.deepEqual(w.c.overdueClocks({ viewer: M }).items.map((/** @type {{ord: number, basis_of: BasisOf}} */ x) => [x.ord, x.basis_of.kind]), [[0, "rule"]]);
   /* amended before adopting, after a fresh proposal (a restatement stands again): the amendment is marked. */
   w.c.clockPropose({ target: A, rule: "records_answer", proposer: MACHINE, viewer: MACHINE });
   const a2 = adopt(w, { proposal: key, date: "2026-09-10", text: "the clerk's answer", description: "as the clerk agreed" });
@@ -54,7 +63,7 @@ test("R13 a member adopts a standing proposal in one act: the entry, with its ba
 
 test("R13 refusals in order: MACHINE_CANNOT_ADOPT_CLOCK, NO_SUCH_ACTION, NO_SUCH_CLOCK_PROPOSAL (never proposed, or already adopted), CLOCK_PROPOSAL_UNDETERMINED, then the revision's own; nothing is written by a refusal", () => {
   const { w, key } = setUp();
-  const doc = w.text(A), rows = () => w.rows(`SELECT adopted_at FROM action_clock_proposals`).map((x) => x.adopted_at);
+  const doc = w.text(A), rows = () => w.rows(`SELECT adopted_at FROM action_clock_proposals`).map((/** @type {{readonly [column: string]: unknown}} */ x) => x.adopted_at);
   for (const author of [MACHINE, "token:ai", "", null, undefined]) {
     const r = adopt(w, { author, target: "ACTN-2026-0404-x", proposal: "x" });
     assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, "MACHINE_CANNOT_ADOPT_CLOCK", "MACHINE_CANNOT_ADOPT_CLOCK",
@@ -102,7 +111,7 @@ test("R7 every deadline names its basis kind: rule (a law or order, which may na
   const e = w.fm(A).clock[4];
   assert.deepEqual([e.standard, e.basis_kind], [std.id, "rule"]);
   assert.match(e.basis, /^Test Stat\. § 1\.140/, "the citation stays the profile's statement, not replaced by the standard's");
-  const by = Object.fromEntries(w.c.overdueClocks({ viewer: M }).items.map((x) => [x.ord, x.basis_of]));
+  const by = Object.fromEntries(w.c.overdueClocks({ viewer: M }).items.map((/** @type {{ord: number, basis_of: BasisOf}} */ x) => [x.ord, x.basis_of]));
   assert.deepEqual(by[0], { kind: "dependency", citation: "the board's budget calendar", precedes: "the fiscal year, 2026-10-01", lead: "10 days",
     why: "a budget must be in place before its period begins",
     says: word("action-clocks.says.date_derived_event") });
@@ -136,7 +145,7 @@ test("R8 a machine never adopts a deadline, and this module's one write to an ac
 
 test("R13 the op clockadopt reads the control plane's stamps from the query, never the body's", () => {
   const { w, key } = setUp();
-  const op = (qs, body = null) => clocks.actionClocksOps(w.c, new URL(`https://x/?${qs}`), body).clockadopt();
+  const op = /** @param {string} qs @param {{target: string, proposal: string, author: string} | null} [body] */ (qs, body = null) => clocks.actionClocksOps(w.c, new URL(`https://x/?${qs}`), body).clockadopt();
   assert.equal(op(`viewer=${M}`, { target: A, proposal: key, author: M }).reason, "MACHINE_CANNOT_ADOPT_CLOCK", "an author in the body is not the stamp");
   const r = op(`target=${A}&proposal=${encodeURIComponent(key)}&author=${M}&viewer=${M}`);
   assert.deepEqual([r.ok, r.ord, r.adopted_by], [true, 0, M]);

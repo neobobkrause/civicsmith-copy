@@ -9,10 +9,14 @@ import { word } from "../../../src/setup-words/index.mjs";
 
 const M = V("alice");
 const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b";
-const key = (x) => `${x.action}:${x.ord}`;
+/** An item of `pendingClocks` or `overdueClocks`, as read here.
+ *  @typedef {{action: string, ord: number, due_at: string | null, due_zone: string | null}} Due */
+/** An item of `overdueClocks`, as read here (R3, R23).
+ *  @typedef {Due & {zone: string | null, local_day: string | null, venue: {kind: string} | null, venue_why?: string}} Overdue */
+const key = /** @param {{action: string, ord: number}} x */ (x) => `${x.action}:${x.ord}`;
 const NONE = { due_at: null, due_zone: null };
 /* One clock entry with its own keys. */
-const E = (date, extra = []) => [`  - text: "t"`, '    description: "d"', `    date: ${date}`, "    basis: Act s.2", "    status: pending", ...extra];
+const E = /** @param {string} date @param {string[]} [extra] */ (date, extra = []) => [`  - text: "t"`, '    description: "d"', `    date: ${date}`, "    basis: Act s.2", "    status: pending", ...extra];
 
 test("R22 dueAtOf(entry, zone) is exported and pure: a timed entry with due_zone answers its own zone; one without answers the action's zone; a date-only entry answers both null; a malformed due_at answers both null", () => {
   const { dueAtOf } = clocks;
@@ -60,16 +64,16 @@ test("R22 R3's and R19's items carry dueAtOf's answer for each entry, the action
   w.action(A, ["clock:", ...timed]);
   w.action(B, ["clock:", ...CLK("2026-09-05")]);
   const zone = "America/Halifax";
-  const want = Object.fromEntries(w.fm(A).clock.map((e, i) => [`${A}:${i}`, clocks.dueAtOf(e, zone)]));
+  const want = Object.fromEntries(w.fm(A).clock.map((/** @type {unknown} */ e, /** @type {number} */ i) => [`${A}:${i}`, clocks.dueAtOf(e, zone)]));
   want[`${B}:0`] = NONE;
   assert.deepEqual(want[`${A}:2`], { due_at: "2026-09-03T12:00", due_zone: zone });
   assert.deepEqual(want[`${A}:3`], NONE, "an hour 25 is no time of day");
-  const pick = (items) => Object.fromEntries(items.map((x) => [key(x), { due_at: x.due_at, due_zone: x.due_zone }]));
+  const pick = /** @param {Due[]} items */ (items) => Object.fromEntries(items.map((x) => [key(x), { due_at: x.due_at, due_zone: x.due_zone }]));
   const over = w.c.overdueClocks({ viewer: M }).items;
-  assert.ok(over.every((x) => x.zone === zone));
+  assert.ok(over.every((/** @type {Overdue} */ x) => x.zone === zone));
   assert.deepEqual(pick(over), want, "R3");
   assert.deepEqual(pick(w.c.pendingClocks({ before: "2026-10-01", viewer: M }).items), want, "R19");
-  const S = (x) => w.c.clockState({ target: B, text: "t", description: "d", date: "2026-10-10", basis: "b", basis_kind: "window",
+  const S = /** @param {{due_at: string}} x */ (x) => w.c.clockState({ target: B, text: "t", description: "d", date: "2026-10-10", basis: "b", basis_kind: "window",
     owed_by: "group", author: M, viewer: M, ...x });
   for (const due_at of ["2026-10-10T24:00", "2026-10-10T12:60", "2026-10-10T9:00"]) assert.equal(S({ due_at }).arm, "due_at", due_at);
   assert.equal(S({ due_at: "2026-10-10T23:59:59" }).ok, true);
@@ -90,7 +94,7 @@ test("R23 each overdueClocks item carries venue: an office addressee answers its
   /* neither (control): null, saying why. */
   w.action(D, [...AUD, "action_kind: other", "clock:", ...CLK("2026-09-01")]);
   const r = w.c.overdueClocks({ viewer: M });
-  const by = Object.fromEntries(r.items.map((x) => [key(x), [x.venue, x.venue_why]]));
+  const by = Object.fromEntries(r.items.map((/** @type {Overdue} */ x) => [key(x), [x.venue, x.venue_why]]));
   const clerk = { kind: "office", role: "Town Clerk", body: "Town of Port Ellery" };
   assert.deepEqual(by[`${A}:0`], [clerk, undefined]);
   assert.deepEqual(by[`${A}:1`], [clerk, undefined], "every entry of the action");
@@ -104,7 +108,7 @@ test("R23 each overdueClocks item carries venue: an office addressee answers its
   assert.deepEqual(r.items.map(key), [`${A}:0`, `${A}:1`, `${B}:0`, `${C}:0`, `${D}:0`]);
   const p1 = w.c.overdueClocks({ viewer: M, limit: 2 });
   assert.deepEqual([p1.items.map(key), p1.cursor], [[`${A}:0`, `${A}:1`], `${A}#1`]);
-  assert.deepEqual(w.c.overdueClocks({ viewer: M, limit: 2, after: p1.cursor }).items.map((x) => [key(x), x.venue && x.venue.kind]),
+  assert.deepEqual(w.c.overdueClocks({ viewer: M, limit: 2, after: p1.cursor }).items.map((/** @type {Overdue} */ x) => [key(x), x.venue && x.venue.kind]),
     [[`${B}:0`, "venue"], [`${C}:0`, "venue"]]);
   /* the pure read, at its interface. */
   assert.deepEqual(clocks.venueOf({ counterparty: { state: "named", role: " Town Clerk ", body: "City of Port Ellery" } }, null),
@@ -130,25 +134,25 @@ test("R21 the zone a day is read in is actions.actionZone (its R100), the one sp
   w.action(C, ["counterparty:", "  state: audience", "  description: residents", "action_kind: other", "clock:", ...CLK("2026-09-01")]);
   assert.deepEqual([A, B, C].map((id) => actions.actionZone(w.fm(id), view)), [LA, HFX, null], "the zone actions reads (its R100)");
   /* R3: 2026-09-29T04:00Z is the 29th in Halifax and still the 28th in Los Angeles. */
-  const at = (iso) => w.c.overdueClocks({ viewer: M, now: Date.parse(iso) });
+  const at = /** @param {string} iso */ (iso) => w.c.overdueClocks({ viewer: M, now: Date.parse(iso) });
   const r = at("2026-09-29T04:00:00Z");
-  assert.deepEqual(r.items.map((x) => [x.action, x.zone, x.local_day]), [[B, HFX, "2026-09-29"]], "the second's entry not yet past in its own zone");
+  assert.deepEqual(r.items.map((/** @type {Overdue} */ x) => [x.action, x.zone, x.local_day]), [[B, HFX, "2026-09-29"]], "the second's entry not yet past in its own zone");
   assert.equal(r.zone_undetermined, 1, "C's day undetermined (no zone held), never judged on the UTC day, where it is long past");
   const later = at("2026-09-29T08:00:00Z");
-  assert.deepEqual(later.items.map((x) => [x.action, x.zone, x.local_day, x.due_zone]), [[A, LA, "2026-09-29", LA], [B, HFX, "2026-09-29", null]],
+  assert.deepEqual(later.items.map((/** @type {Overdue} */ x) => [x.action, x.zone, x.local_day, x.due_zone]), [[A, LA, "2026-09-29", LA], [B, HFX, "2026-09-29", null]],
     "judged, and answered, in the zone actions reads; a timed entry stating no zone falls back to it");
   assert.equal(later.zone_undetermined, 1);
   /* R19: pendingClocks' fallback due_zone is the same zone. */
-  assert.deepEqual(w.c.pendingClocks({ before: "2026-10-01", viewer: M }).items.filter((x) => x.action === A).map((x) => x.due_zone), [LA]);
+  assert.deepEqual(w.c.pendingClocks({ before: "2026-10-01", viewer: M }).items.filter((/** @type {Due} */ x) => x.action === A).map((/** @type {Due} */ x) => x.due_zone), [LA]);
   /* R5: a reminder is due on the local day of that zone, and carries it. */
   assert.equal(w.c.reminderSet({ target: A, entry: 0, on: "2026-09-29", author: M, viewer: M }).ok, true);
   assert.deepEqual(w.c.remindersDue({ viewer: M, nowMs: Date.parse("2026-09-29T04:00:00Z") }).items, [], "still the 28th in Los Angeles");
-  assert.deepEqual(w.c.remindersDue({ viewer: M, nowMs: Date.parse("2026-09-29T08:00:00Z") }).items.map((x) => [x.action, x.zone]), [[A, LA]]);
+  assert.deepEqual(w.c.remindersDue({ viewer: M, nowMs: Date.parse("2026-09-29T08:00:00Z") }).items.map((/** @type {{action: string, zone: string | null}} */ x) => [x.action, x.zone]), [[A, LA]]);
   /* R14: the calendar file's zone. */
   const ics = w.c.clocksIcs({ actions: [A], viewer: M }).ics;
   assert.ok(ics.includes(`TZID:${LA}`) && ics.includes(`X-WR-TIMEZONE:${LA}`) && !ics.includes(`TZID:${HFX}`));
   /* the same action under the test profile alone (control): its office is not given, so the view's own zone, Halifax. */
   const one = world();
   one.action(A, ["counterparty:", "  state: named", "  role: Controller", "  body: Finance Department", "action_kind: other", "clock:", ...CLK("2026-09-28")]);
-  assert.deepEqual(one.c.overdueClocks({ viewer: M, now: Date.parse("2026-09-29T04:00:00Z") }).items.map((x) => [x.action, x.zone]), [[A, HFX]]);
+  assert.deepEqual(one.c.overdueClocks({ viewer: M, now: Date.parse("2026-09-29T04:00:00Z") }).items.map((/** @type {Overdue} */ x) => [x.action, x.zone]), [[A, HFX]]);
 });

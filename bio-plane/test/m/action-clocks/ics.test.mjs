@@ -11,15 +11,20 @@ const M = V("alice");
 const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b";
 
 /* RFC 5545 §3.1: content lines end in CRLF and a line beginning with one space continues the previous one. */
+/** @param {string} ics @returns {string[]} */
 function unfold(ics) {
   assert.ok(ics.endsWith("\r\n"), "every line ends in CRLF");
   assert.ok(!/[^\r]\n/.test(ics), "no bare LF");
   for (const l of ics.split("\r\n")) assert.ok(new TextEncoder().encode(l).length <= 75, `folded at 75 octets: ${l.slice(0, 40)}`);
   return ics.replace(/\r\n /g, "").split("\r\n").filter(Boolean);
 }
-const unescape = (v) => v.replace(/\\n/g, "\n").replace(/\\([,;\\])/g, "$1");
+const unescape = /** @param {string} v */ (v) => v.replace(/\\n/g, "\n").replace(/\\([,;\\])/g, "$1");
+/** One VEVENT's properties, by name, as read back. @typedef {{[name: string]: string}} EventProps */
+/** @param {string[]} lines @returns {(EventProps | null)[]} */
 function events(lines) {
+  /** @type {(EventProps | null)[]} */
   const out = [];
+  /** @type {EventProps | null} */
   let cur = null;
   for (const l of lines) {
     if (l === "BEGIN:VEVENT") cur = {};
@@ -61,6 +66,7 @@ test("R14 clocksIcs answers one iCalendar file of the pending dated entries of t
   /* the zone's VTIMEZONE over the events' years: its offset at the start and each change of 2026 and 2027. */
   const tz = lines.slice(lines.indexOf("BEGIN:VTIMEZONE"), lines.indexOf("END:VTIMEZONE") + 1);
   assert.equal(tz[1], "TZID:America/Halifax");
+  /** @type {string[]} */
   const obs = [];
   for (let i = 0; i < tz.length; i++) if (/^BEGIN:(STANDARD|DAYLIGHT)$/.test(tz[i])) obs.push(tz.slice(i, i + 5).join("|"));
   assert.deepEqual(obs, [

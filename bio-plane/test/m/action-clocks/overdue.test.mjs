@@ -8,9 +8,12 @@ import { get as profile } from "../../../../jurisdictions/index.mjs";
 
 const M = V("alice"), BOB = V("bob");
 const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b", C = "ACTN-2026-0003-c", D = "ACTN-2026-0004-d";
-const id = (i) => `ACTN-2026-${String(i).padStart(4, "0")}-z`;
-const key = (x) => `${x.action}:${x.ord}`;
-const counts = (w) => ["manifest", "files", "history", "action_reminders", "action_clock_proposals"]
+/** An entry of `overdueClocks`' answer, as read here.
+ *  @typedef {{action: string, ord: number, status: string, past: boolean | null, zone: string | null, local_day: string | null,
+ *            project: string | null}} Overdue */
+const id = /** @param {number} i */ (i) => `ACTN-2026-${String(i).padStart(4, "0")}-z`;
+const key = /** @param {{action: string, ord: number}} x */ (x) => `${x.action}:${x.ord}`;
+const counts = /** @param {{rows: (q: string) => {readonly [column: string]: unknown}[]}} w */ (w) => ["manifest", "files", "history", "action_reminders", "action_clock_proposals"]
   .map((t) => w.rows(`SELECT COUNT(*) AS n FROM ${t}`)[0].n);
 
 test("R3 overdueClocks lists every overdue or past pending entry of open visible actions, with the action's project and its creator; met, waived and future entries and closed actions are not listed; writes nothing", () => {
@@ -50,7 +53,7 @@ test("R3 a pending entry is past from the local day after its date in the action
   w.clock.ms = Date.parse("2026-09-29T00:00:00.000Z");
   assert.equal(w.c.overdueClocks({ viewer: M }).items.length, 0, "the UTC day after is not the local day after");
   w.clock.ms = Date.parse("2026-09-29T03:00:00.000Z");
-  assert.deepEqual(w.c.overdueClocks({ viewer: M }).items.map((x) => [key(x), x.local_day]), [[`${A}:0`, "2026-09-29"]]);
+  assert.deepEqual(w.c.overdueClocks({ viewer: M }).items.map((/** @type {Overdue} */ x) => [key(x), x.local_day]), [[`${A}:0`, "2026-09-29"]]);
   assert.equal(w.c.overdueClocks({ viewer: M, now: Date.parse("2026-09-28T12:00:00Z") }).items.length, 0, "a caller's as-of");
   /* a profile with no time zone: undetermined, so not listed and counted apart; a stored `overdue` is still reported. */
   const noZone = structuredClone(profile("test-port-ellery"));
@@ -58,7 +61,7 @@ test("R3 a pending entry is past from the local day after its date in the action
   const x = world({ override: { "test-port-ellery": noZone } });
   x.action(A, ["clock:", ...CLK("2026-09-01"), ...CLK("2026-09-02", "overdue")]);
   const r = x.c.overdueClocks({ viewer: M });
-  assert.deepEqual([r.items.map((i) => [i.ord, i.status, i.past, i.zone, i.local_day]), r.zone_undetermined], [[[1, "overdue", null, null, null]], 1]);
+  assert.deepEqual([r.items.map((/** @type {Overdue} */ i) => [i.ord, i.status, i.past, i.zone, i.local_day]), r.zone_undetermined], [[[1, "overdue", null, null, null]], 1]);
 });
 
 test("R3 (N609) each item carries `zone`, the zone whose local day it was judged on: the addressed office's profile zone first, else the view's time_zone (actions R12), so its reader dates and ages it in the zone this module counted in", () => {
@@ -71,10 +74,10 @@ test("R3 (N609) each item carries `zone`, the zone whose local day it was judged
   w.promote(C, actionMd(C, ["counterparty:", "  state: audience", "  description: residents", "action_kind: other", "clock:", ...CLK("2026-09-28")]));
   /* 2026-09-28T10:00Z: the 29th at UTC+14 and still the 28th at UTC−3. */
   const r = w.c.overdueClocks({ viewer: M, now: Date.parse("2026-09-28T10:00:00Z") });
-  assert.deepEqual(r.items.map((x) => [x.action, x.zone, x.local_day, x.past]), [[C, "Pacific/Kiritimati", "2026-09-29", true]],
+  assert.deepEqual(r.items.map((/** @type {Overdue} */ x) => [x.action, x.zone, x.local_day, x.past]), [[C, "Pacific/Kiritimati", "2026-09-29", true]],
     "no office: the view's zone, where it is past; the Clerk's entry is not yet past in the office's zone");
   const later = w.c.overdueClocks({ viewer: M, now: Date.parse("2026-09-29T04:00:00Z") });
-  assert.deepEqual(later.items.map((x) => [x.action, x.zone, x.local_day]),
+  assert.deepEqual(later.items.map((/** @type {Overdue} */ x) => [x.action, x.zone, x.local_day]),
     [[A, "America/Halifax", "2026-09-29"], [C, "Pacific/Kiritimati", "2026-09-29"]], "each in the zone it was judged in");
 });
 
@@ -89,7 +92,9 @@ test("R3 pages run in (action, position) order, at most 500 entries and 500 acti
   assert.deepEqual([p2.items.map(key), p2.truncated, p2.cursor], [[`${id(501)}:0`], false, null]);
   const q = w.c.overdueClocks({ viewer: M, limit: 2 });
   assert.deepEqual([q.items.map(key), q.truncated, q.cursor], [[`${id(1)}:0`, `${id(3)}:0`], true, `${id(3)}#0`]);
+  /** @type {string[]} */
   const seen = [];
+  /** @type {string | null} */
   let after = null;
   for (let n = 0; n < 1000; n++) {
     const p = w.c.overdueClocks({ viewer: M, limit: 7, after });
@@ -106,13 +111,13 @@ test("R3 pages run in (action, position) order, at most 500 entries and 500 acti
 test("R7 overdue is derived at the read and a stored status is reported beside the derivation, never in place of it; a proposal carries its basis and no date is written into the record", () => {
   const w = world();
   w.action(A, ["clock:", ...CLK("2026-12-01", "overdue"), ...CLK("2026-09-01")]);
-  const at = (iso) => w.c.overdueClocks({ viewer: M, now: Date.parse(iso) }).items.map((x) => [x.ord, x.status, x.past]);
+  const at = /** @param {string} iso */ (iso) => w.c.overdueClocks({ viewer: M, now: Date.parse(iso) }).items.map((/** @type {Overdue} */ x) => [x.ord, x.status, x.past]);
   /* a stored `overdue` not yet past is answered with both: the stored mark and the derivation. */
   assert.deepEqual(at("2026-09-28T00:00:00Z"), [[0, "overdue", false], [1, "pending", true]]);
   assert.deepEqual(at("2026-12-02T00:00:00Z"), [[0, "overdue", false], [1, "pending", true]], "still 1 December in the zone");
   assert.deepEqual(at("2026-12-02T04:00:00Z"), [[0, "overdue", true], [1, "pending", true]]);
   assert.deepEqual(at("2026-08-01T00:00:00Z"), [[0, "overdue", false]], "pending and not past: not overdue");
-  assert.deepEqual(w.c.pendingClocks({ before: "2026-09-02", viewer: M }).items.map((x) => [x.ord, x.past]), [[1, true]]);
+  assert.deepEqual(w.c.pendingClocks({ before: "2026-09-02", viewer: M }).items.map((/** @type {{ord: number, past: boolean}} */ x) => [x.ord, x.past]), [[1, true]]);
   /* the document is the same before and after every read: nothing is computed into it. */
   const text = w.text(A);
   w.c.overdueClocks({ viewer: M }); w.c.pendingClocks({ before: "2027-01-01", viewer: M });
@@ -141,7 +146,7 @@ test("R9 every read answers an invisible action as an absent one; the module's t
   assert.deepEqual([hidden.reason, hidden.detail], [absent.reason, absent.detail]);
   assert.equal(hidden.reason, "NO_SUCH_ACTION");
   for (const t of clocks.ACTION_CLOCKS_TABLES)
-    assert.ok(w.rows(`PRAGMA table_info(${t})`).some((c) => c.name === "bundle_id"), `${t} keyed by bundle_id`);
+    assert.ok(w.rows(`PRAGMA table_info(${t})`).some((/** @type {{readonly [column: string]: unknown}} */ c) => c.name === "bundle_id"), `${t} keyed by bundle_id`);
   /* a second action's rows survive the first's purge; the whole-store purge clears both tables. */
   w.action(B, ["clock:", ...CLK("2026-09-01")]);
   w.c.reminderSet({ target: B, entry: 0, on: "2026-09-20", author: M, viewer: M });
@@ -172,14 +177,14 @@ test("R3 R5 the action's project is the project of the first determination among
   const d = determinations([ALICE]);
   const w = world({ conformance: d.conformance });
   for (const x of ["INFO-2026-0001-d", d.live, d.superseded, d.supersededBy]) w.doc(x);
-  const legs = (...l) => ["action_basis:", ...l.flatMap(([t, k]) => [`  - target: ${t}`, `    kind: ${k}`])];
+  const legs = /** @param {...[string, string]} l */ (...l) => ["action_basis:", ...l.flatMap(([t, k]) => [`  - target: ${t}`, `    kind: ${k}`])];
   w.action(A, ["clock:", ...CLK("2026-09-01"), ...legs([d.supersededBy, "advances"], ["INFO-2026-0001-d", "rests_on"],
     [d.live, "rests_on"], [d.superseded, "rests_on"])]);
   w.action(B, ["clock:", ...CLK("2026-09-01"), ...legs([d.live, "advances"])]);
-  const proj = (viewer) => w.c.overdueClocks({ viewer }).items.map((x) => [x.action, x.project]);
+  const proj = /** @param {string} viewer */ (viewer) => w.c.overdueClocks({ viewer }).items.map((/** @type {Overdue} */ x) => [x.action, x.project]);
   assert.deepEqual(proj(M), [[A, d.project], [B, null]], "an advances leg and a document are passed over");
   assert.deepEqual(proj(BOB), [[A, null], [B, null]], "a determination the viewer may not see is passed over");
   w.c.reminderSet({ target: A, entry: 0, on: "2026-09-20", author: M, viewer: M });
   w.c.reminderSet({ target: B, entry: 0, on: "2026-09-20", author: M, viewer: M });
-  assert.deepEqual(w.c.remindersDue({ viewer: M }).items.map((x) => [x.action, x.project]), [[A, d.project], [B, null]]);
+  assert.deepEqual(w.c.remindersDue({ viewer: M }).items.map((/** @type {{action: string, project: string | null}} */ x) => [x.action, x.project]), [[A, d.project], [B, null]]);
 });
