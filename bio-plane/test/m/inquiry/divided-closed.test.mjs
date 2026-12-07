@@ -44,7 +44,7 @@ const severed = (text, target) => {
   lines[s] = "    status: severed";
   return lines.join("\n");
 };
-/** The question's legs as the record projects them. @template R @param {{rows: (q: string, id: string) => R[]}} w @param {string} id @returns {R[]} */
+/** The question's legs as the record projects them. @template R @param {{readonly rows: (q: string, id: string) => R[]}} w @param {string} id @returns {R[]} */
 const basisRows = (w, id) => w.rows(`SELECT * FROM inquiry_basis WHERE bundle_id=? ORDER BY ord`, id);
 /** What a refusal must leave as it was: the head, the bytes and the projected legs.
  *  @template R @param {{readonly rows: (q: string, id: string) => R[], readonly text: (id: string) => unknown, readonly record: {head: (id: string) => BundleHead | null}}} w
