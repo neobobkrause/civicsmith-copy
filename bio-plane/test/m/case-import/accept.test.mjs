@@ -5,10 +5,25 @@ import assert from "node:assert/strict";
 import { rowOk, refusedThenAccepted, seeded, imp, caseFile, V, MACHINE, F1, F2, F3, sha, bytes } from "./fixture.mjs";
 import { importedFindingRef } from "../../../src/inquiry-grammar/index.mjs";
 import { caseImportOps, NOT_ACCEPTED_WHY } from "../../../src/case-import/index.mjs";
+/** @import { ImportAnswer, AcceptArgs } from "../../../src/case-import/index.mjs" */
+/** @import { World } from "./fixture.mjs" */
+
+/** A value as a test reads it, member by member. @typedef {Readonly<Record<string, unknown>>} Obj */
+/** @param {unknown} v @returns {v is Obj} */
+const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** A list of objects, each read member by member. @param {unknown} v @returns {Obj[]} */
+const objs = (v) => {
+  assert.ok(isList(v), String(v));
+  return v.map((x) => { assert.ok(isObj(x), String(x)); return x; });
+};
 
 const LETTER = bytes("%PDF the letter the case relies on");
 const NOTE = bytes("%PDF a second document");
+/** @param {string} grade */
 const g = (grade) => ({ state: "graded", grade });
+/** @param {World} w @returns {Promise<ImportAnswer>} */
 async function scripted(w) {
   w.script.set(F1, { role: "load_bearing", result: "recreated", pair: { capture: g("B"), connection: g("C") } });
   w.script.set(F2, { role: "supporting", result: "recreated_in_part",
@@ -17,10 +32,13 @@ async function scripted(w) {
   w.script.set(F3, { role: "load_bearing", result: "did_not_recreate", differs: [{ axis: "capture" }], pair: null });
   return (await imp(w));
 }
+/** @param {World} w @param {ImportAnswer} a @param {AcceptArgs} [x] @param {string} [who] */
 const accept = (w, a, x = {}, who = "alice") => w.ci.acceptImported({ import: a.import, edition: 1, findings: [F1],
   checked: "every passage against its document", reason: "the chain holds", by: V(who), viewer: V(who), ...x });
+/** @param {World} w @param {ImportAnswer} a @param {{import?: unknown, edition?: unknown, reason?: unknown, by?: unknown, viewer?: unknown}} [x] @param {string} [who] */
 const withdraw = (w, a, x = {}, who = "alice") => w.ci.withdrawAcceptance({ import: a.import, edition: 1, reason: "the source corrected it",
   by: V(who), viewer: V(who), ...x });
+/** @param {World} w @param {ImportAnswer} a @param {unknown} b @param {{import?: unknown, edition?: unknown, by?: unknown, viewer?: unknown}} [x] @param {string} [who] */
 const complete = async (w, a, b, x = {}, who = "bob") => (await w.ci.completeImportedDocument({ import: a.import, edition: 1, bytes: b,
   by: V(who), viewer: V(who), ...x }));
 
@@ -49,6 +67,7 @@ test("R5 bytes matching no missing material are IMPORT_DOCUMENT_NOT_MISSING, nam
   const a = (await scripted(w));
   const stray = bytes("%PDF something else");
   const r = (await refusedThenAccepted(w, async () => (await complete(w, a, stray)), async () => (await complete(w, a, LETTER)), "IMPORT_DOCUMENT_NOT_MISSING"));
+  assert.ok(isObj(r));
   assert.equal(r.fingerprint, sha(stray));
   /* once completed, the same bytes are no longer missing */
   (await rowOk((await complete(w, a, LETTER)), "IMPORT_DOCUMENT_NOT_MISSING"));
@@ -68,22 +87,27 @@ test("R5 matching bytes are stored, every finding of the edition is checked agai
   const r = (await complete(w, a, LETTER));
   assert.equal(r.ok, true);
   assert.equal(r.document, sha(LETTER));
+  assert.ok(r.recreation);
   assert.equal(w.checker.calls.length, calls + 1);
   assert.deepEqual(w.checker.calls.at(-1), { parts: 1, documents: 1 }, "the check runs over the parts with the stored document");
   assert.equal(r.recreation.cause, "completion");
   assert.equal(r.recreation.document, sha(LETTER));
   const f2 = r.recreation.findings.find((f) => f.finding === F2);
+  assert.ok(f2);
   assert.deepEqual(f2.missing, [{ sha: sha(NOTE), words: "the note" }], "one gap filled, one left");
   assert.equal(r.recreation.findings.length, 3, "every finding re-checked");
   /* the second completes it */
   const r2 = (await complete(w, a, NOTE));
-  assert.equal(r2.recreation.findings.find((f) => f.finding === F2).result, "recreated");
+  assert.equal(r2.ok, true);
+  assert.equal(r2.recreation?.findings.find((f) => f.finding === F2)?.result, "recreated");
   assert.deepEqual(w.checker.calls.at(-1), { parts: 1, documents: 2 });
   assert.equal(JSON.stringify(w.rows(`SELECT * FROM case_import_editions`)), edition, "the edition is unchanged");
   assert.equal(JSON.stringify(w.rows(`SELECT * FROM case_import_files ORDER BY path`)), files, "its files are unchanged");
-  const read = w.ci.importedCase({ import: a.import, viewer: V("alice") }).edition;
+  const held = w.ci.importedCase({ import: a.import, viewer: V("alice") });
+  assert.ok(held.ok === true, JSON.stringify(held));
+  const read = held.edition;
   assert.deepEqual(read.documents.map((d) => d.sha), [sha(LETTER), sha(NOTE)]);
-  assert.equal(read.documents[0].by, "bob");
+  assert.equal(read.documents[0]?.by, "bob");
 });
 
 /* ================================================================ R6 */
@@ -116,6 +140,7 @@ test("R6 a finding not in the edition is IMPORT_NO_SUCH_FINDING; a did_not_recre
   for (const findings of [["INQ-2026-0999-none"], [F1, "INQ-2026-0999-none"], [], null, "INQ-2026-0999-none"])
     (await refusedThenAccepted(w, async () => accept(w, a, { findings }), async () => accept(w, a), "IMPORT_NO_SUCH_FINDING"));
   const r = (await refusedThenAccepted(w, async () => accept(w, a, { findings: [F1, F3] }), async () => accept(w, a, { findings: [F1] }), "IMPORT_ACCEPT_NOT_RECREATED"));
+  assert.ok(isObj(r));
   assert.deepEqual(r.findings, [F3]);
   /* the order: an unknown finding before a not-recreated one */
   (await rowOk(accept(w, a, { findings: [F3, "INQ-2026-0999-none"] }), "IMPORT_NO_SUCH_FINDING"));
@@ -130,12 +155,13 @@ test("R6 a recreated_in_part finding needs each missing entry stated in the memb
                         "IMPORT_ACCEPT_GAPS_UNSTATED"));
   const r = accept(w, a, { findings: [F1, F2], gaps: { [F2]: ["", "the note"] } });
   (await rowOk(r, "IMPORT_ACCEPT_GAPS_UNSTATED"));
+  assert.ok(r.ok === false);
   assert.deepEqual(r.unstated, [{ finding: F2, entry: 0, missing: { sha: sha(LETTER), words: "the letter, fetch it" } }]);
   /* with gaps stated, accepted; the gaps are kept in the member's words */
   const ok = accept(w, a, { findings: [F2], gaps: JSON.stringify(both) });
   assert.equal(ok.ok, true);
   assert.deepEqual(ok.gaps, both);
-  assert.deepEqual(w.ci.acceptanceOf({ import: a.import, edition: 1, finding: F2 }).gaps, both[F2]);
+  assert.deepEqual(w.ci.acceptanceOf({ import: a.import, edition: 1, finding: F2 })?.gaps, both[F2]);
 });
 
 test("R6 the act records one edition's acceptance for those findings with by, instant, checked, reason and gaps, naming each finding's ref", async () => {
@@ -149,7 +175,7 @@ test("R6 the act records one edition's acceptance for those findings with by, in
                    { edition: 1, by: "bob", at: "2026-10-07T07:07:07Z", checked: "every passage against its document",
                      reason: "the chain holds", gaps: {} });
   assert.deepEqual(r.findings, [{ finding: F1, ref: importedFindingRef(a.import, F1), result: "recreated" }]);
-  assert.equal(r.findings[0].ref, `imported:${a.import}/${F1}`, "the spelling a leg names");
+  assert.equal(r.findings[0]?.ref, `imported:${a.import}/${F1}`, "the spelling a leg names");
   assert.deepEqual(w.ci.acceptanceOf({ import: a.import, edition: 1, finding: F1 }),
                    { acceptance: r.acceptance, by: "bob", at: "2026-10-07T07:07:07Z", reason: "the chain holds",
                      checked: "every passage against its document", gaps: [] });
@@ -180,6 +206,7 @@ test("R7 the withdrawal is recorded with by, instant and reason; the acceptance 
   const a = (await scripted(w));
   w.clock.now = Date.parse("2026-10-08T00:00:00Z");
   const acc = accept(w, a, { findings: [F1, F2], gaps: { [F2]: ["a", "b"] } });
+  assert.ok(acc.ok === true, JSON.stringify(acc));
   const rowsBefore = JSON.stringify(w.rows(`SELECT * FROM case_import_acceptances`));
   w.clock.now = Date.parse("2026-10-09T00:00:00Z");
   const r = withdraw(w, a, {}, "bob");
@@ -191,7 +218,8 @@ test("R7 the withdrawal is recorded with by, instant and reason; the acceptance 
   assert.equal(w.ci.acceptanceOf({ import: a.import, edition: 1, finding: F1 }), null, "no longer in force");
   /* corrected forward: a new acceptance is in force again */
   const again = accept(w, a);
-  assert.equal(w.ci.acceptanceOf({ import: a.import, edition: 1, finding: F1 }).acceptance, again.acceptance);
+  assert.ok(again.ok === true, JSON.stringify(again));
+  assert.equal(w.ci.acceptanceOf({ import: a.import, edition: 1, finding: F1 })?.acceptance, again.acceptance);
   assert.equal(w.count("case_import_acceptances"), 2);
 });
 
@@ -200,6 +228,7 @@ test("R7 after the withdrawal commits it calls reevaluation.acceptanceWithdrawn 
   const a = (await scripted(w));
   accept(w, a);
   const r = withdraw(w, a);
+  assert.ok(r.ok === true, JSON.stringify(r));
   assert.deepEqual(w.reeval.told, [{ withdrawal: r.withdrawal }]);
   assert.deepEqual(r.reevaluation, { ok: true, told: true, kind: "acceptance", withdrawal: r.withdrawal, dependents: 0 });
   /* after the commit: the withdrawal is readable by the time it is told */
@@ -209,8 +238,10 @@ test("R7 after the withdrawal commits it calls reevaluation.acceptanceWithdrawn 
   w.reeval.throws = true;
   const r2 = withdraw(w, a);
   assert.equal(r2.ok, true);
-  assert.equal(r2.reevaluation.told, false);
-  assert.deepEqual(r2.reevaluation.listeners_failed, [{ module: "reevaluation", error: "listeners down" }]);
+  const reevaluation = r2.reevaluation;
+  assert.ok(isObj(reevaluation));
+  assert.equal(reevaluation.told, false);
+  assert.deepEqual(reevaluation.listeners_failed, [{ module: "reevaluation", error: "listeners down" }]);
   assert.equal(w.count("case_import_withdrawals"), 2);
   assert.equal(w.ci.acceptanceOf({ import: a.import, edition: 1, finding: F1 }), null);
   /* a refused withdrawal tells nobody */
@@ -221,6 +252,7 @@ test("R7 after the withdrawal commits it calls reevaluation.acceptanceWithdrawn 
 
 /* ================================================================ R22 (D62): whole-case acceptance */
 
+/** @param {World} w @param {ImportAnswer} a @param {AcceptArgs} [x] @param {string} [who] */
 const all = (w, a, x = {}, who = "alice") => accept(w, a, { findings: "all", ...x }, who);
 
 test("R22 findings \"all\": one act and one reason accept every finding that recreated, and each recreated in part whose gaps are stated; the rest are answered with why", async () => {
@@ -237,7 +269,10 @@ test("R22 findings \"all\": one act and one reason accept every finding that rec
       unstated: [{ entry: 0, missing: { sha: sha(LETTER), words: "the letter, fetch it" } }, { entry: 1, missing: { sha: sha(NOTE), words: "the note" } }] },
     { finding: F3, ref: importedFindingRef(a.import, F3), result: "did_not_recreate", why: NOT_ACCEPTED_WHY.did_not_recreate }]);
   /* every finding of the edition is answered exactly once, accepted or not */
-  const ids = w.ci.importedCase({ import: a.import, viewer: V("alice") }).edition.findings.map((f) => f.finding).sort();
+  const held = w.ci.importedCase({ import: a.import, viewer: V("alice") });
+  assert.ok(held.ok === true, JSON.stringify(held));
+  assert.ok(r.not_accepted);
+  const ids = held.edition.findings.map((f) => f.finding).sort();
   assert.deepEqual([...r.findings, ...r.not_accepted].map((f) => f.finding).sort(), ids);
   /* one act: one acceptance row, with its one reason, for exactly the findings accepted, recorded as R6 records one */
   assert.equal(w.count("case_import_acceptances"), 1);
@@ -252,18 +287,24 @@ test("R22 findings \"all\": one act and one reason accept every finding that rec
   w = seeded();
   a = (await scripted(w));
   const part = all(w, a, { gaps: { [F2]: ["we have not seen the letter", " "] } });
+  assert.ok(part.ok === true, JSON.stringify(part));
   assert.deepEqual(part.findings.map((f) => f.finding), [F1]);
-  assert.deepEqual(part.not_accepted.find((f) => f.finding === F2).unstated, [{ entry: 1, missing: { sha: sha(NOTE), words: "the note" } }]);
+  assert.ok(part.not_accepted);
+  assert.deepEqual(part.not_accepted.find((f) => f.finding === F2)?.unstated, [{ entry: 1, missing: { sha: sha(NOTE), words: "the note" } }]);
   w = seeded();
   a = (await scripted(w));
   const both = { [F2]: ["we have not seen the letter", "the note is not public"] };
   const r2 = all(w, a, { gaps: both });
+  assert.ok(r2.ok === true, JSON.stringify(r2));
+  assert.ok(r2.not_accepted);
   assert.deepEqual(r2.findings.map((f) => [f.finding, f.result]), [[F1, "recreated"], [F2, "recreated_in_part"]]);
   assert.deepEqual(r2.not_accepted.map((f) => f.finding), [F3]);
   assert.deepEqual(r2.gaps, both, "the gaps kept in the member's words");
-  assert.deepEqual(w.ci.acceptanceOf({ import: a.import, edition: 1, finding: F2 }).gaps, both[F2]);
-  assert.equal(w.ci.acceptanceOf({ import: a.import, edition: 1, finding: F1 }).acceptance,
-               w.ci.acceptanceOf({ import: a.import, edition: 1, finding: F2 }).acceptance, "one acceptance for both");
+  const of1 = w.ci.acceptanceOf({ import: a.import, edition: 1, finding: F1 });
+  const of2 = w.ci.acceptanceOf({ import: a.import, edition: 1, finding: F2 });
+  assert.ok(of1 && of2);
+  assert.deepEqual(of2.gaps, both[F2]);
+  assert.equal(of1.acceptance, of2.acceptance, "one acceptance for both");
   /* withdrawn as one acceptance (R7) */
   assert.deepEqual(withdraw(w, a).refs, [importedFindingRef(a.import, F1), importedFindingRef(a.import, F2)]);
 });
@@ -291,8 +332,9 @@ test("R22 \"all\" that would accept nothing writes nothing: IMPORT_ACCEPT_GAPS_U
   let a = (await imp(w, caseFile({ findings: [F2, F3] })));
   const r = (await refusedThenAccepted(w, async () => all(w, a), async () => all(w, a, { gaps: { [F2]: ["the letter is not public"] } }),
                                        "IMPORT_ACCEPT_GAPS_UNSTATED"));
+  assert.ok(isObj(r));
   assert.deepEqual(r.unstated, [{ finding: F2, entry: 0, missing: { sha: sha(LETTER), words: "the letter" } }]);
-  assert.deepEqual(r.not_accepted.map((f) => [f.finding, f.why]),
+  assert.deepEqual(objs(r.not_accepted).map((f) => [f.finding, f.why]),
                    [[F2, NOT_ACCEPTED_WHY.gaps_unstated], [F3, NOT_ACCEPTED_WHY.did_not_recreate]]);
   /* nothing recreated: edition 1 refused; the control, edition 2 where F2 recreates, accepted by the same call */
   w = seeded();
@@ -302,8 +344,9 @@ test("R22 \"all\" that would accept nothing writes nothing: IMPORT_ACCEPT_GAPS_U
   w.script.set(F2, { role: "load_bearing", result: "recreated", pair: null });
   (await imp(w, caseFile({ findings: [F2, F3], edition: 2 })));
   const n = (await refusedThenAccepted(w, async () => all(w, a), async () => all(w, a, { edition: 2 }), "IMPORT_ACCEPT_NOT_RECREATED"));
+  assert.ok(isObj(n));
   assert.deepEqual(n.findings, [F2, F3]);
-  assert.deepEqual(n.not_accepted.map((f) => f.why), [NOT_ACCEPTED_WHY.did_not_recreate, NOT_ACCEPTED_WHY.did_not_recreate]);
+  assert.deepEqual(objs(n.not_accepted).map((f) => f.why), [NOT_ACCEPTED_WHY.did_not_recreate, NOT_ACCEPTED_WHY.did_not_recreate]);
   /* an edition with no finding: IMPORT_NO_SUCH_FINDING; the control, an edition with one */
   w = seeded();
   a = (await imp(w, caseFile({ findings: [] })));
