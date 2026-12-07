@@ -5,6 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, block, V, MACHINE } from "./fixture.mjs";
 import { basisVersionsOps } from "../../../src/basis-versions/index.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { ProjectQuestionsAnswer } from "../../../src/basis-versions/index.mjs" */
 
 const DOC = "INFO-2026-0001-a";
 const Q1 = "INQ-2026-0001-q", Q2 = "INQ-2026-0002-r", Q3 = "INQ-2026-0003-s", Q4 = "INQ-2026-0004-t";
@@ -31,7 +33,9 @@ function setup() {
 }
 /* An answer at id X with X written as a placeholder, so two answers compare whole across ids. */
 /* The title the record holds for a bundle (record-core R34), checked to be one */
+/** @param {World} w @param {string} id */
 const held = (w, id) => { const t = w.record.bundleInfo(id)?.title; assert.equal(typeof t === "string" && t.length > 0, true, id); return t; };
+/** @param {ProjectQuestionsAnswer} r @param {string} id @returns {unknown} */
 const idless = (r, id) => JSON.parse(JSON.stringify(r).split(id).join("<ID>"));
 
 test("R50: projectQuestionsFor answers R41's page less each inquiry the viewer may not see, left out unannounced and uncounted, each item carrying the inquiry's title as the record holds it; {ok: true, project, items, cursor}", () => {
@@ -44,7 +48,7 @@ test("R50: projectQuestionsFor answers R41's page less each inquiry the viewer m
     { inquiry: Q2, legs: true, stance: "none", title: held(w, Q2) },
     { inquiry: Q4, legs: false, stance: "none", title: held(w, Q4) }] });
   assert.equal(JSON.stringify(r).includes(Q3), false, "the unseen inquiry is not named, nor counted");
-  for (const x of r.items) assert.equal(x.title, w.record.bundleInfo(x.inquiry).title, "the title is record-core R34's");
+  for (const x of r.items) assert.equal(x.title, w.record.bundleInfo(x.inquiry)?.title, "the title is record-core R34's");
   /* each item is R41's item with its title */
   assert.deepEqual(r.items.map(({ title, ...rest }) => rest), r41.items.filter((x) => x.inquiry !== Q3));
   /* control: a viewer who sees every bundle is answered R41's page whole */
@@ -63,7 +67,9 @@ test("R50: the cursor is R41's — a page holding an unseen inquiry answers fewe
   const only = w.bv.projectQuestionsFor({ project: P, viewer: ALICE, limit: 1, after: Q2 });
   assert.deepEqual([only.items, only.cursor], [[], Q3]);
   /* paging to the end counts what a viewer sees (Home's count, K3027 doubt 5) */
+  /** @type {string[]} */
   const seen = [];
+  /** @type {string | null} */
   let after = null;
   for (let i = 0; i < 10; i++) {
     const pg = w.bv.projectQuestionsFor({ project: P, viewer: ALICE, limit: 1, after });
@@ -79,6 +85,7 @@ test("R50: the cursor is R41's — a page holding an unseen inquiry answers fewe
 
 test("R50, R33: a project the viewer may not see, an absent one, one that is not a project, an empty id and an unstamped viewer all answer {ok: true, project, items: [], cursor: null}, alike and never a refusal", () => {
   const { w, P, H } = setup();
+  /** @param {string} id */
   const empty = (id) => ({ ok: true, project: id, items: [], cursor: null });
   const NEVER = "PROJ-2026-0000-never-minted";
   assert.deepEqual(w.bv.projectQuestionsFor({ project: P, viewer: VERA }), empty(P), "unseen");
@@ -96,6 +103,7 @@ test("R50, R33: a project the viewer may not see, an absent one, one that is not
 
 test("R50: op=projectquestions takes viewer from the URL's stamp and project, after and limit from the query, and answers as projectQuestionsFor does", () => {
   const { w, P } = setup();
+  /** @param {string} qs */
   const op = (qs) => basisVersionsOps(w.bv, new URL(`https://x/?${qs}`), { viewer: MACHINE }).projectquestions();
   const v = encodeURIComponent(ALICE);
   assert.deepEqual(op(`project=${P}&viewer=${v}`), w.bv.projectQuestionsFor({ project: P, viewer: ALICE }));
@@ -117,6 +125,7 @@ test("R50: projectQuestionsFor writes nothing and never throws", () => {
   /* a failing read underneath reads as nothing to show */
   const broken = setup();
   broken.w.st.db.exec(`ALTER TABLE bundles RENAME TO bundles_gone`);
+  /** @type {ProjectQuestionsAnswer | undefined} */
   let r;
   assert.doesNotThrow(() => { r = broken.w.bv.projectQuestionsFor({ project: broken.P, viewer: ALICE }); });
   assert.deepEqual(r, { ok: true, project: broken.P, items: [], cursor: null });
