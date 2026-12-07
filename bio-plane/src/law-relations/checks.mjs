@@ -10,6 +10,34 @@
 
 import { word } from '../setup-words/index.mjs';
 
+/**
+ * The codes this module mints, each with its row below (DEC-49).
+ * @typedef {"MACHINE_CANNOT_RELATE" | "LAW_RELATION_UNKNOWN" | "LAW_RELATION_NO_CITATION" | "LAW_RELATION_NO_EFFECTIVE"
+ *   | "NOT_A_COURT_STANDARD" | "COURT_LINK_TARGET_NOT_LAW" | "TREATMENT_UNKNOWN" | "NO_SUCH_LAW_ITEM" | "LAW_RELATION_SELF"
+ *   | "LAW_RELATION_NO_EDITION"} LawCode
+ */
+/**
+ * What a refusal names beside its row, each where its code gives it: the type or treatment refused and the ones
+ * accepted, the standard, end, portion or kind at fault, the citation, the item, an edition's bound.
+ * @typedef {Object} RefusalExtra
+ * @property {string | null} [type]
+ * @property {string[]} [types]
+ * @property {string} [standard]
+ * @property {string | null} [citation]
+ * @property {string} [end]
+ * @property {string} [kind]
+ * @property {string | null} [portion]
+ * @property {string | null} [treatment]
+ * @property {string[]} [treatments]
+ * @property {string | null} [relation]
+ * @property {number} [max_chars]
+ */
+/**
+ * A refusal carrying its row: its reason and code, check id and translation, a detail, and what it names.
+ * @typedef {{ok: false, reason: LawCode, code: LawCode, check: string, translation: string, detail: string} & RefusalExtra} LawRefusal
+ */
+
+/** @param {string} fn @param {string} region */
 const at = (fn, region) => `src/law-relations/index.mjs ${fn} > ${region}`;
 
 export const LAW_RELATIONS_CHECKS = Object.freeze({
@@ -57,7 +85,8 @@ export const LAW_RELATIONS_CHECKS = Object.freeze({
 });
 
 /** A refusal carrying its row: its reason, code, check id and translation. Called with the code as a literal at each
- *  site, so the DEC-49 guard reads which code a marked region mints. */
+ *  site, so the DEC-49 guard reads which code a marked region mints.
+ *  @param {LawCode} code @param {string} detail @param {RefusalExtra} [extra] @returns {LawRefusal} */
 export function refusal(code, detail, extra) {
   const row = LAW_RELATIONS_CHECKS[code];
   return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...(extra || {}) };

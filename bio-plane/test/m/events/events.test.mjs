@@ -2,7 +2,7 @@
    the one-home checks (R39), at the interface. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, sha, MEMBER, MACHINE } from "./fixture.mjs";
+import { world, sha, refusalReason, notAFunction, MEMBER, MACHINE } from "./fixture.mjs";
 import { EVENT_KINDS, STATUSES } from "../../../src/events/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { idPattern } from "../../../src/record-grammar/index.mjs";
@@ -135,9 +135,9 @@ test("R15 onWhenChanged: registered once, refused through listenerRefusal; run i
     seen.push(["lines", x]);
     assert.ok(w.one(`SELECT 1 AS x FROM event_when_cache WHERE event_id=? AND value=?`, x.eventId, x.after ? x.after.value : null) || !x.after, "inside the transaction, the cache already moved");
   }).ok, true);
-  assert.equal(w.ev.onWhenChanged("lines", () => {}).reason, "LISTENER_DECLARED");
-  assert.equal(w.ev.onWhenChanged("", () => {}).reason, "LISTENER_MALFORMED");
-  assert.equal(w.ev.onWhenChanged("duties", "no").reason, "LISTENER_MALFORMED");
+  assert.equal(refusalReason(w.ev.onWhenChanged("lines", () => {})), "LISTENER_DECLARED");
+  assert.equal(refusalReason(w.ev.onWhenChanged("", () => {})), "LISTENER_MALFORMED");
+  assert.equal(refusalReason(w.ev.onWhenChanged("duties", notAFunction)), "LISTENER_MALFORMED");
   const e = w.event({ value: "2026-07-01" }).event_id;
   assert.deepEqual(seen.map((x) => x[0]), ["lines", "money"], "MODULE_ORDER, not registration order");
   assert.equal(seen[0][1].eventId, e);
@@ -160,7 +160,7 @@ test("R16 onEventChanged runs after commit for when_moved and participant_re_res
   const w = world();
   const got = [];
   assert.equal(w.ev.onEventChanged("reevaluation", (x) => got.push({ ...x, committed: !!w.one(`SELECT 1 AS x FROM events WHERE event_id=?`, x.eventId) })).ok, true);
-  assert.equal(w.ev.onEventChanged("reevaluation", () => {}).reason, "LISTENER_DECLARED");
+  assert.equal(refusalReason(w.ev.onEventChanged("reevaluation", () => {})), "LISTENER_DECLARED");
   const s = w.capture("r16");
   const p = w.entity("Q"), p2 = w.entity("R");
   const e = w.ev.createEvent({ kind: "meeting", attestations: [{ datedFactId: fact(w, s, "2026-08-01") }], participants: [{ entityId: p, role: "present", attestation: 0 }], by: MEMBER });
@@ -227,7 +227,7 @@ test("R39 one home per fact at the store's gate: no amount, no payer or payee, n
     ["event_participants", { event_id: "EVT-2026-aaaaaaaaaaaaaaaa", entity_id: p, role: "payee" }, "UNKNOWN_ROLE"],
     ["event_concerns", { event_id: "EVT-2026-aaaaaaaaaaaaaaaa", end_id: "HYP-2026-0001" }, "HYPOTHESIS_ID"],
     ["event_participants", { event_id: "EVT-2026-aaaaaaaaaaaaaaaa", entity_id: "HYP-2026-0002", role: "actor" }, "HYPOTHESIS_ID"],
-  ]) assert.equal(w.record.storeGate("events", table, row, "insert").code, code, `${table} ${code}`);
+  ]) assert.equal(w.record.storeGate("events", table, row, "insert")?.code, code, `${table} ${code}`);
   assert.equal(w.ev.createEvent({ kind: "payment", attestations: [{ captureSha: s, extent: doc }], concerns: ["HYP-2026-0001"], by: MEMBER }).reason, "HYPOTHESIS_ID");
   assert.equal(w.ev.createEvent({ kind: "payment", attestations: [{ captureSha: s, extent: doc }],
     participants: [{ entityId: "HYP-2026-0003", role: "actor", attestation: 0 }], by: MEMBER }).reason, "HYPOTHESIS_ID");
@@ -239,10 +239,12 @@ test("R39 one home per fact at the store's gate: no amount, no payer or payee, n
 
 test("R6 R7 the one-site answers noSuchEvent and noSuchDatedFact (K1568, K1569): reason and code, the row's translation, the id as asked, one fixed detail; extra adds and never replaces; every act answers through them; never throws", async () => {
   const { noSuchEvent, noSuchDatedFact, EVENT_CHECKS } = await import("../../../src/events/index.mjs");
-  for (const [fn, code, idKey] of [[noSuchEvent, "NO_SUCH_EVENT", "event_id"], [noSuchDatedFact, "NO_SUCH_DATED_FACT", "dated_fact_id"]]) {
+  /** @type {ReadonlyArray<readonly [(id: unknown, extra?: Record<string, unknown> | null) => Record<string, unknown>, "NO_SUCH_EVENT" | "NO_SUCH_DATED_FACT", "event_id" | "dated_fact_id"]>} */
+  const cases = [[noSuchEvent, "NO_SUCH_EVENT", "event_id"], [noSuchDatedFact, "NO_SUCH_DATED_FACT", "dated_fact_id"]];
+  for (const [fn, code, idKey] of cases) {
     const a = fn("X-1");
     assert.deepEqual([a.ok, a.reason, a.code, a[idKey], a.translation], [false, code, code, "X-1", EVENT_CHECKS[code].translation]);
-    assert.ok(a.detail && !/oakland|alameda/i.test(a.translation + a.detail));
+    assert.ok(a.detail && !/oakland|alameda/i.test(String(a.translation) + String(a.detail)));
     const b = fn("X-1", { end: "to", reason: "OTHER", code: "Y", detail: "d", ok: true, [idKey]: "Z" });
     assert.deepEqual({ ...b }, { ...a, end: "to" });
     for (const extra of [null, 7, "s", [1], new Proxy({}, { ownKeys() { throw new Error("hostile"); } })]) assert.equal(fn("X", extra).code, code);

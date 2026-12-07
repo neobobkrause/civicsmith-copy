@@ -5,6 +5,7 @@
    which the shell never draws; a wiring diagnostic) stay in source. */
 
 /* Every key this module reads: the `reads` list for `entities` in words-reads.json. */
+/** @type {readonly string[]} */
 export const WORD_KEYS = Object.freeze([
   "duties.why.read_names_member",
   "entities.clean_label.registered_captured_document",
