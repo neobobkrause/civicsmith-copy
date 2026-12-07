@@ -9,13 +9,14 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { seeded, MEMBER } from "./fixture.mjs";
 import { MODULE_ORDER } from "../../../src/membership/index.mjs";
+/** @import { ThreadedEvent } from '../../../src/progressions/index.mjs' */
 
 const modulesJson = async () =>
   JSON.parse(await readFile(new URL("../../../../build/modules.json", import.meta.url), "utf8")).modules;
 
 test("R41: the layer 5–8 listeners of the re-pinned order, and scheduler, are told in MODULE_ORDER; each answer unchanged", async () => {
   const file = await modulesJson();
-  const inLayers = (lo, hi) => file.filter((m) => m.layer >= lo && m.layer <= hi).map((m) => m.id);
+  const inLayers = (/** @type {number} */ lo, /** @type {number} */ hi) => file.filter((m) => m.layer >= lo && m.layer <= hi).map((m) => m.id);
   /* the re-pinned order: layer 5, and layers 5–8, are each one run of MODULE_ORDER, in the file's order */
   for (const ids of [inLayers(5, 5), inLayers(5, 8)]) {
     assert.ok(ids.length && ids.includes("progressions"), "the file names progressions in layer 5");
@@ -25,10 +26,11 @@ test("R41: the layer 5–8 listeners of the re-pinned order, and scheduler, are 
   const L5to8 = inLayers(5, 8);
   assert.ok(!L5to8.includes("scheduler"), "scheduler is layer 10's");
   const modules = [...L5to8, "scheduler"];
-  const run = async (register) => {
+  const run = async (/** @type {boolean} */ register) => {
     const w = seeded();
     w.define();
     w.fact("sa", "2026-09-01");
+    /** @type {Array<[string, ThreadedEvent]>} */
     const told = [];
     if (register) {
       // scrambled: reverse, then every other one moved to the front

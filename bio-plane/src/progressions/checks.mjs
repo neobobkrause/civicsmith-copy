@@ -33,6 +33,44 @@ import { word, localize } from "../setup-words/index.mjs";
  *  frozen array, re-exported here (R35; N340). Adopting one authors a focus instead. */
 export { DISPOSITIONS };
 
+/** @typedef {{ check: string, where: string, translation: string }} CheckRow one refusal's catalogue row: its id, the site that mints it, and the member's translation */
+/**
+ * The fields a site of this module adds beside a refusal's own, each the act's own (which progression, stage, document,
+ * version or set the refusal is about).
+ * @typedef {Object} RefusalExtra
+ * @property {string} [progression_key]
+ * @property {number | string | null} [version] a version number, or the version as a request named it
+ * @property {number} [stage] the 1-based position of a stage in a declaration
+ * @property {string} [stage_key]
+ * @property {string} [after] the stage a stage names as its predecessor
+ * @property {number} [placement] the 1-based position of a placement in a thread
+ * @property {string} [capture_sha]
+ * @property {string} [entity_id]
+ * @property {string} [event]
+ * @property {number} [current_version]
+ * @property {number[]} [versions_held]
+ * @property {number} [max]
+ * @property {number} [given]
+ * @property {number | null} [definition_version]
+ * @property {number} [current_definition_version]
+ * @property {string[]} [requires]
+ */
+/**
+ * A refusal in DEC-49's shape (`refusal`): the code, its row and translation, the site's own fields and its sentence.
+ * @typedef {RefusalExtra & { ok: false, reason: string, code: string, check: string, translation: string, detail: string }} ProgressionRefusal
+ */
+/**
+ * A generic code's refusal (`generic`): the code, the site's own fields and its sentence, no row.
+ * @typedef {RefusalExtra & { ok: false, reason: string, code: string, detail: string }} GenericRefusal
+ */
+/**
+ * R35: `notADisposition`'s answer: the code, its row, `to` the word as given (null when blank) and the two words.
+ * @template T
+ * @typedef {{ ok: false, reason: "NOT_A_DISPOSITION", code: "NOT_A_DISPOSITION", check: string, translation: string,
+ *             to: T | null, dispositions: readonly string[], detail: string }} NotADisposition
+ */
+
+/** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/progressions/index.mjs ${fn} > ${region}`;
 
 export const PROGRESSION_CHECKS = Object.freeze({
@@ -142,8 +180,18 @@ export const GENERIC_CODES = Object.freeze(["NO_KEY"]);
 /** A refusal in DEC-49's shape: the code, its row and translation, then the site's own fields and sentence. `NO_BASIS`
  *  and `NO_CITATION` are record-grammar's shared act rows (C-33.40, C-33.41; `SHARED_ACT_CHECKS`). Throws only when a code has no row with a
  *  translation, which a test of every code rules out: a code with no sentence behind it must not reach a member. */
+/** @type {Readonly<{ [code: string]: CheckRow | undefined }>} the rows by code, for a code read as text */
+const ROWS = PROGRESSION_CHECKS;
+
+/**
+ * @param {string} code
+ * @param {string} detail
+ * @param {RefusalExtra} [extra]
+ * @returns {ProgressionRefusal}
+ * @throws {Error} when the code has no row with a translation
+ */
 export function refusal(code, detail, extra = {}) {
-  const row = PROGRESSION_CHECKS[code] || ((code === "NO_BASIS" || code === "NO_CITATION") ? SHARED_ACT_CHECKS[code] : null);
+  const row = ROWS[code] || ((code === "NO_BASIS" || code === "NO_CITATION") ? SHARED_ACT_CHECKS[code] : null);
   if (!row || typeof row.translation !== "string" || !row.translation)
     throw new Error(`progressions: ${code} has no row with a translation (DEC-49)`);
   return { ok: false, reason: code, code, check: row.check, translation: row.translation, ...extra, detail };
@@ -151,6 +199,13 @@ export function refusal(code, detail, extra = {}) {
 
 /** A generic code's refusal (`GENERIC_CODES`): the code and the site's own fields and sentence, no row. Throws for any
  *  other code, so a condition of this module's own cannot leave through here without its row. */
+/**
+ * @param {string} code
+ * @param {string} detail
+ * @param {RefusalExtra} [extra]
+ * @returns {GenericRefusal}
+ * @throws {Error} when the code is not a generic code
+ */
 export function generic(code, detail, extra = {}) {
   if (!GENERIC_CODES.includes(code)) throw new Error(`progressions: ${code} is not a generic code; it answers with its row`);
   return { ok: false, reason: code, code, ...extra, detail };
@@ -164,6 +219,12 @@ const NOT_A_DISPOSITION_DETAIL = localize("progressions.checks.not_a_disposition
  *  `{ok: false, reason: "NOT_A_DISPOSITION", code, check, translation, to, dispositions, detail}`, `to` the word as
  *  given (null when blank). `extra` adds a caller's fields and never replaces these. It writes nothing and never
  *  throws. */
+/**
+ * @template T
+ * @param {T} to the word as the caller holds it
+ * @param {unknown} [extra] a caller's fields, spread first when an object
+ * @returns {NotADisposition<T> | null}
+ */
 export function notADisposition(to, extra = null) {
   /* DEC-49 REGION is-disposition-word */
   if (typeof to === "string" && DISPOSITIONS.includes(to)) return null;
