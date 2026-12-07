@@ -8,7 +8,8 @@ import { standardsOps } from "../../../src/standards/index.mjs";
 
 const MHS = "MHS 101-2020 edition";
 const PAGE0 = { kind: "pdf-page", page: 0 };
-const codeOf = (r) => (r && r.ok === false ? r.reason : "ok");
+const codeOf = (/** @type {{readonly ok: boolean, readonly reason?: unknown}} */ r) => (r && r.ok === false ? r.reason : "ok");
+/** @param {string} iso */
 const later = (w, iso) => { w.clock.now = iso; };
 
 /* a standard to be bound, an adopting ordinance, an imposing law, two bodies */
@@ -88,7 +89,7 @@ test("R64 R40 an adoption whose act is an event the record holds, with its citat
                                    attestations: [{ captureSha: p.capSha, extent: PAGE0 }] });
   assert.equal(e.ok, true, JSON.stringify(e).slice(0, 300));
   const std = w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: null } }).id;
-  const adopt = (extra = {}) => w.s.adoptionRecord({ standard: std, act: e.event_id, edition: "2020", from: "2022-01-01", mode: "by_reference",
+  const adopt = (/** @type {{readonly [field: string]: unknown}} */ extra = {}) => w.s.adoptionRecord({ standard: std, act: e.event_id, edition: "2020", from: "2022-01-01", mode: "by_reference",
                                                      citation: p.contentId, reason: REASON, author: V("bob"), viewer: V("bob"), ...extra });
   const a = adopt();
   assert.equal(a.ok, true, JSON.stringify(a).slice(0, 300));

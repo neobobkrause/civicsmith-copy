@@ -10,8 +10,10 @@ import { STANDARDS_CHECKS, COPY_STATES, FORCES, POLICY_FORCES, ACCESS_STATES } f
 
 const PAGE0 = { kind: "pdf-page", page: 0 };
 const HSO = "HSO 4/21 para 3", MHS = "MHS 101-2020 edition";
+/** @param {{readonly [field: string]: unknown}} [extra] */
 const policy = (w, extra = {}) => w.declare({ cite: HSO, kind: "policy", issuer: "Harbour Master", ...extra });
-const codeOf = (r) => (r && r.ok === false ? r.reason : "ok");
+const codeOf = (/** @type {{readonly ok: boolean, readonly reason?: unknown}} */ r) => (r && r.ok === false ? r.reason : "ok");
+/** @param {{readonly [field: string]: unknown}} extra */
 const propose = (w, extra) => w.s.standardPropose({ cite: BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", why: "It governs permits.",
                                                     proposer: V("carol"), viewer: V("carol"), ...extra });
 
@@ -113,11 +115,11 @@ test("R59 R45 binding says standard.binding.binds, .benchmark or .unknown with t
   const own = w.declare({ issuer: body, period: { from: "2020-01-01", to: "2040-12-31" } }).id;
   const std = w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: null } }).id;
   const law = w.declare({ cite: "Some Code § 4", kind: "statute", issuer: "State", period: { from: "2020-01-01", to: "2040-12-31" } }).id;
+  /** @param {string} standard @param {string | null} [b] */
   const at = (standard, b = body) => w.s.bindsAt({ standard, body: b, date: "2025-01-01", viewer: V("carol") });
-  const label = { body: "Port Ellery Selectboard" };
-  assert.deepEqual([at(own).state, at(own).says.binding], ["binds", WORD("standard.binding.binds", label)]);
-  assert.deepEqual([at(std).state, at(std).says.binding], ["benchmark", WORD("standard.binding.benchmark", label)]);
-  assert.deepEqual([at(law).state, at(law).says.binding], ["undetermined", WORD("standard.binding.unknown", label)]);
+  assert.deepEqual([at(own).state, at(own).says.binding], ["binds", WORD("standard.binding.binds", { body: "Port Ellery Selectboard" })]);
+  assert.deepEqual([at(std).state, at(std).says.binding], ["benchmark", WORD("standard.binding.benchmark", { body: "Port Ellery Selectboard" })]);
+  assert.deepEqual([at(law).state, at(law).says.binding], ["undetermined", WORD("standard.binding.unknown", { body: "Port Ellery Selectboard" })]);
   const unnamed = at(law, null);
   assert.equal(unnamed.ok, true);
   assert.equal(unnamed.says.binding, WORD("standard.binding.unknown", { body: WORD("standard.binding.body.none") }));
@@ -175,6 +177,7 @@ test("R60 'Hold this as a standard' on an uncited passage of a held capture land
   const p = w.passage("found", { text: "Fees are set yearly." });
   const match = { capture_sha: p.capSha, extent: { kind: "pdf-page", page: 1 } };
   const rows = w.count("content");
+  assert.ok(typeof rows === "number");
   const r = w.declare({ text: [match] });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   assert.equal(r.text.length, 1);
@@ -198,6 +201,7 @@ test("R60 a refused declaration leaves the content row count unchanged, before t
   const p = w.passage("found", { text: "Fees are set yearly." });
   const match = { capture_sha: p.capSha, extent: { kind: "pdf-page", page: 1 } };
   const rows = w.count("content");
+  assert.ok(typeof rows === "number");
   const before = w.snapshot();
   assert.equal(codeOf(w.declare({ text: [match], reason: "" })), "STANDARD_NO_REASON");
   assert.equal(w.count("content"), rows);
@@ -224,7 +228,7 @@ test("R60 STANDARD_TEXT_UNRESOLVED stays for a capture not held, one the author 
   w.st.sql.exec(`UPDATE bundles SET project=? WHERE bundle_id=?`, P, secret.bundleId);
   const rows = w.count("content");
   const page1 = { kind: "pdf-page", page: 1 };
-  const refused = (text) => {
+  const refused = (/** @type {{capture_sha: string, extent: {kind: string, page: number}}} */ text) => {
     const r = w.declare({ text: [text], author: V("carol"), viewer: V("carol") });
     assert.equal(codeOf(r), "STANDARD_TEXT_UNRESOLVED", JSON.stringify(r).slice(0, 200));
     assert.equal(r.translation, STANDARDS_CHECKS.STANDARD_TEXT_UNRESOLVED.translation);
