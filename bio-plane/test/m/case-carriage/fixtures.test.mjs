@@ -13,7 +13,7 @@ test("R16 copyReadStates answers the module's documentCopy in each state over a 
     obscured: { copy: s.copy.answer.copy, label: COPY_CLEANED_LABEL, kind: "document" } });
   assert.deepEqual(s.photo.answer, { state: "photo", copy: null, refused: null });
   assert.equal(s.refused.answer.state, "refused");
-  assert.equal(s.refused.answer.refused.code, "IMAGE_NOT_CLEANABLE");
+  assert.equal(s.refused.answer.refused?.code, "IMAGE_NOT_CLEANABLE");
   assert.deepEqual(s.undetermined.answer, { state: "undetermined", copy: null, refused: null });
   assert.deepEqual(s.unknown.answer, { state: "pending", copy: null, refused: null }, "a miss is queued and answered pending (R16)");
   assert.match(s.unknown.capture, /^[0-9a-f]{64}$/);
@@ -30,6 +30,6 @@ test("R15 copyTickRefusals: a real copyBatch and copyWake with no evidence store
 test("R17 onCopyWorkRegistrarRefusals: the first registration by a module stands; a second by the same module is refused LISTENER_DECLARED; a fn that is not a function is refused LISTENER_MALFORMED", () => {
   const r = onCopyWorkRegistrarRefusals();
   assert.deepEqual(r.first, { ok: true, module: "scheduler" });
-  assert.deepEqual([r.twice.ok, r.twice.code], [false, "LISTENER_DECLARED"]);
-  assert.deepEqual([r.malformed.ok, r.malformed.code], [false, "LISTENER_MALFORMED"]);
+  assert.deepEqual([r.twice.ok, "code" in r.twice ? r.twice.code : undefined], [false, "LISTENER_DECLARED"]);
+  assert.deepEqual([r.malformed.ok, "code" in r.malformed ? r.malformed.code : undefined], [false, "LISTENER_MALFORMED"]);
 });
