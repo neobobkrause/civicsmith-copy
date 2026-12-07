@@ -10,18 +10,68 @@ import { parseFrontmatter } from "../record-grammar/frontmatter.mjs";
 import { idPattern } from "../record-grammar/ids.mjs";
 import { PROMOTION_ROW_CHECKS } from "../promotion/checks.mjs";
 import { word, localize } from '../setup-words/index.mjs';
+/** @import { Finding, FrontMap } from "../record-grammar/frontmatter.mjs" */
+/** @import { GateVerdict, GateFinding } from "../gate.mjs" */
+
+/* ---- the kinds this file accepts and hands back (S4) ---- */
+
+/**
+ * An object read member by member, each member checked where it is read (a statement, front matter a caller hands in).
+ * @typedef {{readonly [key: string]: unknown}} Fields
+ */
+/**
+ * A list read item by item, each item checked where it is read.
+ * @typedef {readonly unknown[]} List
+ */
+/**
+ * `checkBiasSet`'s files: a Map of path to text, an object of the same, or none.
+ * @typedef {Map<string, string | Uint8Array> | {readonly [path: string]: string | Uint8Array} | null | undefined} BiasFiles
+ */
+/**
+ * A gate's or the audit's image of a bundle held as a Map of path to text.
+ * @typedef {ReadonlyMap<string, unknown>} BiasImageMap
+ */
+/**
+ * A bias finding as `withBiasChecks` joins it to a gate's findings, in the gate's shape (`{check, detail, repairs?}`).
+ * @typedef {{check: string, detail: string} | {check: string, detail: string, repairs: string[]}} BiasGateFinding
+ */
+/**
+ * A gate's verdict with the bias findings joined (`ok` false): promotion's `GateVerdict` as given, its findings and
+ * this module's after them.
+ * @typedef {{gateVersion: string, ok: false, findings: (GateFinding | BiasGateFinding)[], warnings: number}} BiasGateVerdict
+ */
+/**
+ * One row of the C-26 family: its check number, where it fires, and its translation (DEC-49).
+ * @typedef {{check: string, where: string, translation: string}} BiasCheckRow
+ */
+
+/** @param {unknown} v @returns {v is Fields} any object, a list among them, as `v && typeof v === "object"` reads it */
+const isRecord = (v) => !!v && typeof v === 'object';
+/** @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
+/** @param {unknown} v @returns {v is BiasImageMap} */
+const isImageMap = (v) => v instanceof Map;
 
 /* C-26.2's key shape (R3), a subject registry key: an `ENT-` id as record-grammar's `ID_TABLE` states it, read through
    its `idPattern` and never copied here (T33-38, S0-9), so `ENT-2026-10000` is a key and `ENT-2026-999` is not. */
 const ENTITY_ID_RE = idPattern('ENT');
 
 /* The catalogue's finding shape, `{check, severity, message, repairs?}`. */
+/**
+ * @param {string} check
+ * @param {"error"} severity
+ * @param {string} message
+ * @param {string[]} [repairs]
+ * @returns {Finding}
+ */
 function f(check, severity, message, repairs) {
+  /** @type {Finding} */
   const out = { check, severity, message };
   if (repairs) { out.repairable = true; out.repairs = repairs; }
   return out;
 }
 
+/** @param {string | Uint8Array} v @returns {string} */
 function asText(v) {
   if (typeof v === 'string') return v;
   return new TextDecoder().decode(v);
@@ -43,6 +93,7 @@ function asText(v) {
  * the one that breaks the gate/disclose distinction the whole doctrine rests
  * on, and C-26.6 exists because it will be reached for in a statement's TEXT
  * even when it is not reached for here. */
+/** @type {string[]} */
 export const BIAS_STATEMENT_KINDS = ['scrutiny', 'inference', 'pattern'];
 
 /* ===========================================================================
@@ -87,8 +138,10 @@ export const BIAS_STATEMENT_KINDS = ['scrutiny', 'inference', 'pattern'];
    candidate out of a proposal must be ONE predicate. A second copy would agree
    at zero cost and then drift, which this project has measured five times. R31's
    test (`test/m/bias/checks.test.mjs`) holds the checks and the inhale to them. */
+/** @type {RegExp} */
 export const BIAS_VERDICT_WHOLESALE =
   /\b(everything|anything|all|every|each|nothing|none)\b[^.]{0,60}?\b(is|are)\b[^.]{0,30}?\b(false|untrue|lies|a lie|fabricated|fabrications?|invented|made up|propaganda|disinformation)\b/i;
+/** @type {RegExp[]} */
 export const BIAS_VERDICT_SPEAKER = [
   /\b(is|are)\s+(a\s+)?(liars?|dishonest|untrustworthy|not\s+credible|never\s+credible|not\s+to\s+be\s+believed)\b/i,
   /\b(always|habitually|invariably|systematically)\s+lies\b/i,
@@ -104,6 +157,7 @@ export const BIAS_VERDICT_SPEAKER = [
    setting one is untouched. Reuters' "weigh the source's track record, position
    and motive" contains no threshold and is a clean kind=scrutiny statement; R6's
    test (`test/m/bias/checks.test.mjs`) holds it as an over-strictness arm. */
+/** @type {RegExp[]} */
 export const BIAS_BAR_PHRASING = [
   /\b(more than one|at least (one|two|three|\d+)|two or more|\d+\s+or\s+more)\s+(independent\s+)?sources?\b/i,
   /\b(requires?|must (reach|be at|meet)|no (lower|less) than)\b[^.]{0,30}\bgrade\s*[A-D]\b/i,
@@ -111,12 +165,14 @@ export const BIAS_BAR_PHRASING = [
 ];
 
 /** PL-12 / D-84: the bias bundle's own checks. C-26.1 to C-26.7 fire here;
- *  C-26.8 fires in `biasInhale` (`./index.mjs`), where the inhale is. */
+ *  C-26.8 fires in `biasInhale` (`./index.mjs`), where the inhale is.
+ *  @param {{fm: Fields, files: ReadonlyMap<string, string | Uint8Array>}} ctx
+ *  @param {Finding[]} findings */
 function checkBiasExtension(ctx, findings) {
   if (normalizeType(ctx.fm?.object_type) !== 'bias') return;
   const fm = ctx.fm;
   const state = fm.current_state;
-  const statements = Array.isArray(fm.statements) ? fm.statements : null;
+  const statements = isList(fm.statements) ? fm.statements : null;
 
   if (statements === null) {
     findings.push(f('C-26.1', 'error',
@@ -125,11 +181,12 @@ function checkBiasExtension(ctx, findings) {
     return;
   }
 
+  /** @type {Set<string>} */
   const seen = new Set();
   for (let i = 0; i < statements.length; i++) {
     const s = statements[i];
     const at = `statements[${i}]`;
-    if (!s || typeof s !== 'object') {
+    if (!isRecord(s)) {
       findings.push(f('C-26.1', 'error', `${at} is not a statement object`));
       continue;
     }
@@ -163,7 +220,7 @@ function checkBiasExtension(ctx, findings) {
        It protects nothing." What is checked is that the subject is a REGISTRY
        KEY at all, because prose subjects are what make a collision undetectable. */
     const subject = s.subject === undefined || s.subject === null ? '' : String(s.subject).trim();
-    if (!subject || !ENTITY_ID_RE.test(subject)) {
+    if (!subject || !ENTITY_ID_RE || !ENTITY_ID_RE.test(subject)) {
       findings.push(f('C-26.2', 'error',
         `${at} subject '${subject.slice(0, 40) || '(absent)'}' is not a subject registry key (an ENT- id)`,
         ['point subject at an entry in the subject registry (op=entitycreate / op=entitybyalias)']));
@@ -198,7 +255,7 @@ function checkBiasExtension(ctx, findings) {
        citation cannot leave draft". The gate is on LEAVING draft, exactly as
        the doctrine words it, so a set can be written before its citations are
        anchored and cannot become binding without them. */
-    const citations = Array.isArray(s.citations) ? s.citations.filter((c) => c != null && String(c).trim() !== '') : [];
+    const citations = isList(s.citations) ? s.citations.filter((c) => c != null && String(c).trim() !== '') : [];
     if (kind === 'pattern' && citations.length === 0 && state !== 'draft') {
       findings.push(f('C-26.4', 'error',
         `${at} is a pattern statement with no citation, and a pattern statement cannot leave draft without one`,
@@ -262,7 +319,7 @@ function checkBiasExtension(ctx, findings) {
     const body = ctx.files.get('bundle.md');
     const md = body === undefined ? '' : asText(body);
     const m = /\n## What This Does Not Enforce[^\S\n]*\n([\s\S]*?)(?=\n## |$)/.exec('\n' + md);
-    if (!m || m[1].trim() === '') {
+    if (!m || (m[1] ?? '').trim() === '') {
       findings.push(f('C-26.7', 'error',
         'this bias set is adopted and says nothing under "## What This Does Not Enforce"',
         ['name what this lens does NOT check — the residue is a published output, not a log line (DEC-54 b)',
@@ -272,8 +329,12 @@ function checkBiasExtension(ctx, findings) {
 }
 
 /** R1–R7: the findings for one bundle's front matter and files (a Map of path to text, or an object). A bundle whose
- *  type does not normalise to `bias` answers none. */
+ *  type does not normalise to `bias` answers none.
+ *  @param {Fields | null | undefined} fm the bundle's front matter; anything but an object reads as none
+ *  @param {BiasFiles} files `bundle.md` is read for C-26.7
+ *  @returns {Finding[]} */
 export function checkBiasSet(fm, files) {
+  /** @type {Finding[]} */
   const findings = [];
   const map = files instanceof Map ? files : new Map(Object.entries(files || {}));
   checkBiasExtension({ fm: fm && typeof fm === "object" ? fm : {}, files: map }, findings);
@@ -282,21 +343,33 @@ export function checkBiasSet(fm, files) {
 
 /** R1–R7 over a gate's image (`{path: text | blob reference}`, or a Map of path to text): the findings of a bundle
  *  whose `bundle.md` is held as text. The audit (record-core R59) and the ratification gate (`withBiasChecks`). */
+/** @param {unknown} image a gate's image (`{path: text | blob reference}`) or a Map of path to text; only `bundle.md`
+ *  is read, and only when it is held as text (a string, or UTF-8 bytes)
+ *  @returns {Finding[]} */
 export function checkBiasImage(image) {
-  const raw = image instanceof Map ? image.get("bundle.md") : image ? image["bundle.md"] : undefined;
+  const raw = isImageMap(image) ? image.get("bundle.md") : isRecord(image) ? image["bundle.md"] : undefined;
   const md = typeof raw === "string" ? raw : raw instanceof Uint8Array ? asText(raw) : null;
   if (md === null) return [];
   const fm = parseFrontmatter(md).data;
-  return fm && typeof fm === "object" ? checkBiasSet(fm, new Map([["bundle.md", md]])) : [];
+  /** @type {Map<string, string | Uint8Array>} */
+  const files = new Map([["bundle.md", md]]);
+  return fm && typeof fm === "object" ? checkBiasSet(fm, files) : [];
 }
 
 /** The ratification gate's share: a `runGate` answer with C-26.1–C-26.7 added over the same image, in the gate's own
- *  shape (`ok` false exactly when an error finding exists). For the control plane to wrap the gate with. */
+ *  shape (`ok` false exactly when an error finding exists). For the control plane to wrap the gate with.
+ *  @param {unknown} image as `checkBiasImage` reads it
+ *  @param {GateVerdict | null | undefined} gate promotion's gate verdict (`runGate`'s answer), or none
+ *  @returns {GateVerdict | BiasGateVerdict | null | undefined} the gate as given, or a copy with the bias errors joined */
 export function withBiasChecks(image, gate) {
+  /** @type {BiasGateFinding[]} */
   const errs = checkBiasImage(image).filter((x) => x.severity === "error")
-    .map((x) => ({ check: x.check, detail: x.message, ...(x.repairs ? { repairs: x.repairs } : {}) }));
+    .map(/** @returns {BiasGateFinding} */ (x) => {
+      if (x.repairs) return { check: x.check, detail: x.message, repairs: x.repairs };
+      return { check: x.check, detail: x.message };
+    });
   if (!errs.length || !gate || typeof gate !== "object") return gate;
-  return { ...gate, ok: false, findings: [...(Array.isArray(gate.findings) ? gate.findings : []), ...errs] };
+  return { ...gate, ok: false, findings: [...(isList(gate.findings) ? gate.findings : []), ...errs] };
 }
 
 /* =========================================================================
