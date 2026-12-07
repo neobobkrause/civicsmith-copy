@@ -207,7 +207,7 @@ test("R77 R88 (C14): the picker read returns the same rows with fewer fields (th
 import { governor, network, provenance as captureProvenance } from "./fixture.mjs";
 
 const SITE = "https://city.example/Calendar.aspx";
-/** @type {{[name: string]: string}} */
+/** @type {{readonly [name: string]: string}} */
 const ASPNET = { "x-powered-by": "ASP.NET", server: "Microsoft-IIS/10.0" };
 /* an ASP.NET page: __VIEWSTATE (mechanical) and furniture around the substance, which is inside <main role="main"> */
 /** @param {string} viewstate @param {string} furniture @param {string} body */
@@ -286,10 +286,10 @@ test("R96 (C26): a baseline with no determined digest cannot tell whether the si
     /** @type {AnswerRecord} */
     const digests = { determined: false, rendition: null, evidentiary: null, basis: "not read as text" };
     /** @type {AnswerRecord} */
-    const reprofiled = { ...profile, digests };
-    /** @type {CaptureDocument} */
-    const out = { ...d, profile: reprofiled };
-    return out; } });
+    const reprofiled = {};
+    for (const [k, v] of Object.entries(profile)) reprofiled[k] = v;
+    reprofiled.digests = digests;
+    return Object.assign({}, d, { profile: reprofiled }); } });
   const other = await checkAt(none.f, RESTATED);
   assert.equal(other.changed.state, "undetermined");
   assert.equal("served_sha256" in other.changed, false);
@@ -327,7 +327,7 @@ const batchWorld = (n) => {
   };
   const prov = w.prov;
   assert.ok(prov);
-  const batched = Object.assign(prov, grades);
+  const batched = Object.assign(prov, { captureGrade: grades.captureGrade, captureGrades: grades.captureGrades });
   return { ...w, calls, grade, batched };
 };
 

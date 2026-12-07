@@ -15,7 +15,10 @@ import { attestationOf } from "../../../src/attestation/index.mjs";
 /* The control plane's envelope reader (index.mjs `doAnswer`), as it is handed to the ops (N247): it decodes this module's own
    routes' envelope. */
 /** @type {DoAnswerFn} */
-const doAnswer = async (res) => { /** @type {unknown} */ let out = null; try { out = JSON.parse(await (await res).text()); } catch { out = null; }
+const doAnswer = async (res) => {
+  /** @type {unknown} */
+  let out = null;
+  try { out = await (await res).json(); } catch { out = null; }
   if (out && typeof out === "object" && "ok" in out && out.ok === true) {
     const result = "result" in out ? out.result : undefined;
     return { answered: true, result: /** @type {{[k: string]: unknown}} */ (result) };
@@ -215,7 +218,7 @@ test("R57 (N109): links is a read contract: source_capture, address_norm, partit
                  { ref: "d", address: "https://t.example/d", address_norm: "https://t.example/d" }];
   c.recordLinks({ sourceCapture: H("a"), capturedAt: "2026-01-01T00:00:00Z", links });
   const got = Object.fromEntries(rows(`SELECT link_ref, source_capture, address_norm, partition, first_seen FROM links`).map((r) => [String(r.link_ref), r]));
-  assert.deepEqual(Object.values(got).map((r) => r.source_capture), Array(5).fill(H("a")), "the capture whose bytes carried the link");
+  assert.deepEqual(Object.values(got).map((r) => r.source_capture), Array.from({ length: 5 }, () => H("a")), "the capture whose bytes carried the link");
   assert.equal(got.a?.address_norm, "https://t.example/x", "the resource, no fragment");
   assert.deepEqual(["a", "#top", "i", "r", "d"].map((k) => got[k]?.partition), ["deferred", "anchor", "intra", "refused", "deferred"],
                    "subresources' partition, deferred when none was given");
@@ -228,7 +231,7 @@ test("R57 (N109): links is a read contract: source_capture, address_norm, partit
   c.recordLinks({ sourceCapture: H("a"), capturedAt: "2026-01-01T00:00:00Z",
                   links: [...links, { ref: "n", address: "https://t.example/n", address_norm: "https://t.example/n" }] });
   const again = Object.fromEntries(rows(`SELECT link_ref, first_seen FROM links`).map((r) => [String(r.link_ref), r.first_seen]));
-  assert.deepEqual(["a", "#top", "i", "r", "d"].map((k) => again[k]), Array(5).fill("2025-01-01T00:00:00Z"));
+  assert.deepEqual(["a", "#top", "i", "r", "d"].map((k) => again[k]), Array.from({ length: 5 }, () => "2025-01-01T00:00:00Z"));
   assert.notEqual(again.n, "2025-01-01T00:00:00Z");
 });
 

@@ -20,7 +20,7 @@ import { HELD_AT_CHECK_MAX } from "../../../src/capture/index.mjs";
 import { LARGE_FETCH_BYTES } from "../../../src/acquisition/index.mjs";
 import { holdsWorld } from "../provenance/fixtures.mjs";
 /** @import { DatabaseSync } from 'node:sqlite' */
-/** @import { Capture, UploadBytes, Registrar, UploadBounds } from '../../../src/capture/index.mjs' */
+/** @import { Capture, UploadBytes, Registrar, UploadBounds, RenderSpent } from '../../../src/capture/index.mjs' */
 /** @import { FixtureBucket } from './fixture.mjs' */
 /** @import { EvidenceStore } from '../../../src/record-core/index.mjs' */
 /** @import { CapturesBucket } from '../../../src/capture/ops.mjs' */
@@ -537,6 +537,7 @@ test("R112 (G137c, X23): 48 failed renders, each reporting 2 s and releasing its
   assert.ok(held.state === "deferred");
   assert.deepEqual([held.state, held.spent_ms, held.reserved_ms, held.allowance_ms, held.reserve_ms], ["deferred", 0, A, A, R], "the account a deferral states");
   assert.equal("running" in held, false, "a spent day never says it waits for running renders");
+  /** @type {RenderSpent | undefined} */
   let last;
   for (const slot of slots) last = w.c.renderSpend({ ms: 2000, releaseMs: R, slot, at });
   assert.ok(last);
