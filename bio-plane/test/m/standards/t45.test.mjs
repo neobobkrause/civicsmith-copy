@@ -7,22 +7,28 @@ import assert from "node:assert/strict";
 import { seeded, V, MACHINE, REASON } from "./fixture.mjs";
 import { STANDARDS_CHECKS } from "../../../src/standards/index.mjs";
 import { MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
+/** @import { World } from "./fixture.mjs" */
 
-/** An answer of an act, read for its refusal. @typedef {{readonly ok: boolean, readonly reason?: unknown, readonly check?: unknown, readonly translation?: unknown}} Answer */
 /** The refusals these tests look for: standards' own, and the two membership's listenerRefusal answers. @typedef {"COMMITMENT_AS_HEARD" | "COMMITMENT_OWN_LETTER" | "STANDARD_NO_SUCH_PROPOSAL" | "LISTENER_MALFORMED" | "LISTENER_DECLARED"} Code */
-const codeOf = (/** @type {Answer} */ r) => (r && r.ok === false ? r.reason : "ok");
-/** @param {Answer} r @param {Code} code */
+/** An answer's refusal code, or "ok". @param {object} r @returns {unknown} */
+const codeOf = (r) => (r && "ok" in r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
+/** @param {object} r @param {Code} code */
 const refusalRow = (r, code) => {
   assert.equal(codeOf(r), code, JSON.stringify(r).slice(0, 300));
   const row = code === "LISTENER_MALFORMED" || code === "LISTENER_DECLARED" ? MEMBERSHIP_CHECKS[code] : STANDARDS_CHECKS[code];
   assert.ok(row, code);
-  assert.deepEqual([r.check, r.translation], [row.check, row.translation], code);
+  assert.deepEqual(["check" in r ? r.check : undefined, "translation" in r ? r.translation : undefined], [row.check, row.translation], code);
 };
 const PAGE0 = { kind: "pdf-page", page: 0 };
 const LAYER = [{ step: "layer", tier: 1, container: "pdf", cap: null, measured_by: null, calibration: null }];
-const commitment = (w, extra = {}) => w.declare({ cite: "MCBC 2024-7", kind: "commitment", issuer: "Marlow County Commission", ...extra });
+/** The commitment these tests declare, before a test's own fields. @type {{readonly [field: string]: unknown}} */
+const COMMITMENT = { cite: "MCBC 2024-7", kind: "commitment", issuer: "Marlow County Commission" };
+/** @template D @param {World<D>} w @param {{readonly [field: string]: unknown}} [extra] @returns {D} */
+const commitment = (w, extra = {}) => w.declare({ ...COMMITMENT, ...extra });
 
 /* A member's firsthand observation of what was said (provenance R28, `testify`), and a passage of it minted as content. */
+/** @param {World<unknown> & {readonly prov: {readonly testify: (args: {words: string, observedAt: string, author: string}) => {readonly ok: unknown, readonly capture_sha: string, readonly bundle_id: string}},
+ *   readonly content: {readonly mint: (args: {bundleId: string, captureSha: string, extent: {kind: string, page: number}, mintedBy: string}) => {readonly ok: unknown, readonly content_id: string}}}} w */
 function heard(w, words = "The chair said the commission will publish the audit by June.", by = "bob") {
   const t = w.prov.testify({ words, observedAt: "2026-09-01", author: V(by) });
   assert.equal(t.ok, true, JSON.stringify(t).slice(0, 300));
@@ -82,6 +88,7 @@ test("R52 R9 R10 a proposal of a commitment resting on an observation is stored,
   const p = w.s.standardPropose({ cite: "MCBC 2024-7", kind: "commitment", issuer: "Marlow County Commission", text: [a.contentId],
                                   why: "Said at the meeting.", proposer: MACHINE });
   assert.equal(p.ok, true, "a proposal of it may be stored");
+  if (!p.ok) assert.fail(JSON.stringify(p).slice(0, 300));
   assert.deepEqual([p.proposal.machine_work, p.proposal.text], [true, [a.contentId]], "labelled, its text as proposed");
   const snap = w.snapshot();
   const r = w.s.standardAdopt({ proposal: p.proposal.id, author: V("bob"), viewer: V("bob"), reason: REASON });
@@ -119,7 +126,7 @@ test("R53 a commitment whose every text row is of a capture the registered check
   for (const [what, answer] of answers) {
     const w = seeded();
     const ours = w.passage("our-confirming-letter");
-    assert.equal(w.s.registerOwnSendingCheck("actions", (a) => (a.captureSha === ours.capSha ? answer() : false)).ok, true);
+    assert.equal(w.s.registerOwnSendingCheck("actions", (/** @type {{captureSha: string}} */ a) => (a.captureSha === ours.capSha ? answer() : false)).ok, true);
     const before = w.snapshot();
     const r = commitment(w, { text: [ours.contentId] });
     refusalRow(r, "COMMITMENT_OWN_LETTER");
@@ -140,7 +147,7 @@ test("R53 R52 rows of the group's own sending and members' accounts together are
   /* none registered: the group's own letter is not known as such, and only the authored test applies */
   assert.equal(commitment(w, { text: [ours.contentId] }).ok, true, "with none registered the own letter lands");
   refusalRow(commitment(w, { text: [a.contentId] }), "COMMITMENT_AS_HEARD");
-  w.s.registerOwnSendingCheck("actions", ({ captureSha }) => captureSha === ours.capSha);
+  w.s.registerOwnSendingCheck("actions", (/** @type {{captureSha: string}} */ { captureSha }) => captureSha === ours.capSha);
   const before = w.snapshot();
   const both = commitment(w, { text: [a.contentId, ours.contentId] });
   refusalRow(both, "COMMITMENT_OWN_LETTER");
@@ -153,8 +160,10 @@ test("R53 R52 rows of the group's own sending and members' accounts together are
   assert.equal(commitment(w, { text: [a.contentId, ours.contentId, theirs.contentId] }).ok, true);
   assert.equal(commitment(w, { held: "cited", text: [], cited_by: { captureSha: theirs.capSha, extent: PAGE0 } }).ok, true);
   /* R10 refuses an adoption so too */
-  const p = w.s.standardPropose({ cite: "MCBC 2024-7", kind: "commitment", issuer: "Marlow County Commission", text: [ours.contentId],
-                                  why: "Our letter confirms it.", proposer: V("carol") }).proposal;
+  const proposed = w.s.standardPropose({ cite: "MCBC 2024-7", kind: "commitment", issuer: "Marlow County Commission", text: [ours.contentId],
+                                         why: "Our letter confirms it.", proposer: V("carol") });
+  if (!proposed.ok) assert.fail(JSON.stringify(proposed).slice(0, 300));
+  const p = proposed.proposal;
   refusalRow(w.s.standardAdopt({ proposal: p.id, author: V("bob"), reason: REASON }), "COMMITMENT_OWN_LETTER");
   assert.equal(w.s.standardAdopt({ proposal: p.id, author: V("bob"), reason: REASON, text: [theirs.contentId] }).ok, true);
 });
@@ -179,8 +188,10 @@ test("R52 R53 the two rows are standards' own family, after C-112.62, each where
 test("R54 standardProposalRead answers one proposal the viewer may see, {ok, proposal: {id, kind, project, adoption}} (project null for a proposal made for none, R56): adoption null until a member adopts it, then {standard, by, at}; an absent id, a viewer the record admits to nothing, and a proposal adopted as a standard the viewer may not read are answered alike (STANDARD_NO_SUCH_PROPOSAL); it writes nothing and never throws", () => {
   const w = seeded();
   const letter = w.passage("commission-letter");
-  const p = w.s.standardPropose({ cite: "MCBC 2024-7", kind: "commitment", issuer: "Marlow County Commission", text: [letter.contentId],
-                                  why: "Their letter.", proposer: MACHINE }).proposal;
+  const proposed = w.s.standardPropose({ cite: "MCBC 2024-7", kind: "commitment", issuer: "Marlow County Commission", text: [letter.contentId],
+                                         why: "Their letter.", proposer: MACHINE });
+  if (!proposed.ok) assert.fail(JSON.stringify(proposed).slice(0, 300));
+  const p = proposed.proposal;
   const before = w.snapshot();
   /* the control: unadopted, adoption null */
   assert.deepEqual(w.s.standardProposalRead({ proposal: p.id, viewer: V("carol") }), { ok: true, proposal: { id: p.id, kind: "commitment", project: null, adoption: null } });
@@ -196,16 +207,22 @@ test("R54 standardProposalRead answers one proposal the viewer may see, {ok, pro
   w.clock.now = "2026-10-01T10:00:00.000Z";
   const a = w.s.standardAdopt({ proposal: p.id, author: V("bob"), viewer: V("bob"), reason: REASON });
   assert.equal(a.ok, true, JSON.stringify(a).slice(0, 300));
-  assert.deepEqual(w.s.standardProposalRead({ proposal: p.id, viewer: V("carol") }).proposal,
+  const adopted = w.s.standardProposalRead({ proposal: p.id, viewer: V("carol") });
+  if (!adopted.ok) assert.fail(JSON.stringify(adopted).slice(0, 300));
+  assert.deepEqual(adopted.proposal,
                    { id: p.id, kind: "commitment", project: null, adoption: { standard: a.id, by: V("bob"), at: "2026-10-01T10:00:00Z" } });
   /* adopted as a policy held at a hidden project's sight (R37): answered only to who may read that standard */
   const P = w.project("Source material", "alice");
   const hidden = w.passage("leaked");
   w.st.sql.exec(`UPDATE content SET bundle_id=? WHERE content_id=?`, P, hidden.contentId);
   w.st.sql.exec(`UPDATE bundles SET project=? WHERE bundle_id=?`, P, hidden.bundleId);
-  const q = w.s.standardPropose({ cite: "HSO 4/21 para 3", kind: "policy", issuer: "Harbour Master", why: "w", proposer: V("alice") }).proposal;
+  const proposedQ = w.s.standardPropose({ cite: "HSO 4/21 para 3", kind: "policy", issuer: "Harbour Master", why: "w", proposer: V("alice") });
+  if (!proposedQ.ok) assert.fail(JSON.stringify(proposedQ).slice(0, 300));
+  const q = proposedQ.proposal;
   const b = w.s.standardAdopt({ proposal: q.id, author: V("alice"), viewer: V("alice"), reason: REASON, text: [hidden.contentId] });
   assert.equal(b.ok, true, JSON.stringify(b).slice(0, 300));
-  assert.equal(w.s.standardProposalRead({ proposal: q.id, viewer: V("alice") }).proposal.adoption.standard, b.id);
+  const readQ = w.s.standardProposalRead({ proposal: q.id, viewer: V("alice") });
+  if (!readQ.ok || !readQ.proposal.adoption) assert.fail(JSON.stringify(readQ).slice(0, 300));
+  assert.equal(readQ.proposal.adoption.standard, b.id);
   refusalRow(w.s.standardProposalRead({ proposal: q.id, viewer: V("carol") }), "STANDARD_NO_SUCH_PROPOSAL");
 });

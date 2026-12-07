@@ -20,6 +20,9 @@ import { EXTRACTION_SCHEMA } from "../../../src/extraction/schema.mjs";
 /** @import { Combination } from "../../../../jurisdictions/types.mjs" */
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
 /** @import { ProvenanceService } from "../../../src/provenance/index.mjs" */
+/** @import { Standards } from '../../../src/standards/index.mjs' */
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+/** @import { Membership } from "../../../src/membership/index.mjs" */
 
 /** A value a column holds as node:sqlite reads it, and a value it binds. @typedef {null | number | bigint | string | Uint8Array} Cell */
 /** A value a test hands `sql.exec` to bind: `undefined` binds null, a boolean 1 or 0. @typedef {Cell | boolean | undefined} Bound */
@@ -69,6 +72,31 @@ import { EXTRACTION_SCHEMA } from "../../../src/extraction/schema.mjs";
  * @property {((prov: ProvenanceService) => object) | null} [provenance]
  */
 /** A day, or a dated value with its precision and zone. @typedef {string | {readonly value: string, readonly precision: string, readonly zone?: string}} EventValue */
+/** A passage `world().passage` mints: its content id, the bundle holding it and its capture's digest. @typedef {{contentId: string, bundleId: string, capSha: string}} Passage */
+/**
+ * The test world `world` and `seeded` answer, as a helper that takes one reads it: `s` the constructed instance, `D`
+ * what `declare` answers (the instance's `standardDeclare` answer).
+ * @template D
+ * @typedef {Object} World
+ * @property {FixtureStorage} st
+ * @property {RecordCore} record
+ * @property {Membership} membership
+ * @property {Standards} s
+ * @property {{now: string}} clock
+ * @property {{readings: {[captureSha: string]: ReadingStandIn}, units: {[captureSha: string]: UnitsStandIn}}} ex
+ * @property {() => Standards} build
+ * @property {(label: string, options?: {kind?: string, sector?: string}) => string} entity
+ * @property {(project?: string | null) => string} inquiry
+ * @property {(options?: {value?: EventValue | null, kind?: string, by?: string, fencedTo?: string | null}) => string} event
+ * @property {(q: string, ...a: Bound[]) => FixtureRow[]} rows
+ * @property {(t: string) => Cell | undefined} count
+ * @property {() => {[table: string]: FixtureRow[]}} snapshot
+ * @property {(id: string, options?: {role?: string, status?: string}) => void} member
+ * @property {(name?: string, options?: {page?: number, address?: string | null, retrieved?: string, text?: string | null}) => Passage} passage
+ * @property {(capSha: string, bundleId: string, reference: {ref: string, ref_kind?: string | null, ref_key?: string | null, label?: string | null}) => void} ref
+ * @property {(title: string, owner: string) => string} project
+ * @property {(fields?: {readonly [field: string]: unknown}) => D} declare
+ */
 
 /** @param {string} s @returns {string} */
 export const sha = (s) => createHash("sha256").update(s, "utf8").digest("hex");
@@ -227,9 +255,14 @@ export function world({ now = NOW, profiles = [TEST_PROFILE], written = [], cons
   const s = construct ? build() : null;
   let n = 0;
   const w = {
-    st, host, record, membership, promotion, prov, content, s, clock, ex, build, events: ev, entities, actors,
+    st, host, record, membership, promotion, prov, content, clock, ex, build, events: ev, entities, actors,
+    /** The constructed instance; a world made with `construct: false` holds none until the test builds one. */
+    get s() {
+      if (s === null) throw new Error("fixture: the world was made with construct: false; the test builds the instance with build()");
+      return s;
+    },
     /** A registered entity (R39: an issuer; R35: a discretion's holder; R43: a body): its id. */
-    /** @param {string} label @param {{kind?: string, sector?: string}} [options] */
+    /** @param {string} label @param {{kind?: string, sector?: string}} [options] @returns {string} */
     entity(label, { kind = "institution", sector = "government" } = {}) {
       const r = entities.createEntity({ kind, label, sector, note: `${label}, as the record names it.`, declaredBy: V("bob") });
       if (!r.ok) throw new Error(`fixture entity refused: ${JSON.stringify(r).slice(0, 300)}`);
@@ -283,7 +316,7 @@ export function world({ now = NOW, profiles = [TEST_PROFILE], written = [], cons
     },
     /** A captured document (an information bundle holding one capture), read with a text layer, and a passage of it
      *  minted as content: its content id. `project` files the document in that project instead. */
-    /** @param {string} [name] @param {{page?: number, address?: string | null, retrieved?: string, text?: string | null}} [options] */
+    /** @param {string} [name] @param {{page?: number, address?: string | null, retrieved?: string, text?: string | null}} [options] @returns {Passage} */
     passage(name = `doc${++n}`, { page = 0, address = null, retrieved = "2026-09-01T00:00:00Z", text: words = null } = {}) {
       const text = `bytes of ${name}`, capSha = sha(text), id = `INFO-2026-${String(++n).padStart(4, "0")}-${name}`;
       const r = promotion.promote({ bundleId: id, base: null, snapKey: `k${n}`, author: V("alice"),
@@ -318,9 +351,10 @@ export function world({ now = NOW, profiles = [TEST_PROFILE], written = [], cons
     /** @param {{readonly [field: string]: unknown}} [fields] */
     declare(fields = {}) {
       const text = fields.text ?? w.passage().contentId;
-      return s.standardDeclare({ cite: BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", reason: REASON, text,
-                                 period: { from: "2020-01-01", to: "2030-12-31" }, author: V("bob"), viewer: V("bob"),
-                                 ...fields });
+      /** @type {{readonly [field: string]: unknown}} */
+      const defaults = { cite: BYLAW, kind: "ordinance", issuer: "Port Ellery Selectboard", reason: REASON, text,
+                         period: { from: "2020-01-01", to: "2030-12-31" }, author: V("bob"), viewer: V("bob") };
+      return w.s.standardDeclare({ ...defaults, ...fields });
     },
   };
   return w;

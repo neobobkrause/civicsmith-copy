@@ -3,6 +3,7 @@
  * A module that uses a standards read takes its answer from here and never builds one by hand. Each export returns the
  * real answers together with the ids the real code minted, so a user's test names no id of its own. */
 import { seeded, V, REASON } from "./fixture.mjs";
+/** @import { World } from "./fixture.mjs" */
 
 /** @template {{readonly ok?: unknown} | null | undefined} A @param {A} r @param {string} what @returns {A} */
 const must = (r, what) => {
@@ -25,11 +26,14 @@ export function bindsAt({ date = "2025-01-01" } = {}) {
 }
 
 /** A world with a policy that has every field R5 answers: cite, issuer, designation, edition, access, requires and texts. */
+/** @template I @param {World<{readonly ok?: unknown, readonly id: I}>} w @param {{readonly [field: string]: unknown}} [over] */
 function heldPolicy(w, over = {}) {
   const passage = w.passage();
-  const held = must(w.declare({ cite: "Administrative Instruction 9.1, §2", kind: "policy", issuer: "Public Works",
-                                designation: "AI 9.1", edition: "2023", access: "free", text: [passage.contentId],
-                                requires: [passage.contentId], period: { from: "2023-01-01", to: null }, ...over }), "policy");
+  /** @type {{readonly [field: string]: unknown}} */
+  const fields = { cite: "Administrative Instruction 9.1, §2", kind: "policy", issuer: "Public Works", designation: "AI 9.1",
+                   edition: "2023", access: "free", text: [passage.contentId], requires: [passage.contentId],
+                   period: { from: "2023-01-01", to: null } };
+  const held = must(w.declare({ ...fields, ...over }), "policy");
   return { id: held.id, contentId: passage.contentId };
 }
 
