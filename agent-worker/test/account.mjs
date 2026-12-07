@@ -10,7 +10,8 @@ export const ACCOUNT = Object.freeze({ kind: "apikey", level: "member", secret: 
 /** A `/run` body as the plane sends it: the member's account, and (unless the body names its own account, the case
  *  that drives model turns) the stubbed path's `judgements`, so a body that supplies none walks the table with none
  *  rather than calling a model. A body naming `account` or the retired `claude_accounts` is sent as written. */
+/** @param {unknown} body @returns {unknown} */
 export function withAccount(body) {
   if (!body || typeof body !== "object" || "account" in body || "claude_accounts" in body) return body;
-  return { ...body, account: ACCOUNT, judgements: body.judgements ?? [] };
+  return { ...body, account: ACCOUNT, judgements: ("judgements" in body ? body.judgements : undefined) ?? [] };
 }

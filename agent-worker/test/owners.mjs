@@ -7,11 +7,13 @@ import { aiRunsOps } from "../../bio-plane/src/ai-runs/index.mjs";
 import { captureRequestsOps } from "../../bio-plane/src/capture-requests/index.mjs";
 
 const HERE = new URL("http://owner.invalid/");
+/** @param {(runs: null, url: URL, body: null) => object} ops @returns {string[]} */
 const declared = (ops) => Object.keys(ops(null, HERE, null));
 export const AI_RUNS_DECLARES = declared(aiRunsOps);
 export const CAPTURE_REQUESTS_DECLARES = declared(captureRequestsOps);
 
 /** The names this member calls of one owner's declaration; throws for a name the owner does not declare. */
+/** @param {readonly string[]} declares @param {string[]} names @returns {string[]} */
 export function ownedBy(declares, names) {
   const missing = names.filter((n) => !declares.includes(n));
   if (missing.length) throw new Error(`the owner no longer declares: ${missing.join(", ")}`);
@@ -26,6 +28,7 @@ export const AI_RUNS_WRITES = ownedBy(AI_RUNS_DECLARES, ["airunclose", "airuntic
 export const CAPTURE_REQUESTS_WRITES = ownedBy(CAPTURE_REQUESTS_DECLARES, ["capturerequest"]);
 
 /** This member's whole pin: its own names beside the owned ones, sorted. */
+/** @param {string[]} own @param {...string[]} owned @returns {string[]} */
 export const PINNED_OPS = (own, ...owned) => [...own, ...owned.flat()].sort();
 /** R37, R53, R78 — the ops this member calls: [reads, writes]. Its own are listed here; the three owners' are read. */
 export const PLANE_OPS_PINNED = [
