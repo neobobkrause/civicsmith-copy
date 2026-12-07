@@ -102,18 +102,17 @@ export { MONITOR_FREQ, INFORMATION_GRAMMAR, checkInformationExtension } from "./
 /** What this module asks of provenance's register (its R5, R13, R48, R60, R71), each member but `homeOf` checked before it is called,
  *  and what it hands on with it: `homeOf` to attestation's seam (when `captureOf` makes attestation's instance) and, with
  *  `capturesOf`, to acquisition's archive records; each as provenance states it.
- *  @typedef {Object} CaptureRegister
- *  @property {(captureSha: unknown) => Home | null} homeOf
- *  @property {(args?: {sha?: unknown, bundle?: unknown}) => Holds} [registerHolds]
- *  @property {(captureSha: unknown) => RegisterGrade} [captureGrade]
- *  @property {(captureShas: unknown) => RegisterGrade[]} [captureGrades]
- *  @property {(bundleId: unknown) => HeldCapture[]} [capturesOf]
- *  @property {(args?: {captureSha?: unknown}) => {capture_sha: string | null, rows: RegisterReceipt[], observations: number}} [receiptsOfCapture]
- *  @property {(args?: ReceiptArgs) => ReceiptRecorded} [recordReceipt] */
+ *  @typedef {{homeOf(captureSha: unknown): Home | null,
+ *             registerHolds?(args?: {sha?: unknown, bundle?: unknown}): Holds,
+ *             captureGrade?(captureSha: unknown): RegisterGrade,
+ *             captureGrades?(captureShas: unknown): RegisterGrade[],
+ *             capturesOf?(bundleId: unknown): HeldCapture[],
+ *             receiptsOfCapture?(args?: {captureSha?: unknown}): {capture_sha: string | null, rows: RegisterReceipt[], observations: number},
+ *             recordReceipt?(args?: ReceiptArgs): ReceiptRecorded}} CaptureRegister */
 /** What the acquisition act asks of attestation's instance through this module's (`cap.attestation`, its R4): the receipt's signature.
  *  This module reads none of it.
  *  @typedef {{signReceipt?: ((q: {captureSha: string, retrievalLocator: string, retrieved: string}) => ReceiptSignature | null | undefined | Promise<ReceiptSignature | null | undefined>) | null | undefined}} CaptureAttestation */
-/** What this module asks of credentials' instance (R69): the attesting keys, none when it answers none. @typedef {{readonly attestingKeys: () => AttestingKey[] | null | undefined}} CaptureCredentials */
+/** What this module asks of credentials' instance (R69): the attesting keys, none when it answers none. @typedef {{attestingKeys(): AttestingKey[] | null | undefined}} CaptureCredentials */
 /** What `captureOf` and the constructor read of their options (R58, R73, R90). `record` is handed on whole (to attestation's,
  *  credentials', membership's and acquisition's instances), so it is record-core's own kind; the governor is only held and handed on to
  *  the acquisition act (`cap.governor`), so it is the kind that act reads.
