@@ -11,90 +11,32 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentRunnerOf } from '../src/entry.mjs';
 import { signinOf } from '../src/signin.mjs';
-/** @import { Tool, CompatibilityCallToolResult } from '@modelcontextprotocol/sdk/types.js' */
+/** @import { Tool, CallToolResult } from '@modelcontextprotocol/sdk/types.js' */
 /** @import { RunnerLine } from '../src/entry.mjs' */
-/** @import { Usage } from '../src/runner.mjs' */
+/** @import { Usage, QueryArgs, QueryOptions, QueryMessage, QueryUsage } from '../src/runner.mjs' */
 /** @import { Signin, SigninBody, SigninWaits } from '../src/signin.mjs' */
 
 /**
- * @typedef {Object} SdkUsage a result's token counts, as the SDK states them (each may be missing)
- * @property {number} [input_tokens]
- * @property {number} [output_tokens]
- * @property {number} [cache_read_input_tokens]
- * @property {number} [cache_creation_input_tokens]
- */
-/**
- * @typedef {Object} SdkMessage a message the stubbed SDK yields, as the Agent SDK's stream carries one: the fields
- * the runner reads, and those the tests write
- * @property {string} type
- * @property {string} [subtype]
- * @property {boolean} [is_error]
- * @property {string} [result]
- * @property {number} [num_turns]
- * @property {string | undefined} [stop_reason]
- * @property {number | undefined} [total_cost_usd]
- * @property {SdkUsage} [usage]
- * @property {string[]} [errors]
- * @property {string} [error]
+ * @typedef {Object} SdkExtra the fields of a message the Agent SDK's stream carries that the runner does not read, and
+ * that tests write
  * @property {unknown} [message]
  * @property {number} [attempt]
  * @property {number} [max_retries]
  * @property {number} [retry_delay_ms]
  * @property {number} [error_status]
  */
-/**
- * @typedef {Object} SuccessMessage a query's result message as `success` builds it (each field stated, undefined where
- * a test leaves it unstated)
- * @property {string} type
- * @property {string} subtype
- * @property {boolean} is_error
- * @property {string} result
- * @property {string | undefined} stop_reason
- * @property {number} num_turns
- * @property {number | undefined} total_cost_usd
- * @property {SdkUsage} usage
- */
-/** @typedef {SuccessMessage | SdkMessage} StubMessage a message the stubbed SDK yields */
-/**
- * @typedef {Object} RelayServerEntry the relay MCP server as the runner hands it to the SDK (src/runner.mjs `relayServer`)
- * @property {McpServer} instance
- */
-/**
- * @typedef {Object} QueryOptions the options the runner gives the SDK's `query` (src/runner.mjs), as tests read them
- * @property {string} [model]
- * @property {string} systemPrompt
- * @property {string[]} tools
- * @property {string[]} settingSources
- * @property {boolean} persistSession
- * @property {boolean} strictMcpConfig
- * @property {string[]} skills
- * @property {string[]} plugins
- * @property {number} maxTurns
- * @property {string} [effort]
- * @property {{ relay: RelayServerEntry }} mcpServers
- * @property {string[]} allowedTools
- * @property {string} permissionMode
- * @property {string} cwd
- * @property {Record<string, string | undefined>} env
- * @property {{ signal: AbortSignal }} abortController the query's abort, whose signal a script sees
- * @property {(s: string) => void} stderr
- */
-/**
- * @typedef {Object} QueryArgs what the runner hands the SDK's `query`
- * @property {string} prompt
- * @property {QueryOptions} options
- */
+/** @typedef {QueryMessage & SdkExtra} StubMessage a message the stubbed SDK yields, as the Agent SDK's stream carries one */
 /**
  * @typedef {Object} StubCall one query the stubbed SDK received: its prompt and options, the tools the relay listed,
  * and each tool call's result
  * @property {string} prompt
  * @property {QueryOptions} options
  * @property {Tool[] | null} listed
- * @property {CompatibilityCallToolResult[]} results
+ * @property {CallToolResult[]} results
  */
 /**
  * @typedef {Object} ScriptTools what a script may do: call a relay tool as Claude Code would, and see the query's abort
- * @property {(name: string, args: Record<string, unknown>) => Promise<CompatibilityCallToolResult>} callTool
+ * @property {(name: string, args: Record<string, unknown>) => Promise<CallToolResult>} callTool
  * @property {AbortSignal} signal
  */
 /**
@@ -103,7 +45,7 @@ import { signinOf } from '../src/signin.mjs';
  */
 /**
  * @typedef {Object} StubSdk the SDK and the MCP server classes, as `agentRunnerOf` takes them, with `query` stubbed
- * @property {(args: QueryArgs) => AsyncIterable<StubMessage>} query
+ * @property {(args: QueryArgs) => AsyncIterable<StubMessage, void, undefined>} query
  * @property {typeof McpServer} McpServer
  * @property {typeof ListToolsRequestSchema} ListToolsRequestSchema
  * @property {typeof CallToolRequestSchema} CallToolRequestSchema
@@ -116,7 +58,7 @@ import { signinOf } from '../src/signin.mjs';
 export function stubSdk(script) {
   /** @type {StubCall[]} */
   const calls = [];
-  /** @type {(args: QueryArgs) => AsyncIterable<StubMessage>} */
+  /** @type {(args: QueryArgs) => AsyncIterable<StubMessage, void, undefined>} */
   const query = ({ prompt, options }) => (/** @returns {AsyncGenerator<StubMessage, void, undefined>} */ async function* () {
     /** @type {StubCall} */
     const call = { prompt, options, listed: null, results: [] };
@@ -131,6 +73,7 @@ export function stubSdk(script) {
       const out = await script(call, {
         callTool: async (name, args) => {
           const r = await client.callTool({ name, arguments: args });
+          assert.ok(!('toolResult' in r), 'the relay answers a tool result, not the protocol\'s older shape');
           call.results.push(r);
           return r;
         },
@@ -153,19 +96,28 @@ export function stubSdk(script) {
  * @property {string | undefined} [stop_reason]
  * @property {number} [num_turns]
  * @property {number | undefined} [total_cost_usd]
- * @property {SdkUsage} [usage]
+ * @property {QueryUsage} [usage]
  */
 /**
- * A successful query's result message, with `over`'s fields in place of the defaults.
+ * A successful query's result message, with `over`'s fields in place of the defaults; a field `over` gives as
+ * `undefined` is left out, as the SDK's stream leaves out a field it does not state.
  * @param {SuccessOver} [over]
- * @returns {SuccessMessage}
+ * @returns {StubMessage}
  */
-export const success = (over = {}) => ({
-  type: 'result', subtype: 'success', is_error: false, result: 'done', stop_reason: 'end_turn', num_turns: 2,
-  total_cost_usd: 0.0123,
-  usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 5, cache_creation_input_tokens: 7 },
-  ...over,
-});
+export const success = (over = {}) => {
+  const { stop_reason, total_cost_usd, ...rest } = over;
+  /** @type {StubMessage} */
+  const message = {
+    type: 'result', subtype: 'success', is_error: false, result: 'done', num_turns: 2,
+    usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 5, cache_creation_input_tokens: 7 },
+    ...rest,
+  };
+  const stop = 'stop_reason' in over ? stop_reason : 'end_turn';
+  if (stop !== undefined) message.stop_reason = stop;
+  const cost = 'total_cost_usd' in over ? total_cost_usd : 0.0123;
+  if (cost !== undefined) message.total_cost_usd = cost;
+  return message;
+};
 
 // The member a conversation names; the token `credentials` holds for that member, handed down as the credential's
 // `secret` (R28); and a sentinel token no other kind of credential may bring in (R2, R8).
