@@ -37,14 +37,14 @@ import * as eventsFixtures from "../events/fixtures.mjs";
 /** A row of the fixture's own database, column by column: none of its tables holds a blob.
  *  @typedef {{ readonly [column: string]: string | number | bigint | null }} PlainRow */
 /** The stand-in's cursor over the rows a statement read, as workerd's `sql.exec` answers one.
- *  @typedef {{ next(): IteratorResult<PlainRow, undefined>, [Symbol.iterator](): Cursor, toArray(): PlainRow[], one(): PlainRow | undefined }} Cursor */
+ *  @typedef {{ next(): IteratorResult<PlainRow, undefined>, [Symbol.iterator](): Iterator<PlainRow, undefined>, toArray(): PlainRow[], one(): PlainRow | undefined }} Cursor */
 /** A Durable Object storage stand-in over node:sqlite: its database, its SQL handle, every row of a statement, and
  *  transactions nesting as savepoints.
  *  @typedef {{ db: DatabaseSync, sql: { exec: (q: string, ...args: unknown[]) => Cursor }, rows: (q: string, ...a: unknown[]) => PlainRow[],
  *    transactionSync<T>(fn: () => T): T }} StandIn */
 /** An object the bucket holds, read whole or as text. @typedef {{ text: () => Promise<string>, arrayBuffer: () => Promise<ArrayBuffer> }} HeldObject */
 /** An evidence bucket in memory: the bytes under each key (`m`), and R2's reads and writes.
- *  @typedef {{ m: Map<string, Uint8Array>, head(k: string): Promise<{ key: string } | null>, get(k: string): Promise<HeldObject | null>,
+ *  @typedef {{ m: Map<string, Uint8Array>, head(k: string): Promise<{ key: string } | null>, get(k: string, opts?: unknown): Promise<HeldObject | null>,
  *    put(k: string, bytes: EvidenceBytes): Promise<{ key: string }> }} MemoryBucket */
 /** progressions' feed as the test holds it: the open instances, each a record as progressions R38 answers it. @typedef {{ instances: GivenRecord[] }} Feed */
 /** progressions as the test provides it. @typedef {{ feed: Feed, proposalsFeed(): Feed }} ProgressionsStandIn */
@@ -216,6 +216,7 @@ function makeUses(w) {
       if (reason !== "none") {
         const cid = w.passage(reason);
         const row = w.content.contentRow(cid);
+        if (!row) throw new Error("fixture: the reason's passage is held");
         stated = { capture_sha: row.capture_sha, extent: typeof row.extent === "string" ? JSON.parse(row.extent) : row.extent };
       }
       /** @type {HeldUse} */
@@ -293,7 +294,7 @@ function makeStandards(w) {
     /** @param {{ standard?: string | null, body?: string | null, date?: string | null, viewer?: string | null }} [args] */
     bindsAt({ standard = null, body = null, date = null } = {}) {
       const s = held.get(standard);
-      const state = s && s.binds ? s.binds[body] : undefined;
+      const state = s && s.binds ? s.binds[String(body)] : undefined;   /* a key as a property key reads it */
       return state ? { state, why: `as the test records it on ${date}` } : { state: "undetermined", why: localize("standards.whether_law_binds", "whether this law binds the body is not recorded") };
     },
     /** @param {{ standard?: string | null, viewer?: string | null }} [args] */

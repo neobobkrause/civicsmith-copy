@@ -375,7 +375,7 @@ const isTable = (v) => plain(v) && isList(v.fields);
 /** R14 (G55): an ingest started in the background. @typedef {{ ok: true, ingest: string, binding: string, state: "ingesting", complete: false,
  *    rows_total: number, rows_done: 0, written_count: 0, not_written_count: 0, by: string, asked_by: string, says: string }} IngestStarted */
 /** R14: what `ingestMoney` answers: the rows written and not, the ingest started in the background, or a refusal.
- *  @typedef {Refused | IngestStarted | { ok: true, ingest: string, binding: string, written: WrittenRow[], not_written: NotWritten[], by: string,
+ *  @typedef {Refused | IngestStarted | { ok: true, ingest: string, binding: string, state?: undefined, written: WrittenRow[], not_written: NotWritten[], by: string,
  *    asked_by: string }} IngestMoneyAnswer */
 /** R14 (G55): one slice of a background ingest, done. @typedef {{ ok: true, judged: number, written: number, state: string }} IngestSlice */
 /** R14 (G55): what `ingestTick` answers. @typedef {{ ok: true, ran: false } | { ok: true, ran: true, ingest: string, state: "stopped" }
