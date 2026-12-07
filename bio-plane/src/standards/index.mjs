@@ -295,8 +295,8 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
  * @typedef {Object} VersionBasis
  * @property {Array<string | undefined>} captures
  * @property {unknown} address
- * @property {unknown} after
- * @property {unknown} through
+ * @property {string} after   the earlier capture's first retrieval, as provenance's receipt states it
+ * @property {string} through   the later capture's first retrieval, likewise
  * @property {string} says
  */
 /**
@@ -1658,7 +1658,8 @@ export class Standards {
   /* R38: the overrides a standard makes. */
   /** @param {unknown} id */
   #overridesBy(id) {
-    return this.#rows(`SELECT target, portion, until_json FROM standard_overrides WHERE standard_id=? ORDER BY ord`, id)
+    return /** @type {Array<{target: string, portion: string, until_json: string}>} its own rows */ (
+      this.#rows(`SELECT target, portion, until_json FROM standard_overrides WHERE standard_id=? ORDER BY ord`, id))
       .map((o) => ({ target: o.target, portion: o.portion, until: /** @type {OverrideUntil | null} */ (safeJson(o.until_json)) }));
   }
 
@@ -1708,7 +1709,8 @@ export class Standards {
     /** @param {unknown} id */
     const readable = (id) => { const r = this.#row(id); return !r || this.#readable(id, viewer); };
     /** @param {SqlValue | undefined} body */
-    const label = (body) => { const e = body ? this.#entity(body, viewer) : null; return e ? e.label : body; };
+    const label = (body) => { const e = body ? this.#entity(body, viewer) : null;
+                              return e ? e.label : /** @type {string | null} its own rows' `body`, a TEXT column */ (body); };
     /** @template {object} F
      *  @param {"adoption" | "imposition" | "benchmark"} kind @param {SqlRow} r @param {(hidden: boolean) => F} fields
      *  @param {SqlValue | undefined | null} ref */
@@ -1720,7 +1722,7 @@ export class Standards {
     };
     const out = [
       ...this.#rows(`SELECT rowid, * FROM standard_body_adoptions WHERE standard_id=?`, sid).map((r) => of("adoption", r, (h) => ({
-        id: r.adoption_id, body: r.body ?? null, act: h ? null : r.act, edition: r.edition, from: /** @type {AdoptionFrom | null} */ (safeJson(r.from_json)), mode: r.mode,
+        id: r.adoption_id, body: r.body ?? null, act: h ? null : r.act, edition: r.edition, from: /** @type {AdoptionFrom | null} */ (safeJson(/** @type {string} its own column, TEXT NOT NULL */ (r.from_json))), mode: r.mode,
         citation: h ? null : r.citation, by: r.author, at: r.at,
         says: bindingWords("binds", label(r.body)) }), r.act)),
       ...this.#rows(`SELECT rowid, * FROM standard_impositions WHERE standard_id=?`, sid).map((r) => of("imposition", r, (h) => ({
@@ -1818,8 +1820,8 @@ export class Standards {
       if (d.day) out[side] = d.day; else out.why[side] = d.why;
     }
     for (const r of this.#law.boundsOn(row.standard_id)) {
-      const eff = r.effective_date ? { day: r.effective_date } : this.#eventDay(r.effective_event, r.effective_edge, viewer);
-      if (!eff.day) { out.why.to = typeof eff.why === "object" ? eff.why : word("standards.bounds", { relation_id: String(r.relation_id), type: String(r.type), why: String(eff.why) }); out.unread = true; continue; }
+      const eff = r.effective_date ? { day: r.effective_date, why: null } : this.#eventDay(r.effective_event, r.effective_edge, viewer);
+      if (!eff.day) { out.why.to = eff.why !== null && typeof eff.why === "object" ? eff.why : word("standards.bounds", { relation_id: String(r.relation_id), type: String(r.type), why: String(eff.why) }); out.unread = true; continue; }
       const end = new Date(Date.parse(`${eff.day}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
       if (out.to === null || end < out.to) out.to = end;
       out.bound_by.push({ relation: r.relation_id, type: r.type, effective: eff.day });
@@ -1828,7 +1830,7 @@ export class Standards {
   }
 
   /* R20: one version against a date: civil-time.validAt over its period, then a codifier copy's lag. */
-  /** @param {StandardRow} row @param {unknown} date @param {unknown} viewer @returns {VersionState} */
+  /** @param {StandardRow} row @param {string} date @param {unknown} viewer @returns {VersionState} */
   #versionAt(row, date, viewer) {
     const v = this.#versionAtState(row, date, viewer);
     /* K5178 (R7): a later rule (R38's version basis or an override) that moves the state off `in_force` leaves no record resting it */
@@ -1836,7 +1838,7 @@ export class Standards {
     return v;
   }
 
-  /** @param {StandardRow} row @param {unknown} date @param {unknown} viewer @returns {VersionState} */
+  /** @param {StandardRow} row @param {string} date @param {unknown} viewer @returns {VersionState} */
   #versionAtState(row, date, viewer) {
     /* R34: a standard whose text is not held is never a measure, and never in force */
     if ((row.held || "text") !== "text")
@@ -1863,7 +1865,7 @@ export class Standards {
   /* R38: the override in force on `date` over this version's portion, as `{state, why, overridden_by}`, or null. An
      override whose `until` event has no day, or a revision whose order against the date is not decided, answers
      undetermined, never in force. */
-  /** @param {StandardRow} row @param {unknown} date @param {unknown} viewer
+  /** @param {StandardRow} row @param {string} date @param {unknown} viewer
    *  @returns {{state: string, why: Why, overridden_by: OverriddenBy} | null} */
   #overriddenAt(row, date, viewer) {
     if (!row.portion_path) return null;
@@ -1875,10 +1877,10 @@ export class Standards {
       if (!by || (viewer !== null && !this.#sightAdmits(by, viewer))) continue;
       const own = this.#versionAtPeriod(by, date, viewer);
       if (own.state === "not_in_force") continue;
-      const u = /** @type {OverrideUntil | null} */ (safeJson(o.until_json)) || {};
+      const u = /** @type {OverrideUntil | null} */ (safeJson(/** @type {string} its own column, TEXT NOT NULL */ (o.until_json)));
       let until = null, why = null;
-      if (u.event) { const d = this.#eventDay(u.event, "start", viewer); until = d.day; why = d.why; }
-      else if (u.revision) {
+      if (u && "event" in u && u.event) { const d = this.#eventDay(u.event, "start", viewer); until = d.day; why = d.why; }
+      else if (u && "revision" in u && u.revision) {
         const next = by.instrument ? this.#one(`SELECT period_from FROM standards WHERE instrument=? AND supersedes=?`,
                                                by.instrument, by.standard_id) : null;
         until = next ? next.period_from ?? null : undefined;
@@ -1896,7 +1898,7 @@ export class Standards {
     return null;
   }
 
-  /** @param {StandardRow} row @param {unknown} date @param {unknown} viewer @returns {VersionState} */
+  /** @param {StandardRow} row @param {string} date @param {unknown} viewer @returns {VersionState} */
   #versionAtPeriod(row, date, viewer) {
     const p = this.#periodOf(row, viewer);
     const zone = this.#zone();
@@ -1974,7 +1976,7 @@ export class Standards {
   inForceAt({ key = null, standard = null, portion = null, date = null, viewer = null } = {}) {
     try {
       if (!str(key) && !str(standard)) return refuseNoId("inforceat");
-      if (!isDate(date)) return refuseDateInvalid(date);
+      if (typeof date !== "string" || !isDate(date)) return refuseDateInvalid(date);   /* isDate admits text alone */
       if (str(standard)) {
         const row = this.#row(str(standard));
         if (!row || (viewer !== null && !this.#readable(row.standard_id, viewer))) return refuseNoSuchStandard(str(standard));
@@ -2241,8 +2243,8 @@ export class Standards {
     const row = this.#row(sid);
     if (!row || !this.#readable(sid, viewer ?? INTERNAL_READER)) return noSuchStandard(sid || null, { id: sid || null });
     if ((row.held || "text") !== "text") return refuseTextNotHeld(sid, row.held);
-    if (!isPortionPath(a.portion) || (row.portion_path && a.portion.trim() !== row.portion_path))
-      return portionUnknown(sid, a.portion);
+    if (typeof a.portion !== "string" || !isPortionPath(a.portion) || (row.portion_path && a.portion.trim() !== row.portion_path))
+      return portionUnknown(sid, a.portion);   /* isPortionPath admits text alone */
     const portion = a.portion.trim();
     const allowed = row.kind === "policy" ? [...FORCES, ...POLICY_FORCES] : [...FORCES];
     /* DEC-49 REGION is-force-known */
