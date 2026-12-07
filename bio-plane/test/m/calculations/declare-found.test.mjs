@@ -9,7 +9,7 @@ const F = [{ name: "payer", type: "string" }, { name: "payee", type: "string" },
 const HEADER = F.map((f) => f.name);
 /** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
-const rows = Array.from({ length: 40 }, (_, i) => [`PBs${String(i).padStart(4, "0")}`, "P002", String(1 + (i % 97))]);
+const rows = Array.from({ length: 40 }, (/** @type {unknown} */ _, /** @type {number} */ i) => [`PBs${String(i).padStart(4, "0")}`, "P002", String(1 + (i % 97))]);
 const text = `${[HEADER, ...rows].map((r) => r.join(",")).join("\n")}\n`;
 const declare = (w, source, by = V("bob")) => w.c.declareTable({ source, schema: { fields: F }, header: HEADER, by });
 
@@ -32,6 +32,7 @@ test("R51 R1: a table is declared from a found passage nobody has cited: ok, its
   assert.equal(r.rows, 40);
   assert.equal(w.count("content"), before + 1, "the passage's content row is minted by the act");
   const cited = w.content.mint({ bundleId: d.bundleId, captureSha: d.capSha, extent: { kind: "document" }, mintedBy: V("bob") });
+  if (!cited.ok) assert.fail(cited.translation);
   assert.equal(cited.minted, false, "citing the passage afterwards finds the row the declaration minted");
   const again = await declare(w, cited.content_id);
   assert.equal(code(again), "ok");

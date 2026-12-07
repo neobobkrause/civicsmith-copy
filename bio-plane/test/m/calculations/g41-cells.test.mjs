@@ -10,6 +10,7 @@ import { seeded, V, R } from "./fixture.mjs";
 import { FILE_ENGINE, Calculations } from "../../../src/calculations/index.mjs";
 import { fresh, bundle, bucket, doc, sha } from "../extraction/fixture.mjs";
 import { registeredHomes } from "../provenance/fixtures.mjs";
+/** @import { GradeFactsAnswer, InputGrade, ReadAnswer, ReadTableAnswer } from "../../../src/calculations/index.mjs" */
 
 const PERIOD = { from: "2025-01-01", to: "2026-12-31" };
 const F = [{ name: "dept", type: "string" }, { name: "amount", type: "number" }];
@@ -24,6 +25,14 @@ const cellRow = (w, cell) => {
   assert.equal(m.ok, true, JSON.stringify(m).slice(0, 300));
   return m.content_id;
 };
+/** The inputs' grade facts of a calculation found. @param {GradeFactsAnswer} g @returns {InputGrade[]} */
+const inputsOf = (g) => { if (!g.found) assert.fail("the calculation's grade facts are found"); return g.inputs; };
+/** What `read` answers of a calculation found. @param {ReadAnswer} r */
+const found = (r) => { if (!r.ok || !r.found) assert.fail("the calculation is read"); return r; };
+/** What `readTable` answers of a table found. @param {ReadTableAnswer} r */
+const foundTable = (r) => { if (!r.ok || !r.found) assert.fail("the table is read"); return r; };
+/** A list's member at `i`, there. @template T @param {readonly T[]} list @param {number} i @returns {T} */
+const at = (list, i) => { const v = list.at(i); assert.ok(v !== undefined); return v; };
 const later = () => new Promise((r) => setImmediate(r));
 
 /* A world whose calculations reads a content provider whose `cellsAt` is `behave.cellsAt` (a promise, as content's now is). */
@@ -57,20 +66,23 @@ test("R1 R9 (G41): a formula range of a held workbook of 5,000 rows x 4 cells, i
   const big = await w.c.declareTable({ source: w.sheet([], "A1:D5001"), schema: { fields: FOUR }, header: head, by: V("bob") });
   assert.equal(big.ok, true, JSON.stringify(big).slice(0, 300));
   assert.ok(w.behave.asked >= 1, "cellsAt was asked");
-  const rows = await w.c.readTable({ sha: big.sha, viewer: V("bob"), limit: 10 });
+  const rows = foundTable(await w.c.readTable({ sha: big.sha, viewer: V("bob"), limit: 10 }));
   assert.equal(rows.table.grade_facts.engine, FILE_ENGINE, "readTable names the engine");
   assert.equal(rows.table.grade_facts.engine_measured, false);
   assert.equal(rows.table.grade_facts.grade, null);
   const a = await w.c.create({ question: "Q", period: PERIOD, kind: "total", inputs: [{ name: "t", table: big.sha }],
     recipe: R([{ op: "sum", from: "t", field: "amount", as: "s" }], "s"), by: V("bob") });
   assert.equal(a.ok, true, JSON.stringify(a).slice(0, 300));
-  const [ia] = w.c.gradeFactsOf({ calcId: a.calc_id, viewer: V("carol") }).inputs;
+  const [ia] = inputsOf(w.c.gradeFactsOf({ calcId: a.calc_id, viewer: V("carol") }));
+  assert.ok(ia);
   assert.equal(ia.engine, FILE_ENGINE);
   /* the small workbook, the same shape: the same marks */
   w.behave.cellsAt = () => ({ cells: cellList(5, { formula: true }) });
   const small = await w.c.declareTable({ source: w.sheet([], "A1:D5"), schema: { fields: FOUR }, header: head, by: V("bob") });
+  if (!small.ok) assert.fail(small.detail);
   const sa = await w.c.create({ question: "Q", period: PERIOD, kind: "total", inputs: [{ name: "t", table: small.sha }], recipe: SUM, by: V("bob") });
-  const [is] = w.c.gradeFactsOf({ calcId: sa.calc_id, viewer: V("carol") }).inputs;
+  if (!sa.ok) assert.fail(sa.detail);
+  const [is] = inputsOf(w.c.gradeFactsOf({ calcId: sa.calc_id, viewer: V("carol") }));
   assert.deepEqual({ ...ia, ref: null }, { ...is, ref: null }, "the big workbook's marks are the small one's");
 });
 
@@ -80,13 +92,14 @@ test("R9 (G41): a figure citing a formula cell of a held sheet is graded with it
   w.behave.cellsAt = () => ({ cells: [{ source: { kind: "sheet-cell", cell: "B3" }, value: "30", type: "n", formula: "B2+18", cached: "30" }] });
   const a = await w.c.create({ question: "Q", period: PERIOD, kind: "difference", inputs: [{ name: "x", figure: cellRow(w, "B3") }, { name: "y", value: "2" }], recipe: DIFF, by: V("bob") });
   assert.equal(a.ok, true, JSON.stringify(a).slice(0, 300));
-  const [i] = w.c.gradeFactsOf({ calcId: a.calc_id, viewer: V("carol") }).inputs;
+  const [i] = inputsOf(w.c.gradeFactsOf({ calcId: a.calc_id, viewer: V("carol") }));
+  assert.ok(i);
   assert.equal(i.engine, FILE_ENGINE);
   assert.equal(i.grade, null);
   w.behave.cellsAt = () => ({ cells: [{ source: { kind: "sheet-cell", cell: "B3" }, value: "31", type: "n" }] });
   const b = await w.c.create({ question: "Q2", period: PERIOD, kind: "difference", inputs: [{ name: "x", figure: cellRow(w, "B4") }, { name: "y", value: "2" }], recipe: DIFF, by: V("bob") });
   assert.equal(b.ok, true, JSON.stringify(b).slice(0, 300));
-  assert.equal(w.c.gradeFactsOf({ calcId: b.calc_id, viewer: V("carol") }).inputs[0].engine, null);
+  assert.equal(at(inputsOf(w.c.gradeFactsOf({ calcId: b.calc_id, viewer: V("carol") })), 0).engine, null);
 });
 
 test("R9 (G41): a cellsAt that answers cells_truncated, or that fails, when a figure is bound gives an explicit undetermined engine (never null), read and gradeFactsOf alike; a later read with cells available makes the mark and writes it", async () => {
@@ -104,16 +117,17 @@ test("R9 (G41): a cellsAt that answers cells_truncated, or that fails, when a fi
     const a = await w.c.create({ question: `Q ${label}`, period: PERIOD, kind: "difference", inputs: [{ name: "x", figure: row }, { name: "y", value: "2" }], recipe: DIFF, by: V("bob") });
     assert.equal(a.ok, true, JSON.stringify(a).slice(0, 300));
     w.behave.cellsAt = behaviour;
-    const read = await w.c.read({ calcId: a.calc_id, viewer: V("carol") });
+    const read = found(await w.c.read({ calcId: a.calc_id, viewer: V("carol") }));
     const [i] = read.grade.inputs;
+    assert.ok(i);
     assert.equal(i.engine, "undetermined", `${label}: an explicit engine`);
     assert.equal(i.engine_measured, false);
     assert.equal(i.grade, null);
     assert.match(i.why, /undetermined/);
-    assert.deepEqual(w.c.gradeFactsOf({ calcId: a.calc_id, viewer: V("carol") }).inputs, read.grade.inputs, `${label}: R30 answers what read does`);
+    assert.deepEqual(inputsOf(w.c.gradeFactsOf({ calcId: a.calc_id, viewer: V("carol") })), read.grade.inputs, `${label}: R30 answers what read does`);
   }
   w.behave.cellsAt = () => { throw new Error("down"); };
-  assert.equal((await w.c.readTable({ sha: tbl.sha, viewer: V("bob") })).table.grade_facts.engine, null, "a table declared before keeps its recorded engine: a later failure of cellsAt does not rewrite it");
+  assert.equal(foundTable(await w.c.readTable({ sha: tbl.sha, viewer: V("bob") })).table.grade_facts.engine, null, "a table declared before keeps its recorded engine: a later failure of cellsAt does not rewrite it");
 });
 
 test("R9 (G41): the mark of a figure whose engine read failed at create is undetermined, then one read with the cells available makes it (null for a sheet with no formula) and the synchronous answer follows", async () => {
@@ -124,22 +138,25 @@ test("R9 (G41): the mark of a figure whose engine read failed at create is undet
   const a = await w.c.create({ question: "Q", period: PERIOD, kind: "difference", inputs: [{ name: "x", figure: row }, { name: "y", value: "2" }], recipe: DIFF, by: V("bob") });
   assert.equal(a.ok, true);
   w.st.sql.exec(`UPDATE calc_inputs SET engine_json='{"name":"undetermined","version":null}' WHERE calc_id=? AND input_name='x'`, a.calc_id);
-  assert.equal(w.c.gradeFactsOf({ calcId: a.calc_id, viewer: V("carol") }).inputs[0].engine, "undetermined");
-  assert.equal((await w.c.read({ calcId: a.calc_id, viewer: V("carol") })).grade.inputs[0].engine, null, "the read makes the mark, writes it, and answers by it");
-  assert.equal(w.c.gradeFactsOf({ calcId: a.calc_id, viewer: V("carol") }).inputs[0].engine, null, "now made: no formula, no engine");
+  assert.equal(at(inputsOf(w.c.gradeFactsOf({ calcId: a.calc_id, viewer: V("carol") })), 0).engine, "undetermined");
+  assert.equal(at(found(await w.c.read({ calcId: a.calc_id, viewer: V("carol") })).grade.inputs, 0).engine, null, "the read makes the mark, writes it, and answers by it");
+  assert.equal(at(inputsOf(w.c.gradeFactsOf({ calcId: a.calc_id, viewer: V("carol") })), 0).engine, null, "now made: no formula, no engine");
 });
 
 test("R9 (G41, K4650): a figure input's engine mark is stored with the calculation's inputs at create, so after a restart (a fresh instance over the same database) the synchronous gradeFactsOf answers the stored mark; a row stored before holds none and answers the explicit undetermined engine until one read makes and writes it", async () => {
   const w = world();
   assert.ok(w.c);
-  const fresh2 = () => new Calculations({ storage: w.st, host: Object.create(w.host), record: w.record, membership: w.membership, content: w.c.content,
+  const c0 = w.c;
+  const fresh2 = () => new Calculations({ storage: w.st, host: Object.create(w.host), record: w.record, membership: w.membership, content: c0.content,
     provenance: w.prov, money: w.money, now: () => w.clock.now });
   w.behave.cellsAt = () => ({ cells: [{ source: { kind: "sheet-cell", cell: "B3" }, value: "30", type: "n", formula: "B2+18", cached: "30" }] });
   const withF = await w.c.create({ question: "Q", period: PERIOD, kind: "difference", inputs: [{ name: "x", figure: cellRow(w, "B3") }, { name: "y", value: "2" }], recipe: DIFF, by: V("bob") });
   w.behave.cellsAt = () => ({ cells: [{ source: { kind: "sheet-cell", cell: "B4" }, value: "31", type: "n" }] });
   const plain1 = await w.c.create({ question: "Q2", period: PERIOD, kind: "difference", inputs: [{ name: "x", figure: cellRow(w, "B4") }, { name: "y", value: "2" }], recipe: DIFF, by: V("bob") });
   assert.equal(withF.ok && plain1.ok, true);
-  const engines = (c, id) => c.gradeFactsOf({ calcId: id, viewer: V("carol") }).inputs.map((i) => i.engine);
+  if (!withF.ok || !plain1.ok) assert.fail("both are created");
+  /** @param {Calculations} c @param {string | null} id */
+  const engines = (c, id) => inputsOf(c.gradeFactsOf({ calcId: id, viewer: V("carol") })).map((i) => i.engine);
   const after = fresh2();
   assert.deepEqual(engines(after, withF.calc_id), [FILE_ENGINE, null], "the stored mark, after a restart");
   assert.deepEqual(engines(after, plain1.calc_id), [null, null], "a stored 'no engine' stays no engine, not undetermined");
@@ -150,8 +167,8 @@ test("R9 (G41, K4650): a figure input's engine mark is stored with the calculati
   w.behave.cellsAt = () => ({ cells: [{ source: { kind: "sheet-cell", cell: "B3" }, value: "30", type: "n", formula: "B2+18", cached: "30" }] });
   const oldWithContent = new Calculations({ storage: w.st, host: Object.create(w.host), record: w.record, membership: w.membership, content: w.c.content,
     provenance: w.prov, money: w.money, now: () => w.clock.now });
-  const read = await oldWithContent.read({ calcId: withF.calc_id, viewer: V("carol") });
-  assert.equal(read.grade.inputs[0].engine, FILE_ENGINE, "one read makes it");
+  const read = found(await oldWithContent.read({ calcId: withF.calc_id, viewer: V("carol") }));
+  assert.equal(at(read.grade.inputs, 0).engine, FILE_ENGINE, "one read makes it");
   assert.deepEqual(engines(fresh2(), withF.calc_id), [FILE_ENGINE, null], "and has written it");
 });
 
@@ -167,6 +184,7 @@ test("R1 (G41): a range over the cells limit, answered cells_truncated, is a sta
   assert.equal(w.count("calc_tables"), before, "nothing written");
   w.behave.cellsAt = () => { throw new Error("down"); };
   const f = await w.c.declareTable({ source: w.sheet([], "A1:D9"), schema: { fields: FOUR }, header: head, by: V("bob") });
+  if (f.ok) assert.fail("refused");
   assert.equal(f.reason, "SOURCE_NOT_READ", "a failed cellsAt is a stated fault too");
 });
 
@@ -178,12 +196,13 @@ test("R1 (G41): a small sheet's table and grading are unchanged by the asynchron
   w.behave.cellsAt = null;   /* the real content, over the fixture's reading */
   const t = await w.c.declareTable({ source: w.sheet(cells, "A1:B3"), schema: { fields: F }, header: ["dept", "amount"], by: V("bob") });
   assert.equal(t.ok, true, JSON.stringify(t).slice(0, 300));
-  const read = await w.c.readTable({ sha: t.sha, viewer: V("bob") });
+  const read = foundTable(await w.c.readTable({ sha: t.sha, viewer: V("bob") }));
   assert.deepEqual(read.page.rows, [["parks", "12"], ["roads", "30"]]);
   assert.equal(read.table.grade_facts.engine, null);
   const book = w.document("a figure workbook");
   w.ex.readings[book.capSha] = { pageCount: 1, chain: CHAIN, textContainer: { sheets: ["S"] }, reading: { cells: { S: [{ source: { cell: "B2" }, value: "12", type: "n" }] } } };
   const cm = w.content.mint({ bundleId: book.bundleId, captureSha: book.capSha, extent: { kind: "sheet-cell", sheet: "S", cell: "B2" }, mintedBy: V("bob") });
+  if (!cm.ok) assert.fail(cm.translation);
   const fig = await w.c.create({ question: "Q", period: PERIOD, kind: "difference", inputs: [{ name: "x", figure: cm.content_id }, { name: "y", value: "2" }], recipe: DIFF, by: V("bob") });
   assert.equal(fig.ok, true, JSON.stringify(fig).slice(0, 300));
 });
@@ -220,6 +239,7 @@ async function csvWorld() {
 
 test("R1 (G41, seam: waits for CSV-READER, OFFICE-READERS, READING-PIPELINE, EXTRACTION, CONTENT): declareTable from a cited sheet-range of the last 100 rows of a 1 MB CSV yields a table whose rows equal the generator's (red today under the platform's value limit: the read fails)", async () => {
   const { w, t, lines, d } = await csvWorld();
+  assert.ok(w.c);
   const from = lines - 99;
   const m = w.content.mint({ bundleId: doc1Bundle(w, d), captureSha: d,
     extent: { kind: "sheet-range", sheet: "csv", range: `A${from}:D${lines}` }, mintedBy: V("bob") });
@@ -228,30 +248,37 @@ test("R1 (G41, seam: waits for CSV-READER, OFFICE-READERS, READING-PIPELINE, EXT
   const r = await w.c.declareTable({ source: m.content_id, schema: { fields: F4 }, header: ["id", "name", "amount", "note"], by: V("bob") });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
   const body = t.trimEnd().split("\n").slice(from - 1);
-  const read = await w.c.readTable({ sha: r.sha, viewer: V("bob"), limit: 1000 });
+  const read = foundTable(await w.c.readTable({ sha: r.sha, viewer: V("bob"), limit: 1000 }));
+  assert.ok(read.table.rows);
   assert.equal(read.table.rows.length, body.length, "the range's 100 rows");
-  assert.equal(read.table.rows.at(-1).id, "LASTROWMARK");
-  assert.equal(read.table.rows[0].id, body[0].split(",")[0]);
+  assert.equal(at(read.table.rows, -1).id, "LASTROWMARK");
+  assert.equal(at(read.table.rows, 0).id, at(body, 0).split(",")[0]);
 });
 
 test("R1 (G41, seam): the ranged cells are numbered as a spreadsheet numbers them (K4647): row 1 of the 1 MB CSV is its header row, column 1 is A; the last row is row `lines`", async () => {
   const { w, t, lines, d } = await csvWorld();
+  assert.ok(w.c);
   const first = w.content.mint({ bundleId: doc1Bundle(w, d), captureSha: d, extent: { kind: "sheet-range", sheet: "csv", range: "A1:D3" }, mintedBy: V("bob") });
   assert.equal(first.ok, true, JSON.stringify(first).slice(0, 300));
   const F4 = [{ name: "c1", type: "string" }, { name: "c2", type: "string" }, { name: "c3", type: "string" }, { name: "c4", type: "string" }];
   const r = await w.c.declareTable({ source: first.content_id, schema: { fields: F4 }, header: ["c1", "c2", "c3", "c4"], by: V("bob") });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
-  const read = await w.c.readTable({ sha: r.sha, viewer: V("bob") });
+  const read = foundTable(await w.c.readTable({ sha: r.sha, viewer: V("bob") }));
+  assert.ok(read.page.rows);
   assert.deepEqual(read.page.rows[0], ["id", "name", "amount", "note"], "row 1 is the header row, columns A to D");
   assert.equal(read.page.rows.length, 3);
   const last = w.content.mint({ bundleId: doc1Bundle(w, d), captureSha: d, extent: { kind: "sheet-range", sheet: "csv", range: `A${lines}:D${lines}` }, mintedBy: V("bob") });
+  if (!last.ok) assert.fail(last.translation);
   const r2 = await w.c.declareTable({ source: last.content_id, schema: { fields: F4 }, header: ["c1", "c2", "c3", "c4"], by: V("bob") });
   assert.equal(r2.ok, true, JSON.stringify(r2).slice(0, 300));
-  assert.equal((await w.c.readTable({ sha: r2.sha, viewer: V("bob") })).page.rows[0][0], "LASTROWMARK", "the last row is row `lines`");
+  const lastRows = foundTable(await w.c.readTable({ sha: r2.sha, viewer: V("bob") })).page.rows;
+  assert.ok(lastRows);
+  assert.equal(at(lastRows, 0)[0], "LASTROWMARK", "the last row is row `lines`");
 });
 
 test("R1 R52 (G41, seam): a sheet-cell figure of the last row of the 1 MB CSV is read as its value (parseFigure)", async () => {
   const { w, lines, d } = await csvWorld();
+  assert.ok(w.c);
   const m = w.content.mint({ bundleId: doc1Bundle(w, d), captureSha: d, extent: { kind: "sheet-cell", sheet: "csv", cell: `C${lines}` }, mintedBy: V("bob") });
   assert.equal(m.ok, true, JSON.stringify(m).slice(0, 300));
   const a = await w.c.evaluate({ recipe: DIFF, inputs: [{ name: "x", figure: m.content_id }, { name: "y", value: "0.25" }], viewer: V("bob") });
