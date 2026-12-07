@@ -34,6 +34,8 @@
 /** A plain object read from JSON.
  *  @typedef {{[key: string]: unknown}} Obj */
 
+/** @import { Usage } from "../../agent-model/src/outcome.mjs" */
+
 /* THE SHELL'S PIECES: what `agent-worker`'s shell (its index.mjs) hands each path's handler as `deps`, as the paths
  * use them: one route to the plane, one refusal helper, one account judgement, and `agent-model`'s conversation. */
 /** The reference a conversation runs under (`agent-model` R16): an API key, or a member's own sign-in.
@@ -83,7 +85,7 @@
 /** A conversation's ending (`agent-model` R6): the final tool's input, or how it stopped, with what it used.
  *  @typedef {Object} Conversation
  *  @property {unknown} [answer]
- *  @property {unknown} [usage]
+ *  @property {Usage | null} [usage]
  *  @property {number | null} [calls]
  *  @property {string} [stopped]
  *  @property {boolean} [exhausted]

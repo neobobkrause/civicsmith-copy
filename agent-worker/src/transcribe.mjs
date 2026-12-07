@@ -24,6 +24,7 @@ import { doorTrace } from "./signin.mjs";
 import { remoteOf, isObject } from "./remote.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 /** @import { Env, Obj, Message, Conversation, TurnDeps } from "./remote.mjs" */
+/** @import { Usage } from "../../agent-model/src/outcome.mjs" */
 
 /** R72 — the one picture kind the plane sends: a PNG it rendered itself (R63). */
 export const TRANSCRIBE_MEDIA_TYPE = "image/png";
@@ -167,7 +168,7 @@ export async function handleTranscribe(req, env, deps) {
   const done = [];
   /** @type {Array<{page: number, ending: string}>} */
   const notDone = [];
-  /** @type {unknown} */
+  /** @type {Usage | null} */
   let usage = null;
   let usageKnown = true, reached = false;
   /** @type {number | null} */
