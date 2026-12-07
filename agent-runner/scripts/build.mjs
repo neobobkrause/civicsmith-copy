@@ -12,7 +12,8 @@ const member = discoverMembers().find((m) => m.name === "agent-runner");
 if (!member) throw new Error("agent-runner declares no fleet-member.json — it cannot be discovered");
 if (!member.bundle) throw new Error("agent-runner/fleet-member.json declares no `bundle` block");
 
-const { built, manifest } = await writeMember(member);
+// A copy whose `bundle` is the one checked above: writeMember reads the member's fields, never its identity.
+const { built, manifest } = await writeMember({ ...member, bundle: member.bundle });
 console.log(`agent-runner: built ${member.bundle.outfile} — ${built.bytes.length} B, sha256 ${built.sha256}`);
 console.log(`agent-runner: wrote ${member.bundle.manifest} — ${manifest.inputs.length} first-party input(s), `
   + `${manifest.vendoredInputs.length} vendored`);
