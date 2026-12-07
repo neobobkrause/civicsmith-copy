@@ -11,6 +11,7 @@ const T = "2026-09-27T00:00:00Z", ALICE = "member:alice";
 /** @import { NarrowArgs, NarrowCandidatesAnswer, BasisVersionsRefusal, BasisVersionsAnswer, VersionView, CandidateRead,
  *            ProposedPassages } from "../../../src/basis-versions/index.mjs" */
 /** @import { SqlValue } from "../../../src/record-core/index.mjs" */
+/** @import { ReadingPosition } from "../../../src/textchain.mjs" */
 /** @import { World } from "./fixture.mjs" */
 
 /** A value's members, read member by member. @typedef {{readonly [field: string]: unknown}} Fields */
@@ -261,8 +262,10 @@ test("R40: onCandidates registers one extract source; a malformed or second regi
   assert.equal(r.counts.extract, 1);
   /* a source may hand the position already parsed, as run-productions' candidates do */
   const w2 = setup().w;
+  /* text-chain's PdfPagePosition states a `rect` (null for none); this source's parsed position carries none (the module
+     copies a position's fields as they are), so the position, unchanged, is stated as text-chain's ReadingPosition */
   w2.bv.onCandidates("run-productions", () => ({ rows: [{ run: "RUN-8", ref: "entity:y", label: null,
-    position: { kind: "pdf-page", page: 5, ref: "page 6" }, content_id: null, proposed_by: "class:ai" }], truncated: true }));
+    position: /** @type {ReadingPosition} */ ({ kind: "pdf-page", page: 5, ref: "page 6" }), content_id: null, proposed_by: "class:ai" }], truncated: true }));
   const r2 = answered(w2.bv.narrowCandidates(narrowArgs()));
   assert.deepEqual([r2.candidates.map((c) => [c.source, c.extent.page]), r2.truncated], [[["extract", 5]], true]);
 });

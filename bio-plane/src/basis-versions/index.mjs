@@ -648,11 +648,14 @@ export class BasisVersions {
 
   /** R49: one registration of the read that says whether a member may cite as hers a passage a machine proposed; a
    *  malformed or second registration is refused by membership's one site (its R81), as R40's is.
-   *  @param {string} module the registering module @param {MachinePassageRead} fn the read
+   *  @param {string | null} module the registering module (a non-empty name, else refused)
+   *  @param {MachinePassageRead | string | null} fn the read; any other value (a name, none) is refused
    *  @returns {SlotRegistered | ListenerRefused} */
   onMachinePassage(module, fn) {
     const refused = listenerRefusal(this.#machinePassage, module, fn);
     if (refused) return refused;
+    /* Unreachable: `listenerRefusal` answers null only for a non-empty string `module` and a function `fn`. */
+    if (typeof module !== "string" || typeof fn !== "function") throw new TypeError("basis-versions: a registration listenerRefusal passed is malformed");
     this.#machinePassage = { module, fn };
     return { ok: true, module };
   }
@@ -1649,11 +1652,14 @@ export class BasisVersions {
 
   /** R40: one module registers the source of passages an extract run proposed (R25's extract arm). The slot takes one
    *  registration whoever makes it; a malformed or second registration is refused by membership's one site (its R81).
-   *  @param {string} module the registering module @param {CandidateRead} fn the source
+   *  @param {string | null} module the registering module (a non-empty name, else refused)
+   *  @param {CandidateRead | string | null} fn the source; any other value (a name, none) is refused
    *  @returns {SlotRegistered | ListenerRefused} */
   onCandidates(module, fn) {
     const refused = listenerRefusal(this.#candidateSource, module, fn);
     if (refused) return refused;
+    /* Unreachable: `listenerRefusal` answers null only for a non-empty string `module` and a function `fn`. */
+    if (typeof module !== "string" || typeof fn !== "function") throw new TypeError("basis-versions: a registration listenerRefusal passed is malformed");
     this.#candidateSource = { module, fn };
     return { ok: true, module };
   }
