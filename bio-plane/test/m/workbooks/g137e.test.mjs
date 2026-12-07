@@ -3,7 +3,7 @@
    250,001 cells through add, bind and recompute in a child capped as the plane's object leaves it) and R21 (SHEET X12,
    cells with no reference held at their positions; a repeated reference; a workbook with every reference drops none). R1 and R2 are the
    refusals X20 reads. */
-import test from "node:test";
+import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -18,12 +18,29 @@ import { xlsxEntry } from "../../../src/formats-xlsx.mjs";
 import { WORKBOOK_FILE_MAX_BYTES, WORKBOOK_CELLS_MAX, WORKBOOK_CELLS_MAX_BYTES } from "../../../src/workbooks/index.mjs";
 import { boundOf, statement } from "../../../src/read-bounds.mjs";
 import { capFor } from "../../../src/byte-ledger.mjs";
+/** @import { Shape } from "./g44-shapes.mjs" */
+/** @import { At } from "./fixture.mjs" */
 
+/** The lines a child printed, merged into one object, with `alive`. @typedef {{[step: string]: unknown}} ChildOut */
+/** An answer of workbooks', read member by member. @typedef {{readonly [member: string]: unknown}} Answer */
+/** @param {unknown} v @returns {v is Answer} */
+const isAnswer = (v) => !!v && typeof v === "object";
+/** @param {unknown} v @returns {Answer} */
+const answer = (v) => { if (!isAnswer(v)) throw new TypeError(`not an answer: ${String(v)}`); return v; };
+/** A figure a child printed, to one decimal, as `?.toFixed(1)` gives it. @param {unknown} v */
+const fixed = (v) => (typeof v === "number" ? v.toFixed(1) : undefined);
+
+/* the child's stdout, whether or not it exits cleanly (an error carries the stdout it printed) */
+/* a child's stdout, as the run's answer or its error carries it */
+/** @param {unknown} v @returns {unknown} */
+const stdoutOf = (v) => (v && typeof v === "object" && "stdout" in v ? v.stdout : undefined);
 const run = promisify(execFile);
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PRELOAD = join(HERE, "../../platform-sqlite.mjs");
+/** A test's context, as these tests use it. @typedef {{after: (fn: () => void) => void, diagnostic: (message: string) => void}} TestContext */
 const MiB = 1048576;
 
+/** @param {TestContext} t @param {Shape} shape @param {string} job @returns {Promise<ChildOut>} */
 async function inChild(t, shape, job) {
   const dir = mkdtempSync(join(tmpdir(), "x20-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -32,12 +49,15 @@ async function inChild(t, shape, job) {
   const cap = capFor(shape.bytes.length / MiB);
   let stdout = "";
   try {
-    ({ stdout } = await run(process.execPath, ["--import", PRELOAD, "--expose-gc", `--max-old-space-size=${cap}`,
+    const out = stdoutOf(await run(process.execPath, ["--import", PRELOAD, "--expose-gc", `--max-old-space-size=${cap}`,
       join(HERE, "g44-child.mjs"), file, job], { maxBuffer: 1 << 28 }));
-  } catch (e) { stdout = e.stdout || ""; }
-  const out = Object.assign({}, ...stdout.split("\n").filter(Boolean).map((l) => JSON.parse(l)));
+    stdout = typeof out === "string" ? out : "";
+  } catch (e) { const out = stdoutOf(e); stdout = typeof out === "string" && out ? out : ""; }
+  /** @type {ChildOut} */
+  const out = {};
+  for (const line of stdout.split("\n").filter(Boolean)) Object.assign(out, JSON.parse(line));
   out.alive = "endMB" in out;
-  t.diagnostic(`${shape.cells} cells, cap ${cap} MB, end ${out.endMB?.toFixed(1)}, alive ${out.alive}`);
+  t.diagnostic(`${shape.cells} cells, cap ${cap} MB, end ${fixed(out.endMB)}, alive ${out.alive}`);
   return out;
 }
 
@@ -50,29 +70,32 @@ test("R20 the add's three bounds are READ_BOUNDS rows read through boundOf, the 
   for (const name of ["cells", "bytes", "cells_json_bytes"]) assert.match(statement("workbook", name, 1).key, /^limit\.workbook\./);
 });
 
-for (const n of [50000, 130000, 250000]) {
-  test(`R20 SHEET X20: a workbook of ${n} cells is accepted, its first three constants bind to a captured table and agree, and every read and the recompute answer at the real-shape cap`, async (t) => {
-    const f = S.exact(n);
-    assert.equal(f.cells, n);
-    const r = await inChild(t, f, "x20");
-    assert.equal(r.alive, true, "the child must survive");
-    assert.equal(r.add.ok, true);
-    assert.equal(r.add.dropped, null, "a workbook whose cells all carry references drops none and states none");
-    assert.equal(r.cells, n, "held whole");
-    assert.deepEqual(r.bind, { ok: true, reason: null, agrees: true, compared: 3 });
-    for (const k of ["read", "lint", "inputs"]) assert.equal(r[k].ok, true, `${k} ${JSON.stringify(r[k])}`);
-    assert.equal(r.recompute.ok, true);
-    assert.equal(r.recompute.compared, f.formulas, "every formula the file holds is compared with the engine's value");
-  });
+/** SHEET X20 for a workbook of `n` cells: accepted, its first three constants bound and agreeing, every read and the
+ *  recompute answering. @param {TestContext} t @param {number} n */
+async function x20(t, n) {
+  const f = S.exact(n);
+  assert.equal(f.cells, n);
+  const r = await inChild(t, f, "x20");
+  assert.equal(r.alive, true, "the child must survive");
+  assert.equal(answer(r.add).ok, true);
+  assert.equal(answer(r.add).dropped, null, "a workbook whose cells all carry references drops none and states none");
+  assert.equal(r.cells, n, "held whole");
+  assert.deepEqual(r.bind, { ok: true, reason: null, agrees: true, compared: 3 });
+  for (const k of ["read", "lint", "inputs"]) assert.equal(answer(r[k]).ok, true, `${k} ${JSON.stringify(r[k])}`);
+  assert.equal(answer(r.recompute).ok, true);
+  assert.equal(answer(r.recompute).compared, f.formulas, "every formula the file holds is compared with the engine's value");
 }
+test("R20 SHEET X20: a workbook of 50000 cells is accepted, its first three constants bind to a captured table and agree, and every read and the recompute answer at the real-shape cap", (t) => x20(t, 50000));
+test("R20 SHEET X20: a workbook of 130000 cells is accepted, its first three constants bind to a captured table and agree, and every read and the recompute answer at the real-shape cap", (t) => x20(t, 130000));
+test("R20 SHEET X20: a workbook of 250000 cells is accepted, its first three constants bind to a captured table and agree, and every read and the recompute answer at the real-shape cap", (t) => x20(t, 250000));
 
 test("R20 R1 SHEET X20: a workbook of 250,001 cells is refused WORKBOOK_TOO_LARGE with its count and the bound, the statement keyed to the cells row, and nothing is written", async (t) => {
   const r = await inChild(t, S.exact(250001), "x20");
   assert.equal(r.alive, true);
-  assert.equal(r.add.reason, "WORKBOOK_TOO_LARGE");
-  assert.equal(r.add.cells, 250001);
-  assert.equal(r.add.bound_cells, 250000);
-  assert.deepEqual(r.add.limit, statement("workbook", "cells", 250001));
+  assert.equal(answer(r.add).reason, "WORKBOOK_TOO_LARGE");
+  assert.equal(answer(r.add).cells, 250001);
+  assert.equal(answer(r.add).bound_cells, 250000);
+  assert.deepEqual(answer(r.add).limit, statement("workbook", "cells", 250001));
   assert.equal(r.changed, false);
   assert.equal(r.cells, 0);
   assert.equal(r.bind, undefined, "nothing to bind");
@@ -80,34 +103,38 @@ test("R20 R1 SHEET X20: a workbook of 250,001 cells is refused WORKBOOK_TOO_LARG
 
 test("R20 R1 R2 a workbook whose cells' JSON the reader will not list is refused WORKBOOK_TOO_LARGE for its bytes, stating the JSON row's figures, and writes nothing", async () => {
   const w = world();
-  for (const m of ["alice", "bob"]) w.member(m, m === "alice" ? { role: "admin" } : {});
+  for (const m of ["alice", "bob"]) if (m === "alice") w.member(m, { role: "admin" }); else w.member(m);
   const P = w.project("Rates", "bob");
   const cap = w.capture(S.exact(30).bytes).capSha;
-  const text = xlsxEntry.text;
-  let asked = null;
+  /** What the reader was asked with. @type {{opts: unknown}} */
+  const asked = { opts: null };
   /* the reader's contract (office-readers R30, G41): over the caller's cap a sheet's cells are not listed and say so */
-  xlsxEntry.text = async (b, opts) => { asked = opts; return { ok: true, sheets: [{ name: "Big", hidden: false, cells: null, cells_held: true }], counts: { cells: 77 } }; };
+  const reader = mock.property(xlsxEntry, "text", async (b, opts) => { asked.opts = opts; return { ok: true, sheets: [{ name: "Big", hidden: false, cells: null, cells_held: true }], counts: { cells: 77 } }; });
   const before = w.snapshot();
   try {
-    const r = await w.wb.addWorkbook({ captureSha: cap, question: "q", period: "p", project: P, by: V("bob") });
+    const r = answer(await w.wb.addWorkbook({ captureSha: cap, question: "q", period: "p", project: P, by: V("bob") }));
     assert.equal(r.reason, "WORKBOOK_TOO_LARGE");
     assert.equal(r.condition, "cell_bytes");
     assert.equal(r.cells, 77);
-    assert.equal(asked.inlineCellsMax, boundOf("workbook", "cells_json_bytes"), "the reader is given the JSON row's figure");
+    assert.equal(answer(asked.opts).inlineCellsMax, boundOf("workbook", "cells_json_bytes"), "the reader is given the JSON row's figure");
     assert.deepEqual(w.snapshot(), before);
-  } finally { xlsxEntry.text = text; }
+  } finally { reader.mock.restore(); }
 });
 
 const NS = `xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"`;
+/** @param {string} rows @returns {string} */
 const sheetXml = (rows) => `<?xml version="1.0"?><worksheet ${NS}><sheetData>${rows}</sheetData></worksheet>`;
+/** @param {string} rows @returns {Uint8Array} */
 const book = (rows) => F.xlsx({ sheets: [{ name: "S", xml: sheetXml(rows) }] });
+/** @param {Uint8Array} bytes */
 async function addOf(bytes) {
   const w = world();
-  for (const m of ["alice", "bob"]) w.member(m, m === "alice" ? { role: "admin" } : {});
+  for (const m of ["alice", "bob"]) if (m === "alice") w.member(m, { role: "admin" }); else w.member(m);
   const P = w.project("Rates", "bob");
   const cap = w.capture(bytes).capSha;
+  /** @type {At} */
   const at = { captureSha: cap, project: P };
-  return { w, at, add: await w.wb.addWorkbook({ ...at, question: "q", period: "p", by: V("bob") }) };
+  return { w, at, add: answer(await w.wb.addWorkbook({ captureSha: at.captureSha, project: at.project, question: "q", period: "p", by: V("bob") })) };
 }
 
 test("R21 SHEET X12: rows and cells with no r are placed by their position and held, read as a referenced copy reads, and nothing is dropped or stated", async () => {
@@ -117,22 +144,23 @@ test("R21 SHEET X12: rows and cells with no r are placed by their position and h
   const copy = await addOf(book(withRef));
   assert.equal(add.ok, true, JSON.stringify(add));
   assert.equal("dropped" in add, false, "a cell with no r is held, never counted as dropped");
+  /** @param {{w: {rows: (q: string) => unknown[]}}} x */
   const cells = (x) => x.w.rows(`SELECT cell, r, c, type, value FROM workbook_cells ORDER BY r, c`);
   assert.equal(cells({ w }).length, 5);
   assert.deepEqual(cells({ w }), cells(copy), "held at the positions a referenced copy gives");
-  const read = await w.wb.readWorkbook({ ...at, viewer: V("bob") });
+  const read = answer(await w.wb.readWorkbook({ captureSha: at.captureSha, project: at.project, viewer: V("bob") }));
   assert.equal(read.ok, true);
-  assert.equal(read.workbook.counts.cells, 5);
-  assert.equal((await w.wb.addWorkbook({ ...at, question: "q", period: "p", by: V("bob") })).already, true, "a repeat answers already");
+  assert.equal(answer(answer(read.workbook).counts).cells, 5);
+  assert.equal(answer(await w.wb.addWorkbook({ captureSha: at.captureSha, project: at.project, question: "q", period: "p", by: V("bob") })).already, true, "a repeat answers already");
 });
 
 test("R21 a cell whose reference cannot be read, and a repeat of an earlier cell's reference, are each dropped and counted; the first of a repeated reference is kept", async () => {
   const rows = `<row r="1"><c r="A1"><v>1</v></c><c r="A1"><v>2</v></c><c r="??"><v>3</v></c><c r="B1"><v>4</v></c></row>`;
   const { w, add } = await addOf(book(rows));
   assert.equal(add.ok, true);
-  assert.equal(add.dropped.count, 2);
-  assert.equal(add.dropped.repeated, 1, "one dropped repeat");
-  assert.equal(add.dropped.unreadable, 1);
+  assert.equal(answer(add.dropped).count, 2);
+  assert.equal(answer(add.dropped).repeated, 1, "one dropped repeat");
+  assert.equal(answer(add.dropped).unreadable, 1);
   const held = w.rows(`SELECT cell, value FROM workbook_cells ORDER BY cell`);
   assert.deepEqual(held, [{ cell: "A1", value: "1" }, { cell: "B1", value: "4" }]);
 });
