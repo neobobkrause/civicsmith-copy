@@ -3,7 +3,8 @@
    route arms, R6, are `ops.test.mjs`'s). Driven at the module's interface. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, NOW } from "./fixture.mjs";
+import { world, NOW, textOf } from "./fixture.mjs";
+import { must, fields } from "./expect.mjs";
 import { EXPORT_LOG_LIMIT_DEFAULT, EXPORT_LOG_LIMIT_MAX, EXPORT_NOTE_MAX } from "../../../src/corpus-export/index.mjs";
 
 test("R1 exportManifest answers every bundle with its files, promotions in write order, snapshots and references, and the register, with counts, and logs itself in the same act", () => {
@@ -15,14 +16,15 @@ test("R1 exportManifest answers every bundle with its files, promotions in write
   const x = w.ce.exportManifest({ note: "n".repeat(400) });
   assert.equal(x.ok, true);
   assert.equal(x.scope, "working-corpus");
-  const ids = w.rows(`SELECT bundle_id FROM bundles ORDER BY bundle_id`).map((r) => r.bundle_id);
+  const ids = w.rows(`SELECT bundle_id FROM bundles ORDER BY bundle_id`).map((/** @type {unknown} */ r) => fields(r).bundle_id);
   assert.deepEqual(x.bundles.map((b) => b.bundle_id), ids, "every bundle, in id order");
-  const inq = x.bundles.find((b) => b.bundle_id === "INQ-2026-0001");
+  const inq = must(x.bundles.find((b) => b.bundle_id === "INQ-2026-0001"), "the inquiry");
   assert.deepEqual(inq.files.map((f) => Object.keys(f).sort()), [["blobSha", "bytes", "inline", "path", "sha256"]]);
-  assert.equal(inq.files[0].inline, true);
+  assert.equal(must(inq.files[0]).inline, true);
   assert.equal(inq.promotions.length, 2, "both promotions");
-  assert.ok(inq.promotions[0].created <= inq.promotions[1].created);
-  assert.equal(inq.promotions[1].base, w.rows(`SELECT sha256 FROM history WHERE bundle_id='INQ-2026-0001'`)[0].sha256,
+  const [first, second] = [must(inq.promotions[0]), must(inq.promotions[1])];
+  assert.ok(textOf(first.created) <= textOf(second.created));
+  assert.equal(second.base, must(w.rows(`SELECT sha256 FROM history WHERE bundle_id='INQ-2026-0001'`)[0]).sha256,
                "the base links let a receiver re-derive the chain");
   assert.equal(inq.snapshots.length, 1);
   assert.deepEqual(inq.refs.map((r) => [r.target_id, r.kind]), [["INFO-2026-0001-minutes", "cites"]]);
@@ -55,5 +57,5 @@ test("R2 exportLog answers the newest rows first, limit clamped to [1, 1000] and
   assert.deepEqual([two.exports.map((e) => e.bundles), two.limit, two.truncated], [[2, 1], 2, true]);
   for (const [asked, got] of [[0, 200], [-5, 1], [5000, 1000], ["x", 200], [2.9, 2]])
     assert.equal(w.ce.exportLog({ limit: asked }).limit, got, `limit ${asked}`);
-  assert.deepEqual(Object.keys(all.exports[0]).sort(), ["at", "bundles", "files", "format", "note", "rows", "scope", "seq", "tables"]);
+  assert.deepEqual(Object.keys(must(all.exports[0])).sort(), ["at", "bundles", "files", "format", "note", "rows", "scope", "seq", "tables"]);
 });
