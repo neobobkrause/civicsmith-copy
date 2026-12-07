@@ -259,13 +259,17 @@ test("R38 an organisation row answers in today, beside note, note_by (the entity
   assert.equal(seed.ok, true, JSON.stringify(seed));
   const daemon = w.entities.createEntity({ kind: "institution", label: "Port Authority", note: "seeded", declaredBy: "class:daemon" });
   const r = all(w, { viewer: ANN });
-  assert.deepEqual(rowOf(r, seed.entity_id).today, { kind: "body", sector: w.real.readEntity({ entityId: seed.entity_id }).entity.sector,
+  const seedRead = w.real.readEntity({ entityId: seed.entity_id });
+  assert.ok("entity" in seedRead && seedRead.entity, JSON.stringify(seedRead));
+  assert.deepEqual(rowOf(r, seed.entity_id).today, { kind: "body", sector: seedRead.entity.sector,
                                                      note: "seeded at setup", note_by: "class:setup", machine: true });
   assert.deepEqual([orgToday(rowOf(r, daemon.entity_id)).note_by, orgToday(rowOf(r, daemon.entity_id)).machine], ["class:daemon", true]);
   /* control: a member's words */
   assert.deepEqual([orgToday(rowOf(r, works)).note_by, orgToday(rowOf(r, works)).machine], [ANN, false]);
   for (const x of r.rows.filter((x) => x.kind !== "person")) {
-    assert.equal(orgToday(x).note_by, w.real.readEntity({ entityId: x.entity }).entity.declared_by, x.entity);
+    const read = w.real.readEntity({ entityId: x.entity });
+    assert.ok("entity" in read && read.entity, x.entity);
+    assert.equal(orgToday(x).note_by, read.entity.declared_by, x.entity);
     assert.equal(typeof orgToday(x).machine, "boolean");
   }
   /* a person row is unchanged: its posts only */

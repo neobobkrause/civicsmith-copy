@@ -51,7 +51,7 @@ export { SHIPPED_CHECKS, HOP_KINDS, HOPS_MAX, conditionError, evaluatePerson } f
 /** @import { LawfulDemand, IdentifierScheme } from "../../../jurisdictions/types.mjs" */
 /** @import { Readers, Condition, Match, Derivation, RowRef } from "./checks.mjs" */
 
-/** A value in one of this module's own SQL rows, as the store hands it over. @typedef {string | number | bigint | null} SqlValue */
+/** A value in one of this module's own SQL rows, as the store hands it over @typedef {string | number | bigint | null} SqlValue */
 /** One row the store's SQL reads, column name to value. @typedef {{ readonly [column: string]: SqlValue }} SqlRow */
 /** The store's SQL handle this module uses (`ctx.storage.sql`, or a test's stand-in).
  *  @typedef {{ exec(query: string, ...bindings: unknown[]): Iterable<SqlRow, undefined, undefined> }} SqlHandle */
@@ -443,6 +443,12 @@ export function peopleOf(ctx, deps = {}) {
  *  @typedef {(args: { organisation: string, at: unknown, viewer: unknown }) => unknown} RosterSource */
 /** A result listener (R25). @typedef {(notice: { result: ResultView }) => unknown} ResultListener */
 /** A checks-changed listener (R35). @typedef {(notice: { check: string, project: string | null }) => unknown} ChangedListener */
+/* The registrations' own checks, written so the checker sees them: `listenerRefusal` answers null only for a function,
+   so these restate what it has already checked; any function may be asked as a source or a listener. */
+/** @param {unknown} v @returns {v is RosterSource} */
+const isRosterSource = (v) => typeof v === "function";
+/** @param {unknown} v @returns {v is ChangedListener} */
+const isChangedListener = (v) => typeof v === "function";
 
 export class People {
   /** @type {SqlHandle} */ #sql;
@@ -1956,17 +1962,26 @@ export class People {
    * STAFFING (R18, R19)
    * ===================================================================== */
 
-  /** R19: one roster source per module, asked in the modules' total order.
-   *  @param {string} module the registering module @param {RosterSource} source */
-  registerRosterSource(module, source) { return People.#listen(this.#roster, module, source); }
+  /** R19: one roster source per module, asked in the modules' total order. Any value is taken; one that is not a
+   *  function is refused as malformed (membership's listenerRefusal).
+   *  @param {string} module the registering module @param {unknown} source a RosterSource */
+  registerRosterSource(module, source) {
+    const refused = listenerRefusal(this.#roster, module, source);
+    if (refused) return refused;
+    /* Unreachable: `listenerRefusal` answers null only for a non-empty string `module` and a function `source`. */
+    if (!isRosterSource(source)) throw new TypeError("people: a registration listenerRefusal passed is malformed");
+    return People.#listen(this.#roster, module, source);
+  }
   /** R25: told of each new gated-open result, once.
    *  @param {string} module the registering module @param {ResultListener} fn */
-  onCheckResult(module, fn) { return People.#listen(this.#onResult, module, fn); }
-  /* membership's one refusal of a malformed or second registration (its listenerRefusal), else recorded in order */
+  onCheckResult(module, fn) {
+    const refused = listenerRefusal(this.#onResult, module, fn);
+    if (refused) return refused;
+    return People.#listen(this.#onResult, module, fn);
+  }
+  /* A registration membership's listenerRefusal passed (a malformed or second one is its refusal), recorded in order. */
   /** @template F @param {Listening<F>[]} list @param {string} module @param {F} fn */
   static #listen(list, module, fn) {
-    const refused = listenerRefusal(list, module, fn);
-    if (refused) return refused;
     list.push({ module, fn, seq: list.length });
     /** @param {string} m @returns {number} */
     const rank = (m) => { const i = MODULE_ORDER.indexOf(m); return i === -1 ? Infinity : i; };
@@ -2220,8 +2235,15 @@ export class People {
 
   /** R35 (N605): told once, after the act, that a check was defined, given a new version, or switched in a project, so
    *  `scheduler` re-arms its wake for R23's consumer.
-   *  @param {string} module the registering module @param {ChangedListener} fn */
-  onChecksChanged(module, fn) { return People.#listen(this.#onChanged, module, fn); }
+   *  Any value is taken; one that is not a function is refused as malformed (membership's listenerRefusal).
+   *  @param {string} module the registering module @param {unknown} fn a ChangedListener */
+  onChecksChanged(module, fn) {
+    const refused = listenerRefusal(this.#onChanged, module, fn);
+    if (refused) return refused;
+    /* Unreachable: `listenerRefusal` answers null only for a non-empty string `module` and a function `fn`. */
+    if (!isChangedListener(fn)) throw new TypeError("people: a registration listenerRefusal passed is malformed");
+    return People.#listen(this.#onChanged, module, fn);
+  }
   /* R35: each listener called with {check, project} once the act has committed (record-core's `afterCommit`: at once
      outside a transaction, after the outermost one inside it, never when it rolls back); a throwing one never undoes the
      act, and the notice writes nothing. */

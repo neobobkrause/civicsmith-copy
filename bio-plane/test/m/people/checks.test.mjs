@@ -16,7 +16,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** What these helpers use of the fixture's world: its people, and the persons, entities and lines it registers.
  *  @typedef {{ readonly p: People, person(label: string, aliases?: string[]): string,
  *    entity(kind: string, label: string, extra?: { readonly [field: string]: unknown }): string,
- *    line(kind: string, from: string, to: string, valid: Valid, opts?: { capacity?: string, title?: string, fenced?: boolean }): string }} DoorWorld */
+ *    line(kind: string, from: string, to: string, valid: Valid, opts?: { capacity?: string, title?: string, fenced?: boolean }): string | undefined }} DoorWorld */
 
 /** @param {string} from @param {string} to @returns {Valid} */
 const span = (from, to) => ({ from, to });
@@ -208,7 +208,7 @@ test("R35 onChecksChanged takes one registration per module (membership's listen
   const heard = [];
   assert.equal(reasonOf(w.p.onChecksChanged("", () => 1)), "LISTENER_MALFORMED");
   assert.equal(reasonOf(w.p.onChecksChanged("scheduler", "no")), "LISTENER_MALFORMED");
-  assert.equal(w.p.onChecksChanged("scheduler", (n) => heard.push(n)).ok, true);
+  assert.equal(w.p.onChecksChanged("scheduler", (/** @type {{ check: string, project: string | null }} */ n) => heard.push(n)).ok, true);
   assert.equal(reasonOf(w.p.onChecksChanged("scheduler", () => 1)), "LISTENER_DECLARED");
   const proj = w.project();
   const one = w.p.defineCheck({ name: "mine", condition: RD, denominator: "d", by: ANN });

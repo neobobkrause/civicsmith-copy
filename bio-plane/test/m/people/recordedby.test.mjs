@@ -14,7 +14,7 @@ import { canonicalExtent } from "../../../src/content/index.mjs";
  *  entities and lines it registers; its one-row read as this test asks it, a count. @typedef {{ readonly p: People, readonly S: Set<string>,
  *    one(q: string, ...a: unknown[]): CountRow | null,
  *    entity(kind: string, label: string, extra?: { readonly [field: string]: unknown }): string,
- *    line(kind: string, from: string, to: string, valid: Valid, opts?: { capacity?: string, title?: string, fenced?: boolean }): string }} ItemWorld */
+ *    line(kind: string, from: string, to: string, valid: Valid, opts?: { capacity?: string, title?: string, fenced?: boolean }): string | undefined }} ItemWorld */
 /** A validity as the fixture's `line` takes it. @typedef {{ readonly from?: string | null, readonly to?: string | null,
  *  readonly precision?: string, readonly zone?: string }} Valid */
 /** A table's name as `sqlite_master` answers it. @typedef {{ name: string }} TableRow */

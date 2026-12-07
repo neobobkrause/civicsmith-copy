@@ -200,8 +200,9 @@ function factsAt(readers, entity, sel, viewer) {
       if (mine !== entity) continue;
       /** @type {Record<string, unknown>} */
       const p = isObj(f.period) ? f.period : {};
+      /* money's facts always carry `fact_id` (its FactView; money's #view_ never writes an `id`). */
       /** @type {unknown} */
-      const id = f.fact_id ?? f.id ?? null;
+      const id = f.fact_id ?? null;
       if (!filled(id)) continue;
       out.push({ row: { module: "money", id }, counterparty: sel.side === "payer" ? payee : payer,
                  from: p.from ?? null, to: p.to ?? null, precision: p.precision || "day", zone: p.zone || "UTC" });

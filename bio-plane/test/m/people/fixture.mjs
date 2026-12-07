@@ -8,6 +8,7 @@
 import { world as dutiesWorld, E as DE } from "../duties/fixture.mjs";
 import { createRegistry } from "../../../src/connection-grammar/index.mjs";
 import { People } from "../../../src/people/index.mjs";
+import { provenanceOf } from "../../../src/provenance/index.mjs";
 /** @import { PeopleDeps, SqlRow } from '../../../src/people/index.mjs' */
 /** @import { Entities } from '../../../src/entities/index.mjs' */
 
@@ -46,11 +47,15 @@ export const doc = (c, date) => (date ? { captureSha: c.captureSha, extent: { ki
 /** @param {WorldOpts} [opts] */
 export function world({ profiles = null, deps: over = {}, entitiesOver = null } = {}) {
   const dw = dutiesWorld();
-  const { st, host, record, membership, content, prov, ev, entities, lines, money, duties, clock } = dw;
+  const { st, host, record, membership, content, ev, entities, lines, money, duties, clock } = dw;
   for (const [m, role] of [["ann", "member"], ["out", "member"], ["boss", "admin"]]) dw.sw.member(m, { role });
   if (profiles !== null) record.setSetting("jurisdiction_profiles", profiles, "admin");
   /** @param {string} what @param {unknown} r @returns {never} */
   const fail = (what, r) => { throw new Error(`fixture ${what} refused: ${JSON.stringify(r).slice(0, 400)}`); };
+  /* provenance's own instance on this host, the one content built and duties' world holds (`dw.prov`, which content
+     hands out as its own narrower view): provenanceOf answers the instance it made for the host. */
+  const prov = provenanceOf(host);
+  if (prov !== dw.prov) fail("provenance", "not the instance content holds");
 
   /* sources R9: a held source answers its rung; any other id NO_SUCH_SOURCE */
   /** @type {Set<string>} */
@@ -65,6 +70,13 @@ export function world({ profiles = null, deps: over = {}, entitiesOver = null } 
   const p = new People(st, deps);
   p.migrate();
 
+  /* The rows a statement reads, as the row kind the caller reads them as. */
+  /** @template [T=SqlRow] @param {string} q @param {...unknown} a @returns {T[]} */
+  const rowsOf = (q, ...a) => {
+    /** @type {ReadonlyArray<unknown>} the rows as the store hands them back, before the caller's row kind is read off them */
+    const held = st.rows(q, ...a);
+    return /** @type {T[]} */ (held);
+  };
   /** @type {string | null} */
   let project = null;
   let docs = 0;
@@ -72,9 +84,13 @@ export function world({ profiles = null, deps: over = {}, entitiesOver = null } 
     st, host, record, membership, prov, content, entities, real: entities, ev, lines, money, duties, p, deps, registry, S, dw, clock,
     /** The rows a statement reads, as the row kind the caller reads them as (a test reads them column by column).
      *  @template [T=SqlRow] @param {string} q @param {...unknown} a @returns {T[]} */
-    rows(q, ...a) { return st.rows(q, ...a); },
+    rows(q, ...a) { return rowsOf(q, ...a); },
     /** The first row a statement reads, or null. @template [T=SqlRow] @param {string} q @param {...unknown} a @returns {T | null} */
-    one(q, ...a) { return st.rows(q, ...a)[0] || null; },
+    one(q, ...a) {
+      /** @type {T[]} */
+      const all = rowsOf(q, ...a);
+      return all[0] || null;
+    },
     /** The fenced project (one per world), owned by ann: `out` sees none of it. @returns {string} */
     project() {
       if (!project) project = dw.project("ann");

@@ -8,6 +8,8 @@ import { BOUNDS } from "../../../src/connection-grammar/index.mjs";
 import { validAt } from "../../../src/civil-time/index.mjs";
 import { hasWord, word } from "../../../src/setup-words/index.mjs";
 /** @import { WordVars } from '../../../src/setup-words/index.mjs' */
+/** What lines' `linesOf` is asked (its stated argument). @typedef {{ entity?: unknown, kinds?: unknown, direction?: unknown,
+ *  limit?: unknown, viewer?: unknown }} LinesOfArgs */
 
 /** @param {string} from @param {string | null} to */
 const day = (from, to) => ({ from, to, precision: "day", zone: "UTC" });
@@ -31,13 +33,14 @@ const draws = (why) => { assert.ok(hasWord(why.key), why.key); return word(why.k
 /** What a registry's read refuses with, or undefined when it refuses nothing. @param {object} r @returns {unknown} */
 const refusedOf = (r) => ("refused" in r ? r.refused : undefined);
 
-test("R40 a fact stating no validity answers {key: people.why.validity_stated, vars: {}} and word of it equals the key's words; control: a fact with a validity valid at the date is in no undetermined list", () => {
-  /* a person's item whose owner states no validity: lines answers an item with none (a stand-in for the owner) */
-  /** @type {string | undefined} the line the stand-in answers with no validity */
+test("R40 a fact stating no validity answers {key: people.why.validity_stated, vars: {}} and word of it equals the key's words; control: a fact with a validity valid at the date is in no undetermined list", (t) => {
+  /* a person's item whose owner states no validity: lines answers an item with none (the real lines, its linesOf
+     mocked; its other reads are its own) */
+  /** @type {string | undefined} the line the mock answers with no validity */
   let bareLine;
-  const w = world({ deps: { lines: () => ({
-    linesOf: /** @returns {unknown} */ (a) => { const r = w.lines.linesOf(a); assert.ok("lines" in r); return { ...r, lines: r.lines.map((l) => (l.line_id === bareLine ? { ...l, valid: undefined } : l)) }; },
-    readLine: /** @returns {unknown} */ (a) => w.lines.readLine(a), structureAt: /** @returns {unknown} */ (a) => w.lines.structureAt(a) }) } });
+  const w = world();
+  const linesOf = w.lines.linesOf.bind(w.lines);
+  t.mock.method(w.lines, "linesOf", /** @param {LinesOfArgs} [a] */ (a) => { const r = linesOf(a); assert.ok("lines" in r); return { ...r, lines: r.lines.map((l) => (l.line_id === bareLine ? { ...l, valid: undefined } : l)) }; });
   /** @type {string} */
   const p = w.person("Una Vale");
   const c = w.capture("c");
@@ -62,15 +65,15 @@ test("R40 a fact stating no validity answers {key: people.why.validity_stated, v
   assert.deepEqual(stringWhys(r), [], "no answer's why is a string");
 });
 
-test("R40 an owner that states the validity undetermined with no reason is answered people.why.owner_settle_validity; one that gives a reason is passed on exactly as it answers it", () => {
-  /** @type {string | undefined} the line the stand-in answers undetermined with no reason */
+test("R40 an owner that states the validity undetermined with no reason is answered people.why.owner_settle_validity; one that gives a reason is passed on exactly as it answers it", (t) => {
+  /** @type {string | undefined} the line the mock answers undetermined with no reason */
   let muteLine;
-  /** @type {string | undefined} the line the stand-in answers undetermined with its own reason */
+  /** @type {string | undefined} the line the mock answers undetermined with its own reason */
   let keyedLine;
-  const w = world({ deps: { lines: () => ({
-    linesOf: /** @returns {unknown} */ (a) => { const r = w.lines.linesOf(a); assert.ok("lines" in r); return { ...r, lines: r.lines.map((l) => (l.line_id === muteLine ? { ...l, valid: { undetermined: true } }
-      : l.line_id === keyedLine ? { ...l, valid: { undetermined: true, why: keyed("lines.why.entity_lines_kinds", { hub: 3 }) } } : l)) }; },
-    readLine: /** @returns {unknown} */ (a) => w.lines.readLine(a), structureAt: /** @returns {unknown} */ (a) => w.lines.structureAt(a) }) } });
+  const w = world();
+  const linesOf = w.lines.linesOf.bind(w.lines);
+  t.mock.method(w.lines, "linesOf", /** @param {LinesOfArgs} [a] */ (a) => { const r = linesOf(a); assert.ok("lines" in r); return { ...r, lines: r.lines.map((l) => (l.line_id === muteLine ? { ...l, valid: { undetermined: true } }
+      : l.line_id === keyedLine ? { ...l, valid: { undetermined: true, why: keyed("lines.why.entity_lines_kinds", { hub: 3 }) } } : l)) }; });
   /** @type {string} */
   const p = w.person("Una Vale");
   /** @type {string} */
@@ -154,14 +157,16 @@ test("R40 a cluster with a not_same_as claim answers people.why.claim_joins_two 
   assert.equal("why" in q.p.identityOf({ entityId: a, viewer: ANN }), false);
 });
 
-test("R40 a duty whose in-force answer is unsettled with no reason is answered people.why.whether_source_force; a pair statementsOf cannot order is answered people.why.record_settle_order, or the owner's reason exactly when it gives one", () => {
+test("R40 a duty whose in-force answer is unsettled with no reason is answered people.why.whether_source_force; a pair statementsOf cannot order is answered people.why.record_settle_order, or the owner's reason exactly when it gives one", (t) => {
   const seq = sequenceUndetermined();
-  /** @type {{ why: { key: string, vars: WordVars } | undefined }} the reason the events stand-in gives, when it gives one */
+  /** @type {{ why: { key: string, vars: WordVars } | undefined }} the reason the events mock gives, when it gives one */
   const owner = { why: undefined };
-  const w = world({ deps: {
-    duties: () => ({ dutiesOf: /** @returns {unknown} */ (a) => { const r = w.duties.dutiesOf(a); return { ...r, duties: (r.duties || r.items || []).map((/** @type {object} */ d) => ({ ...d, in_force: { state: "unsettled" } })) }; } }),
-    events: () => ({ statementsOf: /** @returns {unknown} */ (a) => w.ev.statementsOf(a), eventsFor: /** @returns {unknown} */ (a) => w.ev.eventsFor(a),
-                     sequence: /** @returns {unknown} */ () => (owner.why ? { ...seq.withoutWhy, why: owner.why } : seq.withoutWhy) }) } });
+  const w = world();
+  /* the real duties and events, their dutiesOf and sequence mocked; their other reads are their own */
+  const dutiesOf = w.duties.dutiesOf.bind(w.duties);
+  t.mock.method(w.duties, "dutiesOf", /** @param {{}} [a] */ (a) => { const r = dutiesOf(a); return { ...r, duties: (r.duties || r.items || []).map((/** @type {object} */ d) => ({ ...d, in_force: { state: "unsettled" } })) }; });
+  assert.ok(w.ev, "duties' world holds events");
+  t.mock.method(w.ev, "sequence", () => (owner.why ? { ...seq.withoutWhy, why: owner.why } : seq.withoutWhy));
   /** @type {string} */
   const p = w.person("Una Vale");
   w.duty(p);

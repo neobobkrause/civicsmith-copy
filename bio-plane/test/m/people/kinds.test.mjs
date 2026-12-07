@@ -63,9 +63,11 @@ function record() {
   const parcel = w.entity("parcel", "Parcel 12");
   /** @type {string} */
   const forum = w.entity("body", "Superior Court", { forum_kind: "court" });
-  /** @type {string} */
-  const proceeding = w.entities.createEntity({ kind: "proceeding", label: "Harbour Inquiry 1", note: "a proceeding the test registers", declaredBy: ANN,
-    proceeding: { forum, kind: "harbour_inquiry", number: "1" } }).entity_id;
+  const made = w.entities.createEntity({ kind: "proceeding", label: "Harbour Inquiry 1", note: "a proceeding the test registers", declaredBy: ANN,
+    proceeding: { forum, kind: "harbour_inquiry", number: "1" } });
+  /* entities' answer's id, as entities states it (unknown); read as it answers, whatever it is */
+  /** @type {unknown} */
+  const proceeding = made.entity_id;
   const open = w.capture("fee schedule"), fenced = w.capture("reserve ledger", { fenced: true });
   name(w, fund, open, { registered: "2026-02-20T00:00:00Z" });
   name(w, fund, fenced, { registered: "2026-02-25T00:00:00Z" });
@@ -120,12 +122,12 @@ test("R41 each value lists exactly its kinds: ordinances, contracts, funds (fund
   const every = ownIds({ show: "everything" });
   assert.deepEqual(every, [...mine].sort());
   assert.ok(!kindsOf("everything").includes("proceeding"));
-  assert.ok(!every.includes(proceeding), "a proceeding has its own screen");
+  assert.ok(!every.some((id) => id === proceeding), "a proceeding has its own screen");
   /** @type {string[]} */
   const shows = [...DIRECTORY_SHOW];
   assert.ok(!shows.includes("proceedings"));
   assert.deepEqual(ids({ show: "everything", q: "reserve" }), [fund]);
-  assert.equal(w.entities.addAlias({ entityId: fund, alias: "The Rainy Day Pot", by: ANN }).ok, true);
+  assert.equal(w.entities.addAlias({ entityId: fund, alias: "The Rainy Day Pot" }).ok, true);
   assert.deepEqual(ids({ show: "funds", q: "rainy day" }), [fund], "a name it is also known by");
   assert.deepEqual(ids({ show: "funds", q: "ordinance" }), [], "control: another kind's name");
   /* today for another kind is what it is: its note, with who wrote it and whether a machine did (R38) */
