@@ -1,0 +1,4 @@
+### Subject: test-support's helpers reach out as tests do
+Decision: `test-support`'s helpers (`bio-plane/test/platform-sqlite.mjs`, `corpus.mjs`, `sandbox.mjs`, `declared-ops.mjs`, `make-pdf.mjs`, `stdio.mjs` and the like) are test code, under the decision "Host facilities that modules' tests use": their uses of `node:sqlite`, files and child processes stay listed places under R14 and are not converted, and `test-support` does not become a boundary module. Other modules' test fixtures that open `node:sqlite` are covered by that decision already.
+Why: these helpers never run in the product; making `test-support` a boundary module would clear about 230 places that tell no one, but would make a module a boundary module for its tests, which that decision rules out, and add R15 places at its exports (measured with `p4 uses test-support`, 7 Dec 2026: 446 places as committed, 216 as a boundary module, with 7 more R15). Owed in ARCH's handover.
+Decided: 7 Dec 2026.
