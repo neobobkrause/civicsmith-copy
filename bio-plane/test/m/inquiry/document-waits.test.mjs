@@ -20,7 +20,7 @@ function setup({ waitingOn = { [D1]: [Q], [D2]: [Q, R] }, ...opts } = {}) {
   w.member("alice"); w.member("bob");
   w.inquiry(Q); w.inquiry(R);
   w.doc(D1); w.doc(D2);
-  present(w.held, "registerReader").registerReader("captured-for", "capture-requests", ({ document }) => ({ questions: (waitingOn[document] || [])
+  present(w.held, "registerReader").registerReader("captured-for", "capture-requests", (/** @type {{document: string}} */ { document }) => ({ questions: (waitingOn[document] || [])
     .map((question) => ({ question, asker: V("alice"), title: `Is ${question} answered?`, visible: true, waiting: true })) }));
   return w;
 }
