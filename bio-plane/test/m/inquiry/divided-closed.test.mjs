@@ -55,7 +55,7 @@ test("R64 a sever-shaped revision of a divided question is refused DIVIDED_CANNO
   const w = divided();
   const before = still(w, P);
   assert.equal(before.basis.length, 2, "the parent's legs are projected");
-  const r = w.promote(P, severed(w.text(P), A));
+  const r = w.promote(P, severed(found(w.text(P)), A));
   assert.equal(r.ok, false);
   assert.equal(r.reason, "DIVIDED_CANNOT_RESTRUCTURE");
   assert.equal(r.code, "DIVIDED_CANNOT_RESTRUCTURE");
@@ -71,7 +71,7 @@ test("R64 a sever-shaped revision of a divided question is refused DIVIDED_CANNO
 test("R64 R27 ground on the same divided question answers the same code from the same helper (K231)", () => {
   const w = divided();
   const before = still(w, P);
-  const sev = w.promote(P, severed(w.text(P), A));
+  const sev = w.promote(P, severed(found(w.text(P)), A));
   const g = w.k.ground({ target: P, grounds: [{ ground: "g1", legs: [0, 1] }], viewer: "admin", author: V("alice") });
   assert.equal(g.ok, false);
   assert.deepEqual([g.reason, g.code, g.target, g.from], [sev.reason, sev.code, sev.target, sev.from]);
@@ -83,9 +83,9 @@ test("R64 every revision of a divided question is refused, whichever door and wh
   const w = divided();
   /* a severed reference on the divided parent, held through a migration replay (which is not asked), so that a
      reinstatement through citation has something to reinstate */
-  assert.equal(w.promote(P, severed(w.text(P), A), undefined, { replay: true }).ok, true);
+  assert.equal(w.promote(P, severed(found(w.text(P)), A), undefined, { replay: true }).ok, true);
   const before = still(w, P);
-  const held = w.text(P);
+  const held = found(w.text(P));
   assert.match(held, /status: severed/);
   const revisions = {
     reinstate: held.replace("status: severed", "status: confirmed"),
@@ -109,25 +109,25 @@ test("R64 every revision of a divided question is refused, whichever door and wh
 test("R64 controls: the same sever lands on an open question; a child's revision lands; divide's own write and its children's creation land", () => {
   /* an open question: the same sever-shaped revision lands */
   const w0 = setup();
-  const open = w0.promote(P, severed(w0.text(P), A));
+  const open = w0.promote(P, severed(found(w0.text(P)), A));
   assert.equal(open.ok, true, JSON.stringify(open).slice(0, 300));
-  assert.match(w0.text(P), /status: severed/);
+  assert.match(found(w0.text(P)), /status: severed/);
   /* divide writes the parent from a state that is not divided, and creates its children */
   const w = divided();
   assert.equal(found(w.fm(P)).current_state, "divided");
   assert.equal(found(w.fm(C1)).current_state, "open"); assert.equal(found(w.fm(C2)).current_state, "open");
 
   /* a child's revision lands: a sever-shaped one, then a conclusion-free edit of its question */
-  const c = w.promote(C1, severed(w.text(C1), A));
+  const c = w.promote(C1, severed(found(w.text(C1)), A));
   assert.equal(c.ok, true, JSON.stringify(c).slice(0, 300));
-  assert.match(w.text(C1), new RegExp(`target: ${A}\\n    rel: cites\\n    status: severed`));
-  const c2 = w.promote(C2, w.text(C2).replace("Second half?", "Second half, restated?"));
+  assert.match(found(w.text(C1)), new RegExp(`target: ${A}\\n    rel: cites\\n    status: severed`));
+  const c2 = w.promote(C2, found(w.text(C2)).replace("Second half?", "Second half, restated?"));
   assert.equal(c2.ok, true, JSON.stringify(c2).slice(0, 300));
 });
 
 test("R64 a migration replay of a divided question's document is not asked, as R11's other judging arms are not", () => {
   const w = divided();
-  const r = w.promote(P, severed(w.text(P), A), undefined, { replay: true });
+  const r = w.promote(P, severed(found(w.text(P)), A), undefined, { replay: true });
   assert.notEqual(r.reason, "DIVIDED_CANNOT_RESTRUCTURE", JSON.stringify(r).slice(0, 300));
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
 });

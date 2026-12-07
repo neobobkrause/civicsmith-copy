@@ -111,7 +111,7 @@ export function readRefusals() {
 export function questionWaitsSetAside({ asker = V("alice"), setter = V("bob"), reason = "Not needed yet.",
                                         restoreReason = "The question needs it after all." } = {}) {
   const w = world({ capture: true });
-  const [askerId, setterId] = [asker, setter].map((v) => v.slice("member:".length));
+  const askerId = asker.slice("member:".length), setterId = setter.slice("member:".length);
   w.member(askerId); w.member(setterId);
   w.inquiry(Q); w.doc(A);
   w.held.registerReader("captured-for", "capture-requests", /** @param {{document: string}} ask */ ({ document }) => ({ questions: document === A
@@ -151,7 +151,9 @@ export function divideAnswers() {
   const absent = act({ target: "INQ-2026-9099-x" });
   const machine = act({ author: MACHINE });
   const divided = act();
-  return { world: w, parent: P, children: [C1, C2], existing: E, document: A, childExists, noHome, noReason, notAnInquiry,
+  /** @type {[string, string]} */
+  const children = [C1, C2];
+  return { world: w, parent: P, children, existing: E, document: A, childExists, noHome, noReason, notAnInquiry,
            absent, machine, divided };
 }
 
@@ -166,7 +168,7 @@ export function groundAnswers() {
   w.inquiry(G, { legs: [{ target: A }, { target: B, role: "cuts_against" }] });
   /** @param {{ground: string, legs: number[]}[] | undefined} grounds @param {{target?: string, reason?: string}} [extra] */
   const ground = (grounds, extra = {}) =>
- w.k.ground({ target: G, grounds, viewer: "admin", author: V("alice"), ...extra });
+ w.k.ground({ target: G, ...(grounds === undefined ? {} : { grounds }), viewer: "admin", author: V("alice"), ...extra });
   const noPartition = ground(undefined);
   const notAnInquiry = ground([], { target: A });
   const absent = ground([], { target: "INQ-2026-9099-x" });

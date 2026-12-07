@@ -19,10 +19,10 @@ import { world, inquiryMd, V } from "./fixture.mjs";
 import { checkInquiryBasis, checkInquiryEntry } from "../../../src/inquiry/index.mjs";
 import { EARNED_CAPTURE_CEILING, TESTIMONY_GRADE, BASIS_GRADES } from "../../../src/record-grammar/index.mjs";
 /** @import { Finding, FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
-/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
+/** @import { Promoted } from "./fixture.mjs" */
 
 /** A leg as `legDoc` writes it. @typedef {{target: string, role?: string, grade?: string, axis?: string, source?: string, author?: string, date?: string, edition?: number}} TestLeg */
-/** What `leg` asks of a world: its promotion of a question's text. @typedef {{promote: (id: string, text: string, base: null) => PromoteAnswer}} Promoter */
+/** What `leg` asks of a world: its promotion of a question's text. @typedef {{promote: (id: string, text: string, base: null) => Promoted}} Promoter */
 /** A member map as inquiry's step answers it through the promotion (R39), each member read by the test.
  *  @typedef {{[member: string]: unknown}} Fields */
 /** @param {unknown} v @returns {v is unknown[]} */
@@ -32,7 +32,7 @@ const isFields = (v) => typeof v === "object" && v !== null;
 /** @param {unknown} v @returns {v is FrontMap} */
 const isFrontMap = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 /** The findings inquiry's refusal names, as the refused promotion hands them back, or none where it names none; each
- *  read member by member. @param {PromoteAnswer} r @returns {Fields[] | undefined} */
+ *  read member by member. @param {Promoted} r @returns {Fields[] | undefined} */
 const findingsIn = (r) => {
   const list = "findings" in r ? r.findings : undefined;
   if (list === undefined || list === null) return undefined;
@@ -42,7 +42,7 @@ const findingsIn = (r) => {
     return x;
   });
 };
-/** The findings a refusal names; none fails as reading them would. @param {PromoteAnswer} r @returns {Fields[]} */
+/** The findings a refusal names; none fails as reading them would. @param {Promoted} r @returns {Fields[]} */
 const findingsOf = (r) => {
   const list = findingsIn(r);
   if (list === undefined) throw new TypeError("Cannot read properties of undefined (reading 'findings')");
@@ -79,9 +79,9 @@ const legDoc = (id, legs) => inquiryMd(id, {
     ...(l.grade ? [`    grade: ${l.grade}`] : []), ...(l.axis ? [`    grade_axis: ${l.axis}`] : []),
     ...(l.source ? [`    grade_source: ${l.source}`] : []), ...(l.author ? [`    author: ${l.author}`] : []),
     ...(l.date ? [`    date: ${l.date}`] : []), ...(l.edition !== undefined ? [`    target_edition: ${l.edition}`] : [])])] : [] });
-/** The C-2.8 codes a refused promotion names. @param {PromoteAnswer} r @returns {unknown[]} */
+/** The C-2.8 codes a refused promotion names. @param {Promoted} r @returns {unknown[]} */
 const codes = (r) => (findingsIn(r) ?? []).filter((x) => x.check === "C-2.8").map((x) => x.code ?? null);
-/** @param {PromoteAnswer} r @param {string} code @returns {unknown[]} */
+/** @param {Promoted} r @param {string} code @returns {unknown[]} */
 const refusedBy = (r, code) => [r.ok, r.reason, codes(r).includes(code)];
 const REFUSED = [false, "BASIS_REFUSED", true];
 /** The error findings `fn` pushes. @param {(findings: Finding[]) => unknown} fn @returns {Finding[]} */
@@ -116,7 +116,7 @@ test("R4 R6 a leg on the observation at testimony D (source testimony) is accept
     { target: OBS, grade: "D", axis: "testimony", source: "testimony" },
     { target: OBS2, grade: "D", axis: "testimony", source: "testimony" }]), null);
   assert.equal(two.ok, true, JSON.stringify(two).slice(0, 400));
-  assert.deepEqual(w.k.basisFor("INQ-2026-5302-two").legs.map((l) => [l.target_id ?? l.target, l.grade]),
+  assert.deepEqual(found(w.k.basisFor("INQ-2026-5302-two").legs).map((l) => [l.target_id ?? l.target, l.grade]),
                    [[OBS, "D"], [OBS2, "D"]]);
 });
 
@@ -262,7 +262,7 @@ test("R7 an inheritance read against the published record: a correct inherited l
 
   /* the reading over the record as it now stands: the catalogue's entry arm and the leg grammar, each with the
      published record and the earned registry */
-  /** @param {string} id @param {unknown} pub */
+  /** @param {string} id @param {object | null} pub */
   const read = async (id, pub) => {
     const fm = found(w.fm(id));
     const earned = w.k.earnedForDoc(fm, fm.basis || []);

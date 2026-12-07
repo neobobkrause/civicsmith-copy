@@ -12,7 +12,7 @@ import { CONTRADICTION_COORDINATES, PLURALITY_DIFFERENCES, DISSOLVED_BY, NORM_CA
   from "../../../src/inquiry/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
-/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
+/** @import { Promoted, Row } from "./fixture.mjs" */
 
 /** A member map as inquiry's step answers it through the promotion (R39), each member read by the test.
  *  @typedef {{[member: string]: unknown}} Fields */
@@ -23,7 +23,7 @@ const isFields = (v) => typeof v === "object" && v !== null;
 /** @param {unknown} v @returns {v is FrontMap} */
 const isFrontMap = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 /** The findings inquiry's refusal names, as the refused promotion hands them back, or none where it names none; each
- *  read member by member. @param {PromoteAnswer} r @returns {Fields[] | undefined} */
+ *  read member by member. @param {Promoted} r @returns {Fields[] | undefined} */
 const findingsIn = (r) => {
   const list = "findings" in r ? r.findings : undefined;
   if (list === undefined || list === null) return undefined;
@@ -33,7 +33,7 @@ const findingsIn = (r) => {
     return x;
   });
 };
-/** The findings a refusal names; none fails as reading them would. @param {PromoteAnswer} r @returns {Fields[]} */
+/** The findings a refusal names; none fails as reading them would. @param {Promoted} r @returns {Fields[]} */
 const findingsOf = (r) => {
   const list = findingsIn(r);
   if (list === undefined) throw new TypeError("Cannot read properties of undefined (reading 'findings')");
@@ -67,7 +67,7 @@ const concluded = ['conclusion: "they differ in scope"', 'falsifier: "a document
 /** @param {string[]} extra @param {{state?: string, prior?: string}} [opts] */
 const doc = (extra, opts = {}) => inquiryMd(Q, { legs: [{ target: A }, { target: B, role: "cuts_against" }], extra, ...opts });
 function setup() { const w = world(); w.doc(A); w.doc(B); return w; }
-/** The codes a refused promotion's findings name. @param {PromoteAnswer} r @returns {unknown[]} */
+/** The codes a refused promotion's findings name. @param {Promoted} r @returns {unknown[]} */
 const codes = (r) => (findingsIn(r) || []).map((f) => f.code);
 
 test("R46 the frozen vocabularies, and each kind's family, null for anything else", () => {
@@ -213,7 +213,7 @@ test("R47 R1 at any other state a resolution is kept and never read, so reopenin
     resolution: { kind: "misquote", wrong_side: "a", reason: "the quote was cut" } });
   /* moved back to open (R1's concluded -> open edge) with the bytes otherwise unchanged: the resolution stays, unread,
      and the read answers null */
-  const re = w.promote(Q, w.text(Q).replace("current_state: concluded", "current_state: open")
+  const re = w.promote(Q, found(w.text(Q)).replace("current_state: concluded", "current_state: open")
                                    .replace("prior_state: null", "prior_state: concluded"));
   assert.equal(re.ok, true, JSON.stringify(re).slice(0, 300));
   assert.equal(found(w.fm(Q)).current_state, "open");
@@ -287,10 +287,13 @@ test("R12 R48 the projection records the link, the resolution while concluded, a
   assert.equal(w.k.inquiryOfCandidate(CAND2), null);
   for (const bad of [null, "", 7, {}, "INQ-2026-0099-x"]) assert.equal(w.k.contradictionLink(bad), null, String(bad));
   /* neither read throws, even over a store that cannot answer */
-  const real = w.st.sql.exec;
-  w.st.sql.exec = () => { throw new Error("gone"); };
+  /* the test's own storage stand-in, whose SQL the test replaces for the two reads and puts back */
+  /** @type {{exec: (q: string, ...args: unknown[]) => Row[]}} */
+  const sql = w.st.sql;
+  const real = sql.exec;
+  sql.exec = () => { throw new Error("gone"); };
   assert.equal(w.k.contradictionLink(Q), null); assert.equal(w.k.inquiryOfCandidate(CAND), null);
-  w.st.sql.exec = real;
+  sql.exec = real;
 });
 
 test("R36 R48's table is keyed by bundle_id and declared to purge; purging the inquiry clears its link", () => {
