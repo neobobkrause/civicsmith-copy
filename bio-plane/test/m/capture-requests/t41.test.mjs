@@ -8,17 +8,19 @@ import assert from "node:assert/strict";
 import { world, filed, refused, V } from "./fixture.mjs";
 import { CAPTURE_REQUEST_CHECKS, CAPTURE_REQUEST_ARRIVAL_KIND } from "../../../src/capture-requests/index.mjs";
 /** @import { Refusal, CaptureRequestAnswer } from "../../../src/capture-requests/index.mjs" */
+/** @import { Steps } from "../../../src/steps/index.mjs" */
+/** @import { StoredRow, ArmOpts } from "./fixture.mjs" */
 
-/** A test world. @typedef {ReturnType<typeof world>} World */
+/** A test world, its `steps` the real one. @typedef {ReturnType<typeof world<Steps>>} World */
 
 /** The request an answer filed; a refusal fails the test, naming it. @param {Refusal | CaptureRequestAnswer} a @returns {string} */
 const requestOf = (a) => { if (!a.ok) assert.fail(JSON.stringify(a)); return a.request; };
 /** `v`, failing the test when it is null or undefined. @template T @param {T | null | undefined} v @param {string} what @returns {T} */
 const present = (v, what) => { if (v === null || v === undefined) assert.fail(`${what} is present`); return v; };
 
-/** The count of capture requests, as SQL counts them. @param {World} w @returns {number} */
+/** The count of capture requests, as SQL counts them. @param {{row: (q: string, ...a: unknown[]) => StoredRow | null}} w @returns {number} */
 const count = (w) => {
-  const c = w.row(`SELECT count(*) AS c FROM capture_requests`).c;
+  const c = w.row(`SELECT count(*) AS c FROM capture_requests`)?.c;
   if (typeof c !== "number") assert.fail("a count is a number");
   return c;
 };
@@ -45,7 +47,7 @@ test("R55 a request may carry a step its run's principal sees: written on the ro
   assert.equal(a.ok, true, JSON.stringify(a));
   assert.equal(a.step, stp);
   const request = requestOf(a);
-  assert.equal(w.req(request).step, stp);
+  assert.equal(w.req(request)?.step, stp);
   assert.equal(present(w.cr.captureRequests({ viewer: V("ann") }).requests[0], "the first request").step, stp);
   assert.equal(present(w.cr.requestById({ request, viewer: V("ann") }), "the request").step, stp);
   assert.equal(present(w.cr.waits({ run: "R-1" }).outstanding[0], "the outstanding request").step, stp);
@@ -61,7 +63,7 @@ test("R55 a request may carry a step its run's principal sees: written on the ro
   assert.equal(plain.ok && blank.ok, true);
   assert.equal(plain.step, null);
   assert.equal(blank.step, null);
-  assert.equal(w.req(requestOf(plain)).step, null);
+  assert.equal(w.req(requestOf(plain))?.step, null);
 });
 
 test("R55 a step the run's principal does not see is refused as absent: CAPTURE_REQUEST_NO_STEP, alike for unseen, absent and malformed, before anything is written", async () => {
@@ -120,25 +122,31 @@ test("R55 on completion the capture is tied to the step through steps.recordProd
      record files the promoted capture in its bundle (provenance's register, a stand-in table here). */
   w.st.sql.exec(`INSERT INTO register (capture_sha, bundle_id, path, encoding, bytes, registered)
                  VALUES (?, ?, 'snapshots/x.bin', 'binary', 1, 't')`, mine.sha, present(mine.promoted, "the promotion").bundle_id);
-  assert.equal(w.row(`SELECT by_actor FROM step_products WHERE ref = ?`, mine.sha).by_actor, "member:ann/tok1",
+  assert.equal(w.row(`SELECT by_actor FROM step_products WHERE ref = ?`, mine.sha)?.by_actor, "member:ann/tok1",
                "tied by the row's plane principal");
   /** @returns {Array<{kind: unknown, id: unknown}>} */
-  const products = () => w.steps.productsOf({ step: stp, viewer: "member:ann" }).products;
+  const products = () => {
+    const r = w.steps.productsOf({ step: stp, viewer: "member:ann" });
+    if (!r.ok) assert.fail(`the step's products are not read: ${r.code}`);
+    return r.products;
+  };
   assert.deepEqual(products().map((p) => [p.kind, p.id]), [["capture", mine.sha]]);
-  assert.equal(w.req(requestOf(a)).capture_sha, mine.sha);
+  assert.equal(w.req(requestOf(a))?.capture_sha, mine.sha);
 
   /* R39: a capture the record already held is tied as that capture, to the step its own request names. */
   w.tick();
   const stp2 = stepOf(w, "check the agenda too");
   w.run("R-2");
   const h = w.ask({ run: "R-2", address: "https://example.org/a", step: stp2 });
-  w.capture.script.set("https://example.org/a", (/** @type {unknown} */ body, /** @type {unknown} */ opts) => filed("https://example.org/a", opts, { existed: true }));
+  w.capture.script.set("https://example.org/a", (/** @type {unknown} */ body, /** @type {ArmOpts} */ opts) => filed("https://example.org/a", opts, { existed: true }));
   const d2 = await w.cr.drain();
   const held = present(d2.captured[0], "the held capture");
   assert.equal(held.request, requestOf(h));
   assert.equal(held.already_held, true);
+  const read2 = w.steps.productsOf({ step: stp2, viewer: "member:ann" });
+  if (!read2.ok) assert.fail(`the step's products are not read: ${read2.code}`);
   /** @type {Array<{kind: unknown, id: unknown}>} */
-  const products2 = w.steps.productsOf({ step: stp2, viewer: "member:ann" }).products;
+  const products2 = read2.products;
   assert.deepEqual(products2.map((p) => [p.kind, p.id]),
                    [["capture", mine.sha]]);
 
@@ -164,14 +172,14 @@ test("R55 a tie the step refuses, or a steps that throws, never changes the row 
   assert.equal(tie.ok, false);
   assert.equal(tie.step, stp);
   assert.ok(tie.reason, "steps' own refusal code is relayed");
-  assert.equal(w.req(requestOf(a)).state, "captured");
+  assert.equal(w.req(requestOf(a))?.state, "captured");
 
   const throwing = world().scene();
   throwing.steps.recordProduct = () => { throw new Error("boom"); };
   const b = throwing.ask({ step: stepOf(throwing) });
   const d2 = await throwing.cr.drain();
   assert.equal(present(present(d2.captured[0], "the capture").step_product, "the tie").ok, false);
-  assert.equal(throwing.req(requestOf(b)).state, "captured");
+  assert.equal(throwing.req(requestOf(b))?.state, "captured");
   assert.doesNotMatch(JSON.stringify(d2), /boom/, "a thrown message is never carried");
   /* Control: a held step takes the tie. */
   const w4 = world().scene();

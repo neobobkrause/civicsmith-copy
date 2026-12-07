@@ -17,9 +17,9 @@ import { CAPTURE_REQUEST_CHECKS, CAPTURE_REQUEST_ADDRESS_MAX, RECORDS_ANSWERS, c
 /** The fields of an answer a refusal is judged by. @typedef {{readonly ok: boolean, readonly code?: unknown, readonly reason?: unknown, readonly check?: unknown, readonly translation?: unknown}} Judged */
 
 /** @param {World} w @returns {unknown} */
-const count = (w) => w.row(`SELECT count(*) AS n FROM capture_requests`).n;
+const count = (w) => w.row(`SELECT count(*) AS n FROM capture_requests`)?.n;
 /** @param {World} w @returns {unknown} */
-const rrCount = (w) => w.row(`SELECT count(*) AS n FROM records_requests`).n;
+const rrCount = (w) => w.row(`SELECT count(*) AS n FROM records_requests`)?.n;
 /** @param {Judged} a @param {CaptureRequestCode} code */
 const refusedBy = (a, code) => {
   assert.equal(a.ok, false, JSON.stringify(a).slice(0, 300));
@@ -129,7 +129,7 @@ test("R49 the bound: an address over 2,048 characters is refused CAPTURE_REQUEST
   w.hold(at); w.hold(over);
   const ok = askUnheld(w, { address: at });
   assert.equal(ok.ok, true, JSON.stringify(ok).slice(0, 200));
-  assert.equal(w.req(ok.request).address, at, "stored whole");
+  assert.equal(w.req(ok.request)?.address, at, "stored whole");
   const r = askUnheld(w, { address: over });
   refusedBy(r, "CAPTURE_REQUEST_ADDRESS_TOO_LONG");
   if (r.ok) assert.fail("accepted");
@@ -155,16 +155,16 @@ test("R49 R14 at the drain, directly after attribution: a row written before R49
   migrated("CR-OLD-HALF", "https://half.example.org/c", { claude: " " });
   const d = await w.cr.drain({});
   for (const id of ["CR-OLD-1", "CR-OLD-SWEEP"]) {
-    assert.deepEqual([w.req(id).state, w.req(id).code], ["refused", "CAPTURE_REQUEST_ADDRESS_NOT_HELD"], id);
+    assert.deepEqual([w.req(id)?.state, w.req(id)?.code], ["refused", "CAPTURE_REQUEST_ADDRESS_NOT_HELD"], id);
     const e = d.refused.find((x) => x.request === id);
     if (e === undefined) assert.fail(`${id} not refused`);
     assert.equal(e.check, "C-28.24", id);
   }
-  assert.deepEqual([w.req("CR-OLD-HALF").state, w.req("CR-OLD-HALF").code], ["refused", "CAPTURE_ATTRIBUTION_ONE_PRINCIPAL"]);
+  assert.deepEqual([w.req("CR-OLD-HALF")?.state, w.req("CR-OLD-HALF")?.code], ["refused", "CAPTURE_ATTRIBUTION_ONE_PRINCIPAL"]);
   assert.deepEqual(asked, [], "the sweep's scope check was never asked");
   assert.equal(w.capture.calls.length, 0, "nothing fetched");
   const look = w.log().find((l) => l.subject === "https://old.example.org/a?d=passage");
-  assert.equal(look.state, "LOOKED_INDETERMINATE");
+  assert.equal(look?.state, "LOOKED_INDETERMINATE");
   /* a held address's row drains as before; a held address that stops being held (its bundle hidden from the asker)
      is refused at the drain */
   const ok = w.ask({ address: "https://held.example.org/now" }).request;
@@ -179,7 +179,7 @@ test("R49 R14 at the drain, directly after attribution: a row written before R49
   w.tick();
   const d2 = await w.cr.drain({});
   assert.ok(d2.captured.find((x) => x.request === ok));
-  assert.deepEqual([w.req(later).state, w.req(later).code], ["refused", "CAPTURE_REQUEST_ADDRESS_NOT_HELD"]);
+  assert.deepEqual([w.req(later)?.state, w.req(later)?.code], ["refused", "CAPTURE_REQUEST_ADDRESS_NOT_HELD"]);
 });
 
 test("R49 R42 a refused request a member retries is judged again at the drain: an address no longer held is refused CAPTURE_REQUEST_ADDRESS_NOT_HELD and not fetched", async () => {
@@ -188,12 +188,12 @@ test("R49 R42 a refused request a member retries is judged again at the drain: a
   const id = requestOf(w.ask({ address }));
   w.capture.script.set(address, { status: 401, body: { ok: false, reason: "SOURCE_REFUSED", status: 401 } });
   await w.cr.drain({});
-  assert.equal(w.req(id).source_reason, "login");
+  assert.equal(w.req(id)?.source_reason, "login");
   w.st.sql.exec(`DELETE FROM captured_locators`);
   assert.equal(w.cr.captureRequestRetry({ request: id }, { viewer: V("ann") }).ok, true);
   w.tick();
   await w.cr.drain({});
-  assert.deepEqual([w.req(id).state, w.req(id).code], ["refused", "CAPTURE_REQUEST_ADDRESS_NOT_HELD"]);
+  assert.deepEqual([w.req(id)?.state, w.req(id)?.code], ["refused", "CAPTURE_REQUEST_ADDRESS_NOT_HELD"]);
   assert.equal(w.capture.calls.length, 1, "only the first fetch");
 });
 
@@ -208,7 +208,7 @@ test("R50 R15 a member's true or false is stored, answered by the door, by the s
   const n = w.ask({ address: "https://a.example.org/none" });
   const z = w.ask({ address: "https://a.example.org/null", co_archive: null });
   assert.deepEqual([t.co_archive, f.co_archive, n.co_archive, z.co_archive], [true, false, null, null]);
-  assert.deepEqual([t, f, n].map((a) => w.req(requestOf(a)).co_archive), [1, 0, null]);
+  assert.deepEqual([t, f, n].map((a) => w.req(requestOf(a))?.co_archive), [1, 0, null]);
   /* the standing row keeps its stored value, whatever the second ask says */
   const again = w.ask({ address: "https://a.example.org/no", co_archive: true });
   assert.deepEqual([again.already, again.co_archive], [true, false]);
@@ -420,7 +420,7 @@ test("R52 refusals in order, each writing nothing: MACHINE_CANNOT_REQUEST_RECORD
   assert.equal(ans({ request: id, answer: "withheld", note: "x".repeat(1000) }).ok, true);
   const again = ans({ request: id, answer: "no_answer" });
   refusedBy(again, "RECORDS_REQUEST_ANSWERED");
-  assert.equal(w.row(`SELECT answer FROM records_requests WHERE request=?`, id).answer, "withheld", "never replaced");
+  assert.equal(w.row(`SELECT answer FROM records_requests WHERE request=?`, id)?.answer, "withheld", "never replaced");
 });
 
 test("R53 the reads answer the rows whose standard the viewer may read, each with every Terms field, filtered by standard and state; an unseen row is absent and counted nowhere; recordsRequestById answers null for a blank, unknown or unseen id alike; bounded with truncated and next", () => {
@@ -501,9 +501,9 @@ test("R53 the table is declared with the sight of the standard it names, exporte
 test("R54 DEC-149's eight rows: each member-facing string says your group's Civicsmith, never this instance or this plane — :255 the unreadable host, :390 the door's detail, :712 the purpose, :757 the host in cool-off, :779 no scope check, :864 the fetch that did not complete, :933 the promotion that did not complete, :1316 an unknown sweep", async () => {
   const CS = /[Yy]our team's Civicsmith/;
   const NOT = /this instance|this plane|\bthe plane\b|\bthe instance\b/;
-  /** @param {string | undefined} s @param {string} row */
+  /** @param {string | null | undefined} s @param {string} row */
   const said = (s, row) => {
-    if (s === undefined) assert.fail(`${row}: no detail`);
+    if (s === undefined || s === null) assert.fail(`${row}: no detail`);
     assert.match(s, CS, row); assert.doesNotMatch(s, NOT, row);
   };
   const w = world().scene();
@@ -514,25 +514,25 @@ test("R54 DEC-149's eight rows: each member-facing string says your group's Civi
   /* :712 */
   const bad = requestOf(w.ask({ address: "https://s.example.org/purpose", purpose: "browse" }));
   await w.cr.drain({}); w.tick();
-  said(w.req(bad).detail, ":712");
+  said(w.req(bad)?.detail, ":712");
   /* :757 */
   const cool = requestOf(w.ask({ address: "https://cool.example.org/x" }));
   const isHeld = w.governor.isHeld;
   w.governor.isHeld = () => true;
   await w.cr.drain({}); w.tick();
-  said(w.req(cool).detail, ":757");
-  assert.match(w.req(cool).detail, /a stranger's server/, "a website's server keeps its word");
+  said(w.req(cool)?.detail, ":757");
+  assert.match(String(w.req(cool)?.detail), /a stranger's server/, "a website's server keeps its word");
   w.governor.isHeld = isHeld;
   /* :779 */
   const sw = requestOf(w.ask({ address: "https://s.example.org/sweep", sweep: "INQ-1#agendas" }));
   await w.cr.drain({}); w.tick();
-  said(w.req(sw).detail, ":779");
+  said(w.req(sw)?.detail, ":779");
   /* :864 */
   const thrown = requestOf(w.ask({ address: "https://s.example.org/throws" }));
   w.capture.throwNext();
   await w.cr.drain({}); w.tick();
-  said(w.req(thrown).detail, ":864");
-  assert.equal(w.req(thrown).detail.includes("SECRET"), false);
+  said(w.req(thrown)?.detail, ":864");
+  assert.equal(w.req(thrown)?.detail?.includes("SECRET"), false);
   /* :933 */
   const prom = requestOf(w.ask({ address: "https://promote.example.org/doc" }));
   const real = w.promotion.promote;
@@ -547,8 +547,8 @@ test("R54 DEC-149's eight rows: each member-facing string says your group's Civi
   w2.cr.registerSweepScope("link-sweep", () => ({ ok: false, reason: "unknown" }));
   const unk = requestOf(w2.ask({ address: "https://s.example.org/unknown", sweep: "INQ-1#gone" }));
   await w2.cr.drain({});
-  said(w2.req(unk).detail, ":1316");
-  assert.ok(w2.req(unk).detail.includes(localize("capture-requests.index.is_not_a_sweep_your_team", "is not a sweep your team's Civicsmith holds")));
+  said(w2.req(unk)?.detail, ":1316");
+  assert.ok(w2.req(unk)?.detail?.includes(localize("capture-requests.index.is_not_a_sweep_your_team", "is not a sweep your team's Civicsmith holds")));
 });
 
 test("R54 R34 the new rows' translations and R49–R53's details say no copy, instance, plane or server for the group's Civicsmith", () => {

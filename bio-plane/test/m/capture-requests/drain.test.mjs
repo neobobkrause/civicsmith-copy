@@ -9,6 +9,7 @@ import { captureRequestAttribution, CAPTURE_REQUEST_TICK_BATCH, CAPTURE_REQUEST_
 import { RENDER_CAPTURE_CHECKS, civicsmithUserAgent } from "../../../src/acquisition/index.mjs";
 /** @import { Refusal, CaptureRequestAnswer, RankFn, RequestView, SettledEntry, CaptureRequestFields } from "../../../src/capture-requests/index.mjs" */
 /** @import { CaptureRequestCode } from "../../../src/capture-requests/checks.mjs" */
+/** @import { ArmAnswer } from "./fixture.mjs" */
 
 /** A render refusal's code, a row of acquisition's C-83. @typedef {keyof typeof RENDER_CAPTURE_CHECKS} RenderCode */
 /** One item the tick offers the scheduler's rank (R12). @typedef {{kind: string, id: string, waitingSince: number, cadenceMs: number}} Offered */
@@ -17,6 +18,8 @@ import { RENDER_CAPTURE_CHECKS, civicsmithUserAgent } from "../../../src/acquisi
 /** What this module hands `capture`'s arm beside the body (R15). @typedef {{cls: string, member: boolean, storeName: string, captureRequest: CaptureRequestFields}} ArmOpts */
 /** promotion's provenance document, the members R38 reads. @typedef {{documents: Array<{origin: unknown, file: string, capture: {sha256: string}}>}} Provenance */
 
+/** `v`, failing the test when it is null or undefined. @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const present = (v, what) => { if (v === null || v === undefined) assert.fail(`${what} is present`); return v; };
 /** @param {number} ms */
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
 /** @param {number} i */
@@ -54,13 +57,13 @@ test("R11 unconfigured, the drain answers configured: false and drains nothing; 
   const d = await cold.cr.drain({});
   assert.deepEqual([d.configured, d.drained, d.captured, d.remaining], [false, 0, [], 0]);
   assert.equal(cold.capture.calls.length, 0);
-  assert.equal(cold.req(cold.rows(`SELECT request FROM capture_requests`)[0].request).state, "requested");
+  assert.equal(cold.req(cold.rows(`SELECT request FROM capture_requests`)[0]?.request)?.state, "requested");
 
   const w = world().scene();
   w.ask();
-  /** @type {{release: ((answer: unknown) => void) | null}} the first fire's answer, held until released */
+  /** @type {{release: ((answer: ArmAnswer) => void) | null}} the first fire's answer, held until released */
   const fire = { release: null };
-  /** @returns {Promise<unknown>} */
+  /** @returns {Promise<ArmAnswer>} */
   const held = () => new Promise((r) => { fire.release = (answer) => r(answer); });
   w.capture.script.set("https://example.org/a", held);
   const first = w.cr.drain({});
@@ -145,15 +148,15 @@ test("R13 R14 conduct refusals and holds: code, detail and attempts + 1 written,
   /** @param {string} id @param {CaptureRequestCode} code @param {string} state @param {boolean} governed @param {string | null} condition */
   const expectRow = (id, code, state, governed, condition) => {
     const r = w.req(id);
-    assert.deepEqual([r.state, r.code, r.attempts], [state, code, 1], id);
+    assert.deepEqual([r?.state, r?.code, r?.attempts], [state, code, 1], id);
     const x = (state === "refused" ? R : H)[id];
     if (!x) assert.fail(`${id} is answered neither refused nor held`);
     assert.deepEqual([x.code, x.check, x.translation], [code, CAPTURE_REQUEST_CHECKS[code].check, CAPTURE_REQUEST_CHECKS[code].translation]);
     assert.equal(typeof x.detail, "string");
-    const look = w.log().filter((l) => l.subject === r.address).at(-1);
-    assert.deepEqual([look.state, look.governed, look.condition, look.authority_kind, look.authority],
-                     ["LOOKED_INDETERMINATE", governed ? 1 : 0, condition, "run", r.run]);
-    assert.match(look.detail, new RegExp(`${CAPTURE_REQUEST_CHECKS[code].check} ${code}`));
+    const look = w.log().filter((l) => l.subject === r?.address).at(-1);
+    assert.deepEqual([look?.state, look?.governed, look?.condition, look?.authority_kind, look?.authority],
+                     ["LOOKED_INDETERMINATE", governed ? 1 : 0, condition, "run", r?.run]);
+    assert.match(String(look?.detail), new RegExp(`${CAPTURE_REQUEST_CHECKS[code].check} ${code}`));
   };
   expectRow(ids.attribution, "CAPTURE_ATTRIBUTION_ONE_PRINCIPAL", "refused", false, null);
   expectRow(ids.purpose, "CAPTURE_CONDUCT_NO_PURPOSE", "refused", false, null);
@@ -161,7 +164,7 @@ test("R13 R14 conduct refusals and holds: code, detail and attempts + 1 written,
   expectRow(ids.unrecorded, "CAPTURE_CONDUCT_UA_UNRECORDED", "refused", false, null);
   expectRow(ids.held, "CAPTURE_CONDUCT_HOST_HELD", "requested", true, "governor-holding-host");
   expectRow(ids.spent, "CAPTURE_CONDUCT_TICK_SPENT", "requested", true, "governor-holding-host");
-  assert.equal(w.req(ids.first).state, "captured");
+  assert.equal(w.req(ids.first)?.state, "captured");
   assert.deepEqual(w.capture.calls.map((c) => c.opts.captureRequest.locator), ["https://f.example.org/1"],
     "nothing refused or held left the instance");
 });
@@ -174,7 +177,7 @@ test("R14 conduct's order: attribution before purpose before agent before rate, 
   const b = idOf(w.ask({ purpose: "bad", ua_mode: "bad", address: "https://held.example.org/2" }));
   const c = idOf(w.ask({ ua_mode: "bad", address: "https://held.example.org/3" }));
   await w.cr.drain({});
-  assert.deepEqual([a, b, c].map((id) => w.req(id).code),
+  assert.deepEqual([a, b, c].map((id) => w.req(id)?.code),
                    ["CAPTURE_ATTRIBUTION_ONE_PRINCIPAL", "CAPTURE_CONDUCT_NO_PURPOSE", "CAPTURE_CONDUCT_UA_ILLEGIBLE"]);
 });
 
@@ -197,10 +200,10 @@ test("R14 the civicsmith agent is acquisition's composer (its R24 civicsmithUser
   } finally { globalThis.fetch = realFetch; }
   assert.deepEqual(touched, [], "no robots.txt, nor anything else, fetched by the drain itself");
   const by = Object.fromEntries(w.capture.calls.map((c) => [c.opts.captureRequest.locator, c.opts.captureRequest]));
-  assert.equal(by["https://m.example.org/x"].agent, UA, "inquiry's answer, not the document's line");
+  assert.equal(by["https://m.example.org/x"]?.agent, UA, "inquiry's answer, not the document's line");
   assert.deepEqual(w.asked, ["INQ-UA"], "inquiry is asked for the member-browser row's target only");
-  assert.equal(by["https://p.example.org/x"].purpose, "acquire");
-  assert.equal(by["https://www.example.gov/private/disallowed/report.pdf"].agent, null);
+  assert.equal(by["https://p.example.org/x"]?.purpose, "acquire");
+  assert.equal(by["https://www.example.gov/private/disallowed/report.pdf"]?.agent, null);
   const ua = civicsmithUserAgent(ENV.VERSION, ENV.INSTANCE_NAME, "investigate");
   assert.equal(ua, "Civicsmith/9.9.9 (+https://github.com/believeinoakland/bio; instance testbed; investigate)");
   assert.equal(userAgentIsLegible(ua), true);
@@ -235,7 +238,7 @@ test("R14 civicos is accepted on input and read in a stored row as civicsmith: a
                  w.ask({ address: "https://a.example.org/camel", uaMode: "civicos" })];
   for (const a of asked) {
     if (!a.ok) assert.fail(`the door refused ${a.address}: ${a.code}`);
-    assert.deepEqual([a.ok, a.ua_mode, w.req(a.request).ua_mode], [true, "civicsmith", "civicsmith"], a.address);
+    assert.deepEqual([a.ok, a.ua_mode, w.req(a.request)?.ua_mode], [true, "civicsmith", "civicsmith"], a.address);
   }
   /* rows stored before T31 under the old name: one waiting, one captured with a lead, one held render */
   /** @param {string} request @param {string} address @param {string} state @param {LegacyExtra} [extra] */
@@ -249,7 +252,7 @@ test("R14 civicos is accepted on input and read in a stored row as civicsmith: a
   legacy("CR-OLD-WAIT", "https://old.example.org/wait", "requested");
   legacy("CR-OLD-DONE", "https://done.example.org/x", "captured", { captured_at: iso0, capture_sha: sha("old"), lead: "INQ-2" });
   legacy("CR-OLD-RENDER", "https://render.example.org/x", "requested", { render: 1, code: "RENDER_DEFERRED" });
-  assert.equal(w.row(`SELECT count(*) AS n FROM capture_requests WHERE ua_mode='civicos'`).n, 3, "the stored rows stand as stored");
+  assert.equal(w.row(`SELECT count(*) AS n FROM capture_requests WHERE ua_mode='civicos'`)?.n, 3, "the stored rows stand as stored");
   /* the standing answer for a stored civicos row (R6) */
   const again = w.ask({ address: "https://old.example.org/wait" });
   assert.deepEqual([again.already, again.request, again.ua_mode], [true, "CR-OLD-WAIT", "civicsmith"]);
@@ -277,17 +280,17 @@ test("R14 civicos is accepted on input and read in a stored row as civicsmith: a
   assert.equal(JSON.stringify(Object.values(reads)).includes("civicos"), false, "no read says civicos");
   /* the drain judges a stored civicos row as civicsmith: fetched with no delegated agent, never refused illegible */
   const d = await w.cr.drain({});
-  assert.deepEqual([w.req("CR-OLD-WAIT").state, w.req("CR-OLD-WAIT").code], ["captured", null]);
+  assert.deepEqual([w.req("CR-OLD-WAIT")?.state, w.req("CR-OLD-WAIT")?.code], ["captured", null]);
   const call = w.capture.calls.find((c) => c.opts.captureRequest.locator === "https://old.example.org/wait");
-  assert.equal(call.opts.captureRequest.agent, null, "the Civicsmith agent is acquisition's to send, not a delegated one");
+  assert.equal(call?.opts.captureRequest.agent, null, "the Civicsmith agent is acquisition's to send, not a delegated one");
   assert.equal(d.refused.length, 0, JSON.stringify(d.refused));
   assert.equal(w.asked.length, 0, "inquiry is never asked for a member agent for a civicsmith row");
   /* nothing written civicos since, and no near spelling is the alias */
-  assert.equal(w.row(`SELECT count(*) AS n FROM capture_requests WHERE ua_mode='civicos' AND request NOT LIKE 'CR-OLD-%'`).n, 0);
+  assert.equal(w.row(`SELECT count(*) AS n FROM capture_requests WHERE ua_mode='civicos' AND request NOT LIKE 'CR-OLD-%'`)?.n, 0);
   const near = ["CivicOS", "CIVICOS", "civic-os"].map((ua_mode, i) => w.ask({ address: `https://near${i}.example.org/x`, ua_mode }));
-  assert.deepEqual(near.map((a) => w.req(idOf(a)).ua_mode), ["CivicOS", "CIVICOS", "civic-os"], "recorded as sent (R8)");
+  assert.deepEqual(near.map((a) => w.req(idOf(a))?.ua_mode), ["CivicOS", "CIVICOS", "civic-os"], "recorded as sent (R8)");
   await w.cr.drain({});
-  for (const a of near) assert.deepEqual([w.req(idOf(a)).state, w.req(idOf(a)).code], ["refused", "CAPTURE_CONDUCT_UA_ILLEGIBLE"], idOf(a));
+  for (const a of near) assert.deepEqual([w.req(idOf(a))?.state, w.req(idOf(a))?.code], ["refused", "CAPTURE_CONDUCT_UA_ILLEGIBLE"], idOf(a));
 });
 
 test("R15 a row passing conduct is set draining in the tick that fires, counts one fetch for its host, and is fired with the row's address, purpose, agent and render, its sweep origin (R38) and nothing else", async () => {
@@ -296,7 +299,7 @@ test("R15 a row passing conduct is set draining in the tick that fires, counts o
   /** @type {unknown} the row's state while it is fired */
   let seen = null;
   w.capture.script.set("https://s.example.org/doc", (/** @type {unknown} */ body, /** @type {ArmOpts} */ opts) => {
-    seen = w.req(id).state;
+    seen = w.req(id)?.state;
     const f = filed("https://s.example.org/doc", opts, { bytes: "s" });
     f.body.document.capture.grade = "A";
     return f;
@@ -305,13 +308,13 @@ test("R15 a row passing conduct is set draining in the tick that fires, counts o
   assert.equal(seen, "draining");
   assert.equal(w.capture.calls.length, 1);
   const call = w.capture.calls[0];
-  assert.deepEqual(call.body, {});
-  assert.deepEqual(call.opts, { cls: "daemon", member: false, storeName: "bio",
+  assert.deepEqual(call?.body, {});
+  assert.deepEqual(call?.opts, { cls: "daemon", member: false, storeName: "bio",
     captureRequest: { locator: "https://s.example.org/doc", purpose: "investigate", agent: null, render: true,
                       origin: { matched_sweep: "INQ-1", deeming_actor: "run R-1 under member:ann/tok1, paid by instance" } } });
   const r = w.req(id);
-  assert.deepEqual([r.state, r.code, r.capture_sha, r.captured_at, r.attempts], ["captured", null, sha("s"), iso(T0), 1]);
-  assert.equal(r.detail, captureRequestAttribution(r).statement);
+  assert.deepEqual([r?.state, r?.code, r?.capture_sha, r?.captured_at, r?.attempts], ["captured", null, sha("s"), iso(T0), 1]);
+  assert.equal(r?.detail, captureRequestAttribution(r).statement);
   const promoted = d.captured[0]?.promoted;
   if (!promoted?.ok) assert.fail(`the capture is not promoted: ${JSON.stringify(promoted)}`);
   assert.match(promoted.bundle_id, /^INFO-2026-\d{4}-requested$/);
@@ -319,8 +322,8 @@ test("R15 a row passing conduct is set draining in the tick that fires, counts o
                                   attribution: captureRequestAttribution(r), already_held: false,
                                   promoted: { ok: true, bundle_id: promoted.bundle_id } }]);
   const look = w.log().at(-1);
-  assert.deepEqual([look.state, look.result_kind, look.result_ref, look.detail, look.governed],
-                   ["PRESENT", "capture", sha("s"), r.detail, 0]);
+  assert.deepEqual([look?.state, look?.result_kind, look?.result_ref, look?.detail, look?.governed],
+                   ["PRESENT", "capture", sha("s"), r?.detail, 0]);
 });
 
 test("R16 nothing outside the drain makes the instance fetch for a request: the drain fires capture's in-process arm, and op=acquire refuses via capture-request from any caller (C-28.13)", async () => {
@@ -337,7 +340,7 @@ test("R16 nothing outside the drain makes the instance fetch for a request: the 
   w.ask();
   await w.cr.drain({});
   assert.equal(w.capture.calls.length, 1);
-  assert.ok(w.capture.calls[0].opts.captureRequest, "the drain's fire is the in-process arm");
+  assert.ok(w.capture.calls[0]?.opts.captureRequest, "the drain's fire is the in-process arm");
 });
 
 test("R17 a render capture refuses before fetching (C-83.3, .4, .5, .8) holds the row under that code, gives the host's slot back, is governed render-deferred, and is answered held with capture's own word", async () => {
@@ -352,12 +355,12 @@ test("R17 a render capture refuses before fetching (C-83.3, .4, .5, .8) holds th
     w.capture.script.set("https://r.example.org/page", renderRefusal(code, word));
     const d = await w.cr.drain({});
     const row = w.req(r);
-    assert.deepEqual([row.state, row.code, row.capture_sha, row.attempts], ["requested", code, null, 1], code);
+    assert.deepEqual([row?.state, row?.code, row?.capture_sha, row?.attempts], ["requested", code, null, 1], code);
     assert.deepEqual(d.held.map((h) => [h.request, h.code, h.check, h.render]),
                      [[r, code, RENDER_CAPTURE_CHECKS[code].check, { state, content: "undetermined" }]]);
-    assert.equal(w.req(p).state, "captured", "the slot was given back: the plain request for the same host went out");
+    assert.equal(w.req(p)?.state, "captured", "the slot was given back: the plain request for the same host went out");
     const look = w.log().find((l) => l.subject === "https://r.example.org/page");
-    assert.deepEqual([look.state, look.governed, look.condition], ["LOOKED_INDETERMINATE", 1, "render-deferred"]);
+    assert.deepEqual([look?.state, look?.governed, look?.condition], ["LOOKED_INDETERMINATE", 1, "render-deferred"]);
   }
 });
 
@@ -371,11 +374,11 @@ test("R18 a render result decided after the page was fetched spends the slot: RE
     const p = idOf(w.ask({ address: "https://r.example.org/plain" }));
     w.capture.script.set("https://r.example.org/page", renderRefusal(code));
     const d = await w.cr.drain({});
-    assert.deepEqual([w.req(r).state, w.req(r).code], [state, code]);
+    assert.deepEqual([w.req(r)?.state, w.req(r)?.code], [state, code]);
     const entry = d[list][0];
     if (!entry) assert.fail(`nothing is answered ${list}`);
     assert.equal(entry.check, RENDER_CAPTURE_CHECKS[code].check);
-    assert.deepEqual([w.req(p).state, w.req(p).code], ["requested", "CAPTURE_CONDUCT_TICK_SPENT"],
+    assert.deepEqual([w.req(p)?.state, w.req(p)?.code], ["requested", "CAPTURE_CONDUCT_TICK_SPENT"],
       "the host's slot stays spent: the page was fetched");
   }
 });
@@ -389,13 +392,13 @@ test("R19 any other failure holds the row requested under C-28.17 with its check
   const d = await w.cr.drain({});
   for (const id of [a, b]) {
     const r = w.req(id);
-    assert.deepEqual([r.state, r.code], ["requested", "CAPTURE_FETCH_FAILED"]);
+    assert.deepEqual([r?.state, r?.code], ["requested", "CAPTURE_FETCH_FAILED"]);
     const h = d.held.find((x) => x.request === id);
     if (!h) assert.fail(`${id} is not answered held`);
     assert.deepEqual([h.check, h.translation], [CAPTURE_REQUEST_CHECKS.CAPTURE_FETCH_FAILED.check,
                                                 CAPTURE_REQUEST_CHECKS.CAPTURE_FETCH_FAILED.translation]);
-    const look = w.log().find((l) => l.subject === r.address);
-    assert.deepEqual([look.state, look.governed], ["LOOKED_INDETERMINATE", 0]);
+    const look = w.log().find((l) => l.subject === r?.address);
+    assert.deepEqual([look?.state, look?.governed], ["LOOKED_INDETERMINATE", 0]);
   }
   assert.equal(JSON.stringify(w.rows(`SELECT * FROM capture_requests`)).includes("token=abc"), false);
   assert.equal(JSON.stringify(w.log()).includes("token=abc"), false);
@@ -417,7 +420,7 @@ test("R19 every code this module writes to a row is catalogued in C-28, C-83 or 
   const codes = w.rows(`SELECT DISTINCT code FROM capture_requests WHERE code IS NOT NULL`).map((r) => r.code);
   assert.ok(codes.length >= 6);
   for (const c of codes)
-    assert.ok(c in CAPTURE_REQUEST_CHECKS || c in RENDER_CAPTURE_CHECKS || c in CAPTURE_SOURCE_CHECKS, c);
+    assert.ok(String(c) in CAPTURE_REQUEST_CHECKS || String(c) in RENDER_CAPTURE_CHECKS || String(c) in CAPTURE_SOURCE_CHECKS, String(c));
 });
 
 test("R20 every non-terminal row past its expires, plain or render, is released expired: last code kept, detail saying what it was held under, appended LOOKED_INDETERMINATE (a render governed render-deferred), never fetched; at most one batch per tick", async () => {
@@ -433,21 +436,21 @@ test("R20 every non-terminal row past its expires, plain or render, is released 
   const d = await w.cr.drain({});
   assert.equal(w.capture.calls.length, calls, "nothing fetched after expiry");
   const e = Object.fromEntries(d.expired.map((x) => [x.request, x]));
-  assert.deepEqual([w.req(plain).state, w.req(plain).code], ["expired", "CAPTURE_FETCH_FAILED"]);
-  assert.match(w.req(plain).detail, /held under C-28\.17 CAPTURE_FETCH_FAILED/);
+  assert.deepEqual([w.req(plain)?.state, w.req(plain)?.code], ["expired", "CAPTURE_FETCH_FAILED"]);
+  assert.match(String(w.req(plain)?.detail), /held under C-28\.17 CAPTURE_FETCH_FAILED/);
   const ePlain = e[plain];
   if (!ePlain) assert.fail("the plain request is not answered expired");
   assert.equal(ePlain.render, null);
-  assert.deepEqual([w.req(never).state, w.req(never).code], ["expired", null]);
-  assert.match(w.req(never).detail, /never attempted/);
-  assert.deepEqual([w.req(render).state, w.req(render).code], ["expired", "RENDER_DEFERRED"]);
+  assert.deepEqual([w.req(never)?.state, w.req(never)?.code], ["expired", null]);
+  assert.match(String(w.req(never)?.detail), /never attempted/);
+  assert.deepEqual([w.req(render)?.state, w.req(render)?.code], ["expired", "RENDER_DEFERRED"]);
   const eRender = e[render];
   if (!eRender) assert.fail("the render request is not answered expired");
   assert.deepEqual(eRender.render, { state: "expired", content: "undetermined" });
   assert.equal(eRender.check, "C-83.4");
-  const looks = Object.fromEntries(w.log().filter((l) => /expired UNDETERMINED/.test(l.detail || "")).map((l) => [l.subject, l]));
-  assert.deepEqual([looks["https://r.example.org/1"].governed, looks["https://r.example.org/1"].condition], [1, "render-deferred"]);
-  assert.deepEqual([looks["https://p.example.org/1"].governed, looks["https://p.example.org/1"].condition], [0, null]);
+  const looks = Object.fromEntries(w.log().filter((l) => /expired UNDETERMINED/.test(String(l.detail || ""))).map((l) => [String(l.subject), l]));
+  assert.deepEqual([looks["https://r.example.org/1"]?.governed, looks["https://r.example.org/1"]?.condition], [1, "render-deferred"]);
+  assert.deepEqual([looks["https://p.example.org/1"]?.governed, looks["https://p.example.org/1"]?.condition], [0, null]);
 
   const x = world().scene();
   for (let i = 0; i < 14; i++) x.ask({ address: addr(i) });
@@ -464,8 +467,8 @@ test("R21 a row left draining by a tick that did not finish goes back to request
   w.st.sql.exec(`UPDATE capture_requests SET state='draining'`);
   w.st.sql.exec(`UPDATE capture_requests SET expires='2000-01-01T00:00:00Z' WHERE request=?`, b);
   const d = await w.cr.drain({});
-  assert.equal(w.req(a).state, "captured");
-  assert.equal(w.req(b).state, "expired");
+  assert.equal(w.req(a)?.state, "captured");
+  assert.equal(w.req(b)?.state, "expired");
   assert.deepEqual(d.expired.map((x) => x.request), [b]);
   assert.equal(w.rows(`SELECT * FROM capture_requests WHERE state='draining'`).length, 0);
 });
@@ -491,7 +494,7 @@ test("R38 a new capture is promoted at collected, never higher, as an informatio
   const bid = promoted.bundle_id;
   assert.match(bid, /^INFO-2026-\d{4}-requested$/);
   const b = w.row(`SELECT * FROM bundles WHERE bundle_id=?`, bid);
-  assert.deepEqual([b.object_type, b.current_state, b.group_id], ["information", "collected", "test-group"]);
+  assert.deepEqual([b?.object_type, b?.current_state, b?.group_id], ["information", "collected", "test-group"]);
   const m = w.rows(`SELECT * FROM manifest WHERE bundle_id=?`, bid);
   assert.deepEqual(m.map((x) => [x.kind, x.author]), [["promotion", "token:daemon"]]);
   const provFile = w.record.readFile(bid, "data/provenance.json");
@@ -501,7 +504,7 @@ test("R38 a new capture is promoted at collected, never higher, as an informatio
   if (!doc) assert.fail("the provenance names no document");
   assert.deepEqual(doc.origin, { kind: "sweep", matched_sweep: "INQ-1",
     deeming_actor: "run R-1 under member:ann/tok1, paid by instance" });
-  assert.equal(doc.capture.sha256, w.req(id).capture_sha);
+  assert.equal(doc.capture.sha256, w.req(id)?.capture_sha);
   const mdFile = w.record.readFile(bid, "bundle.md");
   if (!mdFile || !("text" in mdFile)) assert.fail("the bundle holds no inline bundle.md");
   const md = mdFile.text;
@@ -511,9 +514,9 @@ test("R38 a new capture is promoted at collected, never higher, as an informatio
   if (!attribution.ok) assert.fail("the row's attribution is refused");
   assert.ok(md.includes(attribution.statement), "the attribution is stated in the record");
   const primary = w.row(`SELECT sha256 FROM files WHERE bundle_id=? AND path=?`, bid, doc.file);
-  assert.equal(primary && primary.sha256, w.req(id).capture_sha, "the primary is in the bundle, under its register document's name");
+  assert.equal(primary && primary.sha256, w.req(id)?.capture_sha, "the primary is in the bundle, under its register document's name");
   /* the row itself is unchanged by the promotion: captured, its digest, R24's fields */
-  assert.deepEqual([w.req(id).state, w.req(id).code], ["captured", null]);
+  assert.deepEqual([w.req(id)?.state, w.req(id)?.code], ["captured", null]);
 });
 
 test("R38 a refused promotion changes nothing of the row and spends no id; the drain's answer relays the promotion's own refusal; a capture already held is not promoted again (R39)", async () => {
@@ -524,8 +527,8 @@ test("R38 a refused promotion changes nothing of the row and spends no id; the d
   if (!refusal) assert.fail("the capture answers no promotion");
   assert.equal(refusal.ok, false);
   assert.equal(typeof refusal.reason, "string");
-  assert.deepEqual([w.req(id).state, typeof w.req(id).capture_sha], ["captured", "string"]);
-  assert.equal(w.row(`SELECT count(*) AS n FROM manifest WHERE author='token:daemon'`).n, 0);
+  assert.deepEqual([w.req(id)?.state, typeof w.req(id)?.capture_sha], ["captured", "string"]);
+  assert.equal(w.row(`SELECT count(*) AS n FROM manifest WHERE author='token:daemon'`)?.n, 0);
   assert.equal(w.record.allocId("INFO", "2026").id, world().record.allocId("INFO", "2026").id, "no id spent");
   const x = world().scene();
   x.ask();
@@ -534,7 +537,7 @@ test("R38 a refused promotion changes nothing of the row and spends no id; the d
   const again = e.captured[0];
   if (!again) assert.fail("the second drain captured nothing");
   assert.deepEqual([again.already_held, "promoted" in again], [true, false]);
-  assert.equal(x.row(`SELECT count(*) AS n FROM manifest WHERE author='token:daemon'`).n, 0);
+  assert.equal(x.row(`SELECT count(*) AS n FROM manifest WHERE author='token:daemon'`)?.n, 0);
 });
 
 test("R39 bytes the record already held are recorded as that capture: the row points at its digest and the answer says it was already held", async () => {
@@ -543,7 +546,7 @@ test("R39 bytes the record already held are recorded as that capture: the row po
   w.capture.script.set("https://example.org/a", { status: 200, body: { ok: true, existed: true,
     document: { capture: { sha256: sha("held"), grade: "B" } } } });
   const d = await w.cr.drain({});
-  assert.equal(w.req(id).capture_sha, sha("held"));
+  assert.equal(w.req(id)?.capture_sha, sha("held"));
   const c = d.captured[0];
   if (!c) assert.fail("the drain captured nothing");
   assert.equal(c.already_held, true);
@@ -568,10 +571,10 @@ test("R40 a source's refusal states its reason (401/407 login, 402 paywall, 403/
     const id = ids[i];
     if (id === undefined) assert.fail(`no request for ${s}`);
     const r = w.req(id);
-    assert.equal(r.source_reason, reason, String(s));
-    assert.equal(r.state, terminal ? "refused" : "requested");
-    assert.equal(r.code, terminal ? "CAPTURE_SOURCE_REFUSED" : "CAPTURE_FETCH_FAILED");
-    assert.match(r.detail, new RegExp(`HTTP ${s}`));
+    assert.equal(r?.source_reason, reason, String(s));
+    assert.equal(r?.state, terminal ? "refused" : "requested");
+    assert.equal(r?.code, terminal ? "CAPTURE_SOURCE_REFUSED" : "CAPTURE_FETCH_FAILED");
+    assert.match(String(r?.detail), new RegExp(`HTTP ${s}`));
     const x = [...d.refused, ...d.held].find((y) => y.request === id);
     if (!x) assert.fail(`${id} is answered neither refused nor held`);
     assert.equal(x.source_reason, reason);
@@ -604,9 +607,9 @@ test("R41 the one credential capture-sources admits for the request's scope (its
   w.ask({ run: "R-BOB", address: "https://paywalled.example.org/bob" }, { caller: "member:bob/t" });
   await w.cr.drain({});
   const by = Object.fromEntries(w.capture.calls.map((c) => [c.opts.captureRequest.locator, c.opts.captureRequest]));
-  assert.deepEqual(by["https://paywalled.example.org/doc"].credential,
+  assert.deepEqual(by["https://paywalled.example.org/doc"]?.credential,
                    { credential: s.credential.credential, kind: "login", secret: "hunter2", supplied_by: "ann", scope: "member", project: null });
-  assert.equal("credential" in by["https://other.example.org/doc"], false, "another host");
+  assert.equal("credential" in present(by["https://other.example.org/doc"], "the other host's call"), false, "another host");
   assert.equal("credential" in (by["https://paywalled.example.org/bob"] || {}), false, "another member's run");
   /* never stored on the row or in the log */
   assert.equal(JSON.stringify(w.rows(`SELECT * FROM capture_requests`)).includes("hunter2"), false);
@@ -625,13 +628,13 @@ test("R20 R12 op=capturerequestdrain reads no clock from its body: a body's `now
   const id = idOf(w.ask());
   const ahead = T0 + 2 * CAPTURE_REQUEST_TTL_MS;
   const d = await captureRequestsOps(w.cr, new URL("http://x/capturerequestdrain"), { now: ahead }).capturerequestdrain();
-  assert.deepEqual([d.expired.length, d.captured.length, w.req(id).state], [0, 1, "captured"]);
+  assert.deepEqual([d.expired.length, d.captured.length, w.req(id)?.state], [0, 1, "captured"]);
   assert.equal(Date.parse(d.at), w.clock.ms, "the module's clock");
   /* Control: the in-process caller's stated instant is still the drain's clock (the scheduler's replay, a test) */
   const w2 = world().scene();
   const id2 = idOf(w2.ask());
   const d2 = await w2.cr.drain({ now: ahead });
-  assert.deepEqual([d2.expired.map((e) => e.request), w2.req(id2).state], [[id2], "expired"]);
+  assert.deepEqual([d2.expired.map((e) => e.request), w2.req(id2)?.state], [[id2], "expired"]);
 });
 
 test("R39 a request for an address the record holds a capture of is fired with that capture's digest (heldSha, capture R61); the source's 304 records the held capture, already held, no new bundle; bytes identical to it are that capture", async () => {
@@ -640,21 +643,21 @@ test("R39 a request for an address the record holds a capture of is fired with t
   w.run("R-3");
   const first = idOf(w.ask());
   await w.cr.drain({});
-  const held = w.req(first).capture_sha;
-  assert.equal("heldSha" in w.capture.calls[0].opts.captureRequest, false, "nothing held before the first");
+  const held = present(w.req(first)?.capture_sha, "the first capture");
+  assert.equal("heldSha" in present(w.capture.calls[0], "the first call").opts.captureRequest, false, "nothing held before the first");
   /* the source answers that nothing changed: no document, no bytes */
   w.tick(60_000);
   const second = idOf(w.ask({ run: "R-2" }));
   w.capture.script.set("https://example.org/a", [{ status: 200, body: { ok: true, existed: true, unchanged: true,
     capture: { sha256: held }, basis: "304" } }]);
   const d = await w.cr.drain({});
-  assert.equal(w.capture.calls.at(-1).opts.captureRequest.heldSha, held);
-  assert.deepEqual([w.req(second).state, w.req(second).capture_sha], ["captured", held]);
+  assert.equal(w.capture.calls.at(-1)?.opts.captureRequest.heldSha, held);
+  assert.deepEqual([w.req(second)?.state, w.req(second)?.capture_sha], ["captured", held]);
   const unchanged = d.captured[0];
   if (!unchanged) assert.fail("the drain captured nothing");
   assert.deepEqual([unchanged.already_held, unchanged.sha, "promoted" in unchanged], [true, held, false]);
   const look = w.log().at(-1);
-  assert.deepEqual([look.state, look.result_ref], ["PRESENT", held]);
+  assert.deepEqual([look?.state, look?.result_ref], ["PRESENT", held]);
   /* the same bytes served again: `held`, recorded as that capture */
   w.tick(60_000);
   const third = idOf(w.ask({ run: "R-3" }));
@@ -662,12 +665,12 @@ test("R39 a request for an address the record holds a capture of is fired with t
   const e = await w.cr.drain({});
   const same = e.captured[0];
   if (!same) assert.fail("the drain captured nothing");
-  assert.deepEqual([w.req(third).capture_sha, same.already_held, "promoted" in same], [held, true, false]);
-  assert.equal(w.row(`SELECT count(*) AS n FROM manifest WHERE author='token:daemon'`).n, 1, "one bundle, the first");
+  assert.deepEqual([w.req(third)?.capture_sha, same.already_held, "promoted" in same], [held, true, false]);
+  assert.equal(w.row(`SELECT count(*) AS n FROM manifest WHERE author='token:daemon'`)?.n, 1, "one bundle, the first");
   /* a render request is another document: the plain capture is not its held one */
   w.ask({ run: "R-3", render: true });
   await w.cr.drain({});
-  assert.equal("heldSha" in w.capture.calls.at(-1).opts.captureRequest, false);
+  assert.equal("heldSha" in present(w.capture.calls.at(-1), "the render's call").opts.captureRequest, false);
 });
 
 test("R12 given the scheduler's rank, the tick reads at most ten times its batch oldest first, offers each as {kind: request, id, waitingSince, cadenceMs} and takes its batch in the rank's order; a rank that fails leaves oldest first", async () => {

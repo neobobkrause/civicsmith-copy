@@ -17,6 +17,8 @@ import { captureRequestsOf } from "../../../src/capture-requests/index.mjs";
 import { stepsOf } from "../../../src/steps/index.mjs";
 import { normalizeAddress, fragmentOf } from "../../../src/subresources.mjs";
 /** @import { GovernorEnv } from "../../../src/host-governor/index.mjs" */
+/** @import { Steps } from "../../../src/steps/index.mjs" */
+/** @import { RequestRow, CaptureArmBody, CaptureRequestFields, WaitSource } from "../../../src/capture-requests/index.mjs" */
 
 /** A value a column of this storage's tables holds, as node:sqlite hands it back (no table here holds a blob).
  *  @typedef {string | number | bigint | null} StoredValue */
@@ -36,11 +38,12 @@ import { normalizeAddress, fragmentOf } from "../../../src/subresources.mjs";
  * @property {TestSql} sql
  * @property {<T>(fn: () => T) => T} transactionSync runs `fn` as one savepoint, rolled back when it throws
  */
+/** A test's own `steps` that sees no step: its read by key throws. @typedef {{step: () => never}} ThrowingSteps */
 /**
  * What a test hands `world`: the bindings, whether the drain is configured, whether credentials are made, the recorded
- * producing group, the instance's order and standards, and its own `steps` (null: none). `steps` is left unstated
- * (any): the real one's kind would refuse the module's tests, which read its answers unnarrowed, and a test's own
- * stand-in is no `Steps`.
+ * producing group, the instance's order and standards, and its own `steps` (`S`: the real one, a test's own that throws,
+ * or null: none).
+ * @template {Steps | ThrowingSteps | null} S
  * @typedef {Object} WorldOptions
  * @property {GovernorEnv} [env]
  * @property {() => unknown} [configured]
@@ -48,8 +51,25 @@ import { normalizeAddress, fragmentOf } from "../../../src/subresources.mjs";
  * @property {string | null} [group]
  * @property {string[]} [order]
  * @property {() => unknown} [standards]
- * @property {any} [steps]
+ * @property {S} [steps]
  */
+/** What this module hands `capture`'s arm beside the body (R15), as `CaptureArm.acquire` states it.
+ *  @typedef {{cls: string, member: boolean, storeName: string, captureRequest: CaptureRequestFields}} ArmOpts */
+/** One call the arm was handed: the body and the options. @typedef {{body: unknown, opts: ArmOpts}} ArmCall */
+/** What the arm answers a fire: the status and the body this module reads, with what else a test's answer carries.
+ *  @typedef {{status?: unknown, body?: (CaptureArmBody & {readonly [member: string]: unknown}) | null}} ArmAnswer */
+/** A scripted answer: one as it is, one yet to settle, or one made from the call.
+ *  @typedef {ArmAnswer | Promise<ArmAnswer> | ((body: unknown, opts: ArmOpts) => ArmAnswer | Promise<ArmAnswer>)} Scripted */
+/**
+ * The register document `filed` answers, as capture files one.
+ * @typedef {{file: string, locator: string, retrieved: string, authority_state: string, authority_basis: string,
+ *            provenance_chain: Array<{who: string, asserts: string, evidence: string, bound: boolean, via: null}>,
+ *            capture: {method: string, grade: string, actor_class: string, sha256: string, encoding: string, bytes: number, content_type: string},
+ *            origin: {kind: string, matched_sweep?: string, deeming_actor?: string | null},
+ *            attestation_attempts: unknown[], readonly [member: string]: unknown}} FiledDocument
+ */
+/** A filed capture as the arm answers it; `held` set by a test that marks it so.
+ *  @typedef {{status: number, body: {ok: true, existed: boolean, held?: boolean, document: FiledDocument}}} Filed */
 /** A run in the table of runs a test writes (ai-runs' sight, as `runFor` answers it).
  *  @typedef {{run: string, status: string, principal_plane: string, principal_claude: string, context: string, hiddenFrom: string[]}} HeldRun */
 
@@ -122,20 +142,25 @@ export function storage() {
 /** `capture`'s in-process arm over capture's published fixture (`captureArm`: the real capture, a scripted network, each call recorded): the answer is the
  *  next scripted one for the address, else the real capture's own filing of the address's bytes. */
 export function captureStage() {
-  const arm = captureArm(), calls = arm.calls, script = new Map();
+  const arm = captureArm();
+  /** @type {ArmCall[]} each call capture-requests handed the arm, as the arm records it */
+  const calls = arm.calls;
+  /** @type {Map<string, Scripted | Scripted[]>} the answers scripted for an address, one or each in turn */
+  const script = new Map();
   let throwing = false;
   return {
     calls, script, readers: arm.readers,
     /* capture R83's slot: capture's own registration, each recorded with the module's own `fn` to be driven. */
     registerReader: arm.registerReader,
     throwNext() { throwing = true; },
+    /** @param {{locator?: string}} body @param {ArmOpts} opts @returns {Promise<ArmAnswer>} */
     async acquire(body, opts) {
       if (throwing) { throwing = false; calls.push({ body, opts }); throw new Error("boom https://x.example/?token=SECRET"); }
       const loc = opts && opts.captureRequest ? opts.captureRequest.locator : body.locator;
-      const q = script.get(loc);
+      const q = loc === undefined ? undefined : script.get(loc);
       const next = Array.isArray(q) ? q.shift() : q;
       if (next) { calls.push({ body, opts }); return typeof next === "function" ? next(body, opts) : next; }
-      arm.routes[loc] = () => new Response(`bytes of ${loc}`, { headers: { "content-type": "application/pdf" } });
+      arm.routes[String(loc)] = () => new Response(`bytes of ${loc}`, { headers: { "content-type": "application/pdf" } });
       return arm.acquire(body, opts);
     },
   };
@@ -145,8 +170,9 @@ export function captureStage() {
  *  the register document with its primary file, digest and size. `bytes` are the served bytes (the address's text by
  *  default).
  *  @param {string} loc
- *  @param opts the options capture-requests handed the arm, as it states them
- *  @param {{bytes?: string, existed?: boolean, extra?: {[member: string]: unknown}}} [over] */
+ *  @param {{captureRequest?: CaptureRequestFields}} opts the options capture-requests handed the arm, as it states them
+ *  @param {{bytes?: string, existed?: boolean, extra?: {[member: string]: unknown}}} [over]
+ *  @returns {Filed} */
 export function filed(loc, opts, { bytes = `bytes of ${loc}`, existed = false, extra = {} } = {}) {
   const s = sha(bytes), n = Buffer.byteLength(bytes);
   const o = opts && opts.captureRequest && opts.captureRequest.origin;
@@ -162,12 +188,15 @@ export function filed(loc, opts, { bytes = `bytes of ${loc}`, existed = false, e
     attestation_attempts: [], ...extra } } };
 }
 
+/** A source's refusal as the arm answers it, under the source's HTTP status. @param {number} status
+ *  @returns {{status: number, body: {ok: false, reason: string, status: number}}} */
 export const refused = (status) => ({ status: 502, body: { ok: false, reason: "SOURCE_REFUSED", status } });
 /* A render capture refuses with, by code, each the real answer of `capture.acquire({locator, render: true})`: capture's published `acquireRefusal` for the three
    it gives (RENDER_DEFERRED, RENDER_NO_RENDERER, RENDER_HOST_COOLING_OFF), and for the others the same published arm (`captureArm`) driven to the refusal:
    RENDER_NOT_A_PAGE (the address serves a PDF), RENDER_FAILED (the renderer answers 500), RENDER_AT_CAPACITY (the allowance admits none, waiting). */
 const PROVIDED = ["RENDER_DEFERRED", "RENDER_NO_RENDERER", "RENDER_HOST_COOLING_OFF"];
-export async function renderRefusal(code) {
+/** @param {string} code @param {string | null} [_word] a test's own name for the refusal, unread here @returns {Promise<ArmAnswer>} */
+export async function renderRefusal(code, _word) {
   if (PROVIDED.includes(code)) return acquireRefusal({ code });
   const locator = "https://r.example/page", page = () => new Response("<html><body>hi</body></html>", { headers: { "content-type": "text/html" } });
   const served = code === "RENDER_NOT_A_PAGE" ? () => new Response("%PDF", { headers: { "content-type": "application/pdf" } }) : page;
@@ -181,7 +210,8 @@ export async function renderRefusal(code) {
 /** A world: the record's modules, the capture stand-in, a table of runs, and capture-requests over them. `group` is
  *  the instance's recorded producing group (promotion R13; null: none recorded). `steps` (R55) is the real `steps` on
  *  this storage, over the same record, membership, promotion and log, unless a test passes its own (K61).
- *  @param {WorldOptions} [options] */
+ *  @template {Steps | ThrowingSteps | null} [S=Steps]
+ *  @param {WorldOptions<S>} [options] */
 export function world({ env = ENV, configured, credentials = true, group = "test-group", order, standards, steps } = {}) {
   const st = storage();
   /** @type {{readonly storage: TestStorage}} */
@@ -235,28 +265,38 @@ export function world({ env = ENV, configured, credentials = true, group = "test
   /** @type {unknown[]} */
   const asked = [];
   const inquiry = { memberUserAgent: (/** @type {unknown} */ id) => { asked.push(id); return agents.has(id) ? agents.get(id) : null; } };
+  /** @type {Array<{module: string, source: WaitSource}>} */
   const waitRegs = [];
-  const aiRuns = { registerWaitSource: (/** @type {string} */ module, source) => { waitRegs.push({ module, source }); return { ok: true }; } };
+  const aiRuns = { registerWaitSource: (/** @type {string} */ module, /** @type {WaitSource} */ source) => { waitRegs.push({ module, source }); return { ok: true }; } };
   const stepsOf_ = steps !== undefined ? steps : stepsOf(host, { record, membership, promotion, observationLog: obs });
-  const cr = captureRequestsOf(host, { record, observations: obs, governor, capture, credentials: creds, runs: runSight,
-                                       env, now, storeName: "bio", aiRuns, promotion, inquiry,
-                                       ...(configured !== undefined ? { configured } : {}),
-                                       ...(order !== undefined ? { order } : {}),
-                                       ...(standards !== undefined ? { standards } : {}),
-                                       steps: stepsOf_ });
+  /* The instance's modules; `configured`, `order` and `standards` only where the test hands one, then `steps`. */
+  /** @type {{record: typeof record, observations: typeof obs, governor: typeof governor, capture: typeof capture,
+   *          credentials: typeof creds, runs: typeof runSight, env: typeof env, now: typeof now, storeName: string,
+   *          aiRuns: typeof aiRuns, promotion: typeof promotion, inquiry: typeof inquiry, configured?: () => unknown,
+   *          order?: string[], standards?: () => unknown, steps?: S | Steps}} */
+  const deps = { record, observations: obs, governor, capture, credentials: creds, runs: runSight,
+                 env, now, storeName: "bio", aiRuns, promotion, inquiry };
+  if (configured !== undefined) deps.configured = configured;
+  if (order !== undefined) deps.order = order;
+  if (standards !== undefined) deps.standards = standards;
+  deps.steps = stepsOf_;
+  const cr = captureRequestsOf(host, deps);
   cr.migrate();
   const w = {
     st, host, record, membership, promotion, obs, governor, creds, capture, runs, cr, clock, waitRegs, agents, asked,
     steps: stepsOf_,
-    /* What these four read is a `StoredRow`; its kind is left unstated (any) here, as the module's tests read its columns
-       unnarrowed (a column as text, a row as present) and stating it would refuse them until they are converted. */
-    /** @type {(q: string, ...a: unknown[]) => any} */
+    /* A statement's first row (null: none) and its rows, as the storage answers them; a request as this module's own
+       table holds it (null: none); the observation log's rows, in order. */
+    /** @type {(q: string, ...a: unknown[]) => StoredRow | null} */
     row: (q, ...a) => st.sql.exec(q, ...a).toArray()[0] ?? null,
-    /** @type {(q: string, ...a: unknown[]) => any[]} */
+    /** @type {(q: string, ...a: unknown[]) => StoredRow[]} */
     rows: (q, ...a) => st.sql.exec(q, ...a).toArray(),
-    /** @type {(id: string) => any} */
-    req: (id) => st.sql.exec(`SELECT * FROM capture_requests WHERE request=?`, id).toArray()[0] ?? null,
-    /** @type {() => any[]} */
+    /** @type {(id: unknown) => RequestRow | null} */
+    req: (id) => {
+      const r = st.sql.exec(`SELECT * FROM capture_requests WHERE request=?`, id).toArray()[0] ?? null;
+      return /** @type {RequestRow | null} this module's own table's row, decoded where it is read */ (r);
+    },
+    /** @type {() => StoredRow[]} */
     log: () => st.sql.exec(`SELECT * FROM observation_log ORDER BY seq`).toArray(),
     /** A bundle in record-core's `bundles` read contract.
      *  @param {string} id @param {string} [type] @param {{md?: string | null}} [opts] @returns {string} */
@@ -318,6 +358,9 @@ export function world({ env = ENV, configured, credentials = true, group = "test
                      VALUES (?, ?, 'snapshots/x.bin', 'binary', 1, 't')`, digest, bundle);
       return digest;
     },
+    /** The door asked for a request (R1-R9), the address held unless `held` is false.
+     *  @param {{held?: boolean, readonly [field: string]: unknown}} [over]
+     *  @param {{viewer?: unknown, caller?: unknown, at?: unknown}} [stamps] */
     ask(over = {}, stamps = {}) {
       const { held = true, ...rest } = over;
       const address = rest.address ?? "https://example.org/a";

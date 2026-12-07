@@ -61,36 +61,36 @@ function sweepWorld({ register = true, sweeps = SWEEPS } = {}) {
   return { w, check };
 }
 /** @param {World} w @returns {unknown} */
-const daemonBundles = (w) => w.row(`SELECT count(*) AS n FROM manifest WHERE author='token:daemon'`).n;
+const daemonBundles = (w) => w.row(`SELECT count(*) AS n FROM manifest WHERE author='token:daemon'`)?.n;
 
 /** R45's refusal, on the row, in the drain's answer and in the log, with nothing fetched or filed for it.
  *  @param {World} w @param {{refused: SettledEntry[]}} d @param {string} id @param {string} why */
 function refusedOutOfScope(w, d, id, why) {
   const r = w.req(id);
-  assert.deepEqual([r.state, r.code, r.capture_sha, r.attempts], ["refused", "CAPTURE_SWEEP_OUT_OF_SCOPE", null, 1], why);
-  assert.match(r.detail, /nothing was filed under this one/, why);
+  assert.deepEqual([r?.state, r?.code, r?.capture_sha, r?.attempts], ["refused", "CAPTURE_SWEEP_OUT_OF_SCOPE", null, 1], why);
+  assert.match(String(r?.detail), /nothing was filed under this one/, why);
   const x = present(d.refused.find((y) => y.request === id), "the refusal");
   assert.deepEqual([x.code, x.check, x.translation, x.source_reason], ["CAPTURE_SWEEP_OUT_OF_SCOPE", "C-28.19", ROW.translation, null], why);
-  const look = w.log().filter((l) => l.subject === r.address).at(-1);
-  assert.deepEqual([look.state, look.governed, look.condition], ["LOOKED_INDETERMINATE", 0, null], why);
-  assert.match(look.detail, /^C-28\.19 CAPTURE_SWEEP_OUT_OF_SCOPE: /, why);
+  const look = w.log().filter((l) => l.subject === r?.address).at(-1);
+  assert.deepEqual([look?.state, look?.governed, look?.condition], ["LOOKED_INDETERMINATE", 0, null], why);
+  assert.match(String(look?.detail), /^C-28\.19 CAPTURE_SWEEP_OUT_OF_SCOPE: /, why);
 }
 
 test("R45 a request naming a ratified, unheld sweep whose scope holds its address is filed under that sweep: matched_sweep the sweep, the run its deeming actor, the sweep's scope riding the fetch; the check is asked with every locator", async () => {
   const { w, check } = sweepWorld();
   const a = w.ask({ address: "https://council.example.org/agendas/2026-09.pdf", sweep: " INQ-1#agendas " });
-  assert.deepEqual([a.ok, a.sweep, w.req(requestOf(a)).sweep], [true, "INQ-1#agendas", "INQ-1#agendas"]);
+  assert.deepEqual([a.ok, a.sweep, w.req(requestOf(a))?.sweep], [true, "INQ-1#agendas", "INQ-1#agendas"]);
   assert.deepEqual(check.asked, [], "the door asks nothing (R9): the sweep is judged at the drain");
   const d = await w.cr.drain({});
   assert.deepEqual(check.asked, [{ sweep: "INQ-1#agendas", locators: ["https://council.example.org/agendas/2026-09.pdf"],
                                    run: "R-1", target: "INQ-1" }]);
   assert.equal(w.capture.calls.length, 1);
-  assert.deepEqual(w.capture.calls[0].opts.captureRequest, {
+  assert.deepEqual(w.capture.calls[0]?.opts.captureRequest, {
     locator: "https://council.example.org/agendas/2026-09.pdf", purpose: "investigate", agent: null, render: false,
     origin: { kind: "sweep", matched_sweep: "INQ-1#agendas", deeming_actor: DEEMING },
     scope: ["https://council.example.org/agendas"] });
   const r = w.req(requestOf(a));
-  assert.deepEqual([r.state, r.code, r.detail], ["captured", null, captureRequestAttribution(r).statement]);
+  assert.deepEqual([r?.state, r?.code, r?.detail], ["captured", null, captureRequestAttribution(r).statement]);
   const c = present(d.captured[0], "the capture");
   const promoted = present(c.promoted, "the promotion");
   assert.equal(promoted.ok, true, JSON.stringify(c.promoted));
@@ -119,10 +119,10 @@ test("R45 a held sweep, an unratified one, an unknown one and an address out of 
   };
   const d = await w.cr.drain({});
   for (const [why, id] of Object.entries(ids)) refusedOutOfScope(w, d, id, why);
-  assert.match(w.req(present(ids.held, "held")).detail, /INQ-1#full is held \(backlog 40 of 40\)/);
-  assert.match(w.req(present(ids.unratified, "unratified")).detail, /INQ-1#draft is not ratified/);
-  assert.ok(w.req(present(ids.unknown, "unknown")).detail.includes(localize("capture-requests.index.is_not_a_sweep_your_team", "is not a sweep your team's Civicsmith holds")));
-  assert.match(w.req(present(ids.out, "out")).detail, /INQ-1#agendas does not reach this address/);
+  assert.match(String(w.req(present(ids.held, "held"))?.detail), /INQ-1#full is held \(backlog 40 of 40\)/);
+  assert.match(String(w.req(present(ids.unratified, "unratified"))?.detail), /INQ-1#draft is not ratified/);
+  assert.ok(w.req(present(ids.unknown, "unknown"))?.detail?.includes(localize("capture-requests.index.is_not_a_sweep_your_team", "is not a sweep your team's Civicsmith holds")));
+  assert.match(String(w.req(present(ids.out, "out"))?.detail), /INQ-1#agendas does not reach this address/);
   assert.equal(check.asked.length, 5);
   assert.equal(w.capture.calls.length, 0, "nothing was fetched");
   assert.equal(daemonBundles(w), 0, "nothing was filed");
@@ -138,8 +138,8 @@ test("R45 with no scope check registered, a request naming a sweep is refused an
   const plain = requestOf(w.ask({ address: "https://council.example.org/agendas/2" }));
   const d = await w.cr.drain({});
   refusedOutOfScope(w, d, named, "unregistered");
-  assert.match(w.req(named).detail, /no scope check is registered/);
-  assert.equal(w.req(plain).state, "captured");
+  assert.match(String(w.req(named)?.detail), /no scope check is registered/);
+  assert.equal(w.req(plain)?.state, "captured");
   assert.deepEqual(w.capture.calls.map((c) => [c.opts.captureRequest.locator, c.opts.captureRequest.origin, "scope" in c.opts.captureRequest]),
                    [["https://council.example.org/agendas/2", { matched_sweep: "INQ-1", deeming_actor: DEEMING }, false]]);
 });
@@ -148,7 +148,7 @@ test("R45 a request naming no sweep never asks the check; one naming a value tha
   const { w, check } = sweepWorld();
   const none = [w.ask({ address: "https://a1.example.org/x" }), w.ask({ address: "https://a2.example.org/x", sweep: null }),
                 w.ask({ address: "https://a3.example.org/x", sweep: "" }), w.ask({ address: "https://a4.example.org/x", sweep: "   " })];
-  assert.deepEqual(none.map((a) => [a.sweep, w.req(requestOf(a)).sweep]), [[null, null], [null, null], [null, null], [null, null]]);
+  assert.deepEqual(none.map((a) => [a.sweep, w.req(requestOf(a))?.sweep]), [[null, null], [null, null], [null, null], [null, null]]);
   /** @type {{[k: string]: Refusal | CaptureRequestAnswer}} */
   const bad = {};
   /** @type {Array<["nohash" | "noid" | "upper" | "space" | "two" | "long" | "object" | "number" | "array", unknown]>} */
@@ -165,10 +165,10 @@ test("R45 a request naming no sweep never asks the check; one naming a value tha
   const refused = [...d1.refused, ...d2.refused];
   for (const [k, a] of Object.entries(bad)) {
     refusedOutOfScope(w, { refused }, requestOf(a), k);
-    assert.match(w.req(requestOf(a)).detail, /is not a sweep's name/, k);
+    assert.match(String(w.req(requestOf(a))?.detail), /is not a sweep's name/, k);
   }
   assert.deepEqual(check.asked, [], "a name of no sweep's shape never reaches the check");
-  assert.deepEqual(none.map((a) => w.req(requestOf(a)).state), ["captured", "captured", "captured", "captured"]);
+  assert.deepEqual(none.map((a) => w.req(requestOf(a))?.state), ["captured", "captured", "captured", "captured"]);
 });
 
 test("R45 a check that throws, rejects, or admits without a list of in-scope prefixes refuses the request; one answering a promise is awaited", async () => {
@@ -182,15 +182,15 @@ test("R45 a check that throws, rejects, or admits without a list of in-scope pre
     const id = requestOf(w.ask({ address: "https://a.example.org/doc", sweep: "INQ-1#s" }));
     const d = await w.cr.drain({});
     refusedOutOfScope(w, d, id, `answer ${i}`);
-    assert.match(w.req(id).detail, /INQ-1#s does not admit this request/, `answer ${i}`);
+    assert.match(String(w.req(id)?.detail), /INQ-1#s does not admit this request/, `answer ${i}`);
     assert.equal(w.capture.calls.length, 0, `answer ${i}`);
   }
   const w = world().scene();
   w.cr.registerSweepScope("link-sweep", async () => ({ ok: true, scope: ["https://a.example.org/"] }));
   const id = requestOf(w.ask({ address: "https://a.example.org/doc", sweep: "INQ-1#s" }));
   await w.cr.drain({});
-  assert.equal(w.req(id).state, "captured");
-  assert.deepEqual(w.capture.calls[0].opts.captureRequest.scope, ["https://a.example.org/"]);
+  assert.equal(w.req(id)?.state, "captured");
+  assert.deepEqual(w.capture.calls[0]?.opts.captureRequest.scope, ["https://a.example.org/"]);
 });
 
 test("R45 the scope check is registered once: a second registration, by any module, is refused LISTENER_DECLARED naming the holder, a malformed one LISTENER_MALFORMED, and the first stands", async () => {
@@ -207,7 +207,7 @@ test("R45 the scope check is registered once: a second registration, by any modu
   }
   const id = requestOf(w.ask({ address: "https://elsewhere.example.org/x", sweep: "INQ-1#agendas" }));
   await w.cr.drain({});
-  assert.equal(w.req(id).code, "CAPTURE_SWEEP_OUT_OF_SCOPE", "the first check still decides");
+  assert.equal(w.req(id)?.code, "CAPTURE_SWEEP_OUT_OF_SCOPE", "the first check still decides");
   assert.equal(first.asked.length, 1);
 });
 
@@ -222,16 +222,16 @@ test("R45 the sweep is judged after the rules about what the request says and be
   w.tick(1000);
   const admitted = requestOf(w.ask({ address: "https://council.example.org/agendas/4", sweep: "INQ-1#agendas" }));
   const d = await w.cr.drain({});
-  assert.deepEqual([w.req(half).state, w.req(half).code], ["refused", "CAPTURE_ATTRIBUTION_ONE_PRINCIPAL"]);
-  assert.equal(w.req(first).state, "captured");
+  assert.deepEqual([w.req(half)?.state, w.req(half)?.code], ["refused", "CAPTURE_ATTRIBUTION_ONE_PRINCIPAL"]);
+  assert.equal(w.req(first)?.state, "captured");
   refusedOutOfScope(w, d, notAdmitted, "held sweep on a spent host");
-  assert.deepEqual([w.req(admitted).state, w.req(admitted).code], ["requested", "CAPTURE_CONDUCT_TICK_SPENT"]);
+  assert.deepEqual([w.req(admitted)?.state, w.req(admitted)?.code], ["requested", "CAPTURE_CONDUCT_TICK_SPENT"]);
   assert.deepEqual(check.asked.map((x) => x.sweep), ["INQ-1#full", "INQ-1#agendas"], "attribution refused before the check was asked");
   /* the next tick judges the held one again and fires it under its sweep */
   w.tick(60_000);
   await w.cr.drain({});
-  assert.equal(w.req(admitted).state, "captured");
-  assert.deepEqual(w.capture.calls.at(-1).opts.captureRequest.origin.matched_sweep, "INQ-1#agendas");
+  assert.equal(w.req(admitted)?.state, "captured");
+  assert.deepEqual(w.capture.calls.at(-1)?.opts.captureRequest.origin?.matched_sweep, "INQ-1#agendas");
 });
 
 test("R45 a fetch that meets a locator out of the sweep's scope (acquisition's C-128.2 redirect, or C-128.1) is refused CAPTURE_SWEEP_OUT_OF_SCOPE naming it, nothing filed, the host's slot spent", async () => {
@@ -244,16 +244,16 @@ test("R45 a fetch that meets a locator out of the sweep's scope (acquisition's C
       target: "https://tracker.example.com/x", detail: `redirected to https://tracker.example.com/x (${reason})` } });
     const d = await w.cr.drain({});
     refusedOutOfScope(w, d, id, reason);
-    assert.match(w.req(id).detail, new RegExp(`INQ-1#agendas does not reach every locator of this request: redirected to https://tracker\\.example\\.com/x \\(${reason}\\)`));
+    assert.match(String(w.req(id)?.detail), new RegExp(`INQ-1#agendas does not reach every locator of this request: redirected to https://tracker\\.example\\.com/x \\(${reason}\\)`));
     assert.equal(daemonBundles(w), 0, `${reason}: nothing filed`);
-    assert.deepEqual([w.req(next).state, w.req(next).code], ["requested", "CAPTURE_CONDUCT_TICK_SPENT"], `${reason}: the slot stays spent`);
+    assert.deepEqual([w.req(next)?.state, w.req(next)?.code], ["requested", "CAPTURE_CONDUCT_TICK_SPENT"], `${reason}: the slot stays spent`);
   }
   /* a request naming no sweep is not this refusal: its failure is the drain's own hold (R19) */
   const w = world().scene();
   const id = requestOf(w.ask({ address: "https://council.example.org/plain" }));
   w.capture.script.set("https://council.example.org/plain", { status: 422, body: { ok: false, reason: "SWEEP_REDIRECT_OUT_OF_SCOPE" } });
   await w.cr.drain({});
-  assert.deepEqual([w.req(id).state, w.req(id).code], ["requested", "CAPTURE_FETCH_FAILED"]);
+  assert.deepEqual([w.req(id)?.state, w.req(id)?.code], ["requested", "CAPTURE_FETCH_FAILED"]);
 });
 
 test("R45 the op takes a request's sweep from the body like its address, and the drain op files it under that sweep", async () => {
@@ -265,5 +265,5 @@ test("R45 the op takes a request's sweep from the body like its address, and the
   assert.deepEqual([a.ok, a.sweep], [true, "INQ-1#agendas"]);
   const d = await captureRequestsOps(w.cr, new URL("http://x/capturerequestdrain"), {}).capturerequestdrain();
   assert.equal(present(d.captured[0], "the capture").request, a.request);
-  assert.equal(w.capture.calls[0].opts.captureRequest.origin.kind, "sweep");
+  assert.equal(w.capture.calls[0]?.opts.captureRequest.origin?.kind, "sweep");
 });

@@ -11,8 +11,9 @@ import { migrateCaptureRequests, CAPTURE_REQUESTS_NULLABLE } from "../../../src/
 /** @import { CaptureRequestCode } from "../../../src/capture-requests/checks.mjs" */
 /** @import { InlineFile, BlobFile } from "../../../src/record-core/index.mjs" */
 /** @import { StoredRow } from "./fixture.mjs" */
+/** @import { Steps } from "../../../src/steps/index.mjs" */
 
-/** A test world. @typedef {ReturnType<typeof world>} World */
+/** A test world, its `steps` the real one. @typedef {ReturnType<typeof world<Steps>>} World */
 /** A request's fields as a test sends them, each judged by the door. @typedef {object} Sent */
 
 /** The request an answer filed; a refusal fails the test, naming it. @param {Refusal | CaptureRequestAnswer} a @returns {string} */
@@ -25,7 +26,7 @@ const textOf = (f) => { if (f === null || !("text" in f)) assert.fail("the file 
 const ANN = "member:ann";
 /** The count of capture requests, as SQL counts them. @param {World} w @returns {number} */
 const count = (w) => {
-  const n = w.row(`SELECT count(*) AS n FROM capture_requests`).n;
+  const n = w.row(`SELECT count(*) AS n FROM capture_requests`)?.n;
   if (typeof n !== "number") assert.fail("a count is a number");
   return n;
 };
@@ -42,7 +43,7 @@ test("R56 a signed-in member's request with no run (absent, null or empty) is fi
                    [true, false, "requested", null, null, "acquire", "civicsmith", true, MEMBER_REQUEST_DRAINS]);
   assert.deepEqual(a.principals, { plane: ANN, claude: null });
   const r = w.req(a.request);
-  assert.deepEqual([r.run, r.target, r.principal_plane, r.principal_claude, r.purpose, r.attempts],
+  assert.deepEqual([r?.run, r?.target, r?.principal_plane, r?.principal_claude, r?.purpose, r?.attempts],
                    [null, null, ANN, null, "acquire", 0]);
   /* a run given as null or blank is the same path; a purpose sent is kept as sent (judged at the drain, R8) */
   assert.equal(mine(w, { run: null, address: "https://later.example.org/n" }).run, null);
@@ -74,7 +75,7 @@ test("R56 target is optional; when given R3 applies to it and to lead_inquiry (C
   const w = world().scene();
   w.project("PROJ-H");
   const t = mine(w, { target: "INQ-1", lead_inquiry: "INQ-2" });
-  assert.deepEqual([t.ok, t.target, t.lead_inquiry, w.req(requestOf(t)).target], [true, "INQ-1", "INQ-2", "INQ-1"]);
+  assert.deepEqual([t.ok, t.target, t.lead_inquiry, w.req(requestOf(t))?.target], [true, "INQ-1", "INQ-2", "INQ-1"]);
   /** @type {Array<[Sent, CaptureRequestCode]>} */
   const refusals = [
     [{ target: "DOC-1" }, "CAPTURE_REQUEST_NOT_AN_INQUIRY"], [{ target: "PROJ-H" }, "CAPTURE_REQUEST_NOT_AN_INQUIRY"],
@@ -149,20 +150,20 @@ test("R56 the drain judges a member's request by R14 and files it by R15 with no
   const by = Object.fromEntries(w.capture.calls.map((c) => [c.opts.captureRequest.locator, c.opts.captureRequest]));
   assert.deepEqual(by["https://free.example.org/doc"], { locator: "https://free.example.org/doc", purpose: "acquire",
     agent: null, render: false, origin: { matched_sweep: null, deeming_actor: ANN } });
-  assert.deepEqual(by["https://under.example.org/doc"].origin, { matched_sweep: "INQ-1", deeming_actor: ANN });
+  assert.deepEqual(by["https://under.example.org/doc"]?.origin, { matched_sweep: "INQ-1", deeming_actor: ANN });
   const r = w.req(free);
-  assert.deepEqual([r.state, r.run, r.detail], ["captured", null, "the daemon captured this, at the request of member:ann"]);
+  assert.deepEqual([r?.state, r?.run, r?.detail], ["captured", null, "the daemon captured this, at the request of member:ann"]);
   const c = present(d.captured.find((x) => x.request === free), "free's capture");
-  assert.equal(c.attribution.statement, r.detail);
+  assert.equal(c.attribution.statement, r?.detail);
   const promoted = present(c.promoted, "the promotion");
   assert.equal(promoted.ok, true, JSON.stringify(c.promoted));
   const b = w.row(`SELECT * FROM bundles WHERE bundle_id=?`, promoted.bundle_id);
-  assert.deepEqual([b.object_type, b.current_state], ["information", "collected"]);
+  assert.deepEqual([b?.object_type, b?.current_state], ["information", "collected"]);
   const md = textOf(w.record.readFile(promoted.bundle_id, "bundle.md"));
   assert.match(md, /at the request of member:ann/);
   assert.doesNotMatch(md, /run null|investigative session's request/);
   /* the sweep: refused by name, nothing fetched */
-  assert.deepEqual([w.req(swept).state, w.req(swept).code], ["refused", "CAPTURE_SWEEP_OUT_OF_SCOPE"]);
+  assert.deepEqual([w.req(swept)?.state, w.req(swept)?.code], ["refused", "CAPTURE_SWEEP_OUT_OF_SCOPE"]);
   assert.equal("https://swept.example.org/doc" in by, false);
   assert.equal(present(d.refused.find((x) => x.code === "CAPTURE_REQUEST_ADDRESS_NOT_HELD"), "the refusal").address, "https://runs.example.org/doc");
 });
@@ -171,16 +172,16 @@ test("R56 a member's request joins no run's wait (R29): the run's waits, the wai
   const w = world().scene();
   const m = requestOf(mine(w));
   const r = requestOf(w.ask({ address: "https://run.example.org/x" }));
-  const src = w.waitRegs[0].source;
+  const src = w.waitRegs[0]?.source;
   const iso = new Date(w.clock.ms).toISOString().replace(/\.\d+Z$/, "Z");
-  assert.deepEqual(src.holds(iso, 25), [{ run: "R-1", outstanding: 1 }], "control: the run's request holds it");
+  assert.deepEqual(src?.holds(iso, 25), [{ run: "R-1", outstanding: 1 }], "control: the run's request holds it");
   assert.deepEqual(w.cr.waits({ run: "R-1" }).outstanding.map((x) => x.request), [r]);
   for (const run of [null, "", undefined]) assert.deepEqual(w.cr.waits({ run }).outstanding, []);
   await w.cr.drain({});
-  assert.equal(w.req(m).state, "captured");
-  assert.deepEqual(src.woken(25), ["R-1"]);
+  assert.equal(w.req(m)?.state, "captured");
+  assert.deepEqual(src?.woken(25), ["R-1"]);
   assert.deepEqual(w.cr.waits({ run: "R-1" }).completions.map((x) => x.request), [r]);
-  assert.equal(src.markWoken([m], iso), 0, "never stamped as a run's completion");
+  assert.equal(src?.markWoken([m], iso), 0, "never stamped as a run's completion");
 });
 
 test("R56 sight: a member's request with a target is seen by the viewers who see its target; with none, by her alone (R23, R24, R26, R43, R42's retry, the observation log's look), never by another member or a machine", async () => {
@@ -208,11 +209,11 @@ test("R56 sight: a member's request with a target is seen by the viewers who see
   /* R42: the source refused it (401): she may retry it; another member is answered as for one that does not exist */
   const no = w.cr.captureRequestRetry({ request: alone }, { viewer: V("bea") });
   assert.equal(no.code, "CAPTURE_REQUEST_NOT_RETRYABLE");
-  assert.equal(w.req(alone).state, "refused");
+  assert.equal(w.req(alone)?.state, "refused");
   assert.equal(w.cr.captureRequestRetry({ request: alone }, { viewer: V("ann") }).ok, true);
   /* the observation log's look on her address: hers alone */
   const look = w.log().find((l) => l.subject === "https://alone.example.org/x");
-  assert.deepEqual([look.authority_kind, look.authority], ["sweep", alone]);
+  assert.deepEqual([look?.authority_kind, look?.authority], ["sweep", alone]);
   assert.equal(w.obs.rowVisible(look, V("ann")), true);
   assert.equal(w.obs.rowVisible(look, V("bea")), false);
   const sharedLook = w.log().find((l) => l.subject === "https://pending.example.org/x");
@@ -249,7 +250,7 @@ test("R56 the op: capturerequest with no run under a member's principal stamp fi
   const w = world().scene();
   const url = new URL("http://x/capturerequest?viewer=member%3Aann&principal=member%3Aann");
   const a = captureRequestsOps(w.cr, url, { address: "https://op.example.org/x", principal: "member:eve" }).capturerequest();
-  assert.deepEqual([a.ok, a.run, w.req(requestOf(a)).principal_plane], [true, null, ANN]);
+  assert.deepEqual([a.ok, a.run, w.req(requestOf(a))?.principal_plane], [true, null, ANN]);
   /* Control: a body's principal is never the caller */
   const b = captureRequestsOps(w.cr, new URL("http://x/capturerequest?viewer=member%3Aann"),
                                { address: "https://op.example.org/y", principal: ANN, caller: ANN }).capturerequest();

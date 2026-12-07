@@ -17,7 +17,7 @@ test("R42 a refused request whose reason is the source's, under a target the vie
   const id = idOf(w.ask({ address: "https://login.example.org/doc" }));
   w.capture.script.set("https://login.example.org/doc", [refused(401)]);
   await w.cr.drain({});
-  assert.deepEqual([w.req(id).state, w.req(id).source_reason], ["refused", "login"]);
+  assert.deepEqual([w.req(id)?.state, w.req(id)?.source_reason], ["refused", "login"]);
   w.tick(3_600_000);
   w.st.sql.exec(`INSERT INTO members (member_id, cover, handle, role, status, created, updated)
                  VALUES ('ann', 'c', 'ann', 'member', 'active', 't', 't')`);
@@ -29,12 +29,12 @@ test("R42 a refused request whose reason is the source's, under a target the vie
   assert.deepEqual([a.ok, a.state, a.attempts, a.code, a.source_reason, a.expires],
                    [true, "requested", 1, "CAPTURE_SOURCE_REFUSED", "login", iso(T0 + 3_600_000 + CAPTURE_REQUEST_TTL_MS)]);
   const r = w.req(id);
-  assert.deepEqual([r.state, r.attempts, r.code, r.source_reason, r.expires, r.updated],
+  assert.deepEqual([r?.state, r?.attempts, r?.code, r?.source_reason, r?.expires, r?.updated],
                    ["requested", 1, "CAPTURE_SOURCE_REFUSED", "login", a.expires, iso(T0 + 3_600_000)]);
   const d = await w.cr.drain({});
   assert.equal(d.captured.length, 1);
-  assert.equal(w.capture.calls.at(-1).opts.captureRequest.credential.secret, "pw");
-  assert.deepEqual([w.req(id).state, w.req(id).source_reason, w.req(id).attempts], ["captured", null, 2]);
+  assert.equal(w.capture.calls.at(-1)?.opts.captureRequest.credential?.secret, "pw");
+  assert.deepEqual([w.req(id)?.state, w.req(id)?.source_reason, w.req(id)?.attempts], ["captured", null, 2]);
 });
 
 test("R42 any other request is refused CAPTURE_REQUEST_NOT_RETRYABLE (C-28.18) and nothing is written; it never throws", async () => {
@@ -89,7 +89,7 @@ test("R32 conduct and attribution are applied once, at the drain: a row that out
   const id = idOf(w.ask({ address: "https://a.example.org/" }));
   w.st.sql.exec(`UPDATE capture_requests SET principal_claude=' ', purpose='changed' WHERE request=?`, id);
   await w.cr.drain({});
-  assert.deepEqual([w.req(id).state, w.req(id).code], ["refused", "CAPTURE_ATTRIBUTION_ONE_PRINCIPAL"]);
+  assert.deepEqual([w.req(id)?.state, w.req(id)?.code], ["refused", "CAPTURE_ATTRIBUTION_ONE_PRINCIPAL"]);
   assert.equal(w.capture.calls.length, 0);
 });
 
@@ -105,7 +105,7 @@ test("R33 every capture made for a request is attributed to the daemon at the se
   assert.match(at.statement, /^the daemon captured this, at the investigative session's request \(run R-1\), under member:ann\/tok1, paid by instance$/);
   const everything = JSON.stringify([w.rows(`SELECT * FROM capture_requests`), w.log(), d]);
   assert.equal(everything.includes("super-secret-daemon-token"), false);
-  assert.deepEqual(w.log().at(-1).detail, captureRequestAttribution(w.req(id)).statement);
+  assert.deepEqual(w.log().at(-1)?.detail, captureRequestAttribution(w.req(id)).statement);
   const x = world().scene();
   x.run("R-ONE", { plane: "member:ann/tok1", claude: "" });
   x.ask({ run: "R-ONE" });

@@ -9,6 +9,9 @@ import { RENDER_CAPTURE_CHECKS } from "../../../src/acquisition/index.mjs";
 /** @import { Refusal, CaptureRequestAnswer, RequestPage, WaitSource } from "../../../src/capture-requests/index.mjs" */
 /** @import { Hid } from "../../../src/record-core/index.mjs" */
 
+/** `v`, failing the test when it is null or undefined. @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const present = (v, what) => { if (v === null || v === undefined) assert.fail(`${what} is present`); return v; };
+
 /** The id of a request the door accepted; a refusal fails the test, as reading its id would.
  *  @param {Refusal | CaptureRequestAnswer} a @returns {string} */
 const requestOf = (a) => {
@@ -171,7 +174,7 @@ test("R27 terminal rows do not accumulate in what R26 walks: every walk is bound
   }
   /* nothing is deleted by reading or draining (K181 (6)) */
   await w.cr.drain({});
-  assert.equal(w.row(`SELECT count(*) AS n FROM capture_requests`).n, 40);
+  assert.equal(w.row(`SELECT count(*) AS n FROM capture_requests`)?.n, 40);
 });
 
 test("R28 bundlesOf answers a request's target and lead inquiry (either absent when not set), or null for an unknown id; observation-log's sweep authority resolves through it", async () => {
@@ -211,7 +214,7 @@ test("R29 waits answers a run's outstanding requests (requested or draining, une
   assert.equal(x.completions[0]?.source_reason !== undefined, true, "each row as R24 answers it");
   const m = w.cr.markWoken({ requests: [cap, exp, out, "CR-NONE"], at: "2026-09-28T02:00:00Z" });
   assert.equal(m.marked, 2, "an outstanding or unknown request is never stamped");
-  assert.equal(w.req(cap).run_woken_at, "2026-09-28T02:00:00Z");
+  assert.equal(w.req(cap)?.run_woken_at, "2026-09-28T02:00:00Z");
   assert.equal(w.cr.markWoken({ requests: [cap] }).marked, 0, "once");
   x = w.cr.waits({ run: "R-1" });
   assert.deepEqual(x.completions.map((r) => r.request), [ref]);
@@ -228,7 +231,7 @@ test("R29 the wait source registered with ai-runs (its R41, K182): tickMs, holds
   const w = world().scene();
   assert.deepEqual(w.waitRegs.map((r) => r.module), ["capture-requests"]);
   /** @type {WaitSource} the wait source registered with ai-runs */
-  const src = w.waitRegs[0].source;
+  const src = present(w.waitRegs[0], "the registration").source;
   w.run("R-DONE", { status: "finished" });
   w.ask({ address: "https://a.example.org/" }); w.ask({ address: "https://b.example.org/" });
   w.ask({ run: "R-DONE", address: "https://c.example.org/" });
@@ -247,10 +250,10 @@ test("R29 the wait source registered with ai-runs (its R41, K182): tickMs, holds
   assert.deepEqual(src.woken(25), []);
   for (const f of ["tickMs", "holds", "woken", "completions", "markWoken"])
     /* each member called by its name, as registered: the wait source's kind states no call by a name read at run time */
-    assert.equal(w.waitRegs[0].source[f]("x", 1) instanceof Promise, false, `${f} is synchronous`);
+    assert.equal(w.waitRegs[0]?.source[f]("x", 1) instanceof Promise, false, `${f} is synchronous`);
   const cold = world({ env: {} }).scene();
   cold.ask();
-  assert.deepEqual(cold.waitRegs[0].source.holds(iso, 25), [], "nothing is held for what will never complete");
+  assert.deepEqual(cold.waitRegs[0]?.source.holds(iso, 25), [], "nothing is held for what will never complete");
 });
 
 test("R35 the table is declared to record-core's purge keyed by target: a bundle's purge deletes its requests and clears a lead naming it, a whole-store purge clears the table, and the census counts it", async () => {
@@ -273,14 +276,14 @@ test("R35 the table is declared to record-core's purge keyed by target: a bundle
   assert.ok(w.req(under2));
   assert.equal(figure(null), 2);
   /* a bundle's purge clears a lead naming it, on a row that stays (record-core R46's `clears`) */
-  assert.equal(w.req(lead3).lead_inquiry, "INQ-3");
+  assert.equal(w.req(lead3)?.lead_inquiry, "INQ-3");
   const q = w.record.purge({ bundleId: "INQ-3" });
   assert.equal(q.removed.capture_requests, 0, "a lead is a pointer: its row is not the bundle's");
   assert.ok(w.req(lead3), "the row stays; only its pointer goes");
-  assert.equal(w.req(lead3).lead_inquiry, null);
-  assert.equal(w.req(lead3).target, "INQ-2");
+  assert.equal(w.req(lead3)?.lead_inquiry, null);
+  assert.equal(w.req(lead3)?.target, "INQ-2");
   w.record.purge({});
-  assert.equal(w.row(`SELECT count(*) AS n FROM capture_requests`).n, 0);
+  assert.equal(w.row(`SELECT count(*) AS n FROM capture_requests`)?.n, 0);
   assert.equal(figure(null), 0);
   /* declared once, by this module: the table and the figure */
   const purgeAgain = w.record.declarePurge("x", [{ name: "capture_requests", keys: ["target"] }]);
@@ -315,7 +318,7 @@ test("R43 requestById answers one request as R24 answers a row, with R25's rende
 test("R29 the wait source's walks are bounded: holds and woken read in pages and at most CAPTURE_REQUEST_READ_MAX rows per call, however many finished runs' rows the table holds (N188 (1))", () => {
   const w = world().scene();
   /** @type {WaitSource} the wait source registered with ai-runs */
-  const src = w.waitRegs[0].source;
+  const src = present(w.waitRegs[0], "the registration").source;
   for (let i = 0; i < 1200; i++)
     w.st.sql.exec(`INSERT INTO capture_requests (request, run, target, address, host, purpose, ua_mode, principal_plane,
                    principal_claude, state, attempts, requested_at, updated, expires)

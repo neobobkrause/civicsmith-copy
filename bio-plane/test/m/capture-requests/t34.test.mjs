@@ -9,6 +9,7 @@ import { CAPTURE_REQUEST_CHECKS, MEMBER_ROUTE, CAPTURE_REQUESTS_MODULE } from ".
 import { word, localize } from "../../../src/setup-words/index.mjs";
 /** @import { CapturedForArgs, CapturedFor, CaptureRequestFields } from "../../../src/capture-requests/index.mjs" */
 /** @import { CaptureRequestCode } from "../../../src/capture-requests/checks.mjs" */
+/** @import { Filed } from "./fixture.mjs" */
 
 /** A test world. @typedef {ReturnType<typeof world>} World */
 /** The reader this module registers in capture's `captured-for` slot. @typedef {(a: CapturedForArgs) => CapturedFor | null} CapturedForReader */
@@ -43,7 +44,7 @@ async function scene() {
   return w;
 }
 /** A scripted answer of capture's arm: the address filed with `bytes`.
- *  @param {string} bytes @returns {(_b: unknown, opts: {captureRequest: CaptureRequestFields}) => unknown} */
+ *  @param {string} bytes @returns {(_b: unknown, opts: {captureRequest: CaptureRequestFields}) => Filed} */
 const same = (bytes) => (_b, opts) => filed(opts.captureRequest.locator, opts, { bytes });
 
 test("R48 the captured-for reader: registered once at start in capture's slot; for a document's capture digests it answers one entry per (target, plane principal), question the target, asker the plane principal never the Claude one, title the target's, waiting when the target is open", async () => {

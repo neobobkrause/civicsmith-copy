@@ -7,11 +7,11 @@ import { world, V, refused } from "./fixture.mjs";
 import { CAPTURE_REQUEST_CHECKS, MEMBER_ROUTE, SITE_KINDS, CAPTURE_REQUESTS_TABLES, captureRequestsOps }
   from "../../../src/capture-requests/index.mjs";
 /** @import { Refusal, CaptureRequestAnswer, ReturnOfRetry, ReturnOfMark, ReturnOfUnmark } from "../../../src/capture-requests/index.mjs" */
-/** @import { TestStorage } from "./fixture.mjs" */
+/** @import { TestStorage, StoredRow } from "./fixture.mjs" */
 
 const ONLY = CAPTURE_REQUEST_CHECKS.MEMBER_CAPTURE_ONLY;
-/** @param {{row: (q: string, ...a: unknown[]) => {n: number}}} w the world whose requests are counted */
-const count = (w) => w.row(`SELECT count(*) AS n FROM capture_requests`).n;
+/** @param {{row: (q: string, ...a: unknown[]) => StoredRow | null}} w the world whose requests are counted */
+const count = (w) => w.row(`SELECT count(*) AS n FROM capture_requests`)?.n;
 /** The id of a request the door accepted; a refusal fails the test, as reading its id would.
  *  @param {Refusal | CaptureRequestAnswer} a @returns {string} */
 const requestOf = (a) => {
@@ -103,29 +103,29 @@ test("R46 a source asking a login on a host a member has marked a platform is re
   const d2 = await w.cr.drain({});
   const d = { refused: [...d1.refused, ...d2.refused] };
   const gated = w.req(ids.gated);
-  assert.deepEqual([gated.state, gated.code, gated.source_reason, gated.capture_sha], ["refused", "MEMBER_CAPTURE_ONLY", "login", null]);
-  assert.match(gated.detail, /HTTP 401/);
-  assert.ok(gated.detail.includes(MEMBER_ROUTE));
+  assert.deepEqual([gated?.state, gated?.code, gated?.source_reason, gated?.capture_sha], ["refused", "MEMBER_CAPTURE_ONLY", "login", null]);
+  assert.match(String(gated?.detail), /HTTP 401/);
+  assert.ok(gated?.detail?.includes(MEMBER_ROUTE));
   const entry = d.refused.find((x) => x.request === ids.gated);
   if (entry === undefined) assert.fail(`no refusal for ${ids.gated}`);
   assert.deepEqual([entry.code, entry.check, entry.translation, entry.source_reason, entry.route],
                    ["MEMBER_CAPTURE_ONLY", "C-28.20", ONLY.translation, "login", "member"]);
-  const look = w.log().filter((l) => l.subject === gated.address).at(-1);
-  assert.deepEqual([look.state, look.governed], ["LOOKED_INDETERMINATE", 0]);
-  assert.match(look.detail, /^C-28\.20 MEMBER_CAPTURE_ONLY: /);
+  const look = w.log().filter((l) => l.subject === gated?.address).at(-1);
+  assert.deepEqual([look?.state, look?.governed], ["LOOKED_INDETERMINATE", 0]);
+  assert.match(String(look?.detail), /^C-28\.20 MEMBER_CAPTURE_ONLY: /);
   /* every read states the source's reason (R40) and the code */
   const read = w.cr.requestById({ request: ids.gated, viewer: V("ann") });
   if (read === null) assert.fail(`ann does not see ${ids.gated}`);
   assert.deepEqual([read.code, read.source_reason], ["MEMBER_CAPTURE_ONLY", "login"]);
   /* a payment asked on the marked host is the source's ordinary refusal, retryable (R40, R42) */
-  assert.deepEqual([w.req(ids.paid).code, w.req(ids.paid).source_reason], ["CAPTURE_SOURCE_REFUSED", "paywall"]);
+  assert.deepEqual([w.req(ids.paid)?.code, w.req(ids.paid)?.source_reason], ["CAPTURE_SOURCE_REFUSED", "paywall"]);
   /* the supplied login never went to the marked host; on an unmarked host it rode as R41 says */
   /** @param {string} loc */
   const by = (loc) => w.capture.calls.filter((c) => c.opts.captureRequest.locator === loc).map((c) => c.opts.captureRequest);
   for (const c of [...by("https://social.example.com/in/jane"), ...by("https://social.example.com/paid")])
     assert.equal("credential" in c, false, c.locator);
-  assert.equal(by("https://portal.example.gov/doc")[0].credential.secret, "pw2");
-  assert.deepEqual([w.req(ids.portal).code, w.req(ids.portal).source_reason], ["CAPTURE_SOURCE_REFUSED", "login"]);
+  assert.equal(by("https://portal.example.gov/doc")[0]?.credential?.secret, "pw2");
+  assert.deepEqual([w.req(ids.portal)?.code, w.req(ids.portal)?.source_reason], ["CAPTURE_SOURCE_REFUSED", "login"]);
   assert.equal(JSON.stringify([w.rows(`SELECT * FROM capture_requests`), w.log(), d]).includes("\"pw\""), false);
 });
 
@@ -138,7 +138,7 @@ test("R46 a non-login setting still rides to a marked host, and a withdrawn mark
   assert.equal(ua.ok, true);
   w.ask({ address: "https://social.example.com/a" });
   await w.cr.drain({});
-  assert.equal(w.capture.calls.at(-1).opts.captureRequest.credential.secret, "UA/1");
+  assert.equal(w.capture.calls.at(-1)?.opts.captureRequest.credential?.secret, "UA/1");
   /* withdrawn: the drain treats the host as any other */
   const w2 = world().scene();
   member(w2, "ann");
@@ -149,8 +149,8 @@ test("R46 a non-login setting still rides to a marked host, and a withdrawn mark
   const id = requestOf(w2.ask({ address: "https://social.example.com/b" }));
   w2.capture.script.set("https://social.example.com/b", refused(401));
   await w2.cr.drain({});
-  assert.equal(w2.capture.calls.at(-1).opts.captureRequest.credential.secret, "pw");
-  assert.deepEqual([w2.req(id).code, w2.req(id).source_reason], ["CAPTURE_SOURCE_REFUSED", "login"]);
+  assert.equal(w2.capture.calls.at(-1)?.opts.captureRequest.credential?.secret, "pw");
+  assert.deepEqual([w2.req(id)?.code, w2.req(id)?.source_reason], ["CAPTURE_SOURCE_REFUSED", "login"]);
 });
 
 test("R46 R42 a request refused for a login on a host since marked a platform is not retried with a login: the retry is refused MEMBER_CAPTURE_ONLY and nothing is written; an unseen one still answers CAPTURE_REQUEST_NOT_RETRYABLE; withdrawn, it is retryable", async () => {
@@ -160,7 +160,7 @@ test("R46 R42 a request refused for a login on a host since marked a platform is
   const mc = requestOf(w.ask({ address: "https://social2.example.com/x" }));
   w.capture.script.set("https://social.example.com/in/jane", refused(401));
   await w.cr.drain({});
-  assert.deepEqual([w.req(id).code, w.req(id).source_reason], ["CAPTURE_SOURCE_REFUSED", "login"]);
+  assert.deepEqual([w.req(id)?.code, w.req(id)?.source_reason], ["CAPTURE_SOURCE_REFUSED", "login"]);
   w.cr.markPlatform({ host: "social.example.com" }, { viewer: V("ann") });
   const before = w.rows(`SELECT * FROM capture_requests ORDER BY request`);
   const a = w.cr.captureRequestRetry({ request: id }, { viewer: V("ann") });
@@ -177,7 +177,7 @@ test("R46 R42 a request refused for a login on a host since marked a platform is
   w.capture.script.set("https://social2.example.com/x", refused(407));
   w.st.sql.exec(`UPDATE capture_requests SET state='requested' WHERE request=?`, mc);
   await w.cr.drain({ now: w.clock.ms + 120_000 });
-  assert.equal(w.req(mc).code, "MEMBER_CAPTURE_ONLY");
+  assert.equal(w.req(mc)?.code, "MEMBER_CAPTURE_ONLY");
   memberOnly(w.cr.captureRequestRetry({ request: mc }, { viewer: V("ann") }), "drain-refused");
   /* withdrawn, the source's refusal is answered as R42 says */
   w.cr.unmarkPlatform({ host: "social.example.com" }, { viewer: V("ann") });
@@ -261,5 +261,5 @@ test("R47 both tables are declared explicitly through record-core's declareTable
   w.cr.markPlatform({ host: "social.example.com" }, { viewer: V("ann") });
   w.record.purge({});
   assert.equal(count(w), 0);
-  assert.equal(w.row(`SELECT count(*) AS n FROM capture_request_platforms`).n, 1, "a reset corpus does not lift a mark");
+  assert.equal(w.row(`SELECT count(*) AS n FROM capture_request_platforms`)?.n, 1, "a reset corpus does not lift a mark");
 });
