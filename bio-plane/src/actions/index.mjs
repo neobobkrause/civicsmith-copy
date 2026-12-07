@@ -3697,8 +3697,6 @@ export class Actions {
    *  list (no name this module reads so is a list's own). @param {FrontMap | FrontList} v @param {string} k
    *  @returns {FrontValue | undefined} */
   static #memberOf(v, k) { return Array.isArray(v) ? undefined : v[k]; }
-  /** Whether `v` is a list (`Array.isArray`), its items unknown. @param {unknown} v @returns {v is readonly unknown[]} */
-  static #isList(v) { return Array.isArray(v); }
 
   /** R9, R64, R65: "the action's date": the first `sent` entry's day, else the day it was created; null when neither
    *  is a calendar day. Answered with its basis.
