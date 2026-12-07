@@ -5,7 +5,9 @@
 import { seeded, V } from "../fixture.mjs";
 
 const FIELDS = [{ name: "id", type: "string" }, { name: "dept", type: "string" }, { name: "note", type: "string" }, { name: "amount", type: "number" }];
+/** A CSV of about `mib` MiB over FIELDS. @param {number} mib @returns {string} */
 export function csv(mib) {
+  /** @param {number} i */
   const line = (i) => `r${i},d${i % 20},${"note ".repeat(14)}${i % 97},${i % 1000}`;
   const lines = [FIELDS.map((f) => f.name).join(",")];
   let size = 0;
@@ -17,7 +19,9 @@ async function main() {
   const mib = Number(process.env.CALC_BIG_MIB || 20);
   const w = seeded();
   const source = w.csv(csv(mib));
-  const bytes = w.ev.m.get(w.content.contentRow(source).capture_sha).byteLength;
+  const ev = w.ev, row = w.content.contentRow(source);
+  if (!ev || !row) throw new Error("the evidence store and the source's content row are held");
+  const bytes = ev.m.get(row.capture_sha).byteLength;
   let peak = 0;
   const sample = () => { const m = process.memoryUsage(); peak = Math.max(peak, m.heapUsed + m.arrayBuffers); };
   const timer = setInterval(sample, 5);

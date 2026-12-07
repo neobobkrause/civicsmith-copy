@@ -45,3 +45,5 @@ Written only by ARCH (Process4 build text 2, section 8). One line per subject be
 - Further providers state their own code (civil-time, id-spaces, subresources, record-core, attestation, entities) — arch/further-providers-state-their-own-code-civil-time-id-spaces-subresources-record-.md
 - Unknown values a module reads from its own channel (R2) — arch/unknown-values-a-module-reads-from-its-own-channel.md
 - A user states the host its providers accept — arch/a-user-states-the-host-its-providers-accept.md
+- A conversion leaves unstated what a provider cannot yet take — arch/a-conversion-leaves-unstated-what-a-provider-cannot-yet-take.md
+- inquiry's tests pinned to inquiry-grammar's old wording — arch/inquiry-s-tests-pinned-to-inquiry-grammar-s-old-wording.md

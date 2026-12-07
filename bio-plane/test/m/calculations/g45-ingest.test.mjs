@@ -8,16 +8,21 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { seeded, V } from "./fixture.mjs";
 import { INGEST_INLINE_MAX, INGEST_INLINE_ROWS, INGEST_CHUNK, INGEST_REASON_MAX, INGEST_ROWS_MAX, calculationsOps } from "../../../src/calculations/index.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { Calculations, ChunkRow, IngestMoneyArgs } from "../../../src/calculations/index.mjs" */
 
 const FIELDS = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }];
 const ROLES = { payer: { role: "payer", scheme: "ellery_person" }, payee: { role: "payee", scheme: "ellery_person" }, amount: { role: "amount" } };
 const BIND = { amount: "amount", payer: "payer", payee: "payee", kind: { value: "payment" }, phase: { value: "actual" },
   stage: { value: "paid" }, basis: { value: "cash" }, currency: { value: "USD" }, period: { value: "2025-07-01/2026-06-30" } };
+/** @param {string} s */
 const sha1 = (s) => createHash("sha256").update(s).digest("hex");
+/** @param {string} s */
 const bytes = (s) => Buffer.byteLength(s);
 const LIMIT = 2_098_176;
 
 /* a world with two registered persons (P001, P002); `payers(i)` names the payer of row i ("P001" resolves, anything else does not) */
+/** @param {number} rows @param {(i: number) => string} payers @param {{ project?: string | null }} [opts] */
 async function setup(rows, payers, { project = null } = {}) {
   const w = seeded();
   w.person("Pat Quill", "P001");
@@ -27,14 +32,18 @@ async function setup(rows, payers, { project = null } = {}) {
   const t = await w.table(text, FIELDS, { roles: ROLES }, project ? { project } : {});
   const b = w.c.adoptBinding({ table: t.sha, roles: BIND, by: V("bob") });
   assert.equal(b.ok, true, JSON.stringify(b).slice(0, 300));
+  if (!b.ok) assert.fail("adopted");
   return { w, t, b };
 }
+/** @param {{ c: Calculations }} w @param {{ binding: string }} b @param {IngestMoneyArgs} [extra] */
 const act = (w, b, extra = {}) => w.c.ingestMoney({ binding: b.binding, rows: "all", reason: "the whole ledger is the request's subject", by: V("bob"), ...extra });
 /* G55: an act over INGEST_INLINE_ROWS answers started; its slices run until it is done */
+/** @param {{ c: Calculations }} w @param {string} key */
 async function drain(w, key) {
-  for (let k = 0; k < 50; k++) { const t = await w.c.ingestTick(); assert.equal(t.ok, true, JSON.stringify(t)); if (w.c.ingestOf(key).state === "done") return; }
+  for (let k = 0; k < 50; k++) { const t = await w.c.ingestTick(); assert.equal(t.ok, true, JSON.stringify(t)); if (w.c.ingestOf(key)?.state === "done") return; }
   assert.fail("the ingest did not finish");
 }
+/** @param {World} w */
 const largest = (w) => Math.max(...w.rows(`SELECT length(CAST(rows_json AS BLOB)) a, length(CAST(written_json AS BLOB)) b, length(CAST(not_written_json AS BLOB)) c, length(CAST(reason AS BLOB)) d FROM calc_ingests`)
   .flatMap((r) => [r.a, r.b, r.c, r.d]), ...w.rows(`SELECT length(CAST(chunk AS BLOB)) a FROM calc_ingest_parts`).map((r) => r.a), 0);
 
@@ -42,15 +51,17 @@ test("R14 (G45 a, G55): rows \"all\" over 18,098 rows, most payers not identifie
   const { w, b } = await setup(18098, (i) => (i % 60 === 0 ? "P001" : `U${String(i).padStart(6, "0")}`));
   const s = await act(w, b);
   assert.equal(s.ok, true, JSON.stringify(s).slice(0, 300));
+  if (!s.ok || !("state" in s)) assert.fail("started");
   assert.equal(s.state, "ingesting");
   assert.equal(s.rows_total, 18098);
   assert.equal(w.money.calls.length, 0, "the act itself writes no fact");
   await drain(w, s.ingest);
   const kept = w.c.ingestOf(s.ingest);
+  if (!kept) assert.fail("the ingest is recorded");
   assert.equal(kept.written.length, 302);
   assert.equal(kept.not_written.length, 18098 - 302, "every row is listed, cut nowhere");
   assert.ok(kept.not_written.every((x) => x.reason === "PAYER_NOT_IDENTIFIED"));
-  assert.deepEqual(kept.not_written.map((x) => x.row), Array.from({ length: 18098 }, (_, i) => i).filter((i) => i % 60 !== 0), "in row order");
+  assert.deepEqual(kept.not_written.map((x) => x.row), Array.from({ length: 18098 }, (/** @type {unknown} */ _, i) => i).filter((i) => i % 60 !== 0), "in row order");
   assert.ok(largest(w) < 1024 * 1024, `the largest bound value is ${largest(w)} B`);
   assert.ok(largest(w) < LIMIT);
   assert.deepEqual(kept.rows, "all");
@@ -60,26 +71,29 @@ test("R14 (G45 a, G55): rows \"all\" over 18,098 rows, most payers not identifie
 });
 
 test("R14 (G45 b): controls: 200 rows, and about 3,000 unwritten rows (under the inline max), are stored in calc_ingests alone, byte for byte as before, with no piece", async () => {
-  for (const [rows, payers, expectWritten] of [[200, (i) => (i % 2 ? "P001" : `U${i}`), 100], [3000, (i) => `U${String(i).padStart(5, "0")}`, 0]]) {
+  for (const [rows, payers, expectWritten] of /** @type {[number, (i: number) => string, number][]} */ ([[200, (i) => (i % 2 ? "P001" : `U${i}`), 100], [3000, (i) => `U${String(i).padStart(5, "0")}`, 0]])) {
     const { w, b } = await setup(rows, payers);
     const r = await act(w, b);
     assert.equal(r.ok, true);
+    if (!r.ok || !("written" in r)) assert.fail("the rows are listed");
     assert.equal(r.written.length, expectWritten);
     const row = w.rows(`SELECT * FROM calc_ingests`)[0];
-    assert.equal(row.rows_json, JSON.stringify("all"));
-    assert.equal(row.written_json, JSON.stringify(r.written), "the text json() made, unchanged");
-    assert.equal(row.not_written_json, JSON.stringify(r.not_written));
+    assert.equal(row?.rows_json, JSON.stringify("all"));
+    assert.equal(row?.written_json, JSON.stringify(r.written), "the text json() made, unchanged");
+    assert.equal(row?.not_written_json, JSON.stringify(r.not_written));
     assert.equal(w.count("calc_ingest_parts"), 0, "no piece");
-    assert.deepEqual(w.c.ingestOf(r.ingest).not_written, r.not_written);
+    assert.deepEqual(w.c.ingestOf(r.ingest)?.not_written, r.not_written);
   }
 });
 
 /* a table of `n` unidentified rows whose payers are `len(i)` characters long: the act's not_written size */
+/** @param {number} n @param {(i: number) => number} len */
 async function sized(n, len) {
   const { w, b } = await setup(n, (i) => "U".repeat(len(i)));
   const r = await act(w, b);
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 200));
-  const stored = w.rows(`SELECT not_written_json AS c FROM calc_ingests`)[0].c;
+  if (!r.ok || !("written" in r)) assert.fail("the rows are listed");
+  const stored = w.rows(`SELECT not_written_json AS c FROM calc_ingests`)[0]?.c;
   return { w, r, size: bytes(JSON.stringify(r.not_written)), stored };
 }
 
@@ -90,6 +104,7 @@ test("R14 (G45 c): a not_written value of INGEST_INLINE_MAX bytes is inline, one
   const guess = await sized(2600, () => 60);
   const n = Math.floor(2600 * INGEST_INLINE_MAX / guess.size) - 1;
   assert.ok(n <= INGEST_INLINE_ROWS, "the case stays an inline act");
+  /** @type {number[]} */
   const lens = new Array(n).fill(60);
   const first = await sized(n, (i) => lens[i]);
   let delta = INGEST_INLINE_MAX - first.size;
@@ -103,17 +118,19 @@ test("R14 (G45 c): a not_written value of INGEST_INLINE_MAX bytes is inline, one
   const over = await sized(n, (i) => lens[i]);
   assert.equal(over.size, INGEST_INLINE_MAX + 1);
   assert.ok(over.w.count("calc_ingest_parts") >= 1, "one byte more is in pieces");
-  assert.deepEqual(over.w.c.ingestOf(over.r.ingest).not_written, over.r.not_written);
+  assert.deepEqual(over.w.c.ingestOf(over.r.ingest)?.not_written, over.r.not_written);
   /* a payer value of non-ASCII characters and an astral pair, at every edge of a chunk */
+  /** @param {number} i */
   const wild = (i) => `Ü${"😀".repeat(20)}${i}`;
   const { w, b } = await setup(3000, (i) => wild(i));
   const r = await act(w, b);
   assert.equal(r.ok, true);
-  const parts = w.rows(`SELECT chunk FROM calc_ingest_parts WHERE kind='not_written' ORDER BY seq`).map((x) => x.chunk);
+  if (!r.ok || !("written" in r)) assert.fail("the rows are listed");
+  const parts = /** @type {ChunkRow[]} the module's own pieces (R14) */ (w.rows(`SELECT chunk FROM calc_ingest_parts WHERE kind='not_written' ORDER BY seq`)).map((x) => x.chunk);
   assert.ok(parts.length >= 2, "pieces");
   for (const p of parts) assert.ok(p.length <= INGEST_CHUNK && !/^[\udc00-\udfff]/.test(p) && !/[\ud800-\udbff]$/.test(p), "no pair is split at a piece's edge");
   assert.equal(parts.join(""), JSON.stringify(r.not_written));
-  assert.deepEqual(w.c.ingestOf(r.ingest).not_written, r.not_written, "round-trips exactly");
+  assert.deepEqual(w.c.ingestOf(r.ingest)?.not_written, r.not_written, "round-trips exactly");
 });
 
 test("R14 (G45 c2): a text whose 262,144th character is the low half of a pair is cut one earlier, so no piece splits a pair", async () => {
@@ -123,7 +140,8 @@ test("R14 (G45 c2): a text whose 262,144th character is the low half of a pair i
     const { w, b } = await setup(3000, (i) => `${"x".repeat(55 + pad)}😀${i % 10}`);
     const r = await act(w, b);
     assert.equal(r.ok, true);
-    const parts = w.rows(`SELECT chunk FROM calc_ingest_parts WHERE kind='not_written' ORDER BY seq`).map((x) => x.chunk);
+    if (!r.ok || !("written" in r)) assert.fail("the rows are listed");
+    const parts = /** @type {ChunkRow[]} the module's own pieces (R14) */ (w.rows(`SELECT chunk FROM calc_ingest_parts WHERE kind='not_written' ORDER BY seq`)).map((x) => x.chunk);
     if (parts.length < 2) continue;
     found = true;
     for (const p of parts) assert.ok(!/^[\udc00-\udfff]/.test(p) && !/[\ud800-\udbff]$/.test(p));
@@ -146,9 +164,10 @@ test("R14 (G45 d): a repeat of the same call writes no second row and no second 
 test("R14 (G45 e, G55): the listed-rows form with 90,000 explicit rows stores rows_json in pieces, runs in slices, and ingestOf returns the list and every row", async () => {
   const n = 90000;
   const { w, b } = await setup(5, (i) => `U${i}`);   /* the rows beyond the table are listed not written NO_SUCH_ROW, cheaply */
-  const rows = Array.from({ length: n }, (_, i) => i);
+  const rows = Array.from({ length: n }, (/** @type {unknown} */ _, i) => i);
   const r = await w.c.ingestMoney({ binding: b.binding, rows, by: V("bob") });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 200));
+  if (!r.ok || !("state" in r)) assert.fail("started");
   assert.equal(r.state, "ingesting");
   assert.ok(bytes(JSON.stringify(rows)) > INGEST_INLINE_MAX, "the list itself passes the inline max");
   assert.deepEqual(w.rows(`SELECT DISTINCT kind FROM calc_ingest_parts ORDER BY kind`).map((x) => x.kind), ["rows"]);
@@ -156,6 +175,7 @@ test("R14 (G45 e, G55): the listed-rows form with 90,000 explicit rows stores ro
   assert.deepEqual(w.rows(`SELECT DISTINCT kind FROM calc_ingest_parts ORDER BY kind`).map((x) => x.kind), ["not_written", "rows"]);
   assert.ok(largest(w) < 1024 * 1024);
   const kept = w.c.ingestOf(r.ingest);
+  if (!kept) assert.fail("the ingest is recorded");
   assert.deepEqual(kept.rows, rows);
   assert.equal(kept.not_written.length, n);
 });
@@ -163,8 +183,9 @@ test("R14 (G45 e, G55): the listed-rows form with 90,000 explicit rows stores ro
 test("R14 R29 (G45 f): a purge of the bundle removes the pieces with the row", async () => {
   const { w, b } = await setup(3000, (i) => `U${String(i).padStart(63, "0")}`);
   const r = await act(w, b);
+  if (!r.ok) assert.fail("asked");
   assert.ok(w.count("calc_ingest_parts") >= 1);
-  const bundle = w.rows(`SELECT bundle_id FROM calc_ingests WHERE ingest_key=?`, r.ingest)[0].bundle_id;
+  const bundle = /** @type {{ bundle_id: string | null }[]} the module's own row (R14) */ (w.rows(`SELECT bundle_id FROM calc_ingests WHERE ingest_key=?`, r.ingest))[0]?.bundle_id;
   assert.ok(bundle);
   w.record.purge({ bundleId: bundle });
   assert.equal(w.count("calc_ingests"), 0);
@@ -197,13 +218,14 @@ test("R14 (G45 i): a reason of 2,001 characters is refused BAD_REASON before any
   const before = w.snapshot();
   const bad = await act(w, b, { reason: "é".repeat(2001) });
   assert.equal(bad.ok, false);
+  if (bad.ok !== false) assert.fail("refused");
   assert.equal(bad.reason, "BAD_REASON");
   assert.equal(w.money.calls.length, 0, "no fact written");
   assert.deepEqual(w.snapshot(), before, "nothing written");
   const reason = "é".repeat(2000);
   const ok = await act(w, b, { reason });
   assert.equal(ok.ok, true);
-  assert.equal(w.rows(`SELECT reason FROM calc_ingests`)[0].reason, reason);
+  assert.equal(w.rows(`SELECT reason FROM calc_ingests`)[0]?.reason, reason);
   assert.equal(w.rows(`SELECT 1 AS x FROM calc_ingests`).length, 1);
   assert.ok(bytes("é".repeat(2000)) + 3 * INGEST_INLINE_MAX < LIMIT, "the statement's sum stays under the platform's bound");
 });
@@ -220,16 +242,18 @@ test("R14 (G45 g): an act of more than INGEST_ROWS_MAX rows is refused INGEST_TO
   assert.equal(INGEST_ROWS_MAX, 100000);
   const { w, b } = await setup(30, (i) => (i % 2 ? "P001" : `U${i}`));
   const before = w.snapshot();
-  const over = await w.c.ingestMoney({ binding: b.binding, rows: Array.from({ length: INGEST_ROWS_MAX + 1 }, (_, i) => i), by: V("bob") });
+  const over = await w.c.ingestMoney({ binding: b.binding, rows: Array.from({ length: INGEST_ROWS_MAX + 1 }, (/** @type {unknown} */ _, i) => i), by: V("bob") });
   assert.equal(over.ok, false);
+  if (over.ok !== false) assert.fail("refused");
   assert.equal(over.reason, "INGEST_TOO_LARGE");
   assert.deepEqual([over.rows, over.bound_rows], [INGEST_ROWS_MAX + 1, INGEST_ROWS_MAX]);
   assert.match(over.detail, /100000/);
   assert.equal(w.money.calls.length, 0, "no money fact");
   assert.deepEqual(w.snapshot(), before, "no row, no piece");
   /* the rows beyond the 30 held are listed not written, cheaply */
-  const at = await w.c.ingestMoney({ binding: b.binding, rows: Array.from({ length: INGEST_ROWS_MAX }, (_, i) => i), by: V("bob") });
+  const at = await w.c.ingestMoney({ binding: b.binding, rows: Array.from({ length: INGEST_ROWS_MAX }, (/** @type {unknown} */ _, i) => i), by: V("bob") });
   assert.equal(at.ok, true, JSON.stringify(at).slice(0, 200));
+  if (!at.ok || !("rows_total" in at)) assert.fail("started");
   assert.equal(at.rows_total, INGEST_ROWS_MAX, "exactly the bound is accepted and runs in the background");
   assert.ok(largest(w) < 1024 * 1024);
 });
