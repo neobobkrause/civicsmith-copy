@@ -3,6 +3,7 @@
    (R29), and none holds a post, membership, credential, interest, statement or amount (R30): those are read from their
    owners. Every row is appended and corrected forward (withdrawn with who, when and why); only `expunge` (R12) removes
    one, through record-core's tombstone (its R79). */
+/** @type {string} the tables' DDL, `--` comment lines and `;`-ended statements */
 export const PEOPLE_SCHEMA = `
 -- IDENTITY CLAIMS (R1-R6; K1488): one claim that two person records are, are not, or may be the same person. A claim
 -- LINKS and never merges (R28): the two entity ids stay two. grade is earned from basis at the write (R2), never the
@@ -200,8 +201,15 @@ CREATE TABLE IF NOT EXISTS interest_check_cursor (
 
 /* R33: the classes of each table (record-core R21). Purge: rows naming a project bundle are keyed to it; the rest clear
    only with the whole store. A row that a lawful removal may reach is `expunge: tombstone` (R12). */
+/**
+ * One of people's tables as it is declared to record-core (its R21): its name, the columns keying a row to a bundle, and
+ * its classes.
+ * @typedef {{ name: string, keys: ReadonlyArray<string>, purge: string, derive: string, version_chain: boolean, expunge: string,
+ *   export: string, sight: string }} PeopleTable
+ */
 const base = { purge: "clear", derive: "stored", version_chain: false };
-export const PEOPLE_TABLES = Object.freeze([
+/** @type {PeopleTable[]} */
+const TABLES = [
   { name: "person_facts", keys: [], ...base, expunge: "tombstone", export: "yes", sight: "source" },
   { name: "person_contacts", keys: [], ...base, expunge: "tombstone", export: "never", sight: "source" },
   { name: "identity_claims", keys: ["project"], ...base, expunge: "tombstone", export: "yes", sight: "bundle" },
@@ -216,8 +224,14 @@ export const PEOPLE_TABLES = Object.freeze([
   { name: "interest_check_gate_history", keys: [], ...base, expunge: "none", export: "admin-only", sight: "group" },
   { name: "interest_check_results", keys: ["project"], ...base, expunge: "none", export: "admin-only", sight: "bundle" },
   { name: "interest_check_cursor", keys: [], ...base, expunge: "none", export: "never", sight: "group" },
-]);
+];
+/** @type {ReadonlyArray<PeopleTable>} */
+export const PEOPLE_TABLES = Object.freeze(TABLES);
 /* The cluster cache's declaration is made by the instance, which names its rebuild (R6; record-core R77). */
+/** @type {string} */
 export const CLUSTER_TABLE = "identity_cluster";
 /* Columns added after a table was first created (R9's question, T35): added in place to a store made before them. */
-export const ADDITIVE_COLUMNS = Object.freeze([["person_facts", "question", "TEXT"], ["person_contacts", "question", "TEXT"]]);
+/** @type {Array<readonly [string, string, string]>} each `[table, column, declaration]` */
+const ADDED = [["person_facts", "question", "TEXT"], ["person_contacts", "question", "TEXT"]];
+/** @type {ReadonlyArray<readonly [string, string, string]>} each `[table, column, declaration]` */
+export const ADDITIVE_COLUMNS = Object.freeze(ADDED);

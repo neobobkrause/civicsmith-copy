@@ -8,16 +8,18 @@ const empty = world();
 /** `people.checkResults` (R24) and `people.listChecks` (R22), over the empty record: the shipped revolving-door check,
  *  gated until a gold set measures it, so no result is shown. Each takes the reader's `viewer`, as the real call does. */
 export const checkResults = {
-  checkResults: (args) => empty.p.checkResults(args),
-  listChecks: (args) => empty.p.listChecks(args),
+  checkResults: /** @param {{ project?: string | null, check?: string | null, viewer?: string | null }} args */
+    (args) => empty.p.checkResults(args),
+  listChecks: /** @param {{ viewer?: string | null }} args */ (args) => empty.p.listChecks(args),
 };
 
 /** `people.evaluateChecks` (R23) over the empty record: the one person the test world registers, evaluated, nothing left. */
-export const evaluateChecksAnswers = (args) => empty.p.evaluateChecks(args);
+export const evaluateChecksAnswers = /** @param {{ budgetMs?: number }} args */ (args) => empty.p.evaluateChecks(args);
 
 /** `people.tiesConcerning` (R20) with a bad argument (a `member` none is named): the real answer is an empty list, not
  *  a refusal; `tiesConcerning` has no refusal of its own, so the fixture gives the answer the real code gives. */
-export const tiesConcerningRefusal = (args) => empty.p.tiesConcerning(args);
+export const tiesConcerningRefusal =
+  /** @param {{ entities?: ReadonlyArray<string>, member?: string | null, viewer?: string | null }} args */ (args) => empty.p.tiesConcerning(args);
 
 /** The `person` read (`personAt`, R12 and R14) of a person one of whose facts an administrator removed on a court order,
  *  its `removed` marker `[{ground, at, by}]` as the real code answers it to a member; made fresh at each call, over a record
@@ -27,6 +29,8 @@ export const personRemoved = () => {
   const entityId = w.person("Ines Calder");
   const valid = { from: "2020-01-01", to: "2030-12-31", precision: "day", zone: "UTC" };
   const fact = w.p.recordPersonFact({ person: entityId, kind: "name", value: "Ines Calder-Voss", valid, citation: doc(w.capture("c")), by: ANN });
+  /* people's R9 answers the recorded fact's id whenever it records one, so this refuses nothing the real code answers */
+  if (!fact || !("fact_id" in fact)) throw new Error("fixture person fact refused");
   w.p.expunge({ id: fact.fact_id, ground: "court_order", order: "Order 2026-12", reason: "ordered removed", by: BOSS });
   return { entityId, viewer: ANN, read: w.p.personAt({ entityId, at: "2024-05-05", viewer: ANN }) };
 };

@@ -8,30 +8,54 @@
 import { world as dutiesWorld, E as DE } from "../duties/fixture.mjs";
 import { createRegistry } from "../../../src/connection-grammar/index.mjs";
 import { People } from "../../../src/people/index.mjs";
+/** @import { PeopleDeps } from '../../../src/people/index.mjs' */
+/** @import { Entities } from '../../../src/entities/index.mjs' */
 
+/** A citation of a captured document's first page (content R2's extent).
+ *  @typedef {{ captureSha: string, extent: { kind: "pdf-page", page: number } }} PageCitation */
+/** Such a citation with the day the record states. @typedef {PageCitation & { date: string }} DatedCitation */
+/** A captured document a test made: its capture and the information bundle holding it. @typedef {{ captureSha: string,
+ *  bundle: string }} Captured */
+/** What `world` is given: active jurisdiction profiles (null keeps the test profile), services laid over the real ones
+ *  people is handed, and the entities service people is handed in place of the real one.
+ *  @typedef {{ profiles?: unknown, deps?: PeopleDeps, entitiesOver?: ((real: Entities) => Entities) | null }} WorldOpts */
+
+/** @type {string} */
 export const ANN = "member:ann";        /* a participant of the fenced project */
+/** @type {string} */
 export const OUT = "member:out";        /* a member outside it */
+/** @type {string} */
 export const BOSS = "member:boss";      /* an active administrator */
+/** @type {string} */
 export const MACHINE = "class:daemon";
-/** The persons duties' world registers before any test's own (its filer). */
+/** @type {number} the persons duties' world registers before any test's own (its filer) */
 export const PRESET_PERSONS = 1;
 
-/** A citation of a captured document: its capture and its first page, with the day the record states when given. */
-export const doc = (c, date) => ({ captureSha: c.captureSha, extent: { kind: "pdf-page", page: 0 }, ...(date ? { date } : {}) });
+/**
+ * A citation of a captured document: its capture and its first page, with the day the record states when given.
+ * @param {{ readonly captureSha: string }} c the capture
+ * @param {string} [date] the day the record states; absent or empty is none
+ * @returns {PageCitation | DatedCitation}
+ */
+export const doc = (c, date) => (date ? { captureSha: c.captureSha, extent: { kind: "pdf-page", page: 0 }, date }
+  : { captureSha: c.captureSha, extent: { kind: "pdf-page", page: 0 } });
 
 /* A fresh world. `profiles` sets the active jurisdiction profiles after the world is built (null keeps the test
    profile); `deps` lays services over the real ones people is handed; `entitiesOver(real)` answers the entities
    service people is handed instead of the real one (for what no held profile can express). */
+/** @param {WorldOpts} [opts] */
 export function world({ profiles = null, deps: over = {}, entitiesOver = null } = {}) {
   const dw = dutiesWorld();
   const { st, host, record, membership, content, prov, ev, entities, lines, money, duties, clock } = dw;
   for (const [m, role] of [["ann", "member"], ["out", "member"], ["boss", "admin"]]) dw.sw.member(m, { role });
   if (profiles !== null) record.setSetting("jurisdiction_profiles", profiles, "admin");
+  /** @param {string} what @param {unknown} r @returns {never} */
   const fail = (what, r) => { throw new Error(`fixture ${what} refused: ${JSON.stringify(r).slice(0, 400)}`); };
 
   /* sources R9: a held source answers its rung; any other id NO_SUCH_SOURCE */
+  /** @type {Set<string>} */
   const S = new Set();
-  const sources = { rungOf: ({ source }) => (S.has(source) ? { ok: true, source, rung: "unknown" } : { ok: false, reason: "NO_SUCH_SOURCE" }) };
+  const sources = { rungOf: /** @param {{ source: string }} args */ ({ source }) => (S.has(source) ? { ok: true, source, rung: "unknown" } : { ok: false, reason: "NO_SUCH_SOURCE" }) };
 
   const registry = createRegistry();
   let tick = 0;
@@ -41,25 +65,27 @@ export function world({ profiles = null, deps: over = {}, entitiesOver = null } 
   const p = new People(st, deps);
   p.migrate();
 
-  let project = null, docs = 0;
+  /** @type {string | null} */
+  let project = null;
+  let docs = 0;
   const w = {
     st, host, record, membership, prov, content, entities, real: entities, ev, lines, money, duties, p, deps, registry, S, dw, clock,
-    rows: (q, ...a) => st.rows(q, ...a),
-    one: (q, ...a) => st.rows(q, ...a)[0] || null,
-    /** The fenced project (one per world), owned by ann: `out` sees none of it. */
+    rows: /** @param {string} q @param {...unknown} a */ (q, ...a) => st.rows(q, ...a),
+    one: /** @param {string} q @param {...unknown} a */ (q, ...a) => st.rows(q, ...a)[0] || null,
+    /** The fenced project (one per world), owned by ann: `out` sees none of it. @returns {string} */
     project() {
       if (!project) project = dw.project("ann");
       return project;
     },
     /** A captured document (an information bundle holding one capture, read, with a passage minted); `fenced` files its
-     *  bundle in the fenced project. */
+     *  bundle in the fenced project. @param {string} name @param {{ fenced?: boolean }} [opts] @returns {Captured} */
     capture(name, { fenced = false } = {}) {
       const ps = dw.passage(`${name.replace(/[^A-Za-z0-9]/g, "").slice(0, 24) || "doc"}${++docs}`);
       if (fenced) st.sql.exec(`UPDATE bundles SET project=? WHERE bundle_id=?`, w.project(), ps.bundleId);
       return { captureSha: ps.capSha, bundle: ps.bundleId };
     },
     /** An open inquiry (a question, record-core R37's `object_type: inquiry`) through promotion; `fenced` files it in
-     *  the fenced project. Its bundle id. */
+     *  the fenced project. Its bundle id. @param {{ fenced?: boolean }} [opts] @returns {string} */
     question({ fenced = false } = {}) {
       const id = `INQ-2026-${String(++docs).padStart(4, "0")}`;
       const md = ["---", `id: ${id}`, "object_type: inquiry", "schema: inquiry@1", `title: "Question ${id}"`, "current_state: open",
@@ -71,41 +97,56 @@ export function world({ profiles = null, deps: over = {}, entitiesOver = null } 
       if (fenced) st.sql.exec(`UPDATE bundles SET project=? WHERE bundle_id=?`, w.project(), id);
       return id;
     },
+    /** A person registered through the real `entities`. Its id. @param {string} label @param {string[]} [aliases] */
     person(label, aliases = []) {
       const r = entities.createEntity({ kind: "person", label, aliases, note: "a person the test registers", declaredBy: ANN });
       if (!r.ok) fail("person", r);
       return r.entity_id;
     },
+    /** An entity of `kind` registered through the real `entities`, with the fields of `extra`. Its id.
+     *  @param {string} kind @param {string} label @param {{ readonly [field: string]: unknown }} [extra] */
     entity(kind, label, extra = {}) {
       const r = entities.createEntity({ kind, label, note: "a subject the test registers", declaredBy: ANN, ...extra });
       if (!r.ok) fail("entity", r);
       return r.entity_id;
     },
-    /** A scheme identifier held on an entity (entities R43), on a cited register; `valid` its validity. */
+    /** A scheme identifier held on an entity (entities R43), on a cited register; `valid` its validity.
+     *  @param {string} e @param {string} scheme @param {string} v @param {unknown} [valid] */
     identify(e, scheme, v, valid = null) {
       const r = entities.addIdentifier({ entityId: e, scheme, id: v, valid, basis: "the register the test cites", by: ANN });
       if (!r.ok) fail("identifier", r);
       return r;
     },
     /** A line (lines R1) on ann's testimony, or on a passage of a fenced capture (`fenced`); a `holds` line is held in
-     *  the capacity given (default appointed), with its title as written when `title` is given. Its id. */
+     *  the capacity given (default appointed), with its title as written when `title` is given. Its id.
+     *  @param {string} kind @param {string} from @param {string} to
+     *  @param {{ readonly from?: string | null, readonly to?: string | null, readonly precision?: string, readonly zone?: string }} valid
+     *  @param {{ capacity?: string, title?: string, fenced?: boolean }} [opts] */
     line(kind, from, to, valid, { capacity, title, fenced = false } = {}) {
       const basis = fenced ? (() => { const c = w.capture("fenced line", { fenced: true }); return { captureSha: c.captureSha, extent: { kind: "pdf-page", page: 0 } }; })()
         : { statement: `the ${kind} the test states` };
-      const r = lines.recordLine({ kind, from, to, ...(kind === "holds" ? { capacity: capacity ?? "appointed" } : {}), ...(title ? { title } : {}),
-        valid: { precision: "day", zone: "UTC", from: null, to: null, ...valid }, basis, by: ANN });
-      if (!r.ok) fail("line", r);
+      /** @type {{ kind: string, from: string, to: string, role?: undefined, capacity?: string, title?: string, valid: object, basis: object,
+       *  by: string }} */
+      const ask = { kind, from, to, valid: { precision: "day", zone: "UTC", from: null, to: null, ...valid }, basis, by: ANN };
+      if (kind === "holds") ask.capacity = capacity ?? "appointed";
+      if (title) ask.title = title;
+      const r = lines.recordLine(ask);
+      /* lines' answer carries line_id whenever it is ok (its R1), so the third test refuses nothing more */
+      if (!("ok" in r) || !r.ok || !("line_id" in r)) fail("line", r);
       return r.line_id;
     },
     /** An event (events R6) attested by ann's testimony, dated `when.start` (a day) or undated, with its participants
-     *  `[{entity, role}]` stated by that attestation. Its id. */
+     *  `[{entity, role}]` stated by that attestation. Its id.
+     *  @param {string} kind @param {{ readonly start?: string } | null | undefined} when
+     *  @param {ReadonlyArray<{ readonly entity: string, readonly role: string }>} [participants] */
     event(kind, when, participants = []) {
       const r = ev.createEvent({ kind, attestations: [{ testimony: `I saw the ${kind}.`, ...(when && when.start ? { value: when.start } : {}) }],
         participants: participants.map((x) => ({ entityId: x.entity, role: x.role, attestation: 0 })), by: ANN });
       if (!r.ok) fail("event", r);
       return r.event_id;
     },
-    /** A money fact (money R1) read from a fresh passage: kind, the parties `{entity}`, amount. Its id. */
+    /** A money fact (money R1) read from a fresh passage: kind, the parties `{entity}`, amount. Its id.
+     *  @param {{ kind: string, from: { readonly entity: string }, to: { readonly entity: string }, amount?: string }} fact */
     fact({ kind, from, to, amount = "100.00" }) {
       const ps = dw.passage();
       const r = money.recordFact({ amount, as_read: `$${amount}`, currency: "USD", sign: "+", precision: "exact", kind, phase: "actual",
@@ -115,7 +156,8 @@ export function world({ profiles = null, deps: over = {}, entitiesOver = null } 
       if (!r.ok) fail("money fact", r);
       return r.fact_id;
     },
-    /** A person's duty (duties R3), declared by bob under a held standard binding them. Its id. */
+    /** A person's duty (duties R3), declared by bob under a held standard binding them. Its id.
+     *  @param {string} obligor @param {{ readonly [field: string]: unknown }} [over] fields laid over the declaration's */
     duty(obligor, over = {}) {
       const r = dw.declare({ obligor, obligee: DE.group, performance: { act: "file a statement of interests" },
                              source: { ...dw.fields().source, binds: "every filer of a statement of interests" }, ...over });
