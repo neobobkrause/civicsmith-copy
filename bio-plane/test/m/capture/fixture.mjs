@@ -13,29 +13,28 @@ import { membershipOf } from "../../../src/membership/index.mjs";
 import { credentialsOf } from "../../../src/credentials/index.mjs";
 import { Capture } from "../../../src/capture/index.mjs";
 import { holdsRegister } from "../provenance/fixtures.mjs";
-/** @import { RecordCore } from '../../../src/record-core/index.mjs' */
+/** @import { RecordCore, SqlHandle, Row } from '../../../src/record-core/index.mjs' */
 /** @import { CaptureInstanceEnv } from '../../../src/capture/index.mjs' */
+/** @import { CaptureGovernor } from '../../../src/acquisition/index.mjs' */
 /** @import { Credentials, MovedServices } from '../../../src/credentials/index.mjs' */
 /** @import { Holds } from '../../../src/provenance/index.mjs' */
 
 /** A value node:sqlite stores or reads back. @typedef {string | number | bigint | Uint8Array | null} SqlCell */
 /** A row node:sqlite answers, column by column. @typedef {{[column: string]: SqlCell}} SqlRow */
 /**
- * The stand-in storage's SQL: one statement run, its rows answered as node:sqlite reads them; `undefined` is bound as
- * null, and node:sqlite judges each other binding itself. It states no `databaseSize`.
- * @typedef {Object} FixtureSql
- * @property {(q: string, ...args: unknown[]) => SqlRow[]} exec
- * @property {number} [databaseSize] never present
- */
-/**
- * The node:sqlite stand-in for Durable Object storage, holding record-core's schema and provenance R48's two contract
- * tables.
+ * The node:sqlite stand-in for Durable Object storage (capture's `CaptureStorage`), holding record-core's schema and
+ * provenance R48's two contract tables. Its `sql` is record-core's `SqlHandle`: one statement run, its rows answered as
+ * node:sqlite reads them (an array); `undefined` is bound as null, and node:sqlite judges each other binding itself. It
+ * states no `databaseSize`.
  * @typedef {Object} FixtureStorage
  * @property {DatabaseSync} db the database itself
- * @property {FixtureSql} sql
+ * @property {SqlHandle} sql
  * @property {<T>(fn: () => T) => T} transactionSync runs `fn` as one savepoint, rolled back when it throws
  * @property {undefined} [storage] never present: a storage is not a Durable Object's state
  */
+/** One statement run on `db`, its rows answered as node:sqlite reads them; `undefined` is bound as null.
+ *  @param {DatabaseSync} db @param {string} q @param {unknown[]} args @returns {SqlRow[]} */
+const allRows = (db, q, args) => db.prepare(q).all(...args.map((a) => (a === undefined ? null : a)));
 
 /** @type {(b: string | Uint8Array | ArrayBuffer) => string} the SHA-256 of text (its UTF-8) or bytes, lowercase hex */
 export const sha = (b) => createHash("sha256").update(typeof b === "string" ? Buffer.from(b) : b instanceof ArrayBuffer ? Buffer.from(b) : Buffer.from(b)).digest("hex");
@@ -47,7 +46,7 @@ export function storage() {
   /** @type {FixtureStorage} */
   const s = {
     db,
-    sql: { exec(q, ...args) { return db.prepare(q).all(...args.map((a) => (a === undefined ? null : a))); } },
+    sql: { exec(q, ...args) { return allRows(db, q, args); } },
     /** @template T @param {() => T} fn @returns {T} */
     transactionSync(fn) {
       const sp = `sp${n++}`;
@@ -150,6 +149,18 @@ export function governor({ refuse = [], held = [] } = {}) {
   };
 }
 
+/* A governor a test hands capture only to be held and handed on (`captureOf`'s option, an instance's `governor`), which
+   none of those tests reaches: each member throws, naming itself. A fresh one each call (capture compares the governor it
+   was given by identity). */
+/** @returns {CaptureGovernor} */
+export function unreachedGovernor() {
+  return {
+    governorAdmit() { throw new Error("unreachedGovernor: governorAdmit was reached"); },
+    governorReport() { throw new Error("unreachedGovernor: governorReport was reached"); },
+    governorConfig() { throw new Error("unreachedGovernor: governorConfig was reached"); },
+    isHeld() { throw new Error("unreachedGovernor: isHeld was reached"); },
+  };
+}
 /* provenance's R5 and R13 as capture reaches them (`registerHolds`, `recordReceipt`). `registered` names the digests the
    register holds; `acquired` those an acquisition receipt names (a capture held in parts). */
 /**
@@ -164,7 +175,7 @@ export function governor({ refuse = [], held = [] } = {}) {
  * @property {unknown} [by] an upload's member
  * @property {unknown} [statement] an upload's statement of origin
  */
-/** What the stand-in's `receiptsOfCapture` answers (provenance R60). @typedef {{capture_sha: unknown, rows: SqlRow[], observations: number}} FixtureReceiptsOfCapture */
+/** What the stand-in's `receiptsOfCapture` answers (provenance R60): each row as the table holds it. @typedef {{capture_sha: unknown, rows: Row[], observations: number}} FixtureReceiptsOfCapture */
 /** provenance R5's question, as its fixture's `holdsRegister` takes it. @typedef {{sha?: string, bundle?: string}} HoldsAsk */
 /** A provenance that holds receipts for a set of digests (its fixture's `holdsRegister`), as this stand-in asks it. @typedef {{registerHolds: (a: HoldsAsk | undefined) => Holds}} HoldsWorld */
 /**
@@ -176,6 +187,10 @@ export function governor({ refuse = [], held = [] } = {}) {
  * @property {(r: unknown) => Promise<{ok: true, signed: true}>} signReceipt
  * @property {(q: {readonly captureSha?: unknown}) => FixtureReceiptsOfCapture} receiptsOfCapture
  * @property {(a: HoldsAsk) => Holds} registerHolds
+ * @property {undefined} [captureGrade] not on the stand-in as made: it grades nothing (capture then reads no grade); a test
+ *   that lays one on states the object it lays it on
+ * @property {undefined} [captureGrades] not on the stand-in as made
+ * @property {undefined} [capturesOf] not on the stand-in as made
  */
 /** What a test sets of the provenance stand-in. @typedef {{readonly registered?: readonly string[] | undefined, readonly acquired?: readonly string[] | undefined}} ProvenanceOptions */
 /** @param {FixtureStorage} s @param {ProvenanceOptions} [options] @returns {FixtureProvenance} */
@@ -273,7 +288,7 @@ export function fresh({ env = {}, evidence = null, gov = null, prov = undefined 
   const held = prov === undefined ? provenance(s) : prov;
   const c = new Capture(s, { record: core, env: settings, governor: given, provenance: held, credentials });
   c.migrate();
-  return { s, c, core, rows: (q, ...a) => s.sql.exec(q, ...a), prov: held };
+  return { s, c, core, rows: (q, ...a) => allRows(s.db, q, a), prov: held };
 }
 
 /* A receipt row (provenance's) and a register row, for the joins capture reads on the contract. */

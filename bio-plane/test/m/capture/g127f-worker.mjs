@@ -10,6 +10,7 @@ import { credentialsOf } from "../../../src/credentials/index.mjs";
 import { provenanceOf } from "../../../src/provenance/index.mjs";
 /** @import { EvidenceBucket, Row } from '../../../src/record-core/index.mjs' */
 /** @import { PartedBucket } from '../../../src/capture/index.mjs' */
+/** @import { CaptureGovernor } from '../../../src/acquisition/index.mjs' */
 
 /** What the probe reads of the R2 bucket beside what capture asks of it: an object's size, and the keys under a prefix.
  *  @typedef {{head: (key: string) => Promise<{size: number} | null>, list: (o: {prefix: string}) => Promise<{objects: {key: string}[]}>}} ProbeBucketReads */
@@ -28,6 +29,14 @@ import { provenanceOf } from "../../../src/provenance/index.mjs";
 
 /** @param {string} d @returns {string} */
 const KEY = (d) => `bio/captures/${d}`;
+/* The governor capture holds: the probe's commands (a parted upload) fetch nothing, so none reaches it; each member throws. */
+/** @returns {CaptureGovernor} */
+const unreachedGovernor = () => ({
+  governorAdmit() { throw new Error("probe: the governor's governorAdmit was reached"); },
+  governorReport() { throw new Error("probe: the governor's governorReport was reached"); },
+  governorConfig() { throw new Error("probe: the governor's governorConfig was reached"); },
+  isHeld() { throw new Error("probe: the governor's isHeld was reached"); },
+});
 
 export class Probe extends DurableObject {
   /** @param {ProbeState} ctx @param {ProbeEnv} env */
@@ -45,7 +54,7 @@ export class Probe extends DurableObject {
     const provenance = provenanceOf(ctx, { record: core, membership: membershipOf(ctx, { record: core }) });
     provenance.migrate();
     /** @type {Capture} */
-    this.c = new Capture(ctx.storage, { record: core, env: { ...env, INSTANCE_NAME: "probe", VERSION: "0" }, governor: {}, provenance, credentials });
+    this.c = new Capture(ctx.storage, { record: core, env: { ...env, INSTANCE_NAME: "probe", VERSION: "0" }, governor: unreachedGovernor(), provenance, credentials });
     this.c.migrate();
     this.c.evidenceKey = KEY;
     /** @type {string} */

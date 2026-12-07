@@ -8,7 +8,7 @@ import { captureOf, captureOps, READ_LIMIT } from "../../../src/capture/index.mj
 import { recordOf } from "../../../src/record-core/index.mjs";
 import { governorOf } from "../../../src/host-governor/index.mjs";
 import { attestationOf } from "../../../src/attestation/index.mjs";
-/** @import { Capture, OpsFields, LinkVerdictHistory, SiteObservationIn, LinkToFile, CaptureInstanceEnv } from '../../../src/capture/index.mjs' */
+/** @import { Capture, OpsFields, LinkVerdictHistory, SiteObservationIn, LinkToFile, CaptureInstanceEnv, CaptureAttestation } from '../../../src/capture/index.mjs' */
 /** @import { DoAnswerFn, JsonFn, Stub } from '../../../src/capture/ops.mjs' */
 /** @import { Row } from '../../../src/record-core/index.mjs' */
 /** @import { RendererService } from '../../../src/render.mjs' */
@@ -269,6 +269,7 @@ test("R58 R73 (N122, K1224): captureOf answers one instance per storage, holding
   assert.equal(first.attestation, attestationOf(ctx), "a refused attestation changes nothing");
   const ctx4 = { storage: storage() };
   recordOf(ctx4).migrate();
+  /** @type {CaptureAttestation} */
   const att = { signReceipt: async () => ({ ok: true }) };
   const c4 = captureOf(ctx4, { provenance: provenance(ctx4.storage), attestation: att });
   assert.equal(c4.attestation, att, "the one captureOf was given");

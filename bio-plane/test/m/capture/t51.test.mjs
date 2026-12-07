@@ -148,7 +148,7 @@ test("R77 (T51; N1235): an upload's row names the uploader's stamp, the upload r
 function archiveWorld() {
   const f = fresh({ evidence: bucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
   for (const t of PROVENANCE_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").split(";")) if (t.trim()) f.s.db.exec(t);
-  const prov = acquisitionProvenance({ sql: f.s.sql });
+  const prov = acquisitionProvenance({ sql: { exec: f.rows } });
   f.c.provenance = prov;
   f.c.acquisition = acquisitionOf({ storage: f.s }, { record: f.core, provenance: prov, membership: { isAdministrator: () => false } });
   member(f.s, "m1");
@@ -356,7 +356,9 @@ function heldAtWorld({ gov = governor() } = {}) {
   const f = fresh({ gov });
   member(f.s, "m1"); member(f.s, "m2");
   project(f.s, "PROJ-1", "m1");
-  f.c.provenance = Object.assign(provenance(f.s), {
+  /** the stand-in, as a grade is laid on it @type {object} */
+  const stand = provenance(f.s);
+  f.c.provenance = Object.assign(stand, {
     captureGrade: /** @param {unknown} d */ (d) => ({ grade: "B", route: "direct", determined: true, basis: "measured", why: `fetched ${String(d).slice(0, 4)}` }),
   });
   return { ...f, gov };

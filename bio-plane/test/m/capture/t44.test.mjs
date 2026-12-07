@@ -5,14 +5,15 @@
    that table's own shape, standing in for doorbell's migrate. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { storage, provenance, fresh, bucket, H } from "./fixture.mjs";
+import { storage, provenance, fresh, bucket, H, unreachedGovernor } from "./fixture.mjs";
 import { Capture, captureOf, captureOps } from "../../../src/capture/index.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
+/** @import { SqlHandle } from '../../../src/record-core/index.mjs' */
 
 /* doorbell R25: the tables doorbell creates and declares. */
 const DOORBELL_TABLES = ["inbox", "knock_rate", "knock_key", "knocker_key", "doorbell_tally", "doorbell_limit_last"];
-/** @param {{readonly sql: {exec(q: string, ...args: unknown[]): readonly {readonly [k: string]: unknown}[]}}} s */
-const tablesOf = (s) => s.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table'`).map((r) => r.name);
+/** @param {{readonly sql: SqlHandle}} s */
+const tablesOf = (s) => [...s.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table'`)].map((r) => r.name);
 /* Every method of the instance whose name speaks of a fingerprint or a knock, called as the door window would call one. */
 const askEveryFingerprint = async (c) => {
   for (let o = c; o && o !== Object.prototype; o = Object.getPrototypeOf(o))
@@ -30,7 +31,7 @@ test("R87 (T44, N870): capture answers no source fingerprint: neither the instan
   const ctx = { storage: s };
   const record = recordOf(ctx, {});
   record.migrate();
-  const c = captureOf(ctx, { record, governor: {}, provenance: provenance(s), env: { KNOCK_FINGERPRINT_KEY: "bound" } });
+  const c = captureOf(ctx, { record, governor: unreachedGovernor(), provenance: provenance(s), env: { KNOCK_FINGERPRINT_KEY: "bound" } });
   c.migrate();
   assert.equal(fingerprintOf(c), undefined, "captureOf(ctx).sourceFingerprint is undefined");
   assert.equal("sourceFingerprint" in c, false);
@@ -85,5 +86,5 @@ test("R87 (T44, N870): capture's acts read and write no table of doorbell's, eve
   } finally { s.sql.exec = exec; }
   assert.ok(seen.length > 20, `capture's acts ran (${seen.length} statements)`);
   assert.deepEqual(seen.filter((q) => doorbells(q).length), [], "no statement names a doorbell table");
-  assert.deepEqual(s.sql.exec(`SELECT id, v FROM knock_key`).map((r) => ({ ...r })), [{ id: 1, v: "held" }], "knock_key untouched");
+  assert.deepEqual([...s.sql.exec(`SELECT id, v FROM knock_key`)].map((r) => ({ ...r })), [{ id: 1, v: "held" }], "knock_key untouched");
 });

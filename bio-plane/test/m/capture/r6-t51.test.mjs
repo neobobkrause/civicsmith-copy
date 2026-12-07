@@ -112,7 +112,7 @@ function nullFormat(n) {
   for (const t of PROVENANCE_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").split(";")) if (t.trim()) f.s.db.exec(t);
   /** @type {string[]} */
   const registered = [];
-  const prov = acquisitionProvenance({ sql: f.s.sql, registered });
+  const prov = acquisitionProvenance({ sql: { exec: f.rows }, registered });
   f.c.provenance = prov;
   f.c.acquisition = acquisitionOf({ storage: f.s }, { record: f.core, provenance: prov, membership: { isAdministrator: () => false } });
   /** @type {{id: string, d: string}[]} */
@@ -189,7 +189,9 @@ const ADDR = "https://big.example/file.pdf";
 function looked() {
   const f = fresh({ gov: governor() });
   f.s.sql.exec(`INSERT INTO members (member_id, cover, role, status, created, updated) VALUES ('m1', 'c', 'member', 'active', '2026-01-01', '2026-01-01')`);
-  f.c.provenance = Object.assign(provenance(f.s), { captureGrade: () => ({ grade: "B", route: "direct", determined: true, basis: "measured" }) });
+  /** the stand-in, as a grade is laid on it @type {object} */
+  const stand = provenance(f.s);
+  f.c.provenance = Object.assign(stand, { captureGrade: () => ({ grade: "B", route: "direct", determined: true, basis: "measured" }) });
   const d = H("a1");
   f.s.sql.exec(`INSERT INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha, row_version)
                 VALUES ('INFO-1', 'information', 'g', 't', 'collected', '2026-02-01T00:00:00Z', '2026-02-01T00:00:00Z', 'x', 1)`);

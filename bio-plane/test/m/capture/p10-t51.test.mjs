@@ -48,7 +48,7 @@ function world({ latency = 0, exam = 0 } = {}) {
   for (const t of PROVENANCE_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").split(";")) if (t.trim()) f.s.db.exec(t);
   /** @type {string[]} */
   const registered = [];
-  const prov = acquisitionProvenance({ sql: f.s.sql, registered });
+  const prov = acquisitionProvenance({ sql: { exec: f.rows }, registered });
   f.c.provenance = prov;
   f.c.acquisition = acquisitionOf({ storage: f.s }, { record: f.core, provenance: prov, membership: { isAdministrator: () => false } });
   f.c.registerReader("batch-examination", "ratification", (id) => { calls.exam.set(id, (calls.exam.get(id) || 0) + 1); spin(exam); return { eligible: true }; });

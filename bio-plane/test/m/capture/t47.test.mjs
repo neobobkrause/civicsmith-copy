@@ -19,13 +19,13 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { RecordCore, BundleGrammar } from '../../../src/record-core/index.mjs' */
 /** @import { FixtureProvenance } from '../acquisition/fixture.mjs' */
 /** @import { AnswerValue, AcquireAnswer } from '../../../src/acquisition/index.mjs' */
-/** @import { SqlRow, FixtureSql } from './fixture.mjs' */
-/** @import { JsonValue } from '../../../src/record-core/index.mjs' */
+/** @import { SqlRow } from './fixture.mjs' */
+/** @import { JsonValue, SqlHandle } from '../../../src/record-core/index.mjs' */
 /** @import { ZipEntry } from '../../make-zip.mjs' */
 /** @import { DatabaseSync } from 'node:sqlite' */
 
 /** The archive world: this module's fixture, and provenance as acquisition's tests stand it in.
- *  @typedef {{readonly s: {readonly db: DatabaseSync, readonly sql: FixtureSql},
+ *  @typedef {{readonly s: {readonly db: DatabaseSync, readonly sql: SqlHandle},
  *             readonly c: Capture, readonly core: RecordCore, readonly prov: FixtureProvenance}} ArchiveWorld */
 /** The held list's rows by document, as a test reads them. @typedef {{readonly ok: true, readonly held: readonly {readonly bundle_id: string}[]} | {readonly ok: false}} HeldPage */
 
@@ -64,7 +64,9 @@ function heldWorld() {
   /* provenance's grade: one answer per digest, recorded so the row can be compared with it whole */
   /** @type {string[]} */
   const graded = [];
-  f.c.provenance = Object.assign(provenance(s), {
+  /** the stand-in, as a grade is laid on it @type {object} */
+  const stand = provenance(s);
+  f.c.provenance = Object.assign(stand, {
     /** @param {string} d */
     captureGrade(d) {
       graded.push(d);
@@ -140,7 +142,7 @@ test("R77 (T47; N979): grade is null when provenance does not answer (no capture
 function archiveWorld() {
   const f = fresh({ evidence: bucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
   for (const t of PROVENANCE_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").split(";")) if (t.trim()) f.s.db.exec(t);
-  const prov = acquisitionProvenance({ sql: f.s.sql });
+  const prov = acquisitionProvenance({ sql: { exec: f.rows } });
   f.c.provenance = prov;
   f.c.acquisition = acquisitionOf({ storage: f.s }, { record: f.core, provenance: prov, membership: { isAdministrator: () => false } });
   f.s.sql.exec(`INSERT INTO members (member_id, cover, role, status, created, updated) VALUES ('m1', 'c', 'member', 'active', '2026-01-01', '2026-01-01')`);
