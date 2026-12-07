@@ -14,6 +14,9 @@ import { tmpdir } from "node:os";
 import { Miniflare } from "miniflare";
 import { captureOp } from "../../../src/capture/ops.mjs";
 import { readerFor } from "./reader.mjs";
+/** @import { Answered } from '../../../src/capture/ops.mjs' */
+/** The probe object's envelope, as its own `/acquire` and `/extractread` write it. @typedef {{ok?: unknown, result: {status?: number, body?: unknown} & {[k: string]: unknown}}} ProbeEnvelope */
+/** The door's answer to the acquire, as this probe reads it. @typedef {{document: {reading?: unknown}, reading_pending?: unknown}} ReadAnswer */
 
 const dir = process.argv[2];
 if (!dir) { console.error("usage: g27-reset.probe.mjs <dir>"); process.exit(2); }
@@ -49,24 +52,28 @@ try {
   const ns = await mf.getDurableObjectNamespace("PROBE");
   let stubs = 0;
   const store = () => { stubs++; return ns.get(ns.idFromName("p")); };
+  /** @param {unknown} o @param {number} [status] @returns {Response} */
   const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
-  const doAnswer = async (res) => { try { const r = await res; const out = await r.json(); return out.ok === true ? { answered: true, result: out.result, reply: { status: r.status, body: out } } : { answered: false }; } catch { return { answered: false }; } };
+  /** @param {Promise<Response>} res @returns {Promise<Answered>} */
+  const doAnswer = async (res) => { try { const r = await res; const out = /** @type {ProbeEnvelope} the probe object's own envelope */ (await r.json()); if (out.ok === true) return { answered: true, result: out.result, reply: { status: r.status, body: out } }; return { answered: false }; } catch { return { answered: false }; } };
   // fixtures-contract: answer-envelope door-helpers
-  const h = { json, storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502), doAnswer, storageAbsent: () => json({}, 503),
+  const h = { json, storeSilent: (/** @type {string} */ op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502), doAnswer, storageAbsent: () => json({}, 503),
     cls: "member", member: true, sessMember: "member:ann", storeName: "bio",
-    readAcquired: readerFor({ doAnswer, storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502) }) };
+    readAcquired: readerFor({ doAnswer, storeSilent: (/** @type {string} */ op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502) }) };
   const quiet = console.error;
   console.error = () => {};
+  /** @type {Response | null | undefined} */
   let res;
   try {
     res = await captureOp("acquire", new Request("https://p/?op=acquire", { method: "POST", body: JSON.stringify({ locator: "https://t.example/d" }) }),
       new URL("https://p/?op=acquire"), { CAPTURES: { put() {}, get() {} } }, store, h);
   } finally { console.error = quiet; }
-  const b = await res.json();
+  if (!res) throw new TypeError("Cannot read properties of null (reading 'json')");
+  const b = /** @type {ReadAnswer} capture's own op answer */ (await res.json());
   /* The same stub after the reset: does it answer? (Cloudflare: reusing a stub after it throws is not to be relied on.) */
   await mf.dispatchFetch("http://probe/").catch(() => {});
   const ns2 = await mf.getDurableObjectNamespace("PROBE");
   const same = ns2.get(ns2.idFromName("p"));
   console.log(JSON.stringify({ status: res.status, read: b.document.reading ?? null, reading_pending: b.reading_pending ?? false, stubs_made: stubs,
-    same_stub_after_reset_answers: await same.fetch("http://x/extractread").then((r) => r.ok, () => false) }));
+    same_stub_after_reset_answers: await same.fetch("http://x/extractread").then((/** @type {Response} */ r) => r.ok, () => false) }));
 } finally { await mf.dispose(); }
