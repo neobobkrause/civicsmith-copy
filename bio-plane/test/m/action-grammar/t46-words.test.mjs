@@ -8,8 +8,14 @@ import assert from "node:assert/strict";
 import * as AG from "../../../src/action-grammar/index.mjs";
 import { T45_ROWS, ROWS_NOW, T46_TAKEN, T46_KEPT, wordsEn } from "./t45-rows.mjs";
 import { ROW_NAMES, pushed } from "./fixture.mjs";
+/** @import { Finding } from '../../../src/record-grammar/frontmatter.mjs' */
+/** @import { T45Code } from './t45-rows.mjs' */
+/** An arm driven over a findings list. @typedef {(findings: Finding[]) => unknown} Arm */
 
 const C = AG.ACTION_CATALOGUE_CHECKS;
+/** Every row of the module's tables, as `[code, row]`. */
+const allRows = () => ROW_NAMES.flatMap((n) => Object.entries(AG[n]));
+/** `words.json`'s `en` for `key`, asserted held. @param {string} key @returns {string} */
 const en = (key) => {
   const w = wordsEn(key);
   assert.ok(typeof w === "string" && w.length > 0, `words.json holds ${key}`);
@@ -33,17 +39,21 @@ test("R26: ACTION_GRAMMAR_WORDS is frozen and holds exactly the twenty-four rows
   for (const code of T46_TAKEN) {
     const row = C[code];
     assert.deepEqual(Object.keys(row), ["check", "where", "translation"], code);
-    assert.deepEqual([row.check, row.where], [T45_ROWS[code].check, T45_ROWS[code].where], `${code}: number and where unmoved`);
+    assert.deepEqual([row.check, row.where], [T45_ROWS[code]?.check, T45_ROWS[code]?.where], `${code}: number and where unmoved`);
     assert.equal(row.translation, AG.ACTION_GRAMMAR_WORDS[`refusal.${code}`], `${code} reads refusal.${code}`);
     assert.equal(row.translation, en(`refusal.${code}`), code);
-    assert.notEqual(row.translation, T45_ROWS[code].translation, `${code}: T45's words no longer`);
+    assert.notEqual(row.translation, T45_ROWS[code]?.translation, `${code}: T45's words no longer`);
     assert.deepEqual(row, ROWS_NOW[code], code);
   }
   /* no other table holds them, and each sentence is one row's */
   for (const n of ROW_NAMES) if (n !== "ACTION_CATALOGUE_CHECKS") for (const code of T46_TAKEN) assert.ok(!(code in AG[n]), `${code} in ${n}`);
-  const all = ROW_NAMES.flatMap((n) => Object.entries(AG[n]));
+  const all = allRows();
+  /** @type {ReadonlyArray<string>} */
+  const taken = T46_TAKEN;
+  /** @type {ReadonlyArray<string | undefined>} */
+  const takenWords = Object.values(AG.ACTION_GRAMMAR_WORDS);
   for (const [code, row] of all)
-    if (!T46_TAKEN.includes(code)) assert.ok(!Object.values(AG.ACTION_GRAMMAR_WORDS).includes(row.translation), `${code} holds a taken sentence`);
+    if (!taken.includes(code)) assert.ok(!takenWords.includes(row.translation), `${code} holds a taken sentence`);
 });
 
 test("R26: C-117.32 OVERRIDE_GROUND_REFUSED, C-117.41 OFFICE_STATUS_WITHOUT_OUTCOME, C-117.55 REPLY_OWED_REFUSED and C-117.57 LAW_STAGE_UNKNOWN keep their T45 translations, not words.json's (each sentence and its requirement do not yet agree); C-117.58 MACHINE_CANNOT_SET_COPIED, which words.json does not hold, keeps its own; BEARING_REFUSED is no row here and its sentence is not taken; negative control: each kept row's words.json sentence differs from what the row reads", () => {
@@ -59,7 +69,7 @@ test("R26: C-117.32 OVERRIDE_GROUND_REFUSED, C-117.41 OFFICE_STATUS_WITHOUT_OUTC
   assert.match(en("refusal.LAW_STAGE_UNKNOWN"), /names a stage Civicsmith doesn't know/, "names Civicsmith bare (DEC-149)");
   assert.deepEqual(C.MACHINE_CANNOT_SET_COPIED, { ...T45_ROWS.MACHINE_CANNOT_SET_COPIED, translation: en("refusal.MACHINE_CANNOT_SET_COPIED") }, "C-117.58 reads its key (T50)");
   /* BEARING_REFUSED: action-replies' C-150.3, minted and re-worded there (K231, K2953) */
-  const all = ROW_NAMES.flatMap((n) => Object.entries(AG[n]));
+  const all = allRows();
   assert.ok(!all.some(([code]) => code === "BEARING_REFUSED"));
   assert.ok(!("refusal.BEARING_REFUSED" in AG.ACTION_GRAMMAR_WORDS));
   assert.ok(!all.some(([, r]) => r.translation === en("refusal.BEARING_REFUSED")));
@@ -69,6 +79,7 @@ test("R26: C-117.32 OVERRIDE_GROUND_REFUSED, C-117.41 OFFICE_STATUS_WITHOUT_OUTC
 test("R26: each code this module's arms push is answered through its row with the T46 words (the taken rows words.json's, the kept rows T45's), its finding unmoved in check, severity, message and code; negative controls: the same arm over a well-formed input pushes nothing", () => {
   const SELF = "ACTN-2026-0009-this";
   const PRESS = { state: "named", kind: "press", role: "editor", organisation: "The Paper" };
+  /** @type {Array<[T45Code, Arm, Arm | null]>} */
   const cases = [
     ["OVERRIDE_NO_GROUND", (f) => AG.overrideGroundFindings({}, f), (f) => AG.overrideGroundFindings({ ground: { kind: "legal_deadline", citation: "s.1", date: "2026-08-03" } }, f)],
     ["OVERRIDE_GROUND_REFUSED", (f) => AG.overrideGroundFindings({ ground: { kind: "legal_deadline", citation: "s.1", date: "2026-02-30" } }, f), null],
@@ -91,17 +102,22 @@ test("R26: each code this module's arms push is answered through its row with th
   for (const [code, refuse, control] of cases) {
     const found = pushed(refuse).findings;
     assert.equal(found.length, 1, `${code}: ${JSON.stringify(found)}`);
-    assert.deepEqual([found[0].check, found[0].severity, found[0].code], ["C-2.10", "error", code], code);
-    assert.ok(found[0].message.length > 0 && !found[0].message.includes(C[code].translation), `${code}: the finding's message is the arm's, not the row's`);
-    const want = T46_TAKEN.includes(code) ? en(`refusal.${code}`) : T45_ROWS[code].translation;
-    assert.equal(C[found[0].code].translation, want, `${code} answered through its row`);
+    const [first] = found;
+    assert.ok(first, code); /* the one finding asserted just above */
+    assert.deepEqual([first.check, first.severity, first.code], ["C-2.10", "error", code], code);
+    assert.ok(first.message.length > 0 && !first.message.includes(String(C[code].translation)), `${code}: the finding's message is the arm's, not the row's`);
+    const want = T46_TAKEN.includes(code) ? en(`refusal.${code}`) : T45_ROWS[code]?.translation;
+    /* the row its code names: the finding's code is `code`, asserted above */
+    assert.equal(C[code].translation, want, `${code} answered through its row`);
     if (control) assert.deepEqual(pushed(control).findings, [], `${code}: control`);
   }
   /* the codes actions mints at its own sites read their rows here the same way */
   /* (R28, T47: the receipt, scope and promise rows name action-records, which raises them now) */
-  for (const code of ["DETERMINATION_NOT_NONCOMPLIANT", "MACHINE_CANNOT_SET_PARTNERS", "MACHINE_CANNOT_SET_PRESS_TERMS", "RECEIPT_NOT_ON_SENT",
+  /** @type {T45Code[]} */
+  const minted = ["DETERMINATION_NOT_NONCOMPLIANT", "MACHINE_CANNOT_SET_PARTNERS", "MACHINE_CANNOT_SET_PRESS_TERMS", "RECEIPT_NOT_ON_SENT",
     "MACHINE_CANNOT_SET_REPLY_OWED", "NO_REPLY_OWED", "STAGE_NOT_IN_LAW", "FOLLOWS_ACTION_REWRITTEN", "MACHINE_CANNOT_SET_SCOPE", "SCOPE_NO_REASON",
-    "SCOPE_UNCHANGED", "MACHINE_CANNOT_RECORD_PROMISE", "PROMISE_REFUSED"]) {
+    "SCOPE_UNCHANGED", "MACHINE_CANNOT_RECORD_PROMISE", "PROMISE_REFUSED"];
+  for (const code of minted) {
     assert.match(C[code].where, /^src\/(actions|action-records)\/index\.mjs /, code);
     assert.equal(C[code].translation, en(`refusal.${code}`), code);
   }

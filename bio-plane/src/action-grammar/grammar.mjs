@@ -21,15 +21,51 @@ import { BUNDLE_ID_RE, OBJECT_TYPES, proposalLabel } from "../record-grammar/ind
 import { leadLegFindings } from "../inquiry-grammar/grammar.mjs";
 import { themeLegFindings } from "../connections/checks.mjs";
 import { word, localize } from '../setup-words/index.mjs';
+/** @import { Finding } from '../record-grammar/frontmatter.mjs' */
+/** @import { ProposalLabel } from '../record-grammar/labels.mjs' */
 
-/** A finding, record-grammar's shape (its R11), with the optional `code` (REC-56 / D-206). */
+/** A finding coded for an op's refusal: the C-72 code and the sentence (`quoteFindings`, `lifecycleFindings`).
+ *  @typedef {{code: string, message: string}} CodedFinding */
+/** A list a caller hands in, its items each guarded here.
+ *  @typedef {ReadonlyArray<unknown>} List */
+/** The members of a document or entry a caller hands in, each read and guarded here.
+ *  @typedef {{[key: string]: unknown}} Members */
+/** A value `?.` reads members of: an object, an array or a function (a primitive's members read here are absent).
+ *  @param {unknown} v @returns {v is Members} */
+const hasMembers = (v) => (typeof v === 'object' && v !== null) || typeof v === 'function';
+/** A truthy object, arrays included (`v && typeof v === 'object'`).
+ *  @param {unknown} v @returns {v is Members} */
+const isObjectLike = (v) => !!v && typeof v === 'object';
+/** A truthy object that is not an array (`v && typeof v === 'object' && !Array.isArray(v)`).
+ *  @param {unknown} v @returns {v is Members} */
+const isEntry = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+/** `Array.isArray`, read as a list of values not yet guarded.
+ *  @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
+/** `list.includes(v)` for a list of texts, asked of a value not yet guarded (no text list holds NaN).
+ *  @param {readonly string[]} list @param {unknown} v @returns {boolean} */
+const holds = (list, v) => list.some((x) => x === v);
+/** An id's prefix, the text before its first `-` (`split` always answers at least one part).
+ *  @param {string} id @returns {string} */
+const idPrefix = (id) => id.split('-')[0] ?? '';
+
+/* The leg as `leadLegFindings` takes it, left unstated: inquiry-grammar states `FrontValue | undefined`, which a leg
+ * guarded here as `Members` is not, until it takes a value not yet guarded (ARCH, "A conversion leaves unstated what
+ * a provider cannot yet take"). It hands back what it is handed. */
+function leadLeg(v) { return v; }
+
+/** A finding, record-grammar's shape (its R11), with the optional `code` (REC-56 / D-206).
+ *  @param {string} check @param {'error'|'warn'|'info'} severity @param {string} message
+ *  @param {string[] | null} [repairs] @param {string} [code] @returns {Finding} */
 function f(check, severity, message, repairs, code) {
+  /** @type {Finding} */
   const out = { check, severity, message };
   if (repairs) { out.repairable = true; out.repairs = repairs; }
   if (code) out.code = code;
   return out;
 }
-/** A direction as a person reads it: the code `no_response` is written "no response". */
+/** A direction as a person reads it: the code `no_response` is written "no response".
+ *  @param {unknown} d @returns {string} */
 function plainDirection(d) { return d === 'no_response' ? 'no response' : String(d); }
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** T45 (K2845, K2849 (5)): a success record's id as `consequences` mints it, `SUC-<year>-<4 digits>`, which a `rests_on`
@@ -78,12 +114,16 @@ export const RISK_TIERS = {
  * C-2.10 refuses by name). Absent and the literal `undetermined` read as undetermined; the NUMBERS 1, 2 and
  * 3 read as themselves (a quoted "2" stays refused, exactly as before this row). Every reader takes this,
  * never the literal. */
+/** @param {unknown} v the stored `risk_tier` @returns {'undetermined' | 1 | 2 | 3 | null} */
 export function riskTierState(v) {
   if (v === undefined || v === null || v === 'undetermined') return 'undetermined';
   return v === 1 || v === 2 || v === 3 ? v : null;
 }
 
-/** REC-195's label, kept by name for its readers (`actions`, `action-clocks`): the `governing_laws` case. */
+/** REC-195's label, kept by name for its readers (`actions`, `action-clocks`): the `governing_laws` case.
+ *  @template T
+ *  @param {T} proposedBy
+ *  @returns {ProposalLabel<T>} */
 export function lawProposalLabel(proposedBy) {
   return proposalLabel(proposedBy, 'governing_laws');
 }
@@ -142,12 +182,16 @@ export const RFC_RESPONSE_WINDOW_PRECEDENT = {
  *  commitment the date derives from). RFC_RESPONSE_WINDOW_PRECEDENT carries
  *  GAO's 7-30 days as a CITATION for a surface to show; nothing here compares a
  *  date against it, because a window this project invented would be this
- *  project asserting a deadline nobody agreed to. */
+ *  project asserting a deadline nobody agreed to.
+ *  @param {unknown} fm the action's front matter, guarded here
+ *  @param {Finding[]} findings pushed to in place
+ *  @returns {void} */
 export function actionBasisFindings(fm, findings) {
-  const legs = Array.isArray(fm?.action_basis) ? fm.action_basis : [];
+  /** @type {List} */
+  const legs = hasMembers(fm) && isList(fm.action_basis) ? fm.action_basis : [];
   const REPAIRS = [localize('action-grammar.grammar.point_the_leg_at_the_finding_it', 'point the leg at the finding it rests on, or at the question it advances')];
   legs.forEach((l, i) => {
-    if (!l || typeof l !== 'object' || Array.isArray(l)) {
+    if (!isEntry(l)) {
       findings.push(f('C-2.10', 'error',
         localize('action-grammar.grammar.basis_leg_i_is_not_a', 'basis leg {i} is not a complete entry: it must name a record, and say whether the action rests on it or advances a question', { i: String(i) }), REPAIRS));
       return;
@@ -155,7 +199,7 @@ export function actionBasisFindings(fm, findings) {
     /* R30: the label the two checkers word their findings around is a plain name of the entry, never its field path. */
     const label = localize('action-grammar.grammar.basis_leg_label', 'basis leg {i}', { i: String(i) });
     /* MK-4 / C-54.1: an action resting on a LEAD rests on nothing found. */
-    if (leadLegFindings(label, l, findings)) return;
+    if (leadLegFindings(label, leadLeg(l), findings)) return;
     /* D-162 / C-81.1: an action resting on a THEME rests on a member's lens, not on anything found. */
     if (themeLegFindings(label, l, findings)) return;
     const target = typeof l.target === 'string' ? l.target : '';
@@ -167,27 +211,28 @@ export function actionBasisFindings(fm, findings) {
     else if (!BUNDLE_ID_RE.test(target)) {
       findings.push(f('C-2.10', 'error',
         localize('action-grammar.grammar.basis_leg_i_names_string_which', "basis leg {i} names '{String}', which is not a valid record id", { i: String(i), String: String(l.target).slice(0, 40) }), REPAIRS));
-    } else if (OBJECT_TYPES[target.split('-')[0]] === 'action') {
+    } else if (OBJECT_TYPES[idPrefix(target)] === 'action') {
       findings.push(f('C-2.10', 'error',
         localize('action-grammar.grammar.basis_leg_i_points_at_an_action', "basis leg {i} points at '{target}', which is an action. An action does not rest on our own action: evidence for what we did is evidence somebody else produced", { i: String(i), target: String(target) }),
         [localize('action-grammar.grammar.point_the_leg_at_the_finding_or', 'point the leg at the finding or the question, not at another action')]));
     }
-    if (!ACTION_BASIS_KINDS.includes(l.kind)) {
+    if (!holds(ACTION_BASIS_KINDS, l.kind)) {
       findings.push(f('C-2.10', 'error',
         localize('action-grammar.grammar.basis_leg_i_must_say', "basis leg {i} must say whether the action rests on a finding or advances a question, not '{String}'", { i: String(i), String: String(l.kind).slice(0, 40) }), REPAIRS));
     }
   });
 
-  if (fm?.action_kind === 'request_for_comment') {
-    const disclosed = legs.filter((l) => l && typeof l === 'object' && l.kind === 'advances'
+  if (hasMembers(fm) && fm.action_kind === 'request_for_comment') {
+    const disclosed = legs.filter((l) => isObjectLike(l) && l.kind === 'advances'
       && typeof l.target === 'string' && BUNDLE_ID_RE.test(l.target)
-      && OBJECT_TYPES[l.target.split('-')[0]] === 'inquiry');
+      && OBJECT_TYPES[idPrefix(l.target)] === 'inquiry');
     if (!disclosed.length) {
       findings.push(f('C-2.10', 'error',
         localize('action-grammar.grammar.a_request_for_comment_must_name', "A request for comment must name the specific questions it puts to the subject: add each one under 'Advances', chosen from your team's record. A comment request without specifics gives the subject nothing to answer."),
         [localize('action-grammar.grammar.choose_each_question_the_request', "choose each question the request puts to the subject, and mark it 'Advances'")]));
     }
-    const clock = Array.isArray(fm.clock) ? fm.clock : [];
+    /** @type {List} */
+    const clock = isList(fm.clock) ? fm.clock : [];
     if (!clock.length) {
       findings.push(f('C-2.10', 'error',
         localize('action-grammar.grammar.request_for_comment_states_window', 'a request for comment states the response window it gave, as a dated entry with its own basis. The team sets the window; {source} is the precedent to reason from, and nothing here enforces it', { source: String(RFC_RESPONSE_WINDOW_PRECEDENT.source) }),
@@ -220,15 +265,19 @@ export function actionBasisFindings(fm, findings) {
  *  `author` IS SERVER-STAMPED and this check only requires its PRESENCE. A
  *  document carrying an account with no author is refused; a document carrying
  *  a FALSE author is not something a pure check can see, and `actions`'
- *  write overwriting the field is what makes it true. */
+ *  write overwriting the field is what makes it true.
+ *  @param {unknown} fm the action's front matter, guarded here
+ *  @param {Finding[]} findings pushed to in place
+ *  @returns {void} */
 export function correspondenceFindings(fm, findings) {
-  const entries = Array.isArray(fm?.correspondence) ? fm.correspondence : [];
+  /** @type {List} */
+  const entries = hasMembers(fm) && isList(fm.correspondence) ? fm.correspondence : [];
   entries.forEach((e, i) => {
-    if (!e || typeof e !== 'object' || Array.isArray(e)) {
+    if (!isEntry(e)) {
       findings.push(f('C-2.10', 'error', localize('action-grammar.grammar.correspondence_i_is_not_an', 'entry {i} of the correspondence is not a complete entry', { i: String(i) })));
       return;
     }
-    if (!CORRESPONDENCE_DIRECTIONS.includes(e.direction)) {
+    if (!holds(CORRESPONDENCE_DIRECTIONS, e.direction)) {
       findings.push(f('C-2.10', 'error',
         localize('action-grammar.grammar.correspondence_i_direction_is_not', "entry {i} is marked '{String}', but it must be sent, received, or no response", { i: String(i), String: String(e.direction).slice(0, 40) }),
         [localize('action-grammar.grammar.record_a_non_response_as_direction', 'record a non-response as a no response entry, dated by when the reply was due')]));
@@ -305,19 +354,24 @@ export function correspondenceFindings(fm, findings) {
 export const QUOTE_KEYS = ['quote_amount', 'quote_currency', 'quote_basis', 'quote_answers', 'quote_revises'];
 const QUOTE_NUMBER_RE = /^-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/;
 const ORD_RE = /^\d+$/;
+/** @param {unknown} e a correspondence entry @returns {boolean} whether it carries any `quote_` key */
 export function isQuoteEntry(e) {
-  return !!e && typeof e === 'object' && !Array.isArray(e)
+  return isEntry(e)
     && Object.keys(e).some((k) => k.startsWith('quote_'));
 }
+/** @param {unknown} amount the amount as quoted @returns {number | null} its value, or null for no number */
 export function quoteValue(amount) {
   const s = amount === null || amount === undefined ? '' : String(amount).trim();
   return QUOTE_NUMBER_RE.test(s) ? Number(s.replace(/,/g, '')) : null;
 }
+/** @param {unknown} entries the correspondence ledger @param {number} i the entry's position
+ *  @returns {CodedFinding[]} */
 export function quoteFindings(entries, i) {
+  /** @type {CodedFinding[]} */
   const out = [];
-  if (!Array.isArray(entries)) return out;
+  if (!isList(entries)) return out;
   const e = entries[i];
-  if (!isQuoteEntry(e)) return out;
+  if (!isEntry(e) || !isQuoteEntry(e)) return out;
   if (e.direction !== 'received') {
     out.push({ code: 'QUOTE_NOT_ON_RECEIVED', message:
       localize('action-grammar.grammar.quote_i_is_on_a_sent', "entry {i} carries a quote, but it is marked '{String}'. A quote is what a body sent back, so it belongs on a received entry", { i: String(i), String: plainDirection(e.direction) }) });
@@ -332,18 +386,19 @@ export function quoteFindings(entries, i) {
     out.push({ code: 'QUOTE_NO_CURRENCY', message:
       localize('action-grammar.grammar.quote_i_carries_a_quote_with', 'entry {i} carries a quote with no currency: the currency is kept as quoted and is never inferred', { i: String(i) }) });
   }
+  /** @param {unknown} v @returns {number | null} */
   const ordOf = (v) => (v === null || v === undefined || !ORD_RE.test(String(v).trim()))
     ? null : Number(String(v).trim());
   const a = ordOf(e.quote_answers);
   const sent = a !== null && a < i ? entries[a] : null;
-  if (!sent || typeof sent !== 'object' || sent.direction !== 'sent') {
+  if (!isObjectLike(sent) || sent.direction !== 'sent') {
     out.push({ code: 'QUOTE_ANSWERS_NO_SENT', message:
       localize('action-grammar.grammar.quote_i_answers_string_which', "entry {i} answers entry '{String}', which is not an earlier sent entry: a quote answers a request this record holds, and the request's own text is its scope", { i: String(i), String: String(e.quote_answers ?? '').slice(0, 20) }) });
   }
   if (e.quote_revises !== undefined && e.quote_revises !== null && e.quote_revises !== '') {
     const r = ordOf(e.quote_revises);
     const prior = r !== null && r < i ? entries[r] : null;
-    if (!prior || typeof prior !== 'object' || prior.direction !== 'received' || !isQuoteEntry(prior)) {
+    if (!isObjectLike(prior) || prior.direction !== 'received' || !isQuoteEntry(prior)) {
       out.push({ code: 'QUOTE_REVISES_NO_QUOTE', message:
         localize('action-grammar.grammar.quote_i_revises_string_which', 'entry {i} revises entry \'{String}\', which is not an earlier quote: a revision names the quote it revises, and both entries stand', { i: String(i), String: String(e.quote_revises).slice(0, 20) }) });
     }
@@ -385,6 +440,8 @@ export function quoteFindings(entries, i) {
  *  never on the list is therefore not refused here; the read says `on_list: false` for it.
  *
  *  @returns {{code: string, message: string}[]} */
+/** Read by an entry's direction as a property key (`lifecycleFindings`).
+ *  @type {{sent: string[], received: string[], [direction: string]: string[]}} */
 export const CORRESPONDENCE_STAGES = {
   sent: ['request', 'fee_waiver_request', 'appeal', 'court_filing'],
   received: ['acknowledgement', 'fee_estimate', 'fee_waiver_decision', 'extension_notice', 'production',
@@ -395,26 +452,31 @@ export const CORRESPONDENCE_STAGES = {
 export const CORRESPONDENCE_OUTCOMES = ['granted', 'denied', 'partial', 'reversed', 'affirmed', 'none_stated', 'none_exists'];
 export const DECISION_STAGES = ['fee_waiver_decision', 'denial', 'appeal_decision', 'court_decision'];
 export const LIFECYCLE_KEYS = ['stage', 'follows', 'outcome', 'exemptions', 'due_by', 'due_cite'];
+/** @param {unknown} entries the correspondence ledger @param {number} i the entry's position
+ *  @returns {CodedFinding[]} */
 export function lifecycleFindings(entries, i) {
+  /** @type {CodedFinding[]} */
   const out = [];
-  if (!Array.isArray(entries)) return out;
+  if (!isList(entries)) return out;
   const e = entries[i];
-  if (!e || typeof e !== 'object' || Array.isArray(e)) return out;
+  if (!isEntry(e)) return out;
+  /** @param {unknown} v @returns {string} */
   const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
   const stage = str(e.stage), follows = str(e.follows), outcome = str(e.outcome);
   const exemptions = str(e.exemptions), dueBy = str(e.due_by), dueCite = str(e.due_cite);
   if (stage) {
-    const legal = CORRESPONDENCE_STAGES[e.direction] || [];
+    const legal = CORRESPONDENCE_STAGES[String(e.direction)] || [];
     if (!legal.includes(stage)) {
       out.push({ code: 'STAGE_NOT_OF_DIRECTION', message:
         localize('action-grammar.grammar.entry_stage_is_not_one', 'entry {i} is marked as the \'{stage}\' stage, which a \'{direction}\' entry cannot be: {v1}', { i: String(i), stage: String(stage.slice(0, 40)), direction: plainDirection(e.direction), v1: String(legal.length ? `one of ${legal.join(', ')}` : localize('action-grammar.grammar.a_non_response_has_no', 'a non-response has no stage; it names the entry it awaited')) }) });
     }
   }
+  /** @type {unknown} */
   let prior = null;
   if (follows) {
     const n = /^\d+$/.test(follows) ? Number(follows) : null;
     prior = n !== null && n < i ? entries[n] : null;
-    if (!prior || typeof prior !== 'object') {
+    if (!isObjectLike(prior)) {
       out.push({ code: 'FOLLOWS_NO_ENTRY', message:
         localize('action-grammar.grammar.correspondence_i_follows_string_names', "entry {i} names entry '{follows}', which is not an earlier entry in this record. Each stage names the entry it answers or follows, by its position counted from zero", { i: String(i), follows: String(follows.slice(0, 20)) }) });
       prior = null;
@@ -423,7 +485,7 @@ export function lifecycleFindings(entries, i) {
     out.push({ code: 'FOLLOWS_NO_ENTRY', message:
       localize('action-grammar.grammar.correspondence_i_is_a_naming', "entry {i} is a '{stage}' that names no entry it follows: each stage after the request names the entry it answers or follows, so the record reads as one chain", { i: String(i), stage: String(stage) }) });
   }
-  if (stage === 'appeal' && follows && prior
+  if (stage === 'appeal' && follows && isObjectLike(prior)
       && !(prior.direction === 'received' && str(prior.outcome))) {
     out.push({ code: 'APPEAL_NAMES_NO_DECISION', message:
       localize('action-grammar.grammar.correspondence_i_is_an_appeal', 'entry {i} is an appeal of entry {follows}, which is not a decision: an appeal names the decision it appeals, a received entry with an outcome', { i: String(i), follows: String(follows) }) });

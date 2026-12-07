@@ -29,6 +29,86 @@ import { machineCaseRefusal, operatorCaseRefusal, testimonyCaseRefusal, attribut
          attributionStaleRefusal } from "./refusals.mjs";
 import { localize } from "../setup-words/index.mjs";
 
+/** @import { RatifyEnv, DoStub, GateFacts, ImageSha, PartedRows, FindingCopy, CaseState, CaseContainer, Assemble,
+ *    RecordFailure, PublishAnswer, Ask } from "./finding.mjs" */
+/** @import { BundleImage } from "../record-core/index.mjs" */
+/** @import { HeldPart } from "../provenance/index.mjs" */
+/** @import { GateFinding } from "../gate.mjs" */
+/** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
+ *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
+const unstated = (v) => v;
+
+/* ---- the kinds this module reads, holds and answers ---- */
+
+/** The store's reply as a relay answers it: its status and its envelope. @typedef {{status: number, body: object}} StoreReply */
+/** What `doAnswer` reads of a reply that is the store's own refusal (answer-envelope R3): its `reply`, relayed as given.
+ *  @typedef {{refused: true, answered?: false, reply: StoreReply, correlation?: undefined, result?: unknown}} StoreRefused */
+/** What `doAnswer` reads of any other reply: whether the store answered, the correlation id of its own internal error, and
+ *  the answer's `result`, of no stated kind until the act reads it.
+ *  @typedef {{refused?: false, answered?: boolean, correlation?: string, result?: unknown, reply?: StoreReply}} StoreHeard */
+/** A store read through the control plane's chokepoint. @typedef {StoreRefused | StoreHeard} StoreOut */
+/** The gate's verdict as the store half answers it, every member absent where the store answered none.
+ *  @typedef {{gateVersion?: string, ok?: boolean, findings?: GateFinding[], warnings?: number}} RegisterGate */
+/** R4, N417: the store half's `ratifygate` answer: the gate's verdict and, D-556, the parts of each whole-hash row the
+ *  gate admitted as held in parts. @typedef {RegisterGate & {parted?: [string | null, HeldPart[]][] | null}} RatifyGateAnswer */
+/** bias's gate arm (C-26.1–C-26.7, bias R9), handed in by the control plane: the gate with the bias findings joined.
+ *  @typedef {(image: unknown, gate: RegisterGate) => RegisterGate | null | undefined} WithBiasChecks */
+/**
+ * What the control plane hands the acts (`ctx`): its envelope helpers, what it decided about the caller, the store's name
+ * and bindings, and the services this module does not reach itself.
+ * @typedef {Object} RatifyCtx
+ * @property {RatifyEnv} env
+ * @property {(body: object, status?: number) => Response} json
+ * @property {(reply: Promise<Response>) => Promise<StoreOut>} doAnswer
+ * @property {(op: string, correlation?: string) => Response} storeSilent
+ * @property {((out: StoreRefused) => Response) | null} [storeRefusal]
+ * @property {string} storeName
+ * @property {string} cls the caller's token class
+ * @property {{tokenId: string} | null} [aiCred] the minted agent credential, for the `ai` class
+ * @property {boolean} viaSession whether the caller arrived through a member's own session
+ * @property {string} sessViewer
+ * @property {unknown} [sessRights] the session row, read only by `deliveringPrincipal`
+ * @property {WithBiasChecks} withBiasChecks
+ * @property {string} STORE_SILENT_REASON
+ * @property {string} STORE_SILENT_DETAIL
+ * @property {((name: string, ms: number) => void) | null} [stateTiming] the door's clock
+ * @property {Assemble | null} [assembleCaseContainer]
+ * @property {RecordFailure | null} [recordCaseFileFailure]
+ */
+/** The relay's two helpers. @typedef {{json: (body: object, status?: number) => Response,
+ *  storeRefusal?: ((out: StoreRefused) => Response) | null | undefined}} Relay */
+/** The request, as the acts read it: its body parsed as JSON. @typedef {{json: () => Promise<unknown>}} RatifyRequest */
+/** R52: one member of a sitting, as the payload names it. @typedef {{id: string, sha: string, signature: string}} SittingMember */
+/** R2, R40: `op=caseratify`'s and `op=publishat`'s payload, as the act decodes its own request; each field is checked
+ *  below before it is used. @typedef {{caseId?: string, edition?: number, expectedSha?: string, sig?: string,
+ *  at?: {date?: string | null, time?: string | null} | null, members?: SittingMember[] | null}} CaseRatifyBody */
+/** R4: `op=ratify`'s payload, as the act decodes its own request. @typedef {{bundleId?: string, expectedSha?: string,
+ *  sig?: string}} RatifyBody */
+/** R35, R49: the store half's read that may carry the pre-flight's refusal (`casetestimony`, `caseapproval`).
+ *  @typedef {{refusal?: object | null}} RefusalRead */
+/** R40: the store half's answer to `publishat`. @typedef {{ok?: boolean, reason?: string}} ScheduleRead */
+/** R52: a member's commit, as the case commit answers it. @typedef {{bundleId: string, pub: PublishAnswer}} MemberCommit */
+/** R52: a member's commit whose answer names its case edition. @typedef {MemberCommit & {pub: {case: CaseState}}} CommitWithCase */
+/** R39: a material the case commit held only in the evidence store: `{sha, held}`, or a bare SHA-256 (`evidence`).
+ *  @typedef {string | {sha: string, held?: string | null}} MaterialItem */
+/** R3: the store half's case commit (`caseratify`), as this act reads it.
+ *  @typedef {{ok?: boolean, reason?: string, awaiting?: string[], completedCase?: CaseState | null,
+ *    evidenceMaterials?: MaterialItem[] | null, memberCommits?: MemberCommit[] | null}} CaseCommit */
+/** R39: what the materials' copy did. @typedef {{copied: number, present: number, missing: string[]}} MaterialsCopy */
+/** R39, R57: the copy, and which materials the evidence store answered absent. @typedef {MaterialsCopy & {absent: string[]}} MaterialsCopyDetailed */
+/** R4: the reads `op=ratify` makes before its commit, as they are issued. @typedef {{factsAsk: Promise<StoreOut>,
+ *  imgAsk: Promise<StoreOut>, listAsk: Promise<StoreOut>, gateAsk: Promise<StoreOut | null> | null}} FindingReads */
+/** R4: a finding prepared for its commit, its copy and its answer. @typedef {{bundleId: string, expectedSha: string,
+ *  sig: string, keyB64: string, attestorMember: string | null, gateVersion: string, image: BundleImage,
+ *  shas: ImageSha[], partShaSet: Set<string | null>, partedRows: PartedRows}} Prepared */
+/** R7: the gate facts' answer: the facts, or the refusal the store half answers for a bundle the viewer cannot see.
+ *  @typedef {GateFacts | {ok: false, reason?: string}} GateFactsAnswer */
+/** R4: what `weighFinding` answers: the response that stops the act, or the prepared finding.
+ *  @typedef {{response: Response, prepared?: undefined} | {prepared: Prepared, response?: undefined}} Weighed */
+/** R4, R52: how a finding is weighed: against which keys (every active signer's when none), the observations the
+ *  sitting's case document states (R52), and what a refusal of the finding's own is tagged with.
+ *  @typedef {{keys?: string[] | null, statedInSitting?: ReadonlySet<string> | null, tag?: {member?: string}}} WeighOptions */
+
 /* R17 (N339, N349; control-plane R23, R25, R30; K421, K444): ONE RULE FOR EVERY RELAY, the sub-reads inside a longer
    act included. A reply `doAnswer` reads as the store's OWN REFUSAL (`refused`: `ok: false` below 500, such as
    `BAD_JSON` or an unknown op) is relayed with the store's status, code and sentence, through the caller's
@@ -36,12 +116,15 @@ import { localize } from "../setup-words/index.mjs";
    what `storeRefusal` answers). Only a reply that is no answer is `storeSilent(op, correlation)`, carrying the
    correlation id `doAnswer` read from the store's own internal error when it gave one. Each site asks the two in that
    order, `refused` and then `answered`, in its own two lines. */
+/** @param {StoreRefused} out @param {Relay} relay @returns {Response} */
 function storeRefused(out, { json, storeRefusal }) {
   return typeof storeRefusal === "function" ? storeRefusal(out) : json(out.reply.body, out.reply.status);
 }
 
 /** The two ceremonies' dispatch (legacy-index map §4.4, moved in T18): `op=caseratify` and `op=ratify` answered with the
- *  control plane's `ctx` (the union both handlers read); any other op is not this module's, and answers null. */
+ *  control plane's `ctx` (the union both handlers read); any other op is not this module's, and answers null.
+ *  @param {string} op @param {RatifyRequest} req @param {DoStub} stub @param {RatifyCtx} ctx
+ *  @returns {Promise<Response> | null} */
 export function ratificationOp(op, req, stub, ctx) {
   if (op === "caseratify") return caseRatifyOp(req, stub, ctx);
   if (op === "publishat") return publishAtOp(req, stub, ctx);
@@ -54,22 +137,27 @@ export function ratificationOp(op, req, stub, ctx) {
      different is the SUBJECT — this act commits the CASE's own assertions, out
      of the case document, which is the signature those facts had nowhere to
      move to before this item. */
+/** R2: `op=caseratify`. @param {RatifyRequest} req @param {DoStub} stub @param {RatifyCtx} ctx @returns {Promise<Response>} */
 export async function caseRatifyOp(req, stub, ctx) { return caseCeremony(req, stub, ctx, false); }
 
 /** R40 (DEC-147): `op=publishat`, "Publish at…": `op=caseratify`'s payload and `at: {date, time}`, every refusal
  *  `op=caseratify` answers before its commit, byte for byte and in its order (`MALFORMED` also covering an absent `at`),
  *  and then the store half (`publishat`), which calls `publish-schedule` R1 in place of the commit and answers as it
- *  does. */
+ *  does.
+ *  @param {RatifyRequest} req @param {DoStub} stub @param {RatifyCtx} ctx @returns {Promise<Response>} */
 export async function publishAtOp(req, stub, ctx) { return caseCeremony(req, stub, ctx, true); }
 
+/** @param {RatifyRequest} req @param {DoStub} stub @param {RatifyCtx} ctx @param {boolean} later @returns {Promise<Response>} */
 async function caseCeremony(req, stub, ctx, later) {
   const { env, json, doAnswer, storeSilent, storeRefusal, storeName, cls, aiCred, viaSession,
           sessViewer, sessRights } = ctx;
-  const assembleCaseContainer = ctx.assembleCaseContainer || casefile.assembleCaseContainer;
-  const recordFailure = ctx.recordCaseFileFailure || casefile.recordCaseFileFailure;
+  /* unstated: waits on publication stating worker.mjs's assembleCaseContainer and recordCaseFileFailure */
+  const assembleCaseContainer = ctx.assembleCaseContainer || unstated(casefile.assembleCaseContainer);
+  const recordFailure = ctx.recordCaseFileFailure || unstated(casefile.recordCaseFileFailure);
   const relay = { json, storeRefusal };
   /* R60 (G120): a phase of the act, stated to the door's clock when the door hands one (`stateTiming(name, ms)`); a wait here is an
      await, so the time is real. */
+  /** @param {string} name @param {number} since @returns {void} */
   const stated = (name, since) => { if (typeof ctx.stateTiming === "function") ctx.stateTiming(name, Math.max(0, Date.now() - since)); };
   const tGate = Date.now();
     /* REC-123 / C-32.13: the machine fence alone, FIRST and before the payload is read (`./refusals.mjs` holds the
@@ -87,7 +175,7 @@ async function caseCeremony(req, stub, ctx, later) {
        token classes, so a fifth binding admitted to this op later is refused without anybody remembering this line. */
     if (!viaSession)
       return json(operatorCaseRefusal(cls), 403);
-    const body = await req.json().catch(() => null);
+    const body = /** @type {CaseRatifyBody | null} the act's own request, decoded here and checked below */ (await req.json().catch(() => null));
     if (!body?.caseId || !Number.isInteger(body?.edition) || !body?.expectedSha
         || typeof body?.sig !== "string")
       return json({ ok: false, reason: "MALFORMED",
@@ -127,7 +215,8 @@ async function caseCeremony(req, stub, ctx, later) {
        statement about the record — is exactly true. */
     if (factsOut.refused) return storeRefused(factsOut, relay);
     if (!factsOut.answered) return storeSilent("caseratify/facts", factsOut.correlation);
-    const facts = factsOut.result;
+    /* unstated: waits on publication stating caseDocumentFacts' answer, which the store half relays (`casedocfacts`) */
+    const facts = unstated(factsOut.result);
     if (!facts.ok) return json({ ok: false, ...facts, store: storeName, tokenClass: cls }, 404);
 
     /* MK-1 (A) / C-53.12, and MK-7's attribution gate, C-92.10 and C-92.11 (MEMBER-KNOWLEDGE-DESIGN.md §4.1, §4.4),
@@ -157,8 +246,9 @@ async function caseCeremony(req, stub, ctx, later) {
        corroboration read is (`casetestimony`); the refusal is the pre-flight's own. A silence refuses: nothing is written. */
     if (anonOut.refused) return storeRefused(anonOut, relay);
     if (!anonOut.answered) return storeSilent("caseratify/testimony", anonOut.correlation);
-    if (anonOut.result && anonOut.result.refusal)
-      return json({ ...anonOut.result.refusal, store: storeName, tokenClass: cls }, 409);
+    const anon = /** @type {RefusalRead | null | undefined} the store half's own `casetestimony` answer */ (anonOut.result);
+    if (anon && anon.refusal)
+      return json({ ...anon.refusal, store: storeName, tokenClass: cls }, 409);
 
     if (facts.doc.doc_sha !== body.expectedSha)
       return json({ ok: false, reason: "CASE_RATIFY_STALE",
@@ -170,8 +260,9 @@ async function caseCeremony(req, stub, ctx, later) {
        rule in force nothing is refused. A silence refuses: nothing is written. */
     if (apprOut.refused) return storeRefused(apprOut, relay);
     if (!apprOut.answered) return storeSilent("caseratify/approval", apprOut.correlation);
-    if (apprOut.result && apprOut.result.refusal)
-      return json({ ...apprOut.result.refusal, store: storeName, tokenClass: cls }, 409);
+    const appr = /** @type {RefusalRead | null | undefined} the store half's own `caseapproval` answer */ (apprOut.result);
+    if (appr && appr.refusal)
+      return json({ ...appr.refusal, store: storeName, tokenClass: cls }, 409);
     /* D-57: NO_SIGNERS IS INSTANCE-WIDE and the detail must never say "for
        you" — the same sentence op=ratify carries, for the same reason. */
     if (!facts.signers.length)
@@ -183,8 +274,8 @@ async function caseCeremony(req, stub, ctx, later) {
                                   NS_RATIFY, facts.signers.map((s) => s.key_b64));
     if (!sv.ok)
       return json({ ok: false, reason: "SIG_" + sv.reason,
-                    ...(sv.keyB64 ? { keyB64: sv.keyB64 } : {}),
-                    ...(sv.detail ? { detail: sv.detail } : {}),
+                    ...("keyB64" in sv && sv.keyB64 ? { keyB64: sv.keyB64 } : {}),
+                    ...("detail" in sv && sv.detail ? { detail: sv.detail } : {}),
                     store: storeName, tokenClass: cls }, 403);
     const attestor = facts.signers.find((s) => s.key_b64 === sv.keyB64);
 
@@ -194,7 +285,7 @@ async function caseCeremony(req, stub, ctx, later) {
        the act: nothing has been written. */
     if (gateOut.refused) return storeRefused(gateOut, relay);
     if (!gateOut.answered) return storeSilent("caseratify/gate", gateOut.correlation);
-    const gate = gateOut.result || {};
+    const gate = /** @type {RegisterGate & {reason?: string}} the store half's own `casegate` answer */ (gateOut.result || {});
     if (gate.reason && !Array.isArray(gate.findings))
       return json({ ok: false, ...gate, store: storeName, tokenClass: cls }, gate.reason === "CASE_RATIFY_STALE" ? 409 : 404);
     if (!gate.ok)
@@ -208,9 +299,12 @@ async function caseCeremony(req, stub, ctx, later) {
     const preps = await Promise.all(sitting.map((m, i) =>
       weighFinding({ bundleId: m.id, expectedSha: m.sha, sig: m.signature }, ctx,
         { keys: [sv.keyB64], statedInSitting: statedIn(attr), tag: { member: m.id } }, memberReads[i])));
-    const refused = preps.find((prep) => prep.response);
+    const refused = preps.find(/** @param {Weighed} prep @returns {prep is {response: Response, prepared?: undefined}} */
+      (prep) => !!prep.response);
     if (refused) return refused.response;
-    const members = preps.map((prep) => prep.prepared);
+    /* every member was prepared: the first refusal was answered above */
+    /* unstated: waits on a run-time change that shows each member prepared (the refusal check above guarantees it) */
+    const members = preps.map(/** @param {Weighed} prep @returns {Prepared} */ (prep) => unstated(prep.prepared));
 
     /* REC-128 (R12): the SIGNATURE says who authorised (`attestor`, the verified key's member, null when absent and
        never the session); the SESSION ROW says who delivered (a member, or the founder, DEC-33), never the signature
@@ -225,11 +319,12 @@ async function caseCeremony(req, stub, ctx, later) {
         method: "POST", body: JSON.stringify({
           caseId: facts.doc.case_id, edition: Number(facts.doc.edition), docSha: facts.doc.doc_sha,
           sigArmored: body.sig, attestorKey: sv.keyB64, attestorMember: attestor?.member_id ?? null,
-          gateVersion: gate.gateVersion, deliveredBy, at: { date: body.at.date ?? null, time: body.at.time ?? null },
+          /* unstated: `later` guarantees `at`; waits on a run-time change that narrows it here */
+          gateVersion: gate.gateVersion, deliveredBy, at: { date: unstated(body.at).date ?? null, time: unstated(body.at).time ?? null },
           ...(members.length ? { members: members.map((f) => findingPublishArgs({ ...f, deliveredBy })) } : {}) }) }));
       if (sOut.refused) return storeRefused(sOut, relay);
       if (!sOut.answered) return storeSilent("publishat/schedule", sOut.correlation);
-      const sr = sOut.result || {};
+      const sr = /** @type {ScheduleRead} the store half's own `publishat` answer */ (sOut.result || {});
       if (!sr.ok)
         return json({ ok: false, ...(sr.reason ? sr : { reason: "PUBLISH_AT_FAILED", detail: sr }),
                       store: storeName, tokenClass: cls }, 409);
@@ -249,7 +344,7 @@ async function caseCeremony(req, stub, ctx, later) {
       }) }));
     if (out.refused) return storeRefused(out, relay);
     if (!out.answered) return storeSilent("caseratify/commit", out.correlation);
-    const answered = out.result;
+    const answered = /** @type {CaseCommit | null | undefined} the store half's own `caseratify` answer */ (out.result);
     stated("commit", tCommit);
     const { completedCase, evidenceMaterials, memberCommits, ...r } = answered || {};
     if (!answered || !r.ok)
@@ -269,6 +364,7 @@ async function caseCeremony(req, stub, ctx, later) {
     const reuseAsk = Promise.all(commits.map((c) => reuseCheck({ env, ask: askOf(stub, doAnswer), bundleId: c.bundleId,
                                              silentReason: ctx.STORE_SILENT_REASON, silentDetail: ctx.STORE_SILENT_DETAIL })));
     reuseAsk.catch(() => {});
+    /** @type {unknown} */
     let copyError = null;
     const [{ absent: materialsAbsent, ...materialsCopied }, copies] = await Promise.all([
       copyMaterialsDetailed(env, storeName, Array.isArray(evidenceMaterials) ? evidenceMaterials : []),
@@ -284,6 +380,7 @@ async function caseCeremony(req, stub, ctx, later) {
     stated("copy", tCopy);
     const tAssemble = Date.now();
     let container = null;
+    /** @type {Map<string, CaseContainer>} */
     const containers = new Map();
     const prior = priorOf({ missing: materialsCopied.missing, absent: materialsAbsent, copyError });
     for (const cs of editionsToAssemble(completedCase, commits)) {
@@ -301,7 +398,8 @@ async function caseCeremony(req, stub, ctx, later) {
     });
     stated("reuse", tReuse);
     /* what still awaits is the last state the commits read (a member's commit completes the edition) */
-    const lastState = [...commits].reverse().find((c) => Array.isArray(c.pub?.case?.awaiting));
+    const lastState = [...commits].reverse()
+      .find(/** @param {MemberCommit} c @returns {c is CommitWithCase} */ (c) => Array.isArray(c.pub?.case?.awaiting));
     if (lastState) r.awaiting = lastState.pub.case.awaiting;
     return json({ ok: true, ...r, gateVersion: gate.gateVersion, materials_copied: materialsCopied,
                   ...(container ? { container } : {}),
@@ -331,12 +429,16 @@ async function caseCeremony(req, stub, ctx, later) {
    changes `ok`, because the edition is committed. (T37; N757; K2206) A material held `derived`, a copy carried in place of
    its original (a photo's, case-carriage R1, R11, or, T39, a member document's, its R15, held beside it), is copied the same way and counted alike, read from where case-carriage holds it
    (`obscuredCopyKey`), never from `captures/`. `items` are `{sha, held}`; a bare SHA-256 is an `evidence` one. */
+/** @param {string} store @param {string} sha @returns {string} */
 export const obscuredCopyKey = (store, sha) => `${store}/obscured/${sha}`;
+/** @param {string} store @param {string} sha @param {string | null | undefined} held @returns {string} */
 const sourceKey = (store, sha, held) => (held === "derived" ? obscuredCopyKey(store, sha) : `${store}/captures/${sha}`);
 
 /** R60 (G120): how many materials are copied together. */
 const COPY_GROUP = 8;
 
+/** R39: the materials' copy, as the act answers it.
+ *  @param {RatifyEnv} env @param {string} storeName @param {readonly MaterialItem[]} items @returns {Promise<MaterialsCopy>} */
 export async function copyMaterials(env, storeName, items) {
   const { absent, ...out } = await copyMaterialsDetailed(env, storeName, items);
   return out;
@@ -345,11 +447,15 @@ export async function copyMaterials(env, storeName, items) {
 /** R39, R57 (G54): `copyMaterials`' copy, and which of the materials it could not copy the evidence store answered ABSENT
  *  (`absent`, a subset of `missing`: the read answered, and held nothing under the hash) as against a copy that failed
  *  (a read or a put that threw, which a later try may mend). Only the sweep reads the difference (it stops an edition for a
- *  material confirmed absent, never for one whose copy failed); the act's answer is `copyMaterials`'. */
+ *  material confirmed absent, never for one whose copy failed); the act's answer is `copyMaterials`'.
+ *  @param {RatifyEnv} env @param {string} storeName @param {readonly MaterialItem[]} items
+ *  @returns {Promise<MaterialsCopyDetailed>} */
 export async function copyMaterialsDetailed(env, storeName, items) {
+  /** @type {MaterialsCopyDetailed} */
   const out = { copied: 0, present: 0, missing: [], absent: [] };
   /* R60 (G120): the materials are copied in groups of COPY_GROUP, each group's copies together; the outcomes are counted in the
      items' order, so the answer is the one a copy one at a time gave. */
+  /** @param {MaterialItem} item @returns {Promise<{sha: string, state: "present" | "absent" | "copied" | "failed"}>} */
   const one = async (item) => {
     const { sha, held } = typeof item === "string" ? { sha: item, held: "evidence" } : item;
     const key = `${storeName}/published/${sha}`;
@@ -379,11 +485,13 @@ export async function copyMaterialsDetailed(env, storeName, items) {
      not seen. Order of operations is deliberate: verify everything, then
      commit the published rows, then copy bytes to the published bucket.
      A failure mid-copy leaves rows that a re-ratification converges. */
+/** R4–R6: `op=ratify`. @param {RatifyRequest} req @param {DoStub} stub @param {RatifyCtx} ctx @returns {Promise<Response>} */
 export async function ratifyOp(req, stub, ctx) {
   const { env, json, doAnswer, storeSilent, storeRefusal, storeName, cls, aiCred, viaSession,
           sessViewer, sessRights, withBiasChecks, STORE_SILENT_REASON, STORE_SILENT_DETAIL } = ctx;
-  const assembleCaseContainer = ctx.assembleCaseContainer || casefile.assembleCaseContainer;
-  const recordFailure = ctx.recordCaseFileFailure || casefile.recordCaseFileFailure;
+  /* unstated: waits on publication stating worker.mjs's assembleCaseContainer and recordCaseFileFailure */
+  const assembleCaseContainer = ctx.assembleCaseContainer || unstated(casefile.assembleCaseContainer);
+  const recordFailure = ctx.recordCaseFileFailure || unstated(casefile.recordCaseFileFailure);
   const relay = { json, storeRefusal };
   const op = "ratify";
     /* DEC-49 REGION is-machine-ratify-bundle — REC-123 / C-32.12. The fence alone, first,
@@ -421,7 +529,7 @@ export async function ratifyOp(req, stub, ctx) {
         ...rowOf("OPERATOR_TOKEN_CANNOT_RATIFY"), op, tokenClass: cls,
         detail: localize("ratification.ops.ratifying_is_a_members_own", "ratifying is a member's own signed act, delivered through that member's own signed-in session. The credential that asked is the operator's `{cls}`-class bearer token: the signature says who authorised publication, and the credential that delivers it decides when the record changes, so a bearer token may not carry it in (D-421).", { cls: String(cls) }) }, 403);
     /* END DEC-49 REGION is-operator-ratify-bundle */
-    const body = await req.json().catch(() => null);
+    const body = /** @type {RatifyBody | null} the act's own request, decoded here and checked below */ (await req.json().catch(() => null));
     if (!body?.bundleId || !body?.expectedSha || typeof body?.sig !== "string")
       return json({ ok: false, reason: "MALFORMED", detail: "ratify requires bundleId, expectedSha, and sig (armored SSH signature)" }, 400);
 
@@ -464,14 +572,17 @@ export async function ratifyOp(req, stub, ctx) {
       method: "POST", body: JSON.stringify(findingPublishArgs({ ...f, deliveredBy })) })));
     if (pubOut.refused) return storeRefused(pubOut, relay);
     if (!pubOut.answered) return storeSilent("ratify/publish", pubOut.correlation);
-    const pub = pubOut.result;
+    const pub = /** @type {PublishAnswer | null | undefined} the store half's own `publish` answer */ (pubOut.result);
     if (!pub?.ok)
       return json({ ok: false, ...(pub && pub.reason ? pub : { reason: "PUBLISH_FAILED", detail: pub }),
                     store: storeName, tokenClass: cls }, publishRefusalStatus(pub));
 
     /* R6: the ratified bytes to the published store, every part re-verified there (`copyFinding`). R57 (G54): the act has
        committed, so a copy that throws is stated in the 200 answer (`published.reason` `COPY_FAILED`) and never undoes it. */
-    let copy, copyError = null;
+    /** @type {FindingCopy} */
+    let copy;
+    /** @type {unknown} */
+    let copyError = null;
     try { copy = await copyFinding(env, storeName, f); }
     catch (e) { copyError = e; copy = failedCopy(e); }
     /* REC-44 / DEC-34, D-442: THE CASE CONTAINER, assembled the moment the LAST member finding of an edition is
@@ -497,9 +608,12 @@ export async function ratifyOp(req, stub, ctx) {
 }
 
 /* `ask(path, init)`, a store read through the control plane's chokepoint, for `reuseCheck`. */
-const askOf = (stub, doAnswer) => (path, init) => doAnswer(stub.fetch(init ? new Request(path, init) : path));
+/** @param {DoStub} stub @param {(reply: Promise<Response>) => Promise<StoreOut>} doAnswer @returns {Ask} */
+/* unstated: the store's answer waits on a run-time change that reads it as a ReuseRead through a check */
+const askOf = (stub, doAnswer) => (path, init) => unstated(doAnswer(stub.fetch(init ? new Request(path, init) : path)));
 
 /* R5: the status of a commit's refusal. */
+/** @param {PublishAnswer | null | undefined} pub @returns {number} */
 function publishRefusalStatus(pub) {
   return pub && (pub.reason === "EDITION_NOT_INCREMENTED" || pub.reason === "EDITION_EXISTS"
           /* CASE-2 / DEC-72: a DISAGREEMENT BETWEEN SIGNED DOCUMENTS (the case's signer and this
@@ -518,20 +632,25 @@ function publishRefusalStatus(pub) {
  *  and at once (fix round 10, cause 27a; K5057): its gate facts at the ratifier's scope, its image and the list of known ids
  *  (`list`: a sitting's one shared read), and, as soon as those three are in, the store-half gate over them (N417: it reads and
  *  writes nothing). Answers the asks; `weighFinding` weighs them in the act's order. A read still in flight when the act stops at
- *  an earlier refusal is left to finish: it writes nothing. */
+ *  an earlier refusal is left to finish: it writes nothing.
+ *  @param {{bundleId: string}} finding @param {DoStub} stub @param {RatifyCtx} ctx
+ *  @param {{viewer: string, list?: Promise<StoreOut> | null, batched?: boolean}} opts
+ *  @returns {FindingReads} */
 export function readFinding({ bundleId }, stub, ctx, { viewer, list = null, batched = false }) {
   const { doAnswer } = ctx;
   const v = encodeURIComponent(viewer);
   const factsAsk = doAnswer(stub.fetch(`http://do/gatefacts?id=${encodeURIComponent(bundleId)}&viewer=${v}`));
   const imgAsk = doAnswer(stub.fetch(`http://do/image?id=${encodeURIComponent(bundleId)}&viewer=${v}`));
   const listAsk = list || doAnswer(stub.fetch(`http://do/list?viewer=${v}`));
+  /** @param {StoreOut | null | undefined} out */
   const readable = (out) => out && !out.refused && out.answered;
   /* the gate is asked only over answers the act would hand it; any other answer is weighed (refused or silent) before the gate's.
      `batched` (a sitting, R52): `readSitting` asks the gate for the whole sitting in one call and sets `gateAsk` itself. */
   const gateAsk = batched ? null : (async () => {
     const [factsOut, imgOut, listOut] = await Promise.all([factsAsk, imgAsk, listAsk]);
-    if (!readable(factsOut) || !readable(imgOut) || !readable(listOut) || !factsOut.result?.ok) return null;
-    const facts = factsOut.result;
+    if (!readable(factsOut) || !readable(imgOut) || !readable(listOut)
+        || !(/** @type {GateFactsAnswer | null | undefined} the store half's own `gatefacts` answer */ (factsOut.result))?.ok) return null;
+    const facts = /** @type {GateFacts} the store half's own `gatefacts` answer, ok above */ (factsOut.result);
     return doAnswer(stub.fetch(new Request("http://do/ratifygate", {
       method: "POST", body: JSON.stringify({
         bundleId, image: imgOut.result, knownIds: [...new Set((listOut.result || []).map((b) => b.bundle_id))],
@@ -551,20 +670,25 @@ export function readFinding({ bundleId }, stub, ctx, { viewer, list = null, batc
 /** R52 / R60 (fix round 10): the reads of a sitting, as `readFinding` makes them for each member, but the store-half gate for
  *  every member the act would gate is asked ONCE, in one `ratifygate` call (`{members: [...]}`), not once each: each member's
  *  answer is the store's answer for its own body, in the sitting's order, and a store refusal or silence is each member's. A
- *  member the act would not gate (its facts, image or list not readable, or its facts not ok) is not in the call, as before. */
+ *  member the act would not gate (its facts, image or list not readable, or its facts not ok) is not in the call, as before.
+ *  @param {readonly SittingMember[]} members @param {DoStub} stub @param {RatifyCtx} ctx
+ *  @param {{viewer: string, list: Promise<StoreOut> | null}} opts
+ *  @returns {FindingReads[]} */
 export function readSitting(members, stub, ctx, { viewer, list }) {
   const { doAnswer } = ctx;
   const reads = members.map((m) => readFinding({ bundleId: m.id }, stub, ctx, { viewer, list, batched: true }));
+  /** @param {StoreOut | null | undefined} out */
   const readable = (out) => out && !out.refused && out.answered;
   const ready = reads.map((r) => Promise.all([r.factsAsk, r.imgAsk, list]).then(([factsOut, imgOut, listOut]) =>
-    readable(factsOut) && readable(imgOut) && readable(listOut) && factsOut.result?.ok
+    readable(factsOut) && readable(imgOut) && readable(listOut)
+      && (/** @type {GateFactsAnswer | null | undefined} the store half's own `gatefacts` answer */ (factsOut.result))?.ok
       ? { factsOut, imgOut, listOut } : null));
   const batch = Promise.all(ready).then(async (rows) => {
     const picked = rows.flatMap((row, i) => (row ? [i] : []));
     if (!picked.length) return { picked, out: null };
     const body = { members: picked.map((i) => {
       const { factsOut, imgOut, listOut } = rows[i];
-      const facts = factsOut.result;
+      const facts = /** @type {GateFacts} the store half's own `gatefacts` answer, ok above */ (factsOut.result);
       return { bundleId: members[i].id, image: imgOut.result,
                knownIds: [...new Set((listOut.result || []).map((b) => b.bundle_id))],
                registers: facts.registers, publishedRegistry: facts.publishedRegistry,
@@ -577,7 +701,9 @@ export function readSitting(members, stub, ctx, { viewer, list }) {
   reads.forEach((r, i) => {
     r.gateAsk = batch.then(({ picked, out }) => {
       const k = picked.indexOf(i);
-      return k < 0 || !out ? null : { ...out, result: out.result?.members?.[k] ?? null };
+      return k < 0 || !out ? null
+        : { ...out, result: (/** @type {{members?: RatifyGateAnswer[]} | null | undefined} the store half's own `ratifygate` answer */
+                              (out.result))?.members?.[k] ?? null };
     });
     r.gateAsk.catch(() => {});
   });
@@ -589,11 +715,15 @@ export function readSitting(members, stub, ctx, { viewer, list }) {
  *  answers as one never minted), C-58.1, C-53.10, C-53.11, C-92.12, RATIFY_STALE, NO_SIGNERS, SIG_<reason> against `keys`
  *  (every active signer's, or, in a sitting, the one key the case verified against), the image, the known ids, the store-half
  *  gate with its register, bias and case-member arms. Answers `{response}` (a refusal, a store relay or a silence, `tag` added to
- *  a refusal of the finding's own) or `{prepared}` for `findingPublishArgs`, `copyFinding` and `findingAnswer`. Writes nothing. */
+ *  a refusal of the finding's own) or `{prepared}` for `findingPublishArgs`, `copyFinding` and `findingAnswer`. Writes nothing.
+ *  @param {{bundleId: string, expectedSha: string, sig: string}} finding @param {RatifyCtx} ctx
+ *  @param {WeighOptions | undefined} opts @param {FindingReads} reads
+ *  @returns {Promise<Weighed>} */
 export async function weighFinding({ bundleId, expectedSha, sig }, ctx,
                                    { keys = null, statedInSitting = null, tag = {} } = {}, reads) {
   const { json, storeSilent, storeRefusal, storeName, cls, withBiasChecks } = ctx;
   const relay = { json, storeRefusal };
+  /** @param {object} b @param {number} status @returns {Weighed} */
   const refuse = (b, status) => ({ response: json({ ...b, ...tag, store: storeName, tokenClass: cls }, status) });
   const { factsAsk, imgAsk, listAsk, gateAsk } = reads;
   const factsOut = await factsAsk;
@@ -601,7 +731,7 @@ export async function weighFinding({ bundleId, expectedSha, sig }, ctx,
      that cannot see the record cannot confirm anything. */
   if (factsOut.refused) return { response: storeRefused(factsOut, relay) };
   if (!factsOut.answered) return { response: storeSilent("ratify/gatefacts", factsOut.correlation) };
-  const facts = factsOut.result;
+  const facts = /** @type {GateFactsAnswer} the store half's own `gatefacts` answer */ (factsOut.result);
   if (!facts.ok) return refuse(facts, 404);
   const early = findingFactsRefusal(facts, { bundleId, expectedSha, statedInSitting });
   if (early) return refuse(early.body, early.status);
@@ -611,15 +741,16 @@ export async function weighFinding({ bundleId, expectedSha, sig }, ctx,
   const sv = await verifySshsig(sig, ratifyStatement(bundleId, expectedSha), NS_RATIFY,
                                 keys || facts.signers.map((s) => s.key_b64));
   if (!sv.ok)
-    return refuse({ ok: false, reason: "SIG_" + sv.reason, ...(sv.keyB64 ? { keyB64: sv.keyB64 } : {}),
-                    ...(sv.detail ? { detail: sv.detail } : {}) }, 403);
+    return refuse({ ok: false, reason: "SIG_" + sv.reason, ...("keyB64" in sv && sv.keyB64 ? { keyB64: sv.keyB64 } : {}),
+                    ...("detail" in sv && sv.detail ? { detail: sv.detail } : {}) }, 403);
   const attestor = facts.signers.find((s) => s.key_b64 === sv.keyB64);
 
   /* REC-53: `runGate` does `Object.entries(image || {})`, so a silence here once handed the gate an EMPTY BUNDLE. */
   const [imgOut, listOut] = await Promise.all([imgAsk, listAsk]);
   if (imgOut.refused) return { response: storeRefused(imgOut, relay) };
   if (!imgOut.answered) return { response: storeSilent("ratify/image", imgOut.correlation) };
-  const image = imgOut.result;
+  /* unstated: the store half's image waits on record-core stating its BundleImage as the store answers it */
+  const image = unstated(imgOut.result);
   /* The catalog resolves references against the whole store, so it reads which identifiers exist, once. REC-53: a
      silence is refused, never handed to the gate as an empty set; once `answered`, an empty list is a real answer. */
   if (listOut.refused) return { response: storeRefused(listOut, relay) };
@@ -630,13 +761,15 @@ export async function weighFinding({ bundleId, expectedSha, sig }, ctx,
      here is R17's relay, never a finding about the bytes (N354, K477).
      D-556: `parted` names the parts of each whole-hash row the gate admitted as HELD IN PARTS. */
   const gateOut = await gateAsk;
-  if (gateOut.refused) return { response: storeRefused(gateOut, relay) };
+  /* unstated: waits on a run-time change that shows the gate's read issued here */
+  if (gateOut.refused) return { response: storeRefused(unstated(gateOut), relay) };
   if (!gateOut.answered) return { response: storeSilent("ratify/gate", gateOut.correlation) };
-  const { parted, ...registerGate } = gateOut.result || {};
+  const { parted, ...registerGate } = /** @type {RatifyGateAnswer} the store half's own `ratifygate` answer */ (gateOut.result || {});
   const partedRows = new Map(Array.isArray(parted) ? parted : []);
   /* The C-18 register arms run after the catalogue, over the same image (provenance R42–R46, K72 (4)), and bias's
      C-26.1–C-26.7 over it too (bias R9, K146); R9: C-2.8's case-member arm joins after it over the same image. */
-  const gate = withCaseMemberChecks(image, withBiasChecks(image, registerGate), parseFrontmatter);
+  /* unstated: waits on case-catalogue's withCaseMemberChecks taking bias's gate and answering the verdict it is handed (gateVersion) */
+  const gate = unstated(withCaseMemberChecks(image, unstated(withBiasChecks(image, registerGate)), parseFrontmatter));
   if (!gate.ok)
     return refuse({ ok: false, reason: "GATE_REFUSED", gateVersion: gate.gateVersion, findings: gate.findings }, 409);
   const { shas, partShaSet } = await findingShas(image, partedRows, facts.registers);
@@ -644,7 +777,10 @@ export async function weighFinding({ bundleId, expectedSha, sig }, ctx,
                        gateVersion: gate.gateVersion, image, shas, partShaSet, partedRows } };
 }
 
-/** R4: `op=ratify`'s reads and checks for one finding, in its order (`readFinding`, then `weighFinding`). */
+/** R4: `op=ratify`'s reads and checks for one finding, in its order (`readFinding`, then `weighFinding`).
+ *  @param {{bundleId: string, expectedSha: string, sig: string}} args @param {DoStub} stub @param {RatifyCtx} ctx
+ *  @param {WeighOptions & {viewer: string, list?: Promise<StoreOut> | null}} [opts]
+ *  @returns {Promise<Weighed>} */
 export function prepareFinding(args, stub, ctx, { viewer, keys = null, statedInSitting = null, tag = {}, list = null } = {}) {
   return weighFinding(args, ctx, { keys, statedInSitting, tag }, readFinding(args, stub, ctx, { viewer, list }));
 }

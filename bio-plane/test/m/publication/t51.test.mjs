@@ -4,6 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { planeWorld as world, V } from "./fixture.mjs";
 
+/** @param {unknown} v @returns {v is object} */
+const isObj = (v) => typeof v === "object" && v !== null;
+
 const CASE = "CASE-2026-0001";
 
 /* Two findings prepared into one unsigned edition, one load-bearing and one supporting, with one citation. */
@@ -24,22 +27,28 @@ test("R1 an unsigned edition's casedocument answers findings [{target, version_s
   const { w, roles } = prepared();
   const a = w.p.caseDocument(CASE, 1, V("olive"));
   assert.equal(a.ok, true);
+  assert.ok("findings" in a);
   assert.deepEqual(a.findings, roles.map((r) => ({ target: r.target, version_sha: r.version_sha, role: r.role })),
                    "the pinned roster, in the document's order, each with its pin and role");
   assert.deepEqual(Object.keys(a.citations).sort(), ["rows", "state"], "citations stays {state, rows}");
   assert.equal(a.citations.state, "signed");
   assert.deepEqual(a.citations.rows, [{ target: "INFO-2026-0001-minutes", version: "pinned" }]);
   assert.equal(Array.isArray(a.citations), false, "the project's citation edges are not the findings, and citations is not an array");
-  assert.deepEqual(w.op("casedocument", { case: CASE, edition: 1, viewer: V("olive") }).findings, a.findings,
-                   "op=casedocument is the same read");
+  const opRead = w.op("casedocument", { case: CASE, edition: 1, viewer: V("olive") });
+  assert.ok(isObj(opRead) && "findings" in opRead, "op=casedocument is the same read");
+  assert.deepEqual(opRead.findings, a.findings, "op=casedocument is the same read");
 });
 
 test("R1 a signed edition answers the same findings, to anybody; a refusal carries none", () => {
   const { w, proj, roles } = prepared();
-  const before = w.p.caseDocument(CASE, 1, V("olive")).findings;
+  const unsigned = w.p.caseDocument(CASE, 1, V("olive"));
+  assert.ok("findings" in unsigned);
+  const before = unsigned.findings;
   const roster = roles.map((r) => ({ bundle_id: r.target, version_sha: r.version_sha, role: r.role }));
   assert.equal(w.signCase(CASE, 1, { project: proj, roster }).ok, true);
-  assert.deepEqual(w.p.caseDocument(CASE, 1, null).findings, before);
+  const signed = w.p.caseDocument(CASE, 1, null);
+  assert.ok("findings" in signed);
+  assert.deepEqual(signed.findings, before);
   /* control: no standing, no document, no findings */
   const stranger = w.p.caseDocument(CASE, 2, V("olive"));
   assert.equal(stranger.ok, false);
@@ -54,7 +63,10 @@ test("R1 R28 a document stating no roster answers findings null, never an invent
   assert.equal(w.p.storeCaseDocument({ case: CASE, edition: 1, text: bare, author: V("olive"), at: "2026-10-01T00:00:00Z" }).ok, true);
   const none = w.p.caseDocument(CASE, 1, V("olive"));
   assert.equal(none.ok, true);
+  assert.ok("findings" in none);
   assert.equal(none.findings, null);
   w.prepare(CASE, 2, { project: proj, roles: [] });
-  assert.deepEqual(w.p.caseDocument(CASE, 2, V("olive")).findings, []);
+  const empty = w.p.caseDocument(CASE, 2, V("olive"));
+  assert.ok("findings" in empty);
+  assert.deepEqual(empty.findings, []);
 });

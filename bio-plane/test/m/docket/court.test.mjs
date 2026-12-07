@@ -4,18 +4,29 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stampEditionRefusal } from "../publication/fixtures.mjs";
-import { seeded, file, prepare, sign, post, fileAndPlace, V, MACHINE, CASE, SUBJECT, OTHER_SUBJECT, NOW, DAY }
-  from "./fixture.mjs";
+import { seeded, file, prepare, sign, post, fileAndPlace, filed as accepted, prepared, refused, V, MACHINE, CASE, SUBJECT,
+  OTHER_SUBJECT, NOW, DAY } from "./fixture.mjs";
 import { DOCKET_CHECKS, ENTRY_FORMAT, ORDER_EFFECTS } from "../../../src/docket/index.mjs";
+/** @import { PrepareAnswer, PrepareArgs } from "../../../src/docket/index.mjs" */
+/** @import { Seeded } from "./fixture.mjs" */
+/** An answer as a refusal's row is read of it. @typedef {{ok?: unknown, reason?: unknown, code?: unknown, check?: unknown, translation?: unknown}} RowRead */
 
 const A = V("alice");
+/** @param {string} code @returns {{check: string, translation: string}} the row DOCKET_CHECKS holds for the code */
+const checkOf = (code) => {
+  const row = new Map(Object.entries(DOCKET_CHECKS)).get(code);
+  assert.ok(row !== undefined, `${code} is a row of DOCKET_CHECKS`);
+  return row;
+};
+/** @param {RowRead} r @param {string} code */
 const rowOk = (r, code) => {
   assert.equal(r.ok, false, JSON.stringify(r).slice(0, 300));
   assert.equal(r.reason, code);
   assert.equal(r.code, code);
-  assert.equal(r.check, DOCKET_CHECKS[code].check);
-  assert.equal(r.translation, DOCKET_CHECKS[code].translation);
+  assert.equal(r.check, checkOf(code).check);
+  assert.equal(r.translation, checkOf(code).translation);
 };
+/** @param {Seeded} w @param {() => RowRead} bad @param {() => {ok: unknown}} good @param {string} code @returns {RowRead} */
 function refusedThenAccepted(w, bad, good, code) {
   const before = w.snapshot();
   const r = bad();
@@ -25,9 +36,16 @@ function refusedThenAccepted(w, bad, good, code) {
   assert.equal(ok.ok, true, `${code}'s control: ${JSON.stringify(ok).slice(0, 300)}`);
   return r;
 }
-const fields = (p) => JSON.parse(p.entry);
+/** @param {unknown} v @returns {{readonly [field: string]: unknown}} an object's fields; `{}` for any other value */
+const fieldsOf = (v) => (typeof v === "object" && v !== null && !isList(v) ? { ...v } : {});
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+function isList(v) { return Array.isArray(v); }
+/** @param {PrepareAnswer} p the entry's fields, its JSON parsed */
+const fields = (p) => fieldsOf(JSON.parse(prepared(p).entry));
+/** @param {Seeded} w @param {PrepareArgs} [x] @returns {PrepareArgs} */
 const ORDER = (w, x = {}) => ({ kind: "court-order", order: { effect: "seal", editions: [1], parts: ["Exhibit 3"] }, capture: w.bare.sha,
                                 reason: "The court sealed Exhibit 3.", ...x });
+/** @param {Seeded} w @param {unknown} o @param {PrepareArgs} [x] */
 const order = (w, o, x = {}) => prepare(w, ORDER(w, { order: o, ...x }));
 
 test("R25 R4 R18 a court order is placed only by the manager: machine, NO_SUCH_CASE, not the manager, each writing nothing", () => {
@@ -35,7 +53,7 @@ test("R25 R4 R18 a court order is placed only by the manager: machine, NO_SUCH_C
   const ok = () => prepare(w, ORDER(w));
   for (const who of [MACHINE, "token:operator", "class:admin", null])
     refusedThenAccepted(w, () => prepare(w, ORDER(w, { by: who, viewer: who })), ok, "MACHINE_CANNOT_PLACE_DOCKET");
-  assert.equal(prepare(w, ORDER(w), "dave").reason, "NO_SUCH_CASE");
+  assert.equal(refused(prepare(w, ORDER(w), "dave")).reason, "NO_SUCH_CASE");
   refusedThenAccepted(w, () => prepare(w, ORDER(w), "bob"), ok, "DOCKET_NOT_THE_MANAGER");
 });
 
@@ -68,6 +86,7 @@ test("R25 the order's form: the editions it names, the captured order, the reaso
   refusedThenAccepted(w, () => prepare(w, ORDER(w, { shelf: "reactions" })), good, "DOCKET_WRONG_SHELF");
   /* the order of the refusals: a call breaking several is answered by the earliest */
   const all = { order: { effect: "destroy", editions: [9] }, capture: "x", reason: "", shelf: "reactions" };
+  /** @type {[string, PrepareArgs][]} */
   const steps = [["DOCKET_NO_EDITION", { order: { effect: "destroy", editions: [1] } }], ["DOCKET_NO_CAPTURE", { capture: w.bare.sha }],
                  ["DOCKET_NO_REASON", { reason: "r" }], ["DOCKET_ORDER_UNREADABLE", { order: { effect: "seal", editions: [1], parts: ["p"] } }],
                  ["DOCKET_WRONG_SHELF", { shelf: "listed" }]];
@@ -78,7 +97,7 @@ test("R25 the order's form: the editions it names, the captured order, the reaso
 
 test("R25 an unsealing order names only parts a sealing order of the case names: DOCKET_NOTHING_SEALED otherwise", async () => {
   const w = seeded();
-  const unseal = (parts) => order(w, { effect: "unseal", editions: [1], parts });
+  const unseal = (/** @type {unknown} */ parts) => order(w, { effect: "unseal", editions: [1], parts });
   refusedThenAccepted(w, () => unseal(["Exhibit 3"]), () => order(w, { effect: "seal", editions: [1], parts: ["Exhibit 3"] }), "DOCKET_NOTHING_SEALED");
   /* a redaction or removal naming the part seals nothing */
   await post(w, ORDER(w, { order: { effect: "redact", editions: [1], parts: ["Exhibit 3"] }, reason: "Redact it." }));
@@ -87,13 +106,15 @@ test("R25 an unsealing order names only parts a sealing order of the case names:
   assert.equal(unseal(["Exhibit 3"]).ok, true, "sealed by an earlier order: it may be unsealed");
   const r = unseal(["Exhibit 3", "Exhibit 4"]);
   rowOk(r, "DOCKET_NOTHING_SEALED");
-  assert.deepEqual(r.parts, ["Exhibit 4"], "names what no sealing order names");
+  assert.deepEqual(refused(r).parts, ["Exhibit 4"], "names what no sealing order names");
   /* placed in turn, the unsealing order is read before the material is used in a later act */
   const u = await post(w, ORDER(w, { order: { effect: "unseal", editions: [1], parts: ["Exhibit 3"] }, reason: "The court unsealed it." }));
   const orders = w.docket.courtOrdersOf({ case: CASE });
   assert.deepEqual(orders.map((o) => [o.seq, o.effect, o.parts]), [[1, "redact", ["Exhibit 3"]], [2, "seal", ["Exhibit 3"]], [3, "unseal", ["Exhibit 3"]]]);
-  assert.equal(orders[2].entry, `${CASE}#${u.seq}`);
-  assert.equal(orders[2].digest, u.prepared.digest);
+  const [, , third] = orders;
+  assert.ok(third !== undefined, "a third order");
+  assert.equal(third.entry, `${CASE}#${u.seq}`);
+  assert.equal(third.digest, u.prepared.digest);
 });
 
 test("R25 the post: stored and signed like any public entry; each named edition stamped in the same transaction, linked to the entry", async () => {
@@ -129,12 +150,12 @@ test("R25 the post: stored and signed like any public entry; each named edition 
 
 test("R25 a stamp refused or failed undoes the post, writing nothing: never a silent compliance", async () => {
   const w = seeded();
-  const p = prepare(w, ORDER(w));
+  const p = prepared(prepare(w, ORDER(w)));
   const go = () => w.docket.docketPost({ digest: p.digest, signature: sign(p), acknowledged: true, by: A, viewer: A });
   const before = w.snapshot();
   w.stamps.refuse = stampEditionRefusal().noEdition;
   const r = await go();
-  assert.deepEqual([r.ok, r.reason], [false, "NO_SUCH_CASE_EDITION"], "answered as publication gave it");
+  assert.deepEqual([r.ok, "reason" in r ? r.reason : undefined], [false, "NO_SUCH_CASE_EDITION"], "answered as publication gave it");
   assert.deepEqual(w.snapshot(), before, "the entry's row is rolled back");
   w.stamps.refuse = null;
   w.stamps.throws = true;
@@ -152,13 +173,14 @@ test("R25 R19 R20 the order is public whole: its captured bytes are listed, its 
   const sealed = w.capture("sealed-exhibit");
   await post(w, ORDER(w, { order: { effect: "seal", editions: [1], parts: ["Exhibit 3"] } }));
   const pub = await w.docket.docketPublic({ case: CASE });
+  assert.ok(pub !== null, "the case has a public docket");
   assert.equal(pub.entries.length, 1);
-  assert.deepEqual(Buffer.from(pub.captures[w.bare.sha], "base64"), w.bare.bytes, "the order itself, listed whole (R7, R14)");
+  assert.deepEqual(Buffer.from(String(pub.captures[w.bare.sha]), "base64"), w.bare.bytes, "the order itself, listed whole (R7, R14)");
   const text = JSON.stringify(pub);
   for (const m of ["alice", "bob", "member:", "h_alice", "Cover "]) assert.ok(!text.includes(m), `names no ${m}`);
   assert.ok(!text.includes(sealed.sha) && !text.includes(sealed.bytes.toString("utf8")), "the sealed material is never carried");
   const feed = await w.docket.docketFeed({ case: CASE });
-  assert.match(feed, /#1 court-order, edition 1/);
+  assert.match(String(feed), /#1 court-order, edition 1/);
 });
 
 test("R11 a court order is never taken back: DOCKET_WITHDRAWAL_FINAL; a later order is a new entry", async () => {
@@ -169,7 +191,7 @@ test("R11 a court order is never taken back: DOCKET_WITHDRAWAL_FINAL; a later or
                       () => prepare(w, { kind: "take-back", edition: 1, takesBack: posted.seq, reason: "Placed twice." }), "DOCKET_WITHDRAWAL_FINAL");
   const later = await post(w, ORDER(w, { order: { effect: "unseal", editions: [1], parts: ["Exhibit 3"] }, reason: "Unsealed on appeal." }));
   assert.equal(later.seq, 3);
-  assert.deepEqual((await w.docket.docketPublic({ case: CASE })).entries.map((e) => e.taken_back), [null, null, null]);
+  assert.deepEqual((await w.docket.docketPublic({ case: CASE }))?.entries.map((e) => e.taken_back), [null, null, null]);
 });
 
 test("R26 at start the docket registers its event source with events once; events' timeline answers it in the 'what we did' lane", () => {
@@ -177,7 +199,7 @@ test("R26 at start the docket registers its event source with events once; event
   assert.deepEqual(w.docket.eventSourceRegistration, { ok: true });
   w.docket.start();
   const again = w.events.registerEventSource("docket", () => []);
-  assert.equal(again.reason, "LISTENER_DECLARED", "registered once: a second registration by docket is refused");
+  assert.equal("reason" in again ? again.reason : undefined, "LISTENER_DECLARED", "registered once: a second registration by docket is refused");
   const t = w.events.timeline({ set: [SUBJECT], lanes: ["ours"], viewer: A });
   assert.deepEqual(t.ours.sources.map((s) => s.source), ["docket"]);
   assert.equal(t.ours.sources[0].error, undefined);
@@ -188,12 +210,12 @@ test("R26 docketEvents: each public entry of a case whose named subjects are in 
   const w = seeded();
   const { filed } = await fileAndPlace(w);                              /* #1 response, filed and placed on 2026-10-01 */
   w.clock.now = NOW + DAY;
-  const late = file(w).entry;                                         /* filed 2026-10-02 */
+  const late = accepted(file(w)).entry;                                         /* filed 2026-10-02 */
   w.clock.now = NOW + 3 * DAY;
   await post(w, { kind: "response", entry: late });                   /* #2 placed 2026-10-04, received 2026-10-02 */
   w.clock.now = NOW + 4 * DAY;
   await post(w, ORDER(w));                                            /* #3 court-order 2026-10-05 */
-  const pending = file(w, { proposed: "record", reason: "for us only" }).entry;
+  const pending = accepted(file(w, { proposed: "record", reason: "for us only" })).entry;
   const q = (x = {}) => w.docket.docketEvents({ set: [SUBJECT], viewer: A, ...x });
   const before = w.snapshot();
   const all = q();
@@ -207,7 +229,7 @@ test("R26 docketEvents: each public entry of a case whose named subjects are in 
     assert.equal(typeof i.label, "string");
   }
   assert.equal(all.truncated, false);
-  assert.ok(!JSON.stringify(all).includes(pending) && !JSON.stringify(all).includes(filed.entry), "no record entry");
+  assert.ok(!JSON.stringify(all).includes(String(pending)) && !JSON.stringify(all).includes(String(filed.entry)), "no record entry");
   /* a joined member who sees the project in full sees the same; one who does not, and a call naming no viewer, nothing */
   assert.deepEqual(q({ viewer: V("bob") }), all);
   assert.deepEqual(q({ viewer: V("dave") }), { items: [], truncated: false });

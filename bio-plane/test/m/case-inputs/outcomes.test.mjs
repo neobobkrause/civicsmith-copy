@@ -9,6 +9,15 @@ import { world, V, DEAD } from "./fixture.mjs";
 import { outcomesOf } from "../../../src/case-grammar/index.mjs";
 import { CARRIED_OUTCOME_CHECKS, OUTCOME_KINDS, CARRIED_TEXT_MAX, CARRY_REASON_MAX, fillWords }
   from "../../../src/case-inputs/index.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { CaseInputsRefusal, NoSuchCase, RefusalExtra, Withdrawal, CarryArgs, DocTextRow } from "../../../src/case-inputs/index.mjs" */
+/** @import { MintExhausted } from "../../../src/record-core/index.mjs" */
+
+/** A code of R9's six rows. @typedef {keyof typeof CARRIED_OUTCOME_CHECKS} CarriedCode */
+/** R9: what carryOutcome or withdrawCarriedOutcome answers.
+ *  @typedef {{ok: true, outcome: string} | {ok: true, outcome: string, withdrawn: Withdrawal} | CaseInputsRefusal | NoSuchCase | MintExhausted} CarryAnswer */
+/** R9: an outcome carried. @typedef {{ok: true, outcome: string}} Carried */
+/** R9: an outcome withdrawn. @typedef {{ok: true, outcome: string, withdrawn: Withdrawal}} Withdrawn */
 
 const Q = "INQ-2026-0001-q";
 const CITES = [{ kind: "finding", ref: Q }];
@@ -23,22 +32,26 @@ function setup() {
   const caseId = w.ratifiedCase(P, "alice");
   return { w, P, caseId };
 }
+/** @param {CarryAnswer} r @param {CarriedCode} code @param {RefusalExtra} [extra] */
 function refused(r, code, extra = {}) {
-  assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation],
+  assert.deepEqual([r.ok, /** @type {CaseInputsRefusal} */ (r).reason, /** @type {CaseInputsRefusal} */ (r).code, /** @type {CaseInputsRefusal} */ (r).check, /** @type {CaseInputsRefusal} */ (r).translation],
     [false, code, code, CARRIED_OUTCOME_CHECKS[code].check, CARRIED_OUTCOME_CHECKS[code].translation], JSON.stringify(r).slice(0, 300));
-  for (const [k, v] of Object.entries(extra)) assert.deepEqual(r[k], v);
+  for (const [k, v] of Object.entries(extra)) assert.deepEqual(/** @type {CaseInputsRefusal} */ (r)[/** @type {keyof RefusalExtra} */ (k)], v);
 }
 /* R17: C-136.5 answers its sentence with the field filled */
+/** @param {CarryAnswer} r @param {string} field */
 function badField(r, field) {
-  assert.deepEqual([r.ok, r.reason, r.code, r.check, r.field, r.translation],
+  assert.deepEqual([r.ok, /** @type {CaseInputsRefusal} */ (r).reason, /** @type {CaseInputsRefusal} */ (r).code, /** @type {CaseInputsRefusal} */ (r).check, /** @type {CaseInputsRefusal} */ (r).field, /** @type {CaseInputsRefusal} */ (r).translation],
     [false, "BAD_CARRIED_OUTCOME", "BAD_CARRIED_OUTCOME", "C-136.5", field, fillWords("refusal.BAD_CARRIED_OUTCOME", { field })],
     JSON.stringify(r).slice(0, 300));
 }
 /* The next edition of `caseId` prepared as op=publish prepares it (case-authoring R74): every pending outcome written. */
+/** @param {World} w @param {string} P @param {string} caseId @param {number} edition @param {string} [statement] */
 const prepareNext = (w, P, caseId, edition, statement = `It does not cover the later amendments, edition ${edition}.`) =>
   w.prepare(P, "alice", { caseId, edition, statement, outcomes: w.ci.pendingOutcomes(caseId) });
 
 test("R9: the six refusals are rows of this module's table, C-136.3–C-136.8, each with a translation; the kinds are case-grammar R29's", () => {
+  /** @type {CarriedCode[]} */
   const codes = ["MACHINE_CANNOT_CARRY_OUTCOME", "CARRY_NOT_A_PARTICIPANT", "BAD_CARRIED_OUTCOME", "NO_SUCH_CARRIED_OUTCOME",
                  "CARRIED_OUTCOME_SETTLED", "CARRY_NO_REASON"];
   assert.deepEqual(Object.keys(CARRIED_OUTCOME_CHECKS), codes);
@@ -65,7 +78,7 @@ test("R9: carryOutcome records one pending outcome of each kind by a joined part
     ids.map((id, i) => [id, OUTCOME_KINDS[i], `${OUTCOME.text} ${i}`, [{ kind: "finding", ref: Q, ord: null }], OUTCOME.on,
                         i === 1 ? "bo" : "alice", `2026-09-28T01:00:00.00${i}Z`, "pending"]));
   /* the text is kept trimmed, as the member's statement */
-  const t = w.ci.carryOutcome({ case: caseId, ...OUTCOME, text: "  Padded.  ", by: "alice" });
+  const t = /** @type {Carried} */ (w.ci.carryOutcome({ case: caseId, ...OUTCOME, text: "  Padded.  ", by: "alice" }));
   assert.equal(w.ci.carriedOutcomesOf({ case: caseId, viewer: V("bo") }).outcomes.find((o) => o.outcome === t.outcome).text, "Padded.");
 });
 
@@ -77,7 +90,7 @@ test("R9: carryOutcome's refusals, in order, each writing nothing: MACHINE_CANNO
     refused(w.ci.carryOutcome({ case: caseId, ...OUTCOME, by }), "MACHINE_CANNOT_CARRY_OUTCOME");
   /* the machine fence first, even over a case that does not exist */
   refused(w.ci.carryOutcome({ case: "CASE-2026-0404", ...OUTCOME, by: "class:daemon" }), "MACHINE_CANNOT_CARRY_OUTCOME");
-  const none = w.ci.carryOutcome({ case: "CASE-2026-0404", ...OUTCOME, by: "alice" });
+  const none = /** @type {NoSuchCase} */ (w.ci.carryOutcome({ case: "CASE-2026-0404", ...OUTCOME, by: "alice" }));
   assert.equal(none.reason, "NO_SUCH_CASE");
   /* prepared but never ratified */
   assert.deepEqual(w.ci.carryOutcome({ case: prepared.caseId, ...OUTCOME, by: "alice" }), none, "one answer");
@@ -89,13 +102,13 @@ test("R9: carryOutcome's refusals, in order, each writing nothing: MACHINE_CANNO
   refused(w.ci.carryOutcome({ case: caseId, ...OUTCOME, by: "cy" }), "CARRY_NOT_A_PARTICIPANT", { case: caseId });
   /* the participant fence before the shape */
   refused(w.ci.carryOutcome({ case: caseId, ...OUTCOME, kind: "story", by: "cy" }), "CARRY_NOT_A_PARTICIPANT");
-  for (const [over, field] of [[{ kind: "story" }, "kind"], [{ kind: undefined }, "kind"],
+  for (const [over, field] of /** @type {[CarryArgs, string][]} */ ([[{ kind: "story" }, "kind"], [{ kind: undefined }, "kind"],
                                [{ text: "" }, "text"], [{ text: "  " }, "text"], [{ text: 3 }, "text"], [{ text: "x".repeat(2001) }, "text"],
                                [{ text: "\u{1F4DC}".repeat(2001) }, "text"],
                                [{ text: 'she said "yes"' }, "text"], [{ text: "a\\b" }, "text"], [{ text: "a\nb" }, "text"],
                                [{ cites: undefined }, "cites"], [{ cites: "Q" }, "cites"], [{ cites: [{ kind: "story", ref: Q }] }, "cites"],
                                [{ cites: [{ kind: "leg", ref: Q }] }, "cites"],
-                               [{ on: null }, "on"], [{ on: "2026-9-20" }, "on"], [{ on: "2026-02-30" }, "on"], [{ on: "2026-13-45" }, "on"]])
+                               [{ on: null }, "on"], [{ on: "2026-9-20" }, "on"], [{ on: "2026-02-30" }, "on"], [{ on: "2026-13-45" }, "on"]]))
     badField(w.ci.carryOutcome({ case: caseId, ...OUTCOME, ...over, by: "alice" }), field);
   assert.deepEqual(w.snapshot(), before, "nothing written by any refusal");
   /* controls: 2,000 characters (astral or not) and an empty cites list are legal */
@@ -106,7 +119,7 @@ test("R9: carryOutcome's refusals, in order, each writing nothing: MACHINE_CANNO
 
 test("R9: withdrawCarriedOutcome withdraws a pending outcome with the member's reason; refusals in order, each writing nothing: MACHINE_CANNOT_CARRY_OUTCOME, NO_SUCH_CARRIED_OUTCOME (absent or unseen alike), CARRIED_OUTCOME_SETTLED (withdrawn already), CARRY_NO_REASON", () => {
   const { w, caseId } = setup();
-  const o = w.ci.carryOutcome({ case: caseId, ...OUTCOME, by: "alice" }).outcome;
+  const o = /** @type {Carried} */ (w.ci.carryOutcome({ case: caseId, ...OUTCOME, by: "alice" })).outcome;
   const before = w.snapshot();
   refused(w.ci.withdrawCarriedOutcome({ outcome: o, reason: "wrong", by: "class:daemon" }), "MACHINE_CANNOT_CARRY_OUTCOME");
   refused(w.ci.withdrawCarriedOutcome({ outcome: o, reason: "wrong", by: null }), "MACHINE_CANNOT_CARRY_OUTCOME");
@@ -115,11 +128,11 @@ test("R9: withdrawCarriedOutcome withdraws a pending outcome with the member's r
   /* unseen: di does not see the hidden project */
   const unseen = w.ci.withdrawCarriedOutcome({ outcome: o, reason: "wrong", by: "di" });
   refused(unseen, "NO_SUCH_CARRIED_OUTCOME");
-  assert.equal(unseen.detail, w.ci.withdrawCarriedOutcome({ outcome: "OUTC-2026-0000", reason: "wrong", by: "di" }).detail);
+  assert.equal(/** @type {CaseInputsRefusal} */ (unseen).detail, /** @type {CaseInputsRefusal} */ (w.ci.withdrawCarriedOutcome({ outcome: "OUTC-2026-0000", reason: "wrong", by: "di" })).detail);
   for (const reason of [undefined, "", "   ", 7, "x".repeat(2001), "\u{1F4DC}".repeat(2001)])
     refused(w.ci.withdrawCarriedOutcome({ outcome: o, reason, by: "alice" }), "CARRY_NO_REASON");
   assert.deepEqual(w.snapshot(), before);
-  const ok = w.ci.withdrawCarriedOutcome({ outcome: o, reason: "it was the wrong case", by: "bo" });
+  const ok = /** @type {Withdrawn} */ (w.ci.withdrawCarriedOutcome({ outcome: o, reason: "it was the wrong case", by: "bo" }));
   assert.deepEqual([ok.ok, ok.outcome, ok.withdrawn.reason, ok.withdrawn.by], [true, o, "it was the wrong case", "bo"]);
   const listed = w.ci.carriedOutcomesOf({ case: caseId, viewer: V("alice") }).outcomes[0];
   assert.deepEqual([listed.state, listed.withdrawal.reason, listed.withdrawal.by], ["withdrawn", "it was the wrong case", "bo"]);
@@ -127,7 +140,7 @@ test("R9: withdrawCarriedOutcome withdraws a pending outcome with the member's r
   refused(w.ci.withdrawCarriedOutcome({ outcome: o, reason: "again", by: "alice" }), "CARRIED_OUTCOME_SETTLED", { state: "withdrawn" });
   assert.deepEqual(w.snapshot(), again);
   /* control: a reason of exactly 2,000 code points is legal */
-  const p = w.ci.carryOutcome({ case: caseId, ...OUTCOME, by: "alice" }).outcome;
+  const p = /** @type {Carried} */ (w.ci.carryOutcome({ case: caseId, ...OUTCOME, by: "alice" })).outcome;
   assert.equal(w.ci.withdrawCarriedOutcome({ outcome: p, reason: "\u{1F4DC}".repeat(2000), by: "alice" }).ok, true);
 });
 
@@ -142,9 +155,9 @@ test("R9: carriedOutcomesOf is fenced as R1's member door: a joined participant 
 
 test("R9: pendingOutcomes answers the case's pending outcomes in the order carried, each {outcome, kind, text, cites, on, carried_by, carried_at}, asking no viewer and writing nothing; a withdrawn one is not pending", () => {
   const { w, caseId } = setup();
-  const a = w.ci.carryOutcome({ case: caseId, ...OUTCOME, by: "alice" }).outcome;
-  const b = w.ci.carryOutcome({ case: caseId, ...OUTCOME, kind: "cure", text: "The clerk corrected the register.", on: "2026-09-21", by: "bo" }).outcome;
-  const gone = w.ci.carryOutcome({ case: caseId, ...OUTCOME, kind: "harm_addressed", text: "Withdrawn later.", by: "alice" }).outcome;
+  const a = /** @type {Carried} */ (w.ci.carryOutcome({ case: caseId, ...OUTCOME, by: "alice" })).outcome;
+  const b = /** @type {Carried} */ (w.ci.carryOutcome({ case: caseId, ...OUTCOME, kind: "cure", text: "The clerk corrected the register.", on: "2026-09-21", by: "bo" })).outcome;
+  const gone = /** @type {Carried} */ (w.ci.carryOutcome({ case: caseId, ...OUTCOME, kind: "harm_addressed", text: "Withdrawn later.", by: "alice" })).outcome;
   w.ci.withdrawCarriedOutcome({ outcome: gone, reason: "it belongs to another case", by: "alice" });
   const before = w.snapshot();
   const pending = w.ci.pendingOutcomes(caseId);
@@ -159,13 +172,13 @@ test("R9: pendingOutcomes answers the case's pending outcomes in the order carri
 
 test("R9 (controls): a replaced preparation leaves an outcome pending, and carries it again; once a ratified edition's signed document holds it, it is carried (with that edition), settled, and pending no longer; the edition after it carries only what no ratified edition carries", () => {
   const { w, P, caseId } = setup();
-  const a = w.ci.carryOutcome({ case: caseId, ...OUTCOME, by: "alice" }).outcome;
+  const a = /** @type {Carried} */ (w.ci.carryOutcome({ case: caseId, ...OUTCOME, by: "alice" })).outcome;
   const first = prepareNext(w, P, caseId, 2);
-  assert.deepEqual(outcomesOf(w.fm(w.docOf(caseId, 2).text)).map((r) => r.outcome), [a]);
+  assert.deepEqual(outcomesOf(w.fm(/** @type {DocTextRow} */ (w.docOf(caseId, 2)).text)).map((r) => r.outcome), [a]);
   assert.deepEqual(w.ci.pendingOutcomes(caseId).map((o) => o.outcome), [a], "an unsigned preparation carries nothing yet");
   const again = prepareNext(w, P, caseId, 2, "It does not cover the later amendments, prepared again.");
   assert.notEqual(again.doc_sha, first.doc_sha, "the preparation was replaced");
-  assert.deepEqual(outcomesOf(w.fm(w.docOf(caseId, 2).text)).map((r) => r.outcome), [a], "the replaced preparation carries it again");
+  assert.deepEqual(outcomesOf(w.fm(/** @type {DocTextRow} */ (w.docOf(caseId, 2)).text)).map((r) => r.outcome), [a], "the replaced preparation carries it again");
   assert.deepEqual(w.ci.pendingOutcomes(caseId).map((o) => o.outcome), [a]);
   w.ratify(again, P);
   const listed = w.ci.carriedOutcomesOf({ case: caseId, viewer: V("alice") }).outcomes;
@@ -174,9 +187,9 @@ test("R9 (controls): a replaced preparation leaves an outcome pending, and carri
   refused(w.ci.withdrawCarriedOutcome({ outcome: a, reason: "too late", by: "alice" }), "CARRIED_OUTCOME_SETTLED",
           { state: "carried", edition: 2 });
   /* the edition after it */
-  const b = w.ci.carryOutcome({ case: caseId, ...OUTCOME, text: "A second success.", by: "alice" }).outcome;
+  const b = /** @type {Carried} */ (w.ci.carryOutcome({ case: caseId, ...OUTCOME, text: "A second success.", by: "alice" })).outcome;
   prepareNext(w, P, caseId, 3);
-  assert.deepEqual(outcomesOf(w.fm(w.docOf(caseId, 3).text)).map((r) => r.outcome), [b], "only what no ratified edition carries");
+  assert.deepEqual(outcomesOf(w.fm(/** @type {DocTextRow} */ (w.docOf(caseId, 3)).text)).map((r) => r.outcome), [b], "only what no ratified edition carries");
   /* a signed document that is not ratified (no instant) does not carry it */
   w.st.sql.exec(`UPDATE case_documents SET sig_armored='sig', ratified_at=NULL WHERE case_id=? AND edition=3`, caseId);
   assert.deepEqual(w.ci.pendingOutcomes(caseId).map((o) => o.outcome), [b]);
@@ -184,7 +197,7 @@ test("R9 (controls): a replaced preparation leaves an outcome pending, and carri
 
 test("R9, R11: the outcomes and their withdrawals are append-only tables of this module, declared whole to record-core's purge as working material: a whole-store purge clears them", () => {
   const { w, caseId } = setup();
-  const o = w.ci.carryOutcome({ case: caseId, ...OUTCOME, by: "alice" }).outcome;
+  const o = /** @type {Carried} */ (w.ci.carryOutcome({ case: caseId, ...OUTCOME, by: "alice" })).outcome;
   w.ci.withdrawCarriedOutcome({ outcome: o, reason: "wrong", by: "alice" });
   assert.equal(w.count("carried_outcomes"), 1);
   assert.equal(w.count("carried_outcome_withdrawals"), 1);

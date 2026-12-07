@@ -18,20 +18,33 @@ import { canonicalJson } from "../../../src/record-grammar/json.mjs";
 import { allCases, libraryAnswer, keyLines, BAD_PARTS } from "./battery.mjs";
 import { like, sentenceOf, W } from "./fixture.mjs";
 import { WORD_ROWS } from "../../../src/setup-words/rows.mjs";
-const TABLE = new Map(WORD_ROWS.map((r) => [r[0], r[1]]));
+
+/** `v`, failing the test where it is null or undefined: where the old code read a member of it, or handed it to a call
+ *  that throws on it.
+ *  @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v !== null && v !== undefined, "a value is present"); return v; };
+/** A key the source reads: the key, and the sentence of its `localize` call (null for a key read by `word`).
+ *  @typedef {{key: string, en: string | null}} KeyRead */
+/** A call of `word(` or `localize(`: its key, and the names of its fills (null when they are no object literal).
+ *  @typedef {{key: string | null, vars: string[] | null}} CallFills */
+
+const TABLE = new Map(WORD_ROWS.map(/** @returns {[string, string]} */ (r) => [r[0], r[1]]));
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = join(HERE, "..", "..", "..", "src", "case-checker");
 /* the files whose sentences a reader of an answer reads (R27); `spec.mjs` is the specification of a format, a public document (reported) */
 const READ = ["account.mjs", "check.mjs", "index.mjs", "lens.mjs", "main.mjs", "standards.mjs", "zip.mjs"];
 const FIVE = ["check.mjs", "account.mjs", "lens.mjs", "zip.mjs", "index.mjs"];
+/** @param {string} text */
 const placeholders = (text) => [...text.matchAll(/\{([A-Za-z0-9_]+)\}/g)].map((m) => m[1]);
 
 /* the files of the standalone program (`index.mjs` serves the public reads in the library and is not in it) */
 const PROGRAM = READ.filter((f) => f !== "index.mjs");
 
-/** Every key the source reads: `{key, en}`, `en` the sentence of a `localize` call and null for a key read by `word`. */
+/** Every key the source reads: `{key, en}`, `en` the sentence of a `localize` call and null for a key read by `word`.
+ *  @param {readonly string[]} [files] @returns {KeyRead[]} */
 function keysRead(files = READ) {
+  /** @type {Map<string, KeyRead>} */
   const out = new Map();
   for (const f of files) {
     const source = readFileSync(join(SRC, f), "utf8");
@@ -43,8 +56,10 @@ function keysRead(files = READ) {
 
 /* The calls of `word(` and `localize(` in one source, by acorn: the key, and the names of the fills when they are an object literal
    (null when they are not, as the relay of a departure's own `says`). */
+/** @param {string} source @returns {CallFills[]} */
 function callsIn(source) {
   const ast = parse(source, { ecmaVersion: "latest", sourceType: "module" });
+  /** @type {CallFills[]} */
   const out = [];
   const visit = (n) => {
     if (!n || typeof n.type !== "string") return;
@@ -88,6 +103,7 @@ test("R27: each call's fills are exactly the placeholders of its sentence, in ev
 });
 
 test("R27 (control): the five files hold no English string literal that reaches an answer outside word() and localize(): every run of three words or more is a call's own", () => {
+  /** @type {string[]} */
   const found = [];
   for (const f of FIVE) {
     const ast = parse(readFileSync(join(SRC, f), "utf8"), { ecmaVersion: "latest", sourceType: "module", locations: true });
@@ -117,7 +133,8 @@ const DEFENSIVE = Object.freeze({
 test("R27: a fixture of the battery reaches each key the source reads, through the interface, but the keys defended against a provider's broken contract", () => {
   const r = spawnSync(process.execPath, ["--import", join(HERE, "trace-register.mjs"), join(HERE, "battery.mjs"), "--battery"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   assert.equal(r.status, 0, r.stderr);
-  const { reached, cases } = JSON.parse(r.stdout.slice(r.stdout.indexOf("{")));
+  /* the battery's own report, read back as it prints it (R2, R16: this module's own channel) */
+  const { reached, cases } = /** @type {{reached: string[], cases: number}} */ (JSON.parse(r.stdout.slice(r.stdout.indexOf("{"))));
   assert.ok(cases > 80, `${cases} cases`);
   const mine = keysRead().map((x) => x.key);
   assert.deepEqual(mine.filter((k) => !reached.includes(k) && !Object.hasOwn(DEFENSIVE, k)), []);
@@ -135,6 +152,7 @@ test("R27 R16: the program carries the sentence of each key it reads, and for ev
     writeFileSync(join(dir, "case-checker.mjs"), built.text);
     let n = 0;
     for (const c of allCases()) {
+      /** @type {string[]} */
       const argv = [];
       c.parts.forEach((p, i) => { writeFileSync(join(dir, `part${i + 1}.zip`), p); argv.push(`part${i + 1}.zip`); });
       const docs = (c.args.documents ?? []).filter((d) => d instanceof Uint8Array);
@@ -155,6 +173,7 @@ test("R27 R16: the program carries the sentence of each key it reads, and for ev
 });
 
 test("R27 (control): every part that is no stored ZIP this checker reads is named by its own problem, whose sentence is a key of the source", () => {
+  /** @type {{readonly [problem: string]: string}} */
   const rowKeys = { "not bytes": "case-checker.problem.part_bytes", "not a ZIP": "case-checker.problem.part_zip_archive",
     "a central directory outside the archive": "case-checker.problem.part_central_directory", "a central directory cut short": "case-checker.problem.part_central_directory_cut",
     "a name twice": "case-checker.push.part_names_twice", "an encrypted entry": "case-checker.zip.encrypted", "a compressed entry": "case-checker.push.compressed_case_file",
@@ -162,7 +181,7 @@ test("R27 (control): every part that is no stored ZIP this checker reads is name
   const prefix = W("case-checker.check.part_given_problem", { given: 1, problem: "" });
   for (const [name, part] of Object.entries(BAD_PARTS())) {
     const departures = CC.readCaseFile([part]).departures;
-    assert.ok(departures.some((d) => d.startsWith(prefix) && like(rowKeys[name], { name: "a.txt" }).test(d.slice(prefix.length))), `${name}: ${departures.join(" | ")}`);
+    assert.ok(departures.some((d) => d.startsWith(prefix) && like(present(rowKeys[name]), { name: "a.txt" }).test(d.slice(prefix.length))), `${name}: ${departures.join(" | ")}`);
   }
 });
 
@@ -176,10 +195,11 @@ test("R27 (K4024, K4027): the program carries the words of case-grammar's manife
   const dir = mkdtempSync(join(tmpdir(), "case-checker-manifest-"));
   try {
     writeFileSync(join(dir, "case-checker.mjs"), built.text);
-    writeFileSync(join(dir, "p.zip"), c.parts[0]);
+    writeFileSync(join(dir, "p.zip"), present(present(c).parts[0]));
     const out = execFileSync(process.execPath, ["case-checker.mjs", "p.zip"], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH } });
-    const offline = JSON.parse(out.slice(out.indexOf("\n{") + 1)).integrity.departures;
-    const library = (await libraryAnswer(c)).integrity.departures;
+    /* the program's printed answer, read back as this module's own JSON (R2, R16: the module decodes its own channel) */
+    const offline = /** @type {{integrity: {departures: unknown}}} */ (JSON.parse(out.slice(out.indexOf("\n{") + 1))).integrity.departures;
+    const library = (await libraryAnswer(present(c))).integrity.departures;
     assert.ok(library.length > 0);
     assert.deepEqual(offline, library);
   } finally { rmSync(dir, { recursive: true, force: true }); }

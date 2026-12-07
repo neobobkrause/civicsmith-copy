@@ -1,3 +1,5 @@
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+
 /* case-check's table (requirements: `build/requirements/case-check.md`, R1, R4). Working material: append-only, and
  * declared to record-core's purge so the whole-store form clears it with the unsigned preparations it names
  * (`publication` R29, R31), keeping the checks of an edition since ratified, which read `published` (R2). */
@@ -26,12 +28,14 @@ CREATE INDEX IF NOT EXISTS case_checks_edition ON case_checks(case_id, edition);
 
 /** R4: the whole-store purge clears a check while its case edition is not ratified, as publication clears the unsigned
  *  document (its `case_documents` declaration); a bundle purge names no check. */
+/** @typedef {{readonly name: string, readonly keys: readonly string[], readonly whole: string}} CaseCheckTable */
+/** @type {readonly CaseCheckTable[]} */
 export const CASE_CHECK_TABLES = Object.freeze([
   { name: "case_checks", keys: [],
     whole: "NOT EXISTS (SELECT 1 FROM published_cases p WHERE p.case_id = case_checks.case_id AND p.edition = case_checks.edition)" },
 ]);
 
-/** Creates the table; idempotent. */
+/** Creates the table; idempotent. @param {SqlHandle} sql @returns {void} */
 export function migrateCaseCheck(sql) {
   const bare = CASE_CHECK_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);

@@ -1,6 +1,19 @@
 /* reevaluation's published fixtures (fix round 10): what a user module's test takes in place of reevaluation's answers.
    Each is made by reevaluation's real code when the test runs, over `world()`, and is never stored. */
 import { world, V, U } from "./fixture.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { SqlValue } from "../../../src/record-core/index.mjs" */
+
+/** One notice as the real `notices` read answers it (R14), each member as reevaluation's notice tables hold it (absent
+ *  where the row does not).
+ *  @typedef {{readonly notice: SqlValue | undefined, readonly kind: SqlValue | undefined, readonly holder: SqlValue | undefined,
+ *             readonly ord: SqlValue | undefined, readonly target: SqlValue | undefined, readonly newer_capture: SqlValue | undefined,
+ *             readonly grade: SqlValue | undefined, readonly affects: SqlValue | undefined, readonly state: SqlValue | undefined}} NoticeRow */
+/** What the real `raiseNotices` answered: how many it raised, and each. @typedef {{ok: boolean, count: number, raised: readonly object[]}} RaisedNotices */
+/** A scene's real `notices` read, with the world it was made over, the reading member, the question that holds the
+ *  notices and what `raiseNotices` answered.
+ *  @typedef {{world: World, viewer: string, holder: string, raised: RaisedNotices, ok: boolean, notices: readonly NoticeRow[], count: number,
+ *             limit: number, truncated: boolean, cursor: SqlValue | undefined, state: string}} NoticesScene */
 
 const OLD = "INFO-2026-0001-old", NEW = "INFO-2026-0002-new", Q = "INQ-2026-0001-q";
 const Q2 = "INQ-2026-0002-q", Q3 = "INQ-2026-0003-q", OLD2 = "INFO-2026-0004-old2", NEW2 = "INFO-2026-0005-new2";
@@ -14,7 +27,8 @@ const OLD4 = "INFO-2026-0010-old4", NEW6 = "INFO-2026-0011-new6", Q5 = "INQ-2026
  *  `several: true` instead raises four notices over three holders and two targets: two of `holder`'s legs on one
  *  target, both waiting on one newer capture the reading does not hold (`grade` UNDETERMINED); a second holder's leg on
  *  that target (UNDETERMINED); and a third holder's leg on another target, whose newer version is read and changed
- *  (`grade` NOT_FOUND, `affects` affected). Each leg is a passage of a capture, made by `passage`. */
+ *  (`grade` NOT_FOUND, `affects` affected). Each leg is a passage of a capture, made by `passage`.
+ *  @param {{viewer?: string, several?: boolean}} [options] @returns {NoticesScene} */
 export function noticesRead({ viewer = "class:admin", several = false } = {}) {
   if (several) return severalNotices(viewer);
   const w = world();
@@ -32,7 +46,8 @@ export function noticesRead({ viewer = "class:admin", several = false } = {}) {
   return { world: w, viewer, holder: Q, raised, ...read };
 }
 
-/** The `several` scene of `noticesRead`: four notices, read whole by the real `notices` at its default limit. */
+/** The `several` scene of `noticesRead`: four notices, read whole by the real `notices` at its default limit.
+ *  @param {string} viewer @returns {NoticesScene} */
 function severalNotices(viewer) {
   const w = world();
   const a = w.cap("a", "old"), a2 = w.cap("a2", "other old"), b2 = w.cap("b2", "other new"), b3 = w.cap("b3", "unread new");
@@ -56,7 +71,8 @@ function severalNotices(viewer) {
 
 /** `noticesTwoVersions` (R14): one holder's leg, its passage cited at capture `a`, and two newer captures of the same
  *  address, both read and changed, so the real `raiseNotices` raises one notice per newer capture. `newer_captures` are
- *  the two shas; the rest is the real `notices` read, as `noticesRead`. */
+ *  the two shas; the rest is the real `notices` read, as `noticesRead`.
+ *  @param {{viewer?: string}} [options] @returns {NoticesScene & {newer_captures: string[]}} */
 export function noticesTwoVersions({ viewer = "class:admin" } = {}) {
   const w = world();
   const a = w.cap("a", "old"), b = w.cap("b", "new one"), c = w.cap("c", "new two");
@@ -81,7 +97,8 @@ export function noticesTwoVersions({ viewer = "class:admin" } = {}) {
 /** `noticesHiddenVersion` (R14, R20): a leg whose cited passage has a newer capture filed in a project the viewer does not
  *  participate in. The viewer, member owen, sees the question (filed in no project) but not that capture: the notice is
  *  there, with `newer_capture`, `grade` and `affects` null. `newer_capture` is the sha the real read gives a viewer who
- *  sees it. */
+ *  sees it.
+ *  @param {{viewer?: string}} [options] @returns {NoticesScene & {newer_capture: string}} */
 export function noticesHiddenVersion({ viewer = V("owen") } = {}) {
   const w = world();
   w.member("owen"); w.member("ann");

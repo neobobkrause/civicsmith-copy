@@ -9,7 +9,18 @@
 
 import { word } from "../../../src/setup-words/index.mjs";
 
+/** The parts of a document or ledger entry a case changes: its fields, each any value, the malformed ones deliberately.
+ *  @typedef {{[field: string]: unknown}} Doc */
+/** The corpus's documents, by name, each any value (a document is read as handed in). @typedef {{[id: string]: unknown}} Docs */
+/** The instance kinds `checkActionExtension` is handed: none, the product's, the test profile's.
+ *  @typedef {{none: undefined, product: string[], "test-profile": string[]}} KindSets */
+/** The scalar readers' inputs, by reader; `clockMoves` holds `[held, next, today]`.
+ *  @typedef {{riskTierState: unknown[], quoteValue: unknown[], isQuoteEntry: unknown[], lawProposalLabel: Array<string | null | undefined>,
+ *    kindReadsAsWritten: unknown[], actionKinds: unknown[], counterparty: unknown[], clockMoves: Array<[unknown, unknown, string]>}} Scalars */
+
+/** The suite's time, in milliseconds since the epoch. @type {number} */
 export const NOW = Date.parse("2026-07-02T12:00:00Z");
+/** The suite's day. @type {string} */
 export const TODAY = "2026-07-02";
 
 const INFO = "INFO-2026-0001-source";
@@ -22,18 +33,25 @@ const OFFICE = { state: "named", role: "Clerk", body: "the Board" };
 const CLOCK = { text: "reply due", description: "the reply is due", date: "2026-08-01", basis: "the group's stated window", status: "pending" };
 const HIST_AT = "2026-06-01T10:00:00Z";
 
-/** A clean action of each product kind; every case below is one of these with one part changed. */
+/** A clean action of each product kind; every case below is one of these with one part changed.
+ *  @param {Doc} [o] the parts changed */
 const base = (o = {}) => ({
   object_type: "action", action_kind: "records_request", risk_tier: 2, counterparty: { ...OFFICE },
   action_basis: [{ target: INFO, kind: "rests_on" }, { target: INQ, kind: "advances" }],
   clock: [{ ...CLOCK }], current_state: "active", ...o,
 });
+/** @param {Doc} [o] */
 const sent = (o = {}) => ({ direction: "sent", at: "2026-06-01", artifact_sha: SHA, ...o });
+/** @param {Doc} [o] */
 const recv = (o = {}) => ({ direction: "received", at: "2026-06-10", account: "they called", author: "member:a", ...o });
+/** @param {...unknown} entries */
 const ledger = (...entries) => base({ correspondence: entries });
+/** @param {...[unknown, unknown, Doc?]} h each revision's `[prior, tier, parts changed]` @returns {Doc[]} */
 const hist = (...h) => h.map(([prior, tier, o = {}]) => ({ tier, prior, by: "member:a", at: HIST_AT, reason: "read again", ...o }));
-const laws = (list, o = {}) => base({ governing_laws: list, governing_laws_by: "member:a", governing_laws_at: HIST_AT, ...o });
+/** @param {unknown} list @param {Doc} [o] */
+const laws = (list, o = {}) => ({ ...base({ governing_laws: list, governing_laws_by: "member:a", governing_laws_at: HIST_AT }), ...o });
 
+/** @type {Docs} */
 export const DOCS = {
   "clean-records-request": base(),
   "clean-other": base({ action_kind: "other" }),
@@ -198,13 +216,15 @@ export const DOCS = {
 };
 
 /** The instance kinds `checkActionExtension` is handed (actions R10): none (the product's), the product's, and the
- *  test profile's view (jurisdictions' `test-port-ellery`, R11). */
+ *  test profile's view (jurisdictions' `test-port-ellery`, R11).
+ *  @type {KindSets} */
 export const KIND_SETS = {
   none: undefined,
   product: ["records_request", "request_for_comment", "other"],
   "test-profile": ["records_request", "request_for_comment", "other", "bylaw_complaint", "commitment_claim"],
 };
 
+/** @type {Scalars} */
 export const SCALARS = {
   riskTierState: [undefined, null, "undetermined", 1, 2, 3, 0, 4, "1", "2", 1.5, "", [], {}],
   quoteValue: [undefined, null, "", "0", "10", "1,083.00", "1083.00", "-5.5", "1,00", "12,3456", " 7 ", "1.", ".5", "ten", 42, 1e21],

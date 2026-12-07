@@ -8,6 +8,17 @@ import assert from "node:assert/strict";
 import { planeWorld as world, caseDoc, V, SIG, NOW, sha } from "./fixture.mjs";
 import { caseDocumentBlocks, sourceStatement, unnamedSourceStatement, BLOCKS_PREDATE_SENTENCE,
          CASE_SOURCES_CHECKS } from "../../../src/publication/index.mjs";
+/** @import { FixtureRow } from "./fixture.mjs" */
+/** @import { Sources } from "../../../src/sources/index.mjs" */
+
+/** The members of a commit's answer these tests read, each absent where that answer has none.
+ *  @typedef {{readonly ok?: unknown, readonly reason?: unknown, readonly code?: unknown, readonly check?: unknown,
+ *    readonly translation?: unknown, readonly captures?: unknown, readonly existed?: unknown}} CommitSeen */
+/** One row of a `sources:` block, as case-authoring R37 writes it. @typedef {{capture: string, stated: string | null, basis: unknown}} StatedRow */
+/** @param {object} r @returns {unknown} its `reason`, undefined where it has none */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
+/** @param {object} f a case document's facts @returns {unknown} its `sources`, undefined where it has none */
+const statedSources = (f) => ("sources" in f ? f.sources : undefined);
 
 const F = "INQ-2026-0001";
 const CAP = sha("the knocked bytes");
@@ -24,9 +35,14 @@ function base() {
   const pin = w.head(F);
   const roles = [{ target: F, version_sha: pin }];
   const source = w.knock(CAP, { pseudonym: "heron" });
+  assert.ok(typeof source === "string");
   return { w, proj, pin, roles, source };
 }
 /* One disclosure, as a member records it (sources R2), and optionally its consent to the public (R7). */
+/** @param {{src: Sources}} w @param {unknown} source
+ *  @param {{kind?: string, attribute?: string, value?: string, how?: string, knownTo?: string,
+ *    evidence?: string | {cite: string}, recorded?: boolean, consent?: boolean, claimedBy?: string}} [options]
+ *  @returns {unknown} the entry's id */
 function disclose(w, source, { kind = "attribute", attribute = "employer", value = "the water board", how = "self",
                                knownTo = "group", evidence = "said so at the door", recorded = true, consent = true,
                                claimedBy } = {}) {
@@ -40,20 +56,26 @@ function disclose(w, source, { kind = "attribute", attribute = "employer", value
   return r.entry;
 }
 /* What case-authoring R37 writes for one capture: each entry `publishableAt` answers, or the unnamed statement. */
+/** @param {{src: Sources, clock: {now: string}, row: (q: string, ...a: unknown[]) => FixtureRow | null}} w
+ *  @param {string} capture @param {unknown} source @returns {StatedRow[]} */
 function statedRows(w, capture, source) {
   const p = w.src.publishableAt({ source, audience: "public", at: w.clock.now });
   assert.equal(p.ok, true);
-  const received = w.row(`SELECT received FROM source_knocks WHERE capture_sha=? ORDER BY received, knock_id`, capture).received;
-  return p.entries.length ? p.entries.map((e) => ({ capture, stated: sourceStatement(e), basis: e.basis }))
+  const received = w.row(`SELECT received FROM source_knocks WHERE capture_sha=? ORDER BY received, knock_id`, capture)?.received;
+  return p.entries.length ? p.entries.map(/** @param {unknown} e */ (e) => ({ capture, stated: sourceStatement(e),
+                              basis: typeof e === "object" && e !== null && "basis" in e ? e.basis : undefined }))
                           : [{ capture, stated: unnamedSourceStatement({ capture, received }), basis: null }];
 }
+/** @param {Array<{target: string, version_sha: string | null}>} roles */
 const roster = (roles) => roles.map((r) => ({ bundle_id: r.target, version_sha: r.version_sha, role: "load_bearing" }));
+/** @param {object} [over] */
 const captureRow = (over = {}) => ({ capture: CAP, member: F, grade: "B", grade_basis: "a knock held under its digest",
   co_attested: false, timestamp_at: null, co_archive: null, late: false, self_attested_only: true,
   acknowledgement: { reason: "the knocker's bytes, no public copy", acknowledged_by: V("olive"), at: NOW,
                      sentence: "Without co-attestation an outsider can verify the copy has not changed since capture." },
   accounts: [{ by: V("olive"), at: NOW, text: "I pulled it from the doorbell.\nThat evening.", signature: SIGNATURE }],
   ...over });
+/** @param {{clock: {now: string}}} w @param {string} iso */
 const tick = (w, iso) => { w.clock.now = iso; };
 
 test("R2 caseDocumentFacts answers a /5 document's captures and sources blocks, fenced as R1; an older one states them null", () => {
@@ -63,15 +85,17 @@ test("R2 caseDocumentFacts answers a /5 document's captures and sources blocks, 
     blocks: { captures: [captureRow()], sources: statedRows(w, CAP, source) } });
   const f = w.p.caseDocumentFacts("CASE-2026-0001", 1, V("olive"));
   assert.equal(f.ok, true);
+  assert.ok("doc" in f);
   assert.deepEqual(f.captures, caseDocumentBlocks(f.doc.text).captures);
   assert.deepEqual(f.sources, [{ capture: CAP, stated: "attribute employer: the water board", basis: "consent" }]);
   assert.equal(f.blocks_detail, null);
-  assert.equal(f.captures[0].accounts[0].signature, SIGNATURE);
+  assert.equal(f.captures?.[0]?.accounts[0]?.signature, SIGNATURE);
   /* fenced: an outsider reads exactly what a store with no document answers */
   assert.deepEqual(w.p.caseDocumentFacts("CASE-2026-0001", 1, V("bo")), world().p.caseDocumentFacts("CASE-2026-0001", 1, V("bo")));
   /* a /4 document states neither */
   w.prepare("CASE-2026-0002", 1, { project: proj, roles, format: "bio-case-document/4" });
   const old = w.p.caseDocumentFacts("CASE-2026-0002", 1, V("olive"));
+  assert.ok("captures" in old);
   assert.deepEqual([old.captures, old.sources, old.blocks_detail], [null, null, BLOCKS_PREDATE_SENTENCE]);
 });
 
@@ -85,6 +109,7 @@ test("R51 commitCaseEdition re-reads publishableAt for every stated entry: a con
   tick(w, "2026-09-28T02:00:00Z");
   assert.equal(w.src.withdrawConsent({ source, entry: employer, audience: "public", by: V("olive") }).ok, true);
   const before = w.snapshot();
+  /** @type {CommitSeen} */
   const r = w.signCase("CASE-2026-0001", 1, { project: proj, roster: roster(roles), at: "2026-09-28T03:00:00Z" });
   assert.equal(r.ok, false);
   assert.deepEqual([r.reason, r.code, r.check, r.translation],
@@ -92,12 +117,12 @@ test("R51 commitCaseEdition re-reads publishableAt for every stated entry: a con
                     CASE_SOURCES_CHECKS.SOURCE_CONSENT_WITHDRAWN.translation]);
   assert.deepEqual(r.captures, [CAP]);
   assert.deepEqual(w.snapshot(), before, "nothing committed: no case row, no published_cases, no signature, no hash");
-  assert.equal(w.p.caseDocument("CASE-2026-0001", 1, null).reason, "NO_CASE_DOCUMENT", "still unsigned, still unseen");
+  assert.equal(reasonOf(w.p.caseDocument("CASE-2026-0001", 1, null)), "NO_CASE_DOCUMENT", "still unsigned, still unseen");
   /* the remedy: a new preparation, stating what may be published now, signs */
   w.prepare("CASE-2026-0001", 1, { project: proj, roles, blocks: { captures: [captureRow()], sources: statedRows(w, CAP, source) } });
   const ok = w.signCase("CASE-2026-0001", 1, { project: proj, roster: roster(roles), at: "2026-09-28T03:00:00Z" });
   assert.equal(ok.ok, true, JSON.stringify(ok));
-  assert.deepEqual(caseDocumentBlocks(w.row(`SELECT text FROM case_documents`).text).sources.map((x) => x.stated),
+  assert.deepEqual(caseDocumentBlocks(w.row(`SELECT text FROM case_documents`)?.text).sources?.map((x) => x.stated),
                    ["attribute role: clerk"]);
 });
 
@@ -117,11 +142,12 @@ test("R51 the re-read is at the commit's instant and covers every row: each basi
   w.prepare("CASE-2026-0001", 1, { project: proj, roles, blocks: { captures: [], sources: rows } });
   assert.equal(w.signCase("CASE-2026-0001", 1, { project: proj, roster: roster(roles) }).ok, true, "every row still holds");
   /* each kind of row failing alone refuses */
+  /** @param {unknown[]} bad @param {string} [at] */
   const refusedWith = (bad, at = NOW) => {
     w.prepare("CASE-2026-0002", 1, { project: proj, roles, blocks: { captures: [], sources: bad } });
     const before = w.snapshot();
     const r = w.signCase("CASE-2026-0002", 1, { project: proj, roster: roster(roles), at });
-    assert.equal(r.reason, "SOURCE_CONSENT_WITHDRAWN", JSON.stringify(bad));
+    assert.equal(reasonOf(r), "SOURCE_CONSENT_WITHDRAWN", JSON.stringify(bad));
     assert.deepEqual(w.snapshot(), before);
   };
   refusedWith([{ ...rows[0], basis: "consent" }]);                                   /* a basis it does not have */
@@ -146,6 +172,7 @@ test("R51 a retry of the same signature after the withdrawal answers existed: a 
   assert.equal(w.signCase("CASE-2026-0001", 1, { project: proj, roster: roster(roles) }).ok, true);
   tick(w, "2026-09-28T02:00:00Z");
   w.src.withdrawConsent({ source, entry, audience: "public", by: V("olive") });
+  /** @type {CommitSeen} */
   const again = w.signCase("CASE-2026-0001", 1, { project: proj, roster: roster(roles) });
   assert.deepEqual([again.ok, again.existed], [true, true]);
 });
@@ -156,7 +183,7 @@ test("R52 no published answer states a source detail except what publishableAt a
   disclose(w, source, { kind: "name", value: "Pat Doe", consent: false });
   const secretRow = { capture: CAP, stated: "name: Pat Doe", basis: "consent" };
   w.prepare("CASE-2026-0001", 1, { project: proj, roles, blocks: { captures: [], sources: [secretRow] } });
-  assert.equal(w.signCase("CASE-2026-0001", 1, { project: proj, roster: roster(roles) }).reason, "SOURCE_CONSENT_WITHDRAWN");
+  assert.equal(reasonOf(w.signCase("CASE-2026-0001", 1, { project: proj, roster: roster(roles) })), "SOURCE_CONSENT_WITHDRAWN");
   assert.equal(w.p.caseEditionState("CASE-2026-0001", 1), null, "nothing was published");
   /* what was publishable at the commit is published, and stays exactly that */
   const employer = disclose(w, source);
@@ -166,14 +193,14 @@ test("R52 no published answer states a source detail except what publishableAt a
   assert.equal(w.signCase("CASE-2026-0001", 1, { project: proj, roster: roster(roles) }).ok, true);
   assert.equal(w.signFinding(F).ok, true);
   const published = () => JSON.stringify([w.p.caseEditionState("CASE-2026-0001", 1), w.p.caseDocument("CASE-2026-0001", 1, null),
-    w.p.caseDocumentFacts("CASE-2026-0001", 1, null).sources, w.p.publishedEditionsOf({ finding: F }),
+    statedSources(w.p.caseDocumentFacts("CASE-2026-0001", 1, null)), w.p.publishedEditionsOf({ finding: F }),
     w.rows(`SELECT * FROM published_cases`), w.rows(`SELECT * FROM published_shas`)]);
   const at = published();
   /* afterwards: the consent withdrawn (what is published stays published), the name consented: no answer moves */
   tick(w, "2026-09-28T02:00:00Z");
   w.src.withdrawConsent({ source, entry: employer, audience: "public", by: V("olive") });
   assert.deepEqual(w.src.publishableAt({ source, audience: "public" }).entries, [], "withdrawn from the public now");
-  const nameEntry = w.rows(`SELECT entry_id FROM source_entries WHERE kind='name'`)[0].entry_id;
+  const nameEntry = w.rows(`SELECT entry_id FROM source_entries WHERE kind='name'`)[0]?.entry_id;
   w.src.recordConsent({ source, entry: nameEntry, audience: "public", evidence: "form", by: V("olive") });
   assert.equal(published(), at, "the published answers are read from the signed bytes, never live");
   for (const detail of ["Pat Doe", "heron", source])
