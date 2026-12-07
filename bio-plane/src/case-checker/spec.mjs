@@ -122,6 +122,7 @@ A checker answers, for each finding (a member, or a finding a member's chain rea
    `criteria`), the member's subject (its R22) and the check of the standards' use over the criteria (R22, through R21).
    Each change names the text of version 1 it replaces; `edit` keeps the text unchanged where it does not find it, and
    the specification's test reads every addition in version 2, so a change that does not land is seen there. */
+/** @type {(text: string, changes: Array<[string | RegExp, string]>) => string} */
 const edit = (text, changes) => changes.reduce((t, [from, to]) => t.replace(from, to), text);
 const words = NONCONFORMING_WORDS.map((w) => `\`${w}\``);
 const V2 = edit(V1, [
@@ -293,7 +294,9 @@ const V4 = edit(V3, [
    + "the files of its own capture, and a passage in a capture is found in that capture's text. A row stating"],
 ]);
 
-/** R14: every specification held, by the format it specifies. */
+/** R14: every specification held, by the format it specifies.
+ *  @type {Readonly<{[version: string]: string}>} */
 export const CASE_FILE_SPECS = Object.freeze({ "bio-case-file/1": V1, "bio-case-file/2": V2, "bio-case-file/3": V3, "bio-case-file/4": V4 });
-/** R15: the versions held, oldest first. */
+/** R15: the versions held, oldest first.
+ *  @type {readonly string[]} */
 export const CASE_FILE_SPEC_VERSIONS = Object.freeze(Object.keys(CASE_FILE_SPECS));

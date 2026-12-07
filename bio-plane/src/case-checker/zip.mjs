@@ -17,13 +17,20 @@ const CRC_TABLE = (() => {
   return t;
 })();
 
+/** The CRC-32 of some bytes, as a ZIP entry records it.
+ *  @param {Uint8Array} bytes
+ *  @returns {number} */
 export function crc32(bytes) {
   let c = 0xffffffff;
-  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  /* `i` is below `bytes.length`, and `(…) & 0xff` below 256, the table's length: neither read is past its list, so
+     neither `?? 0` is ever taken */
+  for (let i = 0; i < bytes.length; i++) c = (CRC_TABLE[(c ^ (bytes[i] ?? 0)) & 0xff] ?? 0) ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }
 
-/** Bytes from a `Uint8Array`, an `ArrayBuffer` or another view; null for anything else. */
+/** Bytes from a `Uint8Array`, an `ArrayBuffer` or another view; null for anything else.
+ *  @param {unknown} v
+ *  @returns {Uint8Array | null} */
 export function asBytes(v) {
   if (v instanceof Uint8Array) return v;
   if (v instanceof ArrayBuffer) return new Uint8Array(v);
@@ -33,8 +40,14 @@ export function asBytes(v) {
 
 const utf8 = new TextDecoder("utf-8", { fatal: false });
 
+/**
+ * One part's entries, or why its bytes are not a stored ZIP this checker can read.
+ * @typedef {{ok: true, entries: Map<string, Uint8Array>, problems: string[]} | {ok: false, problem: string}} StoredZip
+ */
 /** One part's entries: `{ok: true, entries: Map(name → bytes)}`, or `{ok: false, problem}` naming why the bytes are not
- *  a stored ZIP this checker can read. An entry it cannot read whole is named in `problems` and left out. */
+ *  a stored ZIP this checker can read. An entry it cannot read whole is named in `problems` and left out.
+ *  @param {unknown} input
+ *  @returns {StoredZip} */
 export function readStoredZip(input) {
   const b = asBytes(input);
   if (!b) return { ok: false, problem: word("case-checker.problem.part_bytes") };
@@ -48,7 +61,9 @@ export function readStoredZip(input) {
   const cdSize = dv.getUint32(eocd + 12, true);
   const cdStart = dv.getUint32(eocd + 16, true);
   if (cdStart + cdSize > eocd) return { ok: false, problem: word("case-checker.problem.part_central_directory") };
-  const entries = new Map();
+  /** @type {Map<string, Uint8Array>} */
+  const entries = new Map([]);
+  /** @type {string[]} */
   const problems = [];
   let p = cdStart;
   for (let k = 0; k < count; k++) {
