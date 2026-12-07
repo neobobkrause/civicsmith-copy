@@ -22,7 +22,9 @@ import { copyMaterials } from "../../../src/ratification/ops.mjs";
 import { assembleEdition, priorOf } from "../../../src/ratification/finding.mjs";
 import { materialsLines, materialAttestationLines } from "../../../src/case-grammar/index.mjs";
 import * as casefile from "../../../src/publication/worker.mjs";
-/** @import { RatifyEnv, StoredBody, CaseState } from "../../../src/ratification/finding.mjs" */
+/** @import { RatifyEnv, CaseState } from "../../../src/ratification/finding.mjs" */
+
+/** Bytes a bucket is handed: a view of them, or a stream of them. @typedef {Uint8Array | ReadableStream<Uint8Array>} Bytes */
 /** @import { RecordCore, InlineFile, BlobFile } from "../../../src/record-core/index.mjs" */
 
 /** An object the published bucket holds, as R2 answers `get`: its size and its bytes read whole.
@@ -30,7 +32,7 @@ import * as casefile from "../../../src/publication/worker.mjs";
 /** The published bucket as this entry asks it: `head` by key, `get` of an object with its size, `put` of bytes under a key
  *  (with their digest where one is given), and `list` by prefix. @typedef {{head: (key: string) => Promise<unknown>,
  *  get: (key: string, options?: {range?: unknown} | null) => Promise<HeldObject | null>,
- *  put: (key: string, body: StoredBody, options?: {sha256: string | null}) => Promise<unknown>,
+ *  put: (key: string, body: Bytes, options?: {sha256: string | null}) => Promise<unknown>,
  *  list: (options: {prefix: string}) => Promise<{objects: readonly unknown[]}>}} G54Bucket */
 /** One included document row of a case document's `materials:` block, as `seed` lays it. @typedef {{ref: string, kind: string,
  *  sha: string, text_sha: string, origin: string, archived_copy: null, included: boolean, rests_under: string, title: null,
@@ -68,7 +70,10 @@ const sha = async (bytes) => hex(await crypto.subtle.digest("SHA-256", typeof by
 /* The plane's binding public-read's assembly reads (`bindPublishedPlane`), as the module's own tests make it. */
 casefile.bindPublishedPlane({
   json, STORE_SILENT_REASON: "STORE_DID_NOT_ANSWER", STORE_SILENT_DETAIL: "the store did not answer", PUBLISHED_STORE: "bio",
-  doAnswer: async (/** @type {Promise<Response>} */ res) => { /** @type {unknown} */ let out = null; try { out = await bodyOf(await res); } catch { out = null; }
+  doAnswer: async (/** @type {Promise<Response>} */ res) => {
+    /** @type {unknown} */
+    let out = null;
+    try { out = await bodyOf(await res); } catch { out = null; }
                              return out && typeof out === "object" && "ok" in out && out.ok === true
                                ? { answered: true, result: "result" in out ? out.result : undefined } : { answered: false }; },
   storeSilent: (/** @type {string} */ op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502),
@@ -82,7 +87,7 @@ function faulty(bucket, state) {
   return new Proxy(bucket, { get(t, k) {
     const v = memberOf(t, k);
     if (!callable(v)) return v;
-    if (k === "put") return async (/** @type {string} */ key, /** @type {StoredBody} */ value, /** @type {{sha256: string | null} | undefined} */ opts) => {
+    if (k === "put") return async (/** @type {string} */ key, /** @type {Bytes} */ value, /** @type {{sha256: string | null} | undefined} */ opts) => {
       state.counts.put++;
       const text = value instanceof Uint8Array ? new TextDecoder().decode(value.slice(0, 80)) : "";
       const isManifest = text.trimStart().startsWith("{") && text.includes("\"format\"");

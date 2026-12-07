@@ -191,7 +191,8 @@ const levelsOf = (v) => {
   /** @type {{[id: string]: string}} */
   const out = {};
   if (!v || typeof v !== "object") throw new Error("fixture: corroboration asked with no levels");
-  for (const [k, l] of Object.entries(v)) {
+  for (const k of Object.keys(v)) {
+    const l = memberOf(v, k);
     if (typeof l !== "string") throw new Error(`fixture: corroboration level of ${k} is not a level`);
     out[k] = l;
   }
@@ -291,7 +292,8 @@ export function world({ steer = {}, worker = null, carriage = null, schedule = n
      each a resting finding `{case_id, finding, project}` or null (a pin nothing rests on through). At most `limit`
      pins a page (default 1,000, clamped to 1–1,000); `cursor` is the last pin read (`<case>#<member>#<sha>`) while
      more follow, else null. A bundle with no list is answered by the real read. */
-  /** @param {string} id @param {{after?: string | null, limit?: unknown}} [page] */
+  /** @param {string} id @param {{after?: string | null, limit?: unknown}} [page]
+   *  @returns {{findings: RestingFinding[], limit?: number, cursor?: string | null}} */
   const restingPage = (id, { after = null, limit = 1000 } = {}) => {
     const lim = Math.min(1000, Math.max(1, typeof limit === "number" && Number.isInteger(limit) ? limit : 1000));
     const listed = pub.resting.get(id);

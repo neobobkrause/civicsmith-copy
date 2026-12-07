@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, infoMd } from "./fixture.mjs";
+/** @import { AuthorityDecision } from "../../../src/provenance/register-checks.mjs" */
 
 const B = "INFO-2026-0001-a";
 const CAP = "c".repeat(64);
@@ -15,6 +16,7 @@ const DOC = { file: "a.txt", locator: "https://example.org/a", retrieved: "2026-
               origin: { kind: "named_request" }, provenance_chain: [{ hop: 1, who: "the publisher" }] };
 
 /* The C-18.9 findings the gate answers for this bundle at verified, with the record's standing decision (or none). */
+/** @param {AuthorityDecision | null} standing */
 async function c189(standing) {
   const w = world();
   if (standing) w.provenance.standing.set(CAP, standing);

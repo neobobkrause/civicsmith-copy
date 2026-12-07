@@ -9,21 +9,27 @@ import assert from "node:assert/strict";
 import { checkBundle } from "../../../src/record-grammar/index.mjs";
 import { RecordCore } from "../../../src/record-core/index.mjs";
 import { fixtures, STUBS } from "../record-grammar/fixtures/bundles.mjs";
+/** @import { BundleInput } from "../../../src/record-grammar/bundle.mjs" */
+
+/** the value the test reads next, which it requires to be there @template T @param {T | undefined | null} v @returns {T} */
+const present = (v) => { assert.ok(v !== undefined && v !== null, "the value read is there"); return v; };
 
 const KEY = "20260101T000000Z_aaaaaaaa";
 const SHA = "a".repeat(64);
 const NAMES = ["bundle.md", "data/x.json", `snapshots/upload-${SHA}`, "a/b/c", "a.b/c", "a.b/c.txt", "noext", "x.tar.gz"];
 
 /* the clean information bundle, its live bundle.md also kept as the history copy of `bundle.md`, and one more copy per name */
+/** @param {string[]} names @param {(n: string) => string} [place] @returns {BundleInput} */
 function withHistory(names, place = (n) => RecordCore.snapPath(n, KEY)) {
-  const base = fixtures()["clean information"];
+  const base = present(fixtures()["clean information"]);
   const files = new Map(base.files);
-  const live = files.get("bundle.md");
+  const live = present(files.get("bundle.md"));
   for (const n of names) files.set(place(n), n === "bundle.md" ? live : "x");
   const manifest = { entries: [{ key: KEY, kind: "edit", created: "2026-01-01T00:00:00Z", files: [], snapshotted: names }] };
   files.set("_history/manifest.json", JSON.stringify(manifest));
   return { ...base, files };
 }
+/** @param {BundleInput} b */
 const c122 = async (b) => (await checkBundle(b, { grammars: STUBS })).findings.filter((f) => f.check === "C-12.2");
 
 for (const name of NAMES)
