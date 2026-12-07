@@ -8,6 +8,7 @@
 import { word } from "../setup-words/index.mjs";
 
 /** Every key this module reads. */
+/** @type {ReadonlyArray<string>} */
 export const WORD_KEYS = Object.freeze([
   "monitoring.reason_given",
   "retrieval.column_why",
@@ -29,11 +30,14 @@ export const WORD_KEYS = Object.freeze([
 const KEYS = new Set(WORD_KEYS);
 /* The keys `say` has answered since the module loaded, so a test that drives the module can show every key is read
    (behaviour, never the source's text). */
+/** @type {Set<string>} */
 const asked = new Set();
+/** @returns {Set<string>} */
 export const keysRead = () => new Set(asked);
 
 /** The English of one of this module's keys, `vars` filling its placeholders (`word`, setup-words R11). A key outside
- *  `WORD_KEYS` is a programming fault and throws, so the list above is the module's whole vocabulary. */
+ *  `WORD_KEYS` is a programming fault and throws, so the list above is the module's whole vocabulary.
+ *  @param {string} key @param {{ readonly [name: string]: unknown }} [vars] @returns {string} */
 export function say(key, vars = {}) {
   if (!KEYS.has(key)) throw new Error(`retrieval-browse: ${key} is not one of this module's word keys`);
   asked.add(key);
