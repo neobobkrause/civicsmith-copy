@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { basename } from "node:path";
 import { createResumableSha256 } from "../../../src/record-grammar/index.mjs";
 
 const SRC = new URL("../../../src/capture/", import.meta.url);
@@ -14,7 +15,8 @@ const FORMER = '{"h":[1702384902,4112125087,3412620371,291457892,402828730,20944
 
 test("R114 (G180): no file of the module computes SHA-256 rounds: none holds the first round constant or the initial hash value", () => {
   for (const name of readdirSync(SRC).filter((n) => n.endsWith(".mjs"))) {
-    const text = readFileSync(new URL(name, SRC), "utf8");
+    /* a directory entry's name is its own base name: the file is read from the module's own folder */
+    const text = readFileSync(new URL(basename(name), SRC), "utf8");
     assert.equal(/0x428a2f98|0x6a09e667/i.test(text), false, `${name} computes SHA-256 rounds`);
   }
 });

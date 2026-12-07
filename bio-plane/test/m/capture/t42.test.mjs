@@ -9,10 +9,20 @@ import { CAPTURE_PURGED_TABLES, CAPTURE_EXEMPT_TABLES } from "../../../src/captu
 import { recordOf } from "../../../src/record-core/index.mjs";
 
 const MINE = [...CAPTURE_PURGED_TABLES, ...CAPTURE_EXEMPT_TABLES];
+/** @import { RecordCore } from '../../../src/record-core/index.mjs' */
+/** @param {RecordCore} core */
 const capturesOf = (core) => core.declaredTables().filter((d) => d.module === "capture");
 const DECLARED = { ok: true, module: "capture", declared: true };
 const NOT_YET = { ok: true, module: "capture", declared: false };
+/** @param {{readonly sql: {exec(q: string, ...args: unknown[]): readonly {readonly [k: string]: unknown}[]}}} s */
 const tablesOf = (s) => s.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table'`).map((r) => r.name);
+/** A table's CREATE statement, as the storage holds it.
+ *  @param {{readonly sql: {exec(q: string, ...args: unknown[]): readonly {readonly [k: string]: unknown}[]}}} s @param {string} name */
+const tableSql = (s, name) => {
+  const row = s.sql.exec(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, name)[0];
+  assert.ok(row !== undefined && typeof row.sql === "string");
+  return row.sql;
+};
 /* A host with record-core migrated and a capture made through captureOf, capture's own tables not yet created. */
 function host() {
   const s = storage();
@@ -56,10 +66,10 @@ test("R87 (T43, N864): with one of its tables missing it declares none, answerin
   core2.migrate();
   const c2 = new Capture(s2, { record: core2, governor: {}, provenance: provenance(s2) });
   for (const t of MINE.filter((t) => t !== "task_queue"))
-    s2.db.exec(s.sql.exec(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, t)[0].sql);
+    s2.db.exec(tableSql(s, t));
   assert.deepEqual(c2.declareTables(), NOT_YET, "task_queue absent");
   assert.deepEqual(capturesOf(core2), []);
-  s2.db.exec(s.sql.exec(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'task_queue'`)[0].sql);
+  s2.db.exec(tableSql(s, "task_queue"));
   assert.deepEqual(c2.declareTables(), DECLARED, "every table there: declared");
   assert.deepEqual(capturesOf(core2).map((d) => d.name).sort(), [...MINE].sort());
   assert.ok(core.declaredTables().length > 0);

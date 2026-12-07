@@ -8,14 +8,22 @@ import { fresh, bucket, sha } from "./fixture.mjs";
 import { MULTIPART_KEEP_MAX } from "../../../src/acquisition/index.mjs";
 import { Capture } from "../../../src/capture/index.mjs";
 
+/** @template T @param {T | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v !== undefined); return v; };
 const ADMIN = "class:admin";
 const NOW = "2026-10-23T00:00:00Z";
+/** @param {string} d */
 const keyOf = (d) => `bio/captures/${d}`;
 
+/** The capture store and its evidence bucket, with every digest the bucket was asked a `head` of.
+ *  @typedef {{c: Capture, s: {readonly sql: {exec(q: string, ...args: unknown[]): unknown}}, b: {readonly held: Map<string, Uint8Array>, head: (k: string) => Promise<unknown>}, heads: string[]}} World */
+/** @returns {World} */
 function world() {
   const b = bucket();
+  /** @type {string[]} */
   const heads = [];
   const head = b.head.bind(b);
+  /** @param {string} k */
   b.head = async (k) => { heads.push(k); return head(k); };
   const f = fresh({ evidence: b, env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
   /* provenance's register, with the `whole` column its R72 adds: a multipart capture is a `whole` row beside its parts' rows */
@@ -25,6 +33,7 @@ function world() {
 /* a capture held in parts: the register's whole row (the digest of the whole, `bytes` its size) and part rows; `inStore` says whether the evidence store holds
    an object under the whole's digest (a keep that ran), as against only the parts (a keep owed, or never made) */
 let n = 0;
+/** @param {World} w @param {{size: number, inStore: boolean}} o */
 function inParts(w, { size, inStore }) {
   const i = n++;
   const whole = sha(`whole ${i}`);
@@ -40,17 +49,22 @@ function inParts(w, { size, inStore }) {
   if (inStore) w.b.held.set(keyOf(whole), new Uint8Array([1, 2, 3]));
   return { id, whole };
 }
-const draw = (w, extra = {}) => w.c.heldCaptures({ viewer: ADMIN, project: "PRJ-1", limit: 500, now: NOW, ...extra });
+/** @param {World} w */
+const draw = (w) => w.c.heldCaptures({ viewer: ADMIN, project: "PRJ-1", limit: 500, now: NOW });
 const MiB = 1024 * 1024;
+/** A page of 1000 by project, after the cursor when there is one. @param {World} w @param {string | null} after */
+const page = (w, after) => (after ? w.c.heldCaptures({ viewer: ADMIN, project: "PRJ-1", limit: 1000, now: NOW, after, sort: "project" })
+  : w.c.heldCaptures({ viewer: ADMIN, project: "PRJ-1", limit: 1000, now: NOW, sort: "project" }));
 
 test("R77 (G78): sixteen captures held in parts: the second draw makes no `head` for a digest whose `head` answered positive, and the answer is the first draw's byte for byte", async () => {
   const w = world();
   const docs = Array.from({ length: 16 }, () => inParts(w, { size: 20 * MiB, inStore: true }));
   const first = await draw(w);
+  assert.ok(first.ok);
   assert.equal(first.held.length, 16);
   assert.equal(w.heads.filter((k) => docs.some((d) => keyOf(d.whole) === k)).length, 16, "the first draw asks for each whole once");
   assert.ok(first.held.every((r) => r.whole === true));
-  w.heads.length = 0;
+  w.heads.splice(0);
   const second = await draw(w);
   assert.equal(w.heads.length, 0, "an object proven held is not asked again");
   assert.equal(JSON.stringify(second), JSON.stringify(first), "and the answer is unchanged");
@@ -60,11 +74,12 @@ test("R77 (G78): an answer that was negative is asked at every draw, and a whole
   const w = world();
   const gone = inParts(w, { size: MULTIPART_KEEP_MAX + 5 * MiB, inStore: false });
   const kept = inParts(w, { size: 20 * MiB, inStore: true });
-  const rowsOf = (r) => new Map(r.held.map((x) => [x.bundle_id, x.whole]));
+  /** @param {{readonly ok: true, readonly held: readonly {readonly bundle_id: string, readonly whole: boolean | null}[]} | {readonly ok: false}} r */
+  const rowsOf = (r) => { assert.ok(r.ok); return new Map(r.held.map((x) => [x.bundle_id, x.whole])); };
   let r = await draw(w);
   assert.equal(rowsOf(r).get(gone.id), false, "the register says whole, the store holds none: not whole");
   assert.equal(rowsOf(r).get(kept.id), true);
-  w.heads.length = 0;
+  w.heads.splice(0);
   r = await draw(w);
   assert.deepEqual(w.heads, [keyOf(gone.whole)], "only the negative is asked again");
   assert.equal(rowsOf(r).get(gone.id), false, "still false: the register's `whole` row is not the source");
@@ -72,7 +87,7 @@ test("R77 (G78): an answer that was negative is asked at every draw, and a whole
   w.b.held.set(keyOf(gone.whole), new Uint8Array([9]));
   r = await draw(w);
   assert.equal(rowsOf(r).get(gone.id), true, "a whole made since is seen at the next draw");
-  w.heads.length = 0;
+  w.heads.splice(0);
   await draw(w);
   assert.equal(w.heads.length, 0, "and now remembered");
 });
@@ -82,17 +97,21 @@ test("R77 (G78 controls): an unknown answer (a head that fails) is not remembere
   const d = inParts(w, { size: 20 * MiB, inStore: true });
   const head = w.b.head.bind(w.b);
   let fail = true;
+  /** @param {string} k */
   w.b.head = async (k) => { w.heads.push(k); if (fail) throw new Error("store down"); return head(k); };
   let r = await draw(w);
-  assert.equal(r.held[0].whole, null, "a head that fails is unknown");
-  fail = false; w.heads.length = 0;
+  assert.ok(r.ok);
+  assert.equal(present(r.held[0]).whole, null, "a head that fails is unknown");
+  fail = false; w.heads.splice(0);
   r = await draw(w);
-  assert.equal(r.held[0].whole, true);
+  assert.ok(r.ok);
+  assert.equal(present(r.held[0]).whole, true);
   assert.ok(w.heads.includes(keyOf(d.whole)), "the unknown was asked again");
-  w.heads.length = 0;
-  const picker = await draw(w, { fields: "picker" });
+  w.heads.splice(0);
+  const picker = await w.c.heldCaptures({ viewer: ADMIN, project: "PRJ-1", limit: 500, now: NOW, fields: "picker" });
+  assert.ok(picker.ok);
   assert.equal(w.heads.length, 0);
-  assert.ok(picker.held.length === 1 && d.id === picker.held[0].bundle_id);
+  assert.ok(picker.held.length === 1 && d.id === present(picker.held[0]).bundle_id);
 });
 
 test("R77 (G78): the memory of held objects is bounded: past HELD_PROVEN_MAX it is emptied and fills again, and every draw is still right", async () => {
@@ -100,10 +119,14 @@ test("R77 (G78): the memory of held objects is bounded: past HELD_PROVEN_MAX it 
   const w = world();
   const total = HELD_PROVEN_MAX + 100;
   const docs = Array.from({ length: total }, () => inParts(w, { size: 20 * MiB, inStore: true }));
-  let after = null, drawn = 0;
+  /** @type {string | null} */
+  let after = null;
+  let drawn = 0;
+  /** @type {string[]} */
   const firstPage = [];
   for (;;) {
-    const r = await draw(w, { limit: 1000, ...(after ? { after } : {}), sort: "project" });
+    const r = await page(w, after);
+    assert.ok(r.ok);
     assert.ok(r.held.every((x) => x.whole === true));
     if (!after) firstPage.push(...r.held.map((x) => x.bundle_id));
     drawn += r.held.length;
@@ -111,8 +134,9 @@ test("R77 (G78): the memory of held objects is bounded: past HELD_PROVEN_MAX it 
     after = r.next;
   }
   assert.equal(drawn, total);
-  w.heads.length = 0;
-  const again = await draw(w, { limit: 1000, sort: "project" });
+  w.heads.splice(0);
+  const again = await w.c.heldCaptures({ viewer: ADMIN, project: "PRJ-1", limit: 1000, now: NOW, sort: "project" });
+  assert.ok(again.ok);
   assert.ok(again.held.every((x) => x.whole === true));
   assert.ok(w.heads.length > 0, "the set was emptied when it filled, so the first page is asked again");
   assert.ok(w.heads.length < 1000 + 1, "and only what it forgot");

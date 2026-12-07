@@ -16,15 +16,27 @@ const PART = 8 * MiB;   // R86: a capture within one part is its own whole
 const LANES = 8;   // R91: the lanes a page is read in
 const ADMIN = "class:admin";
 const NOW = "2026-03-12T00:00:00Z";
+/** @param {number} ms @returns {Promise<void>} */
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ids = (r) => r.held.map((x) => x.bundle_id);
+/** @import { Capture } from '../../../src/capture/index.mjs' */
+/** The rows of a list `heldCaptures` answered (a refusal has none: the test fails there).
+ *  @template T @param {{readonly ok: true, readonly held: T} | {readonly ok: false}} r @returns {T} */
+const heldOf = (r) => { assert.ok(r.ok); return r.held; };
+/** @param {{readonly ok: true, readonly held: readonly {readonly bundle_id: string}[]} | {readonly ok: false}} r */
+const ids = (r) => heldOf(r).map((x) => x.bundle_id);
 const GOLDEN = new URL("./e13-golden.json", import.meta.url);
 
 /* The walker's screen: the copy holds `n` documents; the store answers after `latency` ms; `calls` counts the heads and the most in flight at once. */
+/** The copy, its evidence bucket (each `head` counted), provenance's register stand-in and what it registered.
+ *  @typedef {{readonly c: Capture, readonly s: {readonly sql: {exec(q: string, ...args: unknown[]): unknown}}, readonly b: {readonly held: Map<string, Uint8Array>, head: (k: string) => Promise<unknown>},
+ *    readonly prov: {readonly homes: {[digest: string]: string}}, readonly registered: string[], readonly calls: {head: number, flight: number, peak: number, keys: string[]}}} World */
+/** @param {{latency?: number}} [o] @returns {World} */
 function world({ latency = 0 } = {}) {
   const b = bucket();
+  /** @type {{head: number, flight: number, peak: number, keys: string[]}} */
   const calls = { head: 0, flight: 0, peak: 0, keys: [] };
   const head = b.head.bind(b);
+  /** @param {string} k */
   b.head = async (k) => {
     calls.head++; calls.keys.push(k);
     calls.flight++; calls.peak = Math.max(calls.peak, calls.flight);
@@ -32,6 +44,7 @@ function world({ latency = 0 } = {}) {
   };
   const f = fresh({ evidence: b, env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
   for (const t of PROVENANCE_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").split(";")) if (t.trim()) f.s.db.exec(t);
+  /** @type {string[]} */
   const registered = [];
   const prov = acquisitionProvenance({ sql: f.s.sql, registered });
   f.c.provenance = prov;
@@ -40,6 +53,7 @@ function world({ latency = 0 } = {}) {
 }
 /* One document: its bytes (held whole in the store unless `inStore` is false), and the size its register row records (`size`: a number, or
    null where the register recorded none; by default the bytes' own length, as keeping records it). */
+/** @param {World} w @param {number} i @param {{size?: number | null, inStore?: boolean}} [o] */
 function held(w, i, { size = undefined, inStore = true } = {}) {
   const bytes = new TextEncoder().encode(`<html>document ${i} ${"x".repeat(200 + i)}</html>`);
   const d = sha(bytes);
@@ -56,16 +70,18 @@ function held(w, i, { size = undefined, inStore = true } = {}) {
   w.registered.push(d);
   return { id, d };
 }
+/** @param {World} w @param {{size?: number | null, inStore?: boolean}} [opts] */
 const fill = (w, n = 27, opts = {}) => Array.from({ length: n }, (_, i) => held(w, i, opts));
+/** @param {string} d */
 const keyOf = (d) => `bio/captures/${d}`;
 
 test("R77 R91 E13 (P10): the full read of 27 documents whose register recorded the size they were kept at asks the evidence store for none of them, and answers `whole: true` for each, in the page's order", async () => {
   const w = world({ latency: 20 });
   const docs = fill(w, 27);
   const r = await w.c.heldCaptures({ viewer: ADMIN, limit: 500, now: NOW });
-  assert.equal(r.held.length, 27);
+  assert.equal(heldOf(r).length, 27);
   assert.equal(w.calls.head, 0, "27 documents, 27 distinct fingerprints, and the store was asked about none: the register's size says");
-  assert.ok(r.held.every((x) => x.whole === true));
+  assert.ok(heldOf(r).every((x) => x.whole === true));
   assert.deepEqual(new Set(ids(r)), new Set(docs.map((d) => d.id)));
 });
 
@@ -79,12 +95,12 @@ test("R77 R91 E13 (P10): a document whose register recorded no size, or a captur
   const past = Array.from({ length: 4 }, (_, k) => held(w, 200 + k, { size: MULTIPART_KEEP_MAX + 1 + k }));   // past the bound: asked
   const gone = held(w, 300, { size: MULTIPART_KEEP_MAX + 9, inStore: false });                    // past the bound, no whole object: asked, false
   const r = await w.c.heldCaptures({ viewer: ADMIN, limit: 500, now: NOW });
-  assert.equal(r.held.length, 6 + 1 + 3 + 1 + 14 + 4 + 1);
+  assert.equal(heldOf(r).length, 6 + 1 + 3 + 1 + 14 + 4 + 1);
   const asked = [...unknown, ...parts, owed, ...past, gone].map((x) => keyOf(x.d)).sort();
   assert.deepEqual([...w.calls.keys].sort(), asked, "exactly the unsized, the in-parts and the past-the-bound fingerprints, none twice, none of those held in one part");
   assert.ok(w.calls.peak > 1, `the heads overlap (peak ${w.calls.peak})`);
   assert.ok(w.calls.peak <= LANES, `at most ${LANES} at once (peak ${w.calls.peak})`);
-  const whole = new Map(r.held.map((x) => [x.bundle_id, x.whole]));
+  const whole = new Map(heldOf(r).map((x) => [x.bundle_id, x.whole]));
   assert.ok([...small, edge].every((x) => whole.get(x.id) === true));
   assert.ok(parts.every((x) => whole.get(x.id) === true), "in parts with a whole object held: whole");
   assert.equal(whole.get(owed.id), false, "in parts and the whole not yet made (its keep owed): not whole, as the store says");
@@ -96,8 +112,10 @@ test("R77 R91 E13 (P10): a document whose register recorded no size, or a captur
 test("R77 E13 (P10): the full read's rows are the page's rows in the page's order whatever the order the store answers in", async () => {
   const w = world();
   fill(w, 12, { size: null });
+  /** @type {string[]} */
   const heads = [];
   const head = w.b.head.bind(w.b);
+  /** @param {string} k */
   w.b.head = async (k) => { heads.push(k); await sleep(k.charCodeAt(k.length - 1) % 7); return head(k); };   // answers out of order
   const picker = await w.c.heldCaptures({ viewer: ADMIN, limit: 500, fields: "picker", now: NOW });
   const full = await w.c.heldCaptures({ viewer: ADMIN, limit: 500, now: NOW });
@@ -124,6 +142,6 @@ test("R77 E13 (P10): the full read answers byte for byte what the code before E1
   const text = JSON.stringify(got, null, 1);
   if (process.env.E13_WRITE_GOLDEN === "1") { writeFileSync(GOLDEN, text + "\n"); return; }
   assert.equal(text + "\n", readFileSync(GOLDEN, "utf8"));
-  const wholes = got.held.map((x) => x.whole);
+  const wholes = heldOf(got).map((x) => x.whole);
   assert.ok(wholes.includes(true) && wholes.includes(false), "the golden holds both answers");
 });
