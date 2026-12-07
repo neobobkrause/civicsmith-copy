@@ -96,7 +96,7 @@ export { CONFORMANCE_SCHEMA, CONFORMANCE_TABLES } from "./schema.mjs";
 /** @import { Contradiction, ContradictionHost } from "../contradiction/index.mjs" */
 /** @import { Events } from "../events/index.mjs" */
 /** @import { Entities, EntitiesStorage } from "../entities/index.mjs" */
-/** @import { Calculations, CalcHost } from "../calculations/index.mjs" */
+/** @import { Calculations, CalcHost, Results } from "../calculations/index.mjs" */
 /** @import { CaseCheck } from "../case-check/index.mjs" */
 /** @import { AcceptedWorkService, LegFinding } from "../accepted-work/index.mjs" */
 /** @import { CaseImport } from "../case-import/index.mjs" */
@@ -176,7 +176,7 @@ export { CONFORMANCE_SCHEMA, CONFORMANCE_TABLES } from "./schema.mjs";
 /** A finding as named in the input (R2). @typedef {{finding: string | null, version: string | null, case: string | null, edition: number | null}} FindingNamed */
 /** A standard read for a determination (R1, R3, R4, R27).
  *  @typedef {{standard: string, outcome: unknown, outcomes: unknown[], in_force: "undetermined" | "in_force",
- *    in_force_why: string | null, body?: unknown, binds?: boolean | "undetermined", binds_basis?: {why: unknown, rests_on: unknown[], label: string},
+ *    in_force_why: unknown, body?: unknown, binds?: boolean | "undetermined", binds_basis?: {why: unknown, rests_on: unknown[], label: string},
  *    label?: string}} StandardRead */
 /** A comparison row as a determination states it (R1, R29).
  *  @typedef {{standard: string, requires: string, did: string, reading: string, content: string[], measure: Measure | null}} ComparisonRow */
@@ -303,6 +303,8 @@ const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const str = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
 /** An object, not a list, read member by member: a caller's input, this module's own decoded text, or a value it was
  *  handed (R2). @param {unknown} v @returns {v is Obj} */
+/* The ids `list` names, each read as `str` reads it, the empty ones left out. @param {readonly unknown[]} list @returns {string[]} */
+const strs = (list) => list.map(str).filter((x) => x !== null);
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 /** @param {unknown} v @returns {string | null} */
 const text = (v) => (typeof v === "string" && v.trim() && v.length <= TEXT_MAX ? v.trim() : null);
@@ -718,7 +720,7 @@ export class Conformance {
       if (found && this.#isOffice(found)) { entity = found; kind = "office"; }
     }
     const ev = e.event;
-    const evidence = Array.isArray(e.act.evidence) ? e.act.evidence.map(str).filter(Boolean) : [];
+    const evidence = Array.isArray(e.act.evidence) ? strs(e.act.evidence) : [];
     return { ok: true, act: { event: ev.event_id, kind: ev.kind ?? null, when: ev.when ?? null, why: ev.why ?? null,
                               actor: { role, body, entity_id: entity, entity_kind: kind }, evidence: [...new Set(evidence)] } };
   }
@@ -1086,7 +1088,8 @@ export class Conformance {
      sets it counts) and its derivation (the recipe and method version), each from the calculation and never composed
      here. A calculation absent or unseen answers as calculations answers it, alike; one with no denominator or no
      population is `MEASURE_NO_DENOMINATOR`. A result key that differs from the calculation's is stated, not refused. */
-  /** @param {Obj} did @param {unknown} viewer @returns {Promise<MeasureAnswer>} */
+  /* `viewer` is left unstated: calculations' `read` takes only its own `Given`, and a viewer is any value a caller sent. */
+  /** @param {Obj} did @returns {Promise<MeasureAnswer>} */
   async #measureOf(did, viewer) {
     const calc = str(did.calc);
     let r = null;
@@ -1094,6 +1097,7 @@ export class Conformance {
     if (!isObj(r) || r.ok === false || !r.found)
       return { ok: false, reason: "NO_SUCH_CALCULATION", code: "NO_SUCH_CALCULATION", calc,
                detail: "no calculation answers to that id here, or it is not one you may see. Nothing was written." };
+    /** @type {Results | {application?: undefined, output?: undefined}} */
     const res = isObj(r.results) ? r.results : {};
     const app = isObj(res.application) ? res.application : null;
     const output = res.output ?? null;
@@ -1124,17 +1128,23 @@ export class Conformance {
   #inForce(id, date, viewer) {
     let r = null;
     try { r = this.standards.inForceAt({ standard: id, date, viewer }); } catch { r = null; }
-    const ok = isObj(r) && r.ok !== false;
-    const answer = ok && ["in_force", "not_in_force", "undetermined"].includes(r.state) ? r.state : "undetermined";
-    return { date, answer, why: ok ? (r.why ?? null) : (isObj(r) ? (r.detail ?? r.reason ?? null) : word("conformance.why.standards_answer")) };
+    const got = r;
+    const ok = isObj(got) && got.ok !== false;
+    const answer = ok && has(["in_force", "not_in_force", "undetermined"], got.state) ? got.state : "undetermined";
+    return { date, answer, why: ok ? (got.why ?? null) : (isObj(got) && got.ok === false ? (got.detail ?? got.reason ?? null) : word("conformance.why.standards_answer")) };
   }
 
   /* R1: every standard has a row, and every row states what the standard requires, what was done and its reading. R29:
      what was done may be a measure, read beforehand (`measures`, in row order); its refusal is answered here. */
+  /** @param {unknown} rows @param {StandardRead[]} standards @param {(MeasureAnswer | null)[] | null} [measures]
+   *  @returns {{ok: true, rows: ComparisonRow[]} | Refusal} */
   #readRows(rows, standards, measures = null) {
+    /** @type {unknown[]} */
     const list = Array.isArray(rows) ? rows : [];
     const named = new Set(standards.map((s) => s.standard));
+    /** @type {ComparisonRow[]} */
     const out = [];
+    /** @param {string} detail @param {Obj} [extra] */
     const incomplete = (detail, extra = {}) => {
       /* DEC-49 REGION is-comparison-complete */
       const where = { ...extra };
@@ -1145,20 +1155,23 @@ export class Conformance {
     for (const [i, r] of list.entries()) {
       const row = isObj(r) ? r : {};
       const standard = str(row.standard), requires = text(row.requires);
-      let did = text(row.did), measure = null;
-      const reading = READINGS.includes(row.reading) ? row.reading : null;
+      let did = text(row.did);
+      /** @type {Measure | null} */
+      let measure = null;
+      const reading = typeof row.reading === "string" && READINGS.includes(row.reading) ? row.reading : null;
       if (!standard || !named.has(standard))
         return incomplete(`row ${i} names no standard this determination names.`, { row: i });
       if (isObj(row.did)) {
         const m = measures ? measures[i] : null;
         if (m && m.ok === false) return { ...m, row: i };
-        if (m && m.ok) { measure = m.measure; did = measureWords(measure.calc); }
+        if (m && m.ok) { measure = m.measure; did = measureWords(m.measure.calc); }
       }
       if (!requires || !did || !reading)
         return incomplete(`row ${i} states ${[!requires && "what the standard requires", !did && "what was done",
           !reading && `a reading (${READINGS.join(", ")})`].filter(Boolean).join(", ")}: each is required.`, { row: i });
-      const content = Array.isArray(row.content) ? row.content.map(str).filter(Boolean).slice(0, LIMITS.evidence)
-        : str(row.content) ? [str(row.content)] : [];
+      const one = str(row.content);
+      const content = Array.isArray(row.content) ? strs(row.content).slice(0, LIMITS.evidence)
+        : one ? [one] : [];
       out.push({ standard, requires, did, reading, content, measure });
     }
     const bare = standards.find((s) => !out.some((r) => r.standard === s.standard));
@@ -1908,7 +1921,7 @@ export class Conformance {
       }
       rs.push({ standard: str(x.standard), requires: text(x.requires), did,
                 reading: READINGS.includes(x.reading) ? x.reading : null,
-                content: Array.isArray(x.content) ? x.content.map(str).filter(Boolean).slice(0, LIMITS.evidence) : [],
+                content: Array.isArray(x.content) ? strs(x.content).slice(0, LIMITS.evidence) : [],
                 ...(measure ? { measure } : {}) });
     }
     const qs = (Array.isArray(questions) ? questions : []).map((x) => (isObj(x) ? x : { question: x }))
