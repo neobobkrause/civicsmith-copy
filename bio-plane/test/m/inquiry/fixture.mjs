@@ -49,7 +49,7 @@ import { captureOf } from "../../../src/capture/index.mjs";
  * @typedef {{ord: number, target: string, content_id: string, extent_kind: string, minted: boolean, carried: boolean,
  *            stale?: boolean, undetermined?: unknown, [member: string]: unknown}} LegContent
  */
-/** One finding as inquiry's check reports it on a refusal: its check row and what it says. @typedef {{check: string, code?: string, message?: string, [member: string]: unknown}} CheckFinding */
+/** One finding as inquiry's check reports it on a refusal: its check row and what it says. @typedef {{check: string, code?: string, message?: string, repairs?: string[], [member: string]: unknown}} CheckFinding */
 /**
  * A promotion's answer as these tests read it: promotion's own members, and those inquiry's registered check (a
  * refusal's `findings`, `current`, `revision`, a cycle's `path`, a list, where promotion's own refusal names one path) or projection (an acceptance's `content`, R39) joins to it.

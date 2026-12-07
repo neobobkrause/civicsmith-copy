@@ -12,8 +12,11 @@ import assert from "node:assert/strict";
 import { world, V, inquiryMd } from "./fixture.mjs";
 import { legCapped } from "../../../src/inquiry/index.mjs";
 import { EARNED_CAPTURE_CEILING, BASIS_GRADES } from "../../../src/record-grammar/index.mjs";
+/** @import { Promoted } from "./fixture.mjs" */
+/** The part of the fixture's world these helpers use. @typedef {{promote: (id: string, text: string, base?: string | null) => Promoted}} World */
 
 /* THE CHAINS, each a shape and not an engine: `cap` is a measurement handed in, never a calibration held here. */
+/** @param {string} cap */
 const ocrChain = (cap) => [{ step: "pixels" },
   { step: "ocr", engine: "tesseract", version: "5.3.4", cap, confidence: { basis: "none" } }];
 /* a derivation step carrying no measured cap: the general shape, whatever step kind later carries it */
@@ -42,15 +45,20 @@ function corpus() {
 
 /* A leg on `target` at `grade` on the capture axis (none: no grade stated), promoted as a fresh inquiry. */
 let n = 0;
+/** @param {World} w @param {string} target @param {string | undefined} grade */
 const legOn = (w, target, grade) => {
   const id = `INQ-2026-88${String(++n).padStart(2, "0")}-leg`;
   return w.promote(id, inquiryMdFor(id, target, grade), null);
 };
+/** @param {string} id @param {string} target @param {string | undefined} grade */
 const inquiryMdFor = (id, target, grade) => inquiryMd(id, { subject: SUBJECT,
   legs: [grade === undefined ? { target } : { target, grade, grade_axis: "capture", grade_source: "capture" }] });
 
+/** @param {Promoted} r */
 const checks = (r) => [...new Set((r.findings || []).map((f) => f.check).filter(Boolean))].sort();
+/** @param {Promoted} r */
 const details = (r) => (r.findings || []).map((f) => String(f.detail ?? ""));
+/** @param {Promoted} r */
 const repairs = (r) => (r.findings || []).flatMap((f) => f.repairs || []).join(" || ");
 
 test("R6 the write: a capture grade above the fidelity bound is refused by name, naming both letters and the doctrine; at or under it lands", () => {
@@ -91,7 +99,7 @@ test("R6 R32 an unmeasured transcription: any letter refused for claiming, never
   const none = legOn(w, UNMEAS, undefined);
   assert.equal(none.ok, true, JSON.stringify(none).slice(0, 400));
   const legs = w.k.basisFor(none.bundleId).legs;
-  assert.deepEqual(legs.map((l) => [l.target_id, l.grade]), [[UNMEAS, null]], "the leg is named, ungraded, and inert");
+  assert.deepEqual(legs.map((/** @type {{readonly target_id?: unknown, readonly grade?: unknown}} */ l) => [l.target_id, l.grade]), [[UNMEAS, null]], "the leg is named, ungraded, and inert");
 });
 
 test("R6 over-strictness: a leg claiming the byte ceiling on publisher-typed or never-read text lands as it always has", () => {

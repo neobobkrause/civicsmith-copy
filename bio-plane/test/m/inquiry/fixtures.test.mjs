@@ -7,6 +7,7 @@ import { INQUIRY_GRAMMAR_CHECKS } from "../../../src/inquiry-grammar/index.mjs";
 import { selectionResolve } from "../retrieval/fixtures.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { present } from "./fixture.mjs";
+/** One entry of an answer's list (a wait, a history step, an apportionment, a ground), read member by member. @typedef {{readonly [member: string]: unknown}} Entry */
 
 test("R16: basisForUnread answers the real basis read for no question (NO_ID) and for one the record does not hold (resting on nothing)", () => {
   const f = basisForUnread();
@@ -69,39 +70,39 @@ test("R33 R65: readRefusals answers NOT_AN_INQUIRY for a bundle that is no quest
 test("R55: datedWaitOf answers the setter's dated wait due from its local day in the zone, waiting a second before it, and none to admin; parameterised by viewer and date", () => {
   const f = datedWaitOf();
   assert.deepEqual([f.answer.ok, f.answer.zone], [true, "America/Los_Angeles"]);
-  assert.deepEqual(f.answer.waits.map((x) => [x.inquiry, x.index, x.text, x.description, x.date, x.state, x.set_by]),
+  assert.deepEqual(f.answer.waits.map((/** @type {Entry} */ x) => [x.inquiry, x.index, x.text, x.description, x.date, x.state, x.set_by]),
     [[f.question, 0, "the auditor's reply", "from the City", "2026-10-10", "due", f.viewer]]);
   assert.equal(typeof f.answer.waits[0].set_at, "string", "stamped when the wait was set");
-  assert.deepEqual(f.before.waits.map((x) => x.state), ["waiting"], "control: one second before the local day, not yet due");
+  assert.deepEqual(f.before.waits.map((/** @type {Entry} */ x) => x.state), ["waiting"], "control: one second before the local day, not yet due");
   assert.deepEqual(f.none.waits, [], "admin reads no member's waits");
   const g = datedWaitOf({ viewer: "member:bob", date: "2026-10-20" });
-  assert.deepEqual(g.answer.waits.map((x) => [x.date, x.state, x.set_by]), [["2026-10-20", "due", "member:bob"]]);
-  assert.deepEqual(g.before.waits.map((x) => x.state), ["waiting"]);
+  assert.deepEqual(g.answer.waits.map((/** @type {Entry} */ x) => [x.date, x.state, x.set_by]), [["2026-10-20", "due", "member:bob"]]);
+  assert.deepEqual(g.before.waits.map((/** @type {Entry} */ x) => x.state), ["waiting"]);
 });
 
 test("R55 R58: questionWaitsSetAside answers the asker the set-aside wait with by and reason, the restore ending it with both in the history, and nothing to a viewer who may not see the document", () => {
   const f = questionWaitsSetAside();
   assert.equal(f.answer.ok, true);
   assert.deepEqual(f.answer.waits, [], "no dated wait");
-  assert.deepEqual(f.answer.document_waits.map((x) => [x.document, x.by, x.reason]), [[f.document, f.setter, f.reason]]);
+  assert.deepEqual(f.answer.document_waits.map((/** @type {Entry} */ x) => [x.document, x.by, x.reason]), [[f.document, f.setter, f.reason]]);
   assert.equal(typeof f.answer.document_waits[0].at, "string");
-  assert.deepEqual(f.answer.history.map((h) => [h.document, h.act, h.by, h.reason]), [[f.document, "set_aside", f.setter, f.reason]]);
+  assert.deepEqual(f.answer.history.map((/** @type {Entry} */ h) => [h.document, h.act, h.by, h.reason]), [[f.document, "set_aside", f.setter, f.reason]]);
   assert.deepEqual(f.restored.document_waits, [], "a restore ends the wait");
-  assert.deepEqual(f.restored.history.map((h) => [h.act, h.by, h.reason]),
+  assert.deepEqual(f.restored.history.map((/** @type {Entry} */ h) => [h.act, h.by, h.reason]),
     [["set_aside", f.setter, f.reason], ["restore", f.asker, f.restoreReason]]);
   assert.deepEqual([f.hiddenFrom.document_waits, f.hiddenFrom.history], [[], []], "a document the viewer may not see is neither announced nor counted");
   assert.deepEqual(f.restored.history, f.inquiry.documentWaits({ questions: [f.question], viewer: f.asker }).questions[0].history,
     "the history is documentWaits'");
   const g = questionWaitsSetAside({ asker: "member:carol", setter: "member:dave", reason: "Duplicate." });
-  assert.deepEqual(g.answer.document_waits.map((x) => [x.by, x.reason]), [["member:dave", "Duplicate."]]);
+  assert.deepEqual(g.answer.document_waits.map((/** @type {Entry} */ x) => [x.by, x.reason]), [["member:dave", "Duplicate."]]);
 });
 
 test("R23 R25: divideAnswers answers the real division (divided, its children and apportionment) and each refusal a screen builds by hand, as inquiry gives it", () => {
   const f = divideAnswers();
   assert.deepEqual([f.divided.ok, f.divided.to, f.divided.into], [true, "divided", [f.children[0], f.children[1]]]);
-  assert.deepEqual(f.divided.apportionment.map((a) => [a.ord, a.to]), [[0, [f.children[0]]], [1, [f.children[1]]]]);
+  assert.deepEqual(f.divided.apportionment.map((/** @type {Entry} */ a) => [a.ord, a.to]), [[0, [f.children[0]]], [1, [f.children[1]]]]);
   assert.deepEqual([f.childExists.reason, f.childExists.child], ["CHILD_EXISTS", f.existing]);
-  assert.deepEqual([f.noHome.reason, f.noHome.orphans.map((o) => o.ord)], ["NO_APPORTIONMENT", [1]], "two passages have no home");
+  assert.deepEqual([f.noHome.reason, f.noHome.orphans.map((/** @type {Entry} */ o) => o.ord)], ["NO_APPORTIONMENT", [1]], "two passages have no home");
   assert.equal(f.noReason.reason, "NO_REASON", "a division with no reason says why it is refused, and nothing else");
   assert.deepEqual([f.notAnInquiry.reason, f.notAnInquiry.target], ["NOT_AN_INQUIRY", f.document]);
   assert.deepEqual([f.absent.reason, f.absent.target], ["NO_SUCH_BUNDLE", "INQ-2026-9099-x"]);
@@ -119,7 +120,7 @@ test("R23 R25 (catalogue): each divide refusal that carries a row carries the ro
 test("R27 R85: groundAnswers answers the real partition (authored, restructured) and each refusal a screen builds by hand, and writes nothing on a refusal", () => {
   const f = groundAnswers();
   assert.deepEqual([f.authored.ok, f.authored.act, f.authored.target, f.authored.grouped], [true, "authored", f.question, true]);
-  assert.deepEqual(f.authored.grounds.map((g) => g.ground), ["g1"]);
+  assert.deepEqual(f.authored.grounds.map((/** @type {Entry} */ g) => g.ground), ["g1"]);
   assert.deepEqual([f.restructured.ok, f.restructured.act, f.restructured.reason], [true, "restructured", "no grouping after all"]);
   assert.deepEqual([f.noPartition.reason, f.noPartition.target], ["NO_PARTITION", f.question]);
   assert.deepEqual([f.notAnInquiry.reason, f.notAnInquiry.target], ["NOT_AN_INQUIRY", f.document]);
