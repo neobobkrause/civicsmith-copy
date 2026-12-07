@@ -899,8 +899,8 @@
     },
     {
       "path": "src/ask.mjs",
-      "bytes": 26099,
-      "sha256": "d01f0ab65cd22dff3d7d643148e9bb68a1bb3e3d85460307ef2caf9e55434ca4"
+      "bytes": 26128,
+      "sha256": "db69b0c3601dd0c140140a7f247f60d2807e81538fb620e27d3aeb8a07673c6e"
     },
     {
       "path": "src/cascade.mjs",
@@ -909,8 +909,8 @@
     },
     {
       "path": "src/draft.mjs",
-      "bytes": 39013,
-      "sha256": "6b5d335baa01e01c0519bd33ceffcd207579509a571c5d1232318b69c7b0875c"
+      "bytes": 39042,
+      "sha256": "583202aeba9c6f3c24b40fa6ce98e4cc6c02207301e695cbb57e63942661964c"
     },
     {
       "path": "src/index.mjs",
@@ -929,13 +929,13 @@
     },
     {
       "path": "src/signin.mjs",
-      "bytes": 12764,
-      "sha256": "4ea1e9d4b6f68119c1965dabbe9623bf702de0e1e8dfa4588bff4361aaceae2a"
+      "bytes": 12793,
+      "sha256": "5896e098687e8df67fee7d89e4864667a811b8390f5c0f09faf31a191d233933"
     },
     {
       "path": "src/transcribe.mjs",
-      "bytes": 14466,
-      "sha256": "7f6373a9d58e00b27f0fcc2c95f801ee03c5c229925d749c404a518f0f6b8624"
+      "bytes": 14495,
+      "sha256": "84ae6657168db44be9a2e8cf41e9a0d25872f8ba6acdeb284cb9c6285f124755"
     },
     {
       "path": "src/untested.mjs",

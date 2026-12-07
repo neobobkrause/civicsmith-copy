@@ -120,7 +120,7 @@ function pageOutcome(got) {
 }
 
 /** `POST /transcribe`. `deps` are the shell's own pieces (index.mjs): the refusal helper, the account judgement, and
- *  `agent-model`'s conversation and meter. */
+ *  `agent-model`'s conversation and meter. @returns {Promise<Response>} */
 export async function handleTranscribe(req, env, deps) {
   const { refusal, json, accountOf, cascadeToken, converse, segmentMeter, DEFAULT_MAX_SEGMENT_BYTES } = deps;
   const body = await req.json().catch(() => null);

@@ -102,7 +102,7 @@ const WORDS = {
   RUNNER_SILENT: localize("agent-worker.signin.your_teams_civicsmith_could_not_3", "Your team's Civicsmith could not reach the part that runs your Claude sign-in, so what happened to this step is not known. Wait a minute and try again; if it keeps happening, tell an administrator the reference."),
 };
 
-/** `POST /signin`. `deps` are the shell's own pieces (index.mjs): the refusal and answer helpers. */
+/** `POST /signin`. `deps` are the shell's own pieces (index.mjs): the refusal and answer helpers. @returns {Promise<Response>} */
 export async function handleSignin(req, env, deps) {
   const { refusal, json, now = () => Date.now(), log = (line) => console.log(line), mint = () => crypto.randomUUID() } = deps;
   /* R83: the door's two headers, read once; the trace minted when none usable arrived. */

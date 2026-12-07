@@ -162,7 +162,7 @@ const passageOf = (holding, i) => (typeof holding?.address === "string" && RECOR
   ? holding.address.trim() : `h${i + 1}`);
 
 /** `POST /ask`. `deps` are the shell's own pieces (index.mjs), so the plane is reached by one route and every refusal
- *  is made by one helper. */
+ *  is made by one helper. @returns {Promise<Response>} */
 export async function handleAsk(req, env, deps) {
   const { refusal, json, askPlane, planeAnswer, publishedPack, accountOf, cascadeToken, modelHalf, loadableLayers,
           loadLayer, converse, segmentMeter, NAMESPACES, DEFAULT_MAX_SEGMENT_BYTES, assistantReady,

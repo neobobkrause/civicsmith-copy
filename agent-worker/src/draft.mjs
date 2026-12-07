@@ -157,7 +157,7 @@ function draftOf(op, answer) {
 }
 
 /** `POST /draft`. `deps` are the shell's own pieces (index.mjs): one route to the plane, one refusal helper, one
- *  account judgement. */
+ *  account judgement. @returns {Promise<Response>} */
 export async function handleDraft(req, env, deps) {
   const { refusal, json, accountOf, cascadeToken, converse, segmentMeter, DEFAULT_MAX_SEGMENT_BYTES } = deps;
   if (typeof env.PLANE?.fetch !== "function")
