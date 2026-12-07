@@ -71,6 +71,14 @@ const buf = (b) => {
 /** The manifest's hash an assembly answers, read as reading `.manifest_sha` of it reads it.
  *  @param {Awaited<ReturnType<typeof assembleCaseContainer>>} out */
 const manifestShaOf = (out) => ("manifest_sha" in out ? out.manifest_sha : undefined);
+/** What an assembly names unheld, as reading `.unheld` of it reads it, and then a member of that: a TypeError where it
+ *  names none, as reading a member of nothing is.
+ *  @param {Awaited<ReturnType<typeof assembleCaseContainer>>} out */
+const unheldOf = (out) => {
+  const unheld = "unheld" in out ? out.unheld : undefined;
+  if (unheld === undefined) throw new TypeError("Cannot read properties of undefined (reading the unheld list)");
+  return unheld;
+};
 /* the manifest's first file `pred` holds of; as reading a member of nothing, a TypeError where there is none */
 /** @param {ManifestRead} m @param {(f: FileRead) => boolean} pred */
 const fileOf = (m, pred) => {
@@ -297,7 +305,7 @@ test("R32 a case resting on an archive member's document carries its container r
   /* R2: the co-attestation row this module's case file carries, decoded */
   const att = /** @type {AttestationRead} */ (JSON.parse(dec(await read(caseFilePath("attestation", [MEM, "1-co_attestation.json"])))));
   assert.ok(att.held.some((h) => h.sha256 === hex(token)), "the archive's token travels as an attestation");
-  assert.equal(out.unheld.some((/** @type {{what?: unknown}} */ u) => u.what === "archive" || u.what === "container"), false);
+  assert.equal(unheldOf(out).some((/** @type {{what?: unknown}} */ u) => u.what === "archive" || u.what === "container"), false);
   /* every carried file answers by its own hash */
   for (const p of [recPath, arcPath]) {
     const f = fileOf(m, (x) => x.path === p);
@@ -369,7 +377,7 @@ test("R32 a member of a nested archive carries each record and archive outward t
   assert.deepEqual(buf(await read(caseFilePath("archive", [MEM, outerSha]))), outer);
   assert.deepEqual(buf(await read(caseFilePath("archive", [MEM, innerSha]))), inner);
   assert.equal(dec(await read(caseFilePath("container", [MEM, innerSha]))), ir);
-  assert.deepEqual(out.unheld.map((/** @type {{what?: unknown}} */ u) => u.what), ["extracted_text"], "nothing of the chain is unheld (the fixture states no extracted text)");
+  assert.deepEqual(unheldOf(out).map((/** @type {{what?: unknown}} */ u) => u.what), ["extracted_text"], "nothing of the chain is unheld (the fixture states no extracted text)");
 });
 
 test("R32 bytes that do not hash to the digest registered are not carried and are named in unheld; a material that is not a member carries neither file; (G54) no case file is recorded while that archive is missing", async () => {

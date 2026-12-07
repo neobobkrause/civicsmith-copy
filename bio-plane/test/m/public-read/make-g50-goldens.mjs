@@ -95,13 +95,16 @@ async function build(name, materials, { extraBytes = [], copies = [] } = {}) {
   for (const ref of copies) registerCopy(w, env, ref);
   const out = await assembleCaseContainer({ env, stub: stubOf(w), storeName: "bio",
                                             cs: w.p.caseEditionState(CASE, 1, "parks-group"), via: "test" });
-  assert.equal(typeof out.manifest_sha, "string", `${name}: ${JSON.stringify(out).slice(0, 400)}`);
+  const outSha = "manifest_sha" in out ? out.manifest_sha : undefined;
+  assert.equal(typeof outSha, "string", `${name}: ${JSON.stringify(out).slice(0, 400)}`);
+  /* checked just above; a hash that is no string fails there first */
+  if (typeof outSha !== "string") throw new TypeError(`${name}: the case file has no manifest hash`);
   /* this module's own case file manifest, decoded from the bytes it serves (R2) */
-  const manifest = /** @type {SceneManifest} */ (JSON.parse(dec(await bytesOf(await call(w, env, "publishedbytes", { sha256: out.manifest_sha })))));
+  const manifest = /** @type {SceneManifest} */ (JSON.parse(dec(await bytesOf(await call(w, env, "publishedbytes", { sha256: outSha })))));
   /** @type {ScenePart[]} */
   const parts = [];
   for (const p of manifest.parts) {
-    const zip = await bytesOf(await call(w, env, "publishedbytes", { sha256: out.manifest_sha, format: "zip", part: p.index }));
+    const zip = await bytesOf(await call(w, env, "publishedbytes", { sha256: outSha, format: "zip", part: p.index }));
     parts.push({ index: p.index, sha256: hex(zip), bytes_b64: Buffer.from(zip).toString("base64") });
   }
   const ce = manifest.files.find((f) => f.kind === "complete_edition");
@@ -113,7 +116,7 @@ async function build(name, materials, { extraBytes = [], copies = [] } = {}) {
   w.stamps.stamp({ case: CASE, editions: [1], entry: { seq: 7 }, effect: "seal", parts: sealed });
   const withheld = w.read("publishedcase", { id: CASE }).files.filter((f) => f.withheld).map((f) => f.path).sort();
   return { rows: rows.map((m) => ({ ref: m.ref, sha: m.sha, included: m.included, obscured: m.obscured ?? null })),
-           manifest_sha: out.manifest_sha, manifest, parts, complete_edition, order_on: sealed, withheld };
+           manifest_sha: outSha, manifest, parts, complete_edition, order_on: sealed, withheld };
 }
 
 const golden = {

@@ -29,6 +29,8 @@ import { rowOf } from "../public-read/checks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 /** @import { DoorAnswer, DoorUnanswered } from "../public-read/door.mjs" */
 /** @import { ServedOrder } from "../public-read/courtorders.mjs" */
+/** @import { CaseFileUnheld, CaseFileNotAssembled } from "../public-read/casefile.mjs" */
+/** @import { InbandQuartet } from "../inband.mjs" */
 
 /**
  * The control plane's helpers, bound once at its load (`control-plane`'s, later in the order): its `json()`, the Durable
@@ -279,9 +281,55 @@ const errorText = (error) => {
  * @property {unknown} [copy_code] a code of `CASEFILE_CODES` for that
  * @property {unknown} [absent] true when a missing material is confirmed gone from the evidence store
  */
+/**
+ * The case file assembled and recorded (`assembleCaseFile`): the manifest's hash and format, its parts and their
+ * addresses, the count of its files, of its findings and of its bytes, the complete edition's hash, what it names unheld,
+ * the first part's address and the manifest's in-band quartet.
+ * @typedef {Object} CaseFileBuilt
+ * @property {string} manifest_sha
+ * @property {string} format
+ * @property {number} parts
+ * @property {{index: number, sha256: string, bytes: number, zip: string}[]} part_addresses
+ * @property {number} files
+ * @property {number} findings
+ * @property {number} bytes
+ * @property {string | null} complete_edition
+ * @property {CaseFileUnheld[]} unheld
+ * @property {string} zip
+ * @property {InbandQuartet<null>} inband
+ */
+/**
+ * The container of an edition before `/6`, assembled and recorded (`assembleOnce`): the manifest's hash, the count of its
+ * parts and of its findings, its address and its in-band quartet.
+ * @typedef {Object} ContainerBuilt
+ * @property {string} manifest_sha
+ * @property {number} parts
+ * @property {number} findings
+ * @property {string} zip
+ * @property {InbandQuartet<null>} inband
+ */
+/** The store gave no answer to the assembly's ask (`op`): the plane's silence, its reason and its sentence.
+ *  @typedef {{ok: false, reason: string, op: string, detail: string}} AssemblySilent */
+/** The assembly's statement that it built nothing, at its step and with a code of `CASEFILE_CODES`, with the count of
+ *  the files it would have carried and of the materials missing where it counted them.
+ *  @typedef {{ok: false, reason: "CASE_FILE_NOT_BUILT", code: string, step: string, files?: number, missing?: number}} CaseFileNotBuilt */
+/** `publication`'s refusal to record the manifest, its members spread over `ok: false` as it answers them (its other
+ *  members unstated: they wait on `publication`'s reader of `recordcasemanifest`'s answer).
+ *  @typedef {{ok: unknown, reason?: unknown}} ManifestNotRecorded */
+/** What one assembly answers (`assembleOnce`): the case file or the container built, or what kept it from being built.
+ *  @typedef {CaseFileBuilt | ContainerBuilt | AssemblySilent | CaseFileNotBuilt | CaseFileNotAssembled | ManifestNotRecorded} AssemblyAnswer */
+/** What `assembleCaseContainer` answers, what `op=ratify` carries as `container`: the case file or the container built
+ *  (with `case_file: "built"`, and none of a statement's members), or the statement of what was not built, with its
+ *  code and step.
+ *  @typedef {((CaseFileBuilt | ContainerBuilt) & {case_file: "built", ok?: never, reason?: never, code?: never, step?: never})
+ *    | CaseContainerNotBuilt} CaseContainerAnswer */
+/** What `assembleCaseContainer` answers where nothing was built: the assembly's own statement, with its code and step
+ *  stated, or the assembly's `CASE_FILE_NOT_BUILT`; `ok` is false, or what `publication`'s refusal of the record set it to.
+ *  @typedef {{case_file?: never, ok?: unknown, reason?: unknown, code: string, step: string, op?: string, detail?: string, cause?: string,
+ *    files?: number, missing?: number, sha256?: unknown, finding?: unknown, kinds?: string[]}} CaseContainerNotBuilt */
 /** The value whose members `v.<name>` reads: `v` itself when it is an object or a function, null for any other value
  *  (none of whose members, the built-in prototypes', this module reads); for null or undefined a TypeError, as reading
- *  a member of either is. @param {unknown} v @returns {object | null} */
+ *  a member of either is. @template V @param {V} v @returns {(V & object) | null} */
 const membersOf = (v) => {
   if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v}`);
   return typeof v === "object" || typeof v === "function" ? v : null;
@@ -324,7 +372,16 @@ function attemptLog(ok, fields) {
  *  set (default `BUCKET_FAILED` for a copy, `UNKNOWN` otherwise; any other value is `UNKNOWN`), one `casefile_attempt` error
  *  line, and the edition owed. `absent` is the caller's confirmation that a missing material is gone from the evidence store
  *  (`publication` stops an edition only then). Answers `{ok, state, code, step}`; never throws.
- *  Signature: `recordCaseFileFailure({ stub, cs, via, step = "copy", error = null, code = null, absent = false })`. */
+ *  Signature: `recordCaseFileFailure({ stub, cs, via, step = "copy", error = null, code = null, absent = false })`.
+ *  @param {Object} [given]
+ *  @param [given.stub] the store's Durable Object stub, a host value (unstated: no product type)
+ *  @param [given.cs] `publication`'s `caseEditionState` answer (unstated: it waits on `publication`'s stated answer)
+ *  @param {string | null} [given.via] the act that met the failure, for the log line
+ *  @param {string} [given.step]
+ *  @param {unknown} [given.error] what the caller's step threw
+ *  @param {unknown} [given.code] a code of `CASEFILE_CODES`; any other value is the default's
+ *  @param {boolean} [given.absent]
+ *  @returns {Promise<{ok: boolean, state: unknown, code: string, step: string}>} `state` is `publication`'s, as it answers */
 export async function recordCaseFileFailure({ stub, cs, via = null, step = "copy", error = /** @type {unknown} */ (null), code = /** @type {unknown} */ (null), absent = false } = {}) {
   try {
     const at = step === "copy" || step === "facts" || step === "materials" || step === "build" || step === "bucket_put" || step === "quartet"
@@ -347,7 +404,16 @@ export async function recordCaseFileFailure({ stub, cs, via = null, step = "copy
  *  records `failed` with a code of `CASEFILE_CODES`, writes one `casefile_attempt` line, and answers the statement. It
  *  records `built` only after the manifest's own bytes are in the bucket, and records no manifest while a material is
  *  missing or the bucket is not bound. Answers what `op=ratify` carries as `container`: the manifest's hash, its parts and
- *  their addresses (plus `case_file: "built"`), or `{ok: false, reason, code, step}`. */
+ *  their addresses (plus `case_file: "built"`), or `{ok: false, reason, code, step}`.
+ *  @param {Object} given
+ *  @param given.env the Worker's environment, a host value (unstated: no product type)
+ *  @param given.stub the store's Durable Object stub, a host value (unstated: no product type)
+ *  @param {string} given.storeName the store's name, the bucket's key prefix
+ *  @param given.cs `publication`'s `caseEditionState` answer (unstated: it waits on `publication`'s stated answer)
+ *  @param {string} given.via the act that asked, for the log line and the store's ops
+ *  @param {number} [given.maxBytes] the part bound (R5); absent is the case file's own
+ *  @param {CaseFilePrior | null} [given.prior]
+ *  @returns {Promise<CaseContainerAnswer>} */
 export async function assembleCaseContainer({ env, stub, storeName, cs, via, maxBytes = undefined, prior = /** @type {CaseFilePrior | null} */ (null) }) {
   let step = "facts";
   /** @param {string} s */
@@ -362,7 +428,7 @@ export async function assembleCaseContainer({ env, stub, storeName, cs, via, max
     /* G121b: `building` is asked of the store while the assembly reads its facts; every later ledger write waits for it, since a
        `building` after a `failed` or `built` would be the last word. */
     const building = ledger(stub, { caseId: cs.caseId, edition: cs.edition, state: "building" });
-    /** @type {unknown} what the assembly answered */
+    /** @type {AssemblyAnswer | null} what the assembly answered */
     let out = null;
     /** @type {unknown} what it threw */
     let err = null;
@@ -400,6 +466,16 @@ export async function assembleCaseContainer({ env, stub, storeName, cs, via, max
    finding ratified at the version the case pinned. D-442 moved it out of the op=ratify block VERBATIM
    so op=caseratify can call it too (see the call sites). `cs` is `#caseEditionState`'s answer. Returns
    what op=ratify always answered as `container`. */
+/** @param {Object} given
+ *  @param given.env the Worker's environment, a host value (unstated: no product type)
+ *  @param given.stub the store's Durable Object stub, a host value (unstated: no product type)
+ *  @param {string} given.storeName
+ *  @param given.cs `publication`'s `caseEditionState` answer (unstated: it waits on `publication`'s stated answer)
+ *  @param {string} given.via
+ *  @param {number | undefined} [given.maxBytes]
+ *  @param {(step: string) => void} [given.mark]
+ *  @param {CaseFilePrior | null} [given.prior]
+ *  @returns {Promise<AssemblyAnswer>} */
 async function assembleOnce({ env, stub, storeName, cs, via, maxBytes = undefined, mark = /** @type {(step: string) => void} */ (() => {}),
                               prior = /** @type {CaseFilePrior | null} */ (null) }) {
   mark("facts");
@@ -665,11 +741,23 @@ async function assembleOnce({ env, stub, storeName, cs, via, maxBytes = undefine
    each is served by hash (R5, R24); the manifest's own bytes go to the bucket once it is recorded, as the container's
    always did. The manifest's hash is the in-band quartet's (R7), the one hasher. Answers what `op=ratify` carries as
    `container`: the manifest's hash, its parts and their addresses, or the statement of what was not built. */
+/** @param {Object} given
+ *  @param given.env the Worker's environment, a host value (unstated: no product type)
+ *  @param {string} given.storeName
+ *  @param given.cs `publication`'s `caseEditionState` answer (unstated: it waits on `publication`'s stated answer)
+ *  @param given.stub the store's Durable Object stub, a host value (unstated: no product type)
+ *  @param {string} given.via
+ *  @param given.facts `PublicRead.caseFileFacts`'s answer, as the store sent it (unstated: it waits on `case-grammar`'s kinds)
+ *  @param {number | undefined} given.maxBytes
+ *  @param {(step: string) => void} [given.mark]
+ *  @param {CaseFilePrior | null} [given.prior]
+ *  @returns {Promise<CaseFileBuilt | AssemblySilent | CaseFileNotBuilt | CaseFileNotAssembled | ManifestNotRecorded>} */
 async function assembleCaseFile({ env, storeName, cs, stub, via, facts, maxBytes, mark = /** @type {(step: string) => void} */ (() => {}),
                                   prior = /** @type {CaseFilePrior | null} */ (null) }) {
   /** @param {string} sha */
   const key = (sha) => `${storeName}/published/${sha}`;
-  /** @param {string} code @param {string} step @param {object} [extra] */
+  /** @param {string} code @param {string} step @param {{files?: number, missing?: number}} [extra]
+   *  @returns {CaseFileNotBuilt} */
   const statement = (code, step, extra = {}) => ({ ok: false, reason: "CASE_FILE_NOT_BUILT", code, step, ...extra });
   /* G54 (ii): a missing bucket binding is a stated failure and nothing is recorded; it was skipped in silence, with the
      manifest recorded over files never stored. */

@@ -44,6 +44,30 @@ import { CONTAINER_MAX_BYTES } from "../container.mjs";
  * @property {Uint8Array} content
  */
 /**
+ * One included material, obscured copy, attestation or calculation input the case file names unheld: the ref it is
+ * listed under, the digest it was asked at, what it is, and, where it is by design, why.
+ * @typedef {Object} CaseFileUnheld
+ * @property {unknown} ref
+ * @property {unknown} sha
+ * @property {unknown} what
+ * @property {string} [why]
+ * @property {true} [unspellable]
+ * @property {true} [unregistered]
+ */
+/**
+ * `buildCaseFile`'s statement that it built nothing (`CASE_FILE_NOT_ASSEMBLED`), naming what it could not read: the
+ * signed document's digest (`sha256`), a finding's part (`finding`, `sha256`), or the kinds of the files whose paths the
+ * format cannot spell (`kinds`).
+ * @typedef {Object} CaseFileNotAssembled
+ * @property {false} ok
+ * @property {"CASE_FILE_NOT_ASSEMBLED"} reason
+ * @property {string} cause
+ * @property {string} detail
+ * @property {unknown} [sha256]
+ * @property {unknown} [finding]
+ * @property {string[]} [kinds]
+ */
+/**
  * One part of a case file as `containerEntries` reads it (`../container.mjs`): the part's files, each at its path under
  * the part's own root, with the manifest at that root.
  * @typedef {Object} CaseFilePart
@@ -180,7 +204,12 @@ const entryCost = (name, bytes) => bytes + utf8(name).length * 2 + 76;
  *  `CASE_FILE_NOT_ASSEMBLED` naming what it could not read, where a part a finding published cannot be read at its hash
  *  or the signed document's bytes do not hash to its digest: a case file that would leave out what it must carry is
  *  never built. It is a statement inside an act that has committed, never a refusal (R6). `maxBytes` is the part bound
- *  (R5). */
+ *  (R5).
+ *  @param {Object} given
+ *  @param given.facts `PublicRead.caseFileFacts`'s answer (unstated: it waits on `case-grammar`'s kinds)
+ *  @param {string | null} [given.group] the publishing group's slug, carried as the manifest's `group`; absent is null
+ *  @param given.read the published bucket's bytes by hash, or null (unstated with the facts it reads)
+ *  @param {number} [given.maxBytes] the part bound; absent is `CONTAINER_MAX_BYTES` */
 export async function buildCaseFile({ facts, group = null, read: readStore, maxBytes = CONTAINER_MAX_BYTES }) {
   /** @type {CaseFileFile[]} */
   const files = [];
@@ -249,7 +278,7 @@ export async function buildCaseFile({ facts, group = null, read: readStore, maxB
 
   /* Included material, whole, each at the digest the signed document states: bytes that do not hash to it are not
      carried (never the wrong bytes under a right name), and the material is named in `unheld`. */
-  /** @type {{ref: unknown, sha: unknown, what: unknown, why?: string, unspellable?: true, unregistered?: true}[]} */
+  /** @type {CaseFileUnheld[]} */
   const unheld = [];
   /** @param {unknown} sha @param {unknown} [inline] */
   const held = async (sha, inline) => {

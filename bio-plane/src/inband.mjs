@@ -95,7 +95,7 @@ export function floorsOf(bar) {
    covers, which is the subject's bytes only: two groups stamping the same bytes carry the same `hash.sha256`, so a
    joint text's body fingerprint is computed without them. The format stays `bio-inband/1`: the field is additive. */
 /**
- * @template G
+ * @template [G=null] the group's fields' kind; null where the caller hands no `group`
  * @param {InbandArgs<G>} args
  * @returns {Promise<{bytes: Uint8Array, quartet: InbandQuartet<G>}>}
  */
