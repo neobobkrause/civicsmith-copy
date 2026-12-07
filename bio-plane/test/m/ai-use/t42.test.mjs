@@ -4,9 +4,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, standard } from "./fixture.mjs";
 import { AiUse } from "../../../src/ai-use/index.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { UseRefusal } from "../../../src/ai-use/index.mjs" */
+/** @import { UsesAnswer, Refusal as AccountsRefusal } from "../../../src/ai-accounts/index.mjs" */
 
 const AT = "2026-10-09T12:00:00Z";
+/** @param {UseRefusal | AccountsRefusal | {ok: true} | null} r @returns {UseRefusal | AccountsRefusal} */
+const refused = (r) => { assert.ok(r); assert.equal(r.ok, false); return r; };
 const CEILINGS = `CREATE TABLE ai_ceilings (holder TEXT PRIMARY KEY, tokens INTEGER, calls INTEGER, set_by TEXT NOT NULL, set_at TEXT NOT NULL)`;
+/** @param {World} w */
 const tables = (w) => w.rows(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`).map((r) => r.name);
 
 /* ===== R2 (T42; N848) ===== */
@@ -41,12 +47,15 @@ test("R2 (T42) a store whose carry already ran but which still holds ai_ceilings
 /* ===== R3 (T42; N831) ===== */
 
 /* An AiUse over `w`'s store whose `accounts` (ai-accounts) records every call made to it and may answer `accountUsesOf` itself. */
+/** @param {World} w @param {((args?: {[field: string]: unknown, owner?: unknown}) => UsesAnswer) | null} [accountUsesOf] */
 function spied(w, accountUsesOf = null) {
+  /** @type {[string | symbol, unknown][]} */
   const calls = [];
   const accounts = new Proxy(w.a, { get(target, name) {
-    const v = target[name];
+    /** @type {unknown} */
+    const v = Reflect.get(target, name);
     if (typeof v !== "function") return v;
-    return (...args) => {
+    return (/** @type {[{[field: string]: unknown, owner?: unknown}?]} */ ...args) => {
       calls.push([name, args[0]]);
       return name === "accountUsesOf" && accountUsesOf ? accountUsesOf(...args) : v.apply(target, args);
     };
@@ -75,6 +84,7 @@ test("R3 (T42) the owner's explore is read through ai-accounts.accountUsesOf wit
 
 test("R3 (T42) held is read, never uses alone: an account not held, unreadable, holding another value, or whose read throws, reads as no (EXPLORE_NOT_ENABLED); held at yes it passes (control)", async () => {
   const w = await standard();
+  /** @type {[{ok: true, owner: string, held: boolean | null, uses: {explore: string} | null, unreadable?: true} | (() => never), string][]} */
   const cases = [
     [{ ok: true, owner: "group", held: false, uses: { explore: "yes" } }, "held false, uses still carrying yes"],
     [{ ok: true, owner: "group", held: null, uses: null, unreadable: true }, "unreadable"],
@@ -84,9 +94,9 @@ test("R3 (T42) held is read, never uses alone: an account not held, unreadable, 
   ];
   for (const [answer, why] of cases) {
     const { u } = spied(w, typeof answer === "function" ? answer : () => answer);
-    assert.equal(u.useCheck({ owner: "group", use: "explore", at: AT }).code, "EXPLORE_NOT_ENABLED", why);
-    assert.equal(u.exploreAllowed({ owner: "group", question: "INQ-1", at: AT }).code, "EXPLORE_NOT_ENABLED", `R6: ${why}`);
-    assert.equal(u.exploreAsk({ owner: "group", at: AT, what: "INQ-1" }).code, "EXPLORE_NOT_ENABLED", `R9: ${why}`);
+    assert.equal(refused(u.useCheck({ owner: "group", use: "explore", at: AT })).code, "EXPLORE_NOT_ENABLED", why);
+    assert.equal(refused(u.exploreAllowed({ owner: "group", question: "INQ-1", at: AT })).code, "EXPLORE_NOT_ENABLED", `R6: ${why}`);
+    assert.equal(refused(u.exploreAsk({ owner: "group", at: AT, what: "INQ-1" })).code, "EXPLORE_NOT_ENABLED", `R9: ${why}`);
   }
   for (const v of ["yes", "ask"]) {
     const { u } = spied(w, () => ({ ok: true, owner: "group", held: true, uses: { explore: v } }));
@@ -98,8 +108,8 @@ test("R3 (T42) on the real ai-accounts: the group's explore set while its key is
   const w = await (await world()).group("ann");
   assert.equal(w.a.accountUsesSet({ owner: "group", switch: "explore", on: "yes", by: "admin" }).ok, true);
   const of = w.a.accountUsesOf({ owner: "group" });
-  assert.deepEqual([of.held, of.uses.explore], [false, "yes"], "the K2620 shape: not held, its uses still carrying yes");
-  assert.equal(w.u.useCheck({ owner: "group", use: "explore", at: AT }).code, "EXPLORE_NOT_ENABLED", "group key not held");
+  assert.deepEqual([of.held, of.uses?.explore], [false, "yes"], "the K2620 shape: not held, its uses still carrying yes");
+  assert.equal(refused(w.u.useCheck({ owner: "group", use: "explore", at: AT })).code, "EXPLORE_NOT_ENABLED", "group key not held");
   await w.a.groupKeySet({ key: "sk-group", by: "admin" });
   w.a.accountUsesSet({ owner: "group", switch: "explore", on: "yes", by: "admin" });
   assert.equal(w.u.useCheck({ owner: "group", use: "explore", at: AT }), null, "control: the group key held, at yes");
@@ -108,5 +118,5 @@ test("R3 (T42) on the real ai-accounts: the group's explore set while its key is
   w.a.accountUsesSet({ owner: "member:ann", switch: "explore", on: "yes", by: "ann" });
   assert.equal(w.u.useCheck({ owner: "member:ann", use: "explore", at: AT }), null, "control: ann's own account, at yes");
   assert.equal(w.m.memberSet({ memberId: "ann", status: "revoked", by: "admin" }).ok, true);
-  assert.equal(w.u.useCheck({ owner: "member:ann", use: "explore", at: AT }).code, "EXPLORE_NOT_ENABLED", "revoked");
+  assert.equal(refused(w.u.useCheck({ owner: "member:ann", use: "explore", at: AT })).code, "EXPLORE_NOT_ENABLED", "revoked");
 });
