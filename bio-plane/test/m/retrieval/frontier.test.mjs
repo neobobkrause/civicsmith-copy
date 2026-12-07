@@ -5,15 +5,59 @@ import { createHash } from "node:crypto";
 import { world, V, MACHINE, VOCAB, T0 } from "./fixture.mjs";
 import { FRONTIER_LIMIT_DEFAULT, FRONTIER_LIMIT_MAX, FRONTIER_INTERNET_NOTE } from "../../../src/retrieval/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Cell, HiddenRunTailFn, Registered, RegistrationRefused } from "../../../src/retrieval/index.mjs" */
+/** @import { FrontierAnswer } from "../../../src/retrieval/frontier.mjs" */
+/** @import { Capture } from "./fixture.mjs" */
+/** A world as the fixture makes it. @typedef {ReturnType<typeof world>} World */
+/** The further columns of an observation row a test names (`observe` writes the rest as it does).
+ *  @typedef {{at?: string, actor_class?: string, actor?: string | null, authority?: string | null, subject?: string | null,
+ *    governed?: boolean, condition?: string | null, bound?: string | null, result_kind?: string | null, result_ref?: string | null,
+ *    detail?: string | null}} Further */
+
+/** A list an answer carries under a key of its own, read as a list. @param {Cell} v */
+const listOf = (v) => {
+  if (!(v instanceof Array)) assert.fail("the answer carries a list");
+  return v;
+};
+/** One entry of such a list, read key by key. @param {Cell} e @returns {{readonly [key: string]: Cell}} */
+const entryOf = (e) => {
+  if (typeof e !== "object" || e === null || e instanceof Array || e instanceof Uint8Array || e instanceof ArrayBuffer)
+    assert.fail("each item of the list is an entry");
+  return e;
+};
+/** The entries of a list an answer carries under a key of its own (`missing_unexplained`, `recandidates`, `not_read`).
+ *  @param {Cell} v */
+const entriesOf = (v) => listOf(v).map(entryOf);
+/** An item of a list the test goes on to read, as `list[i]` reads it. @template T @param {readonly T[]} list @param {number} i @returns {T} */
+const nth = (list, i) => {
+  const item = list[i];
+  if (item === undefined) throw new TypeError(`Cannot read properties of undefined (reading item ${i})`);
+  return item;
+};
+/** An internet answer's `empty`, which the test goes on to read. @param {FrontierAnswer} f */
+const emptyOf = (f) => {
+  const { empty } = f;
+  if (empty === undefined || empty === null) throw new TypeError(`Cannot read properties of ${empty} (reading 'cause')`);
+  return empty;
+};
+/** A refused registration, which the test goes on to read. @param {Registered | RegistrationRefused} a @returns {RegistrationRefused} */
+const refused = (a) => {
+  if (a.ok) assert.fail(`a refusal, not the registration of ${a.module}`);
+  return a;
+};
 
 const LATER = "2026-09-26T00:00:00Z";           /* after T0, before the fixture's clock (every capture's registration) */
+/** @param {unknown} o */
 const digest = (o) => createHash("sha256").update(JSON.stringify(o)).digest("hex");
 
+/** @param {World} w @param {string | null} fromCapture @param {string} address
+ *  @param {{partition?: string, firstSeen?: string, bundle?: string | null}} [options] */
 function link(w, fromCapture, address, { partition = "deferred", firstSeen = "2026-09-27T03:00:00Z", bundle = null } = {}) {
   w.st.sql.exec(`INSERT INTO links (source_bundle, source_capture, link_ref, address, address_norm, citation_norm, fragment, partition,
                  origin, chrome, captured_at, first_seen) VALUES (?,?,?,?,?,?,NULL,?,NULL,0,?,?)`,
     bundle, fromCapture, `l-${address}`, address, address, address, partition, firstSeen, firstSeen);
 }
+/** @param {World} w @param {string} subject @param {string} state @param {Further} [extra] */
 const docRow = (w, subject, state, extra = {}) => w.observe({ level: "document", subject_kind: "address", subject, state,
   authority_kind: "acquire", ...extra });
 
@@ -22,7 +66,9 @@ test("R35: level is document by default; any other level answers found: false, b
   const d = w.retrieval.frontier({ viewer: V("vera") });
   assert.deepEqual([d.level, d.found, d.built, d.limit], ["document", true, true, FRONTIER_LIMIT_DEFAULT]);
   const x = w.retrieval.frontier({ level: "cosmic", viewer: V("vera"), limit: 7 });
-  assert.deepEqual([x.found, x.built, x.looked, x.never_looked, x.tally, x.truncated, x.limit], [false, false, [], [], {}, false, 7]);
+  /** @type {unknown[]} the answer written out */
+  const unbuilt = [false, false, [], [], {}, false, 7];
+  assert.deepEqual([x.found, x.built, x.looked, x.never_looked, x.tally, x.truncated, x.limit], unbuilt);
   assert.match(x.note, /NOT an empty frontier/);
   for (const level of ["document", "content", "meaning", "internet", "cosmic"]) {
     assert.equal(w.retrieval.frontier({ level, viewer: V("vera"), limit: 0 }).limit, FRONTIER_LIMIT_DEFAULT, level);
@@ -49,11 +95,11 @@ test("R36, R40: a built level answers found, built, level, limit, truncated, loo
   for (const k of ["found", "built", "level", "limit", "truncated", "looked", "never_looked", "never_looked_count", "tally", "note"])
     assert.ok(Object.prototype.hasOwnProperty.call(f, k), k);
   assert.deepEqual(f.looked.map((r) => r.subject), ["https://example.org/z", "https://example.org/y", "https://example.org/x"]);
-  const x = f.looked[2];
+  const x = nth(f.looked, 2);
   assert.deepEqual([x.state, x.condition, x.authority_kind, x.authority, x.actor_class, x.governed, x.at],
     ["LOOKED_INDETERMINATE", "timeout", "acquire", "INFO-1", "plane", false, "2026-09-02T00:00:00Z"]);
   assert.deepEqual([x.last_verified, x.unreachable_since], ["2026-09-01T00:00:00Z", "2026-09-02T00:00:00Z"]);
-  assert.equal(f.looked[0].governed, true);
+  assert.equal(nth(f.looked, 0).governed, true);
   assert.deepEqual(f.looked.map((r) => r.result_purged), [null, true, null], "held, not held, no capture referent");
   assert.deepEqual(f.tally, { PRESENT: 2, LOOKED_INDETERMINATE: 1, LOOKED_ABSENT: 1 });
   assert.equal("NEVER_LOOKED" in f.tally, false);
@@ -61,7 +107,7 @@ test("R36, R40: a built level answers found, built, level, limit, truncated, loo
   assert.doesNotMatch(f.note, /\bbundle\b/, "the note says record, not bundle (N458)");
   /* R40's held arm: a referent the record holds reads result_purged false. */
   docRow(w, "https://example.org/w", "PRESENT", { authority: "INFO-1", result_kind: "capture", result_ref: c.sha });
-  assert.equal(w.retrieval.frontier({ level: "document", viewer: MACHINE }).looked[0].result_purged, false);
+  assert.equal(nth(w.retrieval.frontier({ level: "document", viewer: MACHINE }).looked, 0).result_purged, false);
   assert.equal(w.retrieval.frontier({ level: "document", viewer: MACHINE, limit: 2 }).looked.length, 2);
 });
 
@@ -85,7 +131,7 @@ test("R40, R41: never_looked is each address in the deferred partition with no d
     [["https://example.org/a-new", c.sha, "never_looked", all, true],
      ["https://example.org/b-new", c.sha, "never_looked", all, true]]);
   assert.equal(f.never_looked_count, 2);
-  assert.deepEqual(f.missing_unexplained.map((r) => [r.subject, r.missing_cause, r.not_ruled_out, r.evidence_one_sided]),
+  assert.deepEqual(entriesOf(f.missing_unexplained).map((r) => [r.subject, r.missing_cause, r.not_ruled_out, r.evidence_one_sided]),
     [["https://example.org/held", "pre_log", ["pre_log"], true],
      ["https://example.org/old", "purged", ["pre_log", "purged", "never_looked"], true]]);
   assert.ok(f.never_looked.every((r) => r.evidence_one_sided === true));
@@ -96,7 +142,9 @@ test("R42, R44: content entries are each capture's latest extract row (read by a
   const w = world();
   const a = w.cap("a", "a"), b = w.cap("b", "b"), c = w.cap("c", "c");
   w.doc("INFO-1", {}, { captures: [a, b, c] });
+  /** @param {Capture} cap @param {string} state @param {Further} [extra] */
   const ex = (cap, state, extra = {}) => w.observe({ level: "content", subject_kind: "capture", subject: cap.sha, authority_kind: "extract", authority: "INFO-1", state, ...extra });
+  /** @param {Capture} cap @param {string} state */
   const ix = (cap, state) => w.observe({ level: "content", subject_kind: "capture", subject: cap.sha, authority_kind: "derive", authority: "INFO-1", state });
   ex(a, "PRESENT"); ix(a, "PRESENT");
   ex(b, "LOOKED_INDETERMINATE", { condition: word("workbooks.why.engine_bound") });
@@ -104,20 +152,23 @@ test("R42, R44: content entries are each capture's latest extract row (read by a
   ix(b, "LOOKED_ABSENT");                 /* a derive row written LAST must not become b's entry */
   w.drift = Object.assign([{ capture_sha: c.sha, superseded_calibration: "cal-7" }], { truncated: true });
   const f = w.retrieval.frontier({ level: "content", viewer: V("vera") });
-  const by = Object.fromEntries(f.looked.map((r) => [r.subject, r]));
+  /* each entry by its subject (a key is the subject as text, as `Object.fromEntries` makes it) */
+  const by = Object.fromEntries(f.looked.map((r) => [String(r.subject), r]));
   assert.deepEqual(Object.keys(by).length, 3);
+  const [byA, byB, byC] = [by[a.sha], by[b.sha], by[c.sha]];
+  if (byA === undefined || byB === undefined || byC === undefined) throw new TypeError("Cannot read properties of undefined (reading 'state')");
   assert.ok(f.looked.every((r) => r.authority_kind === "extract"), "each entry is the extract row");
-  assert.deepEqual([by[a.sha].state, by[a.sha].indexed, by[a.sha].indexed_determined, by[a.sha].tier3_candidate, by[a.sha].recandidate],
+  assert.deepEqual([byA.state, byA.indexed, byA.indexed_determined, byA.tier3_candidate, byA.recandidate],
     ["PRESENT", "indexed_full", true, false, false]);
-  assert.deepEqual([by[b.sha].state, by[b.sha].condition, by[b.sha].indexed, by[b.sha].tier3_candidate, by[b.sha].recandidate],
+  assert.deepEqual([byB.state, byB.condition, byB.indexed, byB.tier3_candidate, byB.recandidate],
     ["LOOKED_INDETERMINATE", word("workbooks.why.engine_bound"), "indexed_none", true, true]);
-  assert.deepEqual([by[c.sha].indexed, by[c.sha].indexed_determined, by[c.sha].calibration_drifted, by[c.sha].calibration_id, by[c.sha].recandidate],
+  assert.deepEqual([byC.indexed, byC.indexed_determined, byC.calibration_drifted, byC.calibration_id, byC.recandidate],
     ["undetermined", false, true, "cal-7", true]);
-  assert.equal(typeof by[c.sha].indexed_why, "string");
-  assert.deepEqual(f.recandidates.map((r) => r.subject).sort(), [b.sha, c.sha].sort());
+  assert.equal(typeof byC.indexed_why, "string");
+  assert.deepEqual(entriesOf(f.recandidates).map((r) => r.subject).sort(), [b.sha, c.sha].sort());
   assert.equal(f.recandidate_count, 2);
   assert.equal(f.calibration_drift_truncated, true);
-  for (const k of ["last_verified", "unreachable_since", "governed", "actor_class", "detail", "at"]) assert.ok(k in by[a.sha], k);
+  for (const k of ["last_verified", "unreachable_since", "governed", "actor_class", "detail", "at"]) assert.ok(k in byA, k);
   /* R44: the note does not say the per-unit index is absent, and says where `indexed` reads undetermined. */
   assert.doesNotMatch(f.note, /does not exist in this build/);
   assert.match(f.note, /reads UNDETERMINED where the record holds none/);
@@ -133,7 +184,7 @@ test("R43: captures held with no content row are split by the missing-row cause 
   assert.deepEqual(f.never_looked.map((r) => r.subject).sort(), [n1.sha, n2.sha].sort());
   assert.ok(f.never_looked.every((r) => r.missing_cause === "never_looked" && r.evidence_one_sided === false
     && JSON.stringify(r.not_ruled_out) === '["never_looked"]'));
-  assert.deepEqual(f.missing_unexplained.map((r) => [r.subject, r.missing_cause, r.why, r.not_ruled_out, r.evidence_one_sided]),
+  assert.deepEqual(entriesOf(f.missing_unexplained).map((r) => [r.subject, r.missing_cause, r.why, r.not_ruled_out, r.evidence_one_sided]),
     [[pre.sha, "pre_log", VOCAB.MISSING_ROW_CAUSES.pre_log, ["pre_log"], false]]);
   assert.deepEqual([f.never_looked_count, f.missing_unexplained_count], [2, 1]);
   assert.deepEqual([f.missing_causes, f.evidence_one_sided, f.vocabulary, f.undetermined_value],
@@ -146,6 +197,7 @@ test("R45, R46: meaning entries span capture, reference and entity kinds, each w
   const w = world();
   const c = w.cap("a", "a"), d = w.cap("b", "b");
   w.doc("INFO-1", {}, { captures: [c, d] });
+  /** @param {string} kind @param {string} subject @param {string} state @param {Further} [extra] */
   const m = (kind, subject, state, extra = {}) => w.observe({ level: "meaning", subject_kind: kind, subject, state, authority_kind: "derive", ...extra });
   m("capture", c.sha, "PRESENT", { at: LATER, authority: "INFO-1" });
   m("reference", "the treasurer", "LOOKED_ABSENT", { authority: c.sha });
@@ -159,15 +211,19 @@ test("R45, R46: meaning entries span capture, reference and entity kinds, each w
     [["capture", false], ["entity", true], ["reference", true]]);
   assert.deepEqual(f.by_subject_kind, { entity: { looked: 1, ran_and_found_nothing: 1 }, reference: { looked: 1, ran_and_found_nothing: 1 },
                                         capture: { looked: 1, ran_and_found_nothing: 0 } });
-  const all = [...f.never_looked, ...f.missing_unexplained].map((r) => [r.subject_kind, r.subject, r.missing_cause]);
+  const all = [...f.never_looked, ...entriesOf(f.missing_unexplained)].map((r) => [r.subject_kind, r.subject, r.missing_cause]);
   assert.deepEqual(all.sort(), [["capture", d.sha, "never_looked"], ["entity", "ENT-2", "never_looked"], ["reference", "the auditor", "never_looked"]].sort());
-  const byKind = Object.fromEntries(f.never_looked.map((r) => [r.subject_kind, r]));
-  assert.deepEqual([byKind.capture.evidence_one_sided, byKind.reference.evidence_one_sided, byKind.entity.evidence_one_sided], [false, true, true]);
+  /* each entry by its kind (a key is the kind as text, as `Object.fromEntries` makes it) */
+  const byKind = Object.fromEntries(f.never_looked.map((r) => [String(r.subject_kind), r]));
+  const { capture: ofCapture, reference: ofReference, entity: ofEntity } = byKind;
+  if (ofCapture === undefined || ofReference === undefined || ofEntity === undefined)
+    throw new TypeError("Cannot read properties of undefined (reading 'evidence_one_sided')");
+  assert.deepEqual([ofCapture.evidence_one_sided, ofReference.evidence_one_sided, ofEntity.evidence_one_sided], [false, true, true]);
   assert.deepEqual([f.missing_causes, f.evidence_one_sided], [VOCAB.MEANING_MISSING_ROW_CAUSES, VOCAB.MEANING_EVIDENCE_IS_ONE_SIDED]);
   /* A reading of the capture makes its missing row pre_log. */
   w.reading(d.sha, "INFO-1");
   const g = w.retrieval.frontier({ level: "meaning", viewer: V("vera") });
-  assert.deepEqual(g.missing_unexplained.filter((r) => r.subject_kind === "capture").map((r) => [r.missing_cause, r.why]),
+  assert.deepEqual(entriesOf(g.missing_unexplained).filter((r) => r.subject_kind === "capture").map((r) => [r.missing_cause, r.why]),
     [["pre_log", VOCAB.MEANING_MISSING_ROW_CAUSES.pre_log]]);
 });
 
@@ -189,7 +245,7 @@ test("R37: truncated is true when a list the answer cuts held more than limit vi
   const wide = w.retrieval.frontier({ level: "content", viewer: V("vera"), limit: 50 });
   assert.deepEqual([wide.looked.length, wide.truncated], [1, false]);
   /* The same at the document level's never-looked supply. */
-  for (let i = 0; i < 5; i++) link(w, hid[i].sha, `https://example.org/h${i}`);
+  for (let i = 0; i < 5; i++) link(w, nth(hid, i).sha, `https://example.org/h${i}`);
   const dv = w.retrieval.frontier({ level: "document", viewer: V("vera"), limit: 1 });
   const da = w.retrieval.frontier({ level: "document", viewer: V("ann"), limit: 1 });
   assert.deepEqual([dv.never_looked.length, dv.truncated, da.truncated], [0, true, true]);
@@ -207,6 +263,7 @@ test("R38, R29: the gate is row-whole at each level — a document row naming a 
   w.observe({ level: "meaning", subject_kind: "entity", subject: "ENT-8", authority_kind: "derive", state: "PRESENT", authority: null });
   w.runs["RUN-1"] = [V("ann")];
   link(w, hid.sha, "https://example.org/from-hidden");
+  /** @param {FrontierAnswer} f */
   const subjects = (f) => JSON.stringify([f.looked, f.never_looked, f.missing_unexplained || []]);
   for (const level of ["document", "content", "meaning"]) {
     const v = w.retrieval.frontier({ level, viewer: V("vera") });
@@ -235,14 +292,16 @@ test("R39, R57: tally counts rows per state over the whole level, never the page
   assert.deepEqual(w.retrieval.frontier({ level: "content", viewer: MACHINE }).tally, { PRESENT: 1, partial: 1, LOOKED_ABSENT: 1 });
   assert.equal(JSON.stringify(v.tally).includes(hid.sha), false);
   /* The registered tail: ann may see RUN-H's project, vera may not. */
-  w.retrieval.registerHiddenRunTail("ai-runs", (viewer) => (viewer === V("ann") ? { sql: "", args: [] }
-    : { sql: ` AND NOT (authority_kind = 'run' AND COALESCE(authority, '') IN (?))`, args: ["RUN-H"] }));
+  /** @type {HiddenRunTailFn} the test's tail, standing in for ai-runs' */
+  const tail = (viewer) => (viewer === V("ann") ? { sql: "", args: [] }
+    : { sql: ` AND NOT (authority_kind = 'run' AND COALESCE(authority, '') IN (?))`, args: ["RUN-H"] });
+  w.retrieval.registerHiddenRunTail("ai-runs", tail);
   assert.deepEqual(w.retrieval.frontier({ level: "content", viewer: V("ann") }).tally, { PRESENT: 1, partial: 1, LOOKED_ABSENT: 1 });
   assert.deepEqual(w.retrieval.frontier({ level: "content", viewer: V("vera") }).tally, { PRESENT: 1, partial: 1 });
   for (const level of ["document", "meaning"]) assert.deepEqual(w.retrieval.frontier({ level, viewer: V("vera") }).tally, {}, level);
   /* R57: one registration; malformed refused; a tail that throws or answers none fails closed. */
-  assert.equal(w.retrieval.registerHiddenRunTail("other", () => ({ sql: "", args: [] })).reason, "TAIL_DECLARED");
-  assert.equal(w.retrieval.registerHiddenRunTail("x", 5).reason, "TAIL_MALFORMED");
+  assert.equal(refused(w.retrieval.registerHiddenRunTail("other", () => ({ sql: "", args: [] }))).reason, "TAIL_DECLARED");
+  assert.equal(refused(w.retrieval.registerHiddenRunTail("x", 5)).reason, "TAIL_MALFORMED");
   for (const bad of [() => { throw new Error("no"); }, () => null, () => ({ args: [] })]) {
     const w2 = world();
     w2.observe({ level: "content", subject_kind: "unstated", subject: "q", authority_kind: "run", state: "LOOKED_ABSENT", authority: "RUN-H" });
@@ -252,13 +311,16 @@ test("R39, R57: tally counts rows per state over the whole level, never the page
   }
 });
 
+/** @param {World} w */
 function leads(w) {
   const proj = w.project("Shared", "ann");
   w.st.sql.exec(`INSERT INTO project_participants (project_id, member_id, state, owner, created, updated) VALUES (?, 'vera', 'joined', 0, ?, ?)`, proj, T0, T0);
+  /** @param {string} id @param {string} author @param {string} words @param {string} [at] */
   const lead = (id, author, words, at = T0) => w.st.sql.exec(`INSERT INTO leads (lead_id, author, words, at) VALUES (?,?,?,?)`, id, author, words, at);
   lead("LEAD-1", "vera", "the pool closed");
   lead("LEAD-2", "ann", "the pool closed", "2026-09-01T00:00:00Z");
   lead("LEAD-3", "vera", "a new tender", "2026-09-02T00:00:00Z");
+  /** @param {string} leadId @param {string} words @param {string} state @param {Further} [extra] */
   const look = (leadId, words, state, extra = {}) => w.observe({ level: "internet", subject_kind: "description", subject: words, state,
     authority_kind: "lead", authority: leadId, actor_class: "member", ...extra });
   return { proj, lead, look };
@@ -272,10 +334,12 @@ test("R47: the internet level reads the caller's positional member; with none th
   look("LEAD-1", "the pool closed", "LOOKED_ABSENT", { at: "2026-09-05T00:00:00Z" });
   look("LEAD-1", "the pool closed", "PRESENT", { at: "2026-09-06T00:00:00Z", result_kind: "capture", result_ref: hidCap.sha });
   const none = w.retrieval.frontier({ level: "internet", viewer: MACHINE });
-  assert.deepEqual([none.looked, none.never_looked, none.tally, none.truncated, none.empty.cause], [[], [], {}, false, "no_member"]);
+  /** @type {unknown[]} the answer written out */
+  const noMember = [[], [], {}, false, "no_member"];
+  assert.deepEqual([none.looked, none.never_looked, none.tally, none.truncated, emptyOf(none).cause], noMember);
   const before = w.retrieval.frontier({ level: "internet", viewer: V("vera") });
   assert.equal(before.looked.length, 1);
-  const e = before.looked[0];
+  const e = nth(before.looked, 0);
   assert.deepEqual([e.lead, e.state, e.coverage, e.found_nothing, e.result_kind, e.result_ref, e.last_verified],
     ["LEAD-1", "PRESENT", "backed", false, null, null, "2026-09-06T00:00:00Z"], "the referent vera cannot read is null");
   assert.deepEqual(before.tally, { LOOKED_ABSENT: 1, PRESENT: 1 });
@@ -298,13 +362,17 @@ test("R48, R49: never_looked is each visible lead with no look, oldest first, wi
   assert.deepEqual(w.retrieval.frontier({ level: "internet", viewer: V("ann") }).never_looked.map((r) => r.lead), ["LEAD-2"]);
   assert.ok(f.never_looked.every((r) => r.missing_cause === "never_looked" && r.subject_kind === "description"
     && JSON.stringify(r.not_ruled_out) === '["never_looked"]' && r.evidence_one_sided === false));
-  assert.equal(f.empty.cause, "never_followed");
+  assert.equal(emptyOf(f).cause, "never_followed");
   for (const [k, v] of Object.entries({ reads: { authority_kind: "lead", subject_kind: "description" }, tally_scope: "visible_to_viewer",
                                         evidence_one_sided: VOCAB.INTERNET_EVIDENCE_IS_ONE_SIDED, empty_causes: VOCAB.INTERNET_FRONTIER_EMPTY_CAUSES,
                                         missing_unexplained: [], note: FRONTIER_INTERNET_NOTE }))
     assert.deepEqual(f[k], v, k);
-  assert.deepEqual(f.not_read.map((r) => r.authority_kind), ["run", "acquire"]);
-  assert.ok(f.not_read.every((r) => r.why.length > 20));
+  assert.deepEqual(entriesOf(f.not_read).map((r) => r.authority_kind), ["run", "acquire"]);
+  assert.ok(entriesOf(f.not_read).every((r) => {
+    const { why } = r;
+    if (typeof why !== "string") assert.fail("each read not made says why, in words");
+    return why.length > 20;
+  }));
   /* R49: the vocabulary, on every answer, the empty one included. */
   assert.deepEqual(f.vocabulary, VOCAB.LEAD_VOCABULARY);
   assert.deepEqual(w.retrieval.frontier({ level: "internet", viewer: MACHINE }).vocabulary, VOCAB.LEAD_VOCABULARY);
@@ -316,7 +384,7 @@ test("R48, R49: never_looked is each visible lead with no look, oldest first, wi
   /* A member with no lead in reach. */
   const w2 = world({ members: ["ann", "vera", "cid"] });
   leads(w2);
-  assert.equal(w2.retrieval.frontier({ level: "internet", viewer: V("cid") }).empty.cause, "no_leads_visible");
+  assert.equal(emptyOf(w2.retrieval.frontier({ level: "internet", viewer: V("cid") })).cause, "no_leads_visible");
 });
 
 test("R50: an absent or unrecognised viewer sees no entry and no never-looked or missing subject at any level, entities included", () => {

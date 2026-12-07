@@ -15,14 +15,41 @@ import { world, V, T0, sha } from "./fixture.mjs";
 import { retrievalRoutes } from "../../../src/retrieval/index.mjs";
 import { MEANING, meaningVocabulary } from "../../../src/query.mjs";
 import { CONTENT_MINTED_BY_PLANE } from "../../../src/content/index.mjs";
+/** @import { MeaningAnswer, MeaningRefused, OutRow, RoutesCrossed, ScopeUnknown, SearchAnswer, Viewer } from "../../../src/retrieval/index.mjs" */
+/** A world as the fixture makes it. @typedef {ReturnType<typeof world>} World */
+/** One step of a derivation chain, as content's mint writes it. @typedef {{readonly step: string, readonly [key: string]: unknown}} Step */
+/** One content row's parts, as content's mint takes them.
+ *  @typedef {{bundle: string, capture: string, extent: {readonly kind: string, readonly [key: string]: unknown}, ref: string,
+ *    chain?: readonly Step[] | null, cap?: string | null, by?: string, stale?: number, kind?: string | null}} Mint */
+
+/** A meaning read's answer, which the test goes on to read.
+ *  @param {MeaningAnswer | MeaningRefused | ScopeUnknown | RoutesCrossed} a @returns {MeaningAnswer} */
+const meaning = (a) => {
+  if (!a.ok) assert.fail(`a meaning answer, not ${a.reason}`);
+  return a;
+};
+/** A meaning read's refusal, which the test goes on to read.
+ *  @param {MeaningAnswer | MeaningRefused | ScopeUnknown | RoutesCrossed} a @returns {MeaningRefused | ScopeUnknown | RoutesCrossed} */
+const refusal = (a) => {
+  if (a.ok) assert.fail(`a refusal, not the ${a.arm} arm's answer`);
+  return a;
+};
+/** A search's answer, which the test goes on to read. @param {SearchAnswer | ScopeUnknown | RoutesCrossed} s @returns {SearchAnswer} */
+const answered = (s) => {
+  if ("ok" in s) assert.fail(`a search answer, not ${s.reason}`);
+  return s;
+};
 
 const DOC_OCR = "INFO-9000-ocr", DOC_LAYER = "INFO-9000-layer", DOC_BARE = "INFO-9000-bare",
       DOC_NONE = "INFO-9000-uncited", DOC_VER = "INFO-9000-versioned", INQ = "INQ-9000-basis";
+/** @param {string} cap @returns {Step[]} */
 const ocr = (cap) => [{ step: "pixels", extent: { kind: "pages", pages: [0, 1, 2] } },
                       { step: "ocr", engine: "tesseract", version: "5.3.4", cap, extent: { kind: "pages", pages: [0, 1, 2] } }];
+/** @type {Step[]} */
 const layer = [{ step: "layer" }];
 
 /* One content row, as content's mint writes it: the id over the capture, the canonical extent and the chain. */
+/** @param {World} w @param {Mint} row */
 function mint(w, { bundle, capture, extent, ref, chain = null, cap = null, by = CONTENT_MINTED_BY_PLANE, stale = 0, kind = null }) {
   const ex = JSON.stringify(extent), ch = chain == null ? null : JSON.stringify(chain);
   const id = sha(`${capture}\n${ex}\n${ch}`);
@@ -37,7 +64,9 @@ function mint(w, { bundle, capture, extent, ref, chain = null, cap = null, by = 
    one with no content row at all, and the inquiry whose legs cite them. ann owns a project vera may not see. */
 function corpus() {
   const w = world();
-  const c = Object.fromEntries(["ocr", "layer", "bare", "ver"].map((k) => [k, w.cap(k, `rec90-${k}-bytes`)]));
+  /** @param {string} k */
+  const capOf = (k) => w.cap(k, `rec90-${k}-bytes`);
+  const c = { ocr: capOf("ocr"), layer: capOf("layer"), bare: capOf("bare"), ver: capOf("ver") };
   w.doc(DOC_OCR, {}, { captures: [c.ocr] });
   w.doc(DOC_LAYER, {}, { captures: [c.layer] });
   w.doc(DOC_BARE, {}, { captures: [c.bare] });
@@ -58,6 +87,7 @@ function corpus() {
     ver: mint(w, { bundle: DOC_VER, capture: c.ver.sha, extent: { kind: "document" }, ref: WORD("content.why.whole_document"),
                    chain: layer, kind: "layer" }),
   };
+  /** @param {number} ord @param {string} target @param {string} content */
   const leg = (ord, target, content) => w.st.sql.exec(`INSERT INTO inquiry_basis (bundle_id, ord, target_id, target_type, role, at,
     content_id) VALUES (?,?,?, 'information', 'supports', ?, ?)`, INQ, ord, target, T0, content);
   leg(0, DOC_OCR, ids.ocrDoc); leg(1, DOC_OCR, ids.ocrPage); leg(2, DOC_LAYER, ids.layerDoc);
@@ -66,21 +96,34 @@ function corpus() {
   return { w, proj, ids };
 }
 
-const rows = (w, q, viewer = V("vera"), arm = "content") => w.retrieval.meaningRows({ q, rows: arm, viewer });
+/** @param {World} w @param {string} q @param {Viewer} [viewer] @param {string} [arm] */
+const rows = (w, q, viewer = V("vera"), arm = "content") => meaning(w.retrieval.meaningRows({ q, rows: arm, viewer }));
 
 test("R11, R13: rows=content answers at content grain and says so — arm, table, identity, level and the grain's sentence; each row carries exactly the arm's published columns, one row per content row, total and count agreeing; the statement counts the content level at its own level and names the meaning level undetermined", () => {
   const { w, ids } = corpus();
   const r = rows(w, "has:content");
   assert.deepEqual([r.ok, r.arm, r.table, r.identity, r.level], [true, "content", "content", ["content_id"], "content"]);
   assert.equal(r.grain, "one content row — one addressable extent of one capture under one chain; cited or citable, and it says which");
-  assert.equal(r.grain, MEANING.content.rowGrain);
-  const published = meaningVocabulary().content.rows.columns;
+  const arm = MEANING.content;
+  if (arm === undefined) throw new TypeError("Cannot read properties of undefined (reading 'rowGrain')");
+  assert.equal(r.grain, arm.rowGrain);
+  const vocabulary = meaningVocabulary().content;
+  if (vocabulary === undefined) throw new TypeError("Cannot read properties of undefined (reading 'rows')");
+  const published = vocabulary.rows.columns;
   for (const row of r.rows)
-    assert.deepEqual(Object.keys(row), ["bundle_id", "bundle_type", ...published], row.content_id);
-  assert.equal("chain" in r.rows[0], false, "the chain blob is not in the row list");
+    assert.deepEqual(Object.keys(row), ["bundle_id", "bundle_type", ...published], String(row.content_id));
+  const first = r.rows[0];
+  if (first === undefined) throw new TypeError("Cannot use 'in' operator to search for 'chain' in undefined");
+  assert.equal("chain" in first, false, "the chain blob is not in the row list");
   /* One row per content row: every minted row, once, in the grain's own order. */
-  assert.deepEqual(r.rows.map((x) => x.content_id).sort(), Object.values(ids).sort());
-  const key = (x) => [x.bundle_id, x.content_id];
+  assert.deepEqual(r.rows.map((x) => x.content_id).sort(), [ids.ocrDoc, ids.ocrPage, ids.layerDoc, ids.machine, ids.member, ids.ver].sort());
+  /** A row's place in the grain's order: its bundle, then its content id, each text.
+   *  @param {OutRow} x @returns {[string, string]} */
+  const key = (x) => {
+    const { bundle_id: bundle, content_id: content } = x;
+    if (typeof bundle !== "string" || typeof content !== "string") assert.fail("a row's bundle and content ids are text");
+    return [bundle, content];
+  };
   assert.deepEqual(r.rows.map(key), r.rows.map(key).sort((a, b) => (a[0] !== b[0] ? (a[0] < b[0] ? -1 : 1) : a[1] < b[1] ? -1 : 1)));
   assert.deepEqual([r.total, r.count, r.limit, r.offset], [6, 6, r.limit, 0]);
   assert.deepEqual(r.gate, { scope: "participant", applied: 3 }, "count, rows and the levels tally, each through the gate");
@@ -95,8 +138,8 @@ test("R11, R13: rows=content answers at content grain and says so — arm, table
   assert.match(r.levels.meaning.why, /^nobody has yet said whether a finding rests on what was found here; the Cited column beside each result says it for that result$/);
   assert.equal(r.says, "6 row(s) over 6 document(s) in scope");
   /* Paging: a page of two, then the rest, is the same set with no row twice. */
-  const p1 = w.retrieval.meaningRows({ q: "has:content", rows: "content", viewer: V("vera"), limit: 2 });
-  const p2 = w.retrieval.meaningRows({ q: "has:content", rows: "content", viewer: V("vera"), limit: 10, offset: 2 });
+  const p1 = meaning(w.retrieval.meaningRows({ q: "has:content", rows: "content", viewer: V("vera"), limit: 2 }));
+  const p2 = meaning(w.retrieval.meaningRows({ q: "has:content", rows: "content", viewer: V("vera"), limit: 10, offset: 2 }));
   assert.deepEqual([p1.count, p1.total, p2.count, p2.total], [2, 6, 4, 6]);
   assert.deepEqual([...p1.rows, ...p2.rows].map((x) => x.content_id), r.rows.map((x) => x.content_id));
 });
@@ -139,7 +182,9 @@ test("R29: two members see the same content rows — every content row hangs off
   const { w, proj } = corpus();
   const vera = rows(w, "has:content", V("vera")), ann = rows(w, "has:content", V("ann"));
   assert.equal(vera.total, 6, "armed: the corpus holds content rows");
-  for (const k of ["rows", "total", "count", "gate", "level", "query"]) assert.deepEqual(ann[k], vera[k], k);
+  /** @type {ReadonlyArray<"rows" | "total" | "count" | "gate" | "level" | "query">} */
+  const compared = ["rows", "total", "count", "gate", "level", "query"];
+  for (const k of compared) assert.deepEqual(ann[k], vera[k], k);
   assert.deepEqual([...new Set(vera.rows.map((x) => x.bundle_type))], ["information"]);
   assert.deepEqual([vera.gate, ann.gate], [{ scope: "participant", applied: 3 }, { scope: "participant", applied: 3 }]);
   /* The gate is live on the same call: ann's project is a document in her scope and absent from vera's, which says
@@ -155,29 +200,37 @@ test("R29: two members see the same content rows — every content row hangs off
 
 test("R58: op=meaningrows and op=search through retrievalRoutes answer exactly what the service answers for the content arm, for each viewer, over the storage that answers as workerd does; searching mints nothing", () => {
   const { w } = corpus();
-  const route = (op, params, body) => retrievalRoutes(w.retrieval, new URL(`http://x/${op}?${new URLSearchParams(params)}`), body)[op]();
+  /** The ops' map for one request, as the door hands it the request's URL (no body).
+   *  @param {"meaningrows" | "search"} op @param {Record<string, string>} params */
+  const routesFor = (op, params) => retrievalRoutes(w.retrieval, new URL(`http://x/${op}?${new URLSearchParams(params)}`), undefined);
+  /** @param {Record<string, string>} params */
+  const meaningRoute = (params) => routesFor("meaningrows", params).meaningrows();
+  /** @param {Record<string, string>} params */
+  const searchRoute = (params) => routesFor("search", params).search();
   const before = w.count("content");
   const qs = ["has:content", `id:${DOC_NONE}`, "id:NOTHING-AT-ALL", "content:pdf-page", "content:ocr content:cap<D",
               "content:machine", "content:cap=undetermined", "content:uncited", `id:${DOC_OCR} content:machine`];
   for (const viewer of [V("vera"), V("ann")]) {
     for (const q of qs) {
-      const got = route("meaningrows", { q, rows: "content", viewer });
+      const got = meaningRoute({ q, rows: "content", viewer });
       assert.deepEqual(got, w.retrieval.meaningRows({ q, rows: "content", viewer }), `${q} ${viewer}`);
-      assert.deepEqual(route("meaningrows", { q, rows: "content", viewer, limit: "2", offset: "1" }),
+      assert.deepEqual(meaningRoute({ q, rows: "content", viewer, limit: "2", offset: "1" }),
         w.retrieval.meaningRows({ q, rows: "content", viewer, limit: 2, offset: 1 }), `${q} paged`);
-      assert.deepEqual(route("search", { q, viewer, mode: "ids" }), w.retrieval.search({ q, viewer, mode: "ids" }), `${q} ids`);
-      assert.deepEqual(route("search", { q, viewer, mode: "count" }), w.retrieval.search({ q, viewer, mode: "count" }), `${q} count`);
+      assert.deepEqual(searchRoute({ q, viewer, mode: "ids" }), w.retrieval.search({ q, viewer, mode: "ids" }), `${q} ids`);
+      assert.deepEqual(searchRoute({ q, viewer, mode: "count" }), w.retrieval.search({ q, viewer, mode: "count" }), `${q} count`);
     }
   }
   /* Armed: the routes answer real rows and real ids, at both grains. */
-  assert.equal(route("meaningrows", { q: "has:content", rows: "content", viewer: V("vera") }).total, 6);
-  assert.deepEqual(route("search", { q: "content:pdf-page", viewer: V("vera"), mode: "ids" }).ids.sort(), [DOC_LAYER, DOC_OCR].sort());
+  assert.equal(meaning(meaningRoute({ q: "has:content", rows: "content", viewer: V("vera") })).total, 6);
+  const routedIds = answered(searchRoute({ q: "content:pdf-page", viewer: V("vera"), mode: "ids" })).ids;
+  if (routedIds === undefined) throw new TypeError("Cannot read properties of undefined (reading 'sort')");
+  assert.deepEqual(routedIds.sort(), [DOC_LAYER, DOC_OCR].sort());
   /* The refusals travel through the route as the service gives them. */
-  assert.deepEqual(route("meaningrows", { q: "has:content", viewer: V("vera") }),
+  assert.deepEqual(meaningRoute({ q: "has:content", viewer: V("vera") }),
     w.retrieval.meaningRows({ q: "has:content", viewer: V("vera") }));
-  assert.equal(route("meaningrows", { q: "has:content", viewer: V("vera") }).reason, "MEANING_ROWS_NO_ARM");
+  assert.equal(refusal(meaningRoute({ q: "has:content", viewer: V("vera") })).reason, "MEANING_ROWS_NO_ARM");
   /* No viewer stamp: nothing. */
-  assert.deepEqual([route("meaningrows", { q: "has:content", rows: "content" }).total,
-                    route("search", { q: "content:pdf-page", mode: "ids" }).ids], [0, []]);
+  assert.deepEqual([meaning(meaningRoute({ q: "has:content", rows: "content" })).total,
+                    answered(searchRoute({ q: "content:pdf-page", mode: "ids" })).ids], [0, []]);
   assert.equal(w.count("content"), before, "a hit is an address: no content row was minted by any read");
 });
