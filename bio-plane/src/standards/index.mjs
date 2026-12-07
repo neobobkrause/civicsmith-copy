@@ -277,7 +277,7 @@ const reasonFault = (reason) =>
   : [...reason].length > REASON_MAX ? `carries a reason of ${[...reason].length} characters, over the ${REASON_MAX} kept`
   : null;
 
-/** R1, R7: a calendar date, `YYYY-MM-DD`, that exists. @param {unknown} v @returns {v is string} */
+/** R1, R7: a calendar date, `YYYY-MM-DD`, that exists. @param {unknown} v @returns {boolean} */
 export function isDate(v) {
   if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
   const d = new Date(`${v}T00:00:00Z`);
@@ -874,7 +874,7 @@ export class Standards {
         if (typeof o.target !== "string" || !o.target.trim()) return bad("target", "names a held standard");
         const t = this.#row(o.target.trim());
         if (!t || (f.viewer !== null && !this.#readable(t.standard_id, f.viewer))) return noSuchStandard(o.target.trim(), { id: o.target.trim(), field: "target" });
-        if (!isPortionPath(o.portion) || (t.portion_path && o.portion.trim() !== t.portion_path))
+        if (typeof o.portion !== "string" || !isPortionPath(o.portion) || (t.portion_path && o.portion.trim() !== t.portion_path))
           return portionUnknown(t.standard_id, o.portion, { field: "portion" });
         const u = o.until;
         const until = typeof u === "string" && /^EVT-/.test(u) && isRecordId(u) ? { event: u }
@@ -1110,7 +1110,7 @@ export class Standards {
     let portion = null;
     if (a.portion != null) {
       const p = a.portion;
-      if (!isObj(p) || Object.keys(p).some((k) => k !== "path" && k !== "content_id") || !isPortionPath(p.path)
+      if (!isObj(p) || Object.keys(p).some((k) => k !== "path" && k !== "content_id") || typeof p.path !== "string" || !isPortionPath(p.path)
           || typeof p.content_id !== "string")
         return bad("portion", "is {path, content_id}: a path within the instrument of at most 200 characters and the "
                    + "content id of its extent");
@@ -2910,7 +2910,7 @@ function periodOf(p) {
   if (p === undefined || p === null) return { from: null, to: null };
   if (!isObj(p) || Object.keys(p).some((k) => k !== "from" && k !== "to")) return null;
   const from = p.from ?? null, to = p.to ?? null;
-  if ((from !== null && !isDate(from)) || (to !== null && !isDate(to))) return null;
+  if ((from !== null && (typeof from !== "string" || !isDate(from))) || (to !== null && (typeof to !== "string" || !isDate(to)))) return null;
   if (from !== null && to !== null && to < from) return null;
   return { from, to };
 }
