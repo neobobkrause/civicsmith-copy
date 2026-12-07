@@ -6,6 +6,10 @@ export const VERSION_REASON_MAX = 500;
 
 /** @import { FrontMap } from "../record-grammar/frontmatter.mjs" */
 
+/** A value from the module's own channel that is an object (a list included), read field by field.
+ *  @param {unknown} v @returns {v is {readonly [field: string]: unknown}} */
+export function isFieldBag(v) { return !!v && typeof v === "object"; }
+
 /** R13's own test, over a project's parsed document: it holds a `cites` reference to the inquiry not marked `severed`.
  *  @type {(fm: FrontMap | null | undefined, inquiryId: string) => boolean} */
 export const drawsOn = (fm, inquiryId) => (Array.isArray(fm?.references) ? fm.references : []).some((x) =>

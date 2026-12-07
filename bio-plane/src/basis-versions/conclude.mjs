@@ -84,6 +84,13 @@ import { VERSION_REASON_MAX, drawsOn, LEG_COPY_KEYS } from "./shared.mjs";
  *            pfm: FrontMap | null, reading: string, concl: string, fals: string, noFals: boolean, comm: string,
  *            bias: {entries: BiasEntry[]}, who: string, viewer: unknown, affirmed: unknown, preview: boolean}} OwnReadingArgs */
 
+/* A parsed frontmatter value that is a map (an object, not a list), else null: the one test the module's row readers
+   apply. `frontMapOrNone` is the same test as a `flatMap` step, keeping the maps of a list in order. */
+/** @param {FrontValue | undefined} v @returns {FrontMap | null} */
+const asFrontMap = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
+/** @param {FrontValue} v @returns {FrontMap[]} */
+const frontMapOrNone = (v) => { const m = asFrontMap(v); return m ? [m] : []; };
+
 /** R51 (K3697): the shortest own reading, the grammar's description floor (C-25.1), since her words are the description.
  *  @type {number} */
 export const READING_MIN = 12;
@@ -104,7 +111,7 @@ const concludeRow = (code) => ({ code, check: CONCLUDE_ACT_CHECKS[code].check,
 /** @param {unknown} raw @returns {BiasApplied} */
 function conclusionBiasApplied(raw) {
   const row = CONCLUDE_ACT_CHECKS.BAD_BIAS_APPLIED;
-  /** @type {(detail: string, findings?: Finding[]) => {refused: BasisVersionsRefusal}} */
+  /** @type {(detail: string, findings?: Finding[]) => {refused: BasisVersionsRefusal, entries?: undefined}} */
   const bad = (detail, findings = []) => ({ refused: { ok: false, reason: "BAD_BIAS_APPLIED", code: "BAD_BIAS_APPLIED",
                                                        check: row.check, translation: row.translation, detail, findings } });
   if (raw === undefined || raw === null || raw === "") return { entries: [] };
@@ -117,7 +124,7 @@ function conclusionBiasApplied(raw) {
   if (!Array.isArray(list)) return bad(localize("basis-versions.conclude.bias_applied_is_a_list_of", "bias_applied is a list of {statement, effect}"));
   /** @type {readonly unknown[]} */
   const items = list;
-  const trimmed = items.map((e) => (e && typeof e === "object" && !Array.isArray(e) && typeof e.statement === "string"
+  const trimmed = items.map((e) => (e && typeof e === "object" && !Array.isArray(e) && "statement" in e && typeof e.statement === "string"
     ? { ...e, statement: e.statement.trim() } : e));
   /** @type {Finding[]} */
   const findings = [];
@@ -130,7 +137,10 @@ function conclusionBiasApplied(raw) {
 /** R16–R21, R48, R51: the conclusion family of one `BasisVersions` instance. */
 export class ConcludeFamily {
   /** @param {ConcludeHelpers} k the instance's helpers */
-  constructor(k) { this.k = k; }
+  constructor(k) {
+    /** @type {ConcludeHelpers} */
+    this.k = k;
+  }
 
   /** R16–R19 (`op=conclude`). With a project, one dated, authored `concluded` row is appended to the PROJECT's
    *  `conclusions[]` adopting its CURRENT's claim verbatim, and the shared question's bytes do not move (§7.1 item 3).
@@ -279,7 +289,7 @@ export class ConcludeFamily {
     if (adopted.leg_count < 1 || (!pid && legs.length < 1))
       return actNoBasis(noBasisDetail(), { target });
 
-    if (pid) {
+    if (pid && projRow) {
       const forced = this.#biasInForce(bias.entries, pid, target, viewer);
       if (forced.refused) return forced.refused;
       const lensSha = forced.lensSha;
@@ -389,15 +399,15 @@ export class ConcludeFamily {
     /* the legs the question stands on: its basis legs whose `cites` edge the question has not severed */
     const refs = Array.isArray(fm.references) ? fm.references : [];
     /** @type {FrontMap[]} the legs the filter keeps are objects */
-    const live = (Array.isArray(fm.basis) ? fm.basis : []).filter((l) => {
-      if (!l || typeof l !== "object" || Array.isArray(l) || typeof l.target !== "string") return false;
+    const live = (Array.isArray(fm.basis) ? fm.basis : []).flatMap(frontMapOrNone).filter((l) => {
+      if (typeof l.target !== "string") return false;
       const t = l.target.trim();
-      const cites = refs.filter((x) => x && typeof x === "object" && !Array.isArray(x) && x.rel === "cites" && String(x.target ?? "").trim() === t);
+      const cites = refs.flatMap(frontMapOrNone).filter((x) => x.rel === "cites" && String(x.target ?? "").trim() === t);
       return !(cites.length && cites.every((x) => x.status === "severed"));
     });
     if (!live.length) return actNoBasis(noBasisDetail(), { target });
     const taken = new Set((Array.isArray(fm.basis_versions) ? fm.basis_versions : [])
-      .map((r) => fmSafe(r?.name ?? "")));
+      .map((r) => fmSafe(asFrontMap(r)?.name ?? "")));
     let n = 1;
     while (taken.has(`reading-${n}`)) n++;
     const name = `reading-${n}`;
@@ -410,7 +420,7 @@ export class ConcludeFamily {
     const used = new Set(supporting.map((l) => String(l.ground ?? "").trim()).filter(Boolean));
     const when = this.k.bv.now();
     const grounds = labelled
-      ? (Array.isArray(fm.grounds) ? fm.grounds : []).filter((g) => g && typeof g === "object" && !Array.isArray(g) && used.has(String(g.ground ?? "").trim()))
+      ? (Array.isArray(fm.grounds) ? fm.grounds : []).flatMap(frontMapOrNone).filter((g) => used.has(String(g.ground ?? "").trim()))
           .map((g) => ({ ground: g.ground, asserted_by: g.asserted_by, at: g.at, statement: g.statement }))
       : supporting.length ? [{ ground: "g1", asserted_by: SUFFICIENCY_UNCLAIMED, at: when }] : [];
     const legs = live.map((l) => {
@@ -449,7 +459,7 @@ export class ConcludeFamily {
     let finish;
     /** @type {OwnProjectReceipt | OwnNoProjectReceipt} */
     let receipt;
-    if (pid) {
+    if (pid && projRow) {
       /* both rows of the project, built now so a block that cannot take them refuses before anything is written */
       const md = this.k.doc(pid);
       if (md === null)

@@ -56,20 +56,28 @@ import { fmSafe, quoted, typedValue, randHex, setVersionField, setCurrentVersion
          appendConclusionEntry } from "./text.mjs";
 import { BASIS_VERSIONS_TABLES, migrateBasisVersions } from "./schema.mjs";
 import { ConcludeFamily, READING_MIN, CONCLUSION_BIAS_EFFECTS } from "./conclude.mjs";
-import { VERSION_REASON_MAX, drawsOn, EXTENT_FIELDS, LEG_COPY_KEYS } from "./shared.mjs";
+import { VERSION_REASON_MAX, drawsOn, EXTENT_FIELDS, LEG_COPY_KEYS, isFieldBag } from "./shared.mjs";
 
-/** @import { RecordCore, SqlHandle, SqlValue, Row, Hid } from "../record-core/index.mjs" */
+/** @import { RecordCore, SqlHandle, SqlValue, Row, Hid, RecordContext } from "../record-core/index.mjs" */
 /** @import { Membership } from "../membership/index.mjs" */
 /** @import { ListenerRefused } from "../member-roster/index.mjs" */
-/** @import { Content, ContentRowAnswer, MintLabel } from "../content/index.mjs" */
+/** @import { Content, ContentRowAnswer, MintLabel, ContentHost } from "../content/index.mjs" */
 /** @import { FactAnswer, PromoteAnswer, StepCheck, StepProjection, CommittedNotice } from "../promotion/index.mjs" */
 /** @import { LegFinding } from "../accepted-work/index.mjs" */
-/** @import { StatementInForce, StatementInForceArgs } from "../bias/index.mjs" */
+/** @import { StatementInForce, StatementInForceArgs, BiasStorage } from "../bias/index.mjs" */
 /** @import { FrontMap, FrontValue, Finding } from "../record-grammar/frontmatter.mjs" */
 /** @import { ConclusionEntry, BiasEntry } from "./text.mjs" */
 /** @import { BiasApplication } from "../inquiry-grammar/grammar.mjs" */
 /** @import { ReadingPosition } from "../textchain.mjs" */
 /** @import { ConcludeArgs, WithdrawArgs, ConcludeAnswer } from "./conclude.mjs" */
+
+
+/* A parsed frontmatter value that is a map (an object, not a list), else null: the one test the module's row readers
+   apply. `frontMapOrNone` is the same test as a `flatMap` step, keeping the maps of a list in order. */
+/** @param {FrontValue | undefined} v @returns {FrontMap | null} */
+const asFrontMap = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
+/** @param {FrontValue} v @returns {FrontMap[]} */
+const frontMapOrNone = (v) => { const m = asFrontMap(v); return m ? [m] : []; };
 
 /* ================================================================ the module's kinds */
 
@@ -88,13 +96,18 @@ import { VERSION_REASON_MAX, drawsOn, EXTENT_FIELDS, LEG_COPY_KEYS } from "./sha
  *            readonly note: string | null, readonly at: string | null, readonly ground: string,
  *            readonly content_id: string | null, readonly target_edition: number | null}} VersionLegRow */
 /** R10: a version leg as a read answers it: its row, the letter the record earns, and what was authored and why.
- *  @typedef {VersionLegRow & {grade: string | null, grade_authored: string | null, grade_why: string | null}} EarnedLeg */
+ *  @typedef {VersionLegRow & {readonly grade: string | null, readonly grade_authored: string | null,
+ *            readonly grade_why: string | null}} EarnedLeg */
 /** D-235: one version's collections (`versionCollections`).
  *  @typedef {{legs: VersionLegRow[] | EarnedLeg[], grounds: string[], parts: string[], leg_count: number, legs_complete: boolean,
  *            composition_grades: "authored"}} VersionCollections */
 /** A bundle the record holds, with its head's sha (`#visible`, `#held`).
  *  @typedef {{readonly bundle_id: string, readonly object_type: string, readonly current_state: string,
  *            readonly bundle_sha: string}} HeldBundle */
+/** The act's own fields a refusal carries beside its row's (`refuse`'s `extra`): any member, the row's own as a row
+ *  states them.
+ *  @typedef {{check?: string, code?: string, translation?: string, detail?: string,
+ *            readonly [field: string]: unknown}} RefusalExtra */
 /** A refusal this module answers from one of its rows (DEC-49), with the act's own fields beside it.
  *  @typedef {{ok: false, reason: string, check?: string, code?: string, translation?: string, detail?: string,
  *            readonly [field: string]: unknown}} BasisVersionsRefusal */
@@ -271,7 +284,8 @@ import { VERSION_REASON_MAX, drawsOn, EXTENT_FIELDS, LEG_COPY_KEYS } from "./sha
  *            narrowed: {from: {content_id: SqlValue | undefined, ref: SqlValue | undefined, extent: object,
  *                              still_held_by: string, unchanged: boolean},
  *                       to: {content_id: SqlValue | undefined, ref: SqlValue | undefined, extent: unknown,
- *                            capture_sha?: SqlValue | undefined, mint?: MintLabel}},
+ *                            capture_sha: SqlValue | undefined, mint: MintLabel}
+ *                           | {content_id: null, ref: string, extent: unknown}},
  *            chosen_from: {source: CandidateSource, machine_work: true, says: string} | null,
  *            grade_not_carried: {was: {[field: string]: FrontValue | undefined}, why: string} | null,
  *            bundleSha: unknown, version_content: unknown, says: string}} NarrowAnswer */
@@ -328,6 +342,7 @@ function extentLegFields(extent) {
   const e = extent && typeof extent === "object" ? extent : {};
   /** @type {{[field: string]: unknown}} */
   const out = { extent_kind: e.kind };
+  /** @type {{readonly [field: string]: string}} */
   const FIELD_OF = { page: "extent_page", rect: "extent_rect", sheet: "extent_sheet", cell: "extent_cell",
                      slide: "extent_slide", shape: "extent_shape", para: "extent_para", run: "extent_run",
                      range: "extent_range", table: "extent_table", part: "extent_part", cited_as: "extent_cited_as" };
@@ -357,6 +372,12 @@ function passageLeg(version, ord, row) {
   return out;
 }
 
+/* R49: a verdict the read answered as a refusal (`ok: false`, not a promise), relayed unchanged. */
+/** @param {PassageVerdict | {thrown: unknown}} ans @returns {ans is RelayedRefusal} */
+function isRelayedVerdict(ans) {
+  return !!ans && typeof ans === "object" && !("thrown" in ans) && ans.ok === false && typeof ans.then !== "function";
+}
+
 /** An inquiry's basis versions on one host (K61): its share of every promotion, its reads, its acts. */
 export class BasisVersions {
   /** @type {ConcludeFamily | null} */
@@ -368,22 +389,32 @@ export class BasisVersions {
 
   /** @param {BasisVersionsDeps} deps the modules it uses and its clock */
   constructor({ storage, record, membership, promotion, content, inquiry = null, acceptedWork = null, bias = null,
-                now } = {}) {
+                now }) {
+    /** @type {{readonly sql: SqlHandle}} */
     this.storage = storage;
+    /** @type {SqlHandle} */
     this.sql = storage.sql;
+    /** @type {RecordCore} */
     this.record = record;
+    /** @type {Membership} */
     this.membership = membership;
+    /** @type {PromotionUse} */
     this.promotion = promotion;
+    /** @type {Content} */
     this.content = content;
+    /** @type {InquiryReads | null} */
     this.inquiry = inquiry;
     /* R3 (N522): accepted-work's instance on the same host, whose leg check (its R3) the promotion check asks */
+    /** @type {AcceptedWorkReads | null} */
     this.acceptedWork = acceptedWork;
     /* R48: bias's `statementInForce` (its R49), an instance or a function answering one, reached on first use */
+    /** @type {BiasSource} */
     this.biasSource = bias;
+    /** @type {() => string} */
     this.now = typeof now === "function" ? now : () => stampInstant("second");
   }
 
-  /** @param {string} q @param {...unknown} a @returns {Row[]} */
+  /** @param {string} q @param {...unknown} a @returns {readonly Row[]} */
   #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
   /** @param {string} q @param {...unknown} a @returns {Row | null} */
   #one(q, ...a) { for (const r of this.sql.exec(q, ...a)) return r; return null; }
@@ -394,7 +425,7 @@ export class BasisVersions {
   /* ---- sight (R33) ---- */
 
   /* The D-15 bundle gate over a QUALIFIED column: a machine sees everything, an absent or unrecognised viewer nothing. */
-  /** @param {string} col @param {unknown} viewer @returns {{sql: string, args: SqlValue[]}} */
+  /** @param {string} col @param {unknown} viewer @returns {{sql: string, args: readonly SqlValue[]}} */
   #gate(col, viewer) {
     const gate = viewerPredicate(viewer);
     if (gate.scope === "member") return { sql: `${GATE_MARK} 1=1`, args: [] };
@@ -493,10 +524,12 @@ export class BasisVersions {
                findings: verrs.map((x) => ({ check: x.check, detail: x.message, code: x.code,
                                              /* four registries: a kind is C-27's, a leg extent relays C-45's codes,
                                                 a leg on another group's finding inquiry-grammar's C-21.3 (N522) */
-                                             translation: (BASIS_VERSION_CHECKS[x.code] ?? VERSION_KIND_CHECKS[x.code]
-                                                           ?? CONTENT_EXTENT_CHECKS[x.code]
-                                                           ?? INQUIRY_GRAMMAR_CHECKS[x.code])?.translation,
-                                             ...(x.repairs ? { repairs: x.repairs } : {}) })) };
+                                             /* a finding with no code names no row (no registry holds the key "undefined") */
+                                             translation: x.code === undefined ? undefined
+                                               : (BASIS_VERSION_CHECKS[x.code] ?? VERSION_KIND_CHECKS[x.code]
+                                                  ?? CONTENT_EXTENT_CHECKS[x.code]
+                                                  ?? INQUIRY_GRAMMAR_CHECKS[x.code])?.translation,
+                                             ...(x.repairs && { repairs: x.repairs }) })) };
     const offered = versionsIn(docFm);
     /* DEC-49 REGION basis-version-resolve */
     for (const v of offered) {
@@ -520,8 +553,10 @@ export class BasisVersions {
     /* After the resolve arm, so a leg naming a target the record does not hold is told that first. */
     const vLegRows = Array.isArray(docFm.basis_version_legs) ? docFm.basis_version_legs : [];
     if (vLegRows.length) {
-      const verrs2 = this.content.legRefusals(vLegRows, this.content.citationPlan(vLegRows), (i) =>
-        `basis_version_legs[${i}] (version '${String(vLegRows[i]?.version ?? "").slice(0, 48)}')`);
+      const verrs2 = this.content.legRefusals(vLegRows, this.content.citationPlan(vLegRows), (i) => {
+        const r = vLegRows[i];
+        return `basis_version_legs[${i}] (version '${String(asFrontMap(r)?.version ?? "").slice(0, 48)}')`;
+      });
       if (verrs2.length) return { ok: false, reason: "BASIS_VERSION_REFUSED", findings: verrs2 };
     }
     /* DEC-49 REGION basis-version-freeze — read before this promotion's delete-then-insert, against the composition
@@ -561,9 +596,9 @@ export class BasisVersions {
       }
     }
     if (fresh.length) {
-      /** @type {LegFinding[] | null} */
+      /** @type {LegFinding[] | null | undefined} absent accepted-work answers undefined, read as no list like a throw */
       let refused;
-      try { refused = this.acceptedWork.acceptedLegRefusals({ legs: fresh.map((x) => x.leg), viewer: c.author ?? null }); }
+      try { refused = this.acceptedWork?.acceptedLegRefusals({ legs: fresh.map((x) => x.leg), viewer: c.author ?? null }); }
       catch { refused = null; }
       const list = Array.isArray(refused) ? refused : null;
       /* a defect there is accepted-work's own C-21.5 for each leg asked, never a pass */
@@ -580,8 +615,8 @@ export class BasisVersions {
                    const ord = x?.ord;
                    const owner = fresh.find((y) => y.leg.ord === ord);
                    return { ...x,
-                            ...(owner ? { version: owner.version, detail: localize("basis-versions.index.basis_version_legs_ord_version", "basis_version_legs[{ord}] (version '{version}'): {why}", { ord: String(ord), version: String(owner.version), why: String(x?.detail ?? x?.message
-                              ?? localize("basis-versions.index.rests_on_another_team_s", "rests on another team's finding whose acceptance at the edition named could not be established")) }) } : {}) };
+                            ...(owner && { version: owner.version, detail: localize("basis-versions.index.basis_version_legs_ord_version", "basis_version_legs[{ord}] (version '{version}'): {why}", { ord: String(ord), version: String(owner.version), why: String(x?.detail ?? x?.message
+                              ?? localize("basis-versions.index.rests_on_another_team_s", "rests on another team's finding whose acceptance at the edition named could not be established")) }) }) };
                  }) };
     }
     /* R49 (N834): a member's revision cites as hers only the machine-proposed passages she took up. Asked over each leg
@@ -591,6 +626,7 @@ export class BasisVersions {
     const author = typeof c.author === "string" ? c.author.trim() : "";
     /* only a machine is exempt: a promotion naming no author is not shown to be one, so it is asked (fail closed) */
     if (this.#machinePassage && !(author && isMachineIdentity(author))) {
+      /** @type {PassageLeg[]} */
       const asked = [];
       for (const v of offered) {
         const held = this.#one(`SELECT state FROM inquiry_basis_versions WHERE bundle_id=? AND name=?`, bundleId, v.name);
@@ -630,8 +666,7 @@ export class BasisVersions {
     try { ans = src.fn({ legs, author, viewer: author }); }
     catch (e) { ans = { thrown: e }; }
     if (ans === null) return null;
-    if (ans && typeof ans === "object" && !("thrown" in ans) && ans.ok === false && typeof ans.then !== "function")
-      return ans;
+    if (isRelayedVerdict(ans)) return ans;
     const row = machinePassageUnchecked(
       localize("basis-versions.index.the_read_registered_by_module", "the read registered by {module} that says whether {author} may cite as theirs a passage a machine proposed {outcome}, so {n} leg(s) of a basis version are refused rather than trusted. Nothing was written.",
         { module: String(src.module), author: String(author), n: String(legs.length),
@@ -657,8 +692,10 @@ export class BasisVersions {
     this.sql.exec(`DELETE FROM inquiry_basis_versions WHERE bundle_id=?`, bundleId);
     const vLegRowsAll = isInquiry && docFm && Array.isArray(docFm.basis_version_legs) ? docFm.basis_version_legs : [];
     if (!isInquiry || !docFm) return null;
+    /** @type {[number, PlanEntry][]} */
+    const noPlan = [];
     /** @type {Map<number, PlanEntry>} */
-    const vPlan = vLegRowsAll.length ? this.content.citationPlan(vLegRowsAll) : new Map();
+    const vPlan = vLegRowsAll.length ? this.content.citationPlan(vLegRowsAll) : new Map(noPlan);
     const at = (meta && meta.last_updated) || null;
     for (const v of versionsIn(docFm)) {
       this.sql.exec(
@@ -697,7 +734,7 @@ export class BasisVersions {
       }
     }
     if (!vLegRowsAll.length) return null;
-    return { version_content: /** @type {{name: string, ord: number, target_id: string, content_id: string | null}[]} */ (this.#rows(
+    return { version_content: /** @type {readonly {name: string, ord: number, target_id: string, content_id: string | null}[]} */ (this.#rows(
       `SELECT name, ord, target_id, content_id FROM inquiry_basis_version_legs WHERE bundle_id=? ORDER BY name, ord`, bundleId))
       .map((r) => ({ version: r.name, ord: r.ord, target: r.target_id, content_id: r.content_id ?? null })) };
   }
@@ -711,7 +748,7 @@ export class BasisVersions {
    *  @param {string} bundleId the inquiry @param {{readonly name: string, readonly leg_count: number}} row its version
    *  @returns {VersionCollections} */
   versionCollections(bundleId, row) {
-    const legs = this.#legsEarned(/** @type {VersionLegRow[]} */ (this.#rows(
+    const legs = this.#legsEarned(/** @type {readonly VersionLegRow[]} */ (this.#rows(
       `SELECT ord, target_id, target_type, role, grade, grade_axis, grade_source, note, at, ground, content_id,
               target_edition
          FROM inquiry_basis_version_legs WHERE bundle_id=? AND name=? ORDER BY ord LIMIT ?`,
@@ -719,7 +756,7 @@ export class BasisVersions {
     const grounds = [...new Set(legs.map((l) => String(l.ground ?? "").trim()).filter(Boolean))].sort();
     /* R53: the distinct ground labels of ALL the version's legs in the reading's own order (the list `affirmed` must
        equal), read in SQL so the leg bound above never hides a part */
-    const parts = /** @type {{ground: string}[]} */ (this.#rows(
+    const parts = /** @type {readonly {ground: string}[]} */ (this.#rows(
       `SELECT ground FROM inquiry_basis_version_legs WHERE bundle_id=? AND name=? AND ground IS NOT NULL AND ground <> ''
         GROUP BY ground ORDER BY MIN(ord)`, bundleId, row.name)).map((r) => r.ground);
     return { legs, grounds, parts, leg_count: row.leg_count, legs_complete: legs.length === row.leg_count,
@@ -729,9 +766,10 @@ export class BasisVersions {
   /** R10 (REC-119 / D-411): each leg's capture letter as `inquiry.legCapped` bounds it, one registry call for the whole
    *  version. A leg is bounded when it is on the capture axis, carries a letter, and rests on something that is not an
    *  inquiry; `grade_authored` and `grade_why` are on every leg, so a consumer never reads absence as a value. */
-  /** @param {VersionLegRow[]} rows @returns {VersionLegRow[] | EarnedLeg[]} */
+  /* `rows` is always the version's rows as read (a list): none read answers a list of none */
+  /** @param {readonly VersionLegRow[]} rows @returns {VersionLegRow[] | EarnedLeg[]} */
   #legsEarned(rows) {
-    if (!Array.isArray(rows) || !rows.length) return rows;
+    if (!rows.length) return [];
     /** @type {(r: VersionLegRow) => boolean} */
     const bounded = (r) => !!r && r.grade_axis === "capture" && r.grade != null
       && typeof r.target_id === "string" && !!r.target_id && normalizeType(r.target_type) !== "inquiry";
@@ -742,7 +780,7 @@ export class BasisVersions {
     /** @type {{readonly [targetId: string]: EarnedEntry | null | undefined}} */
     const cap = targets.size && inq && typeof inq.earned === "function"
       ? (inq.earned(null, [...targets])?.earned?.capture || {}) : {};
-    return rows.map((r) => {
+    return rows.map(/** @param {VersionLegRow} r @returns {EarnedLeg} */ (r) => {
       const res = bounded(r) && inq && typeof inq.legCapped === "function"
         ? inq.legCapped(r.grade, cap[r.target_id], r.target_id) : null;
       return { ...r, grade: res ? res.grade : r.grade, grade_authored: r.grade, grade_why: res ? res.why : null };
@@ -772,7 +810,7 @@ export class BasisVersions {
     const present = this.#seen(inq, viewer);
     const total = present
       ? (/** @type {{n: number} | null} */ (this.#one(`SELECT COUNT(*) AS n FROM inquiry_basis_versions WHERE bundle_id=?`, inq))?.n ?? 0) : 0;
-    const rows = present ? /** @type {VersionRow[]} */ (this.#rows(
+    const rows = present ? /** @type {readonly VersionRow[]} */ (this.#rows(
       `SELECT * FROM inquiry_basis_versions WHERE bundle_id=? ORDER BY ord, name LIMIT ? OFFSET ?`, inq, cap, from)) : [];
     /** @type {VersionView[]} */
     const versions = rows.map((r) => {
@@ -792,14 +830,14 @@ export class BasisVersions {
     });
     const concRec = project ? this.conclusionRecordOf(project, inq, viewer) : null;
     return {
-      ok: true, inquiry: inq, ...(present ? { inquiry_present: true } : {}),
+      ok: true, inquiry: inq, ...(present && { inquiry_present: true }),
       versions, count: versions.length, total, limit: cap, offset: from,
       truncated: from + versions.length < total,
       /* §7: CURRENT is a property of a named project's relationship, so an unnamed project gets no field at all */
-      ...(project ? { current: this.currentOf(project, inq, viewer) } : {}),
-      ...(project ? { conclusion: this.conclusionOf(project, inq, viewer) } : {}),
-      ...(concRec ? { conclusion_stance: concRec.stance ? concRec.stance.state : "none",
-                      conclusion_history: concRec.history } : {}),
+      ...(!!project && { current: this.currentOf(project, inq, viewer) }),
+      ...(!!project && { conclusion: this.conclusionOf(project, inq, viewer) }),
+      ...(concRec && { conclusion_stance: concRec.stance ? concRec.stance.state : "none",
+                       conclusion_history: concRec.history }),
       /* §7.1 item 5: the inquiry's own conclusion, the no-project relationship's, whether or not a project is named */
       no_project_conclusion: present ? this.noProjectConclusionOf(inq) : null,
     };
@@ -832,15 +870,14 @@ export class BasisVersions {
       const missing = pairs.filter(([, r]) => !r).map(([n]) => n);
       if (missing.length || !ra || !rb)
         return { ...refuse("VERSION_COMPARE_NO_SUCH_VERSION"), missing: missing.slice(0, 2) };
-      /** @type {(n: string) => {ord: number, target_id: string, content_id: string | null}[]} */
-      const legsOf = (n) => /** @type {{ord: number, target_id: string, content_id: string | null}[]} */ (this.#rows(
+      /** @type {(n: string) => readonly {ord: number, target_id: string, content_id: string | null}[]} */
+      const legsOf = (n) => /** @type {readonly {ord: number, target_id: string, content_id: string | null}[]} */ (this.#rows(
         `SELECT ord, target_id, content_id FROM inquiry_basis_version_legs WHERE bundle_id=? AND name=?
           ORDER BY ord`, inq, n));
       const doc = this.#doc(inq);
       const fmDoc = doc !== null ? (parseFrontmatter(doc).data || {}) : {};
-      /** @type {FrontMap[]} the rows the filter keeps are objects */
-      const docLegs = (Array.isArray(fmDoc.basis_version_legs) ? fmDoc.basis_version_legs : [])
-        .filter((l) => l && typeof l === "object");
+      /* the rows that are maps: a list row reads no `version`, so it never matched the non-empty name asked below */
+      const docLegs = (Array.isArray(fmDoc.basis_version_legs) ? fmDoc.basis_version_legs : []).flatMap(frontMapOrNone);
       /* a leg is its target with its extent, content id and pinned capture */
       /** @type {(n: string) => (ComparedLeg & {key: string})[]} */
       const keyed = (n) => {
@@ -860,7 +897,7 @@ export class BasisVersions {
       const legs = { taken_up: lb.filter((x) => !inA.has(x.key)).map(out), let_go: la.filter((x) => !inB.has(x.key)).map(out),
                      kept: lb.filter((x) => inA.has(x.key)).map(out) };
       /** @type {(n: string) => string[]} */
-      const partsOf = (n) => /** @type {{ground: string}[]} */ (this.#rows(
+      const partsOf = (n) => /** @type {readonly {ground: string}[]} */ (this.#rows(
         `SELECT ground FROM inquiry_basis_version_legs WHERE bundle_id=? AND name=? ORDER BY ord`, inq, n))
         .map((r) => r.ground);
       /** @type {(n: string) => string} */
@@ -869,7 +906,7 @@ export class BasisVersions {
       const cur = project ? this.currentOf(project, inq, viewer) : null;
       /** @type {(r: VersionRow, n: string) => DecisionSide} */
       const side = (r, n) => ({ state: r.state, moved: r.state_by ? { by: r.state_by, at: r.state_at, reason: r.state_reason } : null,
-                                ...(project ? { current: !!cur && cur.version === n } : {}) });
+                                ...(!!project && { current: !!cur && cur.version === n }) });
       /** @template T @param {T} va @param {T} vb @returns {Dimension<T>} */
       const dim = (va, vb) => ({ same: JSON.stringify(va) === JSON.stringify(vb), a: va, b: vb });
       /** @type {CompareDimensions} */
@@ -888,7 +925,8 @@ export class BasisVersions {
         partition: /** @type {[string, string[]][]} */ (JSON.parse(String(dimensions.relationship.a.partition))) };
       dimensions.relationship.b = { relationship: rb.relationship,
         partition: /** @type {[string, string[]][]} */ (JSON.parse(String(dimensions.relationship.b.partition))) };
-      return { ok: true, a: na, b: nb, differs: Object.values(dimensions).filter((d) => !d.same).length, of: 5,
+      return { ok: true, a: na, b: nb, differs: [dimensions.claim, dimensions.legs, dimensions.relationship, dimensions.decision, dimensions.origin]
+        .filter((d) => !d.same).length, of: 5,
                dimensions, legs };
     } catch {
       return refuse("VERSION_COMPARE_NO_INQUIRY");
@@ -941,8 +979,12 @@ export class BasisVersions {
     const want = String(inquiryId ?? "").trim();
     /** @type {ConclusionRecordEntry[]} */
     const history = [];
-    for (const r of rows) {
-      if (!r || typeof r !== "object" || String(r.inquiry ?? "").trim() !== want) continue;
+    for (const row of rows) {
+      if (!row || typeof row !== "object") continue;
+      /* a list row holds none of the fields read below (each reads as absent), so it reads as an empty map */
+      /** @type {FrontMap} */
+      const r = Array.isArray(row) ? {} : row;
+      if (String(r.inquiry ?? "").trim() !== want) continue;
       const by = s(r.by), at = s(r.at);
       const act = r.act === undefined ? "concluded" : s(r.act);
       /** @type {RecordEntryBase} */
@@ -1048,7 +1090,7 @@ export class BasisVersions {
          and at most PROJECTS_DRAWING_EXAMINED candidates are examined; reaching that cap with more left is truncation. */
       let after = "", examined = 0;
       for (;;) {
-        const page = /** @type {{pid: string, title: string | null}[]} */ (this.#rows(
+        const page = /** @type {readonly {pid: string, title: string | null}[]} */ (this.#rows(
           `SELECT DISTINCT rf.bundle_id AS pid, bx.title AS title FROM refs rf
             JOIN bundles bx ON bx.bundle_id = rf.bundle_id
             WHERE rf.target_id=? AND rf.kind='cites' AND bx.object_type='project' AND rf.bundle_id > ? AND (${gate.sql})
@@ -1088,12 +1130,12 @@ export class BasisVersions {
       if (text === null) return out;
       const fm = parseFrontmatter(text).data || {};
       const live = [...new Set((Array.isArray(fm.references) ? fm.references : [])
-        .filter((x) => x && typeof x === "object" && !Array.isArray(x) && x.rel === "cites" && x.status !== "severed")
+        .flatMap(frontMapOrNone).filter((x) => x.rel === "cites" && x.status !== "severed")
         .map((x) => String(x.target ?? "").trim()).filter(Boolean))];
       if (!live.length) return out;
       const n = Math.floor(Number(limit));
       const cap = !Number.isFinite(n) || n === 0 ? PROJECT_QUESTIONS_MAX : Math.max(1, Math.min(PROJECT_QUESTIONS_MAX, n));
-      const rows = /** @type {{bundle_id: string}[]} */ (this.#rows(
+      const rows = /** @type {readonly {bundle_id: string}[]} */ (this.#rows(
         `SELECT bundle_id FROM bundles WHERE bundle_id IN (SELECT value FROM json_each(?))
             AND object_type IN (SELECT value FROM json_each(?)) AND bundle_id > ?
           ORDER BY bundle_id LIMIT ?`, JSON.stringify(live), INQUIRY_TYPES, String(after ?? ""), cap + 1));
@@ -1101,7 +1143,7 @@ export class BasisVersions {
         /* a read that fails reads as one that answered no leg (not ok), so the page and its cursor stay whole */
         /** @type {BasisAnswer} */
         let basis = null;
-        try { basis = this.inquiry.basisFor(r.bundle_id, { limit: 1 }); } catch { basis = null; }
+        try { basis = this.inquiry?.basisFor(r.bundle_id, { limit: 1 }); } catch { basis = null; }
         const { stance } = BasisVersions.#recordIn(fm, pid, r.bundle_id);
         out.items.push({ inquiry: r.bundle_id, legs: !!basis?.ok && Array.isArray(basis.legs) && basis.legs.length > 0,
                          stance: stance ? stance.state : "none" });
@@ -1148,7 +1190,7 @@ export class BasisVersions {
     const roots = [...new Set((Array.isArray(ids) ? ids : []).filter((x) => typeof x === "string" && x))]
       .slice(0, TESTIMONY_REACH_MAX);
     if (!roots.length) return { self: [], via: [] };
-    const rows = /** @type {{root: string, observation: string, depth: number}[]} */ (this.#rows(
+    const rows = /** @type {readonly {root: string, observation: string, depth: number}[]} */ (this.#rows(
       `WITH RECURSIVE reach(root, id, depth) AS (
          SELECT value, value, 0 FROM json_each(?)
          UNION
@@ -1228,7 +1270,7 @@ export class BasisVersions {
     const a = args || {};
     const to = VERSION_ACT_TO[act] ?? null;
     const preview = a.preview === true || a.preview === "1" || a.preview === "true";
-    /** @param {keyof typeof VERSION_ACT_CHECKS} key @param {string} detail @param {{readonly [field: string]: unknown}} [extra]
+    /** @param {keyof typeof VERSION_ACT_CHECKS} key @param {string} detail @param {RefusalExtra} [extra]
      *  @returns {BasisVersionsRefusal} */
     const refuse = (key, detail, extra) => {
       const row = VERSION_ACT_CHECKS[key];
@@ -1261,13 +1303,11 @@ export class BasisVersions {
         localize("basis-versions.index.this_question_has_no_readable", "this question has no readable file, so nothing about its readings can be moved."), { target, version: vname });
     const fm = parseFrontmatter(text).data || {};
     const rows = Array.isArray(fm.basis_versions) ? fm.basis_versions : [];
-    const idx = rows.findIndex((r) => r && typeof r === "object" && !Array.isArray(r) && String(r.name ?? "").trim() === vname);
-    if (idx < 0)
+    const row = rows.flatMap(frontMapOrNone).find((r) => String(r.name ?? "").trim() === vname);
+    if (!row)
       return refuse("VERSION_ACT_NO_SUCH_VERSION",
         localize("basis-versions.index.this_question_holds_no_reading_2", "this question holds no reading named '{vname}'. Readings are named so a member can ask for one by name, and a name nobody wrote is refused rather than matched to the nearest.", { vname: String(vname.slice(0, 60)) }),
-        { target, version: vname, known: rows.map((r) => String(r?.name ?? "").trim()).filter(Boolean).slice(0, 20) });
-    /** @type {FrontMap} */
-    const row = rows[idx];
+        { target, version: vname, known: rows.map((r) => String(asFrontMap(r)?.name ?? "").trim()).filter(Boolean).slice(0, 20) });
     const from = typeof row.state === "string" ? row.state.trim() : "";
     /* C-25.31 in its place (R12): a row the writer cannot address in place is told before any judgement of the move,
        so `preview` answers it as the act does (R14). `current` rewrites only the project (R15), asked below. */
@@ -1317,9 +1357,9 @@ export class BasisVersions {
     if (to === "accepted") {
       const legRows = Array.isArray(fm.basis_version_legs) ? fm.basis_version_legs : [];
       const inqTargets = [...new Set(legRows
-        .filter((l) => l && typeof l === "object" && !Array.isArray(l) && String(l.version ?? "").trim() === vname
+        .flatMap(frontMapOrNone).filter((l) => String(l.version ?? "").trim() === vname
                     && typeof l.target === "string" && isInquiryId(l.target))
-        .map((l) => l.target))];
+        .map((l) => l.target).filter((t) => typeof t === "string"))];
       if (inqTargets.length) {
         /* the factory always wires inquiry's walk (N204: this module mints no FACT_UNAVAILABLE of its own) */
         const cycle = this.inquiry.cyclePath(target, inqTargets);
@@ -1337,7 +1377,7 @@ export class BasisVersions {
     if (to === "accepted") {
       const vlegs = Array.isArray(fm.basis_version_legs) ? fm.basis_version_legs : [];
       const declared = [...new Set(vlegs
-        .filter((l) => l && typeof l === "object" && !Array.isArray(l) && String(l.version ?? "").trim() === vname)
+        .flatMap(frontMapOrNone).filter((l) => String(l.version ?? "").trim() === vname)
         .map((l) => String(l.ground ?? "").trim()).filter(Boolean))];
       const aff = BasisVersions.#affirmation(declared, a.affirmed);
       if (aff.incomplete)
@@ -1370,7 +1410,8 @@ export class BasisVersions {
       const denied = this.membership.projectAuthority(projectId, a.identity ?? null, "joined", "versioncurrent");
       if (denied) return denied;
       const ptext = this.#doc(projectId);
-      if (!drawsOn(ptext !== null ? (parseFrontmatter(ptext).data || {}) : {}, target))
+      /* an unreadable project document draws on nothing */
+      if (ptext === null || !drawsOn(parseFrontmatter(ptext).data || {}, target))
         return refuse("VERSION_CURRENT_UNRELATED",
           localize("basis-versions.index.projectid_does_not_draw_on", "{projectId} does not draw on {target}, so it has no stance on this question to move. Cite the question into the project first.", { projectId: String(projectId), target: String(target) }), { target, version: vname, project: projectId });
       /* C-25.31 on the project's side, before the receipt, so `preview` answers it as the act does (R14) */
@@ -1382,13 +1423,16 @@ export class BasisVersions {
 
     const when = this.now();
     const hidden = act === "hide" ? !(a.hidden === false || a.hidden === "false" || a.hidden === "0") : (row.hidden === true);
+    const affirmed = affirmedParts === null ? null : affirmedParts.split("\t");
+    /* make-current's receipt names the project, last; the other acts' carry no project member */
     /** @type {VersionActReceipt} */
-    const receipt = {
-      ok: true, act, target, version: vname, from, to: to ?? from, moves_state: to !== null,
-      hidden, reason: why || null, author: who, at: when, weight: "single",
-      affirmed: affirmedParts === null ? null : affirmedParts.split("\t"),
-      ...(act === "current" ? { project: projectId } : {}),
-    };
+    let receipt;
+    if (act === "current")
+      receipt = { ok: true, act, target, version: vname, from, to: to ?? from, moves_state: to !== null,
+                  hidden, reason: why || null, author: who, at: when, weight: "single", affirmed, project: projectId };
+    else
+      receipt = { ok: true, act, target, version: vname, from, to: to ?? from, moves_state: to !== null,
+                  hidden, reason: why || null, author: who, at: when, weight: "single", affirmed };
     if (preview) {
       /* R49 under R14: accepting a machine's version asks the machine-passage read over its legs; the write asks it in
          R6's check of the promotion, so a preview asks it here, once, and answers the same refusal */
@@ -1406,7 +1450,7 @@ export class BasisVersions {
     }
 
     /* R15 (REC-166): make-current writes only the project; the question is not promoted at all. */
-    if (act === "current") {
+    if (act === "current" && projectRow) {
       const p = this.#setProjectCurrentVersion(projectRow, target, vname, who, when, why);
       if (!p.ok) return { ...p, ok: false, reason: p.reason, act, target, version: vname, project: projectId };
       return receipt;
@@ -1466,7 +1510,7 @@ export class BasisVersions {
   /** @param {string} target @param {string} vname @param {AffirmationIncomplete} incomplete @returns {AffirmationExtra} */
   static #affirmationExtra(target, vname, { declared, said, missing, unknown, part }) {
     return { target, version: vname, declared, affirmed: said, missing, unknown, part,
-             ...(part === null ? {} : { translation: word("refusal.VERSION_AFFIRMATION_INCOMPLETE", { part }) }) };
+             ...(part !== null && { translation: word("refusal.VERSION_AFFIRMATION_INCOMPLETE", { part }) }) };
   }
 
   /* The make-current pointer's ONE writer (R15): the pointer, `last_updated` and a Session Log entry with the reason,
@@ -1614,7 +1658,7 @@ export class BasisVersions {
   /* R24: the citation both reads name: the inquiry, the version, the leg, and the content row it resolves to today. */
   /** @param {NarrowArgs} [args] @returns {NarrowSource | BasisVersionsRefusal} */
   #narrowSource({ target = null, version = null, ord = null, viewer = null } = {}) {
-    /** @param {keyof typeof NARROW_CHECKS} code @param {string} detail @param {{readonly [field: string]: unknown}} [extra]
+    /** @param {keyof typeof NARROW_CHECKS} code @param {string} detail @param {RefusalExtra} [extra]
      *  @returns {BasisVersionsRefusal} */
     const refusal = (code, detail, extra) => {
       const row = NARROW_CHECKS[code];
@@ -1634,23 +1678,23 @@ export class BasisVersions {
     const fm = text !== null ? (parseFrontmatter(text).data || {}) : {};
     const versions = Array.isArray(fm.basis_versions) ? fm.basis_versions : [];
     /** @type {FrontMap | null | undefined} the row the test finds is an object */
-    const vrow = vname ? versions.find((r) => r && typeof r === "object" && !Array.isArray(r) && String(r.name ?? "").trim() === vname) : null;
+    const vrow = vname ? versions.flatMap(frontMapOrNone).find((r) => String(r.name ?? "").trim() === vname) : null;
     if (!vrow)
       return refusal("NARROW_NO_SUCH_VERSION",
         vname ? localize("basis-versions.index.bundle_id_holds_no_reading", "{bundle_id} holds no reading named '{vname}'.{v1}", { bundle_id: String(b.bundle_id), vname: String(vname.slice(0, 64)), v1: String(versions.length ? "" : localize("basis-versions.index.it_holds_no_readings_at_all", " It holds no readings at all: the live basis is not a reading, and a citation on it is made more specific by a reading taken from it.")) })
               : localize("basis-versions.index.pass_version_the_name_of", "pass version=<the name of the reading that holds the citation>."),
         { target: b.bundle_id, version: vname || null,
-          known: versions.map((r) => String(r?.name ?? "").trim()).filter(Boolean).slice(0, 20) });
+          known: versions.map((r) => String(asFrontMap(r)?.name ?? "").trim()).filter(Boolean).slice(0, 20) });
     /** @type {FrontMap[]} the rows the filter keeps are objects */
     const legRows = (Array.isArray(fm.basis_version_legs) ? fm.basis_version_legs : [])
-      .filter((l) => l && typeof l === "object" && !Array.isArray(l) && String(l.version ?? "").trim() === vname);
+      .flatMap(frontMapOrNone).filter((l) => String(l.version ?? "").trim() === vname);
     const k = /^\d+$/.test(ordRaw) ? parseInt(ordRaw, 10) : -1;
-    if (k < 0 || k >= legRows.length)
+    /* every row kept is a map, so a `k` outside the rows is exactly the absent leg */
+    const leg = k < 0 ? undefined : legRows[k];
+    if (!leg)
       return refusal("NARROW_NO_SUCH_LEG",
         localize("basis-versions.index.the_reading_vname_has_length", "the reading '{vname}' has {length} piece(s) of evidence, counted from 0, and {v1} was named.", { vname: String(vname), length: String(legRows.length), v1: String(ordRaw ? `'${ordRaw.slice(0, 12)}'` : "no position") }),
         { target: b.bundle_id, version: vname, ord: ordRaw || null, legs: legRows.length });
-    /** @type {FrontMap} `k` is within the rows */
-    const leg = legRows[k];
     /* the row the projection resolved for this leg: one answer to "which part", never a second derivation */
     const proj = /** @type {{target_id: string, content_id: string | null} | null} */ (
       this.#one(`SELECT target_id, content_id FROM inquiry_basis_version_legs WHERE bundle_id=? AND name=? AND ord=?`,
@@ -1694,7 +1738,7 @@ export class BasisVersions {
     };
     /* (1) where the record's own reading found a reference; whether it names the subject is three-valued (null when
        the question names none). One bounded read, the subject test folded in (extraction R58, entities' resolutions). */
-    const refRows = /** @type {{ref: string, label: string | null, pos_kind: string | null, pos: SqlValue, pos_ref: SqlValue, named: number}[]} */ (this.#rows(
+    const refRows = /** @type {readonly {ref: string, label: string | null, pos_kind: string | null, pos: SqlValue, pos_ref: SqlValue, named: number}[]} */ (this.#rows(
       `SELECT rr.ref AS ref, rr.label AS label, rr.pos_kind AS pos_kind, rr.pos AS pos, rr.pos_ref AS pos_ref,
               EXISTS (SELECT 1 FROM resolutions r
                        WHERE r.capture_sha = rr.capture_sha AND r.ref = rr.ref AND r.entity_id = ?) AS named
@@ -1727,7 +1771,7 @@ export class BasisVersions {
       }
     }
     /* (3) rows a machine marked citable (content R45's read contract) */
-    const markRows = /** @type {{content_id: string, extent_kind: string, extent: string | null, ref: string, minted_by: string | null}[]} */ (this.#rows(
+    const markRows = /** @type {readonly {content_id: string, extent_kind: string, extent: string | null, ref: string, minted_by: string | null}[]} */ (this.#rows(
       `SELECT content_id, extent_kind, extent, ref, minted_by FROM content
         WHERE capture_sha=? AND extent_kind <> 'document' ORDER BY at, content_id LIMIT ?`, cap, max * 4 + 1));
     for (const r of markRows) {
@@ -1738,7 +1782,7 @@ export class BasisVersions {
              says: word("basis-versions.says.machine_marked_passage") });
     }
     /* subject mentions first — the one ordering the record can defend — then as read */
-    out.sort((x, y) => (y.mentions_subject === true) - (x.mentions_subject === true));
+    out.sort((x, y) => Number(y.mentions_subject === true) - Number(x.mentions_subject === true));
     return { candidates: out, counts, truncated, subject,
              read: !!this.#one(`SELECT 1 AS x FROM readings WHERE capture_sha=?`, cap) };
   }
@@ -1771,7 +1815,7 @@ export class BasisVersions {
   narrow(a = {}) {
     /** @type {NarrowArgs} */
     const args = a || {};
-    /** @param {keyof typeof NARROW_CHECKS} code @param {string} detail @param {{readonly [field: string]: unknown}} [extra]
+    /** @param {keyof typeof NARROW_CHECKS} code @param {string} detail @param {RefusalExtra} [extra]
      *  @returns {BasisVersionsRefusal} */
     const refusal = (code, detail, extra) => {
       const row = NARROW_CHECKS[code];
@@ -1850,7 +1894,7 @@ export class BasisVersions {
     const newExtent = chosenRow ? chosenRow.extent : legExtent(legFields);
     const relation = extentRelation(src.extent, newExtent);
     const existingNames = new Set((Array.isArray(src.fm.basis_versions) ? src.fm.basis_versions : [])
-      .map((r) => String(r?.name ?? "").trim()));
+      .map((r) => String(asFrontMap(r)?.name ?? "").trim()));
     /* DEC-49 REGION is-narrow-claim */
     if (relation !== "narrower")
       return refusal("NARROW_NOT_NARROWER",
@@ -1880,7 +1924,7 @@ export class BasisVersions {
                       ...(vr.claim === undefined || vr.claim === null || vr.claim === "" ? {} : { claim: vr.claim }),
                       relationship: vr.relationship, derived_from: src.vname, author: who, at: nowIso };
     const grounds = (Array.isArray(src.fm.basis_version_grounds) ? src.fm.basis_version_grounds : [])
-      .filter((g) => g && typeof g === "object" && !Array.isArray(g) && String(g.version ?? "").trim() === src.vname)
+      .flatMap(frontMapOrNone).filter((g) => String(g.version ?? "").trim() === src.vname)
       .map((g) => ({ ground: String(g.ground ?? ""), asserted_by: who, at: nowIso, statement: g.statement }));
     const LEG_KEYS = LEG_COPY_KEYS;
     const EXTENT_KEYS = new Set([...Object.keys(EXTENT_FIELDS), "extent_capture"]);
@@ -1942,9 +1986,9 @@ export class BasisVersions {
 /** @type {WeakMap<object, BasisVersions>} */
 const instances = new WeakMap();
 
-/** The host the factory is called with: the Durable Object's `ctx`, with its storage, whose statements answer rows of
- *  text, numbers and nulls. @typedef {{readonly storage: {readonly sql: {exec: (query: string, ...bindings: unknown[]) =>
- *            Iterable<{readonly [column: string]: string | number | bigint | null}, undefined, undefined>}}}} BasisVersionsHost */
+/** The host the factory is called with: the Durable Object's `ctx`, with its storage, as each module this one reaches
+ *  on it (record-core, content, bias) states the host it accepts.
+ *  @typedef {RecordContext & ContentHost & {storage: BiasStorage}} BasisVersionsHost */
 /** The factory's deps (K61), each the one a test passes, else the module's own on the same host.
  *  @typedef {{storage?: {readonly sql: SqlHandle}, record?: RecordCore, membership?: Membership, promotion?: PromotionUse,
  *            content?: Content, inquiry?: {earned?: EarnedRead, legCapped?: LegCappedRead, cyclePath?: CyclePathRead,
@@ -1985,6 +2029,7 @@ export function basisVersionsOf(host, deps) {
     const acceptedWork = d.acceptedWork && typeof d.acceptedWork.acceptedLegRefusals === "function" ? d.acceptedWork
       : acceptedWorkOf(host, { record, membership, promotion });
     /* R48: bias's instance on the same host (its R49), reached on first use so this module's start creates none */
+    /** @type {BiasSource} */
     const bias = d.bias || (() => biasOf(host, { record, membership, promotion }));
     bv = new BasisVersions({ ...d, inquiry, acceptedWork, bias, storage: d.storage || host.storage, record, membership,
                              promotion, content });
@@ -2055,7 +2100,7 @@ export function basisVersionsOps(bv, url, body) {
       target: (b && b.target) || q("target"), version: (b && b.version) || q("version"),
       ord: (b && b.ord !== undefined ? b.ord : null) ?? q("ord"),
       name: (b && b.name) || q("name"), description: (b && b.description) || q("description"),
-      extent: b && b.extent && typeof b.extent === "object" ? b.extent : null,
+      extent: b && isFieldBag(b.extent) ? b.extent : null,
       author: q("author"), viewer: q("viewer") }),
     narrowcandidates: () => bv.narrowCandidates({ target: q("target"), version: q("version"), ord: q("ord"),
                                                   viewer: q("viewer") }),
