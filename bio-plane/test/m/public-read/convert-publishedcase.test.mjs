@@ -23,26 +23,64 @@ import { bindPublishedPlane, publishedRoutes, assembleCaseContainer } from "../.
 import { CONTAINER_MAX_BYTES } from "../../../src/container.mjs";
 import { readContainer, readPart } from "../../../src/ooxml.mjs";
 import { localize, word } from "../../../src/setup-words/index.mjs";
+import { okOf, resultOf } from "./fixture.mjs";
+/** @import { Bucket } from "./fixture.mjs" */
+/** @import { PublishedPlane } from "../../../src/publication/worker.mjs" */
+/** A test world (publication's, with this module on it). @typedef {ReturnType<typeof world>} World */
+/** The Worker's environment as these tests hand it. @typedef {{PUBLISHED?: Bucket}} Env */
+/** A route's query, each parameter set on its address. @typedef {{[param: string]: unknown}} Query */
+/** A leg of a finding's basis as this module's Worker answers it.
+ *  @typedef {{target: unknown, served: unknown, detail: unknown, cited_edition: {bundle_sha: unknown} | null}} BasisLeg */
+/** A finding as this module's Worker answers it, the members these tests read.
+ *  @typedef {{object_type: unknown, bytes: unknown, basis: BasisLeg[], body: {state: unknown, from_sha: unknown,
+ *    question: string | null, conclusion: unknown, excludes_from: unknown, excludes: unknown, authored: {conclusion: unknown}}}} WorkerFinding */
+/** `publishedcase` as this module's Worker answers it (R2: its own answer, decoded), the members these tests read.
+ *  @typedef {{ok: unknown, caseId: unknown, asked: unknown, edition: unknown, findings: WorkerFinding[], edition_index: object[],
+ *    withdrawn: unknown, docket_last_entry: unknown, case_detail: unknown, graph_detail: unknown, manifest_sha: unknown,
+ *    verification: {findings: unknown, container: unknown, manifest: unknown, detail: unknown}}} WorkerCase */
+/** A refusal as this module's Worker answers it (R2: its own answer, decoded), the members these tests read.
+ *  @typedef {{ok: unknown, reason: unknown, code: unknown, check: unknown, translation: unknown, detail: unknown, error: string}} WorkerRefusal */
+/** The case file's manifest as this module's assembly wrote it (R2: its own bytes, read back), the members these tests read.
+ *  @typedef {{format: unknown, case: unknown, edition: unknown, verify: string, layout: {note: unknown},
+ *    findings: {bundle_id: unknown, signature: {armored: unknown}, strength: unknown[]}[], parts: {path: string, sha256: unknown}[]}} ManifestRead */
+
+/* the item at `i`; as reading a member of nothing, a TypeError where the list holds none */
+/** @template T @param {T[]} list @param {number} i @returns {T} */
+const nth = (list, i) => {
+  const item = list[i];
+  if (item === undefined) throw new TypeError(`Cannot read properties of undefined (reading the item at ${i})`);
+  return item;
+};
 
 /* The control plane's helpers, bound as the plane binds them (publication's worker.test's binding). */
+/** @param {object} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
-bindPublishedPlane({
+/** @type {PublishedPlane & {StoreSilent: new (message?: string) => Error}} */
+const PLANE = {
   json, StoreSilent: class extends Error {}, STORE_SILENT_REASON: "STORE_DID_NOT_ANSWER", STORE_SILENT_DETAIL: "silent",
   PUBLISHED_STORE: "bio",
-  doAnswer: async (res) => { let out = null; try { out = await (await res).json(); } catch { out = null; }
-                             return out && out.ok === true ? { answered: true, result: out.result } : { answered: false }; },
+  doAnswer: async (res) => {
+    /** @type {unknown} */
+    let out = null;
+    try { out = await (await res).json(); } catch { out = null; }
+    return okOf(out) === true ? { answered: true, result: resultOf(out) } : { answered: false }; },
   storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502),
   requiredArgument: (op, argument, shape, error) => ({ ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error }),
-});
+};
+bindPublishedPlane(PLANE);
 
 /* A stranger's request: no credential exists anywhere in this function. */
+/** @param {World} w @param {Env} env @param {string} op @param {Query} [q] */
 const call = async (w, env, op, q = {}) => {
   const url = new URL(`https://plane/?op=${op}`);
   for (const [k, v] of Object.entries(q)) url.searchParams.set(k, String(v));
   return publishedRoutes({ op, url, env, stub: stubOf(w) });
 };
-const anonCase = async (w, env, q) => (await call(w, env, "publishedcase", q)).json();
+/** @param {World} w @param {Env} env @param {Query} q */
+const anonCase = async (w, env, q) => /** @type {WorkerCase} */ (await (await call(w, env, "publishedcase", q)).json());
+/** @param {Response} r */
 const bytesOf = async (r) => new Uint8Array(await r.arrayBuffer());
+/** @param {unknown} s */
 const pubKey = (s) => `bio/published/${s}`;
 
 const CASE = "CASE-2026-2200";
@@ -52,7 +90,10 @@ const DOC_CONN = "INFO-2026-2200-connection-c";
 const LEFTOUT = "INFO-2026-2200-left-out";
 const T0 = "2026-09-28T00:30:00Z", T1 = "2026-09-28T01:00:00Z", T2 = "2026-09-29T01:00:00Z";
 const BAR = { declared: true, capture: "B", connection: "C" };
+/** A part of a finding or of the case file as the store answers it. @typedef {{path: unknown, sha256: unknown, kind: unknown, bytes: unknown, finding: unknown}} Part */
+/** An edge a finding serves. @typedef {{to: unknown, kind: unknown, edition: unknown, title: unknown, bundle_sha: unknown, case_id: unknown, cases: unknown, manifest_sha: unknown}} ServedEdge */
 /* R29: a case edition's two dates as publication holds them on its row (its R70, R40; K1826). */
+/** @param {World} w @param {string} caseId @param {number} edition */
 const datesOf = (w, caseId, edition) => {
   const r = w.row(`SELECT signed_at, published_at FROM published_cases WHERE case_id=? AND edition=?`, caseId, edition);
   return { signed_at: r.signed_at, published_at: r.published_at };
@@ -68,6 +109,7 @@ const CAP_SHA = sha(Buffer.from(CAPTURE));
 
 /* CASE-2026-2200 edition 1 over F, signed and complete, its container assembled; F rests on two documents, one of
    them (DOC_CONN) ratified as evidence in no case — the loose branch's bytes. Every published object in the bucket. */
+/** @param {{bar?: object}} [opts] */
 async function publishedWorld(opts = {}) {
   const w = world();
   w.member("olive");
@@ -95,8 +137,9 @@ async function publishedWorld(opts = {}) {
   env.PUBLISHED.m.set(pubKey(w.head(DOC_CONN)), new TextEncoder().encode(w.text(DOC_CONN)));
   const container = await assembleCaseContainer({ env, stub: stubOf(w), storeName: "bio", via: "test",
                                                   cs: w.p.caseEditionState(CASE, 1, "test-group") });
-  assert.match(container.manifest_sha || "", /^[0-9a-f]{64}$/, "fixture: the container assembled");
-  return { w, env, proj, pin, text, manifestSha: container.manifest_sha };
+  const manifestSha = "manifest_sha" in container ? container.manifest_sha : undefined;
+  assert.match(manifestSha || "", /^[0-9a-f]{64}$/, "fixture: the container assembled");
+  return { w, env, proj, pin, text, manifestSha };
 }
 
 test("R3 (blocks 1-2) the public read answers the case, with each finding's own fields, from the store op and through the Worker", async () => {
@@ -105,7 +148,7 @@ test("R3 (blocks 1-2) the public read answers the case, with each finding's own 
   const s = w.read("publishedcase", { id: F });
   assert.deepEqual([s.ok, s.caseId, s.asked, s.edition, s.latest_edition], [true, CASE, F, 1, 1],
                    "a finding's id answers with the case it serves, naming which finding was asked for");
-  assert.deepEqual(s.findings.map((f) => f.bundle_id), [F]);
+  assert.deepEqual(s.findings.map(/** @param {{bundle_id: unknown}} f */ (f) => f.bundle_id), [F]);
   assert.equal("strength" in s, false, "no case-level strength anywhere at the case's altitude");
   assert.deepEqual(["opened" in s, "ratified_at" in s, s.ratified_at], [false, true, T1], "`opened` is not published");
   assert.deepEqual([s.scope, s.project !== null, s.bar, s.bias_acknowledgement], ["The question.", true, BAR, "none declared"]);
@@ -121,25 +164,25 @@ test("R3 (blocks 1-2) the public read answers the case, with each finding's own 
     [0, F, "Finding F", pin, pin, 1, "load_bearing", T1, "plane-gate/test", SIG(11)]);
   assert.deepEqual(f.attestor, { member: "h_olive", key_b64: KEY }, "the attestation is public and per finding, the signer named by her handle (R41)");
   assert.deepEqual(f.delivered_by, { kind: "member", member: "h_olive" }, "the deliverer is its own fact (R12)");
-  assert.deepEqual(f.strength.map((a) => [a.axis, a.state, a.grade]), [["capture", "graded", "B"], ["connection", "graded", "C"]],
+  assert.deepEqual(f.strength.map(/** @param {{axis: unknown, state: unknown, grade: unknown}} a */ (a) => [a.axis, a.state, a.grade]), [["capture", "graded", "B"], ["connection", "graded", "C"]],
                    "both frozen axes, per finding, as the case document states them — never one letter");
   assert.deepEqual([f.frozen_from, Array.isArray(f.grounds)], ["case_document", true], "the pair and grounds are the case document's");
   assert.match(f.case_excludes, /Nothing else\./, "the exclusions from the case document");
   assert.deepEqual(f.required, BAR, "the declared bar beside the pair");
-  assert.deepEqual(f.parts.map((p) => [p.path, p.sha256, p.kind, p.bytes]),
+  assert.deepEqual(f.parts.map(/** @param {Part} p */ (p) => [p.path, p.sha256, p.kind, p.bytes]),
                    [["bundle.md", pin, "bundle", Buffer.byteLength(text)], ["snapshots/memo.bin", CAP_SHA, "capture", 512]]);
   /* The graph, per finding: the published document F rests on is SERVED, the unpublished one is not in the graph. */
-  assert.deepEqual(f.serves.map((e) => [e.to, e.kind, e.edition, e.title, e.bundle_sha, e.case_id, e.cases, e.manifest_sha]),
+  assert.deepEqual(f.serves.map(/** @param {ServedEdge} e */ (e) => [e.to, e.kind, e.edition, e.title, e.bundle_sha, e.case_id, e.cases, e.manifest_sha]),
                    [[DOC_CONN, "cites", 1, "Info connection", w.head(DOC_CONN), null, [], null]]);
-  assert.equal(f.serves.some((e) => e.to === DOC_CAP) || f.names.some((e) => e.to === DOC_CAP), false,
+  assert.equal(f.serves.some(/** @param {{to: unknown}} e */ (e) => e.to === DOC_CAP) || f.names.some(/** @param {{to: unknown}} e */ (e) => e.to === DOC_CAP), false,
                "an unpublished target is neither served nor named");
   assert.deepEqual([f.names, f.unresolved, f.division.parent, f.division.siblings], [[], [], null, []]);
   assert.equal(f.tensions, null, "a /5 document with no tension section states none: null, never [] (R13)");
   assert.equal(s.manifest_sha, manifestSha);
-  assert.deepEqual(s.files, s.manifest.parts.map((p) => ({ path: p.path, sha256: p.sha256, kind: p.kind, bytes: p.bytes, finding: p.finding })));
-  assert.deepEqual(s.files.filter((p) => p.kind === "capture").map((p) => [p.path, p.finding, p.sha256, p.bytes]),
+  assert.deepEqual(s.files, s.manifest.parts.map(/** @param {Part} p */ (p) => ({ path: p.path, sha256: p.sha256, kind: p.kind, bytes: p.bytes, finding: p.finding })));
+  assert.deepEqual(s.files.filter(/** @param {Part} p */ (p) => p.kind === "capture").map(/** @param {Part} p */ (p) => [p.path, p.finding, p.sha256, p.bytes]),
                    [[`${F}/snapshots/memo.bin`, F, CAP_SHA, 512]], "every part with its sha and bytes, namespaced by finding");
-  assert.ok(s.files.every((p) => /^[0-9a-f]{64}$/.test(p.sha256)), "every part answerable by hash");
+  assert.ok(s.files.every(/** @param {{sha256: string}} p */ (p) => /^[0-9a-f]{64}$/.test(p.sha256)), "every part answerable by hash");
   assert.deepEqual([s.editions, s.edition_index], [[1], [{ edition: 1, ratified_at: T1, manifest_sha: manifestSha, ...datesOf(w, CASE, 1), withdrawn: null }]]);
   /* The case's own id answers the same case, without `asked`. */
   const byCase = w.read("publishedcase", { id: CASE });
@@ -147,8 +190,8 @@ test("R3 (blocks 1-2) the public read answers the case, with each finding's own 
   /* ---- through the Worker: the body rendered from the published bytes, the basis, the verification pointers ---- */
   const r = await call(w, env, "publishedcase", { id: F });
   assert.equal(r.status, 200);
-  const c = await r.json();
-  const wf = c.findings[0];
+  const c = /** @type {WorkerCase} */ (await r.json());
+  const wf = nth(c.findings, 0);
   assert.deepEqual([c.ok, c.caseId, c.asked, "strength" in c, "opened" in c], [true, CASE, F, false, false]);
   assert.deepEqual([wf.object_type, wf.bytes], ["inquiry", `op=publishedbytes&sha256=${pin}`]);
   assert.deepEqual([wf.body.state, wf.body.from_sha], ["published", pin], "the body from the bytes the signature covers (D-1)");
@@ -157,14 +200,20 @@ test("R3 (blocks 1-2) the public read answers the case, with each finding's own 
   assert.deepEqual(Object.keys(wf.body.authored).sort(), ["conclusion", "falsifier", "falsifier_override"]);
   assert.deepEqual(wf.basis.map((l) => [l.target, l.served]), [[DOC_CAP, false], [DOC_CONN, true]],
                    "a leg on unpublished material is NAMED, a leg on a published edition is served");
-  assert.equal(wf.basis[0].detail, localize("public-read.worker.this_leg_is_named_and", "this leg is NAMED and not served: what it rests on is not in the published record, so this surface can say the finding cites it and can hand over nothing of it."));
-  assert.deepEqual([wf.basis[0].cited_edition, wf.basis[1].cited_edition.bundle_sha], [null, w.head(DOC_CONN)]);
+  assert.equal(nth(wf.basis, 0).detail, localize("public-read.worker.this_leg_is_named_and", "this leg is NAMED and not served: what it rests on is not in the published record, so this surface can say the finding cites it and can hand over nothing of it."));
+  const first = nth(wf.basis, 0).cited_edition;
+  const cited = nth(wf.basis, 1).cited_edition;
+  /* as reading a member of nothing, a TypeError where the second leg cites no edition */
+  if (cited === null) throw new TypeError("Cannot read properties of null (reading 'bundle_sha')");
+  assert.deepEqual([first, cited.bundle_sha], [null, w.head(DOC_CONN)]);
   assert.deepEqual(c.verification.findings, [{ bundle_id: F, bytes: `op=publishedbytes&sha256=${pin}` }]);
   assert.deepEqual([c.verification.container, c.verification.manifest],
                    [`op=publishedbytes&sha256=${manifestSha}&format=zip`, `op=publishedbytes&sha256=${manifestSha}`]);
   assert.equal(c.verification.detail, localize("public-read.worker.tamper_evident_not_tamper_proof", "tamper-EVIDENT, not tamper-proof: every part is named by sha256 in the manifest, the manifest answers by its own sha256, and EACH FINDING's signature covers that finding's own record sha. Nothing here prevents a modified copy; everything here makes one detectable by anyone holding it, without the cooperation of this team's Civicsmith."), "never claimed tamper-proof");
   /* Every per-finding store field reaches the stranger unchanged. */
-  for (const k of Object.keys(f)) assert.deepEqual(wf[k], f[k], `the Worker relays the finding's ${k}`);
+  /* the Worker's finding, member by member (R2: its own answer, decoded) */
+  const relayedFinding = new Map(Object.entries(wf));
+  for (const k of Object.keys(f)) assert.deepEqual(relayedFinding.get(k), f[k], `the Worker relays the finding's ${k}`);
 });
 
 test("R3 (block 1) nothing published answers NOT_PUBLISHED, one answer for never-published, never-existed and an edition that does not exist", async () => {
@@ -179,11 +228,11 @@ test("R3 (block 1) nothing published answers NOT_PUBLISHED, one answer for never
   assert.equal(w.read("publishedcase", { sha256: w.head("INQ-2026-2200-working") }).reason, "NOT_PUBLISHED");
   const r = await call(w, env, "publishedcase", { id: "INQ-2026-9999-nothing" });
   assert.equal(r.status, 404);
-  assert.deepEqual((({ reason, check, translation }) => [reason, check, translation])(await r.json()),
+  assert.deepEqual((/** @param {WorkerRefusal} refusal */ ({ reason, check, translation }) => [reason, check, translation])(/** @type {WorkerRefusal} */ (await r.json())),
                    ["NOT_PUBLISHED", "C-98.8", rowOf("NOT_PUBLISHED").translation]);
   const none = await call(w, env, "publishedcase", {});
   assert.equal(none.status, 400);
-  assert.match((await none.json()).error, /requires id=/, "neither id nor sha: told how to ask, not what exists");
+  assert.match(/** @type {WorkerRefusal} */ (await none.json()).error, /requires id=/, "neither id nor sha: told how to ask, not what exists");
 });
 
 test("R3, R1 (block 5) a second edition: each edition's hash resolves to its own edition, and edition 1 still answers and verifies", async () => {
@@ -203,7 +252,7 @@ test("R3, R1 (block 5) a second edition: each edition's hash resolves to its own
   env.PUBLISHED.m.set(pubKey(pin2), new TextEncoder().encode(text2));
   const c2 = await assembleCaseContainer({ env, stub: stubOf(w), storeName: "bio", via: "test",
                                            cs: w.p.caseEditionState(CASE, 2, "test-group") });
-  const m2 = c2.manifest_sha;
+  const m2 = "manifest_sha" in c2 ? c2.manifest_sha : undefined;
   assert.notEqual(m2, m1, "each edition has its own container");
 
   const latest = w.read("publishedcase", { id: CASE });
@@ -227,9 +276,9 @@ test("R3, R1 (block 5) a second edition: each edition's hash resolves to its own
                                            { edition: 2, ratified_at: T2, manifest_sha: m2, ...datesOf(w, CASE, 2), withdrawn: null }]);
   /* Through the Worker: the hash (any case) resolves the same way, and edition 1's body is edition 1's bytes. */
   const w1 = await anonCase(w, env, { sha256: pin1.toUpperCase() });
-  assert.deepEqual([w1.edition, w1.findings[0].body.from_sha], [1, pin1]);
-  assert.doesNotMatch(w1.findings[0].body.question, /comparison memo/, "edition 1's body, not the current document's");
-  assert.match((await anonCase(w, env, { sha256: pin2 })).findings[0].body.question, /comparison memo/);
+  assert.deepEqual([w1.edition, nth(w1.findings, 0).body.from_sha], [1, pin1]);
+  assert.doesNotMatch(nth(w1.findings, 0).body.question, /comparison memo/, "edition 1's body, not the current document's");
+  assert.match(nth((await anonCase(w, env, { sha256: pin2 })).findings, 0).body.question, /comparison memo/);
   assert.equal((await call(w, env, "publishedbytes", { sha256: pin1 })).status, 200, "edition 1's bytes still stream");
   assert.equal((await call(w, env, "publishedbytes", { sha256: m1, format: "zip" })).status, 200,
                "and edition 1's container still assembles");
@@ -257,21 +306,21 @@ test("R3 (block 6) a division disclosure: a finding names its parent and sibling
     const kid = c.findings[0];
     assert.deepEqual([kid.division.parent, kid.division.siblings], [PARENT, [SIB]], "names its parent and every sibling");
     assert.equal(kid.division.detail, localize("public-read.index.a_divisions_parent_and_siblings", "a division's parent and siblings are NAMED and never served: the parent is terminal and can never be published, a sibling may not be, and a reader who can see one half of a divided question is entitled to know the other half exists (R4)."), "and says why it is a name and not a door");
-    assert.deepEqual(kid.serves.filter((e) => e.to === PARENT || e.to === SIB), [], "serves neither");
-    assert.deepEqual(kid.serves.map((e) => e.to), [DOC_CONN]);
-    assert.ok(kid.serves.every((e) => Number.isInteger(e.edition)), "every served edge names a published edition");
+    assert.deepEqual(kid.serves.filter(/** @param {{to: unknown}} e */ (e) => e.to === PARENT || e.to === SIB), [], "serves neither");
+    assert.deepEqual(kid.serves.map(/** @param {{to: unknown}} e */ (e) => e.to), [DOC_CONN]);
+    assert.ok(kid.serves.every(/** @param {{edition: unknown}} e */ (e) => Number.isInteger(e.edition)), "every served edge names a published edition");
     assert.deepEqual(kid.names, [{ to: PARENT, kind: "division_parent" }, { to: SIB, kind: "division_sibling" }],
                      "a name-only edge carries an id and a kind and nothing else: no title, no state, no sha");
     assert.deepEqual(kid.unresolved, [], "no edge classified servable with nothing published behind it");
   }
-  assert.deepEqual(w.read("publishedcase", { id: CASE }).findings.flatMap((x) => x.unresolved), []);
+  assert.deepEqual(w.read("publishedcase", { id: CASE }).findings.flatMap(/** @param {{unresolved: unknown}} x */ (x) => x.unresolved), []);
   /* Naming them bought the caller nothing. */
   const never = JSON.stringify(w.read("publishedcase", { id: "INQ-2026-9999-nothing" }));
   assert.equal(JSON.stringify(w.read("publishedcase", { id: PARENT })), never);
   assert.equal(JSON.stringify(w.read("publishedcase", { id: SIB })), never);
   for (const id of [PARENT, SIB]) {
     const r = await call(w, env, "publishedbytes", { sha256: w.head(id) });
-    assert.deepEqual([r.status, (await r.json()).reason], [404, "NO_PUBLISHED_PART"], `${id}'s bytes are not reachable`);
+    assert.deepEqual([r.status, /** @type {WorkerRefusal} */ (await r.json()).reason], [404, "NO_PUBLISHED_PART"], `${id}'s bytes are not reachable`);
   }
 });
 
@@ -312,17 +361,18 @@ test("R3 (block 8, M0-11) the loose branch: ratified bytes in no case answer, wi
     assert.deepEqual([c.tensions, c.highlighted, c.tensions_unread, c.captures, c.sources], [null, null, null, null, null]);
     assert.equal(c.tensions_detail, localize("public-read.index.not_a_case_discloses", "this is not a case, so it discloses no contradiction"));
     assert.equal(c.blocks_detail, localize("public-read.index.not_a_case_capture", "this is not a case, so it states no capture or source"));
-    assert.deepEqual(c.edition_index.map((e) => Object.keys(e).sort()), [["edition", "ratified_at"]],
+    assert.deepEqual(c.edition_index.map(/** @param {object} e */ (e) => Object.keys(e).sort()), [["edition", "ratified_at"]],
                      `${label}: a loose edition row has no manifest_sha key`);
     assert.deepEqual([c.editions, c.latest_edition, c.edition_index[0].ratified_at], [[1], 1, T0]);
     assert.deepEqual(c.evidence_package.blocks, {});
   }
   const c = await anonCase(w, env, { id: LOOSE });
-  const f0 = c.findings[0];
+  const f0 = nth(c.findings, 0);
+  /** @param {object} o */
   const keysOf = (o) => Object.keys(o).filter((k) => k !== "asked").sort();
   assert.deepEqual(keysOf(c), keysOf(caseAns), "the two branches answer one key set: one success return");
   assert.ok(keysOf(c).length >= 18, "and the key set is not empty");
-  assert.deepEqual(Object.keys(caseAns.edition_index[0]).sort(), ["edition", "manifest_sha", "published_at", "ratified_at", "signed_at", "withdrawn"],
+  assert.deepEqual(Object.keys(nth(caseAns.edition_index, 0)).sort(), ["edition", "manifest_sha", "published_at", "ratified_at", "signed_at", "withdrawn"],
                    "a case edition's row carries its withdrawal stamp or null (R20) and its two dates (R29)");
   assert.deepEqual([c.withdrawn, c.docket_last_entry], [null, null], "a loose bundle is not a case and has no docket (R20)");
   assert.deepEqual([c.case_detail === caseAns.case_detail, c.graph_detail === caseAns.graph_detail], [true, true]);
@@ -372,20 +422,23 @@ test("R5 (block 3) published bytes stream by hash with their headers; a planted 
   const WORKING = w.head("INQ-2026-2200-working");
   const never = sha("a document this instance has never seen");
   const [a, b] = [await call(w, env, "publishedbytes", { sha256: WORKING }), await call(w, env, "publishedbytes", { sha256: never })];
-  const [aj, bj] = [await a.json(), await b.json()];
+  const [aj, bj] = [/** @type {WorkerRefusal} */ (await a.json()), /** @type {WorkerRefusal} */ (await b.json())];
   assert.deepEqual([a.status, aj.reason, aj.check, aj.translation], [404, "NO_PUBLISHED_PART", "C-98.1", rowOf("NO_PUBLISHED_PART").translation]);
   assert.deepEqual([b.status, { ...bj, sha256: "X" }], [404, { ...aj, sha256: "X" }], "identical, status and body, sha aside");
-  assert.match((await (await call(w, env, "publishedbytes", { sha256: "nonsense" })).json()).error, /never by path/);
-  assert.match((await (await call(w, env, "publishedbytes", { path: "bundle.md", id: F })).json()).error, /requires sha256=/,
+  assert.match(/** @type {WorkerRefusal} */ (await (await call(w, env, "publishedbytes", { sha256: "nonsense" })).json()).error, /never by path/);
+  assert.match(/** @type {WorkerRefusal} */ (await (await call(w, env, "publishedbytes", { path: "bundle.md", id: F })).json()).error, /requires sha256=/,
                "there is no path parameter to try");
   /* THE ADVERSARY: the working bundle's own bytes planted in the PUBLISHED bucket at its published key. The bucket
      holds them; nothing published names the sha; the table is the authority. */
   env.PUBLISHED.m.set(pubKey(WORKING), new TextEncoder().encode(w.text("INQ-2026-2200-working")));
   const planted = await call(w, env, "publishedbytes", { sha256: WORKING });
   const raw = await bytesOf(planted);
+  /** @type {WorkerRefusal | null} */
   let body = null;
-  try { body = JSON.parse(new TextDecoder().decode(raw)); } catch { body = null; }
+  try { body = /** @type {WorkerRefusal} */ (JSON.parse(new TextDecoder().decode(raw))); } catch { body = null; }
   assert.notEqual(body, null, `the planted object must not stream (served sha ${body ? "" : sha(Buffer.from(raw))})`);
+  /* as reading a member of nothing, a TypeError where nothing was decoded */
+  if (body === null) throw new TypeError("Cannot read properties of null (reading 'reason')");
   assert.deepEqual([planted.status, body.reason, body.check], [404, "NO_PUBLISHED_PART", "C-98.1"]);
   assert.equal(body.detail, localize("public-read.worker.no_published_part_answers_to", "no published part answers to that hash. A hash that was never ratified and a hash that never existed are the same answer here, deliberately."));
   assert.deepEqual({ ...body, sha256: "X" }, { ...bj, sha256: "X" }, "planted answers exactly as never-existed");
@@ -397,7 +450,7 @@ test("R6, R5 (block 4) the container: a zip served by the manifest's hash with i
   const { w, env, pin, manifestSha } = await publishedWorld();
   const m = await call(w, env, "publishedbytes", { sha256: manifestSha });
   const mRaw = await bytesOf(m);
-  const manifest = JSON.parse(new TextDecoder().decode(mRaw));
+  const manifest = /** @type {ManifestRead} */ (JSON.parse(new TextDecoder().decode(mRaw)));
   assert.deepEqual([m.status, m.headers.get("x-published-kind"), m.headers.get("content-disposition"), sha(Buffer.from(mRaw))],
                    [200, "manifest", 'attachment; filename="MANIFEST.json"', manifestSha], "the manifest answers by its own hash");
   const stored = w.read("publishedcase", { id: CASE }).manifest;
@@ -426,12 +479,14 @@ test("R6, R5 (block 4) the container: a zip served by the manifest's hash with i
     assert.equal(got.ok && sha(Buffer.from(got.bytes)), p.sha256, `${p.path} hashes to what the manifest says, CRC-checked`);
   }
   const mp = await readPart(zip, zc, "MANIFEST.json");
-  assert.deepEqual(mp.bytes, env.PUBLISHED.m.get(pubKey(manifestSha)), "MANIFEST.json in the zip is byte-identical to the stored bytes");
+  assert.deepEqual("bytes" in mp ? mp.bytes : undefined, env.PUBLISHED.m.get(pubKey(manifestSha)), "MANIFEST.json in the zip is byte-identical to the stored bytes");
+  /* as Buffer.from of nothing, a TypeError where the part was not read */
+  if (!("bytes" in mp)) throw new TypeError("The first argument must be of type string or an instance of Buffer, ArrayBuffer, or Array or an Array-like Object. Received undefined");
   assert.equal(sha(Buffer.from(mp.bytes)), manifestSha, "and hashes to the manifest's hash");
   const z2 = await bytesOf(await call(w, env, "publishedbytes", { sha256: manifestSha, format: "zip" }));
   assert.deepEqual(z2, zip, "served by hash, so twice means the same bytes");
   const notc = await call(w, env, "publishedbytes", { sha256: pin, format: "zip" });
-  assert.deepEqual([notc.status, (await notc.json()).reason], [400, "NOT_A_CONTAINER"], "a part asked as a container is refused by name");
+  assert.deepEqual([notc.status, /** @type {WorkerRefusal} */ (await notc.json()).reason], [400, "NOT_A_CONTAINER"], "a part asked as a container is refused by name");
   assert.match(manifest.verify, /tamper-EVIDENT/);
   assert.match(manifest.verify, /nothing here prevents/);
   assert.equal(manifest.layout.note, localize("public-read.worker.the_zip_carries_every_part", "the zip carries every part at <case>/<finding>/<path> with this manifest at the root. Check each part's sha256 against this list, then check this manifest's own sha256 and each finding's signature over its own bundle_sha. Renderings (REC-22) join parts[] as kind: rendering."));
@@ -442,7 +497,9 @@ test("R5 (D-561) CONTAINER_TOO_LARGE answers 413 through the op, with C-98.7's r
   const zipBefore = await bytesOf(await call(w, env, "publishedbytes", { sha256: manifestSha, format: "zip" }));
   const mKey = pubKey(manifestSha);
   const mBytes = env.PUBLISHED.m.get(mKey);
-  const manifest = JSON.parse(new TextDecoder().decode(mBytes));
+  /* as parsing the empty text nothing decodes to, a SyntaxError where the bucket holds no manifest */
+  if (mBytes === undefined) throw new SyntaxError("Unexpected end of JSON input");
+  const manifest = /** @type {ManifestRead} */ (JSON.parse(new TextDecoder().decode(mBytes)));
   /* Over the 64 MiB bound with 33 MiB stored: one published object, named twice at two paths. Only the bucket's
      bytes are tampered; the record's rows are untouched. */
   assert.equal(CONTAINER_MAX_BYTES, 64 * 1024 * 1024);
@@ -451,7 +508,7 @@ test("R5 (D-561) CONTAINER_TOO_LARGE answers 413 through the op, with C-98.7's r
   env.PUBLISHED.m.set(mKey, new TextEncoder().encode(JSON.stringify({ ...manifest,
     parts: [...manifest.parts, { path: "d561/big-a.bin", sha256: bigSha }, { path: "d561/big-b.bin", sha256: bigSha }] })));
   const r = await call(w, env, "publishedbytes", { sha256: manifestSha, format: "zip" });
-  const body = await r.json();
+  const body = /** @type {WorkerRefusal} */ (await r.json());
   const row = rowOf("CONTAINER_TOO_LARGE");
   assert.deepEqual([r.status, body.ok, body.reason, body.code, body.check, body.translation],
                    [413, false, "CONTAINER_TOO_LARGE", "CONTAINER_TOO_LARGE", "C-98.7", row.translation]);
