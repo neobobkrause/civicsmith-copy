@@ -4,18 +4,24 @@ import assert from "node:assert/strict";
 import { world, V, T0, refused, sha } from "./fixture.mjs";
 import { captureRequestsOps, captureRequestAttribution, CAPTURE_REQUEST_TTL_MS, CAPTURE_REQUEST_CHECKS }
   from "../../../src/capture-requests/index.mjs";
+/** @import { Refusal, CaptureRequestAnswer } from "../../../src/capture-requests/index.mjs" */
 
+/** @param {number} ms */
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
+/** The id of a request the door wrote; a refusal there fails the test.
+ *  @param {Refusal | CaptureRequestAnswer} a @returns {string} */
+const idOf = (a) => { if (!a.ok) assert.fail(`the door refused the request: ${a.code}`); return a.request; };
 
 test("R42 a refused request whose reason is the source's, under a target the viewer can see, returns to requested: attempts, last code and reason kept, expires now + 24 h; the drain judges it again and fetches with what R41 holds", async () => {
   const w = world().scene();
-  const id = w.ask({ address: "https://login.example.org/doc" }).request;
+  const id = idOf(w.ask({ address: "https://login.example.org/doc" }));
   w.capture.script.set("https://login.example.org/doc", [refused(401)]);
   await w.cr.drain({});
   assert.deepEqual([w.req(id).state, w.req(id).source_reason], ["refused", "login"]);
   w.tick(3_600_000);
   w.st.sql.exec(`INSERT INTO members (member_id, cover, handle, role, status, created, updated)
                  VALUES ('ann', 'c', 'ann', 'member', 'active', 't', 't')`);
+  if (!w.creds) assert.fail("the world makes credentials");
   const s = await w.creds.credentialSupply({ kind: "login", host: "login.example.org", secret: "pw", scope: "group", by: "ann" });
   assert.equal(s.ok, true);
   const url = new URL("http://x/capturerequestretry?viewer=member%3Aann&principal=member%3Aann%2Ftok1");
@@ -35,21 +41,22 @@ test("R42 any other request is refused CAPTURE_REQUEST_NOT_RETRYABLE (C-28.18) a
   const w = world().scene();
   w.project("PROJ-H");
   const ids = {
-    queued: w.ask({ address: "https://q.example.org/" }).request,
-    conduct: w.ask({ address: "https://c.example.org/", purpose: "nope" }).request,
-    source: w.ask({ address: "https://s.example.org/" }).request,
-    held: w.ask({ address: "https://h.example.org/" }).request,
+    queued: idOf(w.ask({ address: "https://q.example.org/" })),
+    conduct: idOf(w.ask({ address: "https://c.example.org/", purpose: "nope" })),
+    source: idOf(w.ask({ address: "https://s.example.org/" })),
+    held: idOf(w.ask({ address: "https://h.example.org/" })),
   };
   w.capture.script.set("https://s.example.org/", refused(402));
   w.capture.script.set("https://h.example.org/", refused(503));
   await w.cr.drain({});
-  const hiddenId = w.ask({ address: "https://z.example.org/" }).request;
+  const hiddenId = idOf(w.ask({ address: "https://z.example.org/" }));
   w.st.sql.exec(`UPDATE capture_requests SET state='refused', source_reason='login', target='PROJ-H' WHERE request=?`, hiddenId);
   w.st.sql.exec(`INSERT INTO capture_requests (request, run, target, address, host, purpose, ua_mode, principal_plane,
                  principal_claude, state, attempts, requested_at, updated, expires, source_reason)
                  VALUES ('CR-EXP', 'R-1', 'INQ-1', 'https://e.org/', 'e.org', 'investigate', 'civicos', 'p', 'c', 'expired', 1,
                  't', 't', 't', 'login')`);
   const before = w.rows(`SELECT * FROM capture_requests ORDER BY request`);
+  /** @param {string | null} request @param {string | null} [viewer] */
   const no = (request, viewer = V("ann")) => {
     const a = w.cr.captureRequestRetry({ request }, { viewer });
     assert.deepEqual([a.ok, a.code, a.reason, a.check, a.translation],
@@ -67,7 +74,7 @@ test("R42 any other request is refused CAPTURE_REQUEST_NOT_RETRYABLE (C-28.18) a
 
 test("R31 the AI does not capture: the door writes a row and fetches nothing, the drain is the only path from a row to a fetch, and what leaves is what conduct judged, read from the row", async () => {
   const w = world().scene();
-  const id = w.ask({ address: "https://a.example.org/doc", purpose: "acquire" }).request;
+  const id = idOf(w.ask({ address: "https://a.example.org/doc", purpose: "acquire" }));
   assert.equal(w.capture.calls.length, 0, "the door fetched nothing");
   /* a body cannot change what leaves: the row's values are the arm's */
   w.hold("https://a.example.org/moved");
@@ -79,7 +86,7 @@ test("R31 the AI does not capture: the door writes a row and fetches nothing, th
 
 test("R32 conduct and attribution are applied once, at the drain: a row that outlived the door's rules is judged again before anything leaves", async () => {
   const w = world().scene();
-  const id = w.ask({ address: "https://a.example.org/" }).request;
+  const id = idOf(w.ask({ address: "https://a.example.org/" }));
   w.st.sql.exec(`UPDATE capture_requests SET principal_claude=' ', purpose='changed' WHERE request=?`, id);
   await w.cr.drain({});
   assert.deepEqual([w.req(id).state, w.req(id).code], ["refused", "CAPTURE_ATTRIBUTION_ONE_PRINCIPAL"]);
@@ -88,9 +95,11 @@ test("R32 conduct and attribution are applied once, at the drain: a row that out
 
 test("R33 every capture made for a request is attributed to the daemon at the session's request, naming both principals and never a token value or a person on the act; none is made that cannot be so attributed", async () => {
   const w = world({ env: { DAEMON_TOKEN: "super-secret-daemon-token", VERSION: "1", INSTANCE_NAME: "i" } }).scene();
-  const id = w.ask().request;
+  const id = idOf(w.ask());
   const d = await w.cr.drain({});
-  const at = d.captured[0].attribution;
+  const first = d.captured[0];
+  if (!first) assert.fail("the drain captured nothing");
+  const at = first.attribution;
   assert.equal(at.actor, "token:daemon");
   assert.deepEqual(at.principals, { plane: "member:ann/tok1", claude: "instance" });
   assert.match(at.statement, /^the daemon captured this, at the investigative session's request \(run R-1\), under member:ann\/tok1, paid by instance$/);
