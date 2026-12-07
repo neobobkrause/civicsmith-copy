@@ -4,6 +4,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { noticePrepareRefusal, NOTICE_PREPARE_REFUSAL_CODES } from "./fixtures.mjs";
 import { NETWORK_NOTICE_CHECKS } from "../../../src/network-notices/index.mjs";
+/** @import { NoticeCheckRow } from "../../../src/network-notices/checks.mjs" */
+
+/** The module's rows, read by a code a test names. @type {{readonly [code: string]: NoticeCheckRow | undefined}} */
+const CHECKS = NETWORK_NOTICE_CHECKS;
 
 test("R1 noticePrepareRefusal answers, for each published code, the real refusal with its check and translation", async () => {
   assert.deepEqual(NOTICE_PREPARE_REFUSAL_CODES, ["NOTICE_ALREADY_OPEN", "NOTICE_SINCE_BEFORE_PROJECT", "NOTICE_NO_GROUP_SLUG",
@@ -13,8 +17,10 @@ test("R1 noticePrepareRefusal answers, for each published code, the real refusal
     assert.equal(r.ok, false, code);
     assert.equal(r.reason, code);
     assert.equal(r.code, code);
-    assert.equal(r.check, NETWORK_NOTICE_CHECKS[code].check, code);
-    assert.equal(r.translation, NETWORK_NOTICE_CHECKS[code].translation, code);
+    const row = CHECKS[code];
+    assert.ok(row, code);
+    assert.equal(r.check, row.check, code);
+    assert.equal(r.translation, row.translation, code);
   }
 });
 
@@ -22,6 +28,7 @@ test("R1 noticePrepareRefusal carries the answer's own fields: the project's cre
   const back = await noticePrepareRefusal("NOTICE_SINCE_BEFORE_PROJECT");
   assert.equal(back.project_created, "2026-01-05");
   const open = await noticePrepareRefusal("NOTICE_ALREADY_OPEN");
+  assert.ok(typeof open.notice === "string");
   assert.match(open.notice, /^NOTE-2026-\d{4}$/);
 });
 
