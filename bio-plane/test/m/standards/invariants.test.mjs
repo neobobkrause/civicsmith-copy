@@ -5,7 +5,7 @@ import { seeded, world, V, MACHINE, BYLAW, REASON } from "./fixture.mjs";
 import { STANDARDS_CHECKS, STANDARD_KINDS, STANDARDS_TABLES } from "../../../src/standards/index.mjs";
 import { get as profileOf } from "../../../../jurisdictions/index.mjs";
 /** @import { FixtureRow } from "./fixture.mjs" */
-/** @import { Standards, StandardDeclared } from "../../../src/standards/index.mjs" */
+/** @import { Standards, StandardDeclared, SourceAnswer } from "../../../src/standards/index.mjs" */
 
 const TABLES = ["standards", "standard_texts", "standard_proposals", "standard_adoptions", "standard_forces",
                 "standard_force_withdrawals", "standard_force_proposals", "standard_overrides", "standard_releases",
@@ -16,6 +16,10 @@ const TABLES = ["standards", "standard_texts", "standard_proposals", "standard_a
 const built = (w) => w.s ?? assert.fail("seeded() builds the instance");
 /** The standard recorded; a refusal fails the test, as reading the standard's fields would. @param {StandardDeclared} r */
 const rec = (r) => (r.ok ? r : assert.fail(`standardDeclare answers: ${JSON.stringify(r).slice(0, 300)}`));
+/** R3's why, where the source is undetermined: none where it matched. @param {SourceAnswer} s */
+const whyOf = (s) => ("why" in s ? s.why : undefined);
+/** R3's level and profile, where the citation matched: none where it is undetermined. @param {SourceAnswer} s */
+const matchOf = (s) => ("level" in s ? s : undefined);
 /** A standard as carol reads it, where it is answered: a refusal fails the test here. @param {Standards} s @param {string} id */
 const readAsCarol = (s, id) => {
   const r = s.standardRead({ id, viewer: V("carol") });
@@ -97,11 +101,11 @@ test("R12 no service accepts or answers a judgment of a standard's merit: a fiel
 test("R13 a fact the profile does not supply is undetermined, never a default; no place is named in this module's behaviour or outward text; the tests run against the test profile", () => {
   const w = seeded({ profiles: null });
   const r = rec(w.declare({ cite: "Any Code § 1" }));
-  assert.deepEqual([r.source.state, typeof r.source.why], ["undetermined", "string"]);
-  assert.equal(r.source.level, undefined, "no level is invented");
+  assert.deepEqual([r.source.state, typeof whyOf(r.source)], ["undetermined", "string"]);
+  assert.equal(matchOf(r.source)?.level, undefined, "no level is invented");
   const t = seeded();
   const m = rec(t.declare());
-  assert.equal(m.source.profile, "test-port-ellery", "the facts come from the test profile's data");
+  assert.equal(matchOf(m.source)?.profile, "test-port-ellery", "the facts come from the test profile's data");
   /* no place in the module's outward text: its translations, its sentences and every why it composes */
   const oakland = profileOf("oakland-alameda");
   if (!oakland) return assert.fail("the oakland-alameda profile is held");
@@ -114,9 +118,12 @@ test("R13 a fact the profile does not supply is undetermined, never a default; n
   const proposed = built(t).standardPropose({ cite: BYLAW, why: "w", proposer: V("carol") });
   if (!proposed.ok) return assert.fail(`standardPropose answers: ${JSON.stringify(proposed).slice(0, 300)}`);
   const proposedSays = proposed.says;
-  const texts = [...Object.values(STANDARDS_CHECKS).map((c) => c.translation), u.source.why,
+  const texts = [...Object.values(STANDARDS_CHECKS).map((c) => c.translation), whyOf(u.source),
                  noteOfM, inForceWhy, proposedSays];
-  for (const s of texts) for (const place of [...places, "Oakland", "Alameda"]) assert.ok(!s.includes(place), `${place} in: ${s}`);
+  for (const t of texts) {
+    const s = typeof t === "string" ? t : assert.fail(`not words: ${JSON.stringify(t)}`);
+    for (const place of [...places, "Oakland", "Alameda"]) assert.ok(!s.includes(place), `${place} in: ${s}`);
+  }
 });
 
 test("R14 declarations, supersessions, proposals and adoptions are append-only, and each table is declared to record-core's purge", () => {

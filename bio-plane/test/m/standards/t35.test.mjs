@@ -12,8 +12,7 @@ import { STANDARDS_CHECKS, STANDARD_KINDS, STANDARDS_TABLES, COPY_STATES, ACCESS
 import { STANDARD_SOURCE_KINDS } from "../../../../jurisdictions/index.mjs";
 import { LAW_RELATIONS_CHECKS } from "../../../src/law-relations/index.mjs";
 import { proposalLabel } from "../../../src/record-grammar/labels.mjs";
-/** @import { Standards, StandardDeclared, ForceDeclared, EditionInForceAnswer, BindsAnswer, Why } from "../../../src/standards/index.mjs" */
-/** @import { JsonValue } from "../../../src/record-core/index.mjs" */
+/** @import { Standards, StandardDeclared, ForceDeclared, EditionInForceAnswer, BindsAnswer, Why, SourceAnswer } from "../../../src/standards/index.mjs" */
 
 /** An answer's refusal code, or "ok" where it is no refusal. @param {object | null | undefined} r @returns {unknown} */
 const codeOf = (r) => (r && "ok" in r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
@@ -44,8 +43,8 @@ const bindingSaid = (r) => {
   if (!r.ok || !("says" in r)) return assert.fail(`bindsAt answers: ${JSON.stringify(r).slice(0, 300)}`);
   return r;
 };
-/** R3's why as a standard records its source: none where the source is not a record. @param {JsonValue} source */
-const sourceWhy = (source) => (source !== null && typeof source === "object" && !Array.isArray(source) ? source.why : undefined);
+/** R3's why as a standard records its source: none where the source matched. @param {SourceAnswer} source */
+const sourceWhy = (source) => ("why" in source ? source.why : undefined);
 /** A why the test matches as words: one that is not fails the test here. @param {Why} why @returns {string} */
 const whyWords = (why) => (typeof why === "string" ? why : assert.fail(`why is not words: ${JSON.stringify(why)}`));
 /** R20's answer where the module answers: a refusal fails the test here.

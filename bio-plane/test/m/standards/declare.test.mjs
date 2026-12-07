@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { seeded, world, V, MACHINE, BYLAW, UNKNOWN_CITE, TEST_PROFILE, REASON, profile, src } from "./fixture.mjs";
 import { STANDARDS_CHECKS, STANDARD_KINDS } from "../../../src/standards/index.mjs";
 /** @import { StandardSource } from "../../../../jurisdictions/types.mjs" */
-/** @import { Standards, StandardDeclared } from "../../../src/standards/index.mjs" */
+/** @import { Standards, StandardDeclared, SourceAnswer, SourceMatch } from "../../../src/standards/index.mjs" */
 
 /** An answer's refusal code, or "ok" where it is no refusal. @param {object | null | undefined} r @returns {unknown} */
 const codeOf = (r) => (r && "ok" in r && r.ok === false ? ("reason" in r ? r.reason : undefined) : "ok");
@@ -12,6 +12,10 @@ const codeOf = (r) => (r && "ok" in r && r.ok === false ? ("reason" in r ? r.rea
 const built = (w) => w.s ?? assert.fail("seeded() builds the instance");
 /** The standard recorded; a refusal fails the test, as reading the standard's fields would. @param {StandardDeclared} r */
 const rec = (r) => (r.ok ? r : assert.fail(`standardDeclare answers: ${JSON.stringify(r).slice(0, 300)}`));
+/** R3's answer where the citation matched: anything else fails the test here. @param {SourceAnswer} s */
+const matched = (s) => (s.state === "matched" ? s : assert.fail(`sourceOf answers: ${JSON.stringify(s).slice(0, 300)}`));
+/** R3's answer where the source is undetermined: anything else fails the test here. @param {SourceAnswer} s */
+const undetermined = (s) => (s.state === "undetermined" ? s : assert.fail(`sourceOf answers: ${JSON.stringify(s).slice(0, 300)}`));
 
 test("R1 refusals in order, each with a negative control: MACHINE_CANNOT_DECLARE_STANDARD (R1's MACHINE_CANNOT_DECLARE), STANDARD_NO_CITE, STANDARD_KIND_UNKNOWN, STANDARD_NO_ISSUER, STANDARD_NO_REASON, STANDARD_NO_TEXT, STANDARD_TEXT_UNRESOLVED, STANDARD_PERIOD_INVALID, STANDARD_SUPERSEDES_UNKNOWN; each carries its row, and nothing is written", () => {
   const w = seeded();
@@ -91,8 +95,8 @@ test("R3 the citation is matched against the active profiles' standard_sources: 
     assert.deepEqual(r.source, { state: "matched", source: "Port Ellery Bylaws", kind: "ordinance",
                                  issuer: "Port Ellery Selectboard", level: "city", profile: TEST_PROFILE, basis: "TEST" });
     const c = rec(w.declare({ cite: "MCBC 2024-7", kind: "commitment", issuer: "Marlow County Commission" }));
-    assert.equal(c.source.source, "Marlow County Budget Commitments");
-    assert.equal(c.source.level, "county");
+    assert.equal(matched(c.source).source, "Marlow County Budget Commitments");
+    assert.equal(matched(c.source).level, "county");
     const u = w.declare({ cite: UNKNOWN_CITE });
     assert.equal(u.ok, true, "an unmatched citation is still held");
     if (!u.ok) return assert.fail("an unmatched citation is still held");
@@ -101,10 +105,11 @@ test("R3 the citation is matched against the active profiles' standard_sources: 
     /* declared kind and issuer differ from the match: kept as declared, the difference beside it */
     const d = rec(w.declare({ kind: "statute", issuer: "Someone Else" }));
     assert.deepEqual([d.kind, d.issuer], ["statute", "Someone Else"]);
-    assert.deepEqual([d.source.kind, d.source.issuer], ["ordinance", "Port Ellery Selectboard"]);
-    assert.deepEqual(d.source.differs.map(/** @param {{field: string, declared: string, source: string}} x */ (x) => [x.field, x.declared, x.source]),
+    const ds = matched(d.source);
+    assert.deepEqual([ds.kind, ds.issuer], ["ordinance", "Port Ellery Selectboard"]);
+    assert.deepEqual((ds.differs ?? []).map(/** @param {{field: string, declared: string, source: string}} x */ (x) => [x.field, x.declared, x.source]),
                      [["kind", "statute", "ordinance"], ["issuer", "Someone Else", "Port Ellery Selectboard"]]);
-    assert.equal(rec(w.declare()).source.differs, undefined, "no difference, none stated");
+    assert.equal(matched(rec(w.declare()).source).differs, undefined, "no difference, none stated");
   }
   {
     const w = seeded({ profiles: null });
@@ -127,16 +132,17 @@ test("R3 the citation is matched against the active profiles' standard_sources: 
     assert.equal(r.ok, true);
     assert.equal(r.source.state, "undetermined");
     assert.match(r.source.why, /disagree/);
-    assert.deepEqual(r.source.disagreeing.map(/** @param {{profile: string, source: string, level: string}} e */ (e) => [e.profile, e.source, e.level]), [["pa", "Act A", "state"], ["pb", "Act B", "county"]]);
+    assert.deepEqual((r.source.disagreeing ?? []).map(/** @param {SourceMatch} e */ (e) => [e.profile, e.source, e.level]), [["pa", "Act A", "state"], ["pb", "Act B", "county"]]);
     /* two profiles that agree: the entry is one, and matched */
     const c = profile("pc", [src("Act A", "\\bSEC\\s+\\d+")]);
     const w2 = seeded({ profiles: ["pa", "pc"], written: [a, c] });
     const m = rec(w2.declare({ cite: "SEC 4" }));
-    assert.deepEqual([m.source.state, m.source.source, m.source.profile], ["matched", "Act A", "pa"]);
+    const ms = matched(m.source);
+    assert.deepEqual([ms.state, ms.source, ms.profile], ["matched", "Act A", "pa"]);
     /* two matches in one profile: its own order, the first */
     const d = profile("pd", [src("Act D1", "\\bSEC\\b"), src("Act D2", "\\bSEC\\s+\\d+")]);
     const w3 = seeded({ profiles: ["pd"], written: [d] });
-    assert.equal(rec(w3.declare({ cite: "SEC 4" })).source.source, "Act D1");
+    assert.equal(matched(rec(w3.declare({ cite: "SEC 4" })).source).source, "Act D1");
   }
   {
     /* a matched entry that states no level (a profile jurisdictions validates always states one, so the provider here
@@ -146,13 +152,14 @@ test("R3 the citation is matched against the active profiles' standard_sources: 
     delete noLevel.level;
     const w = seeded({ profiles: ["pn"], combine: () => ({ ok: true, view: { standard_sources: [noLevel] } }) });
     const r = rec(w.declare({ cite: "NSEC 4" }));
-    assert.deepEqual([r.source.state, r.source.source, r.source.level, r.source.profile, typeof r.source.level_why],
+    const rs = matched(r.source);
+    assert.deepEqual([rs.state, rs.source, rs.level, rs.profile, typeof rs.level_why],
                      ["matched", "Act N", "undetermined", "pn", "string"], JSON.stringify(r.source));
   }
   {
     /* a profile listing no source */
     const w = seeded({ profiles: ["pe"], written: [profile("pe", [])] });
-    assert.match(rec(w.declare()).source.why, /list no source/);
+    assert.match(undetermined(rec(w.declare()).source).why ?? "", /list no source/);
   }
 });
 

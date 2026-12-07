@@ -17,7 +17,7 @@ import { entitiesOf } from "../../../src/entities/index.mjs";
 import { parseFrontmatter } from "../../../src/record-grammar/frontmatter.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
 import { EXTRACTION_SCHEMA } from "../../../src/extraction/schema.mjs";
-/** @import { Combination } from "../../../../jurisdictions/types.mjs" */
+/** @import { CombineError, StandardSource } from "../../../../jurisdictions/types.mjs" */
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
 /** @import { ProvenanceService } from "../../../src/provenance/index.mjs" */
 /** @import { Standards } from '../../../src/standards/index.mjs' */
@@ -65,7 +65,7 @@ import { EXTRACTION_SCHEMA } from "../../../src/extraction/schema.mjs";
  * @property {string[] | null} [profiles]
  * @property {ProfileDef[]} [written]
  * @property {boolean} [construct]
- * @property {((ids: string[]) => Combination) | null} [combine]
+ * @property {((ids: string[]) => {ok: boolean, view?: {standard_sources: StandardSource[]}, errors?: CombineError[]}) | null} [combine]  the module reads the view's `standard_sources` alone
  * @property {object | "none" | null} [events]
  * @property {object | (() => object) | null} [keyedStore] the store the citation lookup reads the group's key through
  * @property {((store: object, asked: {text: string, viewer: string}) => Promise<object>) | null} [citationLookup]
