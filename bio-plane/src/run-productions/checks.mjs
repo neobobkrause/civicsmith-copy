@@ -418,12 +418,13 @@ export const EXTRACT_PROPOSE_CHECK_KEYS = Object.freeze(Object.keys(EXTRACT_PROP
 export const ROWLESS_CODES = Object.freeze(["NO_TARGET", "NO_SUCH_BUNDLE"]);
 
 /** @param {CheckRows} family @param {readonly string[]} keys @returns {CheckRows} */
-const pick = (family, keys) => Object.freeze(Object.fromEntries(keys.flatMap((k) => {
-  const row = family[k];
-  /** @type {Array<[string, CheckRow]>} every key named is a key of `family` (both lists are its own keys) */
-  const entry = row ? [[k, row]] : [];
-  return entry;
-})));
+const pick = (family, keys) => {
+  /** @type {{[code: string]: CheckRow}} every key named is a key of `family` (both lists are its own keys) */
+  const picked = {};
+  for (const k of keys) { const row = family[k]; if (row) picked[k] = row; }
+  Object.freeze(picked);
+  return picked;
+};
 
 /** @type {CheckRows} */
 export const SUGGEST_CHECKS = pick(SUGGEST_ROWS, SUGGEST_CHECK_KEYS);

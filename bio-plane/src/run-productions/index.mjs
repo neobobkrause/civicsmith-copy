@@ -357,6 +357,11 @@ export function substanceOf(composition) {
     .join("\n");
 }
 
+/** R20's tables and the column naming the bundle each row is about, by figure. Frozen.
+ *  @type {{readonly [key: string]: readonly [string, string]}} */
+const COUNTED = { proposedReadings: ["proposed_readings", "bundle_id"], suggestRefusals: ["suggest_refusals", "target"] };
+Object.freeze(COUNTED);
+
 export class RunProductions {
   /** @type {RecordStorage} */ storage;
   /** @type {SqlHandle} */ sql;
@@ -1518,7 +1523,12 @@ export class RunProductions {
   acceptanceCounts() {
     /** @type {{[kind: string]: {[form: string]: number}}} */
     const out = {};
-    for (const kind of ["passage", "connection"]) out[kind] = Object.fromEntries(ACCEPTANCE_FORMS.map((f) => [f, 0]));
+    for (const kind of ["passage", "connection"]) {
+      /** @type {{[form: string]: number}} */
+      const zero = {};
+      for (const f of ACCEPTANCE_FORMS) zero[f] = 0;
+      out[kind] = zero;
+    }
     for (const r of this.#rows(`SELECT kind, form, COUNT(*) AS n FROM proposal_acceptances GROUP BY kind, form`)) {
       const forms = out[String(r.kind)], form = String(r.form);
       if (forms && form in forms) forms[form] = Number(r.n);
@@ -1704,9 +1714,7 @@ export class RunProductions {
    *  refusal by its question. */
   /** @type {readonly string[]} */
   static COUNT_KEYS = Object.freeze(["proposedReadings", "suggestRefusals"]);
-  /** @type {{readonly [key: string]: readonly [string, string]}} */
-  static #COUNTED = Object.freeze({ proposedReadings: ["proposed_readings", "bundle_id"],
-                                    suggestRefusals: ["suggest_refusals", "target"] });
+  static #COUNTED = COUNTED;
 
   /** R20, R17, D-464 (A COUNT IS TAKEN THROUGH THE CALLER'S OWN SIGHT): R63's `counts(hid)` for this module's tables,
    *  answering exactly `COUNT_KEYS`. `hid` is membership's `hiddenBundles` (`{sql, args}`), or null for a viewer that
@@ -1816,11 +1824,14 @@ export function runProductionsOps(p, url, body) {
  *  sentence op-grades' non-act row holds, so registration finds no disagreement. `requires` names only what a refusal
  *  names: `name` is not one, because basis-versions' BASIS_VERSION_REFUSED, relayed unchanged (R3), names no field. */
 /** @type {{readonly [op: string]: {classes: string[], mutating: boolean, weight: string, description: string, fields: {accepts: string[], requires: string[]}}}} */
-export const DECLARED_OPS = Object.freeze({
+const DECLARED = {
   suggest: {
     classes: ["admin", "member", "probe"], mutating: true, weight: "reversible",
     description: localize("run-productions.declared.suggest", "the investigative session's ONE write (§4 group 2), keyed by inquiry and run: proposes a reading of the evidence in state suggested. Not object-directed — no member takes it; the six acts ON the proposal are the member-facing ones and they are ACTS rows"),
     fields: { accepts: ["target", "kind", "run", "name", "description", "claim", "relationship", "derived_from", "level", "observed_at", "grounds", "legs"],
               requires: ["target", "kind", "run", "description"] },
   },
-});
+};
+Object.freeze(DECLARED);
+/** @type {{readonly [op: string]: {classes: string[], mutating: boolean, weight: string, description: string, fields: {accepts: string[], requires: string[]}}}} */
+export const DECLARED_OPS = DECLARED;
