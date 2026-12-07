@@ -19,7 +19,7 @@ const entry = (extra = {}) => ({
 });
 
 test("R1 the library ships frozen, and empty: no guide is approved yet, and none is invented", () => {
-  assert.ok(Array.isArray(CIVICSMITH_GUIDES));
+  assert.equal(Array.isArray(CIVICSMITH_GUIDES), true);
   assert.ok(Object.isFrozen(CIVICSMITH_GUIDES));
   assert.equal(CIVICSMITH_GUIDES.length, 0);
   for (const g of CIVICSMITH_GUIDES) assert.deepEqual(civicsmithGuideProblems(g), []);

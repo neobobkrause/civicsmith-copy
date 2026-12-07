@@ -116,12 +116,13 @@ test("R11 every code is answered by its act, with its row, naming no place (each
   const w = world({ civicsmith: CIVIC });
   /** @type {Set<string>} */
   const reached = new Set();
-  /** @param {{ok: boolean, reason?: unknown, code?: unknown, check?: unknown, translation?: unknown, detail?: unknown}} r */
+  /** @param {object} r any act's answer, each member read where the answer has it */
   const see = (r) => {
-    if (!isCode(r.reason)) return assert.fail(JSON.stringify(r));
-    row(r, r.reason);
-    reached.add(r.reason);
-    assert.doesNotMatch(`${r.translation} ${r.detail}`, PLACES, "no place is named in outward text");
+    const reason = "reason" in r ? r.reason : undefined;
+    if (!isCode(reason)) return assert.fail(JSON.stringify(r));
+    row(r, reason);
+    reached.add(reason);
+    assert.doesNotMatch(`${"translation" in r ? String(r.translation) : "undefined"} ${"detail" in r ? String(r.detail) : "undefined"}`, PLACES, "no place is named in outward text");
   };
   const own = w.draft(), grp = w.groupGuide();
   see(w.g.guideDraft({ kind: "staff_report", items: [item("L", "Ask the model")], by: ANN }));

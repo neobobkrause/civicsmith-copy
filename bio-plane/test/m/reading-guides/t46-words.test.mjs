@@ -25,8 +25,12 @@ const isWordKey = (k) => Object.hasOwn(READING_GUIDES_WORDS, k);
 /** A count of rows, as `w.count` answers it. @param {unknown} v @returns {number} */
 const num = (v) => (typeof v === "number" ? v : assert.fail(`a count, not ${String(v)}`));
 /** An act's answer where it refused: the test fails, showing what it answered, where it did not.
- *  @param {{ok: true} | GuideRefusal | MintExhausted} r @returns {GuideRefusal} */
-const refusalOf = (r) => (r.ok || r.reason === "MINT_EXHAUSTED" ? assert.fail(JSON.stringify(r)) : r);
+ *  @template {{ok: true}} T @param {T | GuideRefusal | MintExhausted} r @returns {GuideRefusal} */
+const refusalOf = (r) => {
+  if (r.ok === true) return assert.fail(JSON.stringify(r));
+  if (r.reason === "MINT_EXHAUSTED") return assert.fail(JSON.stringify(r));
+  return r;
+};
 
 const FILE = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json",
   import.meta.url), "utf8"));

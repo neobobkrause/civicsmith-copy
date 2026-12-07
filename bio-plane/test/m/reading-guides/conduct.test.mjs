@@ -21,6 +21,7 @@ const flow = (text) => {
   asked.push(text);
   if (mode === "throw") throw new Error("broken check");
   if (mode === "junk") return "not a list";
+  /** @type {string[]} */
   const out = [];
   if (/\b\d+ passes\b/i.test(text)) out.push("pass_budget");
   if (/\buntil\b/i.test(text)) out.push("termination_condition");

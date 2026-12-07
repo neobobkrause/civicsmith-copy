@@ -146,13 +146,13 @@ export function done(r) {
   return assert.fail(JSON.stringify(r));
 }
 
-/** A refusal with its row (R11).
- *  @param {{ok: boolean, reason?: unknown, code?: unknown, check?: unknown, translation?: unknown, detail?: unknown}} r @param {GuideRefusalCode} code */
+/** A refusal with its row (R11): any act's answer, each member read where the answer has it.
+ *  @param {object} r @param {GuideRefusalCode} code */
 export function row(r, code) {
-  assert.equal(r.ok, false, JSON.stringify(r));
-  assert.equal(r.reason, code, JSON.stringify(r));
-  assert.equal(r.code, code);
-  assert.equal(r.check, READING_GUIDES_CHECKS[code].check);
-  assert.equal(r.translation, READING_GUIDES_CHECKS[code].translation);
-  assert.equal(typeof r.detail, "string");
+  assert.equal("ok" in r ? r.ok : undefined, false, JSON.stringify(r));
+  assert.equal("reason" in r ? r.reason : undefined, code, JSON.stringify(r));
+  assert.equal("code" in r ? r.code : undefined, code);
+  assert.equal("check" in r ? r.check : undefined, READING_GUIDES_CHECKS[code].check);
+  assert.equal("translation" in r ? r.translation : undefined, READING_GUIDES_CHECKS[code].translation);
+  assert.equal(typeof ("detail" in r ? r.detail : undefined), "string");
 }
