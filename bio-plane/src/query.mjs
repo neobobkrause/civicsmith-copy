@@ -1828,7 +1828,7 @@ function timeAtom(name, f, raw, ctx) {
     const bounds = {};
     for (const d of days) {
       const r = dayRange(d, d, ctx.zone);
-      if (r.refused) { drop(ctx, localize("query-language.query.name_stringify_why_dropped", "{name}: {stringify}: {why}; dropped", { name: String(name), stringify: String(JSON.stringify(raw)), why: String(r.why) })); return null; }
+      if ("refused" in r) { drop(ctx, localize("query-language.query.name_stringify_why_dropped", "{name}: {stringify}: {why}; dropped", { name: String(name), stringify: String(JSON.stringify(raw)), why: String(r.why) })); return null; }
       bounds[d] = { start: noZ(r.start), end: noZ(r.end) };
     }
     const isDay = (x) => x !== null && DAY_RE.test(x);
