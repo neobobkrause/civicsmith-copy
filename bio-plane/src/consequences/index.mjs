@@ -302,12 +302,13 @@ export { CONSEQUENCES_CHECKS, CONSEQUENCES_WORDS, consequencesWords } from "./ch
  *  @typedef {{ id: string, project: Given, outcome: (std: Given) => Given, live: boolean, supersededBy: string | null,
  *    voided: GivenList | null }} DeterminationView */
 /** R2, R15: whether a calculation is held and visible to the asker. @typedef {{ held: boolean, visible: boolean }} CalcSight */
-/** What one op of this module answers (K3): its act's answer, or a promise of it. @typedef {Given | PromiseLike<Given>} OpAnswer */
-/** K3: this module's ops, as entries of the plane's one route map, each answering its act.
- *  @typedef {{ consequencerecord: () => OpAnswer, consequencerevise: () => OpAnswer, consequence: () => OpAnswer,
- *    consequencesof: () => OpAnswer, addressedrecord: () => OpAnswer, addressed: () => OpAnswer,
- *    successrecord: () => OpAnswer, successrevise: () => OpAnswer, successread: () => OpAnswer,
- *    successrecords: () => OpAnswer, outcomecarry: () => OpAnswer }} ConsequencesOpMap */
+/** K3: this module's ops, as entries of the plane's one route map, each answering its act's answer (or a promise of it).
+ *  @typedef {{ consequencerecord: () => RecordAnswer | Promise<RecordAnswer>,
+ *    consequencerevise: () => RecordAnswer | Promise<RecordAnswer>, consequence: () => { ok: true, part: PartAnswer } | Refusal,
+ *    consequencesof: () => PartsAnswer, addressedrecord: () => AddressedRecorded, addressed: () => AddressedState,
+ *    successrecord: () => SuccessRecorded | Promise<SuccessRecorded>, successrevise: () => SuccessRecorded | Promise<SuccessRecorded>,
+ *    successread: () => { ok: true, success: SuccessAnswer } | Refusal, successrecords: () => SuccessPage,
+ *    outcomecarry: () => Refusal | Given }} ConsequencesOpMap */
 /** R26: the ops this module declares. @typedef {Readonly<{ consequencerecord: DeclaredOp, consequencerevise: DeclaredOp,
  *    addressedrecord: DeclaredOp, successrecord: DeclaredOp }>} DeclaredOps */
 /** R26: one declared op: its classes, weight, description and the fields its arm reads.
@@ -848,11 +849,116 @@ export class Consequences {
    * R1–R6: RECORDING A PART
    * ===================================================================== */
 
-  /** R1–R5: record one part against one standard's noncompliant outcome of a live determination. */
+  /* ---- the acts' own kinds: what a caller hands each act (own channel, case 4: each read by this module's own
+     guards), what the acts answer, and what they build between their steps ---- */
+
+  /** R1–R5: what `consequenceRecord` takes (and `#record`, from a revision).
+   *  @typedef {{ determination?: Given, standard?: Given, affected?: Given, measure?: Given, period?: Given,
+   *    basis?: Given, causation?: Given, author?: Author, viewer?: Viewer }} RecordArgs */
+  /** R6: what `consequenceRevise` takes: the part and why, and each field given anew (the rest carried).
+   *  @typedef {{ id?: Given, reason?: Given, affected?: Given, measure?: Given, period?: Given, basis?: Given,
+   *    causation?: Given, author?: Author, viewer?: Viewer }} ReviseArgs */
+  /** R6, R21: a revision: the record it supersedes, and why. @typedef {{ supersedes: string, reason: string }} Revision */
+  /** promotion's refusal of a promotion, passed through unchanged (R14, R24).
+   *  @typedef {import("../promotion/index.mjs").Refusal | import("../promotion/index.mjs").StepRefusal} PromotionRefused */
+  /** R1–R6: a part recorded, or why not (a refusal of this module's, of conformance's or of promotion's).
+   *  @typedef {{ ok: true, id: string, part: PartAnswer } | Refusal | PromotionRefused} RecordAnswer */
+  /** R4: what a computation lacks of an operand: the reason code (`UNDETERMINED_WHY`'s) and why.
+   *  @typedef {{ code: string, why: string }} Lacking */
+  /** R2: one operand as `#readOperand` reads it: what its row stores (`StoredOperand`), with its calc-grammar figure
+   *  (`fig`) or what the computation lacks of it (`lacking`).
+   *  @typedef {StoredOperand & { ok: true, fig?: Figure, lacking?: Lacking }} OperandRead */
+  /** R2: a calculation operand's read, waiting on `calculations.read`; a promise holds no `ok`.
+   *  @typedef {Promise<OperandRead | Refusal> & { readonly ok?: undefined }} OperandPending */
+  /** R2: a computed value as a part's row and document hold it: calc-grammar's value or range, its precision, and a
+   *  ratio's rounding. @typedef {{ value?: string | undefined, range?: FigureRange, precision: Precision,
+   *    approximate?: true, rounding?: RatioRounding }} ExactValue */
+  /** R2–R4: what a part's basis makes of it (`#basis`, `#finish`): its state, measure and the fields that state
+   *  carries, with what its document adds (`doc`).
+   *  @typedef {{ ok: true, state: "computed" | "assessed" | "undetermined", measure: Measure | null, op?: string,
+   *    value?: ExactValue, grade?: string | null, gradeWhy?: string, rationale?: string, restsOn?: string[],
+   *    undeterminedCode?: string, undeterminedWhy?: string | undefined, operands?: StoredOperand[], doc: GivenRecord }} PartBasis */
+  /** R1–R6: what `#land` takes, once every check has passed.
+   *  @typedef {{ d: DeterminationView, standard: Given, a: { ok: true, affected: Affected },
+   *    p: { ok: true, period: Period }, b: PartBasis, causation: Given, author: Author, byMachine: boolean,
+   *    who: string | null, rev: Revision | null }} Landing */
+  /** R7: one total of `consequencesOf`, within one state, unit and currency.
+   *  @typedef {{ state: string, unit: string, currency: string | null, value?: string,
+   *    range?: { low: string, high: string }, parts: string[], says: string }} PartTotal */
+  /** R7: the parts of one state, unit and currency, gathered for their total.
+   *  @typedef {{ state: string, unit: string, currency: string | null, items: PartAnswer[] }} PartGroup */
+  /** R7: what `consequencesOf` answers.
+   *  @typedef {{ ok: true, determination: string, standard: string | null, parts: PartAnswer[], totals: PartTotal[],
+   *    undetermined: string[], unproven: string[], says: string } | Refusal} PartsAnswer */
+  /** R9: what `addressedRecord` takes. @typedef {{ id?: Given, state?: Given, evidence?: Given, reason?: Given,
+   *    words?: Given, author?: Author, viewer?: Viewer }} AddressedArgs */
+  /** R9: an addressed statement recorded, or why not.
+   *  @typedef {{ ok: true, id: string, state: Given, evidence: string[], reason: string, words?: GivenList,
+   *    by: string | null, at: string } | Refusal} AddressedRecorded */
+  /** R9: one live part as `addressed` reads it.
+   *  @typedef {{ id: string, standard: string, part_state: string, causation: string, addressed: string }} AddressedPart */
+  /** R9: what `addressed` answers.
+   *  @typedef {{ ok: true, determination: string, state: string, parts: AddressedPart[], why: string } | Refusal} AddressedState */
+  /** R19: the own-act reader registered, or membership's refusal of the registration.
+   *  @typedef {{ ok: true, module: string } | import("../member-roster/index.mjs").ListenerRefused} OwnActRegistered */
+  /** R17: what `successRecord` takes (and `#success`, from a revision).
+   *  @typedef {{ project?: Given, matter?: Given, statement?: Given, changed_on?: Given, evidence?: Given,
+   *    figures?: Given, sequence?: Given, cause?: Given, author?: Author, viewer?: Viewer }} SuccessArgs */
+  /** R21: what `successRevise` takes: the record and why, and each field given anew (the rest carried).
+   *  @typedef {{ id?: Given, reason?: Given, matter?: Given, statement?: Given, changed_on?: Given, evidence?: Given,
+   *    figures?: Given, sequence?: Given, cause?: Given, author?: Author, viewer?: Viewer }} SuccessReviseArgs */
+  /** membership's one answer to a project the asker may not see (R13, R17, R20).
+   *  @typedef {import("../membership/index.mjs").NoSuchProjectRefusal<string | null>} ProjectUnseen */
+  /** R17, R24: a success record recorded, or why not (a refusal of this module's, membership's, promotion's, or
+   *  record-core's id mint).
+   *  @typedef {{ ok: true, id: string, success: SuccessAnswer } | Refusal | ProjectUnseen | PromotionRefused
+   *    | import("../record-core/index.mjs").MintExhausted} SuccessRecorded */
+  /** R18: what `successFigure` takes. @typedef {{ label?: Given, basis?: Given, author?: Author, viewer?: Viewer }} FigureArgs */
+  /** R18: a figure computed for a member to adopt, or R2's refusal. @typedef {{ ok: true, figure: FigureAnswer | undefined } | Refusal} FigureComputedAnswer */
+  /** R18: a success record's figures computed, or R2's refusal. @typedef {{ ok: true, figures: FigureAnswer[] } | Refusal} FiguresComputed */
+  /** R18: one figure as given: its label and its computation. @typedef {{ label: Given, basis: Given }} FigureGiven */
+  /** R17: which of a success record's own conditions `#successRefusal` checks.
+   *  @typedef {"machine" | "project" | "participant" | "statement" | "date" | "evidence" | "size"} SuccessCheck */
+  /** R17: what one check of `#successRefusal` reads.
+   *  @typedef {{ author?: Author, project?: Given, who?: string | null, statement?: Given, sequence?: Given,
+   *    changed_on?: Given, evidence?: Given, figures?: Given }} SuccessCheckArgs */
+  /** R19: a cause, checked: its statement and the evidence it rests on.
+   *  @typedef {{ ok: true, cause: { statement: string, evidence: string[] } }} CauseChecked */
+  /** R17, R24: what `#successLand` takes, once every check has passed.
+   *  @typedef {{ project: string, matter: Given, statement: string, changed_on: string, evidence: string[],
+   *    figures: FigureAnswer[], sequence: string | null, cause: { statement: string, evidence: string[] } | null,
+   *    author: string | null, who: string | null, rev: Revision | null }} SuccessLanding */
+  /** R24: the success records held before T46, promoted now, and those the record refused.
+   *  @typedef {{ ok: boolean, promoted: string[], left?: string[] }} HeldPromoted */
+  /** R18, R15: a figure as a success record's row holds it (`FigureAnswer`, decoded from its own JSON column).
+   *  @typedef {{ label?: Given, basis?: { op?: Given, operands?: GivenList } | null, operands?: GivenRecord[],
+   *    grade?: GivenRecord | null, undetermined?: { code: string, why: Given, says?: Given } | null,
+   *    readonly [member: string]: Given }} FigureHeld */
+  /** R20: what `successRecordsFor` takes. @typedef {{ project?: Given, matter?: Given, after?: Given, limit?: Given,
+   *    viewer?: Viewer }} SuccessPageArgs */
+  /** R20: a page of success records, or membership's one answer to a project the viewer may not see.
+   *  @typedef {{ ok: true, records: SuccessAnswer[], truncated: boolean, next?: string } | ProjectUnseen} SuccessPage */
+  /** R22: what `outcomeCarry` takes. @typedef {{ carry?: Given, case?: Given, text?: Given, author?: Author,
+   *    viewer?: Viewer }} CarryArgs */
+  /** R22: an outcome as it is carried: the record carried, the standard a cure is for, and what passes to case-inputs.
+   *  @typedef {{ record: string, ref: string | null, kind: string, text: Given, cites: Cite[], on: Given }} Carrying */
+  /** R22: a standing cure, read. @typedef {{ ok: true, determination: string, standard: string, on: string | null,
+   *    cites: Cite[] }} StandingCure */
+
+  /** Whether an answer is in hand rather than a promise of one, as `!(v && typeof v.then === "function")` reads it.
+   *  @template T @param {T | Promise<T>} v @returns {v is T} */
+  static #inHand(v) {
+    return !(!!v && (typeof v === "object" || typeof v === "function") && "then" in v && typeof v.then === "function");
+  }
+
+  /** R1–R5: record one part against one standard's noncompliant outcome of a live determination.
+   *  @param {RecordArgs} [args] @returns {RecordAnswer | Promise<RecordAnswer>} a promise where the basis names a
+   *  calculation operand the author may see (R2) */
   consequenceRecord(args = {}) { return this.#record(args, null); }
 
   /** R6: a part is never edited; a revision records a successor with R1's refusals, and the earlier part stays
-   *  readable with the link. The successor keeps the earlier part's determination and standard. */
+   *  readable with the link. The successor keeps the earlier part's determination and standard.
+   *  @param {ReviseArgs} [args] @returns {RecordAnswer | Promise<RecordAnswer>} */
   consequenceRevise(args = {}) {
     const { id = null, reason = null, author = null, viewer = null } = args;
     const who = viewer ?? author;
@@ -861,20 +967,25 @@ export class Consequences {
     const next = this.#successor(old.bundle_id);
     if (next) return alreadySuperseded(old.bundle_id, next);
     const bad = reasonRefusal(reason); if (bad) return bad;
+    /** @param {"affected" | "measure" | "period" | "basis" | "causation"} k @param {Given} stored @returns {Given} */
     const pick = (k, stored) => (k in args ? args[k] : stored);
+    /** @type {Basis} */
     const oldBasis = old.op ? { op: old.op, operands: this.#operands(old.bundle_id).map(operandAsGiven) }
       : old.state === "assessed" ? { rationale: old.rationale, rests_on: parse(old.rests_on) || [] }
       : { why: old.undetermined_code };
     return this.#record({
       determination: old.determination, standard: old.standard,
-      affected: pick("affected", parse(old.affected)), measure: pick("measure", measureAsHeld(parse(old.measure))),
+      /* Own channel: the measure column of the part's own row. */
+      affected: pick("affected", parse(old.affected)), measure: pick("measure", measureAsHeld(/** @type {StoredMeasure | null} */ (parse(old.measure)))),
       period: pick("period", parse(old.period)), basis: pick("basis", oldBasis),
       causation: pick("causation", old.causation), author, viewer,
-    }, { supersedes: old.bundle_id, reason: reason.trim() });
+      /* Own channel (case 4): the reason, a string by `reasonRefusal` above. */
+    }, { supersedes: old.bundle_id, reason: /** @type {string} */ (reason).trim() });
   }
 
   /* R1–R6. Synchronous, except that a basis naming a calculation operand reads it through `calculations.read`, which
      answers a promise: then the act answers a promise of the same answer. */
+  /** @param {RecordArgs} args @param {Revision | null} rev @returns {RecordAnswer | Promise<RecordAnswer>} */
   #record({ determination = null, standard = null, affected = null, measure = null, period = null, basis = null,
             causation = null, author = null, viewer = null } = {}, rev) {
     const who = viewer ?? (str(author) || null);
@@ -893,16 +1004,19 @@ export class Consequences {
        (K171 (9)), and a machine may record nothing else (R3, below). K171 (11): membership's refusal, translated. */
     if (!byMachine) { const denied = this.#participantRefusal(d.project, author, "consequenceRecord"); if (denied) return denied; }
     const a = checkAffected(affected); if (!a.ok) return a;
-    if (a.affected.kind === "person") { const bad = this.#checkPerson(a.affected.person, who ?? INTERNAL); if (bad) return bad; }
+    /* Own channel (case 4): `checkAffected` gives a person to kind `person`, always. */
+    if (a.affected.kind === "person") { const bad = this.#checkPerson(/** @type {AffectedPerson} */ (a.affected.person), who ?? INTERNAL); if (bad) return bad; }
     const m = checkMeasure(measure); if (!m.ok) return m;
     const p = checkPeriod(period); if (!p.ok) return p;
 
     const b = this.#basis(basis, m.measure, who, byMachine);
+    /** @param {PartBasis | Refusal} b2 @returns {RecordAnswer} */
     const land = (b2) => (b2.ok ? this.#land({ d, standard, a, p, b: b2, causation, author, byMachine, who, rev }) : b2);
-    return b && typeof b.then === "function" ? b.then(land) : land(b);
+    return !Consequences.#inHand(b) ? b.then(land) : land(b);
   }
 
   /* R1–R6: the part written, once every check has passed. */
+  /** @param {Landing} landing @returns {RecordAnswer} */
   #land({ d, standard, a, p, b, causation, author, byMachine, who, rev }) {
     /* R5: the causation, as it reads when recorded; nothing recomputes it (R8). A zero measure claims no harm, so it
        has no causation to prove (N257). */
@@ -910,6 +1024,7 @@ export class Consequences {
     const at = this.#when();
     return this.record.transact(() => {
       const id = `${this.record.allocId("CONS", at.slice(0, 4)).id}-${a.affected.kind}`;
+      /** @type {PartDraft} */
       const part = { determination: d.id, standard, project: d.project, affected: a.affected,
         measure: b.measure, period: p.period, state: b.state, causation: cause, author: str(author) ?? "",
         machine: byMachine, at, supersedes: rev ? rev.supersedes : null, reason: rev ? rev.reason : null, ...b.doc };
@@ -930,15 +1045,19 @@ export class Consequences {
           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         id, i, o.ref, o.figure ?? null, null, o.capture_sha ?? null, o.grade ?? null, o.route ?? null,
         o.determined ? 1 : 0, o.basis ?? null, o.kind, o.key ?? null, json(o.exact)));
-      return { ok: true, id, part: this.#answer(this.#one(`SELECT * FROM consequence_parts WHERE bundle_id=?`, id), who) };
+      /* Own channel: the `consequence_parts` row just written. */
+      return { ok: true, id, part: this.#answer(/** @type {PartRow} */ (this.#one(`SELECT * FROM consequence_parts WHERE bundle_id=?`, id)), who) };
     });
   }
 
   /* R2–R4: what the basis makes of the part: its state, measure and the fields that state carries, or a refusal (or a
      promise of either, R2's calculation operands). */
+  /** @param {Given} basis @param {Measure | null} measure @param {string | null} who @param {boolean} byMachine
+   *  @returns {PartBasis | Refusal | Promise<PartBasis | Refusal>} */
   #basis(basis, measure, who, byMachine) {
     const computation = isObj(basis) && ("op" in basis || "operands" in basis);
-    if (computation) return this.#computation(basis, measure, who);
+    /* Own kinds: out of figure mode, `#finish` makes a part's basis, never a figure (`FigureComputed`). */
+    if (computation) return /** @type {PartBasis | Refusal | Promise<PartBasis | Refusal>} */ (this.#computation(basis, measure, who));
     const hasFigure = measure && ("value" in measure || "range" in measure);
     if (byMachine)
       return refuse("MACHINE_CANNOT_ASSESS", localize("consequences.index.a_machine_may_prepare_a", "a machine may prepare a computed part, from the record's own figures, and propose an assessment as text for a member; it never records an assessment or an undetermined judgment. Nothing was written."));
@@ -948,7 +1067,9 @@ export class Consequences {
       if (!rationale) return refuse("NO_RATIONALE", localize("consequences.index.an_assessed_value_says_why", "an assessed value says why: a rationale of at most {RATIONALE_MAX} characters. Nothing was written.", { RATIONALE_MAX: String(RATIONALE_MAX) }));
       if (rationale.length > RATIONALE_MAX)
         return refuse("BAD_RATIONALE", localize("consequences.index.a_rationale_is_at_most", "a rationale is at most {RATIONALE_MAX} characters. Nothing was written.", { RATIONALE_MAX: String(RATIONALE_MAX) }));
-      const rests = basis.rests_on ?? basis.restsOn ?? [];
+      /* Own channel (case 4): a basis with a rationale is a record, by the check above. */
+      const given = /** @type {GivenRecord} */ (basis);
+      const rests = given.rests_on ?? given.restsOn ?? [];
       if (!Array.isArray(rests))
         return basisUnreadable(localize("consequences.index.what_an_assessment_rests", "what an assessment rests on is a list of content ids or findings, possibly empty"));
       const unseen = this.#evidenceRefusal(rests, who, "an assessment rests on"); if (unseen) return unseen;
@@ -956,7 +1077,7 @@ export class Consequences {
                doc: { rationale, rests_on: rests.map(String) } };
     }
     /* R4: no figure stated: undetermined, with why. */
-    const code = isObj(basis) && str(basis.why) && UNDETERMINED_WHY[basis.why.trim()] ? basis.why.trim() : "not_assessed";
+    const code = isObj(basis) && str(basis.why) && UNDETERMINED_WHY[/** @type {string} */ (basis.why).trim()] ? /** @type {string} */ (basis.why).trim() : "not_assessed";
     return { ok: true, state: "undetermined", measure, undeterminedCode: code, undeterminedWhy: UNDETERMINED_WHY[code],
              doc: { undetermined: code } };
   }
@@ -964,30 +1085,37 @@ export class Consequences {
   /* R2, R4: a computation over the record. Each operand is read for its figure and grade (`#readOperand`); the value is
      calc-grammar's exact arithmetic over them. An operand not held, or a figure its passage does not hold, leaves the
      computation lacking it (undetermined); calc-grammar's and money's refusals are the act's. */
+  /** @param {GivenRecord} basis @param {Measure | null} measure @param {string | null} who @param {boolean} [figure]
+   *  figure mode (R18): no measure, its unit and currency the arithmetic's
+   *  @returns {PartBasis | FigureComputed | Refusal | Promise<PartBasis | FigureComputed | Refusal>} */
   #computation(basis, measure, who, figure = false) {
     const op = str(basis.op);
-    if (!op || !OPS.includes(op))
+    if (!op || !/** @type {readonly string[]} */ (OPS).includes(op))
       return basisUnreadable(localize("consequences.index.a_computation_names_its", "a computation names its op, one of {ops}", { ops: String(OPS.join(", ")) }), { op: basis.op ?? null });
     const given = Array.isArray(basis.operands) ? basis.operands.map(operandOf) : null;
-    if (!given || given.some((o) => !o))
+    if (!given || !given.every(/** @param {Operand | null} o @returns {o is Operand} */ (o) => !!o))
       return basisUnreadable(localize("consequences.index.a_computation_operands_are", "a computation's operands are a list, each {content, figure} (the content id whose passage holds the figure, and the figure as read), a money fact (its id) or {calculation, key} (a calculation's result, named by its key)"));
     const read = given.map((o, i) => this.#readOperand(o, i, op, who));
-    const fault = read.find((r) => r && r.ok === false);
+    const fault = read.find(/** @param {OperandRead | Refusal | OperandPending} r @returns {r is Refusal} */ (r) => r && r.ok === false);
     if (fault) return fault;
-    if (read.some((r) => r && typeof r.then === "function"))
+    /* Own kinds: below, no operand read is a refusal (`fault`, `late`), so each is an operand read. */
+    if (read.some((r) => !Consequences.#inHand(r)))
       return Promise.all(read).then((all) => {
-        const late = all.find((r) => r.ok === false);
-        return late || this.#finish(op, all, measure, who, figure);
+        const late = all.find(/** @param {OperandRead | Refusal} r @returns {r is Refusal} */ (r) => r.ok === false);
+        return late || this.#finish(op, /** @type {OperandRead[]} */ (all), measure, who, figure);
       });
-    return this.#finish(op, read, measure, who, figure);
+    return this.#finish(op, /** @type {OperandRead[]} */ (read), measure, who, figure);
   }
 
   /* R2: one operand read: `{ok: true, kind, ref, key?, figure?, exact?, fig?, capture_sha?, grade, route, determined,
      basis, lacking?}`, a refusal (a figure as read that calc-grammar does not read), or for a calculation operand a
      promise of either. */
+  /** @param {Operand} o @param {number} i @param {string} op @param {string | null} who
+   *  @returns {OperandRead | Refusal | OperandPending} */
   #readOperand(o, i, op, who) {
-    const base = { ok: true, kind: o.kind, ref: o.ref, ...(o.key ? { key: o.key } : {}),
+    const base = { ok: /** @type {const} */ (true), kind: o.kind, ref: o.ref, ...(o.key ? { key: o.key } : {}),
                    ...(o.kind === "content" ? { figure: o.figure } : {}) };
+    /** @param {string} code @param {string} why @returns {OperandRead} */
     const lacking = (code, why) => ({ ...base, grade: null, route: null, determined: false, basis: null,
                                       lacking: { code, why: localize("consequences.index.operand_i_why_2", "operand {i} {why}", { i: String(i), why }) } });
     if (o.kind === "content") {
@@ -995,6 +1123,7 @@ export class Consequences {
       if (!row || !this.membership.inSight(row.bundle_id, who ?? INTERNAL))
         return lacking("not_in_record", word("consequences.lacking.names_content_record"));
       const g = this.provenance.captureGrade(row.capture_sha) || {};
+      /** @type {OperandRead} */
       const out = { ...base, capture_sha: row.capture_sha, grade: g.grade ?? null, route: g.route ?? null,
                     determined: !!g.determined, basis: g.basis ?? null };
       if (op === "count") return out;
@@ -1015,6 +1144,7 @@ export class Consequences {
       const fact = r && r.ok !== false && r.found !== false ? r.fact : null;
       if (!fact) return lacking("not_in_record", word("consequences.lacking.names_money_fact"));
       const grade = isObj(fact.grade) ? fact.grade.reading ?? null : null;
+      /** @type {OperandRead} */
       const out = { ...base, grade, route: "money fact", determined: grade !== null,
                     basis: grade ? word("consequences.basis.reading_grade", { grade: String(grade) }) : word("consequences.basis.reading_grade_stated") };
       if (fact.withdrawn) return { ...out, lacking: { code: "not_in_record", why: word("consequences.why.operand_money_fact", { i: String(i) }) } };
@@ -1029,12 +1159,16 @@ export class Consequences {
     const viewer = who ?? INTERNAL;
     const absent = () => lacking("not_in_record", word("consequences.lacking.names_calculation_record"));
     if (!this.#calcStatus(o.ref, viewer).visible) return absent();
+    /* Own kinds: a calculation is visible only where calculations is here to say so (`#calcStatus`). */
+    /** @type {import("../calculations/index.mjs").GradeFactsAnswer | null} */
     let g = null;
-    try { g = this.calculations.gradeFactsOf({ calcId: o.ref, viewer }); } catch { g = null; }
+    try { g = /** @type {Calculations} */ (this.calculations).gradeFactsOf({ calcId: o.ref, viewer }); } catch { g = null; }
     if (!isObj(g) || g.found !== true) return absent();
     const cap = isObj(g.capture) ? g.capture : {};
+    /** @type {OperandRead} */
     const out = { ...base, grade: cap.grade ?? null, route: "calculation", determined: !!cap.grade, basis: cap.why ?? null };
     if (op === "count") return out;
+    /** @param {import("../calculations/index.mjs").ReadAnswer | null} r calculations' `read`'s answer @returns {OperandRead} */
     const settle = (r) => {
       const c = r && r.ok !== false && r.found !== false ? r : null;
       if (!c) return absent();
@@ -1042,19 +1176,25 @@ export class Consequences {
       return fig ? { ...out, fig, exact: measureOfFigure(fig) }
         : { ...out, lacking: { code: "not_computable", why: word("consequences.why.operand_calculation_holds", { i: String(i), key: String(o.key) }) } };
     };
+    /** @type {Promise<import("../calculations/index.mjs").ReadAnswer> | null} */
     let r;
-    try { r = this.calculations.read({ calcId: o.ref, viewer }); } catch { r = null; }
-    return r && typeof r.then === "function" ? r.then(settle, () => settle(null)) : settle(r);
+    try { r = /** @type {Calculations} */ (this.calculations).read({ calcId: o.ref, viewer }); } catch { r = null; }
+    return r && !Consequences.#inHand(r) ? r.then(settle, () => settle(null)) : settle(r);
   }
 
   /* R2, R4: the computation finished over its read operands. */
+  /** @param {string} op @param {OperandRead[]} operands @param {Measure | null} measure @param {string | null} who
+   *  @param {boolean} [figure] figure mode (R18) @returns {PartBasis | FigureComputed | Refusal} */
   #finish(op, operands, measure, who, figure = false) {
+    /** @type {StoredOperand[]} */
     const stored = operands.map(({ ok, fig, lacking, ...o }) => o);
     const docOps = stored.map(operandAsGiven);
     const missing = operands.find((o) => o.lacking);
+    /** @type {Lacking | null | undefined} */
     let lacking = missing ? missing.lacking : null;
     /* R18: a success record's figure states no measure: its unit and currency are the arithmetic's own. */
     if (!lacking && !measure && !figure) lacking = { code: "not_assessed", why: NO_UNIT };
+    /** @type {import("./measures.mjs").Computed | null} */
     let result = null;
     if (!lacking) {
       /* R2: a total across money facts money refuses is refused by its code (its R10). */
@@ -1064,7 +1204,8 @@ export class Consequences {
         try { s = this.money.summable({ factIds: facts, viewer: who ?? INTERNAL }); } catch { s = null; }
         if (s && s.ok === false) return foreignRefusal(s.code || s.reason, s.detail, { ...(s.facts ? { facts: s.facts } : {}) });
       }
-      result = compute(op, operands.map((o) => o.fig));
+      /* Own kinds: with nothing lacking, every operand read holds its figure (`#readOperand`). */
+      result = compute(op, operands.map((o) => /** @type {Figure} */ (o.fig)));
       if (!result.ok && result.refused) return foreignRefusal(result.refused, localize("consequences.index.calc_grammar_refuses_the_computation", "calc-grammar refuses the computation: {why}", { why: String(result.why) }));
       if (!result.ok && result.code === "operands_extra") return basisUnreadable(result.why);
       if (!result.ok) lacking = { code: result.code === "operand_missing" ? "not_in_record" : "not_computable", why: result.why };
@@ -1075,41 +1216,55 @@ export class Consequences {
                undeterminedCode: lacking.code, undeterminedWhy: `${UNDETERMINED_WHY[lacking.code]}: ${lacking.why}`,
                doc: { op, operands: docOps, undetermined: lacking.code } };
     /* R2: the result's dimensions are calc-grammar's; they must be the measure's (a currency only on money, the
-       measure's currency when it names one; no other unit). */
-    const r = measureOfFigure(result.figure);
+       measure's currency when it names one; no other unit). Own kinds: with nothing lacking, the arithmetic gave a
+       figure (`compute` above), and a part's computation (no figure mode) has its measure (`NO_UNIT` above). */
+    const r = measureOfFigure(/** @type {{ ok: true, figure: Figure }} */ (result).figure);
     const dims = r.unit !== undefined ? `unit ${r.unit}` : r.currency !== undefined ? `currency ${r.currency}` : null;
     if (figure) return { ok: true, state: "computed", op, operands: stored, figure: r, ...this.#weakest(stored),
                          rounding: op === "ratio" ? RATIO_ROUNDING : null };
-    if (r.unit !== undefined || (r.currency !== undefined && (measure.unit !== "money"
-        || (measure.currency && measure.currency !== r.currency))))
-      return foreignRefusal("UNIT_MISMATCH", localize("consequences.index.the_operands_result_is_in", "the operands' result is in {dims}, and the measure is of {unit}{v1}", { dims: String(dims), unit: String(measure.unit), v1: String(measure.currency ? ` in ${measure.currency}` : "") }));
+    const held = /** @type {Measure} */ (measure);
+    if (r.unit !== undefined || (r.currency !== undefined && (held.unit !== "money"
+        || (held.currency && held.currency !== r.currency))))
+      return foreignRefusal("UNIT_MISMATCH", localize("consequences.index.the_operands_result_is_in", "the operands' result is in {dims}, and the measure is of {unit}{v1}", { dims: String(dims), unit: String(held.unit), v1: String(held.currency ? ` in ${held.currency}` : "") }));
     const value = r.range ? { range: r.range } : { value: r.value };
-    const currency = measure.currency ?? r.currency;
+    const currency = held.currency ?? r.currency;
     const { grade, gradeWhy } = this.#weakest(stored);
+    /** @type {ExactValue} */
     const exact = { ...value, precision: r.precision, ...(r.approximate ? { approximate: true } : {}),
                     ...(op === "ratio" ? { rounding: RATIO_ROUNDING } : {}) };
-    return { ok: true, state: "computed", op, measure: { ...unitOnly, ...(currency ? { currency } : {}), ...value },
+    /* Own kinds: calc-grammar's figure holds its value, or both bounds of its range (its `@bound`). */
+    return { ok: true, state: "computed", op, measure: /** @type {Measure} */ ({ ...unitOnly, ...(currency ? { currency } : {}), ...value }),
              value: exact, grade, gradeWhy, operands: stored, doc: { op, operands: docOps, value: exact, grade } };
   }
 
   /* DEC-21 (R2, R18): a computation's grade is its weakest operand's grade, named; one undetermined operand leaves it
      undetermined, naming that operand. */
+  /** @param {StoredOperand[]} stored @returns {{ grade: string | null, gradeWhy: string }} */
   #weakest(stored) {
-    const rank = (g) => BASIS_GRADES.indexOf(g);
+    /** @param {string | null} g @returns {number} */
+    const rank = (g) => /** @type {readonly (string | null)[]} */ (BASIS_GRADES).indexOf(g);
     const open = stored.findIndex((o) => !o.grade);
-    if (open >= 0)
-      return { grade: null, gradeWhy: word("consequences.grade_why", { open: String(open), kind: String(GRADE_OF[stored[open].kind]), route: String(stored[open].basis ?? stored[open].route ?? "no route") }) };
-    const w = stored.reduce((acc, o, i) => (rank(o.grade) > rank(stored[acc].grade) ? i : acc), 0);
-    const grade = stored[w].grade;
-    return { grade, gradeWhy: localize("consequences.index.the_weakest_operand_is_w", "the weakest operand is {w} ({v1} {ref}), whose {v2} is {grade} ({route}); a computation is as strong as its weakest figure (DEC-21)", { w: String(w), v1: String(NAMED[stored[w].kind]), ref: String(stored[w].ref), v2: String(GRADE_OF[stored[w].kind]), grade: String(grade), route: String(stored[w].route) }) };
+    /* Own kinds: a place `findIndex` found, and below a place `reduce` chose, each holds an operand. */
+    if (open >= 0) {
+      const at = /** @type {StoredOperand} */ (stored[open]);
+      return { grade: null, gradeWhy: word("consequences.grade_why", { open: String(open), kind: String(GRADE_OF[at.kind]), route: String(at.basis ?? at.route ?? "no route") }) };
+    }
+    const w = stored.reduce((acc, o, i) => (rank(o.grade) > rank(/** @type {StoredOperand} */ (stored[acc]).grade) ? i : acc), 0);
+    const weakest = /** @type {StoredOperand} */ (stored[w]);
+    const grade = weakest.grade;
+    return { grade, gradeWhy: localize("consequences.index.the_weakest_operand_is_w", "the weakest operand is {w} ({v1} {ref}), whose {v2} is {grade} ({route}); a computation is as strong as its weakest figure (DEC-21)", { w: String(w), v1: String(NAMED[weakest.kind]), ref: String(weakest.ref), v2: String(GRADE_OF[weakest.kind]), grade: String(grade), route: String(weakest.route) }) };
   }
 
+  /** @param {string} id @returns {OperandRow[]} */
   #operands(id) {
-    return this.#rows(`SELECT * FROM consequence_operands WHERE part_id=? ORDER BY ord`, id);
+    /* Own channel: `consequence_operands` rows. */
+    return /** @type {OperandRow[]} */ (this.#rows(`SELECT * FROM consequence_operands WHERE part_id=? ORDER BY ord`, id));
   }
 
+  /** @param {string} id @returns {AddressedRow | null} */
   #addressedOf(id) {
-    return this.#one(`SELECT * FROM consequence_addressed WHERE part_id=? ORDER BY seq DESC LIMIT 1`, id);
+    /* Own channel: a `consequence_addressed` row. */
+    return /** @type {AddressedRow | null} */ (this.#one(`SELECT * FROM consequence_addressed WHERE part_id=? ORDER BY seq DESC LIMIT 1`, id));
   }
 
   /* ===================================================================== *
@@ -1126,6 +1281,7 @@ export class Consequences {
      says only that something was withheld; a viewer who may see everything is answered as before, with no such key.
      An id that names nothing is answered as one the viewer may not see (R13's one answer). The computed value and
      grade, and every other fact the part records, stand. */
+  /** @param {PartRow} r @param {Viewer} viewer @returns {PartAnswer} */
   #answer(r, viewer) {
     const who = viewer ?? INTERNAL;
     let withheld = false;
@@ -1136,22 +1292,28 @@ export class Consequences {
       affected = { kind: "person" };
       withheld = true;
     }
-    const out = { id: r.bundle_id, determination: r.determination, standard: r.standard, project: r.project,
-      affected, measure: measureAsHeld(parse(r.measure)), period: parse(r.period), state: r.state,
+    /* Own kinds: its causation and addressed record are set below, before it is answered. Own channel: the measure
+       column of the part's own row. */
+    const out = /** @type {PartAnswer} */ ({ id: r.bundle_id, determination: r.determination, standard: r.standard, project: r.project,
+      affected, measure: measureAsHeld(/** @type {StoredMeasure | null} */ (parse(r.measure))), period: parse(r.period), state: r.state,
       author: r.author || null, at: r.at, supersedes: r.supersedes, reason: r.reason,
-      superseded_by: this.#successor(r.bundle_id) };
+      superseded_by: this.#successor(r.bundle_id) });
     /* Each operand's place among the operands answered, by its recorded place; a withheld one has none. */
+    /** @type {Map<number, number>} */
     const place = new Map();
     if (r.state === "computed" || r.op) {
-      const ops = this.#operands(r.bundle_id).flatMap((o) => {
+      const ops = this.#operands(r.bundle_id).flatMap(/** @param {OperandRow} o @returns {OperandAnswer[]} */ (o) => {
         const kind = o.kind || "content";
+        /** @type {boolean} */
         let seen;
         if (kind === "money") seen = this.#seesFact(o.content_id, who);
         else if (kind === "calculation") seen = this.#seesCalculation(o.content_id, who);
         else { const row = this.content.contentRow(o.content_id); seen = !!row && this.membership.inSight(row.bundle_id, who); }
         if (!seen) { withheld = true; return []; }
         place.set(o.ord, place.size);
-        const exact = parse(o.exact) || (o.number !== null && o.number !== undefined
+        /* Own channel: the operand row's exact value, as `#land` wrote it. */
+        /** @type {{ value?: string | undefined, range?: Given, precision?: Given } | null} */
+        const exact = /** @type {ExactValue | null} */ (parse(o.exact)) || (o.number !== null && o.number !== undefined
           ? { value: exactOf(o.number) ?? String(o.number) } : null);
         return [{ kind, ...operandAsGiven(o), ...(exact ? (exact.range ? { range: exact.range } : { value: exact.value }) : {}),
                   ...(exact && exact.precision ? { precision: exact.precision } : {}),
@@ -1169,7 +1331,8 @@ export class Consequences {
         ? { machine_work: true, says: word("consequences.says.machine_work_computed", { machine: String(r.author || "a machine") }) }
         : { machine_work: false, says: word("consequences.says.computed_operands_shown", { author: String(r.author) }) };
     } else if (r.state === "assessed") {
-      const recorded = parse(r.rests_on) || [];
+      /* Own channel: the part's rests-on column, a list as `#land` wrote it. */
+      const recorded = /** @type {GivenList | null} */ (parse(r.rests_on)) || [];
       const rests = recorded.filter((x) => this.#resolvesEvidence(x, who));
       if (rests.length < recorded.length) withheld = true;
       out.assessment = { by: r.author, at: r.at, rationale: r.rationale, rests_on: rests,
@@ -1187,6 +1350,7 @@ export class Consequences {
     } else {
       out.causation = { state: r.causation_state, inquiry: r.causation, why: r.causation_why };
       if (r.causation_state === "established" && r.causation) {
+        /** @type {import("../strength/index.mjs").InquiryStrengthAnswer | null} */
         let s = null;
         try { s = this.strength.inquiryStrength({ id: r.causation, viewer: who }); } catch { s = null; }
         out.causation.strength = s && s.ok
@@ -1199,7 +1363,8 @@ export class Consequences {
     }
     const a = this.#addressedOf(r.bundle_id);
     if (a) {
-      const recorded = parse(a.evidence) || [];
+      /* Own channel: the addressed record's evidence column, a list as `addressedRecord` wrote it. */
+      const recorded = /** @type {GivenList | null} */ (parse(a.evidence)) || [];
       const evidence = recorded.filter((x) => this.#resolvesEvidence(x, who));
       if (evidence.length < recorded.length) withheld = true;
       const plain = parse(a.words);
@@ -1217,14 +1382,18 @@ export class Consequences {
   /* R8: a notice, never a recomputation: an operand passage whose document has a newer capture that does not carry it,
      or a causation inquiry reopened or superseded since the part was recorded. R15: a withheld operand (no `place`)
      or a withheld causation raises no cause, and an operand is named by its place among the operands answered. */
+  /** @param {PartRow} r @param {string} who @param {Map<number, number>} place @param {boolean} causationSeen
+   *  @returns {BasisChange[]} */
   #basisChanged(r, who, place, causationSeen) {
+    /** @type {BasisChange[]} */
     const causes = [];
     if (r.op) {
       for (const o of this.#operands(r.bundle_id)) {
         if (!place.has(o.ord) || (o.kind || "content") !== "content") continue;
         let n = null;
         try { n = this.content.passageNotice({ contentId: o.content_id, viewer: who }); } catch { n = null; }
-        const at = place.get(o.ord);
+        /* Own kinds: an operand answered has its place (`place.has` above). */
+        const at = /** @type {number} */ (place.get(o.ord));
         if (n && n.affects === "affected")
           causes.push({ cause: "newer_capture", operand: at, why: word("consequences.why.newer_capture_operand", { at: String(at) }) });
       }
@@ -1237,6 +1406,7 @@ export class Consequences {
         const own = !!head && CONCLUDED.has(head.currentState);
         let reopened = !!head && !own && !this.#concluded(r.causation, head.currentState, r.project, who);
         if (!reopened && own) {
+          /** @type {import("../inquiry/index.mjs").ReadRefusal | import("../inquiry/index.mjs").StateHistory | null} */
           let h = null;
           try { h = this.inquiry.stateHistory(r.causation); } catch { h = null; }
           reopened = !!(h && h.ok && h.transitions.some((t) => t.to === "open" && t.at && instantOrder(t.at, r.at) > 0));
@@ -1251,7 +1421,8 @@ export class Consequences {
    * R6, R7: READS
    * ===================================================================== */
 
-  /** R6, R13: one part, superseded or not, with its links; absent and unseen are one answer. */
+  /** R6, R13: one part, superseded or not, with its links; absent and unseen are one answer.
+   *  @param {{ id?: Given, viewer?: Viewer }} [args] @returns {{ ok: true, part: PartAnswer } | Refusal} */
   consequenceRead({ id = null, viewer = null } = {}) {
     const r = this.#part(id, viewer);
     if (!r) return noSuchPart(id);
@@ -1259,28 +1430,34 @@ export class Consequences {
   }
 
   /* The live parts of a determination (not revised by a successor), optionally of one standard, in id order. */
+  /** @param {string} determination @param {string | null} [standard] @returns {PartRow[]} */
   #liveParts(determination, standard = null) {
-    return this.#rows(`SELECT p.* FROM consequence_parts p WHERE p.determination=? AND (? IS NULL OR p.standard=?)
+    /* Own channel: `consequence_parts` rows. */
+    return /** @type {PartRow[]} */ (this.#rows(`SELECT p.* FROM consequence_parts p WHERE p.determination=? AND (? IS NULL OR p.standard=?)
         AND NOT EXISTS (SELECT 1 FROM consequence_parts s WHERE s.supersedes = p.bundle_id) ORDER BY p.bundle_id`,
-      determination, standard, standard);
+      determination, standard, standard));
   }
 
   /** R7: every live part of the determination, totals only within one state, unit and currency, and the parts that
-   *  are undetermined or unproven, in front of the member. */
+   *  are undetermined or unproven, in front of the member.
+   *  @param {{ determination?: Given, standard?: Given, viewer?: Viewer }} [args] @returns {PartsAnswer} */
   consequencesOf({ determination = null, standard = null, viewer = null } = {}) {
     const d = this.#determination(determination, viewer);
     if (!d || !this.#seesProject(d.project, viewer)) return noSuchDetermination(determination ?? null);
     const rows = this.#liveParts(d.id, str(standard)).filter((r) => this.#seesProject(r.project, viewer));
     const parts = rows.map((r) => this.#answer(r, viewer));
+    /** @type {Map<string, PartGroup>} */
     const groups = new Map();
     for (const p of parts) {
       if (p.state === "undetermined" || !p.measure) continue;
       const key = `${p.state}\u0000${p.measure.unit}\u0000${p.measure.currency ?? ""}`;
       if (!groups.has(key)) groups.set(key, { state: p.state, unit: p.measure.unit, currency: p.measure.currency ?? null, items: [] });
-      groups.get(key).items.push(p);
+      /* Own kinds: the group is set just above. */
+      /** @type {PartGroup} */ (groups.get(key)).items.push(p);
     }
+    /* Own kinds: each part gathered holds a measure (the loop above). */
     const totals = [...groups.values()].map((g) => ({ state: g.state, unit: g.unit, currency: g.currency,
-      ...addMeasures(g.items.map((p) => p.measure)), parts: g.items.map((p) => p.id),
+      ...addMeasures(/** @type {Measure[]} */ (g.items.map((p) => p.measure))), parts: g.items.map((p) => p.id),
       says: word("consequences.says.parts_added_parts", { state: String(g.state), unit: String(g.unit), currency: String(g.currency ? ` (${g.currency})` : "") }) }));
     return { ok: true, determination: d.id, standard: str(standard), parts, totals,
              undetermined: parts.filter((p) => p.state === "undetermined").map((p) => p.id),
@@ -1293,7 +1470,8 @@ export class Consequences {
    * R9: ADDRESSED
    * ===================================================================== */
 
-  /** R9: a member records a part addressed or not, with evidence and a reason. */
+  /** R9: a member records a part addressed or not, with evidence and a reason.
+   *  @param {AddressedArgs} [args] @returns {AddressedRecorded} */
   addressedRecord(args = {}) {
     const { id = null, state = null, evidence = null, reason = null, words = undefined, author = null, viewer = null } = args;
     if (machine(author))
@@ -1304,29 +1482,32 @@ export class Consequences {
     const next = this.#successor(r.bundle_id);
     if (next) return alreadySuperseded(r.bundle_id, next);
     const denied = this.#participantRefusal(r.project, author, "addressedRecord"); if (denied) return denied;
-    if (!ADDRESSED_STATES.includes(state))
+    if (!/** @type {readonly Given[]} */ (ADDRESSED_STATES).includes(state))
       return refuse("ADDRESSED_UNKNOWN_STATE", localize("consequences.index.a_part_is_recorded_addressed", "a part is recorded {ADDRESSED_STATES}. Nothing was written.", { ADDRESSED_STATES: String(ADDRESSED_STATES.join(" or ")) }),
                     { state: state ?? null });
     /* R9 (T45): the reason is required for both states, at most 2,000 characters. */
     if (!str(reason))
       return refuse("ADDRESSED_NO_REASON", localize("consequences.index.whether_a_part_is_addressed", "whether a part is addressed or not is said with a reason.{NOTHING}", { NOTHING: String(NOTHING) }));
-    if ([...reason.trim()].length > STATEMENT_MAX)
+    /* Own channel (case 4): the reason, a string by the check above; the state, one of `ADDRESSED_STATES`. */
+    if ([.../** @type {string} */ (reason).trim()].length > STATEMENT_MAX)
       return refuse("ADDRESSED_BAD_REASON", localize("consequences.index.a_reason_is_at_most_2", "a reason is at most {STATEMENT_MAX} characters.{NOTHING}", { STATEMENT_MAX: String(STATEMENT_MAX), NOTHING: String(NOTHING) }));
     /* R9 (T45; v0.2 rule 17): no percentage, share, ratio or score of redress, anywhere in the statement. */
     const figureKey = redressFigureKey(args);
     if (figureKey || (Array.isArray(words) && words.some((x) => typeof x === "string" && x.includes("%"))))
       return refuse("ADDRESSED_NO_PERCENTAGE", localize("consequences.index.v1_redress_as_a_figure", "{v1} redress as a figure; say it in words, with evidence.{NOTHING}", { v1: String(figureKey ? `"${figureKey}" states` : "a % in words states"), NOTHING: String(NOTHING) }), figureKey ? { key: figureKey } : {});
     /* R9 (T45): the plain words, at most five distinct of the list, on `addressed` alone. */
+    /** @type {GivenList | null} */
     let plain = null;
     if (words !== undefined && words !== null) {
       const list = Array.isArray(words) ? words : null;
       const why = state !== "addressed" ? word("consequences.text.plain_words_carried")
         : !list ? word("consequences.text.words_list")
-        : list.some((x) => !ADDRESSED_WORDS.includes(x)) ? word("consequences.text.word", { addressed_words: String(ADDRESSED_WORDS.join(", ")) })
+        : list.some((x) => !/** @type {readonly Given[]} */ (ADDRESSED_WORDS).includes(x)) ? word("consequences.text.word", { addressed_words: String(ADDRESSED_WORDS.join(", ")) })
         : new Set(list).size !== list.length ? word("consequences.text.word_given_once")
         : list.length > ADDRESSED_WORDS_MAX ? word("consequences.text.words", { addressed_words_max: String(ADDRESSED_WORDS_MAX) }) : null;
       if (why) return refuse("ADDRESSED_WORD_REFUSED", `${why}.${NOTHING}`);
-      plain = [...list];
+      /* Own channel (case 4): the words, a list by `why` above. */
+      plain = [.../** @type {GivenList} */ (list)];
     }
     const ev = evidence == null ? [] : Array.isArray(evidence) ? evidence : [evidence];
     if (state === "addressed" && !ev.length)
@@ -1334,16 +1515,17 @@ export class Consequences {
     const unseen = this.#evidenceRefusal(ev, who, "evidence is"); if (unseen) return unseen;
     const at = this.#when();
     this.record.transact(() => this.sql.exec(`INSERT INTO consequence_addressed (part_id, state, evidence, reason, author, at,
-      words) VALUES (?,?,?,?,?,?,?)`, r.bundle_id, state, JSON.stringify(ev.map(String)), reason.trim(), str(author), at,
+      words) VALUES (?,?,?,?,?,?,?)`, r.bundle_id, /** @type {string} */ (state), JSON.stringify(ev.map(String)), /** @type {string} */ (reason).trim(), str(author), at,
       json(plain)));
-    return { ok: true, id: r.bundle_id, state, evidence: ev.map(String), reason: reason.trim(), ...(plain ? { words: plain } : {}),
+    return { ok: true, id: r.bundle_id, state, evidence: ev.map(String), reason: /** @type {string} */ (reason).trim(), ...(plain ? { words: plain } : {}),
              by: str(author), at };
   }
 
   /** R9: per part, and overall: `addressed` only when every live part is addressed; any undetermined part or unproven
    *  causation makes it `undetermined` (what is not known cannot be addressed); otherwise any part not addressed, or
    *  never assessed, makes it `not_addressed`. No live part is `undetermined`, "no consequence recorded" (K172). Read
-   *  for a superseded determination too (escalation R14). */
+   *  for a superseded determination too (escalation R14).
+   *  @param {{ determination?: Given, viewer?: Viewer }} [args] @returns {AddressedState} */
   addressed({ determination = null, viewer = null } = {}) {
     const d = this.#determination(determination, viewer);
     if (!d || !this.#seesProject(d.project, viewer)) return noSuchDetermination(determination ?? null);
@@ -1377,7 +1559,8 @@ export class Consequences {
 
   /** R19: `actions` registers, once, the reader of the group's own acts: `fn({ids, viewer})` answers the ids that are an
    *  action of this group or the capture of one of its `sent` entries. A second registration, or a malformed one, is
-   *  membership's refusal (`listenerRefusal`, K31's pattern). */
+   *  membership's refusal (`listenerRefusal`, K31's pattern).
+   *  @param {OwnActReader} fn @param {string} [module] @returns {OwnActRegistered} */
   registerOwnActReader(fn, module = "actions") {
     const refused = listenerRefusal(this.#ownActReader ? { module: this.#ownActReader.module } : null, module, fn);
     if (refused) return refused;
@@ -1386,11 +1569,13 @@ export class Consequences {
   }
 
   /** R17: record a success record. Synchronous, except that a figure naming a calculation operand answers a promise of
-   *  the same answer (R2's rule). */
+   *  the same answer (R2's rule).
+   *  @param {SuccessArgs} [args] @returns {SuccessRecorded | Promise<SuccessRecorded>} */
   successRecord(args = {}) { return this.#success(args, null); }
 
   /** R21: a success record is never edited: a revision records a successor with R17's refusals and a reason; the
-   *  earlier one stays readable with the link. Each field not given is carried from the earlier record. */
+   *  earlier one stays readable with the link. Each field not given is carried from the earlier record.
+   *  @param {SuccessReviseArgs} [args] @returns {SuccessRecorded | Promise<SuccessRecorded>} */
   successRevise(args = {}) {
     const { id = null, reason = null, author = null, viewer = null } = args;
     const who = viewer ?? (str(author) || null);
@@ -1402,28 +1587,35 @@ export class Consequences {
     if (next) return successSuperseded(old.id, next);
     if (!str(reason))
       return refuse("SUCCESS_NO_REASON", localize("consequences.index.a_revision_of_a_success", "a revision of a success record says why.{NOTHING}", { NOTHING: String(NOTHING) }));
-    if ([...reason.trim()].length > STATEMENT_MAX)
+    /* Own channel (case 4): the reason, a string by the check above. */
+    if ([.../** @type {string} */ (reason).trim()].length > STATEMENT_MAX)
       return refuse("SUCCESS_BAD_REASON", localize("consequences.index.a_reason_is_at_most_3", "a reason is at most {STATEMENT_MAX} characters.{NOTHING}", { STATEMENT_MAX: String(STATEMENT_MAX), NOTHING: String(NOTHING) }));
+    /** @param {"matter" | "statement" | "changed_on" | "evidence" | "figures" | "sequence" | "cause"} k @param {Given} stored
+     *  @returns {Given} */
     const pick = (k, stored) => (k in args ? args[k] : stored);
-    const figures = (parse(old.figures) || []).map((f) => ({ label: f.label, basis: f.basis }));
+    /* Own channel: the record's figures column, a list as `#successLand` wrote it. */
+    const figures = (/** @type {FigureHeld[] | null} */ (parse(old.figures)) || []).map((f) => ({ label: f.label, basis: f.basis }));
     return this.#success({
       project: old.project, matter: pick("matter", parse(old.matter)), statement: pick("statement", old.statement),
       changed_on: pick("changed_on", old.changed_on), evidence: pick("evidence", parse(old.evidence)),
       figures: pick("figures", figures), sequence: pick("sequence", old.sequence), cause: pick("cause", parse(old.cause)),
       author, viewer,
-    }, { supersedes: old.id, reason: reason.trim() });
+    }, { supersedes: old.id, reason: /** @type {string} */ (reason).trim() });
   }
 
   /** R18: a figure computed for a member to adopt: `{ok: true, figure}`, labelled machine work when a machine computed
-   *  it, or R2's refusal. Writes nothing; a machine may call it, and never records the success record (R17). */
+   *  it, or R2's refusal. Writes nothing; a machine may call it, and never records the success record (R17).
+   *  @param {FigureArgs} [args] @returns {FigureComputedAnswer | Promise<FigureComputedAnswer>} */
   successFigure({ label = null, basis = null, author = null, viewer = null } = {}) {
     const who = viewer ?? (str(author) || null);
     const f = this.#successFigures([{ label, basis }], who, machine(author));
+    /** @param {FiguresComputed} r @returns {FigureComputedAnswer} */
     const done = (r) => (r.ok === false ? r : { ok: true, figure: r.figures[0] });
-    return f && typeof f.then === "function" ? f.then(done) : done(f);
+    return !Consequences.#inHand(f) ? f.then(done) : done(f);
   }
 
   /* R17's refusals in order; R18's and R19's in their places. */
+  /** @param {SuccessArgs} args @param {Revision | null} rev @returns {SuccessRecorded | Promise<SuccessRecorded>} */
   #success({ project = null, matter = null, statement = null, changed_on = null, evidence = null, figures = null,
              sequence = null, cause = null, author = null, viewer = null } = {}, rev) {
     const who = viewer ?? (str(author) || null);
@@ -1436,32 +1628,38 @@ export class Consequences {
     if (early) return early;
     const figs = figures == null ? [] : figures;
     const computed = this.#successFigures(figs, who, false);
+    /** @param {FiguresComputed} fr @returns {SuccessRecorded} */
     const then = (fr) => {
       if (fr.ok === false) return fr;
       const c = this.#causeRefusal(cause, who);
       if (c && c.ok === false) return c;
       const large = this.#successRefusal("size", { evidence, figures: figs, sequence });
       if (large) return large;
-      return this.#successLand({ project: project.trim(), matter, statement: statement.trim(), changed_on: changed_on.trim(),
-        evidence: evidence.map(String), figures: fr.figures, sequence: str(sequence), cause: c ? c.cause : null,
+      /* Own channel (case 4): the project, statement, date and evidence, each checked by `#successRefusal` above. */
+      return this.#successLand({ project: /** @type {string} */ (project).trim(), matter,
+        statement: /** @type {string} */ (statement).trim(), changed_on: /** @type {string} */ (changed_on).trim(),
+        evidence: /** @type {GivenList} */ (evidence).map(String), figures: fr.figures, sequence: str(sequence), cause: c ? c.cause : null,
         author: str(author), who, rev });
     };
-    return computed && typeof computed.then === "function" ? computed.then(then) : then(computed);
+    return !Consequences.#inHand(computed) ? computed.then(then) : then(computed);
   }
 
   /* R17: one refusal of a success record's own conditions, or null. Every code of R17's is minted here (K231). */
+  /** @param {SuccessCheck} which @param {SuccessCheckArgs} a @returns {Refusal | ProjectUnseen | null} */
   #successRefusal(which, a) {
     if (which === "machine")
       return machine(a.author) ? refuse("MACHINE_CANNOT_RECORD_SUCCESS", localize("consequences.index.a_success_record_is_a", "a success record is a member's statement; a machine may compute a figure for a member to adopt, and never records one.{NOTHING}", { NOTHING: String(NOTHING) })) : null;
+    /* Own channel (case 4): a project the caller names, a string by `str` here, and by this check before
+       `participant`; the same of a statement, below. */
     if (which === "project")
-      return !str(a.project) || !this.#seesProject(a.project.trim(), a.who ?? INTERNAL) || !this.#projectHeld(a.project.trim())
+      return !str(a.project) || !this.#seesProject(/** @type {string} */ (a.project).trim(), a.who ?? INTERNAL) || !this.#projectHeld(/** @type {string} */ (a.project).trim())
         ? noSuchProject(str(a.project)) : null;
     if (which === "participant") {
-      const denied = this.membership.projectAuthority(a.project.trim(), str(a.author), "joined", "successRecord");
-      return denied ? refuse("SUCCESS_NOT_A_PARTICIPANT", localize("consequences.index.recording_a_success_is_work", "recording a success is work inside {project}, and {str} has not joined it.{NOTHING}", { project: String(a.project.trim()), str: String(str(a.author)), NOTHING: String(NOTHING) }), { project: a.project.trim() }) : null;
+      const denied = this.membership.projectAuthority(/** @type {string} */ (a.project).trim(), str(a.author), "joined", "successRecord");
+      return denied ? refuse("SUCCESS_NOT_A_PARTICIPANT", localize("consequences.index.recording_a_success_is_work", "recording a success is work inside {project}, and {str} has not joined it.{NOTHING}", { project: String(/** @type {string} */ (a.project).trim()), str: String(str(a.author)), NOTHING: String(NOTHING) }), { project: /** @type {string} */ (a.project).trim() }) : null;
     }
     if (which === "statement") {
-      if (!str(a.statement) || [...a.statement.trim()].length > STATEMENT_MAX)
+      if (!str(a.statement) || [.../** @type {string} */ (a.statement).trim()].length > STATEMENT_MAX)
         return refuse("SUCCESS_NO_STATEMENT", localize("consequences.index.what_changed_is_stated_in", "what changed is stated in the member's words, 1 to {STATEMENT_MAX} characters.{NOTHING}", { STATEMENT_MAX: String(STATEMENT_MAX), NOTHING: String(NOTHING) }));
       if (a.sequence != null && typeof a.sequence !== "string")
         return refuse("SUCCESS_NO_STATEMENT", localize("consequences.index.the_sequence_of_events_is", "the sequence of events is the member's text.{NOTHING}", { NOTHING: String(NOTHING) }), { part: "sequence" });
@@ -1472,11 +1670,13 @@ export class Consequences {
     if (which === "evidence") {
       const ev = a.evidence;
       const unseen = Array.isArray(ev) ? ev.filter((x) => !this.#resolvesEvidence(x, a.who ?? INTERNAL)) : null;
-      return !Array.isArray(ev) || !ev.length || unseen.length ? refuse("SUCCESS_NO_EVIDENCE", localize("consequences.index.a_success_rests_on_evidence", "a success rests on evidence: content or findings this record holds and you may see.{NOTHING}", { NOTHING: String(NOTHING) })) : null;
+      /* Own kinds: `unseen` is a list wherever the evidence is. */
+      return !Array.isArray(ev) || !ev.length || /** @type {GivenList} */ (unseen).length ? refuse("SUCCESS_NO_EVIDENCE", localize("consequences.index.a_success_rests_on_evidence", "a success rests on evidence: content or findings this record holds and you may see.{NOTHING}", { NOTHING: String(NOTHING) })) : null;
     }
-    /* size: the caps, named. */
-    const over = a.evidence.length > SUCCESS_LIMITS.evidence ? ["evidence", SUCCESS_LIMITS.evidence]
-      : a.figures.length > SUCCESS_LIMITS.figures ? ["figures", SUCCESS_LIMITS.figures]
+    /* size: the caps, named. Own channel (case 4): the evidence and the figures are lists by the checks before it. */
+    /** @type {[string, number] | null} */
+    const over = /** @type {GivenList} */ (a.evidence).length > SUCCESS_LIMITS.evidence ? ["evidence", SUCCESS_LIMITS.evidence]
+      : /** @type {GivenList} */ (a.figures).length > SUCCESS_LIMITS.figures ? ["figures", SUCCESS_LIMITS.figures]
       : typeof a.sequence === "string" && [...a.sequence.trim()].length > SUCCESS_LIMITS.sequence ? ["sequence", SUCCESS_LIMITS.sequence]
       : null;
     return over ? refuse("SUCCESS_TOO_LARGE", localize("consequences.index.v1_is_over_its_cap", "{v1} is over its cap of {v2}.{NOTHING}", { v1: String(over[0]), v2: String(over[1]), NOTHING: String(NOTHING) }),
@@ -1484,6 +1684,7 @@ export class Consequences {
   }
 
   /* R17: whether a project is held (membership answers sight for a held one only). */
+  /** @param {string} project @returns {boolean} */
   #projectHeld(project) {
     const info = this.record.bundleInfo(project);
     return !!info && normalizeType(info.type) === "project";
@@ -1493,38 +1694,47 @@ export class Consequences {
      mode: no measure, its unit and currency the arithmetic's), with its operands shown and the weakest grade named. A
      stated `value` or `range` is SUCCESS_FIGURE_NOT_COMPUTED; R2's refusals are the act's. `{figures}`, a refusal, or a
      promise of either (a calculation operand). */
+  /** @param {Given} figures @param {string | null} who @param {boolean} byMachine
+   *  @returns {FiguresComputed | Promise<FiguresComputed>} */
   #successFigures(figures, who, byMachine) {
     if (!Array.isArray(figures))
       return basisUnreadable(localize("consequences.index.a_success_records_figures", "a success record's figures are a list, each {label, basis: {op, operands}}"));
     for (const [i, f] of figures.entries()) {
-      if (!isObj(f) || !str(f.label) || f.label.trim().length > 200)
+      if (!isObj(f) || !str(f.label) || /** @type {string} */ (f.label).trim().length > 200)
         return basisUnreadable(localize("consequences.index.figure_i_is_label", "figure {i} is {label, basis: {op, operands}}, its label words of at most 200 characters", { i: String(i) }),
                                { figure: i });
       const stated = ["value", "range"].some((k) => k in f || (isObj(f.basis) && k in f.basis));
       if (stated || !isObj(f.basis) || !("op" in f.basis || "operands" in f.basis))
         return refuse("SUCCESS_FIGURE_NOT_COMPUTED", localize("consequences.index.figure_i_is_computed_from", "figure {i} ({label}) is computed from cited sources, never stated: give its computation {op, operands}.{NOTHING}", { i: String(i), label: String(str(f.label) ?? "unlabelled"), NOTHING: String(NOTHING) }), { figure: i });
     }
-    const all = figures.map((f) => this.#computation(f.basis, null, who, true));
+    /* Own channel (case 4): every figure is `{label, basis}`, its label words and its basis a record, by the checks
+       above; and in figure mode `#finish` makes a figure (`FigureComputed`), never a part's basis. */
+    const all = /** @type {{ readonly label: string, readonly basis: GivenRecord }[]} */ (figures).map((f) => this.#computation(f.basis, null, who, true));
+    /** @param {(PartBasis | FigureComputed | Refusal)[]} rs @returns {FiguresComputed} */
     const shape = (rs) => {
-      const bad = rs.find((r) => r.ok === false);
+      const bad = rs.find(/** @param {PartBasis | FigureComputed | Refusal} r @returns {r is Refusal} */ (r) => r.ok === false);
       if (bad) return bad;
-      return { ok: true, figures: rs.map((r, i) => figureAnswer(figures[i], r, byMachine)) };
+      return { ok: true, figures: rs.map((r, i) => figureAnswer(/** @type {{ readonly label: string }} */ (figures[i]), /** @type {FigureComputed} */ (r), byMachine)) };
     };
-    return all.some((r) => r && typeof r.then === "function") ? Promise.all(all).then(shape) : shape(all);
+    return !all.every((r) => Consequences.#inHand(r)) ? Promise.all(all).then(shape) : shape(all);
   }
 
   /* R19: the cause, checked: null without one; `{ok: true, cause}`; or its refusal. The own-act reader decides
      SUCCESS_CAUSE_OWN_ACT_ONLY; with none, or one that throws or answers no list, the cause is unchecked and refused. */
+  /** @param {Given} cause @param {string | null} who @returns {CauseChecked | Refusal | null} */
   #causeRefusal(cause, who) {
     if (cause === null || cause === undefined) return null;
+    /** @type {GivenRecord} */
     const c = isObj(cause) ? cause : {};
-    if (!str(c.statement) || [...c.statement.trim()].length > STATEMENT_MAX)
+    /* Own channel (case 4): the statement, a string by `str` here. */
+    if (!str(c.statement) || [.../** @type {string} */ (c.statement).trim()].length > STATEMENT_MAX)
       return refuse("SUCCESS_CAUSE_UNSTATED", localize("consequences.index.that_the_teams_action_caused", "that the team's action caused the change is stated in the member's words, 1 to {STATEMENT_MAX} characters.{NOTHING}", { STATEMENT_MAX: String(STATEMENT_MAX), NOTHING: String(NOTHING) }));
     const ev = c.evidence;
     if (!Array.isArray(ev) || !ev.length || ev.length > SUCCESS_LIMITS.evidence
         || ev.some((x) => !this.#resolvesEvidence(x, who ?? INTERNAL)))
       return refuse("SUCCESS_CAUSE_NOT_EVIDENCED", localize("consequences.index.a_cause_rests_on_1", "a cause rests on 1 to {evidence} items of evidence this record holds and you may see.{NOTHING}", { evidence: String(SUCCESS_LIMITS.evidence), NOTHING: String(NOTHING) }));
     const ids = ev.map(String);
+    /** @type {Given} */
     let own = null;
     try { own = this.#ownActReader ? this.#ownActReader.fn({ ids: [...ids], viewer: who ?? INTERNAL }) : null; } catch { own = null; }
     if (!Array.isArray(own))
@@ -1532,18 +1742,20 @@ export class Consequences {
     const mine = new Set(own.map(String));
     if (ids.every((x) => mine.has(x)))
       return refuse("SUCCESS_CAUSE_OWN_ACT_ONLY", localize("consequences.index.every_item_of_the_causes", "every item of the cause's evidence is the team's own act, which is never evidence that it caused the change; the sequence of events may be stated instead.{NOTHING}", { NOTHING: String(NOTHING) }));
-    return { ok: true, cause: { statement: c.statement.trim(), evidence: ids } };
+    return { ok: true, cause: { statement: /** @type {string} */ (c.statement).trim(), evidence: ids } };
   }
 
   /* R17, R24: the record written, once every check has passed: its row, and its `SUC-` record object promoted in the
      same transaction, so a promotion refused writes nothing. Its id is minted in `ID_TABLE`'s form for `SUC`
      (sequential, record-grammar R59), stepping past any id a record of T45's own minting already holds. */
+  /** @param {SuccessLanding} landing @returns {SuccessRecorded} */
   #successLand({ project, matter, statement, changed_on, evidence, figures, sequence, cause, author, who, rev }) {
     this.#promoteHeld();
     const at = this.#when();
     return this.record.transact(() => {
       const id = this.#mintSuccessId(at.slice(0, 4));
       if (!id) return mintExhausted(SUCCESS_PREFIX);
+      /** @type {SuccessFields} */
       const row = { id, project, matter: json(matter), statement, changed_on, evidence: JSON.stringify(evidence),
         figures: JSON.stringify(figures), sequence, cause: json(cause), author, at, supersedes: rev ? rev.supersedes : null,
         reason: rev ? rev.reason : null };
@@ -1553,12 +1765,14 @@ export class Consequences {
           cause, author, at, supersedes, reason) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         row.id, row.project, row.matter, row.statement, row.changed_on, row.evidence, row.figures, row.sequence, row.cause,
         row.author, row.at, row.supersedes, row.reason);
-      return { ok: true, id, success: this.#successAnswer(this.#one(`SELECT * FROM success_records WHERE id=?`, id), who) };
+      /* Own channel: the `success_records` row just written. */
+      return { ok: true, id, success: this.#successAnswer(/** @type {SuccessRow} */ (this.#one(`SELECT * FROM success_records WHERE id=?`, id)), who) };
     });
   }
 
   /* R24: the next `SUC-<year>-NNNN` from record-core's counter that no success record, and no record object, holds (a T45
      id was four random digits); null after 64 held in a row. Inside the caller's transaction. */
+  /** @param {string} year @returns {string | null} */
   #mintSuccessId(year) {
     for (let i = 0; i < 64; i++) {
       const got = this.record.allocId(SUCCESS_PREFIX, year);
@@ -1571,6 +1785,7 @@ export class Consequences {
 
   /* R24: a success record's row promoted as its `success_record` object: created at the row's time, by its author, in
      its project (so membership fences the object as the reads are fenced, R13), state `recorded`. */
+  /** @param {SuccessFields} row @returns {PromoteAnswer} */
   #promoteSuccess(row) {
     return this.promotion.promote({ bundleId: row.id, base: null, snapKey: `${second(row.at).replace(/[-:]/g, "")}_${rand(4)}`,
       author: str(row.author) ?? INTERNAL, files: [{ path: "bundle.md", text: successDoc(row) }],
@@ -1582,14 +1797,20 @@ export class Consequences {
      in id order, with its id, fields, author and time unchanged (its successor's `supersedes` names it, as before). One
      the record refuses (no producing group set yet, say) is left in its rows, read as before, and
      tried again at the next success record written or the module's next creation. Never throws. */
+  /** @type {boolean} */
   #heldPending = true;
+  /** @returns {HeldPromoted} */
   #promoteHeld() {
     if (!this.#heldPending) return { ok: true, promoted: [] };
-    const promoted = [], left = [];
+    /** @type {string[]} */
+    const promoted = [], left = /** @type {string[]} */ ([]);
+    /** @type {SuccessRow[]} */
     let rows = [];
-    try { rows = this.#rows(`SELECT * FROM success_records ORDER BY id`); } catch { return { ok: false, promoted, left }; }
+    /* Own channel: `success_records` rows. */
+    try { rows = /** @type {SuccessRow[]} */ (this.#rows(`SELECT * FROM success_records ORDER BY id`)); } catch { return { ok: false, promoted, left }; }
     for (const r of rows) {
       if (this.record.bundleInfo(r.id)) continue;
+      /** @type {PromoteAnswer | { ok: false }} */
       let done;
       try { done = this.record.transact(() => this.#promoteSuccess(r)); } catch (e) { done = { ok: false }; }
       (done && done.ok !== false ? promoted : left).push(r.id);
@@ -1599,28 +1820,35 @@ export class Consequences {
   }
 
   /** R24: promote the success records held before T46 (`#promoteHeld`); the module's creation calls it. Answers
-   *  `{ok, promoted, left}`, the ids promoted now and those the record refused. */
+   *  `{ok, promoted, left}`, the ids promoted now and those the record refused. @returns {HeldPromoted} */
   promoteHeldSuccessRecords() { this.#heldPending = true; return this.#promoteHeld(); }
 
   /* A success record's row, or null when absent or in a project the viewer may not see (R13's one answer). */
+  /** @param {Given} id @param {Viewer} viewer @returns {SuccessRow | null} */
   #successRow(id, viewer) {
     if (!str(id)) return null;
-    const r = this.#one(`SELECT * FROM success_records WHERE id=?`, id.trim());
+    /* Own channel: a `success_records` row, for the id the caller names (case 4: a string by the check above). */
+    const r = /** @type {SuccessRow | null} */ (this.#one(`SELECT * FROM success_records WHERE id=?`, /** @type {string} */ (id).trim()));
     return r && this.#seesProject(r.project, viewer) ? r : null;
   }
 
-  #successSuccessor(id) { return this.#one(`SELECT id FROM success_records WHERE supersedes=?`, id)?.id ?? null; }
+  /** @param {string} id @returns {string | null} */
+  #successSuccessor(id) { return /** @type {{ id: string } | null} */ (this.#one(`SELECT id FROM success_records WHERE supersedes=?`, id))?.id ?? null; }
 
   /* R20, R15: a success record as the viewer may see it: evidence, a figure's operands and the cause's evidence the
      viewer may not see leave their lists, `out_of_view: true` saying only that something was withheld. */
+  /** @param {SuccessRow} r @param {Viewer} viewer @returns {SuccessAnswer} */
   #successAnswer(r, viewer) {
     const who = viewer ?? INTERNAL;
     let withheld = false;
+    /** @param {GivenList} ids @returns {GivenList} */
     const seen = (ids) => { const out = ids.filter((x) => this.#resolvesEvidence(x, who)); if (out.length < ids.length) withheld = true; return out; };
-    const figures = (parse(r.figures) || []).map((f) => {
+    /* Own channel: the record's JSON columns, as `#successLand` wrote them. */
+    const figures = (/** @type {FigureHeld[] | null} */ (parse(r.figures)) || []).map((f) => {
+      /** @type {Map<number, number>} */
       const place = new Map();
       const operands = (f.operands || []).filter((o, i) => {
-        const ok = this.#seesOperand(o.kind, o[o.kind], who);
+        const ok = this.#seesOperand(o.kind, /** @type {string} */ (o[/** @type {string} */ (o.kind)]), who);
         if (ok) place.set(i, place.size); else withheld = true;
         return ok;
       });
@@ -1630,10 +1858,11 @@ export class Consequences {
       const basis = f.basis ? { ...f.basis, operands: (f.basis.operands || []).filter((o, i) => place.has(i)) } : f.basis;
       return { ...f, basis, operands, ...(g ? { grade: g } : {}), ...(u ? { undetermined: u } : {}) };
     });
-    const cause = parse(r.cause);
+    const cause = /** @type {{ statement: Given, evidence?: GivenList } | null} */ (parse(r.cause));
     const next = this.#successSuccessor(r.id);
+    /** @type {SuccessAnswer} */
     const out = { id: r.id, project: r.project, matter: parse(r.matter), statement: r.statement, changed_on: r.changed_on,
-      evidence: seen(parse(r.evidence) || []), figures,
+      evidence: seen(/** @type {GivenList | null} */ (parse(r.evidence)) || []), figures,
       sequence: r.sequence ? { text: r.sequence, key: SEQUENCE_NOT_CAUSE, says: consequencesWords(SEQUENCE_NOT_CAUSE) } : null,
       cause: cause ? { statement: cause.statement, evidence: seen(cause.evidence || []) } : null,
       ...(cause ? {} : { cause_key: CAUSE_NOT_STATED, cause_says: consequencesWords(CAUSE_NOT_STATED) }),
@@ -1644,6 +1873,7 @@ export class Consequences {
   }
 
   /* R15's sight of one operand, by its kind (R2's three). */
+  /** @param {Given} kind @param {string} ref @param {string} who @returns {boolean} */
   #seesOperand(kind, ref, who) {
     if (kind === "money") return this.#seesFact(ref, who);
     if (kind === "calculation") return this.#seesCalculation(ref, who);
@@ -1651,13 +1881,16 @@ export class Consequences {
     return !!row && this.membership.inSight(row.bundle_id, who);
   }
 
+  /** @param {string} recordId @param {string | null} [ref] @returns {CarryAnswer[]} */
   #carriesOf(recordId, ref = null) {
-    return this.#rows(`SELECT * FROM consequence_carries WHERE record_id=? AND (? IS NULL OR ref=?) ORDER BY seq`,
-                      recordId, ref, ref)
+    /* Own channel: `consequence_carries` rows. */
+    return /** @type {CarryRow[]} */ (this.#rows(`SELECT * FROM consequence_carries WHERE record_id=? AND (? IS NULL OR ref=?) ORDER BY seq`,
+                      recordId, ref, ref))
       .map((c) => ({ carried: c.outcome, kind: c.kind, case: c.case_id, by: c.by, at: c.at }));
   }
 
-  /** R20: one success record, superseded or not, with its links and carries; absent and unseen are one answer. */
+  /** R20: one success record, superseded or not, with its links and carries; absent and unseen are one answer.
+   *  @param {{ id?: Given, viewer?: Viewer }} [args] @returns {{ ok: true, success: SuccessAnswer } | Refusal} */
   successRecordRead({ id = null, viewer = null } = {}) {
     const r = this.#successRow(id, viewer);
     if (!r) return noSuchSuccessRecord(id);
@@ -1665,19 +1898,23 @@ export class Consequences {
   }
 
   /** R20: the live success records the viewer may see, of one project or matter if named, at most 200 per page in id
-   *  order after `after`, `truncated` when more follow. A project the viewer may not see is membership's one answer. */
+   *  order after `after`, `truncated` when more follow. A project the viewer may not see is membership's one answer.
+   *  @param {SuccessPageArgs} [args] @returns {SuccessPage} */
   successRecordsFor({ project = null, matter = null, after = null, limit = null, viewer = null } = {}) {
-    if (str(project) && (!this.#seesProject(project.trim(), viewer) || !this.#projectHeld(project.trim())))
-      return noSuchProject(project.trim());
-    const n = Number.isInteger(limit) && limit > 0 ? Math.min(limit, SUCCESS_PAGE_MAX) : SUCCESS_PAGE_MAX;
+    /* Own channel (case 4): the project, a string by `str`; the limit, an integer by `Number.isInteger`. */
+    if (str(project) && (!this.#seesProject(/** @type {string} */ (project).trim(), viewer) || !this.#projectHeld(/** @type {string} */ (project).trim())))
+      return noSuchProject(/** @type {string} */ (project).trim());
+    const n = Number.isInteger(limit) && /** @type {number} */ (limit) > 0 ? Math.min(/** @type {number} */ (limit), SUCCESS_PAGE_MAX) : SUCCESS_PAGE_MAX;
     const key = matter == null ? null : canonical(matter);
-    const rows = this.#rows(`SELECT r.* FROM success_records r WHERE (? IS NULL OR r.project=?) AND (? IS NULL OR r.id > ?)
+    /* Own channel: `success_records` rows. */
+    const rows = /** @type {SuccessRow[]} */ (this.#rows(`SELECT r.* FROM success_records r WHERE (? IS NULL OR r.project=?) AND (? IS NULL OR r.id > ?)
         AND NOT EXISTS (SELECT 1 FROM success_records s WHERE s.supersedes = r.id) ORDER BY r.id`,
-      str(project), str(project), str(after), str(after))
+      str(project), str(project), str(after), str(after)))
       .filter((r) => this.#seesProject(r.project, viewer) && (key === null || canonical(parse(r.matter)) === key));
     const page = rows.slice(0, n);
+    /* Own kinds: a page followed by more is not empty. */
     return { ok: true, records: page.map((r) => this.#successAnswer(r, viewer)), truncated: rows.length > n,
-             ...(rows.length > n ? { next: page[page.length - 1].id } : {}) };
+             ...(rows.length > n ? { next: /** @type {SuccessRow} */ (page[page.length - 1]).id } : {}) };
   }
 
   /* ===================================================================== *
@@ -1687,13 +1924,17 @@ export class Consequences {
    * ===================================================================== */
 
   /** R22: `{carry, case, text?, author, viewer}`, `carry` one of `{success: id}`, `{addressed: part}` or
-   *  `{cure: {determination, standard}}` (the job's reading, J1). Answers carryOutcome's answer. */
+   *  `{cure: {determination, standard}}` (the job's reading, J1). Answers carryOutcome's answer.
+   *  @param {CarryArgs} [args] @returns {Refusal | Given} this module's refusal, conformance's passed through, or
+   *  case-inputs' `carryOutcome`'s answer (case-inputs states no kinds of its own yet) */
   outcomeCarry({ carry = null, case: caseId = null, text = null, author = null, viewer = null } = {}) {
     if (machine(author))
       return refuse("MACHINE_CANNOT_CARRY", localize("consequences.index.carrying_an_outcome_into_a", "carrying an outcome into a case's next edition is a member's act.{NOTHING}", { NOTHING: String(NOTHING) }));
     const who = viewer ?? str(author);
+    /** @type {GivenRecord} */
     const c = isObj(carry) ? carry : {};
     const which = ["success", "addressed", "cure"].filter((k) => c[k] !== undefined && c[k] !== null);
+    /** @type {Carrying} */
     let out;
     if (which.length !== 1) return noSuchSuccessRecord(null, true, localize("consequences.index.a_carry_names_one", "a carry names one of {success}, {addressed} or {cure}", { success: "success", addressed: "addressed", cure: "cure" }));
     if (which[0] === "success") {
@@ -1701,7 +1942,8 @@ export class Consequences {
       if (!r) return noSuchSuccessRecord(c.success, true);
       const next = this.#successSuccessor(r.id);
       if (next) return successSuperseded(r.id, next);
-      out = { record: r.id, ref: null, kind: CARRY_KINDS.success, text: r.statement, cites: citesOf(parse(r.evidence) || []),
+      /* Own channel: the record's evidence column, a list as `#successLand` wrote it. */
+      out = { record: r.id, ref: null, kind: CARRY_KINDS.success, text: r.statement, cites: citesOf(/** @type {GivenList | null} */ (parse(r.evidence)) || []),
               on: r.changed_on };
     } else if (which[0] === "addressed") {
       const p = this.#part(c.addressed, who);
@@ -1710,7 +1952,8 @@ export class Consequences {
       if (!a || a.state !== "addressed")
         return refuse("CARRY_NOT_ADDRESSED", localize("consequences.index.bundle_id_s_latest_statement", "{bundle_id}'s latest statement is {v1}, not addressed.{NOTHING}", { bundle_id: String(p.bundle_id), v1: String(a ? a.state : "none"), NOTHING: String(NOTHING) }),
                       { part: p.bundle_id });
-      out = { record: p.bundle_id, ref: null, kind: CARRY_KINDS.addressed, text: a.reason, cites: citesOf(parse(a.evidence) || []),
+      /* Own channel: the addressed record's evidence column, a list as `addressedRecord` wrote it. */
+      out = { record: p.bundle_id, ref: null, kind: CARRY_KINDS.addressed, text: a.reason, cites: citesOf(/** @type {GivenList | null} */ (parse(a.evidence)) || []),
               on: String(a.at).slice(0, 10) };
     } else {
       const cure = this.#standingCure(c.cure, who);
@@ -1732,17 +1975,23 @@ export class Consequences {
   /* R22: the standing cure link of a determination and standard (`conformance.curesOf`, its R37), with the curing
      determination's act date and findings (`determinationRead`): `{determination, standard, on, cites}`, conformance's
      refusal passed through, or CARRY_NO_CURE. */
+  /** @param {Given} cure @param {string | null} who @returns {StandingCure | Refusal | GivenRecord} a standing cure, this
+   *  module's refusal, or conformance's passed through (conformance states no kinds of its own yet) */
   #standingCure(cure, who) {
+    /** @type {GivenRecord} */
     const k = isObj(cure) ? cure : {};
     const conf = this.conformance;
     if (!str(k.determination) || !str(k.standard) || !conf || typeof conf.curesOf !== "function")
       return noCure(k);
+    /** @type {Given} */
     let res;
-    try { res = conf.curesOf({ determination: k.determination.trim(), standard: k.standard.trim(), viewer: who ?? INTERNAL }); }
+    /* Own channel (case 4): the determination and standard the caller names, strings by the checks above. */
+    try { res = conf.curesOf({ determination: /** @type {string} */ (k.determination).trim(), standard: /** @type {string} */ (k.standard).trim(), viewer: who ?? INTERNAL }); }
     catch { return noCure(k); }
     if (isObj(res) && res.ok === false) return res;
-    const link = standingLink(res, k.standard.trim());
+    const link = standingLink(res, /** @type {string} */ (k.standard).trim());
     if (!link || link.cure_standing === false || !str(link.cure)) return noCure(k);
+    /** @type {Given} */
     let d = null;
     try { d = conf.determinationRead({ id: link.cure, viewer: who ?? INTERNAL }); } catch { d = null; }
     const body = isObj(d) && d.ok !== false ? (isObj(d.determination) ? { ...d, ...d.determination } : d) : null;
@@ -1751,7 +2000,7 @@ export class Consequences {
     const on = typeof when === "string" ? when : isObj(when) ? when.value ?? null : null;
     const findings = (Array.isArray(body.findings) ? body.findings : [])
       .map((f) => (typeof f === "string" ? f : isObj(f) ? f.finding ?? f.id ?? null : null)).filter((x) => str(x));
-    return { ok: true, determination: k.determination.trim(), standard: k.standard.trim(),
+    return { ok: true, determination: /** @type {string} */ (k.determination).trim(), standard: /** @type {string} */ (k.standard).trim(),
              on: typeof on === "string" ? on.slice(0, 10) : null, cites: findings.map((f) => ({ kind: "finding", ref: f })) };
   }
 }
