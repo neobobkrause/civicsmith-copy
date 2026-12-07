@@ -224,6 +224,7 @@ import {
 /** A segment that ran, and how it ended (R91). @typedef {{response: Response, end: SegmentEnd | null}} SegmentRan */
 /** A Durable Object's storage, as the shell's two classes use it. @typedef {{setAlarm: (at: number) => Promise<void>, get: (key: string) => Promise<unknown>, put: (key: string, value: unknown) => Promise<void>}} DurableStorage */
 /** A Durable Object's state. @typedef {{storage: DurableStorage}} DurableState */
+/** The check record's state: its storage read and written, never an alarm (R110). @typedef {{storage: {get: (key: string) => Promise<unknown>, put: (key: string, value: unknown) => Promise<void>}}} CheckState */
 /** R91: a segment's end, as the `segment_end` tick carries it. @typedef {{by?: unknown, done?: unknown, refusals: string[], error?: string}} SegmentEnd */
 
 /* THE MODEL HALF (`agent-model`, T33-55; R58). It runs a judgement's turns inside a step, under the account that serves
@@ -885,7 +886,7 @@ export class SegmentDriver {
    answers `{ok: true, checked, version}`; `POST /check` with `{version}` records a pass (R111's `check` step makes it).
    Only the gate reads it (`remoteReady`); it is not a store of the record and writes nothing of it. */
 export class CheckRecord {
-  /** @param {DurableState} state */
+  /** @param {CheckState} state */
   constructor(state) { this.state = state; }
 
   /** @param {Request} req @returns {Promise<Response>} */
