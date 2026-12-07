@@ -5,7 +5,7 @@
    through the real retrieval, membership and leg-earning. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, V } from "./fixture.mjs";
+import { world, V, present } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { Inquiry } from "../../../src/inquiry/index.mjs" */
 /** @import { Retrieval } from "../../../src/retrieval/index.mjs" */
@@ -24,13 +24,22 @@ function setup() {
   assert.equal(r.ok, true, JSON.stringify(r));
   return { w, open, hidden };
 }
+/* Each read's `projects`, in the order read; an answer without the member reads nothing (undefined), and a refusal of
+   documentWaits, which has no list to read the first of, fails here. */
 /** @param {World} w @param {string} id @param {string} viewer */
-const reads = async (w, id, viewer) => ({
-  document: (await w.retrieval.projection({ bundleId: id, viewer }))?.projects,
-  stateHistory: w.k.stateHistory(id, viewer).projects,
-  documentWaits: w.k.documentWaits({ questions: [id], viewer }).questions[0]?.projects,
-  questionWaits: w.k.questionWaits({ question: id, viewer }).projects,
-});
+const reads = async (w, id, viewer) => {
+  const document = (await w.retrieval.projection({ bundleId: id, viewer }))?.projects;
+  const history = w.k.stateHistory(id, viewer);
+  const waits = w.k.documentWaits({ questions: [id], viewer });
+  if (!waits.ok) return assert.fail(`refused: ${waits.reason}`);
+  const asked = w.k.questionWaits({ question: id, viewer });
+  return {
+    document,
+    stateHistory: "projects" in history ? history.projects : undefined,
+    documentWaits: waits.questions[0]?.projects,
+    questionWaits: "projects" in asked ? asked.projects : undefined,
+  };
+};
 
 test("R60 each read answering a question to a member answers the projects R14 shows her, never a hidden one", async () => {
   const { w, open, hidden } = setup();
@@ -55,7 +64,8 @@ test("R60 negative controls: a read that answers no question to a member carries
   assert.equal(await w.retrieval.projection({ bundleId: Q, viewer: null }), null, "the gated answer stays gated");
   w.k.legEarning.projectsShownOn = () => { throw new Error("boom"); };
   for (const [read, projects] of Object.entries(await reads(w, Q, V("alice")))) assert.equal(projects, null, read);
-  assert.match(w.k.stateHistory(Q, V("alice")).projects_undetermined, /could not be read/);
+  const undetermined = w.k.stateHistory(Q, V("alice"));
+  assert.match(present("projects_undetermined" in undetermined ? undetermined.projects_undetermined : undefined, "match"), /could not be read/);
   assert.deepEqual(w.k.projectsOf(Q, V("alice")), { projects: null, projects_undetermined: word("inquiry.projects_undetermined") });
 });
 
