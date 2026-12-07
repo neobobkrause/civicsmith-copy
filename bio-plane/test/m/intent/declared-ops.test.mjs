@@ -55,7 +55,7 @@ const named = (codes, strict = false) => (answer, field) => {
 const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (given) => {
   const env = setup ? await setup() : await (mkWorld());
   const fields = adapt ? adapt(given, env) : given;
-  const q = new URLSearchParams({ op, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });
+  const q = new URLSearchParams({ op: String(op), ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });
   const url = new URL("http://x/?" + q);
   return invoke ? await invoke(url, fields, env, op) : await (asAlice(url, fields, env, op));
 };
