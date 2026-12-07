@@ -298,6 +298,18 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @typedef {{ project?: unknown, aspiration?: unknown, reason?: unknown, author?: unknown, viewer?: unknown }} DepartArgs */
 /** @typedef {{ aspiration?: unknown, note?: unknown, author?: unknown, viewer?: unknown }} DeadEndArgs */
 /** @typedef {{ aspiration?: unknown, taught?: unknown, author?: unknown, viewer?: unknown }} RetireArgs */
+/** R9–R11, R37: a refusal an act on an aspiration answers: its own, promotion's, or membership's (R9's authority,
+ *  through its `projectAuthority` and `notAnAdmin`). @typedef {IntentRefusal | WriteRefused | ExistenceRefusal<string> | (RowRefusal & { project: string, act: string, needs: string })} AspirationActRefused */
+/** R9: what `declareAspiration` answers. @typedef {AspirationActRefused | { ok: true, aspiration: string, scope: string, owner: string | null, state: string, author: string, at: string }} DeclareAspirationAnswer */
+/** R37: what `recordDeadEnd` answers. @typedef {AspirationActRefused | { ok: true, aspiration: string, note: string, author: string, at: string }} DeadEndAnswer */
+/** R11: what `retireAspiration` answers. @typedef {AspirationActRefused | { ok: true, aspiration: string, state: string, taught: string, author: string, at: string }} RetireAnswer */
+/** K3: the ops `intentOps` hands the control plane, each answering as its method does.
+ *  @typedef {{ objectivecondition: () => SetConditionAnswer, objectiveprogress: () => ProgressAnswer, objectivegaps: () => GapsAnswer,
+ *    goaldeclare: () => DeclareGoalAnswer, goallink: () => LinkAnswer, goalclose: () => CloseGoalAnswer, goal: () => ReadGoalAnswer,
+ *    aspirationdeclare: () => DeclareAspirationAnswer, aspirationdepart: () => DepartAnswer, aspirationdeadend: () => DeadEndAnswer,
+ *    aspirationretire: () => RetireAnswer, aspirations: () => AspirationsAnswer, aspirationcontacts: () => ContactsAnswer,
+ *    pursuit: () => PursuitAnswer, intentproposals: () => ProposalsAnswer, triage: () => TriageAnswer,
+ *    workobjective: () => Promise<WorkAnswer> }} IntentOps */
 /** @typedef {{ project?: unknown, member?: unknown, viewer?: unknown, retired?: unknown }} AspirationsArgs */
 /** @typedef {{ aspiration?: unknown, viewer?: unknown }} PursuitArgs */
 /** @typedef {{ project?: unknown, viewer?: unknown }} ProposalsArgs */
@@ -363,6 +375,11 @@ const messageOf = (e) => {
   const caught = /** @type {{ message?: unknown } | null | undefined} a caught value, read for its message */ (e);
   return String(caught && caught.message || caught);
 };
+/** What a call answers, or the value it threw (R2: a value this module's own code caught).
+ *  @template T @param {() => T} call @returns {{ threw: false, answer: T } | { threw: true, caught: unknown }} */
+const attempt = (call) => {
+  try { return { threw: false, answer: call() }; } catch (e) { return { threw: true, caught: e }; }
+};
 /** The entry at `i` of a list every caller reads below its length; a TypeError past it, as reading a member of nothing
  *  is. @template T @param {readonly T[]} list @param {number} i @returns {T} */
 const entryAt = (list, i) => {
@@ -397,6 +414,9 @@ const AUTHORS_PAGE = 64;
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 /** @param {unknown} v @returns {v is Obj} */
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+/** A map's member `k`, as `(isObj(v) ? v : {})[k]` reads it: none for a value that is not a map.
+ *  @param {unknown} v @param {string} k @returns {unknown} */
+const memberOf = (v, k) => (isObj(v) ? v[k] : undefined);
 /** @param {number} n @returns {string} */
 const rand = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
 /* An empty author is a machine's: nothing a person did (R2's "an empty or machine author"). */
@@ -414,7 +434,7 @@ const bodyText = (s) => String(s).trim().replace(/^#/gm, " #");
 
 export class Intent {
   /** @type {Map<string, ProposalReader>} */
-  #sources = new Map();   // kind -> reader (R15)
+  #sources = new Map(/** @type {[string, ProposalReader][]} */ ([]));   // kind -> reader (R15)
   /** @type {NoneExistsReader | null} */
   #noneExists = null;     // R33: the reader of records requests answered that no such record exists
 
@@ -466,7 +486,7 @@ export class Intent {
   #when() { return second(this.now()); }
 
   /** The module's tables (R24). @returns {void} */
-  migrate() { migrateIntent(this.sql); }
+  migrate() { migrateIntent({ exec: (query) => this.sql.exec(query) }); }
 
   /* ===================================================================== *
    * READING THE RECORD
@@ -526,27 +546,35 @@ export class Intent {
   /** @param {string} id @param {string} type @param {string} text @param {string} author @param {Obj} [extra] @returns {PromoteAnswer} */
   #create(id, type, text, author, extra = {}) {
     const fm = parseFm(text) || {};
-    return this.promotion.promote({ bundleId: id, base: null, snapKey: `${this.#when().replace(/[-:]/g, "")}_${rand(4)}`,
+    /** @type {Record<string, unknown>} the package, `extra`'s members last, as spreading them reads */
+    const pkg = { bundleId: id, base: null, snapKey: `${this.#when().replace(/[-:]/g, "")}_${rand(4)}`,
       author, files: [{ path: "bundle.md", text }],
       meta: { object_type: type, title: fm.title, current_state: fm.current_state, created: fm.created,
-              last_updated: fm.last_updated }, ...extra });
+              last_updated: fm.last_updated } };
+    for (const [k, v] of Object.entries(extra)) pkg[k] = v;
+    return this.promotion.promote(pkg);
   }
 
   /** @param {HeldDoc} d @param {string} text @param {string} author @param {unknown} viewer @param {Obj} [extra] @returns {PromoteAnswer} */
   #revise(d, text, author, viewer, extra = {}) {
     const fm = parseFm(text) || {};
-    const carried = present(this.record.livePaths(d.id), "live path").filter((p) => p !== "bundle.md").map((path) => {
+    const carried = present(this.record.livePaths(d.id), "live path").filter((p) => p !== "bundle.md").map(
+      /** @param {string} path @returns {{ path: string, text: string, sha256: string } | { path: string, blobSha: string | null, sha256: string, bytes: number }} */
+      (path) => {
       const f = present(this.record.readFile(d.id, path), path);
       return "text" in f ? { path, text: f.text, sha256: f.sha256 }
                                         : { path, blobSha: f.blobSha, sha256: f.sha256, bytes: f.bytes };
     });
     const member = this.#memberOf(author);
-    return this.promotion.promote({ bundleId: d.id, base: d.head.bundleSha,
+    /** @type {Record<string, unknown>} the package, `extra`'s members last, as spreading them reads */
+    const pkg = { bundleId: d.id, base: d.head.bundleSha,
       snapKey: `${this.#when().replace(/[-:]/g, "")}_${rand(4)}`, author,
       files: [{ path: "bundle.md", text }, ...carried],
       meta: { object_type: d.type, title: fm.title, current_state: fm.current_state, prior_state: fm.prior_state ?? null,
               created: fm.created, last_updated: fm.last_updated },
-      actorIdentity: author, actorViewer: viewer ?? author, actorMemberId: member, ...extra });
+      actorIdentity: author, actorViewer: viewer ?? author, actorMemberId: member };
+    for (const [k, v] of Object.entries(extra)) pkg[k] = v;
+    return this.promotion.promote(pkg);
   }
 
   /* ===================================================================== *
@@ -584,9 +612,7 @@ export class Intent {
     return null;
   }
 
-  /* `c` is left unstated: promotion states its `head` and `promotedState` as unknown (its StepContext), which this
-     check reads as the head row and the state named. */
-  /** @param {string} type */
+  /** @param {StepContext} c @param {string} type */
   #checkPursuit(c, type) {
     const fm = c.docFm || {};
     const author = c.author;
@@ -596,7 +622,12 @@ export class Intent {
     if (notMember) return notMember;
     /* R26: the state machine. A creation starts at the first state; a revision moves only forward, once. */
     const [first, last] = type === GOAL ? ["open", "closed"] : ["held", "retired"];
-    const from = c.head ? c.head.currentState : null, to = c.promotedState;
+    const head = c.head;
+    /* promotion states the head row and the state named as unknown (its StepContext): the head is record-core's
+       BundleHead, a map whenever one is held, read for its `currentState`; the refusal below carries both as they
+       came, as the words RefusalExtra names */
+    const from = /** @type {string | null} the head's state, or none for a creation */ (head ? (isObj(head) ? head.currentState : undefined) : null);
+    const to = /** @type {string | null | undefined} the state the promotion names */ (c.promotedState);
     const legal = c.head ? (to === from || (from === first && to === last)) : to === first;
     /* DEC-49 REGION is-pursuit-state-move */
     if (!legal)
@@ -653,7 +684,7 @@ export class Intent {
       && (c.relation == null || (typeof c.relation === "string" && this.entities.relationKinds().includes(c.relation)))
       && (c.filter == null || (isObj(c.filter) && Object.entries(c.filter).every(([k, v]) => /^[a-z][a-z0-9_]{0,39}$/.test(k)
                                                                 && (k === "amount" ? amountShape(v).ok : TOKEN.test(String(v))))))
-      && isObj(c.required) && (c.required.stages == null || (Array.isArray(c.required.stages)
+      && isObj(c.required) && (c.required.stages == null || (isList(c.required.stages)
                                                                && c.required.stages.every((s) => TOKEN.test(String(s)))))
       && isObj(c.satisfied);
     /* DEC-49 REGION is-condition-shaped */
@@ -726,8 +757,7 @@ export class Intent {
       const inq = this.#lazy(this.inquiryRef);
       if (!inq || typeof inq.personFacts !== "function") return null;
       const who = machine(viewer) ? null : str(viewer);
-      /** @type {Map<string, Obj>} */
-      const facts = new Map();
+      const facts = new Map(/** @type {[string, Obj][]} */ ([]));
       /** @param {string} t @param {string | null} subject */
       const ask = (t, subject) => {
         const got = inq.personFacts({ text: t, subject, viewer: who });
@@ -797,7 +827,7 @@ export class Intent {
        it as one) */
     if (c && isObj(c.filter) && "amount" in c.filter) {
       const amount = amountShape(c.filter.amount);
-      if (amount.ok) c.filter = { ...c.filter, amount: amount.amount };
+      if (amount.ok) c.filter = Object.fromEntries([...Object.entries(c.filter), ["amount", amount.amount]]);
     }
     const at = this.#when();
     let text = removeBlock(textOf(p.doc), CONDITION_KEY);
@@ -869,7 +899,8 @@ export class Intent {
       /** @type {MatchedInstance} */
       const row = { entity_id: eid, entity_label: inst.entity ? inst.entity.label : null,
                     grade: inst.grade ?? null, grade_determined: inst.grade_determined === true,
-                    definition_version: inst.definition_version, ...(amount ? { amount } : {}) };
+                    definition_version: inst.definition_version };
+      if (amount) row.amount = amount;
       matched.push(row);
       if (unevaluable) {
         undetermined.push({ ...row, why: unevaluable });
@@ -959,15 +990,16 @@ export class Intent {
     /** @param {string} why @param {{ code?: string, facts?: (string | null)[], total?: Figure }} [extra] @returns {AmountAnswer} */
     const open = (why, extra = {}) => ({ ...base, ...extra, passes: null, why });
     /** @type {MoneyAsk} */
-    const ask = { entity: entityId, kinds: a.kinds, phases: a.phases, ...(a.period ? { period: a.period } : {}),
-                  limit: AMOUNT_FACTS_MAX };
-    let read;
-    try { read = this.money.moneyOf({ ...ask, viewer: PLANE_VIEWER }); }
-    catch (e) { return open(word("intent.money_answer", { entry: String(messageOf(e).slice(0, 120)) })); }
-    if (!read || read.ok === false)
-      return open(word("intent.money_refuses_read", { read: String(read ? ("reason" in read ? read.reason : undefined) : "no answer"),
-                                                      read_2: String(read && "detail" in read && read.detail ? `: ${read.detail}` : "") }),
-                  read && "reason" in read && read.reason ? { code: read.reason } : {});
+    const ask = a.period ? { entity: entityId, kinds: a.kinds, phases: a.phases, period: a.period, limit: AMOUNT_FACTS_MAX }
+      : { entity: entityId, kinds: a.kinds, phases: a.phases, limit: AMOUNT_FACTS_MAX };
+    const readTried = attempt(() => this.#moneyOf(ask, PLANE_VIEWER));
+    if (readTried.threw) return open(word("intent.money_answer", { entry: String(messageOf(readTried.caught).slice(0, 120)) }));
+    const read = readTried.answer;
+    if (!read || read.ok === false) {
+      const why = word("intent.money_refuses_read", { read: String(read ? ("reason" in read ? read.reason : undefined) : "no answer"),
+                                                      read_2: String(read && "detail" in read && read.detail ? `: ${read.detail}` : "") });
+      return read && "reason" in read && read.reason ? open(why, { code: read.reason }) : open(why);
+    }
     const ids = (read.facts || []).map((f) => f.fact_id);
     const shown = this.#factsSeen(ask, ids, viewer);
     if (read.truncated)
@@ -977,13 +1009,14 @@ export class Intent {
       return open(word("intent.money_fact_state", { undetermined: String(read.undetermined.length) }), { facts: shown });
     if (!ids.length)
       return open(word("intent.record_holds_money"));
-    let sum;
-    try { sum = this.money.summable({ factIds: ids, viewer: PLANE_VIEWER }); }
-    catch (e) { return open(word("intent.money_answer", { entry: String(messageOf(e).slice(0, 120)) }), { facts: shown }); }
-    if (!sum || sum.ok !== true)
-      return open(word("intent.facts_summed", { sum: String(sum ? ("reason" in sum ? sum.reason : undefined) : "no answer"),
-                                                sum_2: String(sum && "detail" in sum && sum.detail ? `: ${sum.detail}` : "") }),
-                  { facts: shown, ...(sum && "reason" in sum && sum.reason ? { code: sum.reason } : {}) });
+    const sumTried = attempt(() => this.money.summable({ factIds: ids, viewer: PLANE_VIEWER }));
+    if (sumTried.threw) return open(word("intent.money_answer", { entry: String(messageOf(sumTried.caught).slice(0, 120)) }), { facts: shown });
+    const sum = sumTried.answer;
+    if (!sum || sum.ok !== true) {
+      const why = word("intent.facts_summed", { sum: String(sum ? ("reason" in sum ? sum.reason : undefined) : "no answer"),
+                                                sum_2: String(sum && "detail" in sum && sum.detail ? `: ${sum.detail}` : "") });
+      return sum && "reason" in sum && sum.reason ? open(why, { facts: shown, code: sum.reason }) : open(why, { facts: shown });
+    }
     /** @type {Figure | Refusal | null} */
     let sumOf = null;
     for (const f of read.facts) {
@@ -1007,12 +1040,20 @@ export class Intent {
     return open(word("intent.total_reading_rounded"), { total, facts: shown });
   }
 
+  /* R31: money's read of the facts `ask` names, as `viewer` (its R9): `ask`'s fields written out, then the viewer. */
+  /** @param {MoneyAsk} ask @param {unknown} viewer */
+  #moneyOf(ask, viewer) {
+    const { entity, kinds, phases, limit } = ask;
+    return ask.period ? this.money.moneyOf({ entity, kinds, phases, period: ask.period, limit, viewer })
+      : this.money.moneyOf({ entity, kinds, phases, limit, viewer });
+  }
+
   /* R5, R31: the fact ids beside an instance, each null when the viewer may not see that fact. */
   /** @param {MoneyAsk} ask @param {string[]} ids @param {unknown} viewer @returns {(string | null)[]} */
   #factsSeen(ask, ids, viewer) {
     if (viewer == null || viewer === PLANE_VIEWER || !ids.length) return ids;
-    let seen;
-    try { seen = this.money.moneyOf({ ...ask, viewer }); } catch { seen = null; }
+    const seenTried = attempt(() => this.#moneyOf(ask, viewer));
+    const seen = seenTried.threw ? null : seenTried.answer;
     const visible = new Set([...((seen && "facts" in seen && seen.facts) || []),
                              ...((seen && "undetermined" in seen && seen.undetermined) || [])].map((f) => f.fact_id));
     return ids.map((id) => (visible.has(id) ? id : null));
@@ -1117,14 +1158,14 @@ export class Intent {
     /** @type {[string, unknown][]} */
     const lists = [["address", addresses], ["bundle", bundles], ["request", requests]];
     for (const [kind, list] of lists)
-      for (const id of Array.isArray(list) ? list : []) named.push({ kind, id: typeof id === "string" ? id : null });
+      for (const id of isList(list) ? list : []) named.push({ kind, id: typeof id === "string" ? id : null });
     const truncated = named.length > SERVES_MAX;
     const subjects = named.slice(0, SERVES_MAX);
     /** @param {{ kind: string, id: string | null }} x @returns {Serves} */
     const empty = (x) => ({ kind: x.kind, id: x.id, gaps: [], aspirations: [] });
-    let ctx;
-    try { ctx = this.#servesContext(); }
-    catch { return { ok: true, serves: subjects.map(empty), truncated, context_truncated: false }; }
+    const ctxTried = attempt(() => this.#servesContext());
+    if (ctxTried.threw) return { ok: true, serves: subjects.map(empty), truncated, context_truncated: false };
+    const ctx = ctxTried.answer;
     const serves = subjects.map((x) => {
       try {
         if (!x.id) return empty(x);
@@ -1150,8 +1191,7 @@ export class Intent {
      aspirations in id order, held or retired and of any scope (N323), the held ones of group or project scope; `cut`
      says either walk was cut. */
   #servesContext() {
-    /** @type {Map<SqlValue | undefined, Set<string>>} */
-    const gapsByBundle = new Map();
+    const gapsByBundle = new Map(/** @type {[SqlValue | undefined, Set<string>][]} */ ([]));
     /** @type {Gap[]} */
     const all = [];
     const walked = this.#projectsInOrder(PLANE_VIEWER, CONTEXT_MAX);
@@ -1174,10 +1214,8 @@ export class Intent {
     }
     const inForce = this.#heldAspirations(PLANE_VIEWER, CONTEXT_MAX);
     const held = inForce.held.filter((a) => a.scope === "group" || a.scope === "project");
-    /** @type {Map<string, Map<string, Departure>>} */
-    const departures = new Map();
-    /** @type {Map<string, Set<unknown>>} */
-    const concerned = new Map();
+    const departures = new Map(/** @type {[string, Map<string, Departure>][]} */ ([]));
+    const concerned = new Map(/** @type {[string, Set<unknown>][]} */ ([]));
     /** @type {{ rows: Map<unknown, RequestRef> | null }} */
     const requestsRead = { rows: null };
     /** @param {string} project */
@@ -1200,7 +1238,7 @@ export class Intent {
        LIMIT 1`, bundleId, JSON.stringify(keys));
     return {
       cut: walked.truncated || inForce.truncated,
-      /** @param {SqlValue | undefined} bundleId @returns {Iterable<string>} */
+      /** @param {SqlValue | undefined} bundleId @returns {Set<string> | string[]} */
       gapsOf: (bundleId) => gapsByBundle.get(bundleId) || [],
       /* R12's in force for the bundle's project (the group's less its departures, and the project's own); a bundle in
          no project is under the group's alone */
@@ -1208,7 +1246,7 @@ export class Intent {
       aspirationsOf: (bundleId) => {
         /* a bundle id is a register row's text (provenance R48) */
         const project = (typeof bundleId === "string" ? this.record.bundleInfo(bundleId) : null)?.project ?? null;
-        const gone = project ? departed(project) : new Map();
+        const gone = project ? departed(project) : new Map(/** @type {[string, Departure][]} */ ([]));
         return held.filter((a) => (a.scope === "group" ? !gone.has(a.id) : project !== null && a.owner === project))
           .filter((a) => placedIn(bundleId, a.progressions) || a.entities.some((e) => concerns(e).has(bundleId)))
           .map((a) => a.id);
@@ -1341,7 +1379,7 @@ export class Intent {
    * ===================================================================== */
 
   /** R9: declare an aspiration of the group, a project or a member. */
-  /** @param {DeclareAspirationArgs} [args] */
+  /** @param {DeclareAspirationArgs} [args] @returns {DeclareAspirationAnswer} */
   declareAspiration({ scope, owner = null, statement, entities = [], progressions = [], author, viewer = null } = {}) {
     const byMachine = aspirationMachineRefusal(author);
     if (byMachine) return byMachine;
@@ -1351,8 +1389,8 @@ export class Intent {
     if (typeof statement !== "string" || !str(statement)) return refusePursuitUnstated("an aspiration states what it holds to. Nothing was written.");
     const denied = this.#aspirationAuthority(scope, own, author, viewer ?? author);
     if (denied) return denied;
-    const ents = (Array.isArray(entities) ? entities : []).map(str).filter(Boolean);
-    const progs = (Array.isArray(progressions) ? progressions : []).map(str).filter(Boolean);
+    const ents = (isList(entities) ? entities : []).map(str).filter(Boolean);
+    const progs = (isList(progressions) ? progressions : []).map(str).filter(Boolean);
     const badEnt = ents.find((e) => !TOKEN.test(e) || !this.entities.has(e));
     if (badEnt) return noSuchEntity(badEnt);
     const badProg = progs.find((k) => { const d = TOKEN.test(k) && this.progressions.readProgression({ progressionKey: k });
@@ -1393,7 +1431,7 @@ export class Intent {
   }
 
   /** R11: a dead end, appended to the aspiration's pursuit record, dated and authored, never removed. */
-  /** @param {DeadEndArgs} [args] */
+  /** @param {DeadEndArgs} [args] @returns {DeadEndAnswer} */
   recordDeadEnd({ aspiration, note, author, viewer = null } = {}) {
     const byMachine = aspirationMachineRefusal(author);
     if (byMachine) return byMachine;
@@ -1417,7 +1455,7 @@ export class Intent {
   }
 
   /** R11: retire an aspiration with what pursuing it taught; it and its pursuit record stay readable. */
-  /** @param {RetireArgs} [args] */
+  /** @param {RetireArgs} [args] @returns {RetireAnswer} */
   retireAspiration({ aspiration, taught, author, viewer = null } = {}) {
     const byMachine = aspirationMachineRefusal(author);
     if (byMachine) return byMachine;
@@ -1488,8 +1526,7 @@ export class Intent {
                                                                   WHERE x.project_id=d.project_id
                                                                     AND x.aspiration_id=d.aspiration_id)
                               ORDER BY d.seq LIMIT ?`, project, DEPARTURES_MAX + 1));
-    /** @type {Map<string, Departure>} */
-    const latest = new Map();
+    const latest = new Map(/** @type {[string, Departure][]} */ ([]));
     for (const r of rows.slice(0, DEPARTURES_MAX))
       latest.set(r.aspiration_id, { aspiration: r.aspiration_id, reason: r.reason, author: r.author, at: r.at, notable: true });
     return { latest, truncated: rows.length > DEPARTURES_MAX };
@@ -1514,7 +1551,7 @@ export class Intent {
                aspirations: gone.filter((a) => (project && a.scope === "project" && a.owner === project)
                                               || (member && a.scope === "member" && a.owner === str(member))),
                limit: ASPIRATIONS_MAX, truncated };
-    const dep = project ? this.#departures(project) : { latest: new Map(), truncated: false };
+    const dep = project ? this.#departures(project) : { latest: new Map(/** @type {[string, Departure][]} */ ([])), truncated: false };
     const departed = dep.latest;
     const group = held.filter((a) => a.scope === "group" && !departed.has(a.id));
     const own = project ? held.filter((a) => a.scope === "project" && a.owner === project) : [];
@@ -1799,9 +1836,7 @@ export class Intent {
     if (act === "adopt") {
       /* R32 (D13): adopting a proposal into the objective carries inquiry R59's warning when the proposal names a person
          in no public role (its question's words, its basis's entity, its instances' entities); never refused. */
-      /** @type {Obj} */
-      const b = isObj(found.basis) ? found.basis : {};
-      warning = this.#warningFor(questionOf(found), [b.entity, ...(Array.isArray(found.instances) ? found.instances : [])
+      warning = this.#warningFor(questionOf(found), [memberOf(found.basis, "entity"), ...(Array.isArray(found.instances) ? found.instances : [])
         .map((x) => (isObj(x) ? x.entity_id : null))].filter((x) => typeof x === "string"), str(author));
       const target = present(proj, "project");   /* an adoption names its project: one named none was refused above */
       let text = appendItem(textOf(target), "objective_adoptions",
@@ -1860,11 +1895,14 @@ export class Intent {
       word("intent.surfaced_proposal", { key: String(found.key), source: String(found.source), kind: String(found.kind ?? "finding"), basis: String(JSON.stringify(found.basis ?? null)) }),
       "", "## Conclusion", "", word("conformance.falsify"), "", "## Session Log", "",
       `### Session ${at} | Surfaced | ${who}`, word("intent.changes_opened_proposal", { key: String(found.key) }), "", "## Review Notes", ""].join("\n");
-    return this.promotion.promote({ bundleId: id, base: null, snapKey: `${at.replace(/[-:]/g, "")}_${rand(4)}`, author: who,
+    /** @type {Record<string, unknown>} the package, its members in the order written */
+    const pkg = { bundleId: id, base: null, snapKey: `${at.replace(/[-:]/g, "")}_${rand(4)}`, author: who,
       files: [{ path: "bundle.md", text }],
-      meta: { object_type: "inquiry", current_state: "surfaced", created: at, last_updated: at },
-      ...(run ? { run } : {}), ...(str(assistantPrincipal) ? { assistantPrincipal: str(assistantPrincipal) } : {}),
-      actorViewer: viewer ?? null });
+      meta: { object_type: "inquiry", current_state: "surfaced", created: at, last_updated: at } };
+    if (run) pkg.run = run;
+    if (str(assistantPrincipal)) pkg.assistantPrincipal = str(assistantPrincipal);
+    pkg.actorViewer = viewer ?? null;
+    return this.promotion.promote(pkg);
   }
 
   /** R17 (called by `scheduler`): a question an assistant surfaced that no member has acted on within the instance's
@@ -1953,6 +1991,7 @@ export class Intent {
   /** @param {unknown} [now] unread: the earliest instant is answered past or not @returns {number | null} */
   ageDue(now) {
     try {
+      /** @type {number | null} */
       let best = null;
       for (const x of this.#ageable().list) if (best === null || x.at < best) best = x.at;
       return best;
@@ -1966,6 +2005,7 @@ export class Intent {
     try {
       const nowMs = this.#instantMs(now);
       if (!Number.isFinite(nowMs)) return null;
+      /** @type {number | null} */
       let best = null;
       for (const x of this.#ageable().list) if (x.at > nowMs && (best === null || x.at < best)) best = x.at;
       return best;
@@ -2004,8 +2044,16 @@ export class Intent {
     /** @type {WorkInstructions} */
     const instructions = { objective: p.doc.fm.objective ?? null, condition: (g.ok === true ? g.condition : undefined) ?? null,
                            gaps: (g.ok === true ? g.gaps : undefined) || [], authority: { kind: "objective", ref: p.doc.id }, reason: why };
-    const opened = await present(this.#lazy(this.aiRunsRef), "aiRuns").open({ ...(isObj(run) ? run : {}), contextType: "project",
-      contextId: p.doc.id, label: why, state: { instructions }, actor: this.#memberOf(author), viewer: viewer ?? author });
+    /* the caller's run fields, then this act's own, each replacing one of the same name, as spreading them reads */
+    /** @type {Record<string, unknown>} */
+    const args = Object.fromEntries(isObj(run) ? Object.entries(run) : []);
+    args.contextType = "project";
+    args.contextId = p.doc.id;
+    args.label = why;
+    args.state = { instructions };
+    args.actor = this.#memberOf(author);
+    args.viewer = viewer ?? author;
+    const opened = await present(this.#lazy(this.aiRunsRef), "aiRuns").open(args);
     return { ...(isObj(opened) ? opened : {}), project: p.doc.id, reason: why, instructions };
   }
 }
@@ -2119,7 +2167,7 @@ function captureRequestsNamed(basis) {
   const out = [];
   for (const k of ["capture_request", "capture_requests", "requests"]) {
     const v = basis[k];
-    for (const x of Array.isArray(v) ? v : v == null ? [] : [v]) if (typeof x === "string" && x) out.push(x);
+    for (const x of isList(v) ? v : v == null ? [] : [v]) if (typeof x === "string" && x) out.push(x);
   }
   return out;
 }
@@ -2195,7 +2243,7 @@ function shapedAmount(v) {
 }
 
 /* CONDITION_UNREADABLE's extra field: why the amount filter is unreadable, when it is. */
-/** @param {unknown} c @returns {{ amount_why: string } | {}} */
+/** @param {unknown} c @returns {RefusalExtra} */
 function amountFault(c) {
   const f = isObj(c) && isObj(c.filter) && "amount" in c.filter ? amountShape(c.filter.amount) : null;
   return f && !f.ok ? { amount_why: f.why } : {};
@@ -2215,25 +2263,26 @@ function figureOfFact(f) {
 }
 
 /* R16: the question a proposal opens, in words a member can read; an obstacle reads as such (Suggestions). */
-/* `p` is left unstated: a registered source's basis is any JSON it offers, and the question reads its
-   `stages_missing` as a list whatever it holds. */
-/** @returns {string} */
+/* A registered source's basis is any JSON it offers: the question reads its `stages_missing` as a list, a TypeError for
+   one held that is not, as joining what has no `join` is. */
+/** @param {Proposal} p @returns {string} */
 function questionOf(p) {
-  const b = isObj(p.basis) ? p.basis : {};
+  /** @param {string} k */
+  const b = (k) => memberOf(p.basis, k);
   if (p.source === "progressions")
-    return word("intent.stage_missing_flow", { stage_key: String(b.stage_key), progression_key: String(b.progression_key) });
-  if (p.kind === GAP_KIND)
-    return b.stages_missing
-      ? word("intent.fill_stages", { stages_missing: String(b.stages_missing.join(", ")), progression: String(b.progression), entity: String(b.entity) })
-      : word("intent.strengthen_weakest_link", { progression: String(b.progression), entity: String(b.entity) });
+    return word("intent.stage_missing_flow", { stage_key: String(b("stage_key")), progression_key: String(b("progression_key")) });
+  if (p.kind === GAP_KIND) {
+    const missing = b("stages_missing");
+    if (!missing) return word("intent.strengthen_weakest_link", { progression: String(b("progression")), entity: String(b("entity")) });
+    if (!isList(missing)) throw new TypeError("intent: a proposal's stages_missing is not a list");
+    return word("intent.fill_stages", { stages_missing: String(missing.join(", ")), progression: String(b("progression")), entity: String(b("entity")) });
+  }
   return word("intent.finding_show", { key: String(p.key) });
 }
 
 /** The ops whose handlers are this module's (K3): the control plane routes, authenticates and stamps them (`author`
  *  in the body; `viewer` in the URL, read after the body so a body cannot set it). The plane's route map spreads them. */
-/* What it hands back is left unstated: three of its ops answer membership's `notAnAdmin`, whose kind membership
-   re-exports from member-roster without naming it. */
-/** @param {Intent} i @param {URL} url @param {unknown} body the op's request body */
+/** @param {Intent} i @param {URL} url @param {unknown} body the op's request body @returns {IntentOps} */
 export function intentOps(i, url, body) {
   /** @param {string} k */
   const qp = (k) => url.searchParams.get(k);
