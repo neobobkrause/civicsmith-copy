@@ -93,6 +93,24 @@ export const dateText = (at) => (typeof at === 'string' ? at : isObj(at) ? `${at
  * @property {(arg: {ids: string[], viewer: unknown}) => unknown} titlesOf
  */
 /**
+ * A reader of events handed in instead of `events`' instance: the reads R13 and R29 make of it, `readEvent` (an
+ * event's kind and date) and `timeline` (R13), each answer read member by member.
+ * @typedef {Object} EventReads
+ * @property {(arg: {eventId: string, viewer: unknown}) => unknown} [readEvent]
+ * @property {(arg: {set: readonly unknown[], from: unknown, to: unknown, viewer: unknown}) => unknown} [timeline]
+ */
+/**
+ * A reader of money handed in instead of `money`'s instance: the money facts concerning an event (R13).
+ * @typedef {Object} MoneyReads
+ * @property {(arg: {entity: string, viewer: unknown}) => unknown} [moneyOf]
+ */
+/**
+ * A reader of names handed in instead of `entities`' instance: the canonical labels of at most 500 entity ids (R25,
+ * R26), `{labels: {[id]: {label, kind}}}` or the map itself.
+ * @typedef {Object} EntityLabels
+ * @property {(arg: {ids: string[], viewer: unknown}) => unknown} [labelsOf]
+ */
+/**
  * What every read of an instance works over: the owner registry, the clock and budget, the host passed to every owner
  * unchanged (K1563 (1)), and the instances R13, R25 and R29 read through, each given or made on first use.
  * @typedef {Object} Ctx
@@ -100,9 +118,9 @@ export const dateText = (at) => (typeof at === 'string' ? at : isObj(at) ? `${at
  * @property {() => number} now
  * @property {number} budget_ms
  * @property {unknown} [host]
- * @property {Events | (() => Events)} [events]
- * @property {Money | (() => Money)} [money]
- * @property {Entities | (() => Entities)} [entities]
+ * @property {Events | EventReads | (() => Events | EventReads)} [events]
+ * @property {Money | MoneyReads | (() => Money | MoneyReads)} [money]
+ * @property {Entities | EntityLabels | (() => Entities | EntityLabels)} [entities]
  * @property {Documents | (() => Documents)} [documents]
  */
 /** @import { Registry } from '../connection-grammar/index.mjs' */

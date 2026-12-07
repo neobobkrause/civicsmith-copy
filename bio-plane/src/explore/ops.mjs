@@ -24,11 +24,11 @@ import { localize } from '../setup-words/index.mjs';
  * One op's declaration (R27, R28): its classes, weight and description, and the fields it accepts and requires; a
  * required entry that is a list is met by any one of its fields.
  * @typedef {Object} DeclaredOp
- * @property {readonly string[]} classes
+ * @property {string[]} classes
  * @property {boolean} mutating
  * @property {string} weight
  * @property {string} description
- * @property {{accepts: readonly string[], requires: readonly (string | readonly string[])[]}} fields
+ * @property {{accepts: string[], requires: (string | string[])[]}} fields
  */
 
 /** @type {readonly ['presets', 'chain', 'flowsFrom', 'relationsOf', 'pathBetween', 'overlaps']} */

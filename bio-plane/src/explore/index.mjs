@@ -26,7 +26,7 @@ export { LEAD_SENTENCE } from './answer.mjs';
 export { INPUT_NOT_READ, CHAIN_MAX } from './rederive.mjs';
 /** @import { Registry } from '../connection-grammar/index.mjs' */
 /** @import { EntitiesHost } from '../entities/index.mjs' */
-/** @import { Ctx, Refusal, Documents } from './answer.mjs' */
+/** @import { Ctx, Refusal, Documents, EventReads, MoneyReads, EntityLabels } from './answer.mjs' */
 /** @import { Events } from '../events/index.mjs' */
 /** @import { Money } from '../money/index.mjs' */
 /** @import { Entities } from '../entities/index.mjs' */
@@ -39,9 +39,9 @@ export { INPUT_NOT_READ, CHAIN_MAX } from './rederive.mjs';
  * What `exploreOf` is handed beside the host (K1563 (1)).
  * @typedef {Object} ExploreDeps
  * @property {Registry} [registry] the owner registry; the plane's default when absent
- * @property {Events | (() => Events)} [events] `events`' instance, whose `timeline` R13 composes and whose `readEvent` names R29's event nodes
- * @property {Money | (() => Money)} [money] `money`'s instance, whose `moneyOf` R13 composes
- * @property {Entities | (() => Entities)} [entities] `entities`' instance, whose `labelsOf` names R25's nodes
+ * @property {Events | EventReads | (() => Events | EventReads)} [events] `events`' instance, whose `timeline` R13 composes and whose `readEvent` names R29's event nodes
+ * @property {Money | MoneyReads | (() => Money | MoneyReads)} [money] `money`'s instance, whose `moneyOf` R13 composes
+ * @property {Entities | EntityLabels | (() => Entities | EntityLabels)} [entities] `entities`' instance, whose `labelsOf` names R25's nodes
  * @property {Documents | (() => Documents)} [documents] the reader whose `titlesOf` names R29's document nodes
  * @property {() => number} [now] a clock in milliseconds
  * @property {number} [budget_ms] lowers the budget, never raises it
@@ -68,7 +68,7 @@ export const TIME_BUDGET_MS = BOUNDS.time_budget_ms;
  * The explore instance for one host (K1563 (1)): `host` is passed to every owner's `neighbours` unchanged. `deps`:
  * `registry` the owner registry (the plane's default when absent); `events` and `money` the instances whose
  * `timeline` and `moneyOf` R13 composes (by default `eventsOf(host)` and `moneyOf(host)`, reached on first use), `entities` the instance whose `labelsOf` names R25's nodes (by default `entitiesOf(host)`), `documents` the reader whose `titlesOf({ids, viewer})` names R29's document nodes (none by default: they stay unnamed); `now` a clock in milliseconds; `budget_ms` lowers the budget, never raises it.
- * @param {EntitiesHost | null} [host]
+ * @param {unknown} [host] the host every owner is handed unchanged; the plane's is a Durable Object's state or its storage
  * @param {ExploreDeps} [deps]
  * @returns {Explore}
  */
@@ -76,9 +76,11 @@ export function exploreOf(host, deps = {}) {
   const budget = typeof deps.budget_ms === 'number' && deps.budget_ms > 0 ? Math.min(deps.budget_ms, TIME_BUDGET_MS) : TIME_BUDGET_MS;
   /** @type {Ctx} */
   const c = { host, registry: deps.registry ?? defaultRegistry, now: deps.now ?? (() => performance.now()), budget_ms: budget };
-  const events = deps.events ?? (host ? () => eventsOf(host) : undefined);
-  const money = deps.money ?? (host ? () => moneyOf(host) : undefined);
-  const entities = deps.entities ?? (host ? () => entitiesOf(host) : undefined);
+  // The instances made on first use read the host as the store the plane wires (K1563 (1)).
+  const store = /** @type {EntitiesHost} a host the plane wires is a Durable Object's state or its storage */ (host);
+  const events = deps.events ?? (host ? () => eventsOf(store) : undefined);
+  const money = deps.money ?? (host ? () => moneyOf(store) : undefined);
+  const entities = deps.entities ?? (host ? () => entitiesOf(store) : undefined);
   if (events) c.events = events;
   if (money) c.money = money;
   if (entities) c.entities = entities;
