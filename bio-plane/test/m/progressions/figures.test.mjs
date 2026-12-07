@@ -4,15 +4,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { seeded, MEMBER } from "./fixture.mjs";
 import { progressionsOf, Progressions } from "../../../src/progressions/index.mjs";
+/** @import { FixtureValue } from './fixture.mjs' */
+/** @import { Refusal } from '../../../src/record-core/index.mjs' */
 
 const KEYS = ["progressionDefs", "progressionStages", "progressionDefVersions", "progressionStageVersions",
               "progressionInstances", "progressionExceptions", "proposalDispositions"];
+/** @type {{ readonly [figure: string]: string }} */
 const TABLE = { progressionDefs: "progression_defs", progressionStages: "progression_stages",
                 progressionDefVersions: "progression_def_versions", progressionStageVersions: "progression_stage_versions",
                 progressionInstances: "progression_instances", progressionExceptions: "progression_exceptions",
                 proposalDispositions: "proposal_dispositions" };
 const KEYED = new Set(["progressionInstances", "progressionExceptions"]);   // on bundle_id; the rest on none
-const pick = (o) => Object.fromEntries(KEYS.map((k) => [k, o[k]]));
+const pick = (/** @type {{ readonly [figure: string]: unknown }} */ o) => Object.fromEntries(KEYS.map((k) => [k, o[k]]));
 
 /* Two flows (one revised), two instances over three bundles, two exceptions, two decisions. */
 async function filled() {
@@ -44,10 +47,10 @@ test("R36: the seven figures are registered once at start through record-core's 
   const all = Object.keys(w.record.counts(null));
   assert.deepEqual(all.filter((k) => KEYS.includes(k)), KEYS);
   // held by this module: a second registration by it, or another module naming one of its figures, is refused
-  const again = w.record.registerCounts("progressions", ["somethingElse"], () => ({}));
+  const again = /** @type {Refusal} */ (w.record.registerCounts("progressions", ["somethingElse"], () => ({})));
   assert.deepEqual([again.ok, again.reason, again.heldBy], [false, "COUNTS_DECLARED", "progressions"]);
   for (const k of KEYS) {
-    const other = w.record.registerCounts("later-module", [k], () => ({}));
+    const other = /** @type {Refusal} */ (w.record.registerCounts("later-module", [k], () => ({})));
     assert.deepEqual([other.ok, other.reason, other.key, other.heldBy], [false, "COUNTS_DECLARED", k, "progressions"], k);
   }
   // registered once per storage: asking for the instance again registers nothing more
@@ -58,7 +61,8 @@ test("R36: the seven figures are registered once at start through record-core's 
 test("R36: with no hid each figure is its table's whole row count; with hid a bundle-keyed figure leaves out the hidden bundles' rows and the rest count every row; synchronous, writes nothing", async () => {
   const w = await filled();
   const before = w.snapshot();
-  const whole = Object.fromEntries(KEYS.map((k) => [k, w.count(TABLE[k])]));
+  /* every figure names its table (TABLE holds each of KEYS) */
+  const whole = Object.fromEntries(KEYS.map((k) => [k, w.count(/** @type {string} */ (TABLE[k]))]));
   // the fill reaches every figure, so a figure that ignored its table would show
   assert.deepEqual(whole, { progressionDefs: 2, progressionStages: 5, progressionDefVersions: 3, progressionStageVersions: 8,
                             progressionInstances: 4, progressionExceptions: 2, proposalDispositions: 2 });
@@ -67,12 +71,13 @@ test("R36: with no hid each figure is its table's whole row count; with hid a bu
   }
   assert.deepEqual(pick(w.record.counts(null)), whole);
   // the caller's hidden bundles, as the store's sight hands them: `{sql, args}`
-  const hidden = (...ids) => ({ sql: `(${ids.map(() => "?").join(",")})`, args: ids });
+  const hidden = (/** @type {string[]} */ ...ids) => ({ sql: `(${ids.map(() => "?").join(",")})`, args: ids });
   for (const ids of [["PROJ-1"], ["INFO-A", "PROJ-1"], ["INFO-B"], ["NO-SUCH"]]) {
     const hid = hidden(...ids);
+    /** @type {{ [figure: string]: FixtureValue | undefined }} */
     const want = Object.fromEntries(KEYS.map((k) => [k, KEYED.has(k)
-      ? w.rows(`SELECT bundle_id FROM ${TABLE[k]}`).filter((r) => !ids.includes(r.bundle_id)).length
-      : whole[k]]));
+      ? w.rows(`SELECT bundle_id FROM ${TABLE[k]}`).filter((r) => !/** @type {ReadonlyArray<FixtureValue | undefined>} */ (ids).includes(r.bundle_id)).length
+      : /** @type {{ readonly [figure: string]: FixtureValue | undefined }} */ (whole)[k]]));
     const got = w.p.counts(hid);
     assert.equal(typeof got.then, "undefined");           // a figure, never a promise
     assert.deepEqual(got, want, ids.join(","));
