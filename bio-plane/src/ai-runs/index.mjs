@@ -47,17 +47,17 @@ import { AI_RUNS_SCHEMA, AI_RUNS_TABLES, AI_RUNS_ADDED_COLUMNS } from "./schema.
 
 export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
 
-/** @import { JsonValue, Hid, MintExhausted } from "../record-core/index.mjs" */
+/** @import { JsonValue, JsonList, JsonRecord, Hid, MintExhausted } from "../record-core/index.mjs" */
 /** @import { Membership, SqlValue } from "../membership/index.mjs" */
 /** @import { StoreBinding } from "../store-place.mjs" */
 /** @import { Manifest, ManifestBundle, RerunAnswer, WorkProduct } from "../bias/index.mjs" */
 /** @import { MigratedSurfacing } from "../inquiry/index.mjs" */
-/** @import { StepContext } from "../promotion/index.mjs" */
+/** @import { StepContext, Obj as PromotionPackage } from "../promotion/index.mjs" */
 /** @import { Refusal as ObservationRefusal } from "../observation-log/vocabulary.mjs" */
 /** @import { ListenerRefusal as ListenerRefused } from "../steps/index.mjs" */
 /** @import { Steps, Created, StepsRefusal, ProjectRefusal, StepView } from "../steps/index.mjs" */
 /** @import { AiAccounts, ServedAccount, Refusal as AiAccountsRefusal } from "../ai-accounts/index.mjs" */
-/** @import { Refusal as RunRulesRefusal, UntestedLabel } from "../run-rules/index.mjs" */
+/** @import { Refusal as RunRulesRefusal, UntestedLabel, VerificationUnfit, TestBarUnfit } from "../run-rules/index.mjs" */
 
 /* ---- the kinds this module takes and hands back ---- */
 
@@ -463,7 +463,142 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
  *   | (JsonFields & {run: string | null, found: true, dispatched: false, dispatch?: undefined})
  *   | {run: string | null, found: true, dispatched: boolean, status: string | undefined, dispatch: DispatchOutcome, withheld?: undefined, code?: undefined}} DispatchMemberAnswer
  */
+/** op=airun's arguments: the run and the stamped viewer. @typedef {{run?: string | null, viewer?: RunViewer}} ReadArgs */
+/**
+ * REC-74: the bar a run was formed under, judged.
+ * @typedef {{in_force: boolean, basis: "unreadable" | "names-no-axis" | "recorded" | "none-recorded" | "context-has-no-project", stated: string, pair: {capture: string | null, connection: string | null} | null}} RunStandard
+ */
+/** PL-12: the lens in force now, as the run's read states it. @typedef {{in_force: boolean, statements_sha: string | null, bundles: readonly ManifestBundle[]}} LensNowBlock */
+/**
+ * D-85: the lens in force when the run opened, as the open recorded it; unreadable; or not recorded.
+ * @typedef {{recorded: true, in_force: boolean, statements_sha: string | null, scope: JsonValue, scope_id: JsonValue, bundles: JsonList, at: JsonValue}
+ *   | {recorded: true, unreadable: true, stated: string} | {recorded: false, stated: string}} LensAtOpenBlock
+ */
+/**
+ * PL-12, D-85: the run's bias block: whether a manifest was handed and in force, the manifest as recorded, the lens now,
+ * whether it moved (and against which), the lens at the open, and whether the hand was the lens in force.
+ * @typedef {Object} RunBias
+ * @property {boolean} in_force
+ * @property {string | null} stated
+ * @property {{scope: JsonValue, scope_id: JsonValue, statements_sha: string | null, bundles: JsonList} | null} manifest
+ * @property {LensNowBlock | null} now
+ * @property {boolean | null} moved
+ * @property {"at_open" | "handed" | null} moved_basis
+ * @property {LensAtOpenBlock} at_open
+ * @property {"in_force" | "stale" | null} hand
+ */
+/** R19: the stopping bound's or ending's sentence. @typedef {{kind: string, detail: string, bound: string, at: string | null}} RunCondition */
+/**
+ * R19: the run as the running-session surface reads it (UI-38): its fields, context, principals, budget, stopping
+ * condition, lens and bar, scratch, links and labels; the keys a run in mode `plan`, a step-run, a re-examination or the
+ * paying account's owner is answered besides.
+ * @typedef {Object} RunSession
+ * @property {string} id
+ * @property {string | null} label
+ * @property {string | null} mode
+ * @property {string} status
+ * @property {number} ticks
+ * @property {string} created
+ * @property {string} updated
+ * @property {string} expires
+ * @property {{type: string, id: string, questions?: string[]}} context
+ * @property {{plane: string, claude: string, ref: string | null, skill: string | null}} principal
+ * @property {BudgetRow[]} budget
+ * @property {RunCondition | null} condition
+ * @property {RunBias} bias
+ * @property {RunStandard} standard
+ * @property {JsonValue} state
+ * @property {string | null} rerun_of
+ * @property {JsonRecord | null} untested
+ * @property {string | null} project
+ * @property {string} [step]
+ * @property {string} [origin]
+ * @property {unknown} [cost] R76: ai-use's figures, whose kinds that module does not yet state
+ * @property {string | null} [plan]
+ * @property {string | null} [response]
+ */
+/** op=airun's answer. @typedef {{run: string | null, found: false, session: null} | {run: string | null | undefined, found: true, session: RunSession}} ReadAnswer */
+/** op=airuns' arguments. @typedef {{contextType?: unknown, contextId?: unknown, viewer?: RunViewer, limit?: unknown}} ListArgs */
+/** op=airuns' refusal of a malformed question (C-36.1–3). @typedef {{ok: false, reason: string, code: string, check: string | undefined, translation: string | undefined, detail: string}} ListRefused */
+/** op=airuns' answer: the runs in the context this viewer sees, newest first, bounded. @typedef {ListRefused | {ok: true, context: {type: string, id: string}, runs: RunSession[], count: number, limit: number, truncated: boolean}} ListAnswer */
+/** op=airunspawn's arguments. @typedef {{run?: string | null, half?: unknown, viewer?: RunViewer}} SpawnArgs */
+/**
+ * R23, R34: the search half's payload, every key named (no lens field, by construction).
+ * @typedef {{run: string, context: {type: string, id: string}, mode: string | null, skill: string | null, standard_pair: string | null, standard: RunStandard, budget: BudgetRow[], subjects: RunSubjects}} SpawnPayload
+ */
+/**
+ * op=airunspawn's answer: the payload, its bound, the composing half's lens block, and the fence's sentence.
+ * @typedef {{run: string | null, found: false, half: null, payload: null}
+ *   | {run: string | null | undefined, found: true, half: "compose" | "search", payload: SpawnPayload, limit: number, truncated: boolean, bias?: RunBias, fence: string}} SpawnAnswer
+ */
+/** op=airunlog's arguments. @typedef {{run?: string | null, viewer?: RunViewer, limit?: unknown}} LogArgs */
+/** A run's row of the observation log, as op=airunlog reads it. @typedef {{seq: number, at: string, level: string, subject: string | null, state: string, governed: number, condition: string | null, bound: string | null, terminal: number, detail: string | null, result_kind: string | null, result_ref: string | number | null}} LogRow */
+/**
+ * R24: one entry of a run's log: its ordinal within the run, its columns, the referent re-expressed in that ordinal, and
+ * its coverage.
+ * @typedef {{seq: number, at: string, level: string, subject: string | null, state: string, governed: boolean, condition: string | null, bound: string | null, terminal: boolean, detail: string | null, result_kind: string | null, result_ref: string | number | null, coverage: string}} LogEntry
+ */
+/**
+ * op=airunlog's answer: the entries, bounded, the stopping bound, and the vocabularies the entries are read in.
+ * @typedef {{run: string | null, found: false, entries: never[], stopped: null, limit: number, truncated: false}
+ *   | {run: string | null | undefined, found: true, status: string, entries: LogEntry[], limit: number, truncated: boolean, stopped: {bound: string, condition: string | null, at: string | null} | null, vocabulary: LogVocabulary}} LogAnswer
+ */
+/**
+ * The vocabularies op=airunlog's entries are read in (run-rules' own).
+ * @typedef {{states: typeof OBSERVATION_STATES, levels: typeof OBSERVATION_LEVELS, bounds: typeof RUN_BOUNDS, endings: typeof RUN_ENDINGS, coverage: typeof OBSERVATION_COVERAGE, coverage_undetermined: typeof OBSERVATION_COVERAGE_UNDETERMINED}} LogVocabulary
+ */
+/**
+ * R28: a run's facts a producer gates on.
+ * @typedef {Object} RunFacts
+ * @property {string} run
+ * @property {string} status
+ * @property {string | null} mode
+ * @property {string} context_type
+ * @property {string} context_id
+ * @property {string} principal_plane
+ * @property {string} principal_claude
+ * @property {JsonRecord | null} untested
+ * @property {string | null} project
+ * @property {string | null} [plan]
+ * @property {string | null} [response]
+ */
+/** R37: the run gate contradiction offers. @typedef {{found: false, running: false, refusal: null, run: null} | {found: true, running: boolean, run: RunFacts, refusal: RunRulesRefusal | null}} RunGate */
+/** run-rules R19: one verification as this record holds it. @typedef {{mode: string, run: string, verified_by: string, at: string, evidence: JsonValue}} Verification */
+/** run-rules R19: what a verification records: the mode, its first live run, the evidence, and the stamp of who records it. @typedef {{mode?: string | null, run?: string | null, evidence?: unknown, by?: string | null, at?: string | null}} VerificationArgs */
+/**
+ * run-rules R19: a verification refused (C-22.20), or recorded (or already held), with whether the next mode may deploy.
+ * @typedef {VerificationUnfit | {ok: false, code: "AI_RUN_VERIFICATION_UNFIT", check: string, translation: string, field: "run", detail: string}
+ *   | {ok: true, mode: string | null, run: string | null, verified_by: string | null, at: string, existed: boolean, next: {mode: string, deployable: boolean} | null}} VerificationAnswer
+ */
+/** R75: a test-bar result as the harness hands it. @typedef {{part?: unknown, set?: unknown, set_version?: unknown, false_alarm_rate?: unknown, passed?: unknown, graded_by?: unknown, at?: string | null}} TestBarArgs */
+/** R75: a test-bar result refused (C-22.22), or recorded. @typedef {TestBarUnfit | {ok: true, part: string, set: string, set_version: number, false_alarm_rate: number, passed: boolean, at: string}} TestBarAnswer */
+/** R75: a row of `ai_test_bar`. @typedef {{part: string, set_name: string, set_version: string | number, false_alarm_rate: number, passed: number, graded_by: string, at: string}} TestBarRow */
+/** R75: one result on Civicsmith's set, in run-rules R19's shape. @typedef {{part: string, set: string, set_version: number, false_alarm_rate: number, passed: boolean, graded_by: string, at: string}} TestBarRecord */
+/** R75: one of the group's own test investigations, as a member adds it. @typedef {{part?: unknown, matter?: unknown, answers?: unknown, by?: unknown, at?: string | null}} GroupTestArgs */
+/** R75: a part's results on the group's own test investigations. @typedef {{ok: true, part: string | null, matters: number, results: {set_version: string | number, false_alarm_rate: number, passed: boolean, at: string}[]}} GroupTestResults */
+/**
+ * R27: which run a question was opened inside, and under what lens: inquiry's migration-replay record; not recorded;
+ * recorded with the run out of sight; or the run's context, status and lens.
+ * @typedef {MigratedSurfacing | {recorded: false, stated: string, run: null, lens: null}
+ *   | {recorded: true, run: null, by: null, at: string, lens: null, stated: string}
+ *   | {recorded: true, run: string, by: string, at: string, context: {type: string, id: string, questions?: string[]}, status: string, lens: RunBias}} SurfacedIn
+ */
+/** R90: one op this module serves that the screens send, as op-declarations reads it. @typedef {{classes: string[], mutating: boolean, weight: string, description: string, fields: {accepts: string[], requires: string[]}}} DeclaredOp */
+/**
+ * The run's ops (K3), each answering what its act or read does.
+ * @typedef {Object} AiRunsOpsTable
+ * @property {() => Promise<OpenAnswer>} airunopen
+ * @property {() => Promise<TickAnswer>} airuntick
+ * @property {() => Promise<CloseAnswer>} airunclose
+ * @property {() => Promise<ReadAnswer>} airun
+ * @property {() => LogAnswer} airunlog
+ * @property {() => Promise<ListAnswer>} airuns
+ * @property {() => Promise<SpawnAnswer>} airunspawn
+ * @property {() => VerificationAnswer} airunverify
+ */
 /** B2: who holds a running run, for steps' machine arm.
+
+
 
  @typedef {{enabled_by: string | null, principal: string}} RunHolder */
 /** R38: this module's tables' figures. @typedef {{aiRuns: number, aiRunBounds: number, inquiryRunSurfacings: number, aiRunLog: number}} RunCounts */
@@ -471,14 +606,14 @@ export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
  * R30: the runs as bias' work products (bias R33).
  * @typedef {Object} RunWorkProducts
  * @property {(after: unknown, limit: unknown) => string[]} list
- * @property {(run: unknown) => Promise<RunWorkProduct | null>} read
+ * @property {(run: string) => Promise<RunWorkProduct | null>} read
  * @property {(run: unknown, viewer: RunViewer) => Promise<boolean>} visible
  */
 /**
  * R30: one run as a work product.
  * @typedef {Object} RunWorkProduct
  * @property {{type: string, id: string} | null} context
- * @property {string | null} principal
+ * @property {string | null | undefined} principal
  * @property {{basis: "at_open" | "handed", statements_sha: string | null} | null} lens
  * @property {string | null} ranUnder
  * @property {string | null} rerunOf
@@ -721,8 +856,9 @@ export class AiRuns {
         const s = a && a.found === true ? a.session : null;
         if (!s) return null;
         const bias = s.bias || {};
-        /** @param {{statements_sha?: unknown} | null | undefined} m @returns {string | null} */
+        /** @param {{readonly statements_sha?: unknown, readonly recorded?: unknown, readonly stated?: unknown} | null | undefined} m @returns {string | null} */
         const sha = (m) => (m && typeof m.statements_sha === "string" ? m.statements_sha : null);
+        /** @type {{basis: "at_open" | "handed", statements_sha: string | null} | null} */
         const lens = bias.moved_basis === "at_open" ? { basis: "at_open", statements_sha: sha(bias.at_open) }
           : bias.moved_basis === "handed" ? { basis: "handed", statements_sha: sha(bias.manifest) } : null;
         const pm = MEMBER.exec(String((s.principal && s.principal.plane) || ""));
@@ -3029,19 +3165,23 @@ export class AiRuns {
    *
    *  ASYNC now, because the effective set is HASHED and `crypto.subtle` is. The
    *  dispatch already awaits every handler. */
+  /** @param {ReadArgs} [args] @returns {Promise<ReadAnswer>} */
   async read({ run, viewer = null } = {}) {
     const seen = this.#bundleGate("r.context_id", viewer);
+    /** @type {unknown} ai-use's figures, whose kinds that module does not yet state */
     let cost = null;
+    /** @type {RunRow | null} */
     const row = this.#one(
       `SELECT r.* FROM ai_runs r WHERE r.run = ? AND ${seen.sql}`, run, ...seen.args);
     if (!row) return { run: run || null, found: false, session: null };
+    /** @type {BudgetRow[]} */
     const bounds = this.#rows(
       `SELECT bound, allowed, consumed, unit FROM ai_run_bounds WHERE run = ? ORDER BY bound`, run);
     /* R19: the stopping bound's or ending's sentence, whether or not a queue condition was named beside it (a close
        names none, and its ending's sentence is still what a reader is owed). */
     const cond = row.stopped_bound
       ? { kind: row.stopped_condition || "",
-          detail: `${row.stopped_bound}: ${RUN_BOUNDS[row.stopped_bound] || RUN_ENDINGS[row.stopped_bound]
+          detail: `${row.stopped_bound}: ${/** @type {Words} */ (RUN_BOUNDS)[row.stopped_bound] || /** @type {Words} */ (RUN_ENDINGS)[row.stopped_bound]
                                            || "a bound or ending this vocabulary no longer holds"}`,
           bound: row.stopped_bound, at: row.stopped_at }
       : null;
@@ -3147,11 +3287,14 @@ export class AiRuns {
    *
    *  Synchronous, deliberately: unlike the manifest there is no hash and no
    *  second read, so making this async would buy a promise nobody awaits for. */
+  /** @param {RunRow} row @param {RunViewer} [viewer] @returns {RunStandard} */
   #standardForRun(row, viewer = null) {
     const raw = row.standard_pair;
-    let parsed = null, unreadable = false;
+    /** @type {JsonValue} */
+    let parsed = null;
+    let unreadable = false;
     if (raw != null && String(raw).trim() !== "") {
-      try { parsed = JSON.parse(String(raw)); }
+      try { parsed = /** @type {JsonValue} the module's own stored JSON */ (JSON.parse(String(raw))); }
       catch { unreadable = true; }
       /* An array or a scalar is not a pair. Judged rather than spread: a
          `JSON.parse("7")` that reached the return would publish `pair: {}` and
@@ -3166,6 +3309,7 @@ export class AiRuns {
        names neither axis is not a bar, and saying so is not strictness — it is
        the difference between "the group set a standard" and "a field was
        filled in". */
+    /** @param {unknown} v @returns {string | null} */
     const axis = (v) => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
     const capture = parsed ? axis(parsed.capture) : null;
     const connection = parsed ? axis(parsed.connection) : null;
@@ -3262,6 +3406,7 @@ export class AiRuns {
    *  made the indicator carry the record's own status word instead of pulsing
    *  unconditionally. The record answers what is there; the surface decides
    *  what to draw. */
+  /** @param {ListArgs} [args] @returns {Promise<ListAnswer>} */
   async listInContext({ contextType = null, contextId = null,
                           viewer = null, limit = null } = {}) {
     /* The helper sits ABOVE the marker, on `#refusePairComposed`'s precedent
@@ -3269,8 +3414,9 @@ export class AiRuns {
        that enclosed it would report a refusal the DEC-49 guard cannot compare
        against a row. Every refusal INSIDE the region names its code as a STRING
        LITERAL, which is what makes arm C's verdict on this site evidence. */
+    /** @param {string} code @param {string} detail @returns {ListRefused} */
     const refusal = (code, detail) => {
-      const row = this.#checkRow(code);
+      const row = /** @type {CheckRow} each code below is a row of the table */ (this.#checkRow(code));
       return { ok: false, reason: code, code, check: row.check,
                translation: row.translation, detail };
     };
@@ -3287,7 +3433,7 @@ export class AiRuns {
         localize("ai-runs.index.op_airuns_answers_for_one", "op=airuns answers for ONE context and must be told which kind: contextType={kinds}. An inquiry and a project are different objects with different membership, so there is no default here that would not be answering about something you did not ask about.", { kinds: String(kinds.join("|")) }));
     if (!kinds.includes(type))
       return refusal("AI_RUNS_UNKNOWN_CONTEXT_TYPE",
-        localize("ai-runs.index.no_work_is_attached_to", "no work is attached to anything of the kind {stringify}. The kinds it is attached to: {map}. Answered as a refusal rather than as an empty list, because an empty list here would say nothing is running in a place the record does not recognise.", { stringify: String(JSON.stringify(String(contextType).slice(0, 60))), map: String(kinds.map((k) => `${k} (${RUN_CONTEXTS[k]})`).join("; ")) }));
+        localize("ai-runs.index.no_work_is_attached_to", "no work is attached to anything of the kind {stringify}. The kinds it is attached to: {map}. Answered as a refusal rather than as an empty list, because an empty list here would say nothing is running in a place the record does not recognise.", { stringify: String(JSON.stringify(String(contextType).slice(0, 60))), map: String(kinds.map((k) => `${k} (${/** @type {Words} */ (RUN_CONTEXTS)[k]})`).join("; ")) }));
     if (!id)
       return refusal("AI_RUNS_NO_CONTEXT_ID",
         localize("ai-runs.index.op_airuns_named_the_kind", "op=airuns named the kind {stringify} but not which one. The gate is compiled over the context's own id, so a blank id would ask about every context at once — a different question, not a wider answer.", { stringify: String(JSON.stringify(type)) }));
@@ -3308,6 +3454,7 @@ export class AiRuns {
        `truncated: true` computed over rows they may not would announce that
        hidden runs exist, which is op=backlinks' no-count rule broken by a flag
        instead of by a number. */
+    /** @type {{run: string}[]} */
     const page = this.#rows(
       `SELECT r.run FROM ai_runs r
        WHERE lower(r.context_type) = ? AND r.context_id = ? AND ${seen.sql}
@@ -3351,11 +3498,14 @@ export class AiRuns {
 
   /** PL-12: the run's bias block, computed ONCE. Read `aiRunRead`'s header for
    *  what the three answers mean. */
+  /** @param {RunRow} row @param {RunViewer} viewer @returns {Promise<RunBias>} */
   async #biasForRun(row, viewer) {
     const recordedRaw = row.bias_manifest;
-    let recorded = null, unreadable = false;
+    /** @type {JsonFields | null} */
+    let recorded = null;
+    let unreadable = false;
     if (recordedRaw != null && String(recordedRaw).trim() !== "") {
-      try { recorded = JSON.parse(String(recordedRaw)); }
+      try { recorded = /** @type {JsonFields | null} the module's own stored text, read member by member (a scalar names none) */ (JSON.parse(String(recordedRaw))); }
       catch { unreadable = true; }
     }
     /* The CURRENT set for the run's own context. A run over a project reads the
@@ -3395,12 +3545,14 @@ export class AiRuns {
     const atOpenParsed = atOpenHeld ? safeJson(String(row.lens_at_open)) : null;
     const atOpen = atOpenParsed && typeof atOpenParsed === "object" && !Array.isArray(atOpenParsed) ? atOpenParsed : null;
     const atOpenUnreadable = atOpenHeld && !atOpen;
+    /** @param {{readonly in_force?: unknown, readonly statements_sha?: unknown} | null} m @returns {string | null} */
     const shaOf = (m) => (m && m.in_force === true && typeof m.statements_sha === "string" ? m.statements_sha : null);
     const openSha = atOpen ? shaOf(atOpen) : null;
     const nowSha = shaOf(nowManifest);
     const nowBlock = { in_force: nowManifest.in_force === true,
                        statements_sha: nowManifest.statements_sha ?? null,
                        bundles: nowManifest.bundles ?? [] };
+    /** @type {LensAtOpenBlock} */
     const atOpenBlock = atOpen
       ? { recorded: true, in_force: atOpen.in_force === true, statements_sha: openSha,
           scope: atOpen.scope ?? null, scope_id: atOpen.scope_id ?? null,
@@ -3409,6 +3561,7 @@ export class AiRuns {
         ? { recorded: true, unreadable: true,
             stated: word("ai-runs.stated.lens_force_run") }
         : { recorded: false, stated: "not recorded" };
+    /** @param {string | null} handedSha @returns {"in_force" | "stale" | null} */
     const handOf = (handedSha) => (!atOpen ? null : handedSha === openSha ? "in_force" : "stale");
     const basis = atOpen ? "at_open" : atOpenUnreadable ? null : "handed";
     if (recorded === null && !unreadable) {
@@ -3437,9 +3590,10 @@ export class AiRuns {
     return { in_force: true,
              stated: null,
              /* AS RECORDED — what the run was formed under, never recomputed. */
-             manifest: { scope: recorded.scope ?? null, scope_id: recorded.scope_id ?? null,
+             manifest: { scope: /** @type {JsonFields} handed and read (both other cases answered above) */ (recorded).scope ?? null,
+                         scope_id: /** @type {JsonFields} as above */ (recorded).scope_id ?? null,
                          statements_sha: recordedSha,
-                         bundles: Array.isArray(recorded.bundles) ? recorded.bundles : [] },
+                         bundles: Array.isArray(/** @type {JsonFields} as above */ (recorded).bundles) ? /** @type {JsonList} as above */ (/** @type {JsonFields} as above */ (recorded).bundles) : [] },
              /* AS THE RECORD STANDS NOW. */
              now: nowBlock,
              /* THE COMPARISON, which is what makes bias debt computable. For a run with no recorded open, `null`
@@ -3486,8 +3640,10 @@ export class AiRuns {
    *  thinks they are being helpful.
    *
    *  GATED on the run's context, exactly as `aiRunRead` and `aiRunLog` are. */
+  /** @param {SpawnArgs} [args] @returns {Promise<SpawnAnswer>} */
   async spawnPayload({ run, half = "search", viewer = null } = {}) {
     const seen = this.#bundleGate("r.context_id", viewer);
+    /** @type {RunRow | null} */
     const row = this.#one(
       `SELECT r.* FROM ai_runs r WHERE r.run = ? AND ${seen.sql}`, run, ...seen.args);
     if (!row) return { run: run || null, found: false, half: null, payload: null };
@@ -3500,6 +3656,7 @@ export class AiRuns {
        read live rather than typed, so a bound added to `RUN_BOUNDS` tomorrow
        widens this automatically instead of silently cutting the newest one. */
     const budgetCap = Object.keys(RUN_BOUNDS).length;
+    /** @type {BudgetRow[]} */
     const budgetRows = this.#rows(
       `SELECT bound, allowed, consumed, unit FROM ai_run_bounds WHERE run = ? ORDER BY bound LIMIT ?`,
       run, budgetCap + 1);
@@ -3609,6 +3766,7 @@ export class AiRuns {
    *  went with the suite. R24's test holds the published bound (the page,
    *  `limit` and `truncated` over 205 entries); the SQL `LIMIT` below is what
    *  keeps the read itself bounded, and no test reads it from the source. */
+  /** @param {LogArgs} [args] @returns {LogAnswer} */
   log({ run, viewer = null, limit = null } = {}) {
     /* REC-70, IN THE BODY AND NOT ONLY IN THE HEADER ABOVE, because the
        instrument that read this file SEGMENTED FROM THE SIGNATURE DOWN — a
@@ -3621,6 +3779,7 @@ export class AiRuns {
        walk was inverted to grade everything that is not a declared refusal; this
        method kept `found: true` so the fix was proved rather than sidestepped. */
     const seen = this.#bundleGate("r.context_id", viewer);
+    /** @type {RunRow | null} */
     const row = this.#one(
       `SELECT r.* FROM ai_runs r WHERE r.run = ? AND ${seen.sql}`, run, ...seen.args);
     const cap = Math.max(1, Math.min(Math.floor(Number(limit) || AiRuns.AI_RUN_LOG_LIMIT_DEFAULT),
@@ -3683,8 +3842,10 @@ export class AiRuns {
        name, and a run whose OTHER rows carry referents says nothing whatever
        about this one. That is the agreement-is-not-evidence rule arriving inside
        a single answer. */
+    /** @type {LogRow[]} the observation log's columns */
     const page = this.#rows(
       `SELECT seq, at, level, subject, state, governed, condition, bound, terminal, detail,
+
               result_kind, result_ref
        FROM observation_log WHERE ${AiRuns.#ownRows()}
        ORDER BY seq LIMIT ?`, run, run, cap + 1);
@@ -3738,11 +3899,13 @@ export class AiRuns {
    *  run and an invisible one alike. Never throws, writes nothing. Whether the caller holds it is R5 over
    *  `principal_plane`; `principal_claude` is the level that pays, which a production under the run records
    *  (capture-requests' request row). */
+  /** @param {unknown} run @param {RunViewer} viewer @returns {RunFacts | null} */
   runFor(run, viewer) {
     try {
       const id = run == null ? "" : String(run).trim();
       if (!id) return null;
       const seen = this.#bundleGate("r.context_id", viewer);
+      /** @type {RunRow | null} the columns read */
       const r = this.#one(`SELECT r.run, r.status, r.mode, r.context_type, r.context_id, r.principal_plane, r.principal_claude,
                                   r.plan, r.origin, r.response, r.untested, r.project FROM ai_runs r WHERE r.run = ? AND ${seen.sql}`, id, ...seen.args);
       return r ? { run: r.run, status: r.status, mode: r.mode, context_type: r.context_type,
@@ -3759,13 +3922,16 @@ export class AiRuns {
 
   /** R78: a run's recorded `untested` label, read back as stored at the open; null when none was recorded or it cannot be
    *  read (never derived from the bar or the instance now, R32). */
+  /** @param {{untested: string | null} | null} row @returns {JsonRecord | null} */
   static #untestedOf(row) {
     const v = row && row.untested != null ? safeJson(String(row.untested)) : null;
     return v && typeof v === "object" && !Array.isArray(v) ? v : null;
   }
 
   /** R29: one bound's `{allowed, consumed}`, or null when the run declared none. */
+  /** @param {unknown} run @param {unknown} bound @returns {{allowed: number, consumed: number} | null} */
   boundOf(run, bound) {
+    /** @type {{allowed: number, consumed: number} | null} */
     const r = this.#one(`SELECT allowed, consumed FROM ai_run_bounds WHERE run = ? AND bound = ?`,
       String(run ?? ""), String(bound ?? ""));
     return r ? { allowed: Number(r.allowed), consumed: Number(r.consumed) } : null;
@@ -3774,6 +3940,7 @@ export class AiRuns {
   /** R29: add `n` to a bound's consumption, inside the caller's transaction (the row made at allowed 0 when none
    *  was declared). `n` 0 writes nothing; a figure that is not a non-negative safe integer is C-22.13 and nothing
    *  is written. It never ends a run: an exhausted bound ends it at the next tick (R12). */
+  /** @param {unknown} run @param {unknown} bound @param {unknown} n @returns {RunRulesRefusal | null} */
   consumeBound(run, bound, n) {
     const b = String(bound ?? "");
     /* The figure's rule is R3's, asked of this one pair (an unknown bound C-22.15; `lease`, which nothing spends,
@@ -3793,6 +3960,7 @@ export class AiRuns {
 
   /** R37: the run gate `contradiction` offers (its R21), from R28 and R5: `found` false for blank, absent and
    *  invisible alike; `refusal` null or R5's `AI_RUN_NOT_PRINCIPAL` naming `act`. */
+  /** @param {unknown} run @param {RunViewer} viewer @param {unknown} caller @param {string | null} [act] @returns {RunGate} */
   runGate(run, viewer, caller, act = null) {
     const r = this.runFor(run, viewer);
     if (!r) return { found: false, running: false, refusal: null, run: null };
@@ -3981,9 +4149,10 @@ export class AiRuns {
      are, and read back by the open's deployability (R40). ------------------------------------------------------------ */
 
   /** Every well-formed `verification_recorded` this record holds, oldest first, in run-rules' shape. */
+  /** @returns {Verification[]} */
   verifications() {
     try {
-      return this.#rows(`SELECT mode, run, verified_by, at, evidence FROM ai_mode_verifications ORDER BY at, mode, run`)
+      return /** @type {{mode: string, run: string, verified_by: string, at: string, evidence: string}[]} */ (this.#rows(`SELECT mode, run, verified_by, at, evidence FROM ai_mode_verifications ORDER BY at, mode, run`))
         .map((r) => ({ mode: r.mode, run: r.run, verified_by: r.verified_by, at: r.at, evidence: safeJson(r.evidence) }));
     } catch { return []; }
   }
@@ -3992,6 +4161,7 @@ export class AiRuns {
    *  stamp), with `evidence`. Refused by `checkVerification` (C-22.20, a RELAY) as it judges it; a run this record
    *  does not hold in that mode, for this member's sight, is refused the same way, naming `run`. Append-only: a mode and
    *  run already recorded answer `existed: true`. The answer carries whether the next mode is now deployable. */
+  /** @param {VerificationArgs} [args] @returns {VerificationAnswer} */
   verificationRecord({ mode = null, run = null, evidence = null, by = null, at = null } = {}) {
     const now = AiRuns.#aiIso(at ? Date.parse(at) : Date.now());
     const who = memberIdOf(by);
@@ -4000,17 +4170,18 @@ export class AiRuns {
     if (bad) return bad;
     const held = this.runFor(run, by);
     if (!held || held.mode !== mode) {
-      const row = this.#checkRow("AI_RUN_VERIFICATION_UNFIT");
+      const row = /** @type {CheckRow} a row of the table */ (this.#checkRow("AI_RUN_VERIFICATION_UNFIT"));
       return { ok: false, code: "AI_RUN_VERIFICATION_UNFIT", check: row.check, translation: row.translation, field: "run",
                detail: localize("ai-runs.index.no_run_string_in_mode", "no run '{String}' in mode '{String_2}' is held here for this member. Nothing was recorded", { String: String(String(run).slice(0, 60)), String_2: String(String(mode).slice(0, 40)) }) };
     }
+    /** @type {{at: string} | null} */
     const prior = this.#one(`SELECT at FROM ai_mode_verifications WHERE mode = ? AND run = ?`, mode, run);
     const existed = !!prior;
     if (!existed)
       this.#transact(() => this.sql.exec(`INSERT INTO ai_mode_verifications (mode, run, verified_by, at, evidence) VALUES (?, ?, ?, ?, ?)`,
         mode, run, v.verified_by, now, JSON.stringify(evidence)));
     const order = RUN_MODES;
-    const next = order[order.indexOf(mode) + 1] ?? null;
+    const next = order[order.indexOf(/** @type {string} `checkVerification` passes only a mode of the order */ (mode)) + 1] ?? null;
     return { ok: true, mode, run, verified_by: v.verified_by, at: existed ? prior.at : now, existed,
              next: next ? { mode: next, deployable: this.partAdmitted(next).admitted } : null };
   }
@@ -4021,6 +4192,7 @@ export class AiRuns {
    *  frozen set, or a group's own (`set: "group"`). Its shape is judged by `run-rules`' `checkTestBarRecord` (AI_TEST_BAR_UNFIT,
    *  C-22.22; B3, K2485), a RELAY; refused whole where that judge is not reachable (fail closed). Figures only: no transcript is
    *  taken or kept (D15). Append-only. */
+  /** @param {TestBarArgs} [args] @returns {TestBarAnswer} */
   testBarRecord({ part = null, set = null, set_version = null, false_alarm_rate = null, passed = null, graded_by = null,
                   at = null } = {}) {
     const now = AiRuns.#aiIso(at ? Date.parse(at) : Date.now());
@@ -4036,10 +4208,11 @@ export class AiRuns {
 
   /** R75: every result recorded on Civicsmith's own test investigations (never a group's set, which opens or closes no
    *  gate), oldest first, in run-rules R19's shape, for its `deployable`. Writes nothing; never throws. */
+  /** @returns {TestBarRecord[]} */
   testBarRecords() {
     try {
-      return this.#rows(`SELECT part, set_name, set_version, false_alarm_rate, passed, graded_by, at FROM ai_test_bar
-                          WHERE set_name <> 'group' ORDER BY seq`)
+      return /** @type {TestBarRow[]} */ (this.#rows(`SELECT part, set_name, set_version, false_alarm_rate, passed, graded_by, at FROM ai_test_bar
+                          WHERE set_name <> 'group' ORDER BY seq`))
         /* the version as the number run-rules' judge reads (a whole number of one or more), whatever the column's affinity */
         .map((r) => ({ part: r.part, set: r.set_name, set_version: Number(r.set_version), false_alarm_rate: Number(r.false_alarm_rate),
                        passed: r.passed === 1, graded_by: r.graded_by, at: r.at }));
@@ -4050,8 +4223,10 @@ export class AiRuns {
    *  wrote. `by` is the control plane's stamp, an active member. A blank part, matter or answers, or a caller who is not an
    *  active member, is AI_GROUP_TEST_INVALID (a row of run-rules' table, B4), nothing written. A matter already held for the
    *  part is replaced by its newer answers. */
+  /** @param {GroupTestArgs} [args] @returns {RunsRefusal | {ok: true, part: string, matter: string, at: string}} */
   groupTestSet({ part = null, matter = null, answers = null, by = null, at = null } = {}) {
     const who = memberIdOf(by);
+    /** @param {unknown} v @param {number} max @returns {string | null} */
     const text = (v, max) => (typeof v === "string" && v.trim() !== "" && v.length <= max ? v.trim() : null);
     const p = text(part, 60), m = text(matter, 200);
     const a = typeof answers === "string" ? text(answers, 20000)
@@ -4072,15 +4247,16 @@ export class AiRuns {
 
   /** R75: a part's results on the group's own test investigations, with each false-alarm rate, to the group's active
    *  members; anyone else is answered none (withheld, never counted). Never a deploy gate's input. Writes nothing. */
+  /** @param {{part?: unknown, viewer?: unknown}} [args] @returns {GroupTestResults} */
   groupTestResults({ part = null, viewer = null } = {}) {
     const who = memberIdOf(viewer);
     const p = typeof part === "string" ? part.trim() : "";
     let active = false;
     try { const f = who ? this.#membership().memberFacts(who) : null; active = !!f && f.status === "active"; } catch { active = false; }
     if (!active || !p) return { ok: true, part: p || null, matters: 0, results: [] };
-    const matters = this.#one(`SELECT count(*) c FROM ai_group_tests WHERE part = ?`, p).c;
-    const results = this.#rows(`SELECT set_version, false_alarm_rate, passed, at FROM ai_test_bar
-                                 WHERE set_name = 'group' AND part = ? ORDER BY seq`, p)
+    const matters = /** @type {{c: number}} `count(*)` answers one row */ (this.#one(`SELECT count(*) c FROM ai_group_tests WHERE part = ?`, p)).c;
+    const results = /** @type {TestBarRow[]} the columns read */ (this.#rows(`SELECT set_version, false_alarm_rate, passed, at FROM ai_test_bar
+                                 WHERE set_name = 'group' AND part = ? ORDER BY seq`, p))
       .map((r) => ({ set_version: r.set_version, false_alarm_rate: Number(r.false_alarm_rate), passed: r.passed === 1, at: r.at }));
     return { ok: true, part: p, matters: Number(matters), results };
   }
@@ -4090,6 +4266,7 @@ export class AiRuns {
   /** Whether this promotion is an assistant's creation of a question: a creation of an inquiry carrying the control
    *  plane's `assistantPrincipal` stamp, which `control-plane` sets for an `ai` credential only, deleting any caller's copy
    *  first. A member's creation, and every store-internal one, carries no stamp and is not asked. */
+  /** @param {StepContext} c @returns {boolean} */
   static #surfacing(c) {
     const pkg = (c && c.pkg) || {};
     return !!c && !c.head && c.promotedType === "inquiry"
@@ -4108,11 +4285,13 @@ export class AiRuns {
    *  it. The bound is asked here AND consumed inside the promotion's transaction (R26), so a refused creation spends
    *  none. The caller is the STAMP, never a field the body carries; the run is the body's word, which is why every
    *  question above is asked of it. */
+  /** @param {PromotionPackage} pkg @returns {JsonFields | null} */
   #surfacingGate(pkg) {
     const caller = String(pkg.assistantPrincipal ?? "").trim();
     const run = String(pkg.run ?? "").trim();
+    /** @param {string} code @param {string} detail @param {JsonFields} [extra] @returns {RunsRefusal & {run: string | null}} */
     const refusal = (code, detail, extra) => {
-      const row = this.#checkRow(code);
+      const row = /** @type {CheckRow} each code below is a row of the table */ (this.#checkRow(code));
       return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail,
                run: run || null, ...(extra || {}) };
     };
@@ -4145,6 +4324,7 @@ export class AiRuns {
   }
 
   /** R25: the step's check, before the promotion writes anything. */
+  /** @param {StepContext} c @returns {JsonFields | null} */
   #surfacingCheck(c) {
     if (!AiRuns.#surfacing(c)) return null;
     return this.#surfacingGate(c.pkg);
@@ -4154,16 +4334,17 @@ export class AiRuns {
    *  without the row naming its run, and a refused creation spends nothing. An INSTANCE row keyed by the new inquiry
    *  and never a line in its bytes (the run is scratch). The answer's `surfaced_in` names the run, the instant and the
    *  bound after this spend. */
+  /** @param {StepContext} c @returns {{surfaced_in: {run: string, at: string, bound: {bound: "surfaces", allowed: number, consumed: number}}} | null} */
   #surfacingProject(c) {
     if (!AiRuns.#surfacing(c)) return null;
-    const run = String(c.pkg.run).trim(), principal = c.pkg.assistantPrincipal.trim();
+    const run = String(c.pkg.run).trim(), principal = /** @type {string} `#surfacing` found it a string */ (c.pkg.assistantPrincipal).trim();
     const at = new Date().toISOString();
     this.#transact(() => {
       this.sql.exec(`INSERT INTO inquiry_run_surfacings (bundle_id, run, principal, at) VALUES (?,?,?,?)`,
         c.bundleId, run, principal, at);
       this.consumeBound(run, "surfaces", 1);
     });
-    const left = this.boundOf(run, "surfaces");
+    const left = /** @type {{allowed: number, consumed: number}} the spend above holds the row */ (this.boundOf(run, "surfaces"));
     return { surfaced_in: { run, at, bound: { bound: "surfaces", allowed: left.allowed, consumed: left.consumed } } };
   }
 
@@ -4172,6 +4353,7 @@ export class AiRuns {
 
   /** R27 (K674): inquiry's `migratedSurfacing` (its R49) for a question with no surfacing row here: the migration
    *  replay's record of it, or null. Reached lazily through inquiry's factory; null when it answers nothing. */
+  /** @param {unknown} bundleId @returns {MigratedSurfacing | null} */
   #migratedSurfacing(bundleId) {
     try {
       const k = this.#deps.inquiry || inquiryOf(this.ctx);
@@ -4183,7 +4365,9 @@ export class AiRuns {
   /** R27: which run a question was opened inside, and under what lens. The run's facts are `read`'s answer, taken
    *  whole under the same viewer. The migration-replay arm is inquiry's (map §5.8): a question with no surfacing
    *  row answers `not recorded` here. */
+  /** @param {unknown} bundleId @param {RunViewer} viewer @returns {Promise<SurfacedIn>} */
   async surfacedIn(bundleId, viewer) {
+    /** @type {{run: string, principal: string, at: string} | null} */
     const link = this.#one(`SELECT run, principal, at FROM inquiry_run_surfacings WHERE bundle_id=?`, bundleId);
     if (!link) return this.#migratedSurfacing(bundleId) ?? { recorded: false, stated: "not recorded", run: null, lens: null };
     const read = await this.read({ run: link.run, viewer });
@@ -4197,10 +4381,11 @@ export class AiRuns {
   /** The tables and their two additive columns (R38), and D-85's `ai_run_log` fold: the pre-fold run log's rows are
    *  copied into the observation log under `authority_kind = run` and the old table dropped, once. Idempotent;
    *  called by the store's migration after observation-log's. */
+  /** @returns {void} */
   migrate() {
     const bare = AI_RUNS_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
     for (const st of bare.split(";")) if (st.trim()) this.sql.exec(st);
-    const cols = new Set(this.#rows(`PRAGMA table_info(ai_runs)`).map((c) => c.name));
+    const cols = new Set(/** @type {{name: string}[]} SQLite's table_info */ (this.#rows(`PRAGMA table_info(ai_runs)`)).map((c) => c.name));
     for (const col of AI_RUNS_ADDED_COLUMNS)
       if (!cols.has(col)) this.sql.exec(`ALTER TABLE ai_runs ADD COLUMN ${col} TEXT`);
     if (this.#rows(`PRAGMA table_info(ai_run_log)`).length) {
@@ -4217,9 +4402,11 @@ export class AiRuns {
   }
 }
 
+/** @type {WeakMap<RunsStorage, AiRuns>} */
 const INSTANCES = new WeakMap();
 /** The one instance per Durable Object storage (K61). A later caller's `env` fills one created without it; `deps` are
- *  read on the first call only. */
+ *  read on the first call only.
+ *  @param {RunsHost} ctx @param {RunsEnv | null} [env] @param {RunsDeps | null} [deps] @returns {AiRuns} */
 export function aiRunsOf(ctx, env = null, deps = null) {
   const key = ctx.storage;
   let m = INSTANCES.get(key);
@@ -4236,7 +4423,10 @@ export function aiRunsOf(ctx, env = null, deps = null) {
  *  `actor` (PL-18, DEC-63: which member is asking; empty for a machine), `viewer` (D-15's fail-closed sight; on the
  *  open only the stated project count reads it, REC-139), `caller` (the caller's principal on the tick and the close,
  *  REC-152) and `by` (who records a verification). */
+/** @param {AiRuns} runs @param {URL} url the request, carrying the control plane's stamps @param {unknown} body the op's body
+ *  @returns {AiRunsOpsTable} */
 export function aiRunsOps(runs, url, body) {
+  /** @param {string} k */
   const q = (k) => url.searchParams.get(k);
   return {
     airunopen: () => runs.open({ ...(body || {}), principalPlane: q("principal"), actor: q("actor"), viewer: q("viewer") }),
@@ -4256,6 +4446,7 @@ export function aiRunsOps(runs, url, body) {
 
 /* R90 (T51; K4168; op-declarations R80, op-grades R49): the ops this module serves that the screens send, declared by their owner beside
    the ops map: each row's class, weight and description are the op's existing rows', its fields are what the arm reads. */
+/** @type {Readonly<{airunopen: DeclaredOp, airunclose: DeclaredOp}>} */
 export const DECLARED_OPS = Object.freeze({
   airunopen: { classes: ["admin","member","probe"], mutating: true, weight: "reversible", description: localize("ai-runs.declared.airunopen", "investigative run lifecycle, keyed by run id: starts a background session in the context of an inquiry or a project and changes NOTHING about that object (§14a)"),
     fields: { accepts: ["run","contextType","contextId","label","mode","principalClaude","principalClaudeRef","skillVersion","biasManifest","standardPair","bounds","state","leaseMs","at","rerunOf","plan","step","origin","place","work","response","project"], requires: ["run","contextType","contextId","principalClaude","skillVersion"] } },
