@@ -86,6 +86,131 @@ import { CONFORMANCE_TABLES, migrateConformance } from "./schema.mjs";
 export { CONFORMANCE_CHECKS, CONFORMANCE_WORDS } from "./checks.mjs";
 export { CONFORMANCE_SCHEMA, CONFORMANCE_TABLES } from "./schema.mjs";
 
+/** @import { RecordCore, RecordContext, SqlHandle, Row, SqlValue, BundleInfo } from "../record-core/index.mjs" */
+/** @import { Content, ContentHost, ContentRowAnswer } from "../content/index.mjs" */
+/** @import { Inquiry, InquiryHost, ContradictionLink } from "../inquiry/index.mjs" */
+/** @import { Strength } from "../strength/index.mjs" */
+/** @import { Reevaluation } from "../reevaluation/index.mjs" */
+/** @import { Publication } from "../publication/index.mjs" */
+/** @import { Standards } from "../standards/index.mjs" */
+/** @import { Contradiction, ContradictionHost } from "../contradiction/index.mjs" */
+/** @import { Events } from "../events/index.mjs" */
+/** @import { Entities, EntitiesStorage } from "../entities/index.mjs" */
+/** @import { Calculations, CalcHost } from "../calculations/index.mjs" */
+/** @import { CaseCheck } from "../case-check/index.mjs" */
+/** @import { AcceptedWorkService, LegFinding } from "../accepted-work/index.mjs" */
+/** @import { CaseImport } from "../case-import/index.mjs" */
+/** @import { StepCheck, StepContext, PromoteAnswer } from "../promotion/index.mjs" */
+/** @import { ConformanceRefusal } from "./checks.mjs" */
+
+/* ---- the kinds this module holds, takes and answers ---- */
+
+/** An object read member by member: a caller's input, a value this module decoded, or a value it was handed.
+ *  @typedef {{[key: string]: unknown}} Obj */
+/** The storage this module keeps its tables in: its SQL, as record-core states the handle. @typedef {{sql: SqlHandle}} ConformanceStorage */
+/** The host one instance is made for (K61, the Durable Object's `ctx`): its storage, as each module reached on it takes it.
+ *  @typedef {RecordContext & ContentHost & InquiryHost & ContradictionHost & CalcHost & {storage: EntitiesStorage & ConformanceStorage}} ConformanceHost */
+/** What this module asks of `promotion` (R6, R13, R17): a promotion, and the step it registers.
+ *  @typedef {{promote(pkg: unknown): PromoteAnswer, registerStep(module: unknown, step?: {check?: StepCheck | null}): object}} PromotionServices */
+/** R25: the office entity seeded for an office (instance-setup R50), as the composition root wires it.
+ *  @typedef {(office: {role: string, body: string}) => unknown} OfficeEntityOf */
+/** What a `Conformance` is made with: its storage and the layer-2 services, and the modules it reaches lazily unless
+ *  given (each null or absent: reached on `host`).
+ *  @typedef {{storage: ConformanceStorage, record: RecordCore, membership: Membership, promotion: PromotionServices,
+ *    host?: ConformanceHost | null, content?: Content | null, inquiry?: Inquiry | null, strength?: Strength | null,
+ *    reevaluation?: Reevaluation | null, publication?: Publication | null, standards?: Standards | null,
+ *    contradiction?: Contradiction | null, events?: Events | null, entities?: Entities | null,
+ *    calculations?: Calculations | null, caseCheck?: CaseCheck | null, acceptedWork?: AcceptedWorkService | null,
+ *    caseImport?: CaseImport | null, officeEntityOf?: OfficeEntityOf | null, now?: (() => unknown) | null}} ConformanceDeps */
+/** What `conformanceOf` is handed: each service, else reached on the host.
+ *  @typedef {{storage?: ConformanceStorage, record?: RecordCore, membership?: Membership, promotion?: PromotionServices,
+ *    content?: Content | null, inquiry?: Inquiry | null, strength?: Strength | null,
+ *    reevaluation?: Reevaluation | null, publication?: Publication | null, standards?: Standards | null,
+ *    contradiction?: Contradiction | null, events?: Events | null, entities?: Entities | null,
+ *    calculations?: Calculations | null, caseCheck?: CaseCheck | null, acceptedWork?: AcceptedWorkService | null,
+ *    caseImport?: CaseImport | null, officeEntityOf?: OfficeEntityOf | null, now?: (() => unknown) | null}} ConformanceOfDeps */
+
+/* This module's own rows (`./schema.mjs`), as its SQL reads them back; a column added after a row was written reads null. */
+/** @typedef {{determination_id: string, project_id: string, act_id: string, act_minted: number, act_description: string,
+ *    act_role: string, act_body: string, act_at: string | null, act_from: string | null, act_to: string | null,
+ *    act_evidence: string, proposal_id: string | null, supersedes: string | null, reason: string | null, author: string,
+ *    at: string, act_event: string | null, act_entity: string | null, act_when: string | null}} DeterminationRow */
+/** @typedef {{determination_id: string, ord: number, standard_id: string, outcome: string, in_force: string,
+ *    in_force_why: string | null, body: string | null, binds: string | null, binds_basis: string | null}} StandardRow */
+/** @typedef {{determination_id: string, ord: number, standard_id: string, requires: string, did: string, reading: string,
+ *    content: string, measure: string | null}} ComparisonRowRow */
+/** @typedef {{determination_id: string, ord: number, finding_id: string, case_id: string, edition: number,
+ *    version_sha: string | null, role: string | null, frozen: string | null, basis: string | null, check_id: string | null,
+ *    checked_at: string | null, source_group: string | null, accepted_by: string | null, accepted_at: string | null}} FindingRow */
+/** @typedef {{determination_id: string, ord: number, question: string, inquiry_id: string | null, opened: number,
+ *    project_id: string}} QuestionRow */
+/** @typedef {{superseded: string, superseded_by: string, reason: string, author: string, at: string}} SupersessionRow */
+/** @typedef {{determination_id: string, kind: string, subject: string, source: string, since: string,
+ *    detail: string | null, at: string}} FlagRow */
+/** @typedef {{proposal_id: string, project_id: string, act: string, standards: string, rows: string, questions: string,
+ *    proposer: string | null, machine: number, at: string, bindings: string | null}} ProposalRow */
+/** @typedef {{determination_id: string, statement: string, evidence: string, author: string, at: string}} CauseRow */
+/** @typedef {{link_id: string, determination_id: string, standard_id: string, cure_id: string, reason: string | null,
+ *    by: string, at: string}} CureRow */
+/** @typedef {{link_id: string, determination_id: string, cure_id: string, reason: string, by: string, at: string}} CureEndRow */
+/** A cure link with its ending, when one is recorded. @typedef {CureRow & {end_reason: string | null, end_by: string | null,
+ *    end_at: string | null}} CureLinkRow */
+/** A row naming a determination, as a page's reads gather them. @typedef {{determination_id: string}} OfDetermination */
+/** A determination's act columns, as R7, R11 and R26 resolve its event. @typedef {{act_id: string, act_event?: string | null}} ActColumns */
+
+/* What this module decodes from its own stored text (JSON written by this module). */
+/** A measure as stored with a row (R29). @typedef {{calc: string | null, result_key: string | null, [member: string]: unknown}} StoredMeasure */
+/** A standard's bindingness basis as stored (R27). @typedef {{why?: unknown, rests_on?: unknown, label?: unknown}} StoredBasis */
+
+/** The act as a determination states it (R25): its event, the office that did it and the content that shows it.
+ *  @typedef {{event: string, kind: unknown, when: unknown, why: unknown,
+ *    actor: {role: string, body: string, entity_id: string | null}, evidence: string[]}} Act */
+/** The act a comparison compares (R28): an office's or an organisation's.
+ *  @typedef {{event: string, kind: unknown, when: unknown, why: unknown,
+ *    actor: {role: string | null, body: string | null, entity_id: string | null, entity_kind: unknown}, evidence: string[]}} ComparedAct */
+/** A date a standard is read at (R3): a day, or null with why. @typedef {{date: string | null, why: string | null}} ActDate */
+/** A pinned finding (R2, R31, R32).
+ *  @typedef {{basis: "published" | "checked_held" | "accepted", finding: string | null, case: string, edition: number | null,
+ *    version_sha: string | null, role: string | null, frozen: unknown, check?: unknown, checked_at?: unknown,
+ *    source_group?: string | null, accepted_by?: string | null, accepted_at?: string | null, ok?: undefined}} Pin */
+/** A finding as named in the input (R2). @typedef {{finding: string | null, version: string | null, case: string | null, edition: number | null}} FindingNamed */
+/** A standard read for a determination (R1, R3, R4, R27).
+ *  @typedef {{standard: string, outcome: unknown, outcomes: unknown[], in_force: "undetermined" | "in_force",
+ *    in_force_why: string | null, body?: unknown, binds?: boolean | "undetermined", binds_basis?: {why: unknown, rests_on: unknown[], label: string},
+ *    label?: string}} StandardRead */
+/** A comparison row as a determination states it (R1, R29).
+ *  @typedef {{standard: string, requires: string, did: string, reading: string, content: string[], measure: Measure | null}} ComparisonRow */
+/** A question of a determination (R6). @typedef {{question: string, inquiry: string | null}} QuestionNamed */
+/** A question as written, with its inquiry (R6). @typedef {{question: string, inquiry: string | null, opened: boolean}} QuestionWritten */
+/** A cause stated (R22). @typedef {{statement: string, evidence: string[]}} Cause */
+/** R7: the supersession asked, its predecessor and reason. @typedef {{ok: true, prev: DeterminationRow | null, reason?: string}} Supersession */
+/** R27: a standard's bindingness on the act's body, as read.
+ *  @typedef {{body: unknown, body_label: unknown, cite: unknown, binds: boolean | "undetermined", why: unknown,
+ *    rests_on: unknown[], label: string}} Binding */
+/** R29: a measure read. @typedef {{calc: string | null, result_key: string | null, result_key_now: unknown,
+ *    result_key_differs: boolean, result: unknown, denominator: unknown, population: unknown,
+ *    derivation: {recipe: unknown, method_version: unknown, says: unknown}, computed_at: unknown, says: string}} Measure */
+/** R29: a measure's answer: the measure, or its refusal. @typedef {{ok: true, measure: Measure} | Refusal} MeasureAnswer */
+/** A refusal this module answers, its own (`./checks.mjs`) or one a provider minted and this module relays.
+ *  @typedef {{ok: false, [member: string]: unknown}} Refusal */
+/** The determination act's input (R1–R8, R22, R25), as a caller sends it; each part is read and refused as R1 orders.
+ *  @typedef {{project?: unknown, act?: unknown, findings?: unknown, standards?: unknown, rows?: unknown, questions?: unknown,
+ *    supersedes?: unknown, reason?: unknown, proposal?: unknown, cause?: unknown, author?: unknown, viewer?: unknown,
+ *    [key: string]: unknown}} DeterminationInput */
+/** The comparison's input (R12, R21, R28), as a caller sends it.
+ *  @typedef {{project?: unknown, act?: unknown, standards?: unknown, rows?: unknown, questions?: unknown,
+ *    proposer?: unknown, contradiction?: unknown, viewer?: unknown, [key: string]: unknown}} ComparisonInput */
+/** R24: one read's sight, noting what it withholds. @typedef {{withheld: boolean, sees(id: string): boolean | undefined,
+ *    seesContent(cid: unknown): boolean | undefined, contents(list: unknown): unknown[], mark<A extends object>(answer: A): A & {out_of_view?: true}}} Sight */
+/** R10: a cause standing on a determination. @typedef {{kind: string, subject: string, source: string, since: string | null,
+ *    detail?: string | null, affects?: unknown}} FlagCause */
+/** R33: a void cause. @typedef {{finding: string, cause: string, what: string, date: unknown, check?: string | null,
+ *    why?: unknown, edition?: unknown, at?: unknown}} VoidCause */
+/** R33: a void determination's parts. @typedef {{causes: VoidCause[], says: string}} Void */
+/** A pinned finding's basis as read now (R2, R9, R31–R34). @typedef {{kind: string, case: unknown, edition: unknown, [member: string]: unknown}} Basis */
+/** A pinned finding as read now. @typedef {{basis: Basis, frozen?: unknown, live?: unknown, hidden: boolean}} PinRead */
+/** A memo of a page's reads, each asked once (R11). @typedef {Map<string, unknown>} Memo */
+
 /** R1, R4: the three outcomes, each given per standard by the member. */
 export const OUTCOMES = Object.freeze(["compliant", "noncompliant", "unclear"]);
 /** R1: a comparison row's reading. */
@@ -98,6 +223,10 @@ export const REASON_MAX = 500;
 export const DETERMINATIONS_PAGE_MAX = 200;
 /** The most of each part one determination or comparison carries (bounds, so every write and read is bounded). */
 export const LIMITS = Object.freeze({ findings: 50, standards: 50, rows: 200, questions: 20, evidence: 50 });
+/* Whether `v` is one of `list`'s members (`includes`, over a value of any kind). @param {readonly unknown[]} list @param {unknown} v @returns {boolean} */
+const has = (list, v) => list.includes(v);
+/* LIMITS by part, read by a part's name. */
+const LIMIT_OF = new Map(Object.entries(LIMITS));
 /** The longest text of one part (a description, a row's `requires` or `did`, a question), in characters. */
 export const TEXT_MAX = 4000;
 /** R12: the sentence every proposal is answered with. */
@@ -139,6 +268,7 @@ export const BINDS_NOT_READ = word("conformance.recorded_whether_standard");
 /** R29: the sentence beside a measure (DEC-145 (8): what the office does, never "practice"). */
 export const MEASURE_SAYS = word("conformance.office_measured_calculation");
 /** R29: what a measure row's `did` holds in words. */
+/** @param {unknown} calc @returns {string} */
 const measureWords = (calc) => word("conformance.office_measured", { calc: String(calc) });
 
 const ACT_RE = idPattern("ACT");
@@ -163,22 +293,35 @@ export const ADOPTION_KEYS = Object.freeze(["adopts", "imported_determination", 
 export const FINDING_KINDS = Object.freeze(["published", "checked_held", "accepted"]);
 /* R32: an imported finding reference, as inquiry-grammar R11 spells it (`imported:<import>/<finding>`); its import. */
 const IMPORTED_REF_RE = /^imported:([^/\s]+)\/(\S+)$/;
+/** @param {unknown} v @returns {boolean} */
 const isImportedRef = (v) => typeof v === "string" && IMPORTED_REF_RE.test(v);
+/** @param {unknown} v @returns {string | null} */
 const importOfRef = (v) => (IMPORTED_REF_RE.exec(String(v ?? "")) || [])[1] ?? null;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+/** @param {unknown} v @returns {string | null} */
 const str = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
+/** An object, not a list, read member by member: a caller's input, this module's own decoded text, or a value it was
+ *  handed (R2). @param {unknown} v @returns {v is Obj} */
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @returns {string | null} */
 const text = (v) => (typeof v === "string" && v.trim() && v.length <= TEXT_MAX ? v.trim() : null);
+/** @param {unknown} v @returns {boolean} */
 const isDate = (v) => typeof v === "string" && DATE_RE.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`))
   && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
+/** @param {unknown} s @returns {string} */
 const q = (s) => `"${String(s ?? "").replace(/[\r\n]+/g, " ").replace(/["\\]/g, "'")}"`;
+/** @param {unknown} s @returns {string} */
 const oneLine = (s) => String(s ?? "").replace(/[\r\n]+/g, " ").trim();
+/** This module's own stored JSON text, parsed; `dflt` when absent or unreadable. Shaped where it is read (R2).
+ *  @param {string | null | undefined} s @param {unknown} [dflt] @returns {unknown} */
 const safeJson = (s, dflt = null) => { try { return s == null ? dflt : JSON.parse(s); } catch { return dflt; } };
+/** @param {number} n @returns {string} */
 const rand = (n) => Math.random().toString(36).slice(2, 2 + n).padEnd(n, "0");
 
 /* R8: every key anywhere in `v` (objects and lists, nested) named one of SIGNIFICANCE_KEYS, compared lower-cased; the
    walk is bounded, and a value past the bound is not read further (the input's own bounds refuse it first). */
+/** @param {unknown} v @param {Set<string>} [found] @param {number} [depth] @returns {Set<string>} */
 function significanceKeys(v, found = new Set(), depth = 0) {
   if (depth > 12 || found.size > 20) return found;
   if (Array.isArray(v)) { for (const x of v.slice(0, 500)) significanceKeys(x, found, depth + 1); return found; }
@@ -191,6 +334,7 @@ function significanceKeys(v, found = new Set(), depth = 0) {
 }
 
 /* R22: every key anywhere in `v` named one of RECOMMENDATION_KEYS, compared lower-cased, bounded as R8's walk is. */
+/** @param {unknown} v @param {Set<string>} [found] @param {number} [depth] @returns {Set<string>} */
 function recommendationKeys(v, found = new Set(), depth = 0) {
   if (depth > 12 || found.size > 20) return found;
   if (Array.isArray(v)) { for (const x of v.slice(0, 500)) recommendationKeys(x, found, depth + 1); return found; }
@@ -203,6 +347,7 @@ function recommendationKeys(v, found = new Set(), depth = 0) {
 }
 
 /* R12: whether a proposal names an outcome anywhere (an `outcome` or `outcomes` key, at any depth). */
+/** @param {unknown} v @param {number} [depth] @returns {boolean} */
 function namesOutcome(v, depth = 0) {
   if (depth > 12) return false;
   if (Array.isArray(v)) return v.slice(0, 500).some((x) => namesOutcome(x, depth + 1));
@@ -213,23 +358,37 @@ function namesOutcome(v, depth = 0) {
 }
 
 /* The answer's view of one strength axis: its state and grade, never composed with another axis (DEC-44). */
+/** @param {unknown} a @returns {{state: unknown, grade: unknown} | null} */
 const axisOf = (a) => (isObj(a) ? { state: a.state ?? null, grade: a.grade ?? null } : null);
 
 export class Conformance {
+  /** @type {{host: ConformanceHost | null, content: Content | null, inquiry: Inquiry | null, strength: Strength | null,
+   *    reevaluation: Reevaluation | null, publication: Publication | null, standards: Standards | null,
+   *    contradiction: Contradiction | null, events: Events | null, entities: Entities | null,
+   *    calculations: Calculations | null, caseCheck: CaseCheck | null, acceptedWork: AcceptedWorkService | null,
+   *    caseImport: CaseImport | null}} */
   #deps;
+  /** @type {Set<string>} */
   #writing = new Set();   // R13, R17: the determination ids this module is promoting now
 
+  /** @param {ConformanceDeps} deps */
   constructor({ storage, record, membership, promotion, host = null, content = null, inquiry = null, strength = null,
                 reevaluation = null, publication = null, standards = null, contradiction = null, events = null,
                 entities = null, calculations = null, caseCheck = null, acceptedWork = null, caseImport = null,
-                officeEntityOf = null, now = null } = {}) {
+                officeEntityOf = null, now = null } = /** @type {ConformanceDeps} none given: the storage is read below */ ({})) {
+    /** @type {SqlHandle} */
     this.sql = storage.sql;
+    /** @type {RecordCore} */
     this.record = record;
+    /** @type {Membership} */
     this.membership = membership;
+    /** @type {PromotionServices} */
     this.promotion = promotion;
     this.#deps = { host, content, inquiry, strength, reevaluation, publication, standards, contradiction, events, entities,
                    calculations, caseCheck, acceptedWork, caseImport };
+    /** @type {OfficeEntityOf | null} */
     this.officeEntityOf = typeof officeEntityOf === "function" ? officeEntityOf : null;
+    /** @type {() => unknown} */
     this.now = typeof now === "function" ? now : () => stampInstant("second");
   }
 
@@ -248,10 +407,14 @@ export class Conformance {
   get acceptedWork() { return this.#deps.acceptedWork ||= acceptedWorkOf(this.#deps.host); }
   get caseImport() { return this.#deps.caseImport ||= caseImportOf(this.#deps.host); }
 
+  /** @returns {void} */
   migrate() { migrateConformance(this.sql); }
 
+  /** @param {string} sql @param {...unknown} a @returns {Row[]} */
   #rows(sql, ...a) { return [...this.sql.exec(sql, ...a)]; }
+  /** @param {string} sql @param {...unknown} a @returns {Row | null} */
   #one(sql, ...a) { for (const r of this.sql.exec(sql, ...a)) return r; return null; }
+  /** @returns {string} */
   #when() { const w = this.now(); return typeof w === "string" && w ? w : stampInstant("second"); }
 
   /* ===================================================================== *
@@ -259,6 +422,7 @@ export class Conformance {
    * ===================================================================== */
 
   /* R1, R13: an empty or machine author. */
+  /** @param {unknown} author @returns {ConformanceRefusal & {author: string | null} | null} */
   #refuseMachine(author) {
     /* DEC-49 REGION is-determination-member */
     if (!str(author) || isMachineIdentity(author))
@@ -271,6 +435,7 @@ export class Conformance {
 
   /* R1, R15 (membership R44): a project the viewer sees only at existence answers membership's own refusal; one not
      seen, absent or not a project, one answer: membership's `noSuchProject` (its R78, N274), whose row is its own. */
+  /** @param {string | null} project @param {unknown} viewer @returns {Refusal | null} */
   #projectRefusal(project, viewer) {
     const id = str(project);
     const existence = id ? this.membership.existenceAct(id, viewer) : null;
@@ -283,6 +448,7 @@ export class Conformance {
 
   /* R1: the author has joined the project (membership R55), translated to this module's code in one line (K171 (11)).
      An author naming no member (the founder's session included) has not joined. */
+  /** @param {string | null} project @param {unknown} author @returns {Refusal | null} */
   #participantRefusal(project, author) {
     const member = this.membership.positionalMember(null, author);
     const denied = member ? this.membership.projectAuthority(project, author, "joined", "determine") : true;
@@ -295,19 +461,23 @@ export class Conformance {
 
   /* The bounds every determination and comparison keeps (LIMITS). `of` names what the part belongs to when it is not
      the act or the determination itself (R22's cause). */
+  /** @param {{findings?: unknown, standards?: unknown, rows?: unknown, questions?: unknown, evidence?: unknown}} parts
+   *  @param {string | null} [of] @returns {Refusal | null} */
   #sizeRefusal(parts, of = null) {
     for (const [part, v] of Object.entries(parts)) {
       const n = Array.isArray(v) ? v.length : 0;
       /* DEC-49 REGION is-within-bounds */
-      if (n > LIMITS[part])
+      const max = LIMIT_OF.get(part);   // every part named is one LIMITS holds; `n > undefined` is false, as this reads
+      if (max !== undefined && n > max)
         return refusal("DETERMINATION_TOO_LARGE", `${n} ${part}${of ? ` of the ${of}` : ""} is more than one carries (at `
-          + `most ${LIMITS[part]}). Nothing was written.`, { part, count: n, max: LIMITS[part], ...(of ? { of } : {}) });
+          + `most ${max}). Nothing was written.`, { part, count: n, max, ...(of ? { of } : {}) });
       /* END DEC-49 REGION is-within-bounds */
     }
     return null;
   }
 
   /* R8: no significance, severity, priority, urgency, rank or score, anywhere in the input. */
+  /** @param {unknown} input @returns {Refusal | null} */
   #refuseSignificance(input) {
     const keys = [...significanceKeys(input)];
     /* DEC-49 REGION is-significance-absent */
@@ -322,6 +492,7 @@ export class Conformance {
   /* R22: a cause, when one is given, is a statement of the member's own with evidence the author may see; a cause not
      yet shown stays in the working inquiry and never enters the determination. Absent (undefined or null) is no cause.
      Answers `{ok, cause}` (cause null when none) or the refusal, in R22's order. */
+  /** @param {unknown} cause @param {unknown} author @returns {{ok: true, cause: Cause | null} | Refusal} */
   #causeRefusal(cause, author) {
     if (cause === undefined || cause === null) return { ok: true, cause: null };
     const c = isObj(cause) ? cause : {};
@@ -331,10 +502,12 @@ export class Conformance {
       return refusal("CAUSE_UNSTATED", `a cause is stated as text of your own, of at most ${CAUSE_MAX} characters; this `
         + `${statement ? `is ${statement.length}` : "states none"}. Nothing was written.`, { max: CAUSE_MAX });
     /* END DEC-49 REGION is-cause-stated */
+    /** @type {unknown[]} */
     const list = Array.isArray(c.evidence) ? c.evidence : typeof c.evidence === "string" ? [c.evidence] : [];
     const ids = list.map(str);
     const unseen = ids.filter((cid) => {
       if (!cid) return true;
+      /** @type {ContentRowAnswer | null} */
       let row = null;
       try { row = this.content.contentRow(cid); } catch { row = null; }
       return !row || !this.membership.inSight(row.bundle_id, author);
@@ -348,11 +521,13 @@ export class Conformance {
           + "determination says the cause is not established. Nothing was written.",
         { unresolved: unseen.filter(Boolean).slice(0, 20) });
     /* END DEC-49 REGION is-cause-evidenced */
-    return { ok: true, cause: { statement, evidence: [...new Set(ids)] } };
+    const shown = ids.filter((cid) => cid !== null);   // all of them: none is null, refused above
+    return { ok: true, cause: { statement, evidence: [...new Set(shown)] } };
   }
 
   /* R35 (T45; Actions D16a): another group's determination is never adopted as this group's: an input naming one (a
      key ADOPTION_KEYS names, or a `supersedes` that is an imported reference) is refused, writing nothing. */
+  /** @param {unknown} input @returns {Refusal | null} */
   #refuseAdoption(input) {
     const keys = ADOPTION_KEYS.filter((k) => isObj(input) && input[k] !== undefined && input[k] !== null);
     const imported = isObj(input) && typeof input.supersedes === "string" && /^imported:/.test(input.supersedes.trim());
@@ -366,6 +541,7 @@ export class Conformance {
 
   /* R22: no recommendation or policy, anywhere in the input: a recommendation is a proposed action, recorded by
      `actions`, never a policy position held here. */
+  /** @param {unknown} input @returns {Refusal | null} */
   #refuseRecommendation(input) {
     const keys = [...recommendationKeys(input)];
     /* DEC-49 REGION is-recommendation-absent */
@@ -379,19 +555,25 @@ export class Conformance {
 
   /* R12, R21 (inquiry R48): a contradiction inquiry the viewer may see, and the candidate it took up. Absent, unseen
      and a plain inquiry are one answer. */
+  /** @param {unknown} id @param {unknown} viewer
+   *  @returns {{ok: true, inquiry: string, candidate: string, resolution: Obj | null} | Refusal} */
   #contradictionInquiry(id, viewer) {
     const iid = str(id);
-    let info = null, link = null;
+    /** @type {BundleInfo | null} */
+    let info = null;
+    /** @type {ContradictionLink | null} */
+    let link = null;
     try { info = iid ? this.record.bundleInfo(iid) : null; } catch { info = null; }
     const seen = !!info && normalizeType(info.type) === "inquiry" && this.membership.inSight(iid, viewer);
     if (seen) { try { link = this.inquiry.contradictionLink(iid); } catch { link = null; } }
     /* DEC-49 REGION is-contradiction-inquiry-seen */
-    if (!seen || !isObj(link) || !str(link.candidate))
+    const candidate = isObj(link) ? str(link.candidate) : null;
+    if (!seen || !iid || !isObj(link) || !candidate)
       return refusal("NO_SUCH_CONTRADICTION_INQUIRY", "no question you may see answers to that id as one taken up from "
         + "a contradiction. One you may not see answers exactly as one that does not exist. Nothing was written.",
         { contradiction: iid });
     /* END DEC-49 REGION is-contradiction-inquiry-seen */
-    return { ok: true, inquiry: iid, candidate: str(link.candidate), resolution: isObj(link.resolution) ? link.resolution : null };
+    return { ok: true, inquiry: iid, candidate, resolution: isObj(link.resolution) ? link.resolution : null };
   }
 
   /* ===================================================================== *
@@ -405,14 +587,18 @@ export class Conformance {
      with. The event is read as `viewer` reads it (`NO_SUCH_EVENT`, absent and unseen alike, events' one answer). An
      `entity_id` given is an `office` entity or `ACTOR_NOT_AN_OFFICE`; absent, it is the office entity seeded for that
      role and body (`officeEntityOf`), or null, stated so on the read. */
+  /* Answers `{ok: true, act: Act}` or a refusal (events' `noSuchEvent` among them, relayed as events states it). */
+  /** @param {unknown} act @param {string | null} project @param {unknown} supersedes @param {unknown} viewer */
   #actOf(act, project, supersedes, viewer) {
+    /** @type {Obj | null} */
     let a = isObj(act) ? act : null;
     if (!a && str(supersedes)) {
-      const prev = this.#one(`SELECT * FROM determinations WHERE determination_id=? AND project_id=?`, str(supersedes), project);
+      const prev = /** @type {DeterminationRow | null} */ (this.#one(`SELECT * FROM determinations WHERE determination_id=? AND project_id=?`, str(supersedes), project));
       if (prev) a = { event: prev.act_event ?? prev.act_id, evidence: safeJson(prev.act_evidence, []),
                       actor: { role: prev.act_role, body: prev.act_body, ...(prev.act_entity ? { entity_id: prev.act_entity } : {}) } };
     }
-    a = a || {};
+    const given = a || {};
+    /** @param {string} part @param {string} detail @param {Obj} [extra] */
     const incomplete = (part, detail, extra = {}) => {
       /* DEC-49 REGION is-act-complete */
       const missing = { part, ...extra };
@@ -420,8 +606,8 @@ export class Conformance {
         + "shows it. Nothing was written.", missing);
       /* END DEC-49 REGION is-act-complete */
     };
-    const e = this.#actEvent(a, project, viewer);
-    if (!e.ok) return e;
+    const e = this.#actEvent(given, project, viewer);
+    if (!e.ok || !("act" in e)) return e;
     a = e.act;
     const ev = e.event;
     const actor = isObj(a.actor) ? a.actor : {};
@@ -438,9 +624,11 @@ export class Conformance {
     const role = text(actor.role), body = text(actor.body);
     if (!role || !body)
       return incomplete("actor", "the act names the office that did it by its official role and body, never by a person.");
+    /** @type {(string | null)[]} */
     const ev0 = Array.isArray(a.evidence) ? a.evidence.map(str) : [];
     if (!ev0.length || ev0.some((x) => !x)) return incomplete("evidence", "the act names the content that shows it.");
-    const unheld = [...new Set(ev0)].filter((cid) => { try { return !this.content.contentRow(cid); } catch { return true; } });
+    const held = ev0.filter((x) => x !== null);   // all of them: none is null, refused above
+    const unheld = [...new Set(held)].filter((cid) => { try { return !this.content.contentRow(cid); } catch { return true; } });
     if (unheld.length)
       return incomplete("evidence", "the act names content the record does not hold.", { unresolved: unheld.slice(0, 20) });
     if (!entity && this.officeEntityOf) {
@@ -449,7 +637,7 @@ export class Conformance {
       if (found && this.#isOffice(found)) entity = found;
     }
     return { ok: true, act: { event: ev.event_id, kind: ev.kind ?? null, when: ev.when ?? null, why: ev.why ?? null,
-                              actor: { role, body, entity_id: entity }, evidence: [...new Set(ev0)] } };
+                              actor: { role, body, entity_id: entity }, evidence: [...new Set(held)] } };
   }
 
   /* R25, R26 (and R28's comparison): the act's event. `event` (or a pre-T33 `id`) may be an `ACT-` id, resolved through
@@ -457,6 +645,7 @@ export class Conformance {
      absent event otherwise. A pre-T33 act named by its `ACT-` id alone takes the actor and evidence it was recorded
      with. The event is read as `viewer` reads it (`NO_SUCH_EVENT`, absent and unseen alike, events' one answer).
      Answers `{ok, act, event}` or the refusal. */
+  /** @param {Obj} a @param {string | null} project @param {unknown} viewer */
   #actEvent(a, project, viewer) {
     const named = str(a.event) ?? str(a.id);
     /* DEC-49 REGION is-act-event-named */
@@ -467,9 +656,9 @@ export class Conformance {
     if (ACT_RE.test(named)) {
       let f = null;
       try { f = this.events.eventForAct(named); } catch { f = null; }
-      const recorded = this.#one(`SELECT * FROM determinations WHERE act_id=? AND project_id=? ORDER BY determination_id DESC
-                                  LIMIT 1`, named, project);
-      if (!f || !f.found || !str(f.event_id)) {
+      const recorded = /** @type {DeterminationRow | null} */ (this.#one(`SELECT * FROM determinations WHERE act_id=? AND project_id=? ORDER BY determination_id DESC
+                                  LIMIT 1`, named, project));
+      if (!f || !f.found || !("event_id" in f) || !str(f.event_id)) {
         if (!recorded) return noSuchEvent(named, { act: named });
         /* DEC-49 REGION is-act-aliased */
         return refusal("ACT_NOT_AN_EVENT", `${named} was recorded before acts were events, and no event is linked to it `
@@ -484,7 +673,8 @@ export class Conformance {
     }
     let read = null;
     try { read = this.events.readEvent({ eventId, viewer }); } catch { read = null; }
-    if (!read || read.ok === false || !read.found || !isObj(read.event)) return noSuchEvent(named);
+    if (!read || read.ok === false || !("found" in read) || !read.found || !("event" in read) || !isObj(read.event))
+      return noSuchEvent(named);
     return { ok: true, act: a, event: read.event };
   }
 
@@ -492,12 +682,16 @@ export class Conformance {
      actor, which may be an office or an organisation of any sector (`ACTOR_KINDS`), never a person. An actor names its
      entity, or its role and body (`ACT_INCOMPLETE` otherwise); a role and body with no entity take the office entity
      seeded for them, as a determination's do. Evidence is optional on a comparison and kept as given. */
+  /** @param {unknown} act @param {string | null} project @param {unknown} viewer */
   #comparedAct(act, project, viewer) {
     const e = this.#actEvent(isObj(act) ? act : {}, project, viewer);
-    if (!e.ok) return e;
+    if (!e.ok || !("act" in e)) return e;
     const actor = isObj(e.act.actor) ? e.act.actor : {};
     const role = text(actor.role), body = text(actor.body);
-    let entity = null, kind = null;
+    /** @type {string | null} */
+    let entity = null;
+    /** @type {string | null} */
+    let kind = null;
     if (actor.entity_id !== undefined && actor.entity_id !== null) {
       entity = str(actor.entity_id);
       kind = this.#entityKind(entity);
@@ -508,7 +702,7 @@ export class Conformance {
           + "written.", { entity_id: entity });
       /* END DEC-49 REGION is-actor-not-a-person */
       /* DEC-49 REGION is-actor-office-or-organisation */
-      if (!ACTOR_KINDS.includes(kind))
+      if (!has(ACTOR_KINDS, kind))
         return refusal("ACTOR_NOT_AN_OFFICE_OR_ORGANISATION", `${String(actor.entity_id).slice(0, 60)} is not an office or `
           + "an organisation the record holds. Name the office or organisation whose act this is. Nothing was written.",
           { entity_id: entity });
@@ -530,20 +724,23 @@ export class Conformance {
   }
 
   /* R25, R28: the kind of the entity `id` names, or null when the record holds none. */
+  /** @param {string | null} id */
   #entityKind(id) {
     if (!id) return null;
     let r = null;
     try { r = this.entities.readEntity({ entityId: id, viewer: "class:daemon" }); } catch { r = null; }
-    return r && r.found !== false && r.ok !== false && isObj(r.entity) ? r.entity.kind ?? null : null;
+    return r && r.ok !== false && r.found !== false && isObj(r.entity) ? r.entity.kind ?? null : null;
   }
 
   /* R25: whether `id` names an `office` entity (an absent one is not). */
+  /** @param {string | null} id @returns {boolean} */
   #isOffice(id) { return this.#entityKind(id) === "office"; }
 
   /* The act as recorded (R9, R25, R26); with `seen` (R24), an evidence content id the viewer may not see leaves the list.
      From T33 it is `{id, event, actor: {role, body, entity_id, entity_why?}, evidence, when}`, `when` the event's as the
      author read it. A pre-T33 act keeps its description, date and period; aliased, `event` is its event, otherwise null
      with `act_unaliased: true` and the sentence saying so. */
+  /** @param {DeterminationRow} r @param {Sight | null} [seen] @param {Map<string, string | null> | null} [acts] */
   #actView(r, seen = null, acts = null) {
     const all = safeJson(r.act_evidence, []);
     const evidence = seen ? seen.contents(all) : all;
@@ -560,20 +757,24 @@ export class Conformance {
      when the viewer sees none of it (`seen` notes the withholding), or when the act names no event (R26). A participant
      events withholds from the viewer is left out whole, noted by comparing with the machine's read (only the flag says
      so). */
+  /** @param {string | null} eventId @param {unknown} viewer @param {Sight} seen */
   #eventRead(eventId, viewer, seen) {
     if (!eventId) return null;
     let r = null;
     try { r = this.events.readEvent({ eventId, viewer }); } catch { r = null; }
-    if (!r || r.ok === false || !r.found || !isObj(r.event)) { seen.withheld = true; return null; }
+    if (!r || r.ok === false || !("found" in r) || !r.found || !("event" in r) || !isObj(r.event)) { seen.withheld = true; return null; }
     const e = r.event;
+    /** @template {{entity_id?: unknown, role?: unknown, attestation_id?: unknown, grades?: unknown, superseded?: unknown}} P
+     *  @param {{participants?: P[] | null}} x @returns {P[]} */
     const took = (x) => (Array.isArray(x.participants) ? x.participants : [])
-      .filter((p) => isObj(p) && ACT_ROLES.includes(p.role) && !p.superseded);
+      .filter((p) => isObj(p) && has(ACT_ROLES, p.role) && !p.superseded);
     const parts = took(e).map((p) => ({ entity_id: p.entity_id, role: p.role,
       attestation: (e.attestations || []).find((x) => x.attestation_id === p.attestation_id) || null,
       grades: p.grades ?? null }));
     let all = null;
     try { all = this.events.readEvent({ eventId, viewer: "class:daemon" }); } catch { all = null; }
-    if (all && all.found && isObj(all.event) && took(all.event).length > parts.length) seen.withheld = true;
+    if (all && "found" in all && all.found && "event" in all && isObj(all.event) && took(all.event).length > parts.length)
+      seen.withheld = true;
     return { id: e.event_id, kind: e.kind, status: e.status ?? null, when: e.when ?? null, ...(e.why ? { why: e.why } : {}),
              attestations: Array.isArray(e.attestations) ? e.attestations : [], participants: parts,
              participants_say: PARTICIPANTS_SAY };
@@ -582,9 +783,11 @@ export class Conformance {
   /* R24 (K903 (4), DEC-36): one read's sight. Each filter keeps what `viewer` may see and leaves the rest out whole (no
      id, no placeholder, no count), noting that something was withheld; the read then states `out_of_view: true`, and
      nothing more. An id or content id the record does not hold (a proposal's free words) is authored, and stands. */
+  /** @param {unknown} viewer @param {Map<string, boolean> | null} [memo] @returns {Sight} */
   #sight(viewer, memo = null) {
     const self = this;
     /* R11: with `memo`, a page's, each id's sight is asked once for the page; each item still notes its own withholding */
+    /** @param {string} key @param {() => boolean} ask @returns {boolean | undefined} undefined never: asked and set first */
     const once = (key, ask) => {
       if (!memo) return ask();
       if (!memo.has(key)) memo.set(key, ask());
@@ -619,12 +822,15 @@ export class Conformance {
   /* R3: the days a standard is read at: the act event's `when` on its local day, or each end of a band in its zone (the
      end exclusive). An end the `when` does not state (an upper bound's start; a `when` placed nowhere or undetermined)
      is `{date: null, why}`, read as undetermined. */
+  /** @param {{when: unknown, why?: unknown}} act the act, its event's `when` and why @returns {ActDate[]} */
   static datesOf(act) {
     const w = act.when;
+    /** @param {string} why @returns {ActDate[]} */
     const nowhere = (why) => [{ date: null, why }];
     if (w === null || w === undefined)
       return nowhere(word("conformance.act_event_placed", { why: String(act.why ? ` (${reasonText(act.why)})` : ": no attestation of it is dated") }));
     if (!isObj(w)) return nowhere(word("conformance.act_event_date", { why: String(act.why ? ` (${reasonText(act.why)})` : "") }));
+    /** @param {unknown} instant @param {boolean} [back] @returns {string | null} */
     const day = (instant, back = false) => {
       if (typeof instant !== "string" || !w.zone) return null;
       const t = Date.parse(instant);
@@ -632,7 +838,7 @@ export class Conformance {
       const at = new Date(back ? t - 1000 : t).toISOString().replace(/\.\d{3}Z$/, "Z");
       try { const d = localDay(at, w.zone); return typeof d === "string" ? d : null; } catch { return null; }
     };
-    if (["day", "minute", "second"].includes(w.precision) && typeof w.value === "string" && isDate(w.value.slice(0, 10)))
+    if (has(["day", "minute", "second"], w.precision) && typeof w.value === "string" && isDate(w.value.slice(0, 10)))
       return [{ date: w.value.slice(0, 10), why: null }];
     if (w.precision === "upper_bound") {
       const end = typeof w.value === "string" && isDate(w.value.slice(0, 10)) ? w.value.slice(0, 10) : day(w.end, true);
@@ -651,17 +857,25 @@ export class Conformance {
      through its R2), the latest; ACCEPTED (R32), an imported finding reference (`imported:<import>/<finding>`,
      inquiry-grammar R11) at the edition named, with an acceptance in force there (accepted-work R2), its refusals
      minted by accepted-work (its R3), never copied. None of the three is FINDING_NOT_PUBLISHED. */
+  /** @param {unknown} findings @param {string | null} project @param {unknown} viewer
+   *  @returns {{ok: true, pins: Pin[]} | Refusal} */
   #pinFindings(findings, project, viewer) {
+    /** @type {unknown[]} */
     const list = Array.isArray(findings) ? findings : [];
     /* DEC-49 REGION is-finding-named */
     if (!list.length)
       return refusal("NO_FINDINGS", localize("conformance.index.a_determination_rests_on_at", "a determination rests on at least one finding: published, checked and held, or accepted from another team (R14). Nothing was written."));
     /* END DEC-49 REGION is-finding-named */
-    const pins = [], seen = new Set();
+    /** @type {Pin[]} */
+    const pins = [];
+    /** @type {Set<string | null>} */
+    const seen = new Set();
     for (const item of list) {
+      /** @type {FindingNamed} */
       const f = isObj(item) ? { finding: str(item.finding ?? item.ref ?? item.id), version: str(item.version),
                                  case: str(item.case), edition: item.edition == null ? null : Number(item.edition) }
                             : { finding: str(item), version: null, case: null, edition: null };
+      /** @type {Pin | null} */
       let pin = null;
       if (f.finding && isImportedRef(f.finding)) {
         const a = this.#acceptedPin(f, viewer);
@@ -686,6 +900,7 @@ export class Conformance {
   }
 
   /* R2: the published pin, or null. */
+  /** @param {FindingNamed} f @param {string | null} project @returns {Pin | null} */
   #publishedPin(f, project) {
     let r = null;
     try { r = this.publication.publishedEditionsOf({ finding: f.finding, version: f.version, project }); } catch { r = null; }
@@ -700,6 +915,7 @@ export class Conformance {
 
   /* R31: the checked-and-held pin, or null: case-check R3's items of `project` (the version and any case or edition
      named kept), each read again through its R2, which must answer `held`; the latest check. */
+  /** @param {FindingNamed} f @param {string | null} project @returns {Pin | null} */
   #heldPin(f, project) {
     let r = null;
     try { r = this.caseCheck.heldFindingVersions({ finding: f.finding, version: f.version, project }); } catch { r = null; }
@@ -719,8 +935,10 @@ export class Conformance {
 
   /* R32: the accepted pin, or accepted-work's refusal (its R3: absent or unreadable is C-21.5, an acceptance not in
      force at the edition C-21.4). The pair is the source edition's as accepted-work answers it, never raised. */
+  /** @param {FindingNamed} f @param {unknown} viewer @returns {Pin | Refusal | null} */
   #acceptedPin(f, viewer) {
     const edition = f.edition;
+    /** @type {readonly (LegFinding | {code: "ACCEPTED_WORK_UNREADABLE", check: null, translation: null, detail: string})[] | null} */
     let found = [];
     try { found = this.acceptedWork.acceptedLegRefusals({ legs: [{ target: f.finding, target_edition: edition, ord: 0 }],
                                                             viewer }); } catch { found = null; }
@@ -733,7 +951,7 @@ export class Conformance {
     }
     let a = null;
     try { a = this.acceptedWork.acceptedFinding({ ref: f.finding, edition, viewer }); } catch { a = null; }
-    if (!isObj(a) || !isObj(a.acceptance)) return null;
+    if (!isObj(a) || !("acceptance" in a) || !isObj(a.acceptance)) return null;
     return { basis: "accepted", finding: f.finding, case: str(a.case) ?? "", edition, version_sha: null, role: null,
              frozen: isObj(a.pair) ? a.pair : null, source_group: str(a.group), accepted_by: str(a.acceptance.by),
              accepted_at: str(a.acceptance.at) };
@@ -741,20 +959,25 @@ export class Conformance {
 
   /* R1, R3, R4: the standards, each read through `standards.inForce` at the act's dates; the outcome is checked later,
      in R1's order (OUTCOME_UNKNOWN after ROWS_INCOMPLETE). */
+  /** @param {unknown} standards @param {Act} act @param {unknown} viewer */
   #readStandards(standards, act, viewer) {
+    /** @type {unknown[]} */
     const list = Array.isArray(standards) ? standards : [];
     /* DEC-49 REGION is-standard-named */
     if (!list.length)
       return refusal("NO_STANDARDS", localize("conformance.index.a_determination_measures_the_act", "a determination measures the act against at least one standard the record holds (R14). Nothing was written."));
     /* END DEC-49 REGION is-standard-named */
-    const out = [], byId = new Map();
+    /** @type {StandardRead[]} */
+    const out = [];
+    /** @type {Map<string, StandardRead>} */
+    const byId = new Map();
     for (const item of list) {
       const id = isObj(item) ? str(item.standard ?? item.id) : str(item);
       const outcome = isObj(item) ? item.outcome : undefined;
       let read = null;
       try { read = id ? this.standards.standardRead({ id, viewer }) : null; } catch { read = null; }
       /* R1 (standards R17): one answer, standards' own, whatever the read said. */
-      if (!read || read.ok === false) return noSuchStandard(id);
+      if (!id || !read || read.ok === false) return noSuchStandard(id);
       const answers = Conformance.datesOf(act).map((d) => (d.date ? this.#inForce(id, d.date, viewer)
                                                                   : { date: null, answer: "undetermined", why: d.why }));
       const not = answers.find((x) => x.answer === "not_in_force");
@@ -763,7 +986,9 @@ export class Conformance {
         return refusal("STANDARD_NOT_IN_FORCE", localize("conformance.index.id_was_not_in_force", "{id} was not in force on {date}{v1}. Nothing was written.", { id: String(id), date: String(not.date), v1: String(not.why ? ` (${not.why})` : "") }), { standard: id, date: not.date });
       /* END DEC-49 REGION is-standard-in-force */
       const und = answers.find((x) => x.answer !== "in_force");
-      if (byId.has(id)) { byId.get(id).outcomes.push(outcome); continue; }
+      const known = byId.get(id);
+      if (known) { known.outcomes.push(outcome); continue; }
+      /** @type {StandardRead} */
       const s = { standard: id, outcome, outcomes: [outcome], in_force: und ? "undetermined" : "in_force",
                   in_force_why: und ? (und.date ? `on ${und.date}: ${und.why ?? "the record does not decide it"}` : und.why) : null };
       byId.set(id, s);
@@ -778,31 +1003,38 @@ export class Conformance {
      `binds`: `true`; every date `benchmark`: `false`; anything else (a date or an answer undetermined, a read refused,
      the two ends disagreeing) `"undetermined"` with why. Answers a Map from standard id to `{body, binds, why, rests_on,
      label}`. */
+  /** @param {(string | null)[]} ids @param {{actor: {body: string | null, entity_id: string | null}, when: unknown, why?: unknown}} act
+   *  @param {unknown} viewer @returns {Map<string | null, Binding>} */
   #bindings(ids, act, viewer) {
     const body = act.actor.body ?? act.actor.entity_id ?? null;
+    /** @type {unknown} */
     let bodyLabel = body;
     if (body) {
       let e = null;
       try { e = this.entities.readEntity({ entityId: body, viewer: "class:daemon" }); } catch { e = null; }
-      if (e && e.found !== false && e.ok !== false && isObj(e.entity) && str(e.entity.label)) bodyLabel = e.entity.label;
+      if (e && e.ok !== false && e.found !== false && isObj(e.entity) && str(e.entity.label)) bodyLabel = e.entity.label;
     }
     const dates = Conformance.datesOf(act);
+    /** @type {Map<string | null, Binding>} */
     const out = new Map();
     for (const id of ids) {
       if (out.has(id)) continue;
+      /** @type {{state: string, why: unknown, rests_on: unknown[], date?: string}[]} */
       const answers = dates.map((d) => {
         if (!d.date) return { state: "undetermined", why: d.why, rests_on: [] };
         if (!body) return { state: "undetermined", why: word("conformance.why.act_names_body"), rests_on: [] };
         let r = null;
         try { r = this.standards.bindsAt({ standard: id, body, date: d.date, viewer }); } catch { r = null; }
-        if (!isObj(r) || r.ok === false || !["binds", "benchmark", "undetermined"].includes(r.state))
+        if (!isObj(r) || r.ok === false || !has(["binds", "benchmark", "undetermined"], r.state))
           return { state: "undetermined", rests_on: [],
-                   why: word("conformance.why.whether_binds_body", { id: String(id), row: String(isObj(r) && r.detail ? ` (${oneLine(r.detail)})` : "") }) };
+                   why: word("conformance.why.whether_binds_body", { id: String(id), row: String(isObj(r) && "detail" in r && r.detail ? ` (${oneLine(r.detail)})` : "") }) };
         return { state: r.state, why: r.why ?? null, rests_on: Array.isArray(r.rests_on) ? r.rests_on : [], date: d.date };
       });
+      /** @param {string} state @returns {boolean} */
       const all = (state) => answers.every((x) => x.state === state);
       const binds = all("binds") ? true : all("benchmark") ? false : "undetermined";
       const open = answers.find((x) => x.state === "undetermined");
+      /** @type {unknown} */
       const why = binds === "undetermined"
         ? (open ? open.why : word("conformance.binds_body_end"))
         : answers.map((x) => x.why).filter(Boolean).join("; ") || null;
@@ -817,6 +1049,8 @@ export class Conformance {
 
   /* R27: no row text or question of a standard that does not bind the body calls the act a violation or nonconforming.
      `items` are `{standard, texts}`; the standards are those whose `binds` is `false`. */
+  /** @param {{standard: string | null, texts: unknown[]}[]} items @param {Map<string | null, Binding>} bindings
+   *  @returns {Refusal | null} */
   #benchmarkWords(items, bindings) {
     for (const { standard, texts } of items) {
       const b = standard ? bindings.get(standard) : null;
@@ -837,8 +1071,11 @@ export class Conformance {
   /* R29: the measures `rows` state as what was done, each read through `calculations.read` as `viewer` reads it, in row
      order: an entry per row, null for a row whose `did` is words, else `{ok, measure}` or its refusal. A read; writes
      nothing. */
+  /** @param {unknown} rows @param {unknown} viewer @returns {Promise<(MeasureAnswer | null)[]>} */
   async #measures(rows, viewer) {
+    /** @type {unknown[]} */
     const list = Array.isArray(rows) ? rows.slice(0, LIMITS.rows) : [];
+    /** @type {(MeasureAnswer | null)[]} */
     const out = [];
     for (const r of list) out.push(isObj(r) && isObj(r.did) ? await this.#measureOf(r.did, viewer) : null);
     return out;
@@ -849,6 +1086,7 @@ export class Conformance {
      sets it counts) and its derivation (the recipe and method version), each from the calculation and never composed
      here. A calculation absent or unseen answers as calculations answers it, alike; one with no denominator or no
      population is `MEASURE_NO_DENOMINATOR`. A result key that differs from the calculation's is stated, not refused. */
+  /** @param {Obj} did @param {unknown} viewer @returns {Promise<MeasureAnswer>} */
   async #measureOf(did, viewer) {
     const calc = str(did.calc);
     let r = null;
@@ -881,6 +1119,8 @@ export class Conformance {
 
   /* R3: standards R20's answer (`{state, why, standard, version}`) as a word and why. A refusal or an unreadable answer
      is undetermined, never in force. */
+  /** @param {string} id @param {string} date @param {unknown} viewer
+   *  @returns {{date: string | null, answer: unknown, why: unknown}} */
   #inForce(id, date, viewer) {
     let r = null;
     try { r = this.standards.inForceAt({ standard: id, date, viewer }); } catch { r = null; }

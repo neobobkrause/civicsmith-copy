@@ -262,7 +262,9 @@ test("R29: a calculation absent or one the viewer may not see is answered as cal
   }
   assert.deepEqual(answers[0], answers[1], "absent and unseen alike");
   assert.equal("NO_SUCH_CALCULATION" in CONFORMANCE_CHECKS, false);
-  for (const [calc, missing] of [["CALC-2026-0004", "denominator"], ["CALC-2026-0005", "population"]]) {
+  /** @type {[string, string][]} */
+  const lacking = [["CALC-2026-0004", "denominator"], ["CALC-2026-0005", "population"]];
+  for (const [calc, missing] of lacking) {
     const r = await nothingAsync(w, () => w.c.determine(input({ rows: [row(calc)] })));
     refused(r, "MEASURE_NO_DENOMINATOR");
     assert.deepEqual([r.calc, r.missing], [calc, missing]);

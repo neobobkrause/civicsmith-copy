@@ -132,7 +132,7 @@ test("Purpose (D55) R2 R5 R9 R10 R11 R17: a compliant determination is recorded 
   /* the same rows held, column for column: only the outcome and the row's reading differ */
   const strip = (r) => { const o = { ...r }; for (const k of ["determination_id", "outcome", "reading", "rows", "at", "ord", "disagreement"]) delete o[k]; return o; };
   for (const t of ["determinations", "determination_standards", "determination_findings"]) {
-    const [a, b] = [nc, c].map((d) => w.rows(`SELECT * FROM ${t} WHERE determination_id=?`, d.id));
+    const a = w.rows(`SELECT * FROM ${t} WHERE determination_id=?`, nc.id), b = w.rows(`SELECT * FROM ${t} WHERE determination_id=?`, c.id);
     assert.equal(a.length, b.length, t);
     assert.deepEqual(Object.keys(a[0]).sort(), Object.keys(b[0]).sort(), t);
     assert.deepEqual(b.map((r) => Object.keys(r).filter((k) => r[k] === null).sort()),

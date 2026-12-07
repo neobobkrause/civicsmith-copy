@@ -8,6 +8,10 @@ import { scene, V, MACHINE, F, DOC } from "./fixture.mjs";
 import { Conformance, CONFORMANCE_CHECKS, CAUSE_MAX, CAUSE_NOT_ESTABLISHED, RECOMMENDATION_KEYS, FACTS_SAY,
          OUTCOMES_DIFFER_SAYS, LIMITS } from "../../../src/conformance/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { Membership } from "../../../src/membership/index.mjs" */
+/** @import { Contradiction } from "../../../src/contradiction/index.mjs" */
+/** @import { Content } from "../../../src/content/index.mjs" */
 
 /** What these tests read of an act's answer: whether it landed and, refused, its code and its row.
  *  @typedef {{ ok: boolean, reason?: unknown, code?: unknown, check?: unknown, translation?: unknown }} Answered */
@@ -32,11 +36,12 @@ const keysOf = (v, out = new Set()) => {
 /* A Conformance over the scene's modules with some replaced (a sight rule, a contradiction read), for the arms the real
    rules do not reach in one group (membership R43 shows every non-project bundle to a member). It reads and refuses;
    it does not write a determination, whose promotion step is the scene's own instance's (R13). */
+/** @param {World} w @param {{ membership?: Membership, contradiction?: Contradiction, content?: Content }} deps */
 const over = (w, deps) => new Conformance({ storage: w.st, record: w.record, membership: w.membership,
   promotion: w.promotion, host: w.host, content: w.content, inquiry: w.k, strength: w.strength,
   reevaluation: w.reevaluation, publication: w.publication, standards: w.standards, contradiction: w.contradiction,
   now: () => w.clock.now, ...deps });
-/** @param {(id: unknown, viewer: unknown) => boolean} hidden */
+/** The scene's membership, whose sight rule withholds what `hidden` names. @param {World} w @param {(id: unknown, viewer: unknown) => boolean} hidden */
 const withholding = (w, hidden) => new Proxy(w.membership, { get: (t, p) => (p === "inSight"
   ? (id, viewer) => (hidden(id, viewer) ? false : t.inSight(id, viewer))
   : typeof t[p] === "function" ? t[p].bind(t) : t[p]) });
@@ -191,9 +196,12 @@ test("R12 R24: a comparison may name the contradiction inquiry it came from; the
   const none = w.c.comparisonPropose(base).proposal;
   assert.deepEqual([none.contradiction, "out_of_view" in none], [null, false], "one naming none links none");
   const hidden = over(w, { membership: withholding(w, (id, viewer) => id === x.inquiry && viewer === V("pat")) });
+  /** @type {unknown[]} */
   const answers = [];
-  for (const [c, contradiction, viewer] of [[w.c, "INQ-2026-0999-none", V("pat")], [w.c, F, V("pat")], [w.c, DOC, V("pat")],
-                                            [w.c, "", V("pat")], [w.c, 42, V("pat")], [hidden, x.inquiry, V("pat")]]) {
+  /** @type {[Conformance, unknown, string][]} */
+  const tried = [[w.c, "INQ-2026-0999-none", V("pat")], [w.c, F, V("pat")], [w.c, DOC, V("pat")],
+                 [w.c, "", V("pat")], [w.c, 42, V("pat")], [hidden, x.inquiry, V("pat")]];
+  for (const [c, contradiction, viewer] of tried) {
     const r = nothing(w, () => c.comparisonPropose({ ...base, proposer: viewer, viewer, contradiction }));
     refused(r, "NO_SUCH_CONTRADICTION_INQUIRY");
     answers.push({ ...r, contradiction: null });
@@ -259,10 +267,13 @@ test("R21: standardSide is named by the member and never defaulted; R12's refusa
     ? (a) => (a.viewer === V("quinn") ? { ok: true, candidates: [], empty: { level: "none_judged" } } : t.candidatesFor(a))
     : typeof t[p] === "function" ? t[p].bind(t) : t[p]) }) });
   const hidden = over(w, { membership: withholding(w, (id, viewer) => id === x.inquiry && viewer === V("quinn")) });
+  /** @type {unknown[]} */
   const answers = [];
-  for (const [c, contradiction, viewer] of [[w.c, "INQ-2026-0999-none", V("pat")], [w.c, F, V("pat")], [w.c, DOC, V("pat")],
-                                            [w.c, null, V("pat")], [w.c, x.inquiry, "nobody"], [hidden, x.inquiry, V("quinn")],
-                                            [halfSeen, x.inquiry, V("quinn")]]) {
+  /** @type {[Conformance, unknown, string][]} */
+  const tried = [[w.c, "INQ-2026-0999-none", V("pat")], [w.c, F, V("pat")], [w.c, DOC, V("pat")],
+                 [w.c, null, V("pat")], [w.c, x.inquiry, "nobody"], [hidden, x.inquiry, V("quinn")],
+                 [halfSeen, x.inquiry, V("quinn")]];
+  for (const [c, contradiction, viewer] of tried) {
     const r = nothing(w, () => c.comparisonFacts({ contradiction, standardSide: "a", viewer }));
     refused(r, "NO_SUCH_CONTRADICTION_INQUIRY");
     answers.push({ ...r, contradiction: null });
