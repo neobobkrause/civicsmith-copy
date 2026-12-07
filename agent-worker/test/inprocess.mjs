@@ -24,6 +24,70 @@ import { MODES } from "../../agent-harness/src/harness.mjs";
 import { ASK_OPS, ASK_PLANE_OPS } from "../src/ops.mjs";
 import { MEMBER, withAccount } from "./account.mjs";
 import { PLANE_OPS } from "../src/ops.mjs";
+/** @import { Env } from "../src/index.mjs" */
+
+/* ------------------------------------------------------------------ what a drive records, as this instrument states it */
+
+/** A body the member sent the plane, as the stub decodes it: the fields the stub answers by. @typedef {Object} PlaneBody
+ *  @property {unknown} [name] @property {unknown} [description] @property {unknown} [state] @property {unknown[]} [log]
+ *  @property {unknown} [bound] @property {{[field: string]: unknown}} [answer] @property {unknown} [summary]
+ *  @property {unknown} [category] @property {unknown} [subjects] */
+/** One request that reached the `PLANE` binding.
+ *  @typedef {{url: string, origin: string, op: string, token: string | null, method: string, query: {[name: string]: string}, body: PlaneBody | null}} PlaneCall */
+/** One egress through the global `fetch`. @typedef {{url: string, key: string | null}} GlobalFetch */
+/** The member's answer, its JSON as it decoded (null where it was not JSON). @typedef {{[field: string]: unknown}} Answered */
+/** One answer the member gave a drive. @typedef {{path: string, status: number, out: Answered | null, text: string}} Answer */
+/**
+ * One recording: what one drive read and reached.
+ * @typedef {Object} Recording
+ * @property {Set<string>} envKeys
+ * @property {string[]} forbiddenTouched
+ * @property {Set<string>} planeProps
+ * @property {PlaneCall[]} planeCalls
+ * @property {GlobalFetch[]} globalFetches
+ * @property {Answer[]} answers
+ */
+/** A disclosable layer of a stub pack. @typedef {{load_when: string, sourcing: string, body: string}} StubLayer */
+/** A pack as the stub plane serves it. @typedef {Object} StubPack
+ *  @property {string} id @property {string} edition @property {string} version
+ *  @property {{objective: {text: string}, disclosable: unknown[]}} resident @property {{writing_help?: StubLayer}} disclosed */
+/**
+ * How the plane stub answers one drive.
+ * @typedef {Object} StubConfig
+ * @property {string} mode
+ * @property {string} [origin]
+ * @property {string} [payer]
+ * @property {boolean} [noPack]
+ * @property {boolean} [affordancesPack]
+ * @property {StubPack} [pack]
+ * @property {boolean} [ask]
+ * @property {boolean} [ceilingReached]
+ * @property {unknown[]} [withheld]
+ * @property {boolean} [noPlane]
+ */
+/** The six drives, each recorded on its own. @typedef {{supplied: Recording, model: Recording, plan: Recording, second: Recording, edges: Recording, ask: Recording}} Drives */
+/** The `env` handed the member: every key it states, and the tripwires and vars besides.
+ *  @typedef {Env & {[name: string | symbol]: unknown}} StubEnv */
+/** The plane binding as the stub holds it. @typedef {{fetch: (url: string, init: StubInit) => Promise<Response>, [name: string | symbol]: unknown}} StubPlane */
+/** A request the stub plane receives, read wider than the shell sends it. @typedef {{method?: string, headers?: {[name: string]: string}, body?: string}} StubInit */
+/** A block of a request the member's model half sent. @typedef {{type: string, tool_use_id?: string, text?: string}} ModelBlock */
+/** A turn of such a request. @typedef {{role: string, content: string | ModelBlock[]}} ModelMessage */
+/** A Messages API request as the stub `fetch` decodes it. @typedef {{tools?: {name: string}[], messages: ModelMessage[]}} ModelBody */
+/** The stub model's answer. @typedef {{content: {[field: string]: unknown}[]}} ModelAnswer */
+/** A request to the member, as a drive builds it. @typedef {{method: string, body?: string}} DriveInit */
+/** Vars bound beside the env's bindings. @typedef {{[name: string]: string}} Vars */
+
+/** @param {string} text @returns {PlaneBody} */
+const decodePlaneBody = (text) => /** @type {PlaneBody} */ (JSON.parse(text));
+/** @param {string} text @returns {ModelBody} */
+const decodeModelBody = (text) => /** @type {ModelBody} */ (JSON.parse(text));
+/** @param {string} text @returns {Answered} */
+const decodeAnswer = (text) => /** @type {Answered} */ (JSON.parse(text));
+/** @template T @param {T} v @returns {T & {}} */
+function must(v) { if (v == null) throw new Error("a value is present"); return v; }
+/** A header from a plain header object; none from a `Headers` or a list, as indexing either finds none.
+ *  @param {Headers | {[name: string]: string} | undefined} h @param {string} name @returns {string | undefined} */
+const plainHeader = (h, name) => (h === undefined || h instanceof Headers || Array.isArray(h) ? undefined : h[name]);
 
 export const AIK = "aik-" + "e".repeat(64);
 export const AIK_SECOND = "aik-" + "f".repeat(64);
@@ -31,6 +95,7 @@ export const CLAUDE_TOKEN = "sk-ant-inprocess-fixture-never-echoed";
 export const PACK_VERSION = "investigative-session@inprocess+0000000000000000";
 export const FORBIDDEN_BINDINGS = ["STORE", "CAPTURES", "PUBLISHED", "KV", "DB", "QUEUE", "AI"];
 
+/** @type {StubPack} */
 const PACK = { id: "investigative-session", edition: "inprocess", version: PACK_VERSION,
                resident: { objective: { text: "find what the record holds" }, disclosable: [] }, disclosed: {} };
 const PLAN_ID = "PLN-2026-0421";
@@ -41,28 +106,33 @@ const WIDE = [{ bound: "fetches", allowed: 50 }, { bound: "subsessions", allowed
               { bound: "wallclock", allowed: 500000 }, { bound: "runtime", allowed: 5000 },
               { bound: "proposals", allowed: 20 }];
 
-/** One recording: what one drive read and reached. */
+/** One recording: what one drive read and reached. @returns {Recording} */
 function recorder() {
   return { envKeys: new Set(), forbiddenTouched: [], planeProps: new Set(), planeCalls: [], globalFetches: [],
            answers: [] };
 }
 
-/** A tripwire: reading the key is recorded by the env; touching anything on it throws. */
+/** A tripwire: reading the key is recorded by the env; touching anything on it throws. @param {Recording} rec @param {string} name */
 const tripwire = (rec, name) => new Proxy({}, {
   get(_, prop) { rec.forbiddenTouched.push(`${name}.${String(prop)}`); throw new Error(`${name} is not this member's`); },
   has(_, prop) { rec.forbiddenTouched.push(`${name} has ${String(prop)}`); return false; },
 });
 
 /** The plane stub: every op PLANE_OPS declares, answered the way the plane answers it; any other op is refused
- *  unknown, so a call outside the declaration is visible in the answers as well as in the record. */
+ *  unknown, so a call outside the declaration is visible in the answers as well as in the record.
+ *  @param {Recording} rec @param {StubConfig} cfg @returns {StubPlane} */
 function planeStub(rec, cfg) {
+  /** @type {{status: string, state: unknown, seq: number, proposals: (PlaneBody | null)[]}} */
   const S = { status: "running", state: {}, seq: 0, proposals: [] };
+  /** @param {unknown} result */
   const ok = (result) => Response.json({ ok: true, result, store: "scratch", tokenClass: "ai", version: "inprocess" });
+  /** @param {string} url @param {StubInit} init @returns {Promise<Response>} */
   const handle = async (url, init) => {
     const u = new URL(url);
     const op = u.searchParams.get("op") || "";
+    /** @type {PlaneBody | null} */
     let body = null;
-    if (init && typeof init.body === "string") { try { body = JSON.parse(init.body); } catch { body = null; } }
+    if (init && typeof init.body === "string") { try { body = decodePlaneBody(init.body); } catch { body = null; } }
     rec.planeCalls.push({ url: String(url), origin: u.origin, op, token: String(init?.headers?.authorization ?? "").replace(/^Bearer /, "") || null,
                           method: init?.method || "GET", query: Object.fromEntries(u.searchParams.entries()), body });
     switch (op) {
@@ -100,7 +170,7 @@ function planeStub(rec, cfg) {
       case "airunclose": S.status = "finished"; return ok({ terminated: true, bound: body?.bound ?? null });
       case "plan": return ok({ id: PLAN_ID, project: PROJECT, state: "open", title: "the plan", options: [],
         subjects: SUBJECTS.map((subject) => ({ subject, support: "established" })),
-        proposals: S.proposals.map((p) => ({ summary: p.summary, category: p.category, subjects: p.subjects })) });
+        proposals: S.proposals.map((p) => ({ summary: must(p).summary, category: must(p).category, subjects: must(p).subjects })) });
       case "plans": return ok({ plans: [{ id: "PLN-2025-0001", project: PROJECT }], truncated: false });
       case "determination": return ok({ id: u.searchParams.get("id"), outcomes: [] });
       case "standard": return ok({ id: u.searchParams.get("id"), cite: "a cite" });
@@ -130,14 +200,18 @@ function planeStub(rec, cfg) {
         if (cfg.ask && ASK_OPS.includes(op)) return ok({ op, rows: [] }); return Response.json({ ok: false, error: "unknown op: " + op }, { status: 400 });
     }
   };
-  return new Proxy({ fetch: handle }, {
+  /** @type {StubPlane} */
+  const plane = { fetch: handle };
+  return new Proxy(plane, {
     get(target, prop) { rec.planeProps.add(String(prop)); return target[prop]; },
     has(target, prop) { rec.planeProps.add(String(prop)); return prop in target; },
   });
 }
 
-/** The env: records every key read; the plane binding where configured; tripwires under the bindings it must not hold. */
+/** The env: records every key read; the plane binding where configured; tripwires under the bindings it must not hold.
+ *  @param {Recording} rec @param {StubConfig} cfg @param {Vars} [vars] @returns {StubEnv} */
 function envFor(rec, cfg, vars = {}) {
+  /** @type {StubEnv} */
   const base = { VERSION: "inprocess", ...vars };
   if (!cfg.noPlane) base.PLANE = planeStub(rec, cfg);
   for (const name of FORBIDDEN_BINDINGS) base[name] = tripwire(rec, name);
@@ -152,6 +226,7 @@ function envFor(rec, cfg, vars = {}) {
  *  reads are told from the parent's) and then reports an absence; the parent answers the judge tool it is asked for
  *  with an empty judgement, which carries the state on. */
 export const SUBSESSION_LIMIT = 5;
+/** @param {ModelBody} body @returns {ModelAnswer} */
 function modelAnswer(body) {
   const names = (body.tools || []).map((x) => x.name);
   /* R59: a draft: one read through its grant when it was offered the read tool, then the draft. */
@@ -184,11 +259,12 @@ function modelAnswer(body) {
   return { content: [{ type: "tool_use", id: "j", name: `judge_${step}`, input: {} }] };
 }
 
+/** @template T @param {Recording} rec @param {() => Promise<T>} fn @returns {Promise<T>} */
 async function withGlobalFetch(rec, fn) {
   const saved = globalThis.fetch;
-  globalThis.fetch = async (url, init) => {
-    const body = init && typeof init.body === "string" ? JSON.parse(init.body) : {};
-    rec.globalFetches.push({ url: String(url), key: init?.headers?.["x-api-key"] ?? null });
+  globalThis.fetch = async (/** @type {string | URL | Request} */ url, /** @type {{headers?: Headers | {[name: string]: string}, body?: unknown} | undefined} */ init) => {
+    const body = init && typeof init.body === "string" ? decodeModelBody(init.body) : decodeModelBody("{}");
+    rec.globalFetches.push({ url: String(url), key: plainHeader(init?.headers, "x-api-key") ?? null });
     const a = modelAnswer(body);
     return Response.json({ id: "msg", type: "message", role: "assistant", content: a.content,
                            stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 } });
@@ -196,31 +272,37 @@ async function withGlobalFetch(rec, fn) {
   try { return await fn(); } finally { globalThis.fetch = saved; }
 }
 
+/** @param {Recording} rec @param {StubConfig} cfg @param {string} path @param {DriveInit} init @param {Vars} [vars] */
 async function ask(rec, cfg, path, init, vars) {
   const res = await worker.fetch(new Request(`http://agent-worker/${path}`, init), envFor(rec, cfg, vars));
   const text = await res.text();
-  let out = null; try { out = JSON.parse(text); } catch { out = null; }
+  /** @type {Answered | null} */
+  let out = null; try { out = decodeAnswer(text); } catch { out = null; }
   rec.answers.push({ path, status: res.status, out, text });
   return { status: res.status, out };
 }
+/** @param {unknown} body @returns {DriveInit} */
 const post = (body) => ({ method: "POST", body: typeof body === "string" ? body : JSON.stringify(withAccount(body)) });
+/** @param {unknown} body @returns {DriveInit} */
 const postAsIs = (body) => ({ method: "POST", body: JSON.stringify(body) });
 export const GRANT = "aig-inprocess-grant-never-echoed";
 
 /** One drive on its own, recorded: `cfg` configures the plane stub (`noPack`, `affordancesPack`, `pack`, `ask`, …), and
- *  `body` is posted to `path` as it is given. */
+ *  `body` is posted to `path` as it is given.
+ *  @param {StubConfig} cfg @param {string} path @param {unknown} body @param {Vars} [vars] @returns {Promise<Recording>} */
 export async function driveOne(cfg, path, body, vars) {
   const rec = recorder();
   await withGlobalFetch(rec, () => ask(rec, cfg, path, postAsIs(body), vars));
   return rec;
 }
 
-/** THE DRIVES, each recorded on its own and together. `drives` maps a name to its recording. */
+/** THE DRIVES, each recorded on its own and together. `drives` maps a name to its recording.
+ *  @returns {Promise<{drives: Drives, all: Recording, declared: string[], declaredAsk: string[]}>} */
 export async function driveMember() {
-  const drives = {};
+  /** @type {Drives} */
+  const drives = { supplied: recorder(), model: recorder(), plan: recorder(), second: recorder(), edges: recorder(), ask: recorder() };
 
   /* 1 · SUPPLIED, mode check: every row of CONTROL_FLOW that calls the plane. */
-  drives.supplied = recorder();
   await withGlobalFetch(drives.supplied, () => ask(drives.supplied, { mode: "check" }, "run", post({
     run_id: "run-421", store: "scratch", credential: AIK,
     judgements: [
@@ -233,13 +315,11 @@ export async function driveMember() {
     ] })));
 
   /* 2 · MODEL: an account resolves and no judgements are supplied, so turns run (R40) under the pack (R48). */
-  drives.model = recorder();
   await withGlobalFetch(drives.model, () => ask(drives.model, { mode: "check" }, "run", post({
     run_id: "run-421m", store: "scratch", credential: AIK,
     account: { kind: "apikey", level: "member", secret: CLAUDE_TOKEN, member: MEMBER } })));
 
   /* 3 · PLAN: deployed in this process only, by the edit R42 names, and restored whatever happens. */
-  drives.plan = recorder();
   const was = MODES.plan.deployed;
   MODES.plan.deployed = true;
   try {
@@ -251,12 +331,10 @@ export async function driveMember() {
   } finally { MODES.plan.deployed = was; }
 
   /* 4 · A SECOND credential, used alone: what reaches the plane is the credential handed, whichever it is. */
-  drives.second = recorder();
   await withGlobalFetch(drives.second, () => ask(drives.second, { mode: "check" }, "run", post({
     run_id: "run-421s", store: "bio", credential: AIK_SECOND, judgements: [] })));
 
   /* 5 · Everything that answers before any plane call, and the two other routes. */
-  drives.edges = recorder();
   await withGlobalFetch(drives.edges, async () => {
     const e = drives.edges;
     await ask(e, { mode: "check", noPlane: true }, "run", post({ run_id: "r", store: "scratch", credential: AIK }));
@@ -274,7 +352,6 @@ export async function driveMember() {
 
   /* 6 · R54: AN ASK, under its grant and the member's own account; kept apart from `all`, because an ask's reach is not
      PLANE_OPS (R37, R55). */
-  drives.ask = recorder();
   await withGlobalFetch(drives.ask, () => ask(drives.ask, { mode: "check", ask: true }, "ask", postAsIs({
     question: "who held the seat in March?", grant: GRANT,
     account: { kind: "apikey", level: "member", secret: CLAUDE_TOKEN, member: MEMBER } })));

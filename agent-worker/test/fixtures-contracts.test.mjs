@@ -7,33 +7,47 @@
 import worker from "../src/index.mjs";
 import { MEMBER } from "./account.mjs";
 import { remoteBindings } from "./remote.mjs";
+/** @import { StubNamespace } from "./remote.mjs" */
+
+/** The member's answer, as this test decodes it: the fields it reads, and every key it carries.
+ *  @typedef {{ok?: unknown, reason?: unknown, code?: unknown, worker?: unknown, detail?: unknown, ending?: unknown, model_error?: unknown, model_status?: unknown, [key: string]: unknown}} Answered */
+/** One call's answer, and what reached the plane. @typedef {{status: number, body: Answered, planeCalls: string[]}} Called */
+/** The wire shape of a refusal, as `shape` states it. @typedef {{status: number, ok: unknown, reason: unknown, code: unknown, worker: unknown, detail: boolean, extra: string[]}} Shape */
+/** @param {Response} res @returns {Promise<Answered>} */
+const answerOf = async (res) => /** @type {Answered} */ (await res.json());
 
 let pass = 0, fail = 0;
+/** @param {string} label @param {unknown} got @param {unknown} want */
 const t = (label, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `\n         want ${JSON.stringify(want)}\n         got  ${JSON.stringify(got)}`}`);
   ok ? pass++ : fail++;
 };
+/** @param {string} s */
 const section = (s) => console.log(`\n--- ${s} ---`);
 
 const SHA = "a".repeat(64);
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("page")]).toString("base64");
 const PAGES = [{ page: 1, media_type: "image/png", data: PNG }];
 const ACCOUNT = { kind: "apikey", level: "member", secret: "sk-ant-contract-fixture-never-echoed", member: MEMBER, suggestions: false };
+/** @type {StubNamespace} */
 const ns = { idFromName: (n) => ({ n }), get: () => ({ fetch: async () => Response.json({}) }) };
 
-/** One POST to the real worker; the model API answers `model` (a scripted global fetch), the plane is never to be called. */
+/** One POST to the real worker; the model API answers `model` (a scripted global fetch), the plane is never to be called.
+ *  @param {string} path @param {unknown} body @param {() => Promise<Response>} [model] @returns {Promise<Called>} */
 async function call(path, body, model = async () => new Response("<html>", { status: 502 })) {
+  /** @type {string[]} */
   const planeCalls = [];
   const saved = globalThis.fetch;
   globalThis.fetch = model;
   try {
     const res = await worker.fetch(new Request(`http://agent-worker/${path}`, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) }),
       { PLANE: { fetch: async (u) => { planeCalls.push(String(u)); return Response.json({ ok: false }, { status: 500 }); } }, ...remoteBindings(ns) });
-    return { status: res.status, body: await res.json(), planeCalls };
+    return { status: res.status, body: await answerOf(res), planeCalls };
   } finally { globalThis.fetch = saved; }
 }
-/** The wire shape of a refusal: its status, its code and the keys it carries, its `detail` only as a non-empty sentence. */
+/** The wire shape of a refusal: its status, its code and the keys it carries, its `detail` only as a non-empty sentence.
+ *  @param {Called} r @returns {Shape} */
 const shape = (r) => ({ status: r.status, ok: r.body.ok, reason: r.body.reason, code: r.body.code, worker: r.body.worker,
                         detail: typeof r.body.detail === "string" && r.body.detail.length > 0, extra: Object.keys(r.body).filter((k) => !["ok", "reason", "code", "detail", "worker"].includes(k)).sort() });
 
@@ -42,6 +56,7 @@ const shape = (r) => ({ status: r.status, ok: r.body.ok, reason: r.body.reason, 
 section("dispatch-refusal (ai-runs) · R2, R94 · a 4xx refusal body of POST /run, with a real code");
 {
   // fixtures-run: ai-runs dispatch-refusal
+  /** @type {[string, unknown, Shape][]} */
   const CONTRACT = [
     ["a body that is not JSON", "{oops", { status: 400, ok: false, reason: "BAD_BODY", code: "BAD_BODY", worker: "agent-worker", detail: true, extra: [] }],
     ["a credential of the wrong shape", { run_id: "RUN-contract", store: "scratch", credential: "hunter2" },
@@ -59,6 +74,7 @@ section("transcribe-refusal (extraction) · R72 · the worker's refusal bodies {
 {
   const good = { capture_sha: SHA, pages: PAGES, account: ACCOUNT };
   // fixtures-run: extraction transcribe-refusal
+  /** @type {[string, number, string[], unknown][]} */
   const CONTRACT = [
     ["BAD_BODY", 400, [], "{oops"],
     ["BAD_SHA", 400, [], { ...good, capture_sha: "x" }],
@@ -99,6 +115,7 @@ section("transcribe-not-sent (extraction) · R72 · AGENT_WORKER_UNBOUND, EVIDEN
 {
   const good = { capture_sha: SHA, pages: PAGES, account: ACCOUNT };
   // the three codes extraction gives before any post are none of the worker's answers (K5146)
+  /** @type {readonly unknown[]} the codes, held so an answer of any kind is looked up in them */
   const NOT_SENT = ["AGENT_WORKER_UNBOUND", "EVIDENCE_ABSENT", "NO_PAGE_RENDERED"];
   const answers = [await call("transcribe", "{oops"), await call("transcribe", { ...good, capture_sha: "x" }), await call("transcribe", { ...good, pages: [] }),
     await call("transcribe", { ...good, account: undefined }), await call("transcribe", { ...good, account: null }),
