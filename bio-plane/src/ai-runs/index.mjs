@@ -47,6 +47,614 @@ import { AI_RUNS_SCHEMA, AI_RUNS_TABLES, AI_RUNS_ADDED_COLUMNS } from "./schema.
 
 export { AI_RUNS_SCHEMA, AI_RUNS_TABLES } from "./schema.mjs";
 
+/** @import { JsonValue, JsonList, JsonRecord, Hid, MintExhausted } from "../record-core/index.mjs" */
+/** @import { Membership, SqlValue } from "../membership/index.mjs" */
+/** @import { StoreBinding } from "../store-place.mjs" */
+/** @import { ManifestBundle, RerunAnswer } from "../bias/index.mjs" */
+/** @import { MigratedSurfacing } from "../inquiry/index.mjs" */
+/** @import { StepContext, Obj as PromotionPackage } from "../promotion/index.mjs" */
+/** @import { Refusal as ObservationRefusal } from "../observation-log/vocabulary.mjs" */
+/** @import { ListenerRefusal as ListenerRefused } from "../steps/index.mjs" */
+/** @import { Steps, Created, StepsRefusal, ProjectRefusal, StepView } from "../steps/index.mjs" */
+/** @import { AiAccounts, ServedAccount, Refusal as AiAccountsRefusal } from "../ai-accounts/index.mjs" */
+/** @import { Refusal as RunRulesRefusal, UntestedLabel, VerificationUnfit, TestBarUnfit } from "../run-rules/index.mjs" */
+
+/* ---- the kinds this module takes and hands back ---- */
+
+/** A column's value as SQLite hands it back from a row. @typedef {string | number | bigint | null} RunCell */
+/** A row as the store's SQL answers it, column by column, before this module decodes it. @typedef {{readonly [column: string]: RunCell}} RunColumns */
+/**
+ * The storage's SQL handle (`ctx.storage.sql`), the part this module uses: one statement run with its bindings, its rows
+ * answered.
+ * @typedef {{exec: (query: string, ...bindings: unknown[]) => Iterable<RunColumns, undefined, undefined>}} RunsSql
+ */
+/**
+ * A Durable Object's storage, as this module and the modules it opens over the same storage read it: its SQL, and the
+ * transaction record-core runs (a test's stand-in may hold none).
+ * @typedef {{sql: RunsSql, transactionSync?: <T>(fn: () => T) => T, storage?: undefined}} RunsStorage
+ */
+/** The record object's id as the runtime hands it (`ctx.id`, `STORE.idFromName`), compared by `equals`. @typedef {{equals: (other: RunsObjectId) => boolean}} RunsObjectId */
+/**
+ * The Durable Object's state this module is made for (K61): its storage, and the object's own id where the runtime
+ * gives one (a suite's private instance has none).
+ * @typedef {{storage: RunsStorage, id?: RunsObjectId | null}} RunsHost
+ */
+/** An HTTP answer, the members this module reads. @typedef {{ok: boolean, status: number, json: () => Promise<unknown>}} RunsResponse */
+/** The record object a name reaches (`STORE.get`): answers a request. @typedef {{fetch: (url: string) => Promise<RunsResponse>}} RunsStoreStub */
+/**
+ * The `agent-worker` service binding (I8): answers the dispatch of a segment.
+ * @typedef {{fetch: (url: string, init: {method: string, headers: {[name: string]: string}, body: string}) => Promise<RunsResponse>}} AgentWorkerBinding
+ */
+/**
+ * The Worker environment this module reads (K61): the record-object binding and its place, `agent-worker`'s binding, the
+ * instance `ai` credential (read by runtime-limits' `instanceAiCredential`), the lease and the dispatch wait overrides,
+ * the test-instance pair (R78), and bias' bindings, which it hands on; each absent where not bound.
+ * @typedef {Object} RunsEnv
+ * @property {StoreBinding<RunsObjectId, RunsStoreStub>} [STORE]
+ * @property {unknown} [STORE_LOCATION]
+ * @property {unknown} [STORE_GENERATION]
+ * @property {AgentWorkerBinding} [AGENT_WORKER]
+ * @property {unknown} [INSTANCE_AI_TOKEN]
+ * @property {unknown} [AI_RUN_LEASE_MS]
+ * @property {unknown} [AI_RUN_DISPATCH_WAIT_MS]
+ * @property {unknown} [CIVICSMITH_TEST_INSTANCE]
+ * @property {unknown} [INSTANCE_NAME]
+ * @property {unknown} [BIAS_DEBT_DELAY_MS]
+ * @property {unknown} [BIAS_DEBT_BATCH]
+ */
+/**
+ * In-process wiring (never the wire or `env`): each module's own instance, else its factory on this `ctx`; for a module
+ * test alone, `deployedModes` in place of `run-rules`' `DEPLOYED_MODES` and `testSet` in place of `CIVICSMITH_TEST_SET`.
+ * @typedef {Object} RunsDeps
+ * @property {{migratedSurfacing?: (bundleId: unknown) => MigratedSurfacing | null} | null} [inquiry]
+ * @property {Steps | null} [steps]
+ * @property {unknown} [aiUse] `ai-use`'s instance, whose kinds that module does not yet state
+ * @property {AiAccounts | null} [aiAccounts]
+ * @property {unknown} [deployedModes]
+ * @property {unknown} [testSet]
+ */
+/**
+ * A viewer stamp as the control plane hands it (`member:<id>`, a class, or none), judged only by membership's
+ * `viewerPredicate` and `inSight`, which read any value (an absent or unrecognised one sees nothing).
+ * @typedef {unknown} RunViewer
+ */
+/** A WHERE tail and its bindings. @typedef {{sql: string, args: SqlValue[]}} RunTail */
+/** R19's sight of a run as SQL (`runSight`): the tail, its bindings, and the gate's scope. @typedef {{sql: string, args: SqlValue[], scope: "DENY" | "member" | "participant"}} RunSight */
+/** A row of run-rules' table of this module's acts' codes (R35). @typedef {{check: string, where: string, translation: string}} CheckRow */
+/** A row retrieval's projection hands a decoration (its R56), the members read here. @typedef {{readonly object_type?: unknown, readonly bundle_id?: unknown}} DecoratedRow */
+/**
+ * R16, R17: the wait source `capture-requests` registers: all synchronous; `configured` may be absent.
+ * @typedef {Object} WaitSource
+ * @property {() => unknown} tickMs the drain's cadence, in milliseconds
+ * @property {(iso: string, limit: number) => RunEntries} holds the running runs with an outstanding request: `{run, outstanding}` each
+ * @property {(limit: number) => RunValue} woken the runs with completions not yet woken, by id
+ * @property {(run: string, limit: number) => WaitCompletion[] | null | undefined} completions a run's completions not yet woken
+ * @property {(requests: unknown[], iso: string) => unknown} markWoken
+ * @property {() => unknown} [configured] whether anything drains at all
+ */
+/** R16: one completion a wait source answers: its request and its state (`captured`, `expired`, else refused). @typedef {{request: unknown, state: unknown}} WaitCompletion */
+/** R43: what a later module's post-write notice is told of an open. @typedef {{run: string, contextType: string, contextId: string, expires: string}} RunOpened */
+/** R43: a later module's post-write notice; what it answers, throws or rejects is not read. @typedef {(opened: RunOpened) => unknown} RunOpenedListener */
+/**
+ * R47, R77: what a mode's check is asked.
+ * @typedef {{contextType: string, contextId: string, plan: unknown, actor: unknown, viewer: RunViewer, origin: string, response: string | null}} OpenCheckArgs
+ */
+/** R47: a later module's check for one mode: null, or a refusal (an object with a string `code`); anything else refuses. @typedef {(asked: OpenCheckArgs) => OpenCheckAnswer} OpenCheck */
+/**
+ * R12: one entry of a tick's log, as the run sends it (each member judged by observation-log's `observe`).
+ * @typedef {Object} RunLogEntry
+ * @property {unknown} [level]
+ * @property {unknown} [subject]
+ * @property {unknown} [state]
+ * @property {unknown} [governed]
+ * @property {unknown} [condition]
+ * @property {unknown} [bound]
+ * @property {unknown} [result_kind]
+ * @property {unknown} [result_ref]
+ * @property {unknown} [detail]
+ * @property {unknown} [bundle]
+ */
+/** What a run's search established, by D-129's words. @typedef {"PRESENT" | "partial" | "LOOKED_INDETERMINATE" | "LOOKED_ABSENT" | "NEVER_LOOKED"} SearchWord */
+/**
+ * The run's rollup and its referent (REC-100): the latest PRESENT look's `seq` for a PRESENT rollup, none otherwise.
+ * @typedef {{state: SearchWord, result_kind: "observation", result_ref: string} | {state: SearchWord, result_kind: null, result_ref: null}} SearchState
+ */
+/** R78: whether an AI part may run here, and the label of one admitted on the test-instance exception. @typedef {{admitted: boolean, untested: Readonly<UntestedLabel> | null}} PartAdmission */
+/** A vocabulary of run-rules' read by a word handed in (`RUN_BOUNDS`, `RUN_ENDINGS`): its sentence, absent for a word it does not hold. @typedef {{readonly [word: string]: string | undefined}} Words */
+/**
+ * A row of `ai_runs` (R38) as this module writes it: its TEXT columns a string or NULL, `ticks` a whole number.
+ * @typedef {Object} RunRow
+ * @property {string} run
+ * @property {string} status
+ * @property {string | null} label
+ * @property {string | null} mode
+ * @property {string} context_type
+ * @property {string} context_id
+ * @property {string} principal_plane
+ * @property {string} principal_claude
+ * @property {string | null} principal_claude_ref
+ * @property {string | null} skill_version
+ * @property {string | null} bias_manifest
+ * @property {string | null} standard_pair
+ * @property {string} created
+ * @property {string} updated
+ * @property {string} expires
+ * @property {number} ticks
+ * @property {string} state
+ * @property {string | null} stopped_bound
+ * @property {string | null} stopped_condition
+ * @property {string | null} stopped_at
+ * @property {string | null} lens_at_open
+ * @property {string | null} rerun_of
+ * @property {string | null} plan
+ * @property {string | null} step
+ * @property {string | null} origin
+ * @property {string | null} own_step
+ * @property {string | null} response
+ * @property {string | null} untested
+ * @property {string | null} project
+ */
+/** A row of `ai_run_bounds` (R38), the figures. @typedef {{bound: string, allowed: number, consumed: number}} BoundRow */
+/** A row of `ai_run_bounds` with its unit, as a read publishes it (R19, R23). @typedef {{bound: string, allowed: number, consumed: number, unit: string | null}} BudgetRow */
+/**
+ * The one exit's arguments (R14, R31): what the caller says stopped the run (`offered`), the condition, the instant,
+ * whether the lease lapsed, and whether the budget rows are read when nothing is offered.
+ * @typedef {{run: string | null | undefined, offered?: unknown, condition?: string | null, at: string, expired?: boolean, derive?: boolean}} TerminateArgs
+ */
+/** R85: one subject a search half names. @typedef {{id: string, extent: string | null, kind: "leg" | "cited"}} RunSubject */
+/** R85: what a run's search should look at. @typedef {{items: RunSubject[], truncated: boolean}} RunSubjects */
+/**
+ * R73: what a step-run's ending told steps: whether it was told, how its own step ended, the products tied, and steps'
+ * refusal code where it refused; or why steps was not told.
+ * @typedef {{told: boolean, reason: string} | {told: boolean, end: "ended" | "set_aside" | null, products: {kind: string, record: string, ok: boolean}[], refusal?: string | null}} StepEnd
+ */
+/**
+ * DEC-63's gate as the run verbs read it (`run-rules`' `projectGate`): permitted, with its ground and the citing
+ * projects this viewer sees counted; or its refusal.
+ * @typedef {{permitted: true, applied: boolean, ground: "NO_MEMBER_BEHIND_CALLER" | "INQUIRY" | "PARTICIPANT", why: string, projects: number}
+ *   | (RunRulesRefusal & {permitted?: undefined, applied?: undefined, ground?: undefined, why?: undefined, projects?: undefined})} GateVerdict
+ */
+/** PL-18: the gate's outcome on a success answer. @typedef {{applied: boolean | undefined, ground: string | undefined, why: string | undefined, projects: number | undefined}} GateStated */
+/** A value's members, each read as any value. @typedef {{readonly [key: string]: unknown}} RunFields */
+/**
+ * `open`'s arguments (op=airunopen's body, with the control plane's stamps): each judged where it is read; `run` is the
+ * id the answer echoes.
+ * @typedef {Object} OpenArgs
+ * @property {string | null} [run]
+ * @property {unknown} [contextType]
+ * @property {unknown} [contextId]
+ * @property {unknown} [label]
+ * @property {unknown} [mode]
+ * @property {unknown} [principalPlane]
+ * @property {unknown} [principalClaude]
+ * @property {unknown} [principalClaudeRef]
+ * @property {unknown} [skillVersion]
+ * @property {unknown} [biasManifest]
+ * @property {unknown} [standardPair]
+ * @property {RunEntries} [bounds] a list of `{bound, allowed, consumed?, unit?}`
+ * @property {RunValue} [state]
+ * @property {unknown} [leaseMs]
+ * @property {string | null} [at]
+ * @property {unknown} [rerunOf]
+ * @property {unknown} [plan]
+ * @property {unknown} [step]
+ * @property {unknown} [origin]
+ * @property {unknown} [place]
+ * @property {unknown} [work]
+ * @property {unknown} [response]
+ * @property {unknown} [project]
+ * @property {unknown} [actor]
+ * @property {RunViewer} [viewer]
+ */
+/** What steps' `stepCreate` answers (its R1). @typedef {Created | StepsRefusal | ProjectRefusal | MintExhausted} StepCreated */
+/** A refusal's or an answer's further members, each a JSON value. @typedef {{readonly [field: string]: JsonValue | undefined}} JsonFields */
+/** R47: what a mode's check answers: a pass (null), or a refusal naming its `code` among its other fields. @typedef {JsonFields | null | undefined} OpenCheckAnswer */
+/** An open refused, nothing written: the run named, `started: false`, the code, its row and sentence, and what the refusing site names. @typedef {JsonFields & {run: string | null, started: false}} OpenRefused */
+/**
+ * A run opened (R9, R10): its id, status, first tick and lease, the links and labels recorded at the open, and the gate's
+ * outcome.
+ * @typedef {Object} OpenStarted
+ * @property {string} run
+ * @property {true} started
+ * @property {"running"} status
+ * @property {1} ticks
+ * @property {string} created
+ * @property {string} expires
+ * @property {string} [rerun_of]
+ * @property {string} [step]
+ * @property {string} [origin]
+ * @property {string} [response]
+ * @property {Readonly<UntestedLabel> | null} untested
+ * @property {string | null} project
+ * @property {GateStated} projectGate
+ * @property {undefined} [code] a started run names none of a refusal's members
+ * @property {undefined} [check]
+ * @property {undefined} [translation]
+ * @property {undefined} [detail]
+ * @property {undefined} [note]
+ * @property {undefined} [mode]
+ * @property {undefined} [deployed]
+ * @property {undefined} [bound]
+ * @property {undefined} [whose]
+ */
+/**
+ * `open`'s answer: started; refused; or refused by `ai-accounts` (its refusal relayed as it came, in its own kind).
+ * @typedef {OpenStarted | OpenRefused | (AiAccountsRefusal & {run: string | null, started: false})} OpenAnswer
+ */
+/**
+ * `openMany`'s arguments (R74): the steps, each run's mode, bounds, skill version and label, the paying owner, and the
+ * door's stamps.
+ * @typedef {Object} OpenManyArgs
+ * @property {unknown[] | null} [steps]
+ * @property {unknown} [mode]
+ * @property {unknown} [owner]
+ * @property {RunEntries} [bounds]
+ * @property {unknown} [skillVersion]
+ * @property {unknown} [label]
+ * @property {unknown} [principalPlane]
+ * @property {unknown} [actor]
+ * @property {RunViewer} [viewer]
+ * @property {string | null} [at]
+ */
+/** A scalar handed in. @typedef {string | number | bigint | boolean | null | undefined} RunScalar */
+/** A member of a list handed in: its fields where it is an object, else a scalar. @typedef {RunFields | RunScalar} RunItem */
+/** A value handed in and judged where it is read: a list of items, or one item. @typedef {RunItem[] | RunItem} RunValue */
+/** A list of entries handed in, each an object (or none), or any other value, which is judged where it is read. @typedef {(RunFields | null | undefined)[] | RunItem} RunEntries */
+/** One refusal of this module's acts (R35): its code as `reason` and `code`, its row and sentence, and what it names. @typedef {JsonFields & {ok: false, reason: string, code: string, check: string | null, translation: string | null, detail: string}} RunsRefusal */
+/**
+ * R52: the account that serves a member's act, as `ai-accounts.accountFor` answers it (its level and kind, the key for the
+ * one call it serves, null for a sign-in answered with none, and the owner that pays); or the refusal.
+ * @typedef {{level: string, kind: string, key: string | null, owner: string, refusal?: undefined} | {refusal: RunsRefusal | AiAccountsRefusal | {ok?: undefined, code: string, reason: string}}} AccountServing
+ */
+/** What steps' `step` answers (its R2, R4). @typedef {({ok: true} & StepView) | StepsRefusal} StepRead */
+/**
+ * R74: a batch's answer: refused whole (`run-rules` R18's refusal, or `AI_RUN_NO_CONTEXT`), or each step's run or
+ * refusal beside ai-use's estimate for the batch (that module's answer, whose kinds it does not yet state).
+ * @typedef {{ok: false, code: string, check: string, translation: string, detail: string, runs?: undefined}
+ *   | (RunsRefusal & {started: false, runs?: undefined})
+ *   | {ok: true, estimate: unknown, runs: OpenManyRun[], code?: undefined}} OpenManyAnswer
+ */
+/** R74: one step of a batch: its run and system step, or its refusal. @typedef {{step: string, run: string, system_step: string | null, refusal?: undefined} | {step: string, refusal: RelayedFields, run?: undefined, system_step?: undefined}} OpenManyRun */
+/**
+ * `tick`'s arguments (op=airuntick's body, with the control plane's stamps): each judged where it is read.
+ * @typedef {Object} TickArgs
+ * @property {string | null} [run]
+ * @property {RunValue} [state]
+ * @property {RunValue} [consume] a map of bound to figure
+ * @property {RunEntries} [log] the entries observed, each a `RunLogEntry`
+ * @property {unknown} [leaseMs]
+ * @property {string | null} [at]
+ * @property {SegmentEndSent | RunScalar | RunItem[]} [segment_end] R84: how a segment ended
+ * @property {RunValue} [usage] R72: one entry per conversation, `{mode, model, effort?, usage, calls}`
+ * @property {unknown} [actor]
+ * @property {RunViewer} [viewer]
+ * @property {unknown} [caller]
+ */
+/** R84: how a segment ended, as the segment sends it. @typedef {{readonly by?: unknown, readonly done?: unknown, readonly refusals?: RunValue, readonly error?: unknown}} SegmentEndSent */
+/** R84: a segment's end, bounded. @typedef {{by: string | null, done: boolean, refusals: (string | null)[], error: string | null}} SegmentEnd */
+/** R84: what became of a continuation the plane dispatched, or why it was not. @typedef {{dispatched: boolean, state: string, reason?: string | null, says?: string}} SegmentDispatch */
+/** R84: what the tick did with a segment's end. @typedef {{logged: boolean, next: string, dispatch?: SegmentDispatch}} SegmentNext */
+/**
+ * A refused or stated-no-op tick: the run, whether it was found, and the refusal's code, row and sentence (or the
+ * run's status and stopping bound), each a JSON value.
+ * @typedef {JsonFields & {run: string | null | undefined, found: boolean, ticked?: false}} TickRefused
+ */
+/**
+ * A tick that happened (R12): the run's count, status and lease, what was appended and refused, the conversations
+ * counted, the gate's outcome, the segment's end, and the ending a spent bound brought about.
+ * @typedef {Object} TickDone
+ * @property {string | null | undefined} run
+ * @property {true} found
+ * @property {true} ticked
+ * @property {number} ticks
+ * @property {string} status
+ * @property {string} expires
+ * @property {number} appended
+ * @property {ObservationRefusal[]} refused
+ * @property {number} [counted]
+ * @property {GateStated} projectGate
+ * @property {SegmentNext} [segment_end]
+ * @property {TerminateAnswer} [ended]
+ * @property {undefined} [code] a tick that happened names none of a refusal's members
+ * @property {undefined} [check]
+ * @property {undefined} [translation]
+ * @property {undefined} [detail]
+ * @property {undefined} [note]
+ * @property {undefined} [bound]
+ * @property {undefined} [bytes]
+ * @property {undefined} [limit]
+ */
+/** `tick`'s answer. @typedef {TickRefused | TickDone} TickAnswer */
+/**
+ * The one exit's answer (R14, R31): an unknown run; a run not ended (already ended, or the ending refused, with the
+ * refusal's fields); or the ending, with what steps was told for a step-run.
+ * @typedef {TerminateNotFound | TerminateNotEnded | TerminateDone} TerminateAnswer
+ */
+/**
+ * The one exit's answer for a run it does not hold (or cannot show).
+ * @typedef {{run: string | null | undefined, found: false, note: string, terminated?: undefined, bound?: undefined, status?: undefined,
+ *   state?: undefined, step_end?: undefined, code?: undefined, cost?: undefined, bias_debt?: undefined}} TerminateNotFound
+ */
+/** The one exit's answer for a run it did not end (already ended, or the ending refused, with the refusal's fields). @typedef {JsonFields & {run: string | null | undefined, found: true, terminated: false}} TerminateNotEnded */
+/**
+ * A run ended through the one exit.
+ * @typedef {Object} TerminateDone
+ * @property {string | null | undefined} run
+ * @property {true} found
+ * @property {true} terminated
+ * @property {string} status
+ * @property {string} bound
+ * @property {string | null} condition
+ * @property {SearchWord} state
+ * @property {string} at
+ * @property {StepEnd} [step_end]
+ * @property {undefined} [code] an ending names none of a refusal's members
+ * @property {undefined} [note]
+ */
+/**
+ * `close`'s arguments (op=airunclose's body, with the control plane's stamps).
+ * @typedef {Object} CloseArgs
+ * @property {string | null} [run]
+ * @property {unknown} [bound] the bound or ending that stopped the run
+ * @property {string | null} [condition]
+ * @property {string | null} [at]
+ * @property {unknown} [actor]
+ * @property {RunViewer} [viewer]
+ * @property {unknown} [caller]
+ */
+/**
+ * `close`'s answer: the one exit's, a refusal at the door in its shape, or the ending with the run's cost (ai-use's
+ * figures, whose kinds that module does not yet state) and the bias debt it discharged.
+ * @typedef {TerminateNotFound | TerminateNotEnded | (JsonFields & {run: string | null | undefined, terminated: false, found: true, ok: false})
+ *   | (TerminateDone & {cost?: unknown, bias_debt?: RerunAnswer})} CloseAnswer
+ */
+/**
+ * A run's row as the wake, the dispatch and the continuation read it.
+ * @typedef {Object} RunHeld
+ * @property {string} run
+ * @property {string} [status]
+ * @property {string | null} [mode]
+ * @property {string} context_type
+ * @property {string} context_id
+ * @property {string} principal_plane
+ * @property {string} principal_claude
+ * @property {string | null} principal_claude_ref
+ * @property {string | null} step
+ * @property {string | null} [project]
+ */
+/**
+ * D-260, R18: one dispatch of a run to `agent-worker`: the run, its context, its paying member, step and project, the
+ * owner it recorded as paying, the account already resolved (when the caller resolved it), and the door's headers.
+ * @typedef {Object} Dispatch
+ * @property {string} run
+ * @property {string} context_id
+ * @property {string | null} payer
+ * @property {string | null} step
+ * @property {string | null} project
+ * @property {string} owner
+ * @property {AccountServing | null} [ref]
+ * @property {{[name: string]: string}} [headers]
+ */
+/**
+ * D-260, R82: how a dispatch went: accepted (`RUNNING`), finished within the wait (`DISPATCHED`), the provider's spent
+ * limit (`LIMIT`), refused, or not answered (`SILENT`); with the entry that could not be written, if any.
+ * @typedef {Object} DispatchOutcome
+ * @property {"REFUSED" | "RUNNING" | "DISPATCHED" | "LIMIT" | "SILENT"} state
+ * @property {number | null} status
+ * @property {string} [reason]
+ * @property {true} [provider_limit]
+ * @property {string} [detail]
+ * @property {ObservationRefusal} [unwritable]
+ */
+/** D-260: who may resume, resolved once per tick. @typedef {{ready: true, stamp: string, tokenId: string, token: string, store: string} | {ready: false, withheld: string | null, tokenId?: string}} Resumer */
+/** R52: an account `accountFor` served, the members a dispatch reads. @typedef {{level: string, kind: string, key: string | null, owner: string}} ServedRef */
+/** D-260: the gate's decision for a woken run, and the sentence its entry carries. @typedef {{dispatch: boolean, withheld: string | null, says: string}} ResumeDecision */
+/**
+ * FL-4: one woken run: its completions by state, whether its entry was written (else the refusal), its new lease, the
+ * resumption's decision and the dispatch's outcome.
+ * @typedef {Object} WakeEntry
+ * @property {string} run
+ * @property {number} completions
+ * @property {number} captured
+ * @property {number} refused
+ * @property {number} expired
+ * @property {boolean} woken
+ * @property {ObservationRefusal} [unwritable]
+ * @property {string} [expires]
+ * @property {string | null} resume
+ * @property {DispatchOutcome} [dispatch]
+ */
+/** FL-4: the wake's tick. @typedef {{at: string, held: number, holds: {run: string, outstanding: number, expires: string}[], woken: number, wakes: WakeEntry[], dispatched: number}} WakeAnswer */
+/**
+ * D-260: an `ai` credential's record row as the resumption reads it (credentials R15's `aiCredentialLook`): found, and
+ * the members read; the kind is credentials', which it does not yet name.
+ * @typedef {{found?: unknown, credential?: {principal: string, tokenId: string, principalKind?: unknown, revoked?: unknown} | null}} CredentialSeen
+ */
+/**
+ * R18: `dispatchMemberRun`'s arguments: the run, the door's stamp of who acts and its sight, the instant, and the door's
+ * trace and member ref.
+ * @typedef {Object} DispatchMemberArgs
+ * @property {string | null} [run]
+ * @property {unknown} [by]
+ * @property {RunViewer} [viewer]
+ * @property {string | null} [at]
+ * @property {unknown} [trace]
+ * @property {unknown} [memberRef]
+ */
+/**
+ * R18: a member's run dispatched at her act: not found; not dispatched (refused, ended, or withheld by name, with the
+ * refusal's fields); or the dispatch's outcome.
+ * @typedef {{run: string | null, found: false, note: string, dispatched?: undefined, dispatch?: undefined, withheld?: undefined,
+ *     code?: undefined, check?: undefined, translation?: undefined, detail?: undefined, reason?: undefined, status?: undefined, mode?: undefined}
+ *   | (JsonFields & {run: string | null, found: true, dispatched: false, dispatch?: undefined})
+ *   | (RelayedFields & {run: string | null, found: true, dispatched: false, status: string | undefined, note: string, dispatch?: undefined})
+ *   | {run: string | null, found: true, dispatched: boolean, status: string | undefined, dispatch: DispatchOutcome, withheld?: undefined,
+ *     code?: undefined, check?: undefined, translation?: undefined, detail?: undefined, reason?: undefined, note?: undefined, mode?: undefined}} DispatchMemberAnswer
+ */
+/**
+ * A provider's refusal relayed as it came, its members its owner's (`ai-accounts`' keep-away, whose members it does not
+ * all state).
+ * @typedef {{readonly [field: string]: unknown}} RelayedFields
+ */
+/** op=airun's arguments: the run and the stamped viewer. @typedef {{run?: string | null, viewer?: RunViewer}} ReadArgs */
+/**
+ * REC-74: the bar a run was formed under, judged.
+ * @typedef {{in_force: boolean, basis: "unreadable" | "names-no-axis" | "recorded" | "none-recorded" | "context-has-no-project", stated: string, pair: {capture: string | null, connection: string | null} | null}} RunStandard
+ */
+/** PL-12: the lens in force now, as the run's read states it. @typedef {{in_force: boolean, statements_sha: string | null, bundles: readonly ManifestBundle[]}} LensNowBlock */
+/**
+ * D-85: the lens in force when the run opened, as the open recorded it; unreadable; or not recorded.
+ * @typedef {{recorded: true, in_force: boolean, statements_sha: string | null, scope: JsonValue, scope_id: JsonValue, bundles: JsonList, at: JsonValue, unreadable?: undefined, stated?: undefined}
+ *   | {recorded: true, unreadable: true, stated: string, in_force?: undefined, statements_sha?: undefined, at?: undefined}
+ *   | {recorded: false, stated: string, unreadable?: undefined, in_force?: undefined, statements_sha?: undefined, at?: undefined}} LensAtOpenBlock
+ */
+/**
+ * PL-12, D-85: the run's bias block: whether a manifest was handed and in force, the manifest as recorded, the lens now,
+ * whether it moved (and against which), the lens at the open, and whether the hand was the lens in force.
+ * @typedef {Object} RunBias
+ * @property {boolean} in_force
+ * @property {string | null} stated
+ * @property {{scope: JsonValue, scope_id: JsonValue, statements_sha: string | null, bundles: JsonList} | null} manifest
+ * @property {LensNowBlock | null} now
+ * @property {boolean | null} moved
+ * @property {"at_open" | "handed" | null} moved_basis
+ * @property {LensAtOpenBlock} at_open
+ * @property {"in_force" | "stale" | null} hand
+ */
+/** R19: the stopping bound's or ending's sentence. @typedef {{kind: string, detail: string, bound: string, at: string | null}} RunCondition */
+/**
+ * R19: the run as the running-session surface reads it (UI-38): its fields, context, principals, budget, stopping
+ * condition, lens and bar, scratch, links and labels; the keys a run in mode `plan`, a step-run, a re-examination or the
+ * paying account's owner is answered besides.
+ * @typedef {Object} RunSession
+ * @property {string} id
+ * @property {string | null} label
+ * @property {string | null} mode
+ * @property {string} status
+ * @property {number} ticks
+ * @property {string} created
+ * @property {string} updated
+ * @property {string} expires
+ * @property {{type: string, id: string, questions?: string[]}} context
+ * @property {{plane: string, claude: string, ref: string | null, skill: string | null}} principal
+ * @property {BudgetRow[]} budget
+ * @property {RunCondition | null} condition
+ * @property {RunBias} bias
+ * @property {RunStandard} standard
+ * @property {JsonValue} state
+ * @property {string | null} rerun_of
+ * @property {JsonRecord | null} untested
+ * @property {string | null} project
+ * @property {string} [step]
+ * @property {string} [origin]
+ * @property {unknown} [cost] R76: ai-use's figures, whose kinds that module does not yet state
+ * @property {string | null} [plan]
+ * @property {string | null} [response]
+ */
+/** op=airun's answer. @typedef {{run: string | null, found: false, session: null} | {run: string | null | undefined, found: true, session: RunSession}} ReadAnswer */
+/** op=airuns' arguments. @typedef {{contextType?: unknown, contextId?: unknown, viewer?: RunViewer, limit?: unknown}} ListArgs */
+/** op=airuns' refusal of a malformed question (C-36.1–3). @typedef {{ok: false, reason: string, code: string, check: string | undefined, translation: string | undefined, detail: string, context?: undefined, runs?: undefined, count?: undefined, limit?: undefined, truncated?: undefined}} ListRefused */
+/** op=airuns' answer: the runs in the context this viewer sees, newest first, bounded. @typedef {ListRefused | {ok: true, context: {type: string, id: string}, runs: RunSession[], count: number, limit: number, truncated: boolean}} ListAnswer */
+/** op=airunspawn's arguments. @typedef {{run?: string | null, half?: unknown, viewer?: RunViewer}} SpawnArgs */
+/**
+ * R23, R34: the search half's payload, every key named (no lens field, by construction).
+ * @typedef {{run: string, context: {type: string, id: string}, mode: string | null, skill: string | null, standard_pair: string | null, standard: RunStandard, budget: BudgetRow[], subjects: RunSubjects}} SpawnPayload
+ */
+/**
+ * op=airunspawn's answer: the payload, its bound, the composing half's lens block, and the fence's sentence.
+ * @typedef {{run: string | null, found: false, half: null, payload: null, limit?: undefined, truncated?: undefined, bias?: undefined, fence?: undefined}
+ *   | {run: string | null | undefined, found: true, half: "compose" | "search", payload: SpawnPayload, limit: number, truncated: boolean, bias?: RunBias, fence: string}} SpawnAnswer
+ */
+/** op=airunlog's arguments. @typedef {{run?: string | null, viewer?: RunViewer, limit?: unknown}} LogArgs */
+/** A run's row of the observation log, as op=airunlog reads it. @typedef {{seq: number, at: string, level: string, subject: string | null, state: string, governed: number, condition: string | null, bound: string | null, terminal: number, detail: string | null, result_kind: string | null, result_ref: string | number | null}} LogRow */
+/**
+ * R24: one entry of a run's log: its ordinal within the run, its columns, the referent re-expressed in that ordinal, and
+ * its coverage.
+ * @typedef {{seq: number, at: string, level: string, subject: string | null, state: string, governed: boolean, condition: string | null, bound: string | null, terminal: boolean, detail: string | null, result_kind: string | null, result_ref: string | number | null, coverage: string}} LogEntry
+ */
+/**
+ * op=airunlog's answer: the entries, bounded, the stopping bound, and the vocabularies the entries are read in.
+ * @typedef {{run: string | null, found: false, entries: never[], stopped: null, limit: number, truncated: false}
+ *   | {run: string | null | undefined, found: true, status: string, entries: LogEntry[], limit: number, truncated: boolean, stopped: {bound: string, condition: string | null, at: string | null} | null, vocabulary: LogVocabulary}} LogAnswer
+ */
+/**
+ * The vocabularies op=airunlog's entries are read in (run-rules' own).
+ * @typedef {{states: typeof OBSERVATION_STATES, levels: typeof OBSERVATION_LEVELS, bounds: typeof RUN_BOUNDS, endings: typeof RUN_ENDINGS, coverage: typeof OBSERVATION_COVERAGE, coverage_undetermined: typeof OBSERVATION_COVERAGE_UNDETERMINED}} LogVocabulary
+ */
+/**
+ * R28: a run's facts a producer gates on.
+ * @typedef {Object} RunFacts
+ * @property {string} run
+ * @property {string} status
+ * @property {string | null} mode
+ * @property {string} context_type
+ * @property {string} context_id
+ * @property {string} principal_plane
+ * @property {string} principal_claude
+ * @property {JsonRecord | null} untested
+ * @property {string | null} project
+ * @property {string | null} [plan]
+ * @property {string | null} [response]
+ */
+/** R37: the run gate contradiction offers. @typedef {{found: false, running: false, refusal: null, run: null} | {found: true, running: boolean, run: RunFacts, refusal: RunRulesRefusal | null}} RunGate */
+/** run-rules R19: one verification as this record holds it. @typedef {{mode: string, run: string, verified_by: string, at: string, evidence: JsonValue}} Verification */
+/** run-rules R19: what a verification records: the mode, its first live run, the evidence, and the stamp of who records it. @typedef {{mode?: string | null, run?: string | null, evidence?: unknown, by?: string | null, at?: string | null}} VerificationArgs */
+/**
+ * run-rules R19: a verification refused (C-22.20), or recorded (or already held), with whether the next mode may deploy.
+ * @typedef {(VerificationUnfit & VerificationNone) | ({ok: false, code: "AI_RUN_VERIFICATION_UNFIT", check: string, translation: string, field: "run", detail: string} & VerificationNone)
+ *   | {ok: true, mode: string | null, run: string | null, verified_by: string | null, at: string, existed: boolean, next: {mode: string, deployable: boolean} | null,
+ *      code?: undefined, check?: undefined, translation?: undefined, field?: undefined, detail?: undefined}} VerificationAnswer
+ */
+/**
+ * A refused verification names none of a recorded one's members.
+ * @typedef {{mode?: undefined, run?: undefined, verified_by?: undefined, at?: undefined, existed?: undefined, next?: undefined}} VerificationNone
+ */
+/** R75: a test-bar result as the harness hands it. @typedef {{part?: unknown, set?: unknown, set_version?: unknown, false_alarm_rate?: unknown, passed?: unknown, graded_by?: unknown, at?: string | null}} TestBarArgs */
+/** R75: a test-bar result refused (C-22.22), or recorded. @typedef {TestBarUnfit | {ok: true, part: string, set: string, set_version: number, false_alarm_rate: number, passed: boolean, at: string, code?: undefined, check?: undefined, translation?: undefined, detail?: undefined, field?: undefined}} TestBarAnswer */
+/** R75: a row of `ai_test_bar`. @typedef {{part: string, set_name: string, set_version: string | number, false_alarm_rate: number, passed: number, graded_by: string, at: string}} TestBarRow */
+/** R75: one result on Civicsmith's set, in run-rules R19's shape. @typedef {{part: string, set: string, set_version: number, false_alarm_rate: number, passed: boolean, graded_by: string, at: string}} TestBarRecord */
+/** R75: one of the group's own test investigations, as a member adds it. @typedef {{part?: unknown, matter?: unknown, answers?: unknown, by?: unknown, at?: string | null}} GroupTestArgs */
+/** R75: a part's results on the group's own test investigations. @typedef {{ok: true, part: string | null, matters: number, results: {set_version: string | number, false_alarm_rate: number, passed: boolean, at: string}[]}} GroupTestResults */
+/**
+ * R27: which run a question was opened inside, and under what lens: inquiry's migration-replay record; not recorded;
+ * recorded with the run out of sight; or the run's context, status and lens.
+ * @typedef {MigratedSurfacing | {recorded: false, stated: string, run: null, lens: null}
+ *   | {recorded: true, run: null, by: null, at: string, lens: null, stated: string}
+ *   | {recorded: true, run: string, by: string, at: string, context: {type: string, id: string, questions?: string[]}, status: string, lens: RunBias, stated?: undefined}} SurfacedIn
+ */
+/** R90: one op this module serves that the screens send, as op-declarations reads it. @typedef {{classes: string[], mutating: boolean, weight: string, description: string, fields: {accepts: string[], requires: string[]}}} DeclaredOp */
+/**
+ * The run's ops (K3), each answering what its act or read does.
+ * @typedef {Object} AiRunsOpsTable
+ * @property {() => Promise<OpenAnswer>} airunopen
+ * @property {() => Promise<TickAnswer>} airuntick
+ * @property {() => Promise<CloseAnswer>} airunclose
+ * @property {() => Promise<ReadAnswer>} airun
+ * @property {() => LogAnswer} airunlog
+ * @property {() => Promise<ListAnswer>} airuns
+ * @property {() => Promise<SpawnAnswer>} airunspawn
+ * @property {() => VerificationAnswer} airunverify
+ */
+/** B2: who holds a running run, for steps' machine arm. @typedef {{enabled_by: string | null, principal: string}} RunHolder */
+/** R38: this module's tables' figures. @typedef {{aiRuns: number, aiRunBounds: number, inquiryRunSurfacings: number, aiRunLog: number}} RunCounts */
+/**
+ * R30: the runs as bias' work products (bias R33).
+ * @typedef {Object} RunWorkProducts
+ * @property {(after: unknown, limit: unknown) => string[]} list
+ * @property {(run: string) => Promise<RunWorkProduct | null>} read
+ * @property {(run: unknown, viewer: RunViewer) => Promise<boolean>} visible
+ */
+/**
+ * R30: one run as a work product.
+ * @typedef {Object} RunWorkProduct
+ * @property {{type: string, id: string} | null} context
+ * @property {string | null | undefined} principal
+ * @property {{basis: "at_open" | "handed", statements_sha: string | null} | null} lens
+ * @property {string | null} ranUnder
+ * @property {string | null} rerunOf
+ * @property {string | null} registered
+ */
+
 /** R72: a provider's refusal for a spent limit (Anthropic's 429 `enforced_spend_limit_reached`), recognised in the reason
  *  or type the agent-worker relays to the wake's dispatch. */
 const PROVIDER_LIMIT = /enforced_spend_limit_reached/;
@@ -59,30 +667,35 @@ const TRACE_HEADER = "x-civicsmith-trace", MEMBER_REF_HEADER = "x-civicsmith-mem
 const HEADER_VALUE = /^[\x21-\x7e]{1,200}$/;
 
 /** A member's id from any of the forms a stamp takes (`member:<id>`, `member:<id>/<tokenId>`, `<id>`); null for a
- *  machine identity, an absent value, or a deploy class. */
+ *  machine identity, an absent value, or a deploy class.
+ *  @param {unknown} x @returns {string | null} */
 function memberIdOf(x) {
   if (typeof x !== "string") return null;
   const t = x.trim();
   if (!t || isMachineIdentity(t) || t.startsWith("class:") || t.startsWith("token:")) return null;
   const bare = t.startsWith("member:") ? t.slice(7) : t;
-  const id = bare.split("/")[0];
+  const id = /** @type {string} `split` answers at least one part */ (bare.split("/")[0]);
   return /^[A-Za-z0-9._-]{1,128}$/.test(id) ? id : null;
 }
 
 /** R18 (T47; N955; credentials R63, K3033): THE WRITES A SEGMENT'S CREDENTIAL HOLDS, by the run's mode: each mode's own,
  *  every one of them an entry of `credentials.AI_RUN_WRITES` (a mode deployed later adds its own here): `check`'s are
- *  agent-worker R37's, `plan`'s agent-worker R53's. Frozen. */
+ *  agent-worker R37's, `plan`'s agent-worker R53's. Frozen.
+ *  @type {Readonly<{check: readonly string[], plan: readonly string[]}>} */
 export const AI_RUN_MODE_WRITES = Object.freeze({   /* passed whole: credentials R63 refuses one its list does not name */
   check: Object.freeze(["airuntick", "suggest", "capturerequest", "airunclose"]),
   plan: Object.freeze(["airuntick", "optionpropose", "airunclose"]),
 });
 
-const safeJson = (s) => { try { return s == null ? null : JSON.parse(s); } catch { return null; } };
+/** The module's own stored JSON text read back (R2: its own columns, which it wrote with `JSON.stringify`), or null when
+ *  absent or unreadable. @param {string | null | undefined} s @returns {JsonValue} */
+const safeJson = (s) => { try { return s == null ? null : /** @type {JsonValue} the module's own stored JSON */ (JSON.parse(s)); } catch { return null; } };
 
 /** R19's SIGHT OF A RUN, as SQL over the run's context column (D-15's bundle gate, the store's `#bundleGate`, a copy of
  *  the small helper, K57): the column must be qualified; a machine credential (membership's `member` scope) sees every
  *  run; an absent or unrecognised viewer none (fail closed); a member a run whose context bundle it may see. The ONE
- *  spelling of "may this viewer see this run": `read`, the tick and close, `runFor` and `hiddenRuns` all compile it. */
+ *  spelling of "may this viewer see this run": `read`, the tick and close, `runFor` and `hiddenRuns` all compile it.
+ *  @param {string} col @param {RunViewer} viewer @returns {RunSight} */
 function runSight(col, viewer) {
   if (typeof col !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/.test(col))
     throw new Error(`REFUSED: the D-15 bundle gate needs a QUALIFIED column (got ${col}).`);
@@ -106,9 +719,12 @@ function runSight(col, viewer) {
  *  load-bearing), and `COALESCE` keeps a NULL authority from deciding the answer by accident. With `column` (K333, for
  *  legacy-store's `ai_run_bounds` count) it is the same predicate and args over that column naming a run id; the
  *  column must be a plain identifier, and anything else is refused by the tail that keeps nothing, never
- *  interpolated. Pure over its arguments; never throws (a failure is the fail-closed tail). */
+ *  interpolated. Pure over its arguments; never throws (a failure is the fail-closed tail).
+ *  @param {RunViewer} viewer @param {unknown} [column] a plain identifier naming a run id, or absent
+ *  @returns {RunTail} */
 export function hiddenRuns(viewer, column = undefined) {
   const byColumn = column !== undefined;
+  /** @type {RunTail} */
   const closed = byColumn ? { sql: " AND 0=1", args: [] } : { sql: " AND COALESCE(authority_kind, '') <> 'run'", args: [] };
   try {
     if (byColumn && !(typeof column === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(column))) return closed;
@@ -124,17 +740,25 @@ export function hiddenRuns(viewer, column = undefined) {
 }
 
 export class AiRuns {
+  /** @type {{module: string, source: WaitSource} | null} */
   #waitSource = null;
+  /** @type {{module: string, fn: RunOpenedListener, seq: number}[]} */
   #runListeners = [];     // R43: {module, fn, seq}, in the modules' total order
+  /** @type {{module: string, mode: string, fn: OpenCheck}[]} */
   #openChecks = [];       // R47: {module, mode, fn}, one per mode and one per module
+  /** @type {RunsDeps} */
   #deps;
   /** `deps` is for in-process wiring only (never the wire or `env`): `inquiry` (R27's `migratedSurfacing`), `steps`,
    *  `aiUse` and `aiAccounts` (each module's own instance, else its factory on this `ctx`), and, for a module test alone,
-   *  `deployedModes` in place of `run-rules`' `DEPLOYED_MODES` and `testSet` in place of `CIVICSMITH_TEST_SET`. */
+   *  `deployedModes` in place of `run-rules`' `DEPLOYED_MODES` and `testSet` in place of `CIVICSMITH_TEST_SET`.
+   *  @param {RunsHost} ctx @param {RunsEnv | null} [env] @param {RunsDeps | null} [deps] */
   constructor(ctx, env = {}, deps = {}) {
+    /** @type {RunsHost} */
     this.ctx = ctx;
+    /** @type {RunsEnv} */
     this.env = env || {};
     this.#deps = deps || {};
+    /** @type {RunsSql} */
     this.sql = ctx.storage.sql;
     /* R38, R53 (plan T33, Rules (6)): this module's tables, declared explicitly to record-core (its R21). The
        surfacing rows are cleared by the question they name; the runs and their bounds by the whole-store purge only,
@@ -157,13 +781,13 @@ export class AiRuns {
     observationLogOf(ctx).registerAuthority("run", (run, viewer) => !!this.runFor(run, viewer));
     const retrieval = retrievalOf(ctx);
     retrieval.registerHiddenRunTail("ai-runs", hiddenRuns);
-    retrieval.registerProjectionDecoration("ai-runs", (row, { viewer }) => (
+    retrieval.registerProjectionDecoration("ai-runs", /** @param {DecoratedRow} row @param {{viewer?: RunViewer}} at */ (row, { viewer }) => (
       normalizeType(row.object_type) === "inquiry"
         ? this.surfacedIn(row.bundle_id, viewer).then((s) => ({ surfaced_in: s }))
         : { surfaced_in: null }));
     biasOf(ctx, { env: this.env }).registerWorkProducts("ai-run", this.workProducts());
     /* R37: the run gate contradiction offers (its R21, K182), filled from R28 and R5. */
-    contradictionOf(ctx).registerRunGate("ai-runs", (run, viewer, caller) => {
+    contradictionOf(ctx).registerRunGate("ai-runs", /** @param {unknown} run @param {RunViewer} viewer @param {unknown} caller */ (run, viewer, caller) => {
       const g = this.runGate(run, viewer, caller, "proposing contradictions under a run");
       return { found: g.found, running: g.running, refusal: g.refusal };
     });
@@ -175,11 +799,11 @@ export class AiRuns {
     /* B2 (K2480; steps R1, R8): steps answers "a run it holds" through this module's resolver, registered once at start. */
     const steps = this.#steps();
     if (steps && typeof steps.registerRunHolder === "function")
-      steps.registerRunHolder("ai-runs", (by, run) => this.runHolder(by, run));
+      steps.registerRunHolder("ai-runs", /** @param {string} by @param {string} run */ (by, run) => this.runHolder(by, run));
   }
 
   /** The `steps` module (T41; R73, R74, B2): the injected one, else its factory on this `ctx`; null where it cannot be
-   *  reached, so an act needing it is refused rather than trusted. */
+   *  reached, so an act needing it is refused rather than trusted. @returns {Steps | null} */
   #steps() {
     if (this.#deps.steps) return this.#deps.steps;
     try { return stepsOf(this.ctx); } catch { return null; }
@@ -187,11 +811,12 @@ export class AiRuns {
 
   /** R73, R74 (J5 (8)): THE RUN'S OWN SYSTEM IDENTITY, the machine that creates and ends the run's system step. steps
    *  reads a member credential as that member, so a member's run (R74) needs a machine to make a step the system's; it is
-   *  minted here per run, never presented by a caller, and `runHolder` answers it only while its run is running. */
+   *  minted here per run, never presented by a caller, and `runHolder` answers it only while its run is running.
+   *  @param {unknown} run @returns {string} */
   static systemOf(run) { return `${MACHINE_CLASS_PREFIX}daemon/${String(run)}`; }
 
   /** The sight a run's principal acts in, as a viewer: `member:<id>` for a member credential, the class for a machine
-   *  one (`class:ai/<token>` acts as `class:ai`). */
+   *  one (`class:ai/<token>` acts as `class:ai`). @param {unknown} principal @returns {string} */
   static #viewerOf(principal) {
     const p = typeof principal === "string" ? principal.trim() : "";
     const m = memberIdOf(p);
@@ -202,11 +827,13 @@ export class AiRuns {
    *  principal `by` is (run-rules R5), or whose own system identity it is (`systemOf`); `enabled_by` the paying owner the
    *  run records (`principal_claude`, R52; ai-use R6's label) and `principal` the viewer the run's opener acts as (steps
    *  judges the step's place in that sight); null for a blank, unknown or ended run, or one another principal holds.
-   *  Writes nothing and never throws. */
+   *  Writes nothing and never throws.
+   *  @param {unknown} by @param {unknown} run @returns {RunHolder | null} */
   runHolder(by, run) {
     try {
       const id = run == null ? "" : String(run).trim();
       if (!id || typeof by !== "string" || !by.trim()) return null;
+      /** @type {{status: string, principal_plane: string, principal_claude: string | null} | null} */
       const r = this.#one(`SELECT status, principal_plane, principal_claude FROM ai_runs WHERE run = ?`, id);
       if (!r || r.status !== "running") return null;
       if (by !== AiRuns.systemOf(id) && runPrincipalGate({ caller: by, principal: r.principal_plane })) return null;
@@ -221,9 +848,12 @@ export class AiRuns {
    *  only the rows of a run R19 would answer `found: true` for, as R42's `hiddenRuns` does: with `hid` given, a run is in
    *  sight exactly when its context is a bundle not in `hid`, which is `runSight`'s gate, since `hid` is every bundle the
    *  gate does not pass (every one, for a viewer it refuses). Synchronous; writes nothing. */
+  /** @type {readonly string[]} */
   static COUNT_KEYS = Object.freeze(["aiRuns", "aiRunBounds", "inquiryRunSurfacings", "aiRunLog"]);
+  /** @param {Hid | null} [hid] @returns {RunCounts} */
   counts(hid = null) {
-    const c = (q, ...a) => this.#one(q, ...a).c;
+    /** @param {string} q @param {...unknown} a @returns {number} */
+    const c = (q, ...a) => /** @type {{c: number}} `count(*)` answers one row */ (this.#one(q, ...a)).c;
     if (!hid) return { aiRuns: c(`SELECT count(*) c FROM ai_runs`), aiRunBounds: c(`SELECT count(*) c FROM ai_run_bounds`),
       inquiryRunSurfacings: c(`SELECT count(*) c FROM inquiry_run_surfacings`),
       aiRunLog: c(`SELECT count(*) c FROM observation_log WHERE authority_kind = 'run'`) };
@@ -245,13 +875,14 @@ export class AiRuns {
    *  the manifest it ran under when that was the lens in force, its `rerun_of`, and `registered` (N284): the run's
    *  `created`, the open's instant, which bias offers the scheduler's rank as the product's `waitingSince` (null
    *  when the stored instant cannot be read, never filled in); `visible(run, viewer)` R19's sight. Read as the
-   *  administrator viewer, as bias reads every work product. */
+   *  administrator viewer, as bias reads every work product. @returns {RunWorkProducts} */
   workProducts() {
     const MEMBER = /^member:([A-Za-z0-9._:-]{1,128}?)(?:\/.*)?$/;
     return {
-      list: (after, limit) => this.#rows(`SELECT run FROM ai_runs WHERE run > ? ORDER BY run LIMIT ?`,
-        String(after ?? ""), Math.max(1, Math.floor(Number(limit) || 50))).map((r) => String(r.run)),
+      list: (after, limit) => /** @type {{run: string}[]} */ (this.#rows(`SELECT run FROM ai_runs WHERE run > ? ORDER BY run LIMIT ?`,
+        String(after ?? ""), Math.max(1, Math.floor(Number(limit) || 50)))).map((r) => String(r.run)),
       read: async (run) => {
+        /** @type {{rerun_of: string | null, created: string} | null} */
         const row = this.#one(`SELECT rerun_of, created FROM ai_runs WHERE run = ?`, String(run ?? ""));
         if (!row) return null;
         /* An internal read, as bias reads every work product: a machine viewer, which sees every run (K2442: the
@@ -260,7 +891,9 @@ export class AiRuns {
         const s = a && a.found === true ? a.session : null;
         if (!s) return null;
         const bias = s.bias || {};
+        /** @param {{readonly statements_sha?: unknown, readonly recorded?: unknown, readonly stated?: unknown} | null | undefined} m @returns {string | null} */
         const sha = (m) => (m && typeof m.statements_sha === "string" ? m.statements_sha : null);
+        /** @type {{basis: "at_open" | "handed", statements_sha: string | null} | null} */
         const lens = bias.moved_basis === "at_open" ? { basis: "at_open", statements_sha: sha(bias.at_open) }
           : bias.moved_basis === "handed" ? { basis: "handed", statements_sha: sha(bias.manifest) } : null;
         const pm = MEMBER.exec(String((s.principal && s.principal.plane) || ""));
@@ -280,20 +913,28 @@ export class AiRuns {
   /** The viewer of this module's own internal reads (K2442): a machine identity, never a person's sight. */
   static #INTERNAL_VIEWER = `${MACHINE_CLASS_PREFIX}daemon`;
 
-  /** R35: the row of one of this module's acts' codes, read by key from `run-rules`' table (its R11, R15, R20). */
-  #checkRow(code) { return AI_RUNS_CHECKS[code]; }
+  /** R35: the row of one of this module's acts' codes, read by key from `run-rules`' table (its R11, R15, R20); absent
+   *  for a code it does not hold. @param {string} code @returns {CheckRow | undefined} */
+  #checkRow(code) { return /** @type {{readonly [code: string]: CheckRow | undefined}} its rows by code */ (AI_RUNS_CHECKS)[code]; }
 
-  #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
-  #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
+  /* The module's own tables read back (R2): a row's columns are what this module's schema and writes put there, so a
+     read decodes them as the kind its receiver names (`T`, the raw columns by default). */
+  /** @template [T=RunColumns] @param {string} q @param {...unknown} a @returns {T[]} */
+  #rows(q, ...a) { return /** @type {T[]} the module's own rows, as its receiver names them */ ([...this.sql.exec(q, ...a)]); }
+  /** @template [T=RunColumns] @param {string} q @param {...unknown} a @returns {T | null} */
+  #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? /** @type {T} the first row */ (r[0]) : null; }
+  /** @returns {Membership} */
   #membership() { return membershipOf(this.ctx); }
   /** N418 (K650): every write this module makes goes through record-core's `transact` (its R32), so the store's one
    *  transaction, its savepoints and its `afterCommit` (R66) hold over them; never `transactionSync` directly. */
+  /** @template T @param {() => T} fn @returns {T} */
   #transact(fn) { return recordOf(this.ctx).transact(fn); }
   #connections() { return connectionsOf(this.ctx); }
   #bias() { return biasOf(this.ctx); }
   #observations() { return observationLogOf(this.ctx); }
 
-  /** D-15's bundle gate over a run's context column: `runSight`, the one spelling. */
+  /** D-15's bundle gate over a run's context column: `runSight`, the one spelling.
+   *  @param {string} col @param {RunViewer} viewer @returns {RunTail} */
   #bundleGate(col, viewer) { const { sql, args } = runSight(col, viewer); return { sql, args }; }
 
   /* ---- R16, R17: THE WAIT SOURCE `capture-requests` registers (K71, N39) ---------------------------------------
@@ -301,47 +942,62 @@ export class AiRuns {
    * `{ tickMs(), holds(iso, limit), woken(limit), completions(run, limit), markWoken(requests, iso) }`, all
    * synchronous; `configured()` may be added, and answers whether anything drains at all (the hold is inert where
    * nothing will ever complete). With none registered the wake holds and wakes nothing (R17). */
+  /** @param {unknown} module @param {unknown} source a `WaitSource`, judged here
+   *  @returns {{ok: false, reason: "WAIT_SOURCE_MALFORMED", detail: string}
+   *    | {ok: false, reason: "WAIT_SOURCE_DECLARED", module: string, declaredBy: string} | {ok: true, module: string}} */
   registerWaitSource(module, source) {
     const fns = ["tickMs", "holds", "woken", "completions", "markWoken"];
-    if (typeof module !== "string" || !module || !source || fns.some((f) => typeof source[f] !== "function"))
+    if (typeof module !== "string" || !module || !source
+        || fns.some((f) => typeof /** @type {{readonly [member: string]: unknown}} a value handed in, its members read */ (source)[f] !== "function"))
       return { ok: false, reason: "WAIT_SOURCE_MALFORMED", detail: localize("ai-runs.index.a_wait_source_names_its", "a wait source names its module and {fns}", { fns: String(fns.join(", ")) }) };
     if (this.#waitSource) return { ok: false, reason: "WAIT_SOURCE_DECLARED", module, declaredBy: this.#waitSource.module };
-    this.#waitSource = { module, source };
+    this.#waitSource = { module, source: /** @type {WaitSource} its five members judged above */ (source) };
     return { ok: true, module };
   }
+  /** @returns {WaitSource | null} */
   #wait() { return this.#waitSource ? this.#waitSource.source : null; }
 
   /** R43 (N223, K259): a later module's post-write notice (`scheduler`'s R9), called after each successful `open`
    *  commits with `{run, contextType, contextId, expires}`, once per listener, in the modules' total order
    *  (membership's `MODULE_ORDER`, R83). A malformed registration, or a second by the same module, is refused by
-   *  membership's `listenerRefusal` (its R81), the one site of LISTENER_MALFORMED and LISTENER_DECLARED. */
+   *  membership's `listenerRefusal` (its R81), the one site of LISTENER_MALFORMED and LISTENER_DECLARED.
+   *  @param {unknown} module @param {unknown} fn a `RunOpenedListener`, judged by `listenerRefusal`
+   *  @returns {ListenerRefused | {ok: true, module: string}} */
   onRunOpened(module, fn) {
     const refused = listenerRefusal(this.#runListeners, module, fn);
     if (refused) return refused;
+    /** @param {string} m @returns {number} */
     const rank = (m) => { const i = MODULE_ORDER.indexOf(m); return i === -1 ? Infinity : i; };
-    this.#runListeners.push({ module, fn, seq: this.#runListeners.length });
+    this.#runListeners.push({ module: /** @type {string} `listenerRefusal` passes only a non-empty name */ (module),
+                              fn: /** @type {RunOpenedListener} `listenerRefusal` passes only a function */ (fn), seq: this.#runListeners.length });
     this.#runListeners.sort((a, b) => (rank(a.module) - rank(b.module)) || (a.seq - b.seq));
-    return { ok: true, module };
+    return { ok: true, module: /** @type {string} as above */ (module) };
   }
   /** R47 (K660): a later module's check for one mode (`action-plans` for `plan`, its R30), registered once at start: a
    *  synchronous `fn({contextType, contextId, plan, actor, viewer}) → null | refusal` that `open` applies last and passes
    *  on unchanged. A malformed registration, or a second (by the same module, or for a mode already held), is refused by
-   *  membership's `listenerRefusal` (LISTENER_MALFORMED, LISTENER_DECLARED). */
+   *  membership's `listenerRefusal` (LISTENER_MALFORMED, LISTENER_DECLARED).
+   *  @param {unknown} module @param {unknown} mode @param {unknown} fn an `OpenCheck`, judged by `listenerRefusal`
+   *  @returns {ListenerRefused | {ok: true, module: string, mode: string}} */
   registerOpenCheck(module, mode, fn) {
     const m = typeof mode === "string" ? mode.trim() : "";
     const refused = listenerRefusal(this.#openChecks, module, m ? fn : null)
       || listenerRefusal(this.#openChecks.find((c) => c.mode === m) || null, module, fn);
     if (refused) return refused;
-    this.#openChecks.push({ module, mode: m, fn });
-    return { ok: true, module, mode: m };
+    this.#openChecks.push({ module: /** @type {string} `listenerRefusal` passes only a non-empty name */ (module), mode: m,
+                            fn: /** @type {OpenCheck} `listenerRefusal` passes only a function */ (fn) });
+    return { ok: true, module: /** @type {string} as above */ (module), mode: m };
   }
+  /** @returns {readonly string[]} */
   #deployedModes() { return Array.isArray(this.#deps.deployedModes) ? this.#deps.deployedModes : DEPLOYED_MODES; }
   /** R78 (T46; K2816 (2)): WHETHER THIS IS A TEST INSTANCE, a fact of the deployment and of nothing else: true exactly
    *  when the Worker environment's `CIVICSMITH_TEST_INSTANCE` is a string equal to its `INSTANCE_NAME`, both non-empty;
-   *  false otherwise, and when either cannot be read. Only `env` is read: no op, body, query or table reaches it. */
+   *  false otherwise, and when either cannot be read. Only `env` is read: no op, body, query or table reaches it.
+   *  @returns {boolean} */
   testInstance() {
     try {
-      const env = this.env || {};
+      /** @type {RunsEnv} */
+    const env = this.env || {};
       const flag = env.CIVICSMITH_TEST_INSTANCE, name = env.INSTANCE_NAME;
       return typeof flag === "string" && typeof name === "string" && flag !== "" && name !== "" && flag === name;
     } catch { return false; }
@@ -350,7 +1006,8 @@ export class AiRuns {
    *  verification chain (`verifications`) and its test bar (`testBarRecords`, R75) on Civicsmith's set (a module test's
    *  own set through `deps.testSet`), with the test-instance exception (`testInstance`). `run-rules`' `partAdmittedOn`
    *  is the one computation: `{admitted, untested}`, the label set only for a part admitted on the exception. The one
-   *  gate of this module (R40, R23's input), and what later modules ask (question-explorer, instance-setup, plane). */
+   *  gate of this module (R40, R23's input), and what later modules ask (question-explorer, instance-setup, plane).
+   *  @param {unknown} part @returns {PartAdmission} */
   partAdmitted(part) {
     try {
       const set = this.#deps.testSet || CIVICSMITH_TEST_SET;
@@ -360,17 +1017,21 @@ export class AiRuns {
         : { admitted: false, untested: null };
     } catch { return { admitted: false, untested: null }; }
   }
+  /** @returns {boolean} */
   #captureRequestConfigured() {
     const w = this.#wait();
     return !!w && (typeof w.configured !== "function" || w.configured() === true);
   }
+  /** @returns {number} */
   #captureRequestTickMs() { const w = this.#wait(); return w ? Number(w.tickMs()) || 0 : 0; }
 
   /* R83 (R085-7; WALK-085 F2): TEN MINUTES, and it is a LEASE rather than a lifetime: every tick, and every dispatch the
      segment accepts, pushes it out. A run that heartbeats lives; a run whose segment died is dead within the lease and is
      reaped (bound `lease`), so it reads ended within minutes, never "working" for an hour. `AI_RUN_LEASE_MS` in the
      environment overrides it. */
+  /** @type {number} */
   static AI_RUN_LEASE_MS = 600000;
+  /** @returns {number} */
   #leaseMs() {
     const v = Number(this.env && this.env.AI_RUN_LEASE_MS);
     return Number.isFinite(v) && v > 0 ? v : AiRuns.AI_RUN_LEASE_MS;
@@ -401,7 +1062,9 @@ export class AiRuns {
      cannot replay its log whole through this op. No cursor is minted here —
      REC-55's declined-second-copy rule — and the honest bound is published
      instead of the complete answer being promised. */
+  /** @type {number} */
   static AI_RUN_LOG_LIMIT_DEFAULT = 200;
+  /** @type {number} */
   static AI_RUN_LOG_LIMIT_MAX = 5000;
 
   /* REC-69 — THE CONTEXT-KEYED RUN LIST'S PAIR, AND NEITHER FIGURE IS NEW.
@@ -421,9 +1084,12 @@ export class AiRuns {
    * caller cut at the CEILING has no way past it. No cursor is minted (REC-55's
    * declined-second-copy rule); the honest bound is published instead of the
    * complete answer being promised. */
+  /** @type {number} */
   static AI_RUNS_LIMIT_DEFAULT = 200;
+  /** @type {number} */
   static AI_RUNS_LIMIT_MAX = 1000;
 
+  /** @param {number} ms @returns {string} */
   static #aiIso(ms) { return stampInstant("second", ms); }
 
   /** Append ONE run-log observation. **THE FOLD** (`OBSERVATION-LOG-DESIGN.md`
@@ -438,7 +1104,9 @@ export class AiRuns {
    *  byte-identically over rows written before the fold. C-22.10 did not fire
    *  on `run` for exactly this reason UNTIL REC-100 (2026-09-18, IC-130): the
    *  rollup ruling gave the run's two rollup writers a referent, and a bare
-   *  `run` PRESENT is now refused here like any other — see its catalogue row. */
+   *  `run` PRESENT is now refused here like any other — see its catalogue row.
+   *  @param {unknown} run @param {RunLogEntry | RunFields | null | undefined} entry @param {string} at @param {number} [terminal]
+   *  @param {string | null} [actor] @param {string | null} [step] @returns {ObservationRefusal | null} */
   #aiRunAppend(run, entry, at, terminal = 0, actor = null, step = null) {
     /* R73: a step-run's entries name its step (observation-log R1, steps R9): its looks, and its wake and terminal
        rollups too, since a rollup's `observation` referent must be a row of its own authority (C-22.10). Each is tied to
@@ -449,6 +1117,8 @@ export class AiRuns {
     return this.#appendAs(run, entry, at, terminal, actor);
   }
 
+  /** @param {unknown} run @param {RunLogEntry | RunFields | null | undefined} entry @param {string} at @param {number} terminal
+   *  @param {string | null} actor @param {string | null} [step] @returns {ObservationRefusal | null} */
   #appendAs(run, entry, at, terminal, actor, step = null) {
     const bad = this.#observations().observe({
       actorClass: "machine",
@@ -492,6 +1162,7 @@ export class AiRuns {
       bundle: entry ? entry.bundle : null,
     }, at, terminal);
     if (!bad && step) {
+      /** @type {{seq: number | null} | null} */
       const r = this.#one(`SELECT MAX(seq) seq FROM observation_log WHERE authority_kind = 'step' AND authority = ?`, String(step));
       if (r && r.seq != null) this.sql.exec(`INSERT OR IGNORE INTO ai_run_looks (seq, run) VALUES (?, ?)`, r.seq, String(run));
     }
@@ -530,17 +1201,20 @@ export class AiRuns {
    *  is not PRESENT owes no referent and carries none. */
   /** A non-terminal restatement of the rollup (the wake's entry, a dispatch that did not complete): `NEVER_LOOKED` is
    *  never stored as a look (observation-log R3; only a run's terminal rollup may say it, K148), so a run whose own log
-   *  holds no look yet restates LOOKED_INDETERMINATE — what its search established is not yet known from its log. */
+   *  holds no look yet restates LOOKED_INDETERMINATE — what its search established is not yet known from its log.
+   *  @param {unknown} run @returns {SearchState} */
   #aiRunRestatedState(run) {
     const s = this.#aiRunSearchState(run, false);
     return s.state === "NEVER_LOOKED" ? { ...s, state: "LOOKED_INDETERMINATE" } : s;
   }
 
+  /** @param {unknown} run @param {boolean} stoppedByBound @returns {SearchState} */
   #aiRunSearchState(run, stoppedByBound) {
-    const latest = new Map(this.#rows(
+    const latest = new Map(/** @type {{state: string | null, seq: number}[]} the observation log's columns */ (this.#rows(
       `SELECT state, MAX(seq) seq FROM observation_log
         WHERE ${AiRuns.#ownRows()} AND terminal = 0
-        GROUP BY state`, run, run).map((r) => [r.state, r.seq]));
+        GROUP BY state`, run, run)).map(/** @returns {[string | null, number]} */ (r) => [r.state, r.seq]));
+    /** @type {SearchWord} */
     let s = latest.has("PRESENT") ? "PRESENT"
           : latest.has("partial") ? "partial"
           : latest.has("LOOKED_INDETERMINATE") ? "LOOKED_INDETERMINATE"
@@ -574,7 +1248,9 @@ export class AiRuns {
    *      ask: the budget rows and the clock are the only evidence there is, and
    *      `finishedBound` is the one function that reads them.
    */
+  /** @param {TerminateArgs} args @returns {TerminateAnswer} */
   #aiRunTerminate({ run, offered = null, condition = null, at, expired = false, derive = true }) {
+    /** @type {RunRow | null} */
     const row = this.#one(`SELECT * FROM ai_runs WHERE run = ?`, run);
     if (!row) return { run, found: false,
       note: word("ai-runs.note.run_either_existed") };
@@ -583,6 +1259,7 @@ export class AiRuns {
                bound: row.stopped_bound, condition: row.stopped_condition,
                note: word("ai-runs.note.run_already_ended") };
 
+    /** @type {BoundRow[]} */
     const bounds = this.#rows(`SELECT bound, allowed, consumed FROM ai_run_bounds WHERE run = ?`, run);
     const bound = derive ? finishedBound(bounds, { expired, offered })
                          : (offered == null ? "" : String(offered));
@@ -599,11 +1276,13 @@ export class AiRuns {
     const stoppedByBound = Object.prototype.hasOwnProperty.call(RUN_BOUNDS, bound);
     const rollup = this.#aiRunSearchState(run, stoppedByBound);
     const state = rollup.state;
+    /** @type {{level: string | null} | null} the observation log's column */
     const last = this.#one(
       `SELECT level FROM observation_log
         WHERE ${AiRuns.#ownRows()} AND terminal = 0
         ORDER BY seq DESC LIMIT 1`, run, run);
 
+    /** @type {TerminateAnswer} */
     const done = this.#transact(() => {
       /* THE TERMINAL ENTRY FIRST, then the status. The order is deliberate: if
          anything could fail it is the append, and a run left `running` with its
@@ -619,8 +1298,8 @@ export class AiRuns {
         condition,
         bound,
         detail: stoppedByBound
-          ? localize("ai-runs.index.the_run_stopped_because_the", "the run stopped because the '{bound}' bound was reached ({v1})", { bound: String(bound), v1: String(RUN_BOUNDS[bound]) })
-          : localize("ai-runs.index.the_run_ended_v1", "the run ended: {v1}", { v1: String(RUN_ENDINGS[bound]) }),
+          ? localize("ai-runs.index.the_run_stopped_because_the", "the run stopped because the '{bound}' bound was reached ({v1})", { bound: String(bound), v1: String(/** @type {Words} */ (RUN_BOUNDS)[bound]) })
+          : localize("ai-runs.index.the_run_ended_v1", "the run ended: {v1}", { v1: String(/** @type {Words} */ (RUN_ENDINGS)[bound]) }),
       /* R73: under the step, as its looks are, save a NEVER_LOOKED rollup (a step-run that looked at nothing), which the
          observation log admits only as a run's own terminal entry (C-22.17); it names no referent (C-22.10). */
       }, at, 1, null, rollup.state === "NEVER_LOOKED" ? null : (row.step || null));
@@ -658,7 +1337,7 @@ export class AiRuns {
   }
 
   /** R14 (T47): `credentials.aiRunCredentialsEnd({run})`, told and not listened to: whatever it answers or throws, the
-   *  ending stands as written. */
+   *  ending stands as written. @param {unknown} run @returns {void} */
   #endRunCredentials(run) {
     try {
       const c = credentialsOf(this.ctx);
@@ -669,16 +1348,18 @@ export class AiRuns {
   /** R73, R74 (steps R5, R9): each record the run's looks name (a capture, content or lead referent, steps R9's product
    *  kinds) tied to its step; then its own system step `ended` with every outcome undetermined for a completed run, or
    *  `set_aside` with the stopping bound's or ending's sentence for any other, by the run's system identity. Answers what
-   *  steps said, never throws. */
+   *  steps said, never throws. @param {RunRow} row @param {string} bound @returns {StepEnd} */
   #endStep(row, bound) {
     const st = this.#steps();
     if (!st || typeof st.stepEnd !== "function") return { told: false, reason: word("ai-runs.reason.steps_reachable") };
     const by = AiRuns.systemOf(row.run);
     try {
+      /** @type {{result_kind: string, result_ref: string | number}[]} the observation log's columns */
       const products = this.#rows(
         `SELECT DISTINCT o.result_kind, o.result_ref FROM observation_log o JOIN ai_run_looks l ON l.seq = o.seq
           WHERE l.run = ? AND o.result_ref IS NOT NULL AND o.result_kind IN ('capture', 'content', 'lead', 'record')
           ORDER BY o.result_kind, o.result_ref LIMIT 200`, row.run);
+      /** @type {{kind: string, record: string, ok: boolean}[]} */
       const tied = [];
       for (const p of products) {
         const t = typeof st.recordProduct === "function"
@@ -689,7 +1370,7 @@ export class AiRuns {
       const completed = bound === "completed";
       const said = st.stepEnd(completed
         ? { step: row.step, end: "ended", by }
-        : { step: row.step, end: "set_aside", reason: RUN_BOUNDS[bound] || RUN_ENDINGS[bound] || bound, by });
+        : { step: row.step, end: "set_aside", reason: /** @type {Words} */ (RUN_BOUNDS)[bound] || /** @type {Words} */ (RUN_ENDINGS)[bound] || bound, by });
       return { told: !!(said && said.ok === true), end: completed ? "ended" : "set_aside", products: tied,
                ...(said && said.ok !== true ? { refusal: said.code || said.reason || null } : {}) };
     } catch { return { told: false, reason: word("ai-runs.reason.steps_did_answer") }; }
@@ -755,12 +1436,14 @@ export class AiRuns {
    *  only for a project the record holds, so "you have joined no project by that id" is verified
    *  for an absent id exactly as for a hidden one. A member is now refused both, byte for byte (the
    *  refusal names only what the caller sent); a machine credential is not asked and is unchanged;
-   *  a question context keeps its projectless reading, because it names no project. */
+   *  a question context keeps its projectless reading, because it names no project.
+   *  @param {unknown} contextType @param {unknown} contextId @returns {string[]} */
   #runContextProjects(contextType, contextId) {
     const id = contextId == null ? "" : String(contextId);
     if (!id) return [];
     if (String(contextType) === "project") return [id];
     return this.#connections().citesInto(id).confirmed.filter((from) => {
+      /** @type {{object_type: string} | null} record-core's column */
       const b = this.#one(`SELECT object_type FROM bundles WHERE bundle_id=?`, from);
       return !!b && normalizeType(b.object_type) === "project";
     }).sort();
@@ -777,14 +1460,16 @@ export class AiRuns {
    *  `SUGGEST_NOT_AN_INQUIRY` shape test) that THIS viewer can see (`#inSight`, the predicate its viewer gate
    *  asks). A question the viewer cannot see is omitted and not counted (§7.9: a count would say it exists).
    *  So the set published is exactly the set `suggestVersion`'s context check (d) admits for this caller, and
-   *  never a second answer to it. Sorted, so the read is stable. */
+   *  never a second answer to it. Sorted, so the read is stable.
+   *  @param {unknown} projectId @param {RunViewer} viewer @returns {string[]} */
   #runContextQuestions(projectId, viewer) {
     const id = projectId == null ? "" : String(projectId);
     if (!id) return [];
+    /** @type {string[]} */
     const out = [];
-    for (const r of this.#rows(`SELECT DISTINCT target_id FROM refs WHERE bundle_id=? AND kind='cites'`, id)) {
+    for (const r of /** @type {{target_id: string}[]} connections' column */ (this.#rows(`SELECT DISTINCT target_id FROM refs WHERE bundle_id=? AND kind='cites'`, id))) {
       const q = String(r.target_id);
-      if (normalizeType(OBJECT_TYPES[q.split("-")[0]]) !== "inquiry") continue;
+      if (normalizeType(OBJECT_TYPES[/** @type {string} `split` answers at least one part */ (q.split("-")[0])]) !== "inquiry") continue;
       if (!this.#connections().citesInto(q).confirmed.includes(id)) continue;
       if (!this.#membership().inSight(q, viewer)) continue;
       out.push(q);
@@ -795,7 +1480,8 @@ export class AiRuns {
   /** R86 (R085-15; K3501; DEC-17): AN INQUIRY THAT SITS IN A PROJECT TAKES THAT PROJECT'S BAR, so with none handed its
    *  basis is `none-recorded`, a fact about the formation, and `context-has-no-project` is left to an inquiry in no project.
    *  "In a project" is `#runContextProjects`' set (the confirmed citations, the one live-cites predicate), kept to the
-   *  projects this viewer sees, so the answer never says that a project the viewer cannot see exists. */
+   *  projects this viewer sees, so the answer never says that a project the viewer cannot see exists.
+   *  @param {RunRow} row @param {RunViewer} viewer @returns {boolean} */
   #inProject(row, viewer) {
     return this.#runContextProjects(row.context_type, row.context_id)
       .some((p) => this.#membership().inSight(p, viewer));
@@ -806,12 +1492,17 @@ export class AiRuns {
    *  form, null for a leg that names none or the whole document) and each record it cites (`kind: "cited"`); for a run
    *  over a project, the same for each question R19's `questions` lists. Only what the viewer sees (`inSight`, the one
    *  predicate), deduplicated by id and extent, at most `SUBJECTS_MAX`, `truncated` past that. The reads are SQL over
-   *  `inquiry_basis`, `content` and `refs`, as this module reads `bundles` and `refs` elsewhere. No lens is read. */
+   *  `inquiry_basis`, `content` and `refs`, as this module reads `bundles` and `refs` elsewhere. No lens is read.
+   *  @param {RunRow} row @param {RunViewer} viewer @returns {RunSubjects} */
   #runSubjects(row, viewer) {
     const questions = row.context_type === "project" ? this.#runContextQuestions(row.context_id, viewer)
       : row.context_type === "inquiry" ? [String(row.context_id)] : [];
-    const seen = new Set(), items = [];
+    /** @type {Set<string>} */
+    const seen = new Set();
+    /** @type {RunSubject[]} */
+    const items = [];
     let over = false;
+    /** @param {string} id @param {string | null} extent @param {"leg" | "cited"} kind */
     const add = (id, extent, kind) => {
       const key = `${id}\u0000${extent ?? ""}`;
       if (seen.has(key) || !this.#membership().inSight(id, viewer)) return;
@@ -820,13 +1511,13 @@ export class AiRuns {
       items.push({ id, extent, kind });
     };
     for (const q of questions) {
-      for (const l of this.#rows(
+      for (const l of /** @type {{id: string, extent_kind: string | null, ref: string | null}[]} leg-earning's and content's columns */ (this.#rows(
         `SELECT b.target_id AS id, c.extent_kind AS extent_kind, c.ref AS ref FROM inquiry_basis b
-           LEFT JOIN content c ON c.content_id = b.content_id WHERE b.bundle_id = ? ORDER BY b.ord`, q)) {
+           LEFT JOIN content c ON c.content_id = b.content_id WHERE b.bundle_id = ? ORDER BY b.ord`, q))) {
         const named = l.ref != null && String(l.ref).trim() !== "" && l.extent_kind !== "document";
         add(String(l.id), named ? String(l.ref) : null, "leg");
       }
-      for (const r of this.#rows(`SELECT DISTINCT target_id FROM refs WHERE bundle_id = ? AND kind = 'cites' ORDER BY target_id`, q))
+      for (const r of /** @type {{target_id: string}[]} connections' column */ (this.#rows(`SELECT DISTINCT target_id FROM refs WHERE bundle_id = ? AND kind = 'cites' ORDER BY target_id`, q)))
         add(String(r.target_id), null, "cited");
     }
     return { items, truncated: over };
@@ -840,9 +1531,11 @@ export class AiRuns {
    *  absent stamp"). The first draft did not ask a viewer that was never sent, on `#rosterInSight`'s precedent; REC-145's `run-stamp-dropped` control
    *  showed that with the control plane's stamp removed the check then SAW every project — sight failing
    *  open. No caller reaches the open without the stamp (measured: no suite drives the store directly).
-   *  The type is normalised (`problem`/`focus` read `inquiry`). */
+   *  The type is normalised (`problem`/`focus` read `inquiry`).
+   *  @param {unknown} contextId @param {RunViewer} viewer @returns {string | null} */
   #runContextKind(contextId, viewer) {
     const id = contextId == null ? "" : String(contextId);
+    /** @type {{object_type: string} | null} record-core's column */
     const b = id ? this.#one(`SELECT object_type FROM bundles WHERE bundle_id=?`, id) : null;
     if (!b) return null;
     if (!this.#membership().inSight(id, viewer)) return null;
@@ -855,7 +1548,9 @@ export class AiRuns {
    *  opening member has joined (membership's `participation`, as R6 reads it), the member being the one whose act it is
    *  (R52's `#accountMember`). The refusal is `run-rules` R6's `projectGate`, relayed over that project, so a project that
    *  is absent, hidden, not drawn on or not joined is refused alike; with no member behind the caller it is refused too
-   *  (a project is a member's to name). Reads only; writes nothing. */
+   *  (a project is a member's to name). Reads only; writes nothing.
+   *  @param {{actor: unknown, principalPlane: unknown, principalClaude: unknown, contextType: unknown, contextId: unknown, project: unknown}} asked
+   *  @returns {{project: string | null, refusal: RunRulesRefusal | null}} */
   #runProjectGate({ actor, principalPlane, principalClaude, contextType, contextId, project }) {
     if (String(contextType) === "project") return { project: String(contextId), refusal: null };
     const named = typeof project === "string" ? project.trim() : project == null ? "" : String(project).trim();
@@ -874,7 +1569,8 @@ export class AiRuns {
    *  `#participation` is the record's existing membership predicate and is
    *  CALLED rather than reimplemented, for the reason its own header gives: the
    *  admin bypass came to sit on invite and remove with different shapes
-   *  because the test had two copies. */
+   *  because the test had two copies.
+   *  @param {{actor: unknown, contextType: unknown, contextId: unknown, viewer?: RunViewer}} asked @returns {GateVerdict} */
   #aiRunProjectGate({ actor, contextType, contextId, viewer = null }) {
     const projects = this.#runContextProjects(contextType, contextId);
     const who = actor == null ? "" : String(actor).trim();
@@ -915,7 +1611,8 @@ export class AiRuns {
    *  dropped (there is none) and the ground is kept, because DEC-17's
    *  projectless permission is a fact about how the run was allowed to start
    *  and a consumer that cannot see it cannot tell a permitted run from an
-   *  ungated one. Shaped in one place so all three verbs publish it alike. */
+   *  ungated one. Shaped in one place so all three verbs publish it alike.
+   *  @param {GateVerdict} g @returns {{projectGate: GateStated}} */
   static #aiRunGateStated(g) {
     return { projectGate: { applied: g.applied, ground: g.ground, why: g.why, projects: g.projects } };
   }
@@ -944,7 +1641,8 @@ export class AiRuns {
    *  merely stored, because "every run records the skill version it ran under"
    *  is a requirement and a condition that may be omitted is not recorded. It
    *  is still never derived: the plane refuses, it does not fill in. The
-   *  refusal is C-22.7, built in `run-rules checkSkillVersion`. */
+   *  refusal is C-22.7, built in `run-rules checkSkillVersion`.
+   *  @param {OpenArgs} [args] @returns {Promise<OpenAnswer>} */
   async open({ run, contextType, contextId, label = null, mode = null,
               principalPlane = null, principalClaude = null, principalClaudeRef = null,
               skillVersion = null, biasManifest = null, standardPair = null,
@@ -999,6 +1697,7 @@ export class AiRuns {
     /* R35: every refusal this act mints, built in one place from its row read by key, so each code is written once, at
        its refusal (the DEC-49 guard's arm G), and each answer keeps its shape: the run, `started: false`, the code, its
        check and translation, then what that refusal adds. `run || null` because the first refusal is of a blank id. */
+    /** @param {string} code @param {RunFields} [more] @returns {OpenRefused} */
     const refusal = (code, more = {}) => {
       const row = this.#checkRow(code) || { check: null, translation: null };
       return { run: run || null, started: false, code, check: row.check, translation: row.translation, ...more };
@@ -1109,14 +1808,14 @@ export class AiRuns {
        written: no run, and so no production under a run, exists in a mode not deployed. A run that names no mode
        opens in the deployed mode and records it; a blank mode, or one the one deployment order has not deployed, is
        refused. The fleet member's own first row (`gate-mode`) still refuses first inside the harness. */
-    const runMode = mode === undefined || mode === null ? DEFAULT_MODE : String(mode).trim();
+    const runMode = mode === undefined || mode === null ? /** @type {string} the order's first deployed mode */ (DEFAULT_MODE) : String(mode).trim();
     /* DEC-49 REGION is-airun-open-mode — C-109.1. */
     /* K1606 (run-rules R16, R19): a RUN's mode is one of the order's (`RUN_MODES`; `ask` is deployed apart and is no
        run), deployed by its flag, and deployable on what this record holds (B6: the chain and the test bar, R75). */
     /* R78: through `partAdmitted`, the one gate (the test-instance exception lifts the bar alone, never a flag). */
     const admissions = new Map(this.#deployedModes().filter((m) => RUN_MODES.includes(m))
       .map((m) => [m, this.partAdmitted(m)]));
-    const deployed = [...admissions.keys()].filter((m) => admissions.get(m).admitted);
+    const deployed = [...admissions.keys()].filter((m) => /** @type {PartAdmission} each key holds its admission */ (admissions.get(m)).admitted);
     if (!deployed.includes(runMode))
       return refusal("AI_RUN_MODE_NOT_DEPLOYED", {
                mode: String(mode).slice(0, 60), deployed: [...deployed],
@@ -1125,10 +1824,11 @@ export class AiRuns {
     /* END DEC-49 REGION is-airun-open-mode */
     /* R78, R32: the label a run admitted on the test-instance exception carries, fixed now and never derived later;
        null for a run the bar admitted. */
-    const untested = admissions.get(runMode).untested ?? null;
+    const untested = /** @type {PartAdmission} `runMode` is a key (`deployed` holds it) */ (admissions.get(runMode)).untested ?? null;
     /* R46 (K660; BIO_Action_v0_1.md §4 rule 1): THE PLANNING RUN, asked after the mode is known deployed and before
        anything else about the run's shape: its plan named (and a plan named by no other mode), over a project, by a
        member, with no search allowance, in that order. Each code is written once, at its refusal (`refusal` above). */
+    /** @param {string} code @param {string} detail @param {RunFields} [extra] @returns {OpenRefused} */
     const planRefusal = (code, detail, extra = {}) => refusal(code, { detail, ...extra, note: word("consequences.nothing") });
     const planNamed = typeof plan === "string" && plan.trim() !== "";
     const who = actor == null ? "" : String(actor).trim();
@@ -1167,7 +1867,7 @@ export class AiRuns {
         + "after: pass response=<the recorded response's id>");
     /* asked here, in order, and again just before the insert (below), with no await between that ask and the write */
     const reexamOpen = () => (reexam && this.#reexamRunning(plan, responseId)
-      ? planRefusal("AI_RUN_REEXAM_OPEN", localize("ai-runs.index.a_re_examination_of_this", "a re-examination of this plan after this response is already running; its result is the one to read"), { plan: String(plan).slice(0, 60), response: responseId.slice(0, 60) })
+      ? planRefusal("AI_RUN_REEXAM_OPEN", localize("ai-runs.index.a_re_examination_of_this", "a re-examination of this plan after this response is already running; its result is the one to read"), { plan: String(plan).slice(0, 60), response: /** @type {string} a re-examination names one (refused above) */ (responseId).slice(0, 60) })
       : null);
     const runningAlready = reexamOpen();
     if (runningAlready) return runningAlready;
@@ -1306,6 +2006,7 @@ export class AiRuns {
     const held = this.#openChecks.find((c) => c.mode === runMode);
     /* DEC-49 REGION is-airun-open-check */
     if (held || runMode === "plan") {
+      /** @type {OpenCheckAnswer} */
       let said;
       /* R77: the check also receives the run's origin and, for a re-examination, the response (null otherwise). */
       try { said = held ? held.fn({ contextType: String(contextType), contextId: String(contextId), plan, actor, viewer,
@@ -1321,6 +2022,7 @@ export class AiRuns {
     }
     /* END DEC-49 REGION is-airun-open-check */
     const lease = Number(leaseMs) > 0 ? Number(leaseMs) : this.#leaseMs();
+    /** @type {StepCreated | string | null} */
     let systemStep = null;
     const STEP_REFUSED = Symbol("step refused");
     try { this.#transact(() => {
@@ -1367,13 +2069,14 @@ export class AiRuns {
          refuses (its place or work, R1; one alike, R8) rolls the run back, and the refusal is answered with nothing
          written. */
       if (ownStep) {
-        const made = this.#steps().stepCreate({ place, work, run, by: AiRuns.systemOf(run) });
+        const made = /** @type {Steps} asked above */ (this.#steps()).stepCreate({ place, work, run, by: AiRuns.systemOf(run) });
         if (!made || made.ok !== true || typeof made.step !== "string") { systemStep = made; throw STEP_REFUSED; }
         this.sql.exec(`UPDATE ai_runs SET step = ?, own_step = '1' WHERE run = ?`, made.step, run);
         systemStep = made.step;
       }
     }); } catch (e) {
       if (e !== STEP_REFUSED) throw e;
+      /** @type {{code?: string, reason?: string, check?: string, translation?: string, detail?: string, step?: string}} the members read */
       const said = systemStep && typeof systemStep === "object" ? systemStep : {};
       return { run, started: false, code: said.code || said.reason || "STEP_REFUSED", check: said.check ?? null,
                translation: said.translation ?? null, detail: said.detail ?? null, ...(said.step ? { step: said.step } : {}),
@@ -1420,11 +2123,13 @@ export class AiRuns {
    *  step's place (its first question she sees, or its project), with a system step of its own whose work names hers
    *  (J5 (9)). A refusal of one is answered for it and the others open; each run's limits end it alone (R14), setting
    *  only its own step aside (R73). Answers `{ok, estimate, runs: [{step, run?, system_step?, refusal?}]}`. */
+  /** @type {number} */
   static OPEN_MANY_MAX = 50;
+  /** @param {OpenManyArgs} [args] @returns {Promise<OpenManyAnswer>} */
   async openMany({ steps = null, mode = null, owner = null, bounds = null, skillVersion = null, label = null,
                    principalPlane = null, actor = null, viewer = null, at = null } = {}) {
     const member = memberIdOf(actor);
-    const runMode = mode == null ? DEFAULT_MODE : String(mode).trim();
+    const runMode = mode == null ? /** @type {string} the order's first deployed mode */ (DEFAULT_MODE) : String(mode).trim();
     const start = startAllowed({ startedBy: member ? `member:${member}` : (actor || principalPlane), mode: runMode });
     if (!start || start.ok !== true)
       return { ok: false, code: start.code, check: start.check, translation: start.translation, detail: start.detail };
@@ -1438,6 +2143,7 @@ export class AiRuns {
       const a = await this.#accountFor(member, "run", null);
       payer = a && !a.refusal ? a.owner : null;
     }
+    /** @type {unknown} ai-use's answer, whose kinds that module does not yet state */
     let estimate = null;
     try {
       estimate = payer ? this.#aiUse().estimate({ owner: payer, use: "run", mode: runMode, count: list.length, viewer: `member:${member}` })
@@ -1446,12 +2152,14 @@ export class AiRuns {
     const st = this.#steps();
     const runs = [];
     for (const stepId of list) {
+      /** @type {StepRead | null} */
       let seen = null;
       try { seen = st ? st.step({ step: stepId, viewer }) : null; } catch { seen = null; }
       if (!seen || seen.ok === false || seen.step !== stepId) {
         runs.push({ step: stepId, refusal: this.#refuse("AI_RUN_STEP_UNKNOWN", localize("ai-runs.index.no_step_stepid_is_open_2", "no step '{stepId}' is open to you. Nothing was started for it.", { stepId: String(stepId.slice(0, 60)) })) });
         continue;
       }
+      /** @type {{questions?: string[], project?: string | null, group?: true}} the members read */
       const place = seen.place || {};
       const questions = Array.isArray(place.questions) ? [...place.questions].sort() : [];
       const context = place.project ? { type: "project", id: place.project, place: { project: place.project } }
@@ -1467,13 +2175,18 @@ export class AiRuns {
         principalPlane, principalClaude: `member:${member}`, skillVersion, bounds, at, actor, viewer, origin: "member",
         place: context.place, work: localize("ai-runs.index.ai_run_on_stepid_string", "AI run on {stepId}: {String}", { stepId: String(stepId), String: String(String(seen.work ?? "")) }).slice(0, WORK_MAX) });
       if (opened && opened.started === true) runs.push({ step: stepId, run, system_step: opened.step ?? null });
-      else { const { run: _r, started: _s, ...refusal } = opened || {}; runs.push({ step: stepId, refusal }); }
+      else {
+        /** @type {RelayedFields} a refusal's members, `ai-accounts`' among them */
+        const refused = opened || {};
+        const { run: _r, started: _s, ...refusal } = refused; runs.push({ step: stepId, refusal });
+      }
     }
     return { ok: true, estimate, runs };
   }
 
   /** R77: whether a re-examination run for `plan` after `response` is running (a planning run of that origin naming both).
    *  Read whole, not through any viewer's sight: one per plan and response, whoever could see it. */
+  /** @param {unknown} plan @param {unknown} response @returns {boolean} */
   #reexamRunning(plan, response) {
     return !!this.#one(`SELECT 1 x FROM ai_runs WHERE status = 'running' AND mode = 'plan' AND origin = 'reexamination'
                           AND plan = ? AND response = ? LIMIT 1`, String(plan), String(response));
@@ -1481,9 +2194,11 @@ export class AiRuns {
 
   /** R73: whether `viewer` may see step `id` (steps R2, R4's `step`); false where steps is not reachable or answers
    *  nothing, so an unverifiable step is refused rather than trusted. */
+  /** @param {string} id @param {RunViewer} viewer @returns {boolean} */
   #stepSeen(id, viewer) {
     try {
       const st = this.#steps();
+      /** @type {{ok?: unknown, found?: unknown, step?: unknown} | null} the members read */
       const a = st && typeof st.step === "function" ? st.step({ step: id, viewer }) : null;
       /* steps' refusal (NO_SUCH_STEP) also names the step it was asked about, so only an answer that is not a refusal
          counts as seen */
@@ -1493,6 +2208,7 @@ export class AiRuns {
 
   /** R73, R24, R14: the WHERE over `observation_log` naming one run's own rows: its run rows, and its looks under its
    *  step (tied to it in `ai_run_looks`). `alias` qualifies the columns. */
+  /** @param {string} [alias] @returns {string} */
   static #ownRows(alias = "") {
     const a = alias ? `${alias}.` : "";
     return `((${a}authority_kind = 'run' AND ${a}authority = ?) OR ${a}seq IN (SELECT l.seq FROM ai_run_looks l WHERE l.run = ?))`;
@@ -1501,6 +2217,7 @@ export class AiRuns {
   /** REC-152 — CAN THIS VIEWER SEE THIS RUN? `aiRunRead`'s own predicate (D-15's `#bundleGate` over the
    *  run's context), asked of one run id, so the tick and the close hide exactly what `op=airun` hides. An
    *  absent stamp fails closed, as it does there. */
+  /** @param {unknown} run @param {RunViewer} viewer @returns {boolean} */
   #aiRunInSight(run, viewer) {
     const seen = this.#bundleGate("r.context_id", viewer);
     return !!this.#one(`SELECT 1 AS x FROM ai_runs r WHERE r.run = ? AND ${seen.sql}`, run, ...seen.args);
@@ -1518,7 +2235,8 @@ export class AiRuns {
    *  A tick for a run that has already ended is a STATED no-op rather than a
    *  refusal, following `saveCaptureSession`'s `{ saved: false }` precedent: it
    *  is a fact about the run's state, and a late tick from a straggling
-   *  sub-session must not resurrect a run whose log is already closed. */
+   *  sub-session must not resurrect a run whose log is already closed.
+   *  @param {TickArgs} [args] @returns {TickAnswer} */
   tick({ run, state = null, consume = null, log = null, leaseMs = null, at = null,
               /* R84 (R085-7; agent-worker R91): how a segment ended, `{by, done, refusals, error?}`. */
               segment_end = null,
@@ -1531,6 +2249,7 @@ export class AiRuns {
               caller = null } = {}) {
     const nowMs = at ? Date.parse(at) : Date.now();
     const now = AiRuns.#aiIso(nowMs);
+    /** @type {RunRow | null} */
     const row = this.#one(`SELECT * FROM ai_runs WHERE run = ?`, run);
     if (!row) return { run: run || null, found: false,
       note: word("ai-runs.note.run_either_existed") };
@@ -1633,10 +2352,12 @@ export class AiRuns {
 
     const lease = Number(leaseMs) > 0 ? Number(leaseMs) : this.#leaseMs();
     const seg = AiRuns.#segmentEnd(segment_end);
+    /** @type {ObservationRefusal[]} */
     const refused = [];
     let appended = 0;
     const USAGE_REFUSED = Symbol("usage refused");
-    let usageRefusal = null;
+    /** @type {JsonFields | null} */
+    let usageRefusal = /** @type {JsonFields | null} set by the transaction below */ (null);
     try { this.#transact(() => {
       /* R52, R72: the calls, through ai-use's counter under the run's id, in the tick's own transaction; nothing of them
          reaches the log. */
@@ -1673,7 +2394,7 @@ export class AiRuns {
                           : [now, AiRuns.#aiIso(nowMs + lease), JSON.stringify(state), run]));
     }); } catch (e) {
       if (e !== USAGE_REFUSED) throw e;
-      return { run, ticked: false, found: true, status: row.status, ...AiRuns.#shed(usageRefusal),
+      return { run, ticked: false, found: true, status: row.status, ...AiRuns.#shed(/** @type {JsonFields} the refusal the transaction threw on */ (usageRefusal)),
                note: word("ai-runs.note.conversation_figures_calls") };
     }
 
@@ -1681,6 +2402,7 @@ export class AiRuns {
        just written, so a bound that was ALREADY over before this tick is caught
        too. `finishedBound` answers "completed" when nothing is exhausted, which
        is not a stop — so the run continues and no ending is written. */
+    /** @type {BoundRow[]} */
     const bounds = this.#rows(`SELECT bound, allowed, consumed FROM ai_run_bounds WHERE run = ?`, run);
     const hit = finishedBound(bounds, { expired: false, offered: null });
     const ended = Object.prototype.hasOwnProperty.call(RUN_BOUNDS, hit)
@@ -1690,12 +2412,14 @@ export class AiRuns {
 
     /* R84: a segment that stopped on its own bound with the run not done is to be dispatched again (`tickAndContinue`); one that
        ended in an error is logged with its code and is not (the run then ends on its lease, R83). */
+    /** @type {"ended" | "error" | "done" | "continue" | null} */
     let next = null;
     if (seg && !ended) {
+      /** @type {{status: string} | null} */
       const live = this.#one(`SELECT status FROM ai_runs WHERE run = ?`, run);
       next = !live || live.status !== "running" ? "ended" : seg.error ? "error" : seg.done ? "done" : "continue";
     }
-    const after = this.#one(`SELECT ticks, status, expires FROM ai_runs WHERE run = ?`, run);
+    const after = /** @type {{ticks: number, status: string, expires: string}} the run's row, read just above */ (this.#one(`SELECT ticks, status, expires FROM ai_runs WHERE run = ?`, run));
     return { run, found: true, ticked: true, ticks: after.ticks, status: after.status,
              expires: after.expires, appended, refused, ...(calls.length ? { counted: calls.length } : {}),
              ...AiRuns.#aiRunGateStated(gate),
@@ -1704,9 +2428,11 @@ export class AiRuns {
   }
 
   /** R84's normal form of a tick's `segment_end`: null when none was sent (or it is no object), else `{by, done, refusals,
-   *  error}` with each field bounded and of its own type; a stray field is dropped. */
+   *  error}` with each field bounded and of its own type; a stray field is dropped.
+   *  @param {SegmentEndSent | RunScalar | RunItem[]} x @returns {SegmentEnd | null} */
   static #segmentEnd(x) {
     if (!x || typeof x !== "object" || Array.isArray(x)) return null;
+    /** @param {unknown} v @param {number} n @returns {string | null} */
     const text = (v, n) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
     return { by: text(x.by, 80), done: x.done === true,
              refusals: (Array.isArray(x.refusals) ? x.refusals : []).map((c) => text(c, 80)).filter(Boolean).slice(0, 20),
@@ -1717,14 +2443,17 @@ export class AiRuns {
    *  its own bound with the run not done is dispatched again by the plane, with no member's act, on R18's principal rules:
    *  a member's run on her own sign-in as `dispatchMemberRun` does it (a fresh segment credential), a run of the group's
    *  organisation credential as the wake does it. A continuation that is not dispatched appends one entry saying so, and
-   *  the run waits for its principal. */
+   *  the run waits for its principal.
+   *  @param {TickArgs} [args] @returns {Promise<TickAnswer>} */
   async tickAndContinue(args = {}) {
     const out = this.tick(args);
     if (!out || out.ticked !== true || !out.segment_end || out.segment_end.next !== "continue") return out;
+    /** @type {RunHeld | null} */
     const row = this.#one(`SELECT run, status, mode, context_type, context_id, principal_plane, principal_claude,
                                   principal_claude_ref, step FROM ai_runs WHERE run = ?`, out.run);
     if (!row || row.status !== "running") return out;
     const iso = AiRuns.#aiIso(args.at ? Date.parse(args.at) : Date.now());
+    /** @type {SegmentDispatch} */
     let dispatch;
     try {
       const principal = String(row.principal_plane ?? "");
@@ -1738,7 +2467,7 @@ export class AiRuns {
         if (decision.dispatch) {
           const o = await this.#aiRunDispatch({ run: row.run, context_id: row.context_id, payer: AiRuns.#memberOfRun(row),
             step: row.step || null, project: row.context_type === "project" ? row.context_id : null, owner: row.principal_claude },
-            resumer, iso);
+            /** @type {Resumer & {ready: true}} the gate dispatches only on a ready resumer */ (resumer), iso);
           dispatch = { dispatched: o.state === "DISPATCHED" || o.state === "RUNNING", state: o.state };
         } else dispatch = { dispatched: false, state: "WITHHELD", reason: decision.withheld, says: decision.says };
       }
@@ -1763,6 +2492,7 @@ export class AiRuns {
      ADDITIVE ON THE WIRE: the DO's dispatch already `await`s every op, `#aiRunTerminate` is untouched and
      still synchronous, and the REAPER still calls it directly — so a lapsed run is closed by the clock on
      exactly the path it was before, with no member and no discharge. */
+  /** @param {CloseArgs} [args] @returns {Promise<CloseAnswer>} */
   async close({ run, bound = null, condition = null, at = null, actor = null, viewer = null,
                /* REC-152: the caller's PRINCIPAL, stamped server-side — see `aiRunTick`. */
                caller = null } = {}) {
@@ -1781,6 +2511,7 @@ export class AiRuns {
        id exists.
 
        A RELAY, not a governed site — see the note at `aiRunOpen`'s gate. */
+    /** @type {{context_type: string, context_id: string, principal_plane: string} | null} */
     const row = this.#one(`SELECT context_type, context_id, principal_plane FROM ai_runs WHERE run = ?`, run);
     if (row) {
       /* REC-152 — SIGHT FIRST, THEN POSITION, as at the tick. Unseen answers `#aiRunTerminate`'s own
@@ -1810,9 +2541,11 @@ export class AiRuns {
                  translation: gate.translation, detail: gate.detail,
                  note: localize("ai-runs.index.closing_a_run_over", "closing a run over a project is licensed by PARTICIPATION IN THAT PROJECT (DEC-63), and the contribute capability is only the floor beneath that. The run is untouched and is still running") };
     }
+    /** @type {CloseAnswer} */
     let ended = this.#aiRunTerminate({ run, offered: bound, condition, at: now, derive: false });
     /* R76: at close the run answers its actual cost, to its paying account's owners only */
     if (ended && ended.terminated === true) {
+      /** @type {{run: string, status: string} | null} */
       const held = this.#one(`SELECT run, status FROM ai_runs WHERE run = ?`, run);
       const cost = held ? this.#costFor(held, viewer) : null;
       if (cost) ended = { ...ended, cost };
@@ -1835,12 +2568,15 @@ export class AiRuns {
      close uses. That is the structural half of "the real path and the mutated
      path go through ONE function". */
 
+  /** @param {number} now @returns {number} */
   reapDue(now) {
-    return this.#one(`SELECT count(*) c FROM ai_runs WHERE status = 'running' AND expires < ?`,
-      AiRuns.#aiIso(now)).c;
+    return /** @type {{c: number}} `count(*)` answers one row */ (this.#one(`SELECT count(*) c FROM ai_runs WHERE status = 'running' AND expires < ?`,
+      AiRuns.#aiIso(now))).c;
   }
 
+  /** @param {number} now @returns {number | null} */
   reapWake(now) {
+    /** @type {{e: string | null} | null} */
     const r = this.#one(`SELECT MIN(expires) e FROM ai_runs WHERE status = 'running'`);
     if (!r || !r.e) return null;                       // no run in flight: no alarm at all
     const at = Date.parse(r.e);
@@ -1853,11 +2589,14 @@ export class AiRuns {
    *  contributes, and `finishedBound` turns that into `lease` — or into whatever
    *  budget was ALREADY exhausted, because a run that overspent and then died
    *  was stopped by the budget, and reporting the lease there would name the
-   *  symptom and hide the cause. */
+   *  symptom and hide the cause.
+   *  @param {number} now @returns {{at: string, lapsed: number, reaped: {run: string, terminated: boolean, bound: JsonValue}[]}} */
   reap(now) {
     const iso = AiRuns.#aiIso(now);
+    /** @type {{run: string}[]} */
     const lapsed = this.#rows(
       `SELECT run FROM ai_runs WHERE status = 'running' AND expires < ? ORDER BY run`, iso);
+    /** @type {{run: string, terminated: boolean, bound: JsonValue}[]} */
     const reaped = [];
     for (const r of lapsed) {
       const t = this.#aiRunTerminate({ run: r.run, offered: null, condition: null, at: iso, expired: true });
@@ -1898,6 +2637,7 @@ export class AiRuns {
      drain's queue empties, so a zero cadence there is a burst that ends, while
      a hold persists as long as the daemon owes an answer and a zero wake would
      spin an idle-looking instance for as long as that lasts. */
+  /** @returns {number} */
   #aiRunWakeTickMs() {
     return Math.max(1000, Math.min(this.#captureRequestTickMs(),
                                    Math.floor(this.#leaseMs() / 4)));
@@ -1923,6 +2663,7 @@ export class AiRuns {
      so the wake re-arms and the next tick takes the next batch — the
      connection-derive sweep's progressive drain, and the reason that consumer
      can be bounded without dropping anything. */
+  /** @type {number} */
   static AI_RUN_WAKE_TICK_BATCH = 25;
 
   /** THE SUSPENDED RUNS TO HOLD: still running, and the daemon still owes them
@@ -1938,19 +2679,21 @@ export class AiRuns {
    *  from being an immortality clause: a request nothing can satisfy stops
    *  holding its run at its own TTL, and the reaper then takes the run with an
    *  honest bound. Removing that predicate is declared control arm (4). */
+  /** @param {string} iso @returns {{run: string, outstanding: number}[]} */
   #aiRunWakeHolds(iso) {
     /* R16: the wait source answers the running runs with an outstanding, unexpired request, at most a batch. */
     if (!this.#captureRequestConfigured()) return [];
-    const held = this.#wait().holds(iso, AiRuns.AI_RUN_WAKE_TICK_BATCH);
+    const held = /** @type {WaitSource} configured, so registered */ (this.#wait()).holds(iso, AiRuns.AI_RUN_WAKE_TICK_BATCH);
     return (Array.isArray(held) ? held : []).slice(0, AiRuns.AI_RUN_WAKE_TICK_BATCH)
       .filter((h) => h && this.#one(`SELECT 1 x FROM ai_runs WHERE run = ? AND status = 'running'`, String(h.run)))
-      .map((h) => ({ run: String(h.run), outstanding: Number(h.outstanding) || 0 }));
+      .map((h) => ({ run: String(/** @type {RunFields} the filter kept it */ (h).run), outstanding: Number(/** @type {RunFields} as above */ (h).outstanding) || 0 }));
   }
 
   /** THE RUNS TO WAKE: a completion the daemon has landed and this run has not
    *  been told about. `captured` and `refused` are BOTH completions — a refusal
    *  is an answer, and a run left waiting on a request that will never be tried
    *  again is a run waiting on nothing. */
+  /** @returns {RunHeld[]} */
   #aiRunWakeRuns() {
     /* D-260: `principal_plane` joins the projection because the resumption's ONE gate compares it — the run's own
        stamp, never a field anybody sent. It is read for that comparison and published nowhere by this path. */
@@ -1958,17 +2701,19 @@ export class AiRuns {
     const w = this.#wait();
     if (!w) return [];
     const ids = w.woken(AiRuns.AI_RUN_WAKE_TICK_BATCH);
-    return (Array.isArray(ids) ? ids : []).slice(0, AiRuns.AI_RUN_WAKE_TICK_BATCH)
-      .map((run) => this.#one(`SELECT run, context_type, context_id, principal_plane, principal_claude, principal_claude_ref, step FROM ai_runs
-                                WHERE run = ? AND status = 'running'`, String(run)))
-      .filter(Boolean);
+    return /** @type {RunHeld[]} `filter(Boolean)` keeps the rows found */ ((Array.isArray(ids) ? ids : []).slice(0, AiRuns.AI_RUN_WAKE_TICK_BATCH)
+      .map((run) => /** @type {RunHeld | null} */ (this.#one(`SELECT run, context_type, context_id, principal_plane, principal_claude, principal_claude_ref, step FROM ai_runs
+                                WHERE run = ? AND status = 'running'`, String(run))))
+      .filter(Boolean));
   }
 
+  /** @param {number} now @returns {number} */
   wakeDue(now) {
     const iso = AiRuns.#aiIso(now);
     return this.#aiRunWakeHolds(iso).length + this.#aiRunWakeRuns().length;
   }
 
+  /** @param {number} now @returns {number | null} */
   wakeWake(now) {
     /* NULL WHEN NOTHING IS SUSPENDED — the self-termination property REC-1
        prized, stated here rather than inherited: an instance with no run
@@ -1994,10 +2739,16 @@ export class AiRuns {
    *  one while the daemon owes it an answer. That is a widening and it is
    *  bounded twice over — by the request's own expiry, and by the fact that
    *  nothing renews it once the request is answered. */
+  /** @param {number} now @returns {Promise<WakeAnswer>} */
   async wake(now) {
     const iso = AiRuns.#aiIso(now);
     const until = AiRuns.#aiIso(now + this.#leaseMs());
-    const holds = [], wakes = [], dispatches = [];
+    /** @type {{run: string, outstanding: number, expires: string}[]} */
+    const holds = [];
+    /** @type {WakeEntry[]} */
+    const wakes = [];
+    /** @type {Dispatch[]} */
+    const dispatches = [];
     /* D-260: the resumer is resolved ONCE per tick and only when a run is about to be woken, BEFORE the synchronous
        hold-and-wake section below, so that section stays one uninterrupted read-and-write. */
     const resumer = this.#aiRunWakeRuns().length ? await this.#aiRunResumer() : null;
@@ -2012,7 +2763,7 @@ export class AiRuns {
          the unbounded scan back one level down. Completions past the batch stay
          unstamped, so the run is woken again on the next tick with the rest —
          a completion is DELAYED by a backlog and never dropped by one. */
-      const done = (this.#wait().completions(r.run, AiRuns.AI_RUN_WAKE_TICK_BATCH) || []).slice(0, AiRuns.AI_RUN_WAKE_TICK_BATCH);
+      const done = (/** @type {WaitSource} a run to wake means one is registered */ (this.#wait()).completions(r.run, AiRuns.AI_RUN_WAKE_TICK_BATCH) || []).slice(0, AiRuns.AI_RUN_WAKE_TICK_BATCH);
       if (!done.length) continue;      // the row's own EXISTS already proved otherwise
       /* D-583: `expired` is a completion too (capture-requests R29); each state is counted as itself. */
       const captured = done.filter((q) => q.state === "captured").length;
@@ -2051,7 +2802,7 @@ export class AiRuns {
         }, iso, 0, null, r.step || null);
         if (refusal) return refusal;
         this.sql.exec(`UPDATE ai_runs SET expires = ? WHERE run = ?`, until, r.run);
-        this.#wait().markWoken(done.map((q) => q.request), iso);
+        /** @type {WaitSource} as above */ (this.#wait()).markWoken(done.map((q) => q.request), iso);
         return null;
       });
       wakes.push({ run: r.run, completions: done.length, captured, refused, expired,
@@ -2065,7 +2816,7 @@ export class AiRuns {
        a transaction is impossible, and a wake whose entry and stamp waited on another Worker would put the
        delivery-exactly-once property at the mercy of that Worker's latency. */
     for (const d of dispatches) {
-      const outcome = await this.#aiRunDispatch(d, resumer, iso);
+      const outcome = await this.#aiRunDispatch(d, /** @type {Resumer & {ready: true}} the gate dispatches only on a ready resumer */ (resumer), iso);
       const w = wakes.find((x) => x.run === d.run);
       if (w) w.dispatch = outcome;
     }
@@ -2100,6 +2851,7 @@ export class AiRuns {
    *  it was named by. Null for any other object (a suite's private instance) — the dispatch then says it could
    *  not name the namespace, rather than guessing one: a default here would let a resumed run touch the real
    *  record while the run lived in scratch. */
+  /** @returns {string | null} */
   #ownNamespace() {
     const ns = this.env && this.env.STORE;
     if (!ns || typeof ns.idFromName !== "function" || !this.ctx.id || typeof this.ctx.id.equals !== "function")
@@ -2110,7 +2862,9 @@ export class AiRuns {
 
   /* R82 (R085-7; WALK-085 F2): the dispatch waits only for `agent-worker` to ACCEPT the segment (its R91 answers 202 at
      once), so ten seconds; the segment then runs on whether or not this call is still connected. */
+  /** @type {number} */
   static AI_RUN_DISPATCH_WAIT_MS = 10_000;
+  /** @returns {number} */
   #aiRunDispatchWaitMs() {
     const v = Number(this.env && this.env.AI_RUN_DISPATCH_WAIT_MS);
     return Number.isFinite(v) && v > 0 ? v : AiRuns.AI_RUN_DISPATCH_WAIT_MS;
@@ -2120,7 +2874,9 @@ export class AiRuns {
    *  `{ ready: false, withheld }`. `withheld` is a stated reason, never a secret. The credential is resolved the
    *  way the control plane resolves one (`admission`'s `aiCredentialPresented`: `aicredentiallook` against the
    *  `bio` object, which alone holds `ai_credentials`), so a key revoked by a member stops resuming anything the moment the row says so. */
+  /** @returns {Promise<Resumer>} */
   async #aiRunResumer() {
+    /** @type {RunsEnv} */
     const env = this.env || {};
     if (!env.AGENT_WORKER || typeof env.AGENT_WORKER.fetch !== "function")
       return { ready: false, withheld: "AGENT_WORKER_UNBOUND" };
@@ -2146,6 +2902,7 @@ export class AiRuns {
   /** An `ai` credential's record row, looked up by its hash (credentials R15) where `ai_credentials` lives: this object
    *  when it is `bio`, else the `bio` object (`aicredentiallook`). `{found, credential}`, or null when the record did not
    *  answer. The value is hashed here and kept nowhere. */
+  /** @param {string} token @param {string} store @returns {Promise<CredentialSeen | null | undefined>} */
   async #credentialLook(token, store) {
     const sha = await sha256hex(token);
     if (store === "bio") {
@@ -2153,7 +2910,7 @@ export class AiRuns {
     }
     try {
       const res = await storeStub(this.env || {}, "bio").fetch(`http://do/aicredentiallook?sha=${sha}`);
-      const out = await res.json().catch(() => null);
+      const out = /** @type {{ok?: unknown, result?: CredentialSeen | null} | null} the `bio` object's `aicredentiallook` answer */ (await res.json().catch(() => null));
       return out && out.ok === true ? out.result : null;
     } catch { return null; }
   }
@@ -2161,6 +2918,7 @@ export class AiRuns {
   /** THE GATE, and the sentence the wake entry carries. `dispatch` is true ONLY on equality of the two stamps. The
    *  sentence (`says`) is served to a member in the run's log (R24), so it calls the group's own Civicsmith "your group's
    *  Civicsmith" (R54, DEC-149); `withheld`'s values are codes and stay. */
+  /** @param {RunHeld} run @param {Resumer | null} resumer @returns {ResumeDecision} */
   #aiRunResumeDecision(run, resumer) {
     const principal = String((run && run.principal_plane) || "");
     /* R52 (K1503, K1755): the run continues only on the account that serves the act of the member who started it (their
@@ -2187,6 +2945,8 @@ export class AiRuns {
 
   /** THE CALL. Bounded, and every way it can fail is a stated outcome carrying no secret. A dispatch that did not
    *  complete appends ONE entry saying so, because the wake entry above it said the run was handed over. */
+  /** @param {Dispatch} d @param {{store: string, token: string, tokenId?: string}} resumer @param {string} iso
+   *  @returns {Promise<DispatchOutcome>} */
   async #aiRunDispatch(d, resumer, iso) {
     /* R52, K1514, K1601, K1755 (agent-worker R6, R10): the body carries `account`, the account `ai-accounts.accountFor`
        answers for the act of the run's member (its R7, R11), `{kind, level, secret, member, suggestions}`: `level` `member`
@@ -2196,7 +2956,10 @@ export class AiRuns {
        answered (the T38 "no secret" sentence retired);
        `member` is the run's account member, `member:<id>`, so agent-worker can check it against the run (its R10). Used
        for this one call and kept nowhere here. The instance Claude account it carried before is retired (K1502). */
-    let outcome, timer;
+    /** @type {DispatchOutcome | undefined} */
+    let outcome;
+    /** @type {NodeTimer | undefined} */
+    let timer;
     /* the account, unless the caller resolved it already (R18's member dispatch judges it before minting) */
     let ref = d.ref !== undefined ? d.ref : await this.#dispatchAccount(d);
     if (!ref || ref.refusal)
@@ -2210,27 +2973,27 @@ export class AiRuns {
     if (!outcome) {
       try {
         const c = this.#aiAccounts();
-        if (ref.level === "group") suggestions = c.groupKeySwitches().suggestions === true;
-        else if (ref.level === "member") {
+        if (/** @type {ServedRef} not refused, so served */ (ref).level === "group") suggestions = c.groupKeySwitches().suggestions === true;
+        else if (/** @type {ServedRef} not refused, so served */ (ref).level === "member") {
           const u = c.accountUses({ owner: `member:${d.payer}`, viewer: `member:${d.payer}` });
-          const acct = u && u.ok === true && u.accounts ? (ref.kind === "signin" ? u.accounts.signin : u.accounts.reference) : null;
+          const acct = u && u.ok === true && u.accounts ? (/** @type {ServedRef} not refused, so served */ (ref).kind === "signin" ? u.accounts.signin : u.accounts.reference) : null;
           suggestions = !!(acct && acct.uses && acct.uses.suggestions === true);
         }
       } catch { suggestions = false; }
     }
     const body = outcome ? null : { run_id: d.run, store: resumer.store, credential: resumer.token,
-                                    account: { kind: ref.kind, level: ref.level,
+                                    account: { kind: /** @type {ServedRef} not refused, so served */ (ref).kind, level: /** @type {ServedRef} not refused, so served */ (ref).level,
                                                /* R79: a sign-in's held token rides as an API key's does */
-                                               ...(typeof ref.key === "string" ? { secret: ref.key } : {}),
+                                               ...(typeof /** @type {ServedRef} not refused, so served */ (ref).key === "string" ? { secret: /** @type {ServedRef} not refused, so served */ (ref).key } : {}),
                                                member: `member:${d.payer}`, suggestions } };
     ref = null; d.ref = null;
     if (body) try {
       const res = await Promise.race([
-        this.env.AGENT_WORKER.fetch("https://agent-worker/run", {
+        /** @type {AgentWorkerBinding} each caller found it bound */ (this.env.AGENT_WORKER).fetch("https://agent-worker/run", {
           method: "POST", headers: { "content-type": "application/json", ...(d.headers || {}) }, body: JSON.stringify(body) }),
-        new Promise((_, no) => { timer = setTimeout(() => no(new Error("dispatch-wait-elapsed")), this.#aiRunDispatchWaitMs()); }),
+        new Promise(/** @param {(value: never) => void} _ @param {(e: Error) => void} no */ (_, no) => { timer = setTimeout(() => no(new Error("dispatch-wait-elapsed")), this.#aiRunDispatchWaitMs()); }),
       ]);
-      const out = await res.json().catch(() => null);
+      const out = /** @type {{reason?: unknown, code?: unknown, type?: unknown, accepted?: unknown, ok?: unknown} | null} agent-worker's answer to this module's own call */ (await res.json().catch(() => null));
       const said = String((out && (out.reason || out.code || out.type)) || `http ${res.status}`);
       /* R82: `agent-worker` R91's acceptance (`202 {accepted: true}`) is RUNNING, the segment under way; an older `200 {ok: true}`
          answer (a segment that ended inside the wait) is DISPATCHED. */
@@ -2246,31 +3009,33 @@ export class AiRuns {
          request carries a credential. */
       /* The sentinel is lowercase and compared on its own line: this outcome is a dispatch STATE, not a refusal
          code, and a code-shaped literal inside a `reason:` expression is read into DEC-49's census as one. */
-      const elapsed = String(e && e.message) === "dispatch-wait-elapsed";
+      const elapsed = String(e && /** @type {{message?: unknown}} the module's own catch */ (e).message) === "dispatch-wait-elapsed";
       /* R82: a worker that has not accepted within the bound is a call that did not complete (B6's "still running" reading
          is retired: the worker now answers at once, so no answer means no acceptance), and it is logged as such below. */
       outcome = { state: "SILENT", status: null,
                   reason: elapsed ? localize("ai-runs.index.no_acceptance_within_the_bound", "no acceptance within the bound") : word("ai-runs.reason.call_did_complete") };
     } finally { clearTimeout(timer); }
-    if (outcome.state === "DISPATCHED" || outcome.state === "RUNNING") {
+    if (/** @type {DispatchOutcome} set above on every path */ (outcome).state === "DISPATCHED" || /** @type {DispatchOutcome} set above on every path */ (outcome).state === "RUNNING") {
       /* R83: an accepted dispatch is a heartbeat, the lease counted from it */
       try { this.#transact(() => { this.sql.exec(`UPDATE ai_runs SET expires = ? WHERE run = ? AND status = 'running'`,
         AiRuns.#aiIso(Date.parse(iso) + this.#leaseMs()), d.run); }); } catch { /* the lease stands as it was */ }
     } else {
       const refusal = this.#transact(() => this.#aiRunAppend(d.run, {
         level: "internet", subject: d.context_id, ...this.#aiRunRestatedState(d.run), governed: false,
-        detail: outcome.state === "LIMIT"
-          ? localize("ai-runs.index.resumption_not_continued_now_detail", "Resumption: not continued now — {detail} The run was woken and is still resumable by its own principal; nothing it established is lost", { detail: String(outcome.detail) })
-          : localize("ai-runs.index.resumption_the_dispatch_to_agent", "Resumption: the dispatch to agent-worker did not complete ({state}: {reason}). The run was woken and is still resumable by its own principal; nothing it established is lost", { state: String(outcome.state), reason: String(outcome.reason) }),
+        detail: /** @type {DispatchOutcome} set above on every path */ (outcome).state === "LIMIT"
+          ? localize("ai-runs.index.resumption_not_continued_now_detail", "Resumption: not continued now — {detail} The run was woken and is still resumable by its own principal; nothing it established is lost", { detail: String(/** @type {DispatchOutcome} set above on every path */ (outcome).detail) })
+          : localize("ai-runs.index.resumption_the_dispatch_to_agent", "Resumption: the dispatch to agent-worker did not complete ({state}: {reason}). The run was woken and is still resumable by its own principal; nothing it established is lost", { state: String(/** @type {DispatchOutcome} set above on every path */ (outcome).state), reason: String(/** @type {DispatchOutcome} set above on every path */ (outcome).reason) }),
       }, iso, 0, null, d.step || null));
-      if (refusal) outcome.unwritable = refusal;
+      if (refusal) /** @type {DispatchOutcome} set above on every path */ (outcome).unwritable = refusal;
     }
-    return outcome;
+    return /** @type {DispatchOutcome} every path above sets it */ (outcome);
   }
 
   /** R87: the headers a member's dispatch adds, `trace` and `memberRef` each only when a non-empty printable string of at
    *  most 200 characters; none handed (or one of another shape) adds none. */
+  /** @param {unknown} trace @param {unknown} memberRef @returns {{[name: string]: string}} */
   static #doorHeaders(trace, memberRef) {
+    /** @type {{[name: string]: string}} */
     const h = {};
     if (typeof trace === "string" && HEADER_VALUE.test(trace)) h[TRACE_HEADER] = trace;
     if (typeof memberRef === "string" && HEADER_VALUE.test(memberRef)) h[MEMBER_REF_HEADER] = memberRef;
@@ -2279,6 +3044,7 @@ export class AiRuns {
 
   /** R52 (T41): the account that serves the run's member now, `ai-accounts.accountFor`'s answer as `#accountFor` reads
    *  it; it must be the one the run recorded as paying (a run never moves to another), else `NO_ACCOUNT`. */
+  /** @param {Dispatch} d @returns {Promise<AccountServing | null>} */
   async #dispatchAccount(d) {
     const ref = d.payer ? await this.#accountFor(d.payer, "run", d.project) : null;
     return ref && !ref.refusal && d.owner && ref.owner !== d.owner ? { refusal: { code: "NO_ACCOUNT", reason: "NO_ACCOUNT" } } : ref;
@@ -2303,10 +3069,12 @@ export class AiRuns {
    *  never answered, logged or written; a later mint for the run revokes it, and the run's end (R14) ends them all.
    *  (T50; R87, R89) `trace` and `memberRef`, the door's strings, ride the call as `x-civicsmith-trace` and
    *  `x-civicsmith-member-ref` and nowhere else; the mint carries the run's `project` when it has one. */
+  /** @param {DispatchMemberArgs} [args] @returns {Promise<DispatchMemberAnswer>} */
   async dispatchMemberRun({ run = null, by = null, viewer = null, at = null, trace = null, memberRef = null } = {}) {
     const iso = AiRuns.#aiIso(at ? Date.parse(at) : Date.now());
     const id = run == null ? "" : String(run).trim();
     const sight = viewer == null || viewer === "" ? by : viewer;
+    /** @type {RunHeld | null} */
     const row = id ? this.#one(`SELECT run, status, mode, context_type, context_id, principal_plane, principal_claude,
                                        principal_claude_ref, step, project FROM ai_runs WHERE run = ?`, id) : null;
     if (!row || !this.#aiRunInSight(id, sight))
@@ -2333,12 +3101,15 @@ export class AiRuns {
                ...AiRuns.#shed(this.#refuse("MEMBER_RUN_MODE_NOT_ADMITTED", localize("ai-runs.index.on_a_members_own_sign", "on a member's own sign-in the assistant runs checks and plans for that member only; this run is in mode '{String}'. Nothing was sent.", { String: String(String(row.mode).slice(0, 40)) }))),
                mode: row.mode };
     /* END DEC-49 REGION is-airun-member-dispatch */
+    /** @param {string} w @param {JsonFields} [extra] @returns {JsonFields & {run: string | null, found: true, dispatched: false}} */
     const withheld = (w, extra = {}) => ({ run, found: true, dispatched: false, status: row.status, withheld: w, ...extra,
                                           note: word("ai-runs.note.sent") });
+    /** @type {RunsEnv} */
     const env = this.env || {};
     if (!env.AGENT_WORKER || typeof env.AGENT_WORKER.fetch !== "function") return withheld("AGENT_WORKER_UNBOUND");
     const store = this.#ownNamespace();
     if (!store) return withheld("NAMESPACE_UNDETERMINED");
+    /** @type {Dispatch} */
     const d = { run: row.run, context_id: row.context_id, payer: AiRuns.#memberOfRun(row), step: row.step || null,
                 project: row.context_type === "project" ? row.context_id : null, owner: row.principal_claude,
                 /* R87: the door's trace and member ref, for the one call's headers; kept nowhere (no row, log or answer) */
@@ -2436,19 +3207,23 @@ export class AiRuns {
    *
    *  ASYNC now, because the effective set is HASHED and `crypto.subtle` is. The
    *  dispatch already awaits every handler. */
+  /** @param {ReadArgs} [args] @returns {Promise<ReadAnswer>} */
   async read({ run, viewer = null } = {}) {
     const seen = this.#bundleGate("r.context_id", viewer);
+    /** @type {unknown} ai-use's figures, whose kinds that module does not yet state */
     let cost = null;
+    /** @type {RunRow | null} */
     const row = this.#one(
       `SELECT r.* FROM ai_runs r WHERE r.run = ? AND ${seen.sql}`, run, ...seen.args);
     if (!row) return { run: run || null, found: false, session: null };
+    /** @type {BudgetRow[]} */
     const bounds = this.#rows(
       `SELECT bound, allowed, consumed, unit FROM ai_run_bounds WHERE run = ? ORDER BY bound`, run);
     /* R19: the stopping bound's or ending's sentence, whether or not a queue condition was named beside it (a close
        names none, and its ending's sentence is still what a reader is owed). */
     const cond = row.stopped_bound
       ? { kind: row.stopped_condition || "",
-          detail: `${row.stopped_bound}: ${RUN_BOUNDS[row.stopped_bound] || RUN_ENDINGS[row.stopped_bound]
+          detail: `${row.stopped_bound}: ${/** @type {Words} */ (RUN_BOUNDS)[row.stopped_bound] || /** @type {Words} */ (RUN_ENDINGS)[row.stopped_bound]
                                            || "a bound or ending this vocabulary no longer holds"}`,
           bound: row.stopped_bound, at: row.stopped_at }
       : null;
@@ -2554,11 +3329,14 @@ export class AiRuns {
    *
    *  Synchronous, deliberately: unlike the manifest there is no hash and no
    *  second read, so making this async would buy a promise nobody awaits for. */
+  /** @param {RunRow} row @param {RunViewer} [viewer] @returns {RunStandard} */
   #standardForRun(row, viewer = null) {
     const raw = row.standard_pair;
-    let parsed = null, unreadable = false;
+    /** @type {JsonValue} */
+    let parsed = null;
+    let unreadable = false;
     if (raw != null && String(raw).trim() !== "") {
-      try { parsed = JSON.parse(String(raw)); }
+      try { parsed = /** @type {JsonValue} the module's own stored JSON */ (JSON.parse(String(raw))); }
       catch { unreadable = true; }
       /* An array or a scalar is not a pair. Judged rather than spread: a
          `JSON.parse("7")` that reached the return would publish `pair: {}` and
@@ -2573,6 +3351,7 @@ export class AiRuns {
        names neither axis is not a bar, and saying so is not strictness — it is
        the difference between "the group set a standard" and "a field was
        filled in". */
+    /** @param {unknown} v @returns {string | null} */
     const axis = (v) => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
     const capture = parsed ? axis(parsed.capture) : null;
     const connection = parsed ? axis(parsed.connection) : null;
@@ -2669,6 +3448,7 @@ export class AiRuns {
    *  made the indicator carry the record's own status word instead of pulsing
    *  unconditionally. The record answers what is there; the surface decides
    *  what to draw. */
+  /** @param {ListArgs} [args] @returns {Promise<ListAnswer>} */
   async listInContext({ contextType = null, contextId = null,
                           viewer = null, limit = null } = {}) {
     /* The helper sits ABOVE the marker, on `#refusePairComposed`'s precedent
@@ -2676,8 +3456,9 @@ export class AiRuns {
        that enclosed it would report a refusal the DEC-49 guard cannot compare
        against a row. Every refusal INSIDE the region names its code as a STRING
        LITERAL, which is what makes arm C's verdict on this site evidence. */
+    /** @param {string} code @param {string} detail @returns {ListRefused} */
     const refusal = (code, detail) => {
-      const row = this.#checkRow(code);
+      const row = /** @type {CheckRow} each code below is a row of the table */ (this.#checkRow(code));
       return { ok: false, reason: code, code, check: row.check,
                translation: row.translation, detail };
     };
@@ -2694,7 +3475,7 @@ export class AiRuns {
         localize("ai-runs.index.op_airuns_answers_for_one", "op=airuns answers for ONE context and must be told which kind: contextType={kinds}. An inquiry and a project are different objects with different membership, so there is no default here that would not be answering about something you did not ask about.", { kinds: String(kinds.join("|")) }));
     if (!kinds.includes(type))
       return refusal("AI_RUNS_UNKNOWN_CONTEXT_TYPE",
-        localize("ai-runs.index.no_work_is_attached_to", "no work is attached to anything of the kind {stringify}. The kinds it is attached to: {map}. Answered as a refusal rather than as an empty list, because an empty list here would say nothing is running in a place the record does not recognise.", { stringify: String(JSON.stringify(String(contextType).slice(0, 60))), map: String(kinds.map((k) => `${k} (${RUN_CONTEXTS[k]})`).join("; ")) }));
+        localize("ai-runs.index.no_work_is_attached_to", "no work is attached to anything of the kind {stringify}. The kinds it is attached to: {map}. Answered as a refusal rather than as an empty list, because an empty list here would say nothing is running in a place the record does not recognise.", { stringify: String(JSON.stringify(String(contextType).slice(0, 60))), map: String(kinds.map((k) => `${k} (${/** @type {Words} */ (RUN_CONTEXTS)[k]})`).join("; ")) }));
     if (!id)
       return refusal("AI_RUNS_NO_CONTEXT_ID",
         localize("ai-runs.index.op_airuns_named_the_kind", "op=airuns named the kind {stringify} but not which one. The gate is compiled over the context's own id, so a blank id would ask about every context at once — a different question, not a wider answer.", { stringify: String(JSON.stringify(type)) }));
@@ -2715,6 +3496,7 @@ export class AiRuns {
        `truncated: true` computed over rows they may not would announce that
        hidden runs exist, which is op=backlinks' no-count rule broken by a flag
        instead of by a number. */
+    /** @type {{run: string}[]} */
     const page = this.#rows(
       `SELECT r.run FROM ai_runs r
        WHERE lower(r.context_type) = ? AND r.context_id = ? AND ${seen.sql}
@@ -2758,11 +3540,14 @@ export class AiRuns {
 
   /** PL-12: the run's bias block, computed ONCE. Read `aiRunRead`'s header for
    *  what the three answers mean. */
+  /** @param {RunRow} row @param {RunViewer} viewer @returns {Promise<RunBias>} */
   async #biasForRun(row, viewer) {
     const recordedRaw = row.bias_manifest;
-    let recorded = null, unreadable = false;
+    /** @type {JsonFields | null} */
+    let recorded = null;
+    let unreadable = false;
     if (recordedRaw != null && String(recordedRaw).trim() !== "") {
-      try { recorded = JSON.parse(String(recordedRaw)); }
+      try { recorded = /** @type {JsonFields | null} the module's own stored text, read member by member (a scalar names none) */ (JSON.parse(String(recordedRaw))); }
       catch { unreadable = true; }
     }
     /* The CURRENT set for the run's own context. A run over a project reads the
@@ -2802,12 +3587,14 @@ export class AiRuns {
     const atOpenParsed = atOpenHeld ? safeJson(String(row.lens_at_open)) : null;
     const atOpen = atOpenParsed && typeof atOpenParsed === "object" && !Array.isArray(atOpenParsed) ? atOpenParsed : null;
     const atOpenUnreadable = atOpenHeld && !atOpen;
+    /** @param {{readonly in_force?: unknown, readonly statements_sha?: unknown} | null} m @returns {string | null} */
     const shaOf = (m) => (m && m.in_force === true && typeof m.statements_sha === "string" ? m.statements_sha : null);
     const openSha = atOpen ? shaOf(atOpen) : null;
     const nowSha = shaOf(nowManifest);
     const nowBlock = { in_force: nowManifest.in_force === true,
                        statements_sha: nowManifest.statements_sha ?? null,
                        bundles: nowManifest.bundles ?? [] };
+    /** @type {LensAtOpenBlock} */
     const atOpenBlock = atOpen
       ? { recorded: true, in_force: atOpen.in_force === true, statements_sha: openSha,
           scope: atOpen.scope ?? null, scope_id: atOpen.scope_id ?? null,
@@ -2816,6 +3603,7 @@ export class AiRuns {
         ? { recorded: true, unreadable: true,
             stated: word("ai-runs.stated.lens_force_run") }
         : { recorded: false, stated: "not recorded" };
+    /** @param {string | null} handedSha @returns {"in_force" | "stale" | null} */
     const handOf = (handedSha) => (!atOpen ? null : handedSha === openSha ? "in_force" : "stale");
     const basis = atOpen ? "at_open" : atOpenUnreadable ? null : "handed";
     if (recorded === null && !unreadable) {
@@ -2844,9 +3632,10 @@ export class AiRuns {
     return { in_force: true,
              stated: null,
              /* AS RECORDED — what the run was formed under, never recomputed. */
-             manifest: { scope: recorded.scope ?? null, scope_id: recorded.scope_id ?? null,
+             manifest: { scope: /** @type {JsonFields} handed and read (both other cases answered above) */ (recorded).scope ?? null,
+                         scope_id: /** @type {JsonFields} as above */ (recorded).scope_id ?? null,
                          statements_sha: recordedSha,
-                         bundles: Array.isArray(recorded.bundles) ? recorded.bundles : [] },
+                         bundles: Array.isArray(/** @type {JsonFields} as above */ (recorded).bundles) ? /** @type {JsonList} as above */ (/** @type {JsonFields} as above */ (recorded).bundles) : [] },
              /* AS THE RECORD STANDS NOW. */
              now: nowBlock,
              /* THE COMPARISON, which is what makes bias debt computable. For a run with no recorded open, `null`
@@ -2893,8 +3682,10 @@ export class AiRuns {
    *  thinks they are being helpful.
    *
    *  GATED on the run's context, exactly as `aiRunRead` and `aiRunLog` are. */
+  /** @param {SpawnArgs} [args] @returns {Promise<SpawnAnswer>} */
   async spawnPayload({ run, half = "search", viewer = null } = {}) {
     const seen = this.#bundleGate("r.context_id", viewer);
+    /** @type {RunRow | null} */
     const row = this.#one(
       `SELECT r.* FROM ai_runs r WHERE r.run = ? AND ${seen.sql}`, run, ...seen.args);
     if (!row) return { run: run || null, found: false, half: null, payload: null };
@@ -2907,6 +3698,7 @@ export class AiRuns {
        read live rather than typed, so a bound added to `RUN_BOUNDS` tomorrow
        widens this automatically instead of silently cutting the newest one. */
     const budgetCap = Object.keys(RUN_BOUNDS).length;
+    /** @type {BudgetRow[]} */
     const budgetRows = this.#rows(
       `SELECT bound, allowed, consumed, unit FROM ai_run_bounds WHERE run = ? ORDER BY bound LIMIT ?`,
       run, budgetCap + 1);
@@ -3016,6 +3808,7 @@ export class AiRuns {
    *  went with the suite. R24's test holds the published bound (the page,
    *  `limit` and `truncated` over 205 entries); the SQL `LIMIT` below is what
    *  keeps the read itself bounded, and no test reads it from the source. */
+  /** @param {LogArgs} [args] @returns {LogAnswer} */
   log({ run, viewer = null, limit = null } = {}) {
     /* REC-70, IN THE BODY AND NOT ONLY IN THE HEADER ABOVE, because the
        instrument that read this file SEGMENTED FROM THE SIGNATURE DOWN — a
@@ -3028,6 +3821,7 @@ export class AiRuns {
        walk was inverted to grade everything that is not a declared refusal; this
        method kept `found: true` so the fix was proved rather than sidestepped. */
     const seen = this.#bundleGate("r.context_id", viewer);
+    /** @type {RunRow | null} */
     const row = this.#one(
       `SELECT r.* FROM ai_runs r WHERE r.run = ? AND ${seen.sql}`, run, ...seen.args);
     const cap = Math.max(1, Math.min(Math.floor(Number(limit) || AiRuns.AI_RUN_LOG_LIMIT_DEFAULT),
@@ -3090,6 +3884,7 @@ export class AiRuns {
        name, and a run whose OTHER rows carry referents says nothing whatever
        about this one. That is the agreement-is-not-evidence rule arriving inside
        a single answer. */
+    /** @type {LogRow[]} the observation log's columns */
     const page = this.#rows(
       `SELECT seq, at, level, subject, state, governed, condition, bound, terminal, detail,
               result_kind, result_ref
@@ -3145,11 +3940,13 @@ export class AiRuns {
    *  run and an invisible one alike. Never throws, writes nothing. Whether the caller holds it is R5 over
    *  `principal_plane`; `principal_claude` is the level that pays, which a production under the run records
    *  (capture-requests' request row). */
+  /** @param {unknown} run @param {RunViewer} viewer @returns {RunFacts | null} */
   runFor(run, viewer) {
     try {
       const id = run == null ? "" : String(run).trim();
       if (!id) return null;
       const seen = this.#bundleGate("r.context_id", viewer);
+      /** @type {RunRow | null} the columns read */
       const r = this.#one(`SELECT r.run, r.status, r.mode, r.context_type, r.context_id, r.principal_plane, r.principal_claude,
                                   r.plan, r.origin, r.response, r.untested, r.project FROM ai_runs r WHERE r.run = ? AND ${seen.sql}`, id, ...seen.args);
       return r ? { run: r.run, status: r.status, mode: r.mode, context_type: r.context_type,
@@ -3166,13 +3963,16 @@ export class AiRuns {
 
   /** R78: a run's recorded `untested` label, read back as stored at the open; null when none was recorded or it cannot be
    *  read (never derived from the bar or the instance now, R32). */
+  /** @param {{untested: string | null} | null} row @returns {JsonRecord | null} */
   static #untestedOf(row) {
     const v = row && row.untested != null ? safeJson(String(row.untested)) : null;
     return v && typeof v === "object" && !Array.isArray(v) ? v : null;
   }
 
   /** R29: one bound's `{allowed, consumed}`, or null when the run declared none. */
+  /** @param {unknown} run @param {unknown} bound @returns {{allowed: number, consumed: number} | null} */
   boundOf(run, bound) {
+    /** @type {{allowed: number, consumed: number} | null} */
     const r = this.#one(`SELECT allowed, consumed FROM ai_run_bounds WHERE run = ? AND bound = ?`,
       String(run ?? ""), String(bound ?? ""));
     return r ? { allowed: Number(r.allowed), consumed: Number(r.consumed) } : null;
@@ -3181,6 +3981,7 @@ export class AiRuns {
   /** R29: add `n` to a bound's consumption, inside the caller's transaction (the row made at allowed 0 when none
    *  was declared). `n` 0 writes nothing; a figure that is not a non-negative safe integer is C-22.13 and nothing
    *  is written. It never ends a run: an exhausted bound ends it at the next tick (R12). */
+  /** @param {unknown} run @param {unknown} bound @param {unknown} n @returns {RunRulesRefusal | null} */
   consumeBound(run, bound, n) {
     const b = String(bound ?? "");
     /* The figure's rule is R3's, asked of this one pair (an unknown bound C-22.15; `lease`, which nothing spends,
@@ -3200,6 +4001,7 @@ export class AiRuns {
 
   /** R37: the run gate `contradiction` offers (its R21), from R28 and R5: `found` false for blank, absent and
    *  invisible alike; `refusal` null or R5's `AI_RUN_NOT_PRINCIPAL` naming `act`. */
+  /** @param {unknown} run @param {RunViewer} viewer @param {unknown} caller @param {string | null} [act] @returns {RunGate} */
   runGate(run, viewer, caller, act = null) {
     const r = this.runFor(run, viewer);
     if (!r) return { found: false, running: false, refusal: null, run: null };
@@ -3215,9 +4017,11 @@ export class AiRuns {
    * figures, K2482). Which account pays is `ai-accounts.accountFor`'s (T48; N996 §5). */
 
   /** A refusal relayed inside the tick's own shape (`ticked: false` leads, so no `ok` rides beside it). */
+  /** @param {JsonFields} refusal @returns {JsonFields} */
   static #shed({ ok: _ok, ...rest }) { return rest; }
 
-  /** One refusal of this module's acts, its row read by key from `run-rules`' table (R35). */
+  /** One refusal of this module's acts, its row read by key from `run-rules`' table (R35).
+   *  @param {string} code @param {string} detail @param {JsonFields} [extra] @returns {RunsRefusal} */
   #refuse(code, detail, extra = {}) {
     const row = this.#checkRow(code) || { check: null, translation: null };
     return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...extra };
@@ -3230,10 +4034,12 @@ export class AiRuns {
    *  the one instance `credentials`' factory made at boot with the seal secret (ai-accounts R32). Which account serves an
    *  act (`accountFor`), whether one is held (`accountReferenceState`, `groupKeyState`) and its switches
    *  (`accountUses`, `groupKeySwitches`) are read here, never through `credentials`' transitional delegates. */
+  /** @returns {AiAccounts} */
   #aiAccounts() { return this.#deps.aiAccounts || aiAccountsOf(this.ctx); }
 
   /** R52 (B5): `ai-use.useCheck` for the paying `owner` and `member`'s use `run` at `ms`: null, or its refusal relayed as
-   *  it came. A check that cannot be asked refuses (fail closed, as ai-use R3 fails closed). */
+   *  it came. A check that cannot be asked refuses (fail closed, as ai-use R3 fails closed).
+   *  @param {unknown} owner @param {string | null} member @param {number} ms */
   #useCheck(owner, member, ms) {
     try {
       return this.#aiUse().useCheck({ owner, member: `member:${member}`, use: "run", at: AiRuns.#aiIso(ms) }) ?? null;
@@ -3245,6 +4051,8 @@ export class AiRuns {
   /** R52, R72: each conversation of a tick counted through `ai-use.countUsage`, to the run's paying account and member,
    *  under use `run` and `act` the run's id (R76), inside the caller's transaction. Null, or the first entry's refusal
    *  (ai-use R1's `AI_RUN_CONSUME_INVALID`), naming which entry. */
+  /** @param {{principal_claude: string, run: string}} row @param {string | null} payer @param {readonly RunItem[]} entries
+   *  @param {number} ms */
   #countEntries(row, payer, entries, ms) {
     const use = this.#aiUse();
     for (let i = 0; i < entries.length; i++) {
@@ -3263,8 +4071,11 @@ export class AiRuns {
 
   /** R52 (J5 (13)): a refused tick's conversations, counted in their own transaction (they were made and paid for): the
    *  number counted, or the refusal of a malformed entry, which counts none. */
+  /** @param {{principal_claude: string, run: string}} row @param {string | null} payer @param {readonly RunItem[]} entries
+   *  @param {number} ms */
   #countTick(row, payer, entries, ms) {
     const REFUSED = Symbol("refused");
+    /** @type {RunsRefusal | null} */
     let bad = null;
     try {
       this.#transact(() => { bad = this.#countEntries(row, payer, entries, ms); if (bad) throw REFUSED; });
@@ -3275,6 +4086,7 @@ export class AiRuns {
   /** R76 (D12, K2482; J5 (10)): the run's cost as `ai-use.actualOf({act: <run>, viewer})` answers it, to the paying
    *  account's owners only (ai-use decides who they are); `final` once the run has ended. Null for anyone else and where
    *  nothing is measured: no key at all is answered then. Never throws. */
+  /** @param {{run: string, status: string}} row @param {RunViewer} viewer */
   #costFor(row, viewer) {
     try {
       const a = this.#aiUse().actualOf({ act: String(row.run), viewer });
@@ -3285,6 +4097,7 @@ export class AiRuns {
   }
 
   /** R72: a provider's refusal for a spent limit, answered in plain words at the wake's dispatch, never as an error. */
+  /** @returns {{provider_limit: true, detail: string}} */
   #providerLimit() {
     return { provider_limit: true, detail: localize("ai-runs.index.the_claude_account_that_serves", "The Claude account that serves this run has reached the spending limit set on it, so the assistant cannot continue for now. Nothing was lost.") };
   }
@@ -3294,8 +4107,10 @@ export class AiRuns {
    *  as that member) or are connected through their subscription (its R18; T38, K2299), else `group` when the group's API
    *  key is on and they are an active member (ai-accounts R6's state, asked as that member: it answers `{on}` to an active
    *  member alone), else null. Its R7's choice, as its own order makes it. */
+  /** @param {string} member @returns {"member" | "group" | null} */
   #accountServing(member) {
     const as = `member:${member}`;
+    /** @type {AiAccounts} */
     let c;
     try { c = this.#aiAccounts(); } catch { return null; }
     try {
@@ -3314,13 +4129,16 @@ export class AiRuns {
    *  `{level, kind, key}` when one serves it (R79; T47: a held sign-in's `key` is its token, ai-accounts R19); else `{refusal}`: `NO_ACCOUNT` read as this module's `AI_NO_ACCOUNT`, any
    *  other refusal of that service (the group key's notice not yet read, a member not active, the seal) relayed as it
    *  came. The caller keeps the key for the one call it serves, or not at all. */
+  /** @param {string | null} member @param {string} kind @param {string | null} [project] @returns {Promise<AccountServing>} */
   async #accountFor(member, kind, project = null) {
+    /** @type {AiAccountsRefusal | (ServedAccount & {code?: undefined}) | null} */
     let a = null;
     try {
       a = await this.#aiAccounts().accountFor({ member: `member:${member}`,
         act: { kind, member: `member:${member}`, ...(project ? { project } : {}) } });
     } catch { a = null; }
     /* R52 (T41): the owner that pays, as ai-use R1 spells it */
+    /** @param {string} lvl @param {unknown} proj @returns {string} */
     const owner = (lvl, proj) => (lvl === "group" ? "group" : lvl === "project" ? `project:${proj}` : `member:${member}`);
     if (a && a.ok === true && typeof a.key === "string" && (a.level === "member" || a.level === "group" || a.level === "project"))
       return { level: a.level, kind: a.kind, key: a.key, owner: owner(a.level, a.project) };
@@ -3334,6 +4152,7 @@ export class AiRuns {
     return { refusal: { ok: false, ...rest } };
   }
 
+  /** @param {string | null} member @param {string} what @returns {RunsRefusal} */
   #noAccount(member, what) {
     /* DEC-49 REGION is-ai-no-account */
     return this.#refuse("AI_NO_ACCOUNT", member
@@ -3345,6 +4164,7 @@ export class AiRuns {
   /** R52 (K1503): the member whose account a run carries — a member's session (`actor`), else the member a member-kind
    *  credential acts for (`principal_plane`), else, for a machine credential, the member the opener names
    *  (`principalClaude`, `member:<id>`). Null when there is none. */
+  /** @param {{actor: unknown, principalPlane: unknown, principalClaude: unknown}} asked @returns {string | null} */
   static #accountMember({ actor, principalPlane, principalClaude }) {
     return memberIdOf(actor) || memberIdOf(principalPlane)
       || (typeof principalClaude === "string" && principalClaude.trim().startsWith("member:") ? memberIdOf(principalClaude) : null);
@@ -3352,12 +4172,14 @@ export class AiRuns {
 
   /** R52: the member a stored run is carried by: its `principal_claude` when that is `member:<id>`; null for a run
    *  opened before T33-50, which recorded a level word there. */
+  /** @param {unknown} principalClaude @returns {string | null} */
   static #payerOf(principalClaude) {
     return typeof principalClaude === "string" && principalClaude.startsWith("member:") ? memberIdOf(principalClaude) : null;
   }
 
   /** R52 (T41): the member whose act a stored run is: its `principal_claude_ref` (`member:<id>`), else, for a run opened
    *  before T41, its `principal_claude` when that names a member. */
+  /** @param {{principal_claude_ref?: string | null, principal_claude?: string | null} | null | undefined} row @returns {string | null} */
   static #memberOfRun(row) {
     const ref = row && typeof row.principal_claude_ref === "string" && row.principal_claude_ref.startsWith("member:")
       ? memberIdOf(row.principal_claude_ref) : null;
@@ -3368,9 +4190,10 @@ export class AiRuns {
      are, and read back by the open's deployability (R40). ------------------------------------------------------------ */
 
   /** Every well-formed `verification_recorded` this record holds, oldest first, in run-rules' shape. */
+  /** @returns {Verification[]} */
   verifications() {
     try {
-      return this.#rows(`SELECT mode, run, verified_by, at, evidence FROM ai_mode_verifications ORDER BY at, mode, run`)
+      return /** @type {{mode: string, run: string, verified_by: string, at: string, evidence: string}[]} */ (this.#rows(`SELECT mode, run, verified_by, at, evidence FROM ai_mode_verifications ORDER BY at, mode, run`))
         .map((r) => ({ mode: r.mode, run: r.run, verified_by: r.verified_by, at: r.at, evidence: safeJson(r.evidence) }));
     } catch { return []; }
   }
@@ -3379,6 +4202,7 @@ export class AiRuns {
    *  stamp), with `evidence`. Refused by `checkVerification` (C-22.20, a RELAY) as it judges it; a run this record
    *  does not hold in that mode, for this member's sight, is refused the same way, naming `run`. Append-only: a mode and
    *  run already recorded answer `existed: true`. The answer carries whether the next mode is now deployable. */
+  /** @param {VerificationArgs} [args] @returns {VerificationAnswer} */
   verificationRecord({ mode = null, run = null, evidence = null, by = null, at = null } = {}) {
     const now = AiRuns.#aiIso(at ? Date.parse(at) : Date.now());
     const who = memberIdOf(by);
@@ -3387,17 +4211,18 @@ export class AiRuns {
     if (bad) return bad;
     const held = this.runFor(run, by);
     if (!held || held.mode !== mode) {
-      const row = this.#checkRow("AI_RUN_VERIFICATION_UNFIT");
+      const row = /** @type {CheckRow} a row of the table */ (this.#checkRow("AI_RUN_VERIFICATION_UNFIT"));
       return { ok: false, code: "AI_RUN_VERIFICATION_UNFIT", check: row.check, translation: row.translation, field: "run",
                detail: localize("ai-runs.index.no_run_string_in_mode", "no run '{String}' in mode '{String_2}' is held here for this member. Nothing was recorded", { String: String(String(run).slice(0, 60)), String_2: String(String(mode).slice(0, 40)) }) };
     }
+    /** @type {{at: string} | null} */
     const prior = this.#one(`SELECT at FROM ai_mode_verifications WHERE mode = ? AND run = ?`, mode, run);
     const existed = !!prior;
     if (!existed)
       this.#transact(() => this.sql.exec(`INSERT INTO ai_mode_verifications (mode, run, verified_by, at, evidence) VALUES (?, ?, ?, ?, ?)`,
         mode, run, v.verified_by, now, JSON.stringify(evidence)));
     const order = RUN_MODES;
-    const next = order[order.indexOf(mode) + 1] ?? null;
+    const next = order[order.indexOf(/** @type {string} `checkVerification` passes only a mode of the order */ (mode)) + 1] ?? null;
     return { ok: true, mode, run, verified_by: v.verified_by, at: existed ? prior.at : now, existed,
              next: next ? { mode: next, deployable: this.partAdmitted(next).admitted } : null };
   }
@@ -3408,6 +4233,7 @@ export class AiRuns {
    *  frozen set, or a group's own (`set: "group"`). Its shape is judged by `run-rules`' `checkTestBarRecord` (AI_TEST_BAR_UNFIT,
    *  C-22.22; B3, K2485), a RELAY; refused whole where that judge is not reachable (fail closed). Figures only: no transcript is
    *  taken or kept (D15). Append-only. */
+  /** @param {TestBarArgs} [args] @returns {TestBarAnswer} */
   testBarRecord({ part = null, set = null, set_version = null, false_alarm_rate = null, passed = null, graded_by = null,
                   at = null } = {}) {
     const now = AiRuns.#aiIso(at ? Date.parse(at) : Date.now());
@@ -3423,10 +4249,11 @@ export class AiRuns {
 
   /** R75: every result recorded on Civicsmith's own test investigations (never a group's set, which opens or closes no
    *  gate), oldest first, in run-rules R19's shape, for its `deployable`. Writes nothing; never throws. */
+  /** @returns {TestBarRecord[]} */
   testBarRecords() {
     try {
-      return this.#rows(`SELECT part, set_name, set_version, false_alarm_rate, passed, graded_by, at FROM ai_test_bar
-                          WHERE set_name <> 'group' ORDER BY seq`)
+      return /** @type {TestBarRow[]} */ (this.#rows(`SELECT part, set_name, set_version, false_alarm_rate, passed, graded_by, at FROM ai_test_bar
+                          WHERE set_name <> 'group' ORDER BY seq`))
         /* the version as the number run-rules' judge reads (a whole number of one or more), whatever the column's affinity */
         .map((r) => ({ part: r.part, set: r.set_name, set_version: Number(r.set_version), false_alarm_rate: Number(r.false_alarm_rate),
                        passed: r.passed === 1, graded_by: r.graded_by, at: r.at }));
@@ -3437,8 +4264,10 @@ export class AiRuns {
    *  wrote. `by` is the control plane's stamp, an active member. A blank part, matter or answers, or a caller who is not an
    *  active member, is AI_GROUP_TEST_INVALID (a row of run-rules' table, B4), nothing written. A matter already held for the
    *  part is replaced by its newer answers. */
+  /** @param {GroupTestArgs} [args] @returns {RunsRefusal | {ok: true, part: string, matter: string, at: string}} */
   groupTestSet({ part = null, matter = null, answers = null, by = null, at = null } = {}) {
     const who = memberIdOf(by);
+    /** @param {unknown} v @param {number} max @returns {string | null} */
     const text = (v, max) => (typeof v === "string" && v.trim() !== "" && v.length <= max ? v.trim() : null);
     const p = text(part, 60), m = text(matter, 200);
     const a = typeof answers === "string" ? text(answers, 20000)
@@ -3459,15 +4288,16 @@ export class AiRuns {
 
   /** R75: a part's results on the group's own test investigations, with each false-alarm rate, to the group's active
    *  members; anyone else is answered none (withheld, never counted). Never a deploy gate's input. Writes nothing. */
+  /** @param {{part?: unknown, viewer?: unknown}} [args] @returns {GroupTestResults} */
   groupTestResults({ part = null, viewer = null } = {}) {
     const who = memberIdOf(viewer);
     const p = typeof part === "string" ? part.trim() : "";
     let active = false;
     try { const f = who ? this.#membership().memberFacts(who) : null; active = !!f && f.status === "active"; } catch { active = false; }
     if (!active || !p) return { ok: true, part: p || null, matters: 0, results: [] };
-    const matters = this.#one(`SELECT count(*) c FROM ai_group_tests WHERE part = ?`, p).c;
-    const results = this.#rows(`SELECT set_version, false_alarm_rate, passed, at FROM ai_test_bar
-                                 WHERE set_name = 'group' AND part = ? ORDER BY seq`, p)
+    const matters = /** @type {{c: number}} `count(*)` answers one row */ (this.#one(`SELECT count(*) c FROM ai_group_tests WHERE part = ?`, p)).c;
+    const results = /** @type {TestBarRow[]} the columns read */ (this.#rows(`SELECT set_version, false_alarm_rate, passed, at FROM ai_test_bar
+                                 WHERE set_name = 'group' AND part = ? ORDER BY seq`, p))
       .map((r) => ({ set_version: r.set_version, false_alarm_rate: Number(r.false_alarm_rate), passed: r.passed === 1, at: r.at }));
     return { ok: true, part: p, matters: Number(matters), results };
   }
@@ -3477,6 +4307,7 @@ export class AiRuns {
   /** Whether this promotion is an assistant's creation of a question: a creation of an inquiry carrying the control
    *  plane's `assistantPrincipal` stamp, which `control-plane` sets for an `ai` credential only, deleting any caller's copy
    *  first. A member's creation, and every store-internal one, carries no stamp and is not asked. */
+  /** @param {StepContext} c @returns {boolean} */
   static #surfacing(c) {
     const pkg = (c && c.pkg) || {};
     return !!c && !c.head && c.promotedType === "inquiry"
@@ -3495,11 +4326,13 @@ export class AiRuns {
    *  it. The bound is asked here AND consumed inside the promotion's transaction (R26), so a refused creation spends
    *  none. The caller is the STAMP, never a field the body carries; the run is the body's word, which is why every
    *  question above is asked of it. */
+  /** @param {PromotionPackage} pkg @returns {JsonFields | null} */
   #surfacingGate(pkg) {
     const caller = String(pkg.assistantPrincipal ?? "").trim();
     const run = String(pkg.run ?? "").trim();
+    /** @param {string} code @param {string} detail @param {JsonFields} [extra] @returns {RunsRefusal & {run: string | null}} */
     const refusal = (code, detail, extra) => {
-      const row = this.#checkRow(code);
+      const row = /** @type {CheckRow} each code below is a row of the table */ (this.#checkRow(code));
       return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail,
                run: run || null, ...(extra || {}) };
     };
@@ -3532,6 +4365,7 @@ export class AiRuns {
   }
 
   /** R25: the step's check, before the promotion writes anything. */
+  /** @param {StepContext} c @returns {JsonFields | null} */
   #surfacingCheck(c) {
     if (!AiRuns.#surfacing(c)) return null;
     return this.#surfacingGate(c.pkg);
@@ -3541,16 +4375,17 @@ export class AiRuns {
    *  without the row naming its run, and a refused creation spends nothing. An INSTANCE row keyed by the new inquiry
    *  and never a line in its bytes (the run is scratch). The answer's `surfaced_in` names the run, the instant and the
    *  bound after this spend. */
+  /** @param {StepContext} c @returns {{surfaced_in: {run: string, at: string, bound: {bound: "surfaces", allowed: number, consumed: number}}} | null} */
   #surfacingProject(c) {
     if (!AiRuns.#surfacing(c)) return null;
-    const run = String(c.pkg.run).trim(), principal = c.pkg.assistantPrincipal.trim();
+    const run = String(c.pkg.run).trim(), principal = /** @type {string} `#surfacing` found it a string */ (c.pkg.assistantPrincipal).trim();
     const at = new Date().toISOString();
     this.#transact(() => {
       this.sql.exec(`INSERT INTO inquiry_run_surfacings (bundle_id, run, principal, at) VALUES (?,?,?,?)`,
         c.bundleId, run, principal, at);
       this.consumeBound(run, "surfaces", 1);
     });
-    const left = this.boundOf(run, "surfaces");
+    const left = /** @type {{allowed: number, consumed: number}} the spend above holds the row */ (this.boundOf(run, "surfaces"));
     return { surfaced_in: { run, at, bound: { bound: "surfaces", allowed: left.allowed, consumed: left.consumed } } };
   }
 
@@ -3559,6 +4394,7 @@ export class AiRuns {
 
   /** R27 (K674): inquiry's `migratedSurfacing` (its R49) for a question with no surfacing row here: the migration
    *  replay's record of it, or null. Reached lazily through inquiry's factory; null when it answers nothing. */
+  /** @param {unknown} bundleId @returns {MigratedSurfacing | null} */
   #migratedSurfacing(bundleId) {
     try {
       const k = this.#deps.inquiry || inquiryOf(this.ctx);
@@ -3570,7 +4406,9 @@ export class AiRuns {
   /** R27: which run a question was opened inside, and under what lens. The run's facts are `read`'s answer, taken
    *  whole under the same viewer. The migration-replay arm is inquiry's (map §5.8): a question with no surfacing
    *  row answers `not recorded` here. */
+  /** @param {unknown} bundleId @param {RunViewer} viewer @returns {Promise<SurfacedIn>} */
   async surfacedIn(bundleId, viewer) {
+    /** @type {{run: string, principal: string, at: string} | null} */
     const link = this.#one(`SELECT run, principal, at FROM inquiry_run_surfacings WHERE bundle_id=?`, bundleId);
     if (!link) return this.#migratedSurfacing(bundleId) ?? { recorded: false, stated: "not recorded", run: null, lens: null };
     const read = await this.read({ run: link.run, viewer });
@@ -3584,10 +4422,11 @@ export class AiRuns {
   /** The tables and their two additive columns (R38), and D-85's `ai_run_log` fold: the pre-fold run log's rows are
    *  copied into the observation log under `authority_kind = run` and the old table dropped, once. Idempotent;
    *  called by the store's migration after observation-log's. */
+  /** @returns {void} */
   migrate() {
     const bare = AI_RUNS_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
     for (const st of bare.split(";")) if (st.trim()) this.sql.exec(st);
-    const cols = new Set(this.#rows(`PRAGMA table_info(ai_runs)`).map((c) => c.name));
+    const cols = new Set(/** @type {{name: string}[]} SQLite's table_info */ (this.#rows(`PRAGMA table_info(ai_runs)`)).map((c) => c.name));
     for (const col of AI_RUNS_ADDED_COLUMNS)
       if (!cols.has(col)) this.sql.exec(`ALTER TABLE ai_runs ADD COLUMN ${col} TEXT`);
     if (this.#rows(`PRAGMA table_info(ai_run_log)`).length) {
@@ -3604,9 +4443,11 @@ export class AiRuns {
   }
 }
 
+/** @type {WeakMap<RunsStorage, AiRuns>} */
 const INSTANCES = new WeakMap();
 /** The one instance per Durable Object storage (K61). A later caller's `env` fills one created without it; `deps` are
- *  read on the first call only. */
+ *  read on the first call only.
+ *  @param {RunsHost} ctx @param {RunsEnv | null} [env] @param {RunsDeps | null} [deps] @returns {AiRuns} */
 export function aiRunsOf(ctx, env = null, deps = null) {
   const key = ctx.storage;
   let m = INSTANCES.get(key);
@@ -3623,7 +4464,10 @@ export function aiRunsOf(ctx, env = null, deps = null) {
  *  `actor` (PL-18, DEC-63: which member is asking; empty for a machine), `viewer` (D-15's fail-closed sight; on the
  *  open only the stated project count reads it, REC-139), `caller` (the caller's principal on the tick and the close,
  *  REC-152) and `by` (who records a verification). */
+/** @param {AiRuns} runs @param {URL} url the request, carrying the control plane's stamps @param {unknown} body the op's body
+ *  @returns {AiRunsOpsTable} */
 export function aiRunsOps(runs, url, body) {
+  /** @param {string} k */
   const q = (k) => url.searchParams.get(k);
   return {
     airunopen: () => runs.open({ ...(body || {}), principalPlane: q("principal"), actor: q("actor"), viewer: q("viewer") }),
@@ -3643,6 +4487,7 @@ export function aiRunsOps(runs, url, body) {
 
 /* R90 (T51; K4168; op-declarations R80, op-grades R49): the ops this module serves that the screens send, declared by their owner beside
    the ops map: each row's class, weight and description are the op's existing rows', its fields are what the arm reads. */
+/** @type {Readonly<{airunopen: DeclaredOp, airunclose: DeclaredOp}>} */
 export const DECLARED_OPS = Object.freeze({
   airunopen: { classes: ["admin","member","probe"], mutating: true, weight: "reversible", description: localize("ai-runs.declared.airunopen", "investigative run lifecycle, keyed by run id: starts a background session in the context of an inquiry or a project and changes NOTHING about that object (§14a)"),
     fields: { accepts: ["run","contextType","contextId","label","mode","principalClaude","principalClaudeRef","skillVersion","biasManifest","standardPair","bounds","state","leaseMs","at","rerunOf","plan","step","origin","place","work","response","project"], requires: ["run","contextType","contextId","principalClaude","skillVersion"] } },
